@@ -22,7 +22,9 @@ const compiled = await build({
 import {PageFrame}from'./src/components/templates/page-frame';
 import {DataTable,TableHeadRow,Th,Td,Tr}from'./src/components/shared/table';
 import {ListLeadCell,ListLeadCol,ListLeadTh}from'./src/components/shared/list-lead';
-const pick={label:'選ぶ',checked:false,onCheckedChange(){}};
+import {useListBulk}from'./src/components/shared/use-list-bulk';
+import ToastHost from'./src/components/shared/toast';
+const pick={label:'選ぶ',checked:false,resetKey:'all',onCheckedChange(){}};
 const viewer={...pick,unavailableReason:'閲覧のみのため選べません'};
 const rows=['来店アンケート','とても長い名前の一覧の行が入っても始まる位置は変わらない'];
 function Grip(){return <button type="button" aria-label="並び替え" data-reorder-handle="">⠿</button>}
@@ -32,7 +34,14 @@ function Plain({ordered,readonly}){return <DataTable><colgroup><ListLeadCol orde
 function Columns({ordered}){return <DataTable columnLayout={{headHeight:'40px',rowHeight:'52px',gap:'16px',padding:'0 24px'}}>
  <thead><TableHeadRow data-table-layout="columns"><ListLeadTh ordered={ordered} selection={pick}/><Th grow>名前</Th><Th>状態</Th></TableHeadRow></thead>
  <tbody>{rows.map((name,i)=><Tr key={name} data-table-layout="columns"><ListLeadCell ordered={ordered} selection={pick} order={ordered?{kind:'handle',handle:<Grip/>,number:i+1}:null}/><Td grow><span data-name="">{name}</span></Td><Td>有効</Td></Tr>)}</tbody></DataTable>}
-function Fixture(){const k=globalThis.kind;return <PageFrame kind="list" standalone><div style={{padding:24}}>{k.startsWith('columns')?<Columns ordered={k.endsWith('ordered')}/>:<Plain ordered={k.includes('ordered')} readonly={k.includes('viewer')}/>}</div></PageFrame>}
+/* 窓を開いた後に行が消える（独立レビュー R1）。消えた行へは送らず、減った内容で確かめ直してもらう。 */
+function Vanish(){const [items,setItems]=React.useState([{id:'a',name:'来店アンケート'},{id:'b',name:'資料請求'}]);
+ const bulk=useListBulk({items,getId:r=>r.id,getName:r=>r.name,noun:'フォーム',accountId:'acc',resetKey:'all',canEdit:true,onChanged(){},
+  actions:[{key:'stop',button:'停止',label:'停止する',run:async r=>{globalThis.sent=[...(globalThis.sent||[]),r.id]}}]});
+ return <><DataTable><thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection}/><Th>名前</Th></TableHeadRow></thead>
+  <tbody>{items.map(r=><Tr key={r.id}><ListLeadCell selection={bulk.rowSelection(r)}/><Td><span data-name="">{r.name}</span></Td></Tr>)}</tbody></DataTable>
+  <button type="button" data-vanish="" onClick={()=>setItems(v=>v.filter(r=>r.id!=='b'))}>消す</button>{bulk.bar}{bulk.dialog}<ToastHost/></>}
+function Fixture(){const k=globalThis.kind;if(k==='vanish')return <PageFrame kind="list" standalone><Vanish/></PageFrame>;return <PageFrame kind="list" standalone><div style={{padding:24}}>{k.startsWith('columns')?<Columns ordered={k.endsWith('ordered')}/>:<Plain ordered={k.includes('ordered')} readonly={k.includes('viewer')}/>}</div></PageFrame>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -126,5 +135,26 @@ test('閲覧のみの四角は灰色で押せず、動かせない行は鍵と�
     assert.equal(await lock.count(), 1)
     assert.equal(await lock.getAttribute('aria-label'), '動かせません：動かせません')
     assert.equal(await page.locator('[data-list-lead-number]').count(), 1, '鍵の行は番号を出さない')
+  } finally { await browser.close() }
+})
+
+test('窓を開いた後に行が消えたら、消えた行へは送らず、減った内容で確かめ直してから送る', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } })
+    await page.setContent(`<html data-theme="v8"><style>${css}body{margin:0}</style><div id="root"></div></html>`)
+    await page.evaluate(() => { globalThis.kind = 'vanish'; globalThis.sent = [] })
+    await page.addScriptTag({ content: compiled.outputFiles[0].text })
+    await page.getByRole('checkbox', { name: '来店アンケートを選ぶ' }).check()
+    await page.getByRole('checkbox', { name: '資料請求を選ぶ' }).check()
+    await page.locator('[aria-label="選択中のまとめ操作"]').getByRole('button', { name: '停止' }).click()
+    await page.getByRole('button', { name: '2件を停止する' }).waitFor()
+    await page.evaluate(() => document.querySelector('[data-vanish]').click())
+    await page.getByRole('button', { name: '2件を停止する' }).click()
+    await page.getByText('一覧が変わりました。今の内容を確かめてから、もう一度押してください。').waitFor()
+    assert.deepEqual(await page.evaluate(() => globalThis.sent), [], '消えた行を含むまま送らない')
+    await page.getByRole('button', { name: '1件を停止する' }).click()
+    await page.waitForFunction(() => globalThis.sent.length > 0)
+    assert.deepEqual(await page.evaluate(() => globalThis.sent), ['a'], '見えている行だけ送る')
   } finally { await browser.close() }
 })

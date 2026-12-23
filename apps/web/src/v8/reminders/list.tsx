@@ -23,6 +23,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access';
 import { RovingTbody } from '@/components/shared/row-roving';
 import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar';
 import { collectListRows } from '@/components/shared/collect-list-rows';
+import { pruneSelection } from '@/components/shared/bulk-scope';
 import { ListPage } from '@/components/templates';
 import SearchField from '@/components/shared/search-field'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
@@ -567,8 +568,16 @@ export default function RemindersListV8() {
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
   const [selectionRows, setSelectionRows] = useState<ReminderRow[]>([])
-  const selectionScope = JSON.stringify([selectedAccountId, deferredNameQuery, folderFilter, statusFilter, sort, friendId])
-  useEffect(() => { setSelectedIds(new Set()); setSelectionRows([]) }, [selectionScope])
+  const selectionScope = JSON.stringify([selectedAccountId, deferredNameQuery, folderFilter, statusFilter, sort, friendId, perPage, reminderList.page])
+  useEffect(() => { setSelectedIds(current => current.size === 0 ? current : new Set()); setSelectionRows(rows => rows.length === 0 ? rows : []); setBulkPauseIds(null); setMoveIds(null) }, [selectionScope])
+  // 消えた行は選択からも外す。戻ってきても選ばれていない（独立レビュー R2）。全件を選んだ時の行も見える物に数える。
+  const shownKey = [...selectionRows, ...reminders].map(row => row.id).join(',')
+  useEffect(() => {
+    const shown = shownKey ? shownKey.split(',') : []
+    setSelectedIds(current => pruneSelection(current, shown))
+  }, [shownKey])
+  const selectPending = role === null
+  const selectReason = selectPending || canEdit ? null : '閲覧のみのため選べません'
   const selectAllReminders = async () => {
     const key = currentListContext.current
     const all = await collectListRows(reminderList.total, async (offset, limit) => {
@@ -961,10 +970,12 @@ export default function RemindersListV8() {
               <TableHeadRow>
                 <ListLeadTh ordered selection={{
                   label: 'このページのリマインダをすべて選択',
+                  resetKey: selectionScope,
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && selectedCount > 0,
                   onCheckedChange: toggleAllOnPage,
-                  unavailableReason: canEdit ? null : '閲覧のみのため選べません',
+                  unavailableReason: selectReason,
+                  disabled: selectPending,
                 }} />
                 {tableHeadCells}
               </TableHeadRow>
@@ -998,7 +1009,7 @@ export default function RemindersListV8() {
                   >
                     <ListLeadCell
                       ordered
-                      selection={{ label: `${row.name}を選択`, checked: selectedIds.has(row.id), onCheckedChange: () => toggleOne(row.id), unavailableReason: canEdit ? null : '閲覧のみのため選べません' }}
+                      selection={{ label: `${row.name}を選択`, checked: selectedIds.has(row.id), onCheckedChange: () => toggleOne(row.id), unavailableReason: selectReason, disabled: selectPending }}
                       {...reorder.handleProps(row.id)}
                       title={reorder.blocked ? undefined : '上下に動かして並び替え'}
                       order={{

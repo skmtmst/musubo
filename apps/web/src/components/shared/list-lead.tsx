@@ -27,6 +27,12 @@ export type ListLeadSelection = {
   disabled?: boolean
 }
 
+/**
+ * 見出しの「表示中をすべて選ぶ」。**resetKey は必須。** 店・絞り込み・検索・ページ・件数を1つの文字にした物で、
+ * 変わったら一覧の側で選択と開いた窓を外す（独立レビュー R4・R8・R10）。新しい一覧で渡し忘れると型で止まる。
+ */
+export type ListLeadHeadSelection = ListLeadSelection & { resetKey: string }
+
 export type ListLeadOrder =
   /** つまみ（ReorderHandle）と番号。並べ替えの動きは画面の今の物を渡す。 */
   | { kind: 'handle'; handle?: ReactNode; number?: ReactNode }
@@ -62,8 +68,8 @@ export function ListLeadCol({ ordered = false }: { ordered?: boolean }) {
 }
 
 /** 見出しの左はし。selection が無い一覧は四角の場所だけ空ける。 */
-export function ListLeadTh({ selection, ordered = false }: { selection?: ListLeadSelection | null; ordered?: boolean }) {
-  return <th scope="col" data-list-lead="" data-list-lead-ordered={ordered || undefined} className={styles.lead}>
+export function ListLeadTh({ selection, ordered = false }: { selection?: ListLeadHeadSelection | null; ordered?: boolean }) {
+  return <th scope="col" data-list-lead="" data-selection-reset-key={selection?.resetKey} data-list-lead-ordered={ordered || undefined} className={styles.lead}>
     <span className={styles.inner}>
       <span className={styles.check} data-list-lead-check="">{selection ? <LeadCheckbox selection={selection} /> : null}</span>
       {ordered ? <span className={styles.order} data-list-lead-order="">順</span> : null}

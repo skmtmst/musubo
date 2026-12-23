@@ -50,6 +50,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import BulkBar from '@/components/shared/bulk-bar'
 import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
+import { pruneSelection } from '@/components/shared/bulk-scope'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import { describeApiFailure, japaneseDetailOf, loadFailureCopy, permissionDeniedMessage } from '@/components/shared/api-error-message';
@@ -447,8 +448,19 @@ export default function InflowListV8({
   const currentRows = sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
   // まとめて操作の対象は、絞り込んだ行のうち登録済み（entry_routes）だけ。
   const selectableIds = sortedRows.flatMap((row) => (row.entryRouteId ? [row.entryRouteId] : []))
-  const allShownSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedRouteIds.has(id))
-  const selectedRoutes = routes.filter((route) => selectedRouteIds.has(route.id))
+  /* 見出しの四角はこのページの登録済みの行だけを選ぶ。絞り込み全体を選ぶのは帯の「すべて選ぶ」（件数を出す）。 */
+  const pageSelectableIds = currentRows.flatMap((row) => (row.entryRouteId ? [row.entryRouteId] : []))
+  const allShownSelected = pageSelectableIds.length > 0 && pageSelectableIds.every((id) => selectedRouteIds.has(id))
+  const selectableKey = selectableIds.join('\u0000')
+  /* 絞り込みから外れた・一覧から消えた経路は選択からも外す。戻ってきても選ばれていない。 */
+  useEffect(() => { setSelectedRouteIds((current) => pruneSelection(current, selectableKey ? selectableKey.split('\u0000') : [])) }, [selectableKey])
+  const selectionResetKey = [normalizedSearch, selectedGenre, filter, sort, pageSize, currentPage].join('|')
+  useEffect(() => { setSelectedRouteIds(current => current.size === 0 ? current : new Set()); setBulkAction(null) }, [selectionResetKey])
+  const selectableSet = new Set(selectableIds)
+  const selectedRoutes = routes.filter((route) => selectableSet.has(route.id) && selectedRouteIds.has(route.id))
+  /* 権限を確かめている間は、鍵や「閲覧のみ」を出さず押せないだけにする。 */
+  const rolePending = role === null
+  const leadReadonlyReason = readonly && !rolePending ? '閲覧のみのため選べません' : null
   useEffect(() => {
     if (page > pageCount) setPage(pageCount)
   }, [page, pageCount])
@@ -632,10 +644,12 @@ export default function InflowListV8({
               <TableHeadRow data-table-layout="columns">
                 <ListLeadTh selection={{
                   label: '表示中の登録済み経路をすべて選ぶ',
+                  resetKey: selectionResetKey,
                   checked: allShownSelected,
-                  indeterminate: !allShownSelected && selectableIds.some((id) => selectedRouteIds.has(id)),
-                  unavailableReason: readonly ? '閲覧のみのため選べません' : selectableIds.length === 0 ? 'まとめて操作できる登録済みの経路がありません' : null,
-                  onCheckedChange: (checked) => setSelectedRouteIds(checked ? new Set(selectableIds) : new Set()),
+                  indeterminate: !allShownSelected && pageSelectableIds.some((id) => selectedRouteIds.has(id)),
+                  unavailableReason: leadReadonlyReason ?? (!rolePending && pageSelectableIds.length === 0 ? 'まとめて操作できる登録済みの経路がありません' : null),
+                  disabled: rolePending,
+                  onCheckedChange: (checked) => { if (!readonly) setSelectedRouteIds((current) => { const next = new Set(current); for (const id of pageSelectableIds) { if (checked) next.add(id); else next.delete(id) } return next }) },
                 }} />
                 <Th grow>友だち追加URL名</Th>
                 <Th collapseAt="narrow" className={styles.colPool}>追加先</Th>
@@ -670,10 +684,11 @@ export default function InflowListV8({
                     <ListLeadCell selection={{
                       label: `${r.name}をまとめて操作の対象にする`,
                       checked: Boolean(r.entryRouteId && selectedRouteIds.has(r.entryRouteId)),
-                      unavailableReason: readonly ? '閲覧のみのため選べません' : r.entryRouteId ? null : 'まとめて操作は登録済みの流入経路だけに使えます',
+                      unavailableReason: leadReadonlyReason ?? (rolePending || r.entryRouteId ? null : 'まとめて操作は登録済みの流入経路だけに使えます'),
+                      disabled: rolePending,
                       onCheckedChange: (checked) => {
                         const id = r.entryRouteId
-                        if (!id) return
+                        if (!id || readonly) return
                         setSelectedRouteIds((current) => {
                           const next = new Set(current)
                           if (checked) next.add(id)
@@ -762,7 +777,7 @@ export default function InflowListV8({
           </DataTable>
         </div>
 
-        <BulkBar filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRouteIds.size} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
+        <BulkBar filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRoutes.length} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
           <Button onClick={() => setBulkAction('pause')}>まとめて止める</Button>
           <Button onClick={() => setBulkAction('resume')}>まとめて再開する</Button>
           <Button onClick={() => setBulkAction('move')}>フォルダへ移す</Button>
@@ -952,6 +967,7 @@ export default function InflowListV8({
           <BulkDialog
             scopeRef={accountScope}
             targets={selectedRoutes}
+            live={selectedRoutes}
             genreOptions={genreNames}
             initialAction={bulkAction}
             onApplied={(remainingIds) => {

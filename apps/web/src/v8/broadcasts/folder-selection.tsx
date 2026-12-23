@@ -6,8 +6,10 @@ import { FolderMovePermissionError, useFolderMove } from '@/components/shared/us
 import { api, type ApiBroadcast } from '@/lib/api'
 import { canEditBroadcastNow, captureBroadcastWriteAccess, isFromHeadquarters } from './write-access'
 
-export function useBroadcastFolderSelection({ accountId, canEdit, lockedReason, broadcasts, folders, onChanged }: {
+export function useBroadcastFolderSelection({ accountId, canEdit, lockedReason, broadcasts, folders, resetKey, onChanged }: {
   accountId: string | null
+  /** 絞り込み・検索・ページなど、見えている行の範囲を決める条件。変わると選択を外す。 */
+  resetKey: string
   canEdit: boolean
   lockedReason?: string
   broadcasts: ApiBroadcast[]
@@ -21,7 +23,7 @@ export function useBroadcastFolderSelection({ accountId, canEdit, lockedReason, 
         .map(broadcast => ({ ...broadcast, name: broadcast.title }))
     : []
   const selection = useFolderMove({
-    accountId, canEdit, items, folders, onChanged,
+    accountId, canEdit, items, folders, resetKey, onChanged,
     permission: { lockedReason, canWriteNow: canEditBroadcastNow },
     move: async (item, folderId) => {
       if (!permitted(item)) throw new FolderMovePermissionError()

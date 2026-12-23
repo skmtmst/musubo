@@ -109,7 +109,7 @@ const GROUPS: Array<{ key: GroupKey; label: string; match: (row: AffiliateListRo
 export default function AffiliatorsTab() {
   const saveErrors = useSaveFormErrors()
   const samePageUrl = useSamePageUrl()
-  const { readonly, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
+  const { readonly, rolePending, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
   const settlementPeriod = useMemo(() => currentSettlementPeriod(), [])
 
   /* ===== 一覧 ===== */
@@ -459,7 +459,8 @@ export default function AffiliatorsTab() {
       countOf={folder => ready ? rows.filter(row => row.folderId === folder.id).length : null}
       onDeleted={id => { if (folderId === id) chooseFolder('all'); void loadList() }} />
   )
-  const folderMove = useFolderMove({ accountId, canEdit: !readonly, items: pagedRows, folders,
+  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: rolePending, items: pagedRows, folders,
+    resetKey: [folderId, query, filters.join(','), group, sort, pageSize, currentPage].join('|'),
     move: async (row, targetId) => { const result = await api.affiliates.update(row.id, { folderId: targetId }); if (!result.success) throw new Error(result.error) },
     onChanged: async () => { await loadList(); await reloadFolders() },
   })

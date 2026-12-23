@@ -51,7 +51,7 @@ export default function CouponsListV8() {
     canMutate={canMutate} lockedReason={lockedReason} onChanged={() => undefined} query={urlView.q} setQuery={setQuery} />
 }
 
-function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload }: AssetTableProps) {
+function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload, scopeKey }: AssetTableProps) {
   const ids = items.map(item => item.id).join(',')
   const [stats, setStats] = useState<Record<string, CouponStats>>({})
   const [statsVersion, setStatsVersion] = useState(0)
@@ -102,7 +102,7 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload 
     getName: (item) => item.name,
     noun: 'クーポン',
     accountId: selectedAccountId,
-    resetKey: ids,
+    resetKey: scopeKey,
     canEdit: canMutate,
     pending: staffRole === null,
     onChanged: () => { refresh(); void reload() },

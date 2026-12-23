@@ -69,6 +69,10 @@ type RenderTemplateListContext = {
   setOpenMenuId: Dispatch<SetStateAction<string | null>>
   setPendingBulkDelete: Dispatch<SetStateAction<Template[] | null>>
   setSelectedIds: Dispatch<SetStateAction<Set<string>>>
+  /** 権限を確かめている間。鍵や「閲覧のみ」を出さず、押せないだけにする。 */
+  leadPending: boolean
+  /** 条件を1つにした文字。見出しの四角へ渡す（変わったら一覧が選択を外す）。 */
+  selectionResetKey: string
   shownItems: Template[]
   templates: Template[]
   tokenNames: InsertTokenNames
@@ -82,7 +86,7 @@ type RenderTemplateListContext = {
 const KIND_ICONS = { image: ImageIcon, flex: LayoutTemplate, carousel: GalleryHorizontal, question: HelpCircle, video: Video } as const
 const kindIcon = (kind: string) => Object.prototype.hasOwnProperty.call(KIND_ICONS, kind) ? KIND_ICONS[kind as keyof typeof KIND_ICONS] : FileText
 
-export function renderTemplateList({ accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref, createLabel, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove, removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view }: RenderTemplateListContext) {
+export function renderTemplateList({ leadPending, selectionResetKey, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref, createLabel, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove, removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view }: RenderTemplateListContext) {
   return (accountLoading || view === 'loading' ? (
     <div className={styles.skeletonRows} aria-label="読み込み中" data-design-node="susGP">
       {[0, 1, 2, 3].map((i) => (
@@ -139,10 +143,12 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
               <TableHeadRow>
                 <ListLeadTh selection={{
                   label: 'このページのテンプレートをすべて選択',
+                  resetKey: selectionResetKey,
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && selectedCount > 0,
-                  onCheckedChange: () => toggleAllOnPage(),
-                  unavailableReason: canMutateTemplates ? null : '閲覧のみのため選べません',
+                  onCheckedChange: () => { if (canMutateTemplates) toggleAllOnPage() },
+                  unavailableReason: canMutateTemplates || leadPending ? null : '閲覧のみのため選べません',
+                  disabled: leadPending,
                 }} />
                 <Th className={styles.headCell}>テンプレート</Th>
                 {narrow && <Th className={styles.headCell}>種類</Th>}
@@ -174,7 +180,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
                     onContextMenuCapture={() => setContextId(t.id)}
 
                   >
-                    <ListLeadCell selection={{ label: `「${t.name}」を選択`, checked: selectedIds.has(t.id), onCheckedChange: () => toggleOne(t.id), unavailableReason: canMutateTemplates ? null : '閲覧のみのため選べません' }} />
+                    <ListLeadCell selection={{ label: `「${t.name}」を選択`, checked: selectedIds.has(t.id), onCheckedChange: () => { if (canMutateTemplates) toggleOne(t.id) }, unavailableReason: canMutateTemplates || leadPending ? null : '閲覧のみのため選べません', disabled: leadPending }} />
                     <NameCell
                       name={
                         <div className={styles.dotLine}>

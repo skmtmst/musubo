@@ -454,22 +454,26 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     resetKey: [query, usage, onlyArchived, pageSize, page].join('|'),
     canEdit,
     pending: staffRole === null,
+    selectable: (mark) => mark.isInherited ? '共有マークは編集してこのアカウント専用にしてから操作できます' : null,
     hint: host ? undefined : '付いている人がいるマークは、「…」から置き換え先を選んで保管します',
     onChanged: () => { if (host) host.reload(); else void load() },
     actions: host ? (bulkHostRemove ? [{
       key: 'delete', button: '削除', label: '削除する', destructive: true,
+      applies: (mark) => !mark.isInherited,
+      skipReason: '共有マークは対象外',
       run: async (mark) => { try { await bulkHostRemove(mark.id) } catch (cause) { throw new Error(bulkFailureReason(cause, '削除できませんでした')) } },
     }] : []) : [{
       key: 'archive', button: '保管する', label: '保管する',
       applies: (mark) => !mark.archivedAt && !mark.isDefault && !mark.isInherited,
       skipReason: '保管済み・初期値・共有のマークは対象外',
       note: '付いている人が0人のマークだけを保管します。',
-      run: async (mark) => {
+      run: async (mark, context) => {
         if (!accountId) throw new Error('アカウントを選び直してください')
         try {
           const impact = await api.supportMarks.archiveImpact(mark.id, accountId)
           if (!impact.success) throw new Error('保管の影響を確かめられませんでした')
           if ((impact.data.friendCount ?? 0) > 0) throw new Error('付いている人がいるので、「…」から置き換え先を選んでください')
+          context.ensureCurrent()
           const res = await api.supportMarks.archive(mark.id, accountId, { replacementMarkId: null, impactRevision: impact.data.impactRevision, expectedVersion: impact.data.expectedVersion }, crypto.randomUUID())
           if (!res.success) throw new Error('保管できませんでした')
         } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
@@ -535,7 +539,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
               >
                 <ListLeadCell
                   ordered
-                  selection={mark.isInherited && canEdit ? { ...bulk.rowSelection(mark), unavailableReason: '共有マークは編集してこのアカウント専用にしてから操作できます' } : bulk.rowSelection(mark)}
+                  selection={bulk.rowSelection(mark)}
                   draggable={canEdit && !fixed}
                   onDragStart={() => setDragId(mark.id)}
                   onDragEnd={() => setDragId(null)}

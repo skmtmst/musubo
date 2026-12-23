@@ -9,7 +9,7 @@ import { isSaveConflict } from '@/components/shared/save-conflict'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import StatusBadge from '@/components/shared/status-badge'
 import { RowNameLink } from '@/components/shared/table';
-import { ListLeadCell, ListLeadTh, type ListLeadSelection } from '@/components/shared/list-lead'
+import { ListLeadCell, ListLeadTh, type ListLeadHeadSelection } from '@/components/shared/list-lead'
 import { useListBulk } from '@/components/shared/use-list-bulk'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import { useListUrlValue, writeListUrlParam } from '@/components/shared/list-url-state';
@@ -158,7 +158,7 @@ function statusTone(rule: FriendAddRule) {
   return rule.status === 'published' ? 'active' : 'neutral'
 }
 
-function TableHead({ selection }: { selection: ListLeadSelection }) {
+function TableHead({ selection }: { selection: ListLeadHeadSelection }) {
   return (
     <thead>
       <TableHeadRow className={styles.headRow} data-table-layout="columns">
@@ -454,9 +454,10 @@ function FriendAddList() {
     getName: (rule) => rule.name,
     noun: '友だち追加時の設定',
     accountId: selectedAccountId,
-    resetKey: [search, appliedSearch, statusFilter, folder, perPage, page].join('|'),
+    resetKey: [kind, search, appliedSearch, statusFilter, folder, perPage, page, cursor ?? '', highlightedId ?? ''].join('|'),
     canEdit,
     pending: role === null,
+    loading,
     onChanged: () => { void load() },
     actions: [
       {

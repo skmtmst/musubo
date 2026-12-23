@@ -34,6 +34,8 @@ import styles from './list.module.css'
 import { conditionChips,LOAD_STATE_WORDS,responseTypeWord,stopNote,templateWord,triggerSummary,type LoadState } from './words'
 
 type RenderAutoReplyListContext = {
+  /** 条件を1つにした文字。見出しの四角へ渡す（変わったら一覧が選択を外す）。 */
+  selectionResetKey: string
   activeAccountName?: string | null
   tokenNames?: InsertTokenNames
   allOnPageSelected: boolean
@@ -100,7 +102,7 @@ function validCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
-export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
+export function renderAutoReplyList({ selectionResetKey, activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
   /* 順の番号：評価順のとき、このページの先頭が全体の何番目か（並べ替え中も動かない）。 */
   const orderBase = Math.max(0, Math.min(...liveOrder.shown.map((row) => sortedItems.findIndex((item) => item.id === row.id)).filter((n) => n >= 0), sortedItems.length))
   return <DelayedSkeleton loading={visibleLoadState === 'loading'} skeleton={
@@ -150,6 +152,7 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
             <TableHeadRow>
                 <ListLeadTh ordered selection={{
                   label: 'このページのルールをすべて選択',
+                  resetKey: selectionResetKey,
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && selectedCount > 0,
                   onCheckedChange: () => toggleAllOnPage(),

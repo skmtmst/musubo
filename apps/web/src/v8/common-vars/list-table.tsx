@@ -54,11 +54,15 @@ type RenderCommonVarListContext = {
   setContextId: Dispatch<SetStateAction<string | null>>
   setOpenMenuId: Dispatch<SetStateAction<string | null>>
   setSelected: Dispatch<SetStateAction<Set<string>>>
+  /** 権限を確かめている間。鍵や「閲覧のみ」を出さず、押せないだけにする。 */
+  leadPending: boolean
+  /** 条件を1つにした文字。見出しの四角へ渡す（変わったら一覧が選択を外す）。 */
+  selectionResetKey: string
   someOnPageSelected: boolean
   toggle: (id: string) => void
 }
 
-export function renderCommonVarList({ accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
+export function renderCommonVarList({ leadPending, selectionResetKey, accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
   return (accountLoading || (loading && items.length === 0 && !listFailed) ? (
     <div className={styles.skeletonRows} aria-label="読み込み中">
         {[0, 1, 2, 3].map((n) => (
@@ -111,9 +115,11 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
               <TableHeadRow>
                 <ListLeadTh selection={{
                   label: 'このページの共通情報をすべて選ぶ',
+                  resetKey: selectionResetKey,
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && someOnPageSelected,
-                  onCheckedChange: () =>
+                  disabled: leadPending,
+                  onCheckedChange: () => canWrite &&
                     setSelected((prev) => {
                       const next = new Set(prev)
                       for (const item of current) {
@@ -122,7 +128,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                       }
                       return next
                     }),
-                  unavailableReason: canWrite ? null : '閲覧のみのため選べません',
+                  unavailableReason: canWrite || leadPending ? null : '閲覧のみのため選べません',
                 }} />
                 <Th className={styles.headCell}>共通情報</Th>
                 <Th className={styles.headCell} help="このコードを本文に入れると、送るときに共通情報の中身へ置き換わります。">差し込みコード</Th>
@@ -151,7 +157,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                     onContextMenuCapture={() => setContextId(item.id)}
 
                   >
-                    <ListLeadCell selection={{ label: `${item.name}を選ぶ`, checked: selected.has(item.id), onCheckedChange: () => toggle(item.id), unavailableReason: canWrite ? null : '閲覧のみのため選べません' }} />
+                    <ListLeadCell selection={{ label: `${item.name}を選ぶ`, checked: selected.has(item.id), onCheckedChange: () => { if (canWrite) toggle(item.id) }, unavailableReason: canWrite || leadPending ? null : '閲覧のみのため選べません', disabled: leadPending }} />
                     <NameCell name={
                         <div className={styles.dotLine}>
                           <>

@@ -844,6 +844,9 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
 
   // 閲覧のみは選んでできる操作が無いので、選ぶチェックの列を出さない。
   const selectable = !readOnly
+  /* 権限の確認中は鍵も「閲覧のみ」も出さず、押せないだけ（独立レビュー R12）。 */
+  const selectPending = staffRole === null
+  const selectReason = selectable || selectPending ? null : '閲覧のみのため選べません'
   /* 左はし（四角）は閲覧のみでも灰色で出すので、列の数はいつも同じ。 */
   const colCount = 4 + displayColumns.length
   const renderFriendRow = useCallback((friend: FriendListItem) => {
@@ -853,7 +856,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
     const attention = String(friend.metadata?.__attention ?? '') === '1'
     return (
       <Tr key={friend.id} interactive href={`/friends/detail?id=${friend.id}`} onOpen={() => router.push(`/friends/detail?id=${friend.id}`)} selected={selectedIds.has(friend.id) || undefined} className={styles.row} data-friend-row data-row-id={friend.id}>
-        <ListLeadCell selection={{ label: `${friend.displayName}を選ぶ`, checked: selectedIds.has(friend.id), onCheckedChange: () => toggleSelect(friend.id), unavailableReason: selectable ? null : '閲覧のみのため選べません' }} />
+        <ListLeadCell selection={{ label: `${friend.displayName}を選ぶ`, checked: selectedIds.has(friend.id), onCheckedChange: () => toggleSelect(friend.id), unavailableReason: selectReason, disabled: selectPending }} />
         <Td columnKind="star">
           {rowCanEdit ? (
             <IconButton
@@ -942,7 +945,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         </Td>
       </Tr>
     )
-  }, [attentionMotion, selectable, router, selectedIds, toggleSelect, rowCanEdit, toggleAttention, narrow, displayColumns, allowedActions])
+  }, [attentionMotion, selectable, selectReason, selectPending, router, selectedIds, toggleSelect, rowCanEdit, toggleAttention, narrow, displayColumns, allowedActions])
   const table = (
     <RefreshCover refreshing={refreshing && loadStatus === 'ready'}><div className={styles.tableWrap} aria-busy={loadStatus === 'loading' || refreshing || undefined}>
       <DataTable cellPresentation="friends" data-design="V8FriendTable">
@@ -958,10 +961,12 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
           <TableHeadRow>
             <ListLeadTh selection={{
               label: '表示中の友だちをすべて選ぶ',
+              resetKey: selectionScope,
               checked: allSelected,
               indeterminate: selectedCount > 0 && !allSelected,
               onCheckedChange: (checked) => setSelectedIds(checked ? new Set(friends.map((friend) => friend.id)) : new Set()),
-              unavailableReason: selectable ? null : '閲覧のみのため選べません',
+              unavailableReason: selectReason,
+              disabled: selectPending,
             }} />
             <Th colSpan={2} columnKind="name">
               <span className={styles.thFriendInner}><Star size={16} aria-label="注目" className={styles.thStar} />友だち</span>

@@ -114,6 +114,8 @@ export async function archiveIfStillUnused(
   tagId: string,
   accountId: string,
   tagsApi: Pick<typeof api.tags, 'dependencies' | 'archive'> = api.tags,
+  /** 影響を読んだ後、保管を送る直前に呼ぶ（まとめて操作の世代の確かめ）。 */
+  beforeWrite?: () => void,
 ): Promise<{ success: boolean; error?: string }> {
   const res = await tagsApi.dependencies(tagId, accountId)
   if (!res.success) return { success: false, error: res.error }
@@ -121,6 +123,7 @@ export async function archiveIfStillUnused(
   const inUse = impact.friendCount > 0 || impact.references.length > 0 || impact.linkedActions.length > 0
     || impact.pendingRunCount > 0 || impact.blockingReferenceCount > 0 || !impact.canArchive
   if (inUse) return { success: false, error: 'in_use' }
+  beforeWrite?.()
   const archived = await tagsApi.archive(tagId, accountId, { expectedVersion: impact.tag.version, impactRevision: impact.revision }, crypto.randomUUID())
   if (!archived.success) return { success: false, error: archived.error }
   return { success: true }
@@ -667,10 +670,10 @@ export default function TagsTab({
         applies: (tag) => tag.status !== 'archived',
         skipReason: 'すでに保管済み',
         note: '使われていないタグだけを保管します。使われているタグは「…」から影響を見て1件ずつ保管してください。',
-        run: async (tag) => {
+        run: async (tag, context) => {
           if (!accountId) throw new Error('アカウントを選び直してください')
           let result: { success: boolean; error?: string }
-          try { result = await archiveIfStillUnused(tag.id, accountId) } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
+          try { result = await archiveIfStillUnused(tag.id, accountId, api.tags, context.ensureCurrent) } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
           if (!result.success) throw new Error(result.error === 'in_use' ? '使われているため保管できません' : '保管できませんでした')
         },
       },

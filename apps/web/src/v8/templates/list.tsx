@@ -1,5 +1,6 @@
 'use client'
 
+import { pruneSelection } from '@/components/shared/bulk-scope'
 import { isRichVideoTemplate } from './list-model'
 
 import { renderTemplateDialogs } from './list-dialogs'
@@ -492,7 +493,12 @@ export default function TemplatesListV8() {
   // 選んでいる間は Esc で選択を外す（旧い一覧と同じ）。
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
-  const selectedTemplates = templates.filter((t) => selectedIds.has(t.id))
+  /* 絞り込み・検索・タブ・フォルダ・ページを変えたら選択と開いている窓を外す。消えた行の選択も外す。 */
+  const selectionResetKey = [urlView.q, urlView.folder, urlView.chips, urlView.view, urlView.size, urlView.page, urlView.tab, activeSection, templateQuery].join('|')
+  useEffect(() => { setSelectedIds(current => current.size === 0 ? current : new Set()); setPendingBulkDelete(null); setMoveIds(null) }, [selectionResetKey])
+  const filteredKey = filteredTemplates.map((t) => t.id).join('\u0000')
+  useEffect(() => { setSelectedIds((current) => pruneSelection(current, filteredKey ? filteredKey.split('\u0000') : [])) }, [filteredKey])
+  const selectedTemplates = filteredTemplates.filter((t) => selectedIds.has(t.id))
   /** まとめて削除は「使っていない」ものだけ。 */
   const removableSelected = selectedTemplates.filter((t) => t.usageCount === 0)
   const usedSelectedCount = selectedTemplates.length - removableSelected.length
@@ -1040,7 +1046,7 @@ export default function TemplatesListV8() {
 
   /* ===== 一覧の中身（：読込中・読み込めない・空・0件を分ける） ===== */
   const sectionWord = activeSection === 'rich_video' ? 'リッチビデオのテンプレート' : activeSection === 'question' ? '質問のテンプレート' : 'メッセージのテンプレート'
-  const listBody = renderTemplateList({ accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
+  const listBody = renderTemplateList({ leadPending: staffRole === null, selectionResetKey, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
 
   /* ページ送りは型の pagination 枠へ。件数は部品の summary に入れる（絵：左に「26件中 1〜20件」、右に頁。帯の内側は部品の 10・20）。 */
   const showPager = view === 'ready' && filteredTemplates.length > 0

@@ -518,6 +518,12 @@ export default function ScenariosListV8() {
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
   const [selectionRows, setSelectionRows] = useState<ScenarioRow[]>([])
+  /* 条件・ページ・件数が変わったら、選択と開いた窓の対象を外す（独立レビュー R10）。 */
+  const selectionResetKey = `${listContextKey}|${perPage}`
+  useEffect(() => {
+    setSelectedIds(current => current.size === 0 ? current : new Set())
+    setSelectionRows(rows => rows.length === 0 ? rows : []); setMoveIds(null); setPendingStop(null)
+  }, [selectionResetKey])
   const selectedRows = [...new Map([...scenarios, ...selectionRows].map(row => [row.id, row])).values()].filter(row => selectedIds.has(row.id))
   const selectAllScenarios = async () => {
     const account = selectedAccountId
@@ -1076,6 +1082,7 @@ export default function ScenariosListV8() {
               <TableHeadRow>
                 <ListLeadTh ordered selection={{
                   label: 'このページのシナリオをすべて選択',
+                  resetKey: selectionResetKey,
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && selectedCount > 0,
                   onCheckedChange: () => toggleAllOnPage(),

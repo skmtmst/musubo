@@ -252,6 +252,18 @@ describe('V8 回答フォーム一覧', () => {
     expect(document.body.textContent).toContain('選んだ 1件のうち、1件をフォルダへ移す。')
   })
 
+  it('まとめて止める時に店の一部を扱えず 404 が返ったら、消えたとだけ言わず両方の理由を出す（独立レビュー R9）', async () => {
+    const { ApiError } = await import('@/lib/api')
+    deleteImpact.mockRejectedValue(new ApiError(404, 'Not found'))
+    await mount()
+    await act(async () => { (document.querySelector('input[aria-label="来店アンケートを選ぶ"]') as HTMLInputElement).click() })
+    const bar = document.querySelector('[aria-label="選択中のまとめ操作"]') as HTMLElement
+    await act(async () => { ([...bar.querySelectorAll('button')].find(item => item.textContent === '受付を止める') as HTMLButtonElement).click() })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '1件を受付を止める' })) })
+    await flush()
+    expect(document.body.textContent).toContain('すでにないか、このフォームを使う店の一部を操作できません')
+  })
+
   it('検索語を変えたら、選んでいたフォームの選択を外す', async () => {
     await mount()
     const box = () => document.querySelector('input[aria-label="来店アンケートを選ぶ"]') as HTMLInputElement

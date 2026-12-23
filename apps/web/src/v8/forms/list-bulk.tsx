@@ -10,7 +10,13 @@ import { UNFILED_VALUE, type Form } from './model'
 
 type FormBulkKey = 'move' | 'stop' | 'archive' | 'delete'
 
-const failure = bulkFailureReason
+/*
+ * フォームは、使っている店のどれかを扱えないとサーバーが 404 を返す（所属の全店を照らすため）。
+ * 「すでにありません」だけだと、残っているのに消えたように読めるので、両方の理由を書く（独立レビュー R9）。
+ */
+export const FORM_NOT_REACHABLE = 'すでにないか、このフォームを使う店の一部を操作できません'
+const failure = (cause: unknown, fallback: string) =>
+  cause instanceof ApiError && cause.status === 404 ? FORM_NOT_REACHABLE : bulkFailureReason(cause, fallback)
 
 /** まとめて操作の1件分の更新。入力欄の無い操作なので、失敗は投げて結果の欄に理由を出す。 */
 async function updateFormForBulk(formId: string, accountId: string, payload: Parameters<typeof api.forms.update>[2]) {
@@ -59,9 +65,10 @@ export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pe
       applies: form => form.isActive && form.status !== 'archived',
       skipReason: '受付中ではありません',
       note: '止めたあとも、集まった回答は残ります。',
-      run: async (form) => {
+      run: async (form, context) => {
         try {
           const found = await impact(form)
+          context.ensureCurrent()
           await updateFormForBulk(form.id, accountId!, { isActive: false, expectedContentRevision: found.contentRevision })
         } catch (cause) { throw new Error(failure(cause, '止められませんでした')) }
       },
@@ -71,9 +78,10 @@ export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pe
       applies: form => form.status !== 'archived',
       skipReason: 'もうアーカイブ済みです',
       note: '一覧から隠します。集まった回答と友だち情報に保存した答えは残ります。',
-      run: async (form) => {
+      run: async (form, context) => {
         try {
           const found = await impact(form)
+          context.ensureCurrent()
           if (!found.canArchive) throw new Error('今はアーカイブできません')
           const res = await api.forms.archive(form.id, accountId!, found.revision)
           if (!res.success) throw new Error('アーカイブできませんでした')
@@ -84,9 +92,10 @@ export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pe
       label: '削除する',
       destructive: true,
       note: '削除できるのは、未公開・回答なし・利用先なしのフォームだけです。それ以外はできなかった物として残ります。',
-      run: async (form) => {
+      run: async (form, context) => {
         try {
           const found = await impact(form)
+          context.ensureCurrent()
           if (!found.canDelete) throw new Error('未公開・回答なし・利用先なしのフォームだけ削除できます')
           const res = await api.forms.remove(form.id, accountId!, found.revision)
           if (!res.success) throw new Error('削除できませんでした')

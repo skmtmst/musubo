@@ -14,11 +14,11 @@ import { useFolderMove } from './use-folder-move'
 
 const items = [{ id: 'one', name: '一件目' }, { id: 'two', name: '二件目' }]
 let renders = 0
-function Harness({ accountId = 'a', canEdit = true, freshItems = false }: { accountId?: string; canEdit?: boolean; freshItems?: boolean }) {
+function Harness({ accountId = 'a', canEdit = true, pending = false, freshItems = false, rows = items, resetKey = 'all' }: { accountId?: string; canEdit?: boolean; pending?: boolean; freshItems?: boolean; rows?: typeof items; resetKey?: string }) {
   renders += 1
   if (renders > 30) throw new Error('同じ選択内容で再描画を繰り返しています')
-  const move = useFolderMove({ accountId, canEdit, items: freshItems ? [...items] : items, folders: [] as Folder[], move: net.move, onChanged: net.reload })
-  return <>{move.pageCheckbox}{items.map((item) => <div key={item.id}>{move.checkbox(item)}<button onClick={() => move.open(item)}>移す:{item.id}</button></div>)}{move.overlays}</>
+  const move = useFolderMove({ accountId, canEdit, pending, items: freshItems ? [...rows] : rows, folders: [] as Folder[], resetKey, move: net.move, onChanged: net.reload })
+  return <>{move.pageCheckbox}{rows.map((item) => <div key={item.id}>{move.checkbox(item)}<span data-lead={item.id} data-reason={move.leadSelection(item).unavailableReason ?? ''} data-disabled={String(Boolean(move.leadSelection(item).disabled))} /><button onClick={() => move.open(item)}>移す:{item.id}</button></div>)}{move.overlays}</>
 }
 beforeEach(() => { renders = 0; net.move.mockReset().mockResolvedValue(undefined); net.reload.mockReset(); net.toast.mockReset() })
 afterEach(cleanup)
@@ -92,4 +92,34 @@ it('409でも成功した行を残し、失敗した行だけを明示して再�
   fireEvent.click(screen.getByText('分類へ確定'))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one', 'two', 'two'])
+})
+
+it('窓を開いた後に一覧から消えた行には送らず、減った内容で確かめ直してもらう', async () => {
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  view.rerender(<Harness rows={[items[0]]} />)
+  fireEvent.click(screen.getByText('分類へ確定'))
+  expect(net.move).not.toHaveBeenCalled()
+  expect(screen.getByRole('dialog').textContent).toContain('一覧が変わりました')
+  fireEvent.click(screen.getByText('分類へ確定'))
+  await waitFor(() => expect(net.move).toHaveBeenCalledTimes(1))
+  expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one'])
+})
+
+it('絞り込み・検索・ページが変わったら、選択と開いている窓を外す', () => {
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  view.rerender(<Harness resetKey="q=別" />)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect((screen.getByLabelText('一件目を選ぶ') as HTMLInputElement).checked).toBe(false)
+  expect(net.move).not.toHaveBeenCalled()
+})
+
+it('権限の確認中は「閲覧のみ」の理由を出さず、押せないだけ', () => {
+  render(<Harness canEdit={false} pending />)
+  const lead = document.querySelector('[data-lead="one"]')!
+  expect(lead.getAttribute('data-reason')).toBe('')
+  expect(lead.getAttribute('data-disabled')).toBe('true')
 })

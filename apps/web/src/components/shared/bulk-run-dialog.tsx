@@ -5,9 +5,11 @@ import { Steps } from '@/components/templates/steps'
 import { formatNumber } from '@/lib/format'
 import { ApiError, extractApiErrorMessage } from '@/lib/api'
 import { japaneseDetailOf } from './api-error-message'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON, BulkRunStopped, bulkStoppedMessage, sameIds } from './bulk-scope'
 import Button from './button'
 import Dialog, { DialogActions } from './dialog'
 import FolderSelect from './folder-select'
+import { notifyToast } from './toast'
 import styles from './bulk-run-dialog.module.css'
 
 /**
@@ -16,11 +18,17 @@ import styles from './bulk-run-dialog.module.css'
  * 画面が投げた日本語の理由も、共通の読み取り口を通して同じ基準で出す。
  */
 export function bulkFailureReason(cause: unknown, fallback: string): string {
-  if (cause instanceof ApiError && cause.status === 403) return 'この操作を行う権限がありません'
-  if (cause instanceof ApiError && cause.status === 409) return 'ほかの人が先に変えました。読み直してください'
-  if (cause instanceof ApiError) return japaneseDetailOf(cause) || fallback
+  const japanese = (text: string) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(text) ? text : ''
+  if (cause instanceof ApiError) {
+    /* 403 はサーバーの日本語の理由（「この機能を操作する権限がありません」など）をそのまま出す。 */
+    if (cause.status === 403) return japanese(extractApiErrorMessage(JSON.stringify({ error: cause.message }), 400)) || 'この操作を行う権限がありません'
+    if (cause.status === 404) return 'すでにありません'
+    /* 409 は、使用中・人数・移し方などサーバーの理由を出す。理由が無い本当の競合だけ決まった言葉。 */
+    if (cause.status === 409) return japaneseDetailOf(cause) || 'ほかの人が先に変えました。読み直してください'
+    return japaneseDetailOf(cause) || fallback
+  }
   const detail = extractApiErrorMessage(JSON.stringify({ error: cause instanceof Error ? cause.message : '' }), 400)
-  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(detail) ? detail : fallback
+  return japanese(detail) || fallback
 }
 
 /*
@@ -33,6 +41,12 @@ export function bulkFailureReason(cause: unknown, fallback: string): string {
  *
  * 公開・送信・配布・有効にする、はここへ入れない（1件ずつ確かめる操作）。
  */
+
+export type BulkRunContext = {
+  folderId: string
+  /** 影響の取得と更新の間などで呼ぶ。操作の世代（店・条件・権限）が変わっていたら BulkRunStopped を投げる。 */
+  ensureCurrent: () => void
+}
 
 export type BulkRunAction<T> = {
   /** 帯のボタン・窓の題に使う短い名前（「フォルダへ移す」「停止する」「保管する」「削除する」）。 */
@@ -47,56 +61,116 @@ export type BulkRunAction<T> = {
   note?: string
   /** 移す先のフォルダを選ばせる。 */
   folders?: { value: string; label: string }[]
-  /** 1件ぶんを実行する。失敗は Error(理由) を投げる。 */
-  run: (target: T, context: { folderId: string }) => Promise<void>
+  /** 1件ぶんを実行する。失敗は Error(理由) を投げる。2回通信する操作は、間で context.ensureCurrent() を呼ぶ。 */
+  run: (target: T, context: BulkRunContext) => Promise<void>
 }
 
-export default function BulkRunDialog<T>({ noun, targets, getId, getName, action, onFinish, onClose }: {
+type Outcome = { succeededIds: string[]; failedIds: string[] }
+type Failed = { id: string; name: string; reason: string }
+
+export default function BulkRunDialog<T>({ noun, live, getId, getName, action, scope, blocked = false, onFinish, onInterrupted, onClose }: {
   /** 対象の呼び名（「回答フォーム」）。 */
   noun: string
-  targets: T[]
+  /** 今の一覧に見えていて、選ばれている行（描くたびに最新）。 */
+  live: readonly T[]
   getId: (target: T) => string
   getName: (target: T) => string
   action: BulkRunAction<T>
-  /** 1回でも実行したら呼ぶ。成功した物と、まだ残っている（失敗した）物の ID。 */
-  onFinish: (result: { succeededIds: string[]; failedIds: string[] }) => void
+  /** 操作の世代。店・条件・権限が変わると別の文字になる。 */
+  scope: string
+  /** 一覧の保存中など、いま実行させたくない間。 */
+  blocked?: boolean
+  /** 最後まで実行したら呼ぶ。成功した物と、まだ残っている（やり直せる）物の ID。 */
+  onFinish: (result: Outcome) => void
+  /** 途中で止めたら呼ぶ（一覧の読み直しに使う）。 */
+  onInterrupted: (result: Outcome) => void
   onClose: () => void
 }) {
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const [pending, setPending] = useState<T[]>(() => targets.filter(target => action.applies?.(target) ?? true))
-  const skipped = targets.length - targets.filter(target => action.applies?.(target) ?? true).length
+  const applies = (target: T) => action.applies?.(target) ?? true
+  /* 窓を開いた時の対象を固定する。件数・名前・送る対象はこの ID から出す。 */
+  const [confirmIds, setConfirmIds] = useState<string[]>(() => live.filter(applies).map(getId))
+  const [selectedCount, setSelectedCount] = useState(live.length)
+  const [notice, setNotice] = useState<string | null>(null)
+  const liveRef = useRef(live)
+  liveRef.current = live
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const names = useRef(new Map<string, string>())
+  for (const target of live) names.current.set(getId(target), getName(target))
+  const running = useRef(false)
   const [folderId, setFolderId] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [result, setResult] = useState<{ succeeded: T[]; failed: { target: T; reason: string }[] } | null>(null)
+  const [queueSize, setQueueSize] = useState(0)
+  const [result, setResult] = useState<{ succeeded: number; failed: Failed[] } | null>(null)
+  const [retryIds, setRetryIds] = useState<string[]>([])
   const needsFolder = Boolean(action.folders)
+  const nameOf = (id: string) => names.current.get(id) ?? id
 
-  const run = async () => {
-    if (busy || pending.length === 0 || (needsFolder && !folderId)) return
-    setBusy(true)
-    setProgress(0)
-    const succeeded: T[] = []
-    const failed: { target: T; reason: string }[] = []
-    for (const target of pending) {
-      try {
-        await action.run(target, { folderId })
-        succeeded.push(target)
-      } catch (cause) {
-        failed.push({ target, reason: bulkFailureReason(cause, 'できませんでした') })
+  const run = async (kind: 'first' | 'retry') => {
+    if (running.current || blocked || (needsFolder && !folderId)) return
+    const now = liveRef.current
+    const byId = new Map(now.map(target => [getId(target), target]))
+    const queue: T[] = []
+    const missing: Failed[] = []
+    if (kind === 'first') {
+      const nowIds = now.filter(applies).map(getId)
+      if (!sameIds(confirmIds, nowIds) || selectedCount !== now.length) {
+        setConfirmIds(nowIds); setSelectedCount(now.length); setNotice(BULK_CHANGED_NOTICE)
+        return
       }
-      if (!alive.current) return
-      setProgress(value => value + 1)
+      queue.push(...nowIds.map(id => byId.get(id)!))
+    } else {
+      /* やり直しは最新の行（名前・版）で。一覧から消えた物・対象でなくなった物は送らない。 */
+      for (const id of retryIds) {
+        const target = byId.get(id)
+        if (target && applies(target)) queue.push(target)
+        else missing.push({ id, name: nameOf(id), reason: BULK_MISSING_REASON })
+      }
     }
-    setResult(current => ({ succeeded: [...(current?.succeeded ?? []), ...succeeded], failed }))
-    setPending(failed.map(entry => entry.target))
+    if (queue.length === 0 && missing.length === 0) return
+    running.current = true
+    setBusy(true); setProgress(0); setQueueSize(queue.length); setNotice(null)
+    const startScope = scopeRef.current
+    const current = () => alive.current && scopeRef.current === startScope
+    const ensureCurrent = () => { if (!current()) throw new BulkRunStopped() }
+    const succeeded: string[] = []
+    const failed: Failed[] = []
+    let stopped = false
+    for (const target of queue) {
+      if (!current()) { stopped = true; break }
+      const id = getId(target)
+      try {
+        await action.run(target, { folderId, ensureCurrent })
+        succeeded.push(id)
+      } catch (cause) {
+        if (cause instanceof BulkRunStopped || !current()) { stopped = true; break }
+        failed.push({ id, name: getName(target), reason: bulkFailureReason(cause, 'できませんでした') })
+      }
+      if (alive.current) setProgress(value => value + 1)
+    }
+    running.current = false
+    if (stopped) {
+      /* 送った分は必ず伝え、一覧を読み直す。窓はもう閉じているか、すぐ閉じる。 */
+      notifyToast(bulkStoppedMessage(succeeded.length, queue.length - succeeded.length - failed.length), { tone: 'info' })
+      onInterrupted({ succeededIds: succeeded, failedIds: [] })
+      if (alive.current) setBusy(false)
+      return
+    }
+    const retryable = failed.map(entry => entry.id)
+    setResult(previous => ({ succeeded: (previous?.succeeded ?? 0) + succeeded.length, failed: [...failed, ...missing] }))
+    setRetryIds(retryable)
     setBusy(false)
-    onFinish({ succeededIds: succeeded.map(getId), failedIds: failed.map(entry => getId(entry.target)) })
+    onFinish({ succeededIds: succeeded, failedIds: retryable })
   }
 
   const step = result ? 'result' : 'confirm'
-  const names = (list: T[]) => `${list.slice(0, 5).map(getName).join('、')}${list.length > 5 ? ` ほか${formatNumber(list.length - 5)}件` : ''}`
+  const nameList = (ids: string[]) => `${ids.slice(0, 5).map(nameOf).join('、')}${ids.length > 5 ? ` ほか${formatNumber(ids.length - 5)}件` : ''}`
   const title = `${noun}を${action.label.replace(/する$/, '')}`
+  const skipped = selectedCount - confirmIds.length
+  const blockedReason = blocked ? '一覧を保存しています。終わってから押してください' : undefined
 
   return <Dialog
     open
@@ -111,32 +185,33 @@ export default function BulkRunDialog<T>({ noun, targets, getId, getName, action
     ]} />}
     onCancel={() => { if (!busy) onClose() }}
     footer={result ? <DialogActions>
-      {result.failed.length > 0 ? <Button type="button" onClick={() => { setResult(current => current && { ...current, failed: [] }); void run() }} disabled={busy} busy={busy} busyLabel="やり直しています…">{`失敗した${formatNumber(result.failed.length)}件をやり直す`}</Button> : null}
+      {retryIds.length > 0 ? <Button type="button" onClick={() => { void run('retry') }} disabled={busy || blocked} disabledReason={blockedReason} busy={busy} busyLabel="やり直しています…">{`失敗した${formatNumber(retryIds.length)}件をやり直す`}</Button> : null}
       <Button type="button" variant="primary" onClick={onClose} disabled={busy}>閉じる</Button>
     </DialogActions> : <DialogActions>
       <Button type="button" onClick={onClose} disabled={busy}>キャンセル</Button>
-      <Button type="button" variant={action.destructive ? 'danger' : 'primary'} disabled={busy || pending.length === 0 || (needsFolder && !folderId)}
-        disabledReason={pending.length === 0 ? '選んだ中に、この操作が効く物がありません' : needsFolder && !folderId ? '移す先のフォルダを選んでください' : undefined}
-        busy={busy} busyLabel={`${formatNumber(progress)} / ${formatNumber(pending.length)} 件…`} onClick={() => { void run() }}>
-        {`${formatNumber(pending.length)}件を${action.label}`}
+      <Button type="button" variant={action.destructive ? 'danger' : 'primary'} disabled={busy || blocked || confirmIds.length === 0 || (needsFolder && !folderId)}
+        disabledReason={blockedReason ?? (confirmIds.length === 0 ? '選んだ中に、この操作が効く物がありません' : needsFolder && !folderId ? '移す先のフォルダを選んでください' : undefined)}
+        busy={busy} busyLabel={`${formatNumber(progress)} / ${formatNumber(queueSize)} 件…`} onClick={() => { void run('first') }}>
+        {`${formatNumber(confirmIds.length)}件を${action.label}`}
       </Button>
     </DialogActions>}
   >
     {result ? <div className={styles.body} role="status">
-      <p className={styles.lead}>{`${formatNumber(result.succeeded.length)}件を${action.label.replace(/する$/, 'しました').replace(/移す$/, '移しました')}。`}</p>
+      <p className={styles.lead}>{`${formatNumber(result.succeeded)}件を${action.label.replace(/する$/, 'しました').replace(/移す$/, '移しました')}。`}</p>
       {result.failed.length > 0 ? <>
         <p className={styles.failedLead}>{`${formatNumber(result.failed.length)}件はできませんでした。`}</p>
         <ul className={styles.failedList}>
-          {result.failed.map(({ target, reason }) => <li key={getId(target)} className={styles.failedRow}>
-            <span className={styles.failedName} title={getName(target)}>{getName(target)}</span>
+          {result.failed.map(({ id, name, reason }) => <li key={id} className={styles.failedRow}>
+            <span className={styles.failedName} title={name}>{name}</span>
             <span className={styles.failedReason}>{reason}</span>
           </li>)}
         </ul>
-        <p className={styles.note}>閉じると、できなかった分だけが選ばれた状態に戻ります。</p>
+        {retryIds.length > 0 ? <p className={styles.note}>閉じると、できなかった分だけが選ばれた状態に戻ります。</p> : null}
       </> : null}
     </div> : <div className={styles.body}>
-      <p className={styles.lead}>{`選んだ ${formatNumber(targets.length)}件のうち、${formatNumber(pending.length)}件を${action.label}。`}</p>
-      {pending.length > 0 ? <p className={styles.names}>{names(pending)}</p> : null}
+      {notice ? <p className={styles.danger} role="alert">{notice}</p> : null}
+      <p className={styles.lead}>{`選んだ ${formatNumber(selectedCount)}件のうち、${formatNumber(confirmIds.length)}件を${action.label}。`}</p>
+      {confirmIds.length > 0 ? <p className={styles.names}>{nameList(confirmIds)}</p> : null}
       {skipped > 0 ? <p className={styles.note}>{`${formatNumber(skipped)}件は対象外です${action.skipReason ? `（${action.skipReason}）` : ''}。`}</p> : null}
       {action.note ? <p className={styles.note}>{action.note}</p> : null}
       {action.destructive ? <p className={styles.danger}>元に戻せません。</p> : null}

@@ -46,6 +46,8 @@ export default function FieldsTable({ accountId, canEdit, host, items, loaded, s
     resetKey: [query, type, folderFilter, pageSize, page].join('|'),
     canEdit,
     pending: staffRole === null,
+    loading: !ready,
+    selectable: (field) => field.isInherited ? '共通項目は移行後に操作できます' : null,
     hint: host ? undefined : '使われている項目と共通項目は、まとめて削除できません',
     onChanged: () => { if (host) host.reload(); else void load() },
     actions: bulkRun ? [{
@@ -55,7 +57,6 @@ export default function FieldsTable({ accountId, canEdit, host, items, loaded, s
       run: async (field) => { try { await bulkRun(field.id) } catch (cause) { throw new Error(bulkFailureReason(cause, '削除できませんでした')) } },
     }] : [],
   })
-  const inheritedReason = '共通項目は移行後に操作できます'
   return status === 'forbidden' ? (
     <ListState kind="forbidden" title="友だち情報欄を見る権限がありません" description={forbiddenMessageForRole(staffRole, host ? 'hq' : 'store', { error: errorCause })} onRetry={() => load({ userInitiated: true })} />
   ) : status === 'error' ? (
@@ -97,7 +98,7 @@ export default function FieldsTable({ accountId, canEdit, host, items, loaded, s
               >
                 <ListLeadCell
                   ordered
-                  selection={field.isInherited ? { ...bulk.rowSelection(field), unavailableReason: canEdit ? inheritedReason : bulk.rowSelection(field).unavailableReason } : bulk.rowSelection(field)}
+                  selection={bulk.rowSelection(field)}
                   draggable={canEdit && !field.isInherited}
                   onDragStart={() => { if (!canEdit || field.isInherited) return; setDragId(field.id) }}
                   onDragEnd={() => setDragId(null)}

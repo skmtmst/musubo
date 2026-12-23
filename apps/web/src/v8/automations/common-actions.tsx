@@ -29,7 +29,7 @@ import { type FolderPanelRow } from '@/components/shared/folder-panel'
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { ActionCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
-import { ListLeadCell, ListLeadTh, type ListLeadSelection } from '@/components/shared/list-lead'
+import { ListLeadCell, ListLeadTh, type ListLeadHeadSelection } from '@/components/shared/list-lead'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import Dialog from '@/components/shared/dialog'
@@ -75,7 +75,7 @@ export function versionsHref(id: string): string {
   return `/common-actions/versions?id=${encodeURIComponent(id)}`
 }
 
-function TableHead({ selection }: { selection: ListLeadSelection }) {
+function TableHead({ selection }: { selection: ListLeadHeadSelection }) {
   return (
     <thead>
       <TableHeadRow data-table-layout="columns">
@@ -178,7 +178,8 @@ export default function CommonActionsV8() {
   useEffect(() => { setPage(1) }, [filter, folderFilter, deferredQuery, pageSize, selectedAccountId])
 
   const folderMove = useFolderMove({
-    accountId: selectedAccountId, canEdit: canEdit, items: items, folders,
+    accountId: selectedAccountId, canEdit: canEdit, pending: canManage === null, items: items, folders,
+    resetKey: [filter, query, folderFilter, pageSize, page].join('|'),
     move: (item, folderId) => moveCommonActionToFolder(item.id, selectedAccountId!, folderId),
     onChanged: async () => { await load(); await loadFolders() },
   })

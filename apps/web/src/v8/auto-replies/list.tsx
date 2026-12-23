@@ -1,5 +1,6 @@
 'use client'
 
+import { pruneSelection } from '@/components/shared/bulk-scope'
 import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
 
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -469,7 +470,15 @@ export default function AutoRepliesListV8() {
   /* 選んでいる間は Esc で選択を外す（動きの点検 12 番）。 */
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
-  const selectedRules = rules.filter((r) => selectedIds.has(r.id))
+  /* 検索・フォルダ・並び・絞り込み・件数・ページを変えたら選択と移す窓を外す。絞り込みから外れた・消えた行の選択も外す。 */
+  const selectionResetKey = listContextKey
+  useEffect(() => { setSelectedIds(current => current.size === 0 ? current : new Set()) }, [selectionResetKey])
+  /* 店の切り替えでは窓を残して押せなくする（下の moveTargetStale）。条件の変更では窓を閉じる。 */
+  const moveConditionKey = JSON.stringify([query, folderFilter, sortKey, conflictOnly, stoppedOnly, timedOnly, zeroThisMonthOnly, savedFilter, pageSize, page])
+  useEffect(() => { setMoveIds(null) }, [moveConditionKey])
+  const sortedKey = sortedItems.map((r) => r.id).join('\u0000')
+  useEffect(() => { setSelectedIds((current) => pruneSelection(current, sortedKey ? sortedKey.split('\u0000') : [])) }, [sortedKey])
+  const selectedRules = sortedItems.filter((r) => selectedIds.has(r.id))
   const stoppableIds = selectedRules.filter((r) => r.isActive).map((r) => r.id)
   const resumableIds = selectedRules.filter((r) => !r.isActive && r.lifecycleStatus !== 'draft').map((r) => r.id)
 
@@ -890,7 +899,7 @@ export default function AutoRepliesListV8() {
     </>
   )
 
-  const listBody = renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
+  const listBody = renderAutoReplyList({ selectionResetKey, activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
 
   /* ページ送りは型の pagination 枠へ（余白は型）。 */
   const listPager = ready ? (
