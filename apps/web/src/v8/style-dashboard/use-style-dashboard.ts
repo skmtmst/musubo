@@ -1,4 +1,5 @@
 'use client'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { forgetDeviceSnapshotsExcept, readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
 import { ApiError } from '@/lib/api/transport/errors'
@@ -457,15 +458,24 @@ export function useStyleDashboard(style: IndustryStyle) {
     if (action.href) router.push(action.href)
   }
 
+  /* 出席・無断欠席（全員まとめても）は共通の一括の流れで送る。店・権限・名簿が変わったら残りは送らない。 */
+  const attendRunner = useBulkRunner<StyleRoster['members'][number]>({
+    getId: (member) => member.bookingId ?? '',
+    live: canWrite && roster ? attendanceTargets(roster, null) : [],
+    scope: `${accountId}|${canWrite}|${roster?.rowId ?? ''}`,
+    allowed: canWrite,
+  })
   const attend = async (r: StyleRoster, bookingId: string | null, status: 'attended' | 'no_show' = 'attended') => {
-    if (busy) return
-    const targets = attendanceTargets(r, bookingId)
+    if (busy || attendRunner.blocked) return
+    const ids = attendanceTargets(r, bookingId).map((member) => member.bookingId!)
+    if (ids.length === 0) return
     setBusy('attend')
-    let failedCount = 0
-    for (const m of targets) {
-      try { await eventsApi.updateBooking(accountId, m.eventId!, m.bookingId!, { status }) } catch { failedCount += 1 }
-    }
+    const out = await attendRunner.each(ids, async (member) => {
+      await eventsApi.updateBooking(accountId, member.eventId!, member.bookingId!, { status })
+    })
     setBusy('')
+    if (!out || out.interrupted) return
+    const failedCount = out.failed.length + out.missing.length
     const word = status === 'attended' ? '出席' : '無断欠席'
     notifyToast(failedCount ? `${formatNumber(failedCount)}人を${word}にできませんでした。` : `${word}にしました。`, failedCount ? { tone: 'error' } : undefined)
     setRosterId(r.rowId)

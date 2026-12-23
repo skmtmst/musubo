@@ -104,3 +104,20 @@ it('51件を読み切った全員操作でも、取消を除き2ページ目の�
   expect(calls.update).toHaveBeenNthCalledWith(1, 'lesson-account', 'event-real', 'booking-0', { status: 'attended' });
   expect(calls.update).toHaveBeenNthCalledWith(2, 'lesson-account', 'event-real', 'booking-50', { status: 'attended' });
 });
+
+it('全員出席を続けて2回押しても、同じ人へは1回だけ送る', async () => {
+  const items = Array.from({ length: 51 }, (_, index) => ({ ...bookings[0], id: `booking-${index}`, friend_display_name: '同じ名前', status: index === 0 || index === 50 ? 'confirmed' : 'cancelled' }))
+  calls.list.mockImplementation((_accountId, _eventId, query) => Promise.resolve({ items: items.slice((query.page - 1) * 50, query.page * 50), total: items.length, limit: 50, sort: [] }))
+  const { result } = await loadRoster(51)
+  let release: (value: unknown) => void = () => {}
+  calls.update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  await act(async () => {
+    void result.current.attend(result.current.roster!, null)
+    void result.current.attend(result.current.roster!, null)
+  })
+  await act(async () => { release({}) })
+  await act(async () => {})
+  expect(calls.update).toHaveBeenCalledTimes(2)
+  expect(calls.update).toHaveBeenNthCalledWith(1, 'lesson-account', 'event-real', 'booking-0', { status: 'attended' })
+  expect(calls.update).toHaveBeenNthCalledWith(2, 'lesson-account', 'event-real', 'booking-50', { status: 'attended' })
+})
