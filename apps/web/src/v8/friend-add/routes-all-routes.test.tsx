@@ -33,6 +33,16 @@ it('すべての友だち追加を選ぶと、リンクの一覧を畳み、選�
   expect(screen.getAllByRole('checkbox')).toHaveLength(2)
 })
 
+it('すべての友だち追加を選んだ時は、選んだ数の欄に呼び名を重ねて出さず、リンクを選ぶ時は数を出す', () => {
+  const { container } = render(<Host initial={{ ...EMPTY_DEFINITION, routeIds: ['route-1'] }} />)
+  expect(screen.getByText('1つ選んでいます')).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: /すべての友だち追加/ }))
+  const named = Array.from(container.querySelectorAll('span,p')).filter((node) => node.textContent?.trim() === 'すべての友だち追加' && !node.closest('label'))
+  expect(named).toHaveLength(0)
+  fireEvent.click(screen.getByRole('radio', { name: /選んだ流入リンクから来た人/ }))
+  expect(screen.getByText('選んでいません')).toBeTruthy()
+})
+
 it('閲覧のみでは選ぶ形を置かず、すべての友だち追加であることを文字で見せる', () => {
   render(<Host initial={{ ...EMPTY_DEFINITION, allRoutes: true }} canEdit={false} />)
   expect(screen.queryAllByRole('radio')).toHaveLength(0)
