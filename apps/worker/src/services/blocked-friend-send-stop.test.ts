@@ -414,7 +414,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
 
   test.each([['1分前', 29, true], ['1分後', 31, false]] as const)('もとの友だち追加（日本時間の印つき）とやり直しの予定が、復元の%sの時', async (_name, minutes, blocked) => {
     const jst = new Date(Date.parse(at(minutes)) + 9 * 3_600_000).toISOString().replace('Z', '+09:00');
-    const runId = await start('friend_add');
+    const runId = await start('friend_add', SEND_THEN_TAG, at(minutes));
     await comeBack('受信で復元', 30);
     followed(minutes);
     db.raw.prepare('UPDATE friend_add_events SET occurred_at=?').run(jst);
@@ -471,5 +471,63 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(0);
     await fireEvent(db.db, 'friend_add', { friendId: 'f', occurredAt: at(60) }, 'token', 'a');
     expect(sent()).toBe(1);
+  });
+
+  test('独立レビュー：リース切れの再実行予定が復元より前なら送らない', async () => {
+    const runId = await start('form_submitted');
+    // Workerが送信処理をつかんで止まり、予定されたリースの期限がブロック中に来た。
+    db.raw.prepare("UPDATE automation_runs SET status='running',lease_expires_at=? WHERE id=?").run(at(20),runId);
+    db.raw.prepare("UPDATE automation_run_steps SET status='running',started_at=?,lease_expires_at=? WHERE automation_run_id=? AND step_key='send'").run(at(15),at(20),runId);
+    await comeBack('受信で復元',30);
+    expect(await run(runId,at(60))).toBe('success');
+    expect(sent()).toBe(0);
+    expect(last()).toMatchObject({status:'skipped',error_message:NOT_SENT});
+    expect(tagged()).toBe(true);
+  });
+
+  test('独立レビュー：台帳の行を読めないまま遅い友だち追加をイベントバスで受けても古い案内を送らない', async () => {
+    await start('friend_add'); // 公開済みの自動化を用意する
+    await comeBack('受信で復元',30);
+    // 友だち追加イベントの台帳を作れなかった場合も、発生時刻はイベントにある。
+    await fireEvent(db.db,'friend_add',{friendId:'f',sourceEventId:'old-no-ledger',occurredAt:at(0)},'token','a');
+    expect(sent()).toBe(0);
+    await fireEvent(db.db,'friend_add',{friendId:'f',sourceEventId:'new-no-ledger',occurredAt:at(60)},'token','a');
+    expect(sent()).toBe(1);
+  });
+
+  /** 送る処理をつかんだまま止まった実行にする。つかんだのは minutes 分、期限はその5分後。 */
+  const stuck = (runId: string, minutes: number) => {
+    db.raw.prepare("UPDATE automation_runs SET status='running',lease_expires_at=? WHERE id=?").run(at(minutes + 5), runId);
+    db.raw.prepare("UPDATE automation_run_steps SET status='running',started_at=?,lease_expires_at=? WHERE automation_run_id=? AND step_key='send'").run(at(0), at(minutes + 5), runId);
+  };
+  test.each([['前につかみ、期限は後に切れた', 29, 0], ['後につかんだ', 31, 1]] as const)('送る途中で止まった実行の取り直し：復元より%s分は %3$d 通', async (_name, minutes, count) => {
+    const runId = await start('form_submitted');
+    stuck(runId, minutes);
+    await comeBack('受信で復元', 30);
+    expect(await run(runId, at(60))).toBe('success');
+    expect(sent()).toBe(count);
+    expect(tagged()).toBe(true);
+    expect(openReservations()).toBe(0);
+  });
+
+  test.each([
+    ['復元より前に作った', '受信で復元', 'form_submitted', 0, 0], ['復元より後に作った', '受信で復元', 'form_submitted', 31, 1],
+    ['復元の記録が無い', '記録なし', 'form_submitted', 0, 1], ['もう一度友だち追加した', '友だち追加', 'form_submitted', 0, 1],
+  ] as const)('始める前に止まった実行：%s人には決まりどおり', async (_name, how, type, created, count) => {
+    const runId = await start(type, SEND_THEN_TAG, at(created));
+    await comeBack(how, 30);
+    expect(await run(runId, at(60))).toBe('success');
+    expect(sent()).toBe(count);
+  });
+
+  test('台帳に行が無い友だち追加の時刻は実行に残し、送信Webhookの本文には出さない', async () => {
+    await start('friend_add', [{ id: 'hook', type: 'send_webhook', params: { webhookId: 'w' }, onFailure: 'stop' }]);
+    db.raw.exec("DELETE FROM automation_run_steps; DELETE FROM automation_runs; INSERT INTO outgoing_webhooks(id,line_account_id,name,url,event_types,is_active) VALUES('w','a','外部','https://example.test/hook','[]',1)");
+    await fireEvent(db.db, 'friend_add', { friendId: 'f', sourceEventId: 'hooked', occurredAt: at(0), eventData: { displayName: '花子' } }, 'token', 'a');
+    const input = JSON.parse((db.raw.prepare('SELECT input_event_json j FROM automation_runs').get() as { j: string }).j);
+    expect(input).toMatchObject({ displayName: '花子', type: 'friend_add', __followedAt: at(0) });
+    const bodies = JSON.stringify(db.raw.prepare('SELECT * FROM outgoing_webhook_deliveries').all());
+    expect(bodies).toContain('花子');
+    expect(bodies).not.toContain('__followedAt');
   });
 });

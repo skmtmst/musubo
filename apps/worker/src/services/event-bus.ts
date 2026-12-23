@@ -202,6 +202,7 @@ export async function fireEvent(
       sourceEventId: enrichedPayload.sourceEventId!,
       friendId: enrichedPayload.friendId,
       eventData: enrichedPayload.eventData,
+      ...(eventType === 'friend_add' && enrichedPayload.occurredAt ? { followedAt: enrichedPayload.occurredAt } : {}),
       lineAccessToken,
     }, { emitEvent: fireEvent }));
   }

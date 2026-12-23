@@ -665,6 +665,7 @@ async function webhookExecutor(
   // 本文は共通封筒（要件26 §6-2）、ヘッダは X-Harness-* の
   // 共通契約に揃える。イベントIDは冪等キー（step.id）と同じ値なので、
   // 自動化の再試行で同じ出来事を指し続ける。
+  const { __followedAt: _followedAt, ...event } = context.inputEvent;
   const body = buildOutgoingWebhookBody({
     eventId: context.idempotencyKey,
     eventType: typeof context.inputEvent?.type === 'string' ? context.inputEvent.type : 'automation.send_webhook',
@@ -672,7 +673,7 @@ async function webhookExecutor(
       ? context.inputEvent.occurredAt
       : (dependencies.now?.() ?? new Date().toISOString()),
     accountId: context.lineAccountId,
-    data: { friendId: context.friendId ?? null, event: context.inputEvent },
+    data: { friendId: context.friendId ?? null, event },
     attempt: context.attemptNumber,
   });
   if (dependencies.webhookDeliveryMode !== 'immediate') {

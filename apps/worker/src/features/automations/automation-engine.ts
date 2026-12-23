@@ -578,7 +578,9 @@ export async function processAutomationRun(
     }
 
     // つかむと消えるので、先に控える。
-    const retryAt = step.retry_at;
+    // 送る途中で止まった実行の取り直しでは、前につかんだ時刻を、送る予定だった時刻とみなす。
+    const retryAt = step.retry_at ?? (step.status === 'running' && step.lease_expires_at
+      ? addMinutes(step.lease_expires_at, -leaseMinutes) : null);
     const claimed = await claimStep(db, step, now, leaseMinutes);
     if (!claimed) {
       if (step.status === 'running' && step.attempt_number >= MAX_ATTEMPTS) {

@@ -116,6 +116,8 @@ export interface AutomationEventInput {
   sourceEventId: string;
   friendId?: string | null;
   eventData?: Record<string, unknown>;
+  /** もとの友だち追加の時刻。友だち追加の台帳に行が無い時に使う。 */
+  followedAt?: string;
   lineAccessToken?: string;
 }
 
@@ -237,7 +239,7 @@ async function startCandidate(
       sourceEventId: input.sourceEventId,
       idempotencyKey: input.sourceEventId,
       friendId: input.friendId,
-      inputEvent: { ...input.eventData, type: input.eventType },
+      inputEvent: { ...input.eventData, type: input.eventType, ...(input.followedAt ? { __followedAt: input.followedAt } : {}) },
       conditionMatched,
       now: options.now,
     });
