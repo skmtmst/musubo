@@ -224,4 +224,42 @@ describe('まとめての実行の仕組み：止まった時の知らせの数'
     expect((await done)?.uncertain).toEqual(['1', '2'])
     expect(net.toast).toHaveBeenCalledExactlyOnceWith('0件は終わりました。2件は送りましたが、結果を確かめられませんでした。一覧で確かめてください。一覧を読み直します。', { tone: 'info' })
   })
+  it('書く前の確かめで止まった印を画面が別の失敗に包んで投げ直しても、送っていない行は「していません」に数える', async () => {
+    let release: () => void = () => {}
+    const sent = vi.fn()
+    const live = [row('1'), row('2')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => {
+      done = hook.result.current.each(['1', '2'], async (_r, { ensureCurrent }) => {
+        await new Promise<void>(resolve => { release = resolve })
+        try { ensureCurrent() } catch (cause) { throw new Error(`包んだ: ${String(cause)}`) }
+        sent()
+      })
+    })
+    goAwayAndBack(hook, live)
+    await act(async () => { release(); await done })
+    const out = await done
+    expect(sent).not.toHaveBeenCalled()
+    expect(out?.uncertain).toEqual([])
+    expect(out?.interrupted).toBe(true)
+    expect(net.toast).toHaveBeenCalledExactlyOnceWith('0件は終わりました。残り2件はしていません。一覧を読み直します。', { tone: 'info' })
+  })
+
+  it('まとめて1回で送る前の確かめで止まった印を包んで投げ直しても、「結果を確かめられません」に数えない', async () => {
+    let release: () => void = () => {}
+    const live = [row('1'), row('2')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => {
+      done = hook.result.current.batch(['1', '2'], async (_rows, { ensureCurrent }) => {
+        await new Promise<void>(resolve => { release = resolve })
+        try { ensureCurrent() } catch (cause) { throw new Error(`包んだ: ${String(cause)}`) }
+      })
+    })
+    goAwayAndBack(hook, live)
+    await act(async () => { release(); await done })
+    expect((await done)?.uncertain).toEqual([])
+    expect(net.toast).toHaveBeenCalledExactlyOnceWith('0件は終わりました。残り2件はしていません。一覧を読み直します。', { tone: 'info' })
+  })
 })

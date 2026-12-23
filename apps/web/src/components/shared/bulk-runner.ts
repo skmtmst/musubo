@@ -194,10 +194,11 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
           if (!current()) { out.interrupted = true; break }
           const row = listed(id)
           if (!row) { out.missing.push(id); options.onProgress?.(++done); continue }
-          /* 画面が印を別の失敗に包んで投げ直しても、消えたと分かった行は「一覧にありません」に数える。 */
+          /* 画面が印を別の失敗に包んで投げ直しても、消えたと分かった行は「一覧にありません」、確かめで止めた行は「していません」に数える。 */
           let gone = false
+          let stopped = false
           const ensureCurrent = () => {
-            if (!current()) throw new BulkRunStopped()
+            if (!current()) { stopped = true; throw new BulkRunStopped() }
             if (!listed(id)) { gone = true; throw new BulkItemMissing() }
           }
           try {
@@ -206,7 +207,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
           } catch (cause) {
             if (cause instanceof BulkItemMissing || gone) out.missing.push(id)
             /* 書く前の確かめで止めた行は送っていない。送った後に止まって失敗した行は、結果が分からない。 */
-            else if (cause instanceof BulkRunStopped) { out.interrupted = true; break }
+            else if (cause instanceof BulkRunStopped || stopped) { out.interrupted = true; break }
             else if (!current()) { out.uncertain.push(id); out.interrupted = true; break }
             else {
               out.failed.push({ row, cause })
@@ -236,12 +237,13 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
           if (row) rows.push(row); else out.missing.push(id)
         }
         if (rows.length === 0) return out
-        const ensureCurrent = () => { if (!current()) throw new BulkRunStopped() }
+        let stopped = false
+        const ensureCurrent = () => { if (!current()) { stopped = true; throw new BulkRunStopped() } }
         try {
           await write(rows, { ensureCurrent })
           out.succeeded.push(...rows)
         } catch (cause) {
-          if (cause instanceof BulkRunStopped) out.interrupted = true
+          if (cause instanceof BulkRunStopped || stopped) out.interrupted = true
           else if (!current()) { out.uncertain.push(...rows.map(idOf)); out.interrupted = true }
           else out.failed.push(...rows.map(row => ({ row, cause })))
         }
