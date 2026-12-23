@@ -1272,7 +1272,7 @@ export type {
 
 export {
   attachLineAccountRegistrationTags, createLineAccountTag, deleteLineAccountTag, getLineAccountFoldersByAccountIds, getLineAccountTag, getLineAccountTagsByAccountIds,
-  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, updateLineAccountTag,
+  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, swapLineAccountTagOrder, updateLineAccountTag,
 } from './line-account-tags';
 export type {
   LineAccountTag,

@@ -15,6 +15,9 @@ export const api17Paths={
     patch:{tags:['LINE Accounts'],summary:'名前・色・並び順を変更',parameters:[id],requestBody:body({...input,minProperties:1}),responses:{'200':response('変更後のフォルダ',folder),'404':{description:'同じ統括のフォルダがない'},...writeErrors}},
     delete:{tags:['LINE Accounts'],summary:'フォルダを削除し、アカウントを未分類にする',parameters:[id],responses:{'200':response('削除したID',{type:'object',properties:{id:{type:'string'}}}),'404':{description:'同じ統括のフォルダがない'},...writeErrors}},
   },
+  '/api/line-account-folders/{id}/swap-order':{
+    post:{tags:['LINE Accounts'],summary:'隣のフォルダと並び順を入れ替え（2件を1回で保存）',parameters:[id],requestBody:body({type:'object',required:['withId'],properties:{withId:{type:'string',minLength:1}}}),responses:{'200':response('入れ替えた2件のID',{type:'object',properties:{swapped:{type:'array',items:{type:'string'},minItems:2,maxItems:2}}}),'404':{description:'同じ統括のフォルダがない'},...writeErrors}},
+  },
   '/api/line-accounts/{id}/folder':{
     put:{tags:['LINE Accounts'],summary:'アカウントを1つのフォルダへ移動（nullは未分類）',parameters:[id],requestBody:body({type:'object',required:['folderId'],properties:{folderId:{type:['string','null']}}}),responses:{'200':response('移動後の所属',{type:'object',properties:{id:{type:'string'},folderId:{type:['string','null']},folder:{anyOf:[folder,{type:'null'}]}}}),'404':{description:'アカウントがない・担当範囲外'},...writeErrors}},
   },

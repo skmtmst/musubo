@@ -1,4 +1,5 @@
 import { prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
+import { restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
 import { timingSpan } from '../lib/server-timing.js';
 import { jstDateOffset } from '@line-crm/shared';
 import { customerAvailabilityDays } from '../services/restaurant-customer-week.js';
@@ -42,6 +43,7 @@ import {
   customerCourse,
   customerBooking,
   validCustomerDetails,
+  customerDetailsProblem,
   customerDetailValue,
   processRestaurantCustomerNotices,
   type CustomerStore,
@@ -126,6 +128,7 @@ async function finish(c:Context<Env>,store:CustomerStore,target?: CustomerNotice
   ctx.waitUntil(afterResponse.then(()=>runFollowups(followupEnv,store)));
 }
 restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
+  c.header('Cache-Control','private, no-store');
   const self = await identity(c);
   if (self instanceof Response) return self;
   const store = await dbFor(c.env)
@@ -138,6 +141,12 @@ restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
   const db=dbFor(c.env,store.id);
   const formReady=readRestaurantCustomerReservationForm(db,store.id,self.accountId);
   if(c.req.query('initial')==='1'){
+    // 予約一覧は空きの計算を待たない。予約変更・新規予約に進んだ時に週の空きを読む。
+    if(c.req.query('mine')==='1' && c.req.query('mineOnly')==='1') {
+      const [{form:reservationForm},courses,bookings,settings]=await Promise.all([formReady,customerCourses(c,store),customerBookings(db,store.id,self.uid),getBookingAdminSettings(db,store.line_account_id)]);
+      if(!settings)return liffBookingJson(c,{success:false,error:'not_found'},404);
+      return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,initial:{dates:[],courses,availability:[],bookings,mineOnly:true,cancelDeadlineMinutesBefore:settings.cancelDeadlineMinutesBefore}}});
+    }
     const today=tzDateStr(store.timezone,new Date()),requested=c.req.query('date');
     const selected=requested&&/^\d{4}-\d{2}-\d{2}$/.test(requested)&&requested>=today&&Number.isFinite(Date.parse(requested))?requested:today;
     const start=selected>jstDateOffset(6,new Date(today+'T03:00:00Z'))?jstDateOffset(-6,new Date(selected+'T03:00:00Z')):today;
@@ -338,7 +347,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         b.expectedVersion < 1
       )
         return liffBookingInputError(c, { success: false, error: 'expected_version_required' }, 400, ["expectedVersion"]);
-      if (action === 'confirm' && !validCustomerDetails(b)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ["note","customerPhone","customerName","customerBirthday","allergyNote"]);
+      const detailsProblem = action === 'confirm' ? customerDetailsProblem(b) : null;
+      if (detailsProblem) return liffBookingInputError(c, {success:false,error:'invalid_customer_details',message:detailsProblem.message}, 400, [detailsProblem.field]);
       if (action !== 'confirm' && (b.allergies !== undefined || b.customerBirthday !== undefined)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, [b.allergies !== undefined ? 'allergies' : 'customerBirthday']);
       const db = dbFor(c.env);
       const [row,settings]=await Promise.all([db
@@ -685,17 +695,25 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  WHERE q.form_id=s.form_id AND q.status='completed' AND q.form_id=? AND q.idempotency_key=? AND q.line_account_id=? AND q.friend_id=f.id AND f.line_platform_user_id=? AND f.line_account_id=? AND s.is_test=0`)
  .bind(b.formId,b.submissionKey,self.accountId,self.uid,self.accountId).first<{id:string;data:string;layout:string;fields:string}>();
  if(!saved)return liffBookingJson(c, {success:false,error:'saved_answer_required'},404);
- const block=collectInputs(parseLayout(saved.layout,saved.fields)).find(x=>x.id===b.blockId&&x.type==='booking');
- const picked=block ? normalizeBookingValue(JSON.parse(saved.data)[block.name]) : null;
+ const inputs=collectInputs(parseLayout(saved.layout,saved.fields)),answers=JSON.parse(saved.data) as Record<string,unknown>;
+ const block=inputs.find(x=>x.id===b.blockId&&x.type==='booking');
+ const picked=block ? normalizeBookingValue(answers[block.name]) : null;
  if(!block || block.booking?.kind!=='seats' || !picked || picked.kind!=='seats' || picked.storeId!==block.booking.storeId || (block.booking.courseId && picked.courseId!==block.booking.courseId))return liffBookingJson(c, {success:false,error:'invalid_booking_answer'},400);
  const store=await storeFor(c,self.accountId,picked.storeId);
  if(!store)return liffBookingJson(c, {success:false,error:'not_found'},404);
+ const contact=restaurantFormBookingContact(inputs,answers);
+ if(!contact){
+  /* 同じ基本欄（お名前・電話番号）が複数あり食い違うときは、形の壊れと分けて、直す欄を返す。 */
+  const mismatch=restaurantFormBookingContactMismatch(inputs,answers);
+  return mismatch ? liffBookingInputError(c,{success:false,error:'form_contact_mismatch'},400,[mismatch]) : liffBookingJson(c,{success:false,error:'invalid_booking_answer'},400);
+ }
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.id+':'+block.id));
  const requestId='form_'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
  const base=new URL(c.req.url);base.pathname='/api/liff/restaurant/holds';
  const headers={'Content-Type':'application/json',Authorization:c.req.header('Authorization')!};
  const old=await db.prepare('SELECT id,customer_version,status,hold_expires_at FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked.storeId,self.uid,requestId).first<{id:string;customer_version:number;status:string;hold_expires_at:string|null}>();
  let holdId:string,version:number;
+ const {form}=await readRestaurantCustomerReservationForm(db,store.id,self.accountId);
  if(old && (old.status!=='pending' || Date.parse(old.hold_expires_at??'')>Date.now())){
    if(old.status==='confirmed'||old.status==='cancelled'){
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
@@ -708,5 +726,5 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
    const result=await held.json() as {data:{id:string;version:number}};holdId=result.data.id;version=result.data.version;
  }
  base.pathname='/api/liff/restaurant/reservations/'+encodeURIComponent(holdId)+'/confirm';
- return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version})},c.env);
+ return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact})},c.env);
 });

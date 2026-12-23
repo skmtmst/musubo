@@ -208,17 +208,32 @@ export async function currentStampTier(db:D1Database,cardId:string,friendId:stri
   return {cardId:id,cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
 }
 export async function stampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,writeGuard?:{sql:string;args:unknown[]}):Promise<VisitStampWallet> {
-  await stampFriend(db,cardId,friendId,accountId);
-  if(await stampCardLocked(db,cardId,friendId,accountId))throw new StampError('前のカードのゴール特典を使うと受け取れます',409);
-  friendId=await canonicalStampFriend(db,cardId,friendId);
-  const settings=JSON.parse((await stampCard(db,cardId)).settings_json) as VisitStampSettings;
-  await db.batch(createStampWalletStatements(db,cardId,friendId,accountId,settings.receiptBonus??0,writeGuard?.sql??'1=1',writeGuard?.args??[]).concat(refreshStampVisitCount(db,cardId,friendId)));
+  // 所属・同じ人の財布・前段カードを同じ読取で照合し、同じ友だちを繰り返し読まない。
+  const context=await db.prepare(`WITH subject AS (
+    SELECT c.*,CASE WHEN COALESCE(f.user_id,'')='' THEN f.id ELSE COALESCE(
+      (SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends wf ON wf.id=w.friend_id WHERE w.card_id=c.id AND wf.user_id=f.user_id ORDER BY w.friend_id LIMIT 1),
+      (SELECT cf.id FROM friends cf JOIN visit_stamp_card_accounts ca ON ca.line_account_id=cf.line_account_id WHERE ca.card_id=c.id AND cf.user_id=f.user_id ORDER BY cf.id LIMIT 1),f.id) END AS friend_id
+    FROM friends f JOIN line_accounts a ON a.id=f.line_account_id JOIN visit_stamp_cards c ON c.tenant_id=a.tenant_id
+    JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id WHERE c.id=? AND f.id=? AND a.id=?
+  ) SELECT subject.*,NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=subject.id AND w.friend_id=subject.friend_id)
+    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=? AND c.active=1
+      AND json_extract(c.settings_json,'$.completion')='next_card' AND json_extract(c.settings_json,'$.nextCardId')=subject.id) AS locked FROM subject`)
+    .bind(cardId,friendId,accountId,accountId).first<CardRow&{friend_id:string;locked:number}>();
+  if(!context)throw new StampError('カードとお客さまの店舗が一致しません',403);
+  if(context.locked)throw new StampError('前のカードのゴール特典を使うと受け取れます',409);
+  friendId=context.friend_id;
+  const settings=JSON.parse(context.settings_json) as VisitStampSettings;
   // 期限切れは再読込でも一度だけ。残高はSQLの現在値を使う。
-  await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at)
+  const expire=db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at)
     SELECT ?,card_id,friend_id,?,'expire',-MAX(balance,0),'有効期限切れ','expire:'||expires_at||':'||version,datetime('now')
     FROM visit_stamp_wallets WHERE card_id=? AND friend_id=? AND expires_at IS NOT NULL AND julianday(expires_at)<=julianday('now') AND balance>0 AND ${writeGuard?.sql??'1=1'}`)
-    .bind(crypto.randomUUID(),accountId,cardId,friendId,...writeGuard?.args??[]).run();
-  const r=await db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(cardId,friendId).first<{balance:number;earned_total:number;expires_at:string|null}>();
+    .bind(crypto.randomUUID(),accountId,cardId,friendId,...writeGuard?.args??[]);
+  const results=await db.batch([
+    ...createStampWalletStatements(db,cardId,friendId,accountId,settings.receiptBonus??0,writeGuard?.sql??'1=1',writeGuard?.args??[]),
+    refreshStampVisitCount(db,cardId,friendId),expire,
+    db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(cardId,friendId),
+  ]);
+  const r=results[results.length-1].results[0] as {balance:number;earned_total:number;expires_at:string|null}|undefined;
   if(!r)throw new StampError('来店の記録が更新されました',409);
   return {cardId,friendId,balance:r.balance,earnedTotal:r.earned_total,expiresAt:r.expires_at};
 }

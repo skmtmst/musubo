@@ -1,4 +1,4 @@
-import type { RestaurantReservationAllergy } from '@line-crm/shared';
+import type { ReservationBoardEntry, RestaurantReservationAllergy } from '@line-crm/shared';
 import { compareRestaurantTables } from './restaurant-table-order'
 export { compareRestaurantTables } from './restaurant-table-order'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePreview, RestaurantClosureSaveResult, RestaurantSeatAvailability } from '@line-crm/shared'
@@ -43,6 +43,8 @@ export type RestaurantReservation = {
   /** 店だけが見るメモ。お客さまの画面には出ない。 */
   staff_memo?: string | null;
   hold_expires_at?: string | null; customer_version?: number; confirmation_revision?: number; dining_snapshot_json?: string | null; table_ids_json?: string;
+  /** 先の日付の予約を来店にする前に確かめるための情報（店の暦で判定。来店の印がある予約は null）。 */
+  attendanceWarning?: ReservationBoardEntry['attendanceWarning'];
   sync_direction: 'inbound_only'
 }
 export type RestaurantTable = {
@@ -204,6 +206,8 @@ export const restaurantTestApi = {
   issueIntakeAddress: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { id: string; storeId: string; localPart: string; address: string; graceDays: number } }>(withAccount('/api/restaurant-test/intake-addresses', accountId), { method: 'POST', body: JSON.stringify({ storeId }) }),
   decideApproval: (accountId: string, id: string, action: 'approve' | 'return', comment?: string) => fetchApi<{ success: true; data: RestaurantApprovalDecision }>(withAccount(`/api/restaurant-test/approvals/${id}`, accountId), { method: 'PATCH', body: JSON.stringify({ action, comment }) }),
   createReservation: (accountId: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string | null; allergyState?: 'unset'|'none'|'present'; allergenOverlap?: string[]; lineNotice: { sent: boolean; reason: string | null } } }>(withAccount('/api/restaurant-test/reservations/manual', accountId), { method: 'POST', body: JSON.stringify(body) }),
+  /** 予約1件（盤の形）。来店の確かめ情報 attendanceWarning を店の暦で付けて返す。 */
+  reservationEntry: (accountId: string, id: string) => fetchApi<{ success: true; data: { reservation: ReservationBoardEntry } }>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(id)}`, accountId)),
   updateReservation: (accountId: string, id: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi(withAccount(`/api/restaurant-test/reservations/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
   stopTable: (accountId: string, id: string, body: { storeId: string; expectedTableRevision: number; asOf: string; reservations: Array<{ id: string; expectedRevision: number; targetTableId: string | null }> }) => fetchApi(withAccount(`/api/restaurant-test/tables/${id}/stop`, accountId), { method: 'POST', body: JSON.stringify(body) }),
   attendance:(accountId:string,id:string,body:{action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show';expectedVersion:number;requestId:string;checkoutAmount?:number})=>fetchApi<{success:true;data:{stamp:{status:string;count:number};status?:string;customer_version?:number;departed_at?:string|null;arrived_at?:string|null}}>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(id)}/attendance`,accountId),{method:'POST',body:JSON.stringify(body)}),

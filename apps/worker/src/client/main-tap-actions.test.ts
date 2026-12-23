@@ -67,3 +67,90 @@ test('クーポンQRも未フォローなら友だち追加へ進み、追加前
   await vi.waitFor(() => expect(document.getElementById('addFriendBtn')).toBeTruthy());
   expect(couponMount).not.toHaveBeenCalled();
 });
+
+const restaurantMount = vi.hoisted(() => vi.fn());
+vi.mock('./restaurant/main.js', () => ({ mountRestaurant: restaurantMount }));
+
+test.each(['pick','mine','link-fails','not-following'])('飲食店の%sは公開設定とSDKを並行し、本人紐付け成功後にだけ先行取得を渡す', async mode => {
+  restaurantMount.mockClear();
+  window.history.replaceState(null, '', `/?liffId=store-id&page=restaurant&token=fixture${mode==='mine'?'&view=mine':''}`);
+  const sdk = globalThis as unknown as {liff:{init:ReturnType<typeof vi.fn>;getFriendship:ReturnType<typeof vi.fn>;getProfile:ReturnType<typeof vi.fn>}};
+  let startSdk!: () => void;
+  sdk.liff.init.mockImplementation(()=>new Promise<void>(resolve=>{startSdk=resolve;}));
+  if(mode==='not-following')sdk.liff.getFriendship.mockResolvedValue({friendFlag:false});
+  let completeConfig!: (response:Response)=>void;
+  let completeLink!: (response:Response)=>void;
+  const config = new Promise<Response>(resolve=>{completeConfig=resolve;});
+  const linked = new Promise<Response>(resolve=>{completeLink=resolve;});
+  const paths:string[]=[];
+  const fetch = vi.fn(async(input:string|URL,init?:RequestInit)=>{
+    const url=new URL(String(input),window.location.origin);paths.push(url.pathname);
+    if(url.pathname==='/api/liff/config')return config;
+    if(url.pathname==='/api/liff/link')return linked;
+    expect(url.pathname).toBe('/api/liff/restaurant/link/fixture');
+    expect(url.searchParams.get('liffId')).toBe('store-id');
+    expect(url.searchParams.get('mineOnly')).toBe(mode==='mine'?'1':null);
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer id-token');
+    expect(init?.cache).toBe('no-store');
+    return Response.json({success:true,data:{id:'fixture-store',timezone:'Asia/Tokyo'}});
+  });
+  vi.stubGlobal('fetch',fetch);
+  await import('./main.js');
+  await vi.waitFor(()=>expect(sdk.liff.init).toHaveBeenCalledOnce());
+  expect(paths).toEqual(['/api/liff/config']);
+  startSdk();
+  await vi.waitFor(()=>expect(paths).toContain('/api/liff/link'));
+  if(mode!=='not-following')await vi.waitFor(()=>expect(paths).toContain('/api/liff/restaurant/link/fixture'));
+  expect(restaurantMount).not.toHaveBeenCalled();
+  completeConfig(Response.json({success:true,data:{accountName:'見本の店',botBasicId:'@fixture'}}));
+  if(mode==='not-following') {
+    await vi.waitFor(()=>expect(document.getElementById('addFriendBtn')).toBeTruthy());
+    expect(paths).not.toContain('/api/liff/restaurant/link/fixture');
+    expect(restaurantMount).not.toHaveBeenCalled();
+    completeLink(Response.json({success:true}));
+    return;
+  }
+  completeLink(Response.json({success:mode!=='link-fails'}, {status:mode==='link-fails'?503:200}));
+  if(mode==='link-fails'){
+    await vi.waitFor(()=>expect(document.body.textContent).toContain('画面を開けませんでした'));
+    expect(restaurantMount).not.toHaveBeenCalled();
+  }else{
+    await vi.waitFor(()=>expect(restaurantMount).toHaveBeenCalledOnce());
+    const context=restaurantMount.mock.calls[0][1];
+    expect(context).toMatchObject({liffId:'store-id',lineUserId:'friend',idToken:'id-token',accountName:'見本の店'});
+    expect(await context.initial.result).toMatchObject({data:{id:'fixture-store'}});
+    expect(await context.sdk.getProfile()).toMatchObject({userId:'friend'});
+    expect(sdk.liff.getProfile).toHaveBeenCalledOnce();
+  }
+  expect(paths).toEqual(['/api/liff/config','/api/liff/link','/api/liff/restaurant/link/fixture']);
+});
+
+test('飲食店はSDKの未ログイン時に認証画面へ進み、予約の先読みを行わない',async()=>{
+  restaurantMount.mockClear();
+  window.history.replaceState(null,'','/?liffId=store-id&page=restaurant&token=fixture');
+  const sdk=(globalThis as unknown as {liff:Record<string,unknown>}).liff;
+  vi.stubGlobal('liff',{...sdk,isLoggedIn:()=>false});
+  const fetch=vi.fn(async(_input:string)=>configResponse());vi.stubGlobal('fetch',fetch);
+  await import('./main.js');
+  await vi.waitFor(()=>expect(sdk.login).toHaveBeenCalledOnce());
+  expect(fetch.mock.calls).toHaveLength(1);
+  expect(String(fetch.mock.calls[0]?.[0])).toContain('/api/liff/config');
+  expect(restaurantMount).not.toHaveBeenCalled();
+});
+
+test('公式SDKの取得に失敗したときは再実行を案内し予約データへ進まない',async()=>{
+  restaurantMount.mockClear();
+  window.history.replaceState(null,'','/?liffId=store-id&page=restaurant&token=fixture');
+  vi.stubGlobal('liff',undefined);
+  const fetch=vi.fn(async(_input:string)=>configResponse());vi.stubGlobal('fetch',fetch);
+  const preload=document.createElement('link');preload.id='liff-sdk-preload';preload.href='/fixture-sdk.js';document.head.append(preload);
+  try{
+    await import('./main.js');
+    await vi.waitFor(()=>expect(document.head.querySelector('script[src$="/fixture-sdk.js"]')).toBeTruthy());
+    document.head.querySelector('script[src$="/fixture-sdk.js"]')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(()=>expect(document.body.textContent).toContain('画面を開けませんでした'));
+    expect(fetch.mock.calls).toHaveLength(1);
+    expect(String(fetch.mock.calls[0]?.[0])).toContain('/api/liff/config');
+    expect(restaurantMount).not.toHaveBeenCalled();
+  }finally{preload.remove();document.head.querySelector('script[src$="/fixture-sdk.js"]')?.remove();}
+});
