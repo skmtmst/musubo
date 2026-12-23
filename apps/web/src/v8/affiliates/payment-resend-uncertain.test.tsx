@@ -98,11 +98,52 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     expect(screen.getByText(/鈴木一郎：返事が無く、送り直せたか確認できませんでした/)).toBeTruthy()
     expect(screen.getByText(/届いていない 1 人・届いたか確認できない 1 人/)).toBeTruthy()
 
-    mocks.createStatement.mockClear()
-    replies({ 'aff-2': async () => sentReply })
+    /* 2回目も3回目も、断られた人だけへ送る。台帳を読んでいない間、確認できない人の印は消えない。 */
+    replies({ 'aff-2': async () => { throw new ApiError(409, '締め内容が更新されています', 'VERSION_CONFLICT') } })
+    const ledgerReads = mocks.settlementCurrent.mock.calls.length
+    for (const round of [2, 3]) {
+      mocks.createStatement.mockClear()
+      mocks.notifyToast.mockClear()
+      await waitFor(() => expect(screen.getByRole('button', RESEND)).toHaveProperty('disabled', false))
+      await resend()
+      await waitFor(() => expect(mocks.notifyToast, `${round}回目`).toHaveBeenCalled())
+      expect(mocks.createStatement.mock.calls.map((call) => call[0].affiliateId), `${round}回目`).toEqual(['aff-2'])
+      expect(screen.getByRole('button', RELOAD)).toBeTruthy()
+    }
+    expect(mocks.settlementCurrent).toHaveBeenCalledTimes(ledgerReads)
+  })
+
+  it('台帳を読めても、その人の状態が分からなければ印を残す', async () => {
+    render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    mocks.createStatement.mockRejectedValue(new TypeError('Failed to fetch'))
     await resend()
-    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(1))
-    expect(mocks.createStatement.mock.calls[0]![0]).toMatchObject({ affiliateId: 'aff-2' })
+    const reload = await screen.findByRole('button', RELOAD)
+    await waitFor(() => expect(reload).toHaveProperty('disabled', false))
+    const partial = ledger([FAILED, SENT, SENT])
+    delete (partial.data.affiliates[0] as { statementNotificationStatus?: string }).statementNotificationStatus
+    mocks.settlementCurrent.mockResolvedValue(partial)
+    fireEvent.click(reload)
+    await waitFor(() => expect(toastText()).toContain('明細の状態を読み直しました'))
+    expect(screen.queryByRole('button', RESEND)).toBeNull()
+  })
+
+  it('印は店と締めごとに持ち、同じ紹介者がいるほかの店の再送を止めない', async () => {
+    const view = render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    mocks.createStatement.mockRejectedValue(new TypeError('Failed to fetch'))
+    await resend()
+    await screen.findByRole('button', RELOAD)
+    const other = ledger([FAILED, FAILED, FAILED])
+    other.data.settlementId = 'stl-2'
+    mocks.settlementCurrent.mockResolvedValue(other)
+    view.rerender(<Shell accountId="acc-2" accountName="二号店LINE" />)
+    await screen.findByRole('button', RESEND)
+    expect(screen.queryByRole('button', RELOAD)).toBeNull()
+    mocks.createStatement.mockClear()
+    await resend()
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+    expect(mocks.createStatement.mock.calls.every((call) => call[0].lineAccountId === 'acc-2' && call[0].settlementId === 'stl-2')).toBe(true)
   })
 
   it.each([
@@ -187,5 +228,33 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     release[0]!()
     await waitFor(() => expect(toastText()).toContain('本店LINEのLINEの知らせ再送'))
     expect(toastText()).toContain('1 人分を送り直しました／1 人分は失敗（佐藤花子）／1 人分は送り直せたか未確認（鈴木一郎）')
+  })
+
+
+  it('別の未達者だけを再送して失敗しても、台帳を読み直さずに前の未確認者を戻さない', async () => {
+    mocks.settlementCurrent.mockResolvedValue(ledger([FAILED,FAILED,SENT]))
+    render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    const rejected = () => Promise.reject(new ApiError(409, '締め内容が更新されています','VERSION_CONFLICT'))
+    replies({'aff-1':async()=>{throw new TypeError('Failed to fetch')}, 'aff-2':rejected})
+    mocks.settlementCurrent.mockRejectedValue(new TypeError('Failed to fetch'))
+    await resend()
+    await screen.findByText(/山田太郎：返事が無く、送り直せたか確認できませんでした/)
+    await waitFor(()=>expect(screen.getByRole('button',RESEND)).toHaveProperty('disabled',false))
+    mocks.settlementCurrent.mockClear()
+    mocks.createStatement.mockClear()
+    mocks.notifyToast.mockClear()
+    replies({'aff-1':async()=>sentReply, 'aff-2':rejected})
+    await resend()
+    await waitFor(()=>expect(mocks.notifyToast).toHaveBeenCalled())
+    expect(mocks.createStatement).toHaveBeenCalledTimes(1)
+    expect(mocks.createStatement.mock.calls[0]![0]).toMatchObject({affiliateId:'aff-2'})
+    expect(mocks.settlementCurrent).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', RELOAD)).toBeTruthy()
+    expect(screen.getByText(/山田太郎：返事が無く、送り直せたか確認できませんでした/)).toBeTruthy()
+    mocks.createStatement.mockClear()
+    await resend()
+    await waitFor(()=>expect(mocks.createStatement).toHaveBeenCalledTimes(1))
+    expect(mocks.createStatement.mock.calls[0]![0]).toMatchObject({affiliateId:'aff-2'})
   })
 })

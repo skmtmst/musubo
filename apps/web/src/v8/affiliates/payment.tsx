@@ -92,8 +92,12 @@ type ScopedStatementMemory = {
   issuedIds: Set<string>
   problems: FailedStatementRecord[]
   noticeStates: Record<string, StatementNoticeState>
-  /** 送り直せたか確認できない人。明細の状態を読み直すと空になる。 */
+  /** 送り直せたか確認できない人。台帳を読んで、その人の状態が分かった時だけ外す。 */
   uncertainNoticeIds: Set<string>
+}
+
+function newStatementMemory(): ScopedStatementMemory {
+  return { issuedIds: new Set(), problems: [], noticeStates: {}, uncertainNoticeIds: new Set() }
 }
 
 const MAX_REMEMBERED_STATEMENT_KEYS = 2000
@@ -231,12 +235,7 @@ export default function PaymentTab() {
   const ensureScopeMemory = useCallback((scopeKey: string): ScopedStatementMemory => {
     const existing = scopedMemoryRef.current.get(scopeKey)
     if (existing) return existing
-    const created: ScopedStatementMemory = {
-      issuedIds: new Set(),
-      problems: [],
-      noticeStates: {},
-      uncertainNoticeIds: new Set(),
-    }
+    const created = newStatementMemory()
     scopedMemoryRef.current.set(scopeKey, created)
     return created
   }, [])
@@ -263,7 +262,8 @@ export default function PaymentTab() {
         }
       }
       mem.noticeStates = nextNotices
-      mem.uncertainNoticeIds = new Set()
+      const known = new Set(settlement.affiliates.filter((item) => item.statementNotificationStatus !== undefined).map((item) => item.affiliateId))
+      mem.uncertainNoticeIds = new Set([...mem.uncertainNoticeIds].filter((id) => !known.has(id)))
       return serverIssued
     },
     [ensureScopeMemory],
@@ -901,7 +901,11 @@ export default function PaymentTab() {
         skipped: skippedCount,
       }
       const mem = ensureScopeMemory(scopeKey)
-      mem.uncertainNoticeIds = new Set(uncertainTargets.map((item) => item.affiliateId))
+      /* 前から確認できない人の印は残し、今回返事が来た人だけを外す。 */
+      mem.uncertainNoticeIds = new Set([
+        ...[...mem.uncertainNoticeIds].filter((id) => !updates[id]),
+        ...uncertainTargets.map((item) => item.affiliateId),
+      ])
       if (Object.keys(updates).length > 0) {
         mem.noticeStates = { ...mem.noticeStates, ...updates }
         if (mountedRef.current && accountScope.current.id === scopeAccountId) {
@@ -1396,11 +1400,7 @@ export default function PaymentTab() {
             onClose={() => setCloseOpen(false)}
             onClosed={(result) => {
               const scopeKey = `${accountId}:${result.settlementId}`
-              scopedMemoryRef.current.set(scopeKey, {
-                issuedIds: new Set(),
-                problems: [],
-                noticeStates: {},
-              })
+              scopedMemoryRef.current.set(scopeKey, newStatementMemory())
               setClosed(result)
               setPayoutKey(crypto.randomUUID())
               bumpScopedMemory((v) => v + 1)

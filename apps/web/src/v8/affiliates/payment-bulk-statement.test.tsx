@@ -84,6 +84,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 
 import PaymentTab from './payment'
+import { ApiError } from '@/lib/api/transport/errors'
 
 const THREE_AFFILIATES_PREVIEW = {
   lineAccountId: 'acc-1',
@@ -605,6 +606,44 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
       if (input.affiliateId === 'aff-2' && firstAttempt) {
         firstAttempt = false
         throw new Error('通信できませんでした。接続を確かめて、もう一度お試しください。')
+      }
+      return {
+        success: true,
+        data: { id: `st-${input.affiliateId}` },
+        created: input.affiliateId !== 'aff-2',
+        alreadyIssued: input.affiliateId === 'aff-2',
+        notificationAttempted: input.affiliateId !== 'aff-2',
+      }
+    })
+
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+    expect((await screen.findAllByText(/発行できたか確認できませんでした/)).length).toBeGreaterThan(0)
+    expect(document.body.textContent).not.toContain('支払明細を発行できませんでした')
+
+    const retryDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(retryDialog).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(4))
+
+    const aff2Keys = mocks.createStatement.mock.calls
+      .filter((call) => (call[0] as { affiliateId: string }).affiliateId === 'aff-2')
+      .map((call) => call[1])
+    expect(aff2Keys).toHaveLength(2)
+    expect(aff2Keys[0]).toBe(aff2Keys[1])
+  })
+
+  it.each([new ApiError(408,'時間切れ'),new ApiError(0,'接続失敗'),new Error('aborted')])('発行で %s は確認できない扱い、再試行の鍵は同じ', async (cause) => {
+    let firstAttempt = true
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => {
+      if (input.affiliateId === 'aff-2' && firstAttempt) {
+        firstAttempt = false
+        throw cause
       }
       return {
         success: true,
