@@ -25,6 +25,8 @@ const AFTER = RESTORED + 3 * MINUTE;
 const NOW = new Date(RESTORED + 5 * MINUTE);
 const START = '2026-10-17T06:00:00.000Z';
 const iso = (at: number) => new Date(at).toISOString();
+/** 日本時間の印を付けた形。申込ボタン・日程の画面・申込・登録の時刻は、本番でもこの形で残る。 */
+const jst = (at: number) => new Date(at + 9 * 60 * MINUTE).toISOString().replace('Z', '+09:00');
 const seconds = (at: number) => Math.floor(at / 1000);
 
 let d: ReturnType<typeof gapFixture>;
@@ -133,10 +135,10 @@ function rankNotice(due: number): void {
     VALUES('n','a','f','k','upgrade','tier','notice','[{"type":"text","text":"変更"}]','[{"type":"text","text":"変更"}]',?)`).run(iso(due));
 }
 const followups: Record<string, (due: number) => void> = {
-  日程を選ばなかった人: (due) => d.raw.prepare("INSERT INTO webinar_picker_opens(id,webinar_id,friend_id,opened_at) VALUES('p','w','f',?)").run(iso(due - 30 * MINUTE)),
+  日程を選ばなかった人: (due) => d.raw.prepare("INSERT INTO webinar_picker_opens(id,webinar_id,friend_id,opened_at) VALUES('p','w','f',?)").run(jst(due - 30 * MINUTE)),
   見に来なかった人: (due) => d.raw.prepare(`INSERT INTO webinar_registrations(id,webinar_id,friend_id,session_start_at,notified_at,created_at)
     VALUES('reg','w','f',?,'2026-09-01','2026-09-02')`).run(seconds(due - 30 * MINUTE)),
-  申込後に予約がない人: (due) => d.raw.prepare("INSERT INTO form_submissions(id,form_id,friend_id,created_at) VALUES('fs','form','f',?)").run(iso(due - 30 * MINUTE)),
+  申込後に予約がない人: (due) => d.raw.prepare("INSERT INTO form_submissions(id,form_id,friend_id,created_at) VALUES('fs','form','f',?)").run(jst(due - 30 * MINUTE)),
   '申込ボタンの30分後': (due) => clicked(due - 30 * MINUTE),
   '申込ボタンの24時間後': (due) => {
     clicked(due - 1440 * MINUTE);
@@ -145,7 +147,7 @@ const followups: Record<string, (due: number) => void> = {
   },
 };
 function clicked(at: number): void {
-  d.raw.prepare(`INSERT INTO webinar_viewers(id,webinar_id,friend_id,session_start_at,joined_at,cta_clicked_at) VALUES('v','w','f',1,?,?)`).run(iso(at), iso(at));
+  d.raw.prepare(`INSERT INTO webinar_viewers(id,webinar_id,friend_id,session_start_at,joined_at,cta_clicked_at) VALUES('v','w','f',1,?,?)`).run(jst(at), jst(at));
 }
 for (const [name, seed] of Object.entries(followups)) kinds[`ウェビナーの追いかけ：${name}`] = {
   seed: (due) => { followupConfig(); seed(due); },
@@ -154,7 +156,15 @@ for (const [name, seed] of Object.entries(followups)) kinds[`ウェビナーの�
   stopped: { last_error: 'friend_not_following' },
 };
 
+const BOUNDARY = [['1分前', -MINUTE, 0], ['1分後', MINUTE, 1]] as const;
 describe.each(Object.entries(kinds))('受信で復元した後の送信：%s', (_name, kind) => {
+  it.each(BOUNDARY)('本番と同じ書式の予定が復元の%sなら、送るのは決まりどおり', async (_when, offset, sent) => {
+    kind.seed(RESTORED + offset);
+    await comeBack();
+    const send = accepted();
+    await kind.run(send);
+    expect(send).toHaveBeenCalledTimes(sent);
+  });
   it.each(['受信で復元', '2回目の復元', '時刻の無い復元'] as const)('%sより前に予定時刻が来た分は送らずに終わり、次の回でも送らない', async (how) => {
     kind.seed(IN_GAP);
     await comeBack(how);
@@ -178,6 +188,15 @@ describe.each(Object.entries(kinds))('受信で復元した後の送信：%s', (
     await kind.run(send);
     expect(send).toHaveBeenCalledOnce();
   });
+});
+
+it.each(BOUNDARY)('NENの案内を「今すぐ」にした日本時間の印つきの予定も、復元の%sで分ける', async (_when, offset, sent) => {
+  kinds['NENの案内']!.seed(IN_GAP);
+  d.raw.prepare('UPDATE nen_delivery_jobs SET scheduled_at=?').run(jst(RESTORED + offset));
+  await comeBack();
+  const send = accepted();
+  await kinds['NENの案内']!.run(send);
+  expect(send).toHaveBeenCalledTimes(sent);
 });
 
 it('会員ランクの模擬の処理も、ブロック中に過ぎた知らせを送った扱いにしない', async () => {
@@ -235,6 +254,10 @@ describe.each(Object.entries(reminders))('受信で復元した後の開始前�
   it.each(['受信で復元', '2回目の復元', '時刻の無い復元'] as const)('%s：2通とも過ぎていたら、開始にいちばん近い1通だけを送る', async (how) => {
     const result = await run([['day', IN_GAP - 30 * MINUTE], ['hour', IN_GAP]], how);
     expect(result).toEqual({ sent: 1, rows: [dropped, { id: 'hour', status: 'sent', last_error: null }] });
+  });
+  it.each(BOUNDARY)('これから届く分がある時、予定が復元の%sの分を送るのは決まりどおり', async (_when, offset, sent) => {
+    const result = await run([['day', RESTORED + offset], ['hour', RESTORED + 60 * MINUTE]]);
+    expect(result).toEqual({ sent, rows: [sent ? { id: 'day', status: 'sent', last_error: null } : dropped, { id: 'hour', status: 'pending', last_error: null }] });
   });
   it('2通が同じ時刻でも、開始前の1通だけを送る', async () => {
     const result = await run([['day', IN_GAP], ['hour', IN_GAP]]);

@@ -106,6 +106,18 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
   expect(await processScenarioSourceJobs(env,sender)).toBe(sent);expect(sender).toHaveBeenCalledTimes(sent);
   expect(t.raw.prepare('SELECT status FROM scenario_source_jobs').get()).toEqual({status:sent?'sent':'cancelled'});
  });
+ it.each([['1分前',-60000,0],['1分後',60000,1]] as const)('前日の案内の予定が、受信でフォロー中へ戻した時の%sなら決まりどおりに扱う',async(_when,offset,sent)=>{
+  await activate();
+  await scheduleRestaurantFollowup(t.db,reservation('r',iso(1500)));
+  t.raw.exec("DELETE FROM scenario_source_jobs WHERE step_id NOT LIKE '%:1'");
+  await updateFriendFollowStatus(t.db,'UID',false,'a',new Date().toISOString());
+  vi.setSystemTime(new Date(Date.now()+60*60000));
+  const restored=Date.now();
+  expect(await restoreFollowFromContact(t.db,{lineUserId:'UID',lineAccountId:'a',occurredAt:new Date().toISOString(),firstDelivery:true})).toBe(true);
+  t.raw.prepare('UPDATE scenario_source_jobs SET scheduled_at=?').run(new Date(restored+offset).toISOString());
+  vi.setSystemTime(new Date(restored+2*60000));
+  expect(await processScenarioSourceJobs(env,sender)).toBe(sent);expect(sender).toHaveBeenCalledTimes(sent);
+ });
  it('受信でフォロー中へ戻した後も、確保の期限内なら空きの案内は送る',async()=>{
   await activate();
   t.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,line_uid,identity_key,status) VALUES('w','s',?,?,2,'友だち','UID','uid','waiting')").run(iso(120),iso(240));
