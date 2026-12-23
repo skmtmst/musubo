@@ -11,6 +11,7 @@ const dbMocks = {
   recoverStalledBroadcasts: vi.fn(),
   recoverStuckDeliveries: vi.fn(),
   // /r/:ref resolution helpers
+  resolveEntryRouteRef: vi.fn(async (_db: unknown, ref: string) => ref),
   getEntryRouteByRefCode: vi.fn(),
   getEntryRouteByRefCodeAny: vi.fn().mockResolvedValue(null),
   getTrafficPoolBySlug: vi.fn(),

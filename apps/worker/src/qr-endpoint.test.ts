@@ -13,6 +13,7 @@ vi.mock('@line-crm/db', () => ({
   getTrafficPoolById: vi.fn(),
   getRandomPoolAccount: vi.fn(),
   getPoolAccounts: vi.fn(),
+  resolveEntryRouteRef: vi.fn(async (_db: unknown, ref: string) => ref),
   getEntryRouteByRefCode: vi.fn(),
   getStaffByApiKey: vi.fn(),
   recoverStalledBroadcasts: vi.fn(),

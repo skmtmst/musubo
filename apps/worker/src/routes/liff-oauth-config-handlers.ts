@@ -12,7 +12,7 @@ import { accountCustomerLook } from '../services/customer-look.js';
 import { customerLookPublicSettings, DEFAULT_CUSTOMER_LOOK } from '@line-crm/shared';
 import { receiveEntryRouteCoupon } from '../services/entry-route-coupon.js';
 
-import { getFriendByLineUserIdForAccount, createUser, getUserByEmailForAccess, linkFriendToUser, upsertFriend, getEntryRouteByRefCode, recordRefTracking, getLineAccountByChannelId, getLineAccountById, getLineAccounts, getTrackedLinkById, getMessageTemplateById, getScenarios, enrollFriendInScenario, getFriendAddScenarioIds, resolveLineCredential } from '@line-crm/db';
+import { getFriendByLineUserIdForAccount, createUser, getUserByEmailForAccess, linkFriendToUser, upsertFriend, resolveEntryRouteRef, getEntryRouteByRefCode, recordRefTracking, getLineAccountByChannelId, getLineAccountById, getLineAccounts, getTrackedLinkById, getMessageTemplateById, getScenarios, enrollFriendInScenario, getFriendAddScenarioIds, resolveLineCredential } from '@line-crm/db';
 import { isStoppedEntryRouteRef, recordStopSuppressionSafe } from '../services/entry-route-stop.js';
 import { buildIntroMessage } from '../services/intro-message.js';
 import { introMessagePayload } from '../lib/intro-message-payload.js';
@@ -169,6 +169,7 @@ export const get__auth_callback_1 = async (c: Context<Env, "/auth/callback">) =>
     }
 
     const db = c.env.DB;
+    ref = await resolveEntryRouteRef(db, ref);
     const lineUserId = verified.sub;
 
     // 再訪で通知しないよう、upsert より前に本当の新規友だちかを判定する。
@@ -619,7 +620,7 @@ export const post__api_liff_entry_route_coupon_5 = async (c: Context<Env, "/api/
     if (typeof body.ref !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(body.ref)) {
       return c.json({ success: false, error: 'ref が正しくありません' }, 400);
     }
-    const route = await getEntryRouteByRefCode(c.env.DB, body.ref);
+    const route = await getEntryRouteByRefCode(c.env.DB, await resolveEntryRouteRef(c.env.DB, body.ref));
     if (!identity.lineAccountId || !route || route.line_account_id !== identity.lineAccountId) {
       return c.json({ success: false, error: 'Not found' }, 404);
     }
