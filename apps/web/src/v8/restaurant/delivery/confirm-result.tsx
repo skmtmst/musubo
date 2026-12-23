@@ -53,8 +53,10 @@ interface ConfirmTarget {
 /** 窓を開いた後に、ほかの人が記録した・注文が進んだ時の返事。 */
 const CHANGED_CODES = new Set(['STALE_ORDER', 'STALE_PENDING', 'NOTHING_TO_CONFIRM'])
 
-export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, loadOrders, loadDetail, setNotice }: {
+export function useConfirmDeliveryResult({ selectedAccountId, openOrderId, canManage, store, loadOrders, loadDetail, setNotice }: {
   selectedAccountId: string | null
+  /** いま詳細を開いている注文（URL の id）。変わったら窓を閉じる。 */
+  openOrderId: string | null
   canManage: boolean
   store: { id: string; name: string } | null
   loadOrders: (silent?: boolean) => Promise<unknown>
@@ -69,16 +71,18 @@ export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, 
   const [error, setError] = useState<string | null>(null)
   const ticketRef = useRef<object | null>(null)
   const busyRef = useRef(false)
-  const live = useRef({ selectedAccountId, canManage, loadOrders, loadDetail, setNotice })
-  live.current = { selectedAccountId, canManage, loadOrders, loadDetail, setNotice }
+  const live = useRef({ selectedAccountId, openOrderId, canManage, loadOrders, loadDetail, setNotice })
+  live.current = { selectedAccountId, openOrderId, canManage, loadOrders, loadDetail, setNotice }
 
   const clear = useCallback(() => {
     ticketRef.current = null
+    busyRef.current = false
+    setBusy(false)
     setTarget(null)
   }, [])
 
-  /* アカウントや権限が変わったら閉じる。前の店の注文へ記録させない。 */
-  useEffect(() => { clear() }, [selectedAccountId, canManage, clear])
+  /* アカウント・権限・開いている注文が変わったら閉じる。別の店や別の注文へ記録させない。 */
+  useEffect(() => { clear() }, [selectedAccountId, openOrderId, canManage, clear])
   useEffect(() => () => { ticketRef.current = null }, [])
 
   const open = useCallback((order: DeliveryOrderDetailData['order']) => {
@@ -126,9 +130,14 @@ export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, 
     setBusy(true)
     setError(null)
     const flight = claimDeliveryOrderInFlight({ accountId: target.accountId, storeId: store?.id ?? null, orderId: target.orderId, source: 'single' })
-    const isCurrent = () => ticketRef.current === target.ticket && live.current.selectedAccountId === target.accountId
+    const isCurrent = () => ticketRef.current === target.ticket
+    /* 窓を離れていても、同じ店を見ている間は結果を知らせる。詳細は、同じ注文を開いている時だけ読み直す。 */
+    const isSameStore = () => live.current.selectedAccountId === target.accountId
     const reload = async () => {
-      await Promise.all([live.current.loadOrders(true), live.current.loadDetail(target.orderId, true)])
+      await Promise.all([
+        live.current.loadOrders(true),
+        live.current.openOrderId === target.orderId ? live.current.loadDetail(target.orderId, true) : undefined,
+      ])
     }
     try {
       const result = await restaurantDeliveryApi.confirmResult(target.accountId, target.orderId, {
@@ -138,9 +147,9 @@ export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, 
         ...(needsReason && reasonCode ? { reasonCode } : {}),
       })
       resolvePersistedUnconfirmedOrder(target.accountId, target.orderId)
-      if (!isCurrent()) return
+      if (isCurrent()) clear()
+      if (!isSameStore()) return
       const number = formatOrderNumber(target.orderNumber)
-      clear()
       live.current.setNotice({
         tone: 'success',
         text: outcome === 'not_applied'
@@ -151,10 +160,16 @@ export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, 
       })
       await reload()
     } catch (err) {
-      if (!isCurrent()) return
+      if (err instanceof ApiError && err.code === 'NOTHING_TO_CONFIRM') resolvePersistedUnconfirmedOrder(target.accountId, target.orderId)
+      if (!isSameStore()) return
       if (err instanceof ApiError && err.code && CHANGED_CODES.has(err.code)) {
-        clear()
+        if (isCurrent()) clear()
         live.current.setNotice({ tone: 'warn', text: `${formatOrderNumber(target.orderNumber)} は、ほかの人が先に記録したか、注文の状態が変わっていました。今の状態を確かめてください。` })
+        await reload()
+        return
+      }
+      if (!isCurrent()) {
+        live.current.setNotice({ tone: 'danger', text: `${formatOrderNumber(target.orderNumber)} の結果を記録できたか確認できません。注文の詳細で今の状態を確かめてください。` })
         await reload()
         return
       }
@@ -163,8 +178,10 @@ export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, 
         : '通信が途切れたため、記録できたか確認できません。もう一度［結果を記録する］を押してください。先に記録できていた時は、二重には記録されません。')
     } finally {
       releaseDeliveryOrderInFlight(flight)
-      busyRef.current = false
-      setBusy(false)
+      if (isCurrent()) {
+        busyRef.current = false
+        setBusy(false)
+      }
     }
   }, [target, outcome, needsReason, reasonCode, store, clear])
 
@@ -173,7 +190,7 @@ export function useConfirmDeliveryResult({ selectedAccountId, canManage, store, 
   const reasonMissing = missing && needsReason && !reasonCode
   const word = target ? pendingActionWord(target.pending.action) : ''
 
-  const dialog = target && canManage && target.accountId === selectedAccountId ? (
+  const dialog = target && canManage && target.accountId === selectedAccountId && target.orderId === openOrderId ? (
     <RsDialog
       open
       title="配達サービスで確かめた結果を記録"

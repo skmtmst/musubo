@@ -111,6 +111,8 @@ export interface OrderDetailDialogProps {
   busy: boolean
   actionDisabledReason?: string
   canManage: boolean
+  /** 本人の役割を確かめ終わったか。終わるまでは、権限の理由を言い切らない。 */
+  roleKnown: boolean
   uberOrderActionsEnabled: boolean
   onClose: () => void
   onRetry: () => void
@@ -132,6 +134,7 @@ export function OrderDetailDialog({
   busy,
   actionDisabledReason,
   canManage,
+  roleKnown,
   uberOrderActionsEnabled,
   onClose,
   onRetry,
@@ -182,9 +185,9 @@ export function OrderDetailDialog({
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
           <Button
             variant="primary"
-            disabled={busy || pendingSending || Boolean(actionDisabledReason)}
+            disabled={!roleKnown || busy || pendingSending || Boolean(actionDisabledReason)}
             title={pendingSending ? `${PENDING_SENDING_REASON}。` : actionDisabledReason}
-            lockedReason={lockReason(canManage, 'manager')}
+            lockedReason={roleKnown ? lockReason(canManage, 'manager') : undefined}
             onClick={onConfirmResult}
           >
             <ClipboardCheck size={16} aria-hidden="true" />結果を記録する

@@ -16,7 +16,7 @@ import {
   type DeliveryOrdersData,
 } from '@/lib/restaurant-delivery-api'
 import { formatOrderNumber, formatYen } from './format'
-import { isAlreadyPendingError, pendingBlockReason, PENDING_EXCLUDED_REASON } from './pending-result'
+import { isAlreadyPendingError, pendingBlockReason, PENDING_EXCLUDED_REASON, PENDING_SENDING_REASON, isPendingSending } from './pending-result'
 
 export interface DeliveryNoticeState {
   tone: NoticeTone
@@ -164,10 +164,10 @@ function hasAnySingleInFlightForStore(accountId: string, storeId: string): boole
   return false
 }
 
-/** 前の確認できない注文は、今回の結果が出た物を除いて引き継ぐ。本人が閉じるか結果が決まるまで消さない。 */
+/** 前の確認できない注文は、今回の結果が出た物を除いて引き継ぐ（確認待ちで除いただけの物は、まだ決まっていないので残す）。本人が閉じるか結果が決まるまで消さない。 */
 function setPersistedDeliveryBulkResult(accountId: string, result: BulkAcceptResult): void {
   const before = persistedBulkNoticesMap.get(accountId)?.result
-  const settledIds = new Set([...result.succeeded, ...result.failed, ...result.unconfirmed, ...result.excluded].map((item) => item.id))
+  const settledIds = new Set([...result.succeeded, ...result.failed, ...result.unconfirmed].map((item) => item.id))
   const carried = before ? [...before.carried, ...before.unconfirmed].filter((item) => !settledIds.has(item.id)) : []
   const merged = { ...result, carried }
   persistedBulkNoticesMap.set(accountId, { result: merged, notice: buildResultNotice(merged).notice })
@@ -431,7 +431,7 @@ function buildFourCategoryLines({
   if (notRun.length > 0) {
     lines.push(`・送っていない注文（${formatNumber(notRun.length)}件）：${notRun.map((item) => formatOrderNumber(item.orderNumber)).join('、')}（${stopReason}）`)
   }
-  for (const item of carried) {
+  for (const item of carried.filter(({ id }) => !excluded.some((other) => other.id === id))) {
     lines.push(`・前の受け付けで確認できない注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}。${item.guidance}`)
   }
   if (reloadFailed) {
@@ -1091,8 +1091,14 @@ export function useDeliveryBulkAccept({
   const activeConfirmTargets = confirmPartition.activeTargets
   const excludedConfirmTargets = confirmPartition.excludedTargets
   const confirmCount = activeConfirmTargets.length
-  const pendingNewOrders = currentOrders.filter((order) => order.status === 'new' && order.pendingResult)
+  const pendingNewOrders = currentOrders.filter((order) => order.status === 'new' && order.service !== 'ubereats' && order.pendingResult)
     .filter((order) => !excludedConfirmTargets.some(({ target }) => target.id === order.id))
+
+  const pendingNewLines = [
+    { word: '送信中', orders: pendingNewOrders.filter((order) => isPendingSending(order.pendingResult)), reason: PENDING_SENDING_REASON },
+    { word: '確認待ち', orders: pendingNewOrders.filter((order) => !isPendingSending(order.pendingResult)), reason: PENDING_EXCLUDED_REASON },
+  ].filter(({ orders }) => orders.length > 0)
+    .map(({ word, orders, reason }) => `${word}の注文${formatNumber(orders.length)}件（${orders.map((order) => formatOrderNumber(order.orderNumber)).join('、')}）は含めません。${reason}。`)
 
   const dialog = confirmState && confirmOpen ? (
     <ConfirmDialog
@@ -1122,11 +1128,9 @@ export function useDeliveryBulkAccept({
           {`選んだ後に内容や状態が変わった注文が${formatNumber(excludedConfirmTargets.length)}件あるため、受け付ける対象から外しました。`}
         </Notice>
       ) : null}
-      {pendingNewOrders.length > 0 && !confirmState.executingTargets ? (
-        <Notice tone="warn" density="compact">
-          {`確認待ちの注文${formatNumber(pendingNewOrders.length)}件（${pendingNewOrders.map((order) => formatOrderNumber(order.orderNumber)).join('、')}）は含めません。${PENDING_EXCLUDED_REASON}。`}
-        </Notice>
-      ) : null}
+      {confirmState.executingTargets ? null : pendingNewLines.map((line) => (
+        <Notice key={line} tone="warn" density="compact">{line}</Notice>
+      ))}
       <DetailContent>
         <DetailSection label="受け付ける注文">
           <DetailField label="注文番号と金額" multiline>

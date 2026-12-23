@@ -118,6 +118,7 @@ vi.mock('next/navigation', async () => {
   }
 })
 
+import { OrderDetailDialog } from './order-detail'
 import DeliveryPage from './delivery'
 import { resetDeliveryBulkRuntimeForTest } from './bulk-accept'
 
@@ -393,6 +394,91 @@ describe('確認待ちの注文', () => {
     expect(screen.queryByText(/と記録し/)).toBeNull()
   })
 
+  it('記録の途中で店を替えても新しい店の窓は使え、前の店の返事で送信中が解けない', async () => {
+    const releases: Array<(value: ReturnType<typeof done>) => void> = []
+    confirmResult.mockImplementation(() => new Promise((resolve) => { releases.push(resolve) }))
+    const { view, record } = await openRecord()
+    pick(record, /^通っていた/)
+    save(record)
+    fixture.accountId.value = 'account-2'
+    fixture.order.mockResolvedValue({ ...detailWith(PENDING), order: { ...detailWith(PENDING).order, orderNumber: 'DM-2001' } })
+    view.rerender(<DeliveryPage />)
+    const next = await screen.findByRole('dialog', { name: /注文の詳細/ })
+    await within(next).findByText('#DM-2001')
+    fireEvent.click(await within(next).findByRole('button', { name: '結果を記録する' }))
+    const second = await screen.findByRole('dialog', { name: '配達サービスで確かめた結果を記録' })
+    const radio = () => within(second).getByRole('radio', { name: /^通っていた/ }) as HTMLInputElement
+    expect(radio().disabled).toBe(false)
+    pick(second, /^通っていた/)
+    save(second)
+    await waitFor(() => expect(confirmResult).toHaveBeenCalledTimes(2))
+    expect(radio().disabled).toBe(true)
+    await act(async () => { releases[0](done('cooking', true)) })
+    expect(radio().disabled).toBe(true)
+    expect(screen.queryByText(/と記録し/)).toBeNull()
+  })
+
+  it('戻る操作で注文が変わったら窓を閉じる', async () => {
+    const { view } = await openRecord()
+    await act(async () => { window.history.replaceState(null, '', '/restaurant-test/delivery?tab=new') })
+    view.rerender(<DeliveryPage />)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '配達サービスで確かめた結果を記録' })).toBeNull())
+  })
+
+  it.each([
+    ['記録できた', false, /「調理中」に進めました/],
+    ['返事が切れた', true, /#DM-1001 の結果を記録できたか確認できません/],
+  ] as const)('記録の途中で注文を離れても、%s事は知らせ、離れた注文の詳細は読み直さない', async (_label, lost, message) => {
+    let settle: () => void = () => {}
+    confirmResult.mockImplementation(() => new Promise((resolve, reject) => {
+      settle = () => (lost ? reject(new Error(NETWORK_FAILURE_MESSAGE)) : resolve(done('cooking', true)))
+    }))
+    const { view, record } = await openRecord()
+    pick(record, /^通っていた/)
+    save(record)
+    await act(async () => { window.history.replaceState(null, '', '/restaurant-test/delivery?tab=new') })
+    view.rerender(<DeliveryPage />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const before = fixture.order.mock.calls.length
+    await act(async () => { settle() })
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(fixture.order.mock.calls.length).toBe(before)
+  })
+
+  it('一覧で確認待ちになった注文は、開いたままの詳細からキャンセルを送れない', async () => {
+    fixture.order.mockResolvedValue(detailWith(null))
+    const { detail } = await openDetail()
+    fireEvent.click(await within(detail).findByRole('button', { name: '注文をキャンセルする' }))
+    expect(await screen.findByText(/前に送った結果が確認待ちです/)).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(fixture.cancel).not.toHaveBeenCalled()
+  })
+
+  it('キャンセルの窓を開いている間に確認待ちになったら、送らずに理由を出す', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fixture.orders.mockResolvedValue(makeOrdersData([orderWith('o1', 'DM-1001')]))
+    fixture.order.mockResolvedValue(detailWith(null))
+    const { detail } = await openDetail()
+    fireEvent.click(await within(detail).findByRole('button', { name: '注文をキャンセルする' }))
+    const confirm = await screen.findByRole('alertdialog')
+    fixture.orders.mockResolvedValue(makeOrdersData([orderWith('o1', 'DM-1001', PENDING)]))
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    await screen.findByText('確認待ち')
+    fireEvent.click(within(confirm).getByRole('button', { name: 'キャンセルする' }))
+    expect(await within(confirm).findByText(/前に送った結果が確認待ちです/)).toBeTruthy()
+    expect(fixture.cancel).not.toHaveBeenCalled()
+  })
+
+  it('本人の役割を確かめている間は、権限の理由を言い切らずに押せなくする', () => {
+    const detail = detailWith(PENDING)
+    render(<OrderDetailDialog open loading={false} error={null} detail={detail} busy={false} canManage={false} roleKnown={false} uberOrderActionsEnabled
+      onClose={vi.fn()} onRetry={vi.fn()} onAccept={vi.fn()} onReject={vi.fn()} onReady={vi.fn()} onHandOver={vi.fn()} onCancelOrder={vi.fn()} onConfirmResult={vi.fn()} />)
+    const button = screen.getByRole('button', { name: '結果を記録する' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-disabled')).not.toBe('true')
+    expect(screen.queryByText('この操作はオーナーか管理者だけができます。')).toBeNull()
+  })
+
   it('権限の無い人には理由付きの灰色で見せ、押しても窓を開かない', async () => {
     fixture.role.value = verifiedStaffRole('staff')
     const { detail } = await openDetail()
@@ -496,7 +582,59 @@ describe('まとめて受け付けと確認待ち', () => {
     expect(screen.getByText(/確認できない注文 #DM-1001/)).toBeTruthy()
   })
 
-  it('結果を記録した注文は、残っていた案内からも外れる', async () => {
+  it('送信中と確認待ちを分けて示し、まとめて受け付けの対象外の Uber は数えない', async () => {
+    fixture.orders.mockResolvedValue(makeOrdersData([
+      orderWith('o1', 'DM-1001', PENDING),
+      orderWith('o2', 'DM-1002'),
+      orderWith('o3', 'DM-1003', { ...PENDING, id: 'p3', state: 'in_progress' }),
+      { ...orderWith('o4', 'UE-1004', { ...PENDING, id: 'p4' }), service: 'ubereats', serviceLabel: 'Uber Eats' },
+    ]))
+    render(<DeliveryPage />)
+    await screen.findByText('#DM-1002')
+    fireEvent.click(screen.getByLabelText('注文DM-1002を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/^確認待ちの注文1件（#DM-1001）は含めません/)).toBeTruthy()
+    expect(within(dialog).getByText(/^送信中の注文1件（#DM-1003）は含めません/)).toBeTruthy()
+    expect(within(dialog).queryByText(/UE-1004/)).toBeNull()
+  })
+
+  it('確認できない注文が次に確認待ちで除かれても、その次の実行のあとまで案内を残す', async () => {
+    fixture.orders.mockResolvedValue(makeOrdersData([orderWith('o1', 'DM-1001'), orderWith('o2', 'DM-1002')]))
+    fixture.order.mockResolvedValue(detailWith(null))
+    fixture.accept.mockRejectedValueOnce(new Error(NETWORK_FAILURE_MESSAGE))
+    render(<DeliveryPage />)
+    await screen.findByText('#DM-1001')
+    await runBulk(['DM-1001'])
+    await screen.findByText(/確認できない注文 #DM-1001/)
+    fixture.accept.mockRejectedValueOnce(new ApiError(409, 'x', 'delivery_result_unknown', { alreadyPending: true }))
+    await runBulk(['DM-1001'])
+    expect(await screen.findByText(/確認待ちのため除いた注文（1件）：#DM-1001/)).toBeTruthy()
+    expect(screen.queryByText(/確認できない注文 #DM-1001/)).toBeNull()
+    fixture.accept.mockRejectedValueOnce(new ApiError(502, '断られました', 'delivery_rejected'))
+    await runBulk(['DM-1002'])
+    expect(await screen.findByText(/受け付けられなかった注文 #DM-1002/)).toBeTruthy()
+    expect(screen.getByText(/確認できない注文 #DM-1001/)).toBeTruthy()
+  })
+
+  it('確認できない注文をキャンセルできたら、残っていた案内から外す', async () => {
+    fixture.orders.mockResolvedValue(makeOrdersData([orderWith('o1', 'DM-1001'), orderWith('o2', 'DM-1002')]))
+    fixture.order.mockResolvedValue(detailWith(null))
+    fixture.accept.mockRejectedValueOnce(new Error(NETWORK_FAILURE_MESSAGE))
+    fixture.cancel.mockResolvedValue({ success: true, order: { id: 'o1', status: 'canceled', statusLabel: 'キャンセル', updatedAt: null } })
+    render(<DeliveryPage />)
+    await screen.findByText('#DM-1001')
+    await runBulk(['DM-1001'])
+    await screen.findByText(/確認できない注文 #DM-1001/)
+    await act(async () => { window.history.replaceState(null, '', '/restaurant-test/delivery?tab=new&id=o1') })
+    fireEvent.click(await within(await screen.findByRole('dialog', { name: /注文の詳細/ })).findByRole('button', { name: '注文をキャンセルする' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'キャンセルする' }))
+    expect(await screen.findByText('注文をキャンセルしました。')).toBeTruthy()
+    expect(screen.queryByText(/確認できない注文 #DM-1001/)).toBeNull()
+  })
+
+  it.each([['記録できた', false], ['ほかの端末が先に記録していた', true]] as const)('%s注文は、残っていた案内からも外れる', async (_label, elsewhere) => {
+    if (elsewhere) confirmResult.mockRejectedValue(new ApiError(409, 'x', 'NOTHING_TO_CONFIRM'))
     fixture.orders.mockResolvedValueOnce(makeOrdersData([orderWith('o1', 'DM-1001')]))
     fixture.accept.mockRejectedValue(new ApiError(409, '送信結果を確認できません。', 'delivery_result_unknown', { alreadyPending: false }))
     render(<DeliveryPage />)
@@ -508,7 +646,7 @@ describe('まとめて受け付けと確認待ち', () => {
     const record = await screen.findByRole('dialog', { name: '配達サービスで確かめた結果を記録' })
     pick(record, /^通っていた/)
     save(record)
-    expect(await screen.findByText(/「調理中」に進めました/)).toBeTruthy()
+    expect(await screen.findByText(elsewhere ? /ほかの人が先に記録したか/ : /「調理中」に進めました/)).toBeTruthy()
     expect(screen.queryByText(/確認できない注文 #DM-1001/)).toBeNull()
   })
 })
