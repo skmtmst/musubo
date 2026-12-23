@@ -49,6 +49,7 @@ import { requestUnsavedAction } from '@/lib/unsaved-action'
 import styles from './editor.module.css'
 import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
+import { ALL_ROUTES_LABEL } from './text'
 import { formatNumber } from '@/lib/format'
 
 export default function FriendAddEditorV8({ ruleId, inFlightTargets: externalTargets }: { ruleId?: string; inFlightTargets?: Set<string> }) {
@@ -228,7 +229,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     const scenarioProblem = !definition.scenarioId && !skipsScenario
       ? '実際に配信するシナリオを決めてください。'
       : ''
-    const routesProblem = !rule.isFallback && definition.routeIds.length === 0
+    const routesProblem = !rule.isFallback && definition.allRoutes !== true && definition.routeIds.length === 0
       ? '対象にする流入リンクを1つ以上選んでください。'
       : ''
     if (target === 'routes' && routesProblem) return { step: 'routes' as const, message: routesProblem }
@@ -380,7 +381,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       const rows = [
         { label: '設定名', mine: rule.name, theirs: latest.name },
         { label: 'フォルダ', mine: rule.folderName ?? '未分類', theirs: latest.folderName ?? '未分類' },
-        { label: '流入リンク', mine: routeText(definition.routeIds), theirs: routeText(latest.definition.routeIds) },
+        { label: '流入リンク', mine: definition.allRoutes === true ? ALL_ROUTES_LABEL : routeText(definition.routeIds), theirs: latest.definition.allRoutes === true ? ALL_ROUTES_LABEL : routeText(latest.definition.routeIds) },
         { label: '最初に送るもの', mine: definition.messageText, theirs: latest.definition.messageText },
         { label: 'あわせて行うこと', mine: JSON.stringify(definition.actions), theirs: JSON.stringify(latest.definition.actions) },
         { label: '順番', mine: String(rule.priority), theirs: String(latest.priority) },
