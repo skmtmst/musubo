@@ -61,6 +61,7 @@ vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('
 
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import AffiliatesV8 from './affiliates'
+import { ApiError } from '@/lib/api'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -137,7 +138,7 @@ describe('V8 アフィリエイター', () => {
 
 it('止めた紹介者は確認後に再開し、失敗した理由を窓に残す', async () => {
   affiliatesList.mockResolvedValue({ success: true, data: [{ ...affiliates[0], isActive: false }] })
-  updateAffiliate.mockRejectedValue(new Error('offline'))
+  updateAffiliate.mockRejectedValue(new ApiError(409, 'ほかの人が先に変更しました'))
   await render()
   fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
   fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
@@ -145,6 +146,52 @@ it('止めた紹介者は確認後に再開し、失敗した理由を窓に残�
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }))
   await waitFor(() => expect(updateAffiliate).toHaveBeenCalledWith('af-1', { isActive: true }))
   await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('紹介を再開できませんでした'))
+})
+
+describe('紹介の再開で返事が無かった時', () => {
+  const stopped = { success: true, data: [{ ...affiliates[0], isActive: false }] }
+  const resume = async () => {
+    affiliatesList.mockResolvedValue(stopped)
+    await render()
+    fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
+    return () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }))
+  }
+
+  it.each([
+    ['通信の途切れ', () => new TypeError('Failed to fetch')],
+    ['サーバーの不調', () => new ApiError(503, '一時的な不調')],
+  ])('%s でまだ停止中なら、失敗と言わずに今の状態を出して押し直せる', async (_name, cause) => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValueOnce(cause())
+    press()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できなかったため、一覧を読み直しました。今は停止中です'))
+    expect(screen.getByRole('dialog').textContent).not.toContain('再開できませんでした')
+    press()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(updateAffiliate).toHaveBeenCalledTimes(2)
+  })
+
+  it('一覧で再開済みと分かれば窓を閉じ、もう一度送らない', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    affiliatesList.mockResolvedValue({ success: true, data: [affiliates[0]] })
+    press()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.body.textContent).not.toContain('再開できませんでした')
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
+    expect(screen.getByRole('menuitem', { name: '紹介を止める' })).toBeTruthy()
+  })
+
+  it('一覧も読めなければ、確認できないことだけを出す', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    affiliatesList.mockRejectedValue(new TypeError('Failed to fetch'))
+    press()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できません。一覧も読み直せませんでした'))
+    expect(screen.getByRole('dialog').textContent).not.toContain('再開できませんでした')
+  })
 })
 
 

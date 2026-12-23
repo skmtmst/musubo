@@ -1286,14 +1286,43 @@ export default function AffiliatorsTab() {
 
   async function resumeReferral() {
     if (!resumeTarget || resuming || readonly) return
+    const target = resumeTarget
+    const startAccountId = accountId
+    const startGeneration = accountGenRef.current.generation
+    const isSameView = () => mounted.current && accountGenRef.current.generation === startGeneration
     setResuming(true); setResumeError('')
     try {
-      const result = await api.affiliates.update(resumeTarget.id, { isActive: true })
-      if (!result.success) throw new Error(result.error)
+      const result = await api.affiliates.update(target.id, { isActive: true })
+      if (!result.success) { setResumeError('紹介を再開できませんでした。状態を読み直してお試しください。'); return }
       setResumeTarget(null)
       notifyToast('紹介を再開しました')
       await loadList()
-    } catch (cause) { if (!saveErrors.capture(cause)) setResumeError('紹介を再開できませんでした。状態を読み直してお試しください。') }
+    } catch (cause) {
+      if (!isUnknownBulkStopOutcome(cause)) {
+        if (!saveErrors.capture(cause)) setResumeError('紹介を再開できませんでした。状態を読み直してお試しください。')
+        return
+      }
+      /* 返事が無い時は失敗と言わず、一覧を読んで今の状態を出す。 */
+      const current = startAccountId ? await api.affiliates.list(startAccountId).catch(() => null) : null
+      if (!isSameView()) {
+        setResumeTarget(null)
+        notifyToast(`「${target.name}」の紹介を再開できたか確認できません。元のアカウントの一覧で確かめてください。`, { tone: 'error' })
+        return
+      }
+      const latest = current?.success ? current.data.find((item) => item.id === target.id) : undefined
+      if (!latest) {
+        setResumeError('再開できたか確認できません。一覧も読み直せませんでした。通信を確かめて、一覧を読み直してください。')
+        return
+      }
+      setRows((cur) => cur.map((row) => (row.id === target.id ? { ...row, isActive: latest.isActive } : row)))
+      if (latest.isActive) {
+        setResumeTarget(null)
+        notifyToast(`一覧を読み直しました。「${target.name}」の紹介は再開しています。`)
+        void loadList({ background: true })
+      } else {
+        setResumeError('再開できたか確認できなかったため、一覧を読み直しました。今は停止中です。もう一度押すと再開します。')
+      }
+    }
     finally { setResuming(false) }
   }
 
