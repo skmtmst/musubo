@@ -46,7 +46,7 @@ async function text(value:string){const field=screen.getByRole('textbox',{name:'
 async function accept(){fireEvent.click(screen.getByRole('button',{name:'この内容でオンにする'}));await waitFor(()=>expect(screen.queryByRole('button',{name:'この内容でオンにする'})).toBeNull())}
 async function save(){fireEvent.click(screen.getByRole('button',{name:'保存して作る'}));await screen.findByRole('dialog',{name:'保存の結果'})}
 
-describe('開店準備の案内', () => {
+describe('はじめの設定の案内', () => {
  const guideAt = (procedureIndex: number) => ({
   phase: 'active' as const, stepKey: 'followup', procedureIndex, anchor: null, pausedAnchor: null,
   start: vi.fn(), startAt: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(),

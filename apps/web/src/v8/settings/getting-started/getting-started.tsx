@@ -104,7 +104,7 @@ export default function GettingStartedV8() {
   const samePausedStep = Boolean(pausedStep && pausedStep.key === shared?.guide.stepKey)
   const pausedTotal = samePausedStep && profile.data?.style === 'restaurant' ? guideProcedureTotal(pausedStep?.key ?? null) : 0
   const ordinal = pausedStep ? (['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'][Number(pausedStep.ordinal)] ?? pausedStep.ordinal) : ''
-  const guideName = profile.data?.style === 'standard' ? 'はじめの設定ガイド' : '開店準備ガイド'
+  const guideName = 'はじめの設定ガイド'
   const pausedLabel = !pausedStep
     ? `${guideName}を一時停止しています。`
     : samePausedStep

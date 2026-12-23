@@ -20,14 +20,14 @@ const value = (done: number, total: number, dismissed: boolean | null, guide = m
 beforeEach(() => { nav.pathname = '/'; sessionStorage.clear() })
 afterEach(cleanup)
 
-describe('開店準備の札', () => {
+describe('はじめの設定の札', () => {
   it.each(['/', '/tags', '/friends', '/broadcasts', '/getting-started'])('%s の札からはじめの設定へ移り、ホームのポップアップを開き直さない', (pathname) => {
     nav.pathname = pathname
     const heard = vi.fn()
     try {
       window.addEventListener(SETUP_CHIP_REOPEN_EVENT, heard)
       render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
-      const chip = screen.getByRole('link', { name:'開店準備 2/6。開店準備を開く' })
+      const chip = screen.getByRole('link', { name:'はじめの設定 2/6。はじめの設定を開く' })
       expect(chip.getAttribute('href')).toBe('/getting-started')
       expect(chip.getAttribute('data-prefetch-mode')).toBe('false')
       fireEvent.click(chip)
@@ -39,7 +39,7 @@ describe('開店準備の札', () => {
     nav.pathname = '/friends'
     const guide = makeGuide('paused')
     render(<GuideSharedProvider value={value(2, 6, false, guide)}><SetupChip /></GuideSharedProvider>)
-    const chip = screen.getByRole('link', { name:'開店準備 2/6。開店準備を開く' })
+    const chip = screen.getByRole('link', { name:'はじめの設定 2/6。はじめの設定を開く' })
     expect(chip.getAttribute('href')).toBe('/getting-started')
     fireEvent.click(chip)
     expect(guide.resume).not.toHaveBeenCalled()
@@ -48,19 +48,19 @@ describe('開店準備の札', () => {
     nav.pathname = '/getting-started'
     const guide = makeGuide('paused')
     render(<GuideSharedProvider value={value(2, 6, false, guide)}><SetupChip /></GuideSharedProvider>)
-    fireEvent.click(screen.getByRole('button', { name:'開店準備 2/6。ガイドを再開する' }))
+    fireEvent.click(screen.getByRole('button', { name:'はじめの設定 2/6。ガイドを再開する' }))
     expect(guide.resume).toHaveBeenCalledOnce()
   })
   it('ガイドの案内中は、押せない札にする', () => {
     render(<GuideSharedProvider value={value(2, 6, false, makeGuide('active'))}><SetupChip /></GuideSharedProvider>)
-    expect(screen.getByText('開店準備 2/6')).toBeTruthy()
+    expect(screen.getByText('はじめの設定 2/6')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()
   })
   it.each([[6,6,false],[2,6,true],[2,6,null],[0,0,false]] as const)('完了・非表示・未取得の札を出さない', (done, total, dismissed) => {
     render(<GuideSharedProvider value={value(done, total, dismissed)}><SetupChip /></GuideSharedProvider>)
     expect(screen.queryByRole('link')).toBeNull()
-    expect(screen.queryByText(/開店準備/)).toBeNull()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
   })
   /*
     統括の画面は店をまたぐ所。選択中の店（保存値から戻ることがある）の札を出すと、
@@ -88,22 +88,21 @@ describe('開店準備の札', () => {
   it('統括から店の画面へ戻ると、店の札がまた出る', () => {
     nav.pathname = '/hq/templates'
     const view = render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
-    expect(screen.queryByText(/開店準備/)).toBeNull()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
     nav.pathname = '/templates'
     view.rerender(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
-    expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
+    expect(screen.getByRole('link', { name: 'はじめの設定 2/6。はじめの設定を開く' }).getAttribute('href')).toBe('/getting-started')
     nav.pathname = '/hq'
     view.rerender(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
-    expect(screen.queryByText(/開店準備/)).toBeNull()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
   })
-  it('標準では「はじめの設定」、飲食店とECでは「開店準備」を札に出す', () => {
+  it('どのスタイルでも「はじめの設定」を札に出す', () => {
     const view = render(<GuideSharedProvider value={{ ...value(2, 5, false), style: 'standard' }}><SetupChip /></GuideSharedProvider>)
     expect(screen.getByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
-    expect(screen.queryByText(/開店準備/)).toBeNull()
     view.rerender(<GuideSharedProvider value={{ ...value(2, 8, false), style: 'restaurant' }}><SetupChip /></GuideSharedProvider>)
-    expect(screen.getByRole('link', { name: '開店準備 2/8。開店準備を開く' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'はじめの設定 2/8。はじめの設定を開く' })).toBeTruthy()
     view.rerender(<GuideSharedProvider value={{ ...value(2, 6, false), style: 'ec' }}><SetupChip /></GuideSharedProvider>)
-    expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'はじめの設定 2/6。はじめの設定を開く' })).toBeTruthy()
   })
 })
 

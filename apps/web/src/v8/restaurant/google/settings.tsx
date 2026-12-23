@@ -58,7 +58,7 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
   const switchingLocation = Boolean(connection.locationName) && selectedLocation !== '' && selectedLocation !== connection.locationName
 
   /*
-    開店準備ガイド⑤時間の手順1/2（枠14 Nm43L）は、押した時ではなく
+    はじめの設定ガイド⑤時間の手順1/2（枠14 Nm43L）は、押した時ではなく
     Googleとつながった時に2/2へ進める（差し戻し R4）。
     認可画面から戻って「接続済み」になり、取り込む対象の店舗が決まった時だけが成功の合図。
     店舗の選択待ち・期限切れ・権限なしは営業時間を取り込めないので合図を出さず、1/2に留まる
@@ -146,7 +146,7 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
         {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
         {(
           <div className={styles.buttonRow}>
-            {/* 開店準備ガイド⑤の手順1/2（枠14 Nm43L）の光らせる先。 */}
+            {/* はじめの設定ガイド⑤の手順1/2（枠14 Nm43L）の光らせる先。 */}
             <Button data-guide-anchor="hours.googleConnect" lockedReason={lockedReason} variant="primary" widthReserve="idle" onClick={() => manualHoursConfirm.confirmThenConnect(() => startConnect())} disabled={!canManage || busy || !data.oauthConfigured} busy={Boolean(busy)} busyLabel="処理中…"><Link2 aria-hidden className={styles.icon16} />接続する</Button>
           </div>
         )}

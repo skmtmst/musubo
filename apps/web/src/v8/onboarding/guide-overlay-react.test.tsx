@@ -60,7 +60,7 @@ describe('手順別ガイドの重ね表示', () => {
     expect(screen.getByText('まず卓を作りましょう')).toBeTruthy()
     expect(screen.getByText(/「卓を作る」を押すと、卓番・表示名や席の条件を設定できます/)).toBeTruthy()
     /* A03：黒い帯（ガイド名・進み線・「④ …（手順 1/3）」）は出さない。操作は吹き出しの中。 */
-    expect(screen.queryByText('開店準備ガイド')).toBeNull()
+    expect(screen.queryByText('はじめの設定ガイド')).toBeNull()
     expect(screen.queryByText('④ 卓と席を登録する（手順 1/3）')).toBeNull()
     expect(document.querySelector('[data-guide-bar]')).toBeNull()
     expect(document.querySelector('[data-guide-note]')).toBeNull()
@@ -207,14 +207,13 @@ describe('手順別ガイドの重ね表示', () => {
       stepOrder: 2,
       procedureIndex: 3,
       scripted: false,
-      guideTitle: 'はじめの設定ガイド',
       segments: [true, true, false, false, false],
     })
     /* ガイド名を読み上げ用に持つ（画面には帯を出さない）。 */
     const note = within(screen.getByRole('region', { name: 'はじめの設定ガイド' })).getByText('② 友だちの分け方を決める').closest('[data-guide-note]') as HTMLElement
     expect(within(note).getByText('② 友だちの分け方を決める')).toBeTruthy()
     expect(within(note).getByRole('button', { name: '一時停止' })).toBeTruthy()
-    expect(screen.queryByText(/開店準備/)).toBeNull()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
     expect(screen.queryByText(/卓と席/)).toBeNull()
     expect(document.querySelectorAll('[class*="segment"]').length).toBe(0)
   })

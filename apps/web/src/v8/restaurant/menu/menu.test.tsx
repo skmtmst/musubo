@@ -582,7 +582,7 @@ it('所要時間を編集して保存できる', async () => {
   await waitFor(() => expect(fixture.updateMenu).toHaveBeenCalledWith('account-1', 'm1', expect.objectContaining({ durationMinutes: 90 })))
 })
 
-it('開店準備で通常の入力欄を使い、必須3項目で下書きを保存する', async () => {
+it('はじめの設定で通常の入力欄を使い、必須3項目で下書きを保存する', async () => {
   const data = snapshotOf()
   const firstStore = data.stores[0]
   data.stores = [firstStore, { ...firstStore, id: 'store-2', line_account_id: 'account-1' }]
@@ -612,7 +612,7 @@ it('開店準備で通常の入力欄を使い、必須3項目で下書きを保
   expect(nav.push).not.toHaveBeenCalled()
 })
 
-it('開店準備の手順待ちは必須が空でも保存を許可しない', async () => {
+it('はじめの設定の手順待ちは必須が空でも保存を許可しない', async () => {
   render(<GuideSharedProvider value={{ summary: null, guide: {
     phase: 'active', stepKey: 'friendAdd', procedureIndex: 0, anchor: null, pausedAnchor: null,
     start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(),
