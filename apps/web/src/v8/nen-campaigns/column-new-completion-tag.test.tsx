@@ -114,14 +114,23 @@ describe('コラム作成の読了後に付けるタグの保護', () => {
       resolveAccountB({ success: true, data: [{ id: 'tag-b', name: '読了タグB', lineAccountId: 'account-b' }] })
     })
 
-    expect(await screen.findByText('選んでいたタグは、今のアカウントにないため外しました。選び直してください。')).toBeTruthy()
+    // 外さずに残し、選び直しが要ることを出す。選び直すまで保存できない。
+    expect(await screen.findByText('タグは今は選べません')).toBeTruthy()
+    expect(screen.queryByText(/外しました/)).toBeNull()
+    expect(saveButton().disabled).toBe(true)
+    fireEvent.click(saveButton())
+    expect(createColumn).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /^読了後に付けるタグ：/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: '読了タグB' }))
+    fireEvent.click(screen.getByRole('button', { name: /^選択する/ }))
     await waitFor(() => expect(saveButton().disabled).toBe(false))
 
     fireEvent.click(saveButton())
     await waitFor(() => expect(createColumn).toHaveBeenCalledTimes(1))
     expect(createColumn).toHaveBeenCalledWith('account-b', expect.objectContaining({
       title: '秋のコラム',
-      completionTagId: null,
+      completionTagId: 'tag-b',
     }))
   })
 })

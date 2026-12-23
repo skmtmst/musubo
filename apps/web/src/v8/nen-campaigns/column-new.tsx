@@ -67,7 +67,7 @@ export default function ColumnNew() {
   const [audienceRetry, setAudienceRetry] = useState(0)
   const audienceKey = JSON.stringify([selectedAccountId, draft.targetMode, draft.targetTagId])
   const audienceCount = tagsReady && audience?.key === audienceKey ? audience.count : null
-  const [tagPruneNotice, setTagPruneNotice] = useState<string | null>(null)
+  const tagStatus = tagState?.account === selectedAccountId ? tagState.status : 'loading'
   const [publishOpen, setPublishOpen] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(EMPTY_DRAFT)
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy })
@@ -85,23 +85,6 @@ export default function ColumnNew() {
     }).catch(() => { if (active) setTagState({ account: selectedAccountId, status: 'error' }) })
     return () => { active = false }
   }, [selectedAccountId, tagRetry])
-  // 候補が取得できた時だけ、現在のアカウントにない選択を外す。
-  useEffect(() => {
-    if (!tagsReady) return
-    const validTags = visibleAccountTags(tags, selectedAccountId)
-    const dropTarget = draft.targetMode === 'tag' && Boolean(draft.targetTagId) && !validTags.some(tag => tag.id === draft.targetTagId)
-    const dropCompletion = Boolean(draft.completionTagId) && !validTags.some(tag => tag.id === draft.completionTagId)
-    if (dropTarget || dropCompletion) {
-      setDraft(current => ({
-        ...current,
-        ...(dropTarget ? { targetTagId: '' } : {}),
-        ...(dropCompletion ? { completionTagId: '' } : {}),
-      }))
-      setTagPruneNotice('選んでいたタグは、今のアカウントにないため外しました。選び直してください。')
-    }
-    // 候補の取得やアカウント変更時だけ、既存の選択を見直す。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags, tagsReady, selectedAccountId])
   useEffect(() => {
     let active = true
     setAudience(null)
@@ -211,7 +194,7 @@ export default function ColumnNew() {
       footerActions={(
         <>
           <Button href="/nen-campaigns?tab=columns">キャンセル</Button>
-          <Button type="button" variant="primary" disabled={busy || !targetReady} disabledReason={!targetReady ? '配信対象のタグを確認してください。' : undefined} busy={busy} busyLabel="保存しています…" onClick={() => void save()}>
+          <Button type="button" variant="primary" disabled={busy || !targetReady} disabledReason={!targetReady ? (tagsReady ? '選んだタグが今のアカウントにありません。選び直すか外してください。' : '配信対象のタグを確認してください。') : undefined} busy={busy} busyLabel="保存しています…" onClick={() => void save()}>
             <Save size={16} aria-hidden="true" />下書きを保存
           </Button>
         </>
@@ -219,7 +202,6 @@ export default function ColumnNew() {
     >
       {failure ? <Notice tone="danger" message={failure.message} data-failure-kind={failure.kind} /> : null}
       {tagState?.account === selectedAccountId && tagState.status === 'error' ? <Notice tone="danger">配信対象のタグを読み込めませんでした。 <Button variant="text" size="inline" onClick={() => setTagRetry(value => value + 1)}>もう一度読み込む</Button></Notice> : null}
-      {tagPruneNotice ? <Notice tone="warn" message={tagPruneNotice} onClose={() => setTagPruneNotice(null)} /> : null}
 
       <Card variant="form" gap="normal" aria-labelledby="nen-col-title-heading" data-nen-part="title">
         <CardHeader size="stacked" titleId="nen-col-title-heading" title={<>題名と分類</>} />
@@ -290,6 +272,7 @@ export default function ColumnNew() {
               describedBy={errorFor('targetTagId') ? 'nen-col-targetTagId-error' : undefined}
               kind="tag"
               disabled={!tagsReady}
+              candidatesStatus={tagStatus}
               label="配信対象"
               value={draft.targetMode === 'tag' ? draft.targetTagId : ''}
               clearable
@@ -321,6 +304,7 @@ export default function ColumnNew() {
             <SaveErrorField names={["completionTagId","draft.completionTagId"]}><EntityKindField
               kind="tag"
               disabled={!tagsReady}
+              candidatesStatus={tagStatus}
               label="読了後に付けるタグ"
               value={draft.completionTagId}
               clearable
