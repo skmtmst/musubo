@@ -9,7 +9,7 @@ import { LineClient } from '@line-crm/line-sdk';
 
 import type { WebhookEvent } from '@line-crm/line-sdk';
 
-import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
+import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, canContinueOlderFollow, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
 import type { EntryRoute, Friend } from '@line-crm/db';
 
 
@@ -75,7 +75,12 @@ export async function handleFollowEvent(
       logger.warn("line_webhook_friend_scope_conflict");
       return;
     }
-    if (friend.is_following === 0 || (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp)) return;
+    if (friend.is_following === 0) return;
+    // メッセージや LIFF が先に作った行にも最後のフォロー日時が入る。本当に新しいフォローやブロックが無いかを確かめる。
+    if (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp
+      && !(lineAccountId && await canContinueOlderFollow(db, {
+        lineAccountId, friendId: friend.id, occurredAt: toJstString(new Date(event.timestamp)),
+      }))) return;
     const friendKind = (friend.unfollow_count ?? 0) > 0 ? 'returning' : 'first_time';
 
     // 台帳はWebhookイベント単位。初回流入 friends.ref_code とは分離し、

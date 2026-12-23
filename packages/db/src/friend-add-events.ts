@@ -1,4 +1,4 @@
-import { jstNow, toJstString } from './utils.js';
+import { followTimeSql, jstNow, toJstString } from './utils.js';
 
 export type FriendAddKind = 'first_time' | 'returning';
 export type FriendAddAttributionStatus = 'captured' | 'unavailable';
@@ -303,6 +303,34 @@ export async function recordFriendAddEvent(
   ).bind(input.lineAccountId, input.webhookEventId).first<{ id: string }>();
   if (!row) throw new Error('friend_add_event_insert_failed');
   return row.id;
+}
+
+/**
+ * 友だちの最後のフォロー日時が、このフォローより新しい時に、続きへ進んでよいかを確かめる。
+ *
+ * 最後のフォロー日時は、メッセージや LIFF の登録が友だちの行を先に作った時にも入る。
+ * そのため、この店のこの人について、フォロー中で、より新しいブロックも、追加の台帳により新しい
+ * フォローも無い時だけ true を返す。時刻を読めない記録は「新しい」とみなす。
+ * 行を読めない時は例外にし、呼び出し側が失敗として残す。
+ *
+ * 台帳に残らないフォロー（台帳を作る前・店の契約の停止中・台帳の保存の失敗）は見分けられず、
+ * それより古いフォローが遅れて届くと true になる。登録より前の時刻で遅れて届き、反映されなかったブロックも同じ。
+ */
+export async function canContinueOlderFollow(
+  db: D1Database,
+  input: { lineAccountId: string; friendId: string; occurredAt: string },
+): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT (f.is_following = 1
+        AND (f.last_unfollowed_at IS NULL OR COALESCE(${followTimeSql('f.last_unfollowed_at')} <= julianday(?), 0))
+        AND NOT EXISTS (SELECT 1 FROM friend_add_events e
+          WHERE e.line_account_id = f.line_account_id AND e.friend_id = f.id
+            AND COALESCE(${followTimeSql('e.occurred_at')} > julianday(?), 1))) AS allowed
+       FROM friends f WHERE f.id = ? AND f.line_account_id = ?`,
+  ).bind(input.occurredAt, input.occurredAt, input.friendId, input.lineAccountId)
+    .first<{ allowed: number }>();
+  if (!row) throw new Error('friend_follow_order_unavailable');
+  return row.allowed === 1;
 }
 
 /** 最新の未使用候補を、対象イベントへ一度だけ結び付ける。 */
