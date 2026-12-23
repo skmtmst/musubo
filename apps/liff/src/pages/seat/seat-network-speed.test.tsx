@@ -70,3 +70,29 @@ it.each(['warm','initial-failed','other-account'])('先行取得 %s で確認を
  await screen.findByRole('radio',{name:'18:00 空きあり'});
  expect(paths.filter(p=>p.endsWith('/availability/week'))).toHaveLength(1);
 });
+
+it('設定が遅れて届いても予約の画面を先に出し、届いた後は受付期間より先の月へ進めない',async()=>{
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const dates=Array.from({length:7},(_,i)=>jstDateOffset(i,new Date(today+'T03:00:00Z')));
+ let sendSettings!:(response:Response)=>void;
+ const settings=new Promise<Response>(resolve=>{sendSettings=resolve;});
+ const availability=dates.map(date=>({storeId:'store',date,guestCount:2,slots:[{startsAt:date+'T09:00:00Z',endsAt:date+'T11:00:00Z',available:true,remainingTables:3,seatTypes:['table']}],cancelDeadlineMinutesBefore:0,cutoffMinutesBefore:0}));
+ setLiffContext({liffId:'liff',lineUserId:'fixture',idToken:'fixture'});
+ window.history.replaceState(null,'','/o?page=restaurant&token=entry');
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+  const url=new URL(String(input),window.location.origin);
+  if(url.pathname==='/api/liff/restaurant/link/entry')return Response.json({success:true,data:{id:'store',name:'見本の店',timezone:'Asia/Tokyo',initial:{dates,courses:[],availability}}});
+  if(url.pathname==='/api/liff/booking/settings')return settings;
+  if(url.pathname==='/api/liff/restaurant/availability/week')return Response.json({success:true,data:availability});
+  if(url.pathname==='/api/liff/config')return Response.json({success:true,data:{accountName:'見本の店'}});
+  if(url.pathname==='/api/liff/customer-look')return Response.json({success:true,data:{settings:{liff_theme:'line'}}});
+  throw new Error('Unexpected request '+url.pathname);
+ }));
+ render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry']}><SeatReserve/></MemoryRouter>);
+ await screen.findByRole('radio',{name:'18:00 空きあり'});
+ fireEvent.click(screen.getByRole('button',{name:'日にちを選ぶ'}));
+ const next=await screen.findByRole('button',{name:'次の月'});
+ expect(next).toHaveProperty('disabled',false);
+ sendSettings(Response.json({liff_waitlist_enabled:true,liff_show_full_slots:true,booking_window_days:0}));
+ await vi.waitFor(()=>expect(screen.getByRole('button',{name:'次の月'})).toHaveProperty('disabled',true));
+});
