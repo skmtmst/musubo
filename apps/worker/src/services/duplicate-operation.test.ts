@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -250,6 +251,37 @@ describe('シナリオの複製', () => {
     expect(get('SELECT COUNT(*) AS n FROM scenarios')).toEqual({ n: 2 });
   });
 
+  it('書き込みの直前に同じ鍵の送信が先に終わっていたら、先のコピーを返して何も足さない', async () => {
+    insertScenario('source', 'acc-1', 1);
+    insertScenario('rival', 'acc-1', 0);
+    const key = newKey();
+    const hash = createHash('sha256').update(JSON.stringify({ id: 'source', name: 'コピー' })).digest('hex');
+    let settled = '';
+    interruptWrite(() => {
+      run(`INSERT INTO operation_request_receipts (action, actor_id, idempotency_key, request_hash, resource_id, created_at)
+        VALUES ('scenario_duplicate:acc-1', 'owner-1', ?, ?, 'rival', '2026-09-01')`, key, hash);
+      settled = snapshot();
+    });
+    const result = await duplicate('source', key);
+    expect([result.status, result.body.data.id]).toEqual([200, 'rival']);
+    expect(snapshot()).toBe(settled);
+  });
+
+  it.each([
+    ['テンプレート', 'template_id', 'template-2'],
+    ['届いたときに付けるタグ', 'on_reach_tag_id', 'tag-2'],
+  ])('通の%sが別の店のものなら、シナリオも通も理由を返して何も残さない', async (label, column, value) => {
+    insertScenario('source', 'acc-1', 1);
+    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('template-2', '店2の文', 'text', '本文', 'acc-2')`);
+    run(`INSERT INTO tags (id, name, color, line_account_id, normalized_name) VALUES ('tag-2', '店2', '#00aa00', 'acc-2', '店2')`);
+    run(`UPDATE scenario_steps SET ${column} = ? WHERE id = 'source-step'`, value);
+    const before = snapshot();
+    for (const refused of [await duplicate('source'), await duplicateStep('source', 'source-step')]) {
+      expect([refused.status, refused.body.error]).toEqual([422, expect.stringContaining(`${label}が見つかりません`)]);
+    }
+    expect(snapshot()).toBe(before);
+  });
+
   it.each([undefined, '', 'not-a-uuid'])('操作の鍵が無い・形が違う（%s）なら作らない', async (key) => {
     insertScenario('source', 'acc-1', 1);
     const before = snapshot();
@@ -290,6 +322,8 @@ const changes: Array<[string, () => void]> = [
   ['スタッフの停止', () => run(`UPDATE staff_members SET is_active = 0 WHERE id = 'owner-1'`)],
   ['閲覧のみへの変更', () => run(`UPDATE staff_members SET access_level = 'read_only' WHERE id = 'owner-1'`)],
   ['役割の変更', () => run(`UPDATE staff_members SET role = 'staff' WHERE id = 'owner-1'`)],
+  ['細かい権限の変更', () => run(`UPDATE staff_members SET permission_keys = '["/scenarios"]' WHERE id = 'owner-1'`)],
+  ['権限のまとまりの変更', () => run(`UPDATE staff_members SET role_bundle = 'view_only' WHERE id = 'owner-1'`)],
   ['担当の店の変更', () => run(`UPDATE staff_members SET account_scope = 'accounts' WHERE id = 'owner-1'`)],
 ];
 
@@ -361,6 +395,23 @@ describe('権限と店の境界', () => {
     as('editor', { scope: 'accounts', keys: ['/scenarios', 'scenario.definition.edit'] });
     run(`INSERT INTO staff_account_scopes (staff_id, line_account_id, created_at) VALUES ('editor', 'acc-1', '2026-09-01')`);
     expect(await both()).toEqual([201, 201]);
+  });
+
+  it.each([
+    ['担当の店から外れた', `DELETE FROM staff_account_scopes WHERE staff_id = 'editor'`],
+    ['担当の範囲が変わった', `UPDATE staff_members SET account_scope = 'all' WHERE id = 'editor'`],
+  ])('読んだ後に%s人の複製は、何も書かずに 409 を返す', async (_label, sql) => {
+    insertScenario('source', 'acc-1', 1);
+    as('editor', { scope: 'accounts', keys: ['/scenarios', 'scenario.definition.edit'] });
+    for (const start of [() => duplicate('source'), () => duplicateStep('source', 'source-step')]) {
+      run(`UPDATE staff_members SET account_scope = 'accounts' WHERE id = 'editor'`);
+      run(`INSERT OR IGNORE INTO staff_account_scopes (staff_id, line_account_id, created_at) VALUES ('editor', 'acc-1', '2026-09-01')`);
+      const before = snapshot();
+      interruptWrite(() => run(sql));
+      expect((await start()).status).toBe(409);
+      expect(beforeBatch).toBeNull();
+      expect(snapshot()).toBe(before);
+    }
   });
 });
 
@@ -504,6 +555,19 @@ describe('リマインダの複製', () => {
     const refused = await duplicateReminder(source);
     expect([refused.status, refused.body.error]).toEqual([422, expect.stringContaining(reason)]);
     expect(snapshot()).toBe(before);
+  });
+
+  it('読んだ後に別の店へ移ったら、何も書かずに断る', async () => {
+    const source = await sourceReminder();
+    let edited = '';
+    beforeBatch = (statements) => {
+      if (statements.length < 4) return;
+      beforeBatch = null;
+      run(`UPDATE reminders SET line_account_id = 'acc-2' WHERE id = ?`, source);
+      edited = snapshot();
+    };
+    expect((await duplicateReminder(source)).status).toBe(409);
+    expect(snapshot()).toBe(edited);
   });
 
   it('同じ鍵なら同じ下書きを返す。読んだ後に下書きが変わったら何も書かずに断る', async () => {
