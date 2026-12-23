@@ -16,6 +16,7 @@ import {
   type DeliveryOrdersData,
 } from '@/lib/restaurant-delivery-api'
 import { formatOrderNumber, formatYen } from './format'
+import { isAlreadyPendingError, pendingBlockReason, PENDING_EXCLUDED_REASON } from './pending-result'
 
 export interface DeliveryNoticeState {
   tone: NoticeTone
@@ -54,6 +55,19 @@ interface UnconfirmedOrderItem extends OrderReasonItem {
   guidance: string
 }
 
+interface BulkAcceptResult {
+  succeeded: OrderOutcomeItem[]
+  failed: OrderReasonItem[]
+  unconfirmed: UnconfirmedOrderItem[]
+  /** 確認待ちのため、送らずに除いた注文。 */
+  excluded: OrderReasonItem[]
+  notRun: OrderOutcomeItem[]
+  /** 前の実行から引き継いだ、まだ確認できない注文。 */
+  carried: UnconfirmedOrderItem[]
+  stopReason: string
+  reloadFailed: boolean
+}
+
 type ServerDeliveryOutcome = 'failed' | 'unknown' | 'in_progress'
 
 /*
@@ -79,7 +93,7 @@ let runtimeVersion = 0
 const runtimeListeners = new Set<() => void>()
 const inFlightOrdersMap = new Map<symbol, InFlightOrderEntry>()
 const activeBulkRunsMap = new Map<symbol, ActiveBulkRunEntry>()
-const persistedBulkNoticesMap = new Map<string, { notice: DeliveryNoticeState; hasUnconfirmed: boolean }>()
+const persistedBulkNoticesMap = new Map<string, { result: BulkAcceptResult; notice: DeliveryNoticeState }>()
 
 function emitRuntimeChange(): void {
   runtimeVersion += 1
@@ -150,14 +164,36 @@ function hasAnySingleInFlightForStore(accountId: string, storeId: string): boole
   return false
 }
 
-export function setPersistedDeliveryBulkNotice(accountId: string, notice: DeliveryNoticeState, hasUnconfirmed = false): void {
-  persistedBulkNoticesMap.set(accountId, { notice, hasUnconfirmed })
+/** 前の確認できない注文は、今回の結果が出た物を除いて引き継ぐ。本人が閉じるか結果が決まるまで消さない。 */
+function setPersistedDeliveryBulkResult(accountId: string, result: BulkAcceptResult): void {
+  const before = persistedBulkNoticesMap.get(accountId)?.result
+  const settledIds = new Set([...result.succeeded, ...result.failed, ...result.unconfirmed, ...result.excluded].map((item) => item.id))
+  const carried = before ? [...before.carried, ...before.unconfirmed].filter((item) => !settledIds.has(item.id)) : []
+  const merged = { ...result, carried }
+  persistedBulkNoticesMap.set(accountId, { result: merged, notice: buildResultNotice(merged).notice })
+  emitRuntimeChange()
+}
+
+/** 結果が決まった注文を、残してある帯の「確認できない」から外す。伝える事が無くなれば帯も消す。 */
+export function resolvePersistedUnconfirmedOrder(accountId: string, orderId: string): void {
+  const before = persistedBulkNoticesMap.get(accountId)?.result
+  if (!before || ![...before.carried, ...before.unconfirmed, ...before.excluded].some((item) => item.id === orderId)) return
+  const next = {
+    ...before,
+    carried: before.carried.filter((item) => item.id !== orderId),
+    unconfirmed: before.unconfirmed.filter((item) => item.id !== orderId),
+    excluded: before.excluded.filter((item) => item.id !== orderId),
+  }
+  const built = buildResultNotice(next)
+  if (built.hasNonSuccess || next.reloadFailed) persistedBulkNoticesMap.set(accountId, { result: next, notice: built.notice })
+  else persistedBulkNoticesMap.delete(accountId)
   emitRuntimeChange()
 }
 
 export function hasPersistedUnconfirmedDeliveryBulkNotice(accountId: string | null): boolean {
   if (!accountId) return false
-  return persistedBulkNoticesMap.get(accountId)?.hasUnconfirmed === true
+  const result = persistedBulkNoticesMap.get(accountId)?.result
+  return Boolean(result && result.unconfirmed.length + result.excluded.length + result.carried.length > 0)
 }
 
 export function clearPersistedDeliveryBulkNotice(accountId: string | null): void {
@@ -226,9 +262,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-/** まとめて受け付けの対象になれる注文（新着かつ Uber Eats 以外）。 */
+/** まとめて受け付けの対象になれる注文（新着かつ Uber Eats 以外で、確認待ちではない）。 */
 export function isBulkAcceptOrder(order: DeliveryOrderSummary): boolean {
-  return order.status === 'new' && order.service !== 'ubereats'
+  return order.status === 'new' && order.service !== 'ubereats' && !order.pendingResult
 }
 
 function isAcceptedOrderStatus(status: string | undefined): boolean {
@@ -275,6 +311,7 @@ function classifyAcceptError(
   err: unknown,
 ):
   | { kind: 'failed'; reason: string }
+  | { kind: 'excluded'; reason: string }
   | { kind: 'unconfirmed'; stopBatch: boolean; reason: string; guidance: string } {
   if (err instanceof BulkAcceptTimeoutError) {
     return {
@@ -284,6 +321,9 @@ function classifyAcceptError(
       guidance: UNCONFIRMED_SERVICE_GUIDANCE,
     }
   }
+
+  /* 前からの確認待ちで、サーバーは今回送っていない。この1件だけ除き、残りは続ける。 */
+  if (isAlreadyPendingError(err)) return { kind: 'excluded', reason: PENDING_EXCLUDED_REASON }
 
   const explicitOutcome = extractExplicitOutcome(err)
   if (explicitOutcome === 'in_progress' || (err instanceof ApiError && err.code === 'delivery_order_in_progress')) {
@@ -368,17 +408,12 @@ function buildFourCategoryLines({
   succeeded,
   failed,
   unconfirmed,
+  excluded,
   notRun,
+  carried,
   stopReason,
   reloadFailed,
-}: {
-  succeeded: OrderOutcomeItem[]
-  failed: OrderReasonItem[]
-  unconfirmed: UnconfirmedOrderItem[]
-  notRun: OrderOutcomeItem[]
-  stopReason: string
-  reloadFailed: boolean
-}): string[] {
+}: BulkAcceptResult): string[] {
   const lines: string[] = []
   if (succeeded.length > 0) {
     lines.push(`・受け付け済み（${formatNumber(succeeded.length)}件）：${succeeded.map((item) => formatOrderNumber(item.orderNumber)).join('、')}`)
@@ -386,11 +421,18 @@ function buildFourCategoryLines({
   for (const item of unconfirmed) {
     lines.push(`・受け付けたか確認できない注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}。${item.guidance}`)
   }
+  for (const reason of new Set(excluded.map((item) => item.reason))) {
+    const items = excluded.filter((item) => item.reason === reason)
+    lines.push(`・確認待ちのため除いた注文（${formatNumber(items.length)}件）：${items.map((item) => formatOrderNumber(item.orderNumber)).join('、')}。${reason}`)
+  }
   for (const item of failed) {
     lines.push(`・受け付けられなかった注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}`)
   }
   if (notRun.length > 0) {
     lines.push(`・送っていない注文（${formatNumber(notRun.length)}件）：${notRun.map((item) => formatOrderNumber(item.orderNumber)).join('、')}（${stopReason}）`)
+  }
+  for (const item of carried) {
+    lines.push(`・前の受け付けで確認できない注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}。${item.guidance}`)
   }
   if (reloadFailed) {
     lines.push('・一覧を最新の状態に読み直せませんでした。画面を読み直して状態を確かめてください。')
@@ -402,18 +444,13 @@ function buildResultNotice({
   succeeded,
   failed,
   unconfirmed,
+  excluded,
   notRun,
+  carried,
   stopReason,
   reloadFailed,
-}: {
-  succeeded: OrderOutcomeItem[]
-  failed: OrderReasonItem[]
-  unconfirmed: UnconfirmedOrderItem[]
-  notRun: OrderOutcomeItem[]
-  stopReason: string
-  reloadFailed: boolean
-}): { notice: DeliveryNoticeState; hasNonSuccess: boolean; summaryText: (storeLabel?: string) => string } {
-  const hasNonSuccess = failed.length > 0 || unconfirmed.length > 0 || notRun.length > 0
+}: BulkAcceptResult): { notice: DeliveryNoticeState; hasNonSuccess: boolean; summaryText: (storeLabel?: string) => string } {
+  const hasNonSuccess = failed.length > 0 || unconfirmed.length > 0 || excluded.length > 0 || notRun.length > 0 || carried.length > 0
   if (!hasNonSuccess) {
     if (reloadFailed) {
       const heading = `${formatNumber(succeeded.length)}件の注文を受け付けました。`
@@ -436,20 +473,27 @@ function buildResultNotice({
     succeeded: succeeded.length,
     failed: failed.length,
     unconfirmed: unconfirmed.length,
-    notRun: notRun.length,
+    notRun: notRun.length + excluded.length,
   }
-  const heading = buildFourCategorySummaryHeading(counts)
+  /* 今回の分が全部受け付けられていて、残るのは前の実行の注文だけの時は、今回の結果を短く出す。 */
+  const onlyCarried = counts.succeeded > 0 && counts.failed + counts.unconfirmed + counts.notRun === 0
+  const headingFor = (storeLabel?: string) => onlyCarried
+    ? `${storeLabel ? `【${storeLabel}】` : ''}${formatNumber(succeeded.length)}件の注文を受け付けました。`
+    : buildFourCategorySummaryHeading(counts, storeLabel)
+  const heading = headingFor()
   const lines = buildFourCategoryLines({
     succeeded,
     failed,
     unconfirmed,
+    excluded,
     notRun,
+    carried,
     stopReason,
     reloadFailed,
   })
   const noticeTone: NoticeTone = succeeded.length > 0
     ? 'warn'
-    : (failed.length > 0 || unconfirmed.length > 0 ? 'danger' : 'info')
+    : (failed.length > 0 || unconfirmed.length > 0 ? 'danger' : (excluded.length > 0 || carried.length > 0 ? 'warn' : 'info'))
   return {
     hasNonSuccess: true,
     notice: {
@@ -466,7 +510,7 @@ function buildResultNotice({
         </>
       ),
     },
-    summaryText: (storeLabel) => [buildFourCategorySummaryHeading(counts, storeLabel), ...lines].join(' '),
+    summaryText: (storeLabel) => [headingFor(storeLabel), ...lines].join(' '),
   }
 }
 
@@ -753,6 +797,8 @@ export function useDeliveryBulkAccept({
       const liveOrder = byId.get(target.id)
       if (!liveOrder) {
         excludedTargets.push({ target, reason: 'ほかの端末で操作されたか、取り消されました' })
+      } else if (liveOrder.pendingResult) {
+        excludedTargets.push({ target, reason: pendingBlockReason(liveOrder.pendingResult) })
       } else if (!isBulkAcceptOrder(liveOrder)) {
         excludedTargets.push({
           target,
@@ -800,6 +846,7 @@ export function useDeliveryBulkAccept({
     const succeeded: OrderOutcomeItem[] = []
     const failed: OrderReasonItem[] = []
     const unconfirmed: UnconfirmedOrderItem[] = []
+    const excluded: OrderReasonItem[] = []
     const notRun: OrderOutcomeItem[] = []
     let stoppedByScopeChange = false
     let stoppedByUnknownOutcome = false
@@ -844,6 +891,10 @@ export function useDeliveryBulkAccept({
           })
           continue
         }
+        if (liveOrder.pendingResult) {
+          excluded.push({ id: target.id, orderNumber: target.orderNumber, reason: pendingBlockReason(liveOrder.pendingResult) })
+          continue
+        }
         if (!isBulkAcceptOrder(liveOrder)) {
           failed.push({
             id: target.id,
@@ -883,7 +934,9 @@ export function useDeliveryBulkAccept({
           succeeded.push({ id: target.id, orderNumber: target.orderNumber })
         } catch (err) {
           const classified = classifyAcceptError(err)
-          if (classified.kind === 'unconfirmed') {
+          if (classified.kind === 'excluded') {
+            excluded.push({ id: target.id, orderNumber: target.orderNumber, reason: classified.reason })
+          } else if (classified.kind === 'unconfirmed') {
             unconfirmed.push({
               id: target.id,
               orderNumber: target.orderNumber,
@@ -987,14 +1040,9 @@ export function useDeliveryBulkAccept({
         ? '確認できない注文が出たため残りの送信を止めました'
         : '途中で画面や権限が変わったため送っていません'
 
-      const built = buildResultNotice({
-        succeeded,
-        failed,
-        unconfirmed,
-        notRun,
-        stopReason,
-        reloadFailed,
-      })
+      const result: BulkAcceptResult = { succeeded, failed, unconfirmed, excluded, notRun, carried: [], stopReason, reloadFailed }
+      const built = buildResultNotice(result)
+      for (const item of succeeded) resolvePersistedUnconfirmedOrder(state.accountId, item.id)
 
       const directlyShowingOrdersBoard = (
         currentlyViewingTargetStore
@@ -1007,7 +1055,7 @@ export function useDeliveryBulkAccept({
        * 別の店舗や別の画面へ移ってから戻ってきた時も、画面上の帯で必ず結果を確認できる。
        */
       if (built.hasNonSuccess || reloadFailed || !directlyShowingOrdersBoard) {
-        setPersistedDeliveryBulkNotice(state.accountId, built.notice, unconfirmed.length > 0)
+        setPersistedDeliveryBulkResult(state.accountId, result)
       }
 
       if (!directlyShowingOrdersBoard) {
@@ -1043,6 +1091,8 @@ export function useDeliveryBulkAccept({
   const activeConfirmTargets = confirmPartition.activeTargets
   const excludedConfirmTargets = confirmPartition.excludedTargets
   const confirmCount = activeConfirmTargets.length
+  const pendingNewOrders = currentOrders.filter((order) => order.status === 'new' && order.pendingResult)
+    .filter((order) => !excludedConfirmTargets.some(({ target }) => target.id === order.id))
 
   const dialog = confirmState && confirmOpen ? (
     <ConfirmDialog
@@ -1070,6 +1120,11 @@ export function useDeliveryBulkAccept({
       {excludedConfirmTargets.length > 0 ? (
         <Notice tone="warn" density="compact">
           {`選んだ後に内容や状態が変わった注文が${formatNumber(excludedConfirmTargets.length)}件あるため、受け付ける対象から外しました。`}
+        </Notice>
+      ) : null}
+      {pendingNewOrders.length > 0 && !confirmState.executingTargets ? (
+        <Notice tone="warn" density="compact">
+          {`確認待ちの注文${formatNumber(pendingNewOrders.length)}件（${pendingNewOrders.map((order) => formatOrderNumber(order.orderNumber)).join('、')}）は含めません。${PENDING_EXCLUDED_REASON}。`}
         </Notice>
       ) : null}
       <DetailContent>

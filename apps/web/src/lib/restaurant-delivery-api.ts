@@ -21,6 +21,7 @@ const BASE = '/api/restaurant-test/delivery'
 
 /** 取り消せない操作の確認の印。Workerと同じ文字でないと428で止まる。 */
 const CANCEL_CONFIRM_TOKEN = 'delivery-order-cancel'
+const CONFIRM_RESULT_TOKEN = 'delivery-order-confirm-result'
 const INTAKE_STOP_CONFIRM_TOKEN = 'delivery-intake-stop'
 
 export const DELIVERY_SERVICES = ['ubereats', 'demaecan', 'rocketnow'] as const
@@ -66,6 +67,20 @@ export interface DeliveryServiceState {
   todayAmount: number
 }
 
+export type DeliveryPendingAction = 'accept' | 'reject' | 'ready' | 'handed_over' | 'cancel'
+
+/** 配達サービスへ送ったが、通ったか分からない送信の印。無い時は null。 */
+export interface DeliveryPendingResult {
+  id: string
+  action: DeliveryPendingAction
+  /** in_progress は送っている途中。unknown は人が確かめるまで動かせない。 */
+  state: 'in_progress' | 'unknown'
+  since: string | null
+}
+
+/** 配達サービスの画面で確かめた結果。applied は通っていた、not_applied は通っていなかった。 */
+export type DeliveryConfirmOutcome = 'applied' | 'not_applied'
+
 export interface DeliveryOrderSummary {
   id: string
   version?: number
@@ -81,6 +96,8 @@ export interface DeliveryOrderSummary {
   urgencyReason: string
   receivedAt: string | null
   wantedAt: string | null
+  /** 確認待ちの送信。古いサーバーは返さない。 */
+  pendingResult?: DeliveryPendingResult | null
 }
 
 export interface DeliveryOrdersData {
@@ -140,6 +157,7 @@ export interface DeliveryOrderDetailData {
     readyAt: string | null
     handedOverAt: string | null
     canceledAt: string | null
+    pendingResult?: DeliveryPendingResult | null
   }
   items: DeliveryOrderItem[]
 }
@@ -314,6 +332,27 @@ export const restaurantDeliveryApi = {
         method: 'POST',
         body: JSON.stringify({ reason_code: reasonCode, expectedVersion }),
         headers: { 'x-confirm-irreversible': CANCEL_CONFIRM_TOKEN },
+      },
+    )
+  },
+
+  /** 確認待ちの注文に、人が確かめた結果を記録する。配達サービスへは送らない。 */
+  confirmResult(
+    accountId: string,
+    id: string,
+    input: { expectedVersion: number; expectedPendingId: string; outcome: DeliveryConfirmOutcome; reasonCode?: DeliveryCancelReasonCode },
+  ): Promise<DeliveryOrderMutationData & { orderChanged: boolean }> {
+    return fetchApi<DeliveryOrderMutationData & { orderChanged: boolean }>(
+      withAccount(`${BASE}/orders/${encodeURIComponent(id)}/confirm-result`, accountId),
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          expectedVersion: input.expectedVersion,
+          expectedPendingId: input.expectedPendingId,
+          outcome: input.outcome,
+          ...(input.reasonCode ? { reason_code: input.reasonCode } : {}),
+        }),
+        headers: { 'x-confirm-irreversible': CONFIRM_RESULT_TOKEN },
       },
     )
   },

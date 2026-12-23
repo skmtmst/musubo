@@ -33,6 +33,7 @@ import {
   type DeliveryOrderSummary,
   type DeliveryOrderTab,
   type DeliveryOrdersData,
+  type DeliveryPendingResult,
   type DeliveryService,
   type DeliveryServiceState,
   type DeliveryUrgency,
@@ -49,6 +50,7 @@ import {
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
 import { isBulkAcceptOrder } from './bulk-accept'
+import { isPendingSending, pendingActionWord, pendingBlockReason } from './pending-result'
 
 const CONNECTION_LABELS: Record<DeliveryConnectionStatus, string> = {
   connected: '接続済み',
@@ -115,6 +117,16 @@ export function UrgencyMark({ urgency }: { urgency: DeliveryUrgency }) {
       {Icon ? <Icon size={16} aria-hidden="true" /> : null}
       {urgencyLabel(urgency)}
     </StatusBadge>
+  )
+}
+
+/** 送った結果が分からない注文の印。一覧と詳細で同じ形にする。 */
+export function PendingResultMark({ pending }: { pending: DeliveryPendingResult }) {
+  const sending = isPendingSending(pending)
+  return (
+    <span className={styles.urgencyCell} title={`${pendingActionWord(pending.action)}：${pendingBlockReason(pending)}`}>
+      <StatusBadge tone={sending ? 'info' : 'warning'} size="delivery">{sending ? '送信中' : '確認待ち'}</StatusBadge>
+    </span>
   )
 }
 
@@ -296,6 +308,9 @@ function OrderRow({
   onHandOver: (order: DeliveryOrderSummary) => void
 }) {
   const preparing = order.service === 'ubereats' && !uberOrderActionsEnabled
+  const pending = order.pendingResult ?? null
+  /* 選べない理由。確認待ちの注文はまとめて受け付けから外す。 */
+  const selectReason = selectionDisabledReason ?? (pending && order.status === 'new' ? pendingBlockReason(pending) : undefined)
   const [menuOpen, setMenuOpen] = useState(false)
   /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell）。 */
   const openItem = { id: 'open', label: '詳細を見る', onSelect: () => onOpen(order.id) }
@@ -308,8 +323,8 @@ function OrderRow({
             aria-label={`注文${order.orderNumber}を選ぶ`}
             checked={checked}
             disabled={Boolean(selectionDisabledReason) || !selectable || busy || bulkBusy}
-            title={selectionDisabledReason}
-            aria-description={selectionDisabledReason}
+            title={selectReason}
+            aria-description={selectReason}
             onCheckedChange={(next) => onToggleSelect(order.id, next)}
           />
         </Td>
@@ -348,13 +363,27 @@ function OrderRow({
         </span>
       </Td>
       <Td>
-        <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
-          {order.statusLabel || DASH}
-        </StatusBadge>
+        {pending ? <PendingResultMark pending={pending} /> : (
+          <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
+            {order.statusLabel || DASH}
+          </StatusBadge>
+        )}
       </Td>
       <ActionCell>
         <span className={styles.rowActions}>
-          {order.status === 'new' && canManage ? (
+          {/* 確認待ちの間は、もう一度送る操作を出さない。詳細を開く入口だけにし、送信中は結果をまだ記録できないので言葉も分ける。 */}
+          {pending ? (
+            <>
+              <Button
+                size="compact" textTone="accent"
+                aria-label={isPendingSending(pending) ? `注文${order.orderNumber}の詳細を見る` : `注文${order.orderNumber}の結果を確かめる`}
+                onClick={() => onOpen(order.id)}
+              >
+                {isPendingSending(pending) ? '詳細を見る' : '結果を確かめる'}
+              </Button>
+              <RowMenu size="row" label={`注文${order.orderNumber}のその他の操作`} open={menuOpen} onOpenChange={setMenuOpen} items={[openItem]} />
+            </>
+          ) : order.status === 'new' && canManage ? (
             <>
               <Button
                 variant="primary"

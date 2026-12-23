@@ -11,9 +11,10 @@
  * キャンセルの窓の頭は絵のとおり白地で、題の左に赤い丸の注意三角を置く（桃色の帯で囲まない）。
  */
 
-import { AlertTriangle, Ban, Check, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, ClipboardCheck, X } from 'lucide-react'
 import { knownValue } from '@/lib/known-value'
 import Button from '@/components/shared/button'
+import { lockReason } from '@/components/shared/permission-lock'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
 import Notice, { type NoticeTone } from '@/components/shared/notice'
@@ -37,7 +38,8 @@ import {
   formatDetailStamp,
   formatYen,
 } from './format'
-import { UrgencyMark } from './orders'
+import { PendingResultMark, UrgencyMark } from './orders'
+import { isPendingSending, pendingActionWord, PENDING_SENDING_REASON } from './pending-result'
 import styles from './delivery.module.css'
 
 /* キャンセル・拒否は色で責めない（起きたことを文字で伝えるだけ）。 */
@@ -118,6 +120,8 @@ export interface OrderDetailDialogProps {
   onHandOver: () => void
   /** キャンセルの確認（`dgeTy`）を開く。 */
   onCancelOrder: () => void
+  /** 確認待ちの注文の、確かめた結果を記録する窓を開く。 */
+  onConfirmResult: () => void
 }
 
 export function OrderDetailDialog({
@@ -136,11 +140,14 @@ export function OrderDetailDialog({
   onReady,
   onHandOver,
   onCancelOrder,
+  onConfirmResult,
 }: OrderDetailDialogProps) {
   const order = detail?.order ?? null
   const uberOrder = order?.service === 'ubereats'
   const preparing = uberOrder && !uberOrderActionsEnabled
   const items = detail?.items ?? []
+  const pending = order?.pendingResult ?? null
+  const pendingSending = isPendingSending(pending)
   const serviceLabel = order
     ? order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, DASH)
     : DASH
@@ -168,6 +175,23 @@ export function OrderDetailDialog({
    * 足のボタンは共通のボタンの既定の大きさ・印16のまま使う。
    */
   const actions = (() => {
+    /* 確認待ちの間は、もう一度送る操作を出さない。記録できない人には理由を付けて灰色で見せる。 */
+    if (order && pending) {
+      return (
+        <>
+          <Button onClick={onClose} disabled={busy}>閉じる</Button>
+          <Button
+            variant="primary"
+            disabled={busy || pendingSending || Boolean(actionDisabledReason)}
+            title={pendingSending ? `${PENDING_SENDING_REASON}。` : actionDisabledReason}
+            lockedReason={lockReason(canManage, 'manager')}
+            onClick={onConfirmResult}
+          >
+            <ClipboardCheck size={16} aria-hidden="true" />結果を記録する
+          </Button>
+        </>
+      )
+    }
     if (!order || !canManage) {
       return <Button onClick={onClose}>閉じる</Button>
     }
@@ -265,8 +289,22 @@ export function OrderDetailDialog({
             <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
               {order.statusLabel || DASH}
             </StatusBadge>
+            {pending ? <PendingResultMark pending={pending} /> : null}
             <UrgencyMark urgency={order.urgency} />
           </div>
+
+          {pending ? (
+            <Notice
+              tone={pendingSending ? 'info' : 'warn'}
+              density="compact"
+              heading={pendingSending ? `「${pendingActionWord(pending.action)}」を送信中です` : `「${pendingActionWord(pending.action)}」が通ったか分かっていません`}
+            >
+              {pendingSending
+                ? `${serviceLabel}からの返事を待っています。少し待ってから確かめてください。`
+                : `二重に送らないよう、この注文の操作を止めています。${serviceLabel}の画面で状態を確かめて、結果を記録してください。`}
+              {pending.since ? `（送った時刻 ${formatDetailStamp(pending.since)}）` : null}
+            </Notice>
+          ) : null}
 
           {urgencyTone && order.urgencyReason ? (
             <Notice

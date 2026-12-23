@@ -49,6 +49,8 @@ import { BoundaryBanner, RestaurantPage } from '@/v8/restaurant/common-a/public/
 import OrdersBoard, { DeliveryOverview, OrderStateTabs } from './orders'
 import { CancelOrderDialog, OrderDetailDialog } from './order-detail'
 import HistoryBoard from './history'
+import { useConfirmDeliveryResult } from './confirm-result'
+import { leavesPendingResult, pendingBlockReason } from './pending-result'
 import SoldOutBoard, { IntakeStopDialog } from './bulk'
 import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
@@ -61,6 +63,7 @@ import {
   hasPersistedUnconfirmedDeliveryBulkNotice,
   isDeliveryOrderInFlight,
   releaseDeliveryOrderInFlight,
+  resolvePersistedUnconfirmedOrder,
   useDeliveryBulkAccept,
   usePersistedDeliveryBulkNotice,
   type DeliveryNoticeState,
@@ -454,6 +457,16 @@ function DeliveryInner() {
 
   const currentDetail = detailAccountId === selectedAccountId ? detail : null
 
+  /* 送信中の注文を開いている間は、一覧の読み直しに合わせて詳細も読み直す（終わったら操作できるようにする）。 */
+  const openPendingSending = currentDetail?.order.pendingResult?.state === 'in_progress' ? currentDetail.order.id : null
+  useEffect(() => {
+    if (openPendingSending && openPendingSending === orderId) void loadDetail(openPendingSending, true)
+    // 読み直しのきっかけは、一覧を読み終えた時だけにする。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedAt])
+
+  const confirmResult = useConfirmDeliveryResult({ selectedAccountId, canManage, store: resolvedStore, loadOrders, loadDetail, setNotice })
+
   const loadHistory = useCallback(async () => {
     const requestId = ++historyRequestId.current
     setCsvNote(null)
@@ -557,6 +570,10 @@ function DeliveryInner() {
       setNotice({ tone: 'warn', text: `${bulkAcceptState.selectionDisabledReason}。` })
       return
     }
+    if (order.pendingResult) {
+      setNotice({ tone: 'warn', text: `${pendingBlockReason(order.pendingResult)}。` })
+      return
+    }
     if (currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
     if (!Number.isSafeInteger(order.version)) { setNotice({ tone: 'danger', text: '注文を読み直してから操作してください。' }); return }
     if (
@@ -579,11 +596,16 @@ function DeliveryInner() {
     setNotice(null)
     try {
       await action(selectedAccountId, id, order.version)
+      resolvePersistedUnconfirmedOrder(selectedAccountId, id)
       setNotice({ tone: 'success', text: successText })
       await loadOrders(true)
       if (orderId === id) await loadDetail(id, true)
     } catch (err) {
       setNotice({ tone: 'danger', text: errorMessage(err, fallback) })
+      if (leavesPendingResult(err)) {
+        await loadOrders(true)
+        if (orderId === id) await loadDetail(id, true)
+      }
     } finally {
       releaseDeliveryOrderInFlight(flightToken)
       setBusyOrderId(null)
@@ -667,12 +689,20 @@ function DeliveryInner() {
       closeDetail()
     } catch (err) {
       if (requestScope !== cancelScope.current) return
+      if (leavesPendingResult(err)) {
+        /* もう一度キャンセルを送らせず、確認待ちの詳細へ戻す。 */
+        cancelTicket.current = null
+        setCancelOpen(false)
+        setNotice({ tone: 'danger', text: errorMessage(err, 'キャンセルできたか確認できませんでした。') })
+        await Promise.all([loadOrders(true), loadDetail(order.id, true)])
+        return
+      }
       setCancelError(errorMessage(err, 'キャンセルできませんでした。'))
     } finally {
       releaseDeliveryOrderInFlight(flightToken)
       if (requestScope === cancelScope.current) setCancelBusy(false)
     }
-  }, [canManage, selectedAccountId, resolvedStore, cancelTarget, cancelReason, uberOrderActionsEnabled, loadOrders, closeDetail, bulkAcceptState.isCurrentStoreBusy, bulkAcceptState.selectionDisabledReason, setNotice])
+  }, [canManage, selectedAccountId, resolvedStore, cancelTarget, cancelReason, uberOrderActionsEnabled, loadOrders, loadDetail, closeDetail, bulkAcceptState.isCurrentStoreBusy, bulkAcceptState.selectionDisabledReason, setNotice])
 
   /* ── 受付の停止・再開 ───────────────────────────────────── */
   const openStop = useCallback((service?: DeliveryService) => {
@@ -1074,7 +1104,7 @@ function DeliveryInner() {
        */}
       {preparing.dialog}
       <OrderDetailDialog
-        open={Boolean(orderId) && !cancelOpen}
+        open={Boolean(orderId) && !cancelOpen && !confirmResult.isOpen}
         loading={detailLoading}
         error={detailError}
         detail={currentDetail}
@@ -1097,7 +1127,10 @@ function DeliveryInner() {
           setCancelError(null)
           setCancelOpen(true)
         }}
+        onConfirmResult={() => { if (detailOrder) confirmResult.open(detailOrder) }}
       />
+
+      {confirmResult.dialog}
 
       <CancelOrderDialog
         open={cancelOpen && openedCancelScope.current === cancelScope.current}
