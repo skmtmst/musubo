@@ -7,3 +7,6 @@
 
 .photoFooter { margin-top: 24px; }
 .galleryFooter { margin-top: 19px; }
+
+/* 下から出す窓。低い画面では窓の中を流せるようにし、下の操作を端末の下の線から離す。 */
+.sheetPanel { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }

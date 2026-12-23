@@ -60,6 +60,8 @@ export default function SeatPick({
   today,
   strip,
   band,
+  lastDate,
+  reveal,
   days,
   reasons = {},
   guestCount,
@@ -82,6 +84,10 @@ export default function SeatPick({
   strip: string[];
   /** 横に流せる帯の日ぜんぶ（今日から）。 */
   band: string[];
+  /** 予約できる最後の日。分からないときは undefined。 */
+  lastDate?: string;
+  /** 日を選び直すたびに変わる値。帯を選んだ日へ戻す。 */
+  reveal: number;
   /** 日ごとの空き。帯の日を先に読む。 */
   days: Record<string, DaySlots>;
   /** 空きが無い日の理由（臨時休業・貸切・定休日・満席）。 */
@@ -159,11 +165,12 @@ export default function SeatPick({
         <Button variant="restaurant-control" aria-label="人数を増やす" disabled={guestCount >= 100} onClick={() => onGuest(guestCount + 1)}>＋</Button>
       </div>
       <p className="text-xs leading-[18px] font-semibold text-liff-sub">{dateLabel}</p>
-      <BookingDateNavigation date={date} today={today} onDate={onDate} onOpenCalendar={() => setCalendarOpen(true)} />
+      <BookingDateNavigation date={date} today={today} max={lastDate} onDate={onDate} onOpenCalendar={() => setCalendarOpen(true)} />
       <RestaurantDayChoices
         value={date}
         onChange={onDate}
         onVisibleStart={onVisibleStart}
+        reveal={reveal}
         options={band.map((d) => ({
           value: d,
           weekday: weekday(d),
@@ -173,11 +180,11 @@ export default function SeatPick({
           mark: dayStripMark(days[d], reasons[d]),
         }))}
       />
-      <SeatCalendarSheet open={calendarOpen} date={date} today={today} onNeedDays={onNeedDays} onPick={onDate} onClose={() => setCalendarOpen(false)}
+      <SeatCalendarSheet open={calendarOpen} date={date} today={today} lastDate={lastDate} onNeedDays={onNeedDays} onPick={onDate} onClose={() => setCalendarOpen(false)}
         dayOf={(d) => {
-          const mark = dayStripMark(days[d], reasons[d]);
-          const full = mark === '満席';
-          return { mark, full, available: full || !unavailableDay(days[d]), accessibleLabel: `${longDate(d).trim()} ${mark ?? '空きを読み込み中'}` };
+          const v = days[d], mark = dayStripMark(v, reasons[d]);
+          const state = v === 'error' ? 'error' : v === undefined || v === 'loading' ? 'loading' : mark === '満席' ? 'full' : unavailableDay(v) ? 'off' : 'open';
+          return { state, mark, accessibleLabel: `${longDate(d).trim()} ${state === 'loading' ? '空きを読み込み中' : state === 'error' ? '空きを読み込めませんでした' : state === 'off' ? reasonOf(d) : mark ?? ''}`.trim() };
         }} />
 
       {day === 'loading' || day === undefined ? (

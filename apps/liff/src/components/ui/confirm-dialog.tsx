@@ -131,7 +131,7 @@ export default function ConfirmDialog({
     : appearance === 'photo' ? styles.photoFooter : 'mt-4';
   return (
     <div
-      className={surface === 'sheet' ? "fixed inset-0 z-50 flex items-end justify-center bg-ink/60" :"fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"}
+      className={surface === 'sheet' ? "fixed inset-0 z-50 m-0 flex items-end justify-center bg-ink/60" :"fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"}
       role="presentation"
       onMouseDown={(event) => {
         if (!busy && event.target === event.currentTarget) onCancel();
@@ -145,7 +145,7 @@ export default function ConfirmDialog({
         aria-modal="true"
         aria-label={title}
         onKeyDown={trapTab}
-        className={`w-full max-w-[480px] rounded-xl border border-hairline bg-canvas ${panelAppearance}`}
+        className={`w-full max-w-[480px] rounded-xl border border-hairline bg-canvas ${panelAppearance} ${surface === 'sheet' ? styles.sheetPanel : ''}`}
       >
         {surface === 'sheet' ? <div aria-hidden="true" className="mx-auto mb-4 h-1 w-10 rounded-full bg-hairline" /> : null}
         <div className="flex items-start gap-2">

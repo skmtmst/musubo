@@ -7,7 +7,7 @@ import { useUrlStep } from '../../lib/use-url-step.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import liff from '../../lib/liff-runtime.js';
-import type { RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
+import type { RestaurantCustomerAvailability, RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
 import LiffHeader from '../../components/ui/liff-header.js';
 import LiffLookScope from '../../components/liff-look-scope.js';
 import Stepper from '../../components/ui/Stepper.js';
@@ -77,12 +77,13 @@ function stripStartFor(current: string, picked: string, today: string): string {
   }
   return start;
 }
-/** 横に流せる帯の日。今日から、見えている週の8週先まで（流すと続きが足される）。 */
-const BAND_AHEAD_DAYS = 56;
-function bandOf(today: string, start: string): string[] {
+/** 受付期間が分からないとき（設定を読めなかったとき）だけ使う、帯の長さ。 */
+const BAND_FALLBACK_DAYS = 60;
+/** 横に流せる帯の日。今日から、予約できる最後の日まで。選んだ日がその先でも（URLで開いた日など）必ず含む。 */
+function bandOf(today: string, last: string | undefined, date: string): string[] {
   if (!today) return [];
-  const ahead = Math.max(0, Math.round((Date.parse(start || today) - Date.parse(today)) / 86_400_000));
-  return dayChips(today, ahead + BAND_AHEAD_DAYS).map((c) => c.date);
+  const wanted = [last ?? addDays(today, BAND_FALLBACK_DAYS), date].sort().at(-1)!;
+  return dayChips(today, Math.round((Date.parse(wanted) - Date.parse(today)) / 86_400_000) + 1).map((c) => c.date);
 }
 const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS).map((c) => c.date) : []);
 
@@ -119,7 +120,10 @@ export default function SeatReserve() {
   /* 帯の始まり。帯は stripOf(stripStart) の7日。 */
   const [stripStart, setStripStart] = useState('');
   const strip = stripOf(stripStart);
-  const band = bandOf(today, stripStart);
+  /* 予約できる最後の日。設定を読めなかったときは分からないので、止めない。 */
+  const [lastDate, setLastDate] = useState<string | undefined>(undefined);
+  /* 日を選び直した回数。同じ日を選んでも、流していた帯をその日へ戻す。 */
+  const [reveal, setReveal] = useState(0);
   /* 本人が日を選んだら、空きが無くても勝手に別の日へ替えない（はじめの自動選択だけ行う）。 */
   const dateTouched = useRef(false);
   const [days, setDays] = useState<Record<string, DaySlots>>({});
@@ -258,8 +262,8 @@ export default function SeatReserve() {
     const course = courseRef.current;
     setDays((prev) => ({ ...prev, ...Object.fromEntries(missing.map((d) => [d, 'loading' as const])) }));
     if (releasing.current) { await releasing.current; if (gen !== generation.current) return; }
-    for (let i = 0; i < missing.length; i += STRIP_DAYS) {
-      const week = missing.slice(i, i + STRIP_DAYS);
+    const weeks = Array.from({ length: Math.ceil(missing.length / STRIP_DAYS) }, (_, i) => missing.slice(i * STRIP_DAYS, (i + 1) * STRIP_DAYS));
+    await Promise.all(weeks.map(async (week) => {
       try {
         const result = await restaurantBookingApi.availabilityWeek(s.id, week, guests, course);
         if (gen !== generation.current) return;
@@ -268,6 +272,9 @@ export default function SeatReserve() {
           const day = result.data[index];
           return { d, slots: !day ? 'closed' as const : 'error' in day ? 'error' as const : day.slots, reason: day && !('error' in day) && !hasOpenSlot(day.slots) ? dayReason(day.slots, day.unavailableReason) : undefined };
         });
+        // 店の決まり（取り消しの期限・遅れたとき）は日によらない。はじめの週で読めなかった店のために、ここでも受け取る。
+        const rule = result.data.find((day): day is RestaurantCustomerAvailability => !!day && !('error' in day));
+        if (rule) { setCancelMinutes(rule.cancelDeadlineMinutesBefore); setLate(rule.lateArrivalPolicy ?? null); }
         setReasons((prev) => ({ ...prev, ...Object.fromEntries(read.map((x) => [x.d, x.reason])) }));
         setDays((prev) => ({ ...prev, ...Object.fromEntries(read.map((x) => [x.d, x.slots])) }));
       } catch (e) {
@@ -275,7 +282,7 @@ export default function SeatReserve() {
         logFailure('seat-availability', e);
         setDays((prev) => ({ ...prev, ...Object.fromEntries(week.map((d) => [d, 'error' as const])) }));
       }
-    }
+    }));
   }, []);
 
   const applyMineRows = useCallback((rows: RestaurantCustomerBooking[]) => {
@@ -310,6 +317,7 @@ export default function SeatReserve() {
       const coursesPromise=s.initial?Promise.resolve(setCourses(s.initial.courses)):restaurantBookingApi.courses(s.id).then(cset=>setCourses(cset.data));
       setStore(s);
       setToday(t);
+      setLastDate(Number.isInteger(settings?.booking_window_days) ? addDays(t, settings!.booking_window_days) : undefined);
       const requested=params.get('date');
       const hasRequestedDate = Boolean(requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested >= t);
       if (hasRequestedDate) dateTouched.current = true;
@@ -370,6 +378,9 @@ export default function SeatReserve() {
     if (!store || busy || d < today) return;
     dateTouched.current = true;
     setWaitlistOpen(false);
+    setReveal((n) => n + 1);
+    // 同じ日を選び直したときは、選んだ時刻を消さずに帯だけその日へ戻す。
+    if (d === date && Array.isArray(days[d])) return;
     const start = stripStartFor(stripStart, d, today);
     setStripStart(start);
     setDate(d);
@@ -814,7 +825,9 @@ export default function SeatReserve() {
               timeZone={store.timezone}
               today={today}
               strip={strip}
-              band={band}
+              band={bandOf(today, lastDate, date)}
+              lastDate={lastDate}
+              reveal={reveal}
               onVisibleStart={moveStrip}
               onNeedDays={(list) => void loadMissing(store, list, guestCount)}
               days={days}

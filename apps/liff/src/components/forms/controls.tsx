@@ -308,13 +308,15 @@ export function RestaurantTimeChoices({ options, value, onChange }: {
 }
 
 /** 7日の帯。曜日と日。選んだ日は主の緑、休み・満席の日は押せない（読み込めなかった日は休みと決めずに押せる）。 */
-export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio', onVisibleStart }: {
+export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio', onVisibleStart, reveal }: {
   semantics?: 'radio' | 'button';
   options: { value: string; weekday: string; day: string; accessibleLabel: string; available: boolean; mark?: string }[];
   value: string;
   onChange: (value: string) => void;
   /** 渡すと横に流せる帯になる。流し終わったとき、左端に見えている日を返す。 */
   onVisibleStart?: (value: string) => void;
+  /** 変わるたびに、選んだ日が見える所まで帯を送る（同じ日を選び直したときのため）。 */
+  reveal?: number;
 }) {
   const band = useRef<HTMLDivElement>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -328,8 +330,9 @@ export function RestaurantDayChoices({ options, value, onChange, semantics = 'ra
     if (start(at) < box.scrollLeft) box.scrollLeft = start(at);
     // 右の外なら、日の頭で止まる位置へ送り、選んだ日が切れずに全部見えるようにする（6日ぶんが全部見える幅）。
     else if (start(at) + cell.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = start(at - 5);
-  }, [scrolls, at]);
-  useEffect(() => () => clearTimeout(settle.current), []);
+  }, [scrolls, at, reveal]);
+  // 段を行き来して帯を作り直したときも、いま見えている週を伝える（その週の空きを読むため）。
+  useEffect(() => { if (scrolls) scrolled(); return () => clearTimeout(settle.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   function scrolled() {
     clearTimeout(settle.current);
     settle.current = setTimeout(() => {
