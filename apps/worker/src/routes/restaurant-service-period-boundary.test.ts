@@ -16,9 +16,9 @@ beforeEach(() => {
 });
 afterEach(() => testDb.raw.close());
 
-const call = (method: string, body?: unknown, role: 'owner' | 'admin' | 'staff' = 'owner', query = 'storeId=store-ginza') => {
+const call = (method: string, body?: unknown, role: 'owner' | 'admin' | 'staff' = 'owner', query = 'storeId=store-ginza', viewPermissionKeys: string[] = []) => {
   const app = new Hono<Env>();
-  app.use('*', async (c, next) => { c.set('staff', { id: 'env-' + role, name: '試験', role, readOnly: false }); return next(); });
+  app.use('*', async (c, next) => { c.set('staff', { id: 'env-' + role, name: '試験', role, readOnly: false, permissionKeys: [], viewPermissionKeys }); return next(); });
   app.route('/', restaurantTest);
   return app.request(`/api/restaurant-test/service-period-boundary?account_id=account-1&${query}`, {
     method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -68,8 +68,9 @@ describe('ランチ／ディナーの境目を店ごとに手で直す', () => {
     expect((await call('GET')).ok).toBe(true);
     expect((await readServicePeriodBoundary(testDb.db, 'store-ginza')).saved).toBe(false);
   });
-  it('店の人（staff）は読めるが保存できない', async () => {
-    expect((await call('GET', undefined, 'staff')).status).toBe(200);
+  it('在庫の閲覧鍵を持つstaffは読めるが保存できない', async () => {
+    expect((await call('GET', undefined, 'staff')).status).toBe(403);
+    expect((await call('GET', undefined, 'staff', 'storeId=store-ginza', ['/restaurant-test/inventory'])).status).toBe(200);
     expect((await put(1050, 0, 'staff')).status).toBe(403);
     expect((await readServicePeriodBoundary(testDb.db, 'store-ginza')).saved).toBe(false);
     expect((await put(1050, 0, 'admin')).status).toBe(200);
