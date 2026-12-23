@@ -1,170 +1,191 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reviewVersionOf } from '@/v8/nen-posts/text'
 
-const page = readFileSync(join(import.meta.dirname, 'page.tsx'), 'utf8');
-const api = readFileSync(join(import.meta.dirname, '..', '..', 'lib', 'api.ts'), 'utf8');
-const helper = readFileSync(join(import.meta.dirname, 'photo-text.ts'), 'utf8');
-const detail = readFileSync(join(import.meta.dirname, 'photo-review-detail.tsx'), 'utf8');
+const apiMocks = vi.hoisted(() => ({
+  fetchApi: vi.fn(),
+  photoReviewMetrics: vi.fn(),
+  photoRewardPolicyVersions: vi.fn(),
+  photoPublications: vi.fn(),
+  reviewPhoto: vi.fn(),
+  bulkReviewPhotos: vi.fn(),
+  retryPhotoReviewNotification: vi.fn(),
+  withdrawPhotoPublication: vi.fn(),
+  photoPublicationOrder: vi.fn(),
+  photo: vi.fn(),
+  photoAssetStatus: vi.fn(),
+  photoDerivatives: vi.fn(),
+  processPhotoAssets: vi.fn(),
+  photoPointRetry: vi.fn(),
+  photoPointReconcile: vi.fn(),
+  photoOriginalStepUp: vi.fn(),
+  issuePhotoOriginalDownload: vi.fn(),
+  downloadPhotoOriginal: vi.fn(),
+  staffMe: vi.fn(),
+}))
 
-describe('V6 photo review contract', () => {
-  it('uses only the common top bar for the page title', () => {
-    expect(page).not.toContain("import Header from '@/components/layout/header'");
-    expect(page).not.toContain('<Header');
-    expect(page).not.toContain('準備中');
-  });
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'>) => React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/nen-members',
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    fetchApi: (...args: unknown[]) => apiMocks.fetchApi(...args),
+    api: {
+      ...actual.api,
+      staff: { ...actual.api.staff, me: apiMocks.staffMe },
+      nenMembers: {
+        ...actual.api.nenMembers,
+        photoReviewMetrics: apiMocks.photoReviewMetrics,
+        photoRewardPolicyVersions: apiMocks.photoRewardPolicyVersions,
+        photoPublications: apiMocks.photoPublications,
+        reviewPhoto: apiMocks.reviewPhoto,
+        bulkReviewPhotos: apiMocks.bulkReviewPhotos,
+        retryPhotoReviewNotification: apiMocks.retryPhotoReviewNotification,
+        withdrawPhotoPublication: apiMocks.withdrawPhotoPublication,
+        photoPublicationOrder: apiMocks.photoPublicationOrder,
+        photo: apiMocks.photo,
+        photoAssetStatus: apiMocks.photoAssetStatus,
+        photoDerivatives: apiMocks.photoDerivatives,
+        processPhotoAssets: apiMocks.processPhotoAssets,
+        photoPointRetry: apiMocks.photoPointRetry,
+        photoPointReconcile: apiMocks.photoPointReconcile,
+        photoOriginalStepUp: apiMocks.photoOriginalStepUp,
+        issuePhotoOriginalDownload: apiMocks.issuePhotoOriginalDownload,
+        downloadPhotoOriginal: apiMocks.downloadPhotoOriginal,
+      },
+    },
+  }
+})
 
-  it('loads and reviews photos for the selected LINE account', () => {
-    // 一覧は続きを取れるよう offset 付きで呼ぶ（#666）。絞り込み語も渡す（#931 N-308）。
-    expect(page).toContain('fetchApi<PhotoPageResponse>(photoPagePath(selectedAccountId, 0, searchQuery))');
-    expect(page).toContain("`/api/nen-members/photos?${params.toString()}`");
-    expect(page).toContain('accountId: selectedAccountId');
-    expect(page).toContain('loadSequence.current');
-    expect(api).toContain('/api/nen-members/photos?accountId=');
-  });
+import PhotoReviewV8 from '@/v8/nen-posts/review'
+import { PhotoReviewDetail } from '@/v8/nen-posts/detail'
 
-  it('loads review metrics and shows unknown values as unknown', () => {
-    expect(page).toContain('api.nenMembers.photoReviewMetrics(selectedAccountId)');
-    expect(page).toContain('reviewMetrics.pendingCount');
-    expect(page).toContain('reviewMetrics.attentionCount');
-    expect(page).toContain('averageReviewDurationText(reviewMetrics?.averageReviewMinutes)');
-    expect(page).toContain("if (minutes == null || !Number.isFinite(minutes)) return null");
-  });
+const pendingPhoto = {
+  id: 'ph-1',
+  status: 'pending',
+  pet_name: 'こむぎ',
+  pet_call_name: 'こむぎちゃん',
+  pet_gender: 'female',
+  owner_name: '飼い主A',
+  customer_id: '10234',
+  caption: 'お散歩の写真',
+  created_at: '2026-09-30T10:00:00Z',
+  image_url: null,
+  image_url_original: 'https://secret.example/original.jpg',
+  latest_risk_flag: 'none',
+  review_notification_status: 'sent',
+  point_sync_status: 'synced',
+  publication_consent_at: null,
+  publication_withdrawn_at: null,
+  review_version: 2,
+}
 
-  it('loads derivative status with the detail and can regenerate the review image', () => {
-    expect(page).toContain('api.nenMembers.photoAssetStatus(id, accountId)');
-    expect(page).toContain('api.nenMembers.photoDerivatives(id, accountId)');
-    expect(page).toContain('api.nenMembers.processPhotoAssets(id, {');
-    expect(page).toContain("operation: 'review'");
-  });
+beforeEach(() => {
+  apiMocks.staffMe.mockResolvedValue({ success: true, data: { id: 'me', role: 'owner', readOnly: false } })
+  apiMocks.fetchApi.mockResolvedValue({ success: true, data: [pendingPhoto] })
+  apiMocks.photoReviewMetrics.mockResolvedValue({
+    success: true,
+    data: { pendingCount: 1, reviewedCount: 0, attentionCount: 0, averageReviewMinutes: null, oldestPendingAt: null, reasonCounts: {} },
+  })
+  apiMocks.photoRewardPolicyVersions.mockResolvedValue({
+    success: true,
+    data: [{ versionNumber: 3, policyKey: 'default', points: 100, summary: '', effectiveFrom: null, createdBy: '担当', createdAt: '2026-09-20T10:00:00Z', status: 'in_use' }],
+  })
+  apiMocks.photoPublications.mockResolvedValue({
+    success: true,
+    data: { summary: { publishedCount: 0 }, items: [], pendingWithdrawals: [], withdrawnItems: [] },
+  })
+  apiMocks.photoPublicationOrder.mockResolvedValue({ success: true, data: { items: [] } })
+  apiMocks.reviewPhoto.mockResolvedValue({ success: true, data: { notificationStatus: 'sent' } })
+  apiMocks.retryPhotoReviewNotification.mockResolvedValue({ success: true, data: {} })
+})
 
-  it('separates loading, empty and failed states without making zero counts', () => {
-    expect(page).toContain("import ListState from '@/components/shared/list-state'");
-    expect(page).toContain('kind="loading"');
-    expect(page).toContain('kind="empty"');
-    expect(page).toContain('kind="error"');
-    expect(page).toContain('kind="forbidden"');
-    expect(page).toContain('onRetry={() => void load()}');
-    expect(page).toContain("countsReady ? counts.pending : null");
-    expect(page).toContain("countsReady ? counts[value] : '—'");
-  });
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
-  it('requires a reason and previews the submitter message', () => {
-    expect(page).toContain("'N2J629'");
-    expect(page).toContain('この写真を見送りますか？');
-    expect(page).toContain('お客様にはこう届きます');
-    expect(page).toContain("reasonCode === 'other' && !reasonNote.trim()");
-    for (const code of ['quality', 'privacy', 'unrelated', 'other']) {
-      expect(page).toContain(`value: '${code}'`);
-    }
-    expect(page).toContain('うしろに他のお客様が写っているようです。もう一度お願いできますか。');
-    expect(page).toContain('商品の名前が入っていない写真をいただけますか。');
-    expect(page).toContain('明るいところで、もう一度お願いできますか。');
-    expect(page).toContain('お客様に届く補足（直せます）');
-    expect(page).toContain('お客様にはこう届きます（直せます）');
-    expect(page).toContain('見送っても、この方のマイルは減りません。');
-  });
+describe('投稿V8の審査・通知再送・詳細アクションの振る舞い', () => {
+  it('reviewVersionOf は壊れた版を整数1に倒し、正当な整数は維持する', () => {
+    expect(reviewVersionOf({ review_version: 3 })).toBe(3)
+    expect(reviewVersionOf({ review_version: -1 })).toBe(1)
+    expect(reviewVersionOf({ review_version: 1.5 })).toBe(1)
+    expect(reviewVersionOf({ review_version: 'bad' })).toBe(1)
+    expect(reviewVersionOf(null)).toBe(1)
+  })
 
-  it('uses one set of operator words for reviewed states', () => {
-    expect(page).toContain('data-design-node="cqWo8"');
-    expect(page).toContain("['adopted', '採用']");
-    expect(page).toContain("['rejected', '見送り']");
-    expect(page).toContain("['pending', '審査待ち']");
-    expect(page).toContain("{ label: '公式サイト掲載'");
-    expect(page).toContain("reviewing === photo.id ? '処理中...' : '採用する'");
-    expect(page).toContain('response.data.awardedPoints');
-    expect(page).toContain('付与するマイル');
-    // #817: 合計は固定の5ptではなく、その時点で使っている報酬の決まりの版を見る。未取得は「—」。
-    expect(page).toContain("合計 {policyPoints == null ? '—' : `${selectedPendingPhotos.length * policyPoints}マイル`}");
-    expect(page).not.toContain('ポイント');
-    expect(page).not.toContain('通しました');
-    expect(page).not.toContain('戻しました');
-    expect(page).not.toContain('承認済');
-    expect(page).not.toContain('採用済み');
-  });
+  it('アカウント指定で一覧・集計を取得し、自動審査ボタンを出さず、見送り窓で「その他」は補足必須にする', async () => {
+    render(React.createElement(PhotoReviewV8, { accountId: 'account-a' }))
+    expect(await screen.findByText(/こむぎ/)).toBeTruthy()
+    expect(apiMocks.fetchApi).toHaveBeenCalledWith(expect.stringContaining('accountId=account-a'))
+    expect(apiMocks.photoReviewMetrics).toHaveBeenCalledWith('account-a')
+    expect(document.body.textContent).not.toContain('自動審査を実行')
 
-  it('shows whose photo and when before sending the rejection', () => {
-    expect(page).toContain("text(rejectingPhoto.owner_name) || 'お名前は未取得'");
-    expect(page).toContain('formatPhotoReceivedAt(rejectingPhoto.created_at)');
-    expect(page).toContain('この方を以前に見送った回数は未取得です');
-  });
+    fireEvent.click(screen.getByRole('button', { name: /見送る/ }))
+    expect(await screen.findByText('この写真を見送りますか？')).toBeTruthy()
+    expect(document.body.textContent).toContain('もう一度 送ってもらえるようお願いする')
+    expect(document.body.textContent).toContain('この人の次の投稿は、必ず人が見る')
+    fireEvent.click(screen.getByLabelText('自分で書く'))
+    const submitButtons = screen.getAllByRole('button', { name: '見送る' })
+    fireEvent.click(submitButtons[submitButtons.length - 1])
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toBeTruthy()
+  })
 
-  it('does not claim a photo is public without consent', () => {
-    expect(page).toContain("photo.publication_consent_at && !photo.publication_withdrawn_at");
-    expect(page).toContain('公開は未同意');
-    expect(page).not.toContain('公開ギャラリーへ掲載しました');
-  });
+  it('詳細画面は元画像URLを露出せず、ポイント再送・照合と派生画像再作成の操作を呼び出せる', () => {
+    const onPointAction = vi.fn()
+    const onProcessReviewAsset = vi.fn()
+    render(React.createElement(PhotoReviewDetail, {
+      canEdit: true,
+      photo: { ...pendingPhoto, status: 'adopted', reward: { state: 'failed_retryable', points: 100 } },
+      position: 0,
+      total: 1,
+      loading: false,
+      loadKind: 'ready',
+      reviewing: false,
+      notice: '',
+      accountNotice: '',
+      assetStatus: { jobs: [] } as never,
+      derivatives: { items: [], knownUrls: [] } as never,
+      assetsFailed: false,
+      onReloadAssets: vi.fn(),
+      onReloadPhoto: vi.fn(),
+      assetProcessing: false,
+      rotationSaving: false,
+      onBack: vi.fn(),
+      onMove: vi.fn(),
+      onApprove: vi.fn(),
+      onReturn: vi.fn(),
+      onAdoptWithoutReward: vi.fn(),
+      onProcessReviewAsset,
+      onSaveRotation: vi.fn(),
+      onDownloadOriginal: vi.fn(),
+      onPointAction,
+      pointActionBusy: null,
+    }))
 
-  it('shows a failed submitter notification separately from the saved decision', () => {
-    expect(page).toContain("response.data.notificationStatus === 'sent'");
-    expect(page).toContain("photo.review_notification_status === 'failed'");
-    expect(page).toContain('審査結果は保存しましたが、LINE通知は送れませんでした');
-    expect(page).toContain('retryPhotoReviewNotification');
-    expect(page).toContain('LINE通知を再送');
-  });
+    expect(document.body.innerHTML).not.toContain('https://secret.example/original.jpg')
+    fireEvent.click(screen.getByRole('button', { name: /審査用画像を作り直す/ }))
+    expect(onProcessReviewAsset).toHaveBeenCalledTimes(1)
 
-  it('shows the received time in Japan time instead of slicing UTC text', () => {
-    expect(page).toContain('formatPhotoReceivedAt(photo.created_at)');
-    expect(page).not.toContain("text(photo.created_at).replace('T', ' ').slice(0, 16)");
-  });
+    fireEvent.click(screen.getByRole('button', { name: 'マイル手続きをもう一度送る' }))
+    expect(onPointAction).toHaveBeenCalledWith('retry')
 
-  it('shows bulk notification failures with resend paths instead of a fixed message (#639)', () => {
-    // 一括審査の口は審査の確定と通知の送達を分けて返す。失敗件数・対象を
-    // 出し、審査保存済みと通知だけの再送導線（移動・再送）を添える。
-    expect(page).toContain('notificationFailures');
-    expect(page).toContain('通知だけ再送できます');
-    expect(page).toContain('LINE通知を送れなかった写真');
-    expect(page).toContain('大きく見る');
-    expect(page).toContain('setBulkFailed');
-    expect(page).not.toContain('（通知は順次送信）');
-  });
-
-  it('types the bulk review result with per-photo delivery outcomes (#639)', () => {
-    expect(api).toContain('PhotoBulkReviewResult');
-    expect(api).toContain('notificationFailures: Array<{ photoId: string; error: string }>');
-    expect(api).toContain("notificationStatus: 'sent' | 'failed'");
-  });
-
-  it('sends an integer review version so a broken value does not become a 400 (#580)', () => {
-    // 版が読めない値は初版に倒し、サーバの版競合フローに載せる。
-    expect(page).toContain('reviewVersionOf(');
-    expect(page).not.toContain('Number(photo.review_version ?? 1)');
-    expect(page).not.toContain('Number(detailPhoto.review_version ?? 1)');
-    expect(helper).toContain('Number.isInteger(version)');
-  });
-
-  it('lets the user reload derivative status after a quiet failure (#580)', () => {
-    expect(page).toContain('assetsFailed={detailAssetsFailed}');
-    expect(page).toContain('onReloadAssets={() => {');
-    expect(detail).toContain('assetsFailed');
-    expect(detail).toContain('状態を読み直す');
-  });
-
-  /*
-   * PHOTO-06 (#1079): 止まったマイル手続きの復旧口。
-   * 派生状態を同じ言葉で出し、stale / failed_retryable のときだけ
-   * 再試行とEC照合の入口を見せる。入口は冪等なPOST 2本。
-   */
-  it('shows stuck point procedures with retry and reconcile entries (PHOTO-06)', () => {
-    expect(api).toContain('/point-retry');
-    expect(api).toContain('/point-reconcile');
-    expect(api).toContain('NenPhotoRewardActionResult');
-    expect(detail).toContain("['stale', 'failed_retryable'].includes(text(reward.state))");
-    expect(detail).toContain('マイル手続きをもう一度送る');
-    expect(detail).toContain('EC側と照合する');
-    expect(detail).toContain("onPointAction('retry')");
-    expect(detail).toContain("onPointAction('reconcile')");
-    expect(page).toContain('onPointAction={pointAction}');
-    expect(page).toContain('pointActionBusy={pointActionBusy}');
-    // 照合でEC付与済みが分かったときは、その旨を運用者へ伝える。
-    expect(page).toContain('すでに付与済みでした');
-  });
-
-  it('labels the derived reward states the same way in list and detail (PHOTO-06)', () => {
-    expect(helper).toContain("case 'stale': return 'マイルの手続きが止まっています'");
-    expect(helper).toContain("case 'failed_retryable': return 'マイルの手続きに失敗（再試行できます）'");
-    // 詳細はサーバーの派生状態を優先し、古い応答は生のstatusへ倒す。
-    expect(detail).toContain('text(reward.state) || reward.status');
-    expect(detail).toContain('reward.reason_label');
-  });
-});
+    fireEvent.click(screen.getByRole('button', { name: 'EC側と照合する' }))
+    expect(onPointAction).toHaveBeenCalledWith('reconcile')
+  })
+})

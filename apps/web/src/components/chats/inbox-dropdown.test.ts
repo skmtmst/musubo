@@ -1,14 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { buildOperatorRows } from './inbox-dropdown'
 
-const DROPDOWN = readFileSync(join(__dirname, 'inbox-dropdown.tsx'), 'utf8')
-
 const OPERATORS = [
-  { id: 'operator-1', name: '河野 健太' },
-  { id: 'operator-2', name: '佐々木 花子' },
+  { id: 'operator-1', name: '見本 太郎' },
+  { id: 'operator-2', name: '見本 112' },
 ]
 
 describe('受信箱の担当者候補', () => {
@@ -16,8 +12,8 @@ describe('受信箱の担当者候補', () => {
     expect(buildOperatorRows(OPERATORS, true).map((row) => row.id)).toEqual([
       'all',
       'unassigned',
-      'operator-1',
       'operator-2',
+      'operator-1',
     ])
   })
 
@@ -33,20 +29,13 @@ describe('受信箱の担当者候補', () => {
     expect(buildOperatorRows(reversed, true).map((row) => row.name)).toEqual([
       'すべて',
       '未割り当て',
-      '河野 健太',
-      '佐々木 花子',
+      '見本 112',
+      '見本 太郎',
     ])
   })
 
-  it('担当者は顔の印と名前を並べる', () => {
-    expect(DROPDOWN).toContain('<OperatorMark option={row} />')
-    expect(DROPDOWN).toContain("Array.from(option.name.trim())[0]")
-  })
+})
 
-  it('未読数を取得できない理由と次の行動を本文に出す', () => {
-    expect(DROPDOWN).toContain('未読の数をいま数えられません')
-    expect(DROPDOWN).toContain('0件とは違います。少し待ってからもう一度開いてください。')
-    // 理由と次の行動は共通 Notice の注意の帯で出す（★V7 共通部品その2 §1）。
-    expect(DROPDOWN).toContain('<Notice tone="warn"')
-  })
+it('現在の担当が候補にないとき、名前不明と示して選び直せない', () => {
+  expect(buildOperatorRows([], false, 'old-id')).toContainEqual({ id: 'old-id', name: '担当者不明', disabled: true })
 })

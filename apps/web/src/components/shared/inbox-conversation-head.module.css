@@ -1,0 +1,68 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* ── 会話の頭（XqSvX「会話の頭」。LINE もメールも同じ形） ───────── */
+.chead {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--tpl-inbox-chead-gap);
+  padding: var(--tpl-inbox-chead-pad);
+  box-shadow: var(--tpl-inbox-search-line-bottom);
+  background: var(--color-canvas);
+  position: relative;
+}
+.cheadWho { display: flex; min-width: 0; flex: 1 1 120px; align-items: center; gap: var(--tpl-inbox-chead-gap); }
+.cheadBack { flex: none; border: 0; background: none; color: var(--color-ink-faint); cursor: pointer; }
+.cheadText { display: flex; flex: 1 1 auto; min-width: 0; flex-direction: column; }
+.cheadName {
+  display: block;
+  min-width: 0;
+  /* 共通のボタンの最小の高さ（32）を受けない：絵は名前の行 23＋補足 18 で頭が 64 */
+  height: var(--tpl-inbox-chead-name-lh);
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font-size: var(--tpl-inbox-chead-name);
+  font-weight: 600;
+  line-height: var(--tpl-inbox-chead-name-lh);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cheadSub { overflow: hidden; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-inbox-chead-sub-lh); text-overflow: ellipsis; white-space: nowrap; }
+.cheadTools { display: flex; flex: none; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: var(--tpl-inbox-chead-gap); margin-left: auto; }
+.cheadTools > * { flex-shrink: 0; }
+.cheadTools :global([data-head-operator]) { flex: none; }
+.cheadSquare {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-inbox-chead-ctl);
+  height: var(--tpl-inbox-chead-ctl);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+.cheadSquare:hover { background: var(--color-canvas-sunken); }
+.cheadSquare svg { width: var(--tpl-inbox-chead-panel-icon); height: var(--tpl-inbox-chead-panel-icon); }
+.cheadSquare[aria-expanded='true'] { background: var(--color-surface-pearl); }
+.cheadSquare:disabled { cursor: wait; opacity: var(--polish-disabled-opacity); }
+
+.cheadName:focus-visible, .cheadSquare:focus-visible, .cheadBack:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+}
+
+.cheadTools :global([data-compact-operator]) { position: relative; display: inline-flex; flex: none; }
+.cheadTools :global([data-compact-operator])::after { content: attr(data-initial); position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: var(--text-caption); font-weight: 600; }
+.cheadTools :global([data-compact-operator] [data-choice-value]), .cheadTools :global([data-compact-operator] [data-choice-chevron]) { visibility: hidden; }
+.cheadTools :global([data-compact-operator]) { width: 36px; }
+html:root .cheadTools :global([data-compact-operator] [data-choice-field]) { box-sizing: border-box; width: 36px; min-width: 0; padding: 0; }

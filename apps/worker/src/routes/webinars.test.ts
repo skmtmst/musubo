@@ -1,7 +1,10 @@
+import { makeWebinar } from '../test-utils/webinar-fixture.js';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import { unhandledWorkerError } from '../lib/unhandled-error.js';
+const report = vi.hoisted(() => vi.fn(async () => false));
+vi.mock('../services/codex-slack-relay.js', () => ({ reportHarnessErrorToSlack: report }));
+import type { Env } from '../worker-env.js';
 import { describe, expect, test, beforeEach, vi } from 'vitest';
-
 // 分類は純粋関数なので実物を差す。ロジックを試験側へ複写すると
 // 実装と乖離しても気づけないため。
 const realDb = await vi.importActual<typeof import('@line-crm/db')>('@line-crm/db');
@@ -13,6 +16,8 @@ const dbMocks = {
   getWebinarBySlug: vi.fn(),
   createWebinar: vi.fn(),
   updateWebinar: vi.fn(),
+  isWebinarMissedInWindow: vi.fn(async () => true),
+  getWebinarWatchedSeconds: vi.fn(async () => 0),
   archiveWebinar: vi.fn(),
   getWebinarActions: vi.fn(),
   replaceWebinarActions: vi.fn(),
@@ -78,13 +83,14 @@ const dbMocks = {
   getWebinarEditorSettings: vi.fn(),
   saveWebinarEditorSettings: vi.fn(),
   publishWebinarEditorVersion: vi.fn(),
+  publishWebinarAndActivate: vi.fn(),
   getWebinarViewSegmentCoverage: vi.fn(),
   getWebinarParticipantOperations: vi.fn(),
   classifyWebinarParticipant: realDb.classifyWebinarParticipant,
   getWebinarMonitoringSummary: vi.fn(),
   getWebinarPublicAccount: vi.fn(),
   formBelongsToLineAccount: vi.fn(),
-  // #648: 成果計測は packages/db へ移した。この差し替えに書き出しが無いと、
+  // 成果計測は packages/db へ移した。この差し替えに書き出しが無いと、
   // 呼び出し口が 500 になる。数えること自体は実DBの試験で見ている。
   recordConversionSourceEvent: vi.fn(async () => ({ matched: 0, recorded: 0, failed: 0, skipped: null })),
 };
@@ -94,7 +100,7 @@ const authMock = { verifyCallerLineUserId: vi.fn() };
 vi.mock('../services/liff-auth.js', () => authMock);
 
 const tagMock = { attachTagAndFireSideEffects: vi.fn(), detachTagAndFireSideEffects: vi.fn() };
-vi.mock('../services/friend-tag-attach.js', () => tagMock);
+vi.mock('../features/friends/friend-tag-attach.js', () => tagMock);
 
 const localProxyMock = { dispatchLineProxyLocally: vi.fn() };
 vi.mock('../services/local-line-proxy.js', () => localProxyMock);
@@ -106,8 +112,10 @@ const webinarNotificationMocks = {
   registerWebinarSession: vi.fn(),
   saveWebinarNotificationSettings: vi.fn(),
   sendWebinarNotificationTest: vi.fn(),
+  webinarTestRecipientPreview: vi.fn(),
+  WebinarTestRecipientsChanged: class extends Error { readonly code='WEBINAR_TEST_RECIPIENT_CHANGED'; constructor(public current:{count:number;recipients:Array<{id:string;displayName:string|null}>}) {super('テスト宛先が変わりました');} },
 };
-vi.mock('../services/webinar-notifications.js', () => webinarNotificationMocks);
+vi.mock('../features/webinars/webinar-notifications.js', () => webinarNotificationMocks);
 
 const accountAccessMock = {
   canAccessAllLineAccounts: vi.fn(async (
@@ -119,6 +127,11 @@ const accountAccessMock = {
 };
 vi.mock('../services/account-access.js', () => accountAccessMock);
 
+const audienceMock = vi.hoisted(() => ({ countRecentWebinarViewers: vi.fn(async () => 0) }));
+vi.mock('../features/webinars/webinar-audience.js', () => ({
+  ...audienceMock, WEBINAR_AUDIENCE_WINDOW_SECONDS: 60,
+}));
+
 const { webinarRoutes } = await import('./webinars.js');
 const { signWebinarToken } = await import('../lib/webinar-token.js');
 
@@ -126,30 +139,6 @@ const SECRET = 'channel-secret';
 // 2026-07-29 20:00 JST 開始の once スケジュール
 const SESSION_START = Math.floor(Date.UTC(2026, 6, 29, 11, 0) / 1000);
 
-function makeWebinar(over: Record<string, unknown> = {}) {
-  return {
-    id: 'w1',
-    account_id: null,
-    title: 'テストウェビナー',
-    slug: 'test-webinar',
-    status: 'active',
-    video_prefix: 'webinars/test-webinar',
-    duration_seconds: 7200,
-    schedule_json: '[{"type":"once","at":"2026-07-29T20:00:00+09:00"}]',
-    cta_json: '{"label":"申込","url":"https://pay.example.com","showAtSeconds":5400}',
-    tag_on_attend: 'tag-attend',
-    tag_on_cta_click: null,
-    folder_id: null,
-    publication_starts_at: null,
-    publication_ends_at: null,
-    folder_name: null,
-    registration_count: 0,
-    viewer_count: 0,
-    created_at: 'x',
-    updated_at: 'x',
-    ...over,
-  };
-}
 
 const env = {
   DB: {} as D1Database, LINE_CHANNEL_SECRET: SECRET, IMAGES: {} as R2Bucket,
@@ -160,7 +149,6 @@ const execCtx = { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unkno
 function req(path: string, init?: RequestInit) {
   return webinarRoutes.request(path, init, env, execCtx);
 }
-
 // 管理系の更新はオーナー／管理者限定になった。LIFF 側の公開経路は認証を
 // 通さないままにしたいので、認証済みで叩きたいテストだけこちらを使う。
 // 権限そのものの検証は middleware/role-guard.test.ts が持つ。
@@ -170,13 +158,19 @@ adminApp.use('*', async (c, next) => {
   return next();
 });
 adminApp.route('/', webinarRoutes);
+adminApp.onError(unhandledWorkerError);
 
 function adminReq(path: string, init?: RequestInit) {
+  if (init?.method === 'PUT' && /^\/api\/webinars\/[^/]+$/.test(path) && typeof init.body === 'string') {
+    init = { ...init, body: JSON.stringify({ expectedVersion: 0, ...JSON.parse(init.body) }) };
+  }
   return adminApp.request(path, init, env, execCtx);
 }
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  audienceMock.countRecentWebinarViewers.mockClear();
+  audienceMock.countRecentWebinarViewers.mockResolvedValue(0);
   vi.useFakeTimers();
   // ライブ開始3分後（予約済み本人が途中参加できる5分窓内）
   vi.setSystemTime(new Date((SESSION_START + 180) * 1000));
@@ -264,7 +258,6 @@ beforeEach(() => {
     allowedAccountIds: ['account-a'], canSeeUnassigned: false,
   });
 });
-
 describe('admin webinar tenant scope', () => {
   test('概要は選択中アカウントの実測値を返す', async () => {
     dbMocks.getWebinarOverview.mockResolvedValue({
@@ -286,7 +279,6 @@ describe('admin webinar tenant scope', () => {
       data: { registrationMode: 'people', metrics: { registrations: { value: 3 } } },
     });
   });
-
   test('概要はaccount_id必須で、別統括のアカウントを拒否する', async () => {
     const missing = await adminReq('/api/webinars/overview');
     expect(missing.status).toBe(400);
@@ -296,7 +288,6 @@ describe('admin webinar tenant scope', () => {
     expect(forbidden.status).toBe(403);
     expect(dbMocks.getWebinarOverview).not.toHaveBeenCalled();
   });
-
   test('一覧はリクエスト元の統括から見えるアカウントだけをDBへ渡す', async () => {
     dbMocks.getWebinarList.mockResolvedValue([makeWebinar({ account_id: 'account-a' })]);
     dbMocks.countWebinarList.mockResolvedValue(1);
@@ -314,7 +305,6 @@ describe('admin webinar tenant scope', () => {
     expect(body.data.total).toBe(1);
     expect(body.data.limit).toBe(50);
   });
-
   test('一覧で選んだLINEアカウントだけをDBへ渡す', async () => {
     dbMocks.getWebinarList.mockResolvedValue([makeWebinar({ account_id: 'account-a' })]);
 
@@ -327,7 +317,6 @@ describe('admin webinar tenant scope', () => {
       accountId: 'account-a',
     }, { limit: 50, offset: 0 }, { q: undefined, folderId: undefined, status: undefined, sort: 'updated' });
   });
-
   test('一覧は頁ごとに区切って総件数と並び順を返す', async () => {
     dbMocks.getWebinarList.mockResolvedValue([makeWebinar({ account_id: 'account-a' })]);
     dbMocks.countWebinarList.mockResolvedValue(45);
@@ -344,7 +333,6 @@ describe('admin webinar tenant scope', () => {
       data: { total: 45, limit: 20, sort: [{ field: 'title', direction: 'asc' }] },
     });
   });
-
   test('一覧の件数指定が壊れていても既定に寄せる', async () => {
     const res = await adminReq('/api/webinars?account_id=account-a&page=0&limit=9999');
 
@@ -353,7 +341,12 @@ describe('admin webinar tenant scope', () => {
     expect(dbMocks.getWebinarList).toHaveBeenCalledWith({}, expect.anything(), { limit: 200, offset: 0 }, expect.anything());
     expect(await res.json()).toMatchObject({ data: { limit: 200 } });
   });
-
+  test('アーカイブの絞り込みを一覧と件数の両方へ渡す', async () => {
+    const res = await adminReq('/api/webinars?account_id=account-a&status=archived');
+    expect(res.status).toBe(200);
+    expect(dbMocks.getWebinarList).toHaveBeenCalledWith({}, expect.objectContaining({ accountId: 'account-a' }), expect.anything(), expect.objectContaining({ status: 'archived' }));
+    expect(dbMocks.countWebinarList).toHaveBeenCalledWith({}, expect.objectContaining({ accountId: 'account-a' }), expect.objectContaining({ status: 'archived' }));
+  });
   test('一覧は固定契約の集計値と公開5状態を返す', async () => {
     dbMocks.getWebinarList.mockResolvedValue([
       makeWebinar({
@@ -387,12 +380,10 @@ describe('admin webinar tenant scope', () => {
     });
     expect(body.data.items[2]?.viewerCount).toBeNull();
   });
-
   test('一覧で別統括のLINEアカウントを指定しても存在を返さない', async () => {
     const res = await adminReq('/api/webinars?account_id=account-b');
     expect(res.status).toBe(404);
   });
-
   test.each([
     ['GET', '/api/webinars/w-other'],
     ['PUT', '/api/webinars/w-other'],
@@ -422,7 +413,6 @@ describe('admin webinar tenant scope', () => {
 
     expect(res.status).toBe(404);
   });
-
   test('作成と更新は別統括のaccountIdを保存前に403にする', async () => {
     dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
     accountAccessMock.canAccessAllLineAccounts.mockImplementation(async (_db, _staff, ids) => (
@@ -446,7 +436,6 @@ describe('admin webinar tenant scope', () => {
     expect(dbMocks.updateWebinar).not.toHaveBeenCalled();
   });
 });
-
 describe('GET /api/liff/webinars/:slug', () => {
   test('ライブ中は offset とプレイリスト URL とコメントを返す', async () => {
     const res = await req('/api/liff/webinars/test-webinar', {
@@ -467,7 +456,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(body.registeredForThisSession).toBe(true);
     expect(dbMocks.upsertWebinarViewer).toHaveBeenCalledWith({}, 'w1', 'friend-1', SESSION_START);
   });
-
   test('friend はウェビナーのアカウント配下の行を優先解決する', async () => {
     dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({ account_id: 'acc-b' }));
     await req('/api/liff/webinars/test-webinar', { headers: { Authorization: 'Bearer t' } });
@@ -475,7 +463,6 @@ describe('GET /api/liff/webinars/:slug', () => {
       expect.anything(), 'U123', 'acc-b',
     );
   });
-
   test('この回を予約済みの本人には registeredForThisSession=true を返す', async () => {
     dbMocks.getWebinarRegistration.mockResolvedValue({
       id: 'reg-1', webinar_id: 'w1', friend_id: 'friend-1',
@@ -490,7 +477,6 @@ describe('GET /api/liff/webinars/:slug', () => {
       expect.anything(), 'w1', 'friend-1', SESSION_START,
     );
   });
-
   test('開始ぴったりでも未予約者には動画URLを返さず、現在回を予約候補にする', async () => {
     vi.setSystemTime(new Date(SESSION_START * 1000));
     dbMocks.getWebinarRegistration.mockResolvedValue(null);
@@ -507,7 +493,6 @@ describe('GET /api/liff/webinars/:slug', () => {
       expect.anything(), 'w1', 'friend-1',
     );
   });
-
   test('開始5分ちょうどまでは、未予約者に現在回を予約候補として出す', async () => {
     vi.setSystemTime(new Date((SESSION_START + 300) * 1000));
     dbMocks.getWebinarRegistration.mockResolvedValue(null);
@@ -519,7 +504,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(body.upcoming).toEqual([SESSION_START]);
     expect(body.playlistUrl).toBeUndefined();
   });
-
   test('開始5分を過ぎても、その回の予約済み本人は再入場できる', async () => {
     vi.setSystemTime(new Date((SESSION_START + 301) * 1000));
     const res = await req('/api/liff/webinars/test-webinar', {
@@ -535,7 +519,6 @@ describe('GET /api/liff/webinars/:slug', () => {
       expect.anything(), 'w1', 'friend-1', SESSION_START,
     );
   });
-
   test('開始5分を過ぎた未予約者は、現在回に入れず次回選択に戻る', async () => {
     vi.setSystemTime(new Date((SESSION_START + 301) * 1000));
     dbMocks.getWebinarRegistration.mockResolvedValue(null);
@@ -548,7 +531,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(body.playlistUrl).toBeUndefined();
     expect(dbMocks.upsertWebinarViewer).not.toHaveBeenCalled();
   });
-
   test('専用入場リンクは配信終了後も予約した回を再生できる', async () => {
     vi.setSystemTime(new Date((SESSION_START + 7200 + 3600) * 1000));
     dbMocks.getWebinarRegistration.mockResolvedValue({
@@ -570,7 +552,6 @@ describe('GET /api/liff/webinars/:slug', () => {
       expect.anything(), 'w1', 'friend-1', SESSION_START,
     );
   });
-
   test('専用リンクの時刻を推測しても、本人の予約がなければ再生できない', async () => {
     vi.setSystemTime(new Date((SESSION_START + 7200 + 3600) * 1000));
     dbMocks.getWebinarRegistration.mockResolvedValue(null);
@@ -584,12 +565,10 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(body.playlistUrl).toBeUndefined();
     expect(dbMocks.upsertWebinarViewer).not.toHaveBeenCalled();
   });
-
   test('tag_on_attend が waitUntil 経由で付与される', async () => {
     await req('/api/liff/webinars/test-webinar', { headers: { Authorization: 'Bearer t' } });
     expect(execCtx.waitUntil).toHaveBeenCalled();
   });
-
   test('開始10分より前は live:false と nextSessionAt のみ (待機ルームなし)', async () => {
     vi.setSystemTime(new Date((SESSION_START - 3600) * 1000));
     const res = await req('/api/liff/webinars/test-webinar', {
@@ -606,7 +585,6 @@ describe('GET /api/liff/webinars/:slug', () => {
       expect.anything(), 'w1', 'friend-1',
     );
   });
-
   test('すでに未来回を予約済みなら予約画面の離脱として記録しない', async () => {
     vi.setSystemTime(new Date((SESSION_START - 3600) * 1000));
     dbMocks.getUpcomingWebinarRegistration.mockResolvedValue({
@@ -618,7 +596,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     });
     expect(dbMocks.recordWebinarPickerOpen).not.toHaveBeenCalled();
   });
-
   test('開始10分前でも未予約者は待機ルームへ直行せず、予約画面を出す', async () => {
     vi.setSystemTime(new Date((SESSION_START - 300) * 1000));
     dbMocks.getUpcomingWebinarRegistration.mockResolvedValue(null);
@@ -630,7 +607,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(body.waiting).toBeUndefined();
     expect(body.upcoming).toEqual([SESSION_START]);
   });
-
   test('開始10分前から予約済み本人だけ待機ルームに入る', async () => {
     vi.setSystemTime(new Date((SESSION_START - 300) * 1000));
     dbMocks.getUpcomingWebinarRegistration.mockResolvedValue({
@@ -654,7 +630,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(dbMocks.upsertWebinarViewer).not.toHaveBeenCalled();
     expect(execCtx.waitUntil).not.toHaveBeenCalled();
   });
-
   test('待機窓の境界 (ちょうど600秒前) は待機ルーム', async () => {
     vi.setSystemTime(new Date((SESSION_START - 600) * 1000));
     dbMocks.getUpcomingWebinarRegistration.mockResolvedValue({
@@ -667,13 +642,11 @@ describe('GET /api/liff/webinars/:slug', () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.waiting).toBe(true);
   });
-
   test('id_token 検証失敗は 401', async () => {
     authMock.verifyCallerLineUserId.mockResolvedValue(null);
     const res = await req('/api/liff/webinars/test-webinar');
     expect(res.status).toBe(401);
   });
-
   test('未認証の場合、webinar が存在しなくても 401 が返る(存在オラクル防止)', async () => {
     authMock.verifyCallerLineUserId.mockResolvedValue(null);
     dbMocks.getWebinarBySlug.mockResolvedValue(null);
@@ -681,7 +654,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(res.status).toBe(401);
     expect(dbMocks.getWebinarBySlug).not.toHaveBeenCalled();
   });
-
   test('friend 未登録は 403', async () => {
     dbMocks.getFriendByLineUserIdForAccount.mockResolvedValue(null);
     const res = await req('/api/liff/webinars/test-webinar', {
@@ -689,7 +661,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     });
     expect(res.status).toBe(403);
   });
-
   test('draft ウェビナーは 404', async () => {
     dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({ status: 'draft' }));
     const res = await req('/api/liff/webinars/test-webinar', {
@@ -698,7 +669,6 @@ describe('GET /api/liff/webinars/:slug', () => {
     expect(res.status).toBe(404);
   });
 });
-
 describe('GET /webinar-assets/:token/:slug/*', () => {
   function makeR2(objects: Record<string, string>) {
     return {
@@ -712,7 +682,6 @@ describe('GET /webinar-assets/:token/:slug/*', () => {
       ),
     };
   }
-
   test('有効トークンでセグメント配信・content-type/cache 設定', async () => {
     const r2 = makeR2({ 'webinars/test-webinar/0/seg_0001.ts': 'DATA' });
     const token = await signWebinarToken(SECRET, 'test-webinar', SESSION_START + 99999);
@@ -726,7 +695,6 @@ describe('GET /webinar-assets/:token/:slug/*', () => {
     expect(res.headers.get('Content-Type')).toBe('video/mp2t');
     expect(res.headers.get('Cache-Control')).toContain('immutable');
   });
-
   test('m3u8 は mpegurl・短キャッシュ', async () => {
     const r2 = makeR2({ 'webinars/test-webinar/master.m3u8': '#EXTM3U' });
     const token = await signWebinarToken(SECRET, 'test-webinar', SESSION_START + 99999);
@@ -739,7 +707,6 @@ describe('GET /webinar-assets/:token/:slug/*', () => {
     expect(res.headers.get('Content-Type')).toBe('application/vnd.apple.mpegurl');
     expect(res.headers.get('Cache-Control')).toContain('max-age=3600');
   });
-
   test('?at= 付き master は EXT-X-START 注入 + variant URI へ at 伝播 + no-store', async () => {
     const master = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=3506325\n0/index.m3u8\n\n#EXT-X-STREAM-INF:BANDWIDTH=1842400\n1/index.m3u8\n';
     const r2 = makeR2({ 'webinars/test-webinar/master.m3u8': master });
@@ -755,7 +722,6 @@ describe('GET /webinar-assets/:token/:slug/*', () => {
     expect(body).toContain('1/index.m3u8?at=571');
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
   });
-
   test('?at= 付き variant (media playlist) はタグ注入のみでセグメント URI は不変', async () => {
     const media = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nseg_00000.ts\n#EXT-X-ENDLIST\n';
     const r2 = makeR2({ 'webinars/test-webinar/0/index.m3u8': media });
@@ -769,7 +735,6 @@ describe('GET /webinar-assets/:token/:slug/*', () => {
     expect(body).toContain('\nseg_00000.ts\n');
     expect(body).not.toContain('seg_00000.ts?at');
   });
-
   test('?at= が範囲外 (負・動画長超) は 400、セグメントの at は無視', async () => {
     const r2 = makeR2({
       'webinars/test-webinar/master.m3u8': '#EXTM3U',
@@ -793,7 +758,6 @@ describe('GET /webinar-assets/:token/:slug/*', () => {
     expect(seg.status).toBe(200);
     expect(await seg.text()).toBe('DATA');
   });
-
   test('不正トークンは 403、存在しないキーは 404、パストラバーサルは 400', async () => {
     const r2 = makeR2({});
     const token = await signWebinarToken(SECRET, 'test-webinar', SESSION_START + 99999);
@@ -822,8 +786,23 @@ function postJson(path: string, body: unknown) {
     body: JSON.stringify(body),
   });
 }
-
 describe('POST /api/liff/webinars/:slug/heartbeat', () => {
+  test.each(['on_demand','scheduled'])('W01-07: 公開終了前の古い回 %s は視聴記録の条件を分ける', async kind => {
+    vi.setSystemTime(new Date((SESSION_START+8000)*1000));
+    dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({created_at:new Date(SESSION_START*1000).toISOString()}));
+    dbMocks.getWebinarEditorSettings.mockResolvedValue({delivery_kind:kind});
+    dbMocks.getWebinarRegistration.mockResolvedValue(null);
+    const res=await postJson('/api/liff/webinars/test-webinar/heartbeat',{sessionStartAt:SESSION_START,positionSeconds:100});
+    expect(res.status).toBe(kind==='on_demand'?200:404);
+    expect(dbMocks.recordWebinarHeartbeat.mock.calls.length).toBe(kind==='on_demand'?1:0);
+  });
+
+  test('REV-W07: オンデマンドは共通の回以外の視聴記録を拒む',async()=>{
+    dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({created_at:new Date(SESSION_START*1000).toISOString()}));
+    dbMocks.getWebinarEditorSettings.mockResolvedValue({delivery_kind:'on_demand'});
+    const res=await postJson('/api/liff/webinars/test-webinar/heartbeat',{sessionStartAt:SESSION_START+1,positionSeconds:100});
+    expect(res.status).toBe(404);expect(dbMocks.recordWebinarHeartbeat).not.toHaveBeenCalled();
+  });
   test('位置を記録する（再生中・等速が既定）', async () => {
     const res = await postJson('/api/liff/webinars/test-webinar/heartbeat', {
       sessionStartAt: SESSION_START,
@@ -838,7 +817,6 @@ describe('POST /api/liff/webinars/:slug/heartbeat', () => {
       },
     );
   });
-
   test('状態・速度・申告時刻を渡す', async () => {
     const res = await postJson('/api/liff/webinars/test-webinar/heartbeat', {
       sessionStartAt: SESSION_START,
@@ -857,7 +835,6 @@ describe('POST /api/liff/webinars/:slug/heartbeat', () => {
       },
     );
   });
-
   test('不明な状態は 422', async () => {
     const res = await postJson('/api/liff/webinars/test-webinar/heartbeat', {
       sessionStartAt: SESSION_START,
@@ -867,7 +844,6 @@ describe('POST /api/liff/webinars/:slug/heartbeat', () => {
     expect(res.status).toBe(422);
     expect(dbMocks.recordWebinarHeartbeat).not.toHaveBeenCalled();
   });
-
   test('異常の除外は数えずに理由を返す', async () => {
     dbMocks.recordWebinarHeartbeat.mockResolvedValueOnce({ status: 'rejected', reason: 'position_jump' });
     const res = await postJson('/api/liff/webinars/test-webinar/heartbeat', {
@@ -878,7 +854,8 @@ describe('POST /api/liff/webinars/:slug/heartbeat', () => {
     expect(await res.json()).toEqual({ ok: true, counted: false, reason: 'position_jump' });
   });
 
-  test('90%視聴で完了通知を一度だけ作る処理へ渡す', async () => {
+  test('実視聴の合計90%で完了通知を一度だけ作る処理へ渡す', async () => {
+    dbMocks.getWebinarWatchedSeconds.mockResolvedValueOnce(6480);
     const res = await postJson('/api/liff/webinars/test-webinar/heartbeat', {
       sessionStartAt: SESSION_START,
       positionSeconds: 6480,
@@ -1257,7 +1234,7 @@ describe('webinar notification settings', () => {
       });
 
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ success: false, error: message });
+      expect(await res.json()).toMatchObject({ success: false, code: message , fields: expect.any(Object), error: expect.any(String) });
     },
   );
 
@@ -1274,6 +1251,28 @@ describe('webinar notification settings', () => {
       SESSION_START,
       expect.objectContaining({ defaultLiffId: '999-test' }),
     );
+  });
+
+  test('テスト受信者の確認情報を取得し、送信時に引き継ぐ', async () => {
+    vi.setSystemTime(new Date((SESSION_START - 3600) * 1000));
+    dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
+    webinarNotificationMocks.webinarTestRecipientPreview.mockResolvedValueOnce({count:1,recipients:[{id:'f',displayName:'確認の人'}],token:'a'.repeat(64)});
+    const preview=await adminReq('/api/webinars/w1/notifications/test');
+    expect(preview.status).toBe(200);
+    const {data}=await preview.json() as {data:{token:string;confirmationId:string;count:number}};
+    expect(data.count).toBe(1);
+    const sent=await adminReq('/api/webinars/w1/notifications/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({expectedRecipientToken:data.token,confirmationId:data.confirmationId})});
+    expect(sent.status).toBe(200);
+    expect(webinarNotificationMocks.sendWebinarNotificationTest).toHaveBeenCalledWith(expect.anything(),expect.anything(),SESSION_START,expect.objectContaining({expectedRecipientToken:data.token,confirmationId:data.confirmationId}));
+  });
+
+  test('テスト受信者が変われば現在人数を409で返す', async () => {
+    vi.setSystemTime(new Date((SESSION_START - 3600) * 1000));
+    dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
+    webinarNotificationMocks.sendWebinarNotificationTest.mockRejectedValueOnce(new webinarNotificationMocks.WebinarTestRecipientsChanged({count:2,recipients:[]}));
+    const response=await adminReq('/api/webinars/w1/notifications/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({expectedRecipientToken:'a'.repeat(64),confirmationId:'00000000-0000-4000-8000-000000000001'})});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({code:'WEBINAR_TEST_RECIPIENT_CHANGED',data:{count:2}});
   });
 
   test('存在しないウェビナーへのテスト送信は 404', async () => {
@@ -1295,7 +1294,7 @@ describe('webinar notification settings', () => {
     const res = await adminReq('/api/webinars/w1/notifications/test', { method: 'POST' });
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ success: false, error: 'no_upcoming_session' });
+    expect(await res.json()).toMatchObject({ success: false, code: 'no_upcoming_session' , fields: expect.any(Object), error: expect.any(String) });
     expect(webinarNotificationMocks.sendWebinarNotificationTest).not.toHaveBeenCalled();
   });
 
@@ -1312,7 +1311,14 @@ describe('webinar notification settings', () => {
     const res = await adminReq('/api/webinars/w1/notifications/test', { method: 'POST' });
 
     expect(res.status).toBe(expectedStatus);
-    expect(await res.json()).toMatchObject({ success: false });
+    const body = await res.json<{ incidentId?: string }>();
+    expect(body).toMatchObject({ success: false });
+    if (expectedStatus === 500) {
+      expect(body.incidentId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ incidentId: body.incidentId }));
+    } else {
+      expect(report).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -1346,7 +1352,7 @@ describe('admin CRUD', () => {
     ['負数', -1],
     ['数値文字列', '60'],
     ['null', null],
-  ])('POST — 視聴時間が%sなら422で保存しない', async (_label, durationSeconds) => {
+  ])('POST — 視聴時間が%sなら400/422で保存しない', async (_label, durationSeconds) => {
     dbMocks.getWebinarBySlug.mockResolvedValue(null);
 
     const res = await adminReq('/api/webinars', {
@@ -1356,8 +1362,8 @@ describe('admin CRUD', () => {
       }),
     });
 
-    expect(res.status).toBe(422);
-    await expect(res.json()).resolves.toEqual({ success: false, error: 'invalid_duration' });
+    expect(res.status).toBe(typeof durationSeconds === 'number' ? 422 : 400);
+    await expect(res.json()).resolves.toMatchObject({ success: false, fields: { durationSeconds: expect.any(String) }, error: expect.any(String) });
     expect(dbMocks.createWebinar).not.toHaveBeenCalled();
   });
 
@@ -1372,7 +1378,7 @@ describe('admin CRUD', () => {
     });
 
     expect(res.status).toBe(422);
-    await expect(res.json()).resolves.toEqual({ success: false, error: 'invalid_duration' });
+    await expect(res.json()).resolves.toMatchObject({ success: false, code: 'invalid_duration' , fields: expect.any(Object), error: expect.any(String) });
     expect(dbMocks.createWebinar).not.toHaveBeenCalled();
   });
 
@@ -1500,7 +1506,7 @@ describe('admin CRUD', () => {
       body: JSON.stringify({ title: '未所属', slug: 'missing-account', durationSeconds: 7200 }),
     });
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: 'account_id_required' });
+    expect(await res.json()).toMatchObject({ code: 'account_id_required' , fields: expect.any(Object), error: expect.any(String) });
     expect(dbMocks.createWebinar).not.toHaveBeenCalled();
   });
 
@@ -1533,7 +1539,7 @@ describe('admin CRUD', () => {
       body: JSON.stringify({ comments }),
     });
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: 'too_many_comments' });
+    expect(await res.json()).toMatchObject({ code: 'too_many_comments' , fields: expect.any(Object), error: expect.any(String) });
     expect(dbMocks.replaceWebinarComments).not.toHaveBeenCalled();
   });
 
@@ -1596,6 +1602,7 @@ describe('admin CRUD', () => {
     expect(body.data).toMatchObject({
       version: 4, deliveryKind: 'on_demand', publicDescription: '説明',
       ctaCount: 2,
+      updatedAt: expect.any(String) as unknown as string,
       viewingCondition: { kind: 'registered', label: '申込済みの友だち' },
       publicPage: {
         liffId: '999-test', form: {
@@ -1649,14 +1656,14 @@ describe('admin CRUD', () => {
     );
   });
 
-  test('GET publish-validation — 公開ページ・通知・重複を検査する', async () => {
+  test('GET publish-validation — テストをしていなくても止めず、重複は検査する（C05）', async () => {
     dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
     dbMocks.getWebinarEditorSettings.mockResolvedValue({
       webinar_id: 'w1', version: 4, delivery_kind: 'scheduled',
       viewing_condition_json: '{}', public_description: '', registration_form_id: 'form-1',
-      notification_messages_json: '{}', notification_test_json: '{"status":"passed"}',
+      notification_messages_json: '{}', notification_test_json: null,
       action_template_body: '', missing_result_policy: 'escalate',
-      public_page_test_json: '{"status":"passed"}', published_version: null, published_at: null,
+      public_page_test_json: null, published_version: null, published_at: null,
       created_at: 'x', updated_at: 'x',
     });
     dbMocks.getFormById.mockResolvedValue({ id: 'form-1', name: '申込フォーム', is_active: 1, fields: '[]' });
@@ -1668,11 +1675,29 @@ describe('admin CRUD', () => {
 
     expect(res.status).toBe(200);
     expect(body.data.blockers).toEqual([]);
+    expect(body.data.checks.map((check) => check.key)).not.toContain('public_page_test');
+    expect(body.data.checks.map((check) => check.key)).not.toContain('notification_test');
     expect(body.data.checks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: 'public_page_test', status: 'passed' }),
-      expect.objectContaining({ key: 'notification_test', status: 'passed' }),
       expect.objectContaining({ key: 'notification_duplicates', status: 'passed' }),
     ]));
+  });
+
+  test('公開時の版競合は現在の版を返し、無条件の状態更新をしない', async () => {
+    dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
+    dbMocks.getWebinarEditorSettings.mockResolvedValue({
+      webinar_id:'w1', version:4, delivery_kind:'scheduled', viewing_condition_json:'{}', public_description:'', registration_form_id:'form-1',
+      notification_messages_json:'{}', notification_test_json:'{"status":"passed"}', action_template_body:'', missing_result_policy:'escalate',
+      public_page_test_json:'{"status":"passed"}', published_version:null, published_at:null, created_at:'x', updated_at:'x',
+    });
+    dbMocks.getFormById.mockResolvedValue({id:'form-1', name:'申込フォーム', is_active:1, fields:'[]'});
+    dbMocks.getWebinarCtas.mockResolvedValue([{at_seconds:300, kind:'url', url:'https://example.com'}]);
+    dbMocks.getWebinarActions.mockResolvedValue([{id:'action-1'}]);
+    dbMocks.publishWebinarAndActivate.mockResolvedValue(false);
+    const res=await adminReq('/api/webinars/w1/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion:4})});
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({error:'version_conflict',currentVersion:4});
+    expect(dbMocks.publishWebinarAndActivate).toHaveBeenCalledWith(expect.anything(),'w1',4);
+    expect(dbMocks.updateWebinar).not.toHaveBeenCalled();
   });
 
   test('GET participants — 実行エラーと担当者連携状態をカーソル付きで返す', async () => {
@@ -1903,7 +1928,7 @@ describe('admin CRUD', () => {
       }),
     });
     expect(res.status).toBe(422);
-    await expect(res.json()).resolves.toMatchObject({ error: 'invalid_action_reference' });
+    await expect(res.json()).resolves.toMatchObject({ code: 'invalid_action_reference' , fields: expect.any(Object), error: expect.any(String) });
     expect(dbMocks.replaceWebinarActions).not.toHaveBeenCalled();
   });
 
@@ -1921,7 +1946,7 @@ describe('admin CRUD', () => {
     expect(res.headers.get('content-type')).toContain('text/csv');
     const text = await res.text();
     expect(text).toContain("'=HYPERLINK")
-    // 分類・ライブ/録画の列が出る（IDEA-10: 分類の根拠と区別をCSVでも確認できる）。
+    // 分類・ライブ/録画の列が出る（: 分類の根拠と区別をCSVでも確認できる）。
     expect(text).toContain('分類');
     expect(text).toContain('途中離脱');
   });
@@ -1941,7 +1966,7 @@ describe('admin CRUD', () => {
     ['負数', -1],
     ['数値文字列', '60'],
     ['null', null],
-  ])('PUT /api/webinars/:id — 視聴時間が%sなら422で更新しない', async (_label, durationSeconds) => {
+  ])('PUT /api/webinars/:id — 視聴時間が%sなら400/422で更新しない', async (_label, durationSeconds) => {
     dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
 
     const res = await adminReq('/api/webinars/w1', {
@@ -1949,8 +1974,8 @@ describe('admin CRUD', () => {
       body: JSON.stringify({ durationSeconds }),
     });
 
-    expect(res.status).toBe(422);
-    await expect(res.json()).resolves.toEqual({ success: false, error: 'invalid_duration' });
+    expect(res.status).toBe(typeof durationSeconds === 'number' ? 422 : 400);
+    await expect(res.json()).resolves.toMatchObject({ success: false, fields: { durationSeconds: expect.any(String) }, error: expect.any(String) });
     expect(dbMocks.updateWebinar).not.toHaveBeenCalled();
   });
 
@@ -1965,7 +1990,7 @@ describe('admin CRUD', () => {
 
     expect(res.status).toBe(200);
     expect(dbMocks.updateWebinar).toHaveBeenCalledWith(
-      expect.anything(), 'w1', expect.objectContaining({ durationSeconds: 1 }),
+      expect.anything(), 'w1', expect.objectContaining({ durationSeconds: 1 }), 0,
     );
   });
 
@@ -1984,7 +2009,7 @@ describe('admin CRUD', () => {
 
     expect(res.status).toBe(200);
     expect(dbMocks.updateWebinar).toHaveBeenCalledWith(
-      expect.anything(), 'w1', expect.not.objectContaining({ durationSeconds: expect.anything() }),
+      expect.anything(), 'w1', expect.not.objectContaining({ durationSeconds: expect.anything() }), 0,
     );
     await expect(res.json()).resolves.toMatchObject({
       success: true, data: { durationSeconds: 7200 },
@@ -2040,7 +2065,7 @@ describe('webinar CTA cards', () => {
     expect(dbMocks.replaceWebinarCtas).toHaveBeenCalledWith(expect.anything(), 'w1', [{
       atSeconds: 300, kind: 'form', title: '個別導入診断', body: '限定枠です',
       buttonLabel: '診断を受ける', autoOpen: true, formId: 'form-1', url: null,
-    }]);
+    }], { expectedVersion: 0, updatedBy: 'owner-1' });
   });
 
   test('PUT ctas — 存在しない form は 400 で何も書かない', async () => {
@@ -2101,8 +2126,7 @@ describe('webinar CTA cards', () => {
 });
 
 /*
- * 監査 R95・R96・R97・R99 の回帰試験。直しを戻すと赤くなることを
- * 確かめたうえで残す（赤確認は各 test の期待値が直しの分岐に依存する）。
+ * ウェビナーの入力・公開・配信条件の境界を、失敗すべき条件も含めて確かめる。
  */
 describe('R95 公開は公開専用口へ集約する', () => {
   test('PUT 基本更新で下書き→公開中は409で止まり更新しない', async () => {
@@ -2136,7 +2160,7 @@ describe('R95 公開は公開専用口へ集約する', () => {
       }),
     });
     expect(res.status).toBe(422);
-    await expect(res.json()).resolves.toEqual({ success: false, error: 'publish_via_publish_endpoint' });
+    await expect(res.json()).resolves.toMatchObject({ success: false, code: 'publish_via_publish_endpoint' , fields: expect.any(Object), error: expect.any(String) });
     expect(dbMocks.createWebinar).not.toHaveBeenCalled();
   });
 });
@@ -2340,6 +2364,7 @@ describe('R97 視聴後アクションを実行口へ接続する', () => {
   }
 
   test('視聴完了で完了きっかけのタグ付けが実行され記録される', async () => {
+    dbMocks.getWebinarWatchedSeconds.mockResolvedValueOnce(7200);
     dbMocks.getWebinarActions.mockResolvedValue([{
       id: 'action-1', webinar_id: 'w1', trigger: 'completed', action_type: 'add_tag',
       config_json: JSON.stringify({ tagId: 'tag-done' }), position: 0, version: 1,
@@ -2386,8 +2411,9 @@ describe('R97 視聴後アクションを実行口へ接続する', () => {
   });
 
   test('実行口のない種類は実行せず見送りとして記録する', async () => {
+    dbMocks.getWebinarWatchedSeconds.mockResolvedValueOnce(7200);
     dbMocks.getWebinarActions.mockResolvedValue([{
-      id: 'action-9', webinar_id: 'w1', trigger: 'completed', action_type: 'send_message',
+      id: 'action-9', webinar_id: 'w1', trigger: 'completed', action_type: 'unsupported_future_action',
       config_json: JSON.stringify({ templateId: 'tmpl-1' }), position: 0, version: 1,
       enabled: 1, created_at: 'x', updated_at: 'x',
     }]);
@@ -2421,5 +2447,114 @@ describe('R97 視聴後アクションを実行口へ接続する', () => {
     await flushBackground();
     expect(tagMock.attachTagAndFireSideEffects).not.toHaveBeenCalled();
     expect(dbMocks.finishWebinarActionExecution).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * D001: 公開完了画面の変更系の口（一時停止・通知テスト・複製）と作成は
+ * owner/admin のみ。画面側で staff へ出さなくなっても、口側の門は残す。
+ * staff が直接叩いても 403 で、何も書き換えない。
+ */
+describe('webinar published mutations role guard (D001)', () => {
+  test.each([
+    ['POST', '/api/webinars', {}],
+    ['POST', '/api/webinars/w1/pause', { expectedVersion: 3 }],
+    ['POST', '/api/webinars/w1/duplicate', { expectedVersion: 3 }],
+    ['POST', '/api/webinars/w1/public-page/test', {}],
+  ])('staff の %s %s は 403', async (method, path, body) => {
+    dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
+    const staffApp = new Hono<Env>();
+    staffApp.use('*', async (c, next) => {
+      c.set('staff', { id: 'staff-1', name: 'Staff', role: 'staff', readOnly: false });
+      return next();
+    });
+    staffApp.route('/', webinarRoutes);
+
+    const res = await staffApp.request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }, env, execCtx);
+
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('GET /api/liff/webinars/:slug/audience', () => {
+  test('現在回を予約した本人に視聴人数と未設定の講師名を返す', async () => {
+    audienceMock.countRecentWebinarViewers.mockResolvedValue(2);
+    const res = await req('/api/liff/webinars/test-webinar/audience', { headers: { Authorization: 'Bearer t' } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      live: true, sessionStartAt: SESSION_START, viewerCount: 2, activeWindowSeconds: 60, lecturerName: null,
+    });
+    expect(audienceMock.countRecentWebinarViewers).toHaveBeenCalledWith(env.DB, 'w1', SESSION_START, SESSION_START + 180);
+  });
+  test('開始前と終了後は未取得のnullを返す', async () => {
+    for (const offset of [-1, 7200]) {
+      vi.setSystemTime((SESSION_START + offset) * 1000);
+      const res = await req('/api/liff/webinars/test-webinar/audience', { headers: { Authorization: 'Bearer t' } });
+      expect(await res.json()).toMatchObject({ live: false, sessionStartAt: null, viewerCount: null });
+    }
+    expect(audienceMock.countRecentWebinarViewers).not.toHaveBeenCalled();
+  });
+  test('未予約者には配信中でも人数を返さない', async () => {
+    dbMocks.getWebinarRegistration.mockResolvedValue(null);
+    const res = await req('/api/liff/webinars/test-webinar/audience', { headers: { Authorization: 'Bearer t' } });
+    expect(await res.json()).toMatchObject({ live: false, viewerCount: null });
+    expect(audienceMock.countRecentWebinarViewers).not.toHaveBeenCalled();
+  });
+  test('オンデマンドは共通の回を数え、外部配信は未取得', async () => {
+    dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({ created_at: new Date(SESSION_START * 1000).toISOString() }));
+    dbMocks.getWebinarEditorSettings.mockResolvedValue({ delivery_kind: 'on_demand' });
+    expect(await (await req('/api/liff/webinars/test-webinar/audience', { headers: { Authorization: 'Bearer t' } })).json())
+      .toMatchObject({ live: true, sessionStartAt: SESSION_START, viewerCount: 0 });
+    dbMocks.getWebinarEditorSettings.mockResolvedValue({ delivery_kind: 'external' });
+    expect(await (await req('/api/liff/webinars/test-webinar/audience', { headers: { Authorization: 'Bearer t' } })).json())
+      .toMatchObject({ live: false, viewerCount: null });
+  });
+  test('未認証・所属外・非公開のウェビナーを拒否する', async () => {
+    authMock.verifyCallerLineUserId.mockResolvedValue(null);
+    expect((await req('/api/liff/webinars/test-webinar/audience')).status).toBe(401);
+    authMock.verifyCallerLineUserId.mockResolvedValue('U123');
+    dbMocks.getFriendByLineUserIdForAccount.mockResolvedValue(null);
+    expect((await req('/api/liff/webinars/test-webinar/audience')).status).toBe(403);
+    dbMocks.getFriendByLineUserIdForAccount.mockResolvedValue({ id: 'friend-1' });
+    dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({ status: 'draft' }));
+    expect((await req('/api/liff/webinars/test-webinar/audience')).status).toBe(404);
+  });
+  test('公開期間外なら予約者にも人数を返さない', async () => {
+    dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({ publication_ends_at: new Date(SESSION_START * 1000).toISOString() }));
+    expect((await req('/api/liff/webinars/test-webinar/audience', { headers: { Authorization: 'Bearer t' } })).status).toBe(404);
+    expect(audienceMock.countRecentWebinarViewers).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('ウェビナーの見逃し・完了・保存', () => {
+  test('期限の切れた見逃しは専用リンクでも開けない', async () => {
+    vi.setSystemTime(new Date((SESSION_START + 9 * 86400) * 1000));
+    dbMocks.isWebinarMissedInWindow.mockResolvedValueOnce(false);
+    dbMocks.getWebinarBySlug.mockResolvedValue(makeWebinar({ publication_ends_at: '2000-01-01T00:00:00Z' }));
+    const response = await req(`/api/liff/webinars/test-webinar?sessionStartAt=${SESSION_START}`, { headers: { Authorization: 'Bearer t' } });
+    expect(response.status).toBe(404);
+  });
+  test('移動中の位置だけでは完了の副作用を実行しない', async () => {
+    dbMocks.recordWebinarHeartbeat.mockResolvedValueOnce({ status: 'moved' });
+    const response = await postJson('/api/liff/webinars/test-webinar/heartbeat', { sessionStartAt: SESSION_START, positionSeconds: 6480, playerState: 'seeking' });
+    expect(response.status).toBe(200);
+    expect(webinarNotificationMocks.enqueueWebinarCompletedNotification).not.toHaveBeenCalled();
+    expect(dbMocks.recordConversionSourceEvent).not.toHaveBeenCalled();
+  });
+  test('位置が90%でも実視聴が少なければ完了しない', async () => {
+    dbMocks.getWebinarWatchedSeconds.mockResolvedValueOnce(15);
+    await postJson('/api/liff/webinars/test-webinar/heartbeat', { sessionStartAt: SESSION_START, positionSeconds: 6480 });
+    expect(webinarNotificationMocks.enqueueWebinarCompletedNotification).not.toHaveBeenCalled();
+  });
+  test('基本設定を版番号なしで保存できない', async () => {
+    dbMocks.getWebinarById.mockResolvedValue(makeWebinar());
+    const response = await adminApp.request('/api/webinars/w1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '上書き' }) }, env, execCtx);
+    expect(response.status).toBe(400);
+    expect(dbMocks.updateWebinar).not.toHaveBeenCalled();
   });
 });

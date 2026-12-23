@@ -1,7 +1,3 @@
-'use client'
-
-import React from 'react'
-
 export type StepperState = 'done' | 'current' | 'todo' | 'attention'
 
 /** 旧名。Stepper に寄せたので、新しくは StepperState を使う。 */
@@ -11,6 +7,8 @@ export interface StepperStep {
   /** 省略時は label を使う。同名の段が並ぶときだけ付ける。 */
   key?: string
   label: string
+  /** 案内用の縦並び手順で、操作名の下に表示する補足。 */
+  description?: string
   /** 1始まりの表示番号。省略時は上からの順番。 */
   order?: number
   /**
@@ -23,114 +21,9 @@ export interface StepperStep {
   anchor?: string
   /** anchor の代わりに押したときの動き。済み・要修正の段だけに付ける。 */
   onSelect?: () => void
-}
-
-/**
- * 手順の進み表示（★V7 共通部品その2 `uR9s8` §4・「監査の直し」設計 C）。
- *
- * - 入力済みはチェック（緑の丸＋白の ✓）。押すと戻れる
- * - いまいる所は白地に緑の太い輪＋番号・名前は太字（読み上げ「現在の手順」）
- * - まだは灰色の丸＋番号
- * - 直すところがある段は琥珀色の △。押すとその手順へ戻る
- * - 「次へ」で進んだら、いまいる所の印は必ず進んだ先に付く（入力済みの数で決めない）
- */
-export default function Stepper({
-  steps,
-  label,
-  currentKey,
-}: {
-  /** 何の進みか（例：「配信作成の進み」）。nav の読み上げ名。 */
-  label: string
-  steps: ReadonlyArray<StepperStep>
   /**
-   * いまいる段の key（例：URL の `?step=`）。
-   * 渡すと居場所はここで決まり、state は「入力済みか」だけを表す。
-   * 渡さないときは state の `current` を居場所にする（昔の呼び方）。
+   * まだ（todo）の段でも押して移れる。開き直した下書きの最後の段（公開）のように、
+   * 済みの印は付けないが入ってよい段だけに付ける。印は番号のまま、読み上げは「〇〇に進む」。
    */
-  currentKey?: string
-}) {
-  return (
-    <nav aria-label={label} className="border-hairline bg-canvas rounded-card mb-4 border p-4">
-      <ol data-design="Steps" aria-label={label} className="flex flex-wrap items-center gap-y-3">
-        {steps.map((raw, index) => {
-          const step = { ...raw, key: raw.key ?? raw.label, order: raw.order ?? index + 1 }
-          const isCurrent = currentKey !== undefined
-            ? step.key === currentKey
-            : step.state === 'current'
-          const filled = step.state === 'done'
-          const needsFix = step.state === 'attention'
-          const clickable = (filled || needsFix) && !isCurrent && (step.anchor || step.onSelect)
-          const circle = (
-            <span
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                filled
-                  ? isCurrent
-                    ? 'bg-accent-deep text-on-accent outline-accent-deep outline-2 outline-offset-2'
-                    : 'bg-accent-deep text-on-accent'
-                  : needsFix
-                    ? 'bg-warning-bg text-warning'
-                    : isCurrent
-                      ? 'bg-canvas text-accent-deep outline-accent-deep outline-2'
-                      : 'border-hairline text-ink-faint border'
-              }`}
-              title={needsFix ? '直すところがあります' : undefined}
-            >
-              {filled ? '✓' : needsFix ? <span aria-hidden="true">△</span> : step.order}
-              {needsFix ? <span className="sr-only">（直すところあり）</span> : null}
-            </span>
-          )
-          const text = (
-            <span className="min-w-0">
-              <span
-                className={`block truncate text-sm ${
-                  isCurrent ? 'text-ink font-bold' : step.state === 'todo' ? 'text-ink-faint' : 'text-ink'
-                }`}
-              >
-                {step.label}
-              </span>
-            </span>
-          )
-          return (
-            <li key={step.key} className="flex min-w-0 flex-1 items-center gap-3">
-              {index > 0 ? (
-                <span
-                  aria-hidden
-                  className={`hidden h-px w-6 shrink-0 sm:block ${
-                    steps[index - 1].state === 'done' ? 'bg-accent-deep' : 'bg-hairline'
-                  }`}
-                />
-              ) : null}
-              {clickable ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (step.onSelect) {
-                      step.onSelect()
-                      return
-                    }
-                    if (step.anchor) {
-                      document.getElementById(step.anchor)?.scrollIntoView({ block: 'start' })
-                    }
-                  }}
-                  aria-label={`${step.label}へ戻る`}
-                  className="flex min-w-0 items-center gap-2 text-left"
-                >
-                  {circle}
-                  {text}
-                </button>
-              ) : (
-                <span
-                  className="flex min-w-0 items-center gap-2"
-                  aria-current={isCurrent ? 'step' : undefined}
-                >
-                  {circle}
-                  {text}
-                </span>
-              )}
-            </li>
-          )
-        })}
-      </ol>
-    </nav>
-  )
+  reachable?: boolean
 }

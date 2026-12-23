@@ -1,0 +1,16 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.row { position: relative; display: flex; align-items: center; min-width: max-content; width: 100%; max-width: 100%; }
+.row > span:first-child { width: 100%; }
+.row[data-short] { width: calc(var(--space-32) * 4); max-width: 100%; }
+.unit { flex-shrink: 0; color: var(--color-ink-faint); font-size: var(--text-caption); white-space: nowrap; }
+.row:has(input:disabled) .formatted { opacity: var(--polish-disabled-opacity); }
+.formatted { position: absolute; inset-inline-start: var(--space-12); max-width: calc(100% - (var(--space-24) * 2)); top: 50%; transform: translateY(-50%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; color: var(--color-ink); font-size: var(--polish-control-text); font-variant-numeric: tabular-nums; }
+}
+
+html:root .row input[data-design-node] { flex: 1 1 0; width: 0; min-width: calc(var(--space-24) * 2); font-variant-numeric: tabular-nums; }
+html:root .row[data-number-formatted] input { color: transparent; }
+
+/* 止めた入力も枠を残し、灰色の地で「今は入力できない欄」と分かるようにする（空でも欄の場所が見える）。枠は薄めず、中の数と単位だけを薄くする。 */
+html:root .row:has(input:disabled) > [data-affixed-layout='field']:not([data-look='derived']):first-child { background: var(--color-canvas-sunken); opacity: var(--polish-enabled-opacity); cursor: not-allowed; }
+html:root .row:has(input:disabled) > [data-affixed-layout='field']:not([data-look='derived']):first-child :is(input:disabled, [data-number-unit]) { opacity: var(--polish-disabled-opacity); }

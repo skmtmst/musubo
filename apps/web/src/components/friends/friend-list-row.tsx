@@ -1,22 +1,31 @@
 'use client'
 
+import { useAttentionStarMotion } from '@/components/shared/use-attention-star-motion'
+
 /* 契約試験が renderToStaticMarkup で描くので、明示的に React を読む。 */
+import TagOverflow from '@/components/shared/tag-overflow'
 import React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Circle, Star } from 'lucide-react'
+import { Circle, Star, MessageCircle, UserRound } from 'lucide-react'
 import type { FriendListItem } from '@/lib/api'
-import type { FriendListColumn } from './friend-list-table'
+import type { FriendListColumn } from './friend-list-types'
+import { RowActions } from '@/components/shared/row-actions'
 import Avatar from '@/components/shared/avatar'
 import Checkbox from '@/components/shared/checkbox'
+import FriendRowMenu from './friend-row-menu'
+import type { FriendAction } from './single-friend-actions'
+import { formatDay } from '@/lib/format'
 
 interface Props {
   friend: FriendListItem
   selected?: boolean
   onToggleSelect?: () => void
   onToggleAttention?: () => void
+  canEdit?: boolean
+  allowedActions?: FriendAction[]
+  onAction?: (action: FriendAction) => void
   visibleColumns: Set<FriendListColumn>
-  gridTemplateColumns: string
 }
 
 function statusView(status: FriendListItem['chatStatus']) {
@@ -50,9 +59,12 @@ export default function FriendListRow({
   onToggleSelect,
   onToggleAttention,
   visibleColumns,
-  gridTemplateColumns,
+  canEdit = false,
+  allowedActions,
+  onAction,
 }: Props) {
   const router = useRouter()
+  const attentionMotion = useAttentionStarMotion()
   const status = statusView(friend.chatStatus)
   const latest = friend.latestIncomingMessage
   const lastContact = selectLastContactAt(friend)
@@ -60,7 +72,7 @@ export default function FriendListRow({
 
   /*
    * 行を押した先は友だちの詳細。一覧の行として正しい行き先にする。
-   * 受信箱へは最新メッセージの列の明示のリンクからのみ行く。
+   * 受信箱へは右端の操作メニューから行く。
    */
   const openDetail = () => router.push(`/friends/detail?id=${friend.id}`)
 
@@ -69,6 +81,7 @@ export default function FriendListRow({
       role="link"
       tabIndex={0}
       aria-label={`${friend.displayName}の詳細を開く`}
+      data-friend-row
       onClick={openDetail}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return
@@ -77,8 +90,8 @@ export default function FriendListRow({
           openDetail()
         }
       }}
-      className="grid h-19.5 min-w-0 cursor-pointer items-center gap-2 border-b border-divider-soft px-3 transition hover:bg-surface-pearl focus:bg-surface-pearl focus:outline-none"
-      style={{ gridTemplateColumns }}
+      data-friend-cols
+      className={`grid h-15 min-w-0 cursor-pointer items-center gap-2 border-b border-divider-soft px-3 transition ${selected ? 'bg-accent-soft' : 'bg-canvas'} hover:bg-surface-pearl focus:bg-surface-pearl focus:outline-none`}
     >
       <div onClick={(event) => event.stopPropagation()}>
         {/* ★V7 共通 チェックボックス（gvjpx）。 */}
@@ -91,29 +104,31 @@ export default function FriendListRow({
 
       <button
         type="button"
+        data-part="attention-star"
+        disabled={!canEdit}
         aria-pressed={attention}
         aria-label={`${friend.displayName}の注目を${attention ? '外す' : '付ける'}`}
-        onClick={(event) => {
+        onClick={(event) => attentionMotion(event, () => {
           event.stopPropagation()
-          onToggleAttention?.()
-        }}
-        className={`rounded p-1 ${attention ? 'text-status-warn-deep' : 'text-ink-faint'} hover:bg-status-warn-soft hover:text-status-warn-deep`}
+          return onToggleAttention?.()
+        })}
+        className={`rounded-mini p-1 ${attention ? 'text-status-warn-deep' : 'text-ink-faint'} hover:bg-status-warn-soft hover:text-status-warn-deep`}
       >
         <Star aria-hidden="true" className={`h-4 w-4 ${attention ? 'fill-current' : ''}`} />
       </button>
 
       <div className="flex min-w-0 items-center gap-3 overflow-hidden">
-        {/* アバターは設計 `PhxG6` の 40x40 / r=18。真円（r=20）にしない。 */}
-        <Avatar name={friend.displayName} src={friend.pictureUrl} size={40} />
+        {/* ★V8 ywJ5H：行のアバターは共通部品の32px。 */}
+        <Avatar name={friend.displayName} src={friend.pictureUrl} size={32} />
         <div className="min-w-0 flex-1 overflow-hidden">
           {/*
             長い名前はこの列の中で1行省略＋titleで全文。列幅（minmax）を
             超えて隣の列へはみ出さないよう、受け側も overflow-hidden で受ける。
           */}
-          <Link href={`/friends/detail?id=${friend.id}`} onClick={(event) => event.stopPropagation()} title={friend.displayName} className="block max-w-full min-h-6 truncate text-sm font-bold text-ink hover:text-action hover:underline">
+          <Link href={`/friends/detail?id=${friend.id}`} onClick={(event) => event.stopPropagation()} title={friend.displayName} className="block max-w-full min-h-6 truncate text-label font-medium text-ink hover:text-action hover:underline">
             {friend.displayName}
           </Link>
-          <p className="mt-1 max-w-full truncate text-micro text-ink-faint">登録 {formatDate(friend.createdAt)}</p>
+          <p className="mt-1 max-w-full truncate text-micro text-ink-faint">{formatDate(friend.createdAt)}に登録</p>
         </div>
       </div>
 
@@ -123,8 +138,8 @@ export default function FriendListRow({
             ★V7：対応状況の札と、自分で付ける対応マークを1段に並べる。以前は札・マーク・担当の3段で、
             「対応済み」の札と「●対応中」のマークが縦に並んで食い違って見えた。マークが無い時は何も出さない。
           */}
-          <p className="flex min-w-0 items-center gap-2">
-            <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-micro font-bold ${status.className}`}>{status.label}</span>
+          <p className="text-micro flex min-w-0 items-center gap-2">
+            <span className={`inline-flex whitespace-nowrap rounded-pill px-2 py-0.5 text-micro font-medium ${status.className}`}>{status.label}</span>
             {friend.supportMark ? (
               <span className="flex min-w-0 items-center gap-1 truncate text-micro font-semibold text-ink-secondary" title={`対応マーク：${friend.supportMark.name}`}>
                 <Circle aria-hidden="true" className="h-2 w-2 shrink-0 fill-current" style={{ color: friend.supportMark.color ?? 'var(--color-ink-disabled)' }} />
@@ -141,7 +156,7 @@ export default function FriendListRow({
             <span
               aria-hidden="true"
               data-operator-avatar={friend.operator ? 'assigned' : 'unassigned'}
-              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-nano font-extrabold ${friend.operator ? 'text-on-accent' : 'bg-avatar-bg text-ink-faint'}`}
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-pill text-nano font-medium ${friend.operator ? 'text-on-accent' : 'bg-avatar-bg text-ink-faint'}`}
               style={friend.operator ? { backgroundColor: avatarTone(friend.operator.name) } : undefined}
             >
               {friend.operator ? (friend.operator.name.charAt(0) || '－') : '－'}
@@ -166,21 +181,8 @@ export default function FriendListRow({
               <p className="truncate text-xs text-ink" title={latest.content}>
                 {latest.messageType === 'text' ? latest.content : messageTypeLabel(latest.messageType)}
               </p>
-              <p className="mt-1 flex min-w-0 items-center gap-2">
+              <p className="text-micro mt-1 flex min-w-0 items-center gap-2">
                 <span className="shrink-0 text-micro text-ink-faint">{formatDateTime(latest.createdAt)}</span>
-                {/*
-                  受信箱へ行く口はこの列の明示のリンクだけ。行全体は詳細へ行く。
-                  行の移動を起こさないよう、押下は行へ伝えない。
-                */}
-                <Link
-                  href={`/chats?friend=${friend.id}`}
-                  onClick={(event) => event.stopPropagation()}
-                  aria-label={`${friend.displayName}さんの会話を受信箱で開く`}
-                  title="受信箱で開く"
-                  className="truncate text-micro font-semibold text-action hover:underline"
-                >
-                  受信箱で開く
-                </Link>
               </p>
             </>
           ) : <><span className="text-xs text-ink-secondary">受信なし</span><p className="mt-1 text-micro text-ink-faint">—</p></>}
@@ -188,11 +190,10 @@ export default function FriendListRow({
       ) : null}
 
       {visibleColumns.has('tags') ? (
-        <div className="flex min-w-0 flex-wrap content-center gap-1">
-          {friend.tags.slice(0, 2).map((tag, index) => (
-            <span key={tag.id} title={tag.name} className={`max-w-full truncate rounded-mini px-2 py-1 text-micro font-semibold ${index === 0 ? 'bg-accent-soft text-accent-deep' : 'bg-chip-alt-soft text-chip-alt'}`}>{tag.name}</span>
-          ))}
-          {friend.tags.length > 2 ? <span className="rounded-mini bg-avatar-bg px-2 py-1 text-micro text-ink-secondary">+{friend.tags.length - 2}</span> : null}
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
+          <TagOverflow>{friend.tags.map((tag) => (
+            <span key={tag.id} title={tag.name} className="max-w-28 min-w-0 truncate rounded-mini border border-hairline bg-canvas px-1.5 py-0.5 text-micro text-ink-secondary">{tag.name}</span>
+          ))}</TagOverflow>
           {!friend.tags.length ? <span className="text-micro text-ink-disabled">—</span> : null}
         </div>
       ) : null}
@@ -203,7 +204,7 @@ export default function FriendListRow({
         計測なしは空欄にせず「不明」と出す（詳細と同じ言葉）。
       */}
       {visibleColumns.has('source') ? (
-        <div className="min-w-0">
+        <div className="min-w-0" data-column="source">
           <p className={`truncate text-xs ${friend.firstTrackedLinkName ? 'text-ink-secondary' : 'text-ink-faint'}`} title={friend.firstTrackedLinkName || '不明'}>
             {friend.firstTrackedLinkName || '不明'}
           </p>
@@ -211,10 +212,11 @@ export default function FriendListRow({
       ) : null}
 
       {visibleColumns.has('last') ? (
-        <div className="text-center text-xs tabular-nums text-ink-faint" title={formatDateTime(lastContact)}>
+        <div className="min-w-0 truncate whitespace-nowrap text-xs tabular-nums text-ink-faint" title={formatDateTime(lastContact)}>
           {formatDate(lastContact)}
         </div>
       ) : null}
+      <FriendRowMenu friendId={friend.id} friendName={friend.displayName} attention={attention} canEdit={canEdit} allowedActions={allowedActions} onAction={onAction} onToggleAttention={onToggleAttention} />
     </div>
   )
 }
@@ -231,8 +233,12 @@ export function FriendListCard({
   onToggleSelect,
   onToggleAttention,
   visibleColumns,
-}: Omit<Props, 'gridTemplateColumns'>) {
+  canEdit = false,
+  allowedActions,
+  onAction,
+}: Props) {
   const router = useRouter()
+  const attentionMotion = useAttentionStarMotion()
   const status = statusView(friend.chatStatus)
   const latest = friend.latestIncomingMessage
   const lastContact = selectLastContactAt(friend)
@@ -279,7 +285,7 @@ export function FriendListCard({
   }
 
   return (
-    <div className="border-b border-divider-soft px-3 py-3">
+    <div data-friend-card className="border-b border-divider-soft px-3 py-3">
       <div className="flex items-start gap-3">
         <div className="pt-1" onClick={(event) => event.stopPropagation()}>
           {/* ★V7 共通 チェックボックス（gvjpx）。 */}
@@ -291,13 +297,15 @@ export function FriendListCard({
         </div>
         <button
           type="button"
-          aria-pressed={attention}
+          data-part="attention-star"
+          disabled={!canEdit}
+        aria-pressed={attention}
           aria-label={`${friend.displayName}の注目を${attention ? '外す' : '付ける'}`}
-          onClick={(event) => {
+          onClick={(event) => attentionMotion(event, () => {
             event.stopPropagation()
-            onToggleAttention?.()
-          }}
-          className={`rounded p-1 pt-1.5 ${attention ? 'text-status-warn-deep' : 'text-ink-faint'} hover:bg-status-warn-soft hover:text-status-warn-deep`}
+            return onToggleAttention?.()
+          })}
+          className={`rounded-mini p-1 pt-1.5 ${attention ? 'text-status-warn-deep' : 'text-ink-faint'} hover:bg-status-warn-soft hover:text-status-warn-deep`}
         >
           <Star aria-hidden="true" className={`h-4 w-4 ${attention ? 'fill-current' : ''}`} />
         </button>
@@ -317,7 +325,7 @@ export function FriendListCard({
         <div className="flex shrink-0 flex-col items-end gap-1">
           {/* statusView() の戻り値を className へ入れると静的に読めない。判定をここへ展開する。 */}
           <span
-            className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-micro font-bold ${
+            className={`inline-flex whitespace-nowrap rounded-pill px-2 py-1 text-micro font-medium ${
               friend.chatStatus === 'unread'
                 ? 'bg-status-danger-soft text-danger'
                 : friend.chatStatus === 'in_progress' || friend.chatStatus === 'on_hold'
@@ -352,6 +360,7 @@ export function FriendListCard({
           </details>
         ) : null}
       </div>
+      <FriendRowMenu friendId={friend.id} friendName={friend.displayName} attention={attention} canEdit={canEdit} allowedActions={allowedActions} onAction={onAction} onToggleAttention={onToggleAttention} />
     </div>
   )
 }
@@ -372,12 +381,9 @@ function messageTypeLabel(messageType: string): string {
   } as Record<string, string>)[messageType] ?? 'メッセージ'
 }
 
-/** 今年は「8月14日」、それ以外は「2025年8月14日」（★V7：数字の斜線より読みやすい）。 */
+/** M月D日（曜）。年が違う記録は YYYY年M月D日（★管理画面：数字の斜線より読みやすい）。 */
 function formatDate(iso: string): string {
-  const [year, month, day] = iso.slice(0, 10).split('-').map(Number)
-  if (!year || !month || !day) return iso.slice(0, 10)
-  const thisYear = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric' }).format(new Date()))
-  return year === thisYear ? `${month}月${day}日` : `${year}年${month}月${day}日`
+  return formatDay(iso)
 }
 
 function avatarTone(name: string): string {

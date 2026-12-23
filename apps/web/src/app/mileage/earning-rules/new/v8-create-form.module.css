@@ -1,0 +1,274 @@
+
+/*
+ * ★V8-B マイルの作る画面（たまる決めごとを作る ・
+ * 使い道を作る ・競合 ）。
+ * 左に段のカード、右に試算・気をつけることの列（幅 380・左に細い線）、
+ * 下に追従の帯（キャンセル・主）。色・角丸・影は直接書かない。
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: -20px -24px -24px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-title-size);
+  font-weight: var(--tpl-title-weight);
+  line-height: var(--tpl-title-lh);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.description {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.conflictTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.conflictText {
+  margin: 4px 0 0;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.conflictActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 24px 24px;
+}
+
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 380px;
+  flex: none;
+  border-left: 1px solid var(--color-hairline);
+  padding: 24px;
+}
+
+.card {
+  border: 1px solid var(--card-edge);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+  padding: 20px;
+  box-shadow: var(--card-shadow);
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cardNote {
+  margin: 4px 0 0;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.required {
+  color: var(--color-danger);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.optional {
+  color: var(--color-ink-faint);
+  font-size: 12px;
+  font-weight: var(--font-weight-ui);
+}
+
+.hint {
+  color: var(--color-ink-faint);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.input {
+  height: 36px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.grid2 {
+  display: grid;
+  gap: 14px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.linkButton {
+  border: none;
+  background: none;
+  padding: 0;
+  margin-top: 12px;
+  color: var(--color-action);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.linkButton:hover {
+  text-decoration: underline;
+}
+
+.conditionBox {
+  margin-top: 12px;
+  border-top: 1px solid var(--color-hairline);
+  padding-top: 12px;
+}
+
+
+
+.details {
+  margin-top: 12px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+  padding: 8px 12px;
+}
+
+.details summary {
+  cursor: pointer;
+  color: var(--color-action);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detailsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.inlineRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trialRows {
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0;
+}
+
+.trialRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.trialRow dt {
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+}
+
+.trialRow dd {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cautionList {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* 下の帯：ページ末尾に置く。 */
+.stickyBar {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-top: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  padding: 12px 16px;
+}
+
+@container (max-width: 1100px) {
+  .columns {
+    flex-direction: column;
+  }
+
+  .main {
+    width: 100%;
+    padding: 24px 24px;
+  }
+
+  .aside {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--color-hairline);
+    padding: 24px;
+  }
+}
+
+.back { color: var(--color-action); font-size: 13px; font-weight: 600; text-decoration: none; align-self: flex-start; }
+.choiceGroup { margin-top: 14px; }

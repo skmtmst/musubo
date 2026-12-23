@@ -22,9 +22,10 @@ on:
     branches:
       - codex/development
   schedule:
-    # Avoid the busy start of each quarter-hour, when scheduled workflows are
+    # Hourly patrol (owner 2026-10-16: save Actions minutes; PR events still sync immediately).
+    # Avoid the busy start of the hour, when scheduled workflows are
     # delayed more often. GitHub schedules run from the default branch.
-    - cron: '7,22,37,52 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       pr_number:
@@ -46,6 +47,7 @@ jobs:
     # This kill switch keeps a merge inert until the staging Worker has the
     # reconciliation code and Masato deliberately enables external notices.
     if: >-
+      github.repository == 'skmtmst/line-harness-oss' &&
       vars.SLACK_PR_SYNC_ENABLED == 'true' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
@@ -60,7 +62,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: '22.23.4'
 
       - name: Synchronize PR state to the staging Slack relay
         id: slack_sync
@@ -83,7 +85,7 @@ jobs:
           --disable-warning=ExperimentalWarning
           --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
           --experimental-strip-types
-          scripts/github-slack-pr-sync.ts
+          scripts/slack/github-slack-pr-sync.ts
 
       - name: Report an advisory Slack synchronization failure
         if: steps.slack_sync.outcome == 'failure'

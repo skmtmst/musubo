@@ -1,3 +1,5 @@
+> 文書：デプロイ安全ゲートと排他運用｜区分：今の正本｜最終確認：2026-11-05（日本時間）
+
 # デプロイ安全ゲートと排他運用
 
 2026-08-14 に masato / kenta で合意した、2人以上で並行開発するときの運用ルールです。
@@ -13,7 +15,7 @@
 | D1 | `nen-line-stg` | `nen-line` |
 | R2（画像） | `nen-line-stg-images` | `nen-line-images` |
 | R2（予約メール原文・非公開） | `musubo-raw-mail-stg` | `musubo-raw-mail` |
-| 管理画面 Pages | `nen-line-stg-admin` | `nen-line-admin-98712679` |
+| 管理画面 Pages | `nen-line-stg-admin-git` | `nen-line-admin-98712679` |
 | LINEチャネル | `然-NEN- TEST` | 本番アカウント |
 
 コードはブランチで分けられますが、**検証環境は分けられません**。
@@ -64,48 +66,28 @@ export LINE_HARNESS_PARENT_REPO="$HOME/path/to/nen-petfood-eccube"
 export LINE_HARNESS_DEPLOY_REMOTE=origin
 ```
 
-## 検証デプロイの手順
+## 全チャット共通の配備手順（2026-11-05 Masato指示）
 
-### 1. ロックを取得する（＝使用宣言）
+共有検証環境は **最新 `codex/development` の共通Actionsだけ**から配備する。
+本番準備用の固定版・個別ブランチ・旧workflowの再実行で上書きしない。
+以前の一度限りの例外や承認より、この巻き戻し禁止指示を優先する。
+固定版の検証は独立プレビューまたは専用環境で行い、環境の新設・認証変更は別途確認する。
 
-```bash
-pnpm deploy:lock acquire staging --note "紹介リンク一覧の列幅修正"
-```
+1. 最新開発版へPR統合し、必要な検査を成功させる。
+2. `deploy-cloudflare-staging.yml` を同じ開発SHAで `mode=dry-run`、その後 `mode=apply` として申請する。
+3. `cloudflare-staging` の `queue: max` で全チャット・開発者の申請を順に待つ。実行中・先行待機の依頼を取り消して割り込まない。GitHubの待機上限やActions予算で拒否されたら、未受付・未配備と報告する。
+4. 順番が来たらworkflowが `refs/deploy-locks/staging` を取得する。手元で先にロックを取らず、他人のロックを削除しない。取得できなければ停止・保持者確認とする。
+5. ロック取得後と各公開操作の直前に最新開発SHAとWorker・管理画面両方の公開SHAを確認する。候補は両公開版を祖先として含む必要がある。取得不能・不明SHA・古い候補・分岐版なら配備せず、差分統合と再検査からやり直す。
+6. ソース固定の設定再配備は、現在公開中と同一SHA・配備IDだけを許可する。履歴確認も省略しない。
+7. 公開後は両公開SHAと対象機能を確認し、ロックを解放した記録を共有する。一部失敗なら未完了として報告し、後続の統合版で回復する。
 
-ロックは remote 上の git ref (`refs/deploy-locks/staging`) として保存されます。
-すでに誰かが持っていれば取得は失敗し、保持者・対象コミット・変更範囲・経過時間が表示されます。
+ローカル `staging-deploy.sh` とWorkers Buildsの `cf-staging-deploy.sh` はdry-run／plan専用とし、`apply` は停止する。直接のwranglerや別のキューでこの手順を迂回しない。CI・課金停止は新しい有料利用や安全ゲート迂回の許可ではない。
 
-先に宣言した人が優先です。空くまで待ってください。
+GitHub `staging` Environmentの許可元も `codex/development` のブランチだけに限定する。これは古いブランチ内のworkflowに書かれた一時例外より外側で拒否する設定である。公開中のSHAが既に開発版から分岐している場合も自動例外は作らず、差分を整理するまで停止する。
 
-現在の状況だけ見たいとき:
+GitHubのキューは最大100件で、満杯時は新しい申請が拒否される。申請が失われたまま完了と扱わず、起動・待機・成功を区別する。本番の共通 `cloudflare-production` も `queue: max` で順番に処理し、既存の承認・固定候補・DBの安全確認を維持する。
 
-```bash
-pnpm deploy:lock status staging
-```
-
-### 2. デプロイする
-
-```bash
-# dry-run（既定）: ゲートとビルドまで。Cloudflare には触れない
-pnpm deploy:staging
-
-# 実際に反映する
-pnpm deploy:staging -- --apply
-```
-
-スクリプトは最初に事前確認（preflight）を実行し、1つでも違反があれば中止します。
-
-### 3. ロックを解放して結果を共有する
-
-```bash
-pnpm deploy:lock release staging
-```
-
-解放時に次を共有してください。
-
-- 反映コミット
-- 確認結果
-- 未確認事項
+仕様の根拠：[GitHubの順番待ち](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)、[Environmentの配備元制限](https://docs.github.com/en/rest/deployments/branch-policies)。
 
 ## ロックの仕組みと制限
 
@@ -124,6 +106,40 @@ SHAが変わっていた場合は削除せず、現在の保持者を確認す�
 
 **古いロック**は `status` で「放置の可能性あり」と表示されますが（90分）、
 **時間経過での自動解放はしません**。デプロイ継続中か中断かは人が判断すべきだからです。
+
+### GitHub Actions のロック（2026-10-13 修正）
+
+`deploy-cloudflare-staging.yml` は `DELIVERY_MODE=apply` のときだけロックを取得し、
+run が終わる段で解放します。この解放の段は
+**`always() && steps.staging_lock.outcome == 'success'`** です。
+
+- 途中の段が失敗・中断しても解放します。ロックは「いま配備中」の宣言であり、
+  run が終わった時点で配備している人はいないためです。
+  途中まで反映された事実は run の失敗と `Summarize` の出力が示します。
+- 取得していない run（`outcome != success`）は解放しません。
+  他担当のロックに触れないためです。
+
+**workflow を使うなら、手元で先にロックを取らないでください。**
+ロックは「空いているrefへのpush」で取るので、自分が先に取っていても
+workflow 側の取得は `lock-held-by-other` 相当で失敗します。
+自分のロックだから通るということはありません。
+手元の `pnpm deploy:staging -- --apply` は2026-11-05から禁止している。
+共通Actionsだけが取得・配備・公開確認・解放を担当する。旧手順のロック取得や
+直接配備を復活させてはならない。
+
+run [38894823582](https://github.com/skmtmst/line-harness-oss/actions/runs/38894823582) が
+これで落ちました。手元のロックを取った状態で workflow を起動したため、
+**コードの公開処理に入る前**に取得の段で停止しています（配備は未実施）。
+
+以前はここが `success()` だったため、**取得後に1段でも失敗すると解放が飛ばされ、
+誰も配備していないのにロックが残り続けました**。
+run [38250060610](https://github.com/skmtmst/line-harness-oss/actions/runs/38250060610) で
+Worker の配備は成功、管理画面が Cloudflare 側の `Unknown internal error occurred` で失敗し、
+staging のロックが242分残留してその間の配備が全部止まりました。
+`scripts/deploy/staging-actions-workflow.test.ts` が `success()` への差し戻しを拒否します。
+
+残ってしまったロックの扱いは人の判断です。保持者に解放してもらうか、
+**保持者と状況を確認した上で** `pnpm deploy:lock release staging --force` を使います。
 
 ## 事前確認（preflight）が見ているもの
 
@@ -152,6 +168,12 @@ SHAが変わっていた場合は削除せず、現在の保持者を確認す�
 ## 本番デプロイ
 
 原則として masato 専任です。
+
+本番候補の40桁SHAには、Workerと管理画面の両方を配備し、公開SHAを照合して成功した
+過去の検証Actions run IDを添えます。検証環境はその後も更新してよく、本番の事前検査は
+**現在公開中の検証SHAとの一致を要求しません**。候補を再確認するときに共有検証環境を
+古い版で上書きせず、独立プレビューを使います。本番用の`main`は候補を含み、
+ソース全体が同じ内容であることを引き続き確認します。
 
 Cloudflare の本番アクセス権限があること自体は、本番変更の承認ではありません。
 kenta は調査・差分確認・dry-run・手順準備まで進められますが、
@@ -221,6 +243,28 @@ SQLite は CHECK を後から変えられません。種別を1つ増やすだ�
 判断し、その行を飛ばします。飛ばされると索引が消えたまま戻りません
 （136 で実際に踏みました）。
 
+### 新しいコードを配り終えてから当てる分（順番待ち）
+
+検証配備（`deploy-cloudflare-staging.yml` の `Count pending staging D1 migrations`）は
+`packages/db/migrations/*.sql` を数え、検証D1に未適用が1件でもあれば Worker 配備を
+止めます。この見張りは緩めません。
+
+そのため段階移行で「新しいコードを配り終えてから当てる分」がある場合、その分は
+`packages/db/migrations/` に**まだ入れず** `packages/db/migrations-pending/` で
+順番待ちさせます。置き方と移し方は `packages/db/migrations-pending/README.md`。
+
+```
+前半を当てる → 未適用0 → 新Workerを配る → 互換性を確かめる
+  → 後続PRで pending から migrations/ へ移す → 当てる → 未適用0
+```
+
+後続PRをマージしてから当てるまでのあいだは未適用が1件になるので、そのあいだ
+Worker 配備は止まります（当てれば解けます）。互換性の確認を終えてから移してください。
+
+`migrations-pending/` に居るあいだは `check-migrations.ts` の静的検査と
+`bootstrap.sql` の対象外です。`migrations/` へ移した後に
+`pnpm --dir packages/db generate:bootstrap` と DB の試験を通してください。
+
 ## CI
 
 `.github/workflows/deploy-scripts-ci.yml` が、`scripts/**`・`package.json`・
@@ -234,6 +278,16 @@ SQLite は CHECK を後から変えられません。種別を1つ増やすだ�
 型検査に必要な `@types/node` は、リポジトリの依存には追加せず CI 内の一時領域へ入れています。
 root へ追加すると、`packageManager` の pin より新しい pnpm で生成された
 `pnpm-lock.yaml` が広範囲に書き換わるためです。
+
+### `main` を検証済みの版にそろえるPR
+
+`main` へのPRで、古い版と見比べる5つの検査（司令塔の文書・反映履歴・画面の部品の持ち主・画面の決まりの試験・画面の動作の基準の組み立て）は、次が全部そろったときだけ、検証側の同じ版を基準にします。
+
+- `codex/development` の先頭になったcommitを直接の親に持つ
+- そのcommitと、全ファイルの中身が完全に同じ
+- そのcommit自身で V8 behavior guard (post-merge) が合格している
+
+1つでも欠ければ、`main` の今の版と見比べます。型・試験・組み立て・画面の動作の検査は、どちらの場合も全部走ります。判定は `.github/scripts/resolve-comparison-base.py` です。
 
 ## upstream 取り込み
 
@@ -268,107 +322,10 @@ root へ追加すると、`packageManager` の pin より新しい pnpm で生�
 - `docs/NEN-LINE-STAGING.md` — 検証環境の構成と接続情報
 - `docs/admin-ui-design-guidelines.md` — 管理画面のデザイン基準
 
-## 並行で作業するときに踏んだこと（2026-08-20）
+## 並行で作業するとき
 
-一晩に4つのセッションが同じリポジトリで動いた記録です。**規則として読むより、
-「自分がいまこの位置にいないか」を確かめるために読んでください。**
-どれも「そのときは正しくやった。続かなかっただけ」でした。
-
-### 別々の作業フォルダにする
-
-同じフォルダを複数のセッションで開くと、**同じファイルの別の場所を同時に書きます。**
-`apps/web/src/lib/api.ts` に3セッションぶんの変更が混ざりました。ブランチも1つしか
-出せないので、片方がコミットすると相手の変更が載ります。
-
-```bash
-git worktree add ../line-harness-<機能名> -b codex/kenta-<機能名> codex/development
-```
-
-新しい worktree には `node_modules` がありません。`pnpm install --frozen-lockfile` が要ります。
-
-### `packages/shared` は、マージのたびにビルドし直す
-
-```bash
-git merge origin/codex/development
-cd packages/shared && npx tsc -p tsconfig.build.json
-```
-
-`@line-crm/shared` は `dist` を見に行きます。**新しい `export` が足されると、dist を
-持っている人でも古ければ落ちます。** 自分が足していなくても踏みます。
-
-**落ちるのはビルドの最後です。** 型検査も試験も全部通ってから落ちるので、ソースを
-いくら読んでも原因が見つかりません。
-
-```
-"validateAnswers" is not exported by "packages/shared/dist/index.js"
-```
-
-`line-sdk` と `update-engine` も同じです（こちらは「dist が無い」で落ちます）。
-
-**「新しい export を足したときだけ」では見落とします。** 自分が足していなくても踏むためです。
-
-なお `apps/worker` と `apps/web` の `typecheck` / `test` / `build` は、**走る前に
-自動でビルドし直します**（`pretypecheck` などに入れてあります）。手で流す必要が
-あるのは、それ以外の入口（`vitest` を直接呼ぶ、エディタの型検査など）だけです。
-
-このやり方に変えたのは、**書き残した直後の私自身が、また同じところで落ちた**ためです。
-手順として書くだけでは足りませんでした。
-
-### `git diff --check` は、コミットする前に流す
-
-```bash
-git add -A
-git diff --cached --check   # ← ここ
-git commit
-```
-
-**コミットしたあとに流すと、必ず何も出ません。** 作業ツリーと HEAD が同じになるためです。
-
-実際に、突き合わせの目印（`<<<<<<< HEAD`）が入ったまま押されました。押した本人は
-コミット後に `git diff --check` を流して「何も出ない」ので通しています。
-**そのあと、それを教えた側（このリポジトリの取りまとめ）も同じ順序で同じ失敗をしました。**
-間違った手順が2人のあいだを往復しました。
-
-### `git checkout` が失敗していても、気づかないことがある
-
-未コミットの変更があると切り替わりません。**そのとき、同じ突き合わせの目印が両方の
-ブランチに入っていたので、画面に出た中身が正しく見えました。**
-
-偶然が重なると、間違いが正しく見えます。切り替えたつもりのときは
-`git branch --show-current` を見てください。
-
-### 追いつきは `gh pr update-branch`
-
-```bash
-gh pr update-branch <番号>
-```
-
-このリポジトリは「取り込み先に追いついていないと入れられない」設定です。手で
-`git merge` して push すると、その間に別のPRが入って、また追いつき直しになります。
-一晩で何周かしました。**衝突が無ければこのコマンドで足ります。**（衝突があると弾かれます。
-そのときは中身を知っている人が解いてください。）
-
-### 反映履歴は、PRごとの1ファイルに書く
-
-```
-docs/release-log/unreleased/<PR番号>-<担当>-<何の話か>.md
-```
-
-`unreleased.md` に全員が書き足す形だと、**全員が同じ場所（`## 追加` の直後）に行を
-差し込むので、PRのたびに必ずぶつかります。** 一晩で9本のPRが全部ここで止まりました。
-
-### マイグレーションの番号は、取る前に取りまとめへ聞く
-
-担当ごとの番号帯（147〜149 はあなた、150〜152 は私、のような割り方）は**使いません。**
-将来の upstream 採番とぶつかるためです。穴を空けずに詰めて取ります。
-
-一晩で2回、番号がぶつかりました。**どちらも「使ったあとに宣言した」ためです。**
-書き始める前に聞いてください。
-
-### 試験が走っているか、一度は確かめる
-
-`packages/shared` に試験が74件あるのに、**`test` スクリプトも vitest の設定も無く、
-CI も呼んでいませんでした。** 書いた人が手元で1回流して終わりでした。
-
-日付・時刻を扱うものは、**`TZ` を変えても通ることを CI で見てください。** 日本時間で
-走らせている限り、時計に引きずられる書き方には気づけません。
+- 作業ごとに専用のworktreeとブランチを使い、依存を `pnpm install --frozen-lockfile` で導入する。
+- 共有パッケージを先にビルドし、古いdistや別の作業場所の出力を合格の証拠に使わない。
+- 反映履歴・マイグレーションの採番・同時統合の扱いは `AGENTS.md` の現行手順に従う。過去の衝突記録から別の規則を作らない。
+- 開始・コミット前後・DB更新前・配備前後にクリーン状態とSHAを確認する。DB更新・配備・ロックは上の独立した関門を保つ。
+- 試験の実行終了と失敗件数を確かめ、日時の処理は異なるTZでも確認する。旧作業の失敗例と件数は[外部保管](document-archives.md#s05)へ分離した。

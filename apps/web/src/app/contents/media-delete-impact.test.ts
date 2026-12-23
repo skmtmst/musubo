@@ -55,7 +55,7 @@ describe('題', () => {
 
 describe('使用先', () => {
   it('内部の記号をそのまま出さない', () => {
-    for (const kind of ['template', 'broadcast', 'rich_menu', 'scenario_step', 'nen_column', 'event', 'webinar'] as const) {
+    for (const kind of ['template', 'broadcast', 'rich_menu', 'scenario_step', 'nen_column', 'event', 'webinar', 'common_var'] as const) {
       expect(referenceKindText(kind)).not.toMatch(/[a-z_]/)
     }
     expect(referenceKindText('rich_menu')).toBe('リッチメニュー')
@@ -68,7 +68,7 @@ describe('使用先', () => {
 
   it('#550 M4 種別の言い方は使用箇所の1つの表と同じにする', () => {
     // 表を2か所に置くと、片方だけ直して食い違いが再発する。
-    for (const kind of ['template', 'broadcast', 'rich_menu', 'scenario_step', 'nen_column', 'event', 'webinar'] as const) {
+    for (const kind of ['template', 'broadcast', 'rich_menu', 'scenario_step', 'nen_column', 'event', 'webinar', 'common_var'] as const) {
       expect(referenceKindText(kind)).toBe(mediaUsageKindText(kind))
     }
   })
@@ -103,7 +103,7 @@ describe('消せない理由', () => {
 
 describe('確かめた時刻', () => {
   it('JSTで出す', () => {
-    expect(checkedAtText('2026-08-30T01:00:00.000Z')).toContain('2026/08/30')
+    expect(checkedAtText('2026-08-30T01:00:00.000Z')).toContain('8月30日 10:00')
   })
 
   it('読めなければ「—（未取得）」', () => {

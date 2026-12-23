@@ -1,5 +1,5 @@
 /**
- * 然-NEN- マイペットの給与量（★V6 37-2「今日の目安」）。
+ * 然-NEN- マイペットの給与量（★37-2「今日の目安」）。
  *
  * 公的な指針（NRC 2006 / FEDIAF 栄養ガイドライン）の式をそのまま使う：
  *   安静時エネルギー   RER = 70 × 体重(kg)^0.75
@@ -284,7 +284,7 @@ export async function saveFeedingProducts(db: D1Database, lineAccountId: string,
   const products = validateFeedingProducts(input);
   const existing = await listFeedingProducts(db, lineAccountId);
   /*
-   * 画面が編集した対象と保存先が一致しているかの最終確認（DEEP-22）。
+   * 画面が編集した対象と保存先が一致しているかの最終確認。
    * このアカウントに存在しないidは新規へ黙って変換せず、1件も書き込む前に拒否する。
    * 別アカウントの商品idが混ざった一覧をそのまま置き換えると、
    * いまある商品とペットとの関連が消えるため。
@@ -330,7 +330,7 @@ export function planForPetRow(row: PetFeedingRow, products: FeedingProductRow[],
   const weightKg = Number(row.weight_kg);
   if (!Number.isFinite(weightKg) || weightKg <= 0) return null;
   /*
-   * DEEP-24: NRC／FEDIAF の係数は犬・猫専用。「その他」の動物へ犬の式を
+   * NRC／FEDIAF の係数は犬・猫専用。「その他」の動物へ犬の式を
    * 暗黙に当てない（計算対象外として null を返し、画面側で理由を出す）。
    */
   const species = toPetAnimalType(row.animal_type);
@@ -376,7 +376,7 @@ export async function refreshAccountFeeding(db: D1Database, lineAccountId: strin
   const pets = await db.prepare(
     `SELECT p.id, p.animal_type, p.weight_kg, p.birthday, p.neutered, p.activity_level, p.feeding_product_id
        FROM nen_pet_profiles p JOIN friends f ON f.id = p.friend_id
-      WHERE f.line_account_id = ? ORDER BY p.updated_at DESC LIMIT ?`,
+      WHERE p.archived_at IS NULL AND f.line_account_id = ? ORDER BY p.updated_at DESC LIMIT ?`,
   ).bind(lineAccountId, limit).all<PetFeedingRow>();
   let refreshed = 0;
   const today = new Date();

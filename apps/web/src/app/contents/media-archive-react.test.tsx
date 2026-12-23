@@ -2,6 +2,8 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+
 import type { MediaItem } from '@line-crm/shared'
 
 /**
@@ -18,6 +20,7 @@ const fixture = vi.hoisted(() => ({
   archiveResult: { success: true } as { success: boolean; error?: string; data?: unknown },
   archiveThrows: null as null | { status: number },
   archived: false,
+  folders: [] as Array<{ id: string; name: string; color: string | null; displayOrder: number }>,
 }))
 
 const MEDIA: MediaItem = {
@@ -57,9 +60,10 @@ vi.mock('@/lib/api', () => {
         me: () => Promise.resolve({ success: true, data: { role: fixture.role } }),
       },
       folders: {
-        list: () => Promise.resolve({ success: true, data: [], unfiledCount: 0 }),
+        list: () => Promise.resolve({ success: true, data: fixture.folders, unfiledCount: 0 }),
       },
       media: {
+        counts: () => Promise.resolve({ success: true, data: { total: fixture.archived ? 0 : 1, byKind: { image: fixture.archived ? 0 : 1, video: 0, audio: 0, file: 0 }, unused: fixture.archived ? 0 : 1, archived: fixture.archived ? 1 : 0 } }),
         list: (accountId: string, params?: { archived?: string }) => {
           fixture.listCalls.push({ accountId, params })
           const items = params?.archived === 'only'
@@ -133,7 +137,7 @@ function buttonByLabel(label: string): HTMLButtonElement {
 }
 
 /*
- * ★V7: 編集・取得・アーカイブは札の「…」の中。開く操作と選ぶ操作は
+ * V8: 編集・取得・アーカイブは札の「…」の中。開く操作と選ぶ操作は
  * 別の act に分ける（同じ act ではメニューの装着が間に合わない）。
  */
 async function openCardMenu() {
@@ -141,13 +145,15 @@ async function openCardMenu() {
 }
 
 async function clickChip(label: string) {
+  await act(async () => { buttonByLabel('よく使う絞り込み').click(); await settle() })
   const chip = [...document.querySelectorAll<HTMLButtonElement>('button')]
-    .find((candidate) => candidate.textContent?.trim() === label)
+    .find((candidate) => candidate.textContent?.trim() === `${label}だけ`)
   if (!chip) throw new Error(`絞り込みがありません: ${label}`)
   await act(async () => { chip.click(); await settle() })
 }
 
 beforeEach(() => {
+  document.documentElement.dataset.theme = 'v8'
   fixture.accountId = 'account-a'
   fixture.role = 'owner'
   fixture.listCalls.length = 0
@@ -156,6 +162,7 @@ beforeEach(() => {
   fixture.archiveResult = { success: true, data: MEDIA }
   fixture.archiveThrows = null
   fixture.archived = false
+  fixture.folders = []
   window.history.replaceState({}, '', '/contents')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('localStorage', {
@@ -181,7 +188,11 @@ describe('登録メディアの退避と復帰（N-201）', () => {
   it('既定の一覧は退避済みを外し、「アーカイブ済み」棚だけ archived=only で読む', async () => {
     await renderPage()
     await waitForText(MEDIA.filename)
-    expect(fixture.listCalls.every((call) => call.params?.archived === undefined)).toBe(true)
+    // : 数の tile が limit=1 の数え読みを2口足す（未使用・アーカイブ）。
+    // 一覧本体の読み分けの約束は tile を除いて見る。
+    const listReads = fixture.listCalls.filter((call) => call.params?.limit !== 1)
+    expect(listReads.length).toBeGreaterThan(0)
+    expect(listReads.every((call) => call.params?.archived === undefined)).toBe(true)
 
     await clickChip('アーカイブ済み')
     expect(fixture.listCalls.at(-1)?.params?.archived).toBe('only')
@@ -193,7 +204,9 @@ describe('登録メディアの退避と復帰（N-201）', () => {
 
     await openCardMenu()
     await act(async () => { buttonByLabel('アーカイブ').click(); await settle() })
-    expect(document.body.textContent).toContain('理由必須（あとから履歴で確認できます）')
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('理由（あとから履歴で確認できます）')
+    expect(dialog.textContent).toContain('必須')
 
     const confirm = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
       .find((candidate) => candidate.textContent === 'アーカイブする')!
@@ -221,7 +234,7 @@ describe('登録メディアの退避と復帰（N-201）', () => {
     await waitForText(MEDIA.filename)
 
     expect(host.textContent).toContain('退避済み')
-    expect(document.querySelector(`button[aria-label="${MEDIA.filename}の名前を変える"]`)).toBeNull()
+    expect(document.querySelector(`button[aria-label="${MEDIA.filename}の名前を変更する"]`)).toBeNull()
     expect(document.querySelector(`button[aria-label="${MEDIA.filename}を削除"]`)).toBeNull()
     const checkbox = document.querySelector<HTMLInputElement>(`input[aria-label="${MEDIA.filename}を選ぶ"]`)
     expect(checkbox?.disabled).toBe(true)
@@ -270,4 +283,34 @@ describe('登録メディアの退避と復帰（N-201）', () => {
     expect(document.body.textContent).toContain('既にアーカイブ済みです')
     expect(fixture.listCalls.length).toBeGreaterThan(callsBefore)
   })
+})
+
+async function tryLeave() {
+  const link = document.createElement('a'); link.href = '/events'; link.textContent = 'イベントへ'; document.body.append(link)
+  await act(async () => { link.click(); await settle() })
+  expect(document.body.textContent).toContain('保存していない変更があります')
+  link.remove()
+}
+it('メディア名を編集中は移動前に確認する', async () => {
+  await renderPage(); await waitForText(MEDIA.filename); await openCardMenu()
+  await act(async () => { buttonByLabel('名前を変更する').click(); await settle() })
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="ファイル名"]')!
+  await act(async () => { setNativeValue(input, '編集中.png'); await settle() })
+  await tryLeave()
+})
+it('アーカイブ理由を入力中は移動前に確認する', async () => {
+  await renderPage(); await waitForText(MEDIA.filename); await openCardMenu()
+  await act(async () => { buttonByLabel('アーカイブ').click(); await settle() })
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="理由"]')!
+  await act(async () => { setNativeValue(input, '整理'); await settle() })
+  await tryLeave()
+})
+it('移し先を選んだ後は移動前に確認する', async () => {
+  fixture.folders = [{ id: 'folder-1', name: '広告', color: null, displayOrder: 0 }]
+  await renderPage(); await waitForText(MEDIA.filename); await openCardMenu()
+  await act(async () => { buttonByLabel('フォルダへ移す').click(); await settle() })
+  await act(async () => { buttonByLabel('移し先のフォルダ').click(); await settle() })
+  const option = [...document.querySelectorAll('[role="option"]')].find(node => node.textContent?.includes('広告'))!
+  await act(async () => { (option.querySelector('button') as HTMLButtonElement).click(); await settle() })
+  await tryLeave()
 })

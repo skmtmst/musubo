@@ -1,3 +1,4 @@
+import { signedLiffState, mockLineIdToken } from '../test-utils/liff-oauth.js';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import Database from 'better-sqlite3';
@@ -7,9 +8,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
-// N-244差戻(台帳): 実DB結合テスト。停止由来の引き継ぎを次の順序で固定する。
+// 実DB結合テスト。停止由来の引き継ぎを次の順序で固定する。
 // T0 対照: active経路は通常どおり帰属・シナリオが動く (0件主張の空振り防止)。
 // T1 callback→follow: 停止callback後に別followが来ても自然流入扱いにしない。
 // T2 follow→callback: intent→follow→callback の順でも抑止が共有される。
@@ -29,7 +30,7 @@ vi.mock('@line-crm/line-sdk', async () => {
   return {
     ...actual,
     verifySignature: vi.fn(),
-    LineClient: vi.fn().mockImplementation(() => lineClientMocks),
+    LineClient: vi.fn().mockImplementation(function () { return lineClientMocks; }),
   };
 });
 
@@ -132,7 +133,7 @@ async function seedDb(dbs: SqliteD1) {
       (id, scenario_id, step_order, delay_minutes, message_type, message_content)
     VALUES ('st1', 'sc1', 0, 0, 'text', 'hello');
   `);
-  // 参加には明示公開が要る（351 / #644）。稼働中の状態にしてから試す。
+  // 参加には明示公開が要る。稼働中の状態にしてから試す。
   const { publishScenarioVersion } = await import('@line-crm/db');
   await publishScenarioVersion(dbs.db, 'sc1', {
     staffId: null,
@@ -140,11 +141,12 @@ async function seedDb(dbs: SqliteD1) {
   });
 }
 
-function postCallback(app: Hono<Env>, env: Env['Bindings'], ref: string, extra: Record<string, string> = {}) {
-  const state = btoa(JSON.stringify({ ref, ...extra }));
+async function postCallback(app: Hono<Env>, env: Env['Bindings'], ref: string, extra: Record<string, string> = {}) {
+  const signed = await signedLiffState(env.LINE_CHANNEL_SECRET, { ref, ...extra });
+  const state = signed.state;
   return app.request(
     `/auth/callback?code=x&state=${encodeURIComponent(state)}`,
-    {},
+    { headers: { Cookie: signed.cookie } },
     env,
   );
 }
@@ -166,7 +168,7 @@ function postIntent(app: Hono<Env>, env: Env['Bindings'], ref: string) {
     '/api/liff/friend-add-intent',
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mockLineIdToken('login1')}` },
       body: JSON.stringify({ ref, source: 'liff' }),
     },
     env,
@@ -181,6 +183,7 @@ async function postFollow(app: Hono<Env>, env: Env['Bindings'], userId: string, 
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Line-Signature': 'x'.repeat(44) },
       body: JSON.stringify({
+        destination: 'bot-acc1',
         events: [{
           type: 'follow',
           replyToken: 'rt1',
@@ -225,7 +228,9 @@ describe('停止由来の引き継ぎ (N-244差戻・実DB)', () => {
   }
 
   function friendRow(userId: string) {
-    return dbs.raw.prepare('SELECT * FROM friends WHERE line_user_id = ?').get(userId) as Record<string, unknown>;
+    return dbs.raw.prepare(`SELECT id, ref_code, metadata FROM friends
+      WHERE line_account_id = 'acc1' AND line_platform_user_id = ?`)
+      .get(userId) as { id: string; ref_code: string | null; metadata: string | null };
   }
 
   function lastEvent() {

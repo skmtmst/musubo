@@ -1,4 +1,4 @@
-/* N-185/N-186 直接試験: 実route＋実SQLite。確認値の契約と公開版の走査を守る。 */
+/* / 直接試験: 実route＋実SQLite。確認値の契約と公開版の走査を守る。 */
 import { Hono } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { test, expect } from 'vitest';
@@ -8,7 +8,7 @@ const { contents } = await import('./contents.js');
 const { authMiddleware } = await import('../middleware/auth.js');
 
 function setup() {
-  const t = createTestD1();
+  const t = createTestD1({ loginPolicy: 'off' });
   const raw = t.raw;
   raw.prepare('INSERT OR IGNORE INTO tenants (id, name) VALUES (?, ?)').run(DEFAULT_TENANT_ID, 'T');
   raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
@@ -51,7 +51,7 @@ async function previewToken(req: (path: string, key?: string, init?: RequestInit
 test('N-185 確認値なしの保存は428で止まり値は変わらない', async () => {
   const { t, raw, req, J } = setup();
   const r = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
-    method: 'PATCH', headers: J, body: JSON.stringify({ value: '11-20', changeReason: '時間更新' }),
+    method: 'PATCH', headers: J, body: JSON.stringify({ expectedVersion: 1, value: '11-20', changeReason: '時間更新' }),
   });
   expect(r.status).toBe(428);
   expect((raw.prepare('SELECT value FROM common_vars WHERE id = ?').get('cv-1') as { value: string }).value).toBe('10-19');
@@ -62,17 +62,17 @@ test('N-185 正しい確認値で保存でき使い回しは409', async () => {
   const { t, raw, req, J } = setup();
   const first = await previewToken(req, J);
   const ok = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
-    method: 'PATCH', headers: J, body: JSON.stringify({ value: '11-20', impactProof: first.impactProof, changeReason: '時間更新' }),
+    method: 'PATCH', headers: J, body: JSON.stringify({ expectedVersion: first.version, value: '11-20', impactProof: first.impactProof, changeReason: '時間更新' }),
   });
   expect(ok.status).toBe(200);
   // 使い回し（版が進んだ古い確認値）は409
   const reuse = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
-    method: 'PATCH', headers: J, body: JSON.stringify({ value: '11-21', impactProof: first.impactProof, changeReason: '理由' }),
+    method: 'PATCH', headers: J, body: JSON.stringify({ expectedVersion: first.version, value: '11-21', impactProof: first.impactProof, changeReason: '理由' }),
   });
   expect(reuse.status).toBe(409);
   // 別IDの確認値は409
   const other = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
-    method: 'PATCH', headers: J, body: JSON.stringify({ value: '11-21', impactProof: `other-id.1.${'0'.repeat(64)}`, changeReason: '理由' }),
+    method: 'PATCH', headers: J, body: JSON.stringify({ expectedVersion: first.version + 1, value: '11-21', impactProof: `other-id.1.${'0'.repeat(64)}`, changeReason: '理由' }),
   });
   expect(other.status).toBe(409);
   t.raw.close();
@@ -84,7 +84,7 @@ test('N-185 確認後に使用先が変われば409', async () => {
   raw.prepare(`INSERT INTO templates (id, name, message_type, message_content, line_account_id)
     VALUES ('tpl-new','追加案内','text','追加は{{var.shop_hours}}です','acc-a')`).run();
   const r = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
-    method: 'PATCH', headers: J, body: JSON.stringify({ value: '11-20', impactProof: first.impactProof, changeReason: '理由' }),
+    method: 'PATCH', headers: J, body: JSON.stringify({ expectedVersion: first.version, value: '11-20', impactProof: first.impactProof, changeReason: '理由' }),
   });
   expect(r.status).toBe(409);
   expect((await r.json() as any).code).toBe('impact_usage_changed');
@@ -99,5 +99,32 @@ test('N-186 公開版だけの参照を見つけ別境界を混ぜない', async
   expect(names.some((n) => n.includes('公開版v1'))).toBe(true);
   // 別アカウントの使用先は混ざらない
   expect(names.some((n) => n.includes('他店'))).toBe(false);
+  t.raw.close();
+});
+
+test('予約中の配信で予約固定の有無が変わったら確認値が一致せず409になる', async () => {
+  const { t, raw, req, J } = setup();
+  raw.prepare(`
+    INSERT INTO broadcasts (id, title, message_type, message_content, target_type, status, scheduled_at, line_account_id)
+    VALUES ('bc-sched', '予約配信', 'text', '営業時間は{{var.shop_hours}}です', 'all', 'scheduled', '2026-12-01T03:00:00.000Z', 'acc-a')
+  `).run();
+  const before = await previewToken(req, J);
+  const pinnedSnapshot = JSON.stringify({
+    executionAt: '2026-12-01T03:00:00.000Z',
+    fixedAt: 'reservation',
+    accounts: { 'acc-a': { values: { shop_hours: '10-19' }, entries: [{ id: 'cv-1', varKey: 'shop_hours', version: 1, value: '10-19', source: 'primary' }] } },
+  });
+  raw.prepare(`
+    UPDATE broadcasts SET common_var_snapshot = ?, common_var_snapshot_at = '2026-12-01T03:00:00.000Z'
+     WHERE id = 'bc-sched'
+  `).run(pinnedSnapshot);
+
+  const res = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
+    method: 'PATCH',
+    headers: J,
+    body: JSON.stringify({ expectedVersion: before.version, value: '11-20', impactProof: before.impactProof, changeReason: '営業時間変更' }),
+  });
+  expect(res.status).toBe(409);
+  expect((await res.json() as { code?: string }).code).toBe('impact_usage_changed');
   t.raw.close();
 });

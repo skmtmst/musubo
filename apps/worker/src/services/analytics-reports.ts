@@ -24,6 +24,8 @@ import {
   type AnalyticsReportAlertRule,
   type AnalyticsReportSchedule,
 } from '@line-crm/db';
+
+
 import { sendXServerMail } from './xserver-mail.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 import { zonedWallTime } from './zoned-time.js';
@@ -94,7 +96,7 @@ function nextRun(schedule: AnalyticsReportSchedule): string {
 }
 
 /**
- * 滞留した予定を未来へ進める（R457）。
+ * 滞留した予定を未来へ進める。
  *
  * 止まっていた間に何回分も過ぎていたら、古い予定から1周期ずつ
  * 送り直さない。最新の期間を1回だけ送り、飛ばした回数を数えて
@@ -129,9 +131,9 @@ function reportState(value: unknown): 'available' | 'partial' | 'unavailable' {
 }
 
 /**
- * 変化通知の1条件の判定結果（R77）。
+ * 変化通知の1条件の判定結果。
  *
- * 要件 v6-20 §4-5: 同じ長さの直前期間と比べ、最低母数を満たすときだけ
+ * 要件 -20 §4-5: 同じ長さの直前期間と比べ、最低母数を満たすときだけ
  * 判定する。取得待ち・部分データの期間は判定しない。
  */
 export type AlertRuleOutcome = 'triggered' | 'ok' | 'skipped';
@@ -239,7 +241,7 @@ function evaluateFriendDecrease(
 }
 
 /**
- * 成果0件が続いた日数（R77）。日別の成果集計は期間別レポートに載らないため、
+ * 成果0件が続いた日数。日別の成果集計は期間別レポートに載らないため、
  * ここで直接数える。件数が多すぎるときは数えず `skipped` にする
  * （URLクリック集計の5万件打ち切りと同じ考え）。
  */
@@ -306,8 +308,7 @@ async function evaluateConversionStreak(
 }
 
 /**
- * 知らせの決めごとを、前期間と実際に比べる（R77）。
- * 以前は設定値をそのまま「判定済み」として写していた。
+ * 通知条件を設定値だけで判定済みにせず、前期間の実データと比較して評価する。
  */
 export async function evaluateAlertRules(
   db: D1Database, schedule: AnalyticsReportSchedule,
@@ -354,7 +355,7 @@ async function buildReport(db: D1Database, schedule: AnalyticsReportSchedule, no
     current[section] = await load(db, currentContext);
     previous[section] = await load(db, previousContext);
   }
-  // R459: 全体の状態は通常の節だけでなく、添えた保存済み分析の
+  // 全体の状態は通常の節だけでなく、添えた保存済み分析の
   // 状態も見る。保存済みだけ選んだ場合、current={} は「集計済み」に
   // 見えてしまう。無い写し（消された分析）は未取得として扱う。
   const savedAnalyses = [];
@@ -386,7 +387,7 @@ async function buildReport(db: D1Database, schedule: AnalyticsReportSchedule, no
 
 const jaNumber = new Intl.NumberFormat('ja-JP');
 
-/** 見出しの数値を1行にする。集計できていない節は行ごと出さない（R78）。 */
+/** 見出しの数値を1行にする。集計できていない節は行ごと出さない。 */
 function headlineLines(schedule: AnalyticsReportSchedule, report: Awaited<ReturnType<typeof buildReport>>): string[] {
   const lines: string[] = [];
   const current = report.result.current as Record<string, unknown>;
@@ -402,7 +403,7 @@ function headlineLines(schedule: AnalyticsReportSchedule, report: Awaited<Return
   if (schedule.sections.includes('reactions')) {
     const delivered = envelopeNumber(current.reactions, ['metrics', 'delivered']);
     const opened = envelopeNumber(current.reactions, ['metrics', 'opened']);
-    // 監査 R225: シナリオは届いた人数が取れないため、シナリオを含む期間は
+    // 監査 : シナリオは届いた人数が取れないため、シナリオを含む期間は
     // delivered が partial（取れた一斉配信だけの合計）になる。行を消さず、
     // 取れた分だけだと分かる添え書きを付けて出す。
     if (delivered && (delivered.state === 'available' || delivered.state === 'partial')
@@ -478,7 +479,7 @@ function alertLines(evaluation: { state: string; results?: AlertRuleEvaluation[]
 }
 
 /**
- * 添えた保存済み分析は、その結果が「いつのものか」を添える（R460）。
+ * 添えた保存済み分析は、その結果が「いつのものか」を添える。
  *
  * 保存結果は不変（1月のまま）が正しい。問題は通知だけが今回の
  * 期間・締切を名乗り、受け手が9月の集計と受け取る点。分析ごとに
@@ -517,7 +518,7 @@ export function reportText(
   ];
   const alerts = alertLines(report.result.alertEvaluation as { state: string; results?: AlertRuleEvaluation[] });
   if (alerts.length > 0) lines.push('▼すぐの知らせ', ...alerts);
-  // 要件 v6-20 §4-5: 通知に顧客本文・秘密値・URLクエリは入れない。
+  // 要件 -20 §4-5: 通知に顧客本文・秘密値・URLクエリは入れない。
   // ここで付けるのは運用者自身の管理画面への固定の行き先だけで、
   // 顧客の値や追跡用のクエリは付けない。
   if (adminOrigin) lines.push(`くわしく見る: ${adminOrigin.replace(/\/+$/, '')}/analytics?tab=saved`);
@@ -530,7 +531,7 @@ export type DeliveryOutcome = {
 };
 
 /**
- * 送信直前の宛先の再検査（R449）。
+ * 送信直前の宛先の再検査。
  *
  * 作成時は宛先の権限を検査するが、保存後に担当者が停止されたり
  * 閲覧範囲から外れたりしても、送信時は getStaffById で引けるだけで
@@ -562,7 +563,7 @@ async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedul
     if (recipient.kind !== 'staff' || !recipient.staffId) continue;
     const checked = await validStaffFor(env.DB, recipient.staffId, schedule.lineAccountId);
     if (!checked.ok) {
-      // R449: 除外した理由を履歴に残す。有効な宛先への送信は続ける。
+      // 除外した理由を履歴に残す。有効な宛先への送信は続ける。
       for (const channel of schedule.channels) {
         if (channel === 'dashboard') continue;
         results.push({ channel, recipient: recipient.staffId, status: 'skipped', reason: checked.reason });
@@ -616,7 +617,7 @@ async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedul
 }
 
 /**
- * 取り残された実行中を「中断」とみなすまでの時間（R450）。
+ * 取り残された実行中を「中断」とみなすまでの時間。
  *
  * 正常な同時実行（開始直後の running 行）を回収しないよう、
  * この時間より古いものだけを対象にする。
@@ -624,7 +625,7 @@ async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedul
 const STALE_RUN_MS = 2 * 3_600_000;
 
 /**
- * 読み取り後に変わった設定を見分ける（R451）。
+ * 読み取り後に変わった設定を見分ける。
  *
  * 止める・しまう・内容変更のいずれも、版（updatedAt）か次回予定か
  * 状態が変わる。読み取ったまま送ると旧宛先へ送るので、変わって
@@ -639,7 +640,7 @@ export function isClaimStale(
 
 export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = new Date()) {
   const nowISO = now.toISOString();
-  // R450: 前回取り残された running 行を先に回収する。回収しないと
+  // 前回取り残された running 行を先に回収する。回収しないと
   // 同じ予定時刻の begin がずっと null になり、次回以降も止まる。
   const staleCutoff = new Date(now.getTime() - STALE_RUN_MS).toISOString();
   const reclaimed = await reclaimStaleAnalyticsReportRuns(env.DB, staleCutoff);
@@ -652,7 +653,7 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
     if (!await featureJobCanRun(env.DB, { accountId: schedule.lineAccountId, featureId: 'analytics', job: 'analytics scheduled reports' })) {
       continue;
     }
-    // R451: 読み取った設定でそのまま送らない。実行開始の直前に
+    // 読み取った設定でそのまま送らない。実行開始の直前に
     // 最新を読み直し、止める・しまう・内容変更の後なら送らない。
     // 変更後の予定は編集側が未来へ置き直すので、ここでは進めない。
     const fresh = await getAnalyticsReportSchedule(env.DB, schedule.id, schedule.lineAccountId);
@@ -664,7 +665,7 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       timeZone: schedule.timeZone, dataCutoffAt: context.dataCutoffAt,
     });
     if (!runId) {
-      // R450: 送信済みの記録があるのに予定だけ古いままなら、送り直さず
+      // 送信済みの記録があるのに予定だけ古いままなら、送り直さず
       // 予定だけ未来へ補修する。running 行は上の回収で既に処理済み。
       const existing = await getAnalyticsReportRun(env.DB, {
         scheduleId: schedule.id, scheduledFor: schedule.nextRunAt,
@@ -676,12 +677,12 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       }
       continue;
     }
-    // R452: 履歴保存が失敗しても、確認済みの送信結果を空にしない。
+    // 履歴保存が失敗しても、確認済みの送信結果を空にしない。
     // catch 側でもここまでの deliveryResults を引き継ぐ。
     let deliveryResults: DeliveryOutcome[] = [];
     try {
       const report = await buildReport(env.DB, schedule, now);
-      // R451: 集計中に止める・しまう・内容変更があれば、旧設定で送らない。
+      // 集計中に止める・しまう・内容変更があれば、旧設定で送らない。
       const latest = await getAnalyticsReportSchedule(env.DB, schedule.id, schedule.lineAccountId);
       if (!latest || latest.status !== 'active' || latest.updatedAt !== schedule.updatedAt) {
         await finishAnalyticsReportRun(env.DB, {
@@ -698,7 +699,7 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       const backlog = futureRunAt(schedule, nowISO);
       await finishAnalyticsReportRun(env.DB, {
         id: runId, state: deliveryFailed && report.state === 'available' ? 'partial' : report.state,
-        // R457: 滞留分をまとめて1回送ったときは、省略した回数を履歴に残す。
+        // 滞留分をまとめて1回送ったときは、省略した回数を履歴に残す。
         result: backlog.skipped > 0
           ? { ...report.result, backlog: { scheduledFor: schedule.nextRunAt, sentPeriods: 1, skippedPeriods: backlog.skipped } }
           : report.result,

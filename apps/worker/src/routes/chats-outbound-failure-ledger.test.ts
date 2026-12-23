@@ -1,16 +1,16 @@
 /*
- * N-023: 個別送信の失敗台帳と安全な再試行。
+ * 個別送信の失敗台帳と安全な再試行。
  * 実Hono route + 実SQLite(bootstrap.sql)へ当て、LINE clientだけを止める。
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import type { Env } from '../index.js';
-import type { AuthenticatedStaff } from '../middleware/auth.js';
+import type { Env } from '../worker-env.js';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 
 const mocks = vi.hoisted(() => ({ pushMessage: vi.fn() }));
 vi.mock('@line-crm/line-sdk', () => ({
-  LineClient: vi.fn().mockImplementation(() => ({ pushMessage: mocks.pushMessage })),
+  LineClient: vi.fn().mockImplementation(function () { return ({ pushMessage: mocks.pushMessage }); }),
 }));
 
 const { chats } = await import('./chats.js');
@@ -218,4 +218,16 @@ describe('N-023 個別送信失敗台帳', () => {
       .request('/api/chats/outbound-failures?lineAccountId=account-1');
     expect(forbidden.status).toBe(404);
   });
+});
+
+test('UNS-22: LINEが500なら失敗を記録し自動的に再送しない',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T00:00:00Z'));
+ try{
+  mocks.pushMessage.mockRejectedValueOnce(Object.assign(new Error('provider error'),{status:500}));
+  const response=await send('chat-1',KEY1);
+  expect(response.status).toBe(502);
+  expect(await response.json()).toMatchObject({success:false,code:'LINE_TEMPORARILY_UNAVAILABLE',data:{retryable:true}});
+  expect(row(KEY1)).toMatchObject({status:'failed',failure_code:'LINE_TEMPORARILY_UNAVAILABLE',attempt_count:1,retryable:1});
+  expect(mocks.pushMessage).toHaveBeenCalledTimes(1);
+ }finally{vi.useRealTimers();}
 });

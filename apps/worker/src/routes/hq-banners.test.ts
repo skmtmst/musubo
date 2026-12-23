@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import type { AuthenticatedStaff } from '../middleware/auth.js';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { STAGING_BANNER_GENERATION_CRON } from '../services/scheduled-job-isolation.js';
+import { QA_STAGING_DATABASE } from '../services/staging-qa-safety.js';
+import { BannerGenerationWorkflow } from '../services/banner-generation-workflow.js';
+import type { WorkflowStep } from 'cloudflare:workers';
+import type { BannerGenerationRequest } from '../worker-bindings.js';
 
 const openai = vi.hoisted(() => ({ generate: vi.fn() }));
 vi.mock('../services/openai-images.js', async (importOriginal) => {
@@ -33,6 +38,7 @@ function fakeBucket() {
         if (!hit) return null;
         return { arrayBuffer: async () => hit.bytes.buffer.slice(hit.bytes.byteOffset, hit.bytes.byteOffset + hit.bytes.byteLength) };
       }),
+      head: vi.fn(async (key:string) => store.has(key) ? {key,size:store.get(key)!.bytes.length} : null),
       delete: vi.fn(async (key: string) => { store.delete(key); }),
     } as unknown as R2Bucket,
   };
@@ -73,17 +79,18 @@ async function call(
   method: string,
   path: string,
   body?: unknown,
-  opts: { staff?: AuthenticatedStaff; env?: Partial<Env['Bindings']> } = {},
+  opts: { staff?: AuthenticatedStaff; env?: Partial<Env['Bindings']>; headers?: Record<string, string> } = {},
 ) {
-  return app(opts.staff ?? hqAdmin()).request(path, {
+  const scopedPath=path+((method==='POST'&&(/\/generations$/.test(path)||/\/run$/.test(path)))?'?account_id=account-1':'');
+  return app(opts.staff ?? hqAdmin()).request(scopedPath, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...opts.headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   }, env(opts.env));
 }
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3]);
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR1sAAAAASUVORK5CYII='), value => value.charCodeAt(0));
 const toB64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 async function createProject(name = '春のキャンペーン') {
@@ -96,9 +103,20 @@ const GENERATE_BODY = {
   presetKey: 'line_rich_message',
   count: 2,
   textLines: ['春の感謝祭', '今すぐチェック'],
+  baseColor: '#FFFFFF',
   mainColor: '#FF6600',
+  accentColor: '#FFD400',
   personOption: 'without',
 };
+
+function fakeWorkflowStep(): WorkflowStep {
+  return {
+    do: vi.fn().mockImplementation((_name: string, _options: unknown, run: () => Promise<boolean>) => run()),
+    sleep: vi.fn(),
+    sleepUntil: vi.fn(),
+    waitForEvent: vi.fn(),
+  };
+}
 
 beforeEach(() => {
   testDb = createTestD1();
@@ -121,6 +139,8 @@ beforeEach(() => {
      VALUES ('account-other', 'channel-x', 'よその店舗', '', '', 1, 'tenant-2')`,
   ).run();
 });
+
+beforeEach(()=>{testDb.raw.exec("INSERT INTO account_ai_features(account_id,feature,enabled,consent_by,consent_at,disclosure_version) VALUES('account-1','banner',1,'staff-1','2026-10-16','2026-10-16')");});
 
 describe('権限', () => {
   it('担当者（staff）は統括のバナー生成に入れない', async () => {
@@ -202,12 +222,12 @@ describe('生成', () => {
 
     res = await call('POST', `/api/hq/banners/generations/${generation.id}/run`);
     expect(res.status).toBe(200);
-    let run = (await res.json<{ data: { generation: { status: string; doneCount: number }; image: { id: string; sequence: number; media: { url: string; width: number } } | null; finished: boolean } }>()).data;
+    let run = (await res.json<{ data: { generation: { status: string; doneCount: number }; image: { id: string; sequence: number; media: { id: string; url: string; width: number } } | null; finished: boolean } }>()).data;
     expect(run.finished).toBe(false);
     expect(run.generation).toMatchObject({ status: 'running', doneCount: 1 });
     expect(run.image?.sequence).toBe(1);
     expect(run.image?.media.width).toBe(1024);
-    expect(run.image?.media.url).toMatch(/^https:\/\/api\.example\.com\/images\/banner\/.+\.jpg$/);
+    expect(run.image?.media.url).toBe(`https://api.example.com/api/hq/media/hqm-${run.image?.media.id}/content`);
 
     // 呼び出しに渡した条件が保存したプロンプトと同じ
     const sent = openai.generate.mock.calls[0][0] as { prompt: string; size: string; quality: string };
@@ -229,14 +249,14 @@ describe('生成', () => {
     // 統括のメディアとして保存されている（店舗には属さない）
     const media = testDb.raw.prepare('SELECT line_account_id, kind, mime_type, r2_key FROM media').all() as Array<{ line_account_id: string | null; kind: string; r2_key: string }>;
     expect(media).toHaveLength(2);
-    expect(media.every((m) => m.line_account_id === null && m.kind === 'image' && m.r2_key.startsWith('banner/'))).toBe(true);
+    expect(media.every((m) => m.line_account_id === null && m.kind === 'image' && m.r2_key.startsWith('private/hq-media/'))).toBe(true);
     expect(r2.store.size).toBe(2);
 
     // 利用量は 2枚（品質は数えない）
     res = await call('GET', '/api/hq/banners/usage');
-    const usage = (await res.json<{ data: { month: { used: number; limit: number }; today: { used: number; limit: number }; paused: boolean } }>()).data;
-    expect(usage.month).toMatchObject({ used: 2, limit: 150 });
-    expect(usage.today).toMatchObject({ used: 2, limit: 30 });
+    const usage = (await res.json<{ data: { month: { used: number; limit: number }; today: { used: number; limit?: number }; paused: boolean } }>()).data;
+    expect(usage.month).toMatchObject({ used: 2, limit: 150, basis: 'exempt', accountCount: null });
+    expect(usage.today).toEqual({ used: 2 });
     expect(usage.paused).toBe(false);
 
     // プロジェクト詳細に画像と生成条件が並ぶ
@@ -290,14 +310,12 @@ describe('生成', () => {
     expect((await res.json<{ error: string }>()).error).toContain('今月の生成上限');
   });
 
-  it('1日の上限（月の1/5）も見る', async () => {
+  it('1日の上限は無く、月の上限の内なら1日で作れる', async () => {
     const project = await createProject();
-    // 月 10枚 → 1日 2枚。3枚は断る
-    const res = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, { ...GENERATE_BODY, count: 3 }, {
-      env: { BANNER_MONTHLY_IMAGES: '10' },
+    const res = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, { ...GENERATE_BODY, count: 4 }, {
+      env: { BANNER_MONTHLY_IMAGES: '4' },
     });
-    expect(res.status).toBe(409);
-    expect((await res.json<{ error: string }>()).error).toContain('今日の生成上限');
+    expect(res.status).toBe(201);
   });
 
   it('短時間に失敗が3回続いたら自動で一時停止する', async () => {
@@ -326,20 +344,20 @@ describe('生成', () => {
 
   it('用途は LINE と SNS の規格を網羅している', async () => {
     const res = await call('GET', '/api/hq/banners/presets');
-    const data = (await res.json<{ data: { presets: Array<{ key: string; group: string; targetWidth: number; targetHeight: number }>; maxCount: number; usage: { month: { limit: number }; today: { limit: number } } } }>()).data;
+    const data = (await res.json<{ data: { presets: Array<{ key: string; group: string; targetWidth: number; targetHeight: number }>; maxCount: number; usage: { month: { limit: number }; today: { used: number; limit?: number } } } }>()).data;
     const keys = data.presets.map((p) => p.key);
     expect(keys).toEqual(expect.arrayContaining(['line_rich_message', 'line_rich_menu_large', 'line_rich_menu_small', 'line_card', 'sns_instagram_feed', 'sns_story', 'sns_ogp', 'sns_youtube_thumbnail']));
     expect(data.presets.find((p) => p.key === 'line_rich_menu_large')).toMatchObject({ group: 'line', targetWidth: 2500, targetHeight: 1686 });
     expect(data.maxCount).toBe(4);
     expect(data.usage.month.limit).toBe(150);
-    expect(data.usage.today.limit).toBe(30);
+    expect(data.usage.today).toEqual({ used: 0 });
   });
 
-  it('無料トライアル中は月 20枚、期限が過ぎたら課金プランの案内つきで断る', async () => {
+  it('無料トライアル中はアカウント数に関係なく月 10枚、期限が過ぎたら課金プランの案内つきで断る', async () => {
     testDb.raw.prepare("UPDATE tenants SET plan_status = 'trialing', trial_ends_at = '2999-01-01T00:00:00.000' WHERE id = ?").run(DEFAULT_TENANT_ID);
     let res = await call('GET', '/api/hq/banners/usage');
     let usage = (await res.json<{ data: { month: { limit: number }; blocked: boolean; planState: string } }>()).data;
-    expect(usage.month.limit).toBe(20);
+    expect(usage.month.limit).toBe(10);
     expect(usage.blocked).toBe(false);
     expect(usage.planState).toBe('trialing');
 
@@ -354,10 +372,47 @@ describe('生成', () => {
     expect((await res.json<{ error: string }>()).error).toContain('無料トライアルが終了');
   });
 
-  it('契約中はプランの枚数が上限になる', async () => {
+  it('契約中はLINEアカウント1個につき 30枚で、増減はすぐ上限に出る', async () => {
     testDb.raw.prepare("UPDATE tenants SET plan_status = 'active', plan_key = 'pro' WHERE id = ?").run(DEFAULT_TENANT_ID);
+    const month = async () => (await (await call('GET', '/api/hq/banners/usage'))
+      .json<{ data: { month: { limit: number; basis: string; accountCount: number | null } } }>()).data.month;
+    const counted = (testDb.raw.prepare(
+      'SELECT COUNT(*) AS n FROM line_accounts WHERE COALESCE(tenant_id, ?) = ? AND is_active = 1 AND archived_at IS NULL',
+    ).get(DEFAULT_TENANT_ID, DEFAULT_TENANT_ID) as { n: number }).n;
+    expect(counted).toBeGreaterThanOrEqual(2);
+    expect(await month()).toEqual(expect.objectContaining({ limit: counted * 30, basis: 'accounts', accountCount: counted }));
+
+    testDb.raw.prepare(
+      `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
+       VALUES ('account-3', 'channel-3', '店舗3', '', '', 1, ?)`,
+    ).run(DEFAULT_TENANT_ID);
+    expect(await month()).toEqual(expect.objectContaining({ limit: (counted + 1) * 30, accountCount: counted + 1 }));
+
+    testDb.raw.prepare("UPDATE line_accounts SET is_active = 0 WHERE id = 'account-3'").run();
+    testDb.raw.prepare("UPDATE line_accounts SET archived_at = '2026-12-01T00:00:00+09:00' WHERE id = 'account-2'").run();
+    expect(await month()).toEqual(expect.objectContaining({ limit: (counted - 1) * 30, accountCount: counted - 1 }));
+  });
+
+  it('契約中の上限ちょうどまでは受け付け、超える分は断る', async () => {
+    testDb.raw.prepare("UPDATE tenants SET plan_status = 'active', plan_key = 'light' WHERE id = ?").run(DEFAULT_TENANT_ID);
+    testDb.raw.prepare("UPDATE line_accounts SET is_active = 0 WHERE COALESCE(tenant_id, ?) = ? AND id <> 'account-1'").run(DEFAULT_TENANT_ID, DEFAULT_TENANT_ID);
+    testDb.raw.prepare(
+      "INSERT INTO banner_usage_ledger (id, tenant_id, units, reason) VALUES ('seed-usage', ?, 27, 'generate')",
+    ).run(DEFAULT_TENANT_ID);
+    const project = await createProject();
+    let res = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, { ...GENERATE_BODY, count: 4 });
+    expect(res.status).toBe(409);
+    expect((await res.json<{ error: string }>()).error).toContain('今月の生成上限（30枚）');
+    res = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, { ...GENERATE_BODY, count: 3 });
+    expect(res.status).toBe(201);
+  });
+
+  it('アカウントが1個も無い契約中の統括は1個として数える', async () => {
+    testDb.raw.prepare("UPDATE tenants SET plan_status = 'active', plan_key = 'light' WHERE id = ?").run(DEFAULT_TENANT_ID);
+    testDb.raw.prepare('UPDATE line_accounts SET is_active = 0 WHERE COALESCE(tenant_id, ?) = ?').run(DEFAULT_TENANT_ID, DEFAULT_TENANT_ID);
     const res = await call('GET', '/api/hq/banners/usage');
-    expect((await res.json<{ data: { month: { limit: number } } }>()).data.month.limit).toBe(500);
+    expect((await res.json<{ data: { month: { limit: number; accountCount: number } } }>()).data.month)
+      .toEqual(expect.objectContaining({ limit: 30, accountCount: 1 }));
   });
 
   it('アーカイブ済みのプロジェクトでは生成できない', async () => {
@@ -415,6 +470,45 @@ describe('画像ライブラリと店舗への受け渡し', () => {
 
     res = await call('GET', '/api/hq/banners/images?preset=line_rich_menu_large');
     expect((await res.json<{ data: unknown[] }>()).data).toHaveLength(0);
+  });
+
+  it('配布状態の絞り込みをページ切り前にかけ、同じ画像は1件で返す', async () => {
+    const { image } = await generatedImage();
+    expect((await call('GET', '/api/hq/banners/images?delivered=1')).status).toBe(200);
+    expect((await (await call('GET', '/api/hq/banners/images?delivered=1')).json<{ data: unknown[] }>()).data).toHaveLength(0);
+    expect((await (await call('GET', '/api/hq/banners/images?delivered=0')).json<{ data: unknown[] }>()).data).toHaveLength(1);
+    await call('POST', `/api/hq/banners/images/${image.id}/deliver`, { lineAccountIds: ['account-1', 'account-2'] });
+    expect((await (await call('GET', '/api/hq/banners/images?delivered=1&limit=1')).json<{ data: { id: string }[] }>()).data.map(x => x.id)).toEqual([image.id]);
+    expect((await (await call('GET', '/api/hq/banners/images?delivered=0')).json<{ data: unknown[] }>()).data).toHaveLength(0);
+    expect((await call('GET', '/api/hq/banners/images?delivered=yes')).status).toBe(400);
+  });
+
+  it('全件を検索し、同時刻の画像を漏らさず次ページへ進み、分類の総数を返す', async () => {
+    const { project, image } = await generatedImage();
+    for (let i = 0; i < 3; i++) {
+      expect((await call('POST', `/api/hq/banners/projects/${project.id}/uploads`, {
+        filename: `extra-${i}.png`, data: `data:image/png;base64,${toB64(PNG)}`,
+      })).status).toBe(201);
+    }
+    testDb.raw.prepare("UPDATE banner_images SET created_at='2026-10-04T10:00:00Z'").run();
+    await call('PATCH', `/api/hq/banners/images/${image.id}`, { isFavorite: true });
+    const ids: string[] = [];
+    let before: string | null = null;
+    for (let i = 0; i < 5; i++) {
+      const response = await call('GET', `/api/hq/banners/images?limit=1&withCounts=1${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+      expect(response.status).toBe(200);
+      const page = await response.json<{ data: {id:string}[]; nextBefore:string|null; counts: { all: number; favorite: number } }>();
+      expect(page.counts).toMatchObject({ all: 4, favorite: 1 });
+      ids.push(...page.data.map(x => x.id)); before = page.nextBefore;
+      if (!before) break;
+    }
+    expect(ids).toHaveLength(4); expect(new Set(ids).size).toBe(4);
+    const byProject = await call('GET', `/api/hq/banners/images?q=${encodeURIComponent('春のキャンペーン')}&withCounts=1&limit=1`);
+    expect(await byProject.json()).toMatchObject({ counts: { all: 4 } });
+    const shaped = await call('GET', '/api/hq/banners/images?shape=square');
+    expect((await shaped.json<{data:{id:string}[]}>()).data.map(x => x.id)).toEqual([image.id]);
+    expect((await call('GET', '/api/hq/banners/images?shape=bad')).status).toBe(400);
+    expect((await call('GET', '/api/hq/banners/images?before=%7Bbad')).status).toBe(400);
   });
 
   it('形式の合わないファイルは取り込まない', async () => {
@@ -605,9 +699,8 @@ describe('参照画像つき生成（35-2）', () => {
       referenceMode: 'edit',
     });
     expect(res.status).toBe(201);
-    const generation = (await res.json<{ data: { id: string; referenceImageId: string; referenceMode: string; finalPrompt: string } }>()).data;
-    expect(generation.referenceImageId).toBe(base.id);
-    expect(generation.referenceMode).toBe('edit');
+    const generation = (await res.json<{ data: { id: string; references: { imageId: string; mode: string }[]; finalPrompt: string } }>()).data;
+    expect(generation.references).toEqual([{ imageId: base.id, mode: 'edit' }]);
     expect(generation.finalPrompt).toContain('土台にして描き直して');
     expect(generation.finalPrompt).toContain('追加の指示: 文字を「秋の感謝祭」に変えて');
 
@@ -617,10 +710,11 @@ describe('参照画像つき生成（35-2）', () => {
     const run = (await res.json<{ data: { image: { id: string; source: string } } }>()).data;
     expect(run.image.source).toBe('edited');
 
-    const sent = openai.generate.mock.calls[0][0] as { referenceImage?: { bytes: Uint8Array; mimeType: string; filename: string } };
-    expect(sent.referenceImage?.mimeType).toBe('image/png');
-    expect(sent.referenceImage?.filename).toBe('chirashi.png');
-    expect(sent.referenceImage?.bytes).toEqual(PNG);
+    const sent = openai.generate.mock.calls[0][0] as { referenceImages?: { bytes: Uint8Array; mimeType: string; filename: string }[] };
+    expect(sent.referenceImages?.length).toBe(1);
+    expect(sent.referenceImages?.[0].mimeType).toBe('image/png');
+    expect(sent.referenceImages?.[0].filename).toBe('chirashi.png');
+    expect(sent.referenceImages?.[0].bytes).toEqual(PNG);
 
     const row = testDb.raw.prepare('SELECT parent_image_id, source FROM banner_images WHERE id = ?').get(run.image.id) as { parent_image_id: string; source: string };
     expect(row.parent_image_id).toBe(base.id);
@@ -671,4 +765,257 @@ describe('参照画像つき生成（35-2）', () => {
     expect((await res.json<{ error: string }>()).error).toContain('参照画像が見つかりません');
     expect(openai.generate).not.toHaveBeenCalled();
   });
+});
+
+
+describe('WEB205 idempotent generation creation', () => {
+  it('simultaneous retries create one record, replay despite mutable limits, and reject changed choices', async () => {
+    const project = await createProject();
+    const path = `/api/hq/banners/projects/${project.id}/generations`;
+    const headers = { 'Idempotency-Key': 'same-operation' };
+    const responses = await Promise.all([call('POST',path,GENERATE_BODY,{headers}), call('POST',path,GENERATE_BODY,{headers})]);
+    expect(responses.map(r=>r.status)).toEqual([201,201]);
+    const ids = await Promise.all(responses.map(async r=>(await r.json() as { data: { id: string } }).data.id));
+    expect(ids[0]).toBe(ids[1]);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM banner_generations').get()).toEqual({ n: 1 });
+    const replay = await call('POST',path,GENERATE_BODY,{headers,env:{ OPENAI_API_KEY: undefined }});
+    expect(replay.status).toBe(201);
+    expect((await replay.json() as { data: { id: string } }).data.id).toBe(ids[0]);
+    expect((await call('POST',path,{...GENERATE_BODY,count:1},{headers})).status).toBe(409);
+    expect((await call('POST',path,GENERATE_BODY,{headers,staff:hqAdmin({tenantId:'tenant-2'})})).status).toBe(404);
+    const other = await createProject('別の試み');
+    expect((await call('POST',`/api/hq/banners/projects/${other.id}/generations`,GENERATE_BODY,{headers})).status).toBe(201);
+    expect(openai.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe('WEB206 server-owned continuation',()=>{
+  it('starts the saved request immediately and completes every image without a cron tick', async () => {
+    const project = await createProject();
+    const recordsAtDispatch: unknown[] = [];
+    const create = vi.fn(async (options?: WorkflowInstanceCreateOptions<BannerGenerationRequest>) => {
+      recordsAtDispatch.push(testDb.raw.prepare('SELECT status FROM banner_generations WHERE id = ?').get(options?.id ?? ''));
+      return { id: options?.id } as WorkflowInstance;
+    });
+    const staging = env({
+      DEPLOY_ENV: 'staging',
+      WORKER_NAME: 'nen-line-stg',
+      WORKER_PUBLIC_URL: 'https://stg-api.musubo.jp',
+      D1_DATABASE_ID: QA_STAGING_DATABASE,
+      BANNER_GENERATION_WORKFLOW: { create, get: vi.fn(), createBatch: vi.fn() },
+    });
+    const path = `/api/hq/banners/projects/${project.id}/generations`;
+    const options = { env: staging, headers: { 'Idempotency-Key': 'start-once' } };
+    const response = await call('POST', path, GENERATE_BODY, options);
+    expect(response.status).toBe(201);
+    const { data: generation } = await response.json<{ data: { id: string } }>();
+    expect((await call('POST', path, GENERATE_BODY, options)).status).toBe(201);
+    expect(create).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledWith({ id: generation.id, params: { generationId: generation.id, tenantId: DEFAULT_TENANT_ID } });
+    expect(recordsAtDispatch).toEqual([{ status: 'queued' }]);
+
+    openai.generate.mockResolvedValue({ bytes: JPEG, mimeType: 'image/jpeg' });
+    const workflow = new BannerGenerationWorkflow({} as ExecutionContext, staging);
+    const step = fakeWorkflowStep();
+    const event = {
+      payload: { generationId: generation.id, tenantId: DEFAULT_TENANT_ID },
+      instanceId: generation.id,
+      timestamp: new Date(),
+    };
+    const paused = new BannerGenerationWorkflow({} as ExecutionContext, { ...staging, STAGING_QA_OUTBOUND_DISABLED: 'true' });
+    await expect(paused.run(event, step)).rejects.toThrow('banner_generation_outbound_paused');
+    expect(openai.generate).not.toHaveBeenCalled();
+    await workflow.run(event, step);
+    await workflow.run(event, step);
+
+    expect(openai.generate).toHaveBeenCalledTimes(GENERATE_BODY.count);
+    expect(testDb.raw.prepare('SELECT status, done_count FROM banner_generations WHERE id = ?').get(generation.id))
+      .toEqual({ status: 'done', done_count: GENERATE_BODY.count });
+  });
+
+  it('keeps the request for cron recovery if the immediate workflow cannot be started', async () => {
+    const { processDueBannerGenerations } = await import('../services/banner-jobs.js');
+    const project = await createProject();
+    const create = vi.fn().mockRejectedValue(new Error('workflow unavailable'));
+    const response = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, {
+      ...GENERATE_BODY, count: 1,
+    }, { env: { BANNER_GENERATION_WORKFLOW: { create, get: vi.fn(), createBatch: vi.fn() } } });
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledOnce();
+    expect(openai.generate).not.toHaveBeenCalled();
+
+    openai.generate.mockResolvedValue({ bytes: JPEG, mimeType: 'image/jpeg' });
+    await processDueBannerGenerations(env());
+    expect(openai.generate).toHaveBeenCalledOnce();
+    expect(testDb.raw.prepare('SELECT status, done_count FROM banner_generations').get())
+      .toEqual({ status: 'done', done_count: 1 });
+  });
+
+  it('starts only newly accepted staging jobs from the dedicated cron', async () => {
+    const { scheduled } = await import('../cron/scheduled.js');
+    const project = await createProject();
+    const path = `/api/hq/banners/projects/${project.id}/generations`;
+    const body = { ...GENERATE_BODY, count: 1 };
+    const legacyKey = { 'Idempotency-Key': 'before-staging-cron' };
+    const staging = env({
+      DEPLOY_ENV: 'staging',
+      WORKER_NAME: 'nen-line-stg',
+      WORKER_PUBLIC_URL: 'https://stg-api.musubo.jp',
+      D1_DATABASE_ID: QA_STAGING_DATABASE,
+    });
+    const legacyResponse = await call('POST', path, body, { headers: legacyKey });
+    const replayResponse = await call('POST', path, body, { headers: legacyKey, env: staging });
+    const blockedResponse = await call('POST', path, body, { env: { ...staging, STAGING_QA_OUTBOUND_DISABLED: 'true' } });
+    const freshResponse = await call('POST', path, body, { env: staging });
+    expect([legacyResponse.status, replayResponse.status, blockedResponse.status, freshResponse.status])
+      .toEqual([201, 201, 503, 201]);
+    const legacy = (await legacyResponse.json<{ data: { id: string } }>()).data;
+    const replay = (await replayResponse.json<{ data: { id: string } }>()).data;
+    const fresh = (await freshResponse.json<{ data: { id: string } }>()).data;
+    expect(replay.id).toBe(legacy.id);
+    expect(openai.generate).not.toHaveBeenCalled();
+    openai.generate.mockResolvedValue({ bytes: JPEG, mimeType: 'image/jpeg' });
+
+    const workflow = new BannerGenerationWorkflow({} as ExecutionContext, staging);
+    const step = fakeWorkflowStep();
+    await workflow.run({
+      payload: { generationId: legacy.id, tenantId: DEFAULT_TENANT_ID },
+      instanceId: legacy.id,
+      timestamp: new Date(),
+    }, step);
+    expect(openai.generate).not.toHaveBeenCalled();
+
+    const tick = () => scheduled({ cron: STAGING_BANNER_GENERATION_CRON, scheduledTime: Date.now() } as ScheduledEvent,
+      staging, {} as ExecutionContext);
+    await tick();
+    await tick();
+
+    expect(openai.generate).toHaveBeenCalledOnce();
+    const progress = testDb.raw.prepare('SELECT status, done_count FROM banner_generations WHERE id = ?');
+    expect(progress.get(fresh.id)).toEqual({ status: 'done', done_count: 1 });
+    expect(progress.get(legacy.id)).toEqual({ status: 'queued', done_count: 0 });
+  });
+
+ it('finishes every image from the existing cron without any browser run requests',async()=>{
+  const {processDueBannerGenerations}=await import('../services/banner-jobs.js');
+  const project=await createProject();const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,{...GENERATE_BODY,count:3,cropPosition:'top'});
+  const g=(await created.json<{data:{id:string}}>()).data;openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
+  for(let n=0;n<4;n++)await processDueBannerGenerations(env());
+  expect(openai.generate).toHaveBeenCalledTimes(3);
+  expect(testDb.raw.prepare('SELECT status,done_count,failed_count,crop_gravity FROM banner_generations WHERE id=?').get(g.id))
+   .toEqual({status:'done',done_count:3,failed_count:0,crop_gravity:'top'});
+  expect(testDb.raw.prepare('SELECT count(*) AS n FROM banner_usage_ledger').get()).toEqual({n:3});
+ });
+ it('recovers the saved raw image after the database save fails, without a second paid generation',async()=>{
+  const {processBannerGeneration,processDueBannerGenerations}=await import('../services/banner-jobs.js');
+  const project=await createProject();const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,{...GENERATE_BODY,count:1});
+  const g=(await created.json<{data:{id:string}}>()).data;openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
+  testDb.raw.exec("CREATE TRIGGER break_save BEFORE INSERT ON banner_images BEGIN SELECT RAISE(ABORT,'database interrupted');END");
+  await expect(processBannerGeneration(env(),g.id,DEFAULT_TENANT_ID)).rejects.toThrow();expect(openai.generate).toHaveBeenCalledOnce();
+  expect(testDb.raw.prepare('SELECT count(*) AS n FROM banner_usage_ledger').get()).toEqual({n:1});
+  testDb.raw.exec("DROP TRIGGER break_save;UPDATE workflow_steps SET next_attempt_at=0 WHERE status='failed'");
+  await processDueBannerGenerations(env());expect(openai.generate).toHaveBeenCalledOnce();
+  expect(testDb.raw.prepare('SELECT status,done_count FROM banner_generations').get()).toEqual({status:'done',done_count:1});
+  expect(testDb.raw.prepare('SELECT count(*) AS n FROM banner_usage_ledger').get()).toEqual({n:1});
+ });
+ it('keeps a stop request made during generation and never starts the next image',async()=>{
+  const {processBannerGeneration,processDueBannerGenerations}=await import('../services/banner-jobs.js');
+  const project=await createProject();const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,GENERATE_BODY);
+  const g=(await created.json<{data:{id:string}}>()).data;let entered!:()=>void,release!:()=>void;
+  const started=new Promise<void>(resolve=>entered=resolve),wait=new Promise<void>(resolve=>release=resolve);
+  openai.generate.mockImplementation(async()=>{entered();await wait;return {bytes:JPEG,mimeType:'image/jpeg'}});
+  const running=processBannerGeneration(env(),g.id,DEFAULT_TENANT_ID);await started;
+  await processDueBannerGenerations(env());expect(openai.generate).toHaveBeenCalledOnce();
+  expect((await call('POST',`/api/hq/banners/generations/${g.id}/cancel`)).status).toBe(200);release();await running;
+  await processDueBannerGenerations(env());expect(openai.generate).toHaveBeenCalledOnce();
+  expect(testDb.raw.prepare('SELECT status,stop_requested_at FROM banner_generations').get()).toMatchObject({status:'canceled',stop_requested_at:expect.any(String)});
+ });
+});
+
+
+describe('登録画像の検査状態をコピー先へ持ち越す', () => {
+  async function quarantinedImage() {
+    const project = await createProject();
+    const uploaded = await call('POST', `/api/hq/banners/projects/${project.id}/uploads`, { filename: 'reference.png', data: `data:image/png;base64,${toB64(PNG)}` });
+    expect(uploaded.status).toBe(201);
+    const image = (await uploaded.json<{ data: { id: string } }>()).data;
+    const row = testDb.raw.prepare('SELECT media_id FROM banner_images WHERE id=?').get(image.id) as { media_id: string };
+    testDb.raw.prepare(`INSERT INTO media_file_scans(id,subject_kind,subject_id,media_id,filename,mime_type,size_bytes,status) VALUES ('source-scan','media',?,?,'reference.png','image/png',?,'quarantined')`).run(row.media_id, row.media_id, PNG.length);
+    return { project, image };
+  }
+  it('しまった画像を店舗へ複製せず、確認済みになれば従来どおり渡す', async () => {
+    const { image } = await quarantinedImage();
+    const before = r2.store.size;
+    expect((await call('POST', `/api/hq/banners/images/${image.id}/deliver`, { lineAccountIds: ['account-1'] })).status).toBe(409);
+    expect(r2.store.size).toBe(before);
+    expect(testDb.raw.prepare('SELECT count(*) AS n FROM banner_image_deliveries').get()).toEqual({ n: 0 });
+    testDb.raw.prepare("UPDATE media_file_scans SET status='clean' WHERE id='source-scan'").run();
+    expect((await call('POST', `/api/hq/banners/images/${image.id}/deliver`, { lineAccountIds: ['account-1'] })).status).toBe(200);
+    expect(r2.store.size).toBe(before + 1);
+  });
+  it('しまった画像を生成サービスへ渡さない', async () => {
+    const { project, image } = await quarantinedImage();
+    const queued = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, { ...GENERATE_BODY, count: 1, referenceImageId: image.id, referenceMode: 'edit' });
+    expect(queued.status).toBe(201);
+    const generation = (await queued.json<{ data: { id: string } }>()).data;
+    expect((await call('POST', `/api/hq/banners/generations/${generation.id}/run`)).status).toBe(400);
+    expect(openai.generate).not.toHaveBeenCalled();
+  });
+});
+
+
+it('統括の容量が満杯なら有料の画像生成を始めず409を返す', async () => {
+  const project = await createProject();
+  const created = await call('POST', `/api/hq/banners/projects/${project.id}/generations`, GENERATE_BODY);
+  expect(created.status).toBe(201);
+  const { data: generation } = await created.json<{data: {id:string}}>();
+  testDb.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,0)').run(DEFAULT_TENANT_ID);
+  const result = await call('POST', `/api/hq/banners/generations/${generation.id}/run`);
+  expect(result.status).toBe(409);
+  expect(openai.generate).not.toHaveBeenCalled();
+  expect(testDb.raw.prepare('SELECT status,error_message FROM banner_generations WHERE id=?').get(generation.id)).toMatchObject({status:'failed',error_message:expect.stringContaining('容量')});
+});
+
+it('複製したバナーを同じ店へ配っても複製側の配布記録を残す',async()=>{
+  const project=await createProject();
+  const uploaded=await call('POST',`/api/hq/banners/projects/${project.id}/uploads`,{filename:'x.png',mimeType:'image/png',data:toB64(PNG)});
+  const image=(await uploaded.json<any>()).data;
+  expect((await call('POST',`/api/hq/banners/images/${image.id}/deliver`,{lineAccountIds:['account-1']})).status).toBe(200);
+  testDb.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,?)').run(DEFAULT_TENANT_ID,PNG.length);
+  const duplicated=await call('POST',`/api/hq/banners/projects/${project.id}/duplicate`,{});expect(duplicated.status).toBe(201);
+  const copy=(await duplicated.json<any>()).data;
+  const copied=testDb.raw.prepare('SELECT id FROM banner_images WHERE project_id=?').get(copy.id) as {id:string};
+  expect((await call('POST',`/api/hq/banners/images/${copied.id}/deliver`,{lineAccountIds:['account-1']})).status).toBe(200);
+  expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM banner_image_deliveries WHERE banner_image_id=?').get(copied.id)).toEqual({n:1});
+  expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM media WHERE line_account_id=?').get('account-1')).toEqual({n:1});
+});
+
+it.each(['lease','reservation'])('画像保存時の%s失効を生成全体の失敗に読み替えない',async mode=>{
+  const {processBannerGeneration}=await import('../services/banner-jobs.js');
+  const project=await createProject();
+  const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,{...GENERATE_BODY,count:1});
+  const generation=(await created.json<{data:{id:string}}>()).data;
+  openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
+  const put=vi.mocked(r2.bucket.put).getMockImplementation()!;
+  vi.mocked(r2.bucket.put).mockImplementation(async(key,value,options)=>{
+    const result=await put(key,value,options);
+    if(key.startsWith('private/hq-media/')) {
+      if(mode==='lease')testDb.raw.prepare("UPDATE workflow_steps SET lease_owner='next-image-owner' WHERE subject_id=? AND step_key='image:1'").run(generation.id);
+      else testDb.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+    }
+    return result;
+  });
+  await expect(processBannerGeneration(env(),generation.id,DEFAULT_TENANT_ID)).rejects.toThrow();
+  const row=testDb.raw.prepare('SELECT status FROM banner_generations WHERE id=?').get(generation.id) as {status:string};
+  expect(['queued','running']).toContain(row.status);
+  expect(openai.generate).toHaveBeenCalledOnce();
+});
+it('残り容量が画像1枚の上限未満なら有料生成の前に止める',async()=>{
+  const project=await createProject();
+  const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,{...GENERATE_BODY,count:1});
+  const generation=(await created.json<{data:{id:string}}>()).data;
+  testDb.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,?)').run(DEFAULT_TENANT_ID,10*1024*1024-1);
+  openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
+  expect((await call('POST',`/api/hq/banners/generations/${generation.id}/run`)).status).toBe(409);
+  expect(openai.generate).not.toHaveBeenCalled();
 });

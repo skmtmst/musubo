@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Route-level test for POST /api/conversions/approvals/bulk:
-//   R353: 途中失敗でも処理済み・失敗の結果一覧を必ず返す（500で失わない）
-//   R354: 再試行の成功で欠けた承認通知を1回だけ送る（二重送信しない）
-// The db layer is mocked (real SQL is covered in packages/db/test).
+// 実 SQL は DB パッケージで検証する。ここでは部分失敗でも処理済み・失敗の一覧を返し、再試行で不足した承認通知だけが1回届くことを確かめる。
 const dbMocks = {
   getLineAccounts: vi.fn().mockResolvedValue([]),
   getLineAccountScopeEntries: vi.fn(async (...args: unknown[]) => dbMocks.getLineAccounts(...args)),
@@ -12,6 +9,7 @@ const dbMocks = {
     version: 1,
     data: { features: { affiliates: true } },
   }),
+  getPlatformSetting: async () => 'false', // Explicit Off fixture for route authorization.
   getStaffByApiKey: vi.fn(),
   recoverStalledBroadcasts: vi.fn(),
   recoverStuckDeliveries: vi.fn(),
@@ -19,7 +17,7 @@ const dbMocks = {
   getConversionApprovalNotifyInfo: vi.fn(),
   getConversionOfferActionPlan: vi.fn().mockResolvedValue(null),
   syncAffiliateConversionMileage: vi.fn().mockResolvedValue(undefined),
-  // R354: 通知の送信記録。直す前は存在せず、already_set では通知が欠けた。
+  // 再送が already_set でも通知を取り残さないよう、送信記録を使う。
   getApprovalNotificationState: vi.fn(),
   markApprovalNotified: vi.fn(),
 };
@@ -84,7 +82,7 @@ beforeEach(() => {
   dbMocks.markApprovalNotified.mockResolvedValue(true);
 });
 
-describe('POST /api/conversions/approvals/bulk (R353)', () => {
+describe('成果の一括承認は途中の失敗を分けて残りを処理する', () => {
   it('途中で保存に失敗しても処理済みと失敗の一覧を返す', async () => {
     dbMocks.syncAffiliateConversionMileage.mockImplementation(
       async (_db: unknown, eventId: string) => {
@@ -117,9 +115,24 @@ describe('POST /api/conversions/approvals/bulk (R353)', () => {
     expect(body.data.succeeded).toEqual(['ce-2']);
     expect(body.data.failed.map((item) => item.id)).toEqual(['ce-1']);
   });
+
+  it('当時額が未確定の成果（F-23 unbillable）は成功に入れず失敗に分ける', async () => {
+    dbMocks.decideConversionApproval.mockImplementation(async (_db: unknown, eventId: string) => {
+      if (eventId === 'ce-1') return { outcome: 'unbillable', currentStatus: 'pending' };
+      return { outcome: 'updated', currentStatus: 'approved' };
+    });
+    const res = await req('/api/conversions/approvals/bulk', bulkItems(['ce-1', 'ce-2']));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      success: boolean;
+      data: { succeeded: string[]; failed: Array<{ id: string }> };
+    };
+    expect(body.data.succeeded).toEqual(['ce-2']);
+    expect(body.data.failed.map((item) => item.id)).toEqual(['ce-1']);
+  });
 });
 
-describe('POST /api/conversions/approvals/bulk (R354)', () => {
+describe('成果の一括承認の再試行は未送信の通知だけを送る', () => {
   it('再試行（already_set）で欠けた通知を1回だけ送る', async () => {
     dbMocks.decideConversionApproval.mockResolvedValue({ outcome: 'already_set', currentStatus: 'approved' });
     const res = await req('/api/conversions/approvals/bulk', bulkItems(['ce-1']));
@@ -133,6 +146,7 @@ describe('POST /api/conversions/approvals/bulk (R354)', () => {
       'aff-1',
       '案件X',
       1000,
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
     );
     expect(dbMocks.markApprovalNotified).toHaveBeenCalledTimes(1);
   });

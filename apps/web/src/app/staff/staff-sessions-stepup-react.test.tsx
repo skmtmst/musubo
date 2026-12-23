@@ -8,11 +8,13 @@
  *   - 権限の保存が 428 STEP_UP_REQUIRED で止まったとき、本人確認の窓が立ち、
  *     6桁コード → grant 取得 → 同じ保存に grant を付けてやり直す
  */
+import '@/test-utils/staff-location-reset'
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { StaffMember } from '@line-crm/shared'
+import { ApiError } from '@/lib/api'
 
 const fixture = vi.hoisted(() => ({
   tab: 'members',
@@ -23,17 +25,18 @@ const fixture = vi.hoisted(() => ({
   staffStepUp: vi.fn(),
 }))
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => <nav aria-label="設定の中のメニュー" /> }))
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: (await import('@/test-utils/staff-navigation-mock')).staffTestRouter,
   usePathname: () => '/staff',
-  useSearchParams: () => new URLSearchParams(`tab=${fixture.tab}`),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: null }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a' }) }))
 vi.mock('@/components/layout/merged-tabs', () => ({
   default: () => <nav aria-label="ログインユーザーのタブ" />,
   useMergedTab: () => fixture.tab,
 }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
+vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(), usePageTitle: () => undefined }))
 vi.mock('@/components/staff/login-audit', () => ({ default: () => <div /> }))
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('') } }))
 
@@ -66,19 +69,9 @@ const state = {
   users: [] as ReturnType<typeof accessUser>[],
 }
 
-class MockApiError extends Error {
-  status: number
-  code: string | undefined
-  constructor(status: number, message?: string, code?: string) {
-    super(message || `API error: ${status}`)
-    this.status = status
-    this.code = code
-  }
-}
-
-vi.mock('@/lib/api', () => ({
-  ApiError: MockApiError,
-  fetchApi: vi.fn(),
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  fetchApi: vi.fn().mockResolvedValue({ success: true, data: [] }),
   api: {
     auth: {
       stepUp: (...args: unknown[]) => fixture.staffStepUp(...args),
@@ -113,7 +106,7 @@ vi.mock('@/lib/api', () => ({
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const { default: StaffPage } = await import('./page')
+const { default: StaffPage } = await import('@/test-utils/staff-test-routes')
 const { default: ToastHost, clearToastsForTest } = await import('@/components/shared/toast')
 
 const locationAssign = vi.fn()
@@ -121,8 +114,9 @@ const locationAssign = vi.fn()
 async function mount() {
   // 保存の知らせは Toast（右下・4秒）で出す。置き場所も一緒に描く。
   await act(async () => { render(<><StaffPage /><ToastHost /></>) })
-  await waitFor(() => expect(screen.getByText('対象の人')).toBeTruthy())
-  await waitFor(() => expect(screen.getByText('ログイン中の端末')).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('button', { name: '対象の人の中身を見る' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByText('ログイン中の端末を確認')).toBeTruthy())
+  fireEvent.click(screen.getByText('ログイン中の端末を確認'))
 }
 
 beforeEach(() => {
@@ -135,13 +129,10 @@ beforeEach(() => {
   state.members = [member({})]
   state.users = [accessUser({})]
   locationAssign.mockReset()
-  Object.defineProperty(window, 'location', {
-    configurable: true,
-    value: { ...window.location, assign: locationAssign },
-  })
+  vi.spyOn(window.location, 'assign').mockImplementation(locationAssign)
   clearToastsForTest()
 })
-afterEach(() => { cleanup() })
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('ログイン中の端末 (N-427)', () => {
   it('自分のセッションが並び、今の端末に印が付く', async () => {
@@ -157,7 +148,7 @@ describe('ログイン中の端末 (N-427)', () => {
     // 2件目が他端末
     await act(async () => { fireEvent.click(buttons[1]) })
     expect(fixture.sessionsRevoke).toHaveBeenCalledWith('hash-phone', { confirmCurrent: false })
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('ログインを終了しました'))
+    await waitFor(() => expect(screen.getByRole('status', { name: '知らせ' }).textContent).toContain('ログインを終了しました'))
   })
 
   it('今の端末は確認を挟み、確定するとログイン画面へ戻る', async () => {
@@ -179,30 +170,31 @@ describe('ログイン中の端末 (N-427)', () => {
     await screen.findByText('この端末以外のログインをすべて終了しますか？')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'すべて終了する' })) })
     expect(fixture.sessionsRevokeOthers).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1 件のログインを終了しました'))
+    await waitFor(() => expect(screen.getByRole('status', { name: '知らせ' }).textContent).toContain('1 件のログインを終了しました'))
   })
 })
 
 describe('権限変更の直前再認証 (N-427)', () => {
   async function openEditModal() {
     await mount()
-    // ★V7: 変更するは行に直接出す（「…」メニューはやめた）。
+    // : 変更するは行の「…」から開く。
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '変更する' }))
+      fireEvent.click(screen.getByRole('button', { name: /の操作$/ }))
     })
-    await screen.findByText('見せる範囲を決める')
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '役割を変更する' })) })
+    await screen.findByText('ログインユーザーを編集する')
   }
 
   it('保存が 428 で止まったら本人確認の窓が立ち、grant を付けて保存し直す', async () => {
     fixture.staffUpdate
-      .mockRejectedValueOnce(new MockApiError(428, '権限の変更には二段階認証による再認証が必要です', 'STEP_UP_REQUIRED'))
+      .mockRejectedValueOnce(new ApiError(428, '権限の変更には二段階認証による再認証が必要です', 'STEP_UP_REQUIRED'))
       .mockResolvedValueOnce({ success: true, data: member({ role: 'admin' }) })
     fixture.staffStepUp.mockResolvedValue({ success: true, data: { token: 'grant-token-1', purpose: 'staff.permissions.change', expiresAt: '2026-09-08T01:05:00.000Z' } })
 
     await openEditModal()
     // 役割を「管理者」へ変えて保存
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '管理者' })) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /変更を保存/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })
 
     // 1回目は grant 無しで止められ、本人確認の窓が立つ
     await screen.findByText('認証アプリで本人確認')
@@ -210,9 +202,9 @@ describe('権限変更の直前再認証 (N-427)', () => {
     expect(fixture.staffUpdate.mock.calls[0][2]).toBeUndefined()
 
     // 6桁コードを入れると grant を取り、同じ保存へ token を付けてやり直す
-    // 認証コード入力（★V7 xHzFK）の1マス目へまとめて入れると、6マスへ振り分けられる。
-    fireEvent.change(screen.getByLabelText('1桁目'), { target: { value: '123456' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '本人確認して実行' })) })
+    // 認証コード入力（★管理画面 xHzFK）の1マス目へまとめて入れると、6マスへ振り分けられる。
+    // 6桁目が入った瞬間に送られる（動きの点検・6。「本人確認して実行」を押さなくてよい）。
+    await act(async () => { fireEvent.change(screen.getByLabelText('1桁目'), { target: { value: '123456' } }) })
 
     expect(fixture.staffStepUp).toHaveBeenCalledWith({ method: 'totp', value: '123456', purpose: 'staff.permissions.change' })
     await waitFor(() => expect(fixture.staffUpdate).toHaveBeenCalledTimes(2))
@@ -224,9 +216,12 @@ describe('権限変更の直前再認証 (N-427)', () => {
     fixture.staffUpdate.mockResolvedValue({ success: true, data: member({}) })
     await openEditModal()
     fireEvent.change(screen.getByDisplayValue('member@example.test'), { target: { value: 'new@example.test' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /変更を保存/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })
     await waitFor(() => expect(fixture.staffUpdate).toHaveBeenCalledTimes(1))
     expect(fixture.staffStepUp).not.toHaveBeenCalled()
     expect(screen.queryByText('認証アプリで本人確認')).toBeNull()
   })
 })
+
+// Self-security loading is covered separately; retain this suite’s original operation assertions.
+vi.mock('@/v8/settings/staff/self-mfa', () => ({ default: () => null }))

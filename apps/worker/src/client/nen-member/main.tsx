@@ -1,5 +1,11 @@
+import { formatYen } from '@line-crm/shared';
+import { LiffApiError } from '../../../../liff/src/lib/api-error.js';
+import { jstCalendar, jstDate } from '@line-crm/shared';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import LoadErrorView from '../../../../liff/src/components/LoadErrorView.js';
+import LoadingView from '../../../../liff/src/components/LoadingView.js';
+import '../../../../liff/src/embedded.css';
 import './styles.css';
 
 type Ctx = { liffId: string; lineUserId: string; idToken: string };
@@ -15,7 +21,7 @@ type CommerceOrder = { id?: string; number?: string; date?: string; orderDate?: 
 type SubscriptionContract = { id?: string; contract_number?: string; status?: string; nextShippingDate?: string | null; next_shipping_date?: string | null; cycle?: string | null; items?: OrderItem[]; manageUrl?: string | null; manage_url?: string | null; mypage_subscription_url?: string | null };
 type MemberPhoto = {
   id: string;
-  imageUrl: string;
+  imageUrl: string | null;
   caption: string;
   status: string;
   awardedPoints: number;
@@ -25,6 +31,8 @@ type MemberPhoto = {
   createdAt?: string;
 };
 type Membership = {
+  rankConfigured?: boolean;
+  rankPositionKnown?: boolean;
   rankKey: string | null; rankName: string; mileRatePercent: number | null;
   annualMilesYen: number; lifetimeMilesYen: number; mileBalance: number; validUntil: string | null;
   next: { name: string; thresholdYen: number; remainingYen: number } | null;
@@ -32,7 +40,7 @@ type Membership = {
   milestones: Array<{ thresholdYen: number; title: string; reached: boolean }>;
   nextMilestone: { thresholdYen: number; title: string; remainingYen: number } | null;
 };
-type MemberData = { owner: { displayName: string | null }; membership?: Membership; pets: Pet[]; feedingProducts?: FeedingProduct[]; nenProducts?: FeedingProduct[]; treatLimitPercent?: number; commerce: { orders: CommerceOrder[]; subscription: any; purchaseCount: number; purchaseAmount: number; points: number; rank: string }; photos: MemberPhoto[]; photoStats: { submittedCount: number; pendingCount: number; adoptedCount: number; earnedPoints: number } };
+type MemberData = { owner: { displayName: string | null }; membership?: Membership; pets: Pet[]; feedingProducts?: FeedingProduct[]; nenProducts?: FeedingProduct[]; treatLimitPercent?: number; commerce: { orders: CommerceOrder[]; subscription: any; purchaseCount: number; purchaseAmount: number; points: number; rank: string }; photos: MemberPhoto[]; photoStats: { submittedCount: number; pendingCount: number; adoptedCount: number; earnedPoints: number }; photoSubmissionPaused?: boolean; photoSubmissionPauseMessage?: string | null };
 type HealthLog = { id: string; pet_id: string; logged_on: string; weight_kg: number | null; heart_rate_bpm: number | null; respiratory_rate_bpm: number | null; stool_status: string; appetite: string; skin_status: string; tear_stain_status: string; note: string };
 type HealthPeriod = 'day' | 'week' | 'month';
 type Tab = 'home' | 'pets' | 'health' | 'orders' | 'photos';
@@ -49,7 +57,9 @@ const tabItems: Array<{ value: Tab; label: string }> = [
 async function call<T>(ctx: Ctx, path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: { Authorization: `Bearer ${ctx.idToken}`, ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } });
   const data = await res.json() as T & { error?: string };
-  if (!res.ok) throw new Error(data.error || '通信に失敗しました');
+  if (!res.ok) {
+    throw new LiffApiError(res.status, data, res.headers?.get('X-Request-ID') ?? undefined);
+  }
   return data;
 }
 const concernLabels: Record<string, string> = { tear_stain: '涙やけ', coat: '毛並み', allergy: 'アレルギー', appetite: '食いつき', stool: '便', weight: '体重', other: 'その他' };
@@ -58,7 +68,7 @@ const activityOptions: Array<[Activity, string]> = [['low', '少なめ'], ['norm
 const neuteredChip: Record<Neutered, string> = { yes: '避妊・去勢済み', no: '避妊・去勢なし', unknown: '避妊・去勢 未回答' };
 const activityChip: Record<Activity, string> = { low: '運動 少なめ', normal: '運動 ふつう', high: '運動 多め' };
 const genderOptions: Array<[Gender, string]> = [['male', '男の子'], ['female', '女の子']];
-/** 呼び名：男の子＝くん、女の子＝ちゃん、未回答＝ちゃん（★V6 37-2-A-2）。 */
+/** 呼び名：男の子＝くん、女の子＝ちゃん、未回答＝ちゃん（★37-2-A-2）。 */
 function petSuffix(gender: unknown): string { return gender === 'male' ? 'くん' : 'ちゃん'; }
 function petLabel(pet: { name: string; callName?: string; gender?: string }): string { return pet.callName || (/(くん|ちゃん|さん)$/.test(pet.name) ? pet.name : `${pet.name}${petSuffix(pet.gender)}`); }
 /** 犬種・猫種の候補（自由入力＋サジェスト。候補に無ければそのまま登録できる）。 */
@@ -91,11 +101,11 @@ function petBasics(pet: Pet): string {
   return [pet.animalType === 'cat' ? '猫' : '犬', pet.breed].filter(Boolean).join('・') + (age || gender ? `／${[age, gender].filter(Boolean).join('・')}` : '');
 }
 function petAgeDetail(birthday: string): string {
-  const born = new Date(`${birthday}T00:00:00`);
+  const born = new Date(`${birthday}T00:00:00Z`);
   if (!birthday || Number.isNaN(born.getTime())) return '';
-  const today = new Date();
-  let months = (today.getFullYear() - born.getFullYear()) * 12 + (today.getMonth() - born.getMonth());
-  if (today.getDate() < born.getDate()) months -= 1;
+  const today = jstCalendar();
+  let months = (today.getUTCFullYear() - born.getUTCFullYear()) * 12 + (today.getUTCMonth() - born.getUTCMonth());
+  if (today.getUTCDate() < born.getUTCDate()) months -= 1;
   if (months < 0) return '';
   if (months < 12) return `${months}か月`;
   return `${Math.floor(months / 12)}歳${months % 12 ? `${months % 12}か月` : ''}`;
@@ -107,9 +117,9 @@ function petAgeDetail(birthday: string): string {
 function previewFeeding(animalType: string, weightKg: number, birthday: string, neutered: Neutered, activity: Activity, product: FeedingProduct | null): { kcal: number; grams: number | null; label: string; formula: string } | null {
   if (!Number.isFinite(weightKg) || weightKg <= 0) return null;
   const cat = animalType === 'cat';
-  const born = new Date(`${birthday}T00:00:00`);
-  const today = new Date();
-  const months = Number.isNaN(born.getTime()) ? null : (today.getFullYear() - born.getFullYear()) * 12 + (today.getMonth() - born.getMonth()) - (today.getDate() < born.getDate() ? 1 : 0);
+  const born = new Date(`${birthday}T00:00:00Z`);
+  const today = jstCalendar();
+  const months = Number.isNaN(born.getTime()) ? null : (today.getUTCFullYear() - born.getUTCFullYear()) * 12 + (today.getUTCMonth() - born.getUTCMonth()) - (today.getUTCDate() < born.getUTCDate() ? 1 : 0);
   const stage = months == null ? 'adult' : months < 12 ? 'young' : months >= (cat ? 132 : 84) ? 'senior' : 'adult';
   let factor: number; let label: string;
   if (stage === 'young') { factor = cat ? 2.5 : months != null && months < 4 ? 3.0 : 2.0; label = cat ? '子猫' : months != null && months < 4 ? '子犬（4か月未満）' : '子犬'; }
@@ -128,7 +138,7 @@ function previewFeeding(animalType: string, weightKg: number, birthday: string, 
 function productFor(pet: Pet, products: FeedingProduct[]): FeedingProduct | null {
   return pet.feeding?.product ?? products.find(p => p.id === pet.feedingProductId) ?? products.find(p => p.isDefault) ?? products[0] ?? null;
 }
-/** 避妊去勢・運動量・主食の入力（登録と変更で共通）。★V6 37-2-A-1 の3択と選択。 */
+/** 避妊去勢・運動量・主食の入力（登録と変更で共通）。★37-2-A-1 の3択と選択。 */
 function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string]>; onChange: (next: T) => void }) {
   return <div className="nm-seg-field"><span>{label}</span><div className="nm-seg" role="radiogroup" aria-label={label}>{options.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={value === v} className={value === v ? 'active' : ''} onClick={() => onChange(v)}>{l}</button>)}</div></div>;
 }
@@ -140,7 +150,14 @@ function ProductSelect({ value, products, onChange }: { value: string; products:
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="nm-field"><span>{label}</span>{children}</label>; }
 function Notice({ children }: { children: React.ReactNode }) { return <div className="nm-notice">{children}</div>; }
-function displayDate(value?: string) { if (!value) return ''; const date = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}+09:00`); return Number.isFinite(date.getTime()) ? date.toLocaleDateString('ja-JP') : value.slice(0, 10); }
+export function displayDate(value?: string | null) {
+  if (!value) return '';
+  // 日付だけの値は従来どおり。時間帯なしの日時は EC の日本時間として読む。
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const normalized = value.replace(' ', 'T');
+  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}+09:00`);
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) : value.slice(0, 10);
+}
 
 function TabIcon({ tab }: { tab: Tab }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -266,50 +283,50 @@ function PetForm({ ctx, products, nenProducts, treatLimitPercent, onDone, onCanc
   const suggestions = breedFocus ? breedSuggestions(form.animalType, form.breed) : [];
   const ready = form.name.trim() && form.gender && form.breed.trim() && form.birthday && Number.isFinite(Number(form.weightKg)) && Number(form.weightKg) > 0;
   const submit = async () => { setBusy(true); setError(''); try { await call(ctx, '/api/liff/nen/pets', { method: 'POST', body: JSON.stringify({ ...form, weightKg: Number(form.weightKg), feedingProductId: form.feedingProductId || null, photoData: photo?.data }) }); setForm(emptyForm); onDone(); } catch (e) { setError(e instanceof Error ? e.message : '登録できませんでした'); } finally { setBusy(false); } };
-  return <section className="nm-stack nm-home-stack nm-v6-edit nm-v6-register"><button className="nm-back" type="button" onClick={onCancel}>← マイペットへ戻る</button>
-    <div className="nm-v6-heading"><span>NEW PET</span><h2>マイペットを登録</h2><p>多頭飼いの場合は、1頭ずつ追加できます。入れた内容から「今日の目安」を計算します。</p></div>
-    <label className="nm-v6-photo-pick"><input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; if (file) setCropFile(file); e.target.value = ''; }} /><span className="nm-v6-photo-circle">{photo ? <img src={photo.data} alt="ペット写真の確認" /> : <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>}</span><b>{photo ? '写真を変更' : '写真を登録（任意）'}</b></label>
-    <div className="nm-card nm-v6-form">
+  return <section className="nm-stack nm-home-stack nm-portal-edit nm-portal-register"><button className="nm-back" type="button" onClick={onCancel}>← マイペットへ戻る</button>
+    <div className="nm-portal-heading"><span>NEW PET</span><h2>マイペットを登録</h2><p>多頭飼いの場合は、1頭ずつ追加できます。入れた内容から「今日の目安」を計算します。</p></div>
+    <label className="nm-portal-photo-pick"><input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; if (file) setCropFile(file); e.target.value = ''; }} /><span className="nm-portal-photo-circle">{photo ? <img src={photo.data} alt="ペット写真の確認" /> : <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>}</span><b>{photo ? '写真を変更' : '写真を登録（任意）'}</b></label>
+    <div className="nm-card nm-portal-form">
       <label className="nm-field"><span>ペット名</span><input value={form.name} placeholder="例：豆太郎" onChange={e => setForm({ ...form, name: e.target.value })} /></label>
-      <div className="nm-seg-field"><span>性別</span><div className="nm-seg" role="radiogroup" aria-label="性別">{genderOptions.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={form.gender === v} className={form.gender === v ? 'active' : ''} onClick={() => setForm({ ...form, gender: v })}>{l}</button>)}</div><small className="nm-v6-hint">{form.gender ? `呼び名は「${form.name.trim() || 'お名前'}${petSuffix(form.gender)}」になります` : '呼び名が「くん」「ちゃん」に変わります'}</small></div>
+      <div className="nm-seg-field"><span>性別</span><div className="nm-seg" role="radiogroup" aria-label="性別">{genderOptions.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={form.gender === v} className={form.gender === v ? 'active' : ''} onClick={() => setForm({ ...form, gender: v })}>{l}</button>)}</div><small className="nm-portal-hint">{form.gender ? `呼び名は「${form.name.trim() || 'お名前'}${petSuffix(form.gender)}」になります` : '呼び名が「くん」「ちゃん」に変わります'}</small></div>
       <Segmented label="種別" value={form.animalType} options={[['dog', 'わんちゃん'], ['cat', 'ねこちゃん']]} onChange={animalType => setForm({ ...form, animalType })} />
-      <label className="nm-field nm-v6-breed"><span>犬種・猫種</span><input value={form.breed} placeholder={form.animalType === 'cat' ? '例：スコティッシュフォールド' : '例：柴犬'} onChange={e => setForm({ ...form, breed: e.target.value })} onFocus={() => setBreedFocus(true)} onBlur={() => setTimeout(() => setBreedFocus(false), 150)} />
-        {suggestions.length > 0 && <ul className="nm-v6-suggest" role="listbox">{suggestions.map(b => <li key={b} role="option" aria-selected={b === form.breed} className={b === form.breed ? 'active' : ''} onMouseDown={e => { e.preventDefault(); setForm({ ...form, breed: b }); setBreedFocus(false); }}>{b}</li>)}</ul>}
-        <small className="nm-v6-hint">入力すると候補が出ます。候補に無ければそのまま入力してください（ミックス・雑種も可）</small></label>
+      <label className="nm-field nm-portal-breed"><span>犬種・猫種</span><input value={form.breed} placeholder={form.animalType === 'cat' ? '例：スコティッシュフォールド' : '例：柴犬'} onChange={e => setForm({ ...form, breed: e.target.value })} onFocus={() => setBreedFocus(true)} onBlur={() => setTimeout(() => setBreedFocus(false), 150)} />
+        {suggestions.length > 0 && <ul className="nm-portal-suggest" role="listbox">{suggestions.map(b => <li key={b} role="option" aria-selected={b === form.breed} className={b === form.breed ? 'active' : ''} onMouseDown={e => { e.preventDefault(); setForm({ ...form, breed: b }); setBreedFocus(false); }}>{b}</li>)}</ul>}
+        <small className="nm-portal-hint">入力すると候補が出ます。候補に無ければそのまま入力してください（ミックス・雑種も可）</small></label>
       <label className="nm-field"><span>誕生日</span><input type="date" value={form.birthday} onChange={e => setForm({ ...form, birthday: e.target.value })} /></label>
       <label className="nm-field"><span>体重（kg）</span><input inputMode="decimal" type="number" min="0.2" max="150" step="0.1" placeholder="例：8.4" value={form.weightKg} onChange={e => setForm({ ...form, weightKg: e.target.value })} /></label>
       <Segmented label="避妊・去勢" value={form.neutered} options={neuteredOptions} onChange={neutered => setForm({ ...form, neutered })} />
       <Segmented label="運動量" value={form.activityLevel} options={activityOptions} onChange={activityLevel => setForm({ ...form, activityLevel })} />
       <ProductSelect value={form.feedingProductId} products={products} onChange={feedingProductId => setForm({ ...form, feedingProductId })} />
-      <div className="nm-seg-field"><span>現在のお悩み（複数選択可）</span><div className="nm-v6-chip-select">{Object.entries(concernLabels).map(([key, label]) => <button type="button" key={key} aria-pressed={form.concerns.includes(key)} className={form.concerns.includes(key) ? 'active' : ''} onClick={() => setForm({ ...form, concerns: form.concerns.includes(key) ? form.concerns.filter(v => v !== key) : [...form.concerns, key] })}>{label}</button>)}</div></div>
+      <div className="nm-seg-field"><span>現在のお悩み（複数選択可）</span><div className="nm-portal-chip-select">{Object.entries(concernLabels).map(([key, label]) => <button type="button" key={key} aria-pressed={form.concerns.includes(key)} className={form.concerns.includes(key) ? 'active' : ''} onClick={() => setForm({ ...form, concerns: form.concerns.includes(key) ? form.concerns.filter(v => v !== key) : [...form.concerns, key] })}>{label}</button>)}</div></div>
     </div>
-    <div className="nm-v6-guide"><div className="nm-v6-guide-row"><div><span>この内容での今日の目安</span><b>{preview ? (preview.grams != null ? <>{preview.grams}<small>g／日（主食）</small></> : <>{preview.kcal}<small>kcal／日</small></>) : '—'}</b></div>{preview?.grams != null && <em>約 {preview.kcal} kcal</em>}</div>
-      {venison && <div className="nm-v6-venison"><span>然の鹿肉（おやつ）の目安</span><b>{venison.grams != null ? `${venison.grams}g／日 まで` : `${venison.kcal}kcal／日 まで`}</b></div>}
+    <div className="nm-portal-guide"><div className="nm-portal-guide-row"><div><span>この内容での今日の目安</span><b>{preview ? (preview.grams != null ? <>{preview.grams}<small>g／日（主食）</small></> : <>{preview.kcal}<small>kcal／日</small></>) : '—'}</b></div>{preview?.grams != null && <em>約 {preview.kcal} kcal</em>}</div>
+      {venison && <div className="nm-portal-venison"><span>然の鹿肉（おやつ）の目安</span><b>{venison.grams != null ? `${venison.grams}g／日 まで` : `${venison.kcal}kcal／日 まで`}</b></div>}
       {preview ? <p>{preview.formula}。おやつは1日の{treatLimitPercent}%（{venison?.kcal ?? '—'}kcal）まで</p> : <p>体重と誕生日を入れると、目安がここに出ます。</p>}</div>
-    {error && <p className="nm-error">{error}</p>}<button className="nm-primary nm-v6-primary" disabled={busy || !ready} onClick={() => void submit()}>{busy ? '登録中…' : '登録する'}</button>
+    {error && <p className="nm-error">{error}</p>}<button className="nm-primary nm-portal-primary" disabled={busy || !ready} onClick={() => void submit()}>{busy ? '登録中…' : '登録する'}</button>
     <p className="nm-note">目安は参考値です。体型や体調で前後します。獣医師の判断に代わるものではありません。</p>
     {cropFile && <PetPhotoCropper file={cropFile} onCancel={() => setCropFile(null)} onDone={value => { setPhoto(value); setCropFile(null); }} />}</section>;
 }
 
-/** ★V6 37-2-A 然・マイペット：ペットカード（写真・印・今日の目安・基本情報・操作）。 */
+/** ★37-2-A 然・マイペット：ペットカード（写真・印・今日の目安・基本情報・操作）。 */
 function PetProfileCard({ pet, ctx, products, onEdit, onHealth, onChanged }: { pet: Pet; ctx: Ctx; products: FeedingProduct[]; onEdit: () => void; onHealth: () => void; onChanged: () => void }) {
   const [cropFile, setCropFile] = useState<File | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const updatePhoto = async (photo: OptimizedPhoto) => { setBusy(true); setError(''); try { await call(ctx, `/api/liff/nen/pets/${pet.id}/photo`, { method: 'POST', body: JSON.stringify({ data: photo.data }) }); setCropFile(null); onChanged(); } catch (e) { setError(e instanceof Error ? e.message : '写真を変更できませんでした'); } finally { setBusy(false); } };
   const f = pet.feeding; const product = productFor(pet, products);
-  return <article className="nm-card nm-v6-pet">
-    <div className="nm-v6-pet-top"><label className="nm-v6-pet-photo"><input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; if (file) setCropFile(file); e.target.value = ''; }} />{pet.imageUrl ? <img src={pet.imageUrl} alt={petLabel(pet)} /> : <TabIcon tab="pets" />}<i aria-hidden="true">{busy ? '…' : '+'}</i></label>
-      <div className="nm-v6-pet-name"><h2>{petLabel(pet)}</h2><p>{petBasics(pet)}</p><div className="nm-v6-chips"><span className="nm-v6-chip">{neuteredChip[pet.neutered || 'unknown']}</span><span className="nm-v6-chip nm-v6-chip-info">{activityChip[pet.activityLevel || 'normal']}</span></div></div></div>
-    <div className="nm-v6-guide"><div className="nm-v6-guide-row"><div><span>今日の目安</span><b>{f?.dailyGrams != null ? <>{f.dailyGrams}<small>g／日</small></> : f ? <>{f.dailyKcal}<small>kcal／日</small></> : <>{pet.recommendedDailyMinGrams}〜{pet.recommendedDailyMaxGrams}<small>g／日</small></>}</b></div>{f?.dailyGrams != null && <em>約 {f.dailyKcal} kcal</em>}</div>
-      {f?.venison && <div className="nm-v6-venison"><span>然の鹿肉（おやつ）の目安</span><b>{f.venison.grams != null ? `${f.venison.grams}g／日 まで` : `${f.venison.kcal}kcal／日 まで`}</b></div>}
+  return <article className="nm-card nm-portal-pet">
+    <div className="nm-portal-pet-top"><label className="nm-portal-pet-photo"><input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; if (file) setCropFile(file); e.target.value = ''; }} />{pet.imageUrl ? <img src={pet.imageUrl} alt={petLabel(pet)} /> : <TabIcon tab="pets" />}<i aria-hidden="true">{busy ? '…' : '+'}</i></label>
+      <div className="nm-portal-pet-name"><h2>{petLabel(pet)}</h2><p>{petBasics(pet)}</p><div className="nm-portal-chips"><span className="nm-portal-chip">{neuteredChip[pet.neutered || 'unknown']}</span><span className="nm-portal-chip nm-portal-chip-info">{activityChip[pet.activityLevel || 'normal']}</span></div></div></div>
+    <div className="nm-portal-guide"><div className="nm-portal-guide-row"><div><span>今日の目安</span><b>{f?.dailyGrams != null ? <>{f.dailyGrams}<small>g／日</small></> : f ? <>{f.dailyKcal}<small>kcal／日</small></> : <>{pet.recommendedDailyMinGrams}〜{pet.recommendedDailyMaxGrams}<small>g／日</small></>}</b></div>{f?.dailyGrams != null && <em>約 {f.dailyKcal} kcal</em>}</div>
+      {f?.venison && <div className="nm-portal-venison"><span>然の鹿肉（おやつ）の目安</span><b>{f.venison.grams != null ? `${f.venison.grams}g／日 まで` : `${f.venison.kcal}kcal／日 まで`}</b></div>}
       <p>{f ? `${f.factorLabel} × 体重${pet.weightKg}kg${product ? ` → ${product.name}（${product.kcalPer100g}kcal/100g）で割った量` : '。主食のカロリーが登録されるとグラムで表示されます'}${f.venison ? `。おやつは1日の${f.venison.limitPercent}%まで` : ''}` : '体重と年齢から計算した参考値です。'}</p></div>
-    <div className="nm-v6-facts"><div><span>体重</span><b>{pet.weightKg}kg</b></div><div><span>誕生日</span><b>{pet.birthday.replaceAll('-', '.')}</b></div><div><span>いつもの主食</span><b>{product ? product.name : '未設定'}</b></div></div>
-    <p className="nm-v6-concerns">お悩み　{pet.concerns.map(v => concernLabels[v] || v).join('・') || '未登録'}</p>
-    <div className="nm-v6-actions"><button type="button" className="nm-v6-btn nm-v6-btn-accent" onClick={onEdit}>体重・運動量を変更</button><button type="button" className="nm-v6-btn" onClick={onHealth}>健康日記を見る</button></div>
+    <div className="nm-portal-facts"><div><span>体重</span><b>{pet.weightKg}kg</b></div><div><span>誕生日</span><b>{pet.birthday.replaceAll('-', '.')}</b></div><div><span>いつもの主食</span><b>{product ? product.name : '未設定'}</b></div></div>
+    <p className="nm-portal-concerns">お悩み　{pet.concerns.map(v => concernLabels[v] || v).join('・') || '未登録'}</p>
+    <div className="nm-portal-actions"><button type="button" className="nm-portal-btn nm-portal-btn-accent" onClick={onEdit}>体重・運動量を変更</button><button type="button" className="nm-portal-btn" onClick={onHealth}>健康日記を見る</button></div>
     {error && <p className="nm-error">{error}</p>}{cropFile && <PetPhotoCropper file={cropFile} onCancel={() => setCropFile(null)} onDone={value => void updatePhoto(value)} />}
   </article>;
 }
 
-/** ★V6 37-2-A-1 然・マイペット 変更：体重・避妊去勢・運動量・主食だけ。保存すると「今日の目安」が計算し直される。 */
+/** ★37-2-A-1 然・マイペット 変更：体重・避妊去勢・運動量・主食だけ。保存すると「今日の目安」が計算し直される。 */
 function PetEditView({ ctx, pet, products, nenProducts, treatLimitPercent, onSaved, onCancel }: { ctx: Ctx; pet: Pet; products: FeedingProduct[]; nenProducts: FeedingProduct[]; treatLimitPercent: number; onSaved: () => void; onCancel: () => void }) {
   const [form, setForm] = useState({ weightKg: String(pet.weightKg ?? ''), neutered: (pet.neutered || 'unknown') as Neutered, activityLevel: (pet.activityLevel || 'normal') as Activity, feedingProductId: pet.feedingProductId || '' });
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
@@ -317,29 +334,29 @@ function PetEditView({ ctx, pet, products, nenProducts, treatLimitPercent, onSav
   const preview = previewFeeding(pet.animalType, Number(form.weightKg), pet.birthday, form.neutered, form.activityLevel, product);
   const venison = preview ? previewVenison(preview.kcal, treatFor(nenProducts), treatLimitPercent) : null;
   const submit = async () => { setBusy(true); setError(''); try { await call(ctx, `/api/liff/nen/pets/${pet.id}`, { method: 'PUT', body: JSON.stringify({ weightKg: Number(form.weightKg), neutered: form.neutered, activityLevel: form.activityLevel, feedingProductId: form.feedingProductId || null }) }); onSaved(); } catch (e) { setError(e instanceof Error ? e.message : '変更できませんでした'); } finally { setBusy(false); } };
-  return <section className="nm-stack nm-home-stack nm-v6-edit"><button className="nm-back" type="button" onClick={onCancel}>← マイペットへ戻る</button>
-    <div className="nm-v6-heading"><span>EDIT</span><h2>{petLabel(pet)}の体重・運動量</h2><p>変えると「今日の目安」がその場で計算し直されます。</p></div>
-    <div className="nm-card nm-v6-form"><label className="nm-field"><span>体重（kg）</span><input inputMode="decimal" type="number" min="0.2" max="150" step="0.1" value={form.weightKg} onChange={e => setForm({ ...form, weightKg: e.target.value })} /></label>
+  return <section className="nm-stack nm-home-stack nm-portal-edit"><button className="nm-back" type="button" onClick={onCancel}>← マイペットへ戻る</button>
+    <div className="nm-portal-heading"><span>EDIT</span><h2>{petLabel(pet)}の体重・運動量</h2><p>変えると「今日の目安」がその場で計算し直されます。</p></div>
+    <div className="nm-card nm-portal-form"><label className="nm-field"><span>体重（kg）</span><input inputMode="decimal" type="number" min="0.2" max="150" step="0.1" value={form.weightKg} onChange={e => setForm({ ...form, weightKg: e.target.value })} /></label>
       <Segmented label="避妊・去勢" value={form.neutered} options={neuteredOptions} onChange={neutered => setForm({ ...form, neutered })} /><Segmented label="運動量" value={form.activityLevel} options={activityOptions} onChange={activityLevel => setForm({ ...form, activityLevel })} /><ProductSelect value={form.feedingProductId} products={products} onChange={feedingProductId => setForm({ ...form, feedingProductId })} /></div>
-    <div className="nm-v6-guide"><div className="nm-v6-guide-row"><div><span>この内容での今日の目安</span><b>{preview ? (preview.grams != null ? <>{preview.grams}<small>g／日</small></> : <>{preview.kcal}<small>kcal／日</small></>) : '—'}</b></div>{preview?.grams != null && <em>約 {preview.kcal} kcal</em>}</div>{venison && <div className="nm-v6-venison"><span>然の鹿肉（おやつ）の目安</span><b>{venison.grams != null ? `${venison.grams}g／日 まで` : `${venison.kcal}kcal／日 まで`}</b></div>}{preview && <p>{preview.formula}。おやつは1日の{treatLimitPercent}%まで</p>}</div>
-    {error && <p className="nm-error">{error}</p>}<button className="nm-primary nm-v6-primary" disabled={busy || !Number.isFinite(Number(form.weightKg)) || Number(form.weightKg) <= 0} onClick={() => void submit()}>{busy ? '保存中…' : '保存して目安を計算し直す'}</button>
+    <div className="nm-portal-guide"><div className="nm-portal-guide-row"><div><span>この内容での今日の目安</span><b>{preview ? (preview.grams != null ? <>{preview.grams}<small>g／日</small></> : <>{preview.kcal}<small>kcal／日</small></>) : '—'}</b></div>{preview?.grams != null && <em>約 {preview.kcal} kcal</em>}</div>{venison && <div className="nm-portal-venison"><span>然の鹿肉（おやつ）の目安</span><b>{venison.grams != null ? `${venison.grams}g／日 まで` : `${venison.kcal}kcal／日 まで`}</b></div>}{preview && <p>{preview.formula}。おやつは1日の{treatLimitPercent}%まで</p>}</div>
+    {error && <p className="nm-error">{error}</p>}<button className="nm-primary nm-portal-primary" disabled={busy || !Number.isFinite(Number(form.weightKg)) || Number(form.weightKg) <= 0} onClick={() => void submit()}>{busy ? '保存中…' : '保存して目安を計算し直す'}</button>
     <p className="nm-note">目安は参考値です。体型や体調で前後します。獣医師の判断に代わるものではありません。</p></section>;
 }
 
-/** ★V6 37-2-A 然・マイペット：見出し行（登録する）→ ペットカード → 注記。 */
+/** ★37-2-A 然・マイペット：見出し行（登録する）→ ペットカード → 注記。 */
 function PetsView({ ctx, pets, products, nenProducts, treatLimitPercent, onChanged, onHealth }: { ctx: Ctx; pets: Pet[]; products: FeedingProduct[]; nenProducts: FeedingProduct[]; treatLimitPercent: number; onChanged: () => void; onHealth: () => void }) {
   const [registering, setRegistering] = useState(false); const [editingId, setEditingId] = useState<string | null>(null);
   const editing = pets.find(p => p.id === editingId);
   if (registering) return <PetForm ctx={ctx} products={products} nenProducts={nenProducts} treatLimitPercent={treatLimitPercent} onCancel={() => setRegistering(false)} onDone={() => { setRegistering(false); onChanged(); }} />;
   if (editing) return <PetEditView ctx={ctx} pet={editing} products={products} nenProducts={nenProducts} treatLimitPercent={treatLimitPercent} onCancel={() => setEditingId(null)} onSaved={() => { setEditingId(null); onChanged(); }} />;
-  return <section className="nm-stack nm-home-stack nm-v6-pets">
-    <div className="nm-v6-heading-row"><div className="nm-v6-heading"><span>MY PETS</span><h2>マイペット</h2></div><button type="button" className="nm-v6-add" onClick={() => setRegistering(true)}>＋ 登録する</button></div>
+  return <section className="nm-stack nm-home-stack nm-portal-pets">
+    <div className="nm-portal-heading-row"><div className="nm-portal-heading"><span>MY PETS</span><h2>マイペット</h2></div><button type="button" className="nm-portal-add" onClick={() => setRegistering(true)}>＋ 登録する</button></div>
     {pets.length ? pets.map(pet => <PetProfileCard key={pet.id} pet={pet} ctx={ctx} products={products} onEdit={() => setEditingId(pet.id)} onHealth={onHealth} onChanged={onChanged} />) : <button className="nm-add-pet" onClick={() => setRegistering(true)}><span>＋</span><div><b>マイペットを登録</b><small>はじめに、うちの子を登録しましょう</small></div><i>›</i></button>}
     <p className="nm-note">目安は体重・年齢・避妊去勢・運動量から公的な指針（NRC／FEDIAF）の式で計算した参考値です。体型や体調で前後します。獣医師の判断に代わるものではありません。</p>
   </section>;
 }
 
-// ---------------------------------------------------------------- 健康日記（★V6 37-2-B `CkgoD`）
+// ---------------------------------------------------------------- 健康日記（★37-2-B `CkgoD`）
 
 type HealthKey = 'weight' | 'heart' | 'resp' | 'stool' | 'appetite';
 const healthKeys: Array<{ value: HealthKey; label: string; unit: string }> = [
@@ -371,28 +388,28 @@ function fmtValue(key: HealthKey, value: number): string {
 }
 /** 期間ごとに 8 枠（日＝直近8日、週＝直近8週の平均、月＝直近8か月の平均）。記録の無い枠は null。 */
 function healthBars(logs: HealthLog[], key: HealthKey, period: HealthPeriod): Array<{ label: string; value: number | null }> {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const today = new Date(`${jstDate()}T00:00:00Z`);
   const slots: Array<{ start: Date; end: Date; label: string }> = [];
   for (let i = 7; i >= 0; i -= 1) {
-    if (period === 'day') { const d = new Date(today); d.setDate(d.getDate() - i); const e = new Date(d); e.setDate(e.getDate() + 1); slots.push({ start: d, end: e, label: `${d.getMonth() + 1}/${d.getDate()}` }); }
-    else if (period === 'week') { const e = new Date(today); e.setDate(e.getDate() - i * 7 + 1); const d = new Date(e); d.setDate(d.getDate() - 7); slots.push({ start: d, end: e, label: `${d.getMonth() + 1}/${d.getDate()}` }); }
-    else { const d = new Date(today.getFullYear(), today.getMonth() - i, 1); const e = new Date(today.getFullYear(), today.getMonth() - i + 1, 1); slots.push({ start: d, end: e, label: `${d.getMonth() + 1}月` }); }
+    if (period === 'day') { const d = new Date(today); d.setUTCDate(d.getUTCDate() - i); const e = new Date(d); e.setUTCDate(e.getUTCDate() + 1); slots.push({ start: d, end: e, label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}` }); }
+    else if (period === 'week') { const e = new Date(today); e.setUTCDate(e.getUTCDate() - i * 7 + 1); const d = new Date(e); d.setUTCDate(d.getUTCDate() - 7); slots.push({ start: d, end: e, label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}` }); }
+    else { const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1)); const e = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i + 1, 1)); slots.push({ start: d, end: e, label: `${d.getUTCMonth() + 1}月` }); }
   }
   return slots.map(slot => {
-    const values = logs.map(log => ({ date: new Date(`${log.logged_on}T00:00:00`), value: healthValue(log, key) }))
+    const values = logs.map(log => ({ date: new Date(`${log.logged_on}T00:00:00Z`), value: healthValue(log, key) }))
       .filter(item => item.value != null && item.date >= slot.start && item.date < slot.end).map(item => item.value as number);
     return { label: slot.label, value: values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null };
   });
 }
-/** 棒グラフ（★V6 37-2-B 推移カード）。8 枠。数値は最小〜最大の幅で高さを決める。 */
+/** 棒グラフ（★37-2-B 推移カード）。8 枠。数値は最小〜最大の幅で高さを決める。 */
 function HealthBars({ bars, keyName }: { bars: Array<{ label: string; value: number | null }>; keyName: HealthKey }) {
   const known = bars.map(b => b.value).filter((v): v is number => v != null);
-  if (!known.length) return <div className="nm-v6-bars-empty"><b>この期間の記録はまだありません</b><p>「今日を記録」から付けると、ここに推移が出ます。</p></div>;
+  if (!known.length) return <div className="nm-portal-bars-empty"><b>この期間の記録はまだありません</b><p>「今日を記録」から付けると、ここに推移が出ます。</p></div>;
   const min = keyName === 'stool' || keyName === 'appetite' ? 0 : Math.min(...known); const max = keyName === 'stool' || keyName === 'appetite' ? 3 : Math.max(...known);
   const height = (v: number) => max === min ? 60 : 24 + Math.round(((v - min) / (max - min)) * 72);
-  return <div className="nm-v6-bars" role="img" aria-label={`${healthKeys.find(k => k.value === keyName)?.label}の推移`}>
-    {bars.map((bar, index) => <div key={index} className="nm-v6-bar-col">
-      {bar.value == null ? <i className="nm-v6-bar nm-v6-bar-empty" /> : <i className={`nm-v6-bar${(keyName === 'stool' || keyName === 'appetite') && bar.value < 1.5 ? ' nm-v6-bar-warn' : ''}`} style={{ height: `${height(bar.value)}%` }}><b>{fmtValue(keyName, bar.value)}</b></i>}
+  return <div className="nm-portal-bars" role="img" aria-label={`${healthKeys.find(k => k.value === keyName)?.label}の推移`}>
+    {bars.map((bar, index) => <div key={index} className="nm-portal-bar-col">
+      {bar.value == null ? <i className="nm-portal-bar nm-portal-bar-empty" /> : <i className={`nm-portal-bar${(keyName === 'stool' || keyName === 'appetite') && bar.value < 1.5 ? ' nm-portal-bar-warn' : ''}`} style={{ height: `${height(bar.value)}%` }}><b>{fmtValue(keyName, bar.value)}</b></i>}
       <span>{bar.label}</span>
     </div>)}
   </div>;
@@ -400,8 +417,8 @@ function HealthBars({ bars, keyName }: { bars: Array<{ label: string; value: num
 function weekAgoNote(logs: HealthLog[]): string {
   const latest = logs.find(log => log.weight_kg != null);
   if (!latest) return '—';
-  const latestDate = new Date(`${latest.logged_on}T00:00:00`);
-  const before = logs.find(log => log.weight_kg != null && (latestDate.getTime() - new Date(`${log.logged_on}T00:00:00`).getTime()) >= 6 * 86_400_000);
+  const latestDate = new Date(`${latest.logged_on}T00:00:00Z`);
+  const before = logs.find(log => log.weight_kg != null && (latestDate.getTime() - new Date(`${log.logged_on}T00:00:00Z`).getTime()) >= 6 * 86_400_000);
   if (!before) return '先週の記録なし';
   const diff = Math.round((Number(latest.weight_kg) - Number(before.weight_kg)) * 10) / 10;
   return diff === 0 ? '先週と同じ' : `先週 ${diff > 0 ? '+' : ''}${diff.toFixed(1)}`;
@@ -422,23 +439,23 @@ const appetiteOptions: Array<[string, string]> = [['good', '良好'], ['normal',
 const skinOptions: Array<[string, string]> = [['normal', '問題なし'], ['itchy', 'かゆそう'], ['red', '赤み'], ['other', 'その他']];
 const tearOptions: Array<[string, string]> = [['normal', '問題なし'], ['mild', '少し気になる'], ['concern', '気になる']];
 function ChoiceGrid({ label, value, options, columns, onChange }: { label: string; value: string; options: Array<[string, string]>; columns: number; onChange: (v: string) => void }) {
-  return <div className="nm-seg-field"><span>{label}</span><div className="nm-v6-choice" role="radiogroup" aria-label={label} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{options.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={value === v} className={value === v ? 'active' : ''} onClick={() => onChange(v)}>{l}</button>)}</div></div>;
+  return <div className="nm-seg-field"><span>{label}</span><div className="nm-portal-choice" role="radiogroup" aria-label={label} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{options.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={value === v} className={value === v ? 'active' : ''} onClick={() => onChange(v)}>{l}</button>)}</div></div>;
 }
-function shiftDate(iso: string, days: number): string { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
-function longDate(iso: string): string { const d = new Date(`${iso}T00:00:00`); if (Number.isNaN(d.getTime())) return iso; return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`; }
+function shiftDate(iso: string, days: number): string { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; }
+function longDate(iso: string): string { const d = new Date(`${iso}T00:00:00Z`); if (Number.isNaN(d.getTime())) return iso; return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日（${'日月火水木金土'[d.getUTCDay()]}）`; }
 
-/** ★V6 37-2-B-1 今日を記録：記録日（‹ 今日 ›）、からだの数値3列、便・食いつき・皮膚・涙やけはタップで選ぶ、メモ。 */
+/** ★37-2-今日を記録：記録日（‹ 今日 ›）、からだの数値3列、便・食いつき・皮膚・涙やけはタップで選ぶ、メモ。 */
 function HealthForm({ ctx, pet, lastLog, onSaved }: { ctx: Ctx; pet: Pet; lastLog: HealthLog | null; onSaved: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = jstDate();
   const [form, setForm] = useState({ petId: pet.id, loggedOn: today, weightKg: '', heartRateBpm: '', respiratoryRateBpm: '', stoolStatus: 'normal', appetite: 'normal', skinStatus: 'normal', tearStainStatus: 'normal', note: '' });
   const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { setForm(value => ({ ...value, petId: pet.id })); setMessage(''); }, [pet.id]);
   const submit = async () => { setBusy(true); setMessage(''); try { const res = await call<{ data: { careRequired: boolean } }>(ctx, '/api/liff/nen/health-logs', { method: 'POST', body: JSON.stringify(form) }); setMessage(res.data.careRequired ? '記録しました。気になる状態が続いているため、管理画面に要ケアとして共有しました。' : '今日の健康記録を保存しました。'); onSaved(); } catch (error) { setMessage(error instanceof Error ? error.message : '記録できませんでした'); } finally { setBusy(false); } };
   const prev = lastLog ? [lastLog.weight_kg == null ? null : `${Number(lastLog.weight_kg).toFixed(1)}kg`, lastLog.heart_rate_bpm == null ? null : `${lastLog.heart_rate_bpm}回`, lastLog.respiratory_rate_bpm == null ? null : `${lastLog.respiratory_rate_bpm}回`].filter(Boolean).join('・') : '';
   const isToday = form.loggedOn === today;
-  return <section className="nm-card nm-v6-form nm-v6-record">
-    <div className="nm-seg-field"><span>記録日</span><div className="nm-v6-date"><button type="button" aria-label="前の日" onClick={() => setForm({ ...form, loggedOn: shiftDate(form.loggedOn, -1) })}>‹</button><div><b>{longDate(form.loggedOn)}</b>{isToday && <em>今日</em>}</div><button type="button" aria-label="次の日" disabled={isToday} onClick={() => setForm({ ...form, loggedOn: shiftDate(form.loggedOn, 1) })}>›</button></div></div>
-    <div className="nm-seg-field"><div className="nm-v6-label-row"><span>からだの数値</span>{prev && <small>前回：{prev}</small>}</div><div className="nm-v6-vital-inputs">
+  return <section className="nm-card nm-portal-form nm-portal-record">
+    <div className="nm-seg-field"><span>記録日</span><div className="nm-portal-date"><button type="button" aria-label="前の日" onClick={() => setForm({ ...form, loggedOn: shiftDate(form.loggedOn, -1) })}>‹</button><div><b>{longDate(form.loggedOn)}</b>{isToday && <em>今日</em>}</div><button type="button" aria-label="次の日" disabled={isToday} onClick={() => setForm({ ...form, loggedOn: shiftDate(form.loggedOn, 1) })}>›</button></div></div>
+    <div className="nm-seg-field"><div className="nm-portal-label-row"><span>からだの数値</span>{prev && <small>前回：{prev}</small>}</div><div className="nm-portal-vital-inputs">
       <label><span>体重</span><div><input inputMode="decimal" type="number" min="0.2" max="150" step="0.1" placeholder="—" value={form.weightKg} onChange={e => setForm({ ...form, weightKg: e.target.value })} /><small>kg</small></div></label>
       <label><span>心拍</span><div><input inputMode="numeric" type="number" min="20" max="300" step="1" placeholder="—" value={form.heartRateBpm} onChange={e => setForm({ ...form, heartRateBpm: e.target.value })} /><small>回/分</small></div></label>
       <label><span>呼吸</span><div><input inputMode="numeric" type="number" min="5" max="150" step="1" placeholder="—" value={form.respiratoryRateBpm} onChange={e => setForm({ ...form, respiratoryRateBpm: e.target.value })} /><small>回/分</small></div></label>
@@ -447,12 +464,12 @@ function HealthForm({ ctx, pet, lastLog, onSaved }: { ctx: Ctx; pet: Pet; lastLo
     <ChoiceGrid label="食いつき" value={form.appetite} options={appetiteOptions} columns={3} onChange={appetite => setForm({ ...form, appetite })} />
     <ChoiceGrid label="皮膚" value={form.skinStatus} options={skinOptions} columns={4} onChange={skinStatus => setForm({ ...form, skinStatus })} />
     <ChoiceGrid label="涙やけ" value={form.tearStainStatus} options={tearOptions} columns={3} onChange={tearStainStatus => setForm({ ...form, tearStainStatus })} />
-    <label className="nm-field"><div className="nm-v6-label-row"><span>その日の様子・獣医師に伝えたいこと</span><small>任意</small></div><textarea rows={3} placeholder="食事、運動、投薬、気になった変化など" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
-    {message && <Notice>{message}</Notice>}<button className="nm-primary nm-v6-primary" disabled={busy} onClick={() => void submit()}>{busy ? '保存中…' : '今日の記録を保存'}</button></section>;
+    <label className="nm-field"><div className="nm-portal-label-row"><span>その日の様子・獣医師に伝えたいこと</span><small>任意</small></div><textarea rows={3} placeholder="食事、運動、投薬、気になった変化など" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
+    {message && <Notice>{message}</Notice>}<button className="nm-primary nm-portal-primary" disabled={busy} onClick={() => void submit()}>{busy ? '保存中…' : '今日の記録を保存'}</button></section>;
 }
 
 function MeasureGuide() {
-  return <section className="nm-measure-guide nm-v6-measure"><div className="nm-measure-item"><i>01</i><div><h3>体重</h3><p>ペットを抱いて体重計に乗り、表示された重さから飼い主さま自身の体重を差し引きます。毎回できるだけ同じ時間・同じ条件で測ると変化を比べやすくなります。</p></div></div><div className="nm-measure-item"><i>02</i><div><h3>心拍数</h3><p>落ち着いている時に胸のあたりへそっと手を当て、15秒間の拍動数を数えて4倍します。家庭での参考目安は大型犬60〜80回、小型犬80〜120回、猫130〜160回/分ですが、年齢・体格・緊張などで変わります。</p></div></div><div className="nm-measure-item"><i>03</i><div><h3>呼吸数</h3><p>眠っている時や安静時に胸・お腹の上下を見て、「吸って吐く」を1回として15秒間数え、4倍します。20〜30回/分をひとつの参考にし、パンティング中や猫が喉を鳴らしている時は避けましょう。</p></div></div></section>;
+  return <section className="nm-measure-guide nm-portal-measure"><div className="nm-measure-item"><i>01</i><div><h3>体重</h3><p>ペットを抱いて体重計に乗り、表示された重さから飼い主さま自身の体重を差し引きます。毎回できるだけ同じ時間・同じ条件で測ると変化を比べやすくなります。</p></div></div><div className="nm-measure-item"><i>02</i><div><h3>心拍数</h3><p>落ち着いている時に胸のあたりへそっと手を当て、15秒間の拍動数を数えて4倍します。家庭での参考目安は大型犬60〜80回、小型犬80〜120回、猫130〜160回/分ですが、年齢・体格・緊張などで変わります。</p></div></div><div className="nm-measure-item"><i>03</i><div><h3>呼吸数</h3><p>眠っている時や安静時に胸・お腹の上下を見て、「吸って吐く」を1回として15秒間数え、4倍します。20〜30回/分をひとつの参考にし、パンティング中や猫が喉を鳴らしている時は避けましょう。</p></div></div></section>;
 }
 
 type HealthSummaryData = { pet: { id: string; name: string; animalType: string; breed: string; birthday: string | null; weightKg: number | null }; owner: { name: string }; generatedAt: string; summary: { days: number; records: number; weight: { first: number; last: number; min: number; max: number } | null; heartRateAvg: number | null; respiratoryRateAvg: number | null; stool: Record<string, number>; appetite: Record<string, number>; skin: Record<string, number>; tearStain: Record<string, number>; notes: Array<{ loggedOn: string; note: string }>; logs: Array<{ loggedOn: string; weightKg: number | null; heartRateBpm: number | null; respiratoryRateBpm: number | null; stool: string; appetite: string; skin: string | null; tearStain: string | null }> } };
@@ -465,10 +482,10 @@ function HealthSummaryView({ ctx, pet, onBack }: { ctx: Ctx; pet: Pet; onBack: (
   const [data, setData] = useState<HealthSummaryData | null>(null); const [error, setError] = useState('');
   useEffect(() => { let active = true; call<{ data: HealthSummaryData }>(ctx, `/api/liff/nen/health-logs/summary?petId=${encodeURIComponent(pet.id)}`).then(r => { if (active) setData(r.data); }).catch(e => { if (active) setError(e instanceof Error ? e.message : '読み込めませんでした'); }); return () => { active = false; }; }, [ctx, pet.id]);
   const s = data?.summary;
-  return <section className="nm-stack nm-home-stack nm-v6-edit nm-v6-summary"><button className="nm-back" type="button" onClick={onBack}>← 健康日記へ戻る</button>
-    <div className="nm-v6-heading"><span>FOR YOUR VET</span><h2>直近30日のまとめ</h2><p>{petLabel(pet)}（{petBasics(pet)}）。診察のときに獣医師へそのままお見せください。</p></div>
+  return <section className="nm-stack nm-home-stack nm-portal-edit nm-portal-summary"><button className="nm-back" type="button" onClick={onBack}>← 健康日記へ戻る</button>
+    <div className="nm-portal-heading"><span>FOR YOUR VET</span><h2>直近30日のまとめ</h2><p>{petLabel(pet)}（{petBasics(pet)}）。診察のときに獣医師へそのままお見せください。</p></div>
     {error ? <Notice>{error}</Notice> : !s || !data ? <Notice>まとめを作っています…</Notice> : <>
-      <div className="nm-v6-facts nm-v6-summary-facts">
+      <div className="nm-portal-facts nm-portal-summary-facts">
         <div><span>記録</span><b>{s.records}件／{s.days}日</b></div>
         <div><span>体重</span><b>{s.weight ? `${s.weight.first}→${s.weight.last}kg` : '—'}</b></div>
         <div><span>体重の幅</span><b>{s.weight ? `${s.weight.min}〜${s.weight.max}` : '—'}</b></div>
@@ -476,14 +493,14 @@ function HealthSummaryView({ ctx, pet, onBack }: { ctx: Ctx; pet: Pet; onBack: (
         <div><span>呼吸（平均）</span><b>{s.respiratoryRateAvg == null ? '—' : `${s.respiratoryRateAvg}回/分`}</b></div>
         <div><span>作成</span><b>{data.generatedAt.slice(5, 10).replace('-', '/')}</b></div>
       </div>
-      <div className="nm-v6-summary-list">
+      <div className="nm-portal-summary-list">
         <div><span>便</span><b>{countText(s.stool, stoolLabel)}</b></div>
         <div><span>食いつき</span><b>{countText(s.appetite, appetiteLabel)}</b></div>
         <div><span>皮膚</span><b>{countText(s.skin, skinLabel)}</b></div>
         <div><span>涙やけ</span><b>{countText(s.tearStain, tearLabel)}</b></div>
       </div>
-      {s.logs.length > 0 && <div className="nm-v6-summary-table"><div className="nm-v6-summary-row nm-v6-summary-head"><span>日付</span><span>体重</span><span>心拍</span><span>呼吸</span><span>便</span><span>食いつき</span></div>{s.logs.map(log => <div className="nm-v6-summary-row" key={log.loggedOn}><span>{log.loggedOn.slice(5).replace('-', '/')}</span><span>{log.weightKg == null ? '—' : Number(log.weightKg).toFixed(1)}</span><span>{log.heartRateBpm ?? '—'}</span><span>{log.respiratoryRateBpm ?? '—'}</span><span>{stoolLabel[log.stool] ?? log.stool}</span><span>{appetiteLabel[log.appetite] ?? log.appetite}</span></div>)}</div>}
-      {s.notes.length > 0 && <div className="nm-v6-summary-notes"><b>メモ</b>{s.notes.map(note => <p key={note.loggedOn}><span>{note.loggedOn.slice(5).replace('-', '/')}</span>{note.note}</p>)}</div>}
+      {s.logs.length > 0 && <div className="nm-portal-summary-table"><div className="nm-portal-summary-row nm-portal-summary-head"><span>日付</span><span>体重</span><span>心拍</span><span>呼吸</span><span>便</span><span>食いつき</span></div>{s.logs.map(log => <div className="nm-portal-summary-row" key={log.loggedOn}><span>{log.loggedOn.slice(5).replace('-', '/')}</span><span>{log.weightKg == null ? '—' : Number(log.weightKg).toFixed(1)}</span><span>{log.heartRateBpm ?? '—'}</span><span>{log.respiratoryRateBpm ?? '—'}</span><span>{stoolLabel[log.stool] ?? log.stool}</span><span>{appetiteLabel[log.appetite] ?? log.appetite}</span></div>)}</div>}
+      {s.notes.length > 0 && <div className="nm-portal-summary-notes"><b>メモ</b>{s.notes.map(note => <p key={note.loggedOn}><span>{note.loggedOn.slice(5).replace('-', '/')}</span>{note.note}</p>)}</div>}
       <p className="nm-note">お客様がマイページで付けた記録をまとめたものです。診断や治療の判断は含みません。</p>
     </>}
   </section>;
@@ -492,54 +509,75 @@ function HealthSummaryView({ ctx, pet, onBack }: { ctx: Ctx; pet: Pet; onBack: (
 function HealthDiary({ ctx, pets }: { ctx: Ctx; pets: Pet[] }) {
   const [petId, setPetId] = useState(pets[0]?.id || ''); const [logs, setLogs] = useState<HealthLog[]>([]); const [keyName, setKeyName] = useState<HealthKey>('weight'); const [period, setPeriod] = useState<HealthPeriod>('week'); const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'diary' | 'record' | 'summary'>('diary'); const [showAll, setShowAll] = useState(false);
-  const loadLogs = useCallback(async () => { setLoading(true); try { const response = await call<{ data: HealthLog[] }>(ctx, '/api/liff/nen/health-logs'); setLogs(response.data); } finally { setLoading(false); } }, [ctx]);
-  useEffect(() => { void loadLogs(); }, [loadLogs]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const requestGeneration = useRef(0);
+  const loadLogs = useCallback(async () => {
+    const generation = ++requestGeneration.current;
+    setLoading(true);
+    setLoadFailed(false);
+    try {
+      const response = await call<{ data: HealthLog[] }>(ctx, '/api/liff/nen/health-logs');
+      if (!Array.isArray(response.data)) throw new Error('履歴の応答がありません');
+      if (generation === requestGeneration.current) setLogs(response.data);
+    } catch {
+      if (generation === requestGeneration.current) setLoadFailed(true);
+    } finally {
+      if (generation === requestGeneration.current) setLoading(false);
+    }
+  }, [ctx]);
+  useEffect(() => { void loadLogs(); return () => { requestGeneration.current++; }; }, [loadLogs]);
   useEffect(() => { if (!pets.some(pet => pet.id === petId)) setPetId(pets[0]?.id || ''); }, [pets, petId]);
-  if (!pets.length) return <section className="nm-stack nm-home-stack nm-v6-health"><div className="nm-v6-heading"><span>HEALTH DIARY</span><h2>健康日記</h2><p>なるべく早く愛犬愛猫の異変に気付くためには、ご家庭での健康管理が大切です。</p></div><Notice>先にマイペットを登録してください。</Notice></section>;
+  if (!pets.length) return <section className="nm-stack nm-home-stack nm-portal-health"><div className="nm-portal-heading"><span>HEALTH DIARY</span><h2>健康日記</h2><p>なるべく早く愛犬愛猫の異変に気付くためには、ご家庭での健康管理が大切です。</p></div><Notice>先にマイペットを登録してください。</Notice></section>;
+  if (loadFailed) return <LoadErrorView note="これまでの記録はなくなっていません。" onRetry={() => void loadLogs()} />;
+  if (loading) return <LoadingView label="記録を読み込んでいます" />;
   const pet = pets.find(item => item.id === petId) || pets[0]; const petLogs = logs.filter(log => log.pet_id === pet.id);
-  if (view === 'record') return <section className="nm-stack nm-home-stack nm-v6-edit nm-v6-record-page"><button className="nm-back" type="button" onClick={() => setView('diary')}>← 健康日記へ戻る</button>
-    <div className="nm-v6-heading-row"><div className="nm-v6-heading"><span>DAILY RECORD</span><h2>{petLabel(pet)}の今日を記録</h2></div>{pets.length > 1 && <select className="nm-v6-pet-select" aria-label="記録するペット" value={pet.id} onChange={e => setPetId(e.target.value)}>{pets.map(item => <option key={item.id} value={item.id}>{petLabel(item)}</option>)}</select>}</div>
-    <p className="nm-v6-lead">空欄のままでも保存できます。毎日同じ条件で測ると、変化に気づきやすくなります。</p>
+  if (view === 'record') return <section className="nm-stack nm-home-stack nm-portal-edit nm-portal-record-page"><button className="nm-back" type="button" onClick={() => setView('diary')}>← 健康日記へ戻る</button>
+    <div className="nm-portal-heading-row"><div className="nm-portal-heading"><span>DAILY RECORD</span><h2>{petLabel(pet)}の今日を記録</h2></div>{pets.length > 1 && <select className="nm-portal-pet-select" aria-label="記録するペット" value={pet.id} onChange={e => setPetId(e.target.value)}>{pets.map(item => <option key={item.id} value={item.id}>{petLabel(item)}</option>)}</select>}</div>
+    <p className="nm-portal-lead">空欄のままでも保存できます。毎日同じ条件で測ると、変化に気づきやすくなります。</p>
     <HealthForm ctx={ctx} pet={pet} lastLog={petLogs[0] ?? null} onSaved={() => { void loadLogs(); setView('diary'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
-    <details className="nm-v6-details"><summary>おうちでの測り方（体重・心拍・呼吸）</summary><MeasureGuide /></details>
+    <details className="nm-portal-details"><summary>おうちでの測り方（体重・心拍・呼吸）</summary><MeasureGuide /></details>
     <p className="nm-note">数値だけで病気を判断するものではありません。普段と違う状態が続く、呼吸が苦しそう、ぐったりしているときは、記録を待たず獣医師へご相談ください。</p></section>;
   if (view === 'summary') return <HealthSummaryView ctx={ctx} pet={pet} onBack={() => setView('diary')} />;
   const latestWeight = petLogs.find(log => log.weight_kg != null)?.weight_kg; const latestHeart = petLogs.find(log => log.heart_rate_bpm != null)?.heart_rate_bpm; const latestResp = petLogs.find(log => log.respiratory_rate_bpm != null)?.respiratory_rate_bpm;
   const bars = healthBars(petLogs, keyName, period); const keyMeta = healthKeys.find(k => k.value === keyName)!;
   const recent = showAll ? petLogs.slice(0, 30) : petLogs.slice(0, 3);
-  return <section className="nm-stack nm-home-stack nm-v6-health">
-    <div className="nm-v6-heading-row"><div className="nm-v6-heading"><span>HEALTH DIARY</span><h2>健康日記</h2></div><button type="button" className="nm-v6-add" onClick={() => setView('record')}>＋ 今日を記録</button></div>
-    {pets.length > 1 && <div className="nm-v6-pet-switch" role="tablist" aria-label="記録を見るペット">{pets.map(item => <button type="button" role="tab" aria-selected={item.id === pet.id} className={item.id === pet.id ? 'active' : ''} key={item.id} onClick={() => setPetId(item.id)}><i>{item.imageUrl ? <img src={item.imageUrl} alt="" /> : null}</i>{petLabel(item)}</button>)}</div>}
-    <div className="nm-v6-vitals">
+  return <section className="nm-stack nm-home-stack nm-portal-health">
+    <div className="nm-portal-heading-row"><div className="nm-portal-heading"><span>HEALTH DIARY</span><h2>健康日記</h2></div><button type="button" className="nm-portal-add" onClick={() => setView('record')}>＋ 今日を記録</button></div>
+    {pets.length > 1 && <div className="nm-portal-pet-switch" role="tablist" aria-label="記録を見るペット">{pets.map(item => <button type="button" role="tab" aria-selected={item.id === pet.id} className={item.id === pet.id ? 'active' : ''} key={item.id} onClick={() => setPetId(item.id)}><i>{item.imageUrl ? <img src={item.imageUrl} alt="" /> : null}</i>{petLabel(item)}</button>)}</div>}
+    <div className="nm-portal-vitals">
       <div><span>体重</span><b>{latestWeight == null ? '—' : Number(latestWeight).toFixed(1)}<small>kg</small></b><em>{weekAgoNote(petLogs)}</em></div>
       <div><span>心拍</span><b>{latestHeart == null ? '—' : Math.round(Number(latestHeart))}<small>回/分</small></b><em>{stableNote(petLogs, 'heart')}</em></div>
       <div><span>呼吸</span><b>{latestResp == null ? '—' : Math.round(Number(latestResp))}<small>回/分</small></b><em>{stableNote(petLogs, 'resp')}</em></div>
     </div>
-    <div className="nm-v6-trend">
-      <div className="nm-v6-trend-head"><div className="nm-v6-heading"><span>{period === 'day' ? '日別' : period === 'week' ? '週平均' : '月平均'}</span><h2>{keyMeta.label}の推移</h2></div><div className="nm-v6-period" role="radiogroup" aria-label="期間">{([['day', '日'], ['week', '週'], ['month', '月']] as const).map(([value, label]) => <button type="button" role="radio" aria-checked={period === value} className={period === value ? 'active' : ''} key={value} onClick={() => setPeriod(value)}>{label}</button>)}</div></div>
-      <div className="nm-v6-keys" role="radiogroup" aria-label="指標">{healthKeys.map(k => <button type="button" role="radio" aria-checked={keyName === k.value} className={keyName === k.value ? 'active' : ''} key={k.value} onClick={() => setKeyName(k.value)}>{k.label}</button>)}</div>
-      {loading ? <div className="nm-v6-bars-empty"><b>記録を読み込んでいます…</b></div> : <HealthBars bars={bars} keyName={keyName} />}
+    <div className="nm-portal-trend">
+      <div className="nm-portal-trend-head"><div className="nm-portal-heading"><span>{period === 'day' ? '日別' : period === 'week' ? '週平均' : '月平均'}</span><h2>{keyMeta.label}の推移</h2></div><div className="nm-portal-period" role="radiogroup" aria-label="期間">{([['day', '日'], ['week', '週'], ['month', '月']] as const).map(([value, label]) => <button type="button" role="radio" aria-checked={period === value} className={period === value ? 'active' : ''} key={value} onClick={() => setPeriod(value)}>{label}</button>)}</div></div>
+      <div className="nm-portal-keys" role="radiogroup" aria-label="指標">{healthKeys.map(k => <button type="button" role="radio" aria-checked={keyName === k.value} className={keyName === k.value ? 'active' : ''} key={k.value} onClick={() => setKeyName(k.value)}>{k.label}</button>)}</div>
+      {loading ? <div className="nm-portal-bars-empty"><b>記録を読み込んでいます…</b></div> : <HealthBars bars={bars} keyName={keyName} />}
       <p>診察のときは、この画面を獣医師へ見せて「普段との差」と「変化の期間」をお伝えください。</p>
     </div>
-    <button type="button" className="nm-v6-btn nm-v6-btn-accent nm-v6-btn-wide" onClick={() => setView('summary')}>獣医師に見せる（直近30日のまとめ）</button>
-    <div className="nm-v6-recent">
-      <div className="nm-v6-recent-head"><b>最近の記録</b>{petLogs.length > 3 && <button type="button" className="nm-link" onClick={() => setShowAll(v => !v)}>{showAll ? '閉じる' : 'すべて見る'}</button>}</div>
-      {recent.length === 0 ? <p className="nm-v6-recent-empty">まだ記録がありません。「今日を記録」から始めましょう。</p> : recent.map(log => <div className="nm-v6-recent-row" key={log.id}><time>{log.logged_on.slice(5).replace('-', '.')}</time><div><b>{recordLine(log)}</b>{log.note && <p>{log.note}</p>}</div></div>)}
+    <button type="button" className="nm-portal-btn nm-portal-btn-accent nm-portal-btn-wide" onClick={() => setView('summary')}>獣医師に見せる（直近30日のまとめ）</button>
+    <div className="nm-portal-recent">
+      <div className="nm-portal-recent-head"><b>最近の記録</b>{petLogs.length > 3 && <button type="button" className="nm-link" onClick={() => setShowAll(v => !v)}>{showAll ? '閉じる' : 'すべて見る'}</button>}</div>
+      {recent.length === 0 ? <p className="nm-portal-recent-empty">まだ記録がありません。「今日を記録」から始めましょう。</p> : recent.map(log => <div className="nm-portal-recent-row" key={log.id}><time>{log.logged_on.slice(5).replace('-', '.')}</time><div><b>{recordLine(log)}</b>{log.note && <p>{log.note}</p>}</div></div>)}
     </div>
   </section>;
 }
 
-function PhotoForm({ ctx, pets, onDone }: { ctx: Ctx; pets: Pet[]; onDone: () => void }) {
+function PhotoForm({ ctx, pets, paused = false, pauseMessage = null, onDone }: { ctx: Ctx; pets: Pet[]; paused?: boolean; pauseMessage?: string | null; onDone: () => void }) {
   const [petId, setPetId] = useState(pets[0]?.id || ''); const [caption, setCaption] = useState(''); const [photo, setPhoto] = useState<OptimizedPhoto | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const choose = async (file?: File) => { if (!file) return; setBusy(true); setError(''); try { setPhoto(await optimizePhoto(file)); } catch (e) { setPhoto(null); setError(e instanceof Error ? e.message : '写真を読み込めませんでした'); } finally { setBusy(false); } };
-  const submit = async () => { if (!photo || !petId) return; setBusy(true); setError(''); try { await call(ctx, '/api/liff/nen/photos', { method: 'POST', body: JSON.stringify({ petId, caption, mimeType: photo.mimeType, data: photo.data }) }); setPhoto(null); setCaption(''); onDone(); } catch (e) { setError(e instanceof Error ? e.message : '投稿できませんでした'); } finally { setBusy(false); } };
+  const submit = async () => { if (paused || !photo || !petId) return; setBusy(true); setError(''); try { await call(ctx, '/api/liff/nen/photos', { method: 'POST', body: JSON.stringify({ petId, caption, mimeType: photo.mimeType, data: photo.data }) }); setPhoto(null); setCaption(''); onDone(); } catch (e) { setError(e instanceof Error ? e.message : '投稿できませんでした'); } finally { setBusy(false); } };
+  if (paused) return <section className="nm-photo-form-card">
+    <div className="nm-photo-section-title"><h2>写真を投稿する</h2><span>受付一時停止中</span></div>
+    <Notice>{pauseMessage || '写真の受付を一時停止しています。しばらくしてからお試しください。'}</Notice>
+  </section>;
   if (!pets.length) return <Notice>先にマイペットを登録してください。</Notice>;
   return <section className="nm-photo-form-card">
     <div className="nm-photo-section-title"><h2>写真を投稿する</h2><span>すべて必須</span></div>
     <label className="nm-photo-field"><span>ペットを選ぶ</span><select value={petId} onChange={e => setPetId(e.target.value)}>{pets.map(p => <option key={p.id} value={p.id}>{petLabel(p)}</option>)}</select></label>
     <div className="nm-photo-upload">
       <div className="nm-photo-label-row"><b>写真を選ぶ</b><small>選択後にプレビューします</small></div>
-      {photo ? <div className="nm-photo-selected"><div className="nm-photo-preview-frame"><img src={photo.data} alt="投稿前の写真プレビュー" /></div><div className="nm-photo-selected-actions"><strong>✓ 写真を選択しました</strong><label><input type="file" accept="image/*" onChange={e => void choose(e.target.files?.[0])} />↻ 選び直す</label></div></div> : <label className="nm-photo-picker-v6"><input type="file" accept="image/*" onChange={e => void choose(e.target.files?.[0])} /><strong aria-hidden="true">＋</strong><span>{busy ? '写真を読み込んでいます…' : '写真を選ぶ'}</span><small>縦長の写真も全体を確認できます</small></label>}
+      {photo ? <div className="nm-photo-selected"><div className="nm-photo-preview-frame"><img src={photo.data} alt="投稿前の写真プレビュー" /></div><div className="nm-photo-selected-actions"><strong>✓ 写真を選択しました</strong><label><input type="file" accept="image/*" onChange={e => void choose(e.target.files?.[0])} />↻ 選び直す</label></div></div> : <label className="nm-portal-photo-picker"><input type="file" accept="image/*" onChange={e => void choose(e.target.files?.[0])} /><strong aria-hidden="true">＋</strong><span>{busy ? '写真を読み込んでいます…' : '写真を選ぶ'}</span><small>縦長の写真も全体を確認できます</small></label>}
     </div>
     <label className="nm-photo-field"><span>ひとこと <small>300字まで</small></span><textarea value={caption} maxLength={300} placeholder="鹿肉ミンチの日は、待ちきれないこの笑顔です。" onChange={e => setCaption(e.target.value)} /><em>{caption.length} / 300</em></label>
     {error && <p className="nm-error" role="alert">{error}</p>}
@@ -587,13 +625,13 @@ function PhotoConsent({ ctx, photo, onDone }: { ctx: Ctx; photo: MemberPhoto; on
   </div>;
 }
 
-function PhotoList({ ctx, photos, onDone }: { ctx: Ctx; photos: MemberPhoto[]; onDone: () => void }) {
+function PhotoList({ ctx, photos, paused = false, onDone }: { ctx: Ctx; photos: MemberPhoto[]; paused?: boolean; onDone: () => void }) {
   return <section className="nm-photo-own-list">
     <div className="nm-photo-list-heading"><h2>自分の投稿</h2><span>{photos.length}件</span></div>
     {photos.length === 0 ? <div className="nm-photo-empty"><span aria-hidden="true">▧</span><b>まだ投稿がありません</b><p>お気に入りの一枚を投稿すると、ここに審査状況が表示されます。</p></div> : photos.map(photo => {
       const status = photoViewStatus(photo.status);
       return <article className="nm-photo-entry" key={photo.id}>
-        <div className="nm-photo-entry-main"><div className="nm-photo-entry-image"><img src={photo.imageUrl} alt={`${photoPetLabel(photo)}の投稿写真`} /></div><div className="nm-photo-entry-copy"><div><span className={`nm-photo-status nm-photo-status-${status}`}>{photoStatusLabel[status]}</span><time>{displayDate(photo.createdAt).replace(/^\d{4}\//, '')}</time></div><b>{photoPetLabel(photo)}</b>{status === 'pending' && <p>運営が内容を確認しています。</p>}{status === 'adopted' && <div className="nm-photo-adopted-copy">{photo.publicationConsent && <strong>公式サイトに掲載中</strong>}<em>5マイル付与</em></div>}{status === 'rejected' && <p>この投稿は公開されません。</p>}</div></div>
+        <div className="nm-photo-entry-main"><div className="nm-photo-entry-image">{photo.imageUrl ? <img src={photo.imageUrl} alt={`${photoPetLabel(photo)}の投稿写真`} /> : <span className="nm-photo-entry-placeholder">確認中</span>}</div><div className="nm-photo-entry-copy"><div><span className={`nm-photo-status nm-photo-status-${status}`}>{photoStatusLabel[status]}</span><time>{displayDate(photo.createdAt).replace(/^\d{4}\//, '')}</time></div><b>{photoPetLabel(photo)}</b>{status === 'pending' && <p>運営が内容を確認しています。</p>}{status === 'adopted' && <div className="nm-photo-adopted-copy">{!paused && photo.publicationConsent && <strong>公式サイトに掲載中</strong>}<em>5マイル付与</em></div>}{status === 'rejected' && <p>この投稿は公開されません。</p>}</div></div>
         {status === 'adopted' && <PhotoConsent ctx={ctx} photo={photo} onDone={onDone} />}
       </article>;
     })}
@@ -601,15 +639,16 @@ function PhotoList({ ctx, photos, onDone }: { ctx: Ctx; photos: MemberPhoto[]; o
 }
 
 function PhotosView({ ctx, data, onDone }: { ctx: Ctx; data: MemberData; onDone: () => void }) {
-  return <section className="nm-stack nm-home-stack nm-photo-page-v6" data-design-node="pNuzE">
+  const paused = data.photoSubmissionPaused === true;
+  return <section className="nm-stack nm-home-stack nm-portal-photo-page" data-design-node="pNuzE">
     <div className="nm-photo-intro"><span aria-hidden="true">▣</span><div><h2>うちの子の一枚を投稿</h2><p>採用された写真には 5マイルをプレゼント</p></div><p>投稿後は運営が内容を確認します。状態はこの画面でいつでも確認できます。</p></div>
-    <PhotoForm ctx={ctx} pets={data.pets} onDone={onDone} />
-    <PhotoList ctx={ctx} photos={data.photos} onDone={onDone} />
+    <PhotoForm ctx={ctx} pets={data.pets} paused={paused} pauseMessage={data.photoSubmissionPauseMessage ?? null} onDone={onDone} />
+    <PhotoList ctx={ctx} photos={data.photos} paused={paused} onDone={onDone} />
   </section>;
 }
 
 function OrdersView({ data, subscriptions }: { data: MemberData; subscriptions: SubscriptionContract[] }) {
-  return <section className="nm-stack nm-home-stack nm-orders-page-v6" data-design-node="sBTL8">
+  return <section className="nm-stack nm-home-stack nm-portal-orders-page" data-design-node="sBTL8">
     <div className="nm-order-intro"><span aria-hidden="true">▤</span><div><h2>お届けと購入履歴をまとめて確認</h2><p>定期便と通常購入をひとつの画面で確認できます</p></div><p>ホームの「最近の注文」から開いた注文も、こちらにまとまっています。</p></div>
     <section className="nm-order-section" aria-labelledby="subscription-heading">
       <div className="nm-order-section-heading"><div><span>SUBSCRIPTION</span><h2 id="subscription-heading">定期便の契約状況</h2></div><small>{subscriptions.length}件</small></div>
@@ -636,17 +675,18 @@ function OrdersView({ data, subscriptions }: { data: MemberData; subscriptions: 
 }
 
 
-const yen = (value: number) => `¥${Math.round(value).toLocaleString()}`;
+const yen = formatYen;
 const man = (value: number) => (value % 10_000 === 0 ? `${value / 10_000}` : (value / 10_000).toFixed(1));
 
 /**
- * メンバーシップシート（★V6 37-2 `lCs4n`）。
+ * メンバーシップシート（★37-2 `lCs4n`）。
  * 弧＝通年（1〜12月の購入額）の進捗、節目の丸＝ランクのしきい値（到達で✓）、中央＝使えるマイルのカウントアップ。
  * 画面を開くと弧は0から現在位置まで、数字は0から現在値まで約1.1秒で動く。
  */
 function MembershipSheet({ membership, ownerName }: { membership: Membership; ownerName: string }) {
-  const ranks = membership.ranks.length ? membership.ranks : [{ key: 'regular', name: 'レギュラー', thresholdYen: 0, mileRatePercent: 1 }];
-  const top = Math.max(1, ranks[ranks.length - 1]!.thresholdYen);
+  const positionKnown = membership.rankPositionKnown ?? (membership.rankConfigured !== false && membership.ranks.some(rank => rank.key === membership.rankKey));
+  const ranks = positionKnown ? membership.ranks : [];
+  const top = Math.max(1, ranks[ranks.length - 1]?.thresholdYen ?? 0);
   const rankIndex = Math.max(0, ranks.findIndex(rank => rank.key === membership.rankKey));
   const progress = Math.max(0, Math.min(1, membership.annualMilesYen / top));
   const [drawn, setDrawn] = useState(0);
@@ -656,22 +696,24 @@ function MembershipSheet({ membership, ownerName }: { membership: Membership; ow
   const gaugeLength = 346;
   const gaugeOffset = gaugeLength * (1 - drawn);
   return <section className="nm-membership-sheet" data-rank={Math.min(3, rankIndex)} aria-label={`${ownerName}さんの会員情報`}>
-      <div className="nm-rank-summary"><span className="nm-rank-pill">{membership.rankName}会員</span><small>MEMBERSHIP STATUS</small></div>
+      <div className="nm-rank-summary"><span className="nm-rank-pill">{membership.rankName === '未設定' || membership.rankName.endsWith('会員') ? membership.rankName : `${membership.rankName}会員`}</span><small>MEMBERSHIP STATUS</small></div>
       <div className="nm-gauge" aria-label={`使えるマイル ${membership.mileBalance.toLocaleString()}マイル。今年のマイル ${yen(membership.annualMilesYen)}`}>
         <svg viewBox="0 0 260 150" aria-hidden="true">
           <path className="nm-gauge-base" d="M20 130 A110 110 0 0 1 240 130"/>
-          <path className="nm-gauge-value" d="M20 130 A110 110 0 0 1 240 130" style={{ strokeDashoffset: gaugeOffset }}/>
+          {positionKnown && <path className="nm-gauge-value" d="M20 130 A110 110 0 0 1 240 130" style={{ strokeDashoffset: gaugeOffset }}/> }
           {ranks.map(rank => { const reached = membership.annualMilesYen >= rank.thresholdYen && rankIndex >= ranks.indexOf(rank); const { x, y } = point(rank.thresholdYen / top); return <g className={`nm-gauge-checkpoint ${reached ? 'reached' : ''}`} key={rank.key}><circle cx={x} cy={y} r="16"/><text x={x} y={y + 4} textAnchor="middle">{reached ? '✓' : man(rank.thresholdYen)}</text></g>; })}
         </svg>
         <div className="nm-gauge-number"><strong>{animatedMiles.toLocaleString()}</strong><span>使えるマイル</span></div>
       </div>
-      <div className="nm-rank-levels" style={{ gridTemplateColumns: `repeat(${ranks.length}, 1fr)` }}>{ranks.map((rank, index) => <div className={index <= rankIndex ? 'reached' : ''} key={rank.key}><i/><b>{rank.name}</b><span>{rank.thresholdYen === 0 ? '0円〜' : `年${man(rank.thresholdYen)}万円〜`}</span></div>)}</div>
+      {positionKnown && <div className="nm-rank-levels" style={{ gridTemplateColumns: `repeat(${ranks.length}, 1fr)` }}>{ranks.map((rank, index) => <div className={index <= rankIndex ? 'reached' : ''} key={rank.key}><i/><b>{rank.name}</b><span>{rank.thresholdYen === 0 ? '0円〜' : `年${man(rank.thresholdYen)}万円〜`}</span></div>)}</div>}
       <div className="nm-member-summary">
         <div><span>通年</span><b>{yen(membership.annualMilesYen)}</b></div>
         <div className="nm-member-next">
-          {membership.next
+          {positionKnown && membership.next
             ? <strong>{membership.next.name}まで あと {yen(membership.next.remainingYen)}</strong>
-            : <strong>最高ランクです</strong>}
+            : positionKnown
+              ? <strong>最高ランクです</strong>
+              : membership.rankName === '未設定' ? <strong>ランクは未設定です</strong> : null}
           {membership.validUntil ? <span>{membership.rankName}は {displayDate(membership.validUntil)} まで維持</span> : null}
         </div>
       </div>
@@ -679,11 +721,11 @@ function MembershipSheet({ membership, ownerName }: { membership: Membership; ow
 }
 
 function petAge(birthday: string): string {
-  const born = new Date(`${birthday}T00:00:00`);
+  const born = new Date(`${birthday}T00:00:00Z`);
   if (!Number.isFinite(born.getTime())) return '';
-  const today = new Date();
-  let years = today.getFullYear() - born.getFullYear();
-  const beforeBirthday = today.getMonth() < born.getMonth() || (today.getMonth() === born.getMonth() && today.getDate() < born.getDate());
+  const today = jstCalendar();
+  let years = today.getUTCFullYear() - born.getUTCFullYear();
+  const beforeBirthday = today.getUTCMonth() < born.getUTCMonth() || (today.getUTCMonth() === born.getUTCMonth() && today.getUTCDate() < born.getUTCDate());
   if (beforeBirthday) years -= 1;
   return years >= 0 ? `${years}歳` : '';
 }
@@ -694,7 +736,7 @@ function App({ ctx }: { ctx: Ctx }) {
   const load = useCallback(async () => { try { const r = await call<{ data: MemberData }>(ctx, '/api/liff/nen/member'); setData(r.data); } catch (e) { setError(e instanceof Error ? e.message : '読み込めませんでした'); } }, [ctx]);
   useEffect(() => { void load(); }, [load]);
   if (!data) return <main className="nm-app"><p>{error || '読み込み中…'}</p></main>;
-  const membership: Membership = data.membership ?? { rankKey: null, rankName: data.commerce.rank || 'レギュラー', mileRatePercent: null, annualMilesYen: data.commerce.purchaseAmount, lifetimeMilesYen: data.commerce.purchaseAmount, mileBalance: data.commerce.points, validUntil: null, next: null, ranks: [], milestones: [], nextMilestone: null };
+  const membership: Membership = data.membership ?? { rankConfigured: false, rankPositionKnown: false, rankKey: null, rankName: data.commerce.rank || '未設定', mileRatePercent: null, annualMilesYen: data.commerce.purchaseAmount, lifetimeMilesYen: data.commerce.purchaseAmount, mileBalance: data.commerce.points, validUntil: null, next: null, ranks: [], milestones: [], nextMilestone: null };
   const tabLabel = tabItems.find(item => item.value === tab)?.label || '';
   const subscriptions: SubscriptionContract[] = Array.isArray(data.commerce.subscription?.contracts)
     ? data.commerce.subscription.contracts
@@ -716,4 +758,4 @@ function App({ ctx }: { ctx: Ctx }) {
   </main>;
 }
 
-export function mountNenMember(container: HTMLElement, ctx: Ctx) { root?.unmount(); root = createRoot(container); root.render(<StrictMode><App ctx={ctx} /></StrictMode>); }
+export function mountNenMember(container: HTMLElement, ctx: Ctx) { root?.unmount(); root = createRoot(container); root.render(<StrictMode><App ctx={ctx} /></StrictMode>); const mounted = root; return () => { mounted.unmount(); if (root === mounted) root = null; }; }

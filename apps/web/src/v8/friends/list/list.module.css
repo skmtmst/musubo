@@ -1,0 +1,272 @@
+/*
+ * ★V8 友だち一覧（Pencil ）。枠・見出し・タブ枠・数の帯の地・道具の枠は型（ListPage）。
+ * 値は globals.css の [data-theme="v8"] の --tpl-fr-*。
+ */
+
+/* 閲覧のみの帯（見出しの下・タブの上）。 */
+.viewerBand { margin-bottom: var(--tpl-fm-band-after); }
+
+
+/* 道具の2段（「道具」：段の間10）。 */
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-fr-tools-gap);
+  width: 100%;
+  min-width: 0;
+}
+
+.toolRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+  min-width: 0;
+}
+
+.search { width: var(--tpl-fr-search-w); flex-shrink: 1; min-width: 0; }
+.searchField { width: 100%; }
+
+.spacer { flex: 1; min-width: 0; }
+
+.chips { display: flex; align-items: center; gap: var(--tpl-toolbar-gap); }
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  height: var(--tpl-chip-h);
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fr-delta-lh);
+  white-space: nowrap;
+}
+
+.selectedCount {
+  color: var(--color-accent-deep);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 枠のない文字ボタン（詳細条件・表示項目を編集）。 */
+.textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-fr-btn-gap);
+  height: var(--tpl-fr-text-btn-h);
+  padding: 0 var(--tpl-fr-btn-pad);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.textButton:hover { background: var(--color-canvas-sunken); color: var(--color-ink); }
+.textButtonOn { color: var(--color-accent-deep); }
+
+.columnsBox { display: inline-flex; position: relative; }
+
+.columnsMenu {
+  width: var(--tpl-fr-columns-menu-w);
+  padding: var(--tpl-fr-menu-pad);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-float);
+}
+
+.columnsItem { padding: var(--tpl-fr-menu-item-pad); border-radius: var(--radius-control); }
+.columnsItem:hover { background: var(--color-canvas-sunken); }
+
+.handoff {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-fr-btn-gap);
+  color: var(--color-accent-deep);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+  padding: var(--tpl-fr-applied-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-soft);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+.appliedLabel { color: var(--color-accent-deep); font-weight: 600; }
+
+.linkButton {
+  margin-left: auto;
+  color: var(--color-action);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.linkButton:hover { text-decoration: underline; }
+
+.optionsFailed { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+
+/* ── 表（：行の左右20・欄の間16・上下9） ── */
+.tableWrap { min-width: 0; transition: opacity var(--motion-fast) var(--motion-ease-out); }
+.refreshing { opacity: var(--tpl-fr-refresh-opacity); }
+
+.colCheck { width: var(--tpl-fr-col-check); }
+.colStar { width: var(--tpl-fr-col-star); }
+.colStar:first-child { width: calc(var(--tpl-fr-col-star) + var(--tpl-fr-row-side)); }
+/* 名前の列は顔の丸＋名前（「Kyohei Yamamoto」が切れない幅）を最低限とる。 */
+.colName { width: calc(var(--tpl-fr-avatar) + var(--tpl-fr-avatar-gap) + var(--tpl-fr-name-content-min)); }
+.colSupport { width: var(--tpl-fr-col-support); }
+/* 1152：氏名列は顔の丸なし、対応・シナリオは中身の幅まで。残りをタグ・最新の列へ回す。 */
+.colNameNarrow { width: var(--tpl-friend-list-width-1); }
+.colSupportNarrow { width: var(--tpl-friend-list-width-2); }
+.colScenarioNarrow { width: var(--tpl-friend-list-width-3); }
+.colLatestNarrow { width: var(--tpl-friend-list-width-4); }
+.colFieldNarrow { width: var(--tpl-friend-list-width-5); }
+.colScenario { width: var(--tpl-fr-col-scenario); }
+.colLatest { width: var(--tpl-fr-col-latest); }
+.colTags { width: var(--tpl-fr-col-tags); }
+.colSource { width: var(--tpl-fr-col-source); }
+.colLast { width: var(--tpl-fr-col-last); }
+.colMenu { width: var(--tpl-fr-col-menu); }
+
+.thFriendInner { display: inline-flex; align-items: center; gap: var(--tpl-fr-cell-gap); }
+.thStar { color: var(--color-ink-faint); flex-shrink: 0; }
+
+/*
+ * 大きな一覧は行を限定して描く。セルも content-visibility で省くと、
+ * 行高やタグ幅を測るたびに画面外のセルを描き直すため、セルは省かない。
+ * 枠の外の影・フォーカス輪郭まで描き、セルの端で切らない。
+ */
+:global([data-cell-presentation="friends"]) td:is([data-column-kind="check"], [data-column-kind="star"], [data-column-kind="menu"], .fixedContent) {
+  contain: layout style paint;
+  overflow-clip-margin: var(--tpl-fr-cell-inset);
+}
+
+.menuBox { display: flex; justify-content: flex-end; }
+
+.starButton {
+  margin-inline-start: calc((var(--tpl-icon-btn-row-icon) - var(--tpl-icon-btn-row)) / 2);
+}
+
+.star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-icon-btn-row-icon);
+  height: var(--tpl-icon-btn-row-icon);
+  vertical-align: middle;
+  border-radius: var(--radius-mini);
+  color: var(--color-ink-faint);
+}
+
+button.star:hover { background: var(--color-status-warn-soft); color: var(--color-status-warn-deep); }
+.starOn { color: var(--color-star-on); }
+.starOn svg { fill: currentColor; }
+
+.friendCell { display: flex; align-items: center; gap: var(--tpl-fr-avatar-gap); min-width: 0; }
+.friendText { display: flex; flex-direction: column; min-width: 0; }
+
+.friendName {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-fr-delta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.friendName:hover { color: var(--color-action); text-decoration: underline; }
+
+.sub {
+  overflow: hidden;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-fr-sub-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.supportCell { display: flex; flex-direction: column; gap: var(--tpl-fr-support-gap); min-width: 0; }
+.statusRow { display: flex; align-items: center; gap: var(--tpl-fr-btn-gap); min-width: 0; }
+
+
+.twoLine { display: flex; flex-direction: column; min-width: 0; }
+
+.cellText {
+  display: block;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fr-delta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 友だちの表のタグは名前を全部読ませたい（「LINEログイン」）。札1枚の上限だけこの表で広げる。 */
+.tags { --tpl-tag-overflow-max: min(176px, 100%); display: flex; align-items: center; gap: var(--tpl-fr-tag-gap); min-width: 0; overflow: hidden; }
+
+.tag {
+  min-width: 0;
+  max-width: var(--tpl-fr-tag-max);
+  overflow: hidden;
+  padding: var(--tpl-fr-tag-pad);
+  border-radius: var(--radius-mini);
+  box-shadow: var(--tpl-fr-shadow-outline);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fr-delta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tagRest {
+  flex-shrink: 0;
+  padding: var(--tpl-fr-tag-pad);
+  border-radius: var(--radius-mini);
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: var(--tpl-fr-delta-lh);
+}
+
+.faint { color: var(--color-ink-faint); font-size: var(--text-caption); }
+.scenarioCell { display: flex; align-items: center; gap: var(--polish-status-gap); min-width: 0; }
+
+.stateCell { padding: var(--tpl-fr-state-pad); }
+
+.skeletonRow { display: flex; align-items: center; gap: var(--tpl-fr-cell-gap); padding: var(--tpl-fr-row-block) var(--tpl-fr-row-side); }
+.skelBox { width: var(--tpl-fr-dot-box); height: var(--tpl-fr-dot-box); flex-shrink: 0; }
+.skelAvatar { width: var(--tpl-fr-avatar); height: var(--tpl-fr-avatar); flex-shrink: 0; }
+.skelName { width: var(--tpl-fr-skel-name); height: var(--tpl-fr-skel-h); }
+.skelCell { width: var(--tpl-fr-skel-cell); height: var(--tpl-fr-skel-h); }
+
+/* ページ送り（：左右20・高さ52）。 */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-toolbar-gap);
+  margin: var(--tpl-fr-pager-pull);
+  padding-left: var(--tpl-fr-row-side);
+}
+
+.pagerCount {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  line-height: var(--tpl-fr-pager-lh);
+  white-space: nowrap;
+}
+
+.bulkWrap { display: block; }
+
+/* 数の帯の「…」（絵：題の右端・16px）。 */

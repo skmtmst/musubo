@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../index';
-import type { AuthenticatedStaff } from '../middleware/auth';
+import type { Env } from '../worker-env';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite';
 
 const { ecCommerce } = await import('./ec-commerce');
@@ -91,8 +91,8 @@ describe('EC集計の期間（JST）', () => {
     ]);
   });
 
-  it('connectorのhealthもJSTの今日・この30日で数える（月末をまたぐ）', async () => {
-    // 2026-10-01 00:30 JST。この30日は 09-02 以降。09-01 23:59 JST は
+  it('connectorのhealthもJSTの今日・過去30日で数える（月末をまたぐ）', async () => {
+    // 2026-10-01 00:30 JST。過去30日は 09-02 以降。09-01 23:59 JST は
     // UTCの直前30日には入るが、JSTの30日には入らない。
     vi.setSystemTime(new Date('2026-09-30T15:30:00Z'));
     seedEvent(testDb, 'event-in', '2026-09-02T00:00:00+09:00');

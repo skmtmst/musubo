@@ -9,6 +9,7 @@ import {
   updateScenarioStep,
   type FriendScenario,
 } from '@line-crm/db';
+
 import { pushImmediateFirstStep } from './immediate-first-step';
 
 // cron との文面パリティ装飾だけモック（中身の同一性は既存の decoration
@@ -51,7 +52,7 @@ async function seedScenario(db: D1Database) {
 }
 
 /**
- * 即時1通目の版固定（#644）の実D1テスト。
+ * 即時1通目の版固定の実D1テスト。
  *
  * 友だち追加・タグ・LIFF はすべて pushImmediateFirstStep に集約されるので、
  * ここで「参加時に固定した公開版だけを読む」ことを実DBで確かめる。
@@ -71,7 +72,7 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-k1' });
     const enrollment = (await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id))!;
 
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-k2' });
 
     const { sent, client } = replyHarness();
@@ -86,10 +87,26 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     expect(JSON.stringify(sent[0].messages)).not.toContain('書き換えた1通目');
   });
 
+  it('初回の即時送信は共通情報が未解決なら送らない', async () => {
+    const { scenario, step1 } = await seedScenario(testDb.db);
+    testDb.raw.prepare("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('acc-1','店','ch','tok','secret')").run();
+    testDb.raw.prepare("UPDATE scenarios SET line_account_id='acc-1' WHERE id=?").run(scenario.id);
+    insertFriend(testDb.raw, 'friend-1', { line_account_id: 'acc-1' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '営業時間: {{var.hours}}' }, step1.scenario_id);
+    await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-common-var' });
+    const enrollment = (await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id))!;
+    const { sent, client } = replyHarness();
+    expect(await pushImmediateFirstStep(testDb.db, 'friend-1', scenario.id, ctx, {
+      enrollment: enrollment as FriendScenario, reply: { client, replyToken: 'rt-1' },
+    })).toBe(false);
+    expect(sent).toEqual([]);
+    expect(testDb.raw.prepare('SELECT var_key,reason FROM common_var_resolution_failures').all()).toEqual([{var_key:'hours',reason:'missing'}]);
+  });
+
   it('公開後の template 編集は固定版へ混入しない', async () => {
     const scenario = await createScenario(testDb.db, { name: '案内', triggerType: 'manual' });
     // template の解決は「公開版があり、持ち主が両方はっきりしていて一致する」
-    // ときだけ通る（#645）。その条件を満たす形で置く。
+    // ときだけ通る。その条件を満たす形で置く。
     testDb.raw
       .prepare(
         `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
@@ -172,4 +189,18 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     expect(ok).toBe(false);
     expect(sent).toHaveLength(0);
   });
+  it('質問つきflexは未使用の控えや選択後返信の札を初回に解決しない',async()=>{
+    const {scenario,step1}=await seedScenario(testDb.db);
+    insertFriend(testDb.raw,'friend-1');
+    testDb.raw.prepare("UPDATE scenario_steps SET message_type='flex',message_content=?,question_json=? WHERE id=?").run(
+      'JSONではない控え {{answer:sample-missing:block-missing}}',
+      JSON.stringify({intro:'質問の前文',text:'見本の質問',tapMode:'single',choices:[{label:'見本',behavior:'none',reply:'{{answer:sample-later:block-later}}'}]}),step1.id);
+    await publishScenarioVersion(testDb.db,scenario.id,{staffId:null,idempotencyKey:'sample-question-flex'});
+    const enrollment=await enrollFriendInScenario(testDb.db,'friend-1',scenario.id);
+    const {sent,client}=replyHarness();
+    expect(await pushImmediateFirstStep(testDb.db,'friend-1',scenario.id,ctx,{enrollment:enrollment as FriendScenario,reply:{client,replyToken:'sample-reply'}})).toBe(true);
+    expect(JSON.stringify(sent)).toContain('見本の質問');
+    expect(JSON.stringify(sent)).not.toContain('sample-missing');
+  });
+
 });

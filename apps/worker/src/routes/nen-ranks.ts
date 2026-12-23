@@ -1,4 +1,7 @@
-import { Hono, type Context } from 'hono';
+import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
+import { sqlIdSet } from '@line-crm/db/id-queries';
+import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   NenRankValidationError,
   countNenMilestoneReached,
@@ -10,19 +13,25 @@ import {
   getNenRankSettings,
   jstNow,
   listNenMembers,
-  resolveRank,
   saveNenLifetimeMilestones,
   saveNenRankSettings,
   setNenRankSyncStatus,
   setNenRankTagId,
+  validateNenRankInputs,
   type NenMemberListOptions,
   type NenRankSetting,
 } from '@line-crm/db';
-import type { Env } from '../index.js';
-import { requireRole } from '../middleware/role-guard.js';
+import { fail } from '../lib/fail.js';
+import { ACCOUNT_KEYS, bodySingleAccountIds } from '../middleware/feature-body-accounts.js';
+import { accountFeatureAvailability } from '../services/feature-enforcement.js';
+import { hasNenMemberAccess, isNenMemberPath } from '../services/nen-member-access.js';
+import type { Env } from '../worker-env.js';
+import { denyReadOnly, requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { NenRankSyncError, buildNenRankSyncPayload, pushNenRankSettingsToEc } from '../services/nen-rank-sync.js';
 import { refreshAllNenTags } from '../services/nen-tag-sync.js';
+import { deleteNenRank, NenRankDeleteError, countRankMembers, rankDeleteMembers, type ConfirmedRankMember } from '../services/nen-rank-delete.js';
+import { getMemberRankSync, syncMemberRanks } from '../services/nen-member-rank-sync.js';
 import {
   ENERGY_FACTORS,
   NenFeedingValidationError,
@@ -36,7 +45,7 @@ import {
 } from '../services/nen-feeding.js';
 
 /**
- * 然-NEN- 会員（ランク・ライフタイム・マイル）。★V6 37-1（`IqL2Z`）／37-1-A（`p7xHl`）／37-1-B（`Vt65m`）。
+ * 然-NEN- 会員（ランク・ライフタイム・マイル）。★37-1（`IqL2Z`）／37-1-A（`p7xHl`）／37-1-B（`Vt65m`）。
  *
  * - 設定の正本はここ（LINE管理画面）。保存すると版が上がり、ECへ署名付きで送る。
  * - 計算はEC側。結果は `POST /api/integrations/eccube/events` の `membership` で届く。
@@ -44,16 +53,31 @@ import {
  */
 const nenRanks = new Hono<Env>();
 
+export const nenMemberScopeGuard: MiddlewareHandler<Env> = async (c, next) => {
+  if (!isNenMemberPath(c.req.path)) return next();
+  const ids = [...ACCOUNT_KEYS.flatMap(key => c.req.queries(key) ?? []), ...await bodySingleAccountIds(c)].map(id => id.trim()).filter(Boolean);
+  if (new Set(ids).size > 1) return c.json({ success: false, error: '指定されたLINEアカウントが一致しません', code: 'LINE_ACCOUNT_MISMATCH' }, 403);
+  return next();
+};
+nenRanks.use('/api/nen/*', nenMemberScopeGuard);
+
 function accountIdFrom(c: Context<Env>, body?: Record<string, unknown> | null): string {
-  const fromBody = body && typeof body.accountId === 'string' ? body.accountId : '';
-  const fromQuery = c.req.query('accountId') ?? '';
+  const fromBody = ACCOUNT_KEYS.map(key => body?.[key]).find(value => typeof value === 'string' && value.trim()) as string | undefined;
+  const fromQuery = ACCOUNT_KEYS.map(key => c.req.query(key)).find(value => value?.trim()) ?? '';
   return (fromBody || fromQuery).trim();
 }
 
 async function requireAccount(c: Context<Env>, accountId: string): Promise<Response | null> {
-  if (!accountId) return c.json({ success: false, error: 'accountId is required' }, 400);
+  if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
+  }
+  if (isNenMemberPath(c.req.path)) {
+    const availability = await accountFeatureAvailability(c.env.DB, accountId, 'ec_commerce');
+    const readOnlyContract = (c.req.method === 'GET' || c.req.method === 'HEAD') && availability.reason === 'contract_unavailable';
+    if (!await hasNenMemberAccess(c.env.DB, accountId) || (!availability.effectiveEnabled && !readOnlyContract)) {
+      return c.json({ success: false, error: 'この機能は使えません', code: 'FEATURE_UNAVAILABLE' }, 403);
+    }
   }
   return null;
 }
@@ -75,8 +99,8 @@ async function tagNames(db: D1Database, ids: Array<string | null>): Promise<Map<
   const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
   if (unique.length === 0) return new Map();
   const rows = await db.prepare(
-    `SELECT id, name FROM tags WHERE id IN (${unique.map(() => '?').join(',')})`,
-  ).bind(...unique).all<{ id: string; name: string }>();
+    `SELECT id, name FROM tags WHERE id IN (${sqlIdSet(unique).sql})`,
+  ).bind(...(unique.length ? sqlIdSet(unique).binds : [])).all<{ id: string; name: string }>();
   return new Map(rows.results.map((row) => [row.id, row.name]));
 }
 
@@ -106,7 +130,8 @@ async function syncToEc(c: Context<Env>, accountId: string): Promise<{ status: '
     getNenRankRules(db, accountId),
     getNenLifetimeMilestones(db, accountId),
   ]);
-  if (!rules) return { status: 'skipped', error: null };
+  if (!ranks.length) return { status: 'failed', error: 'ランクが未設定です。初期ランクを作成してください' };
+  if (!rules) return { status: 'failed', error: 'ランクの設定を保存してから再同期してください' };
   const baseUrl = c.env.NEN_EC_BASE_URL;
   const secret = c.env.ECCUBE_WEBHOOK_SECRET;
   if (!baseUrl || !secret) {
@@ -127,9 +152,8 @@ async function syncToEc(c: Context<Env>, accountId: string): Promise<{ status: '
 
 async function settingsResponse(c: Context<Env>, accountId: string) {
   const db = c.env.DB;
-  await ensureNenRankDefaults(db, accountId);
   const [ranks, rules, milestones, kpis] = await Promise.all([
-    getNenRankSettings(db, accountId).then((rows) => ensureRankTags(db, rows, jstNow())),
+    getNenRankSettings(db, accountId),
     getNenRankRules(db, accountId),
     getNenLifetimeMilestones(db, accountId),
     getNenMemberKpis(db, [accountId]),
@@ -169,17 +193,108 @@ nenRanks.get('/api/nen/rank-settings', async (c) => {
   return c.json({ success: true, data: await settingsResponse(c, accountId) });
 });
 
+nenRanks.post('/api/nen/rank-settings/initialize', requireRole('owner', 'admin'), denyReadOnly(), inputJsonBoundary({"accountId":["string"]}), async (c) => {
+  const body = await c.req.json<{ accountId?: string }>().catch(() => null);
+  const accountId = accountIdFrom(c, body);
+  const denied = await requireAccount(c, accountId);
+  if (denied) return denied;
+  await ensureNenRankDefaults(c.env.DB, accountId);
+  await ensureRankTags(c.env.DB, await getNenRankSettings(c.env.DB, accountId), jstNow());
+  return c.json({ success: true, data: await settingsResponse(c, accountId) });
+});
+
+nenRanks.get('/api/nen/rank-settings/:id/delete-preview', requireRole('owner','admin'), async c=>{
+  const accountId=accountIdFrom(c),denied=await requireAccount(c,accountId);
+  if(denied)return denied;
+  const [ranks,rules]=await Promise.all([getNenRankSettings(c.env.DB,accountId),getNenRankRules(c.env.DB,accountId)]);
+  const rank=ranks.find(item=>item.id===c.req.param('id'));
+  if(!rank||!rules)return c.json({success:false,error:'ランクが見つかりません'},404);
+  const members=await rankDeleteMembers(c.env.DB,accountId,rank.rank_key);
+  return c.json({success:true,data:{count:members.length,members,version:rules.version}});
+});
+
+nenRanks.delete('/api/nen/rank-settings/:id', requireRole('owner', 'admin'), async (c) => {
+  const body = await c.req.json<{ accountId?: string; replacementRankId?: unknown; expectedVersion?: unknown; confirmedMembers?:unknown }>().catch(() => null);
+  const accountId = accountIdFrom(c, body);
+  const denied = await requireAccount(c, accountId);
+  if (denied) return denied;
+  if (!body || typeof body.expectedVersion !== 'number' || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1) {
+    return c.json({ success: false, error: 'expectedVersionには読み込んだ版を指定してください' }, 400);
+  }
+  if (body.replacementRankId != null && (typeof body.replacementRankId !== 'string' || !body.replacementRankId.trim())) {
+    return c.json({ success: false, error: '移す先のランクを選んでください' }, 400);
+  }
+  if(body.confirmedMembers!==undefined&&(!Array.isArray(body.confirmedMembers)||body.confirmedMembers.some((item:unknown)=>!item||typeof item!=='object'||typeof (item as ConfirmedRankMember).friendId!=='string'||!((item as ConfirmedRankMember).customerId===null||typeof (item as ConfirmedRankMember).customerId==='string'))||new Set(body.confirmedMembers.map((item:ConfirmedRankMember)=>item.friendId)).size!==body.confirmedMembers.length))return c.json({success:false,error:'確認した会員を指定してください'},400);
+  const actor = `musubo:${c.get('staff').id}`;
+  if (actor.length > 128) return c.json({ success: false, error: '担当者IDが長すぎます' }, 400);
+  try {
+    const data = await deleteNenRank(c.env.DB, accountId, c.req.param('id'),
+      typeof body.replacementRankId === 'string' ? body.replacementRankId : null, body.expectedVersion,
+      async (ranks, now) => {
+        if(body.confirmedMembers===undefined)return ensureRankTags(c.env.DB,ranks,now);
+        const names=await tagNames(c.env.DB,ranks.map(rank=>rank.tag_id));
+        if(ranks.some(rank=>!rank.tag_id||!names.has(rank.tag_id)))throw new NenRankDeleteError('ランクのタグを保存してから再確認してください',409,await countRankMembers(c.env.DB,accountId,ranks[0].rank_key));
+        return ranks;
+      }, actor,body.confirmedMembers as ConfirmedRankMember[]|undefined);
+    let ecSyncResult;
+    try {
+      ecSyncResult = await syncMemberRanks(c.env.DB, accountId, data.operationId, memberSyncConfig(c));
+    } catch {
+      // 削除は既に保存済み。結果の保存障害を削除失敗として返さない。
+      return c.json({ success: true, data: { ...data, ecSyncResult: null,
+        message: '移し替えは保存しました。ECの送信結果を確認できませんでした。操作IDで確認してやり直してください' } });
+    }
+    return c.json({ success: true, data: { ...data, ecSync: ecSyncResult.status, ecSyncResult,
+      message: ecSyncResult.status === 'synced' ? '会員のランクをECへ反映しました'
+        : ecSyncResult.status === 'failed' ? 'ECへの反映に失敗した会員がいます。結果を確認してやり直してください' : data.message } });
+  } catch (error) {
+    if (error instanceof NenRankDeleteError) return inputError(c, { success: false, error: error.message,...(error.currentCount===undefined?{}:{data:{count:error.currentCount}}) }, error.status, []);
+    throw error;
+  }
+});
+
+function memberSyncConfig(c: Context<Env>) {
+  return { enabled: c.env.NEN_EC_MEMBER_RANK_SYNC_ENABLED, baseUrl: c.env.NEN_EC_BASE_URL,
+    secret: c.env.ECCUBE_WEBHOOK_SECRET };
+}
+
+nenRanks.get('/api/nen/rank-settings/member-sync/:operationId', requireRole('owner', 'admin'), async (c) => {
+  const accountId = accountIdFrom(c);
+  const denied = await requireAccount(c, accountId);
+  if (denied) return denied;
+  const data = await getMemberRankSync(c.env.DB, accountId, c.req.param('operationId'), c.req.query('afterId'));
+  if (!data.total) return c.json({ success: false, error: '会員の送信記録が見つかりません' }, 404);
+  return c.json({ success: true, data });
+});
+
+nenRanks.post('/api/nen/rank-settings/member-sync/:operationId/retry', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"]}), async (c) => {
+  const body = await c.req.json<{ accountId?: string }>().catch(() => null);
+  const accountId = accountIdFrom(c, body);
+  const denied = await requireAccount(c, accountId);
+  if (denied) return denied;
+  const operationId = c.req.param('operationId');
+  if (!(await getMemberRankSync(c.env.DB, accountId, operationId)).total) {
+    return c.json({ success: false, error: '会員の送信記録が見つかりません' }, 404);
+  }
+  return c.json({ success: true, data: await syncMemberRanks(c.env.DB, accountId, operationId, memberSyncConfig(c)) });
+});
+
 type RankBody = { accountId?: string; ranks?: Array<{ id?: string | null; name?: unknown; annualThresholdYen?: unknown; mileRatePercent?: unknown }> };
 
-nenRanks.put('/api/nen/rank-settings', requireRole('owner', 'admin'), async (c) => {
+nenRanks.put('/api/nen/rank-settings', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"],"ranks":["array"]}), async (c) => {
   const body = await c.req.json<RankBody>().catch(() => null);
   const accountId = accountIdFrom(c, body);
   const denied = await requireAccount(c, accountId);
   if (denied) return denied;
-  if (!body || !Array.isArray(body.ranks)) return c.json({ success: false, error: 'ranks is required' }, 400);
+  if (!body || !Array.isArray(body.ranks)) return inputError(c, { success: false, error: 'ranks is required' }, 400, ["ranks"]);
   const now = jstNow();
   try {
-    await ensureNenRankDefaults(c.env.DB, accountId, now);
+    validateNenRankInputs(body.ranks.map((rank) => ({ id: typeof rank.id === 'string' ? rank.id : null,
+      name: String(rank.name ?? ''), annualThresholdYen: Number(rank.annualThresholdYen), mileRatePercent: Number(rank.mileRatePercent) })));
+    const existing = await getNenRankSettings(c.env.DB, accountId);
+    if (existing.some((rank) => !body.ranks!.some((input) => input.id === rank.id))) {
+      return inputError(c, { success: false, error: 'ランクの削除は、版と移す先を指定して削除操作から行ってください' }, 400, ["ranks","accountId","ranks"]);
+    }
     const saved = await saveNenRankSettings(c.env.DB, accountId, body.ranks.map((rank) => ({
       id: typeof rank.id === 'string' ? rank.id : null,
       name: String(rank.name ?? ''),
@@ -188,7 +303,7 @@ nenRanks.put('/api/nen/rank-settings', requireRole('owner', 'admin'), async (c) 
     })), now);
     await ensureRankTags(c.env.DB, saved, now);
   } catch (error) {
-    if (error instanceof NenRankValidationError) return c.json({ success: false, error: error.message }, 400);
+    if (error instanceof NenRankValidationError) return inputError(c, { success: false, error: error.message }, 400, ['ranks']);
     throw error;
   }
   const sync = await syncToEc(c, accountId);
@@ -199,41 +314,45 @@ nenRanks.put('/api/nen/rank-settings', requireRole('owner', 'admin'), async (c) 
 
 type MilestoneBody = { accountId?: string; milestones?: Array<{ id?: string | null; thresholdYen?: unknown; title?: unknown; notifyOnReach?: unknown }> };
 
-nenRanks.put('/api/nen/lifetime-milestones', requireRole('owner', 'admin'), async (c) => {
+nenRanks.put('/api/nen/lifetime-milestones', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"],"milestones":["array"]}), async (c) => {
   const body = await c.req.json<MilestoneBody>().catch(() => null);
   const accountId = accountIdFrom(c, body);
   const denied = await requireAccount(c, accountId);
   if (denied) return denied;
-  if (!body || !Array.isArray(body.milestones)) return c.json({ success: false, error: 'milestones is required' }, 400);
+  if (!body || !Array.isArray(body.milestones)) return inputError(c, { success: false, error: 'milestones is required' }, 400, ["milestones"]);
   const now = jstNow();
   try {
-    await ensureNenRankDefaults(c.env.DB, accountId, now);
     await saveNenLifetimeMilestones(c.env.DB, accountId, body.milestones.map((milestone) => ({
       id: typeof milestone.id === 'string' ? milestone.id : null,
       thresholdYen: Number(milestone.thresholdYen),
       title: String(milestone.title ?? ''),
-      notifyOnReach: milestone.notifyOnReach !== false,
+      notifyOnReach: milestone.notifyOnReach === undefined ? undefined : milestone.notifyOnReach !== false,
     })), now);
   } catch (error) {
-    if (error instanceof NenRankValidationError) return c.json({ success: false, error: error.message }, 400);
+    if (error instanceof NenRankValidationError) return inputError(c, { success: false, error: error.message }, 400, ['milestones']);
     throw error;
   }
   const sync = await syncToEc(c, accountId);
   return c.json({ success: true, data: { ...(await settingsResponse(c, accountId)), sync } });
 });
 
-nenRanks.post('/api/nen/rank-settings/resync', requireRole('owner', 'admin'), async (c) => {
+nenRanks.post('/api/nen/rank-settings/resync', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"]}), async (c) => {
   const body = await c.req.json<{ accountId?: string }>().catch(() => null);
   const accountId = accountIdFrom(c, body);
   const denied = await requireAccount(c, accountId);
   if (denied) return denied;
-  await ensureNenRankDefaults(c.env.DB, accountId);
+  if (!(await getNenRankSettings(c.env.DB, accountId)).length) {
+    return c.json({ success: false, error: 'ランクが未設定です。初期ランクを作成してください' }, 409);
+  }
+  if (!(await getNenRankRules(c.env.DB, accountId))) {
+    return c.json({ success: false, error: 'ランクの設定を保存してから再同期してください' }, 409);
+  }
   const sync = await syncToEc(c, accountId);
   return c.json({ success: true, data: { ...(await settingsResponse(c, accountId)), sync } });
 });
 
 /**
- * 主食のカロリー表（★V6 37-1 会員 › 給与量）。マイページ「今日の目安」のグラム数はここから決まる。
+ * 主食のカロリー表（★37-1 会員 › 給与量）。マイページ「今日の目安」のグラム数はここから決まる。
  * ペットの正本は LINE 側。EC には送らない。
  */
 function feedingProductsResponse(products: Awaited<ReturnType<typeof listFeedingProducts>>, petCount: number, treatLimitPercent: number) {
@@ -260,12 +379,12 @@ nenRanks.get('/api/nen/feeding-products', async (c) => {
   return c.json({ success: true, data: feedingProductsResponse(products, petCount, treatLimitPercent) });
 });
 
-nenRanks.put('/api/nen/feeding-products', requireRole('owner', 'admin'), async (c) => {
+nenRanks.put('/api/nen/feeding-products', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"]}), async (c) => {
   const body = await c.req.json<{ accountId?: string; products?: unknown; treatLimitPercent?: unknown }>().catch(() => null);
   const accountId = accountIdFrom(c, body);
   const denied = await requireAccount(c, accountId);
   if (denied) return denied;
-  if (!body || !Array.isArray(body.products)) return c.json({ success: false, error: 'products is required' }, 400);
+  if (!body || !Array.isArray(body.products)) return inputError(c, { success: false, error: 'products is required' }, 400, ["products"]);
   const now = jstNow();
   let products;
   let treatLimitPercent: number;
@@ -274,7 +393,7 @@ nenRanks.put('/api/nen/feeding-products', requireRole('owner', 'admin'), async (
     products = await saveFeedingProducts(c.env.DB, accountId, body.products, now);
     await saveTreatLimitPercent(c.env.DB, accountId, treatLimitPercent, now);
   } catch (error) {
-    if (error instanceof NenFeedingValidationError) return c.json({ success: false, error: error.message }, 400);
+    if (error instanceof NenFeedingValidationError) return inputError(c, { success: false, error: error.message }, 400, ['products']);
     throw error;
   }
   // 表や上限を変えたら、登録済みのペットの目安も直す（表示は毎回計算するが、保存値も揃えておく）。
@@ -289,34 +408,44 @@ nenRanks.get('/api/nen/members', async (c) => {
   if (denied) return denied;
   const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
   const accountIds: Array<string | null> = scope.allowedAccountIds.includes(accountId) ? [accountId] : [];
-  await ensureNenRankDefaults(c.env.DB, accountId);
   const ranks = await getNenRankSettings(c.env.DB, accountId);
   const sortParam = c.req.query('sort');
   const petParam = c.req.query('pet');
+  const linkParam = c.req.query('link');
+  // ★V8「○○以上」の札：区切りに合うランクキーをカンマ区切りで受ける。
+  const rankKeys = (c.req.query('ranks') ?? '')
+    .split(',')
+    .map((key) => key.trim())
+    .filter((key) => key && ranks.some((rank) => rank.rank_key === key))
+    .slice(0, 8);
+  const { page, limit: pageSize } = parseOffsetPaging({ page: c.req.query('page'), limit: c.req.query('pageSize') }, { defaultLimit: 20, pagePolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1 }, limitPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1, maximum: 100 } });
   const options: NenMemberListOptions = {
     accountIds,
     rankKey: c.req.query('rank') || null,
+    rankKeys,
+    linkedOnly: linkParam === 'linked' || linkParam === 'unlinked' ? linkParam : undefined,
     petFilter: petParam === 'with' || petParam === 'without' ? petParam : 'any',
     query: c.req.query('q') ?? '',
     sort: sortParam === 'lifetime_desc' || sortParam === 'balance_desc' || sortParam === 'recent' ? sortParam : 'annual_desc',
-    page: Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1),
-    pageSize: 20,
+    page,
+    pageSize,
   };
   const [{ items, total }, kpis] = await Promise.all([
     listNenMembers(c.env.DB, options),
     getNenMemberKpis(c.env.DB, accountIds),
   ]);
   const data = items.map((row) => {
-    const annual = row.member_rank_key ? row.annual_miles_yen : Math.max(row.annual_miles_yen, 0);
-    const { rank } = resolveRank(ranks, annual || row.lifetime_miles_yen, row.member_rank_key);
+    const ecRankKey = row.member_rank_key?.trim() ? row.member_rank_key : null;
+    const ecRankName = row.ec_member_rank_name?.trim() ? row.ec_member_rank_name : null;
+    const matchingRank = ecRankKey ? ranks.find((item) => item.rank_key === ecRankKey) : null;
     return {
       friendId: row.friend_id,
       name: row.display_name ?? '',
       pictureUrl: row.picture_url,
       customerId: row.customer_id,
-      rankKey: rank?.rank_key ?? null,
-      rankName: rank?.name ?? row.member_rank,
-      mileRatePercent: row.mile_rate_percent ?? rank?.mile_rate_percent ?? null,
+      rankKey: ecRankKey ?? matchingRank?.rank_key ?? null,
+      rankName: matchingRank?.name ?? (ecRankKey ? ecRankName : null) ?? '未設定',
+      mileRatePercent: row.mile_rate_percent ?? matchingRank?.mile_rate_percent ?? null,
       annualMilesYen: row.annual_miles_yen,
       lifetimeMilesYen: row.lifetime_miles_yen,
       mileBalance: row.mile_balance,
@@ -330,14 +459,12 @@ nenRanks.get('/api/nen/members', async (c) => {
   });
   return c.json({
     success: true,
-    data: {
-      items: data,
+    data: buildOffsetListResponse({ items: data,
       total,
       page: options.page,
       pageSize: options.pageSize,
       kpis,
-      ranks: ranks.map((rank) => ({ key: rank.rank_key, name: rank.name, annualThresholdYen: rank.annual_threshold_yen, mileRatePercent: rank.mile_rate_percent })),
-    },
+      ranks: ranks.map((rank) => ({ key: rank.rank_key, name: rank.name, annualThresholdYen: rank.annual_threshold_yen, mileRatePercent: rank.mile_rate_percent })), paging: { limit: pageSize, offset: (page - 1) * pageSize }, sort: [] }),
   });
 });
 

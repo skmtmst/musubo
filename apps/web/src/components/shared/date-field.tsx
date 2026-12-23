@@ -1,12 +1,17 @@
 'use client'
 
-import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { jstDate } from '@/lib/jst-datetime'
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import MenuPortal from './menu-portal'
+import Button from './button'
+import selectStyles from './select-menu.module.css'
+import choiceStyles from './choice-field.module.css'
 import styles from './date-field.module.css'
+import { joinDescribedBy, useFieldContext } from './field-context'
 
 /**
- * 日付の選択。Pencil ★V7「日付の選択」（V7 文書 `Fw065`）。
+ * 日付の選択。Pencil ★V8（V8.pen）「日付の入力（カレンダー）」。
  *
  * ブラウザ任せの `<input type="date">` は、表示が英語の書式になり、画面ごとに見た目も違った。
  * 値は今までどおり `YYYY-MM-DD` の文字列（空は ''）で受け渡すので、`type="date"` の
@@ -14,16 +19,20 @@ import styles from './date-field.module.css'
  *
  * - 表示は「2026年9月23日（水）」。暦は6週を常に出す（月によって高さが変わらない）
  * - キーボード：欄で Enter・↓ で開く／矢印で1日・1週／PageUp・PageDown で月／Home・End で週の端／
- *   Enter・Space で選ぶ／Esc で閉じて欄へ戻る
+ *   Enter・Space・日の押下で即時反映／確定で閉じる／Esc・キャンセルで開く前の日付に戻して欄へ戻る
  * - 動き：暦は motion-fast で欄の下から出る。月送りは段が 12px 横から薄く入る（motion-base）
  */
 export default function DateField({
   value,
   onChange,
+  inline = false,
   min,
   max,
   disabled = false,
   invalid = false,
+  size = 'standard',
+  displayFormat = 'full',
+  clearable = true,
   placeholder = '日付を選ぶ',
   id,
   name,
@@ -33,11 +42,18 @@ export default function DateField({
   'aria-describedby': ariaDescribedBy,
 }: {
   value: string
+  /** 日時選択などの窓内に暦だけを表示する。 */
+  inline?: boolean
   onChange: (value: string) => void
   min?: string
   max?: string
   disabled?: boolean
   invalid?: boolean
+  size?: 'standard' | 'compact' | 'hours'
+  /** 狭い道具欄では月日だけを表示。年を含む全文はtitleと暦に残す。 */
+  displayFormat?: 'full' | 'short' | 'day'
+  /** false で「日付を消す」の×を出さない（日付が必ず要る欄。業種ダッシュボードの日付の段）。既定は出す。 */
+  clearable?: boolean
   placeholder?: string
   id?: string
   name?: string
@@ -46,11 +62,21 @@ export default function DateField({
   'aria-labelledby'?: string
   'aria-describedby'?: string
 }) {
+  // Field の中に置くと、欄の誤り（赤）と説明の読み上げを受け取る。
+  const field = useFieldContext()
+  invalid = invalid || Boolean(field?.invalid)
   const autoId = useId()
-  const fieldId = id ?? autoId
+  const fieldId = id ?? field?.controlId ?? autoId
   const dialogId = `${fieldId}-calendar`
   const selected = parseDate(value)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(inline)
+  const [draftValue, setDraftValue] = useState(value)
+  const openedValue = useRef(value)
+  const emittedValue = useRef(value)
+  const acceptedValues = useRef<Set<string>>(new Set([value]))
+  if (open && !inline && value === emittedValue.current && acceptedValues.current.size > 1) {
+    acceptedValues.current = new Set([value])
+  }
   const [focused, setFocused] = useState<Date>(() => selected ?? today())
   const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -75,6 +101,15 @@ export default function DateField({
   const minDate = parseDate(min ?? '')
   const maxDate = parseDate(max ?? '')
   const isDisabled = (day: Date) => Boolean((minDate && day < minDate) || (maxDate && day > maxDate))
+  const draftDate = parseDate(draftValue)
+  const draftInvalid = Boolean(draftValue && (!draftDate || isDisabled(draftDate)))
+  const stale = open && !inline && !acceptedValues.current.has(value)
+  const confirmDisabled = disabled || stale || draftInvalid
+  const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : disabled ? '日付を変更できません。' : undefined
+
+  useEffect(() => {
+    if (inline) setDraftValue(value)
+  }, [inline, value])
 
   // 外側を押したときの扱いは MenuPortal に任せる（箱の中の日付押しで閉じない）。
 
@@ -83,8 +118,23 @@ export default function DateField({
     gridRef.current?.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus()
   }, [open, focused])
 
+  useEffect(() => {
+    if (!open || inline) return
+    const dismissOutside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (triggerRef.current?.contains(target) || document.getElementById(dialogId)?.contains(target)) return
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismissOutside, true)
+    return () => document.removeEventListener('pointerdown', dismissOutside, true)
+  }, [open, dialogId, inline])
+
   const openCalendar = () => {
     if (disabled) return
+    openedValue.current = value
+    emittedValue.current = value
+    acceptedValues.current = new Set([value])
+    setDraftValue(value)
     setFocused(selected ?? today())
     setSlide(null)
     setOpen(true)
@@ -95,15 +145,40 @@ export default function DateField({
     triggerRef.current?.focus()
   }
 
-  // Esc は欄へ戻すため、箱の中に焦点があっても欄側で閉じる。
+  const emitImmediate = (next: string) => {
+    if (disabled || stale) return
+    const nextDate = parseDate(next)
+    if (next && (!nextDate || isDisabled(nextDate))) return
+    setDraftValue(next)
+    if (next !== emittedValue.current) {
+      acceptedValues.current = new Set([value, next])
+      emittedValue.current = next
+      onChange(next)
+    }
+  }
+
+  const cancel = () => {
+    if (!disabled && !stale && emittedValue.current !== openedValue.current) {
+      const revert = openedValue.current
+      acceptedValues.current = new Set([value, revert])
+      emittedValue.current = revert
+      onChange(revert)
+    }
+    setDraftValue(openedValue.current)
+    close()
+  }
+
+  // Esc は開く前の値へ戻して欄へ戻すため、箱の中に焦点があっても欄側で閉じる。
+  const cancelRef = useRef(cancel)
+  cancelRef.current = cancel
   useEffect(() => {
-    if (!open) return
+    if (!open || inline) return
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') cancelRef.current()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open])
+  }, [open, inline])
 
   const moveTo = (next: Date) => {
     if (next.getFullYear() !== focused.getFullYear() || next.getMonth() !== focused.getMonth()) {
@@ -114,8 +189,14 @@ export default function DateField({
 
   const choose = (day: Date) => {
     if (isDisabled(day)) return
-    onChange(formatValue(day))
-    close()
+    const next = formatValue(day)
+    if (inline) {
+      setDraftValue(next)
+      onChange(next)
+    } else {
+      emitImmediate(next)
+    }
+    moveTo(day)
   }
 
   const onGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -139,60 +220,18 @@ export default function DateField({
   }
 
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && open) {
+    if (event.key === 'Escape' && open && !inline) {
       event.preventDefault()
-      close()
+      cancel()
     }
   }
 
-  return (
-    <div ref={rootRef} className={[styles.root, className].filter(Boolean).join(' ')} onKeyDown={onRootKeyDown}>
-      {name ? <input type="hidden" name={name} value={value} /> : null}
-      <button
-        ref={triggerRef}
-        id={fieldId}
-        type="button"
-        className={styles.field}
-        disabled={disabled}
-        data-invalid={invalid || undefined}
-        // 狭い欄で切れても、重ねれば全文が読める（短い文字列は1行省略＋titleの決まり）。
-        title={selected ? formatLabel(selected) : undefined}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? dialogId : undefined}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        aria-describedby={ariaDescribedBy}
-        data-open={open || undefined}
-        onClick={() => (open ? setOpen(false) : openCalendar())}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && !open) {
-            event.preventDefault()
-            openCalendar()
-          }
-        }}
-      >
-        <Calendar aria-hidden="true" className={styles.icon} />
-        <span className={selected ? styles.value : styles.placeholder}>{selected ? formatLabel(selected) : placeholder}</span>
-      </button>
-      {selected && !disabled ? (
-        <button type="button" className={styles.clear} aria-label="日付を消す" onClick={() => onChange('')}>
-          <X aria-hidden="true" />
-        </button>
-      ) : null}
-
-      {open ? (
-        <MenuPortal
-          open={open}
-          align="start"
-          getAnchor={() => triggerRef.current}
-          onClose={() => setOpen(false)}
-        >
+  const calendar = (
         <div
           id={dialogId}
-          role="dialog"
+          role={inline ? 'group' : 'dialog'}
           aria-label="日付を選ぶ"
-          className={styles.popover}
+          className={[styles.popover, inline ? styles.inlineCalendar : undefined].filter(Boolean).join(' ')}
           // 最上層では absolute 指定を無効にする（位置は器が決める）。
           style={{ position: 'static' }}
           // 箱の中の押下はここで止める。呼び出し側が `<label>` で欄全体を包んでいると、
@@ -226,7 +265,8 @@ export default function DateField({
               <div role="row" key={week} className={styles.week}>
                 {days.slice(week * 7, week * 7 + 7).map((day) => {
                   const inMonth = day.getMonth() === month.getMonth()
-                  const isSelected = Boolean(selected && sameDay(day, selected))
+                  const draftDate = parseDate(draftValue)
+                  const isSelected = Boolean(draftDate && sameDay(day, draftDate))
                   const isToday = sameDay(day, today())
                   const off = isDisabled(day)
                   return (
@@ -250,11 +290,74 @@ export default function DateField({
               </div>
             ))}
           </div>
-          <div className={styles.footer}>
-            <button type="button" className={styles.today} disabled={isDisabled(today())} onClick={() => choose(today())}>今日</button>
-            <button type="button" className={styles.reset} onClick={() => { onChange(''); close() }}>消す</button>
-          </div>
+          {!inline ? <div className={styles.footer}>
+            <div className={styles.footerGroup}>
+              <Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button>
+              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => { setDraftValue(''); if (clearable) emitImmediate('') }}>消す</Button>
+            </div>
+            <div className={styles.footerGroup}>
+              <Button type="button" size="compact" variant="secondary" onClick={cancel}>キャンセル</Button>
+              <Button type="button" size="compact" variant="primary" disabled={confirmDisabled} disabledReason={confirmReason} onClick={() => { if (confirmDisabled) return; emitImmediate(draftValue); close() }}>確定</Button>
+            </div>
+          </div> : <div className={styles.footer}><Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button></div>}
         </div>
+  )
+
+  return (
+    <div ref={rootRef} className={[styles.root, className].filter(Boolean).join(' ')} onKeyDown={onRootKeyDown}>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
+      {!inline ? <><button
+        ref={triggerRef}
+        id={fieldId}
+        type="button"
+        className={clearable ? styles.field : `${styles.field} ${choiceStyles.frame}`}
+        data-choice-field={!clearable || undefined}
+        data-choice-invalid={!clearable && invalid || undefined}
+        data-choice-disabled={!clearable && disabled || undefined}
+        data-input-field
+        data-size={size}
+        data-clearable={selected && !disabled && clearable || undefined}
+        disabled={disabled}
+        data-invalid={invalid || undefined}
+        // 狭い欄で切れても、重ねれば全文が読める（短い文字列は1行省略＋titleの決まり）。
+        title={selected ? formatLabel(selected) : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? dialogId : undefined}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        aria-required={field?.required || undefined} aria-invalid={invalid || undefined}
+        aria-describedby={joinDescribedBy(ariaDescribedBy, field?.describedBy)}
+        data-open={open || undefined}
+        onClick={() => (open ? setOpen(false) : openCalendar())}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && !open) {
+            event.preventDefault()
+            openCalendar()
+          }
+        }}
+      >
+        <Calendar aria-hidden="true" className={styles.icon} />
+        <span className={selected ? styles.value : styles.placeholder}>{selected ? displayFormat === 'short' ? `${selected.getMonth() + 1}/${selected.getDate()}（${WEEKDAYS[selected.getDay()]}）` : displayFormat === 'day' ? `${selected.getMonth() + 1}月${selected.getDate()}日（${WEEKDAYS[selected.getDay()]}）` : formatLabel(selected) : placeholder}</span>
+        <ChevronDown aria-hidden="true" data-choice-chevron={!clearable || undefined} className={styles.chevron} />
+      </button>
+      {selected && !disabled && clearable ? (
+        <button type="button" className={styles.clear} aria-label="日付を消す" onClick={() => onChange('')}>
+          <X aria-hidden="true" />
+        </button>
+      ) : null}
+
+      </> : null}
+      {inline ? calendar : open ? (
+        <MenuPortal
+          open={open}
+          align="start"
+          getAnchor={() => triggerRef.current}
+          onClose={() => setOpen(false)}
+          onEscape={cancel}
+          className={selectStyles.surface}
+        >
+{calendar}
         </MenuPortal>
       ) : null}
     </div>
@@ -264,8 +367,7 @@ export default function DateField({
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 
 function today(): Date {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return parseDate(jstDate())!
 }
 
 /** `YYYY-MM-DD`（`YYYY-MM-DDTHH:mm` の日付部分も可）を、その日の 0 時の Date にする。 */

@@ -1,97 +1,59 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
-/* 種類の呼び方は `./template-message-type` に一本化した（#497 軽2）。 */
-const MESSAGE_TYPE = readFileSync(join(HERE, 'template-message-type.ts'), 'utf8')
-const EDIT_PAGE = readFileSync(join(HERE, 'edit/page.tsx'), 'utf8')
-const MESSAGE_EDITOR = readFileSync(join(HERE, '../../components/templates/message-template-editor.tsx'), 'utf8')
-const CAROUSEL_PAGE = readFileSync(join(HERE, 'carousel/page.tsx'), 'utf8')
-const ASSET_EDITOR = readFileSync(join(HERE, 'template-asset-editor.tsx'), 'utf8')
-
-/**
- * テンプレート一覧（設計 `W7LBc` 11-1）に、内部の値を出さない。
- *
- * #10 の撮影で、種類の欄に `text`、種類の札に `Flex` `Carousel` が出て
- * いた。**LINE の作りの名前は運用する人には通じない。**
+// @vitest-environment happy-dom
+/*
+ * テンプレートの種類の言葉（内部語非露出）と、共通メッセージ編集部品のURL・差し込みプレビューを実描画で確かめる。
  */
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  MessageTemplateEditor,
+  EMPTY_TEMPLATE_REFERENCES,
+  MESSAGE_TEMPLATE_TYPES,
+  buildTemplatePreview,
+} from '@/components/templates/message-template-editor'
+import { messageTypeText } from '@/v8/templates/words'
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _prefetch, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('@/lib/use-feature-visibility', () => ({
+  useFeatureVisibility: () => ({ status: 'ready', enabled: () => true }),
+}))
+
+afterEach(cleanup)
+
 describe('種類の呼び方', () => {
-  it('LINEの作りの名前をそのまま出さない', () => {
-    expect(MESSAGE_TYPE).toContain("flex: 'カード型'")
-    expect(MESSAGE_TYPE).toContain("carousel: 'カルーセル'")
-    expect(MESSAGE_TYPE, '内部の名前が残っている').not.toMatch(/flex: 'Flex'|carousel: 'Carousel'/)
-    /* 一覧は共通化先を使い、独自の呼び方を持たない。 */
-    expect(PAGE).toContain("from './template-message-type'")
-  })
-
-  it('絞り込みの札にも内部の名前を出さない', () => {
-    /* 一覧の上の札と、作る画面の選び口。どちらも運用の言葉にする。 */
-    expect(PAGE).toContain("{ key: 'multiple', label: '複数通' },")
-    expect(PAGE).toContain("{ key: 'variables', label: '差し込みあり' },")
-    /* 選び口は共通の `Select` へ寄せたので、options で並ぶ。 */
-    expect(PAGE).toContain("{ value: \"flex\", label: \"カード型\" }")
-    expect(PAGE, '失敗の文に内部の語が出ている').not.toContain('Flex JSON parse 失敗')
-  })
-
-  it('知らない種類でも内部の値を出さない', () => {
-    /*
-     * `?? t.messageType` だと、`sticker` や `video` のひな形が並んだとき
-     * **画面に英語の値がそのまま出る**。
-     */
-    expect(MESSAGE_TYPE).toContain("return messageTypeLabels[type] ?? 'その他'")
-    expect(PAGE).not.toContain('?? t.messageType}')
-    expect(PAGE).not.toContain('?? drawerData.messageType}')
-  })
-
-  it('`category` を画面へ流さない', () => {
-    /* `text` `general` は内部の値。分け方はフォルダが受け持つ。 */
-    expect(PAGE, 'category を出している').not.toMatch(/\{t\.category \|\| '未分類'\}/)
+  it('LINEの内部名（Flex・Carousel・未知の英語名）をそのまま種類ラベルに出さない', () => {
+    expect(messageTypeText('flex')).not.toBe('Flex')
+    expect(messageTypeText('carousel')).not.toBe('Carousel')
+    expect(messageTypeText('unknown_custom_kind')).not.toContain('unknown_custom_kind')
+    expect(MESSAGE_TEMPLATE_TYPES.find((t) => t.value === 'flex')?.label).toBe('カード型')
   })
 })
 
-/**
- * 使用先の数（要件 §9「未取得は `—` とラベル」）。
- */
-describe('使われている数', () => {
-  it('数えられていないものを 0 と書かない', () => {
-    /*
-     * `usageCount` を持たないひな形で「undefined件で使用」と出ていた。
-     * **0 は「どこでも使われていない」という別の意味。**
-     */
-    expect(PAGE).toContain("typeof t.usageCount !== 'number' ? '使用先を確認できません'")
-    /* 数があるときだけ「N件で使用」。0 は「なし」と書き分ける。 */
-    expect(PAGE).toContain("t.usageCount === 0 ? 'なし'")
-  })
-})
+describe('V8の作成画面と共通編集部品', () => {
+  it('本文のURL扱いと差し込み後のLINEプレビュー・未解決差し込みの注意を表示する', () => {
+    expect(buildTemplatePreview('{{name}}', { friendFields: [], commonVars: [] }).content).toBe('見本 141')
 
-describe('V6の作成画面', () => {
-  it('本文のURLと差し込み後のLINE表示を確認できる', () => {
-    expect(EDIT_PAGE).toContain('<MessageTemplateEditor')
-    expect(MESSAGE_EDITOR).toContain('本文に入れたURLの扱い')
-    // B-6: 題「LINEプレビュー」は共通部品が出す。画面側は使うだけ。
-    expect(MESSAGE_EDITOR).toContain('<LinePreview')
-    expect(MESSAGE_EDITOR).toContain("if (name === 'name') return '山田 太郎'")
-    expect(MESSAGE_EDITOR).toContain('preview.unresolved.length > 0')
-    expect(EDIT_PAGE).not.toContain('内容 / JSON')
-  })
+    render(
+      React.createElement(MessageTemplateEditor, {
+        value: {
+          messageType: 'text',
+          messageContent: 'こんにちは {{name}} さん。詳細は https://example.com/guide と {{unknown_token}} を確認してください。',
+        },
+        onChange: () => {},
+        targetDate: '2026-10-01',
+        onTargetDateChange: () => {},
+        references: EMPTY_TEMPLATE_REFERENCES,
+        referenceState: 'ready',
+      }),
+    )
 
-  it('カルーセルをパネルとして最大10枚まで扱う', () => {
-    expect(CAROUSEL_PAGE).toContain('const MAX_COLUMNS = 10')
-    // 選択肢の上限は直書きせず MAX_ACTIONS。数は全部のパネルでそろえる決まりも添える。
-    expect(CAROUSEL_PAGE).toContain('このパネルの選択肢（最大{MAX_ACTIONS}つ・数は全部のパネルでそろえてください）')
-    expect(CAROUSEL_PAGE).toContain('画像は横1024 × 縦678pxを推奨')
-    // B-6: 題「LINEプレビュー」は共通部品が出す。画面側は使うだけ。
-    expect(CAROUSEL_PAGE).toContain('<LinePreview')
-  })
-
-  it('リッチメッセージ・クーポン・リサーチを保存APIへ接続する', () => {
-    expect(ASSET_EDITOR).toContain("'rich_message' | 'coupon' | 'research'")
-    expect(ASSET_EDITOR).toContain('api.broadcastMessageAssets.create')
-    expect(ASSET_EDITOR).toContain('面の分け方')
-    expect(ASSET_EDITOR).toContain('クーポンが使われたときに実行すること')
-    expect(ASSET_EDITOR).toContain('回答フォームとの使い分け')
+    expect(screen.getByText('本文に入れたURLの扱い')).toBeTruthy()
+    expect(screen.getByText('https://example.com/guide')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'LINEでの見え方' }).textContent).toContain('見本 141')
+    expect(document.body.textContent).toContain('{{unknown_token}}')
+    expect(document.body.textContent).not.toContain('内容 / JSON')
   })
 })

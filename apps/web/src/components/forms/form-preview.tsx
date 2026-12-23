@@ -25,7 +25,7 @@ function Label({ text, required, theme }: { text: string; required?: boolean; th
     <p className="text-sm font-medium" style={{ color: theme.text }}>
       {text || '（タイトル未設定）'}
       {required && (
-        <span className="bg-danger-bg text-danger rounded-pill ml-1.5 px-1.5 py-0.5 text-[10px]">
+        <span className="bg-danger-bg text-danger rounded-pill ml-1.5 px-1.5 py-0.5 text-nano">
           必須
         </span>
       )}
@@ -62,7 +62,7 @@ function PreviewImage({ block }: { block: FormBlock & { kind: 'image' } }) {
   if (status === 'error') {
     return (
       <div className="border-hairline rounded-control border border-dashed py-4 text-center text-xs">
-        <p className="text-danger">画像を読み込めませんでした。URLを確認してください。</p>
+        <p className="text-xs text-danger">画像を読み込めませんでした。URLを確認してください。</p>
         <button
           type="button"
           onClick={() => setStatus('loading')}
@@ -76,13 +76,13 @@ function PreviewImage({ block }: { block: FormBlock & { kind: 'image' } }) {
   return (
     <div>
       {status === 'loading' && (
-        <p className="text-ink-faint mb-1 text-center text-[11px]">画像を読み込んでいます</p>
+        <p className="text-ink-faint mb-1 text-center text-micro">画像を読み込んでいます</p>
       )}
       {/* 外部URLをそのまま出すため next/image は使わない（プレビュー用途） */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={block.mediaUrl}
-        alt=""
+        alt={block.alt ?? ""}
         onLoad={() => setStatus('ok')}
         onError={() => setStatus('error')}
         className={`rounded-control ${block.size === 'full' ? 'w-full' : 'mx-auto max-w-[70%]'}`}
@@ -138,7 +138,7 @@ function PreviewBlock({ block, theme }: { block: FormBlock; theme: FormTheme }) 
     <div>
       <Label text={block.label} required={block.required} theme={theme} />
       {block.description && (
-        <p className="text-ink-faint mt-0.5 text-[11px]">{block.description}</p>
+        <p className="text-ink-faint mt-0.5 text-micro">{block.description}</p>
       )}
 
       {block.type === 'textarea' && <Box>{block.placeholder}</Box>}
@@ -147,8 +147,41 @@ function PreviewBlock({ block, theme }: { block: FormBlock; theme: FormTheme }) 
         (block.dateStyle === 'ymd' ? <Box>年＿＿＿ 月＿＿ 日＿＿</Box> : <Box>日付を選択</Box>)}
       {block.type === 'file' && <Box>ファイルを選択</Box>}
       {block.type === 'prefecture' && <Box>{PREFECTURES[12]} など</Box>}
+      {block.type === 'rating' && <Box>★★★★★ で選ぶ</Box>}
+      {block.type === 'address' && <Box>〒123-4567 から自動入力</Box>}
+      {block.type === 'booking' && <Box>日時を選んで予約</Box>}
       {block.type === 'select' && (
         <Box>{choices.length ? choices.map((c) => c.label).join(' / ') : '選んでください'}</Box>
+      )}
+      {/*
+        F-11：5段階評価は★5つ（初期値の数だけ塗る）。
+        見た目だけで、押しても何も起きない（この画面の決まり）。
+      */}
+      {block.type === 'rating' && (
+        <p className="mt-1 text-lg leading-none tracking-wider" aria-hidden>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <span
+              key={n}
+              style={
+                n <= Number(block.defaultValue) && block.defaultValue
+                  ? { color: theme.main }
+                  : { color: theme.text, opacity: 0.35 }
+              }
+            >
+              ★
+            </span>
+          ))}
+        </p>
+      )}
+      {/*
+        F-11：住所は郵便番号の箱と住所の箱。お客さまは郵便番号を入れると
+        都道府県・市区町村まで自動で入る（町名以降は手入力）。
+      */}
+      {block.type === 'address' && (
+        <div className="space-y-1.5">
+          <Box>〒 ___-____</Box>
+          <Box>都道府県・市区町村・番地・建物名</Box>
+        </div>
       )}
 
       {(block.type === 'radio' || block.type === 'checkbox') && (
@@ -173,13 +206,13 @@ function PreviewBlock({ block, theme }: { block: FormBlock; theme: FormTheme }) 
               >
                 <span
                   className={`border-hairline inline-block h-3 w-3 border ${
-                    block.type === 'radio' ? 'rounded-pill' : 'rounded-[3px]'
+                    block.type === 'radio' ? 'rounded-pill' : 'rounded-mini'
                   } ${selected ? '' : 'bg-canvas'}`}
                   style={selected ? { backgroundColor: theme.main, borderColor: theme.main } : undefined}
                 />
                 {choice.label}
                 {choice.isOther && (
-                  <span className="border-hairline bg-canvas text-ink-faint inline-block w-16 border-b text-[10px] leading-4">
+                  <span className="border-hairline bg-canvas text-ink-faint inline-block w-16 border-b text-nano leading-4">
                     自由記入
                   </span>
                 )}

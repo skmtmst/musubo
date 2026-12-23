@@ -1,295 +1,52 @@
 # 共通Buttonを直接importする利用先。追加・削除したPRは該当行だけを変える。
-shared-button-importer app/accounts/detail/page.tsx
-shared-button-importer app/accounts/handover/page.tsx
-shared-button-importer app/accounts/migration.tsx
-shared-button-importer app/accounts/new/page.tsx
-shared-button-importer app/accounts/page.tsx
-shared-button-importer app/affiliates/action-dialogs.tsx
-shared-button-importer app/affiliates/payment-tab.tsx
-shared-button-importer app/affiliates/tabs.tsx
-shared-button-importer app/analytics/page.tsx
-shared-button-importer app/analytics/reports/new/page.tsx
-shared-button-importer app/auto-replies/page.tsx
-shared-button-importer app/auto-replies/publish/page.tsx
-shared-button-importer app/auto-replies/runs/page.tsx
-shared-button-importer app/automations/new/friend-multi-select.tsx
-shared-button-importer app/automations/new/page.tsx
-shared-button-importer app/automations/page.tsx
-shared-button-importer app/automations/runs/page.tsx
-shared-button-importer app/booking/bookings/booking-calendar.tsx
-shared-button-importer app/booking/bookings/detail/page.tsx
-shared-button-importer app/booking/bookings/new/page.tsx
-shared-button-importer app/booking/menus/new/page.tsx
-shared-button-importer app/booking/bookings/page.tsx
-shared-button-importer app/booking/menus/page.tsx
-shared-button-importer app/booking/menus/staff/page.tsx
-shared-button-importer app/booking/staff/page.tsx
-shared-button-importer app/booking/staff/shifts/page.tsx
-shared-button-importer app/booking/staff/shifts/staff-detail.tsx
-shared-button-importer app/broadcasts/detail/broadcast-recipients.tsx
-shared-button-importer app/broadcasts/detail/page.tsx
-shared-button-importer app/broadcasts/new/page.tsx
-shared-button-importer app/broadcasts/page.tsx
-shared-button-importer app/broadcasts/reserved/page.tsx
-shared-button-importer app/chats/page.tsx
-shared-button-importer app/common-actions/branch-editor.tsx
-shared-button-importer app/common-actions/edit/page.tsx
-shared-button-importer app/common-actions/new/page.tsx
-shared-button-importer app/common-actions/page.tsx
-shared-button-importer app/common-actions/versions/page.tsx
-shared-button-importer app/contents/media-detail-dialog.tsx
-shared-button-importer app/contents/media-picker-dialog.tsx
-shared-button-importer app/contents/media-replacement-dialog.tsx
-shared-button-importer app/contents/media-upload-dialog.tsx
-shared-button-importer app/contents/page.tsx
-shared-button-importer app/contents/vars/edit/page.tsx
-shared-button-importer app/contents/vars/export-panel.tsx
-shared-button-importer app/contents/vars/impact-review.tsx
-shared-button-importer app/contents/vars/new/page.tsx
-shared-button-importer app/contents/vars/page.tsx
-shared-button-importer app/conversions/new/page.tsx
-shared-button-importer app/conversions/page.tsx
-shared-button-importer app/duplicates/page.tsx
-shared-button-importer app/ec-commerce/connector-panel.tsx
-shared-button-importer app/ec-commerce/identity-candidates/page.tsx
-shared-button-importer app/ec-commerce/order-detail-drawer.tsx
-shared-button-importer app/ec-commerce/page.tsx
-shared-button-importer app/ec-commerce/subscriptions-panel.tsx
-shared-button-importer app/emergency/page.tsx
-shared-button-importer app/events/bookings/page.tsx
-shared-button-importer app/events/change-review/page.tsx
-shared-button-importer app/events/edit/page.tsx
-shared-button-importer app/events/page.tsx
-shared-button-importer app/events/preview/page.tsx
-shared-button-importer app/form-submissions/edit/form-design-settings.tsx
-shared-button-importer app/form-submissions/edit/page.tsx
-shared-button-importer app/form-submissions/page.tsx
-shared-button-importer app/form-submissions/responses/page.tsx
-shared-button-importer app/friend-add-settings/friend-add-rule-editor.tsx
-shared-button-importer app/friend-add-settings/page.tsx
-shared-button-importer app/friend-add-settings/publish/page.tsx
-shared-button-importer app/friend-add-settings/runs/detail/page.tsx
-shared-button-importer app/friend-add-settings/runs/page.tsx
-shared-button-importer app/friends/detail/page.tsx
-shared-button-importer app/friends/identity-candidates/page.tsx
-shared-button-importer app/friends/migrations/page.tsx
-shared-button-importer app/friends/page.tsx
-shared-button-importer app/getting-started/feature-set-card.tsx
-shared-button-importer app/health/page.tsx
-shared-button-importer app/hq/banners/project/page.tsx
-shared-button-importer app/hq/billing/page.tsx
-shared-button-importer app/hq/members/page.tsx
-shared-button-importer app/hq/open/page.tsx
-shared-button-importer app/hq/page.tsx
-shared-button-importer app/hq/support/detail/page.tsx
-shared-button-importer app/hq/support/page.tsx
-shared-button-importer app/inflow-links/_components/edit-route-modal.tsx
-shared-button-importer app/inflow-links/ad-integration.tsx
-shared-button-importer app/inflow-links/detail/page.tsx
-shared-button-importer app/inflow-links/page.tsx
-shared-button-importer app/inflow-links/referral-qr-modal.tsx
-shared-button-importer app/line-notifications/operator/new/page.tsx
-shared-button-importer app/line-notifications/operator-notification-rules.tsx
-shared-button-importer app/line-notifications/page.tsx
-shared-button-importer app/login/page.tsx
-shared-button-importer app/login/two-factor/setup/page.tsx
-shared-button-importer app/mileage/action-score-tab.tsx
-shared-button-importer app/mileage/earning-rules/edit/page.tsx
-shared-button-importer app/mileage/friends/detail/mileage-adjustment-dialog.tsx
-shared-button-importer app/mileage/friends/detail/page.tsx
-shared-button-importer app/mileage/mileage-history-tab.tsx
-shared-button-importer app/mileage/mileage-rewards-tab.tsx
-shared-button-importer app/mileage/page.tsx
-shared-button-importer app/mileage/rewards/edit/page.tsx
-shared-button-importer app/mileage/score-rules/page.tsx
-shared-button-importer app/nen-campaigns/columns/new/page.tsx
-shared-button-importer app/nen-campaigns/edit/campaign-editor.tsx
-shared-button-importer app/nen-campaigns/nen-overview.tsx
-shared-button-importer app/nen-campaigns/page.tsx
-shared-button-importer app/nen-members/page.tsx
-shared-button-importer app/nen-members/photo-publications.tsx
-shared-button-importer app/nen-members/photo-review-detail.tsx
-shared-button-importer app/nen-members/photo-reward-policy.tsx
-shared-button-importer app/not-found.tsx
-shared-button-importer app/notifications/page.tsx
-shared-button-importer app/ops/announcements/page.tsx
-shared-button-importer app/ops/audit/page.tsx
-shared-button-importer app/ops/dashboard/page.tsx
-shared-button-importer app/ops/invite/page.tsx
-shared-button-importer app/ops/login/page.tsx
-shared-button-importer app/ops/members/page.tsx
-shared-button-importer app/ops/support/page.tsx
-shared-button-importer app/ops/tenants/detail/page.tsx
-shared-button-importer app/ops/tenants/page.tsx
-shared-button-importer app/ops/two-factor/page.tsx
-shared-button-importer app/page.tsx
-shared-button-importer app/password/forgot/page.tsx
-shared-button-importer app/password/reset/page.tsx
-shared-button-importer app/pools/page.tsx
-shared-button-importer app/recipes/page.tsx
-shared-button-importer app/register/complete/page.tsx
-shared-button-importer app/register/page.tsx
-shared-button-importer app/register/sent/page.tsx
-shared-button-importer app/reminders/detail/page.tsx
-shared-button-importer app/restaurant-test/google/google-business.tsx
-shared-button-importer app/restaurant-test/google/google-performance.tsx
-shared-button-importer app/restaurant-test/google/google-posts.tsx
-shared-button-importer app/restaurant-test/google/google-profile.tsx
-shared-button-importer app/restaurant-test/restaurant-console.tsx
-shared-button-importer app/reminders/detail/registrants-panel.tsx
-shared-button-importer app/reminders/new/page.tsx
-shared-button-importer app/reminders/page.tsx
-shared-button-importer app/rich-menus/connections/page.tsx
-shared-button-importer app/rich-menus/edit/page.tsx
+# ★V8 権限なし（O5tUeE）。403 の共通の板の戻る口に共通Button。
 # #356 (board #898-#904): 公開履歴の再試行・照合、テスト適用の操作に共通Buttonを使う。
 # K-1・O-1 (#822): 公開の進み・公開前の確認の操作にも共通Buttonを使う。
-shared-button-importer app/rich-menus/edit/prepublish-check-section.tsx
-shared-button-importer app/rich-menus/edit/publish-history.tsx
-shared-button-importer app/rich-menus/edit/publish-progress-section.tsx
-shared-button-importer app/rich-menus/edit/test-apply-section.tsx
-shared-button-importer app/rich-menus/new/page.tsx
-shared-button-importer app/rich-menus/page.tsx
-shared-button-importer app/scenarios/detail/scenario-detail-client.tsx
-shared-button-importer app/scenarios/first-step/page.tsx
-shared-button-importer app/scenarios/mode/page.tsx
-shared-button-importer app/scenarios/page.tsx
-shared-button-importer app/scenarios/results/page.tsx
-shared-button-importer app/search-console/page.tsx
-shared-button-importer app/staff/email-change/page.tsx
-shared-button-importer app/staff/invite/page.tsx
-shared-button-importer app/staff/page.tsx
-shared-button-importer app/settings/file-scan/page.tsx
-shared-button-importer app/settings/manual-links/page.tsx
-shared-button-importer app/settings/page.tsx
-shared-button-importer app/tags/fields/edit/page.tsx
-shared-button-importer app/tags/fields/migrate/page.tsx
-shared-button-importer app/tags/fields/new/page.tsx
-shared-button-importer app/tags/folders/new/page.tsx
-shared-button-importer app/tags/searches/edit/page.tsx
-shared-button-importer app/templates/detail/page.tsx
-shared-button-importer app/templates/edit/page.tsx
-shared-button-importer app/templates/page.tsx
-shared-button-importer app/templates/questions/new/page.tsx
-shared-button-importer app/templates/template-asset-editor.tsx
-shared-button-importer app/updates/page.tsx
-shared-button-importer app/users/page.tsx
-shared-button-importer app/webhooks/edit/page.tsx
-shared-button-importer app/webhooks/google-sheets-panel.tsx
-shared-button-importer app/webhooks/new/page.tsx
-shared-button-importer app/webhooks/page.tsx
-shared-button-importer app/webhooks/webhook-interactions.tsx
-shared-button-importer app/webhooks/webhook-overviews.tsx
-shared-button-importer app/webinars/edit/page.tsx
-shared-button-importer app/webinars/edit/session-capacity-cell.tsx
-shared-button-importer app/webinars/edit/video-stages.tsx
-shared-button-importer app/webinars/new/page.tsx
-shared-button-importer app/webinars/page.tsx
-shared-button-importer app/webinars/published/page.tsx
-shared-button-importer components/auto-replies/edit-dialog.tsx
-shared-button-importer components/automations/automation-template-gallery.tsx
-shared-button-importer components/automations/common-action-editor.tsx
-shared-button-importer components/broadcasts/broadcast-approval.tsx
-shared-button-importer components/broadcasts/broadcast-asset-manager.tsx
-shared-button-importer components/broadcasts/broadcast-form.tsx
 # #973: 狭い幅向けの簡略手順表示で「前へ／次へ」に共通ボタンを使う。
-shared-button-importer components/broadcasts/broadcast-step-rail.tsx
-shared-button-importer components/broadcasts/segment-preset-controls.tsx
-shared-button-importer components/chats/friend-info-sidebar.tsx
-shared-button-importer components/chats/template-folder-select.tsx
-shared-button-importer components/dashboard/dashboard-editor.tsx
-shared-button-importer components/dashboard/qr-dialog.tsx
-shared-button-importer components/events/event-form.tsx
-shared-button-importer components/events/event-questions-editor.tsx
-shared-button-importer components/feature-disabled-gate.tsx
-shared-button-importer components/forms/hq-form-definition-editor.tsx
-shared-button-importer components/friend-fields/edit-tag-page-v4.tsx
-shared-button-importer components/friend-fields/mark-list.tsx
-shared-button-importer components/friend-fields/saved-search-list.tsx
-shared-button-importer components/friend-fields/support-mark-editor.tsx
-shared-button-importer components/friend-fields/support-mark-rules-panel.tsx
-shared-button-importer components/friend-fields/tag-csv-import-dialog.tsx
-shared-button-importer components/friend-fields/tag-editor-v4.tsx
-shared-button-importer components/friend-fields/tags-page-v4.tsx
-shared-button-importer components/forms/options-dialog.tsx
-shared-button-importer components/friends/advanced-search-dialog.tsx
-shared-button-importer components/friends/bulk-run-dialog.tsx
-shared-button-importer components/friends/notice-dialog.tsx
-shared-button-importer components/friends/saved-search-dialog.tsx
-shared-button-importer components/hq/account-list.tsx
-shared-button-importer components/hq/banners/generation-panel.tsx
-shared-button-importer components/hq/banners/image-detail-modal.tsx
-shared-button-importer components/hq/banners/library-section.tsx
-shared-button-importer components/hq/banners/limit-state.tsx
-shared-button-importer components/hq/banners/projects-section.tsx
-shared-button-importer components/hq/banners/upload-button.tsx
-shared-button-importer components/hq/banners/upload-target-dialog.tsx
-shared-button-importer components/hq/banners/reference-picker-dialog.tsx
-shared-button-importer components/hq/notice-line-register-dialog.tsx
-shared-button-importer components/hq/platform-notices.tsx
-shared-button-importer components/identity/identity-decision-dialog.tsx
-shared-button-importer components/inflow-links/site-script.tsx
-shared-button-importer components/layout/scrollable-tabs.tsx
-shared-button-importer components/line-notifications/notification-run-list.tsx
-shared-button-importer components/merged-person/merged-delivery-dialog.tsx
-shared-button-importer components/merged-person/merged-person-detail.tsx
-shared-button-importer components/merged-person/merged-person-sections.tsx
-shared-button-importer components/merged-person/merged-profile-dialog.tsx
-shared-button-importer components/ops/knowledge-editor.tsx
-shared-button-importer components/ops/knowledge-list.tsx
-shared-button-importer components/ops/knowledge-ticket.tsx
-shared-button-importer components/ops/notice-line-account-card.tsx
-shared-button-importer components/ops/ops-shell.tsx
-shared-button-importer components/reminders/reminder-publish-flow.tsx
-shared-button-importer components/reminders/reminder-v6-ui.tsx
-shared-button-importer components/reminders/test-recipient-guidance.tsx
-shared-button-importer components/rich-menus/rich-menu-create-form.tsx
-shared-button-importer components/scenarios/action-editor.tsx
-shared-button-importer components/scenarios/scenario-dialogs.tsx
-shared-button-importer components/scenarios/scenario-list.tsx
-shared-button-importer components/scenarios/trigger-editor.tsx
-shared-button-importer components/staff/login-audit.tsx
-shared-button-importer components/shared/create-page.tsx
-shared-button-importer components/shared/dialog.tsx
-shared-button-importer components/shared/file-drop.tsx
-shared-button-importer components/shared/folder-panel.tsx
-shared-button-importer components/shared/not-connected.tsx
-shared-button-importer components/shared/progress.tsx
 # #985 LAY-18: 一覧の行の操作（詳細・編集）が共通Buttonを使う。
-shared-button-importer components/shared/row-actions.tsx
-shared-button-importer components/shared/target-missing.tsx
-shared-button-importer components/shared/version-history.tsx
-shared-button-importer components/store-selection-gate.tsx
-shared-button-importer components/templates/message-template-editor.tsx
-shared-button-importer components/ui/kpi-collapse.tsx
-shared-button-importer components/webinars/webinar-notifications.tsx
 # 標準Buttonへ移行済みとして、見た目と主要導線を監視する画面本体。
-button-migration-target app/affiliates/tabs.tsx
 button-migration-target app/analytics/page.tsx
-button-migration-target app/conversions/page.tsx
-button-migration-target app/inflow-links/page.tsx
+button-migration-target v8/inflow-links/list.tsx
 button-migration-target app/reminders/page.tsx
 button-migration-target app/templates/page.tsx
-button-migration-target app/webhooks/webhook-interactions.tsx
 button-migration-target components/friend-fields/tags-page-v4.tsx
 # 標準の表見出しへ移行済みとして監視する画面本体。
 # #984 LAY-14: UID移行の判断表も共通見出しを通しているので監視へ入れる。
 table-header-migration-target app/accounts/migration.tsx
-table-header-migration-target app/affiliates/tabs.tsx
-table-header-migration-target app/conversions/page.tsx
 # #984 LAY-12: 重複検出の3表すべてを共通見出しへ。直書き th は残さない。
 table-header-migration-target app/duplicates/page.tsx
-table-header-migration-target app/inflow-links/page.tsx
+table-header-migration-target v8/inflow-links/list.tsx
 table-header-migration-target app/reminders/page.tsx
 table-header-migration-target app/templates/page.tsx
-table-header-migration-target app/webhooks/webhook-interactions.tsx
 # 詳細内テーブルのため、直書きthを残す既知の例外。
-native-table-header-exception app/affiliates/tabs.tsx
-shared-button-importer app/hq/templates/template-console.tsx
-shared-button-importer app/nen/health/page.tsx
-shared-button-importer app/nen/health/summary-drawer.tsx
-shared-button-importer app/nen/members/lifetime-tab.tsx
-shared-button-importer app/nen/members/rank-settings-tab.tsx
-shared-button-importer app/nen/pets/feeding-tab.tsx
-shared-button-importer app/nen/pets/page.tsx
-shared-button-importer app/nen/pets/pet-editor.tsx
-shared-button-importer components/tenant-suspended.tsx
+# ★V8-B 緊急コントロール（OHwbU）。確認の窓・本人確認・記録の操作に共通Buttonを使う。
+# ★V8-B 運用者へのお知らせを作る（gjUz3）。届き方の見本・公開前の確認の操作に共通Buttonを使う。
+# ★V8 共通情報の一覧（FM94M）。表の下にページ送りは共通Pagination、操作は共通Button。
+# ★V8 登録メディア一覧（O7hUt7）。札の操作・窓の確定・ページ送りの操作に共通Button。
+button-migration-target v8/reminders/list.tsx
+
+# ★V8 予約設定（owaS3 ほか）を src/v8/booking-menus に書き直した。
+# ★V8 飲食店向け（担当 a：CHz31・t8WgD8・bSp4h・xLpnS・Googleビジネス j0Wcg ほか・店舗を追加 ao15G/faGn4・利用規約 VdKOK）。src/v8/restaurant に一から書いた。
+# ★V8 飲食店テスト（在庫 Y8SjT2・予約台帳 l9NlC0・座席 BERxg・メニュー MJoJR）。src/v8/restaurant に一から書いた。
+# ★V8 飲食店 提案 E（今日のお店 hKRRF・電話予約 wEzuG・枠を閉じる知らせ YMVFD・SNS 連携 y3GGTs）。全店の一覧 CHz31 は stores.tsx へ移した。
+# ★V8 デリバリー受注 v02（2026-10-09 承認：kDQHr・hjdqV・dgeTy・OzHLO・h7OeT・XCVGd）。
+# ★V8 提案 E-4 予約サイト・グルメ媒体（aSmph）・E-9 統括の一括配信（p17Qku・xOXuY）。
+# ★V8-B 承認案 デリバリー連携（DL-1 `dF4Ov`／2026-10-12 承認）。つなぐ・解除する・申し込みに共通Button。
+# ★V8 予約スタッフの登録（CcA4k）・勤務とシフト（d5fmnM・E3YDK・wvGke）を src/v8/booking-staff に一から書いた。
+# ★V8 友だち追加時の配信の実行結果（REIxB）・実行の詳細（N43uVX）を src/v8/friend-add-runs に一から書いた。
+# ★V8 LINEアカウントの詳細（ihjfd）・窓（CFAyf・Msb1j・WOfBN・n9Z2P）・乗り換え（x2dSNv）。src/v8 に一から書いた。
+
+# リッチビデオ編集も共通の保存・キャンセルを使う。
+
+# G-9：店・統括で使う composer と引き出しの共通操作。
+
+
+# B-177：項目内の設定と、作る・編集に共通の箱。実利用先も照合。
+
+
+# B-234〜238：アレルギー・統括本文・お客さまデザインの共通操作。
+
+# B-244〜B-247: 新しい共通の知らせの持ち主
+# ③-2 第3波の画面（共通Button）。
+
+# B-244〜B-247: 新しい共通の知らせの持ち主

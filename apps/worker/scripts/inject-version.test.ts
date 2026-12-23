@@ -97,7 +97,7 @@ describe('injectVersion.hashDirectory', () => {
     expect(h1).not.toBe(h2);
   });
 
-  // ── Determinism / collision tests (regression anchors) ──
+  // ── Determinism / collision tests ──
   //
   // The simple "hash an unchanged dir twice" test is tautological — it would
   // pass for any broken hash. The tests below pin down the *load-bearing*
@@ -177,13 +177,13 @@ describe('injectVersion.hashDirectory', () => {
 
   // Test D — final walk order is independent of stack/readdir traversal order.
   //
-  // walkSorted() uses a LIFO stack: without the final `out.sort()` call, two
+  // walkSorted uses a LIFO stack: without the final `out.sort` call, two
   // sibling subdirectories would be visited in reverse push-order (`sub_b`
   // before `sub_a`) and the resulting walk would be order-dependent on the
   // LIFO discipline. The trailing sort is what makes hashDirectory truly
   // deterministic for trees with multiple sibling directories. We anchor that
   // property here with a fixture that pre-computes the SHA256 for the *sorted*
-  // walk order. If anyone drops `out.sort()`, this test fails because the
+  // walk order. If anyone drops `out.sort`, this test fails because the
   // emitted byte stream becomes `sub_b/y.txt …, sub_a/x.txt …` instead of
   // `sub_a/x.txt …, sub_b/y.txt …`.
   it('produces sorted walk order across sibling subdirectories (final sort anchor)', () => {
@@ -207,7 +207,7 @@ describe('injectVersion.hashDirectory', () => {
   });
 
   // Test D' — defensive companion: hash is independent of the *creation
-  // order* of files (catches a regression where someone trusts readdir's
+  // order* of files (a check against relying on readdir's
   // platform-dependent ordering instead of sorting). On filesystems whose
   // readdir is inode/creation-ordered (Linux ext4), removing the per-dir sort
   // would flip this; on macOS APFS readdir already alphabetises, so this is a
@@ -293,8 +293,8 @@ describe('injectVersion.write', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('writes a _version.ts file with all 5 exports', () => {
-    const outPath = join(dir, '_version.ts');
+  it('writes a release-version.ts file with all 5 exports', () => {
+    const outPath = join(dir, 'release-version.ts');
     injectVersion.write(outPath, {
       version: '0.8.0',
       workerHash: 'sha256:aaaa',

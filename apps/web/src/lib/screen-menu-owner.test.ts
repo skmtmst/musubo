@@ -1,13 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { MENU_SECTIONS, SCREEN_MENU_OWNER, menuOwnerForScreen } from './menu'
-
-const SIDEBAR = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', 'components', 'layout', 'sidebar.tsx'),
-  'utf8',
-)
+import { HQ_MENU_SECTIONS, MENU_SECTIONS, SCREEN_MENU_OWNER, menuOwnerForScreen } from './menu'
 
 /**
  * #984 LAY-15: 画面 → 左メニューの所属。
@@ -31,7 +23,8 @@ describe('画面→メニュー所属の正本（#984 LAY-15）', () => {
   })
 
   it('所属先の項目がメニューに実在する', () => {
-    const ids = new Set(MENU_SECTIONS.flatMap((section) => section.items.map((item) => item.id)))
+    // 統括の画面（/accounts/new など）は統括の左メニューの項目に属する。
+    const ids = new Set([...MENU_SECTIONS, ...HQ_MENU_SECTIONS].flatMap((section) => section.items.map((item) => item.id)))
     for (const [screen, owner] of Object.entries(SCREEN_MENU_OWNER)) {
       const candidates = typeof owner === 'string' ? [owner] : owner
       for (const id of candidates) {
@@ -40,9 +33,17 @@ describe('画面→メニュー所属の正本（#984 LAY-15）', () => {
     }
   })
 
-  it('サイドバーが正本を読んで選択へ反映する', () => {
-    expect(SIDEBAR).toContain('menuOwnerForScreen')
-    // 宣言がある画面では、パス一致ではなく所属先の項目を選ぶ。
-    expect(SIDEBAR).toContain('item.id === ownerItemId')
+  it('LINEアカウントの登録は統括の「アカウント」が選ばれる', () => {
+    expect(menuOwnerForScreen('/accounts/new', '')).toEqual(['hq-stores'])
   })
+
+  it('メニューと別の URL の画面も、属する項目が選ばれ組が開く（Eo56k・YMVFD）', () => {
+    expect(menuOwnerForScreen('/affiliates', '?tab=report')).toEqual(['affiliates'])
+    // 予約枠・在庫が先。その項目が開けない人（予約台帳だけの人）には、予約台帳を選ぶ。
+    expect(menuOwnerForScreen('/restaurant-test/close-tasks', '')).toEqual(['restaurant-inventory', 'restaurant-reservations'])
+    expect(MENU_SECTIONS.flatMap((section) => section.items).some((item) => ['restaurant-dashboard', 'restaurant-organization', 'restaurant-approvals'].includes(item.id))).toBe(false)
+    expect(menuOwnerForScreen('/booking/staff', '')).toEqual(['booking-menus'])
+  })
+
+
 })

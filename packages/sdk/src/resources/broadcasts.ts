@@ -1,5 +1,6 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
-import type { ApiResponse, Broadcast, CreateBroadcastInput, UpdateBroadcastInput, SegmentCondition } from '../types.js'
+import type { ApiResponse, Broadcast, CreateBroadcastInput, UpdateBroadcastInput, BroadcastSendOptions, SegmentCondition } from '../types.js'
 
 export class BroadcastsResource {
   constructor(
@@ -9,13 +10,13 @@ export class BroadcastsResource {
 
   async list(params?: { accountId?: string }): Promise<Broadcast[]> {
     const accountId = params?.accountId ?? this.defaultAccountId
-    const query = accountId ? `?lineAccountId=${accountId}` : ''
+    const query = accountId ? `?${new URLSearchParams({ lineAccountId: accountId })}` : ''
     const res = await this.http.get<ApiResponse<Broadcast[]>>(`/api/broadcasts${query}`)
     return res.data
   }
 
   async get(id: string): Promise<Broadcast> {
-    const res = await this.http.get<ApiResponse<Broadcast>>(`/api/broadcasts/${id}`)
+    const res = await this.http.get<ApiResponse<Broadcast>>(`/api/broadcasts/${encodePathSegment(id)}`)
     return res.data
   }
 
@@ -35,23 +36,28 @@ export class BroadcastsResource {
   }
 
   async update(id: string, input: UpdateBroadcastInput): Promise<Broadcast> {
-    const res = await this.http.put<ApiResponse<Broadcast>>(`/api/broadcasts/${id}`, input)
+    const res = await this.http.put<ApiResponse<Broadcast>>(`/api/broadcasts/${encodePathSegment(id)}`, input)
     return res.data
   }
 
   async delete(id: string): Promise<void> {
-    await this.http.delete(`/api/broadcasts/${id}`)
+    await this.http.delete(`/api/broadcasts/${encodePathSegment(id)}`)
   }
 
-  async send(id: string): Promise<Broadcast> {
-    const res = await this.http.post<ApiResponse<Broadcast>>(`/api/broadcasts/${id}/send`)
+  async send(id: string, options?: BroadcastSendOptions): Promise<Broadcast> {
+    const res = options
+      ? await this.http.post<ApiResponse<Broadcast>>(`/api/broadcasts/${encodePathSegment(id)}/send`,
+          options.confirmedRecipientCount === undefined ? undefined : { confirmedRecipientCount: options.confirmedRecipientCount },
+          options.confirmIrreversible ? { 'X-Confirm-Irreversible': options.confirmIrreversible } : undefined)
+      : await this.http.post<ApiResponse<Broadcast>>(`/api/broadcasts/${encodePathSegment(id)}/send`)
     return res.data
   }
 
-  async sendToSegment(id: string, conditions: SegmentCondition): Promise<Broadcast> {
+  async sendToSegment(id: string, conditions: SegmentCondition, options?: BroadcastSendOptions): Promise<Broadcast> {
     const res = await this.http.post<ApiResponse<Broadcast>>(
-      `/api/broadcasts/${id}/send-segment`,
-      { conditions },
+      `/api/broadcasts/${encodePathSegment(id)}/send-segment`,
+      { conditions, ...(options?.confirmedRecipientCount === undefined ? {} : { confirmedRecipientCount: options.confirmedRecipientCount }) },
+      ...(options?.confirmIrreversible ? [{ 'X-Confirm-Irreversible': options.confirmIrreversible }] : []),
     )
     return res.data
   }

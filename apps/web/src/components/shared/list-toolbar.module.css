@@ -1,6 +1,7 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
   /*
-   * ★V7 `Xn1Mz`「一覧の上の道具の並び」。どの一覧も同じ2行。
+   * ★管理画面 `Xn1Mz`「一覧の上の道具の並び」。どの一覧も同じ2行。
    *
    * 1行目：検索（幅320・虫眼鏡つき・狭い時も240まで）→ 保存した検索 →
    * この条件を保存。検索を横いっぱいに伸ばさない。検索を枠付きの箱
@@ -12,13 +13,9 @@
    */
   .toolbar {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 12px;
   }
 
   .row1 {
-    display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
@@ -29,22 +26,14 @@
    * search-field 側の `.search`（min-width: 0）より詳細度を上げて
    * 320 / 240 を必ず効かせる。
    */
-  .row1 > .search {
-    width: 320px;
-    max-width: 100%;
-    min-width: 240px;
-    flex: 0 1 320px;
-  }
 
   .row2 {
-    display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
 
   .filters {
-    display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
@@ -66,14 +55,6 @@
     width: 132px;
     flex: none;
     max-width: 100%;
-  }
-
-  .trailing {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
   }
 
   /*
@@ -100,4 +81,360 @@
     flex: none;
     max-width: 100%;
   }
+
+  /*
+   * ★V8「道具の1段」（c4n9Kr）：帯は1段・高さ64。余白は上下14・
+   * 左右24、道具の間は 8。管理画面 の2段組みは変えない。
+   *
+   * v8 では row1/row2/filters の入れ子を display:contents で
+   * ほぐし、中身を帯の直接の子として1段に並べる。並びは
+   * Pencil の順：検索 → 絞り込み → 道具 → 右端に並び順・件数。
+   * 入りきらない低優先度の道具は「…」へ畳み、帯は折り返さない。
+   */
+  :root .toolbar {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--tpl-toolbar-gap);
+    padding: var(--tpl-toolbar-pad-block) var(--tpl-toolbar-pad-side);
+  }
+
+  :root .row1,
+  :root .row2,
+  :root .filters {
+    display: contents;
+  }
+
+  :root .filters > * {
+    order: 2;
+  }
+
+  :root .row1 > *:not(.search) {
+    order: 3;
+  }
+
+  :root .trailing {
+    order: 4;
+  }
+
+:root .toolbar { margin-bottom: 0; }
+:root .row1 > .search { width: 280px; max-width: 100%; flex: none; }
+
+:root .toolbar button:not(:focus-visible):not([class*='ghost']) { border: 0; }
+:root .trailing button:not(:focus-visible) { outline: 1px solid var(--color-hairline); outline-offset: -.5px; }
+/* 切り替え（SegmentedControl）の項目は器の地で区切る。1つずつ枠で囲まない（期間）。 */
+:root .trailing [data-appearance] > button:not(:focus-visible) { outline: 1px solid transparent; }
+  /*
+   * ★V8「道具の1段」（c4n9Kr）：探す欄は幅 280px・縮まない
+   * （flex-shrink: 0）。中の文だけが flex:1 で伸び縮みする。
+   * 白い板が狭いときは、低優先度の道具を「…」へ畳む。
+   * 選ぶ欄の幅は中身に合わせ、道具どうしの間は8を守る。
+   */
+
+}
+/* ★V8 型の道具の枠（[data-template-region=toolbar]）の中では、枠が余白を持つので部品は二重に持たない。並び・件数（trailing）は右端（c4n9Kr：右寄せ）。司令塔 2026-10-05 */
+:root :global([data-template-region='toolbar']) .toolbar { padding: 0; flex: 1; min-width: 0; }
+:root .trailing { margin-left: auto; display: flex; align-items: center; gap: var(--tpl-toolbar-gap); }
+:root .toolbar [role='group']:not([data-appearance]) { display: flex; align-items: center; gap: var(--tpl-toolbar-gap); }
+/* 道具の幅は文字と印から決める。親より広い選ぶ欄を残さない。 */
+:root .trailing { flex: none; flex-wrap: nowrap; }
+/* ボタンの幅は共通部品に任せ、36pxのアイコンボタンも縮めない。 */
+:root .trailing > :not(button) { width: max-content; flex: none; }
+:root .toolbar :global([data-design-node='rpot9']),
+:root .toolbar :global([data-design-node='Gfsb4']),
+:root .toolbar :global([data-design-node='niGPF']) { width: max-content; min-width: 0; max-width: 100%; }
+:root .toolbar :global(button[aria-haspopup='listbox']:not([data-icon-only])) { width: max-content; max-width: 100%; }
+:root .row1 > .search { flex: 0 1 var(--list-search-width, 280px); }
+:root .toolbar:has(.optional) .row1 > .search { flex: none; }
+.optional { display: inline-flex; flex: none; align-items: center; gap: var(--tpl-toolbar-gap); }
+.leading { display: none; }
+:root .optional { width: max-content; min-width: var(--toolbar-optional-width, max-content); }
+.optional > [data-toolbar-optional-content] { display: inline-flex; align-items: center; gap: var(--tpl-toolbar-gap); }
+:root .row1 > .search { width: var(--list-search-width, 280px); min-width: 0; }
+/*
+ * ★V8「道具の2段」（ 予約管理）：1段目＝探す・担当・経路・CSV、
+ * 2段目＝札。段の間 10・段の中の間 6。管理画面 の2段組みは変えない。
+ * layout="stacked" のときだけ段を残し、それ以外は1本の帯。
+ */
+:root .toolbar[data-toolbar-layout='stacked'] { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-12); }
+:root .toolbar[data-toolbar-layout='stacked'] .row1,
+:root .toolbar[data-toolbar-layout='stacked'] .row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+:root .toolbar[data-toolbar-layout='stacked'] .filters { display: contents; }
+:root .toolbar[data-toolbar-layout='stacked'] .filters > *,
+:root .toolbar[data-toolbar-layout='stacked'] .row1 > *,
+:root .toolbar[data-toolbar-layout='stacked'] .trailing { order: 0; }
+/* 畳む道具がない一覧では、実際の空き幅に合わせて折り返す。
+ * フォルダ列がある1440幅でも、検索・並び順・件数を切らない。 */
+:root .toolbar:not(:has(.optional)) { flex-wrap: wrap; }
+
+
+/* ：通常は1段。狭い板は検索を縮め、その次に右の道具を折り返す。 */
+:root :global([data-list-skeleton]) .toolbar {
+  flex-wrap: wrap; min-width: 0;
+}
+:root :global([data-list-skeleton]) .row1 > .search {
+  width: var(--list-search-width, var(--tpl-list-search-w));
+  flex: 0 1 var(--list-search-width, var(--tpl-list-search-w));
+  min-width: min(var(--tpl-list-search-min), 100%);
+}
+:root :global([data-list-skeleton]) .search > * { width: 100%; min-width: 0; }
+.secondary {
+  display: flex; flex: 1 0 100%; order: 5; min-width: 0;
+  flex-wrap: wrap; align-items: center; gap: var(--tpl-list-gap);
+}
+
+/* ：独自の段組みを持っていた一覧の移行用。中身とイベントだけ渡す。 */
+.slots { display: flex; flex: 1 0 100%; width: 100%; flex-direction: column; min-width: 0; gap: var(--tpl-list-gap); }
+.slotsRow { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--tpl-list-gap); }
+.searchSlot { flex: 0 1 var(--list-search-width, var(--tpl-list-search-w)); min-width: min(var(--list-search-width, var(--tpl-list-search-min)), 100%); max-width: 100%; }
+.searchSlot[data-flexible] { flex: 1 1 auto; min-width: 0; }
+.searchSlot > * { width: 100%; min-width: 0; }
+.slotsEnd { display: flex; flex-wrap: wrap; align-items: center; margin-left: auto; min-width: 0; gap: var(--tpl-list-gap); }
+/* 操作の中身は縮めず、検索欄の読みやすい最小幅までで幅を分ける。 */
+.slotsEnd:has(> [data-toolbar-overflow-group]:not([data-collapsed])) { flex-shrink: 0; }
+html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-width: max-content; max-width: none; flex: none; }
+
+.filterChoices, .filterWide { display: flex; flex: none; align-items: center; gap: var(--space-8); min-width: 0; }
+.filterNarrow { display: none; }
+
+
+/* ：札とほかの道具が入りきらない時だけ、共通の実寸判定で畳む。 */
+.toolbar, .slots { container-type: inline-size; container-name: v8-list-toolbar; }
+.filterChoices[data-filter-collapsed] .filterWide { display: none; }
+.filterChoices[data-filter-collapsed] .filterNarrow { display: flex; }
+.slots { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.slots > .slotsRow { display: contents; }
+.slots[data-toolbar-layout='slots-stacked'] { flex-direction: column; align-items: stretch; gap: var(--space-12); }
+.slots[data-toolbar-layout='slots-stacked'] > .slotsRow { display: flex; }
+.slots[data-toolbar-layout='slots-stacked'] > .slotsRow:has(.slotsEnd) { flex-wrap: nowrap; }
+.slots > :is([data-shared-part='notice'], div:has(> [data-shared-part='notice'])) { flex: 1 0 100%; }
+
+.slotTool { display: contents; }
+/* 札の組と、その右に続く件数などのまとまり。広い板では今までどおり段に直接並べる。 */
+.chipUnit { display: contents; }
+.rowBreak { display: none; }
+.slots > :is([data-shared-part='notice'], div:has(> [data-shared-part='notice'])) { flex: 1 0 100%; }
+
+/* ：白い板が狭い時、役目で必ず2段。件数は2段目の右端。 */
+@container v8-page (max-width: 1099px) {
+  :root .toolbar:is([data-toolbar-layout='band'], [data-toolbar-layout='stacked']) {
+    display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap);
+  }
+  :root .toolbar .row1,
+  :root .toolbar .row2 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-toolbar-gap); min-width: 0; }
+  :root .toolbar .row1 > *,
+  :root .toolbar .filters > *,
+  :root .toolbar .trailing { order: 0; }
+  /* 選ぶ欄や絞り込みの実際の幅で段を決め、隣の操作と重ねない。 */
+  :root .toolbar .filters { display: flex; flex: 1 1 auto; min-width: 0; }
+  :root .toolbar .row2 .trailing { margin-left: auto; }
+  :root .toolbar .leading { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-toolbar-gap); }
+  :root .toolbar .row1 > .search { flex: 1 1 var(--tpl-list-search-min); min-width: 0; }
+  :root .slots > .slotsRow { display: contents; }
+  :root .slots .leading,
+  :root .slotsRow > .leading { display: inline-flex; gap: var(--tpl-toolbar-gap); order: 0; }
+  :root .rowBreak { display: block; flex-basis: 100%; height: 0; order: 1; }
+  :root .slotTool { display: flex; align-items: center; align-self: flex-start; min-width: 0; order: 2; }
+  :root .slotTool[data-toolbar-role='search'] { order: 0; flex: 1 1 var(--tpl-list-search-min); }
+  :root .slotTool[data-toolbar-role='sort'] { order: 3; margin-left: auto; align-self: flex-start; }
+  :root .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: flex-start; }
+  :root .slotsEnd { margin-left: auto; }
+}
+
+/* 1 行指定（singleRow）：狭い板でも段を分けず、検索が縮んで全部を 1 行に収める。 */
+@container v8-page (max-width: 1099px) {
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row1,
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row2,
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .filters {
+    display: contents;
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .leading {
+    display: inline-flex;
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--tpl-toolbar-gap);
+    order: 0;
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row1 > .search {
+    order: 1;
+    flex: 1 1 var(--list-search-width, var(--tpl-list-search-w));
+    min-width: min(var(--tpl-list-search-min), 100%);
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .filters > * { order: 2; }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .actions > * { order: 3; }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .trailing {
+    order: 4;
+    margin-left: auto;
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  :root .slots[data-toolbar-single-row] { flex-wrap: nowrap; }
+  :root .slots[data-toolbar-single-row] .rowBreak { display: none; }
+  :root .slots[data-toolbar-single-row] .slotTool[data-toolbar-role='search'] { flex: 0 1 240px; min-width: 120px; }
+  :root .slots[data-toolbar-single-row] .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: center; }
+  :root .slots[data-toolbar-single-row] .slotsRow { display: contents; }
+}
+
+/* ：保存した条件などの道具は、狭い板の2段目へ。広い板の順は保つ。 */
+.actions { display: contents; }
+:root .actions > * { order: 3; }
+@container v8-page (max-width: 1099px) {
+  :root .actions > * { order: 0; }
+}
+/* A notice and the search controls form two sections. Preserve the section gap
+   even when the old screen supplied an extra wrapper around the notice. */
+html:root :global([data-template-region='toolbar']):has(> div > :is([data-design-part='notice'], [role='status'], [role='alert'])):has(> .slots > .toolbar) {
+  row-gap: var(--polish-space-card);
+}
+
+/* : reserve the measured placeholder, then wrap the other list tools. */
+html:root :is(.toolbar, .slots) [data-toolbar-tools] :is(.search, .searchSlot)[data-toolbar-search] {
+  min-width: min(var(--list-search-content-min, var(--tpl-list-search-min)), 100%);
+  flex-basis: max(var(--list-search-width, var(--tpl-list-search-w)), var(--list-search-content-min, 0px));
+  flex-shrink: 1;
+}
+html:root :is(.toolbar, .slots)[data-toolbar-single-row] [data-toolbar-tools] :is(.search, .searchSlot)[data-toolbar-search] {
+  min-width: min(var(--tpl-list-search-min), 100%);
+}
+
+html:root :is(.slots, .toolbar)[data-toolbar-fit='single']:is([data-toolbar-layout='slots'], [data-toolbar-layout='band']):not(:has([data-design-part='notice'], [data-toolbar-secondary])) { flex-wrap: nowrap; }
+html:root :is(.slots, .toolbar)[data-toolbar-fit='wrap']:is([data-toolbar-layout='slots'], [data-toolbar-layout='band']) { flex-wrap: wrap; }
+html:root :is(.slots, .toolbar) [data-toolbar-row][data-toolbar-fit='wrap'] { flex-wrap: wrap; }
+html:root :is(.slots, .toolbar) [data-toolbar-row][data-toolbar-fit='single'] { flex-wrap: nowrap; }
+:root .slots > :is([data-design-part='notice'], div:has(> [data-design-part='notice'])) { flex: 1 0 100%; }
+
+/* A readable Select also owns its old sort/page-size wrapper's width. */
+html:root :is(.toolbar, .slots) :is([data-sort-select], [data-per-page-select]) {
+  width: max-content; min-width: max-content; max-width: none; flex: none;
+}
+/*
+ * 札の組は組の中で縦に積まない。
+ * 並び・件数と1段に収まる幅では同じ段の左に置く。収まらない時は、札の組を
+ * まるごと次の段の左へ下げる（部品が data-toolbar-chips-drop を付ける）。
+ * 札の組そのものが1段の幅より長い時だけ、組の中で折り返す（左寄せ）。
+ */
+@container v8-page (max-width: 1099px) {
+  html:root .slots[data-toolbar-layout='slots-stacked'] .chipUnit {
+    display: flex; align-items: center; gap: var(--tpl-list-gap);
+    flex: 0 1 auto; min-width: 0; max-width: 100%; order: 2;
+  }
+  html:root .slots[data-toolbar-layout='slots-stacked'] .chipUnit > .slotTool { flex: 0 1 auto; min-width: 0; }
+  html:root .slots[data-toolbar-layout='slots-stacked'] :is(.slotTool:has(> .filterChoices), .slotTool:has(> [role='group'])) {
+    flex: 0 1 auto; min-width: 0; max-width: 100%;
+  }
+  html:root .slots[data-toolbar-layout='slots-stacked'] .slotTool:has(> .filterChoices) > .filterChoices,
+  html:root .slots[data-toolbar-layout='slots-stacked'] .slotTool:has(> [role='group']) > [role='group'] {
+    flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap;
+  }
+  html:root .slots[data-toolbar-layout='slots-stacked'] :is(.slotTool:has(> .filterChoices), .slotTool:has(> [role='group'])) .filterWide {
+    flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap;
+  }
+  /* 件数（例「231件」）は札の組の右にくっついて動く。段の右端の並び・件数は動かさない。 */
+  html:root .slots[data-toolbar-layout='slots-stacked'] .chipUnit[data-toolbar-chips-drop] {
+    order: 5; flex: 0 0 100%;
+  }
+  html:root .slots[data-toolbar-layout='slots-stacked'] .slotTool[data-toolbar-chips-drop],
+  html:root .slots[data-toolbar-layout='slots-stacked'] .slotTool[data-toolbar-chips-drop] ~ .slotTool:not(:has([data-toolbar-end])) {
+    order: 5;
+  }
+  html:root .slots[data-toolbar-layout='slots-stacked'] .slotTool:has(> [data-toolbar-end]) { flex: none; }
+  html:root .slots[data-toolbar-layout='slots-stacked'] .slotTool:has(> [data-toolbar-end]) .slotsEnd { flex: none; align-self: flex-start; }
+}
+/* Narrow list frames own the two rows, including a formerly stacked caller. */
+@container v8-page (max-width: 1099px) {
+  html:root .slots[data-toolbar-layout='slots-stacked'] { flex-direction: row; flex-wrap: wrap; }
+  html:root .slots[data-toolbar-layout='slots-stacked'] > .slotsRow { display: contents; }
+  html:root .slots:has([data-toolbar-role='search']) > .rowBreak { display: none; }
+  html:root .slots .slotTool[data-toolbar-role='search'] { flex-basis: calc(100% - var(--toolbar-leading-width, 0px) - var(--tpl-toolbar-gap)); }
+  /* 狭い板で左の列を畳んだ時は、1段目＝作る・フォルダ・検索、2段目＝札・表示・並び・件数。 */
+  html:root .slots:has([data-toolbar-leading]) .slotTool[data-toolbar-role='search'] {
+    flex: 0 1 var(--list-search-width, var(--tpl-list-search-w));
+    min-width: min(var(--tpl-list-search-min), 100%);
+  }
+  html:root .slots:has([data-toolbar-leading]) { row-gap: 0; }
+  html:root .slots:has([data-toolbar-leading]) > .rowBreak { display: block; margin-block: 0; }
+  html:root .slots:has([data-toolbar-leading]) .slotTool:not([data-toolbar-role='search']) { margin-top: var(--space-12); }
+  html:root .leading { flex: none; flex-wrap: nowrap; }
+  html:root .leading > :is(button, a),
+  html:root .leading :global(.v8-folder-create) { width: max-content; flex: none; }
+}
+/* A named overflow group preserves the original controls and handlers. */
+.optional > summary { display: none; }
+.optional[data-toolbar-overflow-group]:not([data-collapsed]) { flex: 1; }
+.optional[data-toolbar-overflow-group]:not([data-collapsed]) > [data-toolbar-optional-content] { width: 100%; }
+/* details の中身は ::details-content の箱に入る。箱が中身の幅に縮むと、上の 100% が効かず右寄せ（ListToolbarEnd）が右端へ行かない。 */
+.optional[data-toolbar-overflow-group]:not([data-collapsed])::details-content { flex: 1; min-width: 0; width: 100%; }
+.optional[data-collapsed] { position: relative; min-width: 0; }
+.optional[data-collapsed] > summary {
+  display: inline-flex; align-items: center; height: var(--tpl-chip-h);
+  padding: var(--polish-text-center-inset) var(--tpl-select-inset) 0;
+  border: 0; border-radius: var(--radius-control); cursor: pointer;
+  gap: var(--tpl-toolbar-gap); font: inherit; font-size: var(--polish-control-text); line-height: var(--tpl-chip-label-lh); font-weight: var(--polish-control-weight); white-space: nowrap;
+  background: var(--color-canvas); box-shadow: var(--shadow-raised-control);
+  outline: 1px solid transparent; outline-offset: -1px;
+}
+.optional > summary::-webkit-details-marker { display: none; }
+.optional > summary:focus-visible { outline: 2px solid var(--color-focus-ring); }
+.optional[data-collapsed] > [data-toolbar-optional-content] {
+  position: absolute; top: 100%; left: var(--toolbar-optional-panel-left, 0px); z-index: 50; width: max-content;
+  max-width: var(--toolbar-optional-panel-width, 100vw); box-sizing: border-box; flex-wrap: wrap;
+  padding: var(--tpl-toolbar-gap); background: var(--color-canvas);
+  border: 1px solid var(--color-hairline); border-radius: var(--radius-control);
+}
+.optional[data-collapsed] > [data-toolbar-optional-content] > * { flex-shrink: 0; }
+.optional[data-collapsed]:not([open]) > [data-toolbar-optional-content] { display: none; }
+
+/* A list without folder choices keeps its create action in the shared tools at
+   every width; it never reserves an empty rail or a one-option select. */
+html:root .leading[data-toolbar-persistent] { display: inline-flex; align-items: center; gap: var(--tpl-toolbar-gap); flex: none; flex-wrap: nowrap; order: 0; }
+html:root .leading > :is(button, a) { width: max-content; flex: none; }
+
+/*
+ * 設定の板の本文の中の道具の段は、上の知らせ・下の表と左端をそろえる（絵の。
+ * 2026-10-15 判定役：約16px 右へずれていた）。本文の段が左右の余白を持つので、部品は二重に持たない。
+ */
+:root :global([data-page-template='settings'] [data-template-region='content']) .toolbar { padding-inline: 0; }
+
+/*
+ * 幅640px未満：右端の並び・件数の束（trailing・slotsEnd）は中身の幅のまま
+ * 縮まないため、幅360・390pxの一覧で最後のボタンが画面の右端を越えていた。
+ * 束は1行を使い切ってから、中の道具（ボタン・選ぶ欄）の間で次の行へ送る。
+ * ボタンの中の短い文字は折り返さない（折り返すのは行のほう）。
+ */
+@container v8-page (max-width: 639px) {
+  html:root .toolbar { flex-wrap: wrap; }
+  html:root .toolbar .row2 .trailing,
+  html:root .slots:not([data-toolbar-single-row]) .slotsEnd {
+    flex: 0 0 100%; width: 100%; max-width: 100%; min-width: 0;
+    margin-left: 0; flex-wrap: wrap; justify-content: flex-end;
+  }
+  html:root .toolbar .row2 .trailing > *,
+  html:root .slots:not([data-toolbar-single-row]) .slotsEnd > * {
+    flex: 0 0 auto; max-width: 100%;
+  }
+  html:root .toolbar .row2 .trailing :is([data-sort-select], [data-per-page-select]),
+  html:root .slots:not([data-toolbar-single-row]) .slotsEnd :has(> [data-list-page-size]) {
+    width: auto; min-width: 0; max-width: 100%; flex: 0 0 auto;
+  }
+}
+
+html:root .trailing:has([data-period-range]) { min-width: 0; flex: 1 1 100%; width: 100%; flex-wrap: wrap; }
+
+:root .slotTool[data-toolbar-role='action'] { order: 5; align-self: center; }
+
+.conversation { display: flex; align-items: center; gap: var(--tpl-inbox-search-gap); padding: var(--tpl-inbox-search-pad); background: var(--color-surface-pearl); box-shadow: var(--tpl-inbox-search-line-bottom); }
+
+@layer components {
+.fieldRow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--polish-space-field); min-width: 0; }
+}
+
+/* 入れ子の検索スロットを包む道具も、見本文字の実測幅を確保する。 */
+html:root .slotTool[data-toolbar-role='search']:not([data-toolbar-single-row] *) {
+  min-width: min(var(--list-search-content-min, var(--tpl-list-search-min)), 100%);
 }

@@ -43,60 +43,25 @@ if (!filter_var($to, FILTER_VALIDATE_EMAIL) || !is_string($subject) || !is_strin
     echo json_encode(['success' => false, 'error' => 'Invalid message']);
     exit;
 }
-/*
- * html は飾り付きの本文。Worker（mail-html.ts）が作ったものが入る。
- * 無ければ今までどおり文字だけの1通にする。あるときだけ、文字の本文と
- * 飾り付きの本文を2つ入れて相手のメールソフトに選ばせる。
- * 飾り付きは文字より長いので、上限は本文と別に持つ。
- */
-$html = is_array($input) && is_string($input['html'] ?? null) ? $input['html'] : '';
-if (strlen($html) > 200000) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'error' => 'Invalid message']);
-    exit;
-}
 $requestedFromName = is_array($input) && is_string($input['fromName'] ?? null) ? $input['fromName'] : '';
 $fromName = in_array($requestedFromName, FROM_NAME_ALLOWED, true) ? $requestedFromName : FROM_NAME_DEFAULT;
 $messageId = '<' . bin2hex(random_bytes(16)) . '@nen-petfood.com>';
 $cleanHeader = static fn(mixed $value): string => preg_replace('/[\r\n]+/', ' ', is_string($value) ? $value : '');
-// 区切り線。毎回引き直すので、本文の中に同じ並びが出ることはない。
-$boundary = 'nen-' . bin2hex(random_bytes(16));
 $headers = [
     'From: =?UTF-8?B?' . base64_encode($fromName) . '?= <' . FROM_EMAIL . '>',
     'Reply-To: <' . FROM_EMAIL . '>',
     'Message-ID: ' . $messageId,
     'MIME-Version: 1.0',
-];
-if ($html !== '') {
-    $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
-} else {
-    $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+    'Content-Type: text/plain; charset=UTF-8',
     // 本文を丸ごと base64 にすると迷惑メール判定の材料になる（本文が読めないため）。
     // quoted-printable なら日本語も送れて、素のままの行が残る（2026-09-30）。
-    $headers[] = 'Content-Transfer-Encoding: quoted-printable';
-}
+    'Content-Transfer-Encoding: quoted-printable',
+];
 if (!empty($input['inReplyTo'])) $headers[] = 'In-Reply-To: ' . $cleanHeader($input['inReplyTo']);
 if (!empty($input['references'])) $headers[] = 'References: ' . $cleanHeader($input['references']);
 $encodedSubject = '=?UTF-8?B?' . base64_encode($cleanHeader($subject)) . '?=';
 // 改行を CRLF に揃えてから符号化する。混ざると受信側で行が崩れる。
-$encodeQp = static fn(string $value): string => quoted_printable_encode(preg_replace("/\r\n|\r|\n/", "\r\n", $value));
-// 並び順は決まりで、後ろにあるものが優先される。飾り付きを後ろに置く。
-$encodedBody = $html === '' ? $encodeQp($text) : implode("\r\n", [
-    'This is a multi-part message in MIME format.',
-    '',
-    '--' . $boundary,
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: quoted-printable',
-    '',
-    $encodeQp($text),
-    '--' . $boundary,
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: quoted-printable',
-    '',
-    $encodeQp($html),
-    '--' . $boundary . '--',
-    '',
-]);
+$encodedBody = quoted_printable_encode(preg_replace("/\r\n|\r|\n/", "\r\n", $text));
 $sent = mail($to, $encodedSubject, $encodedBody, implode("\r\n", $headers), '-f' . FROM_EMAIL);
 if (!$sent) {
     http_response_code(502);

@@ -1,37 +1,46 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-
-/*
- * #983 追加監査 LAY-06: 「管理画面の外」の取り込み画面が
- * `left-64` 固定で 390px では右の細い帯になっていた問題の契約。
- *
- * - 小画面は inset-inline:0 の全画面ビュー（左右0）
- * - PC は実在するメニュー幅（256px）ぶんだけ左を空ける（xl:left-64）
- * - 上端はモバイル固定ヘッダーとPCトップバーの実高さに合わせる
- * - 一覧行の固定5列は狭い幅で畳む
- */
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ExternalImportWorkspace, type LineMenu } from '@/v8/rich-menus/external-import'
 
 const directory = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(directory, 'page.tsx'), 'utf8')
+// 狭い幅のメディアクエリとCSS Grid列幅はhappy-domで計算できないためCSSを直接検査する。
+const importCss = readFileSync(join(directory, '../../v8/rich-menus/external-import.module.css'), 'utf8')
 
-describe('LAY-06: 取り込み画面はビュー全幅で開く', () => {
-  it('固定の left-64 だけにせず、小画面は左右0・PCはメニュー幅だけ空ける', () => {
-    // `top-14 right-0 bottom-0 left-64` の無条件固定は390pxで細い帯になる
-    expect(source).not.toContain('fixed top-14 right-0 bottom-0 left-64')
-    expect(source).toContain('inset-x-0')
-    expect(source).toContain('xl:left-64')
-  })
+const SAMPLE_MENU: LineMenu = {
+  richMenuId: 'rm-1',
+  name: '外部メニュー',
+  chatBarText: 'メニュー',
+  size: { width: 2500, height: 1686 },
+  areasCount: 2,
+  areas: [
+    { bounds: { x: 0, y: 0, width: 1250, height: 1686 }, action: { type: 'uri', label: 'A', url: 'https://example.com', text: null, displayText: null, richMenuAliasId: null, supported: true, unsupportedReason: null } },
+  ],
+  isCurrentDefault: false,
+  adminManaged: false,
+  adminInfo: null,
+}
 
-  it('上端はモバイルヘッダー（68px）とPCトップバー（56px）の実高さに従う', () => {
-    expect(source).toContain('top-[var(--mobile-header-height)]')
-    expect(source).toContain('xl:top-14')
-  })
+afterEach(() => {
+  cleanup()
+})
 
-  it('対象メニュー行の固定5列は狭い幅では畳む', () => {
-    // 48+100+110+120pxの固定列は390pxの全画面ビューでも収まらない
-    expect(source).toContain('grid-cols-[48px_minmax(0,1fr)_auto]')
-    expect(source).toContain('sm:grid-cols-[48px_minmax(0,1fr)_100px_110px_120px]')
+describe('取り込み候補の狭い行', () => {
+  it('対象メニュー行は狭い幅で補助列を畳み、CSSでも5列固定を避ける', () => {
+    const { container } = render(React.createElement(ExternalImportWorkspace, {
+      external: { currentDefault: null, lineMenus: [SAMPLE_MENU] },
+      loading: false,
+      error: null,
+      onBack: vi.fn(),
+      onReload: vi.fn(),
+      onImport: vi.fn(),
+    }))
+    expect(container.querySelector('.hidden.sm\\:block')).not.toBeNull()
+    expect(importCss).toContain('var(--tpl-rml-ext-thumb-w) minmax(0, 1fr) auto')
+    expect(importCss).toMatch(/@media \(min-width: 640px\)\s*\{[^}]*\.menuRow[^}]*var\(--tpl-rml-ext-col-a\)/)
   })
 })

@@ -1,3 +1,4 @@
+import Notice from '@/components/shared/notice'
 import { Check } from 'lucide-react'
 import type { ApiBroadcast, BroadcastApprovalState, BroadcastDisplayStatus, BroadcastLedger } from '@/lib/api'
 
@@ -17,6 +18,7 @@ export function isApprovalInvolved(
 }
 import Chip from '@/components/shared/chip'
 import HelpTip from '@/components/shared/help-tip'
+import { formatNumber } from '@/lib/format'
 
 export type StatusRailStatus = BroadcastDisplayStatus
 
@@ -38,6 +40,7 @@ type StepKey = (typeof MAIN_STEPS)[number]['key']
  */
 const FINISHED: ReadonlySet<StatusRailStatus> = new Set([
   'sent',
+  'needs_confirmation',
   'partial_failed',
   'failed',
   'stopped',
@@ -45,6 +48,7 @@ const FINISHED: ReadonlySet<StatusRailStatus> = new Set([
 ])
 
 const BRANCH_LABELS: Partial<Record<StatusRailStatus, string>> = {
+  needs_confirmation: '確認が必要',
   partial_failed: '一部失敗',
   failed: '失敗',
   stopped: '停止',
@@ -84,9 +88,10 @@ export default function BroadcastStatusRail({
   })
   const order: StepKey[] = steps.map((step) => step.key)
   // 分かれ道は、枝分かれする前の段までを済みとして見せる。
+  // 確認が必要（送達不明を含む）は「送信済み」と言い切らないため送信中までにする。
   const progressKey: StepKey =
     displayStatus === 'partial_failed' || displayStatus === 'failed' ? 'sent'
-    : displayStatus === 'stopped' ? 'sending'
+    : displayStatus === 'stopped' || displayStatus === 'needs_confirmation' ? 'sending'
     : displayStatus === 'expired' ? (approvalInvolved ? 'pending_approval' : 'draft')
     : displayStatus
   const currentIndex = Math.max(0, order.indexOf(progressKey))
@@ -95,7 +100,7 @@ export default function BroadcastStatusRail({
   const finished = FINISHED.has(displayStatus)
 
   return (
-    <section aria-label="配信の状態" className="bg-canvas rounded-card border-hairline border p-5">
+    <section aria-label="配信の状態" className="bg-canvas rounded-card content-card border p-5">
       <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
         {steps.map((step, index) => {
           const done = finished ? index <= currentIndex : index < currentIndex
@@ -106,13 +111,13 @@ export default function BroadcastStatusRail({
               <span className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className={`flex h-5 w-5 items-center justify-center rounded-full border text-micro ${done ? 'border-accent-deep bg-accent-soft text-accent-deep' : current ? 'border-accent-deep text-accent-deep' : 'border-hairline text-ink-faint'}`}
+                  className={`flex h-5 w-5 items-center justify-center rounded-pill border text-micro ${done ? 'border-accent-deep bg-accent-soft text-accent-deep' : current ? 'border-accent-deep text-accent-deep' : 'border-hairline text-ink-faint'}`}
                 >
-                  {done ? <Check size={12} strokeWidth={3} /> : null}
+                  {done ? <Check size={16} strokeWidth={3} /> : null}
                 </span>
                 <span
                   aria-current={current ? 'step' : undefined}
-                  className={current ? 'text-ink text-sm font-bold' : 'text-ink-faint text-xs'}
+                  className={current ? 'text-ink text-sm font-medium' : 'text-ink-faint text-xs'}
                 >
                   {step.label}
                 </span>
@@ -123,21 +128,26 @@ export default function BroadcastStatusRail({
         {branchLabel ? (
           <li className="flex items-center gap-2">
             <span aria-hidden="true" className="bg-hairline h-px w-6" />
-            <Chip tone={displayStatus === 'failed' ? 'danger' : displayStatus === 'partial_failed' ? 'warn' : 'neutral'}>
+            <Chip tone={displayStatus === 'failed' ? 'danger' : displayStatus === 'partial_failed' || displayStatus === 'needs_confirmation' ? 'warn' : 'neutral'}>
               {branchLabel}
             </Chip>
           </li>
         ) : null}
       </ol>
-      <p className="bg-info-bg text-ink-secondary mt-3 rounded-control px-3 py-2 text-xs leading-relaxed">
+      {/* 一部失敗・確認が必要・失敗は注意以上の組（青にしない）。 */}
+      <Notice tone={displayStatus === 'failed' ? 'danger' : displayStatus === 'partial_failed' || displayStatus === 'needs_confirmation' ? 'warn' : 'info'}>
         {bandText(displayStatus, ledger, total, scheduledAt, formatDateTime)}
-      </p>
-      {displayStatus === 'partial_failed' || displayStatus === 'failed' ? (
+      </Notice>
+      {displayStatus === 'partial_failed' || displayStatus === 'failed' || displayStatus === 'needs_confirmation' ? (
         <p className="mt-2 text-xs">
-          <HelpTip label="失敗の内訳の説明">
-            一時的な失敗（混み合いなど）は送り直せます。届けられなかった相手（ブロック・友だち解除など）は送り直しません。
+          <HelpTip label={displayStatus === 'needs_confirmation' ? '確認が必要な宛先の説明' : '失敗の内訳の説明'}>
+            {displayStatus === 'needs_confirmation'
+              ? '届いたか確かめられなかった宛先は、二重に届くのを防ぐため自動では送り直しません。LINE公式アカウントの側で届いているか確かめてください。'
+              : '一時的な失敗（混み合いなど）は送り直せます。届けられなかった相手（ブロック・友だち解除など）は送り直しません。'}
           </HelpTip>
-          <span className="text-ink-faint ml-1">失敗の内訳について</span>
+          <span className="text-ink-faint ml-1">
+            {displayStatus === 'needs_confirmation' ? '確認が必要な宛先について' : '失敗の内訳について'}
+          </span>
         </p>
       ) : null}
     </section>
@@ -152,7 +162,7 @@ function bandText(
   formatDateTime: (value: string | null | undefined) => string,
 ): string {
   const sent = ledger?.sent ?? 0
-  const totalText = total.toLocaleString('ja-JP')
+  const totalText = formatNumber(total)
   switch (displayStatus) {
     case 'draft':
       return 'まだ送っていません'
@@ -164,18 +174,33 @@ function bandText(
       return '送信の準備をしています'
     case 'sending': {
       const remaining = Math.max(0, total - sent)
-      return `送信中 ${sent.toLocaleString('ja-JP')} / ${totalText}人に送りました。止めると、まだの${remaining.toLocaleString('ja-JP')}人には送りません。`
+      return `送信中 ${formatNumber(sent)} / ${totalText}人に送りました。止めると、まだの${formatNumber(remaining)}人には送りません。`
     }
     case 'sent':
-      return `${sent.toLocaleString('ja-JP')} / ${totalText}人に届きました`
+      return `${formatNumber(sent)} / ${totalText}人に届きました`
+    case 'needs_confirmation': {
+      const unknown = ledger?.unknown ?? 0
+      const failed = ledger?.failed ?? 0
+      const retryable = ledger?.retryableCount ?? 0
+      const parts: string[] = []
+      if (sent > 0) parts.push(`${formatNumber(sent)} / ${totalText}人に届きました。`)
+      parts.push(
+        unknown > 0
+          ? `${formatNumber(unknown)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`
+          : '届いたか確かめられなかった宛先があります。LINE の側で確かめてください。',
+      )
+      if (retryable > 0) parts.push(`一時的な失敗 ${formatNumber(retryable)}人は送り直せます。`)
+      else if (failed > 0) parts.push(`失敗 ${formatNumber(failed)}件があります。`)
+      return parts.join('')
+    }
     case 'partial_failed': {
       const retryable = ledger?.retryableCount ?? 0
-      return `${sent.toLocaleString('ja-JP')} / ${totalText}人に届きました。${retryable.toLocaleString('ja-JP')}人は送り直せます。`
+      return `${formatNumber(sent)} / ${totalText}人に届きました。${formatNumber(retryable)}人は送り直せます。`
     }
     case 'failed': {
       const retryable = ledger?.retryableCount ?? 0
       return retryable > 0
-        ? `届けられませんでした。一時的な失敗 ${retryable.toLocaleString('ja-JP')}人は送り直せます。`
+        ? `届けられませんでした。一時的な失敗 ${formatNumber(retryable)}人は送り直せます。`
         : '届けられませんでした。送り直せる相手はいません。'
     }
     case 'stopped':

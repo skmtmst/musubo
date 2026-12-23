@@ -1,11 +1,14 @@
 'use client'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { ReactNode } from 'react'
 import Chip, { type ChipTone } from '@/components/shared/chip'
 import { ApiError } from '@/lib/api'
+import { formatListDay, formatListTimestamp } from '@/lib/format'
 
 /**
- * 運営コンソール（★V6 37）だけで使う小さな部品と表記の決まり。
+ * 運営コンソール（★管理画面 37）だけで使う小さな部品と表記の決まり。
  *
  * 札は共通の `Chip`、数値カードは共通の `KpiCard`、表は共通の `DataTable`
  * を使う。ここには「状態をどの札で出すか」と「日付・プランの表記」だけを置く。
@@ -46,13 +49,7 @@ export const PLAN_STATUS_LABEL: Record<string, string> = {
   canceled: '請求解約',
 }
 
-export const ROLE_LABEL: Record<string, string> = { owner: 'オーナー', admin: '管理者', staff: '担当者' }
-
-const JST_DATETIME = new Intl.DateTimeFormat('ja-JP', {
-  timeZone: 'Asia/Tokyo',
-  year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-})
+export const ROLE_LABEL: Record<string, string> = { owner: 'オーナー', admin: '管理者', staff: 'スタッフ' }
 
 /*
  * 運営コンソールの日時はすべて日本時間で出す。端末のタイムゾーンに従うと、
@@ -61,18 +58,18 @@ const JST_DATETIME = new Intl.DateTimeFormat('ja-JP', {
  */
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return value
-  const parts = JST_DATETIME.formatToParts(d)
-  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ''
-  return `${pick('year')}-${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}`
+  return formatListTimestamp(value, { fallback: value })
 }
 
 export function formatDate(value: string | null | undefined): string {
-  return formatDateTime(value).slice(0, 10)
+  if (!value) return '—'
+  return formatListDay(value, value)
 }
 
 export const AUDIT_ACTION_LABEL: Record<string, { label: string; tone: ChipTone }> = {
+  'application.contact': { label: '申込の連絡を記録', tone: 'info' },
+  'application.approve': { label: '申込を承認', tone: 'info' },
+  'application.invite': { label: '利用開始メールを送信', tone: 'info' },
   'tenant.create': { label: '契約先を作成', tone: 'info' },
   'tenant.status.change': { label: '契約先の状態を変更', tone: 'warn' },
   'tenant.feature_packs.change': { label: '機能パックを変更', tone: 'info' },
@@ -85,11 +82,36 @@ export const AUDIT_ACTION_LABEL: Record<string, { label: string; tone: ChipTone 
   'member.invite': { label: '運営メンバーを追加', tone: 'info' },
   'member.deactivate': { label: '運営メンバーを停止', tone: 'warn' },
   'member.activate': { label: '運営メンバーを再開', tone: 'info' },
+  'ticket.create': { label: 'お問い合わせを作成', tone: 'info' },
+  'ticket.reply': { label: 'お問い合わせに返信', tone: 'info' },
+  'ticket.stage.change': { label: 'お問い合わせの段階を変更', tone: 'neutral' },
+  'pricing_condition.create': { label: '利用条件を作成', tone: 'info' },
+  'pricing_condition.revise': { label: '利用条件を改定', tone: 'warn' },
+  'tenant.musubo_pricing.switch': { label: '新料金へ切り替え', tone: 'warn' },
+  'individual_quote.create': { label: '個別見積もりを作成', tone: 'info' },
+  'individual_quote.update': { label: '個別見積もりを変更', tone: 'info' },
+  'individual_quote.send': { label: '個別見積もりを送信', tone: 'info' },
+  'individual_quote.resolve_send': { label: '見積もりの送信結果を確定', tone: 'warn' },
+}
+
+/**
+ * 対応表に無い操作（Worker に新しい操作が増えたのに画面が追いついていない時）。
+ * 内部の名前を言葉の代わりに出さず「そのほかの操作」と出す。内部の名前を見せる場所は、吹き出し（title）と CSV だけにする。
+ */
+export const UNKNOWN_AUDIT_ACTION_LABEL = 'そのほかの操作'
+
+export function auditActionLabel(action: string): string {
+  return Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action]!.label : UNKNOWN_AUDIT_ACTION_LABEL
+}
+
+/** 吹き出しの文。対応表に無い操作だけ、運営が調べられるよう内部の名前を添える（一覧と契約先の詳細で同じ）。 */
+export function auditActionTitle(action: string, label = auditActionLabel(action)): string {
+  return Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABEL, action) ? label : `${label}（${action}）`
 }
 
 export function auditActionChip(action: string): ReactNode {
-  const meta = AUDIT_ACTION_LABEL[action]
-  if (!meta) return <Chip tone="neutral">{action}</Chip>
+  const meta = Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action] : undefined
+  if (!meta) return <span title={action}><Chip tone="neutral">{UNKNOWN_AUDIT_ACTION_LABEL}</Chip></span>
   return <Chip tone={meta.tone}>{meta.label}</Chip>
 }
 
@@ -106,7 +128,7 @@ export function tenantDetailHref(id: string): string {
  */
 /** 5xx は本文の文言が画面へ渡らない（`extractApiErrorMessage`）ので、状態コードから言い換える。 */
 export function opsErrorMessage(error: ApiError): string {
-  if (error.message && !error.message.startsWith('API error:')) return error.message
+  if (japaneseDetailOf(error)) return japaneseDetailOf(error)
   if (error.status === 503) return 'この機能はいまの環境では使えません（設定が未完了です）'
   if (error.status === 504) return '処理が時間内に終わりませんでした。手で進めるか、少し待ってからもう一度お試しください'
   if (error.status === 502) return '外部の処理に失敗しました。少し待ってからもう一度お試しください'
@@ -122,6 +144,6 @@ export async function opsCall<T>(call: Promise<T>): Promise<T | { success: false
   } catch (error) {
     if (error instanceof ApiError) return { success: false, error: opsErrorMessage(error) }
     if (error instanceof TypeError) return { success: false, error: '通信できませんでした。ネットワークを確認してもう一度お試しください' }
-    return { success: false, error: error instanceof Error && error.message ? error.message : '処理に失敗しました。通信を確かめて、もう一度お試しください。' }
+    return { success: false, error: describeApiFailure(error, '保存', { scope: 'hq' }) }
   }
 }

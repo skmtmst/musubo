@@ -1,5 +1,5 @@
 /*
- * #625: 検索窓にとても長い文字を入れても一覧が壊れない。
+ * 検索窓にとても長い文字を入れても一覧が壊れない。
  *
  * Cloudflare D1 は LIKE / GLOB のパターンを **最大50バイト** に制限する。
  * 検索語を `%<検索語>%` で束縛していた各一覧口は、検索語が48バイトを超えると
@@ -19,7 +19,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { computeUnansweredInbox } from '../services/unanswered-inbox.js';
 
@@ -63,6 +63,8 @@ beforeEach(() => {
   }) as typeof db.db.prepare;
   db.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-a', 'channel-a', '本店', 'token', 'secret')`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active)
+    VALUES ('reader-a', '監査担当', 'reader-a-key', 'owner', 'all', 1)`).run();
 });
 
 afterEach(() => {
@@ -130,6 +132,17 @@ function seedEmailThread(id: string, options: { name?: string; subject?: string;
     VALUES (?,?,'incoming',?,?,?,?,?)`)
     .run(`msg-${id}`, id, `${id}@example.test`, 'support@example.test', subject,
       options.body ?? '通常本文', at);
+  db.raw.prepare(`INSERT OR IGNORE INTO account_email_connections
+    (id, account_id, address, mailbox, status, created_at)
+    VALUES ('conn-a', 'account-a', 'store-a@example.test', 'store-a@example.test', 'connected', ?)`).run(at);
+  db.raw.prepare(`INSERT INTO account_email_threads
+    (id, connection_id, customer_email, customer_name, subject, status, last_message_at)
+    VALUES (?, 'conn-a', ?, ?, ?, 'unread', ?)`)
+    .run(`store-${id}`, `${id}@example.test`, options.name ?? '通常顧客', subject, at);
+  db.raw.prepare(`INSERT INTO account_email_messages
+    (id, thread_id, dedup_key, subject, body_text, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(`store-msg-${id}`, `store-${id}`, `dedup-${id}`, subject, options.body ?? '通常本文', at);
 }
 
 function seedSavedView(id: string, query: string) {
@@ -153,7 +166,7 @@ function seedSavedView(id: string, query: string) {
     .run(id, '長文を保存した検索', 'chats', JSON.stringify(conditions), 'reader-a', 1, 'account-a');
 }
 
-describe('#625 シナリオ一覧 GET /api/scenarios', () => {
+describe('シナリオ一覧は長すぎる検索語を安全に処理する', () => {
   test('2000文字の検索語でも500にならず0件で返り、SQLにLIKEを使わない', async () => {
     seedScenario('sc-1', '夏のキャンペーン');
     const app = appFor(scenarios);
@@ -183,7 +196,7 @@ describe('#625 シナリオ一覧 GET /api/scenarios', () => {
     const hitBody = await hit.json() as { data: { items: Array<{ id: string }> } };
     expect(hitBody.data.items.map((item) => item.id)).toEqual(['sc-1']);
 
-    // `%` は記号ではなく文字として探す（以前は ESCAPE で逃がしていたのと同じ意味）。
+    // を防ぐ。独自ヘッダーは上流の LINE API へ転送しない。
     const literal = await app.request(
       `/api/scenarios?${new URLSearchParams({ lineAccountId: 'account-a', query: '100%' })}`,
       {}, { DB: db.db },
@@ -194,7 +207,7 @@ describe('#625 シナリオ一覧 GET /api/scenarios', () => {
   });
 });
 
-describe('#625 イベント予約一覧 GET /api/events/admin/events', () => {
+describe('イベント予約一覧は長すぎる検索語を安全に処理する', () => {
   test('2000文字の検索語でも500にならず0件で返り、SQLにLIKEを使わない', async () => {
     seedEvent('ev-1', '夏祭り説明会');
     const res = await appFor(events).request(
@@ -221,9 +234,9 @@ describe('#625 イベント予約一覧 GET /api/events/admin/events', () => {
   });
 });
 
-describe('#625 受信箱 GET /api/chats', () => {
+describe('受信箱は長すぎる検索語を安全に処理する', () => {
   test('2000文字の検索語でも500にならず0件で返り、SQLにLIKEを使わない', async () => {
-    seedLineThread('friend-1', { name: '河野' });
+    seedLineThread('friend-1', { name: '見本' });
     const res = await appFor(chats).request(
       `/api/chats?${new URLSearchParams({ lineAccountId: 'account-a', q: LONG_QUERY })}`,
       {}, { DB: db.db },
@@ -236,12 +249,12 @@ describe('#625 受信箱 GET /api/chats', () => {
   });
 
   test('名前と本文への通常検索はこれまでどおり当たる', async () => {
-    seedLineThread('by-name', { name: '河野' });
+    seedLineThread('by-name', { name: '見本' });
     seedLineThread('by-body', { name: '別人', content: '解約したい' });
     const app = appFor(chats);
 
     const byName = await app.request(
-      `/api/chats?${new URLSearchParams({ lineAccountId: 'account-a', q: '河野' })}`,
+      `/api/chats?${new URLSearchParams({ lineAccountId: 'account-a', q: '見本' })}`,
       {}, { DB: db.db },
     );
     expect(byName.status).toBe(200);
@@ -258,10 +271,10 @@ describe('#625 受信箱 GET /api/chats', () => {
   });
 });
 
-describe('#625 受信箱タブ件数 GET /api/chats/quick-counts', () => {
+describe('受信箱のタブ件数は長すぎる検索語を安全に処理する', () => {
   test('2000文字の検索語でも500にならず0件で返り、SQLにLIKEを使わない', async () => {
-    seedLineThread('friend-1', { name: '河野' });
-    seedEmailThread('mail-1', { name: '河野' });
+    seedLineThread('friend-1', { name: '見本' });
+    seedEmailThread('mail-1', { name: '見本' });
     const res = await appFor(chats).request(
       `/api/chats/quick-counts?${new URLSearchParams({ channel: 'all', q: LONG_QUERY })}`,
       {}, { DB: db.db },
@@ -283,10 +296,10 @@ describe('#625 受信箱タブ件数 GET /api/chats/quick-counts', () => {
   });
 
   test('通常の検索語はLINE・メールとも件数に当たる', async () => {
-    seedLineThread('friend-1', { name: '河野' });
-    seedEmailThread('mail-1', { name: '河野' });
+    seedLineThread('friend-1', { name: '見本' });
+    seedEmailThread('mail-1', { name: '見本' });
     const res = await appFor(chats).request(
-      `/api/chats/quick-counts?${new URLSearchParams({ channel: 'all', q: '河野' })}`,
+      `/api/chats/quick-counts?${new URLSearchParams({ channel: 'all', q: '見本' })}`,
       {}, { DB: db.db },
     );
     expect(res.status).toBe(200);
@@ -297,7 +310,7 @@ describe('#625 受信箱タブ件数 GET /api/chats/quick-counts', () => {
   });
 });
 
-describe('#625 受信箱メール一覧 GET /api/support/inbox', () => {
+describe('受信箱のメール一覧は長すぎる検索語を安全に処理する', () => {
   test('2000文字の検索語でも500にならず0件で返り、SQLにLIKEを使わない', async () => {
     seedEmailThread('mail-1', { subject: '定期便の解約について' });
     const res = await appFor(supportInbox).request(
@@ -312,7 +325,7 @@ describe('#625 受信箱メール一覧 GET /api/support/inbox', () => {
   });
 });
 
-describe('#625 受信箱の保存検索 GET /api/inbox/saved-views', () => {
+describe('受信箱の保存検索は長い検索語でも一覧を返す', () => {
   test('長い検索語を保存した条件でも一覧全体が500にならない', async () => {
     // 保存条件の検索語は200字で切り詰められる。それでも48バイトは超える。
     seedSavedView('sv-1', 'x'.repeat(150));
@@ -332,9 +345,9 @@ describe('#625 受信箱の保存検索 GET /api/inbox/saved-views', () => {
   });
 });
 
-describe('#625 未対応一覧 computeUnansweredInbox', () => {
+describe('未対応一覧は長すぎる検索語を安全に処理する', () => {
   test('2000文字の検索語でも例外を投げず0件を返し、通常検索は当たる', async () => {
-    seedLineThread('friend-1', { name: '河野', content: '導入相談' });
+    seedLineThread('friend-1', { name: '見本', content: '導入相談' });
 
     const empty = await computeUnansweredInbox(db.db, {
       q: LONG_QUERY,
@@ -346,7 +359,7 @@ describe('#625 未対応一覧 computeUnansweredInbox', () => {
     expectNoLikeOrGlob(preparedSql);
 
     const hit = await computeUnansweredInbox(db.db, {
-      q: '河野',
+      q: '見本',
       allowedAccountIds: ['account-a'],
       canSeeUnassigned: true,
     });

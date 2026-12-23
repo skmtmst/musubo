@@ -1,0 +1,180 @@
+/*
+ * ★V8 統括の請求（Pencil ）。頭・左の列は型（ListPage）。
+ * 値は globals.css の `[data-theme="v8"]` の `--tpl-hq-*`。
+ */
+.buttonIcon {
+  width: var(--tpl-hq-button-icon);
+  height: var(--tpl-hq-button-icon);
+}
+
+.faint { color: var(--color-ink-faint); }
+
+/* 契約の帯（灰の地・角丸8・12/18） */
+.contract {
+  display: flex;
+  align-items: center;
+  gap: var(--polish-space-row);
+  margin: 0;
+  padding: var(--tpl-hq-contract-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-table-head);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-hq-contract-lh);
+}
+
+.recoveryAction {
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.intervalRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-hq-col-gap);
+  min-height: var(--tpl-hq-control-h);
+}
+
+/* プラン3枚（間16・角丸16・余白20・高さはそろえる） */
+.plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tpl-hq-plans-gap);
+}
+
+.planHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tpl-hq-plan-head-gap);
+}
+
+.planName {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-lead);
+  font-weight: 700;
+  line-height: var(--tpl-hq-plan-name-lh);
+  white-space: nowrap;
+}
+
+.planDesc {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-hq-contract-lh);
+}
+
+.price {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--tpl-hq-card-gap);
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+.priceValue {
+  color: var(--color-ink);
+  font-size: var(--tpl-hq-price-size);
+  font-weight: 700;
+  line-height: var(--tpl-hq-price-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.priceUnit {
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-hq-price-unit-lh);
+  white-space: nowrap;
+}
+
+.features {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hq-feature-gap);
+  margin: 0;
+  padding: var(--tpl-hq-feature-pad);
+  list-style: none;
+}
+
+.feature {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-hq-feature-gap);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-hq-contract-lh);
+  white-space: nowrap;
+}
+
+.check {
+  width: var(--tpl-hq-check);
+  height: var(--tpl-hq-check);
+  flex-shrink: 0;
+  color: var(--color-accent-deep);
+}
+
+.planFoot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hq-card-gap);
+  margin-top: auto;
+}
+
+.planButton {
+  width: 100%;
+}
+
+.planNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+}
+
+.badge {
+  padding: var(--tpl-hq-pill-pad);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: var(--tpl-hq-price-unit-lh);
+  white-space: nowrap;
+}
+
+.note {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+/* 支払い履歴（見出し＋表） */
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hq-body-gap);
+  min-width: 0;
+}
+
+.historyTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 700;
+  line-height: var(--tpl-hq-nav-item-lh);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--tpl-hq-note-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-table-head);
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+.pillInfo { background: var(--color-status-info-soft); color: var(--color-status-info); }
+.pillIdle { background: var(--color-step-idle); color: var(--color-ink-secondary); }

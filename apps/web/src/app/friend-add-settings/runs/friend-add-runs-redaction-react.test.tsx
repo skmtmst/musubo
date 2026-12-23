@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
 /* eslint-disable @typescript-eslint/no-explicit-any -- ページのread model表示を実DOMで確認するための最小mock */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -12,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [{ id: 'account-1' }], loading: false }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
-vi.mock('@/components/shared/button', () => ({ default: ({ href, children, ...props }: any) => href ? <a href={href} {...props}>{children}</a> : <button {...props}>{children}</button> }))
+vi.mock('@/components/shared/button', async (original) => ({ ...await original<typeof import('@/components/shared/button')>(), default: ({ href, children, ...props }: any) => href ? <a href={href} {...props}>{children}</a> : <button {...props}>{children}</button> }))
 vi.mock('@/components/shared/confirm-dialog', () => ({ default: () => null }))
 vi.mock('@/components/shared/list-state', () => ({ default: ({ title }: { title: string }) => <div>{title}</div> }))
 vi.mock('@/components/shared/select', () => ({ default: () => null }))
@@ -23,7 +24,7 @@ vi.mock('@/lib/api', () => ({ api: { friendAddRules: {
   runs: vi.fn(async () => ({ success: true, data: {
     items: [{
       id: 'run-1', receivedAt: '2026-09-16T09:00:00+09:00', processedAt: null,
-      friend: state.redacted ? { displayName: '顧客名は非表示', redacted: true } : { id: 'friend-1', displayName: '山田 太郎', redacted: false },
+      friend: state.redacted ? { displayName: '顧客名は非表示', redacted: true } : { id: 'friend-1', displayName: '見本 141', redacted: false },
       friendKind: 'first_time', attribution: { status: 'unavailable', routeId: null, routeName: null, reason: null },
       rule: null, scenario: null, actions: { total: 0, failed: 0 }, deliveryCount: 0, status: 'completed', errorCode: null,
     }],
@@ -66,10 +67,10 @@ describe('N-106 友だち追加時配信のstaff read model', () => {
     expect(host.querySelector('a[href^="/friends/detail"]')).toBeNull()
   })
 
-  it('admin read modelだけが顧客詳細へ進める', async () => {
+  it('admin read modelは顧客名を表示し、その追加記録へ進める', async () => {
     state.redacted = false
     await render()
-    expect(host.textContent).toContain('山田 太郎')
-    expect(host.querySelector('a[href="/friends/detail?id=friend-1"]')).not.toBeNull()
+    expect(host.textContent).toContain('見本 141')
+    expect(host.querySelector('a[href="/friend-add-settings/runs/detail?id=run-1"]')).not.toBeNull()
   })
 })

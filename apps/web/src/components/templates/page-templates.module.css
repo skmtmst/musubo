@@ -1,0 +1,820 @@
+/* 正本: NbomF / x6BDY / d8X09 / 。外側の白い板は AppShell が持つ。
+   既存 AppShell の本文余白を型の入口で相殺し、各段が必要な余白を持つ。
+   このファイルは V8 以外へ見た目を適用しない。 */
+
+/* 一覧の型の寸法（--tpl-*）は app/globals.css の :root に1か所。
+   型・表・帯・ページ送りは変数だけを使う（module の pure 検査に当たらない層）。 */:global(:root) .frame {
+  display: flex; flex-direction: column; min-width: 0;
+  width: calc(100% + 48px); margin: -20px -24px -24px;
+  min-height: calc(100dvh - 74px); container: v8-page / inline-size;
+  color: var(--color-ink); background: var(--color-board-tint);
+}
+:global(:root) .frame[data-standalone] { width: 100%; margin: 0; min-height: 100%; }
+/* 比較・分析は見出しから下端まで同じ地にする。 */
+:global(:root) .frame[data-template-layout='store-comparison'] { background: var(--color-canvas); }
+:global(:root) .frame:is([data-template-layout='event-list'], [data-template-layout='event-roster'], [data-template-layout='distribution']) {
+  --tpl-head-pad-top: var(--space-16);
+  --tpl-head-pad-bottom: var(--space-8);
+  --tpl-toolbar-pad-block: var(--tpl-folder-pad-block);
+}
+:global(:root) .frame[data-template-layout='event-list'] { --folder-row-pad-block: var(--tpl-toolbar-gap); }
+:global(:root) .frame[data-template-layout='event-list'] .toolbar { row-gap: var(--tpl-section-pad); }
+:global(:root) .heading {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--polish-space-field);
+  padding: var(--tpl-head-pad-top) var(--tpl-head-pad-side) var(--tpl-head-pad-bottom); flex-shrink: 0;
+}
+:global(:root) .headingText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-head-gap); }
+/* 「この画面の説明」を開いても、右の操作（店舗の欄・主ボタン）を題の行に残す。説明の長い1行が幅を取り、操作が次の行へ落ちていた。 */
+:global(:root) .headingText:has(> [data-screen-explanation]:not([hidden])) { flex-basis: 0; }
+:global(:root) .heading:has(> .headingText > [data-screen-explanation]:not([hidden])) > .actions { align-self: flex-start; }
+/* 閲覧帯の文が長くても、右の操作を題の行に保つ。 */
+:global(:root) .heading:has(> .actions) > .headingText:has(> .headingNotice) { flex-basis: 0; }
+:global(:root) .heading:has(> .headingText > .headingNotice) > .actions { align-self: flex-start; }
+:global(:root) .titleRow { display: flex; align-items: center; gap: var(--polish-space-row); min-width: 0; }
+:global(:root) .title { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tpl-title-size); font-weight: var(--tpl-title-weight); line-height: var(--tpl-title-lh); letter-spacing: var(--tpl-title-tracking); }
+:global(:root) .pageTitle { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tpl-title-size); font-weight: var(--tpl-title-weight); line-height: var(--tpl-title-lh); letter-spacing: var(--tpl-title-tracking); }
+:global(:root) .description { color: var(--color-ink-secondary); font-size: var(--tpl-desc-size); line-height: var(--tpl-desc-lh); }
+/* 題とタブの間は headingText の gap が持つ。二重に余白を足さない。 */
+:global(:root) .headingTabs { margin-top: 0; }
+:global(:root) .headingNotice { min-width: 0; }
+:global(:root) .headingNotice:empty { display: none; }
+/* 一覧の閲覧帯は見出しと操作の行の下の全幅の行。題の列の中に置くと操作の分だけ幅が足りない。操作の行（crumbs 持ちは order 3）の後・手順（order 5）の前。上との間は題の列の間と同じに見えるよう、行の間との差を戻す。 */
+:global(:root) [data-page-template='list'] .heading > .headingNotice { flex-basis: 100%; order: 4; margin-top: calc(var(--tpl-head-gap) - var(--polish-space-field)); }
+:global(:root) [data-page-template='list'] .heading[data-heading-size='compact'] > .headingNotice { margin-top: calc(var(--tpl-compact-gap) - var(--polish-space-field)); }
+:global(:root) [data-page-template='list'] .heading[data-heading-size='large'] > .headingNotice { margin-top: calc(var(--tpl-head-gap) - var(--tpl-large-gap)); }
+/* 飲食店の器（RestaurantShell の templateHeading）も同じ全幅の行。Shell は頭の大きさを変えないため基本の補正だけ。 */
+:global(:root) [data-page-template='restaurant'] .heading > .headingNotice { flex-basis: 100%; order: 4; margin-top: calc(var(--tpl-head-gap) - var(--polish-space-field)); }
+/* 詳細のタブも headingText の段間だけを使う。 */
+:global(:root) [data-page-template='detail'] .headingTabs { margin-top: 0; }
+/* タブの有無によらず、題の下は共通の余白を使う。 */
+:global(:root) .heading:has(.headingTabs) { padding-bottom: var(--tpl-head-pad-bottom); }
+/* compact は間2・説明13/20を維持し、題は標準と同じ文字の値。 */
+:global(:root) .heading[data-heading-size='compact'] .headingText { gap: var(--tpl-compact-gap); }
+:global(:root) .heading[data-heading-size='compact'] .title { font-size: var(--tpl-compact-title-size); font-weight: var(--tpl-compact-title-weight); line-height: var(--tpl-compact-title-lh); }
+:global(:root) .heading[data-heading-size='compact'] .description { font-size: var(--tpl-desc-size); line-height: var(--tpl-compact-desc-lh); }
+:global(:root) .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--polish-space-row); flex-shrink: 0; }
+:global(:root) .tabs { padding: 0 var(--polish-space-section); flex-shrink: 0; }
+/* 境目は帯が持つ。包みは同じ線を重ねない。 */
+:global(:root) .stats { border: 0; flex-shrink: 0; }
+:global(:root) .notice { padding: 0 var(--polish-space-section) var(--polish-space-card); }
+:global(:root) .section { padding: var(--tpl-section-pad); min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-section-gap); border-bottom: 1px solid var(--color-hairline); }
+:global(:root) .split { display: flex; flex: 1; min-width: 0; }
+:global(:root) .main { min-width: 0; flex: 1; }
+/* 表の塊は白。フォルダの列は板の地のまま。 */
+:global(:root) .split > .main:has([data-shared-part='list-table']) { background: var(--color-canvas); }
+/* カードを載せる本文は、表があっても板と同じ地にする。 */
+:global(:root) .split > .main[data-content-surface='board'] { background: var(--color-board-tint); }
+/* ：境目の線はフォルダの列が持つ。中身は左線を重ねない。 */
+:global(:root) .folders + .main { border-left: 0; }
+:global(:root) .explanation { width: 100%; }
+:global(:root) .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-toolbar-gap); padding: var(--tpl-toolbar-pad-block) var(--tpl-toolbar-pad-side); }
+:global(:root) .toolbar:is([data-toolbar-spacing='section'], [data-toolbar-spacing='stats']) { padding-block: var(--polish-space-card); }
+/* 比較・分析だけは見出しと操作の間に余白を残す。 */
+:global(:root) .frame:not([data-template-layout='store-comparison']) > .heading + .listBody > .split:first-child > .main > .toolbar:first-child:not([data-collapsed-only]):not(:has(> [data-kpi-strip])) { padding-top: 0; }
+:global(:root) .toolbar[data-notice-spacing='section'] { row-gap: var(--polish-space-card); }
+:global(:root) .toolbar[data-explanation-only] { padding-bottom: 0; }
+:global(:root) .toolbar[data-toolbar-row-gap='card'] { row-gap: var(--polish-space-card); }
+/* 数の帯の直後は型が16を持ち、帯側のmarginと重ねない。 */
+:global(:root) .toolbar:has(> [data-kpi-strip]) { row-gap: var(--space-16); padding-top: var(--space-8); padding-bottom: var(--space-16); }
+:global(:root) .stats [data-kpi-strip]:last-child { margin-bottom: 0; }
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child { padding-top: var(--space-12); padding-bottom: var(--space-16); }
+/* 左のフォルダの列も同じ12にし、左の［〇〇を作る］と右の検索の行の上端をそろえる。 */
+:global(:root) .stats:has([data-kpi-strip]) + .split > .folders { padding-top: var(--space-12); }
+:global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] + * { margin-top: var(--space-16); }
+/* 板の直下・一覧の本文に直に置いた数の帯も、型の stats と同じ左右の内側の余白に収める（題・道具の行と端をそろえる）。帯側の下余白は持たせず、帯→次の段を型の16にそろえる。 */
+:global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); margin-bottom: 0; }
+:global(:root) .listBody:not([data-table-inset]) .content > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); }
+:global(:root) .content { min-width: 0; }
+:global(:root) .listCards { display: grid; grid-template-columns: repeat(var(--tpl-list-card-columns), minmax(0, 1fr)); gap: var(--polish-space-card); padding-inline: var(--tpl-list-inset); align-items: start; }
+:global(:root) .listCards[data-card-inset='parent'] { padding-inline: 0; }
+@container v8-page (max-width: 1099px) {
+  :global(:root) .listCards[data-card-columns='4'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :global(:root) .listCards[data-card-narrow-columns] { grid-template-columns: repeat(var(--tpl-list-card-narrow-columns), minmax(0, 1fr)); }
+}
+/* スマートフォンの幅では、カードの一覧はどれも1列にする（列の指定より勝つ）。 */
+@container v8-page (max-width: 639px) {
+  :global(:root) .listCards, :global(:root) .listCards:is([data-card-columns], [data-card-narrow-columns]) { grid-template-columns: minmax(0, 1fr); }
+}
+:global(:root) .content[data-content-inset] { padding: 0 var(--tpl-toolbar-pad-side); }
+:global(:root) .pagination { padding: var(--tpl-page-pad-block) var(--tpl-page-pad-side); }
+:global(:root) .folders { box-sizing: content-box; width: var(--tpl-folder-width); flex-shrink: 0; padding: var(--tpl-folder-pad-block) var(--tpl-folder-pad-side); border-right: 1px solid var(--color-hairline); display: flex; flex-direction: column; gap: var(--polish-space-row); }
+/*
+ * 統括（/hq）の列（絵の ほか）：中身の幅 200 に左24・右12の余白と線を足した外寸（content-box）。
+ * border-box のままだと中身が 164 に縮み、右の中身が 36px 左へずれていた（2026-10-08）。
+ * 設定の列は中身200に左右12の余白と線を足す。通常の一覧は下の  で余白込み200。
+ * 外寸指定（folderWidth）は渡された幅を守る。
+ */
+:global(:root) .folders[data-folder-inset] { box-sizing: content-box; padding-left: var(--tpl-folder-inset-pad-start); }
+:global(:root) .collapsedFolders { display: none; }
+/* 中身の高さで止まる列（統括の設定の中のメニュー・絵の）。縦の仕切り線も中身まで。 */
+:global(:root) .folders:has(> [data-folder-fit]) { align-self: flex-start; }
+/* 型が組む畳んだ段（folderNav）。作るボタンは列の幅いっぱいにせず中身の幅。選ぶ欄は 1152 の板（・）の幅。 */
+:global(:root) .collapsedCreate { display: flex; flex-shrink: 0; }
+:global(:root) .collapsedCreate > * { width: fit-content; height: var(--tpl-folder-create-h); min-height: 0; padding: var(--tpl-folder-create-pad); }
+:global(:root) .collapsedSelect { display: block; flex-shrink: 0; width: max-content; min-width: max-content; }
+:global(:root) .collapsedSelect > :global(*) { width: max-content; min-width: max-content; }
+/* 道具を渡さない画面で、広い板に空の段を出さない。 */
+:global(:root) .toolbar[data-collapsed-only] { display: none; }
+:global(:root) .listBody { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+:global(:root) [data-page-template='dashboard'] .heading { padding-bottom: var(--tpl-head-pad-bottom); }
+:global(:root) .dashboardRow { display: flex; min-width: 0; border-bottom: 1px solid var(--color-hairline); }
+:global(:root) .dashboardContent { display: contents; }
+/* 読み込みは並行して始め、初回の案内が決まるまで本文を表示・操作・読み上げの対象にしない。 */
+:global(:root) .dashboardContent[data-pending] { display: block; height: 0; min-height: 0; overflow: hidden; visibility: hidden; }
+:global(:root) .dashboardCell { min-width: 0; flex: 1; padding: var(--polish-space-card) var(--polish-space-section); }
+:global(:root) .dashboardCell + .dashboardCell { border-left: 1px solid var(--color-hairline); }
+:global(:root) .dashboardAside { width: 297px; flex-shrink: 0; border-left: 1px solid var(--color-hairline); }
+:global(:root) .dashboardAside[data-aside-size='wide'] { width: var(--tpl-dash-aside-wide); }
+/* 右の列を数の帯の1マス分にする口。帯（等分の格子・隙間0）と同じ格子に載せ、どの幅でも縦の線を一直線にする。 */
+:global(:root) .dashboardRow[data-aside-size='column'] { display: grid; grid-template-columns: repeat(var(--tpl-dash-cols), minmax(0, 1fr)); }
+:global(:root) .dashboardRow[data-aside-size='column'] > .dashboardCell { grid-column: 1 / -2; }
+:global(:root) .dashboardRow[data-aside-size='column'] > .dashboardAside { grid-column: -2 / -1; width: auto; }
+:global(:root) .dashboardRow[data-main-stack] { align-items: start; }
+:global(:root) .dashboardMainStack { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+:global(:root) .dashboardMainStack > .dashboardCell { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-aside-size='column'] > .dashboardMainStack { grid-column: 1 / -2; }
+:global(:root) .dashboardRow[data-grouping='cards'] > .dashboardMainStack { gap: var(--polish-space-field); }
+:global(:root) .dashboardRow:not([data-grouping='cards']) > .dashboardMainStack > .dashboardCell + .dashboardCell { border-left: 0; border-top: 1px solid var(--color-hairline); }
+:global(:root) .createContent { padding: var(--tpl-create-content-pad-block) var(--tpl-create-content-pad-side); display: flex; flex-direction: column; gap: var(--tpl-create-content-gap); min-width: 0; flex: 1; }
+/* 作成の本文が間隔の唯一の持ち主。直下の共有Noticeの上下余白を消し、帯→次の段を16にそろえる。 */
+:global(:root) .createContent > :global([data-design-part='notice']) { margin-block: 0; }
+:global(:root) .bodyEndActions { display: flex; flex: none; align-items: center; justify-content: center; gap: var(--polish-space-field); width: 100%; padding-block: var(--polish-space-section); }
+:global(:root) .preview { align-self: flex-start; position: sticky; top: 0; max-height: 100%; width: 380px; flex-shrink: 0; padding: var(--tpl-preview-pad); border-left: 1px solid var(--color-hairline); background: var(--color-table-head); }
+/* 作成の右欄は白い板と同じ面。端末の中の地は見え方の部品が持つ。 */
+:global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: var(--color-canvas); }
+/* 作成の型の余白の口（CreatePage の contentSpacing・previewSurface）。画面の CSS で型の余白を上書きしない。 */
+:global(:root) .createContent[data-content-spacing='flush-top'] { padding: var(--tpl-create-flush-pad); gap: var(--tpl-create-flush-gap); }
+/* メニュー先頭の案内と直前の表示面は、幅を問わず同じ8pxで離す。 */
+:global(:root) .createContent[data-content-spacing='notice-after-preview'] { padding-top: 0; }
+:global(:root) .createContent[data-content-spacing='notice-after-preview'] > :first-child > :global([data-design-part='notice']):first-child { margin-top: var(--space-8); }
+:global(:root) .preview[data-content-spacing='flush-top'] { padding: var(--tpl-create-flush-pad); }
+:global(:root) .preview[data-preview-surface='plain'] { background: transparent; }
+:global(:root) [data-page-template='create'] .heading { padding: var(--tpl-create-head-pad-top) var(--tpl-create-head-pad-side) var(--tpl-create-head-pad-bottom); gap: var(--tpl-create-head-gap); box-shadow: var(--shadow-row-line); flex-wrap: wrap; }
+:global(:root) [data-page-template='create'] .heading[data-heading-separator='none'] { box-shadow: none; }
+:global(:root) [data-page-template='detail'] .heading { padding: var(--tpl-detail-head-pad-top) var(--tpl-detail-head-pad-side) var(--tpl-detail-head-pad-bottom); gap: var(--tpl-detail-head-gap); flex-wrap: wrap; }
+/*
+ * 来た道の案内（crumbs）は題と説明の下の行で、操作のボタンと同じ行の左。
+ * 承認済み ★BG-B `qIp42`：`HLq5w`「プロジェクト一覧」`Y5UR7`（プロジェクト名）が y=100、
+ * 右の5ボタン（`e3LG3u`）が y=99 で**同じ行**。題 y=24・説明 y=57 はその上の行。
+ * 既定の頭は1行（題＋説明 ／ 操作）なので、crumbs を渡した画面だけ題を全幅にして折り返す。
+ */
+:global(:root) [data-page-template='list'] .heading[data-has-crumbs] > .headingText { flex-basis: 100%; }
+:global(:root) [data-page-template='list'] .heading > .crumbs { flex: 1; min-width: 0; order: 2; }
+:global(:root) [data-page-template='list'] .heading[data-has-crumbs] > .actions { order: 3; margin-left: auto; }
+/* 詳細の補足行は題・操作の下。長い補足が題の幅を奪わない。 */
+:global(:root) [data-page-template='detail'] .heading > .crumbs { flex-basis: 100%; min-width: 0; order: 2; }
+:global(:root) .footer { position: static; flex-shrink: 0; margin: 12px var(--tpl-fx4-footer-inset); } /* 作成・編集の操作帯は浮かせずページ末尾へ置く */
+:global(:root) .detailSummary { width: 320px; padding: var(--polish-space-card) var(--polish-space-section); border-right: 1px solid var(--color-hairline); flex-shrink: 0; }
+:global(:root) .detailContent { padding: var(--polish-space-card) var(--polish-space-section); display: flex; flex-direction: column; gap: var(--tpl-detail-content-gap); flex: 1; min-width: 0; }
+/* 実行の記録：本文と補助欄は型が組み、短い板は中身で終わる。 */
+:global(:root) [data-template-layout='record-detail'] > .heading { padding-top: var(--tpl-head-pad-top); }
+:global(:root) [data-template-layout='record-detail'] > .split { border-top: 1px solid var(--color-hairline); }
+:global(:root) [data-template-layout='record-detail'] .detailContent { padding: var(--polish-space-section); padding-bottom: 0; gap: var(--polish-space-card); }
+:global(:root) [data-template-layout='record-detail'] .detailSummary { order: 2; width: var(--tpl-fm2-rd-side-w); padding: var(--polish-space-section); padding-bottom: 0; border-right: 0; border-left: 1px solid var(--color-hairline); display: flex; flex-direction: column; gap: var(--polish-space-card); align-self: flex-start; }
+@container v8-page (max-width: 1099px) {
+  :global(:root) [data-template-layout='record-detail'] > .split { flex-direction: column; }
+  :global(:root) [data-template-layout='record-detail'] .detailContent { align-self: stretch; }
+  :global(:root) [data-template-layout='record-detail'] .detailSummary { width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
+}
+:global(:root) .inbox { display: flex; flex: 1; min-height: 0; min-width: 0; }
+:global(:root) .frame[data-page-template='inbox'] { position: relative; height: var(--tpl-inbox-panes-h); min-height: 0; overflow: hidden; }
+:global(:root) .inboxList { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+:global(:root) .conversation { position: relative; min-height: 0; overflow: hidden; }
+:global(:root) .inboxMessages { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: var(--tpl-inbox-thread-pad); background: var(--color-shell); }
+/* 頭の下の右端に浮かせた「会話の中を探す」の下へ吹き出しを潜らせない。ボタンの幅と右の余白・間の分だけ右を空ける。 */
+:global(:root) .inboxMessages { padding-inline-end: calc(var(--tpl-inbox-chead-search-right) + var(--tpl-inbox-chead-ctl) + var(--tpl-inbox-chead-gap)); }
+/* 枠の強調で会話の高さを変えず、検索の移動位置を保つ。 */
+.inboxMessages :global([data-search-hit='current']) { box-shadow: var(--tpl-inbox-search-hit-current); }
+.inboxMessages :global([data-search-hit='other']) { box-shadow: var(--tpl-inbox-search-hit-other); }
+:global(:root) .inboxComposer { position: relative; z-index: 10; flex: none; padding: var(--tpl-inbox-composer-pad); border-top: 1px solid var(--color-hairline); background: var(--color-canvas); }
+:global(:root) .inboxSummaryPane { padding: var(--polish-space-section); width: var(--tpl-inbox-summary-width); max-width: 100%; flex: none; height: 100%; overflow: hidden; background: var(--color-canvas); border-left: 1px solid var(--color-hairline); }
+:global(:root) .inboxSummaryPane:not([data-wide]) { position: fixed; inset: 0 0 0 auto; z-index: 70; box-shadow: var(--shadow-overlay); }
+@media (max-width: 1023px) {
+  :global(:root) .inboxList[data-selected], :global(:root) .conversation:not([data-selected]) { display: none; }
+  :global(:root) .inboxList { width: 100%; }
+}
+:global(:root) .inboxList { width: var(--tpl-inbox-list-width); flex-shrink: 0; border-right: 1px solid var(--color-hairline); }
+:global(:root) .conversation { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--color-shell); }
+:global(:root) .conversationHeader { padding: var(--tpl-conv-head-pad-block) var(--tpl-conv-head-pad-side); display: flex; align-items: center; gap: var(--tpl-conv-head-gap); flex-shrink: 0; }
+:global(:root) .messages { flex: 1; min-height: 0; overflow-y: auto; padding: var(--tpl-conv-messages-pad-block) var(--tpl-conv-messages-pad-side); gap: var(--tpl-conv-messages-gap); }
+:global(:root) .composer { flex-shrink: 0; display: flex; flex-direction: column; padding: var(--tpl-composer-pad-top) var(--tpl-composer-pad-side) var(--tpl-composer-pad-bottom); gap: var(--tpl-composer-gap); }
+:global(:root) .inboxSummary { width: var(--tpl-inbox-summary-width); flex-shrink: 0; padding: var(--tpl-inbox-summary-pad); border-left: 1px solid var(--color-hairline); display: flex; flex-direction: column; gap: var(--tpl-inbox-summary-gap); }
+:global(:root) .settings { display: flex; flex: 1; gap: var(--tpl-settings-gap); padding: 0; min-width: 0; }
+:global(:root) .settingsNav { width: var(--tpl-settings-nav-width); flex-shrink: 0; display: flex; flex-direction: column; gap: var(--polish-space-row); padding: var(--tpl-settings-nav-pad-block) var(--tpl-settings-nav-pad-side); }
+:global(:root) .settingsNav:has([data-settings-nav='inline']) { width: auto; padding: 0; }
+:global(:root) .settingsContent { flex: 1; max-width: 720px; min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-settings-content-gap); padding: var(--tpl-settings-content-pad-block) var(--tpl-settings-content-pad-side); }
+/* 設定の本文が間隔の唯一の持ち主。直下の共有Noticeの上下余白を消し、帯→次の段を段にそろえる。 */
+:global(:root) .settingsContent > :global([data-design-part='notice']) { margin-block: 0; }
+/* SB枠の包み（display:contents）の中の帯も同じ。型の側でそろえる。 */
+:global(:root) .settingsContent > :global([data-sb-settings-screen]) > :global([data-design-part='notice']) { margin-block: 0; }
+/* 採用 B237-5a：設定目次208、右380、各欄の内側24。 */
+:global(:root) .frame[data-template-layout='customer-look'] { --tpl-settings-nav-width:calc(var(--tpl-setnav-w) + var(--tpl-settings-nav-pad-side) * 2); --tpl-settings-gap:0px; --customer-look-preview-width:380px; --customer-look-pane-padding:24px; }
+:global(:root) .frame[data-template-layout='customer-look'] .settingsContent { max-width:none; padding:0; }
+.customerLookSplit { display:flex; flex:1; min-width:0; }
+.customerLookMain { flex:1; min-width:0; padding:var(--customer-look-pane-padding); }
+.customerLookPreview { width:var(--customer-look-preview-width); flex-shrink:0; padding:var(--customer-look-pane-padding); border-left:1px solid var(--color-hairline); }
+/* 入力とカードの見本。寸法は既存の設定・カードの共通値から使う。 */
+.customerLookSplit[data-preview-layout='cards'] { align-items:flex-start; gap:var(--polish-space-card); }
+.customerLookSplit[data-preview-layout='cards'] > .customerLookMain { padding:0; }
+.customerLookSplit[data-preview-layout='cards'] > .customerLookPreview { width:var(--tpl-st2-pc-side-w); padding:0; border-left:0; }
+@container v8-page (max-width:1099px) { .customerLookPreview { display:none; } }
+:global(:root) .period { padding: var(--polish-space-field) var(--polish-space-section); display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-field); }
+:global(:root) .analyticsContent { flex: 1; min-width: 0; padding: var(--polish-space-card) var(--polish-space-section); display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .analyticsAside { width: 300px; flex-shrink: 0; padding: var(--polish-space-card); border-left: 1px solid var(--color-divider); display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .asideToggle { display: none; padding: var(--polish-space-field) var(--polish-space-section); }
+:global(:root) .createNotice { padding: var(--tpl-create-notice-pad); }
+:global(:root) .createNotice:empty { display: none; }
+:global(:root) .createNotice[data-notice-spacing='band'] { padding: var(--tpl-fe-band-slot-pad); }
+/* 閲覧帯と本文先頭の知らせが続くとき、後の知らせの上余白へ間隔を集約する。 */
+:global(:root) .createNotice[data-content-spacing='notice-after-read-only']:has(+ .split > .createContent[data-content-spacing='notice-after-read-only']) { padding-bottom: 0; }
+:global(:root) .createNotice[data-content-spacing='notice-after-read-only']:has(+ .split > .createContent[data-content-spacing='notice-after-read-only']) > :global([data-read-only-notice]) { margin-bottom: 0; }
+:global(:root) .createNotice[data-content-spacing='notice-after-read-only'] + .split > .createContent[data-content-spacing='notice-after-read-only'] { padding-top: 0; }
+/* 上の集約の例外：閲覧帯の直後の先頭Noticeだけ上余白を共通値に戻す（帯同士が接するのを防ぐ）。 */
+:global(:root) .createNotice[data-content-spacing='notice-after-read-only']:has(+ .split > .createContent[data-content-spacing='notice-after-read-only']) + .split > .createContent[data-content-spacing='notice-after-read-only'] > :global([data-design-part='notice']):first-child { margin-block-start: var(--polish-space-field); }
+
+:global(:root) .paginationRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--polish-space-row); }
+
+/* 段の高さは絵の高さを下限に、右の列の中身（理由の行など）が増えたら伸びる（下の段に重ねない）。 */
+:global(:root) .dashboardRow[data-row='trend'] { min-height: var(--tpl-dashboard-trend-min-h); }
+:global(:root) .dashboardRow[data-row='inbox'] { min-height: 349px; }
+:global(:root) .dashboardRow[data-row='link'] { min-height: 172px; }
+
+/* タブの下線を残し、その直後の数の帯の上線だけ消す。
+   ListPageBody 内と、タブ直後に帯を置く一覧の両方に適用する。 */
+:global(:root) .frame[data-page-template='list'] > .tabs ~ .listBody > .stats :global([data-kpi-strip][data-kpi-presentation='band']),
+:global(:root) .frame[data-page-template='list'] > :has(:global([role='tablist'])) + :global([data-kpi-strip][data-kpi-presentation='band']) { border-top: 0; }
+
+:global(:root) .heading[data-heading-size='large'] .title { font-size: var(--tpl-large-title-size); line-height: var(--tpl-large-title-lh); }
+:global(:root) [data-page-template='create'] .title { font-size: var(--tpl-create-title-size); line-height: var(--tpl-create-title-lh); }
+:global(:root) [data-page-template='create'] .description { font-size: var(--tpl-create-desc-size); line-height: var(--tpl-create-desc-lh); }
+:global(:root) [data-page-template='create'] .actions { gap: var(--polish-space-field); }
+:global(:root) [data-page-template='detail'] .tabs { border-bottom: 1px solid var(--color-hairline); }
+/* 横並びの段も数の帯と同じ等分の格子（隙間0）。flex の配分だと線の太さ分ずれる。高さは中身（並ぶマスは同じ高さ）。 */
+:global(:root) .dashboardColumns { min-height: 200px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+:global(:root) .dashboardColumns .dashboardCell { padding-inline: 20px; }
+:global(:root) .dashboardColumns[data-layout='overview'] { min-height: var(--tpl-db-columns-min-h); }
+:global(:root) .dashboardColumns[data-layout='overview'] .dashboardCell { padding-inline: var(--polish-space-section); }
+:global(:root) .dashboardColumns[data-layout='cards'] > * { align-self: start; }
+:global(:root) .dashboardColumns[data-layout='cards'] { min-height: 0; border: 0; gap: var(--polish-space-card); align-items: start; }
+@container v8-page (width < 1100px) {
+  :global(:root) .dashboardColumns[data-layout='cards'] { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
+}
+:global(:root) .dashboardRow[data-row] .dashboardCell { display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-row='link'] .dashboardAside { padding: var(--polish-space-card) var(--polish-space-section); display: flex; flex-direction: column; gap: var(--polish-space-row); }
+:global(:root) .dashboardAsideSection { display: flex; flex-direction: column; gap: var(--polish-space-field); padding: var(--polish-space-card) var(--polish-space-section); }
+:global(:root) .dashboardAsideSection + .dashboardAsideSection { border-top: 1px solid var(--color-hairline); }
+:global(:root) .dashboardRow[data-row='trend'] .dashboardAsideSection:last-child { padding-bottom: 0; }
+/* grouping="cards" は段の中身と右欄の項目を共通カードに分ける。板が狭い時も本文カードを横幅いっぱいに保つ。 */
+:global(:root) .dashboardRow[data-grouping='cards'] { gap: var(--polish-space-field); margin: 0 var(--tpl-list-inset) var(--polish-space-field); border-bottom: 0; }
+:global(:root) .dashboardRow[data-grouping='cards'] > .dashboardAside { border-left: 0; padding: 0; display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-grouping='cards'] > .dashboardAside > * { gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-grouping='cards'] .dashboardAsideSection + .dashboardAsideSection { border-top: 0; }
+:global(:root) .dashboardRow[data-grouping='cards'][data-row='trend'] .dashboardAsideSection:last-child { padding-bottom: var(--polish-space-card); }
+:global(:root) .dashboardColumns[data-grouping='cards'] { column-gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-grouping='cards'] .dashboardCell + .dashboardCell { border-left: 0; }
+:global(:root) .dashboardRow[data-grouping='cards'][data-row='inbox'] { min-height: 0; }
+@container v8-page (width >= 1100px) {
+  :global(:root) .dashboardRow[data-grouping='cards'][data-row='inbox'] { align-items: flex-start; }
+  :global(:root) .dashboardRow[data-grouping='cards'][data-row='inbox'] > .dashboardCell { align-self: flex-start; }
+}
+
+/*
+ * 段のまとまりをカードで分ける形（DashboardPage grouping="cards"）。線を引かず、
+ * 段の中身と右の列の段を共通のカード（Card）に入れて間を 12 空ける。面・縁・影はカードの部品が持つ。
+ */
+:global(:root) .dashboardRow[data-grouping='cards'] { gap: var(--polish-space-field); margin: 0 var(--tpl-list-inset) var(--polish-space-field); border-bottom: 0; }
+:global(:root) .dashboardRow[data-grouping='cards'] > .dashboardAside { border-left: 0; padding: 0; display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-grouping='cards'] > .dashboardAside > * { gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-grouping='cards'] .dashboardAsideSection + .dashboardAsideSection { border-top: 0; }
+:global(:root) .dashboardRow[data-grouping='cards'][data-row='trend'] .dashboardAsideSection:last-child { padding-bottom: var(--polish-space-card); }
+:global(:root) .dashboardColumns[data-grouping='cards'] { column-gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-grouping='cards'] .dashboardCell + .dashboardCell { border-left: 0; }
+/* 受信の表のカードは中身の高さで止め、右の列の高さに引っぱらない（下に大きな空白を作らない）。縦に並ぶ狭い板では横幅いっぱいのまま。 */
+:global(:root) .dashboardRow[data-grouping='cards'][data-row='inbox'] { min-height: 0; }
+@container v8-page (width >= 1100px) { :global(:root) .dashboardRow[data-grouping='cards'][data-row='inbox'] { align-items: flex-start; } :global(:root) .dashboardRow[data-grouping='cards'][data-row='inbox'] > .dashboardCell { align-self: flex-start; } }
+
+/* 入力側と各段は中身の高さを保つ。 */
+:global(:root) [data-page-template='create'] > .heading .headingText { flex: 1 1 auto; }
+:global(:root) .preview { display: flex; flex-direction: column; align-items: center; gap: var(--polish-space-field); }
+:global(:root) .detailSummary { display: flex; flex-direction: column; gap: var(--polish-space-card); }
+:global(:root) [data-page-template='detail'] > .split { flex: 0 0 auto; align-items: flex-start; }
+:global(:root) .heading[data-heading-size='large'] { gap: var(--tpl-large-gap); }
+:global(:root) .heading[data-heading-size='large'] .headingText { gap: var(--tpl-head-gap); }
+:global(:root) .heading[data-heading-size='large'] .description { font-size: var(--tpl-desc-size); line-height: var(--tpl-desc-lh); }
+:global(:root) .dashboardRow { flex-shrink: 0; }
+
+:global(:root) .dashboardColumns .dashboardCell { display: flex; flex-direction: column; gap: var(--polish-space-row); }
+
+:global(:root) [data-page-template='dashboard'] .actions { gap: var(--polish-space-field); }
+:global(:root) [data-page-template='detail'] .actions { gap: var(--tpl-detail-actions-gap); }
+:global(:root) [data-page-template='detail'] .tabs { padding-bottom: var(--tpl-detail-tabs-pad-bottom); }
+:global(:root) .createContent,
+:global(:root) .detailContent,
+:global(:root) .settingsContent,
+:global(:root) .settingsNav { align-self: flex-start; }
+:global(:root) .messages { display: flex; flex-direction: column; }
+
+/* すべての画面の保存・操作帯は浮かせずページ末尾へ置き、板全体を自然に送る。 */
+:global(:root) .frame[data-frame-height='content'] { height: auto; min-height: 0; max-height: none; }
+:global(:root) .frame [data-template-region='preview'][data-preview-narrow='hidden'] { align-self: flex-start; }
+:global(:root) .footer { flex-shrink: 0; }
+:global(:root) .footer[data-shadow-inset] { margin-inline: var(--polish-space-section); margin-bottom: var(--polish-space-section); }
+
+/* 作成・編集の左右2列はページ全体のスクロールで流し、右の見え方だけを画面上部へ沿わせる。 */
+:global(:root) [data-page-template='create'][data-has-footer] > .split,
+:global(:root) [data-page-template='create'][data-has-footer] > .createFlow > .split { align-items: flex-start; }
+@media (min-width: 1024px) {
+  :global(:root) [data-page-template='create'][data-has-footer] > .split,
+  :global(:root) [data-page-template='create'][data-has-footer] > .createFlow > .split {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+}
+:global(:root) [data-page-template='create'][data-has-footer] .createContent {
+  align-self: stretch; min-height: 0;
+}
+:global(:root) [data-page-template='create'][data-has-footer] .preview {
+  min-height: 0; max-height: var(--tpl-preview-max-h); overflow-y: auto; overflow-x: hidden;
+  /* 左右に同じ送り幅を確保し、スクロールバーで中央の見え方を片側へ寄せない。 */
+  scrollbar-gutter: stable both-edges;
+}
+:global(:root) .previewContent {
+  /* 欄 − 左右の余白 − 1pxの区切り線。
+     送り幅は余白へ収め、中身の幅を削らない。 */
+  /* 左右2pxずつ、カードの外側の影が欄の切り抜き端に触れない幅を残す。 */
+  width: calc(var(--tpl-preview-content-width) - var(--space-2) * 2); max-width: 100%; margin-inline: auto; flex: 0 0 auto;
+  display: flex; flex-direction: column; align-items: center; gap: var(--polish-space-field);
+}
+/* 見え方の欄を送っても、端末の切り替えが欄の上端に残る。上の手順の帯には重ねない。 */
+:global(:root) [data-page-template="create"][data-has-footer] .previewContent > :has(> :global([aria-label="プレビューの端末"])) { position: sticky; top: 0; z-index: 1; background: var(--color-canvas); }
+/* 設定カードは欄の幅を使う。端末の見本は自身の幅を保つ。 */
+:global(:root) .previewContent > :global([data-card-variant='aside']) { width: 100%; align-self: stretch; }
+:global(:root) [data-page-template='create'][data-has-footer] .createContent > *,
+:global(:root) [data-page-template='create'][data-has-footer] .preview > * { flex-shrink: 0; }
+
+/* 幅による切り替えは基本の並びより後に置く。右欄の display を再び上書きしない。 */
+@container v8-page (max-width: 1099px) {
+  :global(:root) .folders { display: none; }
+  :global(:root) .collapsedFolders { display: flex; align-items: center; gap: var(--polish-space-row); }
+  :global(:root) .toolbar[data-collapsed-only] { display: flex; }
+  /* 900 の板でも右の列は残す（幅 280）。消すのは狭い幅だけ。 */
+  :global(:root) .preview { width: var(--tpl-preview-narrow-width); background: transparent; border-left: 0; }
+  :global(:root) .previewContent { width: var(--tpl-preview-narrow-content-width); }
+  /* 画面が詰めた右の列を頼んだとき（CreatePage の previewCompactWhenNarrow・絵 ）。 */
+  :global(:root) .preview[data-preview-narrow='compact'] { padding: var(--tpl-r2-rail-compact-pad); }
+  :global(:root) .preview[data-preview-narrow='compact'] .previewContent { width: var(--tpl-r2-rail-compact-content-width); }
+  :global(:root) .preview[data-preview-narrow='hidden'] { display: none; }
+  :global(:root) .frame [data-template-region='preview'][data-preview-narrow='hidden'] { display: none; }
+  :global(:root) .inboxSummary, :global(:root) .analyticsAside, :global(:root) .dashboardAside:not([data-aside-size='column']) { display: none; }
+  :global(:root) .dashboardRow[data-row='link'] .dashboardAside:not([data-aside-size='column']) { display: none; }
+  :global(:root) .asideToggle { display: block; }
+  /* 先頭の知らせが持つ上余白へ集約し、操作の下と本文の上に重ねて足さない。 */
+  :global(:root) .asideToggle[data-content-spacing='notice-after-preview'] { padding-bottom: 0; }
+  :global(:root) .inboxList { width: 348px; }
+  :global(:root) .settings { flex-direction: column; gap: var(--polish-space-card); }
+  :global(:root) .settingsNav { width: 100%; flex-direction: row; flex-wrap: wrap; }
+}
+@media (max-width: 1023px) {
+  :global(:root) .frame:not([data-standalone]) { margin: 0; width: 100%; min-height: 0; }
+  :global(:root) .split, :global(:root) .dashboardRow { flex-direction: column; }
+  :global(:root) .dashboardRow[data-main-stack] { align-items: stretch; }
+  /* 1マス分の右の列は、段が縦に積まれる幅で下へ回す。 */
+  :global(:root) .dashboardRow[data-aside-size='column'] { grid-template-columns: minmax(0, 1fr); }
+  :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardMainStack,
+  :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardCell,
+  :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardAside { grid-column: 1 / -1; }
+  :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardAside { border-left: 0; border-top: 1px solid var(--color-hairline); }
+  :global(:root) .detailSummary { width: 100%; border-right: 0; border-bottom: 1px solid var(--color-hairline); }
+  :global(:root) .preview { position: static; max-height: none; overflow: visible; width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
+}
+
+/* ★V8 Pencil の座標どおり（司令塔 2026-10-05）：頭の行の間・詳細の題と説明。板の頭の戻る（← 〇〇へ）は 2026-10-08 に無くした。 */
+:global(:root) [data-page-template='create'] .heading { row-gap: var(--tpl-create-head-row-gap); }
+:global(:root) [data-page-template='detail'] .heading { row-gap: var(--tpl-detail-head-row-gap); }
+:global(:root) [data-page-template='detail'] .headingText { gap: var(--tpl-detail-title-gap); }
+:global(:root) [data-page-template='detail'] .description { font-size: var(--tpl-detail-desc-size); line-height: var(--tpl-detail-desc-lh); }
+/*
+ * ★V8 手順（共通部品 Fa8ED・決まり q1xNMz 2026-10-08）：作る型では題 → 説明 → 手順の順。手順は題と説明のすぐ下・左寄せ・1行で、
+ * 横いっぱいに広げない（部品 Steps が中身の幅）。題の行の右は操作（actions）だけ。
+ */
+:global(:root) .steps { min-width: 0; }
+/* 手順は頭の最後の行。前の段との間は heading の row-gap だけが持つ。 */
+:global(:root) .heading > .steps { flex-basis: 100%; order: 5; margin-top: 0; }
+/* ：列の先頭へ直接渡された作る操作も、FolderPanel と同じ形。 */
+:global(:root) .folders > :global(a):first-child,
+:global(:root) .folders > :global(button):first-child {
+  width: fit-content; max-width: 100%; align-self: flex-start;
+  height: var(--tpl-folder-create-h); min-height: 0; padding: var(--tpl-folder-create-pad);
+}
+:global(:root) .folders > :global([aria-hidden='true']):first-child {
+  height: var(--tpl-folder-create-space-col-h);
+}
+/* 操作の次も folders の gap だけを使う。 */
+:global(:root) .folders > :global(a) + * , :global(:root) .folders > :global(button) + * { margin-top: 0; }
+/* ★V8 作る型の頭の並び（q1xNMz）：題（右に操作）→ 説明 → 手順。 */
+:global(:root) [data-page-template='create'] .heading > .headingText { display: contents; }
+:global(:root) [data-page-template='create'] .heading > .headingText > .titleRow { flex: 1 1 0; order: 1; }
+:global(:root) [data-page-template='create'] .heading > .actions { order: 1; margin-left: auto; }
+:global(:root) [data-page-template='create'] .heading > .headingText > .description { flex-basis: 100%; order: 3; }
+/* 状態の短い補足も題の下の行。compact の間2を display:contents で失わない。 */
+:global(:root) [data-page-template='create'] .heading > .headingText > .subtitle { flex-basis: 100%; order: 3; }
+/* 閲覧のみの帯も題の行の下・横いっぱい。display:contents で頭の並びに加わるため order が要る。説明と同じ 3（DOM順で説明の後）にし、空きの値は触らない。 */
+:global(:root) [data-page-template='create'] .heading > .headingText > .headingNotice { flex-basis: 100%; order: 3; }
+:global(:root) [data-page-template='create'] .heading[data-heading-size='compact'] { row-gap: var(--tpl-compact-gap); }
+:global(:root) [data-page-template='create'] .heading > .crumbs { flex-basis: 100%; order: 4; }
+:global(:root) [data-page-template='create'] .heading > .steps { flex-basis: 100%; order: 5; margin-top: 0; }
+
+/* 案内と本文の間を詰める板。指定した一覧・詳細だけに効く。 */
+:global(:root) [data-page-template='list'] .heading[data-bottom-spacing='compact'] { padding-bottom: var(--tpl-head-gap); }
+:global(:root) [data-page-template='detail'] .heading[data-bottom-spacing='compact'] {
+  padding-bottom: calc(var(--tpl-detail-head-pad-bottom) - var(--tpl-head-gap));
+}
+
+/* 回答などの本文と補助欄を組む口。既存の詳細には使わない限り効かない。 */
+.detailColumns { display: grid; grid-template-columns: minmax(0, 1fr) var(--tpl-ev-fr-rail-w); align-items: start; gap: var(--tpl-ev-fr-col-gap); margin-right: var(--tpl-ev-bk-pull-side); }
+.detailColumnMain { display: flex; flex-direction: column; gap: var(--tpl-wh-check-gap); min-width: 0; }
+.detailColumnAside { min-width: 0; min-height: 100%; padding-left: var(--tpl-ev-fr-rail-pad); border-left: 1px solid var(--color-hairline); }
+.detailColumnToggle { display: none; }
+.detailColumns[data-presentation='card'] { grid-template-columns: minmax(0, 1fr) var(--tpl-e78-side-w); gap: var(--tpl-e78-row-gap); margin-right: 0; }
+.detailColumns[data-presentation='card'] .detailColumnAside { padding-left: 0; border-left: 0; }
+.detailColumns[data-detail-columns='restaurant-ledger'] { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); gap: var(--polish-space-card); margin-right: 0; }
+.detailColumns[data-detail-columns='customer-look'] { grid-template-columns: minmax(0, 1fr) calc(var(--customer-look-preview-width) + var(--customer-look-pane-padding) * 2); gap: 0; margin-right: 0; }
+.detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-inline: var(--customer-look-pane-padding); }
+.detailColumns[data-detail-columns='customer-look'] .detailColumnMain, .detailColumns[data-detail-columns='customer-look'] .detailColumnAside { padding: var(--customer-look-pane-padding); }
+.detailColumns[data-detail-columns='restaurant-tables'] { gap: var(--tpl-rs-body-gap); margin-right: 0; }
+.detailColumns[data-detail-columns='restaurant-inventory'] { grid-template-columns: minmax(0, 1fr) var(--tpl-rs-inv-side-w); margin-right: 0; }
+.detailColumns[data-detail-columns='restaurant-ledger'] { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); gap: var(--polish-space-card); margin-right: 0; }
+.detailColumns[data-detail-columns='restaurant-tables'] { grid-template-columns: minmax(0, 640px) minmax(0, 1fr); }
+/* 枠を持つ詳細カードの高さは内容で決め、図面の高さへ引き伸ばさない。 */
+.detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { min-height: 600px; border: 1px solid var(--color-border-soft); border-radius: 10px; overflow: hidden; background: var(--color-canvas); }
+.detailColumns[data-detail-columns^='restaurant-'] .detailColumnMain { gap: var(--tpl-rs-body-gap); }
+.detailColumns[data-detail-columns^='restaurant-'] .detailColumnAside { padding-left: 0; border-left: 0; }
+.detailColumns[data-presentation='notification'] { grid-template-columns: minmax(0, 1fr) var(--tpl-hb2-op-side-w); gap: var(--tpl-hb2-op-gap); margin-right: 0; }
+.detailColumns[data-presentation='notification'] .detailColumnMain { gap: var(--tpl-hb2-op-col-gap); }
+.detailColumns[data-presentation='notification'] .detailColumnAside { display: flex; flex-direction: column; gap: var(--tpl-hb2-op-col-gap); padding-left: 0; border-left: 0; }
+.detailColumns[data-detail-columns='followup-editor'] { margin-right: 0; }
+/* ダイアログはページコンテナの外に描画される。画面幅に合わせて見本を開閉する。 */
+@media (width < 1152px) {
+  .detailColumns[data-detail-columns='followup-editor'] { width: 100%; grid-template-columns: minmax(0, 1fr); gap: var(--tpl-body-pad); }
+  .detailColumns[data-detail-columns='followup-editor'] .detailColumnToggle { display: block; }
+  .detailColumns[data-detail-columns='followup-editor'] .detailColumnAside { display: none; grid-row: 2; min-height: 0; padding-left: 0; border-left: 0; }
+  .detailColumns[data-detail-columns='followup-editor'] .detailColumnAside[data-expanded] { display: block; }
+}
+@container v8-page (max-width: 1099px) {
+  .detailColumns, .detailColumns[data-detail-columns^='restaurant-'], .detailColumns[data-detail-columns='customer-look'] { grid-template-columns: minmax(0, 1fr); margin-right: 0; gap: var(--tpl-body-pad); }
+  .detailColumns:is([data-presentation='card'], [data-presentation='notification']) { grid-template-columns: minmax(0, 1fr); }
+  .detailColumnToggle { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+  .detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-top: var(--polish-space-field); }
+  .detailColumnAside, .detailColumns[data-presentation='notification'] .detailColumnAside { display: none; min-height: 0; padding-left: 0; border-left: 0; }
+  .detailColumnAside[data-expanded] { display: block; }
+  /* 同じ見本を拡大中は、祖先を畳んで開いた窓まで隠さない。 */
+  .detailColumns[data-detail-columns='customer-look'] .detailColumnAside:has(dialog[open]) { display: block; }
+  .detailColumns[data-presentation='notification'] .detailColumnAside[data-expanded] { display: flex; }
+}
+
+:global(:root) [data-page-template='create'] .heading[data-steps-spacing='compact'] > .steps { margin-top: 0; }
+/* 広い設定本文の口。画面の CSS から型の余白・幅を上書きしない。 */
+:global(:root) .settings[data-content-layout] { gap: 0; }
+:global(:root) .settingsContent[data-content-layout] { max-width: none; }
+:global(:root) .settingsContent[data-content-layout='wide'] { padding: var(--tpl-sa-content-pad); gap: var(--tpl-sa-gap); }
+:global(:root) .settingsContent[data-content-layout='account-detail'] { padding: var(--tpl-acd-pad); gap: var(--tpl-acd-stack-gap); }
+:global(:root) .settingsContent[data-content-layout='account-handover'] { padding: var(--tpl-acct-handover-content-pad); gap: var(--tpl-acd-gap); }
+@container v8-page (max-width: 1099px) {
+  /* アカウントの本文を設定メニューの下へ押し出さない。移動先は外側の設定メニューにもある。 */
+  :global(:root) .settings[data-content-layout] > .settingsNav { display: none; }
+  :global(:root) .settingsContent[data-content-layout] { width: 100%; padding-left: var(--tpl-head-pad-side); align-self: stretch; }
+}
+/* ページが畳まれても、窓の中のフォルダは窓の寸法で並べる。 */
+:global(:root) .listBody[data-dialog-layout] .folders { display: flex; }
+:global(:root) .listBody[data-dialog-layout] .collapsedFolders { display: none; }
+@media (max-width: 639px) {
+  :global(:root) .listBody[data-dialog-layout] .folders { display: none; }
+  :global(:root) .listBody[data-dialog-layout] .collapsedFolders { display: flex; }
+}
+:global(:root) .heading[data-heading-inset='none'] { padding: 0; }
+/* : 設定の板の違いは SettingsPage.layout から選ぶ。 */
+:global(:root) .frame:is([data-template-layout='accounts'], [data-template-layout='account-detail'], [data-template-layout='account-handover']) .settings { gap: 0; }
+:global(:root) .frame[data-template-layout='accounts'] .settingsContent { max-width: none; padding: var(--tpl-sa-content-pad); gap: var(--tpl-sa-gap); }
+:global(:root) .frame[data-template-layout='accounts'] .actions { max-width: 100%; }
+:global(:root) .frame[data-template-layout='account-detail'] .settingsContent { max-width: none; padding: var(--tpl-acd-pad); gap: var(--tpl-acd-stack-gap); }
+:global(:root) .frame[data-template-layout='account-handover'] .settingsContent { max-width: none; padding: var(--tpl-acct-handover-content-pad); gap: var(--tpl-acd-gap); }
+:global(:root) .frame:is([data-template-layout='wide-nav'], [data-template-layout='narrow-nav']) { --tpl-setnav-w: var(--tpl-sb-nav-w); --tpl-settings-gap: 0px; }
+:global(:root) .frame[data-template-layout='wide-nav'] { --tpl-head-gap: var(--tpl-sb-head-gap); --tpl-head-pad-bottom: var(--tpl-sb-head-pad-bottom); --tpl-desc-size: var(--tpl-sb-desc-size); --tpl-desc-lh: var(--tpl-sb-desc-lh); }
+:global(:root) .frame:is([data-template-layout='wide-nav'], [data-template-layout='narrow-nav']) .settingsContent { max-width: none; }
+:global(:root) .frame:is([data-template-layout='wide-nav'], [data-template-layout='narrow-nav']) .settings { flex-direction: row; gap: 0; }
+:global(:root) .frame:is([data-template-layout='wide-nav'], [data-template-layout='narrow-nav']) .settingsNav { width: auto; flex-direction: column; }
+:global(:root) .frame:is([data-template-layout='wide-nav'], [data-template-layout='narrow-nav']) > .footer { margin-inline: var(--tpl-sb-footer-side); }
+:global(:root) .frame[data-template-layout='narrow-nav'] { --tpl-setnav-w: var(--tpl-sb-nav-w-narrow); --tpl-settings-content-pad-block: var(--tpl-sb-narrow-pad-top) var(--tpl-sb-narrow-pad-bottom); --tpl-settings-content-pad-side: var(--tpl-sb-narrow-pad-side); --tpl-settings-content-gap: var(--tpl-sb-narrow-gap); }
+:global(:root) .frame:is([data-template-layout='wide-nav'], [data-template-layout='narrow-nav']) :global([data-settings-nav='inline'] li > ul) { --tpl-setnav-item-pad: var(--tpl-st2-setnav-child-pad); }
+/* 同じ畳み方を SettingsPage.layout のアカウント3板にも使う（ は上24：アカウント担当の測り）。 */
+@container v8-page (max-width: 1099px) {
+  :global(:root) .frame:is([data-template-layout='accounts'], [data-template-layout='account-detail'], [data-template-layout='account-handover']) .settings > .settingsNav { display: none; }
+  :global(:root) .frame:is([data-template-layout='accounts'], [data-template-layout='account-detail'], [data-template-layout='account-handover']) .settingsContent { width: 100%; padding-left: var(--tpl-head-pad-side); align-self: stretch; }
+}
+
+/* ・：予約の主操作は題の行、数の帯はすぐ下。 */
+:global(:root) .bookingHeading,
+:global(:root) .bookingStats { min-width: 0; width: calc(100% - var(--tpl-booking-aside-width)); }
+:global(:root) .bookingHeading .actions { gap: var(--tpl-booking-heading-gap); }
+:global(:root) .bookingHeading .heading { padding-top: var(--tpl-booking-head-pad-top); }
+:global(:root) .bookingContent { min-width: 0; padding: var(--space-12) var(--tpl-head-pad-side) var(--tpl-page-pad-block); }
+@container v8-page (width < 1100px) {
+  :global(:root) .bookingHeading,
+  :global(:root) .bookingStats { width: 100%; }
+  :global(:root) .bookingHeading .heading { padding-block: var(--tpl-booking-narrow-head-pad) var(--tpl-head-pad-bottom); }
+}
+
+/* ：フォルダの列は余白込み200、ページ送りは右寄せ。 */
+:global(:root) [data-page-template='list'] .listBody:not([data-dialog-layout]) .folders:not([data-folder-inset]) { box-sizing: border-box; }
+:global(:root) [data-list-skeleton] .folders { box-sizing: border-box; width: var(--tpl-folder-width); }
+:global(:root) [data-list-skeleton] .paginationRow { justify-content: flex-end; gap: var(--space-16); }
+
+:global(:root) [data-list-skeleton] .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-16); }
+
+/* ページ送りを別の子で組む一覧でも、型の余白を二重に足さない。 */
+:global(:root) .listBody .pagination .pagination { padding: 0; }
+
+/* 道具の段の左右・上下の余白は型が一度だけ持つ。 */
+:global(:root) [data-list-skeleton] .toolbar :global([data-list-toolbar]) { padding: 0; }
+
+:global(:root) .frame[data-template-layout='distribution'] { --tpl-toolbar-pad-block: var(--tpl-distribution-toolbar-pad); }
+:global(:root) .frame[data-template-layout='distribution'] .listBody { flex: none; }
+:global(:root) .frame[data-template-layout='distribution'] .listBody { margin-bottom: var(--tpl-toolbar-gap); }
+/* 下の帯は浮かせず、白い板の末尾に置く（・）。 */
+:global(:root) .frame[data-template-layout='distribution'] > .footer { margin: auto 0 0; }
+.subtitle{margin:0;color:var(--color-ink-secondary);font-size:var(--text-caption);line-height:var(--tpl-rs-lh-13);}
+
+:global(:root) [data-page-template='restaurant'] .heading { min-height: 60px; }
+:global(:root) [data-page-template='restaurant'] .subtitle { line-height: 24px; }
+/* 絵が説明を本文の大きさで描く板だけ 13/20 にする（頭の任意の引数 subtitleSize）。渡さない板は上の 12/19 のまま。 */
+:global(:root) .heading[data-subtitle-size='body'] .subtitle { font-size: var(--polish-text-body); line-height: 20px; }
+
+
+:global(:root) .dashboardRow[data-row='restaurant']{gap:16px;padding:0 24px;margin-top:8px;border:0;align-items:flex-start;}
+:global(:root) .dashboardRow[data-row='restaurant'] .dashboardCell{padding:0;gap:0;}
+:global(:root) .dashboardAside[data-aside-size='restaurant']{width:340px;border:0;}
+@container v8-page (max-width:1099px){:global(:root) .dashboardAside[data-aside-size='restaurant']{display:none;}}
+
+/* 飲食の融合板は補足19pxの頭。旧来店画面の24pxの補足を混ぜない。 */
+:global(:root) [data-page-template='restaurant'] .heading[data-heading-inset='none'] { min-height: 0; }
+:global(:root) [data-page-template='restaurant'] .heading[data-heading-inset='none'] .subtitle { line-height: var(--tpl-rs-lh-13); }
+
+:global(:root) [data-page-template='dashboard'][data-template-layout='restaurant'] .heading { padding-bottom: var(--polish-space-field); }
+
+/* 表の線は領域いっぱい。道具は外枠ごと表の文字の左右24へ収める。 */
+:global(:root) .listBody .content[data-content-inset] { padding-inline: 0; }
+:global(:root) .listBody .toolbar { margin-inline: var(--tpl-list-inset); padding-inline: 0; }
+/* 画面が道具の段を本文の直下に置いたとき（中身と一緒に読み込む一覧）も、型の道具の段と同じ余白にする。本文は表のために左右 0。 */
+:global(:root) .listBody .content > :global([data-shared-part='list-toolbar']) { box-sizing: border-box; padding: var(--tpl-toolbar-pad-block) var(--tpl-list-inset); }
+:global(:root) .listBody .pagination { padding-inline: var(--tpl-list-inset); padding-block: var(--polish-space-field); }
+/* 表と同じ子の中に置いたページ送り（タグの4タブ）も、型のページ送りと同じ余白にする（絵 ：左右24・上下12）。 */
+:global(:root) .listBody .content [data-list-pager] { padding-inline: var(--tpl-list-inset); padding-block: var(--polish-space-field); }
+/* 表を道具の段と同じ内側に置く板。表は左右24の内側、ページ送りの中身はその表の内側24。 */
+:global(:root) .listBody[data-table-inset] .content { padding-inline: var(--tpl-list-inset); }
+:global(:root) .listBody[data-table-inset] .pagination { padding-inline: calc(var(--tpl-list-inset) * 2); }
+:global(:root) .listBody .paginationRow,
+:global(:root) .listBody .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-16); }
+:global(:root) [data-list-skeleton] .pagination > :only-child { flex: 1; min-width: 0; }
+
+/* 旧画面が表の外に足していた枠も、共通の型で平らにする。 */
+:global(:root) [data-list-skeleton] .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) { margin: 0; padding-inline: 0; border: 0; border-radius: var(--radius-flat); box-shadow: none; }
+
+/* ：白い板の下は24。操作の帯は専用の下端を持つ。 */
+:global(:root) .frame:not([data-page-template="inbox"]):not(:has([data-shared-part="sticky-bar"])) { padding-bottom: var(--polish-space-section); }
+
+/* ：PC では目次と型を横に置き、狭い白い板では見本だけを畳む。 */
+:global(:root) .frame[data-template-layout='customer-look'] .settings { flex-direction: row; gap: var(--tpl-settings-gap); }
+:global(:root) .frame[data-template-layout='customer-look'] .settingsNav { width: var(--tpl-settings-nav-width); flex-direction: column; }
+/* 絵 ：設定の列の項目はほかの設定画面と同じ幅（--tpl-setnav-w）。列の中の右の余白・線は重ねない（「予約サイト・グルメ媒体」を全文で出す）。 */
+:global(:root) .frame[data-template-layout='customer-look'] .settingsNav nav { padding-right: 0; border-right: 0; }
+@media (max-width:1023px) {
+  :global(:root) .frame[data-template-layout='customer-look'] .settingsNav { display: none; }
+}
+
+:global(:root) .frame[data-height-mode='content'] { min-height: 0; }
+/* 内容で終わる設定は、外枠が下の24を持つ。本文と二重にしない。 */
+:global(:root) .frame[data-height-mode='content'][data-page-template='settings']:not(:has([data-shared-part='sticky-bar'])) .settingsContent { padding-bottom: 0; }
+/* 申込者の数の帯も、本文と同じ左右24・上16。 */
+:global(:root) .frame[data-template-layout='event-roster'] > .stats { padding: var(--tpl-roster-body-pad); padding-bottom: 0; }
+
+/* 入力の一括無効を型の本文へ渡す。余白と段間はcreateContentが持つ。 */
+:global(:root) fieldset.createContent { border: 0; margin: 0; }
+/* Collapsed list folders keep the complete selected label. */
+:global(:root) .collapsedSelect { width: max-content; flex: none; }
+
+/* 閉じた説明の器は、道具の前に空の段を残さない。 */
+:global(:root) .explanation:has(> [hidden]) { display: none; }
+
+/* 受信箱も白い板の下に24を残し、本文だけを送る。 */
+:global(:root) .frame[data-page-template='inbox'] { padding-bottom: var(--polish-space-section); }
+/* 入力の一括無効を型の本文へ渡す。余白と段間はcreateContentが持つ。 */
+
+
+/* No-choice lists retain their create action even without other tools. */
+:global(:root) .collapsedFolders[data-toolbar-persistent] { display: flex; align-items: center; gap: var(--tpl-toolbar-gap); }
+
+:global(:root) .pageContent { display: flex; flex-direction: column; gap: var(--polish-space-card); padding: var(--polish-space-card) var(--polish-space-section) 0; min-width: 0; }
+/* 頁の本文が間隔の唯一の持ち主。直下の共有Noticeの上下余白を消し、帯→次の段を16にそろえる。 */
+:global(:root) .pageContent > :global([data-design-part='notice']) { margin-block: 0; }
+:global(:root) .pageContent[data-content-layout='stats'] { padding-block: 0; }
+/* すでに本文の内側にある数の帯へ、左右の余白を重ねない。 */
+:global(:root) .stats > .pageContent[data-content-layout='stats'],
+:global(:root) [data-restaurant-fusion] .pageContent[data-content-layout='stats'] { padding-inline: 0; }
+:global(:root) .pageContent[data-content-layout='columns'] { flex-direction: row; align-items: flex-start; }
+:global(:root) .createColumns { display: grid; grid-template-columns: minmax(0, 1fr) var(--tpl-preview-width); min-height: 0; align-items: stretch; }
+:global(:root) .createColumns > aside { contain: size; min-height: 0; overflow-y: auto; }
+@container (width < 1100px) {
+  :global(:root) .pageContent[data-content-layout='columns'] { flex-direction: column; align-items: stretch; }
+  :global(:root) .createColumns { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 分析のカード本文。指定した口だけに共通の余白と列を持たせる。 */
+.listSection { display: flex; flex-direction: column; min-width: 0; padding: var(--polish-space-card) var(--polish-space-section); gap: var(--polish-space-card); }
+.detailColumns[data-presentation='analysis'] { grid-template-columns: minmax(0, 1fr) var(--tpl-an-side-w); margin-right: 0; gap: var(--polish-space-card); }
+.detailColumns[data-presentation='analysis'] .detailColumnAside { display: flex; flex-direction: column; min-height: 0; padding-left: 0; border-left: 0; gap: var(--polish-space-card); }
+/* 保存した分析：右の履歴は表と操作が入るので広い欄。 */
+.detailColumns[data-presentation='analysis'][data-detail-columns='analysis-history'] { grid-template-columns: minmax(0, 1fr) var(--tpl-an-history-w); }
+@container v8-page (max-width: 1099px) {
+ .detailColumns[data-presentation='analysis'] { grid-template-columns: minmax(0, 1fr); }
+ .detailColumns[data-presentation='analysis'][data-detail-columns='analysis-history'] { grid-template-columns: minmax(0, 1fr); }
+ .detailColumns[data-presentation='analysis'] .detailColumnAside { display: none; }
+ .detailColumns[data-presentation='analysis'] .detailColumnAside[data-expanded] { display: flex; }
+}
+
+/* 業種の本文と補助欄。盤・分析・名簿も同じ型の開閉を使う。 */
+.detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) {
+  display: flex; align-items: flex-start; gap: var(--tpl-sd-col-gap); min-inline-size: 0; margin-right: 0;
+}
+.detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) .detailColumnMain {
+  display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--polish-space-field); min-inline-size: 0;
+}
+.detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) .detailColumnAside {
+  display: flex; flex: 0 0 var(--tpl-sd-side-w); flex-direction: column; gap: var(--polish-space-field);
+  inline-size: var(--tpl-sd-side-w); min-inline-size: 0; min-height: 0; padding: 0; border: 0;
+}
+.detailColumns[data-detail-columns='style-roster'] .detailColumnAside { flex-basis: var(--tpl-sd-roster-w); inline-size: var(--tpl-sd-roster-w); }
+@container v8-page (max-width: 1099px) {
+  .detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) { flex-direction: column; align-items: stretch; gap: var(--tpl-sd-col-gap); }
+  .detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) .detailColumnToggle { display: flex; }
+  .detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) .detailColumnAside { display: none; flex-basis: auto; inline-size: auto; }
+  .detailColumns[data-detail-columns='style-dashboard'] .detailColumnAside[data-expanded] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  /* 補助欄の中身が1つ（1枚のカード・日の一覧）なら、2列の片側に寄せず横いっぱいに置く。 */
+  .detailColumns[data-detail-columns='style-dashboard'] .detailColumnAside[data-expanded] > :only-child { grid-column: 1 / -1; }
+  .detailColumns[data-detail-columns='style-roster'] .detailColumnAside[data-expanded] { display: flex; }
+}
+
+.detailColumns:not([data-has-aside]) { grid-template-columns: minmax(0, 1fr); margin-right: 0; }
+
+/* 本文の最初が段なら、その段が上の間を持つ。道具の直後と末尾は親側だけ。 */
+:global(:root) .frame > .heading + .listBody > .split:first-child > .main > .content:first-child > .listSection:first-child { padding-top: 0; }
+:global(:root) .toolbar + .content > .listSection:first-child { padding-top: 0; }
+:global(:root) .content > .listSection:last-child { padding-bottom: 0; }
+
+/* 数の帯を白い板の余白の内側へ置く。道具に含む帯は道具の余白を使う。 */
+:global(:root) .stats:has([data-kpi-strip]) { padding: var(--space-8) var(--tpl-list-inset) 0; min-width: 0; max-width: 100%; }
+/* タブの下の帯は上を12あける（タブの下線と帯の上の影をくっつけない）。型のタブの段も、画面が置いたタブの段も同じ。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .listBody > .stats:has([data-kpi-strip]) { padding-top: var(--space-12); }
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) + .split > .createContent > [data-kpi-strip]:first-child { margin-top: var(--space-12); }
+/* 帯の下は12あける。帯の影（下へ10px）を、次の面（表の白い面・フォルダの列）で隠さない。 */
+:global(:root) .listBody > .stats:has([data-kpi-strip]),
+:global(:root) .listBody > .split > .main > .content > .stats:has([data-kpi-strip]) { padding-bottom: var(--space-12); }
+/* 数の帯の次に警告と分析の列が続くとき、段の上と警告の下へ間隔を重ねない。 */
+:global(:root) .stats:has([data-kpi-strip]) + .listSection:has(> :global([data-design-part='notice'][data-tone='warn']):first-child + .detailColumns[data-presentation='analysis']:last-child) { padding-top: 0; gap: var(--space-8); }
+:global(:root) .stats:has([data-kpi-strip]) + .listSection:has(> :global([data-design-part='notice'][data-tone='warn']):first-child + .detailColumns[data-presentation='analysis']:last-child) > :global([data-design-part='notice'][data-tone='warn']):first-child { margin-block: 0; }
+:global(:root) .section { border-bottom: 0; }
+
+@container v8-page (width < 1100px) {
+ :global(:root) .dashboardRow:not([data-row='restaurant']) { flex-direction: column; }
+ :global(:root) .dashboardRow:not([data-row='restaurant']) > .dashboardAside { width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
+ :global(:root) .dashboardRow[data-grouping='cards'] > .dashboardAside { border-top: 0; }
+ :global(:root) .dashboardColumns[data-grouping='cards'] { row-gap: var(--polish-space-field); }
+ :global(:root) .dashboardColumns:not([data-layout='cards']) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+:global(:root) .toolbar :global(.v6-filter-chip) { height: var(--tpl-button-h); }
+
+@container v8-page (width < 1100px) {
+ :global(:root) .dashboardRow[data-aside-size='column'] { display: flex; }
+ :global(:root) .dashboardRow[data-main-stack]:not([data-row='restaurant']) { align-items: stretch; }
+ :global(:root) .dashboardRow[data-main-stack][data-grouping='cards'] > .dashboardAside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+ :global(:root) .dashboardRow[data-main-stack][data-grouping='cards'] > .dashboardAside > :only-child { grid-column: 1 / -1; }
+}
+@container v8-page (max-width: 639px) {
+ :global(:root) .dashboardRow[data-main-stack][data-grouping='cards'] > .dashboardAside { grid-template-columns: minmax(0, 1fr); }
+}
+
+.heading [data-page-heading-actions] { display: inline-flex; align-items: center; gap: var(--polish-space-row); }
+:global(:root) .narrowHeadingCreate { display: none; }
+@container v8-page (max-width: 1099px) {
+  :global(:root) .narrowHeadingCreate { display: inline-flex; align-items: center; order: 1; }
+}
+
+/* The create flow owns spacing between its notice, preview launcher and columns. */
+:global(:root) .createFlow {
+  display: flex; flex-direction: column; flex: 1; min-height: 0;
+  gap: var(--tpl-create-content-gap); padding-top: var(--tpl-create-content-pad-block);
+}
+:global(:root) .createFlow:has(> .createNotice:not(:empty)) { padding-top: var(--polish-space-field); }
+:global(:root) .createFlow > .createNotice {
+  display: flex; flex: none; flex-direction: column; gap: inherit;
+  padding: 0 var(--polish-space-section);
+}
+:global(:root) .createFlow > .createNotice:empty { display: none; }
+:global(:root) .createFlow > .createNotice > :global([data-design-part='notice']) { margin-block: 0; }
+:global(:root) .createFlow > .asideToggle { flex: none; padding-block: 0; }
+:global(:root) .createFlow > .split { min-height: 0; }
+:global(:root) .createFlow > .split > .createContent { padding-top: 0; }
+/* コンパクト欄の余白は元の口を保ち、通常欄は先頭の影だけを収める。 */
+:global(:root) .createFlow > .split > .preview:not([data-preview-narrow='compact']) { padding-top: var(--space-12); }
+@container v8-page (max-width: 1099px) {
+  :global(:root) .createFlow:has(> .asideToggle) { padding-top: var(--polish-space-field); }
+}
+
+/* The settings flow owns spacing between its notice and body. Cards keep their own gaps. */
+:global(:root) .settingsFlow {
+  display: flex; flex-direction: column; flex: 1; min-height: 0;
+  gap: var(--polish-space-card);
+}
+:global(:root) .settingsFlow > .createNotice { flex: none; }
+:global(:root) .settingsFlow > .createNotice[data-notice-spacing='band'] { padding-bottom: 0; }
+:global(:root) .settingsFlow > .createNotice > :global([data-design-part='notice']) { margin-bottom: 0; }
+:global(:root) .settingsFlow > .settings { min-height: 0; }
+:global(:root) .settingsFlow:has(> .createNotice:not(:empty)) > .settings > .settingsContent,
+:global(:root) .settingsFlow:has(> .createNotice:not(:empty)) > .settings > .settingsNav { padding-top: 0; }
+:global(:root) .settingsFlow:has(> .createNotice:not(:empty)) > .settings .customerLookMain,
+:global(:root) .settingsFlow:has(> .createNotice:not(:empty)) > .settings .customerLookPreview { padding-top: 0; }
+
+/* 保存帯は全画面でページ末尾へ通常配置するため、viewport 固定の本文内スクロールは行わない。 */
+
+:global(:root) .titleRow:has([data-help-reserving]) { align-items: flex-start; }
+
+@media (min-width: 1024px) {
+  :global(:root) .inboxSummaryPane:not([data-wide]) { top: 184px; bottom: 240px; height: auto; }
+}
+
+:global(:root) .inboxBack { flex: none; padding: var(--space-8) var(--space-16); }
+:global(:root) .inboxNotice { display: flex; flex: none; flex-direction: column; gap: var(--polish-space-field); padding: var(--polish-space-card) var(--polish-space-section) var(--polish-space-field); }
+:global(:root) .inboxNotice > :global([data-design-part='notice']) { margin-block: 0; }
+:global(:root) .inbox[data-inbox-narrow="list"] .inboxList { display: flex; width: 100%; border-right: 0; }
+:global(:root) .inbox[data-inbox-narrow="list"] .conversation,
+:global(:root) .inbox[data-inbox-narrow="list"] .inboxSummaryPane { display: none; }
+:global(:root) .inbox[data-inbox-narrow="detail"] .inboxList { display: none; }
+
+:global(:root) [data-template-layout='record-detail'] > .split[data-detail-separators='none'] { border-top: 0; }
+:global(:root) .preview[data-detail-separators='none'] { border-left: 0; }
+
+/* 親の一覧が左右の余白を持つ段は、同じ余白を二重にしない。 */
+.listSection[data-section-inset='parent'] { padding-inline: 0; }
+
+/* 友だちの4タブは、補足の有無と幅によらず同じ数・道具・表の段へ置く。 */
+:global(html:root) .frame[data-template-layout='friends'] :global([data-kpi-strip][data-kpi-presentation='band'] [data-kpi-detail]) {
+  display: flex; min-height: var(--tpl-band-detail-h);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-shared-part='list-toolbar']:not([data-toolbar-row])) {
+  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--space-12);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row]) {
+  display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap); min-height: var(--control-h);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row] > [data-toolbar-role='search']) {
+  flex: 0 1 auto;
+}
+
+:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row-break]) { display: none; }
+
+/* 本文の中にページ送りを置く場合も、表の内側余白を一度だけ持つ。 */
+:global(:root) .listBody[data-table-inset] .content .pagination { padding-inline: var(--tpl-list-inset); }
+/* 取得失敗・警告は道具と横並びにせず、同じ段の全幅に置く。 */
+:global(:root) .listBody .toolbar > :global([data-design-part='notice']) { flex: 1 0 100%; margin-block: 0; }
+:global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
+:global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
+/* 実寸判定で入らない行は折り返し、狭い幅や選択件数の追加にも追従する。 */
+:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row][data-toolbar-fit='wrap']) { flex-wrap: wrap; }
+
+/* 入力不足の理由は対応するボタンの下に置く。 */
+.heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }
+
+.listTableSection { min-width: 0; width: 100%; }
+
+/* すべての設定の型で同じ幅・同じ移動口へ畳む。 */
+@container v8-page (max-width: 1099px) {
+  :global(:root) .frame[data-page-template='settings'] .settings { flex-direction: column; gap: var(--polish-space-card); }
+  :global(:root) .frame[data-page-template='settings'] .settings > .settingsNav { display: flex; flex-direction: column; width: 100%; padding: 0 var(--tpl-head-pad-side); }
+  :global(:root) .frame[data-page-template='settings'] .settingsContent { width: 100%; max-width: none; align-self: stretch; }
+}
+/* 右欄の外の面は板とそろえ、内側のカードだけが面を持つ。 */
+:global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: transparent; }
+
+@container v8-page (max-width: 1099px) {
+  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
+}
+
+/* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */
+:global(:root) .toolbar:has(> [data-template-region='notice']) { row-gap: var(--space-16); }
+:global(:root) .toolbar > [data-template-region='notice'] { display: flex; flex-direction: column; gap: var(--space-16); }
+:global(:root) .toolbar > [data-template-region='notice'] :global([data-design-part='notice']) { margin-block: 0; }
+/* 案内が不要で中身が空の段は、行間も作らない。 */
+:global(:root) .toolbar > div:empty { display: none; }
+/* 状態の出し入れで題と本文を動かさない。指定した画面だけ幅を確保する。 */
+:global(:root) .headingStatus { flex: 0 1 auto; max-inline-size: 45%; min-width: 0; margin-inline-start: auto; align-self: center; }
+:global(:root) [data-page-template="create"] .heading > .headingStatus { order: 1; }
+:global(:root) [data-page-template="create"] .heading:has(> .headingStatus) > .actions { margin-left: 0; }

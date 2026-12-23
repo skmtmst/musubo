@@ -2,7 +2,7 @@ name: Migrate D1
 
 # 手で走らせる D1 のマイグレーション。
 #
-# 本番は deploy-cloudflare-worker.yml が main への push で自動的に当てる。
+# 本番の適用は承認付き deploy-cloudflare-production.yml の子だけが行う。
 # ここは、その前に検証環境（nen-line-stg）で先に試すための入口。
 # 検証用のデプロイスクリプト（scripts/deploy/staging-deploy.sh）は
 # マイグレーションを当てないので、これが無いと本番が初見になる。
@@ -24,6 +24,8 @@ on:
         options:
           - migrate
           - verify-operational-path
+          - verify-instagram-cross-post
+          - verify-restaurant-delivery
           - restore-booking-hours-20260922
       environment:
         description: どのデータベースに当てるか
@@ -34,12 +36,13 @@ on:
           - staging
           - production
       mode:
-        description: dry-run は当てずに一覧するだけ
+        description: dry-run は未適用一覧、preview は変更人数・行数の読み取り確認
         type: choice
         required: true
         default: dry-run
         options:
           - dry-run
+          - preview
           - apply
       migration:
         description: 指定した1件だけを対象にする場合のファイル名（空欄は未適用すべて）
@@ -58,7 +61,12 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: ${{ inputs.environment == 'production' && 'cloudflare-production' || 'cloudflare-staging' }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   restore-booking-hours-20260922:
@@ -86,7 +94,7 @@ jobs:
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: '22.23.4'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Verify offline safety tests
@@ -125,7 +133,14 @@ jobs:
           pnpm exec tsx scripts/recovery/booking-hours-20260922.ts apply
 
   migrate:
-    if: inputs.operation == 'migrate'
+    # Staging writes use the latest integrated development SHA. Standalone production stays read-only.
+    if: >-
+      github.repository == 'skmtmst/musubo' && inputs.operation == 'migrate' &&
+      ((inputs.environment == 'staging' && github.ref == 'refs/heads/codex/development') ||
+       (inputs.environment == 'production' && inputs.mode == 'dry-run' && github.ref == 'refs/heads/main'))
+    concurrency:
+      group: ${{ inputs.environment == 'production' && 'migrate-d1-cloudflare-production-readonly' || 'migrate-d1-staging-only' }}
+      cancel-in-progress: false
     environment:
       name: ${{ inputs.environment }}
     runs-on: ubuntu-latest
@@ -139,10 +154,45 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: '22.23.4'
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Require the dedicated staging D1 Write token
+        if: inputs.environment == 'staging'
+        env:
+          CF_D1_WRITE_TOKEN: ${{ secrets.CF_D1_WRITE_TOKEN }}
+        run: |
+          if [ -z "$CF_D1_WRITE_TOKEN" ]; then
+            echo "::error::staging environment secret CF_D1_WRITE_TOKEN が設定されていません"
+            exit 1
+          fi
+          # Use the migration-only credential for every subsequent D1 operation.
+          printf 'CLOUDFLARE_API_TOKEN=%s\n' "$CF_D1_WRITE_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Require an explicitly named staging migration
+        env:
+          TARGET_MIGRATION: ${{ inputs.migration }}
+        run: |
+          test -n "$TARGET_MIGRATION" || { echo "::error::検証DBは対象ファイルを1件指定してください"; exit 1; }
+
+      - name: Acquire the shared staging lock
+        id: staging_lock
+        if: inputs.mode == 'apply'
+        run: |
+          git config user.name "NEN staging delivery"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pnpm deploy:lock acquire staging \
+            --note "D1 migration ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}" \
+            --remote origin
+          pnpm deploy:lock verify staging --sha "$GITHUB_SHA" --remote origin
+
+      - name: Verify latest source and published ancestry before DB write
+        if: inputs.mode == 'apply'
+        env:
+          DELIVERY_TARGET: all
+        run: node scripts/deploy/verify-staging-forward.mjs
 
       # データベース名の決め方。
       #
@@ -174,15 +224,25 @@ jobs:
             fi
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "対象: $name ($ENVIRONMENT)"
+          echo "データベースの選択: PASS"
 
       - name: Check the credentials
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
 
+      # preview は台帳作成・復元点取得・適用へ進まない。SQLと結果を検査してから要約する。
+      - name: Preview the staging data changes (read-only)
+        if: inputs.mode == 'preview' && inputs.environment == 'staging'
+        env:
+          PREVIEW_ENVIRONMENT: ${{ inputs.environment }}
+          TARGET_MIGRATION: ${{ inputs.migration }}
+          DB_NAME: ${{ steps.db.outputs.name }}
+        run: node scripts/deploy/d1-data-preview.mjs
+
       # まだ当たっていないファイルを数える。dry-run はここで終わる。
       - name: List the pending migrations
+        if: inputs.mode != 'preview'
         id: pending
         env:
           DB_NAME: ${{ steps.db.outputs.name }}
@@ -204,25 +264,14 @@ jobs:
             fi
           fi
 
-          npx wrangler d1 execute "$DB_NAME" --remote --command \
-            "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
-
-          applied=$(npx wrangler d1 execute "$DB_NAME" --remote \
-            --command "SELECT name FROM _migrations" --json \
-            | node -e "
-              const d = JSON.parse(require('fs').readFileSync('/dev/stdin', 'utf8'));
-              const rows = d[0]?.results ?? [];
-              console.log(rows.map((r) => r.name).join('\n'));
-            ")
-
-          pending_count=0
-          for f in $(ls packages/db/migrations/*.sql | sort); do
-            name=$(basename "$f")
-            if ! printf '%s\n' "$applied" | grep -qxF "$name"; then
-              printf '%s\n' "$f" >> "$all_pending_file"
-              pending_count=$((pending_count + 1))
-            fi
-          done
+          # dry-run は SELECT のみ。台帳が無くても作成しない。
+          node scripts/deploy/d1-pending-readonly.mjs "$DB_NAME" > "$RUNNER_TEMP/d1-status.json"
+          pending_count=$(node -p "require('$RUNNER_TEMP/d1-status.json').count")
+          node -e '
+            const status = require(process.argv[1]);
+            for (const name of status.pending) console.log(`packages/db/migrations/${name}`);
+          ' "$RUNNER_TEMP/d1-status.json" > "$all_pending_file"
+          echo "COUNT: $pending_count"
 
           if [ -n "$TARGET_MIGRATION" ]; then
             target_path="packages/db/migrations/$TARGET_MIGRATION"
@@ -234,11 +283,20 @@ jobs:
           fi
 
           apply_count=$(wc -l < "$apply_file" | tr -d ' ')
+          if [ -n "$TARGET_MIGRATION" ]; then
+            first_pending=$(head -n 1 "$all_pending_file")
+            if [ "$target_path" != "$first_pending" ]; then
+              echo "::error::最初の未適用マイグレーションだけを指定してください: $first_pending"
+              exit 1
+            fi
+          fi
           echo "count=$apply_count" >> "$GITHUB_OUTPUT"
+          echo "total_count=$pending_count" >> "$GITHUB_OUTPUT"
+          echo "未適用の総数: ${pending_count} 件 / 今回の対象: ${apply_count} 件"
           {
             echo "## 未適用のマイグレーション: ${pending_count} 件"
             echo
-            echo "対象: \`$DB_NAME\`"
+            echo "データベースの選択: PASS"
             echo
             if [ "$pending_count" -gt 0 ]; then
               echo '```'
@@ -301,21 +359,55 @@ jobs:
             echo "メッセージ・予約も一緒に消えます。"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Recheck latest source and published ancestry immediately before DB write
+        if: inputs.mode == 'apply' && steps.pending.outputs.count != '0'
+        env:
+          DELIVERY_TARGET: all
+        run: node scripts/deploy/verify-staging-forward.mjs
+
       - name: Apply the pending migrations
         id: apply
         if: inputs.mode == 'apply' && steps.pending.outputs.count != '0'
         env:
           DB_NAME: ${{ steps.db.outputs.name }}
         run: |
+          # 初期化はapplyだけ。復元点を取ってから書き込みを始める。
+          npx wrangler d1 execute "$DB_NAME" --remote --command \
+            "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
           bash scripts/deploy/apply-d1-migrations.sh \
             "$DB_NAME" "$RUNNER_TEMP/d1-pending-migrations.txt"
 
+      - name: Verify the migration is no longer pending
+        if: inputs.mode == 'apply' && steps.pending.outputs.count != '0' && steps.apply.outcome == 'success'
+        env:
+          DB_NAME: ${{ steps.db.outputs.name }}
+          TARGET_MIGRATION: ${{ inputs.migration }}
+        run: |
+          node scripts/deploy/d1-pending-readonly.mjs "$DB_NAME" > "$RUNNER_TEMP/d1-after.json"
+          node -e '
+            const before = require(process.argv[1]);
+            const after = require(process.argv[2]);
+            const target = process.argv[3];
+            if (before.pending[0] !== target ||
+                after.count !== before.count - 1 ||
+                JSON.stringify(after.pending) !== JSON.stringify(before.pending.slice(1))) {
+              console.error(`Expected only ${target} to be applied`);
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/d1-status.json" "$RUNNER_TEMP/d1-after.json" "$TARGET_MIGRATION"
+
       - name: Say what happened
-        if: always()
+        if: always() && inputs.mode != 'preview'
         env:
           MODE: ${{ inputs.mode }}
           COUNT: ${{ steps.pending.outputs.count }}
+          TOTAL_COUNT: ${{ steps.pending.outputs.total_count }}
         run: |
+          if [ -z "$TOTAL_COUNT" ]; then
+            echo "未適用件数は取得できませんでした。0件とは判断できません。"
+            exit 1
+          fi
+          echo "未適用の総数: $TOTAL_COUNT 件 / 今回の対象: $COUNT 件"
           if [ "$MODE" != "apply" ]; then
             echo "dry-run です。何も当てていません。"
             echo "実際に当てるには mode を apply にして、もう一度実行してください。"
@@ -327,8 +419,12 @@ jobs:
             echo "$COUNT 件を当てました。上のサマリーに復元点が出ています。"
           fi
 
+      - name: Release the shared staging lock
+        if: always() && steps.staging_lock.outcome == 'success'
+        run: pnpm deploy:lock release staging --remote origin
+
   verify-operational-path:
-    if: inputs.operation == 'verify-operational-path' && inputs.environment == 'staging' && github.ref == 'refs/heads/codex/development'
+    if: github.repository == 'skmtmst/line-harness-oss' && inputs.operation == 'verify-operational-path' && inputs.environment == 'staging' && github.ref == 'refs/heads/codex/development'
     environment:
       name: staging
     runs-on: ubuntu-latest
@@ -343,7 +439,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: '22.23.4'
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -351,7 +447,7 @@ jobs:
       - name: Verify D1, delivery batches, and notification rules
         run: |
           set -o pipefail
-          pnpm tsx scripts/verify-staging-operational-path.ts \
+          pnpm tsx scripts/verification/verify-staging-operational-path.ts \
             | tee "$RUNNER_TEMP/staging-verification.json"
 
       - name: Publish aggregate-only result
@@ -363,6 +459,116 @@ jobs:
             if [ -s "$RUNNER_TEMP/staging-verification.json" ]; then
               echo '```json'
               tail -n 1 "$RUNNER_TEMP/staging-verification.json"
+              echo '```'
+            else
+              echo '検証結果を生成できませんでした。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Instagram 同時投稿の確認。ログインが必要な画面の中身を読むので、
+  # 手元に秘密値を置かず、staging の資格情報を持つここで走らせる。
+  # 読むだけで、作って消すのは自分用の管理セッション1行だけ。
+  verify-instagram-cross-post:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'verify-instagram-cross-post' &&
+      inputs.environment == 'staging' &&
+      github.repository == 'skmtmst/line-harness-oss' &&
+      github.ref == 'refs/heads/codex/development'
+    environment:
+      name: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: verify-staging-instagram-cross-post
+      cancel-in-progress: false
+    env:
+      VERIFY_ENVIRONMENT: staging
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Verify the Instagram cross-post state, posts, and reviews
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/verification/verify-staging-instagram-cross-post.ts \
+            | tee "$RUNNER_TEMP/instagram-verification.json"
+
+      - name: Publish aggregate-only result
+        if: always()
+        run: |
+          {
+            echo '## Instagram 同時投稿の確認（検証環境）'
+            echo
+            if [ -s "$RUNNER_TEMP/instagram-verification.json" ]; then
+              echo '```json'
+              tail -n 1 "$RUNNER_TEMP/instagram-verification.json"
+              echo '```'
+            else
+              echo '検証結果を生成できませんでした。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # デリバリー受注（承認版v02）の確認。未認証では注文一覧・注文履歴・品切れ一括の
+  # 3画面とも /login へ移るので、実表示を確かめるにはログイン済みの状態が要る。
+  # 手元に秘密値を置かず、staging の資格情報を持つここで走らせる。
+  # 読むだけで、作って消すのは自分用の管理セッション1行だけ（15分で切れる）。
+  verify-restaurant-delivery:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'verify-restaurant-delivery' &&
+      inputs.environment == 'staging' &&
+      github.repository == 'skmtmst/line-harness-oss' &&
+      github.ref == 'refs/heads/codex/development'
+    environment:
+      name: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: verify-staging-restaurant-delivery
+      cancel-in-progress: false
+    env:
+      VERIFY_ENVIRONMENT: staging
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # 3画面を実ブラウザで開くので、ここだけ Chromium が要る。
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - name: Verify the delivery reads and the three screens
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/verification/verify-staging-restaurant-delivery.ts \
+            | tee "$RUNNER_TEMP/delivery-verification.json"
+
+      - name: Publish aggregate-only result
+        if: always()
+        run: |
+          {
+            echo '## デリバリー受注の確認（検証環境）'
+            echo
+            if [ -s "$RUNNER_TEMP/delivery-verification.json" ]; then
+              echo '```json'
+              tail -n 1 "$RUNNER_TEMP/delivery-verification.json"
               echo '```'
             else
               echo '検証結果を生成できませんでした。'

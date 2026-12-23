@@ -1,9 +1,9 @@
+import { sqlIdSet } from './id-queries.js';
 import { jstNow } from './utils.js';
-import { queueKnowledgeStatement } from './platform-knowledge.js';
-import type { HqSupportKind, HqSupportRequest, HqSupportStatus } from './hq-support-requests.js';
+import type { HqSupportKind, HqSupportRequest, HqSupportStatus } from './hq-support-types.js';
 
 /**
- * 運営コンソールのお問い合わせ（チケット）★V6 37-6。
+ * 運営コンソールのお問い合わせ（チケット）★37-6。
  *
  * 表は統括側の 36-3 と同じ hq_support_requests。運営はここに stage（進み具合）・
  * priority（優先度）・返信（hq_support_messages）・下書き（hq_support_reply_drafts）を足す。
@@ -139,7 +139,7 @@ export async function countSupportTicketsByStage(db: D1Database): Promise<Record
   return out;
 }
 
-/** 数値カード帯（★V6 37-6）の元になる集計。期間は月初からの JST 文字列で渡す。 */
+/** 数値カード帯（★37-6）の元になる集計。期間は月初からの JST 文字列で渡す。 */
 export async function supportTicketKpis(
   db: D1Database,
   input: { monthStart: string; prevMonthStart: string },
@@ -201,11 +201,11 @@ export async function listSupportMessages(db: D1Database, requestId: string): Pr
 export async function countRepliesForRequests(db: D1Database, requestIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (requestIds.length === 0) return out;
-  const marks = requestIds.map(() => '?').join(',');
+  const marks = sqlIdSet(requestIds).sql;
   const { results } = await db
     .prepare(`SELECT request_id, COUNT(*) AS n FROM hq_support_messages
                WHERE author_kind = 'ops' AND request_id IN (${marks}) GROUP BY request_id`)
-    .bind(...requestIds)
+    .bind(...sqlIdSet(requestIds).binds)
     .all<{ request_id: string; n: number }>();
   for (const row of results ?? []) out.set(row.request_id, row.n);
   return out;
@@ -219,7 +219,6 @@ export async function addSupportReply(
     authorStaffId: string;
     authorName: string;
     body: string;
-    aiAssisted: boolean;
     deliveredVia: string[];
     /** 返信と同時に進める stage。省略時は waiting（相手の返事待ち）。 */
     nextStage?: SupportStage;
@@ -232,10 +231,10 @@ export async function addSupportReply(
     db.prepare(`INSERT INTO hq_support_messages
                   (id, request_id, author_kind, author_staff_id, author_name, body, attachment_keys, ai_assisted, delivered_via, created_at)
                 VALUES (?, ?, 'ops', ?, ?, ?, '[]', ?, ?, ?)`)
-      .bind(id, input.requestId, input.authorStaffId, input.authorName, input.body, input.aiAssisted ? 1 : 0, JSON.stringify(input.deliveredVia), now),
+      .bind(id, input.requestId, input.authorStaffId, input.authorName, input.body, 0, JSON.stringify(input.deliveredVia), now),
     db.prepare(`UPDATE hq_support_requests
                    SET first_replied_at = COALESCE(first_replied_at, ?),
-                       last_message_at = ?, knowledge_revision = knowledge_revision + 1,
+                       last_message_at = ?,
                        stage = ?,
                        status = ?,
                        resolved_at = CASE WHEN ? IN ('resolved', 'closed') THEN COALESCE(resolved_at, ?) ELSE resolved_at END,
@@ -244,12 +243,11 @@ export async function addSupportReply(
                  WHERE id = ?`)
       .bind(now, now, stage, statusForStage(stage, true), stage, now, stage, now, now, input.requestId),
     db.prepare(`DELETE FROM hq_support_reply_drafts WHERE request_id = ?`).bind(input.requestId),
-    queueKnowledgeStatement(db, input.requestId),
   ]);
   return (await db.prepare('SELECT * FROM hq_support_messages WHERE id = ?').bind(id).first<SupportMessage>())!;
 }
 
-/** 統括側からの続き（★V6 36-3-A）。待ち・解決済み・クローズは対応中へ戻す。 */
+/** 統括側からの続き（★36-3-A）。待ち・解決済み・クローズは対応中へ戻す。 */
 export async function addSupportTenantMessage(
   db: D1Database,
   input: { requestId: string; staffId: string | null; staffName: string; body: string; attachmentKeys: string[] },
@@ -262,7 +260,7 @@ export async function addSupportTenantMessage(
                 VALUES (?, ?, 'tenant', ?, ?, ?, ?, ?)`)
       .bind(id, input.requestId, input.staffId, input.staffName, input.body, JSON.stringify(input.attachmentKeys), now),
     db.prepare(`UPDATE hq_support_requests
-                   SET last_message_at = ?, knowledge_revision = knowledge_revision + 1,
+                   SET last_message_at = ?,
                        stage = CASE WHEN stage IN ('waiting', 'resolved', 'closed') THEN 'in_progress' ELSE stage END,
                        status = 'open', resolved_at = NULL, closed_at = NULL, updated_at = ?
                  WHERE id = ?`)
@@ -282,11 +280,6 @@ export async function updateSupportTicket(
   const sets: string[] = ['updated_at = ?'];
   const binds: unknown[] = [now];
   if (patch.stage) {
-    // Evaluate against the row at write time, not the earlier read: simultaneous
-    // resolution requests must share one revision/job. Closing preserves evidence.
-    sets.push(`knowledge_revision = knowledge_revision + CASE
-      WHEN stage = ? OR (stage = 'resolved' AND ? = 'closed') THEN 0 ELSE 1 END`);
-    binds.push(patch.stage, patch.stage);
     sets.push('stage = ?', 'status = ?');
     binds.push(patch.stage, statusForStage(patch.stage, current.first_replied_at !== null));
     if (patch.stage === 'resolved' || patch.stage === 'closed') { sets.push('resolved_at = COALESCE(resolved_at, ?)'); binds.push(now); }
@@ -298,14 +291,11 @@ export async function updateSupportTicket(
   if (patch.priority) { sets.push('priority = ?'); binds.push(patch.priority); }
   if (patch.assigneeStaffId !== undefined) { sets.push('assignee_staff_id = ?'); binds.push(patch.assigneeStaffId); }
   binds.push(id);
-  await db.batch([
-    db.prepare(`UPDATE hq_support_requests SET ${sets.join(', ')} WHERE id = ?`).bind(...binds),
-    queueKnowledgeStatement(db, id),
-  ]);
+  await db.prepare(`UPDATE hq_support_requests SET ${sets.join(', ')} WHERE id = ?`).bind(...binds).run();
   return getSupportTicket(db, id);
 }
 
-/** 運営が代わりに起票する（★V6 37-6「＋ チケットを作る」）。 */
+/** 運営が代わりに起票する（★37-6「＋ チケットを作る」）。 */
 export async function createSupportTicketByOps(
   db: D1Database,
   input: {
@@ -343,7 +333,7 @@ export async function getSupportReplyDraft(db: D1Database, requestId: string): P
 
 export async function saveSupportReplyDraft(
   db: D1Database,
-  input: { requestId: string; body: string; aiGenerated: boolean; authorStaffId: string; knowledgeReferences?: { id: string; version: number; title: string }[] },
+  input: { requestId: string; body: string; authorStaffId: string },
 ): Promise<SupportReplyDraft> {
   const now = jstNow();
   await db
@@ -353,7 +343,7 @@ export async function saveSupportReplyDraft(
                 body = excluded.body, ai_generated = excluded.ai_generated,
                 generated_at = excluded.generated_at, author_staff_id = excluded.author_staff_id, updated_at = excluded.updated_at,
                 knowledge_references = excluded.knowledge_references`)
-    .bind(input.requestId, input.body, input.aiGenerated ? 1 : 0, input.aiGenerated ? now : null, input.authorStaffId, now, JSON.stringify(input.knowledgeReferences ?? []))
+    .bind(input.requestId, input.body, 0, null, input.authorStaffId, now, '[]')
     .run();
   return (await getSupportReplyDraft(db, input.requestId))!;
 }
@@ -362,7 +352,7 @@ export async function deleteSupportReplyDraft(db: D1Database, requestId: string)
   await db.prepare('DELETE FROM hq_support_reply_drafts WHERE request_id = ?').bind(requestId).run();
 }
 
-/** 契約先の状況（★V6 37-6「問い合わせ元」）。店舗数・LINE登録・過去のチケット。 */
+/** 契約先の状況（★37-6「問い合わせ元」）。店舗数・LINE登録・過去のチケット。 */
 export async function supportTenantContext(
   db: D1Database,
   tenantId: string,

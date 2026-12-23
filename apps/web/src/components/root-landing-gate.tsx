@@ -3,8 +3,10 @@
 import { useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
-import ListState from '@/components/shared/list-state'
-import { decideRootLanding } from '@/lib/hq-navigation'
+import PagePending from '@/components/templates/page-pending'
+import { api } from '@/lib/api'
+import { savedLineRegistrationAccount } from '@/lib/line-account-entry'
+import { decideRootLanding, musuboOnboardingResumePath } from '@/lib/hq-navigation'
 
 export default function RootLandingGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -16,21 +18,35 @@ export default function RootLandingGate({ children }: { children: React.ReactNod
   const decision = pathname === '/' && !loadFailed
     ? decideRootLanding(loading, selectedAccountId, accounts.map((account) => account.id))
     : { action: 'show-dashboard' as const }
-  const decisionAccountId = decision.action === 'select-account' ? decision.accountId : null
+  const saved = pathname === '/' && !loading && !selectedAccountId ? savedLineRegistrationAccount() : null
+  const decisionAccountId = saved && accounts.some(account => account.id === saved) ? saved
+    : decision.action === 'select-account' ? decision.accountId : null
+  const needsOnboardingLookup = decision.action === 'go-hq' && accounts.length === 0
 
   useEffect(() => {
-    if (decision.action === 'select-account' && decisionAccountId) {
+    if (decisionAccountId) {
       setSelectedAccountId(decisionAccountId)
-    } else if (decision.action === 'go-hq') {
+    } else if (decision.action === 'go-hq' && !needsOnboardingLookup) {
       router.replace('/hq')
     }
-  }, [decision.action, decisionAccountId, router, setSelectedAccountId])
+  }, [decision.action, decisionAccountId, needsOnboardingLookup, router, setSelectedAccountId])
+
+  useEffect(() => {
+    if (!needsOnboardingLookup) return
+    let cancelled = false
+    void api.musuboOnboardingPricing.get().then((response) => {
+      if (cancelled) return
+      router.replace(response.success ? musuboOnboardingResumePath(response.data) ?? '/hq' : '/hq')
+    }).catch(() => { if (!cancelled) router.replace('/hq') })
+    return () => { cancelled = true }
+  }, [needsOnboardingLookup, router])
 
   if (loadFailed) {
     return (
-      <ListState
-        kind="error"
-        title="アカウント一覧を読み込めませんでした"
+      <PagePending
+        stage="root"
+        failed
+        errorTitle="アカウント一覧を読み込めませんでした"
         description="通信状況を確認して、もう一度お試しください。"
         onRetry={() => { void refreshAccounts() }}
         retrying={refreshing}
@@ -39,11 +55,7 @@ export default function RootLandingGate({ children }: { children: React.ReactNod
   }
 
   if (decision.action !== 'show-dashboard') {
-    return (
-      <div className="flex min-h-64 items-center justify-center" role="status" aria-label="表示先を確認中">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-hairline border-t-accent" />
-      </div>
-    )
+    return <PagePending stage="root" />
   }
 
   return <>{children}</>

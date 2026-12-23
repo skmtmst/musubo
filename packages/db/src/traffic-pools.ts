@@ -1,4 +1,4 @@
-import { jstNow } from './utils.js';
+import { jstNow, nextVersionToken } from './utils.js';
 import { resolveLineCredential } from './line-accounts.js';
 // =============================================================================
 // Traffic Pools — instant account switching via /pool/:slug
@@ -6,6 +6,7 @@ import { resolveLineCredential } from './line-accounts.js';
 
 export interface TrafficPool {
   id: string;
+  confirmation_revision: number;
   slug: string;
   name: string;
   active_account_id: string;
@@ -76,6 +77,7 @@ export interface CreateTrafficPoolInput {
   slug: string;
   name: string;
   activeAccountId: string;
+  accountIds?: string[];
 }
 
 export async function createTrafficPool(
@@ -85,30 +87,26 @@ export async function createTrafficPool(
   const id = crypto.randomUUID();
   const now = jstNow();
 
-  await db
-    .prepare(
-      `INSERT INTO traffic_pools (id, slug, name, active_account_id, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?)`,
-    )
-    .bind(id, input.slug, input.name, input.activeAccountId, now, now)
-    .run();
-
-  // Mirror the chosen active account into pool_accounts so the new pool isn't
-  // empty in the admin UI and getRandomPoolAccount() includes it on first use.
-  // INSERT OR IGNORE because pool_accounts.UNIQUE(pool_id, line_account_id)
-  // makes a follow-up explicit add idempotent.
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO pool_accounts (id, pool_id, line_account_id, is_active, created_at)
-       VALUES (?, ?, ?, 1, ?)`,
-    )
-    .bind(crypto.randomUUID(), id, input.activeAccountId, now)
-    .run();
+  const accountIds = [...new Set(input.accountIds ?? [input.activeAccountId])];
+  if (!accountIds.length || !accountIds.includes(input.activeAccountId)) throw new Error('Invalid pool membership');
+  await db.batch([
+    db.prepare(`INSERT INTO traffic_pools (id, slug, name, active_account_id, is_active, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 1, ?, ?)`)
+      .bind(id, input.slug, input.name, input.activeAccountId, now, now),
+    ...accountIds.map((accountId) => db.prepare(
+      `INSERT INTO pool_accounts (id, pool_id, line_account_id, is_active, created_at) VALUES (?, ?, ?, 1, ?)`,
+    ).bind(crypto.randomUUID(), id, accountId, now)),
+  ]);
 
   return (await getTrafficPoolById(db, id))!;
 }
 
+export class TrafficPoolSaveConflict extends Error {
+  constructor(public updatedAt: string) { super('traffic_pool_save_conflict'); }
+}
+
 export interface UpdateTrafficPoolInput {
+  expectedUpdatedAt?: string;
   name?: string;
   activeAccountId?: string;
   isActive?: boolean;
@@ -119,6 +117,11 @@ export async function updateTrafficPool(
   id: string,
   updates: UpdateTrafficPoolInput,
 ): Promise<TrafficPoolWithAccount | null> {
+  const existing = await getTrafficPoolById(db, id);
+  if (!existing) return null;
+  if (updates.expectedUpdatedAt !== undefined && updates.expectedUpdatedAt !== existing.updated_at) {
+    throw new TrafficPoolSaveConflict(existing.updated_at);
+  }
   const fields: string[] = [];
   const values: unknown[] = [];
 
@@ -138,13 +141,19 @@ export async function updateTrafficPool(
   if (fields.length === 0) return getTrafficPoolById(db, id);
 
   fields.push('updated_at = ?');
-  values.push(jstNow());
+  values.push(nextVersionToken(existing.updated_at));
   values.push(id);
 
-  await db
-    .prepare(`UPDATE traffic_pools SET ${fields.join(', ')} WHERE id = ?`)
+  values.push(existing.updated_at);
+  const result = await db
+    .prepare(`UPDATE traffic_pools SET confirmation_revision=confirmation_revision+1, ${fields.join(', ')} WHERE id = ? AND updated_at = ?`)
     .bind(...values)
     .run();
+  if (result.meta.changes !== 1) {
+    const latest = await getTrafficPoolById(db, id);
+    if (!latest) return null;
+    throw new TrafficPoolSaveConflict(latest.updated_at);
+  }
 
   return getTrafficPoolById(db, id);
 }
@@ -234,21 +243,23 @@ async function hydratePoolCredential<
 export async function addPoolAccount(db: D1Database, poolId: string, lineAccountId: string): Promise<PoolAccount> {
   const id = crypto.randomUUID();
   const now = jstNow();
-  const result = await db
-    .prepare('INSERT INTO pool_accounts (id, pool_id, line_account_id, is_active, created_at) VALUES (?, ?, ?, 1, ?) RETURNING *')
-    .bind(id, poolId, lineAccountId, now)
-    .first<PoolAccount>();
-  return result!;
+  const [inserted] = await db.batch<PoolAccount>([
+    db.prepare('INSERT INTO pool_accounts (id, pool_id, line_account_id, is_active, created_at) VALUES (?, ?, ?, 1, ?) RETURNING *').bind(id,poolId,lineAccountId,now),
+    db.prepare('UPDATE traffic_pools SET confirmation_revision=confirmation_revision+1 WHERE id=? AND changes()=1').bind(poolId),
+  ]);
+  return inserted.results[0];
 }
 
-export async function removePoolAccount(db: D1Database, id: string): Promise<boolean> {
-  const result = await db.prepare('DELETE FROM pool_accounts WHERE id = ?').bind(id).run();
-  return result.meta.changes > 0;
+export async function removePoolAccount(db: D1Database, id: string, poolId:string): Promise<boolean> {
+  const pool = await db.prepare('SELECT pool_id FROM pool_accounts WHERE id=? AND pool_id=?').bind(id,poolId).first<{pool_id:string}>();
+  if (!pool) return false;
+  const [result] = await db.batch([db.prepare('DELETE FROM pool_accounts WHERE id=? AND pool_id=?').bind(id,pool.pool_id), db.prepare('UPDATE traffic_pools SET confirmation_revision=confirmation_revision+1 WHERE id=? AND changes()=1').bind(pool.pool_id)]);
+  return Number(result.meta.changes) > 0;
 }
 
-export async function togglePoolAccount(db: D1Database, id: string, isActive: boolean): Promise<PoolAccount | null> {
-  return db
-    .prepare('UPDATE pool_accounts SET is_active = ? WHERE id = ? RETURNING *')
-    .bind(isActive ? 1 : 0, id)
-    .first<PoolAccount>();
+export async function togglePoolAccount(db: D1Database, id: string, isActive: boolean, poolId:string): Promise<PoolAccount | null> {
+  const pool = await db.prepare('SELECT pool_id FROM pool_accounts WHERE id=? AND pool_id=?').bind(id,poolId).first<{pool_id:string}>();
+  if (!pool) return null;
+  const [result] = await db.batch<PoolAccount>([db.prepare('UPDATE pool_accounts SET is_active=? WHERE id=? AND pool_id=? RETURNING *').bind(isActive?1:0,id,pool.pool_id), db.prepare('UPDATE traffic_pools SET confirmation_revision=confirmation_revision+1 WHERE id=? AND changes()=1').bind(pool.pool_id)]);
+  return result.results[0] ?? null;
 }

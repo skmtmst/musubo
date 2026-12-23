@@ -1,53 +1,57 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import Button from './button'
+import Dialog from './dialog'
+import { RequiredBadge } from './form-controls'
+import SearchField from './search-field'
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8')
 
-/*
- * #976 デザイン統一の契約。
- *
- * 外部UI監査と共通デザイン仕様（2026-09-20）で決まった統一ルールが
- * 部品側で守られているかを見張る。画面側の対応（必須札の貼り替え等）は
- * 各画面の契約試験が見る。
- */
-describe('#976 デザイン統一', () => {
+afterEach(cleanup)
+
+describe('デザイン統一の共通部品契約', () => {
   const globals = read('../../app/globals.css')
   const button = read('./button.module.css')
-  const buttonTsx = read('./button.tsx')
-  const dialogTsx = read('./dialog.tsx')
   const dialogCss = read('./dialog.module.css')
-  const formControlsTsx = read('./form-controls.tsx')
   const formControlsCss = read('./form-controls.module.css')
-  const searchFieldTsx = read('./search-field.tsx')
   const layout = read('../../app/layout.tsx')
 
-  it('U080: 書体の正本は --font-sans で、body は inline style ではなく font-sans を読む', () => {
-    expect(globals).toMatch(/--font-sans:\s*"Noto Sans JP",\s*"Hiragino Sans",\s*"Yu Gothic",\s*system-ui,\s*sans-serif;/)
-    expect(layout).toContain('font-sans')
+  it('U080: 書体の正本は --font-sans で、antialiased や Noto 先行を付けない', () => {
+    expect(globals).not.toMatch(/--font-sans:\s*var\(--font-noto-sans-jp\)/)
     expect(layout).not.toContain('fontFamily')
-    // 友だち属性V2の画像比較用例外（SF系）は残す。統一対象から外す決定。
-    expect(globals).toMatch(/\.friend-attributes-v2-shell\s*{[^}]*font-family:\s*"SF Pro Text"/s)
+    expect(layout).not.toMatch(/className="[^"]*\bantialiased\b/)
+    const sharedCss = readdirSync(__dirname).filter((name) => name.endsWith('.css')).map((name) => read(`./${name}`)).join('\n')
+    expect(sharedCss).not.toMatch(/-webkit-font-smoothing:\s*antialiased/)
+    expect(sharedCss).not.toMatch(/font-family:\s*var\(--font-noto-sans-jp\)/)
   })
 
-  it('U077/U084: 危険操作は共通Buttonの danger 役割で $danger + 白文字', () => {
-    expect(buttonTsx).toContain("'danger'")
-    expect(button).toMatch(/\.danger\s*{[^}]*background:\s*var\(--color-danger\)/s)
+  it('U077/U084: 危険操作は共通Buttonのdanger役割で描画され、CSSはdanger色＋白文字を持つ', () => {
+    render(React.createElement(Button, { variant: 'danger' }, '削除する'))
+    expect(screen.getByRole('button', { name: '削除する' }).className).toMatch(/danger/)
+    expect(button).toMatch(/\.danger\s*{[^}]*background:\s*var\(--color-danger-action\)/s)
     expect(button).toMatch(/\.danger\s*{[^}]*color:\s*var\(--color-on-accent\)/s)
   })
 
-  it('U083: Dialog の操作は自前ボタンを持たず共通Buttonを使う', () => {
-    expect(dialogTsx).toContain("import Button from './button'")
-    // 色・高さ・文字は Button 側の仕事。dialog 側に残るのは幅の指定だけ。
+  it('U083: Dialogの操作は共通Buttonを描画し、dialog CSSに自前ボタン定義を持たない', () => {
+    render(React.createElement(Dialog, { open: true, title: '確認', onCancel: vi.fn(), onConfirm: vi.fn() }, '内容'))
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.length).toBeGreaterThanOrEqual(2)
     expect(dialogCss).not.toMatch(/\.cancel\b|\.confirm\b/)
     expect(dialogCss).not.toMatch(/\.button\s*{/)
   })
 
-  it('U086: 必須の印は共通の「必須」札 RequiredBadge に1本化する', () => {
-    expect(formControlsTsx).toContain('export function RequiredBadge')
+  it('U086: 必須の印はRequiredBadgeで描画し、danger色トークンを使う', () => {
+    const { container } = render(React.createElement(RequiredBadge))
+    expect(container.textContent).toContain('必須')
     expect(formControlsCss).toMatch(/\.required\s*{[^}]*var\(--color-danger\)/s)
   })
 
-  it('U087: 検索欄は aria-label を必須にする（placeholder は名前の代わりにならない）', () => {
-    expect(searchFieldTsx).toMatch(/'aria-label':\s*string/)
+  it('U087: 検索欄はaria-labelをaccessible nameとして描画する', () => {
+    render(React.createElement(SearchField, { 'aria-label': '名前で検索', value: '', onChange: () => {} }))
+    expect(screen.getByRole('searchbox', { name: '名前で検索' })).toBeTruthy()
   })
 })

@@ -1,6 +1,6 @@
 import { boundedListLimit, jstNow } from './utils.js';
 
-// E-08 (#621): 公開予約の実行状態を DB で持つための最小ヘルパー。
+// 公開予約の実行状態を DB で持つための最小ヘルパー。
 // 342 で足した attempt_count / next_retry_at、344 の journal、355 の lease を使う。
 // 上限回数はコード定数で持つ (列は増やさない)。
 
@@ -565,7 +565,7 @@ export async function listScheduleGroupIndividualLinks(
 ): Promise<ScheduleIndividualLink[]> {
   const result = await db
     .prepare(
-      `SELECT a.friend_id AS friend_id, f.line_user_id AS line_user_id
+      `SELECT a.friend_id AS friend_id, f.line_platform_user_id AS line_user_id
          FROM rich_menu_assignments a
          JOIN friends f ON f.id = a.friend_id AND f.line_account_id = a.line_account_id
         WHERE a.line_account_id = ? AND a.group_id = ?`,

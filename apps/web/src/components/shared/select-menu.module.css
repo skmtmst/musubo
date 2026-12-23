@@ -1,0 +1,234 @@
+@layer properties, theme, base, components, utilities;
+/*
+ * ★V8 プルダウンの開いた中身（StFE7「選ぶ欄/開いた」）。値は globals.css の
+ * [data-theme="v8"] の --select-menu-*。画面側で上書きしない。
+ * 全体の押した縮み（globals の base 層）より強いよう components 層に置く。
+ */
+@layer components {
+
+/* 器（MenuPortal）そのものが白い板。影を器の外に出すため、ここに見た目を置く。 */
+.surface {
+  box-sizing: border-box;
+  width: max-content;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--select-menu-radius);
+  background: var(--color-canvas);
+  box-shadow: var(--select-menu-shadow);
+  transform-origin: top left;
+}
+
+/* 下に続きがある間は、器が渡す続きの影を浮きの影に重ねる。 */
+.surface[data-has-more='true'] {
+  box-shadow: var(--menu-portal-more), var(--select-menu-shadow);
+}
+
+.surface[data-placement='up'] {
+  transform-origin: bottom left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .surface {
+    animation: select-menu-enter var(--select-menu-enter) var(--motion-ease-out);
+  }
+}
+
+@keyframes select-menu-enter {
+  from {
+    opacity: 0;
+    transform: scale(var(--select-menu-enter-scale));
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--select-menu-gap);
+  padding: var(--select-menu-pad);
+}
+
+.heading {
+  padding: var(--select-menu-heading-pad);
+  color: var(--color-ink-faint);
+  font-size: var(--select-menu-heading-size);
+  font-weight: 500;
+  line-height: var(--select-menu-item-line);
+  white-space: nowrap;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--select-menu-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+
+.spacer {
+  margin-block-end: calc(var(--select-menu-gap) * -1);
+}
+
+.item {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--select-menu-item-gap);
+  padding: var(--select-menu-item-pad);
+  border: 0;
+  border-radius: var(--select-menu-item-radius);
+  background: transparent;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--select-menu-item-size);
+  font-weight: var(--font-weight-ui);
+  line-height: var(--select-menu-item-line);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  scale: none;
+  transition: background-color var(--motion-fast) var(--motion-ease-out);
+}
+
+.item:hover:not(:disabled),
+.item[data-active='true'] {
+  background: var(--color-canvas-sunken);
+}
+
+.item[data-selected='true'] {
+  background: var(--color-surface-pearl);
+  font-weight: 600;
+}
+
+/* 選んだ行に乗せた・キーボードで選んでいるときも、ほかの行と同じ薄い灰。 */
+.item[data-selected='true']:hover:not(:disabled),
+.item[data-selected='true'][data-active='true'] {
+  background: var(--color-canvas-sunken);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.item:disabled {
+  cursor: not-allowed;
+  opacity: var(--polish-disabled-opacity);
+}
+
+.divider {
+  flex: none;
+  height: 1px;
+  background: var(--color-divider);
+}
+
+/* 一覧の下の「＋ 新しいフォルダを作る」（dLffh）。緑・600。 */
+.action {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.actionIcon {
+  width: var(--select-menu-check);
+  height: var(--select-menu-check);
+}
+
+/* 同じ板の中身を替えたとき（iBuZH「名前を入れる」）。内側 10・間 8。 */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--select-menu-panel-gap);
+  padding: var(--select-menu-panel-pad);
+}
+
+.leading {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+/* 1 行のまま。器の幅（画面の幅まで）を越えるときだけ「…」で切り、全文は title。 */
+.label {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trailing {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-ink-secondary);
+  font-size: var(--select-menu-desc-size);
+  font-weight: var(--font-weight-ui);
+  white-space: nowrap;
+}
+
+.check {
+  width: var(--select-menu-check);
+  height: var(--select-menu-check);
+  flex: none;
+  color: var(--color-ink);
+}
+
+/* 名前の下に1行の説明がある行（YPzmo「押したら」）。印は名前の行の高さにそろえて上に寄せる。 */
+.item[data-described] {
+  align-items: flex-start;
+}
+
+.texts {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--select-menu-desc-gap);
+}
+
+.description {
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  font-size: var(--select-menu-desc-size);
+  font-weight: var(--font-weight-ui);
+  line-height: var(--select-menu-desc-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item[data-described] .leading {
+  height: var(--select-menu-item-line);
+}
+}
+
+/* ：開いた選ぶ欄も浮く面の薄い縁を使う。 */
+:root .surface { border-color: var(--surface-edge); }
+
+:root .item { padding-block: 8px 6px; }
+
+/* 閉じた欄の「見出し：値」。絞り込みの既定（すべて）は値を灰、選んだときは黒の太字。 */
+.valueHead { color: var(--color-ink); }
+.valueCurrent[data-filter-state='default'] { color: var(--color-ink-faint); }
+.valueCurrent[data-filter-state='active'] { color: var(--color-ink); font-weight: 700; }
+
+/* 権限のある候補選択を残し、＋行だけを共通の灰色にする。 */
+:root .action[data-permission-locked],
+:root .action[data-permission-locked]:hover,
+:root .action[data-permission-locked][data-active='true'] {
+  color: var(--color-ink-secondary);
+  background: var(--color-canvas-sunken);
+  cursor: not-allowed;
+  opacity: var(--polish-disabled-opacity);
+}
+
+html:root .inner[data-text-size='body'] .label { font-size:14px; font-weight:500; }

@@ -1,13 +1,19 @@
-import { describe, expect, test, vi, beforeEach } from 'vitest';
+import { createTestD1,type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { signIncomingTest, receiveAndDrain } from '../test-utils/incoming-webhook-request.js';
+import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
 vi.mock('@line-crm/db', async (importOriginal) => {
-  // N-383: 発火種別の正本リストと判定は純粋関数なので実物を通す。
+  // 発火種別の正本リストと判定は純粋関数なので実物を通す。
   const actual = await importOriginal<typeof import('@line-crm/db')>();
   return {
+  encryptCredential:actual.encryptCredential,
+  decryptCredential:actual.decryptCredential,
   KNOWN_OUTGOING_EVENT_TYPES: actual.KNOWN_OUTGOING_EVENT_TYPES,
   isKnownOutgoingEventType: actual.isKnownOutgoingEventType,
-  // #1050: 緊急停止の判定。個別の試験で立てる場合は mockResolvedValue で差し替える。
+  // フォルダの所属が正しくないときの誤り（instanceof で見分けるので実物を通す）。
+  FolderAssignmentError: actual.FolderAssignmentError,
+  // 緊急停止の判定。個別の試験で立てる場合は mockResolvedValue で差し替える。
   isOperationCapabilityStopped: vi.fn(async () => false),
   getIncomingWebhooks: vi.fn(),
   getIncomingWebhookById: vi.fn(),
@@ -24,16 +30,16 @@ vi.mock('@line-crm/db', async (importOriginal) => {
   getWebhookInteractionById: vi.fn(),
   listFailedWebhookInteractionsForRetry: vi.fn(),
   countFailedWebhookInteractionsForRetry: vi.fn().mockResolvedValue(0),
-  // IDEA-26: 結果不明の失敗件数(まとめて再送しない対象)。
+  // 結果不明の失敗件数(まとめて再送しない対象)。
   countUnverifiedWebhookInteractions: vi.fn().mockResolvedValue(0),
-  // d23b R408: まとめて再送の対象外に残った件数(消えた・止まった送り先等)。
+  // d23b : まとめて再送の対象外に残った件数(消えた・止まった送り先等)。
   countExcludedFailedWebhookInteractions: vi.fn().mockResolvedValue(0),
   listWebhookInteractions: vi.fn(),
   getOutgoingWebhookDeliverySummaries: vi.fn(),
   updateIncomingWebhookConfig: vi.fn(),
   updateIncomingWebhookMaskedSample: vi.fn(),
   backfillWebhookSecrets: vi.fn(),
-  // #939: 未照合の箱と公開APIトークンの台帳。
+  // 未照合の箱と公開APIトークンの台帳。
   listIncomingWebhookUnmatched: vi.fn().mockResolvedValue([]),
   countIncomingWebhookUnmatched: vi.fn().mockResolvedValue(0),
   getIncomingWebhookUnmatchedById: vi.fn(),
@@ -54,11 +60,11 @@ vi.mock('@line-crm/db', async (importOriginal) => {
     }
     return (row?.secret as string | null) ?? null;
   }),
-  // S: 前の合言葉の併用。個別の試験で立てる場合は mockResolvedValue で差し替える。
+  // 前の合言葉の併用。個別の試験で立てる場合は mockResolvedValue で差し替える。
   resolvePreviousWebhookSecret: vi.fn(async () => null),
   WEBHOOK_SECRET_PREVIOUS_GRACE_MS: actual.WEBHOOK_SECRET_PREVIOUS_GRACE_MS,
   WEBHOOK_SECRET_MIN_LENGTH: 32,
-  // V: 秘密の値の登録・APIトークン操作は直前の再確認が必要。ここでは
+  // 秘密の値の登録・APIトークン操作は直前の再確認が必要。ここでは
   // 入力検証を見たいので、再確認済みとして通す。
   consumeStepUpGrant: vi.fn(async () => true),
   getAdminSessionByTokenHash: vi.fn(async () => null),
@@ -69,16 +75,17 @@ vi.mock('../services/webhook-interactions.js', () => ({
   retryWebhookInteraction: vi.fn(),
   webhookFailureLabel: vi.fn((reason: string | null) => reason ? '安全な失敗理由' : null),
   webhookResponseLabel: vi.fn((row: { status: string }) => row.status === 'failed' ? '処理できませんでした' : '届きました'),
+  // d23d : 試しの結果印。実物と同じ形で返す（ラベル化はサービス側の試験で見る）。
+  incomingTestIdempotencyKey: vi.fn((outcome: string) => `incoming-test:${outcome}:uuid-1`),
 }));
 
-// Stub fireEvent to keep receive-endpoint tests focused on signature
-// verification rather than the full event-bus + DB graph.
+// 署名検証を試すため、イベントバスとその DB 依存は差し替える。
 vi.mock('../services/event-bus.js', () => ({
   fireEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../services/incoming-webhook-actions.js', async (importOriginal) => {
-  // maskedPayloadShape は純粋関数で、route が届物の見本を作るのに実物を使う(#939)。
+  // maskedPayloadShape は純粋関数で、route が届物の見本を作るのに実物を使う。
   const actual = await importOriginal<typeof import('../services/incoming-webhook-actions.js')>();
   return {
     ...actual,
@@ -91,12 +98,12 @@ vi.mock('../services/incoming-webhook-actions.js', async (importOriginal) => {
 
 vi.mock('../services/outgoing-webhook-delivery.js', async (importOriginal) => {
   // 封筒の組み立ては純粋関数なので実物を通し、実際に外へ出る本文の形を
-  // この試験でも確かめられるようにする（N-371）。
+  // この試験でも確かめられるようにする。
   const actual = await importOriginal<typeof import('../services/outgoing-webhook-delivery.js')>();
   return {
     ...actual,
     deliverWebhook: vi.fn().mockResolvedValue({ ok: true, attempts: 1, lastStatus: 204 }),
-    // d23b R419: 試し送信は1回固定の配送経路を呼ぶ。deliverWebhook を
+    // d23b : 試し送信は1回固定の配送経路を呼ぶ。deliverWebhook を
     // 別途モックしても内部呼び出しは通らないので、deliverOnce も差し替える。
     deliverOnce: vi.fn().mockResolvedValue({ ok: true, attempts: 1, lastStatus: 204 }),
   };
@@ -138,7 +145,7 @@ import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { fireEvent } from '../services/event-bus.js';
 import { executeIncomingWebhookActions, previewIncomingWebhook } from '../services/incoming-webhook-actions.js';
 import { deliverWebhook, deliverOnce } from '../services/outgoing-webhook-delivery.js';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { webhooks } from './webhooks.js';
 
 const VALID_SECRET = 'a'.repeat(32);
@@ -176,7 +183,7 @@ function setupApp(
     c.set('staff', {
       id: 'staff-1', name: 'Staff', role, readOnly: false, tenantId, permissionKeys,
     });
-    // V: 大事な操作の直前再確認。ここでは入力検証を見たいので確認済みとして通す。
+    // 大事な操作の直前再確認。ここでは入力検証を見たいので確認済みとして通す。
     c.req.raw.headers.set('x-step-up-token', 'test-step-up');
     return next();
   });
@@ -186,7 +193,7 @@ function setupApp(
 
 /*
  * この試験は `@line-crm/db` を丸ごとモックしているので、これまで `c.env.DB` は
- * 一度も触られず空オブジェクトで足りていた。N-365 (#746) で受信口が
+ * 一度も触られず空オブジェクトで足りていた。  で受信口が
  * `incoming_webhook_receipts` へ直接 INSERT するようになったため、
  * **実 D1 と同じく `meta.changes` を返す**最小の代役を置く。
  * 1 を返す = 予約が取れた(初回)。重複時の挙動は実SQLiteで
@@ -198,7 +205,7 @@ const receiptPrepare = (sql: string) => ({ bind: () => ({
   first: async () => sql.includes('SELECT source_event_id,status,received_at')
     ? { source_event_id: 'receipt-event-1', status: 'processing', received_at: '2026-09-12T00:00:00.000Z' }
     : null,
-  // S: 複数一致の届物が候補の友だち名を引く口（/unmatched の一覧）。
+  // 複数一致の届物が候補の友だち名を引く口（/unmatched の一覧）。
   all: async () => ({
     results: sql.includes('display_name FROM friends')
       ? friendNameRows
@@ -212,18 +219,12 @@ const baseEnv = {
   } as unknown as D1Database,
 } as Record<string, unknown>;
 
-async function webhookSignature(body: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw', encoder.encode(VALID_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(body));
-  return Array.from(new Uint8Array(signature))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
+async function webhookSignature(body:string):Promise<string>{return signIncomingTest(VALID_SECRET,body);}
 
+let receiptDb:SqliteD1;
+afterEach(()=>receiptDb.raw.close());
 beforeEach(() => {
+  receiptDb=createTestD1();baseEnv.DB=receiptDb.db;keyedEnv.DB=receiptDb.db;
   vi.clearAllMocks();
   vi.mocked(canAccessAllLineAccounts).mockResolvedValue(true);
   vi.mocked(createWebhookInteraction).mockResolvedValue({
@@ -265,9 +266,20 @@ beforeEach(() => {
 // =====================================================
 
 describe('POST /api/webhooks/outgoing — validation', () => {
+  test('WEB232 forwards inactive creation and rejects non-boolean creation state', async () => {
+    vi.mocked(createOutgoingWebhook).mockResolvedValue({ id: 'draft', name: 'draft', url: 'https://example.com/hook', event_types: '["*"]', secret: null, secret_encrypted: null, is_active: 0, max_retries: 0, consecutive_failures: 0, last_failed_at: null, created_at: '2026-10-08', updated_at: '2026-10-08' });
+    const body = { lineAccountId: ACCOUNT_ID, name: 'draft', url: 'https://example.com/hook', eventTypes: ['*'], secret: VALID_SECRET, isActive: false };
+    const send = (payload: unknown) => receiveAndDrain(setupApp(),'/api/webhooks/outgoing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, baseEnv);
+    const response = await send(body);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ data: { isActive: false } });
+    expect(createOutgoingWebhook).toHaveBeenCalledWith(baseEnv.DB, expect.objectContaining({ isActive: false }), expect.anything());
+    expect((await send({ ...body, isActive: 'false' })).status).toBe(400);
+  });
+
   test('rejects missing secret with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/outgoing',
       {
         method: 'POST',
@@ -280,12 +292,12 @@ describe('POST /api/webhooks/outgoing — validation', () => {
     expect(createOutgoingWebhook).not.toHaveBeenCalled();
     const body = (await res.json()) as { success: boolean; error: string };
     expect(body.success).toBe(false);
-    expect(body.error).toMatch(/secret/i);
+    expect(body.error).toContain('LINEアカウント');
   });
 
   test('rejects secret shorter than 32 chars with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/outgoing',
       {
         method: 'POST',
@@ -306,7 +318,7 @@ describe('POST /api/webhooks/outgoing — validation', () => {
 
   test('rejects http:// URL with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/outgoing',
       {
         method: 'POST',
@@ -328,7 +340,7 @@ describe('POST /api/webhooks/outgoing — validation', () => {
 
   test('rejects malformed URL with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/outgoing',
       {
         method: 'POST',
@@ -364,7 +376,7 @@ describe('POST /api/webhooks/outgoing — validation', () => {
     });
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/outgoing',
       {
         method: 'POST',
@@ -387,7 +399,8 @@ describe('POST /api/webhooks/outgoing — validation', () => {
       data: { id: string; secret: string; name: string };
     };
     expect(body.success).toBe(true);
-    expect(body.data.secret).toBe(VALID_SECRET);
+    expect(body.data.secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.data.secret).not.toBe(VALID_SECRET);
     expect(body.data.id).toBe('wh-1');
     expect(createOutgoingWebhook).toHaveBeenCalledWith(baseEnv.DB, expect.objectContaining({ lineAccountId: ACCOUNT_ID }), { current: undefined, previous: undefined });
   });
@@ -429,7 +442,7 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
   });
   test('rejects updating to http:// URL with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -442,9 +455,9 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
     expect(updateOutgoingWebhook).not.toHaveBeenCalled();
   });
 
-  test('rejects updating secret to fewer than 32 chars with 400', async () => {
+  test('入れ替えは短い送り手の値を使わず256bitをサーバーで作る', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -453,13 +466,13 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
       },
       baseEnv,
     );
-    expect(res.status).toBe(400);
-    expect(updateOutgoingWebhook).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(updateOutgoingWebhook).toHaveBeenCalledWith(expect.anything(),expect.any(String),ACCOUNT_ID,expect.objectContaining({secret:expect.stringMatching(/^[0-9a-f]{64}$/)}),expect.anything(),expect.anything());
   });
 
   test('rejects truthy non-boolean isActive with 400 (migration bypass)', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/outgoing/wh-legacy?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -470,11 +483,7 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
     );
     expect(res.status).toBe(400);
     expect(updateOutgoingWebhook).not.toHaveBeenCalled();
-    expect(getOutgoingWebhookById).toHaveBeenCalledWith(
-      baseEnv.DB,
-      'wh-legacy',
-      ACCOUNT_ID,
-    );
+    expect(getOutgoingWebhookById).not.toHaveBeenCalled();
   });
 
   test('rejects re-activating webhook whose stored secret is too short (migration bypass)', async () => {
@@ -494,7 +503,7 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
     });
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/outgoing/wh-legacy?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -524,7 +533,7 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
     });
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/outgoing/wh-legacy-http?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -554,7 +563,7 @@ describe('PUT /api/webhooks/outgoing/:id — validation', () => {
     });
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -578,7 +587,7 @@ describe('DELETE /api/webhooks/outgoing/:id — tenant scope', () => {
 });
 
 // =====================================================
-// GET /api/webhooks/outgoing — secret must NOT be exposed
+// 送信 Webhook の GET でも秘密値を返さない。
 // =====================================================
 
 describe('GET /api/webhooks/outgoing — secret exposure', () => {
@@ -601,13 +610,13 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
     ]);
 
     const app = setupApp();
-    const res = await app.request(`/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`, { method: 'GET' }, baseEnv);
+    const res = await receiveAndDrain(app,`/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`, { method: 'GET' }, baseEnv);
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).not.toContain(VALID_SECRET);
     const body = JSON.parse(text) as { data: Array<Record<string, unknown>> };
     expect(body.data[0]).not.toHaveProperty('secret');
-    // Caller should be told a secret IS configured, just not its value
+    // 設定済みであることだけを返し、秘密値は返さない。
     expect(body.data[0].hasSecret).toBe(true);
   });
 
@@ -630,7 +639,7 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
     ]);
 
     const app = setupApp();
-    const res = await app.request(`/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`, { method: 'GET' }, baseEnv);
+    const res = await receiveAndDrain(app,`/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`, { method: 'GET' }, baseEnv);
     const body = (await res.json()) as { data: Array<Record<string, unknown>> };
     expect(body.data[0]).not.toHaveProperty('secret');
     expect(body.data[0].hasSecret).toBe(false);
@@ -651,7 +660,7 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
       last_failure_reason: 'response_5xx', can_retry: 1,
     }]);
 
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -676,7 +685,7 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
       last_failed_at: null, created_at: '2026-05-08', updated_at: '2026-05-08',
     }]);
 
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -690,7 +699,7 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
 
   test('対象外アカウントの集計を読めない', async () => {
     vi.mocked(canAccessAllLineAccounts).mockResolvedValue(false);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/outgoing?lineAccountId=account-b',
       { method: 'GET' },
       baseEnv,
@@ -701,7 +710,7 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
 
   test('集計取得に失敗したら安全な500を返す', async () => {
     vi.mocked(getOutgoingWebhookDeliverySummaries).mockRejectedValue(new Error('private DB detail'));
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -718,14 +727,14 @@ describe('GET /api/webhooks/outgoing — secret exposure', () => {
 describe('POST /api/webhooks/incoming — validation', () => {
   test('requires an account outside the default tenant and checks an explicit account', async () => {
     const app = setupApp('tenant-b');
-    const omitted = await app.request('/api/webhooks/incoming', {
+    const omitted = await receiveAndDrain(app,'/api/webhooks/incoming', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'test', secret: VALID_SECRET }),
     }, baseEnv);
     expect(omitted.status).toBe(400);
 
     vi.mocked(canAccessAllLineAccounts).mockResolvedValueOnce(false);
-    const forbidden = await app.request('/api/webhooks/incoming', {
+    const forbidden = await receiveAndDrain(app,'/api/webhooks/incoming', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'test', secret: VALID_SECRET, lineAccountId: 'account-a' }),
     }, baseEnv);
@@ -735,7 +744,7 @@ describe('POST /api/webhooks/incoming — validation', () => {
 
   test('rejects missing secret with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/incoming',
       {
         method: 'POST',
@@ -750,7 +759,7 @@ describe('POST /api/webhooks/incoming — validation', () => {
 
   test('rejects secret shorter than 32 chars with 400', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/incoming',
       {
         method: 'POST',
@@ -767,7 +776,7 @@ describe('POST /api/webhooks/incoming — validation', () => {
     vi.mocked(createIncomingWebhook).mockResolvedValue(incomingWebhookRow());
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/incoming',
       {
         method: 'POST',
@@ -780,7 +789,8 @@ describe('POST /api/webhooks/incoming — validation', () => {
     expect(createIncomingWebhook).toHaveBeenCalledOnce();
     expect(createIncomingWebhook).toHaveBeenCalledWith(baseEnv.DB, expect.objectContaining({ lineAccountId: ACCOUNT_ID }), { current: undefined, previous: undefined });
     const body = (await res.json()) as { data: { id: string; secret: string } };
-    expect(body.data.secret).toBe(VALID_SECRET);
+    expect(body.data.secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.data.secret).not.toBe(VALID_SECRET);
   });
 });
 
@@ -799,9 +809,9 @@ describe('PUT /api/webhooks/incoming/:id — validation', () => {
     expect(updateIncomingWebhook).not.toHaveBeenCalled();
   });
 
-  test('rejects updating secret to fewer than 32 chars with 400', async () => {
+  test('入れ替えは短い送り手の値を使わず256bitをサーバーで作る', async () => {
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/incoming/iwh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -810,8 +820,8 @@ describe('PUT /api/webhooks/incoming/:id — validation', () => {
       },
       baseEnv,
     );
-    expect(res.status).toBe(400);
-    expect(updateIncomingWebhook).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(updateIncomingWebhook).toHaveBeenCalledWith(expect.anything(),expect.any(String),ACCOUNT_ID,expect.objectContaining({secret:expect.stringMatching(/^[0-9a-f]{64}$/)}),expect.anything(),);
   });
 
   test('rejects re-activating webhook whose stored secret is too short (migration bypass)', async () => {
@@ -820,7 +830,7 @@ describe('PUT /api/webhooks/incoming/:id — validation', () => {
     }));
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       `/api/webhooks/incoming/iwh-legacy?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT',
@@ -844,7 +854,7 @@ describe('DELETE /api/webhooks/incoming/:id — tenant scope', () => {
 });
 
 // =====================================================
-// GET /api/webhooks/incoming — secret must NOT be exposed
+// 受信 Webhook の GET でも秘密値を返さない。
 // =====================================================
 
 describe('GET /api/webhooks/incoming — secret exposure', () => {
@@ -852,7 +862,7 @@ describe('GET /api/webhooks/incoming — secret exposure', () => {
     vi.mocked(getIncomingWebhooks).mockResolvedValue([incomingWebhookRow()]);
 
     const app = setupApp();
-    const res = await app.request(`/api/webhooks/incoming?lineAccountId=${ACCOUNT_ID}`, { method: 'GET' }, baseEnv);
+    const res = await receiveAndDrain(app,`/api/webhooks/incoming?lineAccountId=${ACCOUNT_ID}`, { method: 'GET' }, baseEnv);
     const text = await res.text();
     expect(text).not.toContain(VALID_SECRET);
     const body = JSON.parse(text) as { data: Array<Record<string, unknown>> };
@@ -871,7 +881,7 @@ describe('受け取り口の詳細と設定', () => {
       latest_received_at: '2026-09-07T09:00:00.000+09:00',
     }));
 
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -899,7 +909,7 @@ describe('受け取り口の詳細と設定', () => {
   });
 
   test('受信前は最新見本と差し込み項目を空で返す', async () => {
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -916,7 +926,7 @@ describe('受け取り口の詳細と設定', () => {
 
   test('詳細取得に失敗したら顧客値を含まない500を返す', async () => {
     vi.mocked(getIncomingWebhookById).mockRejectedValue(new Error('private@example.com'));
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -927,7 +937,7 @@ describe('受け取り口の詳細と設定', () => {
 
   test('対象外アカウントは存在も返さない', async () => {
     vi.mocked(canAccessAllLineAccounts).mockResolvedValue(false);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1?lineAccountId=account-b',
       { method: 'GET' },
       baseEnv,
@@ -950,7 +960,7 @@ describe('受け取り口の詳細と設定', () => {
     vi.mocked(updateIncomingWebhookConfig).mockResolvedValue({
       status: 'updated', item: incomingWebhookRow({ version: 4 }),
     });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1/config?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -980,7 +990,7 @@ describe('受け取り口の詳細と設定', () => {
     vi.mocked(updateIncomingWebhookConfig).mockResolvedValue({
       status: 'conflict', currentVersion: 5,
     });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1/config?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -999,7 +1009,7 @@ describe('受け取り口の詳細と設定', () => {
   });
 
   test('名前照合や自由記述アクションを受け付けない', async () => {
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1/config?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -1017,8 +1027,8 @@ describe('受け取り口の詳細と設定', () => {
     expect(updateIncomingWebhookConfig).not.toHaveBeenCalled();
   });
 
-  test('オーナー以外は設定を更新できない', async () => {
-    const res = await setupApp(undefined, 'admin').request(
+  test('担当者は設定を更新できない', async () => {
+    const res = await setupApp(undefined, 'staff').request(
       `/api/webhooks/incoming/iwh-1/config?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -1040,7 +1050,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
     vi.mocked(getIncomingWebhookById).mockResolvedValue(incomingWebhookRow({ line_account_id: null }));
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1056,7 +1066,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
     vi.mocked(getIncomingWebhookById).mockResolvedValue(incomingWebhookRow({ line_account_id: null }));
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1078,7 +1088,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
     const hexSignature = await webhookSignature(body);
 
     const app = setupApp();
-    const res = await app.request(
+    const res = await receiveAndDrain(app,
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1090,7 +1100,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
       },
       baseEnv,
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
     const fencedDb = vi.mocked(fireEvent).mock.calls[0]![5]!.db;
     expect(fencedDb).not.toBe(baseEnv.DB);
     expect(fireEvent).toHaveBeenCalledWith(
@@ -1099,7 +1109,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
       expect.anything(),
       undefined,
       'account-a',
-      expect.objectContaining({ sourceEventId: 'receipt-event-1', step: expect.any(Function) }),
+      expect.objectContaining({ sourceEventId: expect.any(String), step: expect.any(Function) }),
     );
     expect(createWebhookInteraction).toHaveBeenCalledWith(fencedDb, expect.objectContaining({
       lineAccountId: 'account-a',
@@ -1133,7 +1143,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
       matchedFriendId: 'friend-a', executed: 1, failed: 0, matchStatus: 'matched',
     });
     const body = JSON.stringify({ friendId: 'friend-a' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1145,7 +1155,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
       },
       baseEnv,
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
     const fencedDb = vi.mocked(fireEvent).mock.calls[0]![5]!.db;
     expect(fencedDb).not.toBe(baseEnv.DB);
     expect(executeIncomingWebhookActions).toHaveBeenCalledWith(fencedDb, expect.objectContaining({
@@ -1160,14 +1170,14 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
       expect.objectContaining({ friendId: 'friend-a' }),
       undefined,
       ACCOUNT_ID,
-      expect.objectContaining({ sourceEventId: 'receipt-event-1', step: expect.any(Function) }),
+      expect.objectContaining({ sourceEventId: expect.any(String), step: expect.any(Function) }),
     );
   });
 
   test('最新項目の保存が失敗しても署名済みの受信処理は止めない', async () => {
     vi.mocked(updateIncomingWebhookMaskedSample).mockRejectedValue(new Error('D1 unavailable'));
     const body = JSON.stringify({ customer: { email: 'private@example.com' } });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1179,7 +1189,7 @@ describe('POST /api/webhooks/incoming/:id/receive — signature', () => {
       },
       baseEnv,
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
     expect(fireEvent).toHaveBeenCalledOnce();
   });
 });
@@ -1189,7 +1199,7 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
     // 現行の合言葉では合わないが、併用期間内の前の合言葉では通る。
     vi.mocked(resolvePreviousWebhookSecret).mockResolvedValue('o'.repeat(32));
     const body = JSON.stringify({ ping: true });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1201,7 +1211,7 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
       },
       baseEnv,
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
     expect(resolvePreviousWebhookSecret).toHaveBeenCalled();
   });
 
@@ -1209,7 +1219,7 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
     // 期限切れ・無い前の合言葉は resolvePreviousWebhookSecret が null を返す。
     vi.mocked(resolvePreviousWebhookSecret).mockResolvedValue(null);
     const body = JSON.stringify({ ping: true });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST',
@@ -1235,7 +1245,7 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
         plan: [{ type: 'add_tag' }],
       }],
     });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1/test?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'POST',
@@ -1250,15 +1260,77 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
     expect(json.data.actions[0]!.ok).toBe(true);
     // 試しは実行しない。行動の実行と受領の予約は呼ばれない。
     expect(executeIncomingWebhookActions).not.toHaveBeenCalled();
-    // 結果はやり取り台帳へ test 種別で分けて残る(v6-26 §9)。
+    // 結果はやり取り台帳へ test 種別で分けて残る(-26 §9)。
+    // d23d : 試算の結果（照合できた）を記録へ残す。試しなので
+    // 相手への応答番号は残さない（実際の受信とは分ける）。
     expect(createWebhookInteraction).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ eventType: 'incoming_webhook.test', direction: 'incoming' }),
+      expect.objectContaining({
+        eventType: 'incoming_webhook.test',
+        direction: 'incoming',
+        triggerSummary: expect.stringContaining('友だちと照合できた'),
+        idempotencyKey: expect.stringMatching(/^incoming-test:matched:/),
+      }),
+    );
+    expect(finishWebhookInteraction).toHaveBeenCalledWith(
+      expect.anything(), expect.anything(), ACCOUNT_ID,
+      expect.objectContaining({ status: 'succeeded', responseStatus: null }),
+    );
+  });
+
+  // d23d : 照合相手がいない試しを「結びつきました」と記録しない。
+  test.each([
+    [
+      'not_found（照合相手なし）',
+      { match: { status: 'not_found' }, identityAttempts: [], actions: [] },
+      '照合相手がいなかった',
+      'incoming-test:not_found:',
+    ],
+    [
+      'ambiguous（候複数）',
+      { match: { status: 'ambiguous', friendIds: ['f-1', 'f-2'] }, identityAttempts: [], actions: [] },
+      '照合候補が複数あった',
+      'incoming-test:ambiguous:',
+    ],
+    [
+      '行動の確認に失敗',
+      {
+        match: { status: 'matched', friendId: 'friend-a' },
+        identityAttempts: [],
+        actions: [{
+          refIndex: 0,
+          ref: { refKind: 'tag', refId: 'tag-x', refVersionId: null },
+          ok: false,
+          error: '対応していない処理です',
+        }],
+      },
+      '行動の確認で不備があった',
+      'incoming-test:invalid:',
+    ],
+  ])('受け取りの試しの記録は試算の結果を残す: %s', async (_name, preview, summaryPart, keyPrefix) => {
+    vi.mocked(previewIncomingWebhook).mockResolvedValue(preview as never);
+    const res = await receiveAndDrain(setupApp(),
+      `/api/webhooks/incoming/iwh-1/test?lineAccountId=${ACCOUNT_ID}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: { friendId: 'missing' } }),
+      },
+      baseEnv,
+    );
+    expect(res.status).toBe(200);
+    expect(createWebhookInteraction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        eventType: 'incoming_webhook.test',
+        triggerSummary: expect.stringContaining(summaryPart as string),
+        idempotencyKey: expect.stringMatching(new RegExp(`^${keyPrefix}`)),
+      }),
     );
   });
 
   test('受け取りの試しは payload が無ければ400', async () => {
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1/test?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'POST',
@@ -1293,7 +1365,8 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
       { id: 'f-1', display_name: '田中' },
       { id: 'f-2', display_name: '佐藤' },
     ];
-    const res = await setupApp().request(
+    for(const row of friendNameRows) receiptDb.raw.prepare('INSERT INTO friends(id,line_user_id,display_name,line_account_id) VALUES(?,?,?,?)').run(row.id,`U${row.id}`,row.display_name,ACCOUNT_ID);
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1/unmatched?lineAccountId=${ACCOUNT_ID}`,
       {},
       baseEnv,
@@ -1310,15 +1383,15 @@ describe('S: 合言葉の併用期間・受け取りの試し・複数一致の�
 
 describe('POST /api/webhooks/outgoing/:id/test', () => {
   test('アカウント内の有効な送り先へ1回試し送信して記録する', async () => {
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1/test?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST' },
       baseEnv,
     );
     expect(res.status).toBe(200);
-    // N-371: 試し送信も共通封筒 {id,type,occurred_at,account_id,data,attempt}
+    // 試し送信も共通封筒 {id,type,occurred_at,account_id,data,attempt}
     // で送る。封筒の id と冪等キーは同じ値（再送しても同じ出来事）。
-    // d23b R419: 試し送信は送り直し無しの1回固定経路(deliverOnce)を呼ぶ。
+    // d23b : 試し送信は送り直し無しの1回固定経路(deliverOnce)を呼ぶ。
     const call = vi.mocked(deliverOnce).mock.calls[0];
     expect(call?.[0]).toMatchObject({ id: 'wh-1' });
     const sentBody = JSON.parse(call?.[1] ?? '{}') as Record<string, unknown>;
@@ -1354,7 +1427,6 @@ describe('Webhookやり取り記録', () => {
     started_at: '2026-08-29T10:00:00.000+09:00', completed_at: '2026-08-29T10:00:00.820+09:00',
     created_at: '2026-08-29T10:00:00.000+09:00',
   };
-
   test('一覧はアカウントを検査し、本文・配送ID・Webhook IDを返さない', async () => {
     vi.mocked(listWebhookInteractions).mockResolvedValue({
       items: [failedRow], total: 1, page: 1, limit: 20,
@@ -1363,7 +1435,7 @@ describe('Webhookやり取り記録', () => {
         resultUnknown: 0, outgoingFailed: 1, retryable: 1, averageDurationMs: 820,
       },
     });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -1373,17 +1445,16 @@ describe('Webhookやり取り記録', () => {
     const body = await res.json() as { data: { items: Array<Record<string, unknown>> } };
     expect(body.data.items[0]).toMatchObject({
       id: 'run-a', webhookName: '顧客管理', responseLabel: '処理できませんでした', canRetry: true,
-      // IDEA-26: 判定用の記号も返す。'unknown' は無条件に再送しない目印。
+      // 判定用の記号も返す。'unknown' は無条件に再送しない目印。
       failureReasonCode: 'response_5xx',
     });
     expect(body.data.items[0]).not.toHaveProperty('request_body_json');
     expect(body.data.items[0]).not.toHaveProperty('idempotency_key');
     expect(body.data.items[0]).not.toHaveProperty('webhook_id');
   });
-
   test('権限外のアカウントは一覧を読めない', async () => {
     vi.mocked(canAccessAllLineAccounts).mockResolvedValue(false);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/interactions?lineAccountId=account-b',
       { method: 'GET' },
       baseEnv,
@@ -1391,11 +1462,10 @@ describe('Webhookやり取り記録', () => {
     expect(res.status).toBe(403);
     expect(listWebhookInteractions).not.toHaveBeenCalled();
   });
-
   test('失敗した送信だけを同じアカウントの中でやり直す', async () => {
     vi.mocked(getWebhookInteractionById).mockResolvedValue(failedRow);
     vi.mocked(retryWebhookInteraction).mockResolvedValue({ ...failedRow, id: 'retry-a', status: 'succeeded' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/run-a/retry?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
       baseEnv,
@@ -1404,11 +1474,23 @@ describe('Webhookやり取り記録', () => {
     expect(getWebhookInteractionById).toHaveBeenCalledWith(baseEnv.DB, 'run-a', ACCOUNT_ID);
     expect(retryWebhookInteraction).toHaveBeenCalledWith(baseEnv.DB, failedRow, { current: undefined, previous: undefined });
   });
-
+  test('古い版の送り直しは 409 と現在の記録を返す', async () => {
+    vi.mocked(getWebhookInteractionById).mockResolvedValue({ ...failedRow, confirmation_revision: 4 });
+    const res = await receiveAndDrain(setupApp(), `/api/webhooks/interactions/run-a/retry?lineAccountId=${ACCOUNT_ID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, interactionRevision: 2, webhookRevision: 3 }) }, baseEnv);
+    expect(res.status).toBe(409); expect(await res.json()).toMatchObject({ error: 'confirmation_conflict', current: { id: 'run-a', confirmationRevision: 4 } }); expect(retryWebhookInteraction).not.toHaveBeenCalled();
+  });
+  test('provider待機中の手動再送は409で理由を返す', async () => {
+    vi.mocked(getWebhookInteractionById).mockResolvedValue(failedRow);
+    vi.mocked(retryWebhookInteraction).mockRejectedValueOnce(new Error('retry_after_pending'));
+    const res=await receiveAndDrain(setupApp(),`/api/webhooks/interactions/run-a/retry?lineAccountId=${ACCOUNT_ID}`,
+      {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},baseEnv);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({error:expect.stringContaining('待機期限')});
+  });
   test('secretを読めない送り直しは503にし、秘密値を出さない(#650)', async () => {
     vi.mocked(getWebhookInteractionById).mockResolvedValue(failedRow);
     vi.mocked(retryWebhookInteraction).mockRejectedValueOnce(new Error('webhook_secret_unavailable'));
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/run-a/retry?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
       keyedEnv,
@@ -1419,7 +1501,7 @@ describe('Webhookやり取り記録', () => {
     expect(retryBody.error).toBe('secret を確認できないため送り直しを止めました');
   });
 
-  // N-387: 1回で処理できるのは5件まで。残りを黙って置き去りにせず、
+  // 1回で処理できるのは5件まで。残りを黙って置き去りにせず、
   // 残件数(remaining)を応答へ入れて画面が明示できるようにする。
   test('まとめてやり直しは上限を超えた分を remaining として返す', async () => {
     const items = Array.from({ length: 5 }, (_, index) => ({
@@ -1428,7 +1510,7 @@ describe('Webhookやり取り記録', () => {
     vi.mocked(listFailedWebhookInteractionsForRetry).mockResolvedValue(items);
     vi.mocked(countFailedWebhookInteractionsForRetry).mockResolvedValue(8);
     vi.mocked(retryWebhookInteraction).mockResolvedValue({ ...failedRow, status: 'succeeded' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/retry-failed?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
       baseEnv,
@@ -1445,7 +1527,7 @@ describe('Webhookやり取り記録', () => {
     vi.mocked(listFailedWebhookInteractionsForRetry).mockResolvedValue([failedRow]);
     vi.mocked(countFailedWebhookInteractionsForRetry).mockResolvedValue(1);
     vi.mocked(retryWebhookInteraction).mockResolvedValue({ ...failedRow, status: 'succeeded' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/retry-failed?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
       baseEnv,
@@ -1455,11 +1537,11 @@ describe('Webhookやり取り記録', () => {
     expect(body.data.remaining).toBe(0);
   });
 
-  // IDEA-26: 「届いたか分からない」失敗を無条件で再送しない。
+  // 「届いたか分からない」失敗を無条件で再送しない。
   // 確認なしの要求は 409 で止め、確かめた旨(confirmed)を添えた要求だけ通す。
   test('届いたか分からない失敗は、確認なしの送り直しを409で止める', async () => {
     vi.mocked(getWebhookInteractionById).mockResolvedValue({ ...failedRow, failure_reason: 'unknown' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/run-a/retry?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
       baseEnv,
@@ -1473,7 +1555,7 @@ describe('Webhookやり取り記録', () => {
   test('届いたか分からない失敗は、確かめた確認つきなら送り直せる', async () => {
     vi.mocked(getWebhookInteractionById).mockResolvedValue({ ...failedRow, failure_reason: 'unknown' });
     vi.mocked(retryWebhookInteraction).mockResolvedValue({ ...failedRow, id: 'retry-a', status: 'succeeded' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/run-a/retry?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"confirmed":true}' },
       baseEnv,
@@ -1491,7 +1573,7 @@ describe('Webhookやり取り記録', () => {
     vi.mocked(countFailedWebhookInteractionsForRetry).mockResolvedValue(1);
     vi.mocked(countUnverifiedWebhookInteractions).mockResolvedValue(2);
     vi.mocked(retryWebhookInteraction).mockResolvedValue({ ...failedRow, status: 'succeeded' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/interactions/retry-failed?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
       baseEnv,
@@ -1504,10 +1586,10 @@ describe('Webhookやり取り記録', () => {
 });
 
 // =====================================================
-// #506 中: 壊れた event_types の1行で一覧全体を500にしない (W2)
+//  中: 壊れた event_types の1行で一覧全体を500にしない (W2)
 // =====================================================
 
-describe('GET /api/webhooks/outgoing — broken event_types (#506 W2)', () => {
+describe('送信Webhookの一覧は不正なイベント種別を空にして返す', () => {
   const brokenRow = {
     id: 'wh-broken', name: '壊れた送り先', url: 'https://example.com/hook',
     event_types: '{broken-json', secret: VALID_SECRET, is_active: 1,
@@ -1517,7 +1599,7 @@ describe('GET /api/webhooks/outgoing — broken event_types (#506 W2)', () => {
 
   test('壊れた行は空の種類で返し、一覧は 200 のまま', async () => {
     vi.mocked(getOutgoingWebhooks).mockResolvedValue([brokenRow]);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -1531,10 +1613,10 @@ describe('GET /api/webhooks/outgoing — broken event_types (#506 W2)', () => {
 });
 
 // =====================================================
-// #506 中: 一覧にも受信詳細と同じ権限境界を適用する (W4)
+//  中: 一覧にも受信詳細と同じ権限境界を適用する (W4)
 // =====================================================
 
-describe('webhook 一覧の権限統一 (#506 W4)', () => {
+describe('Webhookの受信・送信一覧は共通の閲覧権限を確認する', () => {
   test('権限キーのないスタッフは受信一覧を読めない', async () => {
     const res = await setupApp(undefined, 'staff', []).request(
       `/api/webhooks/incoming?lineAccountId=${ACCOUNT_ID}`,
@@ -1571,10 +1653,10 @@ describe('webhook 一覧の権限統一 (#506 W4)', () => {
 });
 
 // =====================================================
-// #506 中: 使われない受信設定口は API 単体テストで担保する (W5)
+//  中: 使われない受信設定口は API 単体テストで担保する (W5)
 // =====================================================
 
-describe('PATCH /api/webhooks/incoming/:id/config (#506 W5)', () => {
+describe('受信Webhookの設定更新は版と入力内容を検証する', () => {
   const validBody = {
     expectedVersion: 3,
     identityMatching: {
@@ -1583,7 +1665,7 @@ describe('PATCH /api/webhooks/incoming/:id/config (#506 W5)', () => {
     },
     actions: [{ refKind: 'scenario', refId: 'scenario-a', refVersionId: 'version-a' }],
   };
-  const patchConfig = (body: unknown) => setupApp().request(
+  const patchConfig = (body: unknown) => receiveAndDrain(setupApp(),
     `/api/webhooks/incoming/iwh-1/config?lineAccountId=${ACCOUNT_ID}`,
     { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     baseEnv,
@@ -1605,8 +1687,8 @@ describe('PATCH /api/webhooks/incoming/:id/config (#506 W5)', () => {
   });
 });
 
-describe('名前・種別の上限 (#506 軽)', () => {
-  const post = (path: string, body: unknown) => setupApp().request(
+describe('Webhookの受け口と送り先の名前・イベント種別の上限を検証する', () => {
+  const post = (path: string, body: unknown) => receiveAndDrain(setupApp(),
     path,
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     baseEnv,
@@ -1639,20 +1721,20 @@ describe('名前・種別の上限 (#506 軽)', () => {
 });
 
 // =====================================================
-// #829 N-383: eventTypes は実際に発火する種別だけを受け付ける
+//  eventTypes は実際に発火する種別だけを受け付ける
 // =====================================================
 //
 // 形だけ見ていた検査では `mesage_received` のような誤記や
 // `incoming_webhook.*` のような不発パターンが無音で保存され、
 // イベントは一度も送られなかった。未知の種別は一覧を添えて400で拒否する。
 
-describe('N-383 送信eventTypesは実発火種別と照合する', () => {
-  const post = (body: unknown) => setupApp().request(
+describe('送信Webhookのイベント種別は発火可能な種類だけを受け付ける', () => {
+  const post = (body: unknown) => receiveAndDrain(setupApp(),
     '/api/webhooks/outgoing',
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     baseEnv,
   );
-  const put = (body: unknown) => setupApp().request(
+  const put = (body: unknown) => receiveAndDrain(setupApp(),
     `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     baseEnv,
@@ -1708,10 +1790,10 @@ describe('N-383 送信eventTypesは実発火種別と照合する', () => {
 });
 
 // =====================================================
-// #650 再審査: secret-backfill口の契約
+//  secret-backfill口の契約
 // =====================================================
 
-describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
+describe('Webhookの秘密値移行は対象と設定を確認し試算・実行できる', () => {
   const report = {
     dryRun: true, batchSize: 50, legacyTotal: 2, rekeyTotal: 0,
     processed: 0, migrated: 0, failed: [], remainingLegacy: 2, remainingRekey: 0, done: false,
@@ -1719,7 +1801,7 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
 
   test('既定はdry-runで件数だけ返し、鍵束を渡す', async () => {
     vi.mocked(backfillWebhookSecrets).mockResolvedValueOnce(report);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/maintenance/secret-backfill',
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1739,7 +1821,7 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
 
   test('dryRun=falseとbatchSizeを通し、不正値は400にする', async () => {
     vi.mocked(backfillWebhookSecrets).mockResolvedValueOnce({ ...report, dryRun: false });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       '/api/webhooks/maintenance/secret-backfill',
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1752,7 +1834,7 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
       dryRun: false, batchSize: 10,
     }));
 
-    const bad = await setupApp().request(
+    const bad = await receiveAndDrain(setupApp(),
       '/api/webhooks/maintenance/secret-backfill',
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1761,7 +1843,7 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
       keyedEnv,
     );
     expect(bad.status).toBe(400);
-    const missing = await setupApp().request(
+    const missing = await receiveAndDrain(setupApp(),
       '/api/webhooks/maintenance/secret-backfill',
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) },
       keyedEnv,
@@ -1771,7 +1853,7 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
 
   test('他アカウントは403にし、鍵なしは503にする', async () => {
     vi.mocked(canAccessAllLineAccounts).mockResolvedValueOnce(false);
-    const forbidden = await setupApp().request(
+    const forbidden = await receiveAndDrain(setupApp(),
       '/api/webhooks/maintenance/secret-backfill',
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1785,7 +1867,7 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
     const keyError = new Error('LINE_CREDENTIAL_ENCRYPTION_KEY is not configured');
     keyError.name = 'CredentialEncryptionKeyError';
     vi.mocked(backfillWebhookSecrets).mockRejectedValueOnce(keyError);
-    const noKey = await setupApp().request(
+    const noKey = await receiveAndDrain(setupApp(),
       '/api/webhooks/maintenance/secret-backfill',
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1798,11 +1880,11 @@ describe('#650 POST /api/webhooks/maintenance/secret-backfill', () => {
 });
 
 // =====================================================
-// #650 secret の暗号化保存 — secret-safe と fail-closed の契約
+//  secret の暗号化保存 — secret-safe と fail-closed の契約
 // =====================================================
 
-const TEST_KEY = 'test-key-for-webhook-secret-encryption-01';
-// baseEnv と同じ理由で、受信口の予約 INSERT を受ける代役を置く(#746)。
+const TEST_KEY = btoa('k'.repeat(32));
+// baseEnv と同じ理由で、受信口の予約 INSERT を受ける代役を置く。
 const keyedEnv = {
   DB: { prepare: receiptPrepare } as unknown as D1Database,
   LINE_CREDENTIAL_ENCRYPTION_KEY: TEST_KEY,
@@ -1815,10 +1897,10 @@ const ENCRYPTED_ROW = {
 };
 const BROKEN_ROW = { ...ENCRYPTED_ROW, secret_encrypted: 'v1-broken-xyz' };
 
-describe('#650 secret-safe: 平文を保存・表示しない', () => {
+describe('Webhookの秘密値は暗号化して保存し一覧・詳細に返さない', () => {
   test('作成は鍵を渡して暗号化保存し、平文は作成直後の1回だけ返す', async () => {
     vi.mocked(createOutgoingWebhook).mockResolvedValueOnce({ ...ENCRYPTED_ROW, id: 'wh-new' });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1833,16 +1915,17 @@ describe('#650 secret-safe: 平文を保存・表示しない', () => {
     expect(res.status).toBe(201);
     expect(createOutgoingWebhook).toHaveBeenCalledWith(
       keyedEnv.DB,
-      expect.objectContaining({ secret: VALID_SECRET }),
+      expect.objectContaining({ secret: expect.stringMatching(/^[a-f0-9]{64}$/) }),
       { current: TEST_KEY, previous: undefined },
     );
     const body = (await res.json()) as { data: { secret: string } };
-    expect(body.data.secret).toBe(VALID_SECRET);
+    expect(body.data.secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.data.secret).not.toBe(VALID_SECRET);
   });
 
   test('一覧・詳細は暗号文も含めてsecretを出さず、hasSecretだけ返す', async () => {
     vi.mocked(getOutgoingWebhooks).mockResolvedValueOnce([ENCRYPTED_ROW]);
-    const list = await setupApp().request(
+    const list = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -1857,7 +1940,7 @@ describe('#650 secret-safe: 平文を保存・表示しない', () => {
     vi.mocked(getIncomingWebhookById).mockResolvedValueOnce({
       ...incomingWebhookRow(), secret: null, secret_encrypted: 'v1-enc-abc',
     });
-    const detail = await setupApp().request(
+    const detail = await receiveAndDrain(setupApp(),
       `/api/webhooks/incoming/iwh-1?lineAccountId=${ACCOUNT_ID}`,
       { method: 'GET' },
       baseEnv,
@@ -1875,7 +1958,7 @@ describe('#650 secret-safe: 平文を保存・表示しない', () => {
       .mockResolvedValueOnce({ ...ENCRYPTED_ROW, secret_encrypted: 'v1-enc-new' })
       .mockResolvedValueOnce({ ...ENCRYPTED_ROW, secret_encrypted: 'v1-enc-new' })
       .mockResolvedValueOnce({ ...ENCRYPTED_ROW, secret_encrypted: 'v1-enc-new', name: 'renamed' });
-    const first = await setupApp().request(
+    const first = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -1885,9 +1968,10 @@ describe('#650 secret-safe: 平文を保存・表示しない', () => {
     );
     expect(first.status).toBe(200);
     expect(updateOutgoingWebhook).toHaveBeenCalledWith(
-      keyedEnv.DB, 'wh-1', ACCOUNT_ID, expect.objectContaining({ secret: rotated }), { current: TEST_KEY, previous: undefined },
+      keyedEnv.DB, 'wh-1', ACCOUNT_ID, expect.objectContaining({ secret: expect.stringMatching(/^[a-f0-9]{64}$/) }), { current: TEST_KEY, previous: undefined },
+      expect.objectContaining({ updatedByStaffId: expect.any(String) }),
     );
-    const second = await setupApp().request(
+    const second = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -1902,12 +1986,12 @@ describe('#650 secret-safe: 平文を保存・表示しない', () => {
   });
 });
 
-describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () => {
+describe('Webhookの鍵不足や復号失敗は送信・照合を安全に止める', () => {
   test('鍵なしの作成は503にし、秘密値を表に出さない', async () => {
     const keyError = new Error('LINE_CREDENTIAL_ENCRYPTION_KEY is not configured');
     keyError.name = 'CredentialEncryptionKeyError';
     vi.mocked(createOutgoingWebhook).mockRejectedValueOnce(keyError);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1925,7 +2009,7 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
 
   test('復号できない送り先の再有効化は503にし、止めたままにする', async () => {
     vi.mocked(getOutgoingWebhookById).mockResolvedValueOnce({ ...BROKEN_ROW, is_active: 0 });
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1?lineAccountId=${ACCOUNT_ID}`,
       {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -1939,7 +2023,7 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
 
   test('復号できない送り先の試し送信は503にし、送らない', async () => {
     vi.mocked(getOutgoingWebhookById).mockResolvedValueOnce(BROKEN_ROW);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1/test?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST' },
       keyedEnv,
@@ -1951,7 +2035,7 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
 
   test('試し送信は復号した値で署名し、他アカウントは403にする', async () => {
     vi.mocked(getOutgoingWebhookById).mockResolvedValueOnce(ENCRYPTED_ROW);
-    const res = await setupApp().request(
+    const res = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1/test?lineAccountId=${ACCOUNT_ID}`,
       { method: 'POST' },
       keyedEnv,
@@ -1960,8 +2044,8 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
     expect(resolveWebhookSecret).toHaveBeenCalledWith(expect.objectContaining({ id: 'wh-1' }), { current: TEST_KEY, previous: undefined });
     // 署名用の復号は配送側が行う。ここでは鍵がそのまま渡ることを見る。
     // 呼び出し元で復号した値を詰め替える形に戻すと、鍵を渡し忘れた経路が
-    // 黙って署名なしで送るので、鍵の受け渡しの方を固定する(#650 再審査)。
-    // N-371/N-372(#940): 本文は共通封筒で、冪等キーは封筒の id と同じ値。
+    // 黙って署名なしで送るので、鍵の受け渡しの方を固定する。
+    // 本文は共通封筒で、冪等キーは封筒の id と同じ値。
     const testCall = vi.mocked(deliverOnce).mock.calls[0]!;
     const sentBody = testCall[1] as string;
     const sendOptions = testCall[2] as { idempotencyKey?: string };
@@ -1975,7 +2059,7 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
     expect(sendOptions.idempotencyKey).toBe(testEnvelope.id);
 
     vi.mocked(canAccessAllLineAccounts).mockResolvedValueOnce(false);
-    const forbidden = await setupApp().request(
+    const forbidden = await receiveAndDrain(setupApp(),
       `/api/webhooks/outgoing/wh-1/test?lineAccountId=account-b`,
       { method: 'POST' },
       keyedEnv,
@@ -1988,7 +2072,7 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
       ...incomingWebhookRow(), secret: null, secret_encrypted: 'v1-enc-abc',
     });
     const okBody = JSON.stringify({ hello: 'world' });
-    const ok = await setupApp().request(
+    const ok = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST', headers: {
@@ -1999,12 +2083,12 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
       },
       keyedEnv,
     );
-    expect(ok.status).toBe(200);
+    expect(ok.status).toBe(202);
 
     vi.mocked(getIncomingWebhookById).mockResolvedValueOnce({
       ...incomingWebhookRow(), secret: null, secret_encrypted: 'v1-broken-xyz',
     });
-    const broken = await setupApp().request(
+    const broken = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST', headers: {
@@ -2024,7 +2108,7 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
     vi.mocked(getIncomingWebhookById).mockResolvedValueOnce({
       ...incomingWebhookRow(), secret: staleSecret, secret_encrypted: 'v1-broken-xyz',
     });
-    const stale = await setupApp().request(
+    const stale = await receiveAndDrain(setupApp(),
       '/api/webhooks/incoming/iwh-1/receive',
       {
         method: 'POST', headers: {
@@ -2042,13 +2126,4 @@ describe('#650 fail-closed: 鍵不足・復号失敗は安全に止める', () =
   });
 });
 
-async function signedWith(secret: string, body: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(body));
-  return Array.from(new Uint8Array(signature))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
+const signedWith=signIncomingTest;

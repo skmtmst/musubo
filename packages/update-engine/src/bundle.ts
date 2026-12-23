@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { createGunzip } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import { extract as tarExtract } from 'tar-stream';
+import { assertBundleFilePath } from './bundle-path.js';
 
 export interface ParsedBundle {
   workerJs: Buffer;
@@ -23,12 +24,16 @@ export interface ParsedBundle {
   liffFiles: Map<string, Buffer>;
   /** filename → SQL content */
   migrations: Map<string, Buffer>;
+  /** Worker Vite client and public assets, separate from liff/ Pages output. */
+  workerAssetsFiles?: Map<string, Buffer>;
 }
 
 export interface BundleHashes {
   worker: string;
   admin: string;
   liff: string;
+  workerAssets?: string;
+  migrations?: string;
 }
 
 /**
@@ -59,6 +64,11 @@ export function parseBundleStream(input: Readable): Promise<ParsedBundle> {
     const fail = (err: Error): void => {
       if (settled) return;
       settled = true;
+      input.unpipe(gunzip);
+      gunzip.unpipe(extract);
+      input.destroy();
+      gunzip.destroy();
+      extract.destroy();
       reject(err);
     };
     const done = (): void => {
@@ -81,8 +91,12 @@ export function parseBundleStream(input: Readable): Promise<ParsedBundle> {
       stream.on('data', (chunk: Buffer) => chunks.push(chunk));
       stream.on('end', () => {
         const buf = Buffer.concat(chunks);
-        routeEntry(result, header.name, buf);
-        next();
+        try {
+          routeEntry(result, header.name, buf);
+          next();
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error('Invalid bundle file path'));
+        }
       });
       stream.on('error', (err) => fail(err));
     });
@@ -101,6 +115,7 @@ function routeEntry(result: ParsedBundle, name: string, buf: Buffer): void {
   // archive format itself), matching inject-version.ts's normalization step.
   // Strip a leading `./` if present so prefixes match cleanly.
   const cleaned = name.startsWith('./') ? name.slice(2) : name;
+  assertBundleFilePath(cleaned);
 
   if (cleaned === 'worker/index.js') {
     result.workerJs = buf;
@@ -122,6 +137,13 @@ function routeEntry(result: ParsedBundle, name: string, buf: Buffer): void {
     if (rest.length > 0 && !rest.endsWith('/')) {
       result.liffFiles.set(rest, buf);
     }
+    return;
+  }
+
+  if (cleaned.startsWith('worker-assets/')) {
+    result.workerAssetsFiles ??= new Map();
+    const path = cleaned.slice('worker-assets/'.length);
+    if (path && !path.endsWith('/')) result.workerAssetsFiles.set(path, buf);
     return;
   }
 
@@ -154,6 +176,8 @@ export function verifyBundleHashes(b: ParsedBundle): BundleHashes {
     worker: hashBuffer(b.workerJs),
     admin: hashContentMap(b.adminFiles),
     liff: hashContentMap(b.liffFiles),
+    migrations: hashContentMap(b.migrations),
+    ...(b.workerAssetsFiles ? {workerAssets: hashContentMap(b.workerAssetsFiles)} : {}),
   };
 }
 
@@ -168,7 +192,7 @@ function hashContentMap(map: Map<string, Buffer>): string {
   for (const key of keys) {
     hash.update(Buffer.from(key, 'utf8'));
     hash.update(NUL);
-    // map.get cannot return undefined here because `key` came from map.keys().
+    // map.get cannot return undefined here because `key` came from map.keys.
     hash.update(map.get(key) as Buffer);
     hash.update(NUL);
   }
@@ -237,11 +261,15 @@ export function verifyBundleIntegrity(
     admin_hash: string;
     liff_hash: string;
     worker_bundle_hash?: string;
+    worker_assets_hash?: string;
+    migrations_hash?: string;
   },
 ): void {
   if (!entry.worker_bundle_hash) {
     throw new BundleNotDeployableError(entry.version);
   }
+  if (!entry.migrations_hash || computed.migrations !== entry.migrations_hash) throw new Error('bundle migrations hash mismatch or missing hash');
+  if (computed.workerAssets !== entry.worker_assets_hash) throw new Error('bundle worker assets hash mismatch or missing hash');
   if (computed.worker !== entry.worker_bundle_hash) {
     throw new Error(
       `bundle worker hash mismatch (tampered? ${computed.worker} vs ${entry.worker_bundle_hash})`,

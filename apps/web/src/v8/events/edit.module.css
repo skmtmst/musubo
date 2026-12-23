@@ -1,0 +1,20 @@
+/* イベント予約 › クラスの編集（★V8 修正案 f4bLF の XFRyO）。値は変数だけ。 */
+
+.lifecycle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bm-16);
+}
+
+.note {
+  margin: var(--tpl-layout-zero);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bm-12);
+  line-height: var(--tpl-bm-18);
+}

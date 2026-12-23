@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { csvExportCell, csvExportLine } from './csv-export'
+import { csvExportCell, csvExportLine } from '@/v8/friends/list/csv-export'
 
 describe('簡易CSV書き出しの数式インジェクション対策(#496-4)', () => {
   it.each(['=cmd|/c calc', '+1+1', '-2+3', '@attacker'])(
@@ -10,7 +10,7 @@ describe('簡易CSV書き出しの数式インジェクション対策(#496-4)',
   )
 
   it('ふつうの名前はそのまま引用符で包むだけ', () => {
-    expect(csvExportCell('山田 太郎')).toBe('"山田 太郎"')
+    expect(csvExportCell('見本 141')).toBe('"見本 141"')
     expect(csvExportCell(null)).toBe('""')
   })
 

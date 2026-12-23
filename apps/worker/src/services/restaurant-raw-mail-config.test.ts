@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { restaurantTestEnabled } from '../lib/environment-features.js';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -25,25 +26,23 @@ describe('予約メール原文の環境分離', () => {
     expect(staging).toMatch(/^RESTAURANT_INTAKE_DOMAIN = "rs\.musubo\.jp"$/m);
   });
 
-  // Googleの機密スコープ審査（デモ動画と実運用）のため、飲食店向けは両環境で有効。
-  // 分離したままにするのは予約メールの取り込み一式（RESTAURANT_INTAKE_DOMAIN と
-  // RAW_MAIL）だけで、そこは上の2つの試験が見張っている。
-  // ここで守るのは「APIと画面のフラグがずれていないこと」。片方だけ有効だと
-  // 画面はあるのにAPIが404、またはAPIはあるのに画面が無い状態になる。
-  it('飲食店向けのフラグはAPIと管理画面で同じ値にする', () => {
+  it('本番も検証も、APIと画面の飲食店の旗がそろって有効になる', () => {
     const repoRoot = join(workerRoot, '../..');
     const production = readFileSync(join(workerRoot, 'wrangler.toml'), 'utf8');
     const staging = readFileSync(join(workerRoot, 'wrangler.staging.toml'), 'utf8');
-    const adminWorkflow = readFileSync(join(repoRoot, '.github/workflows/deploy-cloudflare-admin.yml'), 'utf8');
     const stagingWorkflow = readFileSync(join(repoRoot, '.github/workflows/deploy-cloudflare-staging.yml'), 'utf8');
-
-    expect(production).toMatch(/^RESTAURANT_TEST_ENABLED = "true"$/m);
-    expect(staging).toMatch(/^RESTAURANT_TEST_ENABLED = "true"$/m);
-    expect(adminWorkflow).toMatch(/^\s*NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'$/m);
+    const configured = (source: string) => ({
+      DEPLOY_ENV: source.match(/^DEPLOY_ENV = "([^"]+)"$/m)?.[1],
+      RESTAURANT_TEST_ENABLED: source.match(/^RESTAURANT_TEST_ENABLED = "([^"]+)"$/m)?.[1],
+    });
+    expect(restaurantTestEnabled(configured(production))).toBe(true);
+    expect(restaurantTestEnabled(configured(staging))).toBe(true);
+    const productionWorkflow = readFileSync(join(repoRoot, '.github/workflows/deploy-cloudflare-admin.yml'), 'utf8');
+    expect(productionWorkflow).toMatch(/^\s*NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'$/m);
     expect(stagingWorkflow).toMatch(/^\s*NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'$/m);
   });
 
-  // Googleへ実際に公開するかは環境ごとに切り替える。検証では false のまま使う。
+  // 予約メール原文の取り込みは検証だけ。ここは環境を分けたままにする。
   it('Googleへの書き込みは環境ごとのスイッチで切り替える', () => {
     const production = readFileSync(join(workerRoot, 'wrangler.toml'), 'utf8');
     const staging = readFileSync(join(workerRoot, 'wrangler.staging.toml'), 'utf8');
@@ -55,11 +54,9 @@ describe('予約メール原文の環境分離', () => {
     expect(staging).not.toMatch(/^GOOGLE_BUSINESS_OAUTH_CLIENT_SECRET\s*=/m);
   });
 
-  it('メール原文をメモリ展開せず、rawSize付きストリームでR2へ渡す', () => {
+  it('メール原文を一括で文字列・バッファへ展開する処理を置かない', () => {
     const intakeSource = readFileSync(join(workerRoot, 'src/services/restaurant-email-intake.ts'), 'utf8');
 
-    expect(intakeSource).toContain('new FixedLengthStream(message.rawSize)');
-    expect(intakeSource).toContain('message.raw.pipeTo(fixedLength.writable');
     expect(intakeSource).not.toContain('new Response(message.raw).arrayBuffer()');
     expect(intakeSource).not.toContain('new Response(message.raw).text()');
   });

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * ★V7 顧客の一覧表（ノード `F38Tqj`）の共通部品の強化。
+ * ★管理画面 顧客の一覧表（ノード `F38Tqj`）の共通部品の強化。
  * 既存の使い方を壊さないことが第一なので、互換の確認から始める。
  */
 import React from 'react'
@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   DataTable,
+  DateCell,
   SortTh,
   TableHeadRow,
   TableStateRow,
@@ -36,6 +37,14 @@ function renderTable(ui: React.ReactNode) {
 }
 
 describe('既存の使い方を壊さない', () => {
+  it('日時セルは日付の内容・読み上げ・共通セルの配置を保つ', () => {
+    renderTable(<Tr><DateCell align="right" title="2026年10月11日"><time dateTime="2026-10-11T12:34:00+09:00">10/11 12:34</time></DateCell></Tr>)
+    const time = screen.getByText('10/11 12:34')
+    expect(time.getAttribute('datetime')).toBe('2026-10-11T12:34:00+09:00')
+    expect(time.closest('td')?.getAttribute('data-align')).toBe('right')
+    expect(time.closest('td')?.getAttribute('title')).toBe('2026年10月11日')
+  })
+
   it('Th は今までどおり th・scope=col・左寄せ', () => {
     renderTable(
       <tr>
@@ -62,8 +71,8 @@ describe('既存の使い方を壊さない', () => {
     expect(screen.getByText('友だち').closest('tr')).not.toBeNull()
   })
 
-  it('一覧行の高さ58pxの既定は変えない', () => {
-    expect(dataTableCss).toContain('height: 58px;')
+  it('一覧行は現在のV8の共通の行高を使う', () => {
+    expect(dataTableCss).toMatch(/:root \.frame \.row\s*\{[^}]*height: var\(--polish-table-row\)/s)
   })
 
   it('Tr に何も渡さなければ aria-selected を付けない', () => {
@@ -76,20 +85,21 @@ describe('既存の使い方を壊さない', () => {
   })
 })
 
-describe('★V7の足し分', () => {
-  it('ゆったりした行は64px・見出し行は40px（CSSの指定）', () => {
-    expect(dataTableCss).toMatch(/\.rowComfortable\s*\{[^}]*height:\s*64px/s)
-    expect(tableCss).toMatch(/\.headComfortable\s*\{[^}]*height:\s*40px/s)
+describe('一覧の行と選択', () => {
+  it('行と見出しは現在のV8の共通の高さへそろえる', () => {
+    expect(dataTableCss).toMatch(/:root \.frame \.row\s*\{[^}]*min-height:\s*var\(--polish-table-row\)/s)
+    expect(tableCss).toMatch(/:root \.headRow \.cell\s*\{[^}]*height:\s*var\(--tpl-thead-h\)/s)
   })
 
-  it('選んだ行は aria-selected と薄い緑の地（色だけにしない）', () => {
-    expect(dataTableCss).toMatch(/\.rowSelected\s*\{[^}]*var\(--color-accent-soft\)/s)
-    renderTable(
+  it('行の選択と解除を読み上げへ伝える', () => {
+    const { rerender } = renderTable(
       <Tr selected>
         <Td>Masato.S</Td>
       </Tr>,
     )
     expect(screen.getByText('Masato.S').closest('tr')?.getAttribute('aria-selected')).toBe('true')
+    rerender(<DataTable><table><tbody><Tr><Td>Masato.S</Td></Tr></tbody></table></DataTable>)
+    expect(screen.getByText('Masato.S').closest('tr')?.getAttribute('aria-selected')).toBeNull()
   })
 
   it('指を乗せた行の地は押せる行だけ（CSSの指定）', () => {
@@ -158,15 +168,15 @@ describe('★V7の足し分', () => {
 
   it('読み込み中の行は待つ旨だけ', () => {
     renderTable(<TableStateRow colSpan={2} kind="loading" />)
-    expect(screen.getByText('読み込んでいます')).not.toBeNull()
+    expect(screen.getByLabelText('読み込んでいます').getAttribute('aria-busy')).toBe('true')
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('失敗の行はやり直すボタンを出す（渡したときだけ）', () => {
+  it('失敗の行は必ず読み直すボタンを出す', () => {
     let calls = 0
     const { rerender } = renderTable(<TableStateRow colSpan={2} kind="error" />)
-    expect(screen.getByText('表示できませんでした')).not.toBeNull()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText('読み込めませんでした')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'もう一度読み込む' })).not.toBeNull()
 
     rerender(
       <DataTable>
@@ -179,5 +189,85 @@ describe('★V7の足し分', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     expect(calls).toBe(1)
+  })
+})
+
+
+it('読むための履歴では操作の題を見せ、普通の表は読み上げだけを保つ', () => {
+  const view = renderTable(<thead><TableHeadRow><Th>操作</Th></TableHeadRow></thead>)
+  expect(screen.getByRole('columnheader', { name: '操作' }).querySelector('.sr-only')).toBeTruthy()
+  view.rerender(<DataTable><thead><TableHeadRow><Th showActionLabel>操作</Th></TableHeadRow></thead></DataTable>)
+  const heading = screen.getByRole('columnheader', { name: '操作' })
+  expect(heading.querySelector('.sr-only')).toBeNull()
+  expect(heading.getAttribute('scope')).toBe('col')
+})
+
+describe('中身の幅＋上限＋全列比較の横送り口（contentWidth）', () => {
+  it('contentWidth と scrollAllColumns を渡すと枠に中身幅・上限・比較列幅・横送りの印と変数を設定する', () => {
+    const { container } = render(
+      <DataTable
+        contentWidth={{
+          maxWidth: '720px',
+          leadMinWidth: '176px',
+          leadMaxWidth: '320px',
+          columnWidth: '96px',
+          scrollAllColumns: true,
+        }}
+      >
+        <thead>
+          <TableHeadRow>
+            <Th>メニュー</Th>
+            <Th align="center">担当A</Th>
+          </TableHeadRow>
+        </thead>
+        <tbody>
+          <Tr>
+            <Th scope="row" truncate>トリミング（小型犬）</Th>
+            <Td align="center" onClick={() => {}}>✓</Td>
+          </Tr>
+        </tbody>
+      </DataTable>,
+    )
+    const frame = container.querySelector('[data-shared-part="list-table"]') as HTMLElement
+    expect(frame.hasAttribute('data-content-width')).toBe(true)
+    expect(frame.hasAttribute('data-scroll-x')).toBe(true)
+    expect(frame.hasAttribute('data-compare-columns')).toBe(true)
+    expect(frame.style.getPropertyValue('--table-max-width')).toBe('720px')
+    expect(frame.style.getPropertyValue('--table-lead-min-width')).toBe('176px')
+    expect(frame.style.getPropertyValue('--table-lead-max-width')).toBe('320px')
+    expect(frame.style.getPropertyValue('--table-compare-column-width')).toBe('96px')
+    const cell = frame.querySelector('tbody td') as HTMLElement
+    expect(cell.hasAttribute('data-cell-interactive')).toBe(true)
+  })
+
+  it('scrollAllColumns を渡さない contentWidth では横送りの印を付けず、指定のない DataTable は従来どおり', () => {
+    const { container, rerender } = render(
+      <DataTable contentWidth={{ maxWidth: '640px' }}>
+        <tbody>
+          <Tr>
+            <Td>項目</Td>
+          </Tr>
+        </tbody>
+      </DataTable>,
+    )
+    const frame = container.querySelector('[data-shared-part="list-table"]') as HTMLElement
+    expect(frame.hasAttribute('data-content-width')).toBe(true)
+    expect(frame.hasAttribute('data-scroll-x')).toBe(false)
+    expect(frame.hasAttribute('data-compare-columns')).toBe(false)
+    expect(frame.style.getPropertyValue('--table-max-width')).toBe('640px')
+    expect((frame.querySelector('tbody td') as HTMLElement).hasAttribute('data-cell-interactive')).toBe(false)
+
+    rerender(
+      <DataTable>
+        <tbody>
+          <Tr>
+            <Td>項目</Td>
+          </Tr>
+        </tbody>
+      </DataTable>,
+    )
+    const defaultFrame = container.querySelector('[data-shared-part="list-table"]') as HTMLElement
+    expect(defaultFrame.hasAttribute('data-content-width')).toBe(false)
+    expect(defaultFrame.hasAttribute('data-scroll-x')).toBe(false)
   })
 })

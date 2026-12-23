@@ -1,10 +1,11 @@
+import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { nenMembers } from './nen-members.js';
 
 /*
- * Issue #1040（IDEA-22 写真審査）の実DB契約。
+ * （ 写真審査）の実DB契約。
  * 「撤回後に残る公開先・対応状況を追え」「採用1回に対し付与1回」を、
  * 実SQLに当てて確認する。fakeの準備関数では SQL そのものを検証できないため、
  * ここでは better-sqlite3 上の bootstrap スキーマへ投げる。
@@ -65,6 +66,7 @@ function insertPhoto(
     input.consentWithdrawnAt ?? null,
     input.reviewedByName ?? '審査した担当',
   );
+  seedCleanPhotoScans(testDb.raw);
 }
 
 function insertPublication(
@@ -121,7 +123,7 @@ function insertPlacement(
 }
 
 type TestEnv = {
-  Bindings: { DB: D1Database };
+  Bindings: { DB: D1Database; NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string };
   Variables: { staff: { id: string; name: string; role: string; readOnly: boolean } };
 };
 
@@ -130,7 +132,7 @@ function app(db: D1Database) {
   target.use('*', async (c, next) => {
     // owner は閲覧・操作どちらの権限確認も通る。
     c.set('staff', { id: 'env-owner', name: '管理者', role: 'owner', readOnly: false });
-    c.env = { DB: db };
+    c.env = { DB: db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);
@@ -153,6 +155,14 @@ describe('写真審査の掲載管理（実DB / Issue #1040 IDEA-22）', () => {
   });
 
   afterEach(() => testDb.raw.close());
+  it('returns 30-day counts and ranks by that period, preserving lifetime separately',async()=>{
+    insertPhoto(testDb,{id:'daily-photo'});insertPublication(testDb,{id:'daily-pub',photoId:'daily-photo'});
+    const day=new Date().toISOString().slice(0,10);
+    testDb.raw.prepare(`INSERT INTO nen_photo_publication_daily_views(publication_id,line_account_id,view_date,placement_label,view_count,updated_at) VALUES ('daily-pub','account-a',?,'',42,?)`).run(day,day);
+    const response=await target.request('/api/nen-members/photos/publications?accountId=account-a');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({data:{items:[{view_count_30_days:42}],summary:{topPhoto30Days:{id:'daily-pub',view_count_30_days:42}}}});
+  });
 
   it('公開中・同意撤回で整理待ち・外し済みを分けて返し、撤回後に残る掲載先を追える', async () => {
     insertPhoto(testDb, { id: 'photo-live', awardedPoints: 5 });

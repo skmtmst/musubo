@@ -1,0 +1,54 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.root { min-width: 0; width: 100%; }
+.plot { height: 180px; margin: 16px 12px 32px 52px; position: relative; }
+.grid { position: absolute; inset-inline: 0; border-top: 1px solid var(--color-hairline); }
+.grid > span { position: absolute; right: calc(100% + 6px); top: -8px; font-size: 12px; color: var(--color-ink-faint); white-space: nowrap; }
+.columns { display: flex; height: 100%; gap: 8px; position: relative; }
+.column { flex: 1 1 0; min-width: 0; height: 100%; position: relative; }
+.hit { position: relative; display: flex; align-items: end; justify-content: center; height: 100%; width: 100%; border: 0; background: transparent; padding: 0 2px; }
+.bar { width: 100%; border-radius: var(--radius-icon) var(--radius-icon) 0 0; }
+/* 30日などの細かい棒（15本以上）は間と内側の余白を詰める。8px の間のままだと棒が 1px の線になる（健康日記 ）。 */
+.columns[data-dense] { gap: 2px; }
+.columns[data-dense] .hit { padding: 0 1px; }
+.tooltip { display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); z-index: 2; background: var(--color-ink); color: var(--color-canvas); padding: 6px 8px; border-radius: var(--radius-mini); font-size: 12px; white-space: nowrap; }
+.hit:hover .tooltip, .hit:focus-visible .tooltip { display: block; }
+.axis { position: absolute; top: calc(100% + 8px); left: 0; right: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--color-ink-faint); }
+.funnel { --chart-funnel-label-w: 140px; --chart-funnel-track-min: 20px; display: grid; gap: 12px; }
+/* 段の行は枠の無い行。棒は LINE の緑、選んだ段は薄い緑の地と濃い緑の棒。 */
+.funnelRow { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; text-align: left; gap: 12px; width: 100%; min-width: 0; border: 0; background: transparent; border-radius: var(--radius-control); padding: 12px; color: var(--color-ink); font-size: 12px; }
+.funnelRow[aria-pressed='true'] { background: var(--color-accent-soft); }
+.funnelBar { background: var(--color-accent); }
+.funnelRow[aria-pressed='true'] .funnelBar { background: var(--color-accent-deep); }
+.label { width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.track { min-width: 0; background: var(--color-canvas-sunken); border-radius: var(--radius-chart-bar); height: 16px; overflow: hidden; }
+.track span { display: block; height: 100%; }
+.line { display: block; width: 100%; height: 200px; overflow: visible; }
+.line text { fill: var(--color-ink-faint); font-size: 12px; }
+.trend { width: 100%; min-width: 0; }
+.trend svg { display: block; overflow: visible; }
+.trend text { fill: var(--color-ink-faint); font-size: var(--text-micro); }
+
+}
+
+html:root .tooltip { background: var(--color-canvas); color: var(--color-ink); border: 1px solid var(--color-code-border); box-shadow: var(--shadow-float); padding: var(--space-8) var(--space-12); }
+
+/* まとめの小さい棒（運営 ）：棒100＋月の名前20。数は焦点・乗せた時にも読める。 */
+html:root .plot[data-presentation='summary'] { height: var(--tpl-chart-summary-plot-h); margin: 0 0 calc(var(--space-16) + var(--space-4)); }
+html:root .plot[data-presentation='summary'] .axis { top: calc(100% + var(--space-4)); }
+
+/* 軸だけ間引く。棒・読み上げ・焦点の吹き出しは全件残す。 */
+html:root .axis { left: 50%; right: auto; width: max-content; max-width: none; transform: translateX(-50%); overflow: visible; }
+html:root .axis[hidden] { display: none; }
+html:root .plot[data-presentation='standard'] .axis[data-axis-edge='first'],
+html:root .axis[data-axis-clamp='first'] { left: 0; transform: none; max-width: var(--chart-columns-width, none); overflow: hidden; text-overflow: ellipsis; }
+html:root .plot[data-presentation='standard'] .axis[data-axis-edge='last'],
+html:root .axis[data-axis-clamp='last'] { left: auto; right: 0; transform: none; max-width: var(--chart-columns-width, none); overflow: hidden; text-overflow: ellipsis; }
+
+/* 横棒（HorizontalBarChart・絵 ）。 */
+.hbar { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.hbarRow { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--color-ink); font-size: 12px; }
+.hbarLabel { flex: 0 0 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbarTrack { display: flex; flex: 1 1 0; min-width: 0; height: 10px; border-radius: var(--radius-mini); background: var(--color-canvas-sunken); overflow: hidden; }
+.hbarTrack > span { height: 100%; border-radius: var(--radius-mini); background: var(--color-accent-deep); }
+.hbarValue { flex: 0 0 90px; font-weight: 600; white-space: nowrap; }

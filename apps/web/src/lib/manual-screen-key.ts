@@ -1,11 +1,13 @@
+import { canonicalScreenPath } from './canonical-route'
+
 /**
- * 画面ID（V6 の採番、例: 受信箱は「2-1」）とルートの対応。
+ * 画面ID（管理画面 の採番、例: 受信箱は「2-1」）とルートの対応。
  *
  * 運営が `/settings/manual-links` の正本表へこの ID でURLを登録すると、
  * その画面のトップバーに「マニュアル」リンクが出る仕組み。
  * 対応が無い画面ではリンク自体が出ない。
  *
- * ID は設計（design-structure.json の画面名に埋まる `V6 x-y`）と同じもの。
+ * ID は設計（design-structure.json の画面名に埋まる `管理画面 x-y`）と同じもの。
  * 画面が増えたらここへ足す。正本表側に無い ID は「まだ決めていません」
  * として一覧に出るだけで、画面へは何も出ない。
  */
@@ -90,7 +92,6 @@ const ROUTE_TO_SCREEN: ReadonlyArray<readonly [string, string]> = [
   ['/hq', '36-7'],
   ['/hq/members', '36-5'],
   ['/hq/billing', '36-2'],
-  ['/ops/knowledge', '37-11'],
 ]
 
 // 長いほうから当てる。`/friends/detail` が `/friends` に負けないように。
@@ -103,7 +104,7 @@ const ROUTE_TO_SCREEN_SORTED = [...ROUTE_TO_SCREEN].sort((a, b) => b[0].length -
 export function manualScreenKeyForPath(pathname: string): string | null {
   // ダッシュボードは '/' そのもの。下のループは1文字より短くならないので先に見る。
   if (pathname === '/') return '1-1'
-  let path = pathname
+  let path = canonicalScreenPath(pathname)
   while (path.length > 1) {
     for (const [route, screenId] of ROUTE_TO_SCREEN_SORTED) {
       if (path === route || path.startsWith(`${route}/`)) return screenId

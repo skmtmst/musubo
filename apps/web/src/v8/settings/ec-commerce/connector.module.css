@@ -1,0 +1,158 @@
+/*
+ * ★V8 EC連携 つなぎ先。数字は書かない（globals.css の [data-theme="v8"] の --tpl-rest3-ec-*）。
+ * 上の段は「つなぎ先の情報」と右の「取り込みのようす」。狭い板では縦に積む。
+ */
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rest3-ec-gap);
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--tpl-rest3-ec-side-w);
+  align-items: start;
+  gap: var(--tpl-rest3-ec-col-gap);
+}
+
+@container (max-width: 760px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-rest3-ec-title);
+  font-weight: 600;
+  line-height: var(--tpl-rest3-ec-title-lh);
+}
+
+.keyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-rest3-ec-row-gap);
+  min-width: 0;
+  min-height: var(--tpl-rest3-ec-key-h);
+  padding: var(--tpl-rest3-ec-key-pad);
+  border-radius: var(--tpl-rest3-ec-band-radius);
+  outline: 1px solid var(--color-control-border, var(--color-hairline));
+  outline-offset: -1px;
+}
+
+.keyMask {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-rest3-ec-small);
+  line-height: var(--tpl-rest3-ec-label-lh);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.note,
+.desc {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-rest3-ec-xs);
+  line-height: var(--tpl-rest3-ec-note-lh);
+}
+
+.desc {
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rest3-ec-small);
+  line-height: var(--tpl-rest3-ec-desc-lh);
+}
+
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-rest3-ec-row-gap);
+  min-width: 0;
+  margin-top: var(--tpl-rest3-ec-wide-extra);
+}
+
+.statusText {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rest3-ec-body);
+  line-height: var(--tpl-rest3-ec-body-lh);
+}
+
+.band {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rest3-ec-band-gap);
+  min-height: var(--tpl-rest3-ec-band-h);
+  margin-top: var(--tpl-rest3-ec-wide-extra);
+  padding: var(--tpl-rest3-ec-band-pad);
+  border-radius: var(--tpl-rest3-ec-band-radius);
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rest3-ec-body);
+  line-height: var(--tpl-rest3-ec-body-lh);
+}
+
+.bandTitle {
+  flex-shrink: 0;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.bandText {
+  min-width: 0;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-rest3-ec-check-gap-y) var(--tpl-rest3-ec-check-gap);
+}
+
+.rules {
+  display: flex;
+  flex-direction: column;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  min-height: var(--tpl-rest3-ec-rule-h);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-rest3-ec-row-gap);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-rest3-ec-link-gap);
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rest3-ec-small);
+  line-height: var(--tpl-rest3-ec-label-lh);
+}
+
+.saveBox {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rest3-ec-row-gap);
+  margin-left: auto;
+}
+
+.readValue {
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rest3-ec-body);
+  line-height: var(--tpl-rest3-ec-body-lh);
+}

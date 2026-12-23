@@ -24,7 +24,6 @@ import {
   columnsOf,
   describeMarker,
   judge,
-  attributeMarkers,
   markersOf,
   schemaFromSqliteMaster,
   type Marker,
@@ -78,7 +77,7 @@ interface Target {
   config: string;
 }
 
-/** wrangler 設定から database_name を読む。名前を二重に持つと片方だけ直したときに事故る。 */
+/** wrangler 設定から database_name を読む。名前を二重に持つと片方だけ変更したときに設定と名前がずれる。 */
 export function databaseNameOf(configText: string): string {
   const match = /\[\[d1_databases\]\][\s\S]*?database_name\s*=\s*"([^"]+)"/.exec(configText);
   if (!match) throw new Error('wrangler 設定から database_name を読めませんでした');
@@ -146,16 +145,14 @@ function inspect(target: Target): Row[] {
   } catch {
     // _migrations がまだ無い。seed がその状態を想定している。
   }
-  // 目印の持ち主を先に決めてから判定する。索引を貼り直すだけのファイルが
-  // 「古いほうが作った索引が在る」せいで partial に化けるのを防ぐ。
-  const attributed = attributeMarkers(
-    migrationFiles().map((file) => ({
-      file,
-      markers: markersOf(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'), final),
-    })),
-  );
-  return attributed.map(({ file, markers }) => {
-    const verdict = judge(markers, live);
+  return migrationFiles().map((file) => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+    // CHECK 制約だけを直す再建は列・索引だけでは判定できない。
+    // D1 がファイル単位で原子的に適用し、その後 _migrations に記録する。
+    const ledgerOnly = /^-- migration-state: ledger-only\s*$/m.test(sql);
+    const verdict = ledgerOnly
+      ? { state: recorded.has(file) ? 'applied' : 'missing', missing: [] as Marker[] }
+      : judge(markersOf(sql, final), live);
     return {
       file,
       state: verdict.state,

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
-import type { AuthenticatedStaff } from '../middleware/auth.js';
+import type { Env } from '../worker-env.js';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 
 const db = vi.hoisted(() => ({
   archiveFriendAddRule: vi.fn(),
@@ -173,7 +173,7 @@ describe('friend add rules API', () => {
     db.recordFriendAddRuleTest.mockClear();
     expect((await denied.request('/api/friend-add-rules/test', request, makeEnv())).status).toBe(403);
     expect(db.recordFriendAddRuleTest).not.toHaveBeenCalled();
-    expect((await allowed.request('/api/friend-add-rules/rule-1/publish?account_id=account-1', {
+    expect((await denied.request('/api/friend-add-rules/rule-1/publish?account_id=account-1', {
       method: 'POST', headers: { 'Idempotency-Key': 'friend-rule-publish-0001' },
     }, makeEnv())).status).toBe(403);
   });
@@ -325,10 +325,8 @@ describe('friend add rules API', () => {
   });
 
   /*
-   * R262(監査・2026-09-27): テストは参照先の整合だけで「選ばれる」と断定しない。
-   * 経路未選択・期限切れは設定の欠陥として止め、曜日・時間帯・経路の不一致は
-   * 理由つきで「選ばれない」と返す。曜日を待たずに公開できるよう、
-   * 時間の不一致だけではテスト失敗には記録しない。
+   * 経路未選択・期限切れは設定の欠陥として拒む。曜日・時間帯・経路の不一致は理由付きで非選択と返す。
+   * 公開のために曜日を待たせないよう、時間の不一致だけではテスト失敗にしない。
    */
   test('R262: 流入リンク未選択・期限切れはテストで止まる', async () => {
     db.getFriendAddRule.mockResolvedValueOnce({
@@ -396,5 +394,81 @@ describe('friend add rules API', () => {
     expect(db.publishFriendAddRule).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       idempotencyKey: 'friend-rule-publish-0001',
     }));
+  });
+
+  describe('M007/M008 存在しない設定の削除・公開', () => {
+    test('M007: 存在しない設定の削除は404（受け皿の409と混ぜない）', async () => {
+      db.getFriendAddRule.mockResolvedValue(null);
+      const response = await app.request('/api/friend-add-rules/gone?account_id=account-1', {
+        method: 'DELETE',
+      }, makeEnv());
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({
+        success: false, error: '見つかりません（一覧を読み直してください）',
+      });
+      expect(db.archiveFriendAddRule).not.toHaveBeenCalled();
+    });
+
+    test('M007: 共通あいさつ（受け皿）の削除は409のまま', async () => {
+      db.getFriendAddRule.mockResolvedValue({ ...rule, is_unknown_route_fallback: 1 });
+      const response = await app.request('/api/friend-add-rules/rule-1?account_id=account-1', {
+        method: 'DELETE',
+      }, makeEnv());
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        success: false, error: '経路が分からなかった人の設定は削除できません',
+      });
+      expect(db.archiveFriendAddRule).not.toHaveBeenCalled();
+    });
+
+    test('M007: ある設定の削除は成功する', async () => {
+      db.archiveFriendAddRule.mockResolvedValue(undefined);
+      const response = await app.request('/api/friend-add-rules/rule-1?account_id=account-1', {
+        method: 'DELETE',
+      }, makeEnv());
+      expect(response.status).toBe(200);
+      expect(db.archiveFriendAddRule).toHaveBeenCalledWith(expect.anything(), { lineAccountId: 'account-1', ruleId: 'rule-1' });
+    });
+
+    test('確認した版と状態を条件付き保管に渡す', async () => {
+      db.archiveFriendAddRule.mockResolvedValue(undefined);
+      const response = await app.request('/api/friend-add-rules/rule-1?account_id=account-1&expected_version=1&expected_status=draft', { method: 'DELETE' }, makeEnv());
+      expect(response.status).toBe(200);
+      expect(db.archiveFriendAddRule).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ expectedVersion: 1, expectedStatus: 'draft' }));
+    });
+    test('保管の版が食い違う時は409にする', async () => {
+      db.archiveFriendAddRule.mockRejectedValue(new Error('FRIEND_ADD_RULE_VERSION_CONFLICT'));
+      const response = await app.request('/api/friend-add-rules/rule-1?account_id=account-1&expected_version=1&expected_status=draft', { method: 'DELETE' }, makeEnv());
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ success: false, code: 'VERSION_CONFLICT' });
+    });
+    test('版だけの不完全な指定は保管しない', async () => {
+      const response = await app.request('/api/friend-add-rules/rule-1?account_id=account-1&expected_version=1', { method: 'DELETE' }, makeEnv());
+      expect(response.status).toBe(400);
+      expect(db.archiveFriendAddRule).not.toHaveBeenCalled();
+    });
+
+    test('M008: 存在しない設定の公開は404（500にしない）', async () => {
+      db.getFriendAddRule.mockResolvedValue(null);
+      db.publishFriendAddRule.mockRejectedValue(new Error('FRIEND_ADD_RULE_DRAFT_NOT_FOUND'));
+      const response = await app.request('/api/friend-add-rules/gone/publish?account_id=account-1', {
+        method: 'POST', headers: { 'Idempotency-Key': 'friend-rule-publish-0002' },
+      }, makeEnv());
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({
+        success: false, error: '見つかりません（一覧を読み直してください）',
+      });
+    });
+
+    test('M008: 下書きの無い既存設定の公開は409', async () => {
+      db.publishFriendAddRule.mockRejectedValue(new Error('FRIEND_ADD_RULE_DRAFT_NOT_FOUND'));
+      const response = await app.request('/api/friend-add-rules/rule-1/publish?account_id=account-1', {
+        method: 'POST', headers: { 'Idempotency-Key': 'friend-rule-publish-0003' },
+      }, makeEnv());
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        success: false, error: '公開できる下書きがありません。最新の状態を読み直してください',
+      });
+    });
   });
 });

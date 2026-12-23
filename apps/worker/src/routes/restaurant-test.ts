@@ -1,1494 +1,544 @@
+import { getRestaurantReservationForm,putRestaurantReservationForm } from './restaurant-reservation-form.js';
+import { restaurantTableAutomationResponse } from './restaurant-table-automation.js';
+import { stopRestaurantTable } from './restaurant-table-stop.js';
+import { registerRestaurantSetupProgressRoutes } from './restaurant-setup-progress.js';
+import { getRestaurantFollowupEngines,initializeRestaurantFollowupEngines,saveRestaurantFollowupEngine,testRestaurantFollowupEngineHandler,startRestaurantFollowupEngineHandler } from './restaurant-followup-engine.js';
+import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
+import { validateClosure, publicClosure, closurePreview, restaurantClosureSnapshotQuery, type ClosureRow } from '../services/restaurant-closures.js';
+
+import { readCloseNotificationSettings, saveCloseNotificationSettings } from '../services/restaurant-close-settings.js';
+import { restaurantResponsibleMembers } from '../services/restaurant-inventory-rules.js';
+import { StampError } from '../services/visit-stamps.js';
+import { updateRestaurantFollowupBinding } from './restaurant-followup-binding.js';
+import { putRestaurantFollowupSetup, putRestaurantFollowupRow, get__api_restaurant_test_followups_storeId_15 } from './restaurant-followup-row.js';
 import { Hono } from 'hono';
-import type { Context } from 'hono';
-import {
-  CredentialEncryptionKeyError,
-  createLineAccount,
-  deleteUncommittedLineAccount,
-  getLineAccounts,
-  type LineAccount,
-} from '@line-crm/db';
-import type { Env } from '../index.js';
-import { adminSessionTokenHashFromRequest } from '../middleware/auth.js';
-import { requireRole } from '../middleware/role-guard.js';
-import {
-  canAccessLineAccount,
-  getVisibleLineAccountScope,
-} from '../services/account-access.js';
+
+import type { Env } from '../worker-env.js';
+
+import { requireRole, requirePermission } from '../middleware/role-guard.js';
+import { BOOKING_SETTINGS_KEY } from '@line-crm/shared';
+import { sanitizeClosurePreview } from './restaurant-privacy.js';
+
 import { dbFor } from '../services/db-router.js';
-import {
-  issueRestaurantIntakeAddress,
-  listRestaurantIntakeAddresses,
-  RestaurantIntakeConfigurationError,
-} from '../services/restaurant-email-intake.js';
-import { fetchWebhookEndpointState } from '../services/line-webhook-state.js';
-import {
-  issueLineAccessToken,
-  LineTokenIssueError,
-  type LineTokenIssueFailure,
-} from '../services/token-refresh.js';
-import { fetchBotProfile } from '../lib/bot-profile.js';
-import { restaurantTestEnabled } from '../lib/environment-features.js';
-import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import {
-  chooseRestaurantTable,
-  isRestaurantReservationSource,
-  validateInboundReservation,
-} from '../services/restaurant-test.js';
+import { paymentSettingResponse } from './booking-payment-settings.js';
+
+import { use__api_restaurant_test__1, onError_route_2, use___3, use__api_restaurant_test__4, get__api_restaurant_test_assignment_settings_5, put__api_restaurant_test_assignment_settings_6, get__api_restaurant_test_stores_7, get__api_restaurant_test_store_context_8, get__api_restaurant_test_terms_agreement_9, post__api_restaurant_test_terms_agreement_10, post__api_restaurant_test_stores_id_select_11, post__api_restaurant_test_stores_selection_clear_12, get__api_restaurant_test_snapshot_13, post__api_restaurant_test_stores_connect_14, post__api_restaurant_test_stores_15, patch__api_restaurant_test_stores_id_16, get__api_restaurant_test_intake_addresses_17, post__api_restaurant_test_intake_addresses_18, get__api_restaurant_test_channels_19, get__api_restaurant_test_inbound_emails_20, post__api_restaurant_test_media_verifications_id_start_21 } from './restaurant-test-organization-handlers.js';
+import { organizationFor, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo } from './restaurant-test-definition.js';
+import { post__api_restaurant_test_inbound_emails_id_manual_import_1, patch__api_restaurant_test_approvals_id_2, post__api_restaurant_test_reservations_manual_3, post__api_restaurant_test_reservations_walk_in_4, patch__api_restaurant_test_reservations_id_5, post__api_restaurant_test_seat_waitlist_6, get__api_restaurant_test_seat_waitlist_7, delete__api_restaurant_test_seat_waitlist_id_8, post__api_restaurant_test_seat_waitlist_id_convert_9, post__api_restaurant_test_reservations_id_attendance_10, post__api_restaurant_test_reservations_id_visit_11, delete__api_restaurant_test_reservations_id_visit_12, post__api_restaurant_test_inbound_reservations_13 } from './restaurant-test-reservation-intake-handlers.js';
+import { acquireLock, releaseLock, insertSeatWaitlistEntry } from './restaurant-test-definition.js';
+import { put__api_restaurant_test_tables_layout_1, post__api_restaurant_test_tables_2, post__api_restaurant_test_memberships_3, patch__api_restaurant_test_tables_id_4, delete__api_restaurant_test_tables_id, patch__api_restaurant_test_memberships_id_5, put__api_restaurant_test_inventory_allocation_6, put__api_restaurant_test_inventory_id_7, get__api_restaurant_test_opening_hours_8, put__api_restaurant_test_opening_hours_9, post__api_restaurant_test_menu_10, get__api_restaurant_test_menus_11, delete__api_restaurant_test_menus_id_12, post__api_restaurant_test_gbp_posts_13, put__api_restaurant_test_gbp_reviews_id_draft_14, put__api_restaurant_test_followups_storeId_steps_stepId_messages_16, delete__api_restaurant_test_followups_storeId_bindings_stepId_17, post__api_restaurant_test_followups_storeId_request_start_18, post__api_restaurant_test_followups_storeId_stop_19, get__api_restaurant_test_reservations_id_confirmations_20, get__api_restaurant_test_followups_storeId_review_history_21, put__api_restaurant_test_line_flows_id_22, post__api_restaurant_test_reservations_holds_23, get__api_restaurant_test_reservations_day_24, get__api_restaurant_test_customers_history_25, get__api_restaurant_test_customers_search_26, get__api_restaurant_test_inventory_day_27, get__api_restaurant_test_service_period_boundary, put__api_restaurant_test_service_period_boundary } from './restaurant-test-store-resources-handlers.js';
+import { updateRestaurantMenu } from './restaurant-test-definition.js';
+import { post__api_restaurant_test_inventory_generate_1, get__api_restaurant_test_login_members_2, put__api_restaurant_test_memberships_id_login_3, get__api_restaurant_test_inventory_rules_4, put__api_restaurant_test_inventory_rules_5, get__api_restaurant_test_channel_close_tasks_6, post__api_restaurant_test_channel_close_tasks_id_opened_7, post__api_restaurant_test_channel_close_tasks_id_done_8, get__api_restaurant_test_media_9, post__api_restaurant_test_media_10, get__api_restaurant_test_media_links_11, put__api_restaurant_test_media_email_import_code_12b, put__api_restaurant_test_media_links_code_12, post__api_restaurant_test_reservation_link_13, get__api_restaurant_test_closures_14, delete__api_restaurant_test_closures_id_15, get__api_restaurant_test_availability_16, get__api_restaurant_test_closures_id_contact_status_17, get__api_restaurant_test_board_18, post__api_restaurant_test_floors_19, get__api_restaurant_test_floors_20, put__api_restaurant_test_floors_order, put__api_restaurant_test_floors_id_21, delete__api_restaurant_test_floors_id, get__api_restaurant_test_rotation_22, get__api_restaurant_test_reservations_id_23, get__api_restaurant_test_store_groups_24, post__api_restaurant_test_store_groups_25, patch__api_restaurant_test_store_groups_id_members_storeId_26, put__api_restaurant_test_stores_id_referral_location_27 } from './restaurant-test-inventory-handlers.js';
 
 /**
  * 飲食店向け（テスト）の専用API。
  *
- * `/api/restaurant-test` 以外の既存機能には依存せず、外部サービスへの
- * fetch/send は意図的に実装しない。媒体連携は管理者が投入した受信データを
- * 検証する一方向だけである。
+ * 媒体連携は管理者が投入した受信データを検証する一方向である。
+ * 手動予約の確認通知は、明示的に選んだときだけ既存のHarness経路で送る。
  */
 export const restaurantTest = new Hono<Env>();
+export { insertSeatWaitlistEntry } from './restaurant-test-definition.js';
 
-const RESTAURANT_TERMS_DOCUMENT_KEY = 'musubo-terms';
-const RESTAURANT_TERMS_DOCUMENT_VERSION = 'v0.1-draft';
+restaurantTest.use('/api/restaurant-test/*', use__api_restaurant_test__1);
 
-type OrganizationRow = {
-  id: string;
-  account_id: string;
-  tenant_id: string | null;
-  tenant_name: string | null;
-  name: string;
-  status: string;
-};
-type OrganizationContext = OrganizationRow & { scopedStoreId: string | null };
-type RestaurantStoreRow = {
-  id: string;
-  organization_id: string;
-  name: string;
-  code: string;
-  area: string | null;
-  capacity: number;
-  timezone: string;
-  status: 'active' | 'paused' | 'archived';
-  line_status: 'connected' | 'warning' | 'error' | 'unconfigured';
-  google_status: string;
-  line_account_id: string | null;
-  line_account_name: string | null;
-  friend_count?: number | null;
-  created_at: string;
-  updated_at: string;
-};
+restaurantTest.onError(onError_route_2);
 
-type SelectedRestaurantStore = {
-  id: string;
-  organization_id: string;
-  name: string;
-};
+restaurantTest.use('*',use___3);
 
-async function organizationByTenantId(
-  c: Context<Env>,
-  id: string,
-): Promise<OrganizationContext | null> {
-  const organization = await dbFor(c.env).prepare(`SELECT
-      o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status
-    FROM rt_organizations o
-    LEFT JOIN tenants t ON t.id = o.tenant_id
-    WHERE o.tenant_id = ?
-    LIMIT 1`).bind(id).first<OrganizationRow>();
-  return organization ? { ...organization, scopedStoreId: null } : null;
-}
+restaurantTest.use('/api/restaurant-test/*', use__api_restaurant_test__4);
 
-function accountId(c: Context<Env>): string | null {
-  return c.req.query('account_id') || null;
-}
+/** 統括全体の店舗一覧なので、セッションの店舗絞込を適用しない。 */
+restaurantTest.get('/api/restaurant-test/assignment-settings', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_assignment_settings_5);
 
-function tenantId(c: Context<Env>): string | null {
-  return c.req.query('tenant_id') || null;
-}
+restaurantTest.put('/api/restaurant-test/assignment-settings', requireRole('owner', 'admin', 'staff'), requirePermission(BOOKING_SETTINGS_KEY), inputJsonBoundary(), put__api_restaurant_test_assignment_settings_6);
 
-function hasOrganizationSelector(c: Context<Env>): boolean {
-  return Boolean(accountId(c) || tenantId(c));
-}
+restaurantTest.get('/api/restaurant-test/table-auto-assignment-settings', requireRole('owner', 'admin', 'staff'), restaurantTableAutomationResponse);
+restaurantTest.put('/api/restaurant-test/table-auto-assignment-settings', requireRole('owner', 'admin', 'staff'), requirePermission(BOOKING_SETTINGS_KEY), inputJsonBoundary(), restaurantTableAutomationResponse);
 
-function authenticatedTenantId(c: Context<Env>): string {
-  return c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
-}
+registerRestaurantSetupProgressRoutes(restaurantTest);
 
-restaurantTest.use('/api/restaurant-test/*', async (c, next) => {
-  if (!restaurantTestEnabled(c.env)) {
-    return c.json({ success: false, error: 'Not found' }, 404);
-  }
+restaurantTest.get('/api/restaurant-test/stores', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_stores_7);
 
-  const requestedTenant = tenantId(c);
-  const staffTenant = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
-  if (requestedTenant && requestedTenant !== staffTenant) {
-    return c.json({ success: false, error: 'この統括を操作する権限がありません' }, 403);
-  }
+/** 固定の店舗表示は読み取り専用のコンテキストを使う。 */
+restaurantTest.get('/api/restaurant-test/store-context', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_store_context_8);
 
-  // The existing account_id visibility check intentionally remains unchanged.
-  const selectedAccount = accountId(c);
-  if (!selectedAccount) return next();
-  const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
-  if (!scope.ids.includes(selectedAccount)) {
-    return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
-  }
-  return next();
-});
+/** 組織の最新同意だけを取得し、関係しない資格情報を選択しない。 */
+restaurantTest.get('/api/restaurant-test/terms-agreement', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_terms_agreement_9);
 
-/**
- * One authenticated operator belongs to one restaurant organization in phase
- * A. Multi-organization membership is intentionally deferred until its access
- * model is defined.
- */
-async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext | null> {
-  const requestedTenant = tenantId(c);
-  if (requestedTenant) {
-    return organizationByTenantId(c, requestedTenant);
-  }
+/** 同じ組織・版の同意を冪等に記録し、IP などの個人情報を残さない。 */
+restaurantTest.post('/api/restaurant-test/terms-agreement', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_restaurant_test_terms_agreement_10);
 
-  const id = accountId(c);
-  if (!id) return null;
-  const organization = await dbFor(c.env).prepare(
-    `SELECT o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status
-     FROM rt_organizations o
-     LEFT JOIN tenants t ON t.id = o.tenant_id
-     WHERE o.account_id = ? LIMIT 1`,
-  ).bind(id).first<OrganizationRow>();
-  if (organization) return { ...organization, scopedStoreId: null };
+/** 同じ組織の店舗だけを、既存の不透明な管理セッションへ保存する。 */
+restaurantTest.post('/api/restaurant-test/stores/:id/select', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_stores_id_select_11);
 
-  const storeOrganization = await dbFor(c.env).prepare(`SELECT
-      o.id, o.account_id, o.tenant_id, t.name AS tenant_name,
-      o.name, o.status, s.id AS scoped_store_id
-    FROM rt_stores s
-    JOIN rt_organizations o ON o.id = s.organization_id
-    LEFT JOIN tenants t ON t.id = o.tenant_id
-    WHERE s.line_account_id = ?
-    LIMIT 1`).bind(id).first<OrganizationRow & { scoped_store_id: string }>();
-  return storeOrganization
-    ? { ...storeOrganization, scopedStoreId: storeOrganization.scoped_store_id }
-    : null;
-}
+/** 店舗の絞込を解除し、組織全体の統括画面へ戻す。 */
+restaurantTest.post('/api/restaurant-test/stores/selection/clear', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_stores_selection_clear_12);
 
-/**
- * Create only the real organization required by a write operation. The
- * tenant-scoped unique index and the legacy account_id unique index make this
- * safe when two requests arrive together; the SELECT after INSERT returns the
- * winning row in either case.
- */
-async function ensureOrganizationForAuthenticatedTenant(
-  c: Context<Env>,
-): Promise<OrganizationContext | null> {
-  const staffTenantId = authenticatedTenantId(c);
-  const existing = await organizationByTenantId(c, staffTenantId);
-  if (existing) return existing;
+restaurantTest.get('/api/restaurant-test/snapshot', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_snapshot_13);
 
-  const tenant = await dbFor(c.env).prepare(
-    'SELECT name FROM tenants WHERE id = ? LIMIT 1',
-  ).bind(staffTenantId).first<{ name: string }>();
-  if (!tenant) return null;
-
-  await dbFor(c.env).prepare(`INSERT OR IGNORE INTO rt_organizations
-    (id, account_id, tenant_id, name, status)
-    VALUES (?, ?, ?, ?, 'active')`).bind(
-      crypto.randomUUID(),
-      staffTenantId,
-      staffTenantId,
-      tenant.name,
-    ).run();
-  return organizationByTenantId(c, staffTenantId);
-}
-
-async function selectedRestaurantStore(
-  c: Context<Env>,
-  organizationId: string,
-): Promise<SelectedRestaurantStore | null> {
-  const tokenHash = await adminSessionTokenHashFromRequest(c);
-  if (!tokenHash) return null;
-  return dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name
-    FROM admin_sessions session
-    JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
-    WHERE session.token_hash = ?
-      AND session.expires_at > ?
-      AND s.organization_id = ?
-    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId)
-    .first<SelectedRestaurantStore>();
-}
-
-async function organizationFor(
-  c: Context<Env>,
-  options: { ignoreSession?: boolean } = {},
-): Promise<OrganizationContext | null> {
-  const organization = await baseOrganizationFor(c);
-  if (!organization || options.ignoreSession) return organization;
-  const selected = await selectedRestaurantStore(c, organization.id);
-  return selected ? { ...organization, scopedStoreId: selected.id } : organization;
-}
-
-async function storeBelongsTo(c: Context<Env>, organizationId: string, storeId: string): Promise<boolean> {
-  const selected = await selectedRestaurantStore(c, organizationId);
-  if (selected && selected.id !== storeId) return false;
-  const row = await dbFor(c.env, storeId).prepare(
-    'SELECT 1 AS ok FROM rt_stores WHERE id = ? AND organization_id = ? LIMIT 1',
-  ).bind(storeId, organizationId).first<{ ok: number }>();
-  return Boolean(row?.ok);
-}
-
-function requiredAccount(c: Context<Env>) {
-  return c.json({ success: false, error: 'account_id が必要です' }, 400);
-}
-
-function publicOrganization(organization: OrganizationContext): OrganizationRow {
-  return {
-    id: organization.id,
-    account_id: organization.account_id,
-    tenant_id: organization.tenant_id,
-    tenant_name: organization.tenant_name,
-    name: organization.name,
-    status: organization.status,
-  };
-}
-
-function expectedWebhookUrl(c: Context<Env>): string {
-  const base = (
-    c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin
-  ).replace(/\/$/, '');
-  return `${base}/webhook`;
-}
-
-async function deriveStoreLineStatuses(
-  c: Context<Env>,
-  stores: RestaurantStoreRow[],
-): Promise<RestaurantStoreRow[]> {
-  let accounts: LineAccount[] = [];
-  try {
-    accounts = await getLineAccounts(dbFor(c.env));
-  } catch {
-    // A credential/key failure is visible as an error status. Credential values
-    // and underlying crypto errors must not be copied into this response or logs.
-  }
-  const byId = new Map(accounts.map((item) => [item.id, item]));
-  const webhookUrl = expectedWebhookUrl(c);
-  return Promise.all(stores.map(async (store) => {
-    if (!store.line_account_id) {
-      return { ...store, line_status: 'unconfigured' as const };
-    }
-    const account = byId.get(store.line_account_id);
-    if (!account?.channel_access_token) {
-      return { ...store, line_status: 'error' as const };
-    }
-    const webhook = await fetchWebhookEndpointState(account.channel_access_token, webhookUrl);
-    const lineStatus: RestaurantStoreRow['line_status'] = webhook.status === 'matched'
-      ? 'connected'
-      : webhook.status === 'unknown'
-        ? 'error'
-        : 'warning';
-    return { ...store, line_status: lineStatus };
-  }));
-}
-
-function isValidTimezone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat('ja-JP', { timeZone: value }).format();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function uniqueStoreConflict(error: unknown): 'line_account' | 'code' | null {
-  const message = error instanceof Error ? error.message : String(error);
-  if (!/UNIQUE constraint failed/i.test(message)) return null;
-  if (/rt_stores\.line_account_id/i.test(message)) return 'line_account';
-  if (/rt_stores\.organization_id.*rt_stores\.code|rt_stores\.code/i.test(message)) return 'code';
-  return null;
-}
-
-async function validateStoreLineAccount(
-  c: Context<Env>,
-  lineAccountId: string,
-): Promise<boolean> {
-  const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
-  return canAccessLineAccount(scope.accounts, c.get('staff'), lineAccountId);
-}
-
-async function updateSelectedRestaurantStore(
-  c: Context<Env>,
-  storeId: string | null,
-): Promise<boolean> {
-  const tokenHash = await adminSessionTokenHashFromRequest(c);
-  if (!tokenHash) return false;
-  const result = await dbFor(c.env).prepare(`UPDATE admin_sessions
-    SET selected_restaurant_store_id = ?
-    WHERE token_hash = ? AND expires_at > ?`).bind(
-      storeId,
-      tokenHash,
-      new Date().toISOString(),
-    ).run();
-  return Boolean(result.meta.changes);
-}
-
-function lineConnectionMessage(reason: LineTokenIssueFailure): string {
-  if (reason === 'credentials') {
-    return 'チャネルIDまたはチャネルシークレットが違う可能性があります。LINE Developersの「チャネル基本設定」からコピーし直してください。';
-  }
-  if (reason === 'rate_limited') {
-    return 'LINE側の利用回数制限に達しました。少し時間を置いてから、もう一度お試しください。';
-  }
-  if (reason === 'network' || reason === 'temporary') {
-    return 'LINEへ一時的に接続できませんでした。通信状況を確認し、少し時間を置いてからもう一度お試しください。';
-  }
-  return 'LINEから接続確認に必要な情報を取得できませんでした。チャネルIDとチャネルシークレットを確認してください。';
-}
-
-/** HQ store list. Session store scope is deliberately ignored here. */
-restaurantTest.get('/api/restaurant-test/stores', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c, { ignoreSession: true });
-  if (!organization) {
-    return c.json({ success: true, data: { organization: null, stores: [] } });
-  }
-  const stores = await dbFor(c.env).prepare(`SELECT
-      s.*, la.name AS line_account_name,
-      CASE WHEN s.line_account_id IS NULL THEN NULL ELSE (
-        SELECT COUNT(*) FROM friends f
-        WHERE f.line_account_id = s.line_account_id AND f.is_following = 1
-      ) END AS friend_count
-    FROM rt_stores s
-    LEFT JOIN line_accounts la ON la.id = s.line_account_id
-    WHERE s.organization_id = ?
-    ORDER BY s.name COLLATE NOCASE ASC, s.id ASC`).bind(organization.id)
-    .all<RestaurantStoreRow>();
-  const withStatuses = await deriveStoreLineStatuses(c, stores.results);
-  return c.json({
-    success: true,
-    data: { organization: publicOrganization(organization), stores: withStatuses },
-  });
-});
-
-/** Read-only context for the fixed store banner. */
-restaurantTest.get('/api/restaurant-test/store-context', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c, { ignoreSession: true });
-  if (!organization) {
-    return c.json({ success: true, data: { selectedStore: null } });
-  }
-  const selectedStore = await selectedRestaurantStore(c, organization.id);
-  return c.json({
-    success: true,
-    data: { selectedStore: selectedStore ? { id: selectedStore.id, name: selectedStore.name } : null },
-  });
-});
-
-/** Return the latest agreement for the organization; credential values are unrelated and never selected. */
-restaurantTest.get('/api/restaurant-test/terms-agreement', requireRole('owner', 'admin', 'staff'), async (c) => {
-  const organization = hasOrganizationSelector(c)
-    ? await organizationFor(c, { ignoreSession: true })
-    : await organizationByTenantId(c, authenticatedTenantId(c));
-  if (!organization) {
-    return c.json({
-      success: true,
-      data: {
-        documentKey: RESTAURANT_TERMS_DOCUMENT_KEY,
-        agreedVersion: null,
-        agreedAt: null,
-      },
-    });
-  }
-  const agreement = await dbFor(c.env).prepare(`SELECT document_version, agreed_at
-    FROM rt_organization_agreements
-    WHERE organization_id = ? AND document_key = ?
-    ORDER BY (document_version = ?) DESC, agreed_at DESC
-    LIMIT 1`).bind(
-      organization.id,
-      RESTAURANT_TERMS_DOCUMENT_KEY,
-      RESTAURANT_TERMS_DOCUMENT_VERSION,
-    ).first<{ document_version: string; agreed_at: string }>();
-  return c.json({
-    success: true,
-    data: {
-      documentKey: RESTAURANT_TERMS_DOCUMENT_KEY,
-      agreedVersion: agreement?.document_version ?? null,
-      agreedAt: agreement?.agreed_at ?? null,
-    },
-  });
-});
-
-/** Record one idempotent organization/version agreement without IP or other personal data. */
-restaurantTest.post('/api/restaurant-test/terms-agreement', requireRole('owner', 'admin'), async (c) => {
-  const body: { documentKey?: unknown; version?: unknown } = await c.req.json().catch(() => ({}));
-  if (
-    body.documentKey !== RESTAURANT_TERMS_DOCUMENT_KEY
-    || body.version !== RESTAURANT_TERMS_DOCUMENT_VERSION
-  ) {
-    return c.json({ success: false, error: '現在の利用規約バージョンと一致しません' }, 400);
-  }
-  const organization = await ensureOrganizationForAuthenticatedTenant(c);
-  if (!organization) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
-  const staffId = c.get('staff')?.id ?? null;
-  await dbFor(c.env).prepare(`INSERT OR IGNORE INTO rt_organization_agreements
-    (id, organization_id, document_key, document_version, agreed_by_staff_id)
-    VALUES (?, ?, ?, ?, ?)`).bind(
-      crypto.randomUUID(),
-      organization.id,
-      RESTAURANT_TERMS_DOCUMENT_KEY,
-      RESTAURANT_TERMS_DOCUMENT_VERSION,
-      staffId,
-    ).run();
-  const agreement = await dbFor(c.env).prepare(`SELECT agreed_at
-    FROM rt_organization_agreements
-    WHERE organization_id = ? AND document_key = ? AND document_version = ?
-    LIMIT 1`).bind(
-      organization.id,
-      RESTAURANT_TERMS_DOCUMENT_KEY,
-      RESTAURANT_TERMS_DOCUMENT_VERSION,
-    ).first<{ agreed_at: string }>();
-  return c.json({
-    success: true,
-    data: {
-      documentKey: RESTAURANT_TERMS_DOCUMENT_KEY,
-      agreedVersion: RESTAURANT_TERMS_DOCUMENT_VERSION,
-      agreedAt: agreement?.agreed_at ?? null,
-    },
-  });
-});
-
-/** Save a same-organization store in the existing opaque admin session. */
-restaurantTest.post('/api/restaurant-test/stores/:id/select', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c, { ignoreSession: true });
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const storeId = c.req.param('id');
-  const store = await dbFor(c.env, storeId).prepare(
-    'SELECT id, organization_id, name, status FROM rt_stores WHERE id = ? LIMIT 1',
-  ).bind(storeId).first<SelectedRestaurantStore & { status: string }>();
-  if (!store || store.organization_id !== organization.id) {
-    return c.json({ success: false, error: 'この店舗を表示することはできません' }, 403);
-  }
-  if (store.status === 'archived') {
-    return c.json({ success: false, error: 'アーカイブ済みの店舗は表示できません' }, 409);
-  }
-  if (!await updateSelectedRestaurantStore(c, store.id)) {
-    return c.json({ success: false, error: '店舗切り替えには管理画面への再ログインが必要です' }, 409);
-  }
-  return c.json({ success: true, data: { selectedStore: { id: store.id, name: store.name } } });
-});
-
-/** Clear store scope and return to the organization-wide HQ view. */
-restaurantTest.post('/api/restaurant-test/stores/selection/clear', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  if (!await updateSelectedRestaurantStore(c, null)) {
-    return c.json({ success: false, error: '統括表示へ戻すには管理画面への再ログインが必要です' }, 409);
-  }
-  return c.json({ success: true, data: { selectedStore: null } });
-});
-
-const RESERVATION_FILTER_STATUSES = ['pending', 'confirmed', 'seated', 'visited', 'cancelled', 'no_show'];
-
-/**
- * R103: 予約台帳の絞り込み条件を読む。期間は開始日時の範囲、状態は複数可、
- * 件数と開始位置でページを切る。既定は従来どおり先頭300件。
- */
-function parseReservationFilter(c: Context<Env>, orgId: string, scopedStoreId: string | null):
-  | { ok: true; where: string; params: unknown[]; limit: number; offset: number }
-  | { ok: false; error: string } {
-  const params: unknown[] = [orgId, scopedStoreId, scopedStoreId];
-  let where = 's.organization_id = ? AND (? IS NULL OR s.id = ?)';
-  const from = c.req.query('reservationFrom') || '';
-  if (from) {
-    const parsed = Date.parse(from);
-    if (!Number.isFinite(parsed)) return { ok: false, error: '期間の指定が正しくありません' };
-    where += ' AND r.starts_at >= ?';
-    params.push(new Date(parsed).toISOString());
-  }
-  const to = c.req.query('reservationTo') || '';
-  if (to) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-      // 日付だけの指定はその日の終わりまで含める（翌日0時未満）。
-      const next = new Date(`${to}T00:00:00.000Z`);
-      next.setUTCDate(next.getUTCDate() + 1);
-      where += ' AND r.starts_at < ?';
-      params.push(next.toISOString());
-    } else {
-      const parsed = Date.parse(to);
-      if (!Number.isFinite(parsed)) return { ok: false, error: '期間の指定が正しくありません' };
-      where += ' AND r.starts_at <= ?';
-      params.push(new Date(parsed).toISOString());
-    }
-  }
-  const statusParam = (c.req.query('reservationStatus') || '').trim();
-  if (statusParam && statusParam !== 'all') {
-    const list = statusParam.split(',').map((item) => item.trim()).filter(Boolean);
-    if (list.length === 0 || list.some((item) => !RESERVATION_FILTER_STATUSES.includes(item))) {
-      return { ok: false, error: '状態の指定が正しくありません' };
-    }
-    where += ` AND r.status IN (${list.map(() => '?').join(', ')})`;
-    params.push(...list);
-  }
-  const limit = Number(c.req.query('reservationLimit') || '300');
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-    return { ok: false, error: '件数の指定が正しくありません' };
-  }
-  const offset = Number(c.req.query('reservationOffset') || '0');
-  if (!Number.isInteger(offset) || offset < 0) {
-    return { ok: false, error: '開始位置の指定が正しくありません' };
-  }
-  return { ok: true, where, params, limit, offset };
-}
-
-restaurantTest.get('/api/restaurant-test/snapshot', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) {
-    return c.json({
-      success: true,
-      data: {
-        environment: 'staging_test',
-        integrationPolicy: 'inbound_only',
-        organization: null,
-        stores: [], memberships: [], approvals: [], reservations: [], reservationTotal: 0, tables: [],
-        inventory: [], menuItems: [], connectors: [], reviews: [], posts: [], lineFlows: [],
-      },
-    });
-  }
-
-  const orgId = organization.id;
-  const scopedStoreId = organization.scopedStoreId;
-  // R103: 予約台帳の絞り込み（期間・状態）とページ切替。既定は従来どおり先頭300件。
-  const reservationFilter = parseReservationFilter(c, orgId, scopedStoreId);
-  if (!reservationFilter.ok) return c.json({ success: false, error: reservationFilter.error }, 400);
-  const [stores, memberships, approvals, reservationTotal, reservations, tables, inventory, menuItems, connectors, reviews, posts, lineFlows] = await Promise.all([
-    dbFor(c.env).prepare(`SELECT s.*, la.name AS line_account_name
-      FROM rt_stores s
-      LEFT JOIN line_accounts la ON la.id = s.line_account_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY s.code`).bind(orgId, scopedStoreId, scopedStoreId).all<RestaurantStoreRow>(),
-    dbFor(c.env).prepare(`SELECT * FROM rt_memberships
-      WHERE organization_id = ? AND (? IS NULL OR store_id = ?)
-      ORDER BY role, staff_name`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT * FROM rt_approval_requests
-      WHERE organization_id = ? AND (? IS NULL OR store_id = ?)
-      ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'returned' THEN 1 ELSE 2 END,
-        created_at DESC LIMIT 100`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT COUNT(*) AS total FROM rt_reservations r
-      JOIN rt_stores s ON s.id = r.store_id
-      WHERE ${reservationFilter.where}`).bind(...reservationFilter.params).first<{ total: number }>(),
-    dbFor(c.env).prepare(`SELECT r.*, s.name AS store_name, t.label AS table_label, m.name AS course_name
-      FROM rt_reservations r
-      JOIN rt_stores s ON s.id = r.store_id
-      LEFT JOIN rt_tables t ON t.id = r.table_id
-      LEFT JOIN rt_menu_items m ON m.id = r.course_id
-      WHERE ${reservationFilter.where}
-      ORDER BY r.starts_at ASC LIMIT ? OFFSET ?`).bind(...reservationFilter.params, reservationFilter.limit, reservationFilter.offset).all(),
-    dbFor(c.env).prepare(`SELECT t.* FROM rt_tables t JOIN rt_stores s ON s.id = t.store_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY t.store_id, t.code`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT i.* FROM rt_inventory_slots i JOIN rt_stores s ON s.id = i.store_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY i.starts_at LIMIT 300`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT m.* FROM rt_menu_items m JOIN rt_stores s ON s.id = m.store_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY m.kind, m.name`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT x.* FROM rt_connector_status x JOIN rt_stores s ON s.id = x.store_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY x.store_id, x.provider`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT g.* FROM rt_gbp_reviews g JOIN rt_stores s ON s.id = g.store_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY g.reviewed_at DESC LIMIT 100`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT p.* FROM rt_gbp_posts p JOIN rt_stores s ON s.id = p.store_id
-      WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
-      ORDER BY p.created_at DESC LIMIT 100`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-    dbFor(c.env).prepare(`SELECT * FROM rt_line_flows
-      WHERE organization_id = ? AND (? IS NULL OR store_id = ?)
-      ORDER BY flow_type`).bind(orgId, scopedStoreId, scopedStoreId).all(),
-  ]);
-  const storesWithLineStatus = await deriveStoreLineStatuses(c, stores.results);
-
-  return c.json({
-    success: true,
-    data: {
-      environment: 'staging_test',
-      integrationPolicy: 'inbound_only',
-      organization: publicOrganization(organization),
-      stores: storesWithLineStatus,
-      memberships: memberships.results,
-      approvals: approvals.results,
-      reservations: reservations.results,
-      reservationTotal: reservationTotal?.total ?? 0,
-      tables: tables.results,
-      inventory: inventory.results,
-      menuItems: menuItems.results,
-      connectors: connectors.results,
-      reviews: reviews.results,
-      posts: posts.results,
-      lineFlows: lineFlows.results,
-    },
-  });
-});
-
-/**
- * Complete the four-step store wizard in one server operation. Draft values
- * stay in the browser until this request; a failed connection leaves neither
- * a store nor a LINE account behind.
- */
-restaurantTest.post('/api/restaurant-test/stores/connect', requireRole('owner', 'admin'), async (c) => {
-  const body: {
-    name?: unknown;
-    alias?: unknown;
-    channelId?: unknown;
-    channelSecret?: unknown;
-  } = await c.req.json().catch(() => ({}));
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const alias = typeof body.alias === 'string' ? body.alias.trim() : '';
-  const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : '';
-  const channelSecret = typeof body.channelSecret === 'string' ? body.channelSecret.trim() : '';
-  if (!name) return c.json({ success: false, error: '店舗名を入力してください' }, 400);
-  if (!channelId) return c.json({ success: false, error: 'チャネルIDを入力してください' }, 400);
-  if (!channelSecret) return c.json({ success: false, error: 'チャネルシークレットを入力してください' }, 400);
-
-  const organization = await ensureOrganizationForAuthenticatedTenant(c);
-  if (!organization) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
-
-  const code = alias || name;
-  const [sameCode, sameChannel] = await Promise.all([
-    dbFor(c.env).prepare(
-      'SELECT 1 AS found FROM rt_stores WHERE organization_id = ? AND code = ? LIMIT 1',
-    ).bind(organization.id, code).first<{ found: number }>(),
-    dbFor(c.env).prepare(
-      'SELECT 1 AS found FROM line_accounts WHERE channel_id = ? LIMIT 1',
-    ).bind(channelId).first<{ found: number }>(),
-  ]);
-  if (sameCode) return c.json({ success: false, error: '同じ店舗の略称が既に使用されています' }, 409);
-  if (sameChannel) return c.json({ success: false, error: 'このLINE公式アカウントは既に登録されています' }, 409);
-
-  let createdLineAccountId: string | null = null;
-  try {
-    const token = await issueLineAccessToken(channelId, channelSecret);
-    const profile = await fetchBotProfile(token.access_token);
-    if (!profile.displayName?.trim()) {
-      return c.json({
-        success: false,
-        error: 'LINE公式アカウントの情報を取得できませんでした。Messaging APIが有効になっているか確認してください。',
-      }, 400);
-    }
-
-    const lineAccount = await createLineAccount(dbFor(c.env), {
-      channelId,
-      name: profile.displayName.trim(),
-      channelAccessToken: token.access_token,
-      channelSecret,
-      tenantId: organization.tenant_id ?? DEFAULT_TENANT_ID,
-    }, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY);
-    createdLineAccountId = lineAccount.id;
-    const storeId = crypto.randomUUID();
-    await dbFor(c.env, storeId).prepare(`INSERT INTO rt_stores
-      (id, organization_id, name, code, capacity, timezone, line_account_id)
-      VALUES (?, ?, ?, ?, 0, 'Asia/Tokyo', ?)`).bind(
-        storeId,
-        organization.id,
-        name,
-        code,
-        lineAccount.id,
-      ).run();
-    return c.json({
-      success: true,
-      data: { store: { id: storeId, name }, lineAccountName: profile.displayName.trim() },
-    }, 201);
-  } catch (error) {
-    if (createdLineAccountId) {
-      try {
-        await deleteUncommittedLineAccount(dbFor(c.env), createdLineAccountId);
-      } catch {
-        console.error(JSON.stringify({ event: 'restaurant_store_wizard_rollback_failed' }));
-      }
-    }
-    if (error instanceof LineTokenIssueError) {
-      return c.json({ success: false, error: lineConnectionMessage(error.reason) }, 400);
-    }
-    if (error instanceof CredentialEncryptionKeyError) {
-      return c.json({ success: false, error: 'LINE資格情報の暗号鍵が未設定です' }, 503);
-    }
-    const conflict = uniqueStoreConflict(error);
-    if (conflict === 'line_account') {
-      return c.json({ success: false, error: 'このLINE公式アカウントは別の店舗で使用されています' }, 409);
-    }
-    if (conflict === 'code') {
-      return c.json({ success: false, error: '同じ店舗の略称が既に使用されています' }, 409);
-    }
-    const message = error instanceof Error ? error.message : '';
-    if (/UNIQUE constraint failed.*line_accounts\.channel_id/i.test(message)) {
-      return c.json({ success: false, error: 'このLINE公式アカウントは既に登録されています' }, 409);
-    }
-    console.error(JSON.stringify({ event: 'restaurant_store_wizard_failed', reason: 'internal' }));
-    return c.json({ success: false, error: '店舗を追加できませんでした。時間を置いてもう一度お試しください。' }, 500);
-  }
-});
+/** 店舗作成の4段階をサーバーで一括確定し、接続失敗時に店舗や LINE アカウントだけを残さない。送信前の入力はブラウザに保持する。 */
+restaurantTest.post('/api/restaurant-test/stores/connect', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_restaurant_test_stores_connect_14);
 
 /** LINE公式アカウントを必ず1つ割り当てて店舗を作成する。 */
-restaurantTest.post('/api/restaurant-test/stores', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body: {
-    name?: unknown;
-    code?: unknown;
-    area?: unknown;
-    capacity?: unknown;
-    timezone?: unknown;
-    lineAccountId?: unknown;
-  } = await c.req.json().catch(() => ({}));
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const code = typeof body.code === 'string' ? body.code.trim() : '';
-  const area = typeof body.area === 'string' ? body.area.trim() || null : null;
-  const capacity = Number(body.capacity);
-  const timezone = typeof body.timezone === 'string' && body.timezone.trim()
-    ? body.timezone.trim()
-    : 'Asia/Tokyo';
-  const lineAccountId = typeof body.lineAccountId === 'string'
-    ? body.lineAccountId.trim()
-    : '';
-  if (!name || !code || !Number.isInteger(capacity) || capacity < 0 || !isValidTimezone(timezone)) {
-    return c.json({ success: false, error: '店舗の入力内容が正しくありません' }, 400);
-  }
-  if (!lineAccountId) {
-    return c.json({ success: false, error: 'LINEアカウントを選択してください' }, 400);
-  }
-  if (!await validateStoreLineAccount(c, lineAccountId)) {
-    return c.json({ success: false, error: 'LINEアカウントが正しくありません' }, 400);
-  }
-
-  const id = crypto.randomUUID();
-  try {
-    await dbFor(c.env, id).prepare(`INSERT INTO rt_stores
-      (id, organization_id, name, code, area, capacity, timezone, line_account_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-        id, organization.id, name, code, area, capacity, timezone, lineAccountId,
-      ).run();
-  } catch (error) {
-    const conflict = uniqueStoreConflict(error);
-    if (conflict === 'line_account') {
-      return c.json({ success: false, error: 'このLINEアカウントは別の店舗で使用されています' }, 409);
-    }
-    if (conflict === 'code') {
-      return c.json({ success: false, error: '同じ店舗コードが既に使用されています' }, 409);
-    }
-    throw error;
-  }
-  return c.json({ success: true, data: { id } }, 201);
-});
+restaurantTest.post('/api/restaurant-test/stores', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_restaurant_test_stores_15);
 
 /** 店舗は削除せず、不要になった場合はarchivedへ変更する。 */
-restaurantTest.patch('/api/restaurant-test/stores/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const storeId = c.req.param('id');
-  if (!await storeBelongsTo(c, organization.id, storeId)) {
-    return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  }
-  const current = await dbFor(c.env, storeId).prepare(
-    'SELECT line_account_id FROM rt_stores WHERE id = ? LIMIT 1',
-  ).bind(storeId).first<{ line_account_id: string | null }>();
-  const body: Record<string, unknown> = await c.req.json().catch(() => ({}));
-  const fields: string[] = [];
-  const values: unknown[] = [];
-  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
-
-  if (has('name')) {
-    const value = typeof body.name === 'string' ? body.name.trim() : '';
-    if (!value) return c.json({ success: false, error: '店舗名が正しくありません' }, 400);
-    fields.push('name = ?');
-    values.push(value);
-  }
-  if (has('code')) {
-    const value = typeof body.code === 'string' ? body.code.trim() : '';
-    if (!value) return c.json({ success: false, error: '店舗コードが正しくありません' }, 400);
-    fields.push('code = ?');
-    values.push(value);
-  }
-  if (has('area')) {
-    const value = typeof body.area === 'string' ? body.area.trim() || null : null;
-    fields.push('area = ?');
-    values.push(value);
-  }
-  if (has('capacity')) {
-    const value = Number(body.capacity);
-    if (!Number.isInteger(value) || value < 0) {
-      return c.json({ success: false, error: '収容人数が正しくありません' }, 400);
-    }
-    fields.push('capacity = ?');
-    values.push(value);
-  }
-  if (has('status')) {
-    const value = typeof body.status === 'string' ? body.status : '';
-    if (!['active', 'paused', 'archived'].includes(value)) {
-      return c.json({ success: false, error: '店舗状態が正しくありません' }, 400);
-    }
-    fields.push('status = ?');
-    values.push(value);
-  }
-
-  let nextLineAccountId = current?.line_account_id || '';
-  if (has('lineAccountId')) {
-    nextLineAccountId = typeof body.lineAccountId === 'string'
-      ? body.lineAccountId.trim()
-      : '';
-    if (!nextLineAccountId) {
-      return c.json({ success: false, error: 'LINEアカウントを選択してください' }, 400);
-    }
-    if (!await validateStoreLineAccount(c, nextLineAccountId)) {
-      return c.json({ success: false, error: 'LINEアカウントが正しくありません' }, 400);
-    }
-    fields.push('line_account_id = ?');
-    values.push(nextLineAccountId);
-  }
-  if (!nextLineAccountId) {
-    return c.json({ success: false, error: 'LINEアカウントを選択してください' }, 400);
-  }
-  if (fields.length === 0) {
-    return c.json({ success: false, error: '変更内容がありません' }, 400);
-  }
-
-  fields.push("updated_at = datetime('now')");
-  try {
-    await dbFor(c.env, storeId).prepare(
-      `UPDATE rt_stores SET ${fields.join(', ')} WHERE id = ? AND organization_id = ?`,
-    ).bind(...values, storeId, organization.id).run();
-  } catch (error) {
-    const conflict = uniqueStoreConflict(error);
-    if (conflict === 'line_account') {
-      return c.json({ success: false, error: 'このLINEアカウントは別の店舗で使用されています' }, 409);
-    }
-    if (conflict === 'code') {
-      return c.json({ success: false, error: '同じ店舗コードが既に使用されています' }, 409);
-    }
-    throw error;
-  }
-  return c.json({ success: true, data: { id: storeId } });
-});
+restaurantTest.patch('/api/restaurant-test/stores/:id', requireRole('owner', 'admin'), inputJsonBoundary(), patch__api_restaurant_test_stores_id_16);
 
 /** 店舗で現在受信できる予約メール取り込みアドレスを確認する。 */
-restaurantTest.get('/api/restaurant-test/intake-addresses', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const storeId = c.req.query('storeId') || '';
-  if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) {
-    return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  }
-  try {
-    const addresses = await listRestaurantIntakeAddresses(c.env, storeId);
-    return c.json({ success: true, data: addresses });
-  } catch (error) {
-    if (error instanceof RestaurantIntakeConfigurationError) {
-      return c.json({ success: false, error: '予約メール取り込み用ドメインが設定されていません' }, 503);
-    }
-    throw error;
-  }
-});
+restaurantTest.get('/api/restaurant-test/intake-addresses', requireRole('owner', 'admin'), get__api_restaurant_test_intake_addresses_17);
 
 /** 店舗の予約メール取り込みアドレスを発行・再発行する。 */
-restaurantTest.post('/api/restaurant-test/intake-addresses', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body: { storeId?: string } = await c.req.json<{ storeId?: string }>().catch(() => ({}));
-  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) {
-    return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  }
-  try {
-    const issued = await issueRestaurantIntakeAddress(c.env, body.storeId);
-    return c.json({ success: true, data: issued }, 201);
-  } catch (error) {
-    if (error instanceof RestaurantIntakeConfigurationError) {
-      return c.json({ success: false, error: '予約メール取り込み用ドメインが設定されていません' }, 503);
-    }
-    throw error;
-  }
-});
+restaurantTest.post('/api/restaurant-test/intake-addresses', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"]}), post__api_restaurant_test_intake_addresses_18);
 
-restaurantTest.patch('/api/restaurant-test/approvals/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ action?: string; comment?: string }>();
-  const status = body.action === 'approve' ? 'approved' : body.action === 'return' ? 'returned' : null;
-  if (!status) return c.json({ success: false, error: 'action は approve または return です' }, 400);
-  const staff = c.get('staff');
-  const result = await dbFor(c.env).prepare(`UPDATE rt_approval_requests
-    SET status = ?, review_comment = ?, reviewed_by = ?, updated_at = datetime('now')
-    WHERE id = ? AND organization_id = ? AND (? IS NULL OR store_id = ?)
-      AND status IN ('pending', 'returned')`).bind(
-      status, body.comment?.trim() || null, staff?.name || staff?.id || '管理者', c.req.param('id'), organization.id,
-      organization.scopedStoreId, organization.scopedStoreId,
-    ).run();
-  if (!result.meta.changes) return c.json({ success: false, error: '対象が無いか、すでに処理済みです' }, 409);
-  return c.json({ success: true, data: { id: c.req.param('id'), status } });
-});
+restaurantTest.get('/api/restaurant-test/channels', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_channels_19);
 
-async function acquireLock(db: D1Database, key: string, owner: string): Promise<boolean> {
-  const expires = new Date(Date.now() + 10_000).toISOString();
-  await db.prepare(`INSERT INTO rt_resource_locks (resource_key, owner_token, expires_at)
-    VALUES (?, ?, ?)
-    ON CONFLICT(resource_key) DO UPDATE SET owner_token = excluded.owner_token, expires_at = excluded.expires_at, created_at = datetime('now')
-    WHERE datetime(rt_resource_locks.expires_at) <= datetime('now')`).bind(key, owner, expires).run();
-  const held = await db.prepare('SELECT owner_token FROM rt_resource_locks WHERE resource_key = ?').bind(key).first<{ owner_token: string }>();
-  return held?.owner_token === owner;
-}
+restaurantTest.get('/api/restaurant-test/inbound-emails', requireRole('owner', 'admin'), get__api_restaurant_test_inbound_emails_20);
 
-async function releaseLock(db: D1Database, key: string, owner: string): Promise<void> {
-  await db.prepare('DELETE FROM rt_resource_locks WHERE resource_key = ? AND owner_token = ?').bind(key, owner).run();
-}
+/** 予約サイトの確認を店が始めた印（確認中）を付ける。 */
+restaurantTest.post('/api/restaurant-test/media-verifications/:id/start', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"]}), post__api_restaurant_test_media_verifications_id_start_21);
 
-const INACTIVE_RESERVATION_STATUSES = ['cancelled', 'no_show'];
+restaurantTest.post('/api/restaurant-test/inbound-emails/:id/manual-import', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_restaurant_test_inbound_emails_id_manual_import_1);
 
-function reservationSlotActive(status: string | null | undefined): boolean {
-  return !INACTIVE_RESERVATION_STATUSES.includes(status || '');
-}
+restaurantTest.patch('/api/restaurant-test/approvals/:id', requireRole('owner', 'admin'), inputJsonBoundary({"action":["string"],"comment":["string"]}), patch__api_restaurant_test_approvals_id_2);
+
+restaurantTest.post('/api/restaurant-test/reservations/manual', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_manual_3);
+
+restaurantTest.post('/api/restaurant-test/reservations/walk-in', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_walk_in_4);
 
 /**
- * 同じ卓に時間が重なる有効予約があるかを調べる（R100）。
- * 終了ちょうどの入替（ends_at = starts_at）は重なりとみなさない。
- */
-async function overlappingReservationExists(
-  db: D1Database,
-  storeId: string,
-  tableId: string,
-  startsAt: string,
-  endsAt: string,
-  excludeId?: string | null,
-): Promise<boolean> {
-  const params: unknown[] = [storeId, tableId, endsAt, startsAt];
-  let sql = `SELECT 1 AS ok FROM rt_reservations
-    WHERE store_id = ? AND table_id = ?
-      AND status NOT IN ('cancelled', 'no_show')
-      AND starts_at < ? AND ends_at > ?`;
-  if (excludeId) {
-    sql += ' AND id != ?';
-    params.push(excludeId);
-  }
-  const row = await db.prepare(`${sql} LIMIT 1`).bind(...params).first();
-  return Boolean(row);
-}
-
-type ReservationSlotState = { starts_at: string; guest_count: number; status: string };
-
-/** 予約の新旧状態に合わせて時間帯在庫の予約済数を動かす（R100・R107）。 */
-async function applyReservationInventoryChange(
-  db: D1Database,
-  storeId: string,
-  old: ReservationSlotState | null,
-  next: ReservationSlotState | null,
-): Promise<void> {
-  const wasActive = old ? reservationSlotActive(old.status) : false;
-  const isActive = next ? reservationSlotActive(next.status) : false;
-  if (!old && next && isActive) {
-    await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-    return;
-  }
-  if (!old || !next) return;
-  if (wasActive && !isActive) {
-    await adjustInventoryReservedCount(db, storeId, old.starts_at, -old.guest_count);
-  } else if (!wasActive && isActive) {
-    await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-  } else if (wasActive && isActive) {
-    if (old.starts_at === next.starts_at) {
-      await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count - old.guest_count);
-    } else {
-      await adjustInventoryReservedCount(db, storeId, old.starts_at, -old.guest_count);
-      await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-    }
-  }
-}
-
-/** 時間帯在庫の予約済数を人数分だけ動かす（R100）。枠が無ければ何もしない。 */
-async function adjustInventoryReservedCount(
-  db: D1Database,
-  storeId: string,
-  startsAt: string,
-  guestDelta: number,
-): Promise<void> {
-  if (!guestDelta) return;
-  if (guestDelta > 0) {
-    await db.prepare(`UPDATE rt_inventory_slots SET reserved_count = reserved_count + ?,
-      updated_at = datetime('now') WHERE store_id = ? AND starts_at = ?`).bind(
-        guestDelta, storeId, startsAt,
-      ).run();
-    return;
-  }
-  await db.prepare(`UPDATE rt_inventory_slots SET
-      reserved_count = CASE WHEN reserved_count + ? < 0 THEN 0 ELSE reserved_count + ? END,
-      updated_at = datetime('now') WHERE store_id = ? AND starts_at = ?`).bind(
-      guestDelta, guestDelta, storeId, startsAt,
-    ).run();
-}
-
-restaurantTest.post('/api/restaurant-test/reservations/manual', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<Record<string, unknown>>();
-  const storeId = typeof body.storeId === 'string' ? body.storeId : '';
-  if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  const checked = validateInboundReservation({ ...body, externalId: `manual-${crypto.randomUUID()}` });
-  if (!checked.ok) return c.json({ success: false, error: checked.error }, 400);
-  const lockKey = `reservation:${storeId}:${checked.value.startsAt}`;
-  const lockOwner = crypto.randomUUID();
-  if (!await acquireLock(dbFor(c.env, storeId), lockKey, lockOwner)) return c.json({ success: false, error: '同じ時間帯を別の担当者が更新中です' }, 409);
-  try {
-    const tables = await dbFor(c.env, storeId).prepare('SELECT id, min_capacity, max_capacity, is_active FROM rt_tables WHERE store_id = ?').bind(storeId).all<{ id: string; min_capacity: number; max_capacity: number; is_active: number }>();
-    if (checked.value.tableId && !tables.results.some((table) => table.id === checked.value.tableId && table.is_active === 1)) {
-      return c.json({ success: false, error: '停止中の卓は選べません' }, 400);
-    }
-    if (checked.value.courseId) {
-      const course = await dbFor(c.env, storeId).prepare('SELECT id FROM rt_menu_items WHERE id = ? AND store_id = ? AND status = ?').bind(checked.value.courseId, storeId, 'active').first();
-      if (!course) return c.json({ success: false, error: '停止中のコースは選べません' }, 400);
-    }
-    const tableId = checked.value.tableId || chooseRestaurantTable(tables.results.map((row) => ({ id: row.id, minCapacity: row.min_capacity, maxCapacity: row.max_capacity, isActive: row.is_active === 1 })), checked.value.guestCount);
-    if (tableId && await overlappingReservationExists(dbFor(c.env, storeId), storeId, tableId, checked.value.startsAt, checked.value.endsAt)) {
-      return c.json({ success: false, error: '同じ卓に重なる時間の予約があるため登録できません' }, 409);
-    }
-    const id = crypto.randomUUID();
-    await dbFor(c.env, storeId).prepare(`INSERT INTO rt_reservations
-      (id, store_id, source, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note)
-      VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-        id, storeId, checked.value.externalId, checked.value.customerName, checked.value.customerPhone,
-        checked.value.lineUid, checked.value.guestCount, checked.value.startsAt, checked.value.endsAt,
-        tableId, checked.value.courseId, checked.value.status, checked.value.allergyNote, checked.value.note,
-      ).run();
-    if (reservationSlotActive(checked.value.status)) {
-      await adjustInventoryReservedCount(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.guestCount);
-    }
-    return c.json({ success: true, data: { id, tableId, syncDirection: 'inbound_only' } }, 201);
-  } finally {
-    await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
-  }
-});
-
-/**
- * R107: 登録後の予約を変更・取消・再配席する。日時・人数・卓の変更は
+ * 登録後の予約を変更・取消・再配席する。日時・人数・卓の変更は
  * 重なり検査と在庫連動を通し、取消は在庫を戻す（物理削除はしない）。
  */
-restaurantTest.patch('/api/restaurant-test/reservations/:id', requireRole('owner', 'admin', 'staff'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const current = await dbFor(c.env).prepare(`SELECT r.* FROM rt_reservations r
-    JOIN rt_stores s ON s.id = r.store_id
-    WHERE r.id = ? AND s.organization_id = ? AND (? IS NULL OR s.id = ?)
-    LIMIT 1`).bind(
-      c.req.param('id'), organization.id,
-      organization.scopedStoreId, organization.scopedStoreId,
-    ).first<{
-      id: string; store_id: string; customer_name: string; customer_phone: string | null;
-      guest_count: number; starts_at: string; ends_at: string; table_id: string | null;
-      course_id: string | null; status: string; allergy_note: string | null; note: string | null;
-    }>();
-  if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
-  const body: Record<string, unknown> = await c.req.json().catch(() => ({}));
-  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+restaurantTest.patch('/api/restaurant-test/reservations/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), patch__api_restaurant_test_reservations_id_5);
 
-  const next = {
-    customer_name: current.customer_name,
-    customer_phone: current.customer_phone,
-    guest_count: current.guest_count,
-    starts_at: current.starts_at,
-    ends_at: current.ends_at,
-    table_id: current.table_id,
-    course_id: current.course_id,
-    status: current.status,
-    allergy_note: current.allergy_note,
-    note: current.note,
-  };
-  if (has('customerName')) {
-    const value = typeof body.customerName === 'string' ? body.customerName.trim() : '';
-    if (!value) return c.json({ success: false, error: 'お客様名が正しくありません' }, 400);
-    next.customer_name = value;
-  }
-  if (has('customerPhone')) {
-    next.customer_phone = typeof body.customerPhone === 'string' && body.customerPhone.trim()
-      ? body.customerPhone.trim()
-      : null;
-  }
-  if (has('guestCount')) {
-    const value = Number(body.guestCount);
-    if (!Number.isInteger(value) || value < 1 || value > 100) {
-      return c.json({ success: false, error: '人数は1〜100で指定してください' }, 400);
-    }
-    next.guest_count = value;
-  }
-  if (has('startsAt') || has('endsAt')) {
-    if (!has('startsAt') || !has('endsAt')) {
-      return c.json({ success: false, error: '日時は開始と終了を両方指定してください' }, 400);
-    }
-    const start = Date.parse(String(body.startsAt));
-    const end = Date.parse(String(body.endsAt));
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-      return c.json({ success: false, error: '日時の指定が正しくありません' }, 400);
-    }
-    next.starts_at = new Date(start).toISOString();
-    next.ends_at = new Date(end).toISOString();
-  }
-  if (has('status')) {
-    const value = typeof body.status === 'string' ? body.status : '';
-    if (!RESERVATION_FILTER_STATUSES.includes(value)) {
-      return c.json({ success: false, error: '状態の指定が正しくありません' }, 400);
-    }
-    next.status = value;
-  }
-  if (has('tableId')) {
-    if (body.tableId === null || body.tableId === '') {
-      next.table_id = null;
-    } else if (typeof body.tableId === 'string') {
-      const table = await dbFor(c.env, current.store_id).prepare(
-        'SELECT id FROM rt_tables WHERE id = ? AND store_id = ? AND (is_active = 1 OR id = ?) LIMIT 1',
-      ).bind(body.tableId, current.store_id, current.table_id).first();
-      if (!table) return c.json({ success: false, error: '卓が正しくありません' }, 400);
-      next.table_id = body.tableId;
-    } else {
-      return c.json({ success: false, error: '卓が正しくありません' }, 400);
-    }
-  }
-  if (has('courseId')) {
-    if (body.courseId === null || body.courseId === '') {
-      next.course_id = null;
-    } else if (typeof body.courseId === 'string') {
-      const course = await dbFor(c.env, current.store_id).prepare(
-        'SELECT id FROM rt_menu_items WHERE id = ? AND store_id = ? AND (status = ? OR id = ?) LIMIT 1',
-      ).bind(body.courseId, current.store_id, 'active', current.course_id).first();
-      if (!course) return c.json({ success: false, error: 'コースが正しくありません' }, 400);
-      next.course_id = body.courseId;
-    } else {
-      return c.json({ success: false, error: 'コースが正しくありません' }, 400);
-    }
-  }
-  if (has('allergyNote')) {
-    next.allergy_note = typeof body.allergyNote === 'string' && body.allergyNote.trim()
-      ? body.allergyNote.trim()
-      : null;
-  }
-  if (has('note')) {
-    next.note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
-  }
+restaurantTest.post('/api/restaurant-test/seat-waitlist', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_6);
 
-  if (next.table_id && reservationSlotActive(next.status)
-    && await overlappingReservationExists(
-      dbFor(c.env, current.store_id), current.store_id, next.table_id, next.starts_at, next.ends_at, current.id,
-    )) {
-    return c.json({ success: false, error: '同じ卓に重なる時間の予約があるため変更できません' }, 409);
-  }
-  await dbFor(c.env, current.store_id).prepare(`UPDATE rt_reservations SET
-    customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
-    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, updated_at = datetime('now')
-    WHERE id = ?`).bind(
-      next.customer_name, next.customer_phone, next.guest_count, next.starts_at, next.ends_at,
-      next.table_id, next.course_id, next.status, next.allergy_note, next.note, current.id,
-    ).run();
-  await applyReservationInventoryChange(
-    dbFor(c.env, current.store_id), current.store_id,
-    { starts_at: current.starts_at, guest_count: current.guest_count, status: current.status },
-    { starts_at: next.starts_at, guest_count: next.guest_count, status: next.status },
-  );
-  return c.json({ success: true, data: { id: current.id } });
-});
+restaurantTest.get('/api/restaurant-test/seat-waitlist', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_seat_waitlist_7);
+
+restaurantTest.delete('/api/restaurant-test/seat-waitlist/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), delete__api_restaurant_test_seat_waitlist_id_8);
+
+/**
+ * 招待ずみの組が予約を取ったとき、待ちを「予約になった」へ進める。
+ * 同じ店・同じ開始時刻・同じ組の予約だけ受け付ける。
+ */
+restaurantTest.post('/api/restaurant-test/seat-waitlist/:id/convert', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_id_convert_9);
+
+restaurantTest.post('/api/restaurant-test/reservations/:id/attendance',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_reservations_id_attendance_10);
+
+restaurantTest.post('/api/restaurant-test/reservations/:id/visit',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_reservations_id_visit_11);
+
+restaurantTest.delete('/api/restaurant-test/reservations/:id/visit',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),delete__api_restaurant_test_reservations_id_visit_12);
 
 /**
  * 予約媒体の受信検証口。管理画面セッションでのみ投入でき、外部媒体へ返す処理は無い。
  * 本接続時は媒体ごとの署名アダプターをこの前段に置く。
  */
-restaurantTest.post('/api/restaurant-test/inbound/reservations', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ storeId?: string; provider?: unknown; eventId?: string; reservation?: unknown }>();
-  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  if (!isRestaurantReservationSource(body.provider) || ['manual', 'phone', 'line'].includes(body.provider)) return c.json({ success: false, error: '受信媒体が正しくありません' }, 400);
-  if (!body.eventId?.trim()) return c.json({ success: false, error: 'eventId が必要です' }, 400);
-  const checked = validateInboundReservation(body.reservation);
-  if (!checked.ok) return c.json({ success: false, error: checked.error }, 400);
-  const eventDbId = crypto.randomUUID();
-  const inserted = await dbFor(c.env, body.storeId).prepare(`INSERT INTO rt_sync_events
-    (id, store_id, provider, external_event_id, payload_json, status)
-    VALUES (?, ?, ?, ?, ?, 'received') ON CONFLICT(store_id, provider, external_event_id) DO NOTHING`).bind(
-      eventDbId, body.storeId, body.provider, body.eventId.trim(), JSON.stringify(body.reservation),
-    ).run();
-  // R101: 処理済みだけを重複終了にする。失敗・受信中の再送は取り込み直す。
-  let syncEventId = eventDbId;
-  if (!inserted.meta.changes) {
-    const existing = await dbFor(c.env, body.storeId).prepare(
-      `SELECT id, status FROM rt_sync_events
-       WHERE store_id = ? AND provider = ? AND external_event_id = ? LIMIT 1`,
-    ).bind(body.storeId, body.provider, body.eventId.trim())
-      .first<{ id: string; status: string }>();
-    if (!existing) return c.json({ success: true, data: { duplicate: true, direction: 'inbound' } });
-    if (existing.status === 'processed' || existing.status === 'duplicate') {
-      return c.json({ success: true, data: { duplicate: true, direction: 'inbound' } });
-    }
-    syncEventId = existing.id;
-    await dbFor(c.env, body.storeId).prepare(
-      `UPDATE rt_sync_events SET payload_json = ?, status = 'received', error_message = NULL,
-        received_at = datetime('now') WHERE id = ?`,
-    ).bind(JSON.stringify(body.reservation), existing.id).run();
+restaurantTest.post('/api/restaurant-test/inbound/reservations', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"eventId":["string"]}), post__api_restaurant_test_inbound_reservations_13);
+
+restaurantTest.put('/api/restaurant-test/tables/layout', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary({"storeId":["string"],"tables":["array"]}), put__api_restaurant_test_tables_layout_1);
+
+restaurantTest.post('/api/restaurant-test/tables', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary({"storeId":["string"],"code":["string"],"label":["string"],"seatType":["string"],"minCapacity":["number"],"maxCapacity":["number"],"floorX":["number"],"floorY":["number"],"joinGroup":["null","string"]}), post__api_restaurant_test_tables_2);
+
+restaurantTest.post('/api/restaurant-test/memberships', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["null","string"],"staffName":["string"],"email":["string"],"role":["string"],"lineUid":["string"],"googleEmail":["string"]}), post__api_restaurant_test_memberships_3);
+
+restaurantTest.delete('/api/restaurant-test/tables/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), delete__api_restaurant_test_tables_id);
+
+restaurantTest.patch('/api/restaurant-test/tables/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary({"code":["string"],"label":["string"],"seatType":["string"],"minCapacity":["number"],"maxCapacity":["number"],"isActive":["boolean"],"floorX":["number"],"floorY":["number"],"joinGroup":["null","string"]}), patch__api_restaurant_test_tables_id_4);
+restaurantTest.post('/api/restaurant-test/tables/:id/stop', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary(), stopRestaurantTable);
+
+restaurantTest.patch('/api/restaurant-test/memberships/:id', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["null","string"],"staffName":["string"],"email":["null","string"],"role":["string"],"lineUid":["null","string"],"googleEmail":["null","string"],"status":["string"],"expectedPolicyVersion":["number"],"idempotencyKey":["string"]}), patch__api_restaurant_test_memberships_id_5);
+
+restaurantTest.patch('/api/restaurant-test/menu/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), inputJsonBoundary({"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"effectiveAt":["null","string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), updateRestaurantMenu);
+
+restaurantTest.patch('/api/restaurant-test/menus/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), inputJsonBoundary({"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"effectiveAt":["null","string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), updateRestaurantMenu);
+
+// 飲食の既存の統括/店/機能の境界を先に通す。
+for (const method of ['get','put'] as const) {
+  restaurantTest[method]('/api/restaurant-test/menus/:id/payment',requireRole('owner','admin','staff'),async c => {
+    c.header('Cache-Control','no-store');
+    if (method==='put' && (c.get('staff').readOnly || c.get('staff').role==='staff')) return c.json({success:false,error:'forbidden'},403);
+    if (!accountId(c)) return requiredAccount(c);
+    const organization=await organizationFor(c);
+    if (!organization) return c.json({success:false,error:'not_found'},404);
+    const menu=await dbFor(c.env).prepare(`SELECT m.id,m.store_id FROM rt_menu_items m JOIN rt_stores s ON s.id=m.store_id
+      WHERE m.id=? AND m.kind='course' AND s.organization_id=? AND s.line_account_id=?
+      AND (? IS NULL OR s.id=?)`)
+      .bind(c.req.param('id'),organization.id,accountId(c),organization.scopedStoreId,organization.scopedStoreId).first<{id:string;store_id:string}>();
+    if (!menu) return c.json({success:false,error:'not_found'},404);
+    return paymentSettingResponse(c,dbFor(c.env,menu.store_id),{kind:'course',id:menu.id,account:accountId(c)!,storeId:menu.store_id},'mode');
+  });
+}
+
+/** 全枠を一括保存し、どれか一つの版が古ければ一件も変更しない。 */
+restaurantTest.put('/api/restaurant-test/inventory/allocation', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary({"storeId":["string"],"slots":["array"],"otaCapacity":["number"],"lineCapacity":["number"],"walkInCapacity":["number"],"sameDayCapacity":["number"]}), put__api_restaurant_test_inventory_allocation_6);
+
+restaurantTest.put('/api/restaurant-test/inventory/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary(), put__api_restaurant_test_inventory_id_7);
+
+restaurantTest.get('/api/restaurant-test/opening-hours', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_opening_hours_8);
+
+restaurantTest.put('/api/restaurant-test/opening-hours', requireRole('owner', 'admin'), inputJsonBoundary(), put__api_restaurant_test_opening_hours_9);
+
+restaurantTest.get('/api/restaurant-test/service-period-boundary', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), get__api_restaurant_test_service_period_boundary);
+
+restaurantTest.put('/api/restaurant-test/service-period-boundary', requireRole('owner', 'admin'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary({"storeId":["string"],"dinnerFromMinute":["number","null"],"expectedRevision":["number"]}), put__api_restaurant_test_service_period_boundary);
+
+restaurantTest.post('/api/restaurant-test/menu', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), inputJsonBoundary({"storeId":["string"],"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), post__api_restaurant_test_menu_10);
+
+restaurantTest.get('/api/restaurant-test/menus', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), get__api_restaurant_test_menus_11);
+
+restaurantTest.delete('/api/restaurant-test/menus/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), delete__api_restaurant_test_menus_id_12);
+
+restaurantTest.post('/api/restaurant-test/gbp/posts', requireRole('owner', 'admin'), requirePermission('/restaurant-test/google'), inputJsonBoundary({"storeId":["string"],"postType":["string"],"title":["string"],"body":["string"],"ctaType":["string"],"ctaUrl":["string"]}), post__api_restaurant_test_gbp_posts_13);
+
+restaurantTest.put('/api/restaurant-test/gbp/reviews/:id/draft', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/google'), inputJsonBoundary({"replyDraft":["string"]}), put__api_restaurant_test_gbp_reviews_id_draft_14);
+
+restaurantTest.get('/api/restaurant-test/followups/:storeId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),get__api_restaurant_test_followups_storeId_15);
+
+restaurantTest.get('/api/restaurant-test/followups/:storeId/reservation-form',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),getRestaurantReservationForm);
+restaurantTest.put('/api/restaurant-test/followups/:storeId/reservation-form',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),putRestaurantReservationForm);
+restaurantTest.get('/api/restaurant-test/followups/:storeId/engines',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),getRestaurantFollowupEngines);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/initialize',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),initializeRestaurantFollowupEngines);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/draft',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),saveRestaurantFollowupEngine);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/test-send',requireRole('owner', 'admin'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),testRestaurantFollowupEngineHandler);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/start',requireRole('owner', 'admin'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),startRestaurantFollowupEngineHandler);
+
+restaurantTest.put('/api/restaurant-test/followups/:storeId/setup',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),putRestaurantFollowupSetup);
+restaurantTest.put('/api/restaurant-test/followups/:storeId/rows/:trigger',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),putRestaurantFollowupRow);
+
+// 同じ共通シナリオの行へ保存し、既存トリガーで旧承認を失効させる。
+restaurantTest.put('/api/restaurant-test/followups/:storeId/steps/:stepId/messages',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),put__api_restaurant_test_followups_storeId_steps_stepId_messages_16);
+
+restaurantTest.post('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),updateRestaurantFollowupBinding);
+
+restaurantTest.patch('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),updateRestaurantFollowupBinding);
+
+restaurantTest.delete('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),delete__api_restaurant_test_followups_storeId_bindings_stepId_17);
+
+restaurantTest.post('/api/restaurant-test/followups/:storeId/request-start',requireRole('owner', 'admin'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),post__api_restaurant_test_followups_storeId_request_start_18);
+
+restaurantTest.post('/api/restaurant-test/followups/:storeId/stop',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),post__api_restaurant_test_followups_storeId_stop_19);
+
+restaurantTest.get('/api/restaurant-test/reservations/:id/confirmations',requireRole('owner','admin','staff'),get__api_restaurant_test_reservations_id_confirmations_20);
+
+restaurantTest.get('/api/restaurant-test/followups/:storeId/review-history',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),get__api_restaurant_test_followups_storeId_review_history_21);
+
+restaurantTest.put('/api/restaurant-test/line-flows/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'), inputJsonBoundary({"title":["string"],"body":["string"],"timingMinutes":["null","number"],"isEnabled":["boolean"]}), put__api_restaurant_test_line_flows_id_22);
+
+restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_holds_23);
+
+/** 500件の一覧ページ上限を使わず、店舗の暦日に重なる予約をすべて取得する。 */
+restaurantTest.get('/api/restaurant-test/reservations/day', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_reservations_day_24);
+
+restaurantTest.get('/api/restaurant-test/customers/history', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_customers_history_25);
+
+restaurantTest.get('/api/restaurant-test/customers/search', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_customers_search_26);
+
+restaurantTest.get('/api/restaurant-test/inventory/day', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), get__api_restaurant_test_inventory_day_27);
+
+restaurantTest.post('/api/restaurant-test/inventory/generate', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary({"storeId":["string"],"date":["string"],"expectedHoursVersion":["number"],"otaCapacity":["number"],"lineCapacity":["number"],"walkInCapacity":["number"],"sameDayCapacity":["number"]}), post__api_restaurant_test_inventory_generate_1);
+
+restaurantTest.get('/api/restaurant-test/login-members', requireRole('owner','admin'), get__api_restaurant_test_login_members_2);
+
+restaurantTest.put('/api/restaurant-test/memberships/:id/login', requireRole('owner','admin'), inputJsonBoundary({"staffId":["null","string"]}), put__api_restaurant_test_memberships_id_login_3);
+
+restaurantTest.get('/api/restaurant-test/inventory-rules',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),get__api_restaurant_test_inventory_rules_4);
+
+restaurantTest.put('/api/restaurant-test/inventory-rules',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),inputJsonBoundary(), put__api_restaurant_test_inventory_rules_5);
+
+restaurantTest.get('/api/restaurant-test/channel-close-tasks',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory', '/restaurant-test/reservations'),get__api_restaurant_test_channel_close_tasks_6);
+
+restaurantTest.post('/api/restaurant-test/channel-close-tasks/:id/opened',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory', '/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_channel_close_tasks_id_opened_7);
+
+restaurantTest.post('/api/restaurant-test/channel-close-tasks/:id/done',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory', '/restaurant-test/reservations'),inputJsonBoundary(), post__api_restaurant_test_channel_close_tasks_id_done_8);
+
+restaurantTest.get('/api/restaurant-test/media', requireRole('owner','admin','staff'), get__api_restaurant_test_media_9);
+
+restaurantTest.post('/api/restaurant-test/media', requireRole('owner','admin'), inputJsonBoundary(), post__api_restaurant_test_media_10);
+
+restaurantTest.get('/api/restaurant-test/media-links', requireRole('owner','admin','staff'),get__api_restaurant_test_media_links_11);
+
+restaurantTest.put('/api/restaurant-test/media-links/:code', requireRole('owner','admin'),inputJsonBoundary({"storeId":["string"],"closeOnBooking":["boolean"],"expectedVersion":["number"]}), put__api_restaurant_test_media_links_code_12);
+
+restaurantTest.put('/api/restaurant-test/media-email-import/:code', requireRole('owner','admin'), inputJsonBoundary({"storeId":["string"],"enabled":["boolean"],"expectedVersion":["number"],"heldAction":["string"]}), put__api_restaurant_test_media_email_import_code_12b);
+
+restaurantTest.post('/api/restaurant-test/reservation-link', requireRole('owner','admin'),inputJsonBoundary({"storeId":["string"]}), post__api_restaurant_test_reservation_link_13);
+
+restaurantTest.get('/api/restaurant-test/closures', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), get__api_restaurant_test_closures_14);
+
+/** previewと保存でメモ以外の入力（店舗・日付・時間帯・種類・対象卓・他サイト通知）が一致しているかを検査する。 */
+function sameClosureConfirmedInput(expectedInput: unknown, currentInput: import('@line-crm/shared').RestaurantClosureInput): boolean {
+  if (!expectedInput || typeof expectedInput !== 'object') return false;
+  const left = expectedInput as Partial<import('@line-crm/shared').RestaurantClosureInput>;
+  const leftTables = Array.isArray(left.tableIds) ? left.tableIds : [];
+  const rightTables = currentInput.tableIds ?? [];
+  return left.storeId === currentInput.storeId
+    && left.startDate === currentInput.startDate
+    && left.endDate === currentInput.endDate
+    && left.allDay === currentInput.allDay
+    && (currentInput.allDay ? !left.startTime && !left.endTime : left.startTime === currentInput.startTime && left.endTime === currentInput.endTime)
+    && left.kind === currentInput.kind
+    && left.notifyMedia === currentInput.notifyMedia
+    && leftTables.length === rightTables.length
+    && leftTables.every((id, index) => id === rightTables[index]);
+}
+
+/** 休業保存時に作成・再開され得る他サイト通知タスクと通知先スタッフ設定の証跡を作る。 */
+async function closureNotificationTargets(
+  db: D1Database,
+  input: import('@line-crm/shared').RestaurantClosureInput,
+  existingClosureId: string | null,
+): Promise<string> {
+  const openTasks = existingClosureId
+    ? (await db.prepare(`SELECT channel, start_date AS startDate FROM rt_closure_close_tasks WHERE closure_id=? AND status<>'reopen' ORDER BY start_date, channel`).bind(existingClosureId).all<{ channel: string; startDate: string }>()).results
+    : [];
+  if (!input.notifyMedia && openTasks.length === 0) {
+    return JSON.stringify({ notifyMedia: false, channels: [], reopenTargets: [] });
   }
+  const channels = input.notifyMedia
+    ? (await db.prepare(`SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id)) WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code`).bind(input.storeId).all<{ code: string }>()).results.map((r) => r.code)
+    : [];
+  const storeFlag = await db.prepare(`SELECT s.line_account_id AS lineAccountId, COALESCE((SELECT notify FROM rt_inventory_rules r WHERE r.store_id=s.id), 1) AS ruleNotify FROM rt_stores s WHERE s.id=?`).bind(input.storeId).first<{ lineAccountId: string | null; ruleNotify: number }>();
+  const closeSettings = await readCloseNotificationSettings(db, input.storeId);
+  const recipients = input.notifyMedia
+    ? (await restaurantResponsibleMembers(db, input.storeId, input.startDate)).map((m) => ({ id: m.id, lineUid: m.line_uid }))
+    : [];
+  const reopenDates = [...new Set(openTasks.map((t) => t.startDate))];
+  const reopenTargets = await Promise.all(reopenDates.map(async (startDate) => ({
+    startDate,
+    channels: openTasks.filter((t) => t.startDate === startDate).map((t) => t.channel),
+    recipients: (await restaurantResponsibleMembers(db, input.storeId, startDate)).map((m) => ({ id: m.id, lineUid: m.line_uid })),
+  })));
+  return JSON.stringify({
+    notifyMedia: Boolean(input.notifyMedia),
+    channels,
+    lineAccountId: storeFlag?.lineAccountId ?? null,
+    ruleNotify: Boolean(storeFlag?.ruleNotify ?? 1),
+    settings: {
+      notifyReopen: closeSettings.notifyReopen,
+      recipientMode: closeSettings.recipientMode,
+      membershipIds: closeSettings.membershipIds,
+      version: closeSettings.version,
+    },
+    recipients,
+    reopenTargets,
+  });
+}
+
+function responsibleMembersSqlFragment() {
+  const sql = `(SELECT json_group_array(json_object('id', id, 'lineUid', line_uid)) FROM (
+    SELECT m.id AS id, m.line_uid AS line_uid
+    FROM rt_memberships m
+    JOIN rt_stores st ON st.organization_id = m.organization_id
+    WHERE st.id = ?
+      AND m.status = 'active'
+      AND (m.store_id IS NULL OR m.store_id = st.id)
+      AND (
+        CASE COALESCE((SELECT n.recipient_mode FROM rt_close_notification_settings n WHERE n.store_id = st.id), 'responsible')
+          WHEN 'manager' THEN m.role = 'store_manager'
+          WHEN 'selected' THEN m.id IN (
+            SELECT value FROM json_each(COALESCE((SELECT n.membership_ids_json FROM rt_close_notification_settings n WHERE n.store_id = st.id), '[]'))
+          )
+          ELSE (
+            EXISTS(
+              SELECT 1 FROM staff s JOIN staff_shifts sh ON sh.staff_id = s.id
+              WHERE s.staff_member_id = m.staff_id
+                AND s.line_account_id = st.line_account_id
+                AND s.is_active = 1
+                AND s.deleted_at IS NULL
+                AND sh.work_date = ?
+                AND sh.is_responsible = 1
+            )
+            OR (
+              m.role = 'store_manager'
+              AND NOT EXISTS(
+                SELECT 1 FROM rt_memberships dm
+                JOIN staff ds ON ds.staff_member_id = dm.staff_id
+                JOIN staff_shifts dsh ON dsh.staff_id = ds.id
+                WHERE dm.organization_id = st.organization_id
+                  AND (dm.store_id IS NULL OR dm.store_id = st.id)
+                  AND dm.status = 'active'
+                  AND ds.line_account_id = st.line_account_id
+                  AND ds.is_active = 1
+                  AND ds.deleted_at IS NULL
+                  AND dsh.work_date = ?
+                  AND dsh.is_responsible = 1
+              )
+            )
+          )
+        END
+      )
+    ORDER BY m.id
+  ))`;
+  return { sql, bindsFor: (storeId: string, date: string) => [storeId, date, date] };
+}
+
+function closureNotifyBatchGuardSql(
+  input: import('@line-crm/shared').RestaurantClosureInput,
+  existingClosureId: string | null,
+  existingClosureStartDate: string | null,
+) {
+  const resp = responsibleMembersSqlFragment();
+  const nm = Number(Boolean(input.notifyMedia));
+  const sid = input.storeId;
+  const rdate = existingClosureStartDate;
+  const sql = `SELECT CASE
+    WHEN ? = 0 AND NOT EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE ? IS NOT NULL AND closure_id = ? AND status <> 'reopen')
+    THEN '{"notifyMedia":0}'
+    ELSE json_object(
+      'notifyMedia', ?,
+      'channels', CASE WHEN ? = 1 THEN (SELECT json_group_array(code) FROM (SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id)) WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code)) ELSE json('[]') END,
+      'acct', (SELECT line_account_id FROM rt_stores WHERE id=?),
+      'rule', COALESCE((SELECT notify FROM rt_inventory_rules WHERE store_id=?), 1),
+      'notifyReopen', COALESCE((SELECT notify_reopen FROM rt_close_notification_settings WHERE store_id=?), 1),
+      'recipientMode', COALESCE((SELECT recipient_mode FROM rt_close_notification_settings WHERE store_id=?), 'responsible'),
+      'membershipIds', COALESCE((SELECT membership_ids_json FROM rt_close_notification_settings WHERE store_id=?), '[]'),
+      'cfgVer', COALESCE((SELECT version FROM rt_close_notification_settings WHERE store_id=?), 0),
+      'recipients', CASE WHEN ? = 1 THEN ${resp.sql} ELSE json('[]') END,
+      'openTasks', (SELECT json_group_array(json_object('channel', channel, 'startDate', start_date, 'generation', generation)) FROM (SELECT channel, start_date, generation FROM rt_closure_close_tasks WHERE ? IS NOT NULL AND closure_id=? AND status<>'reopen' ORDER BY start_date, channel, id)),
+      'reopenRecipients', CASE WHEN ? IS NOT NULL THEN ${resp.sql} ELSE json('[]') END
+    )
+  END`;
+  const binds: unknown[] = [
+    nm, existingClosureId, existingClosureId,
+    nm,
+    nm, sid,
+    sid,
+    sid,
+    sid,
+    sid,
+    sid,
+    sid,
+    nm, ...resp.bindsFor(sid, input.startDate),
+    existingClosureId, existingClosureId,
+    rdate, ...resp.bindsFor(sid, rdate ?? input.startDate),
+  ];
+  return { sql, binds };
+}
+
+/** previewも保存も同じ検査・影響計算。版はPATCH/DELETEで必須。 */
+for(const action of ['preview','create','patch'] as const) {
+ const path=action==='preview'?'/api/restaurant-test/closures/preview':action==='create'?'/api/restaurant-test/closures':'/api/restaurant-test/closures/:id';
+ restaurantTest.on(action==='patch'?'PATCH':'POST',path,requireRole('owner','admin','staff'),requirePermission('/restaurant-test/inventory'),async c=>{
+  if(!hasOrganizationSelector(c))return requiredAccount(c);
+  const org=await organizationFor(c),b=await c.req.json().catch(()=>null);
+  if(!org||!b||typeof b.storeId!=='string'||!await storeBelongsTo(c,org.id,b.storeId))return inputError(c, {success:false,error:'店舗が正しくありません'}, 400, ["storeId"]);
+  const db=dbFor(c.env,b.storeId),store=await db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(b.storeId).first<{timezone:string}>();
+  const checked=validateClosure(b,store!.timezone);
+  if(!checked)return inputError(c, {success:false,error:'日付・時間帯・種類・卓を確認してください（過去日は登録不可、期間は366日以内）'}, 400, ["storeId"]);
+  const {input,periods}=checked;
+  if(input.tableIds!.length){const tables=await db.prepare('SELECT id FROM rt_tables WHERE store_id=? AND is_active=1').bind(input.storeId).all<{id:string}>();
+   if(input.tableIds!.some(id=>!tables.results.some(t=>t.id===id)))return inputError(c, {success:false,error:'ほかの店舗・停止中の卓は指定できません'}, 400, ["storeId","tableIds"]);}
+  const id=action==='patch'?c.req.param('id'):crypto.randomUUID();
+  const excluded=action==='preview'?b.excludeId:undefined;
+  if(excluded!==undefined&&(typeof excluded!=='string'||!excluded||excluded.length>160))return inputError(c, {success:false,error:'除外する記録を確認してください'}, 400, ["excludeId"]);
+  const excludedRow=excluded?await db.prepare('SELECT id,start_date FROM rt_closures WHERE id=? AND store_id=? AND archived_at IS NULL').bind(excluded,input.storeId).first<{id:string;start_date:string}>():null;
+  if(excluded&&!excludedRow)return c.json({success:false,error:'除外する休業・貸切がありません'},404);
+  const current=action==='patch'?await db.prepare('SELECT * FROM rt_closures WHERE id=? AND store_id=? AND archived_at IS NULL').bind(id,input.storeId).first<ClosureRow>():null;
+  if(action==='patch'&&!current)return c.json({success:false,error:'休業・貸切がありません'},404);
+  if(action==='patch'&&(!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1))return inputError(c, {success:false,error:'読み込んだ版を指定してください'}, 400, ["expectedVersion"]);
+  if(current&&current.version!==b.expectedVersion)return c.json({success:false,error:'version_conflict',currentVersion:current.version},409);
+  const key=`reservation:${input.storeId}`,owner=crypto.randomUUID();
+  if(action!=='preview'&&!await acquireLock(db,key,owner))return c.json({success:false,error:'同じ店舗を更新中です'},409);
   try {
-    const value = checked.value;
-    const current = await dbFor(c.env, body.storeId).prepare(
-      `SELECT id, starts_at, guest_count, status, table_id, course_id, source_updated_at FROM rt_reservations
-       WHERE store_id = ? AND source = ? AND external_id = ? LIMIT 1`,
-    ).bind(body.storeId, body.provider, value.externalId)
-      .first<{ id: string; starts_at: string; guest_count: number; status: string; table_id: string | null; course_id: string | null; source_updated_at: string | null }>();
-    // R102: 媒体側の更新時刻が古い通知は記録だけ残して反映しない。
-    if (current?.source_updated_at && value.sourceUpdatedAt
-      && value.sourceUpdatedAt <= current.source_updated_at) {
-      await dbFor(c.env, body.storeId).prepare(
-        "UPDATE rt_sync_events SET status = 'processed', processed_at = datetime('now') WHERE id = ?",
-      ).bind(syncEventId).run();
-      return c.json({ success: true, data: { duplicate: false, stale: true, direction: 'inbound', outboundWrites: 0 } }, 200);
+   // The table could have been deleted after the initial validation and before this lock.
+   if(action!=='preview' && input.tableIds!.length){
+    const tables=await db.prepare('SELECT id FROM rt_tables WHERE store_id=? AND is_active=1').bind(input.storeId).all<{id:string}>();
+    if(input.tableIds!.some(id=>!tables.results.some(t=>t.id===id)))return inputError(c,{success:false,error:'ほかの店舗・停止中の卓は指定できません'},400,['storeId','tableIds']);
+   }
+   const preview=await closurePreview(db,input,periods,current?.id??excluded??null);
+   if(preview.conflicts.length)return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:sanitizeClosurePreview(c,preview)},409);
+   if(action==='preview') {
+    const targetClosureId=current?.id??excludedRow?.id??null;
+    const targetClosureStartDate=current?.start_date??excludedRow?.start_date??null;
+    const rows=JSON.stringify(preview.reservations.map(r=>({id:r.id,revision:r.confirmationRevision})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
+    const notify=await closureNotificationTargets(db,input,targetClosureId);
+    const guardQuery=closureNotifyBatchGuardSql(input,targetClosureId,targetClosureStartDate);
+    const notifyGuard=(await db.prepare(`${guardQuery.sql} AS guard`).bind(...guardQuery.binds).first<{guard:string}>())?.guard??'';
+    return c.json({success:true,data:{...sanitizeClosurePreview(c,preview),confirmationSnapshot:JSON.stringify({input,periods,rows,notify,notifyGuard})}});
+   }
+   let expectedRows: string | undefined;
+   let expectedNotifyGuard: string | undefined;
+   if(b.expectedSnapshot===undefined){
+    if(preview.reservations.length>0)
+      return c.json({success:false,error:'confirmation_required',code:'confirmation_required',data:{count:preview.reservations.length}},409);
+   }else{
+    if(typeof b.expectedSnapshot!=='string'||b.expectedSnapshot.length>90000)return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);
+    let expected: { input: unknown; periods: unknown; rows: unknown; notify?: unknown; notifyGuard?: unknown };
+    try{expected=JSON.parse(b.expectedSnapshot);}catch{return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);}
+    const currentNotify=await closureNotificationTargets(db,input,current?.id??null);
+    if(!expected||typeof expected.rows!=='string'||typeof expected.notify!=='string'||typeof expected.notifyGuard!=='string'||!sameClosureConfirmedInput(expected.input,input)||JSON.stringify(expected.periods)!==JSON.stringify(periods)||expected.notify!==currentNotify)
+      return c.json({success:false,error:'confirmation_changed',code:'confirmation_changed',data:{count:preview.reservations.length}},409);
+    expectedRows=expected.rows;
+    expectedNotifyGuard=expected.notifyGuard;
+   }
+   const values=[input.startDate,input.endDate,Number(input.allDay),input.startTime,input.endTime,input.kind,input.memo,JSON.stringify(input.tableIds),JSON.stringify(periods),Number(input.notifyMedia)];
+   try {
+    const snapshot=restaurantClosureSnapshotQuery(input,periods);
+    const buildGuardStmt=(existingId:string|null,existingStartDate:string|null)=>{
+     if(expectedRows===undefined){
+      return db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})='[]' THEN '{}' ELSE 'CLOSURE_CONFIRMATION_REQUIRED' END)`).bind(...snapshot.binds);
+     }
+     const notifyCheck=closureNotifyBatchGuardSql(input,existingId,existingStartDate);
+     return db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? AND (${notifyCheck.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows,...notifyCheck.binds,expectedNotifyGuard);
+    };
+    if(action==='patch'){
+     const write=db.prepare(`UPDATE rt_closures SET start_date=?,end_date=?,all_day=?,start_time=?,end_time=?,kind=?,memo=?,table_ids_json=?,periods_json=?,notify_media=?,version=version+1,updated_at=datetime('now')
+     WHERE id=? AND store_id=? AND version=? AND archived_at IS NULL`).bind(...values,id,input.storeId,b.expectedVersion);
+     const results=await db.batch([buildGuardStmt(current?.id??null,current?.start_date??null),write]);
+     const saved=results[1];
+     if(!saved.meta.changes)return c.json({success:false,error:'version_conflict'},409);
+    }else {
+     const write=db.prepare(`INSERT INTO rt_closures(start_date,end_date,all_day,start_time,end_time,kind,memo,table_ids_json,periods_json,notify_media,id,store_id,created_by,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(...values,id,input.storeId,c.get('staff')?.id??null,c.get('staff')?.name??null);
+     await db.batch([buildGuardStmt(null,null),write]);
     }
-    if (value.tableId && value.tableId !== current?.table_id) {
-      const table = await dbFor(c.env, body.storeId).prepare('SELECT id FROM rt_tables WHERE id = ? AND store_id = ? AND is_active = 1')
-        .bind(value.tableId, body.storeId).first();
-      if (!table) {
-        await dbFor(c.env, body.storeId).prepare("UPDATE rt_sync_events SET status = 'failed', error_message = ? WHERE id = ?")
-          .bind('停止中の卓は選べません', syncEventId).run();
-        return c.json({ success: false, error: '停止中の卓は選べません' }, 400);
-      }
+   }catch(error){if(String(error).includes('closure_overlap'))return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:sanitizeClosurePreview(c,await closurePreview(db,input,periods,current?.id??excluded??null))},409);
+    if(String(error).includes('malformed JSON')){
+     const failureCode=expectedRows===undefined?'confirmation_required':'confirmation_changed';
+     return c.json({success:false,error:failureCode,code:failureCode,data:{count:(await closurePreview(db,input,periods,current?.id??excluded??null)).reservations.length}},409);
     }
-    if (value.courseId && value.courseId !== current?.course_id) {
-      const course = await dbFor(c.env, body.storeId).prepare("SELECT id FROM rt_menu_items WHERE id = ? AND store_id = ? AND status = 'active'")
-        .bind(value.courseId, body.storeId).first();
-      if (!course) {
-        await dbFor(c.env, body.storeId).prepare("UPDATE rt_sync_events SET status = 'failed', error_message = ? WHERE id = ?")
-          .bind('停止中のコースは選べません', syncEventId).run();
-        return c.json({ success: false, error: '停止中のコースは選べません' }, 400);
-      }
-    }
-    // R100: 同じ卓に重なる有効予約があれば取り込まない（自分自身の更新は除く）。
-    if (value.tableId && await overlappingReservationExists(
-      dbFor(c.env, body.storeId), body.storeId, value.tableId, value.startsAt, value.endsAt, current?.id ?? null,
-    )) {
-      throw new Error('同じ卓に重なる時間の予約があります');
-    }
-    const id = crypto.randomUUID();
-    await dbFor(c.env, body.storeId).prepare(`INSERT INTO rt_reservations
-      (id, store_id, source, external_id, hub_source, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note, source_updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(store_id, source, external_id) DO UPDATE SET
-        customer_name = excluded.customer_name, customer_phone = excluded.customer_phone,
-        line_uid = excluded.line_uid, guest_count = excluded.guest_count, starts_at = excluded.starts_at,
-        ends_at = excluded.ends_at, table_id = excluded.table_id, course_id = excluded.course_id,
-        status = excluded.status, allergy_note = excluded.allergy_note, note = excluded.note,
-        source_updated_at = excluded.source_updated_at, updated_at = datetime('now')`).bind(
-          id, body.storeId, body.provider, value.externalId,
-          body.provider === 'restaurant_board' || body.provider === 'reszaiko' ? body.provider : null,
-          value.customerName, value.customerPhone, value.lineUid, value.guestCount, value.startsAt, value.endsAt,
-          value.tableId, value.courseId, value.status, value.allergyNote, value.note, value.sourceUpdatedAt,
-        ).run();
-    // R100: 時間帯在庫の予約済数を人数分だけ動かす（更新時は差分・枠移動を調整）。
-    await applyReservationInventoryChange(
-      dbFor(c.env, body.storeId), body.storeId,
-      current ? { starts_at: current.starts_at, guest_count: current.guest_count, status: current.status } : null,
-      { starts_at: value.startsAt, guest_count: value.guestCount, status: value.status ?? 'confirmed' },
-    );
-    await dbFor(c.env, body.storeId).prepare("UPDATE rt_sync_events SET status = 'processed', processed_at = datetime('now') WHERE id = ?").bind(syncEventId).run();
-    return c.json({ success: true, data: { duplicate: false, direction: 'inbound', outboundWrites: 0 } }, 201);
-  } catch (error) {
-    await dbFor(c.env, body.storeId).prepare("UPDATE rt_sync_events SET status = 'failed', error_message = ? WHERE id = ?").bind(error instanceof Error ? error.message.slice(0, 500) : 'unknown', syncEventId).run();
-    throw error;
-  }
+    throw error;}
+   const row=(await db.prepare('SELECT * FROM rt_closures WHERE id=?').bind(id).first<ClosureRow>())!;
+   return c.json({success:true,data:{closure:publicClosure(row),...sanitizeClosurePreview(c,await closurePreview(db,input,periods,id))}},action==='create'?201:200);
+  }finally {if(action!=='preview')await releaseLock(db,key,owner);}
+ });
+}
+
+restaurantTest.delete('/api/restaurant-test/closures/:id',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),delete__api_restaurant_test_closures_id_15);
+
+restaurantTest.get('/api/restaurant-test/availability',requireRole('owner','admin','staff'),get__api_restaurant_test_availability_16);
+
+for(const method of ['GET','PUT'] as const)restaurantTest.on(method,'/api/restaurant-test/close-notification-settings',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/inventory'),async c=>{
+ if(!hasOrganizationSelector(c))return requiredAccount(c);
+ const org=await organizationFor(c),b=method==='PUT'?await c.req.json().catch(()=>null):null,storeId=method==='PUT'?b?.storeId:c.req.query('storeId');
+ if(!org||typeof storeId!=='string'||!await storeBelongsTo(c,org.id,storeId))return c.json({success:false,code:'restaurant_store_mismatch',error:'店舗が正しくありません'},404);
+ try{return c.json({success:true,data:method==='GET'?await readCloseNotificationSettings(dbFor(c.env,storeId),storeId):await saveCloseNotificationSettings(dbFor(c.env,storeId),storeId,b)});}
+ catch(e){if(e instanceof StampError)return inputError(c, {success:false,error:e.message}, e.status, []);throw e;}
 });
 
-restaurantTest.post('/api/restaurant-test/tables', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ storeId?: string; code?: string; label?: string; seatType?: string; minCapacity?: number; maxCapacity?: number }>();
-  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  const seatTypes = ['counter', 'table', 'private_room', 'terrace'];
-  const min = Number(body.minCapacity);
-  const max = Number(body.maxCapacity);
-  if (!body.code?.trim() || !body.label?.trim() || !seatTypes.includes(body.seatType || '') || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) return c.json({ success: false, error: '卓の入力内容が正しくありません' }, 400);
-  const id = crypto.randomUUID();
-  await dbFor(c.env, body.storeId).prepare('INSERT INTO rt_tables (id, store_id, code, label, seat_type, min_capacity, max_capacity) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, body.storeId, body.code.trim(), body.label.trim(), body.seatType, min, max).run();
-  return c.json({ success: true, data: { id } }, 201);
-});
+restaurantTest.get('/api/restaurant-test/closures/:id/contact-status',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),get__api_restaurant_test_closures_id_contact_status_17);
 
-restaurantTest.post('/api/restaurant-test/memberships', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ storeId?: string | null; staffName?: string; email?: string; role?: string; lineUid?: string; googleEmail?: string }>();
-  if (body.storeId && !await storeBelongsTo(c, organization.id, body.storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  if (!body.staffName?.trim() || !['super_admin', 'store_manager', 'staff'].includes(body.role || '')) return c.json({ success: false, error: '氏名と役割が必要です' }, 400);
-  if (body.role === 'super_admin' && c.get('staff')?.role !== 'owner') return c.json({ success: false, error: 'SuperAdminを追加できるのはオーナーだけです' }, 403);
-  const id = crypto.randomUUID();
-  await dbFor(c.env, body.storeId).prepare(`INSERT INTO rt_memberships
-    (id, organization_id, store_id, staff_name, email, role, line_uid, google_email, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`).bind(
-      id, organization.id, body.storeId || null, body.staffName.trim(), body.email?.trim() || null,
-      body.role, body.lineUid?.trim() || null, body.googleEmail?.trim() || null,
-    ).run();
-  return c.json({ success: true, data: { id } }, 201);
-});
+restaurantTest.get('/api/restaurant-test/board',requireRole('owner','admin','staff'),get__api_restaurant_test_board_18);
 
-restaurantTest.patch('/api/restaurant-test/tables/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const current = await dbFor(c.env).prepare(`SELECT t.* FROM rt_tables t JOIN rt_stores s ON s.id = t.store_id
-    WHERE t.id = ? AND s.organization_id = ? AND (? IS NULL OR s.id = ?)`)
-    .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
-    .first<{ store_id: string; code: string; label: string; seat_type: string; min_capacity: number; max_capacity: number; is_active: number }>();
-  if (!current) return c.json({ success: false, error: '卓が見つかりません' }, 404);
-  const body = await c.req.json<{ code?: string; label?: string; seatType?: string; minCapacity?: number; maxCapacity?: number; isActive?: boolean }>();
-  const code = body.code === undefined ? current.code : body.code;
-  const label = body.label === undefined ? current.label : body.label;
-  const seatType = body.seatType === undefined ? current.seat_type : body.seatType;
-  const min = body.minCapacity === undefined ? current.min_capacity : body.minCapacity;
-  const max = body.maxCapacity === undefined ? current.max_capacity : body.maxCapacity;
-  if (typeof code !== 'string' || !code.trim() || typeof label !== 'string' || !label.trim()
-    || !['counter', 'table', 'private_room', 'terrace'].includes(seatType)
-    || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min
-    || (body.isActive !== undefined && typeof body.isActive !== 'boolean')) {
-    return c.json({ success: false, error: '卓の入力内容が正しくありません' }, 400);
-  }
-  await dbFor(c.env, current.store_id).prepare(`UPDATE rt_tables SET code = ?, label = ?, seat_type = ?, min_capacity = ?, max_capacity = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(code.trim(), label.trim(), seatType, min, max, body.isActive === undefined ? current.is_active : Number(body.isActive), c.req.param('id')).run();
-  return c.json({ success: true, data: { id: c.req.param('id') } });
-});
+restaurantTest.post('/api/restaurant-test/floors',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),post__api_restaurant_test_floors_19);
 
-restaurantTest.patch('/api/restaurant-test/memberships/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const current = await dbFor(c.env).prepare(`SELECT * FROM rt_memberships WHERE id = ? AND organization_id = ? AND (? IS NULL OR store_id = ?)`)
-    .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
-    .first<{ store_id: string | null; staff_name: string; email: string | null; role: string; line_uid: string | null; google_email: string | null; status: string }>();
-  if (!current) return c.json({ success: false, error: '所属ユーザーが見つかりません' }, 404);
-  const body = await c.req.json<{ storeId?: string | null; staffName?: string; email?: string | null; role?: string; lineUid?: string | null; googleEmail?: string | null; status?: string }>();
-  const storeId = body.storeId === undefined ? current.store_id : body.storeId === '' ? null : body.storeId;
-  const name = body.staffName === undefined ? current.staff_name : body.staffName;
-  const role = body.role === undefined ? current.role : body.role;
-  const status = body.status === undefined ? current.status : body.status;
-  if (typeof name !== 'string' || !name.trim() || !['super_admin', 'store_manager', 'staff'].includes(role)
-    || !['active', 'invited', 'suspended'].includes(status)
-    || [body.email, body.lineUid, body.googleEmail].some((value) => value !== undefined && value !== null && typeof value !== 'string')
-    || (storeId !== null && (typeof storeId !== 'string' || !await storeBelongsTo(c, organization.id, storeId)))
-    || (organization.scopedStoreId && storeId !== organization.scopedStoreId)) {
-    return c.json({ success: false, error: '所属ユーザーの入力内容が正しくありません' }, 400);
-  }
-  if ((role === 'super_admin' || current.role === 'super_admin') && c.get('staff')?.role !== 'owner') {
-    return c.json({ success: false, error: 'SuperAdminを変更できるのはオーナーだけです' }, 403);
-  }
-  const optional = (value: string | null | undefined, old: string | null) => value === undefined ? old : typeof value === 'string' ? value.trim() || null : null;
-  await dbFor(c.env, storeId || undefined).prepare(`UPDATE rt_memberships SET store_id = ?, staff_name = ?, email = ?, role = ?, line_uid = ?, google_email = ?, status = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(storeId, name.trim(), optional(body.email, current.email), role, optional(body.lineUid, current.line_uid), optional(body.googleEmail, current.google_email), status, c.req.param('id')).run();
-  return c.json({ success: true, data: { id: c.req.param('id') } });
-});
+restaurantTest.get('/api/restaurant-test/floors',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),get__api_restaurant_test_floors_20);
 
-restaurantTest.patch('/api/restaurant-test/menu/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const current = await dbFor(c.env).prepare(`SELECT m.* FROM rt_menu_items m JOIN rt_stores s ON s.id = m.store_id
-    WHERE m.id = ? AND s.organization_id = ? AND (? IS NULL OR s.id = ?)`)
-    .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
-    .first<{ store_id: string; kind: string; name: string; price: number; allergens_json: string; service_periods_json: string; status: string }>();
-  if (!current) return c.json({ success: false, error: 'メニューが見つかりません' }, 404);
-  const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string }>();
-  const kind = body.kind === undefined ? current.kind : body.kind;
-  const name = body.name === undefined ? current.name : body.name;
-  const price = body.price === undefined ? current.price : body.price;
-  const status = body.status === undefined ? current.status : body.status;
-  if (!['course', 'a_la_carte'].includes(kind) || typeof name !== 'string' || !name.trim()
-    || !Number.isInteger(price) || price < 0 || !['draft', 'active', 'archived'].includes(status)
-    || (body.allergens !== undefined && (!Array.isArray(body.allergens) || body.allergens.some((item) => typeof item !== 'string')))
-    || (body.servicePeriods !== undefined && (!Array.isArray(body.servicePeriods) || body.servicePeriods.some((item) => !['lunch', 'dinner'].includes(item))))) {
-    return c.json({ success: false, error: 'メニューの入力内容が正しくありません' }, 400);
-  }
-  await dbFor(c.env, current.store_id).prepare(`UPDATE rt_menu_items SET kind = ?, name = ?, price = ?, allergens_json = ?, service_periods_json = ?, status = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(kind, name.trim(), price, body.allergens === undefined ? current.allergens_json : JSON.stringify(body.allergens), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, c.req.param('id')).run();
-  return c.json({ success: true, data: { id: c.req.param('id') } });
-});
+restaurantTest.put('/api/restaurant-test/floors/order',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),put__api_restaurant_test_floors_order);
 
-restaurantTest.put('/api/restaurant-test/inventory/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ totalCapacity?: number; otaCapacity?: number; lineCapacity?: number; walkInCapacity?: number }>();
-  const values = [body.totalCapacity, body.otaCapacity, body.lineCapacity, body.walkInCapacity].map(Number);
-  if (values.some((value) => !Number.isInteger(value) || value < 0) || values.slice(1).reduce((a, b) => a + b, 0) > values[0]) {
-    return c.json({ success: false, error: '媒体別枠の合計は総受入枠以下にしてください' }, 400);
-  }
-  const result = await dbFor(c.env).prepare(`UPDATE rt_inventory_slots SET
-    total_capacity = ?, ota_capacity = ?, line_capacity = ?, walk_in_capacity = ?, updated_at = datetime('now')
-    WHERE id = ? AND store_id IN (
-      SELECT id FROM rt_stores WHERE organization_id = ? AND (? IS NULL OR id = ?)
-    )`).bind(
-      ...values, c.req.param('id'), organization.id,
-      organization.scopedStoreId, organization.scopedStoreId,
-    ).run();
-  if (!result.meta.changes) return c.json({ success: false, error: '対象がありません' }, 404);
-  return c.json({ success: true, data: { id: c.req.param('id') } });
-});
+restaurantTest.put('/api/restaurant-test/floors/:id',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),put__api_restaurant_test_floors_id_21);
+restaurantTest.delete('/api/restaurant-test/floors/:id',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),delete__api_restaurant_test_floors_id);
 
-restaurantTest.post('/api/restaurant-test/menu', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ storeId?: string; kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[] }>();
-  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  const price = Number(body.price);
-  if (!['course', 'a_la_carte'].includes(body.kind || '') || !body.name?.trim() || !Number.isInteger(price) || price < 0) return c.json({ success: false, error: 'メニューの入力内容が正しくありません' }, 400);
-  const id = crypto.randomUUID();
-  await dbFor(c.env, body.storeId).prepare('INSERT INTO rt_menu_items (id, store_id, kind, name, price, allergens_json, service_periods_json) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, body.storeId, body.kind, body.name.trim(), price, JSON.stringify(body.allergens || []), JSON.stringify(body.servicePeriods || ['dinner'])).run();
-  return c.json({ success: true, data: { id } }, 201);
-});
+restaurantTest.get('/api/restaurant-test/rotation',requireRole('owner','admin','staff'),get__api_restaurant_test_rotation_22);
 
-restaurantTest.post('/api/restaurant-test/gbp/posts', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ storeId?: string; postType?: string; title?: string; body?: string; ctaType?: string; ctaUrl?: string }>();
-  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  if (!['standard', 'event', 'offer'].includes(body.postType || '') || !body.title?.trim() || !body.body?.trim()) return c.json({ success: false, error: '投稿種別・タイトル・本文が必要です' }, 400);
-  const postId = crypto.randomUUID();
-  const approvalId = crypto.randomUUID();
-  const staff = c.get('staff');
-  await dbFor(c.env, body.storeId).batch([
-    dbFor(c.env, body.storeId).prepare(`INSERT INTO rt_gbp_posts
-      (id, store_id, post_type, title, body, cta_type, cta_url, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`).bind(postId, body.storeId, body.postType, body.title.trim(), body.body.trim(), body.ctaType || null, body.ctaUrl?.trim() || null),
-    dbFor(c.env, body.storeId).prepare(`INSERT INTO rt_approval_requests
-      (id, organization_id, store_id, kind, title, status, payload_json, requested_by)
-      VALUES (?, ?, ?, 'gbp_post', ?, 'pending', ?, ?)`).bind(approvalId, organization.id, body.storeId, body.title.trim(), JSON.stringify({ postId }), staff?.name || staff?.id || '管理者'),
-  ]);
-  return c.json({ success: true, data: { postId, approvalId, published: false } }, 201);
-});
+restaurantTest.get('/api/restaurant-test/reservations/:id',requireRole('owner','admin','staff'),get__api_restaurant_test_reservations_id_23);
 
-restaurantTest.put('/api/restaurant-test/gbp/reviews/:id/draft', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ replyDraft?: string }>();
-  if (!body.replyDraft?.trim()) return c.json({ success: false, error: '返信案が必要です' }, 400);
-  const result = await dbFor(c.env).prepare(`UPDATE rt_gbp_reviews SET reply_draft = ?, reply_status = 'draft', updated_at = datetime('now')
-    WHERE id = ? AND store_id IN (
-      SELECT id FROM rt_stores WHERE organization_id = ? AND (? IS NULL OR id = ?)
-    )`).bind(
-      body.replyDraft.trim(), c.req.param('id'), organization.id,
-      organization.scopedStoreId, organization.scopedStoreId,
-    ).run();
-  if (!result.meta.changes) return c.json({ success: false, error: '対象がありません' }, 404);
-  return c.json({ success: true, data: { id: c.req.param('id'), sent: false } });
-});
+// 系列への案内を許可する操作。店舗やアカウントの閲覧権限は広げない。
+restaurantTest.get('/api/restaurant-test/store-groups',requireRole('owner','admin','staff'),get__api_restaurant_test_store_groups_24);
 
-restaurantTest.put('/api/restaurant-test/line-flows/:id', requireRole('owner', 'admin'), async (c) => {
-  if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
-  const body = await c.req.json<{ title?: string; body?: string; timingMinutes?: number | null; isEnabled?: boolean }>();
-  if (!body.title?.trim() || !body.body?.trim()) return c.json({ success: false, error: 'タイトルと本文が必要です' }, 400);
-  const result = await dbFor(c.env).prepare(`UPDATE rt_line_flows SET title = ?, body = ?, timing_minutes = ?, is_enabled = ?,
-    delivery_mode = 'preview_only', updated_at = datetime('now')
-    WHERE id = ? AND organization_id = ? AND (? IS NULL OR store_id = ?)`).bind(
-      body.title.trim(), body.body.trim(), body.timingMinutes ?? null, body.isEnabled ? 1 : 0,
-      c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId,
-    ).run();
-  if (!result.meta.changes) return c.json({ success: false, error: '対象がありません' }, 404);
-  return c.json({ success: true, data: { id: c.req.param('id'), deliveryMode: 'preview_only' } });
-});
+restaurantTest.post('/api/restaurant-test/store-groups',requireRole('owner','admin'),inputJsonBoundary(),post__api_restaurant_test_store_groups_25);
+
+restaurantTest.patch('/api/restaurant-test/store-groups/:id/members/:storeId',requireRole('owner','admin'),inputJsonBoundary(),patch__api_restaurant_test_store_groups_id_members_storeId_26);
+
+restaurantTest.put('/api/restaurant-test/stores/:id/referral-location',requireRole('owner','admin'),inputJsonBoundary(),put__api_restaurant_test_stores_id_referral_location_27);

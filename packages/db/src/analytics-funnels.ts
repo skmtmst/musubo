@@ -538,8 +538,8 @@ export async function getCurrentFunnelVersion(
 /**
  * ファネル一覧と各ファネルの現在版を、件数に関係なく2問い合わせで返す。
  *
- * 以前は一覧取得後に getCurrentFunnelVersion を1件ずつ呼んでいたため、
- * ファネル数に比例してD1への往復が増えていた。現在版の決定はDB内のJOINで行う。
+ * 一覧取得後に getCurrentFunnelVersion を1件ずつ呼ぶと、
+ * ファネル数に比例してD1への往復が増える。現在版の決定はDB内のJOINで行う。
  */
 export async function getFunnelsWithCurrentVersions(
   db: D1Database,
@@ -591,6 +591,7 @@ export async function getFunnelsWithCurrentVersions(
       window_days: row.window_days,
       created_at: row.created_at,
       status: row.status,
+      confirmation_revision: row.confirmation_revision,
       currentVersion: row.current_version_id === null
         ? null
         : {
@@ -635,6 +636,7 @@ export async function setFunnelStatus(
     funnelId: string;
     status: FunnelStatus;
     expectedStatus: FunnelStatus;
+    expectedRevision?: number;
   },
 ): Promise<Funnel> {
   const funnel = await getFunnelById(db, input.lineAccountId, input.funnelId);
@@ -647,9 +649,10 @@ export async function setFunnelStatus(
     throw new Error('analytics_funnel_invalid_transition');
   }
   const result = await db.prepare(
-    `UPDATE funnels SET status = ?
-      WHERE id = ? AND line_account_id = ? AND status = ?`,
-  ).bind(input.status, input.funnelId, input.lineAccountId, input.expectedStatus).run();
+    `UPDATE funnels SET status = ?, confirmation_revision = confirmation_revision + 1
+      WHERE id = ? AND line_account_id = ? AND status = ?
+        AND (? IS NULL OR confirmation_revision = ?)`,
+  ).bind(input.status, input.funnelId, input.lineAccountId, input.expectedStatus, input.expectedRevision ?? null, input.expectedRevision ?? null).run();
   if (!result.meta?.changes) throw new Error('analytics_funnel_status_conflict');
   return (await getFunnelById(db, input.lineAccountId, input.funnelId))!;
 }
@@ -703,26 +706,38 @@ export async function createFunnelVersion(
   }
   const id = crypto.randomUUID();
   const statements: D1PreparedStatement[] = [
-    // 版番号は読み取った最大値+1を明示する。間に別の保存が割り込むと
-    // UNIQUE(funnel_id, version_number) が衝突し、下のcatchで競合へ変換する。
+    // 運用状態と読み取った現在版を、実際のINSERTと同時に照合する。
+    // 停止・保管や別保存が先に確定した場合は新版を置かない。
     db.prepare(
       `INSERT INTO analytics_funnel_versions (
          id, funnel_id, line_account_id, version_number, window_days,
          steps_json, segment_json, comparison_groups_json, created_by, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) SELECT ?, f.id, f.line_account_id, ?, ?, ?, ?, ?, ?, ?
+           FROM funnels f
+          WHERE f.id = ? AND f.line_account_id = ? AND f.status = 'active'
+            AND COALESCE((SELECT MAX(version_number) FROM analytics_funnel_versions
+                           WHERE funnel_id = f.id AND line_account_id = f.line_account_id), 0) = ?`,
     ).bind(
-      id, input.funnelId, input.lineAccountId, currentVersionNumber + 1, input.windowDays,
+      id, currentVersionNumber + 1, input.windowDays,
       JSON.stringify(steps), JSON.stringify(segment), JSON.stringify(groups),
       input.createdBy ?? null, input.createdAt,
+      input.funnelId, input.lineAccountId, currentVersionNumber,
     ),
     ...(name === null
       ? []
       : [db.prepare(
-        `UPDATE funnels SET name = ? WHERE id = ? AND line_account_id = ?`,
-      ).bind(name, input.funnelId, input.lineAccountId)]),
+        `UPDATE funnels SET name = ?, confirmation_revision = confirmation_revision + 1 WHERE id = ? AND line_account_id = ? AND status = 'active'
+           AND EXISTS (SELECT 1 FROM analytics_funnel_versions WHERE id = ? AND funnel_id = funnels.id)`,
+      ).bind(name, input.funnelId, input.lineAccountId, id)]),
   ];
   try {
-    await db.batch(statements);
+    const results = await db.batch(statements);
+    if (Number(results[0]?.meta?.changes ?? 0) !== 1) {
+      const latest = await getFunnelById(db, input.lineAccountId, input.funnelId);
+      if (!latest) throw new Error('analytics_funnel_not_found');
+      if (latest.status !== 'active') throw new Error('analytics_funnel_not_active');
+      throw new Error('analytics_funnel_version_conflict');
+    }
   } catch (error) {
     if (error instanceof Error && error.message.includes('UNIQUE')) {
       throw new Error('analytics_funnel_version_conflict');
@@ -855,7 +870,7 @@ export async function assertFunnelReferences(
         valid = await referenceExists(db, `SELECT id FROM friend_fields WHERE id = ?`, [step.match.fieldId]);
         break;
       case 'form':
-        // N-282 (#802): 参照フォームのaccount所属をDBで確かめる。別account・
+        // 参照フォームのaccount所属をDBで確かめる。別account・
         // 存在なし・未割当legacy行はfail-closedにする(存在扱いにしない)。
         valid = await referenceExists(
           db,

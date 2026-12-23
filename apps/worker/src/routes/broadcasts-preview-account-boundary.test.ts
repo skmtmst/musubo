@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 
-// N-060: タグ一斉配信のプレビュー人数は、実送信 (getFriendsByTag with
+// タグ一斉配信のプレビュー人数は、実送信 (getFriendsByTag with
 // line_account_id) と同じアカウント境界で数える。外部送信なし。
 
 type FriendRow = {
@@ -40,10 +40,9 @@ vi.mock('@line-crm/db', () => ({
   updateBroadcast: vi.fn(),
   deleteBroadcast: vi.fn(),
   getLineAccountById: vi.fn(),
-  getLineAccountScopeEntries: vi.fn(async () => [{ id: 'accA' }]),
 }));
 vi.mock('../services/account-access.js', () => ({
-  getVisibleLineAccountScope: vi.fn(),
+  getVisibleLineAccountScope: vi.fn(async () => ({ allowedAccountIds: ['accA', 'accB'], canSeeUnassigned: true })),
   canAccessAllLineAccounts: (
     _db: D1Database,
     _staff: unknown,
@@ -85,8 +84,7 @@ function countFor(query: string, bindings: unknown[]): number {
     const accountId = hasAccount ? (bindings[1] as string) : null;
     return FRIENDS.filter((f) => f.tags.includes(tagId)
       && f.is_following === 1
-      && (!hasAccount || f.line_account_id === accountId)
-      && (!query.includes('json_each') || JSON.parse(bindings[1] as string).includes(f.line_account_id))).length;
+      && (!hasAccount || f.line_account_id === accountId)).length;
   }
   const hasAccount = query.includes('line_account_id = ?');
   const accountId = hasAccount ? (bindings[0] as string) : null;
@@ -105,7 +103,7 @@ function app() {
           sql.push(entry);
           const statement = {
             bind: (...bindings: unknown[]) => { entry.bindings = bindings; return statement; },
-            first: async () => ({ count: countFor(query, entry.bindings) }),
+            first: async () => ({ cnt: countFor(query, entry.bindings) }),
             all: async () => ({ results: [] }),
             run: async () => ({}),
           };
@@ -113,7 +111,7 @@ function app() {
         },
       } as unknown as D1Database,
     };
-    c.set('staff' as never, { id: 'owner', role: 'owner', tenantId: 'tenant-a' } as never);
+    c.set('staff' as never, { id: 'owner', role: 'owner', tenantId: 'default' } as never);
     await next();
   });
   instance.route('/', broadcasts);
@@ -178,12 +176,12 @@ describe('preview-count tag account boundary (N-060)', () => {
     expect(await response.json()).toMatchObject({ success: true, data: { count: 0 } });
   });
 
-  test('line_account_id が無い配信は既定統括の範囲で数える', async () => {
+  test('所属未指定の配信は閲覧可能なアカウントの集合だけを渡す', async () => {
     const { instance, sql } = app();
     const response = await instance.request('/api/broadcasts/b-null/preview-count');
-    expect(await response.json()).toMatchObject({ success: true, data: { count: 3 } });
+    expect(await response.json()).toMatchObject({ success: true, data: { count: 8 } });
     expect(sql[0].query).not.toContain('f.line_account_id = ?');
-    expect(sql[0].bindings).toEqual(['tag-1', '["accA"]']);
+    expect(sql[0].bindings).toEqual(['tag-1', JSON.stringify(['accA', 'accB'])]);
   });
 
   test('二重実行でも同じ人数', async () => {

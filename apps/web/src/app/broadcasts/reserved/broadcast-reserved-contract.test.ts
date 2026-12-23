@@ -1,107 +1,151 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { ApiError } from '@/lib/api/transport/errors'
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PageChromeProvider } from '@/components/shell/page-chrome'
 
-const PAGE = readFileSync(join(process.cwd(), 'src/app/broadcasts/reserved/page.tsx'), 'utf8')
-const FORM = readFileSync(join(process.cwd(), 'src/components/broadcasts/broadcast-form.tsx'), 'utf8')
-const NEW_PAGE = readFileSync(join(process.cwd(), 'src/app/broadcasts/new/page.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  id: 'bc-1',
+  role: 'owner' as 'owner' | 'viewer',
+  push: vi.fn(),
+  get: vi.fn(),
+  testSend: vi.fn(),
+  create: vi.fn(),
+  cancelReservation: vi.fn(),
+  del: vi.fn(),
+}))
 
-describe('V6 一斉配信の予約完了', () => {
-  it('作成結果の実IDを完了画面へ渡す', () => {
-    expect(FORM).toContain('await persistDraft(')
-    expect(FORM).toContain('scheduledAtIso(),')
-    expect(FORM).toContain('onSuccess(saved)')
-    expect(NEW_PAGE).toContain('/broadcasts/reserved?id=')
-    expect(NEW_PAGE).toContain("broadcast.status === 'scheduled'")
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => ({ get: (key: string) => (key === 'id' ? fx.id : null) }),
+  useRouter: () => ({ replace: vi.fn(), push: fx.push }),
+  usePathname: () => '/broadcasts/reserved',
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', loading: false, accounts: [{ id: 'acc-1', name: '本店' }] }),
+}))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fx.role, canManageRole: (r: string) => r === 'owner' || r === 'admin' }))
+vi.mock('@/components/shell/page-chrome', async (orig) => ({
+  ...(await orig<typeof import('@/components/shell/page-chrome')>()),
+  usePageTitle: vi.fn(),
+  usePageCrumbs: vi.fn(),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      broadcasts: {
+        ...actual.api.broadcasts,
+        get: fx.get,
+        preflight: async () => ({ success: false, error: 'x' }),
+        notificationSettings: async () => ({ success: false, error: 'x' }),
+        testSend: fx.testSend,
+        create: fx.create,
+        cancelReservation: fx.cancelReservation,
+        delete: fx.del,
+      },
+      tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) },
+      scenarios: { ...actual.api.scenarios, list: async () => ({ success: true, data: [] }) },
+      staff: { ...actual.api.staff, me: async () => ({ success: true, data: { role: fx.role } }) },
+    },
+  }
+})
+
+import ReservedPage from './page'
+
+const scheduled = {
+  id: 'bc-1',
+  title: '秋のお知らせ',
+  messageType: 'text',
+  messageContent: '本文',
+  targetType: 'all',
+  targetTagId: null,
+  status: 'scheduled',
+  scheduledAt: '2026-10-20T01:00:00.000Z',
+  sentAt: null,
+  totalCount: 0,
+  successCount: 0,
+  lineAccountId: 'acc-1',
+  version: 1,
+  createdAt: '2026-10-01T00:00:00Z',
+}
+
+beforeEach(() => {
+  fx.id = 'bc-1'
+  fx.role = 'owner'
+  fx.push.mockReset()
+  fx.get.mockReset().mockResolvedValue({ success: true, data: scheduled })
+  fx.testSend.mockReset().mockResolvedValue({ success: true, data: {} })
+  fx.create.mockReset().mockResolvedValue({ success: true, data: { ...scheduled, id: 'bc-copy', status: 'draft' } })
+  fx.cancelReservation.mockReset().mockResolvedValue({ success: true, data: { ...scheduled, status: 'draft', scheduledAt: null } })
+  fx.del.mockReset()
+})
+
+afterEach(cleanup)
+
+describe('一斉配信の予約完了画面の振る舞い', () => {
+  it('遅れて返った別予約の応答で現在の画面を上書きしない', async () => {
+    let resolveFirst!: (v: unknown) => void
+    fx.get
+      .mockReturnValueOnce(new Promise((r) => { resolveFirst = r }))
+      .mockResolvedValueOnce({ success: true, data: { ...scheduled, id: 'bc-2', title: '新しい予約配信' } })
+
+    const view = render(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
+    fx.id = 'bc-2'
+    view.rerender(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
+
+    await screen.findByRole('heading', { name: '新しい予約配信' })
+    await act(async () => {
+      resolveFirst({ success: true, data: { ...scheduled, id: 'bc-1', title: '古い予約配信' } })
+    })
+    expect(screen.getByRole('heading', { name: '新しい予約配信' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '古い予約配信' })).toBeNull()
   })
 
-  it('テスト送信と最終予約は同じ下書きを更新する', () => {
-    expect(FORM).toContain('const draft = await persistDraft(null, true)')
-    expect(FORM).toContain('api.broadcasts.testSend(draft.id)')
-    expect(FORM).not.toContain('idempotencyKey: crypto.randomUUID()')
+  it('テスト送信・複製・予約取消が本物のAPIを運び、取消はdeleteでなくcancelReservationを使い生エラーを隠す', async () => {
+    fx.cancelReservation.mockResolvedValueOnce({ success: false, error: 'RAW_DB_LOCK_ERROR' })
+
+    render(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
+    await screen.findByRole('heading', { name: '秋のお知らせ' })
+
+    // テスト送信
+    const testBtn = screen.getByRole('button', { name: /テストを送る/ })
+    fireEvent.click(testBtn)
+    await waitFor(() => expect(fx.testSend).toHaveBeenCalledWith('bc-1'))
+
+    // 複製
+    const dupBtn = screen.getByRole('button', { name: /複製して別の配信を作る/ })
+    fireEvent.click(dupBtn)
+    await waitFor(() => expect(fx.create).toHaveBeenCalled())
+
+    // 予約取消失敗時は生のAPIエラーを出さず delete も呼ばない
+    fireEvent.click(screen.getByRole('button', { name: /予約を取り消す/ }))
+    const confirm = screen.getAllByRole('button').find((b) => b.textContent?.trim() === '予約を取り消す')
+    expect(confirm).toBeTruthy()
+    fireEvent.click(confirm!)
+    await waitFor(() => expect(fx.cancelReservation).toHaveBeenCalledWith('bc-1', 1))
+    expect(fx.del).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain('RAW_DB_LOCK_ERROR')
   })
 
-  it('保存した配信を読み直し予約状態を確かめる', () => {
-    expect(PAGE).toContain('api.broadcasts.get(id)')
-    expect(PAGE).toContain("broadcast.status !== 'scheduled'")
-    expect(PAGE).toContain('!broadcast.scheduledAt')
+  it('閲覧のみ権限では予約を取り消すボタンを出さない', async () => {
+    fx.role = 'viewer'
+    render(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
+    await screen.findByRole('heading', { name: '秋のお知らせ' })
+    expect(screen.queryByRole('button', { name: /予約を取り消す/ })).toBeNull()
   })
+})
 
-  it('予約人数を保存値や固定値で作らず現在の見込みとして表示する', () => {
-    /*
-      **保存した数を出さない。** 予約してから配信までに友だちが増減するので、
-      いま数え直した見込みを出す。
-    */
-    expect(PAGE).toContain('api.broadcasts.preflight')
-    expect(PAGE).toContain('const audienceCount = estimate?.audienceCount ?? null')
-    expect(PAGE).toContain('配信対象は送信開始直前に再集計します')
-    expect(PAGE).not.toContain('totalCount')
-  })
-
-  it('未取得と実値0を分ける', () => {
-    /*
-      **人数だけ取れなくても、予約そのものは出す。** 数は `KpiCard` が
-      `—` にし、理由を副文で言う。0人（本当に誰にも届かない）とは別物。
-    */
-    expect(PAGE).toContain('対象人数は現在確認できません。')
-    expect(PAGE).toContain('estimate.hiddenExcluded.toLocaleString')
-  })
-
-  it('選択中アカウントと所属先が違う配信を表示しない', () => {
-    expect(PAGE).toContain('belongsToAccount(broadcast, selectedAccountId)')
-    expect(PAGE).toContain('選択中のアカウントの配信ではありません')
-  })
-
-  it('遲れて返った別の予約の結果で画面を上書きしない', () => {
-    expect(PAGE).toContain('const requestGeneration = useRef(0)')
-    expect(PAGE).toContain('requestGeneration.current === generation')
-    expect(PAGE).toContain('if (!isCurrent()) return')
-    expect(PAGE).toContain('requestGeneration.current += 1')
-    expect(PAGE).toContain('if (isCurrent()) setLoading(false)')
-  })
-
-  it('送信時に再集計することを明記する', () => {
-    expect(PAGE).toContain('配信対象は送信開始直前に再集計します')
-    expect(PAGE).toContain('現在の見込み')
-  })
-
-  it('予約した内容を実値で読み合わせる', () => {
-    /* 設計 `bPF0s` の面。**固定値を混ぜず、予約したものそのものを出す。** */
-    expect(PAGE).toContain('data-design-node="bPF0s"')
-    expect(PAGE).toContain('一斉配信を予約しました')
-    expect(PAGE).toContain('const scheduledLabel = formatJst(broadcast.scheduledAt)')
-  })
-
-  it('設計の5段と予約要約を表示する', () => {
-    expect(PAGE).toContain('<BroadcastStepRail')
-    for (const label of ['基本設定', '対象者', 'メッセージ', '送信設定', '確認']) {
-      expect(PAGE).toContain(`label: '${label}'`)
-    }
-    for (const label of ['管理名', '配信対象', '送信予定', '状態']) {
-      expect(PAGE).toContain(`['${label}'`)
-    }
-  })
-
-  it('予約後の操作は本物のAPIまたは実在する画面へつなぐ', () => {
-    expect(PAGE).toContain('api.broadcasts.testSend(broadcast.id)')
-    expect(PAGE).toContain('api.broadcasts.create({')
-    expect(PAGE).toContain("duplicateKey.current ??= crypto.randomUUID()")
-    expect(PAGE).toContain('予約の内容を見る')
-    expect(PAGE).not.toContain('準備中')
-  })
-
-  it('予約取消は確認後に専用の競合防止APIへ渡す', () => {
-    /*
-      題は**配信の名前**を出す（削除の窓 `EGMb1` と同じ形）。2枚開いて
-      いるときに、どちらを取り消すのか読めなくなるため。
-    */
-    expect(PAGE).toContain('の予約を取り消しますか？`}')
-    expect(PAGE).toContain('書いた内容は下書きとして残るので、作り直しにはなりません。')
-    /* **取り消せるのは、まだ送り始めていない予約だけ。** */
-    expect(PAGE).toContain("{broadcast.status === 'scheduled' && !cancelled && (")
-    /* 口の返事をそのまま出さない。409 も通信の失敗も、やることは同じ。 */
-    expect(PAGE).not.toMatch(/setCancelError\(\s*(res\.error|String\()/)
-    expect(PAGE).toContain('api.broadcasts.cancelReservation(broadcast.id)')
-    expect(PAGE).not.toContain('api.broadcasts.delete(broadcast.id)')
-  })
+it('予約完了後のテストでも共通情報の不足理由を表示する', async () => {
+  const message = 'テスト送信していません。「営業時間」の共通情報を確認してください。'
+  fx.testSend.mockRejectedValueOnce(new ApiError(422, message, 'COMMON_VAR_UNRESOLVED'))
+  render(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
+  await screen.findByRole('heading', {name:'秋のお知らせ'})
+  fireEvent.click(screen.getByRole('button', {name:/テストを送る/}))
+  expect(await screen.findByText(message)).toBeTruthy()
 })

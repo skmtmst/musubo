@@ -2,6 +2,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 import type { MediaItem } from '@line-crm/shared'
 
 /*
@@ -69,6 +70,7 @@ vi.mock('@/lib/api', () => ({
         fixture.updates.push({ id, accountId, data })
         const updated: MediaItem = {
           ...ITEM,
+          revision: 4,
           usageExpiresAt: (data.usageExpiresAt as string | null) ?? null,
           usageConsentNote: (data.usageConsentNote as string | null) ?? null,
         }
@@ -83,7 +85,8 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
-vi.mock('./media-direct-upload', () => ({
+vi.mock('@/v8/contents/media-direct-upload', async (importOriginal: () => Promise<typeof import('@/v8/contents/media-direct-upload')>) => ({
+  ...await importOriginal(),
   extractMediaMetadata: () => Promise.resolve({}),
   fileMatchesMediaKind: () => true,
   mediaAcceptForKind: () => 'image/png',
@@ -91,10 +94,11 @@ vi.mock('./media-direct-upload', () => ({
   validateMediaFile: () => null,
 }))
 
-const { default: MediaDetailDialog } = await import('./media-detail-dialog')
+const { default: MediaDetailDialog } = await import('@/v8/contents/media-detail-dialog')
 
 const ITEM: MediaItem = {
   id: 'media-a',
+  revision: 3,
   lineAccountId: 'account-a',
   folderId: null,
   kind: 'image',
@@ -129,7 +133,6 @@ async function renderDialog(item: MediaItem = ITEM, canManage = true) {
         folderName=""
         canManage={canManage}
         onClose={() => undefined}
-        onOpenReplacement={() => undefined}
         onVersionCreated={() => undefined}
         onItemUpdated={(next) => fixture.itemUpdated.push(next)}
       />,
@@ -163,7 +166,7 @@ async function setInputValue(input: HTMLInputElement, value: string) {
   })
 }
 
-/** 利用期限の日付の選択（★V7）で YYYY-MM-DD を選ぶ。値は今までどおりの文字列。 */
+/** 利用期限の日付の選択（★管理画面）で YYYY-MM-DD を選ぶ。値は今までどおりの文字列。 */
 async function pickExpiresDate(iso: string) {
   const [y, mo, d] = iso.split('-').map(Number)
   const week = '日月火水木金土'[new Date(y, mo - 1, d).getDay()]
@@ -192,6 +195,7 @@ async function pickExpiresDate(iso: string) {
     )!.click()
     await settle()
   })
+  await act(async () => { Array.from(document.querySelector('[role="dialog"][aria-label="日付を選ぶ"]')!.querySelectorAll('button')).find((b) => b.textContent?.trim() === '確定')!.click(); await settle() })
 }
 
 /** 利用期限の日付の選択を空にする。 */
@@ -205,6 +209,7 @@ async function clearExpiresDate() {
     [...picker.querySelectorAll('button')].find((b) => b.textContent?.trim() === '消す')!.click()
     await settle()
   })
+  await act(async () => { Array.from(document.querySelector('[role="dialog"][aria-label="日付を選ぶ"]')!.querySelectorAll('button')).find((b) => b.textContent?.trim() === '確定')!.click(); await settle() })
 }
 
 beforeEach(() => {
@@ -268,7 +273,7 @@ describe('IDEA-15 利用期限・同意の表示と記録', () => {
     expect(fixture.updates).toEqual([{
       id: 'media-a',
       accountId: 'account-a',
-      data: { usageExpiresAt: '2027-03-31', usageConsentNote: '同意書確認済み' },
+      data: { expectedRevision: 3, usageExpiresAt: '2027-03-31', usageConsentNote: '同意書確認済み' },
     }])
     expect(fixture.itemUpdated.length).toBe(2) // updateの返り値とonItemUpdatedの両方
     expect(fixture.itemUpdated[1]?.usageExpiresAt).toBe('2027-03-31')
@@ -283,7 +288,7 @@ describe('IDEA-15 利用期限・同意の表示と記録', () => {
     await setInputValue(noteInput, '   ')
     await clickButton('保存する')
 
-    expect(fixture.updates[0]?.data).toEqual({ usageExpiresAt: null, usageConsentNote: null })
+    expect(fixture.updates[0]?.data).toEqual({ expectedRevision: 3, usageExpiresAt: null, usageConsentNote: null })
   })
 
   it('staffには記録の入口を出さない', async () => {
@@ -321,4 +326,43 @@ describe('IDEA-15 版と元ファイルの取り出し', () => {
 
     expect(fixture.downloadedVersions).toEqual([{ id: 'media-a', versionNo: 2, accountId: 'account-a' }])
   })
+})
+it('利用期限の編集を保存せず一覧へ戻る前に確認する', async () => {
+  window.history.replaceState(null, '', '/contents')
+  await renderDialog()
+  await clickButton('記録する')
+  const input = dialog().querySelector<HTMLInputElement>('input[id$="-consent"]')!
+  await setInputValue(input, '確認した内容')
+  const back = [...dialog().querySelectorAll('a')].find(a => a.textContent?.trim() === '登録メディア')!
+  await act(async () => { back.click(); await settle() })
+  expect(document.body.textContent).toContain('保存していない変更があります')
+})
+it('新しい版のファイルを選んだ後は一覧へ戻る前に確認する', async () => {
+  window.history.replaceState(null, '', '/contents')
+  await renderDialog()
+  const input = dialog().querySelector<HTMLInputElement>('input[type="file"]')!
+  await act(async () => {
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File(['test'], 'sample.png', { type: 'image/png' })] })
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+  })
+  const back = [...dialog().querySelectorAll('a')].find(a => a.textContent?.trim() === '登録メディア')!
+  await act(async () => { back.click(); await settle() })
+  expect(document.body.textContent).toContain('保存していない変更があります')
+})
+it('期限と同意の入力だけを破棄しても選んだファイルは残る', async () => {
+  await renderDialog()
+  const fileInput = dialog().querySelector<HTMLInputElement>('input[type="file"]')!
+  await act(async () => {
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [new File(['test'], 'sample.png', { type: 'image/png' })] })
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+  })
+  await clickButton('記録する')
+  await setInputValue(dialog().querySelector<HTMLInputElement>('input[id$="-consent"]')!, '確認した内容')
+  await clickButton('キャンセル')
+  expect(document.body.textContent).toContain('利用期限と同意の入力が消えます')
+  await clickButton('破棄する')
+  expect(document.body.textContent).toContain('選んだファイル：sample.png')
+  expect(document.body.textContent).not.toContain('確認した内容')
 })

@@ -1,30 +1,63 @@
+// @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'page.tsx'), 'utf8')
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/use-manual-href', () => ({ useManualHref: () => null }))
+vi.mock('@/v8/automations/shell', async (orig) => ({
+  ...(await orig<typeof import('@/v8/automations/shell')>()),
+  useAutomationManage: () => true,
+  useAutomationRunManage: () => ({ canExport: true }),
+  useAutomationTabCounts: () => ({ rules: 0, commonActions: 1, runs: 0 }),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      commonActions: {
+        ...actual.api.commonActions,
+        list: vi.fn().mockResolvedValue({ success: true, data: [], summary: { total: 0 }, pagination: { total: 0 } }),
+        csvUrl: vi.fn().mockReturnValue('/export.csv'),
+      },
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [], unfiledCount: 0 }) },
+    },
+  }
+})
 
-/*
- * #972 U035: 390pxでは右の「つくる」「マニュアル」が見出し・パンくず・
- * 説明を押しつぶして縦に割れ、下の画面切替タブと6列の表も潰れていた。
- * 見出し帯は折り返し、タブは折り返し、表は枠の内側で横へ動かす。
- */
-describe('U035 共通アクションの見出し・パンくずの縦割れ', () => {
-  it('見出し帯に折り返しの印と上書きがある', () => {
-    expect(PAGE).toContain('data-page-header-wrap')
-    expect(PAGE).toContain('[data-page-header-wrap] > div { flex-wrap: wrap; }')
-    expect(PAGE).toContain('[data-page-header-wrap] > div > div + div')
-  })
+import CommonActions from '@/v8/automations/common-actions'
 
-  it('画面切替タブも折り返す', () => {
-    expect(PAGE).toContain('data-tabs-row')
-    expect(PAGE).toContain('[data-tabs-row] nav:has(> span)')
-  })
+// happy-dom ではCSSの省略表示（min-width: 0 / text-overflow: ellipsis）を計測できないためCSSのみ静的確認を残す。
+const CSS = readFileSync(resolve(__dirname, '../../v8/automations/common-actions.module.css'), 'utf8')
 
-  it('6列の表は枠の内側で横へ動かせる', () => {
-    expect(PAGE).toContain('data-scroll-table')
-    expect(PAGE).toContain('[data-scroll-table] > div { overflow-x: auto; }')
-    expect(PAGE).toContain('[data-scroll-table] table { min-width: 800px; }')
+beforeEach(() => {
+  window.history.replaceState({}, '', '/common-actions')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+})
+
+afterEach(cleanup)
+
+describe('共通アクション一覧の共通枠と省略表示', () => {
+  it('共通のListPageとAutomationTabsを使い、旧手書きヘッダ・タブ属性を出さずCSS省略設定を持つ', async () => {
+    const { container } = render(React.createElement(CommonActions))
+    await screen.findByText('まだ、共通アクションはありません')
+
+    expect(container.querySelector('[data-page-template="list"]')).not.toBeNull()
+    expect(screen.getByRole('tablist', { name: 'オートメーションの種類' })).toBeTruthy()
+    expect(container.querySelector('[data-page-header-wrap]')).toBeNull()
+    expect(container.querySelector('[data-tabs-row]')).toBeNull()
+    expect(CSS).toContain('min-width: 0')
+    expect(CSS).toContain('text-overflow: ellipsis')
   })
 })

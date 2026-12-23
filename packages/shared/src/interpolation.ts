@@ -1,3 +1,6 @@
+import { parseInterpolationDefinitionReference } from './interpolation-definition-reference.js';
+import { isRecipientReservationInterpolation, parseFormAnswerInterpolation } from './interpolation-catalog.js';
+
 /*
  * 本文に書ける差し込みの一覧と、その種別。
  *
@@ -27,6 +30,7 @@ const PER_RECIPIENT = [
  * 誰に送っても同じ値になる。
  */
 const BROADCAST_WIDE = [
+  /^account\.name$/,
   /^liff_id$/,
   /^var\.[a-z][a-z0-9_]*$/,
   /^date([+-]\d+)?(:[a-z_]+)?$/,
@@ -38,22 +42,27 @@ export const INTERPOLATION_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 
 /** 本文に書かれている差し込みの名前を、重複なく集める。 */
 export function listInterpolations(content: string): string[] {
-  return [...new Set([...content.matchAll(INTERPOLATION_RE)].map((m) => m[1].trim()))];
+  return [...new Set([...normalizeStoreInterpolations(content).matchAll(INTERPOLATION_RE)].map((m) => m[1].trim()))];
 }
 
 /** 相手ごとに変わるか。 */
 export function isPerRecipientInterpolation(name: string): boolean {
-  return PER_RECIPIENT.some((re) => re.test(name));
+  return PER_RECIPIENT.some((re) => re.test(name))
+    || parseInterpolationDefinitionReference(name)?.kind === 'friend_field'
+    || parseFormAnswerInterpolation(name) !== null
+    || isRecipientReservationInterpolation(name);
 }
 
 /** 配信全体で1つに決まるか。 */
 export function isBroadcastWideInterpolation(name: string): boolean {
-  return BROADCAST_WIDE.some((re) => re.test(name));
+  return !isPerRecipientInterpolation(name) && (BROADCAST_WIDE.some((re) => re.test(name)) || parseInterpolationDefinitionReference(name)?.kind === 'common_var');
 }
 
 /** 一斉配信で置き換えられるか。 */
 export function isSupportedInterpolation(name: string): boolean {
-  return isPerRecipientInterpolation(name) || isBroadcastWideInterpolation(name);
+  return PER_RECIPIENT.some((re) => re.test(name)) || BROADCAST_WIDE.some((re) => re.test(name)) || parseInterpolationDefinitionReference(name)!==null
+    || parseFormAnswerInterpolation(name)!==null
+    || name.startsWith('reservation.')&&isRecipientReservationInterpolation(name);
 }
 
 /**
@@ -69,4 +78,10 @@ export function findUnsupportedInterpolations(content: string): string[] {
 /** 1人ずつ送る必要があるか。 */
 export function needsPerRecipientDelivery(content: string): boolean {
   return listInterpolations(content).some(isPerRecipientInterpolation);
+}
+
+/** 店舗の共通情報の正規キー。値がない場合は送信前確認で止める。 */
+export const STORE_INTERPOLATION_KEYS = ['store_phone','reservation_url'] as const;
+export function normalizeStoreInterpolations(content:string):string {
+ return content.replace(/\{\{\s*(店の電話番号|予約ページ)\s*\}\}|\{(店の電話番号|予約ページ)\}/g,(_m,a:string,b:string)=>`{{var.${(a??b)==='店の電話番号'?'store_phone':'reservation_url'}}}`);
 }

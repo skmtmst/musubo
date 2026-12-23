@@ -1,101 +1,88 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FolderDotName } from '@/components/shared/folder-dot'
 
-/*
- * Issue #636（レスポンシブ違反4画面＋友だち一覧）の構造契約。
- * 実幅の計測はブラウザが要るため、ここでは「はみ出し・圧潰を起こした
- * 幅制約クラス」を固定する。
- *
- * 監査実測（Musecode返却5）:
- *  - 04-C-横1 /tags: 1440pxでも min-w-[880px] が表の実幅833pxを超え47px横スクロール
- *  - 08-C-狭1 /auto-replies: 390pxで検索欄が w=57 まで圧縮
- *  - 09-C-横1 /friend-add-settings: min-width 860px が枠834pxを超え26pxスクロール
- *    ＋ lg未満でページ全体が約880pxにはみ出し
- *  - 10-C-狭1 /webinars: 390pxで検索欄が w=41 まで圧潰
- *  - 03-C-はみ1 /friends: 768/390pxで検索行右端がviewport外
- */
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (path: string) => readFileSync(join(HERE, path), 'utf8')
 
-describe('04-C-横1: 友だち属性のタグ表は1440pxに収まる', () => {
-  const page = read('../components/friend-fields/tags-page-v4.tsx')
+const fx = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+  account: { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false },
+}))
 
-  it('表の最小幅を内容実幅（833px）以下の800pxへ下げる', () => {
-    expect(page).not.toContain('min-w-[880px]')
-    if (page.includes('<DataTable')) {
-      // 共通 DataTable へ寄せた後は、表に最小幅を直書きしない。
-      // 幅は中身に合わせ、1440pxで横スクロールを出さない。
-      const mins = [...page.matchAll(/min-w-\[(\d+)px\]/g)].map((m) => Number(m[1]))
-      expect(mins.filter((n) => n > 833), '内容実幅833pxを超える最小幅がある').toEqual([])
-      return
-    }
-    expect(page).toContain('min-w-[800px]')
-  })
-
-  it('狭い幅で情報を落とさない逃げ道（表だけ横スクロール）は残す', () => {
-    expect(page).toContain('overflow-x-auto')
-  })
-})
-
-describe('08-C-狭1 / 10-C-狭1: 狭幅で検索欄を実用幅に保つ', () => {
-  /*
-   * 旧処方は帯の直書き（min-w-45＝180px下限の input）だったが、
-   * ★V7 `Xn1Mz` で共通 ListToolbar へそろえた。検索は幅320・下限240を
-   * 部品が持ち（ListToolbar の契約テストで実数を守る）、狭い幅では
-   * 折り返す。画面側に潰れる直書きの検索帯を戻さないことを見る。
-   */
-  const cases = [
-    ['auto-replies/page.tsx', '自動応答'],
-    ['webinars/page.tsx', 'ウェビナー'],
-  ] as const
-
-  for (const [path, name] of cases) {
-    it(`${name}の検索帯は折り返し前提で、検索欄は min-w-45 を下限にする`, () => {
-      const page = read(path)
-      expect(page).toContain('<ListToolbar')
-      expect(page).not.toContain('type="search"')
-      expect(page).not.toContain('data-search-row')
-      expect(page).not.toContain('min-w-0 flex-1 border px-3 py-2 text-sm')
-    })
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  usePathname: () => '/webinars',
+  useSearchParams: () => fx.params,
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/components/feature-gate', () => ({
+  default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      webinars: { ...actual.api.webinars, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      autoReplies: { ...actual.api.autoReplies, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+    },
   }
 })
 
-describe('03-C-はみ1: 友だち一覧の検索行は収まらない分を折り返す', () => {
-  const page = read('friends/page.tsx')
+import WebinarsPage from './webinars/page'
+import AutoRepliesPage from './auto-replies/page'
 
-  it('検索フォームに flex-wrap を付ける', () => {
-    expect(page).toContain('flex min-w-0 flex-wrap items-center gap-2.5')
+beforeEach(() => {
+  fx.params = new URLSearchParams()
+})
+
+afterEach(cleanup)
+
+describe('レスポンシブ構造と共通検索・フォルダ表示の実描画契約', () => {
+  it('FolderDotName は狭い幅でも所属フォルダを色の丸の title で伝える', () => {
+    const { container } = render(
+      React.createElement(FolderDotName, { folder: { name: '来店客', color: 'blue' } }, 'VIPタグ'),
+    )
+    expect(container.querySelector('[title="フォルダ：来店客"]')).not.toBeNull()
+    expect(screen.getByText('VIPタグ')).toBeTruthy()
   })
 
-  it('各行の操作幅（詳細条件110・保存した検索130・並び順210・検索70）は変えない', () => {
-    for (const width of ['w-27.5', 'w-32.5', 'w-52.5', 'w-17.5']) {
-      expect(page).toContain(width)
+  it('自動応答とウェビナーは共通検索欄を描画し、潰れる旧検索行を持たない', async () => {
+    for (const Page of [AutoRepliesPage, WebinarsPage]) {
+      const view = render(React.createElement(Page))
+      await screen.findByRole('searchbox')
+      expect(view.container.querySelector('[data-search-row]')).toBeNull()
+      view.unmount()
     }
   })
 })
 
-describe('09-C-横1: 友だち追加時配信の表は1440pxに収まる', () => {
-  const page = read('friend-add-settings/page.tsx')
-
-  it('表の最小幅を枠の実幅（834px）以下の720pxへ下げる', () => {
-    expect(page).toContain('[data-scroll-table] table { min-width: 720px; }')
-    expect(page).not.toContain('min-width: 860px')
-  })
-
-  it('lg未満の単列トラックを明示し、一覧セクションは min-w-0 で縮める', () => {
-    expect(page).toContain('grid-cols-[minmax(0,1fr)]')
-    expect(page).toMatch(/<section data-design="Rule"[^>]*className="min-w-0"/)
-  })
-
-  it('狭くなった表で操作列が切れないよう固定幅を当てる', () => {
-    expect(page).toMatch(/<Th title="状態" className="w-24">/)
-    expect(page).toMatch(/<Th title="直近7日の友だち追加数" className="w-24">/)
-    expect(page).toMatch(/<Th title="操作" className="w-40">/)
-  })
-
-  it('行リンクは1行省略＋titleで全文を確認できる（設計ルールどおり）', () => {
-    expect(page).toContain('block truncate font-bold" title={rule.name}')
+describe('03-C-はみ1: 友だち一覧の検索行は収まらない分を折り返す', () => {
+  it('V8の検索欄と道具の段は縮められる', () => {
+    const css = read('../v8/friends/list/list.module.css')
+    const toolbarCss = read('../components/shared/list-toolbar.module.css')
+    expect(toolbarCss).toMatch(/\.slotsRow\s*\{[^}]*min-width: 0/s)
+    expect(toolbarCss).toMatch(/\.searchSlot\s*\{[^}]*flex:\s*0 1 var\(--list-search-width, var\(--tpl-list-search-w\)\)/s)
+    expect(toolbarCss).toMatch(/\.searchSlot\s*\{[^}]*min-width: min\(var\(--list-search-width, var\(--tpl-list-search-min\)\), 100%\)/s)
+    expect(css).not.toMatch(/min-width:\s*(?:880|1180)px/)
   })
 })

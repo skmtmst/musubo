@@ -1,5 +1,5 @@
 /*
- * N-243 (#817): 「たまる決めごと」の並び順保存を部分適用しない。
+ *  「たまる決めごと」の並び順保存を部分適用しない。
  *
  * 実SQLite（better-sqlite3 + bootstrap.sql）に実物の scoring ルートを
  * 当て、認証も実物（Bearer APIキー→staff→権限・account境界）で通す。
@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 function asD1(sqlite: Database.Database): D1Database {
@@ -143,6 +143,9 @@ beforeEach(async () => {
   sqlite.exec(readFileSync(join(process.cwd(), '../../packages/db/bootstrap.sql'), 'utf8'));
   sqlite.pragma('foreign_keys = OFF');
   seed(sqlite);
+  // 権限と冪等性の試験を MFA で先に止めないよう、明示的に無効の fixture を使う。
+  sqlite.exec("INSERT OR REPLACE INTO platform_settings(key,value) SELECT 'auth.mfa.required:'||id,'false' FROM tenants");
+
   db = asD1(sqlite);
   ({ scoring: scoringRoute } = await import('./scoring.js'));
 });
@@ -162,7 +165,7 @@ describe('決めごと並び順の部分適用(N-243)', () => {
     expect(swappedA.status).toBe(200);
     expect(swappedB.status).toBe(409);
 
-    // Aだけ新しい順序、Bは古いまま = 部分適用。これが直す前の振る舞い。
+    // 並び順が片側だけ変わる部分適用を検出する。
     expect(draftRow(ruleA).sort_order).toBe(1);
     expect(draftRow(ruleB).sort_order).toBe(1);
   });
@@ -269,5 +272,38 @@ describe('決めごと並び順の部分適用(N-243)', () => {
     expect((await putOrder(ACC_A, [ruleA], KEY_STAFF)).status).toBe(403);
     expect((await putOrder(ACC_A, [ruleA])).status).toBe(401);
     expect(draftRow(ruleA).sort_order).toBe(0);
+  });
+});
+
+
+describe('たまる決めごとの変更権限（実認証と実DB）', () => {
+  test.each(['owner', 'admin', 'staff'] as const)('%s の閲覧専用は作成・更新・下書き保存を403で拒否し、保存内容は変えない', async (role) => {
+    const ruleId = await makeRule(ACC_A, '変更前', 0);
+    const before = sqlite.prepare('SELECT * FROM mileage_earning_rule_drafts WHERE rule_id = ?').get(ruleId);
+    sqlite.prepare("UPDATE staff_members SET role = ?, access_level = 'read_only' WHERE id = 'owner-1'").run(role);
+    const requests = [
+      ['POST', '/api/mileage/rules', { name: '追加禁止', eventType: 'message_received', amount: 10, lineAccountId: ACC_A }],
+      ['PUT', `/api/mileage/rules/${ruleId}`, { name: '変更禁止', eventType: 'message_received', amount: 10 }],
+      ['PATCH', `/api/mileage/earning-rules/${ruleId}/draft`, { accountId: ACC_A, expectedVersion: 1, draft: { name: '保存禁止', eventType: 'message_received', amount: 10, initialStatus: 'available', sortOrder: 0 } }],
+    ] as const;
+    for (const [method, path, body] of requests) {
+      const response = await call(method, path, body, KEY_OWNER);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ success: false, error: expect.stringContaining('閲覧のみ') });
+    }
+    expect(sqlite.prepare('SELECT * FROM mileage_earning_rule_drafts WHERE rule_id = ?').get(ruleId)).toEqual(before);
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM mileage_rules').get()).toEqual({ n: 1 });
+    sqlite.close();
+  });
+
+  test('変更権限のない担当者は、マイルを閲覧できても下書きを保存できない', async () => {
+    const ruleId = await makeRule(ACC_A, '変更前', 0);
+    sqlite.prepare("UPDATE staff_members SET permission_keys = '[\"/mileage\"]' WHERE id = 'staff-role'").run();
+    const response = await call('PATCH', `/api/mileage/earning-rules/${ruleId}/draft`, {
+      accountId: ACC_A, expectedVersion: 1, draft: { name: '変更禁止', eventType: 'message_received', amount: 10 },
+    }, KEY_STAFF);
+    expect(response.status).toBe(403);
+    expect(draftRow(ruleId).version).toBe(1);
+    sqlite.close();
   });
 });

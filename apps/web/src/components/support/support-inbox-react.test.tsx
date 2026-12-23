@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,6 +109,7 @@ let hidden = false
 
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-11-17T00:00:00.000Z'))
   net.calls.length = 0
   net.handler = respond
   inboxByStatus.clear()
@@ -143,16 +145,8 @@ async function wait(ms: number) {
 
 /** 絞り込みの選択を変える。Reactが見ている値も一緒に動かす。 */
 async function selectFilter(next: string) {
-  const select = host.querySelector('select')
-  if (!select) throw new Error('絞り込みが見つかりません')
-  const setValue = Object.getOwnPropertyDescriptor(
-    globalThis.HTMLSelectElement.prototype,
-    'value',
-  )?.set
-  await act(async () => {
-    setValue?.call(select, next)
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  const labels: Record<string, string> = { open: '未解決', unread: '未対応', in_progress: '対応中', resolved: '対応済み', all: 'すべて' }
+  await chooseFavoriteFilter(labels[next])
 }
 
 /** 一覧の行を名前で選ぶ。 */
@@ -167,6 +161,22 @@ async function choose(name: string) {
 }
 
 describe('問い合わせ受信箱の実React動作(#630)', () => {
+  it('別の会話を選ぶと、取得中は前の会話の詳細を消す', async () => {
+    inboxByStatus.set('open', [item('t1', '最初さん', 'resolved'), item('t2', '次の人', 'unread')])
+    threadStatus.set('t1', 'resolved')
+    let resolveNext: (value: unknown) => void = () => { throw new Error('未設定') }
+    net.handler = (url) => url === '/api/support/email/threads/t2'
+      ? new Promise((resolve) => { resolveNext = resolve })
+      : respond(url)
+    await render()
+    await choose('最初さん')
+    expect(host.querySelector('h2')?.textContent).toBe('件名 t1')
+    await choose('次の人')
+    expect(host.querySelector('h2')?.textContent).not.toBe('件名 t1')
+    await act(async () => { resolveNext(await respond('/api/support/email/threads/t2')) })
+    expect(host.querySelector('h2')?.textContent).toBe('件名 t2')
+  })
+
   it('「対応済み」「すべて」へ変えても初回は取りに行き、前の一覧を残さない', async () => {
     inboxByStatus.set('open', [item('t1', '未解決さん', 'unread')])
     inboxByStatus.set('resolved', [item('t2', '対応済みさん', 'resolved')])
@@ -174,6 +184,7 @@ describe('問い合わせ受信箱の実React動作(#630)', () => {
 
     await render()
     expect(host.textContent).toContain('未解決さん')
+    expect(inboxCalls('open')).toBe(1)
 
     // 対応済みは5秒更新の対象外だが、初回の1回は取る。
     await selectFilter('resolved')
@@ -230,7 +241,7 @@ describe('問い合わせ受信箱の実React動作(#630)', () => {
     await render()
     await wait(30_000)
     expect(inboxCalls('open')).toBe(0)
-    expect(host.textContent).toContain('対応待ちを読み込んでいます')
+    expect(host.querySelector('[aria-label="対応待ちを読み込んでいます"][aria-busy="true"]')).not.toBeNull()
 
     hidden = false
     await act(async () => {

@@ -1,6 +1,7 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /*
- * 保存の知らせ（Toast）。★V7 共通部品その2 §2。
+ * 保存の知らせ（Toast）。★管理画面 共通部品その2 §2。
  *
  * 「保存しました」「削除しました」など、画面の中に文で出していた
  * 知らせを右下にまとめる。4秒で消える。読み上げには role=status で
@@ -19,14 +20,17 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(360px, calc(100vw - 32px));
 }
 
 .host[hidden] {
   display: none;
 }
 
-/* 知らせ1件。黒地に白字（成功・失敗の色分けはしない）。 */
+/*
+ * 知らせ1件。★管理画面 §2 の決まり「知らせは黒にしない（2026-09-30 オーナー）」に
+ * そろえ、白地・細い線・段2（浮く）の影にする。文字は ink。
+ * 成功・失敗は印の色だけで分ける（緑=成功、赤=失敗）。
+ */
 .toast {
   /*
    * 消えるまでの時間。`notifyToast` の規定値（4000ms）と合わせる。
@@ -35,30 +39,22 @@
   --toast-duration: 4000ms;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-control);
-  background: var(--color-ink);
-  color: var(--color-canvas);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: 1.6;
+  background: var(--color-canvas);
+  color: var(--color-ink);
 }
 
 .icon {
-  width: 15px;
-  height: 15px;
   flex: none;
 }
 
-/* うまくいった印。黒地に載せる薄い緑（飾りなので読み上げない）。 */
+/* うまくいった印。白地に載せる濃い緑（飾りなので読み上げない）。 */
 .iconSuccess {
-  color: var(--color-success-bg);
+  color: var(--color-kpi-positive);
 }
 
-/* できなかった印。黒地に載せる薄い赤（飾りなので読み上げない）。 */
+/* できなかった印。白地に載せる赤（飾りなので読み上げない）。 */
 .iconError {
-  color: var(--color-status-danger-soft);
+  color: var(--color-danger-action);
 }
 
 .message {
@@ -66,15 +62,13 @@
   flex: 1;
 }
 
-/* 「元に戻す」。知らせ1件に1つまで。 */
+/* 「元に戻す」。知らせ1件に1つまで。白地では濃い緑で示す。 */
 .undo {
   flex: none;
   border: 0;
-  padding: 4px 8px;
   background: transparent;
-  color: var(--color-canvas);
+  color: var(--color-accent-deep);
   font: inherit;
-  text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
 }
@@ -94,11 +88,88 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-canvas);
+  color: var(--color-ink-faint);
   cursor: pointer;
+}
+
+.close:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--color-canvas-sunken);
 }
 
 .close:focus-visible {
   outline: revert;
 }
+
+/*
+ * ★V8 の動き（MOTION.md「知らせ」）：下から 8px 浮き出しながら入る
+ * （200ms ease-out）。出る側は今の仕組みが即時に外すため入りだけ。
+ * 「動きを減らす」設定では globals の規定で一瞬になる。
+ */
+:root .toast {
+  animation: toast-v8-enter var(--motion-base) var(--motion-ease-out);
 }
+
+/*
+ * 消えるとき（動きの点検 13 番）：窓と同じ「消えかけ」の印 data-closing の間、
+ * 透明度を 1→0 へ一方向に下げる（--motion-exit）。入りの動きは止め、
+ * 押せないようにする。動きを減らす設定では印が立たず即時に外れる。
+ */
+:root .toast[data-closing] {
+  animation: toast-v8-leave var(--motion-exit) var(--motion-ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes toast-v8-leave {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .toast[data-closing] {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+@keyframes toast-v8-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ★V8（夕13）：重なる物の外縁は border-soft（TOKENS-20261001）。 */
+:root .toast {
+  border-color: var(--color-border-soft);
+}
+}
+
+/* 正本 Q6cQB / tnWX9。閉じる操作と消える期限は残す。 */
+:root .host { max-width: min(380px, calc(100vw - 32px)); }
+:root .toast {
+  width: 380px; max-width: 100%; gap: 10px; padding: 12px 14px;
+  border: 0; outline: 1px solid var(--color-hairline); outline-offset: -1px;
+  border-radius: var(--polish-radius-card); box-shadow: var(--v8-parts-toast-shadow);
+  font-family: var(--font-sans);
+  font-size: 13px; line-height: 20px; font-weight: var(--font-weight-ui);
+}
+:root .icon { width: 16px; height: 16px; }
+:root .undo { padding: 0; min-height: 0; font-weight: 600; text-decoration: none; line-height: 20px; }
+
+/* 正本HTMLと同じ文字の描画。管理画面 の描画には触れない。 */
+
+/* ・・：10-10 に採用した共通の形。 */
+html:root .host { bottom: var(--toast-bottom, var(--space-16)); }
+html:root .toast { background: var(--color-canvas); color: var(--color-ink); outline: 1px solid var(--color-code-border); box-shadow: var(--shadow-float); }
+html:root .message { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html:root .iconInfo { color: var(--color-status-info); }

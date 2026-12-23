@@ -1,0 +1,216 @@
+/*
+ * ★V8 コンバージョンの一覧（Pencil ・1152 ・閲覧のみ ）。
+ * 枠・見出し・数の帯・フォルダの列は型（ListPage）が持つ。ここは表と道具の中身だけ。
+ */
+
+/* 外側の余白と道具の畳み方は一覧型・共通の道具列が持つ。 */
+.tableWrap { min-width: 0; }
+.colTrigger { width: var(--tpl-cn-col-trigger); min-width: 0; }
+.colCount { width: var(--tpl-cn-col-count); }
+.colValue { width: var(--tpl-cn-col-value); }
+.colUsage { width: var(--tpl-cn-col-usage); min-width: 0; }
+.colOps { width: var(--tpl-cn-control-h); }
+
+/* 何が起きたら数えるか・使われている場所（1行目 12・2行目 11）。 */
+.cellMain,
+.usageMain {
+  display: block;
+  max-width: 100%;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-main-lh);
+}
+.cellMain {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usageMain {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cellSub {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-cn-sub-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.num {
+  display: block;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-main-lh);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 行の右端：使う場所を足すと「…」。メニューの位置の目印が行を1段増やさないよう横に並べる。 */
+.opsBox {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-cn-ops-gap);
+}
+/* 閲覧のみ：押せないボタンは置かず、場所だけ空ける。 */
+.opsSpace {
+  display: block;
+  width: var(--tpl-cn-ops-space-w);
+  height: var(--tpl-cn-control-h);
+}
+.createSpace {
+  display: block;
+  height: var(--tpl-cn-control-h);
+
+}
+.createSpaceRow {
+  display: block;
+  flex-shrink: 0;
+  width: var(--tpl-cn-create-w);
+  height: var(--tpl-cn-control-h);
+}
+
+/* 表の下の小窓（詳細・止める）。左右に並べる。 */
+.panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--tpl-cn-panel-gap);
+  margin: var(--tpl-cn-panels-margin);
+  margin-top: calc(-1 * var(--tpl-cn-field-gap));
+}
+.panelTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--tpl-cn-panel-title-lh);
+}
+.panelMore { margin-left: auto; }
+.panelLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-cn-pill-gap);
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-panel-text-lh);
+}
+.panelFact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-label-tag-gap);
+}
+.panelLabel {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-cn-panel-text-lh);
+}
+.panelText {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-main-lh);
+  overflow-wrap: anywhere;
+}
+.panelButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-cn-ops-gap);
+}
+.panelActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--tpl-cn-ops-gap);
+}
+.secretBox {
+  margin: 0;
+  padding: var(--tpl-cn-secret-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+.fieldBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-cn-field-gap);
+}
+
+
+/* 表の下の案内。 */
+.footNote {
+  margin: 0;
+  padding: var(--tpl-cn-foot-pad);
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-cn-sub-lh);
+}
+.footNoteNarrow {
+  padding: var(--tpl-cn-foot-pad-narrow);
+}
+.pagerCount {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.inlineNotice {
+  margin: var(--tpl-cn-table-margin);
+  margin-bottom: var(--tpl-cn-notice-after);
+}
+/* 1152 の板：案内の帯 → 1段目 → 2段目。 */
+.narrowTools {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--tpl-toolbar-gap);
+  min-width: 0;
+}
+.narrowTools > .noticeRow {
+  margin-bottom: var(--tpl-cn-narrow-notice-after);
+}
+.narrowRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+  min-width: 0;
+}
+.narrowChips {
+  min-width: 0;
+  overflow: hidden;
+}
+.narrowChips > div[role='group'] {
+  display: flex;
+  gap: var(--tpl-toolbar-gap);
+}
+.narrowFolder { width: var(--tpl-narrow-folder-w); }
+.narrowFolder :global(*) { max-width: 100%; }
+.narrowFolder :global(button) { width: 100%; }
+.narrowSearch { width: var(--tpl-cn-search-w); }
+.spacer { flex: 1 1 0; }
+
+/* 閲覧のみの帯（数の帯の上）。薄い青の地・目の印・枠なし。 */
+.viewerBand { margin: var(--tpl-cn-ro-margin); }
+.statsNotice {
+  padding: var(--tpl-cn-stats-notice-pad);
+}
+
+/* 骨組みの棒。 */
+.skeletonName { display: block; width: 75%; height: var(--tpl-cn-skeleton-h); }
+.skeletonNum { display: block; width: 60%; height: var(--tpl-cn-skeleton-h); margin-left: auto; }
+
+/* 名前の前のフォルダの丸の分だけ、状態の札を名前の頭にそろえる。 */
+.pillIndent {
+  display: block;
+  padding-left: var(--tpl-folder-dot-indent);
+}
+
+/* ：状態は固定の列。操作列の幅は共通ActionCellに任せる。 */
+.colState { flex: none; width: var(--tpl-list-state-w); }

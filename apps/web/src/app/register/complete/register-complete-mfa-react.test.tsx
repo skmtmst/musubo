@@ -2,6 +2,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { captureTwoFactorChallenge } from '@/lib/admin-session'
 
 import RegisterCompletePage from './page'
 
@@ -31,7 +32,7 @@ vi.mock('@/lib/auth-email', async (importOriginal) => {
     ...actual,
     authRequest: vi.fn(async (path: string) => {
       if (path.startsWith('/api/auth/register/check')) {
-        return { ok: true, data: { email: 'new@example.com', trialDays: 30 } }
+        return { ok: true, data: { email: 'new@example.com', trialDays: 30, companyName: '株式会社テスト', contactName: '見本 141' } }
       }
       return fixture.completeResponse
     }),
@@ -85,14 +86,12 @@ async function fillAndSubmit() {
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }
   const inputs = host.querySelectorAll('input')
-  const tenant = [...inputs].find((i) => i.id.includes('tenant') || i.name === 'tenantName')!
-  const name = [...inputs].find((i) => i.id.includes('name') && i !== tenant)!
   const passwords = [...inputs].filter((i) => i.type === 'password')
+  expect(host.querySelector('#complete-tenant')?.textContent).toBe('株式会社テスト')
+  expect(host.querySelector('#complete-name')?.textContent).toBe('見本 141')
   await act(async () => {
-    setValue(tenant, '株式会社テスト')
-    setValue(name, '山田 太郎')
-    setValue(passwords[0], 'Abcdefg1')
-    setValue(passwords[1], 'Abcdefg1')
+    setValue(passwords[0], 'StrongPass123!')
+    setValue(passwords[1], 'StrongPass123!')
   })
   const form = host.querySelector('form')!
   await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
@@ -104,11 +103,23 @@ describe('N-426: 登録完了直後の二段階設定への分岐', () => {
     await render()
     await fillAndSubmit()
     expect(window.location.pathname).toBe('/login/two-factor/setup')
+    expect(window.location.search).toBe('')
     expect(new URLSearchParams(window.location.hash.slice(1)).get('lh_2fa')).toBe('setup-tok-9')
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('lh_nonce')).toMatch(/^[0-9a-f-]{36}$/)
+    expect(captureTwoFactorChallenge()).toBe('setup-tok-9')
     expect(window.sessionStorage.getItem('lh_admin_session_fallback')).toBeNull()
   })
 
-  it('twoFactorSetup でなければ従来どおりセッションを受け取り /hq へ進む', async () => {
+  it('新料金の申込は二段階認証後に料金確認へ進む印を引き継ぐ', async () => {
+    fixture.completeResponse = { ...fixture.completeResponse,
+      data: { ...fixture.completeResponse.data, newPricingFlow: true } }
+    await render()
+    await fillAndSubmit()
+    expect(window.location.pathname).toBe('/login/two-factor/setup')
+    expect(window.location.search).toBe('?next=musubo-pricing')
+  })
+
+  it('従来の申込はセッションを受け取り統括へ進む', async () => {
     fixture.completeResponse = {
       ok: true,
       data: { tenantId: 't1', deviceMarker: 'dm-1', sessionToken: 'sess-9' },
@@ -118,5 +129,35 @@ describe('N-426: 登録完了直後の二段階設定への分岐', () => {
     await fillAndSubmit()
     expect(window.location.pathname).toBe('/hq')
     expect(window.sessionStorage.getItem('lh_admin_session_fallback')).toBe('sess-9')
+  })
+
+  it('新料金の申込で二段階設定が不要なら料金確認へ進む', async () => {
+    fixture.completeResponse = { ok: true,
+      data: { tenantId: 't1', deviceMarker: 'dm-1', newPricingFlow: true, sessionToken: 'sess-9' },
+      csrfToken: 'csrf-2' }
+    await render()
+    await fillAndSubmit()
+    expect(window.location.pathname).toBe('/hq/onboarding/pricing')
+  })
+
+  it('M045: csrf保存に失敗しても登録は進む（止まらない）', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key === 'lh_csrf') throw new Error('QuotaExceededError')
+        store.set(key, String(value))
+      },
+      removeItem: (key: string) => void store.delete(key),
+      clear: () => store.clear(),
+    })
+    fixture.completeResponse = {
+      ok: true,
+      data: { tenantId: 't1', deviceMarker: 'dm-1' },
+      csrfToken: 'csrf-2',
+    }
+    await render()
+    await fillAndSubmit()
+    expect(window.location.pathname).toBe('/hq')
   })
 })

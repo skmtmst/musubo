@@ -1,0 +1,14 @@
+/* 会話の中を探す帯（V8.pen 枠 ・帯 f64Ok）。値は globals.css の --tpl-inbox-search-*。 */
+.field { flex: 1 1 auto; min-width: 0; }
+
+.count {
+  flex: none;
+  white-space: nowrap;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-inbox-search-count);
+  line-height: var(--tpl-inbox-search-count-lh);
+}
+
+.count:empty {
+  display: none;
+}

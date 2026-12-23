@@ -1,5 +1,5 @@
 /*
- * 満席の申込がキャンセル待ちへ入ること (#747 / N-416)。
+ * 満席の申込がキャンセル待ちへ入ること。
  *
  * 満席には**2つの負け方**がある。
  *  1. 申し込む前から埋まっていた (申込前の空き確認で分かる)
@@ -15,7 +15,7 @@
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 
 const accountAccessMocks = vi.hoisted(() => ({
@@ -66,6 +66,10 @@ function seed(raw: Raw, opts: { capacity: number | null; waitlist: 0 | 1 }): voi
         max_bookings_per_friend, waitlist_enabled)
      VALUES ('ev-1', 'account-1', '体験会', 'single', 1, 0, 3, ?)`,
   ).run(opts.waitlist);
+  // m26g: 本番では移行 492 が is_published=1 を lifecycle published へ
+  // 埋め直す。直 INSERT の DEFAULT(draft)のままでは公開中の想定が崩れる
+  // ため、試験の前提（公開中の体験会）どおりに状態も公開にする。
+  raw.prepare(`UPDATE events SET lifecycle_status = 'published' WHERE id = 'ev-1'`).run();
   raw.prepare(
     `INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active)
      VALUES ('slot-1', 'ev-1', ?, ?, ?, 1)`,
@@ -127,8 +131,17 @@ function pauseBefore(db: D1Database, matches: (sql: string) => boolean, method: 
   const released = new Promise<void>(resolve => { resume = resolve; });
   let intercepted = false;
   const prepare = db.prepare.bind(db);
+  const originals=new WeakMap<D1PreparedStatement,D1PreparedStatement>();
+  const targets=new WeakSet<D1PreparedStatement>();
+  const pause=async()=>{if(!intercepted){intercepted=true;reached();await released;}};
   const wrapped = {
     ...db,
+    async batch(statements:D1PreparedStatement[]) {
+      // 実D1の取引途中では別の取引を割り込ませられない。
+      // 先頭の書込みの直前、取引を開く前に順番を固定する。
+      if(method==='run'&&statements.some(statement=>targets.has(statement)))await pause();
+      return db.batch(statements.map(statement=>originals.get(statement)??statement));
+    },
     prepare(sql: string) {
       const statement = prepare(sql);
       if (!matches(sql)) return statement;
@@ -137,17 +150,14 @@ function pauseBefore(db: D1Database, matches: (sql: string) => boolean, method: 
         ...statement,
         bind(...args: unknown[]) {
           const bound = bind(...args);
-          return {
-            ...bound,
+          const proxy = Object.assign(Object.create(bound) as D1PreparedStatement, {
             async [method]() {
-              if (!intercepted) {
-                intercepted = true;
-                reached();
-                await released;
-              }
+              await pause();
               return bound[method]();
             },
-          };
+          });
+          originals.set(proxy,bound);targets.add(proxy);
+          return proxy;
         },
       };
     },
@@ -324,18 +334,22 @@ describe('繰上げと即時予約の席確保は原子的', () => {
     raw.prepare("UPDATE event_slots SET capacity = 2 WHERE id = 'slot-1'").run();
     const secondBefore = raw.prepare("SELECT * FROM event_waitlist WHERE friend_id = 'friend-2'").get();
     const candidateGate = pauseBefore(db, sql => /SELECT id, line_account_id, friend_id, party_size, version, created_at/.test(sql), 'first');
-    const versionGate = pauseBefore(db, sql => /UPDATE event_slots/.test(sql));
+    // 原子的な確保の途中へ別の書込みを差し込まない。確保を確定した後、
+    // 送信の直前で止めて、古い案内なし判定を持ったもう一人を再開する。
+    const deliveryGate = pauseBefore(db, sql => /UPDATE notification_deliveries/.test(sql) && /attempts/.test(sql));
     const { promoteEventWaitlist } = await import('../services/event-waitlist.js');
     const sender = vi.fn(async () => {});
     const staleReader = promoteEventWaitlist(candidateGate.db, { occurrenceId: 'slot-1', lineAccountId: 'account-1', sender });
     await candidateGate.ready;
-    const first = promoteEventWaitlist(versionGate.db, { occurrenceId: 'slot-1', lineAccountId: 'account-1', sender });
-    await versionGate.ready;
+    const first = promoteEventWaitlist(deliveryGate.db, { occurrenceId: 'slot-1', lineAccountId: 'account-1', sender });
+    await deliveryGate.ready;
     candidateGate.resume();
     expect(await staleReader).toMatchObject({ kind: 'noop', reason: 'offer_pending' });
-    versionGate.resume();
+    deliveryGate.resume();
     expect(await first).toMatchObject({ kind: 'promoted', promoted: { friendId: 'friend-1' } });
     expect(sender).toHaveBeenCalledTimes(1);
+    expect(raw.prepare("SELECT version FROM event_slots WHERE id='slot-1'").get()).toEqual({version:2});
+    expect(raw.prepare("SELECT COUNT(*) n FROM notification_deliveries").get()).toEqual({n:1});
     expect(raw.prepare("SELECT * FROM event_waitlist WHERE friend_id = 'friend-2'").get()).toEqual(secondBefore);
     raw.close();
   });
@@ -511,6 +525,7 @@ describe('同時申込で負けた申込', () => {
       VALUES ('friend-other', 'U-other', 'account-2', 1, 'shared-user')`).run();
     raw.prepare(`INSERT INTO events (id, line_account_id, name, target_type, is_published)
       VALUES ('ev-other', 'account-2', '別の催し', 'single', 1)`).run();
+    raw.prepare(`UPDATE events SET lifecycle_status = 'published' WHERE id = 'ev-other'`).run();
     raw.prepare(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active)
       VALUES ('slot-other', 'ev-other', ?, ?, 1, 1)`).run(FUTURE, FUTURE);
     raw.prepare(`INSERT INTO event_bookings
@@ -585,4 +600,130 @@ describe('同時申込で負けた申込', () => {
       .get() as { seats: number };
     expect(active.seats).toBe(1);
   });
+});
+
+describe('開催回の削除と申込の交差', () => {
+  async function remove(db: D1Database) {
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => { c.set('staff', { id: 'owner', role: 'owner' } as never); await next(); });
+    app.route('/', events);
+    return app.request('/api/events/admin/events/ev-1/slots/slot-1?account_id=account-1', { method: 'DELETE' }, { DB: db });
+  }
+  it('申込の読み取り後に削除された回へ予約を入れない', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      const paused = pauseBefore(db, sql => sql.includes('INSERT INTO event_bookings'));
+      const { app, env } = makeApp(paused.db);
+      const pending = book(app, env, 'delete-before-booking');
+      await paused.ready;
+      const deleted = await remove(db);
+      paused.resume();
+      expect(deleted.status).toBe(204);
+      const result = await pending;
+      expect(result.status).toBe(409);
+      expect(result.body).toMatchObject({ error: 'slot_inactive' });
+      expect(bookingRows(raw)).toEqual([]);
+      expect(raw.prepare('SELECT COUNT(*) AS count FROM workflow_steps').get()).toEqual({ count: 0 });
+      expect(raw.prepare('SELECT COUNT(*) AS count FROM event_booking_reminders').get()).toEqual({ count: 0 });
+    } finally { raw.close(); }
+  });
+  it('削除の空席確認後に成立した予約を守る', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      const paused = pauseBefore(db, sql => sql.includes('UPDATE event_slots SET version'));
+      const pending = remove(paused.db);
+      await paused.ready;
+      const { app, env } = makeApp(db);
+      const result = await book(app, env, 'booking-before-delete');
+      paused.resume();
+      expect(result.status).toBe(201);
+      expect((await pending).status).toBe(409);
+      expect(raw.prepare('SELECT deleted_at FROM event_slots').get()).toMatchObject({ deleted_at: null });
+      expect(bookingRows(raw)).toHaveLength(1);
+    } finally { raw.close(); }
+  });
+  it('同時削除に負けた要求は予約ありではなく削除済みを返す', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      const paused = pauseBefore(db, sql => sql.includes('UPDATE event_slots SET version'));
+      const pending = remove(paused.db);
+      await paused.ready;
+      expect((await remove(db)).status).toBe(204);
+      paused.resume();
+      const result = await pending;
+      expect(result.status).toBe(404);
+    } finally { raw.close(); }
+  });
+});
+
+describe('削除に隣接する申込経路', () => {
+  it('満席確認後に消えた回へキャンセル待ちを残さない', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 0, waitlist: 1 });
+      const paused = pauseBefore(db, sql => sql.includes('INSERT OR IGNORE INTO event_waitlist'));
+      const { app, env } = makeApp(paused.db);
+      const pending = book(app, env, 'waitlist-after-delete');
+      await paused.ready;
+      raw.prepare("UPDATE event_slots SET deleted_at='2026-12-11' WHERE id='slot-1'").run();
+      paused.resume();
+      expect((await pending).body).toMatchObject({ error: 'slot_inactive' });
+      expect(waitlistRows(raw)).toEqual([]);
+    } finally { raw.close(); }
+  });
+  it('変更先が消えた場合は元の申込を維持する', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      raw.prepare("INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,is_active) VALUES('target','ev-1',?,?,5,1)").run(FUTURE,FUTURE);
+      raw.prepare('UPDATE events SET cancel_deadline_hours_before=0').run();
+      const initial = makeApp(db);
+      await book(initial.app, initial.env, 'initial-before-move');
+      const current = raw.prepare('SELECT id FROM event_bookings').get() as { id: string };
+      const beforeRuns = raw.prepare('SELECT * FROM event_booking_transition_runs').all();
+      const paused = pauseBefore(db, sql => sql.includes('INSERT INTO event_bookings'));
+      const { app, env } = makeApp(paused.db);
+      const pending = app.request(`/api/events/liff/bookings/${current.id}/change?liffId=L1`, { method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer L1','Idempotency-Key':'change-after-delete'}, body: JSON.stringify({to_slot_id:'target'}) }, env);
+      await paused.ready;
+      raw.prepare("UPDATE event_slots SET deleted_at='2026-12-11' WHERE id='target'").run();
+      paused.resume();
+      const result = await pending;
+      expect(result.status).toBe(409);
+      expect(await result.json()).toMatchObject({error:'slot_inactive'});
+      expect(raw.prepare('SELECT id,status,slot_id FROM event_bookings').all()).toEqual([{id:current.id,status:'confirmed',slot_id:'slot-1'}]);
+      expect(raw.prepare('SELECT * FROM event_booking_transition_runs').all()).toEqual(beforeRuns);
+    } finally { raw.close(); }
+  });
+});
+
+it.each([[true,true],[true,false],[false,true],[false,false]])('店の満席表示=%s・待ち=%sをイベント照会と新規申込へ適用する',async(showFullSlots,waitlistEnabled)=>{
+ const {db,raw}=createTestD1();
+ try{
+  seed(raw,{capacity:0,waitlist:1});
+  raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-1','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots,waitlistEnabled}}));
+  const {app,env}=makeApp(db);
+  const detail=await(await app.request('/api/liff/events/ev-1?liffId=L1',{headers:{Authorization:'Bearer L1'}},env)).json() as {waitlist_enabled:number};
+  expect(detail.waitlist_enabled).toBe(showFullSlots&&waitlistEnabled?1:0);
+  const slots=await(await app.request('/api/liff/events/ev-1/slots?liffId=L1',{},env)).json() as {items:unknown[]};
+  expect(slots.items).toHaveLength(showFullSlots?1:0);
+  const result=await book(app,env,'store-look');expect(result.status).toBe(showFullSlots&&waitlistEnabled?200:403);
+  expect(waitlistRows(raw)).toHaveLength(showFullSlots&&waitlistEnabled?1:0);
+ }finally{raw.close()}
+});
+it('別店の設定オフはこのイベントの既定表示・受付に影響せず、イベント固有の受付オフも維持する',async()=>{
+ const {db,raw}=createTestD1();
+ try{
+  seed(raw,{capacity:0,waitlist:1});
+  raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,liff_id) VALUES('other-account','other-channel','別店','token','secret','other-liff')");
+  raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('other-look','other-account','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
+  const {app,env}=makeApp(db);
+  const slots=await(await app.request('/api/liff/events/ev-1/slots?liffId=L1',{},env)).json() as {items:unknown[]};expect(slots.items).toHaveLength(1);
+  expect((await book(app,env,'default-look')).body).toMatchObject({waitlisted:true});
+  raw.exec('DELETE FROM event_waitlist;UPDATE events SET waitlist_enabled=0');
+  const detail=await(await app.request('/api/liff/events/ev-1?liffId=L1',{},env)).json() as {waitlist_enabled:number};expect(detail.waitlist_enabled).toBe(0);
+  expect((await book(app,env,'event-off')).body).toMatchObject({error:'slot_full'});expect(waitlistRows(raw)).toHaveLength(0);
+ }finally{raw.close()}
 });

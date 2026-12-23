@@ -1,0 +1,226 @@
+/*
+ * ★V8 統括のアカウント（ホーム）（Pencil ）。頭・左の列の枠は型（ListPage）。
+ * 値は globals.css の `[data-theme="v8"]` の `--tpl-hq-*`。
+ */
+.folderBox { min-width: 0; }
+
+.buttonIcon { width: var(--tpl-hq-button-icon); height: var(--tpl-hq-button-icon); }
+.full { width: 100%; }
+
+.folderNote {
+  margin: 0;
+  word-break: normal;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-hq-price-unit-lh);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hq-body-gap);
+  padding: 0 var(--tpl-toolbar-pad-side) var(--tpl-page-pad-block);
+  min-width: 0;
+}
+
+.progress { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-label); }
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-hq-attach-gap);
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--tpl-hq-logo);
+  height: var(--tpl-hq-logo);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-deep);
+  color: var(--color-on-accent);
+  font-size: var(--tpl-hq-logo-font);
+  font-weight: 700;
+}
+
+.cardHead .meta { padding-left: var(--tpl-folder-dot-indent); }
+/* 丸＋名前の行（inline-flex）が行の高さを 2px 押し上げないよう、名前の段を flex にする。 */
+.cardHead .name { display: flex; min-width: 0; }
+/* アカウント名の中央を省き、店を区別する末尾を残す。 */
+.middleName { display: flex; min-width: 0; max-width: 100%; }
+.middleNamePrefix { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+.cardName {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hq-nav-gap);
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink);
+  font-size: var(--tpl-hq-logo-font);
+  font-weight: 700;
+  line-height: var(--tpl-hq-name-lh);
+}
+
+.meta {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-hq-small-lh);
+}
+
+.folderPlaceholder {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  visibility: hidden;
+  user-select: none;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tpl-hq-form-gap);
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.stat { display: flex; flex-direction: column; gap: var(--tpl-hq-nav-gap); min-width: 0; }
+.stat dt { color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-hq-small-lh); }
+.stat dd { margin: 0; color: var(--color-ink); font-size: var(--text-lead); font-weight: 700; line-height: var(--tpl-hq-stat-lh); font-variant-numeric: tabular-nums; }
+
+.cardButtons {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-hq-plan-head-gap);
+  flex-shrink: 0;
+}
+@container v8-page (max-width: 639px) {
+  .cardButtons { flex-wrap: wrap; }
+  /* スマートフォンの幅では、状態の札を名前の下へ回し、名前と補足に幅をゆずる。 */
+  .cardHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: var(--tpl-hq-nav-gap); }
+  .cardHead > .logo { grid-row: span 2; }
+  .cardHead > :last-child:not(.cardName) { grid-column: 2; justify-self: start; }
+}
+
+.grow { flex: 1; min-width: 0; }
+
+.linkButton {
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  font: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.linkButton:hover { text-decoration: underline; }
+.linkButton:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity); }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--tpl-hq-pill-gap);
+  padding: var(--tpl-hq-pill-pad);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-hq-pill-lh);
+  white-space: nowrap;
+}
+
+.dot { width: var(--tpl-hq-dot); height: var(--tpl-hq-dot); border-radius: var(--radius-pill); background: currentColor; }
+.pillOk { background: var(--color-accent-soft); color: var(--color-accent-deep); }
+.pillWarn { background: var(--color-status-warn-soft); color: var(--color-status-warn-deep); }
+.pillIdle { background: var(--color-step-idle); color: var(--color-ink-secondary); }
+
+/* 表で見る */
+.table {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  box-shadow: var(--card-shadow);
+}
+
+.head,
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--tpl-hq-col-paystate) var(--tpl-hq-col-paystate) var(--tpl-hq-col-paystate) var(--tpl-hq-col-amount) calc(var(--space-32) + var(--space-8));
+  align-items: center;
+  column-gap: var(--tpl-hq-col-gap);
+}
+
+.head {
+  padding: var(--tpl-hq-head-pad);
+  background: var(--color-table-head);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: var(--tpl-hq-small-lh);
+}
+
+.row {
+  padding: var(--tpl-hq-pay-row-pad);
+  border-top: 1px solid var(--color-hairline);
+  font-size: var(--text-caption);
+}
+
+.rowName { display: flex; align-items: center; gap: var(--tpl-hq-attach-gap); min-width: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 件数と注 */
+.footer {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-hq-plans-gap);
+}
+
+.range {
+  flex-shrink: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-hq-cell-lh);
+}
+
+.footNote {
+  flex: 1;
+  text-align: right;
+  /* 絵は言葉のまとまりで折らず、行の端まで詰めて折る（全体の auto-phrase を外す）。 */
+  word-break: normal;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-hq-small-lh);
+}
+
+.dialogFields { display: flex; flex-direction: column; gap: var(--tpl-hq-field-gap); }
+.dialogLabel { color: var(--color-ink); font-size: var(--text-label); font-weight: 500; }
+
+.rowEnd { display: inline-flex; justify-content: flex-end; }

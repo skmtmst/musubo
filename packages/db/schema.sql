@@ -1128,7 +1128,6 @@ CREATE TABLE IF NOT EXISTS pool_accounts (
   UNIQUE(pool_id, line_account_id)
 );
 -- Migration 036: Booking feature (Phase 1)
--- See: docs/superpowers/specs/2026-05-08-booking-design.md
 --
 -- Conventions follow schema.sql: TEXT (UUID/nanoid) primary keys,
 -- created_at default in JST. Time-of-event columns (starts_at / ends_at /
@@ -1313,6 +1312,9 @@ CREATE TABLE IF NOT EXISTS rich_menu_groups (
   folder_id           TEXT REFERENCES folders(id) ON DELETE SET NULL,
   -- 160: 自分で決める並び順。小さいほど先。同じなら更新の新しい順。
   display_order       INTEGER NOT NULL DEFAULT 0,
+  -- V8: トークを開いたときメニューを出した状態にするか（LINE payload の
+  -- `selected`）。0=閉じておく（従来どおり）、1=開いておく。
+  default_open        INTEGER NOT NULL DEFAULT 0,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
 );

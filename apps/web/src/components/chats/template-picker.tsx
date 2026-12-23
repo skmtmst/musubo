@@ -1,17 +1,23 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { Folder, Template } from '@line-crm/shared'
 import { api } from '@/lib/api'
+import { readTemplateText } from '@/lib/template-message-text'
 import { useAccount } from '@/contexts/account-context'
-import { useOverlayFocus } from '@/components/shared/overlay-utils'
-import TemplateFolderSelect, {
-  type TemplateFolderOption,
-  type TemplateFolderStatus,
+import type {
+  TemplateFolderOption,
+  TemplateFolderStatus,
 } from './template-folder-select'
+import { TemplatePickerView, type TemplatePickCheck, type TemplatePickerSideKey } from '@/v8/inbox-chat/public/template-picker-view/index'
 
 type TemplateLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+/** 今の相手で確かめた結果（送信と同じ解決器）。確かめられなかった時は failed（「問題なし」にしない）。 */
+type PickPreview = { status: 'ready'; content: string; unresolved: string[] } | { status: 'failed' }
+type PreviewTarget = { id: string; name: string; content: string }
+const EMPTY_PREVIEWS: ReadonlyMap<string, PickPreview> = new Map()
+const previewKey = (target: PreviewTarget) => `${target.id}\u0000${target.content}`
 
 /**
  * 一覧口が返す使用数。shared の `Template` には無いが、GET /api/templates
@@ -23,13 +29,17 @@ type UsageAwareTemplate = Template & {
   totalSendCount?: number | null
 }
 
+function textTemplates(items: UsageAwareTemplate[]): UsageAwareTemplate[] {
+  return items.map(template => ({ ...template, messageContent: readTemplateText(template.messageContent) }))
+}
+
 /** 「よく使う」の並べ方。直近の送信数→累計→使用箇所数の順で見る。 */
 function usageScore(template: UsageAwareTemplate): number {
   return template.monthlySendCount ?? template.totalSendCount ?? template.usageCount ?? 0
 }
 
 /**
- * テンプレートを選ぶ（設計 V2 2-1-1）。
+ * テンプレートを選ぶ（★V8）。
  *
  * 受信箱の入力欄から開く。選ぶと本文が入力欄に入り、送る前に直せる。
  * 設計の「コピーして編集」はテンプレート管理側の操作なので、ここには置かない。
@@ -44,6 +54,9 @@ export default function TemplatePicker({
   onPick,
   onPickPack,
   chatId,
+  channel = 'line',
+  canPick = true,
+  lockedReason,
 }: {
   open: boolean
   onClose: () => void
@@ -57,6 +70,9 @@ export default function TemplatePicker({
   // N-026: 差し込みを含むテンプレートのプレビューを、送信と同じ解決器で
   // 表示するために会話IDを受け取る。無いときは生の本文を見せる従来表示。
   chatId?: string | null
+  channel?: 'line' | 'email'
+  canPick?: boolean
+  lockedReason?: string
 }) {
   const { selectedAccountId } = useAccount()
   // PERF-12: templates は「届いた区画」だけ。全件を持たず、絞り込みは
@@ -69,7 +85,8 @@ export default function TemplatePicker({
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [folderId, setFolderId] = useState('')
   const [selectedId, setSelectedId] = useState('')
-  const [category, setCategory] = useState<'all' | 'frequent' | 'reservation' | 'ec'>('all')
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [category, setCategory] = useState<'all' | 'frequent'>('all')
   // パック呼出しの下書き。選んだ順が送る順になる（あいさつ→案内→締め）。
   // 本文ごと持つのは、絞り込みを変えて一覧から外れても選んだものが
   // 消えないようにするため。
@@ -79,11 +96,17 @@ export default function TemplatePicker({
   const [foldersStatus, setFoldersStatus] = useState<TemplateFolderStatus>('loading')
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(selectedAccountId)
-  const [resolvedPreview, setResolvedPreview] = useState<{
-    forId: string
-    content: string
-    unresolved: string[]
-  } | null>(null)
+  /*
+   * 確かめた結果の控え。開く・閉じる・アカウント・会話が変わるたびに世代を進め、
+   * 前の世代の結果と遅れて届いた応答は使わない（行き来しても前の相手の値を出さない）。
+   */
+  const previewScopeRef = useRef({ key: '', generation: 0 })
+  const previewScopeKey = `${open ? 'open' : 'closed'}\u0000${selectedAccountId ?? ''}\u0000${chatId ?? ''}`
+  if (previewScopeRef.current.key !== previewScopeKey) previewScopeRef.current = { key: previewScopeKey, generation: previewScopeRef.current.generation + 1 }
+  const previewGeneration = previewScopeRef.current.generation
+  const [previewCache, setPreviewCache] = useState<{ generation: number; items: ReadonlyMap<string, PickPreview> }>({ generation: 0, items: EMPTY_PREVIEWS })
+  const previewItems = previewCache.generation === previewGeneration ? previewCache.items : EMPTY_PREVIEWS
+  const previewRequested = useRef(new Set<string>())
   const accountDataCurrent = loadedAccountId === selectedAccountId
   const emptyTemplates = useMemo<UsageAwareTemplate[]>(() => [], [])
   const emptyFolders = useMemo<Folder[]>(() => [], [])
@@ -102,7 +125,6 @@ export default function TemplatePicker({
    * Tab は窓の中で回し、Escape で閉じ、閉じたら起点（テンプレートを
    * 開いたボタン）へフォーカスを戻す。未挿入で閉じても下書きは変えない。
    */
-  const dialogRef = useOverlayFocus(open, onClose)
   const searchInputRef = useRef<HTMLInputElement>(null)
   /*
    * 初期フォーカスは検索欄へ。useOverlayFocus は先頭の閉じるボタンへ
@@ -116,6 +138,7 @@ export default function TemplatePicker({
 
   useEffect(() => {
     if (!open) {
+      setLoadingMore(false)
       // 閉じている間に前回分を捨て、次に開いた最初の描画から
       // 未取得状態にする（effect後の一瞬だけ前アカウントを出さない）。
       listGenRef.current += 1
@@ -124,6 +147,7 @@ export default function TemplatePicker({
       setFolderCounts(null)
       setFolders([])
       setSelectedId('')
+      setPreviewId(null)
       setFolderId('')
       setSearch('')
       setDebouncedSearch('')
@@ -175,6 +199,7 @@ export default function TemplatePicker({
     if (!open) return
     const myGen = ++listGenRef.current
     const account = selectedAccountId ?? undefined
+    setLoadingMore(false)
     setTemplatesStatus('loading')
     void api.templates.listPage({
       accountId: account,
@@ -182,13 +207,14 @@ export default function TemplatePicker({
       folderId: folderId || undefined,
       quick: category === 'all' ? undefined : category,
       messageType: 'text',
+      textOnly: true,
       page: 1,
       limit: 100,
       folderCounts: true,
     }).then((res) => {
       if (listGenRef.current !== myGen) return
       if (res.success) {
-        setTemplates(res.data.items as unknown as UsageAwareTemplate[])
+        setTemplates(textTemplates(res.data.items as unknown as UsageAwareTemplate[]))
         setTotal(res.data.total)
         if (res.data.folderCounts) setFolderCounts(res.data.folderCounts)
         nextPageRef.current = 2
@@ -213,6 +239,7 @@ export default function TemplatePicker({
       folderId: folderId || undefined,
       quick: category === 'all' ? undefined : category,
       messageType: 'text',
+      textOnly: true,
       page,
       limit: 100,
     }).then((res) => {
@@ -220,7 +247,7 @@ export default function TemplatePicker({
       if (res.success) {
         setTemplates((prev) => {
           const seen = new Set(prev.map((t) => t.id))
-          return [...prev, ...(res.data.items as unknown as UsageAwareTemplate[]).filter((t) => !seen.has(t.id))]
+          return [...prev, ...textTemplates(res.data.items as unknown as UsageAwareTemplate[]).filter((t) => !seen.has(t.id))]
         })
         setTotal(res.data.total)
         nextPageRef.current = page + 1
@@ -289,6 +316,7 @@ export default function TemplatePicker({
     () => shown.find((t) => t.id === selectedId) ?? shown[0] ?? null,
     [selectedId, shown],
   )
+  const previewTemplate = shown.find(template => template.id === previewId) ?? null
 
   /* INBOX-15: よく使うの実績が1件も無いときは、推測と実績を区別して断る。 */
   const frequentHasUsage = useMemo(
@@ -296,310 +324,173 @@ export default function TemplatePicker({
     [category, shown],
   )
 
-  // N-026: 差し込みを含むテンプレートは、送信と同じ解決器の結果をプレビューに
-  // 出す。生の `{{name}}` のまま見せると「送ったらどう届くか」が分からず、
-  // 解決できない差し込みも送信まで気づけない。
+  /*
+   * 差し込みを含むテンプレートは、送信と同じ解決器の結果をプレビューに出す。
+   * 確かめるのは見ている1件と、まとめて送るときに選んだもの（最大5件）だけ。一覧の全部には問い合わせない。
+   */
+  const previewTargets = useMemo<PreviewTarget[]>(() => {
+    // 入れるもの（選択中）と、右に中身を見ているものは別々に確かめる（同じとは限らない）。
+    const list: PreviewTarget[] = []
+    const add = (target: PreviewTarget) => { if (!list.some((item) => item.id === target.id)) list.push(target) }
+    for (const template of [selectedTemplate, previewTemplate]) if (template) add({ id: template.id, name: template.name, content: template.messageContent })
+    if (packMode) packItems.forEach(add)
+    return list.filter((target) => target.content.includes('{{'))
+  }, [selectedTemplate, previewTemplate, packMode, packItems])
   useEffect(() => {
-    if (!open || !selectedTemplate || !chatId || !selectedTemplate.messageContent.includes('{{')) {
-      setResolvedPreview(null)
-      return
+    if (!open || !chatId) return
+    const generation = previewGeneration
+    // 前の世代の問い合わせの印は持ち越さない（開き直し・相手の切り替えで取り直す）。
+    if (![...previewRequested.current].every((key) => key.startsWith(`${generation}\u0000`))) {
+      previewRequested.current = new Set([...previewRequested.current].filter((key) => key.startsWith(`${generation}\u0000`)))
     }
-    let cancelled = false
-    const templateId = selectedTemplate.id
-    void api.chats.renderPreview(chatId, {
-      content: selectedTemplate.messageContent,
-      messageType: 'text',
-    }).then((res) => {
-      if (cancelled) return
-      setResolvedPreview(
-        res.success
-          ? { forId: templateId, content: res.data.content, unresolved: res.data.unresolved }
-          : null,
-      )
-    }).catch(() => {
-      if (!cancelled) setResolvedPreview(null)
-    })
-    return () => {
-      cancelled = true
+    for (const target of previewTargets) {
+      const key = previewKey(target)
+      const requestKey = `${generation}\u0000${key}`
+      if (previewItems.has(key) || previewRequested.current.has(requestKey)) continue
+      previewRequested.current.add(requestKey)
+      const store = (result: PickPreview) => {
+        if (previewScopeRef.current.generation !== generation) return
+        setPreviewCache((prev) => {
+          const items = new Map(prev.generation === generation ? prev.items : EMPTY_PREVIEWS)
+          items.set(key, result)
+          return { generation, items }
+        })
+      }
+      void api.chats.renderPreview(chatId, { content: target.content, messageType: 'text' })
+        .then((res) => store(res.success ? { status: 'ready', content: res.data.content, unresolved: res.data.unresolved } : { status: 'failed' }))
+        .catch(() => store({ status: 'failed' }))
     }
-  }, [open, selectedTemplate, chatId])
+  }, [open, chatId, previewGeneration, previewTargets, previewItems])
+
+  const pickerTemplates = useMemo(() => shown.map((template) => ({ id: template.id, name: template.name, content: template.messageContent })), [shown])
 
   if (!open) return null
 
   const selected = selectedTemplate
-  const previewContent =
-    resolvedPreview && selected && resolvedPreview.forId === selected.id
-      ? resolvedPreview.content
-      : null
+  const resultOf = (target: PreviewTarget) => (chatId ? previewItems.get(previewKey(target)) : undefined)
+  /* 一覧・右の中身は、それぞれのテンプレートで確かめた値を見せる。 */
+  const resolvedPreviews: Record<string, string> = {}
+  for (const target of previewTargets) {
+    const result = resultOf(target)
+    if (result?.status === 'ready') resolvedPreviews[target.id] = result.content
+  }
+  /*
+   * 注意は口が実際に解決できなかった差し込みだけで出す（予約がある相手には予約の値が入る）。
+   * 1通のときは入力欄に入れる選択中のもので決める（右で別のものを見ていても混ぜない）。
+   * まとめて送るときは、選んだもの全部の結果を合わせ、該当するテンプレートの名前を添える。
+   */
+  const pickCheck: TemplatePickCheck | null = (() => {
+    if (!chatId) return null
+    const pack = packMode && onPickPack
+    const targets: PreviewTarget[] = pack
+      ? packItems.filter((item) => item.content.includes('{{'))
+      : selected && selected.messageContent.includes('{{') ? [{ id: selected.id, name: selected.name, content: selected.messageContent }] : []
+    const results = targets.map((target) => ({ target, result: resultOf(target) }))
+    const unresolvedResults = results.filter(({ result }) => result?.status === 'ready' && result.unresolved.length > 0)
+    if (unresolvedResults.length) {
+      return {
+        status: 'unresolved',
+        names: [...new Set(unresolvedResults.flatMap(({ result }) => (result?.status === 'ready' ? result.unresolved : [])))],
+        // 右で別のものを見ているときは、どれの話かを名前で添える。
+        templates: pack || (previewTemplate && previewTemplate.id !== selected?.id) ? unresolvedResults.map(({ target }) => target.name) : [],
+      }
+    }
+    return results.some(({ result }) => result?.status === 'failed') ? { status: 'failed' } : null
+  })()
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#101828]/45 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="テンプレートを選択"
-      onClick={onClose}
-    >
-      <div
-        ref={dialogRef}
-        className="flex h-[min(720px,calc(100vh-32px))] w-[min(920px,calc(100vw-32px))] flex-col overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-canvas shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="flex items-start justify-between gap-4 border-b border-[#E5E7EB] px-6 py-5">
-          <div>
-            <h2 className="text-lg font-bold text-[#1F2937]">テンプレートを選択</h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#667085]">
-              選択した内容を入力欄へ入れます。この操作だけでは送信されません。
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="閉じる"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-lg leading-none text-[#667085] hover:bg-[#F2F4F7] hover:text-[#1F2937]"
-          >
-            ✕
-          </button>
-        </header>
+  const togglePackItem = (template: UsageAwareTemplate) => {
+    setPackItems((prev) => {
+      const inPack = prev.some((item) => item.id === template.id)
+      if (inPack) return prev.filter((item) => item.id !== template.id)
+      return prev.length >= 5 ? prev : [...prev, { id: template.id, name: template.name, content: template.messageContent }]
+    })
+  }
 
-        <div className="grid gap-3 border-b border-[#E5E7EB] px-6 py-4 md:grid-cols-[1fr_240px]">
-          <div className="relative">
-            <svg className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#98A2B3]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="テンプレート名・本文で検索"
-              aria-label="テンプレート名・本文で検索"
-              className="w-full rounded-lg border border-[#E5E7EB] py-2.5 pr-3 pl-9 text-sm outline-none focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
-            />
-          </div>
-          <TemplateFolderSelect
-            value={folderId}
-            onChange={setFolderId}
-            options={folderOptions}
-            status={visibleFoldersStatus}
-          />
-        </div>
+  const canPickNow = canPick && !lockedReason
+  const confirmPick = () => {
+    if (!canPickNow) return
+    if (packMode && onPickPack) {
+      if (packItems.length === 0) return
+      onPickPack(packItems.map((item) => item.content))
+    } else {
+      if (!selected) return
+      onPick(selected.messageContent)
+    }
+    onClose()
+  }
 
-        {/*
-          * 狭い画面では左の一覧と右のプレビューを縦に積み、この領域ごと
-          * スクロールする。プレビューを md 以上だけにすると、狭い画面では
-          * 挿入前に全文を確かめる場所がなくなる（IDEA-11）。
-          */}
-        <div className="min-h-0 flex-1 overflow-y-auto md:grid md:grid-cols-[350px_1fr] md:overflow-visible">
-          {/*
-            INBOX-34: 狭い画面でも一覧は自分の領域で最後までスクロールする。
-            md 未満では高さを画面の45%に留め、下のプレビューと操作へ
-            続けて届くようにする。md 以上はグリッドの残り高を使う。
-          */}
-          <div className="max-h-[45dvh] min-h-0 overflow-y-auto border-b border-[#E5E7EB] bg-[#F7F8F6] p-3 md:max-h-none md:border-b-0 md:border-r">
-            <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              {[
-                { key: 'all' as const, label: 'すべて' },
-                { key: 'frequent' as const, label: 'よく使う' },
-                { key: 'reservation' as const, label: '予約' },
-                { key: 'ec' as const, label: 'EC' },
-              ].map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setCategory(item.key)}
-                  aria-pressed={category === item.key}
-                  className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${category === item.key ? 'border-[#A6E7BD] bg-[#EAFBF0] text-[#057A37]' : 'border-[#E5E7EB] bg-canvas text-[#667085] hover:bg-[#F2F4F7]'}`}
-                >
-                  {item.label}
-                </button>
-              ))}
-              {onPickPack ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPackMode((prev) => !prev)
-                    setPackItems([])
-                  }}
-                  aria-pressed={packMode}
-                  className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${packMode ? 'border-accent-border bg-accent-soft text-accent-deep' : 'border-surface-chrome bg-canvas text-ink-faint hover:bg-canvas-sunken'}`}
-                >
-                  まとめて選ぶ
-                </button>
-              ) : null}
-              <span className="ml-auto text-[11px] text-[#98A2B3]">
-                {visibleTemplatesStatus === 'ready' ? `${total}件` : '—'}
-              </span>
-            </div>
-            {/*
-              INBOX-15: 「よく使う」は送信数・使用箇所の多い順。実績がまだ
-              1件も無いときは、推測ではなく実績が無いことを先に断る。
-            */}
-            {category === 'frequent' && visibleTemplatesStatus === 'ready' && shown.length > 0 && !frequentHasUsage ? (
-              <p className="mb-2 text-[11px] leading-relaxed text-[#98A2B3]">
-                まだ送信・使用の実績がないため、実績順ではなく登録順で表示しています。
-              </p>
-            ) : null}
-            {visibleTemplatesStatus === 'loading' ? (
-              <p className="px-4 py-10 text-center text-sm text-ink-faint">テンプレートを読み込んでいます。</p>
-            ) : visibleTemplatesStatus === 'error' ? (
-              <p className="px-4 py-10 text-center text-sm text-danger">テンプレートを読み込めませんでした。もう一度開き直してください。</p>
-            ) : shown.length === 0 ? (
-              <p className="px-4 py-10 text-center text-sm text-[#98A2B3]">
-                {/*
-                  PERF-12: 絞り込み中の0件は「見つからない」、無条件の0件は
-                  「まだ無い」。届いた分だけを絞った見かけ上の0と区別する。
-                */}
-                {search.trim() || folderId || category !== 'all' ? '見つかりませんでした。' : '文字のテンプレートがまだありません。'}
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {shown.map((template) => {
-                  const packIndex = packItems.findIndex((item) => item.id === template.id)
-                  const inPack = packIndex >= 0
-                  return (
-                  <li key={template.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedId(template.id)
-                        if (!packMode) return
-                        setPackItems((prev) =>
-                          inPack
-                            ? prev.filter((item) => item.id !== template.id)
-                            : prev.length >= 5
-                              ? prev
-                              : [...prev, { id: template.id, name: template.name, content: template.messageContent }],
-                        )
-                      }}
-                      aria-pressed={packMode ? inPack : selected?.id === template.id}
-                      className={`w-full rounded-lg border px-3 py-3 text-left ${inPack || (!packMode && selected?.id === template.id) ? 'border-accent-border bg-accent-soft' : 'border-surface-chrome bg-canvas hover:bg-canvas-sunken'}`}
-                    >
-                      <p className="truncate text-sm font-semibold text-[#1F2937]" title={template.name}>
-                        {inPack ? `${packIndex + 1}. ` : ''}{template.name}
-                      </p>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#667085]">{template.messageContent}</p>
-                    </button>
-                  </li>
-                  )
-                })}
-              </ul>
-            )}
-            {/*
-              PERF-12: 届いていない区画があれば下へ足す。「よく使う」は
-              上位5件だけ見せる決まりなので続きは出さない。
-            */}
-            {visibleTemplatesStatus === 'ready' && category !== 'frequent' && templates.length < total ? (
-              <div className="mt-2 flex justify-center">
-                <button
-                  type="button"
-                  onClick={loadMore}
-                  disabled={loadingMore}
-                  className="rounded-full border border-[#E5E7EB] bg-canvas px-3 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-[#F2F4F7] disabled:opacity-50"
-                >
-                  {loadingMore ? '読み込み中...' : `さらに表示（残り${total - templates.length}件）`}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <section className="min-h-0 bg-canvas p-6 md:overflow-y-auto" aria-label="テンプレートのプレビュー">
-            {packMode && packItems.length > 0 ? (
-              <div className="mb-4 rounded-lg border border-hairline bg-canvas-sunken p-3">
-                <p className="text-xs font-semibold text-ink-secondary">まとめて送る順番（{packItems.length}/5通）</p>
-                <ol className="mt-2 space-y-1">
-                  {packItems.map((item, index) => (
-                    <li key={item.id} className="flex items-center gap-2 text-xs text-ink-secondary">
-                      <span className="w-4 shrink-0 text-right font-semibold text-ink-secondary">{index + 1}.</span>
-                      <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => setPackItems((prev) => prev.filter((p) => p.id !== item.id))}
-                        aria-label={`${item.name}をまとめ送りから外す`}
-                        className="shrink-0 rounded px-1.5 py-0.5 text-ink-faint hover:bg-surface-chrome hover:text-ink-secondary"
-                      >
-                        外す
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-                {packItems.length >= 5 ? (
-                  <p className="mt-2 text-caption text-warning">1回に送れるのは5通までです。</p>
-                ) : null}
-              </div>
-            ) : null}
-            {selected ? (
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-base font-bold text-[#1F2937]">{selected.name}</h3>
-                  {category === 'frequent' && <span className="rounded-lg border border-[#F6D68A] bg-[#FFF8E7] px-2.5 py-1.5 text-xs font-semibold text-[#B45309]">☆ よく使う</span>}
-                </div>
-                <p className="mt-5 text-xs font-semibold text-[#667085]">送信内容のプレビュー</p>
-                <div className="mt-3 min-h-[250px] rounded-[12px] bg-[#7292BD] p-5 shadow-card">
-                  <div className="flex justify-center"><span className="rounded-full bg-canvas/85 px-3 py-1 text-[11px] text-[#667085]">今日</span></div>
-                  <div className="mt-4 max-w-[78%] rounded-[12px] rounded-tl-[4px] bg-canvas px-4 py-3 text-sm leading-6 whitespace-pre-wrap text-[#344054] shadow-sm">{previewContent ?? selected.messageContent}</div>
-                </div>
-                {previewContent !== null && resolvedPreview?.unresolved.length ? (
-                  <p className="mt-3 text-xs leading-6 text-danger" role="alert">
-                    解決できない差し込みがあります: {resolvedPreview.unresolved.map((v) => `{{${v}}}`).join(' ')}。このまま送信するとエラーになります。
-                  </p>
-                ) : null}
-                <div className="mt-3 rounded-lg bg-[#F7F8F6] px-4 py-3 text-xs leading-6 text-[#667085]">
-                  この操作ではまだ送信されません。入力欄へ内容を挿入します。<br />
-                  種類：テキスト
-                </div>
-              </div>
-            ) : (
-              <p className="mt-10 text-center text-sm text-[#98A2B3]">左からテンプレートを選択してください。</p>
-            )}
-          </section>
-        </div>
-
-        {/*
-          INBOX-18: 説明文は操作より上の独立した行へ。操作は専用の行にして
-          折り返さない（以前は同じ flex 行で、説明に押されてボタンの
-          文字が1文字ずつ縦に割れていた）。
-          INBOX-13: 狭い画面では一覧とプレビューが縦に積まれるため、
-          現在の選択名を操作の直上に固定して出す。押す直前に
-          何を挿入するかが画面に残る。
-        */}
-        <footer className="border-t border-[#E5E7EB] bg-canvas px-6 py-4">
-          {selected ? (
-            <p className="mb-1 truncate text-xs font-semibold text-[#344054] md:hidden" title={selected.name}>
-              選択中: {selected.name}
-            </p>
-          ) : (
-            <p className="mb-1 text-xs text-[#98A2B3] md:hidden">テンプレートが選択されていません</p>
-          )}
-          <p className="text-xs text-[#667085]">
-            {packMode
-              ? '選んだ順にまとめて送ります。送る前に確認画面が出ます。'
-              : '入力後に文章を編集してから送信できます。'}
-          </p>
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <button
-              onClick={onClose}
-              className="min-h-11 whitespace-nowrap rounded-lg border border-[#E5E7EB] bg-canvas px-4 py-2 text-sm font-semibold text-[#667085] hover:bg-[#F7F8F6]"
-            >
-              キャンセル
-            </button>
-            <button
-              disabled={packMode && onPickPack ? packItems.length === 0 : !selected}
-              onClick={() => {
-                if (packMode && onPickPack) {
-                  if (packItems.length === 0) return
-                  onPickPack(packItems.map((item) => item.content))
-                } else {
-                  if (!selected) return
-                  onPick(selected.messageContent)
-                }
-                onClose()
-              }}
-              className="min-h-11 whitespace-nowrap rounded-lg bg-accent-deep px-5 py-2 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-deep/90 disabled:opacity-40"
-            >
-              {packMode && onPickPack ? `まとめて送る（${packItems.length}通）` : '入力欄へ挿入'}
-            </button>
-          </div>
-        </footer>
-      </div>
-    </div>,
-    document.body,
+  /*
+   * ★V8（ 段2「4. テンプレートを選ぶ」）：左はテンプレートの画面と同じフォルダの列。
+   * 「予約」「EC」の文字で拾う絞り込みはフォルダに統一したので出さない（注）。
+   */
+  const sideActive: TemplatePickerSideKey = category === 'frequent'
+    ? 'frequent'
+    : folderId === '__none__'
+      ? 'none'
+      : folderId
+        ? `folder:${folderId}`
+        : 'all'
+  const countReady = folderCounts !== null
+  const colorOf = new Map(scopedFolders.map((folder) => [folder.id, folder.color]))
+  return (
+    <TemplatePickerView
+      accountId={selectedAccountId}
+      onClose={onClose}
+      channel={channel}
+      canPick={canPickNow}
+      lockedReason={lockedReason}
+      search={search}
+      onSearch={setSearch}
+      searchInputRef={searchInputRef}
+      side={{
+        active: sideActive,
+        allCount: folderOptions[0]?.count ?? null,
+        noneCount: countReady ? folderCounts?.[''] ?? 0 : null,
+        folders: folderOptions
+          .filter((option) => option.value && option.value !== '__none__')
+          .map((option) => ({ id: option.value, name: option.label, color: colorOf.get(option.value) ?? null, count: option.count, depth: option.depth })),
+        status: visibleFoldersStatus === 'error' ? 'error' : visibleFoldersStatus === 'ready' ? 'ready' : 'loading',
+      }}
+      onPickSide={(key) => {
+        if (key === 'frequent') { setCategory('frequent'); setFolderId(''); return }
+        setCategory('all')
+        setFolderId(key === 'all' ? '' : key === 'none' ? '__none__' : key.slice('folder:'.length))
+      }}
+      status={visibleTemplatesStatus}
+      emptyText={search.trim() || folderId || category !== 'all' ? '見つかりませんでした。' : '文字のテンプレートがまだありません。'}
+      frequentNote={category === 'frequent' && visibleTemplatesStatus === 'ready' && shown.length > 0 && !frequentHasUsage}
+      templates={pickerTemplates}
+      selectedId={selected?.id ?? null}
+      previewId={previewTemplate?.id ?? null}
+      onPreview={(id) => {
+        setPreviewId(id)
+        setSelectedId(id)
+        if (!packMode) return
+        const template = shown.find(item => item.id === id)
+        if (!template) return
+        setPackItems(items => items.some(item => item.id === id) || items.length >= 5
+          ? items
+          : [...items, { id: template.id, name: template.name, content: template.messageContent }])
+      }}
+      onClosePreview={() => setPreviewId(null)}
+      onSelect={(id) => {
+        setSelectedId(id)
+        if (previewId !== null) setPreviewId(id)
+        if (!packMode) return
+        const template = shown.find((item) => item.id === id)
+        if (template) togglePackItem(template)
+      }}
+      canPack={Boolean(onPickPack)}
+      packMode={packMode}
+      onPackMode={(next) => { setPackMode(next); setPackItems([]) }}
+      packItems={packItems}
+      remaining={visibleTemplatesStatus === 'ready' && category !== 'frequent' ? Math.max(0, total - templates.length) : 0}
+      loadingMore={loadingMore}
+      onLoadMore={loadMore}
+      resolvedPreviews={resolvedPreviews}
+      check={pickCheck}
+      onConfirm={confirmPick}
+      confirmDisabled={packMode && onPickPack ? packItems.length === 0 : !selected}
+    />
   )
 }

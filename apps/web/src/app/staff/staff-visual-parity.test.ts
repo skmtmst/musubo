@@ -1,108 +1,140 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import '@/test-utils/staff-location-reset'
+import React from 'react'
+import { join } from 'node:path'
+import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const directory = dirname(fileURLToPath(import.meta.url))
-const staffSource = readFileSync(join(directory, 'page.tsx'), 'utf8')
-const newStaffSource = readFileSync(join(directory, 'new/page.tsx'), 'utf8')
-const auditSource = readFileSync(join(directory, '../../components/staff/login-audit.tsx'), 'utf8')
-const switchSource = readFileSync(join(directory, '../../components/ui/notification-switch.tsx'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  users: vi.fn(),
+  roles: vi.fn(),
+  staffList: vi.fn(),
+  staffMe: vi.fn(),
+  lineAccounts: vi.fn(),
+  auditEvents: vi.fn(),
+}))
 
-describe('V6 30 ログインユーザーの画面契約', () => {
-  it('4つのV6実Nodeと共通タブを実URLへ接続する', () => {
-    expect(staffSource).toContain('data-design-node="e3jz3"')
-    expect(staffSource).toContain('data-design-node="EOTS4"')
-    expect(staffSource).toContain('data-design-node="jwVlo"')
-    expect(newStaffSource).toContain('data-design-node="I3ZSrU"')
-    expect(staffSource).toContain('<MergedTabs')
-    for (const tab of ['いまいる人', '招待中', '入った記録', '権限のかたまり']) {
-      expect(staffSource).toContain(tab)
-    }
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+const stableRouter = { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }
+const stableParams = new URLSearchParams()
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/staff',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => React.createElement('nav', { 'aria-label': '設定の中のメニュー' }) }))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }),
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      lineAccounts: { ...actual.api.lineAccounts, list: mocks.lineAccounts },
+      staff: { ...actual.api.staff, list: mocks.staffList, me: mocks.staffMe },
+      access: { ...actual.api.access, users: mocks.users, roles: mocks.roles },
+      audit: { ...actual.api.audit, events: mocks.auditEvents },
+    },
+  }
+})
+
+import StaffPage from './page'
+import StaffEditPage from './edit/page'
+import LoginAudit from '@/components/staff/login-audit'
+
+const staffSource = readFileSync(join(__dirname, 'page.tsx'), 'utf8')
+const newStaffSource = readFileSync(join(__dirname, 'new/page.tsx'), 'utf8')
+
+beforeEach(() => {
+  mocks.lineAccounts.mockResolvedValue({ success: true, data: [{ id: 'acc-1', name: '本店', isActive: true }] })
+  mocks.staffMe.mockResolvedValue({ success: true, data: { id: 'owner-1', name: '自分', email: 'me@example.com', role: 'owner', permissionKeys: [], policyVersion: 1 } })
+  mocks.staffList.mockResolvedValue({
+    success: true,
+    data: [
+      { id: 'staff-a', name: '有効スタッフ', email: 'a@example.com', role: 'staff', isActive: true, lineLinked: false, twoFactorEnabled: true, inviteStatus: 'active', permissionKeys: [], notificationPreferences: {}, createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z', assignedLineAccountId: null, canAccessDescendantAccounts: false },
+      { id: 'staff-b', name: '停止スタッフ', email: 'b@example.com', role: 'staff', isActive: false, lineLinked: false, twoFactorEnabled: false, inviteStatus: 'active', permissionKeys: [], notificationPreferences: {}, createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z', assignedLineAccountId: null, canAccessDescendantAccounts: false },
+    ],
   })
-
-  it('画面名は共通トップバーだけに置き、本文へ重ねない', () => {
-    expect(staffSource).not.toContain("import Header from '@/components/layout/header'")
-    expect(newStaffSource).toContain('showHeader={false}')
+  mocks.users.mockResolvedValue({
+    success: true,
+    data: {
+      items: [
+        { id: 'staff-a', name: '有効スタッフ', roleBundle: 'operations', email: 'a@example.com', status: 'active', accountScope: { type: 'all' }, mfaEnabled: true, lastLoginAt: null },
+        { id: 'staff-b', name: '停止スタッフ', roleBundle: 'operations', email: 'b@example.com', status: 'suspended', accountScope: { type: 'all' }, mfaEnabled: false, lastLoginAt: null },
+      ],
+      summary: { active: 1, invited: 0, expiredInvitations: 0, unused90Days: 0, mfaEnabled: 1, mfaRate: 50, roleCounts: { administrator: 0, operations: 2, reception: 0, view_only: 0, custom: 0 } },
+      pagination: { total: 2 },
+    },
   })
-
-  it('集計カードをPenの105px高と文字階層に固定する', () => {
-    expect(staffSource).toContain('h-[105px]')
-    expect(staffSource).toContain('rounded-[18px]')
-    expect(staffSource).toContain('p-[15px]')
-    expect(staffSource).toContain('gap-[5px]')
-    expect(staffSource).toContain('text-xl font-bold leading-[1.45]')
-    expect(staffSource).toContain('text-[11px] leading-[1.45]')
+  mocks.roles.mockResolvedValue({ success: true, data: { items: [] } })
+  mocks.auditEvents.mockResolvedValue({
+    success: true,
+    data: {
+      items: [{
+        id: 'ev-1', createdAt: '2026-10-01T00:00:00Z', occurredAt: '2026-10-01T00:00:00Z',
+        actor: { id: 'owner-1', name: '監査太郎', role: 'owner' },
+        action: 'staff.update', actionLabel: 'スタッフ更新', targetType: 'staff', targetName: '有効スタッフ',
+        result: 'success', riskLevel: 'normal', location: 'Tokyo',
+        changes: [{ field: 'role', before: 'staff', after: 'admin' }],
+        before: { role: 'staff' }, after: { role: 'admin' },
+      }],
+      summary: { periodDays: 30, total: 1, deleted: 0, sent: 0, changed: 1, logins: 0, suspiciousLogins: 0, attention: 0 },
+      pagination: { total: 1, page: 1, limit: 20 },
+    },
   })
+})
 
-  it('V2 10-2と10-2-1でPen寸法の通知スイッチを共通利用する', () => {
-    expect(staffSource).toContain("@/components/ui/notification-switch")
-    expect(newStaffSource).toContain("@/components/ui/notification-switch")
-    expect(switchSource).toContain('h-5 w-[34px]')
-    expect(switchSource).toContain('left-0.5 top-0.5 h-4 w-4')
-    expect(switchSource).toContain("translate-x-[14px]")
-    expect(switchSource).toContain('overflow-hidden')
-  })
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
-  it('不要な導線と追加画面の記入例を表示しない', () => {
+describe('ログインユーザーと入った記録の操作契約', () => {
+  it('不要導線・物理削除・古い記入例を置かず、一覧・無効化・個人権限編集を提供する', async () => {
     expect(staffSource).not.toContain('権限を編集')
     expect(staffSource).not.toContain('設定を促す')
-    expect(newStaffSource).not.toContain('山本 恭平')
-    expect(newStaffSource).not.toContain('yamamoto@example.com')
-  })
-
-  it('利用停止を主操作にし、監査履歴を消す物理削除は出さない', () => {
-    expect(staffSource).toContain('このユーザーを無効にする')
-    expect(staffSource).toContain('このユーザーを有効にする')
     expect(staffSource).not.toContain('このユーザーを完全に削除する')
     expect(staffSource).not.toContain('完全に削除する')
-  })
-
-  it('一覧は1440pxで横スクロールさせない7列の固定表にする', () => {
-    // 表は共通の DataTable（中で w-full table-fixed を持つ）。
-    expect(staffSource).toContain('<DataTable')
-    expect(staffSource).toContain('colSpan={7}')
-    expect(staffSource).not.toContain('min-w-[1180px]')
-  })
-
-  it('「最後に入った」が切れないよう固定幅を配分し、操作列は欠けさせない', () => {
-    // 「人」と「見せる範囲」の広すぎる取り分をやめ、空きを日時列へ回す
-    expect(staffSource).not.toContain('<Th className="w-1/4">人</Th>')
-    expect(staffSource).not.toContain('見せる範囲</Th><Th>最後に入った')
-    // 日時と下の1行が読める幅・ボタンが収まる幅・見出しが触れない幅・操作列の順
-    expect(staffSource).toContain('<Th className="w-44">最後に入った</Th>')
-    expect(staffSource).toContain('<Th className="w-36">2段階の確認</Th>')
-    expect(staffSource).toContain('<Th className="w-20">役わり</Th>')
-    expect(staffSource).toContain('<Th align="right" className="w-72">操作</Th>')
-  })
-
-  it('「最後に入った」の下の1行は省略しても全文をtitleで読める', () => {
-    expect(staffSource).toContain('truncate text-xs text-ink-faint')
-    expect(staffSource).toContain('title={user.lastActionAt ? `最後の操作：${formatStaffDate(user.lastActionAt)}`')
-  })
-
-  it('入った記録は異変を拾える札と設計順の5列を持つ', () => {
-    for (const word of ['消した操作', '配信した操作', 'いつもと違う場所から', '気になるもの', '元の値 → 新しい値']) {
-      expect(auditSource).toContain(word)
-    }
-    expect(auditSource).toContain('colSpan={6}')
-    expect(auditSource).toContain('row.actor.name')
-    expect(auditSource).toContain('targetLabel(row)')
-    expect(auditSource).toContain('locationLabel(row)')
-  })
-
-  it('一覧と権限はアクセス契約の読み取り口を使う', () => {
-    expect(staffSource).toContain('api.access.users')
-    expect(staffSource).toContain('api.access.roles')
-    expect(auditSource).toContain('api.audit.events')
-  })
-
-  it('EOTS4は役割比較の小窓ではなく個人の全画面編集として開く', () => {
-    expect(staffSource).toContain('function PermissionScopeView')
-    expect(staffSource).toContain('かたまりから選ぶ')
-    expect(staffSource).toContain('項目ごとに決める')
-    expect(staffSource).toContain('この決め方で、この人にはこう見えます')
-    expect(staffSource).toContain('見せる範囲を保存')
     expect(staffSource).not.toContain('function RolePermissionMatrix')
+    expect(newStaffSource).not.toContain('山本 恭平')
+    expect(newStaffSource).not.toContain('yamamoto@example.com')
+
+    render(React.createElement(StaffPage))
+    const table = await screen.findByRole('table', { name: 'ユーザーの一覧' })
+    await waitFor(() => expect(within(table).getByRole('button', { name: '有効スタッフの中身を見る' })).toBeTruthy())
+    expect(mocks.users).toHaveBeenCalled()
+    expect(mocks.roles).toHaveBeenCalled()
+
+    fireEvent.click(within(table).getByRole('button', { name: '有効スタッフの中身を見る' }))
+    expect(await screen.findByText('かたまりから選ぶ')).toBeTruthy()
+    expect(document.body.textContent).toContain('項目ごとに決める')
+    expect(document.body.textContent).toContain('この決め方で、この人にはこう見えます')
+    fireEvent.click(screen.getAllByRole('button', { name: /閲覧のみ/ })[0]!)
+    expect(await screen.findByRole('button', { name: '見せる範囲を保存する' })).toBeTruthy()
+    cleanup()
+
+    stableParams.set('id', 'staff-a')
+    render(React.createElement(StaffEditPage))
+    expect(await screen.findByRole('button', { name: 'このユーザーを無効にする' })).toBeTruthy()
+    stableParams.delete('id')
+  })
+
+  it('入った記録はapi.audit.eventsを呼び、異変札と設計列・詳細差分を描画する', async () => {
+    render(React.createElement(LoginAudit))
+    await waitFor(() => expect(mocks.auditEvents).toHaveBeenCalled())
+    for (const word of ['消した操作', '配信した操作', 'いつもと違う場所から', '気になるもの']) {
+      expect(document.body.textContent).toContain(word)
+    }
+    const actorCell = await screen.findByText(/監査太郎/)
+    fireEvent.click(actorCell.closest('tr')!)
+    expect(await screen.findByText(/元の値 → 新しい値/)).toBeTruthy()
   })
 })

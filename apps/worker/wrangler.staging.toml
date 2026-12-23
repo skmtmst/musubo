@@ -2,7 +2,8 @@
 #
 # Safety invariants:
 # - Uses dedicated D1/R2 resources.
-# - Intentionally has no [triggers] section, so scheduled delivery cannot run.
+# - Dedicated crons renew LINE credentials and process newly requested banners. The Worker rejects staging delivery ticks.
+#   The banner tick also publishes due scheduled Google posts, only for the post-test LINE account.
 # - LINE credentials must come from a dedicated validation LINE channel.
 #   Never copy the production LINE secrets into this Worker.
 name = "nen-line-stg"
@@ -18,6 +19,11 @@ account_id = "55f40f5577bd68828d67716f8d900642"
 routes = [
   { pattern = "stg-api.musubo.jp", custom_domain = true }
 ]
+
+# 検証環境だけ、失敗したときのサーバー記録を後から読めるようにする。
+# （本番 wrangler.toml には入れない。ここは検証用の設定ファイル。）
+[observability]
+enabled = true
 
 [assets]
 directory = "dist/client"
@@ -42,7 +48,8 @@ binding = "AI"
 
 # バナー生成の用途寸法への整形（Cloudflare Images・R120）。
 # R2 の `IMAGES` と名前が重なるため `CF_IMAGES` にしている。
-# 注意: Images の有効化が必要か・変換回ごとの料金を、配備の前にオーナーへ確認する。
+# 2026-10-08 利用者承認: staging の既存プラン範囲で Images 画像変換を使用する。
+# 購入・プラン変更・本番環境への有効化はこの承認の対象外。
 [images]
 binding = "CF_IMAGES"
 
@@ -57,11 +64,38 @@ max_batch_timeout = 5
 max_retries = 5
 retry_delay = 60
 
+[[workflows]]
+binding = "BANNER_GENERATION_WORKFLOW"
+name = "musubo-banner-generation-stg"
+class_name = "BannerGenerationWorkflow"
+
+[triggers]
+crons = ["2-57/5 * * * *", "*/2 * * * *", "3-58/5 * * * *"]
+
 [vars]
+HQ_MEDIA_PURGE_ENABLED = "false"
+HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "staging"
+STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vazw5NlIbx7p4p"
+STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_VazxwxtpbbwBs8"
+# Q-75 is opened deliberately by the staging operator; enabling it forces the outbound stop.
+STAGING_QA_ENABLED = "false"
+STAGING_QA_OUTBOUND_DISABLED = "false"
+STAGING_COUNT_ENABLED = "false"
+# 写真の安全確認の恒久修正が入るまで、写真の受付・自動処理・公開・画像配信をサーバー側で止める。
+# 既定（未設定・空・"true" 以外）は停止。"true" を明示した時だけ通常動作へ戻す。
+NEN_PHOTO_PUBLIC_PIPELINE_ENABLED = "false"
 RESTAURANT_TEST_ENABLED = "true"
+GOOGLE_BUSINESS_ENABLED = "true"
+RT_DELIVERY_UBEREATS_ENVIRONMENT = "sandbox"
 GOOGLE_BUSINESS_OAUTH_CLIENT_ID = "904803281314-ufqj5bmmhqnl9hv58uigo4ct6jvfmdkg.apps.googleusercontent.com"
 GOOGLE_BUSINESS_WRITE_ENABLED = "false"
+# Meta審査の返信実績と録画のため、検証環境からのInstagram返信を許可する。録画後にMasatoの判断で "false" に戻す。
+INSTAGRAM_STAGING_SEND_ENABLED = "true"
+# 通常のGoogle書き込みは止めたまま、承認済みのアカウントだけ投稿テストを許可する（カンマ区切り）。
+# 対象は「然-NEN- TEST」と、Meta審査の録画用の組織（Shed Procust株式会社(審査)）。
+# 審査用は録画が終わったらMasatoの判断で外す。口コミ返信・店舗情報変更・削除は引き続き停止。
+GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = "b9dac3d2-b9a7-44b8-bdcf-6d466fd3fb51,740cb698-ec9a-42eb-b081-1f5d4d0354ba"
 WORKER_NAME = "nen-line-stg"
 ADMIN_PAGES_PROJECT = "nen-line-stg-admin"
 LIFF_PAGES_PROJECT = ""
@@ -69,7 +103,11 @@ D1_DATABASE_ID = "00bd7aca-950b-4d67-b865-fd7427b9c43f"
 MANIFEST_URL = "https://github.com/Shudesu/line-harness-oss/releases/latest/download/release-manifest.json"
 WORKER_PUBLIC_URL = "https://stg-api.musubo.jp"
 WORKER_URL = "https://stg-api.musubo.jp"
+# 同じ検証Workerに届く別の入口。LINE の Webhook がこちらで登録されていても「この環境」と判定する。
+WORKER_ALIAS_URLS = "https://nen-line-stg.skmtmst.workers.dev"
 ADMIN_PUBLIC_URL = "https://stg-admin.musubo.jp"
+META_GRAPH_API_VERSION = "v24.0"
+META_REDIRECT_URI = "https://stg-api.musubo.jp/api/instagram/oauth/callback"
 ADMIN_ORIGIN = "https://stg-admin.musubo.jp,https://nen-line-stg-admin.pages.dev"
 ADMIN_ALLOW_CROSS_SITE = "true"
 LIFF_PUBLIC_URL = "https://stg-api.musubo.jp"

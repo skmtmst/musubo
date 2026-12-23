@@ -1,8 +1,8 @@
 /**
- * linkFriendToUser の結合回帰試験（R385 + R392/R394）。
+ * linkFriendToUser の結合試験。
  *
- * base が素の付け替えだけだったところへ、origin がマイル移管（R385）、
- * 自分の枝が競合対策（R392/R394）を足し、merge で両方を残した。
+ * base が素の付け替えだけだったところへ、origin がマイル移管、
+ * 自分の枝が競合対策を足し、merge で両方を残した。
  * 片方だけに戻ると赤くなるよう、1回の結び直しで両方が動くことを確かめる。
  */
 import Database from 'better-sqlite3';
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import { postMileageAdjustment } from '../src/mileage.js';
+import { postMileageAdjustment } from '../src/mileage/index.js';
 import { linkFriendToUser } from '../src/users.js';
 import { asD1 } from './d1-test-helper.js';
 
@@ -36,8 +36,8 @@ function seed() {
   ).run();
   sqlite.prepare(
     `INSERT INTO friends (id, line_user_id, display_name, user_id, line_account_id)
-     VALUES ('friend-a', 'UA', '田中 花子', NULL, 'account-a'),
-            ('friend-b', 'UB', '田中 はなこ', NULL, 'account-a')`,
+     VALUES ('friend-a', 'UA', '見本 171', NULL, 'account-a'),
+            ('friend-b', 'UB', '見本 161', NULL, 'account-a')`,
   ).run();
   sqlite.prepare(
     `INSERT INTO identity_candidates (
@@ -84,21 +84,21 @@ describe('linkFriendToUser の結合: 結び直しとマイル移管', () => {
     expect(
       (sqlite.prepare(`SELECT user_id FROM friends WHERE id = 'friend-a'`).get() as { user_id: string }).user_id,
     ).toBe('user-u2');
-    // R394: 古い候補の結び付き行は外れる。
+    // 古い候補の結び付き行は外れる。
     expect(
       (sqlite.prepare(
         `SELECT COUNT(*) AS n FROM friend_identity_links
           WHERE friend_id = 'friend-a' AND unlinked_at IS NULL`,
       ).get() as { n: number }).n,
     ).toBe(0);
-    // R392: 両本人の版が進む。
+    // 両本人の版が進む。
     expect(
       (sqlite.prepare(`SELECT revision FROM users WHERE id = 'user-a'`).get() as { revision: number }).revision,
     ).toBe(2);
     expect(
       (sqlite.prepare(`SELECT revision FROM users WHERE id = 'user-u2'`).get() as { revision: number }).revision,
     ).toBe(2);
-    // R385: 友だち名義の財布・ロットは本人へ移り、再実行しても重複しない。
+    // 友だち名義の財布・ロットは本人へ移り、再実行しても重複しない。
     expect(
       sqlite.prepare(`SELECT * FROM mileage_wallets WHERE beneficiary_key = 'friend:friend-a'`).get(),
     ).toBeUndefined();

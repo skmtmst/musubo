@@ -1,0 +1,89 @@
+/*
+ * ★V8 受信箱の右の列「その人の要点」（ XqSvX）：顔52・名前15/600・追加日12、
+ * 要点の行（鍵12 薄い字・値13/500）、その下に「顧客情報」の節。値は --tpl-inbox-*。
+ */
+.person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tpl-inbox-head-tools-gap);
+  padding: var(--tpl-inbox-summary-pad) var(--tpl-inbox-summary-pad) 0;
+  text-align: center;
+}
+.personName {
+  max-width: 100%;
+  /* 共通ボタンの既定高さ(32)を抑え、顧客名行の高さ(23)にそろえる。 */
+  height: var(--tpl-inbox-chead-name-lh);
+  min-height: 0;
+  padding: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-inbox-chead-name);
+  font-weight: 600;
+  line-height: var(--tpl-inbox-chead-name-lh);
+}
+.personName[aria-expanded='true'] { height: auto; }
+.personSub { color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-inbox-chead-sub-lh); }
+.blocked { color: var(--color-ink-faint); font-size: var(--text-micro); }
+.personActions { display: flex; align-items: center; justify-content: center; gap: var(--tpl-inbox-composer-gap); margin-top: var(--tpl-inbox-head-tools-gap); }
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-inbox-summary-gap);
+  padding: var(--tpl-inbox-summary-top) var(--tpl-inbox-summary-pad) var(--tpl-inbox-summary-pad);
+}
+.summaryRow { display: flex; min-width: 0; flex-direction: column; gap: var(--tpl-inbox-seg-gap); }
+.summaryRow dt { color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-inbox-chead-sub-lh); }
+.summaryRow dd {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--tpl-inbox-row-preview-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.empty { color: var(--color-ink-faint); font-weight: var(--font-weight-ui); }
+/* 右の欄の中身：顔・要点・顧客情報の枠を縦に並べる（管理画面 の線の区切りは使わない）。 */
+.body { display: flex; flex-direction: column; padding-bottom: var(--tpl-inbox-summary-pad); }
+/* 顧客情報の枠（XqSvX：角丸12・薄い枠・内側16）。中の節は線で区切る。 */
+.infoCard {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  margin: 0 var(--tpl-inbox-summary-pad);
+  padding: var(--tpl-inbox-info-card-pad) 0 0;
+  border: 1px solid var(--card-edge);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+}
+.infoTitle {
+  position: relative;
+  z-index: 1;
+  padding: 0 var(--tpl-inbox-info-card-pad) var(--tpl-inbox-head-tools-gap);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.infoSections { display: flex; flex-direction: column; margin-top: -1px; } /* 見出しのすぐ下の節の線を見出しの地で隠す（並べ替えても先頭に線を出さない） */
+/* 節の左右は枠の内側にそろえ、上に区切りの線（枠の内側16の幅）。 */
+.infoSections > div {
+  margin: 0 var(--tpl-inbox-info-card-pad);
+  padding-right: 0;
+  padding-left: 0;
+  box-shadow: var(--tpl-inbox-line-top);
+}
+.infoSections > div:empty { display: none; }
+/* その場で直す欄：見出しとの間を空け、共通部品の幅は欄いっぱい。 */
+.editField { margin-top: var(--tpl-inbox-head-tools-gap); }
+.editField :global(*) { max-width: 100%; }
+
+/* 札を横に並べ、折り返しで値が欠けないようにする。 */
+.summaryRow dd:has(:global([data-size])) { display: flex; flex-wrap: wrap; gap: var(--tpl-fdt-tag-gap); white-space: normal; }
+.profileSection { padding-block: var(--tpl-inbox-profile-pad); }
+.profileSection h4 { margin: 0 0 var(--tpl-inbox-profile-gap); font-size: var(--text-caption); font-weight: 700; line-height: var(--tpl-fdt-small-lh); }
+.profileSection p { margin: 0; font-size: var(--text-label); line-height: var(--tpl-inbox-profile-lh); color: var(--color-ink-secondary); }
+
+.infoSections > .basicSection { padding-bottom: var(--tpl-inbox-basic-bottom); }
+
+.infoSections > .tagsSection { padding-bottom: var(--tpl-inbox-tag-bottom); }

@@ -1,17 +1,7 @@
-/*
- * N-070: テスト送信の送信先を、送る前に画面へ出せるようにする。
- *
- * 実SQLite（bootstrap.sql を流した better-sqlite3）に実物の reminders
- * ルートと実物の認証（Bearer APIキー → staff_members）を当てる。
- * LINEへの実送信だけは LineClient をモックで止める。
- *
- * 直す前: 送信先は「送ったあと」にしか分からず、未設定でも画面上に
- * 「テスト送信後に表示」と出るだけだった。POST は未設定と設定済み無効を
- * 同じ422文言で返していた。
- */
+/** テスト送信先は送る前に表示し、未設定と無効を区別する。実 route・認証・SQLite を使い、LINE の送信だけを差し替える。 */
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
@@ -130,7 +120,7 @@ function seed(sqlite: SqliteD1['raw']) {
      VALUES ('admin-a', ?, '2026-09-01T00:00:00.000Z')`,
   ).run(ACC_A);
 
-  insertFriend(sqlite, FRIEND_A, { line_account_id: ACC_A, display_name: '田中 太郎' });
+  insertFriend(sqlite, FRIEND_A, { line_account_id: ACC_A, display_name: '見本 167' });
   insertFriend(sqlite, FRIEND_B, { line_account_id: ACC_B, display_name: '別アカウントの人' });
   insertFriend(sqlite, FRIEND_UNFOLLOWED, {
     line_account_id: ACC_A,
@@ -229,7 +219,7 @@ function testSend(reminderId: string, apiKey: string, key = IDEMPOTENCY_KEY) {
 
 beforeEach(async () => {
   line.pushMessageWithRequestId.mockReset().mockResolvedValue({ requestId: 'req-1' });
-  sqlite = createTestD1();
+  sqlite = createTestD1({ loginPolicy: 'off' });
   seed(sqlite.raw);
   ({ reminders: remindersRoute } = await import('./reminders.js'));
 });
@@ -252,7 +242,7 @@ describe('テスト送信先の事前表示 (N-070)', () => {
       data: { state: string; recipient: { id: string; displayName: string }; recipientKind: string };
     };
     expect(body.data.state).toBe('ready');
-    expect(body.data.recipient).toMatchObject({ id: FRIEND_A, displayName: '田中 太郎' });
+    expect(body.data.recipient).toMatchObject({ id: FRIEND_A, displayName: '見本 167' });
     // owner は LINE未連携なので、届くのは「登録済みテスト宛先」。
     expect(body.data.recipientKind).toBe('registered');
   });
@@ -334,7 +324,7 @@ describe('テスト送信の失敗と回復 (N-070)', () => {
     expect(first.status).toBe(200);
     const firstBody = await first.json() as { data: { replayed: boolean; recipientName: string } };
     expect(firstBody.data.replayed).toBe(false);
-    expect(firstBody.data.recipientName).toBe('田中 太郎');
+    expect(firstBody.data.recipientName).toBe('見本 167');
     expect(line.pushMessageWithRequestId).toHaveBeenCalledTimes(1);
 
     // 同じ Idempotency-Key の再送は二重送信せず再生として返す。
@@ -345,11 +335,20 @@ describe('テスト送信の失敗と回復 (N-070)', () => {
     expect(line.pushMessageWithRequestId).toHaveBeenCalledTimes(1);
   });
 
+  test.each(['unknown','in_progress'])('SEND-S02仲間: %sの古い試し送りはLINEへ進まない', async status => {
+    setTestRecipients(sqlite.raw, ACC_A, [FRIEND_A]);
+    expect((await testSend(REMINDER_A, KEY_OWNER)).status).toBe(200);
+    sqlite.raw.prepare("UPDATE outbound_send_requests SET status=?,response_id=NULL,created_at='2020-01-01T00:00:00Z',lease_token='lost',failure_code='DELIVERY_UNKNOWN',last_failed_at='2020-01-01T00:00:00Z'").run(status);
+    const recovered = await testSend(REMINDER_A, KEY_OWNER);
+    expect(recovered.status).toBeGreaterThanOrEqual(400);
+    expect(line.pushMessageWithRequestId).toHaveBeenCalledTimes(1);
+  });
+
   test('アカウント範囲外の下書きへは送信できない', async () => {
     setTestRecipients(sqlite.raw, ACC_B, [FRIEND_B]);
-    // staff は requireRole で止まる。
-    const staffDenied = await testSend(REMINDER_B, KEY_STAFF_B);
-    expect(staffDenied.status).toBe(403);
+    // 編集権限があっても担当外アカウントは隠す。
+    const staffDenied = await testSend(REMINDER_B, KEY_STAFF_A);
+    expect(staffDenied.status).toBe(404);
     // acc-a だけの admin は role を通っても acc-b の下書きには届かない。
     const outOfScope = await testSend(REMINDER_B, KEY_ADMIN_A);
     expect(outOfScope.status).toBe(404);
@@ -400,7 +399,7 @@ describe('本人宛てと登録宛先の区別 (REMINDER-12)', () => {
       data: { recipientKind: string; recipient: { id: string; displayName: string } };
     };
     expect(body.data.recipientKind).toBe('registered');
-    expect(body.data.recipient).toMatchObject({ id: FRIEND_A, displayName: '田中 太郎' });
+    expect(body.data.recipient).toMatchObject({ id: FRIEND_A, displayName: '見本 167' });
   });
 
   test('本人連携がある操作者のテスト送信は本人のline_user_idへ届く', async () => {
@@ -429,7 +428,7 @@ describe('本人宛てと登録宛先の区別 (REMINDER-12)', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { data: { recipientName: string; recipientKind: string } };
     expect(body.data.recipientKind).toBe('registered');
-    expect(body.data.recipientName).toBe('田中 太郎');
+    expect(body.data.recipientName).toBe('見本 167');
     // 事前表示で返した友だちと同じ line_user_id にPushされた。
     expect(shown.recipient.id).toBe(FRIEND_A);
     expect(line.pushMessageWithRequestId.mock.calls[0][0]).toBe(`U${FRIEND_A}`);

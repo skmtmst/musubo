@@ -1,0 +1,368 @@
+/* 運営のお問い合わせ。 */
+.columns { --support-create-width: 168px; --support-create-height: 40px; --support-priority-width: 34px; --support-priority-height: 22px; --support-status-height: 30px; --support-menu-width: 170px; --support-reply-desktop-height: 260px; --support-reply-compact-height: 220px; --support-mobile-header-height: 58px; --support-mobile-message-height: 114px; --support-reply-mobile-height: 464px; --support-mobile-pad: 18px; --support-mobile-priority-width: 98px; --support-mobile-message-gap: 18px; --support-draft-bottom: 30px; --support-send-surface: #c3cdc7; --support-send-height: 44px; }
+
+.notice {
+  margin-bottom: var(--tpl-op-section-gap);
+}
+
+
+.columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tpl-op-section-gap);
+  padding-inline: var(--space-24);
+  padding-bottom: var(--space-24);
+}
+
+.list {
+  display: flex;
+  width: var(--tpl-op-sp-list-w);
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--tpl-op-me-gap);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-op-auth-field-gap);
+}
+
+/* 絵は残りの札を縦に積み、その下に優先度の選ぶ欄。 */
+.chipColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--tpl-op-auth-field-gap);
+}
+
+.priority {
+  width: var(--tpl-op-sp-priority-w);
+}
+
+.priority :global(*),
+.sort :global(*),
+.fullSelect :global(*),
+.prioritySelect :global(*) {
+  max-width: 100%;
+}
+
+.sort :global(button),
+.fullSelect :global(button) {
+  width: 100%;
+}
+
+.tickets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-op-me-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ticketTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-op-auth-field-gap);
+}
+
+.badges { display: inline-flex; align-items: center; gap: var(--space-8); flex: none; }
+
+.ticketNo {
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+}
+
+.ticketSubject {
+  overflow: hidden;
+  line-height: var(--tpl-st2-ticket-subject-lh);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticketMeta {
+  overflow: hidden;
+  line-height: var(--tpl-st2-ticket-meta-lh);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail { min-width: 0; flex: 1; }
+
+.detailHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-op-me-gap);
+}
+@media (min-width: 641px) { .detailTitleRow { min-height: var(--space-24); } }
+
+.detailHead svg,
+.draftHead svg {
+  width: var(--tpl-op-auth-icon);
+  height: var(--tpl-op-auth-icon);
+}
+
+.detailTitle {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-op-sp-title-size);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detailMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-op-me-gap);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+}
+
+.detailControls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8) var(--space-12); min-width: 0; }
+.moreWrap { position: relative; margin-left: auto; }
+html:root .outlinedMore[data-row-menu]:not(:focus-visible) {
+  outline: 1px solid var(--color-control-border);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--control-shadow);
+}
+.mobileTop { display: none; }
+.statusWrap { position: relative; order: 4; flex-basis: 100%; }
+.statusButton { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); min-height: var(--support-status-height); border: 0; border-radius: var(--radius-control); padding: 0 var(--space-12); }
+.statusButton[data-stage='resolved'] { background: var(--color-success-bg); }
+.statusButton[data-stage='new'] { background: var(--color-danger-bg); }
+.statusButton[data-stage='in_progress'] { background: var(--color-info-bg); }
+.statusButton[data-stage='waiting'] { background: var(--color-warning-bg); }
+.statusButton[data-stage='closed'] { background: var(--color-surface-pearl); }
+.statusButton:disabled { opacity: var(--polish-disabled-opacity); }
+.actionMenu { position: absolute; z-index: 10; top: 100%; right: 0; display: flex; min-width: var(--support-menu-width); flex-direction: column; gap: var(--space-4); border: 1px solid var(--color-hairline); border-radius: var(--radius-control); background: var(--color-canvas); padding: var(--space-8); box-shadow: var(--card-shadow); }
+
+.prioritySelect {
+  flex-shrink: 0;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-op-panel-gap);
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-op-sp-ticket-gap);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  padding: var(--tpl-op-note-pad);
+}
+
+.messageMine {
+  background: var(--color-accent-soft);
+}
+
+.messageAuthor {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  font-weight: 600;
+}
+
+.messageBody {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-op-ann-body-lh);
+  white-space: pre-wrap;
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-op-me-gap);
+}
+
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-op-auth-field-gap);
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  padding: var(--tpl-op-note-pad);
+  margin-top: var(--space-16);
+}
+
+.replyHeading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.replyHeading strong { font-size: var(--text-caption); }
+.replyHeading svg { width: var(--space-16); height: var(--space-16); }
+.sendSurface { display: inline-flex; align-items: stretch; border-radius: var(--radius-primary-action); background: var(--support-send-surface); overflow: hidden; }
+.sendSurface :global([data-shared-button]) { height: 100%; box-shadow: none; outline: 0; }
+
+.draftHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-op-auth-field-gap);
+}
+
+.draftTitle {
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
+
+.replyBox.replyBox {
+  min-height: var(--support-reply-desktop-height);
+  border: 1px solid var(--color-hairline);
+  padding: var(--space-12);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-op-ann-body-lh);
+  box-shadow: none;
+}
+
+.mobileBack { display: none; }
+
+.draftNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-nano);
+}
+
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-op-me-gap);
+}
+
+.confirmActions {
+  width: 100%;
+  padding: var(--tpl-op-sp-confirm-pad);
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-op-auth-field-gap);
+}
+
+.pair {
+  display: flex;
+  gap: var(--tpl-op-row-gap);
+}
+
+.label {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--tpl-op-auth-label-lh);
+}
+
+.smallLabel {
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-op-ann-small-lh);
+}
+
+.createBody.createBody {
+  height: var(--tpl-op-sp-create-h);
+  min-height: var(--tpl-op-sp-create-h);
+  padding: var(--tpl-op-note-pad);
+  font-size: var(--text-caption);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-op-auth-field-gap);
+  margin: 0;
+  border-radius: var(--tpl-op-caution-radius);
+  background: var(--color-surface-pearl);
+  padding: var(--tpl-op-note-pad);
+}
+
+.fact {
+  display: flex;
+  gap: var(--tpl-op-me-gap);
+  font-size: var(--text-caption);
+}
+
+.fact dt {
+  width: var(--tpl-op-sp-fact-w);
+  flex-shrink: 0;
+  color: var(--color-ink-secondary);
+}
+
+.fact dd {
+  margin: 0;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.confirmBody {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 1023.98px) {
+  .columns {
+    flex-direction: column;
+  }
+
+  .list {
+    width: 100%;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1250px) {
+  .replyBox.replyBox { min-height: var(--support-reply-compact-height); }
+}
+
+@media (max-width: 640px) {
+  .overviewSelected { display: none; }
+  .columns { padding-inline: var(--space-16); }
+  .columnsSelected { padding: 0; }
+  .columnsSelected .list { display: none; }
+  .columns:not(.columnsSelected) .detail { display: none; }
+  .detail { width: 100%; max-height: none; overflow: visible; border: 0; border-radius: 0; outline: 0; gap: var(--space-16); padding: 0 var(--support-mobile-pad) calc(var(--space-24) + env(safe-area-inset-bottom, 0px)); box-shadow: none; }
+  .mobileTop { display: flex; align-items: center; justify-content: space-between; position: relative; height: var(--support-mobile-header-height); margin: 0 calc(-1 * var(--support-mobile-pad)); border-bottom: 1px solid var(--color-hairline); padding: 0 var(--space-16); background: var(--color-canvas); }
+  html:root .mobileBack { display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--support-create-height); border: 0; padding: 0; background: transparent; color: var(--color-ink); font-weight: 600; }
+  html:root .mobileTop .mobileBack > svg { width: var(--support-mobile-pad); height: var(--support-mobile-pad); }
+  html:root .mobileTop .outlinedMore[data-row-menu] { width: var(--space-32); min-width: var(--space-32); height: var(--control-h); flex-basis: var(--space-32); }
+  html:root .mobileTop .outlinedMore[data-row-menu] > svg { width: var(--support-mobile-pad); height: var(--support-mobile-pad); }
+  .detailTitleRow { --tpl-section-title-size: 21px; --card-title-line-height: 25px; }
+  .detailControls { flex-wrap: nowrap; gap: var(--space-8); }
+  .statusWrap { order: 0; flex-basis: auto; }
+  .prioritySelect { order: 1; }
+  :root .prioritySelect :global([data-design-node]) { width: var(--support-mobile-priority-width); min-width: var(--support-mobile-priority-width); }
+  .contractLink { order: 2; }
+  .moreWrap { display: none; }
+  .messages .message:first-child { min-height: var(--support-mobile-message-height); }
+  .messages { margin-top: var(--support-mobile-message-gap); }
+  .draft { margin-top: 0; }
+  .draft { padding-bottom: var(--support-draft-bottom); }
+  .replyBox.replyBox { min-height: var(--support-reply-mobile-height); }
+}
+
+/* 数の帯は題・道具の行と同じ内側の余白に収める（板の端にくっつけない）。次の段との間は共通の16。 */
+.band {
+  margin-bottom: var(--space-16);
+}

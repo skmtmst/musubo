@@ -1,0 +1,189 @@
+
+/*
+ * ★V8「担当メニューをまとめて決める」（板 ）の、升目表と升の編集段だけの
+ * 見た目。板の外枠・頭・帯は settings-v8.module.css（shell）を借りる。
+ * 値は全部トークン（直書きを数える試験がある）。
+ */
+
+/* 閲覧のみの帯（他画面と同じ・余白は型の段間だけ）。 */
+.viewerBand { margin: 0; }
+
+/* ===== メニュー×スタッフの升目表（表・行・セルの枠組みは共通の DataTable が持つ） ===== */
+
+.matrixStaffOff {
+  margin-left: var(--tpl-bm-4);
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bm-10);
+  font-weight: var(--font-weight-ui);
+}
+
+.cellBox {
+  position: relative;
+  display: inline-flex;
+  /*
+   * 中のチェックの押せる範囲は見た目より外へ 3px 広い（24×24）。
+   * 枠をその分だけ内に余白を足して、外へのはみ出しに数えない。
+   * 外側の -3px で升の並びは動かさない。上書きの点（外へ4px）も中に収まる。
+   */
+  padding: var(--tpl-bm-3);
+  margin: calc(var(--tpl-bm-3) * -1);
+}
+
+/* 上書きがある升の印（小さい黄の点）。 */
+.ovrDot {
+  position: absolute;
+  right: calc(var(--tpl-bm-4) * -1);
+  bottom: calc(var(--tpl-bm-4) * -1);
+  width: var(--tpl-bm-8);
+  height: var(--tpl-bm-8);
+  border: var(--tpl-bm-2) solid var(--color-canvas);
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
+}
+
+/* ===== 升の中身を変える段（升目表の内側にある、枠付きの小段） ===== */
+
+.overrideCard {
+  padding: var(--tpl-bm-16);
+  outline: 1px solid var(--card-edge);
+  outline-offset: calc(var(--tpl-bm-1) * -1);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+
+.overrideTitle {
+  margin: 0 0 var(--tpl-bm-12);
+  color: var(--color-ink);
+  font-size: var(--tpl-bm-14);
+  font-weight: 700;
+  line-height: var(--tpl-bm-20);
+}
+
+/* 2つの欄は残りを半分ずつ。下の「メニューは…」の行があるので、ボタンは欄の高さにそろえる。 */
+.overrideFields {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bm-12);
+}
+
+.field {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--tpl-bm-6);
+  margin-bottom: var(--tpl-bm-6);
+  color: var(--color-ink);
+  font-size: var(--tpl-bm-13);
+  font-weight: 500;
+  line-height: var(--tpl-bm-20);
+}
+
+.unitField {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bm-6);
+  height: var(--tpl-bm-36);
+  padding: 0 var(--tpl-bm-12);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-board);
+}
+
+
+.unitField input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--tpl-bm-14);
+  font-variant-numeric: tabular-nums;
+}
+
+.unitField input:focus-visible {
+  outline: none;
+}
+
+.unitSuffix {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bm-12);
+  white-space: nowrap;
+}
+
+.overrideClear {
+  flex-shrink: 0;
+  margin-top: var(--tpl-field-control-offset);
+}
+
+/* 段の下の説明行：升の印の見本。 */
+.legendRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bm-8);
+  margin-top: var(--tpl-bm-12);
+}
+
+.legendCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-bm-18);
+  height: var(--tpl-bm-18);
+  flex-shrink: 0;
+  border-radius: var(--radius-icon);
+  background: var(--color-accent-deep);
+  color: var(--color-on-accent);
+}
+
+.legendName {
+  color: var(--color-ink);
+  font-size: var(--tpl-bm-13);
+  font-weight: 600;
+}
+
+.ovrBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-bm-4);
+  padding: var(--tpl-bm-2) var(--tpl-bm-8);
+  border-radius: var(--radius-pill);
+  background: var(--color-status-warn-soft);
+  color: var(--color-status-warn-deep);
+  font-size: var(--tpl-bm-12);
+  font-weight: 600;
+  line-height: var(--tpl-bm-18);
+  white-space: nowrap;
+}
+
+.ovrBadgeDot {
+  width: var(--tpl-bm-6);
+  height: var(--tpl-bm-6);
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
+}
+
+.legendCaption {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bm-12);
+  line-height: var(--tpl-bm-18);
+}
+
+/* ===== 下の帯（保存）：板ではボタンが真ん中 ===== */
+
+.saveBar {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tpl-bm-8);
+  padding: var(--tpl-bm-12) var(--tpl-bm-24);
+  border-top: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+}

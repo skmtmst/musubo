@@ -1,0 +1,75 @@
+/*
+ * ★V8 テンプレートの詳細（・窓 ・）。
+ * 頭は型（PageFrame・PageHeading の「作る」）。ここは左右の列・カード・窓の中身だけ。
+ */
+.page { display: contents; }
+.backLink { display: inline-flex; align-items: center; gap: var(--tpl-eds-back-gap); color: var(--color-action); font-size: var(--text-label); font-weight: 600; text-decoration: none; }
+.backLink:hover { text-decoration: underline; }
+.loadingHead { padding: var(--tpl-create-head-pad-top) var(--tpl-create-head-pad-side) 0; }
+.loading { margin: 0; padding: var(--tpl-eds-loading-pad); color: var(--color-ink-faint); font-size: var(--text-label); text-align: center; }
+
+.side { display: flex; flex-direction: column; gap: var(--tpl-eds-aside-gap); min-width: 0; width: 100%; }
+
+/* 閲覧のみの帯。 */
+.roBand { margin: 0; }
+
+.bodyBox { padding: var(--tpl-eds-body-pad); border-radius: var(--radius-control); background: var(--color-surface-pearl); color: var(--color-ink); font-size: var(--polish-text-body); line-height: var(--tpl-eds-body-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.errorText { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }
+/* 使っている所の行：種類96・名前・版120・状態80・開く。下に線。 */
+.usageRow { display: flex; align-items: center; gap: var(--tpl-eds-row-gap); min-width: 0; padding: var(--tpl-eds-usage-pad); box-shadow: var(--shadow-row-line); font-size: var(--text-body); }
+.usageKind { flex: 0 0 var(--tpl-eds-kind-w); overflow: hidden; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); text-overflow: ellipsis; white-space: nowrap; }
+.usageName,
+.usageNameQuiet { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usageNameQuiet { color: var(--color-ink); }
+.usageVersion,
+.usageVersionFixed { flex: 0 0 var(--tpl-eds-ver-w); overflow: hidden; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); text-overflow: ellipsis; white-space: nowrap; }
+.usageState { flex: 0 0 var(--tpl-eds-state-w); overflow: hidden; color: var(--color-ink); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); text-overflow: ellipsis; white-space: nowrap; }
+/* 統括の詳細の配った先は「新しい版を未配布」まで1行で出す幅。 */
+.usageStateWide { flex-basis: var(--tpl-eds-state-wide-w); }
+.ghostButton { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: var(--tpl-eds-ghost-gap); height: var(--tpl-eds-ghost-h); padding: var(--tpl-eds-ghost-pad); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-secondary); font-size: var(--text-label); font-weight: 600; line-height: var(--tpl-chip-label-lh); text-decoration: none; white-space: nowrap; cursor: pointer; }
+.ghostButton:hover { background: var(--color-surface-pearl); }
+.ghostSpacer { flex: 0 0 var(--tpl-eds-ghost-h); }
+.moreRow { display: flex; justify-content: center; }
+
+/* 版の履歴：下書きは琥珀・いまの版は薄い緑・前の版は枠。角10・余白10/12・間12。 */
+.versionDraft,
+.versionInUse,
+.versionPast { display: flex; align-items: center; gap: var(--tpl-eds-row-gap); padding: var(--tpl-eds-ver-pad); border-radius: var(--radius-control); }
+.versionDraft { background: var(--color-caution-band); }
+.versionInUse { background: var(--color-success-bg); }
+.versionPast { outline: 1px solid var(--color-hairline); outline-offset: -1px; }
+.versionNum { flex-shrink: 0; color: var(--color-ink); font-size: var(--polish-text-body); font-weight: 700; line-height: var(--tpl-eds-name-lh); }
+.versionText { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--tpl-eds-title-gap); min-width: 0; }
+.versionLabel { margin: 0; color: var(--color-ink); font-size: var(--polish-text-body); font-weight: 600; line-height: var(--tpl-eds-name-lh); }
+.versionMeta { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-eds-ver-meta-lh); }
+.versionActions { display: flex; flex-shrink: 0; gap: var(--tpl-eds-row-gap); }
+.versionError { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-eds-head-gap); }
+
+/* 右の列：操作（一斉配信で使う・複製する は同じ幅、…は36角）。 */
+.sideActions { display: flex; gap: var(--tpl-eds-side-actions-gap); }
+.sideActions > :not([data-row-menu]) { flex: 1 1 0; min-width: 0; }
+.aboutList { display: flex; flex-direction: column; gap: var(--tpl-eds-about-gap); margin: 0; }
+.aboutRow { display: flex; align-items: center; gap: var(--tpl-eds-about-row-gap); padding: var(--tpl-eds-about-row-pad); box-shadow: var(--shadow-row-line); }
+.aboutRow > dt { flex: 1 1 auto; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); white-space: nowrap; }
+.aboutRow > dd { min-width: 0; margin: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; line-height: var(--tpl-eds-note-lh); text-overflow: ellipsis; white-space: nowrap; }
+.flexError { padding: var(--tpl-eds-body-pad); border-radius: var(--radius-control); background: var(--color-surface-pearl); }
+.flexErrorTitle { margin: 0; color: var(--color-danger); font-size: var(--text-caption); font-weight: 600; }
+.flexErrorNote { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+
+/* 窓の中身：行は 余白8/0・間12・下に線。もっとは 12・上6。変わるところは 薄い地・余白14・間6。 */
+.dialogBody { display: flex; flex-direction: column; align-self: stretch; gap: var(--tpl-eds-dialog-gap); width: 100%; }
+.dialogList { display: flex; flex-direction: column; align-self: stretch; width: 100%; }
+.dialogRow { display: flex; align-items: center; gap: var(--tpl-eds-row-gap); min-width: 0; padding: var(--tpl-eds-dialog-row-pad); box-shadow: var(--shadow-row-line); }
+.dialogName { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-label); font-weight: 600; line-height: var(--tpl-eds-name-lh); text-overflow: ellipsis; white-space: nowrap; }
+.dialogState { flex-shrink: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); white-space: nowrap; }
+.dialogMore { margin: 0; padding: var(--tpl-eds-dialog-more-pad); color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); }
+/* 型の窓は中身の下に余白24。絵は中身とボタンの間が14なので、ボタンの段を上へ寄せ、下に余白24を持つ。 */
+.dialogFooter { display: flex; justify-content: center; gap: var(--tpl-eds-side-actions-gap); width: 100%; margin-top: var(--tpl-eds-dialog-footer-pull); padding: var(--tpl-eds-dialog-footer-pad); }
+.changeBox { display: flex; flex-direction: column; gap: var(--tpl-eds-change-gap); padding: var(--tpl-eds-change-pad); border-radius: var(--radius-control); background: var(--color-surface-pearl); }
+.changeTitle { margin: 0; color: var(--color-ink); font-size: var(--text-caption); font-weight: 700; line-height: var(--tpl-eds-note-lh); }
+.changeRemoved,
+.changeAdded,
+.changeSame { margin: 0; font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.changeRemoved { color: var(--color-status-danger); }
+.changeAdded { color: var(--color-accent-deep); }
+.changeSame { color: var(--color-ink-faint); }

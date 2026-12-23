@@ -9,6 +9,10 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/staff-role', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner',
+}))
 import type { NenCampaignSetting, NenColumn } from '../../lib/api'
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
@@ -31,7 +35,7 @@ vi.mock('next/link', () => ({
     <a href={href} {...rest}>{children}</a>
   ),
 }))
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ push: navigation.push }),
   usePathname: () => '/nen-campaigns',
   useSearchParams: () => new URLSearchParams(),
@@ -176,6 +180,7 @@ async function setInputReact(input: HTMLInputElement, value: string) {
 }
 
 beforeEach(() => {
+  document.documentElement.dataset.theme = 'v8'
   vi.clearAllMocks()
   // 監査実測どおり: 自動配信4件・コラム5件。
   network.settings.mockResolvedValue({
@@ -206,18 +211,18 @@ beforeEach(() => {
   network.createColumn.mockResolvedValue({ success: true, data: { id: 'new-id', queued: 0 } })
 })
 
-afterEach(async () => { await unmount() })
+afterEach(async () => { await unmount(); delete document.documentElement.dataset.theme })
 
 describe('NEN新規作成入口（#618）', () => {
   it('コラムが5件あっても未選択でも、ヘッダーから「コラムを書く」へ届く', async () => {
     await mount(React.createElement(NenCampaignsPage))
     const tab = Array.from(container.querySelectorAll('button'))
-      .find((b) => /^コラム\d*$/.test(b.textContent ?? ''))
+      .find((b) => /^コラム\s*\d*$/.test(b.textContent ?? ''))
     if (!tab) throw new Error('コラムのタブが見つかりません')
     await click(tab)
 
     // 何も選んでいない状態でもヘッダーに入口がある（監査の欠落点）。
-    const entry = container.querySelector('a[href="/nen-campaigns/columns/new"]')
+    const entry = container.querySelector('a[href^="/nen-campaigns/columns/new"]')
     expect(entry).not.toBeNull()
     expect(entry!.textContent).toContain('コラムを書く')
   })
@@ -226,13 +231,13 @@ describe('NEN新規作成入口（#618）', () => {
     await mount(React.createElement(NewNenColumnPage))
     const inputs = Array.from(container.querySelectorAll('input'))
     const byPlaceholder = (text: string) => inputs.find((i) => i.placeholder.includes(text))
-    const titleInput = inputs[0]
+    const titleInput = container.querySelector<HTMLInputElement>('input[aria-label="題名"]')
     const urlInput = byPlaceholder('https://example.com/columns/')
     if (!titleInput || !urlInput) throw new Error('題名または記事URLの入力欄が見つかりません')
     await setInputReact(titleInput, '専用データの題名618')
     await setInputReact(urlInput, 'https://example.com/columns/618-draft')
 
-    // 配信日時（日本時間）に未来の日時を入れる（日時の選択★V7。実行日から60日先）。
+    // 現役の日時選択で60日先の日本時間を記録する。
     const ahead = new Date()
     ahead.setDate(ahead.getDate() + 60)
     const future = {
@@ -251,7 +256,6 @@ describe('NEN新規作成入口（#618）', () => {
     // 日時の選択箱は最上層（MenuPortal→document.body）に出る。器の中にはいない。
     const picker = document.querySelector('[role="dialog"][aria-label="日時を選ぶ"]')
     if (!picker) throw new Error('日時の選択箱が開きません')
-    await click(picker.querySelector('button[aria-label="日付"]') as HTMLElement)
     for (let i = 0; i < 12; i += 1) {
       const grid = document.querySelector('[role="grid"]')
       if (grid?.getAttribute('aria-label') === `${future.y}年${future.mo}月`) break
@@ -264,15 +268,18 @@ describe('NEN新規作成入口（#618）', () => {
     )
     if (!day) throw new Error('未来の日が見つかりません')
     await click(day as HTMLElement)
-    // 時刻は 10:30 のまま（日付を選ぶと時刻 10:00 になるので分だけ 30 にする）。
+    // 時刻は文字を入れ、blurで確定する。
     await act(async () => {
-      const minute = document.querySelector('select[aria-label="分"]') as HTMLSelectElement
-      minute.value = '30'
-      minute.dispatchEvent(new Event('change', { bubbles: true }))
+      const time = picker.querySelector<HTMLInputElement>('input[type="text"]')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(time, '10:30')
+      time.dispatchEvent(new Event('input', { bubbles: true }))
+      time.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
     })
     await settle()
+    await click(Array.from(picker.querySelectorAll('button')).find((b) => b.textContent?.trim() === '確定')!)
 
-    const save = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '下書きに保存')
+    const save = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '下書きを保存')
     if (!save) throw new Error('下書きに保存ボタンが見つかりません')
     await click(save)
 
@@ -282,7 +289,7 @@ describe('NEN新規作成入口（#618）', () => {
     expect(body.title).toBe('専用データの題名618')
     // 日時あり: 日本時間として +09:00 で送る（再読込で日本時間に読める）。
     expect(body.scheduledAt).toBe(`${future.iso}:00+09:00`)
-    expect(navigation.push).toHaveBeenCalledWith('/nen-campaigns?tab=columns')
+    expect(navigation.push).toHaveBeenCalledWith('/nen-campaigns?tab=columns&highlight=new-id')
 
     // 保存後の再読込: 一覧にその下書きが並ぶ。
     await unmount()
@@ -293,7 +300,7 @@ describe('NEN新規作成入口（#618）', () => {
     })
     await mount(React.createElement(NenCampaignsPage))
     const tab = Array.from(container.querySelectorAll('button'))
-      .find((b) => /^コラム\d*$/.test(b.textContent ?? ''))
+      .find((b) => /^コラム\s*\d*$/.test(b.textContent ?? ''))
     if (!tab) throw new Error('コラムのタブが見つかりません')
     await click(tab)
     expect(container.textContent).toContain('専用データの題名618')

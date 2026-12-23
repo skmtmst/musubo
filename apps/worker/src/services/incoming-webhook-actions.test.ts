@@ -1,5 +1,5 @@
 /*
- * N-377 (#940): 「検証済みメアド・電話」の照合には検証の裏付けが要る。
+ *  「検証済みメアド・電話」の照合には検証の裏付けが要る。
  *
  * ここで止めたい崩れ方:
  *   - users.email / users.phone は「その人のものと確認した」記録を持たない。
@@ -131,24 +131,24 @@ describe('N-377: 検証済みメアド・電話の照合には検証の裏付け
   });
 
   it('確認済みの電話番号は表記揺れ（+81/0始まり）を揃えて結び付く', async () => {
-    addUser(testDb, 'user-1', { phone: '09012345678' });
+    addUser(testDb, 'user-1', { phone: '09000005678' });
     insertFriend(testDb.raw, 'friend-1', { line_account_id: ACCOUNT, user_id: 'user-1' });
     addProfileValue(testDb, {
-      userId: 'user-1', fieldKey: 'phone', value: '+81-90-1234-5678', verifiedAt: NOW,
+      userId: 'user-1', fieldKey: 'phone', value: '+81-90-0000-5678', verifiedAt: NOW,
     });
 
     const result = await resolveViaWebhook(
-      testDb, 'verified_phone', '$.tel', { tel: '090-1234-5678' },
+      testDb, 'verified_phone', '$.tel', { tel: '090-0000-5678' },
     );
     expect(result.matchedFriendId).toBe('friend-1');
   });
 
   it('users.phone だけ一致しても裏付けが無ければ結び付けない', async () => {
-    addUser(testDb, 'user-1', { phone: '09012345678' });
+    addUser(testDb, 'user-1', { phone: '09000005678' });
     insertFriend(testDb.raw, 'friend-1', { line_account_id: ACCOUNT, user_id: 'user-1' });
 
     const result = await resolveViaWebhook(
-      testDb, 'verified_phone', '$.tel', { tel: '09012345678' },
+      testDb, 'verified_phone', '$.tel', { tel: '09000005678' },
     );
     expect(result.matchedFriendId).toBeNull();
   });
@@ -166,7 +166,7 @@ describe('N-377: 検証済みメアド・電話の照合には検証の裏付け
 });
 
 /*
- * S (#939 機能26): 同じ値の友だちが2人以上いたら自動では動かさない。
+ * S ( 機能26): 同じ値の友だちが2人以上いたら自動では動かさない。
  * 先頭だけ選んで実行すると別人へ処理が届くため、箱へ保留して人が選ぶ。
  */
 describe('S: 複数一致は自動実行せず箱へ保留する', () => {

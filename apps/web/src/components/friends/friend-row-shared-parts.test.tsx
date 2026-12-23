@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { FriendListItem } from '@/lib/api'
 import FriendListRow from './friend-list-row'
-import type { FriendListColumn } from './friend-list-table'
+import type { FriendListColumn } from './friend-list-types'
 
 /* 画面のコードは行を押すと詳細へ飛ぶ。描くだけなので遷移先は使わない。 */
 vi.mock('next/navigation', () => ({
@@ -17,7 +17,7 @@ vi.mock('next/navigation', () => ({
 const BASE: FriendListItem = {
   id: 'friend-1',
   lineUserId: 'U0000000000000000000000000000001',
-  displayName: '田中 はなこ',
+  displayName: '見本 161',
   pictureUrl: null,
   statusMessage: null,
   isFollowing: true,
@@ -36,15 +36,15 @@ const COLUMNS = new Set<FriendListColumn>(['support', 'scenario', 'latest', 'tag
 
 const render = (friend: FriendListItem) =>
   renderToStaticMarkup(
-    <FriendListRow friend={friend} visibleColumns={COLUMNS} gridTemplateColumns="36px" />,
+    <FriendListRow friend={friend} visibleColumns={COLUMNS} />,
   )
 
 describe('友だち行の担当者とアバター（描画）', () => {
   it('担当者がいるときは頭文字の丸アイコンを描く', () => {
-    const html = render({ ...BASE, operator: { id: 'op-1', name: '佐藤 けん' } })
+    const html = render({ ...BASE, operator: { id: 'op-1', name: '見本 113' } })
     expect(html).toContain('data-operator-avatar="assigned"')
-    expect(html).toContain('>佐</span>')
-    expect(html).toContain('担当：佐藤 けん')
+    expect(html).toContain('>見</span>')
+    expect(html).toContain('担当：見本 113')
   })
 
   it('未割り当ては空欄にせず全角ハイフンで埋める', () => {
@@ -63,7 +63,7 @@ describe('友だち行の担当者とアバター（描画）', () => {
     expect(unknown).toContain('>不明</p>')
   })
 
-  // ★V7「友だちの顔」（KXDhj）：画像があれば画像、無ければ頭文字。どちらも共通 Avatar。
+  // ★管理画面「友だちの顔」（KXDhj）：画像があれば画像、無ければ頭文字。どちらも共通 Avatar。
   it('顔は共通 Avatar で、画像の有無どちらでも描く', () => {
     const withPicture = render({ ...BASE, pictureUrl: 'https://example.test/a.png' })
     expect(withPicture).toContain('data-avatar="image"')

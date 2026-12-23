@@ -1,0 +1,45 @@
+/* この窓だけの寸法。共通に無い値はここに閉じる（値は元のまま）。 */
+.backdrop {
+  --crop-dialog-w: 864px; --crop-dialog-max-h-sub: 40px; --crop-title-size: 21px;
+  --crop-side-min: 220px; --crop-stage-h: 366px; --crop-stage-bg: #d8dfe1;
+  --crop-strong-size: 14px;
+  --crop-dialog-shadow: 0 16px 48px rgba(0, 0, 0, .18);
+  --crop-frame-shadow: 0 0 0 999px rgba(17, 27, 32, .58);
+  --crop-handle-size: 14px; --crop-handle-offset: -1px; --crop-handle-hit: -12px;
+  --crop-frame-line: 2px; --crop-focus-line: 2px;
+}
+.backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--space-20); background: rgba(26, 42, 51, .7); }
+.dialog { width: min(100%, var(--crop-dialog-w)); max-height: calc(100vh - var(--crop-dialog-max-h-sub)); overflow: auto; border-radius: var(--radius-panel); background: var(--color-canvas); box-shadow: var(--crop-dialog-shadow); padding: calc(var(--space-24) + var(--space-2)); color: var(--color-ink); }
+.header { display: flex; justify-content: space-between; gap: var(--space-24); padding-bottom: var(--space-20); border-bottom: 1px solid var(--color-hairline); }
+.header h2 { margin: 0 0 var(--space-8); font-size: var(--crop-title-size); line-height: 1.3; }
+.header p { margin: 0; font-size: var(--text-body); color: var(--color-ink-secondary); }
+.headerNote { font-size: var(--text-body); }
+.close { align-self: start; border: 0; background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
+.body { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(var(--crop-side-min), 1fr); gap: var(--space-24); padding: calc(var(--space-24) + var(--space-2)) 0 calc(var(--space-32) + var(--space-12)); }
+.stageWrap, .settings { border-radius: var(--radius-tile); background: var(--color-surface-pearl); padding: var(--space-8); }
+.stage { display: grid; place-items: center; width: 100%; height: var(--crop-stage-h); overflow: hidden; background: var(--crop-stage-bg); }
+/* 画像の全体を見せる入れ物。枠の外を暗くする影は、この入れ物の外へはみ出させない。 */
+.canvas { position: relative; max-width: 100%; max-height: 100%; overflow: hidden; }
+.canvas img { display: block; width: 100%; height: 100%; max-width: none; user-select: none; pointer-events: none; }
+.frame { position: absolute; border: var(--crop-frame-line) solid var(--color-on-action); box-shadow: var(--crop-frame-shadow); cursor: move; touch-action: none; background-image: linear-gradient(90deg, transparent 33.2%, rgba(255,255,255,.55) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.55) 66.7%, transparent 66.9%), linear-gradient(0deg, transparent 33.2%, rgba(255,255,255,.55) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.55) 66.7%, transparent 66.9%); }
+.frame:focus-visible { outline: var(--crop-focus-line) solid var(--color-action); outline-offset: var(--crop-focus-line); }
+/* 角のつまみ。見た目より広い範囲で受ける（指でも引けるように）。 */
+.handle { position: absolute; width: var(--crop-handle-size); height: var(--crop-handle-size); border: 1px solid var(--color-ink); border-radius: var(--radius-mini); background: var(--color-on-action); touch-action: none; }
+.handle::after { content: ''; position: absolute; inset: var(--crop-handle-hit); }
+.nw { top: var(--crop-handle-offset); left: var(--crop-handle-offset); cursor: nwse-resize; }
+.ne { top: var(--crop-handle-offset); right: var(--crop-handle-offset); cursor: nesw-resize; }
+.sw { bottom: var(--crop-handle-offset); left: var(--crop-handle-offset); cursor: nesw-resize; }
+.se { bottom: var(--crop-handle-offset); right: var(--crop-handle-offset); cursor: nwse-resize; }
+.shapes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
+.settings { display: flex; flex-direction: column; gap: calc(var(--space-24) + var(--space-4)); padding: var(--space-20) calc(var(--space-16) + var(--space-2)); }
+.settings > div { display: flex; flex-direction: column; gap: var(--space-6); }
+.settings span, .settings label { font-size: var(--text-caption); color: var(--color-ink-secondary); }
+.settings strong { font-size: var(--crop-strong-size); }
+.settings b { font-size: var(--text-caption); color: var(--color-action); }
+.settings input { width: 100%; accent-color: var(--color-action); }
+.zoomEnds { display: flex; justify-content: space-between; }
+.footer { display: flex; justify-content: space-between; align-items: end; gap: var(--space-16); padding-top: var(--space-20); border-top: 1px solid var(--color-hairline); }
+.footer > span { color: var(--color-ink-secondary); font-size: var(--text-caption); }
+.footer > div { display: flex; gap: var(--space-12); flex-shrink: 0; }
+.error { margin: var(--space-12) 0 0; color: var(--color-danger); font-size: var(--text-body); }
+@media (max-width: 720px) { .dialog { padding: calc(var(--space-16) + var(--space-2)); } .body { grid-template-columns: 1fr; padding: calc(var(--space-16) + var(--space-2)) 0; } .stage { height: min(65vw, var(--crop-stage-h)); } .settings { gap: var(--space-14); } .footer { align-items: stretch; flex-direction: column; } .footer > div { justify-content: flex-end; } }

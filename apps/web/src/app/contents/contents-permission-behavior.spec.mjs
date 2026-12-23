@@ -2,7 +2,7 @@
   N-197（機能15メディア）の権限契約試験。
 
   **実build（`apps/web/out`）を実ルーティングで開き、実ブラウザで動かす。**
-  文字列検査ではないので、`disabled` が本当に押せないか・APIを本当に呼ばないかを
+  V8の「…」を開き、権限のない管理操作が隠れるか・APIを本当に呼ばないかを
   ブラウザの側から見る。
 
   APIは1か所で受けて必ず `fulfill` する。**外へは1本も出さない。**
@@ -48,7 +48,7 @@ function mediaItems(accountId) {
       id: 'media-delete-target', lineAccountId: accountId, folderId: 'media-product',
       kind: 'image', filename: MEDIA_NAME, mimeType: 'image/jpeg',
       sizeBytes: 348160, width: 1024, height: 678, durationMs: null,
-      url: '', uploadedBy: '川野 健太', createdAt: '2026-08-18T09:00:00.000Z', usageCount: 3,
+      url: '', uploadedBy: '見本 145', createdAt: '2026-08-18T09:00:00.000Z', usageCount: 3,
     },
     {
       id: 'media-delete-safe', lineAccountId: accountId, folderId: null,
@@ -102,6 +102,7 @@ function ok(data, extra = {}) {
  */
 async function respond(url, staffMe, role) {
   const path = url.pathname
+  if (path === '/admin/version') return ok({ version: '0.24.0', deploy_env: 'test' })
   if (path === '/api/auth/session') {
     return ok(
       { id: 'staff-me', name: '権限確認テスト', role, email: null, permissionKeys: [] },
@@ -109,6 +110,9 @@ async function respond(url, staffMe, role) {
     )
   }
   if (path === '/api/staff/me') return staffMe()
+  if (/^\/api\/line-accounts\/[^/]+\/follower-import$/.test(path)) return ok(url.searchParams.get('entry') === '1' ? { destination: 'dashboard', canResume: false } : { phase: 'complete' })
+  if (path === '/api/settings/features/visibility') return ok({ features: { media: true }, favoriteItemIds: [], restaurantHiddenItemIds: [] })
+  if (path === '/api/dashboard/style') return ok({ style: 'line' })
   if (path === '/api/line-accounts') return ok(ACCOUNTS)
   if (path === '/api/folders') return ok(FOLDERS)
   if (path === '/api/media') {
@@ -137,9 +141,9 @@ async function respond(url, staffMe, role) {
  * `onRequest` で「本当に呼んだか」を数える。
  */
 async function stubApi(page, { role = 'owner', staffMe, onRequest = () => {} } = {}) {
-  const respondStaffMe = staffMe ?? (async () => ok({ id: `${role}-1`, name: `${role} test`, role, email: null }))
+  const respondStaffMe = staffMe ?? (async () => ok({ id: `${role}-1`, name: `${role} test`, role, email: null, permissionKeys: ['/contents'], permissionViewKeys: ['/contents'] }))
   await page.route(
-    (url) => url.pathname.startsWith('/api/'),
+    (url) => url.pathname.startsWith('/api/') || url.pathname === '/admin/version',
     async (route) => {
       const request = route.request()
       if (request.method() === 'OPTIONS') {
@@ -173,8 +177,55 @@ async function openContents(page, waitUntil = 'networkidle') {
   await expect(page.getByText(MEDIA_NAME, { exact: true }).first()).toBeVisible()
 }
 
-function usageButton(page) {
-  return page.getByRole('button', { name: `${MEDIA_NAME}の使用箇所` })
+async function openMediaMenu(page) {
+  await page.getByRole('button', { name: `${MEDIA_NAME}のその他操作`, exact: true }).click()
+  return page.getByRole('menu', { name: `${MEDIA_NAME}の操作`, exact: true })
+}
+
+async function openDeleteImpact(page) {
+  const menu = await openMediaMenu(page)
+  await menu.getByRole('menuitem', { name: '削除する', exact: true }).click()
+}
+
+function permissionNote(page) {
+  return page.getByRole('note').filter({ hasText: '閲覧のみで見ています。' })
+}
+
+async function expectManagementHidden(page, { canRegister = false } = {}) {
+  const menu = await openMediaMenu(page)
+  await expect(menu).toBeVisible()
+  for (const name of ['名前を変える', 'フォルダへ移す', 'アーカイブ', '削除する']) {
+    /* 無効な項目に理由が付いて読み上げ名が長くなっても、隠す契約の違反として検出する。 */
+    await expect(menu.getByRole('menuitem', { name })).toHaveCount(0)
+  }
+  /* 閲覧・ダウンロードは残す。登録は確認済みの書込み可能なstaffだけに出す。 */
+  await expect(menu.getByRole('menuitem', { name: 'プレビュー', exact: true })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'ダウンロード', exact: true })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: `${MEDIA_NAME}を選ぶ`, exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /選択したメディアを削除/ })).toHaveCount(0)
+  await expect(page.getByText('すべてのメディアを選択', { exact: true })).toHaveCount(0)
+  const register = page.getByRole('button', { name: 'メディアを登録する', exact: true })
+  if (canRegister) await expect(register.first()).toBeVisible()
+  else {
+    await expect(register.first()).toBeVisible()
+    await expect(register.first()).toHaveAttribute('aria-disabled', 'true')
+    await register.first().click({ force: true })
+    await expect(page.getByRole('dialog', { name: 'ファイルを入れる', exact: true })).toHaveCount(0)
+  }
+}
+
+/** 削除時の使用箇所照会に加え、編集・削除等の書き込み要求も実際に監視する。 */
+function managementRequestLog() {
+  const requests = []
+  return {
+    requests,
+    onRequest: (url, request) => {
+      if (/^\/api\/media\/[^/]+\/delete-impact$/.test(url.pathname)
+        || (url.pathname.startsWith('/api/media') && request.method() !== 'GET')) {
+        requests.push(`${request.method()} ${url.pathname}`)
+      }
+    },
+  }
 }
 
 test.describe('Issue #667 メディア管理権限の実挙動', () => {
@@ -183,10 +234,10 @@ test.describe('Issue #667 メディア管理権限の実挙動', () => {
     await signIn(page)
   })
 
-  test('権限取得中は管理操作を止め、ownerの応答後に詳細を開いてAPIを読む', async ({ page }) => {
+  test('権限取得中は管理操作を止め、ownerの応答後に削除確認で使用先を読む', async ({ page }) => {
     let releaseRole
     const roleReady = new Promise((resolve) => { releaseRole = resolve })
-    let impactRequests = 0
+    const management = managementRequestLog()
 
     await stubApi(page, {
       role: 'owner',
@@ -194,23 +245,23 @@ test.describe('Issue #667 メディア管理権限の実挙動', () => {
         await roleReady
         return ok({ id: 'owner-1', name: 'Owner', role: 'owner', email: null })
       },
-      onRequest: (url) => {
-        if (/^\/api\/media\/[^/]+\/delete-impact$/.test(url.pathname)) impactRequests += 1
-      },
+      onRequest: management.onRequest,
     })
 
-    await openContents(page, 'domcontentloaded')
-    await expect(page.getByText('操作権限を確認しています。').first()).toBeVisible()
-    await expect(usageButton(page).first()).toBeDisabled()
-
+    await page.goto(`${BASE}/contents`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('button', { name: 'メディアを登録する', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    expect(management.requests).toEqual([])
     releaseRole()
-    await expect(usageButton(page).first()).toBeEnabled()
-    await usageButton(page).first().click()
-    await expect.poll(() => impactRequests).toBe(1)
-    await expect(page.getByRole('heading', { name: MEDIA_NAME, exact: true })).toBeVisible()
+    await expect(page.getByText(MEDIA_NAME, { exact: true }).first()).toBeVisible()
+    await expect(permissionNote(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'メディアを登録する', exact: true }).first()).toBeVisible()
+    await openDeleteImpact(page)
+    await expect.poll(() => management.requests).toEqual(['GET /api/media/media-delete-target/delete-impact'])
+    await expect(page.getByRole('listitem').filter({ hasText: '夏の定番5点' })).toBeVisible()
   })
 
-  test('adminは使用箇所を開ける', async ({ page }) => {
+  test('adminは削除確認で使用箇所を確認できる', async ({ page }) => {
     let impactRequests = 0
     await stubApi(page, {
       role: 'admin',
@@ -220,44 +271,43 @@ test.describe('Issue #667 メディア管理権限の実挙動', () => {
     })
 
     await openContents(page)
-    await expect(usageButton(page).first()).toBeEnabled()
-    await usageButton(page).first().click()
+    await openDeleteImpact(page)
     await expect.poll(() => impactRequests).toBe(1)
-    await expect(page.getByRole('heading', { name: MEDIA_NAME, exact: true })).toBeVisible()
+    await expect(page.getByRole('listitem').filter({ hasText: '夏の定番5点' })).toBeVisible()
   })
 
-  test('staffは理由付きで使用箇所を開けず、編集・削除APIも呼ばない', async ({ page }) => {
-    let impactRequests = 0
+  test('staffは管理操作を開けず、編集・削除APIも呼ばない', async ({ page }) => {
+    const management = managementRequestLog()
     await stubApi(page, {
       role: 'staff',
-      onRequest: (url) => {
-        if (/^\/api\/media\/[^/]+\/delete-impact$/.test(url.pathname)) impactRequests += 1
-      },
+      staffMe: async () => ok({ id: 'staff-viewer', name: 'Staff', role: 'staff', permissionKeys: [], permissionViewKeys: ['/contents'] }),
+      onRequest: management.onRequest,
     })
 
     await openContents(page)
-    const button = usageButton(page).first()
-    await expect(button).toBeDisabled()
-    await expect(button).toHaveAttribute('title', /管理者だけ/)
-    await expect(page.getByRole('button', { name: `${MEDIA_NAME}の名前を変える` })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: `${MEDIA_NAME}を削除` })).toHaveCount(0)
-    await expect(page.getByRole('checkbox', { name: `${MEDIA_NAME}を選ぶ` })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /選択したメディアを削除/ })).toHaveCount(0)
-    await expect(page.getByText('すべてのメディアを選択', { exact: true })).toHaveCount(0)
-    /* 読める・持ち出せる操作は取り上げない。読取権限と編集権限を混同しないこと。 */
-    /* ★V7：ダウンロードは札の「…」の中（最上層portal）。開いてから探す。 */
-    await page.getByRole('button', { name: `${MEDIA_NAME}のその他操作` }).click()
-    await expect(page.getByRole('menuitem', { name: 'ダウンロード' })).toBeVisible()
-    /* staffの「…」には管理操作が混ざらないことも、開いた中身で見る。 */
-    await expect(page.getByRole('menuitem', { name: '編集' })).toHaveCount(0)
-    await expect(page.getByRole('menuitem', { name: '削除する' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'ファイルを入れる' })).toBeVisible()
-
-    /* 無効なボタンは通常clickが届かない。DOM側から直接叩いても呼ばないことまで見る。 */
-    await button.evaluate((element) => element.click())
-    await expect.poll(() => impactRequests).toBe(0)
+    await expect(permissionNote(page)).toContainText('管理者だけができます')
+    await expectManagementHidden(page, { canRegister: true })
+    expect(management.requests).toEqual([])
     await expect(page.getByRole('heading', { name: MEDIA_NAME, exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'メディアを登録する', exact: true }).first().click()
+    await expect(page.getByRole('dialog', { name: 'ファイルを入れる', exact: true })).toBeVisible()
+    expect(management.requests).toEqual([])
   })
+
+  for (const restriction of [{ readOnly: true }, { roleBundle: 'view_only' }]) {
+    test(`閲覧専用（${Object.keys(restriction)[0]}）は登録を理由付きで拒否し、プレビューとダウンロードを保つ`, async ({ page }) => {
+      const management = managementRequestLog()
+      await stubApi(page, {
+        role: 'staff',
+        staffMe: async () => ok({ id: 'viewer-1', name: 'Viewer', role: 'staff', email: null, permissionKeys: ['/contents'], permissionViewKeys: ['/contents'], ...restriction }),
+        onRequest: management.onRequest,
+      })
+      await openContents(page)
+      await expectManagementHidden(page)
+      expect(management.requests).toEqual([])
+    })
+  }
 
   /*
     役割が読めない壊れ方は2通りある。**どちらもfail-closedでなければならない。**
@@ -271,24 +321,19 @@ test.describe('Issue #667 メディア管理権限の実挙動', () => {
 
   for (const failure of ROLE_FAILURES) {
     test(`役割取得失敗（${failure.name}）はfail-closedにして理由を表示する`, async ({ page }) => {
-      let impactRequests = 0
+      const management = managementRequestLog()
       await stubApi(page, {
         role: 'owner',
         staffMe: async () => failure.reply,
-        onRequest: (url) => {
-          if (/^\/api\/media\/[^/]+\/delete-impact$/.test(url.pathname)) impactRequests += 1
-        },
+        onRequest: management.onRequest,
       })
 
-      await openContents(page)
-      const button = usageButton(page).first()
-      await expect(button).toBeDisabled()
-      await expect(page.getByText(/操作権限を確認できないため、安全のため管理操作を止めています/).first()).toBeVisible()
-      await expect(page.getByRole('button', { name: `${MEDIA_NAME}を削除` })).toHaveCount(0)
-      await expect(page.getByRole('button', { name: `${MEDIA_NAME}の名前を変える` })).toHaveCount(0)
-
-      await button.evaluate((element) => element.click())
-      await expect.poll(() => impactRequests).toBe(0)
+      await page.goto(`${BASE}/contents`, { waitUntil: 'networkidle' })
+      await expect(page.locator('[data-page-pending="identity"]')).toBeVisible()
+      await expect(page.getByRole('button', { name: /もう一度/ }).first()).toBeVisible()
+      await expect(page.getByRole('button', { name: 'メディアを登録する', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('menu')).toHaveCount(0)
+      expect(management.requests).toEqual([])
       await expect(page.getByRole('heading', { name: MEDIA_NAME, exact: true })).toHaveCount(0)
     })
   }
@@ -303,10 +348,12 @@ test.describe('Issue #667 メディア管理権限の実挙動', () => {
     })
 
     await openContents(page)
-    await usageButton(page).first().click()
+    await page.goto(`${BASE}/contents?id=media-delete-target&mediaAccountId=visual-qa-account`, { waitUntil: 'networkidle' })
     await expect(page.getByRole('heading', { name: MEDIA_NAME, exact: true })).toBeVisible()
 
-    await page.getByRole('combobox', { name: 'LINEアカウント' }).selectOption('visual-qa-account-prod')
+    await page.getByRole('button', { name: 'アカウントを切り替える', exact: true }).click()
+    await page.getByRole('menu', { name: 'LINEアカウントの切り替え', exact: true })
+      .getByRole('menuitemradio', { name: ACCOUNTS[1].name, exact: true }).click()
     await expect.poll(() => listedAccounts.at(-1)).toBe('visual-qa-account-prod')
     await expect(page.getByRole('heading', { name: MEDIA_NAME, exact: true })).toHaveCount(0)
     await expect(page.getByText(MEDIA_NAME, { exact: true }).first()).toBeVisible()

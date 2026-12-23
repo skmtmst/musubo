@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 /*
  * #934 N-294: 配信履歴の検索がサーバー側へ渡ることを画面で固定する。
  *  1. 検索語を入れて確定すると onChangeDeliveryView へ q が渡る
@@ -7,8 +8,12 @@
 import { StrictMode, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 import type { NenDelivery, NenDeliveryList } from '../../lib/api'
-import { NenOverview, type NenTab } from './nen-overview'
+import NenOverview from '@/v8/nen-campaigns/list'
+import { type NenTab } from '@/v8/nen-campaigns/display'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -23,7 +28,7 @@ const delivery = (over: Partial<NenDelivery> = {}): NenDelivery => ({
   campaignKey: 'arrival_check',
   label: '到着確認',
   friendId: 'friend-1',
-  friendName: '山田 太郎',
+  friendName: '見本 141',
   lineAccountName: '然',
   scheduledAt: '2026-09-10 10:00:00',
   sentAt: '2026-09-10 10:00:01',
@@ -101,6 +106,8 @@ function renderHistory(list: NenDeliveryList, onChangeDeliveryView: (status?: st
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/nen-campaigns?tab=history')
+  window.dispatchEvent(new PopStateEvent('popstate'))
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -112,7 +119,7 @@ afterEach(() => {
 })
 
 function typeSearch(value: string) {
-  const field = container.querySelector('input[aria-label="友だちの名前・配信の名前で検索"]')
+  const field = container.querySelector('input[type="search"]')
   expect(field).not.toBeNull()
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
@@ -121,42 +128,38 @@ function typeSearch(value: string) {
   })
 }
 
-function submitSearch() {
-  const form = container.querySelector('form')
-  expect(form).not.toBeNull()
-  act(() => {
-    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  })
+async function submitSearch() {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 750)) })
 }
 
 describe('NEN配信履歴の検索(#934 N-294)', () => {
-  it('検索語を確定すると q がサーバー側へ渡る', () => {
+  it('検索語を確定すると q がサーバー側へ渡る', async () => {
     const onChangeView = vi.fn()
     renderHistory(listWith([delivery()]), onChangeView)
     typeSearch('珍名')
-    submitSearch()
+    await submitSearch()
     expect(onChangeView).toHaveBeenCalledWith(undefined, undefined, '珍名')
   })
 
-  it('絞り込みチップを切り替えても確定済みの検索語が消えない', () => {
+  it('絞り込みチップを切り替えても確定済みの検索語が消えない', async () => {
     const onChangeView = vi.fn()
     renderHistory(listWith([delivery()]), onChangeView)
     typeSearch('珍名')
-    submitSearch()
+    await submitSearch()
     onChangeView.mockClear()
-    const chip = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.startsWith('届きませんでした'))
+    const chip = Array.from(favoriteFiltersMenu().querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.startsWith('届きませんでした'))
     expect(chip).toBeDefined()
     act(() => { chip!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(onChangeView).toHaveBeenCalledWith('failed', undefined, '珍名')
   })
 
-  it('ページ送りでも確定済みの検索語が消えない', () => {
+  it('ページ送りでも確定済みの検索語が消えない', async () => {
     const onChangeView = vi.fn()
     renderHistory(listWith([delivery()]), onChangeView)
     typeSearch('珍名')
-    submitSearch()
+    await submitSearch()
     onChangeView.mockClear()
-    const next = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '次へ')
+    const next = Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === '次のページ')
     expect(next).toBeDefined()
     act(() => { next!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(onChangeView).toHaveBeenCalledWith(undefined, '20', '珍名')
@@ -167,11 +170,11 @@ describe('NEN配信履歴の検索(#934 N-294)', () => {
    * 「送った履歴はまだありません」（そもそも無い）ではなく、
    * 「条件に合う履歴はありません」＋解除導線を出す。
    */
-  it('存在しない言葉の検索で0件なら、条件に合う履歴はありませんと解除導線を出す', () => {
+  it('存在しない言葉の検索で0件なら、条件に合う履歴はありませんと解除導線を出す', async () => {
     const onChangeView = vi.fn()
     renderHistory(listWith([delivery()]), onChangeView)
     typeSearch('存在しない言葉xyz')
-    submitSearch()
+    await submitSearch()
     expect(onChangeView).toHaveBeenCalledWith(undefined, undefined, '存在しない言葉xyz')
 
     // サーバが0件を返したあとの描画。
@@ -181,11 +184,11 @@ describe('NEN配信履歴の検索(#934 N-294)', () => {
     expect(container.textContent).not.toContain('送った履歴はまだありません')
   })
 
-  it('「検索と絞り込みを解除」で検索語を外して履歴を取り直す', () => {
+  it('「検索と絞り込みを解除」で検索語を外して履歴を取り直す', async () => {
     const onChangeView = vi.fn()
     renderHistory(listWith([]), onChangeView)
     typeSearch('存在しない言葉xyz')
-    submitSearch()
+    await submitSearch()
     onChangeView.mockClear()
 
     renderHistory(listWith([]), onChangeView)

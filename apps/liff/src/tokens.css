@@ -1,0 +1,145 @@
+@theme {
+  --color-ink: #1d1d1f;
+  --color-ink-secondary: #4a5565;
+  --color-ink-faint: #626a73;
+  --color-canvas: #ffffff;
+  --color-ground: #f5f5f7;
+  --color-hairline: #dadde2;
+  --color-accent-deep: #087a3e;
+  --color-ok-bg: #e8f8ee;
+  --color-ok-ink: #047833;
+  --color-wait-bg: #fdf3e1;
+  --color-wait-ink: #94600a;
+  --color-info-bg: #e9f1ff;
+  --color-info-link: #0b63ce;
+  --color-danger: #b3261e;
+  --color-skeleton: #e9ebef;
+  --color-state-mark: #ebedf1;
+  /* ── ★V8 LIFF (specs/pages/14-liff.md)。値は板の書き出しから。
+   * 管理画面 V8 の濃い緑 (#087a3e) とは別物。LINE の #06c755 は
+   * LINE ログインボタン専用で、ここには使わない。 ── */
+  --color-liff-primary: #03873a;
+  --color-liff-soft: #f0fbf4;
+  --color-liff-sub: #5f6670;
+  --color-liff-idle: #b8bec6;
+  --color-liff-line: #e6e9ed;
+  --color-liff-divider: #eef0f2;
+  --color-liff-chip: #f1f3f5;
+  --color-liff-off-bg: #f7f8f9;
+  --color-liff-off-ink: #c3c8cf;
+  --color-liff-line-strong: #dfe3e8;
+  --color-liff-photo: #e9e2d4;
+  --color-liff-photo-ink: #6b5b3e;
+  --color-liff-note: #f2f6fe;
+  /* 必須の札の地 (・。文字は --color-liff-sun)。 */
+  --color-liff-required-bg: #fdecec;
+  /* 5段階評価の塗った星 (F-11・ のスマホ見本の星色)。 */
+  --color-liff-star: #f5a623;
+  /* マイルの貯まった箱の深い緑 。主の緑より濃い。 */
+  --color-liff-deep: #0f3d24;
+  /* 深い緑の箱の上の小さな字 ( の「使えるマイル」「マイル」)。 */
+  --color-liff-deep-sub: #d7dbe0;
+  /* 会員証のカード（I2pkdP）の紺の地と、次の段までの進みの棒。 */
+  --color-liff-member-card: #2f3a4a;
+  --color-liff-member-bar: #e8c66a;
+  --color-liff-wait-bg: #fff6e5;
+  --color-liff-wait-ink: #b26b00;
+  --color-liff-ok-bg: #e8f8ee;
+  --color-liff-ok-ink: #0a7a3e;
+  --color-liff-sun: #e5484d;
+  --color-liff-sat: #2f6fde;
+  /* ── ウェビナーの暗い地 (7-webinar。値は liff-管理画面.html の書き出しから) ── */
+  --color-night: #15181d;
+  --color-night-soft: #23272e;
+  --color-night-line: #2c3038;
+  --color-night-faint: #aab1bb;
+  /* 暗い地での会話の名前。ほか・自分を文字色で分ける */
+  --color-night-name: #8fb8ff;
+  --color-night-mine: #7ee2a8;
+  /* ── ウェビナー配信中 (。値は板の書き出しから) ── */
+  --color-night-body: #e6e8eb;
+  --color-night-dim: #8a9098;
+  /* ── ウェビナー配信中 ★V8  の地・動画の枠・副の字・途中のボタン。
+   * 主の操作は LIFF の主の色を読む。 ── */
+  --color-night-deep: #111214;
+  --color-night-panel: #2a2c30;
+  --color-night-sub: #a8adb4;
+  --color-night-cta: var(--color-liff-primary);
+  /* 押せない枠の地。設計の満席の枠 (2-event.png の 14:00〜15:00) の灰色。 */
+  --color-shell-gray: #ebedf1;
+  /* 空きの点の金 (残りわずか)。型ごとに替える。 */
+  --color-liff-dot-few: #b26b00;
+  /* 満席の字。今は押せない薄字と同じ。型ごとに替える。 */
+  --color-liff-full: #c3c8cf;
+  /* 行の高さ。板 (Pencil) の文字はすべて line-height: normal (Noto Sans JP の字の高さ)。
+   * Tailwind の text-xs〜text-4xl が持つ行の高さを板に合わせる。 */
+  --text-xs--line-height: normal;
+  --text-sm--line-height: normal;
+  --text-base--line-height: normal;
+  --text-lg--line-height: normal;
+  --text-xl--line-height: normal;
+  --text-2xl--line-height: normal;
+  --text-3xl--line-height: normal;
+  --text-4xl--line-height: normal;
+}
+
+/* 角丸の素。今の値 (10・箱は14) を既定にし、型ごとに替える。 */
+:root {
+  /* 上の LIFF の帯の中の高さ (下の線 1px を足して 44)。 */
+  --liff-header-h: 43px;
+  --liff-radius: 10px;
+  --liff-radius-lg: 14px;
+  --liff-radius-night-action: 12px;
+  --liff-radius-stamp-control: 8px;
+  --liff-stamp-card-radius: 16px;
+  --liff-stamp-slot-max: 52px;
+  --liff-stamp-ring-geometry: inset 0 0 0 1px;
+  --liff-document-empty-height: 110px;
+  --liff-document-preview-height: 118px;
+  --liff-document-radius: 12px;
+  --liff-document-gap: 14px;
+  --liff-document-slot-gap: 10px;
+  --liff-document-action-gap: 10px;
+  --liff-document-remove-size: 24px;
+  --color-liff-document-empty: #f7f8fa;
+  --color-liff-document-preview: #e8edf3;
+  --color-liff-document-remove: #1d1d1fb3;
+  --liff-pending-bg: #f973161a;
+  --liff-pending-ink: #c2410c;
+  --liff-pending-dot: #f97316;
+  --liff-live-bg: #e5484d;
+  --liff-live-sound-bg: #00000099;
+  --liff-booking-info-ink: #2f6fde;
+}
+
+/* 主の色の上の字。店の色で上書きする (見やすさの計算で白か濃字か)。 */
+:root {
+  --liff-on-primary: #ffffff;
+}
+
+/* ・：白いカードの共通の影。お店の色を影へ混ぜない。 */
+:root { --liff-card-shadow: 0 1px 1px rgba(29,29,31,.16), 0 2px 4px rgba(29,29,31,.08); }
+.liff-card { box-shadow: var(--liff-card-shadow); }
+
+:root { --liff-control-shadow: 0 1px 2px rgb(29 29 31 / 0.06); }
+
+/* 共通部品の既定値。テーマによる上書きは liff-skin.css に置く。 */
+:root { --upload-slot-height: 140px; --upload-slot-padding: 16px; --choice-size: 16px; --choice-ring: 1.5px; --choice-dot: 8px; --color-choice-border: #c9ced6; --color-status-info: #2563eb; --choice-card-ring: 2px; --color-selection-border: var(--color-liff-primary); --color-choice-selected: var(--color-liff-soft); }
+
+/* LIFF の共通寸法。管理画面へ部品を埋める場合は利用側の fallback を保つ。 */
+:root {
+  --liff-space-2: 8px;
+  --liff-space-3: 12px;
+  --liff-space-label: 14px;
+  --liff-space-4: 16px;
+  --liff-touch-size: 44px;
+  --liff-action-height: 48px;
+  --liff-content-max: 448px;
+  --liff-safe-bottom: 30px;
+  --liff-caption-font-size: 11px;
+  --liff-photo-cover-max-width: 116px;
+  /* 面の内側が基準。長い説明や狭い幅では本文に合わせて伸びる。 */
+  --liff-course-summary-min-height: 148px;
+  --liff-course-with-photo-min-height: 186px;
+  --liff-dish-summary-min-height: 84px;
+}

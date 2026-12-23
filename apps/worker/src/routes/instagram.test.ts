@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import type { Env } from '../index.js';
-import type { AuthenticatedStaff } from '../middleware/auth.js';
+import type { Env } from '../worker-env.js';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { instagram } from './instagram.js';
+import { featureEnforcementMiddleware } from '../middleware/feature-enforcement.js';
 import {
   verifyInstagramSignature,
   purgeInstagramTransientData,
@@ -32,13 +33,21 @@ const config = {
   META_TOKEN_ENCRYPTION_KEY: btoa('x'.repeat(32)),
   META_WEBHOOK_VERIFY_TOKEN: 'verify_mock',
 };
-function app(staff = admin, configured = true) {
+function app(
+  staff = admin,
+  configured = true,
+  extraOrEnforce: Record<string, string> | boolean = {},
+  enforceFeaturesArg = false,
+) {
+  const enforceFeatures = typeof extraOrEnforce === 'boolean' ? extraOrEnforce : enforceFeaturesArg;
+  const extra = typeof extraOrEnforce === 'boolean' ? {} : extraOrEnforce;
   const a = new Hono<Env>();
   a.use('*', async (c, next) => {
-    c.env = { DB: db.db, ...(configured ? config : {}) } as Env['Bindings'];
+    c.env = { DB: db.db, ...(configured ? config : {}), ...extra } as Env['Bindings'];
     c.set('staff', staff);
     await next();
   });
+  if (enforceFeatures) a.use('/api/*', featureEnforcementMiddleware);
   a.route('/', instagram);
   return a;
 }
@@ -61,8 +70,11 @@ function req(
 type Payload = {
   data: {
     url: string;
+    attemptId: string;
     state: string;
-    connection: { version: number };
+    dmReconnectRequired: boolean;
+    connection: { version: number; id: string };
+    connections: { id: string; instagramId: string; state: string; version: number }[];
     version: number;
     connected: boolean;
     value: unknown;
@@ -114,8 +126,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 /**
- * 接続は一段。Instagram にログインして戻ってきた折り返しだけで保存が終わり、
- * ページを選ばせる画面は出さずに設定 › SNS連携へ帰る（2026-10-07 利用者承認）。
+ * 接続を途中で終わらせないよう、Instagram の認可から戻るだけで保存を完了し、ページ選択を挟まず設定の SNS 連携へ戻す。
  */
 async function connect() {
   const start = await read(await req('/api/instagram/oauth/start', {}));
@@ -129,6 +140,7 @@ async function connect() {
   expect(url.searchParams.get('scope')).toContain(
     'instagram_business_content_publish',
   );
+  expect(url.searchParams.get('scope')).toContain('instagram_business_manage_messages');
   // 前につないだことのあるアカウントだと、Instagram は許可の一覧を出さず短い確認だけで
   // 戻すことがある。そのとき後から足した許可は渡されず接続が必ず失敗するため、
   // 毎回ログインと許可の一覧からやり直させる。
@@ -139,10 +151,22 @@ async function connect() {
       new URLSearchParams({ state, code: 'mock_code' }),
   );
   expect(callback.status).toBe(302);
-  expect(callback.headers.get('location')).toContain(
-    '/settings/sns?instagram=connected',
-  );
+  const returned = new URL(callback.headers.get('location')!);
+  expect(returned.pathname).toBe('/settings/sns');
+  expect(returned.searchParams.get('instagram')).toBe('connected');
+  expect(returned.searchParams.get('account_id')).toBe('a1');
+  expect(start.data.attemptId).toMatch(/^[a-f0-9]{64}$/);
+  expect(returned.searchParams.get('instagram_attempt')).toBe(start.data.attemptId);
+  expect(returned.href).not.toContain(state);
   return state;
+}
+async function connectAccount(lineAccountId: string, staff = admin) {
+  const start = await app(staff).request(`/api/instagram/oauth/start?lineAccountId=${lineAccountId}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  });
+  const state = new URL(((await start.json()) as Payload).data.url).searchParams.get('state')!;
+  const response = await app(staff).request('/api/instagram/oauth/callback?' + new URLSearchParams({ state, code: 'mock_code' }));
+  return new URL(response.headers.get('location')!);
 }
 it('設定なしは未設定。Metaへ接続せず画面の読取を返す', async () => {
   expect(
@@ -187,6 +211,140 @@ it('Instagramログイン→暗号化保存→更新→新着同期→切断を�
     db.raw.prepare('SELECT COUNT(*) n FROM instagram_connections').get(),
   ).toEqual({ n: 0 });
 });
+it('接続確認で保存済みの誤った投稿先IDを正確なプロフィールIDへ戻す', async () => {
+  await connect();
+  db.raw.prepare("UPDATE instagram_connections SET page_id='21',instagram_id='21'").run();
+  expect((await req('/api/instagram/refresh', {})).status).toBe(200);
+  expect(db.raw.prepare('SELECT page_id,instagram_id FROM instagram_connections').get()).toEqual({
+    page_id: '20', instagram_id: '20',
+  });
+});
+it('接続一覧は同じLINEアカウントの接続を全件、既定と同じ並びで返す', async () => {
+  await connect();
+  addSecondConnection();
+
+  const list = await read(await req('/api/instagram/connections', undefined, 'GET'));
+  expect(list.data.state).toBe('connected');
+  expect(list.data.connections.map((row: { instagramId: string }) => row.instagramId)).toEqual(['20', '21']);
+  // 先頭は接続IDを省いたときに読まれる1件と同じ。画面はこの順で行を並べる。
+  const single = await read(await req('/api/instagram/connection', undefined, 'GET'));
+  expect(list.data.connections[0].id).toBe(single.data.connection.id);
+  expect(list.data.connections[1].id).toBe('igc-2');
+  expect(list.data.connections[1].version).toBe(7);
+  // 合鍵は行ごとにも出さない。
+  expect(JSON.stringify(list)).not.toContain('token');
+  expect(JSON.stringify(list)).not.toContain('encrypted');
+});
+it('機能停止中も実middlewareを通って接続2件を読め、別統括の接続は読めない', async () => {
+  await connect();
+  addSecondConnection();
+  db.raw.prepare('INSERT INTO account_settings(id,line_account_id,key,value) VALUES(?,?,?,?)')
+    .run('ig-disabled', 'a1', 'feature.external_integrations', JSON.stringify({ enabled: false }));
+  const original = db.raw.prepare('SELECT * FROM instagram_connections ORDER BY id').all();
+  vi.mocked(fetch).mockClear();
+
+  const response = await app(admin, true, true).request('/api/instagram/connections?lineAccountId=a1');
+  expect(response.status).toBe(200);
+  const list = await read(response);
+  expect(list.data.connections.map((row) => row.instagramId)).toEqual(['20', '21']);
+  expect(JSON.stringify(list)).not.toMatch(/token|encrypted/);
+  expect((await app({ ...admin, tenantId: 't2' }, true, true)
+    .request('/api/instagram/connections?lineAccountId=a1')).status).toBe(404);
+  expect(db.raw.prepare('SELECT * FROM instagram_connections ORDER BY id').all()).toEqual(original);
+  expect(fetch).not.toHaveBeenCalled();
+});
+it('接続一覧は行ごとに期限を見て、1件が切れても他の行は使えるままにする', async () => {
+  await connect();
+  addSecondConnection();
+  db.raw.prepare("UPDATE instagram_connections SET expires_at='2000-01-01T00:00:00.000Z' WHERE id='igc-2'").run();
+
+  const list = await read(await req('/api/instagram/connections', undefined, 'GET'));
+  expect(list.data.connections.map((row: { state: string }) => row.state)).toEqual(['connected', 'expired']);
+  expect(list.data.state).toBe('connected');
+});
+it('接続一覧に別の統括・権限の無いLINEアカウントの接続は出ない', async () => {
+  await connect();
+  addSecondConnection();
+  const otherStaff = { ...admin, tenantId: 't2' };
+
+  // 別統括のstaffからは、こちらのLINEアカウントそのものが見えない。
+  expect((await app(otherStaff).request('/api/instagram/connections?lineAccountId=a1')).status).toBe(404);
+  // 自分の側のLINEアカウントを見ても、こちらの接続は混ざらない。
+  const own = await read(await app(otherStaff).request('/api/instagram/connections?lineAccountId=a2'));
+  expect(own.data).toEqual({ state: 'disconnected', connections: [] });
+});
+it('設定なしの配備先では接続一覧も未設定を返し、Metaへ出て行かない', async () => {
+  const list = await read(await req('/api/instagram/connections', undefined, 'GET', admin, false));
+  expect(list.data).toEqual({ state: 'unconfigured', connections: [] });
+  expect(fetch).not.toHaveBeenCalled();
+});
+it('同じ統括の2つのLINEアカウントへ同じInstagramを接続でき、別統括には共有しない', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a3','3','3','','','t1')");
+  await connect();
+  const back = await connectAccount('a3');
+
+  expect(back.searchParams.get('instagram')).toBe('connected');
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM instagram_connections WHERE instagram_id=?').get('20')).toEqual({ n: 2 });
+  const otherStaff = { ...admin, tenantId: 't2' };
+  const otherBack = await connectAccount('a2', otherStaff);
+  expect(otherBack.searchParams.get('instagram')).toBe('failed');
+  expect(otherBack.searchParams.get('instagram_code')).toBe('instagram_account_other_organization');
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM instagram_connections').get()).toEqual({ n: 2 });
+  expect(() => db.raw.prepare("INSERT INTO instagram_connections(line_account_id,page_id,instagram_id,page_name,page_token_encrypted,user_token_encrypted,expires_at,refreshed_at,connected_by) VALUES('a2','20','20','other','encrypted','encrypted','2030-01-01','2026-01-01','staff')").run()).toThrow('instagram_cross_tenant');
+  expect(db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_oauth_states').get()).toEqual({ n: 0 });
+});
+it('別のInstagramアカウントも別のLINEアカウントへ接続できる', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a3','3','3','','','t1')");
+  await connect();
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal('fetch', vi.fn(async (url: URL | string, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/oauth/access_token')) return Response.json({ data: [{
+      access_token: 'other_short', user_id: '21',
+      permissions: 'instagram_business_basic,instagram_business_content_publish',
+    }] });
+    if (path.endsWith('/me')) return Response.json({ id: '21', username: 'other_ig' });
+    return original(url, init);
+  }));
+  expect((await connectAccount('a3')).searchParams.get('instagram')).toBe('connected');
+  expect(db.raw.prepare('SELECT line_account_id,instagram_id FROM instagram_connections ORDER BY line_account_id').all()).toEqual([
+    { line_account_id: 'a1', instagram_id: '20' },
+    { line_account_id: 'a3', instagram_id: '21' },
+  ]);
+});
+it('認可応答の数値IDが丸められても、プロフィールの正確な文字列IDで接続する', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal('fetch', vi.fn(async (url: URL | string, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/oauth/access_token')) return Response.json({ data: [{
+      access_token: 'short_mock', user_id: 39493407693639108,
+      permissions: 'instagram_business_basic,instagram_business_content_publish',
+    }] });
+    if (path.endsWith('/me')) return Response.json({ id: '39493407693639108', username: 'test_ig' });
+    return original(url, init);
+  }));
+
+  expect((await connectAccount('a1')).searchParams.get('instagram')).toBe('connected');
+  expect(db.raw.prepare('SELECT instagram_id FROM instagram_connections').get()).toEqual({
+    instagram_id: '39493407693639108',
+  });
+});
+it('正確な文字列IDが取れないときは、丸めた数値IDを保存しない', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal('fetch', vi.fn(async (url: URL | string, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/oauth/access_token')) return Response.json({ data: [{
+      access_token: 'short_mock', user_id: 39493407693639108,
+      permissions: 'instagram_business_basic,instagram_business_content_publish',
+    }] });
+    if (path.endsWith('/me')) return Response.json({ username: 'test_ig' });
+    return original(url, init);
+  }));
+
+  const back = await connectAccount('a1');
+  expect(back.searchParams.get('instagram_code')).toBe('instagram_business_account_required');
+  expect(db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_connections').get()).toEqual({ n: 0 });
+});
 it('閲覧のみ・別アカウント・偽state・再利用・期限切れを拒否する', async () => {
   expect(
     (
@@ -230,6 +388,65 @@ it('同時投稿の許可が無い古い接続は認可切れにして取り直�
   );
   // 期限内でも投稿できないので、更新ではなく接続のやり直しへ回す。
   expect((await req('/api/instagram/refresh', {})).status).toBe(409);
+});
+it('DM の許可がない接続には再接続が必要と返す', async () => {
+  await connect();
+  expect((await read(await req('/api/instagram/connection'))).data.dmReconnectRequired).toBe(true);
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  expect((await read(await req('/api/instagram/connection'))).data.dmReconnectRequired).toBe(false);
+});
+it('DM返信を模擬送信し、同じキーを再送しても一度だけ送る', async () => {
+  await connect();
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  const now = new Date().toISOString();
+  db.raw.prepare(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES('m1','a1','20','customer','20','hello',?,?)`).run(now, now);
+  const send = vi.fn(async () => Response.json({ message_id: 'sent-1' }));
+  vi.stubGlobal('fetch', send);
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }) };
+  const staging = app(admin, true, { DEPLOY_ENV: 'staging', INSTAGRAM_STAGING_SEND_ENABLED: 'true' });
+  const first = await staging.request('/api/instagram/messages/m1/reply?lineAccountId=a1', options);
+  expect(first.status).toBe(200);
+  const second = await staging.request('/api/instagram/messages/m1/reply?lineAccountId=a1', options);
+  expect(second.status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(db.raw.prepare("SELECT status,staff_id FROM instagram_outbound_messages").get()).toEqual({ status: 'sent', staff_id: 'staff' });
+  const history = await app().request('/api/instagram/conversations/customer?lineAccountId=a1');
+  expect(((await history.json()) as { data: { messages: Array<{ direction: string }> } }).data.messages.map(m => m.direction)).toEqual(['incoming', 'outgoing']);
+  expect((await app().request('/api/instagram/conversations/customer/read?lineAccountId=a1', { method: 'POST' })).status).toBe(200);
+});
+it('24時間を過ぎたDMと閲覧専用の返信は送らない', async () => {
+  await connect();
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  db.raw.prepare(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES('old','a1','20','customer','20','hello','2000-01-01T00:00:00.000Z','2000-01-01T00:00:00.000Z')`).run();
+  const send = vi.fn(); vi.stubGlobal('fetch', send);
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }) };
+  expect((await app().request('/api/instagram/messages/old/reply?lineAccountId=a1', options)).status).toBe(409);
+  expect((await app({ ...admin, readOnly: true }).request('/api/instagram/messages/old/reply?lineAccountId=a1', options)).status).toBe(403);
+  db.raw.prepare("UPDATE instagram_messages SET received_at=? WHERE id='old'").run(new Date().toISOString());
+  db.raw.exec("UPDATE instagram_connections SET scopes='instagram_business_basic,instagram_business_content_publish'");
+  const noPermission = await app().request('/api/instagram/messages/old/reply?lineAccountId=a1', options);
+  expect(noPermission.status).toBe(409);
+  expect(await noPermission.text()).toContain('つなぎ直し');
+  expect(send).not.toHaveBeenCalled();
+});
+it('検証環境で送信を有効にしていなければ外部へ送らない', async () => {
+  await connect();
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  const now = new Date().toISOString();
+  db.raw.prepare(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES('m1','a1','20','customer','20','hello',?,?)`).run(now, now);
+  const send = vi.fn(); vi.stubGlobal('fetch', send);
+  const response = await app(admin, true, { DEPLOY_ENV: 'staging' }).request('/api/instagram/messages/m1/reply?lineAccountId=a1', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }),
+  });
+  expect(response.status).toBe(403);
+  const qa = await app(admin, true, { DEPLOY_ENV: 'staging', INSTAGRAM_STAGING_SEND_ENABLED: 'true', STAGING_QA_ENABLED: 'true' }).request('/api/instagram/messages/m1/reply?lineAccountId=a1', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }),
+  });
+  expect(qa.status).toBe(403);
+  expect(send).not.toHaveBeenCalled();
 });
 /** 折り返しを1回通し、画面へ戻すURLを読む。 */
 async function callback(query: Record<string, string>) {
@@ -527,13 +744,53 @@ it('Webhookの確認・署名・宛先・重複を検査し、審査前の返信
   const previous = vi.mocked(fetch).mock.calls.length;
   expect(
     (await req('/api/instagram/messages/mid1/reply', { text: '返信' })).status,
-  ).toBe(403);
+  ).toBe(400);
   expect(vi.mocked(fetch).mock.calls).toHaveLength(previous);
   db.raw.exec("UPDATE instagram_messages SET created_at='2000-01-01'");
   await purgeInstagramTransientData(db.db);
   expect(
     db.raw.prepare('SELECT COUNT(*) n FROM instagram_messages').get(),
   ).toEqual({ n: 0 });
+});
+
+it('店舗ごとのInstagram受信は選択した店舗だけを返す', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a3','3','3','','','t1')");
+  const insert = db.raw.prepare(`INSERT INTO instagram_messages
+    (id,line_account_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at)
+    VALUES (?,?,?,?,?,?,'[]',?,?)`);
+  for (const id of ['a1', 'a3']) insert.run('message-' + id, id, 'ig-' + id, 'sender', 'recipient', id, '2026-01-01', '2026-01-01');
+  for (const id of ['a1', 'a3']) {
+    const response = await app().request('/api/instagram/messages?lineAccountId=' + id);
+    expect(response.status).toBe(200);
+    const body = await read(response);
+    expect(body.data.total).toBe(1);
+    expect(body.data.messages).toEqual([expect.objectContaining({ id: 'message-' + id })]);
+  }
+});
+
+it('共有したInstagramのWebhookを同じ統括の各アカウントへ保存し、解除もそれぞれ独立する', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a3','3','3','','','t1')");
+  await connect();
+  await connectAccount('a3');
+  const raw = JSON.stringify({ object: 'instagram', entry: [{ id: '20', messaging: [{
+    sender: { id: '30' }, recipient: { id: '20' }, timestamp: Date.now(),
+    message: { mid: 'shared-mid', text: '共通の受信' },
+  }] }] });
+  const response = await app().request('/api/instagram/webhook', {
+    method: 'POST', body: raw,
+    headers: { 'X-Hub-Signature-256': await signed(raw) },
+  });
+  expect(response.status).toBe(200);
+  expect(db.raw.prepare('SELECT line_account_id FROM instagram_messages ORDER BY line_account_id').all()).toEqual([
+    { line_account_id: 'a1' }, { line_account_id: 'a3' },
+  ]);
+  const disconnect = await app().request('/api/instagram/connection?lineAccountId=a3', {
+    method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedVersion: 1 }),
+  });
+  expect(disconnect.status).toBe(200);
+  expect(db.raw.prepare('SELECT line_account_id FROM instagram_connections').all()).toEqual([{ line_account_id: 'a1' }]);
+  expect(db.raw.prepare('SELECT line_account_id FROM instagram_messages').all()).toEqual([{ line_account_id: 'a1' }]);
 });
 
 it('壊れた設定・署名済みの壊れた本文・期限切れのstateを外へ進めない', async () => {
@@ -626,10 +883,14 @@ it('Metaのエラー説明文は、秘密値がどんな形で混ざっていて
     line.includes('instagram_oauth_callback_failed'),
   );
   expect(record).toBeDefined();
-  // 原因調べに使う種別・番号は残る。
-  expect(record).toContain('type=OAuthException');
-  expect(record).toContain('code=100');
-  expect(record).toContain('subcode=33');
+  expect(JSON.parse(record!)).toEqual({
+    code: 'instagram_oauth_callback_failed.meta_request_failed',
+    timestamp: expect.any(String),
+    level: 'error',
+    requestId: null,
+    invocationId: null,
+    source: 'background',
+  });
   // 説明文（message）自体を記録に出さないため、どの表現も残らない。
   expect(record).not.toContain('message=');
   for (const secret of [
@@ -939,4 +1200,278 @@ it('写真DMと受信時刻の順、別アカウントのカーソルを守る',
   expect((await req('/api/instagram/messages?beforeId=foreign')).status).toBe(
     404,
   );
+});
+
+/*
+ * ここから下は「同じLINEアカウントに接続が2件あるとき」の決めごと（受入条件4）。
+ * 772 で1つのLINEアカウントに複数の接続を持てるようにしたので、書き換えの口が
+ * 既定の1件（並び順の先頭）へ落ちると、2件目を押したのに先頭を消す・繋ぎ直す取り違えになる。
+ */
+
+/**
+ * いまの接続をそのまま写して2件目を作る。合鍵はそのまま使えるので、
+ * つなぎ直し・確認・解除がどちらの行を触ったかだけを見られる。
+ * 並び順を後ろにして「既定の1件」にはならないようにする。
+ */
+function addSecondConnection() {
+  db.raw
+    .prepare(
+      `INSERT INTO instagram_connections
+         (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,
+          expires_at,data_access_expires_at,profile_json,posts_json,refreshed_at,synced_at,connected_by,version,scopes,sort_order)
+       SELECT 'igc-2',line_account_id,'21','21',page_name,'sample_shop_2',page_token_encrypted,user_token_encrypted,
+              expires_at,data_access_expires_at,profile_json,posts_json,refreshed_at,synced_at,connected_by,7,scopes,1
+         FROM instagram_connections WHERE line_account_id='a1' ORDER BY sort_order, id LIMIT 1`,
+    )
+    .run();
+  const first = db.raw
+    .prepare("SELECT id,version FROM instagram_connections WHERE id<>'igc-2'")
+    .get() as { id: string; version: number };
+  return first;
+}
+
+it('接続が2件あるとき、解除は接続IDの指定が無ければ断る（先頭を消さない）', async () => {
+  await connect();
+  const first = addSecondConnection();
+
+  const res = await req(
+    '/api/instagram/connection',
+    { expectedVersion: first.version },
+    'DELETE',
+  );
+  expect(res.status).toBe(400);
+  expect(await res.text()).toContain('connection_required');
+  // 2件とも残る。版の指定が先頭と一致していても消さない。
+  expect(
+    db.raw.prepare('SELECT COUNT(*) n FROM instagram_connections').get(),
+  ).toEqual({ n: 2 });
+});
+
+it('接続が2件あるとき、解除は指定した接続だけを消す', async () => {
+  await connect();
+  const first = addSecondConnection();
+
+  // 2件目の版は7。先頭の版を渡しても消えない。
+  expect(
+    (
+      await req(
+        '/api/instagram/connection?connectionId=igc-2',
+        { expectedVersion: first.version },
+        'DELETE',
+      )
+    ).status,
+  ).toBe(409);
+  expect(
+    (
+      await req(
+        '/api/instagram/connection?connectionId=igc-2',
+        { expectedVersion: 7 },
+        'DELETE',
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    db.raw.prepare('SELECT id FROM instagram_connections').all(),
+  ).toEqual([{ id: first.id }]);
+});
+
+it('接続が2件あるとき、接続確認は指定した接続だけを更新する', async () => {
+  await connect();
+  const first = addSecondConnection();
+
+  // 指定が無ければ断る（先頭の合鍵を勝手に延ばさない）。
+  const vague = await req('/api/instagram/refresh', {});
+  expect(vague.status).toBe(400);
+  expect(await vague.text()).toContain('connection_required');
+
+  // 2件目は別のInstagramアカウント。接続確認は `/me` の正確なIDへ直すので、
+  // ここだけ2件目の相手（21）を返させる。先頭（20）と同じIDにはなり得ない。
+  const upstream = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: URL | string, init?: RequestInit) =>
+      new URL(String(url)).pathname.endsWith('/me')
+        ? Response.json({ id: '21', username: 'sample_shop_2' })
+        : upstream(url as RequestInfo, init),
+    ),
+  );
+
+  expect((await req('/api/instagram/refresh?connectionId=igc-2', {})).status).toBe(200);
+  // 版が上がるのは2件目だけ。先頭は触らない。
+  expect(
+    db.raw.prepare('SELECT id,version FROM instagram_connections ORDER BY id').all(),
+  ).toEqual([{ id: 'igc-2', version: 8 }, { id: first.id, version: first.version }]);
+});
+
+it('接続が2件あるとき、つなぎ直しは指定した接続を宛先として預ける', async () => {
+  await connect();
+  addSecondConnection();
+  db.raw.prepare('DELETE FROM instagram_oauth_states').run();
+
+  // 指定が無ければ断る（どちらを繋ぎ直すのか決まらない）。
+  const vague = await req('/api/instagram/oauth/start', {});
+  expect(vague.status).toBe(400);
+  expect(await vague.text()).toContain('connection_required');
+
+  expect(
+    (await req('/api/instagram/oauth/start?connectionId=igc-2', {})).status,
+  ).toBe(200);
+  expect(
+    db.raw.prepare('SELECT connection_id FROM instagram_oauth_states').all(),
+  ).toEqual([{ connection_id: 'igc-2' }]);
+});
+
+it('接続を増やすときは宛先を持たず、接続IDの同時指定は断る', async () => {
+  await connect();
+  addSecondConnection();
+  db.raw.prepare('DELETE FROM instagram_oauth_states').run();
+
+  // 「増やす」と「この接続を繋ぎ直す」は両立しない。
+  const both = await req('/api/instagram/oauth/start?mode=add&connectionId=igc-2', {});
+  expect(both.status).toBe(400);
+  expect(await both.text()).toContain('connection_target_conflict');
+
+  expect((await req('/api/instagram/oauth/start?mode=add', {})).status).toBe(200);
+  // 増やす途中なので、まだどの接続にも結び付かない。
+  expect(
+    db.raw.prepare('SELECT connection_id FROM instagram_oauth_states').all(),
+  ).toEqual([{ connection_id: null }]);
+});
+
+it.each([1, 2])('既存接続が%i件あっても、追加の認可完了では既存行を変えず別の接続を保存する', async (existingCount) => {
+  await connect();
+  db.raw.prepare('UPDATE instagram_connections SET sort_order=7').run();
+  if (existingCount === 2) addSecondConnection();
+  const existing = db.raw.prepare('SELECT * FROM instagram_connections ORDER BY id').all();
+  const existingOrder = db.raw.prepare('SELECT instagram_id FROM instagram_connections ORDER BY sort_order,id').all();
+  const upstream = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn(async (url: URL | string, init?: RequestInit) =>
+    new URL(String(url)).pathname.endsWith('/me')
+      ? Response.json({ id: '22', username: 'another_cafe' })
+      : upstream(url as RequestInfo, init),
+  ));
+
+  const start = await read(await req('/api/instagram/oauth/start?mode=add', {}));
+  const state = new URL(start.data.url).searchParams.get('state')!;
+  const response = await req('/api/instagram/oauth/callback?' + new URLSearchParams({ state, code: 'mock_code' }));
+  const back = new URL(response.headers.get('location')!);
+  expect(back.searchParams.get('instagram')).toBe('connected');
+  expect(db.raw.prepare("SELECT * FROM instagram_connections WHERE instagram_id<>'22' ORDER BY id").all()).toEqual(existing);
+  expect(db.raw.prepare('SELECT COUNT(*) AS count FROM instagram_connections').get()).toEqual({ count: existingCount + 1 });
+  expect(db.raw.prepare('SELECT instagram_id FROM instagram_connections ORDER BY sort_order,id').all()).toEqual([
+    ...existingOrder, { instagram_id: '22' },
+  ]);
+  expect(db.raw.prepare("SELECT instagram_id,username,version FROM instagram_connections WHERE instagram_id='22'").get()).toEqual({
+    instagram_id: '22', username: 'another_cafe', version: 1,
+  });
+  expect(db.raw.prepare('SELECT COUNT(*) AS count FROM instagram_oauth_states').get()).toEqual({ count: 0 });
+});
+
+it('追加で同じInstagramを認可しても、既存接続を上書きせず重複として返す', async () => {
+  await connect();
+  const existing = db.raw.prepare('SELECT * FROM instagram_connections').all();
+  const start = await read(await req('/api/instagram/oauth/start?mode=add', {}));
+  const state = new URL(start.data.url).searchParams.get('state')!;
+  const response = await req('/api/instagram/oauth/callback?' + new URLSearchParams({ state, code: 'mock_code' }));
+  const back = new URL(response.headers.get('location')!);
+  expect(back.searchParams.get('instagram')).toBe('failed');
+  expect(back.searchParams.get('instagram_code')).toBe('instagram_account_already_connected');
+  expect(db.raw.prepare('SELECT * FROM instagram_connections').all()).toEqual(existing);
+  expect(db.raw.prepare('SELECT COUNT(*) AS count FROM instagram_oauth_states').get()).toEqual({ count: 0 });
+});
+
+it('別のLINEアカウントの接続IDを渡しても見つからない扱いにする', async () => {
+  await connect();
+  addSecondConnection();
+  // a2（別の統括）の接続としてもう1件作る。
+  db.raw
+    .prepare(
+      `INSERT INTO instagram_connections
+         (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,
+          expires_at,data_access_expires_at,refreshed_at,connected_by,version,scopes,sort_order)
+       SELECT 'igc-other','a2','99','99',page_name,'other',page_token_encrypted,user_token_encrypted,
+              expires_at,data_access_expires_at,refreshed_at,connected_by,1,scopes,0
+         FROM instagram_connections WHERE id='igc-2'`,
+    )
+    .run();
+
+  // 読み取りは行が無い扱い、書き換えは 404。どちらも他の統括の行を触らない。
+  expect(
+    (await read(await req('/api/instagram/connection?connectionId=igc-other')))
+      .data.state,
+  ).toBe('disconnected');
+  expect(
+    (await req('/api/instagram/refresh?connectionId=igc-other', {})).status,
+  ).toBe(404);
+  expect(
+    db.raw.prepare("SELECT version FROM instagram_connections WHERE id='igc-other'").get(),
+  ).toEqual({ version: 1 });
+});
+
+it('接続解除でも結果不明の送信記録は残す', async () => {
+  await connect();
+  const row = db.raw.prepare('SELECT version FROM instagram_connections WHERE instagram_id=?').get('20') as { version: number };
+  db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at)
+    VALUES ('pending-key','a1','20','customer','staff','返信','unknown',?)`).run(new Date().toISOString());
+  expect((await req('/api/instagram/connection', { expectedVersion: row.version }, 'DELETE')).status).toBe(200);
+  expect(db.raw.prepare("SELECT status FROM instagram_outbound_messages WHERE idempotency_key='pending-key'").get()).toEqual({ status: 'unknown' });
+});
+
+
+it('90日を過ぎても確認待ちの返信は本文と自由記述を消して最小限へ縮め、確認済みの返信は削除する', async () => {
+  const insert = db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,meta_message_id,created_at,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence)
+    VALUES (?,'a1','20',?,'staff-private','顧客の氏名入り返信本文',?,'mid-private','2020-01-01T00:00:00.000Z','staff-resolver','2020-01-01T00:00:00.000Z','reason','自由記述の確認理由と担当者メモ')`);
+  for (const status of ['pending', 'unknown', 'not_sent_confirmed', 'sent']) insert.run(status, `sender-${status}`, status);
+  await purgeInstagramTransientData(db.db, new Date('2026-12-02T00:00:00.000Z'));
+  const remaining = db.raw.prepare(`SELECT idempotency_key,status,content,staff_id,meta_message_id,resolved_by_staff_id,resolution_evidence
+    FROM instagram_outbound_messages ORDER BY status`).all();
+  expect(remaining).toEqual([
+    {
+      idempotency_key: 'not_sent_confirmed',
+      status: 'not_sent_confirmed',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: 'redacted',
+      resolution_evidence: 'redacted_after_retention',
+    },
+    {
+      idempotency_key: 'pending',
+      status: 'pending',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: null,
+      resolution_evidence: null,
+    },
+    {
+      idempotency_key: 'unknown',
+      status: 'unknown',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: null,
+      resolution_evidence: null,
+    },
+  ]);
+
+  const audits = db.raw.prepare(`SELECT action,actor_principal_id,after_json,reason,retention_class
+    FROM audit_events WHERE action='instagram_outbound.retention_minimized'`).all() as Array<Record<string, string | null>>;
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toMatchObject({
+    action: 'instagram_outbound.retention_minimized',
+    actor_principal_id: 'system:retention',
+    reason: null,
+    retention_class: 'security',
+  });
+  expect(JSON.parse(audits[0]!.after_json ?? '{}')).toEqual({ minimizedCount: 3, deletedSentCount: 1 });
+  expect(JSON.stringify(audits[0])).not.toMatch(/顧客|氏名|自由記述|staff-private|staff-resolver|sender-|mid-private/);
+
+  // 2回目の実行ではすでに縮小済みの行を再更新せず、監査記録も増やさない。
+  await purgeInstagramTransientData(db.db, new Date('2026-12-03T00:00:00.000Z'));
+  expect(
+    db.raw.prepare(`SELECT COUNT(*) AS n FROM audit_events WHERE action='instagram_outbound.retention_minimized'`).get(),
+  ).toEqual({ n: 1 });
 });

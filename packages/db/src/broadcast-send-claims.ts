@@ -1,7 +1,8 @@
 import { jstNow } from './utils.js';
+import { DELIVERY_CONSENT_ALLOWED_SQL } from './friend-delivery-consents.js';
 
 /**
- * 一斉配信の送達台帳（#662 / N-059）。
+ * 一斉配信の送達台帳。
  *
  * 配信×相手で1行。**「送ったかどうか」を、送る前と送った後の2回に分けて
  * 書く**のが要点。
@@ -49,8 +50,18 @@ export async function getBlockedRecipientIds(
   return new Set((rows.results ?? []).map((row) => row.friend_id));
 }
 
+/** 宛先台帳の alias c に対する、完了・停止中で再送できる未送信行の条件。 */
+export const RETRYABLE_UNSENT_CLAIM_SQL = `(c.state='claimed' AND c.dispatched_at IS NULL
+  AND COALESCE(c.error_code,'') NOT LIKE 'simulation_%'
+  AND NOT EXISTS (SELECT 1 FROM messages_log m WHERE m.broadcast_id=c.broadcast_id AND m.friend_id=c.friend_id
+    AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test')
+  AND EXISTS (SELECT 1 FROM broadcasts b WHERE b.id=c.broadcast_id AND
+    (b.status='sent' OR (b.status='sending' AND b.stopped_at IS NOT NULL))))`;
+const RETRYABLE_CLAIM = `((c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))
+  OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+
 /**
- * 再送の対象（#816: 一時的な失敗だけ）。
+ * 再送の対象（一時的な失敗だけ）。
  *
  * failed のうち、送り直す意味がある理由（混み合い・止める前で未送信）だけ。
  * ブロック・友だち解除などの恒常的な失敗は送り直しても通らないので入れない。
@@ -62,14 +73,32 @@ export async function getRetryableRecipientIds(
 ): Promise<string[]> {
   const rows = await db
     .prepare(
-      `SELECT friend_id FROM broadcast_send_claims
-        WHERE broadcast_id = ? AND state = 'failed'
-          AND error_code IN ('line_http_429', 'stopped_before_dispatch')
-        ORDER BY friend_id`,
+      `SELECT c.friend_id FROM broadcast_send_claims c JOIN broadcasts b ON b.id=c.broadcast_id
+        WHERE c.broadcast_id = ? AND ${RETRYABLE_CLAIM}
+        ORDER BY c.friend_id`,
     )
     .bind(broadcastId)
     .all<{ friend_id: string }>();
   return (rows.results ?? []).map((row) => row.friend_id);
+}
+
+/** 完了・停止中に残った未送信の押さえも再送対象として数える。 */
+export async function countRetryableRecipients(db: D1Database, broadcastId: string): Promise<number> {
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM broadcast_send_claims c JOIN broadcasts b ON b.id=c.broadcast_id
+    WHERE c.broadcast_id=? AND ${RETRYABLE_CLAIM}`)
+    .bind(broadcastId).first<{n:number}>();
+  return Number(row?.n ?? 0);
+}
+
+/** 世代を更新した後、前の世代で外へ出していない押さえだけを引き継ぐ。 */
+export async function reopenUnsentClaims(db: D1Database, broadcastId: string, attemptNo: number, at?: string): Promise<number> {
+  const result = await db.prepare(`UPDATE broadcast_send_claims SET attempt_no=?,updated_at=?
+    WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NULL AND attempt_no<?
+      AND NOT EXISTS (SELECT 1 FROM messages_log m WHERE m.broadcast_id=broadcast_send_claims.broadcast_id
+        AND m.friend_id=broadcast_send_claims.friend_id AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test')
+      AND EXISTS (SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL AND send_attempt_no=?)`)
+    .bind(attemptNo,at ?? jstNow(),broadcastId,attemptNo,broadcastId,attemptNo).run();
+  return result.meta.changes ?? 0;
 }
 
 export async function countBroadcastLedger(
@@ -79,7 +108,7 @@ export async function countBroadcastLedger(
   const rows = await db
     .prepare(
       `SELECT state, COUNT(*) AS cnt FROM broadcast_send_claims
-        WHERE broadcast_id = ? GROUP BY state`,
+        WHERE broadcast_id = ? AND COALESCE(error_code,'') NOT LIKE 'simulation_%' GROUP BY state`,
     )
     .bind(broadcastId)
     .all<{ state: BroadcastSendClaimState; cnt: number }>();
@@ -95,6 +124,14 @@ export interface MarkDispatchedInput {
   attemptNo: number;
   lineAccountId: string | null;
   friendIds: string[];
+  /** キュー処理が取得した版。復旧や停止後の古い処理は送信できない。 */
+  expectedLockVersion?: number;
+  /** 重複除外配信では世代を送信直前に照合する。 */
+  guardAttempt?: boolean;
+  guardLockVersion?: number;
+  /** その場送信にはキューロックが無いが、版の照合は必要。 */
+  requireBatchLock?: boolean;
+  expectedRecipients?: Array<{ id: string; lineUserId: string }>;
   at?: string;
 }
 
@@ -114,9 +151,68 @@ export interface MarkDispatchedInput {
 export async function markBroadcastRecipientsDispatched(
   db: D1Database,
   input: MarkDispatchedInput,
-): Promise<void> {
-  if (input.friendIds.length === 0) return;
+): Promise<string[]> {
+  if (input.friendIds.length === 0) return [];
   const now = input.at ?? jstNow();
+  if (input.expectedLockVersion !== undefined) {
+    const lockClause = input.requireBatchLock === false ? '' : ' AND batch_offset=-1';
+    const statements=input.friendIds.map(friendId=>db.prepare(`UPDATE broadcast_send_claims
+      SET state='claimed',attempt_no=?,dispatched_at=?,settled_at=NULL,error_code=NULL,updated_at=?
+      WHERE broadcast_id=? AND friend_id=? AND ((state='claimed' AND dispatched_at IS NULL)
+        OR (state='failed' AND error_code IN ('line_http_429','stopped_before_dispatch') AND attempt_no=?))
+      AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL${lockClause} AND lock_version=?)`)
+      .bind(input.attemptNo,now,now,input.broadcastId,friendId,input.attemptNo,input.broadcastId,input.expectedLockVersion));
+    if (input.expectedRecipients) {
+      if (input.expectedRecipients.length !== input.friendIds.length || input.expectedRecipients.some((item,index) => item.id !== input.friendIds[index])) return [];
+      const guard=db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL${lockClause} AND lock_version=?)
+        AND NOT EXISTS(SELECT 1 FROM json_each(?) e WHERE NOT EXISTS(
+          SELECT 1 FROM friends f JOIN broadcast_send_claims c ON c.friend_id=f.id AND c.broadcast_id=?
+          WHERE f.id=json_extract(e.value,'$.id') AND f.line_platform_user_id=json_extract(e.value,'$.lineUserId')
+            AND f.line_account_id IS ? AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND (${DELIVERY_CONSENT_ALLOWED_SQL})
+            AND ((c.state='claimed' AND c.dispatched_at IS NULL) OR (c.state='failed' AND c.error_code IN ('line_http_429','stopped_before_dispatch') AND c.attempt_no=?))))
+        THEN 1 ELSE json('HQ_RECIPIENT_CHANGED') END`)
+        .bind(input.broadcastId,input.expectedLockVersion,JSON.stringify(input.expectedRecipients),input.broadcastId,input.lineAccountId,input.attemptNo);
+      try {
+        const results=await db.batch([guard,...statements]);
+        return input.friendIds.filter((_,i)=>(results[i+1].meta.changes??0)>0);
+      } catch (error) {
+        if (error instanceof Error && /malformed json/i.test(error.message)) return [];
+        throw error;
+      }
+    }
+    const results=await db.batch(statements);
+    return input.friendIds.filter((_,i)=>(results[i].meta.changes??0)>0);
+  }
+  if (input.guardAttempt) {
+    const statements = input.friendIds.map(friendId => db.prepare(`INSERT INTO broadcast_send_claims
+      (broadcast_id, friend_id, line_account_id, attempt_no, state, dispatched_at, created_at, updated_at)
+      SELECT ?, ?, ?, ?, 'claimed', ?, ?, ? WHERE EXISTS
+        (SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL AND send_attempt_no=?)
+      ON CONFLICT (broadcast_id, friend_id) DO UPDATE SET
+        line_account_id=excluded.line_account_id, attempt_no=excluded.attempt_no,
+        state='claimed', dispatched_at=excluded.dispatched_at, settled_at=NULL, error_code=NULL, updated_at=excluded.updated_at
+      WHERE (broadcast_send_claims.state='claimed' AND broadcast_send_claims.dispatched_at IS NULL) OR
+        (broadcast_send_claims.attempt_no=excluded.attempt_no AND broadcast_send_claims.state='failed'
+          AND broadcast_send_claims.error_code IN ('line_http_429','stopped_before_dispatch'))`)
+      .bind(input.broadcastId,friendId,input.lineAccountId,input.attemptNo,now,now,now,input.broadcastId,input.attemptNo));
+    const guard = db.prepare(`SELECT CASE WHEN EXISTS
+      (SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL AND send_attempt_no=?
+       AND (? IS NULL OR lock_version=?)) AND NOT EXISTS (
+        SELECT 1 FROM json_each(?) e JOIN broadcast_send_claims c
+          ON c.broadcast_id=? AND c.friend_id=e.value
+        WHERE NOT ((c.state='claimed' AND c.dispatched_at IS NULL)
+          OR (c.attempt_no=? AND c.state='failed' AND c.error_code IN ('line_http_429','stopped_before_dispatch'))))
+      THEN 1 ELSE json('STALE_DEDUP_ATTEMPT') END`)
+      .bind(input.broadcastId,input.attemptNo,input.guardLockVersion ?? null,input.guardLockVersion ?? null,
+        JSON.stringify(input.friendIds),input.broadcastId,input.attemptNo);
+    try {
+      const results = await db.batch([guard, ...statements]);
+      return input.friendIds.filter((_,i)=>(results[i+1].meta.changes ?? 0)>0);
+    } catch (error) {
+      if (error instanceof Error && /malformed json/i.test(error.message)) return [];
+      throw error;
+    }
+  }
   const statements = input.friendIds.map((friendId) =>
     db
       .prepare(
@@ -144,6 +240,7 @@ export async function markBroadcastRecipientsDispatched(
       ),
   );
   await db.batch(statements);
+  return input.friendIds;
 }
 
 export interface SettleInput {
@@ -255,7 +352,7 @@ export async function closeClaimsForStop(
 }
 
 /**
- * 再送の試行を開始する（#816: 一時的な失敗だけを新しい試行番号で押さえ直す）。
+ * 再送の試行を開始する（一時的な失敗だけを新しい試行番号で押さえ直す）。
  *
  * `dispatched_at` を NULL に戻すのは、この行が**まだ外へ出ていない**から。
  * sent / unknown の行には触れない。恒常的な失敗（ブロックなど）も触れない——
@@ -274,7 +371,8 @@ export async function reopenFailedClaims(
           SET state = 'claimed', attempt_no = ?, dispatched_at = NULL,
               settled_at = NULL, error_code = NULL, updated_at = ?
         WHERE broadcast_id = ? AND state = 'failed'
-          AND error_code IN ('line_http_429', 'stopped_before_dispatch')`,
+          AND (error_code IN ('line_http_429', 'stopped_before_dispatch')
+            OR (error_code='recipient_interpolation_unresolved' AND dispatched_at IS NULL))`,
     )
     .bind(attemptNo, now, broadcastId)
     .run();

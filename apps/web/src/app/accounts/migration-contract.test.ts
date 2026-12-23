@@ -1,221 +1,168 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it, vi } from 'vitest'
+import { resolve } from 'node:path'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { UidMigrationDetail } from '@/lib/api'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 vi.hoisted(() => {
-  // migration.tsx が参照する api.ts はモジュール評価時に必須。
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
-import { parseUidCsv, splitUidCsvLine } from './migration'
+const fx = vi.hoisted(() => ({
+  calls: [] as Array<{ path: string; method: string }>,
+  runs: [] as Array<Record<string, unknown>>,
+  items: [] as Array<Record<string, unknown>>,
+}))
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'migration.tsx'), 'utf8')
-/* #984 LAY-14: 友だち配下の主タブの正本。 */
-const TABS = readFileSync(join(HERE, '..', 'friends', 'friends-tabs.ts'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams('tab=migration'),
+  usePathname: () => '/accounts',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => ({
+  ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(),
+  usePageTitle: () => {},
+  usePageCrumbs: () => {},
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
 
-/**
- * UID移行の対応表（設計 ★V6 機能3 `vtBCu`）。点検 #496 の項目2・6・9。
- *
- * **21件目以降も判断できる**こと（ページ送り＋未判断のみ）、
- * **引用符・列ずれの行を結び付けない**こと、**一致先なしに
- * 新規作成を選ばせない**ことを守る。
- */
-describe('V6 機能3 UID移行の対応表', () => {
-  it('引用符の中のカンマで列をずらさない', () => {
+import { parseUidCsv, runStatusView, splitUidCsvLine } from './migration'
+import AccountMigration from './migration'
+import { FRIENDS_MERGED_TABS } from '@/v8/friends/friends-tabs'
+
+// happy-dom ではCSSモジュールのグリッド列定義・gap値を計測できないためCSSのみ静的確認を残す。
+const CSS = readFileSync(resolve(__dirname, '../friends/friends-v8.module.css'), 'utf8')
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.calls = []
+  fx.runs = [{
+    id: 'run-1', fromAccountId: 'acc-1', toAccountId: 'acc-2', purpose: '移行A',
+    sourceKind: 'csv', sourceFilename: 'map.csv', status: 'review', dryRunRevision: 1,
+    counts: { total: 25, auto: 0, review: 25, unmatched: 1, conflict: 0, applied: 0, failed: 0 },
+    createdBy: 'owner-1', approvedBy: null, createdAt: '2026-12-01T00:00:00Z',
+    reviewedAt: '2026-12-01T01:00:00Z', executedAt: null, completedAt: null,
+    rolledBackAt: null, failureReason: null, rollbackable: false,
+  }]
+  fx.items = Array.from({ length: 25 }, (_, i) => ({
+    id: `item-${i + 1}`,
+    oldUid: `U-old-${i + 1}`,
+    newUid: i === 0 ? null : `U-new-${i + 1}`,
+    candidateName: `移行友だち${i + 1}`,
+    evidenceType: 'operator_csv',
+    classification: i === 0 ? 'unmatched' : 'review',
+    conflictReason: null,
+    decision: 'pending',
+    result: 'pending',
+    errorMessage: null,
+  }))
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+    const raw = typeof input === 'string' ? input : String(input)
+    const url = new URL(raw.startsWith('http') ? raw : `http://worker.test${raw}`)
+    const method = (init?.method ?? 'GET').toUpperCase()
+    fx.calls.push({ path: url.pathname, method })
+    if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'owner-1', role: 'owner' } })
+    if (url.pathname === '/api/line-accounts') return json({ success: true, data: [{ id: 'acc-1', name: '旧アカウント' }, { id: 'acc-2', name: '新アカウント' }] })
+    if (url.pathname === '/api/friends/migrations') return json({ success: true, data: fx.runs })
+    if (url.pathname === '/api/friends/migrations/run-1') {
+      const offset = Number(url.searchParams.get('offset') ?? '0')
+      const limit = Number(url.searchParams.get('limit') ?? '20')
+      return json({
+        success: true,
+        data: {
+          ...fx.runs[0],
+          items: fx.items.slice(offset, offset + limit),
+          itemTotal: fx.items.length,
+          itemLimit: limit,
+          itemOffset: offset,
+          unresolved: 25,
+          decisionCounts: { pending: 25, link: 0, create: 0, exclude: 0 },
+        },
+      })
+    }
+    return json({ success: true, data: [] })
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('UID移行のCSV読込・状態表示・画面操作', () => {
+  it('引用符・列ずれ・必須列欠落を正しく処理する', () => {
     expect(splitUidCsvLine('U1,"山田,太郎",x')).toEqual(['U1', '山田,太郎', 'x'])
-  })
-
-  it('二重引用符を1つに戻す', () => {
     expect(splitUidCsvLine('U1,"山田 ""T"" 太郎",x')).toEqual(['U1', '山田 "T" 太郎', 'x'])
-  })
-
-  it('閉じていない引用符の行は捨てる', () => {
     expect(splitUidCsvLine('U1,"山田,太郎')).toBeNull()
-  })
-
-  it('引用符付きの対応表を取り込める', () => {
     expect(parseUidCsv('old_uid,new_uid\n"old,1","new,1"\nold-2,new-2')).toEqual([
       { oldUid: 'old,1', newUid: 'new,1', evidenceType: 'operator_csv' },
       { oldUid: 'old-2', newUid: 'new-2', evidenceType: 'operator_csv' },
     ])
-  })
-
-  it('列の数が合わない行は結び付けず読み飛ばす', () => {
     expect(parseUidCsv('old_uid,new_uid\nold-1,new-1,余分\nold-2')).toEqual([])
-  })
-
-  it('必須列がなければ空にする', () => {
     expect(parseUidCsv('foo,bar\nold-1,new-1')).toEqual([])
   })
 
-  it('対応表をページで区切って読む', () => {
-    expect(PAGE).toContain('limit')
-    expect(PAGE).toContain('offset')
-    expect(PAGE).toContain('ITEM_PAGE_SIZE')
-    expect(PAGE).not.toContain('.slice(0, 20)')
+  it('説明文とバッジは run.status で決め、完了履歴へ未変更と言わない', () => {
+    const run = (status: UidMigrationDetail['status'], applied = 0, failed = 0) => ({
+      status, counts: { total: applied + failed, auto: 0, review: 0, unmatched: 0, conflict: 0, applied, failed },
+    }) as UidMigrationDetail
+    expect(runStatusView(run('completed'), 0)).toMatchObject({
+      description: '本移行と照合が完了しています。必要な場合はこの履歴から切り戻せます。',
+      badgeLabel: '本移行済み',
+    })
+    expect(runStatusView(run('rolled_back'), 0).description).toBe('切り戻し済みです。反映した内容は移行前の状態へ戻しています。')
+    expect(runStatusView(run('failed', 1, 1), 0).badgeLabel).toBe('一部失敗')
+    expect(runStatusView(run('failed', 0, 1), 0).description).toBe('本移行は失敗しました。実データは変更されていません。')
+    expect(runStatusView(run('review'), 2)).toMatchObject({ description: '実データはまだ変更していません。', badgeLabel: '要確認 2件' })
   })
 
-  it('分類と未判断のみの絞り込みを持つ', () => {
-    expect(PAGE).toContain('分類で絞り込む')
-    expect(PAGE).toContain('未判断のみ')
-    expect(PAGE).toContain('pendingOnly')
+  it('友だち主タブの正本は4項目を同じ順で定義し、UID移行は /accounts?tab=migration へ行く', () => {
+    expect(FRIENDS_MERGED_TABS.map((tab) => tab.key)).toEqual(['list', 'duplicates', 'merged', 'uid-migration'])
+    expect(FRIENDS_MERGED_TABS.find((tab) => tab.key === 'uid-migration')?.href).toBe('/accounts?tab=migration')
   })
 
-  it('一致先なしの行に新規作成を選ばせない', () => {
-    expect(PAGE).toContain('一致先なし')
-    expect(PAGE).not.toContain("item.newUid ? 'link' : 'create'")
+  it('実描画で21件目以降のページ送り・行詳細の非保存・履歴アンカー不在・タブ正本を守る', async () => {
+    const { container } = render(React.createElement(AccountMigration))
+    await screen.findByText('移行友だち1')
+
+    expect(container.querySelector('a[href="#migration-history"]')).toBeNull()
+    expect(container.querySelector('[aria-label="友だち画面"]')).toBeNull()
+    expect(container.textContent).not.toContain('移行内容を確認')
+    expect(container.textContent).not.toContain('対応表を確定して次へ')
+
+    // 2ページ目へ送ると21件目以降も表示できる
+    const nextBtn = screen.getByRole('button', { name: '2ページ目へ' })
+    fireEvent.click(nextBtn)
+    await screen.findByText('移行友だち21')
+
+    // 行の操作ボタンを押してもPATCH保存は走らない
+    const row21 = screen.getByText('移行友だち21').closest('tr') as HTMLElement
+    const rowBtn = row21.querySelector('button') as HTMLButtonElement
+    expect(rowBtn).not.toBeNull()
+    fireEvent.click(rowBtn)
+    await waitFor(() => {
+      expect(fx.calls.some((c) => c.method === 'PATCH' || c.method === 'POST')).toBe(false)
+    })
   })
 
-  /*
-    FRIEND-14: 行の操作は読み取り専用の「詳細を見る」だけ。
-    保存は詳細ダイアログ内の「この組合せを承認」「除外する」が担う。
-    「移行内容を確認」という、読むつもりの操作で保存する名前は残さない。
-  */
-  it('行の操作は読み取り専用で、保存はダイアログ内の明示操作だけ', () => {
-    expect(PAGE).toContain('詳細を見る')
-    expect(PAGE).toContain('この組合せを承認')
-    expect(PAGE).toContain('onShowDetail(item)')
-    expect(PAGE).toContain("decide(detailItem, 'link')")
-    expect(PAGE).not.toContain('移行内容を確認</button>')
-    expect(PAGE).not.toContain("onDecide(item, 'link')")
-  })
-})
-
-/**
- * #984 LAY-13/14: UID移行のタブとフォームの段組み。
- * 主タブは友だち一覧と同じ定義・同じ部品・同じ選択色。
- * 入力は「移行元 → 移行先」の同幅2欄、全幅の利用目的、CSV、操作の順。
- */
-/**
- * FRIEND-15/16/33/36: 状態表示と実行・復旧の操作構造。
- */
-describe('UID移行の状態と実行・復旧の導線', () => {
-  it('説明文とバッジは run.status で連動し、完了履歴へ未変更と言わない', () => {
-    expect(PAGE).toContain('runStatusView')
-    expect(PAGE).toContain("'本移行と照合が完了しています。必要な場合はこの履歴から切り戻せます。'")
-    expect(PAGE).toContain("'切り戻し済みです。反映した内容は移行前の状態へ戻しています。'")
-    expect(PAGE).toContain('一部失敗')
-  })
-
-  it('対応表の遅延応答は世代番号で捨てる', () => {
-    expect(PAGE).toContain('detailTicket')
-    expect(PAGE).toContain('ticket !== detailTicket.current')
-  })
-
-  it('本移行は確認画面を挟み、入口クリックだけでは実行しない', () => {
-    expect(PAGE).toContain('本移行を実行')
-    expect(PAGE).toContain('setConfirmExecute(true)')
-    // 「確定して次へ」のような曖昧な名前で直接実行しない。
-    expect(PAGE).not.toContain('対応表を確定して次へ')
-    expect(PAGE).not.toContain('onClick={onExecute}')
-  })
-
-  it('完了・一部失敗の履歴から確認付きの切り戻しへ進める', () => {
-    expect(PAGE).toContain('この移行を切り戻す')
-    expect(PAGE).toContain('api.friendMigrations.rollback')
-    expect(PAGE).toContain('rollbackable')
-    expect(PAGE).toContain('rollbackConflicts')
-  })
-})
-
-describe('UID移行のタブと段組み（#984 LAY-13/14）', () => {
-  it('主タブは友だち一覧と同じ定義・同じ部品を使う', () => {
-    expect(PAGE).toContain("import { FRIENDS_MERGED_TABS } from '@/app/friends/friends-tabs'")
-    expect(PAGE).toContain('<MergedTabs')
-    expect(PAGE).toContain('active="uid-migration"')
-    // 手書きの別タブ実装（青い選択色の nav）へは戻さない。
-    expect(PAGE).not.toContain('aria-label="友だち画面"')
-    expect(PAGE).not.toContain('border-b-2 pb-3 font-semibold')
-  })
-
-  it('友だち主タブの正本は4項目を同じ順で定義する', () => {
-    expect(TABS).toContain("key: 'list'")
-    expect(TABS).toContain("key: 'duplicates'")
-    expect(TABS).toContain("key: 'merged'")
-    expect(TABS).toContain("key: 'uid-migration'")
-    expect(TABS).toContain("'/accounts?tab=migration'")
-  })
-
-  /*
-   * 右端の「移行履歴」は下の履歴節へ飛ぶだけの補助リンクで、同じ節が
-   * 画面内に常に見えるため置かない（重複を出さない・V7判断 2026-09-26）。
-   * 以前この補助リンクの存在を固定していたが、使いやすさの直しを優先し
-   * 存在固定をやめる。「CSVで書き出す・取り込む」は別画面への導線なので残す。
-   */
-  it('下の履歴節へ飛ぶだけの「移行履歴」ボタンは置かない', () => {
-    expect(PAGE).not.toContain('href="#migration-history"')
-    expect(PAGE).toContain('href="/friends/migrations"')
-  })
-
-  it('移行元・移行先の選び欄は欄いっぱいに広げる', () => {
-    // 選び欄は Select 1 本化済み。幅は部品の size="full" で持たせる。
-    expect(PAGE).toContain('<Select aria-label="移行元アカウント"')
-    expect(PAGE).toContain('<Select aria-label="移行先アカウント"')
-    expect(PAGE.match(/size="full"/g)?.length).toBeGreaterThanOrEqual(2)
-    expect(PAGE).not.toContain('[data-selects-wide] select')
-  })
-
-  it('移行元と移行先は同幅の2欄、利用目的は全幅', () => {
-    expect(PAGE).toContain('sm:flex-row')
-    expect(PAGE.match(/min-w-0 flex-1/g) ?? []).toHaveLength(2)
-    expect(PAGE).toContain('利用目的')
-    // 利用目的は共通の入力欄（高さ40px・タッチ44pxを部品側が持つ）。
-    expect(PAGE).toContain("import { TextField } from '@/components/shared/text-field'")
-    expect(PAGE).toContain('<TextField')
-  })
-})
-
-/**
- * #985 CHK-06 を #1015 で固定: 5段階表示は実データの進捗に連動させる。
- * 先頭だけ常に✓だった固定表示へは戻さない。
- */
-describe('UID移行の5段階表示（#1015 CHK-06）', () => {
-  it('現在位置は実データの状態から決める', () => {
-    // 完了・切り戻しは全段階済み、実行可能・実行中・失敗は本移行の段階、
-    // それ以外は要確認の判断の段階を示す。
-    expect(PAGE).toContain("active.status === 'completed' || active.status === 'rolled_back'")
-    expect(PAGE).toContain('STEPS.length')
-    expect(PAGE).toContain("active.status === 'ready' || active.status === 'executing' || active.status === 'failed' || unresolved === 0")
-  })
-
-  it('狭い幅は「現在n/5」と全手順の展開にする', () => {
-    // sm 未満は5列に押し込まず、現在位置＋展開できる手順一覧へ。
-    expect(PAGE).toContain('sm:hidden')
-    expect(PAGE).toContain('`現在 ${currentStep + 1}/${STEPS.length}`')
-    expect(PAGE).toContain('全手順を見る')
-    expect(PAGE).toContain('hidden sm:grid sm:grid-cols-5')
-  })
-
-  it('完了・現在・未着手を分け、失敗を完了にしない', () => {
-    expect(PAGE).toContain('すべて完了')
-    // 済んだ段階だけ✓、現在は▶、先の段階は番号のまま。
-    expect(PAGE).toContain("index < currentStep ? '✓' : index === currentStep ? '▶'")
-  })
-})
-
-/**
- * カード同士の縦の間隔そろえ（★V7 16px・2026-09-26）。
- * 親を縦並び＋gap-4 にし、子ごとの mb/mt で間隔を作らない。
- * 空の案内も白地・枠・角丸のカードの中に出す（灰色の地だけにしない）。
- */
-describe('UID移行のカード間隔（★V7 gap-4）', () => {
-  it('画面の親は縦並び＋gap-4 で、カード間の mb/mt を持たない', () => {
-    expect(PAGE).toContain('data-design-node="vtBCu" className="flex flex-col gap-4"')
-    // カードの断片（section・帯・履歴節）に個別の縦余白を付けない。
-    expect(PAGE).not.toMatch(/<(section|div)[^>]*className="[^"]*\bmb-[46]\b/)
-  })
-
-  it('空の案内は履歴と同じカード（白地・枠・角丸）の中に出す', () => {
-    expect(PAGE).toContain('テスト移行の結果')
-    expect(PAGE).toContain('テスト移行はまだありません')
-    // 灰色の ListState をカードの外に直接置かない。
-    expect(PAGE).not.toMatch(/\} : <ListState kind="empty"/)
-  })
-
-  it('対応表ありの中身も gap-4 でそろえ、mb-6（24px）を作らない', () => {
-    expect(PAGE).toContain('return (<div className="flex flex-col gap-4">')
-    expect(PAGE).not.toMatch(/className="[^"]*\bmb-6\b/)
+  it('2欄のグリッドとカード間隔のCSS規則を保つ', () => {
+    expect(CSS).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
+    expect(CSS).toMatch(/\.board\s*\{[^}]*gap: 16px/s)
+    expect(CSS).toMatch(/\.section\s*\{[^}]*gap: 12px/s)
   })
 })

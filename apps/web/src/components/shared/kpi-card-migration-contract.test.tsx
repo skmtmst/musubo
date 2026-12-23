@@ -1,17 +1,45 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import KpiCard from './kpi-card'
 
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const WEB = join(SRC, '..')
+const mocks = vi.hoisted(() => ({
+  listStatsGet: vi.fn(),
+  friendStatsGet: vi.fn(),
+}))
+
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
+
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listStats: { ...actual.api.listStats, get: mocks.listStatsGet },
+      friendStats: { ...actual.api.friendStats, get: mocks.friendStatsGet },
+    },
+  }
+})
+
+import ListKpis from './list-kpis'
+import FriendKpis from '../friends/friend-kpis'
+
+const SRC = join(__dirname, '..', '..')
 const readSource = (path: string) => readFileSync(join(SRC, path), 'utf8')
 
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
 describe('KpiCardへの一本化契約', () => {
-  it('数のカードはKpiCardだけを使い、V6の見せ方にする', () => {
+  it('数のカードは現在のV8へ固定し、数の整形と行き先を保つ', () => {
     const html = renderToStaticMarkup(
       <KpiCard
         title="成果"
@@ -22,64 +50,48 @@ describe('KpiCardへの一本化契約', () => {
       />,
     )
 
-    expect(html).toContain('data-design-version="v6"')
-    expect(html).toContain('1,234件')
+    expect(html).toContain('data-design-version="v8"')
+    expect(html.replace(/<[^>]*>/g, '')).toContain('1,234件')
     expect(html).toContain('href="/conversions"')
   })
 
-  it('配信告知をbroadcast variantとして明示する', () => {
+  it('配信告知も現在のV8のカードで数と単位を表示する', () => {
     const html = renderToStaticMarkup(
-      <KpiCard title="今週の配信" value={3} unit="通" detail="過去7日" variant="broadcast" />,
+      <KpiCard title="今週の配信" value={3} unit="通" detail="過去7日" />,
     )
 
-    expect(html).toContain('data-design-version="broadcast"')
-    expect(html).toContain('3通')
+    expect(html).toContain('data-design-version="v8"')
+    expect(html.replace(/<[^>]*>/g, '')).toContain('3通')
   })
 
-  it('3系統の実装元が共通KpiCardだけを描画する', () => {
+  it('ListKpisとFriendKpisは共通KpiCardを描画し、旧カードの影・角丸・旧名を残さない', async () => {
+    mocks.listStatsGet.mockResolvedValue({ success: true, data: {} })
+    mocks.friendStatsGet.mockResolvedValue({
+      success: true,
+      data: {
+        total: 100, active: 80, activeLastMonth: 70, activeMonthDelta: 10,
+        blockedByThem: 12, hiddenByUs: 8, unanswered: 3, resolved: 50,
+        addedThisMonth: 15, addedLastMonth: 10,
+      },
+    })
+    const listView = render(<ListKpis accountId="acc-1" build={() => [{ title: '総数', value: 10, unit: '件', detail: '説明' }]} />)
+    await waitFor(() => expect(listView.container.querySelectorAll('[data-design-version="v8"]').length).toBeGreaterThan(0))
+    cleanup()
+
+    const friendView = render(<FriendKpis />)
+    await waitFor(() => expect(friendView.container.querySelectorAll('[data-design-version="v8"]').length).toBeGreaterThan(0))
+
     const files = [
       'components/friends/friend-kpis.tsx',
       'components/shared/list-kpis.tsx',
-      'components/users/summary-bar.tsx',
+      'v8/friends/merged/merged.tsx',
     ]
-
     for (const file of files) {
       const source = readSource(file)
-      expect(source, `${file} がKpiCardを使っていない`).toMatch(/import KpiCard/)
       expect(source, `${file} に旧カードの影が残っている`).not.toContain('shadow-[')
       expect(source, `${file} に旧カードの任意角丸が残っている`).not.toContain('rounded-[')
-    }
-
-    expect(readSource('components/dashboard/kpi-card.tsx')).toContain("from '@/components/shared/kpi-card'")
-  })
-
-  it('旧SummaryCardの入口が残っていない', () => {
-    const files = [
-      'components/friends/friend-kpis.tsx',
-      'components/shared/list-kpis.tsx',
-      'components/users/summary-bar.tsx',
-    ]
-
-    for (const file of files) {
-      const source = readSource(file)
       expect(source, `${file} に旧名が残っている`).not.toContain('SummaryCard')
     }
     expect(readSource('components/shared/kpi-card.tsx')).not.toMatch(/function SummaryCard/)
-  })
-
-  it('V5基準・V6優先と9ルートの影響範囲を契約へ残す', () => {
-    const contract = JSON.parse(readFileSync(join(WEB, 'design', 'design-parts.json'), 'utf8'))
-    const part = contract.parts['kpi-card']
-
-    expect(part.status).toBe('active')
-    expect(part.pencilNodes).toEqual(expect.arrayContaining(['XywGr', 'mNUQ3']))
-    expect(part.routes.v5).toEqual(['/friends', '/tags', '/users'])
-    expect(part.routes.broadcast).toEqual(['/scenarios'])
-    expect(part.routes.v6).toEqual(
-      expect.arrayContaining(['/analytics', '/conversions', '/inflow-links', '/affiliates', '/reminders', '/templates']),
-    )
-    expect(Object.values(part.routes).flat()).toHaveLength(10)
-    expect(part.visualVerification.status).toBe('unverified')
-    expect(part.visualVerification.requiredViewports).toEqual([1440, 1920])
   })
 })

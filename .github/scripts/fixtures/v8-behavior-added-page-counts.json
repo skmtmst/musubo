@@ -1,0 +1,12 @@
+{
+  "run": 47685972276,
+  "job": 146207725800,
+  "head_sha": "adbf0c9cdabff1f402463114e8b371010eb7d8cf",
+  "run_attempt": 1,
+  "step": "Setup chip navigation and style choice video layout",
+  "command": "node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/setup-chip-navigation.test.mjs apps/web/scripts/v8-guard/style-choice-video-layout.test.mjs",
+  "minimums": [
+    2
+  ],
+  "output": "# Subtest: どの画面の札からもはじめの設定へ移り、一時停止した同じ手順から再開できる\nok 1 - どの画面の札からもはじめの設定へ移り、一時停止した同じ手順から再開できる\n# Subtest: スタイル選びの窓は1100px以上で左右に並べて動画文字を読める大きさで1画面に収め、1100px未満は縦に積む\nok 2 - スタイル選びの窓は1100px以上で左右に並べて動画文字を読める大きさで1画面に収め、1100px未満は縦に積む\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 42765.219412\n"
+}

@@ -1,7 +1,7 @@
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 import { Hono } from 'hono';
 
-// N-151/#900・N-152/#901・N-154/#902・N-156/#903 の route 契約試験。
+// /・/・/・/ の route 契約試験。
 // @line-crm/db はまるごとモックし、LINE API は fetch を止めて外部を切る。
 const dbMocks = {
   getRichMenuGroups: vi.fn(),
@@ -14,8 +14,7 @@ const dbMocks = {
   clearRichMenuAssignmentsForGroup: vi.fn(),
   jstNow: vi.fn(() => '2026-09-16T00:00:00.000Z'),
   createRichMenuGroup: vi.fn(),
-  updateRichMenuGroupMeta: vi.fn(),
-  replaceRichMenuPages: vi.fn(),
+  saveRichMenuGroupDraft: vi.fn(async () => ({ ok: true, version: 2 })),
   deleteRichMenuGroup: vi.fn(),
   setRichMenuPageImage: vi.fn(),
   pageBelongsToGroup: vi.fn(),
@@ -151,7 +150,7 @@ beforeEach(() => {
   dbMocks.listRichMenuGroupIdsByAreaLabel.mockImplementation(async () => new Set<string>());
   dbMocks.jstNow.mockImplementation(() => '2026-09-16T00:00:00.000Z');
   dbMocks.listAccountReferencedLineRichMenuIds.mockImplementation(async () => []);
-  // K: 照合の修復は実行台帳へ残す。見るだけのdryRunでは呼ばない。
+  // 照合の修復は実行台帳へ残す。見るだけのdryRunでは呼ばない。
   dbMocks.ensureRichMenuPublishRun.mockImplementation(
     async (_db: unknown, input: { id: string }) => ({ id: input.id, status: 'running' }),
   );
@@ -161,14 +160,14 @@ beforeEach(() => {
 });
 
 // =============================================================================
-// #900 / N-151: 公開履歴
+//  公開履歴
 // =============================================================================
 describe('GET /api/rich-menu-groups/:groupId/publish-runs', () => {
   test('版の要約・状態・最終エラー・ページごとのLINE IDを返す', async () => {
     dbMocks.getRichMenuGroupWithPages.mockResolvedValue(GROUP_WITH_PAGES);
     dbMocks.listRichMenuManualPublishRequests.mockResolvedValue([
       {
-        id: 'req-1', group_id: 'g1', account_id: 'a1', status: 'failed',
+        id: 'req-1', group_id: 'g1', account_id: 'a1', status: 'failed', version_number: 3,
         idempotency_key: 'k1', last_error_code: 'LINE timeout',
         requested_by_staff_id: 'staff-1',
         definition_snapshot: JSON.stringify({ name: 'メイン', chatBarText: 'menu', pages: [{}, {}] }),
@@ -188,7 +187,7 @@ describe('GET /api/rich-menu-groups/:groupId/publish-runs', () => {
       };
     };
     expect(body.data.runs[0]).toMatchObject({
-      id: 'req-1', status: 'failed', lastErrorCode: 'LINE timeout',
+      id: 'req-1', versionNumber: 3, status: 'failed', lastErrorCode: 'LINE timeout',
       version: { name: 'メイン', chatBarText: 'menu', pageCount: 2 },
       pages: [{ pageId: 'p1', newRichMenuId: 'richmenu-new', oldRichMenuId: 'richmenu-old' }],
     });
@@ -285,7 +284,7 @@ describe('GET /api/rich-menu-groups/:groupId/publish-runs', () => {
 });
 
 // =============================================================================
-// #900 / N-151: 失敗した公開runだけの再試行
+//  失敗した公開runだけの再試行
 // =============================================================================
 describe('POST /api/rich-menu-groups/:groupId/publish-runs/:requestId/retry', () => {
   const baseRequest = {
@@ -348,7 +347,7 @@ describe('POST /api/rich-menu-groups/:groupId/publish-runs/:requestId/retry', ()
 });
 
 // =============================================================================
-// #900 / N-151: DBとLINEの照合
+//  DBとLINEの照合
 // =============================================================================
 describe('POST /api/rich-menu-groups/:groupId/reconcile', () => {
   function lineFetchStub(menus: Array<{ richMenuId: string }>, defaultId: string | null) {
@@ -434,22 +433,23 @@ describe('POST /api/rich-menu-groups/:groupId/reconcile', () => {
 });
 
 // =============================================================================
-// #902 / N-154: 複製
+//  複製
 // =============================================================================
 describe('POST /api/rich-menu-groups/:groupId/duplicate', () => {
   test('Idempotency-Key 必須', async () => {
-    dbMocks.getRichMenuGroupById.mockResolvedValue(GROUP);
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue(GROUP_WITH_PAGES);
     const res = await setupApp().request('/api/rich-menu-groups/g1/duplicate', { method: 'POST' });
     expect(res.status).toBe(400);
   });
 
   test('作成は201、同じ鍵のやり直しは200+Replayed、鍵違いは409', async () => {
-    dbMocks.getRichMenuGroupById.mockResolvedValue(GROUP);
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue(GROUP_WITH_PAGES);
     dbMocks.duplicateRichMenuGroupAtomic
       .mockResolvedValueOnce({ outcome: 'created', groupId: 'g-copy' })
       .mockResolvedValueOnce({ outcome: 'existing', groupId: 'g-copy' })
       .mockResolvedValueOnce({ outcome: 'conflict' });
-    dbMocks.getRichMenuGroupWithPages.mockResolvedValue({ ...GROUP_WITH_PAGES, id: 'g-copy', status: 'draft' });
+    dbMocks.getRichMenuGroupWithPages.mockImplementation(async (_db: unknown, id: string) =>
+      id === 'g1' ? GROUP_WITH_PAGES : { ...GROUP_WITH_PAGES, id: 'g-copy', status: 'draft' });
     const app = setupApp();
     const created = await app.request('/api/rich-menu-groups/g1/duplicate', {
       method: 'POST', headers: { 'Idempotency-Key': 'dup-1' },
@@ -478,7 +478,7 @@ describe('POST /api/rich-menu-groups/:groupId/duplicate', () => {
 });
 
 // =============================================================================
-// #903 / N-156: staffへは合計だけ
+//  staffへは合計だけ
 // =============================================================================
 describe('GET /api/rich-menu-groups/:groupId/audience-summary', () => {
   function countingDb(counts: Record<string, number>): D1Database {
@@ -520,7 +520,7 @@ describe('GET /api/rich-menu-groups/:groupId/audience-summary', () => {
 });
 
 // =============================================================================
-// #901 / N-152: 本人LINEへのテスト適用
+//  本人LINEへのテスト適用
 // =============================================================================
 describe('test-apply', () => {
   const APPLY = {
@@ -531,6 +531,64 @@ describe('test-apply', () => {
     idempotency_key: 'apply-1', revert_idempotency_key: null,
     created_at: 't', updated_at: 't',
   };
+
+  test('古いメニューの確認は本人への操作を始めず409にする', async () => {
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue({ ...GROUP_WITH_PAGES, confirmation_revision: 2 });
+    dbMocks.getStaffById.mockResolvedValue({ id: 'staff-1', line_user_id: 'U-self' });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await setupApp().request('/api/rich-menu-groups/g1/test-apply', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'stale' },
+      body: JSON.stringify({ confirm: true, expectedConfirmationRevision: 1 }),
+    });
+    expect(res.status).toBe(409);
+    expect(dbMocks.createRichMenuTestApplyAtomic).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  test('宛先が送信直前に変わったら本人へのリンクを送らない', async () => {
+    const group = { ...GROUP_WITH_PAGES, confirmation_revision: 1 };
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue(group);
+    dbMocks.getRichMenuGroupById.mockResolvedValue(group);
+    dbMocks.getStaffById.mockResolvedValueOnce({ id: 'staff-1', line_user_id: 'U-self' })
+      .mockResolvedValueOnce({ id: 'staff-1', line_user_id: 'U-self' })
+      .mockResolvedValue({ id: 'staff-1', line_user_id: 'U-changed' });
+    dbMocks.createRichMenuTestApplyAtomic.mockResolvedValue({ outcome: 'created', apply: { ...APPLY, status: 'running', previous_captured: 1 } });
+    dbMocks.getActiveRichMenuTestApply.mockResolvedValue(null);
+    dbMocks.getLineAccountById.mockResolvedValue(ACCOUNT);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('U-self'));
+    const token = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const res = await setupApp().request('/api/rich-menu-groups/g1/test-apply', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'destination-change' },
+      body: JSON.stringify({ confirm: true, expectedConfirmationRevision: 1, expectedDestinationToken: token }),
+    });
+    expect(res.status).toBe(409);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(dbMocks.markRichMenuTestApplyFailed).toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  test('確認したメニューと宛先が一致すれば本人へ適用する', async () => {
+    const group = { ...GROUP_WITH_PAGES, confirmation_revision: 1 };
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue(group);
+    dbMocks.getRichMenuGroupById.mockResolvedValue(group);
+    dbMocks.getStaffById.mockResolvedValue({ id: 'staff-1', line_user_id: 'U-self' });
+    dbMocks.createRichMenuTestApplyAtomic.mockResolvedValue({ outcome: 'created', apply: { ...APPLY, status: 'running', previous_captured: 1 } });
+    dbMocks.getActiveRichMenuTestApply.mockResolvedValue(null);
+    dbMocks.getLineAccountById.mockResolvedValue(ACCOUNT);
+    dbMocks.getRichMenuTestApplyById.mockResolvedValue(APPLY);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('U-self'));
+    const token = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const res = await setupApp().request('/api/rich-menu-groups/g1/test-apply', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'matching' },
+      body: JSON.stringify({ confirm: true, expectedConfirmationRevision: 1, expectedDestinationToken: token }),
+    });
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    fetchSpy.mockRestore();
+  });
 
   test('GET: 未連携の担当者には案内を返し適用を始めさせない', async () => {
     dbMocks.getRichMenuGroupById.mockResolvedValue(GROUP);

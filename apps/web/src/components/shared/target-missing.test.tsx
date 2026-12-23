@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -10,7 +10,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (name: string) => readFileSync(join(HERE, name), 'utf8')
 
 /**
- * ★V7「開き先がない」（設計ノード `x5cgUH`）。
+ * ★管理画面「開き先がない」（設計ノード `x5cgUH`）。
  *
  * 赤い字だけ・ピンクの箱・灰色の文だけ・枠つきの箱とばらばらだった
  * 37画面を、1つの部品にそろえる。開き先が無いのは利用者の失敗では
@@ -77,13 +77,30 @@ describe('開き先がない（TargetMissing）', () => {
     ).not.toContain('role="alert"')
   })
 
-  it('赤・ピンク・緑の塗りを使わない', () => {
+  it('赤・ピンク・緑の塗りを使わず副ボタンで描画する', () => {
     const css = read('target-missing.module.css')
     expect(css).not.toMatch(/text-danger|danger-bg|status-danger/)
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,6}/)
     const tsx = read('target-missing.tsx')
-    // 主ボタン（緑の塗り）は使わない。副ボタンだけ。
     expect(tsx).not.toMatch(/variant="primary"/)
-    expect(tsx).toContain('variant="secondary"')
+    const html = renderToStaticMarkup(<TargetMissing kind="error" title="t" description="d" onRetry={() => {}} />)
+    expect(html).toContain('secondary')
+  })
+
+  /** 「選ばれていません」を一覧の空や知らせで手書きすると、形が画面ごとに割れる。上のアカウントを選んでいない時は別の案内なので対象外。 */
+  it('対象なしを一覧の空・知らせで手書きしない', () => {
+    const SRC = join(HERE, '..', '..')
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (e.name.endsWith('.tsx') && !e.name.includes('.test.')) files.push(p)
+      }
+    }
+    walk(SRC)
+    const hand = /<ListState[^>]*title="(?![^"]*アカウント)[^"]*(指定されていません|選ばれていません)"|<Notice[^>]*>(?![^<{]*アカウント)[^<{]*(指定されていません|選ばれていません)/
+    const hits = files.filter((p) => hand.test(readFileSync(p, 'utf8'))).map((p) => relative(SRC, p))
+    expect(hits, 'TargetMissing kind="unspecified" を使う').toEqual([])
   })
 })

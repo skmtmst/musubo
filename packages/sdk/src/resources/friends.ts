@@ -1,3 +1,4 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
 import type { ApiResponse, PaginatedData, Friend, FriendListParams, MessageType } from '../types.js'
 
@@ -27,21 +28,23 @@ export class FriendsResource {
   }
 
   async get(id: string): Promise<Friend> {
-    const res = await this.http.get<ApiResponse<Friend>>(`/api/friends/${id}`)
+    const res = await this.http.get<ApiResponse<Friend>>(`/api/friends/${encodePathSegment(id)}`)
     return res.data
   }
 
-  async count(): Promise<number> {
-    const res = await this.http.get<ApiResponse<{ count: number }>>('/api/friends/count')
+  async count(params?: { accountId?: string }): Promise<number> {
+    const accountId = params?.accountId ?? this.defaultAccountId
+    const query = accountId ? `?${new URLSearchParams({ lineAccountId: accountId })}` : ''
+    const res = await this.http.get<ApiResponse<{ count: number }>>(`/api/friends/count${query}`)
     return res.data.count
   }
 
   async addTag(friendId: string, tagId: string): Promise<void> {
-    await this.http.post(`/api/friends/${friendId}/tags`, { tagId })
+    await this.http.post(`/api/friends/${encodePathSegment(friendId)}/tags`, { tagId })
   }
 
   async removeTag(friendId: string, tagId: string): Promise<void> {
-    await this.http.delete(`/api/friends/${friendId}/tags/${tagId}`)
+    await this.http.delete(`/api/friends/${encodePathSegment(friendId)}/tags/${encodePathSegment(tagId)}`)
   }
 
   async sendMessage(
@@ -49,27 +52,31 @@ export class FriendsResource {
     content: string,
     messageType: MessageType = 'text',
     altText?: string,
-    options?: { trackLinks?: boolean },
+    options?: { trackLinks?: boolean; idempotencyKey?: string },
   ): Promise<{ messageId: string }> {
-    const res = await this.http.post<ApiResponse<{ messageId: string }>>(`/api/friends/${friendId}/messages`, {
+    const key = options?.idempotencyKey?.trim() || crypto.randomUUID()
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
+      throw new TypeError('idempotencyKey must be an RFC 4122 UUID (v1-v5)')
+    }
+    const res = await this.http.post<ApiResponse<{ messageId: string }>>(`/api/friends/${encodePathSegment(friendId)}/messages`, {
       messageType,
       content,
       ...(altText ? { altText } : {}),
       ...(options?.trackLinks !== undefined ? { trackLinks: options.trackLinks } : {}),
-    })
+    }, { 'Idempotency-Key': key })
     return res.data
   }
 
   async setMetadata(friendId: string, fields: Record<string, unknown>): Promise<Friend> {
-    const res = await this.http.put<ApiResponse<Friend>>(`/api/friends/${friendId}/metadata`, fields)
+    const res = await this.http.put<ApiResponse<Friend>>(`/api/friends/${encodePathSegment(friendId)}/metadata`, fields)
     return res.data
   }
 
   async setRichMenu(friendId: string, richMenuId: string): Promise<void> {
-    await this.http.post(`/api/friends/${friendId}/rich-menu`, { richMenuId })
+    await this.http.post(`/api/friends/${encodePathSegment(friendId)}/rich-menu`, { richMenuId })
   }
 
   async removeRichMenu(friendId: string): Promise<void> {
-    await this.http.delete(`/api/friends/${friendId}/rich-menu`)
+    await this.http.delete(`/api/friends/${encodePathSegment(friendId)}/rich-menu`)
   }
 }

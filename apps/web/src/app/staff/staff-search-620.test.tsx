@@ -2,29 +2,31 @@
 /*
  * Issue #620: ログインユーザー検索が不存在語で0件にならない。
  *
- * メンバー一覧の検索欄は「人の名前・メールで検索」。実物の StaffPage を
+ * メンバー一覧の検索欄は「名前・メールで探す」。実物の StaffPage を
  * マウントし、次を確かめる。
  *   - 不存在語では空状態（条件に合うログインユーザーはいません）が出る
  *   - 名前とメールを ' ' で繋いだ文字列への跨ぎ一致（別フィールド一致）をしない
  *   - 空白だけ・長文でも正しく動く
  */
+import '@/test-utils/staff-location-reset'
 import React from 'react'
 import { act } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StaffMember } from '@line-crm/shared'
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => <nav aria-label="設定の中のメニュー" /> }))
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => '/staff',
   useSearchParams: () => new URLSearchParams('tab=members'),
 }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: null }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a' }) }))
 vi.mock('@/components/layout/merged-tabs', () => ({
   default: ({ tabs }: { tabs: Array<{ key: string; label: string }> }) => <nav aria-label="ログインユーザーのタブ">{tabs.map((tab) => <span key={tab.key}>{tab.label}</span>)}</nav>,
   useMergedTab: () => 'members',
 }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
+vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(), usePageTitle: () => undefined }))
 vi.mock('@/components/staff/login-audit', () => ({ default: () => <div /> }))
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('') } }))
 
@@ -53,21 +55,23 @@ function accessUser(overrides: Record<string, unknown>) {
 const state = {
   members: [
     member({}),
-    member({ id: 'yamada', name: '山田 太郎', email: 'yamada@mail.test', role: 'staff' }),
-    member({ id: 'sato', name: '佐藤 花子', email: 'x-sato@mail.test', role: 'staff' }),
+    member({ id: 'yamada', name: '見本 141', email: 'yamada@mail.test', role: 'staff' }),
+    member({ id: 'sato', name: '見本 122', email: 'x-sato@mail.test', role: 'staff' }),
   ],
   users: [
     accessUser({}),
-    accessUser({ id: 'yamada', name: '山田 太郎', email: 'yamada@mail.test', roleBundle: 'operations', featureCount: 3 }),
-    accessUser({ id: 'sato', name: '佐藤 花子', email: 'x-sato@mail.test', roleBundle: 'view_only', featureCount: 2 }),
+    accessUser({ id: 'yamada', name: '見本 141', email: 'yamada@mail.test', roleBundle: 'operations', featureCount: 3 }),
+    accessUser({ id: 'sato', name: '見本 122', email: 'x-sato@mail.test', roleBundle: 'view_only', featureCount: 2 }),
   ],
 }
 
-vi.mock('@/lib/api', () => {
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
   class ApiError extends Error {}
   return {
+    ...actual,
     ApiError,
-    fetchApi: vi.fn(),
+    fetchApi: vi.fn().mockResolvedValue({ success: true, data: [] }),
     api: {
       staff: {
         list: async () => ({ success: true, data: state.members }),
@@ -101,11 +105,13 @@ const EMPTY_MESSAGE = '条件に合うログインユーザーはいません。
 
 async function mount() {
   await act(async () => { render(<StaffPage />) })
-  await waitFor(() => expect(screen.getByText('山田 太郎')).toBeTruthy())
+  await waitFor(() => expect(list().getByText('見本 141')).toBeTruthy())
 }
 
+const list = () => within(screen.getByRole('table', { name: 'ユーザーの一覧' }))
+
 function searchBox(): HTMLElement {
-  return screen.getByRole('searchbox', { name: '人の名前・メールで検索' })
+  return screen.getByRole('searchbox', { name: '名前・メールで探す' })
 }
 
 function typeQuery(value: string) {
@@ -119,36 +125,36 @@ describe('ログインユーザー検索 (#620)', () => {
     await mount()
     typeQuery('存在しない語zzz')
     await waitFor(() => expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy())
-    expect(screen.getByText('ログインユーザー 0人中 0人を表示')).toBeTruthy()
-    expect(screen.queryByText('山田 太郎')).toBeNull()
-    expect(screen.queryByText('佐藤 花子')).toBeNull()
+    expect(screen.getByText('ユーザー 0 人中 0 人を表示')).toBeTruthy()
+    expect(list().queryByText('見本 141')).toBeNull()
+    expect(list().queryByText('見本 122')).toBeNull()
   })
 
   it('名前・メールの部分一致は従来どおり効く', async () => {
     await mount()
-    typeQuery('山田')
-    await waitFor(() => expect(screen.getByText('ログインユーザー 1人中 1人を表示')).toBeTruthy())
-    expect(screen.getByText('山田 太郎')).toBeTruthy()
-    expect(screen.queryByText('佐藤 花子')).toBeNull()
+    typeQuery('141')
+    await waitFor(() => expect(screen.getByText('ユーザー 1 人中 1 人を表示')).toBeTruthy())
+    expect(list().getByText('見本 141')).toBeTruthy()
+    expect(list().queryByText('見本 122')).toBeNull()
 
     typeQuery('x-sato@mail')
-    await waitFor(() => expect(screen.getByText('佐藤 花子')).toBeTruthy())
-    expect(screen.queryByText('山田 太郎')).toBeNull()
+    await waitFor(() => expect(list().getByText('見本 122')).toBeTruthy())
+    expect(list().queryByText('見本 141')).toBeNull()
   })
 
   it('名前とメールをまたいだ語では一致しない（フィールドごとに照合する）', async () => {
     await mount()
     // 旧実装は "名前 メール" を1本の文字列へ繋げて照合していたため、
-    // 「花子 x-sato」のような跨ぎ語でも行を返していた。
-    typeQuery('花子 x-sato')
+    // 「122 x-sato」のような跨ぎ語でも行を返していた。
+    typeQuery('122 x-sato')
     await waitFor(() => expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy())
-    expect(screen.getByText('ログインユーザー 0人中 0人を表示')).toBeTruthy()
+    expect(screen.getByText('ユーザー 0 人中 0 人を表示')).toBeTruthy()
   })
 
   it('空白だけの検索語は絞り込みなしとして全件を返す', async () => {
     await mount()
     typeQuery('  　 ')
-    await waitFor(() => expect(screen.getByText('ログインユーザー 3人中 3人を表示')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('ユーザー 3 人中 3 人を表示')).toBeTruthy())
     expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull()
   })
 
@@ -156,7 +162,7 @@ describe('ログインユーザー検索 (#620)', () => {
     await mount()
     typeQuery('な'.repeat(2000))
     await waitFor(() => expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy())
-    expect(screen.getByText('ログインユーザー 0人中 0人を表示')).toBeTruthy()
+    expect(screen.getByText('ユーザー 0 人中 0 人を表示')).toBeTruthy()
   })
 
   it('検索語を消すと全件へ戻る', async () => {
@@ -164,8 +170,11 @@ describe('ログインユーザー検索 (#620)', () => {
     typeQuery('存在しない語zzz')
     await waitFor(() => expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy())
     typeQuery('')
-    await waitFor(() => expect(screen.getByText('ログインユーザー 3人中 3人を表示')).toBeTruthy())
-    expect(screen.getByText('山田 太郎')).toBeTruthy()
-    expect(screen.getByText('佐藤 花子')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('ユーザー 3 人中 3 人を表示')).toBeTruthy())
+    expect(list().getByText('見本 141')).toBeTruthy()
+    expect(list().getByText('見本 122')).toBeTruthy()
   })
 })
+
+// Self-security loading is covered separately; retain this suite’s original operation assertions.
+vi.mock('@/v8/settings/staff/self-mfa', () => ({ default: () => null }))

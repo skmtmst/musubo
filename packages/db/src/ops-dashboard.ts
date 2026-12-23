@@ -1,7 +1,9 @@
+import { lineTokenExpiry, lineObservationTime } from '@line-crm/shared';
+import { bannerLineAccountCountSql } from './banner-generation-usage.js';
 /**
- * 運営ダッシュボード（★V6 37-2）の集計。
+ * 運営ダッシュボード（★37-2）の集計。
  *
- * 金額は「契約中プランの定価」で数える（決定 2026-09-17: Stripe の実売上は後で差し替え）。
+ * 金額は「契約中プランの定価」で数える（Stripe の実売上は後で差し替える）。
  * 定価そのものは worker の billing-plans にあるので、ここは件数と期間の切り分けだけを持ち、
  * 金額への換算は呼び出し側で行う。日付は JST の ISO 文字列で比較する（表の created_at と同じ形）。
  */
@@ -64,22 +66,22 @@ export interface DashboardAlerts {
 
 export async function dashboardAlerts(
   db: D1Database,
-  input: { excludeTenantId: string; now: string; trialDeadline: string; tokenDeadline: string },
+  input: { excludeTenantId: string; now: string; trialDeadline: string },
 ): Promise<DashboardAlerts> {
   const row = await db
     .prepare(`SELECT
                 (SELECT COUNT(*) FROM tenants t WHERE t.id <> ? AND t.status <> 'archived' AND t.plan_status = 'past_due') AS past_due,
                 (SELECT COUNT(*) FROM tenants t WHERE t.id <> ? AND t.status <> 'archived' AND t.plan_status = 'trialing'
                     AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at >= ? AND t.trial_ends_at <= ?) AS trial_soon,
-                (SELECT COUNT(*) FROM line_accounts la WHERE la.archived_at IS NULL AND la.token_expires_at IS NOT NULL
-                    AND la.token_expires_at <= ?) AS token_soon,
                 (SELECT COUNT(*) FROM hq_support_requests h WHERE h.stage = 'new') AS unanswered`)
-    .bind(input.excludeTenantId, input.excludeTenantId, input.now, input.trialDeadline, input.tokenDeadline)
-    .first<{ past_due: number; trial_soon: number; token_soon: number; unanswered: number }>();
+    .bind(input.excludeTenantId, input.excludeTenantId, input.now, input.trialDeadline)
+    .first<{ past_due: number; trial_soon: number; unanswered: number }>();
+  const deadlines = await db.prepare('SELECT token_expires_at FROM line_accounts WHERE archived_at IS NULL AND token_expires_at IS NOT NULL').all<{ token_expires_at: string }>();
+  const caution = deadlines.results.filter(row => { const status = lineTokenExpiry(row.token_expires_at, lineObservationTime(input.now)).status; return status === 'expired' || status === 'expiring'; });
   return {
     pastDue: row?.past_due ?? 0,
     trialEndingSoon: row?.trial_soon ?? 0,
-    lineTokenExpiring: row?.token_soon ?? 0,
+    lineTokenExpiring: caution.length,
     unansweredTickets: row?.unanswered ?? 0,
   };
 }
@@ -110,7 +112,7 @@ export async function dashboardTickets(db: D1Database, input: { from: string; to
   };
 }
 
-/** 契約先の権限者のうち契約者専用LINE（★V6 37-7）に登録した人数。`staff_members.notice_friend_id` で数える。 */
+/** 契約先の権限者のうち契約者専用LINE（★37-7）に登録した人数。`staff_members.notice_friend_id` で数える。 */
 export async function dashboardLineRegistration(
   db: D1Database,
   excludeTenantId: string,
@@ -142,6 +144,8 @@ export interface TenantUsageRow {
   plan_status: string;
   messages: number;
   banner_units: number;
+  /** バナー上限に数えるLINEアカウント数（今の時点）。 */
+  banner_line_accounts: number;
   media_bytes: number;
 }
 
@@ -156,6 +160,7 @@ export async function dashboardUsage(
                    WHERE la.tenant_id = t.id AND ml.direction = 'outgoing' AND ml.created_at >= ? AND ml.created_at < ?) AS messages,
                 (SELECT COALESCE(SUM(CASE WHEN reason = 'refund' THEN -units ELSE units END), 0) FROM banner_usage_ledger bl
                    WHERE bl.tenant_id = t.id AND bl.created_at >= ? AND bl.created_at < ?) AS banner_units,
+                ${bannerLineAccountCountSql('t.id')} AS banner_line_accounts,
                 (SELECT COALESCE(SUM(m.size_bytes), 0) FROM media m JOIN line_accounts la ON la.id = m.line_account_id
                    WHERE la.tenant_id = t.id) AS media_bytes
               FROM tenants t

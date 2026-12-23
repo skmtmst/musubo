@@ -1,4 +1,8 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+
+const circuitFixtures = new Set<SqliteD1>();
+afterEach(() => { for (const fixture of circuitFixtures) fixture.raw.close(); circuitFixtures.clear(); });
 import { computeSlots, explainBookingSlot, getAvailability, type Interval } from './availability.js';
 
 const MENU_60 = { duration_minutes: 60, buffer_after_minutes: 0 };
@@ -180,8 +184,12 @@ interface StubData {
 }
 
 function stubDB(data: StubData, seen?: Array<{ sql: string; args: unknown[] }>): D1Database {
+  // 空き判定の fixture を保ち、停止状態の永続 SQL は実際に実行する。
+  const circuit = data.calendarConnection ? createTestD1() : undefined;
+  if (circuit) circuitFixtures.add(circuit);
   return {
     prepare(sql: string) {
+      if (circuit && sql.includes('workflow_steps')) return circuit.db.prepare(sql);
       return {
         bind(...args: unknown[]) {
           seen?.push({ sql, args });
@@ -199,6 +207,7 @@ function stubDB(data: StubData, seen?: Array<{ sql: string; args: unknown[] }>):
             };
           }
           if (sql.includes('FROM menus')) return data.menu ?? null;
+          if (sql.includes('FROM booking_calendar_switches')) return data.calendarConnection ? { read_enabled: 1, write_enabled: 0, version: 1 } : null;
           if (sql.includes('FROM google_calendar_connections')) return data.calendarConnection ?? null;
           return null;
         },
@@ -206,7 +215,7 @@ function stubDB(data: StubData, seen?: Array<{ sql: string; args: unknown[] }>):
           if (sql.includes('booking_availability_exceptions')) {
             return { results: data.exceptions ?? [] };
           }
-          if (sql.includes('booking_resource_consumptions')) {
+          if (sql.includes('booking_slot_resources')) {
             return { results: data.resourceBookings ?? [] };
           }
           if (sql.includes('booking_menu_resources')) {
@@ -233,7 +242,7 @@ function stubDB(data: StubData, seen?: Array<{ sql: string; args: unknown[] }>):
           if (sql.includes('FROM staff_breaks')) {
             return { results: data.breaks ?? [] };
           }
-          if (sql.includes('FROM bookings')) {
+          if (sql.includes('FROM booking_slot_allocations')) {
             return { results: data.bookings ?? [] };
           }
           return { results: [] };
@@ -371,7 +380,7 @@ describe('getAvailability', () => {
       menu: { duration_minutes: 60, buffer_after_minutes: 0, override_duration: null, override_price: null },
       staff: [{ id: 'S1', display_name: '山田', is_designation_optional: 0 }],
       shifts: [],
-      // 2030-01-05 is Saturday. This verifies the rule does not expire.
+      // 2030-01-05 は土曜。年をまたいでもルールが失効しないことを確かめる。
       rules: [{ staff_id: 'S1', weekday: 6, start_time: '10:00', end_time: '12:00' }],
       bookings: [],
     });
@@ -384,7 +393,7 @@ describe('getAvailability', () => {
 
   test('Googleカレンダーのbusy時間を予約候補から除外する', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      calendars: { 'cal@example.com': { busy: [{ start: '2026-05-09T02:00:00Z', end: '2026-05-09T03:00:00Z' }] } },
+      items: [{ start: '2026-05-09T02:00:00Z', end: '2026-05-09T03:00:00Z' }].map((entry,index)=>({id:'external-'+index,start:{dateTime:entry.start},end:{dateTime:entry.end}})),
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
     try {
       const db = stubDB({
@@ -799,7 +808,7 @@ describe('getAvailability の例外日（休業日・終日・時間帯）', () 
       now: new Date('2026-05-08T00:00:00Z'), minLeadTimeMinutes: 0,
     });
     expect(result.by_staff[0].slots).toEqual([]);
-    expect(seen.some((call) => call.sql.includes('booking_resource_consumptions'))).toBe(false);
+    expect(seen.some((call) => call.sql.includes('booking_slot_resources'))).toBe(false);
   });
 
   test('未知の種類の行は無視する', async () => {
@@ -1254,7 +1263,7 @@ describe('getAvailability のタイムゾーン（非JST）', () => {
 
   test('Google 予定は店舗TZの日へ落とす（New York）', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      calendars: { 'cal@example.com': { busy: [{ start: '2026-05-09T14:00:00Z', end: '2026-05-09T15:00:00Z' }] } },
+      items: [{ start: '2026-05-09T14:00:00Z', end: '2026-05-09T15:00:00Z' }].map((entry,index)=>({id:'external-'+index,start:{dateTime:entry.start},end:{dateTime:entry.end}})),
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
     try {
       const db = stubDB({
@@ -1306,7 +1315,7 @@ describe('getAvailability の夏時間切替日（New York）', () => {
 
   function googleDb(busy: Array<{ start: string; end: string }>, extra: Partial<StubData> = {}) {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      calendars: { 'cal@example.com': { busy } },
+      items: busy.map((entry,index)=>({id:'external-'+index,start:{dateTime:entry.start},end:{dateTime:entry.end}})),
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
     return stubDB({
       menu: MENU_60_HOURLY,
@@ -1410,7 +1419,7 @@ describe('getAvailability の夏時間切替日（New York）', () => {
   test('fold を跨ぐ Google 予定は instant で塞ぐ（壁 01:30→01:30 でも消えない）', async () => {
     // 05:30Z-06:30Z = 壁 01:30(EDT)→01:30(EST)。壁だけ見ると長さ 0 で消える。
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      calendars: { 'cal@example.com': { busy: [{ start: '2026-11-01T05:30:00Z', end: '2026-11-01T06:30:00Z' }] } },
+      items: [{ start: '2026-11-01T05:30:00Z', end: '2026-11-01T06:30:00Z' }].map((entry,index)=>({id:'external-'+index,start:{dateTime:entry.start},end:{dateTime:entry.end}})),
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
     try {
       const db = stubDB({
@@ -1507,7 +1516,7 @@ describe('getAvailability の店舗共通ルール（監査 R92）', () => {
     override_duration: null,
     override_price: null,
   };
-  // 監査の再現: 店舗ルールは24時間前・60日先まで。2026-09-27 の 18:30 JST
+  // 店舗ルールの24時間前・60日先の境界を、2026-09-27 の18:30 JSTを基準に試す。
   // （09:30Z）に翌 9/28 09:00 を見ると、店舗締切では取れない。
   function r92db(over: Partial<StubData> = {}) {
     return stubDB({
@@ -1782,5 +1791,47 @@ describe('(a) 受付期間の最終日は表示と判定で同じ', () => {
       applyStoreRules: true,
     });
     expect(checked.reasons).toContain('booking_window');
+  });
+});
+
+describe('お客さま向け：選べない日の理由（締切と満席）', () => {
+  const params = { lineAccountId: 'A1', menuId: 'M1', staffId: 'S1', from: '2026-05-09', to: '2026-05-09', now: new Date('2026-05-08T00:00:00Z'), minLeadTimeMinutes: 60, applyStoreRules: true, includeFullSlots: true };
+  const shifts = [{ staff_id: 'S1', work_date: '2026-05-09', start_time: '10:00', end_time: '12:00' }];
+  const fixture = (over: Partial<StubData> = {}) => stubDB({ menu: MENU_BASIC, staff: STAFF_S1, shifts, ...over });
+  test('予約0件でも店の締切を越えた日は受付終了。従来どおり枠は返さない', async () => {
+    const result = await getAvailability(fixture({ store: { cutoff_minutes_before: 2880 } }), params);
+    expect(result.by_staff[0].slots).toEqual([]);
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'past_cutoff' });
+    expect(result.closed_dates).toEqual([]);
+  });
+  test('メニュー独自の受付期間を越えた日は店舗の期間内でも受付期間外', async () => {
+    const result = await getAvailability(fixture({ menu: { ...MENU_BASIC, booking_window_days: 0 }, store: { booking_window_days: 60 } }), params);
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'booking_window' });
+    expect(result.by_staff[0].slots).toEqual([]);
+  });
+  test.each([true, false])('満席理由を返しても従来の枠一覧を変えない：includeFullSlots=%s', async includeFullSlots => {
+    const result = await getAvailability(fixture({ bookings: [{ staff_id: 'S1', starts_at: '2026-05-09T01:00:00Z', block_ends_at: '2026-05-09T03:00:00Z' }] }), { ...params, includeFullSlots });
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'full' });
+    expect(result.by_staff[0].slots).toHaveLength(includeFullSlots ? 3 : 0);
+    expect(result.by_staff[0].slots.every(s => s.state === 'full')).toBe(true);
+  });
+  test('一部が締切でも残りに空きがあれば日全体を受付終了にしない（締切ちょうどは受付内）', async () => {
+    const result = await getAvailability(fixture(), { ...params, now: new Date('2026-05-09T01:30:00Z'), minLeadTimeMinutes: 0 });
+    expect(result.by_staff[0].unavailable_dates).toEqual({});
+    expect(result.by_staff[0].slots.map(s => s.start)).toEqual(['10:30', '11:00']);
+  });
+  test.each([
+    [{ shifts: [] }, 'regular_closed'],
+    [{ exceptions: [closedException()] }, 'exception_closed'],
+    [{ menuResources: [{ id: 'R', capacity: null, quantity: 1 }] }, 'unavailable'],
+  ] as Array<[Partial<StubData>, string]>)('休み・臨時休業・設定不正を満席と混同しない：%s', async (over, reason) => {
+    const result = await getAvailability(fixture(over), params);
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': reason });
+  });
+  test('担当ごとに理由を返し、別の担当の空きを閉じない', async () => {
+    const result = await getAvailability(fixture({ staff: [...STAFF_S1, { id: 'S2', display_name: '担当2', is_designation_optional: 0 }], shifts: [...shifts, { ...shifts[0], staff_id: 'S2' }], exceptions: [closedException({ scope_kind: 'staff', scope_id: 'S1' })] }), { ...params, staffId: undefined });
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'exception_closed' });
+    expect(result.by_staff[1].unavailable_dates).toEqual({});
+    expect(result.by_staff[1].slots).toHaveLength(3);
   });
 });

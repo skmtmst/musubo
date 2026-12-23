@@ -1,7 +1,9 @@
+import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 // @vitest-environment happy-dom
-import React, { act } from 'react'
+import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 import type { MediaItem } from '@line-crm/shared'
 
 /**
@@ -78,7 +80,7 @@ vi.mock('@/lib/api', () => {
   }
 })
 
-const { default: MediaReplacementDialog } = await import('./media-replacement-dialog')
+const { default: MediaReplacementDialog } = await import('@/v8/contents/media-replacement-dialog')
 
 let host: HTMLDivElement
 let root: Root
@@ -117,7 +119,7 @@ async function waitForDialogText(text: string) {
 }
 
 function searchInput(): HTMLInputElement {
-  const input = dialog().querySelector<HTMLInputElement>('input[aria-label="差し替え候補を名前で検索"]')
+  const input = dialog().querySelector<HTMLInputElement>('input[aria-label="差し替え候補を名前で探す"]')
   if (!input) throw new Error('検索欄がありません')
   return input
 }
@@ -163,7 +165,7 @@ describe('差し替え候補の名前検索（N-205）', () => {
 
     // ページ送り（2ページ目）は offset 50 で読む。
     fixture.listQueue.push(ok([media('c-50', '候補50.png')], 51))
-    const next = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '次へ')!
+    const next = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === '次のページ')!
     await act(async () => { next.click(); await settle() })
     expect(fixture.listCalls.at(-1)?.params?.offset).toBe(50)
 
@@ -174,18 +176,14 @@ describe('差し替え候補の名前検索（N-205）', () => {
     await waitForDialogText('絞り込み中')
 
     // 検索で絞った候補を選ぶと、従来どおり影響確認へ進む。
-    const trigger = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === '差し替え先')!
-    await act(async () => { trigger.click(); await settle() })
-    // 候補は最上層（MenuPortal→document.body）に出る。窓の中にはいない。
-    const option = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '夏セール候補.png')!
-    await act(async () => { option.click(); await settle() })
+    await pickEntity('差し替え先', '夏セール候補.png')
     expect(fixture.impactCalls).toEqual([{ id: 'src-1', replacementId: 'hit-1', accountId: 'account-a' }])
   })
 
   it('候補の読込中・0件・失敗を分けて出す', async () => {
     fixture.listQueue.push(new Promise((resolve, reject) => { fixture.pending.push({ resolve, reject }) }))
     await renderDialog()
-    expect(dialog().textContent).toContain('差し替え候補を読み込んでいます')
+    expect(dialog().querySelector('[aria-busy="true"][aria-label="差し替え候補を読み込んでいます"]')).toBeTruthy()
 
     // 失敗（0件とも混ざらない案内）。
     await act(async () => {
@@ -228,8 +226,18 @@ describe('差し替え候補の名前検索（N-205）', () => {
     const trigger = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === '差し替え先')!
     await act(async () => { trigger.click(); await settle() })
     // 候補は最上層（MenuPortal→document.body）に出る。窓の中にはいない。
-    const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!
+    const listbox = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!
     expect(listbox.textContent).toContain('Bの候補.png')
     expect(listbox.textContent).not.toContain('Aの古い候補')
   })
+})
+it('差し替え先を選んだ後は画面移動前に確認する', async () => {
+  window.history.replaceState(null, '', '/contents')
+  fixture.listQueue.push(ok([media('candidate', '差し替え先.png')]))
+  await renderDialog()
+  await pickEntity('差し替え先', '差し替え先.png')
+  const link = document.createElement('a'); link.href = '/events'; link.textContent = 'イベントへ'; document.body.append(link)
+  await act(async () => { link.click(); await settle() })
+  expect(document.body.textContent).toContain('保存していない変更があります')
+  link.remove()
 })

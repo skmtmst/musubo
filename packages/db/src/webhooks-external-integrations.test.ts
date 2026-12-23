@@ -1,9 +1,9 @@
 /*
- * 外部連携の補強 (#939) のDB層テスト。
+ * 外部連携の補強のDB層テスト。
  *
- * N-368: 削除は行を消さず deleted_at を立て、一覧・詳細・送り先解決からは見えなくなる。
- * N-367: 人が見つからなかった届物を箱へ置き、確認済みにできる。
- * N-380: 外部APIの鍵はハッシュだけを持ち、無効化・入れ替えで即座に使えなくなる。
+ * 削除は行を消さず deleted_at を立て、一覧・詳細・送り先解決からは見えなくなる。
+ * 人が見つからなかった届物を箱へ置き、確認済みにできる。
+ * 外部APIの鍵はハッシュだけを持ち、無効化・入れ替えで即座に使えなくなる。
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +33,7 @@ import {
   listIntegrationApiTokens,
   resolveIntegrationApiToken,
   revokeIntegrationApiToken,
+  reactivateIntegrationApiToken,
   rotateIntegrationApiToken,
   tokenHasScope,
 } from './integration-api-tokens.js';
@@ -88,7 +89,7 @@ function insertAccount(sqlite: Database.Database, id: string): void {
 // LINE_CREDENTIAL_ENCRYPTION_KEY は base64 の32バイト鍵。
 const ENC = Buffer.from('0123456789abcdef0123456789abcdef').toString('base64');
 
-describe('Webhookの論理削除 (N-368)', () => {
+describe('Webhookの受け口や送り先を作成し削除後は対象から外す', () => {
   let sqlite: Database.Database;
   let db: D1Database;
 
@@ -98,6 +99,14 @@ describe('Webhookの論理削除 (N-368)', () => {
     insertAccount(sqlite, 'account-a');
     insertAccount(sqlite, 'account-b');
     db = asD1(sqlite);
+  });
+
+  it('WEB232 creates inactive rows without any activation window and preserves legacy creation', async () => {
+    const outgoing = await createOutgoingWebhook(db, { lineAccountId: 'account-a', name: '下書き', url: 'https://example.com/hook', eventTypes: ['booking_created'], secret: 'a'.repeat(32), isActive: false }, ENC);
+    const incoming = await createIncomingWebhook(db, { lineAccountId: 'account-a', name: '下書き', secret: 'a'.repeat(32), isActive: false }, ENC);
+    expect(outgoing.is_active).toBe(0); expect(incoming.is_active).toBe(0);
+    expect(await getActiveOutgoingWebhooksByEvent(db, 'booking_created', 'account-a')).toEqual([]);
+    expect((await createIncomingWebhook(db, { lineAccountId: 'account-a', name: '旧呼び出し', secret: 'a'.repeat(32) }, ENC)).is_active).toBe(1);
   });
 
   it('受け口の削除は行を残し、一覧と詳細からは見えなくなる', async () => {
@@ -161,7 +170,7 @@ describe('Webhookの論理削除 (N-368)', () => {
   });
 });
 
-describe('人が見つからなかった届物 (N-367)', () => {
+describe('未照合の届物を重複なく保存し担当アカウントで処理する', () => {
   let sqlite: Database.Database;
   let db: D1Database;
   let webhookId: string;
@@ -273,7 +282,7 @@ describe('人が見つからなかった届物 (N-367)', () => {
   });
 });
 
-describe('外部APIの鍵 (N-380)', () => {
+describe('外部APIの鍵を安全に保存し無効化・再開する', () => {
   let sqlite: Database.Database;
   let db: D1Database;
 
@@ -319,9 +328,11 @@ describe('外部APIの鍵 (N-380)', () => {
     });
 
     const rotated = await rotateIntegrationApiToken(db, first.row.id, 'account-a', 'staff-2');
-    expect(rotated).not.toBeNull();
+    // 同時再発行の当たり外れを区別するため、成否ではなく状態で返す。
+    // 逐次の再発行が通ること・古い鍵だけ止まることの意図は変えない。
+    if (rotated.status !== 'ok') throw new Error('rotate should succeed');
     expect(await resolveIntegrationApiToken(db, first.token)).toBeNull();
-    const rotatedRow = await resolveIntegrationApiToken(db, rotated!.token);
+    const rotatedRow = await resolveIntegrationApiToken(db, rotated.token);
     expect(rotatedRow).toMatchObject({
       line_account_id: 'account-a',
       rotated_from_id: first.row.id,
@@ -329,12 +340,35 @@ describe('外部APIの鍵 (N-380)', () => {
     // 別の鍵は生きている。
     expect(await resolveIntegrationApiToken(db, second.token)).not.toBeNull();
     // 失効済みは再入れ替えできない。
-    expect(await rotateIntegrationApiToken(db, first.row.id, 'account-a')).toBeNull();
+    expect((await rotateIntegrationApiToken(db, first.row.id, 'account-a')).status).toBe('not_found');
 
     expect(await revokeIntegrationApiToken(db, second.row.id, 'account-a', 'staff-1')).toBe(true);
     expect(await resolveIntegrationApiToken(db, second.token)).toBeNull();
     // 二度目の無効化は何も起きない。
     expect(await revokeIntegrationApiToken(db, second.row.id, 'account-a')).toBe(false);
+  });
+
+  it('止めた鍵は動かし直すと止める前の合言葉が使える', async () => {
+    const issued = await createIntegrationApiToken(db, {
+      lineAccountId: 'account-a', name: 'EC基盤', scopes: ['tags:read'], createdBy: 'staff-1',
+    });
+    expect(await revokeIntegrationApiToken(db, issued.row.id, 'account-a', 'staff-2')).toBe(true);
+    expect(await resolveIntegrationApiToken(db, issued.token)).toBeNull();
+
+    // 動いている鍵の動かし直しは何も起きない。
+    const live = await createIntegrationApiToken(db, {
+      lineAccountId: 'account-a', name: '生きている鍵', scopes: ['tags:read'],
+    });
+    expect(await reactivateIntegrationApiToken(db, live.row.id, 'account-a')).toBe(false);
+
+    // 止めた鍵を動かし直すと、止める前の合言葉が使える。
+    expect(await reactivateIntegrationApiToken(db, issued.row.id, 'account-a')).toBe(true);
+    const resolved = await resolveIntegrationApiToken(db, issued.token);
+    expect(resolved).toMatchObject({ id: issued.row.id, line_account_id: 'account-a' });
+    // 二度目の動かし直しは何も起きない。別のアカウントでも効かない。
+    expect(await reactivateIntegrationApiToken(db, issued.row.id, 'account-a')).toBe(false);
+    expect(await reactivateIntegrationApiToken(db, issued.row.id, 'account-b')).toBe(false);
+    expect(await reactivateIntegrationApiToken(db, 'no-such-id', 'account-a')).toBe(false);
   });
 
   it('一覧は生きている鍵だけを返し、平文は含まない', async () => {

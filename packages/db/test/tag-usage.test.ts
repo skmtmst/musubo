@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_TAG_USAGE_COMPOUND_SELECT_TERMS,
@@ -11,7 +11,7 @@ import {
   buildTagUsageBlockingReferenceQueries,
   collectTagUsageBlockingTagIds,
   getTagsWithUsage,
-} from '../src/tags.js';
+} from '../src/tags/index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -146,7 +146,7 @@ describe('タグの使用先集計', () => {
       used_in_scenarios: 2,
       used_in_auto_replies: 1,
       used_in_saved_searches: 1,
-      // タグ起点のシナリオ1・V6自動化2アクション・旧自動化1アクション。
+      // タグ起点のシナリオ1・自動化2アクション・旧自動化1アクション。
       // フォームや予約の「タグを付ける設定」は逆向きなので数えない。
       other_action_count: 4,
     });
@@ -208,7 +208,7 @@ describe('タグの使用先集計', () => {
     `);
 
     const tag = (await getTagsWithUsage(db)).find((row) => row.id === 'tag-main');
-    // シナリオ1件 + V6自動化2アクション + 旧自動化1アクション。
+    // シナリオ1件 + 自動化2アクション + 旧自動化1アクション。
     expect(tag?.other_action_count).toBe(4);
   });
 
@@ -360,4 +360,32 @@ describe('タグの使用先集計', () => {
     expect(rows.find((row) => row.id === 'nen-tag-pet-birthday-this-month')?.assign_source)
       .toBe('birthday');
   });
+  it('使用先の集計を同時に開始し同じ結果を返す', async () => {
+    const expected = await getTagsWithUsage(db);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started: string[] = [];
+    const wrapped = new Proxy(db, { get(target, property) {
+      if (property !== 'prepare') return Reflect.get(target, property, target);
+      return (query: string) => {
+        const statement = target.prepare(query);
+        const kind = query.includes('FROM broadcasts') ? 'broadcasts' : query.includes('FROM forms f') ? 'forms' : null;
+        if (!kind || !query.trimStart().startsWith('WITH refs')) return statement;
+        const bind = statement.bind.bind(statement);
+        statement.bind = ((...values: unknown[]) => {
+          const bound = bind(...values);
+          const all = bound.all.bind(bound);
+          bound.all = (async () => { started.push(kind); await gate; return all(); }) as typeof bound.all;
+          return bound;
+        }) as typeof statement.bind;
+        return statement;
+      };
+    } });
+    const pending = getTagsWithUsage(wrapped);
+    try {
+      await vi.waitFor(() => expect(started).toEqual(expect.arrayContaining(['broadcasts', 'forms'])));
+    } finally { release(); }
+    expect(await pending).toEqual(expected);
+  });
+
 });

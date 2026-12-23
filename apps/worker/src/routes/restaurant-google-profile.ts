@@ -1,3 +1,7 @@
+import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
+import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
+
+import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 /**
  * 飲食店向け「Googleビジネス」第2段：プロフィール・営業時間・変更履歴。
  * 設計正本：Googleビジネス正本.pen GB-10（R4a3qH）/ GB-11（N8Ipp4）/ GB-11-B（Ldvmo）/ GB-11-C（LbQ05）
@@ -15,7 +19,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { getMediaById } from '@line-crm/db';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { auditLog } from '../lib/audit-log.js';
 import { dbFor } from '../services/db-router.js';
@@ -34,6 +38,7 @@ import {
   formatPeriods,
   getGoogleUpdates,
   getProfile,
+  getMoreHoursTypes,
   isValidDate,
   isValidTime,
   listMedia,
@@ -54,19 +59,25 @@ import {
   type WeeklyHours,
 } from '../services/google-business-profile.js';
 import { holidayNameOf, upcomingHolidays } from '../services/jp-holidays.js';
+import { effectiveOpeningDate, hoursDateAdd, HOURS_SERVICE_LABELS } from '@line-crm/shared';
+import { restaurantGoogleHoursWorkspace, readHoursWorkspace, validateHoursWorkspace } from './restaurant-google-hours-workspace.js';
+import { syncGoogleOpeningWeek } from '../services/restaurant-google-hours-source.js';
 import {
   GoogleAiTimeout,
   accessTokenFor,
+  connectionFor,
   fail,
   googleAccessGuard,
   googleErrorResponse,
   googlePermissions,
   nowIso,
+  requestedConnectionId,
   requireConnectedStore,
   runGoogleAi,
   setConnectionStatus,
   storeFor,
   writeEnabled,
+  type ConnectionRef,
   type ConnectionRow,
   type StoreContext,
 } from './restaurant-google.js';
@@ -90,6 +101,8 @@ type ChangeStatus = 'draft' | 'pending_confirm' | 'accepted' | 'applied' | 'fail
 
 interface ProfileRow {
   store_id: string;
+  /** どのGoogle接続の写しか。772より前に取り込んだ行は空のまま残る。 */
+  connection_id: string | null;
   location_name: string;
   profile_json: string;
   fingerprint: string;
@@ -99,6 +112,8 @@ interface ProfileRow {
 interface ChangeRow {
   id: string;
   store_id: string;
+  /** どのGoogle接続へ送った案か。送信を始めた時点で入る。解除で接続が消えた行は NULL（772）。 */
+  connection_id: string | null;
   kind: ChangeKind;
   source: ChangeSource;
   summary: string;
@@ -123,7 +138,7 @@ interface ChangeRow {
 type ChangeTarget =
   | { dates: string[] }
   | { weekdays: Weekday[] }
-  | { field: 'title' | 'phone' | 'websiteUri' | 'description' | 'address' }
+  | { field: 'title' | 'phone' | 'websiteUri' | 'description' | 'address' | 'moreHours' }
   | { field: 'photo'; action: 'add' | 'delete' };
 
 /** 1日分の変更前後（special_hours）。 */
@@ -187,26 +202,47 @@ interface ProfileExtras {
 }
 type CachedProfile = { profile: GoogleProfile; extras: ProfileExtras; fetchedAt: string };
 
-async function cachedProfile(c: Context<Env>, storeId: string): Promise<CachedProfile | null> {
-  const row = await dbFor(c.env, storeId).prepare('SELECT * FROM rt_google_profiles WHERE store_id = ? LIMIT 1').bind(storeId).first<ProfileRow>();
+/**
+ * 接続の写しを読む。
+ *
+ * 接続IDで厳密に引く。プロフィールは接続先の店舗（location）そのものなので、
+ * 別の接続の写しを混ぜて見せてはいけない。移行で接続が付かなかった行
+ * （connection_id が空）だけは、まだ接続が1件も無かった店舗の名残なので、
+ * 見つからなかったときの控えとして使う（並び順で後ろへ回す）。
+ */
+async function cachedProfile(c: Context<Env>, connection: ConnectionRef): Promise<CachedProfile | null> {
+  const row = await dbFor(c.env, connection.store_id)
+    .prepare(
+      `SELECT * FROM rt_google_profiles WHERE store_id = ? AND (connection_id = ? OR connection_id IS NULL)
+        ORDER BY CASE WHEN connection_id IS NULL THEN 1 ELSE 0 END LIMIT 1`,
+    )
+    .bind(connection.store_id, connection.id)
+    .first<ProfileRow>();
   if (!row) return null;
   const parsed = parseJson<{ profile?: GoogleProfile; extras?: ProfileExtras } | null>(row.profile_json, null);
   if (!parsed?.profile) return null;
   return { profile: parsed.profile, extras: parsed.extras ?? { photoCount: null, googleUpdates: null }, fetchedAt: row.fetched_at };
 }
 
-async function saveProfile(c: Context<Env>, storeId: string, locationName: string, profile: GoogleProfile, extras?: ProfileExtras): Promise<string> {
+async function saveProfile(c: Context<Env>, connection: ConnectionRef, locationName: string, profile: GoogleProfile, extras?: ProfileExtras): Promise<string> {
+  const storeId = connection.store_id;
   const fetchedAt = nowIso();
-  const keep = extras ?? (await cachedProfile(c, storeId))?.extras ?? { photoCount: null, googleUpdates: null };
+  const keep = extras ?? (await cachedProfile(c, connection))?.extras ?? { photoCount: null, googleUpdates: null };
   await dbFor(c.env, storeId)
     .prepare(
-      `INSERT INTO rt_google_profiles (store_id, location_name, profile_json, fingerprint, fetched_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(store_id) DO UPDATE SET location_name = excluded.location_name, profile_json = excluded.profile_json,
+      // 接続ごとに1行。移行で接続が付いていない行は店舗ごとに1行として残っているので、
+      // 一意鍵は COALESCE(connection_id, 'store:' || store_id)（772の式一意索引）に合わせる。
+      `INSERT INTO rt_google_profiles (store_id, connection_id, location_name, profile_json, fingerprint, fetched_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(COALESCE(connection_id, 'store:' || store_id)) DO UPDATE SET connection_id = excluded.connection_id,
+         location_name = excluded.location_name, profile_json = excluded.profile_json,
          fingerprint = excluded.fingerprint, fetched_at = excluded.fetched_at, updated_at = excluded.updated_at`,
     )
-    .bind(storeId, locationName, JSON.stringify({ profile, extras: keep }), profile.fingerprint, fetchedAt, fetchedAt)
+    .bind(storeId, connection.id, locationName, JSON.stringify({ profile, extras: keep }), profile.fingerprint, fetchedAt, fetchedAt)
     .run();
+  // 今保存した接続を渡す。予約の週設定は店舗に1行しかないので、主連携でない接続の
+  // 営業時間では上書きしない（syncGoogleOpeningWeek 側で主連携と照合する）。
+  await syncGoogleOpeningWeek(dbFor(c.env, storeId), storeId, locationName, profile, connection.id);
   return fetchedAt;
 }
 
@@ -221,11 +257,12 @@ async function refreshProfile(c: Context<Env>, store: StoreContext, connection: 
       photoCount: photos.status === 'fulfilled' ? photos.value.length : null,
       googleUpdates: updates.status === 'fulfilled' ? updates.value : null,
     };
-    const fetchedAt = await saveProfile(c, store.id, connection.location_name!, profile, extras);
-    if (connection.status !== 'connected') await setConnectionStatus(c, store.id, 'connected', null);
+    const fetchedAt = await saveProfile(c, connection, connection.location_name!, profile, extras);
+    if (connection.status !== 'connected') await setConnectionStatus(c, connection, 'connected', null);
+    if (connection.status !== 'connected') await syncGoogleOpeningWeek(dbFor(c.env, store.id), store.id, connection.location_name!, profile, connection.id);
     return { profile, extras, fetchedAt };
   } catch (error) {
-    if (error instanceof GoogleBusinessError && error.kind === 'no_permission') await setConnectionStatus(c, store.id, 'no_permission', 'no_permission');
+    if (error instanceof GoogleBusinessError && error.kind === 'no_permission') await setConnectionStatus(c, connection, 'no_permission', 'no_permission');
     throw error;
   }
 }
@@ -237,7 +274,7 @@ async function profileFor(
   connection: ConnectionRow,
   force = false,
 ): Promise<(CachedProfile & { stale: boolean; refreshError: string | null }) | Response> {
-  const cached = await cachedProfile(c, store.id);
+  const cached = await cachedProfile(c, connection);
   const age = cached ? Date.now() - Date.parse(cached.fetchedAt) : Number.POSITIVE_INFINITY;
   if (cached && !force && age < PROFILE_STALE_AFTER_MS) return { ...cached, stale: false, refreshError: null };
   try {
@@ -272,6 +309,8 @@ function profilePayload(profile: GoogleProfile, extras: ProfileExtras, timeZone:
       openStatus: profile.openStatus,
       regularHours: profile.regularHours,
       specialHours: profile.specialHours.filter((s) => s.date >= today),
+      moreHours: profile.moreHours ?? [],
+      moreHoursTypes: profile.moreHoursTypes ?? [],
       mapsUri: profile.mapsUri,
     },
     today: { date: today, weekday: todayWeekday, holidayName: holidayNameOf(today), ...todayHours },
@@ -308,7 +347,7 @@ async function profileResponse(c: Context<Env>, store: StoreContext, connection:
     pendingChangeCount: await pendingCount(c, store.id),
     writeEnabled: writeEnabled(c.env),
     aiAvailable: Boolean(c.env.AI),
-    permissions: { ...(await googlePermissions(c)), canSendChange: c.get('staff')?.role === 'owner' || c.get('staff')?.role === 'admin' },
+    permissions: { ...(await googlePermissions(c)), canSendChange: (c.get('staff')?.role === 'owner' || c.get('staff')?.role === 'admin') && !c.get('staff')?.readOnly },
   });
 }
 
@@ -417,14 +456,16 @@ async function changeFor(c: Context<Env>, storeId: string, id: string): Promise<
   return dbFor(c.env, storeId).prepare('SELECT * FROM rt_google_changes WHERE id = ? AND store_id = ? LIMIT 1').bind(id, storeId).first<ChangeRow>();
 }
 
-async function updateChange(c: Context<Env>, storeId: string, id: string, patch: { status: ChangeStatus; error?: string | null; requestId?: string | null; sentAt?: string | null; appliedAt?: string | null }): Promise<void> {
+async function updateChange(c: Context<Env>, storeId: string, id: string, patch: { status: ChangeStatus; connectionId?: string | null; error?: string | null; requestId?: string | null; sentAt?: string | null; appliedAt?: string | null }): Promise<void> {
   await dbFor(c.env, storeId)
     .prepare(
+      // connection_id は COALESCE で上書きしない。一度どの接続へ送ったか決まった案を、
+      // 後の状態更新で別の接続に付け替えないため。
       `UPDATE rt_google_changes
-       SET status = ?, error = ?, request_id = COALESCE(?, request_id), sent_at = COALESCE(?, sent_at), applied_at = COALESCE(?, applied_at), updated_at = ?
+       SET status = ?, connection_id = COALESCE(?, connection_id), error = ?, request_id = COALESCE(?, request_id), sent_at = COALESCE(?, sent_at), applied_at = COALESCE(?, applied_at), updated_at = ?
        WHERE id = ? AND store_id = ?`,
     )
-    .bind(patch.status, patch.error ?? null, patch.requestId ?? null, patch.sentAt ?? null, patch.appliedAt ?? null, nowIso(), id, storeId)
+    .bind(patch.status, patch.connectionId ?? null, patch.error ?? null, patch.requestId ?? null, patch.sentAt ?? null, patch.appliedAt ?? null, nowIso(), id, storeId)
     .run();
 }
 
@@ -437,27 +478,28 @@ async function proposeSpecial(
   source: ChangeSource,
   days: DayHours[],
   inputText: string | null,
+  explicitDates = false,
 ): Promise<ChangeRow | Response> {
   const today = todayIn(timeZone);
   const seen = new Set<string>();
   for (const d of days) {
-    if (seen.has(d.date)) return fail(c, 400, `同じ日付が2回あります（${d.date}）`, { code: 'invalid_request' });
+    if (seen.has(d.date)) return fail(c, 400, `同じ日付が2回あります（${d.date}）`, { code: 'invalid_request' }, []);
     seen.add(d.date);
     if (d.remove) {
-      if (!isValidDate(d.date)) return fail(c, 400, '日付の形式が正しくありません', { code: 'invalid_request' });
-      if (d.date < today) return fail(c, 400, `${fmtDate(d.date)}：過去の日付は変更できません`, { code: 'invalid_request' });
+      if (!isValidDate(d.date)) return fail(c, 400, '日付の形式が正しくありません', { code: 'invalid_request' }, []);
+      if (d.date < today) return fail(c, 400, `${fmtDate(d.date)}：過去の日付は変更できません`, { code: 'invalid_request' }, []);
       if (!profile.specialHours.some((sp) => sp.date === d.date)) return fail(c, 409, `${fmtDate(d.date)}には特別営業時間が登録されていません`, { code: 'unchanged' });
       continue;
     }
     const v = validateSpecialDay({ date: d.date, closed: d.closed, periods: d.periods }, today);
-    if (!v.ok) return fail(c, 400, `${fmtDate(d.date)}：${v.reason}`, { code: 'invalid_request' });
+    if (!v.ok) return fail(c, 400, `${fmtDate(d.date)}：${v.reason}`, { code: 'invalid_request' }, []);
   }
   // 「外す」日は戻り先（通常の営業時間）を periods に持たせて表示・予約影響に使う。
   const sorted: DayHours[] = [...days]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((d) => (d.remove ? { date: d.date, remove: true, closed: (profile.regularHours[weekdayOf(d.date)] ?? []).length === 0, periods: profile.regularHours[weekdayOf(d.date)] ?? [] } : { date: d.date, closed: d.closed, periods: d.closed ? [] : d.periods }));
   const before: DayHours[] = sorted.map((d) => daySlice(profile, d.date));
-  const unchanged = sorted.every((d, i) => !d.remove && d.closed === before[i].closed && formatPeriods(d.periods) === formatPeriods(before[i].periods));
+  const unchanged = sorted.every((d, i) => !d.remove && (!explicitDates || before[i].special) && d.closed === before[i].closed && formatPeriods(d.periods) === formatPeriods(before[i].periods));
   if (unchanged) return fail(c, 409, 'すでにその営業時間になっています', { code: 'unchanged' });
   const impact = await countReservationImpact(c, store.id, timeZone, new Map(sorted.map((d) => [d.date, { closed: d.closed, periods: d.periods }])));
   return insertChange(c, store, {
@@ -484,7 +526,7 @@ async function proposeRegular(
   inputText: string | null,
 ): Promise<ChangeRow | Response> {
   const v = validateWeekly(weekly);
-  if (!v.ok) return fail(c, 400, v.reason, { code: 'invalid_request' });
+  if (!v.ok) return fail(c, 400, v.reason, { code: 'invalid_request' }, []);
   const changed = WEEKDAYS.filter((d) => formatPeriods(weekly[d], '-') !== formatPeriods(profile.regularHours[d], '-'));
   if (changed.length === 0) return fail(c, 409, 'すでにその営業時間になっています', { code: 'unchanged' });
   const before: Partial<WeeklyHours> = {};
@@ -552,7 +594,7 @@ restaurantGoogleProfile.get('/api/restaurant-test/google/profile', async (c) => 
   return profileResponse(c, ctx.store, ctx.connection, false);
 });
 
-restaurantGoogleProfile.post('/api/restaurant-test/google/profile/sync', async (c) => {
+restaurantGoogleProfile.post('/api/restaurant-test/google/profile/sync', inputJsonBoundary(), async (c) => {
   const ctx = await requireConnectedStore(c);
   if (ctx instanceof Response) return ctx;
   return profileResponse(c, ctx.store, ctx.connection, true);
@@ -586,7 +628,7 @@ restaurantGoogleProfile.get('/api/restaurant-test/google/holidays', async (c) =>
  *  { source: 'weekly', weekly: { MONDAY: [...], ... } }
  * 応答: { success, change } または（文章があいまいなとき）{ success, question }
  */
-restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', async (c) => {
+restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', inputJsonBoundary(), async (c) => {
   const ctx = await requireOpenProfile(c);
   if (ctx instanceof Response) return ctx;
   const { store, profile, timeZone } = ctx;
@@ -600,27 +642,27 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', async 
     }
     if (body.shortcut === 'early_close_today') {
       const closeTime = typeof body.closeTime === 'string' ? body.closeTime : '';
-      if (!isValidTime(closeTime)) return fail(c, 400, '閉店時刻を選んでください', { code: 'invalid_request' });
+      if (!isValidTime(closeTime)) return fail(c, 400, '閉店時刻を選んでください', { code: 'invalid_request' }, ["closeTime"]);
       const current = effectiveHoursFor(profile, today);
       if (current.closed || current.periods.length === 0) return fail(c, 409, '今日は休業のため、閉店時刻の変更はできません', { code: 'closed_today' });
       const periods = current.periods.map((p) => ({ ...p }));
       const last = periods[periods.length - 1];
       const kept = periods.filter((p) => p !== last && p.close <= closeTime && p.close > p.open);
       const v = validatePeriods([...kept, { open: last.open, close: closeTime }]);
-      if (!v.ok || closeTime <= last.open) return fail(c, 400, '閉店時刻は最後の枠の開始より後にしてください', { code: 'invalid_request' });
+      if (!v.ok || closeTime <= last.open) return fail(c, 400, '閉店時刻は最後の枠の開始より後にしてください', { code: 'invalid_request' }, ["profile","timeZone","closeTime"]);
       const change = await proposeSpecial(c, store, profile, timeZone, 'shortcut', [{ date: today, closed: false, periods: [...kept, { open: last.open, close: closeTime }] }], null);
       return change instanceof Response ? change : c.json({ success: true, change: publicChange(change) });
     }
-    return fail(c, 400, 'shortcut が不正です', { code: 'invalid_request' });
+    return fail(c, 400, 'shortcut が不正です', { code: 'invalid_request' }, ["source"]);
   }
 
   if (body.source === 'calendar') {
-    if (!Array.isArray(body.days) || body.days.length === 0) return fail(c, 400, '日付を選んでください', { code: 'invalid_request' });
+    if (!Array.isArray(body.days) || body.days.length === 0) return fail(c, 400, '日付を選んでください', { code: 'invalid_request' }, ["days"]);
     const days: DayHours[] = [];
     for (const raw of body.days) {
       const d = raw as { date?: unknown; closed?: unknown; periods?: unknown; remove?: unknown };
       const periods = parsePeriods(d.periods ?? []);
-      if (typeof d.date !== 'string' || !isValidDate(d.date) || !periods) return fail(c, 400, '日付か時刻の形式が正しくありません', { code: 'invalid_request' });
+      if (typeof d.date !== 'string' || !isValidDate(d.date) || !periods) return fail(c, 400, '日付か時刻の形式が正しくありません', { code: 'invalid_request' }, []);
       days.push(d.remove === true ? { date: d.date, remove: true, closed: false, periods: [] } : { date: d.date, closed: d.closed === true, periods });
     }
     const change = await proposeSpecial(c, store, profile, timeZone, 'calendar', days, null);
@@ -629,15 +671,15 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', async 
 
   if (body.source === 'weekly') {
     const weekly = parseWeekly(body.weekly);
-    if (!weekly) return fail(c, 400, '曜日ごとの営業時間の形式が正しくありません', { code: 'invalid_request' });
+    if (!weekly) return fail(c, 400, '曜日ごとの営業時間の形式が正しくありません', { code: 'invalid_request' }, ["weekly"]);
     const change = await proposeRegular(c, store, profile, timeZone, 'weekly', weekly, null);
     return change instanceof Response ? change : c.json({ success: true, change: publicChange(change) });
   }
 
   if (body.source === 'text') {
     const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!text) return fail(c, 400, '変更したい内容を入力してください', { code: 'invalid_request' });
-    if (text.length > TEXT_INPUT_MAX) return fail(c, 400, `入力は${TEXT_INPUT_MAX}文字までです`, { code: 'invalid_request' });
+    if (!text) return fail(c, 400, '変更したい内容を入力してください', { code: 'invalid_request' }, ["text"]);
+    if (text.length > TEXT_INPUT_MAX) return fail(c, 400, `入力は${TEXT_INPUT_MAX}文字までです`, { code: 'invalid_request' }, ["text"]);
     if (!c.env.AI) return fail(c, 503, 'かんたん入力はこの環境では使えません', { code: 'ai_unavailable' });
     const prompt = buildHoursParsePrompt({
       storeTitle: profile.title ?? store.name,
@@ -652,7 +694,7 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', async 
     try {
       raw = await runGoogleAi(c, prompt, { temperature: 0.1, maxTokens: 400 });
     } catch (error) {
-      console.error('[restaurant-google] hours parse failed', { code: error instanceof GoogleAiTimeout ? 'timeout' : 'provider_failure' });
+      logger.error("restaurant_google_profile.restaurant_test_google_hours_propose_create_failed");
       return fail(c, error instanceof GoogleAiTimeout ? 504 : 502, '読み取りに失敗しました。もう一度お試しください', { code: error instanceof GoogleAiTimeout ? 'ai_timeout' : 'ai_failed' });
     }
     const parsed = parseHoursResponse(raw);
@@ -674,7 +716,7 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', async 
     return change instanceof Response ? change : c.json({ success: true, change: publicChange(change) });
   }
 
-  return fail(c, 400, 'source が不正です', { code: 'invalid_request' });
+  return fail(c, 400, 'source が不正です', { code: 'invalid_request' }, []);
 });
 
 // ---------- プロフィール項目・写真の変更案 ----------
@@ -704,7 +746,7 @@ function addressText(a: ProfileAddress | null): string {
  *  { field: 'photo', action: 'add', mediaId }          … 登録メディア（GB-8）の画像を店舗写真に追加
  *  { field: 'photo', action: 'delete', mediaName }     … Google 上の写真を削除
  */
-restaurantGoogleProfile.post('/api/restaurant-test/google/profile/propose', async (c) => {
+restaurantGoogleProfile.post('/api/restaurant-test/google/profile/propose', inputJsonBoundary(), async (c) => {
   const ctx = await requireOpenProfile(c);
   if (ctx instanceof Response) return ctx;
   const { store, connection, profile } = ctx;
@@ -714,7 +756,7 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/profile/propose', asyn
   if (field === 'photo') {
     if (body.action === 'add') {
       const mediaId = typeof body.mediaId === 'string' ? body.mediaId : '';
-      if (!mediaId) return fail(c, 400, '写真を選んでください', { code: 'invalid_request' });
+      if (!mediaId) return fail(c, 400, '写真を選んでください', { code: 'invalid_request' }, ["mediaId"]);
       const media = await getMediaById(dbFor(c.env), mediaId, store.lineAccountId);
       if (!media || media.kind !== 'image' || media.archived_at) return fail(c, 404, '登録メディアに写真が見つかりません', { code: 'media_not_found' });
       const workerUrl = c.env.WORKER_URL || new URL(c.req.url).origin;
@@ -733,7 +775,7 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/profile/propose', asyn
     }
     if (body.action === 'delete') {
       const mediaName = typeof body.mediaName === 'string' ? body.mediaName : '';
-      if (!mediaName.startsWith(`${connection.location_name}/media/`)) return fail(c, 400, '削除する写真が正しくありません', { code: 'invalid_request' });
+      if (!mediaName.startsWith(`${connection.location_name}/media/`)) return fail(c, 400, '削除する写真が正しくありません', { code: 'invalid_request' }, ["connection","mediaName"]);
       const change = await insertChange(c, store, {
         kind: 'photo',
         source: 'photo',
@@ -746,37 +788,37 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/profile/propose', asyn
       });
       return c.json({ success: true, change: publicChange(change) });
     }
-    return fail(c, 400, 'action が不正です', { code: 'invalid_request' });
+    return fail(c, 400, 'action が不正です', { code: 'invalid_request' }, ["field"]);
   }
 
   let patch: ProfilePatch;
   let before: unknown;
   if (field === 'title') {
     const value = cleanText(body.value, TITLE_MAX);
-    if (!value) return fail(c, 400, `店舗名は1〜${TITLE_MAX}文字で入力してください`, { code: 'invalid_request' });
+    if (!value) return fail(c, 400, `店舗名は1〜${TITLE_MAX}文字で入力してください`, { code: 'invalid_request' }, ["value"]);
     patch = { field: 'title', value };
     before = profile.title;
   } else if (field === 'phone') {
     const value = cleanText(body.value, PHONE_MAX);
-    if (value === null || (value && !/^\+?[0-9][0-9 ()-]*$/.test(value))) return fail(c, 400, '電話番号は数字とハイフンで入力してください', { code: 'invalid_request' });
+    if (value === null || (value && !/^\+?[0-9][0-9 ()-]*$/.test(value))) return fail(c, 400, '電話番号は数字とハイフンで入力してください', { code: 'invalid_request' }, ["value"]);
     patch = { field: 'phone', value: value || null };
     before = profile.phone;
   } else if (field === 'websiteUri') {
     const value = cleanText(body.value, WEBSITE_MAX);
-    if (value === null) return fail(c, 400, 'ウェブサイトのURLが正しくありません', { code: 'invalid_request' });
+    if (value === null) return fail(c, 400, 'ウェブサイトのURLが正しくありません', { code: 'invalid_request' }, ["value"]);
     if (value) {
       try {
         const u = new URL(value);
         if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('scheme');
       } catch {
-        return fail(c, 400, 'ウェブサイトは https:// から始まるURLを入力してください', { code: 'invalid_request' });
+        return fail(c, 400, 'ウェブサイトは https:// から始まるURLを入力してください', { code: 'invalid_request' }, ["value"]);
       }
     }
     patch = { field: 'websiteUri', value: value || null };
     before = profile.websiteUri;
   } else if (field === 'description') {
     const value = cleanText(body.value, DESCRIPTION_MAX_LENGTH, true);
-    if (value === null) return fail(c, 400, `店舗紹介は${DESCRIPTION_MAX_LENGTH}文字までです`, { code: 'invalid_request' });
+    if (value === null) return fail(c, 400, `店舗紹介は${DESCRIPTION_MAX_LENGTH}文字までです`, { code: 'invalid_request' }, ["value"]);
     patch = { field: 'description', value: value || null };
     before = profile.description;
   } else if (field === 'address') {
@@ -785,14 +827,14 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/profile/propose', asyn
     const administrativeArea = cleanText(v.administrativeArea ?? '', 20);
     const locality = cleanText(v.locality ?? '', 40);
     const lines = Array.isArray(v.addressLines) ? v.addressLines.map((l) => cleanText(l, 80)) : null;
-    if (postalCode === null || !/^\d{3}-?\d{4}$/.test(postalCode)) return fail(c, 400, '郵便番号は 123-4567 の形で入力してください', { code: 'invalid_request' });
-    if (!administrativeArea || !locality) return fail(c, 400, '都道府県と市区町村を入力してください', { code: 'invalid_request' });
-    if (!lines || lines.length === 0 || lines.length > 3 || lines.some((l) => !l)) return fail(c, 400, '番地・建物名を1〜3行で入力してください', { code: 'invalid_request' });
+    if (postalCode === null || !/^\d{3}-?\d{4}$/.test(postalCode)) return fail(c, 400, '郵便番号は 123-4567 の形で入力してください', { code: 'invalid_request' }, ["value"]);
+    if (!administrativeArea || !locality) return fail(c, 400, '都道府県と市区町村を入力してください', { code: 'invalid_request' }, ["value"]);
+    if (!lines || lines.length === 0 || lines.length > 3 || lines.some((l) => !l)) return fail(c, 400, '番地・建物名を1〜3行で入力してください', { code: 'invalid_request' }, ["value"]);
     const value: ProfileAddress = { postalCode, administrativeArea, locality, addressLines: lines as string[] };
     patch = { field: 'address', value };
     before = profile.address;
   } else {
-    return fail(c, 400, 'field が不正です', { code: 'invalid_request' });
+    return fail(c, 400, 'field が不正です', { code: 'invalid_request' }, ["field"]);
   }
 
   const same = patch.field === 'address' ? addressText(patch.value) === addressText(profile.address) : (patch.value ?? '') === (before ?? '');
@@ -847,8 +889,7 @@ restaurantGoogleProfile.get('/api/restaurant-test/google/changes', async (c) => 
   const result = c.req.query('result') ?? 'all';
   const days = Math.min(365, Math.max(1, Number.parseInt(c.req.query('days') ?? '30', 10) || 30));
   const q = (c.req.query('q') ?? '').trim().toLowerCase();
-  const page = Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1);
-  const perPage = Math.min(HISTORY_LIMIT_MAX, Math.max(1, Number.parseInt(c.req.query('per_page') ?? '20', 10) || 20));
+  const { page, limit: perPage } = parseOffsetPaging({ limit: c.req.query('per_page'), page: c.req.query('page') }, { defaultLimit: 20, limitPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1, maximum: HISTORY_LIMIT_MAX }, pagePolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1 } });
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const db = dbFor(c.env, store.id);
 
@@ -907,7 +948,8 @@ restaurantGoogleProfile.get('/api/restaurant-test/google/changes', async (c) => 
     else if (e.kind === 'profile' || e.kind === 'photo') counts.profile += 1;
     else counts.review_reply += 1;
   }
-  return c.json({ success: true, changes: filtered.slice((page - 1) * perPage, page * perPage), total: filtered.length, page, perPage, counts, days });
+  const responseItems = filtered.slice((page - 1) * perPage, page * perPage);
+  return c.json(buildOffsetListResponse({ success: true, changes: responseItems, total: filtered.length, page, perPage, counts, days, items: responseItems, paging: { limit: perPage, offset: (page - 1) * perPage }, sort: [] }));
 });
 
 restaurantGoogleProfile.get('/api/restaurant-test/google/changes/:id', async (c) => {
@@ -922,11 +964,11 @@ restaurantGoogleProfile.get('/api/restaurant-test/google/changes/:id', async (c)
     change: publicChange(row),
     store: { id: store.id, name: store.name, timeZone },
     writeEnabled: writeEnabled(c.env),
-    canSend: staff?.role === 'owner' || staff?.role === 'admin',
+    canSend: (staff?.role === 'owner' || staff?.role === 'admin') && !staff.readOnly,
   });
 });
 
-restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/cancel', async (c) => {
+restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/cancel', inputJsonBoundary(), async (c) => {
   const store = await storeFor(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
   const row = await changeFor(c, store.id, c.req.param('id'));
@@ -949,6 +991,8 @@ function sliceOf(profile: GoogleProfile, row: ChangeRow): unknown {
   }
   if (row.kind === 'profile' && 'field' in target) {
     switch (target.field) {
+      case 'moreHours':
+        return profile.moreHours ?? [];
       case 'title':
         return profile.title;
       case 'phone':
@@ -1020,6 +1064,8 @@ function buildSendPatch(latest: GoogleProfile, row: ChangeRow): ProfilePatch {
   const target = parseJson<ChangeTarget>(row.target_json, { dates: [] });
   const field = 'field' in target ? target.field : null;
   switch (field) {
+    case 'moreHours':
+      return { field: 'moreHours', value: after as NonNullable<GoogleProfile['moreHours']> };
     case 'title':
       return { field: 'title', value: after as string };
     case 'phone':
@@ -1035,17 +1081,22 @@ function buildSendPatch(latest: GoogleProfile, row: ChangeRow): ProfilePatch {
   }
 }
 
-restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', requireRole('owner', 'admin'), async (c) => {
+restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', requireRole('owner', 'admin'), inputJsonBoundary({"confirmed":["boolean"]}), async (c) => {
   const ctx = await requireConnectedStore(c);
   if (ctx instanceof Response) return ctx;
   const { store, connection } = ctx;
   const row = await changeFor(c, store.id, c.req.param('id'));
   if (!row) return fail(c, 404, '変更案が見つかりません');
   const body = await c.req.json<{ confirmed?: boolean }>().catch(() => ({}) as { confirmed?: boolean });
-  if (body.confirmed !== true) return fail(c, 400, '店舗・日付・時間の確認が必要です', { code: 'confirmation_required' });
+  if (body.confirmed !== true) return fail(c, 400, '店舗・日付・時間の確認が必要です', { code: 'confirmation_required' }, ["confirmed"]);
   if (!writeEnabled(c.env)) return fail(c, 403, 'この環境ではGoogleへ送信できません', { code: 'write_disabled' });
   if (row.status === 'applied' || row.status === 'accepted') return fail(c, 409, 'この変更はすでに送信済みです', { code: 'already_sent' });
   if (row.status === 'cancelled') return fail(c, 409, 'この変更は取り消されています', { code: 'cancelled' });
+  // 一度どのGoogle接続へ送った案かは変えない。別の接続のトークンで再送すると、
+  // 送り先のロケーションが変わって意図しない店舗情報を書き換えてしまう。
+  if (row.connection_id && row.connection_id !== connection.id) {
+    return fail(c, 409, 'この変更案は別のGoogle接続へ送信されています', { code: 'connection_mismatch' });
+  }
 
   let options: RequestOptions;
   try {
@@ -1058,9 +1109,9 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', req
   let latest: GoogleProfile;
   try {
     latest = await getProfile(options, connection.location_name!);
-    await saveProfile(c, store.id, connection.location_name!, latest);
+    await saveProfile(c, connection, connection.location_name!, latest);
   } catch (error) {
-    if (error instanceof GoogleBusinessError && error.kind === 'no_permission') await setConnectionStatus(c, store.id, 'no_permission', 'no_permission');
+    if (error instanceof GoogleBusinessError && error.kind === 'no_permission') await setConnectionStatus(c, connection, 'no_permission', 'no_permission');
     return googleErrorResponse(c, error);
   }
 
@@ -1081,7 +1132,8 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', req
   }
 
   const requestId = crypto.randomUUID();
-  await updateChange(c, store.id, row.id, { status: 'pending_confirm', requestId, sentAt: nowIso() });
+  // 送信を始めた時点で宛先の接続を記録する。以降この案は同じ接続でしか扱わない。
+  await updateChange(c, store.id, row.id, { status: 'pending_confirm', connectionId: connection.id, requestId, sentAt: nowIso() });
   try {
     if (row.kind === 'photo') {
       const after = parseJson<{ action: 'add' | 'delete'; sourceUrl?: string; mediaName?: string }>(row.after_json, { action: 'add' });
@@ -1092,7 +1144,7 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', req
     } else {
       const patch = buildSendPatch(latest, row);
       const updated = await patchProfile(options, connection.location_name!, patch);
-      await saveProfile(c, store.id, connection.location_name!, updated);
+      await saveProfile(c, connection, connection.location_name!, updated);
       const applied = canonical(sliceOf(updated, row)) === canonical(expectedSlice(row));
       await updateChange(c, store.id, row.id, { status: applied ? 'applied' : 'accepted', appliedAt: applied ? nowIso() : null });
     }
@@ -1105,13 +1157,119 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', req
     const detail = error instanceof GoogleBusinessError && error.message && !error.message.startsWith('google_') ? error.message : null;
     if (!unknownResult) await updateChange(c, store.id, row.id, { status: 'failed', error: detail ?? kind });
     auditLog(c, 'restaurant.google.change.send', { id: row.id, kind: 'rt_google_change' }, { result: 'failed', lineAccountId: store.lineAccountId });
-    if (kind === 'no_permission') await setConnectionStatus(c, store.id, 'no_permission', 'no_permission');
+    if (kind === 'no_permission') await setConnectionStatus(c, connection, 'no_permission', 'no_permission');
     if (kind === 'invalid_request') {
       return fail(c, 400, `Googleに受け付けられない内容です${detail ? `（${detail}）` : ''}`, {
         code: 'invalid_request',
         change: publicChange((await changeFor(c, store.id, row.id))!),
-      });
+      }, []);
     }
     return googleErrorResponse(c, error);
   }
+});
+
+/** 写しから案だけを作る。Googleの再取得・公開は既存の確認/送信手順に任せる。 */
+restaurantGoogleProfile.post('/api/restaurant-test/google/hours/from-closure',requireRole('owner','admin','staff'),inputJsonBoundary({"closureId":["string"],"expectedVersion":["number"],"includePrivateEvent":["boolean"]}), async c=>{
+ const store=await storeFor(c);if(!store)return fail(c,404,'店舗がありません');
+ const body=await c.req.json<{closureId?:string;expectedVersion?:number;includePrivateEvent?:boolean}>().catch(()=>null);
+ if(!body||typeof body.closureId!=='string'||!Number.isSafeInteger(body.expectedVersion)||(body.expectedVersion??0)<1
+ ||(body.includePrivateEvent!==undefined&&typeof body.includePrivateEvent!=='boolean'))return fail(c, 400, '休業・貸切の番号と版を指定してください', {}, ["closureId","expectedVersion","includePrivateEvent"]);
+ const row=await dbFor(c.env,store.id).prepare('SELECT * FROM rt_closures WHERE id=? AND store_id=? AND archived_at IS NULL').bind(body.closureId,store.id).first<import('../services/restaurant-closures.js').ClosureRow>();
+ if(!row)return fail(c,404,'休業・貸切がありません');
+ if(row.version!==body.expectedVersion)return fail(c,409,'休業・貸切が変更されました。読み直してください',{code:'version_conflict'});
+ if(row.kind==='private_event'&&body.includePrivateEvent!==true)return fail(c,409,'貸切は通常Googleの営業時間を変更しません。変更する場合は明示的に選んでください',{code:'private_event_not_selected'});
+ if(JSON.parse(row.table_ids_json).length)return fail(c,409,'一部の卓の休業・貸切は店舗全体の営業時間にできません',{code:'partial_tables'});
+ // 写しは接続ごとなので、どの接続の営業時間を直すのかを先に決める（指定が無ければ既定の接続）。
+ const closureConnection=await connectionFor(c,store.id,requestedConnectionId(c));
+ if(!closureConnection)return fail(c,409,'先にGoogleの営業時間を読み込んでください',{code:'profile_not_loaded'});
+ const cached=await cachedProfile(c,closureConnection);
+ if(!cached)return fail(c,409,'先にGoogleの営業時間を読み込んでください',{code:'profile_not_loaded'});
+ if(storeClosed(cached.profile))return fail(c,409,'Google側で臨時休業または閉業になっています',{code:'store_closed'});
+ const timeZone=await storeTimeZone(c,store.id),days:DayHours[]=[];
+ const mins=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3));
+ const time=(n:number)=>n===1440?'00:00':String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+ for(let date=row.start_date;date<=row.end_date;date=addDays(date,1)){
+  if(row.all_day){days.push({date,closed:true,periods:[]});continue;}
+  const current=effectiveHoursFor(cached.profile,date),periods:HoursPeriod[]=[];
+  const start=mins(row.start_time!),end=mins(row.end_time!);
+  // 深夜営業は翌日への持ち越しも編集対象にしないと誤案になるため、既存の暦日指定で確認してもらう。
+  if(current.periods.some(p=>mins(p.close)<mins(p.open)&&p.close!=='00:00'))return fail(c,409,'深夜営業をまたぐ時間帯はGoogleの営業時間で日ごとに確認してください',{code:'overnight_hours'});
+  for(const p of current.periods){const a=mins(p.open),z=p.close==='00:00'?1440:mins(p.close);
+   if(z<=start||a>=end)periods.push(p);
+   else {if(a<start)periods.push({open:p.open,close:time(start)});if(z>end)periods.push({open:time(end),close:p.close});}}
+  days.push({date,closed:periods.length===0,periods});
+ }
+ const change=await proposeSpecial(c,store,cached.profile,timeZone,'calendar',days,null);
+ return change instanceof Response?change:c.json({success:true,change:publicChange(change)});
+});
+
+restaurantGoogleProfile.route('/', restaurantGoogleHoursWorkspace);
+restaurantGoogleProfile.post('/api/restaurant-test/google/hours/review', requireRole('owner', 'admin', 'staff'), inputJsonBoundary({ expectedVersion: ['number'] }), async c => {
+  const ctx = await requireOpenProfile(c);
+  if (ctx instanceof Response) return ctx;
+  const saved = await readHoursWorkspace(c, ctx.store);
+  const body = await c.req.json<{ expectedVersion?: number }>();
+  if (body.expectedVersion !== saved.version) return fail(c, 409, 'ほかの担当者が営業時間を変更しました。再読み込みしてください。', { code: 'version_conflict' });
+  const today = todayIn(ctx.timeZone), limit = hoursDateAdd(today, 366);
+  if (!validateHoursWorkspace(saved.data, '2000-01-01') || saved.data.draft.days.some(d => d.date > limit)) return fail(c, 400, '変更する日付と営業時間を確認してください', {}, ['days']);
+  const workspace = saved.data;
+  const changes: ChangeRow[] = [];
+  const weekly = workspace.draft.weekly ?? ctx.profile.regularHours;
+  if (workspace.draft.weekly && WEEKDAYS.some(d => canonical(weekly[d]) !== canonical(ctx.profile.regularHours[d]))) {
+    const change = await proposeRegular(c, ctx.store, ctx.profile, ctx.timeZone, 'weekly', weekly, null);
+    if (change instanceof Response) return change;
+    changes.push(change);
+  }
+  const dates = new Map(workspace.draft.days.filter(d => d.date >= today).map(d => [d.date, d]));
+  const managed = new Set(workspace.holidayManagedDates ?? []);
+  const nextManaged = new Set(managed);
+  if (workspace.draft.holidayChanged || workspace.draft.weekly) {
+    for (const h of upcomingHolidays(today, 366)) {
+      if (dates.has(h.date) || ctx.profile.specialHours.some(d => d.date === h.date && !managed.has(d.date))) { nextManaged.delete(h.date); continue; }
+      if (workspace.holiday.mode === 'weekly') {
+        if (managed.has(h.date) && ctx.profile.specialHours.some(d => d.date === h.date)) dates.set(h.date, { date: h.date, closed: !weekly[weekdayOf(h.date)].length, periods: weekly[weekdayOf(h.date)], remove: true });
+        nextManaged.delete(h.date);
+        continue;
+      }
+      dates.set(h.date, effectiveOpeningDate(h.date, weekly, [], workspace.holiday, true));
+      nextManaged.add(h.date);
+    }
+  }
+  const changedDays = [...dates.values()].filter(d => {
+    const before = effectiveHoursFor(ctx.profile, d.date);
+    return d.remove || !before.special || canonical({ closed: d.closed, periods: d.periods }) !== canonical({ closed: before.closed, periods: before.periods });
+  });
+  if (changedDays.length) {
+    const change = await proposeSpecial(c, ctx.store, ctx.profile, ctx.timeZone, 'calendar', changedDays, null, true);
+    if (change instanceof Response) return change;
+    changes.push(change);
+  }
+  const serviceIds = [...new Set([...workspace.draft.serviceIds, ...(workspace.draft.weekly ? workspace.services.filter(s => s.sameWeekdays).map(s => s.id) : [])])];
+  if (serviceIds.length) {
+    const types = new Set([...(ctx.profile.moreHoursTypes ?? []).map(t => t.id), ...(ctx.profile.moreHours ?? []).map(t => t.hoursTypeId)]);
+    if (ctx.profile.categoryNames?.length) {
+      const available = await getMoreHoursTypes({ fetch, accessToken: await accessTokenFor(c, ctx.connection) }, ctx.profile.categoryNames);
+      for (const t of available) types.add(t.id);
+    }
+    const more = new Map((ctx.profile.moreHours ?? []).map(h => [h.hoursTypeId, h]));
+    for (const id of serviceIds) {
+      if (id.startsWith('remove:')) { const type = id.slice(7); if (types.has(type)) more.delete(type); continue; }
+      const service = workspace.services.find(s => s.id === id);
+      if (!service) { if (types.has(id)) more.delete(id); continue; }
+      if (!service.googleTypeId) continue;
+      if (!types.has(service.googleTypeId)) return fail(c, 400, `${service.label || HOURS_SERVICE_LABELS[service.kind]}はこの店舗のGoogle営業時間に対応していません`, {}, ['services']);
+      const serviceWeekly = emptyWeekly();
+      for (const day of WEEKDAYS) {
+        if (!weekly[day].length || (!service.sameWeekdays && !service.weekdays.includes(day))) continue;
+        serviceWeekly[day] = service.periods;
+        const endMinute = (p: HoursPeriod) => { const end = Number(p.close.slice(0, 2)) * 60 + Number(p.close.slice(3)); const start = Number(p.open.slice(0, 2)) * 60 + Number(p.open.slice(3)); return end <= start ? end + 1440 : end; };
+        for (const p of service.periods) if (!weekly[day].some(storePeriod => p.open >= storePeriod.open && endMinute(p) <= endMinute(storePeriod))) return fail(c, 400, `${WEEKDAY_JA[day]}曜日の店舗の営業時間内に設定してください`, {}, ['periods']);
+      }
+      more.set(service.googleTypeId, { hoursTypeId: service.googleTypeId, weekly: serviceWeekly });
+    }
+    const after = [...more.values()].sort((a, b) => a.hoursTypeId.localeCompare(b.hoursTypeId));
+    const before = [...(ctx.profile.moreHours ?? [])].sort((a, b) => a.hoursTypeId.localeCompare(b.hoursTypeId));
+    if (canonical(before) !== canonical(after)) changes.push(await insertChange(c, ctx.store, { kind: 'profile', source: 'profile_edit', summary: 'サービス別の営業時間を変更', target: { field: 'moreHours' }, before, after, impact: 0, baseFingerprint: ctx.profile.fingerprint }));
+  }
+  return c.json({ success: true, changes: changes.map(publicChange), version: saved.version, holidayManagedDates: [...nextManaged].filter(d => d >= today && !workspace.draft.days.some(day => day.date === d)).sort() });
 });

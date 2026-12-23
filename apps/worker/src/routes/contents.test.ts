@@ -1,6 +1,7 @@
+import './contents-media-test-mocks.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 class MockCommonVarVersionConflictError extends Error {
   constructor(readonly currentVersion: number) {
@@ -33,6 +34,7 @@ class MockMediaUsageReferenceError extends Error {
 }
 
 const mocks = {
+  recordAuditEvent: vi.fn(async () => undefined),
   getStaffNameMap: vi.fn(async () => new Map()),
   getMedia: vi.fn(),
   countMedia: vi.fn(),
@@ -40,6 +42,7 @@ const mocks = {
   getFolderById: vi.fn(),
   updateMedia: vi.fn(),
   deleteMedia: vi.fn(),
+  getMediaVersionKeys: vi.fn(async () => []),
   archiveMedia: vi.fn(),
   restoreMedia: vi.fn(),
   getMediaUsages: vi.fn(),
@@ -96,9 +99,7 @@ const mocks = {
   createCommonVarSchedule: vi.fn(),
   deleteCommonVarSchedule: vi.fn(),
   COMMON_VAR_TYPES: ['text', 'url', 'image', 'number', 'long_text', 'date', 'datetime', 'boolean'],
-  // Route is tested through the production Hono handler. Keep this mock's public
-  // contract identical to the DB normalizer, including calendar round-trips:
-  // a shape-only regex would let 2/30 or 24:00 through this boundary test.
+  // 形だけの正規表現では2月30日や24時を通すため、DB と同じ暦日の往復検査を試験用の正規化にも含め、実 Hono 入口を通す。
   normalizeCommonVarValue: (type: string, value: string) => {
     if (type === 'long_text') return value.length <= 10_000 ? value : null;
     if (type === 'boolean') return value === 'true' || value === 'false' ? value : null;
@@ -145,13 +146,13 @@ vi.mock('@line-crm/db', async () => {
 const accessMocks = { canAccessAllLineAccounts: vi.fn(async () => true) };
 vi.mock('../services/account-access.js', () => accessMocks);
 const scanMocks = { scanSingleMediaUsage: vi.fn() };
-vi.mock('../services/media-usage-scan.js', () => scanMocks);
+vi.mock('../features/media/media-usage-scan.js', () => scanMocks);
 const signingMocks = { createR2PresignedPutUrl: vi.fn() };
 vi.mock('../services/r2-presigned-upload.js', () => signingMocks);
-// 検査の門番は別ファイル（file-scan-gate.test.ts）で本物を見る。
-// ここではDBが空モックのため、門番だけ差し替えて通す。
+// 門番はここでは空DB向けに差し替え、file-scan-gate.test.tsで実物を見る。
 const fileScanServiceMocks = {
   checkMediaGate: vi.fn(async () => ({ allowed: true })),
+  getFileScanBySubject: vi.fn(async () => ({ status: 'clean' })),
   getMediaGateInfo: vi.fn(async () => ({ lineAccountId: 'acc-1', sizeBytes: 100, width: 1, height: 1 })),
   runScanForStoredObject: vi.fn(async (_db: unknown, _store: unknown, scan: { id: string }) => scan),
 };
@@ -164,14 +165,13 @@ const { contents } = await import('./contents.js');
 // 実物のエラークラス（モックは actual を引き継ぐので本物の instanceof が効く）
 const { MediaVersionIncompatibleError } = await import('@line-crm/db');
 
-// R2 の put/delete は Promise を返す。undefined を返すモックにすると、
-// 実装の .catch() が落ちて本物と違う結果になる。
+// R2 の put/delete は実装の .catch に合わせて Promise を返す。
 const put = vi.fn().mockResolvedValue(undefined);
 const del = vi.fn().mockResolvedValue(undefined);
 const head = vi.fn();
 const get = vi.fn();
 const env = {
-  DB: {} as D1Database,
+  DB: { prepare: () => ({ bind: () => ({ first: async () => null, all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 1 } }) }) }), batch: async () => [] } as unknown as D1Database,
   IMAGES: { put, delete: del, head, get } as unknown as R2Bucket,
   WORKER_URL: 'https://api.example.com',
   CF_ACCOUNT_ID: 'cf-account',
@@ -195,11 +195,12 @@ function req(
   method: string,
   body?: unknown,
   role: 'owner' | 'admin' | 'staff' | null = 'owner',
+  ifMatch: string | null = '1',
 ) {
   return makeApp(role).fetch(
     new Request(`https://example.com${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(ifMatch && method === 'PATCH' && path.startsWith('/api/media/') ? { 'If-Match': ifMatch } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
     env as unknown as Env['Bindings'],
@@ -243,7 +244,7 @@ const UPLOAD_SESSION = {
   kind: 'image',
   expected_mime: 'image/png',
   expected_size: 8,
-  r2_key: 'media/account-1/a.png',
+  r2_key: 'media/account-1/final/a.png',
   status: 'pending',
   failure_code: null,
   etag: null,
@@ -368,6 +369,7 @@ beforeEach(() => {
     },
   });
   get.mockResolvedValue({
+    body: new Blob([PNG_640x480_PREFIX]).stream(),
     arrayBuffer: async () => PNG_640x480_PREFIX.buffer.slice(0),
   });
   accessMocks.canAccessAllLineAccounts.mockResolvedValue(true);
@@ -440,7 +442,7 @@ beforeEach(() => {
   mocks.getCommonVarVersions.mockResolvedValue([{
     id: 'cv-1-v3', common_var_id: 'cv-1', version_no: 3,
     name: '営業時間', value: '10-19', memo: '店舗共通の営業時間',
-    change_reason: '営業時間を更新', actor_id: 'u-1', actor_name: '川野 健太', created_at: '2026-08-16',
+    change_reason: '営業時間を更新', actor_id: 'u-1', actor_name: '見本 145', created_at: '2026-08-16',
   }]);
   mocks.getCommonVarReplacementCandidates.mockResolvedValue([{
     ...VAR, id: 'cv-2', name: '新営業時間', var_key: 'new_hours', value: '11-20', version: 1,
@@ -538,14 +540,14 @@ describe('メディアのアップロード', () => {
   });
 
   it('R35: 一覧は入れた人の表示名を添え、IDをそのまま出さない', async () => {
-    mocks.getStaffNameMap.mockResolvedValueOnce(new Map([['u-1', '川野 健太']]));
+    mocks.getStaffNameMap.mockResolvedValueOnce(new Map([['u-1', '見本 145']]));
     const res = await req('/api/media?accountId=account-1', 'GET');
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       data: { items: Array<{ uploadedBy: string; uploadedByName: string | null }> };
     };
     expect(body.data.items[0]?.uploadedBy).toBe('u-1');
-    expect(body.data.items[0]?.uploadedByName).toBe('川野 健太');
+    expect(body.data.items[0]?.uploadedByName).toBe('見本 145');
   });
 
   it('R35: 退職・削除済みで引けない入れた人は null で返し、画面が言葉にする', async () => {
@@ -642,19 +644,18 @@ describe('メディアの容量・直接アップロード・版', () => {
       accountId: 'account-1', etag: '"etag-1"',
     });
     expect(res.status).toBe(201);
-    expect(head).toHaveBeenCalledWith(UPLOAD_SESSION.r2_key);
-    // 画像はシグネチャだけでなく寸法を測るため、先頭を広めに読む
-    expect(get).toHaveBeenCalledWith(UPLOAD_SESSION.r2_key, {
-      range: { offset: 0, length: 256 * 1024 },
+    expect(head).toHaveBeenCalledWith('private/media-uploads/upload-1');
+    expect(get).toHaveBeenCalledWith('private/media-uploads/upload-1', {
+      range: { offset: 0, length: 256 * 1024 }, onlyIf: { etagMatches: 'etag-1' },
     });
     expect(mocks.verifyMediaUploadSession).toHaveBeenCalledWith(
       env.DB, 'upload-1', 'account-1', 'etag-1',
-      { width: 640, height: 480 }, true,
+      { width: 640, height: 480 }, true, expect.stringMatching(/^media\/account-1\/final\//),
     );
     expect(mocks.completeNewMediaUpload).toHaveBeenCalled();
   });
 
-  it('R2実体がセッションと違えば削除して409にする', async () => {
+  it('R2実体がセッションと違えば公開済みコピーを削除せず409にする', async () => {
     head.mockResolvedValueOnce({
       size: 9,
       etag: 'etag-1',
@@ -672,7 +673,7 @@ describe('メディアの容量・直接アップロード・版', () => {
     expect(mocks.failMediaUploadSession).toHaveBeenCalledWith(
       env.DB, 'upload-1', 'account-1', 'object_mismatch',
     );
-    expect(del).toHaveBeenCalledWith(UPLOAD_SESSION.r2_key);
+    expect(del).not.toHaveBeenCalled();
   });
 
   it('既存メディア用は確認済みで止め、版APIで不変の次版を作る', async () => {
@@ -923,7 +924,6 @@ describe('メディアの削除', () => {
       },
     });
   });
-
   it('R34: 表が無い読み口があっても503にせず、未確認として返す', async () => {
     scanMocks.scanSingleMediaUsage.mockResolvedValueOnce({ scanned: 1, matched: 0, pruned: 0, skippedTables: ['webinars'] });
     mocks.getMediaDeleteImpactSnapshot.mockResolvedValueOnce({ impact: DELETE_IMPACT, usages: [] });
@@ -938,7 +938,6 @@ describe('メディアの削除', () => {
       },
     });
   });
-
   it('走査が途中で使用先を更新しても、同じsnapshotのIDだけを一覧へ結合する', async () => {
     mocks.getMediaDeleteImpactSnapshot.mockResolvedValue({
       impact: {
@@ -958,7 +957,6 @@ describe('メディアの削除', () => {
     // 旧実装なら二度目の読込でこの別IDをindex結合してしまう。
     mocks.getMediaUsages.mockResolvedValue([{ media_id: 'md-1', ref_kind: 'broadcast', ref_id: 'newer-row' }]);
     mocks.getMediaUsageReferenceStates.mockResolvedValue([{ mode: 'pinned', versionNo: 1 }]);
-
     const res = await req('/api/media/md-1/delete-impact?accountId=account-1', 'GET');
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
@@ -966,7 +964,6 @@ describe('メディアの削除', () => {
     });
     expect(mocks.getMediaUsages).not.toHaveBeenCalled();
   });
-
   it('影響を取得できないときは0件を作らず503', async () => {
     scanMocks.scanSingleMediaUsage.mockRejectedValueOnce(new Error('D1 unavailable'));
     const res = await req('/api/media/md-1/delete-impact?accountId=account-1', 'GET');
@@ -1030,11 +1027,15 @@ describe('メディアの削除', () => {
     expect(mocks.deleteMedia).not.toHaveBeenCalled();
   });
 
-  it('DBの行を先に消す', async () => {
-    // 逆にすると「行はあるが実体が無い」状態になる。この順なら
-    // 孤児のファイルが残るだけで、画面には出てこない。
+  it('実体の削除後に、占有した操作としてDBの行を消す', async () => {
     await req('/api/media/md-1?accountId=account-1', 'DELETE');
-    expect(mocks.deleteMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1');
+    expect(mocks.deleteMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', expect.objectContaining({ lockId: 'file-scan-delete:media:md-1', r2Key: MEDIA.r2_key }));
+    expect(del.mock.invocationCallOrder[0]).toBeLessThan(mocks.deleteMedia.mock.invocationCallOrder[0]);
+  });
+  it('検査ファイルの削除と競合した素材は保管庫に触れない', async () => {
+    const batch = vi.spyOn(env.DB, 'batch').mockRejectedValueOnce(new Error('malformed JSON'));
+    const res = await req('/api/media/md-1?accountId=account-1', 'DELETE'); batch.mockRestore();
+    expect(res.status).toBe(409); expect(del).not.toHaveBeenCalled(); expect(mocks.deleteMedia).not.toHaveBeenCalled();
   });
 });
 
@@ -1082,7 +1083,7 @@ describe('#550 M6 メディアの名前・フォルダ変更の検証', () => {
   it('正しい名前とメディア用フォルダは通る', async () => {
     const res = await req('/api/media/md-1?accountId=account-1', 'PATCH', { filename: 'b.png', folderId: 'folder-1' });
     expect(res.status).toBe(200);
-    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', {
+    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', { expectedRevision: 1,
       filename: 'b.png',
       folderId: 'folder-1',
     });
@@ -1091,7 +1092,7 @@ describe('#550 M6 メディアの名前・フォルダ変更の検証', () => {
   it('フォルダを外す（未分類へ戻す）は通る', async () => {
     const res = await req('/api/media/md-1?accountId=account-1', 'PATCH', { folderId: null });
     expect(res.status).toBe(200);
-    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', { folderId: null });
+    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', { expectedRevision: 1, folderId: null });
   });
 });
 
@@ -1242,7 +1243,7 @@ describe('#637 指摘2 管理画面の表示は認証付きのcontent口だけ',
 });
 
 /*
- * IDEA-15 登録メディア。
+ *  登録メディア。
  * 既知の利用期限・同意情報を詳細へ出す記録口と、版ごとの実体を
  * 取り戻すダウンロード口。記録されていない値は推測で埋めない。
  */
@@ -1253,7 +1254,7 @@ describe('IDEA-15 メディアの利用期限・同意の記録', () => {
       usageConsentNote: '出演者の同意書を確認済み',
     });
     expect(res.status).toBe(200);
-    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', {
+    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', { expectedRevision: 1,
       usageExpiresAt: '2027-03-31',
       usageConsentNote: '出演者の同意書を確認済み',
     });
@@ -1268,7 +1269,7 @@ describe('IDEA-15 メディアの利用期限・同意の記録', () => {
       usageConsentNote: '',
     });
     expect(res.status).toBe(200);
-    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', {
+    expect(mocks.updateMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', { expectedRevision: 1,
       usageExpiresAt: null,
       usageConsentNote: null,
     });
@@ -1469,13 +1470,8 @@ describe('メディア使用先の一括差し替え', () => {
         expectedRevision: revision,
       });
       expect(response.status).toBe(200);
-      const audited = logSpy.mock.calls
-        .map((call) => String(call[0]))
-        .filter((line) => line.includes('"tag":"audit"'))
-        .map((line) => JSON.parse(line) as { action: string; targetId: string });
-      expect(audited).toEqual(expect.arrayContaining([
-        expect.objectContaining({ action: 'media.replace_usages', targetId: 'md-1' }),
-      ]));
+      expect(mocks.recordAuditEvent).toHaveBeenCalledWith(env.DB, expect.objectContaining({ action: 'media.replace_usages', targetId: 'md-1' }));
+      expect(logSpy.mock.calls.flat().join(' ')).not.toContain('md-1');
     } finally {
       logSpy.mockRestore();
     }
@@ -1694,7 +1690,7 @@ describe('共通情報', () => {
         usageCount: 1, usageByKind: { template: 1 },
         usages: [{ name: '予約案内', currentPreview: '営業時間は10-19です' }],
         usagePage: { total: 1, shown: 1, hasMore: false, unavailableCount: 0 },
-        history: [{ version: 3, changeReason: '営業時間を更新', actorName: '川野 健太' }],
+        history: [{ version: 3, changeReason: '営業時間を更新', actorName: '見本 145' }],
       },
     });
   });
@@ -1765,13 +1761,13 @@ describe('共通情報', () => {
   });
 
   it('値だけの変更は確認値つきで通る', async () => {
-    // N-185: 保存には影響確認の確認値が要る。確認口で発行した値を添える。
+    // 保存には影響確認の確認値が要る。確認口で発行した値を添える。
     const preview = await req('/api/common-vars/cv-1/impact-preview?accountId=account-1', 'POST', {
       accountId: 'account-1', nextValue: '11-20',
     });
     expect(preview.status).toBe(200);
     const { impactProof } = (await preview.json() as { data: { impactProof: string } }).data;
-    const res = await req('/api/common-vars/cv-1?accountId=account-1', 'PATCH', { value: '11-20', impactProof, changeReason: '理由' });
+    const res = await req('/api/common-vars/cv-1?accountId=account-1', 'PATCH', { expectedVersion: 3, value: '11-20', impactProof, changeReason: '理由' });
     expect(res.status).toBe(200);
   });
 
@@ -1885,8 +1881,7 @@ describe('共通情報', () => {
       error: '画像には https:// からはじまるURLを入力してください',
     });
 
-    // PATCH uses the persisted type, so an invalid calendar value must not get as
-    // far as the impact scan or update even if the client forged a proof.
+    // 保存済みの型で検証し、偽造した確認票があっても不正な暦日を影響確認や更新まで進めない。
     mocks.getCommonVarById.mockResolvedValueOnce({ ...VAR, type: 'date' });
     const invalidPatch = await req('/api/common-vars/cv-1?accountId=account-1', 'PATCH', {
       value: '2026-02-30', impactProof: 'forged', expectedVersion: 3,
@@ -1927,8 +1922,7 @@ describe('共通情報', () => {
     expect(urlBadSchedule.status).toBe(400);
     expect(mocks.createCommonVarSchedule).not.toHaveBeenCalled();
 
-    // Account access and stale versions are rejected before a write. This remains
-    // true for a newly added type, not only for the legacy text fixture.
+    // 項目の種類によらず、書込前にアカウント権限と古い版を拒むことを確かめる。
     accessMocks.canAccessAllLineAccounts.mockResolvedValueOnce(false);
     const otherAccount = await req('/api/common-vars/cv-1?accountId=other-account', 'PATCH', {
       value: 'true', impactProof: 'forged', expectedVersion: 3,
@@ -1940,8 +1934,7 @@ describe('共通情報', () => {
     });
     expect(stale.status).toBe(409);
 
-    // The version can change after preview. The production PATCH route must turn
-    // the DB's optimistic-lock error into a conflict rather than overwriting it.
+    // プレビュー後の版更新は DB の楽観ロックを競合応答へ変換し、上書きしない。
     mocks.getCommonVarById
       .mockResolvedValueOnce({ ...VAR, type: 'boolean', value: 'false' })
       .mockResolvedValueOnce({ ...VAR, type: 'boolean', value: 'false' });
@@ -1957,17 +1950,15 @@ describe('共通情報', () => {
     expect(await conflict.json()).toMatchObject({ code: 'common_var_version_conflict', currentVersion: 4 });
   });
 
-  it('#544 N5 版番号なしの上書きは許す(衝突検出は版番号つきのみ)', async () => {
-    // N-185: 確認値は必須だが、版番号の添付は任意のまま。
+  it('版番号なしの上書きを断る', async () => {
+    // 影響の確認値があっても、読み込んだ版を欠く保存は通さない。
     const preview = await req('/api/common-vars/cv-1/impact-preview?accountId=account-1', 'POST', {
       accountId: 'account-1', nextValue: '11-20',
     });
     const { impactProof } = (await preview.json() as { data: { impactProof: string } }).data;
     const res = await req('/api/common-vars/cv-1?accountId=account-1', 'PATCH', { value: '11-20', impactProof, changeReason: '理由' });
-    expect(res.status).toBe(200);
-    expect(mocks.updateCommonVar).toHaveBeenCalledWith(env.DB, 'cv-1', 'account-1', expect.objectContaining({
-      expectedVersion: undefined,
-    }));
+    expect(res.status).toBe(400);
+    expect(mocks.updateCommonVar).not.toHaveBeenCalled();
   });
 
   it('#544 N6 存在しない・別種別のフォルダは登録も更新も止める', async () => {
@@ -1976,7 +1967,7 @@ describe('共通情報', () => {
       accountId: 'account-1', name: 'x', varKey: 'ok_key', folderId: 'other-folder',
     })).status).toBe(400);
     mocks.updateCommonVar.mockRejectedValueOnce(new MockCommonVarFolderError());
-    // N-185: フォルダ検査まで進めるため確認値を添える。
+    // フォルダ検査まで進めるため確認値を添える。
     const preview = await req('/api/common-vars/cv-1/impact-preview?accountId=account-1', 'POST', {
       accountId: 'account-1', nextValue: '10-19',
     });
@@ -2154,13 +2145,13 @@ describe('共通情報', () => {
   });
 
   it.each([
-    ['accountId不足', { nextValue: '11-20' }, 'accountId is required'],
+    ['accountId不足', { nextValue: '11-20' }, 'LINE公式アカウントを選んでください。'],
     ['nextValue不足', { accountId: 'account-1' }, '変更後の値を入力してください'],
   ])('%sは400で返し、使用先を走査しない', async (_case, body, error) => {
     const res = await req('/api/common-vars/cv-1/impact-preview', 'POST', body);
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ success: false, error });
+    expect(await res.json()).toMatchObject({ success: false, error , fields: expect.any(Object) });
     expect(mocks.getCommonVarUsageImpact).not.toHaveBeenCalled();
   });
 
@@ -2250,7 +2241,7 @@ describe('共通情報', () => {
   });
 
   /*
-    IDEA-14: 送信開始時の値で固定済みの配信は、保存してもその配信の
+    送信開始時の値で固定済みの配信は、保存してもその配信の
     文は変わらない。「変わる場所」に入れると説明と処理がずれるので、
     状態名・changesOnSave・件数のすべてで分ける。
   */
@@ -2633,4 +2624,20 @@ describe('公開配信の安全ヘッダ', () => {
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Content-Disposition')).toContain('attachment');
   });
+});
+
+
+it('メディアは版の指定なし・古い版で保存しない', async () => {
+  const missing = await req('/api/media/md-1?accountId=account-1', 'PATCH', { filename: 'b.png' }, 'owner', null);
+  expect(missing.status).toBe(400);
+  const stale = await req('/api/media/md-1?accountId=account-1', 'PATCH', { filename: 'b.png' }, 'owner', '999');
+  expect(stale.status).toBe(409);
+  expect(mocks.updateMedia).not.toHaveBeenCalled();
+});
+it('保管庫の削除に失敗したら記録を消さず再試行できる', async () => {
+  vi.mocked(env.IMAGES.delete).mockRejectedValueOnce(new Error('R2 unavailable'));
+  const response = await req('/api/media/md-1?accountId=account-1', 'DELETE');
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: 'MEDIA_STORAGE_DELETE_FAILED' });
+  expect(mocks.deleteMedia).not.toHaveBeenCalled();
 });

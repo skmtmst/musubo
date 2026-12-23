@@ -1,0 +1,807 @@
+'use client'
+
+import { useRegularClosedDay } from './use-regular-closed-day'
+import { withHonorific } from '@line-crm/shared'
+import { knownValue } from '@/lib/known-value'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { usePermissionAccess } from '@/lib/use-feature-access'
+
+/*
+ * ★V8 予約台帳（板 `l9NlC0` 今日・`xzCK6` 今日 1152・`Z3FoM` 一覧・ 電話の予約を入れる）。
+ *
+ * 板の頭に店舗・見方（今日／今週／今月／一覧）・枠を押さえる・電話の予約を入れる。
+ * 今日は時間×卓、今週・今月・一覧は予約タイムラインの表。電話の予約は作る型の画面に切り替わる。
+ * 口・絞り込み・送る形は今の画面（app/restaurant-test/v8/reservations.tsx）と同じ。動きは BEHAVIOR.md。
+ */
+import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
+import { ApiError } from '@/lib/api'
+import Button from '@/components/shared/button'
+import { copyText } from '@/components/shared/copy-text-button'
+import ListState from '@/components/shared/list-state'
+import { useListUrlValue } from '@/components/shared/list-url-state'
+import Notice from '@/components/shared/notice'
+import { notifySaved, notifyToast } from '@/components/shared/toast'
+import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
+import { RowActions } from '@/components/shared/row-actions'
+import { useNewBookingLockReason } from '@/components/shared/style-gate'
+import TextLink from '@/components/shared/text-link'
+import { useAccount } from '@/contexts/account-context'
+import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type RestaurantReservation } from '@/lib/restaurant-test-api'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { Lock, Plus } from 'lucide-react'
+import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
+import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
+import { QuietError, RestaurantShell, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
+import { KIND_LABEL, dayTitle, scopeText } from '@/v8/restaurant/closures/public/format/index'
+import { ReservationCreateDialog, type ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
+import { CancelReservationDialog,EditReservationDialog,InboundTrialDialog,StopTableDialog,type ReservationPatch } from './dialogs'
+import { dayRange,monthRange,sameDay,toYmd,weekRange,type LedgerView } from './format'
+import ListView,{ PAGE_SIZE } from './list'
+import ReservationListDetailDrawer from './list-detail-drawer'
+import PhoneReservation from './phone'
+import styles from './reservations.module.css'
+import TodayView,{ type PhonePreset } from './today'
+import { seatWaitlistHref } from '@/v8/restaurant/seat-waitlist/public/links/index'
+import { isReservationInputError } from './edit-save-result'
+
+/** 一覧の見出しに出す期間の名前。 */
+const PERIOD_LABEL: Record<string, string> = { today: '今日の予約', past: '過去の予約', upcoming: '今後の予約' }
+
+/* 頭の右：見方の切り替え（数はその月を取り直して今日・今週・今月で数える。遅い応答は捨てる）と主ボタン。 */
+export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCreate, onHold }: {
+  storePicker: ReactNode
+  day: Date
+  storeId: string
+  busy: boolean
+  /** 予約を変える権限が無い人は false。変える操作は理由つきの押せない形で残す。 */
+  canWrite: boolean
+  onCreate: (preset: ReservationCreatePreset) => void
+  onHold: (preset: PhonePreset) => void
+}) {
+  const {selectedAccountId}=useAccount()
+  const role = useStaffRole()
+  const [copyBusy, setCopyBusy] = useState(false)
+  const copyScope = useRef('')
+  copyScope.current = JSON.stringify([selectedAccountId, storeId, role, canWrite])
+  useEffect(() => {
+    copyScope.current = JSON.stringify([selectedAccountId, storeId, role, canWrite])
+    setCopyBusy(false)
+    return () => { copyScope.current = '' }
+  }, [selectedAccountId, storeId, role, canWrite])
+  const copyBookingLink = async () => {
+    if (!selectedAccountId || !storeId || copyBusy) return
+    const scope = copyScope.current
+    setCopyBusy(true)
+    try {
+      const response = await restaurantTestApi.reservationLink(selectedAccountId, storeId)
+      if (scope !== copyScope.current) return
+      await copyText(response.data.url)
+      if (scope === copyScope.current) notifySaved('LINE予約のリンクをコピーしました。')
+    } catch {
+      if (scope === copyScope.current) notifyToast('リンクをコピーできませんでした。店舗のLINE設定を確認して、もう一度お試しください。', { tone: 'error' })
+    } finally {
+      if (scope === copyScope.current) setCopyBusy(false)
+    }
+  }
+  /* 前に飲食店だった店として開いた時は、新しい予約の入口を灰色＋理由にする（スタイルの門が渡す）。 */
+  const newLock = useNewBookingLockReason()
+  const permissionLock = usePermissionLockReason(canWrite)
+  const createLock = permissionLock ?? newLock ?? undefined
+  return (
+    <div className={styles.headControls}>
+      {storePicker}
+
+      {/* 頭の右は「…」と主ボタン「＋ 予約を入れる」に統一する。枠を押さえる操作は「…」へまとめる。 */}
+      <span className={styles.headButtons}>
+          <RowActions
+            subjectName="予約台帳"
+            menuItems={[
+              ...(canManageRole(role) ? [{
+                id: 'booking-link',
+                label: 'LINE予約のリンクをコピー',
+                disabled: busy || copyBusy || !storeId,
+                lockedReason: newLock ?? undefined,
+                onSelect: () => { if (!newLock) void copyBookingLink() },
+              }] : []),
+              {
+                id: 'hold',
+                label: '枠を押さえる',
+                icon: <Lock size={16} aria-hidden="true" />,
+                disabled: busy || !storeId || !canWrite,
+                lockedReason: createLock,
+                onSelect: () => { if (canWrite && !createLock) onHold({ date: day, hold: true }) },
+              },
+              {
+                id: 'waitlist',
+                label: 'キャンセル待ちを見る',
+                disabled: busy || !storeId,
+                href: seatWaitlistHref(storeId),
+              },
+            ]}
+          />
+          <Button presentation="restaurant" variant="primary" disabled={busy || !canWrite} lockedReason={createLock} onClick={() => { if (canWrite && !createLock) onCreate({ date: toYmd(day) }) }}><Plus size={16} aria-hidden="true" />予約を入れる</Button>
+        </span>
+    </div>
+  )
+}
+
+/** 店舗を移った後の応答は捨て、現在の入力エラーは呼び出し元の欄へ返す。 */
+async function runCurrentPhoneAction<T>(current: () => boolean, action: () => Promise<T>): Promise<T> {
+  try {
+    const result = await action()
+    if (!current()) throw new QuietError()
+    return result
+  } catch (error) {
+    if (!current()) throw new QuietError()
+    throw error
+  }
+}
+
+function LedgerBody({ ctx, view, day, period, status, search, page, source, phone, createPreset, onDay, onPeriod, onStatus, onSearch, onPage, onSource, onPhone, onCreate, onView, pageSize, onPageSize, todayAxis='resource' }: {
+  todayAxis?: 'resource' | 'floor'
+  pageSize: number
+  onPageSize: (size: number) => void
+  onView:(view:LedgerView, initialAxis?:'floor')=>void
+  ctx: RestaurantV8Context
+  view: LedgerView
+  day: Date
+  period: string
+  status: string
+  search: string
+  page: number
+  source: string
+  phone: PhonePreset | null
+  createPreset: ReservationCreatePreset | null
+  onDay: (day: Date) => void
+  onPeriod: (value: string) => void
+  onStatus: (value: string) => void
+  onSearch: (value: string) => void
+  onPage: (page: number) => void
+  onSource: (value: string) => void
+  onPhone: (preset: PhonePreset | null) => void
+  onCreate: (preset: ReservationCreatePreset | null) => void
+}) {
+  const { data, store, busy, mutate, reload, patchReservation } = ctx
+  const { selectedAccountId, accounts = [] } = useAccount()
+  const role = useStaffRole()
+  /* 予約の口は owner・admin・staff に開いている（閲覧のみは 403）。受信データの試し（媒体の受信口）は owner・admin だけ。 */
+  const canWrite = canEditRestaurantReservations(role)
+  const canImport = canManageRole(role)
+  /* 前に飲食店だった店として開いた時は、新しい予約を作る・取り込む送信を処理の側でも止める（入口は灰色＋理由）。 */
+  const newLock = useNewBookingLockReason()
+  const accountId = selectedAccountId || ''
+  const accountStyle = useAccountStyle(selectedAccountId)
+  const canUseAlternateBooking = usePermissionAccess('/booking/bookings')
+  const storeId = store?.id || ''
+  const tables = useMemo(() => data.tables.filter((t) => !store || t.store_id === store.id), [data.tables, store])
+  const menuItems = useMemo(() => data.menuItems.filter((m) => !store || m.store_id === store.id), [data.menuItems, store])
+  const [dayError, setDayError] = useState<unknown>(null)
+  const [dayRetry, setDayRetry] = useState(0)
+  const [monthRevision, setMonthRevision] = useState(0)
+  const [todayRows, setTodayRows] = useState<RestaurantReservation[] | null>(null)
+  /* その日（今日の見方は選んだ日・ほかの見方は今日）の臨時休業・貸切。日の読み出しの口に入っている。 */
+  const [dayClosures, setDayClosures] = useState<{ day: string; closures: RestaurantClosure[] } | null>(null)
+  const [editTarget, setEditTarget] = useState<{ id: string; accountId: string; storeId: string; sequence: number } | null>(null)
+  const editSequence = useRef(0)
+  const editContext = useRef({ target: editTarget, accountId, storeId })
+  editContext.current = { target: editTarget, accountId, storeId }
+  const setOpenId = useCallback((id: string) => {
+    const target = id ? { id, accountId, storeId, sequence: ++editSequence.current } : null
+    editContext.current = { target, accountId, storeId }
+    setEditTarget(target)
+  }, [accountId, storeId])
+  const openId = editTarget?.accountId === accountId && editTarget.storeId === storeId ? editTarget.id : ''
+  useEffect(() => {
+    if (editTarget && (editTarget.accountId !== accountId || editTarget.storeId !== storeId)) setOpenId('')
+  }, [accountId, storeId, editTarget, setOpenId])
+  const [detailId, setDetailId] = useState('')
+  useEffect(()=>{const id=new URLSearchParams(window.location.search).get('id');if(id)setDetailId(id)},[])
+  const cancelScope = useRef({ accountId, storeId, generation: 0 })
+  if (cancelScope.current.accountId !== accountId || cancelScope.current.storeId !== storeId) {
+    cancelScope.current = { accountId, storeId, generation: cancelScope.current.generation + 1 }
+  }
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; accountId: string; storeId: string; generation: number } | null>(null)
+  const cancelGeneration = cancelScope.current.generation
+  const setCancelId = (id: string) => {
+    if (cancelGeneration !== cancelScope.current.generation) return
+    setCancelTarget(id ? { id, ...cancelScope.current } : null)
+  }
+  const cancelId = cancelTarget?.generation === cancelScope.current.generation ? cancelTarget.id : ''
+  const [showImport, setShowImport] = useState(false)
+  const [stopTarget, setStopTarget] = useState<{ id: string; accountId: string; storeId: string; generation: number } | null>(null)
+  const setStopTableId = (id: string) => {
+    if (cancelGeneration !== cancelScope.current.generation) return
+    setStopTarget(id ? { id, ...cancelScope.current } : null)
+  }
+  const stopTableId = stopTarget?.generation === cancelScope.current.generation ? stopTarget.id : ''
+  const [lineWarning, setLineWarning] = useState('')
+  const snapshotReady = Boolean(!ctx.tableDefinition || (ctx.tableDefinition.accountId === accountId && ctx.tableDefinition.snapshot === data))
+
+  /* 同じ日・同じ店の読み直し（保存のあとなど）では表を空にしない。空にすると、来店・退店のたびに表が一度消えて遅く見えた。 */
+  const dayKey = JSON.stringify([view, storeId, accountId, toYmd(day)])
+  const shownDayKey = useRef(dayKey)
+  useEffect(() => {
+    let current = true
+    if (shownDayKey.current !== dayKey) {
+      shownDayKey.current = dayKey
+      setTodayRows(null)
+      setDayError(null)
+      setDayClosures(null)
+    }
+    if (view !== 'today' || !storeId || !accountId) return
+    const load = () => restaurantTestApi.reservationsDay(accountId, storeId, toYmd(day))
+      .then((res) => {
+        if (!current) return
+        if (!Array.isArray(res.data?.reservations)) throw new Error('読み込めませんでした')
+        setDayError(null)
+        setTodayRows(res.data.reservations)
+        setDayClosures({ day: toYmd(day), closures: Array.isArray(res.data?.closures) ? res.data.closures : [] })
+      })
+      .catch((error) => { if (current) setDayError(error) })
+    void load()
+    const timer = setInterval(() => { void load() }, 30_000)
+    return () => { current = false; clearInterval(timer) }
+  }, [view, storeId, accountId, day, data.reservations, dayRetry])
+
+  const regularClosed = useRegularClosedDay(accountId, storeId, day, view === 'today')
+
+  /* 今週・今月・一覧では、今日が休業・貸切かを見る（帯だけ。表はそのまま）。 */
+  useEffect(() => {
+    let current = true
+    if (view === 'today' || !storeId || !accountId) return
+    const today = toYmd(new Date())
+    void restaurantTestApi.reservationsDay(accountId, storeId, today)
+      .then((res) => { if (current) setDayClosures({ day: today, closures: Array.isArray(res.data?.closures) ? res.data.closures : [] }) })
+      .catch(() => { if (current) setDayClosures(null) })
+    return () => { current = false }
+  }, [view, storeId, accountId])
+
+  const rows = useMemo(() => {
+    const scoped = store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations
+    if (view === 'today') return todayRows ?? []
+    if (view === 'week') {
+      const w = weekRange(day)
+      return scoped.filter((r) => r.starts_at >= w.from && r.starts_at < w.to)
+    }
+    return scoped
+  }, [data.reservations, store, view, day, todayRows])
+
+  /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形）。 */
+  const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean, background = false) => {
+    const ok = await mutate(action, success, { onCommitted, rethrow, refreshInBackground: background })
+    if (ok) setMonthRevision(revision => revision + 1)
+    /* 失敗時は取り直す（競合 409 の古い表示で残さない）。 */
+    if (!ok) void reload()
+    return ok
+  }, [mutate, reload])
+
+  const restoreReservation=(id:string)=>{
+    const target=rows.find(r=>r.id===id)??data.reservations.find(r=>r.id===id);
+    return restaurantTestApi.updateReservation(accountId,id,{status:'confirmed',expectedVersion:target?.customer_version??1});
+  }
+  const dayOpened = rows.find((r) => r.id === openId)
+  const snapshotOpened = data.reservations.find((r) => r.id === openId)
+  const currentOpened = dayOpened && snapshotOpened
+    ? (dayOpened.customer_version ?? 1) >= (snapshotOpened.customer_version ?? 1) ? dayOpened : snapshotOpened
+    : dayOpened ?? snapshotOpened ?? null
+  const lastOpened = useRef<{ sequence: number; reservation: RestaurantReservation; seenInDay: boolean } | null>(null)
+  if (currentOpened && editTarget && openId) {
+    const seenInDay = (lastOpened.current?.sequence === editTarget.sequence && lastOpened.current.seenInDay) || (view === 'today' && !!todayRows?.some((r) => r.id === openId))
+    lastOpened.current = { sequence: editTarget.sequence, reservation: currentOpened, seenInDay }
+  }
+  const previousOpened = openId && editTarget && lastOpened.current?.sequence === editTarget.sequence ? lastOpened.current : null
+  const opened = currentOpened ?? previousOpened?.reservation ?? null
+  const missing = !!previousOpened && (view === 'today'
+    ? todayRows !== null && previousOpened.seenInDay && !todayRows.some((r) => r.id === openId)
+    : !currentOpened)
+  const detailed = rows.find((r) => r.id === detailId) ?? data.reservations.find((r) => r.id === detailId) ?? null
+  const cancelling = rows.find((r) => r.id === cancelId) ?? data.reservations.find((r) => r.id === cancelId) ?? null
+  const detailReservation = detailed
+  const attendanceKey = JSON.stringify([accountId, storeId, view, detailId, detailReservation?.id, page, period, status, search, source, canWrite, !!phone])
+  const attendanceScope = useRef({ key: attendanceKey })
+  if (attendanceScope.current.key !== attendanceKey) attendanceScope.current = { key: attendanceKey }
+  const locationKey = JSON.stringify([accountId, storeId, view, page, period, status, search, source, canWrite, !!phone])
+  const closedDetailId = ''
+  const attendanceLocation = useRef({ key: locationKey, detailId, token: {} })
+  if (attendanceLocation.current.key !== locationKey || attendanceLocation.current.detailId !== detailId) {
+    const previous = attendanceLocation.current
+    const onlyClosed = previous.key === locationKey && detailId === closedDetailId && previous.detailId !== closedDetailId
+    attendanceLocation.current = { key: locationKey, detailId, token: onlyClosed ? previous.token : {} }
+  }
+  const scope = attendanceScope.current
+  const [rowCheckout, setRowCheckout] = useState<{ row: RestaurantReservation; scope: object } | null>(null)
+  const rowCheckoutRow = rowCheckout ? rows.find(row => row.id === rowCheckout.row.id) : null
+  const rowCheckoutCurrent = rowCheckout?.scope === scope && canWrite && rowCheckoutRow && (rowCheckoutRow.customer_version ?? 1) === (rowCheckout.row.customer_version ?? 1) ? rowCheckout.row : null
+  const attendanceActive = useRef(true)
+  const attendanceWorking = useRef(false)
+  useEffect(() => { attendanceActive.current = true; return () => { attendanceActive.current = false } }, [])
+  /* 来店・退店の答え（新しい状態と版）を、読み直しを待たずに表と詳細へ反映する。 */
+  const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount?: number }) => {
+    const saved = result.data
+    if (!saved || typeof saved.customer_version !== 'number') return false
+    const patch: Partial<RestaurantReservation> = {
+      status: saved.status,
+      customer_version: saved.customer_version,
+      departed_at: saved.departed_at ?? null,
+      arrived_at: saved.arrived_at ?? null,
+      ...(checkout ? { checkout_amount: checkout.checkoutAmount ?? null } : {}),
+    }
+    setTodayRows((rows) => rows?.map((row) => (row.id === id ? { ...row, ...patch } : row)) ?? rows)
+    patchReservation?.(id, patch)
+    return true
+  }
+  const attendance = async (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount?:number;requestId:string}) => {
+    const current = () => attendanceActive.current && attendanceScope.current === scope
+    const location = attendanceLocation.current
+    const closed = () => attendanceActive.current && attendanceLocation.current.token === location.token && attendanceLocation.current.key === locationKey && attendanceLocation.current.detailId === closedDetailId
+    const row = rows.find(r => r.id === id) ?? data.reservations.find(r => r.id === id)
+    if (!canWrite || busy || attendanceWorking.current || !current() || detailReservation?.id !== id || !row) return
+    attendanceWorking.current = true
+    let failure: { error: unknown } | undefined
+    let savedButUnread = false
+    let stampNotice: string | null = null
+    let applied = false
+    const success = action === 'visited' ? '来店にしました。' : action === 'depart' ? '退店にしました。卓が空きました。' : action === 'no_show' ? '無断にしました。' : '来店・退店の記録を訂正しました。'
+    try {
+      const ok = await mutate(async () => {
+        try {
+          if (!current()) throw new QuietError()
+          const result = await restaurantTestApi.attendance(accountId, id, { action, expectedVersion: row.customer_version ?? 1, requestId: checkout?.requestId??crypto.randomUUID(), ...(checkout?{checkoutAmount:checkout.checkoutAmount}:{}) })
+          if (!current() && !closed()) throw new QuietError()
+          if (action === 'visited') stampNotice = result.data.stamp.status === 'recorded' ? `来店スタンプ ${result.data.stamp.count} 個を確認しました。` : 'スタンプは会計待ち・停止中・未連携の場合には増えません。'
+          applied = applyAttendance(id, result, checkout)
+          return result
+        } catch (error) {
+          if ((current() || closed()) && !(error instanceof QuietError)) failure = { error }
+          throw new QuietError()
+        }
+      }, success, { onRefreshFailure: () => { if (current() || closed()) savedButUnread = true }, suppressSuccessToast: true, refreshInBackground: () => applied })
+      if (!ok && current()) void reload()
+      if (!ok && closed() && failure) notifyToast(isSaveConflict(failure.error) ? 'ほかの操作で予約が変わりました。読み直してから、もう一度選んでください。' : describeApiFailure(failure.error, '来店・退店の記録'), { tone: 'error' })
+      if (ok && closed()) notifyToast([success, stampNotice, savedButUnread ? '最新の予約を読み込めませんでした。読み直してください。' : null].filter(Boolean).join(' '), savedButUnread ? { tone: 'error' } : undefined)
+      return current() ? (failure ?? (ok ? { savedButUnread, stampNotice: [success, stampNotice].filter(Boolean).join(' ') } : undefined)) : undefined
+    } finally { attendanceWorking.current = false }
+  }
+  const rowAttendance = async (id: string, action: 'visited' | 'depart', checkout?: { checkoutAmount?: number; requestId: string }) => {
+    const row = rows.find((r) => r.id === id) ?? data.reservations.find((r) => r.id === id)
+    if (!canWrite || busy || attendanceWorking.current || !row || attendanceScope.current !== scope) return
+    if (action === 'depart' && !checkout) { setRowCheckout({ row, scope }); return }
+    attendanceWorking.current = true
+    let failure: { error: unknown } | undefined
+    let savedButUnread = false
+    let stampNotice: string | null = null
+    let applied = false
+    const success = action === 'visited' ? '来店にしました。' : '退店にしました。卓が空きました。'
+    try {
+      const ok = await mutate(async () => {
+        try {
+          const result = await restaurantTestApi.attendance(accountId, id, {
+            action,
+            expectedVersion: row.customer_version ?? 1,
+            requestId: checkout?.requestId ?? crypto.randomUUID(),
+            ...(checkout ? { checkoutAmount: checkout.checkoutAmount } : {}),
+          })
+          if (action === 'visited') {
+            stampNotice = result.data.stamp.status === 'recorded'
+              ? `来店スタンプ ${result.data.stamp.count} 個を確認しました。`
+              : 'スタンプは会計待ち・停止中・未連携の場合には増えません。'
+          }
+          applied = applyAttendance(id, result, checkout)
+          return result
+        } catch (error) {
+          if (!(error instanceof QuietError)) failure = { error }
+          throw new QuietError()
+        }
+      }, success, { onRefreshFailure: () => { savedButUnread = true }, suppressSuccessToast: true, refreshInBackground: () => applied })
+      if (!ok) {
+        void reload()
+        if (failure) {
+          notifyToast(
+            isSaveConflict(failure.error)
+              ? 'ほかの操作で予約が変わりました。読み直してから、もう一度選んでください。'
+              : describeApiFailure(failure.error, '来店・退店の記録'),
+            { tone: 'error' },
+          )
+        }
+      } else {
+        notifyToast(
+          [success, stampNotice, savedButUnread ? '最新の予約を読み込めませんでした。読み直してください。' : null].filter(Boolean).join(' '),
+          savedButUnread ? { tone: 'error' } : undefined,
+        )
+      }
+      return failure ?? (ok ? { savedButUnread } : { error: new ApiError(409, '最新の予約を読み直してください。') })
+    } finally {
+      attendanceWorking.current = false
+    }
+  }
+
+  const stopDialogReservations = useMemo(() => {
+    const byId = new Map<string, RestaurantReservation>()
+    for (const item of store ? data.reservations.filter(r => r.store_id === store.id) : data.reservations) byId.set(item.id, item)
+    for (const item of todayRows ?? []) {
+      const prev = byId.get(item.id)
+      if (!prev || (item.confirmation_revision ?? 0) >= (prev.confirmation_revision ?? 0)) byId.set(item.id, item)
+    }
+    return [...byId.values()]
+  }, [data.reservations, store, todayRows])
+
+  const phoneContext = useRef({ accountId, storeId, preset: phone })
+  if (phoneContext.current.accountId !== accountId || phoneContext.current.storeId !== storeId || phoneContext.current.preset !== phone) {
+    phoneContext.current = { accountId, storeId, preset: phone }
+  }
+  const phoneTarget = phoneContext.current
+  const phoneCurrent = () => attendanceActive.current && phoneContext.current === phoneTarget
+  const savePhone = async (body: Record<string, unknown>) => {
+    if (newLock || !phoneCurrent()) return false
+    const ok = await mutate(async () => {
+      const result = await runCurrentPhoneAction(phoneCurrent, async () => body.kind === 'hold'
+        ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), allergies: body.allergies as import('@line-crm/shared').RestaurantReservationAllergy[] | undefined, note: String(body.note || '電話のお客さま用') })
+        : restaurantTestApi.createReservation(accountId, body))
+      if (body.kind !== 'hold' && body.notifyLine && 'lineNotice' in result.data && !result.data.lineNotice.sent) setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
+      return result
+    }, body.kind === 'hold' ? '枠を押さえました。期限になると解除します。' : '台帳に入れました。', {
+      onCommitted: () => { if (!phoneCurrent()) return false; onPhone(null); return true },
+      rethrow: error => phoneCurrent() && isReservationInputError(error),
+    })
+    if (ok) setMonthRevision(revision => revision + 1)
+    if (!ok && phoneCurrent()) void reload()
+    return ok
+  }
+
+  if (phone) {
+    return (
+      <PhoneReservation allergyAccountId={store?.line_account_id ?? null} accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} staffRole={role} canUseAlternateBooking={canUseAlternateBooking}
+        tableDefinition={ctx.tableDefinition}
+        storeId={storeId}
+        storeName={store?.name || ''}
+        tables={tables}
+        menuItems={menuItems}
+        busy={busy}
+        preset={phone}
+        onBack={() => onPhone(null)}
+        onSave={savePhone}
+      />
+    )
+  }
+
+  const total = view === 'list' ? data.reservationTotal : rows.length
+
+  return (
+    <>
+      {lineWarning ? <Notice tone="warn" role="alert" message={lineWarning} /> : null}
+      {dayClosures && dayClosures.closures.length > 0 ? (
+        <Notice tone="warn" role="status" data-closure-day={dayClosures.day} action={<>
+          <TextLink href="/restaurant-test/inventory?tab=closures">休業日・貸切へ</TextLink>
+        </>}>
+          <p className={styles.closureText}>
+            {`${dayTitle(dayClosures.day)}は${dayClosures.closures.map((c) => `${knownValue(KIND_LABEL, c.kind, '休みの種類を確認できません')}（${scopeText(c, tables)}）`).join('・')}です。閉じた時間帯は LINE からの予約を受け付けません。入っている予約は取り消していません。`}
+          </p>
+        </Notice>
+      ) : null}
+      {view === 'today' && regularClosed ? (
+        <Notice tone="warn" role="status" data-regular-closed={toYmd(day)} action={<TextLink href="/restaurant-test/inventory#rs-hours-title">営業時間へ</TextLink>}>
+          <p className={styles.closureText}>{`${dayTitle(toYmd(day))}は${regularClosed}です。新しい予約は入れられません。`}</p>
+        </Notice>
+      ) : null}
+      {view === 'today' ? dayError !== null ? <ListState kind="error" title="予約を読み込めませんでした" error={dayError} onRetry={()=>setDayRetry(n=>n+1)}/> : todayRows === null ? <ListState kind="loading"/> : (
+        <TodayView initialAxis={todayAxis}
+          onView={onView} onReload={()=>reload()} storeId={storeId} storeName={store?.name}
+          rows={rows}
+          later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
+          tables={tables}
+          day={day}
+          closed={regularClosed !== null}
+          isToday={sameDay(day, new Date())}
+          busy={busy}
+          canWrite={canWrite}
+          canManage={canImport}
+          snapshotReady={snapshotReady}
+          source={source}
+          onSource={onSource}
+          onDay={onDay}
+          onAdd={(preset) => onCreate({ date: toYmd(preset.date ?? day), time: preset.time, tableId: preset.tableId })}
+          onOpen={setOpenId}
+          onDetail={id=>{const r=rows.find(r=>r.id===id);if(r?.hold_expires_at)setOpenId(id);else setDetailId(id)}}
+          onStopTable={setStopTableId}
+        />
+      ) : (
+        <ListView monthRevision={monthRevision} accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} pageSize={pageSize} onPageSize={(next) => { onPageSize(next); onPage(1) }} selectedId={detailed?.id} onEdit={setOpenId} onView={onView} day={day} onDay={onDay} storeId={storeId} storeName={store?.name}
+          view={view}
+          rows={rows}
+          total={total}
+          tables={tables}
+          page={page}
+          period={period}
+          status={status}
+          search={search}
+          busy={busy}
+          canWrite={canWrite}
+          canImport={canImport}
+          onPeriod={onPeriod}
+          onStatus={onStatus}
+          onSearch={onSearch}
+          onPage={onPage}
+          onImport={() => setShowImport(true)}
+          onCreate={() => onCreate({ date: toYmd(day) })}
+          onOpen={setDetailId}
+          onCancel={setCancelId}
+          onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。')}
+          onAttendance={(id, action) => rowAttendance(id, action)}
+        />
+      )}
+      {rowCheckoutCurrent ? <CheckoutDialog
+        key={`${accountId}/${rowCheckoutCurrent.id}/${rowCheckoutCurrent.customer_version}`}
+        description={`${withHonorific(rowCheckoutCurrent.customer_name)}・${rowCheckoutCurrent.guest_count}名`}
+        canWrite={canWrite && !busy}
+        onClose={() => { if (attendanceScope.current === scope) setRowCheckout(null) }}
+        onReload={() => { setRowCheckout(null); return reload() }}
+        onSave={async (checkoutAmount, requestId) => {
+          if (attendanceScope.current !== scope) throw new ApiError(409, '最新の予約を読み直してください。')
+          return rowAttendance(rowCheckoutCurrent.id, 'depart', { checkoutAmount, requestId })
+        }}
+      /> : null}
+      <ReservationListDetailDrawer
+        accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null}
+        operationScope={scope}
+        onReload={() => { setDayRetry((n) => n + 1); return reload() }}
+        onAttendance={attendance}
+        reservation={view !== 'today' ? detailed : null}
+        accountId={accountId}
+        tables={tables}
+        courses={menuItems}
+        busy={busy}
+        canWrite={canWrite}
+        onClose={() => setDetailId('')}
+        onCancel={(id) => { setDetailId(''); setCancelId(id) }}
+        onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setDetailId('') })}
+        onEdit={(id) => { setDetailId(''); setOpenId(id) }}
+      />
+      <ReservationDetailDialog
+        operationScope={scope}
+        onReload={() => { setDayRetry(n => n + 1); return reload() }}
+        onAttendance={attendance}
+        reservation={view==='today'?detailed:null}
+        accountId={accountId}
+        tables={tables}
+        courses={menuItems}
+        busy={busy}
+        canWrite={canWrite}
+        onClose={() => setDetailId('')}
+        onCancel={(id) => { setDetailId(''); setCancelId(id) }}
+        onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setDetailId('') })}
+        onEdit={(id) => { setDetailId(''); setOpenId(id) }}
+      />
+      <EditReservationDialog
+        accountId={accountId}
+        allergyAccountId={store?.line_account_id ?? null}
+        staffRole={role}
+        key={editTarget?.sequence ?? 0}
+        reservation={opened}
+        missing={missing}
+        tables={tables}
+        courses={menuItems}
+        busy={busy}
+        canWrite={canWrite}
+        onClose={() => setOpenId('')}
+        onSave={async (patch: ReservationPatch) => {
+          const target = editTarget
+          const current = () => editContext.current.target === target && editContext.current.accountId === accountId && editContext.current.storeId === storeId
+          if (!opened || !target || !current()) return { saved: false }
+          const saved = await mutate(async () => {
+            const result = await restaurantTestApi.updateReservation(accountId, opened.id, patch)
+            if (!current()) throw new QuietError()
+            return result
+          }, '予約を変更しました。', { rethrow: (error) => !current() || isReservationInputError(error), refreshInBackground: true })
+          if (!current()) return { saved: false }
+          if (saved) setOpenId('')
+          else void reload()
+          return { saved }
+        }}
+        onCancelReservation={(id) => { setOpenId(''); setCancelId(id) }}
+        onRestore={(id) =>
+          save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setOpenId('') })
+        }
+      />
+      <CancelReservationDialog
+        reservation={cancelling}
+        accountId={cancelTarget?.accountId ?? ''}
+        busy={busy}
+        onClose={() => setCancelId('')}
+        onConfirm={(id) => {
+          if (!cancelTarget || cancelTarget.id !== id || cancelTarget.generation !== cancelScope.current.generation || cancelTarget.accountId !== cancelScope.current.accountId || cancelTarget.storeId !== cancelScope.current.storeId) return
+          return save(() => restaurantTestApi.updateReservation(accountId, id, { status: 'cancelled', expectedVersion: (rows.find(r=>r.id===id)?.customer_version ?? 1) }), cancelling && cancelling.hold_expires_at && cancelling.status === 'pending' ? '押さえを解除しました。' : '予約を取り消しました。', undefined, undefined, true).then((ok) => { if (ok) setCancelId('') })
+        }}
+      />
+      <ReservationCreateDialog
+        allergyAccountId={store?.line_account_id ?? null}
+        open={Boolean(createPreset)}
+        accountId={accountId}
+        storeId={storeId}
+        storeName={store?.name || ''}
+        staffRole={role}
+        lockedReason={newLock ?? undefined}
+        tableDefinition={ctx.tableDefinition}
+        tables={tables}
+        courses={menuItems}
+        preset={createPreset}
+        busy={busy}
+        onClose={() => onCreate(null)}
+        onSubmit={async (payload) => {
+          if (newLock) throw new QuietError()
+          let lineFailed = false
+          await mutate(
+            async () => {
+              const res = await restaurantTestApi.createReservation(accountId, payload)
+              lineFailed = Boolean(payload.notifyLine && !res.data.lineNotice.sent)
+              if (lineFailed) {
+                setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
+              }
+              return res
+            },
+            '予約を入れました。',
+            {
+              rethrow: () => true,
+              onCommitted: () => {
+                if (editContext.current.accountId !== accountId || editContext.current.storeId !== storeId) return false
+                onCreate(null)
+                setMonthRevision(revision => revision + 1)
+                setDayRetry((n) => n + 1)
+                return true
+              },
+            },
+          )
+          return { lineFailed }
+        }}
+      />
+      <InboundTrialDialog
+        open={showImport && !newLock}
+        busy={busy}
+        onClose={() => setShowImport(false)}
+        onSubmit={(body) => {
+          if (!store || newLock) return
+          return save(() => restaurantTestApi.importReservation(accountId, {
+            storeId: store.id, provider: body.provider, eventId: `ui-${Date.now()}`,
+            reservation: {
+              externalId: body.externalId, customerName: body.customerName, guestCount: body.guestCount, startsAt: body.startsAt,
+              endsAt: new Date(new Date(body.startsAt).getTime() + 120 * 60_000).toISOString(),
+            },
+          }), '受信専用のデータとして取り込みました。').then((ok) => { if (ok) setShowImport(false) })
+        }}
+      />
+      <StopTableDialog
+        table={stopTableId ? tables.find(t => t.id === stopTableId && t.is_active) ?? null : null}
+        accountId={accountId}
+        accountName={accounts.find(a => a.id === accountId)?.name}
+        store={store ?? null}
+        tables={tables}
+        reservations={stopDialogReservations}
+        busy={busy}
+        canManage={canImport}
+        snapshotReady={snapshotReady}
+        mutate={mutate}
+        onReload={() => { setDayRetry(n => n + 1); return reload() }}
+        onClose={() => setStopTableId('')}
+        onStopped={() => { setDayRetry(n => n + 1) }}
+      />
+    </>
+  )
+}
+
+/*
+ * 見方（今日・今週・今月・一覧）と電話の予約を切り替える。口への絞り込みは器（shell）へ渡す：
+ * 今日・今週・今月は月の取り直し、一覧は期間・状態・ページ送り（今と同じ口）。
+ * `?view=list|week|month`・`?date=YYYY-MM-DD`・`?source=<予約元>`・`?store=<店舗>` を受け付ける。
+ */
+export default function ReservationsPage({ embedded = false, storeId: dashboardStoreId = '', initialDate, revision = 0 }: { embedded?: boolean; storeId?: string; initialDate?: string; revision?: number } = {}) {
+  // URLを読む前に外枠を開くと、先頭の店舗が一度選ばれるため、読めてから開く。
+  const [requestedStoreId, setRequestedStoreId] = useState<string | null>(null)
+  const [view, setView] = useState<LedgerView>(embedded ? 'list' : 'today')
+  const [todayAxis, setTodayAxis] = useState<'resource' | 'floor'>('resource')
+  const [day, setDay] = useState<Date>(() => initialDate ? new Date(`${initialDate}T00:00:00+09:00`) : new Date())
+  const [period, setPeriod] = useState('upcoming')
+  const [status, setStatus] = useState('all')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useListUrlValue('page', 1)
+  const [pageSize, setPageSize] = useState(PAGE_SIZE)
+  const [source, setSource] = useState('all')
+  const [phone, setPhone] = useState<PhonePreset | null>(null)
+  const [createPreset, setCreatePreset] = useState<ReservationCreatePreset | null>(null)
+
+  useEffect(() => {
+    if (embedded) { setRequestedStoreId(dashboardStoreId); return }
+    const params = new URLSearchParams(window.location.search)
+    setRequestedStoreId(params.get('store') ?? '')
+    const v = params.get('view')
+    if (v === 'list' || v === 'week' || v === 'month') setView(v)
+    const d = params.get('date')
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      setDay(new Date(`${d}T00:00:00+09:00`))
+    }
+    const s = params.get('source')
+    if (s) setSource(s)
+    const q = params.get('q')
+    if (q) setSearch(q)
+  }, [embedded, dashboardStoreId])
+
+  const query = useMemo<ReservationQuery>(() => {
+    if (view === 'list') {
+      const today = dayRange(new Date())
+      const range = period === 'today'
+        ? { from: today.from, to: today.to }
+        : period === 'past'
+          ? { from: undefined, to: today.from }
+          : period === 'upcoming'
+            ? { from: today.from, to: undefined }
+            : { from: undefined, to: undefined }
+      return {
+        ...range,
+        status: status === 'all' ? undefined : status,
+        search: search.trim() || undefined,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+      }
+    }
+    const m = monthRange(day)
+    return { from: m.from, to: m.to, limit: 500, offset: 0 }
+  }, [view, day, period, status, search, page, pageSize])
+
+  const changeView = (next: LedgerView, initialAxis?: 'floor') => { setTodayAxis(initialAxis ?? 'resource'); setView(next); setPage(1) }
+  const canWrite = canEditRestaurantReservations(useStaffRole())
+
+  if (requestedStoreId === null) return <ListState kind="loading" />
+
+  if (phone) {
+    return (
+      <RestaurantShell revision={revision} pageChrome={!embedded} initialStoreId={requestedStoreId} boardId="rm92Y" title="電話の予約を入れる" description="" bare query={query}>
+        {(ctx) => (
+          <LedgerBody onView={changeView} todayAxis={todayAxis}
+            ctx={ctx} view={view} day={day} period={period} status={status} search={search} page={page} source={source} phone={phone} createPreset={null}
+            onDay={setDay} onPeriod={setPeriod} onStatus={setStatus} onSearch={setSearch} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSource={setSource} onPhone={setPhone} onCreate={setCreatePreset}
+          />
+        )}
+      </RestaurantShell>
+    )
+  }
+
+  return (
+    <RestaurantShell
+      initialStoreId={requestedStoreId}
+      revision={revision}
+      bare={embedded}
+      pageChrome={!embedded}
+      templateHeading boundary={false}
+      boardId={view === 'today' ? 'l9NlC0' : 'Z3FoM'}
+      title="予約台帳"
+      description={ctx=>`${ctx?.store?.name??''}・${view==='today'?dayTitle(toYmd(day)):view==='month'?`${Number(toYmd(day).slice(0,4))}年${Number(toYmd(day).slice(5,7))}月の予約`:PERIOD_LABEL[period]??'すべての予約'}`}
+      query={query}
+      layout={view === 'today' ? 'ledgerTight' : 'ledger'}
+      headAfter={(ctx, storePicker) => (
+        <HeadControls
+          storePicker={storePicker}
+          day={day}
+          storeId={ctx?.selectedStoreId ?? ''}
+          busy={!ctx || ctx.busy}
+          canWrite={canWrite}
+          onCreate={setCreatePreset}
+          onHold={setPhone}
+        />
+      )}
+    >
+      {(ctx) => (
+        <LedgerBody onView={changeView} todayAxis={todayAxis}
+          ctx={ctx} view={view} day={day} period={period} status={status} search={search} page={page} pageSize={pageSize} onPageSize={setPageSize} source={source} phone={null} createPreset={createPreset}
+          onDay={setDay}
+          onPeriod={(value) => { setPeriod(value); setPage(1) }}
+          onStatus={(value) => { setStatus(value); setPage(1) }}
+          onSearch={(value) => { setSearch(value); setPage(1) }}
+          onPage={setPage}
+          onSource={setSource}
+          onPhone={setPhone}
+          onCreate={setCreatePreset}
+        />
+      )}
+    </RestaurantShell>
+  )
+}

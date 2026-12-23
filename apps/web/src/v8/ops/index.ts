@@ -1,0 +1,12 @@
+// この機能が外へ公開する名前。機能内では宣言元を直接読む。
+export { default as OpsAnnouncementsV8 } from './announcements'
+export { default as OpsAuditV8 } from './audit'
+export { default as OpsDashboardV8 } from './dashboard'
+export { default as OpsInviteV8 } from './invite'
+export { default as OpsLoginV8 } from './login'
+export { default as OpsMembersV8 } from './members'
+export { default as OpsSupportV8 } from './support'
+export { default as OpsTenantDetailV8 } from './tenant-detail'
+export { default as OpsTenantsV8 } from './tenants'
+export { default as OpsTwoFactorV8 } from './two-factor'
+export { default as OpsShellV8 } from './shell'

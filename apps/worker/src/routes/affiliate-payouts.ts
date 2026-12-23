@@ -1,3 +1,7 @@
+import { formatYen } from '@line-crm/shared';
+import { simplePdf } from '../services/affiliate-statement-pdf.js';
+import { customerDownloadEntry } from '../services/download-entrypoints.js';
+import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
 import {
   closeAffiliateAccountSettlement,
@@ -14,9 +18,9 @@ import {
   previewAffiliateAccountSettlement,
 } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
-import { sha256Hex } from '../middleware/auth.js';
+import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { notifyAffiliate } from '../services/affiliate-notifier.js';
@@ -68,47 +72,13 @@ function randomToken(bytes = 32): string {
 }
 
 function csvCell(value: string | number): string {
-  const text = String(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  // Spreadsheet applications interpret these prefixes even in quoted CSV cells.
+  const raw = String(value);
+  const text = /^[=+@\-\t\r\n]/.test(raw) ? "'" + raw : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-function simplePdf(snapshot: {
-  affiliateCode: string; periodFrom: string; periodTo: string; totalAmount: number; currency: string;
-  grossAmount?: number; deductionAmount?: number;
-}): Uint8Array {
-  const ascii = (value: string) => value.replace(/[^\x20-\x7E]/g, '?').replace(/[()\\]/g, '\\$&');
-  const deduction = snapshot.deductionAmount ?? 0;
-  const lines = [
-    'Affiliate payment statement',
-    `Affiliate: ${ascii(snapshot.affiliateCode)}`,
-    `Period: ${ascii(snapshot.periodFrom)} - ${ascii(snapshot.periodTo)}`,
-    // R288: 取消の差し引きがあるときだけ内訳を分けて出す。
-    ...(deduction > 0 ? [
-      `Gross: ${snapshot.currency} ${snapshot.grossAmount ?? snapshot.totalAmount + deduction}`,
-      `Adjustment: -${snapshot.currency} ${deduction}`,
-    ] : []),
-    `Amount: ${snapshot.currency} ${snapshot.totalAmount}`,
-  ];
-  const stream = `BT /F1 14 Tf 72 760 Td ${lines.map((line, index) => `${index ? '0 -24 Td ' : ''}(${line}) Tj`).join(' ')} ET`;
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-  ];
-  let document = '%PDF-1.4\n';
-  const offsets = [0];
-  for (let index = 0; index < objects.length; index += 1) {
-    offsets.push(new TextEncoder().encode(document).byteLength);
-    document += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
-  }
-  const xref = new TextEncoder().encode(document).byteLength;
-  document += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets.slice(1)) document += `${String(offset).padStart(10, '0')} 00000 n \n`;
-  document += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return new TextEncoder().encode(document);
-}
 
 affiliatePayouts.get(
   '/api/affiliate-settlements/preview',
@@ -129,18 +99,18 @@ affiliatePayouts.get(
       });
       return c.json({ success: true, data });
     } catch (error) {
-      console.error('GET /api/affiliate-settlements/preview error:', error);
-      return c.json({ success: false, error: '締め対象を確認できませんでした' }, 500);
+      throw error;
     }
   },
 );
 
 /*
- * R43: 締めたあと画面を離れても、明細発行・CSV準備を再開できるよう、
+ * 締めたあと画面を離れても、明細発行・CSV準備を再開できるよう、
  * 期間で締め済み台帳を引き直す口。締め直しではなく既存台帳の読み出し。
  */
 affiliatePayouts.get(
   '/api/affiliate-settlements/current',
+  requireRole('owner', 'admin'),
   affiliatePermission('affiliate.report.view'),
   async (c) => {
     const lineAccountId = c.req.query('lineAccountId')?.trim();
@@ -158,8 +128,7 @@ affiliatePayouts.get(
       });
       return c.json({ success: true, data });
     } catch (error) {
-      console.error('GET /api/affiliate-settlements/current error:', error);
-      return c.json({ success: false, error: '締め済みの記録を確認できませんでした' }, 500);
+      throw error;
     }
   },
 );
@@ -168,7 +137,7 @@ affiliatePayouts.post(
   '/api/affiliate-settlements',
   requireRole('owner', 'admin', 'staff'),
   affiliatePermission('affiliate.settlement.close'),
-  async (c) => {
+  inputJsonBoundary(), async (c) => {
     auditLog(c, 'affiliate.settlement.close', { kind: 'affiliate-settlement' });
     const key = idempotencyKey(c);
     type CloseBody = {
@@ -178,7 +147,7 @@ affiliatePayouts.post(
     if (!key || typeof body.lineAccountId !== 'string' || !validIso(body.periodFrom)
       || !validIso(body.periodTo) || Date.parse(body.periodFrom) > Date.parse(body.periodTo)
       || typeof body.expectedPreviewVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedPreviewVersion)) {
-      return c.json({ success: false, error: '締め期間、版、再実行キーを確認してください' }, 400);
+      return inputError(c, { success: false, error: '締め期間、版、再実行キーを確認してください' }, 400, ["lineAccountId","periodFrom","periodTo","expectedPreviewVersion"]);
     }
     if (!await accountVisible(c, body.lineAccountId)) {
       return c.json({ success: false, error: '締め対象が見つかりません' }, 404);
@@ -199,8 +168,7 @@ affiliatePayouts.post(
       if (result.kind === 'idempotency_conflict') return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
       return c.json({ success: true, data: result }, result.kind === 'created' ? 201 : 200);
     } catch (error) {
-      console.error('POST /api/affiliate-settlements error:', error);
-      return c.json({ success: false, error: '締め処理を完了できませんでした' }, 500);
+      throw error;
     }
   },
 );
@@ -209,7 +177,7 @@ affiliatePayouts.post(
   '/api/affiliate-payout-batches',
   requireRole('owner', 'admin', 'staff'),
   affiliatePermission('affiliate.payout.export'),
-  async (c) => {
+  inputJsonBoundary(), async (c) => {
     auditLog(c, 'affiliate.payout.create', { kind: 'affiliate-payout-batch' });
     const key = idempotencyKey(c);
     type BatchBody = {
@@ -219,7 +187,7 @@ affiliatePayouts.post(
     const version = positiveVersion(body.expectedVersion);
     if (!key || typeof body.lineAccountId !== 'string' || typeof body.settlementId !== 'string'
       || !version || body.bankFormat !== 'zengin_csv') {
-      return c.json({ success: false, error: '支払対象、版、銀行形式、再実行キーを確認してください' }, 400);
+      return inputError(c, { success: false, error: '支払対象、版、銀行形式、再実行キーを確認してください' }, 400, ["lineAccountId","settlementId","expectedVersion","bankFormat"]);
     }
     if (!await accountVisible(c, body.lineAccountId)) {
       return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
@@ -239,8 +207,7 @@ affiliatePayouts.post(
       }
       return c.json({ success: true, data: result.batch }, result.kind === 'created' ? 201 : 200);
     } catch (error) {
-      console.error('POST /api/affiliate-payout-batches error:', error);
-      return c.json({ success: false, error: '支払バッチを作成できませんでした' }, 500);
+      throw error;
     }
   },
 );
@@ -249,26 +216,19 @@ affiliatePayouts.post(
   '/api/affiliate-payout-batches/:id/export',
   requireRole('owner', 'admin', 'staff'),
   affiliatePermission('affiliate.payout.export'),
-  async (c) => {
+  inputJsonBoundary(), async (c) => {
     auditLog(c, 'affiliate.payout.export', { kind: 'affiliate-payout-batch', id: c.req.param('id') });
     const key = idempotencyKey(c);
     type ExportBody = { lineAccountId?: unknown; expectedVersion?: unknown };
     const body = await c.req.json<ExportBody>().catch((): ExportBody => ({}));
     const version = positiveVersion(body.expectedVersion);
     if (!key || typeof body.lineAccountId !== 'string' || !version) {
-      return c.json({ success: false, error: '支払バッチ、版、再実行キーを確認してください' }, 400);
+      return inputError(c, { success: false, error: '支払バッチ、版、再実行キーを確認してください' }, 400, ["lineAccountId","expectedVersion"]);
     }
     const lineAccountId = body.lineAccountId;
     const batchId = c.req.param('id');
     if (!batchId || !await accountVisible(c, lineAccountId)) {
       return c.json({ success: false, error: '支払バッチが見つかりません' }, 404);
-    }
-    const stepUpToken = c.req.header('X-Step-Up-Token')?.trim();
-    if (!stepUpToken || !await consumeStepUpGrant(c.env.DB, {
-      tokenHash: await sha256Hex(stepUpToken), staffId: c.get('staff')!.id,
-      purpose: 'affiliate.payout.export',
-    })) {
-      return c.json({ success: false, error: 'CSV出力には二段階認証による再認証が必要です', code: 'STEP_UP_REQUIRED' }, 428);
     }
     try {
       const exportData = await getAffiliatePayoutBatchExport(c.env.DB, {
@@ -282,24 +242,50 @@ affiliatePayouts.post(
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
-      const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
-        ...line,
-        accountNumber: await decryptCredential(line.encryptedAccountNumber, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY),
-      })));
-      const csv = '\uFEFF' + [
-        ['bank_code', 'bank_name', 'branch_code', 'branch_name', 'account_type', 'account_number', 'account_holder', 'amount_jpy'],
-        ...decrypted.map((line) => [
-          line.bankCode, line.bankName, line.branchCode, line.branchName,
-          line.accountType === 'ordinary' ? '1' : '2', line.accountNumber,
-          line.accountHolderName, line.amount,
-        ]),
-      ].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
-      const bytes = new TextEncoder().encode(csv);
-      const checksum = await sha256Hex(csv);
+      // Original exporter identity lives with the immutable CSV; legacy exports
+      // without this metadata always require a new step-up grant (no migration).
+      const originalObject = replay && exportData.batch.export_object_key
+        ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
+      const exportAge = Date.now() - Date.parse(exportData.batch.exported_at ?? '');
+      const sameStaffRetry = replay
+        && originalObject?.customMetadata?.exportedByStaffId === c.get('staff')!.id
+        && exportAge >= 0 && exportAge <= 15 * 60_000;
+      if (!sameStaffRetry) {
+        const stepUpToken = c.req.header('X-Step-Up-Token')?.trim();
+        if (!stepUpToken || !await consumeStepUpGrant(c.env.DB, {
+          tokenHash: await sha256Hex(stepUpToken), staffId: c.get('staff')!.id,
+          purpose: 'affiliate.payout.export',
+          sessionTokenHash: await adminSessionTokenHashFromRequest(c),
+        })) {
+          return c.json({ success: false, error: 'CSV出力には二段階認証による再認証が必要です', code: 'STEP_UP_REQUIRED' }, 428);
+        }
+      }
+      let objectKey = exportData.batch.export_object_key;
+      let checksum = exportData.batch.file_checksum;
+      if (!replay) {
+        const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
+          ...line,
+          accountNumber: await decryptCredential(line.encryptedAccountNumber, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY),
+        })));
+        const csv = '\uFEFF' + [
+          ['bank_code', 'bank_name', 'branch_code', 'branch_name', 'account_type', 'account_number', 'account_holder', 'amount_jpy'],
+          ...decrypted.map((line) => [
+            line.bankCode, line.bankName, line.branchCode, line.branchName,
+            line.accountType === 'ordinary' ? '1' : '2', line.accountNumber,
+            line.accountHolderName, line.amount,
+          ]),
+        ].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+        const bytes = new TextEncoder().encode(csv);
+        checksum = await sha256Hex(csv);
+        objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${checksum.slice(0, 12)}.csv`;
+        await c.env.IMAGES.put(objectKey, bytes, {
+          httpMetadata: { contentType: 'text/csv; charset=utf-8' },
+          customMetadata: { exportedByStaffId: c.get('staff')!.id },
+        });
+      }
+      if (!objectKey || !checksum) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
       const token = randomToken();
-      const objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${checksum.slice(0, 12)}.csv`;
       const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-      await c.env.IMAGES.put(objectKey, bytes, { httpMetadata: { contentType: 'text/csv; charset=utf-8' } });
       const result = await markAffiliatePayoutExported(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, batchId,
         expectedVersion: version, idempotencyKey: key, requestFingerprint, objectKey,
@@ -308,6 +294,7 @@ affiliatePayouts.post(
       if (result.kind === 'changed' || result.kind === 'idempotency_conflict') {
         return c.json({ success: false, error: '支払バッチまたは再実行キーが競合しました', code: 'VERSION_CONFLICT' }, 409);
       }
+      c.set('outputAudit', { count: exportData.lines.length, accountId: lineAccountId, targetId: batchId, phase: 'requested' });
       return c.json({
         success: true,
         data: {
@@ -316,8 +303,7 @@ affiliatePayouts.post(
         },
       });
     } catch (error) {
-      console.error('POST /api/affiliate-payout-batches/:id/export error:', error);
-      return c.json({ success: false, error: '銀行CSVを出力できませんでした' }, 500);
+      throw error;
     }
   },
 );
@@ -337,6 +323,7 @@ affiliatePayouts.get(
       tenantId: tenantId(c), lineAccountId, batchId, tokenHash: await sha256Hex(token),
     });
     if (!file) return c.json({ success: false, error: '出力ファイルが見つからないか期限切れです' }, 404);
+    c.set('outputAudit', { count: file.lineCount, accountId: lineAccountId, targetId: batchId });
     const object = await c.env.IMAGES.get(file.objectKey);
     if (!object) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
     return new Response(object.body, {
@@ -353,7 +340,7 @@ affiliatePayouts.post(
   '/api/affiliate-statements',
   requireRole('owner', 'admin', 'staff'),
   affiliatePermission('affiliate.settlement.close'),
-  async (c) => {
+  inputJsonBoundary(), async (c) => {
     auditLog(c, 'affiliate.statement.generate', { kind: 'affiliate-statement' });
     const key = idempotencyKey(c);
     type StatementBody = {
@@ -363,7 +350,7 @@ affiliatePayouts.post(
     const version = positiveVersion(body.expectedVersion);
     if (!key || typeof body.lineAccountId !== 'string' || typeof body.settlementId !== 'string'
       || typeof body.affiliateId !== 'string' || !version) {
-      return c.json({ success: false, error: '締め、紹介者、版、再実行キーを確認してください' }, 400);
+      return inputError(c, { success: false, error: '締め、紹介者、版、再実行キーを確認してください' }, 400, ["lineAccountId","settlementId","affiliateId","expectedVersion"]);
     }
     if (!await accountVisible(c, body.lineAccountId)) {
       return c.json({ success: false, error: '明細対象が見つかりません' }, 404);
@@ -387,7 +374,7 @@ affiliatePayouts.post(
       if (snapshot.settlementVersion !== version) {
         return c.json({ success: false, error: '締め内容が更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
-      const pdf = simplePdf(snapshot);
+      const pdf = simplePdf({...snapshot,exportedBy:c.get('staff').id,exportedAt:new Date().toISOString()});
       const checksum = await sha256Hex(new TextDecoder().decode(pdf));
       const objectKey = `affiliate-statements/${body.lineAccountId}/${randomToken(18)}.pdf`;
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
@@ -401,12 +388,11 @@ affiliatePayouts.post(
         c.env.DB,
         c.env,
         body.affiliateId,
-        `支払明細を発行しました。確定額: ¥${snapshot.totalAmount.toLocaleString('ja-JP')}。紹介者マイページから確認できます。`,
+        `支払明細を発行しました。確定額: ${formatYen(snapshot.totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin, 'statements', statement.id)}`,
       );
       return c.json({ success: true, data: statement, notificationAttempted: true }, 201);
     } catch (error) {
-      console.error('POST /api/affiliate-statements error:', error);
-      return c.json({ success: false, error: '支払明細を発行できませんでした' }, 500);
+      throw error;
     }
   },
 );

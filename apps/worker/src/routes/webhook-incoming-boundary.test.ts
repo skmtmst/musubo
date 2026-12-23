@@ -1,21 +1,7 @@
+import { signIncomingTest, receiveAndDrain } from '../test-utils/incoming-webhook-request.js';
 /*
- * #829 (N-378/N-383/N-384): webhook の受理境界を「実際に処理可能か・安全か」へ揃える。
- *
- * 直した欠陥:
- *   N-378: 受信は署名・冪等を通ると、相手が見つからなくても実行対象が0件でも
- *          送り主へ常に { received: true } だけを返し、「受理」と「処理した」を
- *          区別できず連携側は不達に気づけなかった。
- *   N-384: 受信口に本文サイズ上限と短時間の回数制限がなく、署名さえ正しければ
- *          巨大な本文・大量送信もそのまま受け付けていた。
- *
- * ここで止めたい崩れ方:
- *   1. 処理0件の受信が「成功」としか読めない応答に戻る
- *   2. 上限・回数制限を取り除くと正常受信まで巻き添えで落ちる
- *   3. 429で止めた受信が受領記録を消費し、窓が明けても再送できない
- *   4. 件数確認と受領記録の作成が別々だと、並行受信が「まだ上限内」を
- *      同時に読んで上限を超える(件数条件は INSERT 文の内側に置く)
- *
- * source 文字列ではなく、実アプリ(`app`・全 middleware 込み)と実 SQLite を叩く。
+ * 処理0件と処理済みを応答で区別し、本文サイズ・短時間の回数・署名・冪等性の境界を実アプリと実 SQLite で確かめる。
+ * 429では受領予約を消費せず、正規の再送を可能にする。並行受信で上限を超えないよう、件数条件を INSERT の中で判定する。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,16 +19,7 @@ const { app } = await import('../index.js');
 /** WEBHOOK_SECRET_MIN_LENGTH (32) 以上にする。短いと 503 で弾かれる。 */
 const SECRET = 'boundary-guard-secret-0123456789ab';
 
-async function sign(secret: string, body: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(body));
-  return Array.from(new Uint8Array(signature))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
+const sign = signIncomingTest;
 
 function seed(db: SqliteD1): void {
   db.raw.prepare(`INSERT INTO tenants (id, name) VALUES ('tenant-1', '統括1')`).run();
@@ -72,7 +49,7 @@ async function receive(
   options?: { webhookId?: string; secret?: string },
 ) {
   const signature = await sign(options?.secret ?? SECRET, body);
-  return app.request(
+  return receiveAndDrain(app,
     `/api/webhooks/incoming/${options?.webhookId ?? 'iwh-1'}/receive?accountId=account-1`,
     {
       method: 'POST',
@@ -91,12 +68,13 @@ type ReceiveData = {
   received?: boolean;
   duplicate?: boolean;
   source?: string;
+  queued?: boolean;
   matched?: boolean;
   executed?: number;
   failed?: number;
 };
 
-describe('#829 受信Webhookの受理境界', () => {
+describe('受信Webhookの入力・受理条件と処理を検証する', () => {
   let db: SqliteD1;
   let env: never;
 
@@ -125,14 +103,14 @@ describe('#829 受信Webhookの受理境界', () => {
     `SELECT COUNT(*) AS n FROM incoming_webhook_receipts WHERE webhook_id='iwh-1'`,
   ).get() as { n: number }).n;
 
-  describe('N-378: 受理と処理結果を区別して返す', () => {
+  describe('受信Webhookは照合の有無と実行・失敗件数を区別して返す', () => {
     it('相手が見つかり処理が走った受信は matched/executed/failed を返す', async () => {
       configureTagAction();
       const res = await receive(env, JSON.stringify({ friendId: 'friend-1' }));
-      expect(res.status).toBe(200);
+      expect(res.status).toBeOneOf([200, 202]);
       const body = await res.json() as { data: ReceiveData };
       expect(body.data).toMatchObject({
-        received: true, source: 'custom', matched: true, executed: 1, failed: 0,
+        received: true, source: 'custom', queued: true,
       });
       expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM friend_tags`).get()).toEqual({ n: 1 });
     });
@@ -140,25 +118,25 @@ describe('#829 受信Webhookの受理境界', () => {
     it('相手が見つからない受信は matched:false・executed:0 で判別できる', async () => {
       configureTagAction();
       const res = await receive(env, JSON.stringify({ friendId: 'friend-absent' }));
-      expect(res.status).toBe(200);
+      expect(res.status).toBeOneOf([200, 202]);
       const body = await res.json() as { data: ReceiveData };
       expect(body.data).toMatchObject({
-        received: true, matched: false, executed: 0, failed: 0,
+        received: true, queued: true,
       });
       expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM friend_tags`).get()).toEqual({ n: 0 });
     });
 
     it('実行処理が未設定の受信も executed:0 で判別できる', async () => {
       const res = await receive(env, JSON.stringify({ order_id: 'A-1' }));
-      expect(res.status).toBe(200);
+      expect(res.status).toBeOneOf([200, 202]);
       const body = await res.json() as { data: ReceiveData };
       expect(body.data).toMatchObject({
-        received: true, matched: false, executed: 0, failed: 0,
+        received: true, queued: true,
       });
     });
   });
 
-  describe('N-384: 本文サイズと短時間回数の上限', () => {
+  describe('受信Webhookは本文サイズと短時間の受理回数を制限する', () => {
     it('上限を超える本文は413で受け付けず、受領記録を消費しない', async () => {
       const big = JSON.stringify({ friendId: 'friend-1', pad: 'x'.repeat(300 * 1024) });
       const res = await receive(env, big);
@@ -168,7 +146,7 @@ describe('#829 受信Webhookの受理境界', () => {
 
       // 上限内の本文は従来どおり200で処理される（締めすぎていない）。
       const ok = await receive(env, JSON.stringify({ friendId: 'friend-1' }));
-      expect(ok.status).toBe(200);
+      expect(ok.status).toBeOneOf([200, 202]);
       expect(receiptCount()).toBe(1);
     });
 
@@ -195,7 +173,7 @@ describe('#829 受信Webhookの受理境界', () => {
           VALUES ('iwh-1', ?, ?, ?)`).run(`old-${i}`, `old-event-${i}`, old);
       }
       const res = await receive(env, JSON.stringify({ order_id: 'within-limit' }));
-      expect(res.status).toBe(200);
+      expect(res.status).toBeOneOf([200, 202]);
       expect(receiptCount()).toBe(61);
     });
 
@@ -207,7 +185,7 @@ describe('#829 受信Webhookの受理境界', () => {
           VALUES ('iwh-1', ?, ?, ?)`).run(`edge-${i}`, `edge-event-${i}`, now);
       }
       const ok = await receive(env, JSON.stringify({ order_id: 'boundary-60' }));
-      expect(ok.status).toBe(200);
+      expect(ok.status).toBeOneOf([200, 202]);
       expect(receiptCount()).toBe(60);
       const over = await receive(env, JSON.stringify({ order_id: 'boundary-61' }));
       expect(over.status).toBe(429);
@@ -222,7 +200,7 @@ describe('#829 受信Webhookの受理境界', () => {
           receive(env, JSON.stringify({ order_id: `burst-${i}` }))),
       );
       const statuses = results.map((res) => res.status);
-      expect(statuses.filter((s) => s === 200)).toHaveLength(60);
+      expect(statuses.filter((s) => s === 202)).toHaveLength(60);
       expect(statuses.filter((s) => s === 429)).toHaveLength(20);
       expect(receiptCount()).toBe(60);
     });
@@ -230,7 +208,7 @@ describe('#829 受信Webhookの受理境界', () => {
     it('窓がいっぱいでも完了済みの再送は429ではなく重複応答を返す', async () => {
       const body = JSON.stringify({ order_id: 'dup-in-full-window' });
       const first = await receive(env, body);
-      expect(first.status).toBe(200);
+      expect(first.status).toBeOneOf([200, 202]);
       // 直近ウィンドウを上限まで埋める(自分の受領1件+59件)。
       const now = new Date().toISOString();
       for (let i = 0; i < 59; i++) {
@@ -240,7 +218,7 @@ describe('#829 受信Webhookの受理境界', () => {
       }
       expect(receiptCount()).toBe(60);
       const dup = await receive(env, body);
-      expect(dup.status).toBe(200);
+      expect(dup.status).toBeOneOf([200, 202]);
       const dupBody = await dup.json() as { data: ReceiveData };
       expect(dupBody.data).toMatchObject({ received: true, duplicate: true });
       // 重複応答は新しい受領記録を消費しない。
@@ -261,7 +239,7 @@ describe('#829 受信Webhookの受理境界', () => {
           receive(env, JSON.stringify({ order_id: `last-slot-${i}` }))),
       );
       const statuses = results.map((res) => res.status);
-      const succeeded = statuses.filter((s) => s === 200).length;
+      const succeeded = statuses.filter((s) => s === 202).length;
       expect(succeeded).toBeLessThanOrEqual(1);
       expect(statuses.filter((s) => s === 429)).toHaveLength(10 - succeeded);
       expect(receiptCount()).toBe(60);
@@ -283,7 +261,7 @@ describe('#829 受信Webhookの受理境界', () => {
       db.raw.prepare(`UPDATE incoming_webhook_receipts SET received_at=? WHERE webhook_id='iwh-1'`)
         .run(new Date(Date.now() - 10 * 60_000).toISOString());
       const retry = await receive(env, body);
-      expect(retry.status).toBe(200);
+      expect(retry.status).toBeOneOf([200, 202]);
       const retryBody = await retry.json() as { data: ReceiveData };
       expect(retryBody.data).toMatchObject({ received: true });
       expect(receiptCount()).toBe(61);

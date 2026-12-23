@@ -1,27 +1,84 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import FolderPanel from '@/components/shared/folder-panel'
+import { FolderManagementDialog } from '@/components/shared/managed-folder-panel'
 
-const page = readFileSync(resolve(__dirname, './tags-page-v4.tsx'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  tagsList: vi.fn(async () => ({ success: true as const, data: [] })),
+  tagGroupsList: vi.fn(async () => ({
+    success: true as const,
+    data: [{ id: 'g-1', name: 'VIP', color: '#087a3e', accountId: 'acc-1' }],
+  })),
+  listStats: vi.fn(async () => ({ success: false as const, error: 'none' })),
+}))
 
-/*
- * R165: 390pxではフォルダを作れても名前変更・色・削除の入口が無かった。
- * 操作のある帯が1280px未満で非表示で、開く口も無かった。
- * happy-dom には幅の概念が無いため、導線の構図（開閉できる帯で同じ
- * 管理操作を出す・操作ボタンが狭い幅で隠れない）を源泉で固定する。
- * 実機の幅確認（390pxで作成・名前変更・色変更・削除へ到達）は撮影
- * （司令塔）で行う。
- */
-describe('R165 スマホのフォルダ管理導線', () => {
-  it('1280px未満にフォルダ管理の開閉できる帯を出す', () => {
-    expect(page).toContain('<div className="xl:hidden">')
-    expect(page).toContain('title="フォルダを管理"')
-    // PC と同じ操作（名前変更・色・削除・並び順）を使い回す。
-    expect(page).toContain('<FolderList groups={groups} items={items} countsKnown={ready} active={folder} onSelect={setFolder} onChanged={() => void load()} />')
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/tags',
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      tagGroups: { ...actual.api.tagGroups, list: mocks.tagGroupsList },
+      listStats: { ...actual.api.listStats, get: mocks.listStats },
+    },
+  }
+})
+
+import TagsTab from '@/v8/tags/tags-tab'
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('狭い画面のフォルダ管理導線', () => {
+  it('狭幅のフォルダ選択から管理ダイアログを開き、編集・並替・削除の操作を出せる', async () => {
+    render(React.createElement(TagsTab, { accountId: 'acc-1', canEdit: true, narrow: true, csvOpen: false, onCsvClose: () => {} }))
+    const folderTrigger = await screen.findByRole('button', { name: 'フォルダ' })
+    fireEvent.click(folderTrigger)
+    const manageOption = await screen.findByRole('option', { name: 'フォルダを管理' })
+    fireEvent.click(manageOption.querySelector('button') ?? manageOption)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('フォルダを管理')
+    expect(dialog.textContent).toContain('VIP')
   })
 
-  it('狭い幅ではフォルダの操作ボタンを隠さない', () => {
-    // hover の無い画面でも「…」が見える。PC の hover 表示は残す。
-    expect(page).toContain('invisible group-hover:visible focus-visible:visible max-xl:visible')
+  it('フォルダの操作ボタンはホバーなしでも押せてメニューを開閉できる', () => {
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+    render(React.createElement(FolderPanel, {
+      rows: [{ id: 'g-1', label: 'VIP', count: 2, color: '#087a3e', onEdit, onDelete }],
+      selected: '__all__',
+      onSelect: () => {},
+    }))
+    const menuBtn = screen.getByRole('button', { name: 'フォルダ「VIP」の操作' })
+    expect(menuBtn.className).not.toContain('invisible')
+    fireEvent.click(menuBtn)
+    expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(0)
+    fireEvent.click(menuBtn)
+    expect(screen.queryByRole('menu')).toBeNull()
+
+    cleanup()
+    render(React.createElement(FolderManagementDialog, {
+      open: true,
+      onClose: () => {},
+      rows: [{ id: 'g-1', label: 'VIP', count: 2, color: '#087a3e', onEdit, onDelete }],
+    }))
+    expect(screen.getByRole('dialog', { name: 'フォルダを管理' })).toBeTruthy()
   })
 })

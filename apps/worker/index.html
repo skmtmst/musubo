@@ -3,12 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <!-- maximum-scale=1: iOS が input フォーカスで自動ズームし、解除後も拡大が
-       残る問題の防止 (LIFF はアプリ的 UI なのでピンチズーム不要)。 -->
+       残る問題の防止。user-scalable=no は付けない（見えにくい人が拡大できなくなる）。 -->
   <meta
     name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"
   />
-  <title>然-NEN-</title>
+  <!-- api.musubo.jp は複数の会社で共用。特定の店の名前を書かない（画面が分かれば各画面が題を差し替える）。 -->
+  <title>musubo</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -234,8 +237,8 @@
       background: #06C755;
     }
     .cal-day.selected {
-      background: #06C755 !important;
-      color: #fff !important;
+      background: var(--customer-primary, #06C755) !important;
+      color: var(--customer-on-primary, #fff) !important;
       font-weight: 700;
     }
 

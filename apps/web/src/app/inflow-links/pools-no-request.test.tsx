@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * Issue #703: 流入リンクの3画面はプールを補助データとして読む。
+ * Issue #703: 友だち追加URLの3画面はプールを補助データとして読む。
  * multi_store_hierarchy が off なら GET /api/traffic-pools を発行せず
  * （403 が console error になるため）、画面自体は止めない。
  * on なら従来どおり呼ぶ。本物のReactで見る。
@@ -15,7 +15,8 @@ vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: null, loading: false }),
 }))
 
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/inflow-links',
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {} }),
   useSearchParams: () => new URLSearchParams(currentParams),
 }))
@@ -66,7 +67,7 @@ function mount(node: React.ReactNode) {
   })
 }
 
-describe('流入リンクのプール取得ゲート（#703）', () => {
+describe('友だち追加URLのプール取得ゲート（#703）', () => {
   beforeEach(() => {
     process.env.NEXT_PUBLIC_API_URL = 'https://worker.example.com'
     clearFeatureVisibilityCache()
@@ -88,7 +89,7 @@ describe('流入リンクのプール取得ゲート（#703）', () => {
     await mount(<InflowLinksPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('流入経路')
+    expect(host.textContent).toContain('友だち追加URL')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(false)
   })
 
@@ -98,7 +99,7 @@ describe('流入リンクのプール取得ゲート（#703）', () => {
     await mount(<InflowLinksPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('流入経路')
+    expect(host.textContent).toContain('友だち追加URL')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(true)
   })
 
@@ -108,7 +109,7 @@ describe('流入リンクのプール取得ゲート（#703）', () => {
     await mount(<NewInflowLinkPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('メインプールで自動振り分け')
+    expect(host.textContent).toContain('既定のアカウントグループで振り分ける')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(false)
   })
 
@@ -118,7 +119,7 @@ describe('流入リンクのプール取得ゲート（#703）', () => {
     await mount(<NewInflowLinkPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('メインプールで自動振り分け')
+    expect(host.textContent).toContain('既定のアカウントグループで振り分ける')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(true)
   })
 

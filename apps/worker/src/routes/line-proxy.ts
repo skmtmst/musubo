@@ -1,4 +1,9 @@
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
+import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
+import { getFriendsByLineUserIds, readProxyPushRecipient } from './line-proxy-recipients.js';
+import { hasSuppressedDeliveryRecipients } from '@line-crm/db/src/friend-delivery-consents.js';
 import { Hono } from 'hono';
+import { readBoundedBytes, readBoundedText } from '../lib/input-errors.js';
 import type { Context } from 'hono';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Message } from '@line-crm/line-sdk';
@@ -14,48 +19,32 @@ import {
   OPERATION_CAPABILITIES,
 } from '@line-crm/db';
 import type { Friend, LineAccount, OperationCapability } from '@line-crm/db';
+
+
+
 import { OPERATION_PROXY_CAPABILITY_HEADER } from '../services/operation-send-paths.js';
 import { authenticateApiToken } from '../middleware/auth.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
+import { accountFeatureAvailability } from '../services/feature-enforcement.js';
 import { messageToLogPayload } from '../services/step-delivery.js';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 /**
- * LINE Messaging API 互換プロキシ。
- *
- * 外部エージェント (Codex / Claude Code / スクリプト等) が LINE API を直接叩くと
- * messages_log に残らず admin UI のチャット履歴から欠落する。このプロキシは
- * ベースURLを `https://api.line.me` → `https://<worker>/line-api` に差し替える
- * だけで送信を messages_log に記録する drop-in 経路を提供する。
- * 通常は source='external'、人間が個別返信する push は
- * X-Line-Harness-Source: manual を付けると source='manual' で記録する。
- *
- * 認証は2系統:
- * 1. チャネルアクセストークン (drop-in 移行用) — line_accounts /
- *    env.LINE_CHANNEL_ACCESS_TOKEN と照合。未登録トークンは 401 (オープンリレー防止)。
- * 2. harness API キー (staff key / env API_KEY) — worker が保持するチャネル
- *    トークンで上流を呼ぶ。エージェントにチャネルトークンを配らずに済むので、
- *    トークンローテーション後はこちらが正規経路。複数アカウント構成では
- *    X-Line-Account-Id ヘッダー (line_accounts.id または channel_id) で送信元を指定。
- *
- * - /line-api/v2/bot/** → api.line.me へ透過転送 (メッセージ以外も可)。
- * - /line-api-data/v2/bot/** → api-data.line.me へ透過転送 (コンテンツ取得等)。
- * - 記録対象: push / multicast / broadcast。reply は replyToken から友だちを
- *   特定できないため転送のみ (reply token は webhook 受信者=worker しか持たない
- *   ので実運用では到達しない)。narrowcast は宛先が確定しないため転送のみ。
+ * LINE API の直接送信が管理画面のチャット履歴から欠落しないよう、push / multicast / broadcast を messages_log に記録して転送する。
+ * チャネルトークンは登録済みの値と照合し、未登録ならオープンリレーを防ぐため401で拒む。
+ * API キー認証では Worker がチャネルトークンを保持し、呼び出し元へ配らない。複数アカウントの送信元は X-Line-Account-Id で指定する。
+ * 担当者の個別返信だけ X-Line-Harness-Source: manual を付け、source='manual' とする。通常は source='external'。
+ * reply は replyToken から宛先を解決できず、narrowcast は宛先が未確定なので、記録せず転送する。
  */
 const lineProxy = new Hono<Env>();
 
-// LINE message payloads are small (multicast: 500 recipients + 5 messages).
-// 1 MiB matches the webhook body cap and bounds memory before upstream fetch.
+// multicast の500宛先・5メッセージを収めつつ、上流送信前のメモリを制限するため、本文は Webhook と同じ1MiBまでとする。
 const MAX_PROXY_BODY_SIZE = 1024 * 1024;
 
-// Non-message bodies can be binary (rich menu image upload — LINE caps it at
-// 1 MB). Buffered as ArrayBuffer to preserve bytes; 3 MiB leaves headroom.
+// 画像などのバイナリを壊さないよう ArrayBuffer で読み、LINE の1MB上限に余裕を持つ3MiBで制限する。
 const MAX_BINARY_BODY_SIZE = 3 * 1024 * 1024;
 
-// POST endpoints inspected for logging. reply/narrowcast are included so the
-// body is parsed as JSON (never binary) and the not-logged warning fires.
+// reply/narrowcast も JSON として解析し、履歴へ残らないことを案内する。
 const MESSAGE_SEND_PATHS = new Set([
   '/v2/bot/message/push',
   '/v2/bot/message/multicast',
@@ -64,7 +53,7 @@ const MESSAGE_SEND_PATHS = new Set([
   '/v2/bot/message/narrowcast',
 ]);
 
-// broadcast_dispatch の緊急停止 (#960) で止める送信パス。
+// broadcast_dispatch の緊急停止  で止める送信パス。
 // 例外は2系統: reply (replyToken 前提の1:1返信) と、push に
 // X-Line-Harness-Source: manual を付けた担当者の個別返信。自動 push
 // (manual 指定なし) は一斉送信と同じく停止対象。
@@ -74,19 +63,12 @@ const BULK_DISPATCH_PATHS = new Set([
   '/v2/bot/message/narrowcast',
 ]);
 
-// Unknown recipients cost a getProfile subrequest plus ~4 D1 queries each; cap
-// them so a multicast full of strangers cannot exhaust the Workers subrequest
-// budget. Overflow is skipped WITH a console.warn — never silently.
+// 未知の宛先はプロフィール取得と複数の D1 問い合わせを消費するため件数を制限する。超過分は黙って落とさず警告を残す。
 const MAX_FRIEND_CREATIONS = 20;
 
-// D1 caps bound parameters at ~100 per statement. 8 params per row → 12 rows
-// per INSERT keeps each statement legal while packing ~300 rows per db.batch
-// subrequest (25 statements), so even large broadcasts stay in budget.
-const ROWS_PER_INSERT = 12;
+// D1 の約100バインド上限に収めるため、9引数の行を11行ずつ INSERT し、25文を batch にまとめて問い合わせ予算を守る。
+const ROWS_PER_INSERT = 11;
 const STATEMENTS_PER_BATCH = 25;
-
-// Chunk size for friend lookups via IN (...) — same 100-bind ceiling.
-const LOOKUP_CHUNK = 90;
 
 const AUTH_FAILED = {
   message:
@@ -110,13 +92,15 @@ type LogRow = {
 };
 
 type ResolvedCaller = {
-  /** Channel access token used against api.line.me / api-data.line.me. */
+  /** 上流の LINE API で使うチャネルアクセストークン。 */
   upstreamToken: string;
-  /** line_accounts.id when the channel is DB-registered, else null (env default). */
+  /** DB 登録済みならアカウント ID、環境の既定なら null を使う。 */
   lineAccountId: string | null;
-  /** Total number of registered accounts — used to scope broadcast logging. */
+  /**
+ * 配信ログの範囲を確定するため、登録アカウントの総数を持つ。
+ */
   accountCount: number;
-  /** Present only when the caller authenticated with a Harness staff key. */
+  /** Harness のスタッフキーで認証した場合だけ保持する。 */
   staff?: Awaited<ReturnType<typeof authenticateApiToken>>;
 };
 
@@ -130,22 +114,13 @@ function asMessages(value: unknown): Message[] {
   return value.filter((m): m is Message => !!m && typeof m === 'object' && 'type' in m);
 }
 
-/**
- * Resolve the caller to a channel. Channel tokens are matched against
- * line_accounts / env (drop-in mode); harness API keys (staff key / env
- * API_KEY) map to a channel via X-Line-Account-Id, the single active account,
- * or the env default token. Returns a Response on auth/validation failure.
- */
+/** チャネルトークンは DB・環境へ照合し、Harness の API キーは指定アカウント・単一の稼働アカウント・既定トークンへ解決する。認証や検証に失敗したら応答を返す。 */
 async function resolveCaller(c: Context<Env>, token: string): Promise<ResolvedCaller | Response> {
   const accounts = await listLineAccountsWithTenantStatus(c.env.DB);
-  // This is the last server-side gate before api.line.me. Keeping stopped
-  // accounts out of token resolution protects every proxy-based dispatcher,
-  // even if a future job forgets its claim-time filter.
+  // LINE API の直前の共通境界として、停止中アカウントをトークン解決から外す。個別処理が取得時の検査を忘れても送信させない。
   const active = accounts.filter((a) => a.is_active && a.tenant_status === 'active');
 
-  // A DB-registered channel token always keeps its tenant boundary. Without
-  // this check, a stopped tenant whose token also happens to be configured as
-  // the environment default could fall through to the legacy env-token path.
+  // DB にあるトークンは統括境界を保つ。同じ値が環境にもあっても、停止中の統括が代替経路へ抜けないようにする。
   const registeredByToken = accounts.find((a) => a.channel_access_token === token);
   if (registeredByToken && registeredByToken.tenant_status !== 'active') {
     return c.json({ code: 'TENANT_SUSPENDED', message: '契約先の利用が停止されています' }, 403);
@@ -159,7 +134,7 @@ async function resolveCaller(c: Context<Env>, token: string): Promise<ResolvedCa
       accountCount: active.length,
     };
   }
-  if (token === c.env.LINE_CHANNEL_ACCESS_TOKEN) {
+  if (token === c.env.LINE_CHANNEL_ACCESS_TOKEN && !registeredByToken) {
     return { upstreamToken: token, lineAccountId: null, accountCount: active.length };
   }
 
@@ -203,6 +178,13 @@ async function resolveCaller(c: Context<Env>, token: string): Promise<ResolvedCa
     };
   }
   if (c.env.LINE_CHANNEL_ACCESS_TOKEN) {
+    // 稼働アカウントが0でも登録済みアカウントの停止を守る。未登録の互換用既定値だけを所属なしで扱う。
+    const registeredDefault = accounts.some(
+      (a) => a.channel_access_token === c.env.LINE_CHANNEL_ACCESS_TOKEN,
+    );
+    if (registeredDefault || !await canAccessAllLineAccounts(c.env.DB, staff, [null])) {
+      return c.json({ message: 'LINE account not found' }, 404);
+    }
     return {
       upstreamToken: c.env.LINE_CHANNEL_ACCESS_TOKEN,
       lineAccountId: null,
@@ -227,54 +209,7 @@ function requiredProxyPermission(method: string, path: string): string | null {
   return null;
 }
 
-/** Look up friends for a set of userIds in IN-clause chunks (≤100 binds each). */
-async function getFriendsByLineUserIds(
-  db: D1Database,
-  userIds: string[],
-  lineAccountId: string | null,
-): Promise<Map<string, Friend>> {
-  const found = new Map<string, Friend>();
-  for (let i = 0; i < userIds.length; i += LOOKUP_CHUNK) {
-    const chunk = userIds.slice(i, i + LOOKUP_CHUNK);
-    const placeholders = chunk.map(() => '?').join(',');
-    if (lineAccountId) {
-      const scoped = await db
-        .prepare(
-          `SELECT * FROM friends
-            WHERE line_account_id = ?
-              AND line_user_id IN (${placeholders})`,
-        )
-        .bind(lineAccountId, ...chunk)
-        .all<Friend>();
-      for (const row of scoped.results ?? []) found.set(row.line_user_id, row);
-    }
-
-    // 別アカウント所有の行には触れない (Issue #961)。拾うのは未割当
-    // (line_account_id IS NULL) の行だけ。他アカウントの友だちへ送信を
-    // 記録する場合は、行を移す代わりにこのアカウント用の行を作る側へ回す。
-    const unresolved = chunk.filter((lineUserId) => !found.has(lineUserId));
-    if (unresolved.length > 0) {
-      const unresolvedPlaceholders = unresolved.map(() => '?').join(',');
-      const fallback = await db
-        .prepare(
-          `SELECT * FROM friends
-            WHERE line_account_id IS NULL
-              AND line_user_id IN (${unresolvedPlaceholders})`,
-        )
-        .bind(...unresolved)
-        .all<Friend>();
-      for (const row of fallback.results ?? []) found.set(row.line_user_id, row);
-    }
-  }
-  return found;
-}
-
-/**
- * Create a friend row for a recipient we have never seen. Mirrors
- * ensureFriendFromWebhookUser (webhook.ts) except that line_account_id is only
- * set on newly created rows — an outgoing push must not rebind an existing
- * friend's account attribution.
- */
+/** 未知の宛先は友だちを作るが、送信を理由に既存友だちの所属を変えないよう、line_account_id は新規作成時だけに設定する。 */
 async function createFriendForRecipient(
   db: D1Database,
   lineClient: LineClient,
@@ -286,7 +221,7 @@ async function createFriendForRecipient(
     try {
       profile = await lineClient.getProfile(userId);
     } catch (err) {
-      console.error('[line-proxy] getProfile failed', err);
+      logger.error("line_proxy.create_friend_for_recipient_failed");
     }
 
     const friend = await upsertFriend(db, {
@@ -307,17 +242,17 @@ async function createFriendForRecipient(
     }
     return friend;
   } catch (err) {
-    console.error('[line-proxy] friend creation failed', err);
+    logger.error("line_proxy.create_friend_for_recipient_failed");
     return null;
   }
 }
 
 /**
- * R381: 同じ送信キー（X-Line-Retry-Key）への再送で履歴を二重に書かないため、
+ * 同じ送信キー（X-Line-Retry-Key）への再送で履歴を二重に書かないため、
  * キーがある送信は内容から決まるIDを使う。初回の200で履歴を書けなかった
  * 場合も、LINEが「受理済み」を返す409の再送で同じIDへ同じ行を補完できる。
  */
-async function deterministicLogId(seed: string): Promise<string> {
+export async function deterministicLogId(seed: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed));
   const bytes = new Uint8Array(digest.slice(0, 16));
   bytes[6] = (bytes[6] & 0x0f) | 0x50;
@@ -326,20 +261,21 @@ async function deterministicLogId(seed: string): Promise<string> {
   return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`;
 }
 
-/** Multi-row INSERT keeps large broadcasts within the D1 subrequest budget. */
+/** 多数配信でも D1 の問い合わせ予算を守るよう、履歴を複数行 INSERT にする。 */
 async function insertLogRows(
   db: D1Database,
   rows: LogRow[],
   source: ProxyLogSource,
   logKey?: string | null,
+  sentAt = jstNow(),
+  staffId: string | null = null,
 ): Promise<void> {
   if (rows.length === 0) return;
-  const now = jstNow();
   const statements: D1PreparedStatement[] = [];
   for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
     const chunk = rows.slice(i, i + ROWS_PER_INSERT);
     const values = chunk
-      .map(() => `(?, ?, 'outgoing', ?, ?, NULL, NULL, ?, ?, ?, ?)`)
+      .map(() => `(?, ?, 'outgoing', ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`)
       .join(', ');
     const params: unknown[] = [];
     for (const [index, row] of chunk.entries()) {
@@ -353,13 +289,14 @@ async function insertLogRows(
         row.deliveryType,
         source,
         row.lineAccountId,
-        now,
+        sentAt,
+        staffId,
       );
     }
     statements.push(
       db
         .prepare(
-          `INSERT OR IGNORE INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, delivery_type, source, line_account_id, created_at)
+          `INSERT OR IGNORE INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, delivery_type, source, line_account_id, created_at, sent_by_staff_id)
            VALUES ${values}`,
         )
         .bind(...params),
@@ -371,16 +308,12 @@ async function insertLogRows(
 }
 
 /** 1:1 push は operator 手動送信と同じ扱いでチャットを更新する (chats.ts:608 と同型)。 */
-async function touchChat(db: D1Database, friendId: string): Promise<void> {
+async function touchChat(db: D1Database, friendId: string, manualReply: boolean, sentAt: string): Promise<void> {
   const chat = (await getChatByFriendId(db, friendId)) ?? (await createChat(db, { friendId }));
-  await updateChat(db, chat.id, { status: 'in_progress', lastMessageAt: jstNow() });
+  await updateChat(db, chat.id, { status: 'in_progress', lastMessageAt: sentAt, manualReply });
 }
 
-/**
- * Record a successfully forwarded send into messages_log. Never throws: the
- * upstream send already happened, so a logging failure must not turn the
- * caller's 200 into an error (it would trigger client retries = double sends).
- */
+/** 上流では送信済みなので、履歴保存の失敗で200をエラーへ変えて再送を誘発しない。記録処理は例外を外へ投げない。 */
 async function logProxySend(
   db: D1Database,
   caller: ResolvedCaller,
@@ -388,6 +321,7 @@ async function logProxySend(
   rawBody: string,
   source: ProxyLogSource,
   logKey?: string | null,
+  knownPushRecipient?: Friend | null,
 ): Promise<void> {
   try {
     const parsed = JSON.parse(rawBody) as ParsedSend;
@@ -407,15 +341,19 @@ async function logProxySend(
 
     if (path === '/v2/bot/message/push' && typeof parsed.to === 'string') {
       if (!LINE_USER_ID_RE.test(parsed.to)) {
-        console.warn(`[line-proxy] push to non-user target not logged: ${parsed.to.slice(0, 4)}…`);
+        logger.warn("line_proxy.record_push_send_failed");
         return;
       }
       const friend =
-        (await getFriendByLineUserIdForAccount(db, parsed.to, lineAccountId)) ??
+        (knownPushRecipient !== undefined ? knownPushRecipient : await getFriendByLineUserIdForAccount(db, parsed.to, lineAccountId)) ??
         (await createFriendForRecipient(db, lineClient, parsed.to, lineAccountId));
       if (!friend) return;
-      await insertLogRows(db, rowsFor(friend.id, 'push'), source, logKey);
-      await touchChat(db, friend.id);
+      const sentAt = jstNow();
+      const staffId = source === 'manual' && caller.staff?.id
+        ? (await db.prepare('SELECT id FROM staff_members WHERE id=?').bind(caller.staff.id).first<{ id: string }>())?.id ?? null
+        : null;
+      await insertLogRows(db, rowsFor(friend.id, 'push'), source, logKey, sentAt, staffId);
+      await touchChat(db, friend.id, source === 'manual', sentAt);
       return;
     }
 
@@ -442,22 +380,17 @@ async function logProxySend(
         if (friend) rows.push(...rowsFor(friend.id, 'push'));
       }
       if (skipped > 0) {
-        console.warn(
-          `[line-proxy] multicast: ${skipped} unknown recipients not logged (friend-creation cap ${MAX_FRIEND_CREATIONS})`,
-        );
+        logger.warn("line_proxy.record_multicast_send_failed");
       }
       await insertLogRows(db, rows, source, logKey);
       return;
     }
 
     if (path === '/v2/bot/message/broadcast') {
-      // A LINE broadcast reaches the followers of ONE channel. Scope the log
-      // to that channel's friends; with a single registered account the whole
-      // friends table belongs to it (legacy rows may carry NULL account_id).
+      // broadcast は1チャネルにしか届かないため、その所属の友だちだけを記録する。単一登録では所属 NULL の互換データも含める。
       let friendIds: string[] = [];
       if (caller.accountCount <= 1 && lineAccountId) {
-        // Single active account: legacy rows may carry NULL account_id, but
-        // rows pinned to a deactivated account are not this channel's followers.
+        // 単一稼働でも、停止した別アカウントに固定された行は対象に含めない。
         const result = await db
           .prepare(
             'SELECT id FROM friends WHERE is_following = 1 AND (line_account_id = ? OR line_account_id IS NULL)',
@@ -477,27 +410,21 @@ async function logProxySend(
           .all<{ id: string }>();
         friendIds = (result.results ?? []).map((r) => r.id);
       } else {
-        // Multi-account install + unregistered env token: the recipient set is
-        // unknowable, and logging every friend would fabricate sends on other
-        // accounts' timelines. Register the account to get broadcast logging.
-        console.warn(
-          '[line-proxy] broadcast not logged: env token is not registered in line_accounts and multiple accounts exist',
-        );
+        // 複数アカウントで未登録トークンの宛先は特定できないため、全友だちへ送った履歴を作らない。全体配信の記録にはアカウント登録が必要。
+        logger.warn("line_proxy_broadcast_not_logged_env_token_is_not_registered_in_line_accounts_and_multiple_accou");
         return;
       }
       const rows = friendIds.flatMap((friendId) => rowsFor(friendId, null));
       await insertLogRows(db, rows, source, logKey);
-      console.log(`[line-proxy] broadcast logged for ${friendIds.length} friends`);
+      logger.log("routes_line_proxy_log");
       return;
     }
 
     if (path === '/v2/bot/message/reply' || path === '/v2/bot/message/narrowcast') {
-      console.warn(
-        `[line-proxy] ${path} forwarded but not logged (recipient cannot be resolved)`,
-      );
+      logger.warn("line_proxy.record_broadcast_send_failed");
     }
   } catch (err) {
-    console.error('[line-proxy] logProxySend failed:', err);
+    logger.error("line_proxy.log_proxy_send_failed");
   }
 }
 
@@ -505,8 +432,7 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
   return async (c: Context<Env>): Promise<Response> => {
     const url = new URL(c.req.url);
     const encodedPath = url.pathname.slice(prefix.length);
-    // Percent-encoded paths (/%70ush) must not dodge the message-send check —
-    // LINE decodes them upstream, so match against the decoded form.
+    // 上流が復号する /%70ush などで検査を回避しないよう、復号したパスで送信を判定する。
     let path: string;
     try {
       path = decodeURIComponent(encodedPath);
@@ -520,8 +446,7 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
     const token = bearerToken(c.req.header('Authorization'));
     if (!token) return c.json(AUTH_FAILED, 401);
 
-    // Resolve the token to a known channel or harness key. Unknown tokens are
-    // rejected so the worker cannot be used as an open relay.
+    // オープンリレーを防ぐため、既知のチャネルまたは Harness キー以外のトークンは拒む。
     const caller = await resolveCaller(c, token);
     if (caller instanceof Response) return caller;
 
@@ -535,9 +460,33 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
     }
     const isMessageSend = logSends && method === 'POST' && MESSAGE_SEND_PATHS.has(path);
 
+    // 互換入口も、認証方式によらず管理 API と同じ機能スイッチ・契約を守る。
+    const featureId = method === 'POST' && BULK_DISPATCH_PATHS.has(path)
+      ? 'broadcasts'
+      : /^\/v2\/bot\/(?:richmenu(?:\/|$)|user\/[^/]+\/richmenu(?:\/|$))/.test(path) ? 'rich_menus' : null;
+    if (featureId && !caller.lineAccountId && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      return c.json({
+        code: 'LINE_ACCOUNT_REQUIRED',
+        message: 'Register this LINE channel before using account-scoped features.',
+      }, 400);
+    }
+    if (featureId && caller.lineAccountId) {
+      const availability = await accountFeatureAvailability(c.env.DB, caller.lineAccountId, featureId);
+      const retainedRead = ['GET', 'HEAD'].includes(method) && availability.reason === 'contract_unavailable';
+      if (!availability.effectiveEnabled && !retainedRead) {
+        return c.json({
+          message: availability.message,
+          code: availability.reason === 'contract_unavailable' ? 'FEATURE_NOT_ENTITLED'
+            : availability.reason === 'dependency_disabled' ? 'FEATURE_DEPENDENCY_DISABLED' : 'FEATURE_DISABLED',
+          featureId,
+          reason: availability.reason,
+        }, 403);
+      }
+    }
+
     // Proxy 経由の自動送信と、人間が行う個別返信を区別する。未指定は従来どおり
-    // external。manual は 1:1 push だけに限定し、一斉配信で未対応をまとめて消す
-    // 事故を防ぐ。独自ヘッダーは上流 LINE API には転送しない。
+    // external。manual は 1:1 push だけに限定し、一斉配信で未対応がまとめて
+    // 消えないようにする。独自ヘッダーは上流 LINE API には転送しない。
     const requestedSource = c.req.header('X-Line-Harness-Source');
     let logSource: ProxyLogSource = 'external';
     if (isMessageSend && requestedSource) {
@@ -553,9 +502,7 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       logSource = 'manual';
     }
 
-    // Message sends are buffered as text (needed for log parsing). Everything
-    // else is buffered as raw bytes — e.g. rich menu image upload is binary
-    // and text-decoding it would corrupt the payload.
+    // 履歴の解析に必要なメッセージはテキストで読み、画像などはバイト列のまま読み、文字コード変換で壊さない。
     let rawBody: string | undefined;
     let binaryBody: ArrayBuffer | undefined;
     if (method !== 'GET' && method !== 'HEAD') {
@@ -565,15 +512,34 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
         return c.json({ message: 'Payload too large' }, 413);
       }
       if (isMessageSend) {
-        rawBody = await c.req.text();
-        if (new TextEncoder().encode(rawBody).byteLength > cap) {
+        const text = await readBoundedText(c.req.raw, cap);
+        if (text === null) {
           return c.json({ message: 'Payload too large' }, 413);
         }
+        rawBody = text;
       } else {
-        binaryBody = await c.req.arrayBuffer();
-        if (binaryBody.byteLength > cap) {
+        const bytes = await readBoundedBytes(c.req.raw, cap);
+        if (bytes === null) {
           return c.json({ message: 'Payload too large' }, 413);
         }
+        binaryBody = bytes.buffer as ArrayBuffer;
+      }
+    }
+
+    if (isMessageSend && rawBody) {
+      // LINEへ渡すメッセージだけを検査し、他のAPI本文・バイナリはそのまま中継する。
+      let payload: { messages?: unknown } | null = null;
+      try { payload = JSON.parse(rawBody); } catch { /* 不正JSONの扱いは既存経路に任せる */ }
+      if (hqMediaPreviewUrls(payload?.messages).length) {
+        // 入口の分類だけを固定文字列で残し、本文・URL・顧客IDは渡さない。
+        const event = path === '/v2/bot/message/push' ? 'line_proxy_hq_preview_rejected.push'
+          : path === '/v2/bot/message/reply' ? 'line_proxy_hq_preview_rejected.reply'
+          : path === '/v2/bot/message/multicast' ? 'line_proxy_hq_preview_rejected.multicast'
+          : path === '/v2/bot/message/broadcast' ? 'line_proxy_hq_preview_rejected.broadcast'
+          : path === '/v2/bot/message/narrowcast' ? 'line_proxy_hq_preview_rejected.narrowcast'
+          : 'line_proxy_hq_preview_rejected';
+        logger.warn(event);
+        return c.json({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE', message: '統括メディアの見本URLは配信できません。統括で公開した画像を選んでください' }, 422);
       }
     }
 
@@ -586,13 +552,13 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
     if (retryKey) headers['X-Line-Retry-Key'] = retryKey;
 
     /*
-     * 緊急停止の判定は副作用 (上流fetch) の直前に置く (#960 / #1050)。
+     * 緊急停止の判定は副作用 (上流fetch) の直前に置く。
      * broadcast/multicast/narrowcast と manual 指定なしの自動 push は、
      * 該当 capability が止まっている間は上流へ一切出さない。
      * 例外は reply と X-Line-Harness-Source: manual の push —— 人間が
      * 相手を見て送る1:1返信は一斉送信の停止対象ではない。
      *
-     * #1050: X-Line-Harness-Capability で送信経路の停止対象を名乗れる。
+     * X-Line-Harness-Capability で送信経路の停止対象を名乗れる。
      * 値が無い・知らない値の自動送信は従来どおり broadcast_dispatch
      * (一斉送信 = 安全側) として止める。
      * アカウント単位の停止とグローバル (*) の停止の両方が効く。
@@ -617,6 +583,26 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       );
     }
 
+    let knownPushRecipient: Friend | null | undefined;
+    if(isBulkDispatch) {
+      let uids:string[]|undefined;
+      if(path.endsWith('/push')||path.endsWith('/multicast')) {
+        let payload: {to?:unknown};
+        try {payload=JSON.parse(rawBody??'{}');} catch {return c.json({message:'Invalid message payload'},400);}
+        if(typeof payload.to==='string') uids=[payload.to];
+        else if(Array.isArray(payload.to)&&payload.to.every(v=>typeof v==='string')) uids=payload.to;
+        else return c.json({message:'Invalid message recipients'},400);
+      }
+      let suppressed: boolean;
+      if(path==='/v2/bot/message/push'&&caller.lineAccountId&&uids?.length===1&&LINE_USER_ID_RE.test(uids[0])) {
+        const recipient=await readProxyPushRecipient(c.env.DB,caller.lineAccountId,uids[0]);
+        knownPushRecipient=recipient.friend; suppressed=recipient.suppressed;
+      } else suppressed=await hasSuppressedDeliveryRecipients(c.env.DB,caller.lineAccountId,uids);
+      if(suppressed) {
+        return c.json({message:'Message dispatch contains recipients with delivery suppression',code:'DELIVERY_CONSENT_SUPPRESSED'},409);
+      }
+    }
+
     let upstream: Response;
     try {
       upstream = await fetch(`${upstreamBase}${encodedPath}${url.search}`, {
@@ -626,12 +612,12 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      console.error('[line-proxy] upstream fetch failed:', err);
+      logger.error("line_proxy.proxy_handler_failed");
       return c.json({ message: 'Upstream request failed' }, 502);
     }
 
     /*
-     * R381: LINE が同じ送信キーを受理済みとして返す409（応答消失後の再送
+     * LINE が同じ送信キーを受理済みとして返す409（応答消失後の再送
      * など）でも履歴を書く。本文は一度だけ届いているが、初回の200で履歴の
      * 保存が落ちたとき、再送の409へ追従して同じ決まったIDの行を補完する。
      * insertLogRows は送信キーから決まるIDの INSERT OR IGNORE なので、
@@ -641,10 +627,8 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       retryKey && upstream.status === 409 && upstream.headers.get('x-line-accepted-request-id'),
     );
     if (isMessageSend && rawBody && (upstream.ok || dedupeAccepted)) {
-      // Log in the background where possible: a multicast to hundreds of
-      // friends must not delay the client response (timeout → client retry →
-      // double send). Falls back to inline await outside a Workers runtime.
-      const logging = logProxySend(c.env.DB, caller, path, rawBody, logSource, retryKey);
+      // 多数宛先の記録で応答が遅れ再送されないよう、可能ならバックグラウンドへ分ける。Workers 以外ではその場で待つ。
+      const logging = logProxySend(c.env.DB, caller, path, rawBody, logSource, retryKey, knownPushRecipient);
       try {
         c.executionCtx.waitUntil(logging);
       } catch {
@@ -663,8 +647,7 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       if (value) responseHeaders.set(name, value);
     }
 
-    // Stream the body through — api-data downloads (images, video) can be
-    // large binary; buffering them as text would corrupt and bloat memory.
+    // 大きな画像・動画でメモリを膨らませたり内容を壊したりしないよう、応答は stream のまま返す。
     return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
   };
 }

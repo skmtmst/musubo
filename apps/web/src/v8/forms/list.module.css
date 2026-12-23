@@ -1,0 +1,531 @@
+/*
+ * ★V8 回答フォームの一覧（Pencil ・1152 ・閲覧のみ ・アーカイブ・削除 ）。
+ * 枠・見出し・数の帯・フォルダの列・道具の段の外枠は型（ListPage）が持つ。
+ * 値は globals.css の `[data-theme="v8"]` の `--tpl-fm-*`。
+ */
+
+/* 一覧の状態の印だけを持つ包み。型（ListPage）の置き方は変えない。 */
+.root {
+  display: contents;
+}
+
+.folderNote {
+  word-break: normal;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-fm-note-lh);
+}
+
+.textButton {
+  margin-left: var(--tpl-fm-text-button-gap);
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 閲覧のみの帯。見出しの下。薄い青の地・目の印・枠なし。 */
+.viewerBand { margin-bottom: var(--tpl-fm-band-after); }
+
+/* 道具の段（広い板）：探す・札3つ … 並び・件数を1本に。 */
+.wideTools {
+  display: flex;
+  flex-basis: 100%;
+  min-width: 0;
+  --list-search-width: var(--tpl-fm-search-w);
+}
+
+.wideTools > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.chipGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.sortBox,
+.perPageBox {
+  flex-shrink: 0;
+}
+
+.sortBox {
+  width: var(--tpl-fm-sort-w);
+}
+
+.sortBox :global(*) {
+  max-width: 100%;
+}
+
+.sortBox :global(button) {
+  width: 100%;
+}
+
+/* 1152 の板：1段目と2段目。 */
+.narrowTools {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--tpl-fm-narrow-row-gap);
+  /* 絵の2段目の下は12（型の段は上下14）。 */
+  margin-bottom: var(--tpl-fm-narrow-after);
+}
+
+.narrowRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.narrowFolder {
+  width: var(--tpl-fm-folder-w);
+}
+
+.narrowFolder :global(*) {
+  max-width: 100%;
+}
+
+.narrowFolder :global(button) {
+  width: 100%;
+}
+
+.narrowSearch {
+  width: var(--tpl-fm-search-w);
+}
+
+.spacer {
+  flex: 1 1 0;
+}
+
+/* 数の帯の説明：狭い板では行き先の左で2行に折る（絵どおり）。 */
+.kpiDetailWrap {
+  display: block;
+  white-space: normal;
+  word-break: normal;
+}
+
+/* 数の帯：上の線は見出しの段と重ねない。 */
+
+/* 表。見出しと行の区切り線だけ。外側の枠は作らない。 */
+.tableWrap {
+  min-width: 0;
+}
+
+.colDest { width: var(--tpl-fm-col-dest); }
+/* 質問数は状態札と同じ短い補助列の幅に揃え、名前の幅を残す。 */
+.colQuestions { width: var(--tpl-fm-col-status); }
+.colStatus { width: var(--tpl-fm-col-status); }
+.colAnswers { width: var(--tpl-fm-col-answers); }
+.colUrl { width: var(--tpl-fm-col-url); }
+.colMenu { width: var(--tpl-fm-col-menu); }
+
+.headCell {
+  text-align: left;
+}
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-fm-name-gap);
+  min-width: 0;
+}
+
+.cellTitle,
+.cellTitleButton {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-action);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cellTitleButton {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  line-height: inherit;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cellTitleButton:hover {
+  text-decoration: underline;
+}
+
+.cellSub {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  /* 名前の前のフォルダの丸の分だけ下げて、名前の頭にそろえる（説明の行）。 */
+  padding-inline-start: var(--tpl-folder-dot-indent);
+  color: var(--color-ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.destCell {
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fm-cell-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.answerCell {
+  white-space: nowrap;
+}
+
+.answerCount {
+  display: block;
+  color: var(--color-action);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-fm-answer-lh);
+}
+
+.answerCount[data-zero] {
+  color: var(--color-ink-faint);
+}
+
+a.answerCount:hover {
+  text-decoration: underline;
+}
+
+.answerSub {
+  display: block;
+  margin-top: var(--tpl-fm-answer-gap);
+  overflow: hidden;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-fm-answer-sub-lh);
+  text-overflow: ellipsis;
+}
+
+/* URL をコピー（枠なしのボタン・印＋文字）。 */
+.urlButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-fm-url-gap);
+  height: var(--tpl-fm-control-h);
+  padding: var(--tpl-fm-url-pad);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-ink-secondary);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-fm-url-lh);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.urlButton:hover:not(:disabled) {
+  background: var(--color-canvas-sunken);
+}
+
+.urlButton:disabled {
+  cursor: not-allowed;
+}
+
+.menuCell {
+  text-align: right;
+}
+
+.menuBox {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* 行の「…」は絵の 28 角（白い地・薄い枠）。 */
+.menuBox > button {
+  width: var(--tpl-fm-menu-size);
+  min-width: 0;
+  height: var(--tpl-fm-menu-size);
+  min-height: 0;
+}
+
+.skeletonName {
+  display: block;
+  width: 60%;
+  height: var(--tpl-fm-skeleton-bar);
+}
+
+.skeletonShort {
+  display: block;
+  width: 70%;
+  height: var(--tpl-fm-skeleton-bar);
+}
+
+.pagerSolo {
+  margin: 0;
+  padding: var(--tpl-fm-pager-pad);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  line-height: var(--tpl-fm-pager-lh);
+}
+
+.pagerCount {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  line-height: var(--tpl-fm-pager-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空・失敗の1枚。 */
+.stateCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tpl-cell-gap-half);
+  padding: var(--tpl-fm-state-pad);
+  text-align: center;
+}
+
+.stateIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-fm-state-icon);
+  height: var(--tpl-fm-state-icon);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-tile);
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+}
+
+.stateIcon[data-tone='error'] {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.stateTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-card-title-size);
+  font-weight: 600;
+}
+
+.stateDesc {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-label);
+}
+
+.alertText {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+/* 右のパネルの中身（フォルダ・移す・複製・詳細）。 */
+.panelNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+.panelField {
+  display: block;
+  margin-top: var(--tpl-fm-panel-gap);
+}
+
+.panelLabel {
+  display: block;
+  margin: var(--tpl-fm-panel-gap) 0 var(--tpl-fm-panel-label-gap);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+.panelField > .panelLabel {
+  margin-top: 0;
+}
+
+.required {
+  color: var(--color-danger);
+}
+
+.panelInput {
+  width: 100%;
+  height: var(--tpl-fm-control-h);
+  padding: var(--tpl-fm-input-pad);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--text-label);
+}
+
+.panelInput:focus-visible {
+  outline: var(--tpl-fm-focus-ring) solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.colorRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.colorSwatch {
+  width: var(--tpl-fm-swatch);
+  height: var(--tpl-fm-swatch);
+  border: 0;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.colorSwatch[data-selected] {
+  outline: var(--tpl-fm-focus-ring) solid var(--color-focus-ring);
+  outline-offset: var(--tpl-fm-focus-ring);
+}
+
+.panelActions,
+.panelFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--tpl-toolbar-gap);
+  margin-top: var(--tpl-fm-panel-gap);
+}
+
+.panelFooter {
+  margin-top: 0;
+}
+
+.panelFooterSplit {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.panelValue {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.panelValueRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-toolbar-gap);
+  margin: 0;
+}
+
+.panelButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-toolbar-gap);
+  margin-top: var(--tpl-fm-panel-gap);
+}
+
+.radioList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-fm-radio-gap);
+}
+
+/* アーカイブ・削除の窓。 */
+.dialogNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+.breakAll {
+  word-break: break-all;
+}
+
+/* アーカイブ・削除の窓の中身。絵は頭の下 14・段の間 14・ボタンの上 14。共通の中身の余白 24 との差を詰める。 */
+.archiveBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-fm2-dialog-gap);
+  width: 100%;
+  margin-block: var(--tpl-fm2-dialog-pull);
+}
+
+.archiveLead {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  line-height: var(--tpl-fm2-lh-label);
+}
+
+.archiveBody .impactOptionTitle {
+  line-height: var(--tpl-fm2-lh-label);
+}
+
+.archiveBody .impactOptionDesc {
+  line-height: var(--tpl-fm2-lh-caption);
+}
+
+.impactOptions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.impactOption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-fm-option-gap);
+  padding: var(--tpl-fm-option-pad);
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline);
+}
+
+.impactOption[data-tone='recommended'] {
+  background: var(--color-success-bg);
+  outline: var(--tpl-fm-option-outline) solid var(--color-accent-deep);
+}
+
+.impactOptionTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.impactOptionTitle[data-tone='danger'] {
+  color: var(--color-status-danger);
+}
+
+/* 削除できないときは、絵どおりカードの文字を薄くする（押せる道はアーカイブだけ）。 */
+.impactOption[data-disabled] {
+  opacity: var(--tpl-fm2-disabled-opacity);
+}
+
+.impactOptionDesc {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+/* 窓の下の帯。危ないボタンは左端、キャンセル・アーカイブは真ん中（左右24・下24、線なし）。 */
+.dialogActions {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+  width: 100%;
+  padding: var(--tpl-fm-dialog-actions-pad);
+}
+
+.dialogActionsSide {
+  display: flex;
+  flex: 1 1 0;
+}
+
+.folderNote, .folderNoteNoticePlacement { margin: 0; }
+
+.alertText, .alertTextNoticePlacement { margin: 0; }

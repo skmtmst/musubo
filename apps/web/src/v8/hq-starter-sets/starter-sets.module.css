@@ -1,0 +1,218 @@
+/* スタイルの初期セット。表の列は 種類 140・名称 残り・入り方 220・最終更新 140・… 28、行高 60。 */
+.body {
+  --hss-col-kind: 140px;
+  --hss-col-how: 220px;
+  --hss-col-menu: 28px;
+  --hss-col-open: 104px;
+  --hss-col-date: 140px;
+  --hss-row-h: 60px;
+  --hss-title-lh: 27px;
+  --hss-auto-pad: 14px 16px;
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+  padding: var(--polish-space-section);
+}
+
+.head,
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: var(--polish-space-row);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.title {
+  color: var(--color-ink);
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: var(--hss-title-lh);
+  white-space: nowrap;
+}
+
+.sectionTitle {
+  color: var(--color-ink);
+  font-size: var(--text-section);
+  font-weight: 700;
+}
+
+.buttonIcon {
+  width: var(--polish-icon-control);
+  height: var(--polish-icon-control);
+}
+
+.auto {
+  display: flex;
+  align-items: center;
+  gap: var(--polish-space-field);
+  padding: var(--hss-auto-pad);
+  border-radius: var(--polish-radius-card);
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+
+.autoText {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.autoTitle {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.autoNote {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+.table {
+  width: 100%;
+}
+
+.name {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.nameButton {
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent-deep);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sub {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+}
+
+
+.empty {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-body);
+}
+
+.row {
+  min-height: var(--hss-row-h);
+}
+
+.samples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-field);
+}
+
+.sampleCount {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+.sampleRow {
+  min-height: var(--polish-table-row);
+}
+
+.sampleName {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sampleBody {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: var(--polish-space-field);
+}
+
+.sampleText {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  white-space: pre-wrap;
+}
+
+.placeholders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--polish-space-row);
+}
+
+.date {
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.distribute {
+  --hss-fact-w: 120px;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: var(--hss-fact-w) minmax(0, 1fr);
+  gap: var(--polish-space-row) var(--polish-space-field);
+  padding: var(--polish-space-card);
+  border-radius: var(--polish-radius-card);
+  background: var(--color-surface-pearl);
+  font-size: var(--text-caption);
+}
+
+.facts dt {
+  color: var(--color-ink-secondary);
+}
+
+.facts dd {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.footLead {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+/* 中身を見る（読むだけ）：種類の中の物を 1 つずつ。 */
+.viewRows {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: var(--polish-space-field);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.viewRow {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--polish-space-row);
+}
+
+.viewName {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+}

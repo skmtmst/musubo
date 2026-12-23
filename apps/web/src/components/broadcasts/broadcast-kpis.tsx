@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react'
 import { api, type BroadcastListKpis, type BroadcastStats } from '@/lib/api'
 import { buildBroadcastKpiCards, countText } from './broadcast-kpi-values'
 import MetricValue from '@/components/ui/metric-value'
+import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 
 /** 帯の副題に出す数。中身は `broadcast-kpi-values.ts`。 */
 export { countText }
 
 /**
- * 一斉配信の一覧に出す数（設計 `q76C35` ★V6 6-1 一斉配信の帯）。
+ * 一斉配信の一覧に出す数（設計 `q76C35` ★管理画面 6-1 一斉配信の帯）。
  *
  * 設計の4枚は **予約中 / 下書き / 今月の配信 / 平均開封率** で、この順。
  * 前は「今月の配信 / 到達 / 平均開封率 / 失敗」で、枚数は合っていても
@@ -65,20 +66,21 @@ export default function BroadcastKpis({
       {cards.map((card) => (
         <div key={card.title} className="bg-canvas rounded-card border-hairline border p-4">
           <p className="text-ink-secondary text-xs font-medium">{card.title}</p>
-          <p className="mt-1 flex items-baseline gap-1">
-            {loading ? (
-              <span className="bg-canvas-sunken inline-block h-7 w-14 animate-pulse rounded" />
-            ) : (
-              // 監査6 #674: 数が無いときは「—」だけで単位を出さない（`—件` は数に見える）
+          <p className="text-body mt-1 flex items-baseline gap-1">
+            <DelayedSkeleton
+              loading={loading}
+              skeleton={<Skeleton className="h-7 w-14" />}
+            >
+              {/* 監査6 #674: 数が無いときは「—」だけで単位を出さない（`—件` は数に見える） */}
               <span className="text-ink text-2xl font-bold">
                 <MetricValue
                   value={typeof card.value === 'number' && Number.isFinite(card.value) ? card.value : null}
                   unit={card.unit}
                 />
               </span>
-            )}
+            </DelayedSkeleton>
           </p>
-          <p className="text-ink-faint mt-1 text-[11px] leading-relaxed">
+          <p className="text-ink-faint mt-1 text-micro leading-relaxed">
             {/*
               ★V7 `x63W5x`：読み込み中は「読み込んでいます」、失敗は
               「読み込めませんでした」と言い分ける（失敗の言葉で待たせない）。

@@ -1,5 +1,5 @@
 /*
- * マイペットの給与量（★V6 37-2「今日の目安」／★V6 37-1 会員 › 給与量）を実D1で固定する。
+ * マイペットの給与量（★37-2「今日の目安」／★37-1 会員 › 給与量）を実D1で固定する。
  *  1. 管理画面：主食のカロリー表を保存すると、登録済みペットの目安が計算し直される
  *  2. LIFF：ペット登録で避妊去勢・活動量・主食を受け取り、feeding（kcal・g）を返す
  *  3. LIFF：ペットの変更（体重など）で目安が変わる。他人のペットは変えられない
@@ -32,8 +32,8 @@ beforeEach(() => {
     INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-nen', 'channel-nen', '然', 'token', 'secret');
     INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following, created_at, updated_at) VALUES
-      ('friend-a', 'U-a', '山田 太郎', 'account-nen', 1, '2026-09-01', '2026-09-01'),
-      ('friend-b', 'U-b', '鈴木 一郎', 'account-nen', 1, '2026-09-01', '2026-09-01');
+      ('friend-a', 'U-a', '見本 141', 'account-nen', 1, '2026-09-01', '2026-09-01'),
+      ('friend-b', 'U-b', '見本 176', 'account-nen', 1, '2026-09-01', '2026-09-01');
     INSERT INTO nen_pet_profiles (id, friend_id, name, animal_type, gender, birthday, breed, weight_kg, concerns,
       recommended_daily_grams, recommended_daily_min_grams, recommended_daily_max_grams, venison_daily_grams, food_cycle_days, created_at, updated_at)
     VALUES ('pet-old', 'friend-a', 'モモ', 'dog', 'female', '2022-04-01', '柴犬', 10, '[]', 250, 200, 300, 25, 4, '2026-09-01', '2026-09-01');
@@ -124,7 +124,7 @@ describe('管理画面：主食のカロリー表', () => {
   });
 });
 
-describe('管理画面：然の商品（おやつ）と上限（★V6 37-3-A 更新）', () => {
+describe('管理画面：然の商品（おやつ）と上限（★37-3-A 更新）', () => {
   it('主食と然の商品を分けて保存し、然の鹿肉の目安（必要カロリー × 上限% ÷ 然商品の kcal）を保存する', async () => {
     const saved = await saveProducts([
       { name: 'ドライフード', kcalPer100g: 360, isDefault: true },

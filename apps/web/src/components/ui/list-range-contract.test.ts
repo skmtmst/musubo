@@ -1,80 +1,81 @@
-import { readFileSync } from 'node:fs'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { join } from 'node:path'
+import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
 import { describe, expect, it } from 'vitest'
+import Pagination, { CursorPagination } from '../shared/pagination'
+import ListRange from './list-range'
+import { Pager as NenPager } from '../../v8/nen-campaigns/list'
 
-/*
- * 監査6 #667: 一覧の件数表示は ListRange（「N件中 X〜Y件を表示」）に統一する。
- *
- * 以前は「1件中1〜1件」「0〜0件 / 全0件」「N個中」「Nつのうち」
- * 「を表示しています」と画面ごとに7形以上に分かれていた。
- * 一覧のフッターで件数を出すファイルは、ローカルに書き方を持たず
- * ListRange を呼ぶことだけをここで縛る。
- */
+const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8')
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-
-/**
- * 件数表示を ListRange へ寄せた一覧画面・部品。
- *
- * m22d: 「友だち追加時の配信 一覧」と「保留中の受信カード」は外す。
- * 件数は「数字のカード」の1か所に集約し、一覧の下では繰り返さない
- * （同じ「4件」「5件」が3〜4回出るため）。#667 の統一より
- * 「1画面に1か所」のほうが上（オーナー方針 2026-09-25）。
- */
-const LIST_RANGE_USERS: Array<[string, string]> = [
-  ['../../app/friends/page.tsx を使う友だち一覧', '../friends/friend-list-table.tsx'],
-  ['友だち追加時の配信 実行結果', '../../app/friend-add-settings/runs/page.tsx'],
+const LIST_RANGE_FILES: Array<[string, string]> = [
+  ['友だち一覧', '../friends/friend-list-table.tsx'],
   ['リッチメニュー', '../../app/rich-menus/page.tsx'],
-  ['回答フォーム 一覧', '../../app/form-submissions/page.tsx'],
   ['回答フォーム 回答一覧', '../../app/form-submissions/responses/page.tsx'],
   ['コンテンツ管理', '../../app/contents/page.tsx'],
-  ['運営へのお知らせ', '../../app/line-notifications/operator-notification-rules.tsx'],
-  ['NENキャンペーン 送った履歴', '../../app/nen-campaigns/nen-overview.tsx'],
-  ['コンバージョン', '../../app/conversions/page.tsx'],
-  ['EC連携 取り込みの記録', '../../app/ec-commerce/page.tsx'],
+  ['運営へのお知らせ', '../../v8/settings/line-notifications/operator-tab.tsx'],
+  ['NENキャンペーン 送った履歴', '../../v8/nen-campaigns/list.tsx'],
+  ['コンバージョン', '../../v8/conversions/list.tsx'],
+  ['EC連携 取り込みの記録', '../../v8/settings/ec-commerce/screen.tsx'],
   ['EC連携 会員のつき合わせ', '../../app/ec-commerce/identity-candidates/page.tsx'],
-  ['EC連携 定期便', '../../app/ec-commerce/subscriptions-panel.tsx'],
-  ['予約メニュー', '../../app/booking/menus/page.tsx'],
-  ['ウェビナー', '../../app/webinars/page.tsx'],
-  ['運営 監査ログ', '../../app/ops/audit/page.tsx'],
-  ['運営 お問い合わせ', '../../app/ops/support/page.tsx'],
-  ['自動化の実行記録', '../../app/automations/runs/page.tsx'],
+  ['EC連携 定期便', '../../v8/settings/ec-commerce/subscriptions.tsx'],
+  ['ウェビナー', '../../v8/webinars/list.tsx'],
+  ['運営 監査ログ', '../../v8/ops/audit.tsx'],
+  ['運営 お問い合わせ', '../../v8/ops/support.tsx'],
+  ['自動化の実行記録', '../../v8/automations/runs.tsx'],
   ['友だち詳細 回答一覧', '../../app/friends/detail/page.tsx'],
-  ['Webhook のやり取り', '../../app/webhooks/webhook-interactions.tsx'],
-  ['受信一覧（旧inbox部品）', '../inbox/inbox-list.tsx'],
-  ['タグ一覧', '../friend-attributes-v2/tag-list-v2.tsx'],
   ['スタッフの操作記録', '../staff/login-audit.tsx'],
 ]
 
-/** 「N件中…」を手書きしていないことを確認する対象（差分の残骸探し）。 */
 const RAW_PATTERNS = [
-  /件 \/ 全/, // 「X〜Y件 / 全N件」
-  /全\{[^}]+\}件中/, // 「全{n}件中…」
-  /個中|個を表示|つのうち/, // 「個」「つ」の助数
+  /件 \/ 全/,
+  /全\{[^}]+\}件中/,
+  /個中|個を表示|つのうち/,
 ]
 
-describe('ListRange 統一（監査6 #667）', () => {
-  it.each(LIST_RANGE_USERS.map(([name, path]) => ({ name, path })))(
-    '$name は ListRange を呼ぶ',
-    ({ path }) => {
-      const source = read(path)
-      expect(source, `${path} に ListRange がない`).toContain('ListRange')
-    },
-  )
+describe('件数表示とページ送りの統一契約', () => {
+  it('ListRange・Pagination・NenPager・CursorPaginationが統一書式で件数とページ送りを描画する', () => {
+    const rangeHtml = renderToStaticMarkup(React.createElement(ListRange, { total: 42, first: 21, last: 40 }))
+    expect(rangeHtml).toContain('42件中')
+    expect(rangeHtml).toContain('21〜40件')
 
-  it.each(LIST_RANGE_USERS.map(([name, path]) => ({ name, path })))(
-    '$name に旧い書き方の残骸がない',
-    ({ path }) => {
-      const source = read(path)
-      for (const pattern of RAW_PATTERNS) {
-        expect(source, `${path} が ${pattern} を含む`).not.toMatch(pattern)
-      }
-    },
-  )
+    const emptyRangeHtml = renderToStaticMarkup(React.createElement(ListRange, { total: 0, first: 0, last: 0 }))
+    expect(emptyRangeHtml).toContain('0件')
 
-  it('ページ送りは1ページしかないとき隠す（友だち追加時の配信）', () => {
-    const source = read('../../app/friend-add-settings/page.tsx')
-    // 以前は1ページでも「前へ 1 次へ」が常に出ていた。
-    expect(source).toContain('canPrev || data.nextCursor')
-    expect(source).not.toContain('aria-current="page">{cursorPage}')
+    const paginationHtml = renderToStaticMarkup(
+      React.createElement(Pagination, { page: 6, pageCount: 7, onPageChange: () => {}, range: { total: 325, first: 251, last: 300 } }),
+    )
+    expect(paginationHtml).toContain('325件中 251〜300件')
+
+    expect(renderToStaticMarkup(React.createElement(NenPager, { total: 25, page: 2, size: 20, onPage: () => {} }))).toContain('25件中 21〜25件')
+    expect(renderToStaticMarkup(React.createElement(NenPager, { total: 0, page: 1, size: 20, onPage: () => {} }))).toContain('0件')
+
+    const singleCursorHtml = renderToStaticMarkup(
+      React.createElement(CursorPagination, { page: 1, pageSize: 20, shown: 5, total: 5, hasNext: false, onPrevious: () => {}, onNext: () => {} }),
+    )
+    expect(singleCursorHtml).toContain('5件中 1〜5件')
+    expect(singleCursorHtml).not.toContain('aria-current="page"')
+
+    const multiCursorHtml = renderToStaticMarkup(
+      React.createElement(CursorPagination, { page: 1, pageSize: 20, shown: 20, total: 45, hasNext: true, onPrevious: () => {}, onNext: () => {} }),
+    )
+    expect(multiCursorHtml).toContain('45件中 1〜20件')
+    expect(multiCursorHtml).toContain('前のページ')
+    expect(multiCursorHtml).toContain('次のページ')
+  })
+
+  it.each(LIST_RANGE_FILES)('%s に旧い件数表記の残骸がない', (_name, rel) => {
+    const source = read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(?<!:)\/\/[^\n]*/g, '')
+    for (const pattern of RAW_PATTERNS) {
+      expect(source, `${rel} が ${pattern} を含む`).not.toMatch(pattern)
+    }
+  })
+
+  it('単一ページ非表示の分岐や旧カーソル番号直書きを残さない', () => {
+    for (const rel of ['../../v8/ops/audit.tsx', '../../app/rich-menus/page.tsx', '../../v8/conversions/list.tsx']) {
+      expect(read(rel)).not.toContain('pageCount > 1 ?')
+    }
+    expect(read('../../v8/friend-add/list.tsx')).not.toContain('aria-current="page">{cursorPage}')
   })
 })

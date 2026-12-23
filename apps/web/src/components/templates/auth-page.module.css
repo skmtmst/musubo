@@ -1,0 +1,53 @@
+.page {
+  display: flex;
+  min-height: 100svh;
+  align-items: center;
+  justify-content: center;
+  padding: var(--tpl-ms-otp-page-pad);
+  background: var(--color-canvas-sunken);
+}
+.card {
+  display: flex;
+  width: 100%;
+  max-width: var(--tpl-ms-otp-card-w);
+  flex-direction: column;
+  gap: var(--tpl-ms-otp-card-gap);
+  padding: var(--tpl-ms-otp-card-pad);
+  border-radius: var(--tpl-ms-otp-card-radius);
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+.card > * { margin: 0; min-width: 0; }
+/* 認証カードが間隔の唯一の持ち主。直下の共有Noticeの上下余白を消し、帯→次の段を段にそろえる。 */
+:global(:root) .card > :global([data-design-part='notice']) { margin-block: 0; }
+/* カード内のフォームも同じ。直下の共有Noticeの上下余白を消し、帯→次の段を段にそろえる。 */
+:global(:root) .card form > :global([data-design-part='notice']) { margin-block: 0; }
+.form { display: flex; flex-direction: column; gap: var(--tpl-ms-otp-card-gap); }
+.stack { display: flex; flex-direction: column; gap: var(--polish-space-field); min-width: 0; }
+
+.help { color: var(--color-ink-secondary); font-size: 13px; line-height: 20px; margin: 0; }
+
+.submit { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+
+
+.detailRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-width: 0; }
+.detailValue { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-8); min-width: 0; }
+.detailValue h3 { margin: 0; color: var(--color-ink-secondary); font-size: var(--polish-text-note); font-weight: var(--polish-weight-body); }
+.detailValue strong { color: var(--color-ink); font-size: var(--polish-text-body); font-weight: var(--font-weight-bold); }
+
+/*
+ * 管理画面・運営とも、統括のアカウントのカードと同じ作りの 1 枚。
+ * 左寄せ・頭にmusubo公式ロゴ・下に薄い線・枠の線なしで影だけ・角 14・題 20/600。
+ * ログインの 1 段目も同じ地・同じ幅・同じカード。
+ */
+.page[data-auth-layout] { background: var(--tpl-auth-page-bg); }
+/* ログインの 1 段目：カードの下に規約などのリンクを縦に積む。 */
+.page[data-auth-foot] { flex-direction: column; gap: var(--space-24); }
+.card[data-auth-layout] { max-width: var(--tpl-auth-card-w); padding: var(--tpl-auth-card-pad); gap: var(--tpl-auth-card-gap); border-radius: var(--tpl-auth-card-radius); box-shadow: var(--tpl-auth-card-shadow); }
+.card[data-auth-width='wide'] { max-width: var(--tpl-auth-card-w-wide); }
+.card[data-auth-layout] > header { padding: 0; }
+.card[data-auth-layout] h1 { width: 100%; text-align: left; font-size: var(--tpl-auth-title-size); font-weight: var(--font-weight-bold); line-height: var(--tpl-auth-title-lh); }
+
+.head { display: flex; width: 100%; align-items: center; gap: var(--tpl-auth-head-gap); padding-bottom: var(--tpl-auth-head-pad); border-bottom: 1px solid var(--color-hairline); text-align: left; }

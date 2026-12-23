@@ -1,3 +1,4 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /*
  * ラジオカード（監査 DEEP-02／共通仕様「入力欄と選択カード」§2）。
@@ -19,27 +20,21 @@
 .legend {
   padding: 0;
   color: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: 700;
 }
 
 .items {
   display: grid;
-  gap: 8px;
+}
+
+:root .items[data-choice-columns] {
+  width: 100%;
+  grid-template-columns: repeat(var(--choice-columns), minmax(0, 1fr));
+  gap: var(--polish-space-row);
 }
 
 .card {
-  display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-  height: 100%;
-  padding: 12px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-card);
-  background: var(--color-canvas);
   cursor: pointer;
-  transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
 
 .card:hover {
@@ -47,23 +42,12 @@
 }
 
 /* 選択中：淡い緑の面＋強めの枠。ホバーでも面の色は変えない。 */
-.checked,
-.checked:hover {
-  border-color: var(--color-accent);
-  background: var(--color-accent-soft);
-}
 
 /* 未選択：白い円に輪郭。輪郭は白地で読める濃さ（$ink-faint）を使う。 */
 .radio {
   appearance: none;
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin: 1px 0 0;
   padding: 0;
-  border: 2px solid var(--color-ink-faint);
-  border-radius: var(--radius-pill);
-  background: var(--color-canvas);
   cursor: pointer;
 }
 
@@ -71,25 +55,36 @@
  * 選択中：外側の輪郭＋中央の小さな点。点（8px）と外円の間は
  * inset の影で白い隙間（4px）を作る。accent-deep は白地で 5.44:1。
  */
-.radio:checked {
-  border-color: var(--color-accent-deep);
-  background: var(--color-accent-deep);
-  box-shadow: inset 0 0 0 4px var(--color-canvas);
-}
 
 /* フォーカス枠は選択色と別にする（色だけで選択／操作位置を兼ねない）。 */
-.radio:focus-visible {
-  outline: 2px solid var(--color-action);
-  outline-offset: 2px;
+
+/*
+ * ★V8 仕上げ（M10-2）：丸の点の出入りとカードの押した動き。
+ * 点は 120ms で色が変わり、カードを押したときはほんの少し沈む
+ * （明るさで）。選んだ面の色は変えない。
+ */
+:root .radio {
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out);
+}
+
+:root .card {
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out),
+    filter var(--motion-fast) var(--motion-ease-out);
+}
+
+:root .card:active {
+  filter: brightness(0.97);
 }
 
 .disabled {
   cursor: not-allowed;
-  background: var(--color-canvas-sunken);
 }
 
 .disabled .radio {
-  border-color: var(--color-ink-disabled);
   cursor: not-allowed;
 }
 
@@ -97,28 +92,304 @@
   border-color: var(--color-status-danger);
 }
 
-.invalid .radio {
-  border-color: var(--color-status-danger);
-}
-
 .body {
-  display: grid;
-  gap: 2px;
   min-width: 0;
 }
 
 .title {
   color: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: 700;
-  line-height: 1.4;
 }
 
 .note,
 .reason {
   color: var(--color-ink-faint);
   font-size: var(--text-caption);
-  font-weight: 400;
+  font-weight: var(--font-weight-ui);
   line-height: 1.5;
 }
+
+/*
+ * ★V8「選ぶカード」（fNPdg/r3xz1W）：余白 14・高さ 98・選ぶと枠 1.5px の
+ * 濃い緑＋地 accent-soft。題は 13/600・1.5、説明は 12・1行で「…」
+ * （オーナー決定）。形と動き（120ms ease-out）は 管理画面 のまま。
+ */
+:root .card {
+  padding: 14px;
 }
+
+:root .title {
+  font-size: var(--text-label);
+}
+
+:root .note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root .checked,
+:root .checked:hover {
+  border-width: 1.5px;
+  border-color: var(--color-accent-deep);
+}
+
+/* ★V8「枠線の色」：未選択の ○ の輪郭は choice-border。
+   選択中の緑・無効の灰・誤りの赤はそれぞれの色を保つ。 */
+:root .radio {
+  border-color: var(--color-choice-border);
+}
+
+:root .radio:checked {
+  border-color: var(--color-accent-deep);
+}
+
+:root .invalid .radio {
+  border-color: var(--color-status-danger);
+}
+
+}
+
+/* 正本 fNPdg / r3xz1W。管理画面 の行配置はそのまま。 */
+:root .card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  height: auto;
+  min-height: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--polish-radius-card);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  font-family: var(--font-sans);
+}
+:root .card:where([data-top-icon]) { min-height: 98px; }
+:root .topIcon { display: flex; height: var(--polish-icon-control); width: 100%; color: inherit; }
+:root .topIcon svg { width: var(--polish-icon-control); height: var(--polish-icon-control); stroke-width: var(--polish-icon-stroke); flex-shrink: 0; }
+:root .checked .topIcon { color: inherit; }
+:root .body { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+:root .title { font-size: 13px; line-height: 20px; font-weight: 600; }
+:root .note { font-size: 12px; line-height: 18px; color: var(--color-ink-secondary); }
+:root .radio {
+  position: absolute; top: 14px; right: 14px;
+  width: 16px; height: 16px; margin: 0; border: 0;
+  outline: 1.5px solid var(--color-toggle-off); outline-offset: -0.75px;
+  background: var(--color-canvas); box-shadow: none;
+}
+:root .radio:checked { background: var(--color-canvas); outline: 5px solid var(--color-accent-deep); outline-offset: -2.5px; box-shadow: none; }
+:root .radio:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; }
+:root .checked, :root .checked:hover { background: var(--color-choice-selected); outline: 1.5px solid var(--color-accent-deep); outline-offset: -0.75px; }
+:root .invalid, :root .invalid .radio { outline-color: var(--color-status-danger); }
+
+:root .radio { border-radius: var(--polish-radius-pill); }
+
+/*
+ * V8 の小さい箱（compact・バナー生成の脇のパネル）は装飾の丸を出さない。
+ * 普通の箱（card）は絵（・・選ぶカード fNPdg/r3xz1W）どおり右上に丸を出す（2026-10-06 オーナー）。
+ * 小さい箱では、選んだことは枠と面の色で
+ * 分かる（:root .checked）。読み上げ・矢印キー・Space のために
+ * 本物の input は残し、見えない大きさで同じ位置に置く。キーボードで来たことは
+ * 箱の枠に出す（:has）。行（row）の丸は下の .row 側でそのまま出す。
+ *
+ * 輪郭を消す指定（outline: 0）は書かない。`opacity: 0` は輪郭も含めて
+ * 透明にするので、丸の輪郭はそれだけで見えなくなる。消す指定を足すと
+ * 共通の約束（focus-visible-contract）に反し、将来 opacity を外したときに
+ * キーボードの輪郭が本当に消える。
+ */
+:root .compact > .radio,
+:root .compact > .radio:checked {
+  top: 0;
+  right: 0;
+  width: 1px;
+  height: 1px;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+:root .compact:has(> .radio:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/*
+ * 小さい箱（★BG-B 出力サイズ o2XyUk/aCyxg）。
+ * 角 8・枠 1・余白 8/10・間 3・題 11/600・補足 10。狭い脇のパネル（390px）に
+ * 2列で並べる大きさ。箱（card）の寸法は変えない。
+ *
+ * 角は数字で書かず $radius-segment を使う。この約束の値は :root でも
+ * :root でも 8 のままなので、承認した角 8 がそのまま出る。
+ * （$radius-control は v8 で 10 になるため、ここでは使えない。）
+ */
+:root .compact {
+  gap: 2px;
+  min-height: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-segment);
+}
+:root .compact .body { gap: 2px; }
+:root .compact .title { font-size: 12px; line-height: 16px; font-weight: 600; }
+:root .compact .note { font-size: 10px; line-height: 14px; }
+:root .compact.checked .title { color: var(--color-accent-deep); }
+:root .compact[data-compact-typography='banner'] .body { gap: var(--tpl-hq-nav-gap); }
+:root .compact[data-compact-typography='banner'] .title { font-size: var(--text-caption); line-height: var(--tpl-htn-lh-17); font-weight: 700; }
+:root .compact[data-compact-typography='banner'] .note { font-size: var(--text-micro); line-height: var(--tpl-hq-small-lh); }
+
+/*
+ * 高さ 90 の箱（height="short"・★V8 E-3  の卓のカード）。
+ * 絵は高さ 90 の固定で、中身（印 16＋題 20＋説明 18＋間 8×2）が下の余白へはみ出す形。
+ * 上・左右の余白 14 はそのまま、下だけ 6 にして 90 に収める。既定の箱（98）は変えない。
+ */
+:root .short {
+  min-height: 90px;
+  padding-bottom: 6px;
+}
+
+/*
+ * 中身なりの高さの箱（height="fit"・LINE新規追加 v06 ①事前確認の選ぶカード GLA3C・f7UGE）。
+ * 絵は題だけなら 52（16＋題 20＋16）、説明付きなら 78（16＋題 20＋間 8＋説明 18＋16）。
+ * 余白 16・中の間 8 は共通（①）のままで、最低高さだけ外す。既定の箱（98）は変えない。
+ */
+:root .fit {
+  min-height: 0;
+}
+
+/* 正本HTMLと同じ文字の描画。管理画面 の描画には触れない。 */
+
+/*
+ * 変わり形：行（ の素のラジオ行）。箱・選んだ面・上段の印なし。
+ * 丸 18・文字 13/400・間 8・縦は中身の高さ（fit-content）。
+ * 丸の輪郭（1.5px・選ぶと 5px の濃い緑）は v8 の .radio のまま。
+ * 箱（fNPdg/r3xz1W）の合格は変えない。
+ */
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.row:hover { background: transparent; }
+.row.checked, .row.checked:hover { border-color: transparent; background: transparent; outline-color: transparent; }
+.row.disabled { background: transparent; }
+.row.invalid { border-color: transparent; }
+.row .topIcon { display: none; }
+.row .title { font-size: 13px; font-weight: var(--font-weight-ui); line-height: 20px; }
+:root .row .body { gap: 2px; }
+:root .row .radio { position: static; width: 18px; height: 18px; margin: 0; }
+:root .row:active { filter: none; }
+
+/* フォームの小さい選択肢（・）。装飾の丸を出さず、印と題を同じ行に置く。 */
+:root .form { min-height: 0; padding: 12px 10px; gap: 4px; border-radius: var(--radius-control); }
+:root .form:has(.inlineIcon) { padding-inline: 14px; }
+:root .form .body { gap: 4px; }
+:root .form .title { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 19px; }
+:root .form .note { font-size: 12px; line-height: 16px; }
+:root .form > .radio { top: 0; right: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+:root .form:has(> .radio:focus-visible) { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.inlineIcon { display: inline-flex; color: var(--color-ink-secondary); }
+:root .form.checked .inlineIcon { color: var(--color-accent-deep); }
+.inlineIcon svg { width: 16px; height: 16px; }
+/* 横並びの小さい箱。指定した箱だけ、内容に合わせた高さで描く。 */
+:root .small {
+  min-height: 0;
+  padding: var(--tpl-cn-choice-pad);
+  border-radius: var(--radius-control);
+}
+:root .small .body { gap: var(--tpl-cn-choice-gap); }
+:root .small .title { font-weight: 700; line-height: var(--tpl-cn-name-lh); }
+:root .small .note { font-size: var(--text-micro); line-height: var(--tpl-cn-sub-lh); }
+
+/* ①：選ぶカードも内側16・カードの中の間8・欄の間12。 */
+:root .card { padding: var(--polish-space-card); gap: var(--polish-space-row); }
+:root .body { gap: var(--polish-space-row); }
+:root .items { gap: var(--polish-space-field); }
+
+/* ②：選択肢の題はラベル、説明は補足。 */
+:root .title { font-size: var(--polish-text-support); font-weight: var(--polish-weight-label); line-height: var(--text-lh); }
+:root .legend, html:root .card:is(.compact, .row) .title { font-size: var(--polish-text-support); font-weight: var(--polish-weight-label); line-height: var(--text-lh); }
+:root .note { font-size: var(--polish-text-support); font-weight: var(--polish-weight-body); line-height: var(--text-lh); color: var(--color-ink-secondary); }
+html:root .card:is(.compact, .row, .form, .small) .note { font-size: var(--polish-text-support); font-weight: var(--polish-weight-body); line-height: var(--text-lh); color: var(--color-ink-secondary); }
+
+/* ⑦：箱も120msの地・青い輪・押せない濃さを使う。 */
+:root .card, :root .card.row {
+  --polish-overlay-strength: var(--polish-overlay-idle);
+  background-image: linear-gradient(color-mix(in srgb, var(--polish-overlay-ink) calc(var(--polish-overlay-strength) * var(--polish-overlay-range)), transparent), color-mix(in srgb, var(--polish-overlay-ink) calc(var(--polish-overlay-strength) * var(--polish-overlay-range)), transparent));
+  transition-property: background-color, border-color, outline-color, opacity, --polish-overlay-strength;
+  transition-duration: var(--polish-interaction-duration);
+}
+:root .card:not(.disabled):hover { --polish-overlay-strength: var(--polish-hover-opacity); }
+:root .card:not(.row):not(.checked):not(.disabled):hover { background-color: var(--color-canvas); }
+:root .card:not(.disabled):active { --polish-overlay-strength: var(--polish-active-opacity); }
+:root .card:active { filter: none; }
+:root .card:not(.row):has(.radio:focus-visible) { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--polish-focus-offset); }
+:root .disabled { opacity: var(--polish-disabled-opacity); }
+html:root .disabled:not(.compact):not(.form) .radio:disabled { opacity: var(--polish-enabled-opacity); }
+
+/* ⑩：説明文は省略せず、必要な行数で読む。 */
+:root .note, html:root .card:is(.compact, .row) .note { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* ・・：10-10 に採用した共通の形。 */
+html:root .card:not(.row) { outline: 1px solid var(--color-choice-border); outline-offset: -1px; }
+html:root .checked:not(.row), html:root .checked:not(.row):hover { outline: var(--choice-card-ring) solid var(--color-selection-border); outline-offset: -2px; background: var(--color-choice-selected); }
+html:root .radio { width: var(--choice-size); height: var(--choice-size); border: var(--choice-ring) solid var(--color-choice-border); outline-color: transparent; background: var(--color-canvas); box-shadow: none; }
+html:root .radio:checked { outline-color: transparent; border-color: var(--color-selection-border); background: radial-gradient(circle, var(--color-selection-border) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); box-shadow: none; }
+html:root .radio:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+html:root .card:not(.row):has(.radio:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+html:root .invalid, html:root .invalid .radio { border-color: var(--color-danger); outline-color: var(--color-danger); }
+
+html:root .card:is(.compact, .form) > .radio { width: var(--choice-size); height: var(--choice-size); opacity: 1; pointer-events: auto; top: var(--space-16); right: var(--space-16); }
+html:root .card:is(.compact, .form) > .radio:checked { background: radial-gradient(circle, var(--color-selection-border) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); }
+html:root .card:not(.row) .body { padding-right: calc(var(--choice-size) + var(--space-8)); }
+/* 印の行がある標準カードは、本文が右上の丸より下に来る。横の余白を重ねない。 */
+html:root .card:not(.compact):not(.form):has(> .topIcon) .body { padding-right: 0; }
+/* ：図と本文が丸より下にある箱は、丸の場所を上で確保する。上段の印がある標準カードは印の行が丸と並ぶため上余白を重ねない。 */
+html:root .card:not(.row):not([data-top-icon])[data-content-placement='below-indicator'] { padding-top: calc(var(--space-16) + var(--choice-size) + var(--space-8)); }
+html:root .card:not(.row):not([data-top-icon])[data-content-placement='below-indicator'] .body { padding-right: 0; }
+html:root .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ：カードのラジオは例外なく右上。行型は左のまま。 */
+html:root .card:not(.row) { position: relative; display: flex; flex-direction: column; }
+html:root .card:not(.row) > .radio { position: absolute; top: var(--space-16); right: var(--space-16); margin: 0; opacity: 1; pointer-events: auto; }
+/* 行型の選択は丸だけで示す。カードの選択枠を引き継がない。 */
+html:root .card.row { outline-color: transparent; box-shadow: none; background: transparent; }
+/* 行型の部品は .card を持たないので、選んだ行にも同じく枠を出さない（絵の：選んだ文の周りに細い緑の四角が出ていた）。 */
+html:root .row.checked, html:root .row.checked:hover { outline-color: transparent; box-shadow: none; background: transparent; }
+html:root .row, html:root .row.checked, html:root .row.checked:hover { outline-color: transparent; box-shadow: none; background: transparent; }
+
+html:root .card[data-choice-indicator='check'] > .radio { width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+html:root .card[data-choice-indicator='check'] .body { padding-right: 0; }
+html:root .card[data-choice-indicator='check'] .title { display: flex; align-items: center; justify-content: center; gap: var(--space-4); }
+.check { width: var(--space-16); height: var(--space-16); flex-shrink: 0; color: var(--color-accent-deep); }
+
+/* バナー生成の出力サイズ（★BG-B 出力サイズ・絵 ）：1列に並べる小さい箱。 の内側16・欄の間12 ではなく、余白 8/10・箱の間 8 で描く。 */
+:root .compact[data-compact-typography='banner'] { padding: 8px 10px; gap: 2px; }
+:root .items:has(> .compact[data-compact-typography='banner']) { gap: 8px; }
+/* バナー生成の出力サイズ（V8・1列）：絵（・）の小さい箱は上下8・左右12。共通の板の余白16を当てると1枚が高くなり、脇のパネルが画面の下の帯にかぶった。 */
+html:root .card.compact[data-compact-typography='banner'] { padding: var(--space-8) var(--space-12); }
+html:root .card.compact[data-compact-typography='banner'] > .radio { top: var(--space-12); right: var(--space-12); }
+
+/* カードの枠を焦点の持ち主にし、行形式は丸の輪を保つ。 */
+/* フォーカス輪は親カードに表示するため、内側の輪の幅をなくす。 */
+html:root .card:not(.row) .radio:focus-visible { outline-width: 0; }
+html:root .card:not(.row).invalid:has(.radio:focus-visible) { outline-color: var(--color-danger); }
+
+/* 権限の理由がある時だけ灰色へ。選択の印と焦点の輪は別々に残す。 */
+html:root .locked:is(.card, .row), html:root .locked:is(.card, .row):is(:hover, :active) {
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-secondary);
+  cursor: not-allowed;
+}
+html:root .locked:is(.card, .row) .title, html:root .locked:is(.card, .row) .inlineIcon, html:root .locked:is(.card, .row) .check { color: var(--color-ink-secondary); }
+html:root .locked:is(.card, .row) .radio { cursor: not-allowed; border-color: var(--color-ink-secondary); }
+html:root .locked:is(.card, .row) .radio:checked { background: radial-gradient(circle, var(--color-ink-secondary) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); }
+html:root .locked.checked:not(.row):not(:has(.radio:focus-visible)) { outline: var(--choice-card-ring) solid var(--color-ink-secondary); }
+html:root .locked.row, html:root .locked.row:is(:hover, :active) { background: transparent; }
+
+html:root .card.short:not(.row) { padding-bottom: 6px; }

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import type { AuthenticatedStaff } from '../middleware/auth.js';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
 const mail = vi.hoisted(() => ({ send: vi.fn() }));
@@ -15,7 +15,7 @@ let r2Store: Map<string, { bytes: Uint8Array; contentType: string }>;
 
 const staffOf = (overrides: Partial<AuthenticatedStaff> = {}): AuthenticatedStaff => ({
   id: 'staff-1',
-  name: '山田 太郎',
+  name: '見本 141',
   role: 'admin',
   readOnly: false,
   tenantId: DEFAULT_TENANT_ID,
@@ -65,7 +65,7 @@ beforeEach(() => {
   mail.send.mockReset();
   testDb.raw.prepare("INSERT INTO tenants (id, name) VALUES ('tenant-2', '別の統括')").run();
   testDb.raw.prepare(
-    `INSERT INTO staff_members (id, name, email, role, api_key, tenant_id) VALUES ('staff-1', '山田 太郎', 'masato@example.com', 'admin', 'key-1', ?)`,
+    `INSERT INTO staff_members (id, name, email, role, api_key, tenant_id) VALUES ('staff-1', '見本 141', 'masato@example.com', 'admin', 'key-1', ?)`,
   ).run(DEFAULT_TENANT_ID);
   testDb.raw.prepare(
     `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
@@ -74,6 +74,32 @@ beforeEach(() => {
 });
 
 describe('統括からのお問い合わせ', () => {
+  it('個別見積もりは申込時のメールアドレスへ確定デザインの控えを送る', async () => {
+    testDb.raw.prepare(`INSERT INTO registration_applications
+      (id,company_name,contact_name,email,phone,referral_source,status,tenant_id,created_at,updated_at)
+      VALUES ('app-quote','サンプル株式会社','担当者','applicant@example.com','0312345678','紹介','activated',?,?,?)`)
+      .run(DEFAULT_TENANT_ID, '2026-11-01T00:00:00+09:00', '2026-11-01T00:00:00+09:00');
+    const res = await call('POST', '/api/hq/support/requests', {
+      kind: 'billing', purpose: 'individual_quote', subject: '個別見積もりのお問い合わせ',
+      body: 'LINE 11個以上、友だち2,800人',
+    });
+    expect(res.status).toBe(201);
+    const sent = mail.send.mock.calls.map((call) => call[1] as { to: string; subject: string; body: string; html?: string });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.to).toBe('ops@example.com');
+    expect(sent[1]).toMatchObject({ to: 'applicant@example.com',
+      subject: '【musubo】お見積もりのお問い合わせを受け付けました' });
+    expect(sent[1]?.html).toContain('今後のご案内');
+    expect((await call('POST', '/api/hq/support/requests', {
+      kind: 'usage', purpose: 'individual_quote', subject: '不正な目的', body: '内容',
+    })).status).toBe(400);
+    const forbidden = await call('POST', '/api/hq/support/requests', {
+      kind: 'billing', purpose: 'individual_quote', subject: '個別見積もりのお問い合わせ', body: '内容',
+    }, { staff: staffOf({ role: 'staff' }) });
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toMatchObject({ error: 'お見積もりのお問い合わせはオーナーまたは管理者に依頼してください' });
+  });
+
   it('送ると記録が残り、運営へ知らせ、送信者に控えを送る', async () => {
     const res = await call('POST', '/api/hq/support/requests', { ...REQUEST, lineAccountId: 'account-1' });
     expect(res.status).toBe(201);
@@ -182,7 +208,7 @@ describe('統括からのお問い合わせ', () => {
         accounts: [{ id: 'account-1', name: '然-NEN- TEST' }],
         sender: {
           tenantName: '株式会社サンプル',
-          name: '山田 太郎',
+          name: '見本 141',
           email: 'masato@example.com',
           planLabel: 'スタンダード',
         },
@@ -191,7 +217,7 @@ describe('統括からのお問い合わせ', () => {
   });
 });
 
-describe('お問い合わせの続き（★V6 36-3-A）', () => {
+describe('お問い合わせの続き（★36-3-A）', () => {
   async function seed() {
     const created = await call('POST', '/api/hq/support/requests', REQUEST);
     const body = await created.json<{ data: { id: string } }>();
@@ -201,13 +227,13 @@ describe('お問い合わせの続き（★V6 36-3-A）', () => {
 
   it('1 件のやり取りを読める。別の統括からは 404', async () => {
     const id = await seed();
-    testDb.raw.prepare(`INSERT INTO hq_support_messages (id, request_id, author_kind, author_staff_id, author_name, body, created_at) VALUES ('m1', ?, 'ops', 'master-1', '坂本 真人', '確認します。', '2026-09-15T09:05:00.000+09:00')`).run(id);
+    testDb.raw.prepare(`INSERT INTO hq_support_messages (id, request_id, author_kind, author_staff_id, author_name, body, created_at) VALUES ('m1', ?, 'ops', 'master-1', '見本 25', '確認します。', '2026-09-15T09:05:00.000+09:00')`).run(id);
     const res = await call('GET', `/api/hq/support/requests/${id}`);
     expect(res.status).toBe(200);
     const body = await res.json<{ data: { ticketLabel: string; stageLabel: string; messages: Array<{ authorKind: string; authorName: string }>; replies: unknown[] } }>();
     expect(body.data.ticketLabel).toBe('#MB-0001');
     expect(body.data.stageLabel).toBe('新規');
-    expect(body.data.messages).toEqual([expect.objectContaining({ authorKind: 'ops', authorName: 'musubo 運営 ／ 坂本 真人' })]);
+    expect(body.data.messages).toEqual([expect.objectContaining({ authorKind: 'ops', authorName: 'musubo 運営 ／ 見本 25' })]);
     expect(body.data.replies).toHaveLength(1);
     const other = await call('GET', `/api/hq/support/requests/${id}`, undefined, { staff: staffOf({ id: 'staff-9', tenantId: 'tenant-2' }) });
     expect(other.status).toBe(404);

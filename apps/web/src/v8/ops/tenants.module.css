@@ -1,0 +1,65 @@
+/* 運営の契約先アカウント V8（・作る窓 ）。値は --tpl-op-*。 */
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-op-me-gap);
+}
+
+.search {
+  width: var(--tpl-op-mem-invite-w);
+}
+
+.row {
+  height: var(--tpl-op-tn-row-h);
+}
+
+.col90 {
+  width: var(--tpl-op-mem-state-w);
+}
+
+.colStores {
+  width: var(--tpl-op-tn-stores-w);
+}
+
+.colStaff {
+  width: var(--tpl-op-tn-staff-w);
+}
+
+.colBilling {
+  width: var(--tpl-op-tn-billing-w);
+}
+
+.billing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-op-dash-stat-gap);
+}
+
+.billingMain {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.billingSub {
+  overflow: hidden;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  text-overflow: ellipsis;
+}
+
+.label {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--tpl-op-auth-label-lh);
+}
+
+@media (max-width: 1023.98px) {
+  .colStores,
+  .colStaff {
+    display: none;
+  }
+}

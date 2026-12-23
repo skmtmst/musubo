@@ -1,0 +1,4 @@
+.pending {
+  min-height: 100dvh;
+  background: var(--tpl-auth-page-bg);
+}

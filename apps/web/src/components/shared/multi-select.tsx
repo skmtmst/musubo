@@ -1,13 +1,18 @@
 'use client'
 
-import { Plus, X } from 'lucide-react'
+import choiceStyles from './choice-field.module.css'
+import { inputPlaceholder } from './input-placeholder'
+import { ChevronDown, Plus, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { FocusEvent, KeyboardEvent, MutableRefObject } from 'react'
 import Checkbox from '@/components/shared/checkbox'
 import { OptionMatch } from './combobox'
 import type { ComboboxOption } from './combobox'
 import MenuPortal from './menu-portal'
 import styles from './multi-select.module.css'
+import { isImeComposing } from './ime'
+import { joinDescribedBy, useFieldContext } from './field-context'
+import { formatNumber } from '@/lib/format'
 
 export type MultiSelectOption = ComboboxOption
 
@@ -16,6 +21,8 @@ export interface MultiSelectProps {
   className?: string
   /** 候補なしのときの「＋ 新しく作る」の文。渡したときだけ出す。 */
   createLabel?: (query: string) => string
+  /** 候補は選べるまま、新規追加だけを止める理由。 */
+  createDisabledReason?: string
   defaultOpen?: boolean
   disabled?: boolean
   /** 候補なしの文。既定は「『○○』に合う候補はありません」。 */
@@ -33,13 +40,19 @@ export interface MultiSelectProps {
   onChange: (values: string[]) => void
   /** 「＋ 新しく作る」を押したとき。渡したときだけ候補なしの行に出す。 */
   onCreate?: (query: string) => void
+  /** 入力欄と候補一覧の外へフォーカスが移ったとき。 */
+  onBlurOutside?: (event: FocusEvent<HTMLDivElement>, context: { matchesCount: number }) => void
+  /** 絞り込み・自由入力の文字を外から制御するとき。 */
+  onQueryChange?: (query: string) => void
   options: MultiSelectOption[]
   placeholder?: string
+  query?: string
+  rootElementRef?: MutableRefObject<HTMLDivElement | null>
   values: string[]
 }
 
 /**
- * 複数選択。Pencil ★V7 `WUVcz`「候補つき入力・複数選択」§2。
+ * 複数選択。Pencil ★V8（V8.pen）「複数選ぶ（札＋N）」。
  *
  * 欄・候補の見た目と動きは Combobox（§1）と同じ。
  *
@@ -54,6 +67,7 @@ export default function MultiSelect({
   'aria-label': ariaLabel,
   className,
   createLabel,
+  createDisabledReason,
   defaultOpen = false,
   disabled = false,
   emptyText,
@@ -63,21 +77,34 @@ export default function MultiSelect({
   loading = false,
   maxChips = 2,
   name,
+  onBlurOutside,
   onChange,
   onCreate,
+  onQueryChange,
   options,
   placeholder = '選ぶ',
+  query: controlledQuery,
+  rootElementRef,
   values,
 }: MultiSelectProps) {
+  // Field の中に置くと、欄の誤り（赤）と説明の読み上げを受け取る。
+  const field = useFieldContext()
+  const invalid = Boolean(error) || Boolean(field?.invalid)
   const generatedId = useId()
-  const inputId = id ?? `${generatedId}-input`
+  const inputId = id ?? field?.controlId ?? `${generatedId}-input`
   const listboxId = `${generatedId}-listbox`
   const errorId = `${generatedId}-error`
   const rootRef = useRef<HTMLDivElement>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const fieldRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(defaultOpen)
-  const [query, setQuery] = useState(initialQuery ?? '')
+  const [ownQuery, setOwnQuery] = useState(initialQuery ?? '')
+  const query = controlledQuery ?? ownQuery
+  const updateQuery = (next: string) => {
+    if (controlledQuery === undefined) setOwnQuery(next)
+    onQueryChange?.(next)
+  }
   const [activeIndex, setActiveIndex] = useState(0)
 
   const selected = values
@@ -110,10 +137,10 @@ export default function MultiSelect({
   }
 
   const create = () => {
-    if (!canCreate) return
+    if (!canCreate || disabled || createDisabledReason) return
     onCreate?.(trimmed)
     // 作った後は全体を見せる。打った文字は消す（作る対象が済んだため）。
-    setQuery('')
+    updateQuery('')
     setActiveIndex(0)
   }
 
@@ -127,6 +154,8 @@ export default function MultiSelect({
   }
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // 変換中のキー（確定の Enter・候補の上下・Esc）は日本語入力のもの。候補を選ばない。
+    if (isImeComposing(event)) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (!open) {
@@ -162,14 +191,21 @@ export default function MultiSelect({
     }
   }
 
-  const statusText = !open ? '' : loading ? '探しています' : `${matches.length}件の候補`
+  const statusText = !open ? '' : loading ? '探しています' : `${formatNumber(matches.length)}件の候補`
 
   return (
     <div
-      ref={rootRef}
+      ref={(node) => {
+        rootRef.current = node
+        if (rootElementRef) rootElementRef.current = node
+      }}
       className={[styles.root, className].filter(Boolean).join(' ')}
       onBlur={(event) => {
-        if (!rootRef.current?.contains(event.relatedTarget)) setOpen(false)
+        const next = event.relatedTarget as Node | null
+        if (!rootRef.current?.contains(next) && !popupRef.current?.contains(next)) {
+          setOpen(false)
+          onBlurOutside?.(event, { matchesCount: matches.length })
+        }
       }}
       data-design-node="WUVcz"
     >
@@ -178,7 +214,8 @@ export default function MultiSelect({
         : null}
       <div
         ref={fieldRef}
-        className={[styles.field, open ? styles.open : null, error ? styles.invalid : null, disabled ? styles.disabled : null]
+        data-choice-field data-choice-surface="select" data-choice-invalid={invalid || undefined} data-choice-disabled={disabled || undefined}
+        className={[choiceStyles.frame, styles.field, open ? styles.open : null, invalid ? styles.invalid : null, disabled ? styles.disabled : null]
           .filter(Boolean)
           .join(' ')}
         onClick={() => {
@@ -189,7 +226,7 @@ export default function MultiSelect({
         }}
       >
         {visibleChips.map((chip) => (
-          <span key={chip.value} className={styles.chip} title={chip.label}>
+          <span key={chip.value} data-choice-chip className={styles.chip} title={chip.label}>
             {chip.dot ? <span aria-hidden="true" data-dot={chip.dot} className={styles.dot} /> : null}
             <span className={styles.chipLabel}>{chip.label}</span>
             {!disabled ? (
@@ -212,7 +249,7 @@ export default function MultiSelect({
         {overflowCount > 0 ? (
           <button
             type="button"
-            aria-label={`残り${overflowCount}件を表示`}
+            aria-label={`残り${formatNumber(overflowCount)}件を表示`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation()
@@ -228,30 +265,32 @@ export default function MultiSelect({
           ref={inputRef}
           id={inputId}
           type="text"
+          data-choice-trigger
           role="combobox"
           aria-label={ariaLabel}
           aria-expanded={open}
           aria-controls={listboxId}
           aria-activedescendant={open && active ? `${listboxId}-${activeMatchIndex}` : undefined}
           aria-autocomplete="list"
-          aria-invalid={Boolean(error) || undefined}
-          aria-describedby={error ? errorId : undefined}
+          aria-invalid={invalid || undefined}
+          aria-describedby={joinDescribedBy(error ? errorId : undefined, field?.describedBy)}
           aria-busy={loading || undefined}
           autoComplete="off"
           disabled={disabled}
-          placeholder={selected.length === 0 ? placeholder : undefined}
+          placeholder={selected.length === 0 ? inputPlaceholder(placeholder) : undefined}
           value={query}
           onFocus={() => {
             if (!disabled) setOpen(true)
           }}
           onChange={(event) => {
-            setQuery(event.target.value)
+            updateQuery(event.target.value)
             setActiveIndex(0)
             if (!disabled) setOpen(true)
           }}
           onKeyDown={onInputKeyDown}
           className={styles.input}
         />
+        <ChevronDown data-choice-chevron aria-hidden="true" />
       </div>
       {open ? (
         <MenuPortal
@@ -262,12 +301,13 @@ export default function MultiSelect({
           onClose={() => setOpen(false)}
         >
         <div
+          ref={popupRef}
           className={styles.popup}
           // 最上層では absolute 指定を無効にする（位置は器が決める）。
           style={{ position: 'static', width: '100%' }}
         >
           <div className={styles.summary}>
-            <span>{values.length}件選択中</span>
+            <span>{formatNumber(values.length)}件選択中</span>
             <button
               type="button"
               disabled={disabled || values.length === 0}
@@ -328,6 +368,8 @@ export default function MultiSelect({
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={create}
+                  disabled={Boolean(createDisabledReason)}
+                  title={createDisabledReason}
                   className={styles.create}
                 >
                   <Plus aria-hidden="true" />

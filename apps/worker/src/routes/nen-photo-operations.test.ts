@@ -1,8 +1,10 @@
+import { unhandledWorkerError } from '../lib/unhandled-error.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const mocks = vi.hoisted(() => ({
   accountAccess: vi.fn(),
+  photoSafetyAllowed: vi.fn(),
   metrics: vi.fn(),
   assessment: vi.fn(),
   processAsset: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock('@line-crm/db', () => ({
 vi.mock('../services/account-access.js', () => ({ canAccessAllLineAccounts: mocks.accountAccess }));
 vi.mock('../services/line-proxy-send.js', () => ({ pushViaHarnessProxy: mocks.push }));
 vi.mock('../services/file-scan.js', () => ({ getFileScanBySubject: async () => ({ status: 'clean' }) }));
+vi.mock('../services/photo-safety-state.js', () => ({ photoSafetyAllowed: mocks.photoSafetyAllowed }));
 
 const { nenPhotoOperations } = await import('./nen-photo-operations.js');
 
@@ -65,10 +68,11 @@ function harness(options: {
         viewPermissionKeys: options.viewPermissions ?? [],
       });
     }
-    c.env = { DB: {}, IMAGES: { get: mocks.r2Get } };
+    c.env = { DB: {}, IMAGES: { get: mocks.r2Get }, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);
+  app.onError(unhandledWorkerError);
   return app;
 }
 
@@ -123,16 +127,18 @@ function bulkHarness(options: {
       id: 'staff-a', name: '担当者', role: 'staff', readOnly: false,
       permissionKeys: ['photo.submission.view', 'photo.submission.review', 'photo.submission.bulk_review'],
     });
-    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example' };
+    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);
+  app.onError(unhandledWorkerError);
   return { app, batches, runs };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.accountAccess.mockResolvedValue(true);
+  mocks.photoSafetyAllowed.mockResolvedValue(true);
   mocks.metrics.mockResolvedValue({
     pendingCount: 2, reviewedCount: 3, averageReviewMinutes: 14.5,
     oldestPendingAt: '2026-09-01T00:00:00.000Z', attentionCount: 1,
@@ -298,6 +304,11 @@ describe('photo review operations API', () => {
     const success = await harness().request('/api/nen-members/photos/decisions/bulk', request);
     expect(success.status).toBe(201);
 
+    mocks.photoSafetyAllowed.mockResolvedValueOnce(false);
+    const blocked = await harness().request('/api/nen-members/photos/decisions/bulk', request);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: 'file_scan_blocked', photoId: 'photo-1' });
+
     mocks.bulk.mockResolvedValueOnce({ kind: 'risk_not_low', photoId: 'photo-1' });
     const risk = await harness().request('/api/nen-members/photos/decisions/bulk', request);
     expect(risk.status).toBe(409);
@@ -350,7 +361,7 @@ describe('photo review operations API', () => {
     expect(mocks.push).toHaveBeenCalledTimes(2);
     expect(mocks.push).toHaveBeenNthCalledWith(
       1, 'https://worker.example', 'resolved-token', 'U1',
-      [{ type: 'text', text: expect.stringContaining('5ポイント') }],
+      [{ type: 'text', text: expect.stringContaining('ポイントを付ける手続き') }],
       // X-Line-Retry-Key はUUID形式が必須のため、UUIDの審査イベントIDをそのまま使う。
       'decision-1', expect.any(Function),
     );
@@ -375,7 +386,7 @@ describe('photo review operations API', () => {
   });
 
   /*
-   * #931 N-307: EC会員とつながっていない採用はポイント手続きを始めない。
+   *  EC会員とつながっていない採用はポイント手続きを始めない。
    * 届ける文面にも「5ポイント」を書かない。一括でも単票と同じ規則。
    */
   it('EC未連携の採用通知はポイント文言を添えない(#931 N-307)', async () => {
@@ -438,15 +449,20 @@ describe('photo review operations API', () => {
       };
     };
     expect(body.data.items.map((item) => item.notificationStatus)).toEqual(['sent', 'failed', 'failed']);
+    /*
+     * LINE の応答本文や内部情報を画面へ漏らさないよう、送信失敗は共通の安全な理由だけを表示する。
+     */
     expect(body.data.notificationFailures).toEqual([
-      { photoId: 'photo-2', error: 'LINE unavailable' },
+      { photoId: 'photo-2', error: '送信に失敗しました。設定とLINE連携を確認してください。' },
       { photoId: 'photo-9', error: '通知先が見つかりません' },
     ]);
     expect(mocks.complete).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       decisionId: 'decision-1', status: 'sent',
     }));
     expect(mocks.complete).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      decisionId: 'decision-2', status: 'failed', error: 'LINE unavailable',
+      decisionId: 'decision-2',
+      status: 'failed',
+      error: '送信に失敗しました。設定とLINE連携を確認してください。',
     }));
     // 宛先不明分も送達台帳へ失敗として残す。再送口の拾い上げ対象になる。
     expect(mocks.claim).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
@@ -455,6 +471,40 @@ describe('photo review operations API', () => {
     expect(mocks.complete).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       decisionId: 'decision-9', generation: 1, status: 'failed', error: '通知先が見つかりません',
     }));
+  });
+
+  /*
+   * 審査結果の通知失敗では、応答本文や内部情報を出さず、運用者が次の行動を選べる理由だけを表示する。
+   */
+  it('LINE側の応答本文や社内の呼び名を画面へ返さない', async () => {
+    mocks.bulk.mockResolvedValue({
+      kind: 'created',
+      result: {
+        updatedCount: 1,
+        items: [{ photoId: 'photo-1', decision: 'approve', reviewVersion: 2, decisionId: 'decision-1' }],
+      },
+    });
+    mocks.push.mockRejectedValue(
+      new Error('LINE Harness proxy error: 500 {"message":"internal error","details":[]}'),
+    );
+    const { app } = bulkHarness({ recipients: ['photo-1'] });
+    const response = await app.request('/api/nen-members/photos/decisions/bulk', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': 'bulk-notify-raw' },
+      body: JSON.stringify({
+        lineAccountId: 'account-a',
+        decisions: [{ photoId: 'photo-1', decision: 'approve', expectedVersion: 1 }],
+      }),
+    });
+    expect(response.status).toBe(201);
+    const raw = await response.text();
+    expect(raw).not.toContain('LINE Harness');
+    expect(raw).not.toContain('internal error');
+    const body = JSON.parse(raw) as {
+      data: { notificationFailures: Array<{ photoId: string; error: string }> };
+    };
+    expect(body.data.notificationFailures).toEqual([
+      { photoId: 'photo-1', error: 'LINEへの送信に一時的に失敗しました。自動で再試行します。' },
+    ]);
   });
 
   it('送信成功後の記録失敗は送達不明で残し、審査自体は確定する', async () => {

@@ -1,5 +1,5 @@
 /*
- * N-022 結合送信口の公開契約（直接契約試験）。
+ *  結合送信口の公開契約（直接契約試験）。
  *
  * 実物のアプリへ GET /openapi.json を当て、POST
  * /api/chats/{id}/send-combined の記載が実装と食い違っていないことを
@@ -29,7 +29,7 @@ async function sendCombinedOperation(): Promise<Operation> {
   return operation as Operation;
 }
 
-describe('結合送信の公開契約(N-022)', () => {
+describe('画像と本文の結合送信の入力と応答を公開仕様に載せる', () => {
   test('path引数idと本文（画像・本文・版）を受け付ける', async () => {
     const operation = await sendCombinedOperation();
     expect(operation.parameters).toContainEqual(

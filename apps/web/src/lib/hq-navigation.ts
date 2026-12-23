@@ -1,9 +1,11 @@
+import { safeNavigationPath } from './safe-navigation'
 import { isAccountIndependentRoute } from './store-route-guard'
 
 export const ACCOUNT_SELECTION_KEY = 'lh_selected_account'
 export const AUTH_SELECTION_CLEARED_KEY = 'lh_auth_selection_cleared'
 
 export const HQ_OPEN_TARGETS = {
+  scenarios: { label: 'シナリオ管理', destination: '/scenarios' },
   tags: { label: 'タグ', destination: '/tags' },
   templates: { label: 'テンプレート管理', destination: '/templates' },
   'rich-menus': { label: 'リッチメニュー管理', destination: '/rich-menus' },
@@ -42,6 +44,29 @@ export function decideRootLanding(
     return { action: 'select-account', accountId: visibleAccountIds[0] }
   }
   return { action: 'go-hq' }
+}
+
+/** 登録途中の統括だけを、確定済みの利用開始手順へ戻す。 */
+export function musuboOnboardingResumePath(state: {
+  status: string
+  quoteId: string | null
+  consentedAt: string | null
+}): string | null {
+  if (state.status !== 'awaiting_first_line') return null
+  if (state.quoteId) return `/hq/onboarding/quotes?id=${encodeURIComponent(state.quoteId)}`
+  return state.consentedAt ? '/hq/onboarding/card' : '/hq/onboarding/pricing'
+}
+
+/** 初回LINEの有効化前に開いてよい導線。通常メニューの住所はここへ入れない。 */
+export function isOnboardingContinuationPath(pathname: string, resumePath: string): boolean {
+  if (pathname.startsWith('/hq/onboarding/')) return true
+  // 個別見積もりの再発行は既存のお問い合わせ画面から受け付ける。
+  if (pathname === '/hq/support' || pathname.startsWith('/hq/support/')) return true
+  // カード登録後は既存のLINE接続ウィザードを使う。接続可否はサーバーでも判定する。
+  if (pathname === '/accounts/new' || pathname.startsWith('/accounts/new/')) {
+    return resumePath !== '/hq/onboarding/pricing'
+  }
+  return false
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -96,8 +121,8 @@ export function resetAuthSelectionCleared(
  * 外部URL・`//host` 形式・店舗不要の画面（/hq・/login など）は捨てる。
  */
 export function resolveStoreReturnPath(value: string | null): string | null {
+  value = safeNavigationPath(value)
   if (!value) return null
-  if (!value.startsWith('/') || value.startsWith('//')) return null
   const pathname = value.split('?')[0].split('#')[0]
   if (!pathname || isAccountIndependentRoute(pathname)) return null
   return value

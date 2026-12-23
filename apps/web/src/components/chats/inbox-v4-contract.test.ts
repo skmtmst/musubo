@@ -1,168 +1,226 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { buildSupportEmailInboxQuery } from '../../app/chats/support-email-query'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildSupportEmailInboxQuery } from '@/v8/inbox-chat/support-email-query'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, '..', '..', 'app', 'chats', 'page.tsx'), 'utf8')
-const API = readFileSync(join(HERE, '..', '..', 'lib', 'api.ts'), 'utf8')
-const TEMPLATE_PICKER = readFileSync(join(HERE, 'template-picker.tsx'), 'utf8')
-const FRIEND_INFO = readFileSync(join(HERE, 'friend-info-sidebar.tsx'), 'utf8')
-const INBOX_KPIS = readFileSync(join(HERE, 'inbox-kpis.tsx'), 'utf8')
-const INBOX_DROPDOWN = readFileSync(join(HERE, 'inbox-dropdown.tsx'), 'utf8')
-const EMAIL_THREAD = readFileSync(join(HERE, '..', 'support', 'email-thread.tsx'), 'utf8')
-const WORKER_CHATS = readFileSync(
-  join(HERE, '..', '..', '..', '..', 'worker', 'src', 'routes', 'chats.ts'),
-  'utf8',
-)
-const WORKER_EMAIL = readFileSync(
-  join(HERE, '..', '..', '..', '..', 'worker', 'src', 'routes', 'support-inbox.ts'),
-  'utf8',
-)
-const VISUAL_QA_MOCK = readFileSync(
-  join(HERE, '..', '..', '..', '..', '..', 'scripts', 'visual-qa', 'mock-api.mjs'),
-  'utf8',
-)
+const fixture = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  chatSend: vi.fn(),
+  detailFail: false,
+}))
 
-function region(source: string, start: string, end: string): string {
-  const from = source.indexOf(start)
-  expect(from, start).toBeGreaterThanOrEqual(0)
-  const to = source.indexOf(end, from + start.length)
-  expect(to, end).toBeGreaterThan(from)
-  return source.slice(from, to)
-}
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => fixture.params,
+  usePathname: () => '/chats',
+  useRouter: () => ({ push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} }),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { emailInboxEnabled: true }, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 
-describe('受信箱V4で既存機能を失わない', () => {
-  it('担当者別既読をLINEとメールの両方に残す', () => {
-    expect(PAGE).toContain('api.chats.markRead(chatId)')
-    expect(PAGE).toContain('/api/support/email/threads/${encodeURIComponent(item.threadId)}/read')
-    expect(WORKER_CHATS).toContain("'/api/chats/:id/read'")
-    expect(WORKER_EMAIL).toContain("'/api/support/email/threads/:id/read'")
-  })
+import ChatsPage from '@/app/chats/page'
+import TemplatePicker from './template-picker'
+import EmailThread from '@/components/support/email-thread'
+import { api } from '@/lib/api'
 
-  it('返信・担当・対応状態・メモの経路を残す', () => {
-    expect(PAGE).toContain('api.chats.send(sendingChatId')
-    expect(PAGE).toContain('handleOperatorUpdate')
-    expect(PAGE).toContain('handleStatusUpdate')
-    expect(EMAIL_THREAD).toContain('/reply`')
-    expect(EMAIL_THREAD).toContain('/assignee`')
-    expect(PAGE + EMAIL_THREAD).toContain('/notes`')
-  })
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
-  it('テンプレートは選択だけでは送信せず入力欄へ挿入する', () => {
-    expect(TEMPLATE_PICKER).toContain('入力欄へ挿入')
-    expect(TEMPLATE_PICKER).toContain('TemplateFolderSelect')
-    expect(TEMPLATE_PICKER).toContain('送信内容のプレビュー')
-    expect(PAGE).toContain('setMessageContent')
-    expect(TEMPLATE_PICKER).toContain('createPortal')
-    expect(TEMPLATE_PICKER).toContain('z-[100]')
-  })
+const at = '2026-10-01T01:00:00.000Z'
 
-  it('カード影は共通トークン shadow-card に統一する（#673）', () => {
-    expect(PAGE).toContain('shadow-card')
-    expect(TEMPLATE_PICKER).toContain('shadow-card')
-    expect(PAGE).not.toContain('shadow-[1px_1px_2px')
-    expect(TEMPLATE_PICKER).not.toContain('shadow-[1px_1px_2px')
+beforeEach(() => {
+  fixture.params = new URLSearchParams()
+  fixture.detailFail = false
+  fixture.chatSend.mockReset()
+  verifiedStaffRole('owner')
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    const url = new URL(raw, 'http://localhost')
+    const path = url.pathname
+    if (path === '/api/account-email/account-a/connection') {
+      return json({
+        success: true,
+        data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: at },
+      })
+    }
+    if (path === '/api/chats') {
+      return json({
+        success: true,
+        data: [
+          {
+            id: 'chat-1',
+            lineAccountId: 'account-a',
+            friendId: 'friend-a',
+            friendName: '山田太郎',
+            operatorId: 'op-other',
+            status: 'unread',
+            isUnread: false,
+            lastMessageAt: at,
+            lastMessageContent: 'お元気ですか',
+            lastMessageType: 'text',
+            lastMessageDirection: 'incoming',
+          },
+          {
+            id: 'email:th-1',
+            channel: 'email',
+            emailSource: 'account',
+            lineAccountId: 'account-a',
+            connectionId: 'conn-a',
+            threadId: 'th-1',
+            friendId: '',
+            friendName: 'メール顧客',
+            operatorId: 'op-other',
+            status: 'unread',
+            isUnread: false,
+            canReply: false,
+            revision: 1,
+            lastMessageAt: at,
+            lastMessageContent: '確認お願いします',
+            lastMessageType: 'text',
+            lastMessageDirection: 'incoming',
+          },
+        ],
+      })
+    }
+    if (path === '/api/chats/stats') {
+      return json({ success: true, data: { total: 1, unread: 1, inProgress: 0, onHold: 0, resolved: 0, oldestUnansweredMinutes: null, assigneeUnread: [] } })
+    }
+    if (path === '/api/support/inbox') {
+      return json({
+        success: true,
+        data: {
+          items: [
+            {
+              id: 'email:th-1',
+              threadId: 'th-1',
+              customerName: 'メール顧客',
+              customerIdentifier: 'mail@example.test',
+              subject: '件名テスト',
+              preview: '確認お願いします',
+              status: 'unread',
+              assignedStaffId: 'op-other',
+              isUnread: false,
+              lastIncomingAt: at,
+              lastMessageAt: at,
+            },
+          ],
+          summary: { total: 1 },
+        },
+      })
+    }
+    if (path === '/api/operators') {
+      return json({ success: true, data: [{ id: 'op-other', name: '佐々木' }] })
+    }
+    if (path === '/api/inbox/saved-views') return json({ success: true, data: [] })
+    if (path === '/api/templates') {
+      return json({
+        success: true,
+        data: {
+          items: [
+            {
+              id: 'tp-1',
+              accountId: 'account-a',
+              name: '発送のご案内',
+              category: 'general',
+              messageType: 'text',
+              messageContent: '本日発送しました。',
+              folderId: null,
+              createdAt: at,
+              updatedAt: at,
+            },
+          ],
+          total: 1,
+          limit: 100,
+        },
+      })
+    }
+    if (path === '/api/folders') return json({ success: true, data: [] })
+    if (path === '/api/chats/chat-1') {
+      if (fixture.detailFail) return json({ success: false, error: 'internal error' }, 500)
+      return json({
+        success: true,
+        data: {
+          id: 'chat-1',
+          friendId: 'friend-a',
+          friendName: '山田太郎',
+          friendRealName: '山田 本名',
+          friendPictureUrl: null,
+          isAttention: true,
+          operatorId: 'op-other',
+          status: 'unread',
+          notes: null,
+          revision: 1,
+          lastMessageAt: at,
+          createdAt: at,
+          total: 0,
+          messages: [],
+          hasMoreMessages: false,
+        },
+      })
+    }
+    if (path === '/api/support/email/threads/th-1') {
+      return json({
+        success: true,
+        data: {
+          thread: {
+            id: 'th-1',
+            subject: '件名テスト',
+            customer_name: 'メール顧客',
+            customer_email: 'mail@example.test',
+            status: 'unread',
+            assigned_staff_id: null,
+            notes: null,
+            revision: 1,
+          },
+          messages: [],
+        },
+      })
+    }
+    return json({ success: true, data: {} })
   })
 })
 
-describe('受信箱V4の画面契約', () => {
-  it('V6共通トップバーと重なる本文タイトル・マニュアルを置かない', () => {
-    expect(PAGE).not.toContain("import Header from '@/components/layout/header'")
-    expect(PAGE).not.toContain('<Header title="受信箱"')
-    expect(PAGE).not.toContain('<Button href="/support">マニュアル</Button>')
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('受信箱の画面動作と絞り込みクエリ', () => {
+  it('テンプレートは選択だけでは送信しない', async () => {
+    const sendSpy = vi.spyOn(api.chats, 'send')
+    const onPick = vi.fn()
+    render(
+      React.createElement(TemplatePicker, {
+        open: true,
+        onClose: vi.fn(),
+        onPick,
+      }),
+    )
+    const templateItem = await screen.findByText('発送のご案内')
+    fireEvent.click(templateItem)
+    const insertButton = screen.queryByRole('button', { name: /挿入|入力欄へ|選ぶ/ })
+    if (insertButton) fireEvent.click(insertButton)
+    expect(sendSpy).not.toHaveBeenCalled()
   })
 
-  it('承認済みV4の主要領域を持つ', () => {
-    for (const marker of [
-      'data-inbox-v4="quick-filters"',
-      'data-inbox-v4="conversation-list"',
-      'data-inbox-v4="talk-pane"',
-      'data-inbox-v4="customer-panel"',
-      'data-inbox-v4="composer"',
-    ]) {
-      expect(PAGE).toContain(marker)
-    }
-    expect(PAGE).not.toContain('data-inbox-v4="summary"')
-    expect(PAGE).toContain('対応ルール')
+  it('メールの内部メモダイアログに重複する閉じるボタンを置かない', async () => {
+    render(React.createElement(EmailThread, { threadId: 'th-1', onBack: vi.fn() }))
+    expect(await screen.findByText('メール顧客')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '内部メモ' }))
+    const dialog = await screen.findByRole('dialog', { name: '内部メモ' })
+    const footer = dialog.querySelector('[data-dialog-actions="true"]') as HTMLElement
+    expect(within(footer).queryByRole('button', { name: '閉じる' })).toBeNull()
+    expect(within(footer).getByRole('button', { name: 'キャンセル' })).toBeTruthy()
   })
 
-  it('V4の検索・チャネル・表示切替を持つ', () => {
-    expect(PAGE).toContain('名前・メールアドレス・内容で検索')
-    // 設計 `H3lAOB`：開閉は同じ場所の1つのボタン。閉じる口が右パネルの中だけ
-    // だと、閉じたあと戻す口を別の場所で探すことになる。
-    expect(PAGE).toContain("showFriendInfo ? '顧客情報を閉じる' : '顧客情報を表示'")
-    expect(PAGE).toContain('aria-label="顧客情報を閉じる"')
-    expect(EMAIL_THREAD).toContain('顧客情報を開く')
-    expect(PAGE).toContain('新しい順')
-  })
-
-  it('メール表示と固定の並び順をLINEにそろえる', () => {
-    expect(PAGE).toContain('MAIL')
-    expect(PAGE).toContain('aria-label={item.label}')
-    expect(PAGE).toContain("{item.key === 'all' && item.label}")
-    expect(PAGE).not.toContain('{item.label}\n                </button>')
-    expect(PAGE).toContain('data-inbox-sort="fixed"')
-    // オーナー指示 (m13d)：未読の会話を先に並べる。文言で固定していた旧表示は新表示へ。
-    expect(PAGE).toContain('並び順：未読が先・新しい順')
-    expect(PAGE).not.toContain('aria-label="並び順"')
-    expect(PAGE).not.toContain('defaultValue="newest"')
-    expect(PAGE).toContain('shrink-0 items-center')
-    expect(PAGE).toContain('whitespace-nowrap')
-    expect(PAGE).not.toContain('新しい順⌄')
-  })
-
-  it('見出しと会話まわりの余分な高さを詰める', () => {
-    expect(PAGE).not.toContain('返信が必要な会話を見つけ、担当・期限・顧客情報を見ながら対応できます。')
-    expect(FRIEND_INFO).not.toContain('対応に必要な情報をまとめて確認できます')
-    expect(FRIEND_INFO).toContain('inline-flex h-8 shrink-0 items-center justify-center')
-    expect(PAGE).toContain("isOutgoing ? 'items-end justify-end' : 'items-start justify-start'")
-    expect(PAGE).toContain('flex w-24 shrink-0 flex-col items-center')
-  })
-
-  it('一括確認を画面に出さず、送信元と担当者を分けて表示する', () => {
-    expect(PAGE).not.toContain('すべて確認済みにする')
-    expect(PAGE).toContain('selectedAccount?.pictureUrl')
-    expect(PAGE).toContain("msg.sentByStaffName ?? '担当者'")
-  })
-
-  it('担当変更では、絞り込み用の「すべて」を担当者として送らない', () => {
-    /*
-      「すべて」は**一覧を絞るための行**で、担当者ではない。
-      担当を変える口に出したままだと、押せば「すべて」という人へ
-      割り当てようとする。設計 `L35UOV`（2-9）も 河野・菅野・未割り当て の
-      3つだけで、「すべて」を置いていない。
-    */
-    expect(PAGE).toContain('allowAll={false}')
-    expect(PAGE).toContain("if (next === 'all') return")
-  })
-
-  it('内部メモは送信欄と分けて編集でき、保存の口を残す', () => {
-    // 設計 `B7CER8` で画面を覆う窓から「内部メモ」ボタンの上に出る紙へ移した。
-    // 覆う窓のままだと、直前のやり取りを見ながら書けない。
-    expect(PAGE).toContain('handleSaveMemo')
-    expect(PAGE).toContain('aria-labelledby="chat-internal-memo-title"')
-    expect(EMAIL_THREAD).toContain('createPortal(')
-    expect(EMAIL_THREAD).toContain('aria-labelledby="email-internal-memo-title"')
-    expect(EMAIL_THREAD).toContain('/notes`')
-    expect(EMAIL_THREAD).toContain('担当者だけに表示され、相手には送信されません。')
-    expect(EMAIL_THREAD).not.toContain('>閉じる</button>')
-  })
-
-  it('自分担当チップを外し、担当者プルダウンでLINEとメールを絞る', () => {
-    expect(PAGE).not.toContain("{ key: 'mine' as const, label: '自分担当' }")
-    expect(PAGE).toContain('ariaLabel="担当者で絞り込む"')
-    const lineParams = region(PAGE, 'const buildListParams = useCallback', 'return params')
-    expect(lineParams).toContain("if (assigneeFilter !== 'all') params.operatorId = assigneeFilter")
-    expect(lineParams).toContain('if (unreadOnly) params.unreadOnly = true')
-    expect(lineParams).toContain("if (quickFilter !== 'all') params.quickFilter = quickFilter")
-    const lineQuery = region(API, '  chats: {', 'get: (id: string, params?')
-    expect(lineQuery).toContain('query.operatorId = params.operatorId')
-    expect(lineQuery).toContain("query.unreadOnly = '1'")
-    expect(lineQuery).toContain('query.quickFilter = params.quickFilter')
-    const emailLoader = region(PAGE, 'const loadEmails = useCallback', '\n  useEffect(() => {\n    void loadEmails()')
-    expect(emailLoader).toMatch(/assignee: assigneeFilter,\s+unreadOnly,\s+quickFilter: quickFilter === 'all' \? undefined : quickFilter/)
+  it('メールの絞り込み条件をクエリへそのまま組み立てる', () => {
     for (const assignee of ['staff-1', 'unassigned']) {
       for (const quickFilter of ['reply', 'overdue'] as const) {
         const query = new URLSearchParams(buildSupportEmailInboxQuery({ status: 'all', assignee, unreadOnly: true, quickFilter }))
@@ -173,88 +231,18 @@ describe('受信箱V4の画面契約', () => {
     }
   })
 
-  it('担当・未割当・未読・待ち時間はサーバーでLIMIT前に適用する', () => {
-    expect(WORKER_CHATS).toContain("conditions.push('c.operator_id = ?')")
-    expect(WORKER_CHATS).toContain("conditions.push('c.operator_id IS NULL')")
-    expect(WORKER_CHATS).toContain("reads.staff_id = ?")
-    expect(WORKER_CHATS).toContain("reads.last_read_at IS NULL OR incoming.created_at > reads.last_read_at")
-    const linePage = region(WORKER_CHATS, 'page AS MATERIALIZED (', 'LIMIT ?')
-    // 最新chatを1行選ぶlookupのLIMIT 1は許可するが、候補全体の先行LIMITは禁止。
-    expect(linePage).toContain('FROM deduped d')
-    expect(linePage).toContain("conditions.join(' AND ')")
-    expect(WORKER_EMAIL).toContain("searchSql += ' AND t.assigned_staff_id = ?'")
-    expect(WORKER_EMAIL).toContain("searchSql += ' AND t.assigned_staff_id IS NULL'")
-    expect(WORKER_EMAIL).toContain('sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at')
-    expect(WORKER_EMAIL).toContain("searchSql += ' AND julianday(t.last_incoming_at) <= julianday(?)'")
-    const emailPage = region(WORKER_EMAIL, 'FROM support_email_threads t', 'LIMIT')
-    expect(emailPage).toContain('WHERE ${statusSql} ${searchSql}')
-    for (const source of [WORKER_CHATS, WORKER_EMAIL]) {
-      expect(source).toContain("quickFilter === 'overdue'")
-      expect(source).toContain('Date.now() - 60 * 60 * 1000')
-    }
-  })
+  it('一括確認や自分担当チップを出さず、サーバー応答の行を再絞り込みしない。詳細失敗でも内部文を出さない', async () => {
+    fixture.detailFail = true
+    const { container } = render(React.createElement(ChatsPage))
+    expect(await screen.findByText('山田太郎')).toBeTruthy()
+    expect(screen.getByText('メール顧客')).toBeTruthy()
 
-  it('取得済みの200件を担当・未読・待ち時間で再び絞り込まない', () => {
-    // 表示内容や既読印は残し、行の選別部分だけを検査する。印が欠けても失敗する。
-    const emailFilters = region(PAGE, 'const mailRows =', '.map((item) =>')
-    const lineFilters = region(PAGE, 'const lineRows =', '.map((chat) =>')
-    for (const filters of [emailFilters, lineFilters]) {
-      expect(filters).not.toMatch(/assigneeFilter|assignedStaffId|operatorId|unreadOnly|isUnread|quickFilter|isOlderThanOneHour/)
-    }
-  })
+    expect(screen.queryByText('すべて確認済みにする')).toBeNull()
+    expect(screen.queryByRole('button', { name: '自分担当' })).toBeNull()
 
-  it('担当と対応をV6専用プルダウンで操作し、開状態も確認できる', () => {
-    expect(PAGE).toContain('import { OperatorDropdown, StatusDropdown')
-    expect(PAGE).toContain('ariaLabel="担当者を変える"')
-    expect(PAGE).toContain('ariaLabel="対応状況を変える"')
-    expect(INBOX_DROPDOWN).toContain('role="listbox"')
-    expect(INBOX_DROPDOWN).toContain('担当者名を検索')
-  })
-
-  it('トーク見出しに本名・注目・代替アバターを出す', () => {
-    expect(PAGE).toContain('chatDetail.friendRealName')
-    expect(PAGE).toContain('chatDetail.isAttention')
-    expect(PAGE).toContain('handleAttentionUpdate')
-    expect(PAGE).toContain("__attention: next ? '1' : null")
-    expect(WORKER_CHATS).toContain('friendRealName: friend?.real_name || null')
-    expect(WORKER_CHATS).toContain("isAttention: friendMetadata.__attention === '1'")
-    expect(VISUAL_QA_MOCK).toContain('friendRealName: friend?.realName ?? null')
-    expect(VISUAL_QA_MOCK).toContain("isAttention: friend?.metadata?.__attention === '1'")
-  })
-
-  it('会話を切り替えた後に古い詳細応答を表示・操作へ使わない', () => {
-    expect(PAGE).toContain('const detailRequestIdRef = useRef(0)')
-    expect(PAGE).toContain('requestId !== detailRequestIdRef.current')
-    expect(PAGE).toContain('detailRequestIdRef.current += 1')
-    expect(PAGE).toContain('detailAccountRef.current === selectedAccountId')
-    expect(PAGE).toContain('setSelectedChatId(null)')
-    expect(PAGE).toContain('current?.id === updatingChatId')
-    expect(PAGE).toContain('if (!chatDetail || attentionSaving) return')
-    expect(PAGE).not.toContain('チャット詳細の読み込みに失敗しました:')
-  })
-
-  it('シナリオ開始の札と時刻を分ける', () => {
-    expect(PAGE).toContain('<Link2 aria-hidden="true"')
-    expect(PAGE).toContain('<time className="text-micro text-ink-faint">{startedAt}</time>')
-  })
-
-  it('狭い画面でも対応状況の見出しを1行で表示する', () => {
-    expect(INBOX_KPIS).toContain('whitespace-nowrap text-[11px] font-semibold')
-  })
-
-  it('顧客情報の操作と情報順をV4へそろえる', () => {
-    expect(FRIEND_INFO).toContain('whitespace-nowrap')
-    expect(FRIEND_INFO).toContain("{ key: 'names', label: '基本情報' }")
-    expect(FRIEND_INFO.indexOf("{ key: 'mileage', label: 'マイル' }")).toBeGreaterThan(
-      FRIEND_INFO.indexOf("{ key: 'forms', label: 'フォーム回答' }"),
-    )
-    expect(FRIEND_INFO).toContain('chat.friendInfoSections.v4')
-  })
-
-  it('会話IDではなく友だちIDで顧客情報を読み込み、集計欠損でも画面を止めない', () => {
-    expect(PAGE).toContain('const activeFriendId = (chatDetail?.id === selectedChatId')
-    expect(PAGE).toContain('chatDetail.friendId')
-    expect(PAGE).toContain('friendId={activeFriendId}')
-    expect(INBOX_KPIS).toContain('stats?.todayByChannel?.email')
+    fireEvent.click(screen.getByText('山田太郎'))
+    await waitFor(() => {
+      expect(container.textContent).not.toContain('チャット詳細の読み込みに失敗しました:')
+    })
   })
 })

@@ -1,0 +1,229 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FriendDetail } from '@/lib/api'
+import type { FriendDetailState } from './use-friend-detail'
+import type { FriendDetailPermissions } from './permissions'
+
+const fixture = vi.hoisted(() => ({ accountId: 'account-a', rank: vi.fn(), tags: vi.fn(), add: vi.fn(), remove: vi.fn(), toast: vi.fn(), confirm: undefined as (() => void) | undefined, consentStatus: 'ready' as 'ready' | 'loading' | 'error', consentCanEdit: false, consentDrawerStatus: 'ready' }))
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId }) }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return { ...actual, api: { ...actual.api, tags: { list: fixture.tags }, friends: { addTag: fixture.add, removeTag: fixture.remove } } }
+})
+vi.mock('@/lib/api/helpers/gap3', () => ({ memberRanksApi: { friend: fixture.rank } }))
+vi.mock('@/components/shared/toast', () => ({ notifyToast: fixture.toast }))
+vi.mock('@/components/shared/dialog', async (original) => {
+  const { default: Dialog } = await original<typeof import('@/components/shared/dialog')>()
+  return { default: (props: import('@/components/shared/dialog').DialogProps) => { fixture.confirm = props.onConfirm; return <Dialog {...props} /> } }
+})
+vi.mock('./delivery-consent', () => ({ default: (props: { canEdit: boolean; status: string }) => { fixture.consentCanEdit = props.canEdit; fixture.consentDrawerStatus = props.status; return null }, DeliveryConsentSummary: () => null, useDeliveryConsents: () => ({ rows: [], status: fixture.consentStatus, reload: vi.fn() }) }))
+
+import { FriendSummaryRail } from './overview-tab'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+const tags = [{ id: 'old', name: '既存タグ', color: '#008000' }, { id: 'new', name: '追加タグ', color: '#008000' }]
+function rail(friendId: string, loadFriend: () => Promise<void>, canEdit = true) {
+  const friend = { id: friendId, displayName: friendId, tags: [tags[0]], formSubmissions: [] } as unknown as FriendDetail
+  const data = { loadFriend, loadFields: vi.fn(), fieldsStatus: 'ready', hiddenPersonalCount: 0, historyStatus: 'ready', historyItems: [], mileageStatus: 'ready', richMenuStatus: 'ready' } as unknown as FriendDetailState
+  const perms: FriendDetailPermissions = { manage: canEdit, editSupport: canEdit, saveFields: canEdit, canEditField: () => canEdit, viewOnly: !canEdit }
+  return <FriendSummaryRail friend={friend} friendId={friendId} data={data} perms={perms} fields={[]} values={{}} realName={friendId} onEditSupport={vi.fn()} />
+}
+async function openEditor() {
+  fireEvent.click(screen.getByRole('button', { name: '＋ 追加' }))
+  const dialog = await screen.findByRole('dialog', { name: 'タグを編集' })
+  await within(dialog).findByRole('checkbox', { name: '追加タグ' })
+  return dialog
+}
+function changeTags(dialog: HTMLElement) {
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: '追加タグ' }))
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: '既存タグ' }))
+}
+
+describe('タグ編集の権限と保存後の対象', () => {
+  beforeEach(() => {
+    fixture.consentStatus = 'ready'
+    fixture.accountId = 'account-a'
+    fixture.rank.mockReset().mockResolvedValue({ success: true, data: null })
+    fixture.tags.mockReset().mockResolvedValue({ success: true, data: tags })
+    fixture.add.mockReset().mockResolvedValue({ success: true })
+    fixture.remove.mockReset().mockResolvedValue({ success: true })
+    fixture.toast.mockReset()
+    document.documentElement.dataset.theme = 'v8'
+  })
+  afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
+
+  it('友だちの店で手動追加できる候補を使い、自動専用・保管済みは新しく選ばせない', async () => {
+    fixture.tags.mockResolvedValue({ success: true, data: [...tags,
+      { id: 'auto', name: '自動専用', color: '#008000', manualAssignmentAllowed: false },
+      { id: 'archived', name: '保管済み', color: '#008000', status: 'archived' },
+    ] })
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    expect(fixture.tags).toHaveBeenCalledWith({ accountId: 'account-a' })
+    expect(within(dialog).queryByRole('checkbox', { name: '自動専用' })).toBeNull()
+    expect(within(dialog).queryByRole('checkbox', { name: '保管済み' })).toBeNull()
+  })
+
+  it('友だちを切り替えたら前のランクを消し、取得失敗後に読み直せる', async () => {
+    const delayed = deferred<{ success: boolean; data: null }>()
+    fixture.rank.mockResolvedValueOnce({ success: true, data: { current: { name: 'ゴールド' } } })
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce({ success: true, data: { current: { name: 'シルバー' } } })
+    const view = render(rail('A', vi.fn(async () => {})))
+    await screen.findByText('会員ランク：ゴールド')
+    view.rerender(rail('B', vi.fn(async () => {})))
+    expect(screen.queryByText('会員ランク：ゴールド')).toBeNull()
+    await act(async () => delayed.resolve({ success: false, data: null }))
+    expect(await screen.findByText('会員ランクを読み込めませんでした')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    await screen.findByText('会員ランク：シルバー')
+  })
+
+  it('アカウントを切り替えたら同じ友だちでも前のランクを表示しない', async () => {
+    const delayed = deferred<{ success: boolean; data: null }>()
+    fixture.rank.mockResolvedValueOnce({ success: true, data: { current: { name: 'ゴールド' } } }).mockReturnValueOnce(delayed.promise)
+    const view = render(rail('A', vi.fn(async () => {})))
+    await screen.findByText('会員ランク：ゴールド')
+    fixture.accountId = 'account-b'
+    view.rerender(rail('A', vi.fn(async () => {})))
+    expect(screen.queryByText('会員ランク：ゴールド')).toBeNull()
+    await act(async () => delayed.resolve({ success: false, data: null }))
+    expect(await screen.findByText('会員ランクを読み込めませんでした')).toBeTruthy()
+  })
+
+  it('切り替え前の遅い応答で現在のランクを上書きしない', async () => {
+    const delayed = deferred<{ success: boolean; data: { current: { name: string } } }>()
+    fixture.rank.mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce({ success: true, data: { current: { name: 'シルバー' } } })
+    const view = render(rail('A', vi.fn(async () => {})))
+    view.rerender(rail('B', vi.fn(async () => {})))
+    await screen.findByText('会員ランク：シルバー')
+    await act(async () => delayed.resolve({ success: true, data: { current: { name: 'ゴールド' } } }))
+    expect(screen.queryByText('会員ランク：ゴールド')).toBeNull()
+    expect(screen.getByText('会員ランク：シルバー')).toBeTruthy()
+  })
+
+  it('配信の受け取りを開いた後に取得失敗したら編集を止める', () => {
+    const view = render(rail('A', vi.fn(async () => {})))
+    fireEvent.click(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '変更する' }))
+    expect(fixture.consentCanEdit).toBe(true)
+    fixture.consentStatus = 'error'
+    view.rerender(rail('A', vi.fn(async () => {})))
+    expect(fixture.consentCanEdit).toBe(true)
+    expect(fixture.consentDrawerStatus).toBe('error')
+  })
+
+  it.each(['loading', 'error'] as const)('配信の受け取りが%sの間は編集を開かない', status => {
+    fixture.consentStatus = status
+    render(rail('A', vi.fn(async () => {})))
+    const action = within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '変更する' })
+    expect((action as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('開いたあとに権限を失うと窓を閉じ、保持していた保存操作もadd/removeを始めない', async () => {
+    const view = render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    changeTags(dialog)
+    const save = within(dialog).getByRole('button', { name: '保存する' })
+    const pendingConfirm = fixture.confirm
+    expect(pendingConfirm).toBeTypeOf('function')
+    view.rerender(rail('A', vi.fn(async () => {}), false))
+    fireEvent.click(save)
+    await act(async () => { pendingConfirm?.() })
+    expect(screen.queryByRole('dialog', { name: 'タグを編集' })).toBeNull()
+    for (const el of screen.queryAllByRole('button', { name: '＋ 追加' })) expect(((el: HTMLElement) => el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled)(el)).toBe(true)
+    expect(fixture.add).not.toHaveBeenCalled()
+    expect(fixture.remove).not.toHaveBeenCalled()
+  })
+
+  it.each(['success', 'partial', 'exception'] as const)('同じ対象の%s完了は保存結果を表示する', async (outcome) => {
+    if (outcome === 'partial') fixture.add.mockResolvedValue({ success: false, error: 'failed' })
+    if (outcome === 'exception') fixture.add.mockRejectedValue(new Error('failed'))
+    const reload = vi.fn(async () => {})
+    render(rail('A', reload))
+    const dialog = await openEditor()
+    changeTags(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    if (outcome === 'success') {
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'タグを編集' })).toBeNull())
+      expect(fixture.toast).toHaveBeenCalledWith('タグを更新しました')
+    } else {
+      await within(dialog).findByText(outcome === 'partial' ? '一部のタグを保存できませんでした。現在の内容を読み直してください' : 'タグを保存できませんでした。現在の内容を読み直してください')
+    }
+  })
+
+  it.each(['success', 'partial', 'exception'].flatMap(outcome => ['friend', 'account'].map(scope => [outcome, scope])))('Aの%s後のreload待機中に%sを替えてもBの窓に作用しない', async (outcome, scope) => {
+    if (outcome === 'partial') fixture.add.mockResolvedValue({ success: false, error: 'failed' })
+    if (outcome === 'exception') fixture.add.mockRejectedValue(new Error('failed'))
+    const reload = deferred<void>()
+    const loadA = vi.fn(() => reload.promise)
+    const view = render(rail('A', loadA))
+    const dialogA = await openEditor()
+    changeTags(dialogA)
+    fireEvent.click(within(dialogA).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(loadA).toHaveBeenCalledOnce())
+    const bTags = deferred<{ success: boolean; data: typeof tags }>()
+    fixture.tags.mockReturnValue(bTags.promise)
+    if (scope === 'account') fixture.accountId = 'account-b'
+    view.rerender(rail(scope === 'friend' ? 'B' : 'A', vi.fn(async () => {})))
+    fireEvent.click(screen.getByRole('button', { name: '＋ 追加' }))
+    const dialogB = await screen.findByRole('dialog', { name: 'タグを編集' })
+    await act(async () => { reload.resolve() })
+    expect(screen.getByRole('dialog', { name: 'タグを編集' })).toBe(dialogB)
+    expect(dialogB.getAttribute('aria-busy')).toBe('true')
+    expect(within(dialogB).queryByText(/保存できませんでした/)).toBeNull()
+    expect(fixture.toast).not.toHaveBeenCalled()
+    expect(within(dialogB).queryByRole('checkbox')).toBeNull()
+    await act(async () => { bTags.resolve({ success: true, data: tags }) })
+    await within(dialogB).findByRole('checkbox', { name: '追加タグ' })
+    expect(within(dialogB).getByRole('button', { name: '保存する' }).getAttribute('aria-disabled')).not.toBe('true')
+  })
+})
+
+describe('要点の行の文字操作', () => {
+  afterEach(() => { cleanup(); verifiedStaffRole(null) })
+
+  it('リッチメニューの変更を共通の文字操作として同じ行き先へ残す', () => {
+    verifiedStaffRole('owner')
+    render(rail('A', vi.fn(async () => {})))
+    const section = screen.getByRole('region', { name: 'リッチメニュー' })
+    const link = within(section).getByRole('link', { name: '変更する' })
+    expect(link.getAttribute('href')).toBe('/rich-menus')
+    expect(link.getAttribute('data-inline')).toBe('true')
+    expect(within(screen.getByRole('region', { name: 'マイル' })).getByRole('link', { name: '詳細を見る' }).getAttribute('data-inline')).toBe('true')
+    expect(link.getAttribute('aria-disabled')).toBeNull()
+    expect(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '変更する' }).getAttribute('data-variant')).toBe('text')
+  })
+
+  it('役割が未確認の間はリンクを出さず変更を止める', () => {
+    verifiedStaffRole(null)
+    render(rail('A', vi.fn(async () => {}), false))
+    const region = screen.getByRole('region', { name: 'リッチメニュー' })
+    const action = within(region).getByRole('button', { name: '変更する' }) as HTMLButtonElement
+    expect(action.disabled).toBe(true)
+    expect(within(region).queryByRole('link')).toBeNull()
+  })
+
+  it('閲覧のみでは変更を灰色の理由つきにし、押しても移動しない', async () => {
+    verifiedStaffRole('viewer')
+    render(rail('A', vi.fn(async () => {}), false))
+    const action = within(screen.getByRole('region', { name: 'リッチメニュー' })).getByRole('button', { name: '変更する' })
+    expect(action.getAttribute('aria-disabled')).toBe('true')
+    expect(action.getAttribute('data-variant')).toBe('text')
+    expect(action.getAttribute('href')).toBeNull()
+    fireEvent.focus(action)
+    expect((await screen.findByRole('tooltip')).textContent).toContain('閲覧のみ')
+    expect(fireEvent.keyDown(action, { key: 'Enter' })).toBe(false)
+    expect(fireEvent.click(action)).toBe(false)
+    expect(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '見る' })).toBeTruthy()
+  })
+})

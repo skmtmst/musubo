@@ -12,7 +12,7 @@ import { ImagesResource } from './resources/images.js'
 import { AutoRepliesResource } from './resources/auto-replies.js'
 import { ConversationsResource } from './resources/conversations.js'
 import { Workflows } from './workflows.js'
-import type { LineHarnessConfig, StepDefinition, ScenarioTriggerType, ScenarioWithSteps, Broadcast, MessageType, SegmentCondition } from './types.js'
+import type { LineHarnessConfig, StepDefinition, ScenarioTriggerType, ScenarioWithSteps, Broadcast, BroadcastSendOptions, MessageType, SegmentCondition } from './types.js'
 
 export class LineHarness {
   readonly friends: FriendsResource
@@ -32,12 +32,13 @@ export class LineHarness {
   private readonly defaultAccountId: string | undefined
   private readonly workflows: Workflows
 
+  /** Creates an inactive scenario. After reviewing the steps, activate with scenarios.update(id, { isActive: true }) using publish permission. */
   readonly createStepScenario: (name: string, triggerType: ScenarioTriggerType, steps: StepDefinition[]) => Promise<ScenarioWithSteps>
-  readonly broadcastText: (text: string) => Promise<Broadcast>
-  readonly broadcastToTag: (tagId: string, messageType: MessageType, content: string) => Promise<Broadcast>
-  readonly broadcastToSegment: (messageType: MessageType, content: string, conditions: SegmentCondition) => Promise<Broadcast>
-  readonly sendTextToFriend: (friendId: string, text: string) => Promise<{ messageId: string }>
-  readonly sendFlexToFriend: (friendId: string, flexJson: string) => Promise<{ messageId: string }>
+  readonly broadcastText: (text: string, options?: BroadcastSendOptions) => Promise<Broadcast>
+  readonly broadcastToTag: (tagId: string, messageType: MessageType, content: string, options?: BroadcastSendOptions) => Promise<Broadcast>
+  readonly broadcastToSegment: (messageType: MessageType, content: string, conditions: SegmentCondition, options?: BroadcastSendOptions) => Promise<Broadcast>
+  readonly sendTextToFriend: (friendId: string, text: string, options?: { idempotencyKey?: string }) => Promise<{ messageId: string }>
+  readonly sendFlexToFriend: (friendId: string, flexJson: string, options?: { idempotencyKey?: string }) => Promise<{ messageId: string }>
 
   constructor(config: LineHarnessConfig) {
     this.apiUrl = config.apiUrl.replace(/\/$/, '')
@@ -50,15 +51,15 @@ export class LineHarness {
     })
 
     this.friends = new FriendsResource(http, this.defaultAccountId)
-    this.tags = new TagsResource(http)
+    this.tags = new TagsResource(http, this.defaultAccountId)
     this.scenarios = new ScenariosResource(http, this.defaultAccountId)
     this.broadcasts = new BroadcastsResource(http, this.defaultAccountId)
-    this.richMenus = new RichMenusResource(http)
-    this.trackedLinks = new TrackedLinksResource(http)
-    this.forms = new FormsResource(http)
-    this.adPlatforms = new AdPlatformsResource(http)
-    this.staff = new StaffResource(http)
-    this.images = new ImagesResource(http)
+    this.richMenus = new RichMenusResource(http, this.defaultAccountId)
+    this.trackedLinks = new TrackedLinksResource(http, this.defaultAccountId)
+    this.forms = new FormsResource(http, this.defaultAccountId)
+    this.adPlatforms = new AdPlatformsResource(http, this.defaultAccountId)
+    this.staff = new StaffResource(http, this.defaultAccountId)
+    this.images = new ImagesResource(http, this.defaultAccountId)
     this.autoReplies = new AutoRepliesResource(http, this.defaultAccountId)
     this.conversations = new ConversationsResource(http, this.defaultAccountId)
     this.workflows = new Workflows(this.friends, this.scenarios, this.broadcasts)

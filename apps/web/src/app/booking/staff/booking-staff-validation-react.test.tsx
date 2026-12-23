@@ -1,6 +1,9 @@
+import { pickEntity, pickEntities } from '@/components/shared/entity-picker-test-helpers'
 // @vitest-environment happy-dom
+import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
+import type { StaffMember } from '@line-crm/shared'
 import React, { act } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -33,8 +36,8 @@ function switchAccount(id: string | null): void {
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: useControllableAccount() }),
 }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn() }))
-vi.mock('next/navigation', () => ({
+vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(), usePageTitle: vi.fn() }))
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ push: fixture.routerPush }),
 }))
 vi.mock('@/components/shared/image-uploader', () => ({
@@ -100,11 +103,12 @@ async function openCreateModal() {
 }
 
 function fillRequired() {
-  fireEvent.change(screen.getByLabelText(/内部名/), { target: { value: '  田中 美咲  ' } })
+  fireEvent.change(screen.getByLabelText(/内部名/), { target: { value: '  見本 170  ' } })
   fireEvent.change(screen.getByLabelText(/表示名/), { target: { value: '  みさき  ' } })
 }
 
 beforeEach(() => {
+  forgetStaffIdentity(); rememberStaffIdentity({ role: 'owner' } as StaffMember);
   fixture.selectedAccountId = 'account-a'
   fixture.listStaff.mockReset().mockResolvedValue({ staff: [] })
   fixture.createStaff.mockReset().mockResolvedValue({ id: 'new-staff' })
@@ -117,7 +121,7 @@ beforeEach(() => {
   fixture.routerPush.mockReset()
   // N-411: 画面側の権限制御は localStorage の権限表を読む。
   // 既定は owner（全通過）にし、権限試験では個別に上書きする。
-  storage.setItem('lh_staff_role', 'owner')
+  storage.setItem('lh_staff_role', 'owner'); rememberStaffIdentity({ role: 'owner' } as StaffMember)
   storage.setItem('lh_staff_permissions', '[]')
   storage.setItem('lh_staff_view_permissions', '[]')
 })
@@ -149,7 +153,7 @@ describe('予約スタッフ保存前検証（実React）', () => {
   ])('%sは理由を表示し、APIを呼ばない', async (_label, arrange, message) => {
     await openCreateModal()
     await arrange()
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     expect(await screen.findByText(message)).toBeTruthy()
     expect(fixture.createStaff).not.toHaveBeenCalled()
   })
@@ -162,10 +166,10 @@ describe('予約スタッフ保存前検証（実React）', () => {
     fireEvent.change(screen.getByLabelText('プロフィール画像URL'), {
       target: { value: '  https://example.test/staff.png  ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
 
     await waitFor(() => expect(fixture.createStaff).toHaveBeenCalledWith('account-a', expect.objectContaining({
-      name: '田中 美咲', display_name: 'みさき', role: '店長',
+      name: '見本 170', display_name: 'みさき', role: '店長',
       bio: '小型犬が得意です。', profile_image_url: 'https://example.test/staff.png',
     })))
     await waitFor(() => expect(fixture.listStaff).toHaveBeenCalledTimes(2))
@@ -196,7 +200,7 @@ describe('予約スタッフ保存前検証（実React）', () => {
   test('専用の新規登録画面も空白名を同じ理由で止める', async () => {
     render(<NewBookingStaffPage />)
     fireEvent.change(screen.getByLabelText(/スタッフ名/), { target: { value: '   ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'スタッフを登録' }))
+    fireEvent.click(screen.getByRole('button', { name: 'スタッフを登録する' }))
     expect(await screen.findByText('スタッフ名を入力してください')).toBeTruthy()
     expect(fixture.createStaff).not.toHaveBeenCalled()
   })
@@ -212,12 +216,12 @@ describe('予約スタッフ保存前検証（実React）', () => {
     }] })
     render(<NewBookingStaffPage />)
     fireEvent.change(screen.getByLabelText(/スタッフ名/), { target: { value: '  田中  ' } })
-    fireEvent.change(screen.getByLabelText(/お客様向けの表示名/), { target: { value: '  たなか  ' } })
+    fireEvent.change(screen.getByLabelText(/お客さま向けの表示名/), { target: { value: '  たなか  ' } })
     fireEvent.change(screen.getByLabelText(/肩書き/), { target: { value: '  店長  ' } })
-    fireEvent.change(screen.getByLabelText(/顔写真/), { target: { value: '  https://example.test/tanaka.png  ' } })
+    fireEvent.change(screen.getByRole('textbox', {name:/顔写真.*URL/}), { target: { value: '  https://example.test/tanaka.png  ' } })
     fireEvent.change(screen.getByLabelText(/紹介文/), { target: { value: '  丁寧に対応します。  ' } })
-    fireEvent.click(await screen.findByRole('checkbox', { name: /カット/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'スタッフを登録' }))
+    await pickEntities('予約を受けられるメニュー', ['カット'])
+    fireEvent.click(screen.getByRole('button', { name: 'スタッフを登録する' }))
 
     await waitFor(() => expect(fixture.createStaff).toHaveBeenCalledWith('account-a', expect.objectContaining({
       name: '田中', display_name: 'たなか', role: '店長',
@@ -238,20 +242,31 @@ describe('N-411 項目別権限と画面の一致（実React）', () => {
   }
 
   function asStaff(editKeys: string[] = [], viewKeys: string[] = []) {
+    rememberStaffIdentity({ role: 'staff', permissionKeys: editKeys, permissionViewKeys: viewKeys } as StaffMember)
     storage.setItem('lh_staff_role', 'staff')
     storage.setItem('lh_staff_permissions', JSON.stringify(editKeys))
     storage.setItem('lh_staff_view_permissions', JSON.stringify(viewKeys))
   }
 
-  test('予約設定の権限が無い staff には新規・編集・削除を出さない', async () => {
+  test('予約設定の権限が無い staff にも新規・編集・削除を理由付きで残して実行を止める', async () => {
     asStaff(['/booking/bookings'], [])
     fixture.listStaff.mockResolvedValue({ staff: [STAFF_ROW] })
     render(<BookingStaffPage />)
     await screen.findByText('佐藤')
-    const create = screen.getByRole('button', { name: '＋ スタッフを作る' }) as HTMLButtonElement
-    expect(create.disabled).toBe(true)
-    expect(screen.queryByText('編集')).toBeNull()
-    expect(screen.queryByText('削除')).toBeNull()
+    const create = screen.getByRole('button', { name: '＋ スタッフを作る' })
+    expect(create.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(create)
+    expect(screen.queryByText('新規スタッフ')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '佐藤のその他操作' }))
+    for (const name of ['編集する', '削除する']) {
+      const item = screen.getByRole('menuitem', { name })
+      expect(item.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(item)
+    }
+    expect(screen.queryByText('スタッフ編集')).toBeNull()
+    expect(fixture.createStaff).not.toHaveBeenCalled()
+    expect(fixture.updateStaff).not.toHaveBeenCalled()
+    expect(fixture.deleteStaff).not.toHaveBeenCalled()
     // シフトへの導線は残す（閲覧権限があれば本人・他人どちらも開ける）
     expect(screen.getByText('シフト')).toBeTruthy()
   })
@@ -262,7 +277,7 @@ describe('N-411 項目別権限と画面の一致（実React）', () => {
     render(<BookingStaffPage />)
     await screen.findByText('佐藤')
     expect((screen.getByRole('button', { name: '＋ スタッフを作る' }) as HTMLButtonElement).disabled).toBe(false)
-    expect(screen.getByText('編集')).toBeTruthy()
+    expect(screen.queryByText('編集')).toBeNull()
     // 削除は行に直に置かず、…メニューの中の危ない操作にある。
     expect(screen.queryByRole('menuitem', { name: '削除する' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '佐藤のその他操作' }))
@@ -287,13 +302,12 @@ describe('N-411 項目別権限と画面の一致（実React）', () => {
     fixture.listStaff.mockResolvedValue({ staff: [STAFF_ROW] })
     render(<BookingStaffPage />)
     await screen.findByText('佐藤')
-    fireEvent.click(screen.getByText('編集'))
+    fireEvent.click(screen.getByRole('button', { name: '佐藤のその他操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '編集する' }))
     await screen.findByText('スタッフ編集')
     // 共有 Select（button + listbox）。開いて選択肢のボタンを押す。
-    fireEvent.click(await screen.findByRole('button', { name: 'ログインユーザーとの紐づけ' }))
-    const option = await screen.findByRole('option', { name: '山田（yamada@example.com）' })
-    fireEvent.click(within(option).getByRole('button'))
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await pickEntity('ログインユーザーとの紐づけ', '山田（yamada@example.com）')
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fixture.updateStaff).toHaveBeenCalledWith(
       'account-a', 'staff-1', expect.objectContaining({ staff_member_id: 'member-1' }),
     ))

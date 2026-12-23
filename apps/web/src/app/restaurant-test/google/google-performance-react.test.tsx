@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
- * ★V6 GB-9: パフォーマンス画面を本物のReactで固定する。
+ * ★V8 GB-9: パフォーマンス画面を本物のReactで固定する。
  *
  * 押さえる契約:
  *  1. 主要4指標と前期比が出る（前期が無い指標は「前のN日比 —」）
@@ -16,7 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const perf = vi.hoisted(() => ({
   calls: [] as number[],
   data: {} as Record<string, unknown>,
+  sync: vi.fn<() => Promise<{ success: true; synced: number; skipped: number; failed: number; syncedAt: string }>>(),
 }))
+
+vi.mock('@/v8/restaurant/google/use-google-permission', () => ({ useGooglePermission: () => ({ allowed: true, lockedReason: undefined }) }))
 
 vi.mock('@/lib/restaurant-google-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/restaurant-google-api')>('@/lib/restaurant-google-api')
@@ -28,11 +31,12 @@ vi.mock('@/lib/restaurant-google-api', async () => {
         perf.calls.push(days)
         return { ...perf.data, days }
       }),
+      syncPerformance: perf.sync,
     },
   }
 })
 
-const { PerformanceTab } = await import('./google-performance')
+const { default: PerformanceTab } = await import('@/v8/restaurant/google/performance')
 
 const SAMPLE = {
   success: true,
@@ -63,6 +67,8 @@ async function render() {
 beforeEach(() => {
   perf.calls = []
   perf.data = { ...SAMPLE }
+  perf.sync.mockReset()
+  perf.sync.mockResolvedValue({ success: true, synced: 1, skipped: 0, failed: 0, syncedAt: '2026-09-28T03:05:00.000Z' })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -82,23 +88,21 @@ describe('GB-9 パフォーマンス', () => {
     expect(text).toContain('ルート検索')
     expect(text).toContain('電話ボタンのクリック')
     expect(text).toContain('サイトへのクリック')
-    expect(text).toContain('前の28日比 +12.4%')
+    expect(text).toContain('前の28日より +12%')
     // 前期が未取得の指標は比較しない
-    expect(text).toContain('前の28日比 —')
-    expect(text).toContain('2026/08/31–09/27')
-    expect(text).toContain('Google提供の集計値です')
-    expect(text).toContain('電話のクリック数は、通話成立数ではありません')
-    expect(text).toContain('プロフィール表示の推移')
-    expect(text).toContain('未取得・未対応は「—」で表示し、0件と区別します')
+    expect(text).toContain('前の28日より —')
+    // 説明の行は置かず、板の頭の「？」の中へ。期間は Google の集計が 28 日区切りなので 28 日を残して言う。
+    expect(text).not.toContain('数字は Google ビジネス プロフィールの集計です')
+    expect(text).toContain('過去28日（Google の集計）')
   })
 
   it('未対応の飲食店向け指標は「—」で出す', async () => {
     await render()
     const text = container.textContent ?? ''
-    expect(text).toContain('メニュー閲覧')
+    expect(text).toContain('メニューの閲覧')
     expect(text).toContain('76')
-    expect(text).toContain('Google経由の予約')
-    expect(text).toContain('料理の注文')
+    expect(text).toContain('予約ボタンのクリック')
+    expect(text).toContain('料理の写真の閲覧')
     expect(text).toContain('連携サービス未対応')
     expect(text).toContain('—')
   })
@@ -106,7 +110,37 @@ describe('GB-9 パフォーマンス', () => {
   it('期間の切り替えでAPIへ days を渡す', async () => {
     await render()
     expect(perf.calls).toEqual([28])
-    const select = container.querySelector('[aria-label="集計期間"]')
-    expect(select).not.toBeNull()
+    const button = [...container.querySelectorAll('button')].find((node) => node.textContent === '過去7日')
+    expect(button).toBeTruthy()
+    await act(async () => { button!.click() })
+    expect(perf.calls).toEqual([28, 7])
+  })
+
+  it('未取得の店舗は画面から取得でき、取得後は数値と更新操作を表示する', async () => {
+    perf.data = { ...SAMPLE, lastMetricsSyncedAt: null, totals: { impressions: null, directionRequests: null, callClicks: null, websiteClicks: null } }
+    perf.sync.mockImplementation(async () => {
+      perf.data = { ...SAMPLE }
+      return { success: true, synced: 1, skipped: 0, failed: 0, syncedAt: '2026-09-28T03:05:00.000Z' }
+    })
+    await render()
+    expect(container.textContent).toContain('まだデータがありません')
+    const button = [...container.querySelectorAll('button')].find((node) => node.textContent === 'データを取得')
+    expect(button).toBeTruthy()
+    await act(async () => { button!.click() })
+    expect(perf.sync).toHaveBeenCalledWith('account-2')
+    expect(perf.calls).toEqual([28, 28])
+    expect(container.textContent).toContain('2,340')
+    expect(container.textContent).toContain('データを更新')
+  })
+
+  it('Google取得に失敗したときは成功とせず、再試行を表示する', async () => {
+    perf.data = { ...SAMPLE, lastMetricsSyncedAt: null }
+    perf.sync.mockResolvedValue({ success: true, synced: 0, skipped: 0, failed: 1, syncedAt: '2026-09-28T03:05:00.000Z' })
+    await render()
+    const button = [...container.querySelectorAll('button')].find((node) => node.textContent === 'データを取得')
+    await act(async () => { button!.click() })
+    expect(container.textContent).toContain('Googleのデータを読み込めませんでした')
+    expect(container.textContent).toContain('もう一度取得')
+    expect(perf.calls).toEqual([28])
   })
 })

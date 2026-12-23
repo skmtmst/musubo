@@ -21,6 +21,7 @@ const LABELS: Array<[BroadcastDisplayStatus, string]> = [
   ['preparing', '送信準備'],
   ['sending', '送信中'],
   ['sent', '送信済み'],
+  ['needs_confirmation', '確認が必要'],
   ['partial_failed', '一部失敗'],
   ['failed', '失敗'],
   ['stopped', '停止'],
@@ -57,6 +58,27 @@ describe('状態の段', () => {
       />,
     )
     expect(screen.getByLabelText('配信の状態').textContent).toContain('812 / 1,248人')
+  })
+
+  it.each([
+    ['partial_failed', 'warn', '要確認：'],
+    ['failed', 'danger', '失敗：'],
+    ['sent', 'info', null],
+  ] as const)('E35: %s の帯は青にせず注意以上の組（%s）にする', (displayStatus, tone, word) => {
+    render(
+      <BroadcastStatusRail
+        displayStatus={displayStatus}
+        approvalInvolved={false}
+        scheduled={false}
+        ledger={{ sent: 800, failed: 10, unknown: 0, inFlight: 0, retryableCount: 5 }}
+        total={810}
+        formatDateTime={formatDateTime}
+        scheduledAt={null}
+      />,
+    )
+    const band = screen.getByLabelText('配信の状態').parentElement?.querySelector('[data-tone]')
+    expect(band?.getAttribute('data-tone')).toBe(tone)
+    if (word) expect(screen.getByLabelText('配信の状態').textContent).toContain(word)
   })
 
   it('承認がいらない配信に承認待ちの段は出さない', () => {
@@ -103,7 +125,7 @@ describe('状態の段', () => {
     )
     // 6段すべて済み（✓）。輪（aria-current）はどこにも無い。
     expect(container.querySelectorAll('[aria-current="step"]')).toHaveLength(0)
-    expect(container.querySelectorAll('svg')).toHaveLength(6)
+    expect(container.querySelectorAll('ol svg')).toHaveLength(6)
   })
 
   it('途中だけ「いまいる所」の輪を1つ出す', () => {
@@ -136,6 +158,47 @@ describe('状態の段', () => {
     )
     expect(container.querySelectorAll('[aria-current="step"]')).toHaveLength(0)
     expect(screen.getByLabelText('配信の状態').textContent).toContain('停止')
+  })
+
+  it('結果不明だけなら届けられませんでしたと言い切らず、確認が必要と件数を案内する', () => {
+    const { container } = render(
+      <BroadcastStatusRail
+        displayStatus="needs_confirmation"
+        approvalInvolved={false}
+        scheduled={false}
+        ledger={{ sent: 0, failed: 0, unknown: 3, inFlight: 0, retryableCount: 0 }}
+        total={3}
+        formatDateTime={formatDateTime}
+        scheduledAt={null}
+      />,
+    )
+    const section = screen.getByLabelText('配信の状態')
+    expect(section.textContent).toContain('確認が必要')
+    expect(section.textContent).toContain('3件は届いたか確かめられませんでした。LINE の側で確かめてください。')
+    expect(section.textContent).not.toContain('届けられませんでした')
+    const band = section.querySelector('[data-tone]')
+    expect(band?.getAttribute('data-tone')).toBe('warn')
+    // 送信済みまで✓にしない（下書き・送信準備・送信中の3段だけ✓）
+    expect(container.querySelectorAll('ol svg')).toHaveLength(3)
+    expect(container.querySelectorAll('[aria-current="step"]')).toHaveLength(0)
+  })
+
+  it('送信済み・結果不明・一時的な失敗が混ざるときも件数を分けて案内する', () => {
+    render(
+      <BroadcastStatusRail
+        displayStatus="needs_confirmation"
+        approvalInvolved={false}
+        scheduled={false}
+        ledger={{ sent: 5, failed: 1, unknown: 2, inFlight: 0, retryableCount: 1 }}
+        total={8}
+        formatDateTime={formatDateTime}
+        scheduledAt={null}
+      />,
+    )
+    const text = screen.getByLabelText('配信の状態').textContent ?? ''
+    expect(text).toContain('5 / 8人に届きました。')
+    expect(text).toContain('2件は届いたか確かめられませんでした。LINE の側で確かめてください。')
+    expect(text).toContain('一時的な失敗 1人は送り直せます。')
   })
 })
 

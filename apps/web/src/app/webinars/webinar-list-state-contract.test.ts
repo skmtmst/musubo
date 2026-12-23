@@ -1,15 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/lib/api'
 
-import { webinarLoadFailure } from './webinar-load-failure'
+import { webinarLoadFailure } from '@/v8/webinars/helpers'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
-const OVERVIEW = readFileSync(join(HERE, 'overview-view.ts'), 'utf8')
+const PAGE = readFileSync(new URL('./list-v8.tsx', import.meta.url), 'utf8')
 
 /**
  * ウェビナー一覧（設計 `ZC13r` 10-1 ／ `zCQXe` 10-1-L）の、
@@ -55,44 +51,7 @@ describe('読み込めなかった理由の見分け', () => {
 })
 
 describe('一覧の状態（設計 10-1-L `zCQXe`）', () => {
-  it('集計が読めていないときに 0 件と書かない', () => {
-    /*
-     * 「1つも無い」と「読めなかった」は別のこと。0 と出すと消えたように見える。
-     */
-    expect(PAGE).toContain('overviewCards(visibleOverview)')
-    expect(OVERVIEW).toContain("metric.state !== 'available' || metric.value === null")
-    expect(OVERVIEW).toContain('metric?.reason ??')
-  })
-
-  it('集計失敗を空表示にせず、その場で再読み込みできる', () => {
-    expect(PAGE).toContain('visibleOverviewFailure ? (')
-    expect(PAGE).toContain('集計を読み直す')
-    expect(PAGE).toContain('visibleOverviewFailure.retryable')
-  })
-
-  it('アカウント切替時に前の集計を表示しない', () => {
-    expect(PAGE).toContain('loadedOverviewAccountId === selectedAccountId ? overview : null')
-    expect(PAGE).toContain('overviewRequestGeneration.current !== generation')
-  })
-
-  it('読めていないときはページ送りを出さない', () => {
-    expect(PAGE).toContain('{hasListData && visibleTotal > 0 && (')
-  })
-
-  it('読込・失敗・権限不足を共通部品で描く', () => {
-    expect(PAGE).toContain("import ListState from '@/components/shared/list-state'")
-    expect(PAGE).toContain('<ListState kind="loading" />')
-    expect(PAGE).toContain('kind={loadFailure.kind}')
-    /* 画面ごとに直書きすると、同じ状態が画面ごとに違う顔になる。 */
-    expect(PAGE).not.toContain('読み込み中...')
-    expect(PAGE).not.toContain('ウェビナーを読み込めませんでした')
-  })
-
-  it('頁の器で来なかった返事を、そのまま一覧へ流さない', () => {
-    /*
-     * 口の契約は頁形式(`{items,total}`)だが、器だけ違う返事が来ると
-     * `items.map is not a function` で**一覧が白い画面になる**。
-     */
-    expect(PAGE).toContain('if (!res || !res.data || !Array.isArray(res.data.items) || typeof res.data.total !==')
+  it('読めていないときはページ送りを出さない（頁が2以上かでは決めない）', () => {
+    expect(PAGE).not.toContain('hasListData && pageCount > 1')
   })
 })

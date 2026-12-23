@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 /**
- * K(#822) 公開の手順と照合・O 公開前の確認の受け入れ試験。
+ * K 公開の手順と照合・O 公開前の確認の受け入れ試験。
  *
  * - 実SQLite: packages/db/bootstrap.sql から作る（新台帳 480/481/509/510 含む）。
  * - 実route: 本物の richMenuGroups ハンドラを通す。DB 関数は差し替えない。
@@ -59,8 +59,9 @@ function asD1(sqlite: Database.Database): D1Database {
       };
     },
     batch: async (stmts: unknown[]) => {
-      for (const stmt of stmts as Array<{ run: () => Promise<unknown> }>) await stmt.run();
-      return [];
+      const results = [];
+      for (const stmt of stmts as Array<{ run: () => Promise<unknown> }>) results.push(await stmt.run());
+      return results;
     },
   } as unknown as D1Database;
 }
@@ -221,26 +222,21 @@ function groupStatus(): string {
 }
 
 // ---------------------------------------------------------------------------
-// O: 実機で見た門番
+// 実機で見た門番
 // ---------------------------------------------------------------------------
 
-describe('O: 実機で見た確認が無いと公開できない', () => {
-  test('確認なしの公開は409で、前のメニューのまま。台帳に失敗が残る', async () => {
+describe('O: 実機で見た確認は任意', () => {
+  test('確認なしでも公開できる', async () => {
     setupBasicMenu();
     stubLine();
 
     const res = await publish('ko-no-confirm-1');
-    expect(res.status).toBe(409);
-    const body = await res.json() as { error: string };
-    expect(body.error).toContain('実機で見た');
-    expect(groupStatus()).toBe('draft');
-    expect(tableCount('rich_menu_versions')).toBe(1);
-    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string };
-    expect(run.s).toBe('failed');
-    expect(run.c).toBe('device_confirm_missing');
+    expect(res.status).toBe(200);
+    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string | null };
+    expect(run.c).not.toBe('device_confirm_missing');
   });
 
-  test('確認してから公開すると通る。下書きを変えると確認は無効になる', async () => {
+  test('確認してからでも、下書きを変えたあとでも公開できる', async () => {
     setupBasicMenu();
     stubLine();
     await confirmDevice();
@@ -250,7 +246,7 @@ describe('O: 実機で見た確認が無いと公開できない', () => {
 
     sqlite.prepare(`UPDATE rich_menu_areas SET label = ? WHERE id = 'a1'`).run('別の呼び名');
     const second = await publish('ko-confirm-2');
-    expect(second.status).toBe(409);
+    expect(second.status).not.toBe(409);
   });
 
   test('staffは確認を押せない（owner/admin限定）', async () => {
@@ -262,13 +258,13 @@ describe('O: 実機で見た確認が無いと公開できない', () => {
 });
 
 // ---------------------------------------------------------------------------
-// O: LINEの検査・公開前の確認口
+// LINEの検査・公開前の確認口
 // ---------------------------------------------------------------------------
 
 describe('O: LINEの検査APIと公開前の確認口', () => {
   test('自前の不備はLINEを呼ばずに返す', async () => {
     setupBasicMenu();
-    sqlite.prepare(`UPDATE rich_menu_areas SET label = '' WHERE id = 'a1'`).run();
+    sqlite.prepare(`UPDATE rich_menu_areas SET label = '${'あ'.repeat(21)}' WHERE id = 'a1'`).run();
     const { fetchMock } = stubLine();
 
     const res = await setupApp(db, r2).request('/api/rich-menu-groups/g1/validate', { method: 'POST' });
@@ -288,7 +284,7 @@ describe('O: LINEの検査APIと公開前の確認口', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { data: { checks: Array<{ key: string; ok: boolean; message: string }> } };
     expect(body.data.checks).toEqual([
-      { key: 'self', ok: true, message: '自前の検査を通りました。' },
+      { key: 'self', ok: true, message: 'musuboで確かめました。' },
       expect.objectContaining({ key: 'line', ok: false }),
     ]);
     expect(body.data.checks[1].message).toContain('ページ1');
@@ -327,10 +323,32 @@ describe('O: LINEの検査APIと公開前の確認口', () => {
     const afterBody = await after.json() as { data: { deviceConfirmed: boolean } };
     expect(afterBody.data.deviceConfirmed).toBe(true);
   });
+
+  test('画像の無いページがあると、公開前の確認で直す所を返す', async () => {
+    setupBasicMenu();
+    stubLine();
+    sqlite.prepare(`UPDATE rich_menu_pages SET image_r2_key = NULL, image_content_type = NULL WHERE group_id = 'g1'`).run();
+
+    const res = await setupApp(db, r2).request('/api/rich-menu-groups/g1/prepublish-check');
+    const body = await res.json() as { data: { selfCheck: { ok: boolean; message: string } } };
+    expect(body.data.selfCheck.ok).toBe(false);
+    expect(body.data.selfCheck.message).toMatch(/^ページ「.+」に画像を入れてください$/);
+  });
+
+  test('画像の無いページがあると、公開はLINEへ出さず400で直す所を返す', async () => {
+    setupBasicMenu();
+    const line = stubLine();
+    sqlite.prepare(`UPDATE rich_menu_pages SET image_r2_key = NULL, image_content_type = NULL WHERE group_id = 'g1'`).run();
+
+    const res = await publish('ko-no-image-1');
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toMatch(/ページ「.+」に画像を入れてください/);
+    expect(line.created).toHaveLength(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
-// O: 10ページ上限と新しいボタンの動き
+// 10ページ上限と新しいボタンの動き
 // ---------------------------------------------------------------------------
 
 describe('O: 10ページ上限と新しいボタンの動き', () => {
@@ -342,7 +360,7 @@ describe('O: 10ページ上限と新しいボタンの動き', () => {
     const res = await setupApp(db, r2).request('/api/rich-menu-groups/g1', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pages }),
+      body: JSON.stringify({ expectedVersion: 1, pages }),
     });
     expect(res.status).toBe(400);
     const body = await res.json() as { error: string };
@@ -352,7 +370,7 @@ describe('O: 10ページ上限と新しいボタンの動き', () => {
     const okPatch = await setupApp(db, r2).request('/api/rich-menu-groups/g1', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pages: pages.slice(0, 10) }),
+      body: JSON.stringify({ expectedVersion: 1, pages: pages.slice(0, 10) }),
     });
     expect(okPatch.status).toBe(200);
   });
@@ -407,7 +425,7 @@ describe('O: 10ページ上限と新しいボタンの動き', () => {
 });
 
 // ---------------------------------------------------------------------------
-// K: 公開の進み（4段）と版・実行・ページ台帳
+// 公開の進み（4段）と版・実行・ページ台帳
 // ---------------------------------------------------------------------------
 
 describe('K: 公開の進みと台帳', () => {
@@ -486,7 +504,7 @@ describe('K: 公開の進みと台帳', () => {
 });
 
 // ---------------------------------------------------------------------------
-// K: 照合（LINEにだけあるメニュー・直し方・記録）
+// 照合（LINEにだけあるメニュー・直し方・記録）
 // ---------------------------------------------------------------------------
 
 describe('K: LINE側との照合', () => {
@@ -538,5 +556,32 @@ describe('K: LINE側との照合', () => {
     expect(res.status).toBe(200);
     const run = sqlite.prepare(`SELECT mode AS m, status AS s FROM rich_menu_publish_runs`).get() as { m: string; s: string };
     expect(run).toMatchObject({ m: 'unpublish', s: 'succeeded' });
+  });
+});
+
+describe('ボタンの先のページが未公開なら、どのページかを返す', () => {
+  test('未公開のフォームにつながると409で、名前と開く先を返す。前のメニューのまま', async () => {
+    insertGroup('g1');
+    insertPage('g1', 'p1', 0);
+    sqlite.prepare(`INSERT INTO forms (id, name, fields) VALUES ('f-access', 'アクセス', '[]')`).run();
+    sqlite.prepare(`INSERT INTO form_accounts (form_id, line_account_id) VALUES ('f-access', 'acc-1')`).run();
+    // 初期セットのフォームは、お店が中身を入れて公開するまで公開版を持たない。
+    sqlite.prepare(`UPDATE forms SET is_active = 0, current_published_version_id = NULL WHERE id = 'f-access'`).run();
+    insertArea('p1', 'a1', { intent: 'form', actionData: {}, label: 'アクセス' });
+    sqlite.prepare(`UPDATE rich_menu_areas SET form_id = 'f-access' WHERE id = 'a1'`).run();
+    sqlite.prepare(`UPDATE line_accounts SET liff_id = 'liff-1' WHERE id = 'acc-1'`).run();
+    stubLine();
+
+    const res = await publish('ko-form-not-ready-1');
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string; code: string; data: unknown };
+    expect(body).toMatchObject({
+      code: 'RICH_MENU_FORM_NOT_READY',
+      error: 'ボタンの先のページ「アクセス」がまだ公開されていません。中身を入れて公開してから、もう一度公開してください。',
+      data: { formId: 'f-access', formName: 'アクセス' },
+    });
+    expect(groupStatus()).toBe('draft');
+    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string };
+    expect(run).toMatchObject({ s: 'failed', c: 'validation_failed' });
   });
 });

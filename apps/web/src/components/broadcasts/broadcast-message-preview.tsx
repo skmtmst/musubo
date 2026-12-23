@@ -1,4 +1,7 @@
+import { LinePreviewFlex, LinePreviewButtons, LinePreviewMessage } from '@/components/shared/line-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { MapPin } from 'lucide-react'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 
 import type { BroadcastBubble, BroadcastMessageButton } from '@/lib/api'
 import { contentExcerpt, messageTypeLabel } from '@/lib/broadcast-summary'
@@ -8,7 +11,7 @@ import { contentExcerpt, messageTypeLabel } from '@/lib/broadcast-summary'
  *
  * 以前は `messageContent` をそのまま出していたので、位置情報は
  * `{"latitude":91,...}` という JSON が並び、ボタン付きテキストでは
- * ボタンが出なかった。作成画面の見え方（1通目の下にボタン）とそろえる。
+ * ボタンが出なかった。作成画面と同じく、本文の後に別のメッセージとして表示する。
  *
  * 吹き出しが無い古い配信は、従来の種別＋本文から1件分を作る。
  * 読めない中身は種別名だけにして、生の JSON は出さない。
@@ -19,6 +22,10 @@ export default function BroadcastMessagePreview({
   messageContent,
   buttons = null,
   unsentNote = false,
+  accountName = '公式アカウント',
+  avatar,
+  time = '',
+  tokenNames,
 }: {
   bubbles?: BroadcastBubble[] | null
   messageType: string
@@ -26,6 +33,10 @@ export default function BroadcastMessagePreview({
   buttons?: BroadcastMessageButton[] | null
   /** 下書きのとき、まだ誰にも届いていないことを添える。 */
   unsentNote?: boolean
+  accountName?: string
+  avatar?: React.ReactNode
+  time?: string
+  tokenNames?: InsertTokenNames
 }) {
   const saved = (bubbles ?? []).filter(isPreviewBubble)
   const items: Array<{ key: string; type: string; text: string; location: LocationView | null }> =
@@ -40,19 +51,20 @@ export default function BroadcastMessagePreview({
       )}
       {items.map((item, index) => (
         <div key={item.key}>
+          <LinePreviewMessage accountName={accountName} avatar={avatar ?? accountName.slice(0, 1)} time={time} bare>
           {items.length > 1 && (
             <p className="mb-1 text-xs text-ink-faint">
               {index + 1}通目・{messageTypeLabel(item.type)}
             </p>
           )}
           {item.type === 'text' ? (
-            <p className="whitespace-pre-wrap rounded-card rounded-tl-sm bg-canvas px-3 py-2 text-sm leading-6 text-ink shadow-sm">
-              {item.text || 'テキストを入力すると表示されます'}
+            <p className="whitespace-pre-wrap rounded-card rounded-tl-mini bg-canvas px-3 py-2 text-sm leading-6 text-ink shadow-card">
+              {fillPreviewSample(item.text || 'テキストを入力すると表示されます', tokenNames).text}
             </p>
-          ) : item.location ? (
-            <div className="rounded-card bg-canvas p-3 text-sm shadow-sm">
-              <p className="flex items-center gap-1 font-bold text-ink">
-                <MapPin size={14} aria-hidden />
+          ) : item.type === 'flex' ? <LinePreviewFlex content={item.text} tokenNames={tokenNames} /> : item.location ? (
+            <div className="rounded-card bg-canvas p-3 text-sm shadow-card">
+              <p className="text-sm flex items-center gap-1 font-bold text-ink">
+                <MapPin size={16} aria-hidden />
                 {item.location.title}
               </p>
               {item.location.address && (
@@ -63,21 +75,14 @@ export default function BroadcastMessagePreview({
               </p>
             </div>
           ) : (
-            <p className="rounded-card bg-canvas px-3 py-2 text-sm text-ink shadow-sm">
+            <p className="rounded-card bg-canvas px-3 py-2 text-sm text-ink shadow-card">
               {contentExcerpt(item.type, item.text) || messageTypeLabel(item.type)}
             </p>
           )}
-          {index === 0 && (buttons ?? []).map((button) => (
-            <p
-              key={`${button.label}-${button.value}`}
-              className="mt-1 truncate rounded-control bg-accent-deep px-3 py-2 text-center text-xs font-bold text-on-accent"
-              title={button.value}
-            >
-              {button.label || 'ボタン'}
-            </p>
-          ))}
+          </LinePreviewMessage>
         </div>
       ))}
+      <LinePreviewButtons buttons={buttons ?? []} time={time} tokenNames={tokenNames} />
     </div>
   )
 }
@@ -106,6 +111,7 @@ function bubbleView(key: string, bubble: BroadcastBubble): {
   location: LocationView | null
 } {
   const content = bubble.content as Record<string, unknown>
+  if (bubble.type === 'flex') return { key, type: bubble.type, text: typeof content.flexJson === 'string' ? content.flexJson : JSON.stringify(content), location: null }
   if (bubble.type === 'text') {
     return { key, type: bubble.type, text: String(content.text ?? ''), location: null }
   }
