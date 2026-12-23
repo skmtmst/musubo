@@ -455,6 +455,26 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       });
     }
 
+    it('印だけ閉じる記録でも、読んだ後に注文がほかで変わったら1行も書かずに 409 を返す', async () => {
+      await unknownAccept();
+      testDb.raw.prepare("UPDATE rt_delivery_orders SET status = 'canceled', version = 2 WHERE id = 'order-1'").run();
+      const original = testDb.db.prepare.bind(testDb.db);
+      let before = '';
+      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+        if (!before && sql.startsWith('UPDATE rt_delivery_dispatches')) {
+          testDb.raw.prepare("UPDATE rt_delivery_orders SET version = 3 WHERE id = 'order-1'").run();
+          before = snapshot();
+        }
+        return original(sql);
+      });
+      try {
+        const response = await confirm({ expectedVersion: 2, outcome: 'applied' });
+        expect(before).not.toBe('');
+        expect(response.status).toBe(409);
+        expect(snapshot()).toBe(before);
+      } finally { spy.mockRestore(); }
+    });
+
     it('同じ注文に印が複数残っていても、1回の確かめで全部閉じて次の操作へ進める', async () => {
       seedOrder({ status: 'new', version: 1 });
       for (const [id, at] of [['old-1', NOW_SEC - 900], ['old-2', NOW_SEC - 600]] as const) {
