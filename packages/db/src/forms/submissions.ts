@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import type { FormSubmission, FormDestinationWriteStatus } from '../form-submission-types.js';
 import { type FormSubmissionPeriod, submissionPeriodSql } from '../form-submission-period.js';
 import { sqlIdSet } from '../id-queries.js';
@@ -23,14 +24,6 @@ export async function getFormSubmissions(
   return result.results;
 }
 
-/**
- * LIKE の特別文字を無効化する。`%` と `_` を含む検索語でも、その文字どおりに探す。
- * `%` を素通しすると「何にでも一致」になり、別ページの一致行を見落とす。
- */
-export function escapeLikeLiteral(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
-}
-
 /** 管理画面向け回答一覧。全件をブラウザへ渡さず、D1側でページ分けする。 */
 export async function getFormSubmissionsPage(
   db: D1Database,
@@ -49,8 +42,8 @@ export async function getFormSubmissionsPage(
   // 名前と回答内容をページング前にサーバー側で絞り込む。件数と一覧と
   // CSV が同じ条件になるよう、COUNT と取得で WHERE を共有する。空の検索語は絞らない。
   const needle = options.search?.trim() ?? '';
-  const searchClause = needle ? ` AND (f.display_name LIKE ? ESCAPE '\\' OR fs.data LIKE ? ESCAPE '\\')` : '';
-  const searchBindings = needle ? [`%${escapeLikeLiteral(needle)}%`, `%${escapeLikeLiteral(needle)}%`] : [];
+  const searchClause = needle ? ` AND (${containsText('f.display_name')} OR ${containsText('fs.data')})` : '';
+  const searchBindings = needle ? [needle, needle] : [];
   const count = await db
     .prepare(
       `SELECT COUNT(*) AS total

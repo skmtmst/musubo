@@ -1,3 +1,4 @@
+import { startsWithText } from '@line-crm/db/src/text-search.js';
 import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
 import {
   PHOTO_SUBMISSION_PAUSED_MESSAGE,
@@ -317,8 +318,8 @@ export const put__api_liff_nen_pets_id_5 = async (c: Context<Env, "/api/liff/nen
     if ((normalized === 'invalid' ? null : normalized) !== previous) {
       await c.env.DB.prepare(
         `UPDATE nen_delivery_jobs SET status = 'cancelled', updated_at = ?
-         WHERE campaign_key = 'birthday_coupon' AND status = 'pending' AND source_key LIKE ?`,
-      ).bind(now, `birthday:${petId}:%`).run();
+         WHERE campaign_key = 'birthday_coupon' AND status = 'pending' AND ${startsWithText('source_key')}`,
+      ).bind(now, `birthday:${petId}:`).run();
     }
   }
   const updated = await c.env.DB.prepare(`SELECT * FROM nen_pet_profiles WHERE archived_at IS NULL AND id = ?`).bind(petId).first<Record<string, unknown>>();

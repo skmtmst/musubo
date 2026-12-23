@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { jstNow } from './utils.js';
 
 /** フォルダだけを消し、同じアカウントの設定は未分類へ戻す。公開版・実行履歴は残す。 */
@@ -245,10 +246,6 @@ function makeRuleCursor(row: FriendAddRuleRow): string {
 
 export const FRIEND_ADD_UNCATEGORIZED_FOLDER = '__uncategorized';
 
-function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
-}
-
 export async function listFriendAddRulesPage(
   db: D1Database,
   input: {
@@ -282,7 +279,7 @@ export async function listFriendAddRulesPage(
      * 流入リンクの名前でも当たるようにする。版の取り方は RULE_SELECT と同じ。
      */
     clauses.push(`(
-      r.name LIKE ? ESCAPE '\\'
+      ${containsText('r.name')}
       OR EXISTS (
         SELECT 1
           FROM friend_add_rule_versions rv
@@ -292,13 +289,10 @@ export async function listFriendAddRulesPage(
            (SELECT d.id FROM friend_add_rule_versions d
              WHERE d.rule_id = r.id AND d.status = 'draft' LIMIT 1),
            r.current_version_id)
-           AND er.name LIKE ? ESCAPE '\\'
+           AND ${containsText('er.name')}
       )
     )`);
-    bindings.push(
-      `%${escapeLikePattern(input.search)}%`,
-      `%${escapeLikePattern(input.search)}%`,
-    );
+    bindings.push(input.search, input.search);
   }
   if (input.folderName) {
     if (input.folderName === FRIEND_ADD_UNCATEGORIZED_FOLDER) {

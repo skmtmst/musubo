@@ -1,3 +1,4 @@
+import { containsText, equalsText, startsWithText } from '@line-crm/db/src/text-search.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { logger } from '@line-crm/shared/server';
 import { readFriendListCursor, friendListCursor, type FriendListCursor } from './friend-list-cursor.js';
@@ -15,7 +16,7 @@ import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../service
 import { listResponse } from '../lib/list-etag.js';
 import { compileSavedSearch, friendFieldValueSql } from '../services/saved-search-filter.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
-import { adminAccountScope, escapeLikePattern, serializeFriendListRow, serializeTag } from './friends-definition.js';
+import { adminAccountScope, serializeFriendListRow, serializeTag } from './friends-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_friends_1 = async (c: Context<Env, "/api/friends">) => {
@@ -177,8 +178,8 @@ export const get__api_friends_1 = async (c: Context<Env, "/api/friends">) => {
       binds.push(...compiled.value.binds);
     }
     if (search) {
-      conditions.push(`f.display_name LIKE ? ESCAPE '\\'`);
-      binds.push(`%${escapeLikePattern(search)}%`);
+      conditions.push(containsText('f.display_name'));
+      binds.push(search);
     }
     if (scoreMin.provided) {
       conditions.push('f.score >= ?');
@@ -276,8 +277,8 @@ export const get__api_friends_1 = async (c: Context<Env, "/api/friends">) => {
     /** ステータスメッセージに含む。`?statusMessage=...` */
     const statusMessage = c.req.query('statusMessage');
     if (statusMessage) {
-      conditions.push(`f.status_message LIKE ? ESCAPE '\\'`);
-      binds.push(`%${escapeLikePattern(statusMessage)}%`);
+      conditions.push(containsText('f.status_message'));
+      binds.push(statusMessage);
     }
 
     /** 友だち登録日の範囲。`?createdFrom=YYYY-MM-DD&createdTo=YYYY-MM-DD` */
@@ -321,7 +322,7 @@ export const get__api_friends_1 = async (c: Context<Env, "/api/friends">) => {
     const totalRow = await (binds.length > 0 ? countStmt.bind(...binds) : countStmt).first<{ count: number }>();
     const total = totalRow?.count ?? 0;
 
-    // 検索は友だち追加の古さより一致度を優先し、完全一致・先頭一致・単語先頭・部分一致の順にする。ASCII の大小を区別しない LIKE と半角・全角スペースを使う。自動補完では不要な JOIN を省く。チャットは1人1行の制約を使い、状態・担当 ID・名前を同じ行から読む。
+    // 検索は友だち追加の古さより一致度を優先し、完全一致・先頭一致・単語先頭・部分一致の順にする。英字の大小を区別せず、単語の先頭は半角・全角スペースの直後とする。自動補完では不要な JOIN を省く。チャットは1人1行の制約を使い、状態・担当 ID・名前を同じ行から読む。
     const baseSelect = includeChatStatus
       ? `f.*, tl.name AS first_tracked_link_name,
          COALESCE(lc.status, 'resolved') AS chat_status,
@@ -344,24 +345,19 @@ export const get__api_friends_1 = async (c: Context<Env, "/api/friends">) => {
     let listStmt;
     let listBinds: unknown[];
     if (search) {
-      const escapedSearch = escapeLikePattern(search);
-      const exactPattern = escapedSearch;
-      const prefixPattern = `${escapedSearch}%`;
-      const wordStartAscii = `% ${escapedSearch}%`;
-      const wordStartFullWidth = `%　${escapedSearch}%`;
       listStmt = db.prepare(
         `SELECT ${baseSelect},
                 CASE
-                  WHEN f.display_name LIKE ? ESCAPE '\\' THEN 0
-                  WHEN f.display_name LIKE ? ESCAPE '\\' THEN 1
-                  WHEN f.display_name LIKE ? ESCAPE '\\' OR f.display_name LIKE ? ESCAPE '\\' THEN 2
+                  WHEN ${equalsText('f.display_name')} THEN 0
+                  WHEN ${startsWithText('f.display_name')} THEN 1
+                  WHEN ${containsText('f.display_name')} OR ${containsText('f.display_name')} THEN 2
                   ELSE 3
                 END AS match_score
          ${baseFrom} ${where}
          ORDER BY match_score ASC, f.created_at ${createdOrder}, f.id ${createdOrder}
          LIMIT ? OFFSET ?`,
       );
-      listBinds = [exactPattern, prefixPattern, wordStartAscii, wordStartFullWidth, ...binds, limit, offset];
+      listBinds = [search, search, ` ${search}`, `　${search}`, ...binds, limit, offset];
     } else {
       const compare=sort==='oldest'?'>':'<';
       const cursorWhere=cursor?`${where ? ' AND' : 'WHERE'} (f.created_at ${compare} ? OR (f.created_at=? AND f.id ${compare} ?))`:'';

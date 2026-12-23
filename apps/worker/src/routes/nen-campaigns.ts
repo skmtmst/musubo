@@ -1,4 +1,5 @@
 import { COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
+import { containsText, startsWithText } from '@line-crm/db/src/text-search.js';
 import { enqueueConfirmedNenColumn, NenColumnConfirmationConflict, nenColumnConfirmation } from '../services/nen-column-confirmation.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -1035,15 +1036,14 @@ nenCampaigns.get('/api/nen-campaigns/pets', requireRole('owner', 'admin', 'staff
   const accountId = await requireAccount(c);
   if (typeof accountId !== 'string') return accountId;
   const query = (c.req.query('search') || '').trim();
-  const like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
   const rows = await c.env.DB.prepare(
     `SELECT p.id, p.friend_id, p.customer_id, p.name, p.animal_type, p.gender, p.birthday, p.updated_at,
             f.display_name, f.line_platform_user_id AS line_user_id
        FROM nen_pet_profiles p JOIN friends f ON f.id = p.friend_id
       WHERE p.archived_at IS NULL AND f.line_account_id = ?
-        AND (? = '' OR p.name LIKE ? ESCAPE '\\' OR f.display_name LIKE ? ESCAPE '\\')
+        AND (? = '' OR ${containsText('p.name')} OR ${containsText('f.display_name')})
       ORDER BY p.updated_at DESC LIMIT 200`,
-  ).bind(accountId, query, like, like).all<Record<string, unknown>>();
+  ).bind(accountId, query, query, query).all<Record<string, unknown>>();
   return c.json({ success: true, data: rows.results.map((row) => ({
     id: row.id, friendId: row.friend_id, customerId: row.customer_id, name: row.name,
     animalType: row.animal_type, gender: row.gender, birthday: row.birthday,
@@ -1218,8 +1218,8 @@ nenCampaigns.put('/api/nen-campaigns/pets/:id', requireDeliveryAccess('nenCampai
   if (patch.birthday !== undefined && (pet.birthday ?? null) !== patch.birthday) {
     await c.env.DB.prepare(
       `UPDATE nen_delivery_jobs SET status = 'cancelled', updated_at = ?
-       WHERE campaign_key = 'birthday_coupon' AND status = 'pending' AND source_key LIKE ?`,
-    ).bind(jstNow(), `birthday:${c.req.param('id')}:%`).run();
+       WHERE campaign_key = 'birthday_coupon' AND status = 'pending' AND ${startsWithText('source_key')}`,
+    ).bind(jstNow(), `birthday:${c.req.param('id')}:`).run();
   }
   await syncNenPetTags(c.env.DB, pet.friend_id);
   return c.json({ success: true, data: { updatedAt: petNewUpdatedAt } });
@@ -1235,7 +1235,7 @@ nenCampaigns.delete('/api/nen-campaigns/pets/:id', requireDeliveryAccess('nenCam
   }
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE nen_pet_profiles SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL`).bind(jstNow(), jstNow(), c.req.param('id')),
-    c.env.DB.prepare(`UPDATE nen_delivery_jobs SET status='cancelled', updated_at=? WHERE source_key LIKE ? AND status IN ('pending','failed')`).bind(jstNow(), `birthday:${c.req.param('id')}:%`),
+    c.env.DB.prepare(`UPDATE nen_delivery_jobs SET status='cancelled', updated_at=? WHERE ${startsWithText('source_key')} AND status IN ('pending','failed')`).bind(jstNow(), `birthday:${c.req.param('id')}:`),
   ]);
   auditLog(c, 'nen.pet.archive', {kind:'nen_pet', id:c.req.param('id')}, {lineAccountId:accountId});
   await syncNenPetTags(c.env.DB, pet.friend_id);

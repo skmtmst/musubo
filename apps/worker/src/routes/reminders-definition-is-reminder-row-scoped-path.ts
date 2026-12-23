@@ -160,10 +160,6 @@ async function loadReminderListSummaries(
   return summaries;
 }
 
-export function escapedLike(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
-}
-
 export /*
  * 一覧の並び順。画面の `sort` 値をここで列へ写す。
  * 画面から来た文字列をそのまま ORDER BY へ入れない（SQL 注入になるので、

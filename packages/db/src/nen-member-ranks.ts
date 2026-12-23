@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { sqlIdSet } from './id-queries.js';
 import { dbTableExists, jstNow } from './utils.js';
@@ -399,9 +400,8 @@ export async function listNenMembers(
   if (options.petFilter === 'without') where.push('NOT EXISTS (SELECT 1 FROM nen_pet_profiles p WHERE p.friend_id = f.id)');
   const query = options.query?.trim();
   if (query) {
-    where.push('(f.display_name LIKE ? OR s.customer_id LIKE ?)');
-    const like = `%${query.replace(/[%_]/g, (m) => `\\${m}`)}%`;
-    binds.push(like, like);
+    where.push(`(${containsText('f.display_name')} OR ${containsText('s.customer_id')})`);
+    binds.push(query, query);
   }
   const order = options.sort === 'lifetime_desc'
     ? 's.lifetime_miles_yen DESC, s.annual_miles_yen DESC'

@@ -1,4 +1,5 @@
 import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { readRestaurantFollowupResourceManagement } from '../services/restaurant-followup-resource-management.js';
 import { logger } from '@line-crm/shared/server';
@@ -18,7 +19,7 @@ import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../service
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { countReminderAudience, previewReminderDraft, resolveReminderTestRecipient, sampleReminderAudience, testReminderDraft, validateReminderDraft } from '../services/reminder-draft.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
-import { escapedLike, REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
+import { REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
 import type { Context } from 'hono';
 
 export const patch__api_reminders_reorder_1 = async (c: Context<Env, "/api/reminders/reorder">) => {
@@ -98,16 +99,15 @@ export const get__api_reminders_2 = async (c: Context<Env, "/api/reminders">) =>
         // JOIN だと通の数だけ行が増えて total がずれるので EXISTS で検査する。
         // 本文は公開済みが reminder_steps、まだ公開していない下書きが
         // current_draft_version_id のぶら下がる reminder_version_steps にある。
-        clauses.push(`(LOWER(r.name) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(r.description, '')) LIKE ? ESCAPE '\\'
+        clauses.push(`(${containsText("r.name")} OR ${containsText("COALESCE(r.description, '')")}
           OR EXISTS (SELECT 1 FROM reminder_steps search_steps
             WHERE search_steps.reminder_id = r.id
-              AND LOWER(search_steps.message_content) LIKE ? ESCAPE '\\')
+              AND ${containsText("search_steps.message_content")})
           OR EXISTS (SELECT 1 FROM reminder_versions draft_version
             JOIN reminder_version_steps draft_steps ON draft_steps.reminder_version_id = draft_version.id
             WHERE draft_version.id = r.current_draft_version_id
-              AND LOWER(draft_steps.message_content) LIKE ? ESCAPE '\\'))`);
-        const searchPattern = `%${escapedLike(q)}%`;
-        bindings.push(searchPattern, searchPattern, searchPattern, searchPattern);
+              AND ${containsText("draft_steps.message_content")}))`);
+        bindings.push(q, q, q, q);
       }
       if (folderId === '__unfiled__') clauses.push('r.folder_id IS NULL');
       else if (folderId) {
