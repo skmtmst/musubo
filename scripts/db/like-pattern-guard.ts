@@ -1,0 +1,72 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import ts from 'typescript';
+
+/*
+ * D1 は LIKE / GLOB の模様が50バイト（日本語16文字）を超えると実行時に断る。手元の SQLite には
+ * この上限がなく、普通の試験は通ってしまうので、書き方と固定の模様の長さを静的に見張る。
+ */
+export const D1_PATTERN_LIMIT = 50;
+
+const LITERAL = String.raw`'(?:[^'\n]|'')*'`;
+const FIXED = new RegExp(String.raw`\b(?:LIKE|GLOB)\s+(${LITERAL})(?!\s*\|\|)`, 'gi');
+/** 右側が固定の文字列だけでない LIKE / GLOB。`?`・連結・差し込み・文の途中で終わる物を含む。 */
+const VARIABLE = new RegExp(
+  String.raw`\b(?:LIKE|GLOB)\s+(?!${LITERAL}(?!\s*\|\|))|\b(?:like|glob)\s+(?=\?|\$\{|${LITERAL}\s*\|\|)`, 'g');
+
+const withoutSqlComments = (sql: string) => sql
+  .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
+  .replace(/--[^\n]*/g, (comment) => ' '.repeat(comment.length));
+
+/** TypeScript の中の文字列だけを取り出す。差し込みは `${}` に置き換え、行番号を付ける。 */
+function strings(source: string): { line: number; text: string }[] {
+  if (!/\b(?:LIKE|GLOB)\b/i.test(source)) return [];
+  const file = ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, false);
+  const found: { line: number; text: string }[] = [];
+  const visit = (node: ts.Node) => {
+    const text = ts.isStringLiteralLike(node) ? node.text
+      : ts.isTemplateExpression(node) ? node.head.text + node.templateSpans.map((span) => `\${}${span.literal.text}`).join('')
+        : null;
+    if (text !== null) found.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: withoutSqlComments(text) });
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+/** 変数や連結で模様を作る LIKE / GLOB がある行。 */
+export function variablePatternLines(source: string): number[] {
+  return strings(source).flatMap(({ line, text }) =>
+    [...text.matchAll(VARIABLE)].map((match) => line + text.slice(0, match.index).split('\n').length - 1));
+}
+
+/** SQL の中の、上限を超える固定の模様。 */
+export function longFixedPatterns(sql: string): string[] {
+  return [...withoutSqlComments(sql).matchAll(FIXED)]
+    .map((match) => match[1]!.slice(1, -1).replaceAll("''", "'"))
+    .filter((pattern) => Buffer.byteLength(pattern) > D1_PATTERN_LIMIT);
+}
+export const longFixedPatternsInCode = (source: string) => strings(source).flatMap(({ text }) => longFixedPatterns(text));
+
+export function sqlSourceFiles(root: string): string[] {
+  const files: string[] = [];
+  const visit = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) { if (!['node_modules', 'dist', 'test-utils'].includes(entry.name)) visit(path); }
+      else if (/\.ts$/.test(entry.name) && !/\.(?:test|d)\.ts$/.test(entry.name)) files.push(relative(root, path));
+    }
+  };
+  for (const directory of ['apps/worker/src', 'packages/db/src']) visit(join(root, directory));
+  return files.sort();
+}
+
+export const readSource = (root: string, file: string) => readFileSync(join(root, file), 'utf8');
+
+/** 出来上がりの DB を作る SQL から、上限を超える固定の模様を持つ表・索引・トリガー・ビューの名前を集める。 */
+export function schemaObjectsWithLongPattern(bootstrapSql: string): string[] {
+  return bootstrapSql.split(/^(?=CREATE\s)/im)
+    .filter((statement) => longFixedPatterns(statement).length > 0)
+    .map((statement) => /^CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)/i.exec(statement)?.[1] ?? statement.slice(0, 60))
+    .sort();
+}
