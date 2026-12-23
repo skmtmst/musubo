@@ -38,6 +38,7 @@ jobs:
           SCALE_THRESHOLD_MS: '3000'
           SCALE_SEED: '20261025'
           SCALE_SLOW_CONTROL: '0'
+          SCALE_COMMIT_SHA: ${{ github.sha }}
           SCALE_SUMMARY: ${{ runner.temp }}/release-readiness.md
           SCALE_JSON: ${{ runner.temp }}/release-readiness.json
         run: pnpm --filter worker scale:benchmark
@@ -45,7 +46,7 @@ jobs:
       - name: Check release limits
         if: always()
         run: |
-          python3 .github/scripts/check-scale-release-readiness.py "${RUNNER_TEMP}/release-readiness.json" > "${RUNNER_TEMP}/release-gate.md"
+          python3 .github/scripts/check-scale-release-readiness.py "${RUNNER_TEMP}/release-readiness.json" --expected-sha "${GITHUB_SHA}" --max-age-minutes 120 > "${RUNNER_TEMP}/release-gate.md"
 
       - name: Write job summary
         if: always()
@@ -60,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: release-readiness-${{ github.sha }}
+          name: release-readiness-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/release-readiness.md
             ${{ runner.temp }}/release-readiness.json

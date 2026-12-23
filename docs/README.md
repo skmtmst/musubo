@@ -1,3 +1,4 @@
+- [本番公開前の大きいデータの速度点検の修正履歴](release-log/unreleased/pending-kenta-release-readiness-fix-1223.md)
 - [本番公開前の大きいデータの速度点検の反映履歴](release-log/unreleased/0000-kenta-release-readiness-1223.md)
 - [12月24日にまとめて入れる直しの変更履歴](release-log/unreleased/673-kenta-train-1224.md)
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
