@@ -478,6 +478,7 @@ describe('アカウント未指定で統括のみ指定した場合の担当店�
     expect(snapBody.data.reservations.map((r) => r.id)).toEqual(['r']);
     expect(snapBody.data.menuItems.map((m) => m.id)).toEqual(['course']);
 
+    fixture.raw.prepare("UPDATE staff_members SET view_permission_keys=? WHERE id='permissions-staff'").run('["/restaurant-test/menu"]');
     const menusRes = await request(`menus?tenant_id=${DEFAULT_TENANT_ID}`);
     expect(menusRes.status).toBe(200);
     const menusBody = await menusRes.json() as { data: Array<{ id: string }> };

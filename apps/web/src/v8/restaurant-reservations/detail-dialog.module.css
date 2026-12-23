@@ -19,6 +19,12 @@
   text-overflow: ellipsis;
 }
 
+/* ご要望と店内メモは最後まで読めるように折り返す。 */
+.factText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .allergy {
   color: var(--tpl-rsv-allergy);
 }

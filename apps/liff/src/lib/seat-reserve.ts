@@ -2,6 +2,7 @@
  * 飲食店の席の予約 (★V8 glL3g→km8EG→sAnyy) の計算だけを集めた所。
  * 画面から切り離して試験する。時刻は店の時間帯 (link の timezone) で見せる。
  */
+import { formatYen } from '@line-crm/shared';
 import type {
   RestaurantCustomerBooking,
   RestaurantCustomerSlot,
@@ -10,6 +11,21 @@ import type {
 } from '@line-crm/shared';
 
 const WEEKDAY_JA = '日月火水木金土';
+
+/** コースの料金。お客さまへは税込・1名あたりで見せる。 */
+export function coursePriceText(price: number): string {
+  return `${yenText(price)}（税込・1名）`;
+}
+
+/** コースの合計。料金と人数が分からないときは出さない。 */
+export function courseTotalText(price: number | null | undefined, guestCount: number): string | null {
+  if (typeof price !== 'number' || !Number.isFinite(price) || !Number.isInteger(guestCount) || guestCount < 1) return null;
+  return `${yenText(price * guestCount)}（税込・${guestCount}名）`;
+}
+
+function yenText(price: number): string {
+  return `${formatYen(price).replace(/^¥/, '')}円`;
+}
 
 /** 店の時間帯での日付 (YYYY-MM-DD)・時刻 (HH:MM) に分ける。 */
 export function zonedParts(iso: string, timeZone: string): { date: string; hm: string } {

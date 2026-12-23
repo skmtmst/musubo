@@ -22,8 +22,8 @@ function examplePlaceholder(value?: string) {
   return value?.replace(/^例\s*[:：]\s*/, '例：')
 }
 
-export function TextInput({ appearance = 'default', className = '', placeholder, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement>; appearance?: 'default' | 'night' | 'hidden' | 'pin' }) {
-  const look = appearance === 'hidden' ? 'sr-only' : appearance === 'pin' ? styles.pin : appearance === 'night' ? styles.nightInput : styles.input
+export function TextInput({ appearance = 'default', className = '', placeholder, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement>; appearance?: 'default' | 'night' | 'overlay' | 'pin' }) {
+  const look = appearance === 'overlay' ? 'absolute inset-0 h-full w-full min-w-0 cursor-pointer opacity-0' : appearance === 'pin' ? styles.pin : appearance === 'night' ? styles.nightInput : styles.input
   return <input {...props} ref={ref} placeholder={examplePlaceholder(placeholder)} className={`${look} ${className}`} />
 }
 
@@ -283,9 +283,15 @@ export function LiffFieldLabel({label,children,required=false,optional=!required
  return <span className={styles.labelRow}><Tag {...props} className={[styles.label,className].filter(Boolean).join(' ')}>{shown}</Tag>{required?<RequiredMark/>:optional?<OptionalMark/>:null}</span>
 }
 
-/** 日付のネイティブ選択は共通の入力部品だけが描く。 */
-export function HiddenDateInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { ref?: Ref<HTMLInputElement> }) {
-  return <TextInput {...props} appearance="hidden" type="date" />
+/**
+ * 日付の枠に重ねる、透明な端末の日付入力。置いた枠（relative）いっぱいに広がり、枠を押すとこの入力が直接押される。
+ * iPhone の LINE は、隠した入力を JavaScript から開く方法では日付の選択が出ないため、必ず直接押させる。
+ */
+export function OverlayDateInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  return <TextInput {...props} appearance="overlay" type="date" onClick={event => {
+    // パソコンは入力を押しただけでは開かないので開く。開けない端末は、押した入力そのものが開く。
+    try { event.currentTarget.showPicker() } catch { /* 端末の動きに任せる */ }
+  }} />
 }
 
 /** 空き時刻の選択。内側4列で全部同じ大きさ（枠が増えても行が増えるだけ）。読み上げと選択状態を共通ボタンへ渡す。 */
