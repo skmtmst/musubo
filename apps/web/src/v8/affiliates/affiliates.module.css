@@ -251,6 +251,16 @@
   font-size: var(--text-caption);
   line-height: var(--tpl-row-name-lh);
 }
+.bulkTargetList {
+  max-height: calc(var(--tpl-af-row-h) * 4);
+  margin: 0;
+  padding-right: var(--tpl-cell-gap-half);
+  padding-left: var(--tpl-rule-row-gap);
+  overflow-y: auto;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-row-name-lh);
+}
 .detailList {
   display: grid;
   gap: var(--tpl-sub-gap);

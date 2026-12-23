@@ -3,7 +3,9 @@
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
+import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -67,6 +69,7 @@ type StatementMemberSource = {
 type FailedStatementRecord = {
   affiliateId: string
   affiliateName: string
+  kind: 'failed' | 'uncertain'
   reason: string
 }
 
@@ -80,6 +83,55 @@ type UnnotifiedStatementRecord = {
   affiliateName: string
   status: 'failed' | 'unknown'
   retryable: boolean
+}
+
+type ScopedStatementMemory = {
+  issuedIds: Set<string>
+  problems: FailedStatementRecord[]
+  noticeStates: Record<string, StatementNoticeState>
+}
+
+const MAX_REMEMBERED_STATEMENT_KEYS = 2000
+const statementIdempotencyKeys = new Map<string, string>()
+
+function getOrCreateStatementKey(
+  accountId: string,
+  settlementId: string,
+  expectedVersion: number,
+  affiliateId: string,
+): string {
+  const composite = `${accountId}:${settlementId}:${expectedVersion}:${affiliateId}`
+  const existing = statementIdempotencyKeys.get(composite)
+  if (existing) return existing
+  const created = crypto.randomUUID()
+  if (statementIdempotencyKeys.size >= MAX_REMEMBERED_STATEMENT_KEYS) {
+    const oldest = statementIdempotencyKeys.keys().next().value
+    if (oldest !== undefined) statementIdempotencyKeys.delete(oldest)
+  }
+  statementIdempotencyKeys.set(composite, created)
+  return created
+}
+
+function isUncertainStatementFailure(err: unknown): boolean {
+  if (isApiErrorInstance(err)) {
+    return err.status >= 500 && err.code !== 'STATEMENT_STORAGE_FAILED'
+  }
+  if (err instanceof TypeError || err instanceof SyntaxError) return true
+  if (
+    err
+    && typeof err === 'object'
+    && 'name' in err
+    && (err.name === 'AbortError' || err.name === 'TimeoutError')
+  ) {
+    return true
+  }
+  if (err instanceof Error) {
+    if (err.message === NETWORK_FAILURE_MESSAGE) return true
+    if (/failed to fetch|network\s*error|load failed|timeout|timed out|socket hang up|econnreset|通信できませんでした|時間内に応答がありませんでした/i.test(err.message)) {
+      return true
+    }
+  }
+  return false
 }
 
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
@@ -99,11 +151,27 @@ const SAVED_VIEWS = [
 
 export default function PaymentTab() {
   const saveErrors = useSaveFormErrors()
-  const { readonly, narrow, accountId } = useAffiliateShell()
+  const { readonly, narrow, accountId, accountName: shellAccountName } = useAffiliateShell()
+  const optionalAccount = useOptionalAccount()
+  const resolvedAccountName = useMemo(() => {
+    const direct = shellAccountName?.trim()
+    if (direct) return direct
+    const matched = accountId
+      ? optionalAccount?.accounts.find((item) => item.id === accountId)?.name?.trim()
+      : ''
+    return matched || accountId || ''
+  }, [accountId, optionalAccount?.accounts, shellAccountName])
   const accountScope = useRef({ id: accountId, generation: 0 })
   if (accountScope.current.id !== accountId) {
     accountScope.current = { id: accountId, generation: accountScope.current.generation + 1 }
   }
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const period = useMemo(() => currentSettlementPeriod(), [])
   const [items, setItems] = useState<AffiliatePaymentSummary[]>([])
   const [preview, setPreview] = useState<AffiliateAccountSettlementPreview | null>(null)
@@ -120,18 +188,48 @@ export default function PaymentTab() {
   const [batch, setBatch] = useState<PayoutResumeBatch | null>(null)
   const [preparedBatch, setPreparedBatch] = useState<PayoutResumeBatch | null>(null)
   const [operationError, setOperationError] = useState('')
-  const [operationBusy, setOperationBusy] = useState(false)
+  const [busyAccounts, setBusyAccounts] = useState<Record<string, number>>({})
+  const operationBusy = Boolean(accountId && (busyAccounts[accountId] ?? 0) > 0)
   const [payoutKey, setPayoutKey] = useState('')
-  const [issuedAffiliateIds, setIssuedAffiliateIds] = useState<Set<string>>(() => new Set())
-  const [failedStatements, setFailedStatements] = useState<FailedStatementRecord[]>([])
-  const [statementNoticeStates, setStatementNoticeStates] = useState<Record<string, StatementNoticeState>>({})
+  const scopedMemoryRef = useRef(new Map<string, ScopedStatementMemory>())
+  const [, bumpScopedMemory] = useState(0)
   const [statementConfirm, setStatementConfirm] = useState<StatementConfirmSnapshot | null>(null)
   const [statementDialogError, setStatementDialogError] = useState('')
   const statementConfirmRef = useRef<StatementConfirmSnapshot | null>(null)
   statementConfirmRef.current = statementConfirm
-  const statementKeys = useRef(new Map<string, string>())
+  const issuingScopesRef = useRef(new Set<string>())
   /* アカウント切替で遅れて戻った前アカウントの応答を捨てる。 */
   const loadSeq = useRef(0)
+
+  const beginAccountBusy = useCallback((targetAccountId: string) => {
+    if (!mountedRef.current) return
+    setBusyAccounts((prev) => ({ ...prev, [targetAccountId]: (prev[targetAccountId] ?? 0) + 1 }))
+  }, [])
+
+  const endAccountBusy = useCallback((targetAccountId: string) => {
+    if (!mountedRef.current) return
+    setBusyAccounts((prev) => {
+      const nextCount = (prev[targetAccountId] ?? 1) - 1
+      if (nextCount <= 0) {
+        const rest = { ...prev }
+        delete rest[targetAccountId]
+        return rest
+      }
+      return { ...prev, [targetAccountId]: nextCount }
+    })
+  }, [])
+
+  const ensureScopeMemory = useCallback((scopeKey: string): ScopedStatementMemory => {
+    const existing = scopedMemoryRef.current.get(scopeKey)
+    if (existing) return existing
+    const created: ScopedStatementMemory = {
+      issuedIds: new Set(),
+      problems: [],
+      noticeStates: {},
+    }
+    scopedMemoryRef.current.set(scopeKey, created)
+    return created
+  }, [])
 
   const load = useCallback(async (options?: { background?: boolean }) => {
     const background = options?.background === true
@@ -140,6 +238,7 @@ export default function PaymentTab() {
       setLoadState('error')
       return
     }
+    const targetAccountId = accountId
     if (!background) {
       setLoadState('loading')
       setPreview(null)
@@ -149,18 +248,14 @@ export default function PaymentTab() {
       setPreparedBatch(null)
       setPayoutKey('')
       setOperationError('')
-      setIssuedAffiliateIds(new Set())
-      setFailedStatements([])
-      setStatementNoticeStates({})
-      statementKeys.current.clear()
     }
     try {
       const [settlement, summaries, current] = await Promise.all([
-        api.affiliates.settlementPreview(accountId, period),
-        api.affiliates.paymentSummaries(accountId),
-        readonly ? Promise.resolve({ success: true as const, data: null }) : api.affiliates.settlementCurrent(accountId, period),
+        api.affiliates.settlementPreview(targetAccountId, period),
+        api.affiliates.paymentSummaries(targetAccountId),
+        readonly ? Promise.resolve({ success: true as const, data: null }) : api.affiliates.settlementCurrent(targetAccountId, period),
       ])
-      if (seq !== loadSeq.current) return
+      if (!mountedRef.current || seq !== loadSeq.current) return
       if(!summaries.success || !Array.isArray(summaries.data) || !current.success)throw new Error('payment data unavailable')
       if (!settlement.success || !Array.isArray(settlement.data.affiliates)) throw new Error('payment data malformed')
       setItems(summaries.data)
@@ -169,11 +264,12 @@ export default function PaymentTab() {
       setResumed(found)
       setPreparedBatch(found?.batch ?? null)
       if (found) {
-        if (background) {
-          const serverIssued = new Set(found.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId))
-          if (serverIssued.size > 0) {
-            setFailedStatements((prev) => prev.filter((item) => !serverIssued.has(item.affiliateId)))
-          }
+        const scopeKey = `${targetAccountId}:${found.settlementId}`
+        const mem = ensureScopeMemory(scopeKey)
+        const serverIssued = new Set(found.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId))
+        if (serverIssued.size > 0) {
+          mem.issuedIds = new Set([...mem.issuedIds, ...serverIssued])
+          mem.problems = mem.problems.filter((item) => !serverIssued.has(item.affiliateId))
         }
         setClosed({
           kind: 'created',
@@ -183,12 +279,13 @@ export default function PaymentTab() {
           version: found.version,
           closedAt: found.closedAt ?? '',
         })
+        bumpScopedMemory((v) => v + 1)
       } else if (background) {
         setClosed(null)
       }
       setLoadState('ready')
     } catch (saveFailure) {
-      if (seq !== loadSeq.current) return
+      if (!mountedRef.current || seq !== loadSeq.current) return
       if (background) return
       const fieldFailure = saveErrors.capture(saveFailure)
       setItems([])
@@ -196,7 +293,7 @@ export default function PaymentTab() {
       { if (!fieldFailure)
       setLoadState('error') }
     }
-  }, [accountId, period, readonly, saveErrors])
+  }, [accountId, ensureScopeMemory, period, readonly, saveErrors])
 
   useEffect(() => { void load() }, [load])
 
@@ -209,13 +306,19 @@ export default function PaymentTab() {
   )
   const isFiltered = query.trim().length > 0 || filter !== 'all'
 
+  const activeScopeKey = accountId && closed ? `${accountId}:${closed.settlementId}` : null
+  const activeScopeMemory = activeScopeKey ? scopedMemoryRef.current.get(activeScopeKey) : undefined
+  const issuedAffiliateIds = activeScopeMemory?.issuedIds
+  const failedStatements = activeScopeMemory?.problems ?? []
+  const statementNoticeStates = activeScopeMemory?.noticeStates
+
   /* 締め済み台帳から再開したときは、明細の対象を台帳の内訳から取る。 */
   const settlementMembers = useMemo<StatementMemberSource[]>(
     () => (resumed ? resumed.affiliates : rows),
     [resumed, rows],
   )
   const effectiveIssuedIds = useMemo(() => {
-    const next = new Set(issuedAffiliateIds)
+    const next = new Set(issuedAffiliateIds ?? [])
     if (resumed) {
       for (const item of resumed.affiliates) {
         if (item.statementIssued) next.add(item.affiliateId)
@@ -234,7 +337,7 @@ export default function PaymentTab() {
     const records: UnnotifiedStatementRecord[] = []
     for (const member of settlementMembers) {
       if (!effectiveIssuedIds.has(member.affiliateId)) continue
-      const local = statementNoticeStates[member.affiliateId]
+      const local = statementNoticeStates?.[member.affiliateId]
       const resumedMember = resumed?.affiliates.find((item) => item.affiliateId === member.affiliateId)
       const status = local?.status ?? resumedMember?.statementNotificationStatus ?? 'sent'
       const retryable = local !== undefined ? local.retryable : Boolean(resumedMember?.statementNotificationRetryable)
@@ -288,9 +391,11 @@ export default function PaymentTab() {
     setStatementDialogError('')
     setStatementConfirm({
       accountId,
+      accountName: resolvedAccountName || accountId,
       accountGeneration: accountScope.current.generation,
       settlementId: closed.settlementId,
       expectedVersion: closed.version,
+      period: { periodFrom: period.periodFrom, periodTo: period.periodTo },
       filtered: isFiltered,
       targets: statementTargets.map((item) => ({ ...item })),
     })
@@ -309,31 +414,40 @@ export default function PaymentTab() {
       setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
       return
     }
+    const scopeKey = `${snapshot.accountId}:${snapshot.settlementId}`
+    if (issuingScopesRef.current.has(scopeKey)) return
     const initialTargets = snapshot.targets.filter((item) => !effectiveIssuedIdsRef.current.has(item.affiliateId))
     if (initialTargets.length === 0) {
       setStatementDialogError('')
       setStatementConfirm(null)
       return
     }
-    setOperationBusy(true)
+    issuingScopesRef.current.add(scopeKey)
+    beginAccountBusy(snapshot.accountId)
     setOperationError('')
     setStatementDialogError('')
     try {
-      const latest = await api.affiliates.settlementCurrent(snapshot.accountId, period)
-      if (
-        accountScope.current.generation !== snapshot.accountGeneration
-        || accountScope.current.id !== snapshot.accountId
-      ) {
-        setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
+      const latest = await api.affiliates.settlementCurrent(snapshot.accountId, snapshot.period)
+      const isSameInitialView = mountedRef.current
+        && accountScope.current.generation === snapshot.accountGeneration
+        && accountScope.current.id === snapshot.accountId
+      if (!isSameInitialView) {
+        if (mountedRef.current && accountScope.current.id === snapshot.accountId) {
+          setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
+        }
         return
       }
       if (!latest.success) throw new Error('締めの状態を確認できませんでした。')
       const latestSettlement = latest.data && typeof latest.data === 'object' && 'settlementId' in latest.data
         ? latest.data
         : null
+      if (!latestSettlement) {
+        setStatementDialogError('締めの状態を確認できませんでした。窓を閉じて画面を読み直してください。')
+        return
+      }
       if (
-        latestSettlement
-        && (latestSettlement.settlementId !== snapshot.settlementId || latestSettlement.version !== snapshot.expectedVersion)
+        latestSettlement.settlementId !== snapshot.settlementId
+        || latestSettlement.version !== snapshot.expectedVersion
       ) {
         setResumed(latestSettlement)
         setPreparedBatch(latestSettlement.batch ?? null)
@@ -348,16 +462,15 @@ export default function PaymentTab() {
         setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
         return
       }
+
+      const mem = ensureScopeMemory(scopeKey)
       const serverIssuedIds = new Set(
-        latestSettlement?.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId) ?? [],
+        latestSettlement.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId),
       )
       if (serverIssuedIds.size > 0) {
-        setIssuedAffiliateIds((prev) => {
-          const next = new Set(prev)
-          for (const id of serverIssuedIds) next.add(id)
-          return next
-        })
-        setFailedStatements((prev) => prev.filter((item) => !serverIssuedIds.has(item.affiliateId)))
+        mem.issuedIds = new Set([...mem.issuedIds, ...serverIssuedIds])
+        mem.problems = mem.problems.filter((item) => !serverIssuedIds.has(item.affiliateId))
+        bumpScopedMemory((v) => v + 1)
       }
       const targetsToSend = initialTargets.filter((item) => !serverIssuedIds.has(item.affiliateId))
       if (targetsToSend.length === 0) {
@@ -367,8 +480,12 @@ export default function PaymentTab() {
       }
 
       const settled = await Promise.allSettled(targetsToSend.map((item) => {
-        const key = statementKeys.current.get(item.affiliateId) ?? crypto.randomUUID()
-        statementKeys.current.set(item.affiliateId, key)
+        const key = getOrCreateStatementKey(
+          snapshot.accountId,
+          snapshot.settlementId,
+          snapshot.expectedVersion,
+          item.affiliateId,
+        )
         return api.affiliates.createStatement(
           {
             lineAccountId: snapshot.accountId,
@@ -385,7 +502,8 @@ export default function PaymentTab() {
       let noticeIssueCount = 0
       const newlyIssued: string[] = []
       const noticeUpdates: Record<string, StatementNoticeState> = {}
-      const batchFailures: Array<{ target: StatementIssueTarget; reason: string }> = []
+      const definiteFailures: Array<{ target: StatementIssueTarget; reason: string }> = []
+      let uncertainFailures: Array<{ target: StatementIssueTarget; reason: string }> = []
 
       settled.forEach((result, index) => {
         const target = targetsToSend[index]
@@ -410,38 +528,125 @@ export default function PaymentTab() {
           const cause = result.status === 'rejected'
             ? result.reason
             : new Error(result.value.success ? '' : result.value.error)
-          batchFailures.push({
-            target,
-            reason: describeApiFailure(cause, '支払明細の発行'),
-          })
+          if (result.status === 'rejected' && isUncertainStatementFailure(cause)) {
+            uncertainFailures.push({
+              target,
+              reason: '応答が切れたため、発行できたか確認できませんでした。もう一度押すと状態を確かめて未発行なら発行します。',
+            })
+          } else {
+            definiteFailures.push({
+              target,
+              reason: describeApiFailure(cause, '支払明細の発行'),
+            })
+          }
         }
       })
 
-      const sameScope = accountScope.current.generation === snapshot.accountGeneration
+      // 応答切れ・5xx があったときは、その場で締めた場合も含めて締め台帳を読み直し、発行済みなら発行済みへ移す
+      if (uncertainFailures.length > 0) {
+        const reconciled = await api.affiliates.settlementCurrent(snapshot.accountId, snapshot.period).catch(() => null)
+        const reconciledSettlement = reconciled?.success
+          && reconciled.data
+          && typeof reconciled.data === 'object'
+          && 'settlementId' in reconciled.data
+          && reconciled.data.settlementId === snapshot.settlementId
+          ? reconciled.data
+          : null
+
+        if (reconciledSettlement) {
+          const confirmedByServer = new Map(
+            reconciledSettlement.affiliates
+              .filter((item) => item.statementIssued)
+              .map((item) => [item.affiliateId, item]),
+          )
+          const stillUncertain: Array<{ target: StatementIssueTarget; reason: string }> = []
+          for (const entry of uncertainFailures) {
+            const serverMember = confirmedByServer.get(entry.target.affiliateId)
+            if (serverMember) {
+              newlyIssued.push(entry.target.affiliateId)
+              replayedCount += 1
+              const serverNotice = serverMember.statementNotificationStatus
+              if (serverNotice === 'failed' || serverNotice === 'unknown') {
+                noticeIssueCount += 1
+                noticeUpdates[entry.target.affiliateId] = {
+                  status: serverNotice,
+                  retryable: serverNotice === 'failed' && Boolean(serverMember.statementNotificationRetryable),
+                }
+              } else {
+                noticeUpdates[entry.target.affiliateId] = { status: 'sent', retryable: false }
+              }
+            } else {
+              stillUncertain.push(entry)
+            }
+          }
+          uncertainFailures = stillUncertain
+          if (mountedRef.current && accountScope.current.id === snapshot.accountId) {
+            setResumed(reconciledSettlement)
+            setPreparedBatch(reconciledSettlement.batch ?? null)
+          }
+        }
+      }
+
+      if (newlyIssued.length > 0) {
+        mem.issuedIds = new Set([...mem.issuedIds, ...newlyIssued])
+      }
+      if (Object.keys(noticeUpdates).length > 0) {
+        mem.noticeStates = { ...mem.noticeStates, ...noticeUpdates }
+      }
+
+      const remainingProblems: FailedStatementRecord[] = [
+        ...definiteFailures.map((entry) => ({
+          affiliateId: entry.target.affiliateId,
+          affiliateName: entry.target.affiliateName,
+          kind: 'failed' as const,
+          reason: entry.reason,
+        })),
+        ...uncertainFailures.map((entry) => ({
+          affiliateId: entry.target.affiliateId,
+          affiliateName: entry.target.affiliateName,
+          kind: 'uncertain' as const,
+          reason: entry.reason,
+        })),
+      ]
+      const issuedSet = new Set(newlyIssued)
+      const problemMap = new Map(remainingProblems.map((item) => [item.affiliateId, item]))
+      mem.problems = [
+        ...mem.problems.filter((item) => !issuedSet.has(item.affiliateId) && !problemMap.has(item.affiliateId)),
+        ...problemMap.values(),
+      ]
+      if (mountedRef.current) {
+        bumpScopedMemory((v) => v + 1)
+      }
+
+      const isSameActiveView = mountedRef.current
+        && accountScope.current.generation === snapshot.accountGeneration
         && accountScope.current.id === snapshot.accountId
 
-      if (sameScope) {
-        if (newlyIssued.length > 0) {
-          setIssuedAffiliateIds((prev) => {
-            const next = new Set(prev)
-            for (const id of newlyIssued) next.add(id)
-            return next
-          })
-          setStatementNoticeStates((prev) => ({ ...prev, ...noticeUpdates }))
+      if (!isSameActiveView) {
+        const parts: string[] = []
+        if (createdCount > 0) parts.push(`${formatNumber(createdCount)} 人分を発行`)
+        if (replayedCount > 0) parts.push(`${formatNumber(replayedCount)} 人分は発行済み`)
+        if (definiteFailures.length > 0) {
+          parts.push(
+            `${formatNumber(definiteFailures.length)} 人分は失敗（${definiteFailures.map((e) => e.target.affiliateName).join('・')}）`,
+          )
         }
-        const issuedSet = new Set(newlyIssued)
-        const failedMap = new Map(batchFailures.map((entry) => [
-          entry.target.affiliateId,
-          {
-            affiliateId: entry.target.affiliateId,
-            affiliateName: entry.target.affiliateName,
-            reason: entry.reason,
-          },
-        ]))
-        setFailedStatements((prev) => {
-          const kept = prev.filter((item) => !issuedSet.has(item.affiliateId) && !failedMap.has(item.affiliateId))
-          return [...kept, ...failedMap.values()]
-        })
+        if (uncertainFailures.length > 0) {
+          parts.push(
+            `${formatNumber(uncertainFailures.length)} 人分は発行できたか未確認（${uncertainFailures.map((e) => e.target.affiliateName).join('・')}）`,
+          )
+        }
+        if (noticeIssueCount > 0) {
+          parts.push(`${formatNumber(noticeIssueCount)} 人分はLINEの知らせを要確認`)
+        }
+        if (parts.length > 0) {
+          const hasProblem = definiteFailures.length > 0 || uncertainFailures.length > 0
+          notifyToast(`${snapshot.accountName}の支払明細：${parts.join('／')}。`, {
+            tone: hasProblem ? 'error' : 'success',
+            duration: 0,
+          })
+        }
+        return
       }
 
       if (createdCount > 0) {
@@ -451,30 +656,45 @@ export default function PaymentTab() {
         } else {
           notifyToast(`${formatNumber(createdCount)} 人分の支払明細を発行し、LINE通知を依頼しました${replaySuffix}。`)
         }
-      } else if (batchFailures.length === 0 && replayedCount > 0) {
+      } else if (remainingProblems.length === 0 && replayedCount > 0) {
         notifyToast(`新しく発行した支払明細はありません（${formatNumber(replayedCount)} 人分はすでに発行済みでした）。`)
       }
 
-      if (sameScope) {
-        if (batchFailures.length === 0) {
-          setStatementDialogError('')
-          setStatementConfirm(null)
+      if (remainingProblems.length === 0) {
+        setStatementDialogError('')
+        setStatementConfirm(null)
+      } else {
+        const retryTargets = [
+          ...definiteFailures.map((entry) => entry.target),
+          ...uncertainFailures.map((entry) => entry.target),
+        ]
+        setStatementConfirm({
+          ...snapshot,
+          targets: retryTargets,
+        })
+        if (definiteFailures.length === 0) {
+          setStatementDialogError(`${formatNumber(uncertainFailures.length)} 人分の支払明細を発行できたか確認できませんでした。一覧の上の案内を確かめてください。`)
+        } else if (uncertainFailures.length === 0) {
+          setStatementDialogError(`${formatNumber(definiteFailures.length)} 人分の支払明細を発行できませんでした。一覧の上の案内で理由を確かめてください。`)
         } else {
-          setStatementConfirm({
-            ...snapshot,
-            targets: batchFailures.map((entry) => entry.target),
-          })
-          setStatementDialogError(`${formatNumber(batchFailures.length)} 人分の支払明細を発行できませんでした。一覧の上の案内で理由を確かめてください。`)
+          setStatementDialogError(`${formatNumber(definiteFailures.length)} 人分を発行できず、${formatNumber(uncertainFailures.length)} 人分は発行できたか確認できませんでした。一覧の上の案内を確かめてください。`)
         }
-        if (resumed && newlyIssued.length > 0) void load({ background: true })
       }
+      if (newlyIssued.length > 0) void load({ background: true })
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause)
-      if (!fieldFailure) {
-        setStatementDialogError(describeApiFailure(cause, '支払明細の発行'))
+      if (
+        mountedRef.current
+        && accountScope.current.generation === snapshot.accountGeneration
+        && accountScope.current.id === snapshot.accountId
+      ) {
+        const fieldFailure = saveErrors.capture(cause)
+        if (!fieldFailure) {
+          setStatementDialogError(describeApiFailure(cause, '支払明細の発行'))
+        }
       }
     } finally {
-      setOperationBusy(false)
+      issuingScopesRef.current.delete(scopeKey)
+      endAccountBusy(snapshot.accountId)
     }
   }
 
@@ -484,9 +704,10 @@ export default function PaymentTab() {
     const scopeGeneration = accountScope.current.generation
     const targetSettlementId = closed.settlementId
     const expectedVersion = closed.version
+    const scopeKey = `${scopeAccountId}:${targetSettlementId}`
     const targets = retryableNoticeTargets.map((item) => ({ ...item }))
 
-    setOperationBusy(true)
+    beginAccountBusy(scopeAccountId)
     setOperationError('')
     try {
       const settled = await Promise.allSettled(
@@ -521,17 +742,24 @@ export default function PaymentTab() {
         }
       })
 
-      if (accountScope.current.generation === scopeGeneration && accountScope.current.id === scopeAccountId) {
-        setStatementNoticeStates((prev) => ({ ...prev, ...updates }))
+      const mem = ensureScopeMemory(scopeKey)
+      mem.noticeStates = { ...mem.noticeStates, ...updates }
+      if (mountedRef.current) {
+        bumpScopedMemory((v) => v + 1)
+      }
+
+      if (mountedRef.current && accountScope.current.generation === scopeGeneration && accountScope.current.id === scopeAccountId) {
         if (resentCount > 0) {
           notifyToast(`${formatNumber(resentCount)} 人分のLINEの知らせを送り直しました。`)
         }
-        if (resumed) void load({ background: true })
+        void load({ background: true })
       }
     } catch (cause) {
-      setOperationError(describeApiFailure(cause, 'LINEの知らせの再送'))
+      if (mountedRef.current && accountScope.current.id === scopeAccountId) {
+        setOperationError(describeApiFailure(cause, 'LINEの知らせの再送'))
+      }
     } finally {
-      setOperationBusy(false)
+      endAccountBusy(scopeAccountId)
     }
   }
 
@@ -542,22 +770,26 @@ export default function PaymentTab() {
       setBatch(preparedBatch)
       return
     }
+    const targetAccountId = accountId
     const key = payoutKey || crypto.randomUUID()
     setPayoutKey(key)
-    setOperationBusy(true)
+    beginAccountBusy(targetAccountId)
     setOperationError('')
     try {
-      const response = await api.affiliates.createPayoutBatch({ lineAccountId: accountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
+      const response = await api.affiliates.createPayoutBatch({ lineAccountId: targetAccountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
       if (!response.success) throw new Error(response.error)
-      setBatch(response.data)
-      setPreparedBatch(response.data)
+      if (mountedRef.current && accountScope.current.id === targetAccountId) {
+        setBatch(response.data)
+        setPreparedBatch(response.data)
+      }
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause)
-
-      { if (!fieldFailure)
-      setOperationError(describeApiFailure(cause, '振込先の確認')) }
+      if (mountedRef.current && accountScope.current.id === targetAccountId) {
+        const fieldFailure = saveErrors.capture(cause)
+        { if (!fieldFailure)
+        setOperationError(describeApiFailure(cause, '振込先の確認')) }
+      }
     } finally {
-      setOperationBusy(false)
+      endAccountBusy(targetAccountId)
     }
   }
 
@@ -653,14 +885,22 @@ export default function PaymentTab() {
     </div>
   ) : null
 
+  const definiteFailedCount = failedStatements.filter((item) => item.kind === 'failed').length
+  const uncertainFailedCount = failedStatements.filter((item) => item.kind === 'uncertain').length
+  const problemHeading = definiteFailedCount === 0
+    ? `${formatNumber(uncertainFailedCount)} 人分の支払明細を発行できたか確認できませんでした。もう一度押すと状態を確かめて未発行なら発行します。`
+    : uncertainFailedCount === 0
+      ? `${formatNumber(definiteFailedCount)} 人分の支払明細を発行できませんでした。もう一度押すと失敗分を試し直せます。`
+      : `${formatNumber(definiteFailedCount)} 人分を発行できず、${formatNumber(uncertainFailedCount)} 人分は発行できたか確認できませんでした。もう一度押すと未発行分を試し直せます。`
+
   const notices = (
     <>
       <ToolbarNotices error={operationError || undefined}>
         {failedStatements.length > 0 ? (
           <div className={styles.fullRow}>
             <Notice
-              tone="danger"
-              heading={`${formatNumber(failedStatements.length)} 人分の支払明細を発行できませんでした。もう一度押すと失敗分を試し直せます。`}
+              tone={definiteFailedCount > 0 ? 'danger' : 'warn'}
+              heading={problemHeading}
             >
               <ul className={styles.resultList}>
                 {failedStatements.map((item) => (
@@ -859,7 +1099,7 @@ export default function PaymentTab() {
     : allStatementsIssued
       ? '支払明細は全員分を発行済み'
       : isFiltered
-        ? `支払明細をまとめて出す（表示中 ${formatNumber(statementTargets.length)} 人）`
+        ? `支払明細をまとめて出す（条件に合う未発行の ${formatNumber(statementTargets.length)} 人）`
         : effectiveIssuedCount > 0
           ? `支払明細をまとめて出す（残り ${formatNumber(statementTargets.length)} 人）`
           : '支払明細をまとめて出す'
@@ -872,7 +1112,7 @@ export default function PaymentTab() {
         ? isFiltered
           ? visibleSettlementMembers.length === 0
             ? '現在の絞り込み条件に合う対象がいません'
-            : '表示中の対象はすべて支払明細を発行済みです'
+            : '条件に合う対象はすべて支払明細を発行済みです'
           : '支払明細を出せる対象がいません'
         : undefined
 
@@ -912,7 +1152,7 @@ export default function PaymentTab() {
           busy={operationBusy}
           stale={isStatementConfirmStale}
           error={statementDialogError}
-          onClose={() => { if (!operationBusy) { setStatementConfirm(null); setStatementDialogError('') } }}
+          onClose={() => { if (!operationBusy || isStatementConfirmStale) { setStatementConfirm(null); setStatementDialogError('') } }}
           onConfirm={() => { void issueConfirmedStatements() }}
         />
         {accountId ? <>
@@ -921,12 +1161,15 @@ export default function PaymentTab() {
             accountId={accountId}
             onClose={() => setCloseOpen(false)}
             onClosed={(result) => {
+              const scopeKey = `${accountId}:${result.settlementId}`
+              scopedMemoryRef.current.set(scopeKey, {
+                issuedIds: new Set(),
+                problems: [],
+                noticeStates: {},
+              })
               setClosed(result)
               setPayoutKey(crypto.randomUUID())
-              statementKeys.current.clear()
-              setIssuedAffiliateIds(new Set())
-              setFailedStatements([])
-              setStatementNoticeStates({})
+              bumpScopedMemory((v) => v + 1)
               notifyToast('締めの記録を追記しました。')
             }}
           />

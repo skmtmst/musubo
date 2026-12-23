@@ -102,7 +102,26 @@ const THREE_AFFILIATES_PREVIEW = {
   previewVersion: 'a'.repeat(64),
 }
 
-function Shell({ accountId }: { accountId: string | null }) {
+function makeClosedLedger(overrides: Record<string, unknown> = {}) {
+  return {
+    settlementId: 'stl-1',
+    state: 'closed',
+    version: 1,
+    closedAt: '2026-10-31T15:00:00Z',
+    totalAmount: 23000,
+    conversionCount: 5,
+    periodFrom: THREE_AFFILIATES_PREVIEW.periodFrom,
+    periodTo: THREE_AFFILIATES_PREVIEW.periodTo,
+    affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
+      ...item,
+      statementIssued: false,
+    })),
+    batch: null,
+    ...overrides,
+  }
+}
+
+function Shell({ accountId, accountName }: { accountId: string | null; accountName?: string | null }) {
   return (
     <AffiliateShell.Provider
       value={{
@@ -111,10 +130,11 @@ function Shell({ accountId }: { accountId: string | null }) {
         rolePending: false,
         narrow: false,
         accountId,
+        ...(accountName !== undefined ? { accountName } : {}),
         counts: {},
         setCount: () => {},
         focusAffiliateId: null,
-      }}
+      } as React.ComponentProps<typeof AffiliateShell.Provider>['value']}
     >
       <PaymentTab />
     </AffiliateShell.Provider>
@@ -136,16 +156,19 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     mocks.settlementPreview.mockResolvedValue({ success: true, data: THREE_AFFILIATES_PREVIEW })
     mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
     mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
-    mocks.closeSettlement.mockResolvedValue({
-      success: true,
-      data: {
-        kind: 'created',
-        settlementId: 'stl-1',
-        totalAmount: 23000,
-        conversionCount: 5,
-        version: 1,
-        closedAt: '2026-10-31T15:00:00Z',
-      },
+    mocks.closeSettlement.mockImplementation(async () => {
+      mocks.settlementCurrent.mockResolvedValue({ success: true, data: makeClosedLedger() })
+      return {
+        success: true,
+        data: {
+          kind: 'created',
+          settlementId: 'stl-1',
+          totalAmount: 23000,
+          conversionCount: 5,
+          version: 1,
+          closedAt: '2026-10-31T15:00:00Z',
+        },
+      }
     })
     mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => ({
       success: true,
@@ -186,7 +209,7 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     expect(mocks.createStatement).not.toHaveBeenCalled()
 
     const dialog = await screen.findByRole('dialog')
-    expect(dialog.textContent).toContain('表示中の 1 人')
+    expect(dialog.textContent).toContain('条件に合う未発行の 1 人')
     expect(dialog.textContent).toContain('山田太郎')
     expect(dialog.textContent).toContain('¥10,000')
     expect(dialog.textContent).toContain('LINE で本人へ届きます')
@@ -531,5 +554,275 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     await screen.findByText(/LINEの知らせの送達を確認できていません/)
     expect(screen.getByText(/山田太郎：通信が切れたため届いたか確認できませんでした/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'LINEの知らせだけ送り直す' })).toBeNull()
+  })
+
+  it('応答切れ（通信切断）は「発行できませんでした」と言い切らず「発行できたか確認できませんでした」に分け、押し直しで同じ鍵を使う', async () => {
+    let firstAttempt = true
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => {
+      if (input.affiliateId === 'aff-2' && firstAttempt) {
+        firstAttempt = false
+        throw new Error('通信できませんでした。接続を確かめて、もう一度お試しください。')
+      }
+      return {
+        success: true,
+        data: { id: `st-${input.affiliateId}` },
+        created: input.affiliateId !== 'aff-2',
+        alreadyIssued: input.affiliateId === 'aff-2',
+        notificationAttempted: input.affiliateId !== 'aff-2',
+      }
+    })
+
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+    expect((await screen.findAllByText(/発行できたか確認できませんでした/)).length).toBeGreaterThan(0)
+    expect(document.body.textContent).not.toContain('支払明細を発行できませんでした')
+
+    const retryDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(retryDialog).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(4))
+
+    const aff2Keys = mocks.createStatement.mock.calls
+      .filter((call) => (call[0] as { affiliateId: string }).affiliateId === 'aff-2')
+      .map((call) => call[1])
+    expect(aff2Keys).toHaveLength(2)
+    expect(aff2Keys[0]).toBe(aff2Keys[1])
+  })
+
+  it('その場で締めた後でも応答切れ時に締めを読み直し、サーバーで発行済みなら発行済みへ移す', async () => {
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => {
+      if (input.affiliateId === 'aff-2') {
+        mocks.settlementCurrent.mockResolvedValue({
+          success: true,
+          data: makeClosedLedger({
+            affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
+              ...item,
+              statementIssued: true,
+            })),
+          }),
+        })
+        throw new TypeError('Failed to fetch')
+      }
+      return {
+        success: true,
+        data: { id: `st-${input.affiliateId}` },
+        created: true,
+        notificationAttempted: true,
+      }
+    })
+
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    const doneBtn = await screen.findByRole('button', { name: '支払明細は全員分を発行済み' })
+    expect((doneBtn as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(/発行できたか確認できませんでした/)).toBeNull()
+    expect(screen.queryByText(/支払明細を発行できませんでした/)).toBeNull()
+  })
+
+  it('送信中に店を A→B→A と切り替えても別店を汚さず、店名つきの消えない知らせ・未確認の名前・同じ鍵を保つ', async () => {
+    let releaseBatch!: () => void
+    const batchGate = new Promise<void>((resolve) => {
+      releaseBatch = resolve
+    })
+    let firstAff2 = true
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => {
+      if (firstAff2) await batchGate
+      if (input.affiliateId === 'aff-2' && firstAff2) {
+        firstAff2 = false
+        throw new TypeError('Failed to fetch')
+      }
+      return {
+        success: true,
+        data: { id: `st-${input.affiliateId}` },
+        created: true,
+        notificationAttempted: true,
+      }
+    })
+
+    const view = render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+
+    const firstKeyForAff2 = mocks.createStatement.mock.calls.find(
+      (call) => (call[0] as { affiliateId: string }).affiliateId === 'aff-2',
+    )?.[1]
+
+    // 別店 B に切り替え中に A のバッチが完了しても、B の画面には A の失敗帯を混ぜず、消えない知らせに A の店名で出す
+    mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
+    view.rerender(<Shell accountId="acc-2" accountName="二号店LINE" />)
+    await waitFor(() => expect(screen.queryByText('締めました')).toBeNull())
+
+    mocks.notifyToast.mockClear()
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: makeClosedLedger({
+        affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
+          ...item,
+          statementIssued: item.affiliateId !== 'aff-2',
+        })),
+      }),
+    })
+    releaseBatch()
+
+    await waitFor(() => expect(mocks.notifyToast).toHaveBeenCalled())
+    const [toastMsg, toastOpts] = mocks.notifyToast.mock.calls[0] as [string, { duration?: number; tone?: string }]
+    expect(toastMsg).toContain('本店LINE')
+    expect(toastMsg).toContain('佐藤花子')
+    expect(toastOpts?.duration).toBe(0)
+    // 二号店 B の画面には本店 A の未確認帯を出さない
+    expect(screen.queryByText(/佐藤花子：/)).toBeNull()
+
+    // 本店 A に戻ると、未確認だった佐藤花子の帯が残り、押し直しでは aff-2 だけに同じ鍵で送る
+    view.rerender(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await screen.findByText(/佐藤花子：/)
+    const staleDialog = screen.queryByRole('dialog')
+    if (staleDialog) {
+      fireEvent.click(within(staleDialog).getByRole('button', { name: 'キャンセル' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+
+    const retryOpenBtn = await screen.findByRole('button', { name: '支払明細をまとめて出す（残り 1 人）' })
+    fireEvent.click(retryOpenBtn)
+    const retryDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(retryDialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(4))
+    const fourthCall = mocks.createStatement.mock.calls[3]!
+    expect((fourthCall[0] as { affiliateId: string }).affiliateId).toBe('aff-2')
+    expect(fourthCall[1]).toBe(firstKeyForAff2)
+  })
+
+  it('送信中に画面を離れて全員失敗したときも、店名つきの消えない知らせを出す', async () => {
+    let releaseBatch!: () => void
+    const batchGate = new Promise<void>((resolve) => {
+      releaseBatch = resolve
+    })
+    mocks.createStatement.mockImplementation(async () => {
+      await batchGate
+      throw new TypeError('Failed to fetch')
+    })
+
+    const view = render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+    mocks.notifyToast.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+
+    view.unmount()
+    releaseBatch()
+
+    await waitFor(() => expect(mocks.notifyToast).toHaveBeenCalled())
+    const [toastMsg, toastOpts] = mocks.notifyToast.mock.calls[0] as [string, { duration?: number; tone?: string }]
+    expect(toastMsg).toContain('本店LINE')
+    expect(toastMsg).toContain('3 人')
+    expect(toastOpts?.duration).toBe(0)
+  })
+
+  it('送る直前の確かめで締め台帳が見つからない（data: null）ときは1件も送らずに止める', async () => {
+    mocks.settlementCurrent
+      .mockResolvedValueOnce({ success: true, data: makeClosedLedger() })
+      .mockResolvedValueOnce({ success: true, data: null })
+
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    const openBtn = await screen.findByRole('button', { name: '支払明細をまとめて出す' })
+    fireEvent.click(openBtn)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => {
+      expect(dialog.textContent).toContain('締めの状態を確認できませんでした')
+    })
+    expect(mocks.createStatement).not.toHaveBeenCalled()
+  })
+
+  it('締めた後に開き直して表と台帳の人数が違うときも「条件に合う未発行の n 人」と案内し、12人全員を省略せず表示する', async () => {
+    const twelveAffiliates = Array.from({ length: 12 }, (_, i) => ({
+      affiliateId: `aff-${i + 1}`,
+      affiliateName: `紹介者${i + 1}号`,
+      code: `CODE${i + 1}`,
+      amount: 1000 * (i + 1),
+      grossAmount: 1000 * (i + 1),
+      deduction: 0,
+      conversionCount: 1,
+      bankProfileRegistered: true,
+      statementIssued: false,
+    }))
+    mocks.settlementPreview.mockResolvedValue({
+      success: true,
+      data: {
+        ...THREE_AFFILIATES_PREVIEW,
+        affiliates: [twelveAffiliates[0]!],
+        totalAmount: 1000,
+        conversionCount: 1,
+      },
+    })
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: makeClosedLedger({
+        affiliates: twelveAffiliates,
+        totalAmount: 78000,
+        conversionCount: 12,
+      }),
+    })
+
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    fireEvent.change(await screen.findByRole('searchbox', { name: '名前・振込先で探す' }), {
+      target: { value: '紹介者' },
+    })
+
+    const openBtn = await screen.findByRole('button', { name: '支払明細をまとめて出す（条件に合う未発行の 12 人）' })
+    fireEvent.click(openBtn)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('条件に合う未発行の 12 人')
+    expect(dialog.textContent).not.toContain('ほか ')
+    for (let i = 1; i <= 12; i += 1) {
+      expect(dialog.textContent).toContain(`紹介者${i}号`)
+    }
+  })
+
+  it('確認窓を開いた後にサーバーで他担当者が発行済みにした人を除外し、発行ボタンの同期2連打でも二重送信しない', async () => {
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+
+    // 窓を開いた後に aff-1 が別担当者によって発行済みになった状態
+    mocks.settlementCurrent.mockResolvedValueOnce({
+      success: true,
+      data: makeClosedLedger({
+        affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item, idx) => ({
+          ...item,
+          statementIssued: idx === 0,
+        })),
+      }),
+    })
+
+    const confirmBtn = within(dialog).getByRole('button', { name: '支払明細を発行する' })
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(2))
+    expect(mocks.createStatement.mock.calls.map((c) => (c[0] as { affiliateId: string }).affiliateId)).toEqual([
+      'aff-2',
+      'aff-3',
+    ])
   })
 })

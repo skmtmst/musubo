@@ -112,16 +112,36 @@ beforeEach(() => {
   mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
   mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
   mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
-  mocks.closeSettlement.mockResolvedValue({
-    success: true,
-    data: {
-      kind: 'created',
-      settlementId: 'stl-1',
-      totalAmount: 15000,
-      conversionCount: 2,
-      version: 1,
-      closedAt: '2026-10-31T15:00:00Z',
-    },
+  mocks.closeSettlement.mockImplementation(async () => {
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: {
+        settlementId: 'stl-1',
+        state: 'closed',
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+        totalAmount: 15000,
+        conversionCount: 2,
+        periodFrom: sampleSettlement.periodFrom,
+        periodTo: sampleSettlement.periodTo,
+        affiliates: sampleSettlement.affiliates.map((item) => ({
+          ...item,
+          statementIssued: false,
+        })),
+        batch: null,
+      },
+    })
+    return {
+      success: true,
+      data: {
+        kind: 'created',
+        settlementId: 'stl-1',
+        totalAmount: 15000,
+        conversionCount: 2,
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+      },
+    }
   })
   mocks.createStatement.mockResolvedValue({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true })
   mocks.createPayoutBatch.mockResolvedValue({
