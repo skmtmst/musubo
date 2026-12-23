@@ -382,7 +382,7 @@ export function ScenarioStepForm({
               </>} label="到達したらタグ付与"><SaveErrorField names={["onReachTagId","stepForm.onReachTagId","on_reach_tag_id","step_form.on_reach_tag_id","step_form"]}><EntitySelect kind="tag"
                 aria-label="到達したらタグ付与"
                 noun="タグ"
-                candidatesStatus={tagsStatus}
+                candidatesStatus={tagsStatus} candidatesFixed={['']}
                 onRetryCandidates={onRetryTags}
                 value={stepForm.onReachTagId ?? ''}
                 onChange={(value) => setStepForm({ ...stepForm, onReachTagId: value || null })}

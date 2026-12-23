@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { newBlockId, type FormBlock } from '@line-crm/shared'
 import BlockEditor from './block-editor'
@@ -33,4 +33,15 @@ it('読み終えて保存した予約メニューが無い時だけ、選び直�
   mount({ bookingMenusStatus: 'ready', refs: { ...EMPTY_REFS, bookingMenus: [{ id: 'menu-2', name: '別のメニュー', durationMinutes: 30 }], bookingMenuStaff: { 'menu-1': [] } } })
   expect(screen.getByText('予約メニューは今は選べません')).toBeTruthy()
   expect(screen.getByText('担当は今は選べません')).toBeTruthy()
+})
+
+const confirmOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').filter((button) => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
+
+it('担当を読めない時も、窓に失敗を出したまま「だれでも」を選べる', async () => {
+  mount({ bookingMenusStatus: 'ready', refs: { ...EMPTY_REFS, bookingMenus: [{ id: 'menu-1', name: 'カット', durationMinutes: 30 }] } as never, bookingStaffErrors: { 'menu-1': true } })
+  fireEvent.click(screen.getByRole('button', { name: '担当' }))
+  const picker = (await screen.findAllByRole('dialog')).at(-1)!
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  fireEvent.click(within(picker).getByRole('radio', { name: 'だれでも' }))
+  expect(confirmOf(picker).disabled).toBe(false)
 })

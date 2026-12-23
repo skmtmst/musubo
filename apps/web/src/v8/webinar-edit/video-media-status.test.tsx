@@ -149,3 +149,19 @@ describe('動画を差し替える窓の「動画」の読み込みの状態', (
     expect(fieldValue(dialog)).not.toMatch(/今は選べません|現在は選べません/)
   })
 })
+
+const confirmOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').filter((button) => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
+
+it('登録メディアを読めない時も、窓に失敗を出したまま「選ばない」を選べる', async () => {
+  fx.mediaList.mockReset()
+  fx.mediaList.mockResolvedValue({ success: false, error: 'offline' })
+  render(<VideoPane ctx={makeCtx('wb-a', vi.fn())} chrome={chrome} onDirtyChange={vi.fn()} registerSave={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: /動画を差し替える|差し替える/ }))
+  const dialog = await screen.findByRole('dialog', { name: '動画を差し替える' })
+  await waitFor(() => expect(fieldValue(dialog)).toBe('動画を読み込めませんでした'))
+  fireEvent.click(within(dialog).getByRole('button', { name: '動画' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  fireEvent.click(within(picker).getByRole('radio', { name: '選ばない' }))
+  expect(confirmOf(picker).disabled).toBe(false)
+})

@@ -169,3 +169,16 @@ describe('終わったらどうするの読み込みの状態', () => {
     expect(value).toBe('リッチメニューは今は選べません')
   })
 })
+
+const confirmOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').filter((button) => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
+
+it('戻す先を読めない時も、窓に失敗を出したまま「前のメニュー」を選べる', async () => {
+  render(<>{publish('error', [{ id: 'g-old', name: '前のアカウントのメニュー' }], vi.fn())}</>)
+  fireEvent.click(screen.getByRole('button', { name: '終わったらどうする' }))
+  const dialogs = await screen.findAllByRole('dialog')
+  const picker = dialogs[dialogs.length - 1]
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  expect(within(picker).queryByRole('radio', { name: '前のアカウントのメニュー' })).toBeNull()
+  fireEvent.click(within(picker).getByRole('radio', { name: '前のメニュー' }))
+  expect(confirmOf(picker).disabled).toBe(false)
+})

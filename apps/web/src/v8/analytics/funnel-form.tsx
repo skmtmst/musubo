@@ -220,13 +220,15 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
     const list: Array<{ value: string; label: string }> = [
       { value: 'friend_add', label: '友だち追加' },
     ]
-    for (const t of targets.filter((x) => x.kind === 'conversion')) list.push({ value: `conversion:${t.id}`, label: `成果「${t.name}」` })
+    // 読み終えた種類の相手だけを並べる（読み込み中・失敗の種類は、前のアカウントの残りを選ばせない）。
+    const settled = targets.filter((x) => targetsStatus[x.kind] === 'ready' || (x.kind === 'conversion' && x.id === presetConversion?.id))
+    for (const t of settled.filter((x) => x.kind === 'conversion')) list.push({ value: `conversion:${t.id}`, label: `成果「${t.name}」` })
     list.push({ value: 'booking', label: '予約が確定した' }, { value: 'purchase', label: '購入が確定した' }, { value: 'message', label: 'メッセージを受信した' })
-    for (const t of targets.filter((x) => x.kind === 'form')) list.push({ value: `form:${t.id}`, label: `フォーム「${t.name}」` })
-    for (const t of targets.filter((x) => x.kind === 'tag')) list.push({ value: `tag:${t.id}`, label: `タグ「${t.name}」` })
+    for (const t of settled.filter((x) => x.kind === 'form')) list.push({ value: `form:${t.id}`, label: `フォーム「${t.name}」` })
+    for (const t of settled.filter((x) => x.kind === 'tag')) list.push({ value: `tag:${t.id}`, label: `タグ「${t.name}」` })
     list.push({ value: OTHER, label: 'ほかの条件' })
     return list
-  }, [targets])
+  }, [targets, targetsStatus, presetConversion?.id])
 
   const optionsFor = (step: Step) => {
     const choice = choiceOf(step, targets)
@@ -423,6 +425,7 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
                       noun={step.kind === 'conversion' ? '成果地点' : step.kind === 'tag' ? 'タグ' : step.kind === 'form' ? 'フォーム' : undefined}
                       candidatesStatus={step.kind in targetsStatus ? targetsStatus[step.kind as Target['kind']] : undefined}
                       onRetryCandidates={() => setTargetsRetry((n) => n + 1)}
+                      candidatesFixed={optionsFor(step).map((option) => option.value)}
                       onChange={(value) => choose(i, value)}
                       options={optionsFor(step)}
                     /></SaveErrorField>

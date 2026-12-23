@@ -120,3 +120,16 @@ describe('過ぎたら知らせる先の読み込みの状態', () => {
     await waitFor(() => expect(teamValue()).toBe('通知チームは今は選べません'))
   })
 })
+
+const confirmOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').filter((button) => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
+
+it('通知チームを読めない時も、窓に失敗を出したまま「担当者だけに知らせる」を選べる', async () => {
+  fx.listTeams.mockReset()
+  fx.listTeams.mockResolvedValue({ success: false, error: 'offline' })
+  await openDrawer()
+  await waitFor(() => expect(teamValue()).toBe('通知チームを読み込めませんでした'))
+  fireEvent.click(screen.getByRole('button', { name: '過ぎたら知らせる先' }))
+  const picker = await waitFor(() => { const dialogs = screen.getAllByRole('dialog'); const last = dialogs[dialogs.length - 1]; expect(within(last).queryByRole('button', { name: 'もう一度読み込む' })).not.toBeNull(); return last })
+  fireEvent.click(within(picker).getByRole('radio', { name: '担当者だけに知らせる' }))
+  expect(confirmOf(picker).disabled).toBe(false)
+})

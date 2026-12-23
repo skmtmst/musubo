@@ -376,7 +376,7 @@ export default function BlockEditor({
                       <SaveErrorField names={["staffId","block.booking?.staffId","booking?.staffId","staff_id","block.booking?.staff_id","booking?.staff_id"]}><EntitySelect
                         aria-label="担当"
                         noun="担当"
-                        candidatesStatus={bookingMenusStatus === undefined || !block.booking?.menuId ? undefined : refs.bookingMenuStaff?.[block.booking.menuId] !== undefined ? 'ready' : bookingStaffErrors?.[block.booking.menuId] ? 'error' : 'loading'}
+                        candidatesStatus={bookingMenusStatus === undefined || !block.booking?.menuId ? undefined : refs.bookingMenuStaff?.[block.booking.menuId] !== undefined ? 'ready' : bookingStaffErrors?.[block.booking.menuId] ? 'error' : 'loading'} candidatesFixed={['']}
                         onRetryCandidates={block.booking?.menuId && onRetryBookingStaff ? () => onRetryBookingStaff(block.booking!.menuId) : undefined}
                         value={block.booking?.staffId ?? ''}
                         disabled={!block.booking?.menuId}
