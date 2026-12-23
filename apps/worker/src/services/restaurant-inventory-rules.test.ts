@@ -90,6 +90,8 @@ describe('飲食店の枠の自動調整',()=>{
   INSERT INTO staff_shifts(id,staff_id,work_date,start_time,end_time,is_responsible) VALUES('shift','duty-staff','2027-10-10','09:00','22:00',1);`);
   expect((await restaurantResponsibleMembers(fixture.db,'store','2027-10-10')).map(m=>m.id)).toEqual(['duty']);
   expect((await restaurantResponsibleMembers(fixture.db,'store','2027-10-11')).map(m=>m.id)).toEqual(['manager']);
+  const {restaurantResponsibleMembersByDates}=await import('./restaurant-close-recipients.js');const both=await restaurantResponsibleMembersByDates(fixture.db,'store',['2027-10-10','2027-10-11']);
+  expect(both.get('2027-10-10')?.map(m=>m.id)).toEqual(['duty']);expect(both.get('2027-10-11')?.map(m=>m.id)).toEqual(['manager']);
  });
 });
 

@@ -10,6 +10,11 @@ export function restaurantNoticeReadySql(ruleAlias:string){
  AND NOT EXISTS(SELECT 1 FROM account_settings ack WHERE ack.line_account_id=s.line_account_id AND ack.key='restaurant_close_opened:'||t.id AND ack.value=CAST(t.generation AS TEXT) AND t.status='reopen')
  AND (o.lease_until IS NULL OR datetime(o.lease_until)<=datetime('now'))`;
 }
+/** 予約単位の案内と、同じ時間・媒体の満席案内を重複させない。店候補と送信候補で共用する。 */
+export function restaurantDirectNoticeUncoveredSql(windowsAvailable:boolean){
+ return `${windowsAvailable?`NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w WHERE w.store_id=t.store_id AND w.channel=t.channel AND w.reason='full' AND w.status IN('close','done') AND julianday(w.starts_at)<=julianday(t.starts_at) AND julianday(w.ends_at)>julianday(t.starts_at)) AND `:''}
+ NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks ct JOIN rt_inventory_slots ci ON ci.id=ct.slot_id WHERE ct.store_id=t.store_id AND ct.channel=t.channel AND ct.reason='full' AND ct.status IN('close','done') AND julianday(ci.starts_at)<=julianday(t.starts_at) AND julianday(ci.starts_at,'+'||ci.slot_minutes||' minutes')>julianday(t.starts_at))`;
+}
 export function restaurantNoticeOrderSql(scoped:boolean){return scoped?'ORDER BY o.lease_until,o.id':noticeQueueOrderSql('t.store_id','o.lease_until','o.id');}
 /** 送信済みにはしない。担当の変更は理由をログへ残し、既存の借りの期限後にもう一度確認する。 */
 export async function deferRestaurantNotices(db:D1Database,kind:'inventory'|'direct'|'closure',ids:string[]){

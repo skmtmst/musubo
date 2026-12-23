@@ -1,3 +1,4 @@
+import { inventoryReviewStatement } from './restaurant-inventory-review-queue.js';
 import {
   getMusuboTenantBilling,
   getVersionedAccountSetting,
@@ -147,20 +148,21 @@ export async function setSnsGooglePrimary(
   | { status: 'conflict'; current: SetSnsGooglePrimaryResult | null }
 > {
   const connection = await db.prepare(
-    `SELECT c.id
+    `SELECT c.id,c.store_id
        FROM rt_google_connections c
        JOIN rt_stores s ON s.id=c.store_id
        JOIN rt_organizations o ON o.id=s.organization_id
       WHERE c.id=? AND s.line_account_id=? AND o.tenant_id=?
         AND c.status IN ('connected','expired','no_permission')
       LIMIT 1`,
-  ).bind(input.connectionId, input.lineAccountId, input.tenantId).first<{ id: string }>();
+  ).bind(input.connectionId, input.lineAccountId, input.tenantId).first<{ id: string;store_id:string }>();
   if (!connection) return { status: 'not_found' };
   const saved = await saveVersionedAccountSetting(db, {
     accountId: input.lineAccountId,
     key: SNS_GOOGLE_PRIMARY_KEY,
     expectedVersion: input.expectedVersion,
     data: { connectionId: input.connectionId } satisfies PrimarySetting,
+    afterSave:[inventoryReviewStatement(db,connection.store_id,'google_primary_changed')],
   });
   if (saved.status === 'conflict') {
     return {

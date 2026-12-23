@@ -4,6 +4,8 @@ import {dispatchRestaurantInventoryNotices,processRestaurantInventoryRuleQueue} 
 import {dispatchWaitlistInvites} from '../features/booking/booking-waitlist.js';
 import {prepareRestaurantConfirmation,processRestaurantConfirmationDeliveries} from './restaurant-confirmation-delivery.js';
 import {featureJobCanRun} from './feature-enforcement.js';
+import {readFollowupEngineSnapshot} from './restaurant-followup-engine-approval.js';
+import {isRestaurantFollowupSending} from './restaurant-followup-enabled.js';
 import type {Env} from '../worker-env.js';
 const mocks=vi.hoisted(()=>({send:vi.fn(async(_env:unknown,input:{accountId:string})=>input.accountId!=='bad')}));
 vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:mocks.send}));
@@ -44,15 +46,23 @@ it.each(['inventory','direct','closure'] as const)('%s: 未連携の古い100行
  expect(mocks.send.mock.calls.filter(c=>(c[1] as unknown as {to:string}).to===uid(1000))).toHaveLength(1);
 });
 it('キャンセル待ち: フォロー待ち100行があっても別の新しい案内が出る',async()=>{
- t.raw.exec("INSERT INTO scenarios(id,line_account_id,name,trigger_type) VALUES('scenario','a','試験','manual');INSERT INTO rt_store_followup_templates(store_id,scenario_id) VALUES('s','scenario')");
+ t.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('auto','a','案内','active')");
+ t.raw.prepare("INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) VALUES('v','auto',1,'published','restaurant.waitlist.invited',?)").run(JSON.stringify([{id:'message-1',type:'send_message',params:{content:'案内'},onFailure:'stop'}]));
+ t.raw.exec("UPDATE automation_definitions SET current_published_version_id='v' WHERE id='auto'");
+ const snapshot=await readFollowupEngineSnapshot(t.db,{engine:'automation',targetId:'auto',lineAccountId:'a',storeId:'s'});
+ t.raw.prepare("INSERT INTO rt_approval_requests(id,organization_id,store_id,kind,title,status,payload_json) VALUES('approval','org','s','line_message','開始','approved',?)").run(JSON.stringify({operation:'start_restaurant_followup_engines',lineAccountId:'a',targets:[{trigger:'waitlist_invited',engine:'automation',targetId:'auto',versionId:'v',contentHash:snapshot!.contentHash}]}));
+ t.raw.prepare("INSERT INTO rt_store_followup_targets(store_id,trigger,engine,automation_id,enabled,sending_status,approved_version_id,approved_content_hash,approval_id) VALUES('s','waitlist_invited','automation','auto',1,'active','v',?,'approval')").run(snapshot!.contentHash);
+ expect(await isRestaurantFollowupSending(t.db,'s','waitlist_invited')).toBe(true);
  for(let i=0;i<=100;i++){
  const id=i===100?'zz-ready':'old-wait-'+String(i).padStart(3,'0');const user=uid(i);t.raw.prepare("INSERT INTO friends(id,line_account_id,line_user_id,display_name) VALUES(?,'a',?,'試験')").run('friend-'+i,user);
  t.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,line_uid,identity_key,status,invited_at,hold_expires_at,notification_retry_key,created_at) VALUES(?,'s',?,?,1,'試験',?,?,'invited','2030-05-01T00:00:00Z','2030-05-01T01:00:00Z',?,'2029-01-01T00:00:00Z')").run(id,start,end,user,user,'invite-'+i);
- if(i<100){t.raw.prepare("INSERT INTO rt_reservation_events(id,store_id,event_type,reservation_version,occurred_at,request_id,line_account_id,payload_json) VALUES(?,'s','restaurant.waitlist.invited',1,'2030-05-01T00:00:00Z',?,'a',?)").run('event-'+i,'invite-'+i,JSON.stringify({waitlistId:id}));t.raw.prepare("INSERT OR REPLACE INTO rt_reservation_event_receipts(event_id,consumer_key,status) VALUES(?,'followup','succeeded')").run('event-'+i)}
+ if(i<100){t.raw.prepare("INSERT INTO rt_reservation_events(id,store_id,event_type,reservation_version,occurred_at,request_id,line_account_id,payload_json) VALUES(?,'s','restaurant.waitlist.invited',1,'2030-05-01T00:00:00Z',?,'a',?)").run('event-'+i,'invite-'+i,JSON.stringify({waitlistId:id}));t.raw.prepare("INSERT OR REPLACE INTO rt_reservation_event_receipts(event_id,consumer_key,status) VALUES(?,'followup','pending')").run('event-'+i)}
  }
  const {processBookingWaitlists}=await import('./waitlist-tick.js');
  for(const minute of [0,2,4,6]){vi.setSystemTime(new Date(Date.parse('2030-05-01T00:00:00Z')+minute*60000));await Promise.all([processBookingWaitlists(env()),processBookingWaitlists(env())])}
+ expect(mocks.send).toHaveBeenCalledTimes(1);
  expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(100),retryKey:'invite-100'}));
+ expect(t.raw.prepare("SELECT COUNT(*) n FROM rt_seat_waitlist WHERE id LIKE 'old-wait-%' AND notified_at IS NULL AND notification_claim_until IS NULL AND last_processed_at IS NOT NULL").get()).toEqual({n:100});
 });
 it('予約確認: 古い送信不能50行は再試行待ちへ退避し、次の回収で新しい確認が1通届く',async()=>{
  t.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('bad','bad','未設定','','fixture')");store('bad-store','bad');t.raw.exec("UPDATE line_accounts SET liff_id='bad-liff' WHERE id='bad'");
@@ -112,6 +122,26 @@ it('予約ごと: 未連携の100店を外側の候補からも外す',async()=>
  }
  t.raw.exec('DELETE FROM rt_inventory_rule_queue');await processRestaurantInventoryRuleQueue(env());
  expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-zz-ready'}));
+});
+it.each(['window','slot'] as const)('予約ごと: %s の満席作業が優先される100店は店候補から除く',async kind=>{
+ for(let i=0;i<=100;i++){
+  const id=i===100?'zz-ready':'old-'+String(i).padStart(3,'0');
+  t.raw.prepare("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES(?,?,'試験','fixture','fixture')").run(id,id);store(id,id);
+  const m='member-'+id;member(m,uid(i),'store_manager',id);
+  t.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,table_id) VALUES(?,?,'manual','試験',1,?,?,'confirmed',?)").run('r-'+id,id,start,end,'table-'+id);
+  t.raw.prepare("INSERT INTO rt_reservation_close_tasks(id,store_id,reservation_id,channel,starts_at,status) VALUES(?,?,?,'hotpepper',?,'close')").run('task-'+id,id,'r-'+id,start);
+  t.raw.prepare("INSERT INTO rt_reservation_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,1,?,?)").run('box-'+id,'task-'+id,m,'retry-'+id);
+  if(i===100)continue;
+  if(kind==='window')t.raw.prepare("INSERT INTO rt_inventory_window_tasks(id,store_id,window_key,starts_at,ends_at,channel,status,reason,remaining_seats) VALUES(?,?,?,?,?,'hotpepper','done','full',0)").run('window-'+id,id,id,start,end);
+  else {
+   t.raw.prepare("INSERT INTO rt_inventory_slots(id,store_id,starts_at,slot_minutes,total_capacity,line_capacity) VALUES(?,?,?,30,4,4)").run('slot-'+id,id,start);
+   t.raw.prepare("INSERT INTO rt_channel_close_tasks(id,store_id,slot_id,channel,status,reason,remaining_seats) VALUES(?,?,?,'hotpepper','done','full',0)").run('slot-task-'+id,id,'slot-'+id);
+  }
+ }
+ t.raw.exec('DELETE FROM rt_inventory_rule_queue');await processRestaurantInventoryRuleQueue(env());
+ expect(mocks.send).toHaveBeenCalledTimes(1);
+ expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(100),retryKey:'retry-zz-ready'}));
+ expect(t.raw.prepare("SELECT COUNT(*) n FROM rt_reservation_close_outbox WHERE sent_at IS NULL").get()).toEqual({n:100});
 });
 it('フォロー待ちの回収記録は、フォローの送信用の借りや招待内容を変えない',async()=>{
  const {noteManagedWaitlistInspection}=await import('../features/booking/booking-waitlist-queue.js');

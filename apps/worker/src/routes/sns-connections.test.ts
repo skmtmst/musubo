@@ -169,7 +169,10 @@ describe('SNS connection ports', () => {
     expect(await first.json()).toEqual({
       success: true, data: { connectionId: CONNECTION, version: 1 },
     });
+    const queued=fixture.raw.prepare("SELECT cause,generation FROM rt_inventory_rule_queue WHERE store_id='sns-store'").get();
+    expect(queued).toMatchObject({cause:'google_primary_changed'});
     const stale = await save();
+    expect(fixture.raw.prepare("SELECT cause,generation FROM rt_inventory_rule_queue WHERE store_id='sns-store'").get()).toEqual(queued);
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({
       success: false,
