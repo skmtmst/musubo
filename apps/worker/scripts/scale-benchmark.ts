@@ -23,6 +23,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { Miniflare } from 'miniflare';
 import { Hono } from 'hono';
@@ -33,7 +34,7 @@ import { tags } from '../src/routes/tags.js';
 import { broadcasts } from '../src/routes/broadcasts.js';
 import { dashboard } from '../src/routes/dashboard.js';
 import {
-  detectCommitSha,
+  detectGitState,
   evaluateTiming,
   formatSummaryTable,
   parseProbePayload,
@@ -46,13 +47,15 @@ import {
 } from './scale-benchmark-metrics.js';
 
 export {
-  detectCommitSha,
+  detectGitState,
   evaluateTiming,
   formatSummaryTable,
   parseProbePayload,
   recordingDb,
   resolveOutputPath,
 } from './scale-benchmark-metrics.js';
+
+const REPO_ROOT = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 
 type Options = {
   runs: number; thresholdMs: number; seed: number; scale: number;
@@ -268,11 +271,13 @@ async function measure(db: D1Database, app: Hono<Env>, probe: Probe): Promise<Pr
   const runsMs: number[] = [];
   const runStatuses: number[] = [];
   const runRows: Array<number | null> = [];
+  const runCheckMetrics: Array<number | null> = [];
   const runOks: boolean[] = [];
+  const runFilters: boolean[] = [];
   let status = 0;
   // 1回目の前に1度通して、SQL の準備と JIT の差を中央値に混ぜない。
   const warmup = await app.request(probe.path, {}, { DB: db } as unknown as Env['Bindings']);
-  const warmupParsed = parseProbePayload(await warmup.text());
+  const warmupParsed = parseProbePayload(await warmup.text(), probe.key);
   for (let run = 0; run < options.runs; run += 1) {
     const started = performance.now();
     const response = await app.request(probe.path, {}, { DB: db } as unknown as Env['Bindings']);
@@ -280,18 +285,22 @@ async function measure(db: D1Database, app: Hono<Env>, probe: Probe): Promise<Pr
     runsMs.push(Math.ceil((performance.now() - started) * 10) / 10);
     status = response.status;
     runStatuses.push(status);
-    const parsed = parseProbePayload(body);
+    const parsed = parseProbePayload(body, probe.key);
     runRows.push(parsed.rows);
+    runCheckMetrics.push(parsed.checkMetric);
     runOks.push(parsed.ok);
+    runFilters.push(parsed.filterValid);
   }
   const profile: Profile = { statements: [], roundTrips: 0, complete: true };
   const profiled = await app.request(probe.path, {}, { DB: recordingDb(db, profile) } as unknown as Env['Bindings']);
-  const profiledParsed = parseProbePayload(await profiled.text());
+  const profiledParsed = parseProbePayload(await profiled.text(), probe.key);
   const sink = profile.statements;
   const timing = evaluateTiming(runsMs, options.thresholdMs);
   const responseOk = warmupParsed.ok && runOks.every(Boolean) && profiledParsed.ok;
+  const filterValid = warmupParsed.filterValid && runFilters.every(Boolean) && profiledParsed.filterValid;
   const rows = runRows.at(-1) ?? null;
-  const overThreshold = timing.verdict === 'fail' || status >= 500 || !responseOk;
+  const checkMetric = runCheckMetrics.at(-1) ?? null;
+  const overThreshold = timing.verdict === 'fail' || status >= 500 || !responseOk || !filterValid;
   // 索引の候補は全部の口で拾っておく（表に出すのは超えた口だけ。JSON には全部残す）。
   const scans = await scansFor(db, sink.filter(entry => /^\s*(SELECT|WITH)/i.test(entry.sql)));
   const rowsRead = sink.reduce((total, entry) => total + (entry.rowsRead ?? 0), 0);
@@ -309,6 +318,11 @@ async function measure(db: D1Database, app: Hono<Env>, probe: Probe): Promise<Pr
     warmupRows: warmupParsed.rows,
     runRows,
     profileRows: profiledParsed.rows,
+    checkMetric,
+    warmupCheckMetric: warmupParsed.checkMetric,
+    runCheckMetrics,
+    profileCheckMetric: profiledParsed.checkMetric,
+    filterValid,
     responseOk,
     queries: sink.length,
     roundTrips: profile.roundTrips,
@@ -352,7 +366,7 @@ export async function runScaleBenchmark(input: Options): Promise<ScaleBenchmarkR
   COUNTS = countsFor(input.scale);
   // 日付の相対分布も保ち、過去30日の集計が空にならないよう実行ごとに基準日時を作る。
   const now = new Date().toISOString();
-  const commitSha = detectCommitSha(process.env, process.env.INIT_CWD || process.cwd());
+  const { commitSha, gitDirty } = detectGitState(process.env, REPO_ROOT);
   const mf = new Miniflare({
     modules: true,
     script: 'export default { fetch() { return new Response("local scale benchmark"); } };',
@@ -380,6 +394,7 @@ export async function runScaleBenchmark(input: Options): Promise<ScaleBenchmarkR
       thresholdMs: options.thresholdMs,
       slowControl: options.slowControl,
       commitSha,
+      gitDirty,
     });
     if (options.summary) {
       const summaryPath = resolveOutputPath(options.summary);
@@ -392,6 +407,7 @@ export async function runScaleBenchmark(input: Options): Promise<ScaleBenchmarkR
       writeFileSync(jsonPath, `${JSON.stringify({
         runtime: 'local Miniflare D1 (not remote staging)',
         commitSha,
+        gitDirty,
         measuredAt: now,
         seed: options.seed,
         fixtureTime: now,
