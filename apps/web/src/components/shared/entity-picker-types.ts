@@ -199,7 +199,7 @@ export type FieldBase = {
   onOpen?: () => void
   onClose?: () => void
   /** 候補の取得状態。省略時は従来の表示を保つ。 */
-  candidatesStatus?: 'loading' | 'ready' | 'error'
+  candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
   /** 候補を読み込んでいる・失敗したときの窓の中身。 */
   listFooter?: ReactNode
   state?: ReactNode

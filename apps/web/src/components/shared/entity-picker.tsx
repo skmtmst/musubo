@@ -28,6 +28,7 @@ import TagPill from './tag-pill'
 import { TextField } from './text-field'
 import useNarrow from './use-picker-narrow'
 import { formatNumber } from '@/lib/format'
+import ListState from './list-state'
 
 /** フォルダの列の「すべて」「未分類」の値。 */
 export const PICKER_ALL = ''
@@ -396,7 +397,7 @@ export function EntityPickerSummary({ label, noun, icon: Icon, name, color, meta
 }
 
 /** 選んでいるものの名前と補足（欄の1行に出す文）。 */
-export function describePicked(items: EntityPickerItem[], folders: EntityPickerFolder[], value: string | string[] | null | undefined, unit = '件', summarize?: (items: EntityPickerItem[]) => string, noun?: string, candidatesStatus?: 'loading' | 'ready' | 'error') {
+export function describePicked(items: EntityPickerItem[], folders: EntityPickerFolder[], value: string | string[] | null | undefined, unit = '件', summarize?: (items: EntityPickerItem[]) => string, noun?: string, candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden') {
   if (Array.isArray(value)) {
     if (!value.length) return { name: '', meta: '', missing: false }
     const chosen = items.filter((item) => value.includes(item.id))
@@ -405,6 +406,7 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
   if (!value) return { name: '', meta: '', missing: false }
   if (candidatesStatus === 'loading') return { name: '読み込み中…', meta: '', missing: false }
   if (candidatesStatus === 'error') return { name: `${noun ?? '候補'}を読み込めませんでした`, meta: '', missing: false }
+  if (candidatesStatus === 'forbidden') return { name: `この${noun ?? '候補'}を見る権限がありません`, meta: '設定はそのまま残ります。', missing: false }
   const item = items.find((candidate) => candidate.id === value)
   if (!item) {
     if (candidatesStatus === 'ready') return { name: noun ? `${noun}は今は選べません` : '選べなくなっています', meta: '選び直してください。', missing: true }
@@ -417,7 +419,11 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
   const WindowIcon = props.windowIcon ?? props.icon
-  const { label, noun, icon, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const { label, noun, icon, onOpen, state: givenState, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref: givenCreateHref, createLabel, description, id, buttonRef, describedBy } = props
+  // 見る権限がない時は、窓の中も0件ではなく権限なしと出し、作る導線も出さない。
+  const forbidden = props.candidatesStatus === 'forbidden'
+  const state = givenState ?? (forbidden ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : undefined)
+  const createHref = forbidden ? undefined : givenCreateHref
   const [open, setOpen] = useState(props.defaultOpen ??false)
   const accountFolders = useHqAccountFolders(open && props.kind === 'line_account')
   const items = props.kind === 'line_account' ? props.items.map(item => {
@@ -449,6 +455,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
         const folder = item ? folderOf(item, folders) : null
         const missingName = props.candidatesStatus === 'loading' ? '読み込み中…'
           : props.candidatesStatus === 'error' ? `${noun}を読み込めませんでした`
+          : props.candidatesStatus === 'forbidden' ? `この${noun}を見る権限がありません`
           : props.candidatesStatus === 'ready' ? `${noun}は今は選べません` : '現在は選べません'
         const name = item?.name ?? missingName
         return <TagPill key={value} name={name} color={folder ? folderDisplayColor(folder) : null} lockedReason={lockedReason}

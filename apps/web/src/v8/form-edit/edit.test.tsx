@@ -1270,3 +1270,27 @@ it.each([
   expect(formsPublish).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain('保存できません。故障対照の不足理由です。')
 })
+
+describe('見る権限のない友だち情報を保存先にしたフォーム', () => {
+  it('保存先は「見る権限がありません」と出し、消えたとは言わず、保存し直しても元の保存先を送る', async () => {
+    const { api } = await import('@/lib/api')
+    const list = vi.spyOn(api.friendFields, 'list').mockRejectedValue(new ApiError(403, '権限がありません'))
+    const data = structuredClone(formData)
+    const question = data.layout.sections[0].blocks[1]
+    if (question.kind !== 'input') throw new Error('fixture')
+    question.destinations = { friendFieldIds: ['ff-keep'] }
+    formsGet.mockResolvedValue({ success: true, data })
+    try {
+      await render('id=form-1')
+      expect(await screen.findByText(/権限のない候補は表示されません/)).toBeTruthy()
+      if (!screen.queryByText('この友だち情報欄を見る権限がありません')) fireEvent.click(screen.getAllByText('今日のご来店の目的は？')[0])
+      expect(await screen.findByText('この友だち情報欄を見る権限がありません')).toBeTruthy()
+      expect(document.body.textContent).not.toContain('消えた項目')
+      fireEvent.change(screen.getByLabelText('フォーム名'), { target: { value: '秋のアンケート' } })
+      fireEvent.click(getPageAction({ name: '下書きを保存' }))
+      await waitFor(() => expect(formsUpdate).toHaveBeenCalled())
+      const sent = JSON.stringify(formsUpdate.mock.calls.at(-1)?.[2])
+      expect(sent).toContain('ff-keep')
+    } finally { list.mockRestore() }
+  })
+})
