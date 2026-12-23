@@ -1,0 +1,14 @@
+import {StampError} from './visit-stamp-rules.js';
+import {latestStampCard} from './visit-stamp-definition-read.js';
+import {peekStampIssueContext} from './visit-stamp-issues.js';
+export const STAMP_MILESTONE_CONTRACT='milestone-v1';
+export function requireStampPublication(enabled:unknown,contract:unknown){
+ if(enabled!=='true')throw new StampError('新しいスタンプカードの公開準備ができていません',409);
+ if(contract!==STAMP_MILESTONE_CONTRACT)throw new StampError('画面を更新して、新しいスタンプカードの設定を読み直してください',409);
+}
+/** 旧カードを持つ人には旧契約を保ち、新規の案A受取は書き込む前に再読込を求める。 */
+export async function requireStampClient(db:D1Database,cardId:string,friendId:string,accountId:string,contract:unknown){
+ if(contract===STAMP_MILESTONE_CONTRACT)return;
+ const existing=await peekStampIssueContext(db,cardId,friendId,accountId),rule=existing?.card.reward_rule??(await latestStampCard(db,cardId)).reward_rule;
+ if(rule==='milestone')throw new StampError('画面を更新して、スタンプカードを読み直してください',409);
+}

@@ -80,3 +80,9 @@ describe('取得の待ち時間と実WorkerのCORS', () => {
     expect(db.prepare).not.toHaveBeenCalled();
   });
 });
+
+it('来店カードの新契約ヘッダーを既存の許可元からだけ事前確認できる',async()=>{
+ const result=await app.request('https://api.fixture.test/api/visit-stamps/cards',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-visit-stamp-contract'}},env);
+ expect(result.status).toBe(204);expect(result.headers.get('Access-Control-Allow-Headers')?.toLowerCase().split(',')).toContain('x-visit-stamp-contract');
+ const denied=await request('/api/visit-stamps/cards','https://untrusted.fixture.test','OPTIONS');expect(denied.headers.get('Access-Control-Allow-Origin')).toBeNull();
+});

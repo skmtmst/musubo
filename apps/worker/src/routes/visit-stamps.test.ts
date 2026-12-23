@@ -2,7 +2,7 @@ import {featureEnforcementMiddleware} from '../middleware/feature-enforcement.js
 import {Hono} from 'hono';import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type { Env } from '../worker-env.js';import {saveStampCard,grantStamps,requestPaperStamps} from '../services/visit-stamps.js';
 const tenant='00000000-0000-4000-8000-000000000001';let f:SqliteD1;let card:string;let app:Hono<Env>;let readonly=false;
-beforeEach(async()=>{f=createTestD1();for(const a of ['shop','other'])f.raw.prepare('INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id,login_channel_id) VALUES(?,?,?,\'unused\',\'token\',?,?)').run(a,a,a,tenant,'login-'+a);
+beforeEach(async()=>{f=createTestD1({now:()=>new Date()});for(const a of ['shop','other'])f.raw.prepare('INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id,login_channel_id) VALUES(?,?,?,\'unused\',\'token\',?,?)').run(a,a,a,tenant,'login-'+a);
  f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('friend','U-mine','shop'),('other-friend','U-other','other');");f.raw.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('staff','店員','admin','unused',?)").run(tenant);
  card=(await saveStampCard(f.db,tenant,{name:'カード',accountIds:['shop'],active:true,expectedVersion:0,settings:{mode:'amount',amountUnit:1000,maxPerVisit:5,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'reward',name:'特典',stamps:1}]}})).id;
  readonly=false;app=new Hono<Env>();app.use('/api/visit-stamps/*',async(c,next)=>{c.set('staff',{id:'staff',name:'店員',role:'admin',readOnly:readonly,tenantId:tenant});await next();});app.use('/api/visit-stamps/*',featureEnforcementMiddleware);app.route('/',visitStamps);
@@ -103,4 +103,52 @@ it('LIFFはゴール特典の使用前には次のカードを受け取れず、
  await setStampPin(f.db,'shop','staff','1234');const used=await call(`/api/liff/visit-stamps/redemptions/${id}/use?accountId=shop`,'POST',{pin:'1234'});
  expect((await used.json() as any).data.nextCardId).toBe(next.id);
  for(let i=0;i<2;i++){const cards=(await (await list()).json() as any).data;expect(cards.find((x:any)=>x.card.id===next.id).wallet.balance).toBe(2);}
+});
+async function saveA(){const row=f.raw.prepare('SELECT settings_json,version FROM visit_stamp_cards WHERE id=?').get(card) as {settings_json:string;version:number};return saveStampCard(f.db,tenant,{name:'新カード',accountIds:['shop'],active:true,expectedVersion:row.version,settings:{...JSON.parse(row.settings_json),slotCount:20,receiptBonus:4},rewardRule:'milestone'},card);}
+function contractCall(path:string,method='GET',body?:unknown,enabled?:string,contract='milestone-v1'){return app.request(`https://localhost${path}`,{method,headers:{Authorization:'Bearer valid','Content-Type':'application/json',...(contract?{'X-Visit-Stamp-Contract':contract}:{})},...(body?{body:JSON.stringify(body)}:{})},{DB:f.db,VISIT_STAMP_MILESTONE_ENABLED:enabled} as Env['Bindings']);}
+it('案A保存は公開許可と新契約の両方が必要で、旧クライアントにカードを発行しない',async()=>{
+ const b={name:'案A',accountIds:['shop'],active:true,expectedVersion:0,settings:{mode:'visit',amountUnit:1000,maxPerVisit:1,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',slotCount:20,multipliers:[],rankMultipliers:[],rewards:[{id:'r',name:'特典',stamps:5}]},rewardRule:'milestone'};
+ expect((await contractCall('/api/visit-stamps/cards','POST',b)).status).toBe(409);
+ expect((await contractCall('/api/visit-stamps/cards','POST',b,'true','')).status).toBe(409);
+ expect((await contractCall('/api/visit-stamps/cards','POST',b,'true')).status).toBe(201);
+ await saveA();const n=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get();
+ expect((await call(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).status).toBe(409);expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get()).toEqual(n);
+ const r=await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`);expect(r.status).toBe(200);expect((await r.json() as any).data.wallet.progress).toBe(4);
+});
+it('旧カードの利用者には発行時の設定と従来の残高を返し、一覧で版を重複させない',async()=>{
+ await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,reason:'旧',actorId:'staff',requestId:'old',kind:'manual'});await saveA();
+ const r=await call(`/api/liff/visit-stamps/cards/${card}?accountId=shop`);expect(r.status).toBe(200);const data=(await r.json() as any).data;expect(data.wallet.rewardRule).toBe('balance');expect(data.wallet.balance).toBe(2);expect(data.card.settings.receiptBonus).not.toBe(4);
+ const list=(await (await call('/api/liff/visit-stamps/cards?accountId=shop')).json() as any).data;expect(list).toHaveLength(1);expect(list[0].wallet.rewardRule).toBe('balance');
+});
+it('案Aの発行IDを指定して特典を使い、更新済みのカードを返す。別人の履歴や操作は読めない',async()=>{
+ const {setStampPin}=await import('../services/visit-stamps.js');await setStampPin(f.db,'shop','staff','1234');await saveA();
+ const detail=(await (await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).json() as any).data;
+ const r=await contractCall(`/api/liff/visit-stamps/cards/${card}/rewards?accountId=shop`,'POST',{rewardId:'reward',requestId:'new-offer',issuedCardId:detail.wallet.issuedCardId});expect(r.status).toBe(201);
+ const id=(await r.json() as any).data.id;const use=await contractCall(`/api/liff/visit-stamps/redemptions/${id}/use?accountId=shop`,'POST',{pin:'1234'});expect(use.status).toBe(200);expect((await use.json() as any).data.wallet.progress).toBe(4);
+ expect((await contractCall(`/api/liff/visit-stamps/cards/${card}/issues?accountId=shop`)).status).toBe(200);
+ expect((await contractCall(`/api/visit-stamps/cards/${card}/issues?accountId=other&friendId=other-friend`)).status).toBe(403);
+ const operation=f.raw.prepare('SELECT id FROM visit_stamp_award_operations LIMIT 1').get() as {id:string};
+ expect((await contractCall(`/api/liff/visit-stamps/cards/${card}/operations/${operation.id}?accountId=shop`)).status).toBe(200);
+});
+
+it('旧訂正分の期限切れは、店へ日本語と機械判定できる分類を返す',async()=>{
+ const {setStampPin,offerStampReward,useStampReward,reverseStampEntry}=await import('../services/visit-stamps.js');await setStampPin(f.db,'shop','staff','1234');await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,reason:'旧来店',actorId:'staff',requestId:'old',kind:'manual'});await saveA();
+ const offered=await offerStampReward(f.db,card,'friend','shop','reward','old-use');await useStampReward(f.db,offered.id,'friend','shop','staff','1234');await import('../services/visit-stamps.js').then(x=>x.stampWallet(f.db,card,'friend','shop'));
+ const used=f.raw.prepare('SELECT id FROM visit_stamp_entries WHERE idempotency_key=?').get('redeem:'+offered.id) as {id:string};await reverseStampEntry(f.db,used.id,tenant,'staff','旧特典の取消');const refundEntryId=(f.raw.prepare('SELECT id FROM visit_stamp_entries WHERE original_id=?').get(used.id) as {id:string}).id;
+ f.raw.prepare("UPDATE visit_stamp_wallets SET expires_at='2000-01-01T00:00:00Z' WHERE card_id=?").run(card);
+ const response=await contractCall(`/api/visit-stamps/cards/${card}/legacy-corrections`,'POST',{accountId:'shop',friendId:'friend',refundEntryId,count:1,reason:'返却分を移行'});expect(response.status).toBe(409);expect(await response.json()).toMatchObject({success:false,code:'legacy_correction_expired',error:'期限が切れているため移せません'});
+});
+
+it('店の操作応答は、期限切れで使えない復元余りの理由と量を分類して返す',async()=>{
+ vi.useFakeTimers({toFake:['Date']});try{
+ vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
+ const {stampWallet,reverseStampEntry}=await import('../services/visit-stamps.js');const {restoreMilestoneEntry}=await import('../services/visit-stamp-corrections.js');
+ const a=await saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop'],expectedVersion:1,rewardRule:'milestone',settings:{mode:'visit',amountUnit:1000,maxPerVisit:10000,firstVisitBonus:0,expiryBasis:'first_visit',expiryMonths:1,timezone:'Asia/Tokyo',slotCount:20,multipliers:[],rankMultipliers:[],rewards:[{id:'goal',name:'20個',stamps:20}]}},card);
+ const grant=(key:string,count:number)=>grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count,reason:'来店',kind:'manual',actorId:'staff',requestId:key});
+ await grant('old15',15);const original=f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE idempotency_key='old15'").get() as {id:string};await reverseStampEntry(f.db,original.id,tenant,'staff','取消');
+ vi.setSystemTime(new Date('2027-01-15T00:00:00Z'));await grant('fill20',20);vi.setSystemTime(new Date('2027-01-16T00:00:00Z'));await grant('current',1);vi.setSystemTime(new Date('2027-02-10T00:00:00Z'));
+ const inverse=f.raw.prepare('SELECT id FROM visit_stamp_entries WHERE original_id=?').get(original.id) as {id:string};const restored=await restoreMilestoneEntry(f.db,inverse.id);
+ const response=await call(`/api/visit-stamps/cards/${card}/operations/${restored!.id}?accountId=shop&friendId=friend`);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({success:true,data:{status:'completed',unavailable:[{code:'source_card_expired',quantity:15}]}});
+ expect((await stampWallet(f.db,card,'friend','shop')).balance).toBe(1);
+ }finally{vi.useRealTimers();}
 });

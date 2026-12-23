@@ -1,0 +1,10 @@
+import type {StampMember} from './visit-stamp-members.js';
+export interface StampAwardInput {cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string}
+export interface StampWriteGuard {sql:string;args:unknown[];acceptedStatements?:(entryId:string)=>D1PreparedStatement[]}
+export interface StampRestorePart {issueId:string|null;legacyMemberId?:string;legacyCardId?:string;extraOperationId?:string;at?:string;delta:number;originalId:string;preferredDone:boolean}
+export interface StampWorkUnit {remaining:number;kind:'award'|'receipt'|'restore'|'legacy_transfer';operationId?:string;entryId?:string|null;originalId?:string;preferredIssueId?:string|null;legacyMemberId?:string;legacyCardId?:string;extraOperationId?:string;at?:string;preferredDone?:boolean}
+export interface AwardPlan {memberId:string;cards:Record<string,string>;at:string;accountId:string;receipt:boolean;legacyTransfer:boolean;part:number;receiptMemberId?:string;units?:StampWorkUnit[];cursor?:number;restoreParts?:StampRestorePart[];restoreIndex?:number;restoreFamilyRootId?:string;reverseFamilyRootId?:string;restoreSourceOperationId?:string;restoreAfterPart?:number;reverseSourceOperationId?:string;reverseAfterPart?:number;reverseActorId?:string;reverseReason?:string;reverseOriginalEntryId?:string;restoreAt?:string;unavailable?:Partial<Record<'source_card_expired'|'source_card_revoked',number>>}
+export interface AwardOperation {id:string;program_id:string;holder_key:string;operation_key:string;payload_hash:string;payload_json:string;source_entry_id:string|null;status:'pending'|'completed'|'cancelled';total_delta:number;applied_delta:number;allocation_plan_json:string|null;legacy_transfer_operation_id?:string|null;parent_operation_id?:string|null}
+export type LegacyStampSource=Pick<StampMember,'id'|'series_id'|'legacy_closed_at'|'legacy_transfer_balance'>;
+
+export interface StampLegacyExtra {refundEntryId:string;rootId:string;sourceMemberId:string;legacyCardId:string}

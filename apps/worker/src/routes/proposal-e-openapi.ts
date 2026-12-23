@@ -5,13 +5,13 @@ const input=(required:string[],properties:Record<string,Schema>):Schema=>({type:
 function op(summary:string,properties:Record<string,Schema>={},required:string[]=[],params:string[]=[],liff=false,data:Schema={type:'object'}) {
  return {summary,tags:[liff?'Visit stamps LIFF':summary.includes('統括')?'HQ Broadcasts':'Visit stamps'],
    ...(liff?{security:[],description:'管理APIキーは不要。Authorization: Bearer にLINE Login IDトークンを渡し、指定店舗のチャンネルで本人確認する。'}:{}),
-   parameters:[...params.map(name=>({name,in:'path',required:true,schema:string})),...(liff?[{name:'accountId',in:'query',required:true,schema:string},{name:'Authorization',in:'header',required:true,schema:string}]:[])],
+   parameters:[{name:'X-Visit-Stamp-Contract',in:'header',required:false,schema:{type:'string',const:'milestone-v1'},description:'案Aの読み書きは必須。新規保存には公開許可も必要'},...params.map(name=>({name,in:'path',required:true,schema:string})),...(liff?[{name:'accountId',in:'query',required:true,schema:string},{name:'Authorization',in:'header',required:true,schema:string}]:[])],
    ...(Object.keys(properties).length?{requestBody:{required:true,content:{'application/json':{schema:input(required,properties)}}}}:{}),
    responses:{'200':{description:'処理結果。残高・記録・対象店などをdataに返す',content:{'application/json':{schema:{type:'object',required:['success','data'],properties:{success:{type:'boolean',const:true},data}}}}},'201':{description:'登録した識別番号をdataに返す'},'400':{description:'入力不正'},'401':{description:'本人確認が必要'},'403':{description:'所属・権限が不足'},'404':{description:'見つからない'},'409':{description:'版・残高・使用状態の競合'},'429':{description:'PINのロック'}}};
 }
 const multiplier={type:'object',properties:{name:{type:'string',maxLength:100},active:bool,multiplier:{type:'number',minimum:1,maximum:100},from:string,to:string,weekdays:{type:'array',items:{type:'integer',minimum:0,maximum:6}},startMinute:{type:'integer',minimum:0,maximum:1439},endMinute:{type:'integer',minimum:1,maximum:1440}}};
 const stampSettings={type:'object',properties:{mode:{type:'string',enum:['visit','amount']},amountUnit:{type:'integer',minimum:1},maxPerVisit:{type:'integer',minimum:1,maximum:10000},maxStackedStamps:{type:'integer',minimum:1,maximum:10000},slotCount:{type:'integer',minimum:1,maximum:10000},firstVisitBonus:{type:'integer',minimum:0},expiryMonths:{type:['integer','null']},timezone:string,stackingOrder:{type:'string',enum:['bonus_then_multipliers','multipliers_then_bonus'],default:'bonus_then_multipliers'},multipliers:{type:'array',items:multiplier},rankMultipliers:{type:'array',items:{...multiplier,properties:{...multiplier.properties,tagName:string}}},rewards:{type:'array',items:{type:'object',properties:{id:string,name:string,stamps:{type:'integer',minimum:1}}}}},description:'既存カードは従来の計算。maxStackedStamps設定時はmaxPerVisitを倍率前に適用し、重ねた後はmaxStackedStampsで制限。停止した倍率は使わない'};
-const card={name:string,accountIds:{type:'array',items:string},settings:stampSettings,expectedVersion:number,active:bool};
+const card={rewardRule:{type:'string',enum:['balance','milestone']},name:string,accountIds:{type:'array',items:string},settings:stampSettings,expectedVersion:number,active:bool};
 const paperRequest={type:'object',properties:{id:string,cardId:string,photoUrl:string,stamps:number,status:{type:'string',enum:['pending','approved','rejected']},reason:{type:['string','null']},createdAt:string,reviewedAt:{type:['string','null']}}};
 const used={type:'object',required:['id','status','staffId','staffName'],properties:{id:string,status:{type:'string',const:'used'},staffId:string,staffName:string}};
 const entry={type:'object',properties:{id:string,cardId:string,friendId:string,accountId:string,kind:{type:'string',enum:['visit','manual','paper','redeem','reverse','expire','restore']},delta:number,actorId:{type:['string','null']},reason:string,createdAt:string,originalId:{type:['string','null']}}};
@@ -19,16 +19,25 @@ const entryPage={type:'object',properties:{items:{type:'array',items:entry},tota
 const photoResponse={description:'本人・担当店舗限定の写真',content:{'image/png':{schema:{type:'string',format:'binary'}},'image/jpeg':{schema:{type:'string',format:'binary'}},'image/webp':{schema:{type:'string',format:'binary'}}}};
 
 export const stampPaths={
+ '/api/visit-stamps/cards/{id}/legacy-corrections/use':{post:op('店員がPINで旧訂正分の特典を使う。引継分は二度消費しない',{accountId:string,friendId:string,rewardId:string,requestId:string,reason:string,pin:string},['accountId','friendId','rewardId','requestId','reason','pin'],['id'])},
+ '/api/visit-stamps/cards/{id}/legacy-corrections':{post:op('旧特典の使用取消で返った個数を1回だけ今のカードへ移す。管理者のみ',{accountId:string,friendId:string,refundEntryId:string,count:number,reason:string},['accountId','friendId','refundEntryId','count','reason'],['id'])},
+ '/api/liff/visit-stamps/cards/{id}/issues':{get:op('本人の現在・前の発行カードを20件ずつ読む',{},[],['id'],true)},
+ '/api/visit-stamps/cards/{id}/issues':{get:op('指定本人の発行カードを20件ずつ読む。accountId・friendId必須、cursorで続き',{},[],['id'])},
+ '/api/liff/visit-stamps/cards/{id}/operations/{operationId}':{get:op('本人の押印の進捗。operationIdは操作ID又は元のrequestId',{},[],['id','operationId'],true)},
+ '/api/liff/visit-stamps/cards/{id}/operations/{operationId}/resume':{post:op('本人の受理済み押印を続行する。新たな獲得は作らない',{},[],['id','operationId'],true)},
+ '/api/visit-stamps/cards/{id}/operations/{operationId}':{get:op('指定本人の押印進捗。accountId・friendId必須',{},[],['id','operationId'])},
+ '/api/visit-stamps/cards/{id}/operations/{operationId}/resume':{post:op('受理済み押印を続行する',{accountId:string,friendId:string},['accountId','friendId'],['id','operationId'])},
+ '/api/visit-stamps/cards/{id}/entries/{entryId}/allocations':{get:op('元の獲得の発行カード別配分を100件ずつ読む。accountId・friendId必須、cursorは任意。itemsとnextCursorを返す',{},[],['id','entryId'])},
  '/api/visit-stamps/cards/{id}/storefront-qr':{get:{...op('店頭の印刷用QRを読む',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string}]},post:op('管理者が店頭QRを発行・交換。交換で古い紙のQRを失効',{accountId:string,requestId:string,expectedQrId:{type:['string','null']}},['accountId','requestId'],['id'])},
  '/api/visit-stamps/cards/{id}/staff-qr':{post:op('担当者の30秒・1人用QRを発行。再送は同じ世代',{accountId:string,requestId:string,sessionId:string,previousQrId:{type:['string','null']},continueAfterUse:bool,count:number,amount:number},['accountId','requestId','sessionId'],['id'])},
  '/api/visit-stamps/staff-qr/{id}':{get:{...op('自分が発行した店員QRの使用結果',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string}]},delete:{...op('自分が発行した未使用QRを失効',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string}]}},
  '/api/liff/visit-stamps/qr/redeem':{post:op('LINE本人確認後にQRを読む。予約がある人は本人の来店済み予約を指定。台帳と二重に押さない',{token:string,requestId:string,visitId:string},['token','requestId'],[],true,{type:'object',properties:{status:{type:'string',enum:['success','limited','invalid','friend_required','visit_required']},alreadyCounted:bool,awarded:number,entryId:string,retryAt:string,visits:{type:'array',items:{type:'object',properties:{id:string,storeName:string,startsAt:string,arrived:bool}}}}})},
 
- '/api/visit-stamps/cards':{get:op('可視店舗の来店スタンプカード'),post:op('来店スタンプカードを作る',card,Object.keys(card))},
- '/api/visit-stamps/cards/{id}':{put:op('来店スタンプカードの設定と押せる店を保存',card,Object.keys(card),['id'])},
+ '/api/visit-stamps/cards':{get:op('可視店舗の来店スタンプカード'),post:op('来店スタンプカードを作る',card,Object.keys(card).filter(key=>key!=='rewardRule'))},
+ '/api/visit-stamps/cards/{id}':{put:op('来店スタンプカードの設定と押せる店を保存',card,Object.keys(card).filter(key=>key!=='rewardRule'),['id'])},
  '/api/visit-stamps/cards/{id}/wallet':{get:{...op('スタンプ残高・有効期限・記録を読む',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string},{name:'friendId',in:'query',required:true,schema:string}]}},
  '/api/visit-stamps/cards/{id}/current':{get:{...op('店で手入力の「今のカード」。種類のカードは友だちが今使っている種類と残り。財布は作らない',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string},{name:'friendId',in:'query',required:true,schema:string}]}},
- '/api/visit-stamps/cards/{id}/wallets/{friendId}/revoke':{post:op('店がお客さまのカードを失効させる。残りを0にし、使っていない特典を取り消す。同じ依頼は1回だけ。owner/adminのみ',{accountId:string,requestId:string},['accountId','requestId'],['id','friendId'])},
+ '/api/visit-stamps/cards/{id}/wallets/{friendId}/revoke':{post:op('店がお客さまのカードを失効させる。残りを0にし、使っていない特典を取り消す。同じ依頼は1回だけ。owner/adminのみ',{accountId:string,requestId:string,issuedCardId:string},['accountId','requestId'],['id','friendId'])},
  '/api/visit-stamps/cards/{id}/grants':{post:op('理由付き手動押印・紙カードの手入力',{accountId:string,friendId:string,count:{type:'integer',minimum:1,maximum:10000},reason:string,requestId:string,source:{type:'string',enum:['manual','paper']}},['accountId','friendId','count','reason','requestId'],['id'])},
  '/api/visit-stamps/entries':{get:{...op('店全体の押印・使用・取消の記録を期間・友だち・種類で絞り、ページ送り',{},[],[],false,entryPage),parameters:['accountId','from','to','friendId','kind','page','pageSize'].map(name=>({name,in:'query',required:name==='accountId',schema:['page','pageSize'].includes(name)?{type:'integer',minimum:1,maximum:name==='pageSize'?200:undefined}:string}))}},
  '/api/visit-stamps/paper-photos/{id}':{get:{...op('管理者が担当店舗の紙カード写真を読む（非公開）',{},[],['id']),responses:{'200':photoResponse,'401':{description:'管理認証が必要'},'403':{description:'店舗の権限が不足'},'404':{description:'写真がありません'}}}},
@@ -42,7 +51,7 @@ export const stampPaths={
  '/api/visit-stamps/visits/{kind}/{id}/checkout':{post:op('来店済みの会計から自動押印。同じ来店は二重に押さない',{amount:{type:'integer',minimum:0,maximum:100000000}},['amount'],['kind','id'])},
  '/api/liff/visit-stamps/cards':{get:op('本人のカードと残高',{},[],[],true)},
  '/api/liff/visit-stamps/cards/{id}':{get:op('本人のカード・特典・残高・履歴',{},[],['id'],true)},
- '/api/liff/visit-stamps/cards/{id}/rewards':{post:op('特典を選んで店員に見せる。ここでは使用済みにしない',{rewardId:string,requestId:string},['rewardId','requestId'],['id'],true)},
+ '/api/liff/visit-stamps/cards/{id}/rewards':{post:op('特典を選んで店員に見せる。ここでは使用済みにしない',{rewardId:string,requestId:string,issuedCardId:string},['rewardId','requestId'],['id'],true)},
  '/api/liff/visit-stamps/redemptions/{id}/use':{post:op('PINだけで自店の有効な店員を特定し一度だけ特典を使う。staffIdとstaffNameを返す。5回失敗で15分ロック',{pin:{type:'string',pattern:'^\\d{4}$',writeOnly:true}},['pin'],['id'],true,used)},
  '/api/liff/visit-stamps/cards/{id}/paper-requests':{get:op('本人が申請した確認待ち・承認・却下と理由を返す',{},[],['id'],true,{type:'array',items:paperRequest}),post:op('紙のカードは店で手入力だけになったため受け付けない（409）',{photoUrl:{type:'string',format:'uri',pattern:'^https://'},stamps:{type:'integer',minimum:1,maximum:10000}},['photoUrl','stamps'],['id'],true)},
 };

@@ -1,3 +1,4 @@
+import {stampCustomerDeletion} from './visit-stamp-customer-deletion.js';
 import { restaurantPaymentDeletionBlocked, restaurantPaymentDeletionFence } from './restaurant-payment-redaction.js';
 import { auditEventStatement, RETENTION_R2_KEY_COLUMNS, type FriendIdentityColumn } from '@line-crm/db';
 import relations from './customer-data-relations.json';
@@ -64,6 +65,8 @@ const responseConditions: Record<string, string> = {
 function conditionsFor(target: DeletionTarget, identityColumn: FriendIdentityColumn): Record<string, string> {
   if (target.kind === 'form_response') return responseConditions;
   const result = Object.fromEntries(Object.keys(graph).map(table => [table, friendDeletionCondition(table)]));
+  // 本人の別名は消し、押印・使用の監査は保持する。他店に残る同じ会員の別名は巻き込まない。
+  result.visit_stamp_holder_aliases = `tenant_id=(SELECT tenant_id FROM line_accounts WHERE id=?3) AND alias_kind='friend' AND alias_id=?1`;
   result.event_booking_transition_runs = `line_account_id IS ?3 AND (json_extract(input_snapshot,'$.friendId')=?1 OR json_extract(input_snapshot,'$.recipient')=?2)`;
   result.style_analytics_results = `line_account_id IS ?3 AND EXISTS(SELECT 1 FROM json_each(style_analytics_results.selection_json,'$.ids') p WHERE json_extract(p.value,'$.friendId')=?1)`;
   result.media_file_scans = 'id IN (SELECT scan_id FROM form_submission_files WHERE friend_id = ?1)';
@@ -208,6 +211,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     // 予約の所属が削除対象と違えば、会計の参照を安全に消し分けられない。
     if(target.kind==='friend_data' && (snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>!target.accountId || row.line_account_id!==target.accountId))
       throw new DeletionFailure(409,'deletion_account_scope_conflict');
+    const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!,()=>{throw new DeletionFailure(409,'deletion_stamp_wallet_merge_required');}):null;
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];
     if (keys.length && !env.IMAGES) throw new DeletionFailure(503, 'deletion_retry_required');
     // R2 の削除は冪等なので、全削除が成功するまで DB のキーを残して再試行可能にする。
@@ -269,6 +273,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         ON actual.rowid = json_extract(expected.value,'$.rowid') WHERE ${columns.map(col => `actual.${q(col)} IS NOT json_extract(expected.value,'$.values.${col}')`).join(' OR ')})`,
         [JSON.stringify(snapshot.rows.map(row => ({ rowid: row._delete_rowid, values: Object.fromEntries(columns.map(col => [col, row[col] ?? null])) })))]));
     }
+    if(stampDeletion)statements.push(...stampDeletion.statements);
     const byTable = new Map(snapshots.map(snapshot => [snapshot.table, snapshot]));
     if (target.kind === 'friend_data') {
       const reservations = JSON.stringify(byTable.get('rt_reservations')!.rows.map(row => row._delete_rowid));
@@ -311,7 +316,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     for (const table of childFirst(Object.keys(conditions))) {
       if (target.kind === 'friend_data' && ['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist'].includes(table)) continue;
       const snapshot = byTable.get(table)!;
-      if (snapshot.rows.length) statements.push(db.prepare(`DELETE FROM ${q(table)} WHERE rowid IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(snapshot.rows.map(row => row._delete_rowid))));
+      if (snapshot.rows.length) statements.push(db.prepare(`DELETE FROM ${q(table)} WHERE rowid IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(snapshot.rows.filter(row=>table!=='visit_stamp_wallets'||!stampDeletion?.preservedWalletRows.has(row._delete_rowid)).map(row => row._delete_rowid))));
     }
     const formIds = [...new Set(byTable.get('form_submissions')!.rows.map(row => row.form_id as string))];
     for (const formId of formIds) statements.push(db.prepare(`UPDATE forms SET submit_count = (SELECT COUNT(*) FROM form_submissions WHERE form_id = ? AND is_test = 0) WHERE id = ?`).bind(formId, formId));
