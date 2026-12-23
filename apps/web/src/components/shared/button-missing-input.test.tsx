@@ -188,3 +188,31 @@ it('Dialog の confirmMissingInput と DialogActions の両方で、中央のボ
   expect(uploadBtn.parentElement?.contains(actionsAlert)).toBe(false)
   expect(uploadBtn.getAttribute('aria-describedby')).toBe(actionsAlert.id)
 })
+
+/* 押すボタンが保存でない窓は、頭の言葉（prefix）を渡す。未指定は「保存できません。」のまま。読み上げは同じ1行を指す。 */
+it('missingInput の prefix を渡したボタンは、その頭の言葉で1行を出し、渡さないボタンは「保存できません。」のまま', () => {
+  const view = render(<Button variant="primary" missingInput={{ reason: '失効させるカードを選んでください。', prefix: '失効できません。', onPress: vi.fn() }}>失効させる</Button>)
+  const button = screen.getByRole('button', { name: '失効させる' })
+  fireEvent.click(button)
+  const line = screen.getByRole('alert')
+  expect(line.textContent).toBe('失効できません。失効させるカードを選んでください。')
+  expect(button.getAttribute('aria-describedby')).toBe(line.id)
+  view.unmount()
+  render(<Button variant="primary" missingInput={{ reason: 'お名前を入れてください。', onPress: vi.fn() }}>保存</Button>)
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。お名前を入れてください。')
+})
+
+it('Dialog の confirmMissingInput の prefix はフッター全幅の1行と読み上げに渡り、渡さない窓は「保存できません。」のまま', () => {
+  const view = render(<Dialog open modal={false} title="旧特典を決める" onCancel={vi.fn()} onConfirm={vi.fn()} confirmLabel="決める" confirmMissingInput={{ reason: '旧特典を選んでください。', prefix: '決められません。', onPress: vi.fn() }} />)
+  const submit = screen.getByRole('button', { name: '決める' })
+  fireEvent.click(submit)
+  const line = screen.getByRole('alert')
+  expect(line.textContent).toBe('決められません。旧特典を選んでください。')
+  expect(line.parentElement?.hasAttribute('data-dialog-actions')).toBe(true)
+  expect(submit.getAttribute('aria-describedby')).toBe(line.id)
+  view.unmount()
+  render(<Dialog open modal={false} title="予約を入れる" onCancel={vi.fn()} onConfirm={vi.fn()} confirmLabel="予約を入れる" confirmMissingInput={{ reason: 'お名前を入れてください。', onPress: vi.fn() }} />)
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。お名前を入れてください。')
+})

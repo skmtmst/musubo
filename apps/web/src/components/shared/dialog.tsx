@@ -118,7 +118,7 @@ export type DialogProps = {
    * 押せる保存。渡した窓だけ、入力不足でも実行ボタンを押せる形にし、押すと実行せずに
    * `onPress`（足りない欄を赤くして最初の欄へ移す）を呼んで「保存できません。〜」を出す（共通 Button の missingInput）。
    */
-  confirmMissingInput?: { reason?: string | null; onPress: () => void }
+  confirmMissingInput?: { reason?: string | null; prefix?: string; onPress: () => void }
   actionWidthReserve?: 'states' | 'idle'
   guideSlot?: string
   /** 広い画面用の案内を本文に置く場合、フッター側は狭い画面だけで使う。 */
