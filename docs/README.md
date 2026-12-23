@@ -2210,6 +2210,8 @@
 
 - [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/0000-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
 
+- [友だち追加URLで選べなくなったクーポンの名前と理由を出す反映履歴](release-log/unreleased/0000-kenta-inflow-coupon-pick.md) — 反映履歴、確認 2026-12-23。
+
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
 
 - [かんたんに送る・友だち追加URL・リッチメニューの画像の使いやすさの反映履歴](release-log/unreleased/673-kenta-usability-b.md) — 反映履歴、確認 2026-12-23。
