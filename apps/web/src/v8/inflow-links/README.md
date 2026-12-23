@@ -38,6 +38,8 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [genre-dialog.test.tsx](genre-dialog.test.tsx)
 - [list.test.tsx](list.test.tsx)
 - [new/create.test.tsx](new/create.test.tsx)
+- [poster-dialog.test.tsx](poster-dialog.test.tsx)
+- [poster-draw.test.ts](poster-draw.test.ts)
 - [qr-route-switch.test.tsx](qr-route-switch.test.tsx)
 - [register-route-dialog.test.tsx](register-route-dialog.test.tsx)
 - [rows.test.ts](rows.test.ts)

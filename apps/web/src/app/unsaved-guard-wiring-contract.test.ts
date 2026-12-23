@@ -449,7 +449,7 @@ const EXEMPTIONS: Record<string, string> = {
     '★V8 友だち詳細の個別操作から開く2つの窓（対応状況を編集・シナリオに登録する）。入力は窓の中で、閉じると戻る',
   'v8/inflow-links/detail.tsx':
     '設定の下書きは detail-form.tsx（GUARDED）が持つ。止める・送る・削除は確認窓で確定する',
-  'v8/inflow-links/detail-friends-table.tsx': '読むだけの表。行の「…」で移る前に requestUnsavedAction で detail-form.tsx の確認を通す',
+  'v8/inflow-links/detail-friends-table.tsx': '読むだけの表。行の「…」で移る前に requestUnsavedAction で detail-form.tsx の確認を通す', 'v8/inflow-links/poster-dialog.tsx': 'ポスターを作って端末へ保存するだけの窓。サーバーに保存する値は無い',
   'v8/nen-posts/policy-history.tsx':
     'app/nen-members/photo-policy-history-v8.tsx と同じ小さな窓の★V8版。親の設定画面から開き、閉じれば保存前の値を破棄する',
   'v8/restaurant/menu/menu.tsx':

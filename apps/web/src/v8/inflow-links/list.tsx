@@ -106,7 +106,7 @@ export default function InflowListV8({
   usePageTitle('友だち追加URL')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
   // PERF-03: 編集窓の候補が属する機能のオン・オフ。切られている系統は取らない。
   const visibility = useFeatureVisibility(selectedAccountId)
   const role = useStaffRole()
@@ -470,15 +470,19 @@ export default function InflowListV8({
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
 
   /* ===== 行の「…」 ===== */
-  const qrFor = (row: RouteRow): QrRoute => ({
-    refCode: row.refCode,
-    urlSlug: row.urlSlug,
-    couponEnabled: routes.find((route) => route.id === row.entryRouteId)?.couponEnabled,
-    name: row.name,
-    genre: row.genre,
-    isActive: row.isActive,
-    id: row.entryRouteId ?? undefined,
-  })
+  const qrFor = (row: RouteRow): QrRoute => {
+    const entry = routes.find((route) => route.id === row.entryRouteId)
+    return {
+      refCode: row.refCode,
+      urlSlug: row.urlSlug,
+      couponEnabled: entry?.couponEnabled,
+      name: row.name,
+      genre: row.genre,
+      isActive: row.isActive,
+      id: row.entryRouteId ?? undefined,
+      shopName: accounts?.find((account) => account.id === (entry?.lineAccountId ?? selectedAccountId))?.name,
+    }
+  }
   const rowMenuItems = (row: RouteRow): ActionMenuItem[] => {
     const items: ActionMenuItem[] = []
     {

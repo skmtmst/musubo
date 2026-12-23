@@ -37,7 +37,7 @@ function InflowDetailContent() {
   const detail = useRouteDetail(searchParams.get('id') ?? '', searchParams.get('ref') ?? '')
   const { route } = detail
   const choices = useRouteCandidates(route)
-  const { accounts = [] } = useAccount()
+  const { accounts = [], selectedAccountId } = useAccount()
   const role = useStaffRole()
   const canDelete = canManageRole(role)
   // 「流入」を任されたスタッフも、設定と受付の状態は変えられる（保存先と同じ条件）。
@@ -96,7 +96,7 @@ function InflowDetailContent() {
         <div className={styles.columns}>
           <RouteSettingsForm key={route.id} route={route} candidates={choices.candidates} candidatesStatus={choices.status} onRetryCandidates={choices.retry}
             folderNames={detail.folderNames} accountName={accountName} canEdit={canEdit} onRouteChange={detail.applyRoute} />
-          <RouteShareCard key={`share-${route.id}`} route={route} />
+          <RouteShareCard key={`share-${route.id}`} route={route} shopName={accounts.find((account) => account.id === (route.lineAccountId ?? selectedAccountId))?.name ?? ''} />
         </div>
         <RouteRecords route={route} funnel={detail.funnel.data} funnelState={detail.funnel.state} onRetryFunnel={detail.retryFunnel}
           friends={detail.friends.data} friendsState={detail.friends.state} onRetryFriends={detail.retryFriends}

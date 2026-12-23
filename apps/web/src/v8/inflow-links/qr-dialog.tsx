@@ -7,6 +7,7 @@ import Dialog from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import { api } from '@/lib/api'
 import { useState } from 'react'
+import PosterDialog from './poster-dialog'
 import { routeSlug } from './route-form'
 
 const WORKER_BASE = process.env.NEXT_PUBLIC_API_URL ?? ''
@@ -25,10 +26,13 @@ export interface QrRoute {
   /** entry_routes の ID。あるときだけ印刷用 PDF を出せる。 */
   id?: string
   couponEnabled?: boolean
+  /** ポスターに載せる店の名前。分からない時は載せない。 */
+  shopName?: string
 }
 
 export default function QrDialog({ route: initialRoute, routes, onClose }: { route: QrRoute; routes?: QrRoute[]; onClose: () => void }) {
   const [selectedRef, setSelectedRef] = useState(initialRoute.refCode)
+  const [posterOpen, setPosterOpen] = useState(false)
   const route = routes?.find(item => item.refCode === selectedRef) ?? initialRoute
   const activeRoutes = (routes ?? []).filter(item => item.isActive === true && item.refCode !== route.refCode)
   const unknown = route.isActive !== true && route.isActive !== false && route.isActive !== null
@@ -40,6 +44,7 @@ export default function QrDialog({ route: initialRoute, routes, onClose }: { rou
     {activeRoutes.length ? <QrRoutePicker value={route.refCode} options={options} onChange={selectActive} /> : null}
     <ListState kind="error" title="経路の状態を確認できません" description="一覧を再読み込みしてから、もう一度お試しください。" />
   </Dialog>
+  if (posterOpen) return <PosterDialog url={referralUrl(routeSlug(route))} routeName={route.name} shopName={route.shopName ?? initialRoute.shopName ?? ''} coupon={Boolean(route.couponEnabled)} onClose={() => setPosterOpen(false)} />
   return <DashboardQrDialog key={route.refCode} open onClose={onClose} accountName={route.name}
     disabledReason={route.isActive === false ? 'この経路は停止中です。再開するまでQRコードは使えません。' : undefined}
     baseLink={referralUrl(routeSlug(route))} routes={[]}
@@ -50,6 +55,7 @@ export default function QrDialog({ route: initialRoute, routes, onClose }: { rou
       description: 'チラシ・店頭POPに印刷して使えます。読み取るとこの経路の画面が開きます。',
       downloadPdf: route.id ? paper => route.couponEnabled ? api.entryRoutes.qrPdf(route.id!, paper) : api.entryRoutes.qrPdf(route.id!) : undefined,
       downloadImage: route.id && route.couponEnabled ? (format, size) => api.entryRoutes.qrImage(route.id!, format as 'png' | 'svg', size as 'small' | 'medium' | 'large') : undefined,
+      onPoster: () => setPosterOpen(true),
       paperSizes: route.couponEnabled,
       ...(route.couponEnabled ? {
         formats: [{value:'png',label:'PNG'},{value:'svg',label:'SVG'}],

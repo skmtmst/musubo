@@ -26,3 +26,13 @@ export async function qrToDataURL(text: string, options?: QRCodeToDataURLOptions
   const QR = await loadQrCode()
   return QR.toDataURL(text, options)
 }
+
+/** QR の白黒のます目。余白は含まない。 */
+export interface QrModules { size: number; isDark: (row: number, column: number) => boolean }
+
+/** 印刷物へ描くためのます目。画像を拡大せずに、描く大きさに合わせて1ますずつ塗れる。 */
+export async function qrModules(text: string): Promise<QrModules> {
+  const QR = await loadQrCode()
+  const { modules } = QR.create(text, { errorCorrectionLevel: 'M' })
+  return { size: modules.size, isDark: (row, column) => Boolean(modules.get(row, column)) }
+}
