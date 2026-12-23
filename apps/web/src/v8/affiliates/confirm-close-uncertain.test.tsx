@@ -34,6 +34,8 @@ const server = {
   confirms: [] as Sent[],
   closes: [] as Sent[],
   statements: [] as string[],
+  deduction: 0 as number | null,
+  carried: 0,
 }
 const previewBody = (left = server.left) => ({ success: true, data: {
   affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', ...left, periodFrom: null, periodTo: '2026-10-31T14:59:59.999Z', closeDate: null, paymentDate: null, bankDestination: null,
@@ -45,7 +47,7 @@ const person = { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff
 beforeEach(() => {
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, settled: { amount: 5000, conversionCount: 3 }, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [] })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, settled: { amount: 5000, conversionCount: 3 }, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [], deduction: 0, carried: 0 })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -62,7 +64,7 @@ beforeEach(() => {
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header }); return server.close() }
-    if (pathname === '/api/affiliate-settlements/preview') return json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, affiliates: [person], previewVersion: 'a'.repeat(64) } })
+    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, carriedDeduction: { count: server.carried > 0 ? 1 : 0, amount: server.carried }, affiliates: [{ ...person, deduction: server.deduction }], previewVersion: 'a'.repeat(64) } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
       return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, statementIssued: false }] } : null })
@@ -261,4 +263,19 @@ it('台帳も読めなければ締めるを押せず、読み直すと今の状�
   fireEvent.click(reread)
   await screen.findByText(/に締めた記録を読み出しました/)
   expect(server.closes).toHaveLength(1)
+})
+
+it.each([
+  ['残りが分かる', 3000, 0, '取り消し分 ¥3,000 は、この確定では差し引かれません。月末の締めで差し引きます。'],
+  ['引ききれない残りもある', 1000, 500, '取り消し分 ¥1,000 以上 は、この確定では差し引かれません。月末の締めで差し引きます。'],
+  ['読めない', null, 0, '取り消し分が残っているか、確認できませんでした。残っていても、この確定では差し引かれません。'],
+])('取り消し分の%s時は、確定の窓で差し引かれないと伝える', async (_name, deduction, carried, text) => {
+  Object.assign(server, { deduction, carried })
+  await openConfirm()
+  expect(screen.getByText(text)).toBeTruthy()
+})
+
+it('取り消し分が無い人には、差し引きの注意を出さない', async () => {
+  await openConfirm()
+  expect(screen.queryByText(/取り消し分/)).toBeNull()
 })

@@ -25,6 +25,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { isUncertainFailure } from './uncertain-failure'
+import { currentSettlementPeriod } from './display'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
@@ -196,6 +197,27 @@ async function readSettledTotal(affiliateId: string, accountId: string): Promise
   }
 }
 
+/** 取り消し分の残り。金額が読めない時は unknown にし、無いとは扱わない。 */
+type PendingDeduction = { amount: number; orMore: boolean } | 'unknown'
+
+/** 月末の締めの見込みから、この人の取り消し分の残りを読む。引ききれない残りは店の合計しか無いので「以上」とする。 */
+async function readPendingDeduction(affiliateId: string, accountId: string): Promise<PendingDeduction> {
+  try {
+    const response = await api.affiliates.settlementPreview(accountId, currentSettlementPeriod())
+    const row = response.success ? response.data.affiliates.find((item) => item.affiliateId === affiliateId) : undefined
+    if (!response.success || typeof row?.deduction !== 'number') return 'unknown'
+    return { amount: row.deduction, orMore: row.deduction > 0 && (response.data.carriedDeduction?.amount ?? 0) > 0 }
+  } catch {
+    return 'unknown'
+  }
+}
+
+function deductionText(pending: PendingDeduction): string | null {
+  if (pending === 'unknown') return '取り消し分が残っているか、確認できませんでした。残っていても、この確定では差し引かれません。'
+  if (pending.amount <= 0) return null
+  return `取り消し分 ${yen(pending.amount)}${pending.orMore ? ' 以上' : ''} は、この確定では差し引かれません。月末の締めで差し引きます。`
+}
+
 function settledText(sent: SettledTotal, before: SettledTotal | null, now: SettledTotal | null): string {
   if (!now) return '確定済みの金額は読めませんでした。もう一度読み直してください。'
   const total = `今の確定済みは ${yen(now.amount)}（${formatNumber(now.conversionCount)} 件）です。`
@@ -261,6 +283,8 @@ export function AffiliatePaymentConfirmDialog({
   const [settledBefore, setSettledBefore] = useState<SettledTotal | null>(null)
   const [settledNow, setSettledNow] = useState<SettledTotal | null>(null)
 
+  const [pendingDeduction, setPendingDeduction] = useState<PendingDeduction>('unknown')
+
   const load = useCallback(async (sent: typeof unsure = null) => {
     const opened = session.current
     if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return
@@ -269,13 +293,17 @@ export function AffiliatePaymentConfirmDialog({
     setContact(null)
     setError('')
     // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
-    if (sent) invalidateApiReads('/api/affiliate-payments')
+    if (sent) {
+      invalidateApiReads('/api/affiliate-payments')
+      invalidateApiReads('/api/affiliate-settlements')
+    }
     try {
-      const [response, settled] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readSettledTotal(targetId, accountId)])
+      const [response, settled, deduction] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readSettledTotal(targetId, accountId), readPendingDeduction(targetId, accountId)])
       if (session.current !== opened || opened.invalid) return
       if (!response.success) throw new Error(response.error)
       if (sent) setSettledNow(settled)
       else setSettledBefore(settled)
+      setPendingDeduction(deduction)
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
       // 残っている報酬が送った内容と違えば、別の確定として新しい鍵で送る。
@@ -400,6 +428,8 @@ export function AffiliatePaymentConfirmDialog({
           : `読み直したところ、まだ確定していない報酬が ${yen(preview?.amount ?? 0)} あります。もう一度確定できます。同じ成果は二重に確定しません。`}`
     : null
 
+  const deductionNote = deductionText(pendingDeduction)
+
   const title = useMemo(
     () => `${target?.name ?? ''} への支払いを確定しますか？`,
     [target],
@@ -450,6 +480,8 @@ export function AffiliatePaymentConfirmDialog({
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">支払日</dt><dd className="mt-1 whitespace-nowrap text-lg font-medium text-success">{dateLabel(preview.paymentDate)}</dd></div>
           </dl>
+
+          {deductionNote ? <div><Notice tone="warn" message={deductionNote} /></div> : null}
 
           <div className="border-hairline overflow-hidden rounded-control border">
             <table className="w-full text-sm">
