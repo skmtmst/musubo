@@ -96,21 +96,34 @@ it('独立: 中の窓の背景を押すと窓だけ閉じ、浮き窓と焦点�
   expect(document.activeElement).toBe(popover())
 })
 
-function ModalExample({ mode }: { mode: 'async' | 'drawer' | 'svg' }) {
+/* 窓を描く場所は実画面と同じ。中の欄の窓は浮き窓の中に、関係のない窓は浮き窓の外（兄弟）に描く。 */
+function ModalExample({ mode }: { mode: 'async' | 'drawer' | 'svg' | 'sibling' }) {
   const [open,setOpen] = useState(false)
   const [modal,setModal] = useState(false)
+  const inside = mode === 'drawer' || mode === 'svg'
+  const window = mode === 'drawer'
+    ? <Drawer open={modal} title="引き出し" onClose={()=>setModal(false)}><button>内容</button></Drawer>
+    : <Dialog open={modal} title="別の窓" onClose={()=>setModal(false)}><button>内容</button></Dialog>
   return <>
     <FilterPopover open={open} onClose={()=>setOpen(false)} label="絞り込み" trigger={<button onClick={()=>setOpen(true)}>絞り込み</button>} actions={null}>
       <button onClick={()=>{
         if (mode === 'async') void Promise.resolve().then(()=>setModal(true))
         else setModal(true)
       }}>中の操作{mode === 'svg' ? <svg aria-hidden="true" width="16" height="16"><path data-testid="icon-target" d="M0 0L16 16" /></svg> : null}</button>
+      {inside ? window : null}
     </FilterPopover>
-    {mode === 'drawer'
-      ? <Drawer open={modal} title="引き出し" onClose={()=>setModal(false)}><button>内容</button></Drawer>
-      : <Dialog open={modal} title="別の窓" onClose={()=>setModal(false)}><button>内容</button></Dialog>}
+    {inside ? null : window}
   </>
 }
+
+it('浮き窓の外に描いた窓は、浮き窓の中を押して開いても浮き窓を閉じる', async () => {
+  render(<ModalExample mode="sibling" />)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  fireEvent.click(screen.getByRole('button',{name:'中の操作'}))
+  await flush()
+  expect(screen.getByRole('dialog',{name:'別の窓'})).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'中の操作'})).toBeNull()
+})
 
 it('独立: 関係ない窓がマイクロタスクから開いた時は直前の押下を使わず浮き窓を閉じる', async () => {
   render(<ModalExample mode="async" />)
@@ -191,9 +204,10 @@ it('独立: 浮き窓から開いた別の器の中で窓を開いても、両�
     return <>
       <FilterPopover open={open} onClose={()=>setOpen(false)} label="絞り込み" trigger={<button onClick={()=>setOpen(true)}>絞り込み</button>} actions={null}>
         <button ref={anchor} onClick={()=>setInner(true)}>次の器</button>
-        <MenuPortal open={inner} getAnchor={()=>anchor.current} onClose={()=>setInner(false)}><button onClick={()=>setModal(true)}>窓を開く</button></MenuPortal>
+        <MenuPortal open={inner} getAnchor={()=>anchor.current} onClose={()=>setInner(false)}><button onClick={()=>setModal(true)}>窓を開く</button>
+          <Dialog open={modal} onClose={()=>setModal(false)} title="中の窓"><button>内容</button></Dialog>
+        </MenuPortal>
       </FilterPopover>
-      <Dialog open={modal} onClose={()=>setModal(false)} title="中の窓"><button>内容</button></Dialog>
     </>
   }
   render(<Nested />)
@@ -239,4 +253,23 @@ it('浮き窓の中に描いた引き出しも、押した後に Promise から�
   await flush()
   expect(screen.getByRole('dialog', { name: '中の引き出し' })).toBeTruthy()
   expect(screen.getByRole('button', { name: '中の操作' })).toBeTruthy()
+})
+
+it('浮き窓の中で伝わるのを止めた押下のあと、Promise から外の窓が開いても浮き窓を閉じる', async () => {
+  function Stopped() {
+    const [open, setOpen] = useState(false)
+    const [modal, setModal] = useState(false)
+    return <>
+      <FilterPopover open={open} onClose={() => setOpen(false)} label="絞り込み" trigger={<button onClick={() => setOpen(true)}>絞り込み</button>} actions={null}>
+        <button onClick={(event) => { event.stopPropagation(); void Promise.resolve().then(() => setModal(true)) }}>中の操作</button>
+      </FilterPopover>
+      <Dialog open={modal} title="別の窓" onClose={() => setModal(false)}><button>内容</button></Dialog>
+    </>
+  }
+  render(<Stopped />)
+  fireEvent.click(screen.getByRole('button', { name: '絞り込み' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '中の操作' })); await Promise.resolve() })
+  await flush()
+  expect(screen.getByRole('dialog', { name: '別の窓' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '中の操作' })).toBeNull()
 })

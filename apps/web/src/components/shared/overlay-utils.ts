@@ -18,32 +18,12 @@ export const OVERLAY_MODAL_OPEN_EVENT = 'overlay:modal-open'
  * 窓・引き出しはこれを開いた合図に添え、自分を中に描いている面は閉じずに残る。
  */
 export const OverlayPanelChainContext = createContext<readonly object[]>([])
-/** 窓を開いた合図に付ける、その窓を中に描いている面の印と、開くきっかけになった要素（押した・キーを打った所）。 */
-export type OverlayModalOpenDetail = { owners: readonly object[]; opener: Element | null }
+/** 窓を開いた合図に付ける、その窓を中に描いている面の印。押した場所や時間では決めない。 */
+export type OverlayModalOpenDetail = { owners: readonly object[] }
 
-/*
- * 窓を開くきっかけの要素を覚える。押す・キーを打つと覚え、その出来事の処理と画面の書き換えが
- * 終わった直後に忘れる。出来事の後で Promise などから開いた窓には、きっかけの要素を添えない。
- */
-let interactionTarget: Element | null = null
-if (typeof window !== 'undefined') {
-  const remember = (event: Event) => {
-    interactionTarget = event.target instanceof Element ? event.target : null
-    /* 途中で伝わるのを止められても忘れるための控え。 */
-    setTimeout(() => { if (interactionTarget === event.target) interactionTarget = null }, 0)
-  }
-  const forget = (event: Event) => {
-    queueMicrotask(() => { if (interactionTarget === event.target) interactionTarget = null })
-  }
-  for (const type of ['pointerdown', 'keydown', 'click']) {
-    document.addEventListener(type, remember, true)
-    window.addEventListener(type, forget)
-  }
-}
-
-/** 窓・引き出しが開いたことを知らせる。owners の面と、opener を中に持つ面は閉じずに残せる。 */
+/** 窓・引き出しが開いたことを知らせる。owners に入っている面は閉じずに残る。 */
 export function announceModalOpen(owners: readonly object[] = []) {
-  document.dispatchEvent(new CustomEvent<OverlayModalOpenDetail>(OVERLAY_MODAL_OPEN_EVENT, { detail: { owners, opener: interactionTarget } }))
+  document.dispatchEvent(new CustomEvent<OverlayModalOpenDetail>(OVERLAY_MODAL_OPEN_EVENT, { detail: { owners } }))
 }
 /**
  * 後から開いた窓・引き出しを前に出す。窓の上に引き出しを、引き出しの上に窓を開いても、

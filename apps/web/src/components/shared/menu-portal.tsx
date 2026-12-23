@@ -187,13 +187,10 @@ export default function MenuPortal({
     if (!open) return
     const modal = topModal()
     if (modal && !belongsToModal(anchorRef.current(), modal)) { closeRef.current(); return }
-    // 面の中に描いた部品が開いた窓、面の中（面から開いた別の器も含む）を押して開いた窓では閉じない。閉じると中の欄ごと窓が消える。
+    // 面の中に描いた窓（面から開いた別の器の中も含む）では閉じない。閉じると中の欄ごと窓が消える。
     const closeForModal = (event: Event) => {
       if (keepOpenOnModal) return
-      const detail = (event as CustomEvent<OverlayModalOpenDetail>).detail
-      if (detail?.owners?.includes(panelKey)) return
-      const panel = panelRef.current
-      if (panel && detail?.opener && belongsToModal(detail.opener, panel)) return
+      if ((event as CustomEvent<OverlayModalOpenDetail>).detail?.owners?.includes(panelKey)) return
       closeRef.current()
     }
     document.addEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
