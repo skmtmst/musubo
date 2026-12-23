@@ -35,6 +35,7 @@ import SavedSearchDialog from '@/components/friends/saved-search-dialog';
 import { conditionsToEditorState,savedSearchParams,savedSearchSummary } from '@/components/friends/saved-search-utils';
 import SingleFriendActions,{ type FriendAction } from '@/components/friends/single-friend-actions';
 import BulkBar from '@/components/shared/bulk-bar';
+import { useBulkRunner } from '@/components/shared/bulk-runner';
 import Button from '@/components/shared/button';
 import Chip from '@/components/shared/chip';
 import Dialog from '@/components/shared/dialog';
@@ -252,6 +253,14 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   const { value: selectedIds, setValue: setSelectedIds } = useListSnapshot<Set<string>>(selectionScope, new Set())
   useEffect(() => { setBulkOpen(false); setSelectionFriends([]); setRowAction(null) }, [selectionScope])
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [setSelectedIds])
+  /* 一括操作の対象は選んだ友だちの ID。店・条件・権限（selectionScope）が変わったら送らない。 */
+  const bulkRunner = useBulkRunner<string>({
+    getId: id => id,
+    live: canRunBulk(staffRole) ? [...selectedIds] : [],
+    scope: selectionScope,
+    allowed: canRunBulk(staffRole),
+    loading: loadStatus === 'loading',
+  })
   const identity = useMemo(() => ({}), [selectionScope])
   // 権限の確定では一覧を取り直さず、選択と保存操作だけを無効にする。
   const readIdentity = useMemo(() => ({}), [listScope])
@@ -1055,7 +1064,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
       overlays={(
         <>
           <span className={styles.bulkWrap} data-design="V8BulkBar">
-            <BulkBar filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
+            <BulkBar runner={bulkRunner} filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
               {selectedIds.size > 1 && canRunBulk(staffRole) ? (
                 <Button variant="secondary" data-qa-open="IAf7j" onClick={() => setBulkOpen(true)}>操作を選択する</Button>
               ) : null}
@@ -1071,6 +1080,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
             tags={allTags}
             accountId={selectedAccountId}
             supportMarksEnabled={marksEnabled}
+            runner={bulkRunner}
             onClose={() => setBulkOpen(false)}
             onDone={() => { clearSelection(); void loadFriends() }}
           />

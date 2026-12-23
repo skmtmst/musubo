@@ -29,6 +29,7 @@ import { buildBulkOperation, EMPTY_BULK_INPUT, type BulkOperationInput } from '.
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
+import type { BulkRunner } from '@/components/shared/bulk-runner'
 
 type Phase = 'operation' | 'confirm' | 'result'
 type ResultState = 'idle' | 'loading' | 'ready' | 'error'
@@ -65,6 +66,7 @@ export default function BulkRunDialog({
   tags,
   accountId,
   supportMarksEnabled = true,
+  runner,
   onClose,
   onDone,
 }: {
@@ -74,6 +76,8 @@ export default function BulkRunDialog({
   tags: BulkTagChoice[]
   accountId: string | null
   supportMarksEnabled?: boolean
+  /** 一覧のまとめて操作の流れ。対象は選んだ友だちの ID。 */
+  runner: BulkRunner<string>
   onClose: () => void
   onDone: () => void
 }) {
@@ -222,26 +226,45 @@ export default function BulkRunDialog({
     const stillHere = () => contextRef.current.open
       && contextRef.current.accountId === started.accountId
       && contextRef.current.targetKey === started.targetKey
-    const signature = JSON.stringify({ selection, operation: op })
+    /* 確定の直前に、確認した対象と今の選択が同じかを照らす。違えば送らずに確かめ直してもらう。 */
+    if (runner.blocked) return
+    if (!runner.verify(friendIds).same) {
+      setFailure({ kind: 'failure', message: '選んだ友だちが変わりました。対象を確かめてから、もう一度実行してください。', canReload: false })
+      return
+    }
     setBusy(true)
     setFailure(null)
     try {
-      /*
-        Workerが受け付けるのはUUID。返事を受け取れなかった再試行では同じ鍵を使い、
-        同じ操作を二重に作らない。受付成功が分かってからだけ鍵を捨てる。
-      */
-      const key = createKeysRef.current.get(signature)
-      const res = await api.friends.bulkCreate(selection, op, {
-        idempotencyKey: key,
-        ...(reversible ? {} : { confirmIrreversible: true }),
-      })
-      if (!res.success) throw new Error('failed')
-      createKeysRef.current.clear(signature)
-      if (!stillHere()) {
+      let accepted: { id: string } | null = null
+      const out = await runner.batch(friendIds, async (ids) => {
+        const sent: FriendBulkSelection = { kind: 'explicit', friendIds: [...ids] }
+        const signature = JSON.stringify({ selection: sent, operation: op })
+        /*
+          Workerが受け付けるのはUUID。返事を受け取れなかった再試行では同じ鍵を使い、
+          同じ操作を二重に作らない。受付成功が分かってからだけ鍵を捨てる。
+        */
+        const key = createKeysRef.current.get(signature)
+        const res = await api.friends.bulkCreate(sent, op, {
+          idempotencyKey: key,
+          ...(reversible ? {} : { confirmIrreversible: true }),
+        })
+        if (!res.success) throw new Error('failed')
+        createKeysRef.current.clear(signature)
+        accepted = res.data
+      }, { ownStopNotice: true })
+      if (!out) return
+      if (out.failed[0]) throw out.failed[0].cause
+      const run = accepted as { id: string } | null
+      if (run && (out.interrupted || !stillHere())) {
         notifyToast(ACCEPTED_ELSEWHERE.execute, { tone: 'info' })
         onDone()
         return
       }
+      if (!run) {
+        if (stillHere()) setFailure({ kind: 'failure', message: '選んだ友だちが一覧にありません。対象を確かめてから、もう一度実行してください。', canReload: false })
+        return
+      }
+      const res = { data: run }
       didChangeRef.current = true
       setPhase('result')
       setDetail(null)

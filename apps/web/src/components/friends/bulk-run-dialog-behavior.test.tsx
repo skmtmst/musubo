@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import BulkRunDialog from './bulk-run-dialog'
+import BulkRunDialog from '@/test-utils/friends-bulk-run-dialog'
 
 const calls = vi.hoisted(() => ({ preview: vi.fn(), create: vi.fn(), get: vi.fn(), operators: vi.fn(), scenarios: vi.fn(), resources: vi.fn(), marks: vi.fn(), reminders: vi.fn() }))
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -187,6 +187,16 @@ describe('一括操作の小窓の確認と実行', () => {
     expect(toasts.notify).toHaveBeenCalledWith('一括操作は受け付けました。切り替える前の店で進みます。一覧を読み直します。', { tone: 'info' })
     expect(done).toHaveBeenCalledTimes(1)
     expect(calls.get).not.toHaveBeenCalled()
+  })
+  it('実行を続けて2回押しても、受け付けを頼むのは1回だけ', async () => {
+    let accept!: (value: unknown) => void
+    calls.create.mockImplementationOnce(() => new Promise(resolve => { accept = resolve }))
+    await preview()
+    const button = [...dialog().querySelectorAll('button')].find((item) => item.textContent?.trim() === '1人に実行する')!
+    await act(async () => { button.click(); button.click() })
+    expect(calls.create).toHaveBeenCalledTimes(1)
+    await act(async () => { accept({ success: true, data: { id: 'run-1' } }) })
+    expect(calls.create).toHaveBeenCalledTimes(1)
   })
   it('対応マークが無効なアカウントでは入口も候補取得も出さない', async () => {
     await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[]} accountId="account-a" supportMarksEnabled={false} onClose={closed} onDone={() => {}} />))
