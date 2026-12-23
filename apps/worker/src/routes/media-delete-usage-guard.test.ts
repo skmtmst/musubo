@@ -334,6 +334,79 @@ describe('登録メディアの削除：確かめられない時と競合', () =
   });
 });
 
+type SharedCase = [label: string, seed: (url: string) => void, kind: string, state: 'available' | 'unavailable'];
+
+/* 登録メディアと上げた画像の2つの削除口で、同じ使用先を同じように止める。 */
+const SHARED_CASES: SharedCase[] = [
+  ['ほかのアカウントの自動応答', url => run(`INSERT INTO auto_replies (id, keyword, match_type, response_type, response_content, line_account_id)
+    VALUES ('ar-x','画像','exact','image',?,'acc-2')`, JSON.stringify({ originalContentUrl: url })), 'auto_reply', 'unavailable'],
+  ['全アカウント共通の自動応答', url => run(`INSERT INTO auto_replies (id, keyword, match_type, response_type, response_content, line_account_id)
+    VALUES ('ar-all','画像','exact','image',?,NULL)`, JSON.stringify({ originalContentUrl: url })), 'auto_reply', 'available'],
+  ['どのアカウントにも付いていない来店スタンプ', url => run(`INSERT INTO visit_stamp_cards (id, tenant_id, name, settings_json) VALUES ('vc-x',?,'スタンプ',?)`,
+    DEFAULT_TENANT_ID, JSON.stringify({ backgroundUrl: url })), 'visit_stamp_card', 'unavailable'],
+  ['ほかのアカウントの来店スタンプ', url => {
+    run(`INSERT INTO visit_stamp_cards (id, tenant_id, name, settings_json) VALUES ('vc-y',?,'スタンプ',?)`, DEFAULT_TENANT_ID, JSON.stringify({ backgroundUrl: url }));
+    run(`INSERT INTO visit_stamp_card_accounts (card_id, line_account_id) VALUES ('vc-y','acc-2')`);
+  }, 'visit_stamp_card', 'unavailable'],
+  ['画像以外の種類の共通情報', url => run(`INSERT INTO common_vars (id, name, var_key, type, value, line_account_id) VALUES ('cv-t','案内','guide','text',?,'acc-1')`,
+    `ここを見てください ${url}`), 'common_var', 'available'],
+  ['ほかのアカウントの共通情報', url => run(`INSERT INTO common_vars (id, name, var_key, type, value, line_account_id) VALUES ('cv-x','画像','img','image',?,'acc-2')`,
+    url), 'common_var', 'unavailable'],
+  ['レシピの内訳', url => run(`INSERT INTO recipes (id, name, purpose, creates_summary, items_json, created_at, updated_at)
+    VALUES ('rc-1','はじめの型','集客','テンプレート1件',?,'2026-12-01','2026-12-01')`, JSON.stringify([{ config: { messageContent: JSON.stringify({ originalContentUrl: url }) } }])), 'recipe', 'available'],
+  ['止めている送り手のアイコン', url => run(`INSERT INTO line_senders (id, account_id, name, icon_url, visibility, status, version, created_by, updated_at, idempotency_key, request_json)
+    VALUES ('snd-off','acc-1','休み中',?,'all','inactive',1,'owner-1','2026-12-01','idem-off','{}')`, url), 'line_sender', 'available'],
+  ['自分とほかのアカウントの両方で配ったクーポン', url => {
+    for (const account of ['acc-1', 'acc-2']) {
+      run(`INSERT INTO coupon_receipts (id, line_account_id, asset_id, friend_id, source, asset_name, payload_snapshot, created_at, received_at)
+        VALUES (?,?,'as-both',?,'broadcast','クーポン',?,'2026-12-01','2026-12-01')`, `cr-${account}`, account, `fr-${account}`, JSON.stringify({ imageUrl: url }));
+    }
+  }, 'coupon_receipt', 'available'],
+  ['公開中のマイルのたまる条件', url => {
+    run(`INSERT INTO mileage_programs (id, code, name, created_at, updated_at) VALUES ('pg-r','r','プログラム','2026-12-01','2026-12-01')`);
+    run(`INSERT INTO mileage_rules (id, program_id, name, event_type, amount, line_account_id, created_at, updated_at)
+      VALUES ('rule-1','pg-r','来店','visit',1,'acc-1','2026-12-01','2026-12-01')`);
+    run(`INSERT INTO mileage_earning_rule_published_versions (id, rule_id, version_number, content_json, published_at)
+      VALUES ('rv-1','rule-1',1,?,'2026-12-01')`, JSON.stringify({ imageUrl: url }));
+  }, 'mileage_reward', 'available'],
+];
+
+describe.each([
+  ['登録メディア（DELETE /api/media/:id）', () => deleteMedia(), PINNED_URL],
+  ['上げた画像（DELETE /api/images/:key）', () => deleteImage(), FLAT_URL],
+] as const)('%s：両方の削除口で同じ判定', (_endpoint, remove, url) => {
+  it.each(SHARED_CASES)('%s', async (_label, seed, kind, state) => {
+    seed(url);
+    const res = await remove();
+    expect(res.status).toBe(409);
+    const text = await res.text();
+    const body = JSON.parse(text) as { code: string; data: { references: Array<{ kind: string; state: string; name: string | null; href: string | null }> } };
+    expect(body.code).toBe('media_delete_blocked');
+    const row = body.data.references.find(reference => reference.kind === kind);
+    expect(row).toMatchObject({ state });
+    if (state === 'unavailable') expect(row).toMatchObject({ name: null, href: null });
+    else expect(row?.name).toBeTruthy();
+    // ほかのアカウントを指す手がかり（ID・名前）を返さない。
+    expect(text).not.toContain('acc-2');
+    expect(text).not.toContain('店2');
+    expect(deletedKeys).toEqual([]);
+  });
+});
+
+describe('削除の影響の一覧（GET /api/media/:id/delete-impact）', () => {
+  it('ほかのアカウントの使用先は ID も伏せ、「別のアカウントで使用中」だけを返す', async () => {
+    run(`UPDATE line_accounts SET icon_url = ? WHERE id = 'acc-2'`, PINNED_URL);
+    const res = await request(`/api/media/${MEDIA_ID}/delete-impact?accountId=acc-1`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const body = JSON.parse(text) as { data: { canDelete: boolean; references: Array<Record<string, unknown>> } };
+    expect(body.data.canDelete).toBe(false);
+    expect(body.data.references).toContainEqual(expect.objectContaining({ kind: 'line_account', state: 'unavailable', name: null, href: null, refId: null }));
+    expect(text).not.toContain('acc-2');
+    expect(text).not.toContain('店2');
+  });
+});
+
 describe('汎用の画像の削除（DELETE /api/images/:key）', () => {
   it('使っていなければ消せる（対照）', async () => {
     const res = await deleteImage();

@@ -275,7 +275,7 @@ export const get__api_media_id_delete_impact_5 = async (c: Context<Env, "/api/me
     const found = await directUsagesOrUnverified(c.env.DB, existing, accountId);
     const direct = withoutLedgerDuplicates(found.direct, usages);
     const directVerified = found.verified;
-    const directReferences = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt, refKind: row.refKind, refId: row.refId, reference: null }));
+    const directReferences = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt, refKind: row.refKind, refId: row.state === 'available' ? row.refId : null, reference: null }));
     /*
       R34: 版の表が無い環境では版の一覧が読めない。全体を503にせず、
       版なしで続けて「未確認」として返す。
@@ -552,10 +552,6 @@ export const delete__api_media_id_8 = async (c: Context<Env, "/api/media/:id">) 
     const existing = await getMediaById(c.env.DB, id, accountId);
     if (!existing) return c.json({ success: false, error: 'Not found' }, 404);
 
-    const decision = await mediaDeleteDecision(c.env.DB, existing, accountId, jstNow());
-    if (!decision) return c.json({ success: false, error: 'Not found' }, 404);
-    if (!decision.impact.canDelete) return mediaDeleteBlocked(c, decision);
-
     if (!c.env.IMAGES) return c.json({ success: false, code: 'MEDIA_STORAGE_UNAVAILABLE', error: '保管庫へ接続できないため削除していません' }, 503);
     const lock = await claimFileDeletion(c.env.DB, mediaDeletionLockId(id), c.get('staff')?.id ?? 'unknown');
     if (!lock) return c.json({ success: false, error: 'ファイルの状態が変わりました。読み直してください' }, 409);
@@ -567,14 +563,21 @@ export const delete__api_media_id_8 = async (c: Context<Env, "/api/media/:id">) 
         return c.json({ success: false, error: 'ファイルの状態が変わりました。読み直してください' }, 409);
       }
       /*
-       * 占有した後にもう一度確かめる。最初の確認から占有までの間に保存された
-       * 使用先をここで拾う。占有中でも保存そのものは止めないので、この確認から
-       * 行を消すまでの短い間に保存された使用先は拾えない（残る隙間）。
+       * 使用先は占有した後に1回だけ確かめる（全部の表を読むので重い）。占有の前に
+       * 保存された使用先はここで拾える。占有中でも保存そのものは止めないので、
+       * この確認から行を消すまでの短い間に保存された使用先は拾えない（残る隙間）。
        */
-      const recheck = await mediaDeleteDecision(c.env.DB, latest, accountId, jstNow());
-      if (!recheck || !recheck.impact.canDelete) {
+      let decision: Awaited<ReturnType<typeof mediaDeleteDecision>>;
+      try {
+        decision = await mediaDeleteDecision(c.env.DB, latest, accountId, jstNow());
+      } catch {
+        await releaseFileDeletion(c.env.DB, lock).catch(() => {});
+        logger.error("contents.media_id_delete_failed");
+        return c.json({ success: false, error: '削除したときの影響を確認できませんでした' }, 503);
+      }
+      if (!decision || !decision.impact.canDelete) {
         await releaseFileDeletion(c.env.DB, lock);
-        return recheck ? mediaDeleteBlocked(c, recheck) : c.json({ success: false, error: 'Not found' }, 404);
+        return decision ? mediaDeleteBlocked(c, decision) : c.json({ success: false, error: 'Not found' }, 404);
       }
       keys = [...new Set([existing.r2_key, ...await getMediaVersionKeys(c.env.DB, id)])];
       await fileDeletionGuard(c.env.DB, lock).first();

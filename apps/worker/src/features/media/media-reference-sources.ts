@@ -73,7 +73,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: ({ refId }) => `/broadcasts/detail?id=${enc(refId)}`,
   },
   {
-    kind: 'line_sender', table: 'line_senders', where: "t.status = 'active'", name: 't.name', account: 't.account_id',
+    kind: 'line_sender', table: 'line_senders', name: 't.name', account: 't.account_id',
     ids: ['icon_media_id'], text: ['icon_url'],
     href: ({ accountId }) => accountId ? `/accounts/detail?id=${enc(accountId)}` : null,
   },
@@ -125,16 +125,16 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: () => null,
   },
   {
-    kind: 'coupon_receipt', table: 'coupon_receipts', id: 't.asset_id', groupBy: 't.asset_id',
-    name: 'MAX(t.asset_name)', account: 'MAX(t.line_account_id)', text: ['payload_snapshot'],
+    kind: 'coupon_receipt', table: 'coupon_receipts', id: 't.asset_id', groupBy: 't.asset_id, t.line_account_id',
+    name: 'MAX(t.asset_name)', account: 't.line_account_id', text: ['payload_snapshot'],
   },
   {
-    kind: 'coupon_receipt', table: 'entry_route_coupon_receipts', id: 't.asset_id', groupBy: 't.asset_id',
-    name: 'MAX(t.asset_name)', account: 'MAX(t.line_account_id)', text: ['payload_snapshot'],
+    kind: 'coupon_receipt', table: 'entry_route_coupon_receipts', id: 't.asset_id', groupBy: 't.asset_id, t.line_account_id',
+    name: 'MAX(t.asset_name)', account: 't.line_account_id', text: ['payload_snapshot'],
   },
   {
-    kind: 'coupon_receipt', table: 'coupon_redemptions', where: 't.revoked_at IS NULL', id: 't.asset_id', groupBy: 't.asset_id',
-    name: 'NULL', account: 'MAX(t.line_account_id)', text: ['payload_snapshot'],
+    kind: 'coupon_receipt', table: 'coupon_redemptions', where: 't.revoked_at IS NULL', id: 't.asset_id', groupBy: 't.asset_id, t.line_account_id',
+    name: 'NULL', account: 't.line_account_id', text: ['payload_snapshot'],
   },
   {
     kind: 'mileage_reward', table: 'mileage_rewards', name: 't.name', account: 't.line_account_id',
@@ -224,31 +224,31 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'auto_reply', table: 'auto_replies', where: 't.deleted_at IS NULL',
-    name: "COALESCE(NULLIF(t.name, ''), t.keyword)", account: 't.line_account_id',
-    coveredText: ['response_content', 'actions_json'], href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
+    name: "COALESCE(NULLIF(t.name, ''), t.keyword)", account: 't.line_account_id', global: true,
+    text: ['response_content', 'actions_json'], href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
   },
   {
     kind: 'auto_reply', table: 'auto_reply_versions',
     from: 'auto_reply_versions t JOIN auto_replies ar ON ar.id = t.auto_reply_id',
     where: 'ar.deleted_at IS NULL', id: 't.auto_reply_id', name: "COALESCE(NULLIF(ar.name, ''), ar.keyword)",
-    account: 'ar.line_account_id', coveredText: ['definition_snapshot'],
+    account: 'ar.line_account_id', text: ['definition_snapshot'],
     href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
   },
   {
     kind: 'visit_stamp_card', table: 'visit_stamp_cards', name: 't.name',
     accountIds: '(SELECT json_group_array(ca.line_account_id) FROM visit_stamp_card_accounts ca WHERE ca.card_id = t.id)',
-    coveredText: ['settings_json'], href: () => '/visit-stamps',
+    text: ['settings_json'], href: () => '/visit-stamps',
   },
   {
-    kind: 'common_var', table: 'common_vars', where: "t.archived_at IS NULL AND t.type = 'image'", name: 't.name',
-    account: 't.line_account_id', coveredText: ['value', 'fallback_value'],
+    kind: 'common_var', table: 'common_vars', where: 't.archived_at IS NULL', name: 't.name',
+    account: 't.line_account_id', text: ['value', 'fallback_value'],
     href: ({ refId }) => `/contents/vars/edit?id=${enc(refId)}`,
   },
   {
     kind: 'common_var', table: 'common_var_schedules',
     from: 'common_var_schedules t JOIN common_vars cv ON cv.id = t.var_id',
-    where: "t.applied_at IS NULL AND cv.archived_at IS NULL AND cv.type = 'image'", id: 't.var_id', name: 'cv.name',
-    account: 'cv.line_account_id', coveredText: ['value'],
+    where: 't.applied_at IS NULL AND cv.archived_at IS NULL', id: 't.var_id', name: 'cv.name',
+    account: 'cv.line_account_id', text: ['value'],
     href: ({ refId }) => `/contents/vars/edit?id=${enc(refId)}`,
   },
   {
@@ -294,8 +294,9 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     text: ['template_version_snapshot'],
   },
   {
-    kind: 'mileage_reward', table: 'mileage_earning_rule_published_versions', where: "t.status = 'published'", id: 't.rule_id',
-    name: "'マイルのたまる条件'", text: ['content_json'], href: () => '/mileage',
+    kind: 'mileage_reward', table: 'mileage_earning_rule_published_versions',
+    from: 'mileage_earning_rule_published_versions t JOIN mileage_rules mr ON mr.id = t.rule_id',
+    where: "t.status = 'published'", id: 't.rule_id', name: "'マイルのたまる条件'", account: 'mr.line_account_id', text: ['content_json'], href: () => '/mileage',
   },
   {
     kind: 'mileage_reward', table: 'mileage_earning_rule_drafts', id: 't.rule_id', name: "'マイルのたまる条件（下書き）'",
@@ -383,6 +384,11 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'friend_add_rule', table: 'friend_add_routing_versions', where: "t.status <> 'retired'", id: 't.line_account_id',
     name: "'友だち追加の振り分け'", account: 't.line_account_id', text: ['definition_snapshot'],
+  },
+  {
+    // 型の内訳は、使うとテンプレート・自動応答・友だち追加へ本文ごと写される。
+    kind: 'recipe', table: 'recipes', name: 't.name', account: 't.line_account_id', global: true,
+    text: ['items_json'], href: () => '/recipes',
   },
   {
     kind: 'line_account', table: 'account_settings', name: "'アカウントの設定'", account: 't.line_account_id', text: ['value'],

@@ -50,6 +50,7 @@ const USAGE_KIND_LABELS: Record<string, string> = {
   line_flow: '飲食店のLINEの流れ',
   scheduled_notice: '送る予定のお知らせ',
   friend_add_rule: '友だち追加の動き',
+  recipe: 'レシピ',
   // 一斉配信から引用する素材。言い方は作る画面（一斉配信）に合わせる。
   rich_message: 'リッチメッセージ',
   card_message: 'カードタイプ',

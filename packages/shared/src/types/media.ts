@@ -75,7 +75,8 @@ export type MediaDeleteImpactReferenceKind =
   | "customer_notification"
   | "line_flow"
   | "scheduled_notice"
-  | "friend_add_rule";
+  | "friend_add_rule"
+  | "recipe";
 
 /** 登録メディアを消す前に、運用者が確認する現在の使用先。 */
 export interface MediaDeleteImpactReference {

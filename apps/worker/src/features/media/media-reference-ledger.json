@@ -9,6 +9,13 @@
   "backup": "移行の時の控えの表。読まれない",
   "unreviewed": "今ある列で、画像の住所が入るかをまだ個別に確かめていない。確かめたら確かめる一覧か上の理由へ移す"
  },
+ "notes": {
+  "account_style_preferences.cards_json": "ダッシュボードに並べるカードの種類の一覧。読み書きはカードの決まった鍵だけを通す",
+  "account_styles.cards_json": "同上（今のスタイルのカードの種類の一覧）",
+  "account_styles.settings_json": "日数などの数だけ。保存の時に 1〜365 の数以外は断る",
+  "nen_knowledge_articles.body": "AI 相談が読む知識の本文。マイグレーションで入れる文章で、画面から画像を入れる口が無い",
+  "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない"
+ },
  "excluded": {
   "_617_backup_mileage_rewards": {
    "backup": [
@@ -44,19 +51,15 @@
   "account_style_preferences": {
    "notMedia": [
     "answers_json",
+    "cards_json",
     "metrics_json"
-   ],
-   "unreviewed": [
-    "cards_json"
    ]
   },
   "account_styles": {
    "notMedia": [
     "answers_json",
-    "metrics_json"
-   ],
-   "unreviewed": [
     "cards_json",
+    "metrics_json",
     "settings_json"
    ]
   },
@@ -1226,11 +1229,9 @@
   },
   "nen_knowledge_articles": {
    "notMedia": [
+    "body",
     "source_url",
     "tags_json"
-   ],
-   "unreviewed": [
-    "body"
    ]
   },
   "nen_pet_profiles": {
@@ -1432,7 +1433,7 @@
    ]
   },
   "platform_settings": {
-   "unreviewed": [
+   "notMedia": [
     "value"
    ]
   },
@@ -1445,11 +1446,6 @@
    "notMedia": [
     "questions_json",
     "tags_json"
-   ]
-  },
-  "recipes": {
-   "unreviewed": [
-    "items_json"
    ]
   },
   "ref_tracking": {

@@ -128,19 +128,19 @@ export async function findMediaReferences(
     tenantId = (await db.prepare('SELECT tenant_id FROM line_accounts WHERE id = ?').bind(input.accountId)
       .first<{ tenant_id: string | null }>())?.tenant_id ?? null;
   }
-  const seen = new Set<string>();
-  const usages: MediaReferenceUsage[] = [];
+  // 同じ使用先が自分のアカウントとほかのアカウントの両方で見つかったら、見せられる方を残す。
+  const found = new Map<string, MediaReferenceUsage>();
   for (const row of rows) {
     const source = MEDIA_REFERENCE_SOURCES[Number(row.source_index)];
     const refId = String(row.ref_id ?? '');
     const key = `${row.kind}:${refId}`;
-    if (!source || seen.has(key)) continue;
-    seen.add(key);
+    if (!source || found.get(key)?.state === 'available') continue;
     const sharedIds = accountIdsOf(row.account_ids);
     const visible = (input.accountId !== null && (row.account_id === input.accountId || sharedIds.includes(input.accountId)))
       || (tenantId !== null && row.account_id === `@tenant:${tenantId}`)
       || (source.global === true && row.account_id === null && sharedIds.length === 0);
-    usages.push({
+    if (found.has(key) && !visible) continue;
+    found.set(key, {
       refKind: source.kind,
       refId,
       name: visible ? row.name : null,
@@ -148,5 +148,5 @@ export async function findMediaReferences(
       state: visible ? 'available' : 'unavailable',
     });
   }
-  return { usages, skippedTables };
+  return { usages: [...found.values()], skippedTables };
 }

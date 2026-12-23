@@ -16,7 +16,7 @@ import { MEDIA_USAGE_SCAN_COLUMNS } from './media-usage-scan.js';
  * どちらにも無い列は、画像を消す前の確認から黙って漏れる。
  */
 
-type Ledger = { reasons: Record<string, string>; excluded: Record<string, Record<string, string[]>> };
+type Ledger = { reasons: Record<string, string>; notes?: Record<string, string>; excluded: Record<string, Record<string, string[]>> };
 const ledger = JSON.parse(readFileSync(join(import.meta.dirname, 'media-reference-ledger.json'), 'utf8')) as Ledger;
 
 /** 画像の住所・メディアID・本文を持ち得る列の名前。 */
@@ -103,8 +103,16 @@ describe('画像を持ち得る列の台帳', () => {
     expect(found).toEqual({ usages: [], skippedTables: [] });
   });
 
+  it('理由の補足は対象外の列にだけ付き、中身がある', () => {
+    const excluded = excludedColumns();
+    for (const [column, note] of Object.entries(ledger.notes ?? {})) {
+      expect(excluded.has(column), column).toBe(true);
+      expect(note.trim().length, column).toBeGreaterThan(0);
+    }
+  });
+
   it('まだ確かめていない列は増やさない', () => {
     const unreviewed = [...excludedColumns()].filter(([, reason]) => reason === 'unreviewed').map(([column]) => column);
-    expect(unreviewed.length).toBeLessThanOrEqual(6);
+    expect(unreviewed).toEqual([]);
   });
 });
