@@ -366,6 +366,28 @@ describe('friend-add rule data contracts', () => {
     expect(stop.status).toBe(409);
   });
 
+  it('旧フォルダの改名を共通表と設定の版へ一度だけ反映する', async () => {
+    seedRuleAndRun(testDb);
+    const created = await app(testDb.db).request('/api/friend-add-rules/folders', json(
+      'POST', { accountId: 'account-1', name: '紹介' }, 'friend-add-folder-rename-01',
+    ));
+    expect(created.status).toBe(201);
+    const { data: { id } } = await created.json() as { data: { id: string } };
+    testDb.raw.prepare("UPDATE friend_add_rules SET folder_name='紹介' WHERE id='rule-1'").run();
+    const before = testDb.raw.prepare("SELECT lock_version FROM friend_add_rules WHERE id='rule-1'").get() as { lock_version: number };
+
+    const renamed = await app(testDb.db).request(`/api/friend-add-rules/folders/${id}`, json(
+      'PATCH', { accountId: 'account-1', name: '店頭', color: '#16a34a' },
+    ));
+    expect(renamed.status).toBe(200);
+    expect(testDb.raw.prepare('SELECT name,color FROM folders WHERE id=?').get(id))
+      .toEqual({ name: '店頭', color: '#16a34a' });
+    expect(testDb.raw.prepare('SELECT name,color FROM friend_add_rule_folders WHERE id=?').get(id))
+      .toEqual({ name: '店頭', color: '#16a34a' });
+    expect(testDb.raw.prepare("SELECT folder_id,folder_name,lock_version FROM friend_add_rules WHERE id='rule-1'").get())
+      .toEqual({ folder_id: id, folder_name: '店頭', lock_version: before.lock_version + 1 });
+  });
+
   it('停止routeは別account・停止済みの受け皿を数えず、公開中ルールを保つ', async () => {
     seedRuleAndRun(testDb);
     seedFallback(testDb, { id: 'fallback-other', accountId: 'account-2', status: 'published' });
