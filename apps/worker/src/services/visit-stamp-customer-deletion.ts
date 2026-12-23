@@ -25,7 +25,7 @@ export async function stampCustomerDeletion(db:D1Database,friendId:string,accoun
   if(remaining){
    const wallets=(await db.prepare(`SELECT w.rowid,w.card_id,COALESCE(c.series_id,c.id) series_id,w.friend_id,w.version FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id
     WHERE w.friend_id=? AND COALESCE(c.series_id,c.id) IN(SELECT series_id FROM visit_stamp_series_members WHERE program_id=? AND holder_key=?)`).bind(friendId,first.program_id,first.holder_key).all<Wallet>()).results;
-   const discardedBySeries=new Map<string,string[]>();
+   const discardedBySeries=new Map<string,string[]>(),transferredCards=new Set<string>();
    for(const w of wallets){
     const remainingWallet=await db.prepare('SELECT rowid,version FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(w.card_id,remaining.id).first<{rowid:number;version:number}>();
     const sourceExists='EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE rowid=? AND friend_id=? AND version=?)';
@@ -37,13 +37,18 @@ export async function stampCustomerDeletion(db:D1Database,friendId:string,accoun
      continue;
     }
     statements.push(stampCasGuard(db,`${sourceExists} AND NOT EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?)`,[...sourceArgs,w.card_id,remaining.id]));
-    statements.push(db.prepare('UPDATE visit_stamp_wallets SET friend_id=?,version=version+1 WHERE rowid=?').bind(remaining.id,w.rowid));preservedWalletRows.add(w.rowid);
+    statements.push(db.prepare('UPDATE visit_stamp_wallets SET friend_id=?,version=version+1 WHERE rowid=?').bind(remaining.id,w.rowid));preservedWalletRows.add(w.rowid);transferredCards.add(w.card_id);
    }
    statements.push(stampCasGuard(db,`NOT EXISTS(SELECT 1 FROM visit_stamp_holder_aliases WHERE program_id=? AND alias_kind='friend' AND alias_id=? AND holder_key<>?)`,[first.program_id,remaining.id,first.holder_key]));
    statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key) VALUES(?,?,'friend',?,?)`).bind(first.program_id,first.tenant_id,remaining.id,first.holder_key));
+   // 受理済みの付与がまだ到達していない旧財布も、削除時に引き継げなかった対象として記録する。
+   const planned=(await db.prepare(`SELECT DISTINCT c.id FROM visit_stamp_award_operations o,json_each(o.allocation_plan_json,'$.cards') target
+    JOIN visit_stamp_cards c ON c.id=target.value WHERE o.program_id=? AND o.holder_key=? AND o.status='pending' AND c.reward_rule='balance' AND c.tenant_id=?`)
+    .bind(first.program_id,first.holder_key,first.tenant_id).all<{id:string}>()).results;
+   const untransferred=planned.filter(c=>!transferredCards.has(c.id)).map(c=>c.id);
    const erasures=group.map(member=>{
-    const json=member.erased_friend_ids_json??'[]',discarded=discardedBySeries.get(member.series_id)??[];
-    return {id:member.id,json:member.friend_id===friendId||wallets.some(w=>w.series_id===member.series_id)?recordStampErasure(json,friendId,discarded,member.friend_id===friendId):json};
+    const json=member.erased_friend_ids_json??'[]',discarded=[...discardedBySeries.get(member.series_id)??[],...(member.id===first.id?untransferred:[])];
+    return {id:member.id,json:member.friend_id===friendId||discarded.length||wallets.some(w=>w.series_id===member.series_id)?recordStampErasure(json,friendId,discarded,member.friend_id===friendId):json};
    });
    statements.push(db.prepare(`UPDATE visit_stamp_series_members SET erased_friend_ids_json=(SELECT json_extract(history.value,'$.json') FROM json_each(?) history WHERE json_extract(history.value,'$.id')=visit_stamp_series_members.id),
     friend_id=CASE WHEN friend_id=? THEN ? ELSE friend_id END,revision=revision+1,program_revision=program_revision+1,

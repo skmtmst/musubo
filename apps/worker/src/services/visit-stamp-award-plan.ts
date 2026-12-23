@@ -87,6 +87,21 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
   const key=c.id+':'+m.friend_id;if(wallets.has(key))return;
   prelude.push(db.prepare('INSERT OR IGNORE INTO visit_stamp_wallets(card_id,friend_id) VALUES(?,?)').bind(c.id,m.friend_id));wallets.add(key);
  }
+ const rootSource=operation.source_entry_id?sources.get(operation.source_entry_id):undefined;
+ const walletDestinations=new Map<string,{unavailable:number;source_alive:number;has_wallet:number}>();
+ async function awardWalletDestination(target:CardRow=card,owner:StampMember=member){
+  if(!rootSource)return null;
+  const key=target.id+':'+owner.friend_id,cached=walletDestinations.get(key);if(cached)return cached;
+  const from='FROM (SELECT ? program_id,? holder_key,? card_id,? friend_id,? source_friend_id) d';
+  const sourceAlive='EXISTS(SELECT 1 FROM friends WHERE id=d.source_friend_id)';
+  const hasWallet='EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=d.card_id AND friend_id=d.friend_id)';
+  const unavailable=legacyWalletUnavailableSql('d','d.card_id','d.source_friend_id',true);
+  const args=[owner.program_id,owner.holder_key,target.id,owner.friend_id,rootSource.friend_id];
+  const state=(await db.prepare(`SELECT CASE WHEN ${unavailable} THEN 1 ELSE 0 END unavailable,${sourceAlive} source_alive,${hasWallet} has_wallet ${from}`).bind(...args).first<{unavailable:number;source_alive:number;has_wallet:number}>())!;
+  prelude.push(stampCasGuard(db,`EXISTS(SELECT 1 ${from} WHERE (CASE WHEN ${unavailable} THEN 1 ELSE 0 END)=? AND ${sourceAlive}=? ${state.unavailable?`AND ${hasWallet}=?`:''})`,
+   [...args,state.unavailable,state.source_alive,...state.unavailable?[state.has_wallet]:[]]));
+  walletDestinations.set(key,state);return state;
+ }
  async function receipt(){
   if(member.receipt_initialized)return;
   member.receipt_initialized=1;
@@ -108,25 +123,30 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
   const goals=member.completed_goals+(previous.progress===previous.slot_count&&!previous.goal_finalized_at?1:0);
   const target=settings.completion==='next_card'&&goals>=(settings.upgradeAfterGoals??1)?settings.nextCardId!:member.series_id;
   const definition=plan.cards[target];if(!definition)throw new StampError('次のカードの設定を確認してください',409);
-  const nextCard=await rawStampCard(db,definition),latest=await latestStampCard(db,nextCard.id);
-  if(!latest.active&&target!==member.series_id){
-   plan.blockedNextSeriesId=target;
-   return false;
+  const nextCard=await rawStampCard(db,definition),latest=await latestStampCard(db,nextCard.id),series=stampSeriesId(nextCard);
+  const existing=series!==member.series_id?await db.prepare('SELECT * FROM visit_stamp_series_members WHERE series_id=? AND holder_key=?').bind(series,member.holder_key).first<StampMember>():null;
+  const destination=nextCard.reward_rule==='balance'?await awardWalletDestination(nextCard,existing??member):null;
+  if(!destination?.unavailable){
+   if(!latest.active&&target!==member.series_id){
+    plan.blockedNextSeriesId=target;
+    return false;
+   }
+   await live(nextCard);
   }
-  await live(nextCard);
   if(goals!==member.completed_goals){previous.goal_finalized_at=plan.at;member.completed_goals=goals;}
   if(previous.status==='full')previous.status='closed';previous.closed_at??=plan.at;
   card=nextCard;
   if(stampSeriesId(card)!==member.series_id){
-   const series=stampSeriesId(card),id=stampMemberId(series,member.holder_key),existing=await db.prepare('SELECT * FROM visit_stamp_series_members WHERE series_id=? AND holder_key=?').bind(series,member.holder_key).first<StampMember>();
-   if(existing?.current_issue_id||existing?.receipt_initialized)throw new StampError('次の種類の発行済みカードを確認してください',409);
+   const id=stampMemberId(series,member.holder_key);
+   if(!destination?.unavailable&&(existing?.current_issue_id||existing?.receipt_initialized))throw new StampError('次の種類の発行済みカードを確認してください',409);
    const next=existing??{...member,id,series_id:series,current_card_id:card.id,current_issue_id:null,stage:member.stage+1,revision:0,program_revision:0,receipt_initialized:0,completed_goals:0,legacy_closed_at:null,legacy_goal_baseline:null,legacy_transfer_balance:0,legacy_adjustment_delta:0};
    members.set(next.id,{member:next,revision:next.revision,created:!existing});
    if(!existing)prelude.push(db.prepare(`INSERT INTO visit_stamp_series_members(id,tenant_id,series_id,program_id,holder_key,friend_id,current_card_id,stage) VALUES(?,?,?,?,?,?,?,?)`).bind(next.id,next.tenant_id,series,next.program_id,next.holder_key,next.friend_id,card.id,next.stage));
    member=next;
   }
-  member.current_card_id=card.id;
-  if(card.reward_rule==='milestone')await freshIssue(previous);else{issue=null;member.current_issue_id=null;}
+  if(!destination?.unavailable||!existing){member.current_card_id=card.id;
+   if(card.reward_rule==='milestone')await freshIssue(previous);else{issue=null;member.current_issue_id=null;}
+  }else issue=null;
   return true;
  }
  function cost(){return prelude.length+issues.size*2+allocations.length+members.size*2+children.size*2+4;}
@@ -139,7 +159,9 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
  }
  function account(unit:StampWorkUnit,amount:number){unit.remaining-=amount;applied+=amount;if(unit.operationId&&unit.operationId!==operation.id)children.set(unit.operationId,(children.get(unit.operationId)??0)+amount);if(!unit.remaining)plan.cursor!++;}
  for(let step=0;step<32&&cost()<76;step++){
-  await live(card);await receipt();
+  const destination=card.reward_rule==='balance'||(!member.receipt_initialized&&rootSource?.friend_id!==member.friend_id)?await awardWalletDestination():null;
+  if(card.reward_rule!=='balance'||!destination?.unavailable)await live(card);
+  if(destination?.unavailable){if(destination.has_wallet)member.receipt_initialized=1;}else await receipt();
   while(plan.cursor!<plan.units.length&&!plan.units[plan.cursor!].remaining)plan.cursor!++;
   if(plan.cursor!>=plan.units.length){if(!issue&&card.reward_rule==='milestone')await freshIssue(null);break;}
   const unit=plan.units[plan.cursor!],unitEntry=unit.entryId??operation.source_entry_id;
@@ -180,7 +202,18 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
    }
   }
   if(card.reward_rule==='balance'){
-   wallet(card,member);allocations.push(...await legacyStampAllocation(db,{member,card,operationId:unit.operationId??operation.id,sourceEntryId:unitEntry,amount:unit.remaining,part:plan.part++,accountId:plan.accountId,at:unit.at??plan.at,originalId:unit.originalId,walletPrepared:true,allocationKind:unit.kind,source:sources.get(unitEntry??''),extraOperationId:unit.extraOperationId}));
+   if(destination?.unavailable){
+    const entryId=crypto.randomUUID(),op=unit.operationId??operation.id,part=plan.part++,amount=unit.remaining;
+    if(unit.originalId)allocations.push(stampAllocationGuard(db,unit.originalId,amount,'restore'));
+    allocations.push(db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES(?,?,?,?,'restore',0,'削除された旧財布のため残高に反映しません',?,?)`).bind(entryId,card.id,rootSource!.friend_id,plan.accountId,'allocation:'+op+':'+part,unit.at??plan.at),
+     db.prepare(`INSERT INTO visit_stamp_issue_allocations(id,operation_id,legacy_member_id,entry_id,delta,source_delta,kind,part_no,original_allocation_id,occurred_at,legacy_extra_operation_id)
+      VALUES(?,?,?,?,0,?,?,?,?,?,?)`).bind(crypto.randomUUID(),op,member.id,entryId,amount,unit.kind,part,unit.originalId??null,unit.at??plan.at,unit.extraOperationId??null));
+    account(unit,amount);continue;
+   }
+   const source=sources.get(unitEntry??'');
+   // 同じ旧財布が付け替えられた場合、受理時の台帳で既に加算した分をもう一度加算しない。
+   const ledgerSource=source&&destination&&!destination.source_alive&&source.friend_id===rootSource?.friend_id&&source.card_id===card.id?{...source,friend_id:member.friend_id!}:source;
+   wallet(card,member);allocations.push(...await legacyStampAllocation(db,{member,card,operationId:unit.operationId??operation.id,sourceEntryId:unitEntry,amount:unit.remaining,part:plan.part++,accountId:plan.accountId,at:unit.at??plan.at,originalId:unit.originalId,walletPrepared:true,allocationKind:unit.kind,source:ledgerSource,extraOperationId:unit.extraOperationId}));
    if(unit.extraOperationId&&unit.kind==='restore')allocations.push(...legacyExtraRestoreDebit(db,unit.extraOperationId,unit.remaining,unit.operationId??operation.id,plan.part));
    account(unit,unit.remaining);continue;
   }

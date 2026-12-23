@@ -241,3 +241,33 @@ it('停止中の次の種類へまたがる押印で、受理済みでも未配�
  const offered=await offerStampReward(fixture.db,normal.id,'friend','shop','reward-5','earned',first.issuedCardId);
  await expect(useStampReward(fixture.db,offered.id,'friend','shop','staff','1234')).resolves.toMatchObject({status:'used'});
 });
+
+it('付与の後継会員のrevisionだけが変わった場合に発行と配分を同じ取引で巻き戻す',async()=>{
+ const next=await saveStampCard(fixture.db,tenant,{name:'次の種類',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings});
+ const root=await saveStampCard(fixture.db,tenant,{name:'最初の種類',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings:{...settings,completion:'next_card',nextCardId:next.id}});
+ const input={cardId:root.id,friendId:'friend',accountId:'shop',count:20,requestId:'full-before-advance',kind:'manual' as const,reason:'来店',actorId:'staff'};
+ const full=await grantStamps(fixture.db,input);
+ const {currentStampIssueContext}=await import('./visit-stamp-issues.js');
+ const {acceptStampAward,applyAwardChunk}=await import('./visit-stamp-awards.js');
+ type Operation=import('./visit-stamp-awards.js').AwardOperation;
+ const ctx=await currentStampIssueContext(fixture.db,root.id,'friend','shop');
+ const id='member:'+next.id+':'+ctx.member.holder_key;
+ fixture.raw.prepare('INSERT INTO visit_stamp_series_members(id,tenant_id,series_id,program_id,holder_key,friend_id,current_card_id,stage) VALUES(?,?,?,?,?,?,?,1)').run(id,tenant,next.id,ctx.member.program_id,ctx.member.holder_key,'friend',next.id);
+ const known=new WeakMap<D1PreparedStatement,string>(),prepare=fixture.db.prepare.bind(fixture.db),batch=fixture.db.batch.bind(fixture.db);
+ fixture.db.prepare=(sql:string)=>{const stmt=prepare(sql),bind=stmt.bind.bind(stmt);stmt.bind=(...args:unknown[])=>{const bound=bind(...args);known.set(bound,sql);return bound;};return stmt;};
+ let changed=false;
+ fixture.db.batch=async<T>(statements:D1PreparedStatement[])=>{
+  if(!changed&&statements.some(stmt=>known.get(stmt)?.includes('UPDATE visit_stamp_series_members SET current_card_id=?,current_issue_id=?,receipt_initialized='))){
+   changed=true;fixture.raw.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=?').run(id);
+  }
+  return batch<T>(statements);
+ };
+ await expect(acceptStampAward(fixture.db,ctx,{...input,count:1,requestId:'advance-race'})).rejects.toMatchObject({status:409,code:'operation_pending'});
+ expect(changed).toBe(true);
+ const operation=fixture.raw.prepare("SELECT * FROM visit_stamp_award_operations WHERE operation_key='advance-race'").get() as Operation;
+ expect(operation).toMatchObject({status:'pending',applied_delta:0});
+ expect(fixture.raw.prepare('SELECT current_issue_id,revision FROM visit_stamp_series_members WHERE id=?').get(id)).toEqual({current_issue_id:null,revision:1});
+ expect(fixture.raw.prepare('SELECT id,status,progress FROM visit_stamp_issued_cards').all()).toEqual([{id:full.issuedCardId,status:'full',progress:20}]);
+ expect((await applyAwardChunk(fixture.db,operation)).status).toBe('completed');
+ expect(fixture.raw.prepare('SELECT progress FROM visit_stamp_issued_cards WHERE member_id=?').get(id)).toEqual({progress:1});
+});

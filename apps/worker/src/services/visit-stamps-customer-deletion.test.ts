@@ -301,3 +301,115 @@ it.each(['reverse','restore'] as const)('受理済みの%sを一部適用して�
  expect(stampTablesSnapshot()).toBe(snapshot);
  expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 },60000);
+
+it.each(['before','during','receipt','stopped','absent','milestone-receipt'] as const)('受け付けた通常の付与が旧財布へ配る前にAを削除しても、Bの財布へ流れず、処理待ちで残らず、二重にならない（%s）',async(scenario)=>{
+ const {stampOwnedOperation}=await import('./visit-stamp-history.js');
+ type Operation=import('./visit-stamp-awards.js').AwardOperation;
+ const base={...s,receiptBonus:0,firstVisitBonus:0};
+ const target=await saveStampCard(f.db,tenant,{name:'旧財布',active:true,accountIds:['a','b'],expectedVersion:0,settings:{...base,receiptBonus:scenario==='receipt'||scenario==='absent'?4:0}});
+ let next=target.id,intermediateId:string|undefined;
+ for(let i=0;i<3;i++){
+  const tier=await saveStampCard(f.db,tenant,{name:'1マスのカード'+i,active:true,accountIds:['a','b'],expectedVersion:0,rewardRule:'milestone',
+   settings:{...base,receiptBonus:scenario==='milestone-receipt'&&i===1?4:0,slotCount:1,rewards:[{id:'one',name:'1個',stamps:1}],completion:'next_card',nextCardId:next,upgradeAfterGoals:100}});
+  next=tier.id;if(i===1)intermediateId=tier.id;
+ }
+ const root=next;
+ const input={cardId:root,friendId:'friend-a',accountId:'a',count:305,kind:'manual' as const,reason:'来店の押印',actorId:'staff',requestId:'grant-before-delete'};
+ await expect(grantStamps(f.db,input)).rejects.toMatchObject({status:409,code:'operation_pending'});
+ const accepted=f.raw.prepare('SELECT * FROM visit_stamp_award_operations WHERE operation_key=?').get(input.requestId) as Operation;
+ expect(accepted.status).toBe('pending');
+ const legacyBefore=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_issue_allocations WHERE operation_id=? AND legacy_member_id IS NOT NULL').get(accepted.id);
+ expect(legacyBefore).toEqual({n:0});
+ if(scenario!=='absent')addRemainingWallet(target.id);
+ const before=storedWallet(target.id,'friend-b');
+ if(scenario==='milestone-receipt')addRemainingWallet(intermediateId!);
+ const intermediateBefore=storedWallet(intermediateId!,'friend-b');
+ let deleted=false,raced=false;
+ if(scenario==='during'){
+  const prepared=new WeakMap<D1PreparedStatement,string>(),prepare=f.db.prepare.bind(f.db),batch=f.db.batch.bind(f.db);
+  f.db.prepare=(sql:string)=>{const stmt=prepare(sql),bind=stmt.bind.bind(stmt);stmt.bind=(...args:unknown[])=>{const bound=bind(...args);prepared.set(bound,sql);return bound;};return stmt;};
+  f.db.batch=async<T>(statements:D1PreparedStatement[])=>{
+   if(!deleted&&statements.some(stmt=>prepared.get(stmt)?.includes('カードの種類切替で押印を引継'))){
+    deleted=true;await remove('a');
+   }
+   return batch<T>(statements);
+  };
+ }else{await remove('a');deleted=true;}
+ if(scenario==='stopped')f.raw.prepare('UPDATE visit_stamp_cards SET active=0,version=version+1 WHERE id=?').run(target.id);
+ let result:Awaited<ReturnType<typeof stampOwnedOperation>>|undefined;
+ for(let i=0;i<100&&result?.status!=='completed';i++){
+  try{result=await stampOwnedOperation(f.db,root,deleted?'friend-b':'friend-a',deleted?'b':'a',accepted.id,true);}
+  catch(error){if(scenario!=='during'||!deleted||raced)throw error;expect(error).toMatchObject({status:409});raced=true;}
+ }
+ expect(deleted).toBe(true);
+ if(scenario==='during')expect(raced).toBe(true);
+ expect(storedWallet(target.id,'friend-a')).toBeUndefined();
+ expect(result?.status).toBe('completed');
+ expect(result?.status).toBe('completed');
+ expect(storedWallet(target.id,'friend-b')).toEqual(before);
+ if(scenario==='milestone-receipt')expect(storedWallet(intermediateId!,'friend-b')).toEqual(intermediateBefore);
+ if(scenario==='receipt'){await stampWallet(f.db,root,'friend-b','b');expect(storedWallet(target.id,'friend-b')).toEqual(before);}
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_award_operations WHERE status='pending'").get()).toEqual({n:0});
+ const legacy=f.raw.prepare("SELECT a.delta,a.source_delta,e.delta ledger_delta,e.friend_id FROM visit_stamp_issue_allocations a JOIN visit_stamp_entries e ON e.id=a.entry_id WHERE a.operation_id=? AND a.legacy_member_id IS NOT NULL").all(accepted.id);
+ expect(legacy).toEqual([{delta:0,source_delta:5,ledger_delta:0,friend_id:'friend-a'}]);
+ expect(result).toMatchObject({status:'completed',total:305,applied:305});
+ expect(f.raw.prepare('SELECT SUM(progress) n FROM visit_stamp_issued_cards').get()).toEqual({n:300});
+ const snapshot=JSON.stringify(f.raw.prepare('SELECT * FROM visit_stamp_issue_allocations ORDER BY rowid').all())+JSON.stringify(f.raw.prepare('SELECT * FROM visit_stamp_wallets ORDER BY rowid').all());
+ const again=await stampOwnedOperation(f.db,root,'friend-b','b',accepted.id,true);
+ expect(again).toEqual(result);
+ await expect(grantStamps(f.db,{...input,friendId:'friend-b',accountId:'b'})).rejects.toBeTruthy();
+ expect(JSON.stringify(f.raw.prepare('SELECT * FROM visit_stamp_issue_allocations ORDER BY rowid').all())+JSON.stringify(f.raw.prepare('SELECT * FROM visit_stamp_wallets ORDER BY rowid').all())).toBe(snapshot);
+ if(scenario==='before'){
+  const {reverseStampEntry}=await import('./visit-stamps.js');
+  const source=entryId(root,input.requestId);
+  await expect(reverseStampEntry(f.db,source,tenant,'staff','付与の取消')).rejects.toMatchObject({status:409,code:'operation_pending'});
+  const reverse=f.raw.prepare('SELECT id FROM visit_stamp_award_operations WHERE operation_key=?').get('reverse:'+source) as {id:string};
+  let reversed=await stampOwnedOperation(f.db,root,'friend-b','b',reverse.id,true);
+  for(let i=0;i<100&&reversed.status==='pending';i++)reversed=await stampOwnedOperation(f.db,root,'friend-b','b',reverse.id,true);
+  expect(reversed).toMatchObject({status:'completed',applied:-305});
+  expect(storedWallet(target.id,'friend-b')).toEqual(before);
+  expect(f.raw.prepare(`SELECT a.delta,a.source_delta,e.delta ledger_delta,e.friend_id FROM visit_stamp_issue_allocations a JOIN visit_stamp_entries e ON e.id=a.entry_id
+    WHERE a.operation_id=? AND a.legacy_member_id IS NOT NULL`).all(reverse.id)).toEqual([{delta:0,source_delta:-5,ledger_delta:0,friend_id:'friend-a'}]);
+ }
+ expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+},60000);
+
+it('削除済みの重複財布への訂正は書き込みの照合へ進む前に断る',async()=>{
+ const c=await legacyCardWithMember();
+ addRemainingWallet(c);await remove('a');
+ const source=entryId(c,'six'),before=stampTablesSnapshot();
+ const {assertStampCorrectionAllowed}=await import('./visit-stamp-erased-friends.js');
+ const {stampCorrectionContext}=await import('./visit-stamp-issues.js');
+ const {reverseMilestoneEntry}=await import('./visit-stamp-corrections.js');
+ const batch=vi.spyOn(f.db,'batch');
+ await expect(assertStampCorrectionAllowed(f.db,{card_id:c,friend_id:'friend-a'})).rejects.toMatchObject(deletedCorrection);
+ await expect(stampCorrectionContext(f.db,{card_id:c,friend_id:'friend-a',line_account_id:'a'})).rejects.toMatchObject(deletedCorrection);
+ await expect(reverseMilestoneEntry(f.db,source,tenant,'staff','押印の取消')).rejects.toMatchObject(deletedCorrection);
+ expect(batch).not.toHaveBeenCalled();
+ expect(stampTablesSnapshot()).toBe(before);
+});
+
+it.each([false,true])('受理時に旧財布へ加算済みの付与は、削除後に再加算しない（重複=%s）',async(duplicate)=>{
+ const c=await legacyCardWithMember();
+ const {currentStampIssueContext}=await import('./visit-stamp-issues.js');
+ const {acceptStampAward}=await import('./visit-stamp-awards.js');
+ const ctx=await currentStampIssueContext(f.db,c,'friend-a','a');
+ if(duplicate)addRemainingWallet(c);
+ const known=new WeakMap<D1PreparedStatement,string>(),prepare=f.db.prepare.bind(f.db),batch=f.db.batch.bind(f.db);
+ f.db.prepare=(sql:string)=>{const stmt=prepare(sql),bind=stmt.bind.bind(stmt);stmt.bind=(...args:unknown[])=>{const bound=bind(...args);known.set(bound,sql);return bound;};return stmt;};
+ let deleted=false,afterDeletion:Record<string,unknown>|undefined;
+ f.db.batch=async<T>(statements:D1PreparedStatement[])=>{
+  const result=await batch<T>(statements);
+  if(!deleted&&statements.some(stmt=>known.get(stmt)?.includes('INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,source_entry_id,total_delta'))){
+   deleted=true;await remove('a');afterDeletion=storedWallet(c,'friend-b');
+  }
+  return result;
+ };
+ const op=await acceptStampAward(f.db,ctx,{cardId:c,friendId:'friend-a',accountId:'a',count:2,kind:'manual',reason:'受付済み',actorId:'staff',requestId:'accepted-legacy'});
+ expect(deleted).toBe(true);
+ expect(op).toMatchObject({status:'completed',applied_delta:2,total_delta:2});
+ expect(afterDeletion?.balance).toBe(duplicate?7:12);
+ expect(storedWallet(c,'friend-b')).toEqual(afterDeletion);
+ expect(f.raw.prepare('SELECT delta,COALESCE(source_delta,delta) source_delta FROM visit_stamp_issue_allocations WHERE operation_id=?').all(op.id)).toEqual([{delta:duplicate?0:2,source_delta:2}]);
+ expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
