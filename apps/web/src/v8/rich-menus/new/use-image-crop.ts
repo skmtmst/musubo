@@ -23,7 +23,7 @@ const ACCEPTED_TYPES = ['image/png', 'image/jpeg']
  * 画像を入れてから決まるまで（入れる→真ん中の範囲で自動で決める→リッチメニュー用の画像にする→決まった）の状態。
  * 範囲を変えたい人だけ［範囲を調整する］で範囲を選ぶ形（open）を開く。画像を作っている間は working。
  * 真ん中の範囲でも引き伸ばしすぎる画像は自動で決めず、理由をつけて範囲を選ぶ形を開く（stretchProblem）。
- * 新しく入れた・外した・形を変えた時は token を進め、前に始めた画像づくりが後から枠を上書きしないようにする。
+ * 新しく入れた・消した・形を変えた時は token を進め、前に始めた画像づくりが後から枠を上書きしないようにする。
  */
 export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
   const ratio = dims.width / dims.height
