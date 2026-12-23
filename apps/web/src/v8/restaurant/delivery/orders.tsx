@@ -22,7 +22,7 @@ import Pagination from '@/components/shared/pagination'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
-import { ActionCell, DataTable, TableHeadRow, TableStateRow, Td, Th, Tr } from '@/components/shared/table'
+import { ActionCell, DataTable, StatusCell, TableHeadRow, TableStateRow, Td, Th, Tr } from '@/components/shared/table'
 import { Tabs, type TabItem } from '@/components/shared/tabs'
 import TruncatedText from '@/components/shared/truncated-text'
 import {
@@ -33,6 +33,7 @@ import {
   type DeliveryOrderSummary,
   type DeliveryOrderTab,
   type DeliveryOrdersData,
+  type DeliveryPendingResult,
   type DeliveryService,
   type DeliveryServiceState,
   type DeliveryUrgency,
@@ -49,6 +50,8 @@ import {
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
 import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
+import { isBulkAcceptOrder } from './bulk-accept'
+import { isPendingSending, pendingActionWord, pendingBlockReason } from './pending-result'
 
 const CONNECTION_LABELS: Record<DeliveryConnectionStatus, string> = {
   connected: '接続済み',
@@ -115,6 +118,16 @@ export function UrgencyMark({ urgency }: { urgency: DeliveryUrgency }) {
       {Icon ? <Icon size={16} aria-hidden="true" /> : null}
       {urgencyLabel(urgency)}
     </StatusBadge>
+  )
+}
+
+/** 送った結果が分からない注文の印。一覧と詳細で同じ形にする。 */
+export function PendingResultMark({ pending }: { pending: DeliveryPendingResult }) {
+  const sending = isPendingSending(pending)
+  return (
+    <span className={styles.urgencyCell} title={`${pendingActionWord(pending.action)}：${pendingBlockReason(pending)}`}>
+      <StatusBadge tone={sending ? 'info' : 'warning'} size="delivery">{sending ? '送信中' : '確認待ち'}</StatusBadge>
+    </span>
   )
 }
 
@@ -263,10 +276,13 @@ function OrderRow({
   order,
   nowMs,
   busy,
+  bulkBusy,
   canManage,
   uberOrderActionsEnabled,
   checked,
   selectable,
+  selectionDisabledReason,
+  showOrderStatus,
   onToggleSelect,
   onOpen,
   onAccept,
@@ -277,12 +293,17 @@ function OrderRow({
   order: DeliveryOrderSummary
   nowMs: number
   busy: boolean
+  bulkBusy: boolean
   canManage: boolean
   uberOrderActionsEnabled: boolean
   /** まとめて受け付ける相手として選んでいるか。 */
   checked: boolean
   /** 新着だけ選べる（受け付けたあとの注文はまとめて受け付けられない）。 */
   selectable: boolean
+  /** 店舗の照合ずれなどで選択操作を止めている理由。 */
+  selectionDisabledReason?: string
+  /** 確認待ち・送信中の印の下に、注文の段階を出すか。 */
+  showOrderStatus: boolean
   onToggleSelect: (id: string, checked: boolean) => void
   onOpen: (id: string) => void
   onAccept: (order: DeliveryOrderSummary) => void
@@ -291,6 +312,9 @@ function OrderRow({
   onHandOver: (order: DeliveryOrderSummary) => void
 }) {
   const preparing = order.service === 'ubereats' && !uberOrderActionsEnabled
+  const pending = order.pendingResult ?? null
+  /* 選べない理由。確認待ちの注文はまとめて受け付けから外す。 */
+  const selectReason = selectionDisabledReason ?? (pending && order.status === 'new' ? pendingBlockReason(pending) : undefined)
   const [menuOpen, setMenuOpen] = useState(false)
   /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell）。 */
   const openItem = { id: 'open', label: '詳細を見る', onSelect: () => onOpen(order.id) }
@@ -302,7 +326,9 @@ function OrderRow({
           <Checkbox
             aria-label={`注文${order.orderNumber}を選ぶ`}
             checked={checked}
-            disabled={!selectable || busy}
+            disabled={Boolean(selectionDisabledReason) || !selectable || busy || bulkBusy}
+            title={selectReason}
+            aria-description={selectReason}
             onCheckedChange={(next) => onToggleSelect(order.id, next)}
           />
         </Td>
@@ -340,21 +366,40 @@ function OrderRow({
           <UrgencyMark urgency={order.urgency} />
         </span>
       </Td>
-      <Td>
-        <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
-          {order.statusLabel || DASH}
-        </StatusBadge>
-      </Td>
+      {/* 確認待ち・送信中の間も、注文がいまどの段階かを2行目に残す（印だけだと新着か調理中か分からない）。「新着」のタブは全部が新着なので出さない。 */}
+      {pending ? (
+        <StatusCell primary={<PendingResultMark pending={pending} />}>
+          {showOrderStatus ? <span className={styles.muted}>{order.statusLabel || DASH}</span> : null}
+        </StatusCell>
+      ) : (
+        <Td>
+          <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
+            {order.statusLabel || DASH}
+          </StatusBadge>
+        </Td>
+      )}
       <ActionCell>
         <span className={styles.rowActions}>
-          {order.status === 'new' && canManage ? (
+          {/* 確認待ちの間は、もう一度送る操作を出さない。詳細を開く入口だけにし、送信中は結果をまだ記録できないので言葉も分ける。 */}
+          {pending ? (
+            <>
+              <Button
+                size="compact" textTone="accent"
+                aria-label={isPendingSending(pending) ? `注文${order.orderNumber}の詳細を見る` : `注文${order.orderNumber}の結果を確かめる`}
+                onClick={() => onOpen(order.id)}
+              >
+                {isPendingSending(pending) ? '詳細を見る' : '結果を確かめる'}
+              </Button>
+              <RowMenu size="row" label={`注文${order.orderNumber}のその他の操作`} open={menuOpen} onOpenChange={setMenuOpen} items={[openItem]} />
+            </>
+          ) : order.status === 'new' && canManage ? (
             <>
               <Button
                 variant="primary"
                 size="compact"
                 busy={busy}
-                disabled={preparing}
-                title={preparing ? PREPARING_WORD : undefined}
+                disabled={preparing || bulkBusy || Boolean(selectionDisabledReason)}
+                title={preparing ? PREPARING_WORD : (selectionDisabledReason ?? (bulkBusy ? 'まとめて受け付けを実行中です' : undefined))}
                 busyLabel="受付中"
                 doneLabel="受付済"
                 aria-label={`注文${order.orderNumber}を受け付ける`}
@@ -367,7 +412,7 @@ function OrderRow({
                 label={`注文${order.orderNumber}のその他の操作`}
                 open={menuOpen}
                 onOpenChange={setMenuOpen}
-                items={[openItem, { id: 'reject', label: '断る', disabled: busy || preparing, onSelect: () => onReject(order) }]}
+                items={[openItem, { id: 'reject', label: '断る', disabled: busy || bulkBusy || preparing || Boolean(selectionDisabledReason), onSelect: () => onReject(order) }]}
               />
             </>
           ) : (order.status === 'cooking' || order.status === 'ready') && canManage ? (
@@ -376,8 +421,8 @@ function OrderRow({
                 size="compact"
                 textTone="accent"
                 busy={busy}
-                disabled={preparing}
-                title={preparing ? PREPARING_WORD : undefined}
+                disabled={preparing || bulkBusy || Boolean(selectionDisabledReason)}
+                title={preparing ? PREPARING_WORD : (selectionDisabledReason ?? (bulkBusy ? 'まとめて受け付けを実行中です' : undefined))}
                 busyLabel="変更中"
                 doneLabel={order.status === 'cooking' ? '準備済' : '受渡済'}
                 aria-label={order.status === 'cooking'
@@ -426,10 +471,20 @@ export interface OrdersBoardProps {
   nowMs: number
   /** まとめて受け付ける相手として選んでいる注文の id。 */
   selected: string[]
+  /** 全ページの選べる新着注文の総数（一括バーの「n件すべてを選択する」用）。 */
+  totalSelectable?: number
   /** まとめて受け付けている間。 */
   bulkBusy: boolean
+  /** 注文単位で送信中かどうか（照合ずれやタブ移動をまたいでも同じ注文の二重押しを塞ぐ）。 */
+  isOrderBusy?: (orderId: string) => boolean
+  /** 店舗の照合ずれなどで選択を止めている理由。 */
+  selectionDisabledReason?: string
   onToggleSelect: (id: string, checked: boolean) => void
-  onToggleSelectAll: (checked: boolean) => void
+  onToggleSelectAll: (checked: boolean, pageOrders?: DeliveryOrderSummary[]) => void
+  /** 一括バーから全ページの選べる新着注文をすべて選ぶ。 */
+  onSelectAllOrders?: () => void
+  /** 一括バーから全ページの選択を外す。 */
+  onClearSelection?: () => void
   /** 選んだ新着注文をまとめて受け付ける。 */
   onBulkAccept: () => void
   onTab: (tab: DeliveryOrderTab) => void
@@ -521,9 +576,14 @@ export default function OrdersBoard({
   intakeDisabledReason,
   nowMs,
   selected,
+  totalSelectable,
   bulkBusy,
+  isOrderBusy,
+  selectionDisabledReason,
   onToggleSelect,
   onToggleSelectAll,
+  onSelectAllOrders,
+  onClearSelection,
   onBulkAccept,
   onTab,
   onOpenHistory,
@@ -549,10 +609,13 @@ export default function OrdersBoard({
    * まとめ送りの口はWorkerに無いので、親が1件ずつ順に送る（絵の操作は変えない）。
    */
   const selectedSet = new Set(selected)
-  const selectableIds = visible.filter((order) => order.status === 'new' && order.service !== 'ubereats').map((order) => order.id)
+  const allSelectableIdSet = new Set(data.orders.filter(isBulkAcceptOrder).map((order) => order.id))
+  const totalSelectedCount = selected.filter((id) => allSelectableIdSet.has(id)).length
+  const pageSelectableOrders = visible.filter(isBulkAcceptOrder)
+  const selectableIds = pageSelectableOrders.map((order) => order.id)
   const checkedCount = selectableIds.filter((id) => selectedSet.has(id)).length
   const allChecked = selectableIds.length > 0 && checkedCount === selectableIds.length
-  const someChecked = checkedCount > 0 && !allChecked
+  const someChecked = (checkedCount > 0 && !allChecked) || (checkedCount === 0 && totalSelectedCount > 0)
   const tabs: TabItem[] = TAB_ORDER.map((tab) => ({
     id: `delivery-tab-${tab}`,
     label: TAB_LABELS[tab],
@@ -586,8 +649,10 @@ export default function OrdersBoard({
                 aria-label="新着の注文をすべて選ぶ"
                 checked={allChecked}
                 indeterminate={someChecked}
-                disabled={selectableIds.length === 0 || bulkBusy}
-                onCheckedChange={onToggleSelectAll}
+                disabled={Boolean(selectionDisabledReason) || selectableIds.length === 0 || bulkBusy}
+                title={selectionDisabledReason}
+                aria-description={selectionDisabledReason}
+                onCheckedChange={(checked) => onToggleSelectAll(checked, pageSelectableOrders)}
               />
             </Th>
           ) : null}
@@ -613,11 +678,14 @@ export default function OrdersBoard({
               key={order.id}
               order={order}
               nowMs={nowMs}
-              busy={busyOrderId === order.id || bulkBusy}
+              busy={busyOrderId === order.id || Boolean(isOrderBusy?.(order.id))}
+              bulkBusy={bulkBusy}
               canManage={canManage}
               uberOrderActionsEnabled={uberOrderActionsEnabled}
               checked={selectedSet.has(order.id)}
-              selectable={canManage && order.status === 'new' && order.service !== 'ubereats'}
+              selectable={canManage && isBulkAcceptOrder(order)}
+              selectionDisabledReason={selectionDisabledReason}
+              showOrderStatus={data.tab !== 'new'}
               onToggleSelect={onToggleSelect}
               onOpen={onOpenOrder}
               onAccept={onAccept}
@@ -631,8 +699,19 @@ export default function OrdersBoard({
 
       {/* 閲覧のみの人は選べないので、まとめての帯は出さない。選んだ数の帯は共通の一括バー。 */}
       {canManage ? (
-        <BulkBar runner={moneyDeferredRunner('delivery-accept')} count={checkedCount} unit="件" onClear={() => onToggleSelectAll(false)}>
-          <Button variant="primary" busy={bulkBusy} busyLabel="受付中…" disabled={bulkBusy} onClick={onBulkAccept}>
+        <BulkBar
+          runner={moneyDeferredRunner('delivery-accept')}
+          count={totalSelectedCount}
+          total={totalSelectable ?? allSelectableIdSet.size}
+          onSelectAll={bulkBusy ? undefined : onSelectAllOrders}
+          unit="件"
+          onClear={() => {
+            if (bulkBusy) return
+            if (onClearSelection) onClearSelection()
+            else onToggleSelectAll(false, pageSelectableOrders)
+          }}
+        >
+          <Button variant="primary" busy={bulkBusy} busyLabel="受付中…" disabled={bulkBusy || busyOrderId !== null} onClick={onBulkAccept}>
             まとめて受け付ける
           </Button>
         </BulkBar>

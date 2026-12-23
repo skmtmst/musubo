@@ -1,3 +1,5 @@
+- [デリバリーの結果が分からない注文の印と、確かめた結果の記録の修正履歴](release-log/unreleased/0000-kenta-delivery-unknown-followup-1223.md)
+- [デリバリーの注文が二重に届くのを防ぐ修正履歴](release-log/unreleased/0000-kenta-delivery-unknown-result-1223.md)
 - [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
@@ -12,6 +14,7 @@
 - [統括のひな形で画像の追加を取り消した時の画像の扱い](release-log/unreleased/673-kenta-hq-image-stop-1223.md)
 - [本番公開前の大きいデータの速度点検の修正履歴](release-log/unreleased/673-kenta-release-readiness-fix-1223.md)
 - [本番公開前の大きいデータの速度点検の反映履歴](release-log/unreleased/673-kenta-release-readiness-1223.md)
+- [デリバリー受注のまとめて受け付けの対象確認と結果表示の修正履歴](release-log/unreleased/0000-kenta-delivery-bulk.md)
 - [12月24日にまとめて入れる直しの変更履歴](release-log/unreleased/673-kenta-train-1224.md)
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [見た目の列車（印刷の盤・来店フォロー・イベントの右の欄・クーポンの作成）の変更履歴](release-log/unreleased/659-kenta-train-look.md)
@@ -2339,3 +2342,4 @@
 - [シナリオ1通目の即時配信で絞り込み条件・分岐条件を守る修正履歴](release-log/unreleased/673-kenta-first-step-condition.md) — 反映履歴、確認 2026-12-23。
 - [対応マークと対応状況の札・選ぶ欄をそろえた反映履歴](release-log/unreleased/673-kenta-status-pill-1223.md) — 反映履歴、確認 2026-12-23。
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
+- [デリバリーの結果が分からない注文を確かめて記録する画面の反映履歴](release-log/unreleased/0000-kenta-delivery-confirm-ui.md) — 反映履歴、確認 2026-12-23。
