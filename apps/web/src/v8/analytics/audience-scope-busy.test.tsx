@@ -121,6 +121,21 @@ const measurableRun = {
   ],
 }
 
+/** 最初の結果の反映と、その後の後始末まで終えてからボタンを返す。出た直後に押すと、後始末が待ち状態を消すことがある。 */
+async function renderSettledFunnel(): Promise<HTMLButtonElement> {
+  const initialRun = deferred<{ success: true; data: typeof measurableRun }>()
+  net.latestRun.mockReturnValueOnce(initialRun.promise)
+  render(<FunnelV8 accountId="acc-1" canManage />)
+  await waitFor(() => expect(net.latestRun).toHaveBeenCalledTimes(1))
+  expect(screen.queryByRole('button', { name: '対象者を開く' })).toBeNull()
+  await act(async () => {
+    initialRun.resolve({ success: true, data: measurableRun })
+  })
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: '対象者を開く' })
+  expect(button.disabled).toBe(false)
+  return button
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
   // 期間はURLへ遅延保存される。前の試験の確定済み・書きかけを両方捨てる。
@@ -148,18 +163,8 @@ describe('ファネルの対象者作成における条件変更時の待ち状�
     const hold1 = deferred<{ success: boolean; data: { id: string } }>()
     const hold2 = deferred<{ success: boolean; data: { id: string } }>()
     net.createResultAudience.mockReturnValueOnce(hold1.promise).mockReturnValueOnce(hold2.promise)
-    const initialRun = deferred<{ success: true; data: typeof measurableRun }>()
-    net.latestRun.mockReturnValueOnce(initialRun.promise)
 
-    render(<FunnelV8 accountId="acc-1" canManage />)
-    await waitFor(() => expect(net.latestRun).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('button', { name: '対象者を開く' })).toBeNull()
-    await act(async () => {
-      initialRun.resolve({ success: true, data: measurableRun })
-    })
-
-    const friendsButton = await screen.findByRole('button', { name: '対象者を開く' })
-    expect((friendsButton as HTMLButtonElement).disabled).toBe(false)
+    const friendsButton = await renderSettledFunnel()
     const broadcastButton = screen.getByRole('button', { name: 'この対象者へ配信を作る' })
 
     fireEvent.click(friendsButton)
@@ -204,9 +209,7 @@ describe('ファネルの対象者作成における条件変更時の待ち状�
     const hold = deferred<{ success: boolean; data: { id: string } }>()
     net.createResultAudience.mockReturnValueOnce(hold.promise)
 
-    render(<FunnelV8 accountId="acc-1" canManage />)
-
-    const friendsButton = await screen.findByRole('button', { name: '対象者を開く' })
+    const friendsButton = await renderSettledFunnel()
     fireEvent.click(friendsButton)
     await waitFor(() => expect(friendsButton.getAttribute('aria-busy')).toBe('true'))
 
@@ -230,13 +233,9 @@ describe('ファネルの対象者作成における条件変更時の待ち状�
     const hold1 = deferred<{ success: boolean; data: { id: string } }>()
     const hold2 = deferred<{ success: boolean; data: { id: string } }>()
     net.createResultAudience.mockReturnValueOnce(hold1.promise).mockReturnValueOnce(hold2.promise)
-    net.latestRun
-      .mockResolvedValueOnce({ success: true, data: measurableRun })
-      .mockResolvedValueOnce({ success: true, data: { ...measurableRun, runId: 'run-2' } })
 
-    render(<FunnelV8 accountId="acc-1" canManage />)
-
-    const friendsButton = await screen.findByRole('button', { name: '対象者を開く' })
+    const friendsButton = await renderSettledFunnel()
+    net.latestRun.mockResolvedValueOnce({ success: true, data: { ...measurableRun, runId: 'run-2' } })
     fireEvent.click(friendsButton)
     await waitFor(() => expect(friendsButton.getAttribute('aria-busy')).toBe('true'))
     expect(net.createResultAudience).toHaveBeenCalledTimes(1)
@@ -275,9 +274,7 @@ describe('ファネルの対象者作成における条件変更時の待ち状�
     const hold = deferred<{ success: boolean; data: { id: string } }>()
     net.createResultAudience.mockReturnValue(hold.promise)
 
-    render(<FunnelV8 accountId="acc-1" canManage />)
-
-    const friendsButton = await screen.findByRole('button', { name: '対象者を開く' })
+    const friendsButton = await renderSettledFunnel()
     fireEvent.click(friendsButton)
     await waitFor(() => expect(net.createResultAudience).toHaveBeenCalledTimes(1))
 
