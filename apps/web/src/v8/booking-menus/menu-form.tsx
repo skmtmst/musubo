@@ -1282,7 +1282,7 @@ export default function MenuFormV8() {
                   <DelayedSkeleton loading skeleton={<Skeleton width="100%" height={36} />} />
                 </span>
               ) : tagStatus === 'error' ? (
-                <p className="text-ink-faint text-sm">タグを読み込めませんでした。タグなしで保存できます。</p>
+                <p className="text-ink-faint text-sm">{autoTagId === null ? 'タグを読み込めませんでした。タグなしで保存できます。' : 'タグを読み込めませんでした。設定してあるタグはそのまま残ります。'}</p>
               ) : tagCandidates.length === 0 && autoTagId === null ? (
                 <p className="text-ink-faint text-sm">このアカウントに使えるタグがありません。タグなしで保存できます。</p>
               ) : (
