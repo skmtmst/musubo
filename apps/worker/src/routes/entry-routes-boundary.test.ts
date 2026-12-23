@@ -175,3 +175,25 @@ it('URL末尾を他の項目と一括で保存し、前の末尾と元のrefを�
     expect(await created.json()).toMatchObject({ code: 'slug_taken' });
   } finally { fixture.raw.close(); }
 });
+
+
+it('末尾確認は担当店だけに許可し、他の統括の未割当経路も拒む', async () => {
+  const fixture = createTestD1({ foreignKeys: true });
+  try {
+    seed(fixture);
+    fixture.raw.prepare(`INSERT INTO staff_members(id,name,role,api_key,tenant_id,account_scope)
+      VALUES('staff-a','担当者','staff','fixture-key',?,'accounts')`).run(DEFAULT_TENANT_ID);
+    fixture.raw.exec("INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('staff-a','acc-1','now')");
+    fixture.raw.prepare("INSERT INTO entry_routes(id,ref_code,name,tenant_id) VALUES('foreign-free','foreign-ref','別統括',?)").run(TENANT_B);
+    const client = app(fixture, { id: 'staff-a', name: '担当者', role: 'staff', readOnly: false, tenantId: DEFAULT_TENANT_ID, permissionKeys: ['/inflow-links'] });
+    const check = (routeId: string) => client.request(`/api/entry-routes/slug-availability?slug=available&routeId=${routeId}`);
+    const allowed = await check('route-1');
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ data: { available: true } });
+    for (const id of ['route-2', 'foreign-free']) {
+      const denied = await check(id);
+      expect(denied.status).toBe(404);
+      expect(await denied.json()).toEqual({ success: false, error: 'Not found' });
+    }
+  } finally { fixture.raw.close(); }
+});

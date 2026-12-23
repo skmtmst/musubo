@@ -52,6 +52,29 @@ describe('URL末尾の名前空間と同時書き込み', () => {
     } finally { f.raw.close(); }
   });
 
+  it('読み取りと書き込みの間に版が進むと、名前・ジャンル・末尾をまとめてロールバックする', async () => {
+    const f = createTestD1({ foreignKeys: true });
+    try {
+      f.raw.exec("INSERT INTO entry_routes(id,ref_code,name) VALUES('r','original','Route')");
+      await updateEntryRoute(f.db, 'r', { urlSlug: 'former' });
+      const before = (await getEntryRouteById(f.db, 'r'))!;
+      const realBatch = f.db.batch.bind(f.db);
+      // 版を読んだ直後に別の保存が確定する順序を作る。
+      const batch = vi.spyOn(f.db, 'batch').mockImplementationOnce(async (statements) => {
+        f.raw.exec("UPDATE entry_routes SET name='先の保存',updated_at='newer' WHERE id='r'");
+        return realBatch(statements);
+      });
+      await expect(updateEntryRoute(f.db, 'r', {
+        urlSlug: 'current', name: '後の保存', genre: 'after', expectedUpdatedAt: before.updated_at,
+      })).rejects.toThrow('ENTRY_ROUTE_VERSION_CONFLICT');
+      expect(batch).toHaveBeenCalledTimes(1);
+      batch.mockRestore();
+      expect(await getEntryRouteById(f.db, 'r')).toMatchObject({ name: '先の保存', updated_at: 'newer', genre: before.genre, url_slug: 'former' });
+      expect(f.raw.prepare("SELECT slug,is_current FROM entry_route_slugs WHERE entry_route_id='r'").all()).toEqual([{ slug: 'former', is_current: 1 }]);
+      expect(f.raw.prepare("SELECT id FROM entry_route_genres WHERE name='after'").get()).toBeUndefined();
+    } finally { f.raw.close(); }
+  });
+
   it('別の接続が同時に同じ末尾を取ろうとしても一方だけ成功する', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'route-slug-race-'));
     const file = join(dir, 'db.sqlite');
