@@ -580,7 +580,6 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       /> : null}
       {visitConfirm?.scope === scope && visitConfirm.row.attendanceWarning ? <ConfirmDialog
         open
-        warning
         title="先の日付の予約を来店にしますか？"
         headerIcon={<CalendarClock size={20} />}
         description={`${withHonorific(visitConfirm.row.customer_name)}の予約は${dayTitle(visitConfirm.row.attendanceWarning.reservationDate)} ${hm(visitConfirm.row.starts_at)}からです。今日（${dayTitle(visitConfirm.row.attendanceWarning.today)}）の来店ではありません。日付を確かめてから来店にしてください。`}
