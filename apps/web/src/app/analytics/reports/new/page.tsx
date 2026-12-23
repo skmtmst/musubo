@@ -263,10 +263,13 @@ function OneTimeResultView({ accountId, schedule, runs, canResend, canManage, on
                 <li className="text-ink-secondary text-xs">宛先別の結果はまだありません。</li>
               )}
             </ul>
-            {sentAny && (
+            {sentAny && schedule.status === 'archived' && (
               <p className="text-ink-secondary text-xs">一部は届いているため、送り直しはできません。</p>
             )}
-            {latest.state !== 'running' && !sentAny && !canResend && (
+            {schedule.status === 'active' && latest.state !== 'running' && (
+              <p className="text-ink-secondary text-xs">次の送信を待っています。送信が終わるとここに結果が出ます。</p>
+            )}
+            {schedule.status === 'archived' && latest.state !== 'running' && !sentAny && !canResend && (
               <p className="text-ink-secondary text-xs">届いたか確かめられない宛先があるため、送り直しはできません。もう一度送る時は、新しく作ってください。</p>
             )}
           </div>

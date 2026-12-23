@@ -4,10 +4,10 @@ import { logger } from '@line-crm/shared/server';
 import { serializeFunnel, funnelErrorStatus } from './analytics-funnel-display.js';
 import { bookingAudience } from './styles.js';
 
-import { analyticsReportCanResend, analyticsReportDeliveryReason, analyticsReportErrorCode, isCalendarDate as isExistingCalendarDate } from '@line-crm/shared';
+import { analyticsReportDeliveryReason, analyticsReportErrorCode, isCalendarDate as isExistingCalendarDate } from '@line-crm/shared';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
-import { getDailyMessageCounts, getLinkClickSummary, getTrackedLinkStats, getBroadcastSummary, buildFunnelResult, getFunnelsWithCurrentVersions, getLegacyFunnels, getFunnelById, getFunnelSteps, createFunnel, deleteFunnel, countFunnelStep, createVersionedFunnel, createFunnelVersion, getFunnelWithCurrentVersion, setFunnelStatus, runChronologicalFunnel, getLatestFunnelRun, createFunnelResultAudience, createAnalyticsCrossRun, getAnalyticsCrossRun, addConversionDefinitionUsage, createAnalyticsCrossAudience, getCurrentFunnelVersion, getAnalyticsFriendsOverview, getAnalyticsReactionsOverview, getAnalyticsRoutesOverview, getAnalyticsUrlClicksOverview, getAnalyticsUsageOverview, createSavedAnalyticsFromResult, getSavedAnalytics, getSavedAnalyticsSnapshots, ANALYTICS_REPORT_SECTIONS, createAnalyticsReportSchedule, getAnalyticsReportRuns, getAnalyticsReportSchedule, getRecentOneTimeAnalyticsReportRuns, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule, getStaffMembers, getStaffAccountScopeIds, getLineAccountById, DEFAULT_TENANT_ID, FUNNEL_STEP_KINDS, type FunnelStepKind, type AnalyticsOverviewContext, type AnalyticsReportAlertRule, type AnalyticsReportChannel, type AnalyticsReportRecipient, type AnalyticsReportRun, type AnalyticsReportSection } from '@line-crm/db';
+import { getDailyMessageCounts, getLinkClickSummary, getTrackedLinkStats, getBroadcastSummary, buildFunnelResult, getFunnelsWithCurrentVersions, getLegacyFunnels, getFunnelById, getFunnelSteps, createFunnel, deleteFunnel, countFunnelStep, createVersionedFunnel, createFunnelVersion, getFunnelWithCurrentVersion, setFunnelStatus, runChronologicalFunnel, getLatestFunnelRun, createFunnelResultAudience, createAnalyticsCrossRun, getAnalyticsCrossRun, addConversionDefinitionUsage, createAnalyticsCrossAudience, getCurrentFunnelVersion, getAnalyticsFriendsOverview, getAnalyticsReactionsOverview, getAnalyticsRoutesOverview, getAnalyticsUrlClicksOverview, getAnalyticsUsageOverview, createSavedAnalyticsFromResult, getSavedAnalytics, getSavedAnalyticsSnapshots, ANALYTICS_REPORT_SECTIONS, canResendOneTimeAnalyticsReport, createAnalyticsReportSchedule, getAnalyticsReportRuns, getAnalyticsReportSchedule, getRecentOneTimeAnalyticsReportRuns, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule, getStaffMembers, getStaffAccountScopeIds, getLineAccountById, DEFAULT_TENANT_ID, FUNNEL_STEP_KINDS, type FunnelStepKind, type AnalyticsOverviewContext, type AnalyticsReportAlertRule, type AnalyticsReportChannel, type AnalyticsReportRecipient, type AnalyticsReportRun, type AnalyticsReportSection } from '@line-crm/db';
 
 
 
@@ -854,7 +854,8 @@ analytics.get('/api/analytics/report-schedules/:id/runs', async (c) => {
     const runs = await getAnalyticsReportRuns(c.env.DB, {
       scheduleId: schedule.id, lineAccountId: account.accountId,
     });
-    return c.json({ success: true, data: { schedule, runs: runs.map(publicReportRun), canResend: analyticsReportCanResend(runs) } });
+    const canResend = await canResendOneTimeAnalyticsReport(c.env.DB, { id: schedule.id, lineAccountId: account.accountId });
+    return c.json({ success: true, data: { schedule, runs: runs.map(publicReportRun), canResend } });
   } catch (error) {
     throw error;
   }
@@ -887,8 +888,8 @@ analytics.post('/api/analytics/report-schedules/:id/retry', requireRole('owner',
     if (sent) {
       return inputError(c, { success: false, error: '一部は届いているため送り直せません' }, 422, []);
     }
-    if (!analyticsReportCanResend(runs)) {
-      return inputError(c, { success: false, error: '届いたか分からない宛先があるため送り直せません' }, 422, []);
+    if (!await canResendOneTimeAnalyticsReport(c.env.DB, { id: schedule.id, lineAccountId: account.accountId })) {
+      return inputError(c, { success: false, error: '届いた、または届いたか分からない宛先があるため送り直せません' }, 422, []);
     }
     const outcome = await requeueOneTimeAnalyticsReportSchedule(c.env.DB, {
       id: schedule.id, lineAccountId: account.accountId,

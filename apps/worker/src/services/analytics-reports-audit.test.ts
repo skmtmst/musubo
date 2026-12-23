@@ -642,6 +642,24 @@ describe('待つ準備の間に回収されたら送らない', () => {
     });
     return { db, waiting, release };
   }
+  it.each([
+    ['担当者を送らないと決めた', { active: false }, /WHERE sm\.id = \?/, 'tok-1'],
+    ['LINEの接続の設定が無いと分かった', {}, /SELECT \* FROM line_accounts WHERE id = \?/, ''],
+  ])('回収された後に%s結果は、送っていないので書き足さない', async (_name, staff, pattern, token) => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1', ...staff });
+    sqlite.raw.prepare("UPDATE line_accounts SET channel_access_token = ? WHERE id = 'acc-1'").run(token);
+    const schedule = await seedSchedule({ isOneTime: true, channels: ['line'] });
+    const { db, waiting, release } = delayRead(pattern);
+    const old = processDueAnalyticsReports({ ...envOf(), DB: db, LINE_CHANNEL_ACCESS_TOKEN: '' }, first);
+    await waiting;
+    await processDueAnalyticsReports(envOf(), later);
+    release();
+    await old;
+    expect(pushMessage).not.toHaveBeenCalled();
+    const [run] = await getAnalyticsReportRuns(sqlite.db, { scheduleId: schedule.id, lineAccountId: 'acc-1' });
+    expect(run).toMatchObject({ errorCode: 'worker_interrupted', deliveryResults: [] });
+  });
+
   for (const { label, pattern, channels, expectedMail } of [
     { label: '担当者の確認中に回収したら最初の送信もしない', pattern: /WHERE sm\.id = \?/, channels: ['email'] as const, expectedMail: 0 },
     { label: 'LINE接続情報の取得中に回収したら後続LINEへ送らない', pattern: /SELECT \* FROM line_accounts WHERE id = \?/, channels: ['email', 'line'] as const, expectedMail: 1 },

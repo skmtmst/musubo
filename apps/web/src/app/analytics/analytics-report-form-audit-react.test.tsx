@@ -295,6 +295,18 @@ describe('R454 しまった1回送信の結果へ到達し送り直せる', () =
     expect(host.textContent).not.toContain('届いていない分を送り直す')
   })
 
+  it('送り直しを受け付けた後は、ボタンも送り直せない案内も出さず、次の送信待ちと出す', async () => {
+    fixture.editId = 'once-1'
+    const base = listHandler([])
+    const waiting = { ...FAILED_ONE_TIME, canResend: false, schedule: { ...FAILED_ONE_TIME.schedule, status: 'active' } }
+    net.handler = (path, init) => path.includes('/once-1/runs')
+      ? Promise.resolve({ success: true, data: waiting }) : base(path, init)
+    await render()
+    expect(host.textContent).toContain('次の送信を待っています')
+    expect(host.textContent).not.toContain('届いていない分を送り直す')
+    expect(host.textContent).not.toContain('送り直しはできません')
+  })
+
   it('全部失敗の確定分は送り直せる', async () => {
     fixture.editId = 'once-1'
     net.handler = listHandler([])

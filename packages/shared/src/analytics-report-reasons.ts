@@ -34,22 +34,3 @@ const ERROR_CODES = new Set(['analytics_report_failed', 'schedule_changed_before
 export function analyticsReportErrorCode(code: string | null): string | null {
   return code === null || ERROR_CODES.has(code) ? code : 'analytics_report_failed';
 }
-
-/**
- * 1回送信を送り直してよいか。どの回も、どの宛先も「届いていない」と確かめられた時だけ true。
- *
- * retryable の印は、届いていないと確定した失敗にだけ付ける。印の無い失敗は
- * 届いたかもしれないので、送り直すと二重に届きうる。
- * DB の requeueOneTimeAnalyticsReportSchedule は、同じ条件を更新の文の中で確かめる。
- */
-export function analyticsReportCanResend(
-  runs: ReadonlyArray<{ state: string; errorCode: string | null; deliveryResults: readonly unknown[] }>,
-): boolean {
-  return runs.length > 0 && runs.every((run) => run.state !== 'running'
-    && (run.errorCode === null || (run.errorCode !== 'worker_interrupted' && ERROR_CODES.has(run.errorCode)))
-    && run.deliveryResults.every((item) => {
-      if (!item || typeof item !== 'object') return false;
-      const { status, retryable } = item as { status?: unknown; retryable?: unknown };
-      return status === 'skipped' || (status === 'failed' && retryable === true);
-    }));
-}

@@ -43,6 +43,7 @@ const mocks = {
   getAnalyticsReportScheduleIncludingArchived: vi.fn(),
   getAnalyticsReportRuns: vi.fn(),
   requeueOneTimeAnalyticsReportSchedule: vi.fn(),
+  canResendOneTimeAnalyticsReport: vi.fn(),
   createAnalyticsReportSchedule: vi.fn(),
   updateAnalyticsReportSchedule: vi.fn(),
   setAnalyticsReportScheduleStatus: vi.fn(),
@@ -237,6 +238,7 @@ beforeEach(() => {
   mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(null);
   mocks.getAnalyticsReportRuns.mockResolvedValue([]);
   mocks.requeueOneTimeAnalyticsReportSchedule.mockResolvedValue('requeued');
+  mocks.canResendOneTimeAnalyticsReport.mockResolvedValue(true);
   mocks.updateAnalyticsReportSchedule.mockResolvedValue('updated');
   mocks.setAnalyticsReportScheduleStatus.mockResolvedValue('updated');
   mocks.getStaffMembers.mockResolvedValue([
@@ -1298,28 +1300,25 @@ describe('R454 1回送信の履歴と送り直し', () => {
     expect(res.status).toBe(409);
   });
 
-  it.each([
-    ['届いたか分からない', { status: 'unknown' }, null],
-    ['届いていない印の無い、前からある', { status: 'failed', reason: 'mail_failed' }, null],
-    ['中身の無い、前からある', null, 'D1_ERROR: 前の版の生の文'],
-  ])('%s失敗は送り直さず、画面にも送り直せないと返す', async (_name, item, errorCode) => {
+  it('送り直せるかは DB の全部の回での判定に従い、画面へも同じ値を返す', async () => {
     mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
-    mocks.getAnalyticsReportRuns.mockResolvedValue([{
-      ...failedRun, errorCode, deliveryResults: item ? [{ channel: 'email', recipient: 'a@example.com', ...item }] : [],
-    }]);
+    mocks.getAnalyticsReportRuns.mockResolvedValue([failedRun]);
+    for (const canResend of [true, false]) {
+      mocks.canResendOneTimeAnalyticsReport.mockResolvedValue(canResend);
+      expect(await (await req(`/api/analytics/report-schedules/once-1/runs?${ACCOUNT}`)).json()).toMatchObject({ data: { canResend } });
+    }
+    expect(mocks.canResendOneTimeAnalyticsReport).toHaveBeenCalledWith(expect.anything(), { id: 'once-1', lineAccountId: 'account-a' });
     expect((await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {})).status).toBe(422);
     expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
-    expect(await (await req(`/api/analytics/report-schedules/once-1/runs?${ACCOUNT}`)).json()).toMatchObject({ data: { canResend: false } });
-    mocks.getAnalyticsReportRuns.mockResolvedValue([failedRun]);
-    expect(await (await req(`/api/analytics/report-schedules/once-1/runs?${ACCOUNT}`)).json()).toMatchObject({ data: { canResend: true } });
   });
 
   it('途中で止まった1回送信は、届いたか分からないため送り直さない', async () => {
     mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
     mocks.getAnalyticsReportRuns.mockResolvedValue([{ ...failedRun, deliveryResults: [], errorCode: 'worker_interrupted' }]);
+    mocks.canResendOneTimeAnalyticsReport.mockResolvedValue(false);
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ error: '届いたか分からない宛先があるため送り直せません' });
+    expect(await res.json()).toMatchObject({ error: '届いた、または届いたか分からない宛先があるため送り直せません' });
     expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
   });
 

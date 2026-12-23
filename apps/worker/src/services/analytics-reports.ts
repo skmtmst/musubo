@@ -584,7 +584,8 @@ function failedOutcome(channel: SendChannel, recipient: string, error: unknown):
 }
 
 type DeliveryLog = {
-  record(outcome: DeliveryOutcome): Promise<void>;
+  /** sent は実際に send を呼んだ後だけ true。その結果は、回収された後の行にも残す。 */
+  record(outcome: DeliveryOutcome, sent?: boolean): Promise<void>;
   /** 待つ準備が全部終わってから呼ぶ。持ち主かを確かめた直後に send を始める。 */
   attempt(channel: SendChannel, recipient: string, send: () => Promise<unknown>): Promise<void>;
 };
@@ -730,10 +731,10 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       logger.error('analytics_report.progress_failed', { failureKind: failureKind(error) });
     };
     const log: DeliveryLog = {
-      async record(outcome) {
+      async record(outcome, sent = false) {
         deliveryResults.push(outcome);
         // 結果の記録に失敗しても続ける。次の宛先へ送る前に持ち主かを確かめ、全員分は最後にもう一度書く。
-        await saveProgress(deliveryResults, true).catch(progressFailed);
+        await saveProgress(deliveryResults, sent).catch(progressFailed);
       },
       async attempt(channel, recipient, send) {
         try {
@@ -752,7 +753,7 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
         } catch (error) {
           outcome = failedOutcome(channel, recipient, error);
         }
-        await log.record(outcome);
+        await log.record(outcome, true);
       },
     };
     try {

@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   beginAnalyticsReportRun,
+  canResendOneTimeAnalyticsReport,
   claimDueAnalyticsReportSchedules,
   createAnalyticsReportSchedule,
   finishAnalyticsReportRun,
@@ -293,9 +294,17 @@ describe('定期レポート', () => {
     expect(archived?.status).toBe('archived');
     expect(await getAnalyticsReportScheduleIncludingArchived(db, schedule.id, 'account-b')).toBeNull();
     // 送り直し待ちに戻せる
+    const runId = await beginAnalyticsReportRun(db, {
+      scheduleId: schedule.id, lineAccountId: 'account-a', scheduledFor: '2026-09-07T00:00:00.000Z',
+      periodFrom: '2026-08-31', periodTo: '2026-09-06', timeZone: 'Asia/Tokyo', dataCutoffAt: '2026-09-07T00:00:00.000Z',
+    });
+    await finishAnalyticsReportRun(db, {
+      id: runId!, state: 'partial', result: {}, completedAt: '2026-09-07T00:01:00.000Z',
+      deliveryResults: [{ channel: 'email', recipient: 'a@example.com', status: 'failed', retryable: true }],
+    });
     expect(await requeueOneTimeAnalyticsReportSchedule(db, {
       id: schedule.id, lineAccountId: 'account-a', now: '2026-09-08T00:00:00.000Z',
-      expectedUpdatedAt: '2026-09-07T01:00:00.000Z', latestRunId: null,
+      expectedUpdatedAt: '2026-09-07T01:00:00.000Z', latestRunId: runId!,
     })).toBe('requeued');
     const requeued = await getAnalyticsReportSchedule(db, schedule.id, 'account-a');
     expect(requeued?.status).toBe('active');
@@ -303,7 +312,7 @@ describe('定期レポート', () => {
     // 定期レポートや別アカウントは対象外
     expect(await requeueOneTimeAnalyticsReportSchedule(db, {
       id: schedule.id, lineAccountId: 'account-b', now: '2026-09-08T00:00:00.000Z',
-      expectedUpdatedAt: '2026-09-07T01:00:00.000Z', latestRunId: null,
+      expectedUpdatedAt: '2026-09-07T01:00:00.000Z', latestRunId: runId!,
     })).toBe('missing');
   });
 
@@ -331,10 +340,43 @@ describe('定期レポート', () => {
       insertRun('latest', '2026-09-08T00:00:00.000Z', 'failed', null, 'failed');
     });
 
+    const canResend = () => canResendOneTimeAnalyticsReport(db, { id: 'once', lineAccountId: 'account-a' });
+    const refused = async () => {
+      expect(await canResend()).toBe(false);
+      expect(await requeue()).toBe('missing');
+    };
+
     it('全部の回で届いていないと確かめられていれば戻す', async () => {
       insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', 'analytics_report_failed', 'failed');
       insertRun('oldest', '2026-09-06T00:00:00.000Z', 'available', null, 'skipped');
+      expect(await canResend()).toBe(true);
+      expect(await canResendOneTimeAnalyticsReport(db, { id: 'once', lineAccountId: 'account-b' })).toBe(false);
       expect(await requeue()).toBe('requeued');
+      // 戻した後は、次の送信を待っている間なので、もう一度は戻せない。
+      expect(await canResend()).toBe(false);
+    });
+    it('回が1つも無ければ戻さない', async () => {
+      sqlite.prepare("DELETE FROM analytics_report_runs").run();
+      await refused();
+    });
+    it('定期レポートは戻さない', async () => {
+      sqlite.prepare("UPDATE analytics_report_schedules SET is_one_time = 0").run();
+      await refused();
+    });
+    it('画面が読む20件より前に届いた回があっても戻さない', async () => {
+      insertRun('oldest', '2026-08-01T00:00:00.000Z', 'partial', null, 'sent');
+      for (let n = 10; n < 32; n += 1) insertRun(`r${n}`, `2026-08-${n}T00:00:00.000Z`, 'failed', null, 'failed');
+      await refused();
+    });
+    it.each([
+      ['配列でない結果', '{}'], ['文字だけの宛先', '["bad"]'], ['空の宛先', '[null]'], ['状態の無い宛先', '[{}]'],
+      ['真偽でない印', '[{"status":"failed","retryable":1}]'], ['文字の印', '[{"status":"failed","retryable":"true"}]'],
+    ])('読めない形（%s）があれば戻さず、履歴も読める', async (_name, results) => {
+      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', null, 'failed');
+      sqlite.prepare("UPDATE analytics_report_runs SET delivery_results_json = ? WHERE id = 'older'").run(results);
+      await refused();
+      const runs = await getAnalyticsReportRuns(db, { scheduleId: 'once', lineAccountId: 'account-a' });
+      expect(runs.every((run) => Array.isArray(run.deliveryResults))).toBe(true);
     });
     it.each([
       ['届いた回', 'partial', null, 'sent', false],
@@ -342,10 +384,11 @@ describe('定期レポート', () => {
       ['届いていない印の無い、前からの失敗', 'partial', null, 'failed', false],
       ['途中で止まった回', 'failed', 'worker_interrupted', 'failed', true],
       ['前の版の生の文が残る回', 'failed', 'D1_ERROR: x', 'failed', true],
+      ['空の符号の回', 'failed', '', 'failed', true],
       ['送信中の回', 'running', null, 'failed', true],
     ])('過去に%sがあれば戻さない', async (_name, state, errorCode, status, retryable) => {
       insertRun('older', '2026-09-07T00:00:00.000Z', state, errorCode, status, retryable);
-      expect(await requeue()).toBe('missing');
+      await refused();
     });
     it('見た後に別の回が増えていたら、その回も失敗でも戻さない', async () => {
       insertRun('newer', '2026-09-08T12:00:00.000Z', 'failed', null, 'failed');

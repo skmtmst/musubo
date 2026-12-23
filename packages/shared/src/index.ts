@@ -185,5 +185,5 @@ export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOp
 export type { AllergyState } from './allergy-state.js';
 
 export {
-  ANALYTICS_REPORT_DELIVERY_REASONS, ANALYTICS_REPORT_UNKNOWN_REASON, analyticsReportCanResend, analyticsReportDeliveryReason, analyticsReportErrorCode,
+  ANALYTICS_REPORT_DELIVERY_REASONS, ANALYTICS_REPORT_UNKNOWN_REASON, analyticsReportDeliveryReason, analyticsReportErrorCode,
 } from './analytics-report-reasons.js';
