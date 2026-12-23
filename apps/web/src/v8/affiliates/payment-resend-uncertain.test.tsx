@@ -93,8 +93,9 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     mocks.settlementCurrent.mockResolvedValue(ledger([SENT, FAILED, FAILED]))
     await resend()
     await waitFor(() => expect(mocks.notifyToast).toHaveBeenCalled())
-    expect(toastText()).toContain('1 人分のLINEの知らせを送り直しましたが、1 人分は失敗しました：佐藤花子')
-    expect(toastText()).toContain('1 人分はLINEの知らせを送り直せたか確認できませんでした（鈴木一郎）')
+    expect(toastText()).toBe('LINEの知らせ：送り直した 1 人・失敗 1 人・送り直せたか確認できない 1 人')
+    expect(screen.getByText(/1 人分のLINEの知らせを送り直しましたが、1 人分は失敗しました：佐藤花子/)).toBeTruthy()
+    expect(screen.getByText(/鈴木一郎：返事が無く、送り直せたか確認できませんでした/)).toBeTruthy()
     expect(screen.getByText(/届いていない 1 人・届いたか確認できない 1 人/)).toBeTruthy()
 
     mocks.createStatement.mockClear()

@@ -32,19 +32,21 @@ export function resendFailureText(outcome: StatementResendOutcome): string {
   return `LINEの知らせの送り直しに失敗しました：${reasons(outcome.failed)}。`
 }
 
-/** 送り直した画面に出す知らせ。 */
+/** 送り直した画面に出す知らせ。2行で切れるので、名前と理由は一覧の上の案内に任せ、種類が混ざる時は人数だけを並べる。 */
 export function resendToastText(outcome: StatementResendOutcome): string {
-  const lines: string[] = []
-  const failure = resendFailureText(outcome)
-  if (failure) lines.push(failure)
-  else if (outcome.resent > 0) lines.push(`${formatNumber(outcome.resent)} 人分のLINEの知らせを送り直しました。`)
-  if (outcome.uncertain.length > 0) {
-    lines.push(`${formatNumber(outcome.uncertain.length)} 人分はLINEの知らせを送り直せたか確認できませんでした（${outcome.uncertain.join('・')}）。明細の状態を読み直して確かめてください。`)
-  }
-  if (outcome.undelivered > 0) lines.push(`${formatNumber(outcome.undelivered)} 人分のLINEの知らせは届いていません。`)
-  if (outcome.unknown > 0) lines.push(`${formatNumber(outcome.unknown)} 人分はLINEの知らせが届いたか確認できませんでした。`)
-  if (outcome.skipped > 0) lines.push(`LINEにつながっていない ${formatNumber(outcome.skipped)} 人には知らせていません。`)
-  return lines.join('')
+  const count = (value: number) => formatNumber(value)
+  const others = outcome.uncertain.length + outcome.undelivered + outcome.unknown + outcome.skipped
+  if (others === 0) return resendFailureText(outcome) || (outcome.resent > 0 ? `${count(outcome.resent)} 人分のLINEの知らせを送り直しました。` : '')
+  const sentences = [
+    outcome.resent > 0 ? { n: outcome.resent, word: '送り直した', only: '' } : null,
+    outcome.failed.length > 0 ? { n: outcome.failed.length, word: '失敗', only: '' } : null,
+    outcome.uncertain.length > 0 ? { n: outcome.uncertain.length, word: '送り直せたか確認できない', only: '人分はLINEの知らせを送り直せたか確認できませんでした。' } : null,
+    outcome.undelivered > 0 ? { n: outcome.undelivered, word: '届いていない', only: '人分のLINEの知らせは届いていません。' } : null,
+    outcome.unknown > 0 ? { n: outcome.unknown, word: '届いたか確認できない', only: '人分はLINEの知らせが届いたか確認できませんでした。' } : null,
+    outcome.skipped > 0 ? { n: outcome.skipped, word: 'つながっていない', only: '人はLINEにつながっていないため知らせていません。' } : null,
+  ].filter((item) => item !== null)
+  if (sentences.length === 1) return `${count(sentences[0]!.n)} ${sentences[0]!.only}`
+  return `LINEの知らせ：${sentences.map((item) => `${item.word} ${count(item.n)} 人`).join('・')}`
 }
 
 /** ほかの店へ切り替えた後に出す、1行の知らせ。 */
@@ -73,7 +75,7 @@ export function unnotifiedHeading(records: NoticeRecord[]): string {
   const parts = [
     undelivered > 0 ? `届いていない ${formatNumber(undelivered)} 人` : '',
     unconfirmed > 0 ? `届いたか確認できない ${formatNumber(unconfirmed)} 人` : '',
-    skipped > 0 ? `LINEにつながっていない ${formatNumber(skipped)} 人` : '',
+    skipped > 0 ? `つながっていない ${formatNumber(skipped)} 人` : '',
   ].filter(Boolean)
-  return `${total} 人分の支払明細は発行済みですが、LINEの知らせを確かめてください（${parts.join('・')}）。`
+  return `${total} 人分のLINEの知らせを確かめてください（${parts.join('・')}）。明細は発行済みです。`
 }
