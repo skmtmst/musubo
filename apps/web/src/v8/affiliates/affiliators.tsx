@@ -220,6 +220,8 @@ export default function AffiliatorsTab() {
   bulkSessionRef.current = bulkSession
   const bulkRetryableIdsRef = useRef<string[]>([])
   bulkRetryableIdsRef.current = bulkRetryableIds
+  const bulkFailuresRef = useRef<BulkStopFailure[]>([])
+  bulkFailuresRef.current = bulkFailures
   const lastBulkOutcomeRef = useRef<BulkStopOutcome | null>(null)
   const updateLastBulkOutcome = useCallback((next: BulkStopOutcome | null) => {
     lastBulkOutcomeRef.current = next
@@ -726,6 +728,19 @@ export default function AffiliatorsTab() {
         (!retryFilter || retryFilter.has(target.id)),
     )
     if (queue.length === 0) return undefined
+    const queuedIds = new Set(queue.map((target) => target.id))
+    const carriedFailures: Array<BulkStopFailure & { retryable: boolean }> = []
+    if (retryFilter) {
+      for (const prev of bulkFailuresRef.current) {
+        if (queuedIds.has(prev.id) || doneSet.has(prev.id) || alreadySet.has(prev.id)) continue
+        const liveRow = live.pagedRows.find((row) => row.id === prev.id)
+        if (liveRow && !liveRow.isActive) {
+          alreadySet.add(prev.id)
+          continue
+        }
+        carriedFailures.push({ ...prev, retryable: false })
+      }
+    }
 
     const startAccountId = session.accountId
     const startAccountName = session.accountName
@@ -846,9 +861,13 @@ export default function AffiliatorsTab() {
 
       if (!mounted.current) return undefined
 
+      const orderById = new Map(session.targets.map((target, idx) => [target.id, idx]))
+      const mergedFailures = [...carriedFailures, ...failures].toSorted(
+        (a, b) => (orderById.get(a.id) ?? 0) - (orderById.get(b.id) ?? 0),
+      )
       const allAlreadyStopped = session.targets.filter((target) => alreadySet.has(target.id))
       const doneTotal = session.targets.filter((target) => doneSet.has(target.id)).length + inFlightDone
-      const failureList = failures.map(({ id, name, reason }) => ({ id, name, reason }))
+      const failureList = mergedFailures.map(({ id, name, reason }) => ({ id, name, reason }))
 
       if (interrupted) {
         const sameAccountNow = liveBulkState.current.accountId === startAccountId
@@ -896,7 +915,7 @@ export default function AffiliatorsTab() {
       }
 
       if (failureList.length > 0) {
-        const retryIds = failures.filter((item) => item.retryable).map((item) => item.id)
+        const retryIds = mergedFailures.filter((item) => item.retryable).map((item) => item.id)
         setBulkFailures(failureList)
         setBulkUnknown([])
         setBulkNotSent([])
@@ -919,7 +938,6 @@ export default function AffiliatorsTab() {
 
       updateLastBulkOutcome(null)
       setSelected(new Set())
-      clearBulkDialog()
       if (allAlreadyStopped.length > 0 && doneTotal > 0) {
         notifyToast(
           `${formatNumber(doneTotal)} 人の紹介を止めました（ほか ${formatNumber(allAlreadyStopped.length)} 人はすでに止まっていました）。`,

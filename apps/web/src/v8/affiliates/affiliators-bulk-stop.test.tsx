@@ -310,7 +310,8 @@ describe('紹介者のまとめて紹介を止める', () => {
 
     expect(dialog.textContent).toContain('佐藤紹介')
     expect(dialog.textContent).toContain('承認待ちの成果が 2 件あるため止めていません')
-    expect(within(dialog).getByRole('button', { name: 'もう一度' }).hasAttribute('disabled')).toBe(true)
+    expect(dialog.textContent).not.toContain('止める対象（0 人）')
+    expect(within(dialog).queryByRole('button', { name: 'もう一度' })).toBeNull()
   })
 
   it('確認窓を開いたあとに裏の再取得で停止済みに変わった人を黙って止めず、最新の対象で確かめ直す', async () => {
@@ -463,14 +464,15 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(alertText).toContain('高橋紹介')
     expect(alertText).toContain('一覧を読み直')
     expect(alertText).not.toContain('もう一度押すと')
-    expect(within(currentDialog).getByRole('button', { name: 'もう一度' }).hasAttribute('disabled')).toBe(true)
+    expect(currentDialog.textContent).not.toContain('止める対象（0 人）')
+    expect(within(currentDialog).queryByRole('button', { name: 'もう一度' })).toBeNull()
 
     expect(currentDialog.textContent).toContain('止まったか確認できない紹介者（1 人）')
     expect(currentDialog.textContent).toContain('止められなかった紹介者（1 人）')
     expect(currentDialog.textContent).toContain('していない紹介者（1 人）')
 
     // 閉じた時点でサーバー側でもまだ計測中のままなら、帯に「止まったか確認できない」が残る
-    fireEvent.click(within(currentDialog).getByRole('button', { name: 'キャンセル' }))
+    fireEvent.click(within(currentDialog).getByRole('button', { name: '閉じる' }))
     await flush()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(document.body.textContent).toContain('止まったか確認できない 1 人')
@@ -745,7 +747,7 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(mocks.archiveAffiliate.mock.calls.map((call) => call[0])).toEqual(['af-1'])
     expect(within(dialog).getByRole('alert').textContent).toContain('止まったか確認できない 1 人')
     expect(within(dialog).getByRole('alert').textContent).toContain('していない 1 人')
-    expect(within(dialog).getByRole('button', { name: 'キャンセル' }).hasAttribute('disabled')).toBe(false)
+    expect(within(dialog).getByRole('button', { name: '閉じる' }).hasAttribute('disabled')).toBe(false)
   })
 
   it('実行の途中で裏の再読込によりすでに停止中になっていた人は、失敗に数えず「すでに止まっていた」と分ける', async () => {
@@ -878,8 +880,92 @@ describe('紹介者のまとめて紹介を止める', () => {
     await act(async () => {
       fireEvent.click(within(updatedDialog).getByRole('button', { name: 'もう一度' }))
     })
-    // 再試行では af-1（404）を送らず、af-2 と af-3 だけ送る
+    await flush()
+    // 再試行では af-1（404）を送らず、af-2 と af-3 だけ送る。af-1 が止まっていないことは窓と閉じた後の帯に残る
     expect(mocks.archiveAffiliate.mock.calls.map((call) => call[0])).toEqual(['af-1', 'af-2', 'af-3', 'af-2', 'af-3'])
+    const remainingDialog = screen.getByRole('alertdialog', { name: '紹介をまとめて止めますか？' })
+    expect(remainingDialog.textContent).toContain('2 人を止めました。1 人は止められませんでした')
+    expect(remainingDialog.textContent).toContain('田中紹介')
+    expect(within(remainingDialog).queryByRole('button', { name: 'もう一度' })).toBeNull()
+
+    fireEvent.click(within(remainingDialog).getByRole('button', { name: '閉じる' }))
+    await flush()
+    expect(document.body.textContent).toContain('紹介を止められなかった人がいます（1 人）')
+    expect(document.body.textContent).toContain('田中紹介')
+  })
+
+  it('承認待ち409の人と一時エラー403の人が混ざり、やり直しで403の人だけ成功しても409の人の未停止記録を消さない', async () => {
+    mocks.archiveAffiliate.mockImplementation(async (id: string) => {
+      if (id === 'af-1') {
+        throw new ApiError(409, '承認待ちの成果が 1 件あるため止めていません', 'PENDING_CONVERSIONS_EXIST', {
+          pendingConversions: 1,
+        })
+      }
+      throw new ApiError(403, 'この紹介者を止める権限がありません')
+    })
+
+    render(<AffiliatesV8 />)
+    await flush()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '田中紹介を選ぶ' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '佐藤紹介を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+    const dialog = await screen.findByRole('alertdialog', { name: '2 人の紹介をまとめて止めますか？' })
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'まとめて止める' }))
+    })
+
+    const retryDialog = screen.getByRole('alertdialog', { name: '1 人の紹介をまとめて止めますか？' })
+    expect(retryDialog.textContent).toContain('止める対象（1 人）')
+    expect(retryDialog.textContent).toContain('佐藤紹介')
+    expect(retryDialog.textContent).toContain('田中紹介')
+
+    mocks.archiveAffiliate.mockResolvedValue({ success: true })
+    await act(async () => {
+      fireEvent.click(within(retryDialog).getByRole('button', { name: 'もう一度' }))
+    })
+    await flush()
+
+    // 佐藤だけ停止され、止まっていない田中の記録が窓にも閉じた後の帯にも残る
+    expect(mocks.archiveAffiliate.mock.calls.map((call) => call[0])).toEqual(['af-1', 'af-2', 'af-2'])
+    const afterRetryDialog = screen.getByRole('alertdialog', { name: '紹介をまとめて止めますか？' })
+    expect(afterRetryDialog.textContent).toContain('1 人を止めました。1 人は止められませんでした')
+    expect(afterRetryDialog.textContent).toContain('田中紹介')
+    expect(afterRetryDialog.textContent).toContain('承認待ちの成果が 1 件あるため止めていません')
+    expect(afterRetryDialog.textContent).not.toContain('止める対象（0 人）')
+    expect(within(afterRetryDialog).queryByRole('button', { name: 'もう一度' })).toBeNull()
+
+    fireEvent.click(within(afterRetryDialog).getByRole('button', { name: '閉じる' }))
+    await flush()
+    expect(document.body.textContent).toContain('紹介を止められなかった人がいます（1 人）')
+    expect(document.body.textContent).toContain('田中紹介（承認待ちの成果が 1 件あるため止めていません）')
+  })
+
+  it('再試行で全員が停止できたときは完了トーストを1件だけ出し、余分な保存トーストを重ねない', async () => {
+    mocks.archiveAffiliate.mockRejectedValueOnce(new ApiError(403, '一時的に拒否されました'))
+
+    render(<AffiliatesV8 />)
+    await flush()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '田中紹介を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+    const dialog = await screen.findByRole('alertdialog', { name: '1 人の紹介をまとめて止めますか？' })
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'まとめて止める' }))
+    })
+
+    toastSpy.mockClear()
+    mocks.archiveAffiliate.mockResolvedValueOnce({ success: true })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'もう一度' }))
+    })
+    await flush()
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    const messages = toastSpy.mock.calls.map((call) => String(call[0] ?? ''))
+    expect(messages).toEqual(['1 人の紹介を止めました。'])
   })
 
   it('失敗の帯が出ている間に承認待ち一覧の再取得も失敗したとき、「もう一度読み込む」ボタンを隠さない', async () => {

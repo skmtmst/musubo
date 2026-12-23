@@ -237,6 +237,8 @@ export function AffiliateBulkStopDialog({
     session.accountId !== currentAccountId ||
     readonly ||
     rolePending
+  const noRemainingAction =
+    session.started && (hasStopped || (failures.length > 0 && retryableCount === 0))
   const cannotRun = scopeChanged || hasStopped || shownTargets.length === 0 || (failures.length > 0 && retryableCount === 0)
   const disabledReason = scopeChanged
     ? '一覧の条件やアカウントが変わりました。閉じて選び直してください。'
@@ -258,7 +260,7 @@ export function AffiliateBulkStopDialog({
       destructive
       busy={busy}
       confirmDisabled={cannotRun}
-      confirmDisabledReason={cannotRun ? disabledReason : undefined}
+      confirmDisabledReason={!noRemainingAction && cannotRun ? disabledReason : undefined}
       footerLead={
         busy && onStopRemaining ? (
           <Button type="button" variant="text" size="inline" onClick={onStopRemaining}>
@@ -268,15 +270,19 @@ export function AffiliateBulkStopDialog({
       }
       error={error || undefined}
       onSuccess={onSuccess}
-      onConfirm={() => (cannotRun ? undefined : onConfirm())}
+      onConfirm={noRemainingAction ? undefined : () => (cannotRun ? undefined : onConfirm())}
       onCancel={onCancel}
     >
       <OperationTargetSummary
         accounts={[{ id: session.accountId ?? '' }]}
-        externalTarget={{
-          label: `止める対象（${formatNumber(shownTargets.length)} 人）`,
-          name: formatBulkPeopleNames(shownTargets),
-        }}
+        externalTarget={
+          shownTargets.length > 0
+            ? {
+                label: `止める対象（${formatNumber(shownTargets.length)} 人）`,
+                name: formatBulkPeopleNames(shownTargets),
+              }
+            : undefined
+        }
       />
       {shownTargets.length > NAME_PREVIEW_LIMIT ? (
         <DetailContent>
