@@ -159,7 +159,7 @@ for (const width of [1152, 1440]) for (const route of bandRoutes) test(`数の�
  * 統括のトップ・友だちの板・数の帯の直後の道具の段）。名前の下の2行目は名前の文字の左端とそろえる。
  * 全画面の巡回は kpi-band-gap.mjs（同じ判定）。
  */
-const noticeRoutes = ['/hq/store-comparison', '/line-notifications?tab=failures', '/restaurant-test/menu', '/hq', '/duplicates', '/contents/vars', '/tags?tab=marks', '/hq/members']
+const noticeRoutes = ['/hq/store-comparison', '/line-notifications?tab=failures', '/restaurant-test/menu', '/hq', '/duplicates', '/contents/vars', '/tags?tab=marks', '/hq/members', '/inflow-links', '/booking/menus']
 for (const width of [1152, 1440]) for (const route of noticeRoutes) test(`お知らせの前後を12にそろえる ${width} ${route}`, async () => {
   const browser = await connectGuardBrowser()
   let page
@@ -171,7 +171,7 @@ for (const width of [1152, 1440]) for (const route of noticeRoutes) test(`お知
     assert.ok(pairs.some(p => p.upper === 'notice' || p.lower === 'notice'), `${route} にお知らせと隣の部品がある`)
     assert.deepEqual(partGapProblems(pairs), [])
     assert.deepEqual((await page.evaluate(scanNameSubAlign)).filter(n => Math.abs(n.diff) > 1), [])
-    if (route === '/hq/store-comparison' || route === '/restaurant-test/menu') {
+    if (['/hq/store-comparison', '/restaurant-test/menu', '/inflow-links', '/booking/menus'].includes(route)) {
       // お知らせが自分で上下12を持つ以前の部品に戻すと、並びのすき間と二重になって空きすぎる。
       const fault = await page.addStyleTag({ content: '[data-design-part="notice"]{margin-block:12px!important}' })
       assert.ok(partGapProblems(await page.evaluate(scanPartGaps)).some(p => p.startsWith('空きすぎ')), '二重のすき間を検出する')
