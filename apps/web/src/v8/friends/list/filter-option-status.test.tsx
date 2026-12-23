@@ -78,3 +78,13 @@ test('読み終えて選んだタグが無い時だけ、選び直しを求め�
   render(<List />)
   await waitFor(() => expect(valueOf('タグで絞り込む')).toContain('タグは今は選べません'))
 })
+
+test('タグを読めない時も、窓に失敗を出したまま「すべて」を選べる', async () => {
+  net.tags.mockReset().mockRejectedValue(new TypeError('Failed to fetch'))
+  render(<List />)
+  await waitFor(() => expect(net.tags).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: 'タグで絞り込む' }))
+  const picker = (await screen.findAllByRole('dialog')).at(-1)!
+  expect(await within(picker).findByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  expect(within(picker).getByRole('radio', { name: /すべて/ })).toBeTruthy()
+})

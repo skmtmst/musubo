@@ -286,7 +286,7 @@ export default function SavedViewDialog({
                     <EntitySelect clearable size="full"
                       aria-label="保存する担当者"
                       noun="担当者"
-                      candidatesStatus={operatorsStatus}
+                      candidatesStatus={operatorsStatus} candidatesFixed={['unassigned']}
                       onRetryCandidates={onRetryOperators}
                       placeholder="すべて"
                       value={assignee === 'all' ? '' : assignee}

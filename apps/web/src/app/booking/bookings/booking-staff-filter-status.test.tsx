@@ -115,4 +115,16 @@ describe('予約管理の担当の絞り込みの読み込みの状態', () => {
     await waitFor(() => expect(staffValue()).toMatch(/を読み込めませんでした/))
     expect(staffValue()).not.toMatch(/今は選べません|現在は選べません/)
   })
+
+  it.each(['list', 'month', 'day'])('%s の表示で読めなかった時も、窓に失敗を出したまま「すべて」を選べ、読めていない担当は並べない', async (view) => {
+    fixture.search = `view=${view}&staff=staff-1`
+    fixture.listStaff.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<BookingsPage />)
+    await waitFor(() => expect(staffValue()).toMatch(/を読み込めませんでした/))
+    fireEvent.click(staffField())
+    const picker = (await screen.findAllByRole('dialog')).at(-1)!
+    expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    expect(within(picker).getByRole('radio', { name: /すべて/ })).toBeTruthy()
+    expect(within(picker).queryByRole('radio', { name: /山田/ })).toBeNull()
+  })
 })

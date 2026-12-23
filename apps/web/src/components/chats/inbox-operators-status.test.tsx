@@ -181,3 +181,48 @@ describe('保存する検索の保存する担当者', () => {
     expect(fieldText('保存する担当者')).toContain('担当者は今は選べません')
   })
 })
+
+describe('担当者を読めない時に選べる固定の項目', () => {
+  const pickerOf = async (label: string) => {
+    await act(async () => { fireEvent.click(document.querySelector(`button[aria-label="${label}"]`)!) })
+    const dialogs = screen.getAllByRole('dialog')
+    return dialogs[dialogs.length - 1]
+  }
+
+  it('右の欄は、失敗を出したまま「未割り当て」を選べ、読めていない担当者は並べない', async () => {
+    const view = await (async () => {
+      await act(async () => {
+        root.render(<FriendInfoSidebar friendId="friend-0" chatId="friend-0" accountId="account-a" revision={3} chatStatus={{ status: 'unread', notes: null }}
+          operators={[{ id: 'op-old', name: '前の担当者' }]} operatorsStatus="error" onRetryOperators={vi.fn()} operatorId="op-k" />)
+      })
+      await eventually(() => expect(host.querySelector('button[aria-label="対応を編集"]')).toBeTruthy())
+      await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="対応を編集"]')?.click() })
+      await eventually(() => expect(host.querySelector('[aria-label="担当者を変える"]')).toBeTruthy())
+      return pickerOf('担当者を変える')
+    })()
+    expect(within(view).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    expect(within(view).getByRole('radio', { name: '未割り当て' })).toBeTruthy()
+    expect(within(view).queryByRole('radio', { name: '前の担当者' })).toBeNull()
+  })
+
+  it('絞り込みの窓は、失敗を出したまま「未割り当て」を選べる', async () => {
+    await act(async () => {
+      root.render(<InboxFilterPanel open value={{ status: 'all', assignee: 'op-k', channel: 'all', unreadOnly: false, quickFilter: 'all' }}
+        operators={[{ id: 'op-old', name: '前の担当者' }]} operatorsStatus="error" onRetryOperators={vi.fn()} onChange={vi.fn()} onClose={vi.fn()} onReset={vi.fn()} />)
+    })
+    const picker = await pickerOf('担当者で絞り込む')
+    expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    expect(within(picker).getByRole('radio', { name: /^未割り当て/ })).toBeTruthy()
+    expect(within(picker).queryByRole('radio', { name: /前の担当者/ })).toBeNull()
+  })
+
+  it('保存する表示は、失敗を出したまま「未割り当て」を選べる', async () => {
+    await act(async () => {
+      root.render(<SavedViewDialog open initialValue={{ status: 'all', quickFilter: 'all', channel: 'all', assignee: 'op-k', unreadOnly: false, favorite: false }}
+        operators={[]} operatorsStatus="error" onRetryOperators={vi.fn()} existingNames={[]} saving={false} onSave={vi.fn(async () => ({ success: true as const }))} onClose={vi.fn()} />)
+    })
+    const picker = await pickerOf('保存する担当者')
+    expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    expect(within(picker).getByRole('radio', { name: '未割り当て' })).toBeTruthy()
+  })
+})

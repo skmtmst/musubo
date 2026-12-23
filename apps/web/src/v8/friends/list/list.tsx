@@ -730,7 +730,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   )
 
   const primaryFilter = (
-    <SaveErrorField names={["selectedTagId","tagId","selected_tag_id"]}><EntitySelect kind="tag" aria-label="タグで絞り込む" width={119} value={selectedTagId} valuePrefix="タグ" noun="タグ" candidatesStatus={optionStatus.tags} onRetryCandidates={() => void loadOptions()}
+    <SaveErrorField names={["selectedTagId","tagId","selected_tag_id"]}><EntitySelect kind="tag" aria-label="タグで絞り込む" width={119} value={selectedTagId} valuePrefix="タグ" noun="タグ" candidatesStatus={optionStatus.tags} candidatesFixed={['']} onRetryCandidates={() => void loadOptions()}
           onChange={(value) => resetPageWith(() => setSelectedTagId(value))}
           options={prefixed('タグ', [{ value: '', label: 'すべて' }, ...allTags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))])} /></SaveErrorField>
   )
@@ -771,10 +771,10 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         <SaveErrorField names={["responseFilter","response_filter"]}><Select aria-label="対応状況で絞り込む" size="full" value={responseFilter}
           onChange={(value) => resetPageWith(() => setResponseFilter(value as ResponseFilter))}
           options={prefixed('対応', [{ value: 'all', label: 'すべて' }, { value: 'unhandled', label: '未対応のみ' }])} /></SaveErrorField>
-        <SaveErrorField names={["operatorId","operator_id"]}><EntitySelect aria-label="担当で絞り込む" size="full" value={operatorId} valuePrefix="担当者" noun="担当者" candidatesStatus={optionStatus.operators} onRetryCandidates={() => void loadOptions()}
+        <SaveErrorField names={["operatorId","operator_id"]}><EntitySelect aria-label="担当で絞り込む" size="full" value={operatorId} valuePrefix="担当者" noun="担当者" candidatesStatus={optionStatus.operators} candidatesFixed={['']} onRetryCandidates={() => void loadOptions()}
           onChange={(value) => resetPageWith(() => setOperatorId(value))}
           options={prefixed('担当者', [{ value: '', label: 'すべて' }, ...operators.map((operator) => ({ ...entityOptionMetadata(operator), value: operator.id, label: operator.name }))])} /></SaveErrorField>
-        <SaveErrorField names={["scenarioId","scenario_id"]}><EntitySelect kind="scenario" aria-label="シナリオで絞り込む" size="full" value={scenarioId} valuePrefix="シナリオ" noun="シナリオ" candidatesStatus={optionStatus.scenarios} onRetryCandidates={() => void loadOptions()}
+        <SaveErrorField names={["scenarioId","scenario_id"]}><EntitySelect kind="scenario" aria-label="シナリオで絞り込む" size="full" value={scenarioId} valuePrefix="シナリオ" noun="シナリオ" candidatesStatus={optionStatus.scenarios} candidatesFixed={['']} onRetryCandidates={() => void loadOptions()}
           onChange={(value) => resetPageWith(() => setScenarioId(value))}
           options={prefixed('シナリオ', [{ value: '', label: 'すべて' }, ...scenarios.map((scenario) => ({ ...entityOptionMetadata(scenario), value: scenario.id, label: scenario.name }))])} /></SaveErrorField>
         <Button fullWidth filterActive={advanced !== null} aria-haspopup="dialog"

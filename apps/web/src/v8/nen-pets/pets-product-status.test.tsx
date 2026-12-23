@@ -117,6 +117,7 @@ describe('主食で絞り込むの読み込みの状態', () => {
     expect(productValue()).not.toMatch(/今は選べません|現在は選べません/)
     await click(document.querySelector('[aria-label="主食で絞り込む"]') ?? undefined)
     const dialogs = screen.getAllByRole('dialog')
+    expect(within(dialogs[dialogs.length - 1]).getByRole('radio', { name: /すべて/ })).toBeTruthy()
     await click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: 'もう一度読み込む' }))
     expect(productValue()).toContain('いつものごはん')
   })

@@ -152,7 +152,7 @@ export default function InboxFilterPanel({
               <EntitySelect clearable size="full" confirmLabel="選択する"
                 aria-label="担当者で絞り込む"
                 noun="担当者"
-                candidatesStatus={operatorsStatus}
+                candidatesStatus={operatorsStatus} candidatesFixed={['unassigned']}
                 onRetryCandidates={onRetryOperators}
                 placeholder="すべて"
                 value={value.assignee === 'all' ? '' : value.assignee}

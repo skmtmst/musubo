@@ -143,7 +143,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
               size="full"
               aria-label="担当者を変える"
               noun="担当者"
-              candidatesStatus={operatorsStatus}
+              candidatesStatus={operatorsStatus} candidatesFixed={['']}
               onRetryCandidates={onRetryOperators}
               value={effectiveOperatorId ?? ''}
               onChange={(value) => saveAssignee(value || null)}
