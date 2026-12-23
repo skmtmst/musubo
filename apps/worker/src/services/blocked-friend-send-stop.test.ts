@@ -8,6 +8,7 @@ import { processFriendBulkRun, startFriendBulkRun } from '../features/friends/fr
 import { runAutoReplyAction } from '../features/auto-replies/auto-reply-operator-action.js';
 import { runActionRows, type ScenarioActionRow } from '../features/scenarios/scenario-actions.js';
 import { runWebinarTriggerActions } from '../features/webinars/webinar-action-runner.js';
+import { handleCarouselTap } from './carousel-tap.js';
 import { fireEvent } from './event-bus.js';
 import { executeIncomingWebhookActions } from './incoming-webhook-actions.js';
 
@@ -168,6 +169,16 @@ test('シナリオの処理は止め、自動応答の返事は止めない', as
   expect(await runActionRows(db.db, [sendRow], 'f', { sourceEventId: 'step' })).toMatchObject({ failed: 0 });
   expect(line.pushMessage).not.toHaveBeenCalled();
   expect(await runAutoReplyAction(db.db, sendRow, 'f', { lineAccountId: 'a', sourceEventId: 'reply' })).toMatchObject({ executed: 1, failed: 0 });
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test('カルーセルを押した人への返事は、フォローの記録が古くても止めない', async () => {
+  block();
+  db.raw.prepare(`INSERT INTO templates(id,name,message_type,message_content,line_account_id,carousel_actions_json)
+    VALUES('tp','案内','carousel','{}','a',?)`).run(JSON.stringify([[[{ actionType: 'send_message', config: { content: '受付しました' } }]]]));
+  const client = { pushMessage: line.pushMessage, replyMessage: line.replyMessage };
+  await handleCarouselTap(db.db, client as never, { id: 'f', line_user_id: 'U-f' },
+    { templateId: 'tp', columnIndex: 0, actionIndex: 0 }, { lineAccountId: 'a', sourceEventId: 'tap' });
   expect(line.pushMessage).toHaveBeenCalledTimes(1);
 });
 
