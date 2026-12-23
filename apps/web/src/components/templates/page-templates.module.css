@@ -61,7 +61,7 @@
 :global(:root) .split { display: flex; flex: 1; min-width: 0; }
 :global(:root) .main { min-width: 0; flex: 1; }
 /* 表の塊は白。フォルダの列は板の地のまま。 */
-:global(:root) .split > .main:has([data-shared-part='list-table']) { background: var(--color-canvas); }
+:global(:root) .split > .main:has([data-shared-part='list-table'], [data-list-state], [data-empty-list]) { background: var(--color-canvas); }
 /* カードを載せる本文は、表があっても板と同じ地にする。 */
 :global(:root) .split > .main[data-content-surface='board'] { background: var(--color-board-tint); }
 /* ：境目の線はフォルダの列が持つ。中身は左線を重ねない。 */
@@ -584,6 +584,8 @@
 
 /* ：白い板の下は24。操作の帯は専用の下端を持つ。 */
 :global(:root) .frame:not([data-page-template="inbox"]):not(:has([data-shared-part="sticky-bar"])) { padding-bottom: var(--polish-space-section); }
+/* 一覧の白い面は、行の数・0件・読み込み中・失敗のどれでも板の下端まで届く（フォルダの列の有無とも同じ）。下に地の色の帯を残さない。 */
+:global(:root) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list])) { padding-bottom: 0; }
 
 /* ：PC では目次と型を横に置き、狭い白い板では見本だけを畳む。 */
 :global(:root) .frame[data-template-layout='customer-look'] .settings { flex-direction: row; gap: var(--tpl-settings-gap); }
@@ -772,17 +774,6 @@
 :global(html:root) .frame[data-template-layout='friends'] :global([data-kpi-strip][data-kpi-presentation='band'] [data-kpi-detail]) {
   display: flex; min-height: var(--tpl-band-detail-h);
 }
-:global(html:root) .frame[data-template-layout='friends'] :global([data-shared-part='list-toolbar']:not([data-toolbar-row])) {
-  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--space-12);
-}
-:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row]) {
-  display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap); min-height: var(--control-h);
-}
-:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row] > [data-toolbar-role='search']) {
-  flex: 0 1 auto;
-}
-
-:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row-break]) { display: none; }
 
 /* 本文の中にページ送りを置く場合も、表の内側余白を一度だけ持つ。 */
 :global(:root) .listBody[data-table-inset] .content .pagination { padding-inline: var(--tpl-list-inset); }
@@ -790,8 +781,9 @@
 :global(:root) .listBody .toolbar > :global([data-design-part='notice']) { flex: 1 0 100%; margin-block: 0; }
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
-/* 実寸判定で入らない行は折り返し、狭い幅や選択件数の追加にも追従する。 */
-:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row][data-toolbar-fit='wrap']) { flex-wrap: wrap; }
+/* 道具の段の外に置いた帯（絞り込み中・選択肢を読めなかった知らせなど）は、道具の段の下に1段ずつ全幅で縦に並べ、段の間は12。 */
+:global(:root) .listBody .toolbar:has(> :global([data-shared-part='list-toolbar'])):not([data-toolbar-row-gap]):not([data-notice-spacing]):not(:has(> [data-template-region='notice'], > :global([data-kpi-strip]))) { row-gap: var(--space-12); }
+:global(:root) .listBody .toolbar:has(> :global([data-shared-part='list-toolbar'])) > :is(div, p, section):not(:global([data-shared-part='list-toolbar'])):not(:empty) { flex: 1 0 100%; min-width: 0; margin-block: 0; }
 
 /* 入力不足の理由は対応するボタンの下に置く。 */
 .heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }

@@ -150,7 +150,7 @@ export default function DuplicatesListV8() {
           </p>
         ) : null}
 
-        <ListToolbar layout="stacked"
+        <ListToolbar
           search={{ label: '名前・メール・電話で探す', value: d.query, onChange: d.setQuery, placeholder: narrow ? '名前・電話で探す' : '名前・メール・電話で探す', width: 220 }}
           favoriteFilters={{ groups: [favoriteFilterChoices({ id: "list-state", label: "状態で絞り込む", defaultValue: "", value: d.status, options: STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label })), onChange: (next) => d.setStatus(next) })] }}
           trailing={<>{d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
