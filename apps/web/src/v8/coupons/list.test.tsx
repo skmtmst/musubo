@@ -83,7 +83,7 @@ describe('クーポンの一覧（独立した画面）', () => {
   it('タイプ・使える期間・配った数・使われた数・状態を出す。下書きと数えられない分は「—」', async () => {
     await renderList()
     await waitFor(() => expect(within(row('はじめてのご来店 20%引き')).getByText('128 人')).toBeTruthy())
-    const cells = (name: string) => [...row(name).querySelectorAll('td')].slice(1, 6).map(cell => cell.textContent)
+    const cells = (name: string) => [...row(name).querySelectorAll('td:not([data-list-lead])')].slice(1, 6).map(cell => cell.textContent)
     expect(cells('はじめてのご来店 20%引き')).toEqual(['割引', '12/1〜12/31', '128 人', '37 回', '公開中'])
     expect(cells('デザート 1品プレゼント')).toEqual(['プレゼント', '12/10〜1/10', '1,200 人', '0 回', '停止中'])
     expect(cells('新年のドリンク 1杯無料')).toEqual(['無料', '1/1〜1/7', '—', '—', '下書き'])
@@ -94,7 +94,7 @@ describe('クーポンの一覧（独立した画面）', () => {
   it('数が取れなくても一覧は出す', async () => {
     fx.stats.mockRejectedValue(new Error('offline'))
     await renderList()
-    expect([...row('はじめてのご来店 20%引き').querySelectorAll('td')].slice(3, 6).map(cell => cell.textContent)).toEqual(['—', '—', '公開中'])
+    expect([...row('はじめてのご来店 20%引き').querySelectorAll('td:not([data-list-lead])')].slice(3, 6).map(cell => cell.textContent)).toEqual(['—', '—', '公開中'])
   })
 
   it('URL の検索語を表示し、入力を URL に保存する', async () => {

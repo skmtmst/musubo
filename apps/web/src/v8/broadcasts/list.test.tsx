@@ -489,7 +489,10 @@ describe('V8 一斉配信一覧（src/v8）の動き', () => {
     await flush()
     const rowOf = (title: string) => [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes(title))
     expect(rowOf('1月の限定メニュー')?.textContent).toContain('統括から')
-    expect(rowOf('1月の限定メニュー')?.querySelector('input[type="checkbox"]')).toBeNull()
+    const hqBox = rowOf('1月の限定メニュー')?.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(hqBox.getAttribute('aria-disabled')).toBe('true')
+    act(() => { hqBox.click() })
+    expect(hqBox.checked).toBe(false)
     expect(rowOf('未購入者フォロー')?.textContent).not.toContain('統括から')
     const trigger = rowOf('1月の限定メニュー')?.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
     act(() => { trigger.click() })

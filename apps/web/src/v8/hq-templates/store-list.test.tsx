@@ -125,10 +125,11 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
   for (const canEdit of [true, false]) {
     it(`タグ一覧はタグ名から始まり、星・注目の操作と絞り込みを出さない（編集=${canEdit}）`, async () => {
       await render({ type: 'tag', kind: undefined, canEdit })
-      const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim())
+      expect(host.querySelector('thead th')?.hasAttribute('data-list-lead')).toBe(true)
+      const heads = [...host.querySelectorAll('thead th:not([data-list-lead])')].map((th) => th.textContent?.trim())
       // ［配る］は「…」の中なので、編集できる人も見出しの空の列は「…」の1つだけ。
       expect(heads).toEqual(['タグ', '人数', '付け方', '配布先', ''])
-      expect(host.querySelector('tbody tr td')?.textContent).toContain(ROWS[0].name)
+      expect(host.querySelector('tbody tr td:not([data-list-lead])')?.textContent).toContain(ROWS[0].name)
       expect(host.querySelector('svg.lucide-star')).toBeNull()
       expect(host.querySelector('[aria-label*="友だち一覧に表示"]')).toBeNull()
       expect(host.textContent).not.toMatch(/☆|★|注目のみ|★のみ表示/)

@@ -31,6 +31,7 @@ function Fixture({ canEdit = true, actions, onChanged = () => {} }: { canEdit?: 
   </>
 }
 
+const closeButton = () => screen.getAllByRole('button', { name: '閉じる' }).find(button => button.textContent === '閉じる')!
 const pick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name: `${name}を選ぶ` }))
 
 describe('まとめて操作（useListBulk・BulkRunDialog）', () => {
@@ -38,13 +39,13 @@ describe('まとめて操作（useListBulk・BulkRunDialog）', () => {
     let failB = true
     const run = vi.fn(async (row: Row) => { if (row.id === 'b' && failB) throw new Error('ほかの人が先に変えました。読み直してください') })
     const onChanged = vi.fn()
-    render(<Fixture onChanged={onChanged} actions={[{ key: 'stop', button: '止める', label: '止める', applies: row => row.active, skipReason: '止まっている物', run }]} />)
+    render(<Fixture onChanged={onChanged} actions={[{ key: 'stop', button: '停止', label: '停止する', applies: row => row.active, skipReason: '止まっている物', run }]} />)
     pick('来店アンケート'); pick('資料請求'); pick('休止の理由')
     expect(screen.getByText('3件を選択中')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '止める' }))
-    expect(screen.getByText('選んだ 3件のうち、2件を止める。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    expect(screen.getByText('選んだ 3件のうち、2件を停止する。')).toBeTruthy()
     expect(screen.getByText('1件は対象外です（止まっている物）。')).toBeTruthy()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '2件を止める' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '2件を停止する' })) })
     await waitFor(() => expect(screen.getByText('1件はできませんでした。')).toBeTruthy())
     expect(run.mock.calls.map(([row]) => row.id)).toEqual(['a', 'b'])
     expect(screen.getByText('ほかの人が先に変えました。読み直してください')).toBeTruthy()
@@ -52,20 +53,20 @@ describe('まとめて操作（useListBulk・BulkRunDialog）', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '失敗した1件をやり直す' })) })
     await waitFor(() => expect(run).toHaveBeenCalledTimes(3))
     expect(run.mock.calls[2][0].id).toBe('b')
-    await waitFor(() => expect(screen.getByText('2件を止めました。')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('2件を停止しました。')).toBeTruthy())
     expect(onChanged).toHaveBeenCalledTimes(2)
-    fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
-    expect(screen.queryByText(/件を選択中/)).toBeNull()
+    fireEvent.click(closeButton())
+    expect(screen.queryByText(/[1-9][0-9]*件を選択中/)).toBeNull()
   })
 
   it('閉じると、できなかった分だけが選ばれた状態に戻る', async () => {
     const run = vi.fn(async (row: Row) => { if (row.id === 'b') throw new Error('この操作を行う権限がありません') })
-    render(<Fixture actions={[{ key: 'stop', button: '止める', label: '止める', run }]} />)
+    render(<Fixture actions={[{ key: 'stop', button: '停止', label: '停止する', run }]} />)
     pick('来店アンケート'); pick('資料請求')
-    fireEvent.click(screen.getByRole('button', { name: '止める' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '2件を止める' })) })
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '2件を停止する' })) })
     await waitFor(() => expect(screen.getByText('この操作を行う権限がありません')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
+    fireEvent.click(closeButton())
     expect((screen.getByRole('checkbox', { name: '資料請求を選ぶ' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: '来店アンケートを選ぶ' }) as HTMLInputElement).checked).toBe(false)
     expect(screen.getByText('1件を選択中')).toBeTruthy()
@@ -87,7 +88,7 @@ describe('まとめて操作（useListBulk・BulkRunDialog）', () => {
     const box = screen.getByRole('checkbox', { name: '来店アンケートを選ぶ' }) as HTMLInputElement
     fireEvent.click(box)
     expect(box.checked).toBe(false)
-    expect(screen.queryByText(/件を選択中/)).toBeNull()
+    expect(screen.queryByText(/[1-9][0-9]*件を選択中/)).toBeNull()
   })
 
   it('失敗の理由は権限・版の守りを日本語にし、機械向けの言葉は出さない', () => {
