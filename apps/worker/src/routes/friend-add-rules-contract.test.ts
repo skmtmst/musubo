@@ -162,6 +162,46 @@ describe('friend-add rule data contracts', () => {
 
   afterEach(() => testDb.raw.close());
 
+  it('全経路を保存し、流入リンクあり・なしでテストでき、別店舗のリンクは拒む', async () => {
+    seedRuleAndRun(testDb);
+    const definition = JSON.parse(String((testDb.raw.prepare(
+      "SELECT definition_snapshot FROM friend_add_rule_versions WHERE id='version-1'",
+    ).get() as { definition_snapshot: string }).definition_snapshot));
+    const saved = await app(testDb.db).request('/api/friend-add-rules/rule-1/draft', json('PUT', {
+      accountId: 'account-1', name: '全経路', friendKind: 'first_time', priority: 2,
+      definition: { ...definition, allRoutes: true, routeIds: ['route-1'] },
+    }, 'all-routes-save-key'));
+    expect(saved.status).toBe(200);
+    const detail = await app(testDb.db).request('/api/friend-add-rules/rule-1?account_id=account-1');
+    await expect(detail.json()).resolves.toMatchObject({
+      data: { rule: { definition: { allRoutes: true, routeIds: [] } } },
+    });
+    for (const routeId of [null, 'route-1']) {
+      const tested = await app(testDb.db).request('/api/friend-add-rules/test', json('POST', {
+        accountId: 'account-1', ruleId: 'rule-1', routeId, expectedAt: '2026-09-28T10:00',
+      }));
+      await expect(tested.json()).resolves.toMatchObject({ success: true, data: { matched: true } });
+    }
+    testDb.raw.prepare("INSERT INTO entry_routes (id, name, ref_code, is_active, line_account_id) VALUES ('other-store-route', '別店舗', 'OTHER', 1, 'account-2')").run();
+    const foreign = await app(testDb.db).request('/api/friend-add-rules/test', json('POST', {
+      accountId: 'account-1', ruleId: 'rule-1', routeId: 'other-store-route', expectedAt: '2026-09-28T10:00',
+    }));
+    await expect(foreign.json()).resolves.toMatchObject({ data: { matched: false } });
+    const conflicts = await app(testDb.db).request('/api/friend-add-rules/conflicts?account_id=account-1&kind=first_time');
+    await expect(conflicts.json()).resolves.toMatchObject({ data: { conflicts: expect.arrayContaining([
+      expect.objectContaining({ code: 'same_route', ruleIds: expect.arrayContaining(['rule-1', 'rule-2']) }),
+    ]) } });
+    const current = testDb.raw.prepare("SELECT lock_version FROM friend_add_rules WHERE id='rule-1'").get() as { lock_version: number };
+    const duplicate = await app(testDb.db).request('/api/friend-add-rules/rule-1/duplicate?account_id=account-1', json('POST', {
+      expectedVersion: current.lock_version,
+    }, 'all-routes-copy-key'));
+    expect(duplicate.status).toBe(201);
+    const copied = await duplicate.json() as { data: { id: string } };
+    const copiedDetail = await app(testDb.db).request(`/api/friend-add-rules/${copied.data.id}?account_id=account-1`);
+    await expect(copiedDetail.json()).resolves.toMatchObject({ data: { rule: { definition: { allRoutes: true, routeIds: [] } } } });
+  });
+
+
   it('友だち行がない履歴は一覧にも総数にも含めず、絞り込みとページ送りでも一致する', async () => {
     seedRuleAndRun(testDb);
     testDb.raw.pragma('foreign_keys = OFF');

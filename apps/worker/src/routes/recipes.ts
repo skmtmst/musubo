@@ -171,6 +171,7 @@ function cloneStatements(
       const scenarioRef = item.config?.scenarioRef;
       const scenarioId = typeof scenarioRef === 'string' ? idsByRef.get(scenarioRef) ?? null : null;
       const definition = {
+        allRoutes: item.config?.allRoutes === true,
         routeIds: [],
         scenarioId,
         messageType: scenarioId ? 'scenario' : 'text',
