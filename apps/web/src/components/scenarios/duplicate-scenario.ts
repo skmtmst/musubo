@@ -50,6 +50,13 @@ export function duplicateDiscardedMessage(stage: string, reason: string): string
   return `「${stage}」を写せなかったため、複製を取り消しました。${reason}`
 }
 
+/** 一覧で出す文。取り消せなかったときは、コピーが残っていることを伝える。 */
+export function duplicateAbortedMessage(error: DuplicateAborted): string {
+  return error.discarded
+    ? duplicateDiscardedMessage(error.stage, error.message)
+    : `複製が「${error.stage}」で止まりました。作成済みのコピーを一覧で確認してください。`
+}
+
 /*
  * 複製で送る時刻の欄は、配信方式ごとに必要なものだけにする。
  * 全部送ると口（validateStepSchedule）が余分な欄を見て 400 で止める
