@@ -180,3 +180,32 @@ for (const width of [1152, 1440]) for (const route of noticeRoutes) test(`お知
     }
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
+
+/*
+ * 題のすぐ下のお知らせは24（下限12・上限24の決まりの中で、全画面を24にそろえた）。型・置き場ごとの代表
+ * （飲食店の枠・詳細の板・一覧の数の帯の段・型を使わない古い画面・見出しの閲覧帯）。
+ */
+const titleNoticeRoutes = ['/restaurant-test/inventory', '/friends/identity-candidates', '/auto-replies', '/updates', '/visual-qa/heading-band']
+for (const width of [1152, 1440]) for (const route of titleNoticeRoutes) test(`題とすぐ下のお知らせの間を24にそろえる ${width} ${route}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: route.startsWith('/restaurant-test') ? 'restaurant' : 'standard' })
+    page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+    const titled = async () => (await page.evaluate(scanPartGaps)).filter(p => p.upper === 'title' && p.lower === 'notice')
+    const pairs = await titled()
+    await save(page, `title-notice-${route.replace(/[^a-z0-9]+/gi, '-')}-${width}`, { route, width, pairs })
+    assert.ok(pairs.length > 0, `${route} に題のすぐ下のお知らせがある`)
+    for (const p of pairs) assert.ok(Math.abs(p.gap - 24) <= 1, `題→お知らせが24ではない: ${p.gap}px（${p.lowerWhat}）`)
+    assert.deepEqual(partGapProblems(pairs), [])
+    if (route === '/restaurant-test/inventory' || route === '/visual-qa/heading-band') {
+      // 24 を崩すと、広げても（36）詰めても（8）決まりが拒否する。
+      for (const [shift, word] of [['12px', '空きすぎ'], ['-16px', '狭すぎ']]) {
+        const fault = await page.addStyleTag({ content: `[data-design-part="notice"]{margin-top:${shift}!important}` })
+        assert.ok(partGapProblems(await titled()).some(p => p.startsWith(word)), `題→お知らせの${word}を検出する`)
+        await fault.evaluate(el => el.remove())
+      }
+      assert.deepEqual(partGapProblems(await titled()), [])
+    }
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
