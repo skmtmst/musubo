@@ -259,7 +259,7 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
 
     fireEvent.click(near25);
     expect(await screen.findByRole('radio', { name: '17:00 空きあり' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '日にちを選ぶ' }).textContent).toContain('12月25日（金）');
+    expect(screen.getByLabelText('日にちを選ぶ').parentElement?.textContent).toContain('12月25日（金）');
   });
 
   it('空いている近い日が1つも無いときは「近い日なら空いています」を出さない', async () => {
