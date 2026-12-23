@@ -27,6 +27,7 @@ vi.mock('@/components/shared/select', () => ({ default: ({ value, onChange, opti
 vi.mock('@/components/shared/date-time-field', () => ({ default: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <input aria-label="送る日時" value={value} onChange={e => onChange(e.target.value)} /> }))
 import QuickSend from './quick-send'
 import { readBroadcastSchedule } from '@/components/broadcasts/broadcast-schedule'
+import { audienceSummary } from '@/lib/broadcast-summary'
 import { ApiError } from '@/lib/api'
 import type { StaffMember } from '@line-crm/shared'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
@@ -572,7 +573,10 @@ describe('かんたんに送る：確認の画面と下書き', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書き保存' })) })
     expect(mocks.create).toHaveBeenCalledTimes(1)
     const [payload, options] = mocks.create.mock.calls[0]
-    expect(payload).toMatchObject({ messageContent: 'あとで送る本文', saveAsDraft: true, draftStep: 'audience', targetType: 'all', draftTargetMode: 'unselected', draftSendChoice: 'unselected', scheduledAt: null, lineAccountId: 'account-a' })
+    expect(payload).toMatchObject({ messageContent: 'あとで送る本文', saveAsDraft: true, draftStep: 'audience', targetType: 'tag', targetTagId: '', draftTargetMode: 'unselected', draftSendChoice: 'unselected', scheduledAt: null, lineAccountId: 'account-a' })
+    // 保存された下書き（空のタグは口で null になる）は、一覧・詳細・予約の要約で全員と読まれない。
+    const stored = { ...payload, targetTagId: null, draftPayload: payload }
+    expect(audienceSummary(stored, () => null)).toBe('送る相手は未選択')
     expect(options.idempotencyKey).toMatch(/[0-9a-f-]{36}/)
     expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.request).not.toHaveBeenCalled()
     expect(mocks.notify).toHaveBeenCalledWith('下書きを保存しました。一覧の下書きから続けられます')

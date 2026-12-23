@@ -394,8 +394,9 @@ export default function QuickSendV8({
       title: text.trim().slice(0, 20) || 'かんたん送信',
       messageType: 'text' as const,
       messageContent: text,
-      targetType: target === 'tag' ? 'tag' as const : 'all' as const,
-      targetTagId: target === 'tag' ? tagId || null : null,
+      // 全員は選んだ時だけ。未選択はタグ未指定の形で残し、一覧で「送る相手は未選択」と出て、送信・予約の口でも止まる。
+      targetType: target === 'all' ? 'all' as const : 'tag' as const,
+      targetTagId: target === 'all' ? null : target === 'tag' ? tagId : '',
       draftTargetMode: target,
       scheduledAt,
       draftSendChoice: when,
