@@ -101,11 +101,14 @@ function chatDetail(id, name, message = `${name}の会話`) {
       direction: 'incoming',
       messageType: 'text',
       content: message,
+      // 今の型（ChatDetailMessage）にそろえる。isUnsent が無いと画面は「確認できません」を出す。
+      isUnsent: false,
       source: 'line',
       originKind: null,
       sentByStaffId: null,
       sentByStaffName: null,
       scenarioName: null,
+      quoted: null,
       createdAt: '2026-09-09T00:00:00.000Z',
     }],
     hasMoreMessages: false,
@@ -129,6 +132,16 @@ function chatListItem(id, name) {
     isUnread: true,
     createdAt: '2026-09-01T00:00:00.000Z',
     updatedAt: '2026-09-09T00:00:00.000Z',
+  }
+}
+
+/** 一覧に並ぶ店のメール1件（ChatListItem の email の行。友だちとは結び付かない）。 */
+function emailListItem() {
+  return {
+    ...chatListItem('email:mail-thread', 'メール 花子'),
+    channel: 'email', emailSource: 'account', threadId: 'mail-thread', connectionId: 'mail-connection',
+    canReply: false, friendId: '', lineAccountId: SELECTED_ACCOUNT,
+    lastMessageAt: '2026-09-09T00:01:00.000Z', lastMessageContent: '本文',
   }
 }
 
@@ -199,10 +212,11 @@ async function prepareInbox(page, options = {}) {
       return
     }
     if (path === '/api/chats') {
-      await fulfillJson(route, {
-        success: true,
-        data: [chatListItem('manual-chat', '手動選択 次郎')],
-      })
+      // すべて・メールの一覧には店のメール1件も並ぶ（ChatListItem の email の行）。
+      const channel = url.searchParams.get('channel') ?? 'all'
+      const rows = channel === 'email' ? [] : [chatListItem('manual-chat', '手動選択 次郎')]
+      if (channel === 'all' || channel === 'email') rows.push(emailListItem())
+      await fulfillJson(route, { success: true, data: rows })
       return
     }
     // V8 の絞り込み件数は会話の詳細ではない。予約語を ID として数えない。
@@ -220,30 +234,34 @@ async function prepareInbox(page, options = {}) {
       } })
       return
     }
-    if (path === '/api/support/inbox') {
-      await fulfillJson(route, { success: true, data: { items: [{
-        id: 'mail-item', threadId: 'mail-thread', customerName: 'メール 花子',
-        customerIdentifier: 'hanako@example.invalid', subject: 'メールの対象', preview: '本文',
-        status: 'unread', revision: 1, assignedStaffId: null, assignedStaffName: null,
-        lastIncomingAt: '2026-09-09T00:01:00.000Z', isUnread: true,
-      }] } })
+    // 店の /chats のメールは、一覧は /api/chats の email の行、つながりと本文は
+    // 店ごとの口（/api/account-email/:accountId/*）から読む。形は今の型にそろえる。
+    const mailBase = `/api/account-email/${SELECTED_ACCOUNT}`
+    const mailAt = '2026-09-09T00:01:00.000Z'
+    if (path === `${mailBase}/connection`) {
+      await fulfillJson(route, { success: true, data: {
+        status: 'connected', connectionId: 'mail-connection', address: 'inbox@example.invalid',
+        mailbox: 'shop@example.invalid', canReply: false, forwardingConfirmation: null, issue: null, checkedAt: mailAt,
+      } })
       return
     }
     if (path === '/api/inbox/saved-views' || path === '/api/operators') {
       await fulfillJson(route, { success: true, data: [] })
       return
     }
-    if (path === '/api/support/email/threads/mail-thread') {
+    if (path === `${mailBase}/threads/mail-thread`) {
       await fulfillJson(route, { success: true, data: {
+        accountId: SELECTED_ACCOUNT, connectionId: 'mail-connection', channel: 'email', canReply: false,
         thread: {
           id: 'mail-thread', subject: 'メールの対象', customer_name: 'メール 花子',
           customer_email: 'hanako@example.invalid', status: 'unread',
           assigned_staff_id: null, notes: null, revision: 1,
         },
         messages: [{
-          id: 'mail-message', direction: 'incoming', body_text: 'メール本文',
-          sent_by_staff_name: null, created_at: '2026-09-09T00:01:00.000Z',
+          id: 'mail-message', direction: 'incoming', sender_email: 'hanako@example.invalid', sender_name: 'メール 花子',
+          subject: 'メールの対象', body_text: 'メール本文', created_at: mailAt, sent_by_staff_name: null, attachments: [],
         }],
+        hasMoreOlder: false, oldestCursor: `${mailAt}~mail-message`, newestCursor: `${mailAt}~mail-message`,
       } })
       return
     }

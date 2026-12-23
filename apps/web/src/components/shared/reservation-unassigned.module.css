@@ -26,4 +26,10 @@
   .action { grid-area: 2 / 3; }
   .failure { margin: 0; }
 }
+/* 印刷：背景と影が出ない紙でも囲みが見えるよう線で囲み、下の盤と離す。見出しと行はページの境目で分けない。 */
+@media print {
+  .panel { margin-block-end: 6pt; border: 0.75pt solid #555; box-shadow: none; }
+  .heading { break-after: avoid; }
+  .row { break-inside: avoid; border-block-start-color: #8c8c8c; }
+}
 }

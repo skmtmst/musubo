@@ -100,6 +100,8 @@
 :root .v6-filter-chip:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 
 :root .v6-filter-chip { border-radius: 999px; }
+/* 窓を開くきっかけ（絞り込み・配信日など）は、隣の選ぶ欄・ボタンと同じ四角。条件を切り替える札は丸のまま。 */
+:root .v6-filter-chip[aria-haspopup]:not([aria-haspopup='false']) { border-radius: var(--radius-control); }
 
 :root .v6-filter-chip[data-size='compact'] { height: var(--tpl-msg-composer-sticker-chip-h); padding: var(--tpl-msg-composer-sticker-chip-pad); }
 /* の3つのクイック絞り込み。通常の札の寸法は保つ。 */

@@ -180,8 +180,12 @@ export function ListPager({ children }: { children: ReactNode }) {
 }
 
 /** Lists of cards use the same spacing as other groups of content. Cards in one row take the tallest height so their bottom actions line up. */
-export function ListPageCards({ children, columns = 3, narrowColumns, inset }: { children: ReactNode; columns?: 1 | 3 | 4; narrowColumns?: 1 | 2 | 3; inset?: 'parent' }) {
-  return <div className={styles.listCards} data-card-height="equal" data-card-columns={columns} data-card-narrow-columns={narrowColumns} data-card-inset={inset} style={{ '--tpl-list-card-columns': columns, '--tpl-list-card-narrow-columns': narrowColumns } as CSSProperties}>{children}</div>
+/**
+ * `alignRows` を渡すと、同じ段のカードの中の行（題・札・見本・下の操作など）をカードをまたいでそろえる。
+ * 各カードは lead の中身と本文を合わせてちょうど `alignRows` 個の子を出す（無い行は空の枠を置く）。
+ */
+export function ListPageCards({ children, columns = 3, narrowColumns, inset, alignRows }: { children: ReactNode; columns?: 1 | 3 | 4; narrowColumns?: 1 | 2 | 3; inset?: 'parent'; alignRows?: number }) {
+  return <div className={styles.listCards} data-card-height="equal" data-card-columns={columns} data-card-narrow-columns={narrowColumns} data-card-inset={inset} data-card-align-rows={alignRows} style={{ '--tpl-list-card-columns': columns, '--tpl-list-card-narrow-columns': narrowColumns, '--tpl-list-card-rows': alignRows } as CSSProperties}>{children}</div>
 }
 
 /** カードなどの本文の余白と段の間を一覧型が持つ。 */

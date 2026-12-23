@@ -1,5 +1,6 @@
 'use client'
 
+import FriendRichMenuPicker from '@/components/friends/friend-rich-menu-picker'
 import { knownValue } from '@/lib/known-value'
 import { asArray } from './friend-detail-shape'
 
@@ -106,6 +107,8 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
   const tagSearchRef = useRef<HTMLInputElement | null>(null)
 
   const [tagPickerOpen, setTagPickerOpen] = useState(false)
+  const [richMenuPickerOpen, setRichMenuPickerOpen] = useState(false)
+  useEffect(() => { setRichMenuPickerOpen(false) }, [friendId, accountId])
 
   useEffect(() => { setTagPickerOpen(false) }, [friendId])
 
@@ -153,6 +156,7 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
     setUpcomingRetry,
     friendFields,
     richMenu,
+    replaceRichMenu,
     upcoming,
     purchase,
     setPurchaseRetry,
@@ -497,7 +501,7 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
                       </>
                     },
                     { key: 'mileage', label: 'マイル', action: mileage.kind === 'data' && isOwnerOrAdmin(staffRole) ? <Button href={`/mileage/friends/detail?id=${encodeURIComponent(friend.id)}`} variant="text" size="inline">編集</Button> : null, content: <CustomerInfoMileage state={mileage} onRetry={() => setMileageRetry(key => key + 1)} /> },
-                    { key: 'richMenu', label: 'リッチメニュー', action: canEditFeature('/rich-menus', staffRole) ? <Button href="/rich-menus" variant="text" size="inline">編集</Button> : null, content: sectionBody(renderRichMenu()) },
+                    { key: 'richMenu', label: 'リッチメニュー', action: canEditFeature('/rich-menus', staffRole) ? <Button variant="text" size="inline" disabled={richMenu.kind !== 'data'} disabledReason={richMenu.kind === 'error' ? '読み直してから開いてください。' : '読み込み中です。'} onClick={() => setRichMenuPickerOpen(true)}>編集</Button> : null, content: sectionBody(renderRichMenu()) },
                     { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={canEditChat} variant="text" size="inline" aria-label="メモを編集" aria-expanded={editingMemo} onClick={() => setEditingMemo(value => !value)}>{editingMemo ? '閉じる' : '編集'}</PermissionGatedButton>, content: editingMemo ? sectionBody(renderSupport(friend)).filter(child => isValidElement<{ 'data-customer-memo'?: boolean }>(child) && child.props['data-customer-memo']) : effectiveNotes || <CustomerInfoEmpty>未設定</CustomerInfoEmpty> },
                   ]}
                   extraSections={Children.toArray(renderDetailSections(friend).props.children).flatMap(child => {
@@ -520,6 +524,7 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
           <div className="p-4 text-xs text-ink-faint">友だち情報がありません</div>
         )}
       </CustomerInfoViewport>
+      {richMenuPickerOpen && friendId && canEditFeature('/rich-menus', staffRole) ? <FriendRichMenuPicker friendId={friendId} accountId={accountId ?? null} current={richMenu.kind === 'data' ? richMenu : null} onChanged={replaceRichMenu} onClose={() => setRichMenuPickerOpen(false)} /> : null}
     </div>
   )
 }

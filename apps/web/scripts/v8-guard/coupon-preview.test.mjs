@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { connectGuardBrowser } from './browser-session.mjs'
 import scan from './coupon-preview-browser.mjs'
+import { readFileSync } from 'node:fs'
 
 test('long coupon cards scroll to their action; flex shrinking that hides it fails and restoration passes', async () => {
   const browser = await connectGuardBrowser()
@@ -20,10 +21,10 @@ test('coupon fields keep the shared gap and short numeric width; spacing and wid
   const browser = await connectGuardBrowser()
   try {
     const page = await browser.newPage()
-    await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">基本設定</h2><div data-form-row="media-fields" style="display:grid;grid-template-columns:180px 1fr;gap:12px;width:700px"><div data-media-slot style="width:180px;height:100px"></div><input id="te-coupon-title"></div></section><section data-design-part="card"><h2 id="coupon-benefit">特典</h2><div data-form-row="compact" style="display:flex;gap:12px;width:700px"><div style="width:176px">種類</div><div style="width:176px">表示</div></div><span data-short style="display:block;width:128px"><input type="number" id="benefit" style="width:100%"></span></section>')
+    await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">画像と特典</h2><div data-coupon-media-row style="display:grid;grid-template-columns:270px 1fr;gap:12px;width:700px"><div data-media-slot style="width:270px;height:100px"></div><div data-coupon-benefit><div data-form-row="compact" style="display:flex;gap:12px"><div style="width:176px">割引前</div><div style="width:176px">割引後</div></div><span data-short style="display:block;width:128px"><input type="number" id="benefit" style="width:100%"></span></div></div></section>')
     assert.deepEqual(await page.evaluate(scan), [])
     for (const [selector, property, fault, restored, kind] of [
-      ['[data-form-row="media-fields"]', 'gridTemplateColumns', '1fr 1fr', '180px 1fr', 'coupon-media-gap'],
+      ['[data-coupon-media-row]', 'gridTemplateColumns', '1fr 1fr', '270px 1fr', 'coupon-media-gap'],
       ['[data-form-row="compact"]', 'justifyContent', 'space-between', '', 'coupon-compact-gap'],
       ['[data-short]', 'width', '400px', '128px', 'coupon-number-wide'],
     ]) {
@@ -40,7 +41,7 @@ test('a shared numeric error stays below its compact row; moving it into a colum
  const browser=await connectGuardBrowser()
  try{
   const page=await browser.newPage()
-  await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">基本設定</h2></section><section data-design-part="card"><h2 id="coupon-benefit">特典</h2><div data-form-row="compact" style="display:flex;gap:12px"><div id="first"><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div><div><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div></div><p role="alert" style="width:400px">割引後の金額を確認してください</p></section>')
+  await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">画像と特典</h2><div data-form-row="compact" style="display:flex;gap:12px"><div id="first"><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div><div><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div></div><p role="alert" style="width:400px">割引後の金額を確認してください</p></section>')
   assert.deepEqual(await page.evaluate(scan),[])
   await page.evaluate(()=>document.querySelector('#first').append(document.querySelector('[role="alert"]')))
   assert.ok((await page.evaluate(scan)).some(f=>f.kind==='coupon-compact-gap'))
@@ -64,4 +65,27 @@ test('coupon action entry uses the shared border and starts at the heading edge'
   assert.deepEqual(await page.evaluate(scan),[])
   }
  }finally{await browser.close()}
+})
+
+/* 作る画面の「名前とフォルダ」の行を、本物の共通部品の CSS で白い板の幅ごとに測る。
+   1440（板 約1186）と 1152（板 約898）は同じ段に並び、板が狭い（700）ときは縦に積む。 */
+const rowCss = readFileSync(new URL('../../src/components/shared/settings-form-card.module.css', import.meta.url), 'utf8').replace(/\.([A-Za-z][\w-]*)/g, '.sfc_$1')
+const measureRow = () => {
+  const name = document.querySelector('#name').getBoundingClientRect(), folder = document.querySelector('#folder').getBoundingClientRect()
+  return { sameLine: Math.abs(name.top - folder.top) < 1 && folder.left >= name.right, stacked: folder.top >= name.bottom, wider: name.width > folder.width }
+}
+test('name and folder share one row on the 1440 and 1152 boards and stack on a narrow board; an early stacking rule fails', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 600 } })
+    const html = (board, extra = '') => `<style>${rowCss}${extra}</style><div style="container: v8-page / inline-size; width:${board}px"><div style="padding:24px"><div class="sfc_nameFolderRow" data-form-row="name-folder"><input id="name" style="min-width:0"><select id="folder" style="min-width:0"></select></div></div></div>`
+    for (const [board, together] of [[1186, true], [898, true], [700, false]]) {
+      await page.setContent(html(board))
+      const row = await page.evaluate(measureRow)
+      if (together) assert.ok(row.sameLine && row.wider, `板 ${board}px で名前とフォルダが同じ段に並ぶ: ${JSON.stringify(row)}`)
+      else assert.ok(row.stacked, `板 ${board}px では縦に積む: ${JSON.stringify(row)}`)
+    }
+    await page.setContent(html(898, '@container v8-page (width < 1100px) { .sfc_nameFolderRow { grid-template-columns: minmax(0, 1fr); } }'))
+    assert.equal((await page.evaluate(measureRow)).sameLine, false)
+  } finally { await browser.close() }
 })

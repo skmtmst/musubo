@@ -170,7 +170,7 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
               ))}
             </KpiBand>) : undefined
     toolbar = active && reviewing ? (
-      <ListToolbar layout="stacked"
+      <ListToolbar
         searchSlot={<div className={styles.cardTitle}><h3 className={styles.cardTitle}>要確認の判断</h3><HelpTip block label="要確認の判断の説明"><>        {migrationSteps}<p className="text-caption">{`1人ずつ、どう引き継ぐかを決めます。${statusView?.description ?? ''}（${statusView?.badgeLabel ?? ''}）`}</p></></HelpTip></div>}
         favoriteFilters={{ groups: [
           favoriteFilterChoices<ItemClassification | ''>({ id: 'classification', label: '分類', value: m.classification, defaultValue: '',

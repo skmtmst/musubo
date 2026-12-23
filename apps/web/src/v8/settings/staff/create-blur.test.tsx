@@ -86,7 +86,8 @@ describe('ログインユーザーを追加する：欄を離れたときの検�
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '招待メールを送る' })) })
     expect(createStaff).not.toHaveBeenCalled()
     const summary = document.querySelector('[data-design-part="validation-summary"]') as HTMLElement
-    expect(summary.textContent).toContain('2か所直してください')
+    expect(summary.textContent).toContain('3か所直してください')
+    expect(summary.textContent).toContain('役割')
     expect(summary.textContent).toContain('名前')
     expect(summary.textContent).toContain('メールアドレス')
     expect(screen.getByText('名前を入力してください')).toBeTruthy()
@@ -104,8 +105,10 @@ describe('ログインユーザーを追加する：欄を離れたときの検�
     expect(screen.getByText('担当範囲は本店のみです。')).toBeTruthy()
     fireEvent.change(nameField(), { target: { value: '見本 143' } })
     fireEvent.change(document.getElementById('staff-email')!, { target: { value: 'hanako@example.test' } })
+    fireEvent.click(screen.getByRole('radio', { name: /閲覧のみ/ }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '招待メールを送る' })) })
     expect(createStaff).toHaveBeenCalledWith(expect.objectContaining({
+      role: 'viewer',
       assignedLineAccountId: 'account-a',
       accountScope: 'accounts',
       scopedLineAccountIds: ['account-a'],
@@ -121,5 +124,44 @@ describe('ログインユーザーを追加する：欄を離れたときの検�
     expect(screen.queryByText('専用機能')).toBeNull()
     expect(screen.queryByText('ECデータ連携')).toBeNull()
     expect(screen.queryByText('投稿写真審査')).toBeNull()
+  })
+})
+
+describe('ログインユーザーを追加する：役割は選んでから送る', () => {
+  const fillNameAndEmail = () => {
+    fireEvent.change(nameField(), { target: { value: '見本 143' } })
+    fireEvent.change(document.getElementById('staff-email')!, { target: { value: 'hanako@example.test' } })
+  }
+  const roleGroup = () => screen.getByRole('group', { name: '役割' })
+
+  it('開いた時は役割がどれも選ばれておらず、送信前の確認の役割も「未選択」', async () => {
+    await act(async () => { render(<NewStaffPage />) })
+    for (const radio of within(roleGroup()).getAllByRole('radio')) expect((radio as HTMLInputElement).checked).toBe(false)
+    const section = screen.getByRole('region', { name: '送信前の確認' })
+    expect(within(section).getByText('未選択')).toBeTruthy()
+  })
+
+  it('役割を選ばずに送ると、ボタンは押せて招待は送らず、「保存できません」と役割の赤枠を出す', async () => {
+    await act(async () => { render(<NewStaffPage />) })
+    fillNameAndEmail()
+    const send = screen.getByRole('button', { name: '招待メールを送る' }) as HTMLButtonElement
+    expect(send.disabled).toBe(false)
+    await act(async () => { fireEvent.click(send) })
+    expect(createStaff).not.toHaveBeenCalled()
+    expect(screen.getByText('保存できません。役割を選んでください。')).toBeTruthy()
+    expect(roleGroup().getAttribute('aria-invalid')).toBe('true')
+    expect(roleGroup().getAttribute('aria-describedby')).toBe('staff-role-error')
+  })
+
+  it('役割を選ぶと理由と赤枠が消え、選んだ役割で招待する', async () => {
+    createStaff.mockResolvedValue({ success: true, data: { id: 'new-staff' } })
+    await act(async () => { render(<NewStaffPage />) })
+    fillNameAndEmail()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '招待メールを送る' })) })
+    fireEvent.click(screen.getByRole('radio', { name: /管理者/ }))
+    expect(screen.queryByText('保存できません。役割を選んでください。')).toBeNull()
+    expect(roleGroup().getAttribute('aria-invalid')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '招待メールを送る' })) })
+    expect(createStaff).toHaveBeenCalledWith(expect.objectContaining({ role: 'admin' }))
   })
 })

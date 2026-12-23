@@ -15,15 +15,16 @@ export default function couponPreviewClipping() {
   }
   const form = document.querySelector('#coupon-basics')?.closest('[data-design-part="card"]')
   if (form) {
-    const row = form.querySelector('[data-form-row="media-fields"]')
+    /* 画像と特典：左の画像と右の特典（最初の欄）は共通の間で並ぶ。 */
+    const row = form.querySelector('[data-coupon-media-row]')
     const image = form.querySelector('[data-frame-part="image-frame"], [data-media-slot]')
-    const title = form.querySelector('#te-coupon-title')
+    const title = form.querySelector('[data-coupon-benefit]')
     if (row && image && title) {
       const a = image.getBoundingClientRect(), b = title.getBoundingClientRect()
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0
       if (Math.abs(a.top - b.top) < 60 && b.left - a.right > gap + 2) findings.push({ kind: 'coupon-media-gap', gap: b.left - a.right })
     }
-    for (const row of document.querySelector('#coupon-benefit')?.closest('[data-design-part="card"]')?.querySelectorAll('[data-form-row="compact"]') ?? []) {
+    for (const row of form.querySelectorAll('[data-form-row="compact"]')) {
       const numbers = [...row.querySelectorAll('[data-short]')].filter(e => e.getBoundingClientRect().width)
       for (let i = 1; i < numbers.length; i++) {
         const a = numbers[i-1].getBoundingClientRect(), b = numbers[i].getBoundingClientRect()
@@ -37,7 +38,7 @@ export default function couponPreviewClipping() {
         if (Math.abs(a.top-b.top) < 2 && b.left-a.right > gap+2) findings.push({ kind: 'coupon-compact-gap', gap: b.left-a.right })
       }
     }
-    for (const input of document.querySelector('#coupon-benefit')?.closest('[data-design-part="card"]')?.querySelectorAll('input[type="number"]') ?? []) {
+    for (const input of form.querySelectorAll('input[type="number"]')) {
       const rect = input.getBoundingClientRect()
       const short = input.closest('[data-short]')
       if (rect.width && (!short || short.getBoundingClientRect().width > 180)) findings.push({kind:'coupon-number-wide', id:input.id, width:rect.width})

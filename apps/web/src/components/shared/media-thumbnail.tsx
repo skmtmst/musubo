@@ -39,3 +39,8 @@ export default function MediaThumbnail({
   const Icon = kind === 'video' ? Play : kind === 'audio' ? FileAudio : FileText
   return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-kind={kind} role="img" aria-label={alt}><Icon aria-hidden="true" /></span>
 }
+
+/** 選んだリッチメニューの見本。候補の列を潰さない小さな枠に、切らずに収める。 */
+export function RichMenuThumbnail({ src, alt }: { src: string; alt: string }) {
+  return <span className={styles.richMenu}><MediaThumbnail kind="image" size="compact" src={src} alt={alt} failedLabel="リッチメニューの画像を表示できません" /></span>
+}

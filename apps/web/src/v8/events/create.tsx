@@ -31,16 +31,9 @@ import NumberInput from '@/components/shared/number-field'
 import { saveInitialSlot, type InitialSlotCache } from './save-initial-slot'
 import SaveFeedback, { useSaveFeedback } from '@/components/shared/save-feedback'
 import { notifyToast } from '@/components/shared/toast'
-import { requiredText, type FormRequirement } from '@/lib/form-requirement'
+import { eventRequirements } from './publish-requirements'
 import { missingInputsReason } from '@/lib/required-input-reason'
 
-const eventRequirements = {
-  name: requiredText('イベント名を入れてください'),
-  date: requiredText('日付を選んでください'),
-  start: requiredText('開始の時刻を入れてください'),
-  end: requiredText('終わりの時刻を入れてください'),
-  capacity: { required: true, check: value => Number.isInteger(Number(value)) && Number(value) >= 1 ? null : '定員は1以上の数で入れてください' } satisfies FormRequirement,
-}
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { EVENT_NAME_MAX_LENGTH, EVENT_DESCRIPTION_MAX_LENGTH, resolveEventMultiAccountIds } from '@/components/events/event-draft-shared'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'

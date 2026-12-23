@@ -1,5 +1,12 @@
 [
   {
+    "filename": "src/v8/events/event-drawer.tsx",
+    "fingerprint": "96711476398310e5",
+    "disposition": "error-visible",
+    "count": 1,
+    "reason": "イベントの右の欄で回の一覧が読めないとき、日時は一覧の値で出し、欄の中に「回の一覧を読み込めませんでした」と知らせる。"
+  },
+  {
     "filename": "src/v8/ai-reply/api.ts",
     "fingerprint": "3564c53a892dc0be",
     "disposition": "local-parser",

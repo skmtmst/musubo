@@ -164,8 +164,9 @@ export async function loadOptions(db: D1Database, accountId: string) {
         ORDER BY name ASC`,
     ).bind(accountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name, color FROM friend_add_rule_folders
-        WHERE line_account_id = ? ORDER BY name ASC, id ASC`,
+      `SELECT old.id, old.name, f.color FROM friend_add_rule_folders old
+        LEFT JOIN folders f ON f.id=old.id AND f.kind='friend_add_rule' AND f.account_id=old.line_account_id
+        WHERE old.line_account_id = ? ORDER BY old.name ASC, old.id ASC`,
     ).bind(accountId).all<{ id: string; name: string; color: string | null }>(),
   ]);
   return {

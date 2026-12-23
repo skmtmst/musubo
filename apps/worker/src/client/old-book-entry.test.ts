@@ -10,7 +10,8 @@ it.each(['/book', '/?page=book', '/?liff.state=%3Fpage%3Dbook'])('%sはLIFF ID�
   const sdk = { init: vi.fn(), login: vi.fn(), getProfile: vi.fn() };
   vi.stubGlobal('liff', sdk);
   await import('./main.js');
-  expect(document.body.textContent).toContain('このページは移動しました');
+  // 案内の画面は必要になってから読み込むので、出るまで待つ。
+  await vi.waitFor(() => expect(document.body.textContent).toContain('このページは移動しました'), { timeout: 5000 });
   expect(document.body.textContent).toContain('予約は LINE のトークのメニューから行えます');
   expect(fetch).not.toHaveBeenCalled();
   expect(sdk.init).not.toHaveBeenCalled();

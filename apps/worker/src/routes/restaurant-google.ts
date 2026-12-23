@@ -558,7 +558,7 @@ export const googleAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   // 長期間使えるAPIキーでは通さない。管理画面に人がログインした状態だけを受ける。
   //
   // Google Business Profile APIのポリシー
-  // （https://developers.google.com/my-business/content/policies、2026-08-28更新）は
+  // （https://developers.google.com/my-business/content/policies）は
   // 「End users of your Business Profile APIs need to manually sign in to use it.」
   // 「They're not allowed automatic access to make manual or programmatic changes to
   // their accounts.」「You cannot provide indirect access to your Business Profile

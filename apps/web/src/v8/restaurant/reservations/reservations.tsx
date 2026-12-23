@@ -33,6 +33,7 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 import { Lock, Plus } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
+import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { QuietError, RestaurantShell, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { KIND_LABEL, dayTitle, scopeText } from '@/v8/restaurant/closures/public/format/index'
 import { ReservationCreateDialog, type ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
@@ -317,6 +318,9 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const attendanceActive = useRef(true)
   const attendanceWorking = useRef(false)
   useEffect(() => { attendanceActive.current = true; return () => { attendanceActive.current = false } }, [])
+  /* 先の日付の予約を来店にする前の確かめ（ダッシュボードと同じ窓）。 */
+  const futureVisit = useFutureVisitConfirm(scope)
+  const confirmFutureVisit = (row: RestaurantReservation) => futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning })
   /* 来店・退店の答え（新しい状態と版）を、読み直しを待たずに表と詳細へ反映する。 */
   const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount?: number }) => {
     const saved = result.data
@@ -338,6 +342,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const closed = () => attendanceActive.current && attendanceLocation.current.token === location.token && attendanceLocation.current.key === locationKey && attendanceLocation.current.detailId === closedDetailId
     const row = rows.find(r => r.id === id) ?? data.reservations.find(r => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !current() || detailReservation?.id !== id || !row) return
+    if (action === 'visited' && row.attendanceWarning) {
+      attendanceWorking.current = true
+      let confirmed = false
+      try { confirmed = await confirmFutureVisit(row) } finally { attendanceWorking.current = false }
+      if (!confirmed || !current()) return
+    }
     attendanceWorking.current = true
     let failure: { error: unknown } | undefined
     let savedButUnread = false
@@ -368,6 +378,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const row = rows.find((r) => r.id === id) ?? data.reservations.find((r) => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !row || attendanceScope.current !== scope) return
     if (action === 'depart' && !checkout) { setRowCheckout({ row, scope }); return }
+    if (action === 'visited' && row.attendanceWarning) {
+      attendanceWorking.current = true
+      let confirmed = false
+      try { confirmed = await confirmFutureVisit(row) } finally { attendanceWorking.current = false }
+      if (!confirmed || attendanceScope.current !== scope) return
+    }
     attendanceWorking.current = true
     let failure: { error: unknown } | undefined
     let savedButUnread = false
@@ -542,6 +558,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           return rowAttendance(rowCheckoutCurrent.id, 'depart', { checkoutAmount, requestId })
         }}
       /> : null}
+      {futureVisit.dialog}
       <ReservationListDetailDrawer
         accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null}
         operationScope={scope}

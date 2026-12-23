@@ -126,12 +126,12 @@ export default function ConfirmDialog({
   };
 
   if (!open) return null;
-  const panelAppearance = appearance ? styles.photoPanel : 'p-5';
-  const footerSpacing = appearance === 'photo-with-thumbnails' ? styles.galleryFooter
+  const panelAppearance = appearance ? styles.photoPanel : surface === 'sheet' ? 'px-5 pt-3' : 'p-5';
+  const footerSpacing = surface === 'sheet' ? styles.sheetFooter : appearance === 'photo-with-thumbnails' ? styles.galleryFooter
     : appearance === 'photo' ? styles.photoFooter : 'mt-4';
   return (
     <div
-      className={surface === 'sheet' ? "fixed inset-0 z-50 flex items-end justify-center bg-ink/60" :"fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"}
+      className={surface === 'sheet' ? "fixed inset-0 z-50 m-0 flex items-end justify-center bg-ink/60" :"fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"}
       role="presentation"
       onMouseDown={(event) => {
         if (!busy && event.target === event.currentTarget) onCancel();
@@ -145,9 +145,9 @@ export default function ConfirmDialog({
         aria-modal="true"
         aria-label={title}
         onKeyDown={trapTab}
-        className={`w-full max-w-[480px] rounded-xl border border-hairline bg-canvas ${panelAppearance}`}
+        className={`w-full max-w-[480px] rounded-xl border border-hairline bg-canvas ${panelAppearance} ${surface === 'sheet' ? styles.sheetPanel : ''}`}
       >
-        {surface === 'sheet' ? <div aria-hidden="true" className="mx-auto mb-4 h-1 w-10 rounded-full bg-hairline" /> : null}
+        {surface === 'sheet' ? <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-hairline" /> : null}
         <div className="flex items-start gap-2">
           {destructive ? (
             <span className="shrink-0 text-danger" aria-hidden="true">

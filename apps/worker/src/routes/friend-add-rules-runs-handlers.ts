@@ -305,22 +305,28 @@ export const post__api_friend_add_rules_folders_4 = async (c: Context<Env, "/api
   try {
     if (!await canUseAccount(c, accountId)) return c.json({ success: false, error: '対象のLINEアカウントが見つかりません' }, 404);
     const replay = await c.env.DB.prepare(
-      `SELECT id, name, color, created_at FROM friend_add_rule_folders
-        WHERE line_account_id = ? AND create_idempotency_key = ? LIMIT 1`,
+      `SELECT old.id, old.name, f.color, old.created_at FROM friend_add_rule_folders old
+        LEFT JOIN folders f ON f.id=old.id AND f.kind='friend_add_rule' AND f.account_id=old.line_account_id
+        WHERE old.line_account_id = ? AND old.create_idempotency_key = ? LIMIT 1`,
     ).bind(accountId, idempotencyKey).first<{ id: string; name: string; color: string | null; created_at: string }>();
     if (replay) {
       return c.json({ success: true, data: { id: replay.id, name: replay.name, color: replay.color, createdAt: replay.created_at } });
     }
     const id = crypto.randomUUID();
-    await c.env.DB.prepare(
-      `INSERT INTO friend_add_rule_folders
-        (id, line_account_id, name, color, create_idempotency_key, created_by_staff_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'),
-               strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))`,
-    ).bind(id, accountId, name, body.color ?? null, idempotencyKey, c.get('staff').id).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO friend_add_rule_folders
+          (id, line_account_id, name, create_idempotency_key, created_by_staff_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'),
+                 strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))`,
+      ).bind(id, accountId, name, idempotencyKey, c.get('staff').id),
+      c.env.DB.prepare("UPDATE folders SET color=? WHERE id=? AND kind='friend_add_rule' AND account_id=?")
+        .bind(body.color ?? null, id, accountId),
+    ]);
     const created = await c.env.DB.prepare(
-      `SELECT id, name, color, created_at FROM friend_add_rule_folders
-        WHERE id = ? AND line_account_id = ?`,
+      `SELECT old.id, old.name, f.color, old.created_at FROM friend_add_rule_folders old
+        LEFT JOIN folders f ON f.id=old.id AND f.kind='friend_add_rule' AND f.account_id=old.line_account_id
+        WHERE old.id = ? AND old.line_account_id = ?`,
     ).bind(id, accountId).first<{ id: string; name: string; color: string | null; created_at: string }>();
     return c.json({
       success: true,
@@ -346,14 +352,20 @@ export const patch__api_friend_add_rules_folders_id_5 = async (c: Context<Env, "
   try {
     if (!await canUseAccount(c, accountId)) return c.json({ success: false, error: '対象のLINEアカウントが見つかりません' }, 404);
     const id = c.req.param('id');
-    const folder = await c.env.DB.prepare('SELECT id, name, color FROM friend_add_rule_folders WHERE id=? AND line_account_id=?').bind(id, accountId).first<{ id: string; name: string; color: string | null }>();
+    const folder = await c.env.DB.prepare('SELECT id, name FROM friend_add_rule_folders WHERE id=? AND line_account_id=?').bind(id, accountId).first<{ id: string; name: string }>();
     if (!folder) return c.json({ success: false, error: 'フォルダが見つかりません' }, 404);
     const name = body.name === undefined ? folder.name : body.name.trim();
+    // The folder trigger updates the rule names and their lock versions atomically.
     await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE friend_add_rule_folders SET name=?,color=CASE WHEN ? THEN ? ELSE color END,updated_at=strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours') WHERE id=? AND line_account_id=?").bind(name, body.color !== undefined ? 1 : 0, body.color ?? null, id, accountId),
-      c.env.DB.prepare("UPDATE friend_add_rules SET folder_name=?,lock_version=lock_version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours') WHERE line_account_id=? AND folder_name=(SELECT name FROM friend_add_rule_folders WHERE id=? AND line_account_id=?) AND folder_name<>?").bind(name, accountId, id, accountId, name),
+      c.env.DB.prepare("UPDATE friend_add_rule_folders SET name=?,updated_at=strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours') WHERE id=? AND line_account_id=?")
+        .bind(name, id, accountId),
+      c.env.DB.prepare(`UPDATE folders SET color=?,revision=revision+1,updated_at=(SELECT updated_at FROM friend_add_rule_folders WHERE id=? AND line_account_id=?)
+        WHERE id=? AND kind='friend_add_rule' AND account_id=? AND ? AND color IS NOT ?`)
+        .bind(body.color ?? null, id, accountId, id, accountId, body.color !== undefined ? 1 : 0, body.color ?? null),
     ]);
-    const updated = await c.env.DB.prepare('SELECT id,name,color FROM friend_add_rule_folders WHERE id=? AND line_account_id=?').bind(id, accountId).first();
+    const updated = await c.env.DB.prepare(`SELECT old.id,old.name,f.color FROM friend_add_rule_folders old
+      LEFT JOIN folders f ON f.id=old.id AND f.kind='friend_add_rule' AND f.account_id=old.line_account_id
+      WHERE old.id=? AND old.line_account_id=?`).bind(id, accountId).first();
     return c.json({ success: true, data: updated });
   } catch (error) {
     if (/UNIQUE constraint failed: friend_add_rule_folders\.line_account_id,\s*friend_add_rule_folders\.name\b/i.test(String(error))) return folderNameConflict(c, 'DUPLICATE_FOLDER_NAME');

@@ -367,7 +367,7 @@ export type {
   InboxChannel,
 } from './inbox-reads';
 export {
-  createNotification, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts,
+  createNotification, createNotificationOnce, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts,
   getNotificationRuleById, getNotificationRules, getNotifications, markAllNotificationsRead, markNotificationRead, updateNotificationRule,
   updateNotificationStatus,
 } from './notifications';
@@ -1272,7 +1272,7 @@ export type {
 
 export {
   attachLineAccountRegistrationTags, createLineAccountTag, deleteLineAccountTag, getLineAccountFoldersByAccountIds, getLineAccountTag, getLineAccountTagsByAccountIds,
-  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, updateLineAccountTag,
+  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, swapLineAccountTagOrder, updateLineAccountTag,
 } from './line-account-tags';
 export type {
   LineAccountTag,
