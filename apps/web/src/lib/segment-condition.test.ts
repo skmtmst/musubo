@@ -106,8 +106,35 @@ describeB5('来店・購入・会員ランクの条件（fmToi）', () => {
   })
   itB5('会員ランクは段を選ぶまで、最後の来店・購入の日は日付が入るまで、書きかけ', () => {
     expectB5(isRuleCompleteB5({ type: 'member_tier', value: '' } as never)).toBe(false)
+    expectB5(isRuleCompleteB5({ type: 'member_tier', value: '   ' } as never)).toBe(false)
     expectB5(isRuleCompleteB5({ type: 'member_tier', value: 't1' } as never)).toBe(true)
+    expectB5(findConditionDraftIssue({ operator: 'AND', rules: [{ type: 'member_tier', value: '  ' } as never] })).toContain('未完成')
     expectB5(isRuleCompleteB5({ type: 'last_activity_at', value: { from: '', to: '' } } as never)).toBe(false)
     expectB5(isRuleCompleteB5({ type: 'last_activity_at', value: { from: '2026-10-01', to: '' } } as never)).toBe(true)
+  })
+})
+
+import { ApiError } from './api/transport/errors'
+import { describeApiFailure } from '@/components/shared/api-error-message'
+
+describe('条件の参照エラー（422）の画面表示', () => {
+  it('サーバーが返した日本語の理由をそのまま運用者向けの案内文に含める', () => {
+    const crossErr = new ApiError(
+      422,
+      '別のLINEアカウントのタグは条件に使えません。このアカウントのタグを選び直してください。',
+      'CONDITION_REFERENCE_INVALID',
+    )
+    expect(describeApiFailure(crossErr, '保存')).toBe(
+      '入力を直してください。別のLINEアカウントのタグは条件に使えません。このアカウントのタグを選び直してください。',
+    )
+
+    const emptyTierErr = new ApiError(
+      422,
+      '条件の会員ランクを選んでください。',
+      'CONDITION_REFERENCE_INVALID',
+    )
+    expect(describeApiFailure(emptyTierErr, '保存')).toBe(
+      '入力を直してください。条件の会員ランクを選んでください。',
+    )
   })
 })

@@ -1,7 +1,8 @@
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
-import { hasDeliveryAccess } from '@line-crm/shared';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { hasDeliveryAccess, type SegmentCondition } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
@@ -390,7 +391,32 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
     let audienceJson: string | null | undefined;
     if (body.audienceCondition !== undefined) {
       const checked = validateConditionForStorage(body.audienceCondition, 'シナリオの配信対象');
-      if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["audienceCondition"]);
+      if (!checked.ok) {
+        return inputError(
+          c,
+          { success: false, ...(checked.code ? { code: checked.code, reason: checked.reason, kind: checked.kind } : {}), error: checked.error },
+          checked.status ?? 400,
+          ["audienceCondition"],
+        );
+      }
+      if (checked.json) {
+        const ownerRow = await c.env.DB.prepare(`SELECT line_account_id FROM scenarios WHERE id = ?`)
+          .bind(id).first<{ line_account_id: string | null }>();
+        if (!ownerRow) return fail(c, 404, 'SCENARIO_NOT_FOUND');
+        const refCheck = await validateConditionReferences(
+          c.env.DB,
+          ownerRow.line_account_id,
+          JSON.parse(checked.json) as SegmentCondition,
+        );
+        if (!refCheck.ok) {
+          return inputError(
+            c,
+            { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+            422,
+            ["audienceCondition"],
+          );
+        }
+      }
       audienceJson = checked.json;
     }
 
@@ -586,7 +612,32 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     }
 
     const stepTarget = validateConditionForStorage(body.targetCondition, 'この通の配信対象');
-    if (!stepTarget.ok) return inputError(c, { success: false, error: stepTarget.error }, 400, ["targetCondition"]);
+    if (!stepTarget.ok) {
+      return inputError(
+        c,
+        { success: false, ...(stepTarget.code ? { code: stepTarget.code, reason: stepTarget.reason, kind: stepTarget.kind } : {}), error: stepTarget.error },
+        stepTarget.status ?? 400,
+        ["targetCondition"],
+      );
+    }
+    if (stepTarget.json || body.conditionType) {
+      const ownerRow = await c.env.DB.prepare(`SELECT line_account_id FROM scenarios WHERE id = ?`)
+        .bind(scenarioId).first<{ line_account_id: string | null }>();
+      const stepRefCheck = await validateConditionReferences(
+        c.env.DB,
+        ownerRow?.line_account_id ?? null,
+        stepTarget.json ? (JSON.parse(stepTarget.json) as SegmentCondition) : null,
+        { stepConditionType: body.conditionType ?? null, stepConditionValue: body.conditionValue ?? null },
+      );
+      if (!stepRefCheck.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: stepRefCheck.error, reason: stepRefCheck.reason, kind: stepRefCheck.kind },
+          422,
+          ["targetCondition", "conditionType", "conditionValue"],
+        );
+      }
+    }
     const stepQuestion = validateQuestionForStorage(body.question);
     if (!stepQuestion.ok) return inputError(c, { success: false, error: stepQuestion.error }, 400, ["question"]);
     const questionObject = parseQuestion(stepQuestion.json);

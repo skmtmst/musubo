@@ -1,6 +1,7 @@
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
-import { jstCalendar as japanCalendar } from '@line-crm/shared';
+import { jstCalendar as japanCalendar, type SegmentCondition } from '@line-crm/shared';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
 import { getScenarioById, updateScenarioStep, deleteScenarioStep, enrollFriendInScenario, getFriendById, getScenarioPublishedVersion, computeNextDeliveryAt } from '@line-crm/db';
@@ -67,6 +68,8 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
     // 既存行で穴埋めして組み立て、validateStepCondition で pair を検証する。
     // これにより「type だけ flipping、value は既存」のような partial 更新を壊さずに、
     // 未知 type や JSON 異形を確実に弾ける。
+    let effectiveCondType: string | null | undefined;
+    let effectiveCondValue: string | null | undefined;
     if (body.conditionType !== undefined || body.conditionValue !== undefined) {
       const existingCond = await c.env.DB
         .prepare(`SELECT condition_type, condition_value FROM scenario_steps WHERE id = ? AND scenario_id = ?`)
@@ -75,9 +78,9 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
       if (!existingCond) {
         return fail(c, 404, 'STEP_NOT_FOUND');
       }
-      const effectiveType = body.conditionType !== undefined ? body.conditionType : existingCond.condition_type;
-      const effectiveValue = body.conditionValue !== undefined ? body.conditionValue : existingCond.condition_value;
-      const cv = validateStepCondition(effectiveType, effectiveValue);
+      effectiveCondType = body.conditionType !== undefined ? body.conditionType : existingCond.condition_type;
+      effectiveCondValue = body.conditionValue !== undefined ? body.conditionValue : existingCond.condition_value;
+      const cv = validateStepCondition(effectiveCondType, effectiveCondValue);
       if (!cv.ok) return inputError(c, { success: false, error: cv.error }, 400, ["conditionType","conditionValue"]);
     }
 
@@ -202,8 +205,34 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
     let targetJson: string | null | undefined;
     if (body.targetCondition !== undefined) {
       const checked = validateConditionForStorage(body.targetCondition, 'この通の配信対象');
-      if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["targetCondition"]);
+      if (!checked.ok) {
+        return inputError(
+          c,
+          { success: false, ...(checked.code ? { code: checked.code, reason: checked.reason, kind: checked.kind } : {}), error: checked.error },
+          checked.status ?? 400,
+          ["targetCondition"],
+        );
+      }
       targetJson = checked.json;
+    }
+    if (targetJson || effectiveCondType !== undefined) {
+      const ownerRow = await c.env.DB.prepare(`SELECT line_account_id FROM scenarios WHERE id = ?`)
+        .bind(scenarioId).first<{ line_account_id: string | null }>();
+      if (!ownerRow) return fail(c, 404, 'SCENARIO_NOT_FOUND');
+      const stepRefCheck = await validateConditionReferences(
+        c.env.DB,
+        ownerRow.line_account_id,
+        targetJson ? (JSON.parse(targetJson) as SegmentCondition) : null,
+        { stepConditionType: effectiveCondType ?? null, stepConditionValue: effectiveCondValue ?? null },
+      );
+      if (!stepRefCheck.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: stepRefCheck.error, reason: stepRefCheck.reason, kind: stepRefCheck.kind },
+          422,
+          ["targetCondition", "conditionType", "conditionValue"],
+        );
+      }
     }
     let questionJson: string | null | undefined;
     if (body.question !== undefined) {

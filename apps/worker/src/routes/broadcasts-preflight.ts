@@ -19,7 +19,7 @@ import { hasStaffPermission } from '../middleware/role-guard.js';
 import { buildWarnings, hasRecentSimilarBroadcast, previewAudience } from '../features/broadcasts/broadcast-preflight/index.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { fetchQuotaDetails } from '../features/broadcasts/broadcast-quota-guard/index.js';
-import { canAccessBroadcast, ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, rejectIfAudienceUnusable, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
+import { canAccessBroadcast, ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/broadcasts/preflight">) => {
@@ -57,6 +57,8 @@ export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/bro
   let segmentConditions: SegmentCondition | null = null;
   if (targetType === 'segment' && body.segmentConditions) {
     const raw = body.segmentConditions as SegmentCondition;
+    const emptyTierError = rejectIfEmptyMemberTier(c, raw, ["targetType", "segmentConditions"]);
+    if (emptyTierError) return emptyTierError;
     try {
       const { buildSegmentWhere } = await import('../services/segment-query.js');
       buildSegmentWhere(raw);
@@ -64,6 +66,13 @@ export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/bro
     } catch (segmentError) {
       return inputError(c, { success: false, error: segmentError instanceof Error ? segmentError.message : 'invalid segmentConditions' }, 400, ["targetType","segmentConditions"]);
     }
+    const conditionError = await rejectIfConditionInvalid(
+      c,
+      segmentConditions,
+      body.lineAccountId ? String(body.lineAccountId) : null,
+      ["targetType", "segmentConditions"],
+    );
+    if (conditionError) return conditionError;
   }
   const preview = await previewAudience(c.env.DB, {
     targetType,
@@ -255,6 +264,8 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
     if ((raw.operator !== 'AND' && raw.operator !== 'OR') || !Array.isArray(raw.rules)) {
       return inputError(c, { success: false, error: 'segmentConditions must be { operator: "AND" | "OR", rules: [] }' }, 400, ["segmentConditions"]);
     }
+    const emptyTierError = rejectIfEmptyMemberTier(c, raw as SegmentCondition, ["segmentConditions"]);
+    if (emptyTierError) return emptyTierError;
     try {
       // 保存する前に組み立ててみる。作れない条件をそのまま入れると、
       // 送信を押した時点で初めて失敗する。
@@ -266,11 +277,16 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
     segmentConditions = JSON.stringify(raw);
   }
 
-  // 分析の一時対象者は保存時点で所属・期限を確かめる。
+  // 分析の一時対象者と条件内の参照所有者は保存時点で確かめる。
   // segment 以外の宛先では条件は使われないので確かめない。
   if (targetType === 'segment' && segmentConditions) {
+    const parsedConditions = JSON.parse(segmentConditions) as SegmentCondition;
+    const conditionError = await rejectIfConditionInvalid(
+      c, parsedConditions, body.lineAccountId ?? null, ["segmentConditions"],
+    );
+    if (conditionError) return conditionError;
     const audienceError = await rejectIfAudienceUnusable(
-      c, JSON.parse(segmentConditions) as SegmentCondition, body.lineAccountId ?? null,
+      c, parsedConditions, body.lineAccountId ?? null,
     );
     if (audienceError) return audienceError;
   }

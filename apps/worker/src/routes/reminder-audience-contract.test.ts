@@ -102,6 +102,9 @@ function fakeFriendsDb() {
               return null
             },
             all: async () => {
+              if (sql.includes('FROM tags t')) {
+                return { results: [{ kind: 'tag', id: 'tag-1', usable: 1 }] }
+              }
               if (sql.includes('DISTINCT') || sql.includes('friend_tags')) {
                 return { results: [{ id: 'f-1', displayName: 'タグ花子' }] }
               }

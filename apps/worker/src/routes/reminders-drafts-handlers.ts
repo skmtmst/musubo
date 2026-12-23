@@ -18,6 +18,8 @@ import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { countReminderAudience, previewReminderDraft, resolveReminderTestRecipient, sampleReminderAudience, testReminderDraft, validateReminderDraft } from '../services/reminder-draft.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { escapedLike, REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import type { SegmentCondition } from '@line-crm/shared';
 import type { Context } from 'hono';
 
 export const patch__api_reminders_reorder_1 = async (c: Context<Env, "/api/reminders/reorder">) => {
@@ -415,6 +417,21 @@ export const post__api_reminders_id_audience_8 = async (c: Context<Env, "/api/re
     }
     const checked = readTargetCondition(body.condition);
     if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 422, ["condition"]);
+    if (checked.value) {
+      const condRef = await validateConditionReferences(
+        c.env.DB,
+        settings.lineAccountId,
+        checked.value as SegmentCondition,
+      );
+      if (!condRef.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: condRef.error, reason: condRef.reason, kind: condRef.kind },
+          422,
+          ["condition"],
+        );
+      }
+    }
     const effective: ReminderDraftSettings = { ...settings, targetCondition: checked.value };
     const audience = await countReminderAudience(c.env.DB, effective);
     const sample = await sampleReminderAudience(c.env.DB, effective);

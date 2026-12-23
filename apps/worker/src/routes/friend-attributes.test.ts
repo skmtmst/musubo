@@ -100,6 +100,13 @@ vi.mock('../services/account-access.js', () => accountAccess);
 vi.mock('../services/saved-search-insights.js', () => savedSearchInsights);
 vi.mock('../services/support-mark-automation.js', () => supportMarkAutomation);
 vi.mock('../services/segment-query.js', () => segmentQuery);
+vi.mock('../services/segment-condition-owner.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/segment-condition-owner.js')>();
+  return {
+    ...actual,
+    validateConditionReferences: vi.fn(async () => ({ ok: true as const })),
+  };
+});
 
 const { friendAttributes } = await import('./friend-attributes.js');
 

@@ -1,0 +1,376 @@
+import type { D1Database } from '@cloudflare/workers-types';
+import { DEFAULT_TENANT_ID, type SegmentCondition, type SegmentRule } from '@line-crm/shared';
+
+/**
+ * 絞り込み条件木・分岐条件に含まれる参照 ID の所有境界と空の会員ランク ID を検査する。
+ *
+ * 「〜を持っていない」（tag_not_exists / tag_not_all / support_mark exclude /
+ * friend_field not_exists / scenario_state not_subscribed 等）に別アカウントの
+ * ID や削除済みの ID が入ると、全員に一致して誤配信へ広がる。
+ *
+ * 保存口・公開口・予約口・確認口・送信口からこの 1 か所を呼び、
+ * 条件の数が増えても SQL 問い合わせは 1 回（UNION ALL）で済ませる。
+ */
+
+export type ConditionReferenceKind =
+  | 'tag'
+  | 'member_tier'
+  | 'support_mark'
+  | 'friend_field'
+  | 'scenario'
+  | 'form'
+  | 'broadcast';
+
+const KIND_LABELS: Record<ConditionReferenceKind, string> = {
+  tag: 'タグ',
+  member_tier: '会員ランク',
+  support_mark: '対応マーク',
+  friend_field: '友だち情報欄',
+  scenario: 'シナリオ',
+  form: '回答フォーム',
+  broadcast: '配信',
+};
+
+export type ConditionReferenceIssueReason = 'empty' | 'missing' | 'cross_account';
+
+export type ConditionReferenceFailure = {
+  ok: false;
+  reason: ConditionReferenceIssueReason;
+  kind: ConditionReferenceKind;
+  error: string;
+  ids: string[];
+};
+
+export type ConditionReferenceValidationResult =
+  | { ok: true }
+  | ConditionReferenceFailure;
+
+export type ExtraConditionRefs = {
+  stepConditionType?: string | null;
+  stepConditionValue?: string | null;
+};
+
+export type CollectedConditionRefs = Record<ConditionReferenceKind, string[]> & {
+  emptyMemberTier: boolean;
+};
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** 条件木（入れ子の groups 含む）とステップ分岐条件から、すべての参照 ID を種別ごとに集める。 */
+export function collectConditionReferenceIds(
+  condition: SegmentCondition | null | undefined,
+  extra?: ExtraConditionRefs,
+): CollectedConditionRefs {
+  const sets: Record<ConditionReferenceKind, Set<string>> = {
+    tag: new Set(),
+    member_tier: new Set(),
+    support_mark: new Set(),
+    friend_field: new Set(),
+    scenario: new Set(),
+    form: new Set(),
+    broadcast: new Set(),
+  };
+  let emptyMemberTier = false;
+
+  const visitRule = (rule: SegmentRule) => {
+    switch (rule.type) {
+      case 'tag_exists':
+      case 'tag_not_exists': {
+        if (typeof rule.value === 'string' && rule.value.trim() !== '') {
+          sets.tag.add(rule.value);
+        }
+        break;
+      }
+      case 'tag_all':
+      case 'tag_not_all': {
+        if (Array.isArray(rule.value)) {
+          for (const id of rule.value) {
+            if (typeof id === 'string' && id.trim() !== '') sets.tag.add(id);
+          }
+        }
+        break;
+      }
+      case 'member_tier': {
+        if (typeof rule.value !== 'string' || rule.value.trim() === '') {
+          emptyMemberTier = true;
+        } else {
+          sets.member_tier.add(rule.value.trim());
+        }
+        break;
+      }
+      case 'support_mark': {
+        const obj = asObject(rule.value);
+        if (obj && Array.isArray(obj.markIds)) {
+          for (const id of obj.markIds) {
+            if (typeof id === 'string' && id.trim() !== '') sets.support_mark.add(id);
+          }
+        }
+        break;
+      }
+      case 'friend_field': {
+        const obj = asObject(rule.value);
+        if (obj && typeof obj.fieldId === 'string' && obj.fieldId.trim() !== '') {
+          sets.friend_field.add(obj.fieldId);
+        }
+        break;
+      }
+      case 'scenario_subscribed': {
+        if (typeof rule.value === 'string' && rule.value.trim() !== '') {
+          sets.scenario.add(rule.value);
+        }
+        break;
+      }
+      case 'scenario_state': {
+        const obj = asObject(rule.value);
+        if (obj && typeof obj.scenarioId === 'string' && obj.scenarioId.trim() !== '') {
+          sets.scenario.add(obj.scenarioId);
+        }
+        break;
+      }
+      case 'form_answered': {
+        if (typeof rule.value === 'string' && rule.value.trim() !== '') {
+          sets.form.add(rule.value);
+        }
+        break;
+      }
+      case 'broadcast_link_clicked': {
+        const obj = asObject(rule.value);
+        if (obj && typeof obj.broadcastId === 'string' && obj.broadcastId.trim() !== '') {
+          sets.broadcast.add(obj.broadcastId.trim());
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  const visit = (node: SegmentCondition | null | undefined) => {
+    if (!node) return;
+    for (const rule of node.rules ?? []) visitRule(rule);
+    for (const group of node.groups ?? []) visit(group);
+  };
+  visit(condition);
+
+  if (
+    (extra?.stepConditionType === 'tag_exists' || extra?.stepConditionType === 'tag_not_exists')
+    && typeof extra.stepConditionValue === 'string'
+    && extra.stepConditionValue.trim() !== ''
+  ) {
+    sets.tag.add(extra.stepConditionValue);
+  }
+
+  return {
+    tag: [...sets.tag],
+    member_tier: [...sets.member_tier],
+    support_mark: [...sets.support_mark],
+    friend_field: [...sets.friend_field],
+    scenario: [...sets.scenario],
+    form: [...sets.form],
+    broadcast: [...sets.broadcast],
+    emptyMemberTier,
+  };
+}
+
+function buildErrorMessage(kind: ConditionReferenceKind, reason: ConditionReferenceIssueReason): string {
+  const label = KIND_LABELS[kind];
+  if (reason === 'empty') {
+    return `条件の${label}を選んでください。`;
+  }
+  if (reason === 'cross_account') {
+    return `別のLINEアカウントの${label}は条件に使えません。このアカウントの${label}を選び直してください。`;
+  }
+  return `条件に含まれる${label}が見つかりません（削除された可能性があります）。条件から外すか選び直してから保存してください。`;
+}
+
+/** 構文組み立てより先に空の会員ランク ID を日本語で検出する。 */
+export function findEmptyMemberTierIssue(
+  condition: SegmentCondition | null | undefined,
+  extra?: ExtraConditionRefs,
+): ConditionReferenceFailure | null {
+  if (!collectConditionReferenceIds(condition, extra).emptyMemberTier) return null;
+  return {
+    ok: false,
+    reason: 'empty',
+    kind: 'member_tier',
+    ids: [],
+    error: buildErrorMessage('member_tier', 'empty'),
+  };
+}
+
+/**
+ * 条件木（およびステップ分岐条件）に含まれる全参照 ID が、指定アカウントで使えるか 1 回の問い合わせで検証する。
+ *
+ * - 空の会員ランク ID は常に日本語の案内文で拒否する。
+ * - accountId が null（共通設定・アカウント未設定）のときはアカウント固有の会員ランク ID だけを拒否し、既存の共通設定は保つ。
+ * - accountId があるときは全 7 種別を UNION ALL 1 文でまとめて照合し、別アカウントまたは存在しない ID を拒否する。
+ */
+export async function validateConditionReferences(
+  db: D1Database,
+  accountId: string | null,
+  condition: SegmentCondition | null | undefined,
+  extra?: ExtraConditionRefs,
+): Promise<ConditionReferenceValidationResult> {
+  const collected = collectConditionReferenceIds(condition, extra);
+  if (collected.emptyMemberTier) {
+    return {
+      ok: false,
+      reason: 'empty',
+      kind: 'member_tier',
+      ids: [],
+      error: buildErrorMessage('member_tier', 'empty'),
+    };
+  }
+
+  const kinds: ConditionReferenceKind[] = [
+    'tag',
+    'member_tier',
+    'support_mark',
+    'friend_field',
+    'scenario',
+    'form',
+    'broadcast',
+  ];
+  const presentKinds = kinds.filter((kind) => collected[kind].length > 0);
+  if (presentKinds.length === 0) return { ok: true };
+
+  if (!accountId) {
+    if (collected.member_tier.length > 0) {
+      return {
+        ok: false,
+        reason: 'cross_account',
+        kind: 'member_tier',
+        ids: collected.member_tier,
+        error:
+          'アカウント未設定（全アカウント共通）では会員ランクを条件に使えません。会員ランクの条件を外すか、対象のLINEアカウントを選んで新しく作成してください。',
+      };
+    }
+    return { ok: true };
+  }
+
+  const tenantExpr = `COALESCE((SELECT tenant_id FROM line_accounts WHERE id = ?), '${DEFAULT_TENANT_ID}')`;
+  const branches: string[] = [];
+  const binds: unknown[] = [];
+
+  if (collected.tag.length > 0) {
+    branches.push(
+      `SELECT 'tag' AS kind, t.id AS id,
+              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable
+         FROM tags t
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, JSON.stringify(collected.tag));
+  }
+  if (collected.member_tier.length > 0) {
+    branches.push(
+      `SELECT 'member_tier' AS kind, t.id AS id,
+              CASE WHEN t.account_id = ? THEN 1 ELSE 0 END AS usable
+         FROM member_rank_tiers t
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, JSON.stringify(collected.member_tier));
+  }
+  if (collected.support_mark.length > 0) {
+    branches.push(
+      `SELECT 'support_mark' AS kind, t.id AS id,
+              CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
+                    AND (s.line_account_id IS NULL OR s.line_account_id = ?)
+                   THEN 1 ELSE 0 END AS usable
+         FROM support_marks t
+         LEFT JOIN support_mark_scopes s ON s.mark_id = t.id
+        WHERE t.archived_at IS NULL AND t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, accountId, JSON.stringify(collected.support_mark));
+  }
+  if (collected.friend_field.length > 0) {
+    branches.push(
+      `SELECT 'friend_field' AS kind, t.id AS id,
+              CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
+                    AND (s.line_account_id IS NULL OR s.line_account_id = ?)
+                   THEN 1 ELSE 0 END AS usable
+         FROM friend_fields t
+         LEFT JOIN friend_field_scopes s ON s.field_id = t.id
+        WHERE t.status != 'archived' AND t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, accountId, JSON.stringify(collected.friend_field));
+  }
+  if (collected.scenario.length > 0) {
+    branches.push(
+      `SELECT 'scenario' AS kind, t.id AS id,
+              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable
+         FROM scenarios t
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, JSON.stringify(collected.scenario));
+  }
+  if (collected.form.length > 0) {
+    branches.push(
+      `SELECT 'form' AS kind, t.id AS id,
+              CASE WHEN (NOT EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id)
+                         OR EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id AND fa.line_account_id = ?))
+                   THEN 1 ELSE 0 END AS usable
+         FROM forms t
+        WHERE t.archived_at IS NULL AND COALESCE(t.status, 'active') != 'archived'
+          AND t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, JSON.stringify(collected.form));
+  }
+  if (collected.broadcast.length > 0) {
+    branches.push(
+      `SELECT 'broadcast' AS kind, t.id AS id,
+              CASE WHEN t.line_account_id IS NULL
+                    OR t.line_account_id = ?
+                    OR (t.account_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(t.account_ids) a WHERE a.value = ?))
+                   THEN 1 ELSE 0 END AS usable
+         FROM broadcasts t
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
+    );
+    binds.push(accountId, accountId, JSON.stringify(collected.broadcast));
+  }
+
+  const rows = await db
+    .prepare(branches.join(' UNION ALL '))
+    .bind(...binds)
+    .all<{ kind: ConditionReferenceKind; id: string; usable: number }>();
+
+  const found = new Map<string, number>();
+  for (const row of rows.results) {
+    const key = `${row.kind}:${row.id}`;
+    const prev = found.get(key) ?? 0;
+    found.set(key, prev === 1 || Number(row.usable) === 1 ? 1 : 0);
+  }
+
+  for (const kind of presentKinds) {
+    const crossIds: string[] = [];
+    const missingIds: string[] = [];
+    for (const id of collected[kind]) {
+      const state = found.get(`${kind}:${id}`);
+      if (state === undefined) missingIds.push(id);
+      else if (state === 0) crossIds.push(id);
+    }
+    if (crossIds.length > 0) {
+      return {
+        ok: false,
+        reason: 'cross_account',
+        kind,
+        ids: crossIds,
+        error: buildErrorMessage(kind, 'cross_account'),
+      };
+    }
+    if (missingIds.length > 0) {
+      return {
+        ok: false,
+        reason: 'missing',
+        kind,
+        ids: missingIds,
+        error: buildErrorMessage(kind, 'missing'),
+      };
+    }
+  }
+
+  return { ok: true };
+}

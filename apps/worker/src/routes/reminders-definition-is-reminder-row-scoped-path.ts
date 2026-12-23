@@ -2,11 +2,12 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { type Context } from 'hono';
 import { getReminderById, getFolderById, type ReminderDraftSettings, type ReminderDeliveryRunStatus } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
-import { describeReminderTiming, LEAP_YEAR_POLICIES } from '@line-crm/shared';
+import { describeReminderTiming, LEAP_YEAR_POLICIES, type SegmentCondition } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { completeOutboundSendStatement, hashOutboundPayload, reserveOutboundSend } from '../services/outbound-idempotency.js';
 import { buildPublicSegmentQuery } from '../services/segment-query.js';
+import { findEmptyMemberTierIssue } from '../services/segment-condition-owner.js';
 
 export /**
  * 親ではなく行の送信元アカウントで担当を判定する口。
@@ -463,6 +464,10 @@ function readTargetCondition(
   const groups = Array.isArray(condition.groups) ? condition.groups : [];
   if (condition.rules.length === 0 && groups.length === 0) {
     return { ok: true, value: null };
+  }
+  const emptyTier = findEmptyMemberTierIssue(condition as SegmentCondition);
+  if (emptyTier) {
+    return { ok: false, error: emptyTier.error };
   }
   try {
     buildPublicSegmentQuery(condition as never);

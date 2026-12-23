@@ -45,7 +45,7 @@ export function isRuleComplete(rule: SegmentRule): boolean {
     case 'private_memo':
     case 'status_message':
     case 'ref_code':
-      return typeof rule.value === 'string' && rule.value.trim() !== ''
+      return typeof rule.value === 'string' && rule.value !== ''
     case 'visit_count':
     case 'purchase_amount': {
       const has = (x: unknown) => x !== null && x !== undefined && x !== ''
@@ -54,7 +54,7 @@ export function isRuleComplete(rule: SegmentRule): boolean {
       return !(has(v?.min) && has(v?.max) && Number(v.min) > Number(v.max))
     }
     case 'member_tier':
-      return typeof rule.value === 'string' && rule.value !== ''
+      return typeof rule.value === 'string' && rule.value.trim() !== ''
     case 'registered_at':
     case 'last_reaction_at':
     case 'last_activity_at':

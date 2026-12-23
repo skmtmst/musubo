@@ -8,6 +8,7 @@ import type { Env } from '../worker-env.js';
 
 import { archiveSupportMarkAutomationRule, createSupportMarkAutomationRuleIdempotent, listSupportMarkAutomationRules, listSupportMarkAutomationRulesForAccount, SupportMarkRuleCreateError, updateSupportMarkAutomationRule, validateSupportMarkAutomationRuleInput, type SaveSupportMarkAutomationRule } from '../services/support-mark-automation.js';
 import { supportMarkAccess, SUPPORT_MARK_NAME_MAX, COLOR_PATTERN, supportMarkRuleInput, markReferenceCount, serializeMarkImpact, sameMarkImpact } from './friend-attributes-definition.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
 import type { Context } from 'hono';
 
 export const get__api_support_marks_1 = async (c: Context<Env, "/api/support-marks">) => {
@@ -277,6 +278,17 @@ export const post__api_support_marks_id_automation_rules_7 = async (c: Context<E
       }
       const input = supportMarkRuleInput(await c.req.json<Record<string, unknown>>());
       if (!input) return inputError(c, { success: false, error: '自動変更ルールの入力が正しくありません' }, 400, ["event","priority","manualProtectionMinutes","name","condition","isActive"]);
+      if (input.condition) {
+        const refCheck = await validateConditionReferences(c.env.DB, scope.lineAccountId, input.condition);
+        if (!refCheck.ok) {
+          return inputError(
+            c,
+            { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+            422,
+            ["condition"],
+          );
+        }
+      }
       const created = await createSupportMarkAutomationRuleIdempotent(
         c.env.DB, scope, c.req.param('id'), c.get('staff').id, input, idempotencyKey,
       );
@@ -304,6 +316,17 @@ export const patch__api_support_mark_rules_ruleId_8 = async (c: Context<Env, "/a
       const expectedVersion = Number(body.expectedVersion);
       if (!input || !Number.isInteger(expectedVersion) || expectedVersion < 1) {
         return inputError(c, { success: false, error: '最新の版を指定してください' }, 400, ["event","priority","manualProtectionMinutes","name","condition","isActive","expectedVersion"]);
+      }
+      if (input.condition) {
+        const refCheck = await validateConditionReferences(c.env.DB, scope.lineAccountId, input.condition);
+        if (!refCheck.ok) {
+          return inputError(
+            c,
+            { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+            422,
+            ["condition"],
+          );
+        }
       }
       const result = await updateSupportMarkAutomationRule(
         c.env.DB, scope, c.req.param('ruleId'), c.get('staff').id, expectedVersion, input,
