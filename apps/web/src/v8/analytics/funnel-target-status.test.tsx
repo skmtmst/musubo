@@ -75,3 +75,14 @@ it('アカウントを切り替えて読み込み中の間は、前のアカウ�
   expect(within(picker).getByRole('radio', { name: '予約が確定した' })).toBeTruthy()
   expect(within(picker).queryByRole('radio', { name: 'タグ「VIP」' })).toBeNull()
 })
+
+it('独立: 固定の条件から選び直す時も取得できなかった種類を知らせる', async () => {
+  net.tags.mockResolvedValue({ success: false, error: 'offline' })
+  render(<FunnelFormV8 accountId="account-1" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  await waitFor(() => expect(document.body.textContent).toContain('タグを読み込めませんでした'))
+  fireEvent.click(screen.getByRole('button', { name: '1段目で何をしたら進むか' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(within(picker).getByRole('radio', { name: '予約が確定した' })).toBeTruthy()
+  expect(picker.textContent).toContain('タグを読み込めませんでした')
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+})

@@ -77,6 +77,8 @@ type CommonProps = {
    * 知らせを一覧の下に出してこの項目だけを選べるまま残す。読み終えていない候補（前のアカウントの残りなど）は並べない。
    */
   candidatesFixed?: readonly string[]
+  /** 窓の一覧の下に足す知らせ（同じ欄で選べるほかの種類の候補を読めなかった時など）。一覧は隠さない。 */
+  listNotice?: ReactNode
   createLabel?: (query: string) => string
   onCreate?: (query: string) => void
   defaultOpen?: boolean
@@ -117,8 +119,8 @@ export default function EntitySelect(props: EntitySelectProps) {
   const items = shownOptions.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
   const localFolders: EntityPickerFolder[] = [...new Map([
-    ...options.flatMap((option) => option.folders ?? []),
-    ...options.filter((option) => option.folderId && option.folderName)
+    ...shownOptions.flatMap((option) => option.folders ?? []),
+    ...shownOptions.filter((option) => option.folderId && option.folderName)
       .map((option) => ({ id: option.folderId!, name: option.folderName!, color: option.folderColor })),
   ].map((folder) => [folder.id, folder])).values()]
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
@@ -130,7 +132,7 @@ export default function EntitySelect(props: EntitySelectProps) {
     // 固定の項目を渡さない欄は、候補を読み終えるまで・読めなかった時に窓の候補を知らせに替えて確定を押せなくする。
     state: loading ? <p role="status">読み込んでいます。</p> : props.candidatesFixed ? false : candidatesNotice,
     // 固定の項目がある欄は知らせを一覧の下に出す。false は「一覧を知らせに替えない」の印（権限なしの既定の知らせにも替えない）。
-    listFooter: props.candidatesFixed ? candidatesNotice : undefined,
+    listFooter: props.candidatesFixed || props.listNotice ? <>{props.candidatesFixed ? candidatesNotice : null}{props.listNotice}</> : undefined,
     describedBy: [props['aria-describedby'], error ? errorId : undefined].filter(Boolean).join(' ') || undefined, defaultOpen: props.defaultOpen, valuePrefix: props.valuePrefix, hideSelectedMeta: props.hideSelectedMeta, actionHidden: props.actionHidden,
   }
   const defaultValue = props.values === undefined && (options.some(option => option.value === props.value && isAllOption(option)) || (!props.value && /すべて/.test(props.placeholder ?? '')))

@@ -10,6 +10,7 @@ const FIELD_REQUIREMENTS = {
 import { jstDateOffset } from '@/lib/jst-datetime'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
+import ListState from '@/components/shared/list-state'
 import { ApiError, api } from '@/lib/api'
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict'
 import { notifySaved } from '@/components/shared/toast'
@@ -118,6 +119,7 @@ export function choiceOf(step: Pick<Step, 'kind' | 'value' | 'other'>, targets: 
 /** 相手の種類ごとの読み込みの状態。 */
 export type TargetsStatus = Record<Target['kind'], 'loading' | 'ready' | 'error'>
 const READY_TARGETS: TargetsStatus = { conversion: 'ready', tag: 'ready', form: 'ready' }
+const TARGET_NOUN: Record<Target['kind'], string> = { conversion: '成果地点', tag: 'タグ', form: 'フォーム' }
 const LOADING_TARGETS: TargetsStatus = { conversion: 'loading', tag: 'loading', form: 'loading' }
 
 const EMPTY_LABEL: Record<Target['kind'], string> = Object.assign(Object.create(null), { conversion: '成果（成果地点を選ぶ）', tag: 'タグ（タグを選ぶ）', form: 'フォーム（フォームを選ぶ）' })
@@ -239,6 +241,16 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
       return [{ value: choice, label }, ...options]
     }
     return options
+  }
+
+  /* 今の段と別の種類（友だち追加の段から見たタグなど）も、読み込み中・失敗を窓に出して読み直せるようにする。 */
+  const otherTargetsNotice = (step: Step) => {
+    const others = (Object.keys(TARGET_NOUN) as Target['kind'][]).filter((kind) => kind !== step.kind && targetsStatus[kind] !== 'ready')
+    if (!others.length) return undefined
+    const failed = others.filter((kind) => targetsStatus[kind] === 'error')
+    return failed.length
+      ? <ListState kind="error" title={`${failed.map((kind) => TARGET_NOUN[kind]).join('・')}を読み込めませんでした`} onRetry={() => setTargetsRetry((n) => n + 1)} />
+      : <ListState kind="loading" />
   }
 
   const update = (index: number, patch: Partial<Step>) => {
@@ -426,6 +438,7 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
                       candidatesStatus={step.kind in targetsStatus ? targetsStatus[step.kind as Target['kind']] : undefined}
                       onRetryCandidates={() => setTargetsRetry((n) => n + 1)}
                       candidatesFixed={optionsFor(step).map((option) => option.value)}
+                      listNotice={otherTargetsNotice(step)}
                       onChange={(value) => choose(i, value)}
                       options={optionsFor(step)}
                     /></SaveErrorField>
