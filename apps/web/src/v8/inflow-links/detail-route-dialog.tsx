@@ -21,7 +21,7 @@ import styles from './detail.module.css'
 export type RouteEndChoice = 'stop' | 'redirect' | 'delete'
 
 const CHOICES: ReadonlyArray<{ value: RouteEndChoice; title: string; note: string; confirm: string }> = [
-  { value: 'stop', title: '新しい人を受けるのをやめる（おすすめ）', note: 'URLは残し、「受付を終了しました」と表示します。', confirm: '受けるのをやめる' },
+  { value: 'stop', title: '新しい人を受けるのをやめる（おすすめ）', note: 'URLは残し、「このページは利用できません」と表示します。', confirm: '受けるのをやめる' },
   { value: 'redirect', title: '別の友だち追加URLへ送るようにする', note: '印刷ずみのQRコードを別の経路へつなぎます。', confirm: '別のリンクへ送る' },
   { value: 'delete', title: 'このまま削除する', note: '利用履歴がない経路だけ完全に削除できます。元には戻せません。', confirm: 'この経路を削除する' },
 ]
@@ -29,7 +29,7 @@ const CHOICES: ReadonlyArray<{ value: RouteEndChoice; title: string; note: strin
 /** 選んだ操作ごとの、窓の題と起きること。止めるだけの人に「削除しますか」と聞かない。 */
 const CONSEQUENCES: Record<RouteEndChoice, { question: string; description: string; lead: string; url: string }> = {
   stop: { question: 'の受付を止めますか？', description: 'あとで「…」から受付を再開できます。', lead: '止めると、次のことが起きます',
-    url: '貼り付けたURL・QRコード：開いた人に「受付を終了しました」と出ます' },
+    url: '貼り付けたURL・QRコード：開いた人に「このページは利用できません」と出ます' },
   redirect: { question: 'を別のリンクへ送りますか？', description: 'このURLを開いた人を、選んだ友だち追加URLへ送ります。', lead: '送ると、次のことが起きます',
     url: '貼り付けたURL・QRコード：そのまま使えて、選んだ友だち追加URLが開きます' },
   delete: { question: 'を削除しますか？', description: '削除すると同じURLは開けなくなります。', lead: '削除すると、次のことが起きます',
