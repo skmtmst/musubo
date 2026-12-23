@@ -62,7 +62,7 @@ export default function PosterDialog({ url, routeName, shopName, coupon, onClose
     [value, { design: value, paper, language, shopName, copy, qr }])) as Record<PosterDesign, Poster> : null,
   [qr, paper, language, shopName, copy])
 
-  const save = async (format: 'png' | 'pdf') => {
+  const download = async (format: 'png' | 'pdf') => {
     if (!posters || !preview.current || saving) return
     setSaving(format)
     setError('')
@@ -83,8 +83,8 @@ export default function PosterDialog({ url, routeName, shopName, coupon, onClose
     <Dialog open title="ポスターを作る" size="wide" contentLayout="form" fitViewport dirty={false} busy={saving !== null} error={error || undefined} onCancel={onClose}
       footer={<DialogActions align="center">
         <Button data-dialog-action="secondary" onClick={onClose} disabled={saving !== null}>キャンセル</Button>
-        <Button onClick={() => save('png')} disabled={!qr || saving !== null} busy={saving === 'png'}><Download size={16} aria-hidden="true" />画像で保存</Button>
-        <Button variant="primary" onClick={() => save('pdf')} disabled={!qr || saving !== null} busy={saving === 'pdf'}><Printer size={16} aria-hidden="true" />PDFで保存</Button>
+        <Button onClick={() => download('png')} disabled={!qr || saving !== null} busy={saving === 'png'}><Download size={16} aria-hidden="true" />画像で保存</Button>
+        <Button variant="primary" onClick={() => download('pdf')} disabled={!qr || saving !== null} busy={saving === 'pdf'}><Printer size={16} aria-hidden="true" />PDFで保存</Button>
       </DialogActions>}>
       <div className={styles.layout}>
         <div className={styles.choices}>

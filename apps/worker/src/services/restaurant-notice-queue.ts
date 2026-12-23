@@ -23,5 +23,5 @@ export async function deferRestaurantNotices(db:D1Database,kind:'inventory'|'dir
  const table={inventory:'rt_inventory_notification_outbox',direct:'rt_reservation_close_outbox',closure:'rt_closure_close_outbox'}[kind];
  const result=await db.prepare(`UPDATE ${table} SET lease_until=datetime('now','+5 minutes'),lease_token=?
  WHERE id IN(SELECT value FROM json_each(?)) AND sent_at IS NULL AND (lease_until IS NULL OR datetime(lease_until)<=datetime('now'))`).bind(crypto.randomUUID(),JSON.stringify(ids)).run();
- if(result.meta.changes)logger.warn(`restaurant_notice.${kind}.recipient_unavailable_deferred`,{count:result.meta.changes});
+ if(result.meta.changes)logger.warn(kind==='inventory'?'restaurant_notice.inventory.recipient_unavailable_deferred':kind==='direct'?'restaurant_notice.direct.recipient_unavailable_deferred':'restaurant_notice.closure.recipient_unavailable_deferred',{count:result.meta.changes});
 }

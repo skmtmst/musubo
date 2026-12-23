@@ -18,5 +18,5 @@ export async function noteNoticeQueueScopes(db:D1Database,kind:NoticeQueueKind,s
  try{await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value,created_at,updated_at)
  SELECT json_extract(value,'$.id'),json_extract(value,'$.account'),json_extract(value,'$.key'),?,datetime('now'),datetime('now') FROM json_each(?) WHERE 1
  ON CONFLICT(line_account_id,key) DO UPDATE SET value=CAST(CASE WHEN CAST(account_settings.value AS INTEGER)>CAST(excluded.value AS INTEGER)+60000 OR CAST(account_settings.value AS INTEGER)<0 THEN CAST(excluded.value AS INTEGER) ELSE MAX(CAST(account_settings.value AS INTEGER),CAST(excluded.value AS INTEGER)) END AS TEXT),updated_at=excluded.updated_at`).bind(String(Date.now()),JSON.stringify(rows)).run();}
- catch{logger.warn(`notice_queue.${kind}.cursor_write_failed`,{failedCount:1});}
+ catch{logger.warn('notice_queue.cursor_write_failed',{failedCount:1});}
 }
