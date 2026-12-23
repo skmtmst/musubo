@@ -46,9 +46,9 @@ describe('R136: 質問の書きかけがある間の離脱確認', () => {
     render(<>
       <QuestionTemplatePage />
     </>)
-    const nameBox = await screen.findByPlaceholderText('例：継続の意思をうかがう')
+    const nameBox = await screen.findByLabelText('テンプレート名')
     fireEvent.change(nameBox, { target: { value: '継続の意思' } })
-    fireEvent.change(screen.getByPlaceholderText('例：来月も定期便を続けますか？'), { target: { value: '続けますか？' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '続けますか？' } })
 
     fireEvent.click(screen.getByRole('link', { name: 'シナリオで使う' }))
     await screen.findByText('保存していない変更があります')
@@ -56,12 +56,12 @@ describe('R136: 質問の書きかけがある間の離脱確認', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
     await waitFor(() => expect(screen.queryByText('保存していない変更があります')).toBeNull())
-    expect((screen.getByPlaceholderText('例：来月も定期便を続けますか？') as HTMLInputElement).value).toBe('続けますか？')
+    expect((screen.getByLabelText('質問文（160文字まで）') as HTMLInputElement).value).toBe('続けますか？')
   })
 
   it('破棄を選んだときだけシナリオへ進む', async () => {
     render(<QuestionTemplatePage />)
-    const nameBox = await screen.findByPlaceholderText('例：継続の意思をうかがう')
+    const nameBox = await screen.findByLabelText('テンプレート名')
     fireEvent.change(nameBox, { target: { value: '継続の意思' } })
 
     fireEvent.click(screen.getByRole('link', { name: 'シナリオで使う' }))
@@ -73,7 +73,7 @@ describe('R136: 質問の書きかけがある間の離脱確認', () => {
 
   it('何も変えていなければ確認を出さない', async () => {
     render(<QuestionTemplatePage />)
-    await screen.findByPlaceholderText('例：継続の意思をうかがう')
+    await screen.findByLabelText('テンプレート名')
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(false)
