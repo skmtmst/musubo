@@ -549,6 +549,30 @@ describe('読み込んだ宛先だけの再送', () => {
     expect(await keyRaceRes.json()).toMatchObject({ code: 'BULK_SCOPE_CHANGED', data: { currentCount: 1 } });
     expect(broadcastRow(fixture).send_attempt_no).toBe(1);
   });
+  it.each([
+    ['長さが変わる', (value: string) => `${value} `],
+    ['長さを保って中身が変わる', (value: string) => `${value[0] === '{' ? '[' : '{'}${value.slice(1)}`],
+  ])('dedup_progress が再送確認後に%s場合は何も変更せず409を返す', async (_label, mutate) => {
+    seedBroadcast(fixture, 'b1', { status: 'sent', dedup_progress: JSON.stringify({sentIdentKeys: [], audience: {perAccount: []}}) });
+    seedClaim(fixture, 'f1', 'failed', { errorCode: 'line_http_429' });
+    const scope = (await (await app(fixture.db).request('/api/broadcasts/b1/retry-scope')).json() as any).data.retryScopes.all;
+    const beforeProgress = fixture.raw.prepare('SELECT dedup_progress FROM broadcasts WHERE id=?').get('b1') as {dedup_progress:string};
+    let injected = false;
+    const raceDb = { ...fixture.db, async batch(statements: D1PreparedStatement[]) {
+      if (!injected) {
+        injected = true;
+        fixture.raw.prepare('UPDATE broadcasts SET dedup_progress=? WHERE id=?').run(mutate(beforeProgress.dedup_progress), 'b1');
+      }
+      return fixture.db.batch(statements);
+    }} as D1Database;
+    const beforeClaims = fixture.raw.prepare('SELECT * FROM broadcast_send_claims ORDER BY friend_id').all();
+    const res = await app(raceDb).request('/api/broadcasts/b1/retry-failed', post({ expectedVersion: 1, scope }, CONFIRM_HEADERS));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'BULK_SCOPE_CHANGED' });
+    expect(broadcastRow(fixture)).toMatchObject({ status: 'sent', send_attempt_no: 1, lock_version: 1 });
+    expect((fixture.raw.prepare('SELECT dedup_progress FROM broadcasts WHERE id=?').get('b1') as {dedup_progress:string}).dedup_progress).toBe(mutate(beforeProgress.dedup_progress));
+    expect(fixture.raw.prepare('SELECT * FROM broadcast_send_claims ORDER BY friend_id').all()).toEqual(beforeClaims);
+  });
   it('範囲外の未送信の押さえが残っていて進めない時は、対象変化とは別の分類符号で409を返す', async () => {
     seedBroadcast(fixture, 'b1', { status: 'sent' });
     seedClaim(fixture, 'f1', 'failed', { errorCode: 'line_http_429' });

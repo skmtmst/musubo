@@ -456,6 +456,16 @@ it('重複除外の成功数は、保存したキーではなく台帳の sent �
   expect(successCount()).toBe(1);
 });
 
+it('再送試行では台帳に行がない宛先を送信側で除外する', async () => {
+  const {f, audience, args, processMultiAccountDedupBroadcast} = await dedupFixture(['first','second']);
+  const progress = JSON.stringify({sentIdentKeys:[],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=?,send_attempt_no=2 WHERE id='bcast'").run(progress);
+  f.raw.exec("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state,error_code) VALUES('bcast','second','a',2,'failed','stopped_before_dispatch')");
+  const sent: string[] = [];
+  await processMultiAccountDedupBroadcast(f.db,{...args,send_attempt_no:2,dedup_progress:progress},()=>({async multicast(ids:string[]){sent.push(...ids);}} as never));
+  expect(sent).toEqual(['Usecond']);
+});
+
 it('台帳に行が無い既送キーは、台帳より前に送った分として成功数に残す', async () => {
   const {f, audience, keyOf, args, successCount, processMultiAccountDedupBroadcast} = await dedupFixture(['first','second']);
   const progress = JSON.stringify({sentIdentKeys:[keyOf('first')],audience});
