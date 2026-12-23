@@ -122,7 +122,7 @@ export default function SeatReserve() {
   const strip = stripOf(stripStart);
   /* 予約できる最後の日。設定を読めなかったときは分からないので、止めない。 */
   const [lastDate, setLastDate] = useState<string | undefined>(undefined);
-  /* 日を選び直した回数。同じ日を選んでも、流していた帯をその日へ戻す。 */
+  /* 日を選んだ回数。同じ日を選んでも、流していた帯をその日へ送る。 */
   const [reveal, setReveal] = useState(0);
   /* 本人が日を選んだら、空きが無くても勝手に別の日へ替えない（はじめの自動選択だけ行う）。 */
   const dateTouched = useRef(false);
@@ -379,7 +379,7 @@ export default function SeatReserve() {
     dateTouched.current = true;
     setWaitlistOpen(false);
     setReveal((n) => n + 1);
-    // 同じ日を選び直したときは、選んだ時刻を消さずに帯だけその日へ戻す。
+    // 同じ日を選んだときは、時刻を消さずに帯だけその日へ送る。
     if (d === date && Array.isArray(days[d])) return;
     const start = stripStartFor(stripStart, d, today);
     setStripStart(start);

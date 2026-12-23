@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FieldError, RestaurantCalendarDay } from '../../components/forms/controls.js';
 import Button from '../../components/ui/button/index.js';
 import ConfirmDialog from '../../components/ui/confirm-dialog.js';
 import Icon from '../../components/ui/icon.js';
@@ -57,21 +58,13 @@ export default function SeatCalendarSheet({ open, date, today, lastDate, dayOf, 
           const d = `${month}-${String(i + 1).padStart(2, '0')}`;
           const outside = d < today || (!!lastDate && d > lastDate);
           const info = outside ? null : dayOf(d);
-          const off = !info || info.state === 'off';
-          return (
-            <Button key={d} variant="calendarDay" type="button" selected={d === date} unavailable={off}
-              aria-pressed={d === date} aria-label={info ? info.accessibleLabel : `${i + 1}日 ${d < today ? '過ぎた日' : '受付前'}`}
-              disabled={off}
-              onClick={() => { onPick(d); onClose(); }}>
-              <span className="liff-num text-[15px] leading-5">{i + 1}</span>
-              <span className={`flex h-[14px] items-center text-[11px] leading-[14px] whitespace-nowrap ${info?.state === 'full' ? 'font-medium text-liff-sub' : ''}`}>
-                {info?.state === 'loading' ? <span aria-hidden="true" className="liff-shimmer-bone block h-2 w-5 rounded-full bg-liff-chip" /> : info?.mark}
-              </span>
-            </Button>
-          );
+          return <RestaurantCalendarDay key={d} day={i + 1} selected={d === date} mark={info?.mark}
+            label={info ? info.accessibleLabel : `${i + 1}日 ${d < today ? '過ぎた日' : '受付前'}`}
+            off={!info || info.state === 'off'} full={info?.state === 'full'} loading={info?.state === 'loading'}
+            onClick={() => { onPick(d); onClose(); }} />;
         })}
       </div>
-      {failed && <p role="alert" className="mt-1 text-[13px] leading-5 text-liff-sub">空きを読み込めなかった日があります。<Button variant="text" type="button" onClick={() => onNeedDays(monthDates(month, today, lastDate))}>もう一度読み込む</Button></p>}
+      {failed && <div className="mt-1 text-[13px] leading-5 text-liff-sub"><FieldError tone="inherit">空きを読み込めなかった日があります。<Button variant="text" type="button" onClick={() => onNeedDays(monthDates(month, today, lastDate))}>もう一度読み込む</Button></FieldError></div>}
     </ConfirmDialog>
   );
 }

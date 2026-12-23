@@ -315,7 +315,7 @@ export function RestaurantDayChoices({ options, value, onChange, semantics = 'ra
   onChange: (value: string) => void;
   /** 渡すと横に流せる帯になる。流し終わったとき、左端に見えている日を返す。 */
   onVisibleStart?: (value: string) => void;
-  /** 変わるたびに、選んだ日が見える所まで帯を送る（同じ日を選び直したときのため）。 */
+  /** 変わるたびに、選んだ日が見える所まで帯を送る（同じ日をもう一度選ぶと、値が変わらないため）。 */
   reveal?: number;
 }) {
   const band = useRef<HTMLDivElement>(null);
@@ -331,7 +331,7 @@ export function RestaurantDayChoices({ options, value, onChange, semantics = 'ra
     // 右の外なら、日の頭で止まる位置へ送り、選んだ日が切れずに全部見えるようにする（6日ぶんが全部見える幅）。
     else if (start(at) + cell.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = start(at - 5);
   }, [scrolls, at, reveal]);
-  // 段を行き来して帯を作り直したときも、いま見えている週を伝える（その週の空きを読むため）。
+  // ほかの段から戻って帯が出た時点で、見えている週を伝える（その週の空きを読むため）。
   useEffect(() => { if (scrolls) scrolled(); return () => clearTimeout(settle.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   function scrolled() {
     clearTimeout(settle.current);
@@ -352,6 +352,20 @@ export function RestaurantDayChoices({ options, value, onChange, semantics = 'ra
       {option.mark && <span className="whitespace-nowrap text-[11px] leading-[14px]">{option.mark}</span>}
     </Button>
   )}</div>
+}
+
+/** 月ごとのカレンダーの1日。下の字は帯と同じ言葉。空きを読んでいる間は、字の所に薄い棒を出す。 */
+export function RestaurantCalendarDay({ day, label, mark, selected, off = false, full = false, loading = false, onClick }: {
+  day: number; label: string; mark?: string; selected: boolean;
+  /** 休み・受付期間の外など、押せない日。 */
+  off?: boolean; full?: boolean; loading?: boolean; onClick: () => void;
+}) {
+  return <Button variant="calendarDay" type="button" selected={selected} unavailable={off} disabled={off} aria-pressed={selected} aria-label={label} onClick={onClick}>
+    <span className="liff-num text-[15px] leading-5">{day}</span>
+    <span className={`flex h-[14px] items-center text-[11px] leading-[14px] whitespace-nowrap ${full ? 'font-medium text-liff-sub' : ''}`}>
+      {loading ? <span aria-hidden="true" className="liff-shimmer-bone block h-2 w-5 rounded-full bg-liff-chip" /> : mark}
+    </span>
+  </Button>
 }
 
 /** LIFFの欄に結び付く失敗。再試行の操作は呼ぶ側に残す。 */
