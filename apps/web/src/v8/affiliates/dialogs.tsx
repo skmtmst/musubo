@@ -121,7 +121,7 @@ export function AffiliateArchiveDialog({
       busy={busy}
       error={error}
       onCancel={onClose}
-      footer={(<DialogActions>
+      footer={(<DialogActions note={change.locked ? REFERRAL_LOCKED_REASON : undefined}>
           <Button type="button" onClick={onClose} disabled={busy}>キャンセル</Button>
           {choice === 'pay_first' ? (<Button type="button" variant="primary" href="/affiliates?tab=payment">
               支払いの画面へ
@@ -129,7 +129,7 @@ export function AffiliateArchiveDialog({
               type="button"
               variant="primary"
               disabled={busy || change.locked || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
-              title={change.locked ? REFERRAL_LOCKED_REASON : undefined}
+              aria-description={change.locked ? REFERRAL_LOCKED_REASON : undefined}
               onClick={apply} busy={busy} busyLabel="処理中…">
               {choice === 'pause' ? '紹介を止める' : 'アーカイブする'}
             </Button>)}
@@ -147,7 +147,7 @@ export function AffiliateArchiveDialog({
           onRetry={() => { void load() }}
         />
       ) : impact ? (
-        <div className="space-y-4">
+        <div className="grid gap-4">
           {change.outcomeNotice}
           <Notice tone="warn" role="alert" heading={<> <h3>アーカイブすると、次の3つが変わります</h3> </>}>
 
