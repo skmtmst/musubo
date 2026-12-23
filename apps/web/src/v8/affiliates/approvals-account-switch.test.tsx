@@ -23,6 +23,9 @@ const state = vi.hoisted(() => {
       duplicateFlag: boolean
       sameOrderDuplicate: boolean
       orderStatus: 'current' | 'refunded' | 'cancelled' | null
+      approvalStatus: 'pending' | 'approved' | 'rejected'
+      rewardAmount: number | null
+      value: number | null
     }> = {},
   ) => ({
     eventId: `ev-${shop}1`,
@@ -34,12 +37,12 @@ const state = vi.hoisted(() => {
     lineAccountId: `shop-${shop}`,
     lineAccountName: shop === 'a' ? '店A' : '店B',
     createdAt: '2026-10-01T00:00:00Z',
-    approvalStatus: 'pending' as const,
+    approvalStatus: 'pending' as 'pending' | 'approved' | 'rejected',
     duplicateFlag: false,
     sameOrderDuplicate: false,
     orderStatus: null as 'current' | 'refunded' | 'cancelled' | null,
-    rewardAmount: 1000,
-    value: 10000,
+    rewardAmount: 1000 as number | null,
+    value: 10000 as number | null,
     ...overrides,
   })
   return {
@@ -99,12 +102,12 @@ vi.mock('./display', async (original) => ({
     options: { accountId?: string | null } = {},
   ) => ({
     items:
-      status === 'pending' && options.accountId === 'shop-a'
+      options.accountId === 'shop-a'
         ? offset > 0
           ? []
-          : state.shopAItems
-        : status === 'pending' && options.accountId === 'shop-b'
-          ? state.shopBItems
+          : state.shopAItems.filter((entry) => entry.approvalStatus === status)
+        : options.accountId === 'shop-b'
+          ? state.shopBItems.filter((entry) => entry.approvalStatus === status)
           : [],
     truncated: status === 'pending' && options.accountId === 'shop-a' && offset === 0 ? state.truncatedA : false,
   }),
@@ -138,7 +141,7 @@ async function openWizardForShopA() {
 }
 
 function confirmDialogOrNull(): HTMLElement | null {
-  const heading = screen.queryByText(/件を認めますか/)
+  const heading = screen.queryByText(/件を(認めますか|認めない)/)
   return heading ? heading.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]') : null
 }
 
@@ -563,4 +566,246 @@ it('分割送信の途中で店Aから店Bへ切り替えて店Aへ戻しても�
   expect(toastText).toContain('済み 100 件')
   expect(toastText).toContain('していない 2 件')
   expect(toastText).toContain('一覧を読み直します')
+})
+
+it('報酬未確定の成果では手順窓と確認窓の両方で売上の額を報酬と混ぜず、成果の金額と承認時に決まる旨を出す', async () => {
+  state.shopAItems = [
+    state.item('a', { eventId: 'ev-a1', friendName: 'お客様A1', rewardAmount: null, value: 10000 }),
+    state.item('a', { eventId: 'ev-a2', friendName: 'お客様A2', rewardAmount: null, value: 10000 }),
+  ]
+
+  render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A2の成果を選ぶ' }))
+
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+
+  const wizard = await screen.findByRole('dialog')
+  expect(wizard.textContent).toContain('成果の金額 ¥20,000')
+  expect(wizard.textContent).toContain('報酬は認めた時に決まります')
+  expect(wizard.textContent).not.toContain('報酬 ¥20,000')
+
+  fireEvent.click(within(wizard).getByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+  const confirm = confirmDialogOrNull()!
+  expect(confirm.textContent).toContain('成果の金額 ¥20,000')
+  expect(confirm.textContent).toContain('報酬は認めた時に決まります')
+  expect(confirm.textContent).not.toContain('報酬 ¥20,000')
+})
+
+it('1件の「認めない」窓を開いた後に裏の再読込で承認済みへ変わったら、押せなくして他の判断が入った案内を出す', async () => {
+  let resolvePreviousBulk!: (value: unknown) => void
+  state.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolvePreviousBulk = resolve
+      }),
+  )
+
+  const view = render(<ApprovalsTab />)
+  await openWizardForShopA()
+  fireEvent.click(screen.getByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+  fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  await waitFor(() => expect(state.send).toHaveBeenCalledTimes(1))
+
+  // 店A → 店B → 店A と戻し、まだ前の通信が返る前に行メニューから「認めない（却下）」の窓を開く
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+  state.account = 'shop-a'
+  view.rerender(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('button', { name: 'お客様Aの成果の操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '認めない（却下）' }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  // 前の承認通信が完了して一覧が再読込され、ev-a1 が approved に変わる
+  state.shopAItems = [state.item('a', { eventId: 'ev-a1', approvalStatus: 'approved' })]
+  await act(async () => {
+    resolvePreviousBulk({
+      success: true,
+      data: { succeeded: ['ev-a1'], conflicted: [], denied: [], reviewRequired: [], failed: [] },
+    })
+  })
+
+  const rejectDialog = confirmDialogOrNull()!
+  await waitFor(() => expect(rejectDialog.textContent).toContain('ほかの判断が入りました。閉じて確かめてください'))
+  const rejectBtn = within(rejectDialog).getByRole('button', { name: '認めない（却下）' }) as HTMLButtonElement
+  expect(rejectBtn.disabled).toBe(true)
+
+  fireEvent.click(rejectBtn)
+  await act(async () => {})
+  // 最初の1回以外、却下の送信は一切行われない
+  expect(state.send).toHaveBeenCalledTimes(1)
+})
+
+it('1件ずつの「認める」で通信失敗または503が起きた時は「失敗しました」と断定せず、結果を確認できない旨を出して一覧を読み直す', async () => {
+  state.approveOne.mockRejectedValueOnce(new ApiError(503, 'Service Unavailable'))
+
+  render(<ApprovalsTab />)
+  const approveBtn = await screen.findByRole('button', { name: '認める' })
+  // サーバー側では承認済みになっていたケース
+  state.shopAItems = [state.item('a', { eventId: 'ev-a1', approvalStatus: 'approved' })]
+
+  await act(async () => {
+    fireEvent.click(approveBtn)
+  })
+
+  await waitFor(() => expect(document.body.textContent).toContain('結果を確認できません'))
+  expect(document.body.textContent).not.toContain('承認・却下に失敗しました')
+  // 一覧が読み直され、承認待ちの一覧からは消えている
+  await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'お客様Aの成果を選ぶ' })).toBeNull())
+})
+
+it('一部だけ失敗した後の確認窓では済んだ分を題と一覧から除き、「もう一度」でも済んだ分を再送しない', async () => {
+  state.shopAItems = [
+    state.item('a', { eventId: 'ev-a1', friendName: 'お客様A1' }),
+    state.item('a', { eventId: 'ev-a2', friendName: 'お客様A2' }),
+  ]
+  state.send
+    .mockResolvedValueOnce({
+      success: true,
+      data: {
+        succeeded: ['ev-a1'],
+        conflicted: [],
+        denied: [],
+        reviewRequired: [],
+        failed: [{ id: 'ev-a2', error: '一時エラー' }],
+      },
+    })
+    .mockResolvedValueOnce({
+      success: true,
+      data: {
+        succeeded: ['ev-a2'],
+        conflicted: [],
+        denied: [],
+        reviewRequired: [],
+        failed: [],
+      },
+    })
+
+  render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A2の成果を選ぶ' }))
+
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  await act(async () => {
+    fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  })
+
+  const afterPartial = confirmDialogOrNull()!
+  expect(afterPartial.textContent).toContain('選んだ1 件を認めますか')
+  expect(afterPartial.textContent).not.toContain('お客様A1／')
+  expect(afterPartial.textContent).toContain('お客様A2／')
+
+  await act(async () => {
+    fireEvent.click(within(afterPartial).getByRole('button', { name: 'もう一度' }))
+  })
+
+  expect(state.send).toHaveBeenCalledTimes(2)
+  expect(state.send.mock.calls[1]?.[0]).toEqual([
+    { id: 'ev-a2', status: 'approved', expectedStatus: 'pending' },
+  ])
+})
+
+it('100件を超える分割送信の途中で画面を離れたら残りの束を送らず、途中停止の4分類を知らせに出す', async () => {
+  state.shopAItems = Array.from({ length: 103 }, (_, index) =>
+    state.item('a', {
+      eventId: `ev-a${index + 1}`,
+      friendName: `お客様A${index + 1}`,
+    }),
+  )
+  let resolveFirstBatch!: (value: unknown) => void
+  state.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveFirstBatch = resolve
+      }),
+  )
+
+  const view = render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /すべてを選択する/ }))
+  await waitFor(() => expect(bar.textContent).toContain('103件を選択中'))
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  await waitFor(() => expect(state.send).toHaveBeenCalledTimes(1))
+
+  // 1束目の応答待ちの間に別の画面へ移動してアンマウントされる
+  view.unmount()
+
+  await act(async () => {
+    resolveFirstBatch({
+      success: true,
+      data: {
+        succeeded: Array.from({ length: 100 }, (_, index) => `ev-a${index + 1}`),
+        conflicted: [],
+        denied: [],
+        reviewRequired: [],
+        failed: [],
+      },
+    })
+  })
+
+  expect(state.send).toHaveBeenCalledTimes(1)
+  expect(toastSpy).toHaveBeenCalledTimes(1)
+  const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
+  expect(toastText).toContain('済み 100 件')
+  expect(toastText).toContain('していない 3 件')
+})
+
+it('確認窓を開いている間にすでに承認済みへ変わった成果は一括送信の対象から外し、承認待ちの成果だけを送る', async () => {
+  state.truncatedA = true
+  state.shopAItems = [
+    state.item('a', { eventId: 'ev-a1', friendName: 'お客様A1' }),
+    state.item('a', { eventId: 'ev-a2', friendName: 'お客様A2' }),
+  ]
+
+  render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A2の成果を選ぶ' }))
+
+  let releaseMore!: (value: { items: typeof state.shopAItems; truncated: boolean }) => void
+  const displayMod = await import('./display')
+  vi.spyOn(displayMod, 'listAllConversionApprovals').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        releaseMore = resolve
+      }),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }))
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  // 裏の読込で ev-a2 が承認済み（approved）へ更新された最新データが届く
+  await act(async () => {
+    releaseMore({
+      items: [state.item('a', { eventId: 'ev-a2', friendName: 'お客様A2', approvalStatus: 'approved' })],
+      truncated: false,
+    })
+  })
+
+  const dialog = confirmDialogOrNull()!
+  expect(dialog.textContent).toContain('選んだ1 件を認めますか')
+  expect(dialog.textContent).not.toContain('お客様A2／')
+
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: '認める' }))
+  })
+  expect(state.send).toHaveBeenCalledWith(
+    [{ id: 'ev-a1', status: 'approved', expectedStatus: 'pending' }],
+    { lineAccountId: 'shop-a' },
+  )
 })

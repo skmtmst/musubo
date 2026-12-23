@@ -12,8 +12,8 @@ import BulkOpWizard from '@/v8/affiliates/bulk-op'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const TARGETS = [
-  { id: 'e-1', displayName: '田中明・合同会社ノース', amountYen: 2000 },
-  { id: 'e-2', displayName: '佐藤花子・株式会社サウス', amountYen: 1280 },
+  { id: 'e-1', displayName: '田中明・合同会社ノース', rewardAmountYen: 2000, conversionValueYen: 10000 },
+  { id: 'e-2', displayName: '佐藤花子・株式会社サウス', rewardAmountYen: 1280, conversionValueYen: 6400 },
 ]
 
 afterEach(cleanup)
@@ -29,6 +29,24 @@ describe('まとめて操作の手順窓 V8', () => {
     expect(screen.getByText(/報酬\s*¥3,280/)).toBeTruthy()
     expect(screen.getByRole('radio', { name: /認める/ })).toBeTruthy()
     expect(screen.getByRole('radio', { name: /認めない/ })).toBeTruthy()
+  })
+
+  it('報酬が未確定の成果では売上の額を報酬と呼ばず、成果の金額と承認時に決まる旨を出す', () => {
+    render(
+      <BulkOpWizard
+        open
+        targets={[
+          { id: 'e-1', displayName: '田中明', rewardAmountYen: null, conversionValueYen: 10000 },
+          { id: 'e-2', displayName: '佐藤花子', rewardAmountYen: null, conversionValueYen: 10000 },
+        ]}
+        onReselect={() => {}}
+        onClose={() => {}}
+        onChoose={() => {}}
+      />,
+    )
+    expect(screen.getByText(/成果の金額\s*¥20,000/)).toBeTruthy()
+    expect(screen.getByText(/報酬は認めた時に決まります/)).toBeTruthy()
+    expect(screen.queryByText(/報酬\s*¥20,000/)).toBeNull()
   })
 
   it('認めないを選んで進むと rejected を渡す', () => {

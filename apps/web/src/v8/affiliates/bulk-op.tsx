@@ -22,7 +22,27 @@ export type BulkOpChoice = 'approved' | 'rejected'
 export interface BulkOpTarget {
   id: string
   displayName: string
-  amountYen: number
+  /** 確定済みの報酬額（承認前の未確定成果は null または未設定）。 */
+  rewardAmountYen?: number | null
+  /** 成果の金額（注文額・成果地点の額。報酬とは区別する）。 */
+  conversionValueYen?: number | null
+}
+
+export function formatBulkMoneyNote(
+  targets: ReadonlyArray<{ rewardAmountYen?: number | null; conversionValueYen?: number | null }>,
+): string {
+  if (targets.length === 0) return ''
+  const allRewardsKnown = targets.every((target) => typeof target.rewardAmountYen === 'number')
+  if (allRewardsKnown) {
+    const totalReward = targets.reduce((sum, target) => sum + (target.rewardAmountYen ?? 0), 0)
+    return `報酬 ${formatYen(totalReward)}`
+  }
+  const valued = targets.filter((target) => typeof target.conversionValueYen === 'number')
+  if (valued.length > 0) {
+    const totalValue = valued.reduce((sum, target) => sum + (target.conversionValueYen ?? 0), 0)
+    return `成果の金額 ${formatYen(totalValue)}・報酬は認めた時に決まります`
+  }
+  return '報酬は認めた時に決まります'
 }
 
 export interface BulkOpExcludedTarget {
@@ -47,7 +67,7 @@ export default function BulkOpWizard({
   onChoose: (choice: BulkOpChoice) => void
 }) {
   const [choice, setChoice] = useState<BulkOpChoice>('approved')
-  const totalYen = targets.reduce((sum, target) => sum + target.amountYen, 0)
+  const moneyNote = formatBulkMoneyNote(targets)
   const shownNames = targets.slice(0, 2).map((target) => target.displayName).join('・')
   const restCount = targets.length - Math.min(targets.length, 2)
 
@@ -91,7 +111,7 @@ export default function BulkOpWizard({
         <ListChecks size={16} aria-hidden="true" />
         <span className={styles.bulkTargetsText}>
           {targets.length > 0
-            ? `選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（報酬 ${formatYen(totalYen)}）`
+            ? `選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（${moneyNote}）`
             : 'まとめて操作できる成果がありません'}
         </span>
         <button type="button" className={styles.linkButton} onClick={onReselect}>選び直す</button>
