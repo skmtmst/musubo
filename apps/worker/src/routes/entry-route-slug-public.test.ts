@@ -46,6 +46,23 @@ describe('公開URLの末尾と元refの互換性', () => {
     expect(new Set(bodies).size).toBe(1);
   });
 
+  it('プールの公開URLからも同じ元refと受け皿へ着く', async () => {
+    for (const ref of refs) {
+      const pool = await get(`/pool/pool-slug?ref=${ref}&form=f`);
+      expect(pool.status).toBe(302);
+      const loginUrl = new URL(pool.headers.get('Location')!);
+      const login = await get(loginUrl.pathname + loginUrl.search);
+      expect(login.status).toBe(302);
+      const landing = new URL(login.headers.get('Location')!, 'https://worker.example');
+      expect(landing.pathname).toBe('/r/original');
+      expect(landing.searchParams.get('pool')).toBe('pool-slug');
+      expect(landing.searchParams.get('form')).toBe('f');
+      const result = await get(landing.pathname + landing.search);
+      expect(result.status).toBe(200);
+      expect(await result.text()).toContain('1000000000-Pool');
+    }
+  });
+
   it('停止中はどの末尾でも410。転送先があるときは同じURLへ送る', async () => {
     fixture.raw.exec("UPDATE entry_routes SET redirect_url='https://example.org/next' WHERE id='route'");
     for (const ref of refs) {
