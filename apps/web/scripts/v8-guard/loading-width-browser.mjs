@@ -2,7 +2,7 @@
  * 読み込み中の表示（骨組み・「読み込んでいます」）が、読み込み後の本文と同じ幅・同じ左右の余白で出ているか。
  * 題（h1）より下の本文に置く読み込み中を測る（カード・右の欄・窓・表の中・題の横の「読み直しています」は除く）。page.evaluate へそのまま渡す。
  *
- * - 中身の幅＝板（[data-page-template] か板の枠）の左右から、題の左の余白と同じだけ内側。
+ * - 中身の幅＝板（[data-page-template] か板の枠）の左右から、題（題の段があればその内側の左端）の左の余白と同じだけ内側。
  * - 表の行のように板の端まで敷く形（一覧の表は左右 0 で板の端まで）は、その辺だけ板の端にぴったりなら良し。
  * - 幅が縮む＝中身の幅の半分未満で、しかも入れ物の中身の幅より 1 割以上細い（入れ物いっぱいに広がっていない）。
  */
@@ -15,7 +15,10 @@ export default function scanLoadingWidth() {
   if (!frame) return { measured: false, items: [] }
   const f = frame.getBoundingClientRect()
   const head = h1 ? h1.getBoundingClientRect() : { bottom: f.top }
-  const inset = h1 ? head.left - f.left : Number.parseFloat(getComputedStyle(shell).paddingLeft) || 0
+  // 題の前にアイコンや写真が付く段もあるので、題の段（header）があればその内側の左端で測る。
+  const row = h1?.closest('header')
+  const rowLeft = row && frame.contains(row) ? row.getBoundingClientRect().left + (Number.parseFloat(getComputedStyle(row).paddingLeft) || 0) : null
+  const inset = h1 ? Math.min(head.left, rowLeft ?? head.left) - f.left : Number.parseFloat(getComputedStyle(shell).paddingLeft) || 0
   const content = { left: f.left + inset, right: f.right - inset }
   const avail = content.right - content.left
   const nested = '[data-design-part="card"], [role="dialog"], [role="alertdialog"], aside, table, [data-side-panel], [data-template-region="folders"], [data-template-region="aside"], [data-template-region="preview"], [data-kpi-strip], [role="menu"], [role="listbox"]'

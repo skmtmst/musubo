@@ -2,9 +2,9 @@
 /**
  * 全画面を「読み込み中」で止めて、読み込み中の表示の幅と左右の端を測る（1152・1440）。
  *
- *   node apps/web/scripts/v8-guard/loading-width.mjs <本番形式の出力のURL> <結果.json> [--widths 1152,1440] [--only a,b] [--shots 写真のフォルダ]
+ *   node apps/web/scripts/v8-guard/loading-width.mjs <本番形式の出力のURL> <結果.json> [--widths 1152,1440] [--only a,b] [--shots 写真のフォルダ] [--delay 1500]
  *
- * 画面を切り替えた時と同じにするため、友だちの一覧を普通に開いてから、それ以降のデータの取得を返さずに止め、
+ * 画面を切り替えた時と同じにするため、友だちの一覧を普通に開いてから、それ以降のデータの取得を遅らせて（--delay ミリ秒・既定1500）、
  * 画面の中の移動（Next の router.push）で各画面へ移る。帯の見張り（kpi-band-gap.mjs）と同じ画面の一覧を使う。
  */
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -22,6 +22,7 @@ if (!baseUrl || !outFile) { console.error('使い方: loading-width.mjs <URL> <�
 const flag = (name) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : null }
 const widths = (flag('--widths') ?? '1152,1440').split(',').map(Number)
 const shots = flag('--shots')
+const delay = Number(flag('--delay') ?? 1500)
 
 export function pageRoutes() {
   const urls = new Set()
@@ -40,23 +41,34 @@ const results = []
 try {
   for (const width of widths) {
     let hold = false
-    const apiFetch = async (method, path) => { if (hold) await new Promise(() => {}); return mockFetch(method, path) }
+    // 返さずに止めると、画面の前の段（権限・機能の確認）で止まり画面そのものの読み込み中が出ない画面がある。
+    // 一つずつ遅らせて返し、前の段と画面の段の両方の読み込み中を何度かに分けて測る。
+    const apiFetch = async (method, path) => { if (hold) await new Promise((done) => setTimeout(done, delay)); return mockFetch(method, path) }
     let page = null
     const fresh = async () => { await page?.close().catch(() => {}); hold = false; page = await openPage(browser, { baseUrl, route: '/friends', width, height: 1000, settleMs: 2000, stable: true, apiFetch }); hold = true }
     await fresh()
     for (const route of routes) {
       try {
+        let shot = false
         const visit = async () => {
           await page.evaluate((r) => window.next.router.push(r), route)
-          await page.waitForTimeout(1300)
-          return page.evaluate(scanLoadingWidth)
+          const seen = new Map()
+          let measured = false
+          for (const wait of [700, delay * 0.6, delay, delay]) {
+            await page.waitForTimeout(wait)
+            const scan = await page.evaluate(scanLoadingWidth)
+            measured ||= scan.measured
+            for (const item of scan.items) seen.set(`${item.left}/${item.right}/${item.parent}`, item)
+            // 写真は問題が見えたその時に撮る（読み込みが済むと消えるため）。
+            if (shots && !shot && scan.items.some((i) => i.problems.length)) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${route.replace(/[^a-z0-9]+/gi, '_')}-${width}.png`) }); shot = true }
+          }
+          return { measured, items: [...seen.values()] }
         }
         // 前の画面の止めたままの移動が残ると次の移動が効かないことがある。友だちの一覧から開き直してもう一度だけ測る。
         let result = await visit().catch(async () => { await fresh(); return visit() })
         if (!result.measured) { await fresh(); result = await visit() }
         const bad = result.items.filter((i) => i.problems.length)
         results.push({ route, width, ...result })
-        if (shots && bad.length) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${route.replace(/[^a-z0-9]+/gi, '_')}-${width}.png`) }) }
       } catch (error) {
         results.push({ route, width, error: String(error).slice(0, 200) })
         await fresh()
