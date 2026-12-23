@@ -1,4 +1,4 @@
-> 文書：友だち追加URLの一覧（V8）の動き｜区分：今の説明｜最終確認：2026-12-12（日本時間）
+> 文書：友だち追加URLの一覧（V8）の動き｜区分：今の説明｜最終確認：2026-12-23（日本時間）
 
 # 友だち追加URLの一覧（V8）の動き
 
@@ -16,7 +16,8 @@
 - 数の帯の4枚目：`api.adPlatforms.list(accountId)`（有効なものの数と名前）
 - 役割：`本人情報の共通読取（useStaffRole / loadStaffIdentity）`（`useStaffRole`）。owner／admin 以外は閲覧のみ。ただし「流入」（`/inflow-links`）を任された staff は、経路の作る・編集・止める／再開ができる（口の `requireEntryRouteManagement` と同じ。監査 WEB034）。フォルダの追加・名前の変更・完全削除は owner／admin だけ
 - 受付の停止・再開（行の「…」）・まとめて操作：`api.entryRoutes.update(id, { isActive })`／`{ genre }`
-- 作る・直す・未登録 ref の登録：`edit-route-dialog.tsx`（今の `_components/edit-route-modal.tsx` の写し。口・送る形は同じ）
+- 未登録 ref の登録：`register-route-dialog.tsx`（`api.entryRoutes.create`）。登録ずみの経路を変える「編集する」は詳細（`/inflow-links/detail?id=`）へ移る。編集の窓は無い
+- URL の表示・コピー・QR は末尾（`urlSlug`。無ければ `refCode`）で作る。検索は名前・識別子・末尾を見る
 - フォルダの追加・名前の変更：`api.entryRouteGenres.create(name)`／`update(id, name)`
 - QR：`/api/qr?size=320x320&data=<URL>`（PNG）・`api.entryRoutes.qrPdf(id)`（印刷用 PDF）
 - 保存先（localStorage）は使わない
@@ -32,7 +33,7 @@
 - タブを出さない。ほかのページへは見出しの「広告とのつなぎ」「サイトスクリプト」から「広告とのつなぎ」を開き、数の帯「広告とつないだ」の文字リンク「広告連携を開く」から広告連携へ行く
 - 数の帯「動きが未設定」の「未設定を見る」から、その経路だけに絞れる。集計を取得できていない時と0件の時は絞る操作を出さない（L4・差し戻しJ）
 - 「まとめて操作」は表の下の一括バー（止める・再開する・フォルダへ移す）から開く。窓は押した操作を選んだ状態で開く
-- 行の右は「コピー」「…」「編集」（未登録 ref は「登録する」、クリック計測だけの行は「—」）。QR は「…」の「QRコードを見る」から
+- 行の右は「コピー」「…」（「編集する」は「…」の中。未登録 ref は「登録する」、クリック計測だけの行は「—」）。QR は「…」の「QRコードを見る」から
 - 最新追加は「9/30 14:12」の形（今の一覧は日付だけ）
 - 閲覧のみの人には、作る・フォルダを追加・チェック・編集・登録する・「…」の変える操作を置かずに隠す（2026-10-06 オーナー決定）。「…」は QRコードを見る・URLをコピーだけ残す。作るボタンの場所だけ空けてフォルダの列の並びを保つ
 - フォルダの名前の変更は、選んだフォルダの行の「…」から
@@ -40,25 +41,51 @@
 
 # 友だち追加URLの詳細（V8・detail.tsx・板 Q5le3）
 
-入口：`app/inflow-links/detail/page.tsx`（`src/v8/inflow-links/detail.tsx` に固定）。
+入口：`app/inflow-links/detail/page.tsx`（`src/v8/inflow-links/detail.tsx` に固定）。`/inflow-links/edit?id=` はここへ移すだけ。
+見るのも変えるのもこの1枚。上から 題と札と「…」→ 数の帯 → 左に設定・右に配る物 → 来た友だち・月別の内訳・注文。
 
 ## 受け付ける URL
 - `/inflow-links/detail?id=<経路ID>`。`id` が無ければ `?ref=<refCode>` を一覧から引いて決める。どちらも無ければ「見る流入経路が指定されていません」。404 は「見つかりません」、それ以外の失敗は「読み込めませんでした」＋もう一度。
+- 下のカード：`records`（`friends`・`months`・`orders`）、`friendSearch`・`friendChip`・`friendPeriod`・`friendPage`・`friendPageSize`。前の画面の `friendChip=month` は期間「今月」として読む。
 
-## 呼ぶ口（今と同じ）
-- `api.entryRoutes.list()`・`api.pools.list`（multi_store_hierarchy が有効のときだけ）・`本人情報の共通読取（useStaffRole / loadStaffIdentity）`（完全削除は owner／admin だけ）
-- 経路のアカウントで `api.tags.list`・`api.scenarios.list`・`api.templates.list`（別アカウントの同名タグを混ぜない）
-- `api.entryRoutes.get(id)`・`api.entryRoutes.funnel(id)`・`GET /api/analytics/ref/:refCode`（来た友だち）
-- 注文の明細：`ref-orders.tsx`（[現役の入口・本体](README.md) の写し）→ `GET /api/analytics/ref/:refCode/orders`
-- 止める：`api.entryRoutes.update(id, { isActive: false })`／別リンクへ送る：`{ redirectUrl }`（転送先は必ず選ばせる）／削除：`DELETE /api/entry-routes/:id`（名前の入力が一致したときだけ）／再開：`{ isActive: true }`
-- 編集：`edit-route-dialog.tsx`、QR：`qr-dialog.tsx`（一覧と同じ窓）
+## 呼ぶ口（`use-route-detail.ts`）
+- 経路：`api.entryRoutes.get(id)`。補助：`list()`（別リンクの候補）・`api.entryRouteGenres.list()`（フォルダ）
+- 数：`api.entryRoutes.funnel(id)`。友だち：`GET /api/analytics/ref/:refCode`。注文の合計：`api.entryRoutes.orderSummary(refCode)`、明細は `ref-orders.tsx`
+- 選ぶ欄の候補は経路のアカウントの物だけ（`api.tags.list`・`api.scenarios.list`・`api.templates.list`）。`api.pools.list` は multi_store_hierarchy が有効のときだけ
+- それぞれ別に読み、失敗した所だけ「—」と読み直しを出す。0 とは出さない。別の経路へ移ったあとに届いた答えは捨てる
 
-## 今と違うところ（見せ方だけ）
-- 受付を止める・別リンクへ送る・削除するは「その後」の段の右上の「…」（今は段の題の右）。帯の「止める」も同じ窓を開く
-- 月別内訳は「その後」の段の中に畳んで置く（絵に無い）
-- 友だちが1ページに収まるときも「〇人中 1〜〇人」の行を出す（送りの部品は2ページ以上のときだけ）
-- 閲覧のみ（owner・admin 以外で「流入」を任されていない人）には、リンクを編集・止める・することを変える・「…」を出さず、閲覧のみの帯を出す。任された staff の「…」には削除を出さない
-- QR コードを保存は今と同じく PNG（320×320）を直に落とす。QR コードを表示の小窓からは印刷用 PDF も選べる
+## 設定（`detail-form.tsx`）
+- 基本（名前・フォルダ・URLの末尾・LINEアカウント・追加先グループ）／友だちになったら（タグ・メッセージ・シナリオ・お店のシナリオも動かすか）／クーポン。LINEアカウントは変えられない。追加先はグループがあるときだけ出す
+- 保存は1回で全部（`api.entryRoutes.update`）。`urlSlug` は変えた時だけ送り、開いた版を `expectedUpdatedAt` で添える
+- 末尾は半角の英数字・`-`・`_`。書いている間に `slugAvailability` で確かめ、使用中なら欄に「この末尾はほかで使われています」。確かめられなくても保存は止めず、最後は保存の `slug_taken` で判定する
+- 失敗したら入力を残し、理由を欄か保存の上に出す。ほかの人が先に保存していたら（`VERSION_CONFLICT`）比べる・読み込むの帯を出し、読み込むまで保存できない
+- 「…」で受付だけを変えた時は、書きかけを残したまま新しい版を使う。その応答に設定の違いが混ざっていたら古い版のままにして、保存で競合にする
+- 何も届かない設定は「それでも保存する」を押すまで保存しない
+- 書きかけのまま離れる時（［キャンセル］・メニュー・友だちの行）は未保存の確認を出す
+
+## 配る物（`detail-share.tsx`・`qr-dialog.tsx`）
+- URL・QR は保存ずみの末尾で作る。書きかけの末尾は使わない。前の末尾と `refCode` の URL もサーバーが受け続ける
+- 停止中は QR を出さず、［QRを保存］［ポスターを作る］は押せない。理由はボタンの下に1行で出す。URL のコピーは残す
+
+## 友だち募集のポスター（`poster-dialog.tsx`・`poster-design.ts`・`poster-draw.ts`・`poster-pdf.ts`）
+- 開く所は詳細の「お客さまに配る」と、一覧の QR の窓。QR の窓から開いた時は、閉じると QR の窓へ戻る
+- 選ぶ物はデザイン4つ・キャッチコピー（見本4つ、または自分で24文字まで。空なら載せない）・紙（A4・A5・はがき）・言葉（日・英・中（繁体字）・韓）。クーポン付きの URL の時だけ、クーポンの見本を足す
+- 言葉を変えると、見本を選んでいた時は同じ順番の見本へ移る。自分で書いた文は変えない
+- QR は保存ずみの末尾の URL で作り、白地・4ますの余白・1ますを整数の画素で描く。デザインで色を変えない
+- 載せる店の名前は経路の LINE アカウント名。分からない時は載せない。長い名前と文は紙に収まるまで小さくする。LINE のロゴとキャラクターは使わない
+- 見本・画像・PDF は同じ描き方で、ブラウザの中だけで作る。画像は 300dpi の PNG、PDF は紙の実寸の1ページ。サーバーには何も残さないので、閉じる時の確認は出さず、閲覧のみの人も使える
+- QR を作れない時は保存を止めて「もう一度」を出す。保存に失敗した時は選んだ内容を残して知らせる
+
+## 受付の操作（「…」・`detail-route-dialog.tsx`）
+- 止める：`{ isActive: false }`／別リンクへ送る：`{ redirectUrl }`（転送先は必ず選ばせる。末尾が変わっても切れないよう `refCode` の URL を送る）／削除：`DELETE /api/entry-routes/:id`（名前の入力が一致したときだけ）／再開：`{ isActive: true }`
+- 止めた・送った後は詳細に残り、札で結果が分かる。削除の後だけ一覧へ移る
+- 完全削除は owner／admin だけ。「流入」を任された staff の「…」には出さない
+
+## 数と一覧
+- 帯：クリック・友だち追加（追加率・今月）・いま残っている（ブロック）・成果（フォーム）・購入（金額・返金）。クーポン付きは 読み取り・友だち追加・受け取った・使った
+- 月の区切りは日本時間
+- 誰も来ていない（友だち0・追加0・注文0 がどれも読めた）時だけ「まだ友だちはいません」のカードにする。1つでも読めなければタブを残す
+- 閲覧のみの人には中身を見せ、欄・保存・「…」は灰色と理由。コピーと QR の保存は使える
 
 # サイトスクリプト（V8・site-script.tsx・板 XjOte）
 

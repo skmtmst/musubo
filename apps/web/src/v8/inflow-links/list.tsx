@@ -54,7 +54,7 @@ import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import { describeApiFailure, japaneseDetailOf, loadFailureCopy, permissionDeniedMessage } from '@/components/shared/api-error-message';
 import { notifyToast } from '@/components/shared/toast';
-import EditRouteDialog from './edit-route-dialog'
+import RegisterRouteDialog from './register-route-dialog'
 import GenreDialog from './genre-dialog'
 import BulkDialog, { type BulkRouteAction } from './bulk-dialog';
 import StatusBadge from '@/components/shared/status-badge'
@@ -98,17 +98,15 @@ const INFLOW_LINKS_EDIT_KEY = '/inflow-links'
 
 export default function InflowListV8({
   onRouteCountChange,
-  editId,
 }: {
   /** 入口（page.tsx）へ「この一覧に見えている経路の数」を渡す。読み込み前・失敗は null。 */
-  editId?: string | null
   onRouteCountChange?: (count: number | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('友だち追加URL')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
   // PERF-03: 編集窓の候補が属する機能のオン・オフ。切られている系統は取らない。
   const visibility = useFeatureVisibility(selectedAccountId)
   const role = useStaffRole()
@@ -144,11 +142,8 @@ export default function InflowListV8({
   const [filter, setFilter] = useListUrlValue<RouteFilter>('filter', 'all')
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
-  // null＝閉じている／'new'＝作る／EntryRoute＝直す／{register}＝未登録 ref を登録する
-  const [editing, setEditing] = useState<EntryRoute | 'new' | { register: string } | null>(null)
-  useEffect(() => {
-    if (editId) setEditing(routes.find((route) => route.id === editId) ?? null)
-  }, [editId, routes])
+  // 登録する窓で扱う、まだ登録していない流入の識別子。null＝閉じている。
+  const [registering, setRegistering] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [copyFailedId, setCopyFailedId] = useState<string | null>(null)
   const [selectedGenre, setSelectedGenre] = useListUrlValue('selectedGenre', '')
@@ -246,7 +241,7 @@ export default function InflowListV8({
     setSummaryAvailable(false)
     setPoolMembers({})
     setPoolMemberNames({})
-    setEditing(null)
+    setRegistering(null)
     setQrRoute(null)
     setSelectedRouteIds(new Set())
     setBulkAction(null)
@@ -439,7 +434,8 @@ export default function InflowListV8({
   const searchedRows = normalizedSearch
     ? genreRows.filter((row) =>
         row.name.toLocaleLowerCase('ja').includes(normalizedSearch)
-        || row.refCode.toLocaleLowerCase('ja').includes(normalizedSearch))
+        || row.refCode.toLocaleLowerCase('ja').includes(normalizedSearch)
+        || row.urlSlug.toLocaleLowerCase('ja').includes(normalizedSearch))
     : genreRows
   const sortedRows = sortRows(searchedRows.filter((row) => matchesFilter(row, filter, summaryAvailable)), sort)
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / pageSize))
@@ -474,19 +470,24 @@ export default function InflowListV8({
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
 
   /* ===== 行の「…」 ===== */
-  const qrFor = (row: RouteRow): QrRoute => ({
-    refCode: row.refCode,
-    couponEnabled: routes.find((route) => route.id === row.entryRouteId)?.couponEnabled,
-    name: row.name,
-    genre: row.genre,
-    isActive: row.isActive,
-    id: row.entryRouteId ?? undefined,
-  })
+  const qrFor = (row: RouteRow): QrRoute => {
+    const entry = routes.find((route) => route.id === row.entryRouteId)
+    return {
+      refCode: row.refCode,
+      urlSlug: row.urlSlug,
+      couponEnabled: entry?.couponEnabled,
+      name: row.name,
+      genre: row.genre,
+      isActive: row.isActive,
+      id: row.entryRouteId ?? undefined,
+      shopName: accounts?.find((account) => account.id === (entry?.lineAccountId ?? selectedAccountId))?.name,
+    }
+  }
   const rowMenuItems = (row: RouteRow): ActionMenuItem[] => {
     const items: ActionMenuItem[] = []
     {
       items.push({ id: 'qr', label: 'QRコードを見る', onSelect: () => { setOpenMenuRefCode(null); setQrRoute(qrFor(row)) } })
-      items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.refCode)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
+      items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.urlSlug)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
     }
     // 閲覧のみ権限には押せない項目を置かず、参照系（QR・コピー）だけ残す。
     if (row.entryRouteId && !readonly) {
@@ -494,8 +495,8 @@ export default function InflowListV8({
       if (target) {
         items.push({
           id: 'edit',
-          label: 'リンクを編集',
-          onSelect: () => { setOpenMenuRefCode(null); router.push(`/inflow-links/edit?id=${encodeURIComponent(target.id)}`) },
+          label: '編集する',
+          onSelect: () => { setOpenMenuRefCode(null); router.push(`/inflow-links/detail?id=${encodeURIComponent(target.id)}`) },
         })
       }
       if (target && canManageRole(role)) items.push({
@@ -751,7 +752,7 @@ export default function InflowListV8({
                           <Button
                             size="compact"
                             data-row-quick-action=""
-                            onClick={() => setEditing({ register: r.refCode })}
+                            onClick={() => setRegistering(r.refCode)}
                             title="未登録 ref を登録します。流入実績はそのまま引き継がれます。"
                           >
                             登録する
@@ -784,37 +785,31 @@ export default function InflowListV8({
     </ListPagePagination>
   ) : null
 
-  const routeEditor = editing ? (auxiliaryError?<ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
-            route={editing === 'new' || (typeof editing === 'object' && 'register' in editing) ? null : editing}
-            initialRefCode={typeof editing === 'object' && editing !== null && 'register' in editing ? editing.register : undefined}
-            initialGenre={editing === 'new' && selectedGenre !== UNCATEGORIZED ? selectedGenre : undefined}
-            pools={pools}
-            scenarios={scenarios}
-            templates={templates}
-            tags={tags}
-            existingGenres={genreNames}
-            poolMemberNames={poolMemberNames}
-            accountId={selectedAccountId}
-            onClose={() => editId ? router.push('/inflow-links') : setEditing(null)}
-            onSaved={(savedRoute, created) => {
-              if (editId !== undefined) { router.push(`/inflow-links?highlight=${savedRoute.id}`); return }
-              setEditing(null)
-              void load()
-              if (created) setQrRoute({ refCode: savedRoute.refCode, name: savedRoute.name, genre: savedRoute.genre, isActive: savedRoute.isActive, id: savedRoute.id })
-            }}
-          />) : null
-  if (editId !== undefined) {
-    if (loading) return <ListState kind="loading" />
-    if (readonly || !routeEditor) return <ListState kind="error" title="この経路を編集できません" description="権限と経路を確認してください。" />
-    return routeEditor
-  }
+  const registerDialog = registering === null ? null : auxiliaryError
+    ? <ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry((value) => value + 1)} />
+    : <RegisterRouteDialog surface="dialog"
+        initialRefCode={registering}
+        pools={pools}
+        scenarios={scenarios}
+        templates={templates}
+        tags={tags}
+        existingGenres={genreNames}
+        poolMemberNames={poolMemberNames}
+        accountId={selectedAccountId}
+        onClose={() => setRegistering(null)}
+        onSaved={(savedRoute) => {
+          setRegistering(null)
+          void load()
+          setQrRoute(savedRoute)
+        }}
+      />
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
       skeleton
       help={readonly
             ? '行の「…」から QRコードを表示・URLをコピーできます。'
-            : '行の「…」から QRコードを表示・URLをコピー・リンクを編集・止める。左のチェックで、まとめて操作できます。'}
+            : '行の「…」から QRコードを表示・URLをコピー・編集する・止める。左のチェックで、まとめて操作できます。'}
       boardId="xbHxg"
       headingSize="regular"
       title="友だち追加URL"
@@ -937,7 +932,7 @@ export default function InflowListV8({
             <TextField required value={deleteName} onChange={event => setDeleteName(event.target.value)} autoComplete="off" />
           </Field>
         </ConfirmDialog>
-        {routeEditor}
+        {registerDialog}
         {editingGenre ? (
           <GenreDialog
             genre={editingGenre === 'new' ? null : editingGenre}

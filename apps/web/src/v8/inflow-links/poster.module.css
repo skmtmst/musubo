@@ -1,0 +1,11 @@
+/* ポスターを作る窓。選ぶ部品の形は共通部品が持ち、ここは並べ方と見本の置き方だけを決める。 */
+.layout { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) var(--tpl-poster-side-w); gap: var(--space-24); }
+.choices { display: flex; min-width: 0; flex-direction: column; gap: var(--polish-space-field); }
+.designs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--polish-space-row); }
+.thumbnail { display: flex; min-width: 0; grid-column: 1 / -1; aspect-ratio: 210 / 297; align-items: center; justify-content: center; }
+.thumbnail canvas { width: auto; max-width: 100%; height: auto; max-height: 100%; border-radius: var(--space-4); box-shadow: 0 0 0 1px var(--color-hairline); }
+.copy { display: flex; min-width: 0; flex-direction: column; gap: var(--polish-space-row); }
+.samples { display: flex; flex-wrap: wrap; gap: var(--polish-space-row); }
+.selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--polish-space-field); }
+.preview { display: flex; min-width: 0; height: 100%; max-height: var(--tpl-poster-h); align-items: center; justify-content: center; padding: var(--space-24); border-radius: var(--radius-control); background: var(--color-canvas-sunken); }
+.preview canvas { width: auto; max-width: 100%; height: auto; max-height: 100%; border-radius: var(--space-4); box-shadow: 0 0 0 1px var(--color-hairline); }

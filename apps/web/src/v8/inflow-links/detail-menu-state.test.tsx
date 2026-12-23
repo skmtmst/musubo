@@ -18,7 +18,7 @@ vi.mock('@/lib/api', async load => {
 import Detail from './detail'
 
 const route = () => ({
-  id: 'menu-route', refCode: 'menu-fixture', genre: null, name: '確認用リンク', tagId: null, scenarioId: null,
+  id: 'menu-route', refCode: 'menu-fixture', urlSlug: 'menu-slug', genre: null, name: '確認用リンク', tagId: null, scenarioId: null,
   redirectUrl: null, poolId: null, introTemplateId: null, runAccountFriendAddScenarios: false, isActive: fixture.active,
   stoppedAt: fixture.active ? null : '2026-11-01T00:00:00.000Z', stoppedReason: null, lineAccountId: 'account-a',
   createdAt: '2026-10-31T03:00:00.000Z', updatedAt: '2026-10-31T03:00:00.000Z',
@@ -57,96 +57,73 @@ afterEach(() => {
 })
 
 async function openMenu(active: boolean, role: string) {
-  const card = screen.getByRole('region', { name: 'その後（この経路から来た人）', exact: true })
-  const management = role === 'owner' || role === 'admin'
-  const labels = [...(active ? ['受付を止める'] : []), '別リンクへ送る', ...(management ? ['削除する'] : [])]
-  const opener = await within(card).findByRole('button', { name: `この経路の操作（${labels.join('・')}）`, exact: true })
-  expect(within(card).getByText(`「その後」の「…」から：${labels.join('・')}`, { exact: true })).toBeTruthy()
-  if (!active) expect(card.textContent).not.toContain('受付を止める')
-  if (!management) expect(card.textContent).not.toContain('削除する')
+  const opener = await screen.findByRole('button', { name: 'この経路の操作', exact: true })
+  await waitFor(() => expect(opener.getAttribute('aria-disabled')).not.toBe('true'))
   fireEvent.click(opener)
   const menu = await screen.findByRole('menu', { name: 'この経路の操作', exact: true })
-  const expectedOrder = ['別リンクへ送る', ...(active ? ['受付を止める'] : []), ...(management ? ['削除する'] : [])]
-  expect(within(menu).getAllByRole('menuitem').map(item => item.getAttribute('title'))).toEqual(expectedOrder)
-  expect(within(menu).queryByRole('menuitem', { name: '受付を再開する', exact: true })).toBeNull()
-  return { card, menu }
+  const labels = within(menu).getAllByRole('menuitem').map(item => item.getAttribute('title')).sort()
+  expect(labels).toEqual([active ? '受付を止める' : '受付を再開する', '別リンクへ送る', ...(role === 'owner' || role === 'admin' ? ['削除する'] : [])].sort())
+  return menu
 }
+const closeMenu = async () => {
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+}
+const resume = async (menu: HTMLElement) => act(async () => { fireEvent.click(within(menu).getByRole('menuitem', { name: '受付を再開する', exact: true })) })
 
 const cases = ['owner', 'admin', 'staff', 'viewer'].flatMap(role => [true, false].map(active => ({ role, active })))
-describe('経路の状態と操作の案内', () => {
-  it.each(cases)('$role active=$active の実親で項目と案内・読み上げ名が一致する', async ({ role, active }) => {
+describe('経路の状態と「…」の項目', () => {
+  it.each(cases)('$role active=$active で札と項目が一致する', async ({ role, active }) => {
     fixture.role = role
     fixture.active = active
     render(<Detail />)
-    await screen.findByText('この経路から来た友だちは、まだいません')
+    await screen.findByText(active ? '受付中' : '停止中', { exact: true })
     if (role === 'viewer') {
       await screen.findByText('閲覧のみで見ています。変えたい時はオーナーか管理者に頼んでください。', { exact: true })
-      const card = screen.getByRole('region', { name: 'その後（この経路から来た人）', exact: true })
-      expect(within(card).queryByRole('button', { name: /^この経路の操作/ })).toBeNull()
-      expect(within(card).getByText('クリックから友だち追加・フォーム・購入までの人数です', { exact: true })).toBeTruthy()
-      expect(screen.queryByRole('button', { name: '受付を再開する', exact: true })).toBeNull()
-      expect(screen.queryByRole('button', { name: '止める', exact: true })).toBeNull()
+      const opener = screen.getByRole('button', { name: 'この経路の操作', exact: true })
+      expect(opener.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(opener)
+      expect(screen.queryByRole('menu')).toBeNull()
     } else {
-      expect(!!screen.queryByRole('button', { name: '受付を再開する', exact: true })).toBe(!active)
-      const { menu } = await openMenu(active, role)
-      expect(within(menu).queryByRole('menuitem', { name: '受付を止める', exact: true }) !== null).toBe(active)
-      fireEvent.keyDown(document, { key: 'Escape' })
-      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      await openMenu(active, role)
+      await closeMenu()
     }
     expect(fixture.update).not.toHaveBeenCalled()
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('既存の帯から再開が成功すると停止項目と案内が戻る', async () => {
+  it('再開が成功すると札と項目が受付中へ戻る', async () => {
     fixture.active = false
     render(<Detail />)
-    await screen.findByRole('button', { name: '受付を再開する', exact: true })
-    const { menu } = await openMenu(false, 'owner')
-    expect(within(menu).queryByRole('menuitem', { name: '受付を止める', exact: true })).toBeNull()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '受付を再開する', exact: true })) })
-    await screen.findByRole('button', { name: '止める', exact: true })
+    await resume(await openMenu(false, 'owner'))
+    await screen.findByText('受付中', { exact: true })
     await openMenu(true, 'owner')
     expect(fixture.update).toHaveBeenCalledExactlyOnceWith('menu-route', { isActive: true })
-    expect(screen.queryByRole('button', { name: '受付を再開する', exact: true })).toBeNull()
   })
 
-  it('既存の再開が失敗すると停止中の項目と案内を保つ', async () => {
+  it('再開が失敗すると停止中のまま、もう一度試せる', async () => {
     fixture.active = false
     fixture.update.mockRejectedValue(new Error('再開の確認用失敗'))
     render(<Detail />)
-    await screen.findByRole('button', { name: '受付を再開する', exact: true })
-    const { menu } = await openMenu(false, 'owner')
-    expect(within(menu).queryByRole('menuitem', { name: '受付を止める', exact: true })).toBeNull()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '受付を再開する', exact: true })); await Promise.resolve() })
-    await act(async () => { await fixture.update.mock.results[0].value.catch(() => {}) })
+    await resume(await openMenu(false, 'owner'))
+    expect(screen.getByText('停止中', { exact: true })).toBeTruthy()
     await openMenu(false, 'owner')
     expect(fixture.update).toHaveBeenCalledExactlyOnceWith('menu-route', { isActive: true })
-    expect(screen.queryByRole('button', { name: '止める', exact: true })).toBeNull()
-    expect(screen.getByRole('button', { name: '受付を再開する', exact: true })).toBeTruthy()
   })
 })
 
-it.each(['owner', 'viewer'])('詳細の見出しは %s の編集権限を保ち、コピーを副操作、QRをその他へ置く', async role => {
+it.each(['owner', 'viewer'])('%s は保存ずみの末尾のURLをコピーでき、頭には「…」だけを置く', async role => {
   fixture.role = role
   const writeText = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
   const { container } = render(<Detail />)
-  const copy = await screen.findByRole('button', { name: 'URL をコピー', exact: true })
-  expect(copy.getAttribute('data-variant')).toBe('text')
-  await waitFor(() => {
-    const edit = screen.queryByRole('button', { name: 'リンクを編集', exact: true })
-    if (role === 'owner') expect(edit?.getAttribute('data-variant')).toBe('primary')
-    else expect(edit).toBeNull()
-  })
-  expect([...container.querySelectorAll('[data-page-heading-actions] button')].map(button => button.getAttribute('aria-label') || button.textContent)).toEqual(role === 'owner' ? ['URL をコピー', 'リンクを編集', 'その他の操作'] : ['URL をコピー', 'その他の操作'])
-  expect(screen.queryByRole('button', { name: 'QR コードを表示', exact: true })).toBeNull()
+  const copy = await screen.findByRole('button', { name: 'URLをコピー', exact: true })
+  expect([...container.querySelectorAll('[data-page-heading-actions] button')].map(button => button.getAttribute('aria-label'))).toEqual(['この経路の操作'])
+  // 書きかけの末尾は、配る物へ混ぜない。
+  if (role === 'owner') fireEvent.change(document.getElementById('route-slug')!, { target: { value: 'not-saved' } })
   fireEvent.click(copy)
-  await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/r/menu-fixture')))
-  fireEvent.click(screen.getByRole('button', { name: 'その他の操作', exact: true }))
-  expect(await screen.findByRole('menuitem', { name: 'QR コードを表示', exact: true })).toBeTruthy()
-  expect(screen.queryByRole('menuitem', { name: 'リンクを編集', exact: true })).toBeNull()
+  await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/r\/menu-slug$/)))
+  fireEvent.click(screen.getByRole('button', { name: 'QRを保存', exact: true }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog.querySelector('textarea')?.value).toMatch(/\/r\/menu-slug$/)
 })

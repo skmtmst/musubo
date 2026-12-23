@@ -20,8 +20,9 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/inflow-links',
   useSearchParams: () => new URLSearchParams(''),
 }))
@@ -289,6 +290,24 @@ describe('V8 友だち追加URLの一覧', () => {
     expect(dialog?.textContent).toContain('PDFで印刷')
   })
 
+  it('末尾を変えた経路は新しい末尾のURLを写し、「編集する」は詳細へ移る', async () => {
+    const base = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => new URL(String(input)).pathname === '/api/entry-routes'
+      ? json({ success: true, data: ROUTES.map(row => row.refCode === 'summer-ig' ? { ...row, urlSlug: 'summer-new' } : row) }) : base(input, init))
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await render()
+    const openItem = async (label: string) => {
+      await act(async () => { buttonByLabel('「夏のInstagram投稿」の操作')!.click() })
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes(label))!
+    }
+    await act(async () => { (await openItem('コピー')).click() })
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/r\/summer-new$/))
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await act(async () => { (await openItem('編集する')).click() })
+    expect(push.mock.lastCall?.[0]).toBe('/inflow-links/detail?id=er-1')
+  })
+
   it('停止の札と再開操作を保ち、正本QR窓でQR保存を止める', async () => {
     await render()
     const row = rowOf('flyer-26s')
@@ -310,7 +329,7 @@ describe('V8 友だち追加URLの一覧', () => {
     expect(rowOf('mail-sign')?.textContent).toContain('登録する')
     expect(buttonByLabel('夏のInstagram投稿のリンクを編集')).toBeFalsy()
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="「夏のInstagram投稿」の操作"]')!.click() })
-    expect(document.querySelector('[role="menu"]')?.textContent).toContain('リンクを編集')
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('編集する')
   })
 
   it('数の帯の「動きが未設定」は、タグもシナリオも無い登録済みの数（停止中も含む）', async () => {
@@ -411,7 +430,7 @@ describe('V8 友だち追加URLの一覧', () => {
     expect([...host.querySelectorAll('a, button')].some((el) => el.textContent?.includes('URLを作る'))).toBe(true)
     expect(buttonByLabel('夏のInstagram投稿のリンクを編集')).toBeFalsy()
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="「夏のInstagram投稿」の操作"]')!.click() })
-    expect(document.querySelector('[role="menu"]')?.textContent).toContain('リンクを編集')
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('編集する')
     expect([...host.querySelectorAll('button')].some((el) => (el.getAttribute('aria-label') ?? el.textContent ?? '').includes('フォルダを追加'))).toBe(false)
     expect(requests.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET')).toHaveLength(0)
   })

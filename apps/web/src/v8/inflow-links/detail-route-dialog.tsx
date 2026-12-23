@@ -1,0 +1,148 @@
+'use client'
+
+import { useState } from 'react'
+import type { EntryRoute } from '@line-crm/shared'
+import { ApiError, api, fetchApi } from '@/lib/api'
+import { formatNumber } from '@/lib/format'
+import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
+import Dialog from '@/components/shared/dialog'
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { Field } from '@/components/shared/form-controls'
+import Notice from '@/components/shared/notice'
+import OperationTargetSummary from '@/components/shared/operation-target-summary'
+import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { TextField } from '@/components/shared/text-field'
+import { referralUrl } from './qr-dialog'
+import styles from './detail.module.css'
+
+export type RouteEndChoice = 'stop' | 'redirect' | 'delete'
+
+const CHOICES: ReadonlyArray<{ value: RouteEndChoice; title: string; note: string; confirm: string }> = [
+  { value: 'stop', title: '新しい人を受けるのをやめる（おすすめ）', note: 'URLは残し、「受付を終了しました」と表示します。', confirm: '受けるのをやめる' },
+  { value: 'redirect', title: '別の友だち追加URLへ送るようにする', note: '印刷ずみのQRコードを別の経路へつなぎます。', confirm: '別のリンクへ送る' },
+  { value: 'delete', title: 'このまま削除する', note: '利用履歴がない経路だけ完全に削除できます。元には戻せません。', confirm: 'この経路を削除する' },
+]
+
+/** 選んだ操作ごとの、窓の題と起きること。止めるだけの人に「削除しますか」と聞かない。 */
+const CONSEQUENCES: Record<RouteEndChoice, { question: string; description: string; lead: string; url: string }> = {
+  stop: { question: 'の受付を止めますか？', description: 'あとで「…」から受付を再開できます。', lead: '止めると、次のことが起きます',
+    url: '貼り付けたURL・QRコード：開いた人に「受付を終了しました」と出ます' },
+  redirect: { question: 'を別のリンクへ送りますか？', description: 'このURLを開いた人を、選んだ友だち追加URLへ送ります。', lead: '送ると、次のことが起きます',
+    url: '貼り付けたURL・QRコード：そのまま使えて、選んだ友だち追加URLが開きます' },
+  delete: { question: 'を削除しますか？', description: '削除すると同じURLは開けなくなります。', lead: '削除すると、次のことが起きます',
+    url: '貼り付けたURL・QRコード：このURLを置いた投稿や広告から開けなくなります（差し替えが必要）' },
+}
+
+/** 受付を止める・別リンクへ送る・削除するを確かめる窓。 */
+export default function RouteEndDialog({ route, routes, accountName, initialChoice, friendAddCount, canDelete, onUpdated, onDeleted, onClose }: {
+  route: EntryRoute
+  routes: EntryRoute[]
+  accountName: string
+  initialChoice: RouteEndChoice
+  friendAddCount: number | null
+  canDelete: boolean
+  onUpdated: (route: EntryRoute, choice: 'stop' | 'redirect') => void
+  onDeleted: () => void
+  onClose: () => void
+}) {
+  const saveErrors = useSaveFormErrors()
+  const [choice, setChoice] = useState(initialChoice)
+  // 誤って送り先を決めないよう、先頭の候補を自動で選ばない。
+  const [targetId, setTargetId] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const apply = async () => {
+    if (busy || (choice === 'delete' && confirmation !== route.name)) return
+    if (choice === 'delete' && !canDelete) {
+      setChoice('stop')
+      setError('完全削除には管理者権限が必要です。受付停止を選んでください。')
+      return
+    }
+    const target = routes.find((candidate) => candidate.id === targetId && candidate.id !== route.id)
+    if (choice === 'redirect' && !target) { setError('転送先のリンクを選んでください'); return }
+    setBusy(true)
+    setError('')
+    try {
+      if (choice === 'delete') {
+        const result = await fetchApi<{ success: boolean; error?: string }>(`/api/entry-routes/${encodeURIComponent(route.id)}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ confirmationName: confirmation }),
+        })
+        if (!result.success) throw new Error(result.error)
+        onDeleted()
+        return
+      }
+      // 送り先は、末尾を変えても使え続ける元の識別子で持つ。
+      const change = choice === 'redirect' ? { redirectUrl: referralUrl(target!.refCode) } : { isActive: false }
+      const result = await api.entryRoutes.update(route.id, change)
+      if (!result.success) throw new Error(result.error)
+      onUpdated(result.data ?? { ...route, ...change }, choice)
+    } catch (cause) {
+      if (saveErrors.capture(cause)) return
+      setError(cause instanceof ApiError && (cause.code === 'ENTRY_ROUTE_IN_USE' || cause.code === 'ENTRY_ROUTE_NAME_CONFIRMATION_MISMATCH')
+        ? japaneseDetailOf(cause) || describeApiFailure(cause, '削除')
+        : '選んだ処理を完了できませんでした。状態を読み直してから、もう一度お試しください。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const consequence = CONSEQUENCES[choice]
+
+  return (
+    <SaveErrorScope errors={saveErrors}>
+      <Dialog
+        open
+        title={`「${route.name}」${consequence.question}`}
+        description={`このURLは ${route.createdAt.slice(5, 10).replace('-', '/')} に作られました。${consequence.description}`}
+        tone="destructive"
+        designNode="UIaM7"
+        designWidth={840}
+        busy={busy}
+        confirmDisabled={choice === 'delete' && confirmation !== route.name}
+        error={error || undefined}
+        confirmLabel={CHOICES.find((item) => item.value === choice)!.confirm}
+        onConfirm={apply}
+        onCancel={() => { if (!busy) onClose() }}
+      >
+        <div className={styles.endBody}>
+          <OperationTargetSummary accounts={[{ id: route.lineAccountId ?? '', name: accountName, label: '受付先アカウント' }]} />
+          {route.poolId || !route.lineAccountId ? <p className="text-body">受付先の全アカウントは確認できません。</p> : null}
+          <Notice tone="warn" role="alert" message={consequence.lead}>
+            <ul className={styles.endEffects}>
+              <li>{consequence.url}</li>
+              <li>{`この経路から来た記録：${friendAddCount == null ? '' : `${formatNumber(friendAddCount)} 人の`}流入元と成果は過去の記録として残ります`}</li>
+              <li>追加時の動き：新しい友だちへのタグ付けとシナリオ開始が止まります</li>
+            </ul>
+          </Notice>
+          <Notice tone="success">この経路から来た友だちと、付いたタグ・進んでいるシナリオは消えません。</Notice>
+          <SaveErrorField names={['inflow-delete-choice', 'value', 'deleteChoice']}><RadioCardGroup legend="どうしますか？" legendVisible className={styles.endChoices}>
+            {CHOICES.filter((item) => item.value !== 'delete' || canDelete).map((item) => (
+              <RadioCard key={item.value} name="inflow-delete-choice" value={item.value} checked={choice === item.value} disabled={busy}
+                onChange={() => { setChoice(item.value); setError('') }} title={item.title} note={item.note} />
+            ))}
+          </RadioCardGroup></SaveErrorField>
+          {choice === 'redirect' ? (
+            <Field label="転送先のリンク" note="先頭を自動で選ぶことはしません。必ず選んでください。">
+              <SaveErrorField names={['redirectTargetId', 'redirect_target_id']}><EntitySelect aria-label="転送先のリンク" id="inflow-redirect-target" size="full"
+                value={targetId} disabled={busy} onChange={setTargetId}
+                options={[
+                  { value: '', label: '選んでください' },
+                  ...routes.filter((candidate) => candidate.id !== route.id).map((candidate) => ({ ...entityOptionMetadata(candidate), value: candidate.id, label: `${candidate.name}（${candidate.urlSlug ?? candidate.refCode}）` })),
+                ]} /></SaveErrorField>
+            </Field>
+          ) : null}
+          {choice === 'delete' ? (
+            <Field label={`完全削除するには「${route.name}」と入力`} note="空白や大文字・小文字も含め、現在の経路名と同じ入力が必要です。">
+              <TextField id="inflow-delete-confirmation" value={confirmation} disabled={busy} autoComplete="off"
+                onChange={(event) => setConfirmation(event.target.value)} />
+            </Field>
+          ) : null}
+        </div>
+      </Dialog>
+    </SaveErrorScope>
+  )
+}
