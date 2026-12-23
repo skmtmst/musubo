@@ -413,3 +413,35 @@ it.each([false,true])('受理時に旧財布へ加算済みの付与は、削除
  expect(f.raw.prepare('SELECT delta,COALESCE(source_delta,delta) source_delta FROM visit_stamp_issue_allocations WHERE operation_id=?').all(op.id)).toEqual([{delta:duplicate?0:2,source_delta:2}]);
  expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
+
+it.each(['deleted','unlinked'] as const)('旧方式の付与は財布の確定後に対象の本人を失ったら書き込まない（%s）',async(change)=>{
+ const c=await card('balance');addRemainingWallet(c.id);
+ const known=new WeakMap<D1PreparedStatement,string>(),prepare=f.db.prepare.bind(f.db),batch=f.db.batch.bind(f.db);
+ f.db.prepare=(sql:string)=>{const stmt=prepare(sql),bind=stmt.bind.bind(stmt);stmt.bind=(...args:unknown[])=>{const bound=bind(...args);known.set(bound,sql);return bound;};return stmt;};
+ let changed=false,after:string|undefined;
+ f.db.batch=async<T>(statements:D1PreparedStatement[])=>{
+  const result=await batch<T>(statements);
+  if(!changed&&statements.some(stmt=>known.get(stmt)?.includes('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets'))){
+   changed=true;
+   if(change==='deleted')await remove('a');
+   else f.raw.prepare("UPDATE friends SET user_id=NULL WHERE id='friend-a'").run();
+   after=stampTablesSnapshot();
+  }
+  return result;
+ };
+ const result=await grantStamps(f.db,{cardId:c.id,friendId:'friend-a',accountId:'a',count:2,kind:'manual',reason:'来店',actorId:'staff',requestId:'legacy-caller-race'}).catch(error=>error);
+ expect(changed).toBe(true);
+ expect(stampTablesSnapshot()).toBe(after);
+ expect(result).toMatchObject({status:403,message:'カードとお客さまの店舗が一致しません'});
+ expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+it('旧方式の付与は本人の別店舗の財布に一度だけ押せる',async()=>{
+ const c=await card('balance');addRemainingWallet(c.id);
+ const input={cardId:c.id,friendId:'friend-a',accountId:'a',count:2,kind:'manual' as const,reason:'来店',actorId:'staff',requestId:'legacy-shared'};
+ expect(await grantStamps(f.db,input)).toMatchObject({friendId:'friend-b',balance:9});
+ expect(input.friendId).toBe('friend-a');
+ expect(await grantStamps(f.db,input)).toMatchObject({friendId:'friend-b',balance:9});
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='legacy-shared'").get()).toEqual({n:1});
+ expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
