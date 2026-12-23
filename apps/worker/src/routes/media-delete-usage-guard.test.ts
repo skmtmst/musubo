@@ -319,7 +319,7 @@ describe('登録メディアの削除：絞りで見落とさない（止めて�
     await expectMediaBlocked('ai_answer');
   });
 
-  it('失敗して再送を待つ予約のリマインドと NEN の配信', async () => {
+  it('失敗して再送を待つ予約のリマインド', async () => {
     run(`INSERT INTO booking_reminders (id, booking_id, kind, scheduled_at, status, retry_key, messages_json)
       VALUES ('br-f','bk-1','day_before','2099-01-01T00:00:00','failed','rk-f',?)`, IMAGE());
     await expectMediaBlocked('scheduled_notice');
