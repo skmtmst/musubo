@@ -165,7 +165,7 @@ function ProjectInner() {
 
   const distributionImages = useMemo(() => images.filter((image) => selectedImages.includes(image.id)), [images, selectedImages])
   /* 配る書き込みは共通の実行の仕組みを通す。候補は今選んでいる画像。 */
-  const distributionRunner = useBulkRunner<BannerImage>({ getId: image => image.id, live: distributionImages, scope: projectId, allowed: canManage })
+  const distributionRunner = useBulkRunner<BannerImage>({ getId: image => image.id, live: distributionImages, scope: projectId, allowed: canManage, loading: status === 'loading' })
   usePageTitle(project ? project.name : null)
   // ★V8 パンくずは「ホーム › バナー生成 › プロジェクト名」。
   usePageCrumbs([{ label: 'バナー生成', href: '/hq/banners' }])

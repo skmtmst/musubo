@@ -12,13 +12,14 @@ import Notice from '@/components/shared/notice'
 import FolderSelect, { folderById } from '@/components/shared/folder-select'
 import { formatNumber } from '@/lib/format'
 import type { BulkRunner } from '@/components/shared/bulk-runner'
-import { BULK_MISSING_REASON } from '@/components/shared/bulk-scope'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON } from '@/components/shared/bulk-scope'
 import type { BannerImage } from '@/lib/hq-banners'
 import { DistributionFolderPanel, accountsInFolder, distributionFolderRows, type useDistributionFolders } from '@/v8/hq-templates/public/distribution-accounts/index'
 import { ChooseStep, DistributionWindow, PlanStep, ResultStep, RetryIcon, RunStep, type DistributionWindowStep, type OutcomeRow, type WindowAccount } from '@/v8/hq-templates/public/distribution-window/index'
 
 type Target = { id: string; name: string }
-type AccountResult = { accountId: string; sent: number; failed: number; reason: string; missing: number }
+/** stopped は、途中で止まって配っていない枚数。 */
+type AccountResult = { accountId: string; sent: number; failed: number; reason: string; missing: number; stopped: number }
 type Stage = 'pick' | 'confirm' | 'result'
 
 /** このアカウントへまだ配っていない画像。配り済みの画像は送らない。 */
@@ -73,6 +74,9 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
   /** 配り始めた時点の枚数。配っている間は、行をこの数のまま出す。 */
   const [planned, setPlanned] = useState<Record<string, number> | null>(null)
   const lock = useRef(false)
+  /** 確かめる段に入った時の画像。配る直前に今の選択と照らす。 */
+  const confirmedIds = useRef<string[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
   const delivered = useRef(new Set<string>())
   /** 画像ごとに、まだ配れていないアカウント。空になった画像だけ選択から外す。 */
   const failedImages = useRef(new Map<string, Set<string>>())
@@ -83,8 +87,8 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
   const pendingCount = (accountId: string) => imagesToDeliver(images, accountId).length
   const chosen = accounts.filter((account) => selected.includes(account.id))
   const nothingToSend = chosen.every((account) => pendingCount(account.id) === 0)
-  const failures = results?.filter((row) => row.failed > 0) ?? []
-  const succeeded = results?.filter((row) => row.failed === 0) ?? []
+  const failures = results?.filter((row) => row.failed > 0 || row.stopped > 0) ?? []
+  const succeeded = results?.filter((row) => row.failed === 0 && row.stopped === 0) ?? []
   const toSend = (accountId: string) => planned?.[accountId] ?? pendingCount(accountId)
   const totalToSend = chosen.reduce((sum, account) => sum + toSend(account.id), 0)
   const membership = folders.membership
@@ -92,8 +96,13 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
 
   const close = () => { if (!busy) onClose([...delivered.current].filter((id) => !failedImages.current.get(id)?.size)) }
 
-  const run = async (accountIds: string[]) => {
-    if (lock.current || accountIds.length === 0) return
+  const run = async (accountIds: string[], kind: 'first' | 'retry') => {
+    if (lock.current || accountIds.length === 0 || runner.blocked) return
+    if (kind === 'first') {
+      const now = runner.verify(confirmedIds.current)
+      if (!now.same) { confirmedIds.current = now.ids; setNotice(BULK_CHANGED_NOTICE); return }
+    }
+    setNotice(null)
     lock.current = true
     setPlanned(Object.fromEntries(accountIds.map((accountId) => [accountId, pendingCount(accountId)])))
     setBusy(true)
@@ -102,15 +111,27 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
     try {
       for (const accountId of accountIds) {
         setRunning({ ids: accountIds, done: new Map(done), current: accountId })
-        const row: AccountResult = { accountId, sent: 0, failed: 0, reason: '', missing: 0 }
-        const out = await runner.each(imagesToDeliver(images, accountId).map(image => image.id), async (image) => {
+        const row: AccountResult = { accountId, sent: 0, failed: 0, reason: '', missing: 0, stopped: 0 }
+        const ids = imagesToDeliver(images, accountId).map(image => image.id)
+        const out = await runner.each(ids, async (image) => {
           await deliverImage(image, [accountId])
           delivered.current.add(image.id)
           failedImages.current.get(image.id)?.delete(accountId)
         }, { applies: image => !image.deliveredAccountIds.includes(accountId) })
-        /* 始められない・途中で条件や権限が変わった：残りのアカウントへは配らない（止めた知らせは仕組みが出す）。 */
+        /*
+          始められない・途中で条件や権限が変わった：残りのアカウントへは配らない（止めた知らせは仕組みが出す）。
+          成功とは出さず、配っていない枚数をアカウントごとに残す。
+        */
         if (!out || out.interrupted) {
-          if (out) { row.sent = out.succeeded.length; done.set(accountId, row) }
+          row.sent = out?.succeeded.length ?? 0
+          row.missing = out?.missing.length ?? 0
+          row.stopped = ids.length - row.sent - row.missing - (out?.failed.length ?? 0)
+          row.failed = out?.failed.length ?? 0
+          if (row.failed > 0) row.reason = failureMessage(out!.failed[0].cause)
+          done.set(accountId, row)
+          for (const rest of accountIds.slice(accountIds.indexOf(accountId) + 1)) {
+            done.set(rest, { accountId: rest, sent: 0, failed: 0, reason: '', missing: 0, stopped: pendingCount(rest) })
+          }
           break
         }
         row.sent = out.succeeded.length
@@ -135,7 +156,10 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
   }
 
   const missingNote = (row: AccountResult) => row.missing > 0 ? `${formatNumber(row.missing)}${unit}は${BULK_MISSING_REASON}。` : ''
-  const outcome = (row: AccountResult): Pick<OutcomeRow, 'state' | 'detail'> => row.failed > 0
+  const stoppedNote = (row: AccountResult) => `${row.sent > 0 || row.missing > 0 || row.failed > 0 ? '残り' : ''}${formatNumber(row.stopped)}${unit}は止まったため配っていません`
+  const outcome = (row: AccountResult): Pick<OutcomeRow, 'state' | 'detail'> => row.stopped > 0
+    ? { state: 'failed', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました。` : ''}${missingNote(row)}${row.failed > 0 ? `${formatNumber(row.failed)}${unit}を配れませんでした：${row.reason}。` : ''}${stoppedNote(row)}` }
+    : row.failed > 0
     ? { state: 'failed', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました。` : ''}${missingNote(row)}${formatNumber(row.failed)}${unit}を配れませんでした：${row.reason}` }
     : { state: 'succeeded', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました` : row.missing > 0 ? '' : '配り済みでした'}${row.missing > 0 ? `${row.sent > 0 ? '。' : ''}${missingNote(row)}` : ''}` }
 
@@ -148,7 +172,7 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
       actions={<>
         <Button variant="secondary" onClick={close}>キャンセル</Button>
         <Button variant="primary" disabled={total === 0 || selected.length === 0} disabledReason={selected.length === 0 ? '配るアカウントを選んでください。' : undefined}
-          onClick={() => { setResults(null); setStage('confirm') }}><Check size={16} aria-hidden="true" />{`選んだ ${formatNumber(selected.length)} アカウントを確かめる`}</Button>
+          onClick={() => { setResults(null); setNotice(null); confirmedIds.current = images.map((image) => image.id); setStage('confirm') }}><Check size={16} aria-hidden="true" />{`選んだ ${formatNumber(selected.length)} アカウントを確かめる`}</Button>
       </>}>
       {accountsFailed ? <Notice tone="danger" message="アカウントを読み込めませんでした。ページを再読み込みしてください。" /> : null}
       <ChooseStep
@@ -169,8 +193,9 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
         <Button variant="secondary" onClick={() => setStage('pick')}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
         <Button variant="primary" disabled={nothingToSend} disabledReason={nothingToSend ? '選んだアカウントには、もう配り終えています。' : undefined}
           busy={busy} busyLabel="配っています…" widthReserve="idle"
-          onClick={() => run(chosen.map((account) => account.id))}><Send size={16} aria-hidden="true" />{`${formatNumber(chosen.length)} アカウントへ配る`}</Button>
+          onClick={() => run(chosen.map((account) => account.id), 'first')}><Send size={16} aria-hidden="true" />{`${formatNumber(chosen.length)} アカウントへ配る`}</Button>
       </>}>
+      {notice ? <Notice tone="danger" message={notice} /> : null}
       <PlanStep lead={`${formatNumber(chosen.length)} アカウントへ、あわせて ${formatNumber(totalToSend)} ${unit}を配ります`}
         columns={[{ key: 'send', label: '今回配る', weight: 1.6 }, { key: 'done', label: '配り済み', weight: 2.2 }]}
         rows={chosen.map((account) => {
@@ -193,7 +218,7 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
   return <DistributionWindow dirty={false} title={title} step="result" onClose={close}
     actions={<>
       <Button variant="secondary" onClick={close}>閉じる</Button>
-      {failures.length > 0 ? <Button variant="primary" busy={busy} busyLabel="配っています…" widthReserve="idle" onClick={() => run(failures.map((row) => row.accountId))}><RetryIcon />{`失敗した ${formatNumber(failures.length)} アカウントをやり直す`}</Button> : null}
+      {failures.length > 0 ? <Button variant="primary" busy={busy} busyLabel="配っています…" widthReserve="idle" disabled={runner.blocked} disabledReason={runner.blocked ? runner.blockedReason ?? '今は配れません。ページを読み直してください。' : undefined} onClick={() => run(failures.map((row) => row.accountId), 'retry')}><RetryIcon />{`失敗した ${formatNumber(failures.length)} アカウントをやり直す`}</Button> : null}
     </>}>
     <ResultStep succeeded={succeeded.length} failed={failures.length} counts=""
       rows={(results ?? []).map((row) => ({ account: accountOf(row.accountId), ...outcome(row) }))}
