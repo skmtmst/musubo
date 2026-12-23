@@ -371,7 +371,8 @@ describe('操作の失敗', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith('s-unfiled', { isActive: true }))
     act(() => rememberStaffIdentity({ id: 'scenario-viewer', role: 'viewer', permissionKeys: [] } as unknown as StaffMember))
     await act(async () => { release({ success: true, data: {} }) })
-    expect(await screen.findByText(/1件は終わりました。残り0件はしていません。/)).toBeTruthy()
+    expect(await screen.findByText(/1件は終わりました。一覧を読み直します。/)).toBeTruthy()
+    expect(screen.queryByText(/残り0件/)).toBeNull()
     expect(screen.queryByText(/件を保存しました。残りは本人・権限/)).toBeNull()
   })
 
