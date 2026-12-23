@@ -59,7 +59,8 @@ export function readOptions(env: Record<string, string | undefined>): Options {
 let options: Options = readOptions({});
 const ACCOUNT_ID = 'scale-account';
 const STAFF_ID = 'scale-owner';
-const NOW = '2026-10-25T03:00:00.000Z';
+// 日付の相対分布も保ち、過去30日の集計が空にならないようにする。
+const NOW = new Date().toISOString();
 const countsFor = (scale: number) => ({
   friends: Math.round(50_000 * scale),
   tags: 200,
@@ -195,17 +196,31 @@ async function seed(db: D1Database): Promise<Record<string, number>> {
   return counted;
 }
 
-type Recorded = { sql: string; args: unknown[]; rowsRead: number };
+type Recorded = { sql: string; args: unknown[]; rowsRead: number | null };
+type Profile = { statements: Recorded[]; roundTrips: number; complete: boolean };
 
 /**
  * 口が投げた文と、D1 が数えた読んだ行（rows_read）を記録する D1。測る回とは別の1回だけで使う。
  * 計画は後で EXPLAIN QUERY PLAN を別に取る。書き込みの文は二度走らせない。
  */
-function recordingDb(db: D1Database, sink: Recorded[]): D1Database {
+function recordingDb(db: D1Database, profile: Profile): D1Database {
   const original = new WeakMap<object, { statement: D1PreparedStatement; sql: string; args: unknown[] }>();
   const record = (sql: string, args: unknown[], result: unknown) => {
     const meta = (result as { meta?: { rows_read?: number } } | null)?.meta;
-    sink.push({ sql, args, rowsRead: Number(meta?.rows_read ?? 0) });
+    const rowsRead = meta?.rows_read;
+    const valid = typeof rowsRead === 'number' && Number.isSafeInteger(rowsRead) && rowsRead >= 0;
+    profile.statements.push({ sql, args, rowsRead: valid ? rowsRead : null });
+    if (!valid || !sql) profile.complete = false;
+  };
+  // batch は複数文でも1往復。計測用の行数取得と EXPLAIN は往復に含めない。
+  const execute = async <T>(operation: () => Promise<T>): Promise<T> => {
+    profile.roundTrips += 1;
+    try {
+      return await operation();
+    } catch (error) {
+      profile.complete = false;
+      throw error;
+    }
   };
   const isRead = (sql: string) => /^\s*(SELECT|WITH)/i.test(sql) && !/\b(INSERT|UPDATE|DELETE)\b/i.test(sql);
   const wrapStatement = (statement: D1PreparedStatement, sql: string, args: unknown[]): D1PreparedStatement => {
@@ -213,19 +228,19 @@ function recordingDb(db: D1Database, sink: Recorded[]): D1Database {
       get(target, prop) {
         if (prop === 'bind') return (...next: unknown[]) => wrapStatement(target.bind(...next), sql, next);
         if (prop === 'all' || prop === 'run') {
-          return async (...rest: unknown[]) => {
+          return (...rest: unknown[]) => execute(async () => {
             const result = await (target[prop] as (...input: unknown[]) => Promise<unknown>).apply(target, rest);
             record(sql, args, result);
             return result;
-          };
+          });
         }
         if (prop === 'first' || prop === 'raw') {
-          return async (...rest: unknown[]) => {
+          return (...rest: unknown[]) => execute(async () => {
             // first() と raw() は meta を返さない。読むだけの文は all() でもう一度読んで rows_read を取る。
             if (isRead(sql)) record(sql, args, await target.all());
             else record(sql, args, null);
-            return (target[prop] as (...input: unknown[]) => unknown).apply(target, rest);
-          };
+            return (target[prop] as (...input: unknown[]) => Promise<unknown>).apply(target, rest);
+          });
         }
         const valueOf = Reflect.get(target, prop, target);
         return typeof valueOf === 'function' ? valueOf.bind(target) : valueOf;
@@ -238,15 +253,20 @@ function recordingDb(db: D1Database, sink: Recorded[]): D1Database {
     get(target, prop) {
       if (prop === 'prepare') return (sql: string) => wrapStatement(target.prepare(sql), sql, []);
       if (prop === 'batch') {
-        return async (statements: D1PreparedStatement[]) => {
+        return (statements: D1PreparedStatement[]) => execute(async () => {
           const unwrapped = statements.map(statement => original.get(statement));
           const results = await target.batch(statements.map((statement, index) => unwrapped[index]?.statement ?? statement));
           results.forEach((result, index) => record(unwrapped[index]?.sql ?? '', unwrapped[index]?.args ?? [], result));
           return results;
-        };
+        });
       }
       const valueOf = Reflect.get(target, prop, target);
-      return typeof valueOf === 'function' ? valueOf.bind(target) : valueOf;
+      if (typeof valueOf !== 'function') return valueOf;
+      // 未計測の D1 API が増えたら関門で検知する。
+      return (...args: unknown[]) => {
+        profile.complete = false;
+        return valueOf.apply(target, args);
+      };
     },
   });
 }
@@ -262,7 +282,7 @@ const PROBES: Probe[] = [
   { key: 'inbox-counts', label: '受信箱の件数（すべて・要返信）', screen: '受信箱', path: `/api/chats/quick-counts?lineAccountId=${ACCOUNT_ID}&channel=line` },
   { key: 'tags', label: 'タグの一覧（人数つき）', screen: 'タグ', path: `/api/tags?withCounts=1&lineAccountId=${ACCOUNT_ID}`, slow: true },
   { key: 'broadcasts', label: '一斉配信の一覧', screen: '一斉配信', path: `/api/broadcasts?lineAccountId=${ACCOUNT_ID}&limit=20` },
-  { key: 'dashboard', label: 'ダッシュボードの数', screen: 'ダッシュボード', path: `/api/dashboard/overview?period=30d&account_id=${ACCOUNT_ID}` },
+  { key: 'dashboard', label: 'ダッシュボードの数', screen: 'ダッシュボード', path: `/api/dashboard/overview?period=last30&account_id=${ACCOUNT_ID}` },
 ];
 
 /** 対照用の重い SQL。数秒かかる数え上げで、読んだ行と走査の欄にも対照の跡が出る。 */
@@ -308,38 +328,47 @@ function stubExternalFetch(): () => void {
 }
 
 type ProbeResult = Probe & {
-  status: number; medianMs: number; runsMs: number[]; rows: number | null; queries: number; rowsRead: number;
-  overThreshold: boolean; scans: string[]; heaviest: Array<{ rowsRead: number; sql: string; plan: string[] }>;
+  status: number; warmupStatus: number; runStatuses: number[]; profileStatus: number;
+  medianMs: number; runsMs: number[]; rows: number | null; queries: number;
+  roundTrips: number; rowsRead: number; metricsComplete: boolean;
+  overThreshold: boolean; scans: string[]; heaviest: Array<{ rowsRead: number | null; sql: string; plan: string[] }>;
 };
 
 async function measure(db: D1Database, app: Hono<Env>, probe: Probe): Promise<ProbeResult> {
   const runsMs: number[] = [];
+  const runStatuses: number[] = [];
   let status = 0;
   let rows: number | null = null;
   // 1回目の前に1度通して、SQL の準備と JIT の差を中央値に混ぜない。
-  await app.request(probe.path, {}, { DB: db } as unknown as Env['Bindings']);
+  const warmup = await app.request(probe.path, {}, { DB: db } as unknown as Env['Bindings']);
   for (let run = 0; run < options.runs; run += 1) {
     const started = performance.now();
     const response = await app.request(probe.path, {}, { DB: db } as unknown as Env['Bindings']);
     const body = await response.text();
-    runsMs.push(Math.round((performance.now() - started) * 10) / 10);
+    runsMs.push(Math.ceil((performance.now() - started) * 10) / 10);
     status = response.status;
+    runStatuses.push(status);
     try {
       const parsed = JSON.parse(body) as { data?: unknown };
       const data = parsed.data as { items?: unknown[] } | unknown[] | undefined;
       rows = Array.isArray(data) ? data.length : Array.isArray(data?.items) ? data.items.length : null;
     } catch { rows = null; }
   }
-  const sink: Recorded[] = [];
-  await app.request(probe.path, {}, { DB: recordingDb(db, sink) } as unknown as Env['Bindings']);
+  const profile: Profile = { statements: [], roundTrips: 0, complete: true };
+  const profiled = await app.request(probe.path, {}, { DB: recordingDb(db, profile) } as unknown as Env['Bindings']);
+  const sink = profile.statements;
   const medianMs = median(runsMs);
   const overThreshold = medianMs > options.thresholdMs || status >= 500;
   // 索引の候補は全部の口で拾っておく（表に出すのは超えた口だけ。JSON には全部残す）。
   const scans = await scansFor(db, sink.filter(entry => /^\s*(SELECT|WITH)/i.test(entry.sql)));
-  const rowsRead = sink.reduce((total, entry) => total + entry.rowsRead, 0);
-  const heaviest = await Promise.all([...sink].sort((a, b) => b.rowsRead - a.rowsRead).slice(0, 3)
+  const rowsRead = sink.reduce((total, entry) => total + (entry.rowsRead ?? 0), 0);
+  const heaviest = await Promise.all([...sink].sort((a, b) => (b.rowsRead ?? 0) - (a.rowsRead ?? 0)).slice(0, 3)
     .map(async entry => ({ rowsRead: entry.rowsRead, sql: entry.sql.replace(/\s+/g, ' ').trim().slice(0, 160), plan: await planOf(db, entry) })));
-  return { ...probe, status, medianMs, runsMs, rows, queries: sink.length, rowsRead, overThreshold, scans, heaviest };
+  return {
+    ...probe, status, warmupStatus: warmup.status, runStatuses, profileStatus: profiled.status,
+    medianMs, runsMs, rows, queries: sink.length, roundTrips: profile.roundTrips,
+    rowsRead, metricsComplete: profile.complete, overThreshold, scans, heaviest,
+  };
 }
 
 async function planOf(db: D1Database, { sql, args }: Recorded): Promise<string[]> {
@@ -371,15 +400,15 @@ function table(results: ProbeResult[], counts: Record<string, number>, seedMs: n
   const lines = [
     '## 大きいデータの速度（報告だけ）',
     '',
-    `ローカル D1（Miniflare）に作り物のデータを入れて測った。種 ${options.seed}・各口 ${options.runs} 回の中央値・目安 ${options.thresholdMs.toLocaleString()}ms。${options.slowControl ? '**対照（わざと遅くした回）**。' : ''}`,
+    `ローカル D1（Miniflare）に作り物のデータを入れて測った。種 ${options.seed}・基準日時 ${NOW}・各口 ${options.runs} 回の中央値・目安 ${options.thresholdMs.toLocaleString()}ms。${options.slowControl ? '**対照（わざと遅くした回）**。' : ''}`,
     '',
     `入れた行：友だち ${counts.friends.toLocaleString()}・タグ ${counts.tags}・結び付き ${counts.friend_tags.toLocaleString()}・トーク ${counts.messages_log.toLocaleString()}・会話 ${counts.chats.toLocaleString()}・一斉配信 ${counts.broadcasts}（作成 ${(seedMs / 1000).toFixed(1)} 秒）`,
     '',
     over.length ? `**目安を超えた口：${over.length} 件**` : '目安を超えた口はありません。',
     '',
-    `| 画面 | 口 | 中央値 | ${options.runs}回 | 返した行 | SQL | 読んだ行 | 判定 |`,
-    '| --- | --- | ---: | --- | ---: | ---: | ---: | --- |',
-    ...results.map(result => `| ${result.screen} | ${result.label} | ${result.medianMs.toLocaleString()}ms | ${result.runsMs.join(' / ')} | ${result.rows ?? '-'} | ${result.queries} | ${result.rowsRead.toLocaleString()} | ${result.status >= 400 ? `応答 ${result.status}` : result.overThreshold ? '超えた' : '目安内'} |`),
+    `| 画面 | 口 | 中央値 | ${options.runs}回 | 返した行 | SQL | D1往復 | 読んだ行 | 判定 |`,
+    '| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |',
+    ...results.map(result => `| ${result.screen} | ${result.label} | ${result.medianMs.toLocaleString()}ms | ${result.runsMs.join(' / ')} | ${result.rows ?? '-'} | ${result.queries} | ${result.roundTrips} | ${result.metricsComplete ? result.rowsRead.toLocaleString() : '欠測'} | ${result.status >= 400 ? `応答 ${result.status}` : result.overThreshold ? '超えた' : '目安内'} |`),
   ];
   const screens = [...new Set(results.map(result => result.screen))];
   // 同じ画面の口は絞り方ちがいの別の開き方なので足さない。画面ごとに一番遅い口を出す。
@@ -392,7 +421,7 @@ function table(results: ProbeResult[], counts: Record<string, number>, seedMs: n
     for (const result of over) {
       lines.push(`- ${result.label}`);
       for (const scan of result.scans.length ? result.scans : ['（SCAN は見つからなかった）']) lines.push(`  - \`${scan}\``);
-      for (const heavy of result.heaviest) lines.push(`  - 読んだ行 ${heavy.rowsRead.toLocaleString()}：\`${heavy.sql.replaceAll('`', "'")}\``);
+      for (const heavy of result.heaviest) lines.push(`  - 読んだ行 ${heavy.rowsRead?.toLocaleString() ?? '欠測'}：\`${heavy.sql.replaceAll('`', "'")}\``);
     }
   }
   return `${lines.join('\n')}\n`;
@@ -427,8 +456,8 @@ export async function runScaleBenchmark(input: Options): Promise<ScaleBenchmarkR
     if (options.summary) appendFileSync(options.summary, markdown);
     if (options.json) {
       writeFileSync(options.json, `${JSON.stringify({
-        runtime: 'local Miniflare D1 (not remote staging)', seed: options.seed, runs: options.runs,
-        thresholdMs: options.thresholdMs, slowControl: options.slowControl, counts, seedMs: Math.round(seedMs), results,
+        runtime: 'local Miniflare D1 (not remote staging)', seed: options.seed, fixtureTime: NOW, runs: options.runs,
+        thresholdMs: options.thresholdMs, scale: options.scale, slowControl: options.slowControl, counts, seedMs: Math.round(seedMs), results,
       }, null, 2)}\n`);
     }
     return { markdown, counts, results };
