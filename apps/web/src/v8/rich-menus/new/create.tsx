@@ -1,4 +1,5 @@
 'use client'
+import { scrollMotion } from '@/components/shared/overlay-utils'
 import { useListNavigationRouter } from '@/components/shared/list-navigation'
 import { useMenuMediaScope } from './use-menu-media-scope'
 import { useMenuShapeDraft } from './use-menu-shape-draft'
@@ -626,7 +627,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       setCropPendingError(reason)
       setError(reason)
       const cropEl = document.querySelector<HTMLElement>('[data-testid="rich-menu-image-crop"]')
-      cropEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      cropEl?.scrollIntoView?.({ behavior: scrollMotion(), block: 'center' })
       cropEl?.querySelector<HTMLButtonElement>('button[data-crop-confirm]')?.focus()
       return
     }
