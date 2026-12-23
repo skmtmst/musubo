@@ -104,6 +104,10 @@ describe('staging LINE token renewal', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     await tick(SCHEDULED_CRONS.delivery, { ...staging, DB: db });
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, RESTAURANT_TEST_ENABLED: 'true', D1_DATABASE_ID: 'incorrect-db' });
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, RESTAURANT_TEST_ENABLED: 'true', STAGING_QA_OUTBOUND_DISABLED: 'true' });
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, RESTAURANT_TEST_ENABLED: 'true', DEPLOY_ENV: 'production' });
+
     await tick(STAGING_LINE_TOKEN_REFRESH_CRON, { ...staging, DB: db, D1_DATABASE_ID: 'incorrect-db' });
     await tick(STAGING_LINE_TOKEN_REFRESH_CRON, { ...staging, DB: db, DEPLOY_ENV: 'production' });
     await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, DEPLOY_ENV: 'production' });

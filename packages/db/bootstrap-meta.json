@@ -709,13 +709,15 @@
     "816_hq_media_cleanup.sql",
     "818_broadcast_correction_senders.sql",
     "820_booking_entitlement_deletion_guard.sql",
+    "821_booking_makeup_entitlement_guard.sql",
     "822_hq_reward_origin.sql",
     "824_broadcast_approval_retention.sql",
     "825_ec_auto_line_live_send.sql",
     "826_booking_stripe_test_foundation.sql",
     "829_restaurant_reservation_payments.sql",
     "830_inbox_response_samples.sql",
-    "831_restaurant_media_tenant.sql"
+    "831_restaurant_media_tenant.sql",
+    "832_restaurant_scope_items.sql"
   ],
-  "migrationCount": 716
+  "migrationCount": 718
 }
