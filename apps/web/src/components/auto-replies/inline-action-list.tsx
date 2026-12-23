@@ -71,7 +71,7 @@ export function useActionOptions(): ActionOptions {
             : [],
         marks:
           marks.status === 'fulfilled' && marks.value.success
-            ? marks.value.data.map((m) => ({ id: m.id, name: m.name }))
+            ? marks.value.data.map((m) => ({ id: m.id, name: m.name, color: m.color }))
             : [],
         scenarios:
           scenarios.status === 'fulfilled' && scenarios.value.success

@@ -28,6 +28,7 @@ import { withViewTransition } from '@/components/shared/view-transition';
 import Button from '@/components/shared/button'
 
 import StatusBadge from '@/components/shared/status-badge'
+import { SupportMarkBadge } from '@/components/shared/status-pill'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
@@ -559,19 +560,13 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                 />
                 <Td>
                   <ContextMenu label={`対応マーク「${mark.name}」の操作`} items={markContextItems(mark)}>
-                    {!canEdit || mark.archivedAt ? <span className={styles.markPill} style={{ '--mark-color': mark.color } as CSSProperties} title={mark.name}>
-                      <span className={styles.markPillDot} aria-hidden="true" />
-                      <span className={styles.truncate}>{mark.name}</span>
-                    </span> : <RowNameLink
+                    {!canEdit || mark.archivedAt ? <SupportMarkBadge mark={mark} title={mark.name} /> : <RowNameLink
                       href={host ? "#" : editHref}
                       title={mark.name}
                       onClick={(event) => { event.stopPropagation(); if (host) { event.preventDefault(); if (canEdit) host.onEdit(mark.id) } }}
                     >
-                      {/* 札は文字の幅（絵 vKDj5）。名前のリンクは列いっぱいの塊なので、札は中の span で描く。 */}
-                      <span className={styles.markPill} style={{ '--mark-color': mark.color } as CSSProperties}>
-                        <span className={styles.markPillDot} aria-hidden="true" />
-                        <span className={styles.truncate}>{mark.name}</span>
-                      </span>
+                      {/* 札は文字の幅（絵 vKDj5）。名前のリンクは列いっぱいの塊なので、札は共通部品で描く。 */}
+                      <SupportMarkBadge mark={mark} />
                     </RowNameLink>}
                   </ContextMenu>
                   {mark.archivedAt ? <StatusBadge size="annotation" dot={false}>保管</StatusBadge> : null}

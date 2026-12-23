@@ -13,6 +13,7 @@ import { findInvalidRangeIssue, isStructurallyEmpty, pruneCondition, type FieldO
 import { formatNumber } from '@/lib/format';
 import Button from '@/components/shared/button';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
+import { supportMarkPill } from './status-pill';
 import EntityRemoteField from './entity-remote-field';
 import { type RuleKind, type Option, KindPicker, TagPicker, MemberTierRule } from "./condition-builder-gap-parts"
 /*
@@ -161,7 +162,7 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
         if (cancelled) return
         if (tagRes.success && Array.isArray(tagRes.data)) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, color: t.color, groupId: t.groupId })))
         if (fieldRes.success && Array.isArray(fieldRes.data)) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name })))
-        if (markRes.success && Array.isArray(markRes.data)) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name })))
+        if (markRes.success && Array.isArray(markRes.data)) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name, color: m.color })))
         if (scenarioRes.success && Array.isArray(scenarioRes.data)) setScenarios(scenarioRes.data.map((s) => ({ id: s.id, name: s.name, folderId: s.folderId })))
         if (!tagRes.success || !fieldRes.success || !markRes.success || !scenarioRes.success) setOptionsFailed(true)
       } catch {
@@ -584,7 +585,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios, optionsLoa
           </div>
           <EntitySelect aria-label="条件の対応マーク" noun="対応マーク" size="full" candidatesStatus={pickStatus(marks)} values={selected}
             options=
-            {marks.map((mark) =>({ ...entityOptionMetadata(mark), value:mark.id, label: mark.name }))}
+            {marks.map((mark) =>({ ...entityOptionMetadata(mark), value:mark.id, label: mark.name, pill: supportMarkPill(mark) }))}
             onChange={(markIds) =>
                     onChange({
                       type: rule.type,

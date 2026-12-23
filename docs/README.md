@@ -2337,3 +2337,4 @@
 - [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/673-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の速度検査（2026-12-23）](restaurant-visit-speed-1223.md) — 検証記録、確認 2026-12-23。
 - [シナリオ1通目の即時配信で絞り込み条件・分岐条件を守る修正履歴](release-log/unreleased/673-kenta-first-step-condition.md) — 反映履歴、確認 2026-12-23。
+- [対応マークと対応状況の札・選ぶ欄をそろえた反映履歴](release-log/unreleased/673-kenta-status-pill-1223.md) — 反映履歴、確認 2026-12-23。

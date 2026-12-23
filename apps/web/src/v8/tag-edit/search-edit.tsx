@@ -31,6 +31,7 @@ import IconButton from '@/components/shared/icon-button'
 import HelpTip from '@/components/shared/help-tip'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
+import { supportMarkPill, supportStatusSelectOptions } from '@/components/shared/status-pill'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -307,7 +308,7 @@ function ConditionControls({
           onChange={(value) => onChange({ ...condition, value })}
           options={[
             { value: '', label: referenceErrors.marks ? '対応マークを読み込めませんでした' : marks.length ? '対応マークを選ぶ' : '対応マークがありません' },
-            ...marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name })),
+            ...marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name, pill: supportMarkPill(mark) })),
           ]}
           className={styles.grow}
         /></SaveErrorField>
@@ -327,7 +328,7 @@ function ConditionControls({
       ) : condition.kind === 'following' ? (
         <Select aria-label="友だち状態" value={condition.value === false ? 'false' : 'true'} onChange={(value) => onChange({ ...condition, value: value === 'true' })} options={[{ value: 'true', label: '友だち中' }, { value: 'false', label: 'ブロック済み' }]} className={styles.grow} />
       ) : condition.kind === 'chat_status' ? (
-        <SaveErrorField names={["rawValue","raw_value"]}><Select aria-label="対応状況" value={rawValue} onChange={(value) => onChange({ ...condition, value })} options={[{ value: '', label: '対応状況を選ぶ' }, { value: 'unread', label: '未対応' }, { value: 'in_progress', label: '対応中' }, { value: 'on_hold', label: '保留' }, { value: 'resolved', label: '対応済み' }]} className={styles.grow} /></SaveErrorField>
+        <SaveErrorField names={["rawValue","raw_value"]}><Select aria-label="対応状況" value={rawValue} onChange={(value) => onChange({ ...condition, value })} options={supportStatusSelectOptions({ placeholder: '対応状況を選ぶ' })} className={styles.grow} /></SaveErrorField>
       ) : condition.kind === 'assignee' ? (
         <>
           <Select

@@ -36,6 +36,7 @@ import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { scenarioReferenceData } from './scenario-reference-data'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import InlineSettings from '@/components/shared/inline-settings'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 import { ToggleField } from '@/components/shared/toggle'
@@ -194,6 +195,7 @@ function toDraftActions(actions: ScenarioAction[]): ScenarioDraftActionV6[] {
 interface Option {
   id: string
   name: string
+  color?: string | null
   folderId?: string | null
   groupId?: string | null
 }
@@ -579,7 +581,7 @@ export default function ActionEditor({
       if ([tagRes, fieldRes, markRes, scenarioRes, varRes, templateRes, reminderRes, eventRes].some(response => !response.success)) throw new Error('Reference data failed')
       if (tagRes.success) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
       if (fieldRes.success) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name, folderId: f.folderId })))
-      if (markRes.success) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name })))
+      if (markRes.success) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name, color: m.color })))
       if (scenarioRes.success)
         setScenarioOpts(
           scenarioRes.data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId })),
@@ -783,7 +785,7 @@ export default function ActionEditor({
     .filter(kind => kind.type !== 'common_var' && (!kind.feature || actionFeatureVisibility.enabled(kind.feature)))
     .map(kind => {
       const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true }
-        : kind.type === 'support_mark' ? { items: marks, key: 'markId', title: '対応マーク', kind: undefined }
+        : kind.type === 'support_mark' ? { items: marks.map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', title: '対応マーク', kind: undefined }
         : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind }
         : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind }
         : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind }
@@ -1111,7 +1113,7 @@ export function ActionConfigEditor({
             onChange={(value) => onChange({ ...c, markId: value || null })}
             options={[
               { value: '', label: 'マークを外す' },
-              ...marks.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.name })),
+              ...marks.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.name, pill: supportMarkPill(m) })),
             ]}
           /></SaveErrorField>
         </div>
