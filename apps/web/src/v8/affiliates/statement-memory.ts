@@ -1,4 +1,5 @@
 import type { AffiliateSettlementResume } from '@/lib/api'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 
 export type FailedStatementRecord = {
   affiliateId: string
@@ -37,7 +38,9 @@ export function createStatementClock() {
   let current = 0
   let latestRead = 0
   return {
+    /** 取得中の読み取りは送る前の台帳かもしれないので、番号を取った読み取りは相乗りさせず新しく読む。 */
     beginRead: (): LedgerRead => {
+      invalidateApiReads('/api/affiliate-settlements')
       current += 1
       const number = current
       latestRead = number
