@@ -2230,6 +2230,8 @@
 - [健太の点検（高・左メニュー）とアレルギーの未設定を直した反映履歴](release-log/unreleased/640-claude-dash-high-fixes.md)
 - [健太の点検（中の項目）を直した反映履歴](release-log/unreleased/645-claude-restaurant-medium-fixes.md)
 - [予約を入れる窓が処理中のまま閉じられないのを直した反映履歴](release-log/unreleased/646-claude-create-dialog-reopen.md)
+- [健太の点検の残り22件を直した反映履歴](release-log/unreleased/648-claude-kenta-findings-rest.md)
+- [予約に店内メモを足した反映履歴](release-log/unreleased/652-claude-restaurant-staff-memo.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
@@ -2272,6 +2274,7 @@
 - [グルメ媒体を契約先ごとに分ける修正履歴](release-log/unreleased/647-kenta-rt-media-tenant.md)
 - [アレルギーの打ちかけ保存と日付選択の即時反映の修正履歴](release-log/unreleased/653-kenta-restaurant-qa3-inputs.md) — 反映履歴、確認 2026-12-22。
 - [お客さまのLINE飲食店予約の待ち表示と反応速度の修正履歴](release-log/unreleased/655-kenta-liff-seat-waiting.md)
+- [LINEの予約の日付カレンダーが開かない不具合の修正履歴](release-log/unreleased/660-claude-liff-date-calendar-open.md)
 
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
 

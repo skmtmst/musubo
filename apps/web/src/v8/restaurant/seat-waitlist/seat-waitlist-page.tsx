@@ -14,7 +14,6 @@ import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlState } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-options'
-import { lockUnless } from '@/components/shared/permission-lock'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { RowMenu } from '@/components/shared/row-actions'
 
@@ -26,7 +25,9 @@ import { ListPage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { formatNumber } from '@/lib/format'
 import type { SeatWaitlistEntry } from '@/lib/restaurant-test-api'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { useStaffRole } from '@/lib/staff-role'
+import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useSeatWaitlistCancel } from './cancel-dialog'
 import { seatWaitlistMenuItems } from './entry-menu'
 import { LISTED_STATUSES, SEAT_WAITLIST_VIEWS, VIEW_LABEL, countSeatWaitlist, filterSeatWaitlist, isSeatWaitlistView, describeSeatWaitlistStatus, sortSeatWaitlist } from './model'
@@ -44,18 +45,14 @@ export const SEAT_WAITLIST_HELP = '満席の時間に、席が空くのを待っ
 
 const URL_DEFAULTS = { store: '', status: 'all', q: '', page: '1', size: String(DEFAULT_PAGE_SIZE) }
 
-function canWriteRole(role: string | null | undefined): boolean {
-  return canManageRole(role) || role === 'staff'
-}
-
 export default function SeatWaitlistPage() {
   usePageTitle('キャンセル待ち')
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
   const role = useStaffRole()
-  const canWrite = canWriteRole(role)
+  const canWrite = canEditRestaurantReservations(role)
   /* 役割を確かめている間は押せないだけにし、確かめた後に書けない人は理由つきの押せない形にする。 */
-  const writeLock = role === null ? undefined : lockUnless(canWrite)
+  const writeLock = usePermissionLockReason(canWrite)
   const [url, setUrl] = useListUrlState(URL_DEFAULTS)
   const stores = useWaitlistStore(accountId, url.store)
   const {look:customerLook}=useCustomerLook(stores.store?.line_account_id??null)

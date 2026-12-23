@@ -13,7 +13,7 @@ const floorApi=vi.hoisted(()=>({floors:vi.fn(),saveFloor:vi.fn(),createFloor:vi.
 vi.mock('@/lib/api/helpers/reservation-board',()=>({reservationBoardApi:floorApi}))
 vi.mock('next/navigation',async()=> (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome',async()=> (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
-vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner',canManageRole:()=>true}))
+vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner',canManageRole:()=>true, canAdministerRole: ()=>true}))
 
 const store = { id: 'store-1', organization_id: 'org-1', name: '渋谷店', code: 'SHIBUYA', area: null, capacity: 26, timezone: 'Asia/Tokyo', status: 'active', line_status: 'connected', google_status: 'unconfigured', line_account_id: 'account-1', line_account_name: '渋谷' }
 const data = {

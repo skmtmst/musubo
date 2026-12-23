@@ -285,7 +285,8 @@ function publicPost(row: PostRow) {
     error: row.error,
     createdAt: row.created_at,
     sentAt: row.sent_at,
-    publishedAt: row.published_at,
+    // Google 側で作られた投稿の published_at は取り込んだ時刻なので、Google の作成日時を公開日として返す。
+    publishedAt: row.origin === 'google' && row.google_create_time ? row.google_create_time : row.published_at,
     updatedAt: row.updated_at,
   };
 }
