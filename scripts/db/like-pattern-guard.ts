@@ -8,11 +8,13 @@ import ts from 'typescript';
  */
 export const D1_PATTERN_LIMIT = 50;
 
-const LITERAL = String.raw`'(?:[^'\n]|'')*'`;
-const FIXED = new RegExp(String.raw`\b(?:LIKE|GLOB)\s+(${LITERAL})(?!\s*\|\|)`, 'gi');
-/** 右側が固定の文字列だけでない LIKE / GLOB。`?`・連結・差し込み・文の途中で終わる物を含む。 */
-const VARIABLE = new RegExp(
-  String.raw`\b(?:LIKE|GLOB)\s+(?!${LITERAL}(?!\s*\|\|))|\b(?:like|glob)\s+(?=\?|\$\{|${LITERAL}\s*\|\|)`, 'g');
+/** 差し込み（`${}`）を含まない、閉じた固定の文字列。 */
+const LITERAL = String.raw`'(?:(?!\$\{\})[^'\n]|'')*'(?!')`;
+/** 括弧で包んだ物・後ろで連結する物も見る。 */
+const FIXED_PATTERN = String.raw`(?:\(\s*)*(${LITERAL})(?!(?:\s*\))*\s*\|\|)`;
+const FIXED = new RegExp(String.raw`\b(?:LIKE|GLOB)\b\s*${FIXED_PATTERN}`, 'gi');
+/** 右側が固定の文字列だけでない LIKE / GLOB。`?`・列・関数・括弧・連結・差し込み・文の途中で終わる物を含む。 */
+const VARIABLE = new RegExp(String.raw`\b(?:LIKE|GLOB)\b(?!\s*${FIXED_PATTERN})`, 'gi');
 
 const withoutSqlComments = (sql: string) => sql
   .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
@@ -27,7 +29,8 @@ function strings(source: string): { line: number; text: string }[] {
     const text = ts.isStringLiteralLike(node) ? node.text
       : ts.isTemplateExpression(node) ? node.head.text + node.templateSpans.map((span) => `\${}${span.literal.text}`).join('')
         : null;
-    if (text !== null) found.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: withoutSqlComments(text) });
+    // 「いいね」の名札などの、like だけの文字列は SQL ではない。
+    if (text !== null && text !== 'like') found.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: withoutSqlComments(text) });
     ts.forEachChild(node, visit);
   };
   visit(file);
