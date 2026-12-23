@@ -54,7 +54,7 @@ function MenuItem({
             {period && <p className="text-[13px] leading-5 text-liff-sub">{period}</p>}
             <p className={styles.price}>
               <strong className={`liff-num text-ink ${course ? 'text-[22px]' : 'text-base'}`}>{price}</strong>
-              {course && <span className={styles.perGuest}>1名</span>}
+              <span className={styles.perGuest}>{course ? '税込・1名' : '税込'}</span>
             </p>
           </div>
         </div>

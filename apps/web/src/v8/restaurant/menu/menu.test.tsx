@@ -494,7 +494,7 @@ describe('価格変更の開始待ちとメニューの停止状態', () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     expect(within(menuRow('秋の鹿肉コース')).getByText('開始待ち')).toBeTruthy()
-    expect(within(menuRow('秋の鹿肉コース')).getByText('¥8,800')).toBeTruthy()
+    expect(within(menuRow('秋の鹿肉コース')).getByText('1名 ¥8,800')).toBeTruthy()
     expect(screen.getByTitle(/新価格 ¥0/)).toBeTruthy()
     expect(scheduledCount()).toBe('1')
   })
@@ -567,7 +567,7 @@ it('変更予定の価格と日時を一覧に表示する', async () => {
   fixture.snapshot.mockResolvedValue({ data })
   render(<MenuPage />)
   const row = await screen.findByRole('row', { name: /秋の鹿肉コース/ })
-  expect(within(row).getByText(/変更後 ¥9,900/)).toBeTruthy()
+  expect(within(row).getByText(/変更後 1名 ¥9,900/)).toBeTruthy()
   expect(within(row).getByText(/2099/)).toBeTruthy()
 })
 

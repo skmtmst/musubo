@@ -3,7 +3,7 @@ import { FormTextControl, TextInput, FieldLabel, FieldCount } from '../../compon
 import Button from '../../components/ui/button/index.js';
 import { useEffect, useState } from 'react';
 import PrivacyNote from '../../components/ui/privacy-note.js';
-import { changeRule, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
+import { changeRule, courseTotalText, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
 import { jstDate, withHonorific,defaultRestaurantReservationForm,type RestaurantReservationForm } from '@line-crm/shared'
 
 
@@ -18,6 +18,7 @@ export default function SeatConfirm({
   timeZone,
   storeName,
   courseName,
+  coursePrice,
   customerName,
   definition=defaultRestaurantReservationForm(),onName,birthday='',onBirthday,allergy='',onAllergy,
   startsAt,
@@ -40,6 +41,8 @@ export default function SeatConfirm({
   timeZone: string;
   storeName: string;
   courseName?: string | null;
+  /** コースの1名の料金（税込）。分からないときは合計を出さない。 */
+  coursePrice?: number | null;
   customerName: string;
   definition?:RestaurantReservationForm;onName?:(value:string)=>void;birthday?:string;onBirthday?:(value:string)=>void;allergy?:string;onAllergy?:(value:string)=>void;
   startsAt: string;
@@ -76,6 +79,7 @@ export default function SeatConfirm({
   }, [left !== null && left <= 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const p = zonedParts(startsAt, timeZone);
+  const total = courseTotalText(coursePrice, guestCount);
   const rows: Array<[string, string]> = [
     ...(reschedule?[[definition.fields.find(f=>f.id==='name')!.label,withHonorific(customerName,'さま',{space:true})] as [string,string]]:[]),
   ];
@@ -91,6 +95,7 @@ export default function SeatConfirm({
           {storeName.trim() ? <p className="break-words text-[13px] leading-5 font-semibold text-ink" title={storeName}>お店：{storeName}</p> : null}
           <p className="text-[13px] leading-5 font-semibold text-ink">{p.date.slice(5).replace('-','/')}（{new Intl.DateTimeFormat('ja-JP',{timeZone,weekday:'short'}).format(new Date(startsAt))}）{p.hm}・{guestCount}名</p>
           <p className="break-words text-xs leading-[18px] text-liff-sub" title={`コース：${courseName??'席のみ'}${stayText(startsAt,endsAt)}`}>コース：{courseName??'席のみ'}{stayText(startsAt,endsAt)}</p>
+          {total ? <p className="text-[13px] leading-5 font-semibold text-ink">合計：{total}</p> : null}
           <p className="break-words text-xs leading-[18px] text-liff-sub">お席：{seat}</p>
         </div>
       </Card>
