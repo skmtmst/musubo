@@ -216,7 +216,7 @@ describe('数え直し', () => {
     expect(resumeCalls).toHaveLength(3);
   });
 
-  it('通った後に止め直したら、次の期限の後は間をあけずに試す', async () => {
+  it('通った後にもう一度止めたら、次の期限の後は間をあけずに試す', async () => {
     const last = await twoFailures();
     respond = ok;
     at(last + 300);
@@ -247,7 +247,7 @@ describe('同時に読んだ時・送っている間', () => {
     expect(resumeRows('demaecan')).toEqual([expect.objectContaining({ status: 'succeeded' })]);
   });
 
-  it('自動の再開を送っている間に手動で止め直したら、送り終わっても受付中へ戻さない', async () => {
+  it('自動の再開を送っている間に手動でもう一度止めたら、送り終わっても受付中へ戻さない', async () => {
     await stop('demaecan');
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
