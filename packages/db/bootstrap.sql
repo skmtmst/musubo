@@ -7922,7 +7922,12 @@ CREATE TABLE rt_delivery_dispatches (
   version INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
-);
+, target_version INTEGER
+  CHECK (target_version IS NULL OR (typeof(target_version) = 'integer' AND target_version >= 0)), reach TEXT
+  CHECK (reach IS NULL OR reach IN ('not_sent', 'rejected', 'unknown', 'delivered')), sent_stop_until INTEGER
+  CHECK (sent_stop_until IS NULL OR typeof(sent_stop_until) = 'integer'), started_at_ms INTEGER
+  CHECK (started_at_ms IS NULL OR typeof(started_at_ms) = 'integer'), completed_at_ms INTEGER
+  CHECK (completed_at_ms IS NULL OR typeof(completed_at_ms) = 'integer'));
 
 CREATE TABLE rt_delivery_events (
   id TEXT PRIMARY KEY,
@@ -8044,7 +8049,10 @@ CREATE TABLE rt_delivery_service_states (
   resumed_at INTEGER,
   version INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL, needs_check_since INTEGER
+  CHECK (needs_check_since IS NULL OR typeof(needs_check_since) = 'integer'), needs_check_version INTEGER
+  CHECK (needs_check_version IS NULL OR typeof(needs_check_version) = 'integer'), checked_through_version INTEGER
+  CHECK (checked_through_version IS NULL OR typeof(checked_through_version) = 'integer'),
   PRIMARY KEY (store_id, service),
   CHECK (intake_status = 'stopped' OR stop_until IS NULL)
 );
@@ -12851,6 +12859,9 @@ CREATE INDEX rt_confirmation_reservation ON rt_reservation_confirmations(reserva
 
 CREATE INDEX rt_delivery_dispatches_due
   ON rt_delivery_dispatches(status, next_attempt_at);
+
+CREATE INDEX rt_delivery_dispatches_intake_version
+  ON rt_delivery_dispatches(store_id, target_kind, target_id, target_version);
 
 CREATE INDEX rt_delivery_dispatches_target
   ON rt_delivery_dispatches(target_kind, target_id, requested_at);
