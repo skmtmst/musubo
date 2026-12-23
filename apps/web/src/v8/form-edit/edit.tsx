@@ -347,7 +347,15 @@ function FormEditInner({
           if (!res.success) { setReferencesError(true); throw new Error('references unavailable') }
           return res.data
         }
+        const restricted: FormRefs['restricted'] = {
+          ...('restricted' in tagRes ? { tags: true as const } : {}),
+          ...('restricted' in ffRes ? { friendFields: true as const } : {}),
+          ...('restricted' in scenarioRes ? { scenarios: true as const } : {}),
+          ...('restricted' in reminderRes ? { reminders: true as const } : {}),
+          ...('restricted' in templateRes ? { templates: true as const } : {}),
+        }
         setRefs({
+          restricted,
           tags: rowsOf(tagRes).map((t) => ({ id: t.id, name: t.name, groupId: t.groupId ?? null })),
           friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster, folderId: f.folderId })),
           scenarios: rowsOf(scenarioRes).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })),

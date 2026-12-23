@@ -479,7 +479,8 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
     { value: '', label: '保存しない' },
     ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: `友だち情報「${f.name}」`, disabled: f.ecIsMaster })),
   ]
-  if (current && !refs.friendFields.some((f) => f.id === current)) options.push({ value: current, label: '友だち情報「（消えた項目）」', disabled: false })
+  const fieldsRestricted = Boolean(refs.restricted?.friendFields)
+  if (current && !fieldsRestricted && !refs.friendFields.some((f) => f.id === current)) options.push({ value: current, label: '友だち情報「（消えた項目）」', disabled: false })
   return (
     <div className={styles.saveTo}>
       <span className={styles.fieldLabel}><HelpTipLabel label="答えを保存する先" help={<>選んだ答えを友だち情報のどの項目に残すかを選びます。残すと絞り込みや差し込みに使えます。本名・表示名・メモへの保存は「詳しい設定」で設定します。</>} /></span>
@@ -487,6 +488,7 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
         <SaveErrorField names={["current"]}><EntitySelect
           kind="friend_field" aria-label="答えを保存する先"
           size="full"
+          candidatesStatus={fieldsRestricted ? 'forbidden' : undefined}
           value={current}
           onChange={(value) => {
             const rest = (block.destinations?.friendFieldIds ?? []).slice(1)
