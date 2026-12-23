@@ -2220,7 +2220,7 @@
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
 - [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/673-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
-- [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/0000-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
+- [クーポンの下書き保存・公開時チェックと配信での未公開クーポン表示の反映履歴](release-log/unreleased/0000-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
 
 - [友だち追加URLで選べなくなったクーポンの名前と理由を出す反映履歴](release-log/unreleased/0000-kenta-inflow-coupon-pick.md) — 反映履歴、確認 2026-12-23。
 
@@ -2321,6 +2321,6 @@
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
 
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
-- [すべての友だち追加への配信・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/0000-kenta-usability-api.md) — 反映履歴、確認 2026-12-23。
+- [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/0000-kenta-usability-api.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/0000-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の速度検査（2026-12-23）](restaurant-visit-speed-1223.md) — 検証記録、確認 2026-12-23。
