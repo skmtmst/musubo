@@ -1,6 +1,6 @@
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
-- [使用中の画像を消さない削除の守りの修正履歴](release-log/unreleased/pending-kenta-media-delete-guard.md)
+- [使用中の画像を消さない削除の守りの修正履歴](release-log/unreleased/673-kenta-media-delete-guard.md)
 - [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
 - [お知らせの上下のすき間の修正履歴](release-log/unreleased/673-kenta-notice-gap.md)
 - [すべての友だち追加への配信（サーバー側）の変更履歴](release-log/unreleased/673-kenta-usability-api.md)
@@ -2215,7 +2215,7 @@
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。
-- [言葉と作るボタンの場所をそろえ、予約台帳から休業日を登録できるようにした反映履歴](release-log/unreleased/0000-kenta-words-buttons.md) — 反映履歴、確認 2026-12-23。
+- [言葉と作るボタンの場所をそろえ、予約台帳から休業日を登録できるようにした反映履歴](release-log/unreleased/673-kenta-words-buttons.md) — 反映履歴、確認 2026-12-23。
 - [見た目の列車2（使いやすさ9件・差し込む窓・受信箱の会話の上）の変更履歴](release-log/unreleased/673-kenta-train-look2.md) — 反映履歴、確認 2026-12-23。
 - [飲食店の空き・コース判定の反映履歴](release-log/unreleased/654-kenta-seat-availability.md) — 反映履歴、確認 2026-12-22。
 
