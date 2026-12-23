@@ -1,4 +1,4 @@
-import { findDirectMediaUsages } from '../features/media/index.js';
+import { findDirectMediaUsages, MediaUsageUnverifiedError, withoutLedgerDuplicates, type DirectMediaUsage } from '../features/media/index.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
@@ -272,8 +272,10 @@ export const get__api_media_id_delete_impact_5 = async (c: Context<Env, "/api/me
     const snapshot = await getMediaDeleteImpactSnapshot(c.env.DB, c.req.param('id'), accountId, checkedAt);
     if (!snapshot) return c.json({ success: false, error: 'Not found' }, 404);
     const { impact, usages } = snapshot;
-    const direct = await findDirectMediaUsages(c.env.DB, existing, accountId);
-    const directReferences = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: 'available' as const, scannedAt: checkedAt, refKind: row.refKind, refId: row.refId, reference: null }));
+    const found = await directUsagesOrUnverified(c.env.DB, existing, accountId);
+    const direct = withoutLedgerDuplicates(found.direct, usages);
+    const directVerified = found.verified;
+    const directReferences = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt, refKind: row.refKind, refId: row.refId, reference: null }));
     /*
       R34: 版の表が無い環境では版の一覧が読めない。全体を503にせず、
       版なしで続けて「未確認」として返す。
@@ -292,7 +294,7 @@ export const get__api_media_id_delete_impact_5 = async (c: Context<Env, "/api/me
       usageCount 0 でも未確認として返し、削除も止める（canDelete false）。
       確かめられないものは消させない。
     */
-    const verified = versionsReady && (scan.skippedTables ?? []).length === 0;
+    const verified = versionsReady && directVerified && (scan.skippedTables ?? []).length === 0;
     const verifiedImpact = verified ? impact : {
       ...impact,
       canDelete: false,
@@ -442,8 +444,9 @@ export const post__api_media_id_replace_usages_7 = async (c: Context<Env, "/api/
           r2_key: current.plan.replacement.r2_key,
         }),
       ]);
-      remainingUsageCount = (await getMediaUsages(c.env.DB, current.plan.source.id)).length
-        + (await findDirectMediaUsages(c.env.DB, current.plan.source, accountId)).length;
+      const remainingLedger = await getMediaUsages(c.env.DB, current.plan.source.id);
+      remainingUsageCount = remainingLedger.length
+        + withoutLedgerDuplicates(await findDirectMediaUsages(c.env.DB, current.plan.source, accountId), remainingLedger).length;
       // 残るはずの件数は「置換不可として残した分」ちょうど。全件実行なら0、
       // 部分実行なら置換不可の件数。多くても少なくても曖昧にしない。
       const expectedRemaining = current.impact.usageCount - applied.appliedUsageCount;
@@ -478,6 +481,66 @@ export const post__api_media_id_replace_usages_7 = async (c: Context<Env, "/api/
   }
 };
 
+/** 読めない使用元があれば「使っていない」と言い切らない。それ以外の失敗は投げる。 */
+async function directUsagesOrUnverified(db: D1Database, media: { id: string; r2_key: string }, accountId: string): Promise<{ direct: DirectMediaUsage[]; verified: boolean }> {
+  try {
+    return { direct: await findDirectMediaUsages(db, media, accountId), verified: true };
+  } catch (error) {
+    if (!(error instanceof MediaUsageUnverifiedError)) throw error;
+    logger.error("contents.media_usage_unverified");
+    return { direct: [], verified: false };
+  }
+}
+
+/**
+ * 消してよいかを、今の本文から確かめる。
+ *
+ * 補修走査は見つからなかった台帳の記録を整理する。整理は走査が見ている列にしか
+ * 効かないので、判定は台帳だけに頼らず、画像を持つ列を直接見た結果と合わせて決める。
+ */
+async function mediaDeleteDecision(db: D1Database, media: { id: string; r2_key: string }, accountId: string, checkedAt: string) {
+  const scan = await scanSingleMediaUsage(db, checkedAt, { id: media.id, r2_key: media.r2_key });
+  const snapshot = await getMediaDeleteImpactSnapshot(db, media.id, accountId, checkedAt);
+  if (!snapshot) return null;
+  const found = await directUsagesOrUnverified(db, media, accountId);
+  const direct = withoutLedgerDuplicates(found.direct, snapshot.usages);
+  const directVerified = found.verified;
+  // 読み残しがあるときは使われていないと断定できない。確かめられないものは消させない。
+  const verified = (scan.skippedTables ?? []).length === 0 && directVerified;
+  const references = [...snapshot.impact.references, ...direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt }))];
+  const inUse = !snapshot.impact.canDelete || direct.length > 0;
+  return {
+    verified,
+    impact: {
+      ...snapshot.impact,
+      usageCount: snapshot.impact.usageCount + direct.length,
+      references,
+      canDelete: verified && !inUse,
+      recommendedAction: verified && !inUse ? snapshot.impact.recommendedAction : 'review_references' as const,
+    },
+  };
+}
+
+function mediaDeleteBlocked(c: Context<Env>, decision: NonNullable<Awaited<ReturnType<typeof mediaDeleteDecision>>>) {
+  const { impact, verified } = decision;
+  return c.json(
+    verified
+      ? {
+        success: false,
+        error: `このファイルは ${impact.usageCount} か所で使われています。先に使用先から外してください。`,
+        code: 'media_delete_blocked',
+        data: { ...impact, verified },
+      }
+      : {
+        success: false,
+        error: '使用先を確かめられなかったため削除できません。使用先を読み直してから、もう一度お試しください。',
+        code: 'media_delete_unverified',
+        data: { ...impact, verified },
+      },
+    409,
+  );
+}
+
 export const delete__api_media_id_8 = async (c: Context<Env, "/api/media/:id">) => {
   try {
     const id = c.req.param('id');
@@ -489,59 +552,43 @@ export const delete__api_media_id_8 = async (c: Context<Env, "/api/media/:id">) 
     const existing = await getMediaById(c.env.DB, id, accountId);
     if (!existing) return c.json({ success: false, error: 'Not found' }, 404);
 
-    const checkedAt = jstNow();
-    const scan = await scanSingleMediaUsage(c.env.DB, checkedAt, {
-      id: existing.id,
-      r2_key: existing.r2_key,
-    });
-    const snapshot = await getMediaDeleteImpactSnapshot(c.env.DB, id, accountId, checkedAt);
-    if (!snapshot) return c.json({ success: false, error: 'Not found' }, 404);
-    const direct = await findDirectMediaUsages(c.env.DB, existing, accountId);
-    // R34: 読み残しがあるときは使われていないと断定できない。確かめられ
-    // ないものは消させない（ fail-closed）。読み直しを促す409で返す。
-    const verified = (scan.skippedTables ?? []).length === 0;
-    const baseImpact = { ...snapshot.impact, usageCount: snapshot.impact.usageCount + direct.length, references: [...snapshot.impact.references, ...direct.map(row => ({ kind:row.refKind, name:row.name, href:row.href, state:'available' as const, scannedAt:checkedAt }))], canDelete: snapshot.impact.canDelete && direct.length === 0, recommendedAction: direct.length ? 'review_references' as const : snapshot.impact.recommendedAction };
-    const impact = verified ? baseImpact : {
-      ...baseImpact,
-      canDelete: false,
-      recommendedAction: 'review_references' as const,
-    };
-    if (!impact.canDelete) {
-      return c.json(
-        verified
-          ? {
-            success: false,
-            error: `このファイルは ${impact.usageCount} か所で使われています。先に使用先から外してください。`,
-            code: 'media_delete_blocked',
-            data: { ...impact, verified },
-          }
-          : {
-            success: false,
-            error: '使用先を確かめられなかったため削除できません。使用先を読み直してから、もう一度お試しください。',
-            code: 'media_delete_unverified',
-            data: { ...impact, verified },
-          },
-        409,
-      );
-    }
+    const decision = await mediaDeleteDecision(c.env.DB, existing, accountId, jstNow());
+    if (!decision) return c.json({ success: false, error: 'Not found' }, 404);
+    if (!decision.impact.canDelete) return mediaDeleteBlocked(c, decision);
 
-    // 実体の削除失敗は記録を保持して再試行できるようにする。
     if (!c.env.IMAGES) return c.json({ success: false, code: 'MEDIA_STORAGE_UNAVAILABLE', error: '保管庫へ接続できないため削除していません' }, 503);
     const lock = await claimFileDeletion(c.env.DB, mediaDeletionLockId(id), c.get('staff')?.id ?? 'unknown');
     if (!lock) return c.json({ success: false, error: 'ファイルの状態が変わりました。読み直してください' }, 409);
+    let keys: string[];
     try {
       const latest = await getMediaById(c.env.DB, id, accountId);
       if (!latest || latest.r2_key !== existing.r2_key) {
         await releaseFileDeletion(c.env.DB, lock);
         return c.json({ success: false, error: 'ファイルの状態が変わりました。読み直してください' }, 409);
       }
-      const keys = await getMediaVersionKeys(c.env.DB, id);
+      /*
+       * 占有した後にもう一度確かめる。最初の確認から占有までの間に保存された
+       * 使用先をここで拾う。占有中でも保存そのものは止めないので、この確認から
+       * 行を消すまでの短い間に保存された使用先は拾えない（残る隙間）。
+       */
+      const recheck = await mediaDeleteDecision(c.env.DB, latest, accountId, jstNow());
+      if (!recheck || !recheck.impact.canDelete) {
+        await releaseFileDeletion(c.env.DB, lock);
+        return recheck ? mediaDeleteBlocked(c, recheck) : c.json({ success: false, error: 'Not found' }, 404);
+      }
+      keys = [...new Set([existing.r2_key, ...await getMediaVersionKeys(c.env.DB, id)])];
       await fileDeletionGuard(c.env.DB, lock).first();
-      await c.env.IMAGES.delete([...new Set([existing.r2_key, ...keys])]);
+      // 行を先に消す。消えた画像は選ぶ画面に出ず、新しく使われにくくなる。
       await deleteMedia(c.env.DB, id, accountId, { lockId: lock.id, token: lock.token, r2Key: existing.r2_key });
     } catch {
       await releaseFileDeletion(c.env.DB, lock).catch(() => {});
-      return c.json({ success: false, code: 'MEDIA_STORAGE_DELETE_FAILED', error: 'ファイルを削除できませんでした。記録を保持しているので、もう一度お試しください' }, 503);
+      return c.json({ success: false, code: 'MEDIA_DELETE_FAILED', error: 'ファイルを削除できませんでした。もう一度お試しください' }, 503);
+    }
+    // 実体は最後に消す。失敗しても使用中の画像は壊れず、保管庫に使われない実体が残るだけ。
+    try {
+      await c.env.IMAGES.delete(keys);
+    } catch {
+      logger.error("contents.media_id_delete_storage_left");
     }
     return c.json({ success: true, data: null });
   } catch (err) {

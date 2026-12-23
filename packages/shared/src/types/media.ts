@@ -56,7 +56,21 @@ export type MediaDeleteImpactReferenceKind =
   | "form"
   | "auto_reply"
   | "visit_stamp_card"
-  | "common_var";
+  | "common_var"
+  | "line_sender"
+  | "company_logo"
+  | "google_post"
+  | "scheduled_chat_send"
+  | "coupon_receipt"
+  | "mileage_reward"
+  | "nen_campaign"
+  | "tracked_link"
+  | "line_account"
+  | "ec_notification"
+  | "ec_auto_line_rule"
+  | "member_rank"
+  | "reminder"
+  | "style_starter_set";
 
 /** 登録メディアを消す前に、運用者が確認する現在の使用先。 */
 export interface MediaDeleteImpactReference {

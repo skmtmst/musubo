@@ -13,6 +13,7 @@ import {
 } from '@line-crm/db';
 
 import { createFeatureJobGate } from '../../services/feature-enforcement.js';
+import { normalizedReferenceSql, normalizeReferenceText } from './media-reference-guard.js';
 
 /**
  * メディアの使用台帳の欠損を補修する。
@@ -31,7 +32,7 @@ const SOURCES: Array<{ refKind: MediaRefKind; table: string; idColumn: string; c
     refKind: 'template',
     table: 'templates',
     idColumn: 'id',
-    columns: ['message_content', 'draft_message_content'],
+    columns: ['message_content', 'draft_message_content', 'message_bubbles_json', 'draft_message_bubbles_json'],
   },
   {
     refKind: 'broadcast',
@@ -66,9 +67,9 @@ function sourceTable(source: typeof SOURCES[number]): string {
       THEN common_var_snapshot ELSE NULL END AS common_var_snapshot FROM broadcasts b)`;
   if (source.activeOnly) return `(SELECT id,${source.columns.join(',')} FROM ${source.table} WHERE deleted_at IS NULL)`;
   if (source.refKind !== 'template') return source.table;
-  return `(SELECT id, message_content, draft_message_content FROM templates
+  return `(SELECT id, message_content, draft_message_content, message_bubbles_json, draft_message_bubbles_json FROM templates
     UNION ALL SELECT id, payload_json AS message_content,
-      draft_payload_json AS draft_message_content FROM broadcast_message_assets)`;
+      draft_payload_json AS draft_message_content, NULL, NULL FROM broadcast_message_assets)`;
 }
 
 export interface ScanResult {
@@ -130,7 +131,7 @@ async function findMatches(
         // 副作用として、トークンに %・_ が含まれていても誤ってワイルドカード
         // として扱われず、検索対象が意図せず広がるのを防ぐ。
         const conditions = source.columns
-          .flatMap((col) => chunk.map(() => source.mediaIdMatch ? `${col} = ?` : `instr(${col}, ?) > 0`))
+          .flatMap((col) => chunk.map(() => source.mediaIdMatch ? `${col} = ?` : `instr(${normalizedReferenceSql(col)}, ?) > 0`))
           .join(' OR ');
         const binds = source.columns.flatMap(() => chunk.map((token) => token));
         const rows = await db
@@ -302,6 +303,7 @@ export async function scanMediaUsage(
     const searchable = source.columns
       .map((column) => row[column])
       .filter((value): value is string => typeof value === 'string')
+      .map(normalizeReferenceText)
       .join('\n');
     const rowUsages: typeof usages = [];
     for (const item of media.results) {
