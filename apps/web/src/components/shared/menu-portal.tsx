@@ -384,9 +384,13 @@ export default function MenuPortal({
        * 重なった器同士は、それぞれ自分の外への押下だけで閉じる。
        */
       const element = target as Partial<HTMLElement>
-      if (typeof element.closest === 'function' && element.closest('[data-menu-portal]')) return
+      const otherPanel = typeof element.closest === 'function' ? element.closest('[data-menu-portal]') : null
+      /* 下にある面（この面を開いた親の面など）の中を押した時は、この面の外側として閉じる。 */
+      if (otherPanel && !(openPanels.indexOf(otherPanel as HTMLDivElement) >= 0 && openPanels.indexOf(otherPanel as HTMLDivElement) < openPanels.indexOf(panel))) return
       // 面より上に窓が重なっている間の押下は、その窓のもの（面の外側を押したことにしない）。
       if (modalAbove(anchorRef.current())) return
+      /* 外側の1回の押下で閉じるのは、いちばん上の面だけ（Escape と同じ順）。上の面が閉じた後の押下で次の面が閉じる。 */
+      if (openPanels.at(-1) !== panel) return
       closeRef.current()
     }
     const onKeyDown = dismissOnEscape

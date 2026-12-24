@@ -179,6 +179,79 @@ describe('頭の3つの印と保存した検索', () => {
     expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull()
   })
 
+  it.each(['外側', 'Escape'] as const)('対応状況の候補を開いて%sを操作すると最上段だけ閉じる', async (mode) => {
+    await act(async () => root.render(<ChatsPage />))
+    const filter = host.querySelector<HTMLButtonElement>('button[aria-label="絞り込み"]')!
+    await act(async () => { filter.focus(); filter.click() })
+    const status = document.querySelector<HTMLButtonElement>('button[aria-label="対応状況で絞り込む"]')!
+    await act(async () => { status.focus(); status.click() })
+    const list = document.getElementById(status.getAttribute('aria-controls')!)!
+    expect(list?.getAttribute('role')).toBe('listbox')
+    expect(status.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => {
+      if (mode === '外側') document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      else (document.activeElement ?? list).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect.soft(document.getElementById(list.id)).toBeNull()
+    expect(filter.getAttribute('aria-expanded')).toBe('true')
+    if (mode === 'Escape') expect(document.activeElement).toBe(status)
+  })
+
+  it('保存した検索の読み込み中に閉じて開き直せる', async () => {
+    let resolvePending!: (value: Response) => void
+    const pending = new Promise<Response>(resolve => { resolvePending = resolve })
+    vi.stubGlobal('fetch', (input: string | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      return url.pathname === '/api/inbox/saved-views' && url.searchParams.get('lineAccountId') ? pending : responseFor(url)
+    })
+    await act(async () => root.render(<ChatsPage />))
+    const saved = host.querySelector<HTMLButtonElement>('button[aria-label="保存した検索"]')!
+    await act(async () => saved.click())
+    expect(saved.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(saved.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => resolvePending(responseFor(new URL('http://localhost/api/inbox/saved-views?lineAccountId=account-a'))))
+    expect(saved.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => saved.click())
+    await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
+    expect(saved.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('絞り込みの中の候補を開いて外側を押すと、1回目は候補だけ・2回目で絞り込みが閉じる', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const filter = host.querySelector('button[aria-label="絞り込み"]') as HTMLButtonElement
+    await act(async () => filter.click())
+    await eventually(() => expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull())
+    const panel = document.querySelector('[role="dialog"][aria-label="絞り込み"]') as HTMLElement
+    const status = panel.querySelector('button[aria-label="対応状況で絞り込む"]') as HTMLButtonElement
+    await act(async () => { status.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); status.click() })
+    await eventually(() => expect(document.querySelectorAll('[data-menu-portal]').length).toBe(2))
+    await act(async () => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(filter.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')?.querySelector('button[aria-label="対応状況で絞り込む"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('[data-menu-portal]').length).toBe(1)
+    await act(async () => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(filter.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('絞り込みの中の候補を開いて絞り込みの中（候補の外）を押すと、候補だけ閉じて絞り込みは残る', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const filter = host.querySelector('button[aria-label="絞り込み"]') as HTMLButtonElement
+    await act(async () => filter.click())
+    await eventually(() => expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull())
+    const panel = document.querySelector('[role="dialog"][aria-label="絞り込み"]') as HTMLElement
+    const status = panel.querySelector('button[aria-label="対応状況で絞り込む"]') as HTMLButtonElement
+    await act(async () => { status.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); status.click() })
+    await eventually(() => expect(document.querySelectorAll('[data-menu-portal]').length).toBe(2))
+    const heading = [...panel.querySelectorAll('*')].find((item) => item.children.length === 0 && item.textContent === '担当') as HTMLElement
+    await act(async () => heading.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(filter.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')?.querySelector('button[aria-label="対応状況で絞り込む"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('[data-menu-portal]').length).toBe(1)
+  })
+
   it('保存した検索内の操作メニューは親を閉じずに操作できる', async () => {
     await act(async () => root.render(<ChatsPage />))
     const button = host.querySelector('button[aria-label="保存した検索"]') as HTMLButtonElement
@@ -186,8 +259,10 @@ describe('頭の3つの印と保存した検索', () => {
     await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
     const menuButton = document.querySelector('button[aria-label="未対応だけの操作"]') as HTMLButtonElement
     await act(async () => menuButton.click())
-    await eventually(() => expect(document.querySelector('[data-menu-portal]')).not.toBeNull())
-    const portal = document.querySelector('[data-menu-portal]')!
+    await eventually(() => expect(document.querySelectorAll('[data-menu-portal]').length).toBe(2))
+    // 押すのは開いた操作メニュー（いちばん上の面）。
+    const portal = [...document.querySelectorAll('[data-menu-portal]')].at(-1)!
+    expect(portal.querySelector('[role="menu"], [role="menuitem"], button')).not.toBeNull()
     await act(async () => portal.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
     expect(button.getAttribute('aria-expanded')).toBe('true')
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))

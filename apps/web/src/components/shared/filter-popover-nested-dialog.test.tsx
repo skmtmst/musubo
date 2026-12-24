@@ -327,3 +327,51 @@ it('閉じかけの浮き窓を中の窓ごともう一度開いても、浮き�
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)) })
   expect(screen.getByText('閉じかけでも残る中身')).toBeTruthy()
 })
+
+function Level({ depth, max }: { depth: number; max: number }) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  return <>
+    <button ref={anchor} onClick={() => setOpen(true)}>{`${depth}段目を開く`}</button>
+    <MenuPortal open={open} getAnchor={() => anchor.current} onClose={() => setOpen(false)}>
+      <p>{`${depth}段目の中身`}</p>
+      {depth < max ? <Level depth={depth + 1} max={max} /> : null}
+    </MenuPortal>
+  </>
+}
+
+const pressOutside = (target: Element = document.body) => act(async () => { target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+const shown = (text: string) => screen.queryByText(text) !== null
+
+it('3段重ねの浮き窓は、外側を押すたびにいちばん上から1枚ずつ閉じる', async () => {
+  render(<Level depth={1} max={3} />)
+  for (const depth of [1, 2, 3]) { fireEvent.click(screen.getByRole('button', { name: `${depth}段目を開く` })); await flush() }
+  expect([shown('1段目の中身'), shown('2段目の中身'), shown('3段目の中身')]).toEqual([true, true, true])
+  await pressOutside(); await flush()
+  expect([shown('1段目の中身'), shown('2段目の中身'), shown('3段目の中身')]).toEqual([true, true, false])
+  await pressOutside(); await flush()
+  expect([shown('1段目の中身'), shown('2段目の中身')]).toEqual([true, false])
+  await pressOutside(); await flush()
+  expect(shown('1段目の中身')).toBe(false)
+})
+
+it('3段重ねで1段目の中を押すと、いちばん上だけ閉じ、もう1回で2段目が閉じて1段目は残る', async () => {
+  render(<Level depth={1} max={3} />)
+  for (const depth of [1, 2, 3]) { fireEvent.click(screen.getByRole('button', { name: `${depth}段目を開く` })); await flush() }
+  await pressOutside(screen.getByText('1段目の中身')); await flush()
+  expect([shown('1段目の中身'), shown('2段目の中身'), shown('3段目の中身')]).toEqual([true, true, false])
+  await pressOutside(screen.getByText('1段目の中身')); await flush()
+  expect([shown('1段目の中身'), shown('2段目の中身')]).toEqual([true, false])
+})
+
+it('窓の中で重ねた浮き窓も、窓の中（浮き窓の外）を押すたびに上から1枚ずつ閉じ、窓は残る', async () => {
+  render(<Dialog open onClose={() => {}} title="重ねを試す窓"><p>窓の本文</p><Level depth={1} max={2} /></Dialog>)
+  await flush()
+  for (const depth of [1, 2]) { fireEvent.click(screen.getByRole('button', { name: `${depth}段目を開く` })); await flush() }
+  expect([shown('1段目の中身'), shown('2段目の中身')]).toEqual([true, true])
+  await pressOutside(screen.getByText('窓の本文')); await flush()
+  expect([shown('1段目の中身'), shown('2段目の中身')]).toEqual([true, false])
+  await pressOutside(screen.getByText('窓の本文')); await flush()
+  expect(shown('1段目の中身')).toBe(false)
+  expect(shown('窓の本文')).toBe(true)
+})
