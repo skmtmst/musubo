@@ -224,3 +224,10 @@ it('保存済みタグの取得に失敗しても書き換えずに読み直す�
   expect(net.forgotten).toEqual(['acc-1'])
   expect(net.updates).toEqual([])
 })
+
+it('タグの返事に一覧が無い時は、読み込み中のまま止まらず読み込めなかったと出す', async () => {
+  net.tags = async () => ({ success: true as const, data: null as unknown as unknown[] })
+  await renderEditor()
+  expect(tagField()).toContain('タグを読み込めませんでした')
+  expect(screen.getByRole('button', { name: 'もう一度試す' })).toBeTruthy()
+})

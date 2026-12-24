@@ -13,6 +13,7 @@ import { useAccount } from '@/contexts/account-context'
 
 import InlineActionRowsV8 from './inline-action-rows-v8'
 import { scenarioReferenceData } from '@/components/scenarios/scenario-reference-data'
+import { isListResult } from '@/components/shared/list-result'
 
 /**
  * アクションで選ぶものを読む。
@@ -47,10 +48,12 @@ export function useActionOptions(): ActionOptions {
     const settle = <T,>(kind: keyof ActionOptionStatuses, request: () => Promise<{ success: true; data: T } | { success: false; error: string }>, apply: (data: T) => Partial<ActionOptions>) => {
       void Promise.resolve().then(request).then((response) => {
         if (cancelled) return
-        const status: CandidateStatus = response.success ? 'ready' : response.error === 'feature_disabled' ? 'off' : 'error'
-        const loaded = response.success ? apply(response.data) : {}
+        /* 成功の印があっても一覧の形でない返事は、読めなかった時と同じく失敗にする。 */
+        const listed = kind === 'notificationRules' ? response.success && Array.isArray((response.data as { items?: unknown } | null)?.items) : isListResult(response)
+        const status: CandidateStatus = listed ? 'ready' : !response.success && response.error === 'feature_disabled' ? 'off' : 'error'
+        const loaded = listed && response.success ? apply(response.data) : {}
         setOptions((now) => finish({ ...now, ...loaded, statuses: { ...now.statuses, [kind]: status } }))
-      }, (error: unknown) => {
+      }).catch((error: unknown) => {
         if (cancelled) return
         setOptions((now) => finish({ ...now, statuses: { ...now.statuses, [kind]: featureOff(error) ? 'off' : 'error' } }))
       })

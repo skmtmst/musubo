@@ -292,3 +292,18 @@ it.each(['create', 'rename', 'favorite', 'archive', 'duplicate', 'removeImage'] 
   expect((await freshList).data).toEqual({ revision: 1 })
   expect((await freshStats).data).toEqual({ revision: 1 })
 })
+
+it('候補の読み直しは取得中のタグ一覧とは別の通信を使う', async () => {
+  const { scenarioReferenceData } = await import('@/components/scenarios/scenario-reference-data')
+  let finish!: (response: Response) => void
+  net.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve }))
+  net.mockResolvedValueOnce(ok([{ id: 'new', name: '現在のタグ' }]))
+  const accountId = 'independent-retry'
+  const first = scenarioReferenceData.tags(accountId)
+  scenarioReferenceData.forgetLookups(accountId)
+  const retry = scenarioReferenceData.tags(accountId)
+  finish(ok([{ id: 'old', name: '古いタグ' }]))
+  await first
+  expect(await retry).toEqual({ success: true, data: [{ id: 'new', name: '現在のタグ' }] })
+  expect(net).toHaveBeenCalledTimes(2)
+})

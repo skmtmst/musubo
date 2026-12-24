@@ -35,6 +35,7 @@ import ConditionBuilder, {
 import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { scenarioReferenceData } from './scenario-reference-data'
+import { isListResult } from '@/components/shared/list-result'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { supportMarkPill } from '@/components/shared/status-pill'
 import InlineSettings from '@/components/shared/inline-settings'
@@ -565,11 +566,12 @@ export default function ActionEditor({
     const settle = <T,>(kind: ActionLookupKind, request: () => Promise<{ success: true; data: T } | { success: false; error: string }>, apply: (data: T) => void) => {
       void Promise.resolve().then(request).then((response) => {
         if (cancelled) return
-        if (response.success) { apply(response.data); setStatuses((now) => ({ ...now, [kind]: 'ready' })); return }
-        const disabled = response.error === 'feature_disabled'
+        /* 成功の印があっても一覧の形でない返事は、読めなかった時と同じく失敗と出して読み直せるようにする。 */
+        if (isListResult(response)) { apply(response.data as T); setStatuses((now) => ({ ...now, [kind]: 'ready' })); return }
+        const disabled = !response.success && response.error === 'feature_disabled'
         setStatuses((now) => ({ ...now, [kind]: disabled ? 'off' : 'error' }))
         if (!disabled) setError('候補を読み込めませんでした。もう一度お試しください。')
-      }, () => {
+      }).catch(() => {
         if (cancelled) return
         setStatuses((now) => ({ ...now, [kind]: 'error' }))
         setError('候補を読み込めませんでした。もう一度お試しください。')

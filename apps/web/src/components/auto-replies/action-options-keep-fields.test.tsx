@@ -69,3 +69,17 @@ test('読み直しを押すと、読めていた候補も覚えている物を�
   await act(async () => result.current.retryTargets!())
   await waitFor(() => expect(account.templates).toHaveBeenCalledTimes(2))
 })
+
+test('成功の印があっても一覧の形でない返事は、読めなかったとして出し、読み直しで取り直す', async () => {
+  account.id = 'shape-null'
+  account.templates.mockReset()
+  account.templates.mockResolvedValueOnce({ success: true, data: null })
+  account.templates.mockResolvedValue({ success: true, data: rows.templates })
+  const { result } = renderHook(useActionOptions)
+  await waitFor(() => expect(result.current.statuses?.templates).toBe('error'))
+  expect(result.current.targetsLoading).toBe(false)
+  expect(result.current.templates).toEqual([])
+  await act(async () => result.current.retryTargets!())
+  await waitFor(() => expect(result.current.statuses?.templates).toBe('ready'))
+  expect(result.current.templates).toEqual(rows.templates)
+})

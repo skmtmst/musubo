@@ -156,3 +156,17 @@ describe('R23横展開 タグ・テンプレート候補は今のアカウント
     tplSpy.mockRestore()
   })
 })
+
+it('成功の印があっても配列が無い候補一覧は覚えずに取り直す', async () => {
+  const spy = vi.spyOn(api.templates, 'list')
+    .mockResolvedValueOnce({ success: true, data: null } as never)
+    .mockResolvedValueOnce({ success: true, data: [] } as never)
+  try {
+    await scenarioReferenceData.templates('independent-invalid-data')
+    await expect(scenarioReferenceData.templates('independent-invalid-data'))
+      .resolves.toEqual({ success: true, data: [] })
+    expect(spy).toHaveBeenCalledTimes(2)
+  } finally {
+    spy.mockRestore()
+  }
+})
