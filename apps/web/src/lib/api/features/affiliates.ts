@@ -8,6 +8,7 @@ import type {
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
+  AffiliateSettlementRecord,
   AffiliateStatement,
   AffiliateOffer,
   OfferVersion,
@@ -167,6 +168,10 @@ export const affiliatesMethods = {
     paymentPreview: (id: string, lineAccountId: string) =>
       fetchApi<ApiResponse<AffiliateSettlementPreview>>(
         `/api/affiliate-payments/${id}/preview?${new URLSearchParams({ lineAccountId })}`,
+      ),
+    settlementRecords: (id: string, lineAccountId: string, settlementKey?: string | null) =>
+      fetchApi<ApiResponse<{ items: AffiliateSettlementRecord[]; truncated: boolean }>>(
+        `/api/affiliate-payments/${id}/settlements?${new URLSearchParams({ lineAccountId, ...(settlementKey ? { settlementKey } : {}) })}`,
       ),
     confirmPayment: (
       id: string,

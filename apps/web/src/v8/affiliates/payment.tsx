@@ -33,6 +33,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
+import { SettledPaymentsDrawer } from './settled-payments'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
   BulkStatementConfirmDialog,
@@ -155,6 +156,8 @@ export default function PaymentTab() {
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
   const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string } | null>(null)
+  /* 確定した支払いを開いている人。店が替わったら出さない。 */
+  const [settledTarget, setSettledTarget] = useState<{ id: string; name: string; accountId: string; settlementKey?: string } | null>(null)
   const [closeOpen, setCloseOpen] = useState(false)
   const [closed, setClosed] = useState<AffiliateAccountSettlementResult | null>(null)
   const [resumed, setResumed] = useState<AffiliateSettlementResume | null>(null)
@@ -1250,7 +1253,8 @@ export default function PaymentTab() {
                   {/* 行の右端は「…」メニューに統一し、明細確認はその中から開く。 */}
                   <RowMenu
                     label={`${item.affiliateName}の支払いの操作`}
-                    items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) }]}
+                    items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) },
+                      ...(readonly ? [] : [{ id: 'settled', label: '確定した支払いを見る', onSelect: () => { if (accountId) setSettledTarget({ id: item.affiliateId, name: item.affiliateName, accountId }) } }])]}
                   />
                 </ActionCell>
               </Tr>
@@ -1367,7 +1371,9 @@ export default function PaymentTab() {
             periodTo={preview?.periodTo ?? null}
             onClose={() => setConfirmTarget(null)}
             onConfirmed={() => { void load() }}
+            onShowSettled={(settlementKey) => { if (confirmTarget) setSettledTarget({ ...confirmTarget, accountId, settlementKey }) }}
           />
+          <SettledPaymentsDrawer target={settledTarget?.accountId === accountId ? settledTarget : null} accountId={accountId} readonly={readonly} onClose={() => setSettledTarget(null)} />
         </> : null}
       </>}
     >

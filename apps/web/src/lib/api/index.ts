@@ -313,6 +313,7 @@ export type {
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
+  AffiliateSettlementRecord,
   AffiliateStatement,
 } from './types/affiliates'
 export type {

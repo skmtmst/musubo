@@ -40,6 +40,7 @@ import {
 } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { StatusPill } from './parts'
+import { SettledPayments, usePaymentLockedReason } from './settled-payments'
 import { isUncertainFailure } from './uncertain-failure'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
 import { unconfirmedApproval } from './approvals'
@@ -72,6 +73,7 @@ export default function AffiliateDrawer({
   accountId,
   readonly,
   startInEdit,
+  startInPayment = false,
   linkBaseUrl,
   onClose,
   onChanged,
@@ -82,6 +84,8 @@ export default function AffiliateDrawer({
   readonly: boolean
   /** 「編集」から開いたとき、支払いのタブの報酬の約束を最初から開く。 */
   startInEdit: boolean
+  /** 「確定した支払いを見る」から開いたとき、支払いのタブを最初に出す。 */
+  startInPayment?: boolean
   linkBaseUrl: string | null
   onClose: () => void
   onChanged: () => void
@@ -89,7 +93,7 @@ export default function AffiliateDrawer({
 }) {
   const saveErrors = useSaveFormErrors()
   const period = useMemo(() => currentSettlementPeriod(), [])
-  const [tab, setTab] = useUrlTab(DRAWER_TABS.map(t => t.key), startInEdit ? 'payment' : 'summary', 'affiliates')
+  const [tab, setTab] = useUrlTab(DRAWER_TABS.map(t => t.key), startInEdit || startInPayment ? 'payment' : 'summary', 'affiliates')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [report, setReport] = useState<ReportV2 | null>(null)
@@ -128,6 +132,8 @@ export default function AffiliateDrawer({
   const protectLocal = (action: () => void) => { localActions.current.add(action); guard.guarded(action) }
   const [editing, setEditing] = useState(startInEdit)
   const [paymentOpen, setPaymentOpen] = useState(false)
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const paymentLockedReason = usePaymentLockedReason()
   const journeyCursor = useRef<{ beforeAt: string; beforeId: string } | null>(null)
 
   /* 世代番号。別の対象へ切り替えたあとに届いた古い応答を破棄する。 */
@@ -499,6 +505,9 @@ export default function AffiliateDrawer({
           <p className={styles.empty}>この人には、今回締められる報酬がありません。</p>
         )}
       </section>
+      {accountId && tab === 'payment' ? (
+        <SettledPayments key={`${accountId}:${affiliate.id}`} person={{ id: affiliate.id, name: affiliate.name, lineLinked: Boolean(affiliate.friendId) }} accountId={accountId} readonly={readonly} settlementKey={settledKey} />
+      ) : null}
       {editing && !readonly ? (
         <SettlementEditor
           key={affiliate.id}
@@ -526,7 +535,7 @@ export default function AffiliateDrawer({
       <Drawer open title={affiliate.name} description={subLine} width="editor" heightMode="viewport" layout="inset" initialFocus="panel" dirty={settlementDirty || nameDirty} busy={paymentOpen || savingSettlement || nameSaving} onClose={onClose}
         status={<StatusPill tone={affiliate.isActive ? 'active' : 'neutral'}>{affiliate.isActive ? '計測中' : '停止中'}</StatusPill>}
         toolbar={<Tabs label="詳細の中身" items={DRAWER_TABS.map(item => ({ label: item.label, current: tab === item.key, onClick: () => { if (item.key !== tab) protectLocal(() => { if (settlementDirty) setEditing(false); setTab(item.key) }) } }))} />}
-        actions={{ primary: (editing && tab === 'payment' && !readonly ? <Button variant="primary" type="submit" form={settlementFormId} busy={savingSettlement} busyLabel="保存しています">取り決めを保存する</Button> : <Button type="button" variant="primary" disabled={!accountId || settlementState !== 'ready' || !settlement} title={settlement ? undefined : '今回締められる報酬がありません'} onClick={() => setPaymentOpen(true)}>
+        actions={{ primary: (editing && tab === 'payment' && !readonly ? <Button variant="primary" type="submit" form={settlementFormId} busy={savingSettlement} busyLabel="保存しています">取り決めを保存する</Button> : <Button type="button" variant="primary" disabled={!accountId || settlementState !== 'ready' || !settlement} lockedReason={paymentLockedReason} title={settlement ? undefined : '今回締められる報酬がありません'} onClick={() => setPaymentOpen(true)}>
                 <Check size={16} aria-hidden="true"/>
                 支払いを確定する
               </Button>),
@@ -558,6 +567,7 @@ export default function AffiliateDrawer({
           periodTo={period.periodTo}
           onClose={() => setPaymentOpen(false)}
           onConfirmed={() => { onChanged(); reloadAll() }}
+          onShowSettled={(key) => { setSettledKey(key); setTab('payment') }}
         />
       ) : null}
     </></SaveErrorScope>

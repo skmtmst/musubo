@@ -26,6 +26,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
+import { usePaymentLockedReason } from './settled-payments'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
@@ -237,6 +238,7 @@ export function AffiliatePaymentConfirmDialog({
   periodTo,
   onClose,
   onConfirmed,
+  onShowSettled,
 }: {
   target: { id: string; name: string } | null
   accountId: string
@@ -244,6 +246,8 @@ export function AffiliatePaymentConfirmDialog({
   periodTo: string | null
   onClose: () => void
   onConfirmed: () => void
+  /** この人の確定した支払いを開く。鍵は、結果を確かめたい確定の操作のもの。 */
+  onShowSettled?: (settlementKey: string) => void
 }) {
   const saveErrors = useSaveFormErrors()
   const confirmedScope = useRef<{ targetId: string; accountId: string; stale: boolean } | null>(null)
@@ -283,6 +287,9 @@ export function AffiliatePaymentConfirmDialog({
   const [settledBefore, setSettledBefore] = useState<SettledTotal | null>(null)
   const [settledNow, setSettledNow] = useState<SettledTotal | null>(null)
 
+  /* 結果や明細を、確定した支払いの欄で確かめられる操作の鍵。 */
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const roleReason = usePaymentLockedReason()
   const [pendingDeduction, setPendingDeduction] = useState<PendingDeduction>('unknown')
 
   const load = useCallback(async (sent: typeof unsure = null) => {
@@ -352,6 +359,7 @@ export function AffiliatePaymentConfirmDialog({
     setStatementKey(crypto.randomUUID())
     setIssueStatement(true)
     setUnsure(null)
+    setSettledKey(null)
     void load()
   }, [load, targetId])
 
@@ -372,6 +380,7 @@ export function AffiliatePaymentConfirmDialog({
         return
       }
       setUnsure(null)
+      setSettledKey(null)
       if (issueStatement) {
         try {
           const statement = await api.affiliates.createStatement({
@@ -383,15 +392,19 @@ export function AffiliatePaymentConfirmDialog({
           if (!statement.success) throw new Error(statement.error)
           if (statement.notificationStatus === 'failed' && statement.notificationRetryable) {
             onConfirmed()
+            setSettledKey(idempotencyKey)
             setError('支払明細は作成しましたが、LINEの知らせを送れませんでした。もう一度押すと知らせだけ送り直せます。')
             return
           }
         } catch (saveFailure) {
           const fieldFailure = saveErrors.capture(saveFailure)
           onConfirmed()
+          setSettledKey(idempotencyKey)
           { if (!fieldFailure)
 
-          setError('支払いは確定しましたが、支払明細とLINE通知を作れませんでした。同じ画面でもう一度お試しください。') }
+          setError(isUncertainFailure(saveFailure)
+            ? '支払いは確定しました。支払明細を作れたかは、確認できませんでした。「確定した支払いを見る」で確かめてください。'
+            : '支払いは確定しましたが、支払明細とLINE通知を作れませんでした。同じ画面でもう一度お試しください。') }
           return
         }
       }
@@ -400,6 +413,7 @@ export function AffiliatePaymentConfirmDialog({
     } catch (saveFailure) {
       if (isUncertainFailure(saveFailure)) {
         setUnsure(sent)
+        setSettledKey(idempotencyKey)
         // この後に親が読む一覧も、送る前に始まった取得中の答えを使わない。
         invalidateApiReads('/api/affiliate-payments')
         onConfirmed()
@@ -442,9 +456,12 @@ export function AffiliatePaymentConfirmDialog({
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />キャンセル</Button>
-            {!invalidSession && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
+            {!invalidSession && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} lockedReason={roleReason} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
                 <Check size={16} />{`${yen(preview.amount)} で確定する`}
               </Button>) : null}
+            {!invalidSession && settledKey && onShowSettled && !busy && scope?.accountId && !scope.stale ? (
+              <Button type="button" onClick={() => { onClose(); onShowSettled(settledKey) }}>確定した支払いを見る</Button>
+            ) : null}
             {!invalidSession && phase === 'empty' && unsure && scope?.accountId && !scope.stale ? (
               <Button type="button" onClick={() => { void load(unsure) }}>今の状態を読み直す</Button>
             ) : null}
