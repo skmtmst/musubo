@@ -467,7 +467,7 @@ async function abandonOp(db: D1Database, id: string, now: number): Promise<void>
  */
 async function resolveOverlapCheck(db: D1Database, id: string, resultCode: string | null, now: number): Promise<boolean> {
   const mine = `(SELECT m.rowid FROM rt_delivery_dispatches m WHERE m.id = ? AND m.error_code = '${OVERLAP_PENDING}' AND m.status <> 'pending')`;
-  // 確かめ待ちを外した後はこの文が何も書かないので、同じ照合が2回走っても印は1回だけ足される。
+  // 確かめ待ちでない行には、この batch は何も書かない。同じ照合が2回走っても、印は1回だけ足される。
   const laterOther = `FROM rt_delivery_dispatches o, rt_delivery_dispatches me WHERE me.id = ? AND o.target_kind = 'service' AND o.target_id = me.target_id
       AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> me.store_id AND o.rowid > ${mine}`;
   const [, overlapped] = await db.batch([
