@@ -232,7 +232,7 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     await chooseSilverAndSave()
     fx.cards.mockRejectedValueOnce(failure(503))
     await act(async () => { reply.resolve(ok) })
-    expect(await screen.findByText('カードの一覧を読み込めませんでした。画面を読み直してください')).toBeTruthy()
+    expect(await screen.findByText('一覧を読み込めなかったので、画面を読み直してください')).toBeTruthy()
     expect(reloadOnly()).toEqual(['画面を読み直す'])
     expect(saveButton().disabled).toBe(true)
   })

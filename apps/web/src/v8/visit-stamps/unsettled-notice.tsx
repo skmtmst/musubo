@@ -59,6 +59,6 @@ export type CardSaveState = 'unknown' | 'unread' | 'created'
 
 export const CARD_SAVE_TEXT: Record<CardSaveState, { lead: string; message: string }> = {
   unknown: { lead: '保存の結果が分かりません', message: '画面を読み直して、カードの内容を見てください' },
-  unread: { lead: '保存しました', message: 'カードの一覧を読み込めませんでした。画面を読み直してください' },
-  created: { lead: 'このカードはすでに作られています', message: '今の内容を表示しています。内容を見てから、必要なら変えて保存してください' },
+  unread: { lead: '保存しました', message: '一覧を読み込めなかったので、画面を読み直してください' },
+  created: { lead: 'このカードはすでに作られています', message: '今の内容を出したので、見てから必要なら変えて保存してください' },
 }
