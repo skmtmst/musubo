@@ -16,7 +16,8 @@ import { canAdministerRole, useStaffIdentityLoad, useStaffRole } from '@/lib/sta
 import { formatDate, formatYen } from './display'
 import { StatusPill } from './parts'
 import { readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
-import { isUncertainFailure } from './uncertain-failure'
+import { linkProblemText } from './statement-memory'
+import { asSentence, isUncertainFailure } from './uncertain-failure'
 import styles from './affiliate-drawer.module.css'
 
 /** 確定と明細はオーナー・管理者だけ。役割を読めるまでは、どちらとも決めずに押せなくする。 */
@@ -49,6 +50,7 @@ function recordState(record: AffiliateSettlementRecord): { text: string; action:
       : { text: '明細を作る途中で止まりました', action: null }
   }
   if (record.notificationRecorded === false) return { text: '明細は作りました。知らせたかは記録がありません', action: null }
+  if (record.statementLinkState) return { text: `${linkProblemText(record.statementLinkState)}。LINEの知らせは送れません`, action: null }
   switch (record.notificationStatus) {
     case 'sent': return { text: '明細を作り、LINEで知らせました', action: null }
     case 'skipped': return { text: '明細は作りました。LINEにつながっていないため知らせていません', action: null }
@@ -152,7 +154,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
       }
       /* 断られた時は、窓を開いた時の版や状態が古いことがある。閉じて、今の状態から選び直してもらう。 */
       if (isUncertainFailure(failure)) setUnsure(action)
-      else setRefused(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成'))
+      else setRefused(asSentence(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')))
       setTarget(null)
       await load()
     } finally {

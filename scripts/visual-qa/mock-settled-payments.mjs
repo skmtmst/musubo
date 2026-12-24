@@ -19,6 +19,8 @@ export function settledPaymentsRead(pathname) {
         row('5', '22', 8000, 2, { statement: statement('5'), statementState: 'preparing' }),
         row('6', '21', 6000, 1, { statement: statement('6'), statementState: 'stalled' }),
         row('2', '20', 5000, 1, noticed('2', 'failed', { notificationRetryable: true })),
+        row('8', '18', 7000, 2, noticed('8', 'failed', { statementLinkState: 'expired' })),
+        row('9', '17', 4000, 1, noticed('9', 'failed', { statementLinkState: 'ending' })),
         row('3', '15', 12000, 3, noticed('3', 'unknown')),
         row('7', '10', 9000, 2, noticed('7', 'unknown', { notificationRecorded: false })),
         row('4', '01', 72000, 18, { state: 'closed', kind: 'period', ...noticed('4', 'sent') }),

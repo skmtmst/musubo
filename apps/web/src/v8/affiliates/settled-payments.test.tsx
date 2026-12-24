@@ -71,6 +71,9 @@ it.each([
   ['作っている途中', record({ statement: STATEMENT, statementState: 'preparing' }), '明細を作っている途中です。少し待って読み直してください', '読み直す'],
   ['作る途中で止まった', record({ statement: STATEMENT, statementState: 'stalled' }), '明細を作る途中で止まりました。もう一度作れます', '明細を作る'],
   ['知らせの記録が無い', issued('unknown', false, { notificationRecorded: false }), '明細は作りました。知らせたかは記録がありません', null],
+  ['リンクの期限切れ', issued('failed', false, { statementLinkState: 'expired' }), '明細のリンクの期限が切れています。LINEの知らせは送れません', null],
+  ['リンクの期限まで1日未満', issued('failed', false, { statementLinkState: 'ending' }), '明細のリンクの期限まで1日を切っています。LINEの知らせは送れません', null],
+  ['リンクを開けない人', issued('failed', false, { statementLinkState: 'unopenable' }), 'この方は明細のリンクを開けない状態です。LINEの知らせは送れません', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
   server.items = [item]
@@ -161,6 +164,16 @@ it('送り直す間に明細が無くなっていたら、作り直さず、今�
   expect(server.sent).toEqual([])
 })
 
+it('一覧を開いている間にリンクの期限が切れたら、送らず理由を出し、送り直しのボタンを消す', async () => {
+  server.items = [issued('failed', true)]
+  server.resend = () => { server.items = [issued('failed', false, { statementLinkState: 'expired' })]; return json({ success: false, error: '明細のリンクの期限が切れています。知らせは送っていません', code: 'STATEMENT_LINK_EXPIRED' }, 409) }
+  show()
+  fireEvent.click(within(await open('知らせだけ送り直す')).getByRole('button', { name: '送り直す' }))
+  await screen.findByText('明細のリンクの期限が切れています。LINEの知らせは送れません')
+  expect(screen.getByRole('alert').textContent).toContain('明細のリンクの期限が切れています。知らせは送っていません。下に、読み直した今の状態を出しています。')
+  expect(screen.queryByRole('button', { name: '知らせだけ送り直す' })).toBeNull()
+})
+
 it('別の画面で先に送れていた時は、すでに送れていたと伝える', async () => {
   server.items = [issued('failed', true)]
   server.resend = () => { server.items = [issued('sent')]; return json({ success: true, data: { statementId: 'st-1' }, notificationAttempted: false, notificationStatus: 'sent' }) }
@@ -235,9 +248,9 @@ it('別の人へ切り替えたあとに届いた前の人の記録は出さな�
   expect(screen.queryByText('¥31,400（12 件）')).toBeNull()
 })
 
-const confirmDialog = (onShowSettled = vi.fn(), onClose = vi.fn()) => {
-  render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={onClose} onConfirmed={() => {}} onShowSettled={onShowSettled} />)
-  return { onShowSettled, onClose }
+const confirmDialog = (onShowSettled = vi.fn(), onClose = vi.fn(), onConfirmed = vi.fn()) => {
+  render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={onClose} onConfirmed={onConfirmed} onShowSettled={onShowSettled} />)
+  return { onShowSettled, onClose, onConfirmed }
 }
 
 it.each([
@@ -350,6 +363,50 @@ it('確定の後に知らせだけ送れなかった時は、明細のIDを付�
   fireEvent.click(again)
   await waitFor(() => expect(server.resent).toEqual([{ path: '/api/affiliate-statements/st-7/resend-notice', body: { lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-1' } }]))
   expect(server.sent).toHaveLength(1)
+})
+
+it.each([
+  ['明細が無い', 404, 'STATEMENT_NOT_FOUND', '送り直す明細が見つかりません。知らせは送っていません', null],
+  ['リンクの期限切れ', 409, 'STATEMENT_LINK_EXPIRED', '明細のリンクの期限が切れています。知らせは送っていません', /明細のリンクの期限が切れています。/],
+  ['作っている途中', 409, 'STATEMENT_PREPARING', '明細を作っている途中です。知らせは送っていません', /明細を作っている途中です。/],
+])('確定の窓の送り直しが「%s」で断られたら、同じ明細のやり直しを残さず、控えを捨てて一覧を読み直す', async (_name, status, code, error, text) => {
+  server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z', targetVersion: 'v1' } }, 201)
+  server.issue = () => json({ success: true, data: { id: 'st-7' }, notificationStatus: 'failed', notificationRetryable: true, notificationRecorded: true }, 201)
+  server.resend = () => json({ success: false, error, code }, status)
+  const { onConfirmed } = confirmDialog()
+  fireEvent.click(await screen.findByRole('button', { name: /¥1,000 で確定する/ }))
+  const again = await screen.findByRole('button', { name: 'LINEの知らせだけを送り直す' })
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).not.toBeNull()
+  onConfirmed.mockClear()
+  fireEvent.click(again)
+  await screen.findByText(/「確定した支払いを見る」から、今の状態を確かめてください。/)
+  if (text) expect(screen.getByText(text)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /送り直す|やり直す/ })).toBeNull()
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toBeNull()
+  expect(onConfirmed).toHaveBeenCalledTimes(1)
+  expect(server.resent).toHaveLength(1)
+})
+
+it('確定の窓の送り直しの返事が途切れた時は、控えを残してやり直せる', async () => {
+  server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z', targetVersion: 'v1' } }, 201)
+  server.issue = () => json({ success: true, data: { id: 'st-7' }, notificationStatus: 'failed', notificationRetryable: true, notificationRecorded: true }, 201)
+  server.resend = lost
+  confirmDialog()
+  fireEvent.click(await screen.findByRole('button', { name: /¥1,000 で確定する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'LINEの知らせだけを送り直す' }))
+  await screen.findByText(/LINEの知らせを送り直せたかは、確認できませんでした。/)
+  expect(screen.getByRole('button', { name: 'LINEの知らせだけを送り直す' })).toBeTruthy()
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).not.toBeNull()
+})
+
+it('確定の窓で作った明細のリンクを開けない時は、送り直しを出さず理由を出す', async () => {
+  server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z', targetVersion: 'v1' } }, 201)
+  server.issue = () => json({ success: true, data: { id: 'st-7' }, notificationStatus: 'failed', notificationRetryable: false, notificationRecorded: true, statementLinkState: 'expired' })
+  confirmDialog()
+  fireEvent.click(await screen.findByRole('button', { name: /¥1,000 で確定する/ }))
+  await screen.findByText(/明細のリンクの期限が切れています。LINEの知らせは送れません。/)
+  expect(screen.queryByRole('button', { name: /送り直す|やり直す/ })).toBeNull()
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toBeNull()
 })
 
 it('確定の権限が無い担当者には、確定のボタンを灰色にして理由を付け、押しても送らない', async () => {

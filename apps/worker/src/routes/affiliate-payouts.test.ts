@@ -18,11 +18,14 @@ const dbMocks = {
   createAffiliateStatement: vi.fn(),
   consumeStepUpGrant: vi.fn(),
   decryptCredential: vi.fn(),
+  getStatementNoticeState: vi.fn(async () => ({ status: 'sent', retryable: false, recorded: true, pending: false })),
+  statementFileState: vi.fn(() => 'ready'),
 };
 const accountAccess = { getVisibleLineAccountScope: vi.fn() };
 const notifier = {
   notifyAffiliate: vi.fn(),
   buildAffiliateStatementOutboundMeta: vi.fn(),
+  affiliateStatementNoticeKey: vi.fn(async () => 'notice-key'),
   deliverAffiliateStatementNotice: vi.fn(),
 };
 

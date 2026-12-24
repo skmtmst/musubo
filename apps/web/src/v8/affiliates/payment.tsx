@@ -499,7 +499,9 @@ export default function PaymentTab() {
           const cause = result.status === 'rejected'
             ? result.reason
             : new Error(result.value.success ? '' : result.value.error)
-          if (result.status === 'rejected' && isUncertainStatementFailure(cause)) {
+          if (isApiErrorInstance(cause) && cause.code === 'STATEMENT_PREPARING') {
+            uncertainFailures.push({ target, reason: describeApiFailure(cause, '支払明細の発行') })
+          } else if (result.status === 'rejected' && isUncertainStatementFailure(cause)) {
             uncertainFailures.push({
               target,
               reason: '応答が切れたため、発行できたか確認できませんでした。もう一度押すと状態を確かめて未発行なら発行します。',

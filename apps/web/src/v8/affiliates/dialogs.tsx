@@ -3,7 +3,7 @@ import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
-import { isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -25,7 +25,8 @@ import { Field } from '@/components/shared/form-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
-import { isUncertainFailure } from './uncertain-failure'
+import { linkProblemText } from './statement-memory'
+import { asSentence, isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
 import { usePaymentLockedReason } from './settled-payments'
 import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
@@ -220,9 +221,9 @@ function deductionText(pending: PendingDeduction): string | null {
 
 /** 送る前にすでに済んでいた確定。statement が undefined の時は、明細の状態を読めていない。 */
 type SettledConfirm = Pick<AffiliateSettlementRecord, 'amount' | 'conversionCount' | 'closedAt'>
-  & Partial<Pick<AffiliateSettlementRecord, 'statement' | 'statementState' | 'notificationStatus' | 'notificationRecorded' | 'targetVersion'>>
+  & Partial<Pick<AffiliateSettlementRecord, 'statement' | 'statementState' | 'notificationStatus' | 'notificationRecorded' | 'statementLinkState' | 'targetVersion'>>
 
-function settledStatementText(settled: Pick<SettledConfirm, 'statement' | 'statementState' | 'notificationStatus' | 'notificationRecorded'>, chosen: boolean | undefined): string {
+function settledStatementText(settled: Pick<SettledConfirm, 'statement' | 'statementState' | 'notificationStatus' | 'notificationRecorded' | 'statementLinkState'>, chosen: boolean | undefined): string {
   if (settled.statement === undefined) return '支払明細とLINEの知らせの状態は、確認できませんでした。'
   if (settled.statement === null) {
     return chosen === false
@@ -232,6 +233,7 @@ function settledStatementText(settled: Pick<SettledConfirm, 'statement' | 'state
   if (settled.statementState === 'preparing') return '支払明細は、作っている途中です。少し待って、「確定した支払いを見る」から確かめてください。'
   if (settled.statementState === 'stalled') return '支払明細は、作る途中で止まりました。「確定した支払いを見る」から、もう一度作れます。'
   if (settled.notificationRecorded === false) return '支払明細は作りました。LINEで知らせたかは記録がありません。'
+  if (settled.statementLinkState) return `支払明細は作りました。${linkProblemText(settled.statementLinkState)}。LINEの知らせは送れません。`
   switch (settled.notificationStatus) {
     case 'sent': return '支払明細を作り、LINEで知らせました。'
     case 'skipped': return '支払明細は作りました。LINEにつながっていないため、知らせていません。'
@@ -441,14 +443,19 @@ export function AffiliatePaymentConfirmDialog({
         ? await api.affiliates.resendStatementNotice(statementId, lines)
         : await api.affiliates.createStatement({ ...lines, expectedVersion: 1 }, sent.statementKey)
       if (!response.success) throw new Error(response.error)
-      const { notificationStatus: status, notificationRecorded } = response
+      const { notificationStatus: status, notificationRecorded, statementLinkState } = response
       if (status === 'sent') return null
       const issuedId = 'statementId' in response.data ? response.data.statementId : response.data.id
-      const text = settledStatementText({ statement: { id: issuedId, createdAt: '', expiresAt: null }, notificationStatus: status, notificationRecorded }, true)
-      return status === 'failed' && response.notificationRetryable && issuedId
+      const text = settledStatementText({ statement: { id: issuedId, createdAt: '', expiresAt: null }, notificationStatus: status, notificationRecorded, statementLinkState }, true)
+      return status === 'failed' && response.notificationRetryable && !statementLinkState && issuedId
         ? { text: `${text}知らせだけを送り直せます。`, retryId: settlementId, statementId: issuedId }
         : { text }
     } catch (saveFailure) {
+      /* 明細のIDを指した送り直しが断られた時は、その明細が無いか、状態が変わっている。同じIDではやり直させない。 */
+      if (statementId && isApiErrorInstance(saveFailure) && [404, 409].includes(saveFailure.status)) {
+        invalidateApiReads('/api/affiliate-payments')
+        return { text: `${asSentence(describeApiFailure(saveFailure, '送り直し'))}\n「確定した支払いを見る」から、今の状態を確かめてください。` }
+      }
       if (!left()) saveErrors.capture(saveFailure)
       return {
         text: statementId
@@ -457,6 +464,8 @@ export function AffiliatePaymentConfirmDialog({
             : 'LINEの知らせを送り直せませんでした。明細はそのまま残っています。'
           : isUncertainFailure(saveFailure)
           ? '支払明細とLINEの知らせが済んだかは、確認できませんでした。\nやり直しても、明細と知らせは1つだけです。'
+          : isApiErrorInstance(saveFailure) && saveFailure.code === 'STATEMENT_PREPARING'
+          ? '支払明細を作っている途中です。知らせは送っていません。\n少し待ってから、もう一度押してください。'
           : '支払明細とLINE通知を作れませんでした。明細と知らせだけをやり直せます。',
         retryId: settlementId,
         statementId,

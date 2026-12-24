@@ -1,6 +1,11 @@
 import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
 
+/** 断られた理由の後ろに文を続けられるよう、句点で終える。 */
+export function asSentence(text: string): string {
+  return `${text.replace(/。+$/, '')}。`
+}
+
 /** 送った操作の成否が分からない失敗か。返事が無い・時間切れ・5xx は、届いているかもしれない。 */
 export function isUncertainFailure(err: unknown): boolean {
   if (isApiErrorInstance(err)) return err.status >= 500 || err.status === 408 || err.status <= 0

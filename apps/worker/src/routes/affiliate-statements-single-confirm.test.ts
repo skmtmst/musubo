@@ -135,7 +135,7 @@ describe('1件ずつ確定した支払いの明細', () => {
   it('別の画面から同時に押しても、明細1枚・知らせ1通に収まる', async () => {
     const { body } = await confirm();
     const results = await Promise.all(['tab-a-key-1', 'tab-b-key-1'].map((key) => issue(body.data.settlementId, { key })));
-    expect(results.map((result) => result.status).sort()).toEqual([200, 201]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
     expect([count('affiliate_statements'), pushes.length]).toEqual([1, 1]);
   });
 

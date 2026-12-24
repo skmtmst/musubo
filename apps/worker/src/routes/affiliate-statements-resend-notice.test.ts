@@ -220,6 +220,96 @@ describe('明細の知らせだけを送り直す', () => {
     expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
   });
 
+  /*
+   * 知らせを送れる口は3つだけで、どれも同じ送信処理を通る。
+   * 1件ずつの「明細を作る」・まとめて出す・確定の窓は発行の口（同じ鍵か新しい鍵）、
+   * 1件ずつ・まとめて・確定の窓の「知らせだけ送り直す」は送り直しの口を呼ぶ。
+   */
+  const doors = {
+    発行を同じ鍵で: () => issue('issue-key-1'),
+    発行を新しい鍵で: () => issue('issue-key-2'),
+    知らせだけの送り直し: () => resend(statementId()),
+  };
+  const expiresIn = (hours: number) => sqlite.prepare('UPDATE affiliate_statements SET expires_at = ?')
+    .run(new Date(Date.now() + hours * 60 * 60_000).toISOString());
+  /* 知らせる前に処理が落ちた、保存済みの明細。 */
+  const crashed = async () => {
+    noticeGate = gate();
+    void issue();
+    await noticeGate.reached;
+    noticeGate = null;
+  };
+  const crashedLongAgo = async () => { await crashed(); longAgo(); };
+  const failedOnce = async () => { failOnce(temporary); await issue(); };
+  type Expected = { door: [number, string]; resend: [number, string]; pushes: number; link?: string };
+  const states: Array<[string, () => Promise<unknown>, Expected]> = [
+    ['知らせの前に中断・期限切れ', async () => { await crashedLongAgo(); expiresIn(-1); }, { door: [200, 'failed'], resend: [409, 'STATEMENT_LINK_EXPIRED'], pushes: 0, link: 'expired' }],
+    ['知らせの前に中断・残り23時間', async () => { await crashedLongAgo(); expiresIn(23); }, { door: [200, 'failed'], resend: [409, 'STATEMENT_LINK_EXPIRED'], pushes: 0, link: 'ending' }],
+    ['知らせの前に中断・残り25時間', async () => { await crashedLongAgo(); expiresIn(25); }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 1 }],
+    ['一度送れなかった・期限切れ', async () => { await failedOnce(); expiresIn(-1); }, { door: [200, 'failed'], resend: [409, 'STATEMENT_LINK_EXPIRED'], pushes: 0, link: 'expired' }],
+    ['一度送れなかった・残り25時間', async () => { await failedOnce(); expiresIn(25); }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 1 }],
+    ['保存の後・知らせの前で処理中', crashed, { door: [409, 'STATEMENT_PREPARING'], resend: [409, 'STATEMENT_PREPARING'], pushes: 0 }],
+    ['記録なし', async () => { await issue(); sqlite.exec('DELETE FROM outbound_send_requests'); pushes = []; }, { door: [200, 'unknown'], resend: [200, 'unknown'], pushes: 0 }],
+    ['記録なし・期限切れ', async () => { await issue(); sqlite.exec('DELETE FROM outbound_send_requests'); pushes = []; expiresIn(-1); }, { door: [200, 'unknown'], resend: [200, 'unknown'], pushes: 0 }],
+    ['送信済み', async () => { await issue(); pushes = []; }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 0 }],
+    ['送信済み・期限切れ', async () => { await issue(); pushes = []; expiresIn(-1); }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 0 }],
+  ];
+  it.each(states.flatMap(([state, arrange, expected]) => Object.keys(doors).map((door) => ({ state, arrange, expected, door: door as keyof typeof doors }))))(
+    '「$state」の明細を$door求めた時の返事と、送る数', async ({ arrange, expected, door }) => {
+      await arrange();
+      const result = await doors[door]();
+      expect([result.status, result.body.code ?? result.body.notificationStatus]).toEqual(door === '知らせだけの送り直し' ? expected.resend : expected.door);
+      expect(pushes).toHaveLength(expected.pushes);
+      expect(count('affiliate_statements')).toBe(1);
+      if (door !== '知らせだけの送り直し') expect(result.body.statementLinkState).toBe(expected.link);
+      if (expected.link) {
+        expect(await record()).toMatchObject({ notificationStatus: 'failed', notificationRetryable: false, statementLinkState: expected.link });
+        expect(await ledger()).toMatchObject({ statementNotificationRetryable: false, statementLinkState: expected.link });
+      } else {
+        expect(await record()).not.toHaveProperty('statementLinkState');
+        expect(await ledger()).not.toHaveProperty('statementLinkState');
+      }
+    },
+  );
+
+  it.each(Object.keys(doors) as Array<keyof typeof doors>)('ファイルを保存している途中の明細を%s求めても、保存も知らせも重ねない', async (door) => {
+    const held = gate();
+    let puts = 0;
+    onPut = async () => { puts += 1; await held.pass(); };
+    const first = issue();
+    await held.reached;
+    const results = await Promise.all([doors[door](), doors[door]()]);
+    expect(results.map((result) => [result.status, result.body.code])).toEqual([[409, 'STATEMENT_PREPARING'], [409, 'STATEMENT_PREPARING']]);
+    expect(puts).toBe(1);
+    held.release();
+    expect((await first).body).toMatchObject({ created: true, notificationStatus: 'sent' });
+    expect(puts).toBe(1);
+    expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
+  });
+
+  it.each([
+    ['ファイルが置き場に無い', () => { files.clear(); }],
+    ['受取人が別の店に移っている', () => { sqlite.exec("UPDATE friends SET line_account_id = 'account-2'"); }],
+    ['期限の記録が無い', () => { sqlite.exec('UPDATE affiliate_statements SET expires_at = NULL'); }],
+  ])('%s明細は、開けないリンクを送らない', async (_name, breakLink) => {
+    await failedOnce();
+    breakLink();
+    const result = await resend(statementId());
+    expect([result.status, result.body.code]).toEqual([409, 'STATEMENT_LINK_UNOPENABLE']);
+    expect(pushes).toHaveLength(0);
+  });
+
+  it('開けるか確かめられない時は送らず、確かめられるようになれば1回だけ送れる', async () => {
+    await failedOnce();
+    const has = files.has.bind(files);
+    files.has = () => { throw new Error('R2 down'); };
+    expect((await resend(statementId())).body).toMatchObject({ notificationAttempted: false, notificationStatus: 'failed', notificationRetryable: true });
+    expect(pushes).toHaveLength(0);
+    files.has = has;
+    expect((await resend(statementId())).body).toMatchObject({ notificationStatus: 'sent' });
+    expect(pushes).toHaveLength(1);
+  });
+
   it('送信の記録が無い古い明細は、どの口でも「不明・記録なし」と返し、送り直しも発行のやり直しも知らせを送らない', async () => {
     await issue();
     sqlite.exec('DELETE FROM outbound_send_requests');

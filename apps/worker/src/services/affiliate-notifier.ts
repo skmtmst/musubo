@@ -17,6 +17,8 @@ import {
   getAffiliateById,
   getFriendById,
   getLineAccountById,
+  getStatementLinkState,
+  type AffiliateStatementLinkState,
 } from '@line-crm/db';
 
 /** 友だち追加と成果承認は、成果を上げた友だちでなくリンク所有者へ通知する。本人の所属アカウントからトークンを解決する。友だち追加の失敗は帰属を止めず、承認通知の失敗は notifyApprovalOnce が実行権を解放し、承認を保ったまま再試行で補う。 */
@@ -79,6 +81,8 @@ export interface StatementNoticeDeliveryResult {
   retried: boolean;
   /** false の時だけ、送信の記録が無い。 */
   recorded?: boolean;
+  /** 受取人がリンクを開けない（または期限が近い）ために送らなかった時の理由。 */
+  link?: Exclude<AffiliateStatementLinkState, 'open'>;
 }
 
 /** 明細1枚につき1つに決まる、知らせの送信の鍵。 */
@@ -101,9 +105,27 @@ export async function buildAffiliateStatementOutboundMeta(
   };
 }
 
+/** 送る直前に、受取人が本当に開けるかを、期限とファイルの両方で確かめる。 */
+async function statementNoticeLink(
+  input: { db: D1Database; files: Pick<R2Bucket, 'head'>; tenantId: string; lineAccountId: string; affiliateId: string; statementId: string },
+  recipientAccountId: string | null,
+  nowMs: number,
+): Promise<AffiliateStatementLinkState> {
+  const { state, objectKey } = await getStatementLinkState(input.db, { ...input, nowMs });
+  if (state !== 'open') return state;
+  if (recipientAccountId !== input.lineAccountId || !objectKey) return 'unopenable';
+  return await input.files.head(objectKey) ? 'open' : 'unopenable';
+}
+
+/**
+ * 明細の知らせを送る、ただ1つの場所。発行・一括の発行・送り直しのどの口もここを通り、
+ * 受取人がリンクを開けない時は、送信の記録を変えずに送らない。
+ */
 export async function deliverAffiliateStatementNotice(input: {
   db: D1Database;
   env: AffiliateNotifierEnv;
+  files: Pick<R2Bucket, 'head'>;
+  tenantId: string;
   lineAccountId: string;
   affiliateId: string;
   statementId: string;
@@ -219,6 +241,18 @@ export async function deliverAffiliateStatementNotice(input: {
       return { attempted: false, status: 'skipped', retryable: false, retried: false };
     }
     return { attempted: false, status: 'failed', retryable: false, retried: false };
+  }
+
+  let link: AffiliateStatementLinkState;
+  try {
+    link = await statementNoticeLink(input, target.accountId, Date.parse(now));
+  } catch {
+    // 確かめられない時は送らない。記録はそのままなので、後からもう一度送れる。
+    logger.error('affiliate_notifier.statement_link_check_failed');
+    return { attempted: false, status: 'failed', retryable: true, retried: false };
+  }
+  if (link !== 'open') {
+    return { attempted: false, status: 'failed', retryable: false, retried: false, link };
   }
 
   const reservation = await reserveOutboundSend(input.db, {

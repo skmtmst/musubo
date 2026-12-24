@@ -24,6 +24,7 @@ import {
   confirmAffiliateSettlement,
   listAffiliateSettlementRecords,
   getStatementNoticeState,
+  blockedStatementLink,
   statementFileState,
   listAffiliateLinks,
   listAffiliateOffers,
@@ -325,9 +326,11 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
       fileChecksum: stored ? 'stored' : null, createdAt: statement.createdAt, noticePending: notice.pending, nowMs,
     });
     if (statementState !== 'ready') return { ...item, statement, statementState };
+    const blocked = blockedStatementLink(notice.status, statement.expiresAt, nowMs);
     return {
       ...item, statement, statementState,
-      notificationStatus: notice.status, notificationRetryable: notice.retryable, notificationRecorded: notice.recorded,
+      notificationStatus: notice.status, notificationRetryable: notice.retryable && !blocked, notificationRecorded: notice.recorded,
+      ...(blocked ? { statementLinkState: blocked } : {}),
     };
   }));
   return c.json({ success: true, data: { items: data, truncated } });

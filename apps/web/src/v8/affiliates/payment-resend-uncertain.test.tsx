@@ -118,6 +118,33 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     expect(mocks.settlementCurrent).toHaveBeenCalledTimes(ledgerReads)
   })
 
+  it('リンクの期限が切れた人は、送り直しの対象に入れず理由を出す', async () => {
+    const expired = ledger([FAILED, FAILED, SENT])
+    Object.assign(expired.data.affiliates[1]!, { statementNotificationRetryable: false, statementLinkState: 'expired' })
+    mocks.settlementCurrent.mockResolvedValue(expired)
+    replies({ 'aff-1': async () => sentReply })
+    render(<Shell />)
+    expect(await screen.findByText('佐藤花子：明細のリンクの期限が切れています。知らせは送れません（明細は作成済みです）')).toBeTruthy()
+    await resend()
+    await waitFor(() => expect(mocks.resendStatementNotice.mock.calls.map((call) => call[1].affiliateId)).toEqual(['aff-1']))
+  })
+
+  it('押した時に期限が切れていた人は、理由を出し、次の台帳からは送り直しの対象から外す', async () => {
+    render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    const expired = ledger([SENT, FAILED, SENT])
+    Object.assign(expired.data.affiliates[1]!, { statementNotificationRetryable: false, statementLinkState: 'expired' })
+    mocks.settlementCurrent.mockResolvedValue(expired)
+    replies({
+      'aff-1': async () => sentReply,
+      'aff-2': async () => { throw new ApiError(409, '明細のリンクの期限が切れています。知らせは送っていません', 'STATEMENT_LINK_EXPIRED') },
+      'aff-3': async () => sentReply,
+    })
+    await resend()
+    expect(await screen.findByText('佐藤花子：明細のリンクの期限が切れています。知らせは送れません（明細は作成済みです）')).toBeTruthy()
+    expect(screen.queryByRole('button', RESEND)).toBeNull()
+  })
+
   it('台帳を読めても、その人の状態が分からなければ印を残す', async () => {
     render(<Shell />)
     await screen.findByRole('button', RESEND)

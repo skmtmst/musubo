@@ -1,4 +1,5 @@
 import { formatNumber } from '@/lib/format'
+import { linkProblemText, type StatementNoticeState } from './statement-memory'
 
 /** LINEの知らせの再送の結果。失敗（送れなかったと分かった）と、結果を確認できない（返事が無い）を混ぜない。 */
 export type StatementResendOutcome = {
@@ -61,7 +62,7 @@ export function resendAwayParts(outcome: StatementResendOutcome): string[] {
   return parts
 }
 
-type NoticeRecord = { affiliateName: string; status: 'sent' | 'failed' | 'unknown' | 'skipped'; retryable: boolean; uncertain: boolean; unrecorded?: boolean; preparing?: boolean }
+type NoticeRecord = StatementNoticeState & { affiliateName: string; uncertain: boolean }
 
 /** 発行済みの明細のうち、LINEの知らせに確かめることがある人の見出し。 */
 export function unnotifiedHeading(records: NoticeRecord[]): string {
@@ -89,6 +90,7 @@ export function unnotifiedLine(item: NoticeRecord): string {
   if (item.status === 'skipped') return `${item.affiliateName}：LINEにつながっていないため知らせていません（明細は作成済みです）`
   if (item.unrecorded) return `${item.affiliateName}：知らせたかは記録がありません（二重送信を防ぐため送り直しません）`
   if (item.status === 'unknown') return `${item.affiliateName}：通信が切れたため届いたか確認できませんでした（二重送信を防ぐため自動では送り直しません）`
+  if (item.link) return `${item.affiliateName}：${linkProblemText(item.link)}。知らせは送れません（明細は作成済みです）`
   return item.retryable
     ? `${item.affiliateName}：LINEの一時エラーで知らせを送れませんでした（明細は作成済みです）`
     : `${item.affiliateName}：LINEの送信先を確認できず知らせを送れませんでした（明細は作成済みです）`

@@ -244,6 +244,8 @@ export type AffiliateSettlementResume = {
     statementNotificationRecorded?: boolean
     statementNotificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
     statementNotificationRetryable?: boolean
+    /** リンクのために知らせを送れない時だけ入る。 */
+    statementLinkState?: AffiliateStatementLinkProblem
     bankProfileRegistered: boolean
   }>
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null
@@ -273,6 +275,9 @@ export type AffiliatePayoutBatch = {
   createdAt: string
 }
 
+/** 知らせに載せる明細のリンクを、受取人が開けない理由。ending は期限までの残りが1日を切った物。 */
+export type AffiliateStatementLinkProblem = 'ending' | 'expired' | 'unopenable'
+
 /** 1人の確定済みの支払い1件。明細と、LINEの知らせの今の状態を持つ。 */
 export type AffiliateSettlementRecord = {
   settlementId: string
@@ -296,6 +301,8 @@ export type AffiliateSettlementRecord = {
   notificationRetryable?: boolean
   /** false の時は送信の記録が無く、知らせたかどうかを言えない。 */
   notificationRecorded?: boolean
+  /** リンクのために知らせを送れない時だけ入る。 */
+  statementLinkState?: AffiliateStatementLinkProblem
 }
 
 /** 知らせの送信の結果。明細の発行と、知らせだけの送り直しで同じ形。 */
@@ -304,6 +311,7 @@ export type AffiliateStatementNoticeResult = {
   notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
   notificationRetryable?: boolean
   notificationRecorded?: boolean
+  statementLinkState?: AffiliateStatementLinkProblem
 }
 
 export type AffiliateStatement = {

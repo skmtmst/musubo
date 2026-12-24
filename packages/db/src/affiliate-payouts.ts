@@ -966,6 +966,22 @@ export function statementFileState(input: {
   return input.fileChecksum === null ? 'stalled' : 'ready';
 }
 
+/**
+ * 知らせを送ってから受取人が開くまでの余裕。LINE をその日のうちに見ない人もいるので、
+ * 明細の期限までの残りがこれより短い時は、着いた時に開けないおそれがあるとみて送らない。
+ */
+export const STATEMENT_LINK_MARGIN_MS = 24 * 60 * 60_000;
+
+/** open は開ける、ending は残りが余裕より短い、expired は期限切れ、unopenable はそのほかの理由で開けない。 */
+export type AffiliateStatementLinkState = 'open' | 'ending' | 'expired' | 'unopenable';
+
+export function statementLinkState(expiresAt: string | null, nowMs: number): AffiliateStatementLinkState {
+  const expiresMs = expiresAt === null ? NaN : Date.parse(expiresAt);
+  if (!Number.isFinite(expiresMs)) return 'unopenable';
+  if (expiresMs <= nowMs) return 'expired';
+  return expiresMs - nowMs < STATEMENT_LINK_MARGIN_MS ? 'ending' : 'open';
+}
+
 export interface AffiliateStatement {
   id: string; lineAccountId: string; affiliateId: string; settlementId: string;
   totalAmount: number; status: string; version: number; expiresAt: string | null; createdAt: string;
@@ -1239,14 +1255,31 @@ export async function listAffiliateStatementsForSelf(
   return rows.results.map(affiliateStatement);
 }
 
+/** 受取人が自分の明細として開ける行。知らせを送る前の確かめも、同じ条件を使う。 */
+const OWN_STATEMENT_SQL =
+  `id = ? AND organization_id = ? AND line_account_id = ? AND affiliate_id = ? AND status = 'generated'`;
+
+/** 知らせに載せるリンクを、受取人が今開けるか。ファイルの有無は、返した置き場で呼び出し側が確かめる。 */
+export async function getStatementLinkState(
+  db: D1Database,
+  input: { tenantId: string; lineAccountId: string; affiliateId: string; statementId: string; nowMs: number },
+): Promise<{ state: AffiliateStatementLinkState; objectKey: string | null }> {
+  const row = await db.prepare(
+    `SELECT expires_at, pdf_object_key FROM affiliate_statements WHERE ${OWN_STATEMENT_SQL}`,
+  ).bind(input.statementId, input.tenantId, input.lineAccountId, input.affiliateId)
+    .first<{ expires_at: string | null; pdf_object_key: string }>();
+  return row
+    ? { state: statementLinkState(row.expires_at, input.nowMs), objectKey: row.pdf_object_key }
+    : { state: 'unopenable', objectKey: null };
+}
+
 export async function getAffiliateStatementDownload(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; affiliateId: string; statementId: string; now?: string },
 ): Promise<{ statement: AffiliateStatement; objectKey: string; checksum: string | null } | null> {
   const row = await db.prepare(
     `SELECT * FROM affiliate_statements
-      WHERE id = ? AND organization_id = ? AND line_account_id = ? AND affiliate_id = ?
-        AND status = 'generated' AND expires_at IS NOT NULL AND expires_at > ?`,
+      WHERE ${OWN_STATEMENT_SQL} AND expires_at IS NOT NULL AND expires_at > ?`,
   ).bind(
     input.statementId, input.tenantId, input.lineAccountId, input.affiliateId,
     input.now ?? new Date().toISOString(),
@@ -1283,6 +1316,8 @@ export interface AffiliateSettlementResume {
     statementNotificationRecorded?: boolean;
     statementNotificationStatus?: AffiliateStatementNotificationStatus;
     statementNotificationRetryable?: boolean;
+    /** 知らせがまだで、リンクを開けない（または期限が近い）ために送れない時だけ付ける。 */
+    statementLinkState?: Exclude<AffiliateStatementLinkState, 'open'>;
     bankProfileRegistered: boolean;
   }>;
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
@@ -1308,6 +1343,14 @@ export function statementNoticeState(
     return state('skipped');
   }
   return state('failed', Number(notice.retryable ?? 0) === 1, notice.failureCode === STATEMENT_NOTICE_PENDING_CODE);
+}
+
+/** まだ届いていない知らせを、リンクのために送れない時の理由。送れる時と、送る必要が無い時は null。 */
+export function blockedStatementLink(
+  status: AffiliateStatementNotificationStatus, expiresAt: string | null, nowMs: number,
+): Exclude<AffiliateStatementLinkState, 'open'> | null {
+  const link = status === 'failed' ? statementLinkState(expiresAt, nowMs) : 'open';
+  return link === 'open' ? null : link;
 }
 
 export async function getClosedAccountSettlement(
@@ -1359,6 +1402,7 @@ export async function getClosedAccountSettlement(
      )
      SELECT gl.affiliate_id, gl.affiliate_name, gl.affiliate_code, gl.amount, gl.line_count,
             st.id AS statement_id, st.file_checksum AS statement_checksum, st.created_at AS statement_created_at,
+            st.expires_at AS statement_expires_at,
             gl.bank_profile_registered,
             o.status AS outbound_status,
             o.failure_code AS outbound_failure_code,
@@ -1377,7 +1421,7 @@ export async function getClosedAccountSettlement(
   ).bind(input.tenantId, input.lineAccountId, settlement.id).all<{
     affiliate_id: string; affiliate_name: string; affiliate_code: string;
     amount: number; line_count: number; bank_profile_registered: number;
-    statement_id: string | null; statement_checksum: string | null; statement_created_at: string | null;
+    statement_id: string | null; statement_checksum: string | null; statement_created_at: string | null; statement_expires_at: string | null;
     outbound_status: string | null; outbound_failure_code: string | null;
     outbound_retryable: number | null; outbound_created_at: string | null;
   }>();
@@ -1411,6 +1455,7 @@ export async function getClosedAccountSettlement(
         noticePending: notice.pending, nowMs,
       });
       const issued = file !== null && line.statement_checksum !== null;
+      const blocked = blockedStatementLink(notice.status, line.statement_expires_at, nowMs);
       return {
         affiliateId: line.affiliate_id,
         affiliateName: line.affiliate_name,
@@ -1424,7 +1469,8 @@ export async function getClosedAccountSettlement(
               statementId: line.statement_id!,
               statementNotificationRecorded: notice.recorded,
               statementNotificationStatus: notice.status,
-              statementNotificationRetryable: notice.retryable && file === 'ready',
+              statementNotificationRetryable: notice.retryable && file === 'ready' && !blocked,
+              ...(blocked ? { statementLinkState: blocked } : {}),
             }
           : {}),
         bankProfileRegistered: line.bank_profile_registered === 1,

@@ -627,6 +627,21 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     expect(aff2Keys[0]).toBe(aff2Keys[1])
   })
 
+  it('ほかの画面で作っている途中の人は、失敗と言い切らず、台帳を読んで今の状態を出す', async () => {
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => {
+      if (input.affiliateId === 'aff-2') throw new ApiError(409, '明細を作っている途中です。知らせは送っていません。少し待って読み直してください', 'STATEMENT_PREPARING')
+      return { success: true, data: { id: `st-${input.affiliateId}` }, created: true, alreadyIssued: false, notificationAttempted: true, notificationStatus: 'sent' }
+    })
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+    const reads = mocks.settlementCurrent.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.settlementCurrent.mock.calls.length).toBeGreaterThan(reads))
+    expect(await screen.findByText(/：明細を作っている途中です。知らせは送っていません。/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('支払明細を発行できませんでした')
+  })
+
   it.each([new ApiError(408,'時間切れ'),new ApiError(0,'接続失敗'),new Error('aborted')])('発行で %s は確認できない扱い、再試行の鍵は同じ', async (cause) => {
     let firstAttempt = true
     mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => {
