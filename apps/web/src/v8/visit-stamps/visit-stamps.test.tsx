@@ -10,7 +10,7 @@ const fx = vi.hoisted(() => ({
   role: 'owner' as string | null,
   cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(), pins: vi.fn(async () => ({ success: true, data: [] })), current: vi.fn(async () => ({ success: true, data: { cardId: 'c', cardName: 'c', tier: null, balance: 0, slots: null, hasWallet: false } })), revoke: vi.fn(),
   friendsList: vi.fn(), friendsGet: vi.fn(), staffList: vi.fn(), entries: vi.fn(), paperPhoto: vi.fn(),
-  uploadImage: vi.fn(), replace: vi.fn(), transferLegacy: vi.fn(), useLegacy: vi.fn(),
+  uploadImage: vi.fn(), replace: vi.fn(), transferLegacy: vi.fn(), useLegacy: vi.fn(), operation: vi.fn(), resume: vi.fn(),
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fx.accountId, accounts: [{ id: 'acc-1', name: '銀座店' }, { id: 'acc-2', name: '渋谷店' }] }) }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fx.role, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
@@ -36,7 +36,7 @@ vi.mock('@/lib/visit-stamps-api', () => ({
     cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
     wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
   },
-  visitStampMilestoneApi: { transferLegacy: fx.transferLegacy, useLegacy: fx.useLegacy },
+  visitStampMilestoneApi: { transferLegacy: fx.transferLegacy, useLegacy: fx.useLegacy, operation: fx.operation, resume: fx.resume },
 }))
 vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
@@ -711,5 +711,24 @@ describe('旧ルールの返却分の入口', () => {
     expect(fx.useLegacy.mock.calls[0][0]).toBe('legacy-card-1')
     expect(fx.useLegacy.mock.calls[0][1]).toMatchObject({ accountId: 'acc-1', friendId: 'f1', rewardId: 'old-r1', reason: '旧特典を使う', pin: '1234' })
     expect(fx.transferLegacy).not.toHaveBeenCalled()
+  })
+
+  it('移すが受け付け中で返ったら、選んでいる人に関係なく「誰の・何の処理か」の帯を出し、同じ店・お客さま・旧カードの組で続ける', async () => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-9' } }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-9', status: 'pending', total: 4, applied: 1 } })
+    fx.resume.mockResolvedValue({ success: true, data: { id: 'op-9', status: 'completed', total: 4, applied: 4 } })
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    expect(await screen.findByText(/旧特典の移動を進めています（1 \/ 4）/)).toBeTruthy()
+    expect(fx.operation).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-9')
+    const before = fx.entries.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '続ける' }))
+    await waitFor(() => expect(fx.resume).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-9'))
+    await waitFor(() => expect(screen.queryByText(/旧特典の移動を進めています/)).toBeNull())
+    await waitFor(() => expect(fx.entries.mock.calls.length).toBeGreaterThan(before))
+    for (const call of [...fx.operation.mock.calls, ...fx.resume.mock.calls]) expect(call.slice(0, 3)).toEqual(['legacy-card-1', 'acc-1', 'f1'])
   })
 })

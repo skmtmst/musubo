@@ -53,7 +53,7 @@ import { storeStampCard } from './store-card'
 import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput, tierChain } from './tiers'
 import { StampPlaces } from './stamp-places'
 import { CurrentCard } from './current-card'
-import { MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
+import { HeldOperationNotice, MilestoneCurrentCard, pendingOperationId, type HeldStampOperation } from './milestone-current-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import { LegacyCorrectionDialog } from './milestone-dialogs'
@@ -443,8 +443,8 @@ function VisitStampsScreen() {
     }).catch(() => {})
     return () => { live = false }
   }, [friendId, friendById])
-  /* 案Aのカードで手入力の押印が「別の操作が進んでいる」と断られたときの操作ID。今のカードの表に処理中と［続ける］を出す。 */
-  const [grantPending, setGrantPending] = useState<string | null>(null)
+  /* 操作が「受け付け中」で返ったときの操作（店・お客さま・カードと1組）。その人を選んでいれば今のカードの表に、選んでいなければ記録の上の帯に出す。 */
+  const [held, setHeld] = useState<HeldStampOperation | null>(null)
   const grant = async () => {
     if (!card || !selectedAccountId || !friendId || busy || busyLock.current) return
     busyLock.current = true
@@ -460,7 +460,7 @@ function VisitStampsScreen() {
       await loadLog()
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
-      if (pendingId) { setGrantPending(pendingId); return }
+      if (pendingId) { setHeld({ operationId: pendingId, cardId: card.id, accountId: selectedAccountId, friendId, friendName: selectedFriend ? friendNames(selectedFriend).name : '友だち', what: '手入力の押印' }); return }
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -468,6 +468,7 @@ function VisitStampsScreen() {
     } finally { busyLock.current = false; setBusy(null) }
   }
 
+  const heldHere = !!held && card?.rewardRule === 'milestone' && held.accountId === selectedAccountId && held.friendId === friendId
   /* ── ④ の行（取り消しは元の行にまとめる） ── */
   const rows = useMemo(() => historyRows(log?.items ?? [], staffName), [log, staffName])
   const [reversing, setReversing] = useState<{ id: string; epoch: number; accountId: string | null; friendName: string | null } | null>(null)
@@ -517,7 +518,7 @@ function VisitStampsScreen() {
       await loadLog()
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
-      if (pendingId) { setLegacy(null); setGrantPending(pendingId); return }
+      if (pendingId) { setLegacy(null); setHeld({ operationId: pendingId, cardId: refund.cardId, accountId: target.accountId, friendId: target.row.friendId, friendName: target.friendName, what: input.kind === 'transfer' ? '旧特典の移動' : '旧特典の使用' }); return }
       const fieldFailure = saveErrors.capture(caught)
       if (!fieldFailure) setDialogError(message(caught, '決められませんでした。'))
     } finally { setLegacyBusy(false) }
@@ -868,11 +869,14 @@ function VisitStampsScreen() {
           {tab === 'history' ? (
             <HistoryColumns expanded={manualExpanded} onExpandedChange={setManualExpanded}>
               <>
+              {held && held.accountId === selectedAccountId && !heldHere ? (
+                <HeldOperationNotice held={held} onDone={() => { setHeld(null); setWalletReload(n => n + 1); void loadLog() }} />
+              ) : null}
               {/* 案Aのカードは、店で手入力で選んだ友だちの今のカードを記録の上に表で出す */}
               {card?.rewardRule === 'milestone' && selectedAccountId && friendId ? (
                 <Card as="section" variant="form" className={styles.section} aria-label="今のカード">
                   <SectionTitle help="店で手入力で選んだ友だちの今のカードです。特典を使ってもスタンプは減りません。失効は「…」から1枚ずつ選びます。">今のカード</SectionTitle>
-                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={`${log?.total ?? 0}:${walletReload}`} pendingFromAction={grantPending} onRevoked={() => void loadLog()} />
+                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={`${log?.total ?? 0}:${walletReload}`} pendingFromAction={heldHere && held ? held.operationId : null} pendingWhat={heldHere && held ? held.what : undefined} onRevoked={() => void loadLog()} />
                 </Card>
               ) : null}
               {/* 押した・使った記録 */}

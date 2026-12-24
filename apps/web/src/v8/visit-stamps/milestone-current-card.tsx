@@ -26,10 +26,40 @@ export function pendingOperationId(error: unknown): string | null {
 const isWallet = (value: unknown): value is VisitStampWallet => !!value && typeof value === 'object'
   && (value as VisitStampWallet).rewardRule === 'milestone' && Array.isArray((value as VisitStampWallet).rewardGroups)
 
-export function MilestoneCurrentCard({ cardId, accountId, friendId, friendName, canManage, reloadKey, pendingFromAction, onRevoked }: {
+/**
+ * 画面の操作が「受け付け中」で返ったときの操作。店・お客さま・カードと操作IDを1組で持ち、別の人には渡さない。
+ * cardId は操作を受け付けた口の :id（旧特典の扱いは旧カードの版）。what は帯に出す「何の処理か」。
+ */
+export type HeldStampOperation = { operationId: string; cardId: string; accountId: string; friendId: string; friendName: string; what: string }
+
+/** 選んでいる人に関係なく、受け付け中の操作を「誰の・何の処理か」と［続ける］で出す。終わったら onDone。 */
+export function HeldOperationNotice({ held, onDone }: { held: HeldStampOperation; onDone: () => void }) {
+  const [operation, setOperation] = useState<VisitStampOperationStatus | null>(null)
+  const [resuming, setResuming] = useState<string | null>(null)
+  const settle = (next: VisitStampOperationStatus | null) => { setOperation(next); if (next && next.status !== 'pending') onDone() }
+  useEffect(() => {
+    let live = true
+    setOperation(null)
+    void visitStampMilestoneApi.operation(held.cardId, held.accountId, held.friendId, held.operationId)
+      .then((res) => { if (live) settle(res?.data ?? null) }).catch(() => {})
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 持っている操作の組が変わったときだけ読む
+  }, [held.cardId, held.accountId, held.friendId, held.operationId])
+  const resume = async () => {
+    setResuming(held.operationId)
+    try { settle((await visitStampMilestoneApi.resume(held.cardId, held.accountId, held.friendId, held.operationId))?.data ?? null) } catch { /* 帯を残し、もう一度［続ける］で進める */ } finally { setResuming(null) }
+  }
+  if (!operation) return null
+  return <MilestoneNotices rows={[{ friendId: held.friendId, friendName: held.friendName, wallet: { cardId: held.cardId, friendId: held.friendId, balance: 0, earnedTotal: 0, expiresAt: null }, previousCards: null }]}
+    pending={[{ friendId: held.friendId, operation, what: held.what }]} resumingId={resuming} onResume={() => void resume()} />
+}
+
+export function MilestoneCurrentCard({ cardId, accountId, friendId, friendName, canManage, reloadKey, pendingFromAction, pendingWhat, onRevoked }: {
   cardId: string; accountId: string; friendId: string; friendName: string; canManage: boolean; reloadKey: number | string
-  /** 手入力の押印などで「別の操作が進んでいる」と断られたときの操作ID。 */
+  /** この人・この店の操作が「受け付け中」で返ったときの操作ID（別の人の操作IDは渡さない）。 */
   pendingFromAction?: string | null
+  /** pendingFromAction が何の処理か（帯に出す）。 */
+  pendingWhat?: string
   onRevoked: () => void
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -87,7 +117,7 @@ export function MilestoneCurrentCard({ cardId, accountId, friendId, friendName, 
       if (id) await watch(id)
     } finally { setResuming(null) }
   }
-  const pending = operation ? [{ friendId, operation }] : []
+  const pending = operation ? [{ friendId, operation, what: operation.id === pendingFromAction ? pendingWhat : undefined }] : []
   const notices = (rows: readonly MilestoneSummaryRow[]) => <MilestoneNotices rows={rows} pending={pending} resumingId={resuming} onResume={(_, id) => void resume(id)} />
 
   if (!loaded) return operation ? notices([{ friendId, friendName, wallet: { cardId, friendId, balance: 0, earnedTotal: 0, expiresAt: null }, previousCards: null }]) : null

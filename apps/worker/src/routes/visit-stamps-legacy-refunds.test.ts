@@ -114,3 +114,14 @@ it('個人情報を削除した方の旧カードの返却には付けない（�
  f.raw.prepare('UPDATE visit_stamp_series_members SET erased_friend_ids_json=? WHERE series_id=?').run(JSON.stringify([{friendId:'friend',discardedCardIds:[card]}]),card);
  expect((await entries()).get(refund.five)!.legacyRefund).toBeUndefined();
 });
+
+it('操作IDは店・お客さま・カードの組でだけ読めて続けられ、別のお客さまの組では断る',async()=>{
+ await twoRefunds();await grant('friend2','f2-3',3);
+ const op=(f.raw.prepare('SELECT id FROM visit_stamp_award_operations WHERE operation_key=?').get('@legacy-transfer:'+card) as {id:string}).id;
+ expect((await call(`/api/visit-stamps/cards/${card}/operations/${op}?accountId=shop&friendId=friend`)).status).toBe(200);
+ const read=await call(`/api/visit-stamps/cards/${card}/operations/${op}?accountId=shop&friendId=friend2`);
+ expect(read.status).toBe(404);
+ const resume=await call(`/api/visit-stamps/cards/${card}/operations/${op}/resume`,'POST',{accountId:'shop',friendId:'friend2'});
+ expect(resume.status).toBe(404);
+ expect((await call(`/api/visit-stamps/cards/${card}/operations/${op}?accountId=other&friendId=friend`)).status).not.toBe(200);
+});
