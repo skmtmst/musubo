@@ -58,16 +58,41 @@ const STORAGE_KEY = 'musubo-seat-unconfirmed-v1';
 export const SEAT_UNCONFIRMED_TTL_MS = 24 * 60 * 60 * 1000;
 type Entry = { holdId: string; expiresAt: number };
 
+/** 本人ごとのハッシュ（作った物は覚えておき、確定を送る直前にその場で控えを書けるようにする）。 */
+const ownerHashes = new Map<string, string>();
+
 /** 店・本人ごとの控えの鍵。本人は LINE の番号をそのまま置かず、ハッシュにする。読めない時は null（控えない）。 */
 async function ownerKey(storeId: string): Promise<string | null> {
   try {
     const uid = getLineUserId();
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`seat-unconfirmed:${uid}`));
-    const hash = Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+    let hash = ownerHashes.get(uid);
+    if (!hash) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`seat-unconfirmed:${uid}`));
+      hash = Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+      ownerHashes.set(uid, hash);
+    }
     return `${storeId}:${hash}`;
   } catch {
     return null;
   }
+}
+
+/** 鍵を先に作っておく（開いた時に呼ぶ）。 */
+export async function prepareUnconfirmedKey(storeId: string): Promise<void> {
+  await ownerKey(storeId);
+}
+
+/**
+ * 確定を送る直前に、その場で控えを書く。鍵がまだ無い時だけ false（呼ぶ側は rememberUnconfirmedHold を待つ）。
+ * 本人が分からない・端末に書けない時は、待っても書けないので true。
+ */
+export function rememberUnconfirmedHoldNow(storeId: string, holdId: string, now = Date.now()): boolean {
+  let uid: string;
+  try { uid = getLineUserId(); } catch { return true; }
+  const hash = ownerHashes.get(uid);
+  if (!hash) return false;
+  writeAll({ ...readAll(now), [`${storeId}:${hash}`]: { holdId, expiresAt: now + SEAT_UNCONFIRMED_TTL_MS } });
+  return true;
 }
 
 function readAll(now: number): Record<string, Entry> {
@@ -99,6 +124,11 @@ export async function rememberUnconfirmedHold(storeId: string, holdId: string, n
   const key = await ownerKey(storeId);
   if (!key) return;
   writeAll({ ...readAll(now), [key]: { holdId, expiresAt: now + SEAT_UNCONFIRMED_TTL_MS } });
+}
+
+/** 期限内の控えが端末に1つでもあるか（その場で分かる。無ければ照合を待たずに済む）。 */
+export function hasStoredUnconfirmedHold(now = Date.now()): boolean {
+  return Object.keys(readAll(now)).length > 0;
 }
 
 /** この店・この本人の控え（無い・期限切れ・読めない時は null）。 */

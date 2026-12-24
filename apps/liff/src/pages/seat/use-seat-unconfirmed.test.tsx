@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { RestaurantCustomerBooking } from '@line-crm/shared';
+
+vi.mock('../../lib/api.js', () => ({ restaurantBookingApi: { mine: vi.fn() } }));
+vi.mock('../../lib/user-message.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/user-message.js')>()), logFailure: vi.fn() }));
+
+const { restaurantBookingApi } = await import('../../lib/api.js');
+const { setLiffContext } = await import('../../lib/liff-auth.js');
+const { rememberUnconfirmedHold, storedUnconfirmedHold } = await import('../../lib/seat-unconfirmed.js');
+const { useSeatUnconfirmed } = await import('./use-seat-unconfirmed.js');
+
+const NOW = Date.parse('2026-10-07T00:00:00Z');
+const confirmed: RestaurantCustomerBooking = {
+  id: 'h-a', storeId: 'a', startsAt: '2026-10-07T10:00:00.000Z', endsAt: '2026-10-07T12:00:00.000Z', guestCount: 2,
+  status: 'confirmed', version: 2, holdExpiresAt: null, note: null, customerPhone: null, seatType: 'table',
+};
+
+function deps(storeId: string) {
+  return {
+    store: { id: storeId }, ready: true, showMine: false,
+    busyRef: { current: false }, requestId: { current: null as string | null },
+    setBusy: vi.fn(), setSubmittingKind: vi.fn(), setError: vi.fn(), setHold: vi.fn(), setExpired: vi.fn(),
+    setDoneNotice: vi.fn(), setResult: vi.fn(), showDone: vi.fn(), queueRelease: vi.fn(async () => true),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(NOW));
+  window.localStorage.clear();
+  setLiffContext({ liffId: 'liff', lineUserId: 'U-1', idToken: 'fixture' });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  window.localStorage.clear();
+});
+
+describe('別の店の画面へ替わった時', () => {
+  it('前の店の照合の結果でこの店の画面を動かさず、前の店の予約をこの店の門に持ち込まない', async () => {
+    await rememberUnconfirmedHold('a', 'h-a');
+    let reply!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    vi.mocked(restaurantBookingApi.mine).mockReturnValueOnce(new Promise((resolve) => { reply = resolve; }));
+    const first = deps('a');
+    const { result, rerender } = renderHook((props: ReturnType<typeof deps>) => useSeatUnconfirmed(props), { initialProps: first });
+    await waitFor(() => expect(restaurantBookingApi.mine).toHaveBeenCalledWith('a'));
+    expect(result.current.unconfirmedId).toBe('h-a');
+    const second = deps('b');
+    rerender(second);
+    await waitFor(() => expect(result.current.unconfirmedId).toBeNull());
+    await act(async () => { reply({ success: true, data: [confirmed] }); });
+    expect(first.showDone).not.toHaveBeenCalled();
+    expect(second.showDone).not.toHaveBeenCalled();
+    expect(result.current.unconfirmedId).toBeNull();
+    await expect(Promise.resolve(result.current.holdGate('done'))).resolves.toBe(true);
+    expect(restaurantBookingApi.mine).toHaveBeenCalledTimes(1);
+    // 前の店の控えは端末に残り、その店で開いた時に照合する。
+    expect(await storedUnconfirmedHold('a')).toBe('h-a');
+  });
+});

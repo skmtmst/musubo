@@ -312,6 +312,8 @@ it('XL-01: 席予約の確定中に戻ると古い成功で完了画面へ進ま
   const pending=new Promise<{success:true;data:RestaurantCustomerBooking}>(r=>{resolve=r;});
   vi.mocked(seat.confirm).mockReturnValue(pending);
   vi.mocked(seat.cancel).mockResolvedValue({success:true,data:held({status:'cancelled'})});
+  // 送っている間に戻ると、その予約を読み直す（まだ仮押さえ）→ 返せたので日時の段へ。
+  vi.mocked(seat.mine).mockResolvedValue({success:true,data:[held()]});
   open();
   fireEvent.click(await screen.findByRole('radio',{name:'19:00 空きあり'}));
   fireEvent.click(screen.getByRole('button',{name:'この時刻で進む'}));

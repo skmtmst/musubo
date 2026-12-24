@@ -53,7 +53,8 @@ const loadWaitlistOffer = () => import('../../components/waitlist-offer-content.
 const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
 import { restaurantInitialOptions, restaurantLinkPath, type RestaurantInitialPrefetch } from '../../lib/restaurant-initial.js';
 import { getLiffId } from '../../lib/liff-auth.js';
-import { SEAT_UNCONFIRMED_TEXT, forgetUnconfirmedHold, readHold, rememberUnconfirmedHold, storedUnconfirmedHold } from '../../lib/seat-unconfirmed.js';
+import { SEAT_UNCONFIRMED_TEXT, readHold } from '../../lib/seat-unconfirmed.js';
+import { useSeatUnconfirmed } from './use-seat-unconfirmed.js';
 
 import type { View, Course, Store } from './seat-reserve-types.js';
 
@@ -207,9 +208,6 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
 
   // 再実行だけ同じ受付番号を使う。選び直したら新しくする。
   const requestId = useRef<string | null>(null);
-  const unconfirmedRef = useRef<string | null>(null);
-  const [unconfirmedId, setUnconfirmedId] = useState<string | null>(null);
-  const reopenChecked = useRef<string | null>(null);
   const generation = useRef(0);
   // お取りしていた席を返している途中。返し終わるまで次の仮押さえを送らない（自分の席と取り合わない）。
   const releasing = useRef<Promise<void> | null>(null);
@@ -507,14 +505,22 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
   const hasCourses = courses.length > 0;
 
   /** 席を返す。前の席を返している途中なら、その後に続けて返す（返し終わるまで次の仮押さえ・空きの読み込みを待たせる）。 */
-  function queueRelease(id: string, version: number) {
-    const run = () => restaurantBookingApi.cancel(id, version).then(() => undefined, (e) => logFailure('seat-release', e));
-    const pending = releasing.current ? releasing.current.then(run) : run();
+  function queueRelease(id: string, version: number): Promise<boolean> {
+    // お店が取り消し済みと答えた時だけ返せたとみなす（形の違う返事も返せていない扱い）。
+    const run = () => restaurantBookingApi.cancel(id, version).then((r) => r?.data?.status === 'cancelled', (e) => { logFailure('seat-release', e); return false; });
+    const result = releasing.current ? releasing.current.then(run) : run();
+    const pending = result.then(() => undefined);
     releasing.current = pending;
     void pending.finally(() => {
       if (releasing.current === pending) releasing.current = null;
     });
+    return result;
   }
+
+  const { unconfirmedRef, unconfirmedId, setUnconfirmed, holdGate, recheck, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
+    store, ready: loadState === 'ready', showMine, busyRef, requestId, setBusy, setSubmittingKind, setError, setHold, setExpired,
+    setDoneNotice, setResult, showDone: () => setView('done'), queueRelease,
+  });
 
   /** お取りしていた席を返す (ほかのお客さまが選べるように)。失敗しても期限で外れるので止めない。 */
   function releaseHold() {
@@ -526,110 +532,13 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     queueRelease(current.id, current.version);
   }
 
-  /** 確定の結果を確かめられていない仮押さえ（hold.id）。確かめるまでは新しい仮押さえを作らない。 */
-  function setUnconfirmed(storeId: string, id: string | null) {
-    const prev = unconfirmedRef.current;
-    unconfirmedRef.current = id;
-    setUnconfirmedId(id);
-    if (id) void rememberUnconfirmedHold(storeId, id);
-    else if (prev) void forgetUnconfirmedHold(storeId, prev);
-  }
-
-  /** 受付済みと確かめられた：受付済みの画面へ（2件目は作らない）。 */
-  function showConfirmed(row: RestaurantCustomerBooking, notice: string | null) {
-    setDoneNotice(notice);
-    setResult({ booking: row, changed: false });
-    setHold(null);
-    setExpired(false);
-    requestId.current = null;
-    setError(null);
-    setView('done');
-  }
-
-  /** 仮押さえを画面から外す（返すのは呼ぶ側）。 */
-  function dropHold() {
-    setHold(null);
-    setExpired(false);
-    requestId.current = null;
-  }
-
-  /**
-   * 確かめられていない仮押さえがあれば、先に読み直す。続けてよい（新しい仮押さえ・選び直し）時だけ true。
-   * 受付済み：onConfirmed が 'done' なら受付済みの画面へ（false）、'continue'（予約の一覧で見た後）なら続ける。
-   * まだ仮押さえ：返してから続ける。取り消し済み・期限切れ：そのまま続ける。読めない：止めて「前のご予約が入っている可能性」。
-   */
-  async function settleUnconfirmed(onConfirmed: 'done' | 'continue'): Promise<boolean> {
-    const id = unconfirmedRef.current;
-    if (!id) return true;
-    if (!store || busyRef.current) return false;
-    busyRef.current = true;
-    setBusy(true);
-    setSubmittingKind('check');
-    try {
-      const check = await readHold(store.id, id);
-      if (check.kind === 'unknown') {
-        setError(SEAT_UNCONFIRMED_TEXT.blocked);
-        return false;
-      }
-      setUnconfirmed(store.id, null);
-      setError(null);
-      if (check.kind === 'confirmed') {
-        if (onConfirmed === 'done') { showConfirmed(check.row, null); return false; }
-        // 受付済みの予約は返さない（画面から外すだけ）。
-        dropHold();
-        return true;
-      }
-      if (check.kind === 'held') queueRelease(check.row.id, check.row.version);
-      dropHold();
-      return true;
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-      setSubmittingKind(null);
-    }
-  }
-
-  /** 確認の画面の「もう一度確かめる」（時間切れの時も）。確認の画面に留まったまま、その予約を読み直す。 */
-  async function recheck() {
-    const id = unconfirmedRef.current;
-    if (!store || !id || busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setSubmittingKind('check');
-    setError(null);
-    try {
-      const check = await readHold(store.id, id);
-      if (check.kind === 'unknown') {
-        setError(SEAT_UNCONFIRMED_TEXT.unknown);
-        return;
-      }
-      setUnconfirmed(store.id, null);
-      if (check.kind === 'confirmed') showConfirmed(check.row, null);
-      // まだ仮押さえ：受け付けていないと確かめられた。そのまま「予約する」を押し直せる。
-      // お店の今の期限・版で持ち直す（時間切れの表示から読み直した時も、押し直せるように）。
-      else if (check.kind === 'held') {
-        setHold(check.row);
-        setExpired(false);
-        setError(seatErrorMessage({}));
-      }
-      else {
-        setExpired(true);
-        setError(SEAT_UNCONFIRMED_TEXT[check.kind]);
-      }
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-      setSubmittingKind(null);
-    }
-  }
-
   // 端末の戻るなどで確認を離れたら、お取りしていた席を返す（古い席を抱えたまま別のコースで取り直さない）。
   // 空きは返し終わってから、今の日・人数・コースで読み直す。
   useEffect(() => {
     if ((view === 'pick' || view === 'course') && hold && !target) {
-      // 確定の結果が分からないまま戻った：先にその予約を読み直す。読めなければ確認の画面へ戻す（新しい仮押さえを作らない）。
+      // 確定を送っている間・結果が分からないまま戻った：門でその予約を照合する。開かなければ確認の画面へ戻す。
       if (unconfirmedRef.current) {
-        void settleUnconfirmed('done').then((go) => {
+        void Promise.resolve(holdGate('done')).then((go) => {
           if (go) { if (store) void fetchDay(store, date, guestCount, generation.current); }
           else if (unconfirmedRef.current) setView('confirm', { replace: true });
         });
@@ -640,26 +549,6 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     }
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 開いた時：この店・この本人の確かめられていない仮押さえが端末に控えてあれば、先に照合する。
-  useEffect(() => {
-    if (loadState !== 'ready' || !store || reopenChecked.current === store.id) return;
-    reopenChecked.current = store.id;
-    const s = store;
-    void (async () => {
-      const id = await storedUnconfirmedHold(s.id);
-      if (!id) return;
-      unconfirmedRef.current = id;
-      setUnconfirmedId(id);
-      const check = await readHold(s.id, id);
-      // 照合の間に確かめ終えて先へ進んでいたら、遅れた結果で画面を動かさない。
-      if (unconfirmedRef.current !== id) return;
-      // 読めない：控えたまま。日時・コースの段に「前のご予約が入っている可能性」を出し続ける（pendingNotice）。
-      if (check.kind === 'unknown') return;
-      setUnconfirmed(s.id, null);
-      if (check.kind === 'held') queueRelease(check.row.id, check.row.version);
-      else if (check.kind === 'confirmed' && !showMine) showConfirmed(check.row, null);
-    })();
-  }, [loadState, store]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 日時の段で、選んでいた時刻が取得した空きで満席になっていたら外す（押せない「次へ」に理由が出るように）。
   useEffect(() => {
@@ -718,7 +607,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
   async function proceed() {
     if (!store || !slot || !slotOpen || busyRef.current) return;
     // 前の確定の結果が分からないままなら、確かめられるまで新しい仮押さえを作らない。
-    if (!target && unconfirmedRef.current && !(await settleUnconfirmed('done'))) return;
+    const gate = target ? true : holdGate('done');
+    if (gate !== true && !(await gate)) return;
     const requestGeneration = mutation.begin();
     busyRef.current=true;
     setError(null);
@@ -805,7 +695,11 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     setBusy(true);
     setSubmittingKind(target ? 'reschedule' : 'confirm');
     setError(null);
+    // 新しい予約は、送る前に端末へ控える（送っている間に閉じても、開いた時にその予約を照合できる）。
+    const sentHold = target ? null : hold;
     try {
+      const written = sentHold ? rememberBeforeSend(sentHold.id) : true;
+      if (written !== true) await written;
       const r = target && slot
         ? await restaurantBookingApi.reschedule(target.id, {
             expectedVersion: target.version,
@@ -822,7 +716,9 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
             ...(birthday.trim() ? {customerBirthday:birthday.trim()} : {}),
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
+      // 画面が変わった後の返事は出さない。控えは残し、次の仮押さえの前に門で照合する。
       if (!mutation.isCurrent(requestGeneration)) return;
+      if (sentHold) setUnconfirmed(store.id, null);
       setDoneNotice(null);
       setResult({ booking: r.data, changed: !!target });
       setHold(null);
@@ -832,6 +728,26 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     } catch (e) {
       if (!mutation.isCurrent(requestGeneration)) return;
       logFailure(target ? 'seat-reschedule' : 'seat-confirm', e);
+      const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
+      const failedStatus = (e as {status?:number}).status;
+      const raced = conflict?.error==='request_conflict'||conflict?.error==='version_conflict';
+      // 確定の結果が分からない（通信の失敗・お店の失敗・内容の競合）：失敗の文は出さず「ご予約を確かめています…」だけにして、その予約を読み直す。
+      if (sentHold && (failedStatus===undefined||failedStatus>=500||raced)) {
+        const notice = (saved: {allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null}) =>
+          allergies && !sameRestaurantReservationAllergyAnswer(allergies, saved.allergies?.length ? saved.allergies : saved.allergyNote)
+            ? `ご予約はすでに受け付けています。${allergyLabel(store) ?? 'アレルギー'}は前の内容（${restaurantReservationAllergyAnswer(saved).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`
+            : 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
+        // 保存内容つきの送り直しの競合は、受付済みの予約にだけ返る（読めない時もこの知らせを出す）。
+        const accepted = conflict?.error==='request_conflict' && conflict.savedAllergies !== undefined;
+        setSubmittingKind('check');
+        const check = await readHold(store.id, sentHold.id);
+        if (!mutation.isCurrent(requestGeneration)) return;
+        afterConfirmCheck(store.id, sentHold.id, check, check.kind === 'confirmed' && raced ? notice(check.row) : null,
+          accepted ? notice({ allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote }) : undefined);
+        return;
+      }
+      // 断られたと分かった：送る前の控えを消す。
+      if (sentHold) setUnconfirmed(store.id, null);
       setError(seatErrorMessage(e));
       // お店の候補が変わった・古い画面のままだった：候補を読み直す。2回目からは選んだ物を「そのほか」で送り、行き止まりにしない。
       // 書き方の直し・「なし」の矛盾：候補の変更と取り違えず、欄の下に理由を出す。
@@ -845,30 +761,6 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
         setError('お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「予約する」を押してください');
         if(allergyRejections.current++>0){setAllergyAsOther(true);}
         else{try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration)){setStore(fresh.data);if(!fresh.data.allergyOptions)setAllergyAsOther(true);}}catch{if(mutation.isCurrent(requestGeneration))setAllergyAsOther(true);}}
-      }
-      // 送り直しより前の確定が届いていた（同時に送って版で負けた時も）：受け付けた内容（お店に届いた方）を見せる。
-      // アレルギーが今送った内容と違えば、前の内容のままであることを、入っている内容を見せて伝える。
-      const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
-      const failedStatus = (e as {status?:number}).status;
-      const raced = conflict?.error==='request_conflict'||conflict?.error==='version_conflict';
-      // 確定の結果が分からない（通信の失敗・お店の失敗・内容の競合）：「送信できませんでした」と言い切らず、その予約を読み直す。
-      if(!target && hold && (failedStatus===undefined||failedStatus>=500||raced)){
-        const notice = (saved: {allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null}) =>
-          allergies && !sameRestaurantReservationAllergyAnswer(allergies, saved.allergies?.length ? saved.allergies : saved.allergyNote)
-            ? `ご予約はすでに受け付けています。${allergyLabel(store) ?? 'アレルギー'}は前の内容（${restaurantReservationAllergyAnswer(saved).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`
-            : 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
-        // 受付済みの予約へ送り直して内容が違った時だけ、お店が受付済みと答えている（保存済みの内容つき）。
-        const accepted = conflict?.error==='request_conflict' && conflict.savedAllergies !== undefined;
-        if (accepted) setError(notice({ allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote }));
-        const check = await readHold(store.id, hold.id);
-        if (!mutation.isCurrent(requestGeneration)) return;
-        if (check.kind === 'confirmed') showConfirmed(check.row, raced ? notice(check.row) : null);
-        else if (check.kind === 'cancelled' || check.kind === 'expired') { setExpired(true); setError(SEAT_UNCONFIRMED_TEXT[check.kind]); }
-        else if (check.kind === 'unknown') {
-          setUnconfirmed(store.id, hold.id);
-          if (!accepted) setError(SEAT_UNCONFIRMED_TEXT.unknown);
-        }
-        // まだ仮押さえ：受け付けていないと確かめられたので、元の知らせのまま押し直せる。
       }
       if((e as {body?:{error?:string}}).body?.error==='reservation_form_changed'){
         try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration))setStore(fresh.data);}catch{setError('予約フォームを読み直せませんでした。通信を確認して、もう一度お試しください');}
@@ -893,13 +785,13 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
   /** 確認から前の段へ。仮押さえは返してから戻る。空きは返し終わってから読み直す（fetchDay が待つ）。 */
   async function leaveConfirm(to: 'pick' | 'course') {
     // 確定の結果が分からないままなら、先にその予約を読み直す（受付済みなら受付済みの画面、読めなければ留まる）。
-    // 確かめ終えた仮押さえは settleUnconfirmed が返している。
+    // 確定を送っている間も同じ（送った返事は画面に出さず、控えのまま門で照合する）。確かめ終えた仮押さえは門が返している。
     const settled = !target && unconfirmedRef.current !== null;
-    if (settled && !(await settleUnconfirmed('done'))) return;
     mutation.invalidate();
     busyRef.current = false;
     setBusy(false);
     setSubmittingKind(null);
+    if (settled && !(await holdGate('done'))) return;
     if (!settled) releaseHold();
     setError(null);
     if (store) void fetchDay(store, date, guestCount, generation.current);
@@ -1059,7 +951,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
 
   async function newBooking() {
     // 前の確定の結果が分からないまま：予約の一覧で見た後なので、受付済みなら続けて別の時刻を取れる。読めなければ止める。
-    if (unconfirmedRef.current && !(await settleUnconfirmed('continue'))) return;
+    const gate = holdGate('continue');
+    if (gate !== true && !(await gate)) return;
     cancelledRowsRef.current.clear();
     setMineRefreshFailed(false);
     courseRef.current=null;
@@ -1260,7 +1153,9 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
                 savedAllergy={target ?? undefined}
                 onAllergy={next=>{setAllergy(next);setAllergyError(null);}}
                 allergyError={allergyError}
-                busy={busy}
+                // 受け付けたか分からない間は欄を書き換えられない（受付済みなら届かない）。残り時間も出さない。
+                busy={busy || (!target && !!unconfirmedId)}
+                timerHidden={!target && !!unconfirmedId}
                 // 確認は仮押さえした中身で出す（確定はこの仮押さえを送る）。
                 startsAt={!target && hold ? hold.startsAt : slot.startsAt}
                 endsAt={!target && hold ? hold.endsAt : slot.endsAt}
