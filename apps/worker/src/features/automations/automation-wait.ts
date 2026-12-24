@@ -16,10 +16,13 @@ export async function scheduleAutomationWait(
   params: Record<string, unknown>,
   now: string,
   inputEvent: Record<string, unknown>,
+  /** 予定どおり動いていた時の、いまの時刻。遅れて拾った分を次の予定に含めない。 */
+  plannedNow = now,
 ): Promise<void> {
   const wait = parseAutomationWait(params, Number.POSITIVE_INFINITY);
   if (!wait) throw new AutomationActionError('invalid_wait_duration', '待つ時間か翌日の時刻を指定してください', false);
   let resumeAt: string;
+  let dueAt: string;
   if ('mode' in wait) {
     let occurredAt = run.created_at;
     let timeZone = 'Asia/Tokyo';
@@ -33,16 +36,17 @@ export async function scheduleAutomationWait(
       occurredAt = origin.occurred_at;
       timeZone = origin.timezone;
     }
-    resumeAt = nextDayWaitAt(occurredAt,wait.sendAtTime,timeZone);
+    resumeAt = dueAt = nextDayWaitAt(occurredAt,wait.sendAtTime,timeZone);
   } else {
     resumeAt = addMinutes(now,wait.durationMinutes);
+    dueAt = addMinutes(plannedNow,wait.durationMinutes);
   }
   await db.batch([db.prepare(
     `UPDATE automation_run_steps
         SET status = 'waiting', output_json = ?, retry_at = NULL, lease_expires_at = NULL
       WHERE id = ? AND status = 'running'
         AND EXISTS (SELECT 1 FROM automation_runs WHERE id = ? AND status = 'running')`,
-  ).bind(JSON.stringify({ resumeAt }), step.id, run.id), db.prepare(
+  ).bind(JSON.stringify({ resumeAt, dueAt }), step.id, run.id), db.prepare(
     `UPDATE automation_runs
         SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
       WHERE id = ? AND status = 'running'`,

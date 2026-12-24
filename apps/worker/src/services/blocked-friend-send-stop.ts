@@ -37,6 +37,14 @@ export async function isBlockedForSend(
   ).bind(input.friendId, receivedAt, receivedAt)
     .first<{ blocked: number }>();
   if (row !== null && row !== undefined) return true;
+  return wasStartedBeforeRestore(db, input);
+}
+
+/** 受信でフォロー中へ戻した人の、復元より前に始まった・予定が来ていた案内か。いまのブロックは見ない。 */
+export async function wasStartedBeforeRestore(
+  db: D1Database,
+  input: { friendId: string; followedAt?: string | null; dueAt?: string | null },
+): Promise<boolean> {
   return await wasBeforeRestore(db, input.friendId, input.followedAt ?? null)
     || await wasBeforeRestore(db, input.friendId, input.dueAt ?? null);
 }

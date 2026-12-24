@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { getAutomationExecutionRun, restoreFollowFromContact, updateFriendFollowStatus } from '@line-crm/db';
+import { getAutomationExecutionRun, publishScenarioVersion, restoreFollowFromContact, updateFriendFollowStatus } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { createAutomationActionExecutors } from '../features/automations/automation-action-executors.js';
 import { processAutomationRun, retryAutomationRun, startAutomationRun } from '../features/automations/automation-engine.js';
@@ -14,6 +14,9 @@ import { isBlockedForSend } from './blocked-friend-send-stop.js';
 import { handleCarouselTap } from './carousel-tap.js';
 import { COUPON_DELIVERY_MESSAGE, CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import { fireEvent } from './event-bus.js';
+import { processReminderDeliveries } from './reminder-delivery.js';
+import { processStepDeliveries } from './step-delivery.js';
+import type { LineClient } from '@line-crm/line-sdk';
 import { executeIncomingWebhookActions } from './incoming-webhook-actions.js';
 
 const line = vi.hoisted(() => ({
@@ -418,9 +421,9 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     await comeBack('受信で復元', 30);
     followed(minutes);
     db.raw.prepare('UPDATE friend_add_events SET occurred_at=?').run(jst);
-    const stopped = async (type: string, retryAt: string | null) =>
-      isBlockedForSend(db.db, { friendId: 'f', ...await automationSendTiming({ db: db.db, runId, inputEvent: { type }, retryAt }) });
-    expect([await stopped('friend_add', null), await stopped('form_submitted', at(minutes))]).toEqual([blocked, blocked]);
+    const stopped = async (type: string, retried?: string) =>
+      isBlockedForSend(db.db, { friendId: 'f', ...await automationSendTiming({ db: db.db, runId, inputEvent: { type, __operatorRetryAt: retried } }) });
+    expect([await stopped('friend_add'), await stopped('form_submitted', at(minutes))]).toEqual([blocked, blocked]);
   });
 
   test('2つ目の「待つ」が復元の後に明ける分は送る', async () => {
@@ -433,8 +436,8 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
   });
 
   test.each([['form_submitted', 0], ['restaurant.reservation.created', 1], ['restaurant.waitlist.invited', 1]] as const)(
-    '失敗した送信のやり直しの予定が復元より前の時：%s は %d 通', async (type, count) => {
-      const context = { db: db.db, runId: await start('form_submitted'), inputEvent: { type }, retryAt: at(20) };
+    '復元より前に始まった実行の時：%s は %d 通', async (type, count) => {
+      const context = { db: db.db, runId: await start('form_submitted'), inputEvent: { type } };
       await comeBack('受信で復元', 30);
       expect(await isBlockedForSend(db.db, { friendId: 'f', ...await automationSendTiming(context) })).toBe(count === 0);
     });
@@ -500,8 +503,8 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     db.raw.prepare("UPDATE automation_runs SET status='running',lease_expires_at=? WHERE id=?").run(at(minutes + 5), runId);
     db.raw.prepare("UPDATE automation_run_steps SET status='running',started_at=?,lease_expires_at=? WHERE automation_run_id=? AND step_key='send'").run(at(0), at(minutes + 5), runId);
   };
-  test.each([['前につかみ、期限は後に切れた', 29, 0], ['後につかんだ', 31, 1]] as const)('送る途中で止まった実行の取り直し：復元より%s分は %3$d 通', async (_name, minutes, count) => {
-    const runId = await start('form_submitted');
+  test.each([['前に作った実行を、前につかんだ', 0, 29, 0], ['前に作った実行を、後につかんだ', 0, 31, 0], ['後に作った実行を、後につかんだ', 31, 32, 1]] as const)('送る途中で止まった実行の取り直し：復元より%s分は %4$d 通', async (_name, created, minutes, count) => {
+    const runId = await start('form_submitted', SEND_THEN_TAG, at(created));
     stuck(runId, minutes);
     await comeBack('受信で復元', 30);
     expect(await run(runId, at(60))).toBe('success');
@@ -529,5 +532,127 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     const bodies = JSON.stringify(db.raw.prepare('SELECT * FROM outgoing_webhook_deliveries').all());
     expect(bodies).toContain('花子');
     expect(bodies).not.toContain('__followedAt');
+  });
+
+  /** 案内のシナリオ（すぐ配信）とリマインダ（目標の時刻に配信）を用意する。 */
+  async function guides(): Promise<void> {
+    db.raw.exec(`INSERT INTO scenarios(id,name,trigger_type,is_active,delivery_mode,line_account_id,allow_concurrent) VALUES('sc','案内','manual',1,'relative','a',1);
+      INSERT INTO scenario_steps(id,scenario_id,step_order,delay_minutes,message_type,message_content) VALUES('ss','sc',1,0,'text','案内です');
+      INSERT INTO reminders(id,name,line_account_id,is_active,trigger_type,delivery_mode,lifecycle_status) VALUES('rem','案内','a',1,'manual','countdown','published');
+      INSERT INTO reminder_steps(id,reminder_id,offset_minutes,message_type,message_content) VALUES('rs','rem',0,'text','案内です');`);
+    await publishScenarioVersion(db.db, 'sc', { staffId: null, idempotencyKey: 'pub' });
+  }
+  const begin = (type: string) => ({ id: 'begin', type, params: { scenarioId: 'sc', reminderId: 'rem', targetDate: at(180) }, onFailure: 'stop' });
+  const begun = (type: string) => (db.raw.prepare(`SELECT COUNT(*) n FROM ${type === 'start_scenario' ? 'friend_scenarios' : 'friend_reminders'}`).get() as { n: number }).n;
+  const beginStep = () => db.raw.prepare("SELECT status,error_message FROM automation_run_steps WHERE step_key='begin'").get();
+  /** minutes 分に実行を動かし、181分に、登録した物を配る処理まで動かす。 */
+  async function runAndDeliver(type: string, runId: string, minutes: number): Promise<void> {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(at(minutes)) });
+    try {
+      expect(await run(runId, at(minutes))).toBe('success');
+      vi.setSystemTime(Date.parse(at(181)));
+      const client = { pushMessage: line.pushMessage, pushMessageWithRequestId: line.pushMessage } as unknown as LineClient;
+      if (type === 'start_scenario') await processStepDeliveries(db.db, client);
+      else await processReminderDeliveries(db.db, client, { now: new Date(at(181)), pause: async () => {}, resolveClient: async () => client });
+    } finally { vi.useRealTimers(); }
+  }
+
+  describe.each(['start_scenario', 'start_reminder'])('案内を始める処理（%s）', (type) => {
+    beforeEach(guides);
+    test.each([
+      ['待つの後の予定が復元より前', 'form_submitted', '受信で復元', 90, 0], ['待つの後の予定が復元より後', 'form_submitted', '受信で復元', 30, 1],
+      ['友だち追加で始まり、予定は復元より後', 'friend_add', '受信で復元', 30, 0], ['友だち追加で始まり、本人がもう一度追加した', 'friend_add', '友だち追加', 30, 1],
+      ['復元の記録が無く、予定はその前', 'form_submitted', '記録なし', 90, 1],
+    ] as const)('%s', async (_name, event, how, restoredAt, count) => {
+      const runId = await start(event, [WAIT, begin(type), TAG]);
+      expect(await run(runId)).toBe('waiting');
+      await comeBack(how, restoredAt);
+      await runAndDeliver(type, runId, 100);
+      expect(begun(type)).toBe(count);
+      expect(sent()).toBe(count);
+      expect(beginStep()).toEqual(count ? { status: 'success', error_message: null } : { status: 'skipped', error_message: '始めなかった（ブロック中に予定が過ぎたため）' });
+      expect(tagged()).toBe(true);
+    });
+
+    test.each([['前', 0, 0], ['後', 91, 1]] as const)('復元の%sに始まった実行（待つ無し）', async (_name, created, count) => {
+      const runId = await start('form_submitted', [begin(type), TAG], at(created));
+      await comeBack('受信で復元', 90);
+      await runAndDeliver(type, runId, 100);
+      expect([begun(type), sent()]).toEqual([count, count]);
+    });
+
+    test('復元の後に担当者が再開した分は始める', async () => {
+      const runId = await start('form_submitted', [{ ...begin(type), params: {} }]);
+      expect(await run(runId)).toBe('failed');
+      db.raw.prepare('UPDATE automation_runs SET execution_plan_json=?').run(JSON.stringify([begin(type)]));
+      await comeBack('受信で復元', 90);
+      await retryAutomationRun(db.db, { runId, allowedAccountIds: ['a'], now: at(95) });
+      await runAndDeliver(type, runId, 100);
+      expect([begun(type), sent()]).toEqual([1, 1]);
+    });
+  });
+
+  test('明けた「待つ」を復元の後に拾い、送る直前に止まっても、もとの予定で判断する', async () => {
+    const runId = await start('form_submitted', [WAIT, ...SEND_THEN_TAG]);
+    expect(await run(runId)).toBe('waiting');
+    await comeBack('受信で復元', 90);
+    db.raw.prepare("UPDATE automation_run_steps SET status='success',completed_at=? WHERE step_key='wait'").run(at(100));
+    db.raw.exec('UPDATE automation_runs SET current_step=1');
+    stuck(runId, 100);
+    expect(await run(runId, at(110))).toBe('success');
+    expect(sent()).toBe(0);
+    expect(last()).toMatchObject({ status: 'skipped' });
+    expect(tagged()).toBe(true);
+  });
+
+  test('復元の後に拾った古い送信が、送る前に失敗して再試行になっても送らない', async () => {
+    const runId = await start('form_submitted', [WAIT, ...SEND_THEN_TAG]);
+    await run(runId);
+    await comeBack('受信で復元', 90);
+    const executors = createAutomationActionExecutors({ createLineClient: () => line as never, resolveLineAccessToken: async () => { throw new Error('一時的な失敗'); } });
+    expect(await processAutomationRun(db.db, runId, { now: at(100), executors })).toBe('waiting');
+    // 前の回が送信の枠を取っているので、送らなかったとは言い切らず、要確認で終える。
+    expect(await run(runId, at(102))).toBe('failed');
+    expect(last()).toMatchObject({ status: 'failed', error_message: '送信結果は要確認です。自動では送り直しません' });
+    expect(sent()).toBe(0);
+  });
+
+  test.each([['予定どおりなら復元より前', 5, false, 0], ['予定どおりなら復元より前（間に再試行）', 5, true, 0], ['予定どおりでも復元より後', 40, false, 1]] as const)(
+    '遅れて拾った「待つ」の次の「待つ」：%s', async (_name, minutes, retried, count) => {
+      const hook = { id: 'hook', type: 'flaky', params: {}, onFailure: 'stop' };
+      const runId = await start('form_submitted', [WAIT, hook, { ...WAIT, id: 'wait2', params: { durationMinutes: minutes } }, ...SEND_THEN_TAG]);
+      await run(runId);
+      await comeBack('受信で復元', 90);
+      let failures = retried ? 1 : 0;
+      const executors = { ...createAutomationActionExecutors({ createLineClient: () => line as never, resolveLineAccessToken: async () => 'token', emitEvent: async () => {} }),
+        flaky: async () => { if (failures-- > 0) throw new Error('一時的な失敗'); } };
+      for (const now of [100, 102, 200]) await processAutomationRun(db.db, runId, { now: at(now), executors });
+      expect(db.raw.prepare('SELECT status FROM automation_runs').get()).toEqual({ status: 'success' });
+      expect(sent()).toBe(count);
+    });
+
+  test('復元の前から続く再試行の後でも、復元より後に明ける「待つ」の後は送る', async () => {
+    const hook = { id: 'hook', type: 'flaky', params: {}, onFailure: 'stop' };
+    const runId = await start('form_submitted', [hook, WAIT, ...SEND_THEN_TAG]);
+    await comeBack('受信で復元', 95);
+    let failures = 3;
+    const executors = { ...createAutomationActionExecutors({ createLineClient: () => line as never, resolveLineAccessToken: async () => 'token', emitEvent: async () => {} }),
+      flaky: async () => { if (failures-- > 0) throw new Error('一時的な失敗'); } };
+    // 1・5・30分の再試行を予定どおりに行い、36分から60分待つ。
+    for (const now of [0, 1, 6, 36, 96]) await processAutomationRun(db.db, runId, { now: at(now), executors });
+    expect(sent()).toBe(1);
+  });
+
+  test('担当者が再開した時刻を、送信Webhookの本文には出さない', async () => {
+    db.raw.exec("INSERT INTO outgoing_webhooks(id,line_account_id,name,url,event_types,is_active) VALUES('w','a','外部','https://example.test/hook','[]',1)");
+    const runId = await start('form_submitted', [{ id: 'hook', type: 'send_webhook', params: { webhookId: 'none' }, onFailure: 'stop' }]);
+    expect(await run(runId)).toBe('failed');
+    db.raw.prepare('UPDATE automation_runs SET execution_plan_json=?').run(JSON.stringify([{ id: 'hook', type: 'send_webhook', params: { webhookId: 'w' }, onFailure: 'stop' }]));
+    await retryAutomationRun(db.db, { runId, allowedAccountIds: ['a'], now: at(5) });
+    await run(runId, at(6));
+    expect((db.raw.prepare('SELECT input_event_json j FROM automation_runs').get() as { j: string }).j).toContain('__operatorRetryAt');
+    const bodies = JSON.stringify(db.raw.prepare('SELECT * FROM outgoing_webhook_deliveries').all());
+    expect(bodies).toContain('form_submitted');
+    expect(bodies).not.toContain('__operatorRetryAt');
   });
 });

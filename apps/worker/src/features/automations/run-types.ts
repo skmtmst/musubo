@@ -29,6 +29,8 @@ export interface RunRow {
   trigger_type?: string;
   execution_plan_json: string | null;
   created_at: string;
+  /** いまの処理のもとになった予定。待ち・再試行の時だけ入り、つかんでも残る。 */
+  resume_at: string | null;
 }
 
 
@@ -42,5 +44,7 @@ export interface StepRow {
   idempotency_key: string;
   status: StepStatus;
   retry_at: string | null;
+  /** 自動の再試行の、遅れを含めない予定。 */
+  due_at: string | null;
   lease_expires_at: string | null;
 }

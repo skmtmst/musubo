@@ -12,7 +12,7 @@ import { customerDestinationBlocked, customerDestinationDigest } from '../../ser
 import { rawWorkflowDb } from '../../services/workflow-db.js';
 import type { EventDispatcher } from '../../services/event-payload.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
-import { automationSendTiming } from './automation-send-timing.js';
+import { automationSendTiming, notStartedAfterRestore, withoutTimingNotes } from './automation-send-timing.js';
 import { BLOCKED_FRIEND_CODE, BLOCKED_FRIEND_NOT_SENT, isBlockedForSend } from '../../services/blocked-friend-send-stop.js';
 import { classifyLinePushError } from './automation-line-errors.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -375,7 +375,7 @@ async function supportMarkExecutor(
   if (!updated) throw invalid('support_mark_update_failed', '対応マークを変更できませんでした');
 }
 
-async function scenarioExecutor(context: AutomationActionContext): Promise<void> {
+async function scenarioExecutor(context: AutomationActionContext): Promise<AutomationActionResult | void> {
   const friend = await requireFriend(context);
   const scenarioId = requiredString(context.action.params.scenarioId, 'scenario_id_missing', 'シナリオ');
   const scenario = await context.db.prepare(
@@ -393,6 +393,8 @@ async function scenarioExecutor(context: AutomationActionContext): Promise<void>
       WHERE friend_id = ? AND scenario_id = ? AND status IN ('active', 'delivering') LIMIT 1`,
   ).bind(friend.id, scenario.id).first<{ id: string }>();
   if (existing) return;
+  const notSent = await notStartedAfterRestore(context, friend.id);
+  if (notSent) return { output: { started: false }, notSent };
 
   // 既存の登録規則（並行可否、初回配信日時）を保つため、DBヘルパーを使う。
   const { enrollFriendInScenario } = await import('@line-crm/db');
@@ -665,7 +667,6 @@ async function webhookExecutor(
   // 本文は共通封筒（要件26 §6-2）、ヘッダは X-Harness-* の
   // 共通契約に揃える。イベントIDは冪等キー（step.id）と同じ値なので、
   // 自動化の再試行で同じ出来事を指し続ける。
-  const { __followedAt: _followedAt, ...event } = context.inputEvent;
   const body = buildOutgoingWebhookBody({
     eventId: context.idempotencyKey,
     eventType: typeof context.inputEvent?.type === 'string' ? context.inputEvent.type : 'automation.send_webhook',
@@ -673,7 +674,7 @@ async function webhookExecutor(
       ? context.inputEvent.occurredAt
       : (dependencies.now?.() ?? new Date().toISOString()),
     accountId: context.lineAccountId,
-    data: { friendId: context.friendId ?? null, event },
+    data: { friendId: context.friendId ?? null, event: withoutTimingNotes(context.inputEvent) },
     attempt: context.attemptNumber,
   });
   if (dependencies.webhookDeliveryMode !== 'immediate') {
@@ -774,7 +775,7 @@ async function notifyStaffExecutor(
   return { output: { notificationRuleId: rule.id, accepted: result.accepted, failed: result.failed } };
 }
 
-async function reminderExecutor(context: AutomationActionContext, operation: 'start' | 'stop'): Promise<void> {
+async function reminderExecutor(context: AutomationActionContext, operation: 'start' | 'stop'): Promise<AutomationActionResult | void> {
   const friend = await requireFriend(context);
   const reminderId = requiredString(context.action.params.reminderId, 'reminder_id_missing', 'リマインダ');
   const reminder = await context.db.prepare('SELECT id FROM reminders WHERE id = ? AND line_account_id = ?')
@@ -789,6 +790,8 @@ async function reminderExecutor(context: AutomationActionContext, operation: 'st
   const existing = () => context.db.prepare('SELECT id FROM friend_reminders WHERE friend_id = ? AND reminder_id = ? AND source_event_id = ?')
     .bind(friend.id, reminderId, sourceEventId).first();
   if (await existing()) return;
+  const notSent = await notStartedAfterRestore(context, friend.id);
+  if (notSent) return { output: { started: false }, notSent };
   const { enrollFriendInReminder } = await import('@line-crm/db');
   try {
     await enrollFriendInReminder(context.db, { friendId: friend.id, reminderId,

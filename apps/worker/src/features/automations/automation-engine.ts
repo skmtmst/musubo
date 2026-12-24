@@ -19,6 +19,7 @@ import type { SegmentCondition } from '@line-crm/shared';
 import { matchesCondition } from '../../services/segment-query.js';
 import { AutomationActionError } from './automation-action-error.js';
 import type { NotSentResult } from '../../services/blocked-friend-send-stop.js';
+import { OPERATOR_RETRY_KEY } from './automation-send-timing.js';
 import { addMinutes, expireNextDayWait, scheduleAutomationWait } from './automation-wait.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 import { isOperationCapabilityStopped, listLineAccountsWithTenantStatus } from '@line-crm/db';
@@ -59,8 +60,6 @@ export interface AutomationActionContext {
   inputEvent: Record<string, unknown>;
   /** お客さまからの受信が起点の時だけ、その受信の時刻。 */
   customerReceivedAt?: string | null;
-  /** やり直しの時だけ、そのやり直しの予定時刻。 */
-  retryAt?: string | null;
   action: ActionDefinition;
   stepExecutionId: string;
   idempotencyKey: string;
@@ -348,8 +347,7 @@ async function claimRun(
 ): Promise<boolean> {
   const result = await db.prepare(
     `UPDATE automation_runs
-        SET status = 'running', started_at = COALESCE(started_at, ?), resume_at = NULL,
-            lease_expires_at = ?
+        SET status = 'running', started_at = COALESCE(started_at, ?), lease_expires_at = ?
       WHERE id = ? AND (
         status = 'queued'
         OR (status = 'waiting' AND resume_at <= ?)
@@ -393,15 +391,17 @@ async function markStepFailure(
   step: StepRow,
   error: AutomationActionError,
   now: string,
+  plannedNow: string,
 ): Promise<'retry' | 'failed'> {
   if (error.retryable && step.attempt_number < MAX_ATTEMPTS) {
-    const retryAt = addMinutes(now, RETRY_DELAYS_MINUTES[step.attempt_number - 1]);
+    const delay = RETRY_DELAYS_MINUTES[step.attempt_number - 1];
+    const retryAt = addMinutes(now, delay);
     await db.prepare(
       `UPDATE automation_run_steps
           SET status = 'waiting', error_code = ?, error_message = ?, retry_at = ?,
-              lease_expires_at = NULL
+              output_json = ?, lease_expires_at = NULL
         WHERE id = ? AND status = 'running'`,
-    ).bind(error.code, error.message, retryAt, step.id).run();
+    ).bind(error.code, error.message, retryAt, JSON.stringify({ dueAt: addMinutes(plannedNow, delay) }), step.id).run();
     await db.prepare(
       `UPDATE automation_runs
           SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
@@ -495,6 +495,9 @@ export async function processAutomationRun(
   }
 
   const restaurantDeliveryScope:RestaurantAutomationDeliveryScope={approval:new Map(),run:{...run,trigger_type:run.trigger_type??''}};
+  // この回が予定どおり動いていたら、いつだったか。遅れて拾っても、続く「待つ」の予定を新しくしない。
+  const plannedNow = (actions[run.current_step] && (await getStep(db, run.id, actions[run.current_step].id))?.due_at)
+    || run.resume_at || run.created_at;
   const hasNextDayWait = actions.some(action => action.type === 'wait' && action.params.mode === 'next_day');
   for (let index = run.current_step; index < actions.length; index += 1) {
     const action = actions[index];
@@ -577,10 +580,6 @@ export async function processAutomationRun(
       continue;
     }
 
-    // つかむと消えるので、先に控える。
-    // 送る途中で止まった実行の取り直しでは、前につかんだ時刻を、送る予定だった時刻とみなす。
-    const retryAt = step.retry_at ?? (step.status === 'running' && step.lease_expires_at
-      ? addMinutes(step.lease_expires_at, -leaseMinutes) : null);
     const claimed = await claimStep(db, step, now, leaseMinutes);
     if (!claimed) {
       if (step.status === 'running' && step.attempt_number >= MAX_ATTEMPTS) {
@@ -589,7 +588,7 @@ export async function processAutomationRun(
           '処理結果が確定しないまま再試行上限に達しました',
           false,
         );
-        await markStepFailure(db, step, failure, now);
+        await markStepFailure(db, step, failure, now, plannedNow);
         if (action.onFailure === 'stop') {
           await setRunFailed(db, run.id, now);
           return 'failed';
@@ -604,7 +603,7 @@ export async function processAutomationRun(
 
     try {
       if (action.type === 'wait') {
-        await scheduleAutomationWait(db, run, step, action.params, now, inputEvent);
+        await scheduleAutomationWait(db, run, step, action.params, now, inputEvent, plannedNow);
         if (hasNextDayWait && await expireNextDayWait(db, run.id, now)) return 'cancelled';
         return 'waiting';
       }
@@ -659,7 +658,6 @@ export async function processAutomationRun(
         sourceEventId: run.source_event_id,
         inputEvent,
         customerReceivedAt: inputEvent.type === 'message_received' ? run.created_at : null,
-        retryAt,
         action,
         restaurantDeliveryScope,
         stepExecutionId: step.id,
@@ -684,15 +682,15 @@ export async function processAutomationRun(
         const retryAt = addMinutes(now, 5);
         await db.batch([
           db.prepare(`UPDATE automation_run_steps SET status = 'waiting',
-            error_code = ?, error_message = NULL, retry_at = ?, lease_expires_at = NULL
-            WHERE id = ? AND status = 'running'`).bind(error.code, retryAt, step.id),
+            error_code = ?, error_message = NULL, retry_at = ?, output_json = ?, lease_expires_at = NULL
+            WHERE id = ? AND status = 'running'`).bind(error.code, retryAt, JSON.stringify({ dueAt: addMinutes(plannedNow, 5) }), step.id),
           db.prepare(`UPDATE automation_runs SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
             WHERE id = ? AND status = 'running'`).bind(retryAt, run.id),
         ]);
         return 'waiting';
       }
       const failure = normalizeError(error);
-      const outcome = await markStepFailure(db, step, failure, now);
+      const outcome = await markStepFailure(db, step, failure, now, plannedNow);
       if (outcome === 'retry') return 'waiting';
       if (action.onFailure === 'stop') {
         await setRunFailed(db, run.id, now);
@@ -760,15 +758,15 @@ export async function retryAutomationRun(
   const results = await db.batch([
     db.prepare(
       `UPDATE automation_run_steps
-          SET status = 'waiting', retry_at = ?, completed_at = NULL, lease_expires_at = NULL
+          SET status = 'waiting', retry_at = ?, output_json = NULL, completed_at = NULL, lease_expires_at = NULL
         WHERE automation_run_id = ? AND status = 'failed' AND step_key != '__configuration__'`,
     ).bind(now, run.id),
     db.prepare(
       `UPDATE automation_runs
           SET status = 'waiting', current_step = ?, resume_at = ?, completed_at = NULL,
-              lease_expires_at = NULL
+              lease_expires_at = NULL, input_event_json = json_set(input_event_json, '$.${OPERATOR_RETRY_KEY}', ?)
         WHERE id = ? AND status IN ('failed', 'partial')`,
-    ).bind(currentStep, now, run.id),
+    ).bind(currentStep, now, now, run.id),
   ]);
   if ((results[0].meta?.changes ?? 0) !== failed.results.length || (results[1].meta?.changes ?? 0) !== 1) {
     throw new AutomationRunRetryError('retry_conflict', '実行記録の状態が変わりました。再読み込みしてください');
