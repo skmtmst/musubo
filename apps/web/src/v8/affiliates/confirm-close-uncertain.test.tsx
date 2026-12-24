@@ -15,7 +15,7 @@ import { AffiliateShell } from './frame'
 import PaymentTab from './payment'
 import AffiliateDrawer from './drawer'
 import { beginClose, forgetCloseMemory, readHeldClose, replaceHeldClose } from './settlement-close-memory'
-import { REPLY_ORDER_CASES, heldReplies, timeOut } from '@/test-utils/reply-order'
+import { OLD_READ_CASES, REPLY_ORDER_CASES, heldReplies, timeOut } from '@/test-utils/reply-order'
 import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 
 vi.mock('next/navigation', () => ({
@@ -1074,6 +1074,7 @@ it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回�
   const make = (kind: typeof first) => () => {
     if (kind === '時間切れ') return timeOut()
     if (kind === '503') return json({ success: false, error: 'x' }, 503)
+    if (kind === '大きさで断られる') return refuseClose('TOO_MANY_TO_CLOSE')()
     return kind === '409' ? refuseClose('VERSION_CONFLICT')() : closedNow()
   }
   const reply = (index: number, kind: typeof first) => act(() => replies.reply(index, make(kind)))
@@ -1103,8 +1104,8 @@ it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回�
   const settled = () => {
     if (second === '成功') { expect(held()).toBeNull(); expect(screen.getByText(/件を締めました/)).toBeTruthy(); return }
     expect(held()).toMatchObject({ key, unsure: true })
-    if (second === '409') expect(within(current.dialog).getByText(earlierNote)).toBeTruthy()
-    expect(within(current.dialog).getByText(second === '409' ? '今の内容に替えました。' : closeNote)).toBeTruthy()
+    if (second === '409' || second === '大きさで断られる') expect(within(current.dialog).getByText(earlierNote)).toBeTruthy()
+    expect(within(current.dialog).getByText(second === '409' ? '今の内容に替えました。' : second === '大きさで断られる' ? '担当へ連絡してください。' : closeNote)).toBeTruthy()
   }
   if (arrival === '1回目が先に着く') {
     const before = held()
@@ -1119,6 +1120,107 @@ it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回�
   cleanup()
   forgetCloseMemory()
   expect(within((await openClose()).dialog).getByText(closeNote)).toBeTruthy()
+})
+
+/*
+ * 締めの鍵の状態の表。行＝送る前の状態、列＝届いた返事、升＝移る先。
+ * 控えを下ろす（次から新しい鍵）のは成立だけ。「不明」は、後の送信が断られただけでは消えない。
+ */
+const BEFORE_SEND = ['未送信', '不成立', '不明'] as const
+const REPLY_RESULTS: Array<[string, () => Response, '成立' | '記録待ち' | '断り' | '不明']> = [
+  ['締めた', () => closedNow(), '成立'],
+  ['済んでいた・台帳が読める', () => { server.closed = true; return json({ success: true, data: ORIGINAL }) }, '成立'],
+  ['済んでいた・台帳がまだ読めない', () => json({ success: true, data: ORIGINAL }), '記録待ち'],
+  ['鍵が別の内容で使われている', () => refuseClose('IDEMPOTENCY_CONFLICT')(), '成立'],
+  ['版違い', () => refuseClose('VERSION_CONFLICT')(), '断り'],
+  ['対象なし', () => refuseClose('NOTHING_TO_CLOSE')(), '断り'],
+  ['大きさ', () => refuseClose('TOO_MANY_TO_CLOSE')(), '断り'],
+  ['権限なし403', () => json({ success: false, error: '権限がありません' }, 403), '断り'],
+  ['回数の上限429', () => json({ success: false, error: '回数の上限です' }, 429), '断り'],
+  ['サーバーの失敗503', () => json({ success: false, error: 'x' }, 503), '不明'],
+  ['時間切れ', () => timeOut(), '不明'],
+  ['通信断', () => lost(), '不明'],
+  ['途中で切れた本文', () => new Response('{"success":tr', { status: 200, headers: { 'Content-Type': 'application/json' } }), '不明'],
+]
+it.each(BEFORE_SEND.flatMap((before) => REPLY_RESULTS.map(([name, answer, result]) => ({ before, name, answer, result }))))('締めの鍵の状態：$beforeで送り、$nameの返事なら、決まった状態へ移る', async ({ before, answer, result }) => {
+  const { submit } = await openClose()
+  if (before !== '未送信') {
+    server.close = before === '不成立' ? refuseClose('VERSION_CONFLICT') : lost
+    fireEvent.click(submit)
+    await waitFor(() => expect(server.closes).toHaveLength(1))
+    await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  }
+  const held = () => readHeldClose('acc-1', PERIOD)
+  expect(before === '未送信' ? held() : held()?.unsure).toBe(before === '未送信' ? null : before === '不明')
+  const count = server.closes.length
+  server.close = () => {
+    expect(held()?.unsure).toBe(true)
+    return answer()
+  }
+  fireEvent.click(submit)
+  await waitFor(() => expect(server.closes).toHaveLength(count + 1))
+  const { key } = server.closes[count]!
+  if (count) expect(key).toBe(server.closes[0]!.key)
+  const unsure = result === '断り' ? before === '不明' : true
+  await waitFor(() => {
+    if (result === '成立') expect(held()).toBeNull()
+    else expect(held()).toMatchObject({ key, unsure })
+    expect(document.querySelector('[role="dialog"] [aria-busy="true"]')).toBeNull()
+  })
+  const dialog = screen.queryByRole('dialog')
+  if (dialog && result !== '成立' && unsure) expect(dialog.textContent).not.toMatch(/締めていません/)
+})
+
+it.each(OLD_READ_CASES)('前の窓の照合の読み取りが遅れて返っても、今の窓は今の照合だけで決まる：$change、1回目 $first・2回目 $second（$arrival）', async ({ change, arrival, first, second }) => {
+  const { page, submit } = await openClose()
+  const normal = vi.mocked(fetch).getMockImplementation()!
+  const waiting: Array<() => void> = []
+  let holding = true
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const response = await normal(input, init)
+    if (!holding || !/affiliate-settlements\/(current|preview)/.test(String(input))) return response
+    return new Promise<Response>((resolve) => { waiting.push(() => resolve(response)) })
+  })
+  const release = () => act(async () => { waiting.splice(0).forEach((send) => send()); await new Promise((resolve) => setTimeout(resolve, 5)) })
+  server.close = first === '409' ? refuseClose('VERSION_CONFLICT') : lost
+  fireEvent.click(submit)
+  await waitFor(() => expect(waiting).toHaveLength(first === '409' ? 2 : 1))
+  holding = false
+  if (change === '画面を読み込む') { cleanup(); forgetCloseMemory() } else page.move('acc-2')
+  if (change === '窓を開け直す') { await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()); page.move('acc-1') } else renderPayment('acc-1')
+  const open = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(open).toHaveProperty('disabled', false))
+  fireEvent.click(open)
+  const dialog = await screen.findByRole('dialog')
+  const before = dialog.textContent
+  if (arrival === '2回目を送る前に返る') { await release(); expect(dialog.textContent).toBe(before) }
+  server.period = { totalAmount: 700, conversionCount: 1, previewVersion: 'b'.repeat(64) }
+  server.close = () => {
+    if (second === '成立したのに途切れる') { server.closed = true; return lost() }
+    return refuseClose(second === '409' ? 'VERSION_CONFLICT' : 'TOO_MANY_TO_CLOSE')()
+  }
+  if (arrival === '新しい照合より先に返る') holding = true
+  fireEvent.click(within(dialog).getByRole('button', { name: '締める' }))
+  await waitFor(() => expect(server.closes).toHaveLength(2))
+  if (arrival === '新しい照合より先に返る') {
+    /* 1回目が409なら不明は残らず、大きさの断りでは照合しない。 */
+    const reads = second === '409' ? 2 : second === '大きさで断られる' && first === '409' ? 0 : 1
+    const old = first === '409' ? 2 : 1
+    await waitFor(() => expect(waiting).toHaveLength(old + reads))
+    const oldReads = waiting.splice(0, old)
+    await act(async () => { oldReads.forEach((send) => send()); await new Promise((resolve) => setTimeout(resolve, 5)) })
+    if (reads) expect(within(dialog).getByText('今の状態を読み直しています。')).toBeTruthy()
+    holding = false
+    await release()
+  }
+  const settled = () => {
+    if (second === '成立したのに途切れる') { expect(screen.getByText(/に締めた記録を読み出しました/)).toBeTruthy(); expect(screen.queryByRole('dialog')).toBeNull(); return }
+    expect(within(dialog).getByText(second === '409' ? '今の内容に替えました。' : '担当へ連絡してください。')).toBeTruthy()
+    if (second === '409') expect(within(dialog).getByText('¥700')).toBeTruthy()
+  }
+  await waitFor(settled)
+  await release()
+  settled()
 })
 
 const DEDUCTED = (amount: string) => `取り消し分 ${amount} は、この確定では差し引かれません。月末の締めで差し引きます。`
