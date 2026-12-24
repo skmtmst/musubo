@@ -45,7 +45,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { formatNumber } from '@/lib/format'
 import { useBookingMediaStoreSelection } from './use-store-selection'
-import { channelStatus, type RestaurantChannel } from '@/v8/restaurant/inventory/channels'
+import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from '@/v8/restaurant/inventory/channels'
 import { formatAt } from '@/v8/restaurant/inventory/format'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 
@@ -643,8 +643,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   })
 
   /* つなげる予約サイトだけを表に出す。ほかは、リンクを持つものとお店が足したものだけ下の欄に出す。 */
+  const mediaOrder = (code: string) => { const at = (MEDIA_ORDER as readonly string[]).indexOf(code); return at < 0 ? MEDIA_ORDER.length : at }
   const connectedRows = rows.filter((row) => isEmailImportTarget(row, channels.find((item) => item.code === row.code)))
-  const otherRows = rows.filter((row) => !connectedRows.includes(row) && (!row.acceptsReservations || row.pageUrl || row.loginUrl))
+    .sort((a, b) => mediaOrder(a.code) - mediaOrder(b.code))
+  const otherRows = rows.filter((row) => !connectedRows.includes(row) && (row.code.startsWith('gourmet_') || row.pageUrl || row.loginUrl))
 
   let table
   if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
@@ -652,7 +654,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   else if (connectedRows.length === 0) table = <p className={styles.text}>まだつないでいる予約サイトはありません。</p>
   else {
     table = (
-      <DataTable density="media" columnWeights={[3, 2, 2, 1, 1]} className={styles.table} data-design="booking-media">
+      <DataTable density="media" mobileMinWidth="34rem" columnWeights={[3, 2, 2, 1, 1]} className={styles.table} data-design="booking-media">
         <thead>
           <TableHeadRow>
             <Th truncate>媒体</Th>

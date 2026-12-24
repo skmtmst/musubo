@@ -72,7 +72,7 @@ export type RestaurantChannel = {
 }
 
 /** 表と確認の欄に出す予約サイト（並び順もこのとおり）。 */
-const MEDIA_ORDER = ['gurunavi', 'hotpepper', 'retty', 'tabelog'] as const
+export const MEDIA_ORDER = ['gurunavi', 'hotpepper', 'retty', 'tabelog'] as const
 
 type InboundEmail = {
   id: string
