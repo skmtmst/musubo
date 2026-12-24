@@ -79,9 +79,11 @@ const EC_WAITING_SQL = `EXISTS (SELECT 1 FROM ec_events event CROSS JOIN ec_acti
 /**
  * 付けようとしているタグの、前の付与の後処理（シナリオ・自動化など）が、まだ動いているかもしれない。
  * 後処理は1つずつ「予約してから動かす」ので、途中で外れたタグをここで付けると、残りの分が新しいタグのきっかけとして動く。
- * 最近動いた物だけを見る。昔のやり残しまで待つと、その人にはずっとタグが付かない（昔の分は、付与の日時が違うので動かない）。
- * 束縛は、付けるタグの一覧・境の日時。
+ * 途中で落ちた処理が自動で再開し得る間は待つ。いちばん長いのは計測リンクのタップで、最長で約45分（5回まで。落ちるたびに、
+ * 持ち主の期限5分と次の定期5分を待つ：4回×10分＋最後の実行5分）。担当者やお客さまの操作で再開する物には期限が無く、全部は待てない。
+ * 昔のやり残しまで待つと、その人にはずっとタグが付かない。束縛は、付けるタグの一覧・境の日時。
  */
+const EFFECT_MS = 60 * 60 * 1000;
 const SIDE_EFFECTS_SQL = `EXISTS (SELECT 1 FROM friend_tag_side_effect_runs effect
   WHERE effect.friend_id = f.id AND effect.tag_id IN (SELECT value FROM json_each(?)) AND julianday(effect.updated_at) > julianday(?))`;
 
@@ -165,8 +167,9 @@ export async function writeQuietly(db: D1Database, shop: Shop, friend: Friend, p
   const held = JSON.parse(plan.tags) as Array<[string, string]>;
   // DB と JS で文字の書き方が違うと、取り除いた後の形を言い当てられない。片方だけ書かないよう、先に確かめる。
   if (JSON.stringify(held) !== plan.tags) return { added: 0, removed: 0, outcome: 'failed' };
-  const since = new Date(now.getTime() - RECENT_MS).toISOString();
-  const binds = (tags: string): unknown[] => [shop.id, shop.basisText, plan.candidates, shop.id, plan.usable, friend.id, plan.info, tags, since, since, JSON.stringify(add), since];
+  const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  const since = before(RECENT_MS);
+  const binds = (tags: string): unknown[] => [shop.id, shop.basisText, plan.candidates, shop.id, plan.usable, friend.id, plan.info, tags, since, since, JSON.stringify(add), before(EFFECT_MS)];
   if (add.length + remove.length === 0) {
     const same = await db.prepare(`SELECT 1 AS same WHERE ${VALID_SQL}`).bind(...binds(plan.tags)).first();
     return { added: 0, removed: 0, outcome: same ? 'written' : 'skipped' };

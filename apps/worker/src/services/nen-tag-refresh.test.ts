@@ -604,8 +604,8 @@ describe('前の付与の後処理が、まだ動いているかもしれない�
   test.each(STARTS)('%s：最近動いた後処理があるタグは付けず、人ごと見送る。昔のやり残しなら待たずに付ける', async (_name, start) => {
     shop('a');
     for (const id of ['f1', 'f2']) friend(id);
-    effect('f1', toJstString(minutes(-9)));
-    effect('f2', toJstString(minutes(-11)));
+    effect('f1', toJstString(minutes(-59)));
+    effect('f2', toJstString(minutes(-61)));
     // 今回付けないタグの後処理は、最近動いていても待たない。
     effect('f2', toJstString(minutes(-1)), 'pending', NEN_TAG.petRegistered);
     expect(await start(at(0))).toMatchObject({ skipped: 1, failed: 0 });
