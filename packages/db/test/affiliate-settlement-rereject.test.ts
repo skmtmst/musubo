@@ -116,7 +116,8 @@ describe('締めた成果の、取り消し→再承認→取り消し', () => {
     const counts = () => ['affiliate_settlements', 'affiliate_settlement_lines', 'affiliate_reward_entries'].map((table) => sqlite.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get());
     const before = counts();
     expect(await forecast(OCT)).toEqual([1400, 100, 0]);
-    await expect(close(OCT)).rejects.toThrow('UNIQUE constraint failed: affiliate_settlement_lines.entry_id');
+    expect(await close(OCT)).toEqual({ kind: 'changed' });
+    expect(await close(OCT)).toEqual({ kind: 'changed' });
     expect(counts()).toEqual(before);
   });
 
@@ -154,11 +155,19 @@ describe('台帳へ書く時に、ほかの操作や失敗が重なる', () => {
     expect([approval(), entries()]).toEqual(['approved', RESTORED]);
   });
 
-  it('台帳を見る前に再承認されていたら、同じ取り消しの送り直しでも取り消せたとは返さない', async () => {
+  it('1回目の取り消しの書き込みの前に再承認されたら、反対の行を足さない', async () => {
+    expect(await reject(around('before', () => reapprove()))).toEqual({ outcome: 'conflict', currentStatus: 'approved' });
+    expect([approval(), entries()]).toEqual(['approved', [RESTORED[0]]]);
+  });
+
+  it('台帳を見る前に再承認されていたら、同じ取り消しがまた届いても、取り消せたとは返さない', async () => {
     await reject();
     await reapprove();
     expect(await reverseSettledRewardOnRejection(db, 'old')).toBe('reapproved');
     expect(entries()).toEqual(RESTORED);
+    await reject();
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'approved' WHERE id = 'old'`);
+    expect(await reverseSettledRewardOnRejection(db, 'old')).toBe('reapproved');
   });
 
   it('再承認の書き込みの前にもう一度取り消されたら、取り消し済みのまま残す', async () => {
@@ -178,7 +187,7 @@ describe('台帳へ書く時に、ほかの操作や失敗が重なる', () => {
     'D1_ERROR: UNIQUE constraint failed: affiliate_reward_entries.idempotency_key',
     'D1_ERROR: CHECK constraint failed: status',
     'D1_ERROR: database is locked: SQLITE_BUSY',
-  ])('台帳へ書けない時（%s）は成功にせず、送り直すと残りが済む', async (message) => {
+  ])('台帳へ書けない時（%s）は成功にせず、同じ取り消しをまた送ると残りが済む', async (message) => {
     await reject();
     await reapprove();
     await expect(reject(failing(message))).rejects.toThrow(message);
@@ -205,7 +214,7 @@ describe('取り消したのに確定が有効なまま残っている成果', (
 
   it.each([
     ['取り消しをもう一度送る', async () => { await decideConversionApproval(db, 'old', 'rejected', 'rejected'); }],
-    ['認め直してから取り消す', async () => { await reapprove(); await reject(); }],
+    ['再承認してから取り消す', async () => { await reapprove(); await reject(); }],
   ])('%sと直る', async (_name, repair) => {
     await repair();
     expect([entries(), await forecast(SEPT)]).toEqual([REVERSED, [700, 300, 0]]);
