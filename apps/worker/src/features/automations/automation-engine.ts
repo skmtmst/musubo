@@ -19,6 +19,7 @@ import type { SegmentCondition } from '@line-crm/shared';
 import { matchesCondition } from '../../services/segment-query.js';
 import { AutomationActionError } from './automation-action-error.js';
 import type { NotSentResult } from '../../services/blocked-friend-send-stop.js';
+import { automationPlannedAt, SET_PLANNED_AT } from './automation-send-timing.js';
 import { addMinutes, expireNextDayWait, scheduleAutomationWait } from './automation-wait.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 import { isOperationCapabilityStopped, listLineAccountsWithTenantStatus } from '@line-crm/db';
@@ -394,17 +395,16 @@ async function markStepFailure(
 ): Promise<'retry' | 'failed'> {
   if (error.retryable && step.attempt_number < MAX_ATTEMPTS) {
     const retryAt = addMinutes(now, RETRY_DELAYS_MINUTES[step.attempt_number - 1]);
-    await db.prepare(
+    await db.batch([db.prepare(
       `UPDATE automation_run_steps
           SET status = 'waiting', error_code = ?, error_message = ?, retry_at = ?,
               lease_expires_at = NULL
         WHERE id = ? AND status = 'running'`,
-    ).bind(error.code, error.message, retryAt, step.id).run();
-    await db.prepare(
+    ).bind(error.code, error.message, retryAt, step.id), db.prepare(
       `UPDATE automation_runs
           SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
         WHERE id = ? AND status = 'running'`,
-    ).bind(retryAt, step.automation_run_id).run();
+    ).bind(retryAt, step.automation_run_id)]);
     return 'retry';
   }
   await db.prepare(
@@ -598,7 +598,7 @@ export async function processAutomationRun(
 
     try {
       if (action.type === 'wait') {
-        await scheduleAutomationWait(db, run, step, action.params, now, inputEvent);
+        await scheduleAutomationWait(db, run, step, action.params, now, inputEvent, await automationPlannedAt(db, run));
         if (hasNextDayWait && await expireNextDayWait(db, run.id, now)) return 'cancelled';
         return 'waiting';
       }
@@ -759,9 +759,9 @@ export async function retryAutomationRun(
     db.prepare(
       `UPDATE automation_runs
           SET status = 'waiting', current_step = ?, resume_at = ?, completed_at = NULL,
-              lease_expires_at = NULL
+              lease_expires_at = NULL, ${SET_PLANNED_AT}
         WHERE id = ? AND status IN ('failed', 'partial')`,
-    ).bind(currentStep, now, run.id),
+    ).bind(currentStep, now, now, run.id),
   ]);
   if ((results[0].meta?.changes ?? 0) !== failed.results.length || (results[1].meta?.changes ?? 0) !== 1) {
     throw new AutomationRunRetryError('retry_conflict', '実行記録の状態が変わりました。再読み込みしてください');

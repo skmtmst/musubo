@@ -13,8 +13,9 @@ export {
   getCompanySettings, isCompanyLogo, saveCompanySettings,
 } from './company-settings';
 export {
+  BEFORE_RESTORE_CODE, beforeRestoreSql, wasBeforeRestore,
   getFollowingLineUserIdsByTag, getFriendAddBreakdown, getFriendById, getFriendByLineUserId, getFriendByLineUserIdForAccount, getFriendWithFirstTrackedLinkName,
-  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
+  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, restoreFollowFromContact, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
 } from './friends/index';
 export type {
   Friend, FriendWithFirstTrackedLinkName, GetFriendsOptions, UpsertFriendInput,
@@ -263,7 +264,7 @@ export type {
   IncomingLineMessageRecord,
 } from './line-message-unsends';
 export {
-  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
+  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, isFriendAddScenarioBlocked, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
   claimInitialFriendAddActionRun, finishFriendAddActionRun, finishFriendAddEventActionRetry, listFriendAddEvents, markFriendAddEventRouting, recordFriendAddAttributionCandidate,
   recordFriendAddDelivery, recordFriendAddEvent, releaseFriendAddSendRight, touchFriendAddSendClaim,
 } from './friend-add-events';

@@ -1,3 +1,4 @@
+- [ブロックを解除した人をフォロー中へ戻す修正履歴](release-log/unreleased/pending-kenta-follow-restore-1223.md)
 - [ブロック中の人への自動化の案内の修正履歴](release-log/unreleased/pending-kenta-automation-following-1223.md)
 - [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
