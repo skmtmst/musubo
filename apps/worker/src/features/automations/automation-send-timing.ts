@@ -12,8 +12,9 @@ const PLANNED_KEY = '__plannedAt';
 /**
  * 「もとの予定」を書く SQL の代入。値を1つ渡す。
  *
- * いまの処理が予定どおり動いていたらいつだったかを、実行に1つだけ持つ。書くのは、起こす時刻（resume_at）を
- * 変える時だけで、必ず同じ UPDATE に入れる。処理の途中のどこで止まっても、工程の状態から逆算せずに済む。
+ * いまの処理が予定どおり動いていたらいつだったかを、実行に1つだけ持つ。書くのは「待つ」と担当者の再開だけで、
+ * 起こす時刻（resume_at）と同じ UPDATE に入れる。処理の途中のどこで止まっても、工程の状態から逆算せずに済む。
+ * 自動の再試行と外の受理待ちは、同じ案内のやり直しで新しい予定ではないので、書かない。
  */
 export const SET_PLANNED_AT = `input_event_json = CASE WHEN json_valid(input_event_json)
   THEN json_set(input_event_json, '$.${PLANNED_KEY}', ?) ELSE input_event_json END`;

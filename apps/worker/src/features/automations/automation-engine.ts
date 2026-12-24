@@ -389,27 +389,22 @@ function normalizeError(error: unknown): AutomationActionError {
 
 async function markStepFailure(
   db: D1Database,
-  run: RunRow,
   step: StepRow,
   error: AutomationActionError,
   now: string,
 ): Promise<'retry' | 'failed'> {
   if (error.retryable && step.attempt_number < MAX_ATTEMPTS) {
     const retryAt = addMinutes(now, RETRY_DELAYS_MINUTES[step.attempt_number - 1]);
-    // もとの予定は、途中で止まった分で間隔が延びないよう、失敗した数から決める。
-    const failures = step.failures ?? 0;
-    const plannedDelay = RETRY_DELAYS_MINUTES[Math.min(failures, RETRY_DELAYS_MINUTES.length - 1)];
-    const plannedAt = addMinutes(await automationPlannedAt(db, run), plannedDelay);
     await db.batch([db.prepare(
       `UPDATE automation_run_steps
           SET status = 'waiting', error_code = ?, error_message = ?, retry_at = ?,
-              output_json = ?, lease_expires_at = NULL
+              lease_expires_at = NULL
         WHERE id = ? AND status = 'running'`,
-    ).bind(error.code, error.message, retryAt, JSON.stringify({ failures: failures + 1 }), step.id), db.prepare(
+    ).bind(error.code, error.message, retryAt, step.id), db.prepare(
       `UPDATE automation_runs
-          SET status = 'waiting', resume_at = ?, lease_expires_at = NULL, ${SET_PLANNED_AT}
+          SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
         WHERE id = ? AND status = 'running'`,
-    ).bind(retryAt, plannedAt, run.id)]);
+    ).bind(retryAt, step.automation_run_id)]);
     return 'retry';
   }
   await db.prepare(
@@ -588,7 +583,7 @@ export async function processAutomationRun(
           '処理結果が確定しないまま再試行上限に達しました',
           false,
         );
-        await markStepFailure(db, run, step, failure, now);
+        await markStepFailure(db, step, failure, now);
         if (action.onFailure === 'stop') {
           await setRunFailed(db, run.id, now);
           return 'failed';
@@ -680,18 +675,17 @@ export async function processAutomationRun(
     } catch (error) {
       if (error instanceof AutomationActionDeferred) {
         const retryAt = addMinutes(now, 5);
-        const plannedAt = addMinutes(await automationPlannedAt(db, run), 5);
         await db.batch([
           db.prepare(`UPDATE automation_run_steps SET status = 'waiting',
             error_code = ?, error_message = NULL, retry_at = ?, lease_expires_at = NULL
             WHERE id = ? AND status = 'running'`).bind(error.code, retryAt, step.id),
-          db.prepare(`UPDATE automation_runs SET status = 'waiting', resume_at = ?, lease_expires_at = NULL, ${SET_PLANNED_AT}
-            WHERE id = ? AND status = 'running'`).bind(retryAt, plannedAt, run.id),
+          db.prepare(`UPDATE automation_runs SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
+            WHERE id = ? AND status = 'running'`).bind(retryAt, run.id),
         ]);
         return 'waiting';
       }
       const failure = normalizeError(error);
-      const outcome = await markStepFailure(db, run, step, failure, now);
+      const outcome = await markStepFailure(db, step, failure, now);
       if (outcome === 'retry') return 'waiting';
       if (action.onFailure === 'stop') {
         await setRunFailed(db, run.id, now);

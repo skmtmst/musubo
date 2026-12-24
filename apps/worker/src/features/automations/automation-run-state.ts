@@ -18,8 +18,7 @@ export async function getRun(db: D1Database, runId: string): Promise<RunRow | nu
 export async function getStep(db: D1Database, runId: string, stepKey: string): Promise<StepRow | null> {
   return db.prepare(
     `SELECT id, automation_run_id, step_key, action_type, common_action_version_id,
-            attempt_number, idempotency_key, status, retry_at, lease_expires_at,
-            CASE WHEN json_valid(output_json) THEN json_extract(output_json, '$.failures') END AS failures
+            attempt_number, idempotency_key, status, retry_at, lease_expires_at
        FROM automation_run_steps
       WHERE automation_run_id = ? AND step_key = ?`,
   ).bind(runId, stepKey).first<StepRow>();

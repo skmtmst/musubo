@@ -633,16 +633,18 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
       expect(sent()).toBe(count);
     });
 
-  test('復元の前から続く再試行の後でも、復元より後に明ける「待つ」の後は送る', async () => {
-    const hook = { id: 'hook', type: 'flaky', params: {}, onFailure: 'stop' };
-    const runId = await start('form_submitted', [hook, WAIT, ...SEND_THEN_TAG]);
-    await comeBack('受信で復元', 95);
-    let failures = 3;
-    const executors = { ...createAutomationActionExecutors({ createLineClient: () => line as never, resolveLineAccessToken: async () => 'token', emitEvent: async () => {} }),
-      flaky: async () => { if (failures-- > 0) throw new Error('一時的な失敗'); } };
-    // 1・5・30分の再試行を予定どおりに行い、36分から60分待つ。
-    for (const now of [0, 1, 6, 36, 96]) await processAutomationRun(db.db, runId, { now: at(now), executors });
-    expect(sent()).toBe(1);
+  test.each([['再試行', 0], ['担当者の再開', 1]] as const)('復元より前の案内の送り直しが、復元の後に来た時：%s は %d 通', async (how, count) => {
+    const runId = await start('form_submitted');
+    line.pushMessage.mockImplementation(async () => { throw Object.assign(new Error('LINE API error: 429'), { status: 429 }); });
+    // 0・1・6分に失敗し、次の再試行は36分。
+    for (const now of [0, 1, 6]) expect(await run(runId, at(now))).toBe('waiting');
+    expect(db.raw.prepare('SELECT resume_at FROM automation_runs').get()).toEqual({ resume_at: at(36) });
+    if (how === '担当者の再開') expect(await run(runId, at(36))).toBe('failed');
+    line.pushMessage.mockReset().mockImplementation(async () => ({ requestId: 'accepted' }));
+    await comeBack('受信で復元', how === '再試行' ? 20 : 40);
+    if (how === '担当者の再開') await retryAutomationRun(db.db, { runId, allowedAccountIds: ['a'], now: at(50) });
+    await run(runId, at(51));
+    expect(sent()).toBe(count);
   });
 
   test('担当者が再開した時刻を、送信Webhookの本文には出さない', async () => {
