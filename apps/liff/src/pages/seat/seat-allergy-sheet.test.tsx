@@ -320,6 +320,18 @@ describe('アレルギーの押す欄と窓', () => {
     expect(screen.getByText('ご予約はすでに受け付けています。アレルギーは前の内容（なし）のままです。変えたい時はお店へご連絡ください。')).toBeTruthy();
   });
 
+  it('お店の「なし」に同じ品目が足された記録は、品目が同じなら「前の内容のまま」と言わない', async () => {
+    vi.mocked(seat.confirm).mockRejectedValueOnce(err(409, 'version_conflict'));
+    vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: [{ kind: 'option', value: 'なし' }, { kind: 'option', value: 'えび' }] })] });
+    await toConfirm();
+    const sheet = await openSheet();
+    check(sheet, 'えび'); decide(sheet);
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await screen.findByText('ご予約を受け付けました');
+    expect(screen.getByText('ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。')).toBeTruthy();
+    expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe('えび');
+  });
+
   it('書き方・「なし」の矛盾で断られたら欄の下に理由を出し、候補は読み直さない', async () => {
     for (const [code, message] of [['invalid_allergy_text', 'そのほかのアレルギーは100文字以内で書いてください'], ['allergy_none_with_others', '「なし」とほかのアレルギーは一緒に選べません']] as const) {
       cleanup();

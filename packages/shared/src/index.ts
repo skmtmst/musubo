@@ -155,7 +155,7 @@ export { lineMessagePreview } from './line-message-preview.js';
 export { HOURS_WEEKDAYS, HOURS_SERVICE_LABELS, emptyHoursWorkspace, hoursDateAdd, hoursWeekday, validHoursDate, hoursDateRange, hoursPeriodsProblem, effectiveOpeningDate, upcomingHolidayGroups } from './google-hours-workspace.js';
 export type { HoursWeekday, OpeningPeriod, OpeningWeek, OpeningDate, HolidayHoursRule, HoursServiceKind, HoursService, HoursWorkspace, HoursWorkspaceEvent, HoursWorkspaceData } from './google-hours-workspace.js';
 export { RESTAURANT_COURSE_PHOTO_LIMIT, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from './restaurant-course-photos.js';
-export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels, pickRestaurantReservationAllergies, restaurantReservationAllergyAnswer, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_OTHER_MAX, RESTAURANT_RESERVATION_ALLERGY_CODES, restaurantReservationAllergiesNeedOptions, mergeRestaurantReservationAllergies, restaurantReservationAllergyKeys, restaurantReservationAllergyShapeOk, restaurantReservationAllergiesFromNote } from './restaurant-reservation-allergies.js';
+export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels, pickRestaurantReservationAllergies, restaurantReservationAllergyAnswer, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_OTHER_MAX, RESTAURANT_RESERVATION_ALLERGY_CODES, restaurantReservationAllergiesNeedOptions, mergeRestaurantReservationAllergies, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, restaurantReservationAllergiesFromNote } from './restaurant-reservation-allergies.js';
 export type { RestaurantReservationAllergy, RestaurantReservationAllergyAnswer, RestaurantReservationAllergyRejection } from './restaurant-reservation-allergies.js';
 export { CHAT_SUPPORT_STATUS, CHAT_SUPPORT_STATUS_ORDER, type ChatSupportStatus } from './chat-support-status.js';
 
@@ -181,8 +181,8 @@ export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, H
 export type { BookingDayUnavailableReason } from './booking-availability.js';
 export type { HqMediaStorageQuota, HqMediaLibraryItem } from './hq-media-library.js';
 
-export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOptions, allergenKey, isAllergyNoneWord, ALLERGY_NONE_WORDS } from './allergy-state.js';
-export type { AllergyState } from './allergy-state.js';
+export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOptions, allergenIdentity, sameAllergen, isAllergyNoneWord, ALLERGY_NONE_WORDS } from './allergy-state.js';
+export type { AllergyState, AllergenIdentity } from './allergy-state.js';
 
 export {
   ANALYTICS_REPORT_DELIVERY_REASONS, ANALYTICS_REPORT_UNKNOWN_REASON, analyticsReportDeliveryReason, analyticsReportErrorCode,

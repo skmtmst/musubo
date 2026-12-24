@@ -1,4 +1,4 @@
-import { normalizeAllergen, allergenKey, classifyAllergy } from './allergy-state.js';
+import { normalizeAllergen, sameAllergen, classifyAllergy, allergenIdentity } from './allergy-state.js';
 export type RestaurantReservationAllergy =
   | { kind: 'option'; value: string }
   | { kind: 'other'; value: string };
@@ -74,9 +74,8 @@ export function validateRestaurantReservationAllergies(raw: unknown, options: re
       if (problem) return { ok: false, reason: 'other_text', message: problem };
     } else if (!clean) return invalid;
     else if (!optionKeys.includes(clean)) return { ok: false, reason: 'option_unavailable', message: 'お店のアレルギーの選択肢が変わりました' };
-    const key = allergenKey(clean);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    // 同じ答え（種類→整えた後の文字の順に比べる）は先の1件だけ残す。「なし」と品目は別の物なので残り、下の排他で断る。
+    if (values.some(existing => sameAllergen(existing.value, clean))) continue;
     values.push(clean === 'なし' ? { kind: 'option', value: 'なし' } : { kind, value: clean });
   }
   if (values.some(isNone) && values.length > 1) return { ok: false, reason: 'none_with_others', message: NONE_WITH_OTHERS };
@@ -94,20 +93,41 @@ export function restaurantReservationAllergiesNeedOptions(raw: unknown): boolean
  */
 export function mergeRestaurantReservationAllergies(existing: readonly RestaurantReservationAllergy[], requested: readonly RestaurantReservationAllergy[]):
   { ok: true; values: RestaurantReservationAllergy[] } | RestaurantReservationAllergyRejection {
-  // 同じ品目（整えた後の文字が同じ）は、すでに入っている1件を残す。
+  // 同じ答え（種類→整えた後の文字の順に比べる）は、すでに入っている1件を残す。
   const merged = [...existing];
-  for (const item of requested) if (!merged.some(current => allergenKey(current.value) === allergenKey(item.value))) merged.push(item);
+  for (const item of requested) if (!merged.some(current => sameAllergen(current.value, item.value))) merged.push(item);
   const items = merged.filter(item => !isNone(item));
   if (items.length && requested.some(isNone)) return { ok: false, reason: 'none_with_others', message: `お店に「${restaurantReservationAllergyLabels(items).join('、')}」の記録があるため、「なし」は選べません` };
   if (merged.length > 32) return { ok: false, reason: 'invalid', message: 'アレルギーは32個まで選べます' };
-  return { ok: true, values: items.length ? items : merged };
+  // お店の「なし」に品目が足された時は、お店の記録も品目も残す（見せ方・注意は品目ありとして扱う）。
+  return { ok: true, values: merged };
 }
 
-/** 答えの中身の比べ方（候補か「そのほか」かの違い・表記ゆれ・並び順は同じと見る）。未回答は空。 */
-export function restaurantReservationAllergyKeys(values: readonly { value: string }[] | string | null | undefined): string[] {
+type AllergyAnswerInput = readonly { value: string }[] | string | null | undefined;
+const answerValues = (values: AllergyAnswerInput) =>
   // 文字だけの古い記録（「えび、卵」）は、見せる時の区切りで分けて比べる。
-  const list = typeof values === 'string' ? values.split(/[、,，]/) : (values ?? []).map(item => item.value);
-  return [...new Set(list.map(value => normalizeAllergen(value) ? allergenKey(value) : '').filter(Boolean))].sort();
+  (typeof values === 'string' ? values.split(/[、,，]/) : (values ?? []).map(item => item.value)).filter(value => !!normalizeAllergen(value));
+/** 保存済みの答えの見え方。お店の「なし」に品目が足された記録は、見せ方と同じく品目だけ（単独の「なし」はそのまま）。 */
+const savedAnswerValues = (values: AllergyAnswerInput) => {
+  const all = answerValues(values);
+  const items = all.filter(value => normalizeAllergen(value) !== 'なし');
+  return items.length ? items : all;
+};
+/**
+ * 今送った答えが、保存済みの答えと同じか（送り直しの比べ）。1つずつ種類→整えた後の文字の順に比べ、どちらにも相手と同じ物がある時だけ同じ。
+ * 候補か「そのほか」かの違い・表記ゆれ・並び順は同じと見る。未回答どうしは同じ。
+ * 保存済みの側だけ、お店の「なし」と品目が両方入った記録を品目で比べる（初回と同じ送り直しを受付済みとして通す）。
+ * 送った側の「なし」と品目の混在は、この関数の前に restaurantReservationAllergiesNoneWithOthers で断る。
+ */
+export function sameRestaurantReservationAllergyAnswer(requested: AllergyAnswerInput, saved: AllergyAnswerInput): boolean {
+  const left = answerValues(requested), right = savedAnswerValues(saved);
+  return left.every(x => right.some(y => sameAllergen(x, y))) && right.every(y => left.some(x => sameAllergen(x, y)));
+}
+
+/** 送った答えに「なし」と品目が一緒に入っていれば断る（確定済みの予約への送り直しでも同じ）。 */
+export function restaurantReservationAllergiesNoneWithOthers(values: readonly { value: string }[]): RestaurantReservationAllergyRejection | null {
+  const ids = values.map(item => allergenIdentity(item.value)).filter(id => !!id);
+  return ids.some(id => id.kind === 'none') && ids.some(id => id.kind === 'item') ? { ok: false, reason: 'none_with_others', message: NONE_WITH_OTHERS } : null;
 }
 
 const isNone = (item: RestaurantReservationAllergy) => normalizeAllergen(item.value) === 'なし';

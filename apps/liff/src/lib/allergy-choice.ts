@@ -3,7 +3,7 @@
  * 決まりは管理画面の選び方と同じ：「なし」と、ほかは同時に選べない。候補に無い物は「そのほか」に書く。
  * 書いた文字を勝手に区切ったり、別の候補へ置き換えたりしない（表記ゆれの既存の正規化だけ使う）。
  */
-import { allergenKey, isAllergyNoneWord, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { isAllergyNoneWord, sameAllergen, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 export const ALLERGY_NONE = 'なし';
 export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
@@ -80,14 +80,9 @@ export function allergyPayload(draft: AllergyDraft, options: readonly string[] |
     const normalized = normalizeAllergen(text, options ?? []);
     list.push(!asOther && options?.includes(normalized) ? { kind: 'option', value: normalized } : { kind: 'other', value: text });
   }
-  // 同じ食材（整えた後の文字が同じ）を候補と「そのほか」の両方に入れても1つにする（お店と同じ比べ方）。
-  const seen = new Set<string>();
-  const unique = list.filter(item => {
-    const key = allergenKey(normalizeAllergen(item.value, options ?? []));
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  // 同じ食材を候補と「そのほか」の両方に入れても1つにする（お店と同じ関数：種類→整えた後の文字の順に比べる）。
+  const unique: RestaurantReservationAllergy[] = [];
+  for (const item of list) if (!unique.some(kept => sameAllergen(normalizeAllergen(kept.value, options ?? []), normalizeAllergen(item.value, options ?? [])))) unique.push(item);
   if (unique.length > ALLERGY_MAX_ITEMS) return { ok: false, problem: `アレルギーは${ALLERGY_MAX_ITEMS}個まで選べます` };
   return { ok: true, allergies: unique };
 }

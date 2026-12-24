@@ -22,9 +22,24 @@ export function normalizeAllergen(value:string, options:readonly string[]=[]):st
  const existing=options.find(option=>normalizeAllergen(option)!=='なし' && kana(normalizeAllergen(option)).toLowerCase()===kana(normalized).toLowerCase());
  return existing === undefined ? normalized : normalizeAllergen(existing);
 }
-function key(value:string){return kana(normalizeAllergen(value)).toLowerCase();}
-/** 同じ品目かを見るための、整えた後の文字。これが同じ時だけ1つにまとめる（似ているだけの物はまとめない）。 */
-export function allergenKey(value:string):string{return key(value);}
+/**
+ * 1つの答えの見分け。先に「なし（アレルギーなし）か品目か」を分け、品目だけが整えた後の文字の鍵を持つ。
+ * 「なし」は品目と別の種類なので、梨の「ナシ」（カナをひらがなにすると「なし」）とは決して同じにならない。空は null。
+ */
+export type AllergenIdentity={kind:'none'}|{kind:'item';key:string};
+export function allergenIdentity(value:string):AllergenIdentity|null{
+ const normalized=normalizeAllergen(value);
+ if(!normalized)return null;
+ return normalized==='なし'?{kind:'none'}:{kind:'item',key:kana(normalized).toLowerCase()};
+}
+/** 同じ答えか。種類を先に比べ、品目どうしの時だけ整えた後の文字を比べる（似ているだけの物は別）。 */
+export function sameAllergen(a:string,b:string):boolean{
+ const x=allergenIdentity(a),y=allergenIdentity(b);
+ if(!x||!y||x.kind!==y.kind)return false;
+ return x.kind==='none'||(y.kind==='item'&&x.key===y.key);
+}
+/** 品目どうしの照合用の鍵（classify・照合の中だけで使う。「なし」はここへ来る前に外す）。 */
+function key(value:string){const id=allergenIdentity(value);return id?.kind==='item'?id.key:'';}
 function valuesOf(raw:unknown):string[]{
  if(typeof raw==='string'){try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))return valuesOf(parsed);}catch{/* 旧自由記述をそのまま注意として扱う */}return raw.trim()?[raw]:[];}
  return Array.isArray(raw)?raw.flatMap(v=>typeof v==='string'?[v]:v&&typeof v==='object'&&'value'in v&&typeof v.value==='string'?[v.value]:[]):[];
