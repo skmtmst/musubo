@@ -7,11 +7,14 @@ import {
   classifyHold,
   forgetUnconfirmedHold,
   rememberUnconfirmedHold,
-  storedUnconfirmedHold,
+  storedUnconfirmedEntry,
 } from './seat-unconfirmed.js';
+
+const storedUnconfirmedHold = async (storeId: string, now?: number) => (await storedUnconfirmedEntry(storeId, now))?.holdId ?? null;
 
 const NOW = Date.parse('2026-10-07T00:00:00Z');
 const KEY = 'musubo-seat-unconfirmed-v1';
+const LATER = NOW + SEAT_UNCONFIRMED_TTL_MS;
 
 function row(overrides: Partial<RestaurantCustomerBooking> = {}): RestaurantCustomerBooking {
   return {
@@ -60,7 +63,7 @@ describe('端末の控え', () => {
   });
 
   it('店・本人ごとに控え、ほかの店・ほかの人の控えは使わない。中身は予約の番号と期限だけ', async () => {
-    await rememberUnconfirmedHold('st', 'h-1', NOW);
+    await rememberUnconfirmedHold('st', 'h-1', LATER, NOW);
     expect(await storedUnconfirmedHold('st', NOW)).toBe('h-1');
     expect(await storedUnconfirmedHold('other-store', NOW)).toBeNull();
     setLiffContext({ liffId: 'liff', lineUserId: 'U-bob', idToken: 'fixture' });
@@ -72,9 +75,9 @@ describe('端末の控え', () => {
   });
 
   it('確かめたら消す。ほかの人の控えは残し、違う番号では消さない', async () => {
-    await rememberUnconfirmedHold('st', 'h-1', NOW);
+    await rememberUnconfirmedHold('st', 'h-1', LATER, NOW);
     setLiffContext({ liffId: 'liff', lineUserId: 'U-bob', idToken: 'fixture' });
-    await rememberUnconfirmedHold('st', 'h-bob', NOW);
+    await rememberUnconfirmedHold('st', 'h-bob', LATER, NOW);
     setLiffContext({ liffId: 'liff', lineUserId: 'U-alice', idToken: 'fixture' });
     await forgetUnconfirmedHold('st', 'h-other', NOW);
     expect(await storedUnconfirmedHold('st', NOW)).toBe('h-1');
@@ -85,15 +88,17 @@ describe('端末の控え', () => {
   });
 
   it('期限を過ぎた控えは使わず、読んだ時に消す', async () => {
-    await rememberUnconfirmedHold('st', 'h-1', NOW);
+    await rememberUnconfirmedHold('st', 'h-1', LATER, NOW);
     expect(await storedUnconfirmedHold('st', NOW + SEAT_UNCONFIRMED_TTL_MS)).toBeNull();
     expect(window.localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('同じ予約の番号を書き直しても期限は延びない（最初に書いた時から24時間で消える）', async () => {
-    await rememberUnconfirmedHold('st', 'h-1', NOW);
-    await rememberUnconfirmedHold('st', 'h-1', NOW + SEAT_UNCONFIRMED_TTL_MS - 1);
-    expect(await storedUnconfirmedHold('st', NOW + SEAT_UNCONFIRMED_TTL_MS)).toBeNull();
+  it('渡した期限で書き、期限を過ぎた控えは書かない（消えた控えを遅い書き込みで作り直さない）', async () => {
+    await rememberUnconfirmedHold('st', 'h-1', LATER, NOW);
+    expect(await storedUnconfirmedEntry('st', NOW)).toEqual({ holdId: 'h-1', expiresAt: LATER });
+    expect(await storedUnconfirmedHold('st', LATER)).toBeNull();
+    await rememberUnconfirmedHold('st', 'h-1', LATER, LATER);
+    expect(window.localStorage.getItem(KEY)).toBeNull();
   });
 
   it('壊れた控えは無視する', async () => {
@@ -106,17 +111,17 @@ describe('端末の控え', () => {
   it('端末に保存できない・読めない時も止まらない（控えないだけ）', async () => {
     const quota = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => undefined };
     const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(quota as unknown as Storage);
-    await expect(rememberUnconfirmedHold('st', 'h-1', NOW)).resolves.toBeUndefined();
+    await expect(rememberUnconfirmedHold('st', 'h-1', LATER, NOW)).resolves.toBeUndefined();
     await expect(storedUnconfirmedHold('st', NOW)).resolves.toBeNull();
     spy.mockImplementation(() => { throw new Error('SecurityError'); });
-    await expect(rememberUnconfirmedHold('st', 'h-1', NOW)).resolves.toBeUndefined();
+    await expect(rememberUnconfirmedHold('st', 'h-1', LATER, NOW)).resolves.toBeUndefined();
     await expect(storedUnconfirmedHold('st', NOW)).resolves.toBeNull();
     await expect(forgetUnconfirmedHold('st', 'h-1', NOW)).resolves.toBeUndefined();
   });
 
   it('本人が分からない時は控えない', async () => {
     setLiffContext({ liffId: 'liff', lineUserId: '', idToken: 'fixture' });
-    await rememberUnconfirmedHold('st', 'h-1', NOW);
+    await rememberUnconfirmedHold('st', 'h-1', LATER, NOW);
     expect(window.localStorage.getItem(KEY)).toBeNull();
     expect(await storedUnconfirmedHold('st', NOW)).toBeNull();
   });

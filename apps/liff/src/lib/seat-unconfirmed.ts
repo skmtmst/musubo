@@ -79,12 +79,12 @@ async function ownerKey(storeId: string): Promise<string | null> {
  * 確定を送る直前に、その場で控えを書く。鍵がまだ無い時だけ false（呼ぶ側は rememberUnconfirmedHold を待つ）。
  * 本人が分からない・端末に書けない時は、待っても書けないので true。
  */
-export function rememberUnconfirmedHoldNow(storeId: string, holdId: string, now = Date.now()): boolean {
+export function rememberUnconfirmedHoldNow(storeId: string, holdId: string, expiresAt: number, now = Date.now()): boolean {
   let uid: string;
   try { uid = getLineUserId(); } catch { return true; }
   const hash = ownerHashes.get(uid);
   if (!hash) return false;
-  writeEntry(`${storeId}:${hash}`, holdId, now);
+  writeEntry(`${storeId}:${hash}`, holdId, expiresAt, now);
   return true;
 }
 
@@ -112,27 +112,27 @@ function writeAll(entries: Record<string, Entry>): void {
   }
 }
 
-/** 確かめられていない仮押さえを控える。 */
-export async function rememberUnconfirmedHold(storeId: string, holdId: string, now = Date.now()): Promise<void> {
+/** 確かめられていない仮押さえを控える（期限は呼ぶ側が決める。既定は今から24時間）。 */
+export async function rememberUnconfirmedHold(storeId: string, holdId: string, expiresAt = Date.now() + SEAT_UNCONFIRMED_TTL_MS, now = Date.now()): Promise<void> {
   const key = await ownerKey(storeId);
-  if (key) writeEntry(key, holdId, now);
+  if (key) writeEntry(key, holdId, expiresAt, now);
 }
 
-/** 控えを書く。同じ hold.id を書き直しても期限は延ばさない（最初に書いた時から24時間で消え、それ以上は閉じない）。 */
-function writeEntry(key: string, holdId: string, now: number): void {
-  const entries = readAll(now);
-  const expiresAt = entries[key]?.holdId === holdId ? entries[key].expiresAt : now + SEAT_UNCONFIRMED_TTL_MS;
-  writeAll({ ...entries, [key]: { holdId, expiresAt } });
+/** 控えを書く。期限を過ぎた控えは書かない（消えた控えを作り直さない）。 */
+function writeEntry(key: string, holdId: string, expiresAt: number, now: number): void {
+  if (expiresAt <= now) return;
+  writeAll({ ...readAll(now), [key]: { holdId, expiresAt } });
 }
 
 /** この店・この本人の控え（無い・期限切れ・読めない時は null）。 */
-export async function storedUnconfirmedHold(storeId: string, now = Date.now()): Promise<string | null> {
+export async function storedUnconfirmedEntry(storeId: string, now = Date.now()): Promise<Entry | null> {
   const key = await ownerKey(storeId);
   if (!key) return null;
   const entries = readAll(now);
   writeAll(entries);
-  return entries[key]?.holdId ?? null;
+  return entries[key] ?? null;
 }
+
 
 /** 確かめ終わった控えを消す（ほかの店・ほかの人の控えは残す）。 */
 export async function forgetUnconfirmedHold(storeId: string, holdId?: string, now = Date.now()): Promise<void> {

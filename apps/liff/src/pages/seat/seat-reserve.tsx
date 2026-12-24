@@ -107,12 +107,20 @@ const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS
  * 流れ：① 人数と日時 → ② コース（公開コースがある店だけ）→ 仮押さえ → ③ 確認 (残り時間) → 確定 → 受け付けました。
  * 変更は ①② で選び直して確認で「この内容に変える」(仮押さえなし・版を指定)。担当を選ぶ段は無い。
  */
-export default function SeatReserve({ initialPrefetch, accountName }: { initialPrefetch?: RestaurantInitialPrefetch; accountName?: string } = {}) {
+type SeatReserveProps = { initialPrefetch?: RestaurantInitialPrefetch; accountName?: string };
+
+export default function SeatReserve(props: SeatReserveProps = {}) {
   const route = useParams();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const legacy = window.location.pathname.match(/\/restaurant\/reserve\/([^/]+)$/)?.[1];
   let legacyToken='';try{legacyToken=legacy ? decodeURIComponent(legacy):'';}catch{}
   const token = route.token ?? params.get('token') ?? legacyToken;
+  // 店（token）ごとに画面を作り直す。前の店の照合・送信の返事、控え、段を次の店へ持ち越さない。
+  return <SeatReserveForStore key={token} token={token} {...props} />;
+}
+
+function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserveProps & { token: string }) {
+  const [params, setParams] = useSearchParams();
   const defaultGuests = restaurantInitialOptions(params).guestCount;
   const initialRequest = useRef(initialPrefetch);
   const loadAttempt = useRef(0);
@@ -515,7 +523,7 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     return pending;
   }
 
-  const { controlRef, unconfirmedId, current, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
+  const { controlRef, unconfirmedId, live, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
     store, ready: loadState === 'ready', showMine, busyRef, requestId, setBusy, setSubmittingKind, setError, setHold, setExpired,
     setDoneNotice, setResult, showDone: () => setView('done'), queueRelease,
   });
@@ -717,7 +725,7 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
       // 画面が変わった・控えが変わった後の返事は出さない。控えは残し、次の仮押さえの前に門で照合する。
-      if (!mutation.isCurrent(requestGeneration) || (sent && !current(sent))) return;
+      if (!mutation.isCurrent(requestGeneration) || (sent && !live(sent))) return;
       if (sent) settle();
       setDoneNotice(null);
       setResult({ booking: r.data, changed: !!target });
@@ -726,7 +734,7 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       requestId.current = null;
       setView('done');
     } catch (e) {
-      if (!mutation.isCurrent(requestGeneration) || (sent && !current(sent))) return;
+      if (!mutation.isCurrent(requestGeneration) || (sent && !live(sent))) return;
       logFailure(target ? 'seat-reschedule' : 'seat-confirm', e);
       const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
       const failedStatus = (e as {status?:number}).status;
