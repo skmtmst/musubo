@@ -127,3 +127,26 @@ export function showBarState(pick: MilestonePick | null, currentGroups: readonly
   if (usableGroupCount(currentGroups) === 0 && previousUsableCount(previous) === 0) return 'none';
   return pick ? 'ready' : 'pick';
 }
+
+export const MILESTONE_QR_NEW_CARD = 'カードがいっぱいになり、新しいカードになりました';
+export const MILESTONE_QR_PREVIOUS_NOTE = '前のカードの特典は、カードの画面で使えます';
+export const MILESTONE_QR_REACHED_NOTE = 'カードの画面で選んで、店員に見せてください';
+export const MILESTONE_QR_PENDING_TITLE = '押印を処理中です';
+export const MILESTONE_QR_PENDING_NOTE = '少し待って、もう一度確かめてください';
+export const MILESTONE_QR_PENDING_RETRY = 'もう一度確かめる';
+
+/**
+ * QR を読んだ後に出す知らせ。サーバーが返した progress・ordinal・状態と、今回の個数だけで決める。
+ * - full：このカードがゴールした
+ * - newCard：今回の押印で前のカードが埋まり、2枚目以降のカードに移った（今のカードの数が全部今回の分）
+ * - reached：今回の押印で届いた、このカードの特典のマス
+ */
+export function milestoneQrOutcome(wallet: VisitStampWallet, awarded: number): { full: boolean; newCard: boolean; reached: VisitStampRewardGroup[] } {
+  const progress = wallet.progress ?? 0;
+  const full = wallet.issuedStatus === 'full';
+  const newCard = !full && awarded > 0 && (wallet.ordinal ?? 1) > 1 && progress <= awarded;
+  const reached = awarded > 0
+    ? (wallet.rewardGroups ?? []).filter((group) => canPick(group) && group.stamps <= progress && group.stamps > progress - awarded)
+    : [];
+  return { full, newCard, reached };
+}

@@ -457,7 +457,7 @@ export const api = {
 
 /** 来店スタンプ。PINを使う口には本人のIDトークンを常に送る。 */
 export const visitStampsApi = {
-  redeemQr:(accountId:string,token:string,requestId:string,visitId?:string)=>post<{success:true;data:import('@line-crm/shared').VisitStampQrResult}>(`/api/liff/visit-stamps/qr/redeem?${new URLSearchParams({accountId})}`,{token,requestId,visitId}),
+  redeemQr:(accountId:string,token:string,requestId:string,visitId?:string)=>post<{success:true;data:import('@line-crm/shared').VisitStampQrResult}>(`/api/liff/visit-stamps/qr/redeem?${new URLSearchParams({accountId})}`,{token,requestId,visitId},{ ...VISIT_STAMP_CONTRACT }),
   /* 案A（紙のカードと同じ決まり）を読める版として契約の印を送る。旧方式のカードは同じ形で返る。 */
   cards: (accountId:string) => visitStampMilestoneApi.cards(accountId),
   card: (accountId:string,id:string) => visitStampMilestoneApi.card(accountId,id),

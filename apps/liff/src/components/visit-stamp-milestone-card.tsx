@@ -7,7 +7,7 @@ import Icon from './ui/icon.js';
 import stampStyles from '../pages/visit-stamps.module.css';
 import {
   MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_LEGACY_NEXT, MILESTONE_LEGACY_TITLE, MILESTONE_NONE_YET, MILESTONE_PENDING, MILESTONE_PENDING_LONG,
-  MILESTONE_PICK_FIRST, MILESTONE_SHOW, showBarState,
+  MILESTONE_PICK_FIRST, MILESTONE_QR_NEW_CARD, MILESTONE_QR_PREVIOUS_NOTE, MILESTONE_QR_REACHED_NOTE, MILESTONE_SHOW, milestoneQrOutcome, showBarState,
   canPick, expiryText, groupText, isLegacyUnderMilestone, legacyUseNote, nextGroupText, ordinalText, previousUsableCount, progressText,
   usablePreviousCards, type MilestonePick,
 } from '../pages/visit-stamp-milestone.js';
@@ -77,7 +77,41 @@ function RewardGroup({ group, progress, issuedCardId, pick, onPick }: {
   );
 }
 
-/** 今のカード。 */
+/** カードの絵（名前・数・マス・何枚目と期限）。今のカードと QR を読んだ後で同じものを使う。 */
+export function MilestoneCardFace({ card, wallet }: { card: VisitStampCard; wallet: VisitStampWallet }) {
+  const progress = wallet.progress ?? 0;
+  const slotCount = wallet.slotCount ?? 0;
+  const groups = wallet.rewardGroups ?? [];
+  const ordinal = ordinalText(wallet.ordinal);
+  const tint = card.settings.backgroundColor;
+  const sub = card.settings.backgroundImageUrl ? { backgroundColor: tint ?? 'var(--color-canvas)' } : undefined;
+  return (
+    <section className={stampStyles.card} aria-label={card.name}
+      style={tint ? { backgroundColor: tint, color: visitStampDarkInk(tint) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
+      {card.settings.backgroundImageUrl ? <img className={stampStyles.background} src={card.settings.backgroundImageUrl} alt="" /> : null}
+      <div className={stampStyles.content}>
+        <div className={stampStyles.title} style={sub}>
+          <h2 className="min-w-0 flex-1 truncate text-sm leading-[21px] font-semibold">{card.name}</h2>
+          {card.settings.tier ? <Badge tone="neutral">{VISIT_STAMP_TIER_LABELS[card.settings.tier]}</Badge> : null}
+          <span className={`${stampStyles.balance} liff-num text-sm leading-[21px] font-bold`} style={tint ? { color: 'inherit' } : undefined}>{progressText(progress, slotCount)}</span>
+        </div>
+        <MilestoneSlots progress={progress} slotCount={slotCount} groups={groups} />
+        <p className={stampStyles.expiry} style={sub}>{[ordinal, expiryText(wallet.expiresAt)].filter(Boolean).join('・')}</p>
+      </div>
+    </section>
+  );
+}
+
+/** ゴールした（満杯）の知らせ。 */
+export function MilestoneFullNotice() {
+  return (
+    <section className="flex flex-col gap-1.5 rounded-2xl bg-liff-ok-bg p-4 text-left outline-[1.5px] outline-liff-primary" aria-label={MILESTONE_FULL_TITLE}>
+      <p className="flex items-center gap-2 text-base leading-6 font-semibold text-liff-primary"><Icon name="check" className="h-4 w-4" />{MILESTONE_FULL_TITLE}</p>
+      <p className="text-[13px] leading-5 text-ink"><Phrases text={MILESTONE_FULL_NOTE} /></p>
+    </section>
+  );
+}
+
 /**
  * 今のカード。いま使える特典を先に、その下に前のカードで使える特典（previous）、
  * いちばん下にまだ使えない特典・使い終えた特典を置く。
@@ -86,37 +120,16 @@ export function MilestoneCard({ card, wallet, pick, onPick, previous }: {
   card: VisitStampCard; wallet: VisitStampWallet; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void; previous?: ReactNode;
 }) {
   const progress = wallet.progress ?? 0;
-  const slotCount = wallet.slotCount ?? 0;
   const groups = wallet.rewardGroups ?? [];
   const usableGroups = groups.filter(canPick);
   const restGroups = groups.filter((group) => !canPick(group));
   const full = wallet.issuedStatus === 'full';
   const next = nextGroupText(groups, progress);
-  const ordinal = ordinalText(wallet.ordinal);
-  const tint = card.settings.backgroundColor;
-  const sub = card.settings.backgroundImageUrl ? { backgroundColor: tint ?? 'var(--color-canvas)' } : undefined;
   return (
     <>
-      <section className={stampStyles.card} aria-label={card.name}
-        style={tint ? { backgroundColor: tint, color: visitStampDarkInk(tint) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
-        {card.settings.backgroundImageUrl ? <img className={stampStyles.background} src={card.settings.backgroundImageUrl} alt="" /> : null}
-        <div className={stampStyles.content}>
-          <div className={stampStyles.title} style={sub}>
-            <h2 className="min-w-0 flex-1 truncate text-sm leading-[21px] font-semibold">{card.name}</h2>
-            {card.settings.tier ? <Badge tone="neutral">{VISIT_STAMP_TIER_LABELS[card.settings.tier]}</Badge> : null}
-            <span className={`${stampStyles.balance} liff-num text-sm leading-[21px] font-bold`} style={tint ? { color: 'inherit' } : undefined}>{progressText(progress, slotCount)}</span>
-          </div>
-          <MilestoneSlots progress={progress} slotCount={slotCount} groups={groups} />
-          <p className={stampStyles.expiry} style={sub}>{[ordinal, expiryText(wallet.expiresAt)].filter(Boolean).join('・')}</p>
-        </div>
-      </section>
+      <MilestoneCardFace card={card} wallet={wallet} />
       <p className="flex items-center gap-2 text-[13px] leading-5 text-liff-sub"><Icon name="info" className="h-4 w-4 shrink-0" />{MILESTONE_KEEPS_STAMPS}</p>
-      {full ? (
-        <section className="flex flex-col gap-1.5 rounded-2xl bg-liff-ok-bg p-4 outline-[1.5px] outline-liff-primary" aria-label={MILESTONE_FULL_TITLE}>
-          <p className="flex items-center gap-2 text-base leading-6 font-semibold text-liff-primary"><Icon name="check" className="h-4 w-4" />{MILESTONE_FULL_TITLE}</p>
-          <p className="text-[13px] leading-5 text-ink"><Phrases text={MILESTONE_FULL_NOTE} /></p>
-        </section>
-      ) : null}
+      {full ? <MilestoneFullNotice /> : null}
       {usableGroups.length > 0 ? (
         <ul className="flex flex-col gap-3" aria-label="使える特典">
           {usableGroups.map((group) => <RewardGroup key={group.stamps} group={group} progress={progress} issuedCardId={wallet.issuedCardId ?? ''} pick={pick} onPick={onPick} />)}
@@ -193,6 +206,34 @@ export function MilestoneShowAction({ pick, wallet, previous, busy, onShow }: {
       <Button variant="stamp-primary" disabled={state === 'pick' || busy} aria-describedby={state === 'pick' ? 'milestone-show-reason' : undefined} onClick={onShow}>
         <Icon name="gift" className="h-4 w-4" />{MILESTONE_SHOW}
       </Button>
+    </>
+  );
+}
+
+/** QR を読んだ後のカード。新しいカードに移った・特典に届いた・ゴールしたを、カードの上下に出す。 */
+export function MilestoneQrResult({ card, wallet, awarded }: { card: VisitStampCard; wallet: VisitStampWallet; awarded: number }) {
+  const outcome = milestoneQrOutcome(wallet, awarded);
+  const next = nextGroupText(wallet.rewardGroups ?? [], wallet.progress ?? 0);
+  return (
+    <>
+      {outcome.newCard ? (
+        <div className="flex items-start gap-2 rounded-(--liff-radius) bg-liff-note px-3 py-2.5 text-left text-[13px] leading-5 text-ink" role="note">
+          <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-liff-sat" />
+          <p className="flex flex-col gap-0.5"><span className="font-semibold"><Phrases text={MILESTONE_QR_NEW_CARD} /></span><span>{MILESTONE_QR_PREVIOUS_NOTE}</span></p>
+        </div>
+      ) : null}
+      <MilestoneCardFace card={card} wallet={wallet} />
+      {outcome.full ? <MilestoneFullNotice /> : null}
+      {outcome.reached.length > 0 ? (
+        <section className="flex flex-col gap-1.5 rounded-2xl bg-liff-ok-bg p-4 text-left outline-[1.5px] outline-liff-primary" aria-label="届いた特典">
+          {outcome.reached.map((group) => (
+            <p key={group.stamps} className="flex items-center gap-2 text-base leading-6 font-semibold text-liff-primary"><Icon name="gift" className="h-4 w-4" />{`${group.stamps}個の特典に届きました`}</p>
+          ))}
+          <p className="text-[13px] leading-5 text-ink">{MILESTONE_QR_REACHED_NOTE}</p>
+        </section>
+      ) : null}
+      {next && !outcome.full ? <strong className="text-sm leading-normal">{next}</strong> : null}
+      <p className="flex items-center justify-center gap-2 text-[13px] leading-5 text-liff-sub"><Icon name="info" className="h-4 w-4 shrink-0" />{MILESTONE_KEEPS_STAMPS}</p>
     </>
   );
 }

@@ -48,3 +48,10 @@ export const fullWallet = wallet(20, { issuedStatus: 'full', rewardGroups: group
 export const legacyWallet: VisitStampWallet = {
   cardId: 'card-sample', friendId: 'friend-sample', balance: 7, earnedTotal: 12, expiresAt: '2027-06-30T15:00:00.000Z', rewardRule: 'balance',
 };
+
+/** QR を読んだ後：1個たまって7個（届いた特典なし）。 */
+export const qrAddedWallet = wallet(7);
+/** QR を読んだ後：2個たまって10個、10個のマスに届いた。 */
+export const qrReachedWallet = wallet(10, { rewardGroups: groups(10, [5]) });
+/** QR を読んだ後：前のカードが埋まり、3枚目のカードに1個。 */
+export const qrNewCardWallet = wallet(1, { ordinal: 3, issuedCardId: 'issued-3', rewardGroups: groups(1) });
