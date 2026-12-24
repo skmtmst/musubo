@@ -17,6 +17,7 @@ import {
   type AffiliateArchiveImpact,
   type AffiliateSettlementPreview,
 } from '@/lib/api'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatNumber } from '@/lib/format'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { Field } from '@/components/shared/form-controls'
@@ -233,10 +234,8 @@ export function AffiliatePaymentConfirmDialog({
   const invalidSession = Boolean(session.current && targetId && (session.current.invalid || session.current.targetId !== targetId || session.current.accountId !== accountId))
   const [issueStatement, setIssueStatement] = useState(false)
   const [statementKey, setStatementKey] = useState('')
-  /** この窓の送信で作った確定。明細と知らせを自動で出すのは、この確定だけ。 */
-  const createdHere = useRef<string | null>(null)
-  /** 送る前にすでに済んでいた確定。 */
-  const [settled, setSettled] = useState<{ amount: number; conversionCount: number } | null>(null)
+  /** 済んだ確定。retryId は、この窓で確定した後に明細と知らせが済まなかった時だけ持つ。 */
+  const [settled, setSettled] = useState<{ amount: number; conversionCount: number; retryId?: string } | null>(null)
   // 確定の実行中は×と同じくEscapeでも閉じない。共通の約束（初期フォーカス・
   // Tabの循環・起点へのフォーカス復帰・背面スクロール停止）もそろえる。
   /*
@@ -245,13 +244,15 @@ export function AffiliatePaymentConfirmDialog({
   */
   const [contact, setContact] = useState<{ friendId: string | null; email: string | null } | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     const opened = session.current
     if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return
     setPhase('loading')
     setPreview(null)
     setContact(null)
     setError('')
+    // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
+    if (fresh) invalidateApiReads('/api/affiliate-payments')
     try {
       const response = await api.affiliates.paymentPreview(targetId, accountId)
       if (session.current !== opened || opened.invalid) return
@@ -299,11 +300,45 @@ export function AffiliatePaymentConfirmDialog({
     session.current = { targetId, accountId, invalid: false }
     setIdempotencyKey(crypto.randomUUID())
     setStatementKey(crypto.randomUUID())
-    createdHere.current = null
     setSettled(null)
     setIssueStatement(true)
     void load()
   }, [load, targetId])
+
+  /** 明細を作ってLINEで知らせる。確定は送らない。同じ鍵なので、やり直しても明細と知らせは1つだけ。 */
+  const issueStatementOf = async (settlementId: string): Promise<boolean> => {
+    if (!target || !scope?.accountId) return false
+    try {
+      const statement = await api.affiliates.createStatement({
+        lineAccountId: scope.accountId,
+        settlementId,
+        affiliateId: target.id,
+        expectedVersion: 1,
+      }, statementKey)
+      if (!statement.success) throw new Error(statement.error)
+      if (statement.notificationStatus !== 'failed' || !statement.notificationRetryable) return true
+      setError('支払明細は作成しましたが、LINEの知らせを送れませんでした。知らせだけを送り直せます。')
+    } catch (saveFailure) {
+      if (!saveErrors.capture(saveFailure)) setError('支払いは確定しましたが、支払明細とLINE通知を作れませんでした。確定はそのままで、明細と知らせだけをやり直せます。')
+    }
+    onConfirmed()
+    return false
+  }
+
+  const retryStatement = async () => {
+    if (!settled?.retryId || confirmLock.current || invalidSession || !session.current || !scope?.accountId || scope.stale || confirmedScope.current !== scope) return
+    confirmLock.current = true
+    setBusy(true)
+    setError('')
+    try {
+      if (!await issueStatementOf(settled.retryId)) return
+      onConfirmed()
+      onClose()
+    } finally {
+      confirmLock.current = false
+      setBusy(false)
+    }
+  }
 
   const confirmPayment = async () => {
     if (!target || !preview || phase !== 'ready' || !idempotencyKey || confirmLock.current || !session.current || session.current.invalid || session.current.targetId !== target.id || session.current.accountId !== accountId || !scope?.accountId || scope.stale || confirmedScope.current !== scope || scope.accountId !== accountId) return
@@ -321,41 +356,22 @@ export function AffiliatePaymentConfirmDialog({
         setError(response.error)
         return
       }
-      if (response.data.kind === 'duplicate' && createdHere.current !== response.data.settlementId) {
-        setSettled({ amount: response.data.amount, conversionCount: response.data.conversionCount })
+      const { kind, settlementId, amount, conversionCount } = response.data
+      if (kind !== 'created') {
+        setSettled({ amount, conversionCount })
         onConfirmed()
         return
       }
-      createdHere.current = response.data.settlementId
-      if (issueStatement) {
-        try {
-          const statement = await api.affiliates.createStatement({
-            lineAccountId: scope.accountId,
-            settlementId: response.data.settlementId,
-            affiliateId: target.id,
-            expectedVersion: 1,
-          }, statementKey)
-          if (!statement.success) throw new Error(statement.error)
-          if (statement.notificationStatus === 'failed' && statement.notificationRetryable) {
-            onConfirmed()
-            setError('支払明細は作成しましたが、LINEの知らせを送れませんでした。もう一度押すと知らせだけ送り直せます。')
-            return
-          }
-        } catch (saveFailure) {
-          const fieldFailure = saveErrors.capture(saveFailure)
-          onConfirmed()
-          { if (!fieldFailure)
-
-          setError('支払いは確定しましたが、支払明細とLINE通知を作れませんでした。同じ画面でもう一度お試しください。') }
-          return
-        }
+      if (issueStatement && !await issueStatementOf(settlementId)) {
+        setSettled({ amount, conversionCount, retryId: settlementId })
+        return
       }
       onConfirmed()
       onClose()
     } catch (saveFailure) {
       if (isApiErrorInstance(saveFailure) && ['SETTLEMENT_CHANGED', 'NOTHING_TO_SETTLE'].includes(saveFailure.code ?? '')) {
         /* 鍵は変えない。先に送った確定が遅れて届いても、同じ鍵なら1回だけで済む。 */
-        await load()
+        await load(true)
         setError('確定する対象が変わったため、今回の送信では確定していません。今の内容を確かめてください。')
         return
       }
@@ -382,6 +398,7 @@ export function AffiliatePaymentConfirmDialog({
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{settled ? '閉じる' : 'キャンセル'}</Button>
+            {!invalidSession && settled?.retryId && scope?.accountId && !scope.stale ? (<Button type="button" variant="primary" onClick={() => { void retryStatement() }} busy={busy} busyLabel="処理中…">明細とLINEの知らせだけをやり直す</Button>) : null}
             {!invalidSession && !settled && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
                 <Check size={16} />{`${yen(preview.amount)} で確定する`}
               </Button>) : null}
@@ -394,7 +411,9 @@ export function AffiliatePaymentConfirmDialog({
       ) : !scope?.accountId || scope.stale ? (
         <Notice tone="warn" message={!scope?.accountId ? '対象のLINEアカウントを確認できません。閉じてから確認し直してください。' : 'アカウントが変わりました。窓を閉じて選び直してください'} />
       ) : settled ? (
-        <Notice tone="info" message={`この支払いはすでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件）。今回の操作では、支払明細の作成もLINEの知らせもしていません。`} />
+        <Notice tone="info" message={settled.retryId
+          ? `支払いは確定しました（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件）。もう一度確定する必要はありません。`
+          : `この支払いはすでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件）。今回の操作では、支払明細の作成もLINEの知らせもしていません。明細とLINEは、まだこの画面からは出せません。`} />
       ) : phase === 'loading' ? (
         <ListState kind="loading" title="確定する内容を読み込んでいます" />
       ) : phase === 'error' ? (

@@ -596,10 +596,14 @@ export interface SettlementWriteTarget {
   approvalRevision?: number | null;
 }
 
-/** まだ確定していない承認済みの成果。読む時と書く時で同じ条件を使う。 */
-const UNSETTLED_CONVERSIONS_SQL = `FROM conversion_events ce
+/**
+ * まだ確定していない承認済みの成果。読む時・書く時・残りを見る時で同じ条件を使う。
+ * hold は保留日数の条件。外すのは、書込み時に日数を見ない全体締めだけ。
+ */
+function unsettledConversionsSql(hold = true): string {
+  return `FROM conversion_events ce
        JOIN affiliates a ON a.id = ? AND a.line_account_id = ? AND a.tenant_id = ?
-       JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = ?
+       JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = a.line_account_id
        JOIN affiliate_reward_calculations calc
          ON calc.conversion_event_id = ce.id
         AND calc.formula IN ('rate', 'fixed')
@@ -609,18 +613,19 @@ const UNSETTLED_CONVERSIONS_SQL = `FROM conversion_events ce
       WHERE (ce.affiliate_id = a.id OR (ce.affiliate_id IS NULL AND ce.affiliate_code = a.code))
         AND COALESCE(ce.approval_status, 'pending') = 'approved'
         AND ce.approved_at IS NOT NULL
-        AND (
+        ${hold ? `AND (
           COALESCE(a.hold_days, 0) = 0
           OR julianday(ce.approved_at) <= julianday(?, '-' || a.hold_days || ' days')
-        )
+        )` : ''}
         AND NOT EXISTS (
           SELECT 1
             FROM affiliate_reward_entries re
            WHERE re.conversion_event_id = ce.id AND re.entry_type = 'credit'
         )`;
+}
 
-function unsettledConversionBinds(input: { affiliateId: string; lineAccountId: string; tenantId: string; now: string }): string[] {
-  return [input.affiliateId, input.lineAccountId, input.tenantId, input.lineAccountId, input.now];
+function unsettledConversionBinds(input: { affiliateId: string; lineAccountId: string; tenantId: string; now?: string }): string[] {
+  return [input.affiliateId, input.lineAccountId, input.tenantId, ...(input.now === undefined ? [] : [input.now])];
 }
 
 /**
@@ -630,7 +635,8 @@ function unsettledConversionBinds(input: { affiliateId: string; lineAccountId: s
  * 対象を別アカウントへ移したり、先に確定したりできる。読取時の検査だけでは
  * その隙を塞げないため、確定の書込みそのものを条件付きにする:
  *
- * - 明細(credit)のINSERTは `INSERT ... SELECT` で、書込みの瞬間に
+ * - 明細(credit)のINSERTは `INSERT ... SELECT` で、対象を読む時と同じ式に、
+ *   読んだ値との一致を足して照合する。書込みの瞬間に
  *   承認状態・承認時刻・紹介者のtenant/account・友だちのaccount・版の
  *   所属と金額・未確定であることを、すべて満たす行だけを書く。
  * - 締め明細行は、その credit が実際に書けたときだけ書く。
@@ -662,10 +668,11 @@ export function settlementWriteStatements(
      */
     debitLines?: Array<{ debitId: string; affiliateId: string; amount: number }>;
     /**
-     * この紹介者の未確定の成果が、書いた後にも残っていたら締めごと巻き戻す。
-     * 対象を読んだ後に増えた成果を、見ていないまま次へ送らないための照合。
+     * この紹介者の未確定の成果を、asOf の時点で全部確定する(個別締め)。
+     * 読んだ時と同じ条件(保留日数も)を書込みの瞬間にも満たす行だけを書き、
+     * 書いた後にまだ残っていれば、見ていない成果が増えたとみて締めごと巻き戻す。
      */
-    exhaustiveAffiliateId?: string;
+    wholeOf?: { affiliateId: string; asOf: string };
   },
 ): D1PreparedStatement[] {
   const entryKeyPrefix = `settlement:${input.settlementId}:`;
@@ -681,35 +688,18 @@ export function settlementWriteStatements(
          SELECT ?, a.tenant_id, a.line_account_id, a.id, ce.id,
                 calc.offer_id, calc.id, 'credit', calc.amount_minor, 'JPY', 'settled',
                 ce.approved_at, ?, ?, ?
-           FROM conversion_events ce
-           JOIN affiliates a
-             ON a.id = ?
-            AND a.tenant_id = ?
-            AND a.line_account_id = ?
-            AND (ce.affiliate_id = a.id OR (ce.affiliate_id IS NULL AND ce.affiliate_code = a.code))
-           JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = a.line_account_id
-           JOIN affiliate_reward_calculations calc
-             ON calc.id = ?
-            AND calc.conversion_event_id = ce.id
-            AND calc.organization_id = a.tenant_id
-            AND calc.line_account_id = a.line_account_id
-            AND calc.affiliate_id = a.id
+           ${unsettledConversionsSql(Boolean(input.wholeOf))}
+            AND calc.id = ?
             AND calc.amount_minor = ?
-          WHERE ce.id = ?
-            AND COALESCE(ce.approval_status, 'pending') = 'approved'
-            AND ce.approved_at IS ?${target.approvalRevision == null ? '' : '\n            AND ce.approval_revision = ?'}
-            AND NOT EXISTS (
-              SELECT 1 FROM affiliate_reward_entries re
-               WHERE re.conversion_event_id = ce.id AND re.entry_type = 'credit'
-            )`,
+            AND ce.id = ?
+            AND ce.approved_at IS ?
+            ${target.approvalRevision == null ? '' : 'AND ce.approval_revision = ?'}`,
       ).bind(
         entryId,
         input.now,
         `${entryKeyPrefix}${target.conversionEventId}`,
         input.now,
-        target.affiliateId,
-        input.tenantId,
-        input.lineAccountId,
+        ...unsettledConversionBinds({ ...input, affiliateId: target.affiliateId, now: input.wholeOf?.asOf }),
         target.calculationId,
         target.amount,
         target.conversionEventId,
@@ -753,8 +743,8 @@ export function settlementWriteStatements(
              WHERE sl2.settlement_id = ?
                AND sl2.entry_id IN (${sqlIdSet(debitIds).sql})) <> ?`
     : '';
-  const unseenLeft = input.exhaustiveAffiliateId
-    ? ` OR EXISTS (SELECT 1 ${UNSETTLED_CONVERSIONS_SQL} AND ROUND(calc.amount_minor) > 0)`
+  const unseenLeft = input.wholeOf
+    ? ` OR EXISTS (SELECT 1 ${unsettledConversionsSql()} AND ROUND(calc.amount_minor) > 0)`
     : '';
   const noLinesLeft =
     `NOT EXISTS (SELECT 1 FROM affiliate_settlement_lines sl WHERE sl.settlement_id = ?)`;
@@ -765,8 +755,8 @@ export function settlementWriteStatements(
     ).bind(
       input.settlementId, entryKeyPrefix.length, entryKeyPrefix, input.targets.length,
       ...(debitIds.length > 0 ? [input.settlementId, ...sqlIdSet(debitIds).binds, debitIds.length] : []),
-      ...(input.exhaustiveAffiliateId
-        ? unsettledConversionBinds({ ...input, affiliateId: input.exhaustiveAffiliateId })
+      ...(input.wholeOf
+        ? unsettledConversionBinds({ ...input, affiliateId: input.wholeOf.affiliateId, now: input.wholeOf.asOf })
         : []),
     ),
     db.prepare(
@@ -822,7 +812,7 @@ async function settlementEntries(
             calc.amount_minor AS calc_amount,
             calc.id AS calculation_id,
             ${hasRevision ? 'ce.approval_revision' : 'NULL'} AS approval_revision
-       ${UNSETTLED_CONVERSIONS_SQL}
+       ${unsettledConversionsSql()}
       ORDER BY ce.approved_at ASC, ce.id ASC`,
   ).bind(...unsettledConversionBinds({ affiliateId, lineAccountId, tenantId, now })).all<{
     conversion_event_id: string;
@@ -1050,7 +1040,7 @@ export async function confirmAffiliateSettlement(
       approvedAt: entry.approvedAt,
       approvalRevision: entry.approvalRevision,
     })),
-    exhaustiveAffiliateId: input.affiliateId,
+    wholeOf: { affiliateId: input.affiliateId, asOf: now },
   }));
 
   try {

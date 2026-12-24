@@ -220,14 +220,15 @@ describe('見ていた対象だけを確定する', () => {
     expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
   })
 
-  test('この窓で確定した後に明細だけ失敗したら、もう一度押すと明細を作り直せる', async () => {
+  test('確定の後に明細だけ失敗したら、確定は送らず、明細と知らせだけをやり直せる', async () => {
     renderDialog({ bankProfileRegistered: true })
     fixture.statementImpl = async () => { throw new Error('statement') }
     await press(/で確定する/)
     expect(await screen.findByText(/支払明細とLINE通知を作れませんでした/)).toBeTruthy()
-    fixture.confirmImpl = async () => ({ success: true, data: { kind: 'duplicate', settlementId: 'set-1', amount: 1000, conversionCount: 1, closedAt: '2026-09-20T00:00:00.000Z', targetVersion: 'v1' } })
-    await press(/で確定する/)
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+    await press(/明細とLINEの知らせだけをやり直す/)
     expect(fixture.statementCalls).toBe(2)
+    expect(fixture.confirmCalls).toBe(1)
   })
 })
 

@@ -803,6 +803,18 @@ describe('複数接続の競合 — 共有ファイルDBで直列化と回収を
     }, b)).toEqual({ kind: 'changed' });
   }, 30000);
 
+  it('版を比べた後・書く前に保留日数が延びたら、対象から外れた成果を確定しない', async () => {
+    const { a, b } = await setupShared();
+    const raced = interleaveAfterRead(a, 'ORDER BY ce.approved_at ASC, ce.id ASC', async () => {
+      await b.prepare('UPDATE affiliates SET hold_days = 36500 WHERE id = ?').bind('affiliate-rate').run();
+    });
+    expect(await confirmAffiliateSettlement(raced, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
+      actorId: 'staff-1', idempotencyKey: 'hold-days-race-key', expectedAmount: 1000,
+    }, b)).toEqual({ kind: 'changed' });
+    expect(await b.prepare('SELECT COUNT(*) AS c FROM affiliate_reward_entries').first()).toEqual({ c: 0 });
+  }, 30000);
+
   it('同じ鍵の書き込みに負けた時は、勝った確定の額・件数・版を返す', async () => {
     const { a, b } = await setupShared();
     const input = { tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate', actorId: 'staff-1', idempotencyKey: 'lost-insert-key' };
