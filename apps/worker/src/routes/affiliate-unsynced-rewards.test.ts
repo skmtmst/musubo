@@ -278,6 +278,12 @@ describe('知らせだけが残った成果の送り直し', () => {
     expect(audits.at(-1)?.[2]).toMatchObject({ result: 'failed' });
   });
 
+  it('届いたか分からない記録の行は、直に呼ばれても送り直さず、やり直しの記録も残さない', async () => {
+    await addNotice('unsure', 'unknown');
+    expect(await answer(await retry('unsure'))).toEqual([409, 'REWARD_NOTICE_UNKNOWN']);
+    expect([notifyAffiliateApproval.mock.calls.length, audits]).toEqual([0, []]);
+  });
+
   it('送る直前に却下されたら送らず、判断が変わったと伝える', async () => {
     const batch = sqlite.db.batch.bind(sqlite.db);
     vi.spyOn(sqlite.db, 'batch').mockImplementationOnce(async (statements) => {

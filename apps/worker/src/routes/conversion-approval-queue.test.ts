@@ -225,6 +225,19 @@ describe('外から届いた出来事', () => {
     expect(one(`SELECT SUM(ml.amount) AS miles, COUNT(undo.id) AS undone FROM mileage_ledger ml JOIN engagement_events e ON e.id = ml.engagement_event_id
       LEFT JOIN mileage_ledger undo ON undo.reverses_entry_id = ml.id WHERE ml.mileage_rule_id IS NOT NULL ${kept}`)).toEqual({ miles: 100, undone: 0 });
   });
+
+  it('番号・版・相手まで同じ形で、承認より先に外から届いた出来事は、却下の後の処理でも今までどおり付く', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T00:00:00.000Z') });
+    rule();
+    const at = '2026-12-01T09:00:05.000+09:00';
+    await applyMileageRulesForEvent(sqlite.db, { friendId: 'fr-2', eventType: APPROVED, source: 'affiliate_conversion', sourceEventId: `ev:${at}`, metadata: { conversionEventId: 'ev', decisionVersion: at } });
+    vi.setSystemTime(new Date('2026-12-01T00:00:05.000Z'));
+    await single('approved', 'pending');
+    expect(event().at).toBe(at);
+    await single('rejected', 'approved');
+    await drain();
+    expect([queue().length, effects()]).toEqual([1, total(100, 1)]);
+  });
 });
 
 describe('付いた後の却下と、確定待ち・削除の後', () => {

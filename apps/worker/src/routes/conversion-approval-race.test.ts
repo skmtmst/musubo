@@ -58,7 +58,8 @@ const before = (pattern: RegExp, step: () => Promise<unknown>) => {
       const bound = statement.bind(...args);
       const run = bound.run.bind(bound);
       const all = bound.all.bind(bound);
-      return { ...bound, all: Object.assign(async () => { await once(); return all(); }, bound.all), run: Object.assign(async () => { await once(); return run(); }, bound.run) };
+      const first = bound.first.bind(bound);
+      return { ...bound, first: Object.assign(async () => { await once(); return first(); }, bound.first), all: Object.assign(async () => { await once(); return all(); }, bound.all), run: Object.assign(async () => { await once(); return run(); }, bound.run) };
     } };
   }) as D1Database['prepare']);
   vi.spyOn(sqlite.db, 'batch').mockImplementation((async (statements: D1PreparedStatement[]) => {
@@ -148,6 +149,15 @@ describe('承認の後処理の途中で、ほかの人が却下を済ませた�
     push.mockImplementationOnce(async () => { await single('rejected', 'approved'); });
     expect((await single('approved', 'pending')).status).toBe(409);
     expect(n("SELECT COUNT(*) AS n FROM friend_tags WHERE tag_id = 'tag-a'")).toBe(0);
+  });
+
+  it('シナリオを始める直前に却下されたら、始めず、済んだと言わない', async () => {
+    sqlite.raw.exec(`INSERT INTO scenarios (id, name, trigger_type, is_active, delivery_mode, line_account_id, current_published_version_id) VALUES ('sc', '案内', 'manual', 1, 'relative', 'acc-1', 'sv');
+      INSERT INTO scenario_versions (id, scenario_id, version_number, delivery_mode, steps_snapshot, actions_snapshot, status, published_at, created_at, updated_at) VALUES ('sv', 'sc', 1, 'relative', '[]', '[]', 'published', '2026-08-01', '2026-08-01', '2026-08-01');
+      UPDATE affiliate_offers SET scenario_id = 'sc'`);
+    const interrupted = before(/FROM friend_scenarios/, () => single('rejected', 'approved'));
+    expect((await single('approved', 'pending')).status).toBe(409);
+    expect([interrupted(), n('SELECT COUNT(*) AS n FROM friend_scenarios')]).toEqual([true, 0]);
   });
 });
 
