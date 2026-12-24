@@ -155,8 +155,8 @@ export { lineMessagePreview } from './line-message-preview.js';
 export { HOURS_WEEKDAYS, HOURS_SERVICE_LABELS, emptyHoursWorkspace, hoursDateAdd, hoursWeekday, validHoursDate, hoursDateRange, hoursPeriodsProblem, effectiveOpeningDate, upcomingHolidayGroups } from './google-hours-workspace.js';
 export type { HoursWeekday, OpeningPeriod, OpeningWeek, OpeningDate, HolidayHoursRule, HoursServiceKind, HoursService, HoursWorkspace, HoursWorkspaceEvent, HoursWorkspaceData } from './google-hours-workspace.js';
 export { RESTAURANT_COURSE_PHOTO_LIMIT, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from './restaurant-course-photos.js';
-export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels, pickRestaurantReservationAllergies, restaurantReservationAllergyAnswer } from './restaurant-reservation-allergies.js';
-export type { RestaurantReservationAllergy, RestaurantReservationAllergyAnswer } from './restaurant-reservation-allergies.js';
+export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels, pickRestaurantReservationAllergies, restaurantReservationAllergyAnswer, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_OTHER_MAX, RESTAURANT_RESERVATION_ALLERGY_CODES, restaurantReservationAllergiesNeedOptions, mergeRestaurantReservationAllergies, restaurantReservationAllergyKeys } from './restaurant-reservation-allergies.js';
+export type { RestaurantReservationAllergy, RestaurantReservationAllergyAnswer, RestaurantReservationAllergyRejection } from './restaurant-reservation-allergies.js';
 export { CHAT_SUPPORT_STATUS, CHAT_SUPPORT_STATUS_ORDER, type ChatSupportStatus } from './chat-support-status.js';
 
 export * from './line-message-parts.js';
