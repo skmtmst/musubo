@@ -307,3 +307,21 @@ it('候補の読み直しは取得中のタグ一覧とは別の通信を使う'
   expect(await retry).toEqual({ success: true, data: [{ id: 'new', name: '現在のタグ' }] })
   expect(net).toHaveBeenCalledTimes(2)
 })
+
+it('候補の読み直しは取得中の担当者通知一覧にも相乗りしない', async () => {
+  const { scenarioReferenceData } = await import('@/components/scenarios/scenario-reference-data')
+  let finish!: (response: Response) => void
+  net.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve }))
+  const fresh = { items: [{ id: 'new', name: '現在の担当者通知', isActive: true, status: 'published' }] }
+  net.mockResolvedValueOnce(ok(fresh))
+
+  const accountId = 'independent-notification-retry'
+  const first = api.notifications.operatorRules.list(accountId)
+  scenarioReferenceData.forgetLookups(accountId)
+  const retry = api.notifications.operatorRules.list(accountId)
+  finish(ok({ items: [{ id: 'old', name: '古い担当者通知', isActive: true, status: 'published' }] }))
+
+  await first
+  expect(await retry).toEqual({ success: true, data: fresh })
+  expect(net).toHaveBeenCalledTimes(2)
+})

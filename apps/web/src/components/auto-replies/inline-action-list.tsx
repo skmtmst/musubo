@@ -4,7 +4,7 @@ import type { ActionOptions } from './action-options'
 export type { ActionOptions } from './action-options'
 
 import { useEffect, useState } from 'react'
-import { api, ApiError } from '@/lib/api'
+import { ApiError } from '@/lib/api'
 import type { CandidateStatus } from '@/components/shared/action-target-heading'
 import type { ActionOptionStatuses } from './action-options'
 
@@ -64,12 +64,12 @@ export function useActionOptions(): ActionOptions {
         targetsError: values.some((value) => value === 'error') ? '選ぶ候補の一部を読み込めませんでした。' : undefined }
     }
     // タグ・シナリオの候補は今のアカウントだけにする（別のアカウントの候補を混ぜない）。
-    settle('tags', () => api.tags.list({ accountId: selectedAccountId }), (data) => ({ tags: data.map((t) => ({ ...t, id: t.id, name: t.name, status: t.status === 'archived' ? 'archived' as const : 'active' as const })) }))
+    settle('tags', () => scenarioReferenceData.latestTags(selectedAccountId), (data) => ({ tags: data.map((t) => ({ ...t, id: t.id, name: t.name, status: t.status === 'archived' ? 'archived' as const : 'active' as const })) }))
     settle('fields', () => scenarioReferenceData.friendFields(selectedAccountId), (data) => ({ fields: data.map((f) => ({ ...f, id: f.id, name: f.name, status: f.status === 'archived' ? 'archived' as const : 'active' as const })) }))
     settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => ({ marks: data.map((m) => ({ id: m.id, name: m.name, color: m.color, status: m.archivedAt ? 'archived' as const : 'active' as const })) }))
-    settle('scenarios', () => api.scenarios.list({ accountId: selectedAccountId }), (data) => ({ scenarios: data.map((s) => ({ ...s, id: s.id, name: s.name })) }))
+    settle('scenarios', () => scenarioReferenceData.latestScenarios(selectedAccountId), (data) => ({ scenarios: data.map((s) => ({ ...s, id: s.id, name: s.name })) }))
     settle('vars', () => scenarioReferenceData.commonVars(selectedAccountId), (data) => ({ vars: data.map((v) => ({ varKey: v.varKey, name: v.name })) }))
-    settle('notificationRules', () => api.notifications.operatorRules.list(selectedAccountId), (data) => ({
+    settle('notificationRules', () => scenarioReferenceData.notificationRules(selectedAccountId), (data) => ({
       notificationRules: data.items.filter((r) => r.isActive && r.status === 'published').map((r) => ({ id: r.id, name: r.name, version: r.version ?? 1 })) }))
     settle('templates', () => scenarioReferenceData.templates(selectedAccountId), (data) => ({ templates: data.map((t) => ({ ...t, id: t.id, name: t.name })) }))
     settle('reminders', () => scenarioReferenceData.reminders(selectedAccountId), (data) => ({ reminders: data.map((t) => ({ ...t, id: t.id, name: t.name })) }))
