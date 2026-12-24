@@ -29,7 +29,7 @@ function Phrases({ text }: { text: string }) {
 function CenteredPhrases({ text }: { text: string }) {
   return <>{text.split(/(?<=[、。])/).map((part, i) => {
     const mark = /[、。]$/.test(part) ? part.slice(-1) : '';
-    return <span key={i} className="inline-block">{mark ? <>{part.slice(0, -1)}<span className="-me-[0.5em]">{mark}</span></> : part}</span>;
+    return <span key={i} className="inline-block whitespace-nowrap">{mark ? <>{part.slice(0, -1)}<span className="-me-[0.5em]">{mark}</span></> : part}</span>;
   })}</>;
 }
 
@@ -198,8 +198,8 @@ export function MilestonePending({ long, busy, onReload }: { long: boolean; busy
   return (
     <section className="flex flex-col items-center gap-3 px-4 pt-12 pb-6 text-center" aria-live="polite">
       <span className="flex h-18 w-18 items-center justify-center rounded-full bg-liff-off-bg text-liff-sub" aria-hidden="true"><Icon name="info" className="h-9 w-9" /></span>
-      <p className="text-base leading-6 font-semibold text-ink"><CenteredPhrases text={MILESTONE_PENDING} /></p>
-      {long ? <p className="text-[13px] leading-5 text-liff-sub"><CenteredPhrases text={MILESTONE_PENDING_LONG} /></p> : null}
+      <p className="w-full text-base leading-6 font-semibold text-ink"><CenteredPhrases text={MILESTONE_PENDING} /></p>
+      {long ? <p className="w-full text-[13px] leading-5 text-liff-sub"><CenteredPhrases text={MILESTONE_PENDING_LONG} /></p> : null}
       <Button variant="secondary" className="min-h-12" type="button" disabled={busy} onClick={onReload}>もう一度開く</Button>
     </section>
   );
@@ -240,7 +240,7 @@ export function MilestoneQrResult({ card, wallet, awarded }: { card: VisitStampC
           {outcome.reached.map((group) => (
             <p key={group.stamps} className="flex items-center gap-2 text-base leading-6 font-semibold text-liff-primary"><Icon name="gift" className="h-4 w-4" />{`${group.stamps}個の特典に届きました`}</p>
           ))}
-          <p className="text-[13px] leading-5 text-ink">{MILESTONE_QR_REACHED_NOTE}</p>
+          <p className="text-[13px] leading-5 text-ink"><Phrases text={MILESTONE_QR_REACHED_NOTE} /></p>
         </section>
       ) : null}
       {next && !outcome.full ? <strong className="text-sm leading-normal">{next}</strong> : null}
