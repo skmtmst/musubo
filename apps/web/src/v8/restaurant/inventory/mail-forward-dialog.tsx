@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react'
 import Button from '@/components/shared/button'
 import CopyTextButton, { copyText } from '@/components/shared/copy-text-button'
+import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
 import SegmentedControl from '@/components/shared/segmented'
 import StatusBadge from '@/components/shared/status-badge'
+import { TextField } from '@/components/shared/text-field'
 import { Steps } from '@/components/templates'
 import { RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import type { MediaVerification } from './media-verification-card'
@@ -52,13 +54,41 @@ function CopyRow({ value, label }: { value: string; label: string }) {
   )
 }
 
-export default function MailForwardDialog({ open, intake, verification, connected, lastReceived, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
+/** この番号の予約だけを取り込む。最初の予約で自動で入り、違う店の番号だった時はここで直す。 */
+function StoreCode({ code, onSave }: { code: string | null; onSave: (code: string) => Promise<unknown> }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<'saved' | 'failed' | null>(null)
+  const value = draft ?? code ?? ''
+  const valid = /^\d{1,12}$/.test(value)
+  const save = () => {
+    setBusy(true)
+    setResult(null)
+    void onSave(value).then(() => { setDraft(null); setResult('saved') }).catch(() => setResult('failed')).finally(() => setBusy(false))
+  }
+  return (
+    <div className={styles.group}>
+      <Field label="一休の店舗番号" htmlFor="ikyu-store-code" optional={false}>
+        <div className={styles.copyRow}>
+          <TextField id="ikyu-store-code" className={styles.code} inputMode="numeric" maxLength={12} value={value} invalid={value !== '' && !valid} aria-describedby="ikyu-store-code-help" onChange={(event) => { setDraft(event.target.value.normalize('NFKC').trim()); setResult(null) }} />
+          <Button onClick={save} disabled={!valid || value === code} busy={busy} busyLabel="処理中…">保存</Button>
+        </div>
+      </Field>
+      <p id="ikyu-store-code-help" className={styles.text}>{code ? 'この番号の予約だけを取り込みます。違う店の番号の時は直してください。' : '最初の予約が届くと、自動で入ります。'}番号は、一休の予約メールの件名の「店舗ID」です。</p>
+      {result === 'saved' ? <Notice tone="success">店舗番号を保存しました。</Notice> : result === 'failed' ? <Notice tone="danger">店舗番号を保存できませんでした。もう一度押してください。</Notice> : null}
+    </div>
+  )
+}
+
+export default function MailForwardDialog({ open, intake, verification, connected, lastReceived, storeCode, onSaveStoreCode, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
   open: boolean
   intake: IntakeAddressState
   verification?: MediaVerification | null
   connected: boolean
   /** 最後に一休のメールが届いた日時（表示用の文字）。 */
   lastReceived?: string | null
+  storeCode?: string | null
+  onSaveStoreCode: (code: string) => Promise<unknown>
   issuing: boolean
   onIssue: () => void
   onRetry: () => void
@@ -80,14 +110,16 @@ export default function MailForwardDialog({ open, intake, verification, connecte
 
   const status = verification?.status
   const confirmUrl = verification && status !== 'expired' ? verification.url : null
-  const current = registered || status === 'checking' ? 3 : status === 'waiting' ? 2 : 1
+  /* 確認ページを開いたまま期限が過ぎると、確認中のままリンクだけが消える。転送先を足す所からやり直す。 */
+  const lapsed = status === 'expired' || (status === 'checking' && !confirmUrl)
+  const current = registered || (status === 'checking' && !lapsed) ? 3 : status === 'waiting' ? 2 : 1
   const addressRow = intake.status === 'ready' ? <CopyRow value={intake.address} label="取り込みアドレス" />
     : intake.status === 'loading' ? <p className={styles.text}>アドレスを読み込んでいます…</p>
       : intake.status === 'error' ? <Notice tone="danger" action={<Button size="compact" onClick={onRetry}>もう一度読み込む</Button>}>アドレスを読み込めませんでした。</Notice>
         : <><p className={styles.text}>最初に、musubo で受け取るためのアドレスを用意します。</p><span><Button variant="primary" onClick={onIssue} busy={issuing} busyLabel="処理中…">取り込みアドレスを発行する</Button></span></>
   const confirm = (primary: boolean) => confirmUrl ? <>
     {verification?.requester ? <p className={styles.text}>転送元：<strong>{verification.requester}</strong></p> : null}
-    <span><Button variant={primary ? 'primary' : 'secondary'} href={confirmUrl} external onClick={() => { if (verification && !connected) onStart(verification.id) }}>{primary ? '確認ページを開く' : '確認ページをもう一度開く'}</Button></span>
+    <span><Button variant={primary ? 'primary' : 'secondary'} href={confirmUrl} external onClick={() => { if (verification) onStart(verification.id) }}>{verification?.startedAt || status === 'checking' ? '確認ページをもう一度開く' : '確認ページを開く'}</Button></span>
   </> : null
   const forwardAction = <>
     <span><Button variant="primary" href={gmailFilterUrl(verification?.requester)} external>もう一度 Gmail を開く</Button></span>
@@ -98,7 +130,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
     <span><Button href={IKYU_ADMIN_URL} external>一休の管理画面を開く</Button></span>
   </>
   const addAddress = <>
-    {status === 'expired' ? <Notice tone="warn">確認の期限が切れました。もう一度、転送先を足してください。</Notice> : null}
+    {lapsed ? <Notice tone="warn">確認の期限が切れました。もう一度、転送先を足してください。</Notice> : null}
     {intake.status === 'ready' ? <>
       <span><Button variant="primary" href={gmailFilterUrl()} external onClick={() => { void copyText(intake.address).catch(() => undefined) }}>コピーして Gmail を開く</Button></span>
       <Presses items={['［フィルタを作成］を押す', '［転送先アドレスを追加］を押し、次の画面でも同じボタンを押す', 'アドレスを貼り付けて、［次へ］→［続行］→［OK］を押す']} />
@@ -136,6 +168,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
         {connected ? <>
           <Notice tone="success">一休とつながりました。届いた予約は、予約台帳に自動で入ります。</Notice>
           {lastReceived ? <p className={styles.text}>最後に届いた：{lastReceived}</p> : null}
+          <StoreCode code={storeCode ?? null} onSave={onSaveStoreCode} />
           <div className={styles.group}><p className={styles.label}>転送先のアドレス</p>{addressRow}</div>
           {confirmUrl ? <div className={styles.group}><p className={styles.text}>別の Gmail から、転送の申請が届いています。お店の Gmail の時だけ、開いた先で［確認］を押してください。</p>{confirm(false)}</div> : null}
         </> : <>
@@ -154,7 +187,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
               }}
               marks={{
                 ...(current > 1 ? { add: done } : {}),
-                ...(status === 'checking' ? { confirm: <StatusBadge tone="info">確認中</StatusBadge> } : current > 2 ? { confirm: done } : {}),
+                ...(status === 'checking' && !lapsed ? { confirm: <StatusBadge tone="info">確認中</StatusBadge> } : current > 2 ? { confirm: done } : {}),
               }}
             />
           ) : mail === 'yahoo' ? <>

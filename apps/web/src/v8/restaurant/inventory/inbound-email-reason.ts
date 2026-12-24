@@ -1,6 +1,7 @@
 /** 一覧と詳細で共通の案内。未知の値や内部コードは画面へ出さない。 */
 const REASONS: Record<string, string> = {
   media_unknown: '予約サイトを判別できませんでした。予約サイトの転送設定を確認してください。',
+  media_signature_failed: '予約サイトから届いたメールと確認できませんでした。差出人を変えずに送る転送を選んでください。続く時は、Gmail でも受け取る手順でつないでください。',
   domain_not_configured: 'メールの受け取り設定ができていません。musuboへお問い合わせください。',
   domain_mismatch: '転送先のメールアドレスが違います。予約サイトの転送設定を確認してください。',
   address_revoked: '以前の取り込みアドレスに届きました。予約サイトの転送先を今のアドレスへ変えてください。',
@@ -23,7 +24,8 @@ const REASONS: Record<string, string> = {
   tabelog_booking_url_missing: '食べログの予約確認リンクを読み取れませんでした。',
   tabelog_date_mismatch: '食べログの予約確認リンクとメールの来店日が一致しません。',
   ikyu_reservation_id_mismatch: '一休のメールの件名と本文で、予約番号が一致しません。',
-  media_store_mismatch: '別の店舗の予約メールが届きました。転送元のメールと、一休の店舗番号を確認してください。',
+  media_store_mismatch: '店舗番号が違う予約メールが届きました。お店の予約の時は、一休の「つなぎ方を見る」で店舗番号を直してください。',
+  media_store_missing: 'どの店舗の予約か確認できませんでした。一休の管理画面で予約内容を確認してください。',
   gmail_forwarding_unreadable: 'Gmail の転送の確認メールを読み取れませんでした。Gmail で確認メールを再送信してください。',
   held_expired: '取り込みを待っている間に期限が切れました。予約サイトで予約内容を確認してください。',
 }

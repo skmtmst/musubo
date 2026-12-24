@@ -75,6 +75,7 @@ export type ChannelState = {
   code: string
   status?: RestaurantChannel['status']
   verification?: RestaurantChannel['verification']
+  storeCode?: string | null
   todayCount?: number | null
   lastReceivedAt?: string | null
   daysWithoutReceipt?: number | null
@@ -273,16 +274,19 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   /*
    * WEB005：読み直し（媒体を足したあとなど）は、まだ保存していない行の入力を消さない。
    * 入力中の行は自分の入力と版を残し、ほかの行だけサーバーの値にする。
+   * 窓を開いている間の読み直し（background）は、失敗や競合の表示に触れない。遅れて届いた古い答えは捨てる。
    */
-  const load = useCallback(async (options?: { keepEdits?: boolean }) => {
+  const loadSeq = useRef(0)
+  const load = useCallback(async (options?: { keepEdits?: boolean; background?: boolean }) => {
     if (!selectedAccountId || !storeId) return
+    const seq = ++loadSeq.current
     try {
       const [links, channelRows] = await Promise.all([
         restaurantTestApi.mediaLinks(selectedAccountId, storeId),
         fetchApi<{ success: true; data: ChannelState[] }>(`/api/restaurant-test/channels?account_id=${encodeURIComponent(selectedAccountId)}&storeId=${encodeURIComponent(storeId)}`)
           .then((res) => res.data),
       ])
-      if (!mounted.current) return
+      if (!mounted.current || seq !== loadSeq.current) return
       const next = links.data.map((row) => ({
         code: row.code,
         name: row.name,
@@ -299,9 +303,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         setRows(next)
       }
       loadedMedia.current = true
-      setSaved(next); setChannels(channelRows); setLoadError(null); setConflict(false)
+      setSaved(next); setChannels(channelRows); setLoadError(null)
+      if (!options?.background) setConflict(false)
     } catch (caught) {
-      if (!mounted.current) return
+      if (!mounted.current || options?.background || seq !== loadSeq.current) return
       if (isStoreMismatch(caught)) await storeSelection.recheckContext()
       if (!mounted.current) return
       const fieldFailure = saveErrors.capture(caught)
@@ -427,6 +432,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const save = async () => {
     if (!selectedAccountId || !storeId || changes === 0) return
     setSaving(true); setSaveError('')
+    loadSeq.current += 1
     try {
       for (const row of dirty) {
         const res = await restaurantTestApi.saveMediaLink(selectedAccountId, row.code, {
@@ -476,11 +482,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     }
   }
 
-  const refreshForward = useCallback(() => { void load({ keepEdits: true }) }, [load])
+  const refreshForward = useCallback(() => { void load({ keepEdits: true, background: true }) }, [load])
   const startForward = (verificationId: string) => {
     if (!canManage || !selectedAccountId || !storeId) return
     void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'POST', body: JSON.stringify({ storeId }) })
-      .finally(() => { if (mounted.current) void load({ keepEdits: true }) }).catch(() => undefined)
+      .finally(() => { if (mounted.current) void load({ keepEdits: true, background: true }) }).catch(() => undefined)
   }
 
   const askLink = () => setLinkAsked(true)
@@ -931,6 +937,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         issuing={issuing}
         onIssue={issueAddress}
         onStart={startForward}
+        storeCode={ikyu?.storeCode}
+        onSaveStoreCode={(storeCode) => restaurantTestApi.saveMediaStoreCode(selectedAccountId ?? '', 'ikyu', { storeId: storeId ?? '', storeCode }).then(refreshForward)}
         onClose={() => setForwarding(false)}
       />
 

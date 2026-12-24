@@ -46,7 +46,8 @@ export async function recordGmailForwardingRequest(input: {
 }): Promise<void> {
   const db = dbFor(input.env, input.storeId);
   const received = await db.prepare(`SELECT 1 AS found FROM rt_inbound_emails
-    WHERE store_id = ? AND media_id = ? AND is_verification = 0 LIMIT 1`)
+    WHERE store_id = ? AND media_id = ? AND is_verification = 0
+      AND COALESCE(quarantine_reason, '') <> 'unprocessed:media_store_mismatch' LIMIT 1`)
     .bind(input.storeId, input.mediaId).first<{ found: number }>();
   const status = received ? 'connected' : 'waiting';
   const expiresAt = new Date(input.receivedAt.getTime() + VALID_DAYS * 86_400_000).toISOString();

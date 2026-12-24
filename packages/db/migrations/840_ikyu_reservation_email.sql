@@ -9,3 +9,6 @@ UPDATE rt_media
 
 -- Gmail の自動転送を申請したアドレス。店が、自分の店の Gmail からの申請かを見比べるために出す。
 ALTER TABLE rt_media_verifications ADD COLUMN requester TEXT;
+
+-- 予約サイトの店舗番号。この番号の予約だけを店へ取り込む。空なら最初の予約で覚えた番号を使う。
+ALTER TABLE rt_store_media_links ADD COLUMN store_code TEXT;

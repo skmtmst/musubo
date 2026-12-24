@@ -125,7 +125,11 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   /* 取り込みを止める確認（Pen 1218-booking-seat-flow 5）。止める・再開の口は設定の［止める］と同じ。 */
   const [stopping, setStopping] = useState<RestaurantChannel | null>(null)
   const [toggling, setToggling] = useState(false)
-  const [forwarding, setForwarding] = useState(false)
+  /* 窓は開いた店のものだけを出す。店が切り替わったら閉じ、前の店のアドレスを見せない。 */
+  const [forwardingScope, setForwardingScope] = useState<string | null>(null)
+  const forwarding = forwardingScope === scope
+  const setForwarding = (next: boolean) => setForwardingScope(next ? scope : null)
+  const [addressScope, setAddressScope] = useState('')
 
   useEffect(() => {
     const seq = ++loadSeqRef.current
@@ -152,6 +156,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         return
       }
       setChannels(Array.isArray(chansRes.value) ? chansRes.value : [])
+      setAddressScope(JSON.stringify([accountId, storeId]))
       if (addrRes.status === 'fulfilled') {
         setAddresses(Array.isArray(addrRes.value) ? addrRes.value : [])
       } else {
@@ -187,7 +192,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   }, [])
 
   const pendingIssued = issued && issued.storeId === storeId && !addresses?.some((row) => row.id === issued.id) ? issued.address : null
-  const address = pendingIssued ?? addresses?.[0]?.address ?? null
+  const scopedAddresses = addressScope === scope ? addresses : null
+  const address = pendingIssued ?? scopedAddresses?.[0]?.address ?? null
 
 
   /*
@@ -385,7 +391,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       ) : null}
       <MailForwardDialog
         open={forwarding}
-        intake={address ? { status: 'ready', address } : addressesError ? { status: 'error' } : addresses ? { status: 'none' } : { status: 'loading' }}
+        intake={address ? { status: 'ready', address } : addressesError ? { status: 'error' } : scopedAddresses ? { status: 'none' } : { status: 'loading' }}
         lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt, timezone) : null}
         onRetry={retryLoad}
         onRefresh={refreshChannels}
@@ -394,6 +400,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         issuing={busy}
         onIssue={issue}
         onStart={startVerification}
+        storeCode={ikyu?.storeCode}
+        onSaveStoreCode={(storeCode) => restaurantTestApi.saveMediaStoreCode(accountId, 'ikyu', { storeId, storeCode }).then(refreshChannels)}
         onClose={() => setForwarding(false)}
       />
       <RsDialog

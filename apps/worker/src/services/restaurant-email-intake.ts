@@ -269,26 +269,30 @@ async function quarantineRestaurantEmail(
   reason: string,
   parts: { localPart: string; domain: string } | null,
   storeId: string | null = null,
+  options: { keepRaw?: boolean } = {},
 ): Promise<{ quarantined: true; duplicate: boolean; objectKey: string }> {
   const receivedAt = new Date().toISOString();
   const messageId = inboundMessageId(message);
-  const objectKey = `restaurant-intake-quarantine/${receivedAt.slice(0, 10)}/${crypto.randomUUID()}.eml`;
+  const keepRaw = options.keepRaw ?? true;
+  const objectKey = keepRaw ? `restaurant-intake-quarantine/${receivedAt.slice(0, 10)}/${crypto.randomUUID()}.eml` : '';
   const claim = await claimInboundEmail(env, messageId, storeId, message.rawSize, reason);
   if (!claim.inserted) {
     await discardDuplicateRawStream(message);
     return { quarantined: true, duplicate: true, objectKey: claim.row.r2_key };
   }
 
-  try {
-    await storeRawEmail(message, env, objectKey, {
-      reason,
-      localPart: parts?.localPart ?? '',
-      domain: parts?.domain ?? '',
-      rawSize: String(message.rawSize),
-    });
-  } catch (error) {
-    await markRawStorageFailure(env, storeId, claim.id, error);
-    throw error;
+  if (keepRaw) {
+    try {
+      await storeRawEmail(message, env, objectKey, {
+        reason,
+        localPart: parts?.localPart ?? '',
+        domain: parts?.domain ?? '',
+        rawSize: String(message.rawSize),
+      });
+    } catch (error) {
+      await markRawStorageFailure(env, storeId, claim.id, error);
+      throw error;
+    }
   }
   await dbFor(env, storeId).prepare(`UPDATE rt_inbound_emails
     SET r2_key = ?, status = 'quarantined' WHERE id = ?`).bind(objectKey, claim.id).run();
@@ -409,6 +413,9 @@ async function bufferSmallRawMessage(message: ForwardableEmailMessage): Promise<
   return { message: buffered, text: new TextDecoder('latin1').decode(filled) };
 }
 
+/** 配送用の差出人が合っていても、署名を必ず確かめる予約サイト。 */
+const SIGNATURE_REQUIRED_MEDIA = new Set(['ikyu']);
+
 /**
  * 表の差出人（From）で媒体を見分ける。From は送る人が自由に書けるので、
  * その差出人のドメインで DKIM 署名が合格したときだけ使う。
@@ -417,7 +424,7 @@ async function findRestaurantMediaByHeaderFrom(
   env: Env['Bindings'],
   message: ForwardableEmailMessage,
   storeId: string,
-): Promise<{ media: Awaited<ReturnType<typeof findRestaurantMediaBySender>>; message: ForwardableEmailMessage }> {
+): Promise<{ media: Awaited<ReturnType<typeof findRestaurantMediaBySender>>; message: ForwardableEmailMessage; reason?: string }> {
   const address = headerFromAddress(message.headers.get('from'));
   if (!address || address === message.from.trim().toLowerCase()) return { media: null, message };
   const media = await findRestaurantMediaBySender(env, address, storeId);
@@ -425,11 +432,12 @@ async function findRestaurantMediaByHeaderFrom(
   const buffered = await bufferSmallRawMessage(message);
   if (!buffered) return { media: null, message };
   const dkim = await verifyDkimForDomain(buffered.text, address.slice(address.lastIndexOf('@') + 1));
-  return { media: dkim.pass ? media : null, message: buffered.message };
+  return {
+    media: dkim.pass ? media : null,
+    message: buffered.message,
+    ...(!dkim.pass && SIGNATURE_REQUIRED_MEDIA.has(media.code) ? { reason: 'media_signature_failed' } : {}),
+  };
 }
-
-/** 配送用の差出人が合っていても、署名を必ず確かめる予約サイト。 */
-const SIGNATURE_REQUIRED_MEDIA = new Set(['ikyu']);
 
 /** 差出人のドメインの署名を確かめ、読み直せる形のメールを返す。 */
 async function verifySignedBy(message: ForwardableEmailMessage, domain: string): Promise<{ pass: boolean; message: ForwardableEmailMessage; text: string }> {
@@ -440,7 +448,7 @@ async function verifySignedBy(message: ForwardableEmailMessage, domain: string):
 
 /**
  * Gmail の自動転送の確認メール。予約サイトのメールとは別に扱い、確認リンクと申請元だけを残す。
- * リンクが入った原文は保存しない。読めない・署名が合わないものは隔離し、接続済みには数えない。
+ * リンクが入った原文は保存しない。読めない・署名が合わないものは理由だけを残し、接続済みには数えない。
  */
 async function receiveGmailForwardingRequest(
   message: ForwardableEmailMessage,
@@ -453,13 +461,15 @@ async function receiveGmailForwardingRequest(
   const mail = signed?.pass ? await PostalMime.parse(Uint8Array.from(signed.text, (character) => character.charCodeAt(0))) : null;
   const request = mail ? parseGmailForwardingRequest(mail.subject ?? '', mail.text ?? '', message.to) : null;
   if (!media || !request) {
-    return quarantineRestaurantEmail(signed?.message ?? message, env, media ? 'gmail_forwarding_unreadable' : 'media_unknown', parts, storeId);
+    return quarantineRestaurantEmail(signed?.message ?? message, env, media ? 'gmail_forwarding_unreadable' : 'media_unknown', parts, storeId, { keepRaw: false });
   }
   const claim = await claimInboundEmail(env, inboundMessageId(message), storeId, message.rawSize, null);
-  if (claim.inserted) {
-    await recordGmailForwardingRequest({ env, storeId, mediaId: media.id, inboundEmailId: claim.id, request, receivedAt: new Date() });
+  // 前の回が確認の記録の手前で止まった行（storing のまま）は、再送されたときに記録をやり直す。
+  const inboundEmailId = claim.inserted ? claim.id : claim.row.status === 'storing' && claim.row.store_id === storeId ? claim.row.id : null;
+  if (inboundEmailId) {
+    await recordGmailForwardingRequest({ env, storeId, mediaId: media.id, inboundEmailId, request, receivedAt: new Date() });
   }
-  return { storeId, quarantined: false, duplicate: !claim.inserted, objectKey: '' };
+  return { storeId, quarantined: false, duplicate: !inboundEmailId, objectKey: '' };
 }
 
 /** catch-allで届いた飲食店向けメールを店舗へ結び付け、原文をストリーム保存する。 */
@@ -500,8 +510,9 @@ export async function receiveRestaurantIntakeEmail(
   if (media && SIGNATURE_REQUIRED_MEDIA.has(media.code)) {
     const signed = await verifySignedBy(message, message.from.slice(message.from.lastIndexOf('@') + 1).trim().toLowerCase());
     message = signed.message;
-    if (!signed.pass) return quarantineRestaurantEmail(message, env, 'media_unknown', parts, row.store_id);
+    if (!signed.pass) return quarantineRestaurantEmail(message, env, 'media_signature_failed', parts, row.store_id);
   }
+  let unknownReason = 'media_unknown';
   if (!media) {
     // 予約サイトの多くは配送会社（SendGrid・Amazon SES など）経由で送るため、配送用の差出人
     // （エンベロープ）はサイトのアドレスにならない。見つからないときは、署名を確かめたうえで
@@ -509,9 +520,10 @@ export async function receiveRestaurantIntakeEmail(
     const byHeader = await findRestaurantMediaByHeaderFrom(env, message, row.store_id);
     media = byHeader.media;
     message = byHeader.message;
+    unknownReason = byHeader.reason ?? unknownReason;
   }
   if (!media) {
-    return quarantineRestaurantEmail(message, env, 'media_unknown', parts, row.store_id);
+    return quarantineRestaurantEmail(message, env, unknownReason, parts, row.store_id);
   }
   return storeRestaurantReservationEmail(message, env, row.store_id, media);
 }

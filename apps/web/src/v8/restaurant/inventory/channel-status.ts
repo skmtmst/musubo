@@ -14,6 +14,8 @@ export type RestaurantChannel = {
   daysWithoutReceipt: number | null
   /** 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに入る。 */
   verification?: MediaVerification | null
+  /** 取り込む店舗番号（一休だけ）。まだ分からない間は null。 */
+  storeCode?: string | null
   /** 予約メールの取り込みを店舗×媒体ごとに止められるか・いま取り込んでいるか（設定の［止める］と同じ値）。 */
   emailImportSupported?: boolean
   emailImportEnabled?: boolean

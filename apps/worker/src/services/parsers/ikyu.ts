@@ -23,9 +23,10 @@ function seatLabel(body: string): string | undefined {
 }
 
 function kindOf(subject: string): ReservationEmailKind {
-  if (/^\s*【新規[^】]*】予約受付のお知らせ/.test(subject)) return 'confirmed';
+  // 決済の種類だけが付いた件名を確定とみなす。申し込みや承認待ちなど、知らない種類は確定にしない。
+  if (/^\s*【新規(?:_[^】_]*決済)?】予約受付のお知らせ/.test(subject)) return 'confirmed';
   // 変更後の内容で届く。同じ予約番号の予約を上書きする。
-  if (/^\s*【変更[^】]*】予約変更受付のお知らせ/.test(subject)) return 'confirmed';
+  if (/^\s*【変更(?:_[^】_]*決済)?】予約変更受付のお知らせ/.test(subject)) return 'confirmed';
   if (/^\s*【取消[^】]*】予約取消完了のお知らせ/.test(subject)) return 'cancelled';
   // 管理画面からの送信テストと、店舗情報の変更の知らせ。予約ではない。
   if (/^\s*【一休\.comレストラン (?:送信テスト|レストラン情報変更通知)】/.test(subject)) return 'notice';

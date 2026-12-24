@@ -10,6 +10,7 @@
 | `POST /api/restaurant-test/media` | `code: gourmet_*`, `name` | 予約を受けない媒体（`acceptsReservations: false`） |
 | `GET /api/restaurant-test/media-links` | `storeId` | 媒体ごとの`pageUrl, loginUrl, closeOnBooking, version` |
 | `PUT /api/restaurant-test/media-links/:code` | `storeId, pageUrl, loginUrl, closeOnBooking, expectedVersion` | 保存したURLと次の`version` |
+| `PUT /api/restaurant-test/media-links/ikyu/store-code` | `storeId, storeCode`（数字） | 取り込む一休の店舗番号。リンクの`version`は進めない |
 | `POST /api/restaurant-test/reservation-link` | `storeId` | 店舗のLINEアカウントのLIFF IDから作る`url`、貼り付け用`html`、`available: true` |
 | `GET /api/restaurant-test/channel-close-tasks` | `storeId` | 閉鎖・閉鎖済み・再開のタスク。予約通知は`reservationId`を持ち、`slotId/remainingSeats`はnull |
 | `POST /api/restaurant-test/channel-close-tasks/:id/done` | タスクID | `status: done`。再開済みは409 |
