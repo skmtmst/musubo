@@ -65,3 +65,14 @@ export function actionTargetHeading({ verb, noun, entries, describe }: {
   const quoted = `「${names.join('・')}」`
   return describe ? describe(quoted) : `${verb}${quoted}`
 }
+
+/**
+ * 「行うことを足す」の種類ごとの押せる・押せない。その種類が使う候補だけを見る。
+ * 別の種類がまだ読み込み中・失敗でも、この種類の候補が読めていれば足せる。
+ */
+export function actionChoiceAvailability(noun: string, status: CandidateStatus | undefined): { disabled: boolean; disabledReason?: string } {
+  if (status === 'loading') return { disabled: true, disabledReason: `${noun}の候補を読み込み中です` }
+  if (status === 'error') return { disabled: true, disabledReason: `${noun}の候補を読み込めませんでした。もう一度読み込んでから選んでください` }
+  if (status === 'off') return { disabled: true, disabledReason: `${noun}の機能を使っていないため選べません` }
+  return { disabled: false }
+}

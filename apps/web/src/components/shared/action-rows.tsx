@@ -13,7 +13,7 @@ import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { actionIncompleteReason } from '@/components/auto-replies/action-completeness'
 import { newActionKey, type InlineAction } from '@/components/auto-replies/draft-fields'
 import type { ActionOptions, ActionOptionStatuses } from '../auto-replies/action-options'
-import { actionTargetHeading, actionTargetState } from './action-target-heading'
+import { actionChoiceAvailability, actionTargetHeading, actionTargetState } from './action-target-heading'
 import styles from './action-rows.module.css'
 
 /*
@@ -62,18 +62,18 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const choices: ActionChoice<InlineAction>[] = [
-    { id: 'notify_staff', label: '担当者へ知らせる', disabled: options.targetsLoading, disabledReason: '候補を読み込んでいます', make: () => ({ key: newActionKey(), actionType: 'notify_staff', config: {}, onFailure: 'continue' }),
+    { id: 'notify_staff', label: '担当者へ知らせる', ...actionChoiceAvailability('担当者通知', options.statuses?.notificationRules), make: () => ({ key: newActionKey(), actionType: 'notify_staff', config: {}, onFailure: 'continue' }),
       picker: { title: '担当者通知を選ぶ', items: options.notificationRules ?? [], apply: (action, ids) => ({ ...action, config: { notificationRuleId: ids[0], notificationRuleVersion: options.notificationRules?.find(r => r.id === ids[0])?.version ?? 0 } }) } },
     ...ACTION_KINDS.filter(kind => !kind.feature || visibility.enabled(kind.feature)).map(kind => {
-      const target = kind.type === 'tag' ? { items: options.tags.filter(row => row.status !== 'archived'), key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true }
-        : kind.type === 'support_mark' ? { items: options.marks.filter(row => row.status !== 'archived'), key: 'markId', label: '対応マーク', kind: undefined }
-        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: 'common_var' as EntityKind }
-        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: 'friend_field' as EntityKind }
-        : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind }
-        : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート', kind: 'template' as EntityKind }
-        : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ', kind: 'reminder' as EntityKind }
-        : kind.type === 'event_booking' ? { items: options.events ?? [], key: 'eventId', label: 'イベント', kind: 'event' as EntityKind } : null
-      return { id: kind.type, label: kind.label, icon: kind.icon, disabled: Boolean(target && options.targetsLoading), disabledReason: '候補を読み込んでいます',
+      const target = kind.type === 'tag' ? { items: options.tags.filter(row => row.status !== 'archived'), key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true, lookup: 'tags' as const }
+        : kind.type === 'support_mark' ? { items: options.marks.filter(row => row.status !== 'archived'), key: 'markId', label: '対応マーク', kind: undefined, lookup: 'marks' as const }
+        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: 'common_var' as EntityKind, lookup: 'vars' as const }
+        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: 'friend_field' as EntityKind, lookup: 'fields' as const }
+        : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind, lookup: 'scenarios' as const }
+        : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート', kind: 'template' as EntityKind, lookup: 'templates' as const }
+        : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ', kind: 'reminder' as EntityKind, lookup: 'reminders' as const }
+        : kind.type === 'event_booking' ? { items: options.events ?? [], key: 'eventId', label: 'イベント', kind: 'event' as EntityKind, lookup: 'events' as const } : null
+      return { id: kind.type, label: kind.label, icon: kind.icon, ...(target ? actionChoiceAvailability(target.label, options.statuses?.[target.lookup]) : {}),
         make: (): InlineAction => ({ key: newActionKey(), actionType: kind.type, config: kind.make(), onFailure: 'continue' }),
         picker: target ? { title: `${target.label}を選ぶ`, kind: target.kind, accountId: selectedAccountId, items: target.items, multiple: target.multiple,
           apply: (action: InlineAction, ids: string[]) => ({ ...action, config: { ...cfg(action), [target.key]: target.multiple ? ids : ids[0] } }) } : undefined,

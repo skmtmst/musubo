@@ -56,3 +56,24 @@ it('機能を使っていない種類は、名前を出せないことと設定�
   await openRow(action('common_var', { varKey: 'v1', op: 'add', value: '1' }), { vars: 'off' }, '共通情報を変える（共通情報の機能を使っていないため名前を出せません）')
   expect(document.body.textContent).toContain('共通情報の機能を使っていないため、選んだ共通情報の名前を出せません。設定はそのまま残ります。')
 })
+
+async function openAddMenu(statuses: ActionOptionStatuses) {
+  await act(async () => {
+    render(<InlineActionRowsV8 actions={[]} onChange={() => {}} tags={[{ id: 't1', name: 'VIP顧客' }]} fields={[]} marks={[]} scenarios={[]} vars={[]} templates={[]} reminders={[]} events={[]} statuses={statuses} />)
+  })
+  const add = screen.getByRole('button', { name: '行うことを足す' }) as HTMLButtonElement
+  expect(add.disabled).toBe(false)
+  await act(async () => { fireEvent.click(add) })
+  return (label: string) => screen.getAllByRole('menuitem').find((row) => row.textContent?.includes(label)) as HTMLButtonElement
+}
+const off = (row: HTMLButtonElement) => row.getAttribute('aria-disabled') === 'true' || row.disabled
+
+it('足す種類は、その種類の候補だけを見て止める。読み込み中・読めない・機能を使っていない理由を出す', async () => {
+  const item = await openAddMenu({ tags: 'ready', events: 'loading', templates: 'error', vars: 'off', notificationRules: 'loading' })
+  expect(off(item('タグ'))).toBe(false)
+  expect(off(item('テキスト'))).toBe(false)
+  expect(item('イベント').getAttribute('aria-description')).toBe('イベントの候補を読み込み中です')
+  expect(item('テンプレート').getAttribute('aria-description')).toBe('テンプレートの候補を読み込めませんでした。もう一度読み込んでから選んでください')
+  expect(item('共通情報').getAttribute('aria-description')).toBe('共通情報の機能を使っていないため選べません')
+  expect(item('担当者へ知らせる').getAttribute('aria-description')).toBe('担当者通知の候補を読み込み中です')
+})

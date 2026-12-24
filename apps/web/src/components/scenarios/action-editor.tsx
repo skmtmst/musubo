@@ -39,7 +39,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import InlineSettings from '@/components/shared/inline-settings'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 import { ToggleField } from '@/components/shared/toggle'
-import { actionTargetHeading, actionTargetState, type CandidateStatus } from '@/components/shared/action-target-heading'
+import { actionChoiceAvailability, actionTargetHeading, actionTargetState, type CandidateStatus } from '@/components/shared/action-target-heading'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
@@ -762,14 +762,15 @@ export default function ActionEditor({
   const actionChoices: ActionChoice<{ kind: (typeof ACTION_KINDS)[number]; config: unknown }>[] = ACTION_KINDS
     .filter(kind => kind.type !== 'common_var' && (!kind.feature || actionFeatureVisibility.enabled(kind.feature)))
     .map(kind => {
-      const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true }
-        : kind.type === 'support_mark' ? { items: marks, key: 'markId', title: '対応マーク', kind: undefined }
-        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind }
-        : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind }
-        : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind }
-        : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ', kind: 'reminder' as EntityKind }
-        : kind.type === 'event_booking' ? { items: events, key: 'eventId', title: 'イベント', kind: 'event' as EntityKind } : null
+      const target = kind.type === 'tag' ? { items: tags.filter(row => row.status !== 'archived'), key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true, lookup: 'tags' as const }
+        : kind.type === 'support_mark' ? { items: marks.filter(row => row.status !== 'archived'), key: 'markId', title: '対応マーク', kind: undefined, lookup: 'marks' as const }
+        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind, lookup: 'fields' as const }
+        : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind, lookup: 'scenarios' as const }
+        : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind, lookup: 'templates' as const }
+        : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ', kind: 'reminder' as EntityKind, lookup: 'reminders' as const }
+        : kind.type === 'event_booking' ? { items: events, key: 'eventId', title: 'イベント', kind: 'event' as EntityKind, lookup: 'events' as const } : null
       return { id: kind.type, label: kind.label, icon: kind.icon, make: () => ({ kind, config: kind.make() }),
+        ...(target ? actionChoiceAvailability(target.title, statuses[target.lookup]) : {}),
         picker: target ? { title: `${target.title}を選ぶ`, kind: target.kind, accountId: selectedAccountId, items: target.items, multiple: target.multiple,
           apply: (item, ids) => ({ ...item, config: { ...(item.config as object), [target.key]: target.multiple ? ids : ids[0] } }) } : undefined }
     })
@@ -877,7 +878,7 @@ export default function ActionEditor({
                     選ぶと、下の「実行する動作」の最後に足します。中身はあとから決められます。
                   </p>
                   {/* 設計は4×2。実装が持つ種別は5つなので、押せない札は並べない。 */}
-                  <ActionAddButton choices={actionChoices} disabled={pendingCount > 0 || targetsLoading} onAdd={item => add(item.kind, item.config)} />
+                  <ActionAddButton choices={actionChoices} disabled={pendingCount > 0} onAdd={item => add(item.kind, item.config)} />
                   <p className="sr-only">
                     {draftSaving
                       ? 'V6下書きへ保存しています…'

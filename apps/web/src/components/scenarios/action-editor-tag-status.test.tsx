@@ -162,3 +162,49 @@ it('保管中の対応マークを選んだ処理は、保管中と添えて名�
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   expect(screen.getAllByRole('button', { name: '対応マークを「要折り返し（保管中）」に変更' }).length).toBeGreaterThan(0)
 })
+
+
+it('イベントの取得待ちでも読み込めたタグで処理を足せる', async () => {
+  net.tags = async () => ({ success: true as const, data: [{ id: 't-saved', name: 'VIP顧客' }] })
+  net.events = () => new Promise(() => {})
+  await renderEditor()
+  expect(screen.getByRole('button', { name: 'タグを追加「VIP顧客」' })).toBeTruthy()
+  expect((screen.getByRole('button', { name: '行うことを足す' }) as HTMLButtonElement).disabled).toBe(false)
+})
+
+async function openAddMenu() {
+  const add = screen.getByRole('button', { name: '行うことを足す' }) as HTMLButtonElement
+  expect(add.disabled).toBe(false)
+  await act(async () => { fireEvent.click(add) })
+  const item = (label: string) => screen.getAllByRole('menuitem').find((row) => row.textContent?.includes(label)) as HTMLButtonElement
+  return item
+}
+
+it('タグの候補が読み込み中なら、タグの処理だけ理由つきで足せず、ほかの処理は足せる', async () => {
+  net.tags = () => new Promise(() => {})
+  await renderEditor()
+  const item = await openAddMenu()
+  expect(item('タグ操作').getAttribute('aria-disabled') === 'true' || item('タグ操作').disabled).toBe(true)
+  expect(item('タグ操作').getAttribute('aria-description')).toBe('タグの候補を読み込み中です')
+  expect(item('イベント予約操作').getAttribute('aria-disabled') === 'true' || item('イベント予約操作').disabled).toBe(false)
+  expect(item('テキスト送信').getAttribute('aria-disabled') === 'true' || item('テキスト送信').disabled).toBe(false)
+})
+
+it('イベントの候補を読めなかった時は、イベントの処理だけ読み直しを促す理由つきで足せない', async () => {
+  net.events = async () => ({ success: false as const, error: 'offline' })
+  await renderEditor()
+  const item = await openAddMenu()
+  expect(item('イベント予約操作').getAttribute('aria-description')).toBe('イベントの候補を読み込めませんでした。もう一度読み込んでから選んでください')
+  expect(item('タグ操作').getAttribute('aria-disabled') === 'true' || item('タグ操作').disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'もう一度試す' })).toBeTruthy()
+})
+
+it('対応マークを足す時の候補に、保管中のマークは出さない', async () => {
+  net.marks = async () => ({ success: true as const, data: [{ id: 'm-live', name: '要連絡' }, { id: 'm-old', name: '要折り返し', archivedAt: '2026-11-01T00:00:00Z' }] })
+  await renderEditor()
+  const item = await openAddMenu()
+  await act(async () => { fireEvent.click(item('対応マーク操作')) })
+  const dialog = screen.getByRole('dialog', { name: /対応マークを選ぶ/ })
+  expect(dialog.textContent).toContain('要連絡')
+  expect(dialog.textContent).not.toContain('要折り返し')
+})
