@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { RestaurantCustomerBooking } from '@line-crm/shared';
 import { seatErrorMessage } from '../../lib/seat-reserve.js';
 import { getLineUserId } from '../../lib/liff-auth.js';
-import { SEAT_UNCONFIRMED_TEXT, forgetUnconfirmedHold, prepareUnconfirmedKey, readHold, rememberUnconfirmedHold, rememberUnconfirmedHoldNow, storedUnconfirmedHold, type HoldCheck } from '../../lib/seat-unconfirmed.js';
+import { SEAT_UNCONFIRMED_TEXT, forgetUnconfirmedHold, readHold, rememberUnconfirmedHold, rememberUnconfirmedHoldNow, storedUnconfirmedHold, type HoldCheck } from '../../lib/seat-unconfirmed.js';
 
 /** 席の予約の画面から受け取る物（状態の書き換えと、席を返す口）。 */
 type SeatUnconfirmedDeps = {
@@ -158,7 +158,6 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     const entry = { storeId, done: Promise.resolve(), finished: false, showedDone: false };
     reading.current = entry;
     entry.done = (async () => {
-      await prepareUnconfirmedKey(storeId);
       const id = await storedUnconfirmedHold(storeId);
       if (!id || reading.current !== entry) return;
       writeControl({ storeId, holdId: id });

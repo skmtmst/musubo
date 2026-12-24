@@ -75,11 +75,6 @@ async function ownerKey(storeId: string): Promise<string | null> {
   }
 }
 
-/** 鍵を先に作っておく（開いた時に呼ぶ）。 */
-export async function prepareUnconfirmedKey(storeId: string): Promise<void> {
-  await ownerKey(storeId);
-}
-
 /**
  * 確定を送る直前に、その場で控えを書く。鍵がまだ無い時だけ false（呼ぶ側は rememberUnconfirmedHold を待つ）。
  * 本人が分からない・端末に書けない時は、待っても書けないので true。

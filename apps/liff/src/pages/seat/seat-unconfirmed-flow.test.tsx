@@ -681,6 +681,24 @@ describe('もう一度確かめるの途中に戻る', () => {
     expect(screen.queryByText('ご予約の内容')).toBeNull();
     expect(await storedUnconfirmedHold('st')).toBeNull();
   });
+
+  it.each(Object.keys(leave))('%s：門の照合が読めず閉じたままの時に、先の照合の返事（まだ仮押さえ）で門を開けない', async (way) => {
+    await toUnconfirmed();
+    let first!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    vi.mocked(seat.mine).mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度確かめる' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(2));
+    mineOnce('unknown');
+    await leave[way]!();
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(3));
+    await expectBlockedOnConfirm();
+    // 控えは同じ予約のままでも、番号が進んでいるので先の照合の返事は効かない。
+    await act(async () => { first({ success: true, data: [rowFor('held')] }); });
+    expect(alertText()).toContain(TEXT.blocked);
+    expect(screen.queryByText(TEXT.notSent, { exact: false })).toBeNull();
+    expect(screen.getByRole('button', { name: 'もう一度確かめる' })).toBeTruthy();
+    expect(await storedUnconfirmedHold('st')).toBe('h-1');
+  });
 });
 
 describe('端末の時計では決めない', () => {

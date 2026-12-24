@@ -71,6 +71,19 @@ describe('別の店の画面へ替わった時', () => {
     expect(await storedUnconfirmedHold('a')).toBe('h-a');
   });
 
+  it('控えを読んでいる途中に押した門は、待つ間に店が替わったらその押下では開かない', async () => {
+    await rememberUnconfirmedHold('a', 'h-a');
+    const { result, rerender } = renderHook((props: ReturnType<typeof deps>) => useSeatUnconfirmed(props), { initialProps: deps('a') });
+    let gate!: Promise<boolean> | true;
+    act(() => { gate = result.current.holdGate('done'); });
+    expect(gate).not.toBe(true);
+    rerender(deps('b'));
+    await expect(Promise.resolve(gate)).resolves.toBe(false);
+    expect(restaurantBookingApi.mine).not.toHaveBeenCalled();
+    // この店の門は、改めて押せば開く。
+    await expect(Promise.resolve(result.current.holdGate('done'))).resolves.toBe(true);
+  });
+
   it('門の照合の途中に替わったら、前の店の受付済みの返事で受け付けましたを出さず、この店の門は開く', async () => {
     await rememberUnconfirmedHold('a', 'h-a');
     vi.mocked(restaurantBookingApi.mine).mockRejectedValueOnce(new Error('offline'));
