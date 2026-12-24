@@ -6,7 +6,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, unnotifiedLine, type StatementResendOutcome } from './statement-resend-outcome'
-import { hasTransfer, lacksBank, transferCounts } from './transfer'
+import { hasNoPayoutFile, hasTransfer, lacksBank, NO_PAYOUT_FILE, transferCounts } from './transfer'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
 import { acceptLedger, createStatementClock, newStatementMemory, noticeFromLedger, noticeFromResponse, noticeToLedger, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
@@ -374,6 +374,8 @@ export default function PaymentTab() {
   const needsNoticeReload = unnotifiedStatements.some((item) => item.uncertain || item.preparing)
   /* 締めた全員が0円なら、銀行へ渡す物が無い。 */
   const nothingToTransfer = Boolean(closed) && settlementMembers.length > 0 && !settlementMembers.some(hasTransfer)
+  /* 作った振込データに、振り込む人が1人もいない。書き出し済みでも、受け取るファイルは無い。 */
+  const noPayoutFile = hasNoPayoutFile(preparedBatch)
   const allStatementsIssued = Boolean(closed)
     && settlementMembers.length > 0
     && effectiveIssuedCount >= settlementMembers.length
@@ -936,6 +938,7 @@ export default function PaymentTab() {
   const preparePayout = async () => {
     if (!closed || !accountId || operationBusy) return
     if (preparedBatch) {
+      if (noPayoutFile) return
       if (preparedBatch.state !== 'created') return
       setBatch(preparedBatch)
       return
@@ -965,7 +968,7 @@ export default function PaymentTab() {
 
   const download = (downloadUrl: string | null) => {
     if (downloadUrl === null) {
-      notifyToast('振込する人はいません。銀行用のファイルはありません。')
+      notifyToast(NO_PAYOUT_FILE)
       return
     }
     const anchor = document.createElement('a')
@@ -1155,8 +1158,8 @@ export default function PaymentTab() {
             <Notice tone="success">
               {resumed
                 ? allStatementsIssued
-                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。' : '銀行用CSVの準備を続けられます。'}`
-                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVの準備を続けられます。'}`
+                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${noPayoutFile ? NO_PAYOUT_FILE : resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。' : '銀行用CSVの準備を続けられます。'}`
+                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${noPayoutFile ? NO_PAYOUT_FILE : resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVの準備を続けられます。'}`
                 : allStatementsIssued
                   ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。全員分の支払明細を発行済みです。`
                   : effectiveIssuedCount > 0
@@ -1319,10 +1322,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || nothingToTransfer || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
-        title={!closed ? '期間を締めると書き出せます' : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || nothingToTransfer || noPayoutFile || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
+        title={!closed ? '期間を締めると書き出せます' : noPayoutFile ? NO_PAYOUT_FILE : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> {noPayoutFile ? '銀行用 CSV…' : preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
