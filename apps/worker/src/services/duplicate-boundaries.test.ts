@@ -281,12 +281,20 @@ describe('条件の「配信のリンクを押した」：複数の店へまと�
     expect((await copyReminder(id)).status).toBe(201);
   });
 
-  it('検査の後に配信の店が変わったら、何も書かずに断る', async () => {
-    run('UPDATE scenarios SET audience_condition_json = ? WHERE id = ?', JSON.stringify(clicked('bc-tenant')), 'store');
+  const expectStale = async (copy: () => ReturnType<typeof api>) => {
     const before = snapshot();
     beforeWrite = () => run(`UPDATE broadcasts SET account_ids = '["acc-other"]' WHERE id = 'bc-tenant'`);
-    expect((await copyScenario('store')).status).toBe(409);
+    expect((await copy()).status).toBe(409);
     expect(snapshot()).toBe(before);
+  };
+  it.each(places)('シナリオの%s：検査の後に配信の店が変わったら、何も書かずに断る', async (_label, set, copy) => {
+    set('store', clicked('bc-tenant'));
+    await expectStale(() => copy('store'));
+  });
+  it('リマインダ：検査の後に配信の店が変わったら、何も書かずに断る', async () => {
+    const id = await createReminder();
+    patchReminder(id, '$.targetCondition', clicked('bc-tenant'));
+    await expectStale(() => copyReminder(id));
   });
 });
 
