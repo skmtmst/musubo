@@ -39,7 +39,7 @@ const nameOf = (item: AffiliateUnsyncedReward) => item.affiliateName ?? '紹介�
 export function UnsyncedRewards({ accountId, readonly = false, refreshKey, fallback, onChanged }: {
   accountId: string
   readonly?: boolean
-  /** 後ろの見込みを読み直した時に変わる値。変わったら一覧も読み直す。 */
+  /** 後ろの見込みを読むたびに変わる値。変わるたびに一覧も読む。 */
   refreshKey?: unknown
   fallback: readonly string[]
   onChanged: () => void

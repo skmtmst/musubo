@@ -175,7 +175,7 @@ export function SettlementCloseDialog({
   onPreview: (preview: AffiliateAccountSettlementPreview) => void
   /** 送った締めの結果が、分かった・分からないのどちらかに変わった時。後ろの一覧の状態も描き直す。 */
   onSent: () => void
-  /** 止めている成果の処理をやり直した時。後ろの見込みを読み直す。 */
+  /** 止めている成果の残りの処理が済んだ時に呼ぶ。後ろの見込みを読み直させる。 */
   onUnsyncedChanged: () => void
 }) {
   const saveErrors = useSaveFormErrors()
