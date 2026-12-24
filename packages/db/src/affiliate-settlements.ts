@@ -475,68 +475,83 @@ export interface AffiliateRewardReversal {
  * 代わりに同額のdebitを起こし、元のcreditを reversed にする。支払い画面の
  * 確定済みはcredit - debitで相殺され、締めの記録はそのまま残る。
  *
- * 書込みは fence 付き: 成果が本当に rejected のときだけ起票する。debitは
- * 成果ごとに1件(UNIQUE)なので、二重押し・再送では既存の反対仕訳へ回収する。
+ * 書込みは fence 付き: 成果が本当に rejected のときだけ起票し、確定を戻す。
+ * 却下→再承認→却下では、1回目の反対仕訳が行として残っている。debitは成果
+ * ごとに1件なので足さず、その行を生かして確定だけを取り消し済みに戻す。
+ *
+ * 書けたことは読み直して確かめ、戻っていなければ例外にする。却下した後に
+ * ほかの人が再び承認していた時は、確定を有効なまま残して 'reapproved' を返す。
  */
 export async function reverseSettledRewardOnRejection(
   db: D1Database,
   eventId: string,
   now = new Date().toISOString(),
-): Promise<AffiliateRewardReversal | null> {
-  const credit = await db.prepare(
-    `SELECT re.id AS id
+): Promise<AffiliateRewardReversal | 'reapproved' | null> {
+  const readState = () => db.prepare(
+    `SELECT re.id, re.status, COALESCE(ce.approval_status, 'pending') AS approval,
+            d.id AS reversal_id, d.amount_minor AS reversal_amount
        FROM affiliate_reward_entries re
        JOIN conversion_events ce ON ce.id = re.conversion_event_id
-      WHERE re.conversion_event_id = ?
-        AND re.entry_type = 'credit'
-        AND re.status <> 'reversed'
-        AND COALESCE(ce.approval_status, 'pending') = 'rejected'`,
-  ).bind(eventId).first<{ id: string }>();
+       LEFT JOIN affiliate_reward_entries d
+         ON d.conversion_event_id = re.conversion_event_id AND d.entry_type = 'debit'
+      WHERE re.conversion_event_id = ? AND re.entry_type = 'credit'`,
+  ).bind(eventId).first<{
+    id: string; status: string; approval: string; reversal_id: string | null; reversal_amount: number | null;
+  }>();
+  const credit = await readState();
   if (!credit) return null;
+  if (credit.approval !== 'rejected') return 'reapproved';
+  if (credit.status === 'reversed') return null;
 
-  try {
-    await db.batch([
-      db.prepare(
-        `INSERT INTO affiliate_reward_entries
-           (id, organization_id, line_account_id, affiliate_id, conversion_event_id,
-            offer_id, reward_calculation_id, entry_type, amount_minor, currency, status,
-            approved_at, payable_at, idempotency_key, created_at)
-         SELECT ?, re.organization_id, re.line_account_id, re.affiliate_id, re.conversion_event_id,
-                re.offer_id, re.reward_calculation_id, 'debit', re.amount_minor, re.currency,
-                'reversed', re.approved_at, NULL, ?, ?
-           FROM affiliate_reward_entries re
-           JOIN conversion_events ce ON ce.id = re.conversion_event_id
-          WHERE re.id = ?
-            AND re.entry_type = 'credit'
-            AND re.status <> 'reversed'
-            AND COALESCE(ce.approval_status, 'pending') = 'rejected'`,
-      ).bind(crypto.randomUUID(), `reversal:${credit.id}`, now, credit.id),
-      db.prepare(
-        `UPDATE affiliate_reward_entries
-            SET status = 'reversed'
-          WHERE id = ?
-            AND status <> 'reversed'
-            AND EXISTS (
-              SELECT 1 FROM affiliate_reward_entries d
-               WHERE d.conversion_event_id = affiliate_reward_entries.conversion_event_id
-                 AND d.entry_type = 'debit'
-            )`,
-      ).bind(credit.id),
-    ]);
-  } catch (error) {
-    // 並行する取消が先に反対仕訳を書いた場合は、その結果へ回収する(冪等)。
-    if (!/UNIQUE|constraint|busy|locked/i.test(error instanceof Error ? error.message : String(error))) throw error;
+  await db.batch([
+    db.prepare(
+      `INSERT INTO affiliate_reward_entries
+         (id, organization_id, line_account_id, affiliate_id, conversion_event_id,
+          offer_id, reward_calculation_id, entry_type, amount_minor, currency, status,
+          approved_at, payable_at, idempotency_key, created_at)
+       SELECT ?, re.organization_id, re.line_account_id, re.affiliate_id, re.conversion_event_id,
+              re.offer_id, re.reward_calculation_id, 'debit', re.amount_minor, re.currency,
+              'reversed', re.approved_at, NULL, ?, ?
+         FROM affiliate_reward_entries re
+         JOIN conversion_events ce ON ce.id = re.conversion_event_id
+        WHERE re.id = ?
+          AND re.entry_type = 'credit'
+          AND re.status <> 'reversed'
+          AND COALESCE(ce.approval_status, 'pending') = 'rejected'
+          AND NOT EXISTS (
+            SELECT 1 FROM affiliate_reward_entries d
+             WHERE d.conversion_event_id = re.conversion_event_id
+               AND d.entry_type = 'debit'
+          )`,
+    ).bind(crypto.randomUUID(), `reversal:${credit.id}`, now, credit.id),
+    // 反対仕訳は前の却下の行のこともある。今も却下のままかを、ここでも確かめる。
+    db.prepare(
+      `UPDATE affiliate_reward_entries
+          SET status = 'reversed'
+        WHERE id = ?
+          AND status <> 'reversed'
+          AND EXISTS (
+            SELECT 1 FROM affiliate_reward_entries d
+             WHERE d.conversion_event_id = affiliate_reward_entries.conversion_event_id
+               AND d.entry_type = 'debit'
+          )
+          AND EXISTS (
+            SELECT 1 FROM conversion_events ce
+             WHERE ce.id = affiliate_reward_entries.conversion_event_id
+               AND COALESCE(ce.approval_status, 'pending') = 'rejected'
+          )`,
+    ).bind(credit.id),
+  ]);
+
+  const after = await readState();
+  if (after && after.approval !== 'rejected') return 'reapproved';
+  if (after?.status !== 'reversed' || !after.reversal_id) {
+    throw new Error('affiliate reward reversal was not recorded');
   }
-
-  const reversal = await db.prepare(
-    `SELECT id, amount_minor FROM affiliate_reward_entries
-      WHERE conversion_event_id = ? AND entry_type = 'debit'`,
-  ).bind(eventId).first<{ id: string; amount_minor: number }>();
-  if (!reversal) return null;
   return {
-    creditEntryId: credit.id,
-    reversalEntryId: reversal.id,
-    amountMinor: Number(reversal.amount_minor),
+    creditEntryId: after.id,
+    reversalEntryId: after.reversal_id,
+    amountMinor: Number(after.reversal_amount),
   };
 }
 

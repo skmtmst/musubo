@@ -668,7 +668,9 @@ export async function decideConversionApproval(
       if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now, flipBasis);
       // 締め後の却下→再承認では取り消し済みの確定を戻す。
       if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-      if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
+      if (status === 'rejected' && await reverseSettledRewardOnRejection(db, eventId, now) === 'reapproved') {
+        return { outcome: 'conflict', currentStatus: 'approved' };
+      }
       return { outcome: 'updated', currentStatus: status };
     }
   }
@@ -690,7 +692,9 @@ export async function decideConversionApproval(
     if (status === 'approved') await freezeConversionApproval(db, eventId);
     if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now);
     if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-    if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
+    if (status === 'rejected' && await reverseSettledRewardOnRejection(db, eventId, now) === 'reapproved') {
+      return { outcome: 'conflict', currentStatus: 'approved' };
+    }
     return { outcome: 'already_set', currentStatus: current };
   }
   return { outcome: 'conflict', currentStatus: current };
