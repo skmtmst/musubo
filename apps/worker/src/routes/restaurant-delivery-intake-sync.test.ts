@@ -669,7 +669,7 @@ describe('レビュー（Gemini）の再現', () => {
     expect(state('demaecan')?.checked_through_version).toBeNull();
   });
 
-  it('独立：配備中に旧版の停止の成功が新しい再開より遅れて届いても再開にそろう', async () => {
+  it('独立：配備中に旧版の停止の成功が新しい再開より遅れて届いたら、自動では補正せず要確認にする', async () => {
     // 前の版の行は秒の時刻（Worker の時計）しか持たないので、DB の時計を Worker の時計にそろえる（本番ではどちらも今の時刻）。
     testDb.raw.close();
     setUp({ now: () => new Date() });
@@ -686,7 +686,9 @@ describe('レビュー（Gemini）の再現', () => {
     remote.demaecan = 'stopped';
     at(NOW_SEC + 60);
     await sweep();
-    expect(remote.demaecan).toBe('open');
+    expect(remote.demaecan).toBe('stopped');
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
   });
 
   it('独立：拒否の履歴で押し出された反対方向の成功を見落とさない', async () => {
@@ -1052,9 +1054,9 @@ describe('レビュー（Gemini）の再現', () => {
     expect(sent).toHaveLength(2);
   });
 
-  // 前の版の行で結果が分からない物（成功以外。HTTP 408 も断られたと同じ符号で残る）は、自動では送らず要確認にする。
+  // 前の版の行（版なし）は、成功・失敗（HTTP 408 も断られたと同じ符号で残る）を問わず、望む状態と違えば自動では送らず要確認にする。
   it.each([
-    { status: 'succeeded', errorCode: null, legacyOffset: 0, corrects: true },
+    { status: 'succeeded', errorCode: null, legacyOffset: 0, corrects: false },
     { status: 'failed', errorCode: 'delivery_rejected', legacyOffset: 3, corrects: false },
   ])('独立R3：旧送信の版なし台帳を実際の書式で処理する ($status)', async ({ status, errorCode, legacyOffset, corrects }) => {
     testDb.raw.close();
@@ -1088,7 +1090,7 @@ describe('レビュー（Gemini）の再現', () => {
     }
   });
 
-  it('前の版の行は返事の時刻を残さないので、作ってから60秒の間は補正を送らずに待ち、過ぎたら1回だけ送る', async () => {
+  it('前の版の行は、届いた結果でも60秒を過ぎても自動では補正を送らず、要確認にする', async () => {
     testDb.raw.close();
     setUp({ now: () => new Date() });
     seedState({ status: 'open', version: 1 });
@@ -1108,8 +1110,9 @@ describe('レビュー（Gemini）の再現', () => {
     await sweep();
     at(NOW_SEC + 130);
     await sweep();
-    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }, { service: 'demaecan', action: 'resume' }]);
-    expect(remote.demaecan).toBe('open');
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
+    expect(remote.demaecan).toBe('stopped');
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
   });
 
   it.each(['pending', 'succeeded'])('独立R3：切り替え中の版なし停止を毎分の処理で拾う (%s)', async (legacyStatus) => {
@@ -1127,14 +1130,152 @@ describe('レビュー（Gemini）の再現', () => {
     // 旧版の停止は違う期限で送り、版の競合で店の状態は更新できなかった。pending なら返事の記録前に停止した。
     expect((await intakeViews(env, 'store-shibuya', ['demaecan'], NOW_SEC + 62)).get('demaecan')?.settled).toBe(false);
     at(NOW_SEC + 62);
-    // 落ちた版なしの停止は結果が分からないので、自動では再開せず要確認にする。届いた版なしの停止は補正する。
-    expect(await sweep()).toMatchObject({ checked: 1, attempted: isPending ? 0 : 1 });
-    expect(sent).toEqual(isPending ? [] : [{ service: 'demaecan', action: 'stop', stopUntil: EXPIRES }]);
+    // 版なしの停止は、落ちた物も届いた物も、自動では補正・再開せず要確認にする。
+    expect(await sweep()).toMatchObject({ checked: 1, attempted: 0 });
+    expect(sent).toEqual([]);
+    expect(state('demaecan')?.needs_check_since).not.toBeNull();
     if (isPending) {
-      expect(state('demaecan')?.needs_check_since).not.toBeNull();
       expect(testDb.raw.prepare("SELECT status, reach FROM rt_delivery_dispatches WHERE id = 'legacy-stop'").get())
         .toMatchObject({ status: 'failed', reach: 'unknown' });
     }
+  });
+
+  describe('Codex独立R4', () => {
+    const viewOf = async (storeId: string) => (await intakeViews(env, storeId, ['demaecan'], Math.floor(Date.now() / 1000))).get('demaecan')!;
+
+    it.each(['確認の読み取り', '相手への印の保存'])('自動再開が届いた後に%sが一度だけ失敗しても両店に要確認が残る', async failure => {
+      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
+      addStoreWithTenant('store-b', 'account-b', true);
+      at(EXPIRES);
+      const prepare = testDb.db.prepare.bind(testDb.db);
+      let failed = false;
+      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+        // 共有の照合は印の保存と同じ batch に入れたので、その batch の最初の文を一度だけ失敗させる。
+        if (failure === '確認の読み取り' && !failed && sql.includes('SELECT DISTINCT o.store_id, o.account_id')) {
+          failed = true;
+          throw new Error('一時的な読み取り失敗');
+        }
+        return prepare(sql);
+      });
+      if (failure === '相手への印の保存') {
+        testDb.raw.exec(`CREATE TRIGGER overlap_failure BEFORE INSERT ON rt_delivery_dispatches
+          WHEN NEW.error_code='delivery_shared_overlap' BEGIN SELECT RAISE(ABORT, '一時的な書き込み失敗'); END`);
+      }
+      replies = [async () => {
+        const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
+          { action: 'intake_stop', stopUntil: EXPIRES + 3600 }, EXPIRES, { requestedBy: 'owner-1' });
+        expect(manual).toMatchObject({ kind: 'applied' });
+        return ok();
+      }];
+      try {
+        expect(await sweep()).toMatchObject({ failed: 1 });
+      } finally {
+        spy.mockRestore();
+        testDb.raw.exec('DROP TRIGGER IF EXISTS overlap_failure');
+      }
+      expect(remote.demaecan).toBe('open');
+      expect(sent.map(row => row.action)).toEqual(['resume', 'stop']);
+      at(EXPIRES + 120);
+      await sweep();
+      await sweep();
+      expect(sent).toHaveLength(2);
+      const views = await Promise.all(['store-shibuya', 'store-b'].map(viewOf));
+      expect(views.map(v => [v.sync, v.checkReason])).toEqual([
+        ['needs_check', 'shared_overwrite'], ['needs_check', 'shared_overwrite'],
+      ]);
+    });
+
+    it('自動の補正停止と別店の手動再開が重なっても理由は両店とも shared_overwrite', async () => {
+      seedState({ status: 'stopped', until: EXPIRES, version: 2 });
+      insertOp({ id: 'late-resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1,
+        startedMs: NOW_SEC * 1000, completedMs: NOW_SEC * 1000 + 1 });
+      addStoreWithTenant('store-b', 'account-b', true);
+      replies = [async () => {
+        const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
+          { action: 'intake_resume' }, NOW_SEC, { requestedBy: 'owner-1' });
+        expect(manual).toMatchObject({ kind: 'applied' });
+        return ok();
+      }];
+      expect(await sweep()).toMatchObject({ attempted: 1, failed: 0 });
+      expect(remote.demaecan).toBe('stopped');
+      expect(sent.map(row => row.action)).toEqual(['stop', 'resume']);
+      const views = await Promise.all(['store-shibuya', 'store-b'].map(viewOf));
+      expect(views.map(v => [v.sync, v.checkReason])).toEqual([
+        ['needs_check', 'shared_overwrite'], ['needs_check', 'shared_overwrite'],
+      ]);
+    });
+
+    it('旧版の408相当は61秒後も確認されていなければ自動で補正しない', async () => {
+      seedState({ status: 'stopped', until: EXPIRES, version: 2 });
+      insertOp({ id: 'current-stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 2,
+        until: EXPIRES, startedMs: NOW_SEC * 1000, completedMs: NOW_SEC * 1000 + 1 });
+      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+        (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at, completed_at, error_code)
+        VALUES ('old-408','account-2','store-shibuya','demaecan','intake_resume','service','demaecan','failed',1,?,?,?,?,'delivery_rejected')`)
+        .run(...Array(4).fill(NOW_SEC + 1));
+      at(NOW_SEC + 62);
+      expect(await sweep()).toMatchObject({ attempted: 0 });
+      expect(sent).toEqual([]);
+      expect(await viewOf('store-shibuya')).toMatchObject({ busy: false, autoHold: true, sync: 'needs_check', checkReason: 'unconfirmed' });
+    });
+
+    it('確認済みの後から来た版なしの失敗は未確認のまま止める', async () => {
+      seedNeedsCheck();
+      expect((await ackSeen('demaecan')).status).toBe(200);
+      expect(state('demaecan')?.checked_through_version).toBe(3);
+      at(NOW_SEC + 1);
+      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+        (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at, completed_at, error_code)
+        VALUES ('old-after-check','account-2','store-shibuya','demaecan','intake_resume','service','demaecan','failed',1,?,?,?,?,'delivery_rejected')`)
+        .run(...Array(4).fill(NOW_SEC + 1));
+      remote.demaecan = 'open';
+      at(NOW_SEC + 62);
+      await sweep();
+      const view = await viewOf('store-shibuya');
+      expect({ sent, autoHold: view.autoHold, sync: view.sync, reason: view.checkReason }).toEqual({
+        sent: [], autoHold: true, sync: 'needs_check', reason: 'unconfirmed',
+      });
+    });
+  });
+
+  describe('確かめ待ち（自動の送信の共有の照合）', () => {
+    it('照合の batch が落ちたら確かめ待ちのまま残り、そろったと出さず確認も通さず、次の見回りが照合だけをやり直す', async () => {
+      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
+      at(EXPIRES);
+      const prepare = testDb.db.prepare.bind(testDb.db);
+      let failed = false;
+      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+        if (!failed && sql.includes('SELECT DISTINCT o.store_id, o.account_id')) {
+          failed = true;
+          throw new Error('一時的な書き込み失敗');
+        }
+        return prepare(sql);
+      });
+      try {
+        expect(await sweep()).toMatchObject({ failed: 1 });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
+      const pendingCode = () => testDb.raw.prepare(`SELECT COUNT(*) AS n FROM rt_delivery_dispatches
+        WHERE error_code = 'delivery_overlap_pending'`).get() as { n: number };
+      expect(pendingCode().n).toBe(1);
+      // 読むだけの表示（一覧の読み込みは照合のやり直しを始めるので、ここでは使わない）。
+      const viewAt = async (time: number) => (await intakeViews(env, 'store-shibuya', ['demaecan'], time)).get('demaecan')!;
+      const during = await viewAt(EXPIRES);
+      expect(during).toMatchObject({ sync: 'sending', settled: false, checking: true });
+      const pressed = await ackSeen('demaecan', { ...during, sync: during.sync } as unknown as ListedService & { checkMark?: number });
+      expect(pressed.status).toBe(409);
+      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_SENDING' });
+      expect(state('demaecan')?.checked_through_version ?? null).toBeNull();
+      expect(await viewAt(EXPIRES + 61)).toMatchObject({ sync: 'needs_check', checkReason: 'unconfirmed' });
+      at(EXPIRES + 61);
+      await sweep();
+      expect(sent).toHaveLength(1);
+      expect(pendingCode().n).toBe(0);
+      expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+      expect(state('demaecan')).toMatchObject({ intake_status: 'open', needs_check_since: null });
+    });
   });
 
   describe('店を区別できない接続（環境×サービスで1つ）', () => {

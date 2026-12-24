@@ -63,18 +63,23 @@ interface OpRow {
   action: 'intake_stop' | 'intake_resume';
   status: string;
   reach: Reach | null;
-  target_version: number;
+  /** 版。版なしの行（前の版の Worker が書いた行）は null のまま（数に直して比べない）。 */
+  target_version: number | null;
   sent_stop_until: number | null;
   started_at_ms: number | null;
   completed_at_ms: number | null;
   created_at: number;
   completed_at: number | null;
-  /** 配備の切り替え中に前の版の Worker が書いた行（版なし）なら 1。 */
-  legacy?: number;
+  /** 版なしの行で、確認の境目（［確かめました］の行）より後に書かれていれば 1。 */
+  legacy_unchecked?: number;
   error_code?: string | null;
 }
-/** 自動の送信が、同じ接続の別の店の手動の操作と重なった印（重なった両方の店の台帳に残す）。 */
+/** 自動の送信が、同じ接続の別の店の手動の操作と重なった印（重なった両方の店の台帳に、同じ batch で残す）。 */
 const SHARED_OVERLAP = 'delivery_shared_overlap';
+/** 確かめ待ち：自動の送信の行に、権利を取る時に書く。共有の照合と重なりの印の保存が済んだ時だけ外す。 */
+const OVERLAP_PENDING = 'delivery_overlap_pending';
+/** 確認の境目：［確かめました］が通った時に足す行（届いていない・版は確認済みの版）。版なしの行の確認済みはこれより前かで決める。 */
+const CHECK_CONFIRMED = 'delivery_check_confirmed';
 const NO_STATE: StateRow = { intake_status: 'open', stop_until: null, version: 0, needs_check_since: null, needs_check_version: null, checked_through_version: null };
 
 export function intakeRetrySeconds(failures: number): number {
@@ -106,8 +111,10 @@ export interface IntakeView {
   needsCheck: boolean;
   /** 要確認の理由（要確認でなければ null）。 */
   checkReason: IntakeCheckReason | null;
-  /** 前の版の行で結果が分からない物が残るので、自動では送らない（確かめてから）。 */
+  /** 確認していない版なしの行（前の版の Worker が書いた行）が望む状態と違うので、自動では送らない（確かめてから）。 */
   autoHold: boolean;
+  /** 自分の店に確かめ待ちの行がある（共有の照合が済んでいない）。 */
+  checking: boolean;
   /** 次に送ってよい時刻（秒）。 */
   nextAttemptAt: number;
   /** 自動で送るならこの版の試みとして記録する（今の版の次。状態を書けばこの版になる）。 */
@@ -125,18 +132,34 @@ export type IntakeCheckReason = 'unconfirmed' | 'shared_overwrite' | 'auto_block
 /** 自動の送り直しが、間隔（1→5→15分）を使い切ってなお断られた回数。これに達したら要確認にする（送り直しは15分おきに続ける）。 */
 export const INTAKE_REFUSED_CHECK_FAILURES = INTAKE_RETRY_SECONDS.length + 1;
 
+/** 要確認の理由を決める（重なりの印を最優先。両方の店で同じ印から同じ理由になる）。 */
+function intakeCheckReason(flags: { overlap: boolean; unconfirmed: boolean; autoBlocked: boolean; refusedOut: boolean }): IntakeCheckReason | null {
+  if (flags.overlap) return 'shared_overwrite';
+  if (flags.unconfirmed) return 'unconfirmed';
+  if (flags.autoBlocked) return 'auto_blocked';
+  return flags.refusedOut ? 'auto_refused' : null;
+}
+
 export function analyzeIntake(
   state: StateRow,
-  ops: readonly OpRow[],
+  allOps: readonly OpRow[],
   now: number,
-  options: { truncated?: boolean; sharedConnection?: boolean } = {},
+  options: { truncated?: boolean; sharedConnection?: boolean; connectionChecking?: boolean } = {},
 ): IntakeView {
   const desired = desiredOp(state, now);
+  const checkedThrough = state.checked_through_version;
+  // 確認済みか：版つきは確認済みの版より後か、版なしは確認の境目より後に書かれたか（版なしを版0として比べない）。
+  const unchecked = (op: OpRow) => op.target_version === null
+    ? op.legacy_unchecked === 1
+    : checkedThrough === null || op.target_version > checkedThrough;
+  // 確認済みの版なしの行は読まない（人が相手の画面で確かめた後の物として扱う）。
+  const ops = allOps.filter((op) => op.target_version !== null || unchecked(op));
   const pending = ops.filter((op) => op.status === 'pending');
-  // 前の版の行は返事の時刻を残さないので、作ってから INTAKE_SENDING_SECONDS の間は送っている途中とみなして待つ。
-  const busy = pending.some((op) => op.created_at > now - INTAKE_SENDING_SECONDS)
-    || ops.some((op) => op.legacy === 1 && op.created_at > now - INTAKE_SENDING_SECONDS);
+  const busy = pending.some((op) => op.created_at > now - INTAKE_SENDING_SECONDS);
   const lost = pending.some((op) => op.created_at <= now - INTAKE_SENDING_SECONDS);
+  // 確かめ待ちの行（自分の店・同じ接続のほかの店）がある間は、そろったと言わない。
+  const ownChecking = ops.filter((op) => op.error_code === OVERLAP_PENDING);
+  const checking = ownChecking.length > 0 || options.connectionChecking === true;
   // 相手で効いたかもしれない操作。届いた・結果が分からない・送っている途中。
   const mayHaveApplied = (op: OpRow) => op.reach === 'delivered' || op.reach === 'unknown' || op.status === 'pending';
   const conflicts = ops.filter((op) => mayHaveApplied(op) && !sameOp(rowOp(op), desired));
@@ -148,26 +171,28 @@ export function analyzeIntake(
   const lastDeliveredDesired = ops.reduce((index, op, at) => (op.reach === 'delivered' && sameOp(rowOp(op), desired) ? at : index), -1);
   const unsureDesired = ops.some((op, at) => at > lastDeliveredDesired && op.reach === 'unknown' && sameOp(rowOp(op), desired));
   const truncated = options.truncated === true;
-  const settled = sameOp(desired, literalOp(state)) && !busy && !lost && !truncated
+  const settled = sameOp(desired, literalOp(state)) && !busy && !lost && !truncated && !checking
     && (lastsAfterConflicts || (conflicts.length === 0 && !unsureDesired));
   // 要確認は、保存した状態（押した結果・自動の再開を書いた結果）と比べる。時間がたって期限が過ぎただけでは消えない。
-  const checkedThrough = state.checked_through_version;
-  const uncheckedUnsure = (op: OpRow) => (op.reach === 'unknown' || (op.status === 'pending' && op.created_at <= now - INTAKE_SENDING_SECONDS))
-    && (checkedThrough === null || op.target_version > checkedThrough);
-  const unsureOps = ops.filter((op) => uncheckedUnsure(op) && !sameOp(rowOp(op), literalOp(state)));
-  const unconfirmed = truncated || unsureOps.length > 0;
-  // 前の版の行で結果が分からず、望む状態と違う結果になり得る物が確かめられていない間は、自動で送らない。
-  const autoHold = ops.some((op) => op.legacy === 1 && uncheckedUnsure(op) && !sameOp(rowOp(op), desired));
-  // 間隔：今の版の後に始めた（自動の）同じ操作の届かなかった試みの数。手で押すと状態の版が進むので数え直しになる。
+  const unsureResult = (op: OpRow) => op.reach === 'unknown' || (op.status === 'pending' && op.created_at <= now - INTAKE_SENDING_SECONDS);
+  const unsureOps = ops.filter((op) => op.target_version !== null && unsureResult(op) && unchecked(op) && !sameOp(rowOp(op), literalOp(state)));
+  // 版なしの行は、結果を問わず、望む状態か保存した状態と違えば要確認。望む状態と違えば自動の補正・再開もしない。
+  const legacyRows = ops.filter((op) => op.target_version === null);
+  const legacyUnsure = legacyRows.some((op) => !sameOp(rowOp(op), desired) || !sameOp(rowOp(op), literalOp(state)));
+  const autoHold = legacyRows.some((op) => !sameOp(rowOp(op), desired));
+  // 重なりの印は、操作の一致を問わず、確認されるまで要確認。
+  const overlap = ops.some((op) => op.error_code === SHARED_OVERLAP && unchecked(op));
+  const checkingStale = ownChecking.some((op) => op.created_at <= now - INTAKE_SENDING_SECONDS);
+  const unconfirmed = truncated || unsureOps.length > 0 || legacyUnsure || checkingStale;
+  // 間隔：今の版の後に始めた（自動の）同じ操作の届かなかった試みの数。手で押すと状態の版が進むので数え直しになる。版なしは数えない。
   const failed = ops.filter((op) => op.status !== 'pending' && op.reach !== 'delivered'
-    && op.target_version > state.version && sameOp(rowOp(op), desired));
+    && op.target_version !== null && op.target_version > state.version && sameOp(rowOp(op), desired));
   const lastFailedAt = failed.reduce((latest, op) => Math.max(latest, op.completed_at ?? op.created_at), 0);
   const nextAttemptAt = failed.length === 0 ? 0 : lastFailedAt + intakeRetrySeconds(failed.length);
   const refusedOut = !settled && failed.length >= INTAKE_REFUSED_CHECK_FAILURES;
   // 店を区別できない接続を別の店も使っている間は、そろっていなくても自動では送らない（別の店の受付まで変えるため）。
   const autoBlocked = options.sharedConnection === true && !settled && !busy;
-  const checkReason: IntakeCheckReason | null = unsureOps.some((op) => op.error_code === SHARED_OVERLAP) ? 'shared_overwrite'
-    : unconfirmed || autoHold ? 'unconfirmed' : autoBlocked ? 'auto_blocked' : refusedOut ? 'auto_refused' : null;
+  const checkReason = intakeCheckReason({ overlap, unconfirmed, autoBlocked, refusedOut });
   const needsCheck = checkReason !== null;
   return {
     desired,
@@ -176,6 +201,7 @@ export function analyzeIntake(
     needsCheck,
     checkReason,
     autoHold,
+    checking: ownChecking.length > 0,
     sync: needsCheck ? 'needs_check' : settled ? 'confirmed' : 'sending',
     nextAttemptAt,
     targetVersion: state.version + 1,
@@ -191,7 +217,6 @@ async function readState(db: D1Database, storeId: string, service: DeliveryServi
 /** 読む行の値。版なしの行（配備の切り替え中に前の版の Worker が書いた行）は、記録の列を秒の列から補う。 */
 function effective(a: string) {
   return {
-    version: `COALESCE(${a}.target_version, 0)`,
     // 版なしの行は届いたかの記録が無く、前の版は時間切れ（HTTP 408）も断られたと同じ符号で残す。成功＝届いた、ほか＝分からない。
     reach: `COALESCE(${a}.reach, CASE WHEN ${a}.target_version IS NOT NULL OR ${a}.status = 'pending' THEN NULL
         WHEN ${a}.status = 'succeeded' THEN 'delivered' ELSE 'unknown' END)`,
@@ -212,6 +237,16 @@ function intakeRowsSql(a: string, store: string, service: string): string {
       AND (${a}.target_version IS NOT NULL OR ${a}.created_at >= (SELECT MIN(v.created_at) FROM rt_delivery_dispatches v
         WHERE v.store_id = ${store} AND v.target_kind = 'service' AND v.target_id = ${service} AND v.target_version IS NOT NULL) - ${INTAKE_SENDING_SECONDS})`;
 }
+/** 版なしの行が、確認の境目（［確かめました］の行）より後に書かれたか（SQL の 1/0。版つきの行は 0）。 */
+function legacyUncheckedSql(a: string): string {
+  return `(CASE WHEN ${a}.target_version IS NULL THEN NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches m
+      WHERE m.store_id = ${a}.store_id AND m.target_kind = 'service' AND m.target_id = ${a}.target_id
+        AND m.error_code = '${CHECK_CONFIRMED}' AND m.rowid > ${a}.rowid) ELSE 0 END)`;
+}
+/** 確認していない行か（SQL）。版つきは確認済みの版より後、版なしは確認の境目より後。 */
+function uncheckedSql(a: string, checkedThrough: string): string {
+  return `(CASE WHEN ${a}.target_version IS NULL THEN ${legacyUncheckedSql(a)} ELSE ${a}.target_version > ${checkedThrough} END)`;
+}
 /**
  * 同じ接続（環境×サービスで1つ。要求に店の識別子が無い）を、ほかの店も使い得るか。統括・店の状態を問わず、
  * そのサービスの受付の状態の行か受付の操作の行を持つ店は全部数える（止めている店・つながりが切れた店も、受付を変えたことがある）。
@@ -229,7 +264,7 @@ function matchesDesiredSql(a: string): string {
       OR (${a}.action = 'intake_resume' AND NOT EXISTS (SELECT 1 ${stoppedNow})))`;
 }
 
-interface IntakeSnapshot { state: StateRow; history: IntakeHistory; count: number; sharedConnection: boolean; view: IntakeView }
+interface IntakeSnapshot { state: StateRow; history: IntakeHistory; count: number; sharedConnection: boolean; connectionChecking: boolean; view: IntakeView }
 
 /**
  * 状態・履歴・試みの数・接続の共有を、1回の batch（同じ時点）で読む。送る権利と確認の印（checkMark）は、
@@ -241,9 +276,9 @@ async function readSnapshot(db: D1Database, storeId: string, service: DeliverySe
   const k = `WITH k(store_id, service, now) AS (SELECT ?, ?, ?)`;
   const e = effective('a');
   const eb = effective('b');
-  const columns = `a.rowid AS seq, a.id, a.target_id, a.action, a.status, ${e.reach} AS reach, ${e.version} AS target_version,
+  const columns = `a.rowid AS seq, a.id, a.target_id, a.action, a.status, ${e.reach} AS reach, a.target_version,
         a.sent_stop_until, ${e.started} AS started_at_ms, ${e.completed} AS completed_at_ms, a.created_at, a.completed_at,
-        a.target_version IS NULL AS legacy, a.error_code`;
+        ${legacyUncheckedSql('a')} AS legacy_unchecked, a.error_code`;
   const rows = `${k} SELECT ${columns} FROM rt_delivery_dispatches a, k WHERE ${intakeRowsSql('a', 'k.store_id', 'k.service')}`;
   const latestDesiredStart = `(SELECT MAX(${eb.started}) FROM rt_delivery_dispatches b
         WHERE ${intakeRowsSql('b', 'k.store_id', 'k.service')} AND ${eb.reach} = 'delivered' AND ${matchesDesiredSql('b')})`;
@@ -253,25 +288,29 @@ async function readSnapshot(db: D1Database, storeId: string, service: DeliverySe
         FROM rt_delivery_service_states WHERE store_id = ? AND service = ?`).bind(storeId, service),
     db.prepare(`SELECT COUNT(*) AS attempts FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?`)
       .bind(storeId, service),
-    db.prepare(`${k} SELECT ${otherStoreOnConnectionSql('k.store_id', 'k.service')} AS shared FROM k`).bind(...params),
+    db.prepare(`${k} SELECT ${otherStoreOnConnectionSql('k.store_id', 'k.service')} AS shared,
+        EXISTS (SELECT 1 FROM rt_delivery_dispatches f WHERE f.target_kind = 'service' AND f.target_id = k.service
+          AND f.store_id <> k.store_id AND f.error_code = '${OVERLAP_PENDING}') AS checking FROM k`).bind(...params),
     db.prepare(`${rows} ORDER BY a.rowid DESC LIMIT ${HISTORY_LIMIT}`).bind(...params),
-    db.prepare(`${rows} AND ${e.version} > COALESCE((SELECT s.checked_through_version FROM rt_delivery_service_states s
-        WHERE s.store_id = k.store_id AND s.service = k.service), -1)
-        AND (${e.reach} = 'unknown' OR a.status = 'pending') ORDER BY a.rowid DESC LIMIT ${UNCHECKED_LIMIT}`).bind(...params),
+    db.prepare(`${rows} AND (${uncheckedSql('a', `COALESCE((SELECT s.checked_through_version FROM rt_delivery_service_states s
+        WHERE s.store_id = k.store_id AND s.service = k.service), -1)`)} AND (a.target_version IS NULL OR ${e.reach} = 'unknown' OR a.status = 'pending')
+        OR a.error_code = '${OVERLAP_PENDING}') ORDER BY a.rowid DESC LIMIT ${UNCHECKED_LIMIT}`).bind(...params),
     db.prepare(`${rows} AND (${e.reach} IN ('delivered', 'unknown') OR a.status = 'pending')
         AND (${e.completed} IS NULL OR ${e.completed} >= COALESCE(${latestDesiredStart}, -1)) ORDER BY a.rowid DESC LIMIT ${UNCHECKED_LIMIT}`).bind(...params),
     db.prepare(`${rows} AND ${e.reach} = 'delivered' AND ${matchesDesiredSql('a')} ORDER BY ${e.started} DESC LIMIT 1`).bind(...params),
   ]);
   const state = (stateResult?.results?.[0] as StateRow | undefined) ?? NO_STATE;
   const count = Number((countResult?.results?.[0] as { attempts?: number } | undefined)?.attempts ?? 0);
-  const sharedConnection = Number((sharedResult?.results?.[0] as { shared?: number } | undefined)?.shared ?? 1) !== 0;
+  const sharedRow = sharedResult?.results?.[0] as { shared?: number; checking?: number } | undefined;
+  const sharedConnection = Number(sharedRow?.shared ?? 1) !== 0;
+  const connectionChecking = Number(sharedRow?.checking ?? 1) !== 0;
   const byId = new Map<string, OpRow>();
   for (const result of [recent, unchecked, open, latest]) {
     for (const row of (result?.results ?? []) as OpRow[]) byId.set(row.id, row);
   }
   const ops = [...byId.values()].sort((left, right) => Number(left.seq) - Number(right.seq));
   const truncated = (unchecked?.results?.length ?? 0) >= UNCHECKED_LIMIT || (open?.results?.length ?? 0) >= UNCHECKED_LIMIT;
-  return { state, history: { ops, truncated }, count, sharedConnection, view: analyzeIntake(state, ops, now, { truncated, sharedConnection }) };
+  return { state, history: { ops, truncated }, count, sharedConnection, connectionChecking, view: analyzeIntake(state, ops, now, { truncated, sharedConnection, connectionChecking }) };
 }
 
 /**
@@ -280,7 +319,8 @@ async function readSnapshot(db: D1Database, storeId: string, service: DeliverySe
  */
 async function closeLostSends(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<void> {
   await db.prepare(`UPDATE rt_delivery_dispatches
-      SET status = 'failed', reach = 'unknown', error_code = 'delivery_sender_lost',
+      SET status = 'failed', reach = 'unknown',
+          error_code = CASE WHEN error_code = '${OVERLAP_PENDING}' THEN error_code ELSE 'delivery_sender_lost' END,
           completed_at = created_at, completed_at_ms = ${ROW_ORDERED_NOW_MS}, version = version + 1, updated_at = ?
     WHERE ${intakeRowsSql('rt_delivery_dispatches', '?', '?')} AND status = 'pending' AND created_at <= ?`)
     .bind(now, storeId, service, storeId, service, now - INTAKE_SENDING_SECONDS).run();
@@ -289,6 +329,7 @@ async function closeLostSends(db: D1Database, storeId: string, service: Delivery
 /**
  * 送り始めの行を、外へ送る前に書き終える。guard を渡すと（自動の送信）、読んだ時から状態の版と試みの数が変わっておらず、
  * 同じ接続をほかの店が使っていない時だけ書ける（同じ版への送り直しの権利は1つだけ。途中で2店目がつながっても送らない）。
+ * 自動の送信の行は確かめ待ちで書く（共有の照合と重なりの印の保存が済むまで外さない）。
  */
 async function startOp(
   db: D1Database,
@@ -310,8 +351,9 @@ async function startOp(
   const action = op.action === 'intake_stop' ? 'intake_stop' : 'intake_resume';
   const result = await db.prepare(`INSERT INTO rt_delivery_dispatches
       (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at,
-       target_version, sent_stop_until, started_at_ms)
-    SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')} ${guardSql}`)
+       target_version, sent_stop_until, started_at_ms, error_code)
+    SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')},
+      ${guard ? `'${OVERLAP_PENDING}'` : 'NULL'} ${guardSql}`)
     .bind(id, store.lineAccountId, store.id, service, service, now, now, now, targetVersion,
       op.action === 'intake_stop' ? op.stopUntil : null, store.id, service,
       ...(guard ? [store.id, service, guard.stateVersion, store.id, service, guard.opCount, store.id, service, now - INTAKE_SENDING_SECONDS,
@@ -324,17 +366,17 @@ function reachOf(result: DeliveryDispatchResult): Reach {
   return result.ok ? 'delivered' : result.reach ?? 'not_sent';
 }
 
-/** 返事を受けた後に記録する。書けなかった行は送信中のまま残り、後で結果が分からない試みとして閉じる。 */
+/** 返事を受けた後に記録する。書けなかった行は送信中のまま残り、後で結果が分からない試みとして閉じる。確かめ待ちは外さない。 */
 async function finishOp(db: D1Database, id: string, result: DeliveryDispatchResult, now: number): Promise<void> {
   await db.prepare(`UPDATE rt_delivery_dispatches
-      SET status = ?, error_code = ?, attempts = attempts + 1, next_attempt_at = NULL, reach = ?,
+      SET status = ?, error_code = CASE WHEN error_code = '${OVERLAP_PENDING}' THEN error_code ELSE ? END, attempts = attempts + 1, next_attempt_at = NULL, reach = ?,
           completed_at = ?, completed_at_ms = ${ROW_ORDERED_NOW_MS}, version = version + 1, updated_at = ?
     WHERE id = ? AND status = 'pending'`)
     .bind(result.ok ? 'succeeded' : result.error.retryable ? 'retryable_failed' : 'failed', result.ok ? null : result.error.code, reachOf(result), now, now, id)
     .run();
 }
 
-async function send(env: Env['Bindings'], db: D1Database, id: string, service: DeliveryService, op: IntakeOp, now: number): Promise<Reach> {
+async function send(env: Env['Bindings'], db: D1Database, id: string, service: DeliveryService, op: IntakeOp, now: number): Promise<{ reach: Reach; code: string | null }> {
   let result: DeliveryDispatchResult;
   try {
     result = await dispatchToDeliveryService(
@@ -343,14 +385,14 @@ async function send(env: Env['Bindings'], db: D1Database, id: string, service: D
       { completedAttempts: 0, now: new Date(now * 1000) },
     );
   } catch {
-    return 'unknown';
+    return { reach: 'unknown', code: 'delivery_sender_lost' };
   }
   try {
     await finishOp(db, id, result, now);
   } catch {
-    return 'unknown';
+    return { reach: 'unknown', code: 'delivery_sender_lost' };
   }
-  return reachOf(result);
+  return { reach: reachOf(result), code: result.ok ? null : result.error.code };
 }
 
 /** 望む状態を書く（版 expectedVersion の時だけ）。op を渡さなければ版だけ進める。 */
@@ -417,31 +459,58 @@ async function abandonOp(db: D1Database, id: string, now: number): Promise<void>
 }
 
 /**
- * 自動の送信の後、権利を取った後に同じ接続のほかの店が操作を始めていたら（手動の操作）、どちらの店の受付も
- * 上書きされたかもしれない。自分の試みを結果が分からない物にし、相手の店の台帳にも「この操作が届いたかもしれない」行を1つ足す
- * （その店の要確認になる。自動で止め直しはしない）。重なっていれば true。
+ * 確かめ待ちの自動の送信を、共有の照合で閉じる（送り直しはしない）。返事の記録が済んだ行（送信中でない行）だけを扱う。
+ * 権利を取った後に同じ接続のほかの店が操作を始めていたら（手動の操作）、どちらの店の受付も上書きされたかもしれない。
+ * 1つの batch で、相手の店の台帳に「この操作が届いたかもしれない」重なりの印を足し、自分の行も重なりの印にし、
+ * 重ならなければ確かめ待ちを結果の符号に戻す（途中で落ちれば何も書かれず、確かめ待ちのまま残って次の見回りがやり直す）。
+ * 重なっていれば true。
  */
-async function markSharedOverlap(db: D1Database, store: IntakeStore, service: DeliveryService, id: string, op: IntakeOp, now: number): Promise<boolean> {
-  const others = await db.prepare(`SELECT DISTINCT o.store_id, o.account_id FROM rt_delivery_dispatches o
-      WHERE o.target_kind = 'service' AND o.target_id = ? AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> ?
-        AND o.rowid > (SELECT mine.rowid FROM rt_delivery_dispatches mine WHERE mine.id = ?)`)
-    .bind(service, store.id, id).all<{ store_id: string; account_id: string }>();
-  const affected = others.results ?? [];
-  if (affected.length === 0) return false;
-  const action = op.action === 'intake_stop' ? 'intake_stop' : 'intake_resume';
-  await db.batch([
-    db.prepare(`UPDATE rt_delivery_dispatches SET status = 'failed', reach = 'unknown', error_code = '${SHARED_OVERLAP}', updated_at = ?
-      WHERE id = ?`).bind(now, id),
-    ...affected.map((other) => db.prepare(`INSERT INTO rt_delivery_dispatches
+async function resolveOverlapCheck(db: D1Database, id: string, resultCode: string | null, now: number): Promise<boolean> {
+  const mine = `(SELECT m.rowid FROM rt_delivery_dispatches m WHERE m.id = ? AND m.error_code = '${OVERLAP_PENDING}' AND m.status <> 'pending')`;
+  // 重なりの印の行（どこかの自動の送信が足した行）は相手の操作として数えない。
+  const laterOther = `FROM rt_delivery_dispatches o, rt_delivery_dispatches me WHERE me.id = ? AND o.target_kind = 'service' AND o.target_id = me.target_id
+      AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> me.store_id AND o.rowid > ${mine}
+      AND IFNULL(o.error_code, '') <> '${SHARED_OVERLAP}'`;
+  const [, overlapped] = await db.batch([
+    db.prepare(`INSERT INTO rt_delivery_dispatches
         (id, account_id, store_id, service, action, target_kind, target_id, status, reach, error_code, attempts, requested_at, created_at, updated_at,
          completed_at, target_version, sent_stop_until, started_at_ms, completed_at_ms)
-      SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'failed', 'unknown', '${SHARED_OVERLAP}', 0, ?, ?, ?, ?,
-        COALESCE((SELECT version FROM rt_delivery_service_states WHERE store_id = ? AND service = ?), 0) + 1, ?,
-        (SELECT started_at_ms FROM rt_delivery_dispatches WHERE id = ?), ${orderedNowMs('?', '?')}`)
-      .bind(crypto.randomUUID(), other.account_id, other.store_id, service, service, now, now, now, now,
-        other.store_id, service, op.action === 'intake_stop' ? op.stopUntil : null, id, other.store_id, service)),
+      SELECT lower(hex(randomblob(16))), x.account_id, x.store_id, me.service, me.action, 'service', me.target_id, 'failed', 'unknown',
+        '${SHARED_OVERLAP}', 0, ?, ?, ?, ?,
+        COALESCE((SELECT st.version FROM rt_delivery_service_states st WHERE st.store_id = x.store_id AND st.service = me.target_id), 0) + 1,
+        me.sent_stop_until, me.started_at_ms, me.completed_at_ms
+      FROM (SELECT DISTINCT o.store_id, o.account_id ${laterOther}) x, rt_delivery_dispatches me
+      WHERE me.id = ? AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches dup WHERE dup.store_id = x.store_id
+        AND dup.target_kind = 'service' AND dup.target_id = me.target_id AND dup.error_code = '${SHARED_OVERLAP}'
+        AND dup.action = me.action AND dup.started_at_ms = me.started_at_ms)`)
+      .bind(now, now, now, now, id, id, id),
+    db.prepare(`UPDATE rt_delivery_dispatches SET status = 'failed', reach = 'unknown', error_code = '${SHARED_OVERLAP}',
+        version = version + 1, updated_at = ?
+      WHERE id = ? AND EXISTS (SELECT 1 ${laterOther})`).bind(now, id, id, id),
+    db.prepare(`UPDATE rt_delivery_dispatches SET error_code = ?, version = version + 1, updated_at = ?
+      WHERE id = ? AND error_code = '${OVERLAP_PENDING}' AND status <> 'pending'`).bind(resultCode, now, id),
   ]);
-  return true;
+  return Number(overlapped?.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * 返事の記録が済んだのに確かめ待ちが残った自分の行（照合の途中で落ちた）を、照合だけやり直して閉じる（送り直さない）。
+ * 届いていて重ならなかった自動の再開は、送った処理が書けなかった状態（受付中）を、権利を取った時の版のままなら書く。
+ */
+async function recoverOverlapChecks(db: D1Database, store: IntakeStore, service: DeliveryService, now: number): Promise<void> {
+  const rows = await db.prepare(`SELECT id, status, action, target_version FROM rt_delivery_dispatches
+      WHERE store_id = ? AND target_kind = 'service' AND target_id = ? AND error_code = '${OVERLAP_PENDING}' AND status <> 'pending'
+      ORDER BY rowid`).bind(store.id, service).all<{ id: string; status: string; action: string; target_version: number | null }>();
+  for (const row of rows.results ?? []) {
+    // 結果の符号は残っていないので、届いた行は無し、ほかは結果の分からない符号にする。
+    const overlapped = await resolveOverlapCheck(db, row.id, row.status === 'succeeded' ? null : 'delivery_sender_lost', now);
+    if (!overlapped && row.status === 'succeeded' && row.action === 'intake_resume' && row.target_version !== null) {
+      const state = await readState(db, store.id, service);
+      if (state.version === row.target_version - 1 && state.intake_status === 'stopped' && sameOp(desiredOp(state, now), { action: 'intake_resume' })) {
+        await writeState(db, store, service, state.version, now, { action: 'intake_resume' }, null);
+      }
+    }
+  }
 }
 
 /**
@@ -457,9 +526,11 @@ export async function syncIntake(env: Env['Bindings'], store: IntakeStore, servi
   for (let round = 0; round < INTAKE_SYNC_ROUNDS; round += 1) {
     const at = clock();
     await closeLostSends(db, store.id, service, at);
+    // 照合の途中で落ちた自分の送信は、照合だけやり直す（送り直さない）。失敗したら投げ、確かめ待ちのまま残る。
+    await recoverOverlapChecks(db, store, service, at);
     const { state, view, count } = await readSnapshot(db, store.id, service, at);
     // 別の店も使う接続かは、送り始めの行を書く時に同じ条件で確かめる（startOp の guard）。
-    if (view.settled || view.busy || view.autoHold || at < view.nextAttemptAt) break;
+    if (view.settled || view.busy || view.checking || view.autoHold || at < view.nextAttemptAt) break;
     const op = view.desired;
     const id = await startOp(db, store, service, op, view.targetVersion, at, { stateVersion: state.version, opCount: count });
     if (!id) break;
@@ -470,8 +541,10 @@ export async function syncIntake(env: Env['Bindings'], store: IntakeStore, servi
       await abandonOp(db, id, clock());
       break;
     }
-    let reach = await send(env, db, id, service, op, at);
-    if (await markSharedOverlap(db, store, service, id, op, clock())) reach = 'unknown';
+    const sent = await send(env, db, id, service, op, at);
+    let reach = sent.reach;
+    // 照合と印の保存は1つの batch。失敗したら投げる（確かめ待ちが残り、表示は送信中・60秒後に要確認、毎分の見回りがやり直す）。
+    if (await resolveOverlapCheck(db, id, sent.code, clock())) reach = 'unknown';
     // 自動の再開（期限の過ぎた停止）が届いた時だけ、状態を受付中にする。結果が分からない時は停止のまま送り直す。
     if (!sameOp(op, literalOp(state)) && reach === 'delivered') {
       await writeState(db, store, service, state.version, clock(), op, null);
@@ -543,8 +616,10 @@ export async function intakeViews(env: Env['Bindings'], storeId: string, service
   return views;
 }
 
-/** そろえる処理が要るか（読むだけ）。送信中・間隔待ちは要らない側。 */
+/** そろえる処理が要るか（読むだけ）。送信中・間隔待ちは要らない側。確かめ待ちの照合のやり直しは要る側。 */
 export function intakeNeedsWork(view: IntakeView, now: number): boolean {
+  // 確かめ待ちが残っていれば、照合のやり直しが要る（送り直しはしない）。
+  if (view.checking && !view.busy) return true;
   return !view.settled && !view.busy && !view.autoHold && now >= view.nextAttemptAt;
 }
 
@@ -564,27 +639,41 @@ export async function confirmIntakeChecked(
 ): Promise<CheckConfirmResult> {
   const db = dbFor(env, store.id);
   await closeLostSends(db, store.id, service, now);
-  const { state, history, view, count } = await readSnapshot(db, store.id, service, now);
-  if (view.busy || history.ops.some((op) => op.status === 'pending')) return { kind: 'sending' };
+  const { state, history, view, count, connectionChecking } = await readSnapshot(db, store.id, service, now);
+  // 送信中・確かめ待ち（この接続のどの店でも）の間は、確認済みにしない。
+  if (view.busy || view.checking || connectionChecking || history.ops.some((op) => op.status === 'pending')) return { kind: 'sending' };
   if (state.version !== seen.version || count !== seen.checkMark) return { kind: 'stale' };
   if (!view.needsCheck) return { kind: 'nothing' };
   // 自動で送れない接続だけが理由なら、確かめても変わらない（停止・再開のボタンで送る）。
   if (view.checkReason === 'auto_blocked') return { kind: 'blocked' };
   const unchanged = `(SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?
-        AND target_version IS NOT NULL AND status = 'pending')`;
-  const guardBinds = [store.id, service, seen.checkMark, store.id, service];
-  const result = seen.version === 0
-    ? await db.prepare(`INSERT INTO rt_delivery_service_states
+        AND status = 'pending' AND (target_version IS NOT NULL OR created_at > ?))
+      AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE target_kind = 'service' AND target_id = ? AND error_code = '${OVERLAP_PENDING}')`;
+  const guardBinds = [store.id, service, seen.checkMark, store.id, service, now - INTAKE_SENDING_SECONDS, service];
+  const checked = seen.version + 1;
+  // 確認の境目：状態を書けた時だけ（同じ batch・状態が確認済みの版になっている時だけ）、届いていない行を1つ足す。
+  // 版なしの行は、この行より前に書かれた物だけを確認済みとみなす（版を数に直して比べない）。
+  const boundary = db.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, reach, error_code, attempts, requested_at, created_at, updated_at,
+       completed_at, target_version, sent_stop_until, started_at_ms, completed_at_ms)
+    SELECT lower(hex(randomblob(16))), ?, s.store_id, s.service,
+      CASE WHEN s.intake_status = 'stopped' THEN 'intake_stop' ELSE 'intake_resume' END, 'service', s.service, 'failed', 'not_sent',
+      '${CHECK_CONFIRMED}', 0, ?, ?, ?, ?, s.version, CASE WHEN s.intake_status = 'stopped' THEN s.stop_until END,
+      ${orderedNowMs('?', '?')}, ${orderedNowMs('?', '?')}
+    FROM rt_delivery_service_states s WHERE s.store_id = ? AND s.service = ? AND s.version = ? AND s.checked_through_version = ? AND s.updated_at = ?`)
+    .bind(store.lineAccountId, now, now, now, now, store.id, service, store.id, service, store.id, service, checked, checked, now);
+  const [stateWrite] = await db.batch([seen.version === 0
+    ? db.prepare(`INSERT INTO rt_delivery_service_states
           (account_id, store_id, service, intake_status, version, checked_through_version, created_at, updated_at)
         SELECT ?, ?, ?, 'open', 1, 1, ?, ?
         WHERE NOT EXISTS (SELECT 1 FROM rt_delivery_service_states WHERE store_id = ? AND service = ?) AND ${unchanged}`)
-      .bind(store.lineAccountId, store.id, service, now, now, store.id, service, ...guardBinds).run()
-    : await db.prepare(`UPDATE rt_delivery_service_states
+      .bind(store.lineAccountId, store.id, service, now, now, store.id, service, ...guardBinds)
+    : db.prepare(`UPDATE rt_delivery_service_states
           SET version = version + 1, checked_through_version = version + 1, needs_check_since = NULL, needs_check_version = NULL, updated_at = ?
         WHERE store_id = ? AND service = ? AND version = ? AND ${unchanged}`)
-      .bind(now, store.id, service, seen.version, ...guardBinds).run();
-  return Number(result.meta?.changes ?? 0) === 1 ? { kind: 'confirmed', version: seen.version + 1 } : { kind: 'stale' };
+      .bind(now, store.id, service, seen.version, ...guardBinds), boundary]);
+  return Number(stateWrite?.meta?.changes ?? 0) === 1 ? { kind: 'confirmed', version: checked } : { kind: 'stale' };
 }
 
 /** 受付の行の操作が今の状態と同じか（SQL）。状態の行が無ければ受付中とみなす。 */
@@ -639,8 +728,12 @@ export async function sweepIntakeSync(
         SELECT d.store_id, d.target_id AS service, d.account_id FROM rt_delivery_dispatches d
           JOIN rt_delivery_service_states s ON s.store_id = d.store_id AND s.service = d.target_id
           WHERE d.target_kind = 'service' AND d.target_id IN ('ubereats', 'demaecan', 'rocketnow') AND d.requested_at >= ?
-            AND s.needs_check_since IS NULL AND ${intakeRowsSql('d', 'd.store_id', 'd.target_id')} AND ${ed.reach} = 'unknown'
-            AND ${ed.version} > COALESCE(s.checked_through_version, -1) AND NOT ${matchesStateSql('d')}
+            AND s.needs_check_since IS NULL AND ${intakeRowsSql('d', 'd.store_id', 'd.target_id')}
+            AND (d.target_version IS NULL OR ${ed.reach} = 'unknown')
+            AND ${uncheckedSql('d', 'COALESCE(s.checked_through_version, -1)')} AND NOT ${matchesStateSql('d')}
+        UNION
+        SELECT c.store_id, c.target_id AS service, c.account_id FROM rt_delivery_dispatches c
+          WHERE c.target_kind = 'service' AND c.error_code = '${OVERLAP_PENDING}' AND c.status <> 'pending'
       ) due
     ) WHERE (last_try, store_id, service) > (?, ?, ?) ORDER BY last_try, store_id, service LIMIT ${pageSize}`;
   const allowedByAccount = new Map<string, boolean>();
