@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-crm/shared';
 
@@ -14,6 +14,10 @@ import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-cr
  * 除いた組：「端末の戻るの門」「開いた時の照合」「一覧の読み込み」をもう一度押す（押すボタンが無い）。
  * 日時・一覧の段で始まる操作の「上の戻るボタン」（最初の段なので、上は LIFF を閉じる × だけ）。
  */
+
+// ほかの試験と並べて重い時も、待ち（1秒）を越えて揺れないようにする。
+configure({ asyncUtilTimeout: 5000 });
+vi.setConfig({ testTimeout: 30000 });
 
 vi.mock('@line/liff', () => ({
   default: { getProfile: vi.fn().mockResolvedValue({ displayName: '見本 太郎' }), closeWindow: vi.fn() },

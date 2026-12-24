@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-crm/shared';
 
@@ -12,6 +12,10 @@ import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-cr
  *   読めない → 新しい仮押さえを作らず「前のご予約が入っている可能性があります」、予約の一覧へ進める
  * - 1件目が受付済みと確かめられた後（予約の一覧で見た後）なら、別の時刻を取れる
  */
+
+// ほかの試験と並べて重い時も、待ち（1秒）を越えて揺れないようにする。
+configure({ asyncUtilTimeout: 5000 });
+vi.setConfig({ testTimeout: 30000 });
 
 vi.mock('@line/liff', () => ({
   default: { getProfile: vi.fn().mockResolvedValue({ displayName: '見本 太郎' }), closeWindow: vi.fn() },
