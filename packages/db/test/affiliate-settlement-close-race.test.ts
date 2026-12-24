@@ -191,6 +191,21 @@ describe('画面の版と、書く瞬間の照合は、同じ物を見る', () =
   });
 });
 
+describe('D1が書き込みを断った時', () => {
+  const failing = (message: string) => new Proxy(db, { get: (target, name) => name === 'batch' ? async () => { throw new Error(message); } : (Reflect.get(target, name) as (...args: never[]) => unknown).bind(target) });
+
+  it.each(['D1_ERROR: string or blob too big: SQLITE_TOOBIG', 'D1_ERROR: too many SQL variables at offset 10: SQLITE_ERROR'])('実行の前に断られたと分かる時（%s）は、多すぎて締めていないと返す', async (message) => {
+    const { previewVersion } = await preview();
+    expect(await close(previewVersion, { on: failing(message) })).toEqual({ kind: 'too_many' });
+    expect(rows()).toEqual([0, 0, 0]);
+  });
+
+  it.each(['D1_ERROR: Network connection lost.', 'D1 DB storage operation exceeded timeout which caused object to be reset.', 'D1_ERROR: internal error'])('書けたか分からない時（%s）は、締めていないと言い切らない', async (message) => {
+    const { previewVersion } = await preview();
+    await expect(close(previewVersion, { on: failing(message) })).rejects.toThrow(message);
+  });
+});
+
 it('成果が2,000件の店でも、D1の上限（文10万バイト・値100個・1つの値200万バイト）の中で締める', async () => {
   const count = 2000;
   sqlite.transaction(() => {

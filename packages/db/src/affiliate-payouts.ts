@@ -503,9 +503,12 @@ export async function previewAffiliateAccountSettlement(
   };
 }
 
+/** D1が実行の前に断ったと言い切れる文。ほかの失敗は、書けたかもしれないので含めない。 */
+const REFUSED_BEFORE_RUN = /SQLITE_TOOBIG|string or blob too big|too many SQL variables|statement too long/i;
+
 export type CloseAffiliateAccountSettlementResult =
   | { kind: 'created' | 'duplicate'; settlementId: string; totalAmount: number; conversionCount: number; version: number; closedAt: string }
-  | { kind: 'empty' | 'changed' | 'idempotency_conflict' };
+  | { kind: 'empty' | 'changed' | 'idempotency_conflict' | 'too_many' };
 
 /** 同じキーで済んだ締め。件数は、差し引きの行を除いた成果の数。 */
 async function findClosedByKey(
@@ -608,6 +611,8 @@ export async function closeAffiliateAccountSettlement(
   try {
     await db.batch(statements);
   } catch (error) {
+    // 値の大きさ・値の数・文の長さの上限は、実行の前に断られる。まとまりは1行も書かれていない。
+    if (REFUSED_BEFORE_RUN.test(error instanceof Error ? error.message : String(error))) return { kind: 'too_many' };
     // 並行する締めが先に書いた場合は読み直して回収する。同一操作は冪等な
     // duplicateへ、別内容だけ409相当へ。勝者が無い制約違反は投げ直す。
     if (!/UNIQUE|constraint|busy|locked/i.test(error instanceof Error ? error.message : String(error))) throw error;

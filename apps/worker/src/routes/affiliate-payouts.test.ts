@@ -195,7 +195,7 @@ describe('affiliate settlement API', () => {
     expect(other.requestFingerprint).not.toBe(first.requestFingerprint);
   });
 
-  it.each([['changed', 'VERSION_CONFLICT'], ['empty', 'NOTHING_TO_CLOSE'], ['idempotency_conflict', 'IDEMPOTENCY_CONFLICT']])('締めなかった理由（%s）を番号で返す', async (kind, code) => {
+  it.each([['changed', 'VERSION_CONFLICT'], ['empty', 'NOTHING_TO_CLOSE'], ['idempotency_conflict', 'IDEMPOTENCY_CONFLICT'], ['too_many', 'TOO_MANY_TO_CLOSE']])('締めなかった理由（%s）を番号で返す', async (kind, code) => {
     dbMocks.closeAffiliateAccountSettlement.mockResolvedValueOnce({ kind });
     const response = await request('/api/affiliate-settlements', {
       method: 'POST', headers: { 'Idempotency-Key': 'settlement-request-1' },
