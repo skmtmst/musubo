@@ -84,7 +84,7 @@ beforeEach(() => {
     INSERT INTO tenants (id, name) VALUES ('tenant-1', '統括');
     INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id) VALUES ('acc-1', 'ch-1', '本店', 'token', 'secret', 1, 'tenant-1'), ('acc-2', 'ch-2', '秘密の別店', 'token2', 'secret2', 1, 'tenant-1');
     INSERT INTO staff_members (id, name, role, api_key, tenant_id, account_scope, permission_keys) VALUES ('owner-1', 'オーナー', 'owner', 'key', 'tenant-1', 'all', '[]');
-    INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES ('fr-1', 'U-1', '利用者', 'acc-1'), ('fr-2', 'U-2', '紹介者', 'acc-1');
+    INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES ('fr-1', 'U-1', '利用者', 'acc-1'), ('fr-2', 'U-2', '紹介者', 'acc-1'), ('fr-x', 'U-X', '別店の友だち', 'acc-2');
     INSERT INTO affiliates (id, name, code, friend_id, tenant_id, line_account_id, notify_on_conversion) VALUES ('aff-1', '田中紹介', 'CODE1', 'fr-2', 'tenant-1', 'acc-1', 1);
     INSERT INTO conversion_points (id, name, event_type, value, line_account_id) VALUES ('cp-1', '購入', 'purchase', 10000, 'acc-1'), ('cp-x', '別店の地点', 'purchase', 10000, 'acc-2');
     INSERT INTO tags (id, name, line_account_id, status) VALUES ('tag-a', '成果あり', 'acc-1', 'active');
@@ -298,6 +298,8 @@ describe('LINE の知らせだけが済まない時', () => {
     const text = JSON.stringify(await list());
     expect(text).toContain('"place":"other"');
     expect(text).not.toMatch(/利用者|秘密|別店|acc-2|cp-x/);
+    sqlite.raw.exec("UPDATE conversion_events SET conversion_point_id = 'cp-1', friend_id = 'fr-x'");
+    expect((await list()).notices.items).toEqual([{ ...notice('refused'), friendName: null }]);
     sqlite.raw.exec('UPDATE affiliates SET notify_on_conversion = 0');
     expect((await list()).notices.count).toBe(0);
     sqlite.raw.exec("UPDATE affiliates SET notify_on_conversion = 1; UPDATE conversion_events SET approval_status = 'rejected'");
