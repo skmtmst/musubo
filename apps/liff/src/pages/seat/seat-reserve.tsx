@@ -219,6 +219,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   const generation = useRef(0);
   // お取りしていた席を返している途中。返し終わるまで次の仮押さえを送らない（自分の席と取り合わない）。
   const releasing = useRef<Promise<void> | null>(null);
+  /** 確定を一度でも送った仮押さえ（画面を閉じる時に返さない）。 */
+  const sentHolds = useRef(new Set<string>());
 
   const requestContext = JSON.stringify([token, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
   const mutation = useRequestGeneration(requestContext);
@@ -514,13 +516,25 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   /** 席を返す。前の席を返している途中なら、その後に続けて返す（返し終わるまで次の仮押さえ・空きの読み込みを待たせる）。 */
   function queueRelease(id: string, version: number) {
-    const run = () => restaurantBookingApi.cancel(id, version).then(() => undefined, (e) => logFailure('seat-release', e));
+    const run = async () => {
+      try { await restaurantBookingApi.cancel(id, version); } catch (e) { logFailure('seat-release', e); }
+    };
     const pending = releasing.current ? releasing.current.then(run) : run();
     releasing.current = pending;
     void pending.finally(() => {
       if (releasing.current === pending) releasing.current = null;
     });
     return pending;
+  }
+
+  /**
+   * 非同期の返事の後に URL・段を動かす唯一の口（系列店への移動・段の切り替え・受け付けました）。
+   * 始めた時の世代（mutation.begin）のまま、つまり画面を閉じていない・店や段や入力を替えていない時だけ動かす。
+   */
+  function moveIfLive(generation: number, move: () => void): boolean {
+    if (!mutation.isCurrent(generation)) return false;
+    move();
+    return true;
   }
 
   const { controlRef, unconfirmedId, live, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
@@ -538,16 +552,26 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     queueRelease(current.id, current.version);
   }
 
+  // 画面を閉じる（店を替える）時、確定を一度も送っていない仮押さえだけ返す（失敗しても期限で戻る）。
+  // 確定を送った仮押さえは、受付済みかもしれないので返さない（控えのまま、その店を開いた時に照合する）。
+  const unsentHold = useRef<RestaurantCustomerBooking | null>(null);
+  unsentHold.current = hold && !expired && !sentHolds.current.has(hold.id) ? hold : null;
+  useEffect(() => () => {
+    const left = unsentHold.current;
+    if (left) void queueRelease(left.id, left.version);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 端末の戻るなどで確認を離れたら、お取りしていた席を返す（古い席を抱えたまま別のコースで取り直さない）。
   // 空きは返し終わってから、今の日・人数・コースで読み直す。
   useEffect(() => {
     if ((view === 'pick' || view === 'course') && hold && !target) {
       // 確定を送っている間・結果が分からないまま戻った：門でその予約を照合する。開かなければ確認の画面へ戻す。
       if (controlRef.current) {
-        void Promise.resolve(holdGate('done')).then((go) => {
+        const requestGeneration = mutation.begin();
+        void Promise.resolve(holdGate('done')).then((go) => moveIfLive(requestGeneration, () => {
           if (go) { if (store) void fetchDay(store, date, guestCount, generation.current); }
           else if (controlRef.current) setView('confirm', { replace: true });
-        });
+        }));
         return;
       }
       releaseHold();
@@ -613,13 +637,13 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   async function proceed() {
     if (!store || !slot || !slotOpen || busyRef.current) return;
     // 前の確定の結果が分からないままなら、確かめられるまで新しい仮押さえを作らない。
+    const requestGeneration = mutation.begin();
     const gate = target ? true : holdGate('done');
     if (gate !== true && !(await gate)) return;
-    const requestGeneration = mutation.begin();
     busyRef.current=true;
     setError(null);
     if (target) {
-      setView('confirm');
+      moveIfLive(requestGeneration, () => setView('confirm'));
       busyRef.current=false;
       return;
     }
@@ -637,18 +661,19 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
         requestId: key,
         courseId,
       });
-      if (!mutation.isCurrent(requestGeneration)) {
-        // 待つ間に段を離れた。取れた席は返し、同じ受付番号は使い直さない。
+      const shown = moveIfLive(requestGeneration, () => {
+        setHold(r.data);
+        setHoldMinutes(
+          r.data.holdExpiresAt ? Math.max(1, Math.round((Date.parse(r.data.holdExpiresAt) - Date.now()) / 60000)) : 0,
+        );
+        setExpired(false);
+        setView('confirm');
+      });
+      if (!shown) {
+        // 待つ間に段を離れた・画面を閉じた。取れた席（確定は送っていない）は返し、同じ受付番号は使い直さない。
         if (requestId.current === key) requestId.current = null;
         queueRelease(r.data.id, r.data.version);
-        return;
       }
-      setHold(r.data);
-      setHoldMinutes(
-        r.data.holdExpiresAt ? Math.max(1, Math.round((Date.parse(r.data.holdExpiresAt) - Date.now()) / 60000)) : 0,
-      );
-      setExpired(false);
-      setView('confirm');
     } catch (e) {
       if (!mutation.isCurrent(requestGeneration)) return;
       logFailure('seat-hold', e);
@@ -705,6 +730,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     // 前の確定の結果が分からないまま持ち直しの仮押さえを送り直す時は、断られても控えを解かない（先の確定が後から通る恐れ）。
     const sentHold = target ? null : hold;
     const carried = !!sentHold && controlRef.current?.holdId === sentHold.id;
+    if (sentHold) sentHolds.current.add(sentHold.id);
     const { control: sent, written } = sentHold ? rememberBeforeSend(sentHold.id) : { control: null, written: true as const };
     try {
       if (written !== true) await written;
@@ -725,14 +751,16 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
       // 画面が変わった・控えが変わった後の返事は出さない。控えは残し、次の仮押さえの前に門で照合する。
-      if (!mutation.isCurrent(requestGeneration) || (sent && !live(sent))) return;
-      if (sent) settle();
-      setDoneNotice(null);
-      setResult({ booking: r.data, changed: !!target });
-      setHold(null);
-      setTarget(null);
-      requestId.current = null;
-      setView('done');
+      if (sent && !live(sent)) return;
+      moveIfLive(requestGeneration, () => {
+        if (sent) settle();
+        setDoneNotice(null);
+        setResult({ booking: r.data, changed: !!target });
+        setHold(null);
+        setTarget(null);
+        requestId.current = null;
+        setView('done');
+      });
     } catch (e) {
       if (!mutation.isCurrent(requestGeneration) || (sent && !live(sent))) return;
       logFailure(target ? 'seat-reschedule' : 'seat-confirm', e);
@@ -775,13 +803,13 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
       }
       if ((e as { body?: { error?: string } }).body?.error === 'hold_expired') setExpired(true);
       // 確定・変更でコースの時間帯が合わなくなった：コースの段へ戻して読み直す（新規の仮押さえは段を離れると返す）。
-      if ((e as { body?: { error?: string } }).body?.error === 'course_period_unavailable' && store) {
+      if ((e as { body?: { error?: string } }).body?.error === 'course_period_unavailable' && store) moveIfLive(requestGeneration, () => {
         courseRef.current = null;
         setCourseId(null);
         setCoursePeriod(undefined);
         setView('course');
         if (target) void fetchDay(store, date, guestCount, generation.current);
-      }
+      });
     } finally {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;
@@ -795,15 +823,17 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     // 確定の結果が分からないままなら、先にその予約を読み直す（受付済みなら受付済みの画面、読めなければ留まる）。
     // 確定を送っている間も同じ（送った返事は画面に出さず、控えのまま門で照合する）。確かめ終えた仮押さえは門が返している。
     const settled = !target && controlRef.current !== null;
-    mutation.invalidate();
+    const requestGeneration = mutation.begin();
     busyRef.current = false;
     setBusy(false);
     setSubmittingKind(null);
     if (settled && !(await holdGate('done'))) return;
-    if (!settled) releaseHold();
-    setError(null);
-    if (store) void fetchDay(store, date, guestCount, generation.current);
-    setView(to);
+    moveIfLive(requestGeneration, () => {
+      if (!settled) releaseHold();
+      setError(null);
+      if (store) void fetchDay(store, date, guestCount, generation.current);
+      setView(to);
+    });
   }
 
   async function openMine() {
@@ -959,26 +989,29 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   async function newBooking() {
     // 前の確定の結果が分からないまま：予約の一覧で見た後なので、受付済みなら続けて別の時刻を取れる。読めなければ止める。
+    const requestGeneration = mutation.begin();
     const gate = holdGate('continue');
     if (gate !== true && !(await gate)) return;
-    cancelledRowsRef.current.clear();
-    setMineRefreshFailed(false);
-    courseRef.current=null;
-    setCourseId(null);
-    setNote('');
-    setPhone('');
-    setBirthday('');
-    setAllergy(EMPTY_ALLERGY_DRAFT);
-    setAllergyAsOther(false);
-    setAllergyError(null);
-    allergyRejections.current=0;
-    setDoneNotice(null);
-    setTarget(null);
-    setResult(null);
-    setStartsAt(null);
-    setError(null);
-    if(store && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
-    setView('pick');
+    moveIfLive(requestGeneration, () => {
+      cancelledRowsRef.current.clear();
+      setMineRefreshFailed(false);
+      courseRef.current=null;
+      setCourseId(null);
+      setNote('');
+      setPhone('');
+      setBirthday('');
+      setAllergy(EMPTY_ALLERGY_DRAFT);
+      setAllergyAsOther(false);
+      setAllergyError(null);
+      allergyRejections.current=0;
+      setDoneNotice(null);
+      setTarget(null);
+      setResult(null);
+      setStartsAt(null);
+      setError(null);
+      if(store && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
+      setView('pick');
+    });
   }
 
   if (loadState === 'loading') return (
@@ -1129,7 +1162,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
                     <Badge tone="confirmed" size="md">{`${zonedParts(r.startsAt,store.timezone).hm} 空きあり`}</Badge>
                     <div><Button variant="restaurant-control" busy={isReferring} disabled={busy || referringStoreId !== null} onClick={async()=>{
                       if(busyRef.current)return;busyRef.current=true;setBusy(true);setReferringStoreId(r.storeId);setReferralError(false);
-                      try {const next=await restaurantBookingApi.referral({storeId:store.id,targetStoreId:r.storeId,date,startsAt:r.startsAt,guestCount,courseId});window.location.assign(next.data.bookingUrl);}
+                      const requestGeneration=mutation.begin();
+                      try {const next=await restaurantBookingApi.referral({storeId:store.id,targetStoreId:r.storeId,date,startsAt:r.startsAt,guestCount,courseId});moveIfLive(requestGeneration,()=>window.location.assign(next.data.bookingUrl));}
                       catch{setReferralError(true);}finally{busyRef.current=false;setBusy(false);setReferringStoreId(null);}
                     }}>{!isReferring && <Icon name="arrow-right" className="h-4 w-4 shrink-0" />}{isReferring ? '移動しています…' : 'この店で予約する'}</Button></div>
                   </div>
