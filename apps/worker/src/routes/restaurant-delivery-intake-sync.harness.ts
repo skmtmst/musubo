@@ -112,7 +112,7 @@ export function post(path: string, body: unknown, confirm?: string, ctx?: Execut
   if (confirm) headers['x-confirm-irreversible'] = confirm;
   return app().request(`/api/restaurant-test/delivery${path}?account_id=account-2`, { method: 'POST', headers, body: JSON.stringify(body) }, env, ctx);
 }
-export type ListedService = { service: string; intakeStatus: string; version: number; sync?: string; checkMark?: number };
+export type ListedService = { service: string; intakeStatus: string; version: number; sync?: string; checkMark?: number; checkReason?: string | null; checkMessage?: string | null };
 export async function list(ctx?: ExecutionContext): Promise<Record<string, ListedService>> {
   const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env, ctx);
   expect(response.status).toBe(200);
@@ -197,19 +197,55 @@ export function addStoreWithTenant(id: string, account: string, pack: boolean) {
 }
 
 /**
- * 最初の読み取り（状態・履歴・試みの数を同じ時点で読む batch）が終わった直後、呼び出し元へ返す前に run を割り込ませる。
- * 履歴と試みの数を別々に読む作りなら、この割り込みが「履歴は前・数は後」の食い違いになる。
+ * 自動の再開の送る権利を取る文（台帳へ送信中の行を書く INSERT … SELECT）の前後に、ほかの処理を1回だけ割り込ませる。
+ * before は権利を取る文を走らせる前、after は権利を取れた（行を書けた）直後に走らせる。
  */
-export function afterFirstSnapshot(run: () => Promise<unknown>) {
-  const original = testDb.db.batch.bind(testDb.db);
-  let first = true;
-  const spy = vi.spyOn(testDb.db, 'batch').mockImplementation(async (statements) => {
-    const result = await original(statements);
-    if (first) {
-      first = false;
-      await run();
-    }
-    return result;
+export function aroundClaim(hooks: { before?: () => Promise<unknown>; after?: () => Promise<unknown> }) {
+  const prepare = testDb.db.prepare.bind(testDb.db);
+  let fired = false;
+  const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+    const stmt = prepare(sql);
+    if (!sql.startsWith('INSERT INTO rt_delivery_dispatches') || !sql.includes('FROM rt_delivery_service_states s')) return stmt;
+    const bind = stmt.bind.bind(stmt);
+    stmt.bind = (...values) => {
+      const bound = bind(...values);
+      const run = bound.run.bind(bound);
+      bound.run = async <T = unknown>() => {
+        const first = !fired;
+        fired = true;
+        if (first && hooks.before) await hooks.before();
+        const result = await run<T>();
+        if (first && hooks.after && result.meta.changes === 1) await hooks.after();
+        return result;
+      };
+      return bound;
+    };
+    return stmt;
   });
   return () => spy.mockRestore();
+}
+
+/** この仕組みで受けた停止（状態の行と、届いた版つきの停止の行）を置く。 */
+export function seedStop(input: { store?: string; account?: string; service?: Service; until: number; version?: number; createdAt?: number }) {
+  const version = input.version ?? 1;
+  const store = input.store ?? 'store-shibuya';
+  const service = input.service ?? 'demaecan';
+  seedState({ store, account: input.account, service, status: 'stopped', until: input.until, version });
+  const startedMs = nextMs();
+  insertOp({ id: `${store}-${service}-stop-${version}`, store, account: input.account, service, action: 'intake_stop', status: 'succeeded', reach: 'delivered',
+    target: version, until: input.until, startedMs, completedMs: startedMs + 1, createdAt: input.createdAt ?? NOW_SEC - 60 });
+}
+
+/** 台帳のどの行の送り始め・返事よりも後の時刻（置いた行どうしが時間で重ならないように）。 */
+function nextMs(): number {
+  const row = testDb.raw.prepare(`SELECT COALESCE(MAX(MAX(COALESCE(started_at_ms, 0)), MAX(COALESCE(completed_at_ms, 0))), 0) AS last FROM rt_delivery_dispatches`).get() as { last: number };
+  return row.last + 10;
+}
+
+/** 自動の再開の行（今の停止の期限を「どの停止への再開か」として持つ）を置く。 */
+export function insertAutoResume(input: { id: string; until: number; status: string; reach: string | null; target?: number; createdAt?: number; errorCode?: string; startedMs?: number; completedMs?: number | null }) {
+  const startedMs = input.startedMs ?? nextMs();
+  insertOp({ id: input.id, action: 'intake_resume', status: input.status, reach: input.reach, target: input.target ?? 2, until: input.until,
+    startedMs, completedMs: input.completedMs === undefined ? startedMs + 5 : input.completedMs, createdAt: input.createdAt });
+  if (input.errorCode) testDb.raw.prepare('UPDATE rt_delivery_dispatches SET error_code = ? WHERE id = ?').run(input.errorCode, input.id);
 }
