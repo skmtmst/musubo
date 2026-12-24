@@ -15,7 +15,9 @@ export type ApprovalRun =
   /** 判断は保存済み。案件の動作だけが残った。 */
   | { kind: 'offer_actions_left'; failures: OfferActionFailures }
   /** 判断は保存済み。報酬の記録・マイル・案件の動作のどこかで止まった。 */
-  | { kind: 'followup_left' };
+  | { kind: 'followup_left' }
+  /** 途中で止まり、今の状態も読めない。保存できたとも、できていないとも言えない。 */
+  | { kind: 'unverified'; cause: unknown };
 
 /** 判断は保存済みで、後の処理が途中で止まった時の案内。同じ判断を送り直すと、残った分だけをやり直す。 */
 export function followupLeftMessage(status: Decision): string {
@@ -29,7 +31,8 @@ export function followupLeftMessage(status: Decision): string {
  *
  * 判断の保存と後の処理は別々の書き込みなので、途中の例外だけでは保存の成否が決まらない。
  * 例外の時は今の状態を読み直し、求めた判断になっていれば「保存済み・後の処理が残った」と返す。
- * 状態を読めない時と、保存前に止まった時は、元の例外をそのまま投げる。
+ * 状態を読めない時は「確認できない」と返す。例外を投げるのは、まだ保存されていないと読めた時だけ。
+ * 確かめるのはここの1回だけにする。呼ぶ側で読み直すと、別の時点の状態で分類してしまう。
  */
 export async function runConversionApproval(
   c: Context<Env>,
@@ -57,13 +60,14 @@ export async function runConversionApproval(
     return { kind: 'done', alreadySet: decided.outcome === 'already_set' };
   } catch (cause) {
     const current = await readApprovalStatus(db, eventId);
+    if (current === null) return { kind: 'unverified', cause };
     if (current === status) {
       logger.error('conversions.approval_followup_failed');
       if (!audited) audit();
       return { kind: 'followup_left' };
     }
     // 保存した後に、ほかの人が別の判断へ変えていた。
-    if (current && current !== expectedStatus) {
+    if (current !== expectedStatus) {
       return { kind: 'refused', outcome: 'conflict', currentStatus: current };
     }
     throw cause;
@@ -71,7 +75,7 @@ export async function runConversionApproval(
 }
 
 /** 今の判断。読めない時は null で、保存できたとも、できていないとも言わない。 */
-export async function readApprovalStatus(db: D1Database, eventId: string): Promise<Decided['currentStatus'] | null> {
+async function readApprovalStatus(db: D1Database, eventId: string): Promise<Decided['currentStatus'] | null> {
   try {
     const row = await db
       .prepare(`SELECT approval_status, 1 AS found FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL`)

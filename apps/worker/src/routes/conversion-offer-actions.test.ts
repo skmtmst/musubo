@@ -645,6 +645,26 @@ describe('N-212 承認確定時の案件動作', () => {
       expect((await patch('ev-1', { status: 'approved', expectedStatus: 'approved' }, owner, db)).status).toBe(500);
     });
 
+    test('確かめの1回目だけが落ち、後からは承認済みと読める時も、一括は通常の失敗に数えない', async () => {
+      seedReady();
+      let reads = 0;
+      const db = new Proxy(sqlite.db, {
+        get(target, key) {
+          if (key === 'prepare') return (sql: string) => {
+            if (/INTO engagement_events/i.test(sql)) throw new Error('D1_ERROR 一時的な障害');
+            if (/1 AS found/i.test(sql) && (reads += 1) === 1) throw new Error('D1_ERROR 一時的な障害');
+            return target.prepare(sql);
+          };
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const res = (await (await bulk([{ id: 'ev-1', status: 'approved', expectedStatus: 'pending' }], owner, db)).json()) as { data: { succeeded: string[]; failed: unknown[] } };
+      expect(statusOf('ev-1')).toBe('approved');
+      expect(res.data.succeeded).toEqual([]);
+      expect(res.data.failed).toEqual([{ id: 'ev-1', decision: 'unknown', error: expect.stringContaining('結果を確認できませんでした') }]);
+    });
+
     test('後の処理の途中でほかの人が却下したら、承認が保存済みとは言わず競合にする', async () => {
       seedReady();
       const db = new Proxy(sqlite.db, {

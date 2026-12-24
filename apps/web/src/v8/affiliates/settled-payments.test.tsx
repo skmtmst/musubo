@@ -10,6 +10,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import type { AffiliateSettlementRecord } from '@/lib/api'
 const toastSpy = vi.hoisted(() => vi.fn())
 vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toastSpy }))
+import { forgetPaymentConfirmMemory, holdPaymentConfirm, readHeldPaymentConfirm } from './payment-confirm-memory'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SettledPayments, SettledPaymentsDrawer } from './settled-payments'
 
@@ -48,7 +49,7 @@ beforeEach(() => {
     return json({ success: true, data: [] })
   }))
 })
-afterEach(() => { cleanup(); toastSpy.mockClear(); vi.unstubAllGlobals(); clearApiReadCache(); verifiedStaffRole(null) })
+afterEach(() => { cleanup(); forgetPaymentConfirmMemory(); sessionStorage.clear(); toastSpy.mockClear(); vi.unstubAllGlobals(); clearApiReadCache(); verifiedStaffRole(null) })
 
 const show = (props: Partial<React.ComponentProps<typeof SettledPayments>> = {}) =>
   render(<SettledPayments person={{ id: 'aff-1', name: '山田太郎', lineLinked: true }} accountId="acc-1" readonly={false} {...props} />)
@@ -215,6 +216,18 @@ it('開いたままの再描画・画面へ戻る操作では、確定した支�
   ui.rerender(<SettledPayments person={{ id: 'aff-1', name: '山田太郎', lineLinked: true }} accountId="acc-1" readonly={false} />)
   await act(async () => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); await new Promise((resolve) => setTimeout(resolve, 30)) })
   expect(server.reads).toHaveLength(1)
+})
+
+it.each([
+  ['見つかれば外す', 'confirm-key-1', true, true],
+  ['見つからなければ残す', 'confirm-key-1', false, false],
+  ['別の確定の控えには触れない', 'confirm-key-2', true, false],
+])('結果待ちの確定の控えは、同じ鍵の記録が%s', async (_name, heldKey, matchesKey, released) => {
+  holdPaymentConfirm('acc-1', 'aff-1', { key: heldKey, statementKey: 'st-key', amount: 31400, conversionCount: 12, before: null })
+  server.items = [record({ matchesKey })]
+  show({ settlementKey: 'confirm-key-1' })
+  await screen.findByText('¥31,400（12 件）')
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1') === null).toBe(released)
 })
 
 it('確定の返事が切れたら、その操作の鍵で確定した支払いを開ける', async () => {

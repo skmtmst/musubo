@@ -115,7 +115,7 @@ vi.mock('./display', async (original) => ({
 
 import ApprovalsTab from './approvals'
 import { resetUnconfirmedBulk } from './unconfirmed-bulk'
-import { hasFollowupLeft, resetFollowupLeft } from './followup-left'
+import { FollowupLeftNote, hasFollowupLeft, resetFollowupLeft } from './followup-left'
 import { ApiError } from '@/lib/api/transport/errors'
 
 beforeEach(() => {
@@ -980,6 +980,47 @@ it('まとめて認めて後の処理だけが残った成果は、失敗に数�
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' })) })
   expect(state.approveOne).toHaveBeenCalledWith('ev-c1', 'approved')
   await waitFor(() => expect(screen.queryByText(leftNote)).toBeNull())
+})
+
+it('残りのやり直しの途中で店を替えたら、前の店の次の成果は送らず、戻ると続きからやり直せる', async () => {
+  const saved = (id: string) => ({ id, error: '承認は保存しました。後の処理が終わっていません。', decision: 'saved' })
+  const view = await bulkApproveAC({ succeeded: [], failed: [saved('ev-a1'), saved('ev-c1')] })
+  const redo = await screen.findByRole('button', { name: '残りの処理をやり直す' })
+  let answer!: (value: unknown) => void
+  state.approveOne.mockClear()
+  state.approveOne.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+  await act(async () => { fireEvent.click(redo) })
+  expect(state.approveOne).toHaveBeenCalledTimes(1)
+  const first = state.approveOne.mock.calls[0]![0] as string
+
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+  await act(async () => { answer({ success: true, data: { id: first, approvalStatus: 'approved' } }); await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(state.approveOne).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('button', { name: '残りの処理をやり直す' })).toBeNull()
+
+  state.account = 'shop-a'
+  view.rerender(<ApprovalsTab />)
+  const again = await screen.findByRole('button', { name: '残りの処理をやり直す' })
+  const other = first === 'ev-a1' ? 'ev-c1' : 'ev-a1'
+  await act(async () => { fireEvent.click(again) })
+  expect(state.approveOne.mock.calls.slice(1)).toEqual([[other, 'approved']])
+})
+
+it('替えた先の店にも残りがある時、前の店のやり直しの「処理中」を持ち込まず、前の店の続きも送らない', async () => {
+  const left = (id: string) => ({ id, label: id, action: 'approved' as const, message: '承認は保存しました。' })
+  const settledA = vi.fn()
+  let answer!: (value: unknown) => void
+  state.approveOne.mockClear()
+  state.approveOne.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+  const view = render(<FollowupLeftNote accountId="shop-a" items={[left('ev-a1'), left('ev-a2')]} onSettled={settledA} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' })) })
+  view.rerender(<FollowupLeftNote accountId="shop-b" items={[left('ev-b1')]} onSettled={() => {}} />)
+  expect(screen.getByRole('button', { name: '残りの処理をやり直す' })).toHaveProperty('disabled', false)
+  await act(async () => { answer({ success: true, data: { id: 'ev-a1', approvalStatus: 'approved' } }); await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(state.approveOne).toHaveBeenCalledTimes(1)
+  expect(settledA).not.toHaveBeenCalled()
 })
 
 it('まとめて認めて保存できたか分からない成果は、失敗ではなく結果を確認できない成果に入れる', async () => {

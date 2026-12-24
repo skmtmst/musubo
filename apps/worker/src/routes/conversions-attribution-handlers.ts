@@ -4,7 +4,7 @@ import { fail } from '../lib/fail.js';
 import { getAttributionDecisionView } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { readApprovalDecision, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId, bulkApprovalReviewCheck, verifyBulkApprovalAccountScope } from './conversions-definition.js';
-import { followupLeftMessage, readApprovalStatus, runConversionApproval } from './conversion-approval-run.js';
+import { followupLeftMessage, runConversionApproval } from './conversion-approval-run.js';
 import type { Context } from 'hono';
 
 export const get__api_conversions_events_id_attribution_1 = async (c: Context<Env, "/api/conversions/events/:id/attribution">) => {
@@ -84,6 +84,8 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
           data: { id: eventId, currentStatus: run.currentStatus },
         }, 422, ["status","expectedStatus"]);
     }
+    // 保存できたか分からない。500 を返し、画面には「結果を確認できない」と扱わせる。
+    if (run.kind === 'unverified') throw run.cause;
     // 判断は保存済みで、後の処理だけが残った。失敗とも成功とも返さず、同じ判断を送り直して残りを終えられることを伝える。
     // 422 を返す: 500 だと画面は「結果を確認できない」としか言えない。
     if (run.kind === 'offer_actions_left') {
@@ -169,6 +171,12 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
           });
           continue;
         }
+        // 保存できたか分からない。失敗にも成功にも数えず、確かめてもらう。
+        if (run.kind === 'unverified') {
+          logger.error('conversions.conversions_approvals_bulk_post_unverified');
+          result.failed.push({ id: itemId, error: '結果を確認できませんでした。一覧を読み直して今の状態を確かめてください', decision: 'unknown' });
+          continue;
+        }
         // 判断は保存済みで、後の処理だけが残った。succeeded へは入れず、保存済みの印を付けて分ける。
         if (run.kind === 'offer_actions_left' || run.kind === 'followup_left') {
           result.failed.push({
@@ -183,11 +191,8 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
         // m22u : 途中の失敗で全体を500にしない。処理済み・失敗の一覧を
         // 必ず返し、一部だけ承認済みのまま黙って止まらないようにする。
         logger.error("conversions.conversions_approvals_bulk_post_failed");
-        // 今の状態も読めない時は、保存できたかどうか分からないと印を付ける。
-        const unreadable = itemId !== '' && await readApprovalStatus(c.env.DB, itemId) === null;
-        result.failed.push(unreadable
-          ? { id: itemId, error: '結果を確認できませんでした。一覧を読み直して今の状態を確かめてください', decision: 'unknown' }
-          : { id: itemId, error: '処理できませんでした。もう一度お試しください' });
+        // ここに来るのは、判断を送る前か、まだ保存されていないと確かめた後だけ。
+        result.failed.push({ id: itemId, error: '処理できませんでした。もう一度お試しください' });
       }
     }
     return c.json({ success: true, data: result });

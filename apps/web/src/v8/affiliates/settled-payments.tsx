@@ -15,6 +15,7 @@ import { formatNumber } from '@/lib/format'
 import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 import { formatDate, formatYen } from './display'
 import { StatusPill } from './parts'
+import { readHeldPaymentConfirm, releasePaymentConfirm } from './payment-confirm-memory'
 import { isUncertainFailure } from './uncertain-failure'
 import styles from './affiliate-drawer.module.css'
 
@@ -79,6 +80,10 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
       if (generation.current !== mine) return
       if (!response.success) throw new Error(response.error)
       if (!Array.isArray(response.data?.items)) throw new Error('確定した支払いを読み込めませんでした')
+      /* 結果待ちだった確定の記録が見つかれば、済んだと分かるので、確定の窓に残した控えを外す。 */
+      if (settlementKey && readHeldPaymentConfirm(accountId, person.id)?.key === settlementKey && response.data.items.some((record) => record.matchesKey)) {
+        releasePaymentConfirm(accountId, person.id)
+      }
       setRecords(response.data.items)
       setTruncated(response.data.truncated)
       setPhase('ready')
