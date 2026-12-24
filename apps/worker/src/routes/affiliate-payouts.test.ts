@@ -124,7 +124,7 @@ beforeEach(() => {
     generatedBy: 'staff-1',
     snapshotJson: '{}',
   }));
-  dbMocks.confirmAffiliateStatementFile.mockResolvedValue(true);
+  dbMocks.confirmAffiliateStatementFile.mockResolvedValue('stored');
   dbMocks.rollbackUnstoredAffiliateStatement.mockResolvedValue(true);
   dbMocks.createAffiliateStatement.mockResolvedValue({
     id: 'statement-1', affiliateId: 'affiliate-1', settlementId: 'settlement-1', version: 1,

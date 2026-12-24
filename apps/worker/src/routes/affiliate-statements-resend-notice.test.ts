@@ -67,6 +67,7 @@ describe('明細の知らせだけを送り直す', () => {
   });
   afterEach(() => {
     LineClient.prototype.pushMessage = originalPush;
+    vi.useRealTimers();
     sqlite.close();
   });
 
@@ -121,7 +122,8 @@ describe('明細の知らせだけを送り直す', () => {
   const totals = () => ({ statements: count('affiliate_statements'), pushes: pushes.length, files: files.size });
   const failOnce = (failure: () => Error) => { onPush = async () => { onPush = async () => {}; throw failure(); }; };
   const temporary = () => Object.assign(new Error('LINE API error: 503'), { status: 503 });
-  const longAgo = () => sqlite.exec("UPDATE affiliate_statements SET created_at = '2026-08-31T00:00:00.000Z'");
+  const longAgo = () => sqlite.exec(`UPDATE affiliate_statements SET created_at = '2026-08-31T00:00:00.000Z';
+    UPDATE outbound_send_requests SET created_at = '2026-08-31T00:00:00.000Z' WHERE failure_code = 'STATEMENT_NOTICE_PENDING'`);
 
   /* 発行を1か所で止め、その間に2つの画面から送り直しを押し、発行を先へ進める。 */
   it.each([
@@ -387,6 +389,63 @@ describe('明細の知らせだけを送り直す', () => {
     expect(puts).toBe(1);
     expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
     expect(sqlite.prepare('SELECT id, total_amount_minor, created_at, expires_at, pdf_object_key FROM affiliate_statements').get()).toEqual(before);
+  });
+
+  /* 先に始めた処理（先発）の結末 × 後から押した処理（後発）が明細を読む時・進む時 × 後発の保存の結末。発行済みが未発行に戻らないこと。 */
+  const STAGES = ['始める前', '保存の途中', '終わった後'] as const;
+  const races = (['仕上げ直し', '最初の発行'] as const).flatMap((first) =>
+    (['成功', '失敗', '途中で落ちる', '落ちたと見えて後から成功', '落ちたと見えて後から失敗'] as const).flatMap((ending) =>
+      STAGES.flatMap((read, from) => STAGES.slice(from).flatMap((go) =>
+        (['成功', '失敗'] as const).map((later) => ({ first, ending, read, go, later })))))
+      .filter((race) => first === '仕上げ直し' || race.read !== '始める前'));
+  it.each(races)('先発の$firstが$ending・後発は$readに読み$goに進んで保存$later：発行済みは未発行に戻らず、知らせは1通まで', async ({ first, ending, read, go, later }) => {
+    // 時計を止め、10分は時計を進めて作る。どの処理も同じミリ秒に重なる。
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T03:00:00.000Z') });
+    const passLimit = () => vi.setSystemTime(Date.now() + 11 * 60_000);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const row = () => sqlite.prepare('SELECT id, total_amount_minor, expires_at, pdf_object_key, file_checksum, created_at FROM affiliate_statements').get() as Record<string, unknown> | undefined;
+    let issuedRow: Record<string, unknown> | null = null;
+    const check = () => {
+      const now = row();
+      if (issuedRow) expect(now).toEqual(issuedRow);
+      if (now?.file_checksum) { issuedRow = now; expect(files.has(String(now.pdf_object_key))).toBe(true); }
+      expect(pushes.length).toBeLessThanOrEqual(1);
+    };
+    const saving = gate();
+    let firstFails = false;
+    let laterFails = later === '失敗';
+    if (first === '仕上げ直し') { const crash = gate(); onPut = crash.pass; void issue(); await crash.reached; passLimit(); }
+    const startFirst = async () => {
+      onPut = async () => { await saving.pass(); if (firstFails) { firstFails = false; throw new Error('R2 down'); } };
+      const running = issue('issue-key-1');
+      await saving.reached;
+      onPut = async () => { if (laterFails) { laterFails = false; throw new Error('R2 down'); } };
+      return running;
+    };
+    let firstRun: Promise<unknown> = Promise.resolve();
+    let laterRun: Promise<unknown> = Promise.resolve();
+    const held = gate();
+    const at = async (stage: (typeof STAGES)[number]) => {
+      if (read === stage) { noticeGate = held; laterRun = issue('issue-key-2'); await Promise.race([held.reached, laterRun]); noticeGate = null; }
+      if (go === stage) { held.release(); await laterRun; }
+      check();
+    };
+    await at('始める前');
+    let done: Promise<unknown> = Promise.resolve();
+    if (first === '仕上げ直し' && files.size > 0) { firstRun = issue('issue-key-1'); await firstRun; }
+    else { const started = startFirst(); done = started; await saving.reached; await settle(); }
+    await at('保存の途中');
+    const late = ending.startsWith('落ちたと見えて');
+    if (ending === '成功' || ending === '失敗') { firstFails = ending === '失敗'; saving.release(); await done; }
+    else passLimit();
+    check();
+    await at('終わった後');
+    if (late) { firstFails = ending.endsWith('失敗'); saving.release(); await done; check(); }
+    laterFails = false; firstFails = false;
+    await issue('issue-key-3');
+    check();
+    expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
+    expect(row()?.file_checksum).toBeTruthy();
   });
 
   it('仕上げ直しの途中でもう一度止まっても、10分後に仕上げられ、明細も知らせも1つのまま', async () => {

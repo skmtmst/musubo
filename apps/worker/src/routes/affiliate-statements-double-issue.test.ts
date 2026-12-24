@@ -696,7 +696,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     });
   });
 
-  it('先発の保存が10分を超えて続き、先発がPDF保存失敗で行を巻き戻したあとに後発のPDF保存が終わったときは成功を返さず、孤児PDFを片づけて再発行できる状態にする', async () => {
+  it('先発の保存が10分を超えて続き、後発が引き継いだあとに先発がPDF保存に失敗しても、引き継がれた明細は消さず、後発が1枚・1通で仕上げる', async () => {
     let markFirstPutEntered!: () => void;
     const enteredFirstPut = new Promise<void>((resolve) => {
       markFirstPutEntered = resolve;
@@ -735,6 +735,55 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     const firstRes = await firstReq;
     expect(firstRes.status).toBe(502);
 
+    resolveSecondPut();
+    const secondRes = await secondReq;
+    expect(secondRes.status).toBe(200);
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_statements').get()).toEqual({ c: 1 });
+    expect(r2Objects.size).toBe(1);
+    expect(pushes).toHaveLength(1);
+    expect((await getClosedAccountSettlement(db, period))?.affiliates[0]?.statementIssued).toBe(true);
+  });
+
+  it('先発の保存が10分を超えて続き、後発の保存の途中で明細の行が無くなったときは成功を返さず、孤児PDFを片づけて再発行できる状態にする', async () => {
+    let markFirstPutEntered!: () => void;
+    const enteredFirstPut = new Promise<void>((resolve) => {
+      markFirstPutEntered = resolve;
+    });
+    let markSecondPutEntered!: () => void;
+    const enteredSecondPut = new Promise<void>((resolve) => {
+      markSecondPutEntered = resolve;
+    });
+    let rejectFirstPut!: (err: Error) => void;
+    const firstPutGate = new Promise<void>((_, reject) => {
+      rejectFirstPut = reject;
+    });
+    let resolveSecondPut!: () => void;
+    const secondPutGate = new Promise<void>((resolve) => {
+      resolveSecondPut = resolve;
+    });
+    let putCount = 0;
+    putInterceptor = async () => {
+      putCount += 1;
+      if (putCount === 1) {
+        markFirstPutEntered();
+        await firstPutGate;
+      } else if (putCount === 2) {
+        markSecondPutEntered();
+        await secondPutGate;
+      }
+    };
+
+    const firstReq = postStatement({ idempotencyKey: 'vanished-row-a-0001' });
+    await enteredFirstPut;
+    passPreparingLimit();
+    const secondReq = postStatement({ idempotencyKey: 'vanished-row-b-0002' });
+    await enteredSecondPut;
+
+    rejectFirstPut(new Error('R2 first put failed'));
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(502);
+
+    sqlite.exec('DELETE FROM affiliate_statements; DELETE FROM outbound_send_requests');
     resolveSecondPut();
     const secondRes = await secondReq;
     expect(secondRes.status).toBe(502);
