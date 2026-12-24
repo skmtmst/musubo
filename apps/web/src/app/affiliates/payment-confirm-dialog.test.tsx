@@ -9,6 +9,7 @@
  *   - チェックを外して確定すると明細・通知の口を呼ばないこと
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
@@ -86,6 +87,7 @@ function renderDialog(settlement: { bankProfileRegistered: boolean } | null) {
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   fixture.confirmCalls = 0
   fixture.confirmKeys = []
   fixture.confirmVersions = []
@@ -103,6 +105,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  verifiedStaffRole(null)
   cleanup()
   sessionStorage.clear()
   forgetPaymentConfirmMemory()

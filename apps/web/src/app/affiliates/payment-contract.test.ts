@@ -2,6 +2,7 @@
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const mocks = vi.hoisted(() => ({
   settlementPreview: vi.fn(),
@@ -118,6 +119,7 @@ const sampleSettlement = {
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   vi.clearAllMocks()
   defaultLedgerIssued.clear()
   mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
@@ -170,6 +172,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  verifiedStaffRole(null)
   cleanup()
 })
 

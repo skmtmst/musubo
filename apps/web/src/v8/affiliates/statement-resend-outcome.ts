@@ -61,14 +61,16 @@ export function resendAwayParts(outcome: StatementResendOutcome): string[] {
   return parts
 }
 
-type NoticeRecord = { status: 'failed' | 'unknown' | 'skipped'; retryable: boolean; uncertain: boolean }
+type NoticeRecord = { affiliateName: string; status: 'sent' | 'failed' | 'unknown' | 'skipped'; retryable: boolean; uncertain: boolean; unrecorded?: boolean; preparing?: boolean }
 
 /** 発行済みの明細のうち、LINEの知らせに確かめることがある人の見出し。 */
 export function unnotifiedHeading(records: NoticeRecord[]): string {
   const total = formatNumber(records.length)
   const skipped = records.filter((item) => item.status === 'skipped').length
-  const unconfirmed = records.filter((item) => item.uncertain || item.status === 'unknown').length
+  const unconfirmed = records.filter((item) => item.uncertain || item.preparing || item.status === 'unknown').length
   const undelivered = records.length - skipped - unconfirmed
+  if (records.every((item) => item.preparing)) return `${total} 人分の支払明細かLINEの知らせを処理しています。少し待って読み直してください。`
+  if (records.every((item) => item.unrecorded)) return `${total} 人分の支払明細は発行済みですが、LINEで知らせたかの記録がありません。`
   if (skipped === records.length) return `${total} 人分の支払明細は発行済みですが、LINEにつながっていないため知らせていません。`
   if (undelivered === records.length) return `${total} 人分の支払明細は発行済みですが、LINEの知らせが届いていません。`
   if (unconfirmed === records.length) return `${total} 人分の支払明細は発行済みですが、LINEの知らせの送達を確認できていません。`
@@ -78,4 +80,16 @@ export function unnotifiedHeading(records: NoticeRecord[]): string {
     skipped > 0 ? `つながっていない ${formatNumber(skipped)} 人` : '',
   ].filter(Boolean)
   return `${total} 人分のLINEの知らせを確かめてください（${parts.join('・')}）。明細は発行済みです。`
+}
+
+/** 1人分の案内。何が起きたかと、送り直せるかどうかを1行で伝える。 */
+export function unnotifiedLine(item: NoticeRecord): string {
+  if (item.uncertain) return `${item.affiliateName}：返事が無く、送り直せたか確認できませんでした（状態を読み直すまで送り直しません）`
+  if (item.preparing) return `${item.affiliateName}：明細か知らせを処理している途中です（少し待って読み直してください）`
+  if (item.status === 'skipped') return `${item.affiliateName}：LINEにつながっていないため知らせていません（明細は作成済みです）`
+  if (item.unrecorded) return `${item.affiliateName}：知らせたかは記録がありません（二重送信を防ぐため送り直しません）`
+  if (item.status === 'unknown') return `${item.affiliateName}：通信が切れたため届いたか確認できませんでした（二重送信を防ぐため自動では送り直しません）`
+  return item.retryable
+    ? `${item.affiliateName}：LINEの一時エラーで知らせを送れませんでした（明細は作成済みです）`
+    : `${item.affiliateName}：LINEの送信先を確認できず知らせを送れませんでした（明細は作成済みです）`
 }

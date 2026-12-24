@@ -28,7 +28,7 @@ const NOT_ISSUED: Person = { statementIssued: false }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const ledger = (state: Person) => json({ success: true, data: {
   settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null,
-  affiliates: [{ ...person, statementIssued: state.statementIssued, statementNotificationStatus: state.status, statementNotificationRetryable: state.status === 'failed' }],
+  affiliates: [{ ...person, statementIssued: state.statementIssued, statementId: state.statementIssued ? 'st-1' : undefined, statementNotificationStatus: state.status, statementNotificationRetryable: state.status === 'failed' }],
 } })
 const server = { state: FAILED, hold: false, path: '', reads: 0, sends: 0, held: [] as Array<(response: Response) => void>, reply: null as null | (() => Promise<Response>) }
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(String(input))
-    if (url.pathname === '/api/affiliate-statements' && init?.method === 'POST') { server.sends += 1; return server.reply!() }
+    if (/^\/api\/affiliate-statements(\/st-1\/resend-notice)?$/.test(url.pathname) && init?.method === 'POST') { server.sends += 1; return server.reply!() }
     if (url.pathname === '/api/affiliate-settlements/preview') return json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, affiliates: [person], previewVersion: 'a'.repeat(64) } })
     if (url.pathname !== '/api/affiliate-settlements/current') return json({ success: true, data: [] })
     server.reads += 1

@@ -21,31 +21,37 @@ const record = (over: Partial<AffiliateSettlementRecord> = {}): AffiliateSettlem
   amount: 31400, conversionCount: 12, statement: null, matchesKey: false, statementIssuable: true, ...over,
 })
 const STATEMENT = { id: 'st-1', createdAt: '2026-12-24T03:00:00Z', expiresAt: null }
-const issued = (notificationStatus: AffiliateSettlementRecord['notificationStatus'], notificationRetryable = false) => record({ statement: STATEMENT, notificationStatus, notificationRetryable })
+const issued = (notificationStatus: AffiliateSettlementRecord['notificationStatus'], notificationRetryable = false, over: Partial<AffiliateSettlementRecord> = {}) => record({ statement: STATEMENT, statementState: 'ready', notificationStatus, notificationRetryable, notificationRecorded: true, ...over })
 
 const server = {
   items: [] as AffiliateSettlementRecord[],
   truncated: false,
+  me: null as ReturnType<typeof readStaffIdentity>,
   read: null as null | (() => Response | Promise<Response>),
   issue: (() => json({})) as () => Response | Promise<Response>,
   reads: [] as string[],
   sent: [] as Array<{ key: string | null; body: Record<string, unknown> }>,
+  resend: (() => json({})) as () => Response | Promise<Response>,
+  resent: [] as Array<{ path: string; body: Record<string, unknown> }>,
   confirm: lost as () => Response,
 }
 
 beforeEach(() => {
-  Object.assign(server, { items: [record()], truncated: false, read: null, reads: [], sent: [], confirm: lost })
+  Object.assign(server, { items: [record()], truncated: false, read: null, reads: [], sent: [], resent: [], confirm: lost })
+  server.resend = () => { server.items = [issued('sent')]; return json({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true, notificationStatus: 'sent', notificationRetryable: false, notificationRecorded: true }) }
   server.issue = () => { server.items = [issued('sent')]; return json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }, 201) }
   setCsrfToken('csrf-test')
   clearApiReadCache()
   verifiedStaffRole('owner')
+  server.me = readStaffIdentity()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(String(input))
     if (url.pathname === '/api/affiliate-payments/aff-1/settlements') { server.reads.push(url.search); return server.read ? server.read() : json({ success: true, data: { items: server.items, truncated: server.truncated } }) }
     if (url.pathname === '/api/affiliate-statements') { server.sent.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) }); return server.issue() }
+    if (url.pathname.endsWith('/resend-notice')) { server.resent.push({ path: url.pathname, body: JSON.parse(String(init?.body)) }); return server.resend() }
     if (url.pathname === '/api/affiliate-payments/aff-1/confirm') return server.confirm()
     if (url.pathname === '/api/affiliate-payments/aff-1/preview') return json({ success: true, data: { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', amount: 1000, conversionCount: 1, targetVersion: 'v1', periodFrom: null, periodTo: '2026-12-31T14:59:59.999Z', closeDate: null, paymentDate: null, bankDestination: null, breakdown: [] } })
-    if (url.pathname === '/api/staff/me') return json({ success: true, data: readStaffIdentity() })
+    if (url.pathname === '/api/staff/me') return server.me ? json({ success: true, data: server.me }) : json({ success: false, error: '一時的な不調' }, 503)
     return json({ success: true, data: [] })
   }))
 })
@@ -62,6 +68,9 @@ it.each([
   ['送り直せない失敗', issued('failed'), '明細は作りました。LINEの知らせは送れませんでした', null],
   ['届いたか不明', issued('unknown'), '明細は作りました。知らせが届いたか確認できません。本人に確かめてください', null],
   ['LINE未連携', issued('skipped'), '明細は作りました。LINEにつながっていないため知らせていません', null],
+  ['作っている途中', record({ statement: STATEMENT, statementState: 'preparing' }), '明細を作っている途中です。少し待って読み直してください', '読み直す'],
+  ['作る途中で止まった', record({ statement: STATEMENT, statementState: 'stalled' }), '明細を作る途中で止まりました。もう一度作れます', '明細を作る'],
+  ['知らせの記録が無い', issued('unknown', false, { notificationRecorded: false }), '明細は作りました。知らせたかは記録がありません', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
   server.items = [item]
@@ -115,23 +124,72 @@ it('返事が切れたあと読み直しもできない時は、今の状態を�
   expect(await screen.findByText('明細はまだ作っていません')).toBeTruthy()
 })
 
-it('断られた時は、窓を開いたまま理由を出す', async () => {
-  server.issue = () => json({ success: false, error: '明細対象が更新されています' }, 409)
+it('断られた時は、一覧を読み直して理由と今の版を出し、次は新しい版で送る', async () => {
+  server.issue = () => { server.items = [record({ version: 4, amount: 30000 })]; return json({ success: false, error: '締め内容が更新されています', code: 'VERSION_CONFLICT' }, 409) }
   show()
-  const dialog = await open()
-  fireEvent.click(within(dialog).getByRole('button', { name: '明細を作って知らせる' }))
-  await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toMatch(/\S/))
+  const go = () => within(screen.getByRole('dialog')).getByRole('button', { name: '明細を作って知らせる' })
+  await open()
+  fireEvent.click(go())
+  expect(await screen.findByText('¥30,000（12 件）')).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('alert').textContent).toContain('下に、読み直した今の状態を出しています。')
   expect(screen.queryByText(/確認できませんでした/)).toBeNull()
+  expect(server.reads).toHaveLength(2)
+  await open()
+  fireEvent.click(go())
+  await waitFor(() => expect(server.sent.map((item) => item.body.expectedVersion)).toEqual([3, 4]))
 })
 
-it('送れなかった知らせは、明細を作り直さないと伝えて送り直す', async () => {
+it('送れなかった知らせは、明細を作り直さないと伝え、明細のIDを付けた口だけで送り直す', async () => {
   server.items = [issued('failed', true)]
   show()
   const dialog = await open('知らせだけ送り直す')
   expect(dialog.textContent).toContain('明細は作り直しません。')
   fireEvent.click(within(dialog).getByRole('button', { name: '送り直す' }))
   expect(await screen.findByText('明細を作り、LINEで知らせました')).toBeTruthy()
-  expect(server.sent).toHaveLength(1)
+  expect(server.resent).toEqual([{ path: '/api/affiliate-statements/st-1/resend-notice', body: { lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-1' } }])
+  expect(server.sent).toEqual([])
+})
+
+it('送り直す間に明細が無くなっていたら、作り直さず、今の状態を出す', async () => {
+  server.items = [issued('failed', true)]
+  server.resend = () => { server.items = [record()]; return json({ success: false, error: '送り直す明細が見つかりません。知らせは送っていません', code: 'STATEMENT_NOT_FOUND' }, 404) }
+  show()
+  fireEvent.click(within(await open('知らせだけ送り直す')).getByRole('button', { name: '送り直す' }))
+  expect(await screen.findByText('明細はまだ作っていません')).toBeTruthy()
+  expect(screen.getByRole('alert')).toBeTruthy()
+  expect(server.sent).toEqual([])
+})
+
+it('別の画面で先に送れていた時は、すでに送れていたと伝える', async () => {
+  server.items = [issued('failed', true)]
+  server.resend = () => { server.items = [issued('sent')]; return json({ success: true, data: { statementId: 'st-1' }, notificationAttempted: false, notificationStatus: 'sent' }) }
+  show()
+  fireEvent.click(within(await open('知らせだけ送り直す')).getByRole('button', { name: '送り直す' }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith('山田太郎 へのLINEの知らせは、すでに送れていました。'))
+})
+
+it('作っている途中の明細は、読み直すだけで何も送らない', async () => {
+  server.items = [record({ statement: STATEMENT, statementState: 'preparing' })]
+  show()
+  server.items = [issued('sent')]
+  fireEvent.click(await screen.findByRole('button', { name: '読み直す' }))
+  expect(await screen.findByText('明細を作り、LINEで知らせました')).toBeTruthy()
+  expect([server.sent, server.resent]).toEqual([[], []])
+})
+
+it('権限を読めるまでは、一覧も操作も出さず、読めなければ読み直せて、読めた後に出す', async () => {
+  const me = server.me
+  server.me = null
+  verifiedStaffRole(null)
+  show()
+  expect(screen.getByLabelText('権限を確かめています')).toBeTruthy()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(await screen.findByText('権限を確かめられませんでした')).toBeTruthy()
+  expect(server.reads).toEqual([])
+  server.me = me
+  fireEvent.click(screen.getByRole('button'))
+  expect(await screen.findByRole('button', { name: '明細を作る' })).toBeTruthy()
 })
 
 it('直前の確定の鍵で、その確定に印を付ける', async () => {
@@ -275,6 +333,23 @@ it.each([
   expect(screen.getByText('明細はまだ作っていません')).toBeTruthy()
   expect(screen.queryByText(/確認できませんでした|締め内容が更新されています/)).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('確定の後に知らせだけ送れなかった時は、明細のIDを付けた口だけで送り直し、明細は作らない', async () => {
+  server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z', targetVersion: 'v1' } }, 201)
+  server.issue = () => json({ success: true, data: { id: 'st-7' }, notificationStatus: 'failed', notificationRetryable: true, notificationRecorded: true }, 201)
+  confirmDialog()
+  fireEvent.click(await screen.findByRole('button', { name: /¥1,000 で確定する/ }))
+  const again = await screen.findByRole('button', { name: 'LINEの知らせだけを送り直す' })
+  /* 権限を確かめ直している間は、送り直しも灰色で、押しても送らない。 */
+  verifiedStaffRole('staff')
+  expect(again.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(again)
+  expect(server.resent).toEqual([])
+  verifiedStaffRole('owner')
+  fireEvent.click(again)
+  await waitFor(() => expect(server.resent).toEqual([{ path: '/api/affiliate-statements/st-7/resend-notice', body: { lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-1' } }]))
+  expect(server.sent).toHaveLength(1)
 })
 
 it('確定の権限が無い担当者には、確定のボタンを灰色にして理由を付け、押しても送らない', async () => {

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   settlementCurrent: vi.fn(),
   closeSettlement: vi.fn(),
   createStatement: vi.fn(),
+  resendStatementNotice: vi.fn(),
   notifyToast: vi.fn(),
 }))
 
@@ -41,8 +42,20 @@ vi.mock('@/components/shared/toast', async (importOriginal) => {
 })
 
 const defaultLedgerIssued = vi.hoisted(
-  () => new Map<string, { status: 'sent' | 'failed' | 'unknown' | 'skipped'; retryable: boolean }>(),
+  () => new Map<string, LedgerNotice>(),
 )
+
+type LedgerNotice = { status: 'sent' | 'failed' | 'unknown' | 'skipped'; retryable: boolean; statementId?: string }
+/** 発行・送り直しの返事を、次に読む台帳へ写す。 */
+const keepInLedger = vi.hoisted(() => (input: unknown, res: unknown) => {
+  const { affiliateId } = (input ?? {}) as { affiliateId?: string }
+  const typed = res as undefined | { success?: boolean; data?: { id?: string; statementId?: string }; notificationStatus?: LedgerNotice['status']; notificationRetryable?: boolean }
+  if (typed?.success && affiliateId) {
+    const status = typed.notificationStatus ?? 'sent'
+    defaultLedgerIssued.set(affiliateId, { status, retryable: status === 'failed' && typed.notificationRetryable === true, statementId: typed.data?.id ?? typed.data?.statementId })
+  }
+  return res
+})
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -56,28 +69,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
         paymentSummaries: (...args: unknown[]) => mocks.paymentSummaries(...args),
         settlementCurrent: (...args: unknown[]) => mocks.settlementCurrent(...args),
         closeSettlement: (...args: unknown[]) => mocks.closeSettlement(...args),
-        createStatement: async (...args: unknown[]) => {
-          const res = await mocks.createStatement(...args)
-          const input = args[0] as { affiliateId?: string } | undefined
-          if (
-            res
-            && typeof res === 'object'
-            && 'success' in res
-            && (res as { success?: boolean }).success
-            && input?.affiliateId
-          ) {
-            const typed = res as {
-              notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
-              notificationRetryable?: boolean
-            }
-            const status = typed.notificationStatus ?? 'sent'
-            defaultLedgerIssued.set(input.affiliateId, {
-              status,
-              retryable: status === 'failed' && typed.notificationRetryable === true,
-            })
-          }
-          return res
-        },
+        createStatement: async (...args: unknown[]) => keepInLedger(args[0], await mocks.createStatement(...args)),
+        resendStatementNotice: async (...args: unknown[]) => keepInLedger(args[1], await mocks.resendStatementNotice(...args)),
       },
     },
   }
@@ -194,6 +187,7 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
               statementIssued: Boolean(issued),
               ...(issued
                 ? {
+                    statementId: issued.statementId,
                     statementNotificationStatus: issued.status,
                     statementNotificationRetryable: issued.retryable,
                   }
@@ -322,14 +316,17 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
         success: true,
         data: { id: 'st-1' },
         notificationAttempted: true,
+        notificationStatus: 'sent',
       })
       .mockResolvedValueOnce({
         success: true,
         data: { id: 'st-2' },
+        notificationStatus: 'sent',
       })
       .mockResolvedValueOnce({
         success: true,
         data: { id: 'st-3' },
+        notificationStatus: 'sent',
       })
 
     render(<Shell accountId="acc-1" />)
@@ -354,6 +351,7 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
         success: true,
         data: { id: `st-${input.affiliateId}` },
         notificationAttempted: true,
+        notificationStatus: 'sent',
       }
     })
 
@@ -497,13 +495,11 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
         notificationAttempted: true,
         notificationStatus: 'sent',
       })
+    mocks.resendStatementNotice
       .mockResolvedValueOnce({
         success: true,
-        data: { id: 'st-2' },
-        created: false,
-        alreadyIssued: true,
+        data: { statementId: 'st-2' },
         notificationAttempted: true,
-        notificationRetried: true,
         notificationStatus: 'sent',
         notificationRetryable: false,
       })
@@ -526,17 +522,10 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     const resendBtn = screen.getByRole('button', { name: 'LINEの知らせだけ送り直す' })
     fireEvent.click(resendBtn)
 
-    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(4))
-    expect(mocks.createStatement).toHaveBeenNthCalledWith(
-      4,
-      expect.objectContaining({
-        lineAccountId: 'acc-1',
-        settlementId: 'stl-1',
-        affiliateId: 'aff-2',
-        expectedVersion: 1,
-      }),
-      expect.any(String),
-    )
+    /* 送り直しは、作った明細のIDを付けた専用の口だけを使い、明細を作る口は呼ばない。 */
+    await waitFor(() => expect(mocks.resendStatementNotice).toHaveBeenCalledTimes(1))
+    expect(mocks.resendStatementNotice).toHaveBeenCalledWith('st-2', { lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-2' })
+    expect(mocks.createStatement).toHaveBeenCalledTimes(3)
     await waitFor(() => {
       expect(screen.queryByText(/LINEの知らせが届いていません/)).toBeNull()
     })
@@ -973,10 +962,11 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
 
     const resendBtn = await screen.findByRole('button', { name: 'LINEの知らせだけ送り直す' })
     mocks.notifyToast.mockClear()
-    mocks.createStatement.mockRejectedValue(new TypeError('Failed to fetch'))
+    mocks.resendStatementNotice.mockRejectedValue(new TypeError('Failed to fetch'))
     fireEvent.click(resendBtn)
 
-    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(6))
+    await waitFor(() => expect(mocks.resendStatementNotice).toHaveBeenCalledTimes(3))
+    expect(mocks.createStatement).toHaveBeenCalledTimes(3)
     await waitFor(() => {
       expect(mocks.notifyToast).toHaveBeenCalledWith(
         expect.stringContaining('3 人分はLINEの知らせを送り直せたか確認できませんでした'),
@@ -1040,6 +1030,7 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
         affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
           ...item,
           statementIssued: true,
+          statementId: `st-${item.affiliateId}`,
           statementNotificationStatus: item.affiliateId === 'aff-2' ? 'failed' : 'sent',
           statementNotificationRetryable: item.affiliateId === 'aff-2',
         })),
@@ -1050,11 +1041,11 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     const resendGate = new Promise<void>((resolve) => {
       releaseResend = resolve
     })
-    mocks.createStatement.mockImplementation(async () => {
+    mocks.resendStatementNotice.mockImplementation(async () => {
       await resendGate
       return {
         success: true,
-        data: { id: 'st-aff-2' },
+        data: { statementId: 'st-aff-2' },
         created: false,
         alreadyIssued: true,
         notificationAttempted: true,
@@ -1067,7 +1058,7 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     const view = render(<Shell accountId="acc-1" accountName="本店LINE" />)
     const resendBtn = await screen.findByRole('button', { name: 'LINEの知らせだけ送り直す' })
     fireEvent.click(resendBtn)
-    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.resendStatementNotice).toHaveBeenCalledTimes(1))
 
     mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
     view.rerender(<Shell accountId="acc-2" accountName="二号店LINE" />)

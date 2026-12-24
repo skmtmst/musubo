@@ -596,11 +596,9 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
 
     expect(pushes).toHaveLength(0);
     const afterCrash = await getClosedAccountSettlement(db, period);
-    expect(afterCrash?.affiliates[0]).toMatchObject({
-      statementIssued: true,
-      statementNotificationStatus: 'failed',
-      statementNotificationRetryable: true,
-    });
+    /* ファイルが無い間は、作成済みとも、知らせだけ送り直せるとも言わない。 */
+    expect(afterCrash?.affiliates[0]).toMatchObject({ statementIssued: false, statementPreparing: true });
+    expect(afterCrash?.affiliates[0]).not.toHaveProperty('statementNotificationStatus');
 
     const retriedSameKey = await postStatement({ idempotencyKey: 'crash-after-claim-0001' });
     expect(retriedSameKey.status).toBe(200);

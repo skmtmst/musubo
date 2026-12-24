@@ -315,6 +315,7 @@ export type {
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
   AffiliateStatement,
+  AffiliateStatementNoticeResult,
 } from './types/affiliates'
 export type {
   ConversionDefinitionStatus,

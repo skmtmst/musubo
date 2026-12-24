@@ -7,15 +7,21 @@ export function settledPaymentsRead(pathname) {
     amount, conversionCount, matchesKey: false, statementIssuable: true, statement: null, ...rest,
   })
   const statement = (id) => ({ id: `statement-${id}`, createdAt: '2026-08-20T03:00:00.000Z', expiresAt: '2026-09-19T03:00:00.000Z' })
+  const noticed = (id, notificationStatus, rest) => ({
+    statement: statement(id), statementState: 'ready', notificationStatus, notificationRetryable: false, notificationRecorded: true, ...rest,
+  })
   return {
     success: true,
     data: {
       truncated: false,
       items: [
         row('1', '24', 31400, 12, {}),
-        row('2', '20', 5000, 1, { statement: statement('2'), notificationStatus: 'failed', notificationRetryable: true }),
-        row('3', '15', 12000, 3, { statement: statement('3'), notificationStatus: 'unknown', notificationRetryable: false }),
-        row('4', '01', 72000, 18, { state: 'closed', kind: 'period', statement: statement('4'), notificationStatus: 'sent', notificationRetryable: false }),
+        row('5', '22', 8000, 2, { statement: statement('5'), statementState: 'preparing' }),
+        row('6', '21', 6000, 1, { statement: statement('6'), statementState: 'stalled' }),
+        row('2', '20', 5000, 1, noticed('2', 'failed', { notificationRetryable: true })),
+        row('3', '15', 12000, 3, noticed('3', 'unknown')),
+        row('7', '10', 9000, 2, noticed('7', 'unknown', { notificationRecorded: false })),
+        row('4', '01', 72000, 18, { state: 'closed', kind: 'period', ...noticed('4', 'sent') }),
       ],
     },
   }

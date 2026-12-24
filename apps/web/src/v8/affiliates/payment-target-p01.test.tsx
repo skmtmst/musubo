@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 const calls = vi.hoisted(() => ({ confirm: vi.fn() }))
 vi.mock('@/components/shared/operation-target-summary', () => ({ default: ({ accounts }: { accounts: { id: string }[] }) => <div data-testid="operation-account">{accounts.map(a => a.id).join(',')}</div> }))
 vi.mock('@/lib/api', async original => {
@@ -13,7 +14,8 @@ vi.mock('@/lib/api', async original => {
 })
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { forgetPaymentConfirmMemory } from './payment-confirm-memory'
-afterEach(() => { cleanup(); sessionStorage.clear(); forgetPaymentConfirmMemory(); calls.confirm.mockReset() })
+beforeEach(() => { verifiedStaffRole('owner') })
+afterEach(() => { cleanup(); verifiedStaffRole(null); sessionStorage.clear(); forgetPaymentConfirmMemory(); calls.confirm.mockReset() })
 const props = { target: { id: 'person', name: '紹介者' }, settlement: null, periodTo: null, onClose: vi.fn(), onConfirmed: vi.fn(), onShowSettled: vi.fn() }
 it('確認したアカウントを表示し、切り替え後の古い窓から確定できない', async () => {
   const view = render(<AffiliatePaymentConfirmDialog {...props} accountId="account-a" />)

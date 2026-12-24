@@ -235,7 +235,13 @@ export type AffiliateSettlementResume = {
     code: string
     amount: number
     conversionCount: number
+    /** 明細のファイルまで保存できているか。 */
     statementIssued: boolean
+    statementId?: string
+    /** 明細か知らせを処理している途中か。 */
+    statementPreparing?: boolean
+    /** false の時は送信の記録が無く、知らせたかどうかを言えない。 */
+    statementNotificationRecorded?: boolean
     statementNotificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
     statementNotificationRetryable?: boolean
     bankProfileRegistered: boolean
@@ -284,8 +290,20 @@ export type AffiliateSettlementRecord = {
   /** 渡した鍵の記録だけ、確定した対象の版が入る。 */
   targetVersion?: string | null
   statementIssuable: boolean
+  /** preparing は処理の途中、stalled は保存できないまま止まった物。どちらも、まだ知らせは送り直せない。 */
+  statementState?: 'preparing' | 'stalled' | 'ready'
   notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
   notificationRetryable?: boolean
+  /** false の時は送信の記録が無く、知らせたかどうかを言えない。 */
+  notificationRecorded?: boolean
+}
+
+/** 知らせの送信の結果。明細の発行と、知らせだけの送り直しで同じ形。 */
+export type AffiliateStatementNoticeResult = {
+  notificationAttempted?: boolean
+  notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
+  notificationRetryable?: boolean
+  notificationRecorded?: boolean
 }
 
 export type AffiliateStatement = {

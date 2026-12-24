@@ -14,10 +14,13 @@ import {
   getAffiliatePayoutDownload,
   getAffiliateStatementReplay,
   getClosedAccountSettlement,
+  getIssuedAffiliateStatement,
+  getStatementNoticeState,
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
   previewAffiliateAccountSettlement,
   rollbackUnstoredAffiliateStatement,
+  statementFileState,
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
 } from '@line-crm/db';
@@ -28,6 +31,7 @@ import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import {
+  affiliateStatementNoticeKey,
   buildAffiliateStatementOutboundMeta,
   deliverAffiliateStatementNotice,
 } from '../services/affiliate-notifier.js';
@@ -449,6 +453,7 @@ affiliatePayouts.post(
         ...(notice.attempted ? { notificationAttempted: true, notificationRetried: true } : {}),
         notificationStatus: notice.status,
         notificationRetryable: notice.retryable,
+        notificationRecorded: notice.recorded !== false,
       });
     }
 
@@ -508,6 +513,7 @@ affiliatePayouts.post(
         ...(notice.attempted ? { notificationAttempted: true, notificationRetried: notice.retried } : {}),
         notificationStatus: notice.status,
         notificationRetryable: notice.retryable,
+        notificationRecorded: notice.recorded !== false,
       });
     }
 
@@ -550,6 +556,62 @@ affiliatePayouts.post(
       notificationAttempted: notice.attempted,
       notificationStatus: notice.status,
       notificationRetryable: notice.retryable,
+      notificationRecorded: true,
     }, 201);
+  },
+);
+
+/** 保存済みの明細の知らせだけを送り直す。どの場合も、明細もファイルも作らない。 */
+affiliatePayouts.post(
+  '/api/affiliate-statements/:id/resend-notice',
+  requireRole('owner', 'admin'),
+  inputJsonBoundary(), async (c) => {
+    auditLog(c, 'affiliate.statement.resend_notice', { kind: 'affiliate-statement', id: c.req.param('id') });
+    type ResendBody = { lineAccountId?: unknown; settlementId?: unknown; affiliateId?: unknown };
+    const body = await c.req.json<ResendBody>().catch((): ResendBody => ({}));
+    if (typeof body.lineAccountId !== 'string' || typeof body.settlementId !== 'string' || typeof body.affiliateId !== 'string') {
+      return inputError(c, { success: false, error: '締めと紹介者を確認してください' }, 400, ["lineAccountId","settlementId","affiliateId"]);
+    }
+    const stored = await accountVisible(c, body.lineAccountId)
+      ? await getIssuedAffiliateStatement(c.env.DB, {
+        tenantId: tenantId(c), lineAccountId: body.lineAccountId,
+        settlementId: body.settlementId, affiliateId: body.affiliateId, statementId: c.req.param('id'),
+      })
+      : null;
+    if (!stored) {
+      return c.json({ success: false, error: '送り直す明細が見つかりません。知らせは送っていません', code: 'STATEMENT_NOT_FOUND' }, 404);
+    }
+    const current = await getStatementNoticeState(c.env.DB, {
+      idempotencyKey: await affiliateStatementNoticeKey(stored.statement.id),
+    });
+    const fileState = statementFileState({
+      fileChecksum: stored.fileChecksum, createdAt: stored.statement.createdAt, noticePending: current.pending, nowMs: Date.now(),
+    });
+    if (fileState !== 'ready') {
+      return c.json({
+        success: false,
+        error: fileState === 'preparing'
+          ? '明細を作っている途中です。知らせは送っていません。少し待って読み直してください'
+          : '明細のファイルがまだ保存されていません。知らせは送っていません。明細を作り直してください',
+        code: fileState === 'preparing' ? 'STATEMENT_PREPARING' : 'STATEMENT_NOT_STORED',
+      }, 409);
+    }
+    const notice = await deliverAffiliateStatementNotice({
+      db: c.env.DB,
+      env: c.env,
+      lineAccountId: body.lineAccountId,
+      affiliateId: body.affiliateId,
+      statementId: stored.statement.id,
+      text: statementNoticeMessage(c, stored.statement.totalAmount, stored.statement.id),
+      mode: 'retry_failed_only',
+    });
+    return c.json({
+      success: true,
+      data: { statementId: stored.statement.id },
+      notificationAttempted: notice.attempted,
+      notificationStatus: notice.status,
+      notificationRetryable: notice.retryable,
+      notificationRecorded: notice.recorded !== false,
+    });
   },
 );

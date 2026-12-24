@@ -95,6 +95,7 @@ import {
 import styles from './affiliates.module.css'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
+import { usePaymentLockedReason } from './settled-payments'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
@@ -183,6 +184,7 @@ export default function AffiliatorsTab() {
   const itemHref = useListItemHref()
   const [drawerEdit, setDrawerEdit] = useState(false)
   const [drawerPayment, setDrawerPayment] = useState(false)
+  const paymentLockedReason = usePaymentLockedReason()
   const [monthlyFlowOpen, setMonthlyFlowOpen] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [bulkSession, setBulkSession] = useState<BulkStopSession | null>(null)
@@ -1253,7 +1255,7 @@ export default function AffiliatorsTab() {
                         ...(readonly ? [] : [
                           { id: 'move', label: 'フォルダへ移す', onSelect: () => folderMove.open(row) },
                           { id: 'edit', label: '編集', onSelect: () => openDrawer(row.id, true) },
-                          { id: 'settled', label: '確定した支払いを見る', onSelect: () => openDrawer(row.id, false, true) },
+                          { id: 'settled', label: '確定した支払いを見る', lockedReason: paymentLockedReason ?? undefined, onSelect: () => openDrawer(row.id, false, true) },
                           ...(row.isActive ? [{ id: 'archive', label: '紹介を止める', tone: 'danger' as const, dividerBefore: true, onSelect: () => setArchiveTarget({ id: row.id, name: row.name }) }] : [{ id: 'resume', label: '紹介を再開する', onSelect: () => setResumeTarget({ id: row.id, name: row.name }) }]),
                         ]),
                       ]}

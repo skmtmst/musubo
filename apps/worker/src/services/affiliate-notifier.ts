@@ -77,6 +77,8 @@ export interface StatementNoticeDeliveryResult {
   status: StatementNoticeStatus;
   retryable: boolean;
   retried: boolean;
+  /** false の時だけ、送信の記録が無い。 */
+  recorded?: boolean;
 }
 
 /** 明細1枚につき1つに決まる、知らせの送信の鍵。 */
@@ -130,7 +132,7 @@ export async function deliverAffiliateStatementNotice(input: {
 
   if (!existing) {
     if (input.mode === 'retry_failed_only') {
-      return { attempted: false, status: 'sent', retryable: false, retried: false };
+      return { attempted: false, status: 'unknown', retryable: false, retried: false, recorded: false };
     }
   } else {
     if (existing.status === 'succeeded') {

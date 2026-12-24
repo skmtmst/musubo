@@ -12,18 +12,20 @@ import { notifyToast } from '@/components/shared/toast'
 import { api, type AffiliateSettlementRecord } from '@/lib/api'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatNumber } from '@/lib/format'
-import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { formatDate, formatYen } from './display'
 import { StatusPill } from './parts'
 import { readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 import { isUncertainFailure } from './uncertain-failure'
 import styles from './affiliate-drawer.module.css'
 
-/** 確定と明細はオーナー・管理者だけ。役割を読めるまでは断らず、サーバーの確認に任せる。 */
+/** 確定と明細はオーナー・管理者だけ。役割を読めるまでは、どちらとも決めずに押せなくする。 */
 export const PAYMENT_ROLE_REASON = 'オーナーと管理者だけが使えます'
+export const PAYMENT_ROLE_PENDING = '権限を確かめています。続く時は、画面を読み直してください'
 export function usePaymentLockedReason(): string | null {
   const role = useStaffRole()
-  return role !== null && !canAdministerRole(role) ? PAYMENT_ROLE_REASON : null
+  if (role === null) return PAYMENT_ROLE_PENDING
+  return canAdministerRole(role) ? null : PAYMENT_ROLE_REASON
 }
 
 type Person = {
@@ -34,12 +36,19 @@ type Person = {
 }
 
 /** 確定1件の、明細と知らせの状態。色だけに頼らず文で伝える。 */
-function recordState(record: AffiliateSettlementRecord): { text: string; action: 'issue' | 'resend' | null } {
+function recordState(record: AffiliateSettlementRecord): { text: string; action: 'issue' | 'resend' | 'reload' | null } {
   if (!record.statement) {
     return record.statementIssuable
       ? { text: '明細はまだ作っていません', action: 'issue' }
       : { text: 'この確定からは明細を作れません', action: null }
   }
+  if (record.statementState === 'preparing') return { text: '明細を作っている途中です。少し待って読み直してください', action: 'reload' }
+  if (record.statementState === 'stalled') {
+    return record.statementIssuable
+      ? { text: '明細を作る途中で止まりました。もう一度作れます', action: 'issue' }
+      : { text: '明細を作る途中で止まりました', action: null }
+  }
+  if (record.notificationRecorded === false) return { text: '明細は作りました。知らせたかは記録がありません', action: null }
   switch (record.notificationStatus) {
     case 'sent': return { text: '明細を作り、LINEで知らせました', action: null }
     case 'skipped': return { text: '明細は作りました。LINEにつながっていないため知らせていません', action: null }
@@ -57,6 +66,8 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
   settlementKey?: string | null
 }) {
   const roleReason = usePaymentLockedReason()
+  const pendingRole = roleReason === PAYMENT_ROLE_PENDING
+  const identity = useStaffIdentityLoad()
   const hidden = readonly || roleReason !== null
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
   const [records, setRecords] = useState<AffiliateSettlementRecord[]>([])
@@ -64,7 +75,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
   const [loadError, setLoadError] = useState<unknown>(null)
   const [target, setTarget] = useState<{ record: AffiliateSettlementRecord; action: 'issue' | 'resend'; key: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [refused, setRefused] = useState('')
   const [unsure, setUnsure] = useState<'issue' | 'resend' | null>(null)
   const generation = useRef(0)
   /* 送っている間の操作。人や店が替わると外すので、遅い返事は今の欄に触れない。 */
@@ -99,6 +110,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
     if (hidden) return
     setTarget(null)
     setUnsure(null)
+    setRefused('')
     setBusy(false)
     void load()
     return () => { generation.current += 1; sending.current = null }
@@ -111,15 +123,18 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
     sending.current = mine
     const here = () => sending.current === mine
     setBusy(true)
-    setError('')
+    setRefused('')
     setUnsure(null)
+    const scope = { lineAccountId: accountId, settlementId: record.settlementId, affiliateId: person.id }
     try {
-      const response = await api.affiliates.createStatement({
-        lineAccountId: accountId, settlementId: record.settlementId, affiliateId: person.id, expectedVersion: record.version,
-      }, key)
+      const response = action === 'resend'
+        ? await api.affiliates.resendStatementNotice(record.statement!.id, scope)
+        : await api.affiliates.createStatement({ ...scope, expectedVersion: record.version }, key)
       if (!response.success) throw new Error(response.error)
       if (response.notificationStatus === 'sent') {
-        notifyToast(action === 'resend' ? `${person.name} へLINEの知らせを送り直しました。` : `${person.name} の支払明細を作り、LINEで知らせました。`)
+        notifyToast(action !== 'resend' ? `${person.name} の支払明細を作り、LINEで知らせました。`
+          : response.notificationAttempted === false ? `${person.name} へのLINEの知らせは、すでに送れていました。`
+            : `${person.name} へLINEの知らせを送り直しました。`)
       } else if (response.notificationStatus === 'skipped') {
         notifyToast(`${person.name} の支払明細を作りました。LINEにはつながっていません。`)
       } else {
@@ -135,13 +150,11 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
           : `${person.name}：${describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')}`, { tone: 'error' })
         return
       }
-      if (isUncertainFailure(failure)) {
-        setUnsure(action)
-        setTarget(null)
-        await load()
-      } else {
-        setError(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成'))
-      }
+      /* 断られた時は、窓を開いた時の版や状態が古いことがある。閉じて、今の状態から選び直してもらう。 */
+      if (isUncertainFailure(failure)) setUnsure(action)
+      else setRefused(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成'))
+      setTarget(null)
+      await load()
     } finally {
       if (here()) {
         sending.current = null
@@ -156,12 +169,21 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
   return (
     <section className={styles.section} aria-label="確定した支払い">
       <div className={styles.sectionNote}><DetailSectionTitle>確定した支払い</DetailSectionTitle></div>
-      {hidden ? (
+      {pendingRole && !readonly ? (
+        identity.failed
+          ? <ListState kind="error" title="権限を確かめられませんでした" onRetry={identity.retry} />
+          : <ListState kind="loading" title="権限を確かめています" />
+      ) : hidden ? (
         <p className={styles.empty}>確定した支払いは、オーナーと管理者だけが見られます。</p>
       ) : <>
         {unsure && phase !== 'loading' ? (
           <div className={styles.sectionNote}>
             <Notice tone="warn" role="alert" message={`${unsure === 'resend' ? '知らせを送り直せたか' : '明細を作れたか'}、確認できませんでした。${phase === 'ready' ? '下に、読み直した今の状態を出しています。' : '通信を確かめて、読み直してください。'}`} />
+          </div>
+        ) : null}
+        {refused && phase !== 'loading' ? (
+          <div className={styles.sectionNote}>
+            <Notice tone="warn" role="alert" message={`${refused}${phase === 'ready' ? '下に、読み直した今の状態を出しています。' : ''}`} />
           </div>
         ) : null}
         {missingKey ? (
@@ -190,8 +212,10 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
                     <span className={styles.note}>{state.text}</span>
                   </span>
                   {record.matchesKey ? <StatusPill tone="active">さきほどの確定</StatusPill> : null}
-                  {state.action ? (
-                    <Button type="button" onClick={() => { setError(''); setTarget({ record, action: state.action!, key: crypto.randomUUID() }) }}>
+                  {state.action === 'reload' ? (
+                    <Button type="button" onClick={() => { void load() }}>読み直す</Button>
+                  ) : state.action ? (
+                    <Button type="button" onClick={() => { setRefused(''); setTarget({ record, action: state.action as 'issue' | 'resend', key: crypto.randomUUID() }) }}>
                       {state.action === 'resend' ? '知らせだけ送り直す' : '明細を作る'}
                     </Button>
                   ) : null}
@@ -210,7 +234,6 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
           : `${formatDate(target.record.closedAt)}に確定した ${amount}（${formatNumber(target.record.conversionCount)} 件）の明細を作ります。${person.lineLinked === false ? 'LINEにつながっていないため、知らせは届きません。' : person.lineLinked ? 'この方のLINEにも知らせます。' : 'LINEにつながっている方には、LINEでも知らせます。'}確定した金額は変わりません。`}
         confirmLabel={target?.action === 'resend' ? '送り直す' : person.lineLinked === false ? '明細を作る' : '明細を作って知らせる'}
         busy={busy}
-        error={error || undefined}
         onConfirm={() => { void run() }}
         onCancel={() => { if (!busy) setTarget(null) }}
       />

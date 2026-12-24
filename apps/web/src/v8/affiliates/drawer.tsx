@@ -135,6 +135,7 @@ export default function AffiliateDrawer({
   const [editing, setEditing] = useState(startInEdit)
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [settledKey, setSettledKey] = useState<string | null>(null)
+  useEffect(() => { setSettledKey(null) }, [accountId, affiliate.id])
   const paymentLockedReason = usePaymentLockedReason()
   const journeyCursor = useRef<{ beforeAt: string; beforeId: string } | null>(null)
 

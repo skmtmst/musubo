@@ -5,10 +5,10 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
-import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, type StatementResendOutcome } from './statement-resend-outcome'
+import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, unnotifiedLine, type StatementResendOutcome } from './statement-resend-outcome'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
-import { acceptLedger, createStatementClock, newStatementMemory, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
+import { acceptLedger, createStatementClock, newStatementMemory, noticeFromLedger, noticeFromResponse, noticeToLedger, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -73,11 +73,9 @@ type StatementMemberSource = {
 type UnnotifiedStatementRecord = {
   affiliateId: string
   affiliateName: string
-  status: 'failed' | 'unknown' | 'skipped'
-  retryable: boolean
   /** 送り直しの返事が無く、状態を読み直すまで送り直せない。 */
   uncertain: boolean
-}
+} & StatementNoticeState
 
 
 
@@ -160,6 +158,8 @@ export default function PaymentTab() {
   const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string } | null>(null)
   /* 確定した支払いを開いている人。店が替わったら出さない。 */
   const [settledTarget, setSettledTarget] = useState<{ id: string; name: string; accountId: string; settlementKey?: string } | null>(null)
+  /* 店を替えたら閉じる。元の店へ戻っても、前に開いていた引き出しは出さない。 */
+  useEffect(() => { setSettledTarget(null) }, [accountId])
   const [closeOpen, setCloseOpen] = useState(false)
   const [closed, setClosed] = useState<AffiliateAccountSettlementResult | null>(null)
   const [resumed, setResumed] = useState<AffiliateSettlementResume | null>(null)
@@ -310,24 +310,17 @@ export default function PaymentTab() {
       if (!effectiveIssuedIds.has(member.affiliateId)) continue
       const local = statementNoticeStates?.[member.affiliateId]
       const resumedMember = resumed?.affiliates.find((item) => item.affiliateId === member.affiliateId)
-      const serverStatus = resumedMember?.statementNotificationStatus
-      const status = serverStatus ?? local?.status ?? 'sent'
-      const retryable =
-        serverStatus !== undefined
-          ? Boolean(resumedMember?.statementNotificationRetryable)
-          : local !== undefined
-            ? local.retryable
-            : false
-      if (status === 'failed' || status === 'unknown' || status === 'skipped') {
-        const uncertain = status === 'failed' && Boolean(uncertainNoticeIds?.has(member.affiliateId))
-        records.push({
-          affiliateId: member.affiliateId,
-          affiliateName: member.affiliateName,
-          status,
-          retryable: status === 'failed' && retryable && !uncertain,
-          uncertain,
-        })
-      }
+      const notice = (resumedMember && noticeFromLedger(resumedMember)) ?? local ?? { status: 'unknown' as const, retryable: false, unrecorded: true }
+      if (notice.status === 'sent') continue
+      const uncertain = notice.status === 'failed' && Boolean(uncertainNoticeIds?.has(member.affiliateId))
+      records.push({
+        affiliateId: member.affiliateId,
+        affiliateName: member.affiliateName,
+        ...notice,
+        /* 送り直しは、保存済みの明細のIDが分かっている人だけ。 */
+        retryable: notice.retryable && Boolean(notice.statementId) && !notice.preparing && !uncertain,
+        uncertain,
+      })
     }
     return records
   }, [effectiveIssuedIds, resumed, settlementMembers, statementNoticeStates, uncertainNoticeIds])
@@ -335,7 +328,7 @@ export default function PaymentTab() {
     () => unnotifiedStatements.filter((item) => item.status === 'failed' && item.retryable),
     [unnotifiedStatements],
   )
-  const hasUncertainNotice = unnotifiedStatements.some((item) => item.uncertain)
+  const needsNoticeReload = unnotifiedStatements.some((item) => item.uncertain || item.preparing)
   const allStatementsIssued = Boolean(closed)
     && settlementMembers.length > 0
     && effectiveIssuedCount >= settlementMembers.length
@@ -498,19 +491,10 @@ export default function PaymentTab() {
           if (wasCreated) createdCount += 1
           else replayedCount += 1
 
-          const noticeStatus = result.value.notificationStatus
-          if (noticeStatus === 'failed' || noticeStatus === 'unknown') {
-            noticeIssueCount += 1
-            noticeUpdates[target.affiliateId] = {
-              status: noticeStatus,
-              retryable: noticeStatus === 'failed' && result.value.notificationRetryable === true,
-            }
-          } else if (noticeStatus === 'skipped') {
-            noticeSkippedCount += 1
-            noticeUpdates[target.affiliateId] = { status: 'skipped', retryable: false }
-          } else {
-            noticeUpdates[target.affiliateId] = { status: 'sent', retryable: false }
-          }
+          const notice = noticeFromResponse(result.value, result.value.data?.id)
+          noticeUpdates[target.affiliateId] = notice
+          if (notice.status === 'skipped') noticeSkippedCount += 1
+          else if (notice.status !== 'sent') noticeIssueCount += 1
         } else {
           const cause = result.status === 'rejected'
             ? result.reason
@@ -556,19 +540,10 @@ export default function PaymentTab() {
             if (serverMember) {
               newlyIssued.push(entry.target.affiliateId)
               replayedCount += 1
-              const serverNotice = serverMember.statementNotificationStatus
-              if (serverNotice === 'failed' || serverNotice === 'unknown') {
-                noticeIssueCount += 1
-                noticeUpdates[entry.target.affiliateId] = {
-                  status: serverNotice,
-                  retryable: serverNotice === 'failed' && Boolean(serverMember.statementNotificationRetryable),
-                }
-              } else if (serverNotice === 'skipped') {
-                noticeSkippedCount += 1
-                noticeUpdates[entry.target.affiliateId] = { status: 'skipped', retryable: false }
-              } else {
-                noticeUpdates[entry.target.affiliateId] = { status: 'sent', retryable: false }
-              }
+              const notice = noticeFromLedger(serverMember) ?? { status: 'unknown' as const, retryable: false, unrecorded: true }
+              noticeUpdates[entry.target.affiliateId] = notice
+              if (notice.status === 'skipped') noticeSkippedCount += 1
+              else if (notice.status !== 'sent') noticeIssueCount += 1
             } else {
               stillUncertain.push(entry)
             }
@@ -598,12 +573,7 @@ export default function PaymentTab() {
                     return {
                       ...item,
                       statementIssued: issuedNow,
-                      ...(updatedNotice
-                        ? {
-                            statementNotificationStatus: updatedNotice.status,
-                            statementNotificationRetryable: updatedNotice.retryable,
-                          }
-                        : {}),
+                      ...(updatedNotice ? noticeToLedger(updatedNotice) : {}),
                     }
                   }),
                 }
@@ -733,7 +703,6 @@ export default function PaymentTab() {
     const scopeAccountName = resolvedAccountName || scopeAccountId
     const scopeGeneration = accountScope.current.generation
     const targetSettlementId = closed.settlementId
-    const expectedVersion = closed.version
     const scopePeriod = { periodFrom: period.periodFrom, periodTo: period.periodTo }
     const scopeKey = `${scopeAccountId}:${targetSettlementId}`
     if (issuingScopesRef.current.has(scopeKey)) return
@@ -748,15 +717,11 @@ export default function PaymentTab() {
       statementClock.stamp(mem, sentIds)
       const settled = await Promise.allSettled(
         targets.map((item) =>
-          api.affiliates.createStatement(
-            {
-              lineAccountId: scopeAccountId,
-              settlementId: targetSettlementId,
-              affiliateId: item.affiliateId,
-              expectedVersion,
-            },
-            crypto.randomUUID(),
-          ),
+          api.affiliates.resendStatementNotice(item.statementId!, {
+            lineAccountId: scopeAccountId,
+            settlementId: targetSettlementId,
+            affiliateId: item.affiliateId,
+          }),
         ),
       )
 
@@ -770,23 +735,12 @@ export default function PaymentTab() {
       settled.forEach((result, index) => {
         const target = targets[index]!
         if (result.status === 'fulfilled' && result.value.success) {
-          const status = result.value.notificationStatus
-          if (status === 'failed') {
-            stillFailedCount += 1
-            updates[target.affiliateId] = {
-              status: 'failed',
-              retryable: result.value.notificationRetryable === true,
-            }
-          } else if (status === 'unknown') {
-            unknownCount += 1
-            updates[target.affiliateId] = { status: 'unknown', retryable: false }
-          } else if (status === 'skipped') {
-            skippedCount += 1
-            updates[target.affiliateId] = { status: 'skipped', retryable: false }
-          } else {
-            resentCount += 1
-            updates[target.affiliateId] = { status: 'sent', retryable: false }
-          }
+          const notice = noticeFromResponse(result.value, target.statementId)
+          updates[target.affiliateId] = notice
+          if (notice.status === 'failed') stillFailedCount += 1
+          else if (notice.status === 'unknown') unknownCount += 1
+          else if (notice.status === 'skipped') skippedCount += 1
+          else resentCount += 1
         } else {
           const cause = result.status === 'rejected'
             ? result.reason
@@ -821,16 +775,16 @@ export default function PaymentTab() {
             const serverMember = byId.get(failure.target.affiliateId)
             if (serverMember?.statementIssued && serverMember.statementNotificationStatus === 'sent') {
               resentCount += 1
-              updates[failure.target.affiliateId] = { status: 'sent', retryable: false }
+              updates[failure.target.affiliateId] = noticeFromLedger(serverMember)!
             } else if (serverMember?.statementIssued && serverMember.statementNotificationStatus === 'unknown') {
               unknownCount += 1
-              updates[failure.target.affiliateId] = { status: 'unknown', retryable: false }
+              updates[failure.target.affiliateId] = noticeFromLedger(serverMember)!
             } else if (failure.uncertain && serverMember?.statementNotificationStatus === 'skipped') {
               skippedCount += 1
-              updates[failure.target.affiliateId] = { status: 'skipped', retryable: false }
+              updates[failure.target.affiliateId] = noticeFromLedger(serverMember)!
             } else if (failure.uncertain && serverMember?.statementNotificationStatus === 'failed' && !serverMember.statementNotificationRetryable) {
               stillFailedCount += 1
-              updates[failure.target.affiliateId] = { status: 'failed', retryable: false }
+              updates[failure.target.affiliateId] = noticeFromLedger(serverMember)!
             } else {
               remaining.push(failure)
             }
@@ -868,13 +822,7 @@ export default function PaymentTab() {
                   ...prev,
                   affiliates: prev.affiliates.map((item) => {
                     const updatedNotice = updates[item.affiliateId]
-                    return updatedNotice
-                      ? {
-                          ...item,
-                          statementNotificationStatus: updatedNotice.status,
-                          statementNotificationRetryable: updatedNotice.retryable,
-                        }
-                      : item
+                    return updatedNotice ? { ...item, ...noticeToLedger(updatedNotice) } : item
                   }),
                 }
               : prev,
@@ -903,7 +851,9 @@ export default function PaymentTab() {
       setOperationError(resendFailureText(outcome))
       const toastText = resendToastText(outcome)
       if (toastText) notifyToast(toastText, resendHasProblem(outcome) ? { tone: 'error' } : undefined)
-      if (uncertainTargets.length === 0 && (resentCount > 0 || unknownCount > 0 || skippedCount > 0)) {
+      /* 断られた時は画面の状態が古いことがあるので読み直す。前から確認できない人が残る間は、その印を消さないよう読まない。 */
+      const refusedOnly = requestFailures.length > 0 && mem.uncertainNoticeIds.size === 0
+      if (uncertainTargets.length === 0 && (refusedOnly || resentCount > 0 || unknownCount > 0 || skippedCount > 0)) {
         void load({ background: true })
       }
     } catch (cause) {
@@ -1099,9 +1049,9 @@ export default function PaymentTab() {
               actionLayout="stack-on-narrow"
               heading={unnotifiedHeading(unnotifiedStatements)}
               action={
-                !readonly && closed && (hasUncertainNotice || retryableNoticeTargets.length > 0) ? (
+                !readonly && closed && (needsNoticeReload || retryableNoticeTargets.length > 0) ? (
                   <>
-                    {hasUncertainNotice ? (
+                    {needsNoticeReload ? (
                       <Button type="button" onClick={() => { void reloadStatementNotices() }} disabled={operationBusy}>
                         明細の状態を読み直す
                       </Button>
@@ -1124,15 +1074,7 @@ export default function PaymentTab() {
               <ul className={styles.resultList}>
                 {unnotifiedStatements.map((item) => (
                   <li key={item.affiliateId}>
-                    {item.uncertain
-                      ? `${item.affiliateName}：返事が無く、送り直せたか確認できませんでした（状態を読み直すまで送り直しません）`
-                      : item.status === 'skipped'
-                      ? `${item.affiliateName}：LINEにつながっていないため知らせていません（明細は作成済みです）`
-                      : item.status === 'unknown'
-                        ? `${item.affiliateName}：通信が切れたため届いたか確認できませんでした（二重送信を防ぐため自動では送り直しません）`
-                        : item.retryable
-                          ? `${item.affiliateName}：LINEの一時エラーで知らせを送れませんでした（明細は作成済みです）`
-                          : `${item.affiliateName}：LINEの送信先を確認できず知らせを送れませんでした（明細は作成済みです）`}
+                    {unnotifiedLine(item)}
                   </li>
                 ))}
               </ul>
@@ -1265,7 +1207,7 @@ export default function PaymentTab() {
                   <RowMenu
                     label={`${item.affiliateName}の支払いの操作`}
                     items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) },
-                      ...(readonly ? [] : [{ id: 'settled', label: '確定した支払いを見る', onSelect: () => { if (accountId) setSettledTarget({ id: item.affiliateId, name: item.affiliateName, accountId }) } }])]}
+                      ...(readonly ? [] : [{ id: 'settled', label: '確定した支払いを見る', lockedReason: paymentLockedReason ?? undefined, onSelect: () => { if (accountId) setSettledTarget({ id: item.affiliateId, name: item.affiliateName, accountId }) } }])]}
                   />
                 </ActionCell>
               </Tr>

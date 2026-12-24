@@ -690,12 +690,12 @@ export type {
 } from './affiliate-settlements';
 export {
   EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, accountPreviewVersion, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, confirmAffiliateStatementFile, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
-  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listAffiliateStatementsForSelf,
-  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, rollbackUnstoredAffiliateStatement, saveAffiliateBankProfile, unappliedSettlementDebits,
+  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, getIssuedAffiliateStatement, listAffiliateStatementsForSelf,
+  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, rollbackUnstoredAffiliateStatement, saveAffiliateBankProfile, statementFileState, unappliedSettlementDebits,
 } from './affiliate-payouts';
 export type {
   AffiliateAccountSettlementPreview, AffiliateBankAccountType, AffiliateBankProfile, AffiliatePayoutBatch, AffiliateSettlementExcludedRow, AffiliateSettlementPreviewRow,
-  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
+  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementFileState, AffiliateStatementNoticeState, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
   MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
 export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';

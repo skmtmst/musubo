@@ -24,6 +24,7 @@ import {
   confirmAffiliateSettlement,
   listAffiliateSettlementRecords,
   getStatementNoticeState,
+  statementFileState,
   listAffiliateLinks,
   listAffiliateOffers,
   type AffiliateScope,
@@ -313,12 +314,21 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
   const { items, truncated } = await listAffiliateSettlementRecords(c.env.DB, {
     tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
   });
+  const nowMs = Date.now();
   const data = await Promise.all(items.map(async (item) => {
     if (!item.statement) return item;
+    const { stored, ...statement } = item.statement;
     const notice = await getStatementNoticeState(c.env.DB, {
       idempotencyKey: await affiliateStatementNoticeKey(item.statement.id),
     });
-    return { ...item, notificationStatus: notice.status, notificationRetryable: notice.retryable };
+    const statementState = statementFileState({
+      fileChecksum: stored ? 'stored' : null, createdAt: statement.createdAt, noticePending: notice.pending, nowMs,
+    });
+    if (statementState !== 'ready') return { ...item, statement, statementState };
+    return {
+      ...item, statement, statementState,
+      notificationStatus: notice.status, notificationRetryable: notice.retryable, notificationRecorded: notice.recorded,
+    };
   }));
   return c.json({ success: true, data: { items: data, truncated } });
 });

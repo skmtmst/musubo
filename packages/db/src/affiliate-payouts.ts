@@ -939,6 +939,33 @@ export const LINE_STATEMENT_RETRY_KEY_TTL_MS = 86_400_000;
 
 export type AffiliateStatementNotificationStatus = 'sent' | 'failed' | 'unknown' | 'skipped';
 
+/** 明細の知らせの今の状態。recorded が false の時は送信の記録が無く、知らせたかどうかを言えない。 */
+export interface AffiliateStatementNoticeState {
+  status: AffiliateStatementNotificationStatus;
+  retryable: boolean;
+  recorded: boolean;
+  /** 明細と一緒に作った、まだ一度も送っていない知らせか。 */
+  pending: boolean;
+}
+
+/** 発行の処理がこれより長く終わらない時は、途中で止まったと見る。 */
+export const STATEMENT_PREPARING_LIMIT_MS = 10 * 60_000;
+
+/**
+ * preparing は発行の処理中、stalled はファイルが無いまま処理が止まった物、ready は保存済み。
+ * preparing の間は、発行が失敗して明細が無くなることがあるので、知らせを送り直してはいけない。
+ */
+export type AffiliateStatementFileState = 'preparing' | 'stalled' | 'ready';
+
+export function statementFileState(input: {
+  fileChecksum: string | null; createdAt: string; noticePending: boolean; nowMs: number;
+}): AffiliateStatementFileState {
+  if (input.fileChecksum !== null && !input.noticePending) return 'ready';
+  const createdMs = Date.parse(input.createdAt);
+  if (Number.isFinite(createdMs) && input.nowMs - createdMs < STATEMENT_PREPARING_LIMIT_MS) return 'preparing';
+  return input.fileChecksum === null ? 'stalled' : 'ready';
+}
+
 export interface AffiliateStatement {
   id: string; lineAccountId: string; affiliateId: string; settlementId: string;
   totalAmount: number; status: string; version: number; expiresAt: string | null; createdAt: string;
@@ -985,6 +1012,22 @@ export async function getAffiliateStatementReplay(
     `SELECT * FROM affiliate_statements
       WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<StatementRow>();
+  return row ? storedAffiliateStatementRecord(row) : null;
+}
+
+/** 送り直す明細を、明細のID・確定・紹介者・店・組織のすべてが合う時だけ返す（読むだけ）。 */
+export async function getIssuedAffiliateStatement(
+  db: D1Database,
+  input: { tenantId: string; lineAccountId: string; settlementId: string; affiliateId: string; statementId: string },
+): Promise<StoredAffiliateStatementRecord | null> {
+  const row = await db.prepare(
+    `SELECT st.* FROM affiliate_statements st
+       JOIN affiliate_settlements s
+         ON s.id = st.settlement_id AND s.organization_id = st.organization_id AND s.line_account_id = st.line_account_id
+      WHERE st.id = ? AND st.organization_id = ? AND st.line_account_id = ? AND st.settlement_id = ?
+        AND COALESCE(st.affiliate_id, st.affiliate_id_history) = ? AND st.status = 'generated'
+        AND s.state IN ('closed', 'exported', 'paid', 'partial')`,
+  ).bind(input.statementId, input.tenantId, input.lineAccountId, input.settlementId, input.affiliateId).first<StatementRow>();
   return row ? storedAffiliateStatementRecord(row) : null;
 }
 
@@ -1231,7 +1274,13 @@ export interface AffiliateSettlementResume {
     code: string;
     amount: number;
     conversionCount: number;
+    /** 明細のファイルまで保存できているか。 */
     statementIssued: boolean;
+    statementId?: string;
+    /** 発行の処理中か。終わるまで、作成済みとも送り直せるとも言えない。 */
+    statementPreparing?: boolean;
+    /** false の時は送信の記録が無く、知らせたかどうかを言えない。 */
+    statementNotificationRecorded?: boolean;
     statementNotificationStatus?: AffiliateStatementNotificationStatus;
     statementNotificationRetryable?: boolean;
     bankProfileRegistered: boolean;
@@ -1239,23 +1288,26 @@ export interface AffiliateSettlementResume {
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
 }
 
-/** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い古い明細は、二重に送らないよう送信済みとして扱う。 */
+/** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い時は不明とし、送り直しもさせない。 */
 export function statementNoticeState(
   notice: { status: string; failureCode: string | null; retryable: number | null; createdAt: string | null } | null,
   nowMs: number,
-): { status: AffiliateStatementNotificationStatus; retryable: boolean } {
-  if (!notice || notice.status === 'succeeded') return { status: 'sent', retryable: false };
+): AffiliateStatementNoticeState {
+  if (!notice) return { status: 'unknown', retryable: false, recorded: false, pending: false };
+  const state = (status: AffiliateStatementNotificationStatus, retryable = false, pending = false) =>
+    ({ status, retryable, recorded: true, pending });
+  if (notice.status === 'succeeded') return state('sent');
   const createdMs = notice.createdAt ? Date.parse(notice.createdAt) : NaN;
   const expiredTemporaryFailure = notice.status === 'failed'
     && notice.failureCode === 'LINE_TEMPORARILY_UNAVAILABLE'
     && (!Number.isFinite(createdMs) || nowMs - createdMs >= LINE_STATEMENT_RETRY_KEY_TTL_MS);
   if (notice.status === 'unknown' || notice.status === 'in_progress' || expiredTemporaryFailure) {
-    return { status: 'unknown', retryable: false };
+    return state('unknown');
   }
   if (notice.status === 'failed' && notice.failureCode === STATEMENT_NOTICE_SKIPPED_CODE) {
-    return { status: 'skipped', retryable: false };
+    return state('skipped');
   }
-  return { status: 'failed', retryable: Number(notice.retryable ?? 0) === 1 };
+  return state('failed', Number(notice.retryable ?? 0) === 1, notice.failureCode === STATEMENT_NOTICE_PENDING_CODE);
 }
 
 export async function getClosedAccountSettlement(
@@ -1306,13 +1358,14 @@ export async function getClosedAccountSettlement(
         ORDER BY a.name, sl.affiliate_id
      )
      SELECT gl.affiliate_id, gl.affiliate_name, gl.affiliate_code, gl.amount, gl.line_count,
-            (gl.active_statement_id IS NOT NULL) AS statement_issued,
+            st.id AS statement_id, st.file_checksum AS statement_checksum, st.created_at AS statement_created_at,
             gl.bank_profile_registered,
             o.status AS outbound_status,
             o.failure_code AS outbound_failure_code,
             o.retryable AS outbound_retryable,
             o.created_at AS outbound_created_at
        FROM grouped_lines gl
+       LEFT JOIN affiliate_statements st ON st.id = gl.active_statement_id
        LEFT JOIN outbound_send_requests o
          ON o.idempotency_key = (
               SELECT o2.idempotency_key
@@ -1323,7 +1376,8 @@ export async function getClosedAccountSettlement(
             )`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).all<{
     affiliate_id: string; affiliate_name: string; affiliate_code: string;
-    amount: number; line_count: number; statement_issued: number; bank_profile_registered: number;
+    amount: number; line_count: number; bank_profile_registered: number;
+    statement_id: string | null; statement_checksum: string | null; statement_created_at: string | null;
     outbound_status: string | null; outbound_failure_code: string | null;
     outbound_retryable: number | null; outbound_created_at: string | null;
   }>();
@@ -1348,11 +1402,15 @@ export async function getClosedAccountSettlement(
     periodFrom: settlement.period_from,
     periodTo: settlement.period_to,
     affiliates: lines.results.map((line) => {
-      const issued = line.statement_issued === 1;
       const notice = statementNoticeState(line.outbound_status == null ? null : {
         status: line.outbound_status, failureCode: line.outbound_failure_code,
         retryable: line.outbound_retryable, createdAt: line.outbound_created_at,
       }, nowMs);
+      const file = line.statement_id === null ? null : statementFileState({
+        fileChecksum: line.statement_checksum, createdAt: line.statement_created_at ?? '',
+        noticePending: notice.pending, nowMs,
+      });
+      const issued = file !== null && line.statement_checksum !== null;
       return {
         affiliateId: line.affiliate_id,
         affiliateName: line.affiliate_name,
@@ -1360,10 +1418,13 @@ export async function getClosedAccountSettlement(
         amount: Number(line.amount),
         conversionCount: Number(line.line_count),
         statementIssued: issued,
+        ...(file === 'preparing' ? { statementPreparing: true } : {}),
         ...(issued
           ? {
+              statementId: line.statement_id!,
+              statementNotificationRecorded: notice.recorded,
               statementNotificationStatus: notice.status,
-              statementNotificationRetryable: notice.retryable,
+              statementNotificationRetryable: notice.retryable && file === 'ready',
             }
           : {}),
         bankProfileRegistered: line.bank_profile_registered === 1,
