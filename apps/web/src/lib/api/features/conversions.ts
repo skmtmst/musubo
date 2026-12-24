@@ -262,7 +262,8 @@ export const conversionsMethods = {
         conflicted: Array<{ id: string; currentStatus: string }>
         denied: string[]
         reviewRequired?: Array<{ id: string; reasons: string[] }>
-        failed: Array<{ id: string; error: string }>
+        /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。 */
+        failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown' }>
       }; error?: string; code?: string }>(
         '/api/conversions/approvals/bulk',
         {

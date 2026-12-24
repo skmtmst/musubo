@@ -7,6 +7,8 @@ import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { setCsrfToken } from '@/lib/api/transport/session'
 import ApprovalsTab from './approvals'
 import AffiliateDrawer from './drawer'
+import { resetUnconfirmedBulk } from './unconfirmed-bulk'
+import { resetFollowupLeft } from './followup-left'
 import type { AffiliateListRow } from './display'
 
 vi.mock('next/navigation', () => ({
@@ -14,6 +16,9 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/affiliates',
   useSearchParams: () => new URLSearchParams(),
 }))
+
+const toastSpy = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/toast', async (original) => ({ ...(await original<typeof import('@/components/shared/toast')>()), notifyToast: toastSpy }))
 
 type Status = 'pending' | 'approved'
 const row = (approvalStatus: Status) => ({
@@ -43,7 +48,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const release of server.held) release(json({ success: true, data: [] }))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  cleanup(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear()
+  cleanup(); resetUnconfirmedBulk(); resetFollowupLeft(); toastSpy.mockClear(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear()
 })
 
 it.each([
@@ -65,9 +70,13 @@ it.each([
   expect(screen.queryByRole('button', { name: '認める' })).toBeNull()
 })
 
-it('引き出しで認めた結果が分からない後も、承認待ちを新しく読む', async () => {
+function renderDrawer() {
   const affiliate = { id: 'af-1', name: '紹介者', code: 'c1', commissionRate: 10, isActive: true, createdAt: '2026-08-01T00:00:00Z', friendId: null } as unknown as AffiliateListRow
   render(<AffiliateDrawer affiliate={affiliate} accountId="a" readonly={false} startInEdit={false} linkBaseUrl="https://example.invalid" onClose={() => {}} onChanged={() => {}} onStopRequest={() => {}} />)
+}
+
+it('引き出しで認めた結果が分からない後も、承認待ちを新しく読む', async () => {
+  renderDrawer()
   const button = await screen.findByRole('button', { name: /認める/ })
   server.hold = true
   void api.conversionApprovals.list({ status: 'pending', limit: 200, offset: 0 })
@@ -78,4 +87,61 @@ it('引き出しで認めた結果が分からない後も、承認待ちを新�
   fireEvent.click(button)
   await waitFor(() => expect(server.pendingReads).toBe(reads + 1))
   await waitFor(() => expect(screen.queryByRole('button', { name: /認める/ })).toBeNull())
+  await waitFor(() => expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull())
+})
+
+it('引き出しで認めた結果が分からず承認待ちのままなら、その人の引き出しにだけ知らせを残す', async () => {
+  const person = (id: string) => ({ id, name: '紹介者', code: 'c1', commissionRate: 10, isActive: true, createdAt: '2026-08-01T00:00:00Z', friendId: null }) as unknown as AffiliateListRow
+  const drawer = (id: string) => <AffiliateDrawer key={id} affiliate={person(id)} accountId="a" readonly={false} startInEdit={false} linkBaseUrl="https://example.invalid" onClose={() => {}} onChanged={() => {}} onStopRequest={() => {}} />
+  const view = render(drawer('af-1'))
+  server.send = async () => json({ success: false }, 503)
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(/前の操作で結果を確認できない成果 1 件：お客様/)
+  view.rerender(drawer('af-2'))
+  await screen.findByText(/待っている成果はありません/)
+  expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull()
+  view.rerender(drawer('af-1'))
+  await screen.findByText(/前の操作で結果を確認できない成果 1 件：お客様/)
+  fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+  expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull()
+})
+
+const leftBody = { success: false, code: 'approval_followup_incomplete', error: '承認は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。もう一度送ると、残った処理だけをやり直します。', data: { id: 'ev-1', approvalStatus: 'approved' } }
+const savedNote = /お客様 ?\S* の成果：承認は保存しました。後の処理/
+
+it.each([
+  ['一覧', () => { render(<ApprovalsTab />) }],
+  ['引き出し', () => { renderDrawer() }],
+])('%s：承認は保存済みで後の処理が残った時は失敗と言わず、同じ判断を送り直してやり直せる', async (_name, open) => {
+  open()
+  server.send = async () => { server.status = 'approved'; return json(leftBody, 422) }
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(savedNote)
+  expect(screen.queryByText(/入力を直してください|できませんでした。もう一度お試し/)).toBeNull()
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^認める/ })).toBeNull())
+
+  server.send = async () => json({ success: false }, 503)
+  fireEvent.click(await screen.findByRole('button', { name: '残りの処理をやり直す' }))
+  await screen.findByText(/やり直せたか確認できません/)
+  expect(screen.getByText(savedNote)).toBeTruthy()
+
+  server.send = async () => json({ success: true, data: { id: 'ev-1', approvalStatus: 'approved', alreadySet: true } })
+  await waitFor(() => expect(screen.getByRole('button', { name: '残りの処理をやり直す' }).hasAttribute('disabled')).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(screen.queryByText(savedNote)).toBeNull())
+  const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)))
+  expect(sent).toEqual([
+    { status: 'approved', expectedStatus: 'pending' },
+    { status: 'approved', expectedStatus: 'approved' },
+    { status: 'approved', expectedStatus: 'approved' },
+  ])
+})
+
+it('引き出しで結果が分からない時は、失敗と言い切らず確かめる知らせを残す', async () => {
+  renderDrawer()
+  server.send = async () => json({ success: false }, 503)
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(/前の操作で結果を確認できない成果 1 件/)
+  expect(toastSpy).toHaveBeenCalledWith('成果を決められたか確認できません。今の状態を読み直します。', { tone: 'error' })
+  expect(toastSpy).not.toHaveBeenCalledWith(expect.stringContaining('決められませんでした'))
 })

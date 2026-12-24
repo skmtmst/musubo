@@ -1,0 +1,137 @@
+'use client'
+
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
+import { api, type ConversionApprovalItem } from '@/lib/api'
+import Button from '@/components/shared/button'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { isUncertainFailure } from './uncertain-failure'
+
+/**
+ * 判断は保存済みで、後の処理（報酬の記録・マイル・案件の動作）だけが残った成果の控え。店ごとに持つ。
+ * 同じ判断を送り直すと残った分だけが走るので、結果が分からない時もそのまま押し直せる。
+ */
+export type FollowupLeft = {
+  id: string
+  label: string
+  action: 'approved' | 'rejected'
+  /** サーバーが返した、残っている処理と次にすること。 */
+  message: string
+  affiliateId?: string
+}
+
+const EMPTY: readonly FollowupLeft[] = []
+const held = new Map<string, readonly FollowupLeft[]>()
+const listeners = new Set<() => void>()
+const keyOf = (accountId: string | null) => accountId ?? ''
+
+function write(accountId: string | null, next: readonly FollowupLeft[]) {
+  if (next.length > 0) held.set(keyOf(accountId), next)
+  else held.delete(keyOf(accountId))
+  for (const listener of listeners) listener()
+}
+const read = (accountId: string | null) => held.get(keyOf(accountId)) ?? EMPTY
+
+export function rememberFollowupLeft(accountId: string | null, items: readonly FollowupLeft[]) {
+  const added = new Set(items.map((item) => item.id))
+  write(accountId, [...read(accountId).filter((item) => !added.has(item.id)), ...items])
+}
+
+export function forgetFollowupLeft(accountId: string | null, ids: readonly string[]) {
+  const next = read(accountId).filter((item) => !ids.includes(item.id))
+  if (next.length !== read(accountId).length) write(accountId, next)
+}
+
+export function useFollowupLeft(accountId: string | null): readonly FollowupLeft[] {
+  return useSyncExternalStore(
+    useCallback((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, []),
+    () => read(accountId),
+    () => EMPTY,
+  )
+}
+
+/** 試験用。画面からは呼ばない。 */
+export function resetFollowupLeft() {
+  held.clear()
+  for (const listener of listeners) listener()
+}
+
+/** 判断は保存済みで後の処理だけが残った、という返事か。そうならサーバーの案内を返す。 */
+export function followupLeftOf(cause: unknown): string | null {
+  if (!isApiErrorInstance(cause)) return null
+  if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete') return null
+  return cause.message
+}
+
+/**
+ * 一覧の値から、後の処理が残っていると分かる成果か。
+ * 承認すると 0 円でも報酬の記録が付くので、記録も確定も無い承認済みは抜けている。却下した成果に取り消していない確定が残るのも抜け。
+ */
+export function hasFollowupLeft(item: ConversionApprovalItem): boolean {
+  if (item.approvalStatus === 'approved') {
+    return Boolean(item.offerActionsIncomplete) || item.rewardEntryStatus === 'reversed' || (item.rewardAmount == null && !item.rewardEntryStatus)
+  }
+  return item.approvalStatus === 'rejected' && Boolean(item.rewardEntryStatus) && item.rewardEntryStatus !== 'reversed'
+}
+
+export function FollowupLeftNote({ items, accountId, disabled, onSettled }: {
+  items: readonly FollowupLeft[]
+  accountId: string | null
+  disabled?: boolean
+  onSettled: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const lock = useRef(false)
+  const redo = async () => {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    setProblem('')
+    try {
+      for (const item of items) {
+        try {
+          /* 期待する状態も同じ判断にする。判断は書き換わらず、残った処理だけが走る。 */
+          const res = item.action === 'approved'
+            ? await api.conversionApprovals.approve(item.id, item.action)
+            : await api.conversionApprovals.reject(item.id, item.action)
+          if (!res.success) throw new Error(res.error)
+          forgetFollowupLeft(accountId, [item.id])
+        } catch (cause) {
+          const message = followupLeftOf(cause)
+          if (message) {
+            rememberFollowupLeft(accountId, [{ ...item, message }])
+          } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
+            forgetFollowupLeft(accountId, [item.id])
+            setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)
+          } else if (isUncertainFailure(cause)) {
+            setProblem('やり直せたか確認できません。もう一度押しても、二重にはなりません。')
+            break
+          } else {
+            setProblem(describeApiFailure(cause, '残りの処理'))
+            break
+          }
+        }
+      }
+    } finally {
+      lock.current = false
+      setBusy(false)
+      onSettled()
+    }
+  }
+  const groups = new Map<string, string[]>()
+  for (const item of items) groups.set(item.message, [...(groups.get(item.message) ?? []), item.label])
+  return (
+    <>
+      {[...groups].map(([message, labels]) => (
+        <span key={message} className="block">
+          {`${labels.slice(0, 5).join('、')}${labels.length > 5 ? ` ほか ${labels.length - 5} 件` : ''} の成果：${message}`}
+        </span>
+      ))}
+      {problem ? <span className="block">{problem}</span> : null}
+      <span className="inline-flex gap-4">
+        <Button type="button" variant="text" size="inline" disabled={disabled} busy={busy} busyLabel="やり直しています…" onClick={() => { void redo() }}>残りの処理をやり直す</Button>
+        <Button type="button" variant="text" size="inline" disabled={busy} onClick={() => forgetFollowupLeft(accountId, items.map((item) => item.id))}>閉じる</Button>
+      </span>
+    </>
+  )
+}

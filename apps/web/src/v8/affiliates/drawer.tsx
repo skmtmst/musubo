@@ -40,6 +40,10 @@ import {
 } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { StatusPill } from './parts'
+import { isUncertainFailure } from './uncertain-failure'
+import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
+import { FollowupLeftNote, followupLeftOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
+import { unconfirmedApproval } from './approvals'
 import styles from './affiliate-drawer.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import NumberInput from '@/components/shared/number-field'
@@ -157,10 +161,16 @@ export default function AffiliateDrawer({
       if (!isCurrent(id, gen)) return
       setPending(all.items.filter((item) => item.affiliateId === id))
       setPendingTruncated(all.truncated)
+      // 全件を読めて承認待ちにいなければ、もう判断が済んでいる。
+      if (!all.truncated) {
+        const waiting = new Set(all.items.map((item) => item.eventId))
+        settleUnconfirmed('approval', accountId ?? null, new Map(heldUnconfirmed('approval', accountId ?? null)
+          .filter((item) => item.affiliateId === id && item.before === 'pending' && !waiting.has(item.id)).map((item) => [item.id, 'decided'])))
+      }
     } catch {
       if (isCurrent(id, gen)) setPendingError(true)
     }
-  }, [isCurrent])
+  }, [accountId, isCurrent])
 
   const loadJourneys = useCallback(async (id: string, gen: number) => {
     setJourneyState('loading')
@@ -263,14 +273,29 @@ export default function AffiliateDrawer({
         notifyToast(status === 'approved' ? '成果を認めました。次の締めで報酬に入ります。' : '成果を断りました。報酬には入りません。')
         onChanged()
       }
-    } catch {
-      notifyToast('決められませんでした。もう一度お試しください。')
+    } catch (cause) {
+      const left = followupLeftOf(cause)
+      if (left) {
+        const { id, label } = unconfirmedApproval(item)
+        rememberFollowupLeft(accountId ?? null, [{ id, label, action: status, message: left, affiliateId: item.affiliateId }])
+        notifyToast(status === 'approved' ? '成果を認めました。後の処理が残っています。' : '成果を断りました。後の処理が残っています。', { tone: 'error' })
+        onChanged()
+      } else if (isUncertainFailure(cause)) {
+        rememberUnconfirmed('approval', accountId ?? null, [unconfirmedApproval(item)])
+        notifyToast('成果を決められたか確認できません。今の状態を読み直します。', { tone: 'error' })
+        onChanged()
+      } else {
+        notifyToast('決められませんでした。もう一度お試しください。')
+      }
     } finally {
       decidingLock.current = false
       setDeciding(null)
       reloadAll()
     }
-  }, [onChanged, reloadAll])
+  }, [accountId, onChanged, reloadAll])
+
+  const followups = useFollowupLeft(accountId ?? null).filter((item) => item.affiliateId === affiliate.id)
+  const heldApprovals = useUnconfirmedBulk('approval', accountId ?? null).filter((item) => item.affiliateId === affiliate.id)
 
   const subLine = [
     `紹介コード ${affiliate.code}`,
@@ -327,6 +352,26 @@ export default function AffiliateDrawer({
         <div className={styles.sectionHead}>
           <DetailSectionTitle>認めるのを待っている成果</DetailSectionTitle>
         </div>
+        {followups.length > 0 && !readonly ? (
+          <div className={styles.sectionNote}>
+            <Notice tone="warn">
+              <FollowupLeftNote items={followups} accountId={accountId ?? null} disabled={deciding !== null} onSettled={() => { reloadAll(); onChanged() }} />
+            </Notice>
+          </div>
+        ) : null}
+        {heldApprovals.length > 0 ? (
+          <div className={styles.sectionNote}>
+            <Notice tone="warn">
+              <UnconfirmedBulkNote
+                items={heldApprovals}
+                subject="前の操作で結果を確認できない成果"
+                unit="件"
+                onReload={() => reloadAll()}
+                onAcknowledge={() => acknowledgeUnconfirmed('approval', accountId ?? null, heldApprovals.map((item) => item.id))}
+              />
+            </Notice>
+          </div>
+        ) : null}
         {pendingTruncated && !pendingError ? (
           <p className={styles.empty}>件数が多いため、一部だけを出しています。</p>
         ) : null}
