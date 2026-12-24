@@ -76,6 +76,9 @@ function held(over: Partial<RestaurantCustomerBooking> = {}): RestaurantCustomer
     ...over,
   };
 }
+function allergyErr(code: string, message: string) {
+  return Object.assign(new Error('API 400'), { status: 400, code, fields: { allergies: [message] }, body: { success: false, error: code, message, fields: { allergies: [message] } } });
+}
 function err(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { status, body: { success: false, error } });
 }
@@ -185,7 +188,7 @@ describe('アレルギーの押す欄と窓', () => {
     expect(vi.mocked(seat.confirm).mock.calls[0]![2]).toMatchObject({ allergies: [{ kind: 'option', value: '卵' }, { kind: 'option', value: 'えび' }] });
   });
 
-  it('何も選ばず決定・全部外して決定は未回答のまま（allergies を送らない）。「なし」はほかと同時に選べない', async () => {
+  it('何も選ばず決定・全部外して決定は未回答のまま（allergies は空の配列で明示して送る）。「なし」はほかと同時に選べない', async () => {
     await toConfirm();
     let sheet = await openSheet();
     decide(sheet);
@@ -204,7 +207,7 @@ describe('アレルギーの押す欄と窓', () => {
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
     const sent = vi.mocked(seat.confirm).mock.calls[0]![2];
-    expect(sent).not.toHaveProperty('allergies');
+    expect(sent).toHaveProperty('allergies', []);
     expect(sent).not.toHaveProperty('allergyNote');
     expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe('未回答');
   });
@@ -245,7 +248,7 @@ describe('アレルギーの押す欄と窓', () => {
 
   it('お店の候補が変わって断られたら読み直し、候補から外れた物は「そのほか」で送り直す', async () => {
     vi.mocked(seat.confirm)
-      .mockRejectedValueOnce(Object.assign(new Error('API 400'), { status: 400, body: { success: false, error: 'invalid_customer_details', fields: { allergies: '入力内容を確認してください' } } }))
+      .mockRejectedValueOnce(allergyErr('allergy_option_unavailable', 'お店のアレルギーの選択肢が変わりました'))
       .mockResolvedValue({ success: true, data: held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: [{ kind: 'option', value: '卵' }, { kind: 'other', value: 'えび' }] }) });
     await toConfirm();
     const sheet = await openSheet();
@@ -262,7 +265,7 @@ describe('アレルギーの押す欄と窓', () => {
   });
 
   it('二度目も断られたら、候補を確かめずに「なし」以外をすべて「そのほか」で送る', async () => {
-    const rejected = () => Object.assign(new Error('API 400'), { status: 400, body: { success: false, error: 'invalid_customer_details', fields: { allergies: 'x' } } });
+    const rejected = () => allergyErr('allergy_option_unavailable', 'お店のアレルギーの選択肢が変わりました');
     vi.mocked(seat.confirm).mockRejectedValueOnce(rejected()).mockRejectedValueOnce(rejected())
       .mockResolvedValue({ success: true, data: held({ status: 'confirmed', version: 4, holdExpiresAt: null }) });
     await toConfirm();
@@ -278,17 +281,61 @@ describe('アレルギーの押す欄と窓', () => {
     expect(vi.mocked(seat.confirm).mock.calls[2]![2]).toMatchObject({ allergies: [{ kind: 'other', value: '卵' }] });
   });
 
-  it('確定済みの予約とぶつかったら受付済みへ進み、あとの変更が届いていないことを知らせる', async () => {
+  it('確定済みの予約とぶつかったら受付済みへ進み、アレルギーが同じならあとの変更が届いていないことだけを知らせる', async () => {
     vi.mocked(seat.confirm).mockRejectedValueOnce(err(409, 'request_conflict'));
     vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: [{ kind: 'option', value: '卵' }] })] });
     await toConfirm();
     const sheet = await openSheet();
-    check(sheet, '乳'); decide(sheet);
+    check(sheet, '卵'); decide(sheet);
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
     expect(screen.getByText('ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。')).toBeTruthy();
     // お店に届いている方（卵）を見せる
     expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe('卵');
+  });
+
+  it('確定済みの予約へ違うアレルギーを送り直したら、前の内容のままであることを入っている内容で伝える（減った・全部外した）', async () => {
+    for (const [pick, saved, shown] of [[['卵'], [{ kind: 'option', value: 'えび' }, { kind: 'option', value: '卵' }], 'えび、卵'], [[], [{ kind: 'option', value: 'えび' }], 'えび']] as const) {
+      cleanup();
+      vi.mocked(seat.confirm).mockReset().mockRejectedValueOnce(Object.assign(new Error('API 409'), { status: 409, body: { success: false, error: 'request_conflict', savedAllergies: saved, savedAllergyNote: shown } }));
+      vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: [...saved] })] });
+      await toConfirm();
+      if (pick.length) { const sheet = await openSheet(); for (const name of pick) check(sheet, name); decide(sheet); }
+      fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+      await screen.findByText('ご予約を受け付けました');
+      expect(screen.getByText(`ご予約はすでに受け付けています。アレルギーは前の内容（${shown}）のままです。変えたい時はお店へご連絡ください。`)).toBeTruthy();
+      expect(vi.mocked(seat.confirm).mock.calls[0]![2]).toHaveProperty('allergies', pick.map(value => ({ kind: 'option', value })));
+      expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe(shown);
+    }
+  });
+
+  it('同時に送って版で負けた時も、お店に入っている内容と違えば前の内容のままと伝える', async () => {
+    vi.mocked(seat.confirm).mockRejectedValueOnce(err(409, 'version_conflict'));
+    vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: [{ kind: 'option', value: 'なし' }] })] });
+    await toConfirm();
+    const sheet = await openSheet();
+    check(sheet, 'えび'); decide(sheet);
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await screen.findByText('ご予約を受け付けました');
+    expect(screen.getByText('ご予約はすでに受け付けています。アレルギーは前の内容（なし）のままです。変えたい時はお店へご連絡ください。')).toBeTruthy();
+  });
+
+  it('書き方・「なし」の矛盾で断られたら欄の下に理由を出し、候補は読み直さない', async () => {
+    for (const [code, message] of [['invalid_allergy_text', 'そのほかのアレルギーは100文字以内で書いてください'], ['allergy_none_with_others', '「なし」とほかのアレルギーは一緒に選べません']] as const) {
+      cleanup();
+      vi.mocked(seat.link).mockClear();
+      vi.mocked(seat.confirm).mockReset().mockRejectedValueOnce(allergyErr(code, message));
+      await toConfirm();
+      const linkCalls = vi.mocked(seat.link).mock.calls.length;
+      const sheet = await openSheet();
+      check(sheet, '卵'); decide(sheet);
+      fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+      expect(await screen.findAllByText(message)).toHaveLength(1);
+      expect(picker().getAttribute('aria-invalid')).toBe('true');
+      expect(screen.queryByText(/お店のアレルギーの選択肢が変わりました/)).toBeNull();
+      expect(vi.mocked(seat.link).mock.calls.length).toBe(linkCalls);
+      expect(picker().textContent).toBe('卵');
+    }
   });
 
   it('送っている間は押す欄を押せない', async () => {

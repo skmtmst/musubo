@@ -207,6 +207,23 @@ describe('V8 仮押さえ・日付・来店履歴', () => {
     expect(response.status).toBe(403);
     expect(testDb.raw.prepare("SELECT COUNT(*) AS n FROM rt_reservations WHERE allergies_json IS NOT NULL").get()).toEqual({n:0});
   });
+  it('管理画面の全部の入口で「なし」とほかを一緒に保存できない（仮押さえ・手入力・電話・ウォークイン・詳細の編集）', async () => {
+    seedRestaurantFixture();
+    testDb.raw.prepare("INSERT INTO rt_opening_hours_settings (store_id, hours_json, updated_by) VALUES ('store-ginza', '[]', 'test')").run();
+    const both = [{ kind:'option', value:'なし' }, { kind:'option', value:'えび' }];
+    const expectRejected = async (response: Response) => {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code:'allergy_none_with_others', error:'「なし」とほかのアレルギーは一緒に選べません' });
+    };
+    await expectRejected(await request('/api/restaurant-test/reservations/holds?account_id=account-1', { ...hold, allergies: both }));
+    await expectRejected(await request('/api/restaurant-test/reservations/manual?account_id=account-1', { storeId:'store-ginza', customerName:'見本', guestCount:2, startsAt:'2099-10-10T10:00:00Z', endsAt:'2099-10-10T12:00:00Z', source:'phone', allergies: both }));
+    await expectRejected(await request('/api/restaurant-test/reservations/walk-in?account_id=account-1', { storeId:'store-ginza', tableId:'table-ginza', guestCount:2, customerPhone:'09000000000', allergies: both }));
+    await expectRejected(await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { allergies: both }));
+    const freeNone = await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { allergies: [{ kind:'option', value:'卵' }, { kind:'other', value:'無し' }] });
+    expect(freeNone.status).toBe(400);
+    expect(await freeNone.json()).toMatchObject({ code:'invalid_allergy_text' });
+    expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE allergies_json LIKE '%なし%'").get()).toEqual({ n: 0 });
+  });
   it('電話予約とウォークインに複数のアレルギーを記録する', async () => {
     seedRestaurantFixture();
     testDb.raw.prepare("INSERT INTO rt_opening_hours_settings (store_id, hours_json, updated_by) VALUES ('store-ginza', '[]', 'test')").run();

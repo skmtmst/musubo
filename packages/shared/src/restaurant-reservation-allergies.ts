@@ -3,30 +3,99 @@ export type RestaurantReservationAllergy =
   | { kind: 'option'; value: string }
   | { kind: 'other'; value: string };
 
+/** 「そのほか」に書ける長さ。整えた後の文字（絵文字なども1文字）で数える。 */
+export const RESTAURANT_RESERVATION_OTHER_MAX = 100;
+/**
+ * 「そのほか」に書いた文字の直す所。画面とサーバーで同じ関数・同じ数え方（表記を整えた後の文字）にする。
+ * 空（「その他：」だけも含む）・100文字超・「なし」の意味の時に、お客さま向けの1文を返す。問題が無ければ null。
+ */
+export function restaurantReservationOtherProblem(value: string): string | null {
+  const clean = normalizeAllergen(value);
+  if (!clean) return 'そのほかのアレルギーを書いてください';
+  if ([...clean].length > RESTAURANT_RESERVATION_OTHER_MAX) return `そのほかのアレルギーは${RESTAURANT_RESERVATION_OTHER_MAX}文字以内で書いてください`;
+  if (clean === 'なし') return 'アレルギーがない場合は「なし」を選んでください';
+  return null;
+}
+
+/** 断った理由。理由ごとに code を分け、候補の変更と書き方の直しを取り違えて案内しない。 */
+export type RestaurantReservationAllergyRejection =
+  | { ok: false; reason: 'invalid'; message: string }
+  | { ok: false; reason: 'option_unavailable'; message: string }
+  | { ok: false; reason: 'other_text'; message: string }
+  | { ok: false; reason: 'none_with_others'; message: string };
+export const RESTAURANT_RESERVATION_ALLERGY_CODES = {
+  invalid: 'invalid_customer_details',
+  option_unavailable: 'allergy_option_unavailable',
+  other_text: 'invalid_allergy_text',
+  none_with_others: 'allergy_none_with_others',
+} as const;
+const NONE_WITH_OTHERS = '「なし」とほかのアレルギーは一緒に選べません';
+
+/**
+ * 予約のアレルギーの形を確かめる（お客さまの確定・管理画面の手入力・電話・ウォークイン・詳細の編集の全部が通る）。
+ * 「なし」はほかと一緒に選べない（自由に書いた「なし」も断る）。
+ */
 export function validateRestaurantReservationAllergies(raw: unknown, options: readonly string[], legacyOther?: string, existingOthers: readonly string[] = []):
-  { ok: true; values: RestaurantReservationAllergy[] } | { ok: false } {
-  if (!Array.isArray(raw) || raw.length > 32) return { ok: false };
+  { ok: true; values: RestaurantReservationAllergy[] } | RestaurantReservationAllergyRejection {
+  const invalid = { ok: false as const, reason: 'invalid' as const, message: 'アレルギーを確認してください' };
+  if (!Array.isArray(raw) || raw.length > 32) return invalid;
   const values: RestaurantReservationAllergy[] = [];
   const seen = new Set<string>();
+  const optionKeys = options.map(option => normalizeAllergen(option));
   for (const item of raw) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return { ok: false };
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return invalid;
     const { kind, value } = item as Record<string, unknown>;
-    if ((kind !== 'option' && kind !== 'other') || typeof value !== 'string') return { ok: false };
+    if ((kind !== 'option' && kind !== 'other') || typeof value !== 'string') return invalid;
     const clean = normalizeAllergen(value, options);
-    if (!clean || (clean.length > 100 && !(kind === 'other' && (clean === legacyOther || existingOthers.includes(clean)))) || (kind === 'option' && clean !== 'なし' && !options.map(option=>normalizeAllergen(option)).includes(clean))) return { ok: false };
+    if (kind === 'other') {
+      const keptLegacy = !!clean && (clean === legacyOther || existingOthers.includes(clean));
+      const problem = keptLegacy ? null : restaurantReservationOtherProblem(value);
+      if (problem) return { ok: false, reason: 'other_text', message: problem };
+    } else if (!clean) return invalid;
+    else if (clean !== 'なし' && !optionKeys.includes(clean)) return { ok: false, reason: 'option_unavailable', message: 'お店のアレルギーの選択肢が変わりました' };
     const key = JSON.stringify([kind, clean]);
-    if (seen.has(key)) return { ok: false };
+    if (seen.has(key)) return invalid;
     seen.add(key);
     if (!values.some(item=>item.value===clean || allergenOverlap([item.value],[clean]).length>0)) values.push({ kind, value: clean });
   }
+  if (values.some(isNone) && values.length > 1) return { ok: false, reason: 'none_with_others', message: NONE_WITH_OTHERS };
   return { ok: true, values };
 }
 
-export function restaurantReservationAllergyLabels(values: readonly RestaurantReservationAllergy[]): string[] {
-  return values.map(({ kind, value }) => normalizeAllergen(value) === 'なし' ? 'なし' : kind === 'other' ? `その他：${value}` : value);
+/** 候補の一覧が要るか（候補として選んだ物が「なし」以外にあるか）。要らない時は候補の設定を読まずに確かめる。 */
+export function restaurantReservationAllergiesNeedOptions(raw: unknown): boolean {
+  return Array.isArray(raw) && raw.some(item => !!item && typeof item === 'object' && (item as Record<string, unknown>).kind === 'option' && normalizeAllergen(String((item as Record<string, unknown>).value ?? '')) !== 'なし');
+}
+
+/**
+ * すでに入っている答えに、新しい答えを足す（お店が先に記録した品目を守る）。
+ * 新しく「なし」を送ったのに品目が入っている時は、矛盾として止める。お店の「なし」に品目が足された時は品目を残す（安全側）。
+ */
+export function mergeRestaurantReservationAllergies(existing: readonly RestaurantReservationAllergy[], requested: readonly RestaurantReservationAllergy[]):
+  { ok: true; values: RestaurantReservationAllergy[] } | RestaurantReservationAllergyRejection {
+  const merged = [...existing];
+  for (const item of requested) if (!merged.some(current => current.kind === item.kind && current.value === item.value)) merged.push(item);
+  const items = merged.filter(item => !isNone(item));
+  if (items.length && requested.some(isNone)) return { ok: false, reason: 'none_with_others', message: `お店に「${restaurantReservationAllergyLabels(items).join('、')}」の記録があるため、「なし」は選べません` };
+  if (merged.length > 32) return { ok: false, reason: 'invalid', message: 'アレルギーは32個まで選べます' };
+  return { ok: true, values: items.length ? items : merged };
+}
+
+/** 答えの中身の比べ方（候補か「そのほか」かの違い・表記ゆれ・並び順は同じと見る）。未回答は空。 */
+export function restaurantReservationAllergyKeys(values: readonly { value: string }[] | string | null | undefined): string[] {
+  // 文字だけの古い記録（「えび、卵」）は、見せる時の区切りで分けて比べる。
+  const list = typeof values === 'string' ? values.split(/[、,，]/) : (values ?? []).map(item => item.value);
+  const kana = (value: string) => value.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  return [...new Set(list.map(value => kana(normalizeAllergen(value)).toLowerCase()).filter(Boolean))].sort();
 }
 
 const isNone = (item: RestaurantReservationAllergy) => normalizeAllergen(item.value) === 'なし';
+
+/** お店・お客さまに見せる書き方。前に「なし」と品目が両方入った記録は、品目だけを見せる（安全側）。 */
+export function restaurantReservationAllergyLabels(values: readonly RestaurantReservationAllergy[]): string[] {
+  const shown = values.some(item => !isNone(item)) ? values.filter(item => !isNone(item)) : values;
+  return shown.map(({ kind, value }) => normalizeAllergen(value) === 'なし' ? 'なし' : kind === 'other' ? `その他：${value}` : value);
+}
 const allergyKey = (item: RestaurantReservationAllergy) => JSON.stringify([item.kind, item.value]);
 
 /**

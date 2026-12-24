@@ -2,7 +2,7 @@ import { restaurantAttendanceWarning } from '../services/restaurant-attendance-w
 import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
 import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
-import { restaurantReservationAllergyLabels } from '@line-crm/shared';
+import { restaurantReservationAllergyLabels, RESTAURANT_RESERVATION_ALLERGY_CODES } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
@@ -648,7 +648,7 @@ export const post__api_restaurant_test_reservations_holds_23 = async (c: Context
   if (!await storeBelongsTo(c, organization.id, body.storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
   if (raw?.allergies !== undefined && raw?.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = raw?.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), body.storeId, raw.allergies);
-  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);
   const db = dbFor(c.env, body.storeId);
   const failure = await phoneIntakeFailure(db, body.storeId, body.startsAt, body.endsAt);
   if (failure) return c.json({ success: false, code: failure, error: failure }, 409);
