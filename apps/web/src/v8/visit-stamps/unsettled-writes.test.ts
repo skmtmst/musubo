@@ -55,7 +55,7 @@ describe.each(['grant', 'legacy-use'] as const)('再送できる種類（%s）',
   it.each([
     ...rows(kind),
     ['unknown × 同じ組で送る（同じ鍵で再送）', write(kind, 'unknown'), send(kind), { phase: 'retry', requestId: 'req-1', refused: false }, true] as Row,
-    ['unknown × ［確かめた］（後の読み取りが成功でも、再送が断られる前は出さない）', write(kind, 'unknown'), dismiss(11), 'same', false] as Row,
+    ['unknown × ［確かめた］（後の読み取りが成功でも、再送が断られるまでは出さない）', write(kind, 'unknown'), dismiss(11), 'same', false] as Row,
   ])('%s', (_name, now, event, expected, accepted) => {
     const result = nextUnsettled(now, event)
     expect(result.accepted).toBe(accepted)

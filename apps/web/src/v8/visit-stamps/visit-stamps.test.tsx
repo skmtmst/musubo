@@ -1225,7 +1225,7 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     expect(await screen.findByText('前の押印（見本 183さん・2 個）を確かめられませんでした。下の記録で入ったか見てください')).toBeTruthy()
     for (const call of fx.grant.mock.calls) expect(call).toEqual(first)
     expect(stampButton().disabled).toBe(true)
-    // 出ている記録は不明になる前の読み取りなので、まだ外せない。記録を読み直すと（成功）外せる。
+    // 出ている記録は不明になる前の読み取りなので、まだ外せない。記録をもう一度読めると外せる。
     expect(screen.queryByRole('button', { name: '記録を確かめた' })).toBeNull()
     // 記録の読み取りに失敗した間は外せない（A→B→A で画面を新しく作ると記録を読む）。
     const entriesOk = fx.entries.getMockImplementation()
