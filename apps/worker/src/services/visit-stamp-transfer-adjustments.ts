@@ -81,7 +81,7 @@ export async function reverseLegacyVisit(db:D1Database,id:string,guard:{sql:stri
 }
 /**
  * reverseLegacyVisit と対になる戻し。引継の記録が無い旧カードの来店の取消を、旧カードの台帳へ1回だけ戻す。
- * 旧カード（残高の決まり）の来店・戻しを取り消した行だと確かめられた時だけ書き、書いた（または戻し済み）なら true。
+ * 旧カード（残高の決まり）の来店・戻しを取り消した行だと確かめられた時だけ書き、書いた（またはすでに書いてある）なら true。
  * 確かめられない時は false を返し、呼ぶ側が理由つきで止める。期限は取消と同じく見ない。
  */
 export async function restoreLegacyVisit(db:D1Database,id:string,guard:{sql:string;args:unknown[]}){
