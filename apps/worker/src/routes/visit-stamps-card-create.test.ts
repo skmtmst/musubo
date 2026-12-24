@@ -1,6 +1,7 @@
 import {Hono} from 'hono';import {describe,it,expect,beforeEach,afterEach} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type {Env} from '../worker-env.js';
 import {saveStampCard} from '../services/visit-stamps.js';
+import {findCreatedStampCard} from '../services/visit-stamp-definition-save.js';
 import type {VisitStampSettings} from '@line-crm/shared';
 
 /*
@@ -49,13 +50,25 @@ describe('次の種類の口（元カードの版を条件に1つの batch）',(
   expect(again.status).toBe(409);expect((await again.json() as any).error).toBe('ほかで変わりました。画面を読み直してください');
   expect(count()).toBe(afterFirst.n);expect(row(parent.id)).toEqual(afterFirst.parent);
  });
- it('古い版のままでは、元カードの店の行も期限も変えず、次の種類も作らない',async()=>{
-  const parent=await parentCard(['shop','other']);
-  await saveStampCard(f.db,tenant,{name:'ほかで変えた',accountIds:['shop','other'],active:true,expectedVersion:parent.version,settings:base},parent.id);
+ it('古い版のままでは、元カードの店の行も期限も変えず、次の種類もその店の行も作らない',async()=>{
+  const parent=await parentCard(['shop']);
+  f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('friend','U-mine','shop')");
+  f.raw.prepare("INSERT INTO visit_stamp_wallets(card_id,friend_id,balance,expires_at) VALUES(?,'friend',1,'2027-01-31T15:00:00Z')").run(parent.id);
+  await saveStampCard(f.db,tenant,{name:'ほかで変えた',accountIds:['shop'],active:true,expectedVersion:parent.version,settings:base},parent.id);
   const before={n:count(),parent:row(parent.id),accounts:accountsOf(parent.id)};
-  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',{...nextTierBody(['shop'],parent.version),card:{...nextTierBody(['shop'],parent.version).card,settings:{...parentSettings,expiryBasis:'last_visit',expiryMonths:3}}});
+  // 古い版で、店を「other」だけに替え、期限を無しにする保存。どれも入ってはいけない。
+  const stale=nextTierBody(['other'],parent.version);
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',{...stale,card:{...stale.card,settings:{...parentSettings,expiryBasis:'none'}}});
   expect(res.status).toBe(409);
   expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);expect(accountsOf(parent.id)).toEqual(before.accounts);
+  expect(f.raw.prepare('SELECT expires_at FROM visit_stamp_wallets WHERE card_id=?').get(parent.id)).toEqual({expires_at:'2027-01-31T15:00:00Z'});
+  expect(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_card_accounts WHERE card_id NOT IN (SELECT id FROM visit_stamp_cards)').get()).toEqual({n:0});
+ });
+ it('次の種類が元カードへ戻る鎖（循環）は、何も書かずに断る',async()=>{
+  const parent=await parentCard(['shop']);const before={n:count(),parent:row(parent.id)};
+  const body=nextTierBody(['shop'],parent.version);
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',{...body,next:{...body.next,settings:{...nextSettings,completion:'next_card',nextCardId:parent.id}}});
+  expect(res.status).toBe(400);expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);
  });
  it('共通カード（2つの店）を A と B から同じ版で送っても、次の種類は1枚だけ',async()=>{
   const parent=await parentCard(['shop','other']);const before=count();
@@ -122,6 +135,12 @@ describe('新しいカードの送信の鍵',()=>{
   const hidden=await call('/api/visit-stamps/cards','POST',createBody());const hiddenBody=await hidden.json();
   expect(foreign.status).toBe(409);expect(hidden.status).toBe(409);expect(hiddenBody).toEqual(foreignBody);
   expect(JSON.stringify(hiddenBody)).not.toContain('見えない店のカード');expect(count()).toBe(n);
+ });
+ it('同じ id のカードは、今の人が見られる店に付いていなければ、送った店に付いていても 409（見られる範囲は一覧と同じ判定）',async()=>{
+  await saveStampCard(f.db,tenant,{name:'見えない店のカード',accountIds:['other'],active:true,expectedVersion:0,settings:base},undefined,KEY);
+  const input={name:'見えない店のカード',accountIds:['other'],active:true,expectedVersion:0,settings:base};
+  await expect(findCreatedStampCard(f.db,tenant,KEY,input,['shop'])).rejects.toMatchObject({status:409,message:'ほかで変わりました。画面を読み直してください'});
+  await expect(findCreatedStampCard(f.db,tenant,KEY,input,['shop','other'])).resolves.toMatchObject({sameInput:true,card:{id:KEY}});
  });
  it('見られる店でも、送った店に付いていないカードの同じ id は 409',async()=>{
   await saveStampCard(f.db,tenant,{name:'別の店のカード',accountIds:['other'],active:true,expectedVersion:0,settings:base},undefined,KEY);

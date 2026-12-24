@@ -313,7 +313,7 @@ function VisitStampsScreen() {
     if (problem) { setIssue(problem); return }
     setIssue(null)
     if (!accountIds.length) { notifyToast('③ 店で押すときで、押せる店を1つ以上選んでください。', { tone: 'error' }); return }
-    if (!selectedAccountId || (cardSave && cardSave !== 'created')) return
+    if (!selectedAccountId) return
     setCardSave(null)
     /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して作り、つなぐ（サーバーが1回で両方を書く。元カードがあればその版を条件にする）。 */
     const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
