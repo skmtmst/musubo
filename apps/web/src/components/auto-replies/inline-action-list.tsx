@@ -59,16 +59,16 @@ export function useActionOptions(): ActionOptions {
         targetsError: values.some((value) => value === 'error') ? '選ぶ候補の一部を読み込めませんでした。' : undefined }
     }
     // タグ・シナリオの候補は今のアカウントだけにする（別のアカウントの候補を混ぜない）。
-    settle('tags', () => api.tags.list({ accountId: selectedAccountId }), (data) => ({ tags: data.map((t) => ({ id: t.id, name: t.name, status: t.status === 'archived' ? 'archived' as const : 'active' as const })) }))
-    settle('fields', () => scenarioReferenceData.friendFields(selectedAccountId), (data) => ({ fields: data.map((f) => ({ id: f.id, name: f.name })) }))
+    settle('tags', () => api.tags.list({ accountId: selectedAccountId }), (data) => ({ tags: data.map((t) => ({ ...t, id: t.id, name: t.name, status: t.status === 'archived' ? 'archived' as const : 'active' as const })) }))
+    settle('fields', () => scenarioReferenceData.friendFields(selectedAccountId), (data) => ({ fields: data.map((f) => ({ ...f, id: f.id, name: f.name, status: f.status === 'archived' ? 'archived' as const : 'active' as const })) }))
     settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => ({ marks: data.map((m) => ({ id: m.id, name: m.name, status: m.archivedAt ? 'archived' as const : 'active' as const })) }))
-    settle('scenarios', () => api.scenarios.list({ accountId: selectedAccountId }), (data) => ({ scenarios: data.map((s) => ({ id: s.id, name: s.name })) }))
+    settle('scenarios', () => api.scenarios.list({ accountId: selectedAccountId }), (data) => ({ scenarios: data.map((s) => ({ ...s, id: s.id, name: s.name })) }))
     settle('vars', () => scenarioReferenceData.commonVars(selectedAccountId), (data) => ({ vars: data.map((v) => ({ varKey: v.varKey, name: v.name })) }))
     settle('notificationRules', () => api.notifications.operatorRules.list(selectedAccountId), (data) => ({
       notificationRules: data.items.filter((r) => r.isActive && r.status === 'published').map((r) => ({ id: r.id, name: r.name, version: r.version ?? 1 })) }))
-    settle('templates', () => scenarioReferenceData.templates(selectedAccountId), (data) => ({ templates: data.map((t) => ({ id: t.id, name: t.name })) }))
-    settle('reminders', () => scenarioReferenceData.reminders(selectedAccountId), (data) => ({ reminders: data.map((t) => ({ id: t.id, name: t.name })) }))
-    settle('events', () => scenarioReferenceData.events(selectedAccountId), (data) => ({ events: data.map((t) => ({ id: t.id, name: t.name })) }))
+    settle('templates', () => scenarioReferenceData.templates(selectedAccountId), (data) => ({ templates: data.map((t) => ({ ...t, id: t.id, name: t.name })) }))
+    settle('reminders', () => scenarioReferenceData.reminders(selectedAccountId), (data) => ({ reminders: data.map((t) => ({ ...t, id: t.id, name: t.name })) }))
+    settle('events', () => scenarioReferenceData.events(selectedAccountId), (data) => ({ events: data.map((t) => ({ ...t, id: t.id, name: t.name })) }))
     return () => {
       cancelled = true
     }

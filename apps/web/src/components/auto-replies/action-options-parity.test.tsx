@@ -8,7 +8,7 @@ vi.mock('@/lib/api',()=>({api:{
 import {useActionOptions} from './inline-action-list'
 afterEach(cleanup)
 test('処理で選ぶテンプレート・リマインダ・イベントを選択中の店から読む',async()=>{
-  mocks.templates.mockResolvedValue({success:true,data:[{id:'t',name:'案内'}]})
+  mocks.templates.mockResolvedValue({success:true,data:[{id:'t',name:'案内',folderId:'folder-1',messageType:'text',messageContent:'本文の見本'}]})
   mocks.reminders.mockResolvedValue({success:true,data:[{id:'r',name:'翌日'}]})
   mocks.events.mockResolvedValue({items:[{id:'e',name:'相談会'}]})
   mocks.marks.mockResolvedValue({success:true,data:[{id:'m',name:'要折り返し',archivedAt:'2026-11-01T00:00:00Z'}]})
@@ -16,6 +16,7 @@ test('処理で選ぶテンプレート・リマインダ・イベントを選�
   await waitFor(()=>expect(result.current).toMatchObject({templates:[{id:'t',name:'案内'}],reminders:[{id:'r',name:'翌日'}],events:[{id:'e',name:'相談会'}]}))
   await waitFor(()=>expect(result.current.marks).toEqual([{id:'m',name:'要折り返し',status:'archived'}]))
   expect(mocks.marks).toHaveBeenCalledWith('a',expect.objectContaining({includeArchived:true}))
+  expect.soft(result.current.templates?.[0]).toMatchObject({folderId:'folder-1',messageType:'text',messageContent:'本文の見本'})
   expect(mocks.templates).toHaveBeenCalledWith(undefined,'a')
   expect(mocks.reminders).toHaveBeenCalledWith({accountId:'a'})
   expect(mocks.events).toHaveBeenCalledWith('a',{limit:200})
