@@ -24,7 +24,7 @@ function backgroundTasks(c: Context<Env>): ExecutionContext | null {
 }
 
 /**
- * 送った処理自身が、返事の後にその場でそろえる（上限は1回の処理につき2回）。
+ * 自動の再開（期限の過ぎた停止）を送る。1回の処理につき1サービス1回まで。
  * 本番の Worker では後ろで走らせて応答を待たせない。後ろで走らせる口が無い時（試験など）は終えてから返す。
  */
 export async function runIntakeSync(c: Context<Env>, store: StoreContext, services: readonly DeliveryService[], now: number): Promise<void> {
@@ -49,8 +49,8 @@ export interface IntakeOpsOutcome {
 }
 
 /**
- * 手で押した停止・再開をサービスごとに送る。届いたサービスは、その場でそろえる処理を回す
- * （送っている途中だった自動の操作と重なった場合の補正）。届いたか分からないサービスは、すぐには送り直さない。
+ * 手で押した停止・再開をサービスごとに1回ずつ送る。届いたか分からない・ほかの操作と重なった時は送り直さず、
+ * そろい具合（sync）で「確かめて」を返す。
  */
 export async function sendIntakeOps(
   c: Context<Env>,
@@ -61,15 +61,12 @@ export async function sendIntakeOps(
   expected: Array<{ service: DeliveryService; version: number }> | null,
 ): Promise<IntakeOpsOutcome> {
   const outcome: IntakeOpsOutcome = { applied: [], failed: [], unconfirmed: false, conflict: null, sync: {} };
-  const delivered: DeliveryService[] = [];
   for (const service of services) {
     const result = await sendManualIntake(c.env, store, service, op, now, {
       expectedVersion: expected?.find((entry) => entry.service === service)?.version,
       requestedBy: c.get('staff')?.id ?? 'unknown',
     });
     if (result.kind === 'conflict') {
-      // 送った後に分かった重なりは、結果が分からなくても、その場で最新の望む状態へそろえる。
-      if (result.sent === 'delivered' || result.sent === 'unknown') delivered.push(service);
       if (outcome.conflict !== 'after_send') outcome.conflict = result.sent ? 'after_send' : 'before_send';
       // 画面が見ていた版で送る時は、残りを送らずに読み直してもらう。
       if (expected) break;
@@ -80,10 +77,8 @@ export async function sendIntakeOps(
       continue;
     }
     outcome.applied.push(service);
-    if (result.reach === 'delivered') delivered.push(service);
-    else outcome.unconfirmed = true;
+    if (result.reach !== 'delivered') outcome.unconfirmed = true;
   }
-  await runIntakeSync(c, store, delivered, now);
   outcome.sync = syncMap(await intakeViews(c.env, store.id, services, now));
   return outcome;
 }
@@ -104,7 +99,7 @@ export function syncMap(views: Map<DeliveryService, IntakeServiceView>): Partial
 }
 
 /**
- * 一覧を読んだ時に、そろえる処理が要るサービス（期限の過ぎた停止・落ちた送信など）だけを拾う。
+ * 一覧を読んだ時に、自動の再開が要るサービス（期限の過ぎた停止・届いた再開の受付中の書き直し）だけを拾う。
  * 閲覧のみの人は送らない（読むだけ）。
  */
 export async function syncOnListRead(
@@ -119,7 +114,7 @@ export async function syncOnListRead(
   if (c.get('staff')?.readOnly) return { states, sync: views };
   const due = DELIVERY_SERVICES.filter((service) => {
     const view = views.get(service);
-    return view !== undefined && intakeNeedsWork(view, now);
+    return view !== undefined && intakeNeedsWork(view);
   });
   if (due.length === 0) return { states, sync: views };
   const hadBackground = backgroundTasks(c) !== null;
@@ -150,7 +145,7 @@ export function registerIntakeCheck(restaurantDelivery: Hono<Env>): void {
       if (result.kind === 'stale') return fail(c, 409, '受付の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE' });
       if (result.kind === 'sending') return fail(c, 409, 'まだ送っている途中です。少し待ってから確かめてください', { code: 'INTAKE_SENDING' });
       if (result.kind === 'nothing') return fail(c, 409, '確かめる必要のある操作はありません。画面を読み直してください', { code: 'NOTHING_TO_CHECK' });
-      if (result.kind === 'blocked') return fail(c, 409, 'この配達サービスは自動で再開・停止できません。配達サービスの画面で確かめ、停止・再開のボタンで送ってください', { code: 'INTAKE_AUTO_BLOCKED' });
+      if (result.kind === 'blocked') return fail(c, 409, '停止の期限が過ぎています。配達サービスの画面で確かめ、［再開する］か［停止する］で送ってください', { code: 'INTAKE_AUTO_BLOCKED' });
       auditLog(c, 'restaurant.delivery.intake.check_confirmed', { id: store.id, kind: 'rt_store' }, {
         result: 'success',
         lineAccountId: store.lineAccountId,
@@ -158,7 +153,10 @@ export function registerIntakeCheck(restaurantDelivery: Hono<Env>): void {
       });
       const views = await intakeViews(c.env, store.id, [service], now);
       const view = views.get(service);
-      return c.json({ success: true, service, version: result.version, sync: view?.sync ?? 'confirmed', checkMark: view?.checkMark ?? null });
+      return c.json({
+        success: true, service, version: result.version, sync: view?.sync ?? 'confirmed', checkMark: view?.checkMark ?? null,
+        checkReason: view?.checkReason ?? null, checkMessage: view?.checkMessage ?? null,
+      });
     },
   );
 }
