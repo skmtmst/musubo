@@ -300,6 +300,19 @@ describe('差し引きなどで0円になった人', () => {
     expect((await getAffiliatePayoutBatchExport(db, { ...SCOPE, batchId: made.batch.id }))!.lines.map((line) => [line.affiliateId, line.amount])).toEqual([['affiliate-2', 1400]]);
   });
 
+  it('0円の人の行が入ったままのバッチでも、CSVには出さない', async () => {
+    await offset();
+    await add('other', '2026-10-10', 1000, '2');
+    await close(OCT);
+    await bank('2');
+    const { made } = await payout(OCT);
+    if (made.kind !== 'created') throw new Error(made.kind);
+    const put = sqlite.prepare(`INSERT INTO affiliate_payout_batch_lines (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code, bank_name, branch_code, branch_name, account_type, account_number_encrypted, account_last4, account_holder_name)
+      SELECT 'old-' || id, ?, id, affiliate_id, amount_minor, '0001', '銀行', '001', '本店', 'ordinary', 'x', '1111', 'ﾀﾅｶ' FROM affiliate_settlement_lines WHERE affiliate_id = 'affiliate-1' AND settlement_id = ?`);
+    expect(put.run(made.batch.id, made.batch.settlementId).changes).toBe(2);
+    expect((await getAffiliatePayoutBatchExport(db, { ...SCOPE, batchId: made.batch.id }))!.lines.map((line) => [line.affiliateId, line.amount])).toEqual([['affiliate-2', 1000]]);
+  });
+
   it('全員が0円なら、口座があっても振込データを作らない', async () => {
     await offset();
     await bank('1');
