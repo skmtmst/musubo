@@ -1,12 +1,14 @@
 import { Miniflare } from 'miniflare';
-import { publishScenarioVersion, toJstString } from '@line-crm/db';
+import { countStuckFriendTagSideEffectRuns, listPendingFriendTagSideEffectRuns, listStuckFriendTagSideEffectRuns, publishScenarioVersion, toJstString } from '@line-crm/db';
 import type { LineClient } from '@line-crm/line-sdk';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { attachTagAndFireSideEffects, retryFriendTagSideEffects } from '../features/friends/friend-tag-attach.js';
+import { attachTagAndFireSideEffects, detachTagAndFireSideEffects, retryFriendTagSideEffects } from '../features/friends/friend-tag-attach.js';
 import { processEcEvent } from '../features/ec-commerce/ec-event-processing.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { NEN_TAG, refreshAllNenTags, syncNenEcTags, syncNenHealthTags, syncNenPetTags, syncNenPhotoTags } from './nen-tag-sync.js';
 import { processStepDeliveries } from './step-delivery.js';
+import { processDueTrackedClicks, processTrackedClick, recordTrackedClick } from './tracked-click-steps.js';
+import type { Env } from '../worker-env.js';
 
 /** 外への通信は、LINE も外部連携も全部止めてある。 */
 const line = vi.hoisted(() => ({ push: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ requestId: 'ok' })) }));
@@ -201,7 +203,7 @@ describe('前の付与の、終わっていない工程', () => {
     expect(fired(NEN_TAG.purchaseNone)).toBe(2);
   });
 
-  test.each(STARTS)('一度外れて%sで付いたタグでは、付いた時刻が前と同じでも残りは動かない。手で付けた時は新しい付与として動く', async (_name, start) => {
+  test.each(STARTS)('一度外れて%sで付いても、昔のやり残しは動かない。後でほかの機能が同じタグを付けた時に、残りが1回だけ動く', async (_name, start) => {
     shop('a');
     const id = friend('f1');
     automation(NEN_TAG.purchaseNone);
@@ -212,12 +214,48 @@ describe('前の付与の、終わっていない工程', () => {
     run("UPDATE friend_tag_side_effect_runs SET updated_at='x'");
     await start(new Date(since));
     expect(has(id, NEN_TAG.purchaseNone)).toBe(true);
-    expect(await attachTagAndFireSideEffects(db.db, id, NEN_TAG.purchaseNone)).toEqual({ added: false });
-    expect(await retryFriendTagSideEffects(db.db, id, NEN_TAG.purchaseNone)).toEqual({ retried: 0, failed: 0 });
+    await start(at(0.25));
     expect(fired(NEN_TAG.purchaseNone)).toBe(0);
-    run('DELETE FROM friend_tags WHERE friend_id=?', id);
-    expect(await attachTagAndFireSideEffects(db.db, id, NEN_TAG.purchaseNone)).toEqual({ added: true });
+    for (let round = 0; round < 2; round += 1) expect(await attachTagAndFireSideEffects(db.db, id, NEN_TAG.purchaseNone)).toEqual({ added: false });
     expect(fired(NEN_TAG.purchaseNone)).toBe(1);
+  });
+
+  test('計測リンクを押した時も、もう付いているタグのやり残しが動く', async () => {
+    shop('a');
+    const id = friend('f1');
+    automation(NEN_TAG.purchaseNone);
+    await halfDone(id);
+    run("INSERT INTO tracked_links(id,name,original_url,line_account_id) VALUES('link','案内','https://example.test','a')");
+    const click = await recordTrackedClick(db.db, { linkId: 'link', linkName: '案内', friendId: id, accountId: 'a', tagId: NEN_TAG.purchaseNone, scenarioId: null, identityVerified: true, conversionPointIds: [] });
+    await processTrackedClick({ DB: db.db } as Env['Bindings'], click.id, click.plan);
+    await retryFriendTagSideEffects(db.db, id, NEN_TAG.purchaseNone);
+    expect(fired(NEN_TAG.purchaseNone)).toBe(1);
+  });
+
+  /*
+   * EC・質問・計測リンクの再試行は、前に流した SQL と同じ文を求める。付け直しの都合でここを変えると、配備をまたいだ処理が再開できない。
+   * 値は、付け直しを作り直す前の本線で流れた SQL から取った。共通の口を変えると決めた時だけ、値を入れ直す。
+   */
+  test('タグの付け外しの共通の口が流す SQL は、付け直しを作り直す前と同じ', async () => {
+    shop('a');
+    const id = friend('f1');
+    const queries: string[] = [];
+    const target = new Proxy(db.db, { get(source, key) {
+      const value = Reflect.get(source, key) as unknown;
+      if (key === 'prepare') return (sql: string) => { queries.push(sql); return source.prepare(sql); };
+      return typeof value === 'function' ? value.bind(source) : value;
+    } }) as D1Database;
+    await attachTagAndFireSideEffects(target, id, NEN_TAG.purchaseNone);
+    run("UPDATE friend_tag_side_effect_runs SET status='pending', attempt_count=0");
+    await attachTagAndFireSideEffects(target, id, NEN_TAG.purchaseNone);
+    await detachTagAndFireSideEffects(target, id, NEN_TAG.purchaseNone);
+    await detachTagAndFireSideEffects(target, id, NEN_TAG.member, 'receipt');
+    await listPendingFriendTagSideEffectRuns(target);
+    await listStuckFriendTagSideEffectRuns(target);
+    await countStuckFriendTagSideEffectRuns(target);
+    const text = [...new Set(queries)].filter((sql) => /friend_tag/.test(sql)).sort().join('\n;\n');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    expect(Buffer.from(digest).toString('hex')).toBe('e25314a68396c7df3c8ecb729a7d05ea602f4a574e865a3c42333c5845372756');
   });
 
   test('付いた日時は、日付として読める日本時間のまま', async () => {
@@ -561,14 +599,22 @@ describe('誰の EC の出来事を待つか', () => {
 });
 
 describe('EC の処理の途中で、結び付きや昔の失敗が変わる時', () => {
-  test('次の時刻が無い昔の失敗でも、EC が送り直して処理している間は待つ', async () => {
+  test.each([['次の時刻が無い昔の失敗', { attempts: 1, retryAt: null }], ['上限まで失敗した', { status: 'permanent_failed', attempts: 3 }]])('%sでも、EC が送り直して処理している間は待つ', async (_name, options) => {
     shop('a');
     const id = friend('f1');
-    ecEvent(id, { attempts: 1, retryAt: null, event: 'processing' });
-    run('UPDATE ec_events SET updated_at=?', minutes(-1).toISOString());
+    ecEvent(id, { ...options, event: 'processing' });
+    run('UPDATE ec_events SET updated_at=?', minutes(-59).toISOString());
     expect(await scheduled(at(0))).toMatchObject({ skipped: 1 });
     expect(await scheduled(at(0.25))).toMatchObject({ skipped: 0 });
     expect(has(id, NEN_TAG.member)).toBe(true);
+  });
+
+  test('タグを付ける直前に、上限まで失敗した注文を EC が送り直し始めたら、1件も書かない', async () => {
+    shop('a');
+    friend('f1');
+    ecEvent('f1', { status: 'permanent_failed', attempts: 3 });
+    const result = await interleave(WRITE, (target) => scheduled(at(0), target), () => { run("UPDATE ec_events SET status='processing', updated_at=?", at(0).toISOString()); });
+    expect([result.added, result.skipped, count("SELECT COUNT(*) n FROM friend_tags WHERE friend_id='f1'")]).toEqual([0, 1, 0]);
   });
 
   // f1 は処理を始めた時に決まった本人、f2 は途中の変更の後に決まる別の人。
@@ -838,3 +884,77 @@ test('本物の D1 と同じ上限で、日記200件ずつの20人分をまと�
     expect(await real.prepare('SELECT COUNT(DISTINCT friend_id) n FROM friend_tags WHERE tag_id=?').bind(NEN_TAG.member).first()).toEqual({ n: 25 });
   } finally { await mf.dispose(); }
 }, 60_000);
+
+
+describe('再開する処理とのすき間（受け入れた残り）と、送り直し', () => {
+  afterEach(() => vi.useRealTimers());
+  test.each([59, 60, 61])('旧工程を読んだ後・予約前にタグが外れて、最後に動いてから%i分後に定期が動く：定期は動かさず、旧工程の再開だけが1件動かす', async age => {
+    vi.useFakeTimers({ toFake: ['Date'], now: at(0) });
+    shop('a');
+    const id = friend('f1');
+    automation(NEN_TAG.purchaseNone);
+    await attachTagAndFireSideEffects(db.db, id, NEN_TAG.purchaseNone);
+    run('DELETE FROM automation_runs');
+    run("UPDATE friend_tag_side_effect_runs SET status='pending', attempt_count=0 WHERE friend_id=? AND step_key='event_tag_change'", id);
+    run("UPDATE friend_tag_side_effect_runs SET updated_at=?", toJstString(minutes(-age)));
+    await interleave(/^UPDATE friend_tag_side_effect_runs\s+SET status = 'running'/,
+      target => retryFriendTagSideEffects(target, id, NEN_TAG.purchaseNone), async () => {
+        run("DELETE FROM friend_tags WHERE friend_id=? AND tag_id=?", id, NEN_TAG.purchaseNone);
+        await scheduled(at(0));
+        expect(has(id, NEN_TAG.purchaseNone)).toBe(age >= 60);
+        expect(fired(NEN_TAG.purchaseNone)).toBe(0);
+      });
+    expect(fired(NEN_TAG.purchaseNone)).toBe(1);
+    await scheduled(at(0.25));
+    expect(has(id, NEN_TAG.purchaseNone)).toBe(true);
+    expect(waitingIds('a')).toEqual([]);
+  });
+
+  test('計測リンク：新規の付与で予約前に落ち、1時間後に同じタグを付け直してから再開する：定期では0件、再開した時に1件', async () => {
+    shop('a');
+    const id = friend('f1');
+    const tagId = NEN_TAG.purchaseNone;
+    automation(tagId);
+    run("INSERT INTO tracked_links(id,name,original_url,line_account_id) VALUES('link','試験','https://example.test','a')");
+    const env = { DB: db.db } as Env['Bindings'];
+    const click = await recordTrackedClick(db.db, { linkId: 'link', linkName: '試験', friendId: id, accountId: 'a',
+      tagId, scenarioId: null, identityVerified: true, conversionPointIds: [] });
+    db.raw.exec("CREATE TRIGGER stop_claim BEFORE UPDATE ON friend_tag_side_effect_runs WHEN NEW.status='running' AND NEW.step_key='event_tag_change' BEGIN SELECT RAISE(ABORT,'stop'); END");
+    await expect(processTrackedClick(env, click.id, click.plan)).rejects.toThrow();
+    expect(has(id, tagId)).toBe(true);
+    expect(fired(tagId)).toBe(0);
+    db.raw.exec('DROP TRIGGER stop_claim');
+    run('DELETE FROM friend_tags WHERE friend_id=? AND tag_id=?', id, tagId);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(Date.now() + 61 * 60_000) });
+    await scheduled(new Date());
+    expect(has(id, tagId)).toBe(true);
+    expect(fired(tagId)).toBe(0);
+    expect(await processDueTrackedClicks(env)).toBe(1);
+    expect(fired(tagId)).toBe(1);
+  });
+
+  test('ECが同じ注文を送り直したら、再試行上限の記録が残っていても処理中は本人に先回りしない', async () => {
+    shop('a');
+    connect('connected');
+    const id = friend('f1');
+    ecEvent(id, { status: 'permanent_failed', event: 'failed', attempts: 3, customer: '7' });
+    // 本物の受信口は event_id・action_type・rule_version で同じ処理の行を再利用する。
+    run("UPDATE ec_action_executions SET action_type='line_notification', rule_version='ec-action-v1', idempotency_key='ec:event:e-f1:line_notification:v1'");
+    automation(NEN_TAG.purchaseFirst);
+    const received = await interleave(/^SELECT customer_id, orders_json, subscription_json, purchase_count/,
+      target => processEcEvent(target, {
+        account: db.raw.prepare("SELECT * FROM line_accounts WHERE id='a'").get() as never,
+        lineAccountId: 'a', eventRowId: 'e-f1', now: at(0).toISOString(),
+        event: { event_id: 'x-f1', event_type: 'ec.order.confirmed', customer_id: 7, line_user_id: id,
+          occurred_at: at(0).toISOString(), order: { number: 'N-1', total: 3000 } } as never,
+      }), async () => {
+        expect(count("SELECT COUNT(*) n FROM nen_ec_member_snapshots WHERE friend_id='f1' AND purchase_count=1")).toBe(1);
+        expect(count("SELECT COUNT(*) n FROM ec_events WHERE id='e-f1' AND status='processing'")).toBe(1);
+        expect(count("SELECT COUNT(*) n FROM ec_action_executions WHERE event_id='e-f1'")).toBe(1);
+        await scheduled(at(0));
+      });
+    expect(received).toBe('processed');
+    expect(has(id, NEN_TAG.purchaseFirst)).toBe(true);
+    expect(fired(NEN_TAG.purchaseFirst)).toBe(1);
+  });
+});

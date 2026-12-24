@@ -57,33 +57,39 @@ const RECENT_SQL = `EXISTS (SELECT 1 FROM (SELECT julianday(?) AS since) WHERE
   OR EXISTS (SELECT 1 FROM nen_photo_submissions WHERE friend_id = f.id AND julianday(updated_at) > since)
   OR EXISTS (SELECT 1 FROM nen_care_flags WHERE friend_id = f.id AND julianday(updated_at) > since))`;
 
+/** 始まった処理が、まだ動いているか、自動で再開し得ると見る時間。 */
+const RESTART_MS = 60 * 60 * 1000;
+
 /**
  * その友だちの EC の出来事が、処理の途中か、これから再開される。
  * 誰の出来事かは EC の処理（processEcEvent）と同じ決め方にする：接続元・ショップ・店が合う結び付きがあればその友だち、無ければ LINE の番号。
  * EC の処理は始めに決めた友だちのまま進むので、途中で結び付きが変わっても、その会員番号の情報を持つ友だちは待つ。
- * 出来事は溜まり続けるので、途中の状態の物だけを索引で引く（+ は、店ごとの索引で全件を読ませないため）。
- * 待つのは、回収（claimEcRetryExecution）がまだ取り得る物だけ。終わった物・上限まで失敗した物・次の時刻が無い昔の失敗を待つと、その人のタグがずっと変わらない。
- * 昔の失敗でも、EC が同じ出来事を送り直して処理している間は待つ。束縛は、その処理が始まった時刻の境の日時1つ。
+ * 出来事は溜まり続けるので、途中の状態の物だけを索引で引く（+ は、店ごとの索引で全件を読ませないため。tenants は、結び付きを索引で引くためで、絞ってはいない）。
+ * 待つのは次の2つだけ。終わった物・上限まで失敗した物・次の時刻が無い昔の失敗まで待つと、その人のタグがずっと変わらない。
+ * - いま処理している物。EC が送り直した時は、上限まで失敗した記録のまま処理が進むので、記録の状態や回数は見ない。
+ *   途中で落ちて処理中のまま残った物を待ち続けないよう、始めてから1時間まで。束縛は、その境の日時1つ。
+ * - 回収（claimEcRetryExecution）がまだ取り得る物。
  */
-const EC_WAITING_SQL = `EXISTS (SELECT 1 FROM ec_events event CROSS JOIN ec_action_executions waiting ON waiting.event_id = event.id
+const EC_WAITING_SQL = `EXISTS (SELECT 1 FROM ec_events event
   WHERE event.status IN ('received', 'processing', 'failed') AND +event.line_account_id = f.line_account_id
-    AND waiting.line_account_id = event.line_account_id AND waiting.status IN ('pending', 'processing', 'retryable_failed') AND waiting.attempt_count < waiting.max_attempts
-    AND (waiting.status <> 'retryable_failed' OR julianday(waiting.next_retry_at) IS NOT NULL
-      OR (event.status = 'processing' AND julianday(event.updated_at) > julianday(?)))
+    AND ((event.status = 'processing' AND julianday(event.updated_at) > julianday(?))
+      OR EXISTS (SELECT 1 FROM ec_action_executions waiting WHERE waiting.event_id = event.id AND waiting.line_account_id = event.line_account_id
+        AND waiting.attempt_count < waiting.max_attempts
+        AND (waiting.status IN ('pending', 'processing') OR (waiting.status = 'retryable_failed' AND julianday(waiting.next_retry_at) IS NOT NULL))))
     AND (EXISTS (SELECT 1 FROM nen_ec_member_snapshots s WHERE s.friend_id = f.id AND s.customer_id = event.customer_id) OR f.id = COALESCE(
-      (SELECT linked.id FROM ec_identity_links l JOIN friends linked ON linked.id = l.friend_id AND linked.line_account_id = l.line_account_id
-        JOIN ec_connectors c ON c.line_account_id = l.line_account_id AND c.shop_domain = l.shop_key
-        WHERE l.line_account_id = event.line_account_id AND l.external_customer_id = event.customer_id AND l.source_key = event.source AND l.unlinked_at IS NULL),
+      (SELECT linked.id FROM ec_connectors c CROSS JOIN ec_identity_links l CROSS JOIN friends linked
+        WHERE c.line_account_id = event.line_account_id
+          AND l.tenant_id IN (SELECT id FROM tenants) AND l.source_key = event.source AND l.shop_key = c.shop_domain AND l.external_customer_id = event.customer_id
+          AND l.unlinked_at IS NULL AND l.line_account_id = c.line_account_id AND linked.id = l.friend_id AND linked.line_account_id = l.line_account_id),
       CASE WHEN event.line_user_id IN (f.line_user_id, f.line_platform_user_id) THEN f.id END)))`;
 
 /**
  * 付けようとしているタグの、前の付与の後処理（シナリオ・自動化など）が、まだ動いているかもしれない。
  * 後処理は1つずつ「予約してから動かす」ので、途中で外れたタグをここで付けると、残りの分が新しいタグのきっかけとして動く。
- * 途中で落ちた処理が自動で再開し得る間は待つ。いちばん長いのは計測リンクのタップで、最長で約45分（5回まで。落ちるたびに、
- * 持ち主の期限5分と次の定期5分を待つ：4回×10分＋最後の実行5分）。担当者やお客さまの操作で再開する物には期限が無く、全部は待てない。
+ * 途中で落ちた処理が自動で再開し得る間は待つ。いちばん長いのは計測リンクのタップで、目安は約45分（5回まで。落ちるたびに、
+ * 持ち主の期限5分と次の定期5分を待つ：4回×10分＋最後の実行5分。回収が混むと延びる）。担当者やお客さまの操作で再開する物には期限が無く、全部は待てない。
  * 昔のやり残しまで待つと、その人にはずっとタグが付かない。束縛は、付けるタグの一覧・境の日時。
  */
-const EFFECT_MS = 60 * 60 * 1000;
 const SIDE_EFFECTS_SQL = `EXISTS (SELECT 1 FROM friend_tag_side_effect_runs effect
   WHERE effect.friend_id = f.id AND effect.tag_id IN (SELECT value FROM json_each(?)) AND julianday(effect.updated_at) > julianday(?))`;
 
@@ -169,7 +175,8 @@ export async function writeQuietly(db: D1Database, shop: Shop, friend: Friend, p
   if (JSON.stringify(held) !== plan.tags) return { added: 0, removed: 0, outcome: 'failed' };
   const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
   const since = before(RECENT_MS);
-  const binds = (tags: string): unknown[] => [shop.id, shop.basisText, plan.candidates, shop.id, plan.usable, friend.id, plan.info, tags, since, since, JSON.stringify(add), before(EFFECT_MS)];
+  const restartable = before(RESTART_MS);
+  const binds = (tags: string): unknown[] => [shop.id, shop.basisText, plan.candidates, shop.id, plan.usable, friend.id, plan.info, tags, since, restartable, JSON.stringify(add), restartable];
   if (add.length + remove.length === 0) {
     const same = await db.prepare(`SELECT 1 AS same WHERE ${VALID_SQL}`).bind(...binds(plan.tags)).first();
     return { added: 0, removed: 0, outcome: same ? 'written' : 'skipped' };

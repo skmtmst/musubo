@@ -104,17 +104,6 @@ export function friendTagSideEffectFailureReason(step: FriendTagSideEffectStep):
   return FAILURE_REASONS[step];
 }
 
-/**
- * 台帳の行が、いま付いているタグの付与の分か。
- *
- * タグが外れた後や、台帳を開かない口（NEN のタグの付け直し・ランクの移し替えなど）で付いた後は、
- * 前の付与の未了の工程が残っていても、走り直しの対象にしない。前の付与の案内を、別の付与のきっかけで送らないため。
- */
-function currentAssignmentSql(run: string): string {
-  return `EXISTS (SELECT 1 FROM friend_tags ft
-                 WHERE ft.friend_id = ${run}.friend_id AND ft.tag_id = ${run}.tag_id AND ft.assigned_at = ${run}.assigned_at)`;
-}
-
 const RUN_COLUMNS = `friend_id, tag_id, step_key, assigned_at, status, attempt_count,
               last_error, last_attempt_at, created_at, updated_at`;
 
@@ -257,7 +246,6 @@ export async function getFriendTagSideEffectRun(
 /**
  * この (友だち, タグ) で未了の工程を、工程の宣言順に返す。走り直す側の入口。
  *
- * いま付いているタグの付与の分だけを返す。前の付与の残りは返さない。
  * 台帳が無い古い付与 (376 より前に付いたタグ) は0件を返す。何が未了かを
  * 判断する材料が無いため、勝手に走り直して二重に副作用を出さない。
  */
@@ -272,7 +260,6 @@ export async function listUnfinishedFriendTagSideEffectRuns(
       `SELECT ${RUN_COLUMNS}
          FROM friend_tag_side_effect_runs
         WHERE friend_id = ? AND tag_id = ? AND status != 'completed'
-          AND ${currentAssignmentSql('friend_tag_side_effect_runs')}
         ORDER BY ${order.sql} ASC`,
     )
     .bind(friendId, tagId, ...order.binds)
@@ -350,7 +337,7 @@ export async function reopenFriendTagSideEffectRun(
 }
 
 /**
- * 未了の工程を古い順に返す。タグが外された行と、前の付与の行は出さない(もう直せないので
+ * 未了の工程を古い順に返す。タグが外された行は出さない(もう直せないので
  * 運用の導線を濁らせるだけ)。
  */
 export async function listPendingFriendTagSideEffectRuns(
@@ -363,7 +350,10 @@ export async function listPendingFriendTagSideEffectRuns(
       `SELECT ${RUN_COLUMNS}
          FROM friend_tag_side_effect_runs r
         WHERE r.status != 'completed'
-          AND ${currentAssignmentSql('r')}
+          AND EXISTS (
+                SELECT 1 FROM friend_tags ft
+                 WHERE ft.friend_id = r.friend_id AND ft.tag_id = r.tag_id
+              )
         ORDER BY r.updated_at ASC, r.friend_id ASC, r.tag_id ASC, r.step_key ASC
         LIMIT ?`,
     )
@@ -391,7 +381,10 @@ export async function listStuckFriendTagSideEffectRuns(
          FROM friend_tag_side_effect_runs r
         WHERE r.status != 'completed'
           AND NOT (r.attempt_count < ? AND ${retryable.sql})
-          AND ${currentAssignmentSql('r')}
+          AND EXISTS (
+                SELECT 1 FROM friend_tags ft
+                 WHERE ft.friend_id = r.friend_id AND ft.tag_id = r.tag_id
+              )
         ORDER BY r.updated_at ASC, r.friend_id ASC, r.tag_id ASC, r.step_key ASC
         LIMIT ?`,
     )
@@ -415,7 +408,10 @@ export async function countStuckFriendTagSideEffectRuns(db: D1Database): Promise
          FROM friend_tag_side_effect_runs r
         WHERE r.status != 'completed'
           AND NOT (r.attempt_count < ? AND ${retryable.sql})
-          AND ${currentAssignmentSql('r')}`,
+          AND EXISTS (
+                SELECT 1 FROM friend_tags ft
+                 WHERE ft.friend_id = r.friend_id AND ft.tag_id = r.tag_id
+              )`,
     )
     .bind(FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS, ...retryable.binds)
     .first<{ stuck: number }>();

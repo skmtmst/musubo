@@ -389,17 +389,3 @@ test('以前の付与の完了・失敗・占有は新しい付与の工程を�
   expect(run('event_tag_change')).toMatchObject({ assigned_at: next, status: 'pending', attempt_count: 0, last_error: null });
   expect(await claimFriendTagSideEffectRun(db, 'friend-1', 'tag-1', 'event_tag_change', next)).toBe('claimed');
 });
-
-test('いま付いているタグと付与の時刻が違う工程は、走り直しの対象にも、残りの一覧と数にも出ない', async () => {
-  await open();
-  sqlite.prepare("UPDATE friend_tag_side_effect_runs SET attempt_count=? WHERE step_key='mileage'").run(FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS);
-  const seen = async () => [
-    (await listUnfinishedFriendTagSideEffectRuns(db, 'friend-1', 'tag-1')).length, (await listPendingFriendTagSideEffectRuns(db)).length,
-    (await listStuckFriendTagSideEffectRuns(db)).length, await countStuckFriendTagSideEffectRuns(db),
-  ];
-  expect(await seen()).toEqual([3, 3, 1, 1]);
-  sqlite.prepare("UPDATE friend_tags SET assigned_at='2026-09-11T10:01:00.000+09:00'").run();
-  expect(await seen()).toEqual([0, 0, 0, 0]);
-  sqlite.prepare('DELETE FROM friend_tags').run();
-  expect(await seen()).toEqual([0, 0, 0, 0]);
-});
