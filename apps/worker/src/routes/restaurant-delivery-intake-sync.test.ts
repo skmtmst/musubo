@@ -1088,6 +1088,30 @@ describe('レビュー（Gemini）の再現', () => {
     }
   });
 
+  it('前の版の行は返事の時刻を残さないので、作ってから60秒の間は補正を送らずに待ち、過ぎたら1回だけ送る', async () => {
+    testDb.raw.close();
+    setUp({ now: () => new Date() });
+    seedState({ status: 'open', version: 1 });
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at)
+      VALUES ('old-worker','account-2','store-shibuya','demaecan','intake_stop','service','demaecan','pending',0,?,?,?)`)
+      .run(NOW_SEC, NOW_SEC, NOW_SEC);
+    at(NOW_SEC + 3);
+    expect((await resume(['demaecan'])).status).toBe(200);
+    testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET status = 'succeeded', attempts = 1, completed_at = ?, updated_at = ?, version = version + 1
+      WHERE id = 'old-worker'`).run(NOW_SEC, NOW_SEC);
+    remote.demaecan = 'stopped';
+    at(NOW_SEC + 30);
+    await sweep();
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
+    at(NOW_SEC + 62);
+    await sweep();
+    at(NOW_SEC + 130);
+    await sweep();
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }, { service: 'demaecan', action: 'resume' }]);
+    expect(remote.demaecan).toBe('open');
+  });
+
   it.each(['pending', 'succeeded'])('独立R3：切り替え中の版なし停止を毎分の処理で拾う (%s)', async (legacyStatus) => {
     const isPending = legacyStatus === 'pending';
     const baseMs = NOW_SEC * 1000;
