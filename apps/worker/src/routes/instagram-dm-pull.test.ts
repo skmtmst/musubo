@@ -582,3 +582,59 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     ).toEqual({ n: 0 });
   });
 });
+
+describe('Instagramのアプリから返した返信を読み込む', () => {
+  const stub = (data: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(data), { status: 200 })));
+  const detail = async () => (await (await app().request('/api/instagram/conversations/9001?lineAccountId=a1&instagramId=20')).json() as {
+    data: { messages: Array<{ content: string; direction: string }> } }).data.messages.map(({ content, direction }) => [direction, content]);
+  const outbound = () => (db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_outbound_messages').get() as { n: number }).n;
+  const reopen = async () => { db.raw.exec("DELETE FROM account_settings WHERE key LIKE 'instagram.dm_pulled_at:%'"); await openInbox(); };
+  const seedSent = (status: string, content: string, at: string, mid: string | null) => db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,meta_message_id,created_at,sent_at) VALUES(?,'a1','20','9001','admin-1',?,?,?,?,?)`)
+    .run(crypto.randomUUID(), content, status, mid, at, status === 'sent' ? at : null);
+
+  it('会話に時刻の順で並び、読み直しても二重にならず、返信待ちから外れる', async () => {
+    await seedConnection(); stub(metaConversations);
+    await openInbox();
+    expect(await detail()).toEqual([['incoming', '在庫はありますか'], ['outgoing', 'ございます']]);
+    await reopen();
+    expect(outbound()).toBe(1);
+    const body = await (await app().request('/api/instagram/inbox?lineAccountId=a1&view=reply')).json() as { data: { counts?: { reply: number } } };
+    if (body.data.counts) expect(body.data.counts.reply).toBe(0);
+  });
+
+  it('musuboから送った返信は、番号が同じなら二重に出さない', async () => {
+    await seedConnection(); stub(metaConversations);
+    seedSent('sent', 'ございます', '2026-12-14T11:31:00.000Z', 'mid-out-1');
+    await openInbox();
+    expect((await detail()).filter(([direction]) => direction === 'outgoing')).toHaveLength(1);
+  });
+
+  it.each([['結果不明', 'unknown'], ['番号の無い送信済み', 'sent']])('%sの返信と同じ文・同じころなら、同じ返信かもしれないので足さない', async (_name, status) => {
+    await seedConnection(); stub(metaConversations);
+    seedSent(status, 'ございます', '2026-12-14T11:30:59.000Z', null);
+    await openInbox();
+    expect(outbound()).toBe(1);
+  });
+
+  it('musuboから送っている最中は見送り、次の読み込みで拾う', async () => {
+    await seedConnection(); stub(metaConversations);
+    seedSent('pending', '別の文', new Date().toISOString(), null);
+    await openInbox();
+    expect(outbound()).toBe(1);
+    db.raw.exec("UPDATE instagram_outbound_messages SET status='sent',meta_message_id='mid-other',sent_at=created_at");
+    await reopen();
+    expect(outbound()).toBe(2);
+  });
+
+  it('写真だけの返信は場所を示す言葉で出し、お客さまのDMが無い会話は作らない', async () => {
+    await seedConnection();
+    stub({ data: [
+      { messages: { data: [metaConversations.data[0].messages.data[0], { id: 'mid-photo', message: '', created_time: '2026-12-14T11:32:00+0000', from: { id: '20' } }] } },
+      { participants: { data: [{ id: '20' }, { id: '9002' }] }, messages: { data: [{ id: 'mid-first', message: 'はじめまして', created_time: '2026-12-14T11:33:00+0000', from: { id: '20' } }] } },
+    ] });
+    await openInbox();
+    expect(await detail()).toEqual([['incoming', '在庫はありますか'], ['outgoing', '添付ファイル（Instagramで確認）']]);
+    expect(outbound()).toBe(1);
+  });
+});
