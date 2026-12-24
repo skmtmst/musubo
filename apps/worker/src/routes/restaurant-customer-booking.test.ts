@@ -185,7 +185,11 @@ describe('飲食店の本人予約', () => {
     const confirmed=await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody);
     expect(confirmed.status).toBe(200);
     expect((await read(confirmed)).data.allergies).toEqual([...allergies,{kind:'other',value:'ごま'}]);
-    expect((await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody)).status).toBe(200);
+    // 確定済みへの送り直しは、送った答えとお店に入っている答えを比べる。同じなら200、違えば上書きせず前の内容を返す。
+    expect((await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,{expectedVersion:booking.version,allergies:[...allergies,{kind:'other',value:'ごま'}]})).status).toBe(200);
+    const differ=await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody);
+    expect(differ.status).toBe(409);
+    expect(await differ.json()).toMatchObject({error:'request_conflict',savedAllergies:[...allergies,{kind:'other',value:'ごま'}]});
   });
   it('本人の席予約で候補外を候補として送れない', async () => {
     const response=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_input_2',allergies:[{kind:'option',value:'未知'}]});
@@ -1456,6 +1460,74 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,allergies:[{kind:'option',value:'卵'}],allergyNote:'卵'});
   expect(response.status).toBe(400);
   expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending'});
+ });
+ it('確定済みの答えと違う送り直し（減った・増えた・全部外した）は上書きせず、受付済みと前の内容を返す。種別だけの違いは同じと見る',async()=>{
+  const {data:h}=await read(await hold('allergy_resend_confirmed'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  expect((await request(url,{expectedVersion:h.version,allergies:[{kind:'option',value:'えび'},{kind:'option',value:'卵'}]})).status).toBe(200);
+  for(const allergies of [[{kind:'option',value:'卵'}],[{kind:'option',value:'えび'},{kind:'option',value:'卵'},{kind:'option',value:'乳'}],[]]){
+   const response=await request(url,{expectedVersion:h.version,allergies});
+   expect(response.status).toBe(409);
+   expect(await response.json()).toMatchObject({error:'request_conflict',savedAllergies:[{kind:'option',value:'えび'},{kind:'option',value:'卵'}]});
+  }
+  expect((await request(url,{expectedVersion:h.version,allergies:[{kind:'other',value:'卵'},{kind:'other',value:'海老'}]})).status).toBe(200);
+  expect(db.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(h.id)).toEqual({allergies_json:JSON.stringify([{kind:'option',value:'えび'},{kind:'option',value:'卵'}])});
+ });
+ it('文字だけの古い記録（えび、卵）で確定済みの予約も、送り直しの答えと区切って比べる',async()=>{
+  const {data:h}=await read(await hold('allergy_resend_legacy'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  expect((await request(url,{expectedVersion:h.version})).status).toBe(200);
+  db.raw.prepare("UPDATE rt_reservations SET allergies_json=NULL, allergy_note='えび、卵' WHERE id=?").run(h.id);
+  expect((await request(url,{expectedVersion:h.version,allergies:[{kind:'option',value:'卵'},{kind:'option',value:'えび'}]})).status).toBe(200);
+  const response=await request(url,{expectedVersion:h.version,allergies:[{kind:'option',value:'卵'}]});
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({error:'request_conflict',savedAllergies:null,savedAllergyNote:'えび、卵'});
+  expect(db.raw.prepare('SELECT allergies_json,allergy_note FROM rt_reservations WHERE id=?').get(h.id)).toEqual({allergies_json:null,allergy_note:'えび、卵'});
+ });
+ it('「なし」とほかを一緒に送ると、仮押さえ・確定とも理由の code を分けて断る',async()=>{
+  const both=[{kind:'option',value:'なし'},{kind:'option',value:'えび'}];
+  const held=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_both_hold',allergies:both});
+  expect(held.status).toBe(400);
+  expect(await held.json()).toMatchObject({code:'allergy_none_with_others',message:'「なし」とほかのアレルギーは一緒に選べません'});
+  const {data:h}=await read(await hold('allergy_both_confirm'));
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,allergies:both});
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({code:'allergy_none_with_others'});
+  expect(db.raw.prepare('SELECT status,allergies_json FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending',allergies_json:null});
+ });
+ it('お店が品目を記録した予約に、お客さまが「なし」を送ると止める（品目を守る）',async()=>{
+  const {data:h}=await read(await hold('allergy_store_recorded'));
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?,allergies_json=? WHERE id=?').run('えび',JSON.stringify([{kind:'option',value:'えび'}]),h.id);
+  const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,allergies:[{kind:'option',value:'なし'}]});
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({code:'allergy_none_with_others',message:'お店に「えび」の記録があるため、「なし」は選べません'});
+ });
+ it('「そのほか」の空・長さは整えた後の文字で数え、候補の変更とは別の code で断る',async()=>{
+  const {data:h}=await read(await hold('allergy_other_text'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  for(const [value,message] of [['その他：','そのほかのアレルギーを書いてください'],['㍿'.repeat(30),'そのほかのアレルギーは100文字以内で書いてください'],['無し','アレルギーがない場合は「なし」を選んでください']] as const){
+   const response=await request(url,{expectedVersion:h.version,allergies:[{kind:'other',value}]});
+   expect(response.status).toBe(400);
+   expect(await response.json()).toMatchObject({code:'invalid_allergy_text',message});
+  }
+  const option=await request(url,{expectedVersion:h.version,allergies:[{kind:'option',value:'キウイ'}]});
+  expect(await option.json()).toMatchObject({code:'allergy_option_unavailable'});
+ });
+ it('候補の設定がずっと読めなくても、全部「そのほか」なら候補を読まずに受け、読めないことを記録に残す',async()=>{
+  const warn=vi.spyOn(logger,'warn').mockImplementation(()=>{});
+  vi.mocked(allergyOptions.accountAllergyOptions).mockRejectedValue(new Error('D1 down'));
+  try{
+   const {data:h}=await read(await hold('allergy_options_down'));
+   const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+   const option=await request(url,{expectedVersion:h.version,allergies:[{kind:'option',value:'卵'}]});
+   expect(option.status).toBe(400);
+   expect(await option.json()).toMatchObject({code:'allergy_option_unavailable'});
+   expect(warn).toHaveBeenCalledWith('restaurant_reservation.allergy_options_unavailable');
+   const other=await request(url,{expectedVersion:h.version,allergies:[{kind:'other',value:'卵'},{kind:'other',value:'キウイ'}]});
+   expect(other.status,await other.clone().text()).toBe(200);
+   expect((await read(other)).data.allergies).toEqual([{kind:'other',value:'卵'},{kind:'other',value:'キウイ'}]);
+  }finally{vi.mocked(allergyOptions.accountAllergyOptions).mockReset();vi.mocked(allergyOptions.accountAllergyOptions).mockImplementation((await vi.importActual<typeof import('../services/allergy-options.js')>('../services/allergy-options.js')).accountAllergyOptions);}
  });
  it('候補から外れた物を候補として送ると allergies を指して断り、「そのほか」で送り直せば受ける',async()=>{
   const {data:h}=await read(await hold('allergy_resend_1'));

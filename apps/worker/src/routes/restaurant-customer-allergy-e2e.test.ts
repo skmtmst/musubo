@@ -157,14 +157,15 @@ describe('お客さまが選んだアレルギーがお店の画面に届く（�
     testDb.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id,display_name,is_following) VALUES('friend-three','Uthree','account-2','三人目',1)");
     testDb.raw.exec(`INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('friend-two','fixed-allergy','["卵"]'),('friend-three','fixed-allergy','["卵"]')`);
     const none = await book([{ kind: 'option', value: 'なし' }], 'two');
-    const unset = await book(undefined, 'three', '2027-10-01T05:00:00.000Z');
+    // 画面は未回答を空の配列で明示して送る（古い画面の省略と区別する）。
+    const unset = await book([], 'three', '2027-10-01T05:00:00.000Z');
     const [noneView, unsetView] = await Promise.all([none, unset].map(storeViews));
     // 「なし」と答えた時は、写した友だち情報（卵）を予約の答えで置き換える（写しの元の値は履歴に残る）
     expect(noneView!.entry).toMatchObject({ allergyState: 'none', currentAllergy: 'なし', allergenOverlap: [] });
     expect(noneView!.entry.dining).toMatchObject({ allergy: 'なし', original: { allergy: '["卵"]' } });
     expect(noneView!.today).toBeNull();
     // 未回答の時だけ、予約の時に写した友だち情報の値で注意を出す（今の決まり。予約の答えとしては「なし」と見せない）
-    expect(unsetView!.entry).toMatchObject({ allergyState: 'present', currentAllergy: null, allergies: null, allergenOverlap: ['卵'] });
+    expect(unsetView!.entry).toMatchObject({ allergyState: 'present', currentAllergy: null, allergies: [], allergenOverlap: ['卵'] });
     expect((unsetView!.entry.dining as { allergy: string }).allergy).toBe('卵');
     expect(unsetView!.today).toMatchObject({ allergy: '卵', allergenOverlap: ['卵'] });
   });
@@ -174,5 +175,15 @@ describe('お客さまが選んだアレルギーがお店の画面に届く（�
     await saveVersionedAccountSetting(testDb.db, { accountId: 'account-2', key: 'friend.allergy_options_v1', data: ['卵'], expectedVersion: 0 });
     const { entry } = await storeViews(id);
     expect(entry).toMatchObject({ allergyState: 'present', allergenOverlap: ['えび'] });
+  });
+
+  it('前に「なし」と品目が両方入った記録は書き換えず、3つの画面とも「えび あり」として注意と重なりを出す', async () => {
+    const id = await book([{ kind: 'option', value: 'えび' }]);
+    testDb.raw.prepare('UPDATE rt_reservations SET allergies_json=?, allergy_note=? WHERE id=?').run(JSON.stringify([{ kind: 'option', value: 'なし' }, { kind: 'option', value: 'えび' }]), 'なし、えび', id);
+    const { entry, detail, today } = await storeViews(id);
+    expect(entry).toMatchObject({ allergyState: 'present', allergenOverlap: ['えび'] });
+    expect(detail.reservation).toMatchObject({ allergyState: 'present', allergenOverlap: ['えび'] });
+    expect(today).toMatchObject({ allergy: 'えび', allergenOverlap: ['えび'] });
+    expect(testDb.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(id)).toEqual({ allergies_json: JSON.stringify([{ kind: 'option', value: 'なし' }, { kind: 'option', value: 'えび' }]) });
   });
 });
