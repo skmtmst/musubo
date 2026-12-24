@@ -91,6 +91,12 @@ export async function requireVisibleScenario(c: Context<Env>, next: () => Promis
   await next();
 }
 
+/** 移動先のシナリオが使えないという失敗なら、画面へ返す中身にする。DB の部品を差し替えた試験でも動くよう、型ではなく印で見る。 */
+export function moveTargetProblem(error: unknown): { success: false; code: string; error: string } | null {
+  if (!(error instanceof Error) || error.message !== 'SCENARIO_MOVE_TARGET_INVALID' || !('userMessage' in error)) return null;
+  return { success: false, code: error.message, error: String(error.userMessage) };
+}
+
 export
 function serializeScenario(row: DbScenario) {
   return {

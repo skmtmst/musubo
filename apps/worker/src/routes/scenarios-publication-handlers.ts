@@ -13,7 +13,7 @@ import { getScenarioTriggers, addScenarioTrigger, removeScenarioTrigger } from '
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { validScenarioPublishKey, serializeAction, VALID_ACTION_HOOKS, VALID_ACTION_TYPES, validateActionConfig, runTestSend, requireScenarioAccountScope, parseJson, runFriendScenarioOp, serializeFriendScenario } from './scenarios-definition.js';
+import { moveTargetProblem, validScenarioPublishKey, serializeAction, VALID_ACTION_HOOKS, VALID_ACTION_TYPES, validateActionConfig, runTestSend, requireScenarioAccountScope, parseJson, runFriendScenarioOp, serializeFriendScenario } from './scenarios-definition.js';
 import type { Context } from 'hono';
 
 export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/scenarios/:id/publish">) => {
@@ -142,6 +142,8 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
     if (code === 'SCENARIO_PUBLISH_CONFLICT') {
       return c.json({ success: false, error: '同時公開が競合しました。もう一度公開してください' }, 409);
     }
+    const moveTarget = moveTargetProblem(err);
+    if (moveTarget) return inputError(c, moveTarget, 422, ['onCompleteScenarioId']);
     if (code === 'SCENARIO_PUBLISH_CYCLE') {
       // モック化されたDBでも壊れないよう、型ではなく userMessage の有無で見る。
       const reason = err instanceof Error && 'userMessage' in err

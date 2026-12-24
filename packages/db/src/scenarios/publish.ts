@@ -1,5 +1,6 @@
 import { jstNow } from '../utils.js';
 import { type ScenarioVersion, type Scenario, type ScenarioPublishKey } from './types.js';
+import { checkScenarioMoveTarget, ScenarioMoveTargetError } from './move-target.js';
 import { getScenarioSteps } from './steps.js';
 import { buildVersionSnapshotSteps, buildVersionSnapshotActions, canonicalPublishPayload, getScenarioVersionById, getScenarioPublishedVersion, canonicalPayloadOfVersion } from './snapshots.js';
 
@@ -166,6 +167,11 @@ export async function publishScenarioVersion(
     const replayed = await getScenarioVersionById(db, scenarioId, replay.version_id);
     if (!replayed) throw new Error('SCENARIO_NOT_PUBLISHED');
     return replayed;
+  }
+
+  if (scenario.on_complete_mode === 'move') {
+    const target = await checkScenarioMoveTarget(db, scenarioId, scenario.on_complete_scenario_id);
+    if (!target.ok) throw new ScenarioMoveTargetError(target);
   }
 
   for (let attempt = 0; attempt < 5; attempt++) {
