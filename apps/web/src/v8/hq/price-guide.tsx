@@ -13,7 +13,7 @@ const ROWS: { name: string; note?: string; unit?: string; value: string }[] = [
   { name: '統括', note: 'LINEが2個以上のときだけかかります', value: formatYen(price.headquartersYen) },
   {
     name: '友だちの追加',
-    note: `LINE 1個は${people(1)}、2〜5個は${people(2)}、6〜10個は${people(6)}まで基本料金に含みます`,
+    note: `LINE 1個は${people(1)}、2〜5個は${people(2)}、6〜10個は${people(6)}まで基本料金に含みます。ブロックした人は数えません`,
     unit: `${price.extraFriendBlockSize / 10_000}万人ごとに`, value: formatYen(price.extraFriendBlockYen),
   },
   {
@@ -21,7 +21,7 @@ const ROWS: { name: string; note?: string; unit?: string; value: string }[] = [
     note: 'LINE 1個につき、それぞれ1個まで基本料金に含みます。2個目からは、多いほうの数で計算します',
     unit: '1個につき', value: formatYen(price.linkedAccountSlotYen),
   },
-  { name: 'LINE 11個以上', value: '個別にお見積もり' },
+  { name: 'LINE 11個以上', note: 'Googleビジネス・Instagramが11個以上のときも同じです', value: '個別にお見積もり' },
 ]
 
 /** いまの料金の単価表。契約の記録が無い統括の「請求」に出す。 */

@@ -24,7 +24,10 @@ export interface FeatureGroup {
 
 export { FEATURE_SETTINGS_UPDATED_EVENT } from './feature-settings-event'
 export const SPECIALIZED_FEATURE_KEYS: FeatureKey[] = ['nen_campaigns', 'photo_review', 'ec_commerce', 'line_notifications']
-/** まだ使わない項目（デリバリー受注）。左メニューにも機能設定にも出さない。使い始める時は、この目印を外す。 */
+/**
+ * まだ使わない項目（デリバリー受注）。左メニューにも機能設定にも出さない。使い始める時は、この目印を外す。
+ * 並びの保存はサーバーが過不足を断るため、一覧の計算（visibleFeatureGroups）には残し、見せる所だけで隠す。
+ */
 export const PREPARING_MENU_ITEM_ID = 'restaurant-delivery'
 /** 準備中の項目のスイッチに乗せた時の理由。 */
 export const PREPARING_FEATURE_REASON = `${PREPARING_WORD}のため、まだ使えません`
@@ -148,8 +151,7 @@ export function visibleFeatureGroups(options: {
   ).filter((group) =>
     group.items.length > 0 && (options.includeRestaurantTest || group.id !== 'restaurant-test'),
   )
-  const shown = (group: FeatureGroup): FeatureGroup => ({ ...group, items: group.items.filter((item) => !item.preparing) })
-  if (!options.restaurantStyle) return base.map(shown).filter((group) => group.items.length > 0)
+  if (!options.restaurantStyle) return base
   const items = new Map(base.flatMap((group) => group.items.map((item) => [item.id, item] as const)))
   return RESTAURANT_MENU_LAYOUT.map((section) => ({
     id: section.id,
@@ -163,7 +165,7 @@ export function visibleFeatureGroups(options: {
       }
       return [{ ...item, required: item.required || id === 'visit-stamps' || id === 'coupons' || id === 'restaurant-reservations' }]
     }),
-  })).map(shown).filter((group) => group.items.length > 0)
+  })).filter((group) => group.items.length > 0)
 }
 
 /** 並び順の保存の形。区分の目印ごとに、項目の目印を並べて持つ。 */

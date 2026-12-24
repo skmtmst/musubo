@@ -306,7 +306,7 @@ function ContractText({ summary }: { summary: BillingSummary }) {
     return (
       <>
         <span>いまのプラン：{summary.planName}（{[basis, amount].filter(Boolean).join('')}）{summary.currentPeriodEndsLabel ? `・次回の更新日 ${summary.currentPeriodEndsLabel}` : ''}</span>
-        <HelpTip label="プラン変更の説明">プランを変えるときは、「支払い方法を管理」から開く Stripe の画面で、差額と適用日を確かめてから確定します。</HelpTip>
+        <HelpTip label="お支払いの説明">支払い方法の変更と解約は、「支払い方法を管理」から開く Stripe の画面で行います。</HelpTip>
       </>
     )
   }

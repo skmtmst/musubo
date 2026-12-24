@@ -24,6 +24,8 @@
 .recoveryAction {
   display: flex;
   justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--polish-space-row);
   min-width: 0;
 }
 
@@ -51,4 +53,3 @@
   color: var(--color-ink-faint);
   font-size: var(--text-caption);
 }
-

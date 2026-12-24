@@ -23,11 +23,11 @@ describe('配信の可否（課金の状態）', () => {
     expect(permission).toMatchObject({ allowed: true, reason: null, state: 'exempt', tenantId: DEFAULT_TENANT_ID });
   });
 
-  it('トライアルが終わった統括の店舗は止まり、理由に課金プランの案内が入る', async () => {
+  it('トライアルが終わった統括の店舗は止まり、理由にお問い合わせの案内が入る', async () => {
     const permission = await getSendPermissionForAccount(testDb.db, 'acc-expired');
     expect(permission.allowed).toBe(false);
     expect(permission.state).toBe('trial_expired');
-    expect(permission.reason).toContain('課金プラン');
+    expect(permission.reason).toContain('お問い合わせ');
   });
 
   it('契約中の統括の店舗は送れる。店舗が無い（null）ときは既定の統括として扱う', async () => {
