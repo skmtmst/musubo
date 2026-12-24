@@ -128,10 +128,15 @@ it('来店の状態が書く時点で変わっていれば（来店の版の確�
  expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get()).toEqual(entries);expect(legacyBalance()).toBe(0);
 });
 
-it('個人情報を削除した方の旧カードの取消は戻さない',async()=>{
+it('個人情報を削除した方の旧カードの取消は戻さない（読んだ後・書く直前に削除されても書かない）',async()=>{
  await cancelledThenPublished();
- f.raw.prepare('UPDATE visit_stamp_series_members SET erased_friend_ids_json=? WHERE series_id=?').run(JSON.stringify([{friendId:'friend',discardedCardIds:[card]}]),card);
+ const erase=()=>f.raw.prepare('UPDATE visit_stamp_series_members SET erased_friend_ids_json=? WHERE series_id=?').run(JSON.stringify([{friendId:'friend',discardedCardIds:[card]}]),card);
  const entries=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get();
+ const batch=f.db.batch.bind(f.db);let erased=false;
+ f.db.batch=(async(statements:D1PreparedStatement[])=>{if(!erased){erased=true;erase();}return batch(statements);}) as typeof f.db.batch;
  await expect(restoreMilestoneEntry(f.db,cancelReverse())).rejects.toMatchObject({status:409});
+ expect(erased).toBe(true);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get()).toEqual(entries);
+ f.db.batch=batch;
+ await expect(restoreMilestoneEntry(f.db,cancelReverse())).rejects.toMatchObject({status:409,message:'個人情報を削除した方の押印のため、取り消せません'});
 });
