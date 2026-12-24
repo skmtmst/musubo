@@ -8508,7 +8508,7 @@ CREATE TABLE rt_media_verifications (
   expires_at TEXT,
   started_at TEXT,
   connected_at TEXT,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')), requester TEXT,
   UNIQUE (store_id, media_id)
 );
 

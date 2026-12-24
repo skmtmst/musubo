@@ -173,10 +173,18 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
     }
   }, [accountId, storeId, canEdit, reload])
 
-  const retryLoad = () => {
+  /* 一休をつなぐ窓を開いている間の読み直し。失敗しても画面は今のまま残す。 */
+  const refreshChannels = useCallback(() => {
+    const seq = loadSeqRef.current
+    void fetchApi<{ success: true; data: RestaurantChannel[] }>(`/api/restaurant-test/channels?${accountQuery(accountId, storeId)}`)
+      .then((res) => { if (seq === loadSeqRef.current && Array.isArray(res.data)) setChannels(res.data) })
+      .catch(() => undefined)
+  }, [accountId, storeId])
+
+  const retryLoad = useCallback(() => {
     if (loadingRef.current) return
     setReload((n) => n + 1)
-  }
+  }, [])
 
   const pendingIssued = issued && issued.storeId === storeId && !addresses?.some((row) => row.id === issued.id) ? issued.address : null
   const address = pendingIssued ?? addresses?.[0]?.address ?? null
@@ -380,6 +388,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         intake={address ? { status: 'ready', address } : addressesError ? { status: 'error' } : addresses ? { status: 'none' } : { status: 'loading' }}
         lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt, timezone) : null}
         onRetry={retryLoad}
+        onRefresh={refreshChannels}
         verification={ikyu?.verification}
         connected={ikyu?.verification?.status === 'connected' || Boolean(ikyu?.lastReceivedAt)}
         issuing={busy}

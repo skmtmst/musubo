@@ -22,6 +22,9 @@ const REASONS: Record<string, string> = {
   source_updated_at_missing: '予約が更新された日時を読み取れませんでした。',
   tabelog_booking_url_missing: '食べログの予約確認リンクを読み取れませんでした。',
   tabelog_date_mismatch: '食べログの予約確認リンクとメールの来店日が一致しません。',
+  ikyu_reservation_id_mismatch: '一休のメールの件名と本文で、予約番号が一致しません。',
+  media_store_mismatch: '別の店舗の予約メールが届きました。転送元のメールと、一休の店舗番号を確認してください。',
+  gmail_forwarding_unreadable: 'Gmail の転送の確認メールを読み取れませんでした。Gmail で確認メールを再送信してください。',
   held_expired: '取り込みを待っている間に期限が切れました。予約サイトで予約内容を確認してください。',
 }
 const UNKNOWN_REASON = '読めなかった理由を確認できません。予約サイトの管理画面で予約内容を確認してください。'

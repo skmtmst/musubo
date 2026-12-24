@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import MailForwardDialog, { gmailFilterUrl } from './mail-forward-dialog'
+import type { MediaVerification } from './media-verification-card'
+
+const ADDRESS = 'r-mihon@r.example.test'
+const verification = (status: MediaVerification['status'], url: string | null = 'https://mail-settings.google.com/mail/vf-mihon'): MediaVerification => ({
+  id: 'v1', method: 'link', status, pin: null, url, requester: 'shop.mihon@gmail.com', receivedAt: '2026-12-24T07:00:00Z', expiresAt: null, startedAt: null, connectedAt: null,
+})
+type Props = Parameters<typeof MailForwardDialog>[0]
+const handlers = () => ({ onIssue: vi.fn(), onRetry: vi.fn(), onRefresh: vi.fn(), onStart: vi.fn(), onClose: vi.fn() })
+const view = (props: Partial<Props> = {}) => {
+  const calls = handlers()
+  const element = (next: Partial<Props>) => <MailForwardDialog open intake={{ status: 'ready', address: ADDRESS }} connected={false} issuing={false} {...calls} {...next} />
+  const result = render(element(props))
+  return { calls, update: (next: Partial<Props>) => result.rerender(element(next)) }
+}
+const steps = () => screen.getAllByRole('listitem').filter((item) => item.getAttribute('aria-current') === 'step').map((item) => item.querySelector('p')?.textContent)
+const writeText = vi.fn(async () => undefined)
+
+beforeEach(() => { vi.useFakeTimers(); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } }) })
+afterEach(() => { cleanup(); vi.useRealTimers(); writeText.mockClear() })
+
+it('いま行う手順だけを開き、確認メール・確認中で次へ進む', () => {
+  const { calls, update } = view()
+  expect(steps()).toEqual(['Gmail に転送先を足す'])
+  fireEvent.click(screen.getByRole('link', { name: /コピーして Gmail を開く/ }))
+  expect(writeText).toHaveBeenCalledWith(ADDRESS)
+
+  update({ verification: verification('waiting') })
+  expect(steps()).toEqual(['転送を確認する'])
+  expect(screen.getByText('shop.mihon@gmail.com')).toBeTruthy()
+  fireEvent.click(screen.getByRole('link', { name: /確認ページを開く/ }))
+  expect(calls.onStart).toHaveBeenCalledWith('v1')
+
+  update({ verification: verification('checking') })
+  expect(steps()).toEqual(['転送を確認する確認中', '一休のメールだけを転送する', '届くか確かめる'])
+  expect(screen.getByRole('link', { name: /確認ページをもう一度開く/ })).toBeTruthy()
+  expect(screen.getByRole('link', { name: /もう一度 Gmail を開く/ }).getAttribute('href')).toBe(gmailFilterUrl('shop.mihon@gmail.com'))
+})
+
+it('期限切れは最初に戻り、転送先を足してある店は先へ進める', () => {
+  const { update } = view({ verification: verification('expired', null) })
+  expect(steps()).toEqual(['Gmail に転送先を足す'])
+  expect(screen.getByText(/確認の期限が切れました/)).toBeTruthy()
+  update({})
+  fireEvent.click(screen.getByRole('button', { name: '転送先はもう足してある' }))
+  expect(steps()).toEqual(['一休のメールだけを転送する', '届くか確かめる'])
+})
+
+it('アドレスの読み込み中と失敗では発行を出さない', () => {
+  const { calls, update } = view({ intake: { status: 'loading' } })
+  expect(screen.queryByRole('button', { name: '取り込みアドレスを発行する' })).toBeNull()
+  update({ intake: { status: 'error' } })
+  expect(screen.queryByRole('button', { name: '取り込みアドレスを発行する' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  expect(calls.onRetry).toHaveBeenCalledOnce()
+  update({ intake: { status: 'none' } })
+  fireEvent.click(screen.getByRole('button', { name: '取り込みアドレスを発行する' }))
+  expect(calls.onIssue).toHaveBeenCalledOnce()
+})
+
+it('つながるまで読み直し、つながった後は止める', () => {
+  const { calls, update } = view()
+  vi.advanceTimersByTime(30_000)
+  expect(calls.onRefresh).toHaveBeenCalledTimes(3)
+  update({ connected: true, lastReceived: '12/24 17:00' })
+  vi.advanceTimersByTime(30_000)
+  expect(calls.onRefresh).toHaveBeenCalledTimes(3)
+  expect(screen.getByText(/一休とつながりました/)).toBeTruthy()
+  expect(screen.queryByText(/別の Gmail から/)).toBeNull()
+  update({ connected: true, verification: verification('connected') })
+  expect(screen.getByText(/別の Gmail から/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('link', { name: /確認ページをもう一度開く/ }))
+  expect(calls.onStart).not.toHaveBeenCalled()
+})
+
+it('ほかのメールは差出人と転送先を写せる', () => {
+  view()
+  fireEvent.click(screen.getByRole('button', { name: 'ほかのメール' }))
+  expect(screen.getByRole('button', { name: '一休の差出人をコピー' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '取り込みアドレスをコピー' })).toBeTruthy()
+})

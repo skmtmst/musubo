@@ -167,6 +167,8 @@ export type MediaVerificationView = {
   expiresAt: string | null;
   startedAt: string | null;
   connectedAt: string | null;
+  /** Gmail の自動転送を申請したアドレス。 */
+  requester: string | null;
 };
 
 /**
@@ -184,19 +186,20 @@ export async function listMediaVerifications(
       WHERE store_id = ? AND status IN ('waiting', 'auto_failed') AND expires_at IS NOT NULL
         AND julianday(expires_at) <= julianday(?)`).bind(storeId, now),
     db.prepare(`UPDATE rt_media_verifications SET pin = NULL, url = NULL, updated_at = datetime('now')
-      WHERE store_id = ? AND status = 'checking' AND expires_at IS NOT NULL
+      WHERE store_id = ? AND status IN ('checking', 'connected') AND expires_at IS NOT NULL
         AND julianday(expires_at) <= julianday(?) AND (pin IS NOT NULL OR url IS NOT NULL)`).bind(storeId, now),
   ]);
   const { results } = await db.prepare(`SELECT id, media_id, method, status, pin, url, received_at, expires_at,
-      started_at, connected_at
+      started_at, connected_at, requester
     FROM rt_media_verifications WHERE store_id = ?`).bind(storeId).all<{
       id: string; media_id: string; method: MediaVerificationMethod; status: MediaVerificationStatus;
       pin: string | null; url: string | null; received_at: string; expires_at: string | null;
-      started_at: string | null; connected_at: string | null;
+      started_at: string | null; connected_at: string | null; requester: string | null;
     }>();
   return new Map(results.map((row) => [row.media_id, {
     id: row.id, method: row.method, status: row.status, pin: row.pin, url: row.url,
     receivedAt: row.received_at, expiresAt: row.expires_at, startedAt: row.started_at, connectedAt: row.connected_at,
+    requester: row.requester,
   }]));
 }
 

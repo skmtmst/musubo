@@ -1,3 +1,4 @@
+import PostalMime from 'postal-mime';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
 import { accountFeatureOffExclusionSql } from '@line-crm/db';
@@ -8,6 +9,12 @@ import {
   processStoredRestaurantEmail,
   type RestaurantMediaRow,
 } from './restaurant-reservation-email.js';
+import {
+  GMAIL_FORWARDING_SENDER,
+  findForwardedMedia,
+  parseGmailForwardingRequest,
+  recordGmailForwardingRequest,
+} from './restaurant-gmail-forwarding.js';
 import { expireHeldReservationEmails } from './restaurant-media-email-import.js';
 
 const LOCAL_PART_PREFIX = 'r-';
@@ -421,6 +428,40 @@ async function findRestaurantMediaByHeaderFrom(
   return { media: dkim.pass ? media : null, message: buffered.message };
 }
 
+/** 配送用の差出人が合っていても、署名を必ず確かめる予約サイト。 */
+const SIGNATURE_REQUIRED_MEDIA = new Set(['ikyu']);
+
+/** 差出人のドメインの署名を確かめ、読み直せる形のメールを返す。 */
+async function verifySignedBy(message: ForwardableEmailMessage, domain: string): Promise<{ pass: boolean; message: ForwardableEmailMessage; text: string }> {
+  const buffered = await bufferSmallRawMessage(message);
+  if (!buffered) return { pass: false, message, text: '' };
+  return { pass: (await verifyDkimForDomain(buffered.text, domain)).pass, ...buffered };
+}
+
+/**
+ * Gmail の自動転送の確認メール。予約サイトのメールとは別に扱い、確認リンクと申請元だけを残す。
+ * リンクが入った原文は保存しない。読めない・署名が合わないものは隔離し、接続済みには数えない。
+ */
+async function receiveGmailForwardingRequest(
+  message: ForwardableEmailMessage,
+  env: Env['Bindings'],
+  parts: { localPart: string; domain: string },
+  storeId: string,
+): Promise<Awaited<ReturnType<typeof receiveRestaurantIntakeEmail>>> {
+  const media = await findForwardedMedia(env, storeId);
+  const signed = media ? await verifySignedBy(message, 'google.com') : null;
+  const mail = signed?.pass ? await PostalMime.parse(Uint8Array.from(signed.text, (character) => character.charCodeAt(0))) : null;
+  const request = mail ? parseGmailForwardingRequest(mail.subject ?? '', mail.text ?? '', message.to) : null;
+  if (!media || !request) {
+    return quarantineRestaurantEmail(signed?.message ?? message, env, media ? 'gmail_forwarding_unreadable' : 'media_unknown', parts, storeId);
+  }
+  const claim = await claimInboundEmail(env, inboundMessageId(message), storeId, message.rawSize, null);
+  if (claim.inserted) {
+    await recordGmailForwardingRequest({ env, storeId, mediaId: media.id, inboundEmailId: claim.id, request, receivedAt: new Date() });
+  }
+  return { storeId, quarantined: false, duplicate: !claim.inserted, objectKey: '' };
+}
+
 /** catch-allで届いた飲食店向けメールを店舗へ結び付け、原文をストリーム保存する。 */
 export async function receiveRestaurantIntakeEmail(
   message: ForwardableEmailMessage,
@@ -452,7 +493,15 @@ export async function receiveRestaurantIntakeEmail(
       row?.store_id ?? null,
     );
   }
+  if (headerFromAddress(message.headers.get('from')) === GMAIL_FORWARDING_SENDER) {
+    return receiveGmailForwardingRequest(message, env, parts, row.store_id);
+  }
   let media = await findRestaurantMediaBySender(env, message.from, row.store_id);
+  if (media && SIGNATURE_REQUIRED_MEDIA.has(media.code)) {
+    const signed = await verifySignedBy(message, message.from.slice(message.from.lastIndexOf('@') + 1).trim().toLowerCase());
+    message = signed.message;
+    if (!signed.pass) return quarantineRestaurantEmail(message, env, 'media_unknown', parts, row.store_id);
+  }
   if (!media) {
     // 予約サイトの多くは配送会社（SendGrid・Amazon SES など）経由で送るため、配送用の差出人
     // （エンベロープ）はサイトのアドレスにならない。見つからないときは、署名を確かめたうえで

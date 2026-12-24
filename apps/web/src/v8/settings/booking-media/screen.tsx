@@ -476,6 +476,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     }
   }
 
+  const refreshForward = useCallback(() => { void load({ keepEdits: true }) }, [load])
   const startForward = (verificationId: string) => {
     if (!canManage || !selectedAccountId || !storeId) return
     void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'POST', body: JSON.stringify({ storeId }) })
@@ -924,6 +925,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         intake={intake}
         lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt) : null}
         onRetry={openForward}
+        onRefresh={refreshForward}
         verification={ikyu?.verification}
         connected={ikyuConnected}
         issuing={issuing}

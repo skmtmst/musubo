@@ -713,7 +713,7 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
   };
   const data = media.results.map(({ is_active, ...row }) => {
     const found = verifications.get(row.id);
-    const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null } : null;
+    const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null, requester: canSeeSecrets ? found.requester : null } : null;
     return {
       ...row,
       receiveMethod: 'email_forward',

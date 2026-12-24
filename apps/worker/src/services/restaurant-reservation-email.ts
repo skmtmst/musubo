@@ -89,6 +89,15 @@ export function validateParsedReservationEmail(
   return { valid: true };
 }
 
+/** 一休の店舗番号は最初の予約で覚える。同じ Gmail に届いた別の店の予約を、この店へ入れない。 */
+async function belongsToAnotherStore(input: ProcessInput, parsed: ParsedReservationEmail): Promise<boolean> {
+  if (input.media.code !== 'ikyu' || !parsed.mediaStoreCode) return false;
+  const known = await dbFor(input.env, input.storeId).prepare(`SELECT media_store_code AS code FROM rt_reservations
+    WHERE store_id = ? AND media_id = ? AND media_store_code IS NOT NULL ORDER BY created_at, id LIMIT 1`)
+    .bind(input.storeId, input.media.id).first<{ code: string }>();
+  return Boolean(known && known.code !== parsed.mediaStoreCode);
+}
+
 function htmlToText(html: string): string {
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -308,7 +317,10 @@ export async function processStoredRestaurantEmail(
       dateHeader: mail.date || input.fallbackDate,
     });
     const sourceText = `${subject}\n${body}`;
-    const validation = validateParsedReservationEmail(parsed, sourceText);
+    const checked = validateParsedReservationEmail(parsed, sourceText);
+    const validation: ValidationResult = checked.valid && await belongsToAnotherStore(input, parsed)
+      ? { valid: false, reason: 'media_store_mismatch' }
+      : checked;
     if (!validation.valid) {
       return settleFailedParse(
         input,

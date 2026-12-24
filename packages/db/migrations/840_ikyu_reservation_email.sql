@@ -6,3 +6,6 @@ UPDATE rt_media
         SELECT 1 FROM json_each(rt_media.sender_addresses) WHERE lower(CAST(value AS TEXT)) = 'from_agent_r@ikyu.com'
       ) THEN sender_addresses ELSE json_insert(sender_addresses, '$[#]', 'from_agent_r@ikyu.com') END
   WHERE id = 'media-ikyu' AND code = 'ikyu' AND tenant_id IS NULL;
+
+-- Gmail の自動転送を申請したアドレス。店が、自分の店の Gmail からの申請かを見比べるために出す。
+ALTER TABLE rt_media_verifications ADD COLUMN requester TEXT;
