@@ -1003,3 +1003,89 @@ describe('店を替えた後に届いたほかの操作の返事も、今の店�
       }
     })
 })
+
+describe('店を替えた後に届いた読み込みの返事は、今の店の画面に書かない（画面は店ごとに作り直す）', () => {
+  const routes = ['A→Bの後', 'A→B→Aの後'] as const
+  const deferred = () => {
+    let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
+    const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
+    return { promise, resolve: (v: unknown) => settle.resolve(v), reject: (e: unknown) => settle.reject(e) }
+  }
+  const entriesOf = (accountId: string, why: string) => ({ success: true, data: { items: [
+    { id: `e-${accountId}`, cardId: 'card-1', friendId: 'f1', accountId, kind: 'visit', delta: 1, actorId: null, reason: why, createdAt: '2026-01-12T03:05:00.000Z', originalId: null },
+  ], total: 1, page: 1, pageSize: 20 } })
+  const switchTo = async (view: ReturnType<typeof render>, account: string) => { fx.accountId = account; view.rerender(<VisitStampsV8 />); await act(async () => {}) }
+  const go = async (view: ReturnType<typeof render>, route: typeof routes[number]) => {
+    await switchTo(view, 'acc-2')
+    if (route === 'A→B→Aの後') await switchTo(view, 'acc-1')
+  }
+  beforeEach(() => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })
+    fx.entries.mockImplementation(async ({ accountId }: { accountId: string }) => entriesOf(accountId, accountId === 'acc-1' ? 'A店の記録' : 'B店の記録'))
+  })
+
+  it.each(routes)('紙の承認の後の一覧の読み込みが %s に届いても、一覧と記録を前の店で書き換えない', async (route) => {
+    const late = deferred()
+    let aReads = 0
+    fx.paperRequests.mockImplementation((accountId: string) => {
+      if (accountId === 'acc-1' && ++aReads === 2) return late.promise
+      return Promise.resolve({ success: true, data: [{ id: accountId === 'acc-1' ? 'p1' : 'p2', friend_id: 'f1', photo_url: '', stamps: accountId === 'acc-1' ? 7 : 3, status: 'pending', created_at: '2026-01-12 11:14:00' }] })
+    })
+    window.history.replaceState(null, '', '/visit-stamps?tab=paper')
+    const view = render(<VisitStampsV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '見本 183さんの 7個を承認' }))
+    await waitFor(() => expect(aReads).toBe(2))
+    await go(view, route)
+    const here = route === 'A→Bの後' ? '3個を承認' : '7個を承認'
+    expect(await screen.findByRole('button', { name: new RegExp(here) })).toBeTruthy()
+    const entriesBefore = fx.entries.mock.calls.length
+    vi.mocked(notifyToast).mockClear()
+    await act(async () => { late.resolve({ success: true, data: [] }) })
+    await act(async () => {})
+    // 前の店の画面の続き（一覧の後の記録の読み込み）は走らず、今の店の一覧はそのまま。
+    expect(fx.entries.mock.calls.length).toBe(entriesBefore)
+    expect(screen.getByRole('button', { name: new RegExp(here) })).toBeTruthy()
+    expect(notifyToast).not.toHaveBeenCalled()
+  })
+
+  it.each(routes)('設定の保存の後のカードの読み込みが %s に届いても、今の店の入力を書き換えない', async (route) => {
+    const late = deferred()
+    let reads = 0
+    fx.cards.mockImplementation(() => (++reads === 2 ? late.promise : Promise.resolve({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })))
+    window.history.replaceState(null, '', '/visit-stamps?tab=settings')
+    const view = render(<VisitStampsV8 />)
+    fireEvent.change(await screen.findByDisplayValue('然 来店スタンプカード'), { target: { value: 'A店で保存' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(reads).toBe(2))
+    await go(view, route)
+    fireEvent.change(await screen.findByDisplayValue('然 来店スタンプカード'), { target: { value: '今の店で入力中' } })
+    vi.mocked(notifyToast).mockClear()
+    await act(async () => { late.resolve({ success: true, data: [{ ...card, name: '前の店の返事', accountIds: ['acc-1', 'acc-2'] }] }) })
+    await act(async () => {})
+    expect(screen.getByDisplayValue('今の店で入力中')).toBeTruthy()
+    expect(screen.queryByDisplayValue('前の店の返事')).toBeNull()
+    expect(notifyToast).not.toHaveBeenCalled()
+  })
+
+  it.each(routes)('前の店のカード・申請・記録の読み込みの失敗が %s に届いても、誤りを出さない', async (route) => {
+    const cardsA = deferred(), paperA = deferred(), logA = deferred()
+    let cardsReads = 0, paperReads = 0, logReads = 0
+    fx.cards.mockImplementation(() => (++cardsReads === 1 ? cardsA.promise : Promise.resolve({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })))
+    fx.paperRequests.mockImplementation((accountId: string) => (accountId === 'acc-1' && ++paperReads === 1 ? paperA.promise : Promise.resolve({ success: true, data: [] })))
+    fx.entries.mockImplementation(({ accountId }: { accountId: string }) => (accountId === 'acc-1' && ++logReads === 1 ? logA.promise : Promise.resolve(entriesOf(accountId, accountId === 'acc-1' ? 'A店の記録' : 'B店の記録'))))
+    window.history.replaceState(null, '', '/visit-stamps?tab=history')
+    const view = render(<VisitStampsV8 />)
+    await waitFor(() => { expect(cardsReads).toBe(1); expect(paperReads).toBe(1); expect(logReads).toBe(1) })
+    await go(view, route)
+    const here = route === 'A→Bの後' ? 'B店の記録' : 'A店の記録'
+    expect(await screen.findByText(here)).toBeTruthy()
+    await act(async () => {
+      const failure = new Error('見本の誤り（前の店の読み込み）')
+      cardsA.reject(failure); paperA.reject(failure); logA.reject(failure)
+    })
+    await act(async () => {})
+    expect(screen.queryByText(/見本の誤り/)).toBeNull()
+    expect(screen.getByText(here)).toBeTruthy()
+    expect(screen.getByRole('table', { name: '押した・使った記録' })).toBeTruthy()
+  })
+})

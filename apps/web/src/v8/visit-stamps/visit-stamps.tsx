@@ -54,7 +54,7 @@ import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput
 import { StampPlaces } from './stamp-places'
 import { CurrentCard } from './current-card'
 import { HeldOperationNotice, MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
-import { holdStampOperation, keyFor, readHeldStampOperations, releaseStampOperation, type HeldStampOperation, type StampOperationKey } from './held-operation-memory'
+import { holdStampOperation, keyFor, readHeldStampOperations, releaseStampOperation, subscribeHeldStampOperations, type HeldStampOperation, type StampOperationKey } from './held-operation-memory'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import { LegacyCorrectionDialog } from './milestone-dialogs'
@@ -171,13 +171,16 @@ function VisitStampsScreen() {
   const confirmScope = useRef({ selectedAccountId, role, epoch: 0 })
   if (confirmScope.current.selectedAccountId !== selectedAccountId || confirmScope.current.role !== role) confirmScope.current = { selectedAccountId, role, epoch: confirmScope.current.epoch + 1 }
   /*
-   * 返事を画面へ反映する共通の口。送った時の店と世代（replyScope）を持たせ、今と同じ時だけ apply する。
-   * 店を替えた後（A→B、A→B→A）に届いた返事は、帯・知らせ・窓・記録の読み込み・誤りのどれにも出さない。
-   * 控え（受け付け中の操作）は店ごとの記録なので、返事が遅れても送った店の分として書く・消す（画面は今の店の控えを読むだけ）。
+   * 画面は店ごとに作り直す（VisitStampsForStore の key）。前の店の画面は外れるので、遅い返事や続きの読み込みは今の店の画面の状態に書けない。
+   * 画面の外へ出る物（知らせ・誤りの窓・記録とカードの読み込み）は、この共通の口を通す。送った時の画面・店・世代（replyScope）を操作の最初に固定し、
+   * await の後の読み込みにも同じ物を渡す。今と同じ時だけ apply する。
+   * 控え（受け付け中の操作）は店ごとの記録なので、返事が遅れても送った店の分として書く・消す（画面は変わった知らせで今の店の控えを読む）。
    */
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   type ReplyScope = { readonly epoch: number; readonly accountId: string | null }
   const replyScope = (): ReplyScope => ({ epoch: confirmScope.current.epoch, accountId: confirmScope.current.selectedAccountId ?? null })
-  const inScope = (scope: ReplyScope) => scope.epoch === confirmScope.current.epoch && scope.accountId === (confirmScope.current.selectedAccountId ?? null)
+  const inScope = (scope: ReplyScope) => mounted.current && scope.epoch === confirmScope.current.epoch && scope.accountId === (confirmScope.current.selectedAccountId ?? null)
   const applyInScope = (scope: ReplyScope, apply: () => void) => { if (inScope(scope)) apply() }
 
   const [cards, setCards] = useState<VisitStampCard[] | null>(null)
@@ -236,15 +239,15 @@ function VisitStampsScreen() {
     setDraftReady(true)
   }, [selectedAccountId])
 
-  const loadCards = useCallback(async () => {
+  const loadCards = useCallback(async (scope: ReplyScope = replyScope()) => {
     try {
       const res = await visitStampsApi.cards()
       if (!Array.isArray(res.data)) throw new Error('カード一覧を読み込めませんでした。')
-      setCards(res.data); setLoadError(null)
+      applyInScope(scope, () => { setCards(res.data); setLoadError(null) })
     } catch (caught) {
-      const fieldFailure = saveErrors.capture(caught)
- { if (!fieldFailure) setLoadError(caught) }
-  }
+      applyInScope(scope, () => { const fieldFailure = saveErrors.capture(caught); if (!fieldFailure) setLoadError(caught) })
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- replyScope・applyInScope は ref だけを読む
   }, [saveErrors])
   useEffect(() => { setDraftReady(false) }, [selectedAccountId])
   useEffect(() => { void loadCards() }, [loadCards])
@@ -305,7 +308,7 @@ function VisitStampsScreen() {
       if (inScope(scope)) {
         saveConflict.clear()
         notifySaved('来店スタンプの設定を保存しました。')
-        await loadCards()
+        await loadCards(scope)
       }
     } catch (caught) {
       applyInScope(scope, () => {
@@ -345,21 +348,24 @@ function VisitStampsScreen() {
   const tab = requestedTab === 'paper' && paper !== null && !paperOpen ? 'settings' : requestedTab
   const paperRequest = useRef(0)
   const paperEpoch = useRef(-1)
-  const loadPaper = useCallback(async () => {
+  const loadPaper = useCallback(async (scope: ReplyScope = replyScope()) => {
+    if (!inScope(scope)) return
     const request = ++paperRequest.current
-    const epoch = confirmScope.current.epoch
     setPaper(null)
     setPaperError(null)
     if (!selectedAccountId) return
+    const current = () => request === paperRequest.current && inScope(scope)
     try {
       const res = await visitStampsApi.paperRequests(selectedAccountId)
-      if (request !== paperRequest.current || epoch !== confirmScope.current.epoch) return
-      paperEpoch.current = epoch
+      if (!current()) return
+      paperEpoch.current = scope.epoch
       setPaper(res.data as PaperRow[]); setPaperError(null)
     } catch (caught) {
-      const fieldFailure = saveErrors.capture(caught);
- if (request === paperRequest.current && epoch === confirmScope.current.epoch) { if (!fieldFailure) setPaperError(caught) }
-  }
+      if (!current()) return
+      const fieldFailure = saveErrors.capture(caught)
+      if (!fieldFailure) setPaperError(caught)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- replyScope・inScope は ref だけを読む
   }, [selectedAccountId, role, saveErrors])
   useEffect(() => {
     void loadPaper();
@@ -374,22 +380,26 @@ function VisitStampsScreen() {
   const [logPageSize, setLogPageSize] = useListUrlValue('logPageSize', 20)
   const logRequest = useRef(0)
   const logEpoch = useRef(-1)
-  const loadLog = useCallback(async () => {
+  const loadLog = useCallback(async (scope: ReplyScope = replyScope()) => {
+    if (!inScope(scope)) return
     const request = ++logRequest.current
-    const epoch = confirmScope.current.epoch
     setLog(null)
     setLogError(null)
     if (!selectedAccountId) return
+    const current = () => request === logRequest.current && inScope(scope)
     try {
       const res = await visitStampsApi.entries({ accountId: selectedAccountId, page: logPage, pageSize: logPageSize })
-      if (request !== logRequest.current || epoch !== confirmScope.current.epoch) return
-      logEpoch.current = epoch
+      if (!current()) return
+      logEpoch.current = scope.epoch
       const lastPage = Math.max(1, Math.ceil(res.data.total / logPageSize))
       if (logPage > lastPage) { setLogPage(lastPage); return }
       setLog(res.data); setLogError(null)
     } catch (caught) {
-      const fieldFailure = saveErrors.capture(caught);
- if (request === logRequest.current && epoch === confirmScope.current.epoch) { if (!fieldFailure) setLogError(caught) } }
+      if (!current()) return
+      const fieldFailure = saveErrors.capture(caught)
+      if (!fieldFailure) setLogError(caught)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- replyScope・inScope は ref だけを読む
   }, [selectedAccountId, role, logPage, logPageSize, saveErrors])
   useEffect(() => { setLogPage(1) }, [selectedAccountId])
   useEffect(() => {
@@ -425,14 +435,14 @@ function VisitStampsScreen() {
       if (!inScope(scope)) return
       notifyToast(action === 'approve' ? `${row.stamps} 個をカードに足しました。お客さまに LINE でお知らせします。` : '申請を却下しました。')
       setRejecting(null)
-      await loadPaper()
-      await loadLog()
+      await loadPaper(scope)
+      await loadLog(scope)
     } catch (caught) {
       if (!inScope(scope)) return
       const fieldFailure = saveErrors.capture(caught)
       const text = message(caught, action === 'approve' ? '承認できませんでした。' : '却下できませんでした。')
       if (action === 'reject') { if (!fieldFailure) setDialogError(text) } else notifyToast(text, { tone: 'error' })
-      await loadPaper()
+      await loadPaper(scope)
     } finally { busyLock.current = false; setBusy(null) }
   }
 
@@ -463,18 +473,18 @@ function VisitStampsScreen() {
   const [heldList, setHeldList] = useState<readonly HeldStampOperation[]>([])
   /** 今の店の控えを読む（どの返事からでも、出すのは今の店の分だけ）。 */
   const syncHeld = () => { const now = confirmScope.current.selectedAccountId; setHeldList(now ? readHeldStampOperations(now) : []) }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- 店が替わったときだけ読む
-  useEffect(() => { syncHeld() }, [selectedAccountId])
-  /** 控えを書く。送った店の分として書き、画面は今の店の控えを読む。 */
-  const hold = (next: HeldStampOperation) => {
-    holdStampOperation(next)
+  // 前の店の画面から書いた控えも、変わった知らせで読む（A→B→A で A に戻った後に A の受け付け中が届いても帯を出す）。
+  useEffect(() => {
     syncHeld()
-  }
+    return subscribeHeldStampOperations((accountId) => { if (accountId === confirmScope.current.selectedAccountId) syncHeld() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 画面は店ごとに作り直すので、作った時に1回だけつなぐ
+  }, [])
+  /** 控えを書く。送った店の分として書く（画面は変わった知らせで今の店の控えを読む）。 */
+  const hold = (next: HeldStampOperation) => { holdStampOperation(next) }
   /** 控えの操作が終わった。組が一致する控えだけを消し、記録とカードを読むのは送った時の店・世代のままの時だけ。 */
   const releaseHeld = (key: StampOperationKey, scope: ReplyScope) => {
     if (!releaseStampOperation(key)) return
-    syncHeld()
-    applyInScope(scope, () => { setWalletReload(n => n + 1); void loadLog() })
+    applyInScope(scope, () => { setWalletReload(n => n + 1); void loadLog(scope) })
   }
   // サーバーの記録で受け付け中の旧特典の移動（再読み込み・別の端末）も控えにする。同じ番号の控えは足さない。
   useEffect(() => {
@@ -499,7 +509,7 @@ function VisitStampsScreen() {
       if (!inScope(scope)) return
       notifyToast(`${polishFormatNumber(count)} 個 押しました。`)
       setCount(1); setMemo('')
-      await loadLog()
+      await loadLog(scope)
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
       if (pendingId) { hold({ key: { operationId: pendingId, cardId: card.id, accountId: selectedAccountId, friendId }, friendName: selectedFriend ? friendNames(selectedFriend).name : '友だち', what: '手入力の押印' }); return }
@@ -525,7 +535,7 @@ function VisitStampsScreen() {
       if (!inScope(scope)) return
       notifyToast('記録を取り消しました。')
       setReversing(null)
-      await loadLog()
+      await loadLog(scope)
     } catch (caught) {
       applyInScope(scope, () => { const fieldFailure = saveErrors.capture(caught); if (!fieldFailure) setDialogError(message(caught, '取り消せませんでした。')) }) } finally { busyLock.current = false; setBusy(null) }
   }
@@ -560,7 +570,7 @@ function VisitStampsScreen() {
         notifyToast(input.kind === 'transfer' ? `返った${input.count}個を今のカードへ移しました。` : '旧特典を使いました。')
         setLegacy(null)
         setWalletReload(n => n + 1)
-        void loadLog()
+        void loadLog(scope)
       })
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
@@ -1073,6 +1083,12 @@ function HistoryColumns({ expanded, onExpandedChange, children }: {
   return <DetailColumns presentation="card" asideLabel="店で手入力" expanded={expanded} onExpandedChange={onExpandedChange} aside={children[1]}>{children[0]}</DetailColumns>
 }
 
+/** 店ごとに画面の中身を作り直す。前の店の画面は外れるので、遅い返事も続きの読み込みも今の店の画面の状態に書けない。 */
+function VisitStampsForStore() {
+  const { selectedAccountId } = useAccount()
+  return <VisitStampsScreen key={selectedAccountId ?? ''} />
+}
+
 export default function VisitStampsV8() {
-  return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><StampsWaiting settings preview><ListState kind="loading" /></StampsWaiting></PageFrame>}><VisitStampsScreen /></Suspense>
+  return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><StampsWaiting settings preview><ListState kind="loading" /></StampsWaiting></PageFrame>}><VisitStampsForStore /></Suspense>
 }

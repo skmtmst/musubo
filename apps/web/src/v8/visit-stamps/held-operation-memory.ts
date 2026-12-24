@@ -27,6 +27,13 @@ export const unknownProgress = (operationId: string): VisitStampOperationStatus 
 
 const PREFIX = 'visit-stamp-held:'
 const memory = new Map<string, readonly HeldStampOperation[]>()
+const listeners = new Set<(accountId: string) => void>()
+
+/** 控えが変わった時に知らせる（書いた店の ID を渡す）。店ごとに作り直した画面は、ここで今の店の控えを読む。戻り値で外す。 */
+export function subscribeHeldStampOperations(listener: (accountId: string) => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 function isHeld(value: unknown): value is HeldStampOperation {
@@ -51,6 +58,7 @@ function save(accountId: string, list: readonly HeldStampOperation[]) {
     if (list.length) sessionStorage.setItem(PREFIX + accountId, JSON.stringify(list))
     else sessionStorage.removeItem(PREFIX + accountId)
   } catch { /* 保存できない時も、この画面の間は memory で足りる */ }
+  for (const listener of [...listeners]) listener(accountId)
 }
 
 /** この店で受け付け中の操作の控え（お客さまごと。古い順）。 */
