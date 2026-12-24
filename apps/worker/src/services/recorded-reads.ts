@@ -42,12 +42,15 @@ export function recordReads(db: D1Database): RecordedReads {
     unchanged: (guard) => [...reads.values()].map(({ sql, binds, rows }) => {
       if (rows.length === 0) return guard('NOT EXISTS (SELECT 1 FROM seen)', binds, sql);
       const columns = Object.keys(rows[0]);
+      const named = columns.map(quoted).join(', ');
       // 束縛は、元の問い合わせの分に「読んだ行」の JSON を1つ足すだけにする。
+      // 同じ行が何回出るかまで比べる。全体の行数も同じなので、片方だけにある行・回数の違いは残らない。
       return guard(
         `(SELECT COUNT(*) FROM seen) = ${rows.length} AND NOT EXISTS (
-           SELECT ${columns.map(quoted).join(', ')} FROM seen
-           EXCEPT SELECT ${columns.map((_, index) => `json_extract(value, '$[${index}]')`).join(', ')} FROM json_each(?))`,
-        [...binds, JSON.stringify(rows.map((row) => columns.map((column) => row[column])))], sql);
+           SELECT ${named}, COUNT(*) FROM seen GROUP BY ${named}
+           EXCEPT SELECT ${named}, COUNT(*) FROM expected GROUP BY ${named})`,
+        [...binds, JSON.stringify(rows.map((row) => columns.map((column) => row[column])))],
+        `${sql}), expected AS (SELECT ${columns.map((column, index) => `json_extract(value, '$[${index}]') AS ${quoted(column)}`).join(', ')} FROM json_each(?)`);
     }),
   };
 }

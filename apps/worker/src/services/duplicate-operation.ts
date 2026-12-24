@@ -37,7 +37,10 @@ export type DuplicateRequest = {
   lineAccountId: string | null;
 };
 
-export type DuplicatePlan = { resourceId: string; statements: D1PreparedStatement[] };
+/** origin は、元のどちらの版を写したか。控えに残し、送り直しにも同じ値を返す。 */
+export type DuplicateOrigin = 'draft' | 'published';
+export type DuplicatePlan = { resourceId: string; statements: D1PreparedStatement[]; origin?: DuplicateOrigin };
+export type DuplicateResult = { resourceId: string; origin: DuplicateOrigin; replayed: boolean };
 
 /** 控えは「人＋鍵」で1つに決める。口・店・元・名前の違いを中身として比べ、違えば断る。 */
 const RECEIPT_ACTION = 'duplicate';
@@ -48,12 +51,17 @@ const conflict = () => new DuplicateRefused(409, 'duplicate_source_changed',
 const MAX_BINDS = 100;
 const MAX_SQL_BYTES = 100_000;
 const MAX_ROW_BYTES = 2_000_000;
+/** 1回の batch にまとめて流す文の数。分けて流すと、途中までの物が残りうる。 */
+const MAX_BATCH_STATEMENTS = 2_000;
 const bytesOf = (value: unknown) => typeof value === 'string' ? new TextEncoder().encode(value).length : 8;
+
+const tooLarge = () => new DuplicateRefused(422, 'duplicate_too_large',
+  '1回で写せる量を超えているため、複製できません。元の内容を短くするか、分けてから複製してください。');
 
 /** D1 の上限（束縛100・1文100KB・1行2MB）を超える文は、書く前に断る。 */
 export function boundStatement(db: D1Database, sql: string, binds: unknown[]): D1PreparedStatement {
   if (binds.length > MAX_BINDS || bytesOf(sql) > MAX_SQL_BYTES || binds.reduce<number>((sum, value) => sum + bytesOf(value), 0) > MAX_ROW_BYTES) {
-    throw new DuplicateRefused(422, 'duplicate_too_large', '1回で写せる量を超えているため、複製できません。元の内容を短くするか、分けてから複製してください。');
+    throw tooLarge();
   }
   return db.prepare(sql).bind(...binds);
 }
@@ -97,7 +105,7 @@ export async function runDuplicateOnce(
   db: D1Database,
   request: DuplicateRequest,
   prepare: (checks: D1Database) => Promise<DuplicatePlan>,
-): Promise<{ resourceId: string; replayed: boolean }> {
+): Promise<DuplicateResult> {
   const hash = await contentHash([request.kind, request.lineAccountId, request.content]);
   const recorded = async () => {
     const receipt = await db.prepare(
@@ -107,7 +115,8 @@ export async function runDuplicateOnce(
     if (receipt.request_hash !== hash) {
       throw new DuplicateRefused(409, 'idempotency_conflict', '同じ操作の番号で別の複製が送られました。画面を読み直してから、もう一度複製してください。');
     }
-    return { resourceId: receipt.resource_id, replayed: true };
+    const [resourceId, origin] = receipt.resource_id.split('#');
+    return { resourceId, origin: origin === 'published' ? 'published' as const : 'draft' as const, replayed: true };
   };
   const previous = await recorded();
   if (previous) return previous;
@@ -115,15 +124,17 @@ export async function runDuplicateOnce(
     const guards = await staffGuard(db, request.staff, request.lineAccountId);
     const reads = recordReads(db);
     const plan = await prepare(reads.db);
-    await db.batch([
+    const statements = [
       ...guards,
       ...reads.unchanged((condition, binds, source) => duplicateGuard(db, condition, binds, source)),
       ...plan.statements,
       db.prepare(
         `INSERT INTO operation_request_receipts (action, actor_id, idempotency_key, request_hash, resource_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(RECEIPT_ACTION, request.staff.id, request.key, hash, plan.resourceId, jstNow()),
-    ]);
-    return { resourceId: plan.resourceId, replayed: false };
+      ).bind(RECEIPT_ACTION, request.staff.id, request.key, hash, plan.origin === 'published' ? `${plan.resourceId}#published` : plan.resourceId, jstNow()),
+    ];
+    if (statements.length > MAX_BATCH_STATEMENTS) throw tooLarge();
+    await db.batch(statements);
+    return { resourceId: plan.resourceId, origin: plan.origin ?? 'draft', replayed: false };
   } catch (cause) {
     // 同じ鍵の別の送信が先に書き終えていたら、その結果を返す。
     const raced = await recorded();

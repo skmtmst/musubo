@@ -6,7 +6,8 @@ import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/
 import { knownValue } from '@/lib/known-value'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { notifyToast } from '@/components/shared/toast'
-import { describeDuplicateFailure, duplicatedMessage, requestDuplicate } from '@/components/shared/duplicate-request'
+import { describeDuplicateFailure, requestDuplicate } from '@/components/shared/duplicate-request'
+import { reminderDuplicatedMessage } from './duplicate-message'
 
 import { JST_LOCAL, dateTimeLocalJst } from './detail-dates'
 export { dateTimeLocalJst } from './detail-dates'
@@ -389,7 +390,7 @@ function ReminderDetailV8() {
     setActionMessage('')
     try {
       const copied = await requestDuplicate(`reminder:${reminderId}:${name}`, (key) => api.reminders.duplicate(reminderId, name, key))
-      if (copied.folderCleared) notifyToast(duplicatedMessage('複製しました', true))
+      if (copied.folderCleared || copied.copiedFrom === 'published') notifyToast(reminderDuplicatedMessage(copied))
       router.push(`/reminders/edit?id=${encodeURIComponent(String(copied.reminderId))}&stage=target`)
     } catch (saveFailure) {
       setActionMessage(describeDuplicateFailure(saveFailure, `「${name}」`))

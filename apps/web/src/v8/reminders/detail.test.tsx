@@ -36,8 +36,10 @@ vi.mock('next/link', () => ({
     React.createElement('a', { href, className }, children),
 }))
 
+const nav = vi.hoisted(() => ({ push: vi.fn(), toast: vi.fn() }))
+vi.mock('@/components/shared/toast', async (original) => ({ ...(await original<typeof import('@/components/shared/toast')>()), notifyToast: nav.toast }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/reminders/detail',
   useSearchParams: () => new URLSearchParams(`${state.omitId ? '' : `id=${state.urlId}`}${state.tab ? `${state.omitId ? '' : '&'}tab=${state.tab}` : ''}`),
 }))
@@ -436,6 +438,16 @@ describe('V8 リマインダの詳細', () => {
     const id = expect.stringMatching(/^[0-9a-f-]{36}$/)
     expect(duplicate.mock.calls).toEqual([['reminder-1', '予約前日のご案内 のコピー', id], ['reminder-1', '予約前日のご案内 のコピー', id]])
     expect(state.deletes).toEqual([])
+  })
+
+  it('公開した内容から複製した時は、下書きを作ったと伝えて編集へ進む', async () => {
+    vi.mocked(api.reminders.duplicate).mockResolvedValueOnce({ success: true, data: { reminderId: 'copy-1', folderCleared: false, copiedFrom: 'published' } } as never)
+    await render()
+    const more = [...document.querySelectorAll('button')].find((el) => el.getAttribute('aria-label')?.includes('その他の操作')) as HTMLButtonElement
+    await act(async () => { more.click() })
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '複製する')!.click() })
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/reminders/edit?id=copy-1&stage=target'))
+    expect(nav.toast).toHaveBeenCalledWith('公開した内容を写して、下書きを作りました')
   })
 
   it('閲覧のみ：一時停止・編集・複製・削除を置かず、書き出しだけ残す', async () => {

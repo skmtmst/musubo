@@ -1,6 +1,6 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import {
-  extractBroadcastTemplateIds, getFolderById, isResourceInScenarioAccount, jstNow, planSyncTemplateReferenceStatements, validateScenarioActionReferences,
+  checkScenarioMoveTarget, collectQuestionResources, extractBroadcastTemplateIds, getFolderById, jstNow, planSyncTemplateReferenceStatements, validateScenarioActionReferences,
   type InheritedAction, type Scenario, type ScenarioStep,
 } from '@line-crm/db';
 import type { SegmentCondition } from '@line-crm/shared';
@@ -8,6 +8,7 @@ import { parseQuestion } from '../features/scenarios/scenario-question/index.js'
 import { validateConditionForStorage } from '../routes/scenario-condition-validation.js';
 import { validateActionConfig, validateQuestionForStorage, validateStepCondition, validateStepSchedule } from '../routes/scenarios-definition.js';
 import { boundStatement, DuplicateRefused, duplicateGuard, duplicateSourceChanged, type DuplicatePlan } from './duplicate-operation.js';
+import { hasOtherTenantTagInFolder, hasUnusableBroadcast } from './duplicate-tenant-refs.js';
 import { checkAutomatedEventBookingConfig } from './event-questions.js';
 import { prepareQuestionActionsDetail, questionInheritedActions } from './question-choice-actions.js';
 import { validateConditionReferences } from './segment-condition-owner.js';
@@ -60,6 +61,9 @@ async function checkedCondition(
   const condition = checked.json ? JSON.parse(checked.json) as SegmentCondition : null;
   const result = await validateConditionReferences(db, accountId, condition, branch, { existingConditions: [condition] });
   if (!result.ok) throw refuse(`${label}：${result.error}`, { reason: result.reason, kind: result.kind }, 'CONDITION_REFERENCE_INVALID');
+  if (await hasUnusableBroadcast(db, accountId, [condition])) {
+    throw refuse(`${label}：条件に使っている配信が見つかりません。元を開いて選び直してください。`, { reason: 'missing', kind: 'broadcast' }, 'CONDITION_REFERENCE_INVALID');
+  }
   return checked.json;
 }
 
@@ -95,11 +99,11 @@ async function copyStepStatement(
   const question = validateQuestionForStorage(readJson(step.question_json, `${label}の質問`));
   if (!question.ok) throw refuse(`${label}：${question.error}`);
   const parsed = parseQuestion(question.json);
-  if (parsed?.choices.some((choice) => choice.behavior === 'action')) {
+  if (parsed) {
     const issue = await prepareQuestionActionsDetail(checks, parsed, accountId, true, 'question',
       async () => questionInheritedActions(step.question_json));
     if (issue) throw refuse(`${label}：${issue.message}`);
-    question.json = JSON.stringify(parsed);
+    if (parsed.choices.some((choice) => choice.behavior === 'action')) question.json = JSON.stringify(parsed);
   }
   if (step.message_type === 'text' && step.message_content.trim() === '' && question.json === null) {
     throw refuse(`${label}：本文または質問が入っていません。元の通に入力してから複製してください。`);
@@ -140,13 +144,14 @@ async function checkStepReferences(db: D1Database, scenario: Scenario, steps: So
   }
 }
 
-/** シナリオ本体が直接指すタグと移動先が、同じ店で使えることを確かめる。 */
-async function checkScenarioReferences(checks: D1Database, scenario: Scenario): Promise<void> {
+/** シナリオ本体ときっかけが直接指すタグと移動先が、元の店で使えることを確かめる。 */
+async function checkScenarioReferences(checks: D1Database, scenario: Scenario, triggers: TriggerRow[]): Promise<void> {
   const accountId = scenario.line_account_id ?? null;
-  if (!await isResourceInScenarioAccount(checks, 'tag', scenario.trigger_tag_id, accountId)) {
+  const tagIds = [...new Set([scenario.trigger_tag_id, ...triggers.map((trigger) => trigger.tag_id)].filter((id): id is string => Boolean(id)))];
+  if (!(await validateScenarioActionReferences(checks, accountId, 'tag', { tagIds })).ok) {
     throw refuse('開始のきっかけ：使っているタグが見つかりません。元のシナリオで選び直してください。');
   }
-  if (!await isResourceInScenarioAccount(checks, 'scenario', scenario.on_complete_scenario_id, accountId)) {
+  if (scenario.on_complete_scenario_id && !(await checkScenarioMoveTarget(checks, scenario.id, scenario.on_complete_scenario_id)).ok) {
     throw refuse('「別のシナリオへ移動」の移動先が見つかりません。元のシナリオで選び直してください。');
   }
 }
@@ -156,25 +161,6 @@ async function usableFolderId(checks: D1Database, scenario: Scenario): Promise<s
   if (!scenario.folder_id) return null;
   const folder = await getFolderById(checks, scenario.folder_id);
   return folder?.kind === 'scenario' && (folder.account_id === null || folder.account_id === (scenario.line_account_id ?? null)) ? folder.id : null;
-}
-
-const COMMON_ACTION_TARGETS: Array<[string, string, string]> = [
-  ['friend_field', 'fieldId', 'friend_fields'], ['support_mark', 'markId', 'support_marks'], ['scenario', 'scenarioId', 'scenarios'],
-  ['send_template', 'templateId', 'templates'], ['reminder', 'reminderId', 'reminders'], ['event_booking', 'eventId', 'events'],
-  ['tag', 'folderId', 'tag_groups'],
-];
-
-/** 全店共通のシナリオのアクションが、消えた項目を指していないことを確かめる。店の別は、共通なので問わない。 */
-async function checkCommonActionTargets(checks: D1Database, actionType: string, config: Record<string, unknown>): Promise<void> {
-  const targets = COMMON_ACTION_TARGETS.filter(([type]) => type === actionType).map(([, field, table]) => [table, config[field]] as const);
-  if (actionType === 'tag' && Array.isArray(config.tagIds)) targets.push(...config.tagIds.map((id: unknown) => ['tags', id] as const));
-  for (const [table, id] of targets) {
-    if (typeof id !== 'string' || !id) continue;
-    const live = table === 'reminders' || table === 'events' ? ' AND deleted_at IS NULL' : '';
-    if (!await checks.prepare(`SELECT id FROM ${table} WHERE id = ?${live}`).bind(id).first()) {
-      throw refuse('アクション：使っている項目が見つかりません。元のシナリオで選び直してください。');
-    }
-  }
 }
 
 /** 読んだ時の版のまま、権限を確かめた店に書けることを、書き込みの先頭で照合する。 */
@@ -202,11 +188,14 @@ export async function prepareScenarioDuplicate(db: D1Database, checks: D1Databas
 
   const actionConfigs = new Map<string, unknown>();
   for (const action of actions) actionConfigs.set(`${action.action_type}:${action.config_json}`, readJson(action.config_json, 'アクション'));
-  const perConfig = (config: unknown) => 5 + ((config as { tagIds?: unknown[] } | null)?.tagIds?.length ?? 0);
+  const perConfig = (config: unknown) => 8 + ((config as { tagIds?: unknown[] } | null)?.tagIds?.length ?? 0);
+  // 条件に配信があると、送った店を確かめる問い合わせが1回増える。
+  const conditionCost = (raw: string | null | undefined) => !raw ? 0 : raw.includes('broadcast_link_clicked') ? 2 : 1;
+  const questionCost = (raw: string | null | undefined) => raw ? 1 + new Set(collectQuestionResources(parseQuestion(raw)).map((ref) => ref.kind)).size : 0;
   const estimate = triggers.length + templateIdsOf(steps).length * 2
-    + actions.filter((action) => action.condition_json).length
+    + actions.reduce((sum, action) => sum + conditionCost(action.condition_json), 0)
     + [...actionConfigs.values()].reduce<number>((sum, config) => sum + perConfig(config), 0)
-    + steps.reduce((sum, step) => sum + 1 + questionInheritedActions(step.question_json).reduce((n, item) => n + 1 + perConfig(item.config), 0), 0);
+    + steps.reduce((sum, step) => sum + 1 + conditionCost(step.target_condition_json) + questionCost(step.question_json) + questionInheritedActions(step.question_json).reduce((n, item) => n + 1 + perConfig(item.config), 0), 0);
   if (estimate > MAX_CHECK_QUERIES) {
     throw refuse('通やアクションの数が多すぎるため、1回で複製できません。元を分けてから複製してください。', {}, 'duplicate_too_large');
   }
@@ -215,7 +204,7 @@ export async function prepareScenarioDuplicate(db: D1Database, checks: D1Databas
     throw refuse('「別のシナリオへ移動」の移動先がありません。元のシナリオで選び直してください。');
   }
   const audience = await checkedCondition(checks, accountId, scenario.audience_condition_json, 'シナリオの配信対象');
-  await checkScenarioReferences(checks, scenario);
+  await checkScenarioReferences(checks, scenario, triggers);
   const folderId = await usableFolderId(checks, scenario);
   await checkStepReferences(checks, scenario, steps);
 
@@ -240,12 +229,6 @@ export async function prepareScenarioDuplicate(db: D1Database, checks: D1Databas
   }
 
   for (const trigger of triggers) {
-    if (trigger.tag_id && accountId) {
-      const tag = await checks.prepare('SELECT line_account_id FROM tags WHERE id = ?').bind(trigger.tag_id).first<{ line_account_id: string | null }>();
-      if (!tag || (tag.line_account_id !== null && tag.line_account_id !== accountId)) {
-        throw refuse('開始のきっかけ：使っているタグが見つかりません。元のシナリオで選び直してください。');
-      }
-    }
     statements.push(db.prepare('INSERT INTO scenario_triggers (id, scenario_id, kind, tag_id) VALUES (?, ?, ?, ?)')
       .bind(crypto.randomUUID(), copyId, trigger.kind, trigger.tag_id));
   }
@@ -257,7 +240,10 @@ export async function prepareScenarioDuplicate(db: D1Database, checks: D1Databas
     const inherited: InheritedAction[] = [{ actionType, config }];
     const reference = await validateScenarioActionReferences(checks, accountId, actionType, config, async () => inherited);
     if (!reference.ok) throw refuse(`アクション：${reference.issue.message}`);
-    if (!accountId) await checkCommonActionTargets(checks, actionType, (config ?? {}) as Record<string, unknown>);
+    const folderId = actionType === 'tag' ? (config as { folderId?: unknown } | null)?.folderId : null;
+    if (typeof folderId === 'string' && folderId && await hasOtherTenantTagInFolder(checks, accountId, folderId)) {
+      throw refuse('アクション：タグのフォルダが見つかりません。選び直してください。');
+    }
     if (actionType === 'event_booking') {
       const answers = await checkAutomatedEventBookingConfig(checks, config, 'config');
       if (!answers.ok) throw refuse(`アクション：${answers.message}`);

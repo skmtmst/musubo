@@ -58,7 +58,8 @@ import { DataTable, TableHeadRow, Tr, Td, Th, NameCell } from '@/components/shar
 import { type FolderDotFolder } from '@/components/shared/folder-dot';
 import { describeSaveFailure } from '@/lib/api'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import { describeDuplicateFailure, duplicatedMessage, requestDuplicate } from '@/components/shared/duplicate-request'
+import { describeDuplicateFailure, requestDuplicate } from '@/components/shared/duplicate-request'
+import { reminderDuplicatedMessage } from './duplicate-message'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import type { ConfirmedUndoHandle } from '@/lib/undoable'
 import { runUndoable, runOptimistic } from '@/lib/undoable';
@@ -480,7 +481,7 @@ export default function RemindersListV8() {
       const copied = await requestDuplicate(`reminder:${duplicateTarget.id}:${name}`, (key) => api.reminders.duplicate(duplicateTarget.id, name, key))
       const newId = String(copied.reminderId)
 
-      notifyToast(duplicatedMessage('複製しました', copied.folderCleared), { tone: 'success' })
+      notifyToast(reminderDuplicatedMessage(copied), { tone: 'success' })
       reminderList.retry()
       duplicateFeedback.mark(duplicateTarget.id, newId)
     } catch (saveFailure) {
