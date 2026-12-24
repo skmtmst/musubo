@@ -39,6 +39,7 @@ import {
   type AffiliateItem,
 } from './display'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk, UnconfirmedBulkActions, WholeSentence, type UnconfirmedBulkItem } from './unconfirmed-bulk'
+import { FollowupLeftNote, followupLeftOf, forgetFollowupLeft, hasFollowupLeft, rememberFollowupLeft, useFollowupLeft } from './followup-left'
 import AttributionSection from './attribution-view'
 import { formatBulkMoneyNote } from './bulk-money-note'
 import { bulkBreakdown } from './bulk-breakdown'
@@ -63,7 +64,7 @@ import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 /*
  * 成果とアフィリエイト「成果承認」タブ。
  * 承認待ち・承認済み・却下済みの読み込み、個別・一括の承認／却下、
- * 付帯動作の再実行、成果の詳細・成果の付け方表示、CSV書き出しを提供する。
+ * 残った処理のやり直し、成果の詳細・成果の付け方表示、CSV書き出しを提供する。
  */
 
 type ApprovalStatus = 'pending' | 'approved' | 'rejected'
@@ -121,8 +122,8 @@ function itemDisplayLabel(item: ConversionApprovalItem): string {
   return baseName
 }
 
-/* 付帯動作のやり直しは承認の状態が変わらないので、残っているかも合わせて見る。 */
-const approvalState = (item: ConversionApprovalItem) => `${item.approvalStatus}${item.offerActionsIncomplete ? ':incomplete' : ''}`
+/* 残った処理のやり直しは承認の状態が変わらないので、残っているかも合わせて見る。 */
+const approvalState = (item: ConversionApprovalItem) => `${item.approvalStatus}${hasFollowupLeft(item) ? ':incomplete' : ''}`
 
 export function unconfirmedApproval(item: ConversionApprovalItem): UnconfirmedBulkItem {
   return { id: item.eventId, label: itemDisplayLabel(item), before: approvalState(item), affiliateId: item.affiliateId ?? undefined }
@@ -273,6 +274,7 @@ export default function ApprovalsTab() {
         : await api.conversionApprovals.reject(eventId, expectedStatus)
       if (!mounted.current || accountScope.current.generation !== startGeneration) return
       if (res.success) {
+        forgetFollowupLeft(accountId, [eventId])
         await loadItems({ fresh: true })
       } else if (res.code === 'approval_conflict') {
         setActionError('ほかの人が先に判断しました。一覧を読み直しました。')
@@ -281,6 +283,15 @@ export default function ApprovalsTab() {
         setActionError(res.error ?? `${action === 'approved' ? '承認' : '却下'}できませんでした。通信を確かめて、もう一度お試しください。`)
       }
     } catch (e) {
+      const left = followupLeftOf(e)
+      if (left) {
+        rememberFollowupLeft(accountId, [{
+          id: eventId, action, message: left,
+          label: target ? itemDisplayLabel(target) : eventId, affiliateId: target?.affiliateId ?? undefined,
+        }])
+        if (mounted.current && accountScope.current.generation === startGeneration) await loadItems({ fresh: true })
+        return
+      }
       if (isUnknownBulkOutcome(e) && target) rememberUnconfirmed('approval', accountId, [unconfirmedApproval(target)])
       if (mounted.current && accountScope.current.generation === startGeneration) {
         if (isUnknownBulkOutcome(e)) {
@@ -467,7 +478,17 @@ export default function ApprovalsTab() {
             conflicted.push(...res.data.conflicted)
             denied.push(...res.data.denied)
             reviewRequired.push(...(res.data.reviewRequired ?? []))
-            failed.push(...res.data.failed)
+            /* 判断が保存済みの成果は済みに数え、残った処理は別の知らせでやり直す。 */
+            const left = res.data.failed.filter((entry) => entry.decision === 'saved')
+            left.forEach((entry) => acknowledged.add(entry.id))
+            rememberFollowupLeft(startAccountId, left.map((entry) => ({
+              id: entry.id, action, message: entry.error, label: labels[entry.id] ?? entry.id,
+              affiliateId: chunk.find((item) => item.eventId === entry.id)?.affiliateId ?? undefined,
+            })))
+            const unread = new Set(res.data.failed.filter((entry) => entry.decision === 'unknown').map((entry) => entry.id))
+            unknown.push(...unread)
+            rememberUnconfirmed('approval', startAccountId, chunk.filter((item) => unread.has(item.eventId)).map(unconfirmedApproval))
+            failed.push(...res.data.failed.filter((entry) => !entry.decision))
             if (!mounted.current) {
               for (const rest of chunks.slice(index + 1)) {
                 for (const item of rest) notSent.push(item.eventId)
@@ -874,11 +895,19 @@ export default function ApprovalsTab() {
   /* 前の操作で結果が分からない成果。いまの結果の欄に出ている成果は、そちらに任せる。 */
   const heldApprovals = useUnconfirmedBulk('approval', accountId)
   const earlierApprovals = activeConfirm ? [] : heldApprovals.filter((item) => !activeResult?.unknown.includes(item.id) && !(singleWarn && item.id === unknownSingleNotice?.eventId))
+  const followups = useFollowupLeft(accountId)
   const notices = (
     <ToolbarNotices
       warn={singleWarn}
       error={!activeConfirm && !activeResult ? (actionError ?? undefined) : undefined}
     >
+      {followups.length > 0 && !activeConfirm && !readonly ? (
+        <div className={styles.fullRow}>
+          <Notice tone="warn">
+            <FollowupLeftNote items={followups} accountId={accountId} disabled={actioning !== null} onSettled={() => { void loadItems({ fresh: true }) }} />
+          </Notice>
+        </div>
+      ) : null}
       {earlierApprovals.length > 0 ? (
         <div className={styles.fullRow}>
           <Notice tone="warn">
@@ -995,8 +1024,8 @@ export default function ApprovalsTab() {
                           { id: 'approve', label: '認める', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => { void decideOne(item.eventId, item.approvalStatus, 'approved') } },
                           { id: 'reject', label: '認めない（却下）', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => openBulkConfirm('rejected', [item], { mode: 'single' }) },
                         ] : []),
-                        ...(!readonly && item.offerActionsIncomplete ? [
-                          { id: 'redo', label: '付帯動作をやり直す', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => { void decideOne(item.eventId, 'approved', 'approved') } },
+                        ...(!readonly && hasFollowupLeft(item) ? [
+                          { id: 'redo', label: '残りの処理をやり直す', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => { if (item.approvalStatus !== 'pending') void decideOne(item.eventId, item.approvalStatus, item.approvalStatus) } },
                         ] : []),
                         { id: 'detail', label: '詳細と成果の付け方を見る', onSelect: () => setDetailItem(item) },
                       ]}

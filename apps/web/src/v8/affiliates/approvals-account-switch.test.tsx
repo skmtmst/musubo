@@ -115,6 +115,7 @@ vi.mock('./display', async (original) => ({
 
 import ApprovalsTab from './approvals'
 import { resetUnconfirmedBulk } from './unconfirmed-bulk'
+import { hasFollowupLeft, resetFollowupLeft } from './followup-left'
 import { ApiError } from '@/lib/api/transport/errors'
 
 beforeEach(() => {
@@ -132,7 +133,7 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => { cleanup(); resetUnconfirmedBulk() })
+afterEach(() => { cleanup(); resetUnconfirmedBulk(); resetFollowupLeft() })
 
 async function openWizardForShopA() {
   fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様Aの成果を選ぶ' }))
@@ -944,4 +945,58 @@ it('1件ずつの「認める」が届いていた時は、次の操作の後に
   await screen.findByText(/結果を確認できません。一覧を読み直しましたので/)
   await approveC()
   expect(screen.queryByText(heldNote)).toBeNull()
+})
+
+async function bulkApproveAC(data: Record<string, unknown>) {
+  state.shopAItems = [state.item('a'), { ...state.item('a'), eventId: 'ev-c1', friendName: 'お客様C' }]
+  state.send.mockResolvedValueOnce({ success: true, data: { succeeded: [], conflicted: [], denied: [], reviewRequired: [], failed: [], ...data } })
+  const view = render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様Cの成果を選ぶ' }))
+  await openWizardForShopA()
+  fireEvent.click(screen.getByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+  await act(async () => { fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' })) })
+  return view
+}
+const leftNote = /お客様C の成果：承認は保存しました/
+
+it('まとめて認めて後の処理だけが残った成果は、失敗に数えず、店ごとの知らせからやり直せる', async () => {
+  const view = await bulkApproveAC({ succeeded: ['ev-a1'], failed: [{ id: 'ev-c1', error: '承認は保存しました。後の処理が終わっていません。', decision: 'saved' }] })
+  await waitFor(() => expect(confirmDialogOrNull()).toBeNull())
+  const result = await screen.findByRole('status', { name: 'まとめて処理の結果' })
+  expect(result.textContent).toContain('成功 2 件')
+  expect(result.textContent).not.toContain('失敗')
+  expect(screen.getByText(leftNote)).toBeTruthy()
+
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+  expect(screen.queryByText(leftNote)).toBeNull()
+  state.account = 'shop-a'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByText(leftNote)
+
+  state.approveOne.mockResolvedValueOnce({ success: true, data: { id: 'ev-c1', approvalStatus: 'approved' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' })) })
+  expect(state.approveOne).toHaveBeenCalledWith('ev-c1', 'approved')
+  await waitFor(() => expect(screen.queryByText(leftNote)).toBeNull())
+})
+
+it('まとめて認めて保存できたか分からない成果は、失敗ではなく結果を確認できない成果に入れる', async () => {
+  await bulkApproveAC({ succeeded: ['ev-a1'], failed: [{ id: 'ev-c1', error: '結果を確認できませんでした', decision: 'unknown' }] })
+  const alertText = within(confirmDialogOrNull()!).getByRole('alert').textContent ?? ''
+  expect(alertText).toContain('結果を確認できない 1 件：お客様C')
+  expect(alertText).not.toContain('失敗 1 件')
+})
+
+it('後の処理が残っている行だけに、やり直しの操作を出す', async () => {
+  const rowOf = (id: string, name: string, over: object) => ({ ...state.item('a'), eventId: id, friendName: name, approvalStatus: 'approved' as const, ...over })
+  state.shopAItems = [
+    rowOf('ev-1', '終わり', { rewardAmount: 0 }),
+    rowOf('ev-2', '記録なし', { rewardAmount: null }),
+    rowOf('ev-3', '取り消しのまま', { rewardEntryStatus: 'reversed' }),
+    rowOf('ev-4', '却下で確定が残る', { approvalStatus: 'rejected', rewardEntryStatus: 'settled' }),
+    rowOf('ev-5', '却下で終わり', { approvalStatus: 'rejected', rewardEntryStatus: 'reversed' }),
+  ]
+  expect(state.shopAItems.map((entry) => hasFollowupLeft(entry as never))).toEqual([false, true, true, true, false])
 })

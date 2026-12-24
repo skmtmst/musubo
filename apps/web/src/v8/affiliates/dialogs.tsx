@@ -198,16 +198,23 @@ async function readSettledTotal(affiliateId: string, accountId: string): Promise
   }
 }
 
-/** 取り消し分の残り。金額が読めない時は unknown にし、無いとは扱わない。 */
-type PendingDeduction = { amount: number; orMore: boolean } | 'unknown'
+/** 取り消し分の残り。unknown は読めない、shop は店のだれかに残りがあることだけが分かる。どちらも無いとは扱わない。 */
+type PendingDeduction = { amount: number; maybeMore: boolean } | 'unknown' | 'shop'
 
-/** 月末の締めの見込みから、この人の取り消し分の残りを読む。引ききれない残りは店の合計しか無いので「以上」とする。 */
+/**
+ * 月末の締めの見込みから、この人の取り消し分の残りを読む。引ききれない残りは店の合計しか無い。
+ * 差し引きが報酬より小さい人は全部引けているので、店に残りがあっても、ほかの人の分と分かる。
+ */
 async function readPendingDeduction(affiliateId: string, accountId: string): Promise<PendingDeduction> {
   try {
     const response = await api.affiliates.settlementPreview(accountId, currentSettlementPeriod())
-    const row = response.success ? response.data.affiliates.find((item) => item.affiliateId === affiliateId) : undefined
-    if (!response.success || typeof row?.deduction !== 'number') return 'unknown'
-    return { amount: row.deduction, orMore: row.deduction > 0 && (response.data.carriedDeduction?.amount ?? 0) > 0 }
+    if (!response.success) return 'unknown'
+    const row = response.data.affiliates.find((item) => item.affiliateId === affiliateId)
+    const carried = response.data.carriedDeduction?.amount
+    if (row && row.deduction < row.grossAmount) return { amount: row.deduction, maybeMore: false }
+    if (carried === undefined) return 'unknown'
+    if (row && row.deduction > 0) return { amount: row.deduction, maybeMore: carried > 0 }
+    return carried > 0 ? 'shop' : { amount: 0, maybeMore: false }
   } catch {
     return 'unknown'
   }
@@ -215,8 +222,9 @@ async function readPendingDeduction(affiliateId: string, accountId: string): Pro
 
 function deductionText(pending: PendingDeduction): string | null {
   if (pending === 'unknown') return '取り消し分が残っているか、確認できませんでした。残っていても、この確定では差し引かれません。'
+  if (pending === 'shop') return 'この店に、差し引ききれていない取り消し分があります。この人の分かは、ここでは分かりません。月末の締めで確かめてください。'
   if (pending.amount <= 0) return null
-  return `取り消し分 ${yen(pending.amount)}${pending.orMore ? ' 以上' : ''} は、この確定では差し引かれません。月末の締めで差し引きます。`
+  return `取り消し分 ${yen(pending.amount)} は、この確定では差し引かれません。月末の締めで差し引きます。${pending.maybeMore ? 'これより多く残っているかは、ここでは分かりません。' : ''}`
 }
 
 function settledText(sent: SettledTotal, before: SettledTotal | null, now: SettledTotal | null): string {
