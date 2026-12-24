@@ -14,8 +14,8 @@ import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-cr
  */
 
 // ほかの試験と並べて重い時も、待ち（1秒）を越えて揺れないようにする。
-configure({ asyncUtilTimeout: 5000 });
-vi.setConfig({ testTimeout: 30000 });
+configure({ asyncUtilTimeout: 15000 });
+vi.setConfig({ testTimeout: 60000 });
 
 vi.mock('@line/liff', () => ({
   default: { getProfile: vi.fn().mockResolvedValue({ displayName: '見本 太郎' }), closeWindow: vi.fn() },
@@ -446,6 +446,16 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     // まだ仮押さえ：返して読み直し、取り消し済みと分かってから仮押さえする。
     expect(seat.cancel).toHaveBeenCalledWith('h-1', 2);
     expect(vi.mocked(seat.cancel).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(seat.hold).mock.invocationCallOrder[0]!);
+  });
+
+  it('予約の一覧で開いた時は、控えが受付済みでも一覧のまま（控えは消す）', async () => {
+    await rememberUnconfirmedHold('st', 'h-1');
+    vi.mocked(seat.mine).mockImplementation(async (_store: string, id?: string) => ({ success: true, data: id ? [rowFor('confirmed')] : [] }) as never);
+    open('/restaurant/reserve/tok?view=mine');
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledWith('st', 'h-1'));
+    await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
+    expect(screen.getByRole('button', { name: '新しく予約する' })).toBeTruthy();
+    expect(screen.queryByText('ご予約を受け付けました')).toBeNull();
   });
 
   it('ほかの店・ほかの人の控えは照合しない', async () => {

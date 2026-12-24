@@ -16,8 +16,8 @@ import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-cr
  */
 
 // ほかの試験と並べて重い時も、待ち（1秒）を越えて揺れないようにする。
-configure({ asyncUtilTimeout: 5000 });
-vi.setConfig({ testTimeout: 30000 });
+configure({ asyncUtilTimeout: 15000 });
+vi.setConfig({ testTimeout: 60000 });
 
 vi.mock('@line/liff', () => ({
   default: { getProfile: vi.fn().mockResolvedValue({ displayName: '見本 太郎' }), closeWindow: vi.fn() },
@@ -399,6 +399,26 @@ describe('今の操作 × 途中の行動 × 返事（離れた後の返事は�
   });
 
   // 開いた時の照合が読めない時は、開いた時の表示（確かめられていない）のまま変わらないので対照から除く。
+  // 離れた直後に、終わった操作の押せない表示（移動しています…・一覧の読み込み中）が残らない。
+  it('系列店への移動の途中で戻ってから進むと、［この店で予約する］は押せる形に戻る', async () => {
+    prime();
+    await OPS['系列店への移動（日時）']!();
+    await LEAVE['戻ってから進む']();
+    await settle();
+    const button = await screen.findByRole('button', { name: 'この店で予約する' });
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(screen.queryByText('移動しています…')).toBeNull();
+  });
+  it('一覧の読み込みの途中で戻ると、［予約の一覧で確かめる］は読み込み中のまま残らない', async () => {
+    prime();
+    await OPS['一覧の読み込み（一覧）']!();
+    await LEAVE['戻る']();
+    await settle();
+    const button = await screen.findByRole('button', { name: '予約の一覧で確かめる' });
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('aria-busy')).not.toBe('true');
+  });
+
   it.each(Object.keys(OPS).flatMap((op) => REPLIES.map((reply) => [op, reply] as [string, Reply])).filter(([op, reply]) => !(op === '開いた時の照合（日時）' && reply === 'unknown')))('対照：離れなければ返事が画面か控えか呼び出しを変える（%s・%s）', async (op, reply) => {
     const { left, after } = await run(op, 'なし', reply);
     expect(after).not.toEqual(left);

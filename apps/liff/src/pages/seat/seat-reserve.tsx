@@ -353,11 +353,10 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     setMineRefreshFailed(false);
   }, []);
 
-  /** isLive を渡した時は、返事が届いた時にまだその操作の続きを見ている時だけ一覧に出す。 */
-  const loadMine = useCallback(async (s: Store, isLive?: () => boolean) => {
+  const loadMine = useCallback(async (s: Store) => {
     const gen = ++mineReloadGenRef.current;
     const r = await restaurantBookingApi.mine(s.id);
-    if (gen !== mineReloadGenRef.current || (isLive && !isLive())) return;
+    if (gen !== mineReloadGenRef.current) return;
     applyMineRows(r.data);
   }, [applyMineRows]);
 
@@ -539,7 +538,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     return pending;
   }
 
-  const { controlRef, unconfirmedId, live, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
+  const { controlRef, unconfirmedId, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
     store, ready: loadState === 'ready', view, ops, requestId, setError, setHold, setExpired,
     setDoneNotice, setResult, showDone: () => setView('done'), queueRelease,
   });
@@ -743,8 +742,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
             ...(birthday.trim() ? {customerBirthday:birthday.trim()} : {}),
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
-      // 画面が変わった・控えが変わった後の返事は出さない。控えは残し、次の仮押さえの前に門で照合する。
-      if (sent && !live(sent, op)) return;
+      // 画面が変わった後の返事は出さない（控えが変わる時は必ず新しい操作が始まる）。控えは残し、次の仮押さえの前に門で照合する。
       ops.move(op, () => {
         if (sent) settle();
         setDoneNotice(null);
@@ -755,7 +753,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
         setView('done');
       });
     } catch (e) {
-      if (!ops.isCurrent(op) || (sent && !live(sent, op))) return;
+      if (!ops.isCurrent(op)) return;
       logFailure(target ? 'seat-reschedule' : 'seat-confirm', e);
       const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
       const failedStatus = (e as {status?:number}).status;
@@ -845,7 +843,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     mineLoadingRef.current = true;
     setMineLoading(true);
     try {
-      await loadMine(s, () => ops.isCurrent(op));
+      // 届いた一覧は、一覧を読み直すたびに進む番号（loadMine）で古い物を捨てる。一覧の段でなければ出ない。
+      await loadMine(s);
     } catch (e) {
       if (!ops.isCurrent(op)) return;
       logFailure('seat-mine', e);

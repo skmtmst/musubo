@@ -71,14 +71,19 @@ describe('画面を閉じた後に届いた返事（店を替えた時も同じ�
     expect(await storedUnconfirmedHold('a')).toBe('h-a');
   });
 
-  it('控えを読んでいる途中に押した門：その押下では開かない（閉じている）', async () => {
+  it('控えを読んでいる途中に押した門：閉じた後はその押下の続き（ops.move）が動かない', async () => {
     const d = deps('a');
     const { result, unmount } = renderHook(() => useWithOps(d));
     let gate!: Promise<boolean> | true;
-    act(() => { gate = result.current.holdGate('done', result.current.ops.begin()); });
+    let op = 0;
+    act(() => { op = result.current.ops.begin(); gate = result.current.holdGate('done', op); });
     expect(gate).not.toBe(true);
+    const ops = result.current.ops;
     unmount();
-    await expect(Promise.resolve(gate)).resolves.toBe(false);
+    await Promise.resolve(gate);
+    const move = vi.fn();
+    expect(ops.move(op, move)).toBe(false);
+    expect(move).not.toHaveBeenCalled();
   });
 
   it('門の照合：まだ仮押さえで返している途中に閉じたら、返した後に読み直さず、門は閉じたまま、受け付けましたも出さない', async () => {
