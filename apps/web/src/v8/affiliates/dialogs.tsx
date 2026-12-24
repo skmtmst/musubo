@@ -27,7 +27,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
-import { holdPaymentConfirm, readHeldPaymentConfirm, releasePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
+import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
@@ -241,6 +241,8 @@ function settledText(settled: SettledConfirm, chosen: boolean | undefined): stri
   return `先に送った支払いは、すでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件${closedAt}）。${settledStatementText(settled, chosen)}`
 }
 
+const FIXED_CHOICE_REASON = '先に送った確定の結果が分かるまで、この選択は変えられません。'
+
 export function AffiliatePaymentConfirmDialog({
   target,
   accountId,
@@ -283,7 +285,7 @@ export function AffiliatePaymentConfirmDialog({
   /* 結果が分かっていない確定の控え。ある間は、鍵を変えない。 */
   const [held, setHeld] = useState<HeldPaymentConfirm | null>(null)
   /** 済んだ確定。created は、この窓の送信で確定した後に、明細か知らせで伝えることが残っている時だけ持つ。 */
-  const [settled, setSettled] = useState<{ record: SettledConfirm; chosen?: boolean; created?: { text: string; retryId?: string } } | null>(null)
+  const [settled, setSettled] = useState<{ record: SettledConfirm; chosen?: boolean; created?: { text: string; retryId?: string; sent: HeldPaymentConfirm } } | null>(null)
   const targetId = target?.id
   const session = useRef<{ targetId: string; accountId: string; invalid: boolean } | null>(null)
   const invalidSession = Boolean(session.current && targetId && (session.current.invalid || session.current.targetId !== targetId || session.current.accountId !== accountId))
@@ -329,7 +331,7 @@ export function AffiliatePaymentConfirmDialog({
         }
       }
       if (found) {
-        releasePaymentConfirm(accountId, targetId)
+        replacePaymentConfirm(accountId, targetId, sent, null)
         setHeld(null)
         setIdempotencyKey(crypto.randomUUID())
         setStatementKey(crypto.randomUUID())
@@ -372,6 +374,17 @@ export function AffiliatePaymentConfirmDialog({
     return done
   }, [accountId, onConfirmed, targetId, saveErrors])
 
+  /** 控えがあれば、同じ鍵と、送った時の選択で続ける。 */
+  const resume = useCallback(() => {
+    const saved = targetId ? readHeldPaymentConfirm(accountId, targetId) : null
+    setHeld(saved)
+    setIdempotencyKey(saved?.key ?? crypto.randomUUID())
+    setStatementKey(saved?.statementKey ?? crypto.randomUUID())
+    setIssueStatement(saved?.choices[saved.version] ?? true)
+    setSettled(null)
+    void load(saved)
+  }, [accountId, load, targetId])
+
   useEffect(() => {
     if (!targetId) {
       session.current = null
@@ -385,15 +398,12 @@ export function AffiliatePaymentConfirmDialog({
     }
     if (session.current) return
     session.current = { targetId, accountId, invalid: false }
-    /* 結果が分からないまま閉じた窓なら、同じ鍵と、送った時の選択で続ける。 */
-    const saved = readHeldPaymentConfirm(accountId, targetId)
-    setHeld(saved)
-    setIdempotencyKey(saved?.key ?? crypto.randomUUID())
-    setStatementKey(saved?.statementKey ?? crypto.randomUUID())
-    setIssueStatement(saved?.choices[saved.version] ?? true)
-    setSettled(null)
-    void load(saved)
-  }, [load, targetId])
+    resume()
+  }, [resume, targetId])
+
+  /* 一度送った版の選択は、結果が分かるまで変えない。画面・控え・明細の発行は、どれもこの値を使う。 */
+  const fixedChoice = preview ? held?.choices[preview.targetVersion] : undefined
+  const statementChoice = fixedChoice ?? issueStatement
 
   /** 送った後に、店を替えた・窓が別の人に替わった・画面を離れた、のどれかが起きたかを見る。 */
   const watchLeaving = () => {
@@ -406,7 +416,7 @@ export function AffiliatePaymentConfirmDialog({
    * 明細を作ってLINEで知らせる。確定は送らない。同じ鍵なので、やり直しても明細と知らせは1つだけ。
    * 済めば null。伝えることが残れば、その文と、やり直せる時の確定番号を返す。
    */
-  const issueStatementOf = async (settlementId: string): Promise<{ text: string; retryId?: string } | null> => {
+  const issueStatementOf = async (settlementId: string, sent: HeldPaymentConfirm, left: () => boolean): Promise<{ text: string; retryId?: string } | null> => {
     if (!target || !scope?.accountId) return null
     try {
       const statement = await api.affiliates.createStatement({
@@ -414,14 +424,14 @@ export function AffiliatePaymentConfirmDialog({
         settlementId,
         affiliateId: target.id,
         expectedVersion: 1,
-      }, statementKey)
+      }, sent.statementKey)
       if (!statement.success) throw new Error(statement.error)
       const status = statement.notificationStatus
       if (!status || status === 'sent') return null
       const text = settledStatementText({ statement: { id: settlementId, createdAt: '', expiresAt: null }, notificationStatus: status }, true)
       return status === 'failed' && statement.notificationRetryable ? { text: `${text}知らせだけを送り直せます。`, retryId: settlementId } : { text }
     } catch (saveFailure) {
-      saveErrors.capture(saveFailure)
+      if (!left()) saveErrors.capture(saveFailure)
       return {
         text: isUncertainFailure(saveFailure)
           ? '支払明細とLINEの知らせが済んだかは、確認できませんでした。やり直しても、明細と知らせは1つだけです。'
@@ -432,19 +442,19 @@ export function AffiliatePaymentConfirmDialog({
   }
 
   const retryStatement = async () => {
-    const retryId = settled?.created?.retryId
-    if (!target || !settled || !retryId || confirmLock.current || invalidSession || !session.current || !scope?.accountId || scope.stale || confirmedScope.current !== scope) return
+    const { retryId, sent } = settled?.created ?? {}
+    if (!target || !settled || !retryId || !sent || confirmLock.current || invalidSession || !session.current || !scope?.accountId || scope.stale || confirmedScope.current !== scope) return
     const left = watchLeaving()
     const lineAccountId = scope.accountId
     confirmLock.current = true
     setBusy(true)
     setError('')
     try {
-      const rest = await issueStatementOf(retryId)
-      if (!rest?.retryId) releasePaymentConfirm(lineAccountId, target.id)
+      const rest = await issueStatementOf(retryId, sent, left)
+      if (!rest?.retryId) replacePaymentConfirm(lineAccountId, target.id, sent, null)
       if (left()) return
       onConfirmed()
-      if (rest) setSettled({ ...settled, created: rest })
+      if (rest) setSettled({ ...settled, created: { ...rest, sent } })
       else onClose()
     } finally {
       confirmLock.current = false
@@ -457,16 +467,19 @@ export function AffiliatePaymentConfirmDialog({
     const lineAccountId = scope.accountId
     const { amount, targetVersion } = preview
     const sent: HeldPaymentConfirm = {
-      key: idempotencyKey, statementKey, name: target.name, version: targetVersion, unsure: true,
-      choices: { ...held?.choices, [targetVersion]: held?.choices[targetVersion] ?? issueStatement },
+      key: idempotencyKey, operation: crypto.randomUUID(), statementKey, name: target.name, version: targetVersion, unsure: true,
+      choices: { ...held?.choices, [targetVersion]: statementChoice },
     }
     const left = watchLeaving()
+    /* 返事を待つ間に画面を読み直しても続けられるよう、送る前に残す。控えが窓を開いた時と違えば、送らずに今の控えから確かめ直す。 */
+    if (!replacePaymentConfirm(lineAccountId, target.id, held, sent)) {
+      resume()
+      return
+    }
     confirmLock.current = true
     setBusy(true)
     setError('')
     setSettled(null)
-    /* 返事を待つ間に画面を読み直しても続けられるよう、送る前に残す。 */
-    holdPaymentConfirm(lineAccountId, target.id, sent)
     try {
       const response = await api.affiliates.confirmPayment(target.id, {
         lineAccountId,
@@ -482,15 +495,15 @@ export function AffiliatePaymentConfirmDialog({
         return
       }
       /* 明細が済むまでは、確定済みの控えを残す。店を替えた後なら、明細とLINEへは進まない。 */
-      if (issueStatement) holdPaymentConfirm(lineAccountId, target.id, { ...sent, unsure: false, confirmed: true })
-      else releasePaymentConfirm(lineAccountId, target.id)
+      const issue = sent.choices[targetVersion]
+      replacePaymentConfirm(lineAccountId, target.id, sent, issue ? { ...sent, unsure: false, confirmed: true } : null)
       if (left()) return
       setHeld(null)
-      const rest = issueStatement ? await issueStatementOf(settlementId) : null
-      if (!rest?.retryId) releasePaymentConfirm(lineAccountId, target.id)
+      const rest = issue ? await issueStatementOf(settlementId, sent, left) : null
+      if (!rest?.retryId) replacePaymentConfirm(lineAccountId, target.id, sent, null)
       if (left()) return
       onConfirmed()
-      if (rest) setSettled({ record, created: rest })
+      if (rest) setSettled({ record, created: { ...rest, sent } })
       else onClose()
     } catch (saveFailure) {
       if (isUncertainFailure(saveFailure)) {
@@ -505,14 +518,14 @@ export function AffiliatePaymentConfirmDialog({
       if (isApiErrorInstance(saveFailure) && ['SETTLEMENT_CHANGED', 'NOTHING_TO_SETTLE'].includes(saveFailure.code ?? '')) {
         /* 今回の送信は断られたが、同じ鍵の先の送信は処理中かもしれない。控えも鍵も残し、版だけ新しくする。 */
         const kept = { ...sent, unsure: held?.unsure ?? false }
-        holdPaymentConfirm(lineAccountId, target.id, kept)
+        replacePaymentConfirm(lineAccountId, target.id, sent, kept)
         if (left()) return
         setHeld(kept)
-        if (!await load(kept)) setError('確定する対象が変わったため、今回の送信では確定していません。今の内容を確かめてください。')
+        const found = await load(kept)
+        if (!found && !left()) setError('確定する対象が変わったため、今回の送信では確定していません。今の内容を確かめてください。')
         return
       }
-      if (held) holdPaymentConfirm(lineAccountId, target.id, held)
-      else releasePaymentConfirm(lineAccountId, target.id)
+      replacePaymentConfirm(lineAccountId, target.id, sent, held)
       if (left()) return
       if (held?.unsure) {
         setError('送り直しを受け付けてもらえませんでした。先に送った確定が済んだかは、まだ分かりません。')
@@ -665,10 +678,13 @@ export function AffiliatePaymentConfirmDialog({
           */}
           <div className="space-y-2">
             <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox
-              checked={issueStatement}
+              checked={statementChoice}
               onCheckedChange={setIssueStatement}
+              disabled={fixedChoice !== undefined}
+              aria-description={fixedChoice !== undefined ? FIXED_CHOICE_REASON : undefined}
               description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
             >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
+            {fixedChoice !== undefined ? <p className="text-xs text-ink-secondary">{FIXED_CHOICE_REASON}</p> : null}
           </div>
         </div>
       ) : null}

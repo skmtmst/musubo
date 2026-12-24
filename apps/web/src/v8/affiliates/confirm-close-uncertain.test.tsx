@@ -11,7 +11,7 @@ import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AffiliateShell } from './frame'
 import PaymentTab from './payment'
 import AffiliateDrawer from './drawer'
-import { forgetPaymentConfirmMemory } from './payment-confirm-memory'
+import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
@@ -41,7 +41,7 @@ const server = {
   confirms: [] as Sent[],
   closes: [] as Sent[],
   statements: [] as string[],
-  statement: null as null | (() => Response),
+  statement: null as null | (() => Response | Promise<Response>),
   deduction: 0 as number | null,
   carried: 0 as number | undefined,
   listed: true,
@@ -293,15 +293,215 @@ it('送り直しが照合の前に断られた時は、済んだか分からな�
   expect(new Set(server.confirms.map((sent) => sent.key)).size).toBe(1)
 })
 
-it('同じ版を選択だけ変えてもう一度送り、済んでいたと分かったら、最初に押した時の選択で伝える', async () => {
+const FIXED = /先に送った確定の結果が分かるまで、この選択は変えられません/
+const statementBox = () => screen.getByRole('checkbox') as HTMLInputElement
+it.each([
+  ['出さない', false, '今回作れた'],
+  ['出さない', false, '済んでいた'],
+  ['出す', true, '今回作れた'],
+  ['出す', true, '済んでいた'],
+] as const)('同じ版を「%s」で送って返事が切れたら、選択を変えられず、%s（%s）時も最初の選択のとおりにする', async (_name, first, outcome) => {
   const button = await openConfirm()
-  fireEvent.click(screen.getByRole('checkbox'))
+  expect(statementBox().disabled).toBe(false)
+  if (!first) fireEvent.click(statementBox())
   fireEvent.click(button)
-  await screen.findByText(missing)
-  fireEvent.click(screen.getByRole('checkbox'))
-  server.confirm = settleButLose
+  await screen.findByText(FIXED)
+  expect(statementBox().disabled).toBe(true)
+  statementBox().click()
+  expect(statementBox().checked).toBe(first)
+  expect(Object.values(readHeldPaymentConfirm('acc-1', 'aff-1')!.choices)).toEqual([first])
+  server.confirm = outcome === '今回作れた' ? created() : settleButLose
   fireEvent.click(await confirmButton())
-  await screen.findByText(/出さない選択で送ったので出していません/)
+  if (outcome === '今回作れた') await waitFor(() => expect(onClose).toHaveBeenCalled())
+  else await screen.findByText(first ? /支払明細とLINEの知らせは出ていません/ : /出さない選択で送ったので出していません/)
+  expect(server.statements).toHaveLength(first && outcome === '今回作れた' ? 1 : 0)
+})
+
+it('版が変われば選び直せ、送った版ごとの選択で明細を出す', async () => {
+  fireEvent.click(await openConfirm())
+  await screen.findByText(FIXED)
+  server.version = 'v2'
+  fireEvent.click(await recheck())
+  await screen.findByText(/送った時から変わっています/)
+  expect(screen.queryByText(FIXED)).toBeNull()
+  fireEvent.click(statementBox())
+  server.confirm = created()
+  fireEvent.click(await confirmButton())
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+  expect(server.statements).toHaveLength(0)
+})
+
+it('別の版で選びを変えた後に対象が元の版へ戻ったら、元の版を最初に送った時の選択で送る', async () => {
+  fireEvent.click(await openConfirm())
+  await screen.findByText(FIXED)
+  server.version = 'v2'
+  fireEvent.click(await recheck())
+  await screen.findByText(/送った時から変わっています/)
+  fireEvent.click(statementBox())
+  server.confirm = () => { server.version = 'v1'; return conflict() }
+  fireEvent.click(await confirmButton())
+  await screen.findByText(FIXED)
+  expect(statementBox().checked).toBe(true)
+  server.confirm = created()
+  fireEvent.click(await confirmButton())
+  await waitFor(() => expect(server.statements).toHaveLength(1))
+})
+
+it('閉じて開いた窓で版が違えば、最後の選択を初めの値にし、選び直せる', async () => {
+  const button = await openConfirm()
+  fireEvent.click(statementBox())
+  server.confirm = () => { server.version = 'v2'; return lost() }
+  fireEvent.click(button)
+  await screen.findByText(/送った時から変わっています/)
+  cleanup()
+  await openConfirm()
+  expect(statementBox().checked).toBe(false)
+  expect(statementBox().disabled).toBe(false)
+})
+
+it('控えは、鍵と操作の番号のどちらが違っても、書かず消さない', () => {
+  const held = { key: 'k', operation: 'o', statementKey: 's', name: '山田太郎', version: 'v1', choices: { v1: true }, unsure: true }
+  expect(replacePaymentConfirm('acc-1', 'aff-1', null, held)).toBe(true)
+  for (const expected of [null, { ...held, key: 'k2' }, { ...held, operation: 'o2' }]) {
+    expect(replacePaymentConfirm('acc-1', 'aff-1', expected, null)).toBe(false)
+    expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toEqual(held)
+  }
+  expect(replacePaymentConfirm('acc-1', 'aff-1', held, null)).toBe(true)
+  expect(replacePaymentConfirm('acc-1', 'aff-1', held, held)).toBe(false)
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toBeNull()
+})
+
+/** 返事を手で返せる要求。 */
+function pending() {
+  let answer!: (response: Response) => void
+  const wait = new Promise<Response>((resolve) => { answer = resolve })
+  return { ask: () => wait, answer: (make: () => Response) => act(async () => {
+    let response: Response
+    try { response = make() } catch { response = json({ success: false }, 503) }
+    answer(response)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }) }
+}
+const refused = () => json({ success: false, error: '断り' }, 403)
+const line = (notificationStatus: string, notificationRetryable = false) => () => json({ success: true, data: { id: 'st-1' }, notificationStatus, notificationRetryable })
+type Reply = readonly [name: string, step: 'confirm' | 'statement', answer: () => Response]
+const REPLIES: Reply[] = [
+  ['確定：成功', 'confirm', () => created()()],
+  ['確定：断り', 'confirm', refused],
+  ['確定：版違い', 'confirm', conflict],
+  ['確定：途切れ', 'confirm', lost],
+  ['明細：成功・LINE成功', 'statement', line('sent')],
+  ['明細：断り', 'statement', refused],
+  ['明細：途切れ', 'statement', lost],
+  ['LINE：失敗（送り直せる）', 'statement', line('failed', true)],
+  ['LINE：不明', 'statement', line('unknown')],
+]
+/** K2 の返事だけが来た時に、控えに残るべきもの。null は控えなし。 */
+const AFTER: Record<string, null | 'unsure' | 'confirmed' | 'refused'> = {
+  '確定：成功': null, '確定：断り': null, '確定：版違い': 'refused', '確定：途切れ': 'unsure', '明細：成功・LINE成功': null,
+  '明細：断り': 'confirmed', '明細：途切れ': 'confirmed', 'LINE：失敗（送り直せる）': 'confirmed', 'LINE：不明': null,
+}
+const PAIRS = REPLIES.flatMap((first) => REPLIES.flatMap((second) => (['K1が先', 'K2が先'] as const).map((order) => [first[0], second[0], order, first, second] as const)))
+/** 押して、指定した段の返事を待っている所まで進める。 */
+async function sendUntil(step: Reply[1]) {
+  const wait = pending()
+  const [confirms, statements] = [server.confirms.length, server.statements.length]
+  server.confirm = step === 'confirm' ? wait.ask : created()
+  server.statement = step === 'statement' ? wait.ask as () => Promise<Response> : null
+  fireEvent.click(await screen.findByRole('button', { name: /で確定する/ }))
+  await waitFor(() => expect(step === 'confirm' ? server.confirms.length : server.statements.length).toBe((step === 'confirm' ? confirms : statements) + 1))
+  return wait
+}
+
+it.each(PAIRS)('別の報酬を新しい鍵で送った後に、前の鍵の返事が届いても控えを触らない（前「%s」・後「%s」・%s）', async (_first, secondName, order, first, second) => {
+  const view = renderConfirm()
+  const k1 = await sendUntil(first[1])
+  view.unmount()
+  const key1 = server.confirms[0]!.key!
+  server.records[key1] = { amount: 1000, conversionCount: 1, targetVersion: 'v1', closedAt: '2026-10-20T00:00:00.000Z', statement: null }
+  server.version = 'v2'
+  renderConfirm()
+  await screen.findByText(/すでに確定済みでした（¥1,000/)
+  const k2 = await sendUntil(second[1])
+  const key2 = server.confirms[1]!.key!
+  expect(key2).not.toBe(key1)
+  const during = readHeldPaymentConfirm('acc-1', 'aff-1')
+  expect(during?.key).toBe(key2)
+  if (order === 'K1が先') {
+    await k1.answer(first[2])
+    expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toEqual(during)
+  }
+  await k2.answer(second[2])
+  if (order === 'K2が先') await k1.answer(first[2])
+  const after = readHeldPaymentConfirm('acc-1', 'aff-1')
+  const expected = AFTER[secondName]
+  if (expected === null) expect(after).toBeNull()
+  else expect(after).toMatchObject({ key: key2, unsure: expected === 'unsure' })
+  expect(Boolean(after?.confirmed)).toBe(expected === 'confirmed')
+  forgetPaymentConfirmMemory()
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toEqual(after)
+})
+
+it.each(REPLIES.filter(([, step]) => step === 'confirm'))('同じ鍵で2回目を送った後に、1回目の返事（%s）が届いても、2回目の控えを触らない', async (_name, _step, answer) => {
+  const view = renderConfirm()
+  const once = await sendUntil('confirm')
+  view.unmount()
+  renderConfirm()
+  await screen.findByText(missing)
+  await sendUntil('confirm')
+  expect(server.confirms[1]!.key).toBe(server.confirms[0]!.key)
+  const during = readHeldPaymentConfirm('acc-1', 'aff-1')
+  await once.answer(answer)
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toEqual(during)
+  expect(server.statements).toHaveLength(0)
+})
+
+it('窓を開いた後に控えが別の操作に替わっていたら、送らずに今の控えから確かめ直す', async () => {
+  const button = await openConfirm()
+  const other = { key: 'other-key', operation: 'other', statementKey: 's', name: '山田太郎', version: 'v0', choices: { v0: false }, unsure: true }
+  expect(replacePaymentConfirm('acc-1', 'aff-1', null, other)).toBe(true)
+  fireEvent.click(button)
+  await screen.findByText(/送った時から変わっています/)
+  expect(server.confirms).toHaveLength(0)
+  expect(readHeldPaymentConfirm('acc-1', 'aff-1')).toEqual(other)
+  fireEvent.click(await confirmButton())
+  await waitFor(() => expect(server.confirms[0]?.key).toBe('other-key'))
+})
+
+/** 人を替えられる窓。親と同じく、閉じる時は target を null にする。 */
+function renderSwitchable() {
+  const props = { accountId: 'acc-1', settlement: null, periodTo: null, onClose, onConfirmed }
+  const view = render(<AffiliatePaymentConfirmDialog {...props} target={{ id: 'aff-1', name: '山田太郎' }} />)
+  return (target: { id: string; name: string } | null) => view.rerender(<AffiliatePaymentConfirmDialog {...props} target={target} />)
+}
+
+it('対象が変わったと断られた後の読み直し中に窓を替えたら、前の知らせを新しい窓へ出さない', async () => {
+  const show = renderSwitchable()
+  const button = await confirmButton()
+  server.confirm = () => { server.holdPreview = true; return conflict() }
+  fireEvent.click(button)
+  await waitFor(() => expect(server.heldPreviews).toHaveLength(1))
+  server.holdPreview = false
+  clearApiReadCache()
+  show(null)
+  show({ id: 'aff-1', name: '山田太郎' })
+  await screen.findByRole('checkbox')
+  await act(async () => { server.heldPreviews[0]!(json(previewBody())); await new Promise((resolve) => setTimeout(resolve, 20)) })
+  await confirmButton()
+  expect(document.body.textContent).not.toContain('今回の送信では確定していません')
+})
+
+it('明細の返事を待つ間に窓を替えたら、前の明細の誤りを新しい窓の欄へ出さない', async () => {
+  const show = renderSwitchable()
+  await confirmButton()
+  const wait = await sendUntil('statement')
+  show(null)
+  server.version = 'v2'
+  show({ id: 'aff-1', name: '山田太郎' })
+  await screen.findByRole('checkbox')
+  await wait.answer(() => json({ success: false, error: 'x', fieldErrors: { issueStatement: '前の窓の誤り' } }, 400))
+  expect(document.body.textContent).not.toContain('前の窓の誤り')
+  expect(onClose).not.toHaveBeenCalled()
 })
 
 it('控えは店ごとに持ち、別の店の窓には出さない', async () => {
