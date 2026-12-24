@@ -18,8 +18,10 @@ import {
   parseScenarioVersionActions,
   parseScenarioVersionSteps,
   jstNow,
-  scenarioInAccountCondition,
-  setFriendFieldValue,
+  abortFieldWriteUnless,
+  friendFieldValueStatements,
+  ownedResourceCondition,
+  sameTenantResourceCondition,
   validateFriendFieldValue,
   type PinnedScenarioAction,
   type ScenarioVersion,
@@ -169,14 +171,15 @@ export async function executeQuestionAnswer(
   const executorDependencies = resuming && operatorMailEnv
     ? { credentialEncryptionKey: operatorMailEnv.LINE_CREDENTIAL_ENCRYPTION_KEY, operatorMailEnv }
     : { resolveLineAccessToken: async () => 'existing-client', createLineClient: () => lineClient }
+  const owner={scenarioId:target.scenarioId}
   let failed=false,consumed=false
   const stage=async(key:string,work:(owned:D1Database)=>Promise<unknown>)=>{
     try { await execution.step(key,()=>work(execution.mutationDb(key)),{maxAttempts:50}) }
     catch { failed=true }
   }
   for(const id of choice.addTagIds ?? []) await stage(`tag:add:${id}`,async owned=>{
-    if(!await isResourceInScenarioAccount(db,'tag',id,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await attachTagAndFireSideEffects(owned,friend.id,id)
+    const tag=await attachTagAndFireSideEffects(owned,friend.id,id,undefined,ownedResourceCondition('tag',id,owner))
+    if(tag.refused) throw new Error('answer_resource_unavailable')
   })
   if(choice.scoreChange) await stage('tap-extra-score',async owned=>{
     const accountId=execution.ref.scopeId === 'line:default' ? null : execution.ref.scopeId.slice('line:'.length)
@@ -184,8 +187,8 @@ export async function executeQuestionAnswer(
     await applyTapExtras(owned,friend.id,accountId,{scoreChange:choice.scoreChange},execution.ref.subjectId)
   })
   for(const id of choice.removeTagIds ?? []) await stage(`tag:remove:${id}`,async owned=>{
-    if(!await isResourceInScenarioAccount(db,'tag',id,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await detachTagAndFireSideEffects(owned,friend.id,id,`${execution.sourceEventId}:remove:${id}`)
+    const tag=await detachTagAndFireSideEffects(owned,friend.id,id,`${execution.sourceEventId}:remove:${id}`,ownedResourceCondition('tag',id,owner))
+    if(tag.refused) throw new Error('answer_resource_unavailable')
   })
   if(choice.field?.fieldId) await stage('field',async owned=>{
     if(!(await validateScenarioActionReferences(db,target.scenarioAccountId,'friend_field',{fieldId:choice.field!.fieldId})).ok) throw new Error('answer_resource_unavailable')
@@ -193,12 +196,12 @@ export async function executeQuestionAnswer(
     if(!field) throw new Error('answer_resource_unavailable')
     const checked=validateFriendFieldValue(field,choice.field!.value ?? '')
     if(!checked.ok) throw new Error('answer_value_invalid')
-    await setFriendFieldValue(owned,{friendId:friend.id,fieldId:field.id,value:checked.value,updatedBy:'scenario',field})
+    await owned.batch([abortFieldWriteUnless(owned,field.id,sameTenantResourceCondition('friend_field',field.id,owner)),
+      ...friendFieldValueStatements(owned,{friendId:friend.id,fieldId:field.id,value:checked.value,updatedBy:'scenario',field})])
   })
   if(choice.behavior==='scenario' && choice.scenario) await stage('scenario',async owned=>{
     if(choice.scenario!.scenarioId && !await isResourceInScenarioAccount(db,'scenario',choice.scenario!.scenarioId,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!,undefined,
-      choice.scenario!.scenarioId ? scenarioInAccountCondition(choice.scenario!.scenarioId,target.scenarioAccountId) : undefined)
+    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!,(id)=>ownedResourceCondition('scenario',id,owner))
   })
   if (choice.behavior === 'action') {
     for (const [index, action] of (choice.actions ?? []).entries()) {
@@ -212,7 +215,7 @@ export async function executeQuestionAnswer(
           const outcome = row.action_type === 'notify_staff'
             ? await runAutoReplyAction(owned, row, friend.id, { lineAccountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`, env: operatorMailEnv })
             : await runActionRows(owned, [row as import('./scenario-actions.js').ScenarioActionRow], friend.id, {
-                fires: 'pinned', accountId: target.scenarioAccountId, referenceOwner: { ownerAccountId: target.scenarioAccountId }, sourceEventId: `${execution.sourceEventId}:${key}`,
+                fires: 'pinned', accountId: target.scenarioAccountId, referenceOwner: { ...owner, ownerAccountId: target.scenarioAccountId }, sourceEventId: `${execution.sourceEventId}:${key}`,
                 executorDependencies,
               })
           if (outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
@@ -236,7 +239,7 @@ export async function executeQuestionAnswer(
     && (a.choice_index ?? null)===choiceIndex)) await stage(`action:${action.id}`,async owned=>{
       const references=await validateScenarioActionReferences(db,target.scenarioAccountId,action.action_type,JSON.parse(action.config_json))
       if(!references.ok)throw new Error('answer_resource_unavailable')
-      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,referenceOwner:{ownerAccountId:target.scenarioAccountId},sourceEventId:execution.sourceEventId,executorDependencies})
+      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,referenceOwner:{...owner,ownerAccountId:target.scenarioAccountId},sourceEventId:execution.sourceEventId,executorDependencies})
       if(outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
       return outcome
     })

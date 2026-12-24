@@ -10,7 +10,7 @@ import { resolveMetadata } from './step-metadata.js';
 export { resolveMetadata } from './step-metadata.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
-import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement, isUnsentScenarioCouponFailure } from './outbound-idempotency.js';
+import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement, failOutboundSend, isUnsentScenarioCouponFailure } from './outbound-idempotency.js';
 import { decorateTapExtras } from './tap-extra-links.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 // メッセージの組み立ては一斉配信と共有する。ここからも取れるようにしておく（呼び出し側が多い）。
@@ -32,6 +32,7 @@ import {
   computeNextDeliveryAt,
   scenarioStepExists,
   addTagToFriend,
+  scenarioTagCondition,
   type DeliveryMode,
   type Friend,
   listLineAccountsWithTenantStatus,
@@ -56,7 +57,7 @@ import {
 export { SUPPORTED_CONDITION_TYPES, type ConditionType, isSupportedConditionType, evaluateCondition };
 import { runScenarioActions, resumePreviousScenario, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
 import { moveAfterCompletion } from './scenario-completion-move.js';
-import { stopForeignScenarioDelivery } from './scenario-foreign-delivery.js';
+import { sendScenarioMessages, stopForeignScenarioDelivery } from './scenario-send.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
 import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
@@ -263,7 +264,7 @@ async function processSingleDelivery(
   }
 
   if (scenarioRow.line_account_id && enrolledFriend.line_account_id !== scenarioRow.line_account_id
-    && await stopForeignScenarioDelivery(db, fs.id)) return false;
+    && await stopForeignScenarioDelivery(db, { scenarioId: fs.scenario_id, friendId: fs.friend_id })) return false;
 
   const friend = await resolveScenarioDeliveryFriend(
     db,
@@ -513,7 +514,14 @@ async function processSingleDelivery(
   if (reservation.kind === 'in_progress') return false;
   if (reservation.kind !== 'replay') {
     try {
-      await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+      const sent = await sendScenarioMessages(db, { scenarioId: fs.scenario_id, friendId: fs.friend_id, recipientId: friend.id }, messages,
+        { via: 'push', client: deliveryClient, to: friend.line_user_id, retryKey: sendKey });
+      if (!sent) {
+        // 一度も送っていない予約だけを戻す。前の試行がある時は、届いたかどうかの確かめに任せる。
+        if (reservation.kind === 'acquired') await failOutboundSend(db, { key: sendKey, leaseToken: reservation.leaseToken,
+          status: 'failed', code: 'SCENARIO_RECIPIENT_UNAVAILABLE', retryable: true, nextRetryAt: null, now: new Date().toISOString() });
+        return false;
+      }
     } catch (error) {
       if (!(error instanceof CouponDeliveryBlockedError)) throw error;
       const neverSent = reservation.kind === 'acquired' || reservation.restartedUnsentCouponWindow === true;
@@ -561,7 +569,7 @@ async function processSingleDelivery(
   // 失敗してもログに残すだけで配信フローは止めない。
   if (currentStep.on_reach_tag_id) {
     try {
-      await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id, { fromScenarioId: fs.scenario_id });
+      await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id, { onlyIf: scenarioTagCondition(fs.scenario_id, currentStep.on_reach_tag_id) });
     } catch (err) {
       logger.error("step_delivery.attach_reach_tag_failed");
     }

@@ -29,6 +29,8 @@ vi.mock('@line-crm/db', async (importOriginal) => {
     getMessageTemplateById: mocks.getMessageTemplateById,
     setFriendFieldValue: mocks.setFriendFieldValue,
     validateFriendFieldValue: actual.validateFriendFieldValue,
+    allConditions: actual.allConditions,
+    friendCanReadScenario: actual.friendCanReadScenario,
     jstNow: () => '2026-08-19T12:00:00+09:00',
   };
 });

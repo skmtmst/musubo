@@ -20,11 +20,16 @@ import {
   findOtherTenantResource,
   isResourceInScenarioAccount,
   jstNow,
-  scenarioInAccountCondition,
-  setFriendFieldValue,
+  ownedResourceCondition,
+  sameTenantResourceCondition,
+  allConditions,
+  conditionHolds,
+  abortFieldWriteUnless,
+  friendCanReadScenario,
   friendFieldValueStatements,
   validateFriendFieldValue,
   type PinnedScenarioAction,
+  type ScenarioReferenceOwner,
   type WriteCondition,
 } from '@line-crm/db'
 
@@ -71,7 +76,7 @@ export interface ScenarioActionRow {
  * アクションが指す物の持ち主の店。null は全店共通（既定統括の物）。
  * 送信に使う店（accountId）と取り違えないよう、店の ID をそのままは受け取らない。
  */
-export interface ActionReferenceOwner { readonly ownerAccountId: string | null }
+export interface ActionReferenceOwner { readonly scenarioId: string; readonly ownerAccountId: string | null }
 
 export interface RunActionRowsOptions {
   /**
@@ -240,13 +245,13 @@ export async function runScenarioActions(
   input: RunActionsInput,
 ): Promise<RunActionsResult> {
   let actions: ScenarioActionRow[]
-  let referenceOwner: ActionReferenceOwner = { ownerAccountId: null }
+  let referenceOwner: ActionReferenceOwner = { scenarioId: input.scenarioId, ownerAccountId: null }
   try {
     actions = await loadScenarioActions(db, input)
     if (actions.length > 0) {
       const scenario = await db.prepare('SELECT line_account_id FROM scenarios WHERE id = ?').bind(input.scenarioId)
         .first<{ line_account_id: string | null }>()
-      referenceOwner = { ownerAccountId: scenario?.line_account_id ?? null }
+      referenceOwner = { scenarioId: input.scenarioId, ownerAccountId: scenario?.line_account_id ?? null }
     }
   } catch (err) {
     logger.error("services_scenario_actions_failed")
@@ -458,6 +463,9 @@ async function executeAction(
     && await findOtherTenantResource(db, referenceAccountId, collectActionResources(action.action_type, config))) {
     throw new Error('scenario action reference belongs to another tenant')
   }
+  // 確かめてから書くまでの間に持ち主が変わっても使わないよう、書き込みの文にも同じ条件を付ける。
+  const owner: ScenarioReferenceOwner | null = options.referenceOwner ? { scenarioId: options.referenceOwner.scenarioId }
+    : options.accountId === undefined ? null : { accountId: options.accountId }
   const numericEffectKey = action.repeat_on_refire === 0
     ? `once:${action.fires_key ?? action.id}`
     : options.sourceEventId ? JSON.stringify([options.sourceEventId, action.id]) : undefined
@@ -465,25 +473,29 @@ async function executeAction(
   switch (action.action_type) {
     case 'tag': {
       const c = config as TagActionConfig
-      const tagIds = await resolveTagIds(db, c, referenceAccountId)
-      for (const tagId of tagIds) {
-        if (c.op === 'remove') await detachTagAndFireSideEffects(db, friendId, tagId, numericEffectKey ? `${numericEffectKey}:remove:${tagId}` : undefined)
-        else await addTagToFriend(db, friendId, tagId)
+      for (const tagId of await resolveTagIds(db, c)) {
+        // 別のアカウントのタグは飛ばす。ID を直接渡せば付けられる、という抜けを塞ぐ（画面で選べないだけでは足りない）。
+        const onlyIf = owner ? ownedResourceCondition('tag', tagId, owner) : undefined
+        if (c.op === 'remove') await detachTagAndFireSideEffects(db, friendId, tagId, numericEffectKey ? `${numericEffectKey}:remove:${tagId}` : undefined, onlyIf)
+        else await addTagToFriend(db, friendId, tagId, { onlyIf })
       }
       return false
     }
 
     case 'friend_field': {
-      await applyFriendField(db, friendId, config as FriendFieldActionConfig, numericEffectKey)
+      const c = config as FriendFieldActionConfig
+      await applyFriendField(db, friendId, c, numericEffectKey, owner && c.fieldId ? sameTenantResourceCondition('friend_field', c.fieldId, owner) : null)
       return false
     }
 
     case 'support_mark': {
       const c = config as SupportMarkActionConfig
-      await db
-        .prepare(`UPDATE friends SET support_mark_id = ?, updated_at = ? WHERE id = ?`)
-        .bind(c.markId ?? null, jstNow(), friendId)
+      const onlyIf = owner && c.markId ? sameTenantResourceCondition('support_mark', c.markId, owner) : allConditions()
+      const { meta } = await db
+        .prepare(`UPDATE friends SET support_mark_id = ?, updated_at = ? WHERE id = ? AND ${onlyIf.sql}`)
+        .bind(c.markId ?? null, jstNow(), friendId, ...onlyIf.binds)
         .run()
+      if (!meta?.changes && !await conditionHolds(db, onlyIf)) throw new Error('support mark is no longer available')
       return false
     }
 
@@ -498,8 +510,7 @@ async function executeAction(
         logger.warn("services_scenario_actions_warn")
         return false
       }
-      await runScenarioOp(db, friendId, action.scenario_id, c, options.sourceEventId,
-        c.scenarioId && referenceAccountId !== undefined ? scenarioInAccountCondition(c.scenarioId, referenceAccountId) : undefined)
+      await runScenarioOp(db, friendId, action.scenario_id, c, owner && ((id) => ownedResourceCondition('scenario', id, owner)), options.sourceEventId)
       return true
     }
 
@@ -530,15 +541,10 @@ async function executeAction(
 
 /**
  * タグフォルダ指定なら、その中のタグを全部返す。
- *
- * シナリオの LINE 公式アカウントが決まっているときは、別アカウントのタグを
- * 落とす。ID を直接渡せば他アカウントのタグを付けられる、という抜けを
- * server 側で塞ぐ（画面で選べないだけでは足りない）。
  */
 async function resolveTagIds(
   db: D1Database,
   c: TagActionConfig,
-  accountId: string | null | undefined,
 ): Promise<string[]> {
   const ids = new Set<string>(Array.isArray(c.tagIds) ? c.tagIds : [])
   if (c.folderId) {
@@ -548,15 +554,7 @@ async function resolveTagIds(
       .all<{ id: string }>()
     for (const row of rows.results ?? []) ids.add(row.id)
   }
-  const allowed: string[] = []
-  for (const id of ids) {
-    if (accountId === undefined || await isResourceInScenarioAccount(db, 'tag', id, accountId)) {
-      allowed.push(id)
-      continue
-    }
-    logger.warn("services_scenario_actions_warn")
-  }
-  return allowed
+  return [...ids]
 }
 
 /**
@@ -573,17 +571,18 @@ async function applyFriendField(
   db: D1Database,
   friendId: string,
   c: FriendFieldActionConfig,
-  effectKey?: string,
+  effectKey: string | undefined,
+  onlyIf: WriteCondition | null,
 ): Promise<void> {
   if (!c.fieldId) throw new Error('friend_field action requires fieldId')
   const target = await getFriendFieldById(db, c.fieldId)
   if (!target) throw new Error(`friend_field action: field not found: ${c.fieldId}`)
 
   if (c.op === 'clear') {
-    await db
-      .prepare(`DELETE FROM friend_field_values WHERE friend_id = ? AND field_id = ?`)
-      .bind(friendId, c.fieldId)
-      .run()
+    await db.batch([
+      ...(onlyIf ? [abortFieldWriteUnless(db, c.fieldId, onlyIf)] : []),
+      db.prepare(`DELETE FROM friend_field_values WHERE friend_id = ? AND field_id = ?`).bind(friendId, c.fieldId),
+    ])
     return
   }
 
@@ -603,9 +602,9 @@ async function applyFriendField(
   const checked = validateFriendFieldValue(target, raw)
   if (!checked.ok) throw new Error(`invalid friend field value: ${checked.error}`)
   const input = { friendId, fieldId: c.fieldId, value: checked.value, updatedBy: 'scenario', field: target }
-  if (effectKey && (c.op === 'add' || c.op === 'sub')) {
-    await commitNumericEffect(db, friendId, effectKey, friendFieldValueStatements(db, input))
-  } else await setFriendFieldValue(db, input)
+  const statements = [...(onlyIf ? [abortFieldWriteUnless(db, c.fieldId, onlyIf)] : []), ...friendFieldValueStatements(db, input)]
+  if (effectKey && (c.op === 'add' || c.op === 'sub')) await commitNumericEffect(db, friendId, effectKey, statements)
+  else await db.batch(statements)
 }
 
 /**
@@ -613,27 +612,30 @@ async function applyFriendField(
  *
  * start のとき rememberPrevious が立っていれば、いま読んでいるシナリオを
  * 控えてから移す。控えた先が「1つ前のシナリオを再開」で戻ってくる。
- * onlyIf は、移す先へ登録・再開する瞬間にも成り立っていなければならない条件。
+ * guard は、動かすシナリオごとに、書き込む瞬間にも成り立っていなければならない条件を返す。
+ * 持ち主の決まりが無い呼び出し（フォーム）だけが null を渡す。書き忘れないよう、省けない引数にする。
  */
 export async function runScenarioOp(
   db: D1Database,
   friendId: string,
   currentScenarioId: string,
   c: ScenarioActionConfig,
+  guard: ((scenarioId: string) => WriteCondition) | null,
   sourceEventId?: string,
-  onlyIf?: WriteCondition,
 ): Promise<void> {
   const now = jstNow()
 
   if (c.op === 'stop') {
     const targetId = c.scenarioId || currentScenarioId
-    await db
+    const onlyIf = allConditions(guard?.(targetId))
+    const { meta } = await db
       .prepare(
         `UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status = 'paused', updated_at = ?
-          WHERE friend_id = ? AND scenario_id = ? AND status IN ('active','delivering')`,
+          WHERE friend_id = ? AND scenario_id = ? AND status IN ('active','delivering') AND ${onlyIf.sql}`,
       )
-      .bind(now, friendId, targetId)
+      .bind(now, friendId, targetId, ...onlyIf.binds)
       .run()
+    if (!meta?.changes && !await conditionHolds(db, onlyIf)) throw new Error('シナリオを止められませんでした')
     return
   }
 
@@ -644,6 +646,7 @@ export async function runScenarioOp(
 
   // start
   if (!c.scenarioId) throw new Error('scenario action requires scenarioId to start')
+  const onlyIf = allConditions(guard?.(c.scenarioId), friendCanReadScenario(friendId, c.scenarioId))
 
   let previousScenarioId: string | null = null
   if (c.rememberPrevious) {
@@ -679,8 +682,8 @@ export async function runScenarioOp(
       if (!available) throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
       await db.batch([
         db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='active', previous_scenario_id=COALESCE(?,previous_scenario_id), updated_at=?
-          WHERE id=? AND status='paused' AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL)${onlyIf ? ` AND (${onlyIf.sql})` : ''}`)
-          .bind(previousScenarioId, now, paused.id, c.scenarioId, ...(onlyIf?.binds ?? [])),
+          WHERE id=? AND status='paused' AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL) AND ${onlyIf.sql}`)
+          .bind(previousScenarioId, now, paused.id, c.scenarioId, ...onlyIf.binds),
         // 読み取り後に先が変わっていたらbatch全体を戻し、元の停止へ進まない。
         db.prepare(`SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'SCENARIO_NOT_RESUMED' END)`),
         ...pausePrevious,
@@ -731,12 +734,13 @@ export async function resumePreviousScenario(
   const previousId = row?.previous_scenario_id ?? null
   if (!previousId) return false
 
+  const onlyIf = friendCanReadScenario(friendId, previousId)
   const updated = await db
     .prepare(
       `UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status = 'active', updated_at = ?
-        WHERE friend_id = ? AND scenario_id = ? AND status = 'paused'`,
+        WHERE friend_id = ? AND scenario_id = ? AND status = 'paused' AND ${onlyIf.sql}`,
     )
-    .bind(jstNow(), friendId, previousId)
+    .bind(jstNow(), friendId, previousId, ...onlyIf.binds)
     .run()
   return (updated.meta?.changes ?? 0) > 0
 }

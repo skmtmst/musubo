@@ -789,7 +789,7 @@ export async function runFormAction(
           .run();
         return;
       }
-      await runScenarioOp(db, friendId, '', { op: 'start', scenarioId: action.scenarioId }, input.idempotencyPrefix ? `${input.idempotencyPrefix}:${pushSuffix ?? actionIndex}` : undefined);
+      await runScenarioOp(db, friendId, '', { op: 'start', scenarioId: action.scenarioId }, null, input.idempotencyPrefix ? `${input.idempotencyPrefix}:${pushSuffix ?? actionIndex}` : undefined);
       return;
 
     case 'reminder': {
