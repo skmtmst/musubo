@@ -24,6 +24,7 @@ import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { lacksBank, transferCounts } from './transfer'
 import { SentenceLines, WholeSentence } from './unconfirmed-bulk'
 
 /** 今読んだ締めの台帳。show は、読んだこの台帳をそのまま画面に出す（期間から取り直さない）。 */
@@ -192,7 +193,8 @@ export function SettlementCloseDialog({
   }, [accountId, periodKey, scope])
 
   const excludedZero = preview?.excludedZeroAmount ?? null
-  const missing = preview?.affiliates.filter((item) => !item.bankProfileRegistered) ?? []
+  const missing = preview?.affiliates.filter(lacksBank) ?? []
+  const counts = preview ? transferCounts(preview.affiliates) : null
 
   /*
    * 締まったと分からない時は、台帳を読んで示す。取得中の読み取りは送る前の物かもしれないので使わない。
@@ -333,7 +335,7 @@ export function SettlementCloseDialog({
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>
-            <div><dt>対象</dt><dd>{duplicate ? `${formatNumber(duplicate.conversionCount)} 件` : `${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}</dd></div>
+            <div><dt>対象</dt><dd>{duplicate ? `${formatNumber(duplicate.conversionCount)} 件` : `${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}{!duplicate && counts ? <span className={styles.closeSub}>{counts}</span> : null}</dd></div>
             <div>
               <dt>合計</dt>
               <dd>
@@ -436,7 +438,7 @@ export function PayoutStepUpDialog({
     }
   }
 
-  const summary = batch ? `書き出す中身：${formatNumber(batch.lineCount)} 件・${formatYen(batch.totalAmount)}` : undefined
+  const summary = batch ? `書き出す振込：${formatNumber(batch.lineCount)} 人・${formatYen(batch.totalAmount)}` : undefined
 
   return (
     <Dialog

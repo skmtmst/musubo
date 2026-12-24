@@ -1,4 +1,5 @@
 import { carryLineStatement, conversionLineSql, type CarryLine } from './affiliate-settlement-carry.js';
+import { needsTransfer } from './affiliate-transfer.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { sqlIdSet } from './id-queries.js';
 import { dbTableExists } from './utils.js';
@@ -29,6 +30,8 @@ export interface AffiliateSettlementPreview {
   code: string;
   amount: number;
   conversionCount: number;
+  /** 振り込む物があるか。 */
+  transferRequired: boolean;
   periodFrom: string | null;
   periodTo: string;
   closeDate: null;
@@ -967,12 +970,14 @@ export async function previewAffiliateSettlement(
     byOffer.set(entry.offerName, current);
   }
   const dates = result.entries.map((entry) => entry.approvedAt).sort();
+  const amount = result.entries.reduce((sum, entry) => sum + entry.amount, 0);
   return {
     affiliateId: input.affiliateId,
     affiliateName: result.affiliateName,
     code: result.code,
-    amount: result.entries.reduce((sum, entry) => sum + entry.amount, 0),
+    amount,
     conversionCount: result.entries.length,
+    transferRequired: needsTransfer(amount),
     periodFrom: dates[0] ?? null,
     periodTo: now,
     closeDate: null,

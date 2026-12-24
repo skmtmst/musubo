@@ -145,6 +145,8 @@ export type AffiliateSettlementPreview = {
   affiliateName: string
   code: string
   amount: number
+  /** 振り込む物があるか。古いWorkerでは付かない。 */
+  transferRequired?: boolean
   conversionCount: number
   periodFrom: string | null
   periodTo: string
@@ -184,6 +186,8 @@ export type AffiliateAccountSettlementPreview = {
     conversionCount: number
     /** 管理画面へ口座番号を返さず、登録の有無だけを扱う。 */
     bankProfileRegistered: boolean
+    /** 振り込む物があるか。差し引きなどで0円になった人は false。古いWorkerでは付かない。 */
+    transferRequired?: boolean
   }>
   /**
    * 報酬0円で締め対象から外れた成果(N-219)。除外自体は仕様どおりだが、
@@ -260,6 +264,8 @@ export type AffiliateSettlementResume = {
     /** リンクのために知らせを送れない時だけ入る。 */
     statementLinkState?: AffiliateStatementLinkProblem
     bankProfileRegistered: boolean
+    /** 振り込む物があるか。差し引きなどで0円になった人は false。古いWorkerでは付かない。 */
+    transferRequired?: boolean
   }>
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null
 }
@@ -301,6 +307,10 @@ export type AffiliateSettlementRecord = {
   periodTo: string
   closedAt: string | null
   amount: number
+  /** 振り込む物があるか。古いWorkerでは付かない。 */
+  transferRequired?: boolean
+  deduction?: number
+  returned?: number
   conversionCount: number
   statement: { id: string; createdAt: string; expiresAt: string | null } | null
   /** 渡した確定の操作の鍵で作られた記録か。 */

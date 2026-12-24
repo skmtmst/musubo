@@ -28,6 +28,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { linkProblemText } from './statement-memory'
 import { asSentence, isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
+import { hasTransfer } from './transfer'
 import { usePaymentLockedReason } from './settled-payments'
 import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
@@ -688,7 +689,7 @@ export function AffiliatePaymentConfirmDialog({
               未登録のときは「直す」ではなく、本人へ依頼する実際の導線だけを出す。
               連絡手段が無い・読めなかったときは、押せる形の飾りは置かない。
             */}
-            {!settlement?.bankProfileRegistered ? (
+            {hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
               contact?.friendId ? (
                 <Button href={`/chats?friend=${encodeURIComponent(contact.friendId)}`}>
                   本人にLINEで依頼する

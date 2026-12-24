@@ -244,6 +244,16 @@ describe('affiliate payout and statement API', () => {
     expect(await response.json()).toMatchObject({ missingAffiliateIds: ['affiliate-1'] });
   });
 
+  it('全員が0円なら、振込データを作らない理由を409で返す', async () => {
+    dbMocks.createAffiliatePayoutBatch.mockResolvedValueOnce({ kind: 'nothing_to_transfer' });
+    const response = await request('/api/affiliate-payout-batches', {
+      method: 'POST', headers: { 'Idempotency-Key': 'payout-batch-request-1' },
+      body: { lineAccountId: 'account-1', settlementId: 'settlement-1', expectedVersion: 1, bankFormat: 'zengin_csv' },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOTHING_TO_TRANSFER', error: expect.stringContaining('振り込む相手がいません') });
+  });
+
   it('CSV出力にMFAを要求し、成功時だけ暗号口座を復号してR2へ保存する', async () => {
     dbMocks.consumeStepUpGrant.mockResolvedValueOnce(false);
     const missingMfa = await request('/api/affiliate-payout-batches/batch-1/export', {
@@ -322,6 +332,13 @@ describe('prelaunch CSV safety and retry checks', () => {
   it.each([null, { batch: { version: 2, state: 'created' }, lines: [] }])('does not consume reauthentication for missing or stale batches', async data => {
     dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce(data);
     expect((await request(path, { method: 'POST', body, headers })).status).toBe(data ? 409 : 404);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+  it('振り込む行が無いバッチは、本人確認を使わずに断り、空のCSVを作らない', async () => {
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ batch: { id: 'batch-1', version: 1, state: 'created' }, lines: [] });
+    const response = await request(path, { method: 'POST', body, headers });
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, 'NOTHING_TO_TRANSFER']);
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
     expect(bucket.put).not.toHaveBeenCalled();
   });

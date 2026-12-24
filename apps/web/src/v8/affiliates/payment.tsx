@@ -6,6 +6,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, unnotifiedLine, type StatementResendOutcome } from './statement-resend-outcome'
+import { hasTransfer, lacksBank, transferCounts } from './transfer'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
 import { acceptLedger, createStatementClock, newStatementMemory, noticeFromLedger, noticeFromResponse, noticeToLedger, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
@@ -76,6 +77,7 @@ type StatementMemberSource = {
   code?: string
   amount?: number
   bankProfileRegistered?: boolean
+  transferRequired?: boolean
   statementIssued?: boolean
 }
 
@@ -117,7 +119,7 @@ function isUncertainStatementFailure(err: unknown): boolean {
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
   const needle = query.trim().toLocaleLowerCase('ja-JP')
   if (needle && !`${item.affiliateName} ${item.code ?? ''}`.toLocaleLowerCase('ja-JP').includes(needle)) return false
-  if (filter === 'bank_missing') return !item.bankProfileRegistered
+  if (filter === 'bank_missing') return lacksBank(item)
   if (filter === 'bank_ok') return Boolean(item.bankProfileRegistered)
   return true
 }
@@ -313,7 +315,8 @@ export default function PaymentTab() {
 
   const summaries = useMemo(() => new Map(items.map((item) => [item.affiliateId, item])), [items])
   const rows = useMemo(() => preview?.affiliates ?? [], [preview])
-  const missingBanks = rows.filter((item) => !item.bankProfileRegistered)
+  const missingBanks = rows.filter(lacksBank)
+  const counts = transferCounts(rows)
   const shown = useMemo(
     () => rows.filter((item) => matchesPaymentFilter(item, query, filter)),
     [filter, query, rows],
@@ -368,6 +371,8 @@ export default function PaymentTab() {
     [unnotifiedStatements],
   )
   const needsNoticeReload = unnotifiedStatements.some((item) => item.uncertain || item.preparing)
+  /* 締めた全員が0円なら、銀行へ渡す物が無い。 */
+  const nothingToTransfer = Boolean(closed) && settlementMembers.length > 0 && !settlementMembers.some(hasTransfer)
   const allStatementsIssued = Boolean(closed)
     && settlementMembers.length > 0
     && effectiveIssuedCount >= settlementMembers.length
@@ -983,7 +988,7 @@ export default function PaymentTab() {
         value={null}
         valueText={ready && preview ? formatYen(preview.totalAmount) : emptyValue('unknown')}
         unit=""
-        detail={ready && preview ? `${formatNumber(rows.length)} 人・${formatNumber(preview.conversionCount)} 件` : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready && preview ? counts ?? `${formatNumber(rows.length)} 人・${formatNumber(preview.conversionCount)} 件` : loadState === 'loading' ? loadingWord : errorWord}
       />
       <KpiCard
         presentation="band"
@@ -1142,13 +1147,13 @@ export default function PaymentTab() {
             <Notice tone="success">
               {resumed
                 ? allStatementsIssued
-                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${resumed.batch ? '振込用CSVの準備も作成済みです。' : '銀行用CSVの準備を続けられます。'}`
-                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
+                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。' : '銀行用CSVの準備を続けられます。'}`
+                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVの準備を続けられます。'}`
                 : allStatementsIssued
                   ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。全員分の支払明細を発行済みです。`
                   : effectiveIssuedCount > 0
                     ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。`
-                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細と銀行用CSVを準備できます。`}
+                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVを準備できます。'}`}
             </Notice>
           </div>
         ) : null}
@@ -1231,15 +1236,17 @@ export default function PaymentTab() {
                   ) : (
                     /* 絵 ：赤い「未登録」の下に、だれの手待ちかを添える。 */
                     <span className={styles.stack}>
-                      <span className={`${styles.cellNum} ${styles.cellDanger}`}>未登録</span>
-                      <span className={styles.rowPlan}>本人の登録待ち</span>
+                      <span className={lacksBank(item) ? `${styles.cellNum} ${styles.cellDanger}` : styles.cellNum}>未登録</span>
+                      <span className={styles.rowPlan}>{lacksBank(item) ? '本人の登録待ち' : '今回は登録不要'}</span>
                     </span>
                   )}
                 </Td>
                 <Td className={styles.colPayState}>
                   <span className={styles.stack}>
-                    <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
-                    {item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
+                    {hasTransfer(item)
+                      ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
+                      : <StatusPill tone="neutral">振込なし</StatusPill>}
+                    {hasTransfer(item) && item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
                   </span>
                 </Td>
                 <ActionCell className={styles.colPayOps}>
@@ -1304,8 +1311,8 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
-        title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || nothingToTransfer || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
+        title={!closed ? '期間を締めると書き出せます' : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
         <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>

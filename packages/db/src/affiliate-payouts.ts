@@ -1,5 +1,6 @@
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { conversionLineSql, isReturnLineSql, planSettlementCarries, returnedDeductionMonths, settlementCarries, SETTLEMENT_CARRIES_SQL, type SettlementCarry } from './affiliate-settlement-carry.js';
+import { needsTransfer, transferLines } from './affiliate-transfer.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
 export type AffiliateBankAccountType = 'ordinary' | 'checking';
@@ -165,6 +166,8 @@ export interface AffiliateSettlementPreviewRow {
   returned: number;
   conversionCount: number;
   bankProfileRegistered: boolean;
+  /** 振り込む物があるか。差し引きと返す分で0円になった人は false。 */
+  transferRequired: boolean;
 }
 
 /**
@@ -375,7 +378,8 @@ export async function previewAffiliateAccountSettlement(
     if (current) return current;
     const grossAmount = grossByAffiliate.get(person.affiliateId) ?? 0;
     const { deduction, returned } = plan.perAffiliate.get(person.affiliateId) ?? { deduction: 0, returned: 0 };
-    const created = { ...person, amount: grossAmount + returned - deduction, grossAmount, deduction, returned, conversionCount: 0 };
+    const amount = grossAmount + returned - deduction;
+    const created = { ...person, amount, grossAmount, deduction, returned, conversionCount: 0, transferRequired: needsTransfer(amount) };
     grouped.set(person.affiliateId, created);
     return created;
   };
@@ -586,6 +590,8 @@ export type CreateAffiliatePayoutBatchResult =
   | { kind: 'duplicate'; batch: AffiliatePayoutBatch }
   | { kind: 'not_found' }
   | { kind: 'changed' }
+  /** 全員が0円で、振り込む相手がいない。 */
+  | { kind: 'nothing_to_transfer' }
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
   | { kind: 'idempotency_conflict' };
 
@@ -607,10 +613,10 @@ export async function createAffiliatePayoutBatch(
       : { kind: 'idempotency_conflict' };
   }
   const settlement = await db.prepare(
-    `SELECT id, version, state, total_amount_minor FROM affiliate_settlements
+    `SELECT id, version, state FROM affiliate_settlements
       WHERE id = ? AND organization_id = ? AND line_account_id = ?`,
   ).bind(input.settlementId, input.tenantId, input.lineAccountId).first<{
-    id: string; version: number; state: string; total_amount_minor: number;
+    id: string; version: number; state: string;
   }>();
   if (!settlement) return { kind: 'not_found' };
   if (Number(settlement.version) !== input.expectedVersion || settlement.state !== 'closed') {
@@ -632,7 +638,9 @@ export async function createAffiliatePayoutBatch(
     account_number_encrypted: string | null; account_last4: string | null;
     account_holder_name: string | null;
   }>();
-  const missing = Array.from(new Set(lines.results
+  const transfers = transferLines(lines.results);
+  if (transfers.payeeCount === 0) return { kind: 'nothing_to_transfer' };
+  const missing = Array.from(new Set(transfers.lines
     .filter((line) => !line.account_number_encrypted)
     .map((line) => line.affiliate_id)));
   if (missing.length > 0) return { kind: 'bank_missing', missingAffiliateIds: missing };
@@ -646,10 +654,10 @@ export async function createAffiliatePayoutBatch(
      VALUES (?, ?, ?, ?, ?, 'JPY', ?, 'created', ?, ?, ?, 1, ?, ?)`,
   ).bind(
     id, input.tenantId, input.lineAccountId, input.settlementId,
-    Number(settlement.total_amount_minor), lines.results.length, input.bankFormat,
+    transfers.totalAmount, transfers.payeeCount, input.bankFormat,
     input.actorId, now, input.idempotencyKey, input.requestFingerprint,
   )];
-  for (const line of lines.results) {
+  for (const line of transfers.lines) {
     statements.push(db.prepare(
       `INSERT INTO affiliate_payout_batch_lines
          (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code,
@@ -697,7 +705,7 @@ export async function getAffiliatePayoutBatchExport(
   }>();
   return {
     batch,
-    lines: result.results.map((row) => ({
+    lines: transferLines(result.results).lines.map((row) => ({
       affiliateId: row.affiliate_id, amount: Number(row.amount_minor), bankCode: row.bank_code,
       bankName: row.bank_name, branchCode: row.branch_code, branchName: row.branch_name,
       accountType: row.account_type, encryptedAccountNumber: row.account_number_encrypted,
@@ -1205,6 +1213,8 @@ export interface AffiliateSettlementResume {
     /** 知らせがまだで、リンクを開けない（または期限が近い）ために送れない時だけ付ける。 */
     statementLinkState?: Exclude<AffiliateStatementLinkState, 'open'>;
     bankProfileRegistered: boolean;
+    /** 振り込む物があるか。 */
+    transferRequired: boolean;
   }>;
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
 }
@@ -1360,6 +1370,7 @@ export async function getClosedAccountSettlement(
             }
           : {}),
         bankProfileRegistered: line.bank_profile_registered === 1,
+        transferRequired: needsTransfer(Number(line.amount)),
       };
     }),
     batch: batch

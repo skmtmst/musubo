@@ -9,7 +9,7 @@ import {
   prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile,
 } from '../src/affiliate-payouts.js';
 import { listAffiliateSettlementRecords } from '../src/affiliate-settlement-records.js';
-import { ensureConversionRewardSnapshot } from '../src/affiliate-settlements.js';
+import { ensureConversionRewardSnapshot, previewAffiliateSettlement } from '../src/affiliate-settlements.js';
 import { asD1 } from './d1-test-helper.js';
 
 /* 取り消しを何回かの締めに分けて引き、認め直された分を返す。金額を本物の表で確かめる。 */
@@ -222,7 +222,7 @@ describe('返す分だけの締めと、明細・振込データ・記録', () =
 
   it('成果が1件も無くても締められ、どの画面の額と件数も同じになる', async () => {
     const seen = await previewAffiliateAccountSettlement(db, OCT);
-    expect(seen.affiliates).toEqual([{ affiliateId: 'affiliate-1', affiliateName: '田中', code: 'tanaka', bankProfileRegistered: false, amount: 300, grossAmount: 0, deduction: 0, returned: 300, conversionCount: 0 }]);
+    expect(seen.affiliates).toEqual([{ affiliateId: 'affiliate-1', affiliateName: '田中', code: 'tanaka', bankProfileRegistered: false, amount: 300, grossAmount: 0, deduction: 0, returned: 300, conversionCount: 0, transferRequired: true }]);
     const done = await closeReturn();
     expect(done).toMatchObject({ totalAmount: 300, conversionCount: 0 });
     expect(await closeWith(OCT)).toMatchObject({ kind: 'duplicate', totalAmount: 300, conversionCount: 0 });
@@ -262,6 +262,84 @@ describe('返す分だけの締めと、明細・振込データ・記録', () =
     expect(await settled()).toMatchObject({ settledReward: 1300 });
     await reject();
     expect(await settled()).toMatchObject({ settledReward: 1000 });
+  });
+});
+
+describe('差し引きなどで0円になった人', () => {
+  const bank = (who: string) => saveAffiliateBankProfile(db, {
+    ...SCOPE, affiliateId: `affiliate-${who}`, bankCode: '0001', bankName: '銀行', branchCode: '001', branchName: '本店', accountType: 'ordinary',
+    encryptedAccountNumber: 'x', accountLast4: '4567', accountHolderName: 'ﾀﾅｶ', accountFingerprint: 'f', expectedVersion: 0, idempotencyKey: `b${who}`, requestFingerprint: 'b',
+  });
+  const payout = async (period: Period) => {
+    const ledger = (await getClosedAccountSettlement(db, period))!;
+    return { ledger, made: await createAffiliatePayoutBatch(db, { ...SCOPE, settlementId: ledger.settlementId, expectedVersion: 1, bankFormat: 'zengin_csv', actorId: 's', idempotencyKey: `p${period.periodFrom}`, requestFingerprint: 'p' }) };
+  };
+  const batches = () => (sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_payout_batches').get() as { c: number }).c;
+  /** 田中さん：300円を返し、別の500円の取り消しから300円を引いて、0円（残り200円）。 */
+  const offset = async () => {
+    await add('sept', '2026-09-10', 500);
+    await reject();
+    expect(await close(SEPT)).toBe(200);
+    await reapprove();
+    await reject('sept');
+  };
+
+  it('振込先が無くても、ほかの人の振込データを作れる。振込の行と人数に入れない', async () => {
+    await offset();
+    await add('other', '2026-10-10', 1000, '2');
+    await add('other-2', '2026-10-11', 400, '2');
+    const seen = await previewAffiliateAccountSettlement(db, OCT);
+    expect(seen.affiliates.map((row) => [row.affiliateId, row.amount, row.transferRequired])).toEqual([['affiliate-2', 1400, true], ['affiliate-1', 0, false]]);
+    expect(await close(OCT)).toBe(1400);
+    expect((await payout(OCT)).made).toEqual({ kind: 'bank_missing', missingAffiliateIds: ['affiliate-2'] });
+    await bank('2');
+    const { ledger, made } = await payout(OCT);
+    expect(ledger.affiliates.map((row) => [row.affiliateId, row.amount, row.transferRequired]).sort()).toEqual([['affiliate-1', 0, false], ['affiliate-2', 1400, true]]);
+    if (made.kind !== 'created') throw new Error(made.kind);
+    expect(made.batch).toMatchObject({ lineCount: 1, totalAmount: 1400 });
+    expect((await getAffiliatePayoutBatchExport(db, { ...SCOPE, batchId: made.batch.id }))!.lines.map((line) => [line.affiliateId, line.amount])).toEqual([['affiliate-2', 1400]]);
+  });
+
+  it('全員が0円なら、口座があっても振込データを作らない', async () => {
+    await offset();
+    await bank('1');
+    expect(await close(OCT)).toBe(0);
+    expect((await payout(OCT)).made).toEqual({ kind: 'nothing_to_transfer' });
+    expect(batches()).toBe(0);
+  });
+
+  it('締めの行・明細・確定の記録に、相殺した中身を残す', async () => {
+    await offset();
+    expect(await close(OCT)).toBe(0);
+    const { ledger } = await payout(OCT);
+    expect([debitLines('old'), debitLines('sept')]).toEqual([[-300, 300], [-300]]);
+    expect(await prepareAffiliateStatement(db, { ...SCOPE, settlementId: ledger.settlementId, affiliateId: 'affiliate-1' }))
+      .toMatchObject({ totalAmount: 0, grossAmount: 0, deductionAmount: 300, returnedAmount: 300, returnedFrom: ['2026-09'] });
+    expect((await listAffiliateSettlementRecords(db, { ...SCOPE, affiliateId: 'affiliate-1' })).items[0])
+      .toMatchObject({ amount: 0, transferRequired: false, deduction: 300, returned: 300, statementIssuable: true });
+  });
+
+  it('続けて締めても、同じ分を二度引かず、二度返さない。払っていない分にも残らない', async () => {
+    await offset();
+    expect(await close(OCT)).toBe(0);
+    const unpaid = async (period: Period) => (await getAffiliatePaymentSummaries(db, SCOPE.lineAccountId, TENANT, period.periodTo)).find((row) => row.affiliateId === 'affiliate-1');
+    expect(await unpaid(OCT)).toMatchObject({ unsettledConversions: 0, unsettledReward: 0 });
+    expect((await previewAffiliateAccountSettlement(db, NOV)).affiliates).toEqual([]);
+    await add('nov', '2026-11-10', 200);
+    expect(await forecast(NOV)).toEqual([0, 200, 0, 0]);
+    expect(await close(NOV)).toBe(0);
+    expect(await unpaid(NOV)).toMatchObject({ unsettledConversions: 0, unsettledReward: 0 });
+    expect([debitLines('old'), debitLines('sept')]).toEqual([[-300, 300], [-300, -200]]);
+    await add('dec', '2026-12-10', 1000);
+    expect(await forecast(DEC)).toEqual([1000, 0, 0, 0]);
+    expect(await close(DEC)).toBe(1000);
+  });
+
+  it('1件ずつの確定も、同じ判定で振込の有無を返す', async () => {
+    const single = () => previewAffiliateSettlement(db, { ...SCOPE, affiliateId: 'affiliate-1', now: SEPT.periodTo });
+    expect(await single()).toMatchObject({ amount: 0, transferRequired: false });
+    await add('sept', '2026-09-10', 500);
+    expect(await single()).toMatchObject({ amount: 500, transferRequired: true });
   });
 });
 

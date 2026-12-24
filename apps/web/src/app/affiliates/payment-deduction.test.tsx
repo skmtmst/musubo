@@ -5,7 +5,7 @@
  * - R288: 行に「元の報酬−差し引き」を出し、繰り越しの帯で方針を示す。
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AffiliateShell } from '@/v8/affiliates/frame'
 import PaymentTab from '@/v8/affiliates/payment'
 
@@ -113,5 +113,42 @@ describe('R288 支払い画面の差し引き表示', () => {
     render(<AffiliatePaymentTab accountId="acc-1" />)
     expect(await screen.findByText('元の報酬 ¥1,000 − 取消 ¥300 ＋ 返す分 ¥300')).toBeTruthy()
     expect(screen.getByText('前に差し引いたあとで認め直された分 ¥300 を、今回の支払いで返します。')).toBeTruthy()
+  })
+})
+
+describe('差し引きなどで0円になった人', () => {
+  const zero = { ...PREVIEW.affiliates[0]!, affiliateId: 'aff-0', affiliateName: '鈴木', amount: 0, grossAmount: 0, returned: 300, conversionCount: 0, bankProfileRegistered: false, transferRequired: false }
+  const paid = { ...PREVIEW.affiliates[0]!, transferRequired: true }
+
+  test('口座の登録を求めず、振込ありとなしの人数を分ける', async () => {
+    fixture.previewImpl = () => Promise.resolve({ success: true, data: { ...PREVIEW, affiliates: [paid, zero] } })
+    fixture.currentImpl = () => Promise.resolve({ success: true, data: null })
+    render(<AffiliatePaymentTab accountId="acc-1" />)
+    const row = within(await screen.findByRole('row', { name: /鈴木/ }))
+    expect(row.getByText('振込なし')).toBeTruthy()
+    expect(row.queryByText('振込先待ち')).toBeNull()
+    expect(screen.getByText('振込あり 1 人・振込なし 1 人')).toBeTruthy()
+    expect(row.getByText('今回は登録不要')).toBeTruthy()
+    expect(screen.queryByText(/振込先が登録されていない人が/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /期間を締める/ }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('振込あり 1 人・振込なし 1 人')).toBeTruthy()
+    expect(dialog.queryByText(/振込先が未登録の人が/)).toBeNull()
+  })
+
+  test('振込がある人の口座が無い時は、その人だけを知らせる', async () => {
+    fixture.previewImpl = () => Promise.resolve({ success: true, data: { ...PREVIEW, affiliates: [{ ...paid, bankProfileRegistered: false }, zero] } })
+    fixture.currentImpl = () => Promise.resolve({ success: true, data: null })
+    render(<AffiliatePaymentTab accountId="acc-1" />)
+    expect(await screen.findByText(/振込先が登録されていない人が 1 人います（田中）/)).toBeTruthy()
+  })
+
+  test.each([[[zero], true], [[zero, paid], false]])('全員が0円の時だけ、銀行用CSVを押せない形にする', async (affiliates, locked) => {
+    fixture.previewImpl = () => Promise.resolve({ success: true, data: { ...PREVIEW, totalAmount: 0, conversionCount: 0, affiliates: [] } })
+    fixture.currentImpl = () => Promise.resolve({ success: true, data: { ...RESUMED, affiliates: affiliates.map((item) => ({ ...item, statementIssued: false })) } })
+    render(<AffiliatePaymentTab accountId="acc-1" />)
+    await screen.findByText(/締めた記録を読み出しました/)
+    expect((screen.getByRole('button', { name: /銀行用 CSV/ }) as HTMLButtonElement).disabled).toBe(locked)
+    expect(screen.queryByText(/振り込む相手はいません。明細は出せます。/) !== null).toBe(locked)
   })
 })
