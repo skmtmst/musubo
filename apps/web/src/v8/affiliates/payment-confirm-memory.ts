@@ -5,6 +5,8 @@
  */
 export type HeldPaymentConfirm = {
   key: string
+  /** 送るたびに変える番号。遅れて届いた返事が、後から送った操作の控えに触れないよう見分ける。 */
+  operation: string
   statementKey: string
   name: string
   /** 最後に送った対象の版。 */
@@ -24,7 +26,7 @@ const idOf = (accountId: string, affiliateId: string) => `${accountId}:${affilia
 function isHeld(value: unknown): value is HeldPaymentConfirm {
   if (!value || typeof value !== 'object') return false
   const held = value as Partial<HeldPaymentConfirm>
-  return typeof held.key === 'string' && typeof held.statementKey === 'string' && typeof held.name === 'string'
+  return typeof held.key === 'string' && typeof held.operation === 'string' && typeof held.statementKey === 'string' && typeof held.name === 'string'
     && typeof held.version === 'string' && typeof held.unsure === 'boolean' && Boolean(held.choices) && typeof held.choices === 'object'
 }
 
@@ -58,16 +60,21 @@ export function listOpenPaymentConfirms(accountId: string): { id: string; name: 
   })
 }
 
-export function holdPaymentConfirm(accountId: string, affiliateId: string, held: HeldPaymentConfirm) {
+/**
+ * 控えを書く・消す、ただ1つの口。今の控えが expected と同じ鍵・同じ操作の時だけ next に替える（null は控えなし）。
+ * 違えば何もせず false を返す。遅れて届いた返事が、後から送った別の確定の控えを消すのを防ぐ。
+ */
+export function replacePaymentConfirm(accountId: string, affiliateId: string, expected: HeldPaymentConfirm | null, next: HeldPaymentConfirm | null): boolean {
+  const current = readHeldPaymentConfirm(accountId, affiliateId)
+  if (current?.key !== expected?.key || current?.operation !== expected?.operation) return false
   const id = idOf(accountId, affiliateId)
-  memory.set(id, held)
-  try { sessionStorage.setItem(PREFIX + id, JSON.stringify(held)) } catch { /* 保存できない時も、この画面の間は memory で足りる */ }
-}
-
-export function releasePaymentConfirm(accountId: string, affiliateId: string) {
-  const id = idOf(accountId, affiliateId)
-  memory.delete(id)
-  try { sessionStorage.removeItem(PREFIX + id) } catch { /* 上と同じ */ }
+  if (next) memory.set(id, next)
+  else memory.delete(id)
+  try {
+    if (next) sessionStorage.setItem(PREFIX + id, JSON.stringify(next))
+    else sessionStorage.removeItem(PREFIX + id)
+  } catch { /* 保存できない時も、この画面の間は memory で足りる */ }
+  return true
 }
 
 /** 試験用。画面の再読み込みと同じく、memory だけを消す。 */
