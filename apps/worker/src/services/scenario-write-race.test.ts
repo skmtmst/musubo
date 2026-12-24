@@ -1,12 +1,15 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { Hono } from 'hono';
+import { Miniflare } from 'miniflare';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { publishScenarioVersion, resumeFriendScenarioById } from '@line-crm/db';
+import { friendOfOwnerCondition, publishScenarioVersion, resumeFriendScenarioById } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { runActionRows, runScenarioActions } from '../features/scenarios/scenario-actions/index.js';
 import { testSendSteps } from '../features/scenarios/scenario-test-send/index.js';
 import { handleQuestionAnswer } from '../features/scenarios/scenario-question-answer/index.js';
 import { executeConfiguredAction } from './action-execution-context.js';
+import events from '../routes/events.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { pushImmediateFirstStep } from './immediate-first-step.js';
 import { moveAfterCompletion } from './scenario-completion-move.js';
@@ -36,25 +39,25 @@ const publish = (id: string) => publishScenarioVersion(testDb.db, id, { staffId:
 const PAST = '2026-01-01T00:00:00+09:00';
 
 /** pattern の書き込みを流す直前に、ほかの人の変更を1回だけ割り込ませる D1。 */
-function racing(pattern: RegExp, change: () => void): { db: D1Database; reached: () => boolean } {
+function racing(pattern: RegExp, change: () => unknown): { db: D1Database; reached: () => boolean } {
   let reached = false;
   const originals = new WeakMap<object, { sql: string; statement: D1PreparedStatement }>();
-  const hit = (sql: string) => { if (!reached && pattern.test(sql)) { reached = true; change(); } };
+  const hit = async (sql: string) => { if (!reached && pattern.test(sql)) { reached = true; await change(); } };
   const wrap = (sql: string, statement: D1PreparedStatement): D1PreparedStatement => {
     const proxy = {
       bind: (...args: unknown[]) => wrap(sql, statement.bind(...args)),
-      run: () => { hit(sql); return statement.run(); },
-      all: () => { hit(sql); return statement.all(); },
-      first: (column?: string) => { hit(sql); return column === undefined ? statement.first() : statement.first(column); },
+      run: async () => { await hit(sql); return statement.run(); },
+      all: async () => { await hit(sql); return statement.all(); },
+      first: async (column?: string) => { await hit(sql); return column === undefined ? statement.first() : statement.first(column); },
     } as unknown as D1PreparedStatement;
     originals.set(proxy, { sql, statement });
     return proxy;
   };
   const db = {
     prepare: (sql: string) => wrap(sql, testDb.db.prepare(sql)),
-    batch: (items: D1PreparedStatement[]) => {
+    batch: async (items: D1PreparedStatement[]) => {
       const plain = items.map((item) => originals.get(item)!);
-      plain.forEach(({ sql }) => hit(sql));
+      for (const { sql } of plain) await hit(sql);
       return testDb.db.batch(plain.map(({ statement }) => statement));
     },
   } as unknown as D1Database;
@@ -74,7 +77,7 @@ beforeEach(async () => {
   testDb = createTestD1({ loginPolicy: 'off' });
   run(`INSERT OR IGNORE INTO tenants (id, name) VALUES (?, '本社')`, DEFAULT_TENANT_ID);
   run(`INSERT INTO tenants (id, name) VALUES ('tenant-other', '別の統括')`);
-  for (const [id, tenant] of [['acc-1', DEFAULT_TENANT_ID], ['acc-2', null], ['acc-other', 'tenant-other']]) {
+  for (const [id, tenant] of [['acc-1', DEFAULT_TENANT_ID], ['acc-2', null], ['acc-3', DEFAULT_TENANT_ID], ['acc-other', 'tenant-other']]) {
     run(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id, is_active)
          VALUES (?, ?, ?, 'token', 'secret', ?, 1)`, id, `ch-${id}`, id, tenant);
   }
@@ -142,7 +145,7 @@ interface Mouth {
   act: Act;
   done: () => boolean;
   /** 参照する物の変更と、版が見えなくなるシナリオ。 */
-  resource: string | null;
+  resource: string | (() => Promise<void>) | null;
   version?: 'store' | 'next';
   /** 統括の境界とは別の決まりで、書く先が無くなる時。 */
   stopsWhen?: '同じ統括の別の店' | '店が未定';
@@ -161,9 +164,22 @@ const reach = async () => { run(`UPDATE scenario_steps SET on_reach_tag_id = 'ta
 const BOOK = /INTO event_bookings/, CANCEL = /UPDATE event_bookings SET/, REMIND = /INTO friend_reminders/, UNREMIND = /UPDATE friend_reminders SET/;
 const startReminder = { op: 'start', reminderId: 'reminder', targetDate: '2099-01-01' };
 const giveEvent = () => {
-  run(`INSERT INTO events (id, name, line_account_id, target_type, is_published, lifecycle_status, requires_approval) VALUES ('event', '会', 'acc-1', 'single', 1, 'published', 0)`);
+  run(`INSERT INTO events (id, name, line_account_id, target_type, account_ids, is_published, lifecycle_status, requires_approval)
+       VALUES ('event', '会', 'acc-1', 'multi-account-dedup', '["acc-1","acc-2"]', 1, 'published', 0)`);
   run(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, is_active) VALUES ('slot', 'event', '2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z', 1)`);
 };
+/** 管理画面のイベント編集。対象店の変更も、この口が書く。 */
+const editEvent = async (body: Record<string, unknown>, from = 'acc-1') => {
+  const app = new Hono<{ Variables: { staff: unknown } }>();
+  app.use('*', async (c, next) => { c.set('staff', { id: 'staff', role: 'owner', tenantId: DEFAULT_TENANT_ID }); await next(); });
+  app.route('/', events as never);
+  const { version } = testDb.raw.prepare(`SELECT version FROM events WHERE id = 'event'`).get() as { version: number };
+  const response = await app.request(`/api/events/admin/events/event?account_id=${from}`,
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, expected_version: version }) }, { DB: testDb.db });
+  expect([response.status, await response.text()]).toEqual([200, expect.any(String)]);
+};
+const stores = (...ids: string[]) => ({ target_type: 'multi-account-dedup', account_ids: ids });
+const leaveStore = () => editEvent(stores('acc-2', 'acc-3'));
 const giveBooking = () => run(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size)
   VALUES ('booking', 'acc-1', 'event', 'slot', 'f', 'confirmed', '2026-01-01', 'k', 1)`);
 const giveReminder = () => run(`INSERT INTO reminders (id, name, line_account_id, lifecycle_status, is_active) VALUES ('reminder', '来店前日', 'acc-1', 'published', 1)`);
@@ -222,19 +238,19 @@ const MOUTHS: Mouth[] = [
   { name: '登録した時の1通目', write: null, prepare: () => enroll('e', 'store', 'active'), act: immediate('once'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '押すたびの1通目（はじめて）', write: null, act: immediate('every-click'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '押すたびの1通目（読んだ後の再訪）', write: null, prepare: () => { enroll('e', 'store', 'active'); run('UPDATE friend_scenarios SET current_step_order = 0'); }, act: immediate('every-click'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
-  { name: 'イベントの申し込み', write: BOOK, prepare: giveEvent, act: action('event_booking', { op: 'register', eventId: 'event' }), done: () => bookingStatus() === 'confirmed', resource: null, cells: SENDS },
-  { name: 'イベントの申し込みの取り消し', write: CANCEL, prepare: () => { giveEvent(); giveBooking(); }, act: action('event_booking', { op: 'cancel', eventId: 'event' }), done: () => bookingStatus() === 'cancelled', resource: null, cells: SENDS },
+  { name: 'イベントの申し込み', write: BOOK, prepare: giveEvent, act: action('event_booking', { op: 'register', eventId: 'event' }), done: () => bookingStatus() === 'confirmed', resource: leaveStore, cells: USES_RESOURCE },
+  { name: 'イベントの申し込みの取り消し', write: CANCEL, prepare: () => { giveEvent(); giveBooking(); }, act: action('event_booking', { op: 'cancel', eventId: 'event' }), done: () => bookingStatus() === 'cancelled', resource: leaveStore, cells: USES_RESOURCE },
   { name: 'リマインダの開始', write: REMIND, prepare: giveReminder, act: action('reminder', startReminder), done: () => reminderStatus() === 'active', resource: null, cells: SENDS },
   { name: 'リマインダの停止', write: UNREMIND, prepare: () => { giveReminder(); giveReminding(); }, act: action('reminder', { op: 'stop', reminderId: 'reminder' }), done: () => reminderStatus() === 'cancelled', resource: null, cells: SENDS },
 ];
 
 describe.each(MOUTHS)('$name', (mouth) => {
-  const attempt = async (change: string | null) => {
+  const attempt = async (change: Mouth['resource']) => {
     await mouth.prepare?.();
-    const interrupt = () => { if (change) run(change); };
+    const interrupt = () => (typeof change === 'function' ? change() : change ? run(change) : undefined);
     let reached = false;
     if (mouth.write === null) {
-      hook.beforeSend = () => { hook.beforeSend = null; reached = true; interrupt(); };
+      hook.beforeSend = () => { hook.beforeSend = null; reached = true; void interrupt(); };
       await mouth.act(testDb.db);
     } else {
       const race = racing(mouth.write, interrupt);
@@ -358,6 +374,94 @@ describe('「1回だけ」の予約とリマインダ', () => {
   });
 });
 
+describe('シナリオから動かす予約：書く直前にイベントが編集される', () => {
+  const register = { op: 'register', eventId: 'event' }, cancel = { op: 'cancel', eventId: 'event' };
+  const WRITES = [['申し込み', register, BOOK, giveEvent, 'confirmed', undefined],
+    ['取り消し', cancel, CANCEL, () => { giveEvent(); giveBooking(); }, 'cancelled', 'confirmed']] as const;
+  /** 予約と、予約に続けて書く物。 */
+  const left = () => Object.fromEntries(['event_bookings', 'event_booking_reminders', 'friend_reminders', 'event_booking_transition_runs', 'event_waitlist']
+    .map((table) => [table, testDb.raw.prepare(`SELECT * FROM ${table}`).all()]));
+
+  describe.each(WRITES)('%s', (_name, config, write, prepare, done, untouched) => {
+    it.each([
+      ['対象店の一覧から外れる', leaveStore, false],
+      ['別の店だけのイベントになる', () => editEvent({ target_type: 'single', account_ids: null }, 'acc-2'), false],
+      ['対象店の一覧に残る', () => editEvent(stores('acc-3', 'acc-1')), true],
+      ['全部の店が対象になる', () => editEvent(stores('acc-1', 'acc-2', 'acc-3')), true],
+      ['この店だけのイベントになる', () => editEvent({ target_type: 'single', account_ids: null }), true],
+      ['説明だけが変わる', () => editEvent({ description: '持ち物' }), true],
+      ['下書きに戻る', () => editEvent({ is_published: 0 }), config === cancel],
+    ] as const)('%s', async (_label, edit, written) => {
+      prepare();
+      const before = left();
+      const race = racing(write, edit);
+      run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json, repeat_on_refire) VALUES ('a', 'store', 'scenario_completed', 0, 'event_booking', ?, 0)`, JSON.stringify(config));
+      const result = await runScenarioActions(race.db, { scenarioId: 'store', hook: 'scenario_completed', friendId: 'f', accountId: 'acc-1' });
+      expect(race.reached()).toBe(true);
+      expect(result).toMatchObject(written ? { executed: 1, failed: 0 } : { executed: 0, failed: 1 });
+      expect(bookingStatus()).toBe(written ? done : untouched);
+      // 断った時は何も残さず、「1回だけ」の控えも使わない。
+      if (!written) expect([left(), has('SELECT 1 FROM scenario_action_fires')]).toEqual([before, false]);
+    });
+
+    it('対象の店でなくなった時の理由は、書く前に確かめた時と同じ', async () => {
+      prepare();
+      const attempt = (db: D1Database) => executeConfiguredAction(db, { friendId: 'f', accountId: 'acc-1', source: 'test', sourceEventId: 'e', actionId: 'a',
+        type: 'event_booking', params: config, writeGuard: friendOfOwnerCondition('f', { scenarioId: 'store' }) }).catch((error: unknown) => error);
+      const late = await attempt(racing(write, leaveStore).db) as { code: string; message: string };
+      const early = await attempt(testDb.db) as { code: string; message: string };
+      expect([late.code, late.message]).toEqual(['event_unavailable', early.message]);
+      expect(early.code).toBe('event_unavailable');
+    });
+  });
+
+  it('2件の取り消しの途中で対象の店でなくなったら、済んだ1件は後処理まで終え、残りは変えない', async () => {
+    giveEvent();
+    giveBooking();
+    run(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, is_active) VALUES ('slot-2', 'event', '2099-01-02T00:00:00.000Z', '2099-01-02T01:00:00.000Z', 1)`);
+    run(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size) VALUES ('booking-2', 'acc-1', 'event', 'slot-2', 'f', 'confirmed', '2026-01-02', 'k', 1)`);
+    for (const id of ['booking', 'booking-2']) run(`INSERT INTO event_booking_reminders (id, booking_id, kind, scheduled_at, status) VALUES (?, ?, 'day_before', '2098-12-31', 'pending')`, `r-${id}`, id);
+    let updates = 0;
+    const race = racing({ test: (sql: string) => CANCEL.test(sql) && ++updates === 2 } as RegExp, leaveStore);
+    await action('event_booking', cancel)(race.db);
+    expect(race.reached()).toBe(true);
+    expect(testDb.raw.prepare('SELECT b.status, r.status AS reminder FROM event_bookings b JOIN event_booking_reminders r ON r.booking_id = b.id ORDER BY b.status').all())
+      .toEqual([{ status: 'cancelled', reminder: 'cancelled' }, { status: 'confirmed', reminder: 'pending' }]);
+  });
+
+  it('D1 の上限の中で動く（申し込み・取り消し）', async () => {
+    giveEvent();
+    const mf = new Miniflare({ modules: true, script: 'export default { fetch() { return new Response("ok") } }', compatibilityDate: '2024-12-01', d1Databases: ['DB'] });
+    try {
+      const d1 = (await mf.getD1Database('DB')) as unknown as D1Database;
+      const objects = testDb.raw.prepare(`SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid`).all() as Array<{ type: string; name: string; sql: string }>;
+      const create = async (types: string[]) => {
+        const wanted = objects.filter(({ type }) => types.includes(type));
+        for (let from = 0; from < wanted.length; from += 200) await d1.batch(wanted.slice(from, from + 200).map(({ sql }) => d1.prepare(sql)));
+      };
+      await create(['table']);
+      await create(['index']);
+      const rows = objects.filter(({ type }) => type === 'table').flatMap(({ name }) => {
+        const columns = (testDb.raw.prepare(`PRAGMA table_xinfo(${name})`).all() as Array<{ name: string; hidden: number }>).filter(({ hidden }) => hidden === 0).map((column) => column.name);
+        return (testDb.raw.prepare(`SELECT * FROM ${name}`).all() as Array<Record<string, unknown>>).map((row) => d1.prepare(
+          `INSERT OR IGNORE INTO ${name} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`).bind(...columns.map((column) => row[column])));
+      });
+      await d1.batch([d1.prepare('PRAGMA defer_foreign_keys = ON'), ...rows]);
+      await create(['view']);
+      await create(['trigger']);
+      const fire = (id: string, config: unknown) => runActionRows(d1, [{ id, scenario_id: 'store', hook: 'scenario_completed', step_id: null, choice_index: null, sort_order: 0,
+        action_type: 'event_booking', config_json: JSON.stringify(config), condition_json: null, repeat_on_refire: 1 }], 'f', { accountId: 'acc-1', referenceOwner: { scenarioId: 'store', ownerAccountId: 'acc-1' } });
+      const status = async () => (await d1.prepare('SELECT status FROM event_bookings').first<{ status: string }>())?.status;
+      expect([await fire('book', register), await status()]).toEqual([expect.objectContaining({ executed: 1, failed: 0 }), 'confirmed']);
+      const aim = (ids: string) => d1.prepare(`UPDATE events SET account_ids = ? WHERE id = 'event'`).bind(ids).run();
+      await aim('["acc-2","acc-3"]');
+      expect([await fire('refused', cancel), await status()]).toEqual([expect.objectContaining({ executed: 0, failed: 1 }), 'confirmed']);
+      await aim('["acc-1","acc-2"]');
+      expect([await fire('cancel', cancel), await status()]).toEqual([expect.objectContaining({ executed: 1, failed: 0 }), 'cancelled']);
+    } finally { await mf.dispose(); }
+  }, 60_000);
+});
+
 describe('共通の実行器に渡す条件', () => {
   const MARK = `'渡した条件' = '渡した条件'`;
   const calls: Array<[string, string, Record<string, unknown>, () => unknown, RegExp]> = [
@@ -386,9 +490,11 @@ describe('共通の実行器に渡す条件', () => {
     const changed = guarded.filter(({ sql }) => sql.includes(MARK));
     expect(changed).toHaveLength(1);
     expect(changed[0].sql).toMatch(write);
+    // 条件を渡さない予約の文は、対象の店の照合も持たない。
+    if (type === 'event_booking') expect(plain.filter(({ sql }) => write.test(sql)).map(({ sql }) => /EXISTS \(SELECT 1 FROM events WHERE id/.test(sql))).toEqual([false]);
     // リマインダの登録は、条件が付く時だけ VALUES を SELECT … WHERE にする。
     const strip = ({ sql, binds }: { sql: string; binds: number }) => sql.includes(MARK)
-      ? { sql: write === REMIND ? plain.find((item) => REMIND.test(item.sql))!.sql : sql.replace(/ AND \('渡した条件' = '渡した条件' AND \?\d* = 1\)/, ''), binds: binds - 1 }
+      ? { sql: write === REMIND ? plain.find((item) => REMIND.test(item.sql))!.sql : sql.slice(0, sql.indexOf(MARK)).replace(/ AND \(+$/, ''), binds: binds - (type === 'event_booking' ? 4 : 1) }
       : { sql, binds };
     expect(guarded.map(strip)).toEqual(plain);
   });
