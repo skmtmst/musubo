@@ -45,8 +45,8 @@ const effects = () => ({
 const event = () => one<{ status: string; at: string; mark: string | null }>(`SELECT approval_status AS status, approved_at AS at, approval_notified_generation AS mark FROM conversion_events WHERE id = 'ev'`);
 const sendRecord = () => one<{ status: string; failure_code: string | null } | undefined>(`SELECT status, failure_code FROM outbound_send_requests`);
 
-/** pattern に合う文が書き込まれる直前に、step を1回だけ挟む。 */
-const beforeWrite = (pattern: RegExp, step: () => Promise<unknown>) => {
+/** pattern に合う文が書き込まれるか、一覧を読む直前に、step を1回だけ挟む。 */
+const before = (pattern: RegExp, step: () => Promise<unknown>) => {
   let done = false;
   const once = async () => { if (!done) { done = true; await step(); } };
   const prepare = sqlite.db.prepare.bind(sqlite.db);
@@ -57,7 +57,8 @@ const beforeWrite = (pattern: RegExp, step: () => Promise<unknown>) => {
     return { ...statement, bind: (...args: unknown[]) => {
       const bound = statement.bind(...args);
       const run = bound.run.bind(bound);
-      return { ...bound, run: Object.assign(async () => { await once(); return run(); }, bound.run) };
+      const all = bound.all.bind(bound);
+      return { ...bound, all: Object.assign(async () => { await once(); return all(); }, bound.all), run: Object.assign(async () => { await once(); return run(); }, bound.run) };
     } };
   }) as D1Database['prepare']);
   vi.spyOn(sqlite.db, 'batch').mockImplementation((async (statements: D1PreparedStatement[]) => {
@@ -107,7 +108,7 @@ describe('承認の後処理の途中で、ほかの人が却下を済ませた�
     ['出来事の記録', /INTO engagement_events/, 0, 0], ['ルールの待ち行列', /INTO mileage_event_queue/, 0, 0],
     ['マイルの付与', /INTO mileage_ledger/, 0, 1], ['知らせの送信権', /SET approval_notified_generation = \?/, 1, 1],
   ] as const).map(([name, pattern, grants, queued]) => ({ mouth, name, pattern, grants, queued }))))('$mouth：$name の直前なら、マイルを残さず、知らせず、済んだと言わない', async ({ mouth, pattern, grants, queued }) => {
-    const interrupted = beforeWrite(pattern, () => single('rejected', 'approved'));
+    const interrupted = before(pattern, () => single('rejected', 'approved'));
     expect(await APPROVE[mouth]()).toBe(409);
     expect(interrupted()).toBe(true);
     expect(effects()).toEqual({ miles: 0, usable: 0, grants, queued, notices: 0 });
@@ -118,16 +119,28 @@ describe('承認の後処理の途中で、ほかの人が却下を済ませた�
   it('却下からもう一度承認する時も、断る。保存できたか分からないとは言わない', async () => {
     await single('approved', 'pending');
     await single('rejected', 'approved');
-    beforeWrite(/INTO mileage_ledger/, () => single('rejected', 'approved'));
+    before(/INTO mileage_ledger/, () => single('rejected', 'approved'));
     const { status, body } = await single('approved', 'rejected');
     expect([status, body.code, body.data?.currentStatus]).toEqual([409, 'approval_conflict', 'rejected']);
     expect(effects()).toMatchObject({ miles: 0, usable: 0, notices: 1 });
   });
 
   it('同じ承認へ戻っていても、前の版の処理は続けず、マイルと知らせは新しい版の1回分だけ', async () => {
-    beforeWrite(/INTO mileage_ledger/, async () => { await single('rejected', 'approved'); await single('approved', 'rejected'); });
+    before(/INTO mileage_ledger/, async () => { await single('rejected', 'approved'); await single('approved', 'rejected'); });
     expect((await single('approved', 'pending')).status).toBe(409);
     expect(effects()).toMatchObject({ miles: 50, usable: 50, grants: 1, notices: 1 });
+  });
+
+  it('判断した時刻が同じままでも、却下になっていれば付けず、知らせない', async () => {
+    before(/INTO mileage_ledger/, async () => sqlite.raw.exec("UPDATE conversion_events SET approval_status = 'rejected'"));
+    expect((await single('approved', 'pending')).status).toBe(409);
+    expect(effects()).toMatchObject({ miles: 0, grants: 0, notices: 0 });
+  });
+
+  it('却下の後には、承認した出来事も残さない', async () => {
+    before(/INTO engagement_events/, () => single('rejected', 'approved'));
+    await single('approved', 'pending');
+    expect(sqlite.raw.prepare('SELECT event_type AS type FROM engagement_events').all()).toEqual([{ type: 'affiliate_conversion_rejected' }]);
   });
 
   it('知らせを送った後に却下されたら、案件のタグを付けず、済んだと言わない', async () => {
@@ -139,9 +152,9 @@ describe('承認の後処理の途中で、ほかの人が却下を済ませた�
 });
 
 describe('却下の後処理の途中で、ほかの人がもう一度承認した時', () => {
-  it.each([['出来事の記録', /INTO engagement_events/], ['マイルの取り消し', /INTO mileage_ledger/]])('%s の直前なら、先の付与は消え、2回目の承認の分だけが残る', async (_name, pattern) => {
+  it.each([['出来事の記録', /INTO engagement_events/], ['取り消す付与を選ぶ', /original\.idempotency_key IS NOT/], ['マイルの取り消し', /INTO mileage_ledger/]])('%s の直前なら、先の付与は消え、2回目の承認の分だけが残る', async (_name, pattern) => {
     await single('approved', 'pending');
-    beforeWrite(pattern, () => single('approved', 'rejected'));
+    before(pattern, () => single('approved', 'rejected'));
     expect((await single('rejected', 'approved')).status).toBe(409);
     expect(effects()).toMatchObject({ miles: 50, usable: 50, grants: 2, notices: 2 });
     expect(event().status).toBe('approved');
@@ -196,9 +209,9 @@ describe('LINE の知らせだけが済まない時', () => {
     expect(audits[0]![2]).toMatchObject({ result: 'failed', after: { outcome: 'notice_unknown' } });
   });
 
-  it('LINE は受け付けたのに結果を記録できない時も、分からない物として扱い、送り直さない', async () => {
+  it.each(["RAISE(ABORT, 'x')", 'RAISE(IGNORE)'])('LINE は受け付けたのに結果を記録できない時（%s）も、分からない物として扱い、送り直さない', async (stop) => {
     seedUnsynced();
-    sqlite.raw.exec("CREATE TRIGGER stop_done BEFORE UPDATE ON outbound_send_requests WHEN NEW.status = 'succeeded' BEGIN SELECT RAISE(ABORT, 'x'); END");
+    sqlite.raw.exec(`CREATE TRIGGER stop_done BEFORE UPDATE ON outbound_send_requests WHEN NEW.status = 'succeeded' BEGIN SELECT ${stop}; END`);
     expect((await retry()).body.code).toBe('REWARD_NOTICE_UNKNOWN');
     expect((await retry()).status).toBe(409);
     expect(push).toHaveBeenCalledTimes(1);
@@ -233,7 +246,7 @@ describe('LINE の知らせだけが済まない時', () => {
     let finish!: () => void;
     let other!: Promise<unknown>;
     push.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-    beforeWrite(/SET approval_notified_generation = \?/, async () => {
+    before(/SET approval_notified_generation = \?/, async () => {
       other = single('approved', 'approved');
       await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
     });
