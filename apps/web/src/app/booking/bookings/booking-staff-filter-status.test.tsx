@@ -108,7 +108,7 @@ describe('予約管理の担当の絞り込みの読み込みの状態', () => {
     await waitFor(() => expect(staffValue()).toMatch(/は今は選べません/))
   })
 
-  it.each(['month', 'day'])('%s の表示でも、読めなかった時は失敗と出し「今は選べません」と言わない', async (view) => {
+  it.each(['month'])('%s の表示でも、読めなかった時は失敗と出し「今は選べません」と言わない', async (view) => {
     fixture.search = `view=${view}&staff=staff-1`
     fixture.listStaff.mockRejectedValue(new TypeError('Failed to fetch'))
     render(<BookingsPage />)
@@ -116,14 +116,25 @@ describe('予約管理の担当の絞り込みの読み込みの状態', () => {
     expect(staffValue()).not.toMatch(/今は選べません|現在は選べません/)
   })
 
+  /* 日の盤の担当は一覧の絞り込みとは別で「すべて」から始まる。固定の選択肢を選んでいる欄は、読めない間もその名前で言う。 */
+  it('day の表示の盤の担当は、読めなかった時も「すべて」と出し「今は選べません」と言わない', async () => {
+    fixture.search = 'view=day&staff=staff-1'
+    fixture.listStaff.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<BookingsPage />)
+    await waitFor(() => expect(fixture.listStaff).toHaveBeenCalled())
+    await waitFor(() => expect(staffValue()).toContain('すべて'))
+    expect(staffValue()).not.toMatch(/今は選べません|現在は選べません/)
+  })
+
   it.each(['list', 'month', 'day'])('%s の表示で読めなかった時も、窓に失敗を出したまま「すべて」を選べ、読めていない担当は並べない', async (view) => {
     fixture.search = `view=${view}&staff=staff-1`
     fixture.listStaff.mockRejectedValue(new TypeError('Failed to fetch'))
     render(<BookingsPage />)
-    await waitFor(() => expect(staffValue()).toMatch(/を読み込めませんでした/))
+    await waitFor(() => expect(fixture.listStaff).toHaveBeenCalled())
+    await waitFor(() => expect(staffValue()).toMatch(view === 'day' ? /すべて/ : /を読み込めませんでした/))
     fireEvent.click(staffField())
     const picker = (await screen.findAllByRole('dialog')).at(-1)!
-    expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    expect(await within(picker).findByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
     expect(within(picker).getByRole('radio', { name: /すべて/ })).toBeTruthy()
     expect(within(picker).queryByRole('radio', { name: /山田/ })).toBeNull()
   })
