@@ -29,6 +29,11 @@ export function gmailFilterUrl(account?: string | null): string {
   return `https://mail.google.com/mail/${account ? `?authuser=${encodeURIComponent(account)}` : ''}#create-filter/from=${encodeURIComponent(IKYU_SENDER)}`
 }
 
+type MailService = 'gmail' | 'outlook' | 'yahoo' | 'other'
+const SERVICES: { value: MailService; label: string }[] = [
+  { value: 'gmail', label: 'Gmail' }, { value: 'outlook', label: 'Outlook' }, { value: 'yahoo', label: 'Yahoo!' }, { value: 'other', label: 'ほか' },
+]
+
 /** 取り込みアドレス。まだ無い時だけ発行できるよう、読み込み中・失敗と分ける。 */
 export type IntakeAddressState = { status: 'loading' | 'error' | 'none' } | { status: 'ready'; address: string }
 
@@ -62,7 +67,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
   onStart: (verificationId: string) => void
   onClose: () => void
 }) {
-  const [mail, setMail] = useState<'gmail' | 'other'>('gmail')
+  const [mail, setMail] = useState<MailService>('gmail')
   const [registered, setRegistered] = useState(false)
   useEffect(() => { if (!open) setRegistered(false) }, [open])
   useEffect(() => {
@@ -106,9 +111,23 @@ export default function MailForwardDialog({ open, intake, verification, connecte
     <p className={styles.text}>{status === 'checking' ? '開いた先で［確認］を押したら、3へ進んでください。' : 'Google から確認メールが届きました。お店の Gmail なら、開いた先で［確認］を押します。'}</p>
     {confirm(status !== 'checking')}
   </>
-  const otherForward = <>
-    {intake.status === 'ready' ? <><p className={styles.text}>お使いのメールの自動転送で、差出人と転送先を次のとおりにします。</p><p className={styles.label}>差出人</p><CopyRow value={IKYU_SENDER} label="一休の差出人" /><p className={styles.label}>転送先</p></> : null}
-    {addressRow}
+  const addressPair = intake.status === 'ready' ? <>
+    <p className={styles.label}>差出人</p><CopyRow value={IKYU_SENDER} label="一休の差出人" />
+    <p className={styles.label}>転送先</p>{addressRow}
+  </> : addressRow
+  const otherForward = mail === 'outlook' ? <>
+    <Presses items={['ブラウザの Outlook で、歯車 →［メール］→［ルール］→［新しいルールを追加］を押す', '条件は［差出人］を選び、下の差出人を入れる', 'アクションは［リダイレクト先］を選び、下の転送先を入れて［保存］を押す']} />
+    {addressPair}
+    <p className={styles.text}>［転送先］ではなく［リダイレクト先］を選びます。会社のメールでは、管理者が外への転送を止めていることがあります。</p>
+  </> : <>
+    <p className={styles.text}>お使いのメールの管理画面で、次の差出人のメールだけを転送します。差出人を変えずに送る転送を選んでください。</p>
+    {addressPair}
+  </>
+  const toGmail = <span><Button variant="primary" onClick={() => setMail('gmail')}>Gmail の手順へ進む</Button></span>
+  const addGmail = <>
+    <Presses items={['一休の管理画面で［店舗］→［店舗設定］→［内容を編集する］を押す', '「システム利用メールアドレスCC」の最後に ; と Gmail のアドレスを足して保存する']} />
+    <p className={styles.text}>今あるアドレスは消さずに残します。登録できない時は、一休に「メール公式ドメイン」へ gmail.com を足すよう頼んでください。</p>
+    <span><Button href={IKYU_ADMIN_URL} external>一休の管理画面を開く</Button></span>
   </>
 
   return (
@@ -122,7 +141,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
         </> : <>
           <p className={styles.text}>お店に届く一休の予約メールを、musubo へ自動で転送します。設定は最初の1回だけです。</p>
           {mail === 'gmail' ? <div className={styles.phoneOnly}><Notice tone="warn">Gmail の転送はスマホのアプリでは設定できません。パソコンでこの画面を開いてください。</Notice></div> : null}
-          <SegmentedControl aria-label="一休の予約メールが届くメール" value={mail} onChange={setMail} options={[{ value: 'gmail', label: 'Gmail' }, { value: 'other', label: 'ほかのメール' }]} />
+          <SegmentedControl aria-label="一休の予約メールが届くメール" value={mail} onChange={setMail} options={SERVICES} />
           {mail === 'gmail' ? (
             <Steps
               label="Gmail でつなぐ手順"
@@ -138,14 +157,23 @@ export default function MailForwardDialog({ open, intake, verification, connecte
                 ...(status === 'checking' ? { confirm: <StatusBadge tone="info">確認中</StatusBadge> } : current > 2 ? { confirm: done } : {}),
               }}
             />
-          ) : (
+          ) : mail === 'yahoo' ? <>
+            <Notice tone="warn">Yahoo!メールは、一休のメールだけを転送できません。全部のメールが転送され、Yahoo!メールに残らなくなります。Gmail でも受け取るようにしてつなぎます。</Notice>
+            <Steps
+              label="Yahoo!メールの店がつなぐ手順"
+              layout="guidance"
+              steps={[{ key: 'add', label: '一休の予約メールを Gmail にも届ける', state: 'todo' }, { key: 'gmail', label: 'Gmail でつなぐ', state: 'todo' }]}
+              contents={{ add: addGmail, gmail: toGmail }}
+            />
+          </> : <>
             <Steps
               label="ほかのメールでつなぐ手順"
               layout="guidance"
               steps={[{ key: 'forward', label: '一休のメールだけを転送する', state: 'todo' }, { key: 'check', label: '届くか確かめる', state: 'todo' }]}
               contents={{ forward: otherForward, check }}
             />
-          )}
+            <p className={styles.text}>つながらない時は、［Yahoo!］の手順で、Gmail でも受け取るようにしてください。</p>
+          </>}
         </>}
       </div>
     </RsDialog>

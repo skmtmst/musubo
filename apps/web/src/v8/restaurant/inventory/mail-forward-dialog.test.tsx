@@ -76,9 +76,20 @@ it('つながるまで読み直し、つながった後は止める', () => {
   expect(calls.onStart).not.toHaveBeenCalled()
 })
 
-it('ほかのメールは差出人と転送先を写せる', () => {
+it('Outlook とそのほかは、差出人と転送先を写せる', () => {
   view()
-  fireEvent.click(screen.getByRole('button', { name: 'ほかのメール' }))
-  expect(screen.getByRole('button', { name: '一休の差出人をコピー' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: '取り込みアドレスをコピー' })).toBeTruthy()
+  for (const name of ['Outlook', 'ほか']) {
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(screen.getByRole('button', { name: '一休の差出人をコピー' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '取り込みアドレスをコピー' })).toBeTruthy()
+    expect(steps()).toEqual(['一休のメールだけを転送する', '届くか確かめる'])
+  }
+})
+
+it('Yahoo!メールは転送させず、Gmail の手順へ案内する', () => {
+  view()
+  fireEvent.click(screen.getByRole('button', { name: 'Yahoo!' }))
+  expect(screen.queryByRole('button', { name: '取り込みアドレスをコピー' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Gmail の手順へ進む' }))
+  expect(steps()).toEqual(['Gmail に転送先を足す'])
 })
