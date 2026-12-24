@@ -168,8 +168,8 @@ NEXT_PUBLIC_* と VITE_* は配信JavaScriptに入る公開情報。認証token�
 | OPERATOR_PUSH_VAPID_SUBJECT | 通常設定/公開識別子 | 運営通知のWeb Push連絡先 | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/routes/operator-push.ts:31](../apps/worker/src/routes/operator-push.ts)<br>[apps/worker/src/services/operator-push.ts:73](../apps/worker/src/services/operator-push.ts) |
 | OPS_SUPPORT_AI_MODEL | 通常設定/公開識別子 | 口コミ返信で利用するWorkers AIモデルのフォールバック設定 | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/routes/restaurant-google.ts:1016](../apps/worker/src/routes/restaurant-google.ts) |
 | RAW_MAIL | サービス束縛 | 受信メール原文用R2束縛。任意 | Wranglerのlocal binding | 束縛（下表参照） | 束縛（下表参照） | [apps/worker/src/services/restaurant-email-intake.ts:440](../apps/worker/src/services/restaurant-email-intake.ts)<br>[apps/worker/src/services/restaurant-reservation-email.ts:206](../apps/worker/src/services/restaurant-reservation-email.ts) |
-| RAW_MAIL_RETENTION_DAYS | 通常設定/公開識別子 | 原文メール保存日数。未設定/不正は90。許容範囲の既存検査を維持 | .dev.vars/vars、またはコードの既定 | 設定ファイルで指定（値は非掲載） | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-email-intake.ts:403](../apps/worker/src/services/restaurant-email-intake.ts) |
-| RESTAURANT_INTAKE_DOMAIN | 通常設定/公開識別子 | 飲食店メールを受け取るドメイン | .dev.vars/vars、またはコードの既定 | 設定ファイルで指定（値は非掲載） | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-email-intake.ts:75](../apps/worker/src/services/restaurant-email-intake.ts) |
+| RAW_MAIL_RETENTION_DAYS | 通常設定/公開識別子 | 原文メール保存日数。未設定/不正は90。許容範囲の既存検査を維持 | .dev.vars/vars、またはコードの既定 | 設定ファイルで指定（値は非掲載） | 設定ファイルで指定（値は非掲載） | [apps/worker/src/services/restaurant-email-intake.ts:403](../apps/worker/src/services/restaurant-email-intake.ts) |
+| RESTAURANT_INTAKE_DOMAIN | 通常設定/公開識別子 | 飲食店メールを受け取るドメイン | .dev.vars/vars、またはコードの既定 | 設定ファイルで指定（値は非掲載） | 設定ファイルで指定（値は非掲載） | [apps/worker/src/services/restaurant-email-intake.ts:75](../apps/worker/src/services/restaurant-email-intake.ts) |
 | RESTAURANT_REQUEST_HOLD_END_HOUR | 通常設定/公開識別子 | 確認待ち仮押さえの終了時刻（日本時間）。未設定/不正は23時。0〜23の整数のみ | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-reservation-email.ts:82](../apps/worker/src/services/restaurant-reservation-email.ts) |
 | RESTAURANT_TEST_ENABLED | 通常設定/公開識別子 | 飲食店API。未設定=false。DEPLOY_ENVがproduction/staging/development/testかつtrim/小文字化後trueのみ。環境が不明なら常に拒否。使えるのは「使い方」で飲食店を選んだアカウント | .dev.vars/vars、またはコードの既定 | 明示 true | 明示 true | [apps/worker/src/lib/environment-features.ts:17](../apps/worker/src/lib/environment-features.ts) |
 | RT_DELIVERY_DEMAECAN_API_BASE_URL | 通常設定/公開識別子 | DEMAECANの受注APIの基底URL | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-delivery.ts:323](../apps/worker/src/services/restaurant-delivery.ts) |
@@ -241,7 +241,7 @@ NEXT_PUBLIC_* と VITE_* は配信JavaScriptに入る公開情報。認証token�
 | DB | local D1 | D1あり | D1あり |
 | IMAGES | local R2 | R2あり | R2あり |
 | ASSETS | Vite生成物 | dist/client | dist/client |
-| RAW_MAIL | 任意のlocal R2 | R2あり | 束縛なし |
+| RAW_MAIL | 任意のlocal R2 | R2あり | R2あり |
 | AI | 対応する開発環境のみ | Workers AIあり | Workers AIあり |
 | CF_IMAGES | 未設定なら変換省略 | Imagesあり | Imagesあり |
 | EMAIL | 任意 | 束縛なし | 束縛なし |

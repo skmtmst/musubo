@@ -3,27 +3,41 @@ import { dirname, join } from 'node:path';
 import { restaurantTestEnabled } from '../lib/environment-features.js';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { unstable_readConfig } from 'wrangler';
+
+type Bucket = { binding: string; bucket_name?: string };
 
 const workerRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('予約メール原文の環境分離', () => {
-  it('予約メール原文のR2は検証だけにバインドする', () => {
-    const production = readFileSync(join(workerRoot, 'wrangler.toml'), 'utf8');
-    const staging = readFileSync(join(workerRoot, 'wrangler.staging.toml'), 'utf8');
+  const configs = () => ({
+    production: unstable_readConfig({ config: join(workerRoot, 'wrangler.toml') }),
+    staging: unstable_readConfig({ config: join(workerRoot, 'wrangler.staging.toml') }),
+  });
+  const bucket = (config: ReturnType<typeof unstable_readConfig>, binding: string) =>
+    config.r2_buckets.filter((item: Bucket) => item.binding === binding).map((item: Bucket) => item.bucket_name);
 
-    expect(production).not.toContain('binding = "RAW_MAIL"');
-    expect(production).not.toContain('bucket_name = "musubo-raw-mail"');
-    expect(staging).toContain('binding = "RAW_MAIL"\nbucket_name = "musubo-raw-mail-stg"');
-    expect(production).toContain('binding = "IMAGES"\nbucket_name = "nen-line-images"');
-    expect(staging).toContain('binding = "IMAGES"\nbucket_name = "nen-line-stg-images"');
+  it('予約メール原文は、本番と検証で別々の専用R2に置き、画像のR2とも分ける', () => {
+    const { production, staging } = configs();
+
+    expect(bucket(production, 'RAW_MAIL')).toEqual(['musubo-raw-mail']);
+    expect(bucket(staging, 'RAW_MAIL')).toEqual(['musubo-raw-mail-stg']);
+    expect(bucket(production, 'IMAGES')).toEqual(['nen-line-images']);
+    expect(bucket(staging, 'IMAGES')).toEqual(['nen-line-stg-images']);
+
+    const productionBuckets = production.r2_buckets.map((item: Bucket) => item.bucket_name);
+    const stagingBuckets = staging.r2_buckets.map((item: Bucket) => item.bucket_name);
+    expect(new Set([...productionBuckets, ...stagingBuckets]).size)
+      .toBe(productionBuckets.length + stagingBuckets.length);
   });
 
-  it('予約メール取り込みドメインは検証だけに設定する', () => {
-    const production = readFileSync(join(workerRoot, 'wrangler.toml'), 'utf8');
-    const staging = readFileSync(join(workerRoot, 'wrangler.staging.toml'), 'utf8');
+  it('予約メールの取り込みドメインは、本番と検証で別々に設定し、原文は90日残す', () => {
+    const { production, staging } = configs();
 
-    expect(production).not.toMatch(/^RESTAURANT_INTAKE_DOMAIN\s*=/m);
-    expect(staging).toMatch(/^RESTAURANT_INTAKE_DOMAIN = "rs\.musubo\.jp"$/m);
+    expect(production.vars.RESTAURANT_INTAKE_DOMAIN).toBe('r.musubo.jp');
+    expect(staging.vars.RESTAURANT_INTAKE_DOMAIN).toBe('rs.musubo.jp');
+    expect(production.vars.RAW_MAIL_RETENTION_DAYS).toBe('90');
+    expect(staging.vars.RAW_MAIL_RETENTION_DAYS).toBe('90');
   });
 
   it('本番も検証も、APIと画面の飲食店の旗がそろって有効になる', () => {
@@ -42,7 +56,6 @@ describe('予約メール原文の環境分離', () => {
     expect(stagingWorkflow).toMatch(/^\s*NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'$/m);
   });
 
-  // 予約メール原文の取り込みは検証だけ。ここは環境を分けたままにする。
   it('Googleへの書き込みは環境ごとのスイッチで切り替える', () => {
     const production = readFileSync(join(workerRoot, 'wrangler.toml'), 'utf8');
     const staging = readFileSync(join(workerRoot, 'wrangler.staging.toml'), 'utf8');
