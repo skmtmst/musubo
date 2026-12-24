@@ -78,14 +78,14 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     expect(fx.cards).toHaveBeenCalledTimes(2);
   });
 
-  it('旧ルールのカードは、種類の今の決まりが返らない間は案内を出さず、案Aと返ったときだけ出す', async () => {
+  it('旧ルールのカードは、一覧の1件の latestRule が返らない間は案内を出さず、案Aと返ったときだけ出す', async () => {
     const legacyCard = { ...sampleMilestoneCard, rewardRule: 'balance' as const };
     fx.cards.mockResolvedValue({ success: true, data: [{ card: legacyCard, wallet: legacyWallet }] });
     const view = render(<VisitStamps />);
     expect(await screen.findByText('7 / 20')).toBeTruthy();
     expect(screen.queryByText(MILESTONE_LEGACY_TITLE)).toBeNull();
     view.unmount();
-    fx.cards.mockResolvedValue({ success: true, data: [{ card: { ...legacyCard, latestRule: 'milestone' }, wallet: legacyWallet }] });
+    fx.cards.mockResolvedValue({ success: true, data: [{ card: legacyCard, wallet: legacyWallet, latestRule: 'milestone' }] });
     render(<VisitStamps />);
     expect(await screen.findByText(MILESTONE_LEGACY_TITLE)).toBeTruthy();
   });

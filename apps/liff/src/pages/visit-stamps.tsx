@@ -30,7 +30,8 @@ import { MILESTONE_PENDING_LONG_MS, MILESTONE_USED_TITLE, initialPick, isMilesto
  */
 
 type View = 'card' | 'show' | 'used';
-type Entry = { card: VisitStampCard; wallet: VisitStampWallet };
+/** latestRule は契約の印つきの応答だけに付く（種類の今の公開中の決まり）。 */
+type Entry = { card: VisitStampCard; wallet: VisitStampWallet; latestRule?: VisitStampRewardRule };
 
 /** 使用後にページを開き直しても、受け取った次のカードを表示する。 */
 export function currentStampCard(entries: Entry[], wanted: string | null): Entry | null {
@@ -71,9 +72,8 @@ export function cardState(card: VisitStampCard, balance: number) {
 }
 
 /** 種類の今の決まり。サーバーが返したときだけ使い、無ければ旧ルールの案内を出さない。 */
-function latestRuleOf(card: VisitStampCard): VisitStampRewardRule | undefined {
-  const rule = (card as VisitStampCard & { latestRule?: unknown }).latestRule;
-  return rule === 'balance' || rule === 'milestone' ? rule : undefined;
+function latestRuleOf(value: unknown): VisitStampRewardRule | undefined {
+  return value === 'balance' || value === 'milestone' ? value : undefined;
 }
 
 /** 別の操作がまだ進んでいる（サーバーの code='operation_pending'）。 */
@@ -256,7 +256,7 @@ export default function VisitStamps() {
           const fresh = await visitStampsApi.card(accountId, result.data.nextCardId ?? card.id).catch(() => null);
           /* 案Aは使ってもスタンプが減らない。残りは画面で引かず、サーバーから受け取った値だけを出す。 */
           const balance = fresh?.data.wallet.balance ?? (milestone ? wallet.progress ?? wallet.balance : Math.max(0, wallet.balance - redemption.stamps));
-          if (fresh) setEntry({ card: fresh.data.card, wallet: fresh.data.wallet });
+          if (fresh) setEntry({ card: fresh.data.card, wallet: fresh.data.wallet, latestRule: latestRuleOf(fresh.data.latestRule) });
           if (milestone) void load();
           setUsed({ at: new Date(), balance, staffName: result.data.staffName });
           setView('used');
@@ -297,7 +297,7 @@ export default function VisitStamps() {
         {milestone ? (
           <MilestoneCard card={card} wallet={wallet} pick={pick} onPick={setPick} previous={<MilestonePreviousCards cards={previous ?? []} pick={pick} onPick={setPick} />} />
         ) : <>
-        <MilestoneLegacyNotice card={card} wallet={wallet} latestRule={latestRuleOf(card)} />
+        <MilestoneLegacyNotice card={card} wallet={wallet} latestRule={latestRuleOf(entry.latestRule)} />
         <section className={stampStyles.card} aria-label={card.name} style={card.settings.backgroundColor ? { backgroundColor: card.settings.backgroundColor, color: visitStampDarkInk(card.settings.backgroundColor) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
           {card.settings.backgroundImageUrl ? <img className={stampStyles.background} src={card.settings.backgroundImageUrl} alt="" /> : null}
           <div className={stampStyles.content}>
