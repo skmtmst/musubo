@@ -615,7 +615,7 @@ describe('レビュー（Gemini）の再現', () => {
       VALUES (?, ?, '別の店', ?, '東京', 20, 'active', ?)`).run(id, `org-${id}`, id.toUpperCase(), account);
   }
 
-  it('H-1A: 自動の再開が相手で効いた後に時間切れでも、送っている間に止め直した停止へそろう', async () => {
+  it('H-1A: 自動の再開が相手で効いた後に時間切れでも、送っている間にもう一度止めた停止へそろう', async () => {
     await stop(['demaecan']);
     const late = appliesThenTimesOut('demaecan', 'open');
     replies = [late.reply];
