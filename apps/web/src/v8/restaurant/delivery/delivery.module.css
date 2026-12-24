@@ -117,7 +117,8 @@
   min-width: 0;
 }
 
-.checkSentence { display: block; }
+/* 「［」で始まる行も、ほかの行と左端をそろえる。 */
+.checkSentence { display: block; text-spacing-trim: trim-start; }
 
 /* 説明付きの札も、隣の札と同じ高さに並べる。 */
 .serviceBadges > span { display: inline-flex; }

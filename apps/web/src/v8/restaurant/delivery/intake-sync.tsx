@@ -77,7 +77,11 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
   /* 違っていた時の直し方は、理由が今そろえたい向きと合う時だけ書く（逆の向きへ直させないため）。 */
   const opposite: DeliveryIntakeCheckReason = direction === 'stop' ? 'resume_unconfirmed' : 'stop_unconfirmed'
   if (!expired) sentences.push(state.checkReason === opposite ? '確かめたら［確かめました］を押してください。' : `${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`)
-  else if (!message?.includes('［再開］')) sentences.push(`確かめたら、${label}の［再開］を押してください。`)
+  else {
+    if (!message?.includes('［再開］')) sentences.push(`確かめたら、${label}の［再開］を押してください。`)
+    /* ［再開］は確かめる窓なしで送るので、押すと何が起きるかを先に書く。 */
+    sentences.push(`［再開］を押すと、${label}で注文を受け始めます。`)
+  }
   return (
     <Notice
       tone="warn"

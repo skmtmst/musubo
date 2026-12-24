@@ -622,7 +622,7 @@ describe('要確認の理由と、次に押す物', () => {
     expect(screen.getByText('出前館：受付の停止が配達サービスに届いたか分かりません。')).toBeTruthy()
     expect(screen.getByText('受付が止まっているか確かめてください。')).toBeTruthy()
     expect(screen.getByText(next)).toBeTruthy()
-    expect(screen.queryByText(/を送りました/)).toBeNull()
+    expect(screen.queryByText(/を送りました|注文を受け始めます/)).toBeNull()
     expect(checkButton()).toBeTruthy()
   })
 
@@ -631,12 +631,16 @@ describe('要確認の理由と、次に押す物', () => {
     expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
     expect(screen.queryByText(/［確かめました］/)).toBeNull()
     expect(screen.getByText('確かめたら、出前館の［再開］を押してください。')).toBeTruthy()
+    expect(screen.getAllByText('［再開］を押すと、出前館で注文を受け始めます。')).toHaveLength(1)
     expect((screen.getByRole('button', { name: '出前館の受付を再開' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('サーバーの文に［再開］があれば、同じ案内を重ねない', async () => {
     await open(needs({ ...EXPIRED, checkReason: 'auto_blocked', checkMessage: '自動では再開しません。配達サービスの画面で確かめ、［再開］で送ってください' }))
-    expect(screen.getAllByText(/［再開］/)).toHaveLength(1)
+    expect(screen.queryByText(/確かめたら、/)).toBeNull()
+    expect(screen.getAllByText(/［再開］/).map((line) => line.textContent)).toEqual([
+      '配達サービスの画面で確かめ、［再開］で送ってください。', '［再開］を押すと、出前館で注文を受け始めます。',
+    ])
   })
 
   it('サーバーの文が「。」で終わっていても、句点を重ねない', async () => {
