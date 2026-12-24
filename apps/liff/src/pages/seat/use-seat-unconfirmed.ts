@@ -248,7 +248,7 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
   useEffect(() => {
     if (deps.ready && store) void ensureReading(store.id);
   }, [deps.ready, store]); // eslint-disable-line react-hooks/exhaustive-deps
-  // 閉じた（店を替えて作り直した）後に届いた返事は、控えにも画面にも効かせない。
+  // 画面を閉じた後（店を替えた時も）に届いた返事は、控えにも画面にも効かせない。
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };

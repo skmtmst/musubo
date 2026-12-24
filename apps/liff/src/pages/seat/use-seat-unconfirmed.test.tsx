@@ -47,7 +47,7 @@ function watch(gate: Promise<boolean> | true) {
   return done;
 }
 
-describe('閉じた（店を替えて作り直した）後に届いた返事', () => {
+describe('画面を閉じた後に届いた返事（店を替えた時も同じ）', () => {
   it('開いた時の照合：受付済みの返事でも受け付けましたを出さず、控えは端末に残す（その店を開いた時に照合する）', async () => {
     await rememberUnconfirmedHold('a', 'h-a');
     let reply!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
@@ -128,7 +128,7 @@ describe('控えの24時間（最初に控えた時から。延ばさない）',
     expect(window.localStorage.getItem('musubo-seat-unconfirmed-v1')).toBeNull();
   });
 
-  it('その1ミリ秒前は閉じたまま。照合しても控えの期限は延びない', async () => {
+  it('24時間の1ミリ秒手前では閉じたまま。照合しても控えの期限は延びない', async () => {
     const d = deps('a');
     const { result } = await openUnknown(d);
     vi.setSystemTime(new Date(NOW + SEAT_UNCONFIRMED_TTL_MS - 1));
