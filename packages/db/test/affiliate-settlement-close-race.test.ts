@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { closeAffiliateAccountSettlement, previewAffiliateAccountSettlement } from '../src/affiliate-payouts.js';
+import { closeAffiliateAccountSettlement, getClosedAccountSettlement, previewAffiliateAccountSettlement } from '../src/affiliate-payouts.js';
 import { ensureConversionRewardSnapshot, restoreSettledRewardOnReapproval, reverseSettledRewardOnRejection } from '../src/affiliate-settlements.js';
 import { asD1 } from './d1-test-helper.js';
 
@@ -71,6 +71,22 @@ describe('店の締めと、同時に起きたほかの操作', () => {
     expect(rows()).toEqual(before);
   });
 
+  it('記録を読んだ後に元の締めが済み、成果が増えても、同じキーなら元の締めの額と件数を返し、増えた分は締めない', async () => {
+    const shown = await preview();
+    const ledger = () => getClosedAccountSettlement(db, { tenantId: TENANT, lineAccountId: 'account-1', periodFrom: SEPT.periodFrom, periodTo: SEPT.periodTo });
+    expect(await ledger()).toBeNull();
+    const landed = await close(shown.previewVersion);
+    await addEvent('new-2', '2026-09-22T00:00:00.000Z', 'ref-2');
+    const latest = await preview();
+    expect(latest.totalAmount).toBe(300);
+    const before = rows();
+    for (const version of [shown.previewVersion, latest.previewVersion]) {
+      expect(await close(version)).toEqual({ ...landed, kind: 'duplicate' });
+    }
+    expect(rows()).toEqual(before);
+    expect(await ledger()).toMatchObject({ settlementId: 'settlementId' in landed ? landed.settlementId : '', totalAmount: 1000, conversionCount: 1, affiliates: [{ amount: 1000 }] });
+  });
+
   it('保留日数が延びて対象から外れた成果を締めない', async () => {
     const { previewVersion } = await preview();
     expect(await close(previewVersion, { on: beforeWrite(() => { sqlite.exec('UPDATE affiliates SET hold_days = 30'); }) })).toEqual({ kind: 'changed' });
@@ -130,3 +146,74 @@ describe('店の締めと、同時に起きたほかの操作', () => {
     });
   });
 });
+
+describe('画面の版と、書く瞬間の照合は、同じ物を見る', () => {
+  beforeEach(async () => {
+    await addEvent('old-1', '2026-08-20T00:00:00.000Z', 'ref-2');
+    expect(await close((await preview(AUG)).previewVersion, { key: 'aug-key-1', period: AUG })).toMatchObject({ kind: 'created' });
+    await reject('old-1');
+    expect(await preview()).toMatchObject({ totalAmount: 700, totalDeduction: 300 });
+  });
+  const CHANGES: Array<[string, string]> = [
+    ['同じ額のまま、計算だけ', `UPDATE affiliate_reward_calculations SET id = 'calc-other' WHERE conversion_event_id = 'new-1'`],
+    ['同じ額のまま、承認の版だけ', `UPDATE conversion_events SET approval_revision = approval_revision + 1 WHERE id = 'new-1'`],
+    ['成果の額', `UPDATE affiliate_reward_calculations SET amount_minor = 1001 WHERE conversion_event_id = 'new-1'`],
+    ['承認の時刻', `UPDATE conversion_events SET approved_at = '2026-09-21T00:00:00.000Z' WHERE id = 'new-1'`],
+    ['対象が変わらない保留日数', `UPDATE affiliates SET hold_days = 1`],
+    ['差し引きの残り', `UPDATE affiliate_reward_entries SET amount_minor = 301 WHERE entry_type = 'debit'`],
+    ['差し引きの順番', `UPDATE affiliate_reward_entries SET created_at = '2026-09-22T10:00:00.000Z' WHERE entry_type = 'debit'`],
+    ['差し引く人', `INSERT INTO affiliates (id, name, code, commission_rate, tenant_id, line_account_id) VALUES ('affiliate-2', '佐藤', 'sato', 0, '${TENANT}', 'account-1');
+      UPDATE affiliate_reward_entries SET affiliate_id = 'affiliate-2' WHERE entry_type = 'debit'`],
+  ];
+
+  it.each(CHANGES)('%sが変わったら、画面の版が変わり、前の版では締めない', async (_name, sql) => {
+    const shown = await preview();
+    sqlite.exec(sql);
+    const before = rows();
+    expect((await preview()).previewVersion).not.toBe(shown.previewVersion);
+    expect(await close(shown.previewVersion)).toEqual({ kind: 'changed' });
+    expect(rows()).toEqual(before);
+    expect(await close((await preview()).previewVersion)).toMatchObject({ kind: 'created' });
+  });
+
+  it.each(CHANGES)('版を比べた後・書く前に%sが変わっても締めない', async (_name, sql) => {
+    const shown = await preview();
+    const before = rows();
+    expect(await close(shown.previewVersion, { on: beforeWrite(() => { sqlite.exec(sql); }) })).toEqual({ kind: 'changed' });
+    expect(rows()).toEqual(before);
+  });
+
+  it('期間の始まりだけが違う版でも締めない', async () => {
+    const wider = { ...SEPT, periodFrom: '2026-08-15T00:00:00.000Z' };
+    expect((await preview(wider)).totalAmount).toBe((await preview()).totalAmount);
+    expect(await close((await preview(wider)).previewVersion)).toEqual({ kind: 'changed' });
+  });
+});
+
+it('成果が2,000件の店でも、D1の上限（文10万バイト・値100個・1つの値200万バイト）の中で締める', async () => {
+  const count = 2000;
+  sqlite.transaction(() => {
+    const event = sqlite.prepare(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, value_snapshot)
+      VALUES (?, 'point-1', 'friend-1', 'affiliate-1', 'ref-1', 'approved', '2026-09-21T00:00:00.000Z', 10000)`);
+    const calc = sqlite.prepare(`INSERT INTO affiliate_reward_calculations SELECT ?, organization_id, line_account_id, affiliate_id, ?, offer_id, formula, commission_rate_snapshot, base_amount_snapshot, fixed_reward_snapshot, offer_name_snapshot, amount_minor, currency, created_at
+      FROM affiliate_reward_calculations WHERE conversion_event_id = 'new-1'`);
+    for (let index = 1; index < count; index += 1) { const id = crypto.randomUUID(); event.run(id); calc.run(crypto.randomUUID(), id); }
+  })();
+  const bytes = (value: unknown) => new TextEncoder().encode(String(value)).length;
+  const most = { sql: 0, binds: 0, value: 0 };
+  const measured = new Proxy(db, { get: (target, name) => name !== 'prepare' ? (Reflect.get(target, name) as (...args: never[]) => unknown).bind(target) : (sql: string) => {
+    most.sql = Math.max(most.sql, bytes(sql));
+    const real = target.prepare(sql);
+    return new Proxy(real, { get: (statement, key) => key !== 'bind' ? Reflect.get(statement, key) : (...values: unknown[]) => {
+      most.binds = Math.max(most.binds, values.length);
+      most.value = Math.max(most.value, ...values.map(bytes));
+      return statement.bind(...values);
+    } });
+  } });
+  const shown = await preview();
+  expect(await close(shown.previewVersion, { on: measured })).toMatchObject({ kind: 'created', totalAmount: count * 1000, conversionCount: count });
+  expect(most.sql).toBeLessThan(100_000 / 10);
+  expect(most.binds).toBeLessThan(100);
+  expect(most.value / count).toBeLessThan(200);
+  expect(count * 200).toBeLessThan(2_000_000);
+}, 60_000);

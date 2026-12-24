@@ -34,12 +34,14 @@ import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SettledPaymentsDrawer, usePaymentLockedReason } from './settled-payments'
+import { isCloseUnsure } from './settlement-close-memory'
 import { listOpenPaymentConfirms } from './payment-confirm-memory'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
   BulkStatementConfirmDialog,
   PayoutStepUpDialog,
   SettlementCloseDialog,
+  closedSummary,
   type StatementConfirmSnapshot,
   type StatementIssueTarget,
 } from './payment-dialogs'
@@ -992,7 +994,7 @@ export default function PaymentTab() {
     <div className={styles.closeBox}>
         <div className={styles.closeCell}>
           <span className={styles.closeTitle}>今回の締め</span>
-          <span className={closed ? styles.closeDone : styles.closeYet}>{closed ? '締めました' : 'まだ締めていません'}</span>
+          <span className={closed ? styles.closeDone : styles.closeYet}>{closed ? '締めました' : accountId && isCloseUnsure(accountId, preview) ? '締めたか確認中です' : 'まだ締めていません'}</span>
         </div>
         <div className={styles.closeCell}>
           <span className={styles.closeLabel}>期間</span>
@@ -1315,11 +1317,12 @@ export default function PaymentTab() {
               bumpScopedMemory((v) => v + 1)
               notifyToast('締めの記録を追記しました。')
             }}
-            onFoundClosed={(reason) => {
+            onFoundClosed={(reason, duplicate) => {
               void load()
-              notifyToast(reason === 'lost' ? '返事は途切れましたが、この期間は締め済みです。' : 'この期間は、もう締められています。')
+              notifyToast(duplicate ? `${periodText(preview ?? period)} は、前に送った操作で締めてありました（${closedSummary(duplicate)}）。` : reason === 'lost' ? '返事は途切れましたが、この期間は締め済みです。' : 'この期間は、もう締められています。')
             }}
             onPreview={setPreview}
+            onSent={() => bumpScopedMemory((v) => v + 1)}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog

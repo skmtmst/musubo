@@ -8,6 +8,7 @@ import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { setCsrfToken } from '@/lib/api/transport/session'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AffiliateShell } from './frame'
@@ -97,7 +98,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const release of server.heldPreviews) release(json(previewBody()))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  cleanup(); verifiedStaffRole(null); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); forgetPaymentConfirmMemory(); forgetCloseMemory(); sessionStorage.clear()
+  cleanup(); clearToastsForTest(); verifiedStaffRole(null); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); forgetPaymentConfirmMemory(); forgetCloseMemory(); sessionStorage.clear()
 })
 
 const onConfirmed = vi.fn()
@@ -689,17 +690,22 @@ it('締めの返事が途切れても、台帳で締め済みと分かれば窓�
   expect(server.closes).toHaveLength(1)
 })
 
-it('台帳がまだ締められていなければそう伝え、同じ鍵で送り直せる', async () => {
+it('台帳に記録が無くても、締めていないとは言わず、送った時の額のまま同じ鍵で送り直せる', async () => {
   const { dialog, submit } = await openClose()
   fireEvent.click(submit)
-  await within(dialog).findByText(/読み直したところ、まだ締められていません/)
+  server.period = { totalAmount: 700, conversionCount: 1, previewVersion: 'b'.repeat(64) }
+  await within(dialog).findByText('締めた記録は、まだ見つかりません。')
   expect(within(dialog).getByText(closeNote)).toBeTruthy()
+  expect(within(dialog).getByText('少し待って、読み直してください。')).toBeTruthy()
+  expect(within(dialog).getByText('¥1,000')).toBeTruthy()
+  await screen.findByText('締めたか確認中です')
+  expect(document.body.textContent).not.toMatch(/締められていません|締めていません/)
   expect(dialog.textContent).not.toContain('失敗')
   server.close = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', totalAmount: 1000, conversionCount: 1, version: 1, closedAt: '2026-10-31T15:00:00Z' } })
   await waitFor(() => expect(submit).toHaveProperty('disabled', false))
   fireEvent.click(submit)
   await screen.findByText(/件を締めました/)
-  expect(server.closes[1]!.key).toBe(server.closes[0]!.key)
+  expect(server.closes[1]).toEqual(server.closes[0])
 })
 
 it('台帳も読めなければ締めるを押せず、読み直すと今の状態に進む', async () => {
@@ -757,12 +763,13 @@ it.each([
 ])('返事が途切れた締めは、%s開き直しても同じ鍵で送り、済んだ後は別の鍵にする', async (_name, between) => {
   const first = await openClose()
   fireEvent.click(first.submit)
-  await within(first.dialog).findByText(/読み直したところ、まだ締められていません/)
+  await within(first.dialog).findByText('締めた記録は、まだ見つかりません。')
   for (const answer of [closedNow, closedNow]) {
     cleanup()
     between()
     server.close = answer
     const again = await openClose()
+    expect(Boolean(within(again.dialog).queryByText(closeNote))).toBe(server.closes.length === 1)
     fireEvent.click(again.submit)
     await screen.findByText(/件を締めました/)
   }
@@ -784,7 +791,7 @@ it.each([
   await screen.findByText('まだ締めていません')
   expect(screen.queryByRole('dialog')).toBeNull()
   page.move('acc-1')
-  await screen.findByText('まだ締めていません')
+  await screen.findByText('締めたか確認中です')
   const open = await screen.findByRole('button', { name: /期間を締める/ })
   await waitFor(() => expect(open).toHaveProperty('disabled', false))
   fireEvent.click(open)
@@ -792,8 +799,89 @@ it.each([
   const before = dialog.textContent
   await act(async () => { release(answer()); await new Promise((resolve) => setTimeout(resolve, 20)) })
   expect(screen.getByRole('dialog').textContent).toBe(before)
-  expect(screen.getByText('まだ締めていません')).toBeTruthy()
+  expect(within(dialog).getByText(closeNote)).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: '締める' })).toHaveProperty('disabled', false)
+})
+
+/** 前に送った 1,000 円の締めが、記録を読んだ後に成立し、その後に 700 円の成果が増えた。 */
+const ORIGINAL = { kind: 'duplicate', settlementId: 'stl-1', totalAmount: 1000, conversionCount: 1, version: 1, closedAt: '2026-10-31T15:00:00Z' }
+async function closeLandsLate() {
+  const { page, dialog, submit } = await openClose()
+  fireEvent.click(submit)
+  await within(dialog).findByText('締めた記録は、まだ見つかりません。')
+  server.period = { totalAmount: 700, conversionCount: 2, previewVersion: 'b'.repeat(64) }
+  server.close = () => json({ success: true, data: ORIGINAL })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  return { page, dialog, submit }
+}
+
+it('途切れた締めが後から済み、別の成果が増えていても、済んだ締めの額と記録だけを明細の対象にする', async () => {
+  const { submit } = await closeLandsLate()
+  render(<ToastHost />)
+  server.closed = true
+  fireEvent.click(submit)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  expect(screen.getByText('10/01〜10/31 は、前に送った操作で締めてありました（¥1,000・1 件）。')).toBeTruthy()
+  expect(server.closes[1]).toEqual(server.closes[0])
+  expect(document.body.textContent).not.toContain('締めの記録を追記しました')
+  fireEvent.click(await screen.findByRole('button', { name: '支払明細をまとめて出す' }))
+  const issue = await screen.findByRole('dialog')
+  expect(issue.textContent).toContain('¥1,000')
+  expect(issue.textContent).not.toContain('¥700')
+})
+
+it('済んだ締めの記録をまだ読めなければ、元の額と件数を出したまま、明細へも次の締めへも進ませない', async () => {
+  const { dialog, submit } = await closeLandsLate()
+  fireEvent.click(submit)
+  await within(dialog).findByText('前に送った操作で、締めてありました（¥1,000・1 件）。')
+  await within(dialog).findByText('締めた記録を、まだ読み出せていません。')
+  expect(dialog.textContent).toMatch(/10\/01〜10\/31 は締めてあります/)
+  expect(within(dialog).getByText('1 件')).toBeTruthy()
+  expect(dialog.textContent).not.toContain('¥700')
+  expect(submit).toHaveProperty('disabled', true)
+  expect(screen.queryByText('締めました')).toBeNull()
+  const issue = screen.getByRole('button', { name: '支払明細をまとめて出す' })
+  expect(issue.getAttribute('aria-disabled') === 'true' || (issue as HTMLButtonElement).disabled).toBe(true)
+  server.closed = true
+  const reread = within(dialog).getByRole('button', { name: '今の状態を読み直す' })
+  await waitFor(() => expect(reread).toHaveProperty('disabled', false))
+  fireEvent.click(reread)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  expect(server.closes).toHaveLength(2)
+})
+
+it('結果が分からない間に、締めと関係の無い理由で断られても、分からないままにして鍵を替えない', async () => {
+  const { dialog, submit } = await closeLandsLate()
+  server.close = () => json({ success: false, error: '回数の上限です' }, 429)
+  fireEvent.click(submit)
+  await waitFor(() => expect(server.closes).toHaveLength(2))
+  await within(dialog).findByText(closeNote)
+  cleanup()
+  const again = await openClose()
+  expect(within(again.dialog).getByText(closeNote)).toBeTruthy()
+  fireEvent.click(again.submit)
+  await waitFor(() => expect(server.closes).toHaveLength(3))
+  expect(new Set(server.closes.map((sent) => sent.key)).size).toBe(1)
+})
+
+it('一度も途切れていない締めが、締めと関係の無い理由で断られただけなら、確認中とは言わない', async () => {
+  server.close = () => json({ success: false, error: '権限がありません' }, 403)
+  const { dialog, submit } = await openClose()
+  fireEvent.click(submit)
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  expect(within(dialog).queryByText(closeNote)).toBeNull()
+  cleanup()
+  expect(within((await openClose()).dialog).queryByText(closeNote)).toBeNull()
+})
+
+it('締めていないと答えが返ったら、次に開く窓では確認中とは言わない', async () => {
+  const { dialog, submit } = await closeLandsLate()
+  server.close = refuseClose('VERSION_CONFLICT')
+  fireEvent.click(submit)
+  await within(dialog).findByText('今の内容に替えました。')
+  expect(within(dialog).getByText('¥700')).toBeTruthy()
+  cleanup()
+  expect(within((await openClose()).dialog).queryByText(closeNote)).toBeNull()
 })
 
 const DEDUCTED = (amount: string) => `取り消し分 ${amount} は、この確定では差し引かれません。月末の締めで差し引きます。`
