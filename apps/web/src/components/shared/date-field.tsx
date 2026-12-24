@@ -32,6 +32,7 @@ export default function DateField({
   invalid = false,
   size = 'standard',
   displayFormat = 'full',
+  birthday = false,
   clearable = true,
   placeholder = '日付を選ぶ',
   id,
@@ -51,7 +52,9 @@ export default function DateField({
   invalid?: boolean
   size?: 'standard' | 'compact' | 'hours'
   /** 狭い道具欄では月日だけを表示。年を含む全文はtitleと暦に残す。 */
-  displayFormat?: 'full' | 'short' | 'day'
+  displayFormat?: 'full' | 'short' | 'day' | 'date'
+  /** 生年月日の欄。空なら1990年1月から開き、見出しの年・月を押すと一覧から選べる。今日より後は選べない。 */
+  birthday?: boolean
   /** false で「日付を消す」の×を出さない（日付が必ず要る欄。業種ダッシュボードの日付の段）。既定は出す。 */
   clearable?: boolean
   placeholder?: string
@@ -69,6 +72,7 @@ export default function DateField({
   const fieldId = id ?? field?.controlId ?? autoId
   const dialogId = `${fieldId}-calendar`
   const selected = parseDate(value)
+  const startDate = () => selected ?? (birthday ? new Date(BIRTHDAY_START_YEAR, 0, 1) : today())
   const [open, setOpen] = useState(inline)
   const [draftValue, setDraftValue] = useState(value)
   const openedValue = useRef(value)
@@ -77,7 +81,9 @@ export default function DateField({
   if (open && !inline && value === emittedValue.current && acceptedValues.current.size > 1) {
     acceptedValues.current = new Set([value])
   }
-  const [focused, setFocused] = useState<Date>(() => selected ?? today())
+  const [focused, setFocused] = useState<Date>(startDate)
+  const [view, setView] = useState<'days' | 'years' | 'months'>('days')
+  const [jumped, setJumped] = useState(false)
   const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -99,12 +105,14 @@ export default function DateField({
   const month = useMemo(() => new Date(focused.getFullYear(), focused.getMonth(), 1), [focused])
   const days = useMemo(() => sixWeeks(month), [month])
   const minDate = parseDate(min ?? '')
-  const maxDate = parseDate(max ?? '')
+  const maxDate = parseDate(max ?? '') ?? (birthday ? today() : null)
   const isDisabled = (day: Date) => Boolean((minDate && day < minDate) || (maxDate && day > maxDate))
   const draftDate = parseDate(draftValue)
   const draftInvalid = Boolean(draftValue && (!draftDate || isDisabled(draftDate)))
   const stale = open && !inline && !acceptedValues.current.has(value)
-  const confirmDisabled = disabled || stale || draftInvalid
+  // 年・月だけ選んで確定すると前の日付のまま閉じてしまうので、日を押すまで確定させない。
+  const dayMissing = jumped && !(draftDate && draftDate.getFullYear() === focused.getFullYear() && draftDate.getMonth() === focused.getMonth())
+  const confirmDisabled = disabled || stale || draftInvalid || dayMissing
   const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : disabled ? '日付を変更できません。' : undefined
 
   useEffect(() => {
@@ -135,7 +143,9 @@ export default function DateField({
     emittedValue.current = value
     acceptedValues.current = new Set([value])
     setDraftValue(value)
-    setFocused(selected ?? today())
+    setFocused(startDate())
+    setView('days')
+    setJumped(false)
     setSlide(null)
     setOpen(true)
   }
@@ -187,8 +197,18 @@ export default function DateField({
     setFocused(next)
   }
 
+  // 年・月を選んだとき、無い日（2月30日など）と選べない先の日は、いちばん近い日に寄せる。
+  const jumpTo = (year: number, monthIndex: number) => {
+    const next = new Date(year, monthIndex, 1)
+    next.setDate(Math.min(focused.getDate(), new Date(year, monthIndex + 1, 0).getDate()))
+    setSlide(null)
+    setJumped(true)
+    setFocused(maxDate && next > maxDate ? maxDate : next)
+  }
+
   const choose = (day: Date) => {
     if (isDisabled(day)) return
+    setJumped(false)
     const next = formatValue(day)
     if (inline) {
       setDraftValue(next)
@@ -239,14 +259,20 @@ export default function DateField({
           onClick={(event) => event.stopPropagation()}
         >
           <div className={styles.header}>
-            <button type="button" className={styles.nav} aria-label="前の月" onClick={() => moveTo(addMonths(focused, -1))}>
+            <button type="button" className={styles.nav} aria-label="前の月" onClick={() => { setView('days'); moveTo(addMonths(focused, -1)) }}>
               <ChevronLeft aria-hidden="true" />
             </button>
-            <p className={styles.month} aria-live="polite">{`${month.getFullYear()}年${month.getMonth() + 1}月`}</p>
-            <button type="button" className={styles.nav} aria-label="次の月" onClick={() => moveTo(addMonths(focused, 1))}>
+            {birthday ? <div className={styles.jump}>
+              <button type="button" className={styles.jumpButton} aria-expanded={view === 'years'} aria-label={`${month.getFullYear()}年。年を選ぶ`} onClick={() => setView(view === 'years' ? 'days' : 'years')}>{`${month.getFullYear()}年`}<ChevronDown aria-hidden="true" /></button>
+              <button type="button" className={styles.jumpButton} aria-expanded={view === 'months'} aria-label={`${month.getMonth() + 1}月。月を選ぶ`} onClick={() => setView(view === 'months' ? 'days' : 'months')}>{`${month.getMonth() + 1}月`}<ChevronDown aria-hidden="true" /></button>
+            </div> : <p className={styles.month} aria-live="polite">{`${month.getFullYear()}年${month.getMonth() + 1}月`}</p>}
+            <button type="button" className={styles.nav} aria-label="次の月" onClick={() => { setView('days'); moveTo(addMonths(focused, 1)) }}>
               <ChevronRight aria-hidden="true" />
             </button>
           </div>
+          {view === 'years' ? <JumpList label="年" values={birthdayYears(focused)} current={focused.getFullYear()} text={(year) => `${year}年`} onChoose={(year) => { jumpTo(year, focused.getMonth()); setView('months') }} />
+            : view === 'months' ? <JumpList label="月" values={MONTHS} current={focused.getMonth() + 1} text={(item) => `${item}月`} isOff={(item) => Boolean(maxDate && new Date(focused.getFullYear(), item - 1, 1) > maxDate)} onChoose={(item) => { jumpTo(focused.getFullYear(), item - 1); setView('days') }} />
+            : <>
           <div className={styles.weekdays} aria-hidden="true">
             {WEEKDAYS.map((label, index) => (
               <span key={label} data-weekday={index === 0 ? 'sun' : index === 6 ? 'sat' : undefined}>{label}</span>
@@ -290,10 +316,12 @@ export default function DateField({
               </div>
             ))}
           </div>
+          </>}
+          {dayMissing ? <p className={styles.dayHint} role="status">日を選んでください</p> : null}
           {!inline ? <div className={styles.footer}>
             <div className={styles.footerGroup}>
-              <Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button>
-              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => { setDraftValue(''); if (clearable) emitImmediate('') }}>消す</Button>
+              {birthday ? null : <Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button>}
+              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => { setDraftValue(''); setJumped(false); if (clearable) emitImmediate('') }}>消す</Button>
             </div>
             <div className={styles.footerGroup}>
               <Button type="button" size="compact" variant="secondary" onClick={cancel}>キャンセル</Button>
@@ -338,7 +366,7 @@ export default function DateField({
         }}
       >
         <Calendar aria-hidden="true" className={styles.icon} />
-        <span className={selected ? styles.value : styles.placeholder}>{selected ? displayFormat === 'short' ? `${selected.getMonth() + 1}/${selected.getDate()}（${WEEKDAYS[selected.getDay()]}）` : displayFormat === 'day' ? `${selected.getMonth() + 1}月${selected.getDate()}日（${WEEKDAYS[selected.getDay()]}）` : formatLabel(selected) : placeholder}</span>
+        <span className={selected ? styles.value : styles.placeholder}>{selected ? displayFormat === 'short' ? `${selected.getMonth() + 1}/${selected.getDate()}（${WEEKDAYS[selected.getDay()]}）` : displayFormat === 'date' ? `${selected.getFullYear()}年${selected.getMonth() + 1}月${selected.getDate()}日` : displayFormat === 'day' ? `${selected.getMonth() + 1}月${selected.getDate()}日（${WEEKDAYS[selected.getDay()]}）` : formatLabel(selected) : placeholder}</span>
         <ChevronDown aria-hidden="true" data-choice-chevron={!clearable || undefined} className={styles.chevron} />
       </button>
       {selected && !disabled && clearable ? (
@@ -362,6 +390,29 @@ export default function DateField({
       ) : null}
     </div>
   )
+}
+
+/** 生年月日の年・月の一覧。いま開いている年・月に焦点を置き、真ん中に見せる。 */
+function JumpList({ label, values, current, text, isOff, onChoose }: { label: string; values: number[]; current: number; text: (value: number) => string; isOff?: (value: number) => boolean; onChoose: (value: number) => void }) {
+  const currentRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const button = currentRef.current, list = button?.parentElement
+    if (!button || !list) return
+    list.scrollTop = button.offsetTop - (list.clientHeight - button.offsetHeight) / 2
+    button.focus({ preventScroll: true })
+  }, [])
+  return <div className={styles.jumpList} role="group" aria-label={`${label}を選ぶ`}>
+    {values.map((value) => <button key={value} ref={value === current ? currentRef : undefined} type="button" className={styles.jumpItem} data-selected={value === current || undefined} aria-current={value === current || undefined} disabled={isOff?.(value)} onClick={() => onChoose(value)}>{text(value)}</button>)}
+  </div>
+}
+
+const BIRTHDAY_START_YEAR = 1990
+const BIRTHDAY_FIRST_YEAR = 1920
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
+
+function birthdayYears(focused: Date): number[] {
+  const first = Math.min(BIRTHDAY_FIRST_YEAR, focused.getFullYear()), last = Math.max(today().getFullYear(), focused.getFullYear())
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index)
 }
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
