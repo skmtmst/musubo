@@ -270,12 +270,39 @@ describe('断った時に残す状態', () => {
     expect([race.reached(), statusOf('store'), has('SELECT 1 FROM notifications')]).toEqual([true, 'active', false]);
   });
 
-  it.each([[true, 'active'], [false, 'cancelled']])('リマインダのアクション：友だちの店が別の統括=%s なら、友だちのリマインダは%s', async (moved, status) => {
-    run(`INSERT INTO reminders (id, name, line_account_id) VALUES ('reminder', '来店前日', 'acc-1')`);
-    run(`INSERT INTO friend_reminders (id, friend_id, reminder_id, target_date, status) VALUES ('fr', 'f', 'reminder', '2099-01-01', 'active')`);
-    if (moved) run(MOVED);
-    await action('reminder', { op: 'stop', reminderId: 'reminder' })(testDb.db);
-    expect(testDb.raw.prepare('SELECT status FROM friend_reminders').all()).toEqual([{ status }]);
+  it.each([
+    ['戻り先が全店共通', `UPDATE scenarios SET line_account_id = NULL WHERE id = 'next'`],
+    ['友だちの店が未定', `UPDATE friends SET line_account_id = NULL WHERE id = 'f'`],
+  ])('前のシナリオの再開：%sなら再開し、いまのシナリオが別の統括の物なら断る', async (_name, change) => {
+    const resume = async () => { await action('scenario', { op: 'resume_previous' })(testDb.db); run('DELETE FROM scenario_actions'); return statusOf('next'); };
+    enroll('n', 'next', 'paused');
+    enroll('e', 'store', 'active', { previous: 'next' });
+    run(change);
+    run(`UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'store'`);
+    expect(await resume()).toBe('paused');
+    run(`UPDATE scenarios SET line_account_id = 'acc-1' WHERE id = 'store'`);
+    expect(await resume()).toBe('active');
+  });
+
+  describe.each([
+    ['イベントの申し込みの取り消し', 'event_booking', { op: 'cancel', eventId: 'event' }, 'event_bookings', 'confirmed'],
+    ['リマインダの停止', 'reminder', { op: 'stop', reminderId: 'reminder' }, 'friend_reminders', 'active'],
+  ] as const)('%s', (_name, type, config, table, untouched) => {
+    it.each([
+      ['何も変わらなければ動かす', '', 'cancelled'],
+      ['友だちが別の統括へ移っていたら動かさない', MOVED, untouched],
+      ['シナリオが別の統括の物になっていたら動かさない', `UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'store'`, untouched],
+    ])('%s', async (_label, change, status) => {
+      run(`INSERT INTO reminders (id, name, line_account_id) VALUES ('reminder', '来店前日', 'acc-1')`);
+      run(`INSERT INTO friend_reminders (id, friend_id, reminder_id, target_date, status) VALUES ('fr', 'f', 'reminder', '2099-01-01', 'active')`);
+      run(`INSERT INTO events (id, name, line_account_id, target_type, is_published) VALUES ('event', '会', 'acc-1', 'single', 1)`);
+      run(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, is_active) VALUES ('slot', 'event', '2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z', 1)`);
+      run(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size)
+           VALUES ('booking', 'acc-1', 'event', 'slot', 'f', 'confirmed', '2026-01-01', 'k', 1)`);
+      if (change) run(change);
+      await action(type, config)(testDb.db);
+      expect(testDb.raw.prepare(`SELECT status FROM ${table}`).all()).toEqual([{ status }]);
+    });
   });
 });
 
