@@ -1167,6 +1167,93 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     expect(stampButton().disabled).toBe(false)
   })
 
+  it.each([
+    ['時間切れ（408）', () => Object.assign(new Error('時間切れ（見本）'), { status: 408 })],
+    ['処理中（409・operation_pending）', () => Object.assign(new Error('押印を処理中です（見本）'), { status: 409, code: 'operation_pending', data: { operationId: 'op-busy' } })],
+  ] as const)('%s で返った押印は結果が分からないので控えを残し、［確かめる］で同じ組・同じ鍵を送る', async (label, failure) => {
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-busy', status: 'pending', total: 2, applied: 0 } })
+    fx.grant.mockRejectedValueOnce(failure())
+    await sendStamp()
+    const first = fx.grant.mock.calls[0]
+    expect(await screen.findByText(/前の押印（見本 183さん・2 個）の結果が分かりません/)).toBeTruthy()
+    expect(stampButton().disabled).toBe(true)
+    if (label.startsWith('処理中')) expect(await screen.findByText(/見本 183さんの手入力の押印/)).toBeTruthy()
+    fx.grant.mockResolvedValueOnce({ success: true, data: {} })
+    fireEvent.click(screen.getByRole('button', { name: '確かめる' }))
+    await waitFor(() => expect(fx.grant).toHaveBeenCalledTimes(2))
+    expect(fx.grant.mock.calls[1]).toEqual(first)
+    await waitFor(() => expect(screen.queryByText(/前の押印/)).toBeNull())
+  })
+
+  it('カードの作成の結果が分からない時、一覧を読めなければ［一覧を確かめた］を出さず、読めたら利用者が押して外す', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [] })
+    fx.create.mockRejectedValueOnce(networkFailure())
+    window.history.replaceState(null, '', '/visit-stamps?tab=settings')
+    render(<VisitStampsV8 />)
+    fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: '新しいカード' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByText('前のカードの作成の結果が分かりません。カードが出ているか確かめてください')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '一覧を確かめた' })).toBeNull()
+    // 一覧の読み取りに失敗しても外さない（［一覧を確かめた］も出さない）。
+    fx.cards.mockRejectedValueOnce(new Error('一覧を読めませんでした（見本）'))
+    fireEvent.click(screen.getByRole('button', { name: '確かめる' }))
+    await act(async () => {})
+    expect(screen.getByText(/前のカードの作成の結果が分かりません/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '一覧を確かめた' })).toBeNull()
+    // 一覧を読めたら、利用者が見て［一覧を確かめた］を押すと外す。読めただけでは外さない。
+    fx.cards.mockResolvedValueOnce({ success: true, data: [card] })
+    fireEvent.click(screen.getByRole('button', { name: '確かめる' }))
+    fireEvent.click(await screen.findByRole('button', { name: '一覧を確かめた' }))
+    await waitFor(() => expect(screen.queryByText(/前のカードの作成/)).toBeNull())
+    expect(fx.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('結果が分からない押印の再送が断られても（429・422）鍵を残し、記録を読めた後だけ［記録を確かめた］で外せる', async () => {
+    fx.grant.mockRejectedValueOnce(networkFailure())
+    const view = await sendStamp()
+    const first = fx.grant.mock.calls[0]
+    expect(await screen.findByText('前の押印（見本 183さん・2 個）の結果が分かりません')).toBeTruthy()
+    // 429 は分からない返事。鍵は残る。
+    fx.grant.mockRejectedValueOnce(Object.assign(new Error('混雑しています（見本）'), { status: 429 }))
+    fireEvent.click(screen.getByRole('button', { name: '確かめる' }))
+    await waitFor(() => expect(fx.grant).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('前の押印（見本 183さん・2 個）の結果が分かりません')).toBeTruthy()
+    // はっきり断られても外さず、記録を見る案内に替える。鍵は同じ。
+    fx.grant.mockRejectedValueOnce(Object.assign(new Error('押印を足せませんでした（見本）'), { status: 422 }))
+    fireEvent.click(screen.getByRole('button', { name: '確かめる' }))
+    await waitFor(() => expect(fx.grant).toHaveBeenCalledTimes(3))
+    expect(await screen.findByText('前の押印（見本 183さん・2 個）を確かめられませんでした。下の記録で入ったか見てください')).toBeTruthy()
+    for (const call of fx.grant.mock.calls) expect(call).toEqual(first)
+    expect(stampButton().disabled).toBe(true)
+    // 出ている記録は不明になる前の読み取りなので、まだ外せない。記録を読み直すと（成功）外せる。
+    expect(screen.queryByRole('button', { name: '記録を確かめた' })).toBeNull()
+    // 記録の読み取りに失敗した間は外せない（A→B→A で画面を新しく作ると記録を読む）。
+    const entriesOk = fx.entries.getMockImplementation()
+    fx.entries.mockImplementation(async () => { throw new Error('記録を読めませんでした（見本）') })
+    await switchTo(view, 'acc-2'); await switchTo(view, 'acc-1')
+    expect(await screen.findByText(/下の記録で入ったか見てください/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '記録を確かめた' })).toBeNull()
+    fx.entries.mockImplementation(entriesOk!)
+    await switchTo(view, 'acc-2'); await switchTo(view, 'acc-1')
+    await screen.findByRole('table', { name: '押した・使った記録' })
+    fireEvent.click(await screen.findByRole('button', { name: '記録を確かめた' }))
+    await waitFor(() => expect(screen.queryByText(/前の押印/)).toBeNull())
+    expect(stampButton().disabled).toBe(false)
+    expect(fx.grant).toHaveBeenCalledTimes(3)
+  })
+
+  it('閲覧のみの人には帯の文だけを出し、［確かめる］・［記録を確かめた］は出さない', async () => {
+    fx.grant.mockRejectedValueOnce(networkFailure())
+    const view = await sendStamp()
+    expect(await screen.findByRole('button', { name: '確かめる' })).toBeTruthy()
+    fx.role = verifiedStaffRole('viewer'); view.rerender(<VisitStampsV8 />)
+    await act(async () => {})
+    expect(screen.getByText('前の押印（見本 183さん・2 個）の結果が分かりません')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '確かめる' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '記録を確かめた' })).toBeNull()
+    expect(fx.grant).toHaveBeenCalledTimes(1)
+  })
+
   it('サーバーが断った押印（4xx）は結果が分かったので控えを外し、内容を変えて押せる', async () => {
     fx.grant.mockRejectedValueOnce(Object.assign(new Error('押印を足せませんでした（見本）'), { status: 422 }))
     await sendStamp()
@@ -1244,6 +1331,27 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     await waitFor(() => expect(fx.useLegacy).toHaveBeenCalledTimes(2))
     expect(fx.useLegacy.mock.calls[1][1].requestId).toBe(first.requestId)
     await waitFor(() => expect(screen.queryByText(/前の旧特典の使用/)).toBeNull())
+  })
+})
+
+describe('カードの読み込みの成功と失敗は番号で比べる', () => {
+  it('権限が決まった後の読み込みの失敗を、後から届いた前の読み込みの成功で消さない', async () => {
+    fx.role = null as unknown as typeof fx.role
+    let firstResolve: (v: unknown) => void = () => {}
+    let secondReject: (e: unknown) => void = () => {}
+    let reads = 0
+    fx.cards.mockImplementation(() => (++reads === 1 ? new Promise((resolve) => { firstResolve = resolve }) : new Promise((_r, reject) => { secondReject = reject })))
+    window.history.replaceState(null, '', '/visit-stamps?tab=settings')
+    const view = render(<VisitStampsV8 />)
+    await waitFor(() => expect(reads).toBe(1))
+    fx.role = verifiedStaffRole('owner'); view.rerender(<VisitStampsV8 />)
+    await waitFor(() => expect(reads).toBe(2))
+    await act(async () => { secondReject(new Error('新しい読み込みの誤り（見本）')) })
+    expect(await screen.findByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    await act(async () => { firstResolve({ success: true, data: [{ ...card, name: '古い読み込みのカード' }] }) })
+    await act(async () => {})
+    expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+    expect(screen.queryByDisplayValue('古い読み込みのカード')).toBeNull()
   })
 })
 

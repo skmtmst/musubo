@@ -1,66 +1,125 @@
 /*
  * 結果が分かっていない書き込みの控え（店ごと・操作の種類ごとに1つ）。
  * 来店スタンプの画面は店ごとに新しく作るので、送った画面が外れても、同じ店の画面はここを読む。結果が分かるまで、同じ種類の新しい送信を止める。
- * 結果が分からない時（通信切れ・時間切れ・サーバーの誤り）は、同じ組（payload）と同じ鍵（requestId）で確かめる。新しい鍵は作らない。
- * 置くのはメモリの中だけ（ページを読み込み直すと消える）。お客さまの名前は持たない。
+ * 置くのはメモリの中だけ（ページを読み込み直すと消える）。お客さまの名前と暗証番号は持たない。
  * 対象は、二重に送るとサーバーで二重に効く操作だけ（店で手入力・旧特典の使用・カードを新しく作る）。
+ *
+ * 決まりは nextUnsettled の1か所にだけ書く（口ごとに書かない）。
+ * - 最初の送信：成功・はっきり断られた（408・429・処理中を除く 4xx）なら外す。それ以外は「不明」にする。
+ * - 不明になった控えを外すのは、(a) 同じ鍵の再送が成功した時（処理済みの返事も成功で返る）、
+ *   (b) 不明になった後に始めた読み取りが成功し、利用者がそれを見て［確かめた］を押した時だけ。
+ *   (b) は、カードの作成ならいつでも、押印・旧特典の使用なら再送が断られた後だけ出す。
+ *   それ以外の返事（429・408・処理中・5xx・通信断・そのほかの 4xx・読み取りの失敗）では外さず、鍵もそのまま。
+ * - カードの作成はサーバーに鍵が無いので再送しない。
  */
 
 export type UnsettledKind = 'grant' | 'legacy-use' | 'card-create'
+
+/** first＝最初の送信の返事待ち、unknown＝結果が分からない、retry＝同じ鍵の再送の返事待ち。 */
+export type UnsettledPhase = 'first' | 'unknown' | 'retry'
 
 export type UnsettledWrite<P = unknown> = {
   readonly accountId: string
   readonly kind: UnsettledKind
   readonly payload: P
   readonly requestId: string
-  /** sending＝返事待ち、unknown＝返事が来ず結果が分からない。 */
-  readonly state: 'sending' | 'unknown'
+  readonly phase: UnsettledPhase
+  /** 不明になった後の再送が断られた（押印・旧特典の使用で、記録を見る案内を出す）。 */
+  readonly refused: boolean
+  /** 不明になった時の読み取りの番号。これより後に始めた読み取りの成功だけが［確かめた］を許す。 */
+  readonly since: number
+}
+
+/** 返事の分け方。success＝成功（処理済みも含む）、refused＝はっきり断られた、unknown＝結果が分からない。 */
+export type UnsettledReply = 'success' | 'refused' | 'unknown'
+
+export type UnsettledEvent<P> =
+  | { readonly type: 'send'; readonly accountId: string; readonly kind: UnsettledKind; readonly payload: P; readonly requestId: string }
+  | { readonly type: 'reply'; readonly requestId: string; readonly reply: UnsettledReply; readonly tick: number }
+  | { readonly type: 'dismiss'; readonly readOkTick: number | null }
+
+/** 再送できる種類（サーバーが同じ鍵を見分ける）。 */
+export const retryable = (kind: UnsettledKind) => kind !== 'card-create'
+
+/** 利用者が［確かめた］で外してよいか。不明になった後に始めた読み取りが成功している時だけ。 */
+export function dismissible(write: UnsettledWrite | null, readOkTick: number | null): boolean {
+  if (!write || write.phase !== 'unknown' || readOkTick === null || readOkTick <= write.since) return false
+  return write.kind === 'card-create' || write.refused
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * 控えの決まり（状態×出来事→次の状態）。accepted は「送ってよい」「外した」など、出来事を受け付けたか。
+ * 返事は鍵が一致する時だけ受け付ける。
+ */
+export function nextUnsettled<P>(now: UnsettledWrite<P> | null, event: UnsettledEvent<P>): { next: UnsettledWrite<P> | null; accepted: boolean } {
+  if (event.type === 'send') {
+    if (!now) return { next: { accountId: event.accountId, kind: event.kind, payload: event.payload, requestId: event.requestId, phase: 'first', refused: false, since: 0 }, accepted: true }
+    if (now.phase !== 'unknown' || !retryable(now.kind) || !same(now.payload, event.payload)) return { next: now, accepted: false }
+    return { next: { ...now, phase: 'retry' }, accepted: true }
+  }
+  if (!now) return { next: null, accepted: false }
+  if (event.type === 'dismiss') return dismissible(now, event.readOkTick) ? { next: null, accepted: true } : { next: now, accepted: false }
+  if (event.requestId !== now.requestId) return { next: now, accepted: false }
+  if (event.reply === 'success') return { next: null, accepted: true }
+  if (now.phase === 'first') {
+    if (event.reply === 'refused') return { next: null, accepted: true }
+    return { next: { ...now, phase: 'unknown', since: event.tick }, accepted: true }
+  }
+  return { next: { ...now, phase: 'unknown', refused: now.refused || event.reply === 'refused' }, accepted: true }
+}
+
+/**
+ * 返事の分け方。返事が来た（例外なし）なら success。サーバーが 4xx ではっきり断った時だけ refused。
+ * 408（時間切れ）・429（混雑）・処理中の 409（operation_pending）・5xx・通信断は unknown。
+ */
+export function classifyReply(caught: unknown): UnsettledReply {
+  const e = caught as { status?: unknown; code?: unknown } | null
+  const status = e?.status
+  if (typeof status !== 'number' || status === 408 || status === 429 || e?.code === 'operation_pending') return 'unknown'
+  return status >= 400 && status < 500 ? 'refused' : 'unknown'
 }
 
 const writes = new Map<string, UnsettledWrite>()
 const listeners = new Set<() => void>()
 const slot = (accountId: string, kind: UnsettledKind) => `${accountId}\u0000${kind}`
 const notify = () => { for (const listener of [...listeners]) listener() }
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+let ticks = 0
+
+/** 読み取りの番号（画面をまたいで増える）。読み取りを始める時に取る。 */
+export const readTick = () => ++ticks
 
 /** この店・この種類の、結果が分かっていない書き込み。 */
 export function readUnsettledWrite<P>(accountId: string, kind: UnsettledKind): UnsettledWrite<P> | null {
   return (writes.get(slot(accountId, kind)) as UnsettledWrite<P> | undefined) ?? null
 }
 
-/**
- * 送る前に控える。返事待ちが残っている時は null（送らない）。
- * 結果が分からない控えがある時は、同じ組の時だけ同じ鍵で送り直す（組が違えば null。結果が分かるまで新しい内容は送らない）。
- */
+function apply<P>(accountId: string, kind: UnsettledKind, event: UnsettledEvent<P>): { next: UnsettledWrite<P> | null; accepted: boolean } {
+  const result = nextUnsettled(readUnsettledWrite<P>(accountId, kind), event)
+  if (result.accepted) {
+    if (result.next) writes.set(slot(accountId, kind), result.next)
+    else writes.delete(slot(accountId, kind))
+    notify()
+  }
+  return result
+}
+
+/** 送る前に控える。送ってよい時だけ控えを返す（返事待ち・内容の違う不明・再送できない種類の不明は null）。 */
 export function startUnsettledWrite<P>(accountId: string, kind: UnsettledKind, payload: P, makeRequestId: () => string): UnsettledWrite<P> | null {
-  const prior = writes.get(slot(accountId, kind))
-  if (prior && (prior.state === 'sending' || !same(prior.payload, payload))) return null
-  const next: UnsettledWrite<P> = { accountId, kind, payload, requestId: prior?.requestId ?? makeRequestId(), state: 'sending' }
-  writes.set(slot(accountId, kind), next)
-  notify()
-  return next
+  const prior = readUnsettledWrite<P>(accountId, kind)
+  const result = apply<P>(accountId, kind, { type: 'send', accountId, kind, payload, requestId: prior?.requestId ?? makeRequestId() })
+  return result.accepted ? result.next : null
 }
 
-/** 結果が分かった（成功・受け付け中・サーバーが断った）。同じ鍵の控えだけを外す。 */
-export function settleUnsettledWrite(write: UnsettledWrite): void {
-  const now = writes.get(slot(write.accountId, write.kind))
-  if (!now || now.requestId !== write.requestId) return
-  writes.delete(slot(write.accountId, write.kind))
-  notify()
+/** 返事を控えに渡す。caught が null なら成功。 */
+export function replyUnsettledWrite(write: UnsettledWrite, caught: unknown | null): void {
+  apply(write.accountId, write.kind, { type: 'reply', requestId: write.requestId, reply: caught === null ? 'success' : classifyReply(caught), tick: readTick() })
 }
 
-/** 返事が来ず、結果が分からない。控えは残し、同じ組と鍵で確かめられるようにする。 */
-export function markUnsettledWriteUnknown(write: UnsettledWrite): void {
-  const now = writes.get(slot(write.accountId, write.kind))
-  if (!now || now.requestId !== write.requestId) return
-  writes.set(slot(write.accountId, write.kind), { ...now, state: 'unknown' })
-  notify()
-}
-
-/** 返事から結果が分かるか。サーバーが 4xx で断った時だけ「分かった」。通信切れ・時間切れ・5xx は分からない。 */
-export function resultUnknown(caught: unknown): boolean {
-  const status = (caught as { status?: unknown } | null)?.status
-  return !(typeof status === 'number' && status >= 400 && status < 500)
+/** 利用者の［確かめた］。外してよい時だけ外す。 */
+export function dismissUnsettledWrite(accountId: string, kind: UnsettledKind, readOkTick: number | null): boolean {
+  return apply(accountId, kind, { type: 'dismiss', readOkTick }).accepted
 }
 
 export function subscribeUnsettledWrites(listener: () => void): () => void {
