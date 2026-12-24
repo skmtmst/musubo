@@ -582,7 +582,7 @@ export function AffiliatePaymentConfirmDialog({
   const finished = Boolean(created) || (Boolean(settled) && phase === 'empty')
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions align="center">
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{finished ? '閉じる' : 'キャンセル'}</Button>
@@ -596,7 +596,7 @@ export function AffiliatePaymentConfirmDialog({
               </Button>) : null}
           </>
         </DialogActions>)}>
-        <div className="space-y-3 px-6 py-5">
+        <div className="w-full space-y-3">
       <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
       {settled && !invalidSession ? <div><Notice tone="info"><Sentences>{created
         ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。\n${created.text}`
@@ -623,11 +623,10 @@ export function AffiliatePaymentConfirmDialog({
         />
       ) : preview ? (
         <div className="space-y-3">
-          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-[1fr_1fr_1.4fr_1.4fr]">
+          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-3">
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">確定する額</dt><dd className="text-ink mt-1 text-lg font-medium">{yen(preview.amount)}</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">成果の件数</dt><dd className="text-ink mt-1 text-lg font-medium">{formatNumber(preview.conversionCount)} 件</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">支払日</dt><dd className="mt-1 whitespace-nowrap text-lg font-medium text-success">{dateLabel(preview.paymentDate)}</dd></div>
           </dl>
 
           {deductionNote ? <div><Notice tone="warn" message={deductionNote} /></div> : null}
@@ -699,6 +698,7 @@ export function AffiliatePaymentConfirmDialog({
           </div>
         </div>
       ) : null}
+      <p className="text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>
         </div>
     </Dialog></SaveErrorScope>
   )

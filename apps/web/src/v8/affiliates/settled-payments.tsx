@@ -155,7 +155,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
 
   return (
     <section className={styles.section} aria-label="確定した支払い">
-      <DetailSectionTitle>確定した支払い</DetailSectionTitle>
+      <div className={styles.sectionNote}><DetailSectionTitle>確定した支払い</DetailSectionTitle></div>
       {hidden ? (
         <p className={styles.empty}>確定した支払いは、オーナーと管理者だけが見られます。</p>
       ) : <>
@@ -227,7 +227,7 @@ export function SettledPaymentsDrawer({ target, accountId, readonly, onClose }: 
 }) {
   if (!target) return null
   return (
-    <Drawer open title={target.name} description="確定した支払いと、明細・LINEの知らせの状態" width="editor" heightMode="viewport" layout="inset" initialFocus="panel" onClose={onClose}>
+    <Drawer open title={target.name} description="確定した支払いと、明細・LINEの知らせの状態" width="editor" heightMode="viewport" contentSpacing="sections" initialFocus="panel" onClose={onClose}>
       <SettledPayments key={`${accountId}:${target.id}`} person={target} accountId={accountId} readonly={readonly} settlementKey={target.settlementKey} />
     </Drawer>
   )
