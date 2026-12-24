@@ -5,7 +5,7 @@
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { SegmentCondition } from '@line-crm/shared';
-import { D1_MAX_COMPOUND_SELECT_TERMS } from '@line-crm/db/src/compound-select.js';
+import { D1_MAX_COMPOUND_SELECT_TERMS, selectCompoundParts } from '@line-crm/db/src/compound-select.js';
 import { findMediaReferences } from '../features/media/media-reference-guard.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { validateConditionReferences } from './segment-condition-owner.js';
@@ -44,6 +44,15 @@ const search = (overrides: Partial<Parameters<typeof findMediaReferences>[1]> = 
 test('上限の値が、いまの D1 と合っている', async () => {
   expect((await db.prepare(compound(D1_MAX_COMPOUND_SELECT_TERMS)).all()).results).toHaveLength(D1_MAX_COMPOUND_SELECT_TERMS);
   await expect(db.prepare(compound(D1_MAX_COMPOUND_SELECT_TERMS + 1)).all()).rejects.toThrow('too many terms in compound SELECT');
+});
+
+test('1つだけで上限を超える部品は、D1 のエラーで全体が失敗する（読めた分も返さない）', async () => {
+  const small = { sql: 'SELECT 1 AS value' };
+  const manyBinds = { sql: `SELECT ${Array.from({ length: 101 }, () => '?').join('+')} AS value`, binds: Array.from({ length: 101 }, () => 1) };
+  const tooLong = { sql: `SELECT length('${'x'.repeat(100_001)}') AS value` };
+  await expect(selectCompoundParts(db, [small, manyBinds])).rejects.toThrow('D1_ERROR');
+  await expect(selectCompoundParts(db, [small, tooLong])).rejects.toThrow('D1_ERROR');
+  expect(await selectCompoundParts(db, [small, small])).toHaveLength(2);
 });
 
 describe('画像の使用先', () => {
