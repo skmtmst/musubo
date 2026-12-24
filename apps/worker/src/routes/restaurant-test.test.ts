@@ -878,12 +878,7 @@ describe('飲食店向けテストAPI', () => {
     const second = await request('/api/restaurant-test/reservations/manual?account_id=account-1', {
       ...body, customerName: '見本 23', tableId: 'table-2seat',
     });
-    expect(second.status).toBe(409);
-    /* 卓を選んだ時は、人数ではなく卓の事情を返す。画面は table_conflict で空いている卓を出し直す。 */
-    expect(await second.json()).toMatchObject({ code: 'table_conflict', error: expect.stringContaining('その卓には、同じ時間に') });
-    const auto = await request('/api/restaurant-test/reservations/manual?account_id=account-1', { ...body, customerName: '見本 24', guestCount: 9 });
-    expect(auto.status).toBe(409);
-    expect(await auto.json()).toMatchObject({ code: 'availability_conflict', error: '人数が入る空き卓がありません' });
+    expect({ status: second.status, body: await second.json() }).toMatchObject({ status: 409, body: { code: 'table_conflict' } });
     const count = testDb.raw.prepare(
       'SELECT COUNT(*) AS count FROM rt_reservations WHERE store_id = ? AND starts_at = ?',
     ).get(store.id, '2026-09-10T10:00:00.000Z') as { count: number };

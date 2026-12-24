@@ -3,6 +3,7 @@ import { completeReservationDuration } from '../services/restaurant-reservation-
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
+import { noTableFailure } from '../services/restaurant-no-table-failure.js';
 import { phoneIntakeFailure, PHONE_INTAKE_MESSAGES } from '../services/restaurant-phone-intake.js';
 import { maskPhone, normalizePhone, phoneProblem, reservationInstant } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -25,14 +26,6 @@ import { isRestaurantReservationSource, validateInboundReservation } from '../se
 import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
 import { shouldRestrictRestaurantReservationPii } from './restaurant-privacy.js';
 import type { Context } from 'hono';
-
-/** 席が取れない理由。卓を選んだ時は、人数の問題に読めないように卓の事情を返す。 */
-function noTableFailure(tableId: string | null | undefined, available: ReadonlyArray<{ id: string; tableIds?: string[] }>) {
-  if (!tableId) return { success: false, code: 'availability_conflict', error: '人数が入る空き卓がありません' } as const;
-  return available.some(table => table.id === tableId || table.tableIds?.includes(tableId))
-    ? { success: false, code: 'availability_conflict', error: '卓が決まっていない予約の分の席が足りなくなるため、受けられません。先にその予約の卓を決めてください' } as const
-    : { success: false, code: 'table_conflict', error: 'その卓には、同じ時間に予約か仮押さえが入っています。別の卓を選んでください' } as const;
-}
 
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
