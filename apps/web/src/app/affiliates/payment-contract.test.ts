@@ -163,7 +163,7 @@ beforeEach(() => {
   mocks.exportPayoutBatch.mockResolvedValue({ success: true, data: { downloadUrl: '/download/zengin.csv' } })
   mocks.paymentPreview.mockResolvedValue({
     success: true,
-    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null },
+    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null, targetVersion: 'v1' },
   })
   mocks.confirmPayment.mockResolvedValue({ success: true, data: { settlementId: 'stl-1' } })
   mocks.get.mockResolvedValue({ success: true, data: { id: 'aff-1', friendId: 'fr-1', email: 'yamada@example.com' } })

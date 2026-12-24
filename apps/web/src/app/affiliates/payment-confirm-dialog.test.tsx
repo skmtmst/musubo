@@ -20,6 +20,7 @@ const fixture = vi.hoisted(() => ({
   statementImpl: null as null | (() => Promise<unknown>),
   confirmCalls: 0,
   confirmKeys: [] as string[],
+  confirmVersions: [] as (string | undefined)[],
   statementCalls: 0,
 }))
 
@@ -28,9 +29,10 @@ vi.mock('@/lib/api', () => ({
     affiliates: {
       paymentPreview: () => fixture.previewImpl!(),
       get: () => fixture.getImpl!(),
-      confirmPayment: (_id: string, body: { idempotencyKey: string }) => {
+      confirmPayment: (_id: string, body: { idempotencyKey: string; targetVersion?: string }) => {
         fixture.confirmCalls += 1
         fixture.confirmKeys.push(body.idempotencyKey)
+        fixture.confirmVersions.push(body.targetVersion)
         return fixture.confirmImpl!()
       },
       createStatement: () => {
@@ -62,6 +64,7 @@ const PREVIEW = {
   paymentDate: '2026-09-30',
   bankDestination: null,
   breakdown: [{ offerName: '案件A', conversions: 1, unitReward: 1000, subtotal: 1000 }],
+  targetVersion: 'v1',
 }
 
 function renderDialog(settlement: { bankProfileRegistered: boolean } | null) {
@@ -82,6 +85,7 @@ function renderDialog(settlement: { bankProfileRegistered: boolean } | null) {
 beforeEach(() => {
   fixture.confirmCalls = 0
   fixture.confirmKeys = []
+  fixture.confirmVersions = []
   fixture.statementCalls = 0
   fixture.previewImpl = async () => ({ success: true, data: PREVIEW })
   fixture.getImpl = async () => ({
@@ -177,6 +181,53 @@ describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
     await waitFor(() => expect(fixture.statementCalls).toBe(1))
     expect(fixture.confirmCalls).toBe(1)
     expect(confirmed).toHaveBeenCalled()
+  })
+})
+
+describe('見ていた対象だけを確定する', () => {
+  const conflict = (code: string) => Object.assign(new Error('409'), { name: 'ApiError', status: 409, code })
+  const press = async (name: RegExp) => { const button = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(button) }) }
+
+  test('対象が変わったと断られたら読み直し、鍵はそのまま新しい版で送る', async () => {
+    renderDialog({ bankProfileRegistered: true })
+    await screen.findByRole('checkbox')
+    fixture.confirmImpl = async () => { throw conflict('SETTLEMENT_CHANGED') }
+    fixture.previewImpl = async () => ({ success: true, data: { ...PREVIEW, amount: 2500, conversionCount: 2, targetVersion: 'v2' } })
+    await press(/1,000 で確定する/)
+    expect(await screen.findByText(/今回の送信では確定していません/)).toBeTruthy()
+    expect(fixture.confirmCalls).toBe(1)
+    expect(fixture.statementCalls).toBe(0)
+    await press(/2,500 で確定する/)
+    expect(fixture.confirmVersions).toEqual(['v1', 'v2'])
+    expect(fixture.confirmKeys[1]).toBe(fixture.confirmKeys[0])
+  })
+
+  test('対象の版が返らない時は確定させず、読み直しを案内する', async () => {
+    fixture.previewImpl = async () => ({ success: true, data: { ...PREVIEW, targetVersion: undefined } })
+    renderDialog({ bankProfileRegistered: true })
+    expect(await screen.findByText('確定する内容を読み込めませんでした')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+  })
+
+  test('すでに確定済みだった時は、済んでいた額と件数を見せ、明細と知らせは出さない', async () => {
+    fixture.confirmImpl = async () => ({ success: true, data: { kind: 'duplicate', settlementId: 'set-0', amount: 3000, conversionCount: 3, closedAt: '2026-09-19T00:00:00.000Z', targetVersion: 'v0' } })
+    const { confirmed } = renderDialog({ bankProfileRegistered: true })
+    await press(/で確定する/)
+    expect(await screen.findByText(/すでに確定済みでした（.*3,000・3件）/)).toBeTruthy()
+    expect(screen.queryByText(/確定しますか/)).toBeNull()
+    expect(fixture.statementCalls).toBe(0)
+    expect(confirmed).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+  })
+
+  test('この窓で確定した後に明細だけ失敗したら、もう一度押すと明細を作り直せる', async () => {
+    renderDialog({ bankProfileRegistered: true })
+    fixture.statementImpl = async () => { throw new Error('statement') }
+    await press(/で確定する/)
+    expect(await screen.findByText(/支払明細とLINE通知を作れませんでした/)).toBeTruthy()
+    fixture.confirmImpl = async () => ({ success: true, data: { kind: 'duplicate', settlementId: 'set-1', amount: 1000, conversionCount: 1, closedAt: '2026-09-20T00:00:00.000Z', targetVersion: 'v1' } })
+    await press(/で確定する/)
+    expect(fixture.statementCalls).toBe(2)
   })
 })
 

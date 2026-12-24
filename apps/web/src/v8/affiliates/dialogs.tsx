@@ -3,6 +3,7 @@ import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
+import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -232,6 +233,10 @@ export function AffiliatePaymentConfirmDialog({
   const invalidSession = Boolean(session.current && targetId && (session.current.invalid || session.current.targetId !== targetId || session.current.accountId !== accountId))
   const [issueStatement, setIssueStatement] = useState(false)
   const [statementKey, setStatementKey] = useState('')
+  /** この窓の送信で作った確定。明細と知らせを自動で出すのは、この確定だけ。 */
+  const createdHere = useRef<string | null>(null)
+  /** 送る前にすでに済んでいた確定。 */
+  const [settled, setSettled] = useState<{ amount: number; conversionCount: number } | null>(null)
   // 確定の実行中は×と同じくEscapeでも閉じない。共通の約束（初期フォーカス・
   // Tabの循環・起点へのフォーカス復帰・背面スクロール停止）もそろえる。
   /*
@@ -251,6 +256,8 @@ export function AffiliatePaymentConfirmDialog({
       const response = await api.affiliates.paymentPreview(targetId, accountId)
       if (session.current !== opened || opened.invalid) return
       if (!response.success) throw new Error(response.error)
+      /* 版が無い返事では、見た対象と同じものだけを確定できる保証が無い。 */
+      if (response.data.conversionCount > 0 && !response.data.targetVersion) throw new Error('対象の版を確認できませんでした')
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
     } catch (saveFailure) {
@@ -292,6 +299,8 @@ export function AffiliatePaymentConfirmDialog({
     session.current = { targetId, accountId, invalid: false }
     setIdempotencyKey(crypto.randomUUID())
     setStatementKey(crypto.randomUUID())
+    createdHere.current = null
+    setSettled(null)
     setIssueStatement(true)
     void load()
   }, [load, targetId])
@@ -306,11 +315,18 @@ export function AffiliatePaymentConfirmDialog({
         lineAccountId: scope.accountId,
         expectedAmount: preview.amount,
         idempotencyKey,
+        targetVersion: preview.targetVersion,
       })
       if (!response.success) {
         setError(response.error)
         return
       }
+      if (response.data.kind === 'duplicate' && createdHere.current !== response.data.settlementId) {
+        setSettled({ amount: response.data.amount, conversionCount: response.data.conversionCount })
+        onConfirmed()
+        return
+      }
+      createdHere.current = response.data.settlementId
       if (issueStatement) {
         try {
           const statement = await api.affiliates.createStatement({
@@ -337,6 +353,12 @@ export function AffiliatePaymentConfirmDialog({
       onConfirmed()
       onClose()
     } catch (saveFailure) {
+      if (isApiErrorInstance(saveFailure) && ['SETTLEMENT_CHANGED', 'NOTHING_TO_SETTLE'].includes(saveFailure.code ?? '')) {
+        /* 鍵は変えない。先に送った確定が遅れて届いても、同じ鍵なら1回だけで済む。 */
+        await load()
+        setError('確定する対象が変わったため、今回の送信では確定していません。今の内容を確かめてください。')
+        return
+      }
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -356,11 +378,11 @@ export function AffiliatePaymentConfirmDialog({
   if (!target) return null
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={title} description="確定すると金額が固定され、振込用のデータに入ります。" onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。振込用CSVを書き出して銀行で処理してください。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={settled ? `${target.name} への支払いは確定済みです` : title} description={settled ? undefined : '確定すると金額が固定され、振込用のデータに入ります。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。振込用CSVを書き出して銀行で処理してください。</p>}>
 
           <>
-            <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />キャンセル</Button>
-            {!invalidSession && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
+            <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{settled ? '閉じる' : 'キャンセル'}</Button>
+            {!invalidSession && !settled && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
                 <Check size={16} />{`${yen(preview.amount)} で確定する`}
               </Button>) : null}
           </>
@@ -371,6 +393,8 @@ export function AffiliatePaymentConfirmDialog({
         <Notice tone="warn">アカウントが変わりました。窓を閉じて選び直してください</Notice>
       ) : !scope?.accountId || scope.stale ? (
         <Notice tone="warn" message={!scope?.accountId ? '対象のLINEアカウントを確認できません。閉じてから確認し直してください。' : 'アカウントが変わりました。窓を閉じて選び直してください'} />
+      ) : settled ? (
+        <Notice tone="info" message={`この支払いはすでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件）。今回の操作では、支払明細の作成もLINEの知らせもしていません。`} />
       ) : phase === 'loading' ? (
         <ListState kind="loading" title="確定する内容を読み込んでいます" />
       ) : phase === 'error' ? (

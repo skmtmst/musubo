@@ -4,12 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  confirmAffiliateSettlement,
+  confirmAffiliateSettlement as confirmWithTarget,
   ensureConversionRewardSnapshot,
   previewAffiliateSettlement,
 } from '../src/affiliate-settlements.js';
 import { setConversionApproval } from '../src/affiliate-offers.js';
 import { asD1 } from './d1-test-helper.js';
+
+type ConfirmInput = Parameters<typeof confirmWithTarget>[1];
+/** 画面と同じく、直前に見た対象の版を添えて確定する。版を渡した時はそのまま使う。 */
+async function confirmAffiliateSettlement(
+  target: D1Database, input: Omit<ConfirmInput, 'expectedTargetVersion'> & { expectedTargetVersion?: string }, seen: D1Database = target,
+) {
+  const expectedTargetVersion = input.expectedTargetVersion ?? (await previewAffiliateSettlement(seen, input))?.targetVersion ?? 'none';
+  return confirmWithTarget(target, { ...input, expectedTargetVersion });
+}
 
 const TENANT_ID = '00000000-0000-4000-8000-000000000001';
 let sqlite: Database.Database;
@@ -145,6 +154,77 @@ describe('migration 349 承認済み報酬の版固定', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlement_lines').get()).toEqual({ c: 1 });
     expect(sqlite.prepare(`SELECT COUNT(*) AS c FROM affiliate_reward_calculations WHERE conversion_event_id = 'conversion-rate-1'`).get())
       .toEqual({ c: 1 });
+  });
+
+  describe('画面で見た対象と同じ時だけ確定する', () => {
+    const now = '2026-09-01T00:00:00.000Z';
+    const seen = async () => {
+      const preview = await previewAffiliateSettlement(db, { tenantId: TENANT_ID, affiliateId: 'affiliate-rate', lineAccountId: 'account-1', now });
+      return { expectedTargetVersion: preview!.targetVersion, expectedAmount: preview!.amount };
+    };
+    const send = (idempotencyKey: string, target: Awaited<ReturnType<typeof seen>>) => confirmWithTarget(db, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate', actorId: 'staff-1', idempotencyKey, ...target, now,
+    });
+    const approve = async (id: string, value: number) => {
+      sqlite.prepare(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, value_snapshot)
+        VALUES (?, 'point-1', 'friend-1', 'affiliate-rate', NULL, 'approved', '2026-08-11T00:00:00.000Z', ?)`).run(id, value);
+      await ensureConversionRewardSnapshot(db, id, '2026-08-11T00:00:00.000Z');
+    };
+    const reject = (id: string) => sqlite.prepare(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id = ?`).run(id);
+    const settled = () => (sqlite.prepare(`SELECT re.conversion_event_id AS id FROM affiliate_settlement_lines sl JOIN affiliate_reward_entries re ON re.id = sl.entry_id ORDER BY id`).all() as { id: string }[]).map((row) => row.id);
+
+    it.each([
+      ['別の成果', [['conversion-rate-2', 10000]]],
+      ['別の件数', [['conversion-rate-2', 5000], ['conversion-rate-3', 5000]]],
+    ] as const)('金額が同じでも、中身が%sなら何も確定しない', async (_name, next) => {
+      const first = await seen();
+      reject('conversion-rate-1');
+      for (const [id, value] of next) await approve(id, value);
+      expect((await seen()).expectedAmount).toBe(first.expectedAmount);
+      expect(await send('key-same-amount', first)).toEqual({ kind: 'changed' });
+      expect(settled()).toEqual([]);
+    });
+
+    it('却下のあとでもう一度認めた成果は、承認時刻まで同じでも別の版になる', async () => {
+      const first = await seen();
+      sqlite.exec(`UPDATE conversion_events SET approval_revision = approval_revision + 2 WHERE id = 'conversion-rate-1'`);
+      const again = await seen();
+      expect(again.expectedAmount).toBe(first.expectedAmount);
+      expect(again.expectedTargetVersion).not.toBe(first.expectedTargetVersion);
+    });
+
+    it('同じ鍵で旧い版が先に入れば、新しい版は「済んでいた」と旧い中身を返し、何も足さない', async () => {
+      const old = await seen();
+      const created = await send('key', old);
+      await approve('conversion-rate-2', 25000);
+      for (const target of [old, await seen()]) {
+        expect(await send('key', target)).toMatchObject({
+          kind: 'duplicate', settlementId: (created as { settlementId: string }).settlementId, amount: 1000, conversionCount: 1, targetVersion: old.expectedTargetVersion,
+        });
+      }
+      expect(settled()).toEqual(['conversion-rate-1']);
+    });
+
+    it('同じ鍵で新しい版が先に入れば、遅れた旧い版は「済んでいた」と新しい中身を返し、何も足さない', async () => {
+      const old = await seen();
+      await approve('conversion-rate-2', 10000);
+      const next = await seen();
+      expect(await send('key', old)).toEqual({ kind: 'changed' });
+      expect(await send('key', next)).toMatchObject({ kind: 'created', amount: 2000 });
+      expect(await send('key', old)).toMatchObject({ kind: 'duplicate', amount: 2000, conversionCount: 2, targetVersion: next.expectedTargetVersion });
+      expect(settled()).toEqual(['conversion-rate-1', 'conversion-rate-2']);
+    });
+
+    it('新しい版が409で断られた後に、遅れた旧い版が確定しても1回だけで、送り直しは「済んでいた」になる', async () => {
+      const old = await seen();
+      await approve('conversion-rate-2', 10000);
+      const next = await seen();
+      reject('conversion-rate-2');
+      expect(await send('key', next)).toEqual({ kind: 'changed' });
+      expect(await send('key', old)).toMatchObject({ kind: 'created', amount: 1000, targetVersion: old.expectedTargetVersion });
+      expect(await send('key', next)).toMatchObject({ kind: 'duplicate', amount: 1000, targetVersion: old.expectedTargetVersion });
+      expect(settled()).toEqual(['conversion-rate-1']);
+    });
   });
 
   it('確定済みを別キーで再確定しても空になり、二重計上しない', async () => {
@@ -551,7 +631,14 @@ function interleaveAfterRead(inner: D1Database, marker: string, action: () => Pr
           }
           return result;
         },
-        first: <T>() => stmt.first<T>(),
+        async first<T>() {
+          const result = await stmt.first<T>();
+          if (!fired && query.includes(marker)) {
+            fired = true;
+            await action();
+          }
+          return result;
+        },
         run: <T>() => stmt.run<T>() as Promise<T>,
         raw: <T>() => stmt.raw<T>(),
       } as unknown as D1PreparedStatement);
@@ -670,7 +757,7 @@ describe('複数接続の競合 — 共有ファイルDBで直列化と回収を
     const result = await confirmAffiliateSettlement(raced, {
       tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
       actorId: 'staff-1', idempotencyKey: 'reject-race-key', expectedAmount: 1000,
-    });
+    }, b);
     expect(result.kind).toBe('changed');
     const probe = new Database(join(dir, 'shared.db'));
     try {
@@ -682,6 +769,54 @@ describe('複数接続の競合 — 共有ファイルDBで直列化と回収を
       probe.close();
     }
     // CIの並列負荷でもロック待ちを許す。
+  }, 30000);
+
+  it('版を比べた後・書く前に別の成果が増えたら、見ていた成果が無事でも何も確定しない', async () => {
+    const { a, b } = await setupShared();
+    const raced = interleaveAfterRead(a, 'ORDER BY ce.approved_at ASC, ce.id ASC', async () => {
+      expect(await setConversionApproval(b, 'conversion-race-2', 'approved')).toBe(true);
+    });
+    const result = await confirmAffiliateSettlement(raced, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
+      actorId: 'staff-1', idempotencyKey: 'added-race-key', expectedAmount: 1000,
+    }, b);
+    expect(result).toEqual({ kind: 'changed' });
+    const probe = new Database(join(dir, 'shared.db'));
+    try {
+      expect(probe.prepare(`SELECT COUNT(*) AS c FROM conversion_events WHERE approval_status = 'approved'`).get()).toEqual({ c: 2 });
+      for (const table of ['affiliate_settlements', 'affiliate_reward_entries', 'affiliate_settlement_lines']) {
+        expect(probe.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get()).toEqual({ c: 0 });
+      }
+    } finally {
+      probe.close();
+    }
+  }, 30000);
+
+  it('版を比べた後・書く前に承認の判断だけが変わっても、何も確定しない', async () => {
+    const { a, b } = await setupShared();
+    const raced = interleaveAfterRead(a, 'ORDER BY ce.approved_at ASC, ce.id ASC', async () => {
+      await b.prepare('UPDATE conversion_events SET approval_revision = approval_revision + 2 WHERE id = ?').bind('conversion-race-1').run();
+    });
+    expect(await confirmAffiliateSettlement(raced, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
+      actorId: 'staff-1', idempotencyKey: 'revision-race-key', expectedAmount: 1000,
+    }, b)).toEqual({ kind: 'changed' });
+  }, 30000);
+
+  it('同じ鍵の書き込みに負けた時は、勝った確定の額・件数・版を返す', async () => {
+    const { a, b } = await setupShared();
+    const input = { tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate', actorId: 'staff-1', idempotencyKey: 'lost-insert-key' };
+    const old = (await previewAffiliateSettlement(b, input))!;
+    expect(await setConversionApproval(b, 'conversion-race-2', 'approved')).toBe(true);
+    const next = (await previewAffiliateSettlement(b, input))!;
+    /* 新しい版が鍵の有無と対象を読み終えた所へ、旧い版の確定が割り込む。 */
+    const raced = interleaveAfterRead(a, 'AND idempotency_key = ?', async () => {
+      await b.prepare(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id = ?`).bind('conversion-race-2').run();
+      expect(await confirmWithTarget(b, { ...input, expectedAmount: old.amount, expectedTargetVersion: old.targetVersion })).toMatchObject({ kind: 'created', amount: 1000 });
+    });
+    expect(await confirmWithTarget(raced, { ...input, expectedAmount: next.amount, expectedTargetVersion: next.targetVersion })).toMatchObject({
+      kind: 'duplicate', amount: 1000, conversionCount: 1, targetVersion: old.targetVersion,
+    });
   }, 30000);
 
   it('締め対象を読んだ直後に別接続でrejectされたら全体締めも確定しない', async () => {

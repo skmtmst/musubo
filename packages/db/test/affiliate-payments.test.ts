@@ -3,13 +3,19 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { getAffiliatePaymentSummaries } from '../src/affiliate-payments.js';
 import {
-  confirmAffiliateSettlement,
+  confirmAffiliateSettlement as confirmWithTarget,
   ensureConversionRewardSnapshot,
   getAffiliateArchiveImpact,
   previewAffiliateSettlement,
   updateAffiliateLifecycle,
 } from '../src/affiliate-settlements.js';
 import { asD1 as asFullD1 } from './d1-test-helper.js';
+
+/** 画面と同じく、直前に見た対象の版を添えて確定する。 */
+async function confirmAffiliateSettlement(db: D1Database, input: Omit<Parameters<typeof confirmWithTarget>[1], 'expectedTargetVersion'>) {
+  const seen = await previewAffiliateSettlement(db, input);
+  return confirmWithTarget(db, { ...input, expectedTargetVersion: seen?.targetVersion ?? 'none' });
+}
 
 function asD1(sqlite: Database.Database): D1Database {
   return {

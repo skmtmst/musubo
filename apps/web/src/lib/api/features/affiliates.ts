@@ -163,13 +163,14 @@ export const affiliatesMethods = {
       ),
     confirmPayment: (
       id: string,
-      data: { lineAccountId: string; expectedAmount: number; idempotencyKey: string },
+      data: { lineAccountId: string; expectedAmount: number; idempotencyKey: string; targetVersion: string },
     ) => fetchApi<ApiResponse<{
       kind: 'created' | 'duplicate'
       settlementId: string
       amount: number
       conversionCount: number
       closedAt: string
+      targetVersion: string
     }>>(`/api/affiliate-payments/${id}/confirm`, {
       method: 'POST',
       body: JSON.stringify(data),
