@@ -112,3 +112,26 @@ it('旧カードの来店の取消だと確かめられない戻しは、書か�
  await expect(restoreMilestoneEntry(f.db,inverse)).rejects.toMatchObject({status:409,code:'restore_source_unknown'});
  expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get()).toEqual(entries);
 });
+
+const cancelReverse=()=>(f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE kind='reverse' AND visit_key='restaurant:visit-1' ORDER BY rowid DESC LIMIT 1").get() as {id:string}).id;
+
+it('戻し済みの取消を直接もう一度戻しても、記録も残りも増えない',async()=>{
+ await cancelledThenPublished();await setVisit('visited');
+ await restoreMilestoneEntry(f.db,cancelReverse());await restoreMilestoneEntry(f.db,cancelReverse());
+ expect(count('restore')).toBe(1);expect(legacyBalance()).toBe(3);
+});
+
+it('来店の状態が書く時点で変わっていれば（来店の版の確認が通らなければ）、書かずに止める',async()=>{
+ await cancelledThenPublished();
+ const entries=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get();
+ await expect(restoreMilestoneEntry(f.db,cancelReverse(),{sql:'0=1',args:[]})).rejects.toMatchObject({status:409});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get()).toEqual(entries);expect(legacyBalance()).toBe(0);
+});
+
+it('個人情報を削除した方の旧カードの取消は戻さない',async()=>{
+ await cancelledThenPublished();
+ f.raw.prepare('UPDATE visit_stamp_series_members SET erased_friend_ids_json=? WHERE series_id=?').run(JSON.stringify([{friendId:'friend',discardedCardIds:[card]}]),card);
+ const entries=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get();
+ await expect(restoreMilestoneEntry(f.db,cancelReverse())).rejects.toMatchObject({status:409});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get()).toEqual(entries);
+});
