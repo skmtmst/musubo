@@ -67,7 +67,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * - 0円除外・持ち越し・取消差し引きの明細を案内帯に表示する
  */
 
-type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
+type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'>
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
 

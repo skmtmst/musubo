@@ -267,7 +267,7 @@ export type AffiliateSettlementResume = {
     /** 振り込む物があるか。差し引きなどで0円になった人は false。古いWorkerでは付かない。 */
     transferRequired?: boolean
   }>
-  batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null
+  batch: { id: string; state: string; lineCount: number; payeeCount?: number; version: number; totalAmount: number } | null
 }
 
 export type AffiliateAccountSettlementResult = {
@@ -286,6 +286,8 @@ export type AffiliatePayoutBatch = {
   totalAmount: number
   currency: string
   lineCount: number
+  /** 銀行用CSVに出る人の数。古いWorkerでは付かず、lineCount は行の数のことがある。 */
+  payeeCount?: number
   state: string
   bankFormat: string | null
   fileChecksum: string | null

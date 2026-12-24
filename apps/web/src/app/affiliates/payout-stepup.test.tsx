@@ -29,7 +29,8 @@ const BATCH = {
   settlementId: 'set-1',
   totalAmount: 70400,
   currency: 'JPY',
-  lineCount: 38,
+  lineCount: 40,
+  payeeCount: 38,
   state: 'ready',
   bankFormat: null,
   fileChecksum: null,
@@ -48,5 +49,10 @@ describe('銀行用CSVの本人確認 V8', () => {
     /* 窓は別所（ポータル）に描かれるため、文書全体から探す。 */
     expect(document.querySelector('[data-design-node="CVz5d"]')).toBeTruthy()
     expect(screen.getByRole('button', { name: '確認して書き出す' }).getAttribute('title')).toBe('書き出す振込：38 人・¥70,400')
+  })
+
+  it('人数が分からない振込データでは、行の数を「人」と言わない', () => {
+    render(<PayoutStepUpDialog batch={{ ...BATCH, payeeCount: undefined }} accountId="acc-1" onClose={() => {}} onExported={() => {}} />)
+    expect(screen.getByRole('button', { name: '確認して書き出す' }).getAttribute('title')).toBe('書き出す振込：明細 40 行・¥70,400')
   })
 })

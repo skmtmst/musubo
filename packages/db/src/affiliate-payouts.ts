@@ -1,6 +1,8 @@
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { conversionLineSql, isReturnLineSql, planSettlementCarries, returnedDeductionMonths, settlementCarries, SETTLEMENT_CARRIES_SQL, type SettlementCarry } from './affiliate-settlement-carry.js';
-import { needsTransfer, transferLines } from './affiliate-transfer.js';
+import {
+  batchAmountsAgreeSql, batchPayeeCountSql, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, transferLines,
+} from './affiliate-transfer.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
 export type AffiliateBankAccountType = 'ordinary' | 'checking';
@@ -565,7 +567,7 @@ type PayoutBatchRow = {
   export_object_key: string | null; export_expires_at: string | null;
   exported_at: string | null;
   download_token_hash: string | null; export_idempotency_key: string | null;
-  export_request_fingerprint: string | null; created_at: string;
+  export_request_fingerprint: string | null; created_at: string; payee_count?: number;
 };
 
 export interface AffiliatePayoutBatch {
@@ -573,6 +575,8 @@ export interface AffiliatePayoutBatch {
   currency: string; lineCount: number; state: string; bankFormat: string | null;
   fileChecksum: string | null; version: number; downloadExpiresAt: string | null;
   createdAt: string;
+  /** 銀行用CSVに出る人の数。数えていない返事では付けない。 */
+  payeeCount?: number;
 }
 
 function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
@@ -582,6 +586,7 @@ function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
     lineCount: Number(row.line_count), state: row.state, bankFormat: row.bank_format,
     fileChecksum: row.file_checksum, version: Number(row.version),
     downloadExpiresAt: row.export_expires_at, createdAt: row.created_at,
+    ...(row.payee_count == null ? {} : { payeeCount: Number(row.payee_count) }),
   };
 }
 
@@ -592,8 +597,12 @@ export type CreateAffiliatePayoutBatchResult =
   | { kind: 'changed' }
   /** 全員が0円で、振り込む相手がいない。 */
   | { kind: 'nothing_to_transfer' }
+  /** 締めの合計・行の合計・人ごとの振込額のどれかが違う。 */
+  | { kind: 'amount_mismatch' }
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
   | { kind: 'idempotency_conflict' };
+
+const PAYOUT_BATCH_SQL = `SELECT b.*, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b`;
 
 export async function createAffiliatePayoutBatch(
   db: D1Database,
@@ -604,7 +613,7 @@ export async function createAffiliatePayoutBatch(
   },
 ): Promise<CreateAffiliatePayoutBatchResult> {
   const replay = await db.prepare(
-    `SELECT * FROM affiliate_payout_batches
+    `${PAYOUT_BATCH_SQL}
       WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<PayoutBatchRow>();
   if (replay) {
@@ -613,10 +622,10 @@ export async function createAffiliatePayoutBatch(
       : { kind: 'idempotency_conflict' };
   }
   const settlement = await db.prepare(
-    `SELECT id, version, state FROM affiliate_settlements
+    `SELECT id, version, state, total_amount_minor FROM affiliate_settlements
       WHERE id = ? AND organization_id = ? AND line_account_id = ?`,
   ).bind(input.settlementId, input.tenantId, input.lineAccountId).first<{
-    id: string; version: number; state: string;
+    id: string; version: number; state: string; total_amount_minor: number;
   }>();
   if (!settlement) return { kind: 'not_found' };
   if (Number(settlement.version) !== input.expectedVersion || settlement.state !== 'closed') {
@@ -639,6 +648,7 @@ export async function createAffiliatePayoutBatch(
     account_holder_name: string | null;
   }>();
   const transfers = transferLines(lines.results);
+  if (!settlementAmountsAgree(Number(settlement.total_amount_minor), lines.results, transfers.totalAmount)) return { kind: 'amount_mismatch' };
   if (transfers.payeeCount === 0) return { kind: 'nothing_to_transfer' };
   const missing = Array.from(new Set(transfers.lines
     .filter((line) => !line.account_number_encrypted)
@@ -651,11 +661,17 @@ export async function createAffiliatePayoutBatch(
        (id, organization_id, line_account_id, settlement_id, total_amount_minor,
         currency, line_count, state, bank_format, created_by, created_at,
         version, idempotency_key, request_fingerprint)
-     VALUES (?, ?, ?, ?, ?, 'JPY', ?, 'created', ?, ?, ?, 1, ?, ?)`,
+     SELECT ?, s.organization_id, s.line_account_id, s.id, s.total_amount_minor,
+            'JPY', ?, 'created', ?, ?, ?, 1, ?, ?
+       FROM affiliate_settlements s
+      WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ?
+        AND s.version = ? AND s.state = 'closed'
+        AND ${SETTLEMENT_AMOUNTS_UNCHANGED_SQL}`,
   ).bind(
-    id, input.tenantId, input.lineAccountId, input.settlementId,
-    transfers.totalAmount, transfers.payeeCount, input.bankFormat,
-    input.actorId, now, input.idempotencyKey, input.requestFingerprint,
+    id, transfers.payeeCount, input.bankFormat, input.actorId, now,
+    input.idempotencyKey, input.requestFingerprint, input.settlementId,
+    input.tenantId, input.lineAccountId, input.expectedVersion,
+    ...settlementAmountsUnchangedBinds(transfers),
   )];
   for (const line of transfers.lines) {
     statements.push(db.prepare(
@@ -663,16 +679,19 @@ export async function createAffiliatePayoutBatch(
          (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code,
           bank_name, branch_code, branch_name, account_type, account_number_encrypted,
           account_last4, account_holder_name, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM affiliate_payout_batches WHERE id = ?)`,
     ).bind(
       crypto.randomUUID(), id, line.settlement_line_id, line.affiliate_id,
       Number(line.amount_minor), line.bank_code!, line.bank_name!, line.branch_code!,
       line.branch_name!, line.account_type!, line.account_number_encrypted!,
-      line.account_last4!, line.account_holder_name!, now,
+      line.account_last4!, line.account_holder_name!, now, id,
     ));
   }
-  await db.batch(statements);
-  const row = await db.prepare('SELECT * FROM affiliate_payout_batches WHERE id = ?').bind(id).first<PayoutBatchRow>();
+  const [inserted] = await db.batch(statements);
+  // 確かめた後に締めの版か額が変わった。1行も書いていない。
+  if (Number(inserted.meta.changes ?? 0) !== 1) return { kind: 'changed' };
+  const row = await db.prepare(`${PAYOUT_BATCH_SQL} WHERE id = ?`).bind(id).first<PayoutBatchRow>();
   if (!row) throw new Error('affiliate payout batch was not created');
   return { kind: 'created', batch: payoutBatch(row) };
 }
@@ -680,15 +699,15 @@ export async function createAffiliatePayoutBatch(
 export async function getAffiliatePayoutBatchExport(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; batchId: string },
-): Promise<{ batch: PayoutBatchRow; lines: Array<{
+): Promise<{ batch: PayoutBatchRow; amountsAgree: boolean; lines: Array<{
   affiliateId: string; amount: number; bankCode: string; bankName: string;
   branchCode: string; branchName: string; accountType: AffiliateBankAccountType;
   encryptedAccountNumber: string; accountLast4: string; accountHolderName: string;
 }> } | null> {
   const batch = await db.prepare(
-    `SELECT * FROM affiliate_payout_batches
+    `SELECT b.*, ${batchAmountsAgreeSql('b')} AS amounts_agree FROM affiliate_payout_batches b
       WHERE id = ? AND organization_id = ? AND line_account_id = ?`,
-  ).bind(input.batchId, input.tenantId, input.lineAccountId).first<PayoutBatchRow>();
+  ).bind(input.batchId, input.tenantId, input.lineAccountId).first<PayoutBatchRow & { amounts_agree: number | null }>();
   if (!batch) return null;
   const result = await db.prepare(
     `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, bank_code, bank_name,
@@ -704,7 +723,7 @@ export async function getAffiliatePayoutBatchExport(
     account_number_encrypted: string; account_last4: string; account_holder_name: string;
   }>();
   return {
-    batch,
+    batch, amountsAgree: batch.amounts_agree === 1,
     lines: transferLines(result.results).lines.map((row) => ({
       affiliateId: row.affiliate_id, amount: Number(row.amount_minor), bankCode: row.bank_code,
       bankName: row.bank_name, branchCode: row.branch_code, branchName: row.branch_name,
@@ -754,12 +773,13 @@ export async function markAffiliatePayoutExported(
   }
   const now = input.now ?? new Date().toISOString();
   const result = await db.prepare(
-    `UPDATE affiliate_payout_batches
+    `UPDATE affiliate_payout_batches AS target
         SET state = 'exported', file_checksum = ?, export_object_key = ?,
             export_expires_at = ?, download_token_hash = ?, exported_at = ?,
             export_idempotency_key = ?, export_request_fingerprint = ?, version = version + 1
       WHERE id = ? AND organization_id = ? AND line_account_id = ?
-        AND version = ? AND state = 'created'`,
+        AND version = ? AND state = 'created'
+        AND ${batchAmountsAgreeSql('target')}`,
   ).bind(
     input.checksum, input.objectKey, input.expiresAt, input.downloadTokenHash, now,
     input.idempotencyKey, input.requestFingerprint, input.batchId, input.tenantId,
@@ -1216,7 +1236,7 @@ export interface AffiliateSettlementResume {
     /** 振り込む物があるか。 */
     transferRequired: boolean;
   }>;
-  batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
+  batch: { id: string; state: string; lineCount: number; payeeCount: number; version: number; totalAmount: number } | null;
 }
 
 /** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い時は不明とし、送り直しもさせない。 */
@@ -1323,11 +1343,11 @@ export async function getClosedAccountSettlement(
   }>();
 
   const batch = await db.prepare(
-    `SELECT id, state, line_count, version, total_amount_minor FROM affiliate_payout_batches
+    `SELECT id, state, line_count, version, total_amount_minor, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
       ORDER BY created_at DESC, id DESC LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).first<{
-    id: string; state: string; line_count: number; version: number; total_amount_minor: number;
+    id: string; state: string; line_count: number; version: number; total_amount_minor: number; payee_count: number;
   }>();
 
   const nowMs = Date.parse(input.now ?? new Date().toISOString());
@@ -1374,7 +1394,7 @@ export async function getClosedAccountSettlement(
       };
     }),
     batch: batch
-      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count), version: Number(batch.version), totalAmount: Number(batch.total_amount_minor) }
+      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count), payeeCount: Number(batch.payee_count), version: Number(batch.version), totalAmount: Number(batch.total_amount_minor) }
       : null,
   };
 }

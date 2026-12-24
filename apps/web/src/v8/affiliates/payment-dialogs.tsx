@@ -24,7 +24,7 @@ import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
-import { lacksBank, transferCounts } from './transfer'
+import { batchCountText, lacksBank, transferCounts } from './transfer'
 import { SentenceLines, WholeSentence } from './unconfirmed-bulk'
 
 /** 今読んだ締めの台帳。show は、読んだこの台帳をそのまま画面に出す（期間から取り直さない）。 */
@@ -397,7 +397,7 @@ export function PayoutStepUpDialog({
   onClose,
   onExported,
 }: {
-  batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'> | null
+  batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'> | null
   accountId: string
   onClose: () => void
   onExported: (downloadUrl: string) => void
@@ -438,7 +438,7 @@ export function PayoutStepUpDialog({
     }
   }
 
-  const summary = batch ? `書き出す振込：${formatNumber(batch.lineCount)} 人・${formatYen(batch.totalAmount)}` : undefined
+  const summary = batch ? `書き出す振込：${batchCountText(batch)}・${formatYen(batch.totalAmount)}` : undefined
 
   return (
     <Dialog

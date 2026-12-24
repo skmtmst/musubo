@@ -204,6 +204,8 @@ affiliatePayouts.post(
 
 const nothingToTransfer = (c: Context<Env>) =>
   c.json({ success: false, error: '全員が差し引きなどで0円のため、振り込む相手がいません', code: 'NOTHING_TO_TRANSFER' }, 409);
+const amountMismatch = (c: Context<Env>) =>
+  c.json({ success: false, error: '金額が合いません。運営へお問い合わせください', code: 'PAYOUT_AMOUNT_MISMATCH' }, 409);
 
 affiliatePayouts.post(
   '/api/affiliate-payout-batches',
@@ -233,6 +235,7 @@ affiliatePayouts.post(
         idempotencyKey: key, requestFingerprint,
       });
       if (result.kind === 'not_found') return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
+      if (result.kind === 'amount_mismatch') return amountMismatch(c);
       if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c);
       if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', missingAffiliateIds: result.missingAffiliateIds }, 409);
       if (result.kind === 'changed' || result.kind === 'idempotency_conflict') {
@@ -275,6 +278,7 @@ affiliatePayouts.post(
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
+      if (!replay && !exportData.amountsAgree) return amountMismatch(c);
       if (exportData.lines.length === 0) return nothingToTransfer(c);
       // Original exporter identity lives with the immutable CSV; legacy exports
       // without this metadata always require a new step-up grant (no migration).

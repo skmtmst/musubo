@@ -12,3 +12,7 @@ export function transferCounts(items: Payee[]): string | null {
   const paid = items.filter(hasTransfer).length
   return paid === items.length ? null : `振込あり ${formatNumber(paid)} 人・振込なし ${formatNumber(items.length - paid)} 人`
 }
+
+/** 振込データの数。人数が分からない返事では「人」と言わず、行の数だけを出す。 */
+export const batchCountText = (batch: { payeeCount?: number; lineCount: number }) =>
+  batch.payeeCount === undefined ? `明細 ${formatNumber(batch.lineCount)} 行` : `${formatNumber(batch.payeeCount)} 人`

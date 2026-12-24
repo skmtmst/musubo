@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { decideConversionApproval, setConversionApproval } from '../src/affiliate-offers.js';
 import { getAffiliatePaymentSummaries } from '../src/affiliate-payments.js';
 import {
-  closeAffiliateAccountSettlement, createAffiliatePayoutBatch, getAffiliatePayoutBatchExport, getClosedAccountSettlement,
+  closeAffiliateAccountSettlement, createAffiliatePayoutBatch, getAffiliatePayoutBatchExport, getClosedAccountSettlement, markAffiliatePayoutExported,
   prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile,
 } from '../src/affiliate-payouts.js';
 import { listAffiliateSettlementRecords } from '../src/affiliate-settlement-records.js';
@@ -353,6 +353,95 @@ describe('差し引きなどで0円になった人', () => {
     expect(await single()).toMatchObject({ amount: 0, transferRequired: false });
     await add('sept', '2026-09-10', 500);
     expect(await single()).toMatchObject({ amount: 500, transferRequired: true });
+  });
+});
+
+describe('振込データと締めの金額の照合', () => {
+  const bank = (who: string) => saveAffiliateBankProfile(db, {
+    ...SCOPE, affiliateId: `affiliate-${who}`, bankCode: '0001', bankName: '銀行', branchCode: '001', branchName: '本店', accountType: 'ordinary',
+    encryptedAccountNumber: 'x', accountLast4: '4567', accountHolderName: 'ﾀﾅｶ', accountFingerprint: 'f', expectedVersion: 0, idempotencyKey: `b${who}`, requestFingerprint: 'b',
+  });
+  const TOTAL_UP = "UPDATE affiliate_settlements SET total_amount_minor = total_amount_minor + 100 WHERE id = 's'";
+  const LINE_DOWN = "UPDATE affiliate_settlement_lines SET amount_minor = amount_minor - 1 WHERE settlement_id = 's' AND affiliate_id = 'affiliate-1'";
+  const SWAP = "UPDATE affiliate_settlement_lines SET amount_minor = amount_minor + CASE affiliate_id WHEN 'affiliate-1' THEN 100 ELSE -100 END WHERE settlement_id = 's'";
+  // 田中さんは2行で -200円、もう1人は1行で1,600円。合計は1,400円のまま。
+  const NEGATIVE = "UPDATE affiliate_settlement_lines SET amount_minor = CASE affiliate_id WHEN 'affiliate-1' THEN -100 ELSE 1600 END WHERE settlement_id = 's'";
+  const GONE = "UPDATE affiliate_settlement_lines SET status = 'withheld' WHERE settlement_id = 's' AND affiliate_id = 'affiliate-2'";
+  let settlementId = '';
+  const change = (sql: string) => { expect(sqlite.prepare(sql.replaceAll("'s'", `'${settlementId}'`)).run().changes).toBeGreaterThan(0); };
+  const make = (on = db, key = 'p') => createAffiliatePayoutBatch(on, { ...SCOPE, settlementId, expectedVersion: 1, bankFormat: 'zengin_csv', actorId: 's', idempotencyKey: key, requestFingerprint: key });
+  const count = (table: string) => (sqlite.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c;
+  const made = async () => {
+    const result = await make();
+    if (result.kind !== 'created') throw new Error(result.kind);
+    return result.batch;
+  };
+  const agree = async (batchId: string) => (await getAffiliatePayoutBatchExport(db, { ...SCOPE, batchId }))!.amountsAgree;
+  const mark = (batchId: string) => markAffiliatePayoutExported(db, {
+    ...SCOPE, batchId, expectedVersion: 1, idempotencyKey: 'e', requestFingerprint: 'e', objectKey: 'k', checksum: 'c', expiresAt: '2026-12-01', downloadTokenHash: 't',
+  });
+  beforeEach(async () => {
+    await add('one', '2026-10-10', 700);
+    await add('two', '2026-10-10', 1000, '2');
+    await reject();
+    // 田中さんは700円から取り消しの300円を引いて400円、もう1人は1,000円。
+    expect(await close(OCT)).toBe(1400);
+    settlementId = (await getClosedAccountSettlement(db, OCT))!.settlementId;
+    await bank('1');
+    await bank('2');
+  });
+
+  it.each([['締めの合計が違う', TOTAL_UP], ['行の合計が違う', LINE_DOWN], ['マイナスの人がいて、払う額が締めの合計を超える', NEGATIVE]])('%s時は、振込データを作らない', async (_name, sql) => {
+    change(sql);
+    expect(await make()).toEqual({ kind: 'amount_mismatch' });
+    expect([count('affiliate_payout_batches'), count('affiliate_payout_batch_lines')]).toEqual([0, 0]);
+  });
+
+  it.each([
+    ['締めの合計', TOTAL_UP], ['行の額', LINE_DOWN], ['合計は同じで人ごとの額', SWAP], ['1人の行が対象外になり、中身', GONE],
+    ['締めの版', "UPDATE affiliate_settlements SET version = 2 WHERE id = 's'"], ['締めの状態', "UPDATE affiliate_settlements SET state = 'failed' WHERE id = 's'"],
+  ])('確かめてから書くまでの間に%sが変わっても、1行も書かない', async (_name, sql) => {
+    const racing = new Proxy(db, {
+      get: (target, key) => key === 'batch'
+        ? (statements: D1PreparedStatement[]) => { change(sql); return target.batch(statements); }
+        : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target),
+    });
+    expect(await make(racing)).toEqual({ kind: 'changed' });
+    expect([count('affiliate_payout_batches'), count('affiliate_payout_batch_lines')]).toEqual([0, 0]);
+  });
+
+  it('金額が合えば、作れて書き出せる', async () => {
+    const batch = await made();
+    expect(batch).toMatchObject({ totalAmount: 1400, payeeCount: 2 });
+    expect(await agree(batch.id)).toBe(true);
+    expect((await mark(batch.id)).kind).toBe('exported');
+  });
+
+  it.each([
+    ['締めの合計', TOTAL_UP], ['締めの行', LINE_DOWN], ['締めの人ごとの額', SWAP], ['締めの1人の行が対象外になり、金額', GONE],
+    ['振込データの合計', 'UPDATE affiliate_payout_batches SET total_amount_minor = 1500'],
+    ['振込データの行', "UPDATE affiliate_payout_batch_lines SET amount_minor = amount_minor + 1 WHERE affiliate_id = 'affiliate-2'"],
+  ])('%sが締めと合わない振込データは、書き出さない', async (_name, sql) => {
+    const batch = await made();
+    change(sql);
+    expect(await agree(batch.id)).toBe(false);
+    expect(await mark(batch.id)).toEqual({ kind: 'changed' });
+    expect(sqlite.prepare('SELECT state, version FROM affiliate_payout_batches').get()).toEqual({ state: 'created', version: 1 });
+  });
+
+  it('マイナスの人が入った振込データは、合計が同じでも書き出さない', async () => {
+    const batch = await made();
+    change(NEGATIVE);
+    sqlite.exec("UPDATE affiliate_payout_batch_lines SET amount_minor = CASE affiliate_id WHEN 'affiliate-1' THEN -100 ELSE 1600 END");
+    expect(await agree(batch.id)).toBe(false);
+    expect((await mark(batch.id)).kind).toBe('changed');
+  });
+
+  it('行の数が入っている振込データでも、開き直す時と同じ操作を送り直す時に、人数を数え直す', async () => {
+    const batch = await made();
+    sqlite.exec('UPDATE affiliate_payout_batches SET line_count = 3');
+    expect((await getClosedAccountSettlement(db, OCT))!.batch).toMatchObject({ id: batch.id, lineCount: 3, payeeCount: 2 });
+    expect(await make()).toMatchObject({ kind: 'duplicate', batch: { lineCount: 3, payeeCount: 2 } });
   });
 });
 
