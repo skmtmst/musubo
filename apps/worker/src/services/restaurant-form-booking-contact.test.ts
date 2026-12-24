@@ -48,4 +48,11 @@ describe('フォームのアレルギーの答えを予約の形にする',()=>{
   it('100文字を超える答えは切らずに null（推測しない）',()=>{
     expect(restaurantFormBookingAllergies([allergy('al',{type:'text',choices:undefined})],{al:'あ'.repeat(101)},options)).toBeNull();
   });
+  it('長さと空はお客さまの予約と同じ数え方（表記をそろえた後の文字）で見る',()=>{
+    const text=allergy('al',{type:'text',choices:undefined});
+    expect(restaurantFormBookingAllergies([text],{al:'その他：'},options)).toEqual([]);
+    expect(restaurantFormBookingAllergies([text],{al:'㍿'.repeat(25)},options)).toEqual([{kind:'other',value:'㍿'.repeat(25)}]);
+    expect(restaurantFormBookingAllergies([text],{al:'㍿'.repeat(26)},options)).toBeNull();
+    expect(restaurantFormBookingAllergies([text],{al:'😀'.repeat(100)},options)).toHaveLength(1);
+  });
 });

@@ -1,6 +1,6 @@
 import { formBookingAllergyNeed, formBookingAnswerFailure, type FormBookingAllergyNeed } from '../lib/form-booking-failure.js';
 import AllergyField from '../components/allergy-choices.js';
-import { EMPTY_ALLERGY_DRAFT, allergyPayload, type AllergyDraft } from '../lib/allergy-choice.js';
+import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyPayload, allergyRejected, type AllergyDraft } from '../lib/allergy-choice.js';
 import { jstDate as japanDate, DEFAULT_ALLERGY_OPTIONS, type RestaurantReservationAllergy } from '@line-crm/shared';
 import { useCustomerWords, useCustomerStyle } from '../components/customer-style-scope.js';
 import { LiffApiError, liffErrorMessage } from '../lib/api-error.js';
@@ -461,6 +461,17 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           setAllergyNeed(allergyNeeded);
           setAllergyNeedError(null);
           return allergyNeeded.message;
+        }
+        // 終わりの画面で選んだ答えが断られた：書き方・「なし」の矛盾は欄の下へ。候補が変わった時は次から「そのほか」で送る。
+        const allergyFix = allergies?.length ? allergyInputProblem(err) : null;
+        if (allergyFix && allergyNeed) {
+          setAllergyNeedError(allergyFix);
+          return allergyNeed.message;
+        }
+        if (allergies?.length && allergyNeed && allergyRejected(err)) {
+          setAllergyNeed({ ...allergyNeed, options: [] });
+          setAllergyNeedError(null);
+          return 'お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「この内容で予約する」を押してください';
         }
         const answerFailure = formBookingAnswerFailure(err);
         if (answerFailure) {

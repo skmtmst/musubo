@@ -733,7 +733,11 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const formAllergies=restaurantFormBookingAllergies(inputs,answers,allergyOptions);
  if(!formAllergies)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:'アレルギーは1つ100文字以内で書いてください'},400,['allergies']);
  const allergies=[...formAllergies];
- for(const item of (b.allergies??[]) as RestaurantReservationAllergy[])if(!allergies.some(existing=>existing.kind===item?.kind&&existing.value===item?.value))allergies.push(item);
+ // 終わりの画面で選んだ答えを足す（同じ物は表記・種別の違いを見ずに1つにする）。形の確かめは確定の口が行う。
+ for(const item of (b.allergies??[]) as RestaurantReservationAllergy[]){
+  const key=typeof item?.value==='string'?restaurantReservationAllergyKeys([item]).join():'';
+  if(!key||!allergies.some(existing=>restaurantReservationAllergyKeys([existing]).join()===key))allergies.push(item);
+ }
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.id+':'+block.id));
  const requestId='form_'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
  const base=new URL(c.req.url);base.pathname='/api/liff/restaurant/holds';
@@ -757,5 +761,5 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const allergyProblem=allergyField?restaurantReservationAnswerError({...form.definition,fields:[allergyField]},{allergies}):null;
  if(allergyProblem)return liffBookingJson(c,{success:false,error:'allergy_required',message:allergyProblem,allergyLabel:allergyField!.label,allergyOptions},400);
  base.pathname='/api/liff/restaurant/reservations/'+encodeURIComponent(holdId)+'/confirm';
- return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact,...(allergies.length?{allergies}:{})})},c.env);
+ return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact,allergies})},c.env);
 });

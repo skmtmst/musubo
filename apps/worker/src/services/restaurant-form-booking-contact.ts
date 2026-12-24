@@ -1,4 +1,4 @@
-import { fixedFieldForBlock, normalizeAllergen, type FormInputBlock, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { fixedFieldForBlock, normalizeAllergen, RESTAURANT_RESERVATION_OTHER_MAX, type FormInputBlock, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 /** 本人の保存回答と、その公開版が指定した基本欄だけを使う。複数欄で異なる回答なら推測しない。 */
 export function restaurantFormBookingContact(inputs:FormInputBlock[],answers:Record<string,unknown>) {
@@ -43,8 +43,11 @@ export function restaurantFormBookingAllergies(inputs:FormInputBlock[],answers:R
       const clean=value.trim();
       // 「そのほか」を選んだだけで書いていない時は答えに数えない（フォームの側で止めているが、古い答えのため）。
       if(!clean||clean===otherLabel)continue;
-      if([...clean].length>100)return null;
       const normalized=normalizeAllergen(clean,options);
+      // 「その他：」だけなど、表記をそろえると空になる答えは数えない。
+      if(!normalized)continue;
+      // 長さはお客さまの予約と同じ数え方（表記をそろえた後の文字）で見る。
+      if([...normalizeAllergen(clean)].length>RESTAURANT_RESERVATION_OTHER_MAX)return null;
       const item:RestaurantReservationAllergy=normalized==='なし'||options.includes(normalized)?{kind:'option',value:normalized}:{kind:'other',value:clean};
       const key=normalizeAllergen(item.value,options);
       if(seen.has(key))continue;

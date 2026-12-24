@@ -679,13 +679,22 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
   const plain=await request('/api/liff/restaurant/form-booking',body);
   expect(plain.status).toBe(200);
-  expect((await read(plain)).data.allergies ?? null).toBeNull();
+  // 未回答はお客さまの席予約と同じく空の答え（「なし」にしない）。
+  const plainBooking=(await read(plain)).data;
+  expect(plainBooking.allergies ?? []).toEqual([]);
+  expect(db.raw.prepare('SELECT allergy_note FROM rt_reservations WHERE id=?').get(plainBooking.id)).toEqual({allergy_note:null});
  });
  it('フォームの答えと終わりの画面で選んだ物の両方があれば、合わせて残す',async()=>{
   savedAnswer(true,{blocks:[allergyBlock],answers:{answer_allergy:['卵']}});
   const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key',allergies:[{kind:'option',value:'えび'},{kind:'option',value:'卵'}]});
   expect(response.status).toBe(200);
   expect((await read(response)).data.allergies).toEqual([{kind:'option',value:'卵'},{kind:'option',value:'えび'}]);
+ });
+ it('終わりの画面で選んだ物がフォームの答えと同じ食材なら、表記・種別が違っても1つにする',async()=>{
+  savedAnswer(true,{blocks:[allergyBlock],answers:{answer_allergy:['卵']}});
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key',allergies:[{kind:'other',value:'玉子'}]});
+  expect(response.status,await response.clone().text()).toBe(200);
+  expect((await read(response)).data.allergies).toEqual([{kind:'option',value:'卵'}]);
  });
  it('100文字を超えるフォームの答えは切らずに断る',async()=>{
   savedAnswer(true,{blocks:[{...allergyBlock,type:'text',choices:undefined}],answers:{answer_allergy:'あ'.repeat(101)}});
