@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeRestaurantReservationAllergies, pickRestaurantReservationAllergies, restaurantReservationAllergiesNeedOptions, restaurantReservationAllergyAnswer, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, restaurantReservationAllergiesFromNote, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies } from './restaurant-reservation-allergies.js';
+import { mergeRestaurantReservationAllergies, pickRestaurantReservationAllergies, restaurantReservationAllergiesNeedOptions, restaurantReservationAllergyAnswer, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, restaurantReservationAllergiesFromNote, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies } from './restaurant-reservation-allergies.js';
 import { restaurantReservationAnswerError } from './restaurant-reservation-form.js';
 import { ALLERGY_NONE_WORDS, allergenIdentity, classifyAllergy, sameAllergen } from './allergy-state.js';
 
@@ -152,6 +152,31 @@ describe('答えの中身の比べ方', () => {
     expect(same([{ value: 'なし' }], [{ value: 'ナシ' }])).toBe(false);
     expect(same('無し', [{ value: 'ﾅｼ' }])).toBe(false);
   });
+  it.each(['ナシ', 'ﾅｼ', 'えび'])('お店の「なし」に %s が足された記録：同じ送り直しは同じ、違う品目・「なし」は違う', (item) => {
+    const merged = mergeRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }], [{ kind: 'other', value: item }]);
+    expect(merged.ok).toBe(true);
+    const saved = merged.ok ? merged.values : [];
+    expect(saved.map(entry => entry.value)).toEqual(['なし', item]);
+    expect(sameRestaurantReservationAllergyAnswer([{ value: item }], saved)).toBe(true);
+    // 対照：違う品目・品目を足した・「なし」だけは、今までどおり違う
+    expect(sameRestaurantReservationAllergyAnswer([{ value: '卵' }], saved)).toBe(false);
+    expect(sameRestaurantReservationAllergyAnswer([{ value: item }, { value: '卵' }], saved)).toBe(false);
+    expect(sameRestaurantReservationAllergyAnswer([{ value: 'なし' }], saved)).toBe(false);
+    // 文字の写し（「その他：ナシ」など）でも同じ
+    expect(sameRestaurantReservationAllergyAnswer([{ value: item }], restaurantReservationAllergyLabels(saved).join('、'))).toBe(true);
+  });
+  it('単独の「なし」と品目は、保存済みの側でも区別する', () => {
+    expect(sameRestaurantReservationAllergyAnswer([{ value: 'ナシ' }], [{ value: 'なし' }])).toBe(false);
+    expect(sameRestaurantReservationAllergyAnswer([{ value: 'なし' }], [{ value: 'ナシ' }])).toBe(false);
+    expect(sameRestaurantReservationAllergyAnswer([{ value: '無し' }], [{ value: 'なし' }])).toBe(true);
+  });
+  it('送った側の「なし」と品目の混在は断る（保存済みが混在でも同じとは見ない）', () => {
+    expect(restaurantReservationAllergiesNoneWithOthers([{ value: 'なし' }, { value: 'ナシ' }])).toMatchObject({ ok: false, reason: 'none_with_others' });
+    expect(restaurantReservationAllergiesNoneWithOthers([{ value: 'えび' }, { value: '無し' }])).toMatchObject({ ok: false, reason: 'none_with_others' });
+    expect(restaurantReservationAllergiesNoneWithOthers([{ value: 'なし' }])).toBeNull();
+    expect(restaurantReservationAllergiesNoneWithOthers([{ value: 'ナシ' }, { value: 'えび' }])).toBeNull();
+    expect(sameRestaurantReservationAllergyAnswer([{ value: 'なし' }, { value: 'えび' }], [{ value: 'なし' }, { value: 'えび' }])).toBe(false);
+  });
   it('候補の一覧が要るのは、「なし」以外を候補として選んだ時だけ', () => {
     expect(restaurantReservationAllergiesNeedOptions([{ kind: 'other', value: '卵' }, { kind: 'option', value: 'なし' }])).toBe(false);
     expect(restaurantReservationAllergiesNeedOptions([{ kind: 'option', value: '卵' }])).toBe(true);
@@ -192,6 +217,9 @@ describe('「なし」と品目の総当たり', () => {
         // お店の記録は消さない。お客さまの品目も残る（同じ物なら1つ）
         expect([pair, values[0], values.length]).toEqual([pair, a, same ? 1 : 2]);
         if (kb === 'item') expect([pair, classifyAllergy(merged.ok ? merged.values : []).state]).toEqual([pair, 'present']);
+        // 足した後の記録へ、初回と同じ答えを送り直す（応答が切れた時の再送）：お店の記録が「なし」か同じ物なら同じ。
+        // お店の品目に別の品目を足した記録は、品目の数が違うので今までどおり違う。
+        expect([pair, sameRestaurantReservationAllergyAnswer([{ value: b }], merged.ok ? merged.values : [])]).toEqual([pair, ka === 'none' || same]);
       }
       // 送り直しの比べ
       expect([pair, sameRestaurantReservationAllergyAnswer([{ value: a }], [{ value: b }])]).toEqual([pair, same]);

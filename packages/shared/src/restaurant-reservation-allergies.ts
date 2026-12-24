@@ -1,4 +1,4 @@
-import { normalizeAllergen, sameAllergen, classifyAllergy } from './allergy-state.js';
+import { normalizeAllergen, sameAllergen, classifyAllergy, allergenIdentity } from './allergy-state.js';
 export type RestaurantReservationAllergy =
   | { kind: 'option'; value: string }
   | { kind: 'other'; value: string };
@@ -107,13 +107,27 @@ type AllergyAnswerInput = readonly { value: string }[] | string | null | undefin
 const answerValues = (values: AllergyAnswerInput) =>
   // 文字だけの古い記録（「えび、卵」）は、見せる時の区切りで分けて比べる。
   (typeof values === 'string' ? values.split(/[、,，]/) : (values ?? []).map(item => item.value)).filter(value => !!normalizeAllergen(value));
+/** 保存済みの答えの見え方。お店の「なし」に品目が足された記録は、見せ方と同じく品目だけ（単独の「なし」はそのまま）。 */
+const savedAnswerValues = (values: AllergyAnswerInput) => {
+  const all = answerValues(values);
+  const items = all.filter(value => normalizeAllergen(value) !== 'なし');
+  return items.length ? items : all;
+};
 /**
- * 2つの答えが同じか（送り直しの比べ）。1つずつ種類→整えた後の文字の順に比べ、どちらにも相手と同じ物がある時だけ同じ。
+ * 今送った答えが、保存済みの答えと同じか（送り直しの比べ）。1つずつ種類→整えた後の文字の順に比べ、どちらにも相手と同じ物がある時だけ同じ。
  * 候補か「そのほか」かの違い・表記ゆれ・並び順は同じと見る。未回答どうしは同じ。
+ * 保存済みの側だけ、お店の「なし」と品目が両方入った記録を品目で比べる（初回と同じ送り直しを受付済みとして通す）。
+ * 送った側の「なし」と品目の混在は、この関数の前に restaurantReservationAllergiesNoneWithOthers で断る。
  */
-export function sameRestaurantReservationAllergyAnswer(a: AllergyAnswerInput, b: AllergyAnswerInput): boolean {
-  const left = answerValues(a), right = answerValues(b);
+export function sameRestaurantReservationAllergyAnswer(requested: AllergyAnswerInput, saved: AllergyAnswerInput): boolean {
+  const left = answerValues(requested), right = savedAnswerValues(saved);
   return left.every(x => right.some(y => sameAllergen(x, y))) && right.every(y => left.some(x => sameAllergen(x, y)));
+}
+
+/** 送った答えに「なし」と品目が一緒に入っていれば断る（確定済みの予約への送り直しでも同じ）。 */
+export function restaurantReservationAllergiesNoneWithOthers(values: readonly { value: string }[]): RestaurantReservationAllergyRejection | null {
+  const ids = values.map(item => allergenIdentity(item.value)).filter(id => !!id);
+  return ids.some(id => id.kind === 'none') && ids.some(id => id.kind === 'item') ? { ok: false, reason: 'none_with_others', message: NONE_WITH_OTHERS } : null;
 }
 
 const isNone = (item: RestaurantReservationAllergy) => normalizeAllergen(item.value) === 'なし';

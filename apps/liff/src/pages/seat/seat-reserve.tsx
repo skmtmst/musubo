@@ -718,7 +718,7 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
       if(!target && hold && (conflict?.error==='request_conflict'||conflict?.error==='version_conflict')){
         const notice = (saved: {allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null}) =>
-          allergies && !sameRestaurantReservationAllergyAnswer(saved.allergies?.length ? saved.allergies : saved.allergyNote, allergies)
+          allergies && !sameRestaurantReservationAllergyAnswer(allergies, saved.allergies?.length ? saved.allergies : saved.allergyNote)
             ? `ご予約はすでに受け付けています。${allergyLabel(store) ?? 'アレルギー'}は前の内容（${restaurantReservationAllergyAnswer(saved).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`
             : 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
         if (conflict.error==='request_conflict' && conflict.savedAllergies !== undefined) setError(notice({ allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote }));

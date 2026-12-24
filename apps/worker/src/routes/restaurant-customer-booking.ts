@@ -7,7 +7,7 @@ import { restaurantWriteFollowups } from '../services/restaurant-write-followups
 import { restaurantRequestD1 } from '../services/restaurant-request-d1.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
-import { mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
+import { mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
 import { accountAllergyOptions } from '../services/allergy-options.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
@@ -386,7 +386,10 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       // 確定済みの予約へ送り直した時は、追加する前に「お店に入っている答え」と「今送った答え」を比べる。
       // 減った・増えた・全部外した（空の配列）のどれでも、違えば上書きせずに受付済みと前の内容を返す。
       if (action === 'confirm' && row.status === 'confirmed' && b.allergies !== undefined) {
-        // 形は上で確かめ済み。1つずつ種類（なし／品目）→整えた後の文字の順に比べる。
+        // 形は上で確かめ済み。送った側の「なし」と品目の混在は、確定済みでも比べる前に断る。
+        const mixed = restaurantReservationAllergiesNoneWithOthers(b.allergies as RestaurantReservationAllergy[]);
+        if (mixed) return allergyRejection(c, mixed);
+        // 1つずつ種類（なし／品目）→整えた後の文字の順に比べる。保存済みの「なし」＋品目は品目で比べる（初回と同じ送り直しは通す）。
         if (!sameRestaurantReservationAllergyAnswer(b.allergies as RestaurantReservationAllergy[], existingAllergies ?? row.allergy_note)) return liffBookingJson(c, { success:false, error:'request_conflict', savedAllergies: existingAllergies ?? null, savedAllergyNote: row.allergy_note ?? null }, 409);
       }
       const requestedAllergies = action === 'confirm' && row.status !== 'confirmed' && b.allergies !== undefined ? await validateReservationAllergies(dbFor(c.env), row.store_id, b.allergies, existingAllergies?.filter(item => item.kind === 'option').map(item => item.value) ?? [], row.allergies_json == null ? row.allergy_note?.trim() : undefined, existingAllergies?.filter(item => item.kind === 'other').map(item => item.value) ?? []) : null;

@@ -1590,6 +1590,32 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   expect(resent.status).toBe(409);
   expect(await resent.json()).toMatchObject({error:'request_conflict',savedAllergies:[{kind:'option',value:'なし'}]});
  });
+ it.each([['ナシ','other','ナシ','kata'],['ﾅｼ','other','ナシ','half'],['えび','option','えび','ebi']] as const)('お店の「なし」に「%s」を足して確定した後、応答が切れて同じ送信を送り直すと通る（違う答え・「なし」だけは409、混在は400）',async(item,kind,saved,id)=>{
+  const {data:a}=await read(await hold(`allergy_retry_${id}`));
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?,allergies_json=? WHERE id=?').run('なし',JSON.stringify([{kind:'option',value:'なし'}]),a.id);
+  const {customer_version}=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(a.id) as {customer_version:number};
+  const url=`/api/liff/restaurant/reservations/${a.id}/confirm`;
+  const body={expectedVersion:customer_version,allergies:[{kind,value:item}]};
+  const first=await request(url,body);
+  expect(first.status,await first.clone().text()).toBe(200);
+  const stored=()=>db.raw.prepare('SELECT status,allergy_note,allergies_json FROM rt_reservations WHERE id=?').get(a.id);
+  const after=stored();
+  expect(after).toEqual({status:'confirmed',allergy_note:kind==='other'?`その他：${saved}`:saved,allergies_json:JSON.stringify([{kind:'option',value:'なし'},{kind,value:saved}])});
+  // 初回と同じ送信の送り直し（応答切れ）は受付済みとして通し、保存は変えない
+  const again=await request(url,body);
+  expect(again.status,await again.clone().text()).toBe(200);
+  expect(stored()).toEqual(after);
+  // 対照：違う品目・品目を足した・「なし」だけは今までどおり 409 で前の内容を返す
+  for(const allergies of [[{kind:'other',value:'卵'}],[{kind,value:item},{kind:'other',value:'卵'}],[{kind:'option',value:'なし'}]]){
+   const resent=await request(url,{expectedVersion:customer_version,allergies});
+   expect([allergies,resent.status]).toEqual([allergies,409]);
+   expect(await resent.json()).toMatchObject({error:'request_conflict',savedAllergies:[{kind:'option',value:'なし'},{kind,value:saved}]});
+  }
+  // 送った側の「なし」と品目の混在は、確定済みでも 400（保存済みと同じ並びでも通さない）
+  const mixed=await request(url,{expectedVersion:customer_version,allergies:[{kind:'option',value:'なし'},{kind,value:item}]});
+  expect([mixed.status,((await mixed.json()) as {code?:string}).code]).toEqual([400,'allergy_none_with_others']);
+  expect(stored()).toEqual(after);
+ });
  it('確定済みの予約でも、形の違う入力は比べる前に 400 で断り、保存しない',async()=>{
   const {data:h}=await read(await hold('allergy_shape_confirmed'));
   const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
