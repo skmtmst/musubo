@@ -50,7 +50,7 @@ it('返却2件には旧カードで共有する同じ残りと、それぞれの
  const refund=await twoRefunds(),rows=await entries(),available=await legacyAvailable('friend');
  expect(available).toBeGreaterThan(5);
  const five=rows.get(refund.five)!.legacyRefund!,goal=rows.get(refund.goal)!.legacyRefund!;
- expect(five).toEqual({cardId:card,available,transferable:5,expiresAt:null,rewards:[{id:'five',name:'5個の特典',stamps:5},{id:'goal',name:'20個の特典',stamps:20}]});
+ expect(five).toEqual({cardId:card,available,transferable:5,expiresAt:null,expired:false,rewards:[{id:'five',name:'5個の特典',stamps:5},{id:'goal',name:'20個の特典',stamps:20}]});
  expect(goal).toEqual({...five,transferable:Math.min(20,available)});
  expect([...rows.values()].filter(e=>e.legacyRefund).map(e=>e.id).sort()).toEqual([refund.five,refund.goal].sort());
  expect([...(await entries('shop',false)).values()].some(e=>'legacyRefund' in e)).toBe(false);
@@ -80,10 +80,14 @@ it('最初の引継が終わっていない時は、使える残りがあって�
  expect((await entries()).get(refund.five)!.legacyRefund!.transferable).toBe(0);
 });
 
-it('期限切れ・カード停止中・今のカードを扱わない店の返却には付けない',async()=>{
+it('期限切れは印を残して残り・上限を0にし、カード停止中・今のカードを扱わない店の返却には付けない',async()=>{
  const refund=await twoRefunds();
  f.raw.prepare("UPDATE visit_stamp_wallets SET expires_at='2000-01-01T00:00:00Z' WHERE card_id=?").run(card);
- expect((await entries()).get(refund.five)!.legacyRefund).toBeUndefined();
+ const expired=await entries();
+ for(const id of [refund.five,refund.goal])expect(expired.get(id)!.legacyRefund).toMatchObject({cardId:card,available:0,transferable:0,expired:true,expiresAt:'2000-01-01T00:00:00Z'});
+ // 期限切れは使う口・移す口の両方が断る（画面が両方を灰色にする根拠）。
+ expect((await call(`/api/visit-stamps/cards/${card}/legacy-corrections/use`,'POST',{accountId:'shop',friendId:'friend',rewardId:'five',requestId:'use-expired',reason:'期限後の使用',pin:'1234'})).status).toBe(409);
+ expect((await call(`/api/visit-stamps/cards/${card}/legacy-corrections`,'POST',{accountId:'shop',friendId:'friend',refundEntryId:refund.five,count:1,reason:'期限後の移行'})).status).toBe(409);
  f.raw.prepare('UPDATE visit_stamp_wallets SET expires_at=NULL WHERE card_id=?').run(card);
  expect((await entries()).get(refund.five)!.legacyRefund).toBeDefined();
  f.raw.prepare('UPDATE visit_stamp_cards SET active=0 WHERE is_current=1 AND series_id=?').run(card);

@@ -87,7 +87,11 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
   const base = { id: 'r1', cardId: 'c', friendId: 'f', accountId: 'a', kind: 'reverse', delta: 10, actorId: null, reason: '', createdAt: '2026-01-01T00:00:00Z', originalId: 'e1' }
   const ok = { cardId: 'legacy-1', available: 10, transferable: 4, expiresAt: null, rewards: [{ id: 'r', name: '旧特典', stamps: 10 }] }
   it('形がそろえば、返却の行の id と旧カードの版の id・残り・上限を持つ', () => {
-    expect(legacyRefundOf({ ...base, legacyRefund: ok } as never)).toEqual({ entryId: 'r1', cardId: 'legacy-1', available: 10, transferable: 4, expiresAt: null, rewards: ok.rewards })
+    expect(legacyRefundOf({ ...base, legacyRefund: ok } as never)).toEqual({ entryId: 'r1', cardId: 'legacy-1', refunded: 10, available: 10, transferable: 4, expiresAt: null, expired: false, rewards: ok.rewards })
+  })
+  it('期限切れの印は残り0でも読み、期限切れとして持つ', () => {
+    const mark = { ...ok, available: 0, transferable: 0, expiresAt: '2000-01-01T00:00:00Z', expired: true }
+    expect(legacyRefundOf({ ...base, legacyRefund: mark } as never)).toMatchObject({ entryId: 'r1', refunded: 10, available: 0, transferable: 0, expired: true })
   })
   it.each([
     ['印なし', undefined],

@@ -129,22 +129,23 @@ export function shortDateTime(iso: string): string {
  * 旧ルールのカードで、使用の取り消しで返った分（サーバーが返却の行に付ける印）。
  * cardId は旧カードの版の id（扱う口の :id）。available は旧カードで共有する残り、transferable は今のカードへ移せる上限。
  */
-export type HistoryLegacyRefund = { entryId: string; cardId: string; available: number; transferable: number; expiresAt: string | null; rewards: VisitStampReward[] }
+export type HistoryLegacyRefund = { entryId: string; cardId: string; refunded: number; available: number; transferable: number; expiresAt: string | null; expired: boolean; rewards: VisitStampReward[] }
 export type HistoryRow = { id: string; friendId: string; at: string; count: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
 
-/** 返却の行の印を読む。形が違う・残りが0のときは無い扱い（入口を出さない）。 */
+/** 返却の行の印を読む。形が違う・期限内で残りが0のときは無い扱い（入口を出さない）。期限切れは残り0でも入口を出す（両方を灰色＋理由）。 */
 export function legacyRefundOf(entry: VisitStampEntry): HistoryLegacyRefund | null {
   const raw = (entry as VisitStampEntry & { legacyRefund?: unknown }).legacyRefund
   if (!raw || typeof raw !== 'object') return null
-  const value = raw as { cardId?: unknown; available?: unknown; transferable?: unknown; expiresAt?: unknown; rewards?: unknown }
+  const value = raw as { cardId?: unknown; available?: unknown; transferable?: unknown; expiresAt?: unknown; expired?: unknown; rewards?: unknown }
   if (typeof value.cardId !== 'string' || !value.cardId) return null
-  if (!Number.isSafeInteger(value.available) || (value.available as number) < 1) return null
+  const expired = value.expired === true
+  if (!Number.isSafeInteger(value.available) || (value.available as number) < (expired ? 0 : 1)) return null
   if (!Number.isSafeInteger(value.transferable) || (value.transferable as number) < 0) return null
   if (value.expiresAt !== null && value.expiresAt !== undefined && typeof value.expiresAt !== 'string') return null
   const rewards = Array.isArray(value.rewards)
     ? value.rewards.filter((r): r is VisitStampReward => !!r && typeof r === 'object' && typeof (r as VisitStampReward).id === 'string' && typeof (r as VisitStampReward).name === 'string' && Number.isSafeInteger((r as VisitStampReward).stamps))
     : []
-  return { entryId: entry.id, cardId: value.cardId, available: value.available as number, transferable: value.transferable as number, expiresAt: (value.expiresAt as string | null | undefined) ?? null, rewards }
+  return { entryId: entry.id, cardId: value.cardId, refunded: Math.abs(entry.delta), available: value.available as number, transferable: value.transferable as number, expiresAt: (value.expiresAt as string | null | undefined) ?? null, expired, rewards }
 }
 
 /**

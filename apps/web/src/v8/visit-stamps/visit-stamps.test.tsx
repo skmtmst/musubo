@@ -676,6 +676,16 @@ describe('旧ルールの返却分の入口', () => {
     await waitFor(() => expect(fx.transferLegacy).toHaveBeenCalledWith('legacy-card-1', { accountId: 'acc-1', friendId: 'f1', refundEntryId: 'r1', count: 4, reason: '取り消した分を移す' }))
   })
 
+  it('期限切れの印の返却は入口を出し、開くと移す・使うとも灰色＋理由（返った個数で書く）', async () => {
+    withRefund(refund({ available: 0, transferable: 0, expiresAt: '2026-12-01T15:00:00.000Z', expired: true }))
+    const dialog = await openDialog()
+    expect((within(dialog).getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)
+    expect(within(dialog).getByText('期限が切れているため移せません。')).toBeTruthy()
+    expect(within(dialog).getByText('期限が切れているため使えません。')).toBeTruthy()
+    expect(within(dialog).getByText(/返った10個の扱いを選びます/)).toBeTruthy()
+  })
+
   it('印の無い行には入口を出さない', async () => {
     withRefund(null)
     await openMenu()

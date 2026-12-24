@@ -96,10 +96,10 @@ export const LEGACY_USE_EXPIRED = '期限が切れているため使えません
 /**
  * count は旧カードで共有する返却の残り、transferable は今のカードへ移せる上限（サーバーの値をそのまま使う）。
  * transferLock・useLock は権限で選べない時の理由（灰色＋理由）。
- * expiresAt は旧カードの期限。開いた時点で過ぎていれば、移すも使うも初めから選べない（サーバーも期限切れの残りを0として断る）。
+ * expiresAt は旧カードの期限。expired（サーバーの印）か、開いた時点で期限が過ぎていれば、移すも使うも初めから選べない（サーバーも期限切れの残りを0として断る）。
  */
-export function LegacyCorrectionDialog({ open, friendName, count, transferable = count, expiresAt = null, rewards, transferLock, useLock, busy, error, onCancel, onTransfer, onUse }: {
-  open: boolean; friendName: string; count: number; transferable?: number; expiresAt?: string | null; rewards: readonly VisitStampReward[]; transferLock?: string; useLock?: string; busy: boolean; error?: string
+export function LegacyCorrectionDialog({ open, friendName, count, transferable = count, expiresAt = null, expired: expiredMark = false, rewards, transferLock, useLock, busy, error, onCancel, onTransfer, onUse }: {
+  open: boolean; friendName: string; count: number; transferable?: number; expiresAt?: string | null; expired?: boolean; rewards: readonly VisitStampReward[]; transferLock?: string; useLock?: string; busy: boolean; error?: string
   onCancel: () => void; onTransfer: (input: { count: number; reason: string }) => void; onUse: (input: { rewardId: string; reason: string; pin: string }) => void
 }) {
   const [choice, setChoice] = useState<LegacyCorrectionChoice | ''>('')
@@ -111,7 +111,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときだけ選択と欄の印を空にする
   useEffect(() => { if (open) { setChoice(''); setRewardId(''); setReason(''); setPin(''); fields.reset() } }, [open])
   const notes = legacyChoiceNotes(transferable)
-  const expired = expiresAt !== null && Date.parse(expiresAt) <= Date.now()
+  const expired = expiredMark || (expiresAt !== null && Date.parse(expiresAt) <= Date.now())
   const transferOff = transferable < 1 || expired
   const useOff = usable.length === 0 || expired
   fields.define('choice', '返った分の使い方', () => (choice ? null : '使い方を選んでください。'), { required: true })
