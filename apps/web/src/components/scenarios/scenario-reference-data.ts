@@ -87,8 +87,9 @@ export const scenarioReferenceData = {
     cache.load(`friend-fields:${accountId}`, () =>
       api.friendFields.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).catch(emptyWhenFeatureDisabled)),
   supportMarks: (accountId: string) =>
-    cache.load(`support-marks:${accountId}`, () =>
-      api.supportMarks.list(accountId, { suppressFeatureDisabledEvent: true }).catch(emptyWhenFeatureDisabled)),
+    /* 保管中も読む。保管中のマークを選んだ処理を「見つからない」と言わないため。新しく選ぶ候補には出さない。 */
+    cache.load(`support-marks-with-archived:${accountId}`, () =>
+      api.supportMarks.list(accountId, { suppressFeatureDisabledEvent: true, includeArchived: true }).catch(emptyWhenFeatureDisabled)),
   scenarios: (accountId?: string | null) =>
     cache.load(`scenarios:${scopeKey(accountId)}`, () =>
       api.scenarios.list({ ...(accountId ? { accountId } : {}), limit: 200 })),

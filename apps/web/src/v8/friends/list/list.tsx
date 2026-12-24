@@ -390,31 +390,40 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
 
   const loadOptions = useCallback(async () => {
     const requestedAccountId = selectedAccountId
+    /* 前のアカウントの候補を、詳細条件・保存した検索・まとめて操作の窓へ渡さない。 */
+    setAllTags([]); setOperators([]); setScenarios([])
     setOptionStatus({ tags: 'loading', operators: 'loading', scenarios: 'loading' })
-    const [tagResult, operatorResult, scenarioResult] = await Promise.allSettled([
-      api.tags.list(requestedAccountId ? { accountId: requestedAccountId } : undefined),
-      loadOperators(requestedAccountId),
-      api.scenarios.list(requestedAccountId ? { accountId: requestedAccountId } : undefined),
+    setOptionsFailed(false)
+    const current = () => loadContextRef.current.accountId === requestedAccountId
+    /* 種類ごとに届いた順で出す。遅い1本がほかの種類を待たせない。 */
+    const settle = <T,>(kind: 'tags' | 'operators' | 'scenarios', request: () => Promise<{ success: boolean; data?: T }>, apply: (data: T) => void) =>
+      Promise.resolve().then(request).then((result) => {
+        if (!current()) return
+        if (result.success && result.data !== undefined) apply(result.data)
+        const ready = result.success && result.data !== undefined
+        setOptionStatus((now) => ({ ...now, [kind]: ready ? 'ready' : 'error' }))
+        if (!ready) setOptionsFailed(true)
+      }, () => {
+        if (!current()) return
+        setOptionStatus((now) => ({ ...now, [kind]: 'error' }))
+        setOptionsFailed(true)
+      })
+    await Promise.all([
+      settle('tags', () => api.tags.list(requestedAccountId ? { accountId: requestedAccountId } : undefined), setAllTags),
+      settle('operators', () => loadOperators(requestedAccountId), setOperators),
+      settle('scenarios', () => api.scenarios.list(requestedAccountId ? { accountId: requestedAccountId } : undefined), setScenarios),
     ])
-    if (loadContextRef.current.accountId !== requestedAccountId) return
-    const ok = (result: PromiseSettledResult<{ success: boolean }>) => result.status === 'fulfilled' && result.value.success
-    if (tagResult.status === 'fulfilled' && tagResult.value.success) setAllTags(tagResult.value.data)
-    if (operatorResult.status === 'fulfilled' && operatorResult.value.success) setOperators(operatorResult.value.data)
-    if (scenarioResult.status === 'fulfilled' && scenarioResult.value.success) setScenarios(scenarioResult.value.data)
-    setOptionStatus({ tags: ok(tagResult) ? 'ready' : 'error', operators: ok(operatorResult) ? 'ready' : 'error', scenarios: ok(scenarioResult) ? 'ready' : 'error' })
-    setOptionsFailed(!ok(tagResult) || !ok(operatorResult) || !ok(scenarioResult))
   }, [selectedAccountId])
 
   const loadMarks = useCallback(async () => {
     const requestedAccountId = selectedAccountId
-    if (!requestedAccountId || !marksEnabled) {
-      setMarks([])
-      return
-    }
+    setMarks([])
+    if (!requestedAccountId || !marksEnabled) return
     try {
       const markResponse = await api.supportMarks.list(requestedAccountId, { suppressFeatureDisabledEvent: true })
       if (loadContextRef.current.accountId !== requestedAccountId) return
       if (markResponse.success) setMarks(markResponse.data)
+      else setOptionsFailed(true)
     } catch {
       if (loadContextRef.current.accountId !== requestedAccountId) return
       setOptionsFailed(true)

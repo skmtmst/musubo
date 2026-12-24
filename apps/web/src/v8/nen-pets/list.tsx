@@ -113,7 +113,7 @@ export default function PetsListV8({
           aria-label="主食で絞り込む"
           noun="主食"
           candidatesStatus={data ? 'ready' : status === 'error' ? 'error' : status === 'forbidden' ? 'forbidden' : 'loading'}
-          candidatesFixed={['']}
+          candidatesFixed={['', 'none']}
           onRetryCandidates={() => void load()}
           valuePrefix="主食"
           width={140}

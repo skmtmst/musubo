@@ -13,6 +13,10 @@ vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mo
 const net = vi.hoisted(() => ({
   updates: [] as Array<{ scenarioId: string; actionId: string; patch: unknown }>,
   tags: (async () => ({ success: true as const, data: [] as unknown[] })) as () => Promise<unknown>,
+  commonVars: (async () => ({ success: true as const, data: [] as unknown[] })) as () => Promise<unknown>,
+  events: (async () => ({ success: true as const, data: [] as unknown[] })) as () => Promise<unknown>,
+  marks: (async () => ({ success: true as const, data: [] as unknown[] })) as () => Promise<unknown>,
+  actions: null as unknown[] | null,
 }))
 
 const SEED_ACTION = {
@@ -39,12 +43,12 @@ vi.mock('./scenario-reference-data', () => ({
   scenarioReferenceData: {
     tags: () => net.tags(),
     friendFields: async () => ({ success: true as const, data: [] }),
-    supportMarks: async () => ({ success: true as const, data: [] }),
+    supportMarks: () => net.marks(),
     scenarios: async () => ({ success: true as const, data: [] }),
-    commonVars: async () => ({ success: true as const, data: [] }),
+    commonVars: () => net.commonVars(),
     templates: async () => ({ success: true as const, data: [] }),
     reminders: async () => ({ success: true as const, data: [] }),
-    events: async () => ({ success: true as const, data: [] }),
+    events: () => net.events(),
   },
 }))
 
@@ -56,7 +60,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       scenarios: {
         list: async () => ({ success: true as const, data: [] }),
         actions: {
-          list: async () => ({ success: true as const, data: [SEED_ACTION] }),
+          list: async () => ({ success: true as const, data: net.actions ?? [SEED_ACTION] }),
           update: async (scenarioId: string, actionId: string, patch: unknown) => {
             net.updates.push({ scenarioId, actionId, patch })
             return { success: true as const, data: {} }
@@ -77,6 +81,10 @@ afterEach(() => {
   cleanup()
   net.updates = []
   net.tags = async () => ({ success: true as const, data: [] })
+  net.commonVars = async () => ({ success: true as const, data: [] })
+  net.events = async () => ({ success: true as const, data: [] })
+  net.marks = async () => ({ success: true as const, data: [] })
+  net.actions = null
 })
 
 async function renderEditor() {
@@ -111,20 +119,46 @@ it('読み終えて選んだタグが無い時だけ、選び直しを求める'
   expect(tagField()).toContain('タグは今は選べません')
 })
 
-it('畳んだ見出しは、読み込み中・読めなかった時に選んだタグを「名称不明のタグ」と言わない', async () => {
+it('畳んだ見出しは、読み込み中・読めなかった時に選んだタグを見つからないと言わない', async () => {
   net.tags = () => new Promise(() => {})
   await renderEditor()
   expect(document.body.textContent).toContain('タグを追加（タグの名前を読み込んでいます）')
-  expect(document.body.textContent).not.toContain('名称不明のタグ')
+  expect(document.body.textContent).not.toContain('選んだタグが見つかりません')
   cleanup()
   net.tags = async () => ({ success: false as const, error: 'offline' })
   await renderEditor()
   expect(document.body.textContent).toContain('タグを追加（タグの名前を読み込めませんでした）')
-  expect(document.body.textContent).not.toContain('名称不明のタグ')
+  expect(document.body.textContent).not.toContain('選んだタグが見つかりません')
 })
 
-it('畳んだ見出しは、読み終えて選んだタグが無い時だけ「名称不明のタグ」と言う', async () => {
+it('畳んだ見出しは、読み終えて選んだタグが無い時だけ見つからないと言う', async () => {
   net.tags = async () => ({ success: true as const, data: [{ id: 't-other', name: '別のタグ' }] })
   await renderEditor()
-  expect(document.body.textContent).toContain('タグを追加「名称不明のタグ」')
+  expect(document.body.textContent).toContain('タグを追加（選んだタグが見つかりません）')
+})
+
+it('機能を使っていない種類があっても、読めたタグは名前で言う', async () => {
+  net.tags = async () => ({ success: true as const, data: [{ id: 't-saved', name: 'VIP顧客' }] })
+  net.commonVars = async () => ({ success: false as const, error: 'feature_disabled' })
+  await renderEditor()
+  expect(screen.getAllByRole('button', { name: 'タグを追加「VIP顧客」' }).length).toBeGreaterThan(0)
+  expect(document.body.textContent).not.toContain('候補を読み込めませんでした')
+})
+
+it('ほかの種類が読めなくても、読めたタグは名前で言い、読めなかったことは知らせる', async () => {
+  net.tags = async () => ({ success: true as const, data: [{ id: 't-saved', name: 'VIP顧客' }] })
+  net.events = async () => ({ success: false as const, error: 'offline' })
+  await renderEditor()
+  expect(screen.getAllByRole('button', { name: 'タグを追加「VIP顧客」' }).length).toBeGreaterThan(0)
+  expect(document.body.textContent).toContain('候補を読み込めませんでした。もう一度お試しください。')
+})
+
+it('保管中の対応マークを選んだ処理は、保管中と添えて名前で言う', async () => {
+  net.actions = [{ ...SEED_ACTION, actionType: 'support_mark', config: { markId: 'm-old' } }]
+  net.marks = async () => ({ success: true as const, data: [{ id: 'm-old', name: '要折り返し', archivedAt: '2026-11-01T00:00:00Z' }] })
+  await act(async () => {
+    render(<ActionEditor scenarioId="sc-1" hook="scenario_completed" title="テストのあと" onClose={() => {}} />)
+  })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(screen.getAllByRole('button', { name: '対応マークを「要折り返し（保管中）」に変更' }).length).toBeGreaterThan(0)
 })

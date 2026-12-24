@@ -115,6 +115,8 @@ export default function EntitySelect(props: EntitySelectProps) {
   const previewAccountName = props.accountId === undefined || props.accountId === account?.selectedAccountId ? account?.selectedAccount?.name : undefined
   const heads = splitOptionHeads(options, props.label)
   const candidatesUnsettled = props.candidatesStatus === 'loading' || props.candidatesStatus === 'error' || props.candidatesStatus === 'forbidden'
+  /* 選んでいるのが固定の選択肢（すべて・未設定など）なら、候補の読み込みに関係なくその名前で言う。 */
+  const fixedChosen = Boolean(props.candidatesFixed && props.value != null && props.candidatesFixed.includes(String(props.value)) && options.some((option) => option.value === String(props.value)))
   const shownOptions = props.candidatesFixed && candidatesUnsettled ? options.filter((option) => props.candidatesFixed!.includes(option.value)) : options
   const items = shownOptions.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
@@ -126,7 +128,7 @@ export default function EntitySelect(props: EntitySelectProps) {
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
   const candidatesNotice = props.candidatesStatus === 'loading' ? <ListState kind="loading" /> : props.candidatesStatus === 'forbidden' ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : props.candidatesStatus === 'error' ? <ListState kind="error" title={`${noun}を読み込めませんでした`} onRetry={props.onRetryCandidates} /> : undefined
   const common = {
-    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind && props.candidatesStatus !== 'forbidden' ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
+    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: fixedChosen ? 'ready' : props.candidatesStatus, createHref: kind && props.candidatesStatus !== 'forbidden' ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
     disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     confirmLabel: props.confirmLabel, placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
     // 固定の項目を渡さない欄は、候補を読み終えるまで・読めなかった時に窓の候補を知らせに替えて確定を押せなくする。

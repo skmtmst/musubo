@@ -122,6 +122,19 @@ describe('主食で絞り込むの読み込みの状態', () => {
     expect(productValue()).toContain('いつものごはん')
   })
 
+  it('「主食：未設定」は一覧を読めない時も固定の選択肢として出す', async () => {
+    window.history.replaceState(null, '', `/?query=${encodeURIComponent(JSON.stringify({ q: '', species: '', product: 'none', weight: '', sort: 'updated_desc' }))}`)
+    fetchApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/nen/pets?')) return { success: false, error: 'offline' }
+      return { success: true, data: {} }
+    })
+    await render('pets')
+    expect(productValue()).toContain('主食：未設定')
+    await click(document.querySelector('[aria-label="主食で絞り込む"]') ?? undefined)
+    const dialogs = screen.getAllByRole('dialog')
+    expect(within(dialogs[dialogs.length - 1]).getByRole('radio', { name: /未設定/ })).toBeTruthy()
+  })
+
   it('読み込み中は、選んだ主食を「今は選べません」と言わない', async () => {
     fetchApi.mockImplementation(async (path: string) => {
       if (path.startsWith('/api/nen/pets?')) return new Promise(() => {})
