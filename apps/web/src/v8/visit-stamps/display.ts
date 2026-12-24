@@ -132,6 +132,15 @@ export function shortDateTime(iso: string): string {
 export type HistoryLegacyRefund = { entryId: string; cardId: string; refunded: number; available: number; transferable: number; expiresAt: string | null; expired: boolean; rewards: VisitStampReward[] }
 export type HistoryRow = { id: string; friendId: string; at: string; count: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
 
+/** 返却の行の印のうち、移動が受け付け中のもの（サーバーの記録）。画面を読み直した・別の端末でも［続ける］を出すために使う。 */
+export function pendingLegacyOperations(entries: readonly VisitStampEntry[]): Array<{ operationId: string; cardId: string; accountId: string; friendId: string }> {
+  return entries.flatMap((entry) => {
+    const raw = (entry as VisitStampEntry & { legacyRefund?: { cardId?: unknown; pendingOperationId?: unknown } | null }).legacyRefund
+    return raw && typeof raw.pendingOperationId === 'string' && raw.pendingOperationId && typeof raw.cardId === 'string' && raw.cardId && entry.accountId && entry.friendId
+      ? [{ operationId: raw.pendingOperationId, cardId: raw.cardId, accountId: entry.accountId, friendId: entry.friendId }] : []
+  })
+}
+
 /** 返却の行の印を読む。形が違う・期限内で残りが0のときは無い扱い（入口を出さない）。期限切れは残り0でも入口を出す（両方を灰色＋理由）。 */
 export function legacyRefundOf(entry: VisitStampEntry): HistoryLegacyRefund | null {
   const raw = (entry as VisitStampEntry & { legacyRefund?: unknown }).legacyRefund
@@ -161,7 +170,7 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
     .filter((e) => e.kind === 'reverse' && !(e.originalId && onPage.has(e.originalId)))
     .map((e) => ({
       id: e.id, friendId: e.friendId, at: e.createdAt,
-      count: `${e.delta >= 0 ? '+' : '−'}${Math.abs(e.delta)} 個（取り消しで戻った分）`,
+      count: e.delta >= 0 ? `+${Math.abs(e.delta)} 個（取り消しで戻った分）` : `−${Math.abs(e.delta)} 個（取り消しで減った分）`,
       why: e.reason || KIND_LABEL[e.kind] || e.kind, actor: who(e.actorId),
       reversed: false, reversible: false, legacyRefund: legacyRefundOf(e),
     }))

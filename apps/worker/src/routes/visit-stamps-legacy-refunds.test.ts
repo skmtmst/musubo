@@ -65,6 +65,11 @@ it('移せる上限の数で移す口が通り、1つ多いと断られる。移
  expect(moved.transferable).toBe(0);
  expect(other.available).toBe(before.available-before.transferable);expect(moved.available).toBe(other.available);
  expect(other.transferable).toBe(Math.min(20,other.available));
+ const firstApplied=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_award_operations WHERE legacy_refund_entry_id=?').get(refund.five);
+ expect(firstApplied).toEqual({n:1});
+ expect((await call(`/api/visit-stamps/cards/${before.cardId}/legacy-corrections`,'POST',body(before.transferable))).status).toBe(200);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_award_operations WHERE legacy_refund_entry_id=?').get(refund.five)).toEqual(firstApplied);
+ expect((await entries()).get(refund.goal)!.legacyRefund).toEqual(other);
 });
 
 it('返した cardId と rewards の id で、旧特典として使う口が通る',async()=>{

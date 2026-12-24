@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard, VisitStampRewardGroup, VisitStampWallet } from '@line-crm/shared'
 
@@ -72,7 +72,7 @@ it('別の操作が進んでいると断られたら、名前入りの処理中�
   api.operation.mockResolvedValue({ success: true, data: { id: 'op-1', status: 'pending', total: 3, applied: 1 } })
   api.resume.mockResolvedValue({ success: true, data: { id: 'op-1', status: 'completed', total: 3, applied: 3 } })
   view()
-  expect(await screen.findByText('処理中：山田さんの操作を進めています（1 / 3）。［続ける］で同じ操作を進めます')).toBeTruthy()
+  expect(await screen.findByText('処理中：山田さんの操作（1 / 3）。［続ける］で進めます')).toBeTruthy()
   expect(api.operation).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-1')
   fireEvent.click(screen.getByRole('button', { name: '続ける' }))
   await waitFor(() => expect(api.resume).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-1'))
@@ -80,10 +80,39 @@ it('別の操作が進んでいると断られたら、名前入りの処理中�
   expect(screen.queryByRole('button', { name: '続ける' })).toBeNull()
 })
 
-it('手入力の押印で断られた操作IDを受け取ると、表の下に処理中の帯を出す', async () => {
+const heldOf = (operationId: string, cardId = 'card-1', friendId = 'f1') => ({ key: { operationId, cardId, accountId: 'acc-1', friendId }, friendName: '山田', what: '手入力の押印' })
+
+it('手入力の押印で控えた操作（組がこのカードと同じ）は、表の下に処理中の帯を出す', async () => {
   api.operation.mockResolvedValue({ success: true, data: { id: 'op-2', status: 'pending', total: 2, applied: 0 } })
-  render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} pendingFromAction="op-2" onRevoked={() => {}} />)
-  expect(await screen.findByText('処理中：山田さんの操作を進めています（0 / 2）。［続ける］で同じ操作を進めます')).toBeTruthy()
+  render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} held={heldOf('op-2')} onRevoked={() => {}} />)
+  expect(await screen.findByText('処理中：山田さんの手入力の押印（0 / 2）。［続ける］で進めます')).toBeTruthy()
+  expect(api.operation).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-2')
+})
+
+it('組のカードが違う控え（旧カードの操作）は、このカードの ID で読まず続けない', async () => {
+  render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} held={heldOf('op-legacy', 'legacy-card-1')} onRevoked={() => {}} />)
+  expect(await screen.findByText('使える特典 2件')).toBeTruthy()
+  expect(api.operation).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: '続ける' })).toBeNull()
+})
+
+it('遅れて届いた状態は、表示している人が替わった後は出さない', async () => {
+  let answer: (value: unknown) => void = () => {}
+  api.operation.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const { rerender } = render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} held={heldOf('op-slow')} onRevoked={() => {}} />)
+  await waitFor(() => expect(api.operation).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-slow'))
+  rerender(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f2" friendName="佐藤" canManage reloadKey={0} held={heldOf('op-slow')} onRevoked={() => {}} />)
+  await act(async () => { answer({ success: true, data: { id: 'op-slow', status: 'pending', total: 3, applied: 1 } }) })
+  expect(screen.queryByText(/処理中：/)).toBeNull()
+})
+
+it('［続ける］は同じ描画中に2回押しても送信は1回', async () => {
+  api.operation.mockResolvedValue({ success: true, data: { id: 'op-3', status: 'pending', total: 2, applied: 0 } })
+  api.resume.mockImplementation(() => new Promise(() => {}))
+  render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} held={heldOf('op-3')} onRevoked={() => {}} />)
+  const button = await screen.findByRole('button', { name: '続ける' })
+  act(() => { button.click(); button.click() })
+  expect(api.resume).toHaveBeenCalledTimes(1)
 })
 
 it('pendingOperationId は operation_pending と操作IDがそろった時だけ返す', async () => {

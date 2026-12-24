@@ -62,7 +62,7 @@ export function MilestoneSummaryTable({ rows, canManage, onRevoke }: {
 /** 表の下の帯。満杯・処理中を、どの人のことか名前を入れて並べる。間隔は NoticeStack が持つ。 */
 export function MilestoneNotices({ rows, pending, resumingId, onResume }: {
   rows: readonly MilestoneSummaryRow[]
-  /** what は何の処理か（例：旧特典の移動）。無い時は「操作」。 */
+  /** what は何の処理か（例：旧特典の移動）。無い時は「操作」。total が 0（状態を読めない）の時は数を出さない。 */
   pending: ReadonlyArray<{ friendId: string; operation: Pick<VisitStampOperationStatus, 'id' | 'status' | 'total' | 'applied'>; what?: string }>
   resumingId: string | null
   onResume: (friendId: string, operationId: string) => void
@@ -75,7 +75,7 @@ export function MilestoneNotices({ rows, pending, resumingId, onResume }: {
     {full.map((row) => <Notice key={`full-${row.friendId}`} tone="success" heading={`${name(row.friendId)}：${MILESTONE_FULL_TITLE}`} message={MILESTONE_FULL_NOTE} />)}
     {running.map(({ friendId, operation, what }) => (
       <Notice key={`pending-${operation.id}`} tone="warn" statusWord={false}
-        message={`処理中：${name(friendId)}の${what ?? '操作'}を進めています（${Math.abs(operation.applied)} / ${Math.abs(operation.total)}）。［続ける］で同じ操作を進めます`}
+        message={`処理中：${name(friendId)}の${what ?? '操作'}${operation.total ? `（${Math.abs(operation.applied)} / ${Math.abs(operation.total)}）` : ''}。［続ける］で進めます`}
         action={<Button variant="secondary" size="compact" busy={resumingId === operation.id} onClick={() => onResume(friendId, operation.id)}>続ける</Button>} />
     ))}
   </NoticeStack>

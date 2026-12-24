@@ -54,9 +54,10 @@ export interface VisitStampOperationStatus {id:string;status:'pending'|'complete
  * 旧ルールのカードで、旧特典の使用取消で返った分。店の記録一覧（新しい契約の印つき）で返却の行にだけ付く。
  * cardId は扱う口の :id（旧カードの版）。available は旧カードで共有する残り、transferable は今のカードへ移せる上限。
  * expired は旧カードの期限切れ。期限切れでも印は返し、available・transferable は 0（使う口・移す口とも断るため）。
- * 印を返さない行：旧カードが終わる前・カード停止中・今のカードを扱わない店・個人情報を削除した方・期限内で残りが0。
+ * pendingOperationId はこの返却の移動が受け付け中の時の操作の番号（無ければ null）。受け付け中なら残りが0でも印を返す。
+ * 印を返さない行：旧カードが終わる前・カード停止中・今のカードを扱わない店・個人情報を削除した方・期限内で残りが0（受け付け中を除く）。
  */
-export interface VisitStampLegacyRefund { cardId: string; available: number; transferable: number; expiresAt: string | null; expired: boolean; rewards: VisitStampReward[] }
+export interface VisitStampLegacyRefund { cardId: string; available: number; transferable: number; expiresAt: string | null; expired: boolean; rewards: VisitStampReward[]; pendingOperationId: string | null }
 export interface VisitStampEntry { id: string; cardId: string; friendId: string; accountId: string; kind: string; delta: number; actorId: string | null; reason: string; createdAt: string; originalId: string | null; legacyRefund?: VisitStampLegacyRefund }
 export interface VisitStampPaperInput { photoUrl: string; stamps: number }
 export interface VisitStampRedemption { id: string; cardId: string; rewardId: string; rewardName: string; stamps: number; status: 'offered'|'used'|'cancelled';issuedCardId?:string }

@@ -149,7 +149,7 @@ describe('店の今のカード', () => {
     expect(container.innerHTML).toBe('')
     rerender(<MilestoneNotices rows={rows} pending={[{ friendId: 'f1', operation: { id: 'op1', status: 'pending', total: -300, applied: -120 } }]} resumingId={null} onResume={onResume} />)
     expect(screen.getByText('鈴木さん：ゴールしました！')).toBeTruthy()
-    expect(screen.getByText(/^処理中：山田さんの操作を進めています（120 \/ 300）/)).toBeTruthy()
+    expect(screen.getByText(/^処理中：山田さんの操作（120 \/ 300）。［続ける］で進めます$/)).toBeTruthy()
     expect(screen.queryByText(/要確認/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '続ける' }))
     expect(onResume).toHaveBeenCalledWith('f1', 'op1')

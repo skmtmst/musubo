@@ -36,7 +36,7 @@ vi.mock('@/lib/visit-stamps-api', () => ({
     cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
     wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
   },
-  visitStampMilestoneApi: { transferLegacy: fx.transferLegacy, useLegacy: fx.useLegacy, operation: fx.operation, resume: fx.resume },
+  visitStampMilestoneApi: { wallet: fx.wallet, transferLegacy: fx.transferLegacy, useLegacy: fx.useLegacy, operation: fx.operation, resume: fx.resume },
 }))
 vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
@@ -45,6 +45,7 @@ vi.mock('@/lib/api', () => ({
 }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
+import { forgetHeldStampOperationsInMemory } from './held-operation-memory'
 import { notifyToast } from '@/components/shared/toast'
 
 const card = {
@@ -57,6 +58,8 @@ const card = {
 
 beforeEach(() => {
   fx.accountId = 'acc-1'
+  sessionStorage.clear()
+  forgetHeldStampOperationsInMemory()
   flushListUrlState()
   window.history.replaceState(null, '', '/visit-stamps')
   fx.replace.mockImplementation((href: string) => {
@@ -642,14 +645,14 @@ describe('旧ルールの返却分の入口', () => {
     { id: 'e1', cardId: 'legacy-card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: -10, actorId: 's1', reason: '旧デザート', createdAt: '2026-01-13T09:10:00.000Z', originalId: null },
     { id: 'r1', cardId: 'legacy-card-1', friendId: 'f1', accountId: 'acc-1', kind: 'reverse', delta: 10, actorId: 's1', reason: '取り消し', createdAt: '2026-01-14T09:10:00.000Z', originalId: 'e1', ...(legacyRefund ? { legacyRefund } : {}) },
   ], total: 2, page: 1, pageSize: 5 } })
-  const openMenu = async () => {
-    window.history.replaceState(null, '', '/visit-stamps?tab=history')
+  const openMenu = async (friendId?: string) => {
+    window.history.replaceState(null, '', friendId ? `/visit-stamps?tab=history&friend=${friendId}` : '/visit-stamps?tab=history')
     render(<VisitStampsV8 />)
     await screen.findByRole('table', { name: '押した・使った記録' })
     fireEvent.click(screen.getAllByRole('button', { name: /記録のその他操作/ })[0])
   }
-  const openDialog = async () => {
-    await openMenu()
+  const openDialog = async (friendId?: string) => {
+    await openMenu(friendId)
     fireEvent.click(await screen.findByRole('menuitem', { name: '返った分の扱いを決める' }))
     return screen.findByRole('dialog', { name: '旧ルールの返却分' })
   }
@@ -736,6 +739,69 @@ describe('旧ルールの返却分の入口', () => {
     expect(fx.transferLegacy).not.toHaveBeenCalled()
   })
 
+  it.each(['連打', '読み直し'] as const)('受け付け中の帯は%sでも安全に扱う（連打は送信1回・読み直しでも帯が残る）', async (mode) => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-resume' } }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-resume', status: 'pending', total: 4, applied: 1 } })
+    fx.resume.mockImplementation(() => new Promise(() => {}))
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '返却分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    const button = await screen.findByRole('button', { name: '続ける' })
+    if (mode === '連打') {
+      act(() => { button.click(); button.click() })
+      expect(fx.resume).toHaveBeenCalledTimes(1)
+      return
+    }
+    cleanup()
+    forgetHeldStampOperationsInMemory()
+    render(<VisitStampsV8 />)
+    await screen.findByRole('table', { name: '押した・使った記録' })
+    expect(await screen.findByRole('button', { name: '続ける' })).toBeTruthy()
+    expect(screen.getByText(/見本 183さんの旧特典の移動（1 \/ 4）/)).toBeTruthy()
+  })
+
+  it('別の端末・保存の無い画面でも、サーバーの記録で受け付け中の移動を帯に出し、旧カードの組で続ける', async () => {
+    withRefund(refund({ available: 0, transferable: 0, pendingOperationId: 'op-srv' }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-srv', status: 'pending', total: 3, applied: 1 } })
+    fx.resume.mockResolvedValue({ success: true, data: { id: 'op-srv', status: 'completed', total: 3, applied: 3 } })
+    window.history.replaceState(null, '', '/visit-stamps?tab=history&friend=f1')
+    render(<VisitStampsV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+    await waitFor(() => expect(fx.resume).toHaveBeenCalledTimes(1))
+    expect(fx.resume.mock.calls[0]).toEqual(['legacy-card-1', 'acc-1', 'f1', 'op-srv'])
+    expect(fx.operation.mock.calls.every((call) => call[0] === 'legacy-card-1')).toBe(true)
+  })
+
+  it('状態を読めない時も、帯と［続ける］を残す（数は出さない）', async () => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-x' } }))
+    fx.operation.mockRejectedValue(new Error('通信できません'))
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '返却分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    expect(await screen.findByText('処理中：見本 183さんの旧特典の移動。［続ける］で進めます')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '続ける' })).toBeTruthy()
+  })
+
+  it('本人を選んでいても、旧カードの操作は今のカードの ID を混ぜず旧カードの組で続ける', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' }] })
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-same-friend' } }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-same-friend', status: 'pending', total: 4, applied: 1 } })
+    fx.resume.mockResolvedValue({ success: true, data: { id: 'op-same-friend', status: 'completed', total: 4, applied: 4 } })
+    const dialog = await openDialog('f1')
+    await screen.findByRole('region', { name: '今のカード' })
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+    await waitFor(() => expect(fx.resume).toHaveBeenCalled())
+    expect(fx.resume.mock.calls[0]).toEqual(['legacy-card-1', 'acc-1', 'f1', 'op-same-friend'])
+  })
+
   it('移すが受け付け中で返ったら、選んでいる人に関係なく「誰の・何の処理か」の帯を出し、同じ店・お客さま・旧カードの組で続ける', async () => {
     withRefund(refund({ transferable: 4 }))
     fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-9' } }))
@@ -745,12 +811,12 @@ describe('旧ルールの返却分の入口', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
     fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
-    expect(await screen.findByText(/旧特典の移動を進めています（1 \/ 4）/)).toBeTruthy()
+    expect(await screen.findByText(/旧特典の移動（1 \/ 4）/)).toBeTruthy()
     expect(fx.operation).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-9')
     const before = fx.entries.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: '続ける' }))
     await waitFor(() => expect(fx.resume).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-9'))
-    await waitFor(() => expect(screen.queryByText(/旧特典の移動を進めています/)).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/旧特典の移動（/)).toBeNull())
     await waitFor(() => expect(fx.entries.mock.calls.length).toBeGreaterThan(before))
     for (const call of [...fx.operation.mock.calls, ...fx.resume.mock.calls]) expect(call.slice(0, 3)).toEqual(['legacy-card-1', 'acc-1', 'f1'])
   })

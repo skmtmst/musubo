@@ -116,6 +116,11 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
     expect(rows[0]).toMatchObject({ id: 'r1', friendId: 'f', count: '+10 個（取り消しで戻った分）', why: '旧特典の使用取消', reversible: false, reversed: false })
     expect(rows[0].legacyRefund?.entryId).toBe('r1')
   })
+  it('単独の取り消しで減った行（マイナス）には「戻った分」を付けない', () => {
+    const rows = historyRows([{ ...base, delta: -3, reason: '押しまちがい' } as never], () => undefined)
+    expect(rows[0].count).toBe('−3 個（取り消しで減った分）')
+    expect(rows[0].count).not.toContain('戻った')
+  })
   it('元の行が同じページにある取り消しは、単独の行を作らない', () => {
     const rows = historyRows([
       { ...base, id: 'e1', kind: 'redeem', delta: -10, originalId: null, reason: '旧特典' },

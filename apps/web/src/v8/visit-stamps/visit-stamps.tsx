@@ -47,13 +47,14 @@ import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api';
-import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, previewExpiry, friendLabel, friendNames, historyRows, manualReasonText, multiplierDetail, multiplierName, previewSlots, rankDetail, rewardNote, settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap, withSlotCount } from './display';
+import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, previewExpiry, friendLabel, friendNames, historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName, previewSlots, rankDetail, rewardNote, settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap, withSlotCount } from './display';
 import { BonusDialog, MultiplierDialog, PhotoDialog, RankDialog, ReasonDialog, RewardDialog } from './dialogs';
 import { storeStampCard } from './store-card'
 import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput, tierChain } from './tiers'
 import { StampPlaces } from './stamp-places'
 import { CurrentCard } from './current-card'
-import { HeldOperationNotice, MilestoneCurrentCard, pendingOperationId, type HeldStampOperation } from './milestone-current-card'
+import { HeldOperationNotice, MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
+import { holdStampOperation, keyFor, readHeldStampOperations, releaseStampOperation, type HeldStampOperation, type StampOperationKey } from './held-operation-memory'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import { LegacyCorrectionDialog } from './milestone-dialogs'
@@ -443,8 +444,31 @@ function VisitStampsScreen() {
     }).catch(() => {})
     return () => { live = false }
   }, [friendId, friendById])
-  /* 操作が「受け付け中」で返ったときの操作（店・お客さま・カードと1組）。その人を選んでいれば今のカードの表に、選んでいなければ記録の上の帯に出す。 */
-  const [held, setHeld] = useState<HeldStampOperation | null>(null)
+  /*
+   * 操作が「受け付け中」で返ったときの控え（操作の番号・お客さま・店・カードの組）。店ごとにこのタブの間残し、読み直しても帯を出す。
+   * 組がいま表示している今のカードと同じならそのカードの表に、違えば（旧カードの操作・別の人）記録の上の帯に出す。
+   */
+  const [heldList, setHeldList] = useState<readonly HeldStampOperation[]>([])
+  useEffect(() => { setHeldList(selectedAccountId ? readHeldStampOperations(selectedAccountId) : []) }, [selectedAccountId])
+  const hold = (next: HeldStampOperation) => {
+    holdStampOperation(next)
+    if (next.key.accountId === selectedAccountId) setHeldList(readHeldStampOperations(next.key.accountId))
+  }
+  const releaseHeld = (key: StampOperationKey) => {
+    if (!releaseStampOperation(key)) return
+    if (key.accountId === selectedAccountId) setHeldList(readHeldStampOperations(key.accountId))
+    setWalletReload(n => n + 1)
+    void loadLog()
+  }
+  // サーバーの記録で受け付け中の旧特典の移動（読み直した・別の端末）も控えにする。同じ番号の控えは足さない。
+  useEffect(() => {
+    for (const key of pendingLegacyOperations(log?.items ?? [])) {
+      if (readHeldStampOperations(key.accountId).some(h => h.key.operationId === key.operationId)) continue
+      const friend = friendById(key.friendId)
+      hold({ key, friendName: friend ? friendNames(friend).name : '友だち', what: '旧特典の移動' })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 記録を読んだときだけ見る
+  }, [log])
   const grant = async () => {
     if (!card || !selectedAccountId || !friendId || busy || busyLock.current) return
     busyLock.current = true
@@ -460,7 +484,7 @@ function VisitStampsScreen() {
       await loadLog()
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
-      if (pendingId) { setHeld({ operationId: pendingId, cardId: card.id, accountId: selectedAccountId, friendId, friendName: selectedFriend ? friendNames(selectedFriend).name : '友だち', what: '手入力の押印' }); return }
+      if (pendingId) { hold({ key: { operationId: pendingId, cardId: card.id, accountId: selectedAccountId, friendId }, friendName: selectedFriend ? friendNames(selectedFriend).name : '友だち', what: '手入力の押印' }); return }
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -468,7 +492,8 @@ function VisitStampsScreen() {
     } finally { busyLock.current = false; setBusy(null) }
   }
 
-  const heldHere = !!held && card?.rewardRule === 'milestone' && held.accountId === selectedAccountId && held.friendId === friendId
+  const heldOnCard = card?.rewardRule === 'milestone' && selectedAccountId && friendId ? heldList.find(h => keyFor(h.key, card.id, selectedAccountId, friendId)) ?? null : null
+  const heldElsewhere = heldList.filter(h => h !== heldOnCard)
   /* ── ④ の行（取り消しは元の行にまとめる） ── */
   const rows = useMemo(() => historyRows(log?.items ?? [], staffName), [log, staffName])
   const [reversing, setReversing] = useState<{ id: string; epoch: number; accountId: string | null; friendName: string | null } | null>(null)
@@ -518,7 +543,7 @@ function VisitStampsScreen() {
       await loadLog()
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
-      if (pendingId) { setLegacy(null); setHeld({ operationId: pendingId, cardId: refund.cardId, accountId: target.accountId, friendId: target.row.friendId, friendName: target.friendName, what: input.kind === 'transfer' ? '旧特典の移動' : '旧特典の使用' }); return }
+      if (pendingId) { setLegacy(null); hold({ key: { operationId: pendingId, cardId: refund.cardId, accountId: target.accountId, friendId: target.row.friendId }, friendName: target.friendName, what: input.kind === 'transfer' ? '旧特典の移動' : '旧特典の使用' }); return }
       const fieldFailure = saveErrors.capture(caught)
       if (!fieldFailure) setDialogError(message(caught, '決められませんでした。'))
     } finally { setLegacyBusy(false) }
@@ -869,14 +894,12 @@ function VisitStampsScreen() {
           {tab === 'history' ? (
             <HistoryColumns expanded={manualExpanded} onExpandedChange={setManualExpanded}>
               <>
-              {held && held.accountId === selectedAccountId && !heldHere ? (
-                <HeldOperationNotice held={held} onDone={() => { setHeld(null); setWalletReload(n => n + 1); void loadLog() }} />
-              ) : null}
+              {heldElsewhere.map(h => <HeldOperationNotice key={h.key.operationId} held={h} onDone={releaseHeld} />)}
               {/* 案Aのカードは、店で手入力で選んだ友だちの今のカードを記録の上に表で出す */}
               {card?.rewardRule === 'milestone' && selectedAccountId && friendId ? (
                 <Card as="section" variant="form" className={styles.section} aria-label="今のカード">
                   <SectionTitle help="店で手入力で選んだ友だちの今のカードです。特典を使ってもスタンプは減りません。失効は「…」から1枚ずつ選びます。">今のカード</SectionTitle>
-                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={`${log?.total ?? 0}:${walletReload}`} pendingFromAction={heldHere && held ? held.operationId : null} pendingWhat={heldHere && held ? held.what : undefined} onRevoked={() => void loadLog()} />
+                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={`${log?.total ?? 0}:${walletReload}`} held={heldOnCard} onHeldDone={releaseHeld} onRevoked={() => void loadLog()} />
                 </Card>
               ) : null}
               {/* 押した・使った記録 */}
