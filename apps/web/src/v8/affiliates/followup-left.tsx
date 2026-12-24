@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type ConversionApprovalItem } from '@/lib/api'
 import Button from '@/components/shared/button'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
@@ -73,15 +73,28 @@ export function hasFollowupLeft(item: ConversionApprovalItem): boolean {
   return item.approvalStatus === 'rejected' && Boolean(item.rewardEntryStatus) && item.rewardEntryStatus !== 'reversed'
 }
 
-export function FollowupLeftNote({ items, accountId, disabled, onSettled }: {
+type FollowupLeftNoteProps = {
   items: readonly FollowupLeft[]
   accountId: string | null
   disabled?: boolean
   onSettled: () => void
-}) {
+}
+
+/** 店ごとに作り直す。前の店のやり直しの「処理中」と知らせを、今の店に持ち込まない。 */
+export function FollowupLeftNote(props: FollowupLeftNoteProps) {
+  return <ShopFollowupLeftNote key={keyOf(props.accountId)} {...props} />
+}
+
+function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: FollowupLeftNoteProps) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const lock = useRef(false)
+  /* この店の知らせが画面に出ている間だけ true。店を替えるか画面を離れたら、残りは送らず控えに残す。 */
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => { shown.current = false }
+  }, [])
   const redo = async () => {
     if (lock.current) return
     lock.current = true
@@ -89,6 +102,7 @@ export function FollowupLeftNote({ items, accountId, disabled, onSettled }: {
     setProblem('')
     try {
       for (const item of items) {
+        if (!shown.current) break
         try {
           /* 期待する状態も同じ判断にする。判断は書き換わらず、残った処理だけが走る。 */
           const res = item.action === 'approved'
@@ -114,8 +128,10 @@ export function FollowupLeftNote({ items, accountId, disabled, onSettled }: {
       }
     } finally {
       lock.current = false
-      setBusy(false)
-      onSettled()
+      if (shown.current) {
+        setBusy(false)
+        onSettled()
+      }
     }
   }
   const groups = new Map<string, string[]>()
