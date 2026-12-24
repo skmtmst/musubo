@@ -130,4 +130,12 @@ describe('すでに 50 枚を超えている鎖（ふつうは無い）：長さ
   await expect(link(cards[57],other[0].id)).rejects.toMatchObject({status:400,message:TOO_LONG});
   await expect(nextTierOn(cards[59])).rejects.toMatchObject({status:400,message:TOO_LONG});
  },120000);
+ it('上流か下流をたどれる上限（100枚）に届く時は数えきれないので、長さを見る保存は断る。つなぐ先を外す保存は長さを見ないので通り、鎖を短くできる',async()=>{
+  const cards=overChain(120);
+  // 110 枚目は上流が 109 枚、先頭は下流が 100 枚で止まる。真ん中（上流 59・下流 60）は届かないので、長さを増やさなければ通る。
+  await expect(link(cards[109],cards[110].id,f.db,'名前だけ変えた')).rejects.toMatchObject({status:400,message:TOO_LONG});
+  await expect(link(cards[0],cards[1].id,f.db,'先頭の名前')).rejects.toMatchObject({status:400,message:TOO_LONG});
+  await expect(link(cards[59],cards[60].id,f.db,'真ん中の名前')).resolves.toBeTruthy();
+  await expect(link(cards[109],undefined)).resolves.toBeTruthy();
+ },120000);
 });
