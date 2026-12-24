@@ -10,7 +10,7 @@
 .body { padding: calc(20 * var(--line-u)) calc(20 * var(--line-u)) calc(10 * var(--line-u)); }
 .footer { padding: calc(10 * var(--line-u)); }
 .row { display: flex; }
-.text { margin: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.text { margin: 0; font-size: calc(15 * var(--line-u)); line-height: 1.25; overflow-wrap: anywhere; }
 .separator { border-top: 1px solid #d4d6da; }
 .button { display: grid; height: calc(52 * var(--line-u)); place-items: center; border-radius: calc(8 * var(--line-u)); color: #ffffff; font-size: calc(15 * var(--line-u)); }
 .time { flex-shrink: 0; align-self: flex-end; margin-left: calc(5 * var(--line-u)); color: #4a5a78; font-size: calc(9 * var(--line-u)); }
