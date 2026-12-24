@@ -113,7 +113,7 @@ export default function DateField({
   // 年・月だけ選んで確定すると前の日付のまま閉じてしまうので、日を押すまで確定させない。
   const dayMissing = jumped && !(draftDate && draftDate.getFullYear() === focused.getFullYear() && draftDate.getMonth() === focused.getMonth())
   const confirmDisabled = disabled || stale || draftInvalid || dayMissing
-  const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : dayMissing ? '日を選んでください。' : disabled ? '日付を変更できません。' : undefined
+  const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : disabled ? '日付を変更できません。' : undefined
 
   useEffect(() => {
     if (inline) setDraftValue(value)
@@ -317,6 +317,7 @@ export default function DateField({
             ))}
           </div>
           </>}
+          {dayMissing ? <p className={styles.dayHint} role="status">日を選んでください</p> : null}
           {!inline ? <div className={styles.footer}>
             <div className={styles.footerGroup}>
               {birthday ? null : <Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button>}
