@@ -110,6 +110,19 @@ const leftBody = { success: false, code: 'approval_followup_incomplete', error: 
 const savedNote = /お客様 ?\S* の成果：承認は保存しました。後の処理/
 
 it.each([
+  ['日本語', leftBody.error, /の成果：承認は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。もう一度送ると、残った処理だけをやり直します。$/],
+  ['英語', 'Follow-up failed', /の成果：判断は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。「残りの処理をやり直す」を押してください。$/],
+  ['空', '', /の成果：判断は保存しました。/], ['無し', undefined, /の成果：判断は保存しました。/], ['型違い', { reason: 1 }, /の成果：判断は保存しました。/],
+])('後の処理が残った時のサーバーの文が%sでも、日本語で次にすることが分かる', async (_name, error, shown) => {
+  render(<ApprovalsTab />)
+  server.send = async () => { server.status = 'approved'; return json({ ...leftBody, error }, 422) }
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(shown)
+  expect(screen.queryByText(/API error|Follow-up/)).toBeNull()
+  expect(screen.getByRole('button', { name: '残りの処理をやり直す' })).toBeTruthy()
+})
+
+it.each([
   ['一覧', () => { render(<ApprovalsTab />) }],
   ['引き出し', () => { renderDrawer() }],
 ])('%s：承認は保存済みで後の処理が残った時は失敗と言わず、同じ判断を送り直してやり直せる', async (_name, open) => {

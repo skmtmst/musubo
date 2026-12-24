@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type ConversionApprovalItem } from '@/lib/api'
 import Button from '@/components/shared/button'
-import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 
 /**
@@ -59,7 +59,7 @@ export function resetFollowupLeft() {
 export function followupLeftOf(cause: unknown): string | null {
   if (!isApiErrorInstance(cause)) return null
   if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete') return null
-  return cause.message
+  return japaneseDetailOf(cause) || '判断は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。「残りの処理をやり直す」を押してください。'
 }
 
 /**
