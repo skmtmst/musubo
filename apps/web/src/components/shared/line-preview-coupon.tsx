@@ -50,6 +50,8 @@ export default function LinePreviewCoupon({ payload, name, accountName, iconUrl,
   const card = sampleFlexText(couponCardBubble(payload, name), tokenNames) as { hero?: { url?: string }; body: Node; footer: Node }
   const photo = card.hero ? safeFlexAssetUrl(card.hero.url) : null
   const icon = safeFlexAssetUrl(iconUrl ?? undefined)
+  /* 日付つきで渡す画面もある。LINE と同じく、横には時刻だけを出す。 */
+  const clock = time?.match(/\d{1,2}:\d{2}$/)?.[0]
   return <div className={styles.fit} data-line-preview-coupon="" data-preview-full="">
     <div className={styles.message}>
       <span className={styles.avatar} aria-hidden="true">{icon ? <img src={icon} alt="" width={30} height={30} /> : (accountName?.trim().charAt(0) || '店')}</span>
@@ -58,7 +60,7 @@ export default function LinePreviewCoupon({ payload, name, accountName, iconUrl,
         <div className={styles.body}>{box(card.body)}</div>
         <div className={styles.footer}>{box(card.footer)}</div>
       </div>
-      {time ? <span className={styles.time}>{time}</span> : null}
+      {clock ? <span className={styles.time}>{clock}</span> : null}
     </div>
   </div>
 }
