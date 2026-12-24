@@ -10,12 +10,11 @@ import styles from './google.module.css'
  * 投稿の見え方。Google は横長 4:3、Instagram は決めた形のまま見せる。
  * ここに出る画像は切り取った後の物で、投稿されるものと同じ。
  */
-export function PostPreview({ tab, onTab, at, onAt, firstRatio, storeName, summary, caption, button, googleUrl, instagramImages, instagram, editable, busy, lockedReason, onAdjustGoogle, onAdjustInstagram }: {
+export function PostAppearance({ tab, onTab, at, firstRatio, storeName, summary, caption, button, googleUrl, instagramImages, instagram, editable, busy, lockedReason, onAdjustGoogle, onAdjustInstagram }: {
   /** 見せる投稿先と、Instagram の何枚目か。画像の並びで選んだ1枚に合わせるため、親が持つ。 */
   tab: 'google' | 'instagram'
   onTab: (tab: 'google' | 'instagram') => void
   at: number
-  onAt: (index: number) => void
   /** Instagram の1枚目の横÷縦。2枚目からも、この形で出る。 */
   firstRatio: number | null
   storeName: string
@@ -46,7 +45,7 @@ export function PostPreview({ tab, onTab, at, onAt, firstRatio, storeName, summa
     </div> : <div className={styles.previewCard} data-preview="instagram">
       <p className={styles.previewShop}>{storeName}</p>
       {current ? <img className={styles.previewInstagramImage} style={at > 0 && firstRatio ? { aspectRatio: String(firstRatio), objectFit: 'cover' } : undefined} src={current.url} alt={`Instagram に出る画像（${Math.min(at, instagramImages.length - 1) + 1}枚目）`} /> : <span className={styles.previewEmpty}>画像を1枚入れてください</span>}
-      {instagramImages.length > 1 ? <div className={styles.previewDots} role="group" aria-label="Instagram の画像を切り替える">{instagramImages.map((image, index) => <button key={image.id} type="button" aria-label={`${index + 1}枚目を見る`} aria-current={index === at || undefined} onClick={() => onAt(index)} />)}</div> : null}
+      {instagramImages.length > 1 ? <div className={styles.previewDots} aria-hidden="true">{instagramImages.map((image, index) => <span key={image.id} className={styles.previewDot} data-current={index === at || undefined} />)}</div> : null}
       <p className={styles.previewText}>{caption || summary || '本文がここに出ます'}</p>
     </div>}
     {shown === 'google' && googleUrl && offShape === googleUrl ? <p className={styles.previewNote}>横長4:3ではない画像です。上下か左右が切れて出るので、先に調整してください。</p> : null}

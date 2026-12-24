@@ -283,7 +283,7 @@ it('つないでいる媒体に残った保留は、「…」から件数付き�
   expect(screen.queryByRole('menuitem', { name: /保留の/ })).toBeNull()
 })
 
-it('つなぎ直した後も保管された原文の期限を警告し、つなぎ直す操作は求めない', async () => {
+it('つないでいても、保管中の原文の期限は警告し、つなぎ直す操作は求めない', async () => {
   Object.assign(channelFixtures[0]!, { emailImportEnabled: true, heldCount: 0, expiringHeldCount: 1, daysUntilNearestHeldExpiry: 5 })
   render(<BookingMedia />)
   const warning = await screen.findByText(/解除中に受け取った予約メール 1 通が、あと 5 日で保管期限/)

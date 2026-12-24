@@ -45,8 +45,8 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { formatNumber } from '@/lib/format'
 import { useBookingMediaStoreSelection } from './use-store-selection'
-import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from '@/v8/restaurant/inventory/channels'
-import { formatAt } from '@/v8/restaurant/inventory/format'
+import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from '@/v8/restaurant/inventory/public/channels/index'
+import { formatAt } from '@/v8/restaurant/inventory/public/format/index'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 
 /*
@@ -670,14 +670,14 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             const enabled = channel?.emailImportEnabled !== false
             const heldCount = channel?.heldCount ?? 0
             const state = channelStatus({ verification: channel?.verification, status: channel?.status ?? 'preparing', daysWithoutReceipt: channel?.daysWithoutReceipt ?? null, receiveMethod: channel?.receiveMethod ?? 'email_forward' })
-            const stateBadge = !enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
+            const connection = !enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
                   : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />
             const preparing = !channel || (channel.status === 'preparing' && channel.verification?.status !== 'connected')
             const changed = dirty.some((d) => d.code === row.code)
             return (
               <Tr key={row.code} data-dirty={changed || undefined}>
-                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{stateBadge}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
-                <Td className={styles.stateCell}>{stateBadge}</Td>
+                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{connection}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
+                <Td className={styles.stateCell}>{connection}</Td>
                 <Td className={styles.stateCell}>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}</Td>
                 <Td className={styles.stateCell}>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>
@@ -776,7 +776,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               actions={<PermissionGatedButton size="compact" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
             />
             {otherRows.length === 0 ? <p className={styles.text}>まだありません。</p> : <ul className={styles.linkList}>
-              {otherRows.map((row) => <li key={row.code} data-dirty={dirty.some((item) => item.code === row.code) || undefined}>
+              {otherRows.map((row) => <li key={row.code} className={styles.linkRow} data-dirty={dirty.some((item) => item.code === row.code) || undefined}>
                 <MediaName name={row.name} />
                 <span className={styles.linkCells}>{row.pageUrl ? <UrlCell url={row.pageUrl} label="店舗ページ" /> : null}{row.loginUrl ? <UrlCell url={row.loginUrl} label="管理画面" /> : null}</span>
                 <RowActions subjectName={row.name} menuLockedReason={canManage ? undefined : lockReason} menuButtonProps={!canManage && !lockReason ? { disabled: true } : undefined}

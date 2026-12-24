@@ -36,10 +36,10 @@
 .required { color: var(--color-danger); font-size: var(--text-micro); font-weight: 600; }
 
 /* クーポンの回数・公開範囲：小さい題＋切り替え。 */
-.typeRow { display: flex; align-items: center; gap: var(--tpl-rule-row-gap); font-size: var(--text-body); }
+.typeRow { --type-choice-min-w: 17rem; display: flex; align-items: center; gap: var(--tpl-rule-row-gap); font-size: var(--text-body); }
 /* 項目名と選ぶ所の幅をそろえ、上下に並ぶボタンの左・真ん中・右の線を合わせる。 */
 .typeRow > .labelSmall { flex: 0 0 12em; }
-.typeChoice { min-width: 17rem; }
+.typeChoice { min-width: var(--type-choice-min-w); }
 /* スマホでは項目名の下へ置き、選ぶ所を横いっぱいにする。 */
 @media (max-width: 600px) {
   .typeRow { flex-direction: column; align-items: stretch; gap: var(--space-4); }

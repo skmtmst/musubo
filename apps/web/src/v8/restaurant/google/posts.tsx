@@ -82,7 +82,7 @@ import { PostMediaPickerDialog } from './post-media-picker-dialog'
 import { autoCropForInstagram } from './post-image-auto-crop'
 import { POST_IMAGE_MAX, PostImageRow, type PostExtraImage, type PostRowImage } from './post-extra-images'
 import MediaSlot from '@/components/shared/media-slot'
-import { PostPreview } from './post-preview'
+import { PostAppearance } from './post-preview'
 import { useOptionalAccount } from '@/contexts/account-context'
 
 /*
@@ -1062,7 +1062,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
             ) : null}
           </div>
           <div className={styles.editorSide}>
-            <PostPreview tab={previewTab} onTab={setPreviewTab} at={previewAt} onAt={setPreviewAt} firstRatio={igFirstRatio} storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
+            <PostAppearance tab={previewTab} onTab={setPreviewTab} at={previewAt} firstRatio={igFirstRatio} storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
               googleUrl={form.mediaSourceUrl} instagram={igOn} editable={draftEditable} busy={!canEdit || busy !== null || upload.busy} lockedReason={lockedReason}
               instagramImages={postImages.map((image, index) => index === 0 ? { ...image, url: form.igMediaSourceUrl ?? image.url } : image)}
               onAdjustGoogle={() => adjustCrop('google')} onAdjustInstagram={(index) => index === 0 ? adjustCrop('instagram') : adjustExtra(index - 1)} />

@@ -455,7 +455,7 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-sta
     return;
   }
   if (page === 'visit-stamp-qr') {
-    // 本人と友だちの確認は押印のAPIが行う。友だちになる前は紐付けが失敗しても案内を出す。
+    // 本人と友だちの確認は押印のAPIが行う。友だちでない人は紐付けが失敗しても案内を出す。
     await linked;
     const { mountVisitStampQr } = await import('./visit-stamps/main.js');
     mountVisitStampQr(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken, sdk: liff });
