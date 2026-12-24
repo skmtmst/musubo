@@ -64,6 +64,22 @@ describe('次の種類の口（元カードの版を条件に1つの batch）',(
   expect(f.raw.prepare('SELECT expires_at FROM visit_stamp_wallets WHERE card_id=?').get(parent.id)).toEqual({expires_at:'2027-01-31T15:00:00Z'});
   expect(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_card_accounts WHERE card_id NOT IN (SELECT id FROM visit_stamp_cards)').get()).toEqual({n:0});
  });
+ it('確かめの後・batch の前に版が進んでも、元カードの店の行も期限も変えず、次の種類もその店の行も作らない',async()=>{
+  const parent=await parentCard(['shop']);
+  f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('friend','U-mine','shop')");
+  f.raw.prepare("INSERT INTO visit_stamp_wallets(card_id,friend_id,balance,expires_at) VALUES(?,'friend',1,'2027-01-31T15:00:00Z')").run(parent.id);
+  let before={n:0,parent:row(parent.id),accounts:accountsOf(parent.id)};
+  const db=interrupting(async()=>{
+   await saveStampCard(f.db,tenant,{name:'ほかで変えた',accountIds:['shop'],active:true,expectedVersion:parent.version,settings:base},parent.id);
+   before={n:count(),parent:row(parent.id),accounts:accountsOf(parent.id)};
+  });
+  // 確かめの時は今の版。店を「other」だけに替え、期限を無しにする保存。割り込みの後なので、どれも入ってはいけない。
+  const body=nextTierBody(['other'],parent.version);
+  await expect(saveStampCardWithNextTier(db,tenant,{id:parent.id},{...body.card,settings:{...parentSettings,expiryBasis:'none'}},body.next)).rejects.toMatchObject({status:409});
+  expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);expect(accountsOf(parent.id)).toEqual(before.accounts);
+  expect(f.raw.prepare('SELECT expires_at FROM visit_stamp_wallets WHERE card_id=?').get(parent.id)).toEqual({expires_at:'2027-01-31T15:00:00Z'});
+  expect(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_card_accounts WHERE card_id NOT IN (SELECT id FROM visit_stamp_cards)').get()).toEqual({n:0});
+ });
  it('次の種類が元カードへ戻る鎖（循環）は、何も書かずに断る',async()=>{
   const parent=await parentCard(['shop']);const before={n:count(),parent:row(parent.id)};
   const body=nextTierBody(['shop'],parent.version);
