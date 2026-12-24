@@ -46,7 +46,7 @@ import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
-import { visitStampsApi } from '@/lib/visit-stamps-api';
+import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api';
 import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, previewExpiry, friendLabel, friendNames, historyRows, manualReasonText, multiplierDetail, multiplierName, previewSlots, rankDetail, rewardNote, settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap, withSlotCount } from './display';
 import { BonusDialog, MultiplierDialog, PhotoDialog, RankDialog, ReasonDialog, RewardDialog } from './dialogs';
 import { storeStampCard } from './store-card'
@@ -56,6 +56,8 @@ import { CurrentCard } from './current-card'
 import { MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
+import { LegacyCorrectionDialog } from './milestone-dialogs'
+import type { HistoryRow } from './display'
 import styles from './visit-stamps.module.css'
 import { formatNumber as polishFormatNumber } from '@/lib/format';
 import TruncatedText from '@/components/shared/truncated-text'
@@ -163,6 +165,8 @@ function VisitStampsScreen() {
   const canManage = canManageRole(role)
   const canStamp = canEditFeature('/visit-stamps', role)
   const stampLock = usePermissionLockReason(canStamp)
+  /* 返却分を今のカードへ移すのはオーナーと管理者だけ（使うのは店員も可）。 */
+  const transferLock = usePermissionLockReason(canManage, 'manager')
   const confirmScope = useRef({ selectedAccountId, role, epoch: 0 })
   if (confirmScope.current.selectedAccountId !== selectedAccountId || confirmScope.current.role !== role) confirmScope.current = { selectedAccountId, role, epoch: confirmScope.current.epoch + 1 }
 
@@ -479,6 +483,44 @@ function VisitStampsScreen() {
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
  { if (!fieldFailure) setDialogError(message(caught, '取り消せませんでした。')) } } finally { busyLock.current = false; setBusy(null) }
+  }
+
+  /* ── 旧ルールの返却分（サーバーが返却の行に付けた印がある行だけ） ── */
+  const [legacy, setLegacy] = useState<{ row: HistoryRow; epoch: number; accountId: string; friendName: string; requestId: string } | null>(null)
+  const [legacyBusy, setLegacyBusy] = useState(false)
+  const [walletReload, setWalletReload] = useState(0)
+  const openLegacy = (row: HistoryRow) => {
+    const entry = log?.items.find(item => item.id === row.id)
+    if (!entry || !row.legacyRefund || !canStamp || logEpoch.current !== confirmScope.current.epoch) return
+    const friend = friendById(entry.friendId)
+    setDialogError('')
+    setLegacy({ row, epoch: confirmScope.current.epoch, accountId: entry.accountId, friendName: friend ? friendNames(friend).name : '友だち', requestId: crypto.randomUUID() })
+  }
+  const decideLegacy = async (input: { kind: 'transfer'; count: number; reason: string } | { kind: 'use'; rewardId: string; reason: string; pin: string }) => {
+    const target = legacy
+    const refund = target?.row.legacyRefund
+    if (!target || !refund || legacyBusy || target.epoch !== confirmScope.current.epoch) return
+    if (input.kind === 'transfer' && !canManage) return
+    setLegacyBusy(true); setDialogError('')
+    try {
+      // 扱う口の :id は旧カードの版の id。
+      if (input.kind === 'transfer') {
+        await visitStampMilestoneApi.transferLegacy(refund.cardId, { accountId: target.accountId, friendId: target.row.friendId, refundEntryId: refund.entryId, count: input.count, reason: input.reason })
+        notifyToast(`返った${input.count}個を今のカードへ移しました。`)
+      } else {
+        await visitStampMilestoneApi.useLegacy(refund.cardId, { accountId: target.accountId, friendId: target.row.friendId, rewardId: input.rewardId, requestId: target.requestId, reason: input.reason, pin: input.pin })
+        notifyToast('旧特典を使いました。')
+      }
+      setLegacy(null)
+      // 別の返却の行の残りも変わるので、記録（残りの印）とカードの両方を読む。
+      setWalletReload(n => n + 1)
+      await loadLog()
+    } catch (caught) {
+      const pendingId = pendingOperationId(caught)
+      if (pendingId) { setLegacy(null); setGrantPending(pendingId); return }
+      const fieldFailure = saveErrors.capture(caught)
+      if (!fieldFailure) setDialogError(message(caught, '決められませんでした。'))
+    } finally { setLegacyBusy(false) }
   }
 
   /* ── 下書きを変える窓 ── */
@@ -830,7 +872,7 @@ function VisitStampsScreen() {
               {card?.rewardRule === 'milestone' && selectedAccountId && friendId ? (
                 <Card as="section" variant="form" className={styles.section} aria-label="今のカード">
                   <SectionTitle help="店で手入力で選んだ友だちの今のカードです。特典を使ってもスタンプは減りません。失効は「…」から1枚ずつ選びます。">今のカード</SectionTitle>
-                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={log?.total ?? 0} pendingFromAction={grantPending} onRevoked={() => void loadLog()} />
+                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={`${log?.total ?? 0}:${walletReload}`} pendingFromAction={grantPending} onRevoked={() => void loadLog()} />
                 </Card>
               ) : null}
               {/* 押した・使った記録 */}
@@ -850,7 +892,7 @@ function VisitStampsScreen() {
                   : log === null ? <ListState kind="loading" />
                     : rows.length === 0 ? <ListEmptyMessage>この店の記録はまだありません。来店・会計で押したり、店で手入力したりすると、ここに出ます。</ListEmptyMessage>
                         : (
-                          <HistoryTable rows={rows} canManage={canManage} canViewFriends={canViewFeature('/friends', role)}
+                          <HistoryTable rows={rows} canManage={canManage} canLegacy={canStamp} onLegacy={openLegacy} canViewFriends={canViewFeature('/friends', role)}
                             friendName={id => { const friend = friendById(id); return friend ? friendNames(friend).name : undefined }}
                             onOpenFriend={id => router.push(`/friends/detail?id=${encodeURIComponent(id)}`)}
                             onReverse={id => { const entry = log?.items.find(item => item.id === id); if (!entry || logEpoch.current !== confirmScope.current.epoch) return; const friend = friendById(entry.friendId); setDialogError(''); setReversing({ id: entry.id, epoch: confirmScope.current.epoch, accountId: entry.accountId ?? null, friendName: friend ? friendLabel(friend) : null }) }} />
@@ -933,6 +975,12 @@ function VisitStampsScreen() {
       <RankDialog open={rankOpen} settings={settings} onClose={() => setRankOpen(false)} onSave={(rankMultipliers) => { set({ rankMultipliers }); setRankOpen(false) }} />
       <ReasonDialog open={!!rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp} target={rejecting ? { accountId: rejecting.accountId, accountName: accounts.find(a => a.id === rejecting.accountId)?.name, friendName: rejecting.friendName } : undefined} title="申請を却下する" description="却下するとカードには足しません。お客さまはもう一度申請できます。" confirmLabel="却下する" busy={Boolean(rejecting && busy?.kind === 'reject' && busy.id === rejecting.row.id)} error={dialogError || undefined}
         onClose={() => setRejecting(null)} onConfirm={(why) => { if (rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp) void review(rejecting.row, 'reject', why) }} />
+      <LegacyCorrectionDialog open={!!legacy && legacy.epoch === confirmScope.current.epoch && canStamp} friendName={legacy?.friendName ?? '友だち'}
+        count={legacy?.row.legacyRefund?.available ?? 0} transferable={legacy?.row.legacyRefund?.transferable ?? 0} rewards={legacy?.row.legacyRefund?.rewards ?? []}
+        transferLock={transferLock} busy={legacyBusy} error={legacy ? dialogError || undefined : undefined}
+        onCancel={() => setLegacy(null)}
+        onTransfer={({ count, reason }) => void decideLegacy({ kind: 'transfer', count, reason })}
+        onUse={({ rewardId, reason, pin }) => void decideLegacy({ kind: 'use', rewardId, reason, pin })} />
       <ReasonDialog open={!!reversing && reversing.epoch === confirmScope.current.epoch && canManage} target={reversing ? { accountId: reversing.accountId, accountName: accounts.find(a => a.id === reversing.accountId)?.name, friendName: reversing.friendName } : undefined} title="記録を取り消す" description="スタンプの数を元に戻します。取り消したことも記録に残ります。" confirmLabel="取り消す" busy={Boolean(reversing && busy?.kind === 'reverse' && busy.id === reversing.id)} error={dialogError || undefined}
         onClose={() => setReversing(null)} onConfirm={(why) => { if (reversing && reversing.epoch === confirmScope.current.epoch && canManage) void reverse(reversing.id, why) }} />
       {saveConflict.conflict ? <SaveConflictBand title="ほかの人が来店スタンプを先に保存しました" compareBusy={saveConflict.compareBusy} onCompare={saveConflict.compare} onReload={saveConflict.reloadLatest} /> : null}

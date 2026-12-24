@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VisitStampEntry } from '@line-crm/shared'
-import { defaultSettings, friendLabel, historyRows, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
+import { defaultSettings, friendLabel, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
 
 const settings = { ...defaultSettings(), rewards: [{ id: 'a', name: 'ドリンク 1杯', stamps: 5 }, { id: 'b', name: 'デザート 1品', stamps: 10 }] }
 const entry = (id: string, kind: string, delta: number, actorId: string | null, reason: string, createdAt: string, originalId: string | null = null): VisitStampEntry =>
@@ -80,5 +80,30 @@ describe('来店スタンプの見せ方', () => {
   it('倍率に付けた名前があればそれを出す。止めたランクは「止めています」', () => {
     expect(multiplierName({ name: '火曜の2倍デー', multiplier: 2, weekdays: [2] })).toBe('火曜の2倍デー')
     expect(multiplierName({ multiplier: 2, weekdays: [2] })).toBe('2倍デー')
+  })
+})
+
+describe('旧ルールの返却分の印（legacyRefundOf）', () => {
+  const base = { id: 'r1', cardId: 'c', friendId: 'f', accountId: 'a', kind: 'reverse', delta: 10, actorId: null, reason: '', createdAt: '2026-01-01T00:00:00Z', originalId: 'e1' }
+  const ok = { cardId: 'legacy-1', available: 10, transferable: 4, expiresAt: null, rewards: [{ id: 'r', name: '旧特典', stamps: 10 }] }
+  it('形がそろえば、返却の行の id と旧カードの版の id・残り・上限を持つ', () => {
+    expect(legacyRefundOf({ ...base, legacyRefund: ok } as never)).toEqual({ entryId: 'r1', cardId: 'legacy-1', available: 10, transferable: 4, expiresAt: null, rewards: ok.rewards })
+  })
+  it.each([
+    ['印なし', undefined],
+    ['旧カードの id なし', { ...ok, cardId: '' }],
+    ['残り0', { ...ok, available: 0 }],
+    ['上限が数でない', { ...ok, transferable: '4' }],
+    ['期限が文字でない', { ...ok, expiresAt: 1 }],
+  ])('%sは入口を出さない', (_label, legacyRefund) => {
+    expect(legacyRefundOf({ ...base, ...(legacyRefund === undefined ? {} : { legacyRefund }) } as never)).toBeNull()
+  })
+  it('取り消しの行の印は、まとめた元の行に載る', () => {
+    const rows = historyRows([
+      { ...base, id: 'e1', kind: 'redeem', delta: -10, originalId: null, reason: '旧特典' },
+      { ...base, legacyRefund: ok } as never,
+    ], () => undefined)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].legacyRefund?.entryId).toBe('r1')
   })
 })

@@ -27,7 +27,7 @@ const isWallet = (value: unknown): value is VisitStampWallet => !!value && typeo
   && (value as VisitStampWallet).rewardRule === 'milestone' && Array.isArray((value as VisitStampWallet).rewardGroups)
 
 export function MilestoneCurrentCard({ cardId, accountId, friendId, friendName, canManage, reloadKey, pendingFromAction, onRevoked }: {
-  cardId: string; accountId: string; friendId: string; friendName: string; canManage: boolean; reloadKey: number
+  cardId: string; accountId: string; friendId: string; friendName: string; canManage: boolean; reloadKey: number | string
   /** 手入力の押印などで「別の操作が進んでいる」と断られたときの操作ID。 */
   pendingFromAction?: string | null
   onRevoked: () => void

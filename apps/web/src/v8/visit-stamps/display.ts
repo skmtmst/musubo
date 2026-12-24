@@ -125,7 +125,27 @@ export function shortDateTime(iso: string): string {
   return polishFormatDate(iso, { style: 'list', fallback: '—' })
 }
 
-export type HistoryRow = { id: string; friendId: string; at: string; count: string; why: string; actor: string; reversible: boolean; reversed: boolean }
+/**
+ * 旧ルールのカードで、使用の取り消しで返った分（サーバーが返却の行に付ける印）。
+ * cardId は旧カードの版の id（扱う口の :id）。available は旧カードで共有する残り、transferable は今のカードへ移せる上限。
+ */
+export type HistoryLegacyRefund = { entryId: string; cardId: string; available: number; transferable: number; expiresAt: string | null; rewards: VisitStampReward[] }
+export type HistoryRow = { id: string; friendId: string; at: string; count: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
+
+/** 返却の行の印を読む。形が違う・残りが0のときは無い扱い（入口を出さない）。 */
+export function legacyRefundOf(entry: VisitStampEntry): HistoryLegacyRefund | null {
+  const raw = (entry as VisitStampEntry & { legacyRefund?: unknown }).legacyRefund
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as { cardId?: unknown; available?: unknown; transferable?: unknown; expiresAt?: unknown; rewards?: unknown }
+  if (typeof value.cardId !== 'string' || !value.cardId) return null
+  if (!Number.isSafeInteger(value.available) || (value.available as number) < 1) return null
+  if (!Number.isSafeInteger(value.transferable) || (value.transferable as number) < 0) return null
+  if (value.expiresAt !== null && value.expiresAt !== undefined && typeof value.expiresAt !== 'string') return null
+  const rewards = Array.isArray(value.rewards)
+    ? value.rewards.filter((r): r is VisitStampReward => !!r && typeof r === 'object' && typeof (r as VisitStampReward).id === 'string' && typeof (r as VisitStampReward).name === 'string' && Number.isSafeInteger((r as VisitStampReward).stamps))
+    : []
+  return { entryId: entry.id, cardId: value.cardId, available: value.available as number, transferable: value.transferable as number, expiresAt: (value.expiresAt as string | null | undefined) ?? null, rewards }
+}
 
 /**
  * 記録の行。取り消し（reverse）は元の行にまとめて「+1 個 → 取り消し」と書く（理由と誰が は取り消しのもの）。
@@ -153,6 +173,7 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
       return {
         id: e.id, friendId: e.friendId, at: e.createdAt, count, why, actor,
         reversed: !!reverse,
+        legacyRefund: reverse ? legacyRefundOf(reverse) : null,
         reversible: !reverse && e.delta !== 0 && ['visit', 'manual', 'paper', 'redeem'].includes(e.kind),
       }
     })

@@ -87,8 +87,16 @@ export function legacyChoiceNotes(count: number): Record<LegacyCorrectionChoice,
   }
 }
 
-export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy, error, onCancel, onTransfer, onUse }: {
-  open: boolean; friendName: string; count: number; rewards: readonly VisitStampReward[]; busy: boolean; error?: string
+/** 選べない時の理由。 */
+export const LEGACY_NO_TRANSFERABLE = '今のカードへ移せる分が残っていません。'
+export const LEGACY_NO_REWARD = '返った分で使える旧特典がありません。'
+
+/**
+ * count は旧カードで共有する返却の残り、transferable は今のカードへ移せる上限（サーバーの値をそのまま使う）。
+ * transferLock・useLock は権限で選べない時の理由（灰色＋理由）。
+ */
+export function LegacyCorrectionDialog({ open, friendName, count, transferable = count, rewards, transferLock, useLock, busy, error, onCancel, onTransfer, onUse }: {
+  open: boolean; friendName: string; count: number; transferable?: number; rewards: readonly VisitStampReward[]; transferLock?: string; useLock?: string; busy: boolean; error?: string
   onCancel: () => void; onTransfer: (input: { count: number; reason: string }) => void; onUse: (input: { rewardId: string; reason: string; pin: string }) => void
 }) {
   const [choice, setChoice] = useState<LegacyCorrectionChoice | ''>('')
@@ -99,7 +107,9 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
   const usable = rewards.filter((reward) => reward.stamps <= count)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときだけ選択と欄の印を空にする
   useEffect(() => { if (open) { setChoice(''); setRewardId(''); setReason(''); setPin(''); fields.reset() } }, [open])
-  const notes = legacyChoiceNotes(count)
+  const notes = legacyChoiceNotes(transferable)
+  const transferOff = transferable < 1
+  const useOff = usable.length === 0
   fields.define('choice', '返った分の使い方', () => (choice ? null : '使い方を選んでください。'), { required: true })
   fields.define('reward', '使う旧特典', () => (choice !== 'use' || rewardId ? null : '使う旧特典を選んでください。'), { required: choice === 'use' })
   fields.define('pin', '店員の暗証番号', () => (choice !== 'use' || /^\d{4}$/.test(pin) ? null : '暗証番号は4桁の数字で入れてください。'), { required: choice === 'use' })
@@ -115,15 +125,17 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
       ]), onPress: () => { fields.submit() } }}
       onConfirm={() => {
         if (fields.submit().length > 0) return
-        if (choice === 'transfer') onTransfer({ count, reason: reason.trim() })
+        if (choice === 'transfer') onTransfer({ count: transferable, reason: reason.trim() })
         else onUse({ rewardId, reason: reason.trim(), pin })
       }}>
       <div className={styles.dialogBody}>
         <CheckedField id="vs-legacy-choice" label="返った分の使い方" fields={fields} name="choice">
           <div {...fields.bind('choice')}>
             <RadioCardGroup legend="返った分の使い方" invalid={fields.invalid('choice')} aria-describedby={fields.invalid('choice') ? 'vs-legacy-choice-error' : undefined}>
-              <RadioCard name="vs-legacy-choice" value="transfer" checked={choice === 'transfer'} invalid={fields.invalid('choice')} onChange={() => { fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={notes.transfer} />
-              <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} invalid={fields.invalid('choice')} onChange={() => { fields.clear('choice'); setChoice('use') }} title="旧特典として使う" note={notes.use} />
+              <RadioCard name="vs-legacy-choice" value="transfer" checked={choice === 'transfer'} invalid={fields.invalid('choice')} disabled={transferOff} disabledReason={transferOff ? LEGACY_NO_TRANSFERABLE : undefined} lockedReason={transferLock}
+                onChange={() => { if (transferLock || transferOff) return; fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={notes.transfer} />
+              <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} invalid={fields.invalid('choice')} disabled={useOff} disabledReason={useOff ? LEGACY_NO_REWARD : undefined} lockedReason={useLock}
+                onChange={() => { if (useLock || useOff) return; fields.clear('choice'); setChoice('use') }} title="旧特典として使う" note={notes.use} />
             </RadioCardGroup>
           </div>
         </CheckedField>
