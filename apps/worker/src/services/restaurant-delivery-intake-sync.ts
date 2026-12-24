@@ -101,8 +101,6 @@ export interface IntakeView {
   needsCheck: boolean;
   /** 要確認の理由（要確認でなければ null）。 */
   checkReason: IntakeCheckReason | null;
-  /** この接続では自動で送らない（別の店も使う接続で、そろっていない）。 */
-  autoBlocked: boolean;
   /** 次に送ってよい時刻（秒）。 */
   nextAttemptAt: number;
   /** 自動で送るならこの版の試みとして記録する（今の版の次。状態を書けばこの版になる）。 */
@@ -162,7 +160,6 @@ export function analyzeIntake(
     busy,
     needsCheck,
     checkReason,
-    autoBlocked,
     sync: needsCheck ? 'needs_check' : settled ? 'confirmed' : 'sending',
     nextAttemptAt,
     targetVersion: state.version + 1,
@@ -399,7 +396,8 @@ export async function syncIntake(env: Env['Bindings'], store: IntakeStore, servi
     const at = clock();
     await closeLostSends(db, store.id, service, at);
     const { state, view, count } = await readSnapshot(db, store.id, service, at);
-    if (view.settled || view.busy || view.autoBlocked || at < view.nextAttemptAt) break;
+    // 別の店も使う接続かは、送り始めの行を書く時に同じ条件で確かめる（startOp の guard）。
+    if (view.settled || view.busy || at < view.nextAttemptAt) break;
     const op = view.desired;
     const id = await startOp(db, store, service, op, view.targetVersion, at, { stateVersion: state.version, opCount: count });
     if (!id) break;
@@ -478,7 +476,7 @@ export async function intakeViews(env: Env['Bindings'], storeId: string, service
 
 /** そろえる処理が要るか（読むだけ）。送信中・間隔待ちは要らない側。 */
 export function intakeNeedsWork(view: IntakeView, now: number): boolean {
-  return !view.settled && !view.busy && !view.autoBlocked && now >= view.nextAttemptAt;
+  return !view.settled && !view.busy && now >= view.nextAttemptAt;
 }
 
 export type CheckConfirmResult = { kind: 'confirmed'; version: number } | { kind: 'stale' } | { kind: 'sending' } | { kind: 'nothing' } | { kind: 'blocked' };
