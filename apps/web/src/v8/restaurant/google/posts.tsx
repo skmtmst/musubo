@@ -728,11 +728,13 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
     { id: firstId, url: form.mediaSourceUrl ?? '', filename: form.mediaFilename },
     ...(igOn ? form.igExtras.map((extra) => ({ id: extra.mediaId, url: extra.url || api.media.contentUrl(extra.mediaId, accountId), filename: extra.filename })) : []),
   ] : []
-  /* 2枚目からの画像を1枚目にする。Google にも同じ切り取りの画像を使う（あとで別々に直せる）。 */
+  /* 2枚目からの画像を1枚目にする。Instagram 用の形は Google（4:3）に合わないので、続けて Google 用の切り取りを開く。 */
   const promote = (extra: PostExtraImage, rest: PostExtraImage[]) => {
     const url = extra.url || api.media.contentUrl(extra.mediaId, accountId)
     setCropSources({})
     set({ mediaId: extra.mediaId, mediaFilename: extra.filename, mediaSourceUrl: url, mediaOriginalId: extra.originalMediaId, igMediaId: extra.mediaId, igMediaFilename: extra.filename, igMediaSourceUrl: url, igOriginalId: extra.originalMediaId, igExtras: rest })
+    setPreviewAt(0)
+    void openCropFromMedia('google', extra.originalMediaId ?? extra.mediaId, extra.filename ?? '画像.jpg')
   }
   /* いまの1枚目を、2枚目からの画像の形にする（Instagram 用の切り取りを持っていく）。 */
   const firstAsExtra = (): PostExtraImage | null => {
@@ -882,10 +884,13 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
     setForm((current) => ({ ...current, ...patch }))
     setFieldErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !(key in patch))))
   }
-  /* Instagram にも出すようにしたとき、まだ Instagram の画像が無ければ Google の画像をそのまま使う（画像は1回選べば両方に入る）。 */
-  const toggleInstagram = (next: boolean) => set(next && !form.igMediaId && form.mediaId
-    ? { igEnabled: true, igMediaId: form.mediaId, igMediaFilename: form.mediaFilename, igMediaSourceUrl: form.mediaSourceUrl, igOriginalId: form.mediaOriginalId }
-    : { igEnabled: next })
+  /* Instagram にも出すようにしたとき、まだ Instagram の画像が無ければ Google の画像を入れ、続けて Instagram 用の切り取りを開く。やめたときは Google と同じ画像のまま。 */
+  const toggleInstagram = (next: boolean) => {
+    const first = next && !form.igMediaId && form.mediaId
+    set(first ? { igEnabled: true, igMediaId: form.mediaId, igMediaFilename: form.mediaFilename, igMediaSourceUrl: form.mediaSourceUrl, igOriginalId: form.mediaOriginalId }
+      : { igEnabled: next })
+    if (first) void openCropFromMedia('instagram', form.mediaOriginalId ?? first, form.mediaFilename ?? '画像.jpg')
+  }
 
   return (
     <SaveErrorScope errors={saveErrors}><>
@@ -1176,7 +1181,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
         {post.media[0] ? <div className={styles.factRow}><dt className={styles.factKey}>Google画像</dt><dd className={styles.factValue}><div className={styles.confirmImage}><div className={`${styles.confirmThumb} ${styles.confirmThumbGoogle}`}><img src={post.media[0].sourceUrl} alt="Google用画像" /></div><div><strong>Google ビジネス ・4:3</strong><span>{post.media[0].filename}</span>{post.status === 'draft' ? <div className={styles.confirmImageLinks}><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id }) }}>画像を変更</Button><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id, adjust: 'google' }) }}>切り取りを調整</Button></div> : null}</div></div></dd></div> : null}
         {post.instagram ? <div className={styles.factRow}><dt className={styles.factKey}>Instagram</dt><dd className={styles.factValue}>{instagramFact(post.instagram)}</dd></div> : null}
         {post.instagram?.enabled ? <div className={styles.factRow}><dt className={styles.factKey}>Instagram本文</dt><dd className={styles.factValue}>{post.instagram.caption || post.summary}</dd></div> : null}
-        {post.instagram?.enabled && igPreview ? <div className={styles.factRow}><dt className={styles.factKey}>Instagram画像</dt><dd className={styles.factValue}><div className={styles.confirmImage}><div className={`${styles.confirmThumb} ${styles.confirmThumbInstagram}`}><img src={igPreview.url} alt="Instagram用画像" /></div><div><strong>Instagram ・4:5</strong><span>{igPreview.filename}</span>{post.instagram.extraMedia?.length ? <span>{`ほか ${post.instagram.extraMedia.length} 枚（合わせて ${post.instagram.extraMedia.length + 1} 枚を1つの投稿で出します）`}</span> : null}{post.status === 'draft' ? <div className={styles.confirmImageLinks}><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id }) }}>画像を変更</Button><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id, adjust: 'instagram' }) }}>切り取りを調整</Button></div> : null}</div></div></dd></div> : null}
+        {post.instagram?.enabled && igPreview ? <div className={styles.factRow}><dt className={styles.factKey}>Instagram画像</dt><dd className={styles.factValue}><div className={styles.confirmImage}><div className={`${styles.confirmThumb} ${styles.confirmThumbInstagram}`}><img src={igPreview.url} alt="Instagram用画像" /></div><div><strong>Instagram</strong><span>{igPreview.filename}</span>{post.instagram.extraMedia?.length ? <span>{`ほか ${post.instagram.extraMedia.length} 枚（合わせて ${post.instagram.extraMedia.length + 1} 枚を1つの投稿で出します）`}</span> : null}{post.status === 'draft' ? <div className={styles.confirmImageLinks}><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id }) }}>画像を変更</Button><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id, adjust: 'instagram' }) }}>切り取りを調整</Button></div> : null}</div></div></dd></div> : null}
       </dl>
       {post.title ? <SectionHeader size="small" title={post.title} /> : null}
       <p className={styles.preText}>{post.summary}</p>

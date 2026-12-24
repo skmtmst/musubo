@@ -225,7 +225,7 @@ export function PostImageCrop({ target, source, step, lockedRatio, onClose, onCo
               <FilterChip showCheck={false} selected={fit === 'pad'} disabled={!imageRatio || busy} onChange={() => setFit('pad')}>全体を入れる</FilterChip>
             </div>
           </div>}
-          {fixedSquare ? <div><span>切り取る形</span><strong>正方形</strong></div> : google || lockedRatio ? <div><span>形</span><strong>{google ? '横長 4:3（Google の決まり）' : '1枚目と同じ形'}</strong></div> : <div>
+          {fixedSquare ? <div><span>切り取る形</span><strong>正方形</strong></div> : google || lockedRatio ? <div><span>形</span><strong>{google ? '横長 4:3（Google に出る形）' : '1枚目と同じ形'}</strong></div> : <div>
             <span id="post-image-shape-label">切り取る形</span>
             <div className={styles.shapes} role="group" aria-labelledby="post-image-shape-label">
               {shapesFor(google).map(option => <FilterChip key={option} showCheck={false} selected={shape === option}
