@@ -49,6 +49,7 @@ import {
 } from './format'
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
+import { IntakeCheckNotice, IntakeSyncLine } from './intake-sync'
 import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 import { isBulkAcceptOrder } from './bulk-accept'
 import { isPendingSending, pendingActionWord, pendingBlockReason } from './pending-result'
@@ -189,8 +190,13 @@ function ServiceCard({
   onResume,
   uberConnectionStatus,
   intakeDisabledReason,
+  nowMs,
+  syncVisible,
   unavailable = false,
 }: {
+  nowMs: number
+  /** いま選んでいる店の状態か。切り替え中は前の店の結果を出さない。 */
+  syncVisible: boolean
   unavailable?: boolean
   state: DeliveryServiceState
   uberConnectionStatus: DeliveryConnectionStatus | null
@@ -249,15 +255,18 @@ function ServiceCard({
         ) : null}
       </div>
       <div className={styles.serviceBottom}>
-        <span className={styles.serviceBadges}>
-          <StatusBadge tone={connectionStatus ? knownValue(CONNECTION_TONES, connectionStatus, 'neutral') : 'neutral'} size="delivery">
-            {connectionStatus ? knownValue(CONNECTION_LABELS, connectionStatus, '接続を確認できません') : '接続未確認'}
-          </StatusBadge>
-          {!unavailable && (preparing || connectionStatus === 'connected') ? <span title={preparing ? undefined : stopNote}>
-            <StatusBadge tone={preparing ? 'neutral' : knownValue(INTAKE_TONES, state.intakeStatus, 'neutral')} size="delivery">
-              {preparing ? PREPARING_WORD : knownValue(INTAKE_LABELS, state.intakeStatus, '受付状態を確認できません')}
+        <span className={styles.serviceStatus}>
+          <span className={styles.serviceBadges}>
+            <StatusBadge tone={connectionStatus ? knownValue(CONNECTION_TONES, connectionStatus, 'neutral') : 'neutral'} size="delivery">
+              {connectionStatus ? knownValue(CONNECTION_LABELS, connectionStatus, '接続を確認できません') : '接続未確認'}
             </StatusBadge>
-          </span> : null}
+            {!unavailable && (preparing || connectionStatus === 'connected') ? <span title={preparing ? undefined : stopNote}>
+              <StatusBadge tone={preparing ? 'neutral' : knownValue(INTAKE_TONES, state.intakeStatus, 'neutral')} size="delivery">
+                {preparing ? PREPARING_WORD : knownValue(INTAKE_LABELS, state.intakeStatus, '受付状態を確認できません')}
+              </StatusBadge>
+            </span> : null}
+          </span>
+          {syncVisible && !unavailable ? <IntakeSyncLine state={state} nowMs={nowMs} showConfirmed={!preparing && connectionStatus === 'connected'} /> : null}
         </span>
         <span className={styles.spacer} />
         <div className={styles.serviceStat}>
@@ -497,18 +506,24 @@ export interface OrdersBoardProps {
   onHandOver: (order: DeliveryOrderSummary) => void
   onStopService: (service: DeliveryService) => void
   onResumeService: (service: DeliveryService) => void
+  /** いま選んでいる店の受付の状態を読めているか。 */
+  syncVisible?: boolean
+  checkingService?: DeliveryService | null
+  onCheckService?: (service: DeliveryService) => void
   onPage: (page: number) => void
   onPerPage: (perPage: number) => void
 }
 
-export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, canManage, busyService, onStopService, onResumeService }: Pick<OrdersBoardProps, 'uberConnectionStatus' | 'intakeDisabledReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null }) {
+export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, canManage, busyService, onStopService, onResumeService, syncVisible = false, checkingService = null, onCheckService, nowMs = 0 }: Pick<OrdersBoardProps, 'syncVisible' | 'checkingService' | 'onCheckService' | 'uberConnectionStatus' | 'intakeDisabledReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null; nowMs?: number }) {
   const kpis = data?.kpis
-  const services = data?.services ?? (['ubereats', 'demaecan', 'rocketnow'] as DeliveryService[]).map(service => ({ service, label: DELIVERY_SERVICE_LABELS[service], connectionStatus: 'disconnected' as const, intakeStatus: 'open' as const, stopUntil: null, todayCount: Number.NaN, todayAmount: Number.NaN }))
+  const services: DeliveryServiceState[] = data?.services ?? (['ubereats', 'demaecan', 'rocketnow'] as DeliveryService[]).map(service => ({ service, label: DELIVERY_SERVICE_LABELS[service], connectionStatus: 'disconnected' as const, intakeStatus: 'open' as const, stopUntil: null, todayCount: Number.NaN, todayAmount: Number.NaN }))
   return <>
       <div className={styles.serviceRow}>
         {services.map((state) => (
           <ServiceCard
             unavailable={!data}
+            nowMs={nowMs}
+            syncVisible={syncVisible}
             key={state.service}
             intakeDisabledReason={intakeDisabledReason}
             state={state}
@@ -520,6 +535,18 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
           />
         ))}
       </div>
+
+      {data && syncVisible && onCheckService ? services.filter((state) => state.sync === 'needs_check').map((state) => (
+        <IntakeCheckNotice
+          key={state.service}
+          state={state}
+          nowMs={nowMs}
+          canManage={canManage}
+          disabledReason={intakeDisabledReason}
+          checking={checkingService}
+          onCheck={onCheckService}
+        />
+      )) : null}
 
       <KpiBand>
         <KpiCard
@@ -594,6 +621,9 @@ export default function OrdersBoard({
   onHandOver,
   onStopService,
   onResumeService,
+  syncVisible,
+  checkingService,
+  onCheckService,
   onPage,
   onPerPage,
 }: OrdersBoardProps) {
@@ -627,7 +657,7 @@ export default function OrdersBoard({
 
   return (
     <>
-      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} />
+      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} syncVisible={syncVisible} checkingService={checkingService} onCheckService={onCheckService} nowMs={nowMs} />
 
       <Tabs items={tabs} label="注文の状態" />
 

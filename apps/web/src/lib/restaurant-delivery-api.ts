@@ -45,6 +45,8 @@ export type DeliveryOrderTab = 'all' | 'new' | 'cooking' | 'handed_over'
 export type DeliveryUrgency = 'urgent' | 'normal' | 'watch'
 export type DeliveryConnectionStatus = 'connected' | 'disconnected' | 'error'
 export type DeliveryIntakeStatus = 'open' | 'stopped'
+/** 配達サービスの受付とそろっているか。sending は確認中、needs_check は人が相手の画面で確かめる。 */
+export type DeliveryIntakeSync = 'confirmed' | 'sending' | 'needs_check'
 export type DeliveryCancelReasonCode =
   | 'out_of_stock'
   | 'store_busy'
@@ -63,6 +65,8 @@ export interface DeliveryServiceState {
   orderActionsEnabled?: boolean
   intakeStatus: DeliveryIntakeStatus
   stopUntil: string | null
+  /** 記録の列がまだ無いサーバーでは届かない。 */
+  sync?: DeliveryIntakeSync
   todayCount: number
   todayAmount: number
 }
@@ -247,12 +251,21 @@ export interface DeliveryIntakeStopData {
   stopUntil: string | null
   stopped: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
 }
 
 export interface DeliveryIntakeResumeData {
   success: true
   resumed: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
+}
+
+export interface DeliveryIntakeCheckData {
+  success: true
+  service: DeliveryService
+  version: number
+  sync: DeliveryIntakeSync
 }
 
 /** Uber Eats 接続の型は `restaurant-delivery-ubereats-types` にある（ここから出し直す）。 */
@@ -442,6 +455,14 @@ export const restaurantDeliveryApi = {
     return fetchApi<DeliveryIntakeResumeData>(withAccount(`${BASE}/intake/resume`, accountId), {
       method: 'POST',
       body: JSON.stringify({ services }),
+    })
+  },
+
+  /** 配達サービスの画面で受付の状態を確かめた記録。相手へは何も送らない。 */
+  confirmIntakeChecked(accountId: string, service: DeliveryService, expectedVersion: number): Promise<DeliveryIntakeCheckData> {
+    return fetchApi<DeliveryIntakeCheckData>(withAccount(`${BASE}/intake/check-confirmed`, accountId), {
+      method: 'POST',
+      body: JSON.stringify({ service, expectedVersion }),
     })
   },
 

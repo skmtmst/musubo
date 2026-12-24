@@ -1,0 +1,585 @@
+// @vitest-environment happy-dom
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+// 受付の停止・再開が配達サービスにも届いたかの表示・読み直し・［確かめました］。
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RestaurantStore } from '@/lib/restaurant-test-api'
+import type {
+  DeliveryMenuItem,
+  DeliveryOrderDetailData,
+  DeliveryOrderSummary,
+  DeliveryOrdersData,
+  DeliveryService,
+  DeliveryServiceState,
+} from '@/lib/restaurant-delivery-api'
+
+const fixture = vi.hoisted(() => ({
+  orders: vi.fn(),
+  order: vi.fn(),
+  accept: vi.fn(),
+  ready: vi.fn(),
+  handOver: vi.fn(),
+  reject: vi.fn(),
+  cancel: vi.fn(),
+  history: vi.fn(),
+  historyCsv: vi.fn(),
+  menuItems: vi.fn(),
+  bulkSoldOut: vi.fn(),
+  stopIntake: vi.fn(),
+  stopSubmit: null as (() => void) | null,
+  resumeIntake: vi.fn(),
+  confirmIntakeChecked: vi.fn(),
+  snapshot: vi.fn(),
+  ubereatsConnection: vi.fn(),
+  role: { value: 'owner' as string | null },
+  roleFailed: { value: false },
+  accountId: { value: 'account-1' as string | null },
+  accountLoading: { value: false },
+  board: null as React.ComponentProps<typeof import('./orders').default> | null,
+  stopDialog: null as import('./bulk').IntakeStopDialogProps | null,
+}))
+
+vi.mock('@/lib/restaurant-delivery-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/restaurant-delivery-api')>()
+  return {
+    ...actual,
+    restaurantDeliveryApi: {
+      ubereatsConnection: fixture.ubereatsConnection,
+      orders: fixture.orders,
+      order: fixture.order,
+      accept: fixture.accept,
+      ready: fixture.ready,
+      handOver: fixture.handOver,
+      reject: fixture.reject,
+      cancel: fixture.cancel,
+      history: fixture.history,
+      historyCsv: fixture.historyCsv,
+      menuItems: fixture.menuItems,
+      bulkSoldOut: fixture.bulkSoldOut,
+      stopIntake: fixture.stopIntake,
+      resumeIntake: fixture.resumeIntake,
+      confirmIntakeChecked: fixture.confirmIntakeChecked,
+    },
+  }
+})
+
+vi.mock('@/lib/restaurant-test-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/restaurant-test-api')>()
+  return { ...actual, restaurantTestApi: { snapshot: fixture.snapshot } }
+})
+
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    selectedAccountId: fixture.accountId.value,
+    setSelectedAccountId: vi.fn(),
+    accounts: [],
+    loading: fixture.accountLoading.value,
+  }),
+}))
+
+vi.mock('./orders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./orders')>()
+  return { ...actual, default: (props: React.ComponentProps<typeof actual.default>) => {
+    fixture.board = props
+    return <actual.default {...props} />
+  } }
+})
+
+vi.mock('./bulk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./bulk')>()
+  return { ...actual, IntakeStopDialog: (props: import('./bulk').IntakeStopDialogProps) => {
+    fixture.stopSubmit = props.onSubmit
+    fixture.stopDialog = props
+    return <actual.IntakeStopDialog {...props} />
+  } }
+})
+
+vi.mock('@/lib/staff-role', () => ({
+  useStaffRole: () => fixture.role.value,
+  useStaffIdentityLoad: () => ({ failed: fixture.roleFailed.value }),
+  canManageRole: (role: string | null) => role === 'owner' || role === 'admin',
+}))
+
+/*
+ * 絞り込みは URL から読む。移動は `useSamePageUrl` がルーターを通さず
+ * `window.history` を直に書く（読み直しが起きないようにするため）。本物の Next は
+ * その書き換えを拾って `useSearchParams` を新しくするので、試験でも同じように
+ * 履歴の書き換えを見張って読み直す形にする。
+ */
+vi.mock('next/navigation', async () => {
+  const react = await import('react')
+  const listeners = new Set<() => void>()
+  for (const key of ['pushState', 'replaceState'] as const) {
+    const original = window.history[key].bind(window.history)
+    window.history[key] = ((...args: Parameters<History['pushState']>) => {
+      original(...args)
+      for (const listener of [...listeners]) listener()
+    }) as History['pushState']
+  }
+  return {
+    useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
+    usePathname: () => '/restaurant-test/delivery',
+    useSearchParams: () => {
+      const search = react.useSyncExternalStore(
+        (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify) } },
+        () => window.location.search,
+        () => '',
+      )
+      return new URLSearchParams(search)
+    },
+  }
+})
+
+import { ApiError } from '@/lib/api'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
+import DeliveryPage from './delivery'
+import { SYNC_POLL_LIMIT, SYNC_POLL_MS } from './use-intake-sync'
+
+function serviceState(
+  service: DeliveryService,
+  label: string,
+  patch: Partial<DeliveryServiceState> = {},
+): DeliveryServiceState {
+  return {
+    service,
+    label,
+    connectionStatus: 'connected',
+    version: 1,
+    target: `target-${service}`,
+    intakeStatus: 'open',
+    stopUntil: null,
+    todayCount: 4,
+    todayAmount: 12000,
+    ...patch,
+  }
+}
+
+function order(
+  id: string,
+  orderNumber: string,
+  patch: Partial<DeliveryOrderSummary> = {},
+): DeliveryOrderSummary {
+  return {
+    id,
+    service: 'ubereats',
+    serviceLabel: 'Uber Eats',
+    orderNumber,
+    status: 'new',
+    statusLabel: '新着',
+    totalAmount: 3480,
+    itemCount: 2,
+    itemSummary: '唐揚げ弁当×1・味噌汁×1',
+    urgency: 'urgent',
+    urgencyReason: '受け取り希望まで10分を切っています',
+    receivedAt: '2026-10-09T03:02:00.000Z',
+    wantedAt: '2026-10-09T03:15:00.000Z',
+    ...patch,
+  }
+}
+
+function ordersData(
+  orders: DeliveryOrderSummary[],
+  uberOrderActionsEnabled?: boolean,
+): DeliveryOrdersData {
+  return {
+    success: true,
+    store: { id: 'store-1', name: '然-NEN- 本店' },
+    services: [
+      serviceState('ubereats', 'Uber Eats', uberOrderActionsEnabled === undefined
+        ? {}
+        : { orderActionsEnabled: uberOrderActionsEnabled }),
+      serviceState('demaecan', '出前館'),
+      serviceState('rocketnow', 'ロケットナウ', {
+        intakeStatus: 'stopped',
+        stopUntil: '2026-10-09T04:00:00.000Z',
+      }),
+    ],
+    kpis: {
+      todayCount: 12,
+      todayCountDelta: 2,
+      handedOverCount: 8,
+      todaySales: 41_200,
+      todaySalesDeltaPercent: 12,
+      averageAmount: 3433,
+      urgentCount: 1,
+      averagePrepMinutes: 14,
+      averagePrepMinutesDelta: -1,
+    },
+    tab: 'new',
+    tabCounts: { all: 12, new: orders.length, cooking: 2, handed_over: 8 },
+    orders,
+  }
+}
+
+function store(): RestaurantStore {
+  return {
+    id: 'store-1',
+    organization_id: 'org-1',
+    name: '然-NEN- 本店',
+    code: 'NEN01',
+    area: null,
+    capacity: 20,
+    timezone: 'Asia/Tokyo',
+    status: 'active',
+    line_status: 'connected',
+    google_status: 'connected',
+    line_account_id: 'account-1',
+    line_account_name: '然-NEN-',
+  }
+}
+
+function menuItem(id: string, name: string, soldOut = false): DeliveryMenuItem {
+  return {
+    id,
+    name,
+    category: '弁当',
+    price: 980,
+    soldOut,
+    soldOutAt: soldOut ? '2026-10-09T03:00:00.000Z' : null,
+    services: [{ service: 'ubereats', label: 'Uber Eats' }],
+  }
+}
+
+function at(url: string) {
+  window.history.replaceState(null, '', url)
+}
+
+beforeEach(() => {
+  fixture.stopSubmit = null
+  fixture.stopDialog = null
+  fixture.role.value = verifiedStaffRole('owner')
+  fixture.roleFailed.value = false
+  fixture.accountId.value = 'account-1'
+  fixture.accountLoading.value = false
+  fixture.ubereatsConnection.mockResolvedValue({ connection: { status: 'connected', lastError: null } })
+  fixture.snapshot.mockResolvedValue({ success: true, data: { stores: [store()] } })
+  fixture.orders.mockResolvedValue(ordersData([
+    order('o1', 'UE-1001'),
+    order('o2', 'DM-2002', {
+      service: 'demaecan',
+      serviceLabel: '出前館',
+      status: 'cooking',
+      statusLabel: '調理中',
+      urgency: 'normal',
+      urgencyReason: '余裕があります',
+    }),
+  ]))
+  fixture.accept.mockResolvedValue({
+    success: true,
+    order: { id: 'o1', status: 'cooking', statusLabel: '調理中', updatedAt: null },
+  })
+  fixture.handOver.mockResolvedValue({
+    success: true,
+    order: { id: 'o1', status: 'handed_over', statusLabel: '受け渡し済み', updatedAt: null },
+  })
+  fixture.order.mockResolvedValue({
+    success: true,
+    order: {
+      id: 'o1',
+      service: 'ubereats',
+      serviceLabel: 'Uber Eats',
+      orderNumber: 'UE-1001',
+      status: 'new',
+      statusLabel: '新着',
+      totalAmount: 3480,
+      currency: 'JPY',
+      itemCount: 2,
+      urgency: 'urgent',
+      urgencyReason: '受け取り希望まで10分を切っています',
+      pickupMethod: '配達員が受け取り',
+      wantedAt: '2026-10-09T03:15:00.000Z',
+      customerNote: null,
+      cancelReasonCode: null,
+      canceledBy: null,
+      receivedAt: '2026-10-09T03:02:00.000Z',
+      acceptedAt: null,
+      readyAt: null,
+      handedOverAt: null,
+      canceledAt: null,
+    },
+    items: [{ name: '唐揚げ弁当', note: null, quantity: 1, amount: 980 }],
+  })
+  fixture.history.mockResolvedValue({
+    success: true,
+    range: { from: '2026-10-09', to: '2026-10-09' },
+    filter: { service: null, status: null },
+    totals: { count: 12, amount: 41_200, canceledCount: 1, byService: [] },
+    orders: [],
+  })
+  fixture.menuItems.mockResolvedValue({
+    success: true,
+    store: { id: 'store-1', name: '然-NEN- 本店' },
+    items: [menuItem('m1', '唐揚げ弁当'), menuItem('m2', '味噌汁', true)],
+  })
+  at('/restaurant-test/delivery?tab=new')
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  at('/')
+})
+
+
+/** 出前館とロケットナウだけの一覧。 */
+function listed(patch: Partial<Record<'demaecan' | 'rocketnow', Partial<DeliveryServiceState>>> = {}, storeId = 'store-1'): DeliveryOrdersData {
+  return {
+    ...ordersData([]),
+    store: { id: storeId, name: storeId },
+    services: [serviceState('ubereats', 'Uber Eats'), serviceState('demaecan', '出前館', patch.demaecan), serviceState('rocketnow', 'ロケットナウ', patch.rocketnow)],
+  }
+}
+const STOPPED = { intakeStatus: 'stopped' as const, stopUntil: '2099-01-01T00:00:00.000Z' }
+const card = (name: string) => within(screen.getByRole('region', { name }))
+const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const checkButton = () => screen.getByRole('button', { name: '出前館の受付を確かめました' })
+
+async function open(data: DeliveryOrdersData) {
+  fixture.orders.mockResolvedValue(data)
+  const view = render(<DeliveryPage />)
+  await flush()
+  return view
+}
+async function stopDemaecan() {
+  fireEvent.click(screen.getByRole('button', { name: '出前館の受付を止める' }))
+  const dialog = within(screen.getByRole('alertdialog'))
+  fireEvent.click(dialog.getByRole('button', { name: '60分', exact: true }))
+  fireEvent.click(dialog.getByRole('button', { name: '止める' }))
+  await flush()
+}
+async function resumeDemaecan() {
+  fireEvent.click(screen.getByRole('button', { name: '出前館の受付を再開' }))
+  await flush()
+}
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('サービスごとの表示', () => {
+  it.each([
+    ['停止', STOPPED, '停止を送りました。確認中です', '受付が止まっているか'],
+    ['再開', {}, '再開を送りました。確認中です', '受付が始まっているか'],
+    ['時間が過ぎた停止', { ...STOPPED, stopUntil: '2020-01-01T00:00:00.000Z' }, '再開を送りました。確認中です', '受付が始まっているか'],
+  ])('%s：確認中・要確認・確認済みを出し分ける', async (_name, state, sending, asking) => {
+    const view = await open(listed({ demaecan: { ...state, sync: 'sending' } }))
+    expect(card('出前館').getByText(sending)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+    view.unmount()
+
+    const second = await open(listed({ demaecan: { ...state, sync: 'needs_check' } }))
+    expect(card('出前館').getByText('配達サービスの画面で要確認')).toBeTruthy()
+    expect(screen.getByText(new RegExp(`出前館の画面でも、${asking}確かめてください。`))).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /確かめました/ })).toHaveLength(1)
+    second.unmount()
+
+    await open(listed({ demaecan: { ...state, sync: 'confirmed' } }))
+    expect(card('出前館').getByText('確認済み')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+  })
+
+  it('そろい具合が届かないサーバーでは何も言わない', async () => {
+    await open(listed({ demaecan: STOPPED }))
+    expect(screen.queryByText(/確認済み|確認中です|要確認/)).toBeNull()
+  })
+
+  it('未接続のサービスを確認済みとは言わない', async () => {
+    await open(listed({ demaecan: { connectionStatus: 'disconnected', sync: 'confirmed' } }))
+    expect(card('出前館').queryByText('確認済み')).toBeNull()
+  })
+})
+
+describe('停止・再開を送った後', () => {
+  it.each(['stop', 'resume'] as const)('%s：結果が分からない間は失敗とも済みとも言わず、そろったら知らせを置き換える', async (kind) => {
+    const word = kind === 'stop' ? '停止' : '再開'
+    const before = kind === 'stop' ? {} : STOPPED
+    const after = kind === 'stop' ? STOPPED : {}
+    await open(listed({ demaecan: { ...before, sync: 'confirmed' } }))
+    const reply = { success: true, failed: [], sync: { demaecan: 'sending' } }
+    fixture.stopIntake.mockResolvedValue({ ...reply, stopped: ['demaecan'] })
+    fixture.resumeIntake.mockResolvedValue({ ...reply, resumed: ['demaecan'] })
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...after, version: 2, sync: 'sending' } }))
+    await (kind === 'stop' ? stopDemaecan() : resumeDemaecan())
+    expect(screen.getByText(`出前館へ${word}を送りました。確認中です。`)).toBeTruthy()
+    expect(screen.queryByText(/できませんでした|停止しました|再開しました/)).toBeNull()
+
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...after, version: 2, sync: 'confirmed' } }))
+    await pass(SYNC_POLL_MS)
+    expect(screen.getByText(`出前館の受付の${word}を確認しました。`)).toBeTruthy()
+    expect(screen.queryByText(/確認中です/)).toBeNull()
+  })
+
+  it('読み直せなくても、返事のそろい具合で確認中と伝える', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockResolvedValue({ success: true, stopped: ['demaecan'], failed: [], sync: { demaecan: 'sending' } })
+    fixture.orders.mockRejectedValue(new Error('network'))
+    await stopDemaecan()
+    expect(screen.getByText('出前館へ停止を送りました。確認中です。')).toBeTruthy()
+  })
+
+  it('確認中が要確認に変わったら、確認中の知らせを消して案内だけにする', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockResolvedValue({ success: true, stopped: ['demaecan'], failed: [], sync: { demaecan: 'sending' } })
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, version: 2, sync: 'sending' } }))
+    await stopDemaecan()
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, version: 2, sync: 'needs_check' } }))
+    await pass(SYNC_POLL_MS)
+    expect(screen.queryByText(/確認中です/)).toBeNull()
+    expect(checkButton()).toBeTruthy()
+  })
+
+  it('届いた分と送れなかった分を分けて伝える', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' }, rocketnow: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockResolvedValue({ success: true, stopped: ['demaecan'], failed: [{ service: 'rocketnow', code: 'x', retryable: true }], sync: { demaecan: 'confirmed', rocketnow: 'confirmed' } })
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, sync: 'confirmed' }, rocketnow: { sync: 'confirmed' } }))
+    await stopDemaecan()
+    expect(screen.getByText('1件のサービスの受付を停止しました。ロケットナウの受付は停止できませんでした。もう一度お試しください。')).toBeTruthy()
+  })
+
+  it.each(['stop', 'resume'] as const)('%s：先に状態が変わっていたら（409）、いまの状態を読んで伝える', async (kind) => {
+    const before = kind === 'stop' ? {} : STOPPED
+    const after = kind === 'stop' ? STOPPED : {}
+    await open(listed({ demaecan: { ...before, sync: 'confirmed' } }))
+    fixture.stopIntake.mockRejectedValue(new ApiError(409, 'x', 'STALE_INTAKE'))
+    fixture.resumeIntake.mockRejectedValue(new ApiError(409, 'x', 'STALE_INTAKE'))
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...after, version: 3, sync: 'sending' } }))
+    await (kind === 'stop' ? stopDemaecan() : resumeDemaecan())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText(new RegExp(`いま、出前館は${kind === 'stop' ? '停止中' : '受付中'}（確認中）です。`))).toBeTruthy()
+  })
+
+  it('409の後に読み直せない時は、今の状態を作らない', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockRejectedValue(new ApiError(409, 'x', 'STALE_INTAKE'))
+    fixture.orders.mockRejectedValue(new Error('network'))
+    await stopDemaecan()
+    expect(screen.getByText(/今の状態を読み込めなかったので、画面を読み直して/)).toBeTruthy()
+    expect(screen.queryByText(/いま、出前館は/)).toBeNull()
+  })
+})
+
+describe('自動の読み直し', () => {
+  it('確認中の間だけ短い間隔で読み直し、そろったら止める', async () => {
+    await open(listed({ demaecan: { ...STOPPED, sync: 'sending' } }))
+    expect(fixture.orders).toHaveBeenCalledTimes(1)
+    await pass(SYNC_POLL_MS)
+    expect(fixture.orders).toHaveBeenCalledTimes(2)
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, sync: 'confirmed' } }))
+    await pass(SYNC_POLL_MS)
+    expect(fixture.orders).toHaveBeenCalledTimes(3)
+    await pass(SYNC_POLL_MS * 3)
+    expect(fixture.orders).toHaveBeenCalledTimes(3)
+  })
+
+  it('短い間隔で読むのは決めた回数までで、あとは30秒ごとに任せる', async () => {
+    await open(listed({ demaecan: { ...STOPPED, sync: 'sending' } }))
+    await pass(SYNC_POLL_MS * (SYNC_POLL_LIMIT + 1))
+    const count = fixture.orders.mock.calls.length
+    await pass(20_000)
+    expect(fixture.orders).toHaveBeenCalledTimes(count)
+    await pass(10_000)
+    expect(fixture.orders.mock.calls.length).toBeGreaterThan(count)
+  })
+
+  it('返事が遅い間は読み直しを重ねない', async () => {
+    await open(listed({ demaecan: { ...STOPPED, sync: 'sending' } }))
+    fixture.orders.mockImplementation(() => new Promise(() => undefined))
+    await pass(SYNC_POLL_MS * 5)
+    expect(fixture.orders).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('店の切り替え', () => {
+  it('切り替え中と切り替え後に、前の店のそろい具合・案内・結果を出さない', async () => {
+    const view = await open(listed({ demaecan: { ...STOPPED, sync: 'needs_check' } }))
+    let finish!: (value: unknown) => void
+    fixture.confirmIntakeChecked.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    fireEvent.click(checkButton())
+    let arrive!: (value: DeliveryOrdersData) => void
+    fixture.orders.mockImplementation(() => new Promise((resolve) => { arrive = resolve }))
+    fixture.accountId.value = 'account-2'
+    view.rerender(<DeliveryPage />)
+    await flush()
+    expect(screen.queryByText(/要確認|出前館の画面でも/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+
+    await act(async () => { finish({ success: true, service: 'demaecan', version: 2, sync: 'confirmed' }) })
+    await act(async () => { arrive(listed({ demaecan: { sync: 'confirmed' } }, 'store-2')) })
+    expect(screen.queryByText(/確認済みにしました/)).toBeNull()
+    expect(card('出前館').getByText('確認済み')).toBeTruthy()
+  })
+
+  it('前の店で送った停止の返事が後から届いても、いまの店に知らせを出さない', async () => {
+    const view = await open(listed({ demaecan: { sync: 'confirmed' } }))
+    let finish!: (value: unknown) => void
+    fixture.stopIntake.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    await stopDemaecan()
+    fixture.orders.mockResolvedValue(listed({ demaecan: { sync: 'confirmed' } }, 'store-2'))
+    fixture.accountId.value = 'account-2'
+    view.rerender(<DeliveryPage />)
+    await flush()
+    await act(async () => { finish({ success: true, stopped: ['demaecan'], failed: [], sync: { demaecan: 'sending' } }) })
+    expect(screen.queryByText(/停止を送りました|停止しました/)).toBeNull()
+  })
+})
+
+describe('［確かめました］', () => {
+  const NEEDS = listed({ demaecan: { ...STOPPED, version: 7, sync: 'needs_check' } })
+
+  it('見ていた版を付けて1回だけ送り、読み直して確認済みと伝える', async () => {
+    await open(NEEDS)
+    fixture.confirmIntakeChecked.mockResolvedValue({ success: true, service: 'demaecan', version: 8, sync: 'confirmed' })
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, version: 8, sync: 'confirmed' } }))
+    const button = checkButton()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await flush()
+    expect(fixture.confirmIntakeChecked.mock.calls).toEqual([['account-1', 'demaecan', 7]])
+    expect(screen.getByText('出前館の受付を確認済みにしました。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+  })
+
+  it('記録してもまだそろっていない時は、確認済みと言わない', async () => {
+    await open(NEEDS)
+    fixture.confirmIntakeChecked.mockResolvedValue({ success: true, service: 'demaecan', version: 8, sync: 'sending' })
+    fireEvent.click(checkButton())
+    await flush()
+    expect(screen.queryByText(/確認済みにしました/)).toBeNull()
+    expect(screen.getByText(/受付の状態はまだ確認中です。/)).toBeTruthy()
+  })
+
+  it.each([
+    ['STALE_INTAKE', /いま、出前館は受付中です。/],
+    ['INTAKE_SENDING', /出前館へまだ送っている途中です。/],
+    ['NOTHING_TO_CHECK', /確かめる必要のある操作がもうありません。/],
+  ])('409 %s は読み直してから伝える', async (code, text) => {
+    await open(NEEDS)
+    fixture.confirmIntakeChecked.mockRejectedValue(new ApiError(409, 'x', code))
+    fixture.orders.mockClear()
+    fixture.orders.mockResolvedValue(listed({ demaecan: { version: 9, sync: 'confirmed' } }))
+    fireEvent.click(checkButton())
+    await flush()
+    expect(fixture.orders).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(text)).toBeTruthy()
+  })
+
+  it('通信が途切れた時は、記録できたとも失敗したとも言い切らない', async () => {
+    await open(NEEDS)
+    fixture.confirmIntakeChecked.mockRejectedValue(new TypeError('network'))
+    fireEvent.click(checkButton())
+    await flush()
+    expect(screen.getByText(/記録できたか分かりません。/)).toBeTruthy()
+  })
+
+  it('閲覧のみの人には灰色で理由を付け、押しても送らない', async () => {
+    fixture.role.value = verifiedStaffRole('viewer')
+    await open(NEEDS)
+    const button = checkButton()
+    expect(button.getAttribute('aria-disabled') === 'true' || (button as HTMLButtonElement).disabled).toBe(true)
+    expect(document.body.innerHTML).toContain(PERMISSION_LOCK_REASON.viewer)
+    fireEvent.click(button)
+    await flush()
+    expect(fixture.confirmIntakeChecked).not.toHaveBeenCalled()
+  })
+})

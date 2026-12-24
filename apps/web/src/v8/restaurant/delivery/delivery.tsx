@@ -37,6 +37,7 @@ import {
   type DeliveryCancelReasonCode,
   type DeliveryHistoryData,
   type DeliveryIntakeStopPreset,
+  type DeliveryIntakeSync,
   type DeliveryMenuItem,
   type DeliveryOrderDetailData,
   type DeliveryOrderMutationData,
@@ -58,6 +59,8 @@ import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
 import styles from './delivery.module.css'
+import { intakeConflictNotice, intakeResultNotice } from './intake-sync'
+import { isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
 import { intakeActionReason, intakeContextReason, intakeOperationReason, type IntakeAccess } from './intake-access'
 import {
   claimDeliveryOrderInFlight,
@@ -78,6 +81,9 @@ const VIEW_BOARDS = {
   history: 'OzHLO',
   'sold-out': 'h7OeT',
 } as const
+
+/** 同じ店で同時に走らせる受付の操作は1つだけ。 */
+type IntakeJob = { kind: 'stop' | 'resume' | 'check'; service?: DeliveryService }
 
 type DeliveryView = keyof typeof VIEW_BOARDS
 
@@ -179,18 +185,18 @@ function DeliveryInner() {
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(DEFAULT_PAGE_SIZE)
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
-  const intakeBusy = useRef(new Map<string, { kind: 'stop' | 'resume'; service?: DeliveryService }>())
-  const [intakeJobs, setIntakeJobs] = useState(() => new Map<string, { kind: 'stop' | 'resume'; service?: DeliveryService }>())
+  const intakeBusy = useRef(new Map<string, IntakeJob>())
+  const [intakeJobs, setIntakeJobs] = useState(() => new Map<string, IntakeJob>())
   const intakeStoreId = dataAccountId === selectedAccountId ? data?.store.id ?? null : null
   const currentIntakeJob = intakeStoreId ? intakeJobs.get(intakeStoreId) : undefined
   const busyService = currentIntakeJob?.kind === 'resume' ? currentIntakeJob.service ?? null : null
-  const claimIntake = useCallback((storeId: string, job: { kind: 'stop' | 'resume'; service?: DeliveryService }) => {
+  const claimIntake = useCallback((storeId: string, job: IntakeJob) => {
     if (intakeBusy.current.has(storeId)) return false
     intakeBusy.current.set(storeId, job)
     setIntakeJobs(new Map(intakeBusy.current))
     return true
   }, [])
-  const releaseIntake = useCallback((storeId: string, job: { kind: 'stop' | 'resume'; service?: DeliveryService }) => {
+  const releaseIntake = useCallback((storeId: string, job: IntakeJob) => {
     if (intakeBusy.current.get(storeId) !== job) return
     intakeBusy.current.delete(storeId)
     setIntakeJobs(new Map(intakeBusy.current))
@@ -717,6 +723,15 @@ function DeliveryInner() {
   }, [canManage, selectedAccountId, resolvedStore, cancelTarget, cancelReason, pendingOf, uberOrderActionsEnabled, loadOrders, loadDetail, closeDetail, bulkAcceptState.isCurrentStoreBusy, bulkAcceptState.selectionDisabledReason, setNotice])
 
   /* ── 受付の停止・再開 ───────────────────────────────────── */
+  const syncData = dataAccountId === selectedAccountId ? data : null
+  const waitForSync = useIntakeSync({ data: syncData, enabled: view === 'orders', reload: loadOrders, notice: localNotice, setNotice })
+  const recordIntakeCheck = useIntakeCheck({ reload: loadOrders, setNotice })
+  const showIntakeResult = useCallback((direction: 'stop' | 'resume', applied: DeliveryService[], failed: DeliveryService[], sync: Partial<Record<DeliveryService, DeliveryIntakeSync>> | undefined, latest: DeliveryOrdersData | null) => {
+    const merged = { ...sync }
+    for (const state of latest?.services ?? []) if (state.sync) merged[state.service] = state.sync
+    const result = intakeResultNotice({ direction, applied, failed, sync: merged })
+    waitForSync(result.notice, result.awaiting, direction, latest ? null : latestLoadedRef.current?.data ?? null)
+  }, [waitForSync])
   const openStop = useCallback((service?: DeliveryService) => {
     const current = currentIntake.current
     const reason = service
@@ -764,19 +779,22 @@ function DeliveryInner() {
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
       stopTicket.current = null
       setStopOpen(false)
-      await reload(true)
+      const latest = await reload(true)
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      if (result.failed.length === 0) {
-        setNotice({ tone: 'success', text: `${formatNumber(result.stopped.length)}件のサービスの受付を停止しました。` })
-      } else {
-        setNotice({ tone: 'warn', text: `${formatNumber(result.stopped.length)}件を停止しました。${formatNumber(result.failed.length)}件は停止できませんでした。もう一度お試しください。` })
-      }
+      showIntakeResult('stop', result.stopped, result.failed.map((entry) => entry.service), result.sync, latest)
     } catch (err) {
-      if (intakeMounted.current && currentIntake.current.scope === intakeScope) setStopError(errorMessage(err, '受付を停止できませんでした。'))
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      if (!isIntakeConflict(err)) { setStopError(errorMessage(err, '受付を停止できませんでした。')); return }
+      /* 窓が持っているのは古い版なので閉じ、今の状態を読み直して伝える。 */
+      stopTicket.current = null
+      setStopOpen(false)
+      const latest = await reload(true)
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      setNotice(intakeConflictNotice(selection.services, latest?.services ?? null))
     } finally {
       releaseIntake(storeId, job)
     }
-  }, [intakeScope, stopSnapshot, claimIntake, releaseIntake])
+  }, [intakeScope, stopSnapshot, claimIntake, releaseIntake, showIntakeResult, setNotice])
 
   const resumeService = useCallback(async (service: DeliveryService) => {
     const current = currentIntake.current
@@ -790,17 +808,37 @@ function DeliveryInner() {
     try {
       const result = await restaurantDeliveryApi.resumeIntake(accountId, [service])
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      await loadOrders(true)
+      const latest = await loadOrders(true)
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      setNotice(result.failed.length === 0
-        ? { tone: 'success', text: `${DELIVERY_SERVICE_LABELS[service]}の受付を再開しました。` }
-        : { tone: 'warn', text: `${DELIVERY_SERVICE_LABELS[service]}の受付を再開できませんでした。もう一度お試しください。` })
+      showIntakeResult('resume', result.resumed, result.failed.map((entry) => entry.service), result.sync, latest)
     } catch (err) {
-      if (intakeMounted.current && currentIntake.current.scope === intakeScope) setNotice({ tone: 'danger', text: errorMessage(err, '受付を再開できませんでした。') })
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      if (!isIntakeConflict(err)) { setNotice({ tone: 'danger', text: errorMessage(err, '受付を再開できませんでした。') }); return }
+      const latest = await loadOrders(true)
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      setNotice(intakeConflictNotice([service], latest?.services ?? null))
     } finally {
       releaseIntake(storeId, job)
     }
-  }, [intakeScope, loadOrders, claimIntake, releaseIntake])
+  }, [intakeScope, loadOrders, claimIntake, releaseIntake, showIntakeResult, setNotice])
+
+  /* 押した時に見ていた版を付けて送る。ほかの人が先に動かしていたら、サーバーが断る。 */
+  const checkService = useCallback(async (service: DeliveryService) => {
+    const current = currentIntake.current
+    const state = current.services.find((entry) => entry.service === service)
+    const reason = intakeContextReason(current, intakeScope)
+      ?? (current.storeId && intakeBusy.current.has(current.storeId) ? '受付の変更が終わるまでお待ちください。' : undefined)
+      ?? (state?.sync === 'needs_check' && Number.isSafeInteger(state.version) ? undefined : 'サービスの状態を読み直してから操作してください。')
+    if (reason) { setNotice({ tone: 'warn', text: reason }); return }
+    const storeId = current.storeId!
+    const job: IntakeJob = { kind: 'check', service }
+    if (!claimIntake(storeId, job)) return
+    try {
+      await recordIntakeCheck(current.accountId!, service, state!.version!, () => intakeMounted.current && currentIntake.current.scope === intakeScope)
+    } finally {
+      releaseIntake(storeId, job)
+    }
+  }, [intakeScope, claimIntake, releaseIntake, recordIntakeCheck, setNotice])
 
   /* ── 品切れの送信 ───────────────────────────────────────── */
   const submitSoldOut = async (soldOut: boolean) => {
@@ -1022,6 +1060,9 @@ function DeliveryInner() {
         onHandOver={handOverOrder}
         onStopService={(service) => openStop(service)}
         onResumeService={(service) => resumeService(service)}
+        syncVisible={syncData !== null}
+        checkingService={currentIntakeJob?.kind === 'check' ? currentIntakeJob.service ?? null : null}
+        onCheckService={(service) => { void checkService(service) }}
         onPage={setPage}
         onPerPage={(next) => { setPerPage(next); setPage(1) }}
       />

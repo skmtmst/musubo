@@ -1,0 +1,132 @@
+'use client'
+
+/*
+ * 受付の停止・再開が、配達サービスの側にも届いているかの表示。
+ *
+ * サーバーは3つで返す。confirmed＝そろっている／sending＝送ったが、まだそろったと分かっていない／
+ * needs_check＝届いたか分からない操作が残り、人が配達サービスの画面で確かめる必要がある。
+ * どれでもない（古いサーバー）時は何も出さない。
+ */
+
+import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { knownValue } from '@/lib/known-value'
+import {
+  DELIVERY_SERVICE_LABELS,
+  type DeliveryIntakeSync,
+  type DeliveryService,
+  type DeliveryServiceState,
+} from '@/lib/restaurant-delivery-api'
+import { formatNumber } from '@/lib/format'
+import type { DeliveryNoticeState } from './bulk-accept'
+import type { IntakeAction } from './intake-access'
+import styles from './delivery.module.css'
+
+type SyncMap = Partial<Record<DeliveryService, DeliveryIntakeSync>>
+
+const WORDS: Record<IntakeAction, { sent: string; asking: string; otherwise: string; fix: string; confirmed: string }> = {
+  stop: { sent: '停止を送りました', asking: '受付が止まっているか', otherwise: '止まっていない時は、', fix: '止めて', confirmed: '受付の停止を確認しました。' },
+  resume: { sent: '再開を送りました', asking: '受付が始まっているか', otherwise: '始まっていない時は、', fix: '始めて', confirmed: '受付の再開を確認しました。' },
+}
+
+function labelOf(service: DeliveryService): string {
+  return knownValue(DELIVERY_SERVICE_LABELS, service, '配達サービス')
+}
+
+/** 配達サービスにそろえたい向き。停止の時間が過ぎていれば、サーバーは再開を送っている。 */
+export function intakeDirection(state: DeliveryServiceState, nowMs: number): IntakeAction {
+  if (state.intakeStatus !== 'stopped') return 'resume'
+  const until = state.stopUntil ? Date.parse(state.stopUntil) : Number.NaN
+  return Number.isFinite(until) && until <= nowMs ? 'resume' : 'stop'
+}
+
+/** サービスの札の下に出す短い1行。 */
+export function IntakeSyncLine({ state, nowMs, showConfirmed }: { state: DeliveryServiceState; nowMs: number; showConfirmed: boolean }) {
+  if (state.sync === 'sending') return <span className={styles.syncLine}>{`${WORDS[intakeDirection(state, nowMs)].sent}。確認中です`}</span>
+  if (state.sync === 'needs_check') return <span className={styles.syncLine} data-sync="needs-check">配達サービスの画面で要確認</span>
+  if (state.sync === 'confirmed' && showConfirmed) return <span className={styles.syncLine}>確認済み</span>
+  return null
+}
+
+/** 人が確かめる必要のあるサービスの案内。何を見るか・違っていた時にどうするかまで書く。 */
+export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, checking, onCheck }: {
+  state: DeliveryServiceState
+  nowMs: number
+  canManage: boolean
+  disabledReason?: string
+  /** 記録している途中のサービス。同じ店では1つずつ記録する。 */
+  checking: DeliveryService | null
+  onCheck: (service: DeliveryService) => void
+}) {
+  const lockedReason = usePermissionLockReason(canManage)
+  const label = state.label || labelOf(state.service)
+  const direction = intakeDirection(state, nowMs)
+  const words = WORDS[direction]
+  return (
+    <Notice
+      tone="warn"
+      density="compact"
+      action={(
+        <Button
+          size="compact"
+          aria-label={`${label}の受付を確かめました`}
+          lockedReason={lockedReason}
+          disabled={!canManage || Boolean(disabledReason) || checking !== null}
+          disabledReason={disabledReason}
+          busy={checking === state.service}
+          busyLabel="記録中…"
+          widthReserve="idle"
+          onClick={() => onCheck(state.service)}
+        >
+          確かめました
+        </Button>
+      )}
+    >
+      {`${label}へ${words.sent}。${label}の画面でも、${words.asking}確かめてください。${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`}
+    </Notice>
+  )
+}
+
+/** 停止・再開を送った後の知らせ。届いたと分かった分と、確認中・要確認の分を混ぜない。 */
+export function intakeResultNotice({ direction, applied, failed, sync }: {
+  direction: IntakeAction
+  applied: DeliveryService[]
+  failed: DeliveryService[]
+  sync: SyncMap
+}): { notice: DeliveryNoticeState; awaiting: DeliveryService[] } {
+  const awaiting = applied.filter((service) => sync[service] === 'sending')
+  const unclear = applied.filter((service) => sync[service] === 'needs_check')
+  const done = applied.filter((service) => !awaiting.includes(service) && !unclear.includes(service))
+  const names = (services: DeliveryService[]) => services.map(labelOf).join('・')
+  const word = direction === 'stop' ? '停止' : '再開'
+  const text = [
+    done.length > 0 ? (direction === 'stop' ? `${formatNumber(done.length)}件のサービスの受付を停止しました。` : `${names(done)}の受付を再開しました。`) : '',
+    awaiting.length > 0 ? `${names(awaiting)}へ${WORDS[direction].sent}。確認中です。` : '',
+    unclear.length > 0 ? `${names(unclear)}へ${WORDS[direction].sent}。届いたか分からないため、配達サービスの画面でも確かめてください。` : '',
+    failed.length > 0 ? `${names(failed)}の受付は${word}できませんでした。もう一度お試しください。` : '',
+  ].join('')
+  return {
+    notice: { tone: failed.length > 0 || unclear.length > 0 ? 'warn' : awaiting.length > 0 ? 'info' : 'success', text },
+    awaiting,
+  }
+}
+
+/** 確認中だったサービスがそろった時の知らせ。 */
+export function intakeSettledNotice(direction: IntakeAction, services: DeliveryService[]): DeliveryNoticeState {
+  return { tone: 'success', text: `${services.map(labelOf).join('・')}の${WORDS[direction].confirmed}` }
+}
+
+const SYNC_WORDS: Record<DeliveryIntakeSync, string> = { confirmed: '', sending: '（確認中）', needs_check: '（要確認）' }
+
+/** 先に状態が変わっていた（409）時の知らせ。一覧から読んだ今の状態をそのまま伝える。 */
+export function intakeConflictNotice(services: DeliveryService[], latest: DeliveryServiceState[] | null): DeliveryNoticeState {
+  const now = (latest ?? []).filter((state) => services.includes(state.service))
+    .map((state) => `${state.label || labelOf(state.service)}は${state.intakeStatus === 'stopped' ? '停止中' : '受付中'}${state.sync ? SYNC_WORDS[state.sync] ?? '' : ''}`)
+  return {
+    tone: 'warn',
+    text: now.length > 0
+      ? `受付の状態が、押す前に見ていた時から変わっていました。いま、${now.join('、')}です。必要な時は、もう一度操作してください。`
+      : '受付の状態が、押す前に見ていた時から変わっていました。今の状態を読み込めなかったので、画面を読み直して確かめてください。',
+  }
+}

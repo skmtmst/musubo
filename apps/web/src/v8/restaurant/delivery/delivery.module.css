@@ -108,6 +108,27 @@
   white-space: nowrap;
 }
 
+/* 札と、配達サービスにも届いているかの1行。右の数（2行）と同じ高さに収まる。 */
+.serviceStatus {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--tpl-rt-dlv-stat-gap);
+  min-width: 0;
+}
+
+.syncLine {
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+.syncLine[data-sync='needs-check'] {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
 .serviceBadges {
   display: flex;
   align-items: center;
