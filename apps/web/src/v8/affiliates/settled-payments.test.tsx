@@ -22,6 +22,11 @@ const record = (over: Partial<AffiliateSettlementRecord> = {}): AffiliateSettlem
 })
 const STATEMENT = { id: 'st-1', createdAt: '2026-12-24T03:00:00Z', expiresAt: null }
 const issued = (notificationStatus: AffiliateSettlementRecord['notificationStatus'], notificationRetryable = false, over: Partial<AffiliateSettlementRecord> = {}) => record({ statement: STATEMENT, statementState: 'ready', notificationStatus, notificationRetryable, notificationRecorded: true, ...over })
+const [EXPIRED, UNTIL] = ['2026-11-30T03:00:00.000Z', '2027-01-23T03:00:00.000Z']
+const expired = (over: Partial<AffiliateSettlementRecord> = {}) => issued('sent', false, { statement: { ...STATEMENT, expiresAt: EXPIRED }, statementExpired: true, ...over })
+const extended = (status: AffiliateSettlementRecord['notificationStatus'] = 'sent', retryable = false, over: Partial<AffiliateSettlementRecord> = {}) =>
+  issued(status, retryable, { statement: { ...STATEMENT, expiresAt: UNTIL }, statementExtendedAt: '2026-12-24T03:00:00.000Z', ...over })
+const EXTEND = '期限を30日延ばして知らせ直す'
 
 const server = {
   items: [] as AffiliateSettlementRecord[],
@@ -33,11 +38,14 @@ const server = {
   sent: [] as Array<{ key: string | null; body: Record<string, unknown> }>,
   resend: (() => json({})) as () => Response | Promise<Response>,
   resent: [] as Array<{ path: string; body: Record<string, unknown> }>,
+  extend: (() => json({})) as () => Response | Promise<Response>,
+  extended: [] as Array<{ path: string; body: Record<string, unknown> }>,
   confirm: lost as () => Response,
 }
 
 beforeEach(() => {
-  Object.assign(server, { items: [record()], truncated: false, read: null, reads: [], sent: [], resent: [], confirm: lost })
+  Object.assign(server, { items: [record()], truncated: false, read: null, reads: [], sent: [], resent: [], extended: [], confirm: lost })
+  server.extend = () => { server.items = [extended()]; return json({ success: true, data: { statementId: 'st-1', expiresAt: UNTIL }, notificationAttempted: true, notificationStatus: 'sent', notificationRetryable: false, notificationRecorded: true }) }
   server.resend = () => { server.items = [issued('sent')]; return json({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true, notificationStatus: 'sent', notificationRetryable: false, notificationRecorded: true }) }
   server.issue = () => { server.items = [issued('sent')]; return json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }, 201) }
   setCsrfToken('csrf-test')
@@ -49,6 +57,7 @@ beforeEach(() => {
     if (url.pathname === '/api/affiliate-payments/aff-1/settlements') { server.reads.push(url.search); return server.read ? server.read() : json({ success: true, data: { items: server.items, truncated: server.truncated } }) }
     if (url.pathname === '/api/affiliate-statements') { server.sent.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) }); return server.issue() }
     if (url.pathname.endsWith('/resend-notice')) { server.resent.push({ path: url.pathname, body: JSON.parse(String(init?.body)) }); return server.resend() }
+    if (url.pathname.endsWith('/extend')) { server.extended.push({ path: url.pathname, body: JSON.parse(String(init?.body)) }); return server.extend() }
     if (url.pathname === '/api/affiliate-payments/aff-1/confirm') return server.confirm()
     if (url.pathname === '/api/affiliate-payments/aff-1/preview') return json({ success: true, data: { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', amount: 1000, conversionCount: 1, targetVersion: 'v1', periodFrom: null, periodTo: '2026-12-31T14:59:59.999Z', closeDate: null, paymentDate: null, bankDestination: null, breakdown: [] } })
     if (url.pathname === '/api/staff/me') return server.me ? json({ success: true, data: server.me }) : json({ success: false, error: '一時的な不調' }, 503)
@@ -75,6 +84,12 @@ it.each([
   ['リンクの期限まで1日未満', issued('failed', false, { statementLinkState: 'ending' }), '明細のリンクの期限まで1日を切っています。LINEの知らせは送れません', null],
   ['LINEの設定が無い店', issued('failed', false, { statementLinkState: 'store_unready' }), 'この店はLINEの設定が終わっていません。LINEの知らせは送れません', null],
   ['リンクを開けない人', issued('failed', false, { statementLinkState: 'unopenable' }), '明細のリンクを開けない状態です。LINEの知らせは送れません', null],
+  ['期限が切れた明細', expired(), 'リンクの期限が11/30に切れました', EXTEND],
+  ['知らせが送れないまま期限が切れた明細', expired({ notificationStatus: 'failed', statementLinkState: 'expired' }), 'リンクの期限が11/30に切れました', EXTEND],
+  ['知らせの記録が無いまま期限が切れた明細', expired({ notificationStatus: 'unknown', notificationRecorded: false }), 'リンクの期限が11/30に切れました', EXTEND],
+  ['期限を延ばした明細', extended(), '12/24 に期限を 1/23 まで延ばし、LINEで知らせました', null],
+  ['延ばしたが知らせは送れない明細', extended('failed', true), '12/24 に期限を 1/23 まで延ばしました。LINEの知らせは送れませんでした', '知らせだけ送り直す'],
+  ['延ばしたが知らせが届いたか不明の明細', extended('unknown'), '12/24 に期限を 1/23 まで延ばしました。知らせが届いたか確認できません。本人に確かめてください', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
   server.items = [item]
@@ -436,4 +451,64 @@ it.each([
   show()
   expect(await screen.findByText(text)).toBeTruthy()
   expect(screen.getByRole('button', { name: '明細を作る' })).toBeTruthy()
+})
+
+it.each([
+  ['store_unready', 'リンクの期限が11/30に切れました。この店はLINEの設定が終わっていないため、延ばせません'],
+  ['not_linked', 'リンクの期限が11/30に切れました。この方はLINEにつながっていないため、延ばせません'],
+] as const)('延ばしても知らせられない時（%s）は、押せないボタンと理由を出す', async (blocked, text) => {
+  server.items = [expired({ statementExtendBlocked: blocked })]
+  show()
+  await screen.findByText(text)
+  const button = screen.getByRole('button', { name: EXTEND })
+  expect(button).toHaveProperty('disabled', true)
+  fireEvent.click(button)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('期限を延ばす前に変わる事と変わらない事を1文ずつ伝え、見た期限を添えて1回だけ送る', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T03:00:00Z') })
+  try {
+    server.items = [expired()]
+    show()
+    const dialog = await open(EXTEND)
+    for (const text of ['¥31,400 の明細を 1/23 まで開けるようにし、', 'LINEでもう一度知らせます。', '番号・金額・PDFは変わりません。', '前に送ったリンクも、また開けます。']) {
+      expect(within(dialog).getByText(text)).toBeTruthy()
+    }
+    const go = within(dialog).getByRole('button', { name: '延ばして知らせる' })
+    act(() => { go.click(); go.click() })
+    expect(await screen.findByText('12/24 に期限を 1/23 まで延ばし、LINEで知らせました')).toBeTruthy()
+    expect(server.extended).toEqual([{ path: '/api/affiliate-statements/st-1/extend', body: { lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-1', expectedExpiresAt: EXPIRED } }])
+    expect([server.sent.length, server.resent.length]).toEqual([0, 0])
+    expect(toastSpy.mock.calls).toEqual([['山田太郎 の明細の期限を延ばし、LINEで知らせました。']])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('延ばせたが知らせは送れなかった時は、延ばしたと伝え、知らせだけを送り直せる', async () => {
+  server.items = [expired()]
+  server.extend = () => { server.items = [extended('failed', true)]; return json({ success: true, data: { statementId: 'st-1', expiresAt: UNTIL }, notificationAttempted: true, notificationStatus: 'failed', notificationRetryable: true, notificationRecorded: true }) }
+  show()
+  fireEvent.click(within(await open(EXTEND)).getByRole('button', { name: '延ばして知らせる' }))
+  fireEvent.click(await screen.findByRole('button', { name: '知らせだけ送り直す' }))
+  expect(toastSpy.mock.calls).toEqual([['山田太郎 の明細の期限は延ばしました。LINEの知らせを確かめてください。']])
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '送り直す' }))
+  await waitFor(() => expect(server.resent).toHaveLength(1))
+  expect(server.extended).toHaveLength(1)
+})
+
+it.each([
+  ['返事が途切れ、延びていた', lost, extended(), /期限を延ばせたか、確認できませんでした/, 0],
+  ['返事が途切れ、延びていなかった', lost, expired(), /期限を延ばせたか、確認できませんでした/, 1],
+  ['ほかの人が先に延ばしていた', () => json({ success: false, code: 'STATEMENT_EXPIRY_CHANGED', error: '明細の期限が、画面で見た時から変わっています。期限は延ばしていません。読み直してください' }, 409), extended(), /期限は延ばしていません/, 0],
+])('%s時は、読み直した今の状態を出し、勝手に送り直さない', async (_name, answer, after, notice, buttons) => {
+  server.items = [expired()]
+  server.extend = () => { server.items = [after]; return answer() }
+  show()
+  fireEvent.click(within(await open(EXTEND)).getByRole('button', { name: '延ばして知らせる' }))
+  expect((await screen.findByRole('alert')).textContent).toMatch(notice)
+  expect(screen.queryAllByRole('button', { name: EXTEND })).toHaveLength(buttons)
+  expect(server.extended).toHaveLength(1)
 })

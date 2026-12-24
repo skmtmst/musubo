@@ -16,11 +16,14 @@ import {
 } from './outbound-idempotency.js';
 import {
   LINE_STATEMENT_RETRY_KEY_TTL_MS,
+  STATEMENT_LINK_MARGIN_MS,
   STATEMENT_NOTICE_PENDING_CODE,
   STATEMENT_NOTICE_SKIPPED_CODE,
   getAffiliateById,
   getFriendById,
   getLineAccountById,
+  getStatementExpiry,
+  hasStatementNotice,
   isStatementExpired,
   statementLinkState,
   type AffiliateStatementLinkState,
@@ -90,17 +93,28 @@ export interface StatementNoticeDeliveryResult {
   link?: Exclude<AffiliateStatementLinkState, 'open'>;
 }
 
-/** 明細1枚につき1つに決まる、知らせの送信の鍵。 */
-export function affiliateStatementNoticeKey(statementId: string): Promise<string> {
-  return createOutboundRetryKey('affiliate-statement-notify', statementId);
+/** 知らせの送信の鍵。発行の時は明細1枚につき1つ、期限を延ばした後は、延ばした期限ごとに1つに決まる。 */
+export function affiliateStatementNoticeKey(statementId: string, extendedUntil: string | null = null): Promise<string> {
+  return createOutboundRetryKey('affiliate-statement-notify', statementId, ...(extendedUntil ? [extendedUntil] : []));
+}
+
+/** 今の知らせ。延ばした時に一緒に作った知らせがあればそれ、無ければ発行の時の知らせ。 */
+export async function currentStatementNotice(db: D1Database, statementId: string): Promise<{ key: string; extendedUntil: string | null }> {
+  const expiresAt = await getStatementExpiry(db, statementId);
+  if (expiresAt) {
+    const key = await affiliateStatementNoticeKey(statementId, expiresAt);
+    if (await hasStatementNotice(db, key)) return { key, extendedUntil: expiresAt };
+  }
+  return { key: await affiliateStatementNoticeKey(statementId), extendedUntil: null };
 }
 
 export async function buildAffiliateStatementOutboundMeta(
   statementId: string,
   text: string,
+  extendedUntil: string | null = null,
 ): Promise<{ idempotencyKey: string; resourceId: string; payloadHash: string }> {
   const [idempotencyKey, payloadHash] = await Promise.all([
-    affiliateStatementNoticeKey(statementId),
+    affiliateStatementNoticeKey(statementId, extendedUntil),
     hashOutboundPayload(text),
   ]);
   return {
@@ -125,10 +139,24 @@ async function statementNoticeLink(
   const resolved = await resolveFriendOfLoginChannel(env, liffId.split('-')[0]!, lineUserId);
   if (!('lineAccountId' in resolved) || resolved.lineAccountId !== lineAccountId) return 'store_unready';
   if (resolved.status === 'no_friend') return 'unopenable';
-  const opened = await openOwnStatement(env, resolved, statementId, { checkFile: true });
+  const opened = await openOwnStatement(env, resolved, statementId, { checkFile: true, now: new Date(nowMs).toISOString() });
   if (opened.status === 'ok') return statementLinkState(opened.file.statement.expiresAt, nowMs);
   if (opened.status !== 'not_found') return 'unopenable';
   return await isStatementExpired(env.DB, statementId, nowMs) ? 'expired' : 'unopenable';
+}
+
+/**
+ * 期限を延ばす前に、期限のほかに知らせを送れない・開けない理由が無いかを確かめる。null なら延ばせる。
+ * 期限が切れる前の時刻で、送る直前と同じ確かめをする。
+ */
+export async function statementExtensionProblem(input: {
+  env: Env['Bindings']; lineAccountId: string; affiliateId: string; statementId: string; expiresAt: string;
+}): Promise<'not_linked' | 'store_unready' | 'unopenable' | null> {
+  const target = await resolveAffiliatePushTarget(input.env.DB, input.env, input.affiliateId);
+  if (!target) return 'not_linked';
+  const link = await statementNoticeLink(input, target.lineUserId, Date.parse(input.expiresAt) - 2 * STATEMENT_LINK_MARGIN_MS);
+  if (link === 'open') return null;
+  return link === 'store_unready' ? link : 'unopenable';
 }
 
 /**
@@ -141,13 +169,16 @@ export async function deliverAffiliateStatementNotice(input: {
   lineAccountId: string;
   affiliateId: string;
   statementId: string;
-  text: string;
+  /** 知らせの文。期限を延ばした後の知らせには、延ばした期限が渡る。 */
+  text: (extendedUntil: string | null) => string;
   mode: 'initial' | 'retry_failed_only';
   now?: string;
 }): Promise<StatementNoticeDeliveryResult> {
   const now = input.now ?? new Date().toISOString();
+  const { extendedUntil } = await currentStatementNotice(input.db, input.statementId);
+  const text = input.text(extendedUntil);
   const { idempotencyKey: key, resourceId, payloadHash } =
-    await buildAffiliateStatementOutboundMeta(input.statementId, input.text);
+    await buildAffiliateStatementOutboundMeta(input.statementId, text, extendedUntil);
 
   const existing = await input.db
     .prepare(
@@ -310,7 +341,7 @@ export async function deliverAffiliateStatementNotice(input: {
   const client = new LineClient(target.accessToken);
   let accepted = false;
   try {
-    await client.pushMessage(target.lineUserId, [{ type: 'text', text: input.text }], key);
+    await client.pushMessage(target.lineUserId, [{ type: 'text', text }], key);
     accepted = true;
     const saved = await completeOutboundSendStatement(input.db, {
       key,
