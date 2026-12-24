@@ -45,15 +45,18 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { formatNumber } from '@/lib/format'
 import { useBookingMediaStoreSelection } from './use-store-selection'
+import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from '@/v8/restaurant/inventory/channels'
+import { formatAt } from '@/v8/restaurant/inventory/format'
+import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 
 /*
  * ★V8 予約サイト・グルメ媒体（提案 E-4 `aSmph`。設定の中の1画面）。
  *
  * 店ごと×媒体ごとに「店舗ページの URL」「管理画面（ログイン）の URL」（https だけ）を持ち、
- * 他のサイトの枠を閉じる知らせを出す媒体（closeOnBooking）を選ぶ。予約を受けないグルメ媒体も足せる。
+ * 他のサイトの空きを閉じるお知らせを出す媒体（closeOnBooking）を選ぶ。予約を受けないグルメ媒体も足せる。
  * LINE 予約を他のサイトに貼る URL と貼り付け用のコードは、口が `available:false` を返すあいだ
  * 「まだ使えません」の案内だけを出し、コピーしない（決まりで「準備中」とは書かない）。
- * 保存した URL は「今日のお店」の右の列と「枠を閉じる知らせ」の［管理画面を開く ↗］に使われる。
+ * 保存した URL は「今日のお店」の右の列と「空きを閉じるお知らせ」の［管理画面を開く ↗］に使われる。
  * 動きは BEHAVIOR.md。
  */
 
@@ -70,9 +73,12 @@ export type MediaRow = {
 
 export type ChannelState = {
   code: string
-  status?: string
+  status?: RestaurantChannel['status']
+  verification?: RestaurantChannel['verification']
+  todayCount?: number | null
+  lastReceivedAt?: string | null
   daysWithoutReceipt?: number | null
-  receiveMethod?: string
+  receiveMethod?: RestaurantChannel['receiveMethod']
   emailImportSupported?: boolean
   emailImportEnabled?: boolean
   emailImportVersion?: number
@@ -186,6 +192,15 @@ export function withSavedVersion(list: MediaRow[], code: string, version: number
   return list.map((item) => (item.code === code ? { ...item, version } : item))
 }
 
+function MediaName({ name }: { name: string }) {
+  return <FolderDotName>
+    <span className={styles.nameCell}>
+      <span className={styles.mark} aria-hidden="true">{name.slice(0, 1)}</span>
+      <span className={styles.name}><TruncatedText value={String(name ?? '')} /></span>
+    </span>
+  </FolderDotName>
+}
+
 function UrlCell({ url, label }: { url: string | null; label: string }) {
   if (!url) return <EmptyCell />
   return (
@@ -256,6 +271,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const [picking, setPicking] = useState<Pick<NoticeSettings, 'recipientMode' | 'membershipIds'> | null>(null)
   const [pickError, setPickError] = useState('')
   const [resuming, setResuming] = useState<ResumingTarget | null>(null)
+  const [stopping, setStopping] = useState<MediaRow | null>(null)
   const [resumeHeldAction, setResumeHeldAction] = useState<'import' | 'archive'>('import')
   const [resumeError, setResumeError] = useState('')
   const [togglingCode, setTogglingCode] = useState<string | null>(null)
@@ -499,7 +515,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         }),
       })
       if (!mounted.current) return
-      notifySaved(`「${row.name}」の予約メールの取り込みを止めました。止めている間に届くメールは最長30日保管し、予約台帳には入れません`)
+      notifySaved(`「${row.name}」の接続を解除しました。解除中に届いた予約メールは最長30日保管します`)
       await load({ keepEdits: true })
     } catch (caught) {
       if (!mounted.current) return
@@ -544,18 +560,18 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       if (!mounted.current) return
       setResuming(null)
       if ((res.data?.failedHeldCount ?? 0) > 0) {
-        setSaveError(`「${target.name}」の取り込みは再開しましたが、保留中のメールのうち ${formatNumber(res.data.failedHeldCount)} 通を処理できませんでした。時間をおいて［保留分を再試行］からやり直してください。`)
+        setSaveError(`「${target.name}」はつなぎ直しましたが、保留中のメールのうち ${formatNumber(res.data.failedHeldCount)} 通を処理できませんでした。時間をおいて「…」の［保留を取り込む］からやり直してください。`)
       } else if (resumeHeldAction === 'import') {
         notifySaved(
           (res.data?.importedCount ?? 0) > 0
-            ? `「${target.name}」の取り込みを再開し、保留分 ${formatNumber(res.data.importedCount)} 通を取り込みました`
-            : `「${target.name}」の予約メールの取り込みを再開しました`,
+            ? `「${target.name}」をつなぎ直し、保留分 ${formatNumber(res.data.importedCount)} 通を取り込みました`
+            : `「${target.name}」の予約メールをつなぎ直しました`,
         )
       } else {
         notifySaved(
           (res.data?.archivedCount ?? 0) > 0
-            ? `「${target.name}」の取り込みを再開しました（保留分 ${formatNumber(res.data.archivedCount)} 通は取り込まず保管のみにしました）`
-            : `「${target.name}」の予約メールの取り込みを再開しました`,
+            ? `「${target.name}」をつなぎ直しました（保留分 ${formatNumber(res.data.archivedCount)} 通は取り込まず保管のみにしました）`
+            : `「${target.name}」の予約メールをつなぎ直しました`,
         )
       }
       await load({ keepEdits: true })
@@ -626,95 +642,57 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     ]
   })
 
+  /* つなげる予約サイトだけを表に出す。ほかは、リンクを持つものとお店が足したものだけ下の欄に出す。 */
+  const mediaOrder = (code: string) => { const at = (MEDIA_ORDER as readonly string[]).indexOf(code); return at < 0 ? MEDIA_ORDER.length : at }
+  const connectedRows = rows.filter((row) => isEmailImportTarget(row, channels.find((item) => item.code === row.code)))
+    .sort((a, b) => mediaOrder(a.code) - mediaOrder(b.code))
+  const otherRows = rows.filter((row) => !connectedRows.includes(row) && (row.code.startsWith('gourmet_') || row.pageUrl || row.loginUrl))
+
   let table
   if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
   else if (!saved) table = <ListState kind="loading" />
-  else if (rows.length === 0) table = <p className={styles.text}>媒体がまだありません。右上の［媒体を足す］から足せます。</p>
+  else if (connectedRows.length === 0) table = <p className={styles.text}>まだつないでいる予約サイトはありません。</p>
   else {
     table = (
-      <DataTable density="media" columnWeights={[2.4, 1.8, 1.8, 2.9, 1.1]} className={styles.table} data-design="booking-media">
+      <DataTable density="media" columnWeights={[3, 2, 2, 1, 1]} className={styles.table} data-design="booking-media">
         <thead>
           <TableHeadRow>
             <Th truncate>媒体</Th>
-            <Th>店舗ページ</Th>
-            <Th>管理画面</Th>
-            <Th>予約の取り込み</Th>
+            <Th className={styles.stateCell}>状態</Th>
+            <Th className={styles.stateCell}>最後に届いた</Th>
+            <Th className={styles.stateCell}>今日</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
         <tbody>
-          {rows.map((row) => {
+          {connectedRows.map((row) => {
             const channel = channels.find((c) => c.code === row.code)
-            const target = isEmailImportTarget(row, channel)
-            const badge = importBadge(row, channel)
             const enabled = channel?.emailImportEnabled !== false
             const heldCount = channel?.heldCount ?? 0
-            const expiringCount = channel?.expiringHeldCount ?? 0
-            const remainingDays = channel?.daysUntilNearestHeldExpiry ?? null
-            const receiptText = receiptStatusText(channel)
-            const metaText = !enabled && expiringCount > 0 && remainingDays !== null
-              ? remainingDays === 0 ? `${receiptText}・保管期限を超過` : `${receiptText}・保管期限まであと${formatNumber(remainingDays)}日`
-              : receiptText
+            const state = channelStatus({ verification: channel?.verification, status: channel?.status ?? 'preparing', daysWithoutReceipt: channel?.daysWithoutReceipt ?? null, receiveMethod: channel?.receiveMethod ?? 'email_forward' })
+            const stateBadge = !enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
+                  : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />
+            const preparing = !channel || (channel.status === 'preparing' && channel.verification?.status !== 'connected')
             const changed = dirty.some((d) => d.code === row.code)
             return (
               <Tr key={row.code} data-dirty={changed || undefined}>
-                <Td><FolderDotName>
-                  <span className={styles.nameCell}>
-                    <span className={styles.mark} aria-hidden="true">{row.name.slice(0, 1)}</span>
-                    <span className={styles.name} ><TruncatedText value={String(row.name ?? '')} /></span>
-                  </span>
-                </FolderDotName></Td>
-                <Td><UrlCell url={row.pageUrl} label="店舗ページ" /></Td>
-                <Td><UrlCell url={row.loginUrl} label="管理画面" /></Td>
-                <Td>
-                  {target ? (
-                    <div className={styles.importCell}>
-                      <div className={styles.importTop}>
-                        <StatusBadge tone={enabled ? 'success' : 'warning'}>
-                          {enabled ? '有効' : `止めています（保留 ${formatNumber(heldCount)} 通）`}
-                        </StatusBadge>
-                        <PermissionGatedButton
-                          allowed={canManage}
-                          need="manager"
-                          size="compact"
-                          busy={togglingCode === row.code && enabled}
-                          busyLabel="処理中…"
-                          disabled={togglingCode !== null && togglingCode !== row.code}
-                          onClick={() => {
-                            if (enabled) void stopEmailImport(row, channel)
-                            else openResumeDialog(row, channel)
-                          }}
-                        >
-                          {enabled ? '止める' : '再開する'}
-                        </PermissionGatedButton>
-                      </div>
-                      {enabled && heldCount > 0 ? <div className={styles.importTop}>
-                        <span>{`保留 ${formatNumber(heldCount)} 通`}</span>
-                        <PermissionGatedButton allowed={canManage} need="manager" size="compact" disabled={togglingCode !== null} onClick={() => openResumeDialog(row, channel)}>保留分を再試行</PermissionGatedButton>
-                      </div> : null}
-                      <span className={styles.importMeta} title={metaText}>{metaText}</span>
-                    </div>
-                  ) : (
-                    <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-                  )}
-                </Td>
+                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{stateBadge}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
+                <Td className={styles.stateCell}>{stateBadge}</Td>
+                <Td className={styles.stateCell}>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}</Td>
+                <Td className={styles.stateCell}>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>
-                  {canManage ? (
-                    <RowActions
-                      subjectName={row.name}
-                      menuItems={[
-                        { id: 'edit', label: 'URL を変更する', onSelect: () => openEdit(row) },
-                        ...(row.acceptsReservations ? [{
-                          id: 'close',
-                          label: row.closeOnBooking ? '枠を閉じる知らせの対象から外す' : '枠を閉じる知らせの対象にする',
-                          icon: row.closeOnBooking ? <Check size={16} aria-hidden="true" /> : undefined,
-                          onSelect: () => setRow(row.code, { closeOnBooking: !row.closeOnBooking }),
-                        }] : []),
-                        ...(row.pageUrl ? [{ id: 'open-page', label: '店舗ページを開く', external: true, href: row.pageUrl! }] : []),
-                        ...(row.loginUrl ? [{ id: 'open-login', label: '管理画面を開く', external: true, href: row.loginUrl! }] : []),
-                      ]}
-                    />
-                  ) : role !== null ? <RowActions subjectName={row.name} menuItems={[]} menuLockedReason={lockReason} menuButtonProps={lockReason ? undefined : { disabled: true }} /> : null}
+                  <RowActions
+                    subjectName={row.name}
+                    menuLockedReason={canManage ? undefined : lockReason}
+                    menuButtonProps={togglingCode !== null || (!canManage && !lockReason) ? { disabled: true } : undefined}
+                    menuItems={canManage ? [
+                      { id: 'edit', label: 'リンクを変更する', onSelect: () => openEdit(row) },
+                      ...(enabled && heldCount > 0 ? [{ id: 'held', label: `保留の ${formatNumber(heldCount)} 通を取り込む`, onSelect: () => openResumeDialog(row, channel) }] : []),
+                      enabled
+                        ? { id: 'disconnect', group: 'destructive' as const, label: '接続解除', onSelect: () => setStopping(row) }
+                        : { id: 'reconnect', label: 'もう一度つなぐ', onSelect: () => openResumeDialog(row, channel) },
+                    ] : []}
+                  />
                 </Td>
               </Tr>
             )
@@ -747,17 +725,15 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           saveActions={showSaveBar ? saveBarActions : undefined}
           saveStatus={showSaveBar ? saveBarStatus : undefined}
           title="予約サイト・グルメ媒体"
-          help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「枠を閉じる知らせ」の［管理画面を開く］に使います。"
-      explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の枠を閉じる知らせを出します。"
+          help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「空きを閉じるお知らせ」の［管理画面を開く］に使います。"
+      explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の空きを閉じるお知らせを出します。"
           actions={(
             <span className={styles.headActions}>
               {storePicker}
-              {<PermissionGatedButton variant="primary" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
             </span>
           )}
         >
         <div className={styles.body}>
-          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>この画面では「{stores.find(store => store.id === storeSelection.id)?.name}」の設定を表示しています。ほかの予約画面でも使う場合は、表示店舗に指定できます。</Notice> : null}
           {conflict ? (
             <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               ほかの人が先にこの店の媒体の設定を変えました。読み直してから、もう一度変えてください。
@@ -771,13 +747,13 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               role="status"
               action={item.kind === 'upcoming' && canManage && !item.enabled && (item.channel?.heldCount ?? 0) > 0 ? (
                 <Button size="compact" onClick={() => openResumeDialog(item.row, item.channel)}>
-                  再開・保管を選ぶ
+                  つなぎ直す・保管を選ぶ
                 </Button>
               ) : undefined}
             >
               {item.kind === 'overdue'
-                ? `「${item.row.name}」で停止中に受け取った予約メール ${formatNumber(item.count)} 通は保管期限を過ぎています。原文の削除を再試行しています。`
-                : `「${item.row.name}」で停止中に受け取った予約メール ${formatNumber(item.count)} 通が、あと ${formatNumber(item.days)} 日で保管期限（最長30日）を迎えます。期限を過ぎると決まりどおり削除して監査に残します。${item.enabled ? '' : '［再開する］からまとめて取り込むか、取り込まず保管だけにするかを選んでください。'}`}
+                ? `「${item.row.name}」で解除中に受け取った予約メール ${formatNumber(item.count)} 通は保管期限を過ぎました。自動で削除します。`
+                : `「${item.row.name}」で解除中に受け取った予約メール ${formatNumber(item.count)} 通が、あと ${formatNumber(item.days)} 日で保管期限（最長30日）を迎えます。期限を過ぎると自動で削除します。${item.enabled ? '' : '［もう一度つなぐ］からまとめて取り込むか、取り込まず保管だけにするかを選んでください。'}`}
             </Notice>
           ))}
 
@@ -788,6 +764,23 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               helpLabel="つないでいる媒体の説明"
             />
             {table}
+            <p className={styles.text}>つなぎ方と、読めなかったメールは <TextLink href="/restaurant-test/inventory?tab=channels">予約枠・在庫 › 予約経路の連携</TextLink> で見られます。</p>
+          </section>
+
+          <section className={styles.section} aria-label="ほかの媒体のリンク">
+            <SectionHeader
+              title="ほかの媒体のリンク"
+              help="予約は取り込まず、リンクだけを持つ媒体です。ダッシュボードの「予約サイト・グルメ媒体」から開けます。"
+              helpLabel="ほかの媒体のリンクの説明"
+              actions={<PermissionGatedButton size="compact" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
+            />
+            {otherRows.length === 0 ? <p className={styles.text}>まだありません。</p> : <ul className={styles.linkList}>
+              {otherRows.map((row) => <li key={row.code} data-dirty={dirty.some((item) => item.code === row.code) || undefined}>
+                <MediaName name={row.name} />
+                <span className={styles.linkCells}>{row.pageUrl ? <UrlCell url={row.pageUrl} label="店舗ページ" /> : null}{row.loginUrl ? <UrlCell url={row.loginUrl} label="管理画面" /> : null}</span>
+                {canManage ? <RowActions subjectName={row.name} menuItems={[{ id: 'edit', label: 'リンクを変更する', onSelect: () => openEdit(row) }]} /> : null}
+              </li>)}
+            </ul>}
           </section>
 
           <section className={styles.section} aria-label="LINE 予約を他のサイトに貼る">
@@ -835,30 +828,32 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             </div>
           </section>
 
-          <section className={styles.sectionTight} aria-label="他のサイトの枠を閉じる知らせ">
+          <section className={styles.sectionTight} aria-label="ほかの予約サイトの空きを閉じるお知らせ">
             <SectionHeader
-              title="他のサイトの枠を閉じる知らせ"
-              help="知らせを出す媒体は、表の行の「…」から1つずつ選べます。下の切り替えは、予約を受ける媒体をまとめてオン・オフします。"
-              helpLabel="他のサイトの枠を閉じる知らせの説明"
+              title="ほかの予約サイトの空きを閉じるお知らせ"
+              help="ほかの予約サイトの空きは、musuboからは変えられません。同じ時間に予約が重ならないよう、手で閉じる時をお知らせします。"
+              helpLabel="ほかの予約サイトの空きを閉じるお知らせの説明"
             />
             <div className={styles.switchRow}>
               {/* 閲覧のみには押せる形のスイッチを置かない。オン・オフは札で見せる。 */}
               {canManage ? (
-                <SaveErrorField names={["closeOn","allClose","close_on","all_close"]}><Toggle checked={closeOn} label="LINE・電話で予約が入ったら、他のサイトの枠を閉じる知らせを出す" onChange={(next) => setAllClose(next)} /></SaveErrorField>
+                <SaveErrorField names={["closeOn","allClose","close_on","all_close"]}><Toggle checked={closeOn} label="LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる" onChange={(next) => setAllClose(next)} /></SaveErrorField>
               ) : <StatusBadge tone={closeOn ? 'success' : 'neutral'}>{closeOn ? 'オン' : 'オフ'}</StatusBadge>}
               <span className={styles.switchText}>
-                <span className={styles.switchTitle}>LINE・電話で予約が入ったら、他のサイトの枠を閉じる知らせを出す</span>
-                <span className={styles.switchSub} title={closeTargets.length ? `対象：${closeTargets.join('・')}` : '対象の媒体はありません'}>ダッシュボードの上と「枠を閉じる知らせ」の一覧に出ます</span>
+                <span className={styles.switchTitle}>LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる</span>
+                {closeOn && closeTargets.length < bookable.length
+                  ? <span className={styles.switchSub}>{`いまは${closeTargets.join('・')}だけ知らせます`}{canManage ? <Button variant="text" onClick={() => setAllClose(true)}>全部の媒体にする</Button> : null}</span>
+                  : <span className={styles.switchSub}>ダッシュボードの上に出ます</span>}
               </span>
             </div>
             <div className={styles.switchRow}>
               {/* オフにすると LINE の知らせだけ止める（管理画面の「もう開けてよい」は残る）。閲覧のみは札。 */}
               {canManage && notice ? (
-                <SaveErrorField names={["notifyReopen","notice.notifyReopen","notify_reopen","notice.notify_reopen"]}><Toggle checked={notice.notifyReopen} label="キャンセルで席が空いたら「もう開けてよい」を知らせる" onChange={(next) => setNotice({ ...notice, notifyReopen: next })} /></SaveErrorField>
+                <SaveErrorField names={["notifyReopen","notice.notifyReopen","notify_reopen","notice.notify_reopen"]}><Toggle checked={notice.notifyReopen} label="キャンセルで席が空いたら、また開けてよいと知らせる" onChange={(next) => setNotice({ ...notice, notifyReopen: next })} /></SaveErrorField>
               ) : <StatusBadge tone={notice?.notifyReopen === false ? 'neutral' : 'success'}>{notice?.notifyReopen === false ? 'オフ' : 'オン'}</StatusBadge>}
               <span className={styles.switchText}>
-                <span className={styles.switchTitle}>キャンセルで席が空いたら「もう開けてよい」を知らせる</span>
-                {notice?.notifyReopen === false ? <span className={styles.switchSub}>LINE では知らせません。「枠を閉じる知らせ」の一覧には出ます</span> : null}
+                <span className={styles.switchTitle}>キャンセルで席が空いたら、また開けてよいと知らせる</span>
+                {notice?.notifyReopen === false ? <span className={styles.switchSub}>LINE では知らせません。管理画面の一覧には出ます</span> : null}
               </span>
             </div>
             <div className={styles.targetRow}>
@@ -948,10 +943,23 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       </Dialog>
 
       <Dialog
+        open={stopping !== null}
+        title={stopping ? `${stopping.name}の接続を解除しますか？` : '接続を解除しますか？'}
+        description="解除すると、この予約サイトの予約が予約台帳に入らなくなります。解除中に届いた予約メールは最長30日保管します。いつでもつなぎ直せます。"
+        confirmVariant="danger"
+        confirmLabel="接続解除"
+        busy={stopping !== null && togglingCode === stopping.code}
+        onConfirm={() => { if (stopping) void stopEmailImport(stopping, channels.find((item) => item.code === stopping.code)).finally(() => setStopping(null)) }}
+        onCancel={() => { if (!togglingCode) setStopping(null) }}
+      >
+        <OperationTargetSummary accounts={[{ id: selectedAccountId ?? '' }]} store={{ id: storeId, name: stores.find(store => store.id === storeId)?.name }} />
+      </Dialog>
+
+      <Dialog
         open={resuming !== null}
-        title={resuming?.alreadyEnabled ? `${resuming.name}の保留メールを再試行` : resuming ? `${resuming.name}の予約メールの取り込みを再開` : '予約メールの取り込みを再開'}
-        description={resuming ? (resuming.heldCount > 0 ? `保留中のメールが ${formatNumber(resuming.heldCount)} 通あります。予約台帳へまとめて取り込むか、取り込まず保管だけにするかを選んでください。` : '止めている間に届いた保留中のメールはありません（0 通）。再開すると、これから届く予約メールを予約台帳へ取り込みます。') : undefined}
-        confirmLabel={resuming?.alreadyEnabled ? '実行する' : '再開する'}
+        title={resuming?.alreadyEnabled ? `${resuming.name}の保留メールを再試行` : resuming ? `${resuming.name}をもう一度つなぐ` : 'もう一度つなぐ'}
+        description={resuming ? (resuming.heldCount > 0 ? `保留中のメールが ${formatNumber(resuming.heldCount)} 通あります。予約台帳へまとめて取り込むか、取り込まず保管だけにするかを選んでください。` : '解除中に届いたメールはありません。つなぐと、これから届く予約メールを予約台帳へ取り込みます。') : undefined}
+        confirmLabel={resuming?.alreadyEnabled ? '取り込む' : 'つなぐ'}
         busy={resuming !== null && togglingCode === resuming.code}
         onConfirm={() => void confirmResume()}
         onCancel={() => { if (!togglingCode) { setResuming(null); setResumeError('') } }}
@@ -960,12 +968,12 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         <OperationTargetSummary accounts={[{ id: selectedAccountId ?? '' }]} store={{ id: storeId, name: stores.find(store => store.id === storeId)?.name }} />
         {resuming && resuming.overdueCount > 0 ? (
           <Notice tone="warn" role="status">
-            {`停止中に受け取ったメール ${formatNumber(resuming.overdueCount)} 通は保管期限を過ぎています。原文の削除を再試行しています。`}
+            {`解除中に受け取ったメール ${formatNumber(resuming.overdueCount)} 通は保管期限を過ぎました。自動で削除します。`}
           </Notice>
         ) : null}
         {resuming && resuming.upcomingExpiringCount > 0 && resuming.daysUntilNearestUpcomingHeldExpiry !== null ? (
           <Notice tone="warn" role="status">
-            {`停止中に受け取ったメールのうち ${formatNumber(resuming.upcomingExpiringCount)} 通が、あと ${formatNumber(resuming.daysUntilNearestUpcomingHeldExpiry)} 日で保管期限（最長30日）を迎えます。`}
+            {`解除中に受け取ったメールのうち ${formatNumber(resuming.upcomingExpiringCount)} 通が、あと ${formatNumber(resuming.daysUntilNearestUpcomingHeldExpiry)} 日で保管期限（最長30日）を迎えます。`}
           </Notice>
         ) : null}
         <RadioGroup className={styles.dialogFields} label="保留中のメールの扱い">

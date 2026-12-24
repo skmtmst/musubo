@@ -91,7 +91,7 @@ export function kpisFor(style: IndustryStyle, s: StyleSnapshot, range: Dashboard
   const r = RANGE_WORD[range]
   if (style === 'restaurant') return [
     kpi({ id: 'today', key: 'bookings', title: `${r}の予約`, unit: `組・${num(s, 'guests') ?? '—'}人`, detail: () => `初めて ${num(s, 'firstTime') ?? '—'}・常連 ${num(s, 'regular') ?? '—'}`, link: { label: '一覧', href: '/restaurant-test/reservations' }, help: '取消・無断・押さえを除く予約です。来店日で数えます。' }, s),
-    kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => `未配席 ${num(s, 'unseated') ?? '—'}・枠閉じ ${num(s, 'mediaCloseTasks') ?? '—'}`, link: { label: '内訳', href: '/restaurant-test/reservations' }, help: '承認待ち・卓が決まっていない予約・他の予約サイトの枠を閉じる知らせの数です。' }, s),
+    kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => `未配席 ${num(s, 'unseated') ?? '—'}・枠閉じ ${num(s, 'mediaCloseTasks') ?? '—'}`, link: { label: '内訳', href: '/restaurant-test/reservations' }, help: '承認待ち・卓が決まっていない予約・ほかの予約サイトの空きを閉じるお知らせの数です。' }, s),
     kpi({ id: 'free', key: 'freeTables', title: '空席（いま）', unit: '卓', detail: (x) => { const total = x.metrics.freeTables?.totalTables; return total !== undefined && Number.isInteger(total) && total >= 0 ? `動いている${formatNumber(total)}卓中` : '卓の総数は未取得' }, link: { label: '座席表', href: '/restaurant-test/tables' }, help: '動いている卓のうち、いま予約が重なっていない卓の数です。' }, s),
     kpi({ id: 'noshow', key: 'noShowRate', title: '無断キャンセル率', lower: true, detail: () => '期間内', link: { label: '人を見る', href: '/friends' }, help: '無断キャンセルの割合です。' }, s),
     // 飲食の newBookings は今日の未確認だけなので、数の帯は口が数えた期間の件数を読む。未取得・欠測は「—」と理由のまま（行の数で埋めない）。
@@ -464,7 +464,7 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
 
 /* ── 表示を変える ── */
 const CARD_LABEL: Record<string, string> = {
-  'connection-alert': '接続の異常の帯', 'channel-close-alert': '他の予約サイトの枠を閉じる知らせ', 'today-seats': '席', reservations: '予約', customers: 'お客さま', analytics: '分析',
+  'connection-alert': '接続の異常の帯', 'channel-close-alert': 'ほかの予約サイトの空きを閉じるお知らせ', 'today-seats': '席', reservations: '予約', customers: 'お客さま', analytics: '分析',
   ledger: '台帳', consultations: '面談', 'results-pending': '結果待ち', staff: '担当者', classes: 'クラス', members: '会員', trials: '体験',
   'getting-started': 'はじめにやること', inbox: '受信箱', deliveries: '配信',
 }

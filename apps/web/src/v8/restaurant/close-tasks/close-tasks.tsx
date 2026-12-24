@@ -37,7 +37,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 他のサイトの枠を閉じる知らせ（提案 E-5 。ダッシュボードの「すべて見る」から）。
+ * ★V8 ほかの予約サイトの空きを閉じるお知らせ（提案 E-5 。ダッシュボードの「すべて見る」から）。
  *
  * 未対応／閉じた で切り替え。1行＝1つの枠（時刻）。閉じる媒体は札で並べ、閉じた媒体には ✓。
  * ［閉じた］は媒体ごと（まだ閉じていない先頭の媒体。ほかの媒体は「…」から）。
@@ -80,7 +80,7 @@ function safeExternalHttpUrl(url: string | null | undefined): string | null {
 export default function CloseTasksPage() {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
-  usePageTitle('枠を閉じる知らせ')
+  usePageTitle('空きを閉じるお知らせ')
   usePageCrumbs([{ label: 'ダッシュボード', href: '/' }])
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
@@ -243,7 +243,7 @@ export default function CloseTasksPage() {
       boardId="YMVFD"
       tableInset
       headingSize="compact"
-      title="他のサイトの枠を閉じる知らせ"
+      title="ほかの予約サイトの空きを閉じるお知らせ"
       help="LINE や電話で予約が入って席が少なくなった枠を、ほかの予約サイトでも閉じるための知らせです。閉じたら［閉じた］を押します。キャンセルで席が戻った枠は「もう開けてよい」になります。"
       tabs={(
         <span className={styles.tabsRow}><Tabs
@@ -260,7 +260,7 @@ export default function CloseTasksPage() {
           page={currentPage}
           pageCount={pageCount}
           onPageChange={setPage}
-          ariaLabel="枠を閉じる知らせのページ送り"
+          ariaLabel="空きを閉じるお知らせのページ送り"
           range={{ total: shown.length, first: (currentPage - 1) * PAGE_SIZE + 1, last: (currentPage - 1) * PAGE_SIZE + pageRows.length }}
         />
       ) : undefined}
