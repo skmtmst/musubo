@@ -1242,6 +1242,23 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     expect(fx.grant).toHaveBeenCalledTimes(3)
   })
 
+  it('［記録を確かめた］は出ている記録が成功の時だけ。後から読んだ記録が失敗なら引っ込める', async () => {
+    fx.grant.mockRejectedValueOnce(networkFailure())
+    const view = await sendStamp()
+    fx.grant.mockRejectedValueOnce(Object.assign(new Error('押印を足せませんでした（見本）'), { status: 422 }))
+    fireEvent.click(await screen.findByRole('button', { name: '確かめる' }))
+    expect(await screen.findByText(/下の記録で入ったか見てください/)).toBeTruthy()
+    fx.entries.mockResolvedValue({ success: true, data: { items: [], total: 88, page: 1, pageSize: 20 } })
+    await switchTo(view, 'acc-2'); await switchTo(view, 'acc-1')
+    expect(await screen.findByRole('button', { name: '記録を確かめた' })).toBeTruthy()
+    fx.entries.mockRejectedValue(new Error('記録を読めませんでした（見本）'))
+    fireEvent.click(await screen.findByRole('button', { name: '次のページ' }))
+    await waitFor(() => expect(fx.entries).toHaveBeenLastCalledWith({ accountId: 'acc-1', page: 2, pageSize: 20 }))
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: '記録を確かめた' })).toBeNull()
+    expect(screen.getByText(/下の記録で入ったか見てください/)).toBeTruthy()
+  })
+
   it('閲覧のみの人には帯の文だけを出し、［確かめる］・［記録を確かめた］は出さない', async () => {
     fx.grant.mockRejectedValueOnce(networkFailure())
     const view = await sendStamp()
