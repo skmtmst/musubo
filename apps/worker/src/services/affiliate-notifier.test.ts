@@ -168,6 +168,17 @@ it('承認通知のLINE失敗は呼出元へ伝え、同じ承認の再試行を
   expect(pushMessage).toHaveBeenCalledTimes(2);
 });
 
+it('送る前に止まった失敗と、送る相手がいない時を、LINEの失敗と分けて返す', async () => {
+  dbMocks.getAffiliateById.mockRejectedValueOnce(new Error('D1 busy'));
+  await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).rejects.toMatchObject({ notStarted: true });
+  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: null });
+  await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).resolves.toBe('skipped');
+  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'friend' });
+  dbMocks.getFriendById.mockResolvedValue({ line_user_id: 'Ufriend', line_account_id: null });
+  pushMessage.mockRejectedValueOnce(new Error('push unavailable'));
+  await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).rejects.not.toHaveProperty('notStarted');
+});
+
 
 it('W21: 承認の再試行番号をLINEへそのまま渡す', async () => {
   dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff', friend_id: 'friend' });

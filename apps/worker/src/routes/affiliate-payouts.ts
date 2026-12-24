@@ -26,6 +26,7 @@ import {
   type AffiliateStatementFileState,
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
+  countApprovalNotices,
 } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -111,7 +112,8 @@ affiliatePayouts.get(
       const data = await previewAffiliateAccountSettlement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, periodFrom, periodTo,
       });
-      return c.json({ success: true, data });
+      const approvalNoticesLeft = await countApprovalNotices(c.env.DB, { tenantId: tenantId(c), lineAccountId });
+      return c.json({ success: true, data: { ...data, approvalNoticesLeft } });
     } catch (error) {
       throw error;
     }

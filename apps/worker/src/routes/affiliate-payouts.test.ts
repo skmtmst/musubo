@@ -4,6 +4,7 @@ import type { Env } from '../worker-env.js';
 
 const dbMocks = {
   previewAffiliateAccountSettlement: vi.fn(),
+  countApprovalNotices: vi.fn().mockResolvedValue(0),
   getClosedAccountSettlement: vi.fn(),
   closeAffiliateAccountSettlement: vi.fn(),
   createAffiliatePayoutBatch: vi.fn(),
@@ -146,9 +147,10 @@ beforeEach(() => {
 describe('affiliate settlement API', () => {
   it('実データのプレビューと空状態を200で返す', async () => {
     const path = '/api/affiliate-settlements/preview?lineAccountId=account-1&periodFrom=2026-08-01T00:00:00.000Z&periodTo=2026-08-31T23:59:59.000Z';
+    dbMocks.countApprovalNotices.mockResolvedValueOnce(2);
     const normal = await request(path);
     expect(normal.status).toBe(200);
-    expect(await normal.json()).toMatchObject({ success: true, data: { totalAmount: 5000, conversionCount: 1 } });
+    expect(await normal.json()).toMatchObject({ success: true, data: { totalAmount: 5000, conversionCount: 1, approvalNoticesLeft: 2 } });
 
     dbMocks.previewAffiliateAccountSettlement.mockResolvedValueOnce({ ...preview, totalAmount: 0, conversionCount: 0, affiliates: [] });
     const empty = await request(path);

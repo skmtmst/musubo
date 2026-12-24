@@ -137,6 +137,18 @@ it.each([
   ])
 })
 
+it.each([
+  ['一覧', () => { render(<ApprovalsTab />) }],
+  ['引き出し', () => { renderDrawer() }],
+])('%s：承認は済み、知らせが届いたか分からない時は、確かめるよう伝え、やり直しのボタンを出さない', async (_name, open) => {
+  open()
+  const notice = 'LINEの知らせが届いたか分かりません。紹介者に届いたか確かめてください。'
+  server.send = async () => { server.status = 'approved'; return json({ success: true, data: { id: 'ev-1', approvalStatus: 'approved', notice } }) }
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(notice, { tone: 'error' }))
+  expect(screen.queryByRole('button', { name: '残りの処理をやり直す' })).toBeNull()
+})
+
 it('引き出しで結果が分からない時は、失敗と言い切らず確かめる知らせを残す', async () => {
   renderDrawer()
   server.send = async () => json({ success: false }, 503)

@@ -609,7 +609,7 @@ export type {
 } from './affiliate-links';
 export {
   OFFER_ATTRIBUTION_WINDOW_DEFAULT, createAffiliateOffer, createOfferVersion, decideConversionApproval, enrollAffiliateInOffer, freezeConversionApproval,
-  getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
+  approvalNoticeResource, getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
   jstMonthRange, listAffiliateOffers, listOfferVersions, markApprovalNotified, releaseApprovalNotification, setConversionApproval,
   updateAffiliateOffer,
 } from './affiliate-offers';
@@ -700,7 +700,7 @@ export type {
 } from './affiliate-payouts';
 export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
 export type { SettlementCarry } from './affiliate-settlement-carry';
-export { getUnsyncedReward, listUnsyncedRewards, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
+export { countApprovalNotices, getApprovalNotice, getUnsyncedReward, listApprovalNotices, listUnsyncedRewards, type ApprovalNoticeItem, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
 export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
 export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {

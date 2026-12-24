@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type ConversionApprovalItem } from '@/lib/api'
 import Button from '@/components/shared/button'
+import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 
@@ -109,6 +110,7 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
             ? await api.conversionApprovals.approve(item.id, item.action)
             : await api.conversionApprovals.reject(item.id, item.action)
           if (!res.success) throw new Error(res.error)
+          if (res.data?.notice) notifyToast(res.data.notice, { tone: 'error' })
           forgetFollowupLeft(accountId, [item.id])
         } catch (cause) {
           const message = followupLeftOf(cause)

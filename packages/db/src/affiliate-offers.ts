@@ -577,43 +577,79 @@ export async function getApprovalNotificationState(
   return { send: row.approval_notified_generation !== row.approved_at, approvedAt: row.approved_at };
 }
 
+/** 承認の知らせを送る記録の持ち主。版まで入れて、承認のたびに別の知らせとして扱う。 */
+export const approvalNoticeResource = (eventId: string, approvedAt: string): string =>
+  `${APPROVAL_NOTICE_PREFIX}${eventId}:${approvedAt}`;
+export const APPROVAL_NOTICE_PREFIX = 'affiliate-approval:';
+export interface ApprovalNoticeClaim { key: string; payloadHash: string; leaseToken: string; leaseExpiresAt: string; now: string }
+
 /**
- * 通知を送った記録を残す。別の走者が先に記録していたら false を返す
- * （送った側だけが true。二重送信の抑止に使う）。
+ * 通知を送る権利を取る。別の走者が先に取っていたら false を返す
+ * （送る側だけが true。二重送信の抑止に使う）。
+ * 書く瞬間に、今も承認済みで版が同じ時だけ取れる。claim があれば、送信中の記録も同じまとまりで残す。
  */
 export async function markApprovalNotified(
   db: D1Database,
   eventId: string,
   approvedAt: string,
+  claim?: ApprovalNoticeClaim,
 ): Promise<boolean> {
-  const result = await db.prepare(
+  const mark = db.prepare(
     `UPDATE conversion_events
         SET approval_notified_generation = ?
       WHERE id = ?
+        AND approval_status = 'approved'
         AND approved_at IS ?
-        AND (approval_notified_generation IS NULL OR approval_notified_generation != ?)`,
-  ).bind(approvedAt, eventId, approvedAt, approvedAt).run();
-  return (result.meta?.changes ?? 0) > 0;
+        AND (approval_notified_generation IS NULL OR approval_notified_generation != ?)${claim ? `
+        AND NOT EXISTS (SELECT 1 FROM outbound_send_requests WHERE idempotency_key = ? AND status <> 'failed')` : ''}`,
+  ).bind(approvedAt, eventId, approvedAt, approvedAt, ...(claim ? [claim.key] : []));
+  if (!claim) return ((await mark.run()).meta?.changes ?? 0) > 0;
+  const [marked] = await db.batch([mark, db.prepare(
+    `INSERT INTO outbound_send_requests
+       (idempotency_key, channel, resource_id, payload_hash, line_account_id, status,
+        attempt_count, retryable, lease_token, lease_expires_at, created_at, updated_at)
+     SELECT ?, 'line', ?, ?, a.line_account_id, 'in_progress', 1, 0, ?, ?, ?, ?
+       FROM conversion_events ce LEFT JOIN affiliates a ON a.id = ce.affiliate_id
+      WHERE ce.id = ? AND changes() = 1
+     ON CONFLICT(idempotency_key) DO UPDATE
+        SET status = 'in_progress', payload_hash = excluded.payload_hash, line_account_id = excluded.line_account_id,
+            failure_code = NULL, retryable = 0, next_retry_at = NULL, attempt_count = attempt_count + 1,
+            lease_token = excluded.lease_token, lease_expires_at = excluded.lease_expires_at, updated_at = excluded.updated_at
+      WHERE outbound_send_requests.status = 'failed'`,
+  ).bind(
+    claim.key, approvalNoticeResource(eventId, approvedAt), claim.payloadHash,
+    claim.leaseToken, claim.leaseExpiresAt, claim.now, claim.now, eventId,
+  )]);
+  return (marked?.meta?.changes ?? 0) > 0;
 }
 
 /**
- * 送信権の解放。送信の途中で落ちたとき、同じ承認世代の
+ * 送信権の解放。LINE にはっきり断られたとき、同じ承認世代の
  * 記録だけを NULL に戻し、再試行で送り直せるようにする（欠落防止）。
  * 世代が変わっていたら（却下→再承認の新しい世代）何もしない。
+ * refused があれば、断られた記録も同じまとまりで残す。片方だけ残ると、二度送るか、二度と送れなくなる。
  */
 export async function releaseApprovalNotification(
   db: D1Database,
   eventId: string,
   approvedAt: string,
+  refused?: { key: string; leaseToken: string; code: string; now: string },
 ): Promise<boolean> {
-  const result = await db.prepare(
+  const release = db.prepare(
     `UPDATE conversion_events
         SET approval_notified_generation = NULL
       WHERE id = ?
         AND approved_at IS ?
-        AND approval_notified_generation IS ?`,
-  ).bind(eventId, approvedAt, approvedAt).run();
-  return (result.meta?.changes ?? 0) > 0;
+        AND approval_notified_generation IS ?${refused ? ' AND changes() = 1' : ''}`,
+  ).bind(eventId, approvedAt, approvedAt);
+  if (!refused) return ((await release.run()).meta?.changes ?? 0) > 0;
+  const results = await db.batch([db.prepare(
+    `UPDATE outbound_send_requests
+        SET status = 'failed', failure_code = ?, retryable = 1, last_failed_at = ?, updated_at = ?,
+            lease_token = NULL, lease_expires_at = NULL
+      WHERE idempotency_key = ? AND status = 'in_progress' AND lease_token = ?`,
+  ).bind(refused.code, refused.now, refused.now, refused.key, refused.leaseToken), release]);
+  return (results[1]?.meta?.changes ?? 0) > 0;
 }
 
 export type ApprovalDecisionStatus = 'pending' | 'approved' | 'rejected';

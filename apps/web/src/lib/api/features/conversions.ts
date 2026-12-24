@@ -244,12 +244,12 @@ export const conversionsMethods = {
       )
     },
     approve: (eventId: string, expectedStatus: 'pending' | 'approved' | 'rejected') =>
-      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string }; error?: string; code?: string }>(
+      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string; /** 届いたか分からない知らせの案内。 */ notice?: string }; error?: string; code?: string }>(
         `/api/conversions/events/${eventId}/approval`,
         { method: 'PATCH', body: JSON.stringify({ status: 'approved', expectedStatus }) },
       ),
     reject: (eventId: string, expectedStatus: 'pending' | 'approved' | 'rejected') =>
-      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string }; error?: string; code?: string }>(
+      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string; notice?: string }; error?: string; code?: string }>(
         `/api/conversions/events/${eventId}/approval`,
         { method: 'PATCH', body: JSON.stringify({ status: 'rejected', expectedStatus }) },
       ),
@@ -264,6 +264,8 @@ export const conversionsMethods = {
         reviewRequired?: Array<{ id: string; reasons: string[] }>
         /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。 */
         failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown' }>
+        /** succeeded のうち、LINEの知らせが届いたか分からない物。 */
+        noticeUnknown?: string[]
       }; error?: string; code?: string }>(
         '/api/conversions/approvals/bulk',
         {

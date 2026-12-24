@@ -1,44 +1,43 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type AffiliateUnsyncedReward, type AffiliateUnsyncedRewards } from '@/lib/api'
+import { api, type AffiliateApprovalNotice, type AffiliateUnsyncedReward, type AffiliateUnsyncedRewards } from '@/lib/api'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { notifyToast } from '@/components/shared/toast'
 import { formatNumber } from '@/lib/format'
-import { canAdministerRole, effectiveStaffRole, useStaffIdentity } from '@/lib/staff-role'
 import { formatDate, formatYen } from './display'
-import { PAYMENT_ROLE_PENDING } from './settled-payments'
+import { usePaymentLockedReason } from './settled-payments'
 import { isUncertainFailure } from './uncertain-failure'
 import { SentenceLines } from './unconfirmed-bulk'
 import styles from './affiliate-drawer.module.css'
 
-/** やり直すには、期間を締める権限と、成果を承認する権限の両方が要る。 */
+/** お金の口はオーナーと管理者だけ。ほかの人は、権限の鍵を全部持っていてもサーバーが断る。 */
 function useRetryLockedReason(readonly: boolean): string | null {
-  const identity = useStaffIdentity()
-  const role = effectiveStaffRole(identity)
-  if (role === null) return PAYMENT_ROLE_PENDING
-  const keys = identity?.permissionKeys ?? []
-  if (readonly || role === 'viewer') return '成果承認の権限が必要です'
-  if (canAdministerRole(role)) return null
-  if (!keys.includes('/conversions') || !keys.includes('conversion.approval.edit')) return '成果承認の権限が必要です'
-  return keys.includes('affiliate.settlement.close') ? null : '期間を締める権限が必要です'
+  const reason = usePaymentLockedReason()
+  return reason ?? (readonly ? '成果承認の権限が必要です' : null)
 }
 
-const KIND_TEXT = { reversal: '取り消しの反映待ち', approval: '承認の反映待ち' } as const
-const placeText = (item: AffiliateUnsyncedReward) =>
+const KIND_TEXT = { reversal: '取り消しの反映待ち', approval: '承認の反映待ち', refused: 'LINEの知らせをまだ送れていません', unknown: 'LINEの知らせが届いたか分かりません' } as const
+type Row = AffiliateUnsyncedReward | AffiliateApprovalNotice
+const isNotice = (item: Row): item is AffiliateApprovalNotice => item.kind === 'refused' || item.kind === 'unknown'
+const placeText = (item: Row) =>
   item.friendName ?? (item.place === 'other' ? '別の店の成果' : item.place === 'none' ? '成果地点なし' : null)
-const nameOf = (item: AffiliateUnsyncedReward) => item.affiliateName ?? '紹介者が外れた成果'
+const nameOf = (item: Row) => item.affiliateName ?? '紹介者が外れた成果'
+const titleOf = (item: Row) => item.amount === null ? nameOf(item) : `${nameOf(item)}・${formatYen(item.amount)}`
 
 /**
- * 締めを止めている成果を並べ、1件ずつ残りの処理をやり直す。判断は変えない。
+ * 締めを止めている成果と、LINEの知らせだけが済んでいない成果を並べ、1件ずつ残りの処理をやり直す。判断は変えない。
+ * 届いたか分からない知らせは、二重に届かないよう送り直させず、確かめるよう伝える。
  * fallback は、一覧を読めなかった時に出す直し方。onChanged は、記録が動いたかもしれない時に呼ぶ。
  */
-export function UnsyncedRewards({ accountId, readonly = false, refreshKey, fallback, onChanged }: {
+export function UnsyncedRewards({ accountId, readonly = false, show = 'all', refreshKey, fallback, onChanged }: {
   accountId: string
   readonly?: boolean
+  /** rewards は締めを止めている成果だけ、notices は知らせだけを出す。 */
+  show?: 'all' | 'rewards' | 'notices'
   /** 後ろの見込みを読むたびに変わる値。変わるたびに一覧も読む。 */
   refreshKey?: unknown
   fallback: readonly string[]
@@ -47,7 +46,7 @@ export function UnsyncedRewards({ accountId, readonly = false, refreshKey, fallb
   const lockedReason = useRetryLockedReason(readonly)
   const [list, setList] = useState<AffiliateUnsyncedRewards | null>(null)
   const [failed, setFailed] = useState(false)
-  const [target, setTarget] = useState<AffiliateUnsyncedReward | null>(null)
+  const [target, setTarget] = useState<Row | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const sending = useRef(false)
@@ -93,7 +92,7 @@ export function UnsyncedRewards({ accountId, readonly = false, refreshKey, fallb
     } catch (cause) {
       if (!mounted.current) return
       /* 記録は直って一覧から消えるので、この知らせは一覧の外に残す。 */
-      if (isApiErrorInstance(cause) && cause.code === 'REWARD_FOLLOWUP_LEFT') notifyToast(cause.message, { tone: 'error' })
+      if (isApiErrorInstance(cause) && (cause.code === 'REWARD_FOLLOWUP_LEFT' || cause.code?.startsWith('REWARD_NOTICE_'))) notifyToast(cause.message, { tone: 'error' })
       else setMessage(isUncertainFailure(cause)
         ? '残りの処理が終わったか、確認できませんでした。一覧に残っていれば、もう一度押せます。済んだ知らせとマイルは二度動きません。'
         : isApiErrorInstance(cause) && [404, 409, 422].includes(cause.status) && cause.message ? cause.message : describeApiFailure(cause, '残りの処理'))
@@ -109,36 +108,45 @@ export function UnsyncedRewards({ accountId, readonly = false, refreshKey, fallb
   }
 
   const rest = list ? list.count - list.items.length : 0
-  const about = target ? [`${nameOf(target)}・${formatYen(target.amount)}`, `${formatDate(target.occurredAt)}の成果・${KIND_TEXT[target.kind]}`] : []
+  const notices = show === 'rewards' ? [] : list?.notices?.items ?? []
+  const restNotices = notices.length > 0 ? (list?.notices?.count ?? 0) - notices.length : 0
+  const row = (item: Row) => {
+    const sub = [formatDate(item.occurredAt), KIND_TEXT[item.kind], placeText(item)].filter(Boolean).join('・')
+    return (
+      <div key={item.eventId} role="listitem" className={styles.listRow}>
+        <span className={styles.listText}>
+          <span className={styles.listName} title={nameOf(item)}>{titleOf(item)}</span>
+          <span className={styles.listSub} title={sub}>{sub}</span>
+        </span>
+        {item.kind === 'unknown' ? <span className={styles.listSub}>届いたか確かめてください</span>
+          : isNotice(item) || item.fixable ? (
+            <Button type="button" lockedReason={lockedReason} disabled={busy} aria-label={`${nameOf(item)}（${sub}）の残りの処理をやり直す`} onClick={() => setTarget(item)}>残りの処理をやり直す</Button>
+          ) : <span className={styles.listSub}>運営へお問い合わせください</span>}
+      </div>
+    )
+  }
+  const about = target ? [titleOf(target), `${formatDate(target.occurredAt)}の成果・${KIND_TEXT[target.kind]}`] : []
   return (
     <div className={styles.unsynced}>
       {failed ? <>
-        <p><SentenceLines sentences={['止めている成果の一覧を読めませんでした。', ...fallback]} /></p>
+        <p><SentenceLines sentences={[show === 'notices' ? '知らせの一覧を読めませんでした。' : '止めている成果の一覧を読めませんでした。', ...fallback]} /></p>
         <Button type="button" onClick={() => { setFailed(false); void read() }}>一覧を読み直す</Button>
-      </> : !list ? <p>止めている成果を読んでいます。</p> : list.count === 0 ? (
+      </> : !list ? <p>{show === 'notices' ? '知らせの一覧を読んでいます。' : '止めている成果を読んでいます。'}</p> : show === 'notices' ? null : list.count === 0 ? (
         <p>反映は終わりました。もう一度、期間を締められます。</p>
       ) : <>
         <div className={styles.list} role="list" aria-label="反映が終わっていない成果">
-          {list.items.map((item) => {
-            const sub = [formatDate(item.occurredAt), KIND_TEXT[item.kind], placeText(item)].filter(Boolean).join('・')
-            return (
-              <div key={item.eventId} role="listitem" className={styles.listRow}>
-                <span className={styles.listText}>
-                  <span className={styles.listName} title={nameOf(item)}>{`${nameOf(item)}・${formatYen(item.amount)}`}</span>
-                  <span className={styles.listSub} title={sub}>{sub}</span>
-                </span>
-                {item.fixable ? (
-                  <Button type="button" lockedReason={lockedReason} disabled={busy} aria-label={`${nameOf(item)}（${sub}）の残りの処理をやり直す`} onClick={() => setTarget(item)}>残りの処理をやり直す</Button>
-                ) : <span className={styles.listSub}>運営へお問い合わせください</span>}
-              </div>
-            )
-          })}
+          {list.items.map(row)}
         </div>
         {rest > 0 ? <p>{`ほか ${formatNumber(rest)} 件は、上の成果が終わると出ます。`}</p> : null}
         {list.unfixableCount > 0
           ? <p>{`${formatNumber(list.unfixableCount)} 件は、紹介者が外れているため、この画面からは直せません。運営へお問い合わせください。`}</p>
           : <p>全部終わると締められます。</p>}
       </>}
+      {notices.length > 0 ? <>
+        {show === 'all' ? <p>下の知らせは、締めを止めません。</p> : null}
+        <div className={styles.list} role="list" aria-label="LINEの知らせが済んでいない成果">{notices.map(row)}</div>
+        {restNotices > 0 ? <p>{`ほか ${formatNumber(restNotices)} 件は、上の知らせが済むと出ます。`}</p> : null}
+      </> : null}
       {message ? <p role="alert">{message}</p> : null}
       <ConfirmDialog
         open={target !== null}
@@ -150,7 +158,7 @@ export function UnsyncedRewards({ accountId, readonly = false, refreshKey, fallb
         onConfirm={() => { void retry() }}
         onCancel={() => { if (!busy) setTarget(null) }}
       >
-        <p><SentenceLines sentences={[...about, 'まだ送っていない知らせとマイルも、', 'ここで1回だけ済ませます。']} /></p>
+        <p><SentenceLines sentences={[...about, ...(target && isNotice(target) ? ['LINEの知らせだけを、もう一度送ります。'] : ['まだ送っていない知らせとマイルも、', 'ここで1回だけ済ませます。'])]} /></p>
       </ConfirmDialog>
     </div>
   )

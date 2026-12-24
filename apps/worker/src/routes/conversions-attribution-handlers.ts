@@ -4,7 +4,7 @@ import { fail } from '../lib/fail.js';
 import { getAttributionDecisionView } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { readApprovalDecision, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId, bulkApprovalReviewCheck, verifyBulkApprovalAccountScope } from './conversions-definition.js';
-import { followupLeftMessage, returnLimitMessage, runConversionApproval } from './conversion-approval-run.js';
+import { followupLeftMessage, NOTICE_TEXT, returnLimitMessage, runConversionApproval } from './conversion-approval-run.js';
 import type { Context } from 'hono';
 
 export const get__api_conversions_events_id_attribution_1 = async (c: Context<Env, "/api/conversions/events/:id/attribution">) => {
@@ -104,18 +104,18 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
           data: { id: eventId, approvalStatus: 'approved', actionFailures: run.failures },
         }, 422, []);
     }
-    if (run.kind === 'followup_left') {
+    if (run.kind === 'followup_left' || run.kind === 'notice_left') {
       return inputError(c, {
           success: false,
           code: 'approval_followup_incomplete',
-          error: followupLeftMessage(parsed.status),
+          error: run.kind === 'notice_left' ? NOTICE_TEXT[run.notice] : followupLeftMessage(parsed.status),
           data: { id: eventId, approvalStatus: parsed.status },
         }, 422, []);
     }
     // 同じ状態へのクリックはエラーを見せず、冪等な200として返す。
     return c.json({
       success: true,
-      data: { id: eventId, approvalStatus: parsed.status, ...(run.alreadySet ? { alreadySet: true } : {}) },
+      data: { id: eventId, approvalStatus: parsed.status, ...(run.alreadySet ? { alreadySet: true } : {}), ...(run.noticeUnknown ? { notice: NOTICE_TEXT.unknown } : {}) },
     });
   } catch (err) {
     throw err;
@@ -190,15 +190,17 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
           continue;
         }
         // 判断は保存済みで、後の処理だけが残った。succeeded へは入れず、保存済みの印を付けて分ける。
-        if (run.kind === 'offer_actions_left' || run.kind === 'followup_left') {
+        if (run.kind === 'offer_actions_left' || run.kind === 'followup_left' || run.kind === 'notice_left') {
           result.failed.push({
             id: itemId,
-            error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures) : followupLeftMessage(parsed.status),
+            error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures)
+              : run.kind === 'notice_left' ? NOTICE_TEXT[run.notice] : followupLeftMessage(parsed.status),
             decision: 'saved',
           });
           continue;
         }
         result.succeeded.push(itemId);
+        if (run.noticeUnknown) (result.noticeUnknown ??= []).push(itemId);
       } catch (err) {
         // m22u : 途中の失敗で全体を500にしない。処理済み・失敗の一覧を
         // 必ず返し、一部だけ承認済みのまま黙って止まらないようにする。

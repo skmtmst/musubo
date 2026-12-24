@@ -26,7 +26,7 @@ import {
   type AffiliateStatementLinkState,
 } from '@line-crm/db';
 
-/** 友だち追加と成果承認は、成果を上げた友だちでなくリンク所有者へ通知する。本人の所属アカウントからトークンを解決する。友だち追加の失敗は帰属を止めず、承認通知の失敗は notifyApprovalOnce が実行権を解放し、承認を保ったまま再試行で補う。 */
+/** 友だち追加と成果承認は、成果を上げた友だちでなくリンク所有者へ通知する。本人の所属アカウントからトークンを解決する。友だち追加の失敗は帰属を止めず、承認通知は notifyApprovalOnce が結果を記録し、はっきり断られた時だけ、承認を保ったまま再試行で補う。 */
 
 /** 代替の送信トークン解決に必要な設定だけを受け取る。 */
 export interface AffiliateNotifierEnv {
@@ -69,9 +69,11 @@ async function pushAffiliate(
   affiliateId: string,
   text: string,
   retryKey?: string,
-): Promise<void> {
-  const target = await resolveAffiliatePushTarget(db, env, affiliateId);
-  if (!target) return;
+): Promise<void | 'skipped'> {
+  const target = await resolveAffiliatePushTarget(db, env, affiliateId)
+    // LINE へ送る前に止まった。送ったかもしれない失敗と分けられるよう、印を付ける。
+    .catch((cause: unknown) => { throw Object.assign(new Error('affiliate_push_not_started', { cause }), { notStarted: true }); });
+  if (!target) return 'skipped';
   const client = new LineClient(target.accessToken);
   if (retryKey) await client.pushMessage(target.lineUserId, [{ type: 'text', text }], retryKey);
   else await client.pushMessage(target.lineUserId, [{ type: 'text', text }]);
@@ -393,7 +395,7 @@ export async function notifyAffiliateApproval(
   offerName: string | null,
   rewardAmount: number,
   retryKey?: string,
-): Promise<void> {
+): Promise<void | 'skipped'> {
   let text: string;
   if (offerName && offerName.trim()) {
     text =
@@ -406,5 +408,5 @@ export async function notifyAffiliateApproval(
       `✅ 成果が承認されました！\n` +
       `『アフィリ』と送るとマイページで確認できます`;
   }
-  await pushAffiliate(db, env, affiliateId, text, retryKey);
+  return pushAffiliate(db, env, affiliateId, text, retryKey);
 }

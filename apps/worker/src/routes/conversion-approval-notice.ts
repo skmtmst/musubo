@@ -1,0 +1,81 @@
+import { logger } from '@line-crm/shared/server';
+import { getApprovalNotificationState, getConversionApprovalNotifyInfo, markApprovalNotified, releaseApprovalNotification } from '@line-crm/db';
+import type { Env } from '../worker-env.js';
+import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
+import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
+import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboundSend, hashOutboundPayload } from '../services/outbound-idempotency.js';
+
+/**
+ * 承認の知らせの結果。
+ * none は送る相手や設定が無い。refused は LINE にはっきり断られ、もう一度送れる。
+ * sending はほかの要求が送っている途中。unknown は届いたか分からず、二重に届くのを防ぐため送り直さない。
+ */
+export type ApprovalNotice = 'sent' | 'none' | 'refused' | 'sending' | 'unknown';
+
+const SENDING_LEASE_MS = 60_000;
+
+/** 届いていないと言い切れる失敗か。通信切れ・時間切れ・LINE 側の障害は、届いているかもしれない。 */
+function refusedCode(error: unknown, now: string): string | null {
+  if ((error as { notStarted?: unknown } | null)?.notStarted === true) return 'LINE_NOT_STARTED';
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status !== 'number' || status < 400 || status >= 500 || status === 408 || status === 409) return null;
+  return classifyLineOutboundFailure(error, now).code;
+}
+
+/**
+ * 承認の知らせを、同じ承認世代につき1回だけ送る。
+ *
+ * 順番は「送信権の確保→送信→結果の記録」。確保は、今も承認済みで版が同じ時だけ通り、送信中の記録も同じまとまりで残す。
+ * 確保できなかった側は送らず、先に取った側の記録から今の状態を返す。
+ * 例外は、送る前の読み書きで止まった時だけ投げる。
+ */
+export async function notifyApprovalOnce(
+  db: D1Database,
+  env: Env['Bindings'],
+  eventId: string,
+  approvedAt: string | null,
+): Promise<ApprovalNotice> {
+  if (!approvedAt) return 'none';
+  const key = await createBroadcastRetryKey('affiliate-approval', eventId, approvedAt);
+  const state = await getApprovalNotificationState(db, eventId);
+  if (!state.send) return recordedNotice(db, key);
+  const info = await getConversionApprovalNotifyInfo(db, eventId);
+  // 紹介者が成果の通知を切っているときは送信処理に進まない。
+  if (!info || !info.notifyOnConversion) return 'none';
+  const now = new Date();
+  const leaseToken = crypto.randomUUID();
+  const claimed = await markApprovalNotified(db, eventId, approvedAt, {
+    key, leaseToken, now: now.toISOString(), leaseExpiresAt: new Date(now.getTime() + SENDING_LEASE_MS).toISOString(),
+    payloadHash: await hashOutboundPayload(JSON.stringify([info.affiliateId, info.offerName, info.rewardAmount])),
+  });
+  if (!claimed) return recordedNotice(db, key);
+  try {
+    if (await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount, key) === 'skipped') {
+      await db.prepare(`DELETE FROM outbound_send_requests WHERE idempotency_key = ? AND lease_token = ?`).bind(key, leaseToken).run();
+      return 'none';
+    }
+    const saved = await completeOutboundSendStatement(db, { key, responseId: key, leaseToken, now: new Date().toISOString() }).run();
+    if ((saved.meta?.changes ?? 0) === 1) return 'sent';
+  } catch (error) {
+    const at = new Date().toISOString();
+    const code = refusedCode(error, at);
+    if (code && await releaseApprovalNotification(db, eventId, approvedAt, { key, leaseToken, code, now: at }).catch(() => false)) {
+      logger.error('conversions.approval_notice_refused');
+      return 'refused';
+    }
+  }
+  logger.error('conversions.approval_notice_unknown');
+  await failOutboundSend(db, {
+    key, leaseToken, status: 'unknown', code: 'LINE_DELIVERY_UNKNOWN', retryable: false, nextRetryAt: null, now: new Date().toISOString(),
+  }).catch(() => undefined);
+  return 'unknown';
+}
+
+/** 送信権を取れなかった時の、今の状態。印だけがあって記録の無い古い成果は、送ってある。 */
+async function recordedNotice(db: D1Database, key: string): Promise<ApprovalNotice> {
+  const row = await db.prepare(`SELECT status, lease_expires_at FROM outbound_send_requests WHERE idempotency_key = ?`)
+    .bind(key).first<{ status: string; lease_expires_at: string | null }>();
+  if (!row || row.status === 'succeeded') return 'sent';
+  if (row.status === 'failed') return 'refused';
+  return row.status === 'in_progress' && (row.lease_expires_at ?? '') > new Date().toISOString() ? 'sending' : 'unknown';
+}

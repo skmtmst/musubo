@@ -28,12 +28,15 @@ vi.mock('../services/affiliate-notifier.js', () => ({ notifyAffiliateApproval })
 
 const worker = (await import('../index.js')).default;
 
+/** 保存した判断と版の読み取り。直前に求めた判断が、そのまま保存されている形で答える。 */
+const savedDecision = () => ({ approval_status: dbMocks.decideConversionApproval.mock.lastCall?.[2] ?? null, approved_at: '2026-09-01T00:00:00.000+09:00', found: 1 });
 const API_KEY = 'test-owner-key';
 const env = {
   DB: {
     prepare: vi.fn((sql: string) => ({
       bind: vi.fn().mockReturnThis(),
-      first: vi.fn(async () => (sql.includes('WHERE ce.id = ?') ? { line_account_id: 'account-1' } : null)),
+      first: vi.fn(async () => sql.includes('1 AS found') ? savedDecision() : (sql.includes('WHERE ce.id = ?') ? { line_account_id: 'account-1' } : null)),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
       all: vi.fn(async () => ({ results: [] })),
     })),
   } as unknown as D1Database,

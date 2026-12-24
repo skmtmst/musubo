@@ -337,7 +337,7 @@ export function SettlementCloseDialog({
             >
               <SentenceLines sentences={closeCheckSentences(check, hasCloseTargets(preview))} />
               {check.stage === 'open' && check.reason === 'unsynced'
-                ? <UnsyncedRewards key={accountId} accountId={accountId} fallback={unsyncedFix(check.left)} onChanged={onUnsyncedChanged} /> : null}
+                ? <UnsyncedRewards key={accountId} accountId={accountId} show="rewards" fallback={unsyncedFix(check.left)} onChanged={onUnsyncedChanged} /> : null}
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>

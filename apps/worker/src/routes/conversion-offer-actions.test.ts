@@ -645,14 +645,14 @@ describe('N-212 承認確定時の案件動作', () => {
       expect((await patch('ev-1', { status: 'approved', expectedStatus: 'approved' }, owner, db)).status).toBe(500);
     });
 
-    test('確かめの1回目だけが落ち、後からは承認済みと読める時も、一括は通常の失敗に数えない', async () => {
+    test('保存した後の確かめが1回だけ落ち、後からは承認済みと読める時も、一括は通常の失敗に数えない', async () => {
       seedReady();
       let reads = 0;
       const db = new Proxy(sqlite.db, {
         get(target, key) {
           if (key === 'prepare') return (sql: string) => {
             if (/INTO engagement_events/i.test(sql)) throw new Error('D1_ERROR 一時的な障害');
-            if (/1 AS found/i.test(sql) && (reads += 1) === 1) throw new Error('D1_ERROR 一時的な障害');
+            if (/1 AS found/i.test(sql) && (reads += 1) === 2) throw new Error('D1_ERROR 一時的な障害');
             return target.prepare(sql);
           };
           const value = Reflect.get(target, key) as unknown;

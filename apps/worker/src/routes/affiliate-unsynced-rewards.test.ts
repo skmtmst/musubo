@@ -82,7 +82,7 @@ describe('食い違いの一覧', () => {
       { ...base, eventId: 'here', occurredAt: '2026-09-01T00:00:00.000Z', kind: 'reversal', place: 'here', friendName: '利用者' },
       { ...base, eventId: 'none', occurredAt: '2026-08-31T00:00:00.000Z', kind: 'reversal', place: 'none' },
       { ...base, eventId: 'guest', occurredAt: '2026-08-30T00:00:00.000Z', kind: 'reversal', place: 'here' },
-    ] });
+    ], notices: { count: 0, items: [] } });
     expect(text).not.toMatch(/秘密|別店|店なし|ORDER-777|acc-2|cp-|fr-/);
   });
 

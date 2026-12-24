@@ -982,6 +982,12 @@ it('まとめて認めて後の処理だけが残った成果は、失敗に数�
   await waitFor(() => expect(screen.queryByText(leftNote)).toBeNull())
 })
 
+it('まとめて認めて知らせが届いたか分からない成果は、成功に数えたうえで、確かめる場所を伝える', async () => {
+  await bulkApproveAC({ succeeded: ['ev-a1', 'ev-c1'], noticeUnknown: ['ev-c1'] })
+  expect((await screen.findByRole('status', { name: 'まとめて処理の結果' })).textContent).toContain('成功 2 件')
+  expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(/^1 件は、LINEの知らせが届いたか分かりません。支払いの画面で/), { tone: 'error' })
+})
+
 it('残りのやり直しの途中で店を替えたら、前の店の次の成果は送らず、戻ると続きからやり直せる', async () => {
   const saved = (id: string) => ({ id, error: '承認は保存しました。後の処理が終わっていません。', decision: 'saved' })
   const view = await bulkApproveAC({ succeeded: [], failed: [saved('ev-a1'), saved('ev-c1')] })

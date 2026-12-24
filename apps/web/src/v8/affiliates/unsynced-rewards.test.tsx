@@ -3,7 +3,7 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AffiliateUnsyncedReward } from '@/lib/api'
+import type { AffiliateApprovalNotice, AffiliateUnsyncedReward } from '@/lib/api'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { setCsrfToken } from '@/lib/api/transport/session'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
@@ -144,11 +144,9 @@ it('一覧を読めない時は、終わったとは言わず、前からの直�
 })
 
 it.each([
-  ['閲覧のみ', () => verifiedStaffRole('viewer', ['affiliate.settlement.close', '/conversions', 'conversion.approval.edit']), false, '成果承認の権限が必要です'],
+  ['閲覧のみ', () => verifiedStaffRole('viewer', ['affiliate.settlement.close', '/conversions', 'conversion.approval.edit']), false, 'オーナーと管理者だけが使えます'],
   ['画面が閲覧のみの時のオーナー', () => verifiedStaffRole('owner'), true, '成果承認の権限が必要です'],
-  ['承認の権限が無いスタッフ', () => verifiedStaffRole('staff', ['affiliate.settlement.close', '/conversions']), false, '成果承認の権限が必要です'],
-  ['成果の画面を見られないスタッフ', () => verifiedStaffRole('staff', ['affiliate.settlement.close', 'conversion.approval.edit']), false, '成果承認の権限が必要です'],
-  ['締めの権限が無いスタッフ', () => verifiedStaffRole('staff', ['/conversions', 'conversion.approval.edit']), false, '期間を締める権限が必要です'],
+  ['権限の鍵を全部持つスタッフ', () => verifiedStaffRole('staff', ['affiliate.settlement.close', '/conversions', 'conversion.approval.edit']), false, 'オーナーと管理者だけが使えます'],
 ])('%sには、押せない理由の付いた灰色のボタンを出す', async (_name, role, readonly, reason) => {
   role()
   render(view({ readonly }))
@@ -161,10 +159,58 @@ it.each([
   await waitFor(() => expect(document.body.textContent).toContain(reason))
 })
 
-it('両方の権限があるスタッフは押せる', async () => {
-  verifiedStaffRole('staff', ['affiliate.settlement.close', '/conversions', 'conversion.approval.edit'])
+it('管理者は押せる', async () => {
+  verifiedStaffRole('admin')
   render(view())
   expect(await openConfirm()).toBeTruthy()
+})
+
+const noticeOf = (eventId: string, kind: 'refused' | 'unknown', extra: Partial<AffiliateApprovalNotice> = {}): AffiliateApprovalNotice =>
+  ({ eventId, affiliateName: '佐藤花子', amount: 800, occurredAt: '2026-10-05T03:00:00.000Z', kind, friendName: null, place: 'other', ...extra })
+const withNotices = (items: AffiliateUnsyncedReward[], notices: AffiliateApprovalNotice[], count = notices.length) =>
+  json({ success: true, data: { count: items.length, unfixableCount: 0, items, notices: { count, items: notices } } })
+const noticeRows = async () => within(await screen.findByRole('list', { name: 'LINEの知らせが済んでいない成果' })).getAllByRole('listitem')
+
+it('断られた知らせはもう一度送れて、届いたか分からない知らせは、確かめるよう伝えてボタンを出さない', async () => {
+  server.list = () => withNotices([], [noticeOf('n-1', 'refused'), noticeOf('n-2', 'unknown', { amount: null })], 5)
+  server.retry = () => { server.list = () => withNotices([], [noticeOf('n-2', 'unknown')]); return json({ success: true, data: { eventId: 'n-1' } }) }
+  render(view({ show: 'notices' }))
+  const shown = await noticeRows()
+  expect(shown.map((row) => row.textContent)).toEqual([
+    expect.stringMatching(/^佐藤花子・¥80010月5日（月）・LINEの知らせをまだ送れていません・別の店の成果残りの処理をやり直す$/),
+    expect.stringMatching(/^佐藤花子10月5日（月）・LINEの知らせが届いたか分かりません・別の店の成果届いたか確かめてください$/),
+  ])
+  expect(within(shown[1]!).queryByRole('button')).toBeNull()
+  expect(screen.getByText('ほか 3 件は、上の知らせが済むと出ます。')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/反映は終わりました|締めを止めません/)
+  fireEvent.click(retryButton(shown[0]!))
+  const dialog = await screen.findByRole('dialog', { name: '残りの処理をやり直しますか？' })
+  expect(dialog.textContent).toContain('LINEの知らせだけを、もう一度送ります。')
+  expect(dialog.textContent).not.toContain('マイル')
+  await send(dialog)
+  expect(server.retries).toEqual([['POST', '/api/affiliate-settlements/unsynced-rewards/n-1/retry', { lineAccountId: 'acc-1' }]])
+  await waitFor(async () => expect(await noticeRows()).toHaveLength(1))
+})
+
+it('締めを止める成果と並ぶ時は、知らせは締めを止めないと伝える。締めの窓では知らせを出さない', async () => {
+  server.list = () => withNotices([item('ev-1')], [noticeOf('n-1', 'refused')])
+  const ui = render(view())
+  expect(await noticeRows()).toHaveLength(1)
+  expect(screen.getByText('下の知らせは、締めを止めません。')).toBeTruthy()
+  ui.rerender(view({ show: 'rewards' }))
+  expect(screen.queryByRole('list', { name: 'LINEの知らせが済んでいない成果' })).toBeNull()
+  expect(await rows()).toHaveLength(1)
+})
+
+it.each(['REFUSED', 'SENDING', 'UNKNOWN'])('知らせだけが済まない時（%s）は、終わったと言わず、一覧が消えても残る知らせで伝える', async (code) => {
+  const text = '報酬の記録とマイルは済んでいます。LINEの知らせの案内。'
+  server.retry = () => { server.list = () => list([]); return refuse(422, `REWARD_NOTICE_${code}`, text)() }
+  const ui = render(view())
+  await send(await openConfirm())
+  await screen.findByText(text)
+  ui.rerender(<ToastHost />)
+  expect(screen.getByText(text)).toBeTruthy()
+  expect(screen.queryByText(/処理が終わりました/)).toBeNull()
 })
 
 it('遅れて届いた前の読み取りや、前の店の一覧で、今の一覧を上書きしない', async () => {

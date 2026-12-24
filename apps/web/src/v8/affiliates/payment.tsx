@@ -1029,6 +1029,7 @@ export default function PaymentTab() {
     </KpiBand>
   )
 
+  const stopping = closed ? null : unsynced
   const closeBox = preview ? (
     <div className={styles.closeBox}>
         <div className={styles.closeCell}>
@@ -1138,10 +1139,10 @@ export default function PaymentTab() {
         {preview?.carriedOver && preview.carriedOver.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
-        {unsynced && !closed ? (
+        {stopping || (preview?.approvalNoticesLeft ?? 0) > 0 ? (
           <div className={styles.fullRow}><Notice tone="warn">
-            <SentenceLines sentences={unsyncedReason()} />
-            {accountId ? <UnsyncedRewards key={accountId} accountId={accountId} readonly={readonly} refreshKey={preview} fallback={readonly ? [] : unsyncedFix(unsynced)} onChanged={() => { void load({ background: true }) }} /> : null}
+            <SentenceLines sentences={stopping ? unsyncedReason() : ['承認の知らせが、LINEで届いていないかもしれません。', '締めは止めません。']} />
+            {accountId ? <UnsyncedRewards key={accountId} accountId={accountId} readonly={readonly} show={stopping ? 'all' : 'notices'} refreshKey={preview} fallback={readonly || !stopping ? [] : unsyncedFix(stopping)} onChanged={() => { void load({ background: true }) }} /> : null}
           </Notice></div>
         ) : null}
         {(preview?.totalDeduction ?? 0) > 0 || (preview?.carriedDeduction?.amount ?? 0) > 0 ? (

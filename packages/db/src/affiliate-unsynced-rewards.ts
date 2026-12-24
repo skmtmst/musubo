@@ -1,3 +1,4 @@
+import { APPROVAL_NOTICE_PREFIX } from './affiliate-offers.js';
 import { UNSYNCED_REWARDS_SQL } from './affiliate-settlements.js';
 
 /** 判断と報酬の記録が食い違う成果の1行。別の店の物は、店・案件・友だちの名前を持たない。 */
@@ -62,4 +63,60 @@ export async function getUnsyncedReward(
     `SELECT ce.approval_status, ${FIXABLE} AS fixable, COALESCE(${PLACE}, 'none') AS place ${JOINED} AND ce.id = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.eventId).first<{ approval_status: 'approved' | 'rejected'; fixable: number; place: UnsyncedRewardItem['place'] }>();
   return row ? { status: row.approval_status, fixable: Number(row.fixable) === 1, place: row.place } : null;
+}
+
+/** 承認は済み、LINE の知らせだけが済んでいない成果の1行。締めは止めない。 */
+export interface ApprovalNoticeItem extends Pick<UnsyncedRewardItem, 'eventId' | 'affiliateName' | 'occurredAt' | 'friendName' | 'place'> {
+  amount: number | null;
+  /** refused は LINE に断られ、もう一度送れる。unknown は届いたか分からず、送り直さない。 */
+  kind: 'refused' | 'unknown';
+}
+
+const NOTICE_REST = `substr(o.resource_id, ${APPROVAL_NOTICE_PREFIX.length + 1})`;
+/** 今の承認の、済んでいない知らせだけ。 */
+const OPEN_NOTICES_SQL = `FROM outbound_send_requests o
+        JOIN conversion_events ce ON ce.id = substr(${NOTICE_REST}, 1, instr(${NOTICE_REST}, ':') - 1)
+         AND ce.approval_status = 'approved' AND o.resource_id = '${APPROVAL_NOTICE_PREFIX}' || ce.id || ':' || ce.approved_at
+        JOIN affiliates a ON a.id = ce.affiliate_id AND a.tenant_id = ? AND a.line_account_id = o.line_account_id
+       WHERE o.line_account_id = ? AND o.status IN ('failed', 'unknown', 'in_progress')
+         AND substr(o.resource_id, 1, ${APPROVAL_NOTICE_PREFIX.length}) = '${APPROVAL_NOTICE_PREFIX}'
+         AND (o.status <> 'failed' OR a.notify_on_conversion = 1)`;
+/** 送っている最中の物は除く。途中で止まって時間が過ぎた記録は、届いたか分からない物として並べる。 */
+const NOTICES_SQL = `${OPEN_NOTICES_SQL}
+         AND (o.status <> 'in_progress' OR o.lease_expires_at <= ?)`;
+const NOTICE_KIND = `CASE WHEN o.status = 'failed' THEN 'refused' ELSE 'unknown' END`;
+
+/** 店の紹介者へ、まだ送れていない・届いたか分からない承認の知らせ。もう一度送れる物から並べる。 */
+export async function listApprovalNotices(db: D1Database, scope: Scope, now = new Date().toISOString()): Promise<{ count: number; items: ApprovalNoticeItem[] }> {
+  const { results } = await db.prepare(
+    `SELECT v.*, COUNT(*) OVER () AS total,
+            CASE WHEN v.place = 'here' THEN (SELECT f.display_name FROM friends f WHERE f.id = v.friend_id AND f.line_account_id = v.line_account_id) END AS friend_name
+       FROM (SELECT ce.id, ce.created_at, ce.friend_id, ce.approval_amount_minor, o.line_account_id, a.name AS affiliate_name,
+                    ${NOTICE_KIND} AS kind, COALESCE(${PLACE.replaceAll('credit.', 'o.')}, 'none') AS place
+               ${NOTICES_SQL}) v
+      ORDER BY v.kind, v.created_at DESC, v.id LIMIT ?`,
+  ).bind(scope.tenantId, scope.lineAccountId, now, UNSYNCED_REWARD_LIST_LIMIT).all<{
+    id: string; created_at: string; approval_amount_minor: number | null; affiliate_name: string;
+    kind: ApprovalNoticeItem['kind']; place: ApprovalNoticeItem['place']; friend_name: string | null; total: number;
+  }>();
+  return {
+    count: Number(results[0]?.total ?? 0),
+    items: results.map((row) => ({
+      eventId: row.id, affiliateName: row.affiliate_name, occurredAt: row.created_at, kind: row.kind,
+      amount: row.approval_amount_minor === null ? null : Number(row.approval_amount_minor), friendName: row.friend_name, place: row.place,
+    })),
+  };
+}
+
+export async function countApprovalNotices(db: D1Database, scope: Scope, now = new Date().toISOString()): Promise<number> {
+  const row = await db.prepare(`SELECT COUNT(*) AS total ${NOTICES_SQL}`).bind(scope.tenantId, scope.lineAccountId, now).first<{ total: number }>();
+  return Number(row?.total ?? 0);
+}
+
+/** この店で今も済んでいない、1件の知らせ。送っている最中なら sending。 */
+export async function getApprovalNotice(
+  db: D1Database, input: Scope & { eventId: string }, now = new Date().toISOString(),
+): Promise<{ kind: ApprovalNoticeItem['kind'] | 'sending'; place: ApprovalNoticeItem['place'] } | null> {
+  return db.prepare(`SELECT CASE WHEN o.status = 'in_progress' AND o.lease_expires_at > ? THEN 'sending' ELSE ${NOTICE_KIND} END AS kind, COALESCE(${PLACE.replaceAll('credit.', 'o.')}, 'none') AS place ${OPEN_NOTICES_SQL} AND ce.id = ?`)
+    .bind(now, input.tenantId, input.lineAccountId, input.eventId).first();
 }

@@ -280,6 +280,7 @@ export default function AffiliateDrawer({
           : '決められませんでした。もう一度お試しください。')
       } else {
         notifyToast(status === 'approved' ? '成果を認めました。次の締めで報酬に入ります。' : '成果を断りました。報酬には入りません。')
+        if (res.data?.notice) notifyToast(res.data.notice, { tone: 'error' })
         onChanged()
       }
     } catch (cause) {

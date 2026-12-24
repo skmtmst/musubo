@@ -2,11 +2,9 @@ import { DEFAULT_TENANT_ID, hasStaffAccess, jstDate as japanDate } from '@line-c
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
-import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { type Context, type MiddlewareHandler } from 'hono';
-import { getConversionPointById, getApprovalNotificationState, markApprovalNotified, releaseApprovalNotification, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, enrollFriendInScenario, createNotificationOnce, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
+import { getConversionPointById, getConversionOfferActionPlan, enrollFriendInScenario, createNotificationOnce, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
 import type { ConversionOfferActionPlan, ConversionPoint, ConversionMeasureMethod, ConversionDefinitionRange, ConversionDefinitionSort, ConversionDefinitionStatus, ConversionDefinitionFilter, ConversionDeduplicationMode, ConversionValueMode, ConversionReversalPolicy } from '@line-crm/db';
-import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
 import { attachTagAndFireSideEffects } from '../features/friends/friend-tag-attach/index.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
@@ -475,18 +473,22 @@ export /**
  * - 古い不正参照（他アカウント・削除・無効）は黙って実行しない。実行計画の
  *   時点で所属と有効性を掛け直し、外れた参照は実行せず失敗として残す。
  *
+ * - タグとシナリオは、始める直前に stillDecided で今の判断を確かめ、変わっていれば始めない。
+ *
  * 例外は投げない。個別の動作の失敗は戻り値へ集める。実行計画の読み込み
  * 自体の失敗だけは呼び出し側の catch へ任せる（マイル連携と同じ扱い）。
  */
 async function runApprovedConversionOfferActions(
   db: D1Database,
   eventId: string,
+  stillDecided: () => Promise<boolean>,
 ): Promise<OfferActionFailure[]> {
   const plan = await getConversionOfferActionPlan(db, eventId);
   const failures: OfferActionFailure[] = [];
   if (!plan || (!plan.tagId && !plan.scenarioId)) return failures;
 
   if (plan.tagId) {
+    if (!await stillDecided()) return failures;
     const attached = await db
       .prepare(`SELECT 1 AS present FROM friend_tags WHERE friend_id = ? AND tag_id = ?`)
       .bind(plan.friendId, plan.tagId)
@@ -531,6 +533,7 @@ async function runApprovedConversionOfferActions(
   }
 
   if (plan.scenarioId) {
+    if (!await stillDecided()) return failures;
     const ongoing = await db
       .prepare(
         `SELECT 1 AS present FROM friend_scenarios
@@ -620,6 +623,8 @@ export interface BulkApprovalItemResult {
   reviewRequired: Array<{ id: string; reasons: string[] }>;
   /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。無ければ保存していない。 */
   failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown' }>;
+  /** succeeded のうち、LINE の知らせが届いたか分からない物。無ければ付けない。 */
+  noticeUnknown?: string[];
 }
 
 /**
@@ -763,44 +768,4 @@ async function bulkItemAccountId(db: D1Database, eventId: string): Promise<strin
       WHERE ce.id = ?`,
   ).bind(eventId).first<{ line_account_id: string | null }>();
   return row?.line_account_id ?? null;
-}
-
-export /**
- * m22u : 承認通知を「欠けた分だけ1回」送る。
- *
- * 承認状態（updated/already_set）と通知の送信状態を分け、同じ承認世代の
- * 通知は1回だけ送る。再試行の修復（already_set で版・マイルを補った場合）
- * でも、未送信ならここで送る。
- *
- * 順番は「送信権の確保→送信→失敗時だけ解放」。読み直しの send だけでは
- * 同じ判断の並行要求を止められない（両方が send=true を見て2件送る）ため、
- * markApprovalNotified の CAS 結果が送ってよいかの正本。負けた側は送らない。
- * 送信の途中で落ちたら記録を戻し、再試行で送り直せるようにする（欠落防止）。
- * 通知の失敗は承認を巻き添えにしない（best-effort）。
- */
-async function notifyApprovalOnce(
-  db: D1Database,
-  env: Env['Bindings'],
-  eventId: string,
-): Promise<void> {
-  try {
-    const state = await getApprovalNotificationState(db, eventId);
-    if (!state.send || !state.approvedAt) return;
-    const info = await getConversionApprovalNotifyInfo(db, eventId);
-    // 紹介者が成果の通知を切っているときは送信処理に進まない。
-    if (!info || !info.notifyOnConversion) return;
-    const claimed = await markApprovalNotified(db, eventId, state.approvedAt);
-    if (!claimed) return;
-    try {
-      await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount,
-        await createBroadcastRetryKey('affiliate-approval', eventId, state.approvedAt));
-    } catch (err) {
-      // 送信の途中で落ちたら同じ世代の記録だけ戻す。世代が変わって
-      // いたら戻さない（新しい世代の未送信を消さない）。
-      await releaseApprovalNotification(db, eventId, state.approvedAt);
-      throw err;
-    }
-  } catch (err) {
-    logger.error("conversions.notify_approval_once_failed");
-  }
 }
