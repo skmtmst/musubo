@@ -147,6 +147,30 @@ describe('migration 349 承認済み報酬の版固定', () => {
       .toEqual({ c: 1 });
   });
 
+  it('済んだ確定の鍵は、残っている報酬が変わった後に送り直しても、新しい確定を作らず競合を返す', async () => {
+    const first = await confirmRate('settle-rate-resend');
+    if (first.kind !== 'created') throw new Error('settlement was not created');
+    sqlite.exec(`
+      INSERT INTO conversion_events
+        (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, value_snapshot)
+      VALUES ('conversion-rate-2', 'point-1', 'friend-1', 'affiliate-rate', NULL, 'approved', '2026-08-11T00:00:00.000Z', 10000)`);
+    await ensureConversionRewardSnapshot(db, 'conversion-rate-2', '2026-08-11T00:00:00.000Z');
+    expect(await previewAffiliateSettlement(db, { tenantId: TENANT_ID, affiliateId: 'affiliate-rate', lineAccountId: 'account-1', now: '2026-09-01T00:00:00.000Z' }))
+      .toMatchObject({ amount: 1000, conversionCount: 1 });
+
+    expect(await confirmRate('settle-rate-resend')).toEqual({ kind: 'idempotency_conflict' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlements').get()).toEqual({ c: 1 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlement_lines').get()).toEqual({ c: 1 });
+  });
+
+  it('済んでいない確定の鍵は、送った金額と今の金額が違えば何も確定しない', async () => {
+    expect(await confirmAffiliateSettlement(db, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
+      actorId: 'staff-1', idempotencyKey: 'settle-rate-lost', expectedAmount: 700, now: '2026-09-01T00:00:00.000Z',
+    })).toEqual({ kind: 'changed' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlements').get()).toEqual({ c: 0 });
+  });
+
   it('確定済みを別キーで再確定しても空になり、二重計上しない', async () => {
     expect((await confirmRate('settle-rate-1')).kind).toBe('created');
     expect(await confirmRate('settle-rate-2')).toEqual({ kind: 'empty' });
