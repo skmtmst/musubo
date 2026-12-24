@@ -723,7 +723,8 @@
     "835_restaurant_inventory_window_notices.sql",
     "836_bound_folder_trigger_depth.sql",
     "838_entry_route_slugs.sql",
-    "839_folder_color_d1_compatibility.sql"
+    "839_folder_color_d1_compatibility.sql",
+    "840_ikyu_reservation_email.sql"
   ],
-  "migrationCount": 724
+  "migrationCount": 725
 }

@@ -1,0 +1,8 @@
+-- 一休の予約メールを取り込めるようにする。通知は from_agent_r@ikyu.com から届く（2026-12-24 に新規・変更・取消を確認）。
+-- 標準の一休の行だけを対象にし、店が足した媒体には触れない。
+UPDATE rt_media
+  SET is_active = 1,
+      sender_addresses = CASE WHEN EXISTS (
+        SELECT 1 FROM json_each(rt_media.sender_addresses) WHERE lower(CAST(value AS TEXT)) = 'from_agent_r@ikyu.com'
+      ) THEN sender_addresses ELSE json_insert(sender_addresses, '$[#]', 'from_agent_r@ikyu.com') END
+  WHERE id = 'media-ikyu' AND code = 'ikyu' AND tenant_id IS NULL;
