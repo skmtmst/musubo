@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { unstable_readConfig } from 'wrangler';
 
+type Bucket = { binding: string; bucket_name?: string };
+
 const workerRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('予約メール原文の環境分離', () => {
@@ -13,7 +15,7 @@ describe('予約メール原文の環境分離', () => {
     staging: unstable_readConfig({ config: join(workerRoot, 'wrangler.staging.toml') }),
   });
   const bucket = (config: ReturnType<typeof unstable_readConfig>, binding: string) =>
-    config.r2_buckets.filter((item) => item.binding === binding).map((item) => item.bucket_name);
+    config.r2_buckets.filter((item: Bucket) => item.binding === binding).map((item: Bucket) => item.bucket_name);
 
   it('予約メール原文は、本番と検証で別々の専用R2に置き、画像のR2とも分ける', () => {
     const { production, staging } = configs();
@@ -23,8 +25,8 @@ describe('予約メール原文の環境分離', () => {
     expect(bucket(production, 'IMAGES')).toEqual(['nen-line-images']);
     expect(bucket(staging, 'IMAGES')).toEqual(['nen-line-stg-images']);
 
-    const productionBuckets = production.r2_buckets.map((item) => item.bucket_name);
-    const stagingBuckets = staging.r2_buckets.map((item) => item.bucket_name);
+    const productionBuckets = production.r2_buckets.map((item: Bucket) => item.bucket_name);
+    const stagingBuckets = staging.r2_buckets.map((item: Bucket) => item.bucket_name);
     expect(new Set([...productionBuckets, ...stagingBuckets]).size)
       .toBe(productionBuckets.length + stagingBuckets.length);
   });
