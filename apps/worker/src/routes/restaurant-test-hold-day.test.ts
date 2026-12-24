@@ -220,9 +220,52 @@ describe('V8 仮押さえ・日付・来店履歴', () => {
     await expectRejected(await request('/api/restaurant-test/reservations/walk-in?account_id=account-1', { storeId:'store-ginza', tableId:'table-ginza', guestCount:2, customerPhone:'09000000000', allergies: both }));
     await expectRejected(await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { allergies: both }));
     const freeNone = await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { allergies: [{ kind:'option', value:'卵' }, { kind:'other', value:'無し' }] });
+    // 自由に書いた「無し」も「なし」に整えるので、品目と一緒なら同じ排他で断る
     expect(freeNone.status).toBe(400);
-    expect(await freeNone.json()).toMatchObject({ code:'invalid_allergy_text' });
+    expect(await freeNone.json()).toMatchObject({ code:'allergy_none_with_others' });
     expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE allergies_json LIKE '%なし%'").get()).toEqual({ n: 0 });
+  });
+  // 入口（管理画面の仮押さえ・電話／手入力・ウォークイン・詳細の変更）× 入力の種類 の表。どの入口も同じ整え方・同じ排他と重複の確かめを通る。
+  const ALLERGY_INPUT_TABLE: Array<[string, unknown, { saved: unknown } | { code: string }]> = [
+    ['候補', [{ kind:'option', value:'卵' }], { saved: [{ kind:'option', value:'卵' }] }],
+    ['そのほか', [{ kind:'other', value:'キウイ' }], { saved: [{ kind:'other', value:'キウイ' }] }],
+    ['「なし」だけ', [{ kind:'option', value:'なし' }], { saved: [{ kind:'option', value:'なし' }] }],
+    ['「なし」の言い方（特になし）', [{ kind:'other', value:'特になし' }], { saved: [{ kind:'option', value:'なし' }] }],
+    ['「なし」と品目', [{ kind:'option', value:'なし' }, { kind:'option', value:'えび' }], { code: 'allergy_none_with_others' }],
+    ['品目と「無し」と書いた物', [{ kind:'option', value:'えび' }, { kind:'other', value:'無し' }], { code: 'allergy_none_with_others' }],
+    ['文の中の「なし」（卵なし）', [{ kind:'other', value:'卵なし' }], { saved: [{ kind:'other', value:'卵なし' }] }],
+    ['同じ品目の別の書き方（えび・海老）', [{ kind:'option', value:'えび' }, { kind:'other', value:'海老' }], { saved: [{ kind:'option', value:'えび' }] }],
+    ['似ているだけの物（えび・えびせん）', [{ kind:'option', value:'えび' }, { kind:'other', value:'えびせん' }], { saved: [{ kind:'option', value:'えび' }, { kind:'other', value:'えびせん' }] }],
+    ['形が違う（文字だけ）', '卵', { code: 'invalid_customer_details' }],
+    ['読み取れない文字', [{ kind:'other', value:'…' }], { code: 'invalid_allergy_text' }],
+  ];
+  it.each(ALLERGY_INPUT_TABLE)('管理画面の4つの入口で同じに扱う：%s', async (_name, allergies, expected) => {
+    seedRestaurantFixture();
+    testDb.raw.prepare("INSERT INTO rt_opening_hours_settings (store_id, hours_json, updated_by) VALUES ('store-ginza', '[]', 'test')").run();
+    const before = testDb.raw.prepare("SELECT allergies_json FROM rt_reservations WHERE id='reservation-ginza'").get();
+    const entries: Array<[string, () => Response | Promise<Response>]> = [
+      ['仮押さえ', () => request('/api/restaurant-test/reservations/holds?account_id=account-1', { ...hold, allergies })],
+      ['電話', () => request('/api/restaurant-test/reservations/manual?account_id=account-1', { storeId:'store-ginza', customerName:'見本', guestCount:2, startsAt:'2099-10-11T10:00:00Z', endsAt:'2099-10-11T12:00:00Z', source:'phone', allergies })],
+      ['ウォークイン', () => request('/api/restaurant-test/reservations/walk-in?account_id=account-1', { storeId:'store-ginza', tableId:'table-ginza', guestCount:2, customerPhone:'09000000000', allergies })],
+      ['詳細の変更', () => requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { allergies })],
+    ];
+    for (const [entry, send] of entries) {
+      const response = await send();
+      const body = await response.json() as any;
+      if ('code' in expected) {
+        expect([entry, response.status, body.code]).toEqual([entry, 400, expected.code]);
+      } else {
+        expect([entry, response.status]).toEqual([entry, entry === '詳細の変更' ? 200 : 201]);
+        const id = entry === '詳細の変更' ? 'reservation-ginza' : body.data.id;
+        const row = testDb.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(id) as { allergies_json: string };
+        expect([entry, JSON.parse(row.allergies_json)]).toEqual([entry, expected.saved]);
+      }
+    }
+    if ('code' in expected) {
+      // 断った時は何も保存しない
+      expect(testDb.raw.prepare("SELECT allergies_json FROM rt_reservations WHERE id='reservation-ginza'").get()).toEqual(before);
+      expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE allergies_json IS NOT NULL").get()).toEqual({ n: 0 });
+    }
   });
   it('電話予約とウォークインに複数のアレルギーを記録する', async () => {
     seedRestaurantFixture();
