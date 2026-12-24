@@ -871,6 +871,33 @@ describe('旧ルールの返却分の入口', () => {
       if (route === 'A→B→Aの後' && outcome === '受け付け中') expect(await screen.findByText(/見本 183さんの旧特典の移動（/)).toBeTruthy()
       else expect(bandA).toBeNull()
       if (route === 'Bも処理中') expect(screen.getByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      // 誤りの文は窓どうしで共有する。後から開いた A の窓（暗証番号）にも古い返事の誤りを持ち込まない。
+      if (route === 'A→B→Aの後') {
+        fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
+        fireEvent.click(await screen.findByRole('button', { name: '設定する' }))
+        const pinDialog = await screen.findByRole('dialog', { name: '店員の暗証番号' })
+        expect(within(pinDialog).queryByText(/見本の誤り|時間切れ/)).toBeNull()
+      }
+    })
+
+    it('同じ店で［続ける］が完了したら、帯の控えを消し、タブを替えて戻っても帯を出さない', async () => {
+      withRefund(refund({ transferable: 4 }))
+      holdStampOperation({ key: { operationId: 'op-a', cardId: 'legacy-card-1', accountId: 'acc-1', friendId: 'f1' }, friendName: '見本 183', what: '旧特典の移動' })
+      fx.operation.mockResolvedValue({ success: true, data: { id: 'op-a', status: 'pending', total: 4, applied: 1 } })
+      fx.resume.mockResolvedValue({ success: true, data: { id: 'op-a', status: 'completed', total: 4, applied: 4 } })
+      window.history.replaceState(null, '', '/visit-stamps?tab=history')
+      render(<VisitStampsV8 />)
+      fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+      await waitFor(() => expect(screen.queryByText(/見本 183さんの旧特典の移動（/)).toBeNull())
+      expect(heldIds('acc-1')).toEqual([])
+      // 状態の読み込みが遅い時に、消えたはずの控えから帯を描かない。
+      fx.operation.mockImplementation(() => new Promise(() => {}))
+      fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
+      await screen.findByDisplayValue('然 来店スタンプカード')
+      fireEvent.click(screen.getByRole('tab', { name: '押した・使った記録' }))
+      await screen.findByRole('table', { name: '押した・使った記録' })
+      await act(async () => {})
+      expect(screen.queryByText(/見本 183さんの旧特典の移動/)).toBeNull()
     })
 
     it('A の遅い［続ける］の完了は、B へ替えた後に届いても A の控えだけを消し、B の帯は残す', async () => {
@@ -965,5 +992,12 @@ describe('店を替えた後に届いたほかの操作の返事も、今の店�
       expect(screen.queryByText(/見本の誤り/)).toBeNull()
       expect(loads()).toEqual(before)
       expect(screen.queryByAltText('背景画像')).toBeNull()
+      // 誤りの文は窓どうしで共有する。後から開いた窓（暗証番号）にも古い返事の誤りを持ち込まない。
+      if (outcome === '失敗' && op !== '暗証番号の保存') {
+        if (tabOf[op] !== 'settings') fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
+        fireEvent.click(await screen.findByRole('button', { name: '設定する' }))
+        const pinDialog = await screen.findByRole('dialog', { name: '店員の暗証番号' })
+        expect(within(pinDialog).queryByText(/見本の誤り/)).toBeNull()
+      }
     })
 })
