@@ -54,6 +54,8 @@ export interface AssetPayloadInput extends CouponPresentationInput {
   imageMediaKind?: unknown;
   imagemapImages?: unknown;
   visibility?: unknown;
+  /** クーポン：配らなくても、友だち全員のクーポン画面に出す。 */
+  openToAll?: unknown;
   lotteryRate?: unknown;
   winnerLimit?: unknown;
   useActions?: unknown;
@@ -335,6 +337,7 @@ export function couponDraftPayloadError(payload: AssetPayloadInput): string | nu
   if (text(payload.imageUrl) && !httpsUrl(text(payload.imageUrl))) return 'クーポンの画像は https:// から始めてください';
   if (payload.lottery != null && payload.lottery !== false) return '抽選クーポンはまだ送れません。抽選を外してください';
   if (payload.visibility != null && payload.visibility !== 'friends' && payload.visibility !== 'link') return '公開範囲を確認してください';
+  if (payload.openToAll != null && typeof payload.openToAll !== 'boolean') return 'クーポン画面に出す相手を選び直してください';
   if (payload.useActions != null && !Array.isArray(payload.useActions)) return 'クーポンを使ったときの処理を確認してください';
   for (const value of [payload.startsAt, payload.endsAt]) {
     if (text(value) && !Number.isFinite(couponDate(text(value)))) return 'クーポンの日付を確認してください';
