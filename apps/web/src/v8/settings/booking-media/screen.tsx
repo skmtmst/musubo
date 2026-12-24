@@ -113,13 +113,6 @@ export function isEmailImportTarget(
   return false
 }
 
-/** 取り込み設定とは別に示す「受信の状況」の文。 */
-export function receiptStatusText(channel: ChannelState | undefined): string {
-  if (channel?.status === 'receiving') return '受信：届いています'
-  if (channel?.status === 'not_receiving') return `受信：${formatNumber(channel.daysWithoutReceipt ?? 0)}日届いていません`
-  return '受信：まだ届いていません'
-}
-
 /** https だけ。ID・パスワード入りの URL は断る（口と同じ条件）。空は「消す」。 */
 export function checkHttpsUrl(value: string): { ok: true; value: string | null } | { ok: false; message: string } {
   const text = value.trim()
@@ -137,17 +130,6 @@ export function checkHttpsUrl(value: string): { ok: true; value: string | null }
 /** 表に出す URL（https:// と末尾を省き、↗ を付ける）。 */
 export function shortUrl(url: string): string {
   return url.replace(/^https:\/\//, '')
-}
-
-/** 予約メールの取り込みの札。グルメ媒体（予約を受けない）は「取り込まない」。 */
-export function importBadge(row: Pick<MediaRow, 'acceptsReservations' | 'code'>, channel: ChannelState | undefined): { label: string; tone: StatusBadgeTone } {
-  if (!row.acceptsReservations) return { label: '取り込まない', tone: 'neutral' }
-  /* Google の予約はメールではなく Google ビジネスの連携で入る。 */
-  if (row.code === 'google') return { label: 'Google ビジネスと連携', tone: 'info' }
-  if (!channel) return { label: '未設定', tone: 'neutral' }
-  if (channel.status === 'receiving') return { label: '取り込み中', tone: 'success' }
-  if (channel.status === 'not_receiving') return { label: `${channel.daysWithoutReceipt ?? 0}日届いていません`, tone: 'warning' }
-  return { label: '未設定', tone: 'neutral' }
 }
 
 /** グルメ媒体のコード（gourmet_ で始まる英小文字・数字）。名前からは作れないので時刻から作る。 */
@@ -375,10 +357,12 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   /* 保存していない変更があるまま離れるときは確かめる。 */
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: changes > 0, busy: saving })
 
-  const bookable = rows.filter((row) => row.acceptsReservations)
-  const closeOn = bookable.some((row) => row.closeOnBooking)
+  /* お知らせの対象は、この画面に出ている予約サイトだけ（使っていないサイトの分まで知らせない）。止める時は、出ていない分もまとめて止める。 */
+  const listed = rows.filter((row) => row.acceptsReservations && (isEmailImportTarget(row, channels.find((item) => item.code === row.code)) || row.pageUrl || row.loginUrl))
+  const bookable = listed.length ? listed : rows.filter((row) => row.acceptsReservations)
+  const closeOn = rows.some((row) => row.acceptsReservations && row.closeOnBooking)
   const setRow = (code: string, patch: Partial<MediaRow>) => setRows((list) => list.map((row) => (row.code === code ? { ...row, ...patch } : row)))
-  const setAllClose = (on: boolean) => setRows((list) => list.map((row) => (row.acceptsReservations ? { ...row, closeOnBooking: on } : row)))
+  const setAllClose = (on: boolean) => setRows((list) => list.map((row) => (row.acceptsReservations && (!on || bookable.some((item) => item.code === row.code)) ? { ...row, closeOnBooking: on } : row)))
 
   const openEdit = (row: MediaRow) => {
     setEditing(row); setEditPage(row.pageUrl ?? ''); setEditLogin(row.loginUrl ?? ''); setEditErrors({})
@@ -646,7 +630,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const mediaOrder = (code: string) => { const at = (MEDIA_ORDER as readonly string[]).indexOf(code); return at < 0 ? MEDIA_ORDER.length : at }
   const connectedRows = rows.filter((row) => isEmailImportTarget(row, channels.find((item) => item.code === row.code)))
     .sort((a, b) => mediaOrder(a.code) - mediaOrder(b.code))
-  const otherRows = rows.filter((row) => !connectedRows.includes(row) && (row.code.startsWith('gourmet_') || row.pageUrl || row.loginUrl))
+  const otherRows = rows.filter((row) => !connectedRows.includes(row) && (row.code.startsWith('gourmet_') || row.pageUrl || row.loginUrl || dirty.some((item) => item.code === row.code)))
 
   let table
   if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
@@ -713,7 +697,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   )
   const saveBarStatus = changes > 0 ? <span aria-live="polite">{dirty.length > 0 ? `変えた媒体 ${formatNumber(dirty.length)} 件${noticeDirty ? '・知らせの設定' : ''}（まだ保存していません）` : '知らせの設定を変えました（まだ保存していません）'}</span> : undefined
 
-  const closeTargets = bookable.filter((row) => row.closeOnBooking).map((row) => row.name)
+  const closeTargets = rows.filter((row) => row.acceptsReservations && row.closeOnBooking).map((row) => row.name)
 
   return (
     <SaveErrorScope errors={saveErrors}><>
@@ -843,7 +827,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               ) : <StatusBadge tone={closeOn ? 'success' : 'neutral'}>{closeOn ? 'オン' : 'オフ'}</StatusBadge>}
               <span className={styles.switchText}>
                 <span className={styles.switchTitle}>LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる</span>
-                {closeOn && closeTargets.length < bookable.length
+                {closeOn && bookable.some((row) => !row.closeOnBooking)
                   ? <span className={styles.switchSub}>{`いまは${closeTargets.join('・')}だけ知らせます`}{canManage ? <Button variant="text" onClick={() => setAllClose(true)}>全部の媒体にする</Button> : null}</span>
                   : <span className={styles.switchSub}>ダッシュボードの上に出ます</span>}
               </span>

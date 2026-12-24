@@ -1,5 +1,6 @@
 'use client'
 
+import { compareInstant } from '@/lib/instant-order'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import RowActionSlots from '@/components/shared/row-action-slots'
 
@@ -129,7 +130,7 @@ export default function CloseTasksPage() {
     .filter((g) => (tab === 'open' ? g.state !== 'done' : g.state === 'done'))
     .filter((g) => medium === 'all' || g.items.some((item) => item.channel === medium))
     .filter((g) => !query.trim() || closeGroupTitle(g).includes(query.trim()) || g.items.some((item) => item.name.includes(query.trim())))
-    .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.startsAt.localeCompare(b.startsAt))
+    .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || compareInstant(a.startsAt, b.startsAt))
   const pageCount = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const pageRows = shown.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)

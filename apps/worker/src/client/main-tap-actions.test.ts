@@ -171,6 +171,13 @@ test.each([
   expect(new URLSearchParams(window.location.search).get('accountId')).toBe('account');
   expect(mount).not.toHaveBeenCalled();
 });
+test('押印のあとのカードの道（/visit-stamps）を読み直しても、来店スタンプのカードを開く', async () => {
+  window.history.replaceState(null, '', '/visit-stamps?accountId=account&liffId=store-id');
+  vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(path.startsWith('/api/liff/config') ? configResponse() : new Response(JSON.stringify({ success: true, data: {} })))));
+  await import('./main.js');
+  await vi.waitFor(() => expect(mount).toHaveBeenCalled());
+  expect(qrMount).not.toHaveBeenCalled();
+});
 test('来店スタンプのQRは、友だちになる前の人にも専用の案内の画面を開く', async () => {
   window.history.replaceState(null, '', `/visit-stamps/qr?${QR_QUERY}`);
   vi.mocked((globalThis as unknown as { liff: { getFriendship: ReturnType<typeof vi.fn> } }).liff.getFriendship).mockResolvedValue({ friendFlag: false });

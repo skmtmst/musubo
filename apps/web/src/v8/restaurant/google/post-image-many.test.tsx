@@ -46,7 +46,7 @@ describe('2枚目からの画像をまとめて選ぶ', () => {
   })
 
   it('足している間は、何枚目かを出す', () => {
-    render(<PostImageRow images={[{ id: '1', url: 'x', filename: null }]} instagram busy adding={{ done: 2, total: 9 }} onAddFile={vi.fn()} onMediaPick={vi.fn()} onSelect={vi.fn()} onRemove={vi.fn()} onReorder={vi.fn()} />)
+    render(<PostImageRow images={[{ id: '1', url: 'x', filename: null }]} instagram busy adding={{ done: 2, total: 9 }} onAddFile={vi.fn()} onMediaPick={vi.fn()} selected={null} onSelect={vi.fn()} onRemove={vi.fn()} onReorder={vi.fn()} />)
     expect(screen.getByRole('status').textContent).toBe('9枚を追加しています（3 / 9）')
   })
 })

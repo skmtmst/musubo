@@ -56,6 +56,8 @@ function getPage(): string | null {
   if (path === 'restaurant/menu') return 'restaurant-menu';
   // 店頭・店員の来店スタンプQR（services/visit-stamp-qr.ts が作るURL）。ここで拾わないと押印せずに終わる。
   if (path === 'visit-stamps/qr') return 'visit-stamp-qr';
+  // 押印のあとに進むカードの画面。読み直しても同じ画面に戻る。
+  if (path === 'visit-stamps') return 'visit-stamps';
   const params = new URLSearchParams(window.location.search);
   return params.get('page');
 }

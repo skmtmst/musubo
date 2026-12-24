@@ -347,6 +347,18 @@ it('接続解除は確認してから送り、他行の未保存のリンクと�
   await waitFor(() => expect(net.save).toHaveBeenCalledWith('a', 'tabelog', expect.objectContaining({ pageUrl: 'https://tabelog.com/unsaved-edit/' })))
 })
 
+it('前に一部だけ外していた店には「だけ知らせます」と出し、［全部の媒体にする］で画面に出ている予約サイトだけをそろえる', async () => {
+  const media = baseMediaRows().map((row) => row.code === 'tabelog' ? { ...row, closeOnBooking: 0 as const } : row.code === 'ikyu' ? { ...row, pageUrl: null } : row)
+  net.media.mockResolvedValue({ data: media })
+  render(<BookingMedia />)
+  expect(await screen.findByText(/いまはホットペッパーだけ知らせます/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '全部の媒体にする' }))
+  expect(screen.queryByText(/だけ知らせます/)).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(net.save).toHaveBeenCalledTimes(2))
+  expect(net.save.mock.calls.map((call) => call[1]).sort()).toEqual(['google', 'tabelog'])
+})
+
 it.each([
   ['viewer', '閲覧のみのため変更できません'],
   ['staff', 'この操作はオーナーか管理者だけができます。'],

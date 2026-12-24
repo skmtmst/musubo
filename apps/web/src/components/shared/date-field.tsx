@@ -193,6 +193,7 @@ export default function DateField({
   const moveTo = (next: Date) => {
     if (next.getFullYear() !== focused.getFullYear() || next.getMonth() !== focused.getMonth()) {
       setSlide(next > focused ? 'next' : 'prev')
+      if (birthday) setJumped(true)
     }
     setFocused(next)
   }

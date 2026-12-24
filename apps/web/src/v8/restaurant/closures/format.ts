@@ -1,3 +1,4 @@
+import { compareInstant } from '@/lib/instant-order'
 import { knownValue } from '@/lib/known-value'
 /*
  * 臨時休業・貸切（提案 E-10 ・）の表示の形と数え方。画面から切り離して試験する。
@@ -184,7 +185,7 @@ export function overlapping(input: Pick<RestaurantClosureInput, 'startDate' | 'e
       const to = Date.parse(r.ends_at)
       return periods.some((p) => from < p.to && to > p.from)
     })
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
 }
 
 export type ClosureTasks = { open: RestaurantChannelCloseTask[]; done: number; reopen: number; total: number }

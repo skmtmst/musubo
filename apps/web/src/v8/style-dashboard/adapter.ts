@@ -1,3 +1,4 @@
+import { compareInstant } from '@/lib/instant-order'
 import { checkoutAnalytics } from './analytics-checkout'
 import { knownValue } from '@/lib/known-value'
 import { reservationBookingState } from '@/components/shared/booking-state'
@@ -188,13 +189,13 @@ function boardOf(style: IndustryStyle, sch: StyleSchedule, now: Date): StyleBoar
   const today = parts(now.toISOString(), tz)
   const showsToday = sch.range === 'today' && sch.from.slice(0, 10) <= today.date && today.date < sch.to.slice(0, 10)
   const nowMin = toMin(today.time)
-  const nextOf = (columnId: string) => availableSlots.filter((s) => s.columnId === columnId && (!showsToday || toMin(hm(s.startsAt, tz)) >= nowMin)).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0]
+  const nextOf = (columnId: string) => availableSlots.filter((s) => s.columnId === columnId && (!showsToday || toMin(hm(s.startsAt, tz)) >= nowMin)).sort((a, b) => compareInstant(a.startsAt, b.startsAt))[0]
   const columns = sch.columns.map((c, i) => {
     const next = nextOf(c.id)
     const closed = sch.closures.find((x) => x.target !== 'store' && x.targetIds.includes(c.id))
     return { id: c.id, name: c.name, initial: c.name.slice(0, 1), tone: TONES[i % TONES.length], count: sch.entries.filter((e) => e.columnIds[0] === c.id).length, next: closed ? '休み' : next ? `次の空き ${hm(next.startsAt, tz)}` : '空きなし', off: Boolean(closed) }
   })
-  const firstNext = columns.map((c) => ({ c, s: nextOf(c.id) })).filter((x) => x.s).sort((a, b) => a.s!.startsAt.localeCompare(b.s!.startsAt))[0]
+  const firstNext = columns.map((c) => ({ c, s: nextOf(c.id) })).filter((x) => x.s).sort((a, b) => compareInstant(a.s!.startsAt, b.s!.startsAt))[0]
   const entries: StyleBoard['entries'] = sch.entries.filter((e) => e.columnIds[0]).map((e) => {
     const b = e.booking
     const st = b ? bookingStatus(b, style) : { label: '', tone: 'info' as const }
@@ -375,7 +376,7 @@ function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, hre
   if (style === 'salon') cards.push(waiting('rebook', '次回予約がまだ', ['今日来た人のうち次の予約がまだ'], 'LINE で次回を案内する'))
   if (style === 'consult') {
     const availableSlots = bookableScheduleSlots(sch)
-    const byCol = sch.columns.map((c) => { const slots = availableSlots.filter((x) => x.columnId === c.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt)); return slots.length ? { label: c.name, value: `${hm(slots[0].startsAt, tz)}〜${hm(slots.at(-1)!.endsAt, tz)}` } : null }).filter((x): x is { label: string; value: string } => Boolean(x))
+    const byCol = sch.columns.map((c) => { const slots = availableSlots.filter((x) => x.columnId === c.id).sort((a, b) => compareInstant(a.startsAt, b.startsAt)); return slots.length ? { label: c.name, value: `${hm(slots[0].startsAt, tz)}〜${hm(slots.at(-1)!.endsAt, tz)}` } : null }).filter((x): x is { label: string; value: string } => Boolean(x))
     // 開いた中身は理由の文、閉じた要約は空の値の言葉（空き0は「なし」、出せない時は「—」）。見出しの期間は予定表の期間から。
     const known = sch.availability.status === 'available'
     cards.push({ id: 'free', title: `${periodWord(sch, range, now).word}の空き`, rows: byCol.length ? byCol : [{ label: known ? '空きはありません' : '空きを出せません', value: '' }], summary: byCol.length ? { text: byCol.map((x) => `${x.label} ${x.value}`).join('・') } : known ? NONE_SUMMARY : UNKNOWN_SUMMARY })
@@ -388,7 +389,7 @@ const LINKS: Record<IndustryStyle, string> = { restaurant: '/restaurant-test/res
 export function toToday(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, selected: string, range: DashboardRange, now = new Date()): StyleToday {
   // 教室の管理は開催回を並べ、参加者ごとの予約は回の名簿で確認する。
   if (style === 'lesson') sch = { ...sch, entries: sch.entries.filter(entry => entry.kind === 'class') }
-  const sorted = sch.entries.slice().sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+  const sorted = sch.entries.slice().sort((a, b) => compareInstant(a.startsAt, b.startsAt))
   const rows = sorted.map((e) => rowOf(style, e, sch, now))
   const dayRows = rows.filter((_, i) => parts(sorted[i].startsAt, sch.timeZone).date === selected)
   return {

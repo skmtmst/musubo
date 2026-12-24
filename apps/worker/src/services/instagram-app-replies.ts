@@ -15,6 +15,8 @@ const SENDING_WINDOW_MS = 2 * 60 * 1000;
 const SAME_TEXT_BEFORE_MS = 5 * 1000;
 const SAME_TEXT_AFTER_MS = 5 * 60 * 1000;
 
+/** DMの保管期間（purgeInstagramTransientData と同じ90日）。 */
+const RETENTION_MS = 90 * 86_400_000;
 export type InstagramAppReply = { messageId: string; customerId: string; text: string; sentAt: string };
 type Target = { line_account_id: string; instagram_id: string };
 type LedgerRow = { line_account_id: string; sender_id: string; staff_id: string; content: string; status: string; meta_message_id: string | null; created_at: string };
@@ -34,7 +36,9 @@ function maybeSentFromMusubo(row: LedgerRow, reply: InstagramAppReply, now: numb
  * お客さまのDMが1件も無い相手（店から先に送っただけの会話）は、受信箱に新しい会話を作らないよう保存しない。
  */
 export async function saveInstagramAppReplies(db: D1Database, target: Target, replies: readonly InstagramAppReply[], now = Date.now()): Promise<number> {
-  const valid = replies.filter((reply) => reply.messageId && reply.messageId.length <= 512 && reply.text.length <= MAX_TEXT);
+  // 90日で消す決まりの返信を、会話の読み直しで戻さない。
+  const oldest = now - RETENTION_MS;
+  const valid = replies.filter((reply) => !(Date.parse(reply.sentAt) < oldest) && reply.messageId && reply.messageId.length <= 512 && reply.text.length <= MAX_TEXT);
   if (!valid.length) return 0;
   const ledger = (await db.prepare(`SELECT line_account_id,sender_id,staff_id,content,status,meta_message_id,created_at
     FROM instagram_outbound_messages WHERE instagram_id=? AND sender_id IN (SELECT value FROM json_each(?))`)

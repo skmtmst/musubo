@@ -137,7 +137,7 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
     FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid
     WHERE f.id=? AND s.line_account_id=? AND r.status NOT IN('cancelled','no_show') AND r.hold_expires_at IS NULL
     AND (date(r.starts_at,'+9 hours')=date(?,'+9 hours') OR EXISTS(SELECT 1 FROM rt_seat_visit_marks m WHERE m.reservation_id=r.id AND m.kind='visited' AND m.undone_at IS NULL AND date(m.marked_at,'+9 hours')=date(?,'+9 hours')))
-    ORDER BY r.starts_at,r.id`).bind(submittedFriendId,accountId,at,at).all<{id:string;storeName:string;startsAt:string;arrived:number}>()).results;
+    ORDER BY julianday(r.starts_at),r.id`).bind(submittedFriendId,accountId,at,at).all<{id:string;storeName:string;startsAt:string;arrived:number}>()).results;
    if(visits.length)return {status:'visit_required',visits:visits.map(v=>({...v,arrived:!!v.arrived}))};
   }
   let visitAmount=row.amount??0;

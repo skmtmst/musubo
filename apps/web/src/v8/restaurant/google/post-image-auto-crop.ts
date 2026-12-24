@@ -10,6 +10,12 @@ function readImage(file: File): Promise<{ image: HTMLImageElement; release: () =
   })
 }
 
+/** 画像の幅÷高さ。 */
+export async function imageRatioOf(file: File): Promise<number> {
+  const { image, release } = await readImage(file)
+  try { return image.naturalWidth / image.naturalHeight } finally { release() }
+}
+
 /** まとめて足した画像を、窓を開かずに真ん中で切り取る（Instagram 用。形は1枚目と同じ）。 */
 export async function autoCropForInstagram(file: File, name: string, ratio: number): Promise<File> {
   const { image, release } = await readImage(file)

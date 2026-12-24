@@ -584,6 +584,9 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
 });
 
 describe('Instagramのアプリから返した返信を読み込む', () => {
+  // 90日の保管期間に左右されないよう、見本の会話と同じころの時計にする。
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T03:00:00.000Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
   const stub = (data: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(data), { status: 200 })));
   const detail = async () => (await (await app().request('/api/instagram/conversations/9001?lineAccountId=a1&instagramId=20')).json() as {
     data: { messages: Array<{ content: string; direction: string }> } }).data.messages.map(({ content, direction }) => [direction, content]);
@@ -636,5 +639,12 @@ describe('Instagramのアプリから返した返信を読み込む', () => {
     await openInbox();
     expect(await detail()).toEqual([['incoming', '在庫はありますか'], ['outgoing', '添付ファイル（Instagramで確認）']]);
     expect(outbound()).toBe(1);
+  });
+
+  it('90日で消した返信は、会話を読み直しても戻さない', async () => {
+    await seedConnection(); stub(metaConversations);
+    vi.setSystemTime(new Date('2027-03-20T03:00:00.000Z'));
+    await openInbox();
+    expect(outbound()).toBe(0);
   });
 });

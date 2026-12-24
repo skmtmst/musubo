@@ -8,9 +8,13 @@ afterEach(() => cleanup())
 
 const image = (n: number): PostRowImage => ({ id: `m-${n}`, filename: `photo-${n}.jpg`, url: `https://example.test/${n}.jpg` })
 
+function Row(props: React.ComponentProps<typeof PostImageRow>) {
+  const [selected, setSelected] = React.useState<string | null>(null)
+  return <PostImageRow {...props} selected={selected} onSelect={(index) => { setSelected(props.images[index].id); props.onSelect(index) }} />
+}
 function open(images: PostRowImage[], props: Partial<React.ComponentProps<typeof PostImageRow>> = {}) {
   const handlers = { onAddFile: vi.fn(), onMediaPick: vi.fn(), onSelect: vi.fn(), onRemove: vi.fn(), onReorder: vi.fn() }
-  render(<PostImageRow images={images} instagram busy={false} {...handlers} {...props} />)
+  render(<Row images={images} instagram busy={false} selected={null} {...handlers} {...props} />)
   return handlers
 }
 const tiles = () => within(screen.getByRole('list', { name: '投稿の画像' })).getAllByRole('button').filter((node) => node.hasAttribute('data-media-pick-tile'))

@@ -36,7 +36,8 @@ const fixture = vi.hoisted(() => ({
   mediaDetail: vi.fn(),
 }))
 const autoCrop = vi.hoisted(() => vi.fn())
-vi.mock('./post-image-auto-crop', () => ({ autoCropForInstagram: autoCrop }))
+const ratioOf = vi.hoisted(() => vi.fn())
+vi.mock('./post-image-auto-crop', () => ({ autoCropForInstagram: autoCrop, imageRatioOf: ratioOf }))
 
 vi.mock('@/lib/restaurant-google-api', () => ({
   restaurantGoogleApi: {
@@ -454,6 +455,95 @@ describe('投稿の複数枚（2枚目からは Instagram にだけ出す）', (
     fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
     await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
     expect((sentPayload().instagram.extraMedia as { mediaId: string; originalMediaId: string }[]).slice(0, 4)).toEqual([...extraMedia, { mediaId: 'up-2', originalMediaId: 'up-1' }, { mediaId: 'up-4', originalMediaId: 'up-3' }])
+  })
+
+  /* 端末から選ぶ・切り取る・登録するまでを通す道具。画像の書き出しだけを見本にする。 */
+  const setupUpload = () => {
+    let seq = 0
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn(), fillRect: vi.fn() } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['x'], { type: 'image/jpeg' })))
+    fixture.mediaReadContent.mockResolvedValue(new Blob(['image'], { type: 'image/jpeg' }))
+    fixture.mediaPrepare.mockImplementation(async () => ({ success: true, data: { sessions: [{ id: `up-${++seq}` }] } }))
+    fixture.mediaComplete.mockImplementation(async (id: string) => ({ success: true, data: { mediaId: id } }))
+    fixture.mediaDetail.mockImplementation(async (id: string) => ({ success: true, data: { item: { id, url: `https://example.test/${id}` } } }))
+    return { validate: () => '', extractMetadata: async () => ({}), put: async () => 'etag' }
+  }
+  const decideCrop = async (name: string | RegExp) => {
+    const dialog = await screen.findByRole('dialog', { name })
+    const image = dialog.querySelector('[data-crop-canvas] img') as HTMLImageElement
+    Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 1600 })
+    Object.defineProperty(image, 'naturalHeight', { configurable: true, value: 1200 })
+    fireEvent.load(image)
+    fireEvent.click(within(dialog).getByRole('button', { name: /^(この画像で決める|次へ（Instagram の画像）)$/ }))
+  }
+
+  it('新しい画像は Google 用（1 / 2）→ Instagram 用（2 / 2）と続けて決め、元の画像は1回だけ登録する', async () => {
+    fixture.igConnection.mockReturnValue(connection('connected'))
+    fixture.createPost.mockResolvedValue({ post: draft({}) })
+    render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} mediaUpload={setupUpload() as never} />)
+    await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(['x'], '料理.jpg', { type: 'image/jpeg' })] } })
+    expect(await screen.findByText('Google に出す画像（1 / 2）')).toBeTruthy()
+    await decideCrop('Google に出す画像')
+    expect(await screen.findByText('Instagram に出す画像（2 / 2）')).toBeTruthy()
+    await decideCrop('Instagram に出す画像')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(fixture.mediaPrepare).toHaveBeenCalledTimes(3)
+  })
+
+  it('Instagram を後からはいにすると、Instagram 用の切り取りが開く', async () => {
+    fixture.igConnection.mockReturnValue(connection('connected'))
+    render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} mediaUpload={setupUpload() as never} />)
+    const toggle = await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
+    fireEvent.click(toggle)
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(['x'], '料理.jpg', { type: 'image/jpeg' })] } })
+    await decideCrop('Google に出す画像')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('switch', { name: 'Instagram にも投稿する' }))
+    expect(await screen.findByRole('dialog', { name: 'Instagram に出す画像' })).toBeTruthy()
+  })
+
+  it('選んだ画像と「見え方」は同じ物を指す。外したら1枚目に戻り、調整もその画像に効く', async () => {
+    setupUpload()
+    const row = await openDraft()
+    const shown = () => within(screen.getByRole('region', { name: '投稿の見え方' }))
+    fireEvent.click(row.getByRole('button', { name: '2枚目（Instagram）を選ぶ' }))
+    expect(shown().getByAltText('Instagram に出る画像（2枚目）').getAttribute('src')).toBe('https://example.test/media/media-2')
+    fireEvent.click(screen.getByRole('button', { name: '2枚目を外す' }))
+    expect(shown().getByAltText('Instagram に出る画像（1枚目）')).toBeTruthy()
+    fireEvent.click(row.getByRole('button', { name: '2枚目（Instagram）を選ぶ' }))
+    fireEvent.click(shown().getByRole('button', { name: 'Instagram の画像を調整する' }))
+    await waitFor(() => expect(fixture.mediaReadContent).toHaveBeenLastCalledWith('media-3-original', 'acc-1'))
+  })
+
+  it('Instagram の1枚目の形を変えたら、2枚目からも元の画像から同じ形に作り直す', async () => {
+    autoCrop.mockReset().mockImplementation(async (file: File) => file)
+    ratioOf.mockResolvedValue(1)
+    const upload = setupUpload()
+    fixture.igConnection.mockReturnValue(connection('connected'))
+    fixture.post.mockResolvedValue({ post: draft({}), store: { id: 'store', name: '然カフェ 本店' }, writeEnabled: true, canPublish: true })
+    render(<PostEditor accountId="acc-1" kind="standard" postId="p-1" go={go} mediaUpload={upload as never} />)
+    await screen.findByText('3 / 10枚')
+    const first = document.querySelector('img[aria-hidden="true"]') as HTMLImageElement
+    Object.defineProperty(first, 'naturalWidth', { configurable: true, value: 1080 })
+    Object.defineProperty(first, 'naturalHeight', { configurable: true, value: 1350 })
+    fireEvent.load(first)
+    fireEvent.click(within(screen.getByRole('group', { name: '見え方の投稿先' })).getByRole('button', { name: 'Instagram' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Instagram の画像を調整する' }))
+    await decideCrop('Instagram に出す画像')
+    await waitFor(() => expect(autoCrop).toHaveBeenCalledTimes(2))
+    expect(autoCrop.mock.calls.map(([, , ratio]) => ratio)).toEqual([1, 1])
+    expect(fixture.mediaReadContent.mock.calls.slice(-2).map(([id]) => id)).toEqual(['media-2', 'media-3-original'])
+  })
+
+  it('Google 用が横長4:3でない画像は、先に調整するよう知らせる', async () => {
+    await openDraft()
+    const image = screen.getByAltText('Google に出る画像') as HTMLImageElement
+    Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 1000 })
+    Object.defineProperty(image, 'naturalHeight', { configurable: true, value: 1000 })
+    fireEvent.load(image)
+    expect(screen.getByText(/横長4:3ではない画像です/)).toBeTruthy()
   })
 
   it('Instagram にも投稿しないときは、1枚目だけを出す（足す入口は出さない）', async () => {

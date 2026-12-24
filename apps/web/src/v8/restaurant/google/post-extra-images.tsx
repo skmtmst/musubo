@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import Button from '@/components/shared/button'
 import MediaPickTile, { MediaAddTile } from '@/components/shared/media-pick-tile'
 import ReorderHandle, { useReorder } from '@/components/shared/reorder-handle'
@@ -20,7 +19,7 @@ export const POST_IMAGE_MAX = 10
  * Instagram にも投稿するときだけ、＋で足せて、つまみで並べ替えられる。
  * 端末の画像を選ぶ窓は画像の欄が持ち、ここからは開くだけ。
  */
-export function PostImageRow({ images, instagram, adding, busy, lockedReason, onAddFile, onMediaPick, onSelect, onRemove, onReorder }: {
+export function PostImageRow({ images, instagram, adding, busy, lockedReason, onAddFile, onMediaPick, selected: selectedId, onSelect, onRemove, onReorder }: {
   images: PostRowImage[]
   /** Instagram にも投稿する。オフのときは1枚だけ（足す・並べ替えは出さない）。 */
   instagram: boolean
@@ -30,13 +29,14 @@ export function PostImageRow({ images, instagram, adding, busy, lockedReason, on
   lockedReason?: string
   onAddFile: () => void
   onMediaPick: () => void
+  /** 選んでいる画像の番号（無ければ1枚目）。「見え方」と同じ物を指すよう、親が持つ。 */
+  selected: string | null
   /** 選んだ画像に「見え方」を合わせる。 */
   onSelect: (index: number) => void
   onRemove: (index: number) => void
   onReorder: (ids: string[]) => void
 }) {
-  const [picked, setPicked] = useState<string | null>(null)
-  const selected = images.find((image) => image.id === picked) ?? images[0]
+  const selected = images.find((image) => image.id === selectedId) ?? images[0]
   const selectedIndex = images.indexOf(selected)
   const canReorder = instagram && images.length > 1
   const reorder = useReorder({ items: images, idOf: (image) => image.id, disabledReason: !canReorder ? '並べ替える画像がありません' : busy ? '処理が終わるまでお待ちください' : lockedReason ?? null, onReorder: ({ ids }) => onReorder(ids) })
@@ -50,7 +50,7 @@ export function PostImageRow({ images, instagram, adding, busy, lockedReason, on
         return <li key={image.id} className={styles.postImageRowItem} {...reorder.rowProps(image.id)}>
           <MediaPickTile size="thumb" src={image.url} note={target(index)} badge={index + 1} pressed={image.id === selected.id}
             aria-label={`${label(index)}（${target(index)}）を選ぶ`} title={image.filename ?? undefined}
-            onClick={() => { setPicked(image.id); onSelect(index) }} disabled={busy} {...reorder.handleProps(image.id)} />
+            onClick={() => onSelect(index)} disabled={busy} {...reorder.handleProps(image.id)} />
         </li>
       })}
       {instagram && !full ? <li className={styles.postImageRowItem}>

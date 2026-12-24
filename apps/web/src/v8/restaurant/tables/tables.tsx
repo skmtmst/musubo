@@ -1,4 +1,5 @@
 'use client'
+import { compareInstant } from '@/lib/instant-order'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { DetailPreview } from '@/components/shared/detail-content'
 import { Tabs } from '@/components/shared/tabs'
@@ -129,7 +130,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
   const openStop = (table: RestaurantTable) => {
     if (!selectedAccountId || !store || !snapshotCurrentRef.current || !canEditRef.current || renderedScope !== scope.current) return
     const ticket = {}, asOf = new Date().toISOString()
-    const reservations = data.reservations.filter(item => seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(table.id) && !['cancelled', 'no_show', 'completed', 'visited', 'seated'].includes(item.status) && !item.departed_at && new Date(item.ends_at).getTime() > Date.parse(asOf)).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    const reservations = data.reservations.filter(item => seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(table.id) && !['cancelled', 'no_show', 'completed', 'visited', 'seated'].includes(item.status) && !item.departed_at && new Date(item.ends_at).getTime() > Date.parse(asOf)).sort((a, b) => compareInstant(a.starts_at, b.starts_at))
     stopTicket.current = ticket
     setStopScope({ scope: renderedScope, ticket, table, reservations, asOf })
     setStopError(''); setStopStale(false); stopProgressRef.current = false; setStopProgress(''); setMoveMode('move'); setStopId(table.id)
