@@ -83,7 +83,9 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
         </Button>
       )}
     >
-      {`${label}へ${words.sent}。${label}の画面でも、${words.asking}確かめてください。${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`}
+      {/* 狭い幅でもサービス名の途中で折れないよう、文ごとに行を分ける。 */}
+      <span className={styles.checkSentence}>{`${label}へ${words.sent}。${label}の画面でも、${words.asking}確かめてください。`}</span>
+      <span className={styles.checkSentence}>{`${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`}</span>
     </Notice>
   )
 }
