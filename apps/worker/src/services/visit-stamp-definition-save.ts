@@ -3,6 +3,35 @@ import type {VisitStampCardInput,VisitStampCard,VisitStampSettings} from '@line-
 import {StampError,stampId,validateStampSettings,storedStampExpiry} from './visit-stamp-rules.js';
 import {stampCard,readStampCard,latestStampCard,stampSeriesId,stampProgramCards,type CardRow} from './visit-stamp-definition-read.js';
 
+/** 次のカードをたどる数の上限。これを超える鎖は、循環と同じく保存しない。 */
+export const STAMP_CHAIN_LIMIT=50;
+/**
+ * 次のカードの鎖の確かめ（SQL の式）。start から今の版の「次のカード」をたどり、forbidden（系列の根）に戻る・上限を超えるなら真。
+ * 保存の前の読み取り（文を出すため）と、batch の先頭の文の条件（検査の後に別のカードが変わった時に何も書かないため）の両方で、この1つを使う。
+ * bind は start・テナント2つ・forbidden の数だけ。
+ */
+export function stampChainCycleSql(tenantId:string,start:string,forbidden:string[]):{sql:string;binds:unknown[]} {
+ return {sql:`EXISTS(WITH RECURSIVE chain(id,depth) AS (SELECT ?,1 UNION ALL
+  SELECT json_extract(c.settings_json,'$.nextCardId'),chain.depth+1 FROM chain
+  JOIN visit_stamp_cards o ON o.id=chain.id AND o.tenant_id=?
+  JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=COALESCE(o.series_id,o.id) AND c.is_current=1 AND c.tenant_id=o.tenant_id
+  WHERE json_extract(c.settings_json,'$.completion')='next_card' AND chain.depth<${STAMP_CHAIN_LIMIT})
+  SELECT 1 FROM chain LEFT JOIN visit_stamp_cards f ON f.id=chain.id AND f.tenant_id=?
+  WHERE COALESCE(f.series_id,f.id,chain.id) IN (${forbidden.map(()=>'?').join(',')}) OR chain.depth>=${STAMP_CHAIN_LIMIT})`,
+  binds:[start,tenantId,tenantId,...forbidden]};
+}
+/** 保存の前の読み取り。鎖が循環する（上限を超える）なら断る。 */
+async function checkStampChain(db:D1Database,tenantId:string,start:string,forbidden:string[]):Promise<void> {
+ const cycle=stampChainCycleSql(tenantId,start,forbidden);
+ const row=await db.prepare(`SELECT ${cycle.sql} AS bad`).bind(...cycle.binds).first<{bad:number}>();
+ if(row?.bad)throw new StampError('次のカードが循環しています');
+}
+/** batch の先頭の文に足す条件（鎖が循環しない時だけ書く）。次のカードを指さない時は条件なし。 */
+function chainGuard(tenantId:string,settings:VisitStampSettings,forbidden:string[]):{sql:string;binds:unknown[]} {
+ if(settings.completion!=='next_card'||!settings.nextCardId)return {sql:'',binds:[]};
+ const cycle=stampChainCycleSql(tenantId,settings.nextCardId,forbidden);return {sql:` AND NOT ${cycle.sql}`,binds:cycle.binds};
+}
+
 /** 残高の決まりのカードの入力（名前・有効・版・店・設定）と、店が同じテナントで使えるか。 */
 async function checkLegacyCardInput(db:D1Database,tenantId:string,input:VisitStampCardInput):Promise<void> {
   if(!input||typeof input.name!=='string'||!input.name.trim()||input.name.length>100||typeof input.active!=='boolean'||!Number.isSafeInteger(input.expectedVersion)
@@ -17,19 +46,17 @@ async function checkLegacyNextCard(db:D1Database,tenantId:string,cardId:string,i
   if (next.id === cardId || also.includes(next.id) || !next.active) throw new StampError('次のカードには別の有効なカードを選んでください');
   const allowed = (await readStampCard(db, next)).accountIds;
   if (input.accountIds.some(a => !allowed.includes(a))) throw new StampError('次のカードは同じ店舗で使えるカードを選んでください', 400, ["accountIds"]);
-  const seen=new Set([cardId,...also]);let cursor:CardRow|undefined=next;
-  while(cursor){if(seen.has(cursor.id))throw new StampError('次のカードが循環しています');seen.add(cursor.id);
-    const s=JSON.parse(cursor.settings_json) as VisitStampSettings;cursor=s.completion==='next_card'&&s.nextCardId?await stampCard(db,s.nextCardId,tenantId):undefined;}
+  await checkStampChain(db,tenantId,next.id,[cardId,...also]);
 }
 
 export async function saveLegacyStampCard(db:D1Database,tenantId:string,input:VisitStampCardInput,id?:string,newId?:string):Promise<VisitStampCard> {
   await checkLegacyCardInput(db,tenantId,input);
   const cardId=id?stampId(id):newId??crypto.randomUUID();if(id)await stampCard(db,id,tenantId);else if(input.expectedVersion!==0)throw new StampError('新しいカードの版は0です', 400, ["expectedVersion"]);
   await checkLegacyNextCard(db,tenantId,cardId,input);
-  const token=crypto.randomUUID();
+  const token=crypto.randomUUID(),chain=chainGuard(tenantId,input.settings,[cardId]);
   const statements=[db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token) SELECT ?,?,?,?,?,? WHERE ?=0
-    ON CONFLICT(id) DO UPDATE SET name=excluded.name,settings_json=excluded.settings_json,active=excluded.active,write_token=excluded.write_token,version=version+1,updated_at=datetime('now') WHERE tenant_id=? AND version=?`)
-    .bind(cardId,tenantId,input.name.trim(),JSON.stringify(input.settings),input.active?1:0,token,id?0:input.expectedVersion,tenantId,input.expectedVersion)];
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,settings_json=excluded.settings_json,active=excluded.active,write_token=excluded.write_token,version=version+1,updated_at=datetime('now') WHERE tenant_id=? AND version=?${chain.sql}`)
+    .bind(cardId,tenantId,input.name.trim(),JSON.stringify(input.settings),input.active?1:0,token,id?0:input.expectedVersion,tenantId,input.expectedVersion,...chain.binds)];
   // 更新の勝者だけが許可店を書き換える。UPDATEの版条件と同じトランザクション。
   statements.push(db.prepare('DELETE FROM visit_stamp_card_accounts WHERE card_id=? AND changes()=1').bind(cardId));
   for(const a of input.accountIds)statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_card_accounts(card_id,line_account_id)
@@ -60,8 +87,7 @@ export async function saveStampCard(db:D1Database,tenantId:string,input:VisitSta
   const next=await latestStampCard(db,settings.nextCardId!,tenantId);settings.nextCardId=stampSeriesId(next);
   if(stampSeriesId(next)===series||!next.active)throw new StampError('別の有効な次のカードを選んでください');
   const allowed=(await readStampCard(db,next)).accountIds;if(input.accountIds.some(a=>!allowed.includes(a)))throw new StampError('次のカードは同じ店舗で使えるカードを選んでください');
-  const seen=new Set([series]);let cursor:CardRow|undefined=next;
-  while(cursor){const root=stampSeriesId(cursor);if(seen.has(root))throw new StampError('次のカードが循環しています');seen.add(root);const s=JSON.parse(cursor.settings_json) as VisitStampSettings;cursor=s.completion==='next_card'&&s.nextCardId?await latestStampCard(db,s.nextCardId,tenantId):undefined;}
+  await checkStampChain(db,tenantId,settings.nextCardId!,[series]);
   const other=await db.prepare(`SELECT id FROM visit_stamp_cards WHERE tenant_id=? AND is_current=1
     AND json_extract(settings_json,'$.completion')='next_card' AND json_extract(settings_json,'$.nextCardId')=?
     AND COALESCE(series_id,id)<>? LIMIT 1`).bind(tenantId,settings.nextCardId,series).first();
@@ -70,10 +96,12 @@ export async function saveStampCard(db:D1Database,tenantId:string,input:VisitSta
  if(old?.reward_rule==='balance'&&await db.prepare(`SELECT 1 FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id JOIN line_accounts a ON a.id=f.line_account_id
  WHERE w.card_id=? AND a.tenant_id=? AND f.user_id IS NOT NULL GROUP BY f.user_id HAVING COUNT(*)>1 LIMIT 1`).bind(old.id,old.tenant_id).first())throw new StampError('同じお客さまに別々の発行済みカードがあります。管理者が確認してください',409);
  const statements:D1PreparedStatement[]=[];
- if(old)statements.push(db.prepare('UPDATE visit_stamp_cards SET is_current=0,write_token=? WHERE id=? AND is_current=1 AND version=?').bind(token,old.id,old.version));
+ // 先頭の文に鎖の条件を入れる（検査の後に別のカードが変わって循環になるなら、何も書かずに 409）。
+ const chain=chainGuard(tenantId,settings,[series]);
+ if(old)statements.push(db.prepare(`UPDATE visit_stamp_cards SET is_current=0,write_token=? WHERE id=? AND is_current=1 AND version=?${chain.sql}`).bind(token,old.id,old.version,...chain.binds));
  statements.push(db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token,version,reward_rule,series_id,is_current)
- SELECT ?,?,?,?,?,?,?,'milestone',?,1 WHERE ? IS NULL OR EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?)`)
- .bind(definition,tenantId,input.name.trim(),JSON.stringify(settings),input.active?1:0,token,(old?.version??0)+1,old?series:null,old?.id??null,old?.id??null,token));
+ SELECT ?,?,?,?,?,?,?,'milestone',?,1 WHERE (? IS NULL OR EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?))${old?'':chain.sql}`)
+ .bind(definition,tenantId,input.name.trim(),JSON.stringify(settings),input.active?1:0,token,(old?.version??0)+1,old?series:null,old?.id??null,old?.id??null,token,...(old?[]:chain.binds)));
  statements.push(db.prepare(`INSERT INTO visit_stamp_card_accounts(card_id,line_account_id)
  SELECT ?,value FROM json_each(?) WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?)`).bind(definition,JSON.stringify(input.accountIds),definition,token));
  if(old?.reward_rule==='balance'){
@@ -90,15 +118,25 @@ export async function saveStampCard(db:D1Database,tenantId:string,input:VisitSta
  return readStampCard(db,await stampCard(db,definition,tenantId));
 }
 
-/** 送信の鍵の形。UUID だけを受け付ける。 */
-export function stampRequestKey(value:unknown):string|undefined {
- if(value===undefined||value===null)return undefined;
+/** 送信の鍵。項目が無い（前の版の画面）時だけ鍵なし。有れば UUID だけを受け付ける（null も 400）。 */
+export function stampRequestKey(body:Record<string,unknown>):string|undefined {
+ if(!Object.hasOwn(body,'requestId'))return undefined;
+ const value=body.requestId;
  if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))throw new StampError('送信の鍵を確認してください',400,['requestId']);
  return value.toLowerCase();
 }
 const STAMP_CHANGED_ELSEWHERE='ほかで変わりました。画面を読み直してください';
 const stable=(value:unknown):string=>Array.isArray(value)?`[${value.map(stable).join(',')}]`
  :value&&typeof value==='object'?`{${Object.keys(value).filter(k=>(value as Record<string,unknown>)[k]!==undefined).sort().map(k=>`${JSON.stringify(k)}:${stable((value as Record<string,unknown>)[k])}`).join(',')}}`:JSON.stringify(value);
+
+/** 保存した内容（名前・有効・店・決まり・設定）と送った入力が同じか。比べられない形なら違うとする。ignoreNext は次のカードの id を比べない。 */
+function sameStampCardInput(row:CardRow,card:VisitStampCard,input:VisitStampCardInput|undefined,ignoreNext:boolean):boolean {
+ if(!input||typeof input!=='object'||!Array.isArray(input.accountIds))return false;
+ let stored:unknown;try{stored=JSON.parse(row.settings_json);}catch{return false;}
+ const settingsOf=(x:unknown)=>ignoreNext&&x&&typeof x==='object'?{...x,nextCardId:undefined}:x;
+ return row.reward_rule===(input.rewardRule??'balance')&&card.name===input.name?.trim()&&card.active===input.active
+  &&stable([...card.accountIds].sort())===stable([...input.accountIds].sort())&&stable(settingsOf(stored))===stable(settingsOf(input.settings));
+}
 
 /**
  * 同じ鍵（id）のカードが既にある時の扱い。無ければ null。
@@ -113,9 +151,14 @@ export async function findCreatedStampCard(db:D1Database,tenantId:string,key:str
  const latest=await latestStampCard(db,key,tenantId),card=await readStampCard(db,latest);
  const wanted=Array.isArray(input?.accountIds)?input.accountIds:[];
  if(!card.accountIds.some(a=>visibleIds.includes(a)&&wanted.includes(a)))throw hidden();
- // 次の種類と一緒に作った時は、次のカードの id をサーバーが決めるので比べない。
- const settingsOf=(x:unknown)=>(input as {next?:unknown}).next!==undefined&&x&&typeof x==='object'?{...x,nextCardId:undefined}:x;
- const sameInput=card.name===input.name?.trim()&&card.active===input.active&&stable([...card.accountIds].sort())===stable([...wanted].sort())&&stable(settingsOf(JSON.parse(latest.settings_json)))===stable(settingsOf(input.settings));
+ // 次の種類と一緒に作った時は、次のカードの id をサーバーが決めるので元カードでは比べず、次のカードそのものを同じ関数で比べる。
+ const next=(input as {next?:unknown}).next as VisitStampCardInput|undefined;
+ let sameInput=sameStampCardInput(latest,card,input,next!==undefined);
+ if(sameInput&&next!==undefined){
+  const nextId=(JSON.parse(latest.settings_json) as VisitStampSettings).nextCardId;
+  const nextRow=typeof nextId==='string'?await latestStampCard(db,nextId,tenantId).catch(()=>null):null;
+  sameInput=!!nextRow&&sameStampCardInput(nextRow,await readStampCard(db,nextRow),next,false);
+ }
  return {card,sameInput};
 }
 
@@ -139,14 +182,15 @@ export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,pa
  if(old?.reward_rule==='milestone')throw new StampError('画面を読み直してから保存してください',409);
  const parentId=old?old.id:(parent as {newId:string}).newId;
  await checkLegacyNextCard(db,tenantId,nextId,nextInput,[parentId]);
- const token=crypto.randomUUID();
+ // 元カード→次の種類→（次の種類の次のカード）… が元カードへ戻らないことも、先頭の文の条件に入れる。
+ const token=crypto.randomUUID(),chain=chainGuard(tenantId,nextInput.settings,[parentId]);
  const marked='EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?)';
  const statements=[
   old?db.prepare(`UPDATE visit_stamp_cards SET name=?,settings_json=?,active=?,write_token=?,version=version+1,updated_at=datetime('now')
-   WHERE id=? AND tenant_id=? AND version=? AND reward_rule='balance' AND is_current=1`)
-   .bind(parentInput.name.trim(),JSON.stringify(parentSettings),parentInput.active?1:0,token,old.id,tenantId,parentInput.expectedVersion)
-   :db.prepare('INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token) VALUES(?,?,?,?,?,?)')
-   .bind(parentId,tenantId,parentInput.name.trim(),JSON.stringify(parentSettings),parentInput.active?1:0,token),
+   WHERE id=? AND tenant_id=? AND version=? AND reward_rule='balance' AND is_current=1${chain.sql}`)
+   .bind(parentInput.name.trim(),JSON.stringify(parentSettings),parentInput.active?1:0,token,old.id,tenantId,parentInput.expectedVersion,...chain.binds)
+   :db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token) SELECT ?,?,?,?,?,? WHERE 1${chain.sql}`)
+   .bind(parentId,tenantId,parentInput.name.trim(),JSON.stringify(parentSettings),parentInput.active?1:0,token,...chain.binds),
   db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token) SELECT ?,?,?,?,1,? WHERE ${marked}`)
    .bind(nextId,tenantId,nextInput.name.trim(),JSON.stringify(nextInput.settings),token,parentId,token),
   db.prepare(`INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) SELECT ?,value FROM json_each(?) WHERE ${marked}`)

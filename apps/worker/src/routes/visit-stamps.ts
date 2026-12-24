@@ -62,7 +62,7 @@ visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJso
   await backgroundImage(c,input);
   if(!Array.isArray(input.accountIds))throw new StampError('押せる店舗を選んでください');for(const a of input.accountIds)await account(c,a);
   // 送信の鍵（画面が下書きを開いた時の UUID）。同じ鍵のカードが既にあれば作らず、今の内容と「すでに作られている」印を返す。
-  const db=dbFor(c.env),key=stampRequestKey((input as {requestId?:unknown}).requestId);
+  const db=dbFor(c.env),key=stampRequestKey(input as unknown as Record<string,unknown>);
   if(key){const found=await findCreatedStampCard(db,tenant(c),key,input,(await getVisibleLineAccountScope(db,c.get('staff'))).ids);
     if(found)return c.json({success:true,data:found.card,alreadyCreated:true,sameInput:found.sameInput});}
   // 新しいカードと、その次の種類のカードを一緒に作る（next がある時）。両方を1つの batch で書く。

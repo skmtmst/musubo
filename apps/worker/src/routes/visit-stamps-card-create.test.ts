@@ -1,7 +1,7 @@
 import {Hono} from 'hono';import {describe,it,expect,beforeEach,afterEach} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type {Env} from '../worker-env.js';
 import {saveStampCard} from '../services/visit-stamps.js';
-import {findCreatedStampCard} from '../services/visit-stamp-definition-save.js';
+import {findCreatedStampCard,saveStampCardWithNextTier,STAMP_CHAIN_LIMIT} from '../services/visit-stamp-definition-save.js';
 import type {VisitStampSettings} from '@line-crm/shared';
 
 /*
@@ -115,7 +115,7 @@ describe('新しいカードの送信の鍵',()=>{
   expect(await again.json()).toMatchObject({data:{id:KEY,name:'新しいカード'},alreadyCreated:true,sameInput:false});
   expect(count()).toBe(n);expect(row(KEY).name).toBe('新しいカード');
  });
- it('鍵が UUID の形でなければ 400 で作らない',async()=>{
+ it('鍵が UUID の形でなければ（null・空も）400 で作らない',async()=>{
   const n=count();for(const requestId of ['abc','5f2b8c1e3d4a4b6c9e8f0a1b2c3d4e5f',42]){
    expect((await call('/api/visit-stamps/cards','POST',createBody({requestId}))).status).toBe(400);}
   expect(count()).toBe(n);
@@ -152,5 +152,72 @@ describe('新しいカードの送信の鍵',()=>{
   const created=await first.json() as any;expect(created.data.id).toBe(KEY);expect(created.data.settings.nextCardId).toBe(created.nextCard.id);expect(count()).toBe(n+2);
   const again=await call('/api/visit-stamps/cards','POST',body);
   expect(await again.json()).toMatchObject({alreadyCreated:true,sameInput:true,data:{id:KEY}});expect(count()).toBe(n+2);
+ });
+});
+
+/** 検査の後・batch の前に、別のカードを書き換える（割り込み）。 */
+function interrupting(before:()=>Promise<unknown>):D1Database{
+ let done=false;
+ return new Proxy(f.db,{get(target,key){
+  if(key==='batch')return async(statements:D1PreparedStatement[])=>{if(!done){done=true;await before();}return target.batch(statements);};
+  const value=(target as unknown as Record<PropertyKey,unknown>)[key];return typeof value==='function'?(value as (...x:unknown[])=>unknown).bind(target):value;
+ }});
+}
+const linkTo=(next:string):VisitStampSettings=>({...base,completion:'next_card',nextCardId:next});
+
+describe('次のカードの鎖（検査の後に別のカードが変わっても循環させない）',()=>{
+ it('次の種類の口：検査の後に C を「次は A」に変えると、A→新しい B→C→A になるので何も書かずに 409',async()=>{
+  const a=await parentCard(['shop']);const c=await parentCard(['shop']);
+  const db=interrupting(()=>saveStampCard(f.db,tenant,{name:'C',accountIds:['shop'],active:true,expectedVersion:c.version,settings:linkTo(a.id)},c.id));
+  const before={n:count(),a:row(a.id)};
+  await expect(saveStampCardWithNextTier(db,tenant,{id:a.id},{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:parentSettings},
+   {name:'B',accountIds:['shop'],active:true,expectedVersion:0,settings:{...nextSettings,completion:'next_card',nextCardId:c.id}})).rejects.toMatchObject({status:409});
+  expect(count()).toBe(before.n);expect(row(a.id)).toEqual(before.a);
+ });
+ it('次の種類と一緒に作る新しいカード：鎖の先が割り込みで自分へ戻ることは無いので、作れる（条件が新しいカードを止めすぎない）',async()=>{
+  const c=await parentCard(['shop']);const n=count();
+  const saved=await saveStampCardWithNextTier(f.db,tenant,{newId:KEY},{name:'A',accountIds:['shop'],active:true,expectedVersion:0,settings:parentSettings},
+   {name:'B',accountIds:['shop'],active:true,expectedVersion:0,settings:{...nextSettings,completion:'next_card',nextCardId:c.id}});
+  expect(saved.card.id).toBe(KEY);expect(count()).toBe(n+2);
+ });
+ it('ふだんの保存（PUT）：A を「次は C」にする検査の後に C を「次は A」に変えると、何も書かずに 409',async()=>{
+  const a=await parentCard(['shop']);const c=await parentCard(['shop']);
+  const db=interrupting(()=>saveStampCard(f.db,tenant,{name:'C',accountIds:['shop'],active:true,expectedVersion:c.version,settings:linkTo(a.id)},c.id));
+  const before=row(a.id);
+  await expect(saveStampCard(db,tenant,{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:linkTo(c.id)},a.id)).rejects.toMatchObject({status:409});
+  expect(row(a.id)).toEqual(before);
+ });
+ it('割り込みが無ければ、同じ保存は通る（対照）',async()=>{
+  const a=await parentCard(['shop']);const c=await parentCard(['shop']);
+  await expect(saveStampCard(f.db,tenant,{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:linkTo(c.id)},a.id)).resolves.toMatchObject({id:a.id});
+ });
+ it(`鎖は ${STAMP_CHAIN_LIMIT} 枚までたどる。それより長い鎖の先は保存しない`,async()=>{
+  const ids:string[]=[];for(let i=0;i<STAMP_CHAIN_LIMIT+1;i++)ids.push((await parentCard(['shop'])).id);
+  for(let i=ids.length-2;i>=1;i--){const card=row(ids[i]);await saveStampCard(f.db,tenant,{name:card.name,accountIds:['shop'],active:true,expectedVersion:card.version,settings:linkTo(ids[i+1])},ids[i]);}
+  const head=row(ids[0]);
+  await expect(saveStampCard(f.db,tenant,{name:'先頭',accountIds:['shop'],active:true,expectedVersion:head.version,settings:linkTo(ids[1])},ids[0])).rejects.toMatchObject({message:'次のカードが循環しています'});
+  // 上限より短い鎖（途中から先）は通る（対照）。
+  const short=row(ids[STAMP_CHAIN_LIMIT-3]);
+  await expect(saveStampCard(f.db,tenant,{name:'短い鎖',accountIds:['shop'],active:true,expectedVersion:short.version,settings:linkTo(ids[STAMP_CHAIN_LIMIT-2])},ids[STAMP_CHAIN_LIMIT-3])).resolves.toMatchObject({id:ids[STAMP_CHAIN_LIMIT-3]});
+ });
+});
+
+describe('同じ鍵の中身の比較（元カードと次のカードを同じ関数で）',()=>{
+ const withNext=(over:Record<string,unknown>={},next:Record<string,unknown>={})=>createBody({settings:parentSettings,next:{name:'新しいカード（シルバー）',accountIds:['shop'],active:true,expectedVersion:0,settings:nextSettings,...next},...over});
+ it('次のカードの名前だけ違う再送は sameInput:false',async()=>{
+  expect((await call('/api/visit-stamps/cards','POST',withNext())).status).toBe(201);
+  expect(await (await call('/api/visit-stamps/cards','POST',withNext({},{name:'変えた次のカード'}))).json()).toMatchObject({alreadyCreated:true,sameInput:false});
+ });
+ it('作った後に次のカードが変わってから元の組を再送しても sameInput:false',async()=>{
+  const created=await (await call('/api/visit-stamps/cards','POST',withNext())).json() as any;
+  const next=row(created.nextCard.id);
+  await saveStampCard(f.db,tenant,{name:'ほかで変えた次のカード',accountIds:['shop'],active:true,expectedVersion:next.version,settings:nextSettings},created.nextCard.id);
+  expect(await (await call('/api/visit-stamps/cards','POST',withNext())).json()).toMatchObject({alreadyCreated:true,sameInput:false});
+ });
+ it('決まり（rewardRule）が違う再送は sameInput:false',async()=>{
+  expect((await call('/api/visit-stamps/cards','POST',createBody())).status).toBe(201);
+  const {requestId:_key,...input}=createBody();
+  await expect(findCreatedStampCard(f.db,tenant,KEY,{...input,rewardRule:'milestone'},['shop'])).resolves.toMatchObject({sameInput:false});
+  await expect(findCreatedStampCard(f.db,tenant,KEY,input,['shop'])).resolves.toMatchObject({sameInput:true});
  });
 });
