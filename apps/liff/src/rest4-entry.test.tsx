@@ -13,7 +13,8 @@ const sdk = vi.hoisted(() => ({
 vi.mock('@line/liff', () => ({ default: sdk }));
 const writes: Array<{ path: string; body: Record<string, unknown>; headers: Headers }> = [];
 let workerSdk: typeof sdk;
-let formBookingFailure: (() => Response) | null = null;
+let formBookingFailure: ((body: Record<string, unknown>) => Response) | null = null;
+let secondSeat: null | { storeId: string; first: boolean } = null;
 let failHold = true, failConfirm = true, failFormBooking = true, peopleForm = false, dynamicCourse = false, failCourseSubmit = false, courseGone = false, allergyForm = false, thanksUrl = false;
 let mineRows: (submitted: Record<string, unknown> | undefined) => unknown[] = () => [];
 const startsAt = '2026-10-12T09:00:00.000Z';
@@ -23,7 +24,7 @@ const layout = { version: 2, header: [], sections: [{ id: 's', name: '来店', b
 
 beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
-  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = allergyForm = thanksUrl = false; mineRows = () => [];
+  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = allergyForm = thanksUrl = false; mineRows = () => []; secondSeat = null;
   sdk.closeWindow.mockClear();
   workerSdk = { ...sdk, getProfile: async () => ({ userId: 'fixture', displayName: 'Workerの本人' }), closeWindow: vi.fn() };
   document.body.innerHTML = '<div id="app"></div>'; vi.stubGlobal('liff', workerSdk);
@@ -48,12 +49,13 @@ beforeEach(() => {
       if (dynamicCourse) { delete (formLayout.sections[0].blocks[0].booking as {courseId?:string}).courseId; formLayout.sections[0].blocks.push({id:'name',kind:'input',type:'text',name:'お名前',label:'お名前',required:true} as never); }
       if (peopleForm) Object.assign(formLayout.sections[0].blocks[0].booking, { kind: 'people', menuId: 'm1', staffId: 's1' });
       if (thanksUrl) Object.assign(formLayout.options, { thanksUrl: 'https://example.com/thanks' });
+      if (secondSeat) { const seat2 = { id: 'b2', kind: 'input', type: 'booking', name: '予約2', label: '2軒目の予約', required: true, booking: { kind: 'seats', storeId: secondSeat.storeId, menuId: '', courseId: 'c90', daysAhead: 14 } }; if (secondSeat.first) formLayout.sections[0].blocks.unshift(seat2 as never); else formLayout.sections[0].blocks.push(seat2 as never); }
       if (allergyForm) formLayout.sections[0].blocks.push({ id: 'al', kind: 'input', type: 'text', name: 'アレルギー', label: '食べ物のアレルギー', fixedField: 'allergy' } as never);
       return reply({ success: true, data: { id: 'f', name: '来店フォーム', fields: [], layout: formLayout, isActive: true } });
     }
     if (path === '/api/forms/f/opened') return reply({ success: true });
     if (path === '/api/forms/f/submit') { if (failCourseSubmit) { failCourseSubmit=false; courseGone=true; return reply({success:false,code:'restaurant_course_unavailable'},409); } return reply({ success: true, data: { complete: true } }); }
-    if (path === '/api/liff/restaurant/form-booking' && formBookingFailure) return formBookingFailure();
+    if (path === '/api/liff/restaurant/form-booking' && formBookingFailure) return formBookingFailure(JSON.parse(String(options.body ?? '{}')));
     if (path === '/api/liff/restaurant/reservations') return reply({ success: true, data: mineRows([...writes].reverse().find(w => w.path.endsWith('/submit'))?.body.data as Record<string, unknown> | undefined) });
     if (path === '/api/liff/restaurant/form-booking') return failFormBooking ? reply({ error: 'slot_conflict' }, 409) : reply({ success: true, data: booking('confirmed') });
     if (path === '/api/liff/booking/menus') return reply({ menus: [{ id: 'm1', name: '個別相談', duration_minutes: 90 }] });
@@ -518,3 +520,85 @@ it('取り直しで送った組（終わりの画面で選んだ品目）が断�
   const reserves = writes.filter(w => w.path.endsWith('/form-booking'));
   expect(reserves[2]!.body).toEqual(reserves[1]!.body);
 });
+
+// 予約の欄が2つある時：組・項目名・保存済みの案内は欄ごと。1つの答えを別の欄へ使い回さない。
+// 店ごとの模擬：未回答の印なら、聞く店は allergy_required（その店の項目名・候補）、聞かない店は受付済み。
+// 品目つきなら、drop の欄は1回目の応答を切る。saved の欄は保存済みと違うと 409（その欄の保存内容）。
+type SeatSim = { asks: boolean; label: string; options: string[]; pick?: string; drop?: boolean; saved?: string };
+const SEAT_SCENARIOS: Array<[string, { storeId: string; first: boolean }, Record<'b' | 'b2', SeatSim>]> = [
+  ['別の店で両方が聞く', { storeId: 'st2', first: false }, {
+    b: { asks: true, label: '食べられない物', options: ['卵', 'えび'], pick: '卵' },
+    b2: { asks: true, label: 'アレルギー（2軒目）', options: ['そば', '卵'], pick: '卵', drop: true, saved: 'そば' },
+  }],
+  ['別の店で両方が聞く（答える順を逆）', { storeId: 'st2', first: true }, {
+    b: { asks: true, label: '食べられない物', options: ['卵', 'えび'], pick: 'えび', drop: true, saved: '卵' },
+    b2: { asks: true, label: 'アレルギー（2軒目）', options: ['そば', '卵'], pick: 'そば' },
+  }],
+  ['同じ店で両方が聞く', { storeId: 'st', first: false }, {
+    b: { asks: true, label: '食べられない物', options: ['卵', 'えび'], pick: '卵', saved: 'えび' },
+    b2: { asks: true, label: '食べられない物', options: ['卵', 'えび'], pick: 'えび', drop: true },
+  }],
+  ['片方だけが聞く（2つ目）', { storeId: 'st2', first: false }, {
+    b: { asks: false, label: '', options: [] },
+    b2: { asks: true, label: 'アレルギー（2軒目）', options: ['そば', '卵'], pick: 'そば', drop: true, saved: '卵' },
+  }],
+  ['片方だけが聞く（1つ目・順を逆）', { storeId: 'st2', first: true }, {
+    b: { asks: true, label: '食べられない物', options: ['卵', 'えび'], pick: '卵', drop: true, saved: 'えび' },
+    b2: { asks: false, label: '', options: [] },
+  }],
+];
+for (const [label, seat2, sims] of SEAT_SCENARIOS) {
+  it(`予約の欄が2つ（${label}）：最初の送信・取り直し・変更が届いていない案内が欄ごと`, async () => {
+    secondSeat = seat2;
+    const dropped = new Set<string>();
+    formBookingFailure = (body) => {
+      const id = body.blockId as 'b' | 'b2'; const sim = sims[id];
+      if (body.allergyUnanswered === true) return sim.asks
+        ? reply({ success: false, code: 'allergy_required', message: `${sim.label}を選んでください`, allergyLabel: sim.label, allergyOptions: sim.options }, 400)
+        : reply({ success: true, data: { ...booking('confirmed'), id } });
+      if (sim.drop && !dropped.has(id)) { dropped.add(id); throw new TypeError('Failed to fetch'); }
+      if (sim.saved) return reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', savedAllergies: [{ kind: 'option', value: sim.saved }], savedAllergyNote: sim.saved, booking: { ...booking('confirmed'), id } }, 409);
+      return reply({ success: true, data: { ...booking('confirmed'), id } });
+    };
+    await open('apps', 'page=form&id=f');
+    await screen.findAllByRole('radio', { name: '18:00' });
+    for (const radio of screen.getAllByRole('radio', { name: '18:00' })) fireEvent.click(radio);
+    fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+    const order: Array<'b' | 'b2'> = seat2.first ? ['b2', 'b'] : ['b', 'b2'];
+    for (const id of order) {
+      const sim = sims[id];
+      if (!sim.asks) continue;
+      expect(await screen.findByText(`ご予約には${sim.label}の回答が必要です。選んでから予約してください。`)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(sim.label.replace(/[()（）]/g, '.')) }));
+      const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+      // この欄の店の候補が出て、前の欄で選んだ物は持ち込まない
+      for (const option of sim.options) expect((within(sheet).getByRole('checkbox', { name: option }) as HTMLInputElement).checked).toBe(false);
+      fireEvent.click(within(sheet).getByRole('checkbox', { name: sim.pick! }));
+      fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+      if (sim.drop) {
+        expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: '予約を取り直す' }));
+      }
+    }
+    await waitFor(() => expect(document.body.textContent?.match(/次回のご予約（[^）]+）が決まりました/g) ?? []).toHaveLength(2));
+    // 変更が届いていない案内は、保存済みと違った欄の分だけ、その欄の店の項目名と保存内容で
+    const expected = order.filter(id => sims[id].asks && sims[id].saved).map(id => `ご予約はすでに受け付けています。${sims[id].label}は前の内容（${sims[id].saved}）のままです。変えたい時はお店へご連絡ください。`);
+    const status = screen.queryByRole('status');
+    expect(status?.textContent ?? '').toBe(expected.join('\n'));
+    // 各欄に送った組：未回答の印 →（聞いた欄だけ）その欄で選んだ品目 →（切れた欄だけ）同じ組。受付済みになった欄は送り直さない。
+    const sent = writes.filter(w => w.path.endsWith('/form-booking')).map(w => w.body);
+    for (const id of ['b', 'b2'] as const) {
+      const sim = sims[id];
+      const mine = sent.filter(body => body.blockId === id);
+      expect(mine[0]).toMatchObject({ blockId: id, allergyUnanswered: true });
+      expect(mine[0]).not.toHaveProperty('allergies');
+      if (!sim.asks) { expect(mine).toHaveLength(1); continue; }
+      expect(mine[1]).toMatchObject({ blockId: id, allergies: [{ kind: 'option', value: sim.pick }] });
+      expect(mine[1]).not.toHaveProperty('allergyUnanswered');
+      expect(mine).toHaveLength(sim.drop ? 3 : 2);
+      if (sim.drop) expect(mine[2]).toEqual(mine[1]);
+    }
+  });
+}

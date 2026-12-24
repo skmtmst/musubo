@@ -111,6 +111,18 @@ async function post<T>(path: string, body: unknown, headers: Record<string, stri
   return readResponse<T>(res, path);
 }
 
+/** 成功の HTTP の状態も一緒に返す（席の予約のように、決めた状態の時だけ受付済みと見る口に使う）。 */
+async function postWithStatus<T>(path: string, body: unknown): Promise<{ httpStatus: number; body: T }> {
+  const url = new URL(`${BASE}${path}`, window.location.origin);
+  url.searchParams.set('liffId', getLiffId());
+  const res = await fetch(url.toString(), {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  return { httpStatus: res.status, body: await readResponse<T>(res, path) };
+}
+
 async function postBinary<T>(path: string, file: Blob): Promise<T> {
   const url = new URL(`${BASE}${path}`, window.location.origin);
   url.searchParams.set('liffId', getLiffId());
@@ -502,7 +514,7 @@ export const restaurantBookingApi = {
   courses: (storeId:string)=>get<{success:true;timezone?:string;data:import('@line-crm/shared').RestaurantCustomerCourse[]}>(`/api/liff/restaurant/courses?${new URLSearchParams({storeId})}`),
   referrals: (storeId:string,date:string,guestCount:number,startsAt?:string,courseId?:string|null)=>get<{success:true;data:import('@line-crm/shared').RestaurantReferralCandidate[]}>(`/api/liff/restaurant/referrals?${new URLSearchParams({storeId,date,guestCount:String(guestCount),...(startsAt ? {startsAt}: {}),...(courseId ? {courseId}: {})})}`),
   referral: (body:{storeId:string;targetStoreId:string;date:string;startsAt:string;guestCount:number;courseId?:string|null})=>post<{success:true;data:{bookingUrl:string}}>('/api/liff/restaurant/referrals',body),
-  formBooking: (body:import('./seat-form-booking-outcome.js').SeatFormBookingSend)=>post<{success:true;data:import('@line-crm/shared').RestaurantCustomerBooking}>('/api/liff/restaurant/form-booking',body),
+  formBooking: (body:import('./seat-form-booking-outcome.js').SeatFormBookingSend)=>postWithStatus<{success:true;data:import('@line-crm/shared').RestaurantCustomerBooking}>('/api/liff/restaurant/form-booking',body),
   link: (token: string, initial?: RestaurantInitialOptions) => get<RestaurantLinkResponse>(restaurantLinkPath(token, initial)),
   availability: (storeId:string,date:string,guestCount:number,courseId?:string|null)=>get<{success:true;data:import('@line-crm/shared').RestaurantCustomerAvailability}>(`/api/liff/restaurant/availability?${new URLSearchParams({storeId,date,guestCount:String(guestCount),...(courseId ? {courseId}: {})})}`),
   hold: (body:import('@line-crm/shared').RestaurantCustomerHoldInput)=>post<{success:true;data:import('@line-crm/shared').RestaurantCustomerBooking}>('/api/liff/restaurant/holds',body),

@@ -41,7 +41,11 @@ describe('フォームの席予約：HTTP の状態 × お店の返事 → 画�
     ['200・状態なし', { startsAt: picked }, stopped(T.unknown)],
     ['200・予約なし', null, stopped(T.unknown)],
   ] as const)('%s', (_label, row, expected) => {
-    expect(seatFormBookingSuccess(row, picked)).toEqual(expected);
+    expect(seatFormBookingSuccess(200, row, picked)).toEqual(expected);
+  });
+
+  it.each([201, 202, 204, 206])('200 以外の成功（%s）は、予約が受付済みでも確認できない', (status) => {
+    expect(seatFormBookingSuccess(status, confirmed, picked)).toEqual(stopped(T.unknown));
   });
 
   it.each([

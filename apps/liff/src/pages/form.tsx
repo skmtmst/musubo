@@ -113,6 +113,13 @@ function OtherTextInput({
   );
 }
 
+/** 終わりの画面のアレルギーの欄：どの予約の欄の店が聞いたか（blockId）と、その店の項目名・候補。 */
+type SeatAllergyNeed = FormBookingAllergyNeed & { blockId: string };
+/** 終わりの画面で、ある予約の欄について選んだ品目（その欄の組だけを作り直す）。 */
+type SeatAllergyAnswer = { blockId: string; allergies: RestaurantReservationAllergy[] };
+/** 席の予約の欄ごとの控え。 */
+type SeatBlockRecord = { send?: SeatFormBookingSend; need?: SeatAllergyNeed; booked?: { startsAt: string; notice: string | null } };
+
 /** 同じ鍵の同時送信で「処理中」と返った時、同じ組を送り直すまでの待ち。 */
 const SEAT_RECHECK_MS = 1000;
 
@@ -416,8 +423,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [bookingFixAnswers, setBookingFixAnswers] = useState(false);
   const [courseRefresh, setCourseRefresh] = useState(0);
   const [bookingRetrying, setBookingRetrying] = useState(false);
-  /** 店がアレルギーを必須にしていて、フォームに答えが無かった時に、終わりの画面で選ぶ欄。席は押さえたまま。 */
-  const [allergyNeed, setAllergyNeed] = useState<FormBookingAllergyNeed | null>(null);
+  /** 店がアレルギーを必須にしていて、フォームに答えが無かった時に、終わりの画面で選ぶ欄。席は押さえたまま。どの予約の欄の店が聞いたかを持つ。 */
+  const [allergyNeed, setAllergyNeed] = useState<SeatAllergyNeed | null>(null);
   const [allergyDraft, setAllergyDraft] = useState<AllergyDraft>(EMPTY_ALLERGY_DRAFT);
   const [allergyNeedError, setAllergyNeedError] = useState<string | null>(null);
   /** 確保できた予約 (終わりの画面の一文「次回のご予約（10月14日 13:00）は…」に使う)。 */
@@ -426,10 +433,11 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [bookingNotice, setBookingNotice] = useState<string | null>(null);
   // 同じ送信の結果として読む（状態は描画まで反映されないため）。案内がある時は完了先へ移らない。
   const bookingNoticeRef = useRef<string | null>(null);
-  /** 席の予約で送った組（鍵・欄ごと）。取り直しは、この組をそのまま送る（一部だけ抜いて送らない）。 */
-  const seatSends = useRef(new Map<string, SeatFormBookingSend>());
-  /** お店が最後に聞いたアレルギーの欄（項目名・候補）。取り直しの時に欄を閉じていても、案内と選び直しに同じ物を使う。 */
-  const allergyNeedRef = useRef<FormBookingAllergyNeed | null>(null);
+  /**
+   * 席の予約の欄ごとの控え（鍵・欄ごとに1つ）。送った組・その欄の店が聞いたアレルギーの欄（項目名・候補）・受け付けた結果。
+   * 送る・取り直す・比べる・保存済みを見せる、のどれも、その欄の控えだけを読む（画面全体で1つの答えを共有しない）。
+   */
+  const seatBlocks = useRef(new Map<string, SeatBlockRecord>());
 
   const submitErrorText = (err: unknown): string => {
     const status = (err as { status?: number }).status;
@@ -446,26 +454,33 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
    * 枠の再確認と重なり防止は予約の受け口が担い、埋まっていれば断る。
    * 試し回答では予約を入れない。失敗の文言を返し、空なら全件確保できた。
    */
-  const ensureBookings = async (key: string, generation: number, allergies?: RestaurantReservationAllergy[]): Promise<string | null> => {
+  const ensureBookings = async (key: string, generation: number, answer?: SeatAllergyAnswer): Promise<string | null> => {
     if (testToken || !layout) return null;
     const targets = collectInputs(layout)
       .map((block) => ({ block, picked: normalizeBookingValue(answers[block.name]) }))
       .filter((t) => t.block.type === 'booking' && t.picked !== null);
     const made: Array<{ startsAt: string; status: string }> = [];
-    /** 対応表の結果を画面へ。受付済みなら undefined（次の欄へ進む）、止まる時はその文を返す。 */
-    const applySeatOutcome = (outcome: SeatFormBookingOutcome): string | undefined => {
+    const notices: string[] = [];
+    const showBooked = (entry: { startsAt: string; status: string }, notice: string | null) => {
+      made.push(entry);
+      setBooked([...made]);
+      if (notice) {
+        notices.push(notice);
+        bookingNoticeRef.current = notices.join('\n');
+        setBookingNotice(bookingNoticeRef.current);
+      }
+    };
+    /** 対応表の結果を画面へ（その欄の控えだけを使う）。受付済みなら undefined（次の欄へ進む）、止まる時はその文を返す。 */
+    const applySeatOutcome = (outcome: SeatFormBookingOutcome, record: SeatBlockRecord): string | undefined => {
       if (outcome.kind === 'stop') {
         if (outcome.fixAnswers) setBookingFixAnswers(true);
         return outcome.message;
       }
-      made.push({ startsAt: outcome.startsAt, status: 'confirmed' });
-      setBooked([...made]);
-      if (outcome.conflict) {
-        // 前の送信で受け付けた予約そのものとぶつかった：変えた内容は届いていないことと、保存済みの内容を見せる（完了先へは移らない）。
-        const notice = allergyKeptNotice(allergyNeed?.label ?? allergyNeedRef.current?.label ?? 'アレルギー', outcome.saved);
-        bookingNoticeRef.current = notice;
-        setBookingNotice(notice);
-      }
+      // 前の送信で受け付けた予約そのものとぶつかった：変えた内容は届いていないことと、保存済みの内容を見せる（完了先へは移らない）。
+      // 項目名はこの欄の店が聞いた名前（聞いていなければ「アレルギー」）。
+      const notice = outcome.conflict ? allergyKeptNotice(record.need?.label ?? 'アレルギー', outcome.saved) : null;
+      record.booked = { startsAt: outcome.startsAt, notice };
+      showBooked({ startsAt: outcome.startsAt, status: 'confirmed' }, notice);
       return undefined;
     };
     setBooked([]);
@@ -478,31 +493,40 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       const { block, picked } = targets[index]!;
       if (!request.isCurrent(generation)) return null;
       const slot = picked!;
-      // 席の予約の組：終わりの画面で品目を選んだ時だけ新しい組にする。ほかは控えた組（無ければ未回答の印の組）をそのまま送る。
+      // 席の予約の欄の控え。この送信で受け付け済みの欄は送り直さず、受け付けた結果と案内をそのまま見せる。
       const sendKey = `${key}:${block.id}`;
-      const seatSend = slot.kind === 'seats'
-        ? (allergies?.length ? seatFormBookingSend({ formId: id!, blockId: block.id, submissionKey: key }, allergies) : seatSends.current.get(sendKey) ?? seatFormBookingSend({ formId: id!, blockId: block.id, submissionKey: key }))
-        : null;
-      if (seatSend) seatSends.current.set(sendKey, seatSend);
-      // 断られた時の扱いは、今回実際に送った品目で決める（取り直しで控えた組を送った時も同じ）。
-      const sentAllergies = seatSend ? seatSend.allergies : allergies;
+      const record: SeatBlockRecord = seatBlocks.current.get(sendKey) ?? {};
+      if (slot.kind === 'seats') seatBlocks.current.set(sendKey, record);
+      if (slot.kind === 'seats' && record.booked) {
+        showBooked({ startsAt: record.booked.startsAt, status: 'confirmed' }, record.booked.notice);
+        continue;
+      }
+      // 組：終わりの画面でこの欄の品目を選んだ時だけ新しい組にする。ほかは控えた組（無ければ未回答の印の組）をそのまま送る。
+      if (slot.kind === 'seats') {
+        record.send = answer?.blockId === block.id
+          ? seatFormBookingSend({ formId: id!, blockId: block.id, submissionKey: key }, answer.allergies)
+          : record.send ?? seatFormBookingSend({ formId: id!, blockId: block.id, submissionKey: key });
+      }
+      const seatSend = slot.kind === 'seats' ? record.send! : null;
+      // 断られた時の扱いは、この欄に今回実際に送った品目で決める（取り直しで控えた組を送った時も同じ）。
+      const sentAllergies = seatSend?.allergies;
       const meetingMode = formMeetingMode(answers[block.name])
         ?? (routingBlock?.id === block.id && routed?.status === 'ready' ? routed.target.meetingMode : null);
       if (style === 'consult' && slot.kind !== 'seats' && !meetingMode) return '会い方を確かめてから日時を選び直してください。回答は保存されています。';
       try {
-        const res = slot.kind === 'seats'
-          ? (await restaurantBookingApi.formBooking(seatSend!)).data
-          : await api.createRequest(
+        if (slot.kind === 'seats') {
+          // 席の予約は、HTTP の状態とお店が返した予約の状態だけで画面の文を決める（lib/seat-form-booking-outcome.ts の対応表）。
+          const sent = await restaurantBookingApi.formBooking(seatSend!);
+          if (!request.isCurrent(generation)) return null;
+          const stopped = applySeatOutcome(seatFormBookingSuccess(sent.httpStatus, sent.body.data, slot.startsAt), record);
+          if (stopped !== undefined) return stopped;
+          continue;
+        }
+        const res = await api.createRequest(
           { menu_id: slot.menuId, staff_id: slot.staffId, starts_at: slot.startsAt, ...(meetingMode ? { meeting_mode: meetingMode } : {}), ...(routingToken.current && routingBlock?.id === block.id ? { routingToken: routingToken.current } : {}) },
           `${key}:booking:${block.id}`,
         );
         if (!request.isCurrent(generation)) return null;
-        if (slot.kind === 'seats') {
-          // 席の予約は、お店が返した予約の状態だけで画面の文を決める（lib/seat-form-booking-outcome.ts の対応表）。
-          const stopped = applySeatOutcome(seatFormBookingSuccess(res as { status?: string; startsAt?: string } | null, slot.startsAt));
-          if (stopped !== undefined) return stopped;
-          continue;
-        }
         made.push({ startsAt: slot.startsAt, status: res?.status ?? 'requested' });
         setBooked([...made]);
       } catch (err) {
@@ -510,8 +534,11 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         // 店がアレルギーを必須にしていて答えが無い：断って終わりにせず、ここで選んでもらう。
         const allergyNeeded = formBookingAllergyNeed(err);
         if (allergyNeeded) {
-          allergyNeedRef.current = allergyNeeded;
-          setAllergyNeed(allergyNeeded);
+          // この欄の店が聞いた欄として控える（項目名・候補はこの店の設定）。前に別の欄で選んだ下書きは持ち込まない。
+          const need: SeatAllergyNeed = { ...allergyNeeded, blockId: block.id };
+          if (allergyNeed?.blockId !== block.id) setAllergyDraft(EMPTY_ALLERGY_DRAFT);
+          record.need = need;
+          setAllergyNeed(need);
           setAllergyNeedError(null);
           return allergyNeeded.message;
         }
@@ -526,8 +553,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
             return `${allergyFix}。アレルギーの回答を直して、もう一度送ってください。`;
           }
         }
-        // 終わりの画面で選んだ組（取り直しで控えた組を送った時も）が断られた：欄を閉じていても、最後に聞いた欄を戻して選び直してもらう。
-        const lastNeed = allergyNeed ?? (sentAllergies?.length ? allergyNeedRef.current : null);
+        // この欄の終わりの画面で選んだ組（取り直しで控えた組を送った時も）が断られた：欄を閉じていても、この欄の店が聞いた欄を戻して選び直してもらう。
+        const lastNeed = sentAllergies?.length ? record.need ?? null : null;
         if (allergyFix && lastNeed) {
           // 始めに欄を閉じているので、選び直せるように欄を戻してから理由を欄の下に出す。
           setAllergyNeed(lastNeed);
@@ -535,7 +562,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           return lastNeed.message;
         }
         if (sentAllergies?.length && lastNeed && allergyRejected(err)) {
-          setAllergyNeed({ ...lastNeed, options: [] });
+          record.need = { ...lastNeed, options: [] };
+          setAllergyNeed(record.need);
           setAllergyNeedError(null);
           return 'お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「この内容で予約する」を押してください';
         }
@@ -555,7 +583,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
             index -= 1;
             continue;
           }
-          const stopped = applySeatOutcome(outcome);
+          const stopped = applySeatOutcome(outcome, record);
           if (stopped !== undefined) return stopped;
           continue;
         }
@@ -569,11 +597,11 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
     return null;
   };
 
-  const retryBookings = async (allergies?: RestaurantReservationAllergy[]) => {
+  const retryBookings = async (answer?: SeatAllergyAnswer) => {
     const generation = request.begin();
     setBookingRetrying(true);
     try {
-      const message = await ensureBookings(idemKey, generation, allergies);
+      const message = await ensureBookings(idemKey, generation, answer);
       if (request.isCurrent(generation)) setBookingError(message);
     } finally {
       if (request.isCurrent(generation)) setBookingRetrying(false);
@@ -735,7 +763,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
               title={layout.options?.thanksText || 'ご回答ありがとうございました'}
               body={bookingNote || undefined}
             />
-            {bookingNotice ? <p className="mt-4 text-center text-sm font-bold text-ink" role="status">{bookingNotice}</p> : null}
+            {bookingNotice ? <p className="mt-4 whitespace-pre-line text-center text-sm font-bold text-ink" role="status">{bookingNotice}</p> : null}
           </div>
           {testToken ? (
             <p className="px-6 pb-8 text-center text-xs text-ink-faint">
@@ -766,7 +794,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
                   const problem = !checked.ok ? checked.problem : !checked.allergies.length ? `${allergyNeed.label}を選んでください` : null;
                   setAllergyNeedError(problem);
                   if (problem || !checked.ok) return;
-                  void retryBookings(checked.allergies);
+                  void retryBookings({ blockId: allergyNeed.blockId, allergies: checked.allergies });
                 }}
               >
                 {bookingRetrying ? '確保中…' : 'この内容で予約する'}

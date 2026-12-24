@@ -7,7 +7,8 @@ import type { RestaurantReservationAllergy } from '@line-crm/shared';
  * お店が「この送信の鍵で作った予約そのもの」を受付済みで返した時だけ。日時・人数・コースの似た予約から推測しない。
  * 照合に失敗した・分からない時は「確認できません」。取り消し済み・断られた・期限切れは、その状態の文をそのまま出す。
  *
- * 送る組（SeatFormBookingSend）：鍵（回答の送信の鍵）・欄・終わりの画面のアレルギーを1つにまとめ、凍らせて控える。
+ * 送る組（SeatFormBookingSend）：鍵（回答の送信の鍵）・予約の欄・終わりの画面のアレルギーを1つにまとめ、凍らせて欄ごとに控える。
+ * 予約の欄が複数（別の店・同じ店）ある時も、品目・項目名・保存済みの案内は欄ごと。1つの答えを別の欄へ使い回さない。
  * 取り直しは控えた組をそのまま送る（一部だけ抜いて送れない）。日時・人数・コースは鍵の回答からお店が読むので、組と一緒に決まる。
  * 終わりの画面で一度も答えていない時だけ「未回答の印」（allergyUnanswered:true）を送り、その時だけお店は保存済みと比べない。
  *
@@ -16,6 +17,7 @@ import type { RestaurantReservationAllergy } from '@line-crm/shared';
  * | 200  | 予約 confirmed                               | 同じ（または比べない） | 受付済み（決まりました）               | —          |
  * | 200  | 予約 cancelled                               | —                  | 取り消されています                       | 回答を直す |
  * | 200  | 予約 それ以外の状態／状態なし／予約なし      | —                  | 確認できません                           | 取り直す   |
+ * | 201・202 など 200 以外の成功（本文に何があっても） | —            | 確認できません                           | 取り直す   |
  * | 409  | request_conflict・confirmed＋予約 confirmed  | 違う               | 受付済み＋変えた内容は届いていない（保存済みを見せる） | — |
  * | 409  | request_conflict・cancelled                  | —                  | 取り消されています                       | 回答を直す |
  * | 409  | request_conflict・not_confirmed              | —                  | 受け付けられませんでした                 | 取り直す   |
@@ -74,8 +76,9 @@ export const SEAT_FORM_BOOKING_TEXT = {
 
 const stop = (message: string, fixAnswers = false): SeatFormBookingOutcome => ({ kind: 'stop', message, fixAnswers });
 
-/** 予約の口が 200 で返した予約。状態が confirmed の時だけ受付済み。 */
-export function seatFormBookingSuccess(row: SeatBookingRow, pickedStartsAt: string): SeatFormBookingOutcome {
+/** 予約の口が成功で返した予約。HTTP が 200 で、状態が confirmed の時だけ受付済み。200 以外の成功（201・202 など）は確認できない。 */
+export function seatFormBookingSuccess(httpStatus: number, row: SeatBookingRow, pickedStartsAt: string): SeatFormBookingOutcome {
+  if (httpStatus !== 200) return stop(SEAT_FORM_BOOKING_TEXT.unknown);
   if (row?.status === 'confirmed') return { kind: 'booked', startsAt: row.startsAt ?? pickedStartsAt, saved: null, conflict: false };
   if (row?.status === 'cancelled') return stop(SEAT_FORM_BOOKING_TEXT.cancelled, true);
   return stop(SEAT_FORM_BOOKING_TEXT.unknown);
