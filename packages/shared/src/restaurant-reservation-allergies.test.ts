@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { mergeRestaurantReservationAllergies, pickRestaurantReservationAllergies, restaurantReservationAllergiesNeedOptions, restaurantReservationAllergyAnswer, restaurantReservationAllergyKeys, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, validateRestaurantReservationAllergies } from './restaurant-reservation-allergies.js';
+import { mergeRestaurantReservationAllergies, pickRestaurantReservationAllergies, restaurantReservationAllergiesNeedOptions, restaurantReservationAllergyAnswer, restaurantReservationAllergyKeys, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, restaurantReservationAllergiesFromNote, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies } from './restaurant-reservation-allergies.js';
 import { restaurantReservationAnswerError } from './restaurant-reservation-form.js';
+import { classifyAllergy } from './allergy-state.js';
 
 describe('予約のアレルギー', () => {
   it('共通候補と予約だけのその他を区別して扱う', () => {
@@ -9,7 +10,7 @@ describe('予約のアレルギー', () => {
     if (result.ok) expect(restaurantReservationAllergyLabels(result.values)).toEqual(['卵', 'その他：キウイ']);
   });
   it('候補外を共通候補として送れず、不正な値や重複を受け付けない', () => {
-    for (const input of [[{ kind: 'option', value: 'キウイ' }], [{ kind: 'other', value: ' ' }], [{ kind: 'other', value: 'x' }, { kind: 'other', value: 'x' }], '卵']) {
+    for (const input of [[{ kind: 'option', value: 'キウイ' }], [{ kind: 'other', value: ' ' }], [{ kind: 'other', value: '…' }], '卵', [{ kind: 'option' }], [{ kind: 'x', value: '卵' }]]) {
       expect(validateRestaurantReservationAllergies(input, ['卵'])).toMatchObject({ ok: false });
     }
   });
@@ -49,7 +50,8 @@ describe('お客さまに見せる予約のアレルギー', () => {
   });
   it('前に文字で入った答えは書き換えずにそのまま見せる', () => {
     expect(restaurantReservationAllergyAnswer({ allergyNote: '甲殻類全般（えびは少量なら可）' })).toEqual({ state: 'present', text: '甲殻類全般（えびは少量なら可）' });
-    expect(restaurantReservationAllergyAnswer({ allergyNote: '特になし' })).toEqual({ state: 'present', text: '特になし' });
+    expect(restaurantReservationAllergyAnswer({ allergyNote: '卵なし' })).toEqual({ state: 'present', text: '卵なし' });
+    expect(restaurantReservationAllergyAnswer({ allergyNote: '特になし' })).toEqual({ state: 'none', text: 'なし' });
     expect(restaurantReservationAllergyAnswer({ allergyNote: 'なし' })).toEqual({ state: 'none', text: 'なし' });
   });
 });
@@ -77,8 +79,33 @@ describe('「なし」はほかと一緒に入れられない（全部の入口�
     expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }, { kind: 'option', value: 'えび' }], ['えび'])).toEqual({ ok: false, reason: 'none_with_others', message: '「なし」とほかのアレルギーは一緒に選べません' });
     expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }, { kind: 'other', value: 'キウイ' }], ['えび'])).toMatchObject({ ok: false, reason: 'none_with_others' });
   });
-  it('自由に書いた「なし」も断る（「なし」を選んでもらう）', () => {
-    expect(validateRestaurantReservationAllergies([{ kind: 'other', value: '無し' }], [])).toEqual({ ok: false, reason: 'other_text', message: 'アレルギーがない場合は「なし」を選んでください' });
+  it('自由に書いた「なし」の言い方は「なし」に整え、ほかと一緒なら同じ排他で断る', () => {
+    expect(validateRestaurantReservationAllergies([{ kind: 'other', value: '無し' }], [])).toEqual({ ok: true, values: [{ kind: 'option', value: 'なし' }] });
+    expect(validateRestaurantReservationAllergies([{ kind: 'other', value: '特になし。' }], [])).toEqual({ ok: true, values: [{ kind: 'option', value: 'なし' }] });
+    expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'えび' }, { kind: 'other', value: 'なしです' }], ['えび'])).toMatchObject({ ok: false, reason: 'none_with_others' });
+  });
+  it('「卵なし」「えび以外なし」は「なし」にせず、そのほかとして残す（注意が出る）', () => {
+    for (const value of ['卵なし', 'えび以外なし', 'なし、えびは少量なら可', 'ナシ']) {
+      expect(validateRestaurantReservationAllergies([{ kind: 'other', value }], [])).toEqual({ ok: true, values: [{ kind: 'other', value }] });
+      expect(classifyAllergy([{ kind: 'other', value }]).state).toBe('present');
+    }
+  });
+  it('同じ品目は整えた後の文字が同じ時だけ1つにする。似ているだけの物はまとめない', () => {
+    expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'えび' }, { kind: 'other', value: '海老' }], ['えび'])).toEqual({ ok: true, values: [{ kind: 'option', value: 'えび' }] });
+    expect(validateRestaurantReservationAllergies([{ kind: 'other', value: 'x' }, { kind: 'other', value: 'x' }], [])).toEqual({ ok: true, values: [{ kind: 'other', value: 'x' }] });
+    expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'えび' }, { kind: 'other', value: '甲殻類' }, { kind: 'other', value: 'えびせん' }], ['えび'])).toEqual({ ok: true, values: [{ kind: 'option', value: 'えび' }, { kind: 'other', value: '甲殻類' }, { kind: 'other', value: 'えびせん' }] });
+    expect(mergeRestaurantReservationAllergies([{ kind: 'option', value: 'えび' }], [{ kind: 'other', value: 'えび' }])).toEqual({ ok: true, values: [{ kind: 'option', value: 'えび' }] });
+  });
+  it('前の画面の文字は区切らずに整える（決めた言い方だけ「なし」）', () => {
+    expect(restaurantReservationAllergiesFromNote('無し')).toEqual([{ kind: 'option', value: 'なし' }]);
+    expect(restaurantReservationAllergiesFromNote(' 卵、えび ')).toEqual([{ kind: 'other', value: '卵、えび' }]);
+    expect(restaurantReservationAllergiesFromNote('卵なし')).toEqual([{ kind: 'other', value: '卵なし' }]);
+    expect(restaurantReservationAllergiesFromNote('  ')).toEqual([]);
+  });
+  it('入力の形だけを確かめる', () => {
+    expect(restaurantReservationAllergyShapeOk([])).toBe(true);
+    expect(restaurantReservationAllergyShapeOk([{ kind: 'option', value: '卵' }])).toBe(true);
+    for (const bad of ['卵', null, {}, [null], [{ kind: 'x', value: '卵' }], [{ kind: 'other', value: 1 }], Array.from({ length: 33 }, () => ({ kind: 'other', value: 'x' }))]) expect(restaurantReservationAllergyShapeOk(bad)).toBe(false);
   });
   it('候補に無い物を候補として送った時だけ「候補が変わった」の理由にする', () => {
     expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'キウイ' }], ['卵'])).toMatchObject({ ok: false, reason: 'option_unavailable' });
@@ -101,8 +128,10 @@ describe('「そのほか」の空・長さは、整えた後の文字で数え�
     expect(restaurantReservationOtherProblem('その他：')).toBe('そのほかのアレルギーを書いてください');
     expect(restaurantReservationOtherProblem('㍿'.repeat(25))).toBeNull();
     expect(restaurantReservationOtherProblem('㍿'.repeat(26))).toBe('そのほかのアレルギーは100文字以内で書いてください');
-    expect(restaurantReservationOtherProblem('😀'.repeat(100))).toBeNull();
-    expect(validateRestaurantReservationAllergies([{ kind: 'other', value: '😀'.repeat(100) }], [])).toMatchObject({ ok: true });
+    expect(restaurantReservationOtherProblem('卵' + '😀'.repeat(99))).toBeNull();
+    expect(validateRestaurantReservationAllergies([{ kind: 'other', value: '卵' + '😀'.repeat(99) }], [])).toMatchObject({ ok: true });
+    // 文字も数字も無い物は読み取れないので断る
+    expect(restaurantReservationOtherProblem('😀😀')).toBe('そのほかのアレルギーは文字で書いてください');
   });
 });
 
