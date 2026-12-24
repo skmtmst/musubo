@@ -405,9 +405,9 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   }
 
   const snapshot = useMemo(() => JSON.stringify({
-    tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponVisibility, lottery, lotteryRate, winnerLimit,
+    tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit,
     couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions,
-  }), [tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
+  }), [tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && (!saved || standalone)
   const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || draftPending || publishPending })
@@ -777,7 +777,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const phone = (inDialog: boolean) => kind === 'research' ? (
     <FormPhone layout={researchLayout} pageIndex={0} accountName={sendName} bookingMenus={[]} caption={null} title={name || 'リサーチ'} fixedNext progressHead />
   ) : (
-    <CouponPreview payload={{ ...initialPayload, ...couponExtras, title: couponTitle || name, description, imageUrl,
+    <CouponPreview payload={{ ...initialPayload, ...couponExtras, title: couponTitle || name, description: couponDraft.instructions.trim() || description, imageUrl,
       startsAt: couponStartsAt, endsAt: couponEndsAt,
       oncePerFriend: couponOnce === 'limited' ? initialPayload?.oncePerFriend !== false : couponOnce === 'once',
       ...(countTouched ? { maxUsesPerFriend: couponOnce === 'unlimited' ? null : couponOnce === 'limited' ? initialPayload?.maxUsesPerFriend : 1 } : {}),
@@ -919,15 +919,15 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                 <span className={styles.labelSmall}>1人が使える回数</span>
                 <SaveErrorField names={["couponOnce"]}><SegmentedControl
                   aria-label="1人が使える回数"
-                  options={[{ value: 'once' as const, label: '1人1回だけ' }, { value: 'unlimited' as const, label: '期間中なら何回でも' }, ...(typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? [{ value: 'limited' as const, label: `1人${initialPayload.maxUsesPerFriend}回` }] : [])]}
+                  options={[{ value: 'once' as const, label: '1人1回だけ' }, { value: 'unlimited' as const, label: '何回でも' }, ...(typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? [{ value: 'limited' as const, label: `1人${initialPayload.maxUsesPerFriend}回` }] : [])]}
                   value={couponOnce}
                   onChange={value => { setCountTouched(true); setCouponOnce(value); setCouponDraft(current => current.instructions === defaultCouponInstructions(couponOnce !== 'unlimited') ? { ...current, instructions: defaultCouponInstructions(value !== 'unlimited') } : current) }}
                 /></SaveErrorField>
               </div>
               {host || lottery ? null : <div className={styles.typeRow}>
-                <span className={styles.labelSmall}>お客さまのクーポン画面</span>
+                <span className={styles.labelSmall}>クーポン画面に出す相手</span>
                 <SaveErrorField names={["openToAll"]}><SegmentedControl
-                  aria-label="お客さまのクーポン画面"
+                  aria-label="クーポン画面に出す相手"
                   options={[{ value: 'given' as const, label: '配った人だけ' }, { value: 'open' as const, label: '友だち全員' }]}
                   value={couponOpen ? 'open' : 'given'}
                   onChange={value => setCouponOpen(value === 'open')}

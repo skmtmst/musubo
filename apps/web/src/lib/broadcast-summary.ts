@@ -26,6 +26,11 @@ const TYPE_LABELS: Record<string, string> = {
   audio: '音声',
   sticker: 'スタンプ',
   carousel: 'カルーセル',
+  card_message: 'カルーセル',
+  rich_message: 'リッチメッセージ',
+  rich_video: 'リッチビデオ',
+  coupon: 'クーポン',
+  research: 'リサーチ',
 }
 
 /**
