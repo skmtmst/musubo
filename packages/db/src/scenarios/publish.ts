@@ -1,7 +1,7 @@
 import { jstNow } from '../utils.js';
 import { type ScenarioVersion, type Scenario, type ScenarioPublishKey } from './types.js';
-import { checkScenarioMoveTarget, ScenarioMoveTargetError } from './move-target.js';
-import { collectActionResources, collectQuestionResources, findOtherTenantResource, ScenarioReferenceTenantError, type ScenarioResourceRef } from './reference-tenant.js';
+import { checkScenarioMoveTarget, moveTargetCondition, ScenarioMoveTargetError } from './move-target.js';
+import { abortUnless, collectActionResources, collectQuestionResources, findOtherTenantResource, isAbortedByCondition, ScenarioReferenceTenantError, scenarioReferenceGuards, type ScenarioResourceRef } from './reference-tenant.js';
 import { getScenarioSteps } from './steps.js';
 import { buildVersionSnapshotSteps, buildVersionSnapshotActions, canonicalPublishPayload, getScenarioVersionById, getScenarioPublishedVersion, canonicalPayloadOfVersion } from './snapshots.js';
 
@@ -184,16 +184,22 @@ export async function publishScenarioVersion(
     return replayed;
   }
 
-  if (scenario.on_complete_mode === 'move') {
-    const target = await checkScenarioMoveTarget(db, scenarioId, scenario.on_complete_scenario_id);
-    if (!target.ok) throw new ScenarioMoveTargetError(target);
-  }
-  const otherTenant = await findOtherTenantResource(db, scenario.line_account_id ?? null, [
-    ...collectDraftResources(draftSteps, draftActions),
-    ...(await db.prepare('SELECT tag_id FROM scenario_triggers WHERE scenario_id = ? AND tag_id IS NOT NULL').bind(scenarioId)
-      .all<{ tag_id: string }>()).results.map((row) => ({ kind: 'tag' as const, id: row.tag_id })),
-  ]);
-  if (otherTenant) throw new ScenarioReferenceTenantError(otherTenant);
+  const references = collectDraftResources(draftSteps, draftActions);
+  const moveTargetId = scenario.on_complete_mode === 'move' ? scenario.on_complete_scenario_id : null;
+  const assertReferencesUsable = async () => {
+    if (scenario.on_complete_mode === 'move') {
+      const target = await checkScenarioMoveTarget(db, scenarioId, moveTargetId);
+      if (!target.ok) throw new ScenarioMoveTargetError(target);
+    }
+    const owner = await db.prepare('SELECT line_account_id FROM scenarios WHERE id = ?').bind(scenarioId).first<{ line_account_id: string | null }>();
+    const triggerTags = await db.prepare('SELECT tag_id FROM scenario_triggers WHERE scenario_id = ? AND tag_id IS NOT NULL').bind(scenarioId)
+      .all<{ tag_id: string }>();
+    const otherTenant = await findOtherTenantResource(db, owner?.line_account_id ?? null, [
+      ...references, ...triggerTags.results.map((row) => ({ kind: 'tag' as const, id: row.tag_id })),
+    ]);
+    if (otherTenant) throw new ScenarioReferenceTenantError(otherTenant);
+  };
+  await assertReferencesUsable();
 
   for (let attempt = 0; attempt < 5; attempt++) {
     // 期待値の再読込。毎回いまの指針と版番号を取り直す。
@@ -265,8 +271,15 @@ export async function publishScenarioVersion(
              (publish_idempotency_key, scenario_id, version_id, content_snapshot, created_at)
            VALUES (?, ?, ?, ?, ?)`,
         ).bind(input.idempotencyKey, scenarioId, id, draftPayload, now),
+        // 確かめた後に持ち主が変わっていたら、ここまでの書き込みを全部戻す。
+        ...(moveTargetId ? [abortUnless(db, moveTargetCondition(scenarioId, moveTargetId))] : []),
+        ...scenarioReferenceGuards(db, scenarioId, references),
       ]);
     } catch (error) {
+      if (isAbortedByCondition(error)) {
+        await assertReferencesUsable();
+        continue;
+      }
       const kind = classifyPublishBatchError(error);
       if (kind === 'idempotency-key') {
         // 同じキーを誰かが先に残した。batch は巻き戻っているので版の残骸は

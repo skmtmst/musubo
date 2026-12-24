@@ -1,9 +1,9 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import {
-  checkScenarioMoveTarget, collectQuestionResources, extractBroadcastTemplateIds, getFolderById, jstNow, planSyncTemplateReferenceStatements, validateScenarioActionReferences,
+  checkScenarioMoveTarget, collectQuestionResources, extractBroadcastTemplateIds, getFolderById, jstNow, planSyncTemplateReferenceStatements, tenantOfAccountSql, validateScenarioActionReferences,
   type InheritedAction, type Scenario, type ScenarioStep,
 } from '@line-crm/db';
-import type { SegmentCondition } from '@line-crm/shared';
+import { DEFAULT_TENANT_ID, type SegmentCondition } from '@line-crm/shared';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from '../routes/scenario-condition-validation.js';
 import { validateActionConfig, validateQuestionForStorage, validateStepCondition, validateStepSchedule } from '../routes/scenarios-definition.js';
@@ -126,13 +126,18 @@ const templateIdsOf = (steps: SourceStep[]) => [...new Set(steps.flatMap((step) 
   ...(step.template_id ? [step.template_id] : []), ...extractBroadcastTemplateIds(step.message_bubbles_json ?? null),
 ]))];
 
-/** 通が使うテンプレートとタグが、元と同じ店に今もあることをまとめて確かめる。 */
+/**
+ * 通が使うテンプレートとタグが今もあり、配信の時にも使える物であることをまとめて確かめる。
+ * 店のシナリオは自分の店と全店共通の物、全店共通のシナリオは既定統括の物を使える。
+ */
 async function checkStepReferences(db: D1Database, scenario: Scenario, steps: SourceStep[]): Promise<void> {
   const accountId = scenario.line_account_id ?? null;
   const missing = async (table: 'templates' | 'tags', ids: string[]) => {
     if (ids.length === 0) return new Set<string>();
-    const found = await db.prepare(`SELECT id FROM ${table} WHERE line_account_id IS ? AND id IN (SELECT value FROM json_each(?))`)
-      .bind(accountId, JSON.stringify(ids)).all<{ id: string }>();
+    const usableHere = accountId === null
+      ? `${tenantOfAccountSql('r.line_account_id')} = '${DEFAULT_TENANT_ID}'` : '(r.line_account_id IS NULL OR r.line_account_id = ?)';
+    const found = await db.prepare(`SELECT r.id FROM ${table} r WHERE ${usableHere} AND r.id IN (SELECT value FROM json_each(?))`)
+      .bind(...(accountId === null ? [] : [accountId]), JSON.stringify(ids)).all<{ id: string }>();
     const usable = new Set(found.results.map((row) => row.id));
     return new Set(ids.filter((id) => !usable.has(id)));
   };

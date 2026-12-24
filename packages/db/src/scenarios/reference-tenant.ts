@@ -29,32 +29,68 @@ const LABELS: Record<ScenarioResourceKind, string> = {
   event: 'イベント', friend_field: '友だち情報欄', support_mark: '対応マーク', form: '回答フォーム',
 };
 
-/** 照合する側の統括と店。どの文も、束縛は (統括, 店, ID の配列) の順にそろえる。 */
-const OWNER = '(SELECT ? AS tenant, ? AS account) own';
+/** 照合する側の統括と店。束縛は (統括, 店)。 */
+const BOUND_OWNER = '(SELECT ? AS tenant, ? AS account) own';
+/** 書き込みの瞬間に、シナリオの行から読む持ち主。束縛は (シナリオの ID)。 */
+const SCENARIO_OWNER = `(SELECT COALESCE(${tenantOfAccountSql('s.line_account_id')}, '${DEFAULT_TENANT_ID}') AS tenant, s.line_account_id AS account
+    FROM scenarios s WHERE s.id = ?) own`;
+/** 照合する ID の JSON 配列。 */
+const BOUND_IDS = '?';
+
 /** 全店共通の物と、照合する店そのものの物は、いつでも使えるので対象にしない。 */
-const byAccount = (table: string) =>
-  `SELECT r.id FROM ${OWNER} JOIN ${table} r WHERE r.id IN (SELECT value FROM json_each(?))
+const byAccount = (table: string) => (owner: string, ids: string) =>
+  `SELECT r.id FROM ${owner} JOIN ${table} r WHERE r.id IN (SELECT value FROM json_each(${ids}))
     AND r.line_account_id IS NOT NULL AND r.line_account_id IS NOT own.account
     AND ${tenantOfAccountSql('r.line_account_id')} IS NOT own.tenant LIMIT 1`;
-const byScope = (table: string, scope: string, column: string) =>
-  `SELECT r.id FROM ${OWNER} JOIN ${table} r LEFT JOIN ${scope} s ON s.${column} = r.id
-    WHERE r.id IN (SELECT value FROM json_each(?)) AND COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') IS NOT own.tenant LIMIT 1`;
+const byScope = (table: string, scope: string, column: string) => (owner: string, ids: string) =>
+  `SELECT r.id FROM ${owner} JOIN ${table} r LEFT JOIN ${scope} s ON s.${column} = r.id
+    WHERE r.id IN (SELECT value FROM json_each(${ids})) AND COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') IS NOT own.tenant LIMIT 1`;
 
-/** 別の統括の物を1つ返す。 */
-const OTHER_TENANT_SQL: Record<ScenarioResourceKind, string> = {
-  tag: byAccount('tags'),
-  scenario: byAccount('scenarios'),
-  template: byAccount('templates'),
-  reminder: byAccount('reminders'),
-  event: byAccount('events'),
-  friend_field: byScope('friend_fields', 'friend_field_scopes', 'field_id'),
-  support_mark: byScope('support_marks', 'support_mark_scopes', 'mark_id'),
+/** 種類ごとの表と、別の統括の物を1つ返す文。束縛は、持ち主・ID の順。 */
+const RESOURCES: Record<ScenarioResourceKind, { table: string; otherTenant: (owner: string, ids: string) => string }> = {
+  tag: { table: 'tags', otherTenant: byAccount('tags') },
+  scenario: { table: 'scenarios', otherTenant: byAccount('scenarios') },
+  template: { table: 'templates', otherTenant: byAccount('templates') },
+  reminder: { table: 'reminders', otherTenant: byAccount('reminders') },
+  event: { table: 'events', otherTenant: byAccount('events') },
+  friend_field: { table: 'friend_fields', otherTenant: byScope('friend_fields', 'friend_field_scopes', 'field_id') },
+  support_mark: { table: 'support_marks', otherTenant: byScope('support_marks', 'support_mark_scopes', 'mark_id') },
   // フォームは複数の店で使える。どの店でも使わないフォームは、持ち主を決められないので対象にしない。
-  form: `SELECT r.id FROM ${OWNER} JOIN forms r WHERE r.id IN (SELECT value FROM json_each(?))
+  form: {
+    table: 'forms',
+    otherTenant: (owner, ids) => `SELECT r.id FROM ${owner} JOIN forms r WHERE r.id IN (SELECT value FROM json_each(${ids}))
           AND EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = r.id)
           AND NOT EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = r.id
             AND (fa.line_account_id IS own.account OR ${tenantOfAccountSql('fa.line_account_id')} IS own.tenant)) LIMIT 1`,
+  },
 };
+
+/** 書き込みの文の WHERE に足す条件。確かめてから書くまでの間の変更を通さない。 */
+export interface WriteCondition { sql: string; binds: readonly unknown[] }
+
+/** シナリオが今そのタグを使えるか。タグが無い時と、別の統括の物になった時は成り立たない。 */
+export const scenarioTagCondition = (scenarioId: string, tagId: string): WriteCondition => ({
+  sql: `EXISTS (SELECT 1 FROM tags WHERE id = ?) AND NOT EXISTS (${RESOURCES.tag.otherTenant(SCENARIO_OWNER, BOUND_IDS)})`,
+  binds: [tagId, scenarioId, JSON.stringify([tagId])],
+});
+
+/** batch の中で条件が成り立たなければ、batch 全体を失敗させて書き込みを戻す。 */
+export const abortUnless = (db: D1Database, condition: WriteCondition): D1PreparedStatement =>
+  db.prepare(`SELECT json(CASE WHEN ${condition.sql} THEN '{}' ELSE 'CONDITION_CHANGED' END)`).bind(...condition.binds);
+export const isAbortedByCondition = (error: unknown): boolean => /malformed JSON/i.test(String(error));
+
+/** 公開と同じ batch で流す照合。公開する物と、いまのきっかけのタグに、別の統括の物があれば公開ごと戻す。 */
+export function scenarioReferenceGuards(db: D1Database, scenarioId: string, refs: ScenarioResourceRef[]): D1PreparedStatement[] {
+  return [
+    ...[...groupIds(refs)].map(([kind, ids]) => abortUnless(db, {
+      sql: `NOT EXISTS (${RESOURCES[kind].otherTenant(SCENARIO_OWNER, BOUND_IDS)})`, binds: [scenarioId, JSON.stringify([...ids])],
+    })),
+    abortUnless(db, {
+      sql: `NOT EXISTS (${RESOURCES.tag.otherTenant(SCENARIO_OWNER, '(SELECT json_group_array(tag_id) FROM scenario_triggers WHERE scenario_id = ? AND tag_id IS NOT NULL)')})`,
+      binds: [scenarioId, scenarioId],
+    }),
+  ];
+}
 
 /** 別の統括の物を指している。ID の有無を教えないよう、文は「見つからない」と同じにする。 */
 export class ScenarioReferenceTenantError extends Error {
@@ -68,18 +104,31 @@ export class ScenarioReferenceTenantError extends Error {
 export const scenarioResourceMissingMessage = (kind: ScenarioResourceKind): string =>
   `${LABELS[kind]}が見つかりません。選び直してください。`;
 
-/** 別の統括の物があれば、その種類を返す。 */
+function groupIds(refs: ScenarioResourceRef[]): Map<ScenarioResourceKind, Set<string>> {
+  const ids = new Map<ScenarioResourceKind, Set<string>>();
+  for (const ref of refs) ids.set(ref.kind, (ids.get(ref.kind) ?? new Set<string>()).add(ref.id));
+  return ids;
+}
+
+/**
+ * 別の統括の物があれば、その種類を返す。
+ * includeMissing なら無い物も同じ扱いにする。片方だけを断ると、別の統括にその ID があるかどうかが分かってしまう。
+ */
 export async function findOtherTenantResource(
   db: D1Database,
   accountId: string | null,
   refs: ScenarioResourceRef[],
+  options: { includeMissing?: boolean } = {},
 ): Promise<ScenarioResourceKind | null> {
-  const ids = new Map<ScenarioResourceKind, Set<string>>();
-  for (const ref of refs) ids.set(ref.kind, (ids.get(ref.kind) ?? new Set<string>()).add(ref.id));
-  if (ids.size === 0) return null;
+  const groups = groupIds(refs);
+  if (groups.size === 0) return null;
   const tenant = await getScenarioOwnerTenant(db, accountId);
-  for (const [kind, values] of ids) {
-    if (await db.prepare(OTHER_TENANT_SQL[kind]).bind(tenant, accountId, JSON.stringify([...values])).first()) return kind;
+  for (const [kind, values] of groups) {
+    const { table, otherTenant } = RESOURCES[kind];
+    const ids = JSON.stringify([...values]);
+    if (await db.prepare(otherTenant(BOUND_OWNER, BOUND_IDS)).bind(tenant, accountId, ids).first()) return kind;
+    if (options.includeMissing
+      && await db.prepare(`SELECT value FROM json_each(?) WHERE value NOT IN (SELECT id FROM ${table}) LIMIT 1`).bind(ids).first()) return kind;
   }
   return null;
 }

@@ -1,4 +1,4 @@
-import { findOtherTenantResource, getScenarioOwnerTenant, tenantOfAccountSql } from './reference-tenant.js';
+import { findOtherTenantResource, getScenarioOwnerTenant, tenantOfAccountSql, type WriteCondition } from './reference-tenant.js';
 import { type AccountScopedResource, type ActionReferenceCheck, type InheritedAction, type ScenarioReferenceMismatch } from './types.js';
 
 
@@ -30,6 +30,13 @@ export async function isResourceInScenarioAccount(
     .first<{ account_id: string | null }>();
   if (!row) return false;
   return row.account_id === null || row.account_id === scenarioAccountId;
+}
+
+/** isResourceInScenarioAccount と同じ決まりを、書き込みの文の条件にした物。移す先のシナリオに使う。 */
+export function scenarioInAccountCondition(targetId: string, scenarioAccountId: string | null): WriteCondition {
+  return scenarioAccountId
+    ? { sql: 'EXISTS (SELECT 1 FROM scenarios r WHERE r.id = ? AND (r.line_account_id IS NULL OR r.line_account_id = ?))', binds: [targetId, scenarioAccountId] }
+    : { sql: `EXISTS (SELECT 1 FROM scenarios r WHERE r.id = ? AND ${tenantOfAccountSql('r.line_account_id')} = ?)`, binds: [targetId, SCENARIO_LEGACY_TENANT_ID] };
 }
 
 // 176: tenant_id 未設定の既存行は既定統括に属する。support-marks.ts と同じ値。

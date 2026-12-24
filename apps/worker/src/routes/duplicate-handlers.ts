@@ -32,12 +32,10 @@ async function authorizedAccount(c: Context<Env>, lineAccountId: string | null):
   throw new DuplicateRefused(404, 'duplicate_source_not_found', '複製する元が見つかりません');
 }
 
-/** 送り直しの時も、作った物が今ある店を確かめる。移った先の店の中身は返さない。 */
-async function assertCopyVisible(c: Context<Env>, lineAccountId: string | null): Promise<void> {
-  await authorizedAccount(c, lineAccountId).catch((error: unknown) => {
-    if (!(error instanceof DuplicateRefused)) throw error;
-    throw new DuplicateRefused(404, 'duplicate_unavailable', '前に複製したものは、いまの担当の店では開けません。一覧を読み直して確かめてください。');
-  });
+/** 送り直しの時も、作った物が、権限を確かめた店に今もあることを確かめる。別の店へ移った物は、両方の店の担当でも返さない。 */
+function assertCopyInShop(copyAccountId: string | null, lineAccountId: string | null): void {
+  if (copyAccountId === lineAccountId) return;
+  throw new DuplicateRefused(404, 'duplicate_unavailable', '前に複製したものは、いまこの店にはありません。一覧を読み直して確かめてください。');
 }
 
 async function respond(c: Context<Env>, run: () => Promise<{ data: unknown; replayed: boolean }>): Promise<Response> {
@@ -65,7 +63,7 @@ export const postScenarioDuplicate = (c: Context<Env, '/api/scenarios/:id/duplic
   }, (checks) => prepareScenarioDuplicate(db, checks, id, lineAccountId, name));
   const copy = await getScenarioById(db, resourceId);
   if (!copy) throw gone();
-  await assertCopyVisible(c, copy.line_account_id ?? null);
+  assertCopyInShop(copy.line_account_id ?? null, lineAccountId);
   return { data: { ...serializeScenario(copy), folderCleared: Boolean(source.folder_id) && !copy.folder_id }, replayed };
 });
 
@@ -86,7 +84,7 @@ export const postScenarioStepDuplicate = (c: Context<Env, '/api/scenarios/:id/st
     getScenarioById(db, id),
   ]);
   if (!copy || !owner) throw gone();
-  await assertCopyVisible(c, owner.line_account_id ?? null);
+  assertCopyInShop(owner.line_account_id ?? null, lineAccountId);
   return { data: serializeStep(copy), replayed };
 });
 
@@ -149,7 +147,7 @@ export const postReminderDuplicate = (c: Context<Env, '/api/reminders/:id/duplic
   const version = await getReminderVersionById(db, resourceId);
   const copy = version && await db.prepare('SELECT line_account_id FROM reminders WHERE id = ? AND deleted_at IS NULL').bind(version.reminder_id).first<{ line_account_id: string | null }>();
   if (!version || !copy) throw gone();
-  await assertCopyVisible(c, copy.line_account_id);
+  assertCopyInShop(copy.line_account_id, lineAccountId);
   const copied = versionResponse(version);
   const original = await reminderSourceVersion(db, id);
   const folderCleared = Boolean(original && parseReminderVersionSettings(original).folderId) && !copied.settings.folderId;

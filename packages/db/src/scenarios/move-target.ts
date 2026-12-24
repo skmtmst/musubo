@@ -1,4 +1,4 @@
-import { tenantOfAccountSql as tenantOf } from './reference-tenant.js';
+import { tenantOfAccountSql as tenantOf, type WriteCondition } from './reference-tenant.js';
 
 /*
  * 「別のシナリオへ移動」の移動先が、そのシナリオから使える物か。
@@ -52,6 +52,27 @@ export async function checkScenarioMoveTarget(
   return { ok: true };
 }
 
+/** 友だちの店から移動先を使えるか。店の違う友だちは、同じ人として移動先の店の友だちとつながっている時だけ使える。 */
+const FRIEND_CAN_MOVE = `CASE WHEN ${tenantOf('f.line_account_id')} IS NOT ${tenantOf('t.line_account_id')} THEN 0
+                 WHEN t.line_account_id IS NULL OR f.line_account_id IS NULL OR f.line_account_id = t.line_account_id THEN 1
+                 ELSE EXISTS (SELECT 1 FROM friends linked WHERE linked.user_id = f.user_id AND linked.line_account_id = t.line_account_id)
+            END`;
+/** 移動先が、シナリオと同じ統括で、その店から使える物か。 */
+const TARGET_USABLE = `${tenantOf('s.line_account_id')} = ${tenantOf('t.line_account_id')}
+        AND (s.line_account_id IS NULL OR t.line_account_id IS NULL OR s.line_account_id = t.line_account_id)`;
+
+/** 公開の書き込みと同じ batch で確かめる条件。 */
+export const moveTargetCondition = (scenarioId: string, targetId: string): WriteCondition => ({
+  sql: `EXISTS (SELECT 1 FROM scenarios s JOIN scenarios t ON t.id = ? WHERE s.id = ? AND ${TARGET_USABLE})`,
+  binds: [targetId, scenarioId],
+});
+/** 移動先への登録と同じ文で確かめる条件。 */
+export const friendMoveCondition = (input: { scenarioId: string; targetId: string; friendId: string }): WriteCondition => ({
+  sql: `EXISTS (SELECT 1 FROM scenarios s JOIN scenarios t ON t.id = ? JOIN friends f ON f.id = ?
+         WHERE s.id = ? AND ${TARGET_USABLE} AND ${FRIEND_CAN_MOVE})`,
+  binds: [input.targetId, input.friendId, input.scenarioId],
+});
+
 export type ScenarioMoveBlock = ScenarioMoveTargetReason | 'friend_account' | 'stopped' | 'unpublished';
 
 /**
@@ -59,7 +80,7 @@ export type ScenarioMoveBlock = ScenarioMoveTargetReason | 'friend_account' | 's
  *
  * 保存の時に確かめていても、後から移動先が消える・止まることがあり、
  * 確かめる前に保存された設定も残っているので、移す直前に全部を見直す。
- * 店の違う友だちは、同じ人として移動先の店の友だちとつながっている時だけ移せる。
+ * 確かめてから登録するまでの間の変更は、登録の文に付ける friendMoveCondition で見る。
  */
 export async function findScenarioMoveBlock(
   db: D1Database,
@@ -69,10 +90,7 @@ export async function findScenarioMoveBlock(
   if (!target.ok) return target.reason;
   const row = await db.prepare(
     `SELECT t.is_active, t.current_published_version_id AS version_id,
-            CASE WHEN ${tenantOf('f.line_account_id')} IS NOT ${tenantOf('t.line_account_id')} THEN 0
-                 WHEN t.line_account_id IS NULL OR f.line_account_id IS NULL OR f.line_account_id = t.line_account_id THEN 1
-                 ELSE EXISTS (SELECT 1 FROM friends linked WHERE linked.user_id = f.user_id AND linked.line_account_id = t.line_account_id)
-            END AS friend_ok
+            ${FRIEND_CAN_MOVE} AS friend_ok
        FROM scenarios t JOIN friends f ON f.id = ?
       WHERE t.id = ?`,
   ).bind(input.friendId, input.targetId).first<{ is_active: number; version_id: string | null; friend_ok: number }>();

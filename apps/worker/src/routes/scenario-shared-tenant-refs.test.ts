@@ -191,12 +191,15 @@ describe('質問の選択肢の保存', () => {
   const create = (id: string, choice: Record<string, unknown>) =>
     api(`/api/scenarios/${id}/steps`, 'POST', { stepOrder: 5, delayMinutes: 0, messageType: 'text', messageContent: '本文', question: question(choice) });
 
-  it.each(CHOICES)('%s：同じ統括の物は保存でき、別の統括の物は断る', async (_name, label, choice) => {
+  it.each(CHOICES)('%s：同じ統括の物は保存でき、別の統括の物と無い物は同じ結果で断る', async (_name, label, choice) => {
     expect((await update('shared', choice('shop2'))).status).toBe(200);
     const before = list('SELECT * FROM scenario_steps');
     for (const id of ['shared', 'store']) {
-      expect(await update(id, choice('other'))).toMatchObject({ status: 422, body: { error: missing(label) } });
-      expect(await create(id, choice('other'))).toMatchObject({ status: 422, body: { error: missing(label) } });
+      for (const save of [update, create]) {
+        const other = await save(id, choice('other'));
+        expect(other).toMatchObject({ status: 422, body: { error: missing(label) } });
+        expect(await save(id, choice('nowhere'))).toEqual(other);
+      }
     }
     expect(list('SELECT * FROM scenario_steps')).toEqual(before);
   });
@@ -242,6 +245,45 @@ describe('公開', () => {
     expect((await publish('shared')).status).toBe(200);
   });
 
+  describe('確かめてから書き込むまでに変わった時', () => {
+    /** 公開の batch を流す直前に、ほかの人の変更を割り込ませる。 */
+    const publishWithChange = async (id: string, change: string) => {
+      const batch = testDb.db.batch.bind(testDb.db);
+      const spy = vi.spyOn(testDb.db, 'batch').mockImplementationOnce(((statements: D1PreparedStatement[]) => { run(change); return batch(statements); }) as typeof batch);
+      const result = await publish(id);
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+      return result;
+    };
+    const nothingWritten = () => {
+      expect(versions()).toEqual([]);
+      expect(list('SELECT version_id FROM scenario_publish_keys')).toEqual([]);
+      expect(get(`SELECT current_published_version_id AS v FROM scenarios WHERE id = 'shared'`)).toEqual({ v: null });
+    };
+
+    it.each([
+      ['通の到達タグ', `UPDATE scenario_steps SET on_reach_tag_id = 'tag-shop2' WHERE id = 'shared-step'`, `UPDATE tags SET line_account_id = 'acc-other' WHERE id = 'tag-shop2'`, 'タグ'],
+      ['きっかけのタグ', `INSERT INTO scenario_triggers (id, scenario_id, kind, tag_id) VALUES ('t', 'shared', 'tag_added', 'tag-shop2')`, `UPDATE tags SET line_account_id = 'acc-other' WHERE id = 'tag-shop2'`, 'タグ'],
+      ['対応マーク', `INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json) VALUES ('a', 'shared', 'scenario_completed', 0, 'support_mark', '{"markId":"mark-shop2"}')`,
+        `UPDATE support_mark_scopes SET tenant_id = 'tenant-other' WHERE mark_id = 'mark-shop2'`, '対応マーク'],
+      ['シナリオの持ち主', `UPDATE scenario_steps SET on_reach_tag_id = 'tag-shop2' WHERE id = 'shared-step'`, `UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'shared'`, 'タグ'],
+    ])('%sが別の統括の物になったら、版も公開の控えも残さない', async (_label, prepare, change, label) => {
+      run(prepare);
+      expect(await publishWithChange('shared', change)).toMatchObject({ status: 422, body: { error: missing(label) } });
+      nothingWritten();
+    });
+
+    it('移動先が別の統括の物になったら、版も公開の控えも残さない', async () => {
+      await publishScenarioVersion(testDb.db, 'scen-shop2', { staffId: null, idempotencyKey: 'target' });
+      run(`DELETE FROM scenario_publish_keys`);
+      run(`UPDATE scenarios SET on_complete_mode = 'move', on_complete_scenario_id = 'scen-shop2' WHERE id = 'shared'`);
+      expect(await publishWithChange('shared', `UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'scen-shop2'`))
+        .toMatchObject({ status: 422, body: { code: 'SCENARIO_MOVE_TARGET_INVALID' } });
+      expect(list(`SELECT id FROM scenario_versions WHERE scenario_id = 'shared'`)).toEqual([]);
+      expect(get(`SELECT current_published_version_id AS v FROM scenarios WHERE id = 'shared'`)).toEqual({ v: null });
+    });
+  });
+
   it('全店共通の物は、店のシナリオから公開できる', async () => {
     run(`INSERT INTO tags (id, name, line_account_id, normalized_name) VALUES ('tag-common', '共通', NULL, '共通')`);
     run(`UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'store'`);
@@ -268,6 +310,20 @@ describe('保存済みの設定の実行', () => {
     run('UPDATE scenario_actions SET config_json = ?', JSON.stringify(config('shop2')));
     await complete('shared');
     expect(friend()).not.toEqual(before);
+  });
+
+  it('別のシナリオを始めるアクションは、確かめた後に先が別の統括の物になったら、登録も読み終えた記録の削除もしない', async () => {
+    insertAction('shared', 'scenario', { op: 'start', scenarioId: 'scen-shop2' });
+    run(`INSERT INTO friend_scenarios (id, friend_id, scenario_id, status, started_at, updated_at) VALUES ('read', 'friend-2', 'scen-shop2', 'completed', '2026-01-01', '2026-01-01')`);
+    const batch = testDb.db.batch.bind(testDb.db);
+    const spy = vi.spyOn(testDb.db, 'batch').mockImplementationOnce(((statements: D1PreparedStatement[]) => {
+      run(`UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'scen-shop2'`);
+      return batch(statements);
+    }) as typeof batch);
+    await complete('shared');
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+    expect(list('SELECT id, status FROM friend_scenarios')).toEqual([{ id: 'read', status: 'completed' }]);
   });
 
   it('タグのフォルダに別の統括のタグが混ざっていても、同じ統括のタグだけ付ける', async () => {

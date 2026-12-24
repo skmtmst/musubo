@@ -204,16 +204,37 @@ describe('参照の統括', () => {
   });
 });
 
-it.each([
+describe.each([
   ['template_id', 'tpl', '使っているテンプレートが見つかりません。元の通で選び直してください。'],
   ['on_reach_tag_id', 'tag', '届いたときに付けるタグが見つかりません。元の通で選び直してください。'],
-])('通の %s が店の物でない時は、どの通で何を選び直すかを伝えて断る', async (column, prefix, text) => {
-  insertResources('common', null, DEFAULT_TENANT_ID);
-  for (const suffix of ['common', 'shop2', 'other']) {
-    run(`UPDATE scenario_steps SET ${column} = ? WHERE id = 'store-step'`, `${prefix}-${suffix}`);
-    expect(await expectRefused(() => copyScenario('store'))).toBe(`0通目：${text}`);
-    expect(await expectRefused(() => copyStep('store'))).toBe(`0通目：${text}`);
-  }
+])('通の %s', (column, prefix, text) => {
+  const set = (id: string, suffix: string) => run(`UPDATE scenario_steps SET ${column} = ? WHERE id = ?`, `${prefix}-${suffix}`, `${id}-step`);
+  beforeEach(() => insertResources('common', null, DEFAULT_TENANT_ID));
+
+  it.each([['store', 'own'], ['store', 'common'], ['shared', 'common'], ['shared', 'shop2']])('%s のシナリオは %s の物をそのまま写す', async (id, suffix) => {
+    set(id, suffix);
+    const whole = await copyScenario(id);
+    expect(whole.status, JSON.stringify(whole.body)).toBe(201);
+    expect(list(`SELECT ${column} AS used FROM scenario_steps WHERE scenario_id = ?`, whole.body.data.id)).toEqual([{ used: `${prefix}-${suffix}` }]);
+    const one = await copyStep(id);
+    expect(one.status, JSON.stringify(one.body)).toBe(201);
+    expect(get(`SELECT ${column} AS used FROM scenario_steps WHERE id = ?`, one.body.data.id)).toEqual({ used: `${prefix}-${suffix}` });
+  });
+
+  it.each([['store', 'shop2'], ['store', 'other'], ['shared', 'other']])('%s のシナリオが %s の物を使っていたら、どの通で何を選び直すかを伝えて断る', async (id, suffix) => {
+    set(id, suffix);
+    expect(await expectRefused(() => copyScenario(id))).toBe(`0通目：${text}`);
+    expect(await expectRefused(() => copyStep(id))).toBe(`0通目：${text}`);
+  });
+
+  it('検査の後で別の統括の物になったら、何も書かずに断る', async () => {
+    set('shared', 'shop2');
+    const table = column === 'template_id' ? 'templates' : 'tags';
+    beforeWrite = () => run(`UPDATE ${table} SET line_account_id = 'acc-other' WHERE id = ?`, `${prefix}-shop2`);
+    const count = get('SELECT COUNT(*) AS n FROM scenarios');
+    expect((await copyScenario('shared')).status).toBe(409);
+    expect(get('SELECT COUNT(*) AS n FROM scenarios')).toEqual(count);
+  });
 });
 
 const clicked = (broadcastId: string) => ({ operator: 'AND', rules: [], groups: [{ operator: 'OR', rules: [{ type: 'broadcast_link_clicked', value: { broadcastId } }] }] });
@@ -310,6 +331,10 @@ describe('公開中・停止中のリマインダの複製', () => {
   it('送り直しても、元がその後に編集されていても、同じ物と同じ出どころを返す', async () => {
     const id = await published(), key = crypto.randomUUID();
     const first = await copyReminder(id, { key });
+    expect(first.status).toBe(201);
+    expect(get('SELECT resource_id FROM operation_request_receipts WHERE action = ? AND idempotency_key = ?', 'duplicate', key))
+      .toEqual({ resource_id: `${first.body.data.versionId}#published` });
+    expect(first.body.data.versionId).not.toContain('#');
     expect((await api(`/api/reminders/${id}/draft`, 'PUT', reminderSettings())).status).toBe(200);
     const again = await copyReminder(id, { key });
     expect([again.status, again.body.data.versionId, again.body.data.copiedFrom]).toEqual([200, first.body.data.versionId, 'published']);
@@ -339,26 +364,26 @@ describe('公開中・停止中のリマインダの複製', () => {
 
 describe('送り直しの時の店', () => {
   const secret = '店2の非公開メモ';
-  it('複製した物が担当外の店へ移っていたら、中身を返さない', async () => {
+  it.each([['1つの店の担当', EDITOR], ['両方の店の担当', KEY]])('%s：複製した物が別の店へ移っていたら、中身を返さない', async (_label, as) => {
     const reminder = await createReminder();
     for (const [copy, move] of [
       [(o: Options) => copyScenario('store', o), (d: Record<string, unknown>) => run(`UPDATE scenarios SET line_account_id = 'acc-2', description = ? WHERE id = ?`, secret, d.id)],
       [(o: Options) => copyReminder(reminder, o), (d: Record<string, unknown>) => run(`UPDATE reminders SET line_account_id = 'acc-2', description = ? WHERE id = ?`, secret, d.reminderId)],
     ] as const) {
-      const options = { key: crypto.randomUUID(), as: EDITOR };
+      const options = { key: crypto.randomUUID(), as };
       const first = await copy(options);
       expect(first.status, JSON.stringify(first.body)).toBe(201);
       expect((await copy(options)).status).toBe(200);
       move(first.body.data);
       const again = await copy(options);
       expect([again.status, again.body.data]).toEqual([404, undefined]);
-      expect(again.body.error).toContain('いまの担当の店では開けません');
+      expect(again.body.error).toContain('いまこの店にはありません');
       expect(JSON.stringify(again.body)).not.toContain(secret);
     }
   });
 
-  it('この通の複製は、写した後にシナリオが移っていたら中身を返さない', async () => {
-    const options = { key: crypto.randomUUID(), as: EDITOR };
+  it.each([EDITOR, KEY])('この通の複製は、写した後にシナリオが移っていたら中身を返さない（%s）', async (as) => {
+    const options = { key: crypto.randomUUID(), as };
     testDb.raw.exec(`CREATE TRIGGER move_after AFTER INSERT ON operation_request_receipts BEGIN UPDATE scenarios SET line_account_id = 'acc-2' WHERE id = 'store'; END`);
     const first = await copyStep('store', options);
     expect([first.status, first.body.data]).toEqual([404, undefined]);

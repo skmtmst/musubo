@@ -20,10 +20,12 @@ import {
   findOtherTenantResource,
   isResourceInScenarioAccount,
   jstNow,
+  scenarioInAccountCondition,
   setFriendFieldValue,
   friendFieldValueStatements,
   validateFriendFieldValue,
   type PinnedScenarioAction,
+  type WriteCondition,
 } from '@line-crm/db'
 
 import { detachTagAndFireSideEffects } from '../friends/friend-tag-attach/index.js'
@@ -65,6 +67,12 @@ export interface ScenarioActionRow {
   fires_key?: string
 }
 
+/**
+ * アクションが指す物の持ち主の店。null は全店共通（既定統括の物）。
+ * 送信に使う店（accountId）と取り違えないよう、店の ID をそのままは受け取らない。
+ */
+export interface ActionReferenceOwner { readonly ownerAccountId: string | null }
+
 export interface RunActionRowsOptions {
   /**
    * 実行済み台帳をどちらで持つか。
@@ -74,13 +82,13 @@ export interface RunActionRowsOptions {
   fires?: 'live' | 'pinned'
   /** 呼び出し元の工程キー。同じイベントの再送では予約を増やさない。 */
   sourceEventId?: string
-  /**
-   * シナリオの LINE 公式アカウント。タグ・テンプレート・遷移先が別の
-   * アカウントのものなら実行しない。null は共通シナリオ（同じ統括の物かだけ見る）。
-   */
+  /** 送信に使う LINE 公式アカウント。 */
   accountId?: string | null
-  /** 参照を確かめる店。送信の相手を決める accountId を渡せない時に使う。null は全店共通。 */
-  referenceAccountId?: string | null
+  /**
+   * タグ・テンプレート・遷移先などを確かめる時の持ち主。渡さなければ accountId の店の物とみなす
+   * （自動応答やフォームのように、設定の持ち主と送信する店がいつも同じ呼び出し）。
+   */
+  referenceOwner?: ActionReferenceOwner
   executorDependencies?: AutomationActionExecutorDependencies
 }
 
@@ -168,7 +176,8 @@ export function isScenarioActionComplete(actionType: string, config: unknown): b
   }
 }
 
-export interface RunActionsInput extends RunActionRowsOptions {
+/** 参照の持ち主はシナリオの行から決めるので、呼び出し側からは渡せない。 */
+export interface RunActionsInput extends Omit<RunActionRowsOptions, 'referenceOwner'> {
   scenarioId: string
   hook: ScenarioActionHook
   friendId: string
@@ -231,18 +240,19 @@ export async function runScenarioActions(
   input: RunActionsInput,
 ): Promise<RunActionsResult> {
   let actions: ScenarioActionRow[]
+  let referenceOwner: ActionReferenceOwner = { ownerAccountId: null }
   try {
     actions = await loadScenarioActions(db, input)
-    if (actions.length > 0 && input.accountId === undefined) {
-      const owner = await db.prepare('SELECT line_account_id FROM scenarios WHERE id = ?').bind(input.scenarioId)
+    if (actions.length > 0) {
+      const scenario = await db.prepare('SELECT line_account_id FROM scenarios WHERE id = ?').bind(input.scenarioId)
         .first<{ line_account_id: string | null }>()
-      input = { ...input, referenceAccountId: owner?.line_account_id ?? null }
+      referenceOwner = { ownerAccountId: scenario?.line_account_id ?? null }
     }
   } catch (err) {
     logger.error("services_scenario_actions_failed")
     return emptyActionsResult()
   }
-  return runActionRows(db, actions, input.friendId, input)
+  return runActionRows(db, actions, input.friendId, { ...input, referenceOwner })
 }
 
 /**
@@ -275,8 +285,8 @@ export interface RunPinnedActionsInput extends RunActionRowsOptions {
   /** 版所有の通ID。通に紐づかないアクション（完了時など）は null。 */
   versionStepId?: string | null
   choiceIndex?: number | null
-  /** シナリオの LINE 公式アカウント。参照資源の境界に使う。 */
-  accountId?: string | null
+  /** 版の持ち主のシナリオの店。 */
+  referenceOwner: ActionReferenceOwner
 }
 
 /**
@@ -443,7 +453,7 @@ async function executeAction(
   const config = JSON.parse(action.config_json) as unknown
   const accountId = options.accountId ?? null
   // undefined は店が分からない呼び出し。推測で断らず、これまでの検査だけにする。
-  const referenceAccountId = options.referenceAccountId !== undefined ? options.referenceAccountId : options.accountId
+  const referenceAccountId = options.referenceOwner ? options.referenceOwner.ownerAccountId : options.accountId
   if (referenceAccountId !== undefined && action.action_type !== 'tag' && action.action_type !== 'scenario'
     && await findOtherTenantResource(db, referenceAccountId, collectActionResources(action.action_type, config))) {
     throw new Error('scenario action reference belongs to another tenant')
@@ -488,7 +498,8 @@ async function executeAction(
         logger.warn("services_scenario_actions_warn")
         return false
       }
-      await runScenarioOp(db, friendId, action.scenario_id, c, options.sourceEventId)
+      await runScenarioOp(db, friendId, action.scenario_id, c, options.sourceEventId,
+        c.scenarioId && referenceAccountId !== undefined ? scenarioInAccountCondition(c.scenarioId, referenceAccountId) : undefined)
       return true
     }
 
@@ -602,6 +613,7 @@ async function applyFriendField(
  *
  * start のとき rememberPrevious が立っていれば、いま読んでいるシナリオを
  * 控えてから移す。控えた先が「1つ前のシナリオを再開」で戻ってくる。
+ * onlyIf は、移す先へ登録・再開する瞬間にも成り立っていなければならない条件。
  */
 export async function runScenarioOp(
   db: D1Database,
@@ -609,6 +621,7 @@ export async function runScenarioOp(
   currentScenarioId: string,
   c: ScenarioActionConfig,
   sourceEventId?: string,
+  onlyIf?: WriteCondition,
 ): Promise<void> {
   const now = jstNow()
 
@@ -651,14 +664,7 @@ export async function runScenarioOp(
       WHERE friend_id=? AND scenario_id=? AND status IN ('active','delivering')`,
   ).bind(now, friendId, previousScenarioId)] : []
 
-  // 読み終えた行が残っていると部分UNIQUE索引には触れないが、
-  // 「最初から」を選んだときに読了済の行が邪魔をする。先に消す。
-  if (c.restart !== 'from_read') {
-    await db
-      .prepare(`DELETE FROM friend_scenarios WHERE friend_id = ? AND scenario_id = ? AND status = 'completed'`)
-      .bind(friendId, c.scenarioId)
-      .run()
-  } else {
+  if (c.restart === 'from_read') {
     // 「読んだところから」。止まっている行があれば起こすだけで済む。
     const paused = await db
       .prepare(
@@ -673,8 +679,8 @@ export async function runScenarioOp(
       if (!available) throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
       await db.batch([
         db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='active', previous_scenario_id=COALESCE(?,previous_scenario_id), updated_at=?
-          WHERE id=? AND status='paused' AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL)`)
-          .bind(previousScenarioId, now, paused.id, c.scenarioId),
+          WHERE id=? AND status='paused' AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL)${onlyIf ? ` AND (${onlyIf.sql})` : ''}`)
+          .bind(previousScenarioId, now, paused.id, c.scenarioId, ...(onlyIf?.binds ?? [])),
         // 読み取り後に先が変わっていたらbatch全体を戻し、元の停止へ進まない。
         db.prepare(`SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'SCENARIO_NOT_RESUMED' END)`),
         ...pausePrevious,
@@ -684,7 +690,9 @@ export async function runScenarioOp(
   }
 
   const enrollmentId = sourceEventId ? `scenario-action:${JSON.stringify([friendId, sourceEventId, c.scenarioId])}` : undefined
-  const enrolled = await enrollFriendInScenario(db, friendId, c.scenarioId, enrollmentId, { replacingScenarioId: previousScenarioId })
+  const enrolled = await enrollFriendInScenario(db, friendId, c.scenarioId, enrollmentId, {
+    replacingScenarioId: previousScenarioId, restart: c.restart !== 'from_read', onlyIf,
+  })
   if (!enrolled) {
     // 元々稼働中の同じ購読は重複開始。新しい移動とは扱わない。
     const active = await db.prepare(`SELECT 1 FROM friend_scenarios WHERE friend_id=? AND scenario_id=? AND status IN ('active','delivering')`)

@@ -18,6 +18,7 @@ import {
   parseScenarioVersionActions,
   parseScenarioVersionSteps,
   jstNow,
+  scenarioInAccountCondition,
   setFriendFieldValue,
   validateFriendFieldValue,
   type PinnedScenarioAction,
@@ -196,7 +197,8 @@ export async function executeQuestionAnswer(
   })
   if(choice.behavior==='scenario' && choice.scenario) await stage('scenario',async owned=>{
     if(choice.scenario!.scenarioId && !await isResourceInScenarioAccount(db,'scenario',choice.scenario!.scenarioId,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!)
+    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!,undefined,
+      choice.scenario!.scenarioId ? scenarioInAccountCondition(choice.scenario!.scenarioId,target.scenarioAccountId) : undefined)
   })
   if (choice.behavior === 'action') {
     for (const [index, action] of (choice.actions ?? []).entries()) {
@@ -210,7 +212,7 @@ export async function executeQuestionAnswer(
           const outcome = row.action_type === 'notify_staff'
             ? await runAutoReplyAction(owned, row, friend.id, { lineAccountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`, env: operatorMailEnv })
             : await runActionRows(owned, [row as import('./scenario-actions.js').ScenarioActionRow], friend.id, {
-                fires: 'pinned', accountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`,
+                fires: 'pinned', accountId: target.scenarioAccountId, referenceOwner: { ownerAccountId: target.scenarioAccountId }, sourceEventId: `${execution.sourceEventId}:${key}`,
                 executorDependencies,
               })
           if (outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
@@ -234,7 +236,7 @@ export async function executeQuestionAnswer(
     && (a.choice_index ?? null)===choiceIndex)) await stage(`action:${action.id}`,async owned=>{
       const references=await validateScenarioActionReferences(db,target.scenarioAccountId,action.action_type,JSON.parse(action.config_json))
       if(!references.ok)throw new Error('answer_resource_unavailable')
-      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,sourceEventId:execution.sourceEventId,executorDependencies})
+      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,referenceOwner:{ownerAccountId:target.scenarioAccountId},sourceEventId:execution.sourceEventId,executorDependencies})
       if(outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
       return outcome
     })
