@@ -975,7 +975,8 @@ describe('レビュー（Gemini）の再現', () => {
     seedState({ status: 'open', version: 1 });
     const fill = (count: number, prefix: string) => {
       for (let index = 0; index < count; index += 1) {
-        insertOp({ id: `${prefix}-${index}`, action: 'intake_resume', status: 'failed', reach: 'unknown', target: 2, startedMs: 100 + index, completedMs: 100 + index, createdAt: NOW_SEC - 3600 });
+        // 版は今の版以下にする（今の版より後の届かなかった試みは、断られ続けた時の要確認に数えるため）。
+        insertOp({ id: `${prefix}-${index}`, action: 'intake_resume', status: 'failed', reach: 'unknown', target: 1, startedMs: 100 + index, completedMs: 100 + index, createdAt: NOW_SEC - 3600 });
       }
     };
     fill(499, 'unknown');
@@ -1026,10 +1027,26 @@ describe('レビュー（Gemini）の再現', () => {
     expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
   });
 
+  it('前の版の Worker が送っている途中（版なしの送信中の行）は、版つきの行がまだ無くても自動では送らない', async () => {
+    seedState({ status: 'stopped', until: EXPIRES, version: 1 });
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at)
+      VALUES ('old-sending', 'account-2', 'store-shibuya', 'demaecan', 'intake_stop', 'service', 'demaecan', 'pending', 0, ?, ?, ?)`)
+      .run(EXPIRES - 10, EXPIRES - 10, EXPIRES - 10);
+    at(EXPIRES);
+    await sweep();
+    expect(sent).toHaveLength(0);
+    at(EXPIRES + 61);
+    await sweep();
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
+  });
+
   it('毎分の処理は、送った店が後ろの候補にまた出ても、1回の処理で同じ店を2度見ない', async () => {
     addStoreWithTenant('store-b', 'account-b', true);
     seedState({ status: 'stopped', until: EXPIRES, version: 1 });
     seedState({ store: 'store-b', account: 'account-b', service: 'rocketnow', status: 'stopped', until: EXPIRES, version: 1 });
+    // 結果が分からないと停止のまま候補に残り、待ちの時刻だけが進んで後ろのページにまた出る。
+    replies = [timeout, timeout];
     at(EXPIRES);
     expect(await sweepIntakeSync(env, async () => true, { pageSize: 1 })).toEqual({ checked: 2, attempted: 2, failed: 0 });
     expect(sent).toHaveLength(2);
