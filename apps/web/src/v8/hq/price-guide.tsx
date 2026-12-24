@@ -7,9 +7,9 @@ const people = (lineCount: number) => `${friendAllowanceForLineCount(lineCount, 
 
 /** 単価は申込の画面と同じ正本（packages/shared の musubo-pricing）から出す。 */
 const ROWS: { name: string; note?: string; unit?: string; value: string }[] = [
-  { name: 'LINE公式アカウント 1個目', value: formatYen(price.firstLineYen) },
-  { name: 'LINE公式アカウント 2〜5個目', unit: '1個につき', value: formatYen(price.secondToFifthLineYen) },
-  { name: 'LINE公式アカウント 6〜10個目', unit: '1個につき', value: formatYen(price.sixthToTenthLineYen) },
+  { name: 'LINE 1個目', value: formatYen(price.firstLineYen) },
+  { name: 'LINE 2〜5個目', unit: '1個につき', value: formatYen(price.secondToFifthLineYen) },
+  { name: 'LINE 6〜10個目', unit: '1個につき', value: formatYen(price.sixthToTenthLineYen) },
   { name: '統括', note: 'LINEが2個以上のときだけかかります', value: formatYen(price.headquartersYen) },
   {
     name: '友だちの追加',
@@ -18,10 +18,10 @@ const ROWS: { name: string; note?: string; unit?: string; value: string }[] = [
   },
   {
     name: 'Googleビジネス・Instagramの追加',
-    note: 'LINE 1個につき、それぞれ1個まで基本料金に含みます',
+    note: 'LINE 1個につき、それぞれ1個まで基本料金に含みます。2個目からは、多いほうの数で計算します',
     unit: '1個につき', value: formatYen(price.linkedAccountSlotYen),
   },
-  { name: 'LINE公式アカウント 11個以上', value: '個別にお見積もり' },
+  { name: 'LINE 11個以上', value: '個別にお見積もり' },
 ]
 
 /** いまの料金の単価表。契約の記録が無い統括の「請求」に出す。 */
@@ -40,7 +40,7 @@ export default function PriceGuide() {
           </div>
         ))}
       </dl>
-      <p className={styles.note}>年払いは、LINE公式アカウントの料金だけ10%引きになります。</p>
+      <p className={styles.note}>年払いは、LINEの料金だけ10%引きになります。</p>
     </Card>
   )
 }

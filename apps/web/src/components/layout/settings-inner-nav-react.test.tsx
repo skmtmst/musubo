@@ -164,6 +164,7 @@ describe('★V8 設定の中のメニュー', () => {
     fixture.style = 'restaurant'
     const view = render(<SettingsInnerNav />)
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
+    expect(view.getByRole('link', { name: '予約サイト・グルメ媒体' }).getAttribute('href')).toBe('/settings/booking-media')
     expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
   })
 
