@@ -29,6 +29,11 @@ database_id = "5b0fcea8-e05e-42bf-9efa-f2bc4c459552"
 binding = "IMAGES"
 bucket_name = "nen-line-images"
 
+# 予約サイトから届くメールの原文。お客さまの情報が入るため、画像とは別の非公開の保管場所に置く。
+[[r2_buckets]]
+binding = "RAW_MAIL"
+bucket_name = "musubo-raw-mail"
+
 [ai]
 binding = "AI"
 
@@ -58,6 +63,9 @@ DEPLOY_ENV = "production"
 GOOGLE_BUSINESS_ENABLED = "true"
 # 飲食店の機能。本番でも使う。「使い方」で飲食店を選んだアカウントだけに開く。
 RESTAURANT_TEST_ENABLED = "true"
+# 予約メールの取り込みアドレスのドメインと、原文を残す日数。検証は別のドメイン（rs.musubo.jp）を使う。
+RESTAURANT_INTAKE_DOMAIN = "r.musubo.jp"
+RAW_MAIL_RETENTION_DAYS = "90"
 # 返信・店舗情報・写真・投稿のGoogleへの送信を許可する。
 # クライアントIDとシークレットは [vars] に書かず、本番Workerのシークレットとして登録する
 # （GOOGLE_BUSINESS_OAUTH_CLIENT_ID / GOOGLE_BUSINESS_OAUTH_CLIENT_SECRET）。

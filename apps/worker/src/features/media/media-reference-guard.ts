@@ -1,4 +1,5 @@
 import type { MediaDeleteImpactReferenceKind } from '@line-crm/shared';
+import { selectCompoundParts } from '@line-crm/db/src/compound-select.js';
 import { MEDIA_REFERENCE_SOURCES, type MediaReferenceSource } from './media-reference-sources.js';
 
 /**
@@ -86,7 +87,7 @@ function accountIdsOf(raw: string | null): string[] {
 /**
  * 使用元を全部見て、画像を使っている行を返す。
  *
- * ふだんは1回の問い合わせで全部を見る。表が無い環境では使用元ごとに分けて
+ * ふだんは1回の往復で全部を見る（D1 の上限に合わせて文は分け、まとめて送る）。表が無い環境では使用元ごとに分けて
  * 読み、読めなかった表を `skippedTables` に残す。それ以外の失敗は例外のまま
  * 呼び出し側へ返し、「使っていない」とは扱わない。
  */
@@ -110,8 +111,7 @@ export async function findMediaReferences(
   const skippedTables: string[] = [];
   let rows: Row[] = [];
   try {
-    rows = (await db.prepare(withTokens(parts.map(part => part.sql).join(' UNION ALL ')))
-      .bind(tokens, input.mediaId).all<Row>()).results;
+    rows = await selectCompoundParts<Row>(db, parts, { wrap: withTokens, sharedBinds: [tokens, input.mediaId] });
   } catch (error) {
     if (!missingTable(error)) throw error;
     for (const part of parts) {
