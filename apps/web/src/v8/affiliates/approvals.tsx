@@ -1,7 +1,7 @@
 'use client'
 
 import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
-import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 
@@ -315,7 +315,9 @@ export default function ApprovalsTab() {
           }
         } else {
           // 直す入力は無いので、断られた理由と手で払う額をそのまま出す。
-          setActionError(isApiErrorInstance(e) && e.code === 'approval_return_limit' ? e.message : describeApiFailure(e, '承認・却下'))
+          setActionError(isApiErrorInstance(e) && e.code === 'approval_return_limit'
+            ? japaneseDetailOf(e) || '認め直せませんでした。差し引いた分を一度返しているため、もう一度は自動で返せません。差し引いた時の支払明細で額を確かめて、手で振り込んでください。'
+            : describeApiFailure(e, '承認・却下'))
         }
       }
     } finally {
