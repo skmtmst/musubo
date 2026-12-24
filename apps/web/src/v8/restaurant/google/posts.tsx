@@ -587,7 +587,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const [igFirstRatio, setIgFirstRatio] = useState<number | null>(null)
   const [extraPick, setExtraPick] = useState(false)
   const [igCaptionOpen, setIgCaptionOpen] = useState(false)
-  const [previewTab, setPreviewTab] = useState<CropTarget>('google')
+  const [previewTab, setPreviewTab] = useState<'google' | 'instagram'>('google')
   const [previewAt, setPreviewAt] = useState(0)
   const [cropSources, setCropSources] = useState<Partial<Record<CropTarget, CropSource>>>({})
   const [busy, setBusy] = useState<'save' | 'confirm' | null>(null)
