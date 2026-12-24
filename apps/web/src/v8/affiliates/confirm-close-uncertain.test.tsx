@@ -35,7 +35,8 @@ const server = {
   closes: [] as Sent[],
   statements: [] as string[],
   deduction: 0 as number | null,
-  carried: 0,
+  carried: 0 as number | undefined,
+  listed: true,
 }
 const previewBody = (left = server.left) => ({ success: true, data: {
   affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', ...left, periodFrom: null, periodTo: '2026-10-31T14:59:59.999Z', closeDate: null, paymentDate: null, bankDestination: null,
@@ -47,7 +48,7 @@ const person = { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff
 beforeEach(() => {
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, settled: { amount: 5000, conversionCount: 3 }, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [], deduction: 0, carried: 0 })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, settled: { amount: 5000, conversionCount: 3 }, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [], deduction: 0, carried: 0, listed: true })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -64,7 +65,7 @@ beforeEach(() => {
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header }); return server.close() }
-    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, carriedDeduction: { count: server.carried > 0 ? 1 : 0, amount: server.carried }, affiliates: [{ ...person, deduction: server.deduction }], previewVersion: 'a'.repeat(64) } })
+    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [], previewVersion: 'a'.repeat(64) } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
       return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, statementIssued: false }] } : null })
@@ -265,17 +266,29 @@ it('台帳も読めなければ締めるを押せず、読み直すと今の状�
   expect(server.closes).toHaveLength(1)
 })
 
+const DEDUCTED = (amount: string) => `取り消し分 ${amount} は、この確定では差し引かれません。月末の締めで差し引きます。`
+const SHOP_ONLY = 'この店に、差し引ききれていない取り消し分があります。この人の分かは、ここでは分かりません。月末の締めで確かめてください。'
+const UNREADABLE = '取り消し分が残っているか、確認できませんでした。残っていても、この確定では差し引かれません。'
+/* この人の元の報酬は ¥1,000。差し引きがそれより小さければ、この人の取り消し分は全部引けている。 */
 it.each([
-  ['残りが分かる', 3000, 0, '取り消し分 ¥3,000 は、この確定では差し引かれません。月末の締めで差し引きます。'],
-  ['引ききれない残りもある', 1000, 500, '取り消し分 ¥1,000 以上 は、この確定では差し引かれません。月末の締めで差し引きます。'],
-  ['読めない', null, 0, '取り消し分が残っているか、確認できませんでした。残っていても、この確定では差し引かれません。'],
-])('取り消し分の%s時は、確定の窓で差し引かれないと伝える', async (_name, deduction, carried, text) => {
-  Object.assign(server, { deduction, carried })
+  ['この人の残りだけがある', { deduction: 300, carried: 0 }, DEDUCTED('¥300')],
+  ['この人の分は引ききれ、ほかの人の残りがある', { deduction: 300, carried: 500 }, DEDUCTED('¥300')],
+  ['報酬と同じ額まで引き、店にも残りがある', { deduction: 1000, carried: 500 }, `${DEDUCTED('¥1,000')}これより多く残っているかは、ここでは分かりません。`],
+  ['この人が締めの見込みにいなくて、店に残りがある', { listed: false, carried: 500 }, SHOP_ONLY],
+  ['見込みを読めない', { deduction: null }, UNREADABLE],
+  ['店の残りを返さない古い応答で、この人もいない', { listed: false, carried: undefined }, UNREADABLE],
+])('取り消し分の知らせ：%s時は、分かることだけを伝える', async (_name, state, text) => {
+  Object.assign(server, state)
   await openConfirm()
-  expect(screen.getByText(text)).toBeTruthy()
+  expect(screen.getByText(/取り消し分/).textContent).toBe(`要確認：${text}`)
 })
 
-it('取り消し分が無い人には、差し引きの注意を出さない', async () => {
+it.each([
+  ['店にも残りが無い', { carried: 0 }],
+  ['ほかの人の残りだけが店にある', { carried: 500 }],
+  ['この人が見込みにいなくて、店にも残りが無い', { listed: false, carried: 0 }],
+])('取り消し分の知らせ：この人の残りが0で、%s時は出さない', async (_name, state) => {
+  Object.assign(server, state)
   await openConfirm()
   expect(screen.queryByText(/取り消し分/)).toBeNull()
 })
