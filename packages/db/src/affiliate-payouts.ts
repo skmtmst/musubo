@@ -611,8 +611,9 @@ export async function closeAffiliateAccountSettlement(
   try {
     await db.batch(statements);
   } catch (error) {
-    // 値の大きさ・値の数・文の長さの上限は、実行の前に断られる。まとまりは1行も書かれていない。
-    if (REFUSED_BEFORE_RUN.test(error instanceof Error ? error.message : String(error))) return { kind: 'too_many' };
+    // 値の大きさ・値の数・文の長さの上限は、実行の前に断られる。この呼び出しでは1行も書かれていない。
+    // その間に同じ操作の先の送信が締めていれば、そちらを返す。
+    if (REFUSED_BEFORE_RUN.test(error instanceof Error ? error.message : String(error))) return await findClosedByKey(db, input) ?? { kind: 'too_many' };
     // 並行する締めが先に書いた場合は読み直して回収する。同一操作は冪等な
     // duplicateへ、別内容だけ409相当へ。勝者が無い制約違反は投げ直す。
     if (!/UNIQUE|constraint|busy|locked/i.test(error instanceof Error ? error.message : String(error))) throw error;

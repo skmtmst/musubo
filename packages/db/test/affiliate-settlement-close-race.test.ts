@@ -200,6 +200,29 @@ describe('D1が書き込みを断った時', () => {
     expect(rows()).toEqual([0, 0, 0]);
   });
 
+  it('大きさで断られる間に、同じ操作の先の送信が締めていたら、その締めの中身を返す', async () => {
+    const { previewVersion } = await preview();
+    let first: unknown;
+    const late = new Proxy(db, { get: (target, name) => name === 'batch' ? async () => {
+      first = await close(previewVersion);
+      throw new Error('D1_ERROR: string or blob too big: SQLITE_TOOBIG');
+    } : (Reflect.get(target, name) as (...args: never[]) => unknown).bind(target) });
+    const second = await close(previewVersion, { on: late });
+    expect(first).toMatchObject({ kind: 'created', totalAmount: 1000 });
+    expect(second).toEqual({ ...(first as object), kind: 'duplicate' });
+  });
+
+  it('大きさで断られた後に先の締めを確かめられなければ、多すぎて締めていないとは返さない', async () => {
+    const { previewVersion } = await preview();
+    let refused = false;
+    const down = new Proxy(db, { get: (target, name) => {
+      if (name === 'batch') return async () => { refused = true; throw new Error('SQLITE_TOOBIG'); };
+      if (name === 'prepare' && refused) return () => { throw new Error('D1_ERROR: Network connection lost.'); };
+      return (Reflect.get(target, name) as (...args: never[]) => unknown).bind(target);
+    } });
+    await expect(close(previewVersion, { on: down })).rejects.toThrow('Network connection lost');
+  });
+
   it.each(['D1_ERROR: Network connection lost.', 'D1 DB storage operation exceeded timeout which caused object to be reset.', 'D1_ERROR: internal error'])('書けたか分からない時（%s）は、締めていないと言い切らない', async (message) => {
     const { previewVersion } = await preview();
     await expect(close(previewVersion, { on: failing(message) })).rejects.toThrow(message);
