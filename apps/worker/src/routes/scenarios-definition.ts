@@ -2,7 +2,7 @@ import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import type { Context, MiddlewareHandler } from 'hono';
-import { getScenarioById, getFriendScenarioById, getFriendById, jstNow } from '@line-crm/db';
+import { getScenarioById, getFriendScenarioById, getFriendById, jstNow, validateScenarioActionReferences } from '@line-crm/db';
 import type { Scenario as DbScenario, ScenarioStep as DbScenarioStep, FriendScenario as DbFriendScenario, DeliveryMode } from '@line-crm/db';
 import { SUPPORTED_CONDITION_TYPES, isSupportedConditionType } from '../services/step-delivery.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
@@ -89,6 +89,17 @@ export async function requireVisibleScenario(c: Context<Env>, next: () => Promis
     return fail(c, 404, 'SCENARIO_NOT_FOUND');
   }
   await next();
+}
+
+/**
+ * 開始のきっかけにするタグが使えなければ、画面へ返す文。
+ * 別の店のタグを付けると、そのタグ操作で別の店の購読が作られてしまう。
+ * 全店共通のシナリオは、同じ統括の中ならどの店のタグでもよい。
+ */
+export async function triggerTagProblem(db: D1Database, scenarioAccountId: string | null, tagId: string): Promise<string | null> {
+  const check = await validateScenarioActionReferences(db, scenarioAccountId, 'tag', { tagIds: [tagId] });
+  if (check.ok) return null;
+  return check.issue.reason === 'cross-account' ? 'ほかのLINEアカウントのタグは開始条件にできません。' : 'タグが見つかりません。';
 }
 
 /** 移動先や、アクションなどが指す物が使えないという失敗なら、画面へ返す中身にする。DB の部品を差し替えた試験でも動くよう、型ではなく印で見る。 */

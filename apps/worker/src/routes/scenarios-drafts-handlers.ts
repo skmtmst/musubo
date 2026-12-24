@@ -24,7 +24,7 @@ import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.j
 import { resumeQuestionAnswer, registerLegacyQuestionAnswers } from '../features/scenarios/scenario-question-answer/index.js';
 import { LineClient } from '@line-crm/line-sdk';
 
-import { unavailableReferenceProblem, serializeScenario, serializeStep, VALID_DELIVERY_MODES, validateStepSchedule, validateStepCondition, validateQuestionForStorage } from './scenarios-definition.js';
+import { triggerTagProblem, unavailableReferenceProblem, serializeScenario, serializeStep, VALID_DELIVERY_MODES, validateStepSchedule, validateStepCondition, validateQuestionForStorage } from './scenarios-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_scenarios_id_question_answers_1 = async (c: Context<Env, "/api/scenarios/:id/question-answers">) => {
@@ -277,12 +277,16 @@ export const post__api_scenarios_6 = async (c: Context<Env, "/api/scenarios">) =
       return inputError(c, { success: false, error: 'invalid deliveryMode' }, 400, ["deliveryMode"]);
     }
 
+    const triggerTagId = body.triggerTagId || null;
+    const tagProblem = triggerTagId ? await triggerTagProblem(c.env.DB, body.lineAccountId || null, triggerTagId) : null;
+    if (tagProblem) return inputError(c, { success: false, error: tagProblem }, 400, ['triggerTagId']);
+
     let scenario = await createScenario(c.env.DB, {
       name: body.name,
       isActive: body.isActive === true && hasDeliveryAccess(c.get('staff'), 'scenarios', 'publish'),
       description: body.description ?? null,
       triggerType: body.triggerType,
-      triggerTagId: body.triggerTagId ?? null,
+      triggerTagId,
       deliveryMode: deliveryMode as DeliveryMode,
       // 省略時は「並行を許す」。ここを既定で塞ぐと、いま複数のシナリオに
       // 入っている人への配信が止まる。
@@ -435,11 +439,18 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
       return inputError(c, { success: false, error: '移動先に自分自身は選べません。配信が終わらなくなります。' }, 400, ["onCompleteScenarioId"]);
     }
 
+    if (body.triggerTagId) {
+      const existing = await getScenarioById(c.env.DB, id);
+      if (!existing) return fail(c, 404, 'SCENARIO_NOT_FOUND');
+      const tagProblem = await triggerTagProblem(c.env.DB, existing.line_account_id ?? null, body.triggerTagId);
+      if (tagProblem) return inputError(c, { success: false, error: tagProblem }, 400, ['triggerTagId']);
+    }
+
     const updated = await updateScenario(c.env.DB, id, {
       name,
       description: body.description,
       trigger_type: body.triggerType,
-      trigger_tag_id: body.triggerTagId,
+      trigger_tag_id: body.triggerTagId === undefined ? undefined : (body.triggerTagId || null),
       is_active: body.isActive !== undefined ? (body.isActive ? 1 : 0) : undefined,
       allow_concurrent:
         body.allowConcurrent !== undefined ? (body.allowConcurrent ? 1 : 0) : undefined,

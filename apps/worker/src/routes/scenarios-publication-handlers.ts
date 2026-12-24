@@ -13,7 +13,7 @@ import { getScenarioTriggers, addScenarioTrigger, removeScenarioTrigger } from '
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { unavailableReferenceProblem, validScenarioPublishKey, serializeAction, VALID_ACTION_HOOKS, VALID_ACTION_TYPES, validateActionConfig, runTestSend, requireScenarioAccountScope, parseJson, runFriendScenarioOp, serializeFriendScenario } from './scenarios-definition.js';
+import { triggerTagProblem, unavailableReferenceProblem, validScenarioPublishKey, serializeAction, VALID_ACTION_HOOKS, VALID_ACTION_TYPES, validateActionConfig, runTestSend, requireScenarioAccountScope, parseJson, runFriendScenarioOp, serializeFriendScenario } from './scenarios-definition.js';
 import type { Context } from 'hono';
 
 export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/scenarios/:id/publish">) => {
@@ -460,15 +460,8 @@ export const post__api_scenarios_id_triggers_9 = async (c: Context<Env, "/api/sc
     if (!scenario) return fail(c, 404, 'SCENARIO_NOT_FOUND');
 
     if (kind === 'tag_added') {
-      // 別の店のタグを開始条件に付けると、そのタグ操作で別の店の購読が作られてしまう。
-      // 全店共通のシナリオは、同じ統括の中ならどの店のタグでもよい。
-      const check = await validateScenarioActionReferences(c.env.DB, scenario.line_account_id, 'tag', { tagIds: [body.tagId] });
-      if (!check.ok) {
-        return inputError(c, {
-          success: false,
-          error: check.issue.reason === 'cross-account' ? 'ほかのLINEアカウントのタグは開始条件にできません。' : 'タグが見つかりません。',
-        }, 400, ["tagId"]);
-      }
+      const problem = await triggerTagProblem(c.env.DB, scenario.line_account_id, String(body.tagId));
+      if (problem) return inputError(c, { success: false, error: problem }, 400, ["tagId"]);
     }
 
     await addScenarioTrigger(c.env.DB, scenarioId, kind as 'friend_add' | 'tag_added' | 'form_answer' | 'booking_confirmed', body.tagId ?? null);

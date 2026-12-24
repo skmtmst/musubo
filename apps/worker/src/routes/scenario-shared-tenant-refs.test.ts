@@ -141,6 +141,51 @@ describe('きっかけのタグ', () => {
   });
 });
 
+describe('開始タグ（triggerTagId）の保存', () => {
+  const create = (lineAccountId: string | null, triggerTagId: unknown) =>
+    api('/api/scenarios', 'POST', { name: '作成', triggerType: 'tag_added', lineAccountId, triggerTagId });
+  const saved = (id: string) => get<{ trigger_tag_id: string | null; name: string }>('SELECT trigger_tag_id, name FROM scenarios WHERE id = ?', id);
+  const count = () => get<{ n: number }>('SELECT COUNT(*) AS n FROM scenarios').n;
+
+  it.each([['全店共通', null], ['店', 'acc-1']] as const)('作成：%sのシナリオは、別の統括のタグと無いタグを同じ文で断り、何も作らない', async (_name, account) => {
+    const before = count();
+    const other = await create(account, 'tag-other');
+    expect([other.status, other.body.error]).toEqual([400, 'タグが見つかりません。']);
+    expect(await create(account, 'no-such-tag')).toEqual(other);
+    expect(count()).toBe(before);
+  });
+
+  it('作成：全店共通は同じ統括のどの店のタグでもよく、店のシナリオは別の店のタグを断る', async () => {
+    expect((await create(null, 'tag-shop2')).status).toBe(201);
+    const before = count();
+    const shop = await create('acc-1', 'tag-shop2');
+    expect([shop.status, shop.body.error]).toEqual([400, 'ほかのLINEアカウントのタグは開始条件にできません。']);
+    expect(count()).toBe(before);
+  });
+
+  it.each([null, ''])('作成：タグの指定なし（%j）は、そのまま作れる', async (tagId) => {
+    const before = count();
+    expect((await create('acc-1', tagId)).status).toBe(201);
+    expect(count()).toBe(before + 1);
+  });
+
+  it.each(['shared', 'store'])('更新：%s のシナリオは、別の統括のタグと無いタグを同じ文で断り、ほかの欄も書かない', async (id) => {
+    const put = (triggerTagId: string) => api(`/api/scenarios/${id}`, 'PUT', { name: '書き換え', triggerTagId });
+    const other = await put('tag-other');
+    expect([other.status, other.body.error]).toEqual([400, 'タグが見つかりません。']);
+    expect(await put('no-such-tag')).toEqual(other);
+    expect(saved(id)).toEqual({ trigger_tag_id: null, name: id });
+  });
+
+  it('更新：使えるタグは保存でき、空にすると外れる', async () => {
+    expect((await api('/api/scenarios/shared', 'PUT', { triggerTagId: 'tag-shop2' })).status).toBe(200);
+    expect(saved('shared').trigger_tag_id).toBe('tag-shop2');
+    expect((await api('/api/scenarios/store', 'PUT', { triggerTagId: 'tag-shop2' })).status).toBe(400);
+    expect((await api('/api/scenarios/shared', 'PUT', { triggerTagId: '' })).status).toBe(200);
+    expect(saved('shared').trigger_tag_id).toBeNull();
+  });
+});
+
 describe('質問の選択肢の保存', () => {
   const update = (id: string, choice: Record<string, unknown>) => api(`/api/scenarios/${id}/steps/${id}-step`, 'PUT', { question: question(choice) });
   const create = (id: string, choice: Record<string, unknown>) =>
