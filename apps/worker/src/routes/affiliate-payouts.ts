@@ -395,7 +395,7 @@ function statementPreparing(c: Context<Env>) {
 const STATEMENT_LINK_REFUSAL = {
   expired: { code: 'STATEMENT_LINK_EXPIRED', error: '明細のリンクの期限が切れています。知らせは送っていません' },
   ending: { code: 'STATEMENT_LINK_EXPIRED', error: '明細のリンクの期限まで1日を切っています。届いた時に開けないおそれがあるため、知らせは送っていません' },
-  unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: 'この方は明細のリンクを開けない状態です。知らせは送っていません' },
+  unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: '明細のリンクを開けない状態です。知らせは送っていません。LIFFの設定と、この方の友だちの状態を確かめてください' },
 } as const;
 
 async function ensureExistingStatementPdf(

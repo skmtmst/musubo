@@ -73,7 +73,7 @@ it.each([
   ['知らせの記録が無い', issued('unknown', false, { notificationRecorded: false }), '明細は作りました。知らせたかは記録がありません', null],
   ['リンクの期限切れ', issued('failed', false, { statementLinkState: 'expired' }), '明細のリンクの期限が切れています。LINEの知らせは送れません', null],
   ['リンクの期限まで1日未満', issued('failed', false, { statementLinkState: 'ending' }), '明細のリンクの期限まで1日を切っています。LINEの知らせは送れません', null],
-  ['リンクを開けない人', issued('failed', false, { statementLinkState: 'unopenable' }), 'この方は明細のリンクを開けない状態です。LINEの知らせは送れません', null],
+  ['リンクを開けない人', issued('failed', false, { statementLinkState: 'unopenable' }), '明細のリンクを開けない状態です。LINEの知らせは送れません', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
   server.items = [item]

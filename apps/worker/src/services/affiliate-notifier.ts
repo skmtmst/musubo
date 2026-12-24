@@ -1,6 +1,7 @@
 import { formatYen as sharedFormatYen } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { LineClient } from '@line-crm/line-sdk';
+import { customerDownloadTarget } from './download-entrypoints.js';
 import { resolveLineToken } from './line-token.js';
 import {
   classifyLineOutboundFailure,
@@ -105,7 +106,7 @@ export async function buildAffiliateStatementOutboundMeta(
   };
 }
 
-/** 送る直前に、受取人が本当に開けるかを、期限とファイルの両方で確かめる。 */
+/** 送る直前に、受取人が本当に開けるかを、期限・お店の LIFF・ファイルで確かめる。 */
 async function statementNoticeLink(
   input: { db: D1Database; files: Pick<R2Bucket, 'head'>; tenantId: string; lineAccountId: string; affiliateId: string; statementId: string },
   recipientAccountId: string | null,
@@ -114,6 +115,7 @@ async function statementNoticeLink(
   const { state, objectKey } = await getStatementLinkState(input.db, { ...input, nowMs });
   if (state !== 'open') return state;
   if (recipientAccountId !== input.lineAccountId || !objectKey) return 'unopenable';
+  if (!await customerDownloadTarget(input.db, input.lineAccountId, 'statements', input.statementId)) return 'unopenable';
   return await input.files.head(objectKey) ? 'open' : 'unopenable';
 }
 

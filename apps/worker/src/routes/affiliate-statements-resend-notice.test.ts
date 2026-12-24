@@ -39,6 +39,7 @@ describe('明細の知らせだけを送り直す', () => {
     sqlite.exec(`
       INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id, is_active)
       VALUES ('account-1', 'channel-1', '本店', 'token-1', 'secret', '${TENANT}', 1), ('account-2', 'channel-2', '別の店', 'token-2', 'secret', '${TENANT}', 1);
+      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh' WHERE id = 'account-1';
       INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES ('friend-1', 'U_ONE', '田中', 'account-1');
       INSERT INTO affiliates (id, name, code, commission_rate, friend_id, tenant_id, line_account_id, hold_days, is_active)
       VALUES ('affiliate-1', '田中', 'tanaka', 0, 'friend-1', '${TENANT}', 'account-1', 0, 1), ('affiliate-2', '鈴木', 'suzuki', 0, NULL, '${TENANT}', 'account-1', 0, 1);
@@ -290,6 +291,7 @@ describe('明細の知らせだけを送り直す', () => {
   it.each([
     ['ファイルが置き場に無い', () => { files.clear(); }],
     ['受取人が別の店に移っている', () => { sqlite.exec("UPDATE friends SET line_account_id = 'account-2'"); }],
+    ['お店の LIFF の設定が無い', () => { sqlite.exec('UPDATE line_accounts SET liff_id = NULL'); }],
     ['期限の記録が無い', () => { sqlite.exec('UPDATE affiliate_statements SET expires_at = NULL'); }],
   ])('%s明細は、開けないリンクを送らない', async (_name, breakLink) => {
     await failedOnce();
