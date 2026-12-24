@@ -643,6 +643,26 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(1);
   });
 
+  test('再試行の後に「待つ」を始める前で止まっても、再試行の予定から数える', async () => {
+    const hook = { id: 'hook', type: 'flaky', params: {}, onFailure: 'stop' };
+    const runId = await start('form_submitted', [hook, WAIT, ...SEND_THEN_TAG]);
+    await comeBack('受信で復元', 60.5);
+    let failures = 1;
+    let planned: unknown;
+    const executors = { ...createAutomationActionExecutors({ createLineClient: () => line as never, resolveLineAccessToken: async () => 'token', emitEvent: async () => {} }),
+      flaky: async () => {
+        planned = (db.raw.prepare('SELECT resume_at FROM automation_runs').get() as { resume_at: unknown }).resume_at;
+        if (failures-- > 0) throw new Error('一時的な失敗');
+      } };
+    for (const now of [0, 1]) await processAutomationRun(db.db, runId, { now: at(now), executors });
+    // 1分の再試行は終わり、「待つ」をつかんだ所で止まった形へ戻す。
+    db.raw.prepare("UPDATE automation_runs SET status='running',resume_at=?,lease_expires_at=? WHERE id=?").run(planned as string | null, at(6), runId);
+    db.raw.prepare("UPDATE automation_run_steps SET status='running',output_json=NULL,lease_expires_at=? WHERE step_key='wait'").run(at(6));
+    for (const now of [7, 200]) await processAutomationRun(db.db, runId, { now: at(now), executors });
+    expect(planned).toBe(at(1));
+    expect(sent()).toBe(1);
+  });
+
   test('担当者が再開した時刻を、送信Webhookの本文には出さない', async () => {
     db.raw.exec("INSERT INTO outgoing_webhooks(id,line_account_id,name,url,event_types,is_active) VALUES('w','a','外部','https://example.test/hook','[]',1)");
     const runId = await start('form_submitted', [{ id: 'hook', type: 'send_webhook', params: { webhookId: 'none' }, onFailure: 'stop' }]);
