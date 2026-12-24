@@ -29,6 +29,8 @@ import type { Env } from '../worker-env.js';
 import { denyReadOnly, requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { NenRankSyncError, buildNenRankSyncPayload, pushNenRankSettingsToEc } from '../services/nen-rank-sync.js';
+import { rankTagName } from '../services/nen-rank-tag-name.js';
+import { listRankTagUses } from '../services/nen-rank-tag-uses.js';
 import { refreshAllNenTags } from '../services/nen-tag-sync.js';
 import { deleteNenRank, NenRankDeleteError, countRankMembers, rankDeleteMembers, type ConfirmedRankMember } from '../services/nen-rank-delete.js';
 import { getMemberRankSync, syncMemberRanks } from '../services/nen-member-rank-sync.js';
@@ -67,14 +69,15 @@ function accountIdFrom(c: Context<Env>, body?: Record<string, unknown> | null): 
   return (fromBody || fromQuery).trim();
 }
 
-async function requireAccount(c: Context<Env>, accountId: string): Promise<Response | null> {
+/** beforeSave は、読むだけの口でも保存と同じ条件で通す。契約が切れた店の閲覧の例外を使わない。 */
+async function requireAccount(c: Context<Env>, accountId: string, options: { beforeSave?: boolean } = {}): Promise<Response | null> {
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
   if (isNenMemberPath(c.req.path)) {
     const availability = await accountFeatureAvailability(c.env.DB, accountId, 'ec_commerce');
-    const readOnlyContract = (c.req.method === 'GET' || c.req.method === 'HEAD') && availability.reason === 'contract_unavailable';
+    const readOnlyContract = !options.beforeSave && (c.req.method === 'GET' || c.req.method === 'HEAD') && availability.reason === 'contract_unavailable';
     if (!await hasNenMemberAccess(c.env.DB, accountId) || (!availability.effectiveEnabled && !readOnlyContract)) {
       return c.json({ success: false, error: 'この機能は使えません', code: 'FEATURE_UNAVAILABLE' }, 403);
     }
@@ -116,7 +119,7 @@ async function ensureRankTags(db: D1Database, ranks: NenRankSetting[], now: stri
       result.push(rank);
       continue;
     }
-    const tag = await findOrCreateGlobalTag(db, { name: `[会員] ランク：${rank.name}`, color: '#10B981' });
+    const tag = await findOrCreateGlobalTag(db, { name: rankTagName(rank.name), color: '#10B981' });
     await setNenRankTagId(db, rank.id, tag.id, now);
     result.push({ ...rank, tag_id: tag.id });
   }
@@ -191,6 +194,22 @@ nenRanks.get('/api/nen/rank-settings', async (c) => {
   const denied = await requireAccount(c, accountId);
   if (denied) return denied;
   return c.json({ success: true, data: await settingsResponse(c, accountId) });
+});
+
+const MAX_RANKS = 8;
+const MAX_RANK_NAME = 20;
+
+/** 保存の前に見せる、ランクのタグが付く・外れるで動くもの。rankName は、まだタグが無いランクの入力中の名前。 */
+nenRanks.get('/api/nen/rank-settings/tag-uses', requireRole('owner', 'admin'), denyReadOnly(), async (c) => {
+  const accountId = accountIdFrom(c);
+  const denied = await requireAccount(c, accountId, { beforeSave: true });
+  if (denied) return denied;
+  const newRankNames = (c.req.queries('rankName') ?? []).map((name) => name.trim()).filter(Boolean);
+  if (newRankNames.length > MAX_RANKS || newRankNames.some((name) => name.length > MAX_RANK_NAME)) {
+    return inputError(c, { success: false, error: 'ランク名を確認してください' }, 400, ['rankName']);
+  }
+  const { canSeeUnassigned } = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+  return c.json({ success: true, data: await listRankTagUses(c.env.DB, accountId, { newRankNames, canSeeUnassigned }) });
 });
 
 nenRanks.post('/api/nen/rank-settings/initialize', requireRole('owner', 'admin'), denyReadOnly(), inputJsonBoundary({"accountId":["string"]}), async (c) => {

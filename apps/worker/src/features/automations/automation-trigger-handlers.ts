@@ -97,6 +97,9 @@ const EVENT_FILTER_KEYS: Record<string, ReadonlySet<string>> = {
   response_overdue: new Set(['dueAt']),
 };
 
+/** 1つの出来事で見に行く自動化の上限。 */
+const EVENT_CANDIDATE_LIMIT = 100;
+
 interface AutomationCandidate {
   automation_id: string;
   priority: number;
@@ -265,16 +268,16 @@ async function startCandidate(
   }
 }
 
-export async function dispatchAutomationEvent(
+/** 出来事が起きたとき見に行く、公開して動いている自動化。 */
+async function readEventCandidates(
   db: D1Database,
-  input: AutomationEventInput,
-  options: AutomationTriggerOptions = {},
-): Promise<AutomationDispatchItem[]> {
-  if (!input.lineAccountId || !input.sourceEventId || !EVENT_TRIGGER_TYPES.has(input.eventType)) return [];
-  const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
+  lineAccountId: string,
+  eventType: string,
+  limit: number,
+): Promise<Array<AutomationCandidate & { name: string }>> {
   const [eventRows, supportRows] = await Promise.all([
     db.prepare(
-    `SELECT d.id AS automation_id, d.priority, v.trigger_type, v.trigger_config, v.condition_config
+    `SELECT d.id AS automation_id, d.name, d.priority, v.trigger_type, v.trigger_config, v.condition_config
        FROM automation_definitions d
        JOIN automation_versions v
          ON v.id = d.current_published_version_id
@@ -282,9 +285,9 @@ export async function dispatchAutomationEvent(
       WHERE d.line_account_id = ? AND d.status = 'active' AND v.trigger_type = ?
       ORDER BY d.priority DESC, d.created_at ASC
       LIMIT ?`,
-    ).bind(input.lineAccountId, input.eventType, limit).all<AutomationCandidate>(),
+    ).bind(lineAccountId, eventType, limit).all<AutomationCandidate & { name: string }>(),
     db.prepare(
-      `SELECT d.id AS automation_id, d.priority, v.trigger_type, v.trigger_config, v.condition_config
+      `SELECT d.id AS automation_id, d.name, d.priority, v.trigger_type, v.trigger_config, v.condition_config
          FROM automation_definitions d
          JOIN automation_versions v
            ON v.id = d.current_published_version_id
@@ -293,12 +296,42 @@ export async function dispatchAutomationEvent(
           AND v.trigger_type = 'support_mark_change'
         ORDER BY d.priority DESC, d.created_at ASC
         LIMIT ?`,
-    ).bind(input.lineAccountId, limit).all<AutomationCandidate>(),
+    ).bind(lineAccountId, limit).all<AutomationCandidate & { name: string }>(),
   ]);
+  return [...(eventRows.results ?? []), ...(supportRows.results ?? [])];
+}
+
+/** 出来事のどれかで動く自動化。設定が壊れていて起動できないものは含めない。友だちごとの条件は見ない。 */
+export async function listAutomationsForEvents(
+  db: D1Database,
+  lineAccountId: string,
+  eventType: string,
+  events: ReadonlyArray<Record<string, unknown>>,
+): Promise<Array<{ id: string; name: string }>> {
+  const candidates = await readEventCandidates(db, lineAccountId, eventType, EVENT_CANDIDATE_LIMIT);
+  return candidates.filter((candidate) => {
+    try {
+      parseTargetCondition(candidate.condition_config);
+      return events.some((eventData) =>
+        matchesEventTrigger(candidate, { lineAccountId, eventType, sourceEventId: '', eventData }));
+    } catch {
+      return false;
+    }
+  }).map((candidate) => ({ id: candidate.automation_id, name: candidate.name }));
+}
+
+export async function dispatchAutomationEvent(
+  db: D1Database,
+  input: AutomationEventInput,
+  options: AutomationTriggerOptions = {},
+): Promise<AutomationDispatchItem[]> {
+  if (!input.lineAccountId || !input.sourceEventId || !EVENT_TRIGGER_TYPES.has(input.eventType)) return [];
+  const limit = Math.max(1, Math.min(options.limit ?? EVENT_CANDIDATE_LIMIT, 500));
+  const candidates = await readEventCandidates(db, input.lineAccountId, input.eventType, limit);
 
   const results: AutomationDispatchItem[] = [];
   let supportMarkWinnerChosen = false;
-  for (const candidate of [...(eventRows.results ?? []), ...(supportRows.results ?? [])]) {
+  for (const candidate of candidates) {
     try {
       if (!matchesEventTrigger(candidate, input)) continue;
       if (candidate.trigger_type === SUPPORT_MARK_TRIGGER_TYPE) {

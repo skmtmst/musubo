@@ -2,7 +2,7 @@ import { resolveRankMileageMultiplier, resolveMileageMultiplier } from './multip
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { jstNow } from '../utils.js';
 import { type ReferralMileageBeneficiary, type MileageLedgerEntry, type ApplyMileageRulesInput, type EngagementEvent, type MileageRuleRow, type MileageRuleConditions } from './types.js';
-import { resolvePinnedRuleRow } from './rules.js';
+import { listPinnedMileageRules } from './rules.js';
 import { postMileageEntry, recordEngagementEvent, enqueueMileageEvent } from './events.js';
 import { resolveReferralMileageBeneficiary, mileageGrantExpiresAt, getMileageAvailableBalance, reserveMileageGrantNotification, renderMileageGrantNotification, reverseMileageGrantsForCancellation } from './grants-beneficiaries.js';
 
@@ -59,40 +59,9 @@ export async function applyMileageRulesImmediately(
       .all<MileageRuleRow>();
     ruleRows = rulesResult.results;
   } else {
-    const resolved: MileageRuleRow[] = [];
-    for (const [ruleId, versionNumber] of Object.entries(pinned)) {
-      const row = await resolvePinnedRuleRow(db, { ruleId, versionNumber });
-      if (!row) continue;
-      if (row.program_id !== 'default') continue;
-      if (row.event_type !== input.eventType) continue;
-      if (row.source !== null && row.source !== input.source) continue;
-      if (row.is_active !== 1) continue;
-      // 固定したのは所属ルールだけ。全店共通は下の live 読みで拾う。
-      if (row.line_account_id === null) continue;
-      if (row.line_account_id !== friend.line_account_id) continue;
-      if (row.valid_from !== null && row.valid_from > occurredAt) continue;
-      if (row.valid_until !== null && row.valid_until < occurredAt) continue;
-      resolved.push(row);
-    }
-    const globalsResult = await db
-      .prepare(
-        `SELECT * FROM mileage_rules
-          WHERE program_id = 'default'
-            AND event_type = ?
-            AND (source IS NULL OR source = ?)
-            AND is_active = 1
-            AND line_account_id IS NULL
-            AND (valid_from IS NULL OR valid_from <= ?)
-            AND (valid_until IS NULL OR valid_until >= ?)
-          ORDER BY created_at ASC, id ASC`,
-      )
-      .bind(input.eventType, input.source, occurredAt, occurredAt)
-      .all<MileageRuleRow>();
-    ruleRows = [...resolved, ...globalsResult.results].sort((a, b) =>
-      a.created_at < b.created_at ? -1
-      : a.created_at > b.created_at ? 1
-      : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-    );
+    ruleRows = await listPinnedMileageRules(db, {
+      eventType: input.eventType, source: input.source, lineAccountId: friend.line_account_id, occurredAt, pinned,
+    });
   }
 
   const identityKey = friend.user_id ? `user:${friend.user_id}` : `friend:${friend.id}`;

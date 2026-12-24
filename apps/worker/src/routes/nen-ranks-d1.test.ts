@@ -115,6 +115,7 @@ describe('全会員APIのアカウント保護', () => {
   const endpoints = [
     ['GET', '/api/nen/members'], ['GET', '/api/nen/rank-settings'],
     ['POST', '/api/nen/rank-settings/initialize'], ['PUT', '/api/nen/rank-settings'],
+    ['GET', '/api/nen/rank-settings/tag-uses'],
     ['PUT', '/api/nen/lifetime-milestones'], ['POST', '/api/nen/rank-settings/resync'],
     ['DELETE', '/api/nen/rank-settings/rank-id'], ['GET', '/api/nen/rank-settings/rank-id/delete-preview'],
     ['GET', '/api/nen/rank-settings/member-sync/op'], ['POST', '/api/nen/rank-settings/member-sync/op/retry'],
