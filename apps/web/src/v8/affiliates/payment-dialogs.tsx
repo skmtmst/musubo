@@ -31,29 +31,38 @@ export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
 
 /**
  * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
- * lost は返事が途切れた時、refused は断られて何も締めていない時、tooMany は件数が多すぎて断られた時、
+ * lost は返事が途切れた時、refused は断られた時、tooMany は件数が多すぎて断られた時、
  * debitLeft は前の締めで引ききれなかった取り消しが残っていて断られた時（left は人数と残りの額）、
+ * earlier は、その前に送った締めが済んだか分からないまま断られた時（この間は「何も締めていない」と言わない）、
  * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
  */
+type DebitLeft = { affiliateCount: number; amount: number }
+/** 押し直しても通らない断り。もう押す物が無いので、窓は［閉じる］だけにする。 */
+type Stopped = { reason: 'tooMany'; earlier: boolean } | { reason: 'debitLeft'; earlier: boolean; left: DebitLeft | null }
 type Rereading =
-  | { reason: 'lost' | 'refused'; stage: 'reading' }
+  | { reason: 'lost'; stage: 'reading' }
+  | { reason: 'refused'; stage: 'reading'; earlier: boolean }
+  | Stopped & { stage: 'reading' }
   | { reason: 'duplicate'; stage: 'reading'; result: AffiliateAccountSettlementResult; sent: HeldClose }
 type CloseCheck =
   | Rereading
   | { reason: 'unreadable'; stage: 'unreadable'; target: Rereading }
-  | { reason: 'lost' | 'refused' | 'tooMany'; stage: 'open' }
-  | { reason: 'debitLeft'; stage: 'open'; left: { affiliateCount: number; amount: number } | null }
+  | { reason: 'lost'; stage: 'open' }
+  | { reason: 'refused'; stage: 'open'; earlier: boolean }
+  | Stopped & { stage: 'open' }
   | { reason: 'duplicate'; stage: 'other'; result: AffiliateAccountSettlementResult; other: AffiliateSettlementResume }
 
+const isStopped = <T extends { reason: string }>(about: T | null): about is T & Stopped => about?.reason === 'tooMany' || about?.reason === 'debitLeft'
+
+function stoppedReason(about: Stopped): string[] {
+  if (about.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。']
+  return [
+    '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
+    ...(about.left ? [`残っているのは ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
+  ]
+}
+
 function closeCheckSentences(check: CloseCheck, left: number): string[] {
-  if (check.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。', '何も締めていません。', '担当へ連絡してください。']
-  if (check.reason === 'debitLeft') {
-    return [
-      '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
-      ...(check.left ? [`残っているのは ${formatNumber(check.left.affiliateCount)} 人、${formatYen(check.left.amount)} です。`] : []),
-      '何も締めていません。', '担当へ連絡してください。',
-    ]
-  }
   const about = check.stage === 'unreadable' ? check.target : check
   if (about.reason === 'duplicate') {
     const heading = `前に送った操作で、締めてありました（${closedSummary(about.result)}）。`
@@ -63,21 +72,28 @@ function closeCheckSentences(check: CloseCheck, left: number): string[] {
       : [heading, '締めた記録を、まだ読み出せていません。', '少し待って、読み直してください。']
   }
   const lost = about.reason === 'lost'
-  const heading = lost ? '期間を締められたか、確認できませんでした。' : '締める成果か差し引きが変わったため、締めていません。'
-  if (check.stage === 'reading') return [heading, '今の状態を読み直しています。']
-  if (check.stage === 'unreadable') return [heading, '今の状態も読み直せませんでした。', '通信を確かめて、読み直してください。']
+  const earlier = !lost && about.earlier
+  const heading = lost ? ['期間を締められたか、確認できませんでした。']
+    : isStopped(about) ? [...stoppedReason(about), earlier ? EARLIER_UNSURE : '何も締めていません。']
+      : earlier ? ['締める内容が変わったため、今の送信は通りませんでした。', EARLIER_UNSURE] : ['締める成果か差し引きが変わったため、締めていません。']
+  if (check.stage === 'reading') return [...heading, '今の状態を読み直しています。']
+  if (check.stage === 'unreadable') return [...heading, '今の状態も読み直せませんでした。', '通信を確かめて、読み直してください。']
   /* 記録が無くても、送った締めが後から届くことがある。締めていないとは言い切らない。 */
-  if (lost) return [heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
-  if (left === 0) return [heading, '今、締められる成果はありません。']
-  return [heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。']
+  if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
+  const wait = earlier ? ['少し待って、読み直してください。'] : []
+  if (isStopped(about)) return [...heading, ...wait, '担当へ連絡してください。']
+  if (left === 0) return [...heading, '今、締められる成果はありません。', ...wait]
+  return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
 }
+
+const EARLIER_UNSURE = '前に送った締めが済んだかは、まだ確認できません。'
 
 export const OTHER_CLOSE_STATEMENTS = '前の締めの明細は、その人の「確定した支払い」から出せます。'
 
-/** サーバーが、この鍵で締めた記録が無いことを確かめた上で断った時の番号。 */
+/** 今の送信では締めていないと、サーバーが言い切った時の番号。前に送った締めが後から済むことは、この番号では否定できない。 */
 const NOT_CLOSED_CODES = new Set(['VERSION_CONFLICT', 'NOTHING_TO_CLOSE', 'IDEMPOTENCY_CONFLICT', 'TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT'])
 
-function debitLeftOf(data: unknown): { affiliateCount: number; amount: number } | null {
+function debitLeftOf(data: unknown): DebitLeft | null {
   const left = data as { affiliateCount?: unknown; amount?: unknown } | null | undefined
   return typeof left?.affiliateCount === 'number' && typeof left.amount === 'number' ? { affiliateCount: left.affiliateCount, amount: left.amount } : null
 }
@@ -163,15 +179,16 @@ export function SettlementCloseDialog({
         }
       } else if (found) found.show()
       if (found) {
-        onFoundClosed(target.reason, found.ledger)
+        onFoundClosed(target.reason === 'duplicate' ? 'duplicate' : target.reason === 'lost' || target.earlier ? 'lost' : 'refused', found.ledger)
         onClose()
         return
       }
       if (target.reason === 'refused') {
         if (!latest?.success || !Array.isArray(latest.data.affiliates)) throw new Error('settlement preview unavailable')
         onPreview(latest.data)
-        setCheck({ reason: 'refused', stage: 'open' })
-      } else setCheck({ reason: 'lost', stage: 'open' })
+        setCheck({ ...target, stage: 'open' })
+      } else if (isStopped(target)) setCheck({ ...target, stage: 'open' })
+      else setCheck({ reason: 'lost', stage: 'open' })
     } catch {
       if (opened.current === turn) setCheck({ reason: 'unreadable', stage: 'unreadable', target })
     } finally {
@@ -209,10 +226,14 @@ export function SettlementCloseDialog({
       if (opened.current !== turn) return
       const code = isApiErrorInstance(cause) ? cause.code ?? '' : ''
       if (NOT_CLOSED_CODES.has(code)) {
-        settle(code === 'IDEMPOTENCY_CONFLICT' ? null : { ...sent, unsure: false })
-        if (code === 'TOO_MANY_TO_CLOSE') setCheck({ reason: 'tooMany', stage: 'open' })
-        else if (code === 'DEDUCTION_LEFT') setCheck({ reason: 'debitLeft', stage: 'open', left: debitLeftOf(isApiErrorInstance(cause) ? cause.data : null) })
-        else await readAgain({ reason: 'refused', stage: 'reading' })
+        /* 鍵が別の内容で使われていた時だけ、前の送信はもう済みようが無い。ほかの断りでは、前の分からなさを残す。 */
+        const earlier = code !== 'IDEMPOTENCY_CONFLICT' && (before?.unsure ?? false)
+        settle(code === 'IDEMPOTENCY_CONFLICT' ? null : { ...sent, unsure: earlier })
+        const stopped: Stopped | null = code === 'TOO_MANY_TO_CLOSE' ? { reason: 'tooMany', earlier }
+          : code === 'DEDUCTION_LEFT' ? { reason: 'debitLeft', earlier, left: debitLeftOf(isApiErrorInstance(cause) ? cause.data : null) } : null
+        if (!stopped) await readAgain({ reason: 'refused', stage: 'reading', earlier })
+        else if (earlier) await readAgain({ ...stopped, stage: 'reading' })
+        else setCheck({ ...stopped, stage: 'open' })
         return
       }
       if (isUncertainFailure(cause)) {
@@ -236,9 +257,10 @@ export function SettlementCloseDialog({
   const duplicate = about?.reason === 'duplicate' ? about.result : null
   const unreadable = check?.stage === 'unreadable'
   /* もう押す物が無い時は［閉じる］だけにする。 */
-  const finished = duplicate !== null || check?.reason === 'tooMany' || check?.reason === 'debitLeft'
+  const finished = duplicate !== null || isStopped(about)
   const reread: Rereading | null = check?.stage === 'unreadable' ? check.target
-    : check?.reason === 'lost' && check.stage === 'open' ? { reason: 'lost', stage: 'reading' } : null
+    : check?.stage !== 'open' ? null
+      : check.reason === 'lost' ? { reason: 'lost', stage: 'reading' } : check.earlier ? { ...check, stage: 'reading' } : null
 
   return (
     <SaveErrorScope errors={saveErrors}><Dialog

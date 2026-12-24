@@ -884,14 +884,97 @@ it('一度も途切れていない締めが、締めと関係の無い理由で�
   expect(within((await openClose()).dialog).queryByText(closeNote)).toBeNull()
 })
 
-it('締めていないと答えが返ったら、次に開く窓では確認中とは言わない', async () => {
-  const { dialog, submit } = await closeLandsLate()
+it('初めての締めに、締めていないと答えが返ったら、次に開く窓では確認中とは言わない', async () => {
+  const { dialog, submit } = await openClose()
+  server.period = { totalAmount: 700, conversionCount: 2, previewVersion: 'b'.repeat(64) }
   server.close = refuseClose('VERSION_CONFLICT')
   fireEvent.click(submit)
   await within(dialog).findByText('今の内容に替えました。')
   expect(within(dialog).getByText('¥700')).toBeTruthy()
   cleanup()
   expect(within((await openClose()).dialog).queryByText(closeNote)).toBeNull()
+})
+
+const earlierNote = '前に送った締めが済んだかは、まだ確認できません。'
+it.each([
+  ['対象が変わった', 'VERSION_CONFLICT', 700, '押しても、二重には締めません。'],
+  ['締める成果が無い', 'NOTHING_TO_CLOSE', 0, '今、締められる成果はありません。'],
+  ['成果が多すぎる', 'TOO_MANY_TO_CLOSE', 700, '担当へ連絡してください。'],
+  ['差し引きの残りがある', 'DEDUCTION_LEFT', 700, '担当へ連絡してください。'],
+])('前の締めが分からない間に次が断られても（%s）、締めていないとは言わず、分からないまま残し、後から済んだ記録を出す', async (_name, code, totalAmount, text) => {
+  const { dialog, submit } = await closeLandsLate()
+  const { key } = server.closes[0]!
+  server.period = { totalAmount, conversionCount: totalAmount ? 2 : 0, previewVersion: 'b'.repeat(64) }
+  server.close = refuseClose(code)
+  fireEvent.click(submit)
+  await within(dialog).findByText(text)
+  expect(within(dialog).getByText(earlierNote)).toBeTruthy()
+  expect(dialog.textContent).not.toMatch(/締めていません|締めてあります/)
+  expect(Boolean(within(dialog).queryByRole('button', { name: '締める' }))).toBe(!['TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT'].includes(code))
+  expect(readHeldClose('acc-1', PERIOD)).toMatchObject({ key, unsure: true })
+  await screen.findByText('締めたか確認中です')
+  server.closed = true
+  const reread = within(dialog).getByRole('button', { name: '今の状態を読み直す' })
+  await waitFor(() => expect(reread).toHaveProperty('disabled', false))
+  fireEvent.click(reread)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  expect(server.closes).toHaveLength(2)
+})
+
+it('前の締めが分からない間に多すぎると断られ、その時に前の締めが済んでいれば、その記録を出す', async () => {
+  const { submit } = await closeLandsLate()
+  server.close = () => { server.closed = true; return refuseClose('TOO_MANY_TO_CLOSE')() }
+  fireEvent.click(submit)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+/** 次の1回だけ、読み取りの返事を送る前の中身のまま止める。 */
+async function holdRead(path: string, read: () => Promise<unknown>) {
+  const normal = vi.mocked(fetch).getMockImplementation()!
+  const stale = await (await normal(`http://x${path}`)).json() as unknown
+  let release!: () => void
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { release = () => resolve(json(stale)) }))
+  const old = read()
+  await waitFor(() => expect(release).toBeTruthy())
+  return async () => { release(); expect(await old).toEqual(stale) }
+}
+const holdLedger = () => holdRead('/api/affiliate-settlements/current', () => api.affiliates.settlementCurrent('acc-1', PERIOD))
+
+it.each([
+  ['返事が途切れた', lost],
+  ['断られた', refuseClose('NOTHING_TO_CLOSE')],
+])('締めの%s後の照合は、送る前に始まった台帳の読み取りに相乗りしない', async (_name, answer) => {
+  const { submit } = await openClose()
+  const release = await holdLedger()
+  server.close = () => { server.closed = true; return answer() }
+  fireEvent.click(submit)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  await release()
+})
+
+it('本人が押した読み直しも、その前に始まった台帳の読み取りに相乗りしない', async () => {
+  const { dialog, submit } = await openClose()
+  fireEvent.click(submit)
+  await within(dialog).findByText('締めた記録は、まだ見つかりません。')
+  const release = await holdLedger()
+  server.closed = true
+  const reread = within(dialog).getByRole('button', { name: '今の状態を読み直す' })
+  await waitFor(() => expect(reread).toHaveProperty('disabled', false))
+  fireEvent.click(reread)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  await release()
+})
+
+it('断られた後の今の対象も、送る前に始まった読み取りに相乗りしない', async () => {
+  const { dialog, submit } = await openClose()
+  const release = await holdRead('/api/affiliate-settlements/preview', () => api.affiliates.settlementPreview('acc-1', PERIOD))
+  server.period = { totalAmount: 700, conversionCount: 1, previewVersion: 'b'.repeat(64) }
+  server.close = refuseClose('VERSION_CONFLICT')
+  fireEvent.click(submit)
+  await within(dialog).findByText('今の内容に替えました。')
+  expect(within(dialog).getByText('¥700')).toBeTruthy()
+  await release()
 })
 
 it('同じ期間に別の新しい締めがあれば、前に送った締めの続きとして明細へ進まず、今の締めを示す', async () => {
@@ -985,7 +1068,7 @@ it('締めの控えは、鍵と操作の番号のどちらが違っても、書�
   expect(readHeldClose('acc-1', PERIOD)).toBeNull()
 })
 
-it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回目 $first・2回目 $second（$arrival）なら、2回目の返事だけで決まる', async ({ change, arrival, first, second }) => {
+it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回目 $first・2回目 $second（$arrival）なら、画面は2回目の返事で決まり、1回目の分からなさは2回目が済むまで残る', async ({ change, arrival, first, second }) => {
   const replies = heldReplies()
   server.close = replies.ask
   const make = (kind: typeof first) => () => {
@@ -1019,7 +1102,8 @@ it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回�
   const held = () => readHeldClose('acc-1', PERIOD)
   const settled = () => {
     if (second === '成功') { expect(held()).toBeNull(); expect(screen.getByText(/件を締めました/)).toBeTruthy(); return }
-    expect(held()).toMatchObject({ key, unsure: second !== '409' })
+    expect(held()).toMatchObject({ key, unsure: true })
+    if (second === '409') expect(within(current.dialog).getByText(earlierNote)).toBeTruthy()
     expect(within(current.dialog).getByText(second === '409' ? '今の内容に替えました。' : closeNote)).toBeTruthy()
   }
   if (arrival === '1回目が先に着く') {
@@ -1034,7 +1118,7 @@ it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回�
   if (second === '成功') return
   cleanup()
   forgetCloseMemory()
-  expect(Boolean(within((await openClose()).dialog).queryByText(closeNote))).toBe(second !== '409')
+  expect(within((await openClose()).dialog).getByText(closeNote)).toBeTruthy()
 })
 
 const DEDUCTED = (amount: string) => `取り消し分 ${amount} は、この確定では差し引かれません。月末の締めで差し引きます。`
