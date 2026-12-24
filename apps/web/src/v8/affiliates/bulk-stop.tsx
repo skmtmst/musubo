@@ -298,7 +298,7 @@ export function AffiliateBulkStopDialog({
       {shownTargets.length > NAME_PREVIEW_LIMIT ? (
         <DetailContent>
           <DetailSection title="対象の名前（全員）">
-            <p title={shownTargets.map((item) => item.name).join('、')}>
+            <p className="text-callout" title={shownTargets.map((item) => item.name).join('、')}>
               {shownTargets.map((item) => item.name).join('、')}
             </p>
           </DetailSection>
