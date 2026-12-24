@@ -1,4 +1,4 @@
-import { settlementSurvived, settlementWriteStatements } from './affiliate-settlements.js';
+import { settlementSurvived, settlementWriteStatements, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
 export type AffiliateBankAccountType = 'ordinary' | 'checking';
 
@@ -229,6 +229,7 @@ async function eligibleRewardRows(
 ): Promise<EligibleRewardRow[]> {
   // 全体締めも承認時の版だけを使う。版が無い承認済み行は対象外にして
   // 安全に止める(現在値での再計算はしない)。版は承認時と移行で作られる。
+  // 期間の始まりは条件に入れない。前の締めに間に合わなかった承認済みの成果は、繰越として今回に含める。
   const result = await db.prepare(
     `SELECT ce.id AS conversion_event_id,
             a.id AS affiliate_id,
@@ -237,43 +238,13 @@ async function eligibleRewardRows(
             calc.offer_id AS offer_id,
             ce.approved_at,
             calc.amount_minor AS reward_amount,
-            bp.version AS bank_profile_version,
+            (SELECT bp.version FROM affiliate_bank_profiles bp
+              WHERE bp.affiliate_id = a.id AND bp.organization_id = a.tenant_id
+                AND bp.line_account_id = a.line_account_id) AS bank_profile_version,
             calc.id AS calculation_id
-       FROM conversion_events ce
-       JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = ?
-       JOIN affiliates a
-         ON a.tenant_id = ? AND a.line_account_id = ?
-        AND (ce.affiliate_id = a.id OR (ce.affiliate_id IS NULL AND ce.affiliate_code = a.code))
-       JOIN affiliate_reward_calculations calc
-         ON calc.conversion_event_id = ce.id
-        AND calc.formula IN ('rate', 'fixed')
-        AND calc.organization_id = a.tenant_id
-        AND calc.line_account_id = a.line_account_id
-        AND calc.affiliate_id = a.id
-       LEFT JOIN affiliate_bank_profiles bp
-         ON bp.affiliate_id = a.id AND bp.organization_id = a.tenant_id
-        AND bp.line_account_id = a.line_account_id
-      WHERE COALESCE(ce.approval_status, 'pending') = 'approved'
-        AND ce.approved_at IS NOT NULL
-        /*
-         * R44/R45:
-         * - 左側の下限は付けない。前の締めに間に合わなかった承認済み・
-         *   未クレジットの成果は繰越として今回の対象に含める。
-         * - 境界の比較は julianday で時刻値に揃える。approved_at は
-         *   JST(+09:00)文字列、期間の端は UTC(Z)文字列が来るため、
-         *   文字列どうしの比較だと月またぎで誤判定する。
-         */
-        AND julianday(ce.approved_at) <= julianday(?)
-        AND julianday(ce.approved_at) <= julianday(?, '-' || COALESCE(a.hold_days, 0) || ' days')
-        AND NOT EXISTS (
-          SELECT 1 FROM affiliate_reward_entries re
-           WHERE re.conversion_event_id = ce.id AND re.entry_type = 'credit'
-        )
+       ${unsettledConversionsSql('account')}
       ORDER BY a.id, ce.approved_at, ce.id`,
-  ).bind(
-    input.lineAccountId, input.tenantId, input.lineAccountId,
-    input.periodTo, input.periodTo,
-  ).all<EligibleRewardRow>();
+  ).bind(...unsettledConversionBinds({ ...input, now: input.periodTo })).all<EligibleRewardRow>();
   return result.results;
 }
 
@@ -313,6 +284,39 @@ type UnappliedDebit = {
   createdAt: string;
 };
 
+/** 未適用の取り消し。読む時と、締めを書く瞬間の照合で同じ式を使う。 */
+const UNAPPLIED_DEBITS_SQL = `SELECT d.id, d.affiliate_id,
+            d.amount_minor AS amount,
+            d.amount_minor + COALESCE(SUM(sl.amount_minor), 0) AS unapplied,
+            d.created_at
+       FROM affiliate_reward_entries d
+       LEFT JOIN affiliate_settlement_lines sl
+         ON sl.entry_id = d.id AND sl.status = 'included'
+      WHERE d.organization_id = ? AND d.line_account_id = ?
+        AND d.entry_type = 'debit'
+        -- 再承認で確定が戻った成果の相殺は取り立てない。
+        -- 確定が有効なまま残る限り、却下の取り消しは無かったことになる。
+        AND NOT EXISTS (
+          SELECT 1 FROM affiliate_reward_entries c
+           WHERE c.conversion_event_id = d.conversion_event_id
+             AND c.entry_type = 'credit'
+             AND c.status <> 'reversed'
+        )
+      GROUP BY d.id`;
+
+/** source の key が、渡した一覧（JSON の配列）と過不足なく同じか。件数が同じで、一覧に無い行が無ければ同じ。 */
+const sameSetSql = (source: string) =>
+  `(SELECT COUNT(*) = ? AND COALESCE(SUM(key NOT IN (SELECT value FROM json_each(?))), 0) = 0 FROM (${source}))`;
+const sameSetBinds = (keys: string[]) => [keys.length, JSON.stringify(keys)];
+
+/** 締めの見出しを書く条件。見せた対象と差し引きが、書く瞬間の物と全部同じ時だけ真になる。 */
+const CLOSE_TARGET_UNCHANGED_SQL = `${sameSetSql(
+  `SELECT ce.id || ':' || a.id || ':' || CAST(ROUND(calc.amount_minor) AS INTEGER) || ':' || ce.approved_at || ':' || calc.id AS key
+     ${unsettledConversionsSql('account')} AND ROUND(calc.amount_minor) > 0`,
+)} AND ${sameSetSql(
+  `SELECT id || ':' || CAST(ROUND(unapplied) AS INTEGER) AS key FROM (${UNAPPLIED_DEBITS_SQL}) WHERE ROUND(unapplied) > 0`,
+)}`;
+
 /**
  * まだ次の締めへ入れていない取消(debit)を古い順で返す。
  * 消費の記録は締め明細行(entry_id 参照)。行が付けば適用済みで、
@@ -332,24 +336,7 @@ export async function unappliedSettlementDebits(
   ).all<{ name: string }>();
   if (tables.results.length < 2) return [];
   const rows = await db.prepare(
-    `SELECT d.id, d.affiliate_id,
-            d.amount_minor AS amount,
-            d.amount_minor + COALESCE(SUM(sl.amount_minor), 0) AS unapplied,
-            d.created_at
-       FROM affiliate_reward_entries d
-       LEFT JOIN affiliate_settlement_lines sl
-         ON sl.entry_id = d.id AND sl.status = 'included'
-      WHERE d.organization_id = ? AND d.line_account_id = ?
-        AND d.entry_type = 'debit'
-        -- m22u R358: 再承認で確定が戻った成果の相殺は取り立てない。
-        -- 確定が有効なまま残る限り、却下の取り消しは無かったことになる。
-        AND NOT EXISTS (
-          SELECT 1 FROM affiliate_reward_entries c
-           WHERE c.conversion_event_id = d.conversion_event_id
-             AND c.entry_type = 'credit'
-             AND c.status <> 'reversed'
-        )
-      GROUP BY d.id
+    `${UNAPPLIED_DEBITS_SQL}
       ORDER BY d.created_at, d.id`,
   ).bind(input.tenantId, input.lineAccountId).all<{
     id: string; affiliate_id: string; amount: number; unapplied: number; created_at: string;
@@ -510,6 +497,29 @@ export type CloseAffiliateAccountSettlementResult =
   | { kind: 'created' | 'duplicate'; settlementId: string; totalAmount: number; conversionCount: number; version: number; closedAt: string }
   | { kind: 'empty' | 'changed' | 'idempotency_conflict' };
 
+/** 同じキーで済んだ締め。件数は、差し引きの行を除いた成果の数。 */
+async function findClosedByKey(
+  db: D1Database,
+  input: { tenantId: string; lineAccountId: string; idempotencyKey: string; requestFingerprint: string },
+): Promise<CloseAffiliateAccountSettlementResult | null> {
+  const row = await db.prepare(
+    `SELECT id, total_amount_minor, version, closed_at, request_fingerprint,
+            (SELECT COUNT(*) FROM affiliate_settlement_lines sl WHERE sl.settlement_id = s.id AND sl.amount_minor > 0) AS line_count
+       FROM affiliate_settlements s
+      WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
+  ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<{
+    id: string; total_amount_minor: number; version: number; closed_at: string;
+    request_fingerprint: string; line_count: number;
+  }>();
+  if (!row) return null;
+  if (row.request_fingerprint !== input.requestFingerprint) return { kind: 'idempotency_conflict' };
+  return {
+    kind: 'duplicate', settlementId: row.id,
+    totalAmount: Number(row.total_amount_minor), conversionCount: Number(row.line_count),
+    version: Number(row.version), closedAt: row.closed_at,
+  };
+}
+
 export async function closeAffiliateAccountSettlement(
   db: D1Database,
   input: {
@@ -524,26 +534,13 @@ export async function closeAffiliateAccountSettlement(
     now?: string;
   },
 ): Promise<CloseAffiliateAccountSettlementResult> {
-  const existing = await db.prepare(
-    `SELECT id, total_amount_minor, version, closed_at, request_fingerprint,
-            (SELECT COUNT(*) FROM affiliate_settlement_lines sl WHERE sl.settlement_id = s.id) AS line_count
-       FROM affiliate_settlements s
-      WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
-  ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<{
-    id: string; total_amount_minor: number; version: number; closed_at: string;
-    request_fingerprint: string; line_count: number;
-  }>();
-  if (existing) {
-    if (existing.request_fingerprint !== input.requestFingerprint) return { kind: 'idempotency_conflict' };
-    return {
-      kind: 'duplicate', settlementId: existing.id,
-      totalAmount: Number(existing.total_amount_minor), conversionCount: Number(existing.line_count),
-      version: Number(existing.version), closedAt: existing.closed_at,
-    };
-  }
   // 行集合は1回だけ取得し、版照合と明細書込みの両方に使う。
   // 照合後に取り直すと、その隙に承認・締めが変わってheaderと明細がずれる。
   const rows = await eligibleRewards(db, input);
+  const debits = await unappliedSettlementDebits(db, input);
+  // 対象より後に読む。対象を読む前に済んだ同じ操作の締めは、必ずここで見つかる。
+  const existing = await findClosedByKey(db, input);
+  if (existing) return existing;
   if (rows.length === 0) return { kind: 'empty' };
   // プレビューと同じ差し引き計画を作り、版で照合する。
   // 報酬だけでなく未適用の取消も版に入るため、プレビュー後に来た
@@ -555,10 +552,7 @@ export async function closeAffiliateAccountSettlement(
       (grossByAffiliate.get(row.affiliate_id) ?? 0) + Math.round(Number(row.reward_amount)),
     );
   }
-  const plan = planDeductionApplication(
-    grossByAffiliate,
-    await unappliedSettlementDebits(db, input),
-  );
+  const plan = planDeductionApplication(grossByAffiliate, debits);
   if (await accountPreviewVersion(rows, plan.fingerprint) !== input.expectedPreviewVersion) {
     return { kind: 'changed' };
   }
@@ -573,19 +567,25 @@ export async function closeAffiliateAccountSettlement(
        (id, organization_id, line_account_id, affiliate_id, period_from, period_to,
         timezone, currency, total_amount_minor, state, closed_by, version,
         idempotency_key, closed_at, created_at, request_fingerprint)
-     VALUES (?, ?, ?, NULL, ?, ?, 'Asia/Tokyo', 'JPY', ?, 'closed', ?, 1, ?, ?, ?, ?)`,
+     SELECT ?, ?, ?, NULL, ?, ?, 'Asia/Tokyo', 'JPY', ?, 'closed', ?, 1, ?, ?, ?, ?
+      WHERE ${CLOSE_TARGET_UNCHANGED_SQL}`,
   ).bind(
     settlementId, input.tenantId, input.lineAccountId, input.periodFrom, input.periodTo,
     totalAmount, input.actorId, input.idempotencyKey, now, now, input.requestFingerprint,
+    ...sameSetBinds(rows.map((row) =>
+      [row.conversion_event_id, row.affiliate_id, Math.round(Number(row.reward_amount)), row.approved_at, row.calculation_id].join(':'))),
+    ...unsettledConversionBinds({ lineAccountId: input.lineAccountId, tenantId: input.tenantId, now: input.periodTo }),
+    ...sameSetBinds(debits.map((debit) => `${debit.id}:${debit.unapplied}`)),
+    input.tenantId, input.lineAccountId,
   )];
   // 版は承認時と移行で作り済みのため、ここでは紐付けるだけ(作らない)。
-  // 個別締めと同じ書込み時fenceを通す。読取後に別接続が承認を取り消したり
-  // 対象を別アカウントへ移したりした場合、この締めはまるごと巻き戻る。
+  // 見出しが書けなければ明細も差し引きも書かない。個別締めと同じ書込み時fenceも通す。
   statements.push(...settlementWriteStatements(db, {
     tenantId: input.tenantId,
     lineAccountId: input.lineAccountId,
     settlementId,
     now,
+    asOf: input.periodTo,
     targets: rows.map((row) => ({
       conversionEventId: row.conversion_event_id,
       affiliateId: row.affiliate_id,
@@ -604,28 +604,14 @@ export async function closeAffiliateAccountSettlement(
     // 並行する締めが先に書いた場合は読み直して回収する。同一操作は冪等な
     // duplicateへ、別内容だけ409相当へ。勝者が無い制約違反は投げ直す。
     if (!/UNIQUE|constraint|busy|locked/i.test(error instanceof Error ? error.message : String(error))) throw error;
-    const winner = await db.prepare(
-      `SELECT id, total_amount_minor, version, closed_at, request_fingerprint,
-              (SELECT COUNT(*) FROM affiliate_settlement_lines sl WHERE sl.settlement_id = s.id) AS line_count
-         FROM affiliate_settlements s
-        WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
-    ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<{
-      id: string; total_amount_minor: number; version: number; closed_at: string;
-      request_fingerprint: string; line_count: number;
-    }>();
-    if (winner) {
-      if (winner.request_fingerprint !== input.requestFingerprint) return { kind: 'idempotency_conflict' };
-      return {
-        kind: 'duplicate', settlementId: winner.id,
-        totalAmount: Number(winner.total_amount_minor), conversionCount: Number(winner.line_count),
-        version: Number(winner.version), closedAt: winner.closed_at,
-      };
-    }
+    const winner = await findClosedByKey(db, input);
+    if (winner) return winner;
     return { kind: 'changed' };
   }
   // fenceが1件でも落ちていれば、この締めは同じトランザクションで巻き戻り
   // headerごと消えている。金額を保証できないので確定にはしない。
-  if (!await settlementSurvived(db, settlementId)) return { kind: 'changed' };
+  // 同じ操作の締めが先に書けていれば、そちらを返す。
+  if (!await settlementSurvived(db, settlementId)) return await findClosedByKey(db, input) ?? { kind: 'changed' };
   return {
     kind: 'created', settlementId, totalAmount,
     conversionCount: rows.length, version: 1, closedAt: now,
