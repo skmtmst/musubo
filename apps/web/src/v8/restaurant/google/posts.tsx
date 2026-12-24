@@ -522,7 +522,7 @@ function draftInputFrom(form: PostForm, igAvailable: boolean): GooglePostDraftIn
  * 投稿の画像の欄。Google と Instagram で1つ。
  * 画像が無いときは共通の画像の欄（登録メディアから選ぶ・ファイルをドロップ）を出す。入れた画像は Google と Instagram の両方に使い、切り取りはそれぞれ調整できる。
  */
-function PostImages({ images, instagram, editable, busy, lockedReason, onFile, onExtraFile, onMediaPick, onExtraMediaPick, onAdjust, onRemove, onReorder, onEditCaption, children }: {
+function PostImages({ images, instagram, editable, busy, lockedReason, onFile, onExtraFile, onMediaPick, onExtraMediaPick, onSelect, onRemove, onReorder, onEditCaption, children }: {
   /** 入っている画像（1枚目から順に）。1枚目は Google と Instagram、2枚目からは Instagram にだけ出る。 */
   images: PostRowImage[]
   /** Instagram にも投稿する。オンのときだけ、2枚目からを足せる。 */
@@ -536,7 +536,7 @@ function PostImages({ images, instagram, editable, busy, lockedReason, onFile, o
   onExtraFile: (file: File) => void
   onMediaPick: () => void
   onExtraMediaPick: () => void
-  onAdjust: (index: number, target?: CropTarget) => void
+  onSelect: (index: number) => void
   onRemove: (index: number) => void
   onReorder: (ids: string[]) => void
   /** Instagram 用の文章の欄を出す。出せないとき・もう出ているときは渡さない。 */
@@ -551,7 +551,7 @@ function PostImages({ images, instagram, editable, busy, lockedReason, onFile, o
     {images.length > 0 ? <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onExtraFile(file); event.target.value = '' }} /> : null}
     {images.length ? editable
       ? <PostImageRow images={images} instagram={instagram} busy={busy} lockedReason={lockedReason}
-          onAddFile={() => fileInput.current?.click()} onMediaPick={onExtraMediaPick} onAdjust={onAdjust} onRemove={onRemove} onReorder={onReorder} />
+          onAddFile={() => fileInput.current?.click()} onMediaPick={onExtraMediaPick} onSelect={onSelect} onRemove={onRemove} onReorder={onReorder} />
       : <div className={styles.postImageThumbs}>
           {images.map((image, index) => <div key={image.id} className={styles.postImageFrame}><img src={image.url} alt={`${index + 1}枚目の投稿画像`} title={image.filename ?? undefined} /></div>)}
         </div>
@@ -587,6 +587,8 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const [igFirstRatio, setIgFirstRatio] = useState<number | null>(null)
   const [extraPick, setExtraPick] = useState(false)
   const [igCaptionOpen, setIgCaptionOpen] = useState(false)
+  const [previewTab, setPreviewTab] = useState<CropTarget>('google')
+  const [previewAt, setPreviewAt] = useState(0)
   const [cropSources, setCropSources] = useState<Partial<Record<CropTarget, CropSource>>>({})
   const [busy, setBusy] = useState<'save' | 'confirm' | null>(null)
   const [actionError, setActionError] = useState('')
@@ -901,7 +903,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
               editable={draftEditable} lockedReason={lockedReason} busy={!canEdit || busy !== null || upload.busy}
               onFile={(file) => chooseFile('google', file)} onExtraFile={(file) => chooseFile('instagram', file, 'new')}
               onMediaPick={() => { if (editable) setPicker('google') }} onExtraMediaPick={() => { if (editable) { setExtraPick(true); setPicker('instagram') } }}
-              onAdjust={(index, target) => index === 0 ? adjustCrop(target ?? 'google') : adjustExtra(index - 1)}
+              onSelect={(index) => { setPreviewAt(index); if (index > 0) setPreviewTab('instagram') }}
               onRemove={removeImage} onReorder={reorderImages}
               onEditCaption={igAvailable && form.igEnabled && !igCaptionOpen ? () => setIgCaptionOpen(true) : undefined}
             >
@@ -994,7 +996,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
             ) : null}
           </div>
           <div className={styles.editorSide}>
-            <PostPreview storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
+            <PostPreview tab={previewTab} onTab={setPreviewTab} at={previewAt} onAt={setPreviewAt} firstRatio={igFirstRatio} storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
               googleUrl={form.mediaSourceUrl} instagram={igOn} editable={draftEditable} busy={!canEdit || busy !== null || upload.busy} lockedReason={lockedReason}
               instagramImages={postImages.map((image, index) => index === 0 ? { ...image, url: form.igMediaSourceUrl ?? image.url } : image)}
               onAdjustGoogle={() => adjustCrop('google')} onAdjustInstagram={(index) => index === 0 ? adjustCrop('instagram') : adjustExtra(index - 1)} />

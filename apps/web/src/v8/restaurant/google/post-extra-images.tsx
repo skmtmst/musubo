@@ -4,7 +4,6 @@ import { useState } from 'react'
 import Button from '@/components/shared/button'
 import MediaPickTile, { MediaAddTile } from '@/components/shared/media-pick-tile'
 import ReorderHandle, { useReorder } from '@/components/shared/reorder-handle'
-import type { CropTarget } from './post-image-crop'
 import styles from './google.module.css'
 
 /** 2枚目からの画像（Instagram にだけ出す）。mediaId は切り取った後、originalMediaId は切り取る前の画像。 */
@@ -17,11 +16,11 @@ export type PostRowImage = { id: string; url: string; filename: string | null }
 export const POST_IMAGE_MAX = 10
 
 /**
- * 投稿の画像の並び（横1列）。番号つきの小さい画像を並べ、選んだ1枚に［切り取りを調整］［外す］を出す。
+ * 投稿の画像の並び（横1列）。番号つきの小さい画像を並べ、選んだ1枚に［外す］を出す。切り取りは「見え方」の［画像を調整する］から。
  * Instagram にも投稿するときだけ、＋で足せて、つまみで並べ替えられる。
  * 端末の画像を選ぶ窓は画像の欄が持ち、ここからは開くだけ。
  */
-export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile, onMediaPick, onAdjust, onRemove, onReorder }: {
+export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile, onMediaPick, onSelect, onRemove, onReorder }: {
   images: PostRowImage[]
   /** Instagram にも投稿する。オフのときは1枚だけ（足す・並べ替えは出さない）。 */
   instagram: boolean
@@ -29,8 +28,8 @@ export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile,
   lockedReason?: string
   onAddFile: () => void
   onMediaPick: () => void
-  /** 1枚目は Google と Instagram の切り取りを別々に直せる。2枚目からは target を渡さない。 */
-  onAdjust: (index: number, target?: CropTarget) => void
+  /** 選んだ画像に「見え方」を合わせる。 */
+  onSelect: (index: number) => void
   onRemove: (index: number) => void
   onReorder: (ids: string[]) => void
 }) {
@@ -49,7 +48,7 @@ export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile,
         return <li key={image.id} className={styles.postImageRowItem} {...reorder.rowProps(image.id)}>
           <MediaPickTile size="thumb" src={image.url} note={target(index)} badge={index + 1} pressed={image.id === selected.id}
             aria-label={`${label(index)}（${target(index)}）を選ぶ`} title={image.filename ?? undefined}
-            onClick={() => setPicked(image.id)} disabled={busy} {...reorder.handleProps(image.id)} />
+            onClick={() => { setPicked(image.id); onSelect(index) }} disabled={busy} {...reorder.handleProps(image.id)} />
         </li>
       })}
       {instagram && !full ? <li className={styles.postImageRowItem}>
