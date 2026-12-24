@@ -1052,7 +1052,7 @@ describe('レビュー（Gemini）の再現', () => {
     expect(sent).toHaveLength(2);
   });
 
-  // 前の版の行で結果が分からない物（成功以外。HTTP 408 も断られたと同じ符号で残る）は、自動では送らず要確認にする（司令塔の判断）。
+  // 前の版の行で結果が分からない物（成功以外。HTTP 408 も断られたと同じ符号で残る）は、自動では送らず要確認にする。
   it.each([
     { status: 'succeeded', errorCode: null, legacyOffset: 0, corrects: true },
     { status: 'failed', errorCode: 'delivery_rejected', legacyOffset: 3, corrects: false },
@@ -1127,7 +1127,7 @@ describe('レビュー（Gemini）の再現', () => {
     // 旧版の停止は違う期限で送り、版の競合で店の状態は更新できなかった。pending なら返事の記録前に停止した。
     expect((await intakeViews(env, 'store-shibuya', ['demaecan'], NOW_SEC + 62)).get('demaecan')?.settled).toBe(false);
     at(NOW_SEC + 62);
-    // 落ちた版なしの停止は結果が分からないので、自動では再開せず要確認にする（司令塔の判断）。届いた版なしの停止は補正する。
+    // 落ちた版なしの停止は結果が分からないので、自動では再開せず要確認にする。届いた版なしの停止は補正する。
     expect(await sweep()).toMatchObject({ checked: 1, attempted: isPending ? 0 : 1 });
     expect(sent).toEqual(isPending ? [] : [{ service: 'demaecan', action: 'stop', stopUntil: EXPIRES }]);
     if (isPending) {
