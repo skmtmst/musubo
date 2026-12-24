@@ -249,6 +249,35 @@ describe.each(MOUTHS)('$name', (mouth) => {
   }
 });
 
+describe('断った時に残す状態', () => {
+  const MOVED = `UPDATE friends SET line_account_id = 'acc-other' WHERE id = 'f'`;
+  /** 送る直前に友だちの店が変わる。moves が false なら何も変わらない。 */
+  const atSend = (moves: boolean) => racing(SEND_GATE, () => { if (moves) run(MOVED); });
+
+  it.each([[true, false], [false, true]])('質問への返信：友だちの店が変わる=%s なら、返信トークンを使った扱いは%s', async (moves, consumed) => {
+    replies('token').prepare!();
+    const race = atSend(moves);
+    expect(await press(race.db, 'token')).toMatchObject({ replyTokenConsumed: consumed });
+    expect([race.reached(), hook.sends.includes('reply')]).toEqual([true, consumed]);
+  });
+
+  it('試し送りは断っても、配信中の購読を止めず、店へも知らせない', async () => {
+    enroll('e', 'store', 'active');
+    const steps = testDb.raw.prepare(`SELECT * FROM scenario_steps WHERE scenario_id = 'store'`).all() as never;
+    const race = atSend(true);
+    expect(await testSendSteps(race.db, undefined as never, steps, 'f', 'acc-1')).toMatchObject({ ok: false, sent: 0 });
+    expect([race.reached(), statusOf('store'), has('SELECT 1 FROM notifications')]).toEqual([true, 'active', false]);
+  });
+
+  it.each([[true, 'active'], [false, 'cancelled']])('リマインダのアクション：友だちの店が別の統括=%s なら、友だちのリマインダは%s', async (moved, status) => {
+    run(`INSERT INTO reminders (id, name, line_account_id) VALUES ('reminder', '来店前日', 'acc-1')`);
+    run(`INSERT INTO friend_reminders (id, friend_id, reminder_id, target_date, status) VALUES ('fr', 'f', 'reminder', '2099-01-01', 'active')`);
+    if (moved) run(MOVED);
+    await action('reminder', { op: 'stop', reminderId: 'reminder' })(testDb.db);
+    expect(testDb.raw.prepare('SELECT status FROM friend_reminders').all()).toEqual([{ status }]);
+  });
+});
+
 describe('口の漏れ', () => {
   const root = join(import.meta.dirname, '..');
   const sources = (readdirSync(root, { recursive: true }) as string[])
