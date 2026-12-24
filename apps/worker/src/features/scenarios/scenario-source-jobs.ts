@@ -1,5 +1,7 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { restaurantFollowupSendingGuard } from '../../services/restaurant-followup-enabled.js';
+import { unsentWaitlistSql } from '../../services/restaurant-automation-source.js';
 import { restaurantLiffBase, restaurantWaitlistVariables,restaurantConfirmationVariables } from '../../services/restaurant-followup-delivery-variables.js';
 export type { ScenarioSourceJob } from './source-job-types.js';
 import type { ScenarioSourceJob } from './source-job-types.js';
@@ -92,7 +94,11 @@ async function sourceState(db: D1Database, j: ScenarioSourceJob): Promise<Source
     if (j.source_kind === 'restaurant_waitlist') {
         const waitSql = sql.replace('r.departed_at,r.customer_version,r.line_uid', "NULL departed_at,0 customer_version,r.line_uid,r.hold_expires_at").replace('(SELECT name FROM rt_menu_items m WHERE m.id=r.course_id AND m.store_id=r.store_id)', "NULL").replace('JOIN rt_reservations r', 'JOIN rt_seat_waitlist r');
         const r = await db.prepare(waitSql).bind(j.source_event_id, j.source_id, j.friend_id, j.line_account_id, j.scenario_version_id, j.step_id).first<SourceState>();
-        return r?.trigger === 'waitlist_invited' && r.status === 'invited' && instantMs(r.hold_expires_at!) > Date.now() ? r : null;
+        if (r?.trigger !== 'waitlist_invited' || r.status !== 'invited' || instantMs(r.hold_expires_at!) <= Date.now())
+            return null;
+        // 空きの案内は1つの招待で1通。決まった案内が送った・送る途中の招待には、フォローから重ねない。
+        const now = new Date().toISOString();
+        return await db.prepare(`SELECT 1 FROM rt_seat_waitlist w WHERE w.id=? AND ${unsentWaitlistSql}`).bind(j.source_id, now).first() ? r : null;
     }
     return null;
 }
@@ -189,8 +195,12 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
             if ((await db.prepare("UPDATE scenario_source_jobs SET status='sent',lease_until=NULL,message_log_id=? WHERE id=? AND lease_until=? AND status='running'").bind(logId, j.id, lease).run()).meta.changes)
                 sent++;
         }
-        catch {
-            await db.prepare("UPDATE scenario_source_jobs SET status='failed',lease_until=? WHERE id=? AND status='running' AND lease_until=?").bind(new Date(Date.now() + 60000).toISOString(), j.id, lease).run();
+        catch (error) {
+            if (error instanceof CouponDeliveryBlockedError) {
+                await db.prepare("UPDATE scenario_source_jobs SET status='cancelled',lease_until=NULL WHERE id=? AND status='running' AND lease_until=?").bind(j.id, lease).run();
+            } else {
+                await db.prepare("UPDATE scenario_source_jobs SET status='failed',lease_until=? WHERE id=? AND status='running' AND lease_until=?").bind(new Date(Date.now() + 60000).toISOString(), j.id, lease).run();
+            }
         }
     }
     return sent;

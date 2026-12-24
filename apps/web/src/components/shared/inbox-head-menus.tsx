@@ -1,6 +1,7 @@
 'use client'
 
-import { StatusDot, SUPPORT_STATUS_TONES, SUPPORT_STATUS_LABELS, SUPPORT_STATUS_ORDER } from '@/components/shared/status-pill'
+import { User } from 'lucide-react'
+import { StatusDot, SupportStatusBadge, SUPPORT_STATUS_TONES, SUPPORT_STATUS_LABELS, SUPPORT_STATUS_ORDER } from '@/components/shared/status-pill'
 import Select from '@/components/shared/select'
 import { buildOperatorRows, type OperatorOption } from '@/components/chats/inbox-dropdown'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
@@ -20,8 +21,6 @@ export type HeadStatus = 'unread' | 'in_progress' | 'on_hold' | 'resolved'
 export const HEAD_STATUS_LABEL = SUPPORT_STATUS_LABELS
 const STATUS_ORDER = SUPPORT_STATUS_ORDER
 
-/** 絵の担当の箱の幅（担当：Kenta）。名前が長いときは省略し、全文は title で読める。 */
-const OPERATOR_WIDTH = 116
 /**
  * 絵の対応状況の箱は中身の幅（● 未対応 ⌄ ＝101、● 対応済み ⌄ ＝114）。
  * 左右の余白・丸・矢印・間で 62、文字は13px の全角で 1字13。
@@ -29,28 +28,33 @@ const OPERATOR_WIDTH = 116
 const STATUS_FIXED_WIDTH = 62
 const STATUS_CHAR_WIDTH = 13
 
+/**
+ * 担当の欄（人の印＋名前 ⌄）。幅は会話の頭が決める：広いときは名前を全部、狭いと名前を…で省略し、
+ * さらに狭いと人の印だけ（iconOnly）にして、吹き出しに「担当：名前」を出す。1文字だけ残す形にはしない。
+ */
 export function HeadOperatorMenu({
   value,
   operators,
   onChange,
   ariaLabel = '担当者を変更する',
-  compact = false,
+  iconOnly = false,
 }: {
   /** 担当者ID。未割り当ては 'unassigned' */
   value: string
   operators: OperatorOption[]
   onChange: (next: string) => void
   ariaLabel?: string
-  compact?: boolean
+  iconOnly?: boolean
 }) {
   const rows = buildOperatorRows(operators, false, value)
+  const name = rows.find(row => row.id === value)?.name ?? '未割り当て'
   return (
-    <span data-head-operator="" data-compact-operator={compact || undefined} title={`担当：${rows.find(row => row.id === value)?.name ?? '未割り当て'}`} data-initial={(rows.find(row => row.id === value)?.name ?? '未').charAt(0)}><SaveErrorField names={["value", "operatorId", "operator_id"]}><EntitySelect confirmLabel="選択する"
-      aria-label={ariaLabel}
+    <span data-head-operator="" data-operator-icon-only={iconOnly || undefined}><SaveErrorField names={["value", "operatorId", "operator_id"]}><EntitySelect confirmLabel="選択する"
+      aria-label={iconOnly ? `担当：${name}` : ariaLabel}
       label="担当"
-      width={compact ? 36 : OPERATOR_WIDTH}
+      size="content"
+      fieldIcon={User}
       actionHidden
-      valuePrefix="担当："
       value={value}
       onChange={onChange}
       options={rows.map((row) => ({ ...entityOptionMetadata(row), value: row.id, label: row.name, disabled: row.disabled }))}
@@ -80,7 +84,7 @@ export function HeadStatusMenu({
         value: status,
         label: HEAD_STATUS_LABEL[status],
         tone: SUPPORT_STATUS_TONES[status],
-        leading: <StatusDot tone={SUPPORT_STATUS_TONES[status]} />,
+        pill: <SupportStatusBadge status={status} />,
       }))}
     /></SaveErrorField>
   )

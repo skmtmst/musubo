@@ -27,6 +27,12 @@ import type {
 } from '../types/attributes'
 import type { FetchApiOptions } from '../types/transport'
 
+const swapFolderOrderRequest = (id: string, withId: string, accountId?: string | null, expectedRevision?: number, withExpectedRevision?: number) =>
+      fetchApi<ApiResponse<{ swapped: [string, string] }>>(`/api/folders/${encodeURIComponent(id)}/swap-order`, {
+        method: 'POST',
+        body: JSON.stringify({ withId, ...(accountId ? { accountId } : {}), ...(expectedRevision === undefined ? {} : {expectedRevision}), ...(withExpectedRevision === undefined ? {} : {withExpectedRevision}) }),
+      })
+
 export const attributesMethods = {
   tags: {
     /** withCounts で friendCount 付き (JOIN 集計 — タグ管理ページ用)。 */
@@ -510,13 +516,11 @@ export const attributesMethods = {
      * 隣り合う2つのフォルダの並びを1回で入れ替える（V6R-S2-c）。
      * 以前の「PATCH を2回」は、1回目だけ成功すると同じ番号が2つ残った。
      */
-    swapOrder: (id: string, withId: string, accountId?: string, expectedRevision?: number, withExpectedRevision?: number) =>
-      fetchApi<ApiResponse<{ swapped: [string, string] }>>(`/api/folders/${encodeURIComponent(id)}/swap-order`, {
-        method: 'POST',
-        body: JSON.stringify({ withId, ...(accountId ? { accountId } : {}), ...(expectedRevision === undefined ? {} : {expectedRevision}), ...(withExpectedRevision === undefined ? {} : {withExpectedRevision}) }),
-      }),
+    swapOrder: swapFolderOrderRequest,
   },
   tagGroups: {
+    /** Atomic folder swap; replaces the two legacy update requests. */
+    swapOrder: swapFolderOrderRequest,
     list: (accountId?: string | null) => fetchApi<ApiResponse<TagGroup[]>>(
       `/api/tag-groups${accountId ? `?lineAccountId=${encodeURIComponent(accountId)}` : ''}`,
     ),

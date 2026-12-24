@@ -269,7 +269,7 @@ export function MessagesStageV8({
                     <ArrowDown size={16} aria-hidden="true" />後ろへ
                   </Button>
                   <Button type="button" variant="text" disabled={settings.steps.length <= 1} onClick={() => removeStep(step.stableStepId)}>
-                    <Trash2 size={16} aria-hidden="true" />消す
+                    <Trash2 size={16} aria-hidden="true" />削除する
                   </Button>
                 </div>
                 {open ? (

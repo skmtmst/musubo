@@ -572,7 +572,7 @@ test('実フック（useListColumnSizing）で測ってから commit の前に�
     format: 'iife',
     jsx: 'automatic',
     tsconfig: `${webRoot}/tsconfig.json`,
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
   })
 
   const browser = await connectGuardBrowser()

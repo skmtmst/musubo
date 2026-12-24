@@ -20,7 +20,7 @@ const heldDelete = vi.hoisted(() => ({ confirm: null as null | (() => unknown) }
 vi.mock('@/components/shared/confirm-dialog', async importOriginal => {
   const actual = await importOriginal<typeof import('@/components/shared/confirm-dialog')>()
   return { ...actual, default: (props: React.ComponentProps<typeof actual.default>) => {
-    if (props.open && props.description.includes('保存した条件だけを削除') && props.onConfirm) heldDelete.confirm = props.onConfirm
+    if (props.open && props.description.includes('保存した条件だけを削除し') && props.onConfirm) heldDelete.confirm = props.onConfirm
     return <actual.default {...props} />
   } }
 })

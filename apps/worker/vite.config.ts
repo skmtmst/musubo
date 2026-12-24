@@ -1,11 +1,34 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+import { fileURLToPath } from "node:url";
+import { restaurantOpenBudget } from "./scripts/liff-open-budget.js";
+
+// Worker LIFFは入口でLINEのSDKを1回だけ取得する。共用の認証・実行モジュールで
+// npm版を読み直さず、既に使っているSDKを参照する。独立したLIFFビルドは従来のまま。
+function embeddedLiffSdk(): Plugin {
+  const adapter = fileURLToPath(new URL('../liff/src/lib/liff-embedded-sdk.ts', import.meta.url));
+  return {
+    name: 'embedded-liff-sdk',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source === '@line/liff' && /\/liff\/src\/lib\/liff-(?:auth|runtime)\.ts$/.test(importer ?? '')) return adapter;
+    },
+  };
+}
+
+// 飲食店の初期画面に共通して必要な部品だけまとめる。小さいファイルごとに
+// Workerと通信する回数を減らす。フォーム・メニュー等の画面は遅延読み込みのまま。
+function liffClientChunk(id: string): string | undefined {
+  if (/\/liff\/src\/lib\/(?:user-message|api|liff-auth|liff-runtime|liff-embedded-sdk)\.ts$/.test(id)) return 'liff-booking-ui';
+  if (/\/liff\/src\/components\/(?:ui\/(?:FieldError|field-error|card|badge|bottom-bar|confirm-dialog|privacy-note|liff-header|status-view|segmented-control|Stepper|action-group|Button|button(?:\/index)?|icon|spinner)|forms\/controls|loading-view|load-error-view|liff-look-scope|menu-choice-card)(?:\.module\.css|\.tsx)$/.test(id)) return 'liff-booking-ui';
+}
 
 // React + Tailwind は salon-booking ページ (?page=salon-book) でのみ使う。
 // main.ts から動的 import するので React チャンクは別ファイルに分離され、
 // 既存の form / Google Calendar booking 利用者には load されない。
 export default defineConfig({
-  plugins: [cloudflare(), react(), tailwindcss()],
+  plugins: [cloudflare(), react(), tailwindcss(), embeddedLiffSdk(), restaurantOpenBudget()],
+  environments: { client: { build: { rollupOptions: { output: { manualChunks: liffClientChunk, onlyExplicitManualChunks: true } } } } },
 });

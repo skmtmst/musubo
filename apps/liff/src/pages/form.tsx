@@ -1,3 +1,4 @@
+import { formBookingAnswerFailure } from '../lib/form-booking-failure.js';
 import { jstDate as japanDate } from '@line-crm/shared';
 import { useCustomerWords, useCustomerStyle } from '../components/customer-style-scope.js';
 import { LiffApiError, liffErrorMessage } from '../lib/api-error.js';
@@ -399,6 +400,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
    * 終わり画面に直し方と送り直しを出す（回答自体は保存済みと伝える）。
    */
   const [bookingError, setBookingError] = useState<string | null>(null);
+  /** 回答の中身が理由で予約できなかった（同じ回答で取り直しても通らない）。 */
+  const [bookingFixAnswers, setBookingFixAnswers] = useState(false);
   const [courseRefresh, setCourseRefresh] = useState(0);
   const [bookingRetrying, setBookingRetrying] = useState(false);
   /** 確保できた予約 (終わりの画面の一文「次回のご予約（10月14日 13:00）は…」に使う)。 */
@@ -426,6 +429,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       .filter((t) => t.block.type === 'booking' && t.picked !== null);
     const made: Array<{ startsAt: string; status: string }> = [];
     setBooked([]);
+    setBookingFixAnswers(false);
     for (const { block, picked } of targets) {
       if (!request.isCurrent(generation)) return null;
       const slot = picked!;
@@ -444,6 +448,11 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         setBooked([...made]);
       } catch (err) {
         logFailure('form-booking-request', err);
+        const answerFailure = formBookingAnswerFailure(err);
+        if (answerFailure) {
+          setBookingFixAnswers(true);
+          return answerFailure.message;
+        }
         const code = (err as { body?: { error?: string } }).body?.error;
         if (code === 'slot_not_available') {
           return '選んだ枠が埋まりました。日時を選び直してください。';
@@ -629,22 +638,26 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
             <div className="mx-6 mb-6 rounded-[10px] border border-liff-line-strong bg-canvas p-4">
               <p className="text-sm font-bold text-ink">{bookingError}</p>
               <div className="mt-3 flex gap-2">
-                <Button variant="primary" className="flex-1"
-                  type="button"
-                  onClick={() => void retryBookings()}
-                  disabled={bookingRetrying}
-                >
-                  {bookingRetrying ? '確保中…' : '予約を取り直す'}
-                </Button>
-                <Button variant="secondary" className="flex-1"
+                {/* 回答の中身が理由のときは、同じ回答で取り直しても通らないので「回答を直す」だけにする。 */}
+                {bookingFixAnswers ? null : (
+                  <Button variant="primary" className="flex-1"
+                    type="button"
+                    onClick={() => void retryBookings()}
+                    disabled={bookingRetrying}
+                  >
+                    {bookingRetrying ? '確保中…' : '予約を取り直す'}
+                  </Button>
+                )}
+                <Button variant={bookingFixAnswers ? 'primary' : 'secondary'} className="flex-1"
                   type="button"
                   onClick={() => {
                     setBookingError(null);
+                    setBookingFixAnswers(false);
                     setDone(false);
                     window.scrollTo({ top: 0 });
                   }}
                 >
-                  日時を選び直す
+                  {bookingFixAnswers ? '回答を直す' : '日時を選び直す'}
                 </Button>
               </div>
             </div>

@@ -7,6 +7,7 @@ import { IdempotencyKeyStore } from '@/lib/idempotency-key-store'
 import { runOptimistic, runUndoable } from '@/lib/undoable'
 import DateTimeField from '@/components/shared/date-time-field'
 import Select from '@/components/shared/select'
+import { supportStatusSelectOptions } from '@/components/shared/status-pill'
 import Button from '@/components/shared/button'
 import ScheduleDialog from './schedule-dialog'
 import { TextArea } from '@/components/shared/text-field'
@@ -196,12 +197,7 @@ function StatusPanel({ friendId, busy, run }: { friendId: string; busy: boolean;
         aria-label="対応状況"
         value={status}
         onChange={(value) => setStatus(value as Chat['status'])}
-        options={[
-          { value: 'unread', label: '未対応' },
-          { value: 'in_progress', label: '対応中' },
-          { value: 'on_hold', label: '保留' },
-          { value: 'resolved', label: '対応済み' },
-        ]}
+        options={supportStatusSelectOptions()}
       /></SaveErrorField>
       {/* 友だちIDでも引ける（resolveOrCreateChat）。トークが無い人にも当てられる。 */}
       <Go busy={busy} onClick={() => void run(() => api.chats.update(friendId, { status }), '対応状況を変えました')} />

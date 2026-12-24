@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import type { ReminderRunReadOptions, ReminderScheduleMetrics } from '@line-crm/shared';
 import { type ReminderDeliveryRunStatus, type ReminderRowScope, type ReminderDeliveryRunListRow, type ReminderDeliveryStepSummaryRow } from './types.js';
 import { reminderRowScopePredicate } from './definitions.js';
@@ -25,8 +26,8 @@ export async function listReminderDeliveryRuns(
     bindings.push(input.status);
   }
   if (input.search) {
-    where.push(`COALESCE(f.display_name, '') LIKE ? ESCAPE '\\'`);
-    bindings.push(`%${input.search.replace(/[\\%_]/g, '\\$&')}%`);
+    where.push(containsText("COALESCE(f.display_name, '')"));
+    bindings.push(input.search);
   }
   const scopePredicate = reminderRowScopePredicate('rdr.line_account_id', input.scope, bindings);
   if (scopePredicate) where.push(scopePredicate);

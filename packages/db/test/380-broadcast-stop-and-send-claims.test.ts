@@ -213,6 +213,18 @@ describe('380 一斉配信の停止と送達台帳', () => {
       expect(await getRetryableRecipientIds(db, 'b1')).toEqual(['f2']);
     });
 
+    it('未公開クーポンの見送りは同じ試行で飛ばし、公開後の明示的な再送で開き直せる', async () => {
+      await markBroadcastRecipientsDispatched(db, {
+        broadcastId: 'b1', attemptNo: 1, lineAccountId: 'account-1', friendIds: ['f1', 'f2'],
+      });
+      await settleBroadcastRecipients(db, { broadcastId: 'b1', friendIds: ['f1'], state: 'sent' });
+      await settleBroadcastRecipients(db, { broadcastId: 'b1', friendIds: ['f2'], state: 'failed', errorCode: 'coupon_not_deliverable' });
+      expect([...await getBlockedRecipientIds(db, 'b1')].sort()).toEqual(['f1', 'f2']);
+      expect(await getRetryableRecipientIds(db, 'b1')).toEqual(['f2']);
+      expect(await reopenFailedClaims(db, 'b1', 2)).toBe(1);
+      expect([...await getBlockedRecipientIds(db, 'b1')]).toEqual(['f1']);
+    });
+
     it('停止すると、外へ出した相手は送達不明・出す前の相手は失敗になる', async () => {
       // f1 は外へ出した（決着なし）。f2 は押さえただけ。
       await markBroadcastRecipientsDispatched(db, {

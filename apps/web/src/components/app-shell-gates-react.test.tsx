@@ -22,7 +22,7 @@ vi.mock('./view-permission-gate', () => gate('view-permission'))
 vi.mock('./root-landing-gate', () => gate('root-landing'))
 vi.mock('./store-selection-gate', () => gate('store-selection'))
 vi.mock('./feature-disabled-gate', () => gate('feature-disabled'))
-/* 開店準備ガイドの入れ物（全画面で1つ）が店を見るので、選んでいない状態を返す。 */
+/* はじめの設定ガイドの入れ物（全画面で1つ）が店を見るので、選んでいない状態を返す。 */
 vi.mock('@/contexts/account-context', () => ({ AccountProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>, useOptionalAccount: () => null }))
 vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
 vi.mock('./shell/app-top-bar', () => ({ default: () => <header data-top-bar="" /> }))

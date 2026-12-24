@@ -10,7 +10,7 @@ it('同名409は名前の理由として、版の409は更新競合として画�
  const duplicate=new ApiError(409,'同じ名前のフォルダがあります','FOLDER_NAME_CONFLICT',undefined,undefined,undefined,{name:'同じ名前のフォルダがあります'});
  request.mockRejectedValueOnce(duplicate);
  await expect(hqBroadcastsApi.createFolder('テスト')).rejects.toBe(duplicate);
- expect(describeFolderFailure(duplicate)).toMatchObject({kind:'name',nameError:'同じ名前のフォルダがあります。'});
+ expect(describeFolderFailure(duplicate)).toMatchObject({kind:'name',nameError:'同じ名前のフォルダがあります。別の名前にしてください。'});
  expect(describeFolderFailure(new ApiError(409,'分類が更新されました','VERSION_CONFLICT'))).toMatchObject({kind:'conflict'});
 });
 it('統括のテスト・承認・人数確認付き送信も共通transportを通す',async()=>{

@@ -235,9 +235,16 @@ describe('NEXT-17: クーポンの設定が保存値へ入る', () => {
     expect(host.textContent).toContain('抽選には対応していません。条件なしへ変更してください')
     expect(payload).toMatchObject({ lottery: true, lotteryRate: 35, winnerLimit: 120 })
   })
-  it('期間が未入力だと保存せず理由を出す', async () => {
+  it('期間が未入力でも下書きは残せる', async () => {
     await renderEditor('coupon')
     await nameAndSave()
+    expect(fixture.createCalls).toHaveLength(1)
+    expect(host.textContent).not.toContain('開始を入力してください')
+    expect(host.textContent).not.toContain('終了を入力してください')
+  })
+  it('期間が未入力だと公開せず理由を出す', async () => {
+    await renderEditor('coupon')
+    await act(async () => { buttonByText('保存して公開').click(); await settle() })
     expect(fixture.createCalls).toHaveLength(0)
     expect(host.textContent).toContain('開始を入力してください')
     expect(host.textContent).toContain('終了を入力してください')
@@ -298,7 +305,7 @@ describe('NEXT-19: リサーチの質問が保存値へ入る', () => {
     await renderEditor('research')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '質問を足す' })) })
     expect(host.querySelectorAll('section[aria-label^="問 "]')).toHaveLength(2)
-    expect(screen.getByRole('button', { name: '問 2 を消す' }).querySelector('svg.lucide-trash-2')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '問 2 を削除する' }).querySelector('svg.lucide-trash-2')).toBeTruthy()
     await act(async () => {
       fireEvent.change(within(questionSection(2)).getByRole('textbox', { name: /質問文/ }), { target: { value: 'よく使っている商品を教えてください' } })
       setSelectValue(selectByLabel('問 2 の答え方'), 'multiple')
@@ -324,7 +331,7 @@ describe('NEXT-19: リサーチの質問が保存値へ入る', () => {
     await renderEditor('research')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '質問を足す' })) })
     expect(host.querySelectorAll('section[aria-label^="問 "]')).toHaveLength(2)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '問 2 を消す' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '問 2 を削除する' })) })
     expect(host.querySelectorAll('section[aria-label^="問 "]')).toHaveLength(1)
     await act(async () => {
       fireEvent.change(within(questionSection(1)).getByRole('textbox', { name: /質問文/ }), { target: { value: '続けますか？' } })

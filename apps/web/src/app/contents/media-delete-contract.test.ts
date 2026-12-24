@@ -18,6 +18,8 @@ vi.mock('@/lib/api', async (orig) => {
 })
 vi.mock('@/components/shared/toast', () => ({ notifyToast: fx.toast, notifySaved: fx.toast }))
 
+import { renderHook } from '@testing-library/react'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { deleteMediaSelection } from '@/v8/contents/list-bulk-delete'
 
 beforeEach(() => {
@@ -44,12 +46,16 @@ describe('まとめて削除の結果まとめと確認方式', () => {
     const load = vi.fn().mockResolvedValue(undefined)
     const loadKpis = vi.fn().mockResolvedValue(undefined)
 
+    const items = [
+      { id: 'm-1', filename: 'ok-photo.png' },
+      { id: 'm-2', filename: 'used-banner.png' },
+    ] as never as Array<{ id: string; filename: string }>
+    /* 選ばれていて消せる札を候補にした、共通の実行の仕組み。 */
+    const runner = renderHook(() => useBulkRunner({ getId: (item: { id: string }) => item.id, live: items, scope: 'acc-1', allowed: true })).result.current
     await deleteMediaSelection(
       {
-        items: [
-          { id: 'm-1', filename: 'ok-photo.png' },
-          { id: 'm-2', filename: 'used-banner.png' },
-        ] as never,
+        items: items as never,
+        runner: runner as never,
         selectionItems: [],
         latestAccountRef: { current: 'acc-1' },
         selectedAccountId: 'acc-1',

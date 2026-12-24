@@ -7,7 +7,7 @@ const CONSUMER_LABELS: Record<string, string> = {
   reminder: 'リマインダ',
   form: '回答フォーム',
   rich_menu: 'リッチメニュー',
-  entry_route: '流入リンク',
+  entry_route: '友だち追加URL',
 }
 
 type BindingForSummary = {

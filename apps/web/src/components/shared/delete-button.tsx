@@ -16,8 +16,8 @@ import styles from './delete-button.module.css'
  */
 export default function DeleteButton({
   onConfirm,
-  label = '削除',
-  confirmLabel = '削除',
+  label = '削除する',
+  confirmLabel = '削除する',
   cancelLabel = 'やめる',
   disabled = false,
 }: {

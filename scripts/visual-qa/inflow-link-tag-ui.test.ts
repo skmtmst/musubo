@@ -40,12 +40,12 @@ describe('inflow link tag auto-assignment UI wiring', () => {
     expect(truncateStyles).toContain('white-space: nowrap')
     expect(page).not.toContain('title={r.refCode}')
     expect(page).toContain("label: 'URLをコピー'");
-    expect(page).toContain('<CopyTextButton role="menuitem" value={referralUrl(row.refCode)}');
+    // 写すURLの中身は apps/web/src/v8/inflow-links/list.test.tsx が実際に押して見る。
     expect(v8List).toContain('<FolderDotName');
     expect(page).not.toContain('min-w-[1180px]');
     expect(page).not.toContain('font-mono text-blue-600 break-all');
   });
 
   // 作成/更新でのタグ選択・解除の実操作は
-  // apps/web/src/app/inflow-links/edit-route-modal-submit-contract.test.ts へ移した。
+  // apps/web/src/v8/inflow-links/detail-form.test.tsx と register-route-dialog.test.tsx へ移した。
 });

@@ -24,7 +24,7 @@ export default function BroadcastAbTabs({ ab, aBubbles, canEdit, locked }: { ab:
       <HelpTip label="A/B の案の説明">本文を 2 つ作り、一部の人に試して、クリック・予約・購入が多かった方を残りの人へ送ります。試し方は ④ 送信設定で決めます。送り手は A・B で同じです。</HelpTip>
       <span className={styles.spacer} />
       {!locked && !ab.hasB ? <PermissionGatedButton allowed={canEdit} size="compact" onClick={() => ab.addB(aBubbles)}>B 案を追加</PermissionGatedButton> : null}
-      {canEdit && !locked && ab.hasB ? <RowMenu appearance="box" size="row" label="A/B の案の操作" items={[{ id: 'remove-b', label: 'B 案を消す', tone: 'danger', onSelect: ab.removeB }]} /> : null}
+      {canEdit && !locked && ab.hasB ? <RowMenu appearance="box" size="row" label="A/B の案の操作" items={[{ id: 'remove-b', label: 'B 案を削除する', tone: 'danger', onSelect: ab.removeB }]} /> : null}
       {locked ? <span className={styles.note}>試し中は本文を直せません</span> : null}
     </Card>
   )

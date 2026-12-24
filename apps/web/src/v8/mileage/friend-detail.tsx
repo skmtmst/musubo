@@ -608,7 +608,7 @@ function FriendDetailInner() {
       <Dialog
         open={pendingAction !== null}
         title={pendingAction?.kind === 'void' ? 'この記録を取り消します' : '確定待ちを確定します'}
-        description={pendingAction?.kind === 'void' ? '元の記録は消さず、逆向きの記録を追加して残高を戻します。' : '確定すると利用可能な残高へ移ります。'}
+        description={pendingAction?.kind === 'void' ? '元の記録は削除せず、逆向きの記録を追加して残高を戻します。' : '確定すると利用可能な残高へ移ります。'}
         tone={pendingAction?.kind === 'void' ? 'destructive' : 'default'}
         busy={pendingBusy}
         error={pendingError}

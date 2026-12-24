@@ -83,7 +83,7 @@ describe('クーポンの一覧（独立した画面）', () => {
   it('タイプ・使える期間・配った数・使われた数・状態を出す。下書きと数えられない分は「—」', async () => {
     await renderList()
     await waitFor(() => expect(within(row('はじめてのご来店 20%引き')).getByText('128 人')).toBeTruthy())
-    const cells = (name: string) => [...row(name).querySelectorAll('td')].slice(1, 6).map(cell => cell.textContent)
+    const cells = (name: string) => [...row(name).querySelectorAll('td:not([data-list-lead])')].slice(1, 6).map(cell => cell.textContent)
     expect(cells('はじめてのご来店 20%引き')).toEqual(['割引', '12/1〜12/31', '128 人', '37 回', '公開中'])
     expect(cells('デザート 1品プレゼント')).toEqual(['プレゼント', '12/10〜1/10', '1,200 人', '0 回', '停止中'])
     expect(cells('新年のドリンク 1杯無料')).toEqual(['無料', '1/1〜1/7', '—', '—', '下書き'])
@@ -94,7 +94,7 @@ describe('クーポンの一覧（独立した画面）', () => {
   it('数が取れなくても一覧は出す', async () => {
     fx.stats.mockRejectedValue(new Error('offline'))
     await renderList()
-    expect([...row('はじめてのご来店 20%引き').querySelectorAll('td')].slice(3, 6).map(cell => cell.textContent)).toEqual(['—', '—', '公開中'])
+    expect([...row('はじめてのご来店 20%引き').querySelectorAll('td:not([data-list-lead])')].slice(3, 6).map(cell => cell.textContent)).toEqual(['—', '—', '公開中'])
   })
 
   it('URL の検索語を表示し、入力を URL に保存する', async () => {
@@ -174,5 +174,22 @@ describe('クーポンの一覧（独立した画面）', () => {
     const drawer = await screen.findByRole('dialog', { name: '使用の履歴' })
     await within(drawer).findByText('山田')
     expect((within(drawer).getByRole('button', { name: '取り消す' }) as HTMLButtonElement).disabled || within(drawer).getByRole('button', { name: '取り消す' }).getAttribute('aria-disabled') === 'true').toBe(true)
+  })
+
+  it('公開を止める・再開するはオーナーか管理者だけ。編集できる担当者には灰色と理由で出し、まとめても押せない', async () => {
+    fx.role.value = verifiedStaffRole('staff', ['/templates'])
+    await renderList()
+    openMenu('はじめてのご来店 20%引き')
+    expect(screen.getByRole('menuitem', { name: '編集する' }).getAttribute('aria-disabled')).not.toBe('true')
+    expect(screen.getByRole('menuitem', { name: '公開を止める' }).getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(screen.getByRole('menuitem', { name: '公開を止める' }))
+    expect(screen.queryByRole('dialog', { name: 'このクーポンの公開を止めますか？' })).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'はじめてのご来店 20%引きを選ぶ' }))
+    const bulkStop = within(screen.getByRole('region', { name: '選択中のまとめ操作' })).getByRole('button', { name: '公開を止める' })
+    expect(bulkStop.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(bulkStop)
+    expect(screen.queryByText(/件を公開を止める/)).toBeNull()
+    expect(fx.stop).not.toHaveBeenCalled()
   })
 })

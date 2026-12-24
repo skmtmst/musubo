@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 import {
   CredentialEncryptionKeyError,
@@ -158,20 +159,19 @@ export async function searchBookingCustomers(
   const compact = normalizePhone(query);
   const phone = /^\+?\d{7,15}$/.test(compact) ? compact : null;
   const hash = phone ? await phoneHash(phone, input.encryptionKey) : null;
-  const escaped = query.replace(/[\\%_]/g, (character) => `\\${character}`);
   const rows = await db.prepare(
     `SELECT id, line_account_id, friend_id, display_name,
             phone_encrypted, phone_last4, email_encrypted, pet_name,
             created_at, updated_at
        FROM booking_customers
       WHERE line_account_id = ?
-        AND (? = '' OR display_name LIKE ? ESCAPE '\\' OR phone_normalized_hash = ?)
+        AND (? = '' OR ${containsText('display_name')} OR phone_normalized_hash = ?)
       ORDER BY updated_at DESC, id DESC
       LIMIT ?`,
   ).bind(
     input.lineAccountId,
     query,
-    `%${escaped}%`,
+    query,
     hash,
     limit,
   ).all<BookingCustomerRow>();

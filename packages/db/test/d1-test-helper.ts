@@ -9,6 +9,10 @@ export function asD1(sqlite: Database.Database): D1Database {
     const statement = sqlite.prepare(query);
     const make = (params: unknown[]): D1PreparedStatement => {
       function runSync<T>() {
+        if (statement.reader) {
+          const results = statement.all(...params);
+          return { success: true, meta: { changes: statement.readonly ? 0 : results.length }, results } as T;
+        }
         const info = statement.run(...params);
         return { success: true, meta: { changes: info.changes }, results: [] } as T;
       }

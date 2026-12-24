@@ -87,7 +87,6 @@
   min-width: 0;
 }
 
-.colSelect { width: var(--tpl-tl-col-select); }
 .colKind { width: var(--tpl-tl-col-kind); }
 .colPublish { width: var(--tpl-tl-col-publish); }
 .colUsage { width: var(--tpl-tl-col-usage); }
@@ -108,10 +107,6 @@
 .rowClick > td {
   height: var(--tpl-tl-row-h);
   padding-block: var(--tpl-tl-row-pad-block);
-}
-
-.selectCell {
-  text-align: left;
 }
 
 .cellTitle {

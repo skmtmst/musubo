@@ -11,6 +11,7 @@ import { restaurantResponsibleMembers } from '../services/restaurant-inventory-r
 import { StampError } from '../services/visit-stamps.js';
 import { updateRestaurantFollowupBinding } from './restaurant-followup-binding.js';
 import { putRestaurantFollowupSetup, putRestaurantFollowupRow, get__api_restaurant_test_followups_storeId_15 } from './restaurant-followup-row.js';
+import { retryOnceOnRestaurantChange } from '../services/restaurant-change-retry.js';
 import { Hono } from 'hono';
 
 import type { Env } from '../worker-env.js';
@@ -102,15 +103,15 @@ restaurantTest.post('/api/restaurant-test/inbound-emails/:id/manual-import', req
 
 restaurantTest.patch('/api/restaurant-test/approvals/:id', requireRole('owner', 'admin'), inputJsonBoundary({"action":["string"],"comment":["string"]}), patch__api_restaurant_test_approvals_id_2);
 
-restaurantTest.post('/api/restaurant-test/reservations/manual', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_manual_3);
+restaurantTest.post('/api/restaurant-test/reservations/manual', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), retryOnceOnRestaurantChange(post__api_restaurant_test_reservations_manual_3));
 
-restaurantTest.post('/api/restaurant-test/reservations/walk-in', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_walk_in_4);
+restaurantTest.post('/api/restaurant-test/reservations/walk-in', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), retryOnceOnRestaurantChange(post__api_restaurant_test_reservations_walk_in_4));
 
 /**
  * 登録後の予約を変更・取消・再配席する。日時・人数・卓の変更は
  * 重なり検査と在庫連動を通し、取消は在庫を戻す（物理削除はしない）。
  */
-restaurantTest.patch('/api/restaurant-test/reservations/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), patch__api_restaurant_test_reservations_id_5);
+restaurantTest.patch('/api/restaurant-test/reservations/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), retryOnceOnRestaurantChange(patch__api_restaurant_test_reservations_id_5));
 
 restaurantTest.post('/api/restaurant-test/seat-waitlist', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_6);
 
@@ -225,7 +226,7 @@ restaurantTest.get('/api/restaurant-test/followups/:storeId/review-history',requ
 
 restaurantTest.put('/api/restaurant-test/line-flows/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'), inputJsonBoundary({"title":["string"],"body":["string"],"timingMinutes":["null","number"],"isEnabled":["boolean"]}), put__api_restaurant_test_line_flows_id_22);
 
-restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_holds_23);
+restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), retryOnceOnRestaurantChange(post__api_restaurant_test_reservations_holds_23));
 
 /** 500件の一覧ページ上限を使わず、店舗の暦日に重なる予約をすべて取得する。 */
 restaurantTest.get('/api/restaurant-test/reservations/day', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_reservations_day_24);

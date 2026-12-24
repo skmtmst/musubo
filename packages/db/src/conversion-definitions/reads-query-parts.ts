@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { sqlIdSet } from '../id-queries.js';
 import { type ConversionDefinitionUsageKind, type ConversionDefinitionScope, type ConversionDefinitionFilter, type ConversionDefinitionListInput, type ConversionDefinitionRange, type ConversionDefinitionSort, type CancellationMetric, type DefinitionRow, type ConversionDefinitionState, type ConversionDefinitionListItem, type UsageRow, type ConversionDefinitionUsage } from './types.js';
 
@@ -135,8 +136,8 @@ export function definitionWhere(
   const values = [...account.values];
   const query = input.query?.trim();
   if (query) {
-    clauses.push('cp.name LIKE ? ESCAPE \'\\\'');
-    values.push(`%${query.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`);
+    clauses.push(containsText('cp.name'));
+    values.push(query);
   }
   if (includeState && input.state) {
     clauses.push(stateFilterSql(input.state));

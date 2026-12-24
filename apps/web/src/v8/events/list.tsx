@@ -3,10 +3,11 @@
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import { DetailContent, DetailField, DetailInlineEdit } from '@/components/shared/detail-content'
+import { DetailInlineEdit } from '@/components/shared/detail-content'
 
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { RowNameLink } from '@/components/shared/table'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { moveEventToFolder } from '@/lib/move-to-folder'
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
@@ -39,6 +40,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { eventOperationAccounts } from '@/components/events/event-draft-shared'
 import DetailPanel from '@/components/shared/detail-panel'
+import { EventDrawerBody, useEventDrawerSlots, eventDrawerActions } from './event-drawer'
 import { useInlineDetailGuard } from '@/components/shared/use-inline-detail-guard'
 import InlineEdit from '@/components/shared/inline-edit'
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu'
@@ -74,7 +76,7 @@ type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 /** 未分類を表す印。裏側（events.ts）が `__ungrouped__` で受ける。 */
 const UNFILED = '__ungrouped__'
 const PAGE_SIZES = STANDARD_PAGE_SIZES
-const VIEWER_NOTE = '閲覧のみで見ています。イベントを作る・直す・消す操作はオーナーか管理者に頼んでください。'
+const VIEWER_NOTE = '閲覧のみで見ています。イベントを作る・直す・削除する操作はオーナーか管理者に頼んでください。'
 
 /*
  * よく使う絞り込み（絵の選ぶ欄）。「満席の回がある」をここから選ぶ。
@@ -317,7 +319,8 @@ export default function EventsListV8() {
   }
 
   const folderMove = useFolderMove({
-    accountId: selectedAccountId, canEdit: canEdit, items: items, folders,
+    accountId: selectedAccountId, canEdit: canEdit, pending: role === null, loading: loadStatus === 'loading', items: items, folders,
+    resetKey: [query, filter, sort, folderFilter, perPage, page].join('|'),
     move: (item, folderId) => moveEventToFolder(item.id, selectedAccountId!, item.version, folderId),
     onChanged: async () => { await refresh(); await loadFolders() },
   })
@@ -337,6 +340,7 @@ export default function EventsListV8() {
 
   const activeIndex = items.findIndex((e) => e.id === activeId)
   const active = activeIndex >= 0 ? items[activeIndex] : null
+  const { slots: activeSlots, failed: activeSlotsFailed, retrying: activeSlotsRetrying, retry: retryActiveSlots } = useEventDrawerSlots(selectedAccountId ?? null, active?.id ?? null)
   const openDetail = (id: string) => withViewTransition(() => setActiveId(activeId === id ? null : id))
   const closeDetail = () => withViewTransition(() => setActiveId(null))
   const goDetail = (direction: -1 | 1) => {
@@ -442,6 +446,7 @@ export default function EventsListV8() {
   const tableHead = (
     <>
       <colgroup>
+        <ListLeadCol />
         <col />
         <col className={styles.colWhen} />
         <col className={styles.colSeats} />
@@ -451,7 +456,8 @@ export default function EventsListV8() {
       </colgroup>
       <thead>
         <TableHeadRow>
-          <Th className={styles.headName}>{folderMove.pageCheckbox}<span className={styles.headNameText}>イベント名（場所）</span></Th>
+          <ListLeadTh selection={folderMove.pageLeadSelection} />
+          <Th className={styles.headName}>イベント名（場所）</Th>
           <Th>開催日時</Th>
           <Th align="right">予約／定員</Th>
           <Th align="right">承認待ち</Th>
@@ -488,6 +494,7 @@ export default function EventsListV8() {
               <tbody aria-hidden="true">
                 {[0, 1, 2, 3].map((index) => (
                   <Tr key={index}>
+                    <ListLeadCell />
                     <Td><Skeleton className={styles.skeletonName} /></Td>
                     <Td><Skeleton className={styles.skeletonShort} /></Td>
                     <Td><Skeleton className={styles.skeletonShort} /></Td>
@@ -539,7 +546,8 @@ export default function EventsListV8() {
               const when = whenText(slot.startsAt)
               return (
                 <Tr key={e.id} data-row-id={e.id} selected={folderMove.isSelected(e.id) || highlightedId === e.id} detailKey="event" onOpen={() => openDetail(e.id)}>
-                  <NameCell selection={folderMove.checkbox(e)} name={(
+                  <ListLeadCell selection={folderMove.leadSelection(e)} />
+                  <NameCell name={(
                       <ContextMenu label={`「${e.name}」の操作`} items={toContextMenuItems(menuItems)}>
                           <RowNameLink
                             href={`/events/edit?id=${encodeURIComponent(e.id)}`}
@@ -614,27 +622,19 @@ export default function EventsListV8() {
         open={active !== null}
         busy={detailGuard.busy}
         title={active?.name ?? ''}
-        description={active ? `${whenText(displaySlot(active).startsAt)}${active.venue_name ? `・${active.venue_name}` : ''}` : undefined}
+        titleContent={active ? <DetailInlineEdit {...detailGuard.editor} need="manager" allowed={canEdit} value={active.name} label="イベント名" onSave={(next) => renameEvent(active, next)} /> : undefined}
         onClose={closeDetail}
         hasPrev={activeIndex > 0}
         hasNext={activeIndex >= 0 && activeIndex < items.length - 1}
         onPrev={activeIndex > 0 ? () => goDetail(-1) : undefined}
         onNext={activeIndex >= 0 && activeIndex < items.length - 1 ? () => goDetail(1) : undefined}
-        actions={{permissionNeed: "manager", primary: (active ? <Button variant="primary" href={`/events/edit?id=${active.id}`}>中身を見る</Button> : null),
-    menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])], secondary: (active ? <Button variant="secondary" disabled={navigatingApplicants} busy={navigatingApplicants} busyLabel="移動中…" widthReserve="idle" onClick={() => detailGuard.protect(() => withViewTransition(() => { startApplicantsTransition(() => { router.push(`/events/bookings?id=${active.id}`) }) }))}>申込者を見る</Button> : null) }}
-       status={active ? <StatusBadge tone={eventRowState(active) === 'open' ? 'success' : 'neutral'}>{STATE_LABEL[eventRowState(active)]}</StatusBadge> : null}>
-<DetailContent>
-        {active ? (
-          <div className={styles.panelBody}>
-            <DetailField label="イベント名"> <DetailInlineEdit {...detailGuard.editor} need="manager" allowed={canEdit} value={active.name} label="イベント名" onSave={(next) => renameEvent(active, next)} /> </DetailField>
-
-            <DetailField label="予約・承認待ち"> {`予約 ${active.total_active} / ${active.total_capacity ?? emptyValue('unknown')}　承認待ち ${active.pending_count > 0 ? active.pending_count : emptyValue('unknown')}`} </DetailField>
-
-            {!canEdit ? <p className={styles.folderNote}>名前の変更・削除は、オーナーか管理者だけができます。</p> : null}
-          </div>
-        ) : null}
-
-</DetailContent>
+        actions={active ? eventDrawerActions(eventRowState(active), {
+          edit: <Button variant={eventRowState(active) === 'draft' || eventRowState(active) === 'paused' ? 'primary' : 'secondary'} href={`/events/edit?id=${active.id}`}>{eventRowState(active) === 'draft' ? '続きを書く' : '中身を見る'}</Button>,
+          applicants: <Button variant={eventRowState(active) === 'paused' ? 'secondary' : 'primary'} disabled={navigatingApplicants} busy={navigatingApplicants} busyLabel="移動中…" widthReserve="idle" onClick={() => detailGuard.protect(() => withViewTransition(() => { startApplicantsTransition(() => { router.push(`/events/bookings?id=${active.id}`) }) }))}>申込者を見る</Button>,
+          menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])],
+        }) : undefined}
+        status={active ? <StatusBadge tone={eventRowState(active) === 'open' ? 'success' : eventRowState(active) === 'full' ? 'danger' : 'neutral'}>{STATE_LABEL[eventRowState(active)]}</StatusBadge> : null}>
+        {active ? <EventDrawerBody item={active} slots={activeSlots} slotsFailed={activeSlotsFailed} slotsRetrying={activeSlotsRetrying} onRetrySlots={retryActiveSlots} notice={!canEdit ? <p className={styles.folderNote}>名前の変更・削除は、オーナーか管理者だけができます。</p> : null} /> : null}
 </DetailPanel>
       <ConfirmDialog
         open={deleteTarget !== null}

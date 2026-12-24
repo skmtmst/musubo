@@ -36,9 +36,9 @@
 /* 一覧の板：タブの段は下に細い線（。左右24は型のタブ枠が持つ）。 */
 .tabRowLine {
   align-items: flex-end;
+  /* 下の線は板の幅いっぱい（タグ・テンプレートのタブと同じ）。タブの所だけで切らない。 */
+  border-bottom: 1px solid var(--color-hairline);
 }
-
-.tabRowLine .tabs { border-bottom: 1px solid var(--color-hairline); }
 
 .tabs {
   display: flex;

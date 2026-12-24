@@ -344,7 +344,7 @@ export default function KpiCard({
       {sparkline && sparkline.length > 1 && !loading ? <Sparkline values={sparkline} /> : null}
       {meter && !loading ? <ProgressBar appearance="quota" tone={meter.tone} value={meter.value} label={meter.label} className={styles.meter} /> : null}
       {valueMenu ? <ActionMenu open={valueMenu.open} items={valueMenu.items} ariaLabel={valueMenu.label} anchorRef={valueRef} onClose={() => valueMenu.onOpenChange(false)} /> : null}
-      <p data-kpi-detail data-kpi-detail-present={Boolean(detailText(detail).trim() || onRetry || (actionPlacement === 'detail' && action)) || undefined} className={styles.detail}>
+      <p data-kpi-detail data-kpi-detail-present={Boolean(detailText(detailProp).trim() || onRetry || (actionPlacement === 'detail' && action)) || undefined} className={styles.detail}>
         <span role="note" className={styles.detailText} title={detailText(detail) || undefined}>{detailLayout === 'qualifier' && typeof detail === 'string' ? detail.replace(/(.)(（)/u, '$1\n$2') : detail}</span>
         {onRetry ? (
           <button type="button" className={styles.retry} onClick={onRetry}>

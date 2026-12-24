@@ -1,3 +1,4 @@
+import { hasRestaurantInventoryWindowTables } from '@line-crm/db';
 export interface InventoryTaskSource {
   reservationId: string;
   source: string;
@@ -21,6 +22,7 @@ export async function saveInventoryCloseTasks(
   tasks: InventoryCloseTaskInput[],
   reopenSlotIds: string[],
 ): Promise<void> {
+  const windowsAvailable=await hasRestaurantInventoryWindowTables(db);
   const guard = `(? IS NULL OR EXISTS(SELECT 1 FROM rt_inventory_rule_queue WHERE store_id=? AND generation=?))`;
   if (reopenSlotIds.length) {
     await db.prepare(`UPDATE rt_channel_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now')
@@ -44,7 +46,7 @@ export async function saveInventoryCloseTasks(
         SELECT json_extract(j.value,'$.id'),?,json_extract(j.value,'$.slotId'),json_extract(j.value,'$.channel'),'close',
           json_extract(j.value,'$.reason'),json_extract(j.value,'$.remaining'),json_extract(j.value,'$.recipientIds'),
           json_extract(j.value,'$.reservationId'),json_extract(j.value,'$.source'),json_extract(j.value,'$.sources')
-        FROM json_each(?) j WHERE ${guard}
+        FROM json_each(?) j WHERE ${guard} ${windowsAvailable?`AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w JOIN rt_inventory_slots i ON i.id=json_extract(j.value,'$.slotId') WHERE w.store_id=i.store_id AND w.status<>'withdrawn' AND w.channel=json_extract(j.value,'$.channel') AND julianday(w.starts_at)<julianday(i.starts_at,'+'||i.slot_minutes||' minutes') AND julianday(w.ends_at)>julianday(i.starts_at))`:''}
         ON CONFLICT(slot_id,channel) DO UPDATE SET
           trigger_reservation_id=CASE WHEN status='reopen' OR reason<>excluded.reason THEN excluded.trigger_reservation_id ELSE trigger_reservation_id END,
           trigger_source=CASE WHEN status='reopen' OR reason<>excluded.reason THEN excluded.trigger_source ELSE trigger_source END,

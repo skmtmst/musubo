@@ -687,7 +687,7 @@ function StaffShiftsDetail({ staffId, isSelf, inFlightWritesRef }: { staffId: st
       for (const weekday of group.weekdays) {
         const k = `${weekday}-${group.start}-${group.end}`
         if (seen.has(k)) {
-          setBreakError('同じ曜日・同じ時間の休憩が2つあります。どちらかを消してください。')
+          setBreakError('同じ曜日・同じ時間の休憩が2つあります。どちらかを削除してください。')
           return
         }
         seen.add(k)
@@ -1291,7 +1291,7 @@ function StaffShiftsDetail({ staffId, isSelf, inFlightWritesRef }: { staffId: st
                   {canEdit ? (
                     <IconButton
                       onClick={() => setBreakGroups((current) => current.filter((item) => item.key !== group.key))}
-                      aria-label={`${weekdaySetLabel(group.weekdays)} ${group.start}〜${group.end} の休憩を削除`}
+                      aria-label={`${weekdaySetLabel(group.weekdays)} ${group.start}〜${group.end} の休憩を削除する`}
                     >
                       <Trash2 aria-hidden="true" />
                     </IconButton>
@@ -1344,7 +1344,7 @@ function StaffShiftsDetail({ staffId, isSelf, inFlightWritesRef }: { staffId: st
                       )}
                       <span className={styles.exMemo}>{row.kind === 'exception' ? (row.item.reason ?? '') : ''}</span>
                       {canEdit ? (
-                        <IconButton onClick={() => { setShiftError(null); setRemoveTargetContext(removeContext); setRemoveTarget(row) }} aria-label={`${shortDay(row.date)} の${kindLabel}を削除`}>
+                        <IconButton onClick={() => { setShiftError(null); setRemoveTargetContext(removeContext); setRemoveTarget(row) }} aria-label={`${shortDay(row.date)} の${kindLabel}を削除する`}>
                           <Trash2 aria-hidden="true" />
                         </IconButton>
                       ) : null}
@@ -1468,12 +1468,12 @@ function StaffShiftsDetail({ staffId, isSelf, inFlightWritesRef }: { staffId: st
 
       <ConfirmDialog
         open={removeTarget !== null && removeTargetContext === removeContext}
-        title={removeTarget ? `「${shortDay(removeTarget.date)}」の${removeTarget.kind === 'exception' ? '休み' : removeTarget.kind === 'shift' ? 'シフト' : '休憩'}を消しますか？` : ''}
+        title={removeTarget ? `「${shortDay(removeTarget.date)}」の${removeTarget.kind === 'exception' ? '休み' : removeTarget.kind === 'shift' ? 'シフト' : '休憩'}を削除しますか？` : ''}
         description={removeTarget?.kind === 'exception'
-          ? 'この日の休みを消すと、いつもの勤務時間どおりに枠が出ます。この操作は取り消せません。'
+          ? 'この日の休みを削除すると、いつもの勤務時間どおりに枠が出ます。この操作は取り消せません。'
           : removeTarget?.kind === 'break'
-            ? 'この日だけの休憩を消します。この操作は取り消せません。'
-            : 'この日のシフトを消すと、いつもの勤務時間どおりに枠が出ます。この操作は取り消せません。'}
+            ? 'この日だけの休憩を削除します。この操作は取り消せません。'
+            : 'この日のシフトを削除すると、いつもの勤務時間どおりに枠が出ます。この操作は取り消せません。'}
         confirmLabel="削除する"
         destructive
         busy={deleting}

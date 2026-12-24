@@ -155,7 +155,7 @@ describe('使われている場所', () => {
     await renderDetail()
     fireEvent.click(screen.getByRole('button', { name: 'そのほかの操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
-    const dialog = await screen.findByRole('dialog', { name: '「案内」はまだ消せません' })
+    const dialog = await screen.findByRole('dialog', { name: '「案内」はまだ削除できません' })
     expect(within(dialog).getByText(/先に別のテンプレートへ差し替えてください/)).toBeTruthy()
     expect(within(dialog).getByText('秋の会員向け案内')).toBeTruthy()
     expect((await import('@/lib/api')).api.templates.delete).not.toHaveBeenCalled()

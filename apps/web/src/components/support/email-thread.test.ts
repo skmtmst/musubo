@@ -84,7 +84,7 @@ describe('メールスレッドの経路と操作部品', () => {
     })
 
     // 担当の更新は PATCH /assignee
-    const assigneeControl = screen.getByLabelText(/担当/)
+    const assigneeControl = screen.getByRole('button', { name: '担当者を変更する' })
     if (assigneeControl.tagName === 'SELECT') {
       fireEvent.change(assigneeControl, { target: { value: 'staff:op-1' } })
     } else {

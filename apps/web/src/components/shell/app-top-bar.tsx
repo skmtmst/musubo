@@ -327,7 +327,7 @@ export default function AppTopBar() {
         （オーナー 2026-10-07・絵 zUg8S の zyFtB・l0VY4 を隠した）。互換経路は今までどおり。
       */
       showIdentity={false}
-      /* 枠 02 (C5i3rw) の「開店準備 N/9」の札。値を出す画面の間だけ出る。 */
+      /* 枠 02 (C5i3rw) の「はじめの設定 N/9」の札。値を出す画面の間だけ出る。 */
       leadingAction={<SetupChip />}
     />
     </div>

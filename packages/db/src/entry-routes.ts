@@ -1,12 +1,14 @@
 import type { RefTracking } from './entry-route-tracking-types.js';
 export type { RefTracking } from './entry-route-tracking-types.js';
 import { jstNow, nextVersionToken } from './utils.js';
-import { ensureEntryRouteGenre } from './entry-route-genres.js';
+import { ensureEntryRouteGenre, prepareEntryRouteGenre } from './entry-route-genres.js';
+import { EntryRouteSlugTaken, isEntryRouteSlugCollision, saveEntryRouteSlugStatements } from './entry-route-slugs.js';
 import { DEFAULT_TENANT_ID, type EntryRouteMonth } from '@line-crm/shared';
 
 export interface EntryRoute {
   id: string;
   ref_code: string;
+  url_slug?: string;
   genre: string | null;
   name: string;
   tag_id: string | null;
@@ -93,7 +95,7 @@ export interface EntryRouteFunnel {
 
 export async function getEntryRoutes(db: D1Database, tenantId: string): Promise<EntryRoute[]> {
   const result = await db
-    .prepare(`SELECT * FROM entry_routes
+    .prepare(`SELECT entry_routes.*, COALESCE((SELECT slug FROM entry_route_slugs WHERE entry_route_id=entry_routes.id AND is_current=1), ref_code) AS url_slug FROM entry_routes
       WHERE tenant_id = ? OR (tenant_id IS NULL AND ? = ?)
       ORDER BY created_at DESC`)
     .bind(tenantId, tenantId, DEFAULT_TENANT_ID)
@@ -126,6 +128,15 @@ export async function getEntryRouteByRefCodeAny(
     .first<EntryRoute>();
 }
 
+/** Resolve an old or current public URL before using a ref as an attribution key. */
+export async function resolveEntryRouteRef(db: D1Database, ref: string): Promise<string> {
+  if (!ref || !/^[A-Za-z0-9_-]{1,64}$/.test(ref)) return ref;
+  const route = await db.prepare(`SELECT r.ref_code FROM entry_route_slugs s
+    JOIN entry_routes r ON r.id=s.entry_route_id WHERE s.slug=?`)
+    .bind(ref).first<{ ref_code: string }>();
+  return route?.ref_code ?? ref;
+}
+
 export async function createEntryRoute(
   db: D1Database,
   input: CreateEntryRouteInput,
@@ -136,18 +147,18 @@ export async function createEntryRoute(
 
   const runAccount = input.runAccountFriendAddScenarios !== false ? 1 : 0;
 
-  if (input.genre) await ensureEntryRouteGenre(db, input.genre);
-
-  await db
+  const genre = input.genre ? prepareEntryRouteGenre(db, input.genre) : null;
+  const insert = db
     .prepare(
       `INSERT INTO entry_routes
          (id, ref_code, genre, name, tag_id, scenario_id, redirect_url,
           pool_id, intro_template_id, run_account_friend_add_scenarios,
           is_active, tenant_id, line_account_id, coupon_asset_id, coupon_enabled, coupon_audience, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, CASE WHEN EXISTS (SELECT 1 FROM entry_route_slugs WHERE slug=?) THEN NULL ELSE ? END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
+      input.refCode,
       input.refCode,
       input.genre?.trim() || null,
       input.name,
@@ -165,8 +176,13 @@ export async function createEntryRoute(
       input.couponAudience ?? 'new_friends',
       now,
       now,
-    )
-    .run();
+    );
+  try {
+    await db.batch([...(genre ? [genre] : []), insert]);
+  } catch (error) {
+    if (/NOT NULL constraint failed: entry_routes\.ref_code/i.test(String(error))) throw new EntryRouteSlugTaken();
+    throw error;
+  }
 
   // Backfill historical ref_tracking rows that were recorded *before* this
   // entry_route existed (e.g. X Harness UUIDs first seen as unregistered
@@ -185,16 +201,13 @@ export async function createEntryRoute(
     .bind(id, input.refCode)
     .run();
 
-  return (await db
-    .prepare(`SELECT * FROM entry_routes WHERE id = ?`)
-    .bind(id)
-    .first<EntryRoute>())!;
+  return (await getEntryRouteById(db, id))!;
 }
 
 export async function updateEntryRoute(
   db: D1Database,
   id: string,
-  input: Partial<CreateEntryRouteInput> & { stoppedReason?: string | null; expectedUpdatedAt?: string },
+  input: Partial<CreateEntryRouteInput> & { stoppedReason?: string | null; expectedUpdatedAt?: string; urlSlug?: string },
 ): Promise<EntryRoute | null> {
   const existing = await getEntryRouteById(db,id);
   if (!existing) return null;
@@ -203,14 +216,15 @@ export async function updateEntryRoute(
   const fields: string[] = ['updated_at = ?'];
   const values: unknown[] = [now];
 
-  if (input.genre) await ensureEntryRouteGenre(db, input.genre);
+  const slug = input.urlSlug;
+  if (input.refCode !== undefined && input.refCode !== existing.ref_code) throw new Error('ENTRY_ROUTE_REF_IMMUTABLE');
+  if (slug === undefined && input.genre) await ensureEntryRouteGenre(db, input.genre);
 
   if (input.couponAssetId !== undefined) { fields.push('coupon_asset_id = ?'); values.push(input.couponAssetId); }
   if (input.couponEnabled !== undefined) { fields.push('coupon_enabled = ?'); values.push(input.couponEnabled ? 1 : 0); }
   if (input.couponAudience !== undefined) { fields.push('coupon_audience = ?'); values.push(input.couponAudience); }
   if (input.name !== undefined) { fields.push('name = ?'); values.push(input.name); }
   if (input.genre !== undefined) { fields.push('genre = ?'); values.push(input.genre?.trim() || null); }
-  if (input.refCode !== undefined) { fields.push('ref_code = ?'); values.push(input.refCode); }
   if (input.tagId !== undefined) { fields.push('tag_id = ?'); values.push(input.tagId ?? null); }
   if (input.scenarioId !== undefined) { fields.push('scenario_id = ?'); values.push(input.scenarioId ?? null); }
   if (input.redirectUrl !== undefined) { fields.push('redirect_url = ?'); values.push(input.redirectUrl ?? null); }
@@ -240,18 +254,30 @@ export async function updateEntryRoute(
   }
 
   values.push(id);
-  if (input.expectedUpdatedAt !== undefined) values.push(input.expectedUpdatedAt);
+  const expected = input.expectedUpdatedAt ?? (slug !== undefined ? existing.updated_at : undefined);
+  if (expected !== undefined) values.push(expected);
 
-  const saved = await db
-    .prepare(`UPDATE entry_routes SET ${fields.join(', ')} WHERE id = ?${input.expectedUpdatedAt !== undefined ? ' AND updated_at = ?' : ''}`)
-    .bind(...values)
-    .run();
-  if (input.expectedUpdatedAt !== undefined && !saved.meta.changes) throw new Error('ENTRY_ROUTE_VERSION_CONFLICT');
+  const update = db.prepare(`UPDATE entry_routes SET ${fields.join(', ')} WHERE id = ?${expected !== undefined ? ' AND updated_at = ?' : ''}`).bind(...values);
+  if (slug !== undefined) {
+    const genre = input.genre ? prepareEntryRouteGenre(db, input.genre) : null;
+    try {
+      await db.batch([
+        update,
+        db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'ENTRY_ROUTE_VERSION_CONFLICT' END)"),
+        ...(genre ? [genre] : []),
+        ...(slug === existing.url_slug ? [] : saveEntryRouteSlugStatements(db, existing, slug, now)),
+      ]);
+    } catch (error) {
+      if (isEntryRouteSlugCollision(error)) throw new EntryRouteSlugTaken();
+      if (/malformed JSON|ENTRY_ROUTE_VERSION_CONFLICT/i.test(String(error))) throw new Error('ENTRY_ROUTE_VERSION_CONFLICT');
+      throw error;
+    }
+  } else {
+    const saved = await update.run();
+    if (expected !== undefined && !saved.meta.changes) throw new Error('ENTRY_ROUTE_VERSION_CONFLICT');
+  }
 
-  return db
-    .prepare(`SELECT * FROM entry_routes WHERE id = ?`)
-    .bind(id)
-    .first<EntryRoute>();
+  return getEntryRouteById(db, id);
 }
 
 export type DeleteEntryRouteResult = 'deleted' | 'not_found' | 'name_mismatch' | 'in_use';
@@ -309,7 +335,7 @@ export async function getEntryRouteById(
   id: string,
 ): Promise<EntryRoute | null> {
   return db
-    .prepare(`SELECT * FROM entry_routes WHERE id = ?`)
+    .prepare(`SELECT entry_routes.*, COALESCE((SELECT slug FROM entry_route_slugs WHERE entry_route_id=entry_routes.id AND is_current=1), ref_code) AS url_slug FROM entry_routes WHERE id = ?`)
     .bind(id)
     .first<EntryRoute>();
 }

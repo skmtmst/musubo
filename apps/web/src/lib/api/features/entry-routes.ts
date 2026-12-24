@@ -3,6 +3,9 @@ import type {
   ApiResponse,
   EntryRoute,
   CreateEntryRouteInput,
+  UpdateEntryRouteInput,
+  EntryRouteSlugAvailability,
+  EntryRouteOrderSummary,
   EntryRouteFunnel,
   EntryRouteGenre,
 } from '@line-crm/shared'
@@ -25,11 +28,22 @@ export const entryRoutesMethods = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    update: (id: string, data: Partial<CreateEntryRouteInput> & { expectedUpdatedAt?: string }) =>
+    update: (id: string, data: UpdateEntryRouteInput) =>
       fetchApi<ApiResponse<EntryRoute>>(`/api/entry-routes/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
       }),
+    slugAvailability: (slug: string, routeId: string) =>
+      fetchApi<ApiResponse<EntryRouteSlugAvailability>>(
+        `/api/entry-routes/slug-availability?${new URLSearchParams({ slug, routeId })}`,
+      ),
+    orderSummary: (refCode: string, lineAccountId?: string) => {
+      const query = new URLSearchParams({ limit: '1', offset: '0' })
+      if (lineAccountId) query.set('lineAccountId', lineAccountId)
+      return fetchApi<ApiResponse<EntryRouteOrderSummary>>(
+        `/api/analytics/ref/${encodeURIComponent(refCode)}/orders?${query}`,
+      )
+    },
     delete: (id: string) =>
       fetchApi<ApiResponse<null>>(`/api/entry-routes/${id}`, { method: 'DELETE' }),
     /** M (止めた経路のQR): 印刷用PDFをサーバーで作る。止めた経路は409。 */

@@ -159,7 +159,7 @@ function stepRow(order: number) {
 
 async function openDeleteDialog(order: number) {
   fireEvent.click(screen.getByRole('button', { name: `${order} 通目のその他操作` }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'この通を削除' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'この通を削除する' }))
   return screen.findByRole('alertdialog')
 }
 

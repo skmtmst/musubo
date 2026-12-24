@@ -18,7 +18,7 @@ beforeEach(() => {
   mocks.candidates.mockImplementation(async (request: InterpolationCandidatesRequest) => ({ success: true, data: { ...request, targetAccountIds: request.targetAccountIds ?? [request.accountId], capabilities: { dateOffset: true, daysUntil: true }, candidates: [{ id: 'answer', token: '{{answer:form1:block1}}', label: 'ご希望の商品', category: 'form_answer', type: 'text', source: { kind: 'form_block', accountId: request.accountId, formId: 'form1', blockId: 'block1' }, disabledReason: null, example: '見本の商品', perRecipient: true }] } }))
 })
 async function chooseFirst() {
-  fireEvent.click(screen.getAllByRole('button', { name: '項目を選ぶ' })[0])
+  fireEvent.click(screen.getAllByRole('button', { name: '差し込む' })[0])
   fireEvent.click(await screen.findByRole('button', { name: 'ご希望の商品を差し込む' }))
 }
 it('友だち追加時の本文へ安定IDを挿入し、保存する定義を保つ', async () => {
@@ -43,12 +43,17 @@ it('質問の前文だけを書き換え、質問文と照合用の選択肢を�
   expect(mocks.candidates).toHaveBeenCalledTimes(1)
   expect(mocks.candidates.mock.calls[0][0]).toMatchObject({ surface: 'scenario_question' })
 })
-it('来店フォローは対象のお店と予約用の利用先で候補を取得する', async () => {
+it('来店フォローは上のボタン列に［差し込む］を並べて本文枠の下には行を置かず、対象のお店と予約用の利用先で候補を取得する', async () => {
   function Host() {
     const [bubbles, setBubbles] = useState<BroadcastBubble[]>([{ id: 'body-a', type: 'text', content: { text: 'ご来店ありがとうございます' } }])
     return <><FollowupMessageEditor accountId="shop-a" storeName="見本のお店" bubbles={bubbles} onChange={setBubbles} /><output data-testid="saved">{JSON.stringify(bubbles)}</output></>
   }
-  render(<Host />); await chooseFirst()
+  const { container } = render(<Host />)
+  const tplBtn = screen.getByRole('button', { name: 'テンプレートから選択する' })
+  const insBtn = screen.getByRole('button', { name: '差し込む' })
+  expect(tplBtn.compareDocumentPosition(insBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(container.querySelector('[data-message-body] [data-message-insert-row]')).toBeNull()
+  await chooseFirst()
   expect(JSON.parse(screen.getByTestId('saved').textContent!)[0].content.text).toContain('{{answer:form1:block1}}')
   expect(mocks.candidates.mock.calls[0][0]).toMatchObject({ accountId: 'shop-a', surface: 'restaurant_followup' })
 })

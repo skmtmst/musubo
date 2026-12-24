@@ -82,7 +82,7 @@ describe('テンプレート一覧・詳細のV8削除動作', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
 
       const blocked = await screen.findByRole('dialog')
-      expect(blocked.textContent).toContain('「予約前日の案内」はまだ消せません')
+      expect(blocked.textContent).toContain('「予約前日の案内」はまだ削除できません')
       expect(blocked.textContent).toContain('4 か所で使われています')
       expect(blocked.textContent).toContain('先に別のテンプレートへ差し替えてください。')
       expect(blocked.textContent).not.toContain('削除すると参照がクリアされます')

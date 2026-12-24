@@ -6,7 +6,7 @@ export type { ResearchQuestion } from './asset-initial'
 export { assetInitial } from './asset-initial'
 
 import CouponSettings, { CouponGuide } from './coupon-settings'
-import { couponDraftPayload, couponDraftProblems, initialCouponDraft } from './coupon-draft'
+import { couponDraftPayload, couponDraftProblems, couponDraftSaveProblems, initialCouponDraft } from './coupon-draft'
 import StoredAssetEditor, { createCouponLiveGeneration, useCouponWriteLock, type CouponLiveGeneration } from './stored-asset-editor'
 import { AssetPublishError, useCouponPersistence } from './use-coupon-persistence'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -70,7 +70,6 @@ import styles from './edit.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import ImageFrame from '@/components/shared/image-frame'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { InputFieldFrame, TextField as SharedTextField } from '@/components/shared/text-field'
 
@@ -441,15 +440,24 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
    * 組み立て（buildPayload）の決まりと同じ中身を欄ごとに持つ。
    */
   const fields = useFormErrors()
+  /*
+   * クーポンの下書きは名前だけで保存できる。まだ打っていない欄（特典・期間・利用ガイドなど）は、
+   * 公開するときにだけ欄ごとに示す。最後に押したのが下書きの保存なら、足りない欄を赤くしない。
+   */
+  const publishCheck = useRef(true)
+  const draftLeniency = () => standalone && !publishCheck.current
   fields.define('name', 'テンプレート名', () => (name.trim() ? null : `${meta.title}名を入力してください`), { required: true })
   const couponExtras = couponDraftPayload(couponDraft, initialPayload)
   const couponProblems = couponDraftProblems(couponDraft, initialPayload)
+  const couponSaveProblems = couponDraftSaveProblems(couponDraft, initialPayload)
   if (kind === 'coupon') {
     fields.define('couponTitle', 'クーポン名', () => !couponTitle.trim() && (standalone || !initialPayload || Boolean(initialPayload.title)) ? 'クーポン名を入力してください' : couponTitle.length > 60 && (couponTitle !== init?.couponTitle || 'couponType' in couponExtras) ? 'クーポン名は60文字以内で入力してください' : null, { required: standalone || !initialPayload || Boolean(initialPayload.title) })
-    for (const [key, label] of [['benefit', '割引の内容'], ['conditions', '利用条件'], ['code', 'クーポンコード'], ['instructions', '利用ガイド']] as const) fields.define(key, label, () => couponProblems[key])
+    for (const [key, label] of [['benefit', '割引の内容'], ['conditions', '利用条件'], ['code', 'クーポンコード'], ['instructions', '利用ガイド']] as const) {
+      fields.define(key, label, () => draftLeniency() ? couponSaveProblems[key] : couponProblems[key])
+    }
     fields.define('tapExtras', 'ボタンの追加処理', () => tapExtrasError(tapExtras))
-    fields.define('start', '使える期間の開始', () => (couponStartsAt ? null : '開始を入力してください'), { required: true })
-    fields.define('end', '使える期間の終了', () => (!couponEndsAt ? '終了を入力してください' : couponStartsAt && couponEndsAt <= couponStartsAt ? '終了は開始よりあとにしてください' : null), { required: true })
+    fields.define('start', '使える期間の開始', () => (couponStartsAt || draftLeniency() ? null : '開始を入力してください'), { required: true })
+    fields.define('end', '使える期間の終了', () => (!couponEndsAt ? (draftLeniency() ? null : '終了を入力してください') : couponStartsAt && couponEndsAt <= couponStartsAt ? '終了は開始よりあとにしてください' : null), { required: true })
     fields.define('lottery', '獲得条件', () => lottery ? '抽選には対応していません。条件なしへ変更してください' : null)
   } else {
     questions.forEach((question, index) => {
@@ -461,10 +469,10 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const fieldProps = (key: string, id: string) => ({ ...fields.bind(key), invalid: fields.invalid(key), 'aria-describedby': fields.invalid(key) ? `${id}-error` : undefined })
 
   /** 保存値を組み立てる。足りないときは理由を返す（今の画面と同じ決まり）。 */
-  const buildPayload = (): { payload: Record<string, unknown> } | { error: string } => {
+  const buildPayload = (draftOnly = false): { payload: Record<string, unknown> } | { error: string } => {
     if (kind === 'coupon') {
-      if (!couponStartsAt || !couponEndsAt) return { error: '使える期間の開始と終了を入力してください。' }
-      if (couponEndsAt <= couponStartsAt) return { error: '使える期間の終了は開始よりあとにしてください。' }
+      if ((!couponStartsAt || !couponEndsAt) && !draftOnly) return { error: '使える期間の開始と終了を入力してください。' }
+      if (couponStartsAt && couponEndsAt && couponEndsAt <= couponStartsAt) return { error: '使える期間の終了は開始よりあとにしてください。' }
       if (lottery) {
         const rate = Number(lotteryRate)
         const limit = Number(winnerLimit)
@@ -522,12 +530,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     if (host || !canMutate) return false
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください。'); return false }
     if (saving || publishing || draftPending || publishPending) return false
+    const draftOnly = standalone && !shouldPublish
+    publishCheck.current = !draftOnly
     if (fields.submit().length > 0) {
       if (shouldPublish) setConfirmPublish(false)
       setError('')
       return false
     }
-    const built = buildPayload()
+    const built = buildPayload(draftOnly)
     if ('error' in built) { setError(built.error); return false }
     const lock = standalone ? (shouldPublish ? publishLock : draftLock) : ''
     if (lock) {
@@ -689,6 +699,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   }, [selectedAccountId, canMutate])
   const openConfirmPublish = () => {
     if (saving || publishing || draftPending || publishPending || !canMutate) return
+    publishCheck.current = true
     if (fields.submit().length > 0) { setError(''); return }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return }
@@ -825,7 +836,6 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     </Card>
   )
 
-  const singleCouponImage = standalone && !lottery
   const couponImageProps = {
     title: '画像を追加',
     lockedReason: permissionReason,
@@ -874,7 +884,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
               下書きを保存
             </Button>
             <Button type="button" variant="primary" onClick={() => { if (publishedCoupon) openConfirmPublish(); else void onPublish() }} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason}
-              missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} title={blocked ?? undefined} busy={publishWaiting || Boolean(host?.busy)} busyLabel="保存中…">
+              missingInput={{ reason: missingReason, onPress: () => { setError(''); publishCheck.current = true; fields.submit() } }} title={blocked ?? undefined} busy={publishWaiting || Boolean(host?.busy)} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : publishedCoupon ? '変更を保存する' : '保存して公開'}
             </Button>
@@ -897,9 +907,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
           <>
             <CouponSettings disabled={!canMutate || busy} draft={couponDraft} onChange={patch => setCouponDraft(current => ({ ...current, ...patch }))}
               showTitle={!standalone} title={couponTitle} onTitleChange={setCouponTitle} titleRequirement={fields.requirement('couponTitle')} fields={fields} lottery={lottery} onRemoveLottery={() => setLottery(false)} image={<div className={styles.couponFields}>
-                  <SaveErrorField names={["imageUrl","image_url"]}>{singleCouponImage
-                    ? <MediaSlot {...couponImageProps} kind="image" fit="contain" controlsBelow />
-                    : <ImageFrame {...couponImageProps} />}</SaveErrorField>
+                  <SaveErrorField names={["imageUrl","image_url"]}><MediaSlot {...couponImageProps} kind="image" fit="contain" controlsBelow /></SaveErrorField>
                   {pickedMedia ? <p className={styles.hint}>選択中：{pickedMedia.filename}</p> : null}
               </div>} />
 
@@ -978,8 +986,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                       type="button"
                       className={styles.insertChip}
                       disabled={questions.length <= 1}
-                      title={questions.length <= 1 ? '質問は1つ必要です' : `問 ${index + 1} を消す`}
-                      aria-label={`問 ${index + 1} を消す`}
+                      title={questions.length <= 1 ? '質問は1つ必要です' : `問 ${index + 1} を削除する`}
+                      aria-label={`問 ${index + 1} を削除する`}
                       onClick={() => setQuestions((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)))}
                     >
                       <Trash2 size={16} aria-hidden="true" />
@@ -1011,7 +1019,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                             <button
                               type="button"
                               className={styles.choiceRemove}
-                              aria-label={`問 ${index + 1} の選択肢 ${choiceIndex + 1} を消す`}
+                              aria-label={`問 ${index + 1} の選択肢 ${choiceIndex + 1} を削除する`}
                               onClick={() => { setPickedChoice((current) => ({ ...current, [question.key]: -1 })); updateQuestion(index, { choices: question.choices.filter((_, i) => i !== choiceIndex), choiceTapExtras: question.choiceTapExtras?.filter((_, i) => i !== choiceIndex) }) }}
                             >
                               <X size={16} aria-hidden="true" />
@@ -1072,6 +1080,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                 aria-label="答えてもらう人"
                 placeholder="友だち全員"
                 value={targetTagId}
+                candidatesStatus={actionOptions.targetsLoading ? 'loading' : actionOptions.targetsError && actionOptions.tags.length === 0 ? 'error' : 'ready'}
                 onChange={setTargetTagId}
                 options={actionOptions.tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))}
               /></SaveErrorField>

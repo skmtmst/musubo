@@ -1,8 +1,8 @@
 import Database from 'better-sqlite3';
-import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { beforeAll, expect, it } from 'vitest';
 
-const bootstrap = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
+const migrations = new URL('../migrations/', import.meta.url);
 const previousMigration = readFileSync(new URL('../migrations/617_store_common_folders.sql', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/789_limit_legacy_folder_update_triggers.sql', import.meta.url), 'utf8');
 const changedTriggers = ['folders_friend_add_rule_legacy_update', 'folders_mileage_reward_legacy_update'];
@@ -13,10 +13,27 @@ const starterInserts = [
   "INSERT OR IGNORE INTO friend_add_rules(id,line_account_id,friend_kind,name,priority,is_unknown_route_fallback,status,created_at,updated_at) VALUES('rule','a','first_time','見本',9999,1,'published','now','now')",
 ];
 
-it('初期データの挿入から旧フォルダー同期の連鎖を減らし、従来の名前・色・順序の同期を保つ', () => {
+let historicalSchema: Buffer;
+beforeAll(() => {
   const db = new Database(':memory:');
   try {
-    db.exec(bootstrap);
+    // Reproduce the schema at 789: later migrations may replace these triggers.
+    db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+    for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql') && Number(name.split('_')[0]) <= 789)
+      .sort((a, b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b))) {
+      const statements = readFileSync(new URL(file, migrations), 'utf8').split(/;\s*(?:\r?\n|$)/).map(sql => sql.trim()).filter(Boolean);
+      for (const statement of statements) {
+        try { db.exec(statement); }
+        catch (error) { if (!/duplicate column name|already exists/i.test(String(error))) throw new Error(`${file}: ${String(error)}`); }
+      }
+    }
+    historicalSchema = db.serialize();
+  } finally { db.close(); }
+});
+
+it('初期データの挿入から旧フォルダー同期の連鎖を減らし、従来の名前・色・順序の同期を保つ', () => {
+  const db = new Database(historicalSchema);
+  try {
     db.pragma('foreign_keys = ON');
     db.pragma('recursive_triggers = ON');
     const readTriggers = () => db.prepare(

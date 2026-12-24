@@ -6,7 +6,7 @@ import { patchFriendMetadata } from '../features/friends/friend-metadata/index.j
 import { inputError } from '../lib/input-errors.js';
 import { redeemCoupon } from '../services/coupon-redemption.js';
 import { fail } from '../lib/fail.js';
-import { getFriendByLineUserIdForAccount, createUser, getUserByEmailForAccess, linkFriendToUser, getEntryRouteByRefCode, recordRefTracking, recordFriendAddAttributionCandidate, getLineAccounts } from '@line-crm/db';
+import { getFriendByLineUserIdForAccount, createUser, getUserByEmailForAccess, linkFriendToUser, resolveEntryRouteRef, getEntryRouteByRefCode, recordRefTracking, recordFriendAddAttributionCandidate, getLineAccounts } from '@line-crm/db';
 import { isStoppedEntryRouteRef, recordStopSuppressionSafe } from '../services/entry-route-stop.js';
 import { verifyCallerLineIdentity } from '../services/liff-auth.js';
 import type { Env } from '../worker-env.js';
@@ -54,10 +54,11 @@ export const post__api_liff_friend_add_intent_2 = async (c: Context<Env, "/api/l
       ref?: string;
       source?: 'line_login' | 'liff' | 'short_link';
     }>();
-    const refCode = body.ref?.trim() ?? '';
+    let refCode = body.ref?.trim() ?? '';
     if (!refCode || refCode.length > 256 || refCode.startsWith('xh:')) {
       return inputError(c, { success: false, error: 'ref が正しくありません' }, 400, ["ref"]);
     }
+    refCode = await resolveEntryRouteRef(c.env.DB, refCode);
     const source = body.source ?? 'liff';
     if (!['line_login', 'liff', 'short_link'].includes(source)) {
       return inputError(c, { success: false, error: 'source が正しくありません' }, 400, ["source"]);
@@ -176,6 +177,7 @@ export const post__api_liff_link_3 = async (c: Context<Env, "/api/liff/link">) =
     // 停止判定・抑止記録を済ませ、後のfollowが自然流入扱いにならないようにする。
     // 応答は変えない (行なしは従来どおり 404)。
     if (body.ref) {
+      body.ref = await resolveEntryRouteRef(db, body.ref);
       const stoppedPreLinkRef = await isStoppedEntryRouteRef(db, body.ref);
       if (stoppedPreLinkRef) {
         await recordStopSuppressionSafe(db, {

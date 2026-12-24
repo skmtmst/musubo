@@ -14,6 +14,7 @@ export interface DefinitionEditorProps {
   onMediaUploaded?: (media: TemplateMedia) => void
   richMenuReferences?: { tags?: Array<{ id: string; name: string }>; templates?: Array<{ id: string; name: string }>; forms?: Array<{ id: string; name: string }> }
   formReferences?: import('@/components/forms/form-refs').FormRefs
+  formTagsStatus?: 'loading' | 'ready' | 'error'
   onRichMenuNameChange?: (name: string) => void
   onCanonicalSave?: (definition: Extract<TemplateDefinition, { tag: unknown } | { form: unknown }>, andAnother?: boolean) => void | Promise<void>
   onCanonicalCancel?: () => void

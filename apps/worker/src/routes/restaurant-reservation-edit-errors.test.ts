@@ -107,6 +107,37 @@ beforeEach(() => {
 
 
 afterEach(() => { vi.unstubAllGlobals(); testDb.raw.close() })
+it('閉店を越える電話予約は原因と直し方を返し、予約を増やさない', async () => {
+  seedRestaurantFixture();
+  testDb.raw.exec("INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store-ginza','{}','test'); INSERT INTO rt_google_connections(id,store_id,location_name,refresh_token_enc,status) VALUES('hours','store-ginza','accounts/111/locations/store-ginza','synthetic','connected')");
+  const profile = { name:'locations/store-ginza',openStatus:'OPEN',regularHoursKnown:true,
+    regularHours:Object.fromEntries(['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'].map(day=>[day,[{open:'17:00',close:'00:00'}]])),specialHours:[] };
+  testDb.raw.prepare("INSERT INTO rt_google_profiles(store_id,location_name,profile_json,fingerprint,fetched_at,updated_at) VALUES('store-ginza','accounts/111/locations/store-ginza',?,'hours',datetime('now'),datetime('now'))").run(JSON.stringify({profile}));
+  const response=await requestWithMethod('/api/restaurant-test/reservations/manual?account_id=account-1','POST',{
+    storeId:'store-ginza',customerName:'見本',guestCount:2,source:'phone',startsAt:'2099-06-01T14:30:00Z',endsAt:'2099-06-01T16:30:00Z',notifyLine:false,
+  });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({error:{code:'outside_opening_hours',message:'予約の開始から終了までが営業時間内に収まっていません。開始時刻を早めるか、滞在時間を短くして、閉店までに終了する日時を選んでください。'}});
+  expect(testDb.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
+});
+
+it('未来の来店に必要な警告情報を台帳と詳細で同じ店舗の日付から返す', async () => {
+  seedRestaurantFixture();
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-22T16:00:00Z'));
+  try {
+    testDb.raw.exec("UPDATE rt_reservations SET starts_at='2026-12-29T10:00:00Z',ends_at='2026-12-29T12:00:00Z' WHERE id='reservation-ginza'");
+    const expected={code:'future_reservation',requiresConfirmation:true,reservationDate:'2026-12-29',today:'2026-12-23',timezone:'Asia/Tokyo',startsAt:'2026-12-29T10:00:00Z'};
+    const detail=await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1','GET');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({data:{reservation:{attendanceWarning:expected}}});
+    const board=await requestWithMethod('/api/restaurant-test/board?account_id=account-1&from=2026-12-29&to=2026-12-30','GET');
+    expect(board.status).toBe(200);
+    expect(await board.json()).toMatchObject({data:{entries:[{id:'reservation-ginza',attendanceWarning:expected}]}});
+    testDb.raw.exec("UPDATE rt_reservations SET starts_at='2026-12-23T01:00:00Z',ends_at='2026-12-23T03:00:00Z' WHERE id='reservation-ginza'");
+    const today=await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1','GET');
+    expect(await today.json()).toMatchObject({data:{reservation:{attendanceWarning:null}}});
+  } finally {vi.useRealTimers();}
+});
 it('空き卓の衝突符号と理由は認証と外側の応答契約を通っても届く', async () => {
   seedRestaurantFixture()
   const response = await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { guestCount: 99, expectedVersion: 1 })
@@ -138,3 +169,22 @@ it('予約の取消理由を取消状態と同時に保存し、通常の編集�
   expect(edit.status).toBe(200)
   expect(testDb.raw.prepare('SELECT cancel_reason FROM rt_reservations WHERE id=?').get('reservation-ginza')).toEqual({ cancel_reason: '店舗の都合' })
 })
+
+it('一覧と日の台帳にも来店の確かめ情報を付け、来店の印がある予約には付けない', async () => {
+  seedRestaurantFixture();
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-22T16:00:00Z'));
+  try {
+    testDb.raw.exec("UPDATE rt_reservations SET status='confirmed',starts_at='2026-12-29T10:00:00Z',ends_at='2026-12-29T12:00:00Z' WHERE id='reservation-ginza'");
+    const expected={code:'future_reservation',requiresConfirmation:true,reservationDate:'2026-12-29',today:'2026-12-23'};
+    const warnings=async()=>{
+      const snapshot=await (await requestWithMethod('/api/restaurant-test/snapshot?account_id=account-1&period=all','GET')).json() as {data:{reservations:Array<{id:string;attendanceWarning?:unknown}>}};
+      const day=await (await requestWithMethod('/api/restaurant-test/reservations/day?account_id=account-1&storeId=store-ginza&date=2026-12-29','GET')).json() as {data:{reservations:Array<{id:string;attendanceWarning?:unknown}>}};
+      const detail=await (await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1','GET')).json() as {data:{reservation:{attendanceWarning?:unknown}}};
+      const board=await (await requestWithMethod('/api/restaurant-test/board?account_id=account-1&from=2026-12-29&to=2026-12-30','GET')).json() as {data:{entries:Array<{id:string;attendanceWarning?:unknown}>}};
+      return [snapshot.data.reservations.find(r=>r.id==='reservation-ginza')?.attendanceWarning,day.data.reservations.find(r=>r.id==='reservation-ginza')?.attendanceWarning,detail.data.reservation.attendanceWarning,board.data.entries.find(r=>r.id==='reservation-ginza')?.attendanceWarning];
+    };
+    for(const warning of await warnings())expect(warning).toMatchObject(expected);
+    testDb.raw.exec("INSERT INTO rt_seat_visit_marks(id,reservation_id,store_id,kind,marked_at) VALUES('mark-1','reservation-ginza','store-ginza','visited','2026-12-22T15:00:00Z')");
+    expect(await warnings()).toEqual([null,null,null,null]);
+  } finally {vi.useRealTimers();}
+});

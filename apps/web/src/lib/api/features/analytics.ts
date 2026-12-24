@@ -69,7 +69,7 @@ export const analyticsMethods = {
       ),
       // R454: しまった1回送信も依頼IDで履歴を引く・送り直す。
       runs: (accountId: string, id: string) =>
-        fetchApi<ApiResponse<{ schedule: AnalyticsReportSchedule; runs: AnalyticsReportRun[] }>>(
+        fetchApi<ApiResponse<{ schedule: AnalyticsReportSchedule; runs: AnalyticsReportRun[]; canResend: boolean }>>(
           `/api/analytics/report-schedules/${encodeURIComponent(id)}/runs?account_id=${encodeURIComponent(accountId)}`,
         ),
       retry: (accountId: string, id: string) => fetchApi<ApiResponse<AnalyticsReportSchedule>>(

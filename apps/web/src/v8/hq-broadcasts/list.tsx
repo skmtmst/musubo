@@ -410,7 +410,7 @@ export default function HqBroadcastList() {
           <TableHeadRow>
             <Th className={styles.colTitle}>タイトル・内容</Th>
             <Th className={styles.colStatus}>状態</Th>
-            <Th className={styles.colAudience}>配信条件</Th>
+            <Th className={styles.colAudienceHq}>配信条件</Th>
             <Th className={styles.colDate}>配信日時</Th>
             {!narrow && <Th className={styles.colResultWide}>結果</Th>}
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
@@ -509,7 +509,7 @@ export default function HqBroadcastList() {
           rows={folderRows}
         >
           {canManage ? null : <span className={styles.viewerAddSpace} aria-hidden="true" />}
-          <FolderPanelNote>フォルダを消しても、入っていたものは未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、入っていたものは未分類に残ります</FolderPanelNote>
         </FolderPanel>
       )}
       overlays={(
@@ -520,7 +520,7 @@ export default function HqBroadcastList() {
             nameError={folderNameError || undefined}
             open={folderDialog !== null}
             title={folderDialog?.editing ? 'フォルダを直す' : 'フォルダを追加'}
-            description="一括配信を分けてしまう箱です。消しても、中の配信は未分類に残ります。"
+            description="一括配信を分けてしまう箱です。削除しても、中の配信は未分類に残ります。"
             busy={folderBusy}
             error={folderError || undefined}
             confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'}
@@ -530,9 +530,9 @@ export default function HqBroadcastList() {
           />
           <ConfirmDialog
             open={deletingFolder !== null}
-            title={`フォルダ「${deletingFolder?.name ?? ''}」を消しますか？`}
+            title={`フォルダ「${deletingFolder?.name ?? ''}」を削除しますか？`}
             description={deleteFolderDescription('一括配信', deletingFolder ? countIn(deletingFolder.id) : null)}
-            confirmLabel="フォルダを消す"
+            confirmLabel="フォルダを削除する"
             cancelLabel="キャンセル"
             destructive
             busy={folderBusy}

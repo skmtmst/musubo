@@ -74,3 +74,37 @@ describe('統括のアカウントフォルダ',()=>{
     expect((await call('/api/line-account-folders')).body.data.total).toBe(1);
   });
 });
+describe('統括のアカウントフォルダの並び替え',()=>{
+  it('隣との入れ替えは1回の要求で2件を保存し、片方ずつのPATCHを要らなくする',async()=>{
+    const a=await folder('A',0),b=await folder('B',1);
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:b.id})).status).toBe(200);
+    expect((await call('/api/line-account-folders')).body.data.folders.map((f:any)=>f.name)).toEqual(['B','A']);
+  });
+  it('2件目の保存が失敗したら1件目も戻し、先にほかの人が並べ替えていたら409で何も変えない',async()=>{
+    const a=await folder('A',0),b=await folder('B',1);
+    sql.raw.exec(`CREATE TRIGGER rv_fail BEFORE UPDATE ON line_account_tags WHEN OLD.id='${b.id}' BEGIN SELECT RAISE(ABORT,'forced'); END;`);
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:b.id})).status).toBe(500);
+    sql.raw.exec('DROP TRIGGER rv_fail');
+    expect(sql.raw.prepare('SELECT name,display_order FROM line_account_tags ORDER BY name').all()).toEqual([{name:'A',display_order:0},{name:'B',display_order:1}]);
+    // 読んだあと・保存の前に、ほかの人が先に並べ替えた
+    const batch=sql.db.batch.bind(sql.db);
+    (sql.db as any).batch=async(statements:any)=>{sql.raw.prepare('UPDATE line_account_tags SET display_order=5 WHERE id=?').run(a.id);return batch(statements)};
+    const res=await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:b.id});
+    (sql.db as any).batch=batch;
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('VERSION_CONFLICT');
+    expect(sql.raw.prepare('SELECT name,display_order FROM line_account_tags ORDER BY name').all()).toEqual([{name:'A',display_order:5},{name:'B',display_order:1}]);
+  });
+  it('別の統括・消えたフォルダ・自分自身は入れ替えず、閲覧のみとスタッフは変更できない',async()=>{
+    const a=await folder('A',0);
+    sql.raw.prepare("INSERT INTO line_account_tags(id,tenant_id,name,display_order,created_at,updated_at) VALUES('other-folder','other','他統括',1,'2026-01-01','2026-01-01')").run();
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:'other-folder'})).status).toBe(404);
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:'missing'})).status).toBe(404);
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:a.id})).status).toBe(400);
+    staff.readOnly=true;
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:'other-folder'})).status).toBe(403);
+    staff={...staff,readOnly:false,role:'staff'};
+    expect((await call(`/api/line-account-folders/${a.id}/swap-order`,'POST',{withId:'other-folder'})).status).toBe(403);
+    expect(sql.raw.prepare("SELECT display_order FROM line_account_tags WHERE id='other-folder'").get()).toEqual({display_order:1});
+  });
+});

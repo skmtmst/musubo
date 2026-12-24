@@ -8,6 +8,6 @@ describe('リッチメニューの削除前の確認', () => {
     expect(referenceKindText(value as Parameters<typeof referenceKindText>[0])).toBe('使われている場所')
   })
   it('既知の操作を表示する', () => {
-    expect(recommendedActionText('delete')).toBe('消せます。')
+    expect(recommendedActionText('delete')).toBe('削除できます。')
   })
 })

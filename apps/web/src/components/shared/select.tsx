@@ -8,7 +8,8 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import type { KeyboardEvent } from 'react'
 import { isImeComposing } from './ime'
 import { joinDescribedBy, useFieldContext } from './field-context'
-import { SELECT_MENU_ROW_STRIDE, SelectMenu, SelectMenuAction, SelectMenuOption, SelectMenuSpacer, SelectValueText, isAllOption, splitOptionHeads } from './select-menu'
+import { SELECT_MENU_ROW_STRIDE, SelectMenu, SelectMenuAction, SelectMenuOption, SelectMenuSpacer, SelectValueText, filterHead, isAllOption, splitOptionHeads } from './select-menu'
+import menuStyles from './select-menu.module.css'
 import styles from './select.module.css'
 import pillStyles from './status-pill.module.css'
 import { useSelectContentWidth } from './use-select-content-width'
@@ -112,6 +113,7 @@ export default function Select({
   /* 閉じた欄の見出し。label か、選択肢が持つ頭（「フォルダ：すべて」の「フォルダ」）。 */
   const valueHead = label ?? (selected && /^[^：:]{1,12}[:：]/.test(selected.label) ? heads.heading : undefined)
   const filterState: 'default' | 'active' | undefined = valueHead && options.some(isAllOption) && selected ? (isAllOption(selected) ? 'default' : 'active') : undefined
+  const selectedPill = treatment !== 'pill' && selected && !isAllOption(selected) ? selected.pill : undefined
   useSelectContentWidth(rootRef, { size, selectedLabel: selected?.label, label, treatment, showChevron, iconOnly, icon })
   // 一覧は器（MenuPortal）が後から描くので、ref ではなく描かれた時に受け取る。
   const [listEl, setListEl] = useState<HTMLUListElement | null>(null)
@@ -341,8 +343,10 @@ export default function Select({
           </span>
         ) : null}
         {/* 省略表示（…）のとき、ホバーで全文を確認できる（#640）。 */}
-        <span className={styles.value} hidden={iconOnly} data-select-value data-text-size={textSize} title={selected?.label ?? undefined}>
-          {valueHead ? <SelectValueText head={valueHead} value={selected ? heads.labelOf(selected) : ''} filterState={filterState} /> : selected?.label ?? ''}
+        <span className={styles.value} hidden={iconOnly} data-select-value data-has-pill={selectedPill ? '' : undefined} data-text-size={textSize} title={selected?.label ?? undefined}>
+          {selectedPill ? (
+            valueHead ? <><span className={menuStyles.valueHead} data-select-head>{filterHead(valueHead)}</span>{selectedPill}</> : selectedPill
+          ) : valueHead ? <SelectValueText head={valueHead} value={selected ? heads.labelOf(selected) : ''} filterState={filterState} /> : selected?.label ?? ''}
         </span>
         {!iconOnly && (open ? (
           <ChevronUp data-choice-chevron className={styles.chevron} aria-hidden="true" />
@@ -383,12 +387,14 @@ export default function Select({
           {windowStart > 0 ? <SelectMenuSpacer rows={windowStart} /> : null}
           {options.slice(windowStart, windowEnd).map((option, offset) => {
             const optionIndex = enabledIndexOf.get(option.value) ?? -1
+            const optionPill = isAllOption(option) ? undefined : option.pill
             return (
               <SelectMenuOption
                 key={option.value}
                 label={heads.labelOf(option)}
                 trailing={option.trailing}
-                leading={option.leading}
+                leading={optionPill ? undefined : option.leading}
+                pill={optionPill}
                 description={windowed ? undefined : option.description}
                 selected={option.value === value}
                 active={optionIndex >= 0 && optionIndex === activeIndex}

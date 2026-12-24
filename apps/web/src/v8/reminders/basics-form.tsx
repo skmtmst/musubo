@@ -6,6 +6,8 @@ import { CalendarDays, IdCard, Ticket } from 'lucide-react'
 import type { FriendField, ReminderDraftSettings, ReminderDraftStep, ReminderTriggerType } from '@line-crm/shared'
 import { api, eventsApi, type EventListItem } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { reminderBookingTriggerNote, reminderDayBeforeMessage, type StyleOrUnknown } from '@/lib/style-examples'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import Select from '@/components/shared/select'
@@ -108,47 +110,51 @@ export interface ReminderTemplateV8 {
   step: Pick<ReminderDraftStep, 'offsetDays' | 'offsetMinutes' | 'sendAtTime' | 'messageContent'>
 }
 
-export const reminderTemplatesV8: ReminderTemplateV8[] = [
-  {
-    id: 'booking-day-before',
-    title: '予約の前日案内',
-    note: '無断キャンセルを減らす',
-    baseLabel: '予約日時',
-    timingLabel: '1日前 18:00',
-    triggerType: 'booking',
-    step: { offsetDays: -1, offsetMinutes: 0, sendAtTime: '18:00', messageContent: '明日のGoogle Meet相談のご案内です。' },
-  },
-  {
-    id: 'booking-just-before',
-    title: '予約の直前',
-    note: '開始前に気づいてもらう',
-    baseLabel: '予約日時',
-    timingLabel: '1時間前',
-    triggerType: 'booking',
-    step: { offsetDays: null, offsetMinutes: -60, sendAtTime: null, messageContent: 'まもなくご予約のお時間です。' },
-  },
-  {
-    id: 'contract-renewal',
-    title: '契約更新のお知らせ',
-    note: '更新の検討時間をつくる',
-    baseLabel: '契約終了日（友だち情報欄）',
-    timingLabel: '30日前 10:00',
-    triggerType: 'friend_field',
-    fieldNameMatch: '契約',
-    step: { offsetDays: -30, offsetMinutes: 0, sendAtTime: '10:00', messageContent: '契約更新の時期が近づいています。引き続きのご利用についてご案内します。' },
-  },
-  {
-    id: 'birthday',
-    title: '誕生日のお祝い',
-    note: '来店・購入のきっかけに',
-    baseLabel: '誕生日（友だち情報欄）',
-    timingLabel: '当日 10:00',
-    triggerType: 'friend_field',
-    fieldNameMatch: '誕生日',
-    repeatYearly: true,
-    step: { offsetDays: 0, offsetMinutes: 0, sendAtTime: '10:00', messageContent: 'お誕生日おめでとうございます。いつもありがとうございます。' },
-  },
-]
+export function reminderTemplatesForStyle(style: StyleOrUnknown): ReminderTemplateV8[] {
+  return [
+    {
+      id: 'booking-day-before',
+      title: '予約の前日案内',
+      note: '無断キャンセルを減らす',
+      baseLabel: '予約日時',
+      timingLabel: '1日前 18:00',
+      triggerType: 'booking',
+      step: { offsetDays: -1, offsetMinutes: 0, sendAtTime: '18:00', messageContent: reminderDayBeforeMessage(style) },
+    },
+    {
+      id: 'booking-just-before',
+      title: '予約の直前',
+      note: '開始前に気づいてもらう',
+      baseLabel: '予約日時',
+      timingLabel: '1時間前',
+      triggerType: 'booking',
+      step: { offsetDays: null, offsetMinutes: -60, sendAtTime: null, messageContent: 'まもなくご予約のお時間です。' },
+    },
+    {
+      id: 'contract-renewal',
+      title: '契約更新のお知らせ',
+      note: '更新の検討時間をつくる',
+      baseLabel: '契約終了日（友だち情報欄）',
+      timingLabel: '30日前 10:00',
+      triggerType: 'friend_field',
+      fieldNameMatch: '契約',
+      step: { offsetDays: -30, offsetMinutes: 0, sendAtTime: '10:00', messageContent: '契約更新の時期が近づいています。引き続きのご利用についてご案内します。' },
+    },
+    {
+      id: 'birthday',
+      title: '誕生日のお祝い',
+      note: '来店・購入のきっかけに',
+      baseLabel: '誕生日（友だち情報欄）',
+      timingLabel: '当日 10:00',
+      triggerType: 'friend_field',
+      fieldNameMatch: '誕生日',
+      repeatYearly: true,
+      step: { offsetDays: 0, offsetMinutes: 0, sendAtTime: '10:00', messageContent: 'お誕生日おめでとうございます。いつもありがとうございます。' },
+    },
+  ]
+}
+
+export const reminderTemplatesV8: ReminderTemplateV8[] = reminderTemplatesForStyle('standard')
 
 export function ReminderBasicsFormV8({
   value,
@@ -178,6 +184,9 @@ export function ReminderBasicsFormV8({
   onEventsReady: (events: EventListItem[], state: 'loading' | 'ready' | 'error') => void
 }) {
   const { selectedAccountId } = useAccount()
+  const { data: accountStyle } = useAccountStyle(selectedAccountId)
+  const templates = reminderTemplatesForStyle(accountStyle?.style)
+  const bookingTriggerNote = reminderBookingTriggerNote(accountStyle?.style)
   const staffRole = useStaffRole()
   const canCreateFolder = canManageRole(staffRole)
   const [dateFields, setDateFields] = useState<FriendField[]>([])
@@ -329,7 +338,7 @@ export function ReminderBasicsFormV8({
             onChange={() => patch({ triggerType: 'booking' })}
             icon={<CalendarDays size={20} />}
             title="予約日時"
-            note="予約・Google Meet の日時"
+            note={bookingTriggerNote}
           /></SaveErrorField>
           <SaveErrorField names={["reminder-v8-trigger","triggerType","value.triggerType"]}><ChoiceCardV8
             name="reminder-v8-trigger"
@@ -360,6 +369,7 @@ export function ReminderBasicsFormV8({
                 value={value.triggerFieldId}
                 onChange={(next) => patch({ triggerFieldId: next })}
                 disabled={fieldsLoadState !== 'ready'}
+                candidatesStatus={fieldsLoadState === 'idle' ? 'loading' : fieldsLoadState}
                 kind="friend_field" aria-label="基準日に使う情報欄"
                 size="full"
                 options={[
@@ -423,7 +433,7 @@ export function ReminderBasicsFormV8({
       <Card variant="form" gap="normal">
         <CardHeader size="stacked" title="ひな形から作る" optional meta={<>基準日・送るタイミング・本文がまとめて入ります</>} />
         <div className={styles.tplGrid}>
-          {reminderTemplatesV8.map((template) => (
+          {templates.map((template) => (
             <Card key={template.id} padding="default" layout="vertical" className={styles.templateCard}>
               <p className={styles.tplName} title={template.title}>{template.title}</p>
               <p className={styles.tplMeta} title={`${template.baseLabel}・${template.timingLabel}`}>{template.baseLabel.replace('（友だち情報欄）', '')}・{template.timingLabel}</p>

@@ -328,7 +328,7 @@ it('XL-01: 席予約の確定中に戻ると古い成功で完了画面へ進ま
 it('E3: 満席の時刻から人数・店を保って待ちに入り、取り消せる', async () => {
   open();
   fireEvent.click(await screen.findByRole('button', { name: /ほかの時刻が空いたら知らせる/ }));
-  const dialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+  const dialog = (await screen.findByRole('heading', { name: '空いたら知らせる' })).closest<HTMLElement>('[role="dialog"]')!;
   fireEvent.click(await within(dialog).findByRole('button', { name: '19:30' }));
   fireEvent.click(within(dialog).getByRole('button', { name: '1件を登録する' }));
   await screen.findByText('登録しました。空いたらLINEで知らせます。');

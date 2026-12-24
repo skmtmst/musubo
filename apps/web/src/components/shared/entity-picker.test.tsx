@@ -133,7 +133,7 @@ describe('作ってあるものを選ぶ欄と窓（dJZ7Q）', () => {
     render(<Single initial="gone" />)
     expect(screen.getByText('現在は選べません')).toBeTruthy()
     expect(screen.getByText('選び直してください。')).toBeTruthy()
-    expect(screen.queryByText(/消されたか/)).toBeNull()
+    expect(screen.queryByText(/削除されたか/)).toBeNull()
     expect(screen.getByRole('button', { name: '回答フォーム：変更する' }).getAttribute('aria-invalid')).toBe('true')
   })
 })

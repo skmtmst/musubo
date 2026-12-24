@@ -10,7 +10,7 @@ type Props = { accountId?: string | null; focusAffiliateId?: string | null; read
 
 /** 現役の外枠に試験のアカウントを渡すだけ。画面と通信は本物を使う。 */
 function Frame({ tab, accountId = 'acc-1', focusAffiliateId = null, readonly = false, children }: Props & { tab: AffiliateTabKey; children: ReactNode }) {
-  return <AffiliateShell.Provider value={{ tab, readonly, narrow: false, accountId, focusAffiliateId, counts: {}, setCount: () => {} }}>{children}</AffiliateShell.Provider>
+  return <AffiliateShell.Provider value={{ tab, readonly, rolePending: false, narrow: false, accountId, focusAffiliateId, counts: {}, setCount: () => {} }}>{children}</AffiliateShell.Provider>
 }
 
 export function AffiliatorsTab(props: Props) {

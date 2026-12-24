@@ -267,7 +267,7 @@ export async function retargetMediaUsageReference(
     mediaValues.push(input.mediaUpdate.folderId ?? null);
   }
   const mediaUpdateStatement = mediaSets.length > 0
-    ? db.prepare(`UPDATE media SET ${mediaSets.join(', ')}, revision = revision + 1 WHERE id = ? AND line_account_id = ?${input.mediaUpdate?.expectedRevision === undefined ? '' : ' AND revision = ?'}`)
+    ? db.prepare(`UPDATE media SET ${mediaSets.join(', ')}, revision = revision + 1 WHERE id = ? AND line_account_id = ?${input.mediaUpdate?.expectedRevision === undefined ? '' : ' AND revision = ?'} RETURNING id`)
       .bind(...mediaValues, input.media.id, input.lineAccountId, ...(input.mediaUpdate?.expectedRevision === undefined ? [] : [input.mediaUpdate.expectedRevision]))
     : null;
   const already = input.target.mode === 'live'
@@ -276,7 +276,7 @@ export async function retargetMediaUsageReference(
   if (already) {
     if (mediaUpdateStatement) {
       const [result] = await db.batch([mediaUpdateStatement]);
-      if (Number(result.meta?.changes ?? 0) !== 1) throw new MediaUsageReferenceError('media_metadata_conflict');
+      if (result.results.length !== 1) throw new MediaUsageReferenceError('media_metadata_conflict');
     }
     return { changed: false, state };
   }
@@ -366,7 +366,7 @@ export async function retargetMediaUsageReference(
     throw new MediaUsageReferenceError('media_reference_stale');
   }
   const results = await db.batch(statements);
-  if (mediaUpdateStatement && Number(results[0].meta?.changes ?? 0) !== 1) throw new MediaUsageReferenceError('media_metadata_conflict');
+  if (mediaUpdateStatement && results[0].results.length !== 1) throw new MediaUsageReferenceError('media_metadata_conflict');
   const changed = results.some((result) => Number(result.meta?.changes ?? 0) > 0);
 
   // 書いた結果を読み直して確認する。途中で本文が変わっていた場合に

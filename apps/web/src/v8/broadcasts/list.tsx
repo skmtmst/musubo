@@ -1,6 +1,9 @@
 'use client'
 
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { useFolderReorderGuard } from '@/components/shared/folder-reorder-guard'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
@@ -12,6 +15,7 @@ import { useInsertTokenNames } from '@/lib/use-insert-token-names';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, ListToolbarEnd, ListToolbarOptional } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 
 
 import StatusBadge from '@/components/shared/status-badge'
@@ -300,6 +304,7 @@ export default function BroadcastListV8() {
   const folderDeleteTicket = useRef<object | null>(null)
   const renderedFolderDeleteTicket = folderDeleteTicket.current
   const [folderBusy, setFolderBusy] = useState(false)
+  const runFolderReorder = useFolderReorderGuard(selectedAccountId)
   const [folderActionError, setFolderError] = useState('')
   const folderError = folderActionError || folderLoadError
   /* 行を選んでまとめてフォルダへ移す（左の選ぶ欄）。選ぶのはこのページの行だけ。 */
@@ -360,7 +365,7 @@ export default function BroadcastListV8() {
   }, [broadcasts, insights])
 
 
-  const moveFolderOrder = async (index: number, direction: -1 | 1) => {
+  const moveFolderOrder = (index: number, direction: -1 | 1) => runFolderReorder(async (stillCurrent) => {
     const target = folders[index]
     const neighbor = folders[index + direction]
     if (!canManageBroadcastListNow()) { setFolderError('権限が変わったため、フォルダの並べ替えを中止しました。'); return }
@@ -368,18 +373,19 @@ export default function BroadcastListV8() {
     setFolderBusy(true)
     setFolderError('')
     try {
-      const result = await api.folders.swapOrder(target.id, neighbor.id)
+      const result = await api.folders.swapOrder(target.id, neighbor.id, selectedAccountId ?? null)
       if (!result.success) throw new Error(result.error)
+      if (!stillCurrent()) return
       await loadFolders()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('並び順を変えられませんでした。') }
+      if (!stillCurrent() || saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'reorder')
+      setFolderError(failure.message)
+      if (failure.kind === 'conflict' || failure.kind === 'missing') void loadFolders()
     } finally {
       setFolderBusy(false)
     }
-  }
+  })
 
   const removeFolder = async () => {
     if (!canManageBroadcastListNow()) { setFolderError('権限が変わったため、フォルダの削除を中止しました。'); return }
@@ -390,7 +396,7 @@ export default function BroadcastListV8() {
     setFolderBusy(true)
     setFolderError('')
     try {
-      const res = await api.folders.delete(targetId)
+      const res = await api.folders.delete(targetId, scope.id ?? undefined)
       if (!res.success) throw new Error(res.error)
       if (scope !== accountScope.current || ticket !== folderDeleteTicket.current) return
       folderDeleteTicket.current = null
@@ -399,10 +405,15 @@ export default function BroadcastListV8() {
       await loadFolders()
     } catch (saveFailure) {
       if (scope !== accountScope.current || ticket !== folderDeleteTicket.current) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(staffRole, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        folderDeleteTicket.current = null
+        setDeletingFolder(null)
+        if (folderFilter === targetId) setFolderFilter('')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders()
     } finally {
       setFolderBusy(false)
     }
@@ -1037,11 +1048,12 @@ export default function BroadcastListV8() {
     return folder ? { name: folder.name, color: folder.color } : null
   }
 
-  const selection = useBroadcastFolderSelection({ accountId: selectedAccountId || null, canEdit, lockedReason: editAccess.reason, broadcasts: visibleBroadcasts.filter(item => !isFromHeadquarters(item)), folders, onChanged: async () => { await loadList((page - 1) * pageSize); await loadFolders() } })
+  const selection = useBroadcastFolderSelection({ accountId: selectedAccountId || null, canEdit, lockedReason: editAccess.reason, loading, broadcasts: visibleBroadcasts.filter(item => !isFromHeadquarters(item)), folders, resetKey: [statusFilter, savedViewId, dateFrom, dateTo, folderFilter, titleQuery, sortKey, pageSize, page].join('|'), onChanged: async () => { await loadList((page - 1) * pageSize); await loadFolders() } })
   const tableHead = (
     <thead>
       <TableHeadRow>
-        <Th className={styles.colTitle}>{selection.pageCheckbox}タイトル・内容</Th>
+        <ListLeadTh selection={selection.pageLeadSelection} />
+        <Th className={styles.colTitle}>タイトル・内容</Th>
         <Th className={styles.colStatus}>状態</Th>
         {narrow ? null : <Th className={styles.colAudience}>配信条件</Th>}
         <Th className={styles.colDate}>配信日時</Th>
@@ -1063,6 +1075,7 @@ export default function BroadcastListV8() {
       <tbody>
         {[0, 1, 2, 3, 4].map((n) => (
           <Tr key={n} className={styles.row}>
+            <ListLeadCell />
             <Td><Skeleton width={200} height={16} /><Skeleton width={140} height={12} /></Td>
             <Td><Skeleton width={72} height={22} className="rounded-pill" /></Td>
             {narrow ? null : <Td><Skeleton width={120} height={12} /></Td>}
@@ -1136,8 +1149,9 @@ export default function BroadcastListV8() {
               detailKey="broadcast" onOpen={() => setPanelId(panelId === broadcast.id ? null : broadcast.id)}
                data-row-id={broadcast.id}
             >
+              <ListLeadCell selection={selection.leadSelection(broadcast)} />
               <Td>
-                <FolderDotName folder={folderDotOf(broadcast.folderId)} selection={selection.checkbox(broadcast)}>{titleLink}</FolderDotName>
+                <FolderDotName folder={folderDotOf(broadcast.folderId)}>{titleLink}</FolderDotName>
               </Td>
               <Td><StatusBadge tone={broadcastStatusView(broadcast).tone}>{broadcastStatusView(broadcast).label}</StatusBadge>{isFromHeadquarters(broadcast) ? <HqMark /> : null}</Td>
               {narrow ? null : (
@@ -1239,7 +1253,7 @@ export default function BroadcastListV8() {
           addFolderLabel="フォルダを追加"
           rows={folderRows}
         >
-          <FolderPanelNote>フォルダを消しても、入っていたものは未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、入っていたものは未分類に残ります</FolderPanelNote>
           {folderError ? (
             <Notice tone="danger" className={styles.noteNoticePlacement} >{folderError}
               <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度</Button></Notice>
@@ -1275,10 +1289,11 @@ export default function BroadcastListV8() {
             canSaveNow={canManageBroadcastListNow}
             confirmDisabled={!management.known}
             confirmLockedReason={management.reason}
-            note="配信を分けてしまう箱です。消しても、入っていた配信は未分類として残ります。"
+            note="配信を分けてしまう箱です。削除しても、入っていた配信は未分類として残ります。"
             placeholder="例：01_キャンペーン"
             onClose={() => setFolderDialogOpen(false)}
             onAdded={() => void loadFolders()}
+            onReload={loadFolders}
           />
         )}
         {editingFolder && (
@@ -1292,6 +1307,7 @@ export default function BroadcastListV8() {
             placeholder="例：01_キャンペーン"
             onClose={() => setEditingFolder(null)}
             onAdded={() => { setEditingFolder(null); void loadFolders() }}
+            onReload={loadFolders}
           />
         )}
         {panelRow ? (() => {

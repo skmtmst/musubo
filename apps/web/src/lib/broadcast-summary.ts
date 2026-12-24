@@ -91,6 +91,11 @@ export function contentExcerpt(messageType: string, messageContent: string, limi
   return messageTypeLabel(messageType)
 }
 
+/** 送る相手をまだ選んでいない下書き（タグ未指定＋未選択の印）。全員とは読まない。 */
+export function isAudienceUnselected(broadcast: { targetType: string; targetTagId?: string | null; draftPayload?: Record<string, unknown> | null }): boolean {
+  return broadcast.targetType === 'tag' && !broadcast.targetTagId && broadcast.draftPayload?.draftTargetMode === 'unselected'
+}
+
 /**
  * 宛先の要約。
  *
@@ -116,7 +121,7 @@ export function audienceSummary(
   if (broadcast.targetType === 'multi-account-dedup') return '複数アカウント（重複除外）'
   if (broadcast.targetType === 'all') return '友だち全員'
   if (broadcast.targetType === 'tag') {
-    if (!broadcast.targetTagId && broadcast.draftPayload?.draftTargetMode === 'unselected') return '送る相手は未選択'
+    if (isAudienceUnselected(broadcast)) return '送る相手は未選択'
     const name = broadcast.targetTagId ? tagName(broadcast.targetTagId) : null
     return name ? `タグ：${name}` : 'タグ（削除済み）'
   }

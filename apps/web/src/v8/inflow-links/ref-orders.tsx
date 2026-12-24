@@ -6,7 +6,7 @@ import { formatYen } from '@line-crm/shared';
  *
  * `/api/analytics/ref/:refCode/orders` が返す注文明細を出す。
  * 集計（ref-summary の orderCount・この口の total）と明細は worker 側で
- * 同じ条件（その経路の ref を最初に持つ友だち＝first-touch 帰属、かつ
+ * 同じ条件（その経路の ref を最初に持つ友だちの注文で、かつ
  * 見ている人が扱えるアカウント範囲）で数えているので、件数をそのまま
  * つき合わせられる。
  *
@@ -144,9 +144,7 @@ export default function RefOrdersPanel({
         読ませない。
       */}
       <p className="mt-1 text-xs leading-relaxed text-ink-faint">
-        この経路にはじめて来た友だちの注文だけを数えます（first-touch）。
-        友だちと結びついていない注文や経路が分からない注文は計測できないため
-        ここには出ません。同じ注文は二重には数えません。
+        {'最初にこの経路から来た友だちの注文だけを数えます。友だちと結びついていない注文や経路が分からない注文は計測できないため、ここには出ません。同じ注文は二重には数えません。'}
       </p>
       {state === 'loading' ? (
         <ListState kind="loading" className="mt-2" />

@@ -482,12 +482,16 @@ describe('共通情報からの登録画像参照', () => {
   });
 
   // C21の画像参照に限定。URL型などのリンク追跡は別課題としてGAP.mdに残す。
-  it('別アカウントの名前・値と画像でない共通情報を返さない', async () => {
+  it('別アカウントと画像でない種類の共通情報も使用中に数え、別アカウントの名前・値は返さない', async () => {
     insertVar('other-secret-name', LIVE_URL, 'acc-2');
     insertVar('url-var', LIVE_URL, 'acc-1', 'url');
     const data = await impact();
-    expect(data.usageCount).toBe(2);
-    expect(data.references.some(row => row.kind === 'common_var')).toBe(false);
+    expect(data.usageCount).toBe(4);
+    expect(data.canDelete).toBe(false);
+    expect(data.references).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'common_var', state: 'available', name: 'url-var' }),
+      expect.objectContaining({ kind: 'common_var', state: 'unavailable', name: null, href: null }),
+    ]));
     expect(JSON.stringify(data)).not.toContain('other-secret-name');
   });
 
@@ -508,10 +512,14 @@ describe('共通情報からの登録画像参照', () => {
     expect(testDb.raw.prepare(`SELECT value FROM common_vars WHERE id='image-var'`).get()).toEqual({value:LIVE_URL});
   });
 
-  it('共通情報を読めない場合は0件とせず503で削除しない', async () => {
+  it('共通情報を読めない場合は0件とせず、未確認として削除しない', async () => {
     testDb.raw.exec('ALTER TABLE common_var_schedules RENAME TO unavailable_common_var_schedules');
-    expect((await request('/api/media/md-1/delete-impact?accountId=acc-1', { apiKey: OWNER_KEY })).status).toBe(503);
-    expect((await request('/api/media/md-1?accountId=acc-1', { method: 'DELETE', apiKey: OWNER_KEY })).status).toBe(503);
+    const shown = await request('/api/media/md-1/delete-impact?accountId=acc-1', { apiKey: OWNER_KEY });
+    expect(shown.status).toBe(200);
+    expect(await shown.json()).toMatchObject({ data: { verified: false, canDelete: false } });
+    const removed = await request('/api/media/md-1?accountId=acc-1', { method: 'DELETE', apiKey: OWNER_KEY });
+    expect(removed.status).toBe(409);
+    expect(await removed.json()).toMatchObject({ code: 'media_delete_unverified' });
     expect(testDb.raw.prepare(`SELECT id FROM media WHERE id='md-1'`).get()).toBeDefined();
   });
 });

@@ -223,6 +223,8 @@ export async function runSixHourlyHeavyJobs(
       name: 'restaurant raw mail retention',
       run: async () => {
         const result = await deleteExpiredRestaurantRawEmails(env);
+        const { purgeExpiredInventoryWindowNotices } = await import('../services/restaurant-inventory-window-notices.js');
+        await purgeExpiredInventoryWindowNotices(env.DB,new Date(event.scheduledTime));
         if (result.deleted + result.failed > 0) {
           logger.log("restaurant_raw_mail_retention");
         }

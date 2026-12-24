@@ -23,6 +23,7 @@ export type AuditAction =
   | 'ad_conversion.retry'
   | 'line_account_folder.create'
   | 'line_account_folder.update'
+  | 'line_account_folder.reorder'
   | 'line_account_folder.delete'
   | 'line_account_folder.move'
   | 'line_account_tag.create'

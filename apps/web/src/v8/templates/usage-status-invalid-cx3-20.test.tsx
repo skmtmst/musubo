@@ -135,7 +135,7 @@ async function openUsage(data: unknown) {
   fireEvent.click(screen.getByRole('button', { name: 'テンプレート「予約前日のご案内」の操作' }))
   fireEvent.click(screen.getByText('削除する'))
   await act(async () => { await Promise.resolve() })
-  return screen.getByRole('dialog', { name: '「予約前日のご案内」はまだ消せません' })
+  return screen.getByRole('dialog', { name: '「予約前日のご案内」はまだ削除できません' })
 }
 
 it('未知の一斉配信状態を下書きと見せない', async () => {

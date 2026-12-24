@@ -1,5 +1,6 @@
 'use client'
 import { missingInputsReason } from '@/lib/required-input-reason'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 import { Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -7,7 +8,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { FolderCheck, FolderPlus, Trash2 } from 'lucide-react'
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -38,27 +39,6 @@ const DEFAULT_COLOR = DEFAULT_TAG_FOLDER_COLOR
 
 type RequestKey = { editId: string | null; generation: number }
 const sameRequest = (a: RequestKey, b: RequestKey) => a.editId === b.editId && a.generation === b.generation
-
-/** 保存の失敗を、運用者が次に取る行動の言葉で返す（API の文言をそのまま出さない）。 */
-export function folderSaveError(status?: number): string {
-  switch (status) {
-    case 400: return '入力内容を確認してください。フォルダ名は60文字以内で入力してください。'
-    case 403: return permissionDeniedMessage('store')
-    case 404: return 'フォルダが見つかりません。一覧へ戻って最新の状態を確認してください。'
-    case 409: return 'ほかの担当者が先に変更しました。最新の内容を読み直してください。'
-    default: return '保存できませんでした。時間を置いて、もう一度お試しください。'
-  }
-}
-
-function folderDeleteError(status?: number): string {
-  switch (status) {
-    case 400: return '削除できませんでした。フォルダの状態を確認して、もう一度お試しください。'
-    case 403: return permissionDeniedMessage('store')
-    case 404: return '削除しようとしたフォルダが見つかりません。一覧へ戻って最新の状態を確認してください。'
-    case 409: return 'ほかの担当者が先に変更したため、削除できませんでした。最新の内容を読み直してください。'
-    default: return '削除できませんでした。時間を置いて、もう一度お試しください。'
-  }
-}
 
 export default function TagFolderPageV8() {
   return (
@@ -172,10 +152,10 @@ function TagFolderPage() {
       close()
     } catch (reason) {
       if (!sameRequest(activeRef.current, request)) return
-      const fieldFailure = saveErrors.capture(reason)
-      { if (!fieldFailure)
-
-      setError(folderSaveError(reason instanceof ApiError ? reason.status : undefined)) }
+      if (saveErrors.capture(reason)) return
+      const failure = describeFolderFailure(reason, 'save', { forbiddenMessage: permissionDeniedMessage('store') })
+      if (failure.nameError) setNameError(failure.nameError)
+      else setError(failure.message)
     } finally {
       saveLock.current = false
       if (sameRequest(activeRef.current, request)) setSaving(false)
@@ -198,10 +178,8 @@ function TagFolderPage() {
       return true
     } catch (reason) {
       if (!sameRequest(activeRef.current, request) || renderedDeleteTicket !== deleteTicket.current || selectedAccountId !== currentAccount.current) return false
-      const fieldFailure = saveErrors.capture(reason)
-      { if (!fieldFailure)
-
-      setError(folderDeleteError(reason instanceof ApiError ? reason.status : undefined)) }
+      if (saveErrors.capture(reason)) return false
+      setError(describeFolderFailure(reason, 'delete', { forbiddenMessage: permissionDeniedMessage('store') }).message)
       return false
     } finally {
       deleteLock.current = false

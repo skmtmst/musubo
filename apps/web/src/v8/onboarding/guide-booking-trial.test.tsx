@@ -88,7 +88,7 @@ describe('予約の流れを試す', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect(fixture.complete).toHaveBeenCalledWith('acc-1', 'cancel')
-    expect(fixture.updateReservation).toHaveBeenCalledWith('acc-1', 'r-1', { status: 'cancelled', cancellationReason: '開店準備のテスト予約' })
+    expect(fixture.updateReservation).toHaveBeenCalledWith('acc-1', 'r-1', { status: 'cancelled', cancellationReason: 'はじめの設定のテスト予約' })
     expect(fixture.complete.mock.invocationCallOrder[0]).toBeLessThan(fixture.updateReservation.mock.invocationCallOrder[0])
   })
 

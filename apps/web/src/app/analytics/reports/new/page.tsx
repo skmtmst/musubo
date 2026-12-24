@@ -61,7 +61,7 @@ function strictNumber(metric: { value: number | null; state: string }): number |
 const SECTION_CHOICES: Array<{ id: AnalyticsReportSection; title: string; detail: string; unavailable?: string }> = [
   { id: 'friends', title: '友だちの増減', detail: '増えた・減った・残っている割合' },
   { id: 'reactions', title: '配信の反応', detail: '押された割合・ブロックされた割合' },
-  { id: 'routes', title: '経路と成果', detail: '流入リンクごとの友だち・成果' },
+  { id: 'routes', title: '経路と成果', detail: '友だち追加URLごとの友だち・成果' },
   { id: 'usage', title: '使われ方', detail: '作ったのに使っていないもの' },
   // マイルの期間別集計は未接続で、入れてもレポートは「未取得」になるだけ。
   // 新たに選ばせず、既に入っている既存レポートからは外せるようにする。
@@ -192,6 +192,7 @@ const NEW_BASELINE = JSON.stringify([
 
 const ROLE_LABEL = { owner: 'オーナー', admin: '管理者', staff: 'スタッフ' } as const
 
+import { analyticsReportDeliveryReason } from '@line-crm/shared'
 import { isEmail } from './report-email'
 import CloseButton from '@/components/shared/close-button'
 
@@ -200,10 +201,11 @@ import CloseButton from '@/components/shared/close-button'
  * 依頼ID（この画面のURL）から失敗理由・宛先別結果へ到達させる。
  * 全部失敗の確定分だけ、ここから送り直せる。
  */
-function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }: {
+function OneTimeResultView({ accountId, schedule, runs, canResend, canManage, onRetryDone }: {
   accountId: string
   schedule: AnalyticsReportSchedule
   runs: AnalyticsReportRun[]
+  canResend: boolean
   canManage: boolean
   onRetryDone: () => void
 }) {
@@ -212,7 +214,8 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
   const [retryError, setRetryError] = useState('')
   const latest = runs[0] ?? null
   const sentAny = runs.some((run) => run.deliveryResults.some((item) => item.status === 'sent'))
-  const canRetry = canManage && latest !== null && latest.state !== 'running' && !sentAny
+  // 送り直してよいかはサーバーが決める。届いていないと確かめられた時だけ true。
+  const canRetry = canManage && canResend
 
   const retry = async () => {
     if (!canRetry || retrying) return
@@ -253,15 +256,21 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
                 <li key={index} className="border-hairline rounded-control border px-3 py-2 text-xs">
                   <span className="font-semibold">{deliveryChannelLabel(item.channel)}</span> ／ {item.recipient}
                   {' ／ '}{deliveryStatusLabel(item.status)}
-                  {item.reason && <span className="text-ink-secondary">（{item.reason}）</span>}
+                  {item.reason && <span className="text-ink-secondary">（{analyticsReportDeliveryReason(item.reason)}）</span>}
                 </li>
               ))}
               {latest.deliveryResults.length === 0 && (
                 <li className="text-ink-secondary text-xs">宛先別の結果はまだありません。</li>
               )}
             </ul>
-            {sentAny && (
+            {sentAny && schedule.status === 'archived' && (
               <p className="text-ink-secondary text-xs">一部は届いているため、送り直しはできません。</p>
+            )}
+            {schedule.status === 'active' && latest.state !== 'running' && (
+              <p className="text-ink-secondary text-xs">次の送信を待っています。送信が終わるとここに結果が出ます。</p>
+            )}
+            {schedule.status === 'archived' && latest.state !== 'running' && !sentAny && !canResend && (
+              <p className="text-ink-secondary text-xs">届いたか確かめられないため、送り直しはできません。もう一度送る時は、新しく作ってください。</p>
             )}
           </div>
         )}
@@ -412,7 +421,7 @@ function AnalyticsReportFormPage() {
   // 読み直し用の数え直し。入力の状態には触らない(点検#508軽8)。
   const [reloadSeq, setReloadSeq] = useState(0)
   // R454: 1回送信の履歴（しまった依頼も依頼IDで結果へ到達させる）。
-  const [oneTime, setOneTime] = useState<{ schedule: AnalyticsReportSchedule; runs: AnalyticsReportRun[] } | null>(null)
+  const [oneTime, setOneTime] = useState<{ schedule: AnalyticsReportSchedule; runs: AnalyticsReportRun[]; canResend: boolean } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -662,7 +671,7 @@ function AnalyticsReportFormPage() {
       return { ok: false, field: 'report-name', error: 'レポートの名前を入力してください' }
     }
     if (hasInvalidEmail) {
-      return { ok: false, field: `report-email-${invalidEmails.findIndex(Boolean)}`, error: 'メールアドレスの形が正しくない宛先があります。該当の行を直すか消してください。' }
+      return { ok: false, field: `report-email-${invalidEmails.findIndex(Boolean)}`, error: 'メールアドレスの形が正しくない宛先があります。該当の行を直すか削除してください。' }
     }
     // R453: 通知方法は選んだとおりに送る。1つも選ばれていない・
     // 受け取れる宛先が無い組み合わせはここで止める（裏側と同じ文）。
@@ -1102,6 +1111,7 @@ function AnalyticsReportFormPage() {
         accountId={selectedAccountId}
         schedule={oneTime.schedule}
         runs={oneTime.runs}
+        canResend={oneTime.canResend}
         canManage={canManage}
         onRetryDone={() => setReloadSeq((n) => n + 1)}
       />
@@ -1204,8 +1214,8 @@ function AnalyticsReportFormPage() {
             <div className="report-v8-panel" hidden={!recipientsOpen && !hasInvalidEmail}>
               <ul className="report-v8-recipients divide-y divide-hairline" aria-label="レポートを受け取る人">
                 {emails.map((email, index) => <li className="report-v8-recipient" key={index}>
-                  <div className="report-v8-emailRow"><TextField id={`report-email-${index}`} type="email" value={email} onChange={(event) => setEmails((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="report@example.com" aria-label={`宛先のメールアドレス ${index + 1}行目`} aria-invalid={invalidEmails[index] ? true : undefined} /><Button size="compact" aria-label={`${index + 1}行目の宛先を消す`} onClick={() => setEmails((current) => current.filter((_, itemIndex) => itemIndex !== index))}>消す</Button></div>
-                  {invalidEmails[index] && <p className="report-v8-fieldError" role="alert">「{invalidEmails[index]}」はメールアドレスの形になっていません。この宛先だけ外れないよう、直すか消してください。</p>}
+                  <div className="report-v8-emailRow"><TextField id={`report-email-${index}`} type="email" value={email} onChange={(event) => setEmails((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="report@example.com" aria-label={`宛先のメールアドレス ${index + 1}行目`} aria-invalid={invalidEmails[index] ? true : undefined} /><Button size="compact" aria-label={`${index + 1}行目の宛先を削除する`} onClick={() => setEmails((current) => current.filter((_, itemIndex) => itemIndex !== index))}>削除する</Button></div>
+                  {invalidEmails[index] && <p className="report-v8-fieldError" role="alert">「{invalidEmails[index]}」はメールアドレスの形になっていません。この宛先だけ外れないよう、直すか削除してください。</p>}
                 </li>)}
               </ul>
               <Button variant="secondary" onClick={() => setEmails((current) => [...current, ''])}>メールだけの宛先を足す</Button>

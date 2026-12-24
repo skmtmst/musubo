@@ -596,7 +596,7 @@ export default function AssignMatrixV8() {
                           })
                         }
                       >
-                        上書きを消す
+                        上書きを削除する
                       </Button>
                     </span>
                   </div>

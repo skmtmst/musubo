@@ -35,7 +35,7 @@ vi.mock('@/components/shared/condition-builder', async (importOriginal) => {
         タグ条件を足す
       </button>
       <button type="button" onClick={() => onChange(null)}>
-        条件を消す
+        条件を削除する
       </button>
       <span data-testid="condition-value">{JSON.stringify(value)}</span>
     </div>

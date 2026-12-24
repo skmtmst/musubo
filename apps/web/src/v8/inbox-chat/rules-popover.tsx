@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 import MenuPortal from '@/components/shared/menu-portal'
 import IconButton from '@/components/shared/icon-button'
+import { SupportMarkBadge } from '@/components/shared/status-pill'
 import { api, type SupportMarkListItem } from '@/lib/api'
 import { inboxRoutingApi } from '@/lib/api/helpers/gap1'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
@@ -105,8 +106,7 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
             <ul className={styles.popList}>
               {marks.map((mark) => (
                 <li key={mark.id} className={styles.popRow}>
-                  <span aria-hidden="true" className={styles.dot} style={{ backgroundColor: mark.color }} />
-                  <span className={styles.popName}>{mark.name}</span>
+                  <SupportMarkBadge mark={mark} />
                   <span className={styles.popRule} title={markRuleText(mark)}>{markRuleText(mark)}</span>
                 </li>
               ))}

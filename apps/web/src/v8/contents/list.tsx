@@ -66,6 +66,7 @@ import { MediaQuotaGuidance } from './media-quota-guidance'
 import MediaUploadDialog from './media-upload-dialog'
 import { formatMediaSize } from './media-usage-display'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 
 const EMPTY_KPIS: MediaKpis = {
   known: false,
@@ -561,7 +562,7 @@ export default function MediaLibraryListV8() {
     const current = () => mounted.current && canManageRef.current && context?.scope === accountScope.current && context.ticket === bulkTicket.current
     if (!current() || bulkLock.current) return
     bulkLock.current = true
-    void deleteMediaSelection({ items, latestAccountRef, load, loadKpis, saveErrors, selectedAccountId, selectionItems, setBulkBusy, setBulkConfirm, setBulkProgress, setError, setSelected, isCurrent: current }, ids).finally(() => {
+    void deleteMediaSelection({ items, runner: bulkRunner, latestAccountRef, load, loadKpis, saveErrors, selectedAccountId, selectionItems, setBulkBusy, setBulkConfirm, setBulkProgress, setError, setSelected, isCurrent: current }, ids).finally(() => {
       bulkLock.current = false
       if (mounted.current && context?.scope === accountScope.current && context.ticket === bulkTicket.current) {
         bulkTicket.current = null; setBulkBusy(false); setBulkConfirm(null); setBulkProgress(null)
@@ -785,6 +786,14 @@ export default function MediaLibraryListV8() {
   const [selectionLoading, setSelectionLoading] = useState(false)
   const [selectionError, setSelectionError] = useState('')
   const selectionScope = JSON.stringify([selectedAccountId, folderFilter, query, [...kinds].sort(), showNearLimitOnly, showArchivedOnly, sort])
+  /* まとめての削除は共通の実行の仕組みを通す。候補は今選ばれていて、使っていないと分かっている札。 */
+  const bulkRunner = useBulkRunner<MediaItem>({
+    getId: item => item.id,
+    live: canManageMedia ? [...new Map([...items, ...selectionItems].map(item => [item.id, item])).values()].filter(item => selected.has(item.id) && isKnownUnused(item)) : [],
+    scope: `${renderedScope.generation}|${selectionScope}`,
+    allowed: canManageMedia,
+    loading,
+  })
   const selectionScopeRef = useRef(selectionScope)
   selectionScopeRef.current = selectionScope
   useEffect(() => { setSelected(new Set()); setSelectionItems([]); setSelectionTotal(undefined); setSelectionLoading(false); setSelectionError('') }, [selectionScope])
@@ -935,7 +944,7 @@ export default function MediaLibraryListV8() {
   </>
   const kpiCards = [
     { key: 'total', title: '登録メディア', icon: Images, value: kpiTotalText === '—' ? null : overallTotal, unit: '件', detail: kindBreakdown || '—（未取得）' },
-    { key: 'unused', title: 'どこでも使っていない', icon: EyeOff, value: kpis.unusedTotal ?? null, unit: '件', detail: '消してよいか確かめられます' },
+    { key: 'unused', title: 'どこでも使っていない', icon: EyeOff, value: kpis.unusedTotal ?? null, unit: '件', detail: '削除してよいか確かめられます' },
     { key: 'usage', title: '使っている容量', icon: HardDrive, value: null, valueText: quota ? formatMediaSize(quota.usageBytes).split(' ')[0] : undefined, valueTextWithUnit: true, unit: quota ? formatMediaSize(quota.usageBytes).split(' ')[1] : '', detail: quota && quotaPercent != null ? `上限 ${formatMediaSize(quota.limitBytes)} の ${quotaPercent}%` : '—（未取得）' },
     { key: 'archived', title: 'アーカイブ', icon: Archive, value: kpis.archivedTotal ?? null, unit: '件', detail: '一覧と新規選択から外したもの' },
   ]
@@ -975,7 +984,7 @@ export default function MediaLibraryListV8() {
       headingSize="regular"
       title="登録メディア一覧"
       help="配信で使う画像・動画・音声・ファイルの置き場です。LINE アカウントごとに管理します。"
-      explanation="使っているメディアは消せません。いらなくなったら「アーカイブ」にすると一覧と新規選択から外れます（使っている場所や過去の配信はそのまま動きます）。"
+      explanation="使っているメディアは削除できません。いらなくなったら「アーカイブ」にすると一覧と新規選択から外れます（使っている場所や過去の配信はそのまま動きます）。"
       tabs={!canManageMedia && mediaManagementPermission !== 'loading' ? (
         <div className={styles.roBand}><ReadOnlyNotice role="note">{`閲覧のみで見ています。${managementPermissionReason}。`}</ReadOnlyNotice></div>
       ) : undefined}
@@ -1102,6 +1111,7 @@ export default function MediaLibraryListV8() {
           ) : null}
           {canManageMedia ? (
             <BulkBar
+              runner={bulkRunner}
               filtered={hasFilter}
               onClear={() => setSelected(new Set())}
               count={selected.size}
@@ -1110,7 +1120,7 @@ export default function MediaLibraryListV8() {
               hint={selectionLoading ? 'すべての対象を確認しています…' : selectionError ? <><Notice tone="danger">{selectionError}</Notice><Button size="compact" onClick={() => readSelectableMedia()} busyLabel="処理中…">もう一度読み込む</Button></> : '対象を確認してから操作を選んでください'}
             >
               <Button type="button" variant="text" textTone="danger" onClick={() => removeSelected()} busyLabel="処理中…">
-                選択したメディアを削除
+                選択したメディアを削除する
                 {selected.size > 0 && <span>（{selected.size}）</span>}
               </Button>
             </BulkBar>
@@ -1129,7 +1139,7 @@ export default function MediaLibraryListV8() {
         designNode="YfTfJ"
         tone="destructive"
         title={deleting ? dialogTitle(impact, deleting.filename) : ''}
-        description="消すと、この画像・動画・ファイルそのものが無くなります。元に戻せません。"
+        description="削除すると、この画像・動画・ファイルそのものが無くなります。元に戻せません。"
         busy={deleteBusy}
         error={deleteError || undefined}
         onCancel={() => {
@@ -1206,7 +1216,7 @@ export default function MediaLibraryListV8() {
         open={bulkConfirm !== null && bulkContext?.scope === accountScope.current}
         tone="destructive"
         title={bulkConfirm ? `${formatNumber(bulkConfirm.length)} 件のメディアを削除しますか？` : ''}
-        description="どこにも使われていないと確かめたものだけを消します。元に戻せません。"
+        description="どこにも使われていないと確かめたものだけを削除します。元に戻せません。"
         busy={bulkBusy}
         onCancel={() => {
           if (bulkBusy) return
@@ -1228,7 +1238,7 @@ export default function MediaLibraryListV8() {
       >
         {bulkContext ? <OperationTargetSummary accounts={bulkContext.accounts.map(id => ({ id }))} /> : null}
         <p className="text-body">
-          使われている場所があるものは、はじめから選べません。消したあとは元に戻せません。
+          使われている場所があるものは、はじめから選べません。削除したあとは元に戻せません。
         </p>
         {bulkBusy && bulkProgress ? (
           <p className="text-body" aria-live="polite">

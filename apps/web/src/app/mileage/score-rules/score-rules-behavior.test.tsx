@@ -136,7 +136,7 @@ it('削除を選ぶだけでは消えず、取り消すとルールが残る', a
   render(<ActionScoreRulesPage />)
   expect(await screen.findByRole('button', { name: '来店を編集' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: '削除する' })).toBeNull()
-  expect(screen.queryByRole('button', { name: '来店を削除' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '来店を削除する' })).toBeNull()
   const dialog = await openRuleDelete()
   expect(within(dialog).getByText(/公開中の版と友だちの点数は変わりません/)).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: '削除する' }).getAttribute('data-dialog-action')).toBe('danger')

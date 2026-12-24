@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import { logger } from '@line-crm/shared/server';
 import type { EventPayload } from './event-payload.js';
 export type { EventPayload } from './event-payload.js';
@@ -462,7 +463,7 @@ async function processAutomations(
           db, automation.line_account_id ?? lineAccountId ?? null, 'automation_actions',
         )) break;
         try {
-          await replayStep(execution, `event:legacy:${automation.id}:${index}`, async () => {
+          const blocked = await replayStep(execution, `event:legacy:${automation.id}:${index}`, async () => {
             if (payload.recoveryWithoutReply && ['send_message', 'send_webhook', 'switch_rich_menu', 'remove_rich_menu'].includes(action.type)) {
               payload.onRecoveryReview?.(action.type === 'send_message' ? 'reply_input_unavailable' : 'delivery_unknown');
               throw new Error('line_recovery_external_review');
@@ -471,9 +472,11 @@ async function processAutomations(
               ? await stableWebhookStepId(execution.sourceEventId, `legacy:${automation.id}:${index}`) : undefined;
             const actionDb = execution && 'mutationDb' in execution
               ? (execution as import('./workflow-execution.js').WorkflowExecution).mutationDb(`event:legacy:${automation.id}:${index}`) : db;
-            await executeAction(actionDb, action, payload, lineAccessToken, lineAccountId, idempotencyKey, automation.id, eventType);
+            try { await executeAction(actionDb, action, payload, lineAccessToken, lineAccountId, idempotencyKey, automation.id, eventType); }
+            catch (error) { if(error instanceof CouponDeliveryBlockedError)return error.message; throw error; }
+            return null;
           });
-          results.push({ action: action.type, success: true });
+          results.push(blocked?{action:action.type,success:false,error:blocked}:{ action: action.type, success: true });
         } catch (err) {
           const errorMsg = err instanceof Error ? err.message : String(err);
           results.push({ action: action.type, success: false, error: errorMsg });

@@ -409,7 +409,7 @@ export default function OpsAnnouncementEditV8() {
     try {
       const res = await opsCall(api.ops.announcements.remove(editingId))
       if (routeContext.current.generation !== generation) return
-      if (!res.success) { setFormError(res.error || '消せませんでした'); return }
+      if (!res.success) { setFormError(res.error || '削除できませんでした'); return }
       setDeleting(false)
       router.push('/ops/announcements')
     } finally {
@@ -564,7 +564,7 @@ export default function OpsAnnouncementEditV8() {
       <ConfirmDialog
         open={deleting}
         title={source && editingId ? `「${source.subject}」を削除しますか？` : ''}
-        description="下書き・予約を消します。配信済みのものは消せません。"
+        description="下書き・予約を削除します。配信済みのものは削除できません。"
         confirmLabel="削除する"
         destructive
         busy={submitKind === 'delete'}

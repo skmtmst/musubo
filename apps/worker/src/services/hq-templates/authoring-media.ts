@@ -61,8 +61,11 @@ export async function uploadHqImage(bucket: R2Bucket, authority: HqTemplateAutho
   return media;
 }
 
-/** 未採用のアップロードは、保存済みの所有印を確認した自統括のパスだけを回収する。存在しなければ冪等な成功、範囲外は存在を漏らさず NOT_FOUND とする。 */
-export async function deleteHqImage(bucket: R2Bucket, authority: HqTemplateAuthority, r2Key: unknown): Promise<{ deleted: boolean }> {
+/**
+ * 画像の追加の取り消し。所有印のある自統括のパスかだけを確かめ、R2 の画像は消さない。
+ * 同じ画像は同じ鍵を共有し、ほかの配信や本文が使っていないと言い切る方法が無いため。範囲外は存在を漏らさず NOT_FOUND とする。
+ */
+export async function cancelHqImageUpload(bucket: R2Bucket, authority: HqTemplateAuthority, r2Key: unknown): Promise<{ deleted: false }> {
   if (requireHqTemplateAuthority(authority).kind !== 'AUTHORIZED' || !/^[A-Za-z0-9_-]{1,128}$/.test(authority.tenantId)) error('FORBIDDEN');
   const key = typeof r2Key === 'string' ? r2Key : '';
   if (key.length < 1 || key.length > 400) error('INVALID_IMAGE');
@@ -79,8 +82,7 @@ export async function deleteHqImage(bucket: R2Bucket, authority: HqTemplateAutho
     registered = Boolean(manifest) && typeof manifest === 'object';
   } catch { registered = false; }
   if (!registered) error('NOT_FOUND');
-  await bucket.delete(key);
-  return { deleted: true };
+  return { deleted: false };
 }
 
 /** LINEイメージマップ用5サイズ。統括の登録画像からだけ作り、配布時は全サイズをコピーする。 */

@@ -188,10 +188,12 @@ for (const width of [1152, 1440]) for (const role of ['owner', 'viewer']) {
       await page.waitForFunction(role => localStorage.getItem('lh_staff_role') === role, role)
       if (await page.locator('[data-customer-rail][data-collapsed]').count()) await page.getByRole('button', { name: '顧客情報', exact: true }).click()
       const rich = page.locator('[data-friend-profile-panel] section[aria-label="リッチメニュー"]')
-      const action = rich.getByRole(role === 'owner' ? 'link' : 'button', { name: '変更する', exact: true })
+      // リッチメニューの「編集する」は別ページへ移らず、選ぶ窓を開く文字のボタン（オーナー・管理者）。閲覧のみは理由つきの灰色。
+      const action = rich.getByRole('button', { name: '編集する', exact: true })
       await action.waitFor()
-      if (role === 'owner') assert.equal(await action.getAttribute('data-inline'), 'true')
-      else assert.equal(await action.getAttribute('data-variant'), 'text')
+      assert.equal(await action.getAttribute('data-variant'), 'text')
+      assert.equal(await action.getAttribute('href'), null)
+      if (role === 'owner') await page.waitForFunction(el => el.getAttribute('aria-disabled') !== 'true' && !el.disabled, await action.elementHandle())
       const color = await action.evaluate(el => {
         const probe = document.createElement('span')
         probe.style.color = `var(${el.getAttribute('aria-disabled') === 'true' ? '--color-ink-secondary' : '--color-accent-deep'})`
@@ -202,10 +204,17 @@ for (const width of [1152, 1440]) for (const role of ['owner', 'viewer']) {
       })
       assert.equal(color.actual, color.expected)
       if (role === 'owner') {
-        assert.equal(await action.getAttribute('href'), '/rich-menus')
-        const delivery = page.locator('[data-friend-profile-panel] section[aria-label="配信の受け取り"]').getByRole('button', { name: '変更する', exact: true })
+        const delivery = page.locator('[data-friend-profile-panel] section[aria-label="配信の受け取り"]').getByRole('button', { name: '編集する', exact: true })
         assert.equal(await delivery.getAttribute('data-variant'), 'text')
         assert.equal(await delivery.evaluate(el => getComputedStyle(el).color), color.expected)
+        const before = await page.evaluate(() => location.href)
+        await action.click()
+        const picker = page.getByRole('dialog', { name: 'リッチメニューを選ぶ' })
+        await picker.waitFor()
+        assert.equal(await page.evaluate(() => location.href), before, '別ページへ移らず窓で選ぶ')
+        await page.keyboard.press('Escape')
+        await picker.waitFor({ state: 'detached' })
+        assert.equal(writes.length, 0, '窓を開いて閉じるだけでは更新しない')
       } else {
         assert.equal(await action.getAttribute('aria-disabled'), 'true')
         assert.equal(await action.getAttribute('href'), null)
@@ -215,6 +224,7 @@ for (const width of [1152, 1440]) for (const role of ['owner', 'viewer']) {
         await action.evaluate(el => el.focus())
         await page.keyboard.press('Enter')
         assert.equal(await page.evaluate(() => location.href), before)
+        assert.equal(await page.getByRole('dialog', { name: 'リッチメニューを選ぶ' }).count(), 0, '閲覧のみでは選ぶ窓を開かない')
         assert.equal(writes.length, 0, '変更できない人の操作で更新しない')
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)

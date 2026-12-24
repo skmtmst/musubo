@@ -16,7 +16,7 @@ function setupReturnOf(value: string | null): SetupReturn | null {
   return value === 'accounts' || value === 'dashboard' ? value : null
 }
 
-/** 登録や開店準備とは独立した、設定・ダッシュボードからのスタイル変更だけを開く。 */
+/** 登録やはじめの設定とは独立した、設定・ダッシュボードからのスタイル変更だけを開く。 */
 export function useSetupWizard(accountId: string | null, state: StyleState | null | undefined, role: string | null, onChanged: () => void) {
   const router = useListNavigationRouter()
   const params = useSearchParams()
