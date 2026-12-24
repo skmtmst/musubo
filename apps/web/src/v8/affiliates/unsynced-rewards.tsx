@@ -125,7 +125,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
       </div>
     )
   }
-  const about = target ? [titleOf(target), `${formatDate(target.occurredAt)}の成果・${KIND_TEXT[target.kind]}`] : []
+  const about = target ? [titleOf(target), `${formatDate(target.occurredAt)}の成果${isNotice(target) ? '' : `・${KIND_TEXT[target.kind]}`}`] : []
   return (
     <div className={styles.unsynced}>
       {failed ? <>
