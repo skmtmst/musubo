@@ -45,7 +45,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { formatNumber } from '@/lib/format'
 import { useBookingMediaStoreSelection } from './use-store-selection'
-import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from '@/v8/restaurant/inventory/public/channels/index'
+import { channelStatus, MailForwardDialog, MEDIA_ORDER, type IntakeAddressState, type RestaurantChannel } from '@/v8/restaurant/inventory/public/channels/index'
 import { formatAt } from '@/v8/restaurant/inventory/public/format/index'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 
@@ -265,6 +265,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const [resumeHeldAction, setResumeHeldAction] = useState<'import' | 'archive'>('import')
   const [resumeError, setResumeError] = useState('')
   const [togglingCode, setTogglingCode] = useState<string | null>(null)
+  /* 一休をつなぐ窓（店のメールからの自動転送）。 */
+  const [forwarding, setForwarding] = useState(false)
+  const [intake, setIntake] = useState<IntakeAddressState>({ status: 'loading' })
+  const [issuing, setIssuing] = useState(false)
 
   /*
    * WEB005：読み直し（媒体を足したあとなど）は、まだ保存していない行の入力を消さない。
@@ -365,8 +369,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   /* 保存していない変更があるまま離れるときは確かめる。 */
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: changes > 0, busy: saving })
 
+  const ikyu = channels.find((item) => item.code === 'ikyu')
+  const ikyuConnected = ikyu?.verification?.status === 'connected' || Boolean(ikyu?.lastReceivedAt)
   /* お知らせの対象は、この画面に出ている予約サイトだけ（使っていないサイトの分まで知らせない）。止める時は、出ていない分もまとめて止める。 */
-  const listed = rows.filter((row) => row.acceptsReservations && (isEmailImportTarget(row, channels.find((item) => item.code === row.code)) || row.pageUrl || row.loginUrl))
+  const listed = rows.filter((row) => row.acceptsReservations && ((isEmailImportTarget(row, channels.find((item) => item.code === row.code)) && (row.code !== 'ikyu' || ikyuConnected)) || row.pageUrl || row.loginUrl))
   const bookable = listed.length ? listed : rows.filter((row) => row.acceptsReservations)
   const closeOn = rows.some((row) => row.acceptsReservations && row.closeOnBooking)
   const setRow = (code: string, patch: Partial<MediaRow>) => setRows((list) => list.map((row) => (row.code === code ? { ...row, ...patch } : row)))
@@ -468,6 +474,12 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     } finally {
       setSaving(false)
     }
+  }
+
+  const startForward = (verificationId: string) => {
+    if (!canManage || !selectedAccountId || !storeId) return
+    void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'POST', body: JSON.stringify({ storeId }) })
+      .finally(() => { if (mounted.current) void load({ keepEdits: true }) }).catch(() => undefined)
   }
 
   const askLink = () => setLinkAsked(true)
@@ -652,6 +664,23 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     openEdit(addingRow)
   }
 
+  const openForward = () => {
+    if (!canManage || !selectedAccountId || !storeId) return
+    setForwarding(true)
+    setIntake({ status: 'loading' })
+    void restaurantTestApi.listIntakeAddresses(selectedAccountId, storeId)
+      .then((res) => { if (mounted.current) setIntake(res.data?.[0] ? { status: 'ready', address: res.data[0].address } : { status: 'none' }) })
+      .catch(() => { if (mounted.current) setIntake({ status: 'error' }) })
+  }
+  const issueAddress = () => {
+    if (!canManage || !selectedAccountId || !storeId || issuing) return
+    setIssuing(true)
+    void restaurantTestApi.issueIntakeAddress(selectedAccountId, storeId)
+      .then((res) => { if (mounted.current && res.data?.address) setIntake({ status: 'ready', address: res.data.address }) })
+      .catch((caught: unknown) => { if (mounted.current) { setForwarding(false); setSaveError(withPermissionFailure(caught, '取り込みアドレスを発行できませんでした。', 'store')) } })
+      .finally(() => { if (mounted.current) setIssuing(false) })
+  }
+
   let table
   if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
   else if (!saved) table = <ListState kind="loading" />
@@ -678,10 +707,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />
             const preparing = !channel || (channel.status === 'preparing' && channel.verification?.status !== 'connected')
             const changed = dirty.some((d) => d.code === row.code)
+            const connect = row.code === 'ikyu' && preparing && enabled ? <PermissionGatedButton size="compact" allowed={canManage} onClick={openForward}>{channel?.verification ? 'つづける' : 'つなぐ'}</PermissionGatedButton> : null
             return (
               <Tr key={row.code} data-dirty={changed || undefined}>
-                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{connection}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
-                <Td className={styles.stateCell}>{connection}</Td>
+                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{connection}{connect ? <span>{connect}</span> : null}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
+                <Td className={styles.stateCell}>{connect ? <span className={styles.connectState}>{connection}{connect}</span> : connection}</Td>
                 <Td className={styles.stateCell}>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}</Td>
                 <Td className={styles.stateCell}>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>
@@ -691,6 +721,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                     menuButtonProps={togglingCode !== null || (!canManage && !lockReason) ? { disabled: true } : undefined}
                     menuItems={canManage ? [
                       { id: 'edit', label: 'リンクを変更する', onSelect: () => openEdit(row) },
+                      ...(row.code === 'ikyu' && enabled ? [{ id: 'forward', label: 'つなぎ方を見る', onSelect: openForward }] : []),
                       ...(enabled && heldCount > 0 ? [{ id: 'held', label: `保留の ${formatNumber(heldCount)} 通を取り込む`, onSelect: () => openResumeDialog(row, channel) }] : []),
                       enabled
                         ? { id: 'disconnect', group: 'destructive' as const, label: '接続解除', onSelect: () => setStopping(row) }
@@ -887,6 +918,19 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
 
       {navigationLeaveDialog}
       {storeLeaveDialog}
+
+      <MailForwardDialog
+        open={forwarding}
+        intake={intake}
+        lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt) : null}
+        onRetry={openForward}
+        verification={ikyu?.verification}
+        connected={ikyuConnected}
+        issuing={issuing}
+        onIssue={issueAddress}
+        onStart={startForward}
+        onClose={() => setForwarding(false)}
+      />
 
       <Dialog
         open={!!editing}

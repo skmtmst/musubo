@@ -16,6 +16,7 @@ import { Copy, RefreshCw } from 'lucide-react'
 import HelpTip from '@/components/shared/help-tip'
 import MediaVerificationCard from './media-verification-card'
 import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from './channel-status'
+import MailForwardDialog from './mail-forward-dialog'
 import { useRouter } from 'next/navigation'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -124,6 +125,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   /* 取り込みを止める確認（Pen 1218-booking-seat-flow 5）。止める・再開の口は設定の［止める］と同じ。 */
   const [stopping, setStopping] = useState<RestaurantChannel | null>(null)
   const [toggling, setToggling] = useState(false)
+  const [forwarding, setForwarding] = useState(false)
 
   useEffect(() => {
     const seq = ++loadSeqRef.current
@@ -246,7 +248,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const shown = MEDIA_ORDER
     .map((code) => channels.find((channel) => channel.code === code))
     .filter((channel): channel is RestaurantChannel => Boolean(channel))
-  const verificationRows = shown.flatMap((channel) => channel.verification ? [{ channelId: channel.id, name: channel.name, verification: channel.verification }] : [])
+  const ikyu = shown.find((channel) => channel.code === 'ikyu')
+  const verificationRows = shown.flatMap((channel) => channel.verification && channel.code !== 'ikyu' ? [{ channelId: channel.id, name: channel.name, verification: channel.verification }] : [])
   const startVerification = (verificationId: string) => {
     if (!canEditRef.current) return
     void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(accountId)}`, {
@@ -279,6 +282,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
 
   const rowItems = (channel: RestaurantChannel) => [
     { id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) },
+    ...(canEdit && channel.code === 'ikyu' && channel.emailImportEnabled !== false ? [{ id: 'forward', label: 'つなぎ方を見る', onSelect: () => setForwarding(true) }] : []),
     ...(canEdit && channel.emailImportSupported === true
       ? [channel.emailImportEnabled === false
         ? { id: 'resume-import', group: 'manage' as const, label: 'もう一度つなぐ', onSelect: () => toggleImport(channel, true) }
@@ -371,6 +375,18 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           ))}
         </Card>
       ) : null}
+      <MailForwardDialog
+        open={forwarding}
+        intake={address ? { status: 'ready', address } : addressesError ? { status: 'error' } : addresses ? { status: 'none' } : { status: 'loading' }}
+        lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt, timezone) : null}
+        onRetry={retryLoad}
+        verification={ikyu?.verification}
+        connected={ikyu?.verification?.status === 'connected' || Boolean(ikyu?.lastReceivedAt)}
+        issuing={busy}
+        onIssue={issue}
+        onStart={startVerification}
+        onClose={() => setForwarding(false)}
+      />
       <RsDialog
         open={reissueOpen && reissueScope === scope}
         title="取り込みアドレスを発行し直しますか？"

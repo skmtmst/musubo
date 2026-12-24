@@ -21,7 +21,7 @@ export type RestaurantChannel = {
 }
 
 /** 表と確認の欄に出す予約サイト（並び順もこのとおり）。 */
-export const MEDIA_ORDER = ['gurunavi', 'hotpepper', 'retty', 'tabelog'] as const
+export const MEDIA_ORDER = ['gurunavi', 'hotpepper', 'retty', 'tabelog', 'ikyu'] as const
 
 export function channelStatus(channel: Pick<RestaurantChannel, 'verification' | 'status' | 'daysWithoutReceipt' | 'receiveMethod'>): { value: string; label: string; tone?: ReturnType<typeof verificationState>['tone'] } {
   const verification = channel.verification
