@@ -120,7 +120,6 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   return (
     <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
       confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
-      footerLead={<span className={styles.muted}>{LEGACY_CORRECTION_NO_VISIT}</span>}
       confirmMissingInput={{ prefix: '決められません。', reason: requiredInputReason([
         { label: '返った分の使い方', value: choice, select: true },
         ...(choice === 'use' ? [{ label: '使う旧特典', value: rewardId, select: true }, { label: '店員の暗証番号', value: /^\d{4}$/.test(pin) ? pin : '' }] : []),
@@ -158,6 +157,8 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
           <TextField {...checkedProps(fields, 'reason', 'vs-legacy-reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder={LEGACY_REASON_EXAMPLE[choice || 'transfer']} />
         </SaveErrorField></CheckedField>
         {error ? <FieldError id="vs-legacy-refused">{error}</FieldError> : null}
+        {/* ［決める］のすぐ上に置く。ボタンが真ん中に並ぶ帯の横では幅が足りず切れる。 */}
+        <p className={styles.muted}>{LEGACY_CORRECTION_NO_VISIT}</p>
       </div>
     </Dialog>
   )
