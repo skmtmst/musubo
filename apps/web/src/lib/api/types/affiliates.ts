@@ -275,8 +275,8 @@ export type AffiliatePayoutBatch = {
   createdAt: string
 }
 
-/** 知らせに載せる明細のリンクを、受取人が開けない理由。ending は期限までの残りが1日を切った物。 */
-export type AffiliateStatementLinkProblem = 'ending' | 'expired' | 'unopenable'
+/** 知らせに載せる明細のリンクを、受取人が開けない理由。ending は期限までの残りが1日を切った物、store_unready はお店の LINE の設定が無い物。 */
+export type AffiliateStatementLinkProblem = 'ending' | 'expired' | 'store_unready' | 'unopenable'
 
 /** 1人の確定済みの支払い1件。明細と、LINEの知らせの今の状態を持つ。 */
 export type AffiliateSettlementRecord = {

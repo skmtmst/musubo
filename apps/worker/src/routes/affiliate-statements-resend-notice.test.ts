@@ -1,11 +1,13 @@
 import type Database from 'better-sqlite3';
 import { Hono } from 'hono';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineClient } from '@line-crm/line-sdk';
 import { getClosedAccountSettlement } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { affiliatePayouts } from './affiliate-payouts.js';
+import { affiliateSelfRoutes } from './affiliate-self.js';
 import { affiliates } from './affiliates.js';
+import { customerDownloads } from './customer-downloads.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 
 /* 知らせだけの送り直しと明細の発行を、本物の口と本物の表で重ねる。偽物は LINE への送信とファイル置き場だけ。 */
@@ -29,6 +31,7 @@ describe('明細の知らせだけを送り直す', () => {
   let sqlite: Database.Database;
   let db: D1Database;
   let pushes: string[];
+  let texts: string[];
   let files: Map<string, Uint8Array>;
   let onPut: () => Promise<void>;
   let onPush: () => Promise<void>;
@@ -39,7 +42,7 @@ describe('明細の知らせだけを送り直す', () => {
     sqlite.exec(`
       INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id, is_active)
       VALUES ('account-1', 'channel-1', '本店', 'token-1', 'secret', '${TENANT}', 1), ('account-2', 'channel-2', '別の店', 'token-2', 'secret', '${TENANT}', 1);
-      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh' WHERE id = 'account-1';
+      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh', login_channel_id = '1234567890' WHERE id = 'account-1';
       INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES ('friend-1', 'U_ONE', '田中', 'account-1');
       INSERT INTO affiliates (id, name, code, commission_rate, friend_id, tenant_id, line_account_id, hold_days, is_active)
       VALUES ('affiliate-1', '田中', 'tanaka', 0, 'friend-1', '${TENANT}', 'account-1', 0, 1), ('affiliate-2', '鈴木', 'suzuki', 0, NULL, '${TENANT}', 'account-1', 0, 1);
@@ -50,12 +53,14 @@ describe('明細の知らせだけを送り直す', () => {
       VALUES ('line-1', 'stl-1', 'affiliate-1', 'e-1', 5000, 'included'), ('line-2', 'stl-2', 'affiliate-1', 'e-2', 5000, 'included');
     `);
     pushes = [];
+    texts = [];
     files = new Map();
     onPut = async () => {};
     onPush = async () => {};
     noticeGate = null;
-    LineClient.prototype.pushMessage = async function (to: string): Promise<unknown> {
+    LineClient.prototype.pushMessage = async function (to: string, messages: Array<{ text: string }>): Promise<unknown> {
       await onPush();
+      texts.push(messages[0]!.text);
       pushes.push(to);
       return {};
     } as typeof originalPush;
@@ -288,17 +293,127 @@ describe('明細の知らせだけを送り直す', () => {
     expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
   });
 
-  it.each([
-    ['ファイルが置き場に無い', () => { files.clear(); }],
-    ['受取人が別の店に移っている', () => { sqlite.exec("UPDATE friends SET line_account_id = 'account-2'"); }],
-    ['お店の LIFF の設定が無い', () => { sqlite.exec('UPDATE line_accounts SET liff_id = NULL'); }],
-    ['期限の記録が無い', () => { sqlite.exec('UPDATE affiliate_statements SET expires_at = NULL'); }],
-  ])('%s明細は、開けないリンクを送らない', async (_name, breakLink) => {
+  /* 本人のスマホの動き：知らせのリンク → 入口 → LINE ログイン → 取得リンク → PDF。LINE の答えだけが偽物。 */
+  const openAsRecipient = async (path: string) => {
+    const app = new Hono<Env>();
+    app.route('/', customerDownloads);
+    app.route('/', affiliateSelfRoutes);
+    const env = {
+      DB: db, API_KEY: 'k', WORKER_PUBLIC_URL: 'https://worker.example.com',
+      IMAGES: { head: async (key: string) => (files.has(key) ? { key } : null), get: async (key: string) => (files.has(key) ? { body: files.get(key) } : null) },
+    } as unknown as Env['Bindings'];
+    const entry = await app.request(path, {}, env);
+    if (entry.status !== 303) return { step: '入口', status: entry.status, pdf: null };
+    const liff = new URL(entry.headers.get('location')!);
+    const channel = liff.pathname.split('/')[1]!.split('-')[0];
+    vi.stubGlobal('fetch', async (url: string) => Response.json(String(url).includes('/verify?') ? { client_id: channel } : { userId: 'U_ONE' }));
+    try {
+      const auth = { headers: { Authorization: 'Bearer line-token' } };
+      const ticket = await app.request(`/api/liff/affiliate/statements/${liff.searchParams.get('id')}/download?issue=1`, auth, env);
+      if (ticket.status !== 200) return { step: '本人の確認', status: ticket.status, pdf: null };
+      const { data } = await ticket.json() as { data: { url: string } };
+      const file = await app.request(data.url, auth, env);
+      return { step: 'PDF', status: file.status, pdf: new Uint8Array(await file.arrayBuffer()) };
+    } finally { vi.unstubAllGlobals(); }
+  };
+
+  it('届いた知らせのリンクから、本人の確認を通って、保存した明細の PDF を開ける', async () => {
     await failedOnce();
+    expect((await resend(statementId())).body).toMatchObject({ notificationStatus: 'sent' });
+    const link = new URL(/https:\S+/.exec(texts.at(-1)!)![0]);
+    const opened = await openAsRecipient(link.pathname);
+    expect(opened).toMatchObject({ step: 'PDF', status: 200 });
+    expect(opened.pdf).toEqual([...files.values()][0]);
+    expect(new TextDecoder().decode(opened.pdf!.slice(0, 5))).toBe('%PDF-');
+  });
+
+  const UNREADY = 'STATEMENT_LINK_STORE_UNREADY';
+  const UNOPENABLE = 'STATEMENT_LINK_UNOPENABLE';
+  const change = (sql: string) => () => { sqlite.exec(sql); };
+  /* 本人の口が断る理由を1つずつ。送る側も同じ場面で断る。 */
+  it.each([
+    ['お店の LIFF の設定が無い', UNREADY, '入口', change('UPDATE line_accounts SET liff_id = NULL')],
+    ['お店を片づけた', UNREADY, '入口', change("UPDATE line_accounts SET archived_at = '2026-12-01'")],
+    ['お店の契約が止まっている', UNREADY, '入口', change(`INSERT INTO tenants (id, name, status) VALUES ('stopped', '停止中', 'suspended');
+      UPDATE line_accounts SET tenant_id = 'stopped' WHERE id = 'account-1'; UPDATE affiliates SET tenant_id = 'stopped';
+      UPDATE affiliate_settlements SET organization_id = 'stopped'; UPDATE affiliate_statements SET organization_id = 'stopped'`), 'stopped'],
+    ['お店の LINE ログインの設定が無い', UNREADY, '本人の確認', change('UPDATE line_accounts SET login_channel_id = NULL')],
+    ['LINE ログインと LIFF のチャネルが違う', UNREADY, '本人の確認', change("UPDATE line_accounts SET login_channel_id = '999' WHERE id = 'account-1'")],
+    ['LIFF のチャネルが別の店の物', UNREADY, '本人の確認', change("UPDATE line_accounts SET login_channel_id = NULL; UPDATE line_accounts SET login_channel_id = '1234567890' WHERE id = 'account-2'")],
+    ['受取人が別の店に移っている', UNOPENABLE, '本人の確認', change("UPDATE friends SET line_account_id = 'account-2'")],
+    ['紹介者が別の店の所属になっている', UNOPENABLE, '本人の確認', change("UPDATE affiliates SET line_account_id = 'account-2' WHERE id = 'affiliate-1'")],
+    ['期限の記録が無い', UNOPENABLE, '本人の確認', change('UPDATE affiliate_statements SET expires_at = NULL')],
+    ['期限が切れている', 'STATEMENT_LINK_EXPIRED', '本人の確認', () => { expiresIn(-1); }],
+    ['ファイルが置き場に無い', UNOPENABLE, '本人の確認', () => { files.clear(); }],
+  ])('%s時は、本人が開けないので、知らせも送らない', async (_name, code, step, breakLink, tenantId = TENANT) => {
+    await failedOnce();
+    const id = statementId();
+    expect((await openAsRecipient(`/liff/statements/${id}`)).status).toBe(200);
     breakLink();
-    const result = await resend(statementId());
-    expect([result.status, result.body.code]).toEqual([409, 'STATEMENT_LINK_UNOPENABLE']);
+    const opened = await openAsRecipient(`/liff/statements/${id}`);
+    expect(opened).toMatchObject({ step, pdf: null });
+    expect(opened.status).toBeGreaterThanOrEqual(400);
+    const result = await resend(id, {}, { tenantId });
+    expect([result.status, result.body.code]).toEqual([409, code]);
     expect(pushes).toHaveLength(0);
+  });
+
+  it('期限の記録が無い明細は、台帳でも記録でも「開けない」と出し、送り直せると言わない', async () => {
+    await failedOnce();
+    sqlite.exec('UPDATE affiliate_statements SET expires_at = NULL');
+    for (const shown of [await record(), await ledger()]) {
+      expect(shown).toMatchObject({ statementLinkState: 'unopenable' });
+      expect(shown.notificationRetryable ?? false).toBe(false);
+    }
+  });
+
+  it.each([['同じ鍵', 'issue-key-1'], ['別の鍵', 'issue-key-2']])('止まった明細の仕上げ直しを%sで同時に2回押しても、保存は1回で、元の明細のまま1通だけ知らせる', async (_name, second) => {
+    const crash = gate();
+    onPut = crash.pass;
+    void issue();
+    await crash.reached;
+    longAgo();
+    const before = sqlite.prepare('SELECT id, total_amount_minor, created_at, expires_at, pdf_object_key FROM affiliate_statements').get();
+    const held = gate();
+    let puts = 0;
+    onPut = async () => { puts += 1; await held.pass(); };
+    const pair = [issue('issue-key-1'), issue(second)];
+    const loser = await Promise.race(pair);
+    expect([loser.status, loser.body.code]).toEqual([409, 'STATEMENT_PREPARING']);
+    expect(await record()).toMatchObject({ statementState: 'preparing' });
+    expect((await issue('issue-key-3')).status).toBe(409);
+    held.release();
+    expect((await Promise.all(pair)).map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(puts).toBe(1);
+    expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
+    expect(sqlite.prepare('SELECT id, total_amount_minor, created_at, expires_at, pdf_object_key FROM affiliate_statements').get()).toEqual(before);
+  });
+
+  it('仕上げ直しの途中でもう一度止まっても、10分後に仕上げられ、明細も知らせも1つのまま', async () => {
+    for (const key of ['issue-key-1', 'issue-key-2']) {
+      const crash = gate();
+      onPut = crash.pass;
+      void issue(key);
+      await crash.reached;
+      expect((await issue()).body.code).toBe('STATEMENT_PREPARING');
+      longAgo();
+    }
+    onPut = async () => {};
+    expect((await issue()).body).toMatchObject({ created: false, notificationStatus: 'sent' });
+    expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
+  });
+
+  it('仕上げ直しの保存に失敗したら、10分待たずにもう一度仕上げ直せる', async () => {
+    const crash = gate();
+    onPut = crash.pass;
+    void issue();
+    await crash.reached;
+    longAgo();
+    onPut = async () => { onPut = async () => {}; throw new Error('R2 down'); };
+    expect((await issue()).body.code).toBe('STATEMENT_STORAGE_FAILED');
+    expect(await record()).toMatchObject({ statementState: 'stalled' });
+    expect((await issue()).body).toMatchObject({ created: false, notificationStatus: 'sent' });
+    expect(totals()).toEqual({ statements: 1, pushes: 1, files: 1 });
   });
 
   it('開けるか確かめられない時は送らず、確かめられるようになれば1回だけ送れる', async () => {

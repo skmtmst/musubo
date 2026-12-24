@@ -26,7 +26,7 @@ describe('1件ずつ確定した支払いの明細', () => {
       INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id, is_active)
       VALUES ('account-1', 'channel-1', '本店', 'token-1', 'secret', '${TENANT}', 1),
              ('account-2', 'channel-2', '別の店', 'token-2', 'secret', '${TENANT}', 1);
-      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh' WHERE id = 'account-1';
+      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh', login_channel_id = '1234567890' WHERE id = 'account-1';
       INSERT INTO friends (id, line_user_id, display_name, line_account_id)
       VALUES ('friend-1', 'U_ONE', '田中', 'account-1'), ('friend-buyer', 'U_BUYER', '購入者', 'account-1');
       INSERT INTO affiliates (id, name, code, commission_rate, friend_id, tenant_id, line_account_id, hold_days, is_active)

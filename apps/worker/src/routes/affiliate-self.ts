@@ -2,12 +2,13 @@ import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.j
 import { getCookie, setCookie } from 'hono/cookie';
 import { logger } from '@line-crm/shared/server';
 import { resolveFriendFromLineToken, unresolvedResponse } from '../services/affiliate-self-auth.js';
+import { openOwnStatement } from '../services/affiliate-statement-access.js';
 import { resolveMileageSource, getEcMileageBalance, hasHeldMileageRedemption } from '../services/mileage-ec-source.js';
 import { customerDownloadEntry } from '../services/download-entrypoints.js';
 import { signDownload, validDownload } from '../services/download-capability.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type MiddlewareHandler } from 'hono';
-import { getAffiliateByFriendId, createAffiliate, createAffiliateLink, listAffiliateLinks, countAffiliateLinks, generateRefSlug, getAffiliateLinkStats, listAffiliateOffers, getCurrentOfferVersion, getOfferCapStatus, enrollAffiliateInOffer, getMileageSummaryForFriend, getMileageHistoryForFriend, getMileageSelfInsights, getMileageEarningOpportunitiesForFriend, listMileageRewards, getMileageRewardRedemptionCounts, reserveMileageRewardRedemption, MileageRewardError, encryptCredential, getAffiliateBankProfile, saveAffiliateBankProfile, listAffiliateStatementsForSelf, getAffiliateStatementDownload, type Affiliate, type AffiliateLink, type AffiliateLinkStat } from '@line-crm/db';
+import { getAffiliateByFriendId, createAffiliate, createAffiliateLink, listAffiliateLinks, countAffiliateLinks, generateRefSlug, getAffiliateLinkStats, listAffiliateOffers, getCurrentOfferVersion, getOfferCapStatus, enrollAffiliateInOffer, getMileageSummaryForFriend, getMileageHistoryForFriend, getMileageSelfInsights, getMileageEarningOpportunitiesForFriend, listMileageRewards, getMileageRewardRedemptionCounts, reserveMileageRewardRedemption, MileageRewardError, encryptCredential, getAffiliateBankProfile, saveAffiliateBankProfile, listAffiliateStatementsForSelf, type Affiliate, type AffiliateLink, type AffiliateLinkStat } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
 
 
@@ -476,25 +477,25 @@ affiliateSelfRoutes.get('/api/liff/affiliate/statements/:id/download', async (c)
     if (!token) return c.json({ success: false, error: 'lineAccessToken is required' }, 400);
     const resolved = await resolveFriendFromLineToken(c.env, token);
     if (resolved.status !== 'ok') return unresolvedResponse(c, resolved);
-    if (!resolved.lineAccountId || resolved.friend.line_account_id !== resolved.lineAccountId) {
-      return fail(c, 404, 'FRIEND_NOT_FOUND');
+    const issuing = c.req.query('issue') === '1';
+    const opened = await openOwnStatement(c.env, resolved, c.req.param('id'), { checkFile: issuing });
+    if (opened.status !== 'ok') {
+      switch (opened.status) {
+        case 'friend_not_found': return fail(c, 404, 'FRIEND_NOT_FOUND');
+        case 'not_affiliate': return c.json({ success: false, error: 'Not registered as an affiliate' }, 404);
+        case 'not_found': return c.json({ success: false, error: '支払明細が見つからないか期限切れです' }, 404);
+        case 'unconfigured': return c.json({ success: false, error: '取得用の鍵が未設定です' }, 503);
+        default: return c.json({ success: false, error: '支払明細が見つかりません' }, 404);
+      }
     }
-    const affiliate = await getAffiliateByFriendId(c.env.DB, resolved.friend.id, resolved.lineAccountId);
-    if (!affiliate) return c.json({ success: false, error: 'Not registered as an affiliate' }, 404);
-    const file = await getAffiliateStatementDownload(c.env.DB, {
-      tenantId: resolved.tenantId, lineAccountId: resolved.lineAccountId,
-      affiliateId: affiliate.id, statementId: c.req.param('id'),
-    });
-    if (!file) return c.json({ success: false, error: '支払明細が見つからないか期限切れです' }, 404);
-    if (!c.env.API_KEY) return c.json({ success: false, error: '取得用の鍵が未設定です' }, 503);
-    const binding = JSON.stringify([resolved.tenantId, resolved.lineAccountId, affiliate.id, resolved.friend.id]);
-    if (c.req.query('issue') === '1') {
-      if (!await c.env.IMAGES.head(file.objectKey)) return c.json({ success: false, error: '支払明細が見つかりません' }, 404);
-      const url = await signDownload(new URL(c.req.url), c.env.API_KEY, 'affiliate-statement', file.statement.id, binding,
+    const { file, signingKey } = opened;
+    const binding = JSON.stringify([resolved.tenantId, resolved.lineAccountId, opened.affiliateId, resolved.friend.id]);
+    if (issuing) {
+      const url = await signDownload(new URL(c.req.url), signingKey, 'affiliate-statement', file.statement.id, binding,
         file.statement.expiresAt ? Date.parse(file.statement.expiresAt) : undefined);
       return c.json({ success: true, data: { url, expiresAt: new Date(Number(new URL(url).searchParams.get('expires')) * 1000).toISOString() } });
     }
-    if (!await validDownload(new URL(c.req.url), c.env.API_KEY, 'affiliate-statement', file.statement.id, binding)) {
+    if (!await validDownload(new URL(c.req.url), signingKey, 'affiliate-statement', file.statement.id, binding)) {
       return c.json({ success: false, error: '取得用URLが無効か期限切れです' }, 403);
     }
     const object = await c.env.IMAGES.get(file.objectKey);

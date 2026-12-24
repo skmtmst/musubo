@@ -972,8 +972,8 @@ export function statementFileState(input: {
  */
 export const STATEMENT_LINK_MARGIN_MS = 24 * 60 * 60_000;
 
-/** open は開ける、ending は残りが余裕より短い、expired は期限切れ、unopenable はそのほかの理由で開けない。 */
-export type AffiliateStatementLinkState = 'open' | 'ending' | 'expired' | 'unopenable';
+/** open は開ける、ending は残りが余裕より短い、expired は期限切れ、store_unready はお店の LINE の設定が無い、unopenable はそのほかの理由で開けない。 */
+export type AffiliateStatementLinkState = 'open' | 'ending' | 'expired' | 'store_unready' | 'unopenable';
 
 export function statementLinkState(expiresAt: string | null, nowMs: number): AffiliateStatementLinkState {
   const expiresMs = expiresAt === null ? NaN : Date.parse(expiresAt);
@@ -1183,11 +1183,11 @@ export async function claimOrGetAffiliateStatement(
 
 export async function confirmAffiliateStatementFile(
   db: D1Database,
-  input: { statementId: string; checksum: string },
+  input: { statementId: string; checksum: string; /** 復旧が済んだら、元の作成時刻へ戻す。 */ createdAt?: string },
 ): Promise<boolean> {
   const result = await db.prepare(
-    `UPDATE affiliate_statements SET file_checksum = ? WHERE id = ? AND status = 'generated'`,
-  ).bind(input.checksum, input.statementId).run();
+    `UPDATE affiliate_statements SET file_checksum = ?, created_at = COALESCE(?, created_at) WHERE id = ? AND status = 'generated'`,
+  ).bind(input.checksum, input.createdAt ?? null, input.statementId).run();
   return Number(result.meta.changes ?? 0) === 1;
 }
 
@@ -1255,22 +1255,32 @@ export async function listAffiliateStatementsForSelf(
   return rows.results.map(affiliateStatement);
 }
 
-/** 受取人が自分の明細として開ける行。知らせを送る前の確かめも、同じ条件を使う。 */
-const OWN_STATEMENT_SQL =
-  `id = ? AND organization_id = ? AND line_account_id = ? AND affiliate_id = ? AND status = 'generated'`;
+/** 開けない明細の理由を言い分けるために、期限が過ぎているかだけを読む。 */
+export async function isStatementExpired(db: D1Database, statementId: string, nowMs: number): Promise<boolean> {
+  const row = await db.prepare(`SELECT expires_at FROM affiliate_statements WHERE id = ? AND status = 'generated'`)
+    .bind(statementId).first<{ expires_at: string | null }>();
+  return row !== null && statementLinkState(row.expires_at, nowMs) === 'expired';
+}
 
-/** 知らせに載せるリンクを、受取人が今開けるか。ファイルの有無は、返した置き場で呼び出し側が確かめる。 */
-export async function getStatementLinkState(
-  db: D1Database,
-  input: { tenantId: string; lineAccountId: string; affiliateId: string; statementId: string; nowMs: number },
-): Promise<{ state: AffiliateStatementLinkState; objectKey: string | null }> {
-  const row = await db.prepare(
-    `SELECT expires_at, pdf_object_key FROM affiliate_statements WHERE ${OWN_STATEMENT_SQL}`,
-  ).bind(input.statementId, input.tenantId, input.lineAccountId, input.affiliateId)
-    .first<{ expires_at: string | null; pdf_object_key: string }>();
-  return row
-    ? { state: statementLinkState(row.expires_at, input.nowMs), objectKey: row.pdf_object_key }
-    : { state: 'unopenable', objectKey: null };
+/**
+ * 止まった明細のファイルを仕上げ直す人を1人に決める。作成時刻を今にできた人だけが進み、
+ * ほかの人からは「作っている途中」に見える。済んだら confirm、だめなら release で元の時刻へ戻す。
+ */
+export async function claimStatementRecovery(
+  db: D1Database, input: { statementId: string; createdAt: string; now: string },
+): Promise<boolean> {
+  const result = await db.prepare(
+    `UPDATE affiliate_statements SET created_at = ?, file_checksum = NULL
+      WHERE id = ? AND created_at = ? AND status = 'generated'`,
+  ).bind(input.now, input.statementId, input.createdAt).run();
+  return Number(result.meta.changes ?? 0) === 1;
+}
+
+export async function releaseStatementRecovery(
+  db: D1Database, input: { statementId: string; claimedAt: string; createdAt: string },
+): Promise<void> {
+  await db.prepare('UPDATE affiliate_statements SET created_at = ? WHERE id = ? AND created_at = ?')
+    .bind(input.createdAt, input.statementId, input.claimedAt).run();
 }
 
 export async function getAffiliateStatementDownload(
@@ -1279,7 +1289,8 @@ export async function getAffiliateStatementDownload(
 ): Promise<{ statement: AffiliateStatement; objectKey: string; checksum: string | null } | null> {
   const row = await db.prepare(
     `SELECT * FROM affiliate_statements
-      WHERE ${OWN_STATEMENT_SQL} AND expires_at IS NOT NULL AND expires_at > ?`,
+      WHERE id = ? AND organization_id = ? AND line_account_id = ? AND affiliate_id = ?
+        AND status = 'generated' AND expires_at IS NOT NULL AND expires_at > ?`,
   ).bind(
     input.statementId, input.tenantId, input.lineAccountId, input.affiliateId,
     input.now ?? new Date().toISOString(),

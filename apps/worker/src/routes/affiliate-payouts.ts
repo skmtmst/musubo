@@ -5,6 +5,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
 import {
   claimOrGetAffiliateStatement,
+  claimStatementRecovery,
   closeAffiliateAccountSettlement,
   confirmAffiliateStatementFile,
   consumeStepUpGrant,
@@ -19,6 +20,7 @@ import {
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
   previewAffiliateAccountSettlement,
+  releaseStatementRecovery,
   rollbackUnstoredAffiliateStatement,
   statementFileState,
   type AffiliateStatementFileState,
@@ -395,18 +397,22 @@ function statementPreparing(c: Context<Env>) {
 const STATEMENT_LINK_REFUSAL = {
   expired: { code: 'STATEMENT_LINK_EXPIRED', error: '明細のリンクの期限が切れています。知らせは送っていません' },
   ending: { code: 'STATEMENT_LINK_EXPIRED', error: '明細のリンクの期限まで1日を切っています。届いた時に開けないおそれがあるため、知らせは送っていません' },
-  unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: '明細のリンクを開けない状態です。知らせは送っていません。LIFFの設定と、この方の友だちの状態を確かめてください' },
+  store_unready: { code: 'STATEMENT_LINK_STORE_UNREADY', error: 'この店はLINEの設定（LIFF）が終わっていないため送れません。知らせは送っていません' },
+  unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: '明細のリンクを開けない状態です。知らせは送っていません。この方が今もこの店の友だちか確かめてください' },
 } as const;
 
 async function ensureExistingStatementPdf(
   c: Context<Env>,
   record: StoredAffiliateStatementRecord,
   fallbackSnapshot: AffiliateStatementSnapshot | null,
-): Promise<boolean> {
+): Promise<'ready' | 'preparing' | 'failed'> {
   const existsInBucket = record.fileChecksum !== null && Boolean(await c.env.IMAGES.head(record.objectKey));
-  if (existsInBucket) return true;
+  if (existsInBucket) return 'ready';
   const resolvedSnapshot = parseStoredStatementSnapshot(record.snapshotJson, fallbackSnapshot);
-  if (!resolvedSnapshot) return Boolean(await c.env.IMAGES.head(record.objectKey));
+  if (!resolvedSnapshot) return await c.env.IMAGES.head(record.objectKey) ? 'ready' : 'failed';
+  const { id: statementId, createdAt } = record.statement;
+  const claimedAt = new Date().toISOString();
+  if (!await claimStatementRecovery(c.env.DB, { statementId, createdAt, now: claimedAt })) return 'preparing';
   const pdf = simplePdf({
     ...resolvedSnapshot,
     exportedBy: record.generatedBy || c.get('staff')!.id,
@@ -416,14 +422,14 @@ async function ensureExistingStatementPdf(
   try {
     await c.env.IMAGES.put(record.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
   } catch {
-    return false;
+    await releaseStatementRecovery(c.env.DB, { statementId, claimedAt, createdAt });
+    return 'failed';
   }
-  const confirmed = await confirmAffiliateStatementFile(c.env.DB, { statementId: record.statement.id, checksum });
-  if (!confirmed) {
+  if (!await confirmAffiliateStatementFile(c.env.DB, { statementId, checksum, createdAt })) {
     await c.env.IMAGES.delete(record.objectKey).catch(() => undefined);
-    return false;
+    return 'failed';
   }
-  return true;
+  return 'ready';
 }
 
 affiliatePayouts.post(
@@ -457,14 +463,14 @@ affiliatePayouts.post(
         tenantId: tenantId(c), lineAccountId: body.lineAccountId,
         settlementId: body.settlementId, affiliateId: body.affiliateId,
       });
-      if (!await ensureExistingStatementPdf(c, replay, fallbackSnapshot)) {
+      const file = await ensureExistingStatementPdf(c, replay, fallbackSnapshot);
+      if (file === 'preparing') return statementPreparing(c);
+      if (file === 'failed') {
         return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
       }
       const notice = await deliverAffiliateStatementNotice({
         db: c.env.DB,
         env: c.env,
-        files: c.env.IMAGES,
-        tenantId: tenantId(c),
         lineAccountId: body.lineAccountId,
         affiliateId: body.affiliateId,
         statementId: replay.statement.id,
@@ -521,14 +527,14 @@ affiliatePayouts.post(
 
     if (claim.kind === 'existing') {
       if (await storedStatementState(c, claim) === 'preparing') return statementPreparing(c);
-      if (!await ensureExistingStatementPdf(c, claim, snapshot)) {
+      const file = await ensureExistingStatementPdf(c, claim, snapshot);
+      if (file === 'preparing') return statementPreparing(c);
+      if (file === 'failed') {
         return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
       }
       const notice = await deliverAffiliateStatementNotice({
         db: c.env.DB,
         env: c.env,
-        files: c.env.IMAGES,
-        tenantId: tenantId(c),
         lineAccountId: body.lineAccountId,
         affiliateId: body.affiliateId,
         statementId: claim.statement.id,
@@ -572,8 +578,6 @@ affiliatePayouts.post(
     const notice = await deliverAffiliateStatementNotice({
       db: c.env.DB,
       env: c.env,
-      files: c.env.IMAGES,
-      tenantId: tenantId(c),
       lineAccountId: body.lineAccountId,
       affiliateId: body.affiliateId,
       statementId: claim.statement.id,
@@ -627,8 +631,6 @@ affiliatePayouts.post(
     const notice = await deliverAffiliateStatementNotice({
       db: c.env.DB,
       env: c.env,
-      files: c.env.IMAGES,
-      tenantId: tenantId(c),
       lineAccountId: body.lineAccountId,
       affiliateId: body.affiliateId,
       statementId: stored.statement.id,

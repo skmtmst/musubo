@@ -26,6 +26,7 @@ export function linkProblemText(link: AffiliateStatementLinkProblem): string {
   switch (link) {
     case 'expired': return '明細のリンクの期限が切れています'
     case 'ending': return '明細のリンクの期限まで1日を切っています'
+    case 'store_unready': return 'この店はLINEの設定が終わっていません'
     default: return '明細のリンクを開けない状態です'
   }
 }

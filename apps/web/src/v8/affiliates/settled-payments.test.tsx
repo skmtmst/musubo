@@ -73,6 +73,7 @@ it.each([
   ['知らせの記録が無い', issued('unknown', false, { notificationRecorded: false }), '明細は作りました。知らせたかは記録がありません', null],
   ['リンクの期限切れ', issued('failed', false, { statementLinkState: 'expired' }), '明細のリンクの期限が切れています。LINEの知らせは送れません', null],
   ['リンクの期限まで1日未満', issued('failed', false, { statementLinkState: 'ending' }), '明細のリンクの期限まで1日を切っています。LINEの知らせは送れません', null],
+  ['LINEの設定が無い店', issued('failed', false, { statementLinkState: 'store_unready' }), 'この店はLINEの設定が終わっていません。LINEの知らせは送れません', null],
   ['リンクを開けない人', issued('failed', false, { statementLinkState: 'unopenable' }), '明細のリンクを開けない状態です。LINEの知らせは送れません', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
@@ -368,6 +369,7 @@ it('確定の後に知らせだけ送れなかった時は、明細のIDを付�
 it.each([
   ['明細が無い', 404, 'STATEMENT_NOT_FOUND', '送り直す明細が見つかりません。知らせは送っていません', null],
   ['リンクの期限切れ', 409, 'STATEMENT_LINK_EXPIRED', '明細のリンクの期限が切れています。知らせは送っていません', /明細のリンクの期限が切れています。/],
+  ['店のLINEの設定が無い', 409, 'STATEMENT_LINK_STORE_UNREADY', 'この店はLINEの設定（LIFF）が終わっていないため送れません。知らせは送っていません', /この店はLINEの設定（LIFF）が終わっていないため送れません。/],
   ['作っている途中', 409, 'STATEMENT_PREPARING', '明細を作っている途中です。知らせは送っていません', /明細を作っている途中です。/],
 ])('確定の窓の送り直しが「%s」で断られたら、同じ明細のやり直しを残さず、控えを捨てて一覧を読み直す', async (_name, status, code, error, text) => {
   server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z', targetVersion: 'v1' } }, 201)

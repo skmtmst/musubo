@@ -1,7 +1,10 @@
 import { formatYen as sharedFormatYen } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { LineClient } from '@line-crm/line-sdk';
-import { customerDownloadTarget } from './download-entrypoints.js';
+import type { Env } from '../worker-env.js';
+import { resolveFriendOfLoginChannel } from './affiliate-self-auth.js';
+import { openOwnStatement } from './affiliate-statement-access.js';
+import { customerLiffId } from './download-entrypoints.js';
 import { resolveLineToken } from './line-token.js';
 import {
   classifyLineOutboundFailure,
@@ -18,7 +21,8 @@ import {
   getAffiliateById,
   getFriendById,
   getLineAccountById,
-  getStatementLinkState,
+  isStatementExpired,
+  statementLinkState,
   type AffiliateStatementLinkState,
 } from '@line-crm/db';
 
@@ -106,17 +110,25 @@ export async function buildAffiliateStatementOutboundMeta(
   };
 }
 
-/** 送る直前に、受取人が本当に開けるかを、期限・お店の LIFF・ファイルで確かめる。 */
+/**
+ * 送る直前に、受取人が明細を本当に開けるか。リンクの入口・本人の確認・ダウンロードの口と同じ関数で確かめる。
+ * LIFF ID の先頭は LINE ログインのチャネルなので、本人のトークンが解決される店も同じ関数で分かる。
+ */
 async function statementNoticeLink(
-  input: { db: D1Database; files: Pick<R2Bucket, 'head'>; tenantId: string; lineAccountId: string; affiliateId: string; statementId: string },
-  recipientAccountId: string | null,
+  input: { env: Env['Bindings']; lineAccountId: string; statementId: string },
+  lineUserId: string,
   nowMs: number,
 ): Promise<AffiliateStatementLinkState> {
-  const { state, objectKey } = await getStatementLinkState(input.db, { ...input, nowMs });
-  if (state !== 'open') return state;
-  if (recipientAccountId !== input.lineAccountId || !objectKey) return 'unopenable';
-  if (!await customerDownloadTarget(input.db, input.lineAccountId, 'statements', input.statementId)) return 'unopenable';
-  return await input.files.head(objectKey) ? 'open' : 'unopenable';
+  const { env, lineAccountId, statementId } = input;
+  const liffId = await customerLiffId(env.DB, lineAccountId);
+  if (!liffId) return 'store_unready';
+  const resolved = await resolveFriendOfLoginChannel(env, liffId.split('-')[0]!, lineUserId);
+  if (!('lineAccountId' in resolved) || resolved.lineAccountId !== lineAccountId) return 'store_unready';
+  if (resolved.status === 'no_friend') return 'unopenable';
+  const opened = await openOwnStatement(env, resolved, statementId, { checkFile: true });
+  if (opened.status === 'ok') return statementLinkState(opened.file.statement.expiresAt, nowMs);
+  if (opened.status !== 'not_found') return 'unopenable';
+  return await isStatementExpired(env.DB, statementId, nowMs) ? 'expired' : 'unopenable';
 }
 
 /**
@@ -125,9 +137,7 @@ async function statementNoticeLink(
  */
 export async function deliverAffiliateStatementNotice(input: {
   db: D1Database;
-  env: AffiliateNotifierEnv;
-  files: Pick<R2Bucket, 'head'>;
-  tenantId: string;
+  env: Env['Bindings'];
   lineAccountId: string;
   affiliateId: string;
   statementId: string;
@@ -247,7 +257,7 @@ export async function deliverAffiliateStatementNotice(input: {
 
   let link: AffiliateStatementLinkState;
   try {
-    link = await statementNoticeLink(input, target.accountId, Date.parse(now));
+    link = await statementNoticeLink(input, target.lineUserId, Date.parse(now));
   } catch {
     // 確かめられない時は送らない。記録はそのままなので、後からもう一度送れる。
     logger.error('affiliate_notifier.statement_link_check_failed');

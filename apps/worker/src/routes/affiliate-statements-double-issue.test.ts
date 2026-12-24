@@ -76,7 +76,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
       )
       .run(TENANT_ID);
     sqlite.exec(`
-      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh' WHERE id = 'account-1';
+      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh', login_channel_id = '1234567890' WHERE id = 'account-1';
       INSERT INTO friends (id, line_user_id, user_id, display_name, line_account_id)
       VALUES ('friend-1', 'U_TANAKA_001', 'U_TANAKA_001', '田中 太郎', 'account-1'),
              ('friend-buyer-1', 'U_BUYER_001', 'U_BUYER_001', '購入者A', 'account-1');
