@@ -33,7 +33,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
-import { listUnsurePaymentConfirms } from './payment-confirm-memory'
+import { listOpenPaymentConfirms } from './payment-confirm-memory'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
   BulkStatementConfirmDialog,
@@ -1135,10 +1135,12 @@ export default function PaymentTab() {
             </Notice>
           </div>
         ) : null}
-        {readonly || !accountId ? null : listUnsurePaymentConfirms(accountId).map((person) => (
+        {readonly || !accountId ? null : listOpenPaymentConfirms(accountId).map((person) => (
           <div key={person.id} className={styles.fullRow}>
-            <Notice tone="warn" action={<Button type="button" onClick={() => setConfirmTarget(person)}>確定できたか確かめる</Button>}>
-              {`${person.name} への支払いを確定できたか、まだ確かめられていません。`}
+            <Notice tone="warn" action={<Button type="button" onClick={() => setConfirmTarget({ id: person.id, name: person.name })}>{person.confirmed ? '今の状態を確かめる' : '確定できたか確かめる'}</Button>}>
+              {person.confirmed
+                ? `${person.name} への支払いは確定しました。支払明細とLINEの知らせが済んだかは、まだ確かめられていません。`
+                : `${person.name} への支払いを確定できたか、まだ確かめられていません。`}
             </Notice>
           </div>
         ))}

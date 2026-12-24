@@ -28,6 +28,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     affiliates: {
       paymentPreview: () => fixture.previewImpl!(),
+      settlementRecords: async () => ({ success: true, data: { items: [], truncated: false } }),
       get: () => fixture.getImpl!(),
       confirmPayment: (_id: string, body: { idempotencyKey: string; targetVersion?: string }) => {
         fixture.confirmCalls += 1
@@ -49,6 +50,7 @@ vi.mock('next/link', () => ({
 }))
 
 const { AffiliatePaymentConfirmDialog } = await import('@/v8/affiliates/dialogs')
+const { forgetPaymentConfirmMemory } = await import('@/v8/affiliates/payment-confirm-memory')
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -101,6 +103,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  sessionStorage.clear()
+  forgetPaymentConfirmMemory()
 })
 
 describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
@@ -212,22 +216,25 @@ describe('見ていた対象だけを確定する', () => {
   test('すでに確定済みだった時は、済んでいた額と件数を見せ、明細と知らせは出さない', async () => {
     fixture.confirmImpl = async () => ({ success: true, data: { kind: 'duplicate', settlementId: 'set-0', amount: 3000, conversionCount: 3, closedAt: '2026-09-19T00:00:00.000Z', targetVersion: 'v0' } })
     const { confirmed } = renderDialog({ bankProfileRegistered: true })
+    await screen.findByRole('checkbox')
+    fixture.previewImpl = async () => ({ success: true, data: { ...PREVIEW, amount: 0, conversionCount: 0 } })
     await press(/で確定する/)
-    expect(await screen.findByText(/すでに確定済みでした（.*3,000・3件）/)).toBeTruthy()
+    expect(await screen.findByText(/すでに確定済みでした（.*3,000・3件/)).toBeTruthy()
     expect(screen.queryByText(/確定しますか/)).toBeNull()
     expect(fixture.statementCalls).toBe(0)
     expect(confirmed).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
   })
 
-  test('この窓で確定した後に明細だけ失敗したら、もう一度押すと明細を作り直せる', async () => {
+  test('確定の後に明細だけ失敗したら、確定は送らず、明細と知らせだけをやり直せる', async () => {
     renderDialog({ bankProfileRegistered: true })
-    fixture.statementImpl = async () => { throw new Error('statement') }
+    fixture.statementImpl = async () => { throw Object.assign(new Error('statement'), { name: 'ApiError', status: 422 }) }
     await press(/で確定する/)
     expect(await screen.findByText(/支払明細とLINE通知を作れませんでした/)).toBeTruthy()
-    fixture.confirmImpl = async () => ({ success: true, data: { kind: 'duplicate', settlementId: 'set-1', amount: 1000, conversionCount: 1, closedAt: '2026-09-20T00:00:00.000Z', targetVersion: 'v1' } })
-    await press(/で確定する/)
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+    await press(/明細とLINEの知らせだけをやり直す/)
     expect(fixture.statementCalls).toBe(2)
+    expect(fixture.confirmCalls).toBe(1)
   })
 })
 

@@ -13,6 +13,8 @@ export type HeldPaymentConfirm = {
   choices: Record<string, boolean>
   /** 送った確定が済んだか、まだ分からない。断られただけの時は false。 */
   unsure: boolean
+  /** 確定は済んだが、明細とLINEの知らせがまだ済んでいない。 */
+  confirmed?: boolean
 }
 
 const PREFIX = 'payment-confirm:'
@@ -40,8 +42,8 @@ export function readHeldPaymentConfirm(accountId: string, affiliateId: string): 
   return memory.get(id) ?? readSaved(id)
 }
 
-/** この店で、確定できたかまだ分からない人。報酬が0件になって一覧から消えた人も含む。 */
-export function listUnsurePaymentConfirms(accountId: string): { id: string; name: string }[] {
+/** この店で、確定できたかまだ分からない人と、明細がまだの人。報酬が0件になって一覧から消えた人も含む。 */
+export function listOpenPaymentConfirms(accountId: string): { id: string; name: string; confirmed: boolean }[] {
   const ids = new Set(memory.keys())
   try {
     for (let index = 0; index < sessionStorage.length; index++) {
@@ -52,7 +54,7 @@ export function listUnsurePaymentConfirms(accountId: string): { id: string; name
   const store = idOf(accountId, '')
   return [...ids].filter((id) => id.startsWith(store)).sort().flatMap((id) => {
     const held = memory.get(id) ?? readSaved(id)
-    return held?.unsure ? [{ id: id.slice(store.length), name: held.name }] : []
+    return held?.unsure || held?.confirmed ? [{ id: id.slice(store.length), name: held.name, confirmed: Boolean(held.confirmed) }] : []
   })
 }
 
