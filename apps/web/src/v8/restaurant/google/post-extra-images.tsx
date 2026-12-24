@@ -20,10 +20,12 @@ export const POST_IMAGE_MAX = 10
  * Instagram にも投稿するときだけ、＋で足せて、つまみで並べ替えられる。
  * 端末の画像を選ぶ窓は画像の欄が持ち、ここからは開くだけ。
  */
-export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile, onMediaPick, onSelect, onRemove, onReorder }: {
+export function PostImageRow({ images, instagram, adding, busy, lockedReason, onAddFile, onMediaPick, onSelect, onRemove, onReorder }: {
   images: PostRowImage[]
   /** Instagram にも投稿する。オフのときは1枚だけ（足す・並べ替えは出さない）。 */
   instagram: boolean
+  /** まとめて足している途中の進み具合。 */
+  adding?: { done: number; total: number } | null
   busy: boolean
   lockedReason?: string
   onAddFile: () => void
@@ -56,7 +58,7 @@ export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile,
       </li> : null}
     </ul>
     <div className={styles.postImageRowFoot}>
-      <span className={styles.postExtraCount}>{`${images.length} / ${instagram ? POST_IMAGE_MAX : 1}枚`}</span>
+      <span className={styles.postExtraCount} role="status">{adding ? `${adding.total}枚を追加しています（${adding.done + 1} / ${adding.total}）` : `${images.length} / ${instagram ? POST_IMAGE_MAX : 1}枚`}</span>
       {instagram && !full ? <span className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={onMediaPick} disabled={busy}>登録メディアから追加する</Button></span> : null}
     </div>
     <div className={styles.postImageRowActions} role="group" aria-label={`${label(selectedIndex)}の操作`}>
