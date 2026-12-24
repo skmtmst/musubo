@@ -189,7 +189,8 @@ it('未作成の設定を保存したらカードを読み直し、未保存と�
 
 it('未作成の保存失敗は入力と離脱確認を保ち、成功まで勝手に移らない', async () => {
   emptyCards()
-  fx.create.mockRejectedValue(new Error('保存できませんでした。'))
+  // はっきり断られた（4xx）時は失敗の知らせを出す。状態の無い失敗は結果が分からない扱いで、帯だけになる。
+  fx.create.mockRejectedValue(Object.assign(new Error('保存できませんでした。'), { status: 422 }))
   render(<VisitStampsV8 />)
   fireEvent.change(await nameInput(), { target: { value: '保存待ちのカード' } })
   fireEvent.click(screen.getByRole('button', { name: '保存する' }))

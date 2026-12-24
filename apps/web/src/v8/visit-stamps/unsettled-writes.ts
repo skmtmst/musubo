@@ -1,15 +1,13 @@
 /*
  * 結果が分かっていない書き込みの控え（店ごと・操作の種類ごとに1つ）。
  * 来店スタンプの画面は店ごとに新しく作るので、送った画面が外れても、同じ店の画面はここを読む。結果が分かるまで、同じ種類の新しい送信を止める。
- * 置くのはメモリの中だけ（ページを再読み込みすると消える）。お客さまの名前と暗証番号は持たない。
- * 対象は、二重に送るとサーバーで二重に効く操作だけ（店で手入力・旧特典の使用・カードを新しく作る）。
+ * 置くのはメモリの中だけ。ページを再読み込みすると消え、一覧と記録は送った後に読んだ物になる（これが［画面を読み直す］）。
+ * お客さまの名前と暗証番号は持たない。対象は、二重に送るとサーバーで二重に効く操作だけ（店で手入力・旧特典の使用・カードを新しく作る）。
  *
  * 決まりは nextUnsettled の1か所にだけ書く（口ごとに書かない）。
  * - 最初の送信：成功・はっきり断られた（408・429・処理中を除く 4xx）なら外す。それ以外は「不明」にする。
- * - 不明になった控えを外すのは、(a) 同じ鍵の再送が成功した時（処理済みの返事も成功で返る）、
- *   (b) 不明になった後に始めた読み取りが成功し、利用者がそれを見て［確かめた］を押した時だけ。
- *   (b) は、カードの作成ならいつでも、押印・旧特典の使用なら再送が断られた後だけ出す。
- *   それ以外の返事（429・408・処理中・5xx・通信断・そのほかの 4xx・読み取りの失敗）では外さず、鍵もそのまま。
+ * - 不明の控えを外すのは、同じ鍵の再送が成功した時だけ（処理済みの返事も成功で返る）。一覧や記録の読み取りでは外さない。
+ *   再送のそのほかの返事では外さず、鍵もそのまま。はっきり断られたら refused を付ける（読み直して記録を見る案内に替える）。
  * - カードの作成はサーバーに鍵が無いので再送しない。
  */
 
@@ -24,10 +22,8 @@ export type UnsettledWrite<P = unknown> = {
   readonly payload: P
   readonly requestId: string
   readonly phase: UnsettledPhase
-  /** 不明になった後の再送が断られた（押印・旧特典の使用で、記録を見る案内を出す）。 */
+  /** 不明になった後の再送が、はっきり断られた。 */
   readonly refused: boolean
-  /** 不明になった時の読み取りの番号。これより後に始めた読み取りの成功だけが［確かめた］を許す。 */
-  readonly since: number
 }
 
 /** 返事の分け方。success＝成功（処理済みも含む）、refused＝はっきり断られた、unknown＝結果が分からない。 */
@@ -35,38 +31,26 @@ export type UnsettledReply = 'success' | 'refused' | 'unknown'
 
 export type UnsettledEvent<P> =
   | { readonly type: 'send'; readonly accountId: string; readonly kind: UnsettledKind; readonly payload: P; readonly requestId: string }
-  | { readonly type: 'reply'; readonly requestId: string; readonly reply: UnsettledReply; readonly tick: number }
-  | { readonly type: 'dismiss'; readonly readOkTick: number | null }
+  | { readonly type: 'reply'; readonly requestId: string; readonly reply: UnsettledReply }
 
 /** 再送できる種類（サーバーが同じ鍵を見分ける）。 */
 export const retryable = (kind: UnsettledKind) => kind !== 'card-create'
 
-/** 利用者が［確かめた］で外してよいか。不明になった後に始めた読み取りが成功している時だけ。 */
-export function dismissible(write: UnsettledWrite | null, readOkTick: number | null): boolean {
-  if (!write || write.phase !== 'unknown' || readOkTick === null || readOkTick <= write.since) return false
-  return write.kind === 'card-create' || write.refused
-}
-
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * 控えの決まり（状態×出来事→次の状態）。accepted は「送ってよい」「外した」など、出来事を受け付けたか。
+ * 控えの決まり（状態×出来事→次の状態）。accepted は「送ってよい」「返事を入れた」など、出来事を受け付けたか。
  * 返事は鍵が一致する時だけ受け付ける。
  */
 export function nextUnsettled<P>(now: UnsettledWrite<P> | null, event: UnsettledEvent<P>): { next: UnsettledWrite<P> | null; accepted: boolean } {
   if (event.type === 'send') {
-    if (!now) return { next: { accountId: event.accountId, kind: event.kind, payload: event.payload, requestId: event.requestId, phase: 'first', refused: false, since: 0 }, accepted: true }
+    if (!now) return { next: { accountId: event.accountId, kind: event.kind, payload: event.payload, requestId: event.requestId, phase: 'first', refused: false }, accepted: true }
     if (now.phase !== 'unknown' || !retryable(now.kind) || !same(now.payload, event.payload)) return { next: now, accepted: false }
     return { next: { ...now, phase: 'retry' }, accepted: true }
   }
-  if (!now) return { next: null, accepted: false }
-  if (event.type === 'dismiss') return dismissible(now, event.readOkTick) ? { next: null, accepted: true } : { next: now, accepted: false }
-  if (event.requestId !== now.requestId) return { next: now, accepted: false }
+  if (!now || event.requestId !== now.requestId) return { next: now, accepted: false }
   if (event.reply === 'success') return { next: null, accepted: true }
-  if (now.phase === 'first') {
-    if (event.reply === 'refused') return { next: null, accepted: true }
-    return { next: { ...now, phase: 'unknown', since: event.tick }, accepted: true }
-  }
+  if (now.phase === 'first') return event.reply === 'refused' ? { next: null, accepted: true } : { next: { ...now, phase: 'unknown' }, accepted: true }
   return { next: { ...now, phase: 'unknown', refused: now.refused || event.reply === 'refused' }, accepted: true }
 }
 
@@ -85,10 +69,6 @@ const writes = new Map<string, UnsettledWrite>()
 const listeners = new Set<() => void>()
 const slot = (accountId: string, kind: UnsettledKind) => `${accountId}\u0000${kind}`
 const notify = () => { for (const listener of [...listeners]) listener() }
-let ticks = 0
-
-/** 読み取りの番号（画面をまたいで増える）。読み取りを始める時に取る。 */
-export const readTick = () => ++ticks
 
 /** この店・この種類の、結果が分かっていない書き込み。 */
 export function readUnsettledWrite<P>(accountId: string, kind: UnsettledKind): UnsettledWrite<P> | null {
@@ -112,14 +92,10 @@ export function startUnsettledWrite<P>(accountId: string, kind: UnsettledKind, p
   return result.accepted ? result.next : null
 }
 
-/** 返事を控えに渡す。caught が null なら成功。 */
-export function replyUnsettledWrite(write: UnsettledWrite, caught: unknown | null): void {
-  apply(write.accountId, write.kind, { type: 'reply', requestId: write.requestId, reply: caught === null ? 'success' : classifyReply(caught), tick: readTick() })
-}
-
-/** 利用者の［確かめた］。外してよい時だけ外す。 */
-export function dismissUnsettledWrite(accountId: string, kind: UnsettledKind, readOkTick: number | null): boolean {
-  return apply(accountId, kind, { type: 'dismiss', readOkTick }).accepted
+/** 返事を控えに入れる（caught が null なら成功）。結果がまだ分からず控えが残る時は true（失敗の知らせは出さず帯に任せる）。 */
+export function replyUnsettledWrite(write: UnsettledWrite, caught: unknown | null): boolean {
+  const { next } = apply(write.accountId, write.kind, { type: 'reply', requestId: write.requestId, reply: caught === null ? 'success' : classifyReply(caught) })
+  return next !== null && next.requestId === write.requestId
 }
 
 export function subscribeUnsettledWrites(listener: () => void): () => void {

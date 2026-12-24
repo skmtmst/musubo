@@ -2,40 +2,45 @@
 
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
-import { dismissible, retryable, type UnsettledWrite } from './unsettled-writes'
+import { retryable, type UnsettledWrite } from './unsettled-writes'
 
-/** 帯の文。what は「前の押印（○○さん・2 個）」のような、何の書き込みか。 */
-export function unsettledText(write: UnsettledWrite, what: string): string {
-  if (write.phase !== 'unknown') return `${what}の結果を確かめています`
-  if (write.kind === 'card-create') return `${what}の結果が分かりません。カードが出ているか確かめてください`
-  if (write.refused) return `${what}を確かめられませんでした。下の記録で${write.kind === 'grant' ? '入った' : '使われた'}か見てください`
-  return write.kind === 'legacy-use' ? `${what}の結果が分かりません。同じ特典と理由で決めると確かめます` : `${what}の結果が分かりません`
+/** ページを再読み込みする（控えはメモリの中だけなので消え、一覧と記録は送った後に読んだ物になる）。入力中の下書きは、今ある離脱の確認が守る。 */
+export function reloadPage(): void {
+  window.location.reload()
 }
 
 /**
- * 結果が分かっていない書き込みの帯。操作（［確かめる］・［…を確かめた］）は canAct の人だけに出す（閲覧のみは文だけ）。
- * ［…を確かめた］は、不明になった後に始めた読み取りが成功している時だけ出す（readOkTick）。
+ * 帯の文。what は「前の押印（○○さん・2 個）」のような、何の書き込みか。2文の時は文の切れ目で2行にする（lead が1行目）。
+ * 同じ鍵で確かめられる時（押印・旧特典の使用で、まだ断られていない）はその案内、それ以外は読み直して見る案内。
  */
-export function UnsettledNotice({ write, what, canAct, readOkTick, busy, onRetry, onRead, onDismiss }: {
+export function unsettledText(write: UnsettledWrite, what: string): { lead?: string; message: string } {
+  if (write.phase !== 'unknown') return { message: `${what}の結果を確かめています` }
+  const lead = `${what}の結果が分かりません`
+  if (write.kind === 'card-create') return { lead, message: '読み直して、カードが出ているか見てください' }
+  if (write.refused) return { lead, message: '読み直して、記録に出ているか見てください' }
+  return { lead, message: write.kind === 'legacy-use' ? '同じ特典と理由で決めると、二重に使わずに確かめます' : '［確かめる］を押すと、同じ内容で確かめます' }
+}
+
+/**
+ * 結果が分かっていない書き込みの帯。操作は canAct の人だけに出す（閲覧のみは文だけ）。
+ * ［確かめる］＝同じ組・同じ鍵で送る（押印だけ。断られた後は出さない）。［画面を読み直す］＝不明の時はいつでも。
+ */
+export function UnsettledNotice({ write, what, canAct, busy, onRetry, onReload }: {
   write: UnsettledWrite
   what: string
   canAct: boolean
-  readOkTick: number | null
   busy?: boolean
-  /** 同じ組・同じ鍵で送る（再送できる種類だけ）。 */
+  /** 同じ組・同じ鍵で送る（帯から再送できる種類だけ）。 */
   onRetry?: () => void
-  /** 一覧・記録を読む（再送できない種類）。 */
-  onRead?: () => void
-  onDismiss: () => void
+  /** ［画面を読み直す］。画面は reloadPage を渡す。 */
+  onReload: () => void
 }) {
-  const unknown = write.phase === 'unknown'
-  const canDismiss = canAct && dismissible(write, readOkTick)
-  const retry = canAct && unknown && retryable(write.kind) && onRetry
-  const read = canAct && unknown && !retryable(write.kind) && !canDismiss && onRead
-  const actions = <>
+  const unknown = canAct && write.phase === 'unknown'
+  const retry = unknown && retryable(write.kind) && !write.refused && onRetry
+  const text = unsettledText(write, what)
+  const actions = unknown ? <>
     {retry ? <Button variant="secondary" size="compact" busy={busy} onClick={onRetry}>確かめる</Button> : null}
-    {read ? <Button variant="secondary" size="compact" onClick={onRead}>確かめる</Button> : null}
-    {canDismiss ? <Button variant="secondary" size="compact" onClick={onDismiss}>{write.kind === 'card-create' ? '一覧を確かめた' : '記録を確かめた'}</Button> : null}
-  </>
-  return <Notice tone="warn" statusWord={false} message={unsettledText(write, what)} action={retry || read || canDismiss ? actions : undefined} />
+    <Button variant="secondary" size="compact" onClick={onReload}>画面を読み直す</Button>
+  </> : undefined
+  return <Notice tone="warn" statusWord={false} heading={text.lead} message={text.message} action={actions} />
 }

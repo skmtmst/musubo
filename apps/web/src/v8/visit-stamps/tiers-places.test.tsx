@@ -43,6 +43,7 @@ vi.mock('@/lib/api', () => ({
 }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
+import { forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
 import { tierChain, nextTierInput, choosesNextTier } from './tiers'
 import type { VisitStampCard } from '@line-crm/shared'
@@ -71,6 +72,7 @@ beforeEach(() => {
   fx.current.mockResolvedValue({ success: true, data: { cardId: 'card-silver', cardName: '来店カード（シルバー）', tier: 'silver', balance: 3, slots: 10, hasWallet: true } })
   fx.revoke.mockResolvedValue({ success: true, data: { cardId: 'card-silver', friendId: 'f1', revoked: 3 } })
   vi.mocked(notifyToast).mockClear()
+  forgetUnsettledWrites()
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -107,6 +109,41 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
     expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ name: '来店カード（シルバー）', accountIds: ['acc-1', 'acc-2'], expectedVersion: 0,
       settings: expect.objectContaining({ tier: 'silver', completion: 'repeat' }) }))
     expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ settings: expect.objectContaining({ tier: 'normal', completion: 'next_card', nextCardId: 'card-silver', upgradeAfterGoals: 2 }) }))
+  })
+
+  const chooseSilverAndSave = async () => {
+    render(<VisitStampsV8 />)
+    await screen.findByDisplayValue('来店カード')
+    fireEvent.click(screen.getByRole('button', { name: 'ゴールしたら' }))
+    fireEvent.click(await screen.findByRole('radio', { name: '次の種類（シルバー）にする' }))
+    fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+    await screen.findByText(/回ゴールしたら、シルバーに上がります/)
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  }
+
+  it.each([
+    ['失敗（500）', () => Object.assign(new Error('保存できませんでした（見本）'), { status: 500 })],
+    ['競合（409）', () => Object.assign(new Error('ほかの人が先に保存しました（見本）'), { status: 409 })],
+  ] as const)('シルバーを作った後に元のカードの保存が%sでも、作ったことを知らせ、もう一度の保存では作らずにつなぐ', async (_label, failure) => {
+    fx.save.mockRejectedValueOnce(failure())
+    await chooseSilverAndSave()
+    await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('次の種類のカードは作りました。元のカードはまだ保存できていません。もう一度保存すると、作ったカードにつなぎます。', expect.objectContaining({ tone: 'error' })))
+    expect(fx.create).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(2))
+    expect(fx.create).toHaveBeenCalledTimes(1)
+    expect(fx.save).toHaveBeenLastCalledWith('card-1', expect.objectContaining({ settings: expect.objectContaining({ tier: 'normal', completion: 'next_card', nextCardId: 'card-silver' }) }))
+  })
+
+  it('シルバーの作成の結果が分からない時は、元のカードを保存せず、もう一度の保存でも作らない（帯だけ）', async () => {
+    fx.create.mockRejectedValueOnce(Object.assign(new Error('通信できませんでした（見本）'), { name: 'TypeError' }))
+    await chooseSilverAndSave()
+    expect(await screen.findByText('前のカードの作成の結果が分かりません')).toBeTruthy()
+    expect(notifyToast).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tone: 'error' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+    expect(fx.save).not.toHaveBeenCalled()
   })
 
   it('「…」の奥ではなく ③ 店で押すときに、押せる店のチェックと店員の暗証番号の状態を出す（番号は出さない）', async () => {
