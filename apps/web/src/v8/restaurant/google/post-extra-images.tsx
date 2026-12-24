@@ -62,10 +62,6 @@ export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile,
     </div>
     <div className={styles.postImageRowActions} role="group" aria-label={`${label(selectedIndex)}の操作`}>
       <span className={styles.platformImageLinks}>
-        {selectedIndex === 0 && instagram ? <>
-          <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(0, 'google')} disabled={busy} aria-label="Googleの切り取りを調整">切り取りを調整（Google）</Button>
-          <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(0, 'instagram')} disabled={busy} aria-label="Instagramの切り取りを調整">切り取りを調整（Instagram）</Button>
-        </> : <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(selectedIndex, selectedIndex === 0 ? 'google' : undefined)} disabled={busy} aria-label={`${label(selectedIndex)}の切り取りを調整`}>切り取りを調整</Button>}
         <Button variant="text" lockedReason={lockedReason} onClick={() => onRemove(selectedIndex)} disabled={busy} aria-label={`${label(selectedIndex)}を外す`}>外す</Button>
       </span>
       {canReorder ? <span className={styles.postImageRowReorder}><ReorderHandle label={label(selectedIndex)} {...reorder.handleProps(selected.id)} {...reorder.handle(selected.id)} />つまみで並べ替え</span> : null}

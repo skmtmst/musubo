@@ -81,6 +81,8 @@ import { PostImageCrop, type CropSource, type CropTarget } from './post-image-cr
 import { PostMediaPickerDialog } from './post-media-picker-dialog'
 import { POST_IMAGE_MAX, PostImageRow, type PostExtraImage, type PostRowImage } from './post-extra-images'
 import MediaSlot from '@/components/shared/media-slot'
+import { PostPreview } from './post-preview'
+import { useAccount } from '@/contexts/account-context'
 
 /*
  * ★V8 Googleビジネス 投稿（一覧 ・投稿を作る ）と公開前の確認。
@@ -569,6 +571,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const saveErrors = useSaveFormErrors()
   const { allowed: canEdit, lockedReason } = useGooglePermission()
   const openedAdjust = useRef(false)
+  const accountName = useAccount().selectedAccount?.name ?? 'お店の名前'
 
   const [form, setForm] = useState<PostForm>(emptyForm(kindFromUrl))
   const [initial, setInitial] = useState<PostForm>(emptyForm(kindFromUrl))
@@ -579,7 +582,9 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const [picker, setPicker] = useState<CropTarget | null>(null)
   /* both：新しく選んだ画像。切り取りを確定したら Google と Instagram の両方に入れる（切り取りの調整だけのときは片方だけ）。 */
   /* extra は2枚目からの画像の切り取り（'new' は足す、数字はその順番の画像を直す）。 */
-  const [crop, setCrop] = useState<{ target: CropTarget; source: CropSource; preserveOriginal: boolean; both?: boolean; extra?: number | 'new' } | null>(null)
+  const [crop, setCrop] = useState<{ target: CropTarget; source: CropSource; preserveOriginal: boolean; both?: boolean; extra?: number | 'new'; step?: { current: number; total: number } } | null>(null)
+  /* Instagram の1枚目の形。2枚目からはこの形にそろえる。 */
+  const [igFirstRatio, setIgFirstRatio] = useState<number | null>(null)
   const [extraPick, setExtraPick] = useState(false)
   const [igCaptionOpen, setIgCaptionOpen] = useState(false)
   const [cropSources, setCropSources] = useState<Partial<Record<CropTarget, CropSource>>>({})
@@ -772,6 +777,13 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
         /* 新しく選んだ画像は、1回の切り取りで Google と Instagram の両方に入れる。 */
         set({ ...googlePatch, ...instagramPatch })
         setCropSources({ google: cropSource, instagram: cropSource })
+        if (igOn) {
+          /* 続けて Instagram の形を決める。やめたときは Google と同じ画像を使う。 */
+          setCrop({ target: 'instagram', source: cropSource, preserveOriginal: false, step: { current: 2, total: 2 } })
+          setPicker(null)
+          setUpload({ busy: false, progress: 100, error: '' })
+          return
+        }
       } else {
         set(crop.target === 'google' ? googlePatch : instagramPatch)
         setCropSources((current) => ({ ...current, [crop.target]: cropSource }))
@@ -982,6 +994,11 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
                 </div>
               ) : null}
             </PostImages></SaveErrorField>
+            {firstId ? <PostPreview storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
+              googleUrl={form.mediaSourceUrl} instagram={igOn} editable={draftEditable} busy={!canEdit || busy !== null || upload.busy} lockedReason={lockedReason}
+              instagramImages={postImages.map((image, index) => index === 0 ? { ...image, url: form.igMediaSourceUrl ?? image.url } : image)}
+              onAdjustGoogle={() => adjustCrop('google')} onAdjustInstagram={(index) => index === 0 ? adjustCrop('instagram') : adjustExtra(index - 1)} /> : null}
+            {igOn && form.igMediaSourceUrl ? <img className="sr-only" src={form.igMediaSourceUrl} alt="" aria-hidden="true" onLoad={(event) => { const { naturalWidth, naturalHeight } = event.currentTarget; setIgFirstRatio(naturalWidth && naturalHeight ? naturalWidth / naturalHeight : null) }} /> : null}
           </div>
         </div>
         {upload.error ? <Notice tone="danger">{upload.error}</Notice> : null}
@@ -1000,7 +1017,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
       </Card>
       <UnsavedLeaveDialog open={leaveTarget !== null} onConfirm={confirmLeave} onCancel={cancelLeave} />
       {picker ? <PostMediaPickerDialog target={picker} accountId={accountId} onClose={() => { setPicker(null); setExtraPick(false) }} onSelect={selectRegisteredMedia} /> : null}
-      {crop ? <PostImageCrop target={crop.target} source={crop.source} onClose={() => setCrop(null)} onConfirm={confirmCrop} /> : null}
+      {crop ? <PostImageCrop key={`${crop.target}-${crop.step?.current ?? 0}`} target={crop.target} source={crop.source} step={crop.both && igOn ? { current: 1, total: 2 } : crop.step} lockedRatio={crop.extra !== undefined && igFirstRatio ? igFirstRatio : undefined} onClose={() => setCrop(null)} onConfirm={confirmCrop} /> : null}
     </></SaveErrorScope>
   )
 }

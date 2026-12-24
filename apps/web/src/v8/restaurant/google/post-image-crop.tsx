@@ -8,8 +8,8 @@ import styles from './post-image-crop.module.css'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
 import {
-  CROP_SCALE_MIN, CROP_SHAPE_LABELS, CROP_SHAPES, FULL_FRAME, clampFrame, containSize, defaultShape, frameRect,
-  outputSize, scaleFromCorner, shapeAllowed, shapeRatio, type CropFrame, type CropShape,
+  CROP_SCALE_MIN, CROP_SHAPE_LABELS, FULL_FRAME, clampFrame, containSize, defaultShape, frameRect,
+  outputSize, padRect, scaleFromCorner, shapeAllowed, shapeRatio, shapesFor, type CropFit, type CropFrame, type CropShape,
 } from './post-image-crop-geometry'
 
 /** square はクーポンの画像（Pen クーポン独立_v01 1B-5）。一覧・詳細・トークのカードで同じ正方形を使う。 */
@@ -25,8 +25,12 @@ function outputName(name: string, target: CropTarget) {
  * 画像の切り取りの窓。画像は動かさず全体を見せ、切り取りの枠を動かす・大きさを変える。
  * 投稿用（google・instagram）は切り取る形を選べる。square（クーポン）は正方形だけ。
  */
-export function PostImageCrop({ target, source, onClose, onConfirm }: {
+export function PostImageCrop({ target, source, step, lockedRatio, onClose, onConfirm }: {
   target: CropTarget
+  /** Google → Instagram と続けて決めるときの順番（例：1 / 2）。 */
+  step?: { current: number; total: number }
+  /** 2枚目からの Instagram の画像。1枚目と同じ形にそろえる（Instagram が1枚目の形で全部を切るため）。 */
+  lockedRatio?: number
   source: CropSource
   onClose: () => void
   onConfirm: (file: File) => Promise<void>
@@ -38,7 +42,8 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
   const [src, setSrc] = useState('')
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 })
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
-  const [shape, setShape] = useState<CropShape>(target === 'square' ? 'square' : 'original')
+  const [shape, setShape] = useState<CropShape>(target === 'square' ? 'square' : target === 'google' ? 'landscape' : 'original')
+  const [fit, setFit] = useState<CropFit>('cut')
   const [frame, setFrame] = useState<CropFrame>(FULL_FRAME)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -51,9 +56,11 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
   }
   const fixedSquare = target === 'square'
   const instagram = target === 'instagram'
-  const title = target === 'google' ? 'Google用画像の切り取り位置を確認' : fixedSquare ? '画像を正方形に切り取る' : 'Instagram用画像の切り取り位置を確認'
+  const title = target === 'google' ? 'Google に出す画像' : fixedSquare ? '画像を正方形に切り取る' : 'Instagram に出す画像'
   const imageRatio = dimensions.width && dimensions.height ? dimensions.width / dimensions.height : 0
-  const ratio = imageRatio ? shapeRatio(shape, imageRatio) : 1
+  const google = target === 'google'
+  const ratio = lockedRatio ?? (imageRatio ? shapeRatio(shape, imageRatio) : 1)
+  const padded = fit === 'pad' && !fixedSquare
   const shown = containSize(imageRatio, stageSize)
   const rect = imageRatio ? frameRect(frame, ratio, imageRatio) : null
 
@@ -69,7 +76,8 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
     const next = source.file ? URL.createObjectURL(source.file) : source.url ?? ''
     setSrc(next)
     setDimensions({ width: 0, height: 0 })
-    setShape(target === 'square' ? 'square' : 'original')
+    setShape(target === 'square' ? 'square' : target === 'google' ? 'landscape' : 'original')
+    setFit('cut')
     setFrame(FULL_FRAME)
     setError('')
     setBusy(false)
@@ -99,7 +107,7 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
   /** 画像を読めたら、その画像で選べる形のうち「元のまま」に近いものから始める。枠は画像いっぱい。 */
   const imageLoaded = (width: number, height: number) => {
     setDimensions({ width, height })
-    if (!fixedSquare && width && height) setShape(defaultShape(width / height, instagram))
+    if (!fixedSquare && !google && width && height) setShape(defaultShape(width / height, instagram))
     setFrame(FULL_FRAME)
   }
 
@@ -159,7 +167,12 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
       canvas.height = height
       const context = canvas.getContext('2d')
       if (!context) throw new Error('画像を処理できませんでした。')
-      context.drawImage(img, rect.left * img.naturalWidth, rect.top * img.naturalHeight, rect.width * img.naturalWidth, rect.height * img.naturalHeight, 0, 0, width, height)
+      if (padded) {
+        const at = padRect(imageRatio, { width, height })
+        context.fillStyle = '#ffffff'
+        context.fillRect(0, 0, width, height)
+        context.drawImage(img, at.x, at.y, at.width, at.height)
+      } else context.drawImage(img, rect.left * img.naturalWidth, rect.top * img.naturalHeight, rect.width * img.naturalWidth, rect.height * img.naturalHeight, 0, 0, width, height)
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))
       if (!isCurrent()) return
       if (!blob) throw new Error('画像を保存できませんでした。')
@@ -183,17 +196,18 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
   return <div className={styles.backdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}>
     <div className={styles.dialog} role="dialog" aria-modal="true" aria-label={title}>
       <div className={styles.header}>
-        <div><h2>{title}</h2><p className={styles.headerNote}>{fixedSquare ? '枠を動かして、クーポンに出す範囲を決めます。' : '枠を動かして、投稿に出す範囲を決めます。'}</p></div>
+        <div><h2>{step ? `${title}（${step.current} / ${step.total}）` : title}</h2><p className={styles.headerNote}>{fixedSquare ? '枠を動かして、クーポンに出す範囲を決めます。' : google ? 'Google では横長（4:3）で出ます。' : lockedRatio ? '2枚目からは、1枚目と同じ形になります。' : 'Instagram に出す形と範囲を決めます。'}</p></div>
         <button ref={closeButton} className={styles.close} type="button" aria-label="閉じる" onClick={onClose} disabled={busy}><X size={22} /></button>
       </div>
       <div className={styles.body}>
         <div className={styles.stageWrap}>
-          <div ref={stage} className={styles.stage}>
+          {padded && src ? <div className={styles.padPreview} style={{ aspectRatio: String(ratio) }} data-crop-pad=""><img src={src} alt="出来上がりの見え方" /></div> : null}
+          <div ref={stage} className={styles.stage} data-hidden={padded || undefined}>
             <div className={styles.canvas} style={shown.width ? { width: shown.width, height: shown.height } : undefined} data-crop-canvas="">
               {src ? <img ref={image} src={src} alt="" crossOrigin={source.file ? undefined : 'anonymous'} draggable={false}
                 onLoad={(event) => imageLoaded(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
                 onError={() => setError('画像を読み込めませんでした。')} /> : null}
-              {rect ? <div className={styles.frame} role="group" aria-label="切り取る範囲。矢印キーで動かせます" tabIndex={0} data-crop-frame=""
+              {rect && !padded ? <div className={styles.frame} role="group" aria-label="切り取る範囲。矢印キーで動かせます" tabIndex={0} data-crop-frame=""
                 style={{ left: percent(rect.left), top: percent(rect.top), width: percent(rect.width), height: percent(rect.height) }}
                 onKeyDown={keyMove} onPointerDown={pointerDown('move')} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
                 {(['nw', 'ne', 'sw', 'se'] as const).map(corner => <span key={corner} className={`${styles.handle} ${styles[corner]}`} data-crop-handle={corner}
@@ -204,21 +218,28 @@ export function PostImageCrop({ target, source, onClose, onConfirm }: {
         </div>
         <div className={styles.settings}>
           <div><span>選択した画像</span><strong>{source.name}</strong></div>
-          {fixedSquare ? <div><span>切り取る形</span><strong>正方形</strong></div> : <div>
+          {fixedSquare ? null : <div>
+            <span id="post-image-fit-label">画像の入れ方</span>
+            <div className={styles.shapes} role="group" aria-labelledby="post-image-fit-label">
+              <FilterChip showCheck={false} selected={fit === 'cut'} disabled={!imageRatio || busy} onChange={() => setFit('cut')}>切り取る</FilterChip>
+              <FilterChip showCheck={false} selected={fit === 'pad'} disabled={!imageRatio || busy} onChange={() => setFit('pad')}>余白を付けて全体を入れる</FilterChip>
+            </div>
+          </div>}
+          {fixedSquare ? <div><span>切り取る形</span><strong>正方形</strong></div> : google || lockedRatio ? <div><span>形</span><strong>{google ? '横長 4:3（Google の決まり）' : '1枚目と同じ形'}</strong></div> : <div>
             <span id="post-image-shape-label">切り取る形</span>
             <div className={styles.shapes} role="group" aria-labelledby="post-image-shape-label">
-              {CROP_SHAPES.map(option => <FilterChip key={option} showCheck={false} selected={shape === option}
+              {shapesFor(google).map(option => <FilterChip key={option} showCheck={false} selected={shape === option}
                 disabled={!imageRatio || busy || !shapeAllowed(option, imageRatio, instagram)}
                 title={imageRatio && !shapeAllowed(option, imageRatio, instagram) ? 'この画像の形のままでは Instagram に出せません' : undefined}
                 onChange={() => chooseShape(option)}>{CROP_SHAPE_LABELS[option]}</FilterChip>)}
             </div>
           </div>}
-          <div><label htmlFor="post-image-frame-size">枠の大きさ</label><input id="post-image-frame-size" type="range" min={CROP_SCALE_MIN} max="1" step="0.01" value={frame.scale} disabled={!imageRatio || busy}
-            onChange={(event) => { if (imageRatio) setFrame(current => clampFrame({ ...current, scale: Number(event.target.value) }, ratio, imageRatio)) }} /><div className={styles.zoomEnds}><span>小</span><span>大</span></div></div>
-          <div><span>{fixedSquare ? '暗い部分は表示されません' : '暗い部分は投稿されません'}</span></div>
+          {padded ? null : <div><label htmlFor="post-image-frame-size">枠の大きさ</label><input id="post-image-frame-size" type="range" min={CROP_SCALE_MIN} max="1" step="0.01" value={frame.scale} disabled={!imageRatio || busy}
+            onChange={(event) => { if (imageRatio) setFrame(current => clampFrame({ ...current, scale: Number(event.target.value) }, ratio, imageRatio)) }} /><div className={styles.zoomEnds}><span>小</span><span>大</span></div></div>}
+          {padded ? null : <div><span>{fixedSquare ? '暗い部分は表示されません' : '暗い部分は投稿されません'}</span></div>}
         </div>
       </div>
-      <div className={styles.footer}><span>{fixedSquare ? '切り取った正方形の画像を保存します。' : '元画像は保持され、投稿用の表示範囲だけが保存されます。'}</span><div><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => void applyCrop()} disabled={!dimensions.width || busy} busy={busy}>この位置で確定</Button></div></div>
+      <div className={styles.footer}><span>{fixedSquare ? '切り取った正方形の画像を保存します。' : '元画像は保持され、投稿用の表示範囲だけが保存されます。'}</span><div><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => void applyCrop()} disabled={!dimensions.width || busy} busy={busy}>{step && step.current < step.total ? '次へ（Instagram の画像）' : 'この画像で決める'}</Button></div></div>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
     </div>
   </div>
