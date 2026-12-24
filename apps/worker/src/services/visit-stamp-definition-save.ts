@@ -3,8 +3,10 @@ import type {VisitStampCardInput,VisitStampCard,VisitStampSettings} from '@line-
 import {StampError,stampId,validateStampSettings,storedStampExpiry} from './visit-stamp-rules.js';
 import {stampCard,readStampCard,latestStampCard,stampSeriesId,stampProgramCards,type CardRow} from './visit-stamp-definition-read.js';
 
-/** 1枚のカードからたどれる鎖の長さの上限（保存するカードを含めて数える）。超える保存は断る。 */
+/** つながるカード（上流の最長の経路＋保存するカード＋下流）の枚数の上限。押印などは鎖を全部たどるので、長さを増やす保存はここで断る。 */
 export const STAMP_CHAIN_LIMIT=50;
+/** 鎖をたどる再帰の上限。ここに届いたら（壊れた鎖・循環）断る側に倒す。押印などがたどる上限（100）と同じ。 */
+const STAMP_CHAIN_SCAN=100;
 type Sql={sql:string;binds:unknown[]};
 
 /** P→C のつながりが成り立つか：C が有効で、P の店がすべて C の店に入っている。次のカードを選ぶ保存も、選ばれているカードの保存も、この1つで見る。 */
@@ -19,21 +21,40 @@ function chainSql(tenantId:string,start:string,where:Sql):Sql {
   SELECT json_extract(c.settings_json,'$.nextCardId'),chain.depth+1 FROM chain
   JOIN visit_stamp_cards o ON o.id=chain.id AND o.tenant_id=?
   JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=COALESCE(o.series_id,o.id) AND c.is_current=1 AND c.tenant_id=o.tenant_id
-  WHERE json_extract(c.settings_json,'$.completion')='next_card' AND chain.depth<${STAMP_CHAIN_LIMIT})
+  WHERE json_extract(c.settings_json,'$.completion')='next_card' AND chain.depth<${STAMP_CHAIN_SCAN})
   SELECT 1 FROM chain LEFT JOIN visit_stamp_cards f ON f.id=chain.id AND f.tenant_id=? WHERE ${where.sql})`,binds:[start,tenantId,tenantId,...where.binds]};
+}
+
+/** start から下へたどった枚数（start を含む）。上限で止める。 */
+function downSql(tenantId:string,start:string):Sql {
+ return {sql:`(WITH RECURSIVE down(id,depth) AS (SELECT ?,1 UNION ALL
+  SELECT json_extract(c.settings_json,'$.nextCardId'),down.depth+1 FROM down
+  JOIN visit_stamp_cards o ON o.id=down.id AND o.tenant_id=?
+  JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=COALESCE(o.series_id,o.id) AND c.is_current=1 AND c.tenant_id=o.tenant_id
+  WHERE json_extract(c.settings_json,'$.completion')='next_card' AND down.depth<${STAMP_CHAIN_SCAN}) SELECT MAX(depth) FROM down)`,binds:[start,tenantId]};
+}
+/** series を次のカードにしているカードを上へたどった最長の経路の枚数（series を含まない）。枝分かれしても、カードの次は1枚なので経路の数はカードの数まで。上限で止める。 */
+function upSql(tenantId:string,series:string):Sql {
+ return {sql:`(WITH RECURSIVE up(s,depth) AS (SELECT ?,0 UNION ALL
+  SELECT COALESCE(p.series_id,p.id),up.depth+1 FROM up
+  JOIN visit_stamp_cards n ON COALESCE(n.series_id,n.id)=up.s AND n.tenant_id=?
+  JOIN visit_stamp_cards p ON p.tenant_id=n.tenant_id AND p.is_current=1 AND json_extract(p.settings_json,'$.completion')='next_card' AND json_extract(p.settings_json,'$.nextCardId')=n.id
+  WHERE up.depth<${STAMP_CHAIN_SCAN}) SELECT MAX(depth) FROM up)`,binds:[series,tenantId]};
 }
 
 /** 保存する1枚。own は既にあるカードの今の版（決まりを変える保存はその行を今の版から外すので、版と is_current で足りる。新しいカードは null。同じ id があれば UNIQUE で batch 全体が戻る）。link は次のカードを指す時だけ。 */
 export type StampWriteCard={
  own:{id:string;version:number}|null;
  series:string;accountIds:string[];
- link?:{nextId:string;forbidden:string[];added:number;exclusive?:boolean};
+ link?:{nextId:string;forbidden:string[];exclusive?:boolean};
+ /** 鎖の長さを見る時だけ。このカード（series）の上流を数え、added＝この保存で鎖に入る枚数、down＝その下に続くカード（無ければ null）。 */
+ length?:{added:number;down:string|null};
 };
 type Part={ok:Sql;fail:()=>StampError};
 const STAMP_UPDATED='カードが更新されました。読み直してください';
 const STAMP_CHANGED_ELSEWHERE='ほかで変わりました。画面を読み直してください';
 /**
- * 保存の瞬間に成り立っていないと困る物（元カードの版・テナント・店・つなぐ先が在り有効で同じ店を含むこと・循環しないこと・鎖の長さ・
+ * 保存の瞬間に成り立っていないと困る物（元カードの版・テナント・店・つなぐ先が在り有効で同じ店を含むこと・循環しないこと・鎖の長さ（上流＋足す枚数＋下流）・
  * ほかのカードからの重複・このカードを次のカードにしているカードとのつながり）を、1枚ずつ条件の一覧にする。
  * 保存の前の確かめ（checkStampWrite・断る理由を返す）と、batch の先頭の文の条件（stampWriteGuard・検査の後に変わったら何も書かない）の両方がこれを使う。
  */
@@ -50,6 +71,15 @@ function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UP
    WHERE p.tenant_id=? AND p.is_current=1 AND p.active=1 AND json_extract(p.settings_json,'$.completion')='next_card' AND COALESCE(n.series_id,n.id)=? AND COALESCE(p.series_id,p.id)<>? AND NOT (${fitsBack.sql}))`,
    binds:[tenantId,card.series,card.series,...fitsBack.binds]},
    fail:()=>new StampError('このカードはほかのカードの次のカードです。そのカードの店舗をすべて含めてください',400,['accountIds'])});
+  if(card.length){
+   // 全体（上流の最長の経路＋足す枚数＋下流）が上限までなら通す。すでに超えている鎖でも、長さを増やさない保存（今の下流の枚数以下）は通す。
+   // どの再帰も上限に届いたら断る。
+   const up=upSql(tenantId,card.series),down=card.length.down?downSql(tenantId,card.length.down):{sql:'0',binds:[]},now=card.own?downSql(tenantId,card.series):{sql:'0',binds:[]};
+   const added=card.length.added;
+   parts.push({ok:{sql:`(SELECT CASE WHEN u>=${STAMP_CHAIN_SCAN} OR d>=${STAMP_CHAIN_SCAN} OR n>=${STAMP_CHAIN_SCAN} THEN 0
+    WHEN u+${added}+d<=${STAMP_CHAIN_LIMIT} OR ${added}+d<=n THEN 1 ELSE 0 END FROM (SELECT COALESCE(${up.sql},0) AS u,COALESCE(${down.sql},0) AS d,COALESCE(${now.sql},0) AS n))=1`,binds:[...up.binds,...down.binds,...now.binds]},
+    fail:()=>new StampError(`続くカードが多すぎます。${STAMP_CHAIN_LIMIT}種類までにしてください`)});
+  }
   const link=card.link;if(!link)continue;
   const fits=linkFits({sql:'c.active',binds:[]},inputStores(card.accountIds),cardStores('c.id'));
   parts.push({ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards o JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=COALESCE(o.series_id,o.id) AND c.tenant_id=o.tenant_id AND c.is_current=1
@@ -57,9 +87,6 @@ function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UP
    fail:()=>new StampError('次のカードには、同じ店舗で使える有効なカードを選んでください',400,['accountIds'])});
   const cycle=chainSql(tenantId,link.nextId,{sql:`COALESCE(f.series_id,f.id,chain.id) IN (${link.forbidden.map(()=>'?').join(',')})`,binds:link.forbidden});
   parts.push({ok:{sql:`NOT ${cycle.sql}`,binds:cycle.binds},fail:()=>new StampError('次のカードが循環しています。別のカードを選んでください')});
-  // 上限に届いたら「循環なし」とせず断る（保存する added 枚を含めて ${STAMP_CHAIN_LIMIT} 枚まで）。
-  const long=chainSql(tenantId,link.nextId,{sql:`chain.depth>${STAMP_CHAIN_LIMIT-link.added}`,binds:[]});
-  parts.push({ok:{sql:`NOT ${long.sql}`,binds:long.binds},fail:()=>new StampError(`次のカードのつながりは ${STAMP_CHAIN_LIMIT} 枚までです`)});
   if(link.exclusive)parts.push({ok:{sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_cards p WHERE p.tenant_id=? AND p.is_current=1
    AND json_extract(p.settings_json,'$.completion')='next_card' AND json_extract(p.settings_json,'$.nextCardId')=? AND COALESCE(p.series_id,p.id)<>?)`,binds:[tenantId,link.nextId,card.series]},
    fail:()=>new StampError('次の種類は別のカードからも使われています。設定を確認してください',409)});
@@ -79,9 +106,11 @@ async function checkStampWrite(db:D1Database,tenantId:string,cards:StampWriteCar
  if(failed>=0)throw parts[failed].fail();
 }
 /** 設定が次のカードを指す時の link。 */
-function linkOf(settings:VisitStampSettings,forbidden:string[],added:number,exclusive=false):StampWriteCard['link'] {
- return settings.completion==='next_card'&&settings.nextCardId?{nextId:settings.nextCardId,forbidden,added,exclusive}:undefined;
+function linkOf(settings:VisitStampSettings,forbidden:string[],exclusive=false):StampWriteCard['link'] {
+ return settings.completion==='next_card'&&settings.nextCardId?{nextId:settings.nextCardId,forbidden,exclusive}:undefined;
 }
+/** 次のカードを指す保存は鎖の長さを見る（1枚が鎖に入る）。指さない保存は長さを増やさない。 */
+const lengthOf=(settings:VisitStampSettings):StampWriteCard['length']=>settings.completion==='next_card'&&settings.nextCardId?{added:1,down:settings.nextCardId}:undefined;
 
 /** 残高の決まりのカードの入力の形（名前・有効・版・店・設定）。店が使えるかは stampWriteParts が見る。 */
 function checkLegacyCardInput(input:VisitStampCardInput):void {
@@ -94,7 +123,7 @@ export async function saveLegacyStampCard(db:D1Database,tenantId:string,input:Vi
   checkLegacyCardInput(input);
   const cardId=id?stampId(id):newId??crypto.randomUUID();if(!id&&input.expectedVersion!==0)throw new StampError('新しいカードの版は0です', 400, ["expectedVersion"]);
   if(id)await stampCard(db,id,tenantId);
-  const write:StampWriteCard={own:id?{id:cardId,version:input.expectedVersion}:null,series:cardId,accountIds:input.accountIds,link:linkOf(input.settings,[cardId],1)};
+  const write:StampWriteCard={own:id?{id:cardId,version:input.expectedVersion}:null,series:cardId,accountIds:input.accountIds,link:linkOf(input.settings,[cardId]),length:lengthOf(input.settings)};
   await checkStampWrite(db,tenantId,[write]);
   const token=crypto.randomUUID(),guard=stampWriteGuard(tenantId,[write]);
   const statements=[id
@@ -132,7 +161,7 @@ export async function saveStampCard(db:D1Database,tenantId:string,input:VisitSta
  const definition=(!old&&newId)||crypto.randomUUID(),series=old?stampSeriesId(old):definition,token=crypto.randomUUID(),settings={...input.settings};
  // 次のカードの id は系列の id にそろえる（読むだけ。つなぐ先の確かめは stampWriteParts）。
  if(settings.completion==='next_card')settings.nextCardId=stampSeriesId(await latestStampCard(db,settings.nextCardId!,tenantId));
- const write:StampWriteCard={own:old?{id:old.id,version:input.expectedVersion}:null,series,accountIds:input.accountIds,link:linkOf(settings,[series],1,true)};
+ const write:StampWriteCard={own:old?{id:old.id,version:input.expectedVersion}:null,series,accountIds:input.accountIds,link:linkOf(settings,[series],true),length:lengthOf(settings)};
  await checkStampWrite(db,tenantId,[write]);
  if(old?.reward_rule==='balance'&&await db.prepare(`SELECT 1 FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id JOIN line_accounts a ON a.id=f.line_account_id
  WHERE w.card_id=? AND a.tenant_id=? AND f.user_id IS NOT NULL GROUP BY f.user_id HAVING COUNT(*)>1 LIMIT 1`).bind(old.id,old.tenant_id).first())throw new StampError('同じお客さまに別々の発行済みカードがあります。管理者が確認してください',409);
@@ -221,10 +250,11 @@ export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,pa
  const old='id' in parent?await latestStampCard(db,stampId(parent.id),tenantId):null;
  if(old?.reward_rule==='milestone')throw new StampError('画面を読み直してから保存してください',409);
  const parentId=old?old.id:(parent as {newId:string}).newId;
- // 元カードと次の種類の2枚。次の種類の先（元カード→次の種類→…）は、2枚を含めて上限まで・元カードへ戻らない。
+ // 元カードと次の種類の2枚。元カードの上流＋2枚＋次の種類の先が上限まで。次の種類の先は元カードへ戻らない。
  const writes:StampWriteCard[]=[
-  {own:old?{id:old.id,version:parentInput.expectedVersion}:null,series:parentId,accountIds:parentInput.accountIds},
-  {own:null,series:nextId,accountIds:nextInput.accountIds,link:linkOf(nextInput.settings,[parentId,nextId],2)},
+  {own:old?{id:old.id,version:parentInput.expectedVersion}:null,series:parentId,accountIds:parentInput.accountIds,
+   length:{added:2,down:nextInput.settings.completion==='next_card'&&nextInput.settings.nextCardId?nextInput.settings.nextCardId:null}},
+  {own:null,series:nextId,accountIds:nextInput.accountIds,link:linkOf(nextInput.settings,[parentId,nextId])},
  ];
  await checkStampWrite(db,tenantId,writes,STAMP_CHANGED_ELSEWHERE);
  const token=crypto.randomUUID(),guard=stampWriteGuard(tenantId,writes);

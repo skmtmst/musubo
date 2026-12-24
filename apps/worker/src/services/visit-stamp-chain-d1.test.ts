@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {Miniflare} from 'miniflare';
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import type {VisitStampSettings} from '@line-crm/shared';
-import {saveStampCard} from './visit-stamps.js';
+import {saveStampCard,grantStamps} from './visit-stamps.js';
 import {saveStampCardWithNextTier,STAMP_CHAIN_LIMIT} from './visit-stamp-definition-save.js';
 
 /* 次のカードの鎖の確かめ（再帰の読み取り）を、実 D1 の上で動かす。条件は batch の先頭の文の中にあり、上限まで たどる。 */
@@ -46,7 +46,7 @@ async function chainFrom(start:string,length:number):Promise<string>{
  }
  return tail;
 }
-const LONG=`次のカードのつながりは ${STAMP_CHAIN_LIMIT} 枚までです`;
+const LONG=`続くカードが多すぎます。${STAMP_CHAIN_LIMIT}種類までにしてください`;
 const newCard=(target:D1Database,next:string)=>saveStampCard(target,tenant,{name:'新しいカード',accountIds:['shop'],active:true,expectedVersion:0,settings:link(next)});
 const nextTier=async(target:D1Database,next:string)=>{const p=await card('元カード');return saveStampCardWithNextTier(target,tenant,{id:p.id},{name:'元カード',accountIds:['shop'],active:true,expectedVersion:p.version,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1}},
  {name:'次の種類',accountIds:['shop'],active:true,expectedVersion:0,settings:{...link(next),tier:'silver'}});};
@@ -79,3 +79,19 @@ it('実 D1：検査の後・batch の前に C を「次は A」に変える割�
  await expect(saveStampCard(raced,tenant,{name:'A2',accountIds:['shop'],active:true,expectedVersion:a.version,settings:link(c.id)},a.id)).rejects.toMatchObject({status:409});
  expect(await db.prepare('SELECT version,settings_json FROM visit_stamp_cards WHERE id=?').bind(a.id).first()).toMatchObject({version:a.version,settings_json:JSON.stringify(base)});
 },120000);
+
+it(`実 D1：本物の保存で組んだ ${STAMP_CHAIN_LIMIT} 枚の紙のカードの鎖で、押印が上限の中で通る（問い合わせの数を数える）`,async()=>{
+ await db.batch([db.prepare("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('chain-friend','U-chain','shop')"),
+  db.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('chain-staff','店員','admin','unused',?)").bind(tenant)]);
+ const ms:VisitStampSettings={...base,slotCount:2,expiryBasis:'none',rewards:[{id:'r2',name:'特典',stamps:2}]};
+ const save=(name:string,settings:VisitStampSettings,id?:string,version=0)=>saveStampCard(db,tenant,{name,rewardRule:'milestone',accountIds:['shop'],active:true,expectedVersion:version,settings},id);
+ let prev=await save('押印の鎖1',ms);const head=prev.id;
+ for(let i=2;i<=STAMP_CHAIN_LIMIT;i++){const c=await save(`押印の鎖${i}`,ms);await save(`押印の鎖${i-1}`,{...ms,completion:'next_card',nextCardId:c.id,upgradeAfterGoals:1},prev.id,prev.version);prev=c;}
+ let queries=0;
+ const counted=new Proxy(db,{get(target,key){const value=(target as unknown as Record<PropertyKey,unknown>)[key];
+  if(key==='prepare')return (sql:string)=>{queries++;return (value as (s:string)=>D1PreparedStatement).call(target,sql);};
+  return typeof value==='function'?(value as (...x:unknown[])=>unknown).bind(target):value;}});
+ await expect(grantStamps(counted,{cardId:head,friendId:'chain-friend',accountId:'shop',count:1,requestId:'chain-grant',kind:'manual',reason:'来店',actorId:'chain-staff'})).resolves.toBeTruthy();
+ // 押印は鎖を全部たどる（1枚あたり数回）。50 枚で約 600 回。D1 の1回の呼び出しの上限（1000）の中に収まること。
+ expect(queries).toBeLessThan(1000);
+},300000);

@@ -77,7 +77,7 @@ const CONDS:Cond[]=[
  {name:'つなぐ先の店を外す',status:400,message:/同じ店舗で使える有効なカード/,break:({c})=>resave(c,{accountIds:['other']})},
  {name:'つなぐ先を在らなくする（別のテナントへ移る）',status:400,message:/同じ店舗で使える有効なカード/,milestone:{status:404,message:/カードが見つかりません/},break:({c})=>{f.raw.exec("INSERT OR IGNORE INTO tenants(id,name) VALUES('t-other','別')");f.raw.prepare("UPDATE visit_stamp_cards SET tenant_id='t-other' WHERE id=? OR series_id=?").run(c.id,c.id);}},
  {name:'循環にする（C→A）',status:400,message:/循環/,only:p=>p.hasOwn,break:({a,c})=>resave(c,{next:a!.id})},
- {name:`鎖を ${STAMP_CHAIN_LIMIT} 枚から1枚伸ばす`,status:400,message:new RegExp(`${STAMP_CHAIN_LIMIT} 枚まで`),
+ {name:`鎖を ${STAMP_CHAIN_LIMIT} 枚から1枚伸ばす`,status:400,message:/続くカードが多すぎます/,
   setup:(ctx)=>{ctx.tail=chainFrom(ctx.c.id,STAMP_CHAIN_LIMIT-ctx.path.added);},break:(ctx)=>{ctx.tail=chainFrom(ctx.tail!,2);}},
  {name:'元カードの版が進む',status:409,message:/更新されました|ほかで変わりました/,only:p=>p.hasOwn,break:({a})=>resave(a!,{name:'ほかで変えた'})},
  {name:'店を閉じる',status:403,message:/指定した店舗は使えません/,break:()=>{f.raw.prepare("UPDATE line_accounts SET archived_at='2026-12-24' WHERE id='shop'").run();}},
@@ -147,7 +147,7 @@ describe(`鎖の長さの境目（保存するカードを含めて ${STAMP_CHAI
    it(`${path.name}：合わせて ${total} 枚は${total<=STAMP_CHAIN_LIMIT?'通る':'断る'}`,async()=>{
     const a=path.hasOwn?await make('A'):null;const c=await make('C');chainFrom(c.id,total-path.added);
     if(total<=STAMP_CHAIN_LIMIT)await expect(path.run(f.db,a,c)).resolves.toBeTruthy();
-    else await expect(path.run(f.db,a,c)).rejects.toMatchObject({status:400,message:`次のカードのつながりは ${STAMP_CHAIN_LIMIT} 枚までです`});
+    else await expect(path.run(f.db,a,c)).rejects.toMatchObject({status:400,message:`続くカードが多すぎます。${STAMP_CHAIN_LIMIT}種類までにしてください`});
    });
   }
  }
