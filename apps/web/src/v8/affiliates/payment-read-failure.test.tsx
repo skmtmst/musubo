@@ -8,6 +8,7 @@ vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams(),usePat
 vi.mock('@/components/shell/page-chrome',()=>({usePageTitle:()=>{},usePageCrumbs:()=>{}}))
 vi.mock('@/lib/api',async original=>{const actual=await original<typeof import('@/lib/api')>();return {...actual,api:{...actual.api,affiliates:{...actual.api.affiliates,settlementPreview:async()=>({success:true,data:{affiliates:[],totalAmount:0,conversionCount:0}}),paymentSummaries:f.summaries,settlementCurrent:f.current,createPayoutBatch:f.create,payoutStepUp:f.verify,exportPayoutBatch:f.export}}}})
 import PaymentTab from './payment'
+import ToastHost from '@/components/shared/toast'
 beforeEach(()=>{f.readonly=false;f.summaries.mockReset().mockResolvedValue({success:true,data:[]});f.current.mockReset().mockResolvedValue({success:true,data:null})})
 afterEach(cleanup)
 it('支払い一覧の壊れた返事を空の一覧にせず、読み直す',async()=>{
@@ -60,6 +61,23 @@ it('作成後に窓を閉じても、読み直しても同じ準備でCSVの確�
  await waitFor(()=>expect(f.export).toHaveBeenCalledWith('batch-1',{lineAccountId:'a',expectedVersion:3},'fresh-token',expect.any(String)))
  expect(f.create).toHaveBeenCalledTimes(1)
  await waitFor(()=>expect((screen.getByRole('button',{name:/CSV は出力済み/}) as HTMLButtonElement).disabled).toBe(true))
+})
+
+it('振り込む人がいない書き出しでは、ファイルを開かず「振込する人はいません」と知らせる',async()=>{
+ const batch={id:'batch-1',version:3,state:'created',lineCount:1,totalAmount:0}
+ f.verify.mockResolvedValue({success:true,data:{token:'fresh-token'}})
+ f.export.mockResolvedValue({success:true,data:{downloadUrl:null}})
+ f.current.mockResolvedValue({success:true,data:{settlementId:'s1',version:1,affiliates:[],batch}})
+ const opened=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{})
+ render(<><PaymentTab/><ToastHost/></>)
+ await screen.findByText('今回締められる報酬はありません')
+ fireEvent.click(screen.getByRole('button',{name:/CSV/}))
+ await screen.findByRole('dialog')
+ fireEvent.change(screen.getByLabelText('パスワード'),{target:{value:'fixture'}})
+ fireEvent.click(screen.getByRole('button',{name:'確認して書き出す'}))
+ await screen.findByText('振込する人はいません。銀行用のファイルはありません。')
+ expect(opened).not.toHaveBeenCalled()
+ opened.mockRestore()
 })
 
 it('閲覧のみの人は保護された再開情報を要求せず支払いの集計を読める',async()=>{

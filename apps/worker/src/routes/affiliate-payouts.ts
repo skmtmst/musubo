@@ -278,8 +278,13 @@ affiliatePayouts.post(
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
-      if (!replay && !exportData.amountsAgree) return amountMismatch(c);
-      if (exportData.lines.length === 0) return nothingToTransfer(c);
+      if (!exportData.amountsAgree && (!replay || exportData.lines.length === 0)) return amountMismatch(c);
+      if (exportData.lines.length === 0) {
+        if (!replay) return nothingToTransfer(c);
+        // 書き出し済みの記録はそのまま。送金の行が1つも無いので、銀行用のファイルは渡さない。
+        c.set('outputAudit', { count: 0, accountId: lineAccountId, targetId: batchId, phase: 'requested' });
+        return c.json({ success: true, data: { id: exportData.batch.id, state: 'exported', version: Number(exportData.batch.version), totalAmount: 0, payeeCount: 0, downloadUrl: null } });
+      }
       // Original exporter identity lives with the immutable CSV; legacy exports
       // without this metadata always require a new step-up grant (no migration).
       const originalObject = replay && exportData.batch.export_object_key

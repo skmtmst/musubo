@@ -1,7 +1,7 @@
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { conversionLineSql, isReturnLineSql, planSettlementCarries, returnedDeductionMonths, settlementCarries, SETTLEMENT_CARRIES_SQL, type SettlementCarry } from './affiliate-settlement-carry.js';
 import {
-  batchAmountsAgreeSql, batchPayeeCountSql, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, transferLines,
+  batchAmountsAgreeSql, batchPayeeCountSql, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, TRANSFER_ACCOUNT_COLUMNS, transferLines,
 } from './affiliate-transfer.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
@@ -597,11 +597,13 @@ export type CreateAffiliatePayoutBatchResult =
   | { kind: 'changed' }
   /** 全員が0円で、振り込む相手がいない。 */
   | { kind: 'nothing_to_transfer' }
-  /** 締めの合計・行の合計・人ごとの振込額のどれかが違う。 */
+  /** 締めの合計・行の合計・人ごとの振込額のどれかが違うか、CSVに出る行が1人1行のプラスの額にならない。 */
   | { kind: 'amount_mismatch' }
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
   | { kind: 'idempotency_conflict' };
 
+/** 書いた行が合わない時に、作成のまとまりを丸ごと取り消すための、わざと断られる更新の返事。 */
+const PAYOUT_BATCH_REFUSED = /NOT NULL constraint failed: affiliate_payout_batches\.line_count/;
 const PAYOUT_BATCH_SQL = `SELECT b.*, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b`;
 
 export async function createAffiliatePayoutBatch(
@@ -688,7 +690,17 @@ export async function createAffiliatePayoutBatch(
       line.account_last4!, line.account_holder_name!, now, id,
     ));
   }
-  const [inserted] = await db.batch(statements);
+  // 実際に書いた行を、書き出す時と同じ式で確かめる。合わなければこの更新が断られ、見出しも行も残らない。
+  statements.push(db.prepare(
+    `UPDATE affiliate_payout_batches AS target SET line_count = NULL WHERE id = ? AND ${batchAmountsAgreeSql('target')} IS NOT 1`,
+  ).bind(id));
+  let inserted: D1Result;
+  try {
+    [inserted] = await db.batch(statements);
+  } catch (error) {
+    if (PAYOUT_BATCH_REFUSED.test(error instanceof Error ? error.message : String(error))) return { kind: 'amount_mismatch' };
+    throw error;
+  }
   // 確かめた後に締めの版か額が変わった。1行も書いていない。
   if (Number(inserted.meta.changes ?? 0) !== 1) return { kind: 'changed' };
   const row = await db.prepare(`${PAYOUT_BATCH_SQL} WHERE id = ?`).bind(id).first<PayoutBatchRow>();
@@ -710,12 +722,9 @@ export async function getAffiliatePayoutBatchExport(
   ).bind(input.batchId, input.tenantId, input.lineAccountId).first<PayoutBatchRow & { amounts_agree: number | null }>();
   if (!batch) return null;
   const result = await db.prepare(
-    `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, bank_code, bank_name,
-            branch_code, branch_name, account_type, account_number_encrypted,
-            account_last4, account_holder_name
+    `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, ${TRANSFER_ACCOUNT_COLUMNS}
        FROM affiliate_payout_batch_lines WHERE batch_id = ?
-      GROUP BY COALESCE(affiliate_id, affiliate_id_history), bank_code, bank_name, branch_code, branch_name,
-               account_type, account_number_encrypted, account_last4, account_holder_name
+      GROUP BY COALESCE(affiliate_id, affiliate_id_history), ${TRANSFER_ACCOUNT_COLUMNS}
       ORDER BY affiliate_id`,
   ).bind(input.batchId).all<{
     affiliate_id: string; amount_minor: number; bank_code: string; bank_name: string;
