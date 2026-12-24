@@ -360,7 +360,7 @@ it('表記ゆれの候補名を打ったまま保存すると既存候補に正�
   expect(screen.getByRole('alert').textContent).toContain('候補は100文字以内、選択は32件以内にしてください。')
 })
 
-it.each([['98文字＋「…」', `${'あ'.repeat(98)}…`, false], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, true], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), true]] as const)('打ちかけの文字数：%s は、予約の確かめと同じ数え方で止める', async (_name, value, ok) => {
+it.each([['98文字＋「…」', `${'あ'.repeat(98)}…`, false], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, true], ['絵文字（あ＋99）', `あ${'😀'.repeat(99)}`, true], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), true]] as const)('打ちかけの文字数：%s は、予約の確かめと同じ数え方で止める', async (_name, value, ok) => {
   const submitted = vi.fn()
   render(<CreateDialogLike onSubmit={submitted} />)
   const box = await field()
