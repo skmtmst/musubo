@@ -137,6 +137,7 @@ vi.mock('next/navigation', async () => {
   }
 })
 
+import { expectLocked } from './expect-locked.test-support'
 import DeliveryPage from './delivery'
 
 function serviceState(
@@ -631,14 +632,6 @@ describe('注文履歴のページ送り', () => {
   })
 })
 
-
-/** 灰色で押せず、理由を吹き出しと読み上げで伝えるボタンか。並びを動かす文は下に置かない。 */
-function expectLocked(button: HTMLElement, reason: RegExp): void {
-  expect(button.getAttribute('aria-disabled')).toBe('true')
-  const notes = (button.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '')
-  expect(notes.join('')).toMatch(reason)
-  expect(button.parentElement!.querySelector('[role="status"]')).toBeNull()
-}
 
 describe('Uberの接続と未完成の操作を分ける', () => {
   it('保存済みの接続を読み、注文連携の説明は共通の窓で開く', async () => {

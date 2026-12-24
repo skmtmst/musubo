@@ -540,7 +540,7 @@ describe('［確かめました］', () => {
     expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
   })
 
-  it('断られた後は、読み直した版と印で送り直す', async () => {
+  it('断られた後は、新しく読んだ版と印でもう一度送る', async () => {
     await open(NEEDS)
     fixture.confirmIntakeChecked.mockRejectedValueOnce(new ApiError(409, 'x', 'STALE_INTAKE')).mockResolvedValueOnce({ success: true, service: 'demaecan', version: 8, sync: 'confirmed', checkMark: 5 })
     fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, version: 7, checkMark: 5, sync: 'needs_check' } }))
