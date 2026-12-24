@@ -46,7 +46,7 @@ describe('LINEに渡すメッセージの公式契約',()=> {
     expect(message.type).toBe('flex');
     expect(result.message.messageContent).toContain('page=coupons&couponId=coupon-1');
     expect(result.message.messageContent).not.toContain('postback');
-    expect(result.message.messageContent).toContain('11/1 0:00 まで');
+    expect(result.message.messageContent).toContain('期限　11/1（日）0:00 まで');
     expect(result.message.messageContent).toContain('https://example.com/c.png');
     expect(validateFlexMessage(JSON.parse(result.message.messageContent))).toBeNull();
   });
