@@ -16,7 +16,7 @@ const view = (props: Partial<Props> = {}) => {
   const result = render(element(props))
   return { calls, update: (next: Partial<Props>) => result.rerender(element(next)) }
 }
-const steps = () => screen.getAllByRole('listitem').filter((item) => item.getAttribute('aria-current') === 'step').map((item) => item.querySelector('p')?.textContent)
+const steps = () => screen.getAllByRole('listitem').filter((item) => item.getAttribute('aria-current') === 'step').map((item) => item.querySelector('strong')?.parentElement?.textContent)
 const writeText = vi.fn(async () => undefined)
 
 beforeEach(() => { vi.useFakeTimers(); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } }) })

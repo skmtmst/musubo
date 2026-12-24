@@ -6,7 +6,7 @@ import { receiveRestaurantIntakeEmail } from './restaurant-email-intake.js';
 import { parseGmailForwardingRequest } from './restaurant-gmail-forwarding.js';
 import { listMediaVerifications, startMediaVerification } from './restaurant-media-verification.js';
 
-// 実際の確認メール（2026-08-22）と同じ形。リンク・アドレスは架空の値。
+// Google が送る確認メールと同じ形。リンク・アドレスは架空の値。
 const LOCAL = 'r-12345678901234567890123456789012';
 const TO = `${LOCAL}@intake.example.test`;
 const link = (token: string) => `https://mail-settings.google.com/mail/vf-%5B${token}%5D-AbC_9/x-Yz0123456789`;
