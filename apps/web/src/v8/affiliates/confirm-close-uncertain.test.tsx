@@ -293,7 +293,7 @@ it('送り直しが照合の前に断られた時は、済んだか分からな�
   expect(new Set(server.confirms.map((sent) => sent.key)).size).toBe(1)
 })
 
-it('同じ版を選択だけ変えて送り直した後に済んでいたら、最初に押した時の選択で伝える', async () => {
+it('同じ版を選択だけ変えてもう一度送り、済んでいたと分かったら、最初に押した時の選択で伝える', async () => {
   const button = await openConfirm()
   fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.click(button)
