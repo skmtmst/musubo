@@ -41,6 +41,52 @@ describe('シナリオ編集の参照データ共有', () => {
   })
 })
 
+describe('失敗した候補の一覧は覚えない', () => {
+  it('失敗の返事・空の返事は残さず、次に取り直す', async () => {
+    const cache = new ScenarioReferenceCache()
+    const loader = vi.fn()
+      .mockResolvedValueOnce({ success: false, error: 'offline' })
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ success: true, data: ['tag-1'] })
+    await cache.load('tags:account-1', loader)
+    await cache.load('tags:account-1', loader)
+    await expect(cache.load('tags:account-1', loader)).resolves.toEqual({ success: true, data: ['tag-1'] })
+    await cache.load('tags:account-1', loader)
+    expect(loader).toHaveBeenCalledTimes(3)
+  })
+
+  it('候補の一覧は、形の違う返事も覚えない', async () => {
+    const spy = vi.spyOn(api.templates, 'list')
+      .mockResolvedValueOnce({ success: true } as never)
+      .mockResolvedValueOnce({ success: false, error: 'offline' } as never)
+      .mockResolvedValue({ success: true, data: [] } as never)
+    await scenarioReferenceData.templates('acc-shape')
+    await scenarioReferenceData.templates('acc-shape')
+    await scenarioReferenceData.templates('acc-shape')
+    await scenarioReferenceData.templates('acc-shape')
+    expect(spy).toHaveBeenCalledTimes(3)
+    spy.mockRestore()
+  })
+
+  it('読み直しを押すと、覚えている一覧も取得中の通信も使わず新しく取りに行く', async () => {
+    let finishFirst: (value: unknown) => void = () => {}
+    const spy = vi.spyOn(api.reminders, 'list')
+      .mockResolvedValueOnce({ success: true, data: [{ id: 'old' }] } as never)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve }) as never)
+      .mockResolvedValueOnce({ success: true, data: [{ id: 'new' }] } as never)
+    await scenarioReferenceData.reminders('acc-retry')
+    scenarioReferenceData.forgetLookups('acc-retry')
+    const inFlight = scenarioReferenceData.reminders('acc-retry')
+    scenarioReferenceData.forgetLookups('acc-retry')
+    await expect(scenarioReferenceData.reminders('acc-retry')).resolves.toEqual({ success: true, data: [{ id: 'new' }] })
+    finishFirst({ success: true, data: [{ id: 'stale' }] })
+    await inFlight
+    await expect(scenarioReferenceData.reminders('acc-retry')).resolves.toEqual({ success: true, data: [{ id: 'new' }] })
+    expect(spy).toHaveBeenCalledTimes(3)
+    spy.mockRestore()
+  })
+})
+
 describe('任意機能オフ時の参照一覧(#861/#862)', () => {
   it('機能オフ(403 FEATURE_DISABLED)は「候補なし」として解決し、窓全体を落とさない', async () => {
     const spy = vi.spyOn(api.friendFields, 'list')

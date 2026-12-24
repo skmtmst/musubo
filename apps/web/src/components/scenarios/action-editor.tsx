@@ -808,7 +808,7 @@ export default function ActionEditor({
         </div>
 
         {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
-        {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else setReload(value => value + 1) }}>もう一度試す</Button>}
+        {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else { scenarioReferenceData.forgetLookups(selectedAccountId); setReload(value => value + 1) } }}>もう一度試す</Button>}
         {editing ? (
           <div className="flex-1 px-6 pb-5 pt-0">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

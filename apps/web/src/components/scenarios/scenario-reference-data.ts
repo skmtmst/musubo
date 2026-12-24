@@ -16,9 +16,17 @@ type CacheEntry = {
   promise: Promise<unknown>
 }
 
+/** `{ success: false }` の返事・空の返事は失敗として覚えない。 */
+const keepUnlessFailure = (value: unknown) =>
+  value != null && !(typeof value === 'object' && 'success' in value && (value as { success: unknown }).success !== true)
+
+/** 参照一覧は `{ success: true, data }` の形の時だけ覚える。形の違う返事も失敗として扱う。 */
+const keepSuccessResult = (value: unknown) =>
+  typeof value === 'object' && value !== null && (value as { success?: unknown }).success === true && 'data' in value
+
 /**
  * シナリオ編集で何度も開く窓が、同じ選択肢一覧を毎回取り直さないためのキャッシュ。
- * 失敗した応答は残さず、次に窓を開いたとき再試行できるようにする。
+ * 失敗した応答（例外・失敗の返事・形の違う返事）は残さず、次に窓を開いたとき再試行できるようにする。
  */
 export class ScenarioReferenceCache {
   private readonly entries = new Map<string, CacheEntry>()
@@ -26,14 +34,19 @@ export class ScenarioReferenceCache {
   constructor(
     private readonly ttlMs = 60_000,
     private readonly now: () => number = Date.now,
+    private readonly keep: (value: unknown) => boolean = keepUnlessFailure,
   ) {}
 
   load<T>(key: string, loader: () => Promise<T>): Promise<T> {
     const cached = this.entries.get(key)
     if (cached && cached.expiresAt > this.now()) return cached.promise as Promise<T>
 
-    const promise = loader().catch((error) => {
-      if (this.entries.get(key)?.promise === promise) this.entries.delete(key)
+    const forget = () => { if (this.entries.get(key)?.promise === promise) this.entries.delete(key) }
+    const promise: Promise<T> = loader().then((value) => {
+      if (!this.keep(value)) forget()
+      return value
+    }, (error) => {
+      forget()
       throw error
     })
     this.entries.set(key, { expiresAt: this.now() + this.ttlMs, promise })
@@ -49,10 +62,21 @@ export class ScenarioReferenceCache {
   }
 }
 
-const cache = new ScenarioReferenceCache()
+const cache = new ScenarioReferenceCache(60_000, Date.now, keepSuccessResult)
 const scopeKey = (accountId?: string | null) => accountId || 'visible'
 
+/** 選ぶ候補の一覧の鍵。「もう一度読み込む」で、この店の分を捨てて取り直す。 */
+const lookupKeys = (accountId?: string | null) => [
+  `tags:${scopeKey(accountId)}`, `templates:${scopeKey(accountId)}`, `scenarios:${scopeKey(accountId)}`,
+  `reminders:${scopeKey(accountId)}`, `events:${scopeKey(accountId)}`,
+  ...(accountId ? [`friend-fields:${accountId}`, `support-marks-with-archived:${accountId}`, `common-vars:${accountId}`] : []),
+]
+
 export const scenarioReferenceData = {
+  /** 覚えている候補と取得中の通信を捨てる。次の読み込みは必ず新しく取りに行く。 */
+  forgetLookups: (accountId?: string | null) => {
+    for (const key of lookupKeys(accountId)) cache.delete(key)
+  },
   scenario: (id: string, fresh = false) => {
     const key = `scenario:${id}`
     if (fresh) cache.delete(key)

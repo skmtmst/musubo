@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
 /* 取得した候補の形（フォルダ・タググループ・本文の見本など）を、選ぶ窓が読めるようにそのまま残す。 */
@@ -11,7 +11,8 @@ const rows = vi.hoisted(() => ({
   reminders: [{ id: 'reminder-1', name: '翌日', folderId: 'reminder-folder-1' }],
   events: [{ id: 'event-1', name: '相談会', folderId: 'event-folder-1' }],
 }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'keep-fields-account' }) }))
+const account = vi.hoisted(() => ({ id: 'keep-fields-account', templates: vi.fn() }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: account.id }) }))
 vi.mock('@/lib/api', () => ({
   api: {
     tags: { list: async () => ({ success: true, data: rows.tags }) },
@@ -20,7 +21,7 @@ vi.mock('@/lib/api', () => ({
     scenarios: { list: async () => ({ success: true, data: rows.scenarios }) },
     commonVars: { list: async () => ({ success: true, data: [] }) },
     notifications: { operatorRules: { list: async () => ({ success: true, data: { items: [] } }) } },
-    templates: { list: async () => ({ success: true, data: rows.templates }) },
+    templates: { list: account.templates },
     reminders: { list: async () => ({ success: true, data: rows.reminders }) },
   },
   eventsApi: { listEvents: async () => ({ items: rows.events }) },
@@ -31,6 +32,7 @@ import { useActionOptions } from './inline-action-list'
 afterEach(cleanup)
 
 test('タグ・友だち情報欄・シナリオ・テンプレート・リマインダ・イベントの候補は、取得した項目を残したまま状態だけそろえる', async () => {
+  account.templates.mockResolvedValue({ success: true, data: rows.templates })
   const { result } = renderHook(useActionOptions)
   await waitFor(() => expect(result.current.targetsLoading).toBe(false))
   expect(result.current.tags).toEqual([{ ...rows.tags[0], status: 'active' }])
@@ -39,4 +41,31 @@ test('タグ・友だち情報欄・シナリオ・テンプレート・リマ�
   expect(result.current.templates).toEqual(rows.templates)
   expect(result.current.reminders).toEqual(rows.reminders)
   expect(result.current.events?.[0]).toMatchObject(rows.events[0])
+})
+
+
+test.each(['rejected', 'failure-response'] as const)('テンプレート候補の%sから同じ店で読み直す', async (failure) => {
+  account.id = `retry-${failure}`
+  account.templates.mockReset()
+  if (failure === 'rejected') account.templates.mockRejectedValueOnce(new Error('接続失敗'))
+  else account.templates.mockResolvedValueOnce({ success: false, error: 'offline' })
+  account.templates.mockResolvedValue({ success: true, data: rows.templates })
+  const { result } = renderHook(useActionOptions)
+  await waitFor(() => expect(result.current.statuses?.templates).toBe('error'))
+  expect(result.current.templates).toEqual([])
+  await act(async () => result.current.retryTargets!())
+  expect(account.templates).toHaveBeenCalledTimes(2)
+  await waitFor(() => expect(result.current.statuses?.templates).toBe('ready'))
+  expect(result.current.templates).toEqual(rows.templates)
+})
+
+test('読み直しを押すと、読めていた候補も覚えている物を使わず取り直す', async () => {
+  account.id = 'retry-after-success'
+  account.templates.mockReset()
+  account.templates.mockResolvedValue({ success: true, data: rows.templates })
+  const { result } = renderHook(useActionOptions)
+  await waitFor(() => expect(result.current.statuses?.templates).toBe('ready'))
+  expect(account.templates).toHaveBeenCalledTimes(1)
+  await act(async () => result.current.retryTargets!())
+  await waitFor(() => expect(account.templates).toHaveBeenCalledTimes(2))
 })

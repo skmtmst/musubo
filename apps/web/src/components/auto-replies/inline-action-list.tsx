@@ -76,7 +76,7 @@ export function useActionOptions(): ActionOptions {
     }
   }, [selectedAccountId, attempt])
 
-  return { ... options, retryTargets: () => setAttempt(value => value + 1) }
+  return { ... options, retryTargets: () => { scenarioReferenceData.forgetLookups(selectedAccountId); setAttempt(value => value + 1) } }
 }
 
 type Props = {

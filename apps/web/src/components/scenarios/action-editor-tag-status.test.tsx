@@ -17,6 +17,7 @@ const net = vi.hoisted(() => ({
   events: (async () => ({ success: true as const, data: [] as unknown[] })) as () => Promise<unknown>,
   marks: (async () => ({ success: true as const, data: [] as unknown[] })) as () => Promise<unknown>,
   actions: null as unknown[] | null,
+  forgotten: [] as string[],
 }))
 
 const SEED_ACTION = {
@@ -41,6 +42,7 @@ vi.mock('@/lib/use-feature-visibility', () => ({
 
 vi.mock('./scenario-reference-data', () => ({
   scenarioReferenceData: {
+    forgetLookups: (accountId: string) => net.forgotten.push(accountId),
     tags: () => net.tags(),
     friendFields: async () => ({ success: true as const, data: [] }),
     supportMarks: () => net.marks(),
@@ -79,6 +81,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
 
 afterEach(() => {
   cleanup()
+  net.forgotten = []
   net.updates = []
   net.tags = async () => ({ success: true as const, data: [] })
   net.commonVars = async () => ({ success: true as const, data: [] })
@@ -207,4 +210,17 @@ it('対応マークを足す時の候補に、保管中のマークは出さな�
   const dialog = screen.getByRole('dialog', { name: /対応マークを選ぶ/ })
   expect(dialog.textContent).toContain('要連絡')
   expect(dialog.textContent).not.toContain('要折り返し')
+})
+
+
+it('保存済みタグの取得に失敗しても書き換えずに読み直すと名前へ戻る', async () => {
+  net.tags = async () => { throw new Error('接続失敗') }
+  await renderEditor()
+  expect(tagField()).toContain('タグを読み込めませんでした')
+  expect(net.updates).toEqual([])
+  net.tags = async () => ({ success: true as const, data: [{ id: 't-saved', name: 'VIP顧客' }] })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'もう一度試す' })) })
+  expect(screen.getByRole('button', {name:'タグを追加「VIP顧客」'})).toBeTruthy()
+  expect(net.forgotten).toEqual(['acc-1'])
+  expect(net.updates).toEqual([])
 })
