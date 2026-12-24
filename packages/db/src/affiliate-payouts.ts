@@ -1,3 +1,4 @@
+import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { settlementSurvived, settlementWriteStatements, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
 export type AffiliateBankAccountType = 'ordinary' | 'checking';
@@ -146,6 +147,7 @@ export type EligibleRewardRow = {
   reward_amount: number;
   bank_profile_version: number | null;
   calculation_id: string;
+  close_key: string;
 };
 
 export interface AffiliateSettlementPreviewRow {
@@ -241,7 +243,8 @@ async function eligibleRewardRows(
             (SELECT bp.version FROM affiliate_bank_profiles bp
               WHERE bp.affiliate_id = a.id AND bp.organization_id = a.tenant_id
                 AND bp.line_account_id = a.line_account_id) AS bank_profile_version,
-            calc.id AS calculation_id
+            calc.id AS calculation_id,
+            ${closeTargetKeySql(await hasConversionApprovalRevision(db))} AS close_key
        ${unsettledConversionsSql('account')}
       ORDER BY a.id, ce.approved_at, ce.id`,
   ).bind(...unsettledConversionBinds({ ...input, now: input.periodTo })).all<EligibleRewardRow>();
@@ -260,20 +263,29 @@ async function eligibleRewards(
 }
 
 /**
- * プレビュー版の算出。プレビュー表示と全体締めで同じ行集合から同じ版を
- * 作るための共通関数。締めはこの版の照合に使った行集合をそのまま明細へ
- * 書き込む(照合後に取り直さない = TOCTOU排除)。
- * 版は取消の差し引き計画も含める。プレビュー後に新しい取消が
- * 来たら版が変わり、締めは changed で止まる(黙って別額では締めない)。
+ * 締めの対象にする成果1件の印。画面の版と、締めを書く瞬間の条件は、どちらもこの式だけから作る。
+ * 金額・承認の時刻と版・計算・保留日数のどれか1つでも違えば、別の印になる。
  */
-export async function accountPreviewVersion(rows: EligibleRewardRow[], deductionFingerprint = ''): Promise<string> {
-  const versionSource = rows.map((row) => [
-    row.conversion_event_id,
-    row.affiliate_id,
-    Math.round(Number(row.reward_amount)),
-    row.approved_at,
-  ].join(':')).join('|');
-  return sha256(deductionFingerprint ? `${versionSource}|${deductionFingerprint}` : versionSource);
+const closeTargetKeySql = (hasRevision: boolean) =>
+  `ce.id || ':' || a.id || ':' || CAST(ROUND(calc.amount_minor) AS INTEGER) || ':' || ce.approved_at || ':' || calc.id
+     || ':' || ${hasRevision ? "COALESCE(ce.approval_revision, '-')" : "'-'"} || ':' || COALESCE(a.hold_days, 0)`;
+
+/** 締める物の全部。版の計算と、書く瞬間の照合に、同じ一覧を渡す。 */
+type CloseTargets = { conversions: string[]; debits: string[] };
+const closeTargets = (rows: EligibleRewardRow[], debits: UnappliedDebit[]): CloseTargets =>
+  ({ conversions: rows.map((row) => row.close_key), debits: debits.map((debit) => debit.closeKey) });
+
+/**
+ * 画面に見せた締めの版。店・期間と、締める物の全部から作る。
+ * 差し引きの割り当ては、この一覧から決まる。
+ */
+async function accountPreviewVersion(
+  input: { tenantId: string; lineAccountId: string; periodFrom: string; periodTo: string },
+  targets: CloseTargets,
+): Promise<string> {
+  return sha256(JSON.stringify([
+    input.tenantId, input.lineAccountId, input.periodFrom, input.periodTo, targets.conversions, targets.debits,
+  ]));
 }
 
 type UnappliedDebit = {
@@ -282,10 +294,13 @@ type UnappliedDebit = {
   amount: number;
   unapplied: number;
   createdAt: string;
+  closeKey: string;
 };
 
 /** 未適用の取り消し。読む時と、締めを書く瞬間の照合で同じ式を使う。 */
-const UNAPPLIED_DEBITS_SQL = `SELECT d.id, d.affiliate_id,
+const UNAPPLIED_DEBITS_SQL = `SELECT u.*,
+            u.id || ':' || u.affiliate_id || ':' || CAST(ROUND(u.unapplied) AS INTEGER) || ':' || u.created_at AS close_key
+       FROM (SELECT d.id, d.affiliate_id,
             d.amount_minor AS amount,
             d.amount_minor + COALESCE(SUM(sl.amount_minor), 0) AS unapplied,
             d.created_at
@@ -302,7 +317,8 @@ const UNAPPLIED_DEBITS_SQL = `SELECT d.id, d.affiliate_id,
              AND c.entry_type = 'credit'
              AND c.status <> 'reversed'
         )
-      GROUP BY d.id`;
+      GROUP BY d.id) u
+      WHERE ROUND(u.unapplied) > 0`;
 
 /** source の key が、渡した一覧（JSON の配列）と過不足なく同じか。件数が同じで、一覧に無い行が無ければ同じ。 */
 const sameSetSql = (source: string) =>
@@ -310,12 +326,15 @@ const sameSetSql = (source: string) =>
 const sameSetBinds = (keys: string[]) => [keys.length, JSON.stringify(keys)];
 
 /** 締めの見出しを書く条件。見せた対象と差し引きが、書く瞬間の物と全部同じ時だけ真になる。 */
-const CLOSE_TARGET_UNCHANGED_SQL = `${sameSetSql(
-  `SELECT ce.id || ':' || a.id || ':' || CAST(ROUND(calc.amount_minor) AS INTEGER) || ':' || ce.approved_at || ':' || calc.id AS key
-     ${unsettledConversionsSql('account')} AND ROUND(calc.amount_minor) > 0`,
-)} AND ${sameSetSql(
-  `SELECT id || ':' || CAST(ROUND(unapplied) AS INTEGER) AS key FROM (${UNAPPLIED_DEBITS_SQL}) WHERE ROUND(unapplied) > 0`,
-)}`;
+const closeTargetsUnchangedSql = (hasRevision: boolean) => `${sameSetSql(
+  `SELECT ${closeTargetKeySql(hasRevision)} AS key ${unsettledConversionsSql('account')} AND ROUND(calc.amount_minor) > 0`,
+)} AND ${sameSetSql(`SELECT close_key AS key FROM (${UNAPPLIED_DEBITS_SQL})`)}`;
+const closeTargetsUnchangedBinds = (input: { tenantId: string; lineAccountId: string; periodTo: string }, targets: CloseTargets) => [
+  ...sameSetBinds(targets.conversions),
+  ...unsettledConversionBinds({ lineAccountId: input.lineAccountId, tenantId: input.tenantId, now: input.periodTo }),
+  ...sameSetBinds(targets.debits),
+  input.tenantId, input.lineAccountId,
+];
 
 /**
  * まだ次の締めへ入れていない取消(debit)を古い順で返す。
@@ -337,19 +356,18 @@ export async function unappliedSettlementDebits(
   if (tables.results.length < 2) return [];
   const rows = await db.prepare(
     `${UNAPPLIED_DEBITS_SQL}
-      ORDER BY d.created_at, d.id`,
+      ORDER BY u.created_at, u.id`,
   ).bind(input.tenantId, input.lineAccountId).all<{
-    id: string; affiliate_id: string; amount: number; unapplied: number; created_at: string;
+    id: string; affiliate_id: string; amount: number; unapplied: number; created_at: string; close_key: string;
   }>();
-  return rows.results
-    .map((row) => ({
-      id: row.id,
-      affiliateId: row.affiliate_id,
-      amount: Math.round(Number(row.amount)),
-      unapplied: Math.round(Number(row.unapplied)),
-      createdAt: row.created_at,
-    }))
-    .filter((debit) => debit.unapplied > 0);
+  return rows.results.map((row) => ({
+    id: row.id,
+    affiliateId: row.affiliate_id,
+    amount: Math.round(Number(row.amount)),
+    unapplied: Math.round(Number(row.unapplied)),
+    createdAt: row.created_at,
+    closeKey: row.close_key,
+  }));
 }
 
 type DeductionPlan = {
@@ -358,8 +376,6 @@ type DeductionPlan = {
   /** 書き込む取消行。amount は負数。 */
   lines: Array<{ debitId: string; affiliateId: string; amount: number }>;
   totalDeduction: number;
-  /** 版照合に入れる指紋。 */
-  fingerprint: string;
   /** 今回引ききれず次回へ繰り越す分。 */
   carried: { count: number; amount: number };
 };
@@ -408,12 +424,8 @@ function planDeductionApplication(
       carriedAmount += remainder;
     }
   }
-  const fingerprint = debits
-    .map((debit) => `${debit.id}:${debit.unapplied}:${consumed.get(debit.id) ?? 0}`)
-    .join('|');
   return {
     perAffiliate, lines, totalDeduction,
-    fingerprint,
     carried: { count: carriedCount, amount: carriedAmount },
   };
 }
@@ -445,10 +457,8 @@ export async function previewAffiliateAccountSettlement(
   }
   // 締め後の取消は次の締めで差し引く。紹介者ごとに未適用の
   // 古い取消から充て、引ききれない分は次回へ繰り越す。
-  const plan = planDeductionApplication(
-    grossByAffiliate,
-    await unappliedSettlementDebits(db, input),
-  );
+  const debits = await unappliedSettlementDebits(db, input);
+  const plan = planDeductionApplication(grossByAffiliate, debits);
   const grouped = new Map<string, AffiliateSettlementPreviewRow>();
   for (const row of rows) {
     const gross = grossByAffiliate.get(row.affiliate_id) ?? 0;
@@ -489,7 +499,7 @@ export async function previewAffiliateAccountSettlement(
     },
     totalDeduction: plan.totalDeduction,
     carriedDeduction: plan.carried,
-    previewVersion: await accountPreviewVersion(rows, plan.fingerprint),
+    previewVersion: await accountPreviewVersion(input, closeTargets(rows, debits)),
   };
 }
 
@@ -553,7 +563,8 @@ export async function closeAffiliateAccountSettlement(
     );
   }
   const plan = planDeductionApplication(grossByAffiliate, debits);
-  if (await accountPreviewVersion(rows, plan.fingerprint) !== input.expectedPreviewVersion) {
+  const targets = closeTargets(rows, debits);
+  if (await accountPreviewVersion(input, targets) !== input.expectedPreviewVersion) {
     return { kind: 'changed' };
   }
   const totalAmount = Array.from(grossByAffiliate).reduce(
@@ -568,15 +579,11 @@ export async function closeAffiliateAccountSettlement(
         timezone, currency, total_amount_minor, state, closed_by, version,
         idempotency_key, closed_at, created_at, request_fingerprint)
      SELECT ?, ?, ?, NULL, ?, ?, 'Asia/Tokyo', 'JPY', ?, 'closed', ?, 1, ?, ?, ?, ?
-      WHERE ${CLOSE_TARGET_UNCHANGED_SQL}`,
+      WHERE ${closeTargetsUnchangedSql(await hasConversionApprovalRevision(db))}`,
   ).bind(
     settlementId, input.tenantId, input.lineAccountId, input.periodFrom, input.periodTo,
     totalAmount, input.actorId, input.idempotencyKey, now, now, input.requestFingerprint,
-    ...sameSetBinds(rows.map((row) =>
-      [row.conversion_event_id, row.affiliate_id, Math.round(Number(row.reward_amount)), row.approved_at, row.calculation_id].join(':'))),
-    ...unsettledConversionBinds({ lineAccountId: input.lineAccountId, tenantId: input.tenantId, now: input.periodTo }),
-    ...sameSetBinds(debits.map((debit) => `${debit.id}:${debit.unapplied}`)),
-    input.tenantId, input.lineAccountId,
+    ...closeTargetsUnchangedBinds(input, targets),
   )];
   // 版は承認時と移行で作り済みのため、ここでは紐付けるだけ(作らない)。
   // 見出しが書けなければ明細も差し引きも書かない。個別締めと同じ書込み時fenceも通す。

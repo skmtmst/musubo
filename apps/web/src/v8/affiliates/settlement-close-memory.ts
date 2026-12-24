@@ -23,15 +23,38 @@ export function heldCloseKey(accountId: string, period: ClosePeriod): string {
   return key
 }
 
+/**
+ * 送った締めの結果が分からないままか。窓を閉じても画面を読み直しても覚えておき、締めていないと言い切らない。
+ * 送る前に立て、サーバーが締めていないと答えた時か、締めた記録を読めた時だけ下ろす。
+ */
+const UNSURE = 'settlement-close-unsure:'
+const unsure = new Set<string>()
+export function isCloseUnsure(accountId: string, period: ClosePeriod): boolean {
+  const id = idOf(accountId, period)
+  if (unsure.has(id)) return true
+  try { return sessionStorage.getItem(UNSURE + id) !== null } catch { return false }
+}
+export function setCloseUnsure(accountId: string, period: ClosePeriod, value: boolean) {
+  const id = idOf(accountId, period)
+  if (value) unsure.add(id)
+  else unsure.delete(id)
+  try {
+    if (value) sessionStorage.setItem(UNSURE + id, '1')
+    else sessionStorage.removeItem(UNSURE + id)
+  } catch { /* 上と同じ */ }
+}
+
 /** 送った鍵の控えだけを消す。遅れて届いた返事が、後から作った鍵を消さないようにする。 */
 export function forgetCloseKey(accountId: string, period: ClosePeriod, key: string) {
   const id = idOf(accountId, period)
   if (memory.get(id) !== key) return
   memory.delete(id)
   try { sessionStorage.removeItem(PREFIX + id) } catch { /* 上と同じ */ }
+  setCloseUnsure(accountId, period, false)
 }
 
 /** 試験用。画面の再読み込みと同じく、memory だけを消す。 */
 export function forgetCloseMemory() {
   memory.clear()
+  unsure.clear()
 }
