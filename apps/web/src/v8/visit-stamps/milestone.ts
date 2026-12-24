@@ -16,6 +16,8 @@ export const MILESTONE_PENDING_LONG = '何分たっても変わらないとき�
 /** 失効は1回に1枚。選んだカードの未使用の特典だけが対象。 */
 export const MILESTONE_REVOKE_CONFIRM = 'このカードの未使用の特典が使えなくなります。ほかのカードはそのままです'
 export const LEGACY_CORRECTION_EXPIRED = '期限が切れているため移せません'
+/** 旧ルールの返却分を移す・使うときの添え書き（引き継ぎでは来店1回にも初回にも数えない。サーバーの試験で確かめ済み）。 */
+export const LEGACY_CORRECTION_NO_VISIT = '来店回数と初回ボーナスは増えません'
 
 export function isMilestone(wallet: Pick<VisitStampWallet, 'rewardRule'> | null | undefined): boolean {
   return wallet?.rewardRule === 'milestone'

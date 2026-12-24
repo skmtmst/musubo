@@ -10,7 +10,7 @@ import { Field as SharedField, FieldError } from '@/components/shared/form-contr
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { useFormErrors, type FormErrors } from '@/lib/use-form-errors'
 import { requiredInputReason } from '@/lib/required-input-reason'
-import { MILESTONE_REVOKE_CONFIRM } from './milestone'
+import { LEGACY_CORRECTION_NO_VISIT, MILESTONE_REVOKE_CONFIRM } from './milestone'
 import styles from './visit-stamps.module.css'
 
 /*
@@ -107,6 +107,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
   return (
     <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
       confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
+      footerLead={<span className={styles.muted}>{LEGACY_CORRECTION_NO_VISIT}</span>}
       confirmMissingInput={{ prefix: '決められません。', reason: requiredInputReason([
         { label: '返った分の使い方', value: choice, select: true },
         ...(choice === 'use' ? [{ label: '使う旧特典', value: rewardId, select: true }, { label: '店員の暗証番号', value: /^\d{4}$/.test(pin) ? pin : '' }] : []),

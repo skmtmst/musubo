@@ -62,6 +62,7 @@ describe('旧ルールの返却分', () => {
     expect(radios.every((r) => !r.checked)).toBe(true)
     expect(screen.getByText(legacyChoiceNotes(5).transfer)).toBeTruthy()
     expect(screen.getByText(legacyChoiceNotes(5).use)).toBeTruthy()
+    expect(screen.getByText('来店回数と初回ボーナスは増えません')).toBeTruthy()
   })
 
   it('使い方を選ばずに［決める］を押すと、「決められません。」の1行を出して何も渡さない', () => {
