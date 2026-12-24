@@ -6,6 +6,7 @@ import type {
   AffiliateSettlementPreview,
   AffiliateSettlementRecord,
   AffiliateAccountSettlementPreview,
+  AffiliateUnsyncedRewards,
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
@@ -193,6 +194,15 @@ export const affiliatesMethods = {
       period: { periodFrom: string; periodTo: string },
     ) => fetchApi<ApiResponse<AffiliateAccountSettlementPreview>>(
       `/api/affiliate-settlements/preview?${new URLSearchParams({ lineAccountId, ...period })}`,
+    ),
+    /** 締めを止めている成果の一覧。 */
+    unsyncedRewards: (lineAccountId: string) => fetchApi<ApiResponse<AffiliateUnsyncedRewards>>(
+      `/api/affiliate-settlements/unsynced-rewards?${new URLSearchParams({ lineAccountId })}`,
+    ),
+    /** 1件だけ、今の判断のまま残りの処理をやり直す。 */
+    retryUnsyncedReward: (lineAccountId: string, eventId: string) => fetchApi<ApiResponse<{ eventId: string }>>(
+      `/api/affiliate-settlements/unsynced-rewards/${encodeURIComponent(eventId)}/retry`,
+      { method: 'POST', body: JSON.stringify({ lineAccountId }) },
     ),
     /** R43: この期間に締め済みの台帳があれば、明細発行・CSV準備を再開するための情報を返す。 */
     settlementCurrent: (

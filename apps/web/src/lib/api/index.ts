@@ -311,6 +311,8 @@ export type {
   AffiliateSettlementPreview,
   AffiliateSettlementRecord,
   AffiliateAccountSettlementPreview,
+  AffiliateUnsyncedReward,
+  AffiliateUnsyncedRewards,
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,

@@ -35,6 +35,7 @@ import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SentenceLines } from './unconfirmed-bulk'
+import { UnsyncedRewards } from './unsynced-rewards'
 import { SettledPaymentsDrawer, usePaymentLockedReason } from './settled-payments'
 import { readHeldClose } from './settlement-close-memory'
 import { listOpenPaymentConfirms } from './payment-confirm-memory'
@@ -1135,7 +1136,10 @@ export default function PaymentTab() {
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
         {unsynced && !closed ? (
-          <div className={styles.fullRow}><Notice tone="warn"><SentenceLines sentences={[...unsyncedReason(), ...(readonly ? [] : unsyncedFix(unsynced))]} /></Notice></div>
+          <div className={styles.fullRow}><Notice tone="warn">
+            <SentenceLines sentences={unsyncedReason()} />
+            {accountId ? <UnsyncedRewards key={accountId} accountId={accountId} readonly={readonly} refreshKey={preview} fallback={readonly ? [] : unsyncedFix(unsynced)} onChanged={() => { void load({ background: true }) }} /> : null}
+          </Notice></div>
         ) : null}
         {(preview?.totalDeduction ?? 0) > 0 || (preview?.carriedDeduction?.amount ?? 0) > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`締めたあとに取り消された分 ${formatYen(preview?.totalDeduction ?? 0)} を差し引いています。${(preview?.carriedDeduction?.amount ?? 0) > 0 ? `今回引ききれない ${formatYen(preview?.carriedDeduction?.amount ?? 0)} は次回へ繰り越し、正の振込はその分だけ減ります。` : ''}`}</Notice></div>
@@ -1369,6 +1373,7 @@ export default function PaymentTab() {
             }}
             onPreview={setPreview}
             onSent={() => bumpScopedMemory((v) => v + 1)}
+            onUnsyncedChanged={() => { void load({ background: true }) }}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog
