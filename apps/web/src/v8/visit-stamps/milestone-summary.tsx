@@ -71,9 +71,9 @@ export function MilestoneNotices({ rows, pending, resumingId, onResume }: {
   const running = pending.filter((item) => item.operation.status === 'pending')
   if (full.length === 0 && running.length === 0) return null
   return <NoticeStack>
-    {full.map((row) => <Notice key={`full-${row.friendId}`} tone="success" compact heading={`${name(row.friendId)}：${MILESTONE_FULL_TITLE}`} message={MILESTONE_FULL_NOTE} />)}
+    {full.map((row) => <Notice key={`full-${row.friendId}`} tone="success" heading={`${name(row.friendId)}：${MILESTONE_FULL_TITLE}`} message={MILESTONE_FULL_NOTE} />)}
     {running.map(({ friendId, operation }) => (
-      <Notice key={`pending-${operation.id}`} tone="warn" statusWord={false} compact
+      <Notice key={`pending-${operation.id}`} tone="warn" statusWord={false}
         message={`処理中：${name(friendId)}の操作を進めています（${Math.abs(operation.applied)} / ${Math.abs(operation.total)}）。［続ける］で同じ操作を進めます`}
         action={<Button variant="secondary" size="compact" busy={resumingId === operation.id} onClick={() => onResume(friendId, operation.id)}>続ける</Button>} />
     ))}

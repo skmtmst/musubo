@@ -4,7 +4,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, getDefaultNormalizer, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard } from '@line-crm/shared'
-import { LEGACY_REASON_EXAMPLE, LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
+import { LEGACY_REASON_EXAMPLE, LEGACY_TRANSFER_EXPIRED, LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
 import { MilestoneNotices, MilestoneSummaryTable } from './milestone-summary'
 import { MILESTONE_REVOKE_CONFIRM } from './milestone'
 
@@ -153,5 +153,26 @@ describe('店の今のカード', () => {
     expect(screen.queryByText(/要確認/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '続ける' }))
     expect(onResume).toHaveBeenCalledWith('f1', 'op1')
+  })
+})
+
+describe('確定した見本との形合わせ', () => {
+  const rewards = [{ id: 'old-r1', name: '旧デザート', stamps: 5 }]
+  it('失効の確かめは、ほかの削除の確かめと同じ見出し（赤い帯の箱に入れない）', () => {
+    const card = { cardId: 'c', editionId: 'e', issuedCardId: 'issued-2', ordinal: 2, progress: 3, slotCount: 20, balance: 3, expiresAt: null, issuedAt: '2026-11-02T00:00:00Z', status: 'open' as const, revision: 1, rewardGroups: [] }
+    render(<MilestoneRevokeDialog open friendName="山田" currentIssuedCardId="issued-2" cards={[card]} busy={false} onCancel={() => {}} onRevoke={() => {}} />)
+    expect(screen.getByRole('alertdialog', { name: 'カードを失効させますか？' })).toBeTruthy()
+    expect(document.querySelector('[data-qa-dialog-callout]')).toBeNull()
+  })
+  it('旧カードの期限が過ぎていれば、移すは初めから選べず理由を出す（使うは選べる）', () => {
+    render(<LegacyCorrectionDialog open friendName="山田" count={5} expiresAt="2000-01-01T00:00:00.000Z" rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
+    expect((screen.getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByText(LEGACY_TRANSFER_EXPIRED)).toBeTruthy()
+    expect((screen.getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(false)
+  })
+  it('期限前なら移すを選べる', () => {
+    render(<LegacyCorrectionDialog open friendName="山田" count={5} expiresAt="2999-01-01T00:00:00.000Z" rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
+    expect((screen.getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(false)
+    expect(screen.queryByText(LEGACY_TRANSFER_EXPIRED)).toBeNull()
   })
 })

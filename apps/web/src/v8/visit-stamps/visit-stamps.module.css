@@ -525,12 +525,17 @@
 
 /* 設定タブの①②は、タブの線から 28（上の余白 4＋24）あけて置く。ほかのタブは見出しから始まるので変えない。 */
 .body > .pair:first-child { padding-top: var(--tpl-e78-row-gap); }
+/* 狭い幅で記録タブの先頭に出る［店で手入力］は、タブの線から共通の 12（上の余白 4＋8）あける。 */
+@container v8-page (max-width: 1099px) {
+  .body > [data-presentation='card']:first-child { padding-top: var(--space-8); }
+}
 .receiptCount { width: var(--tpl-e78-col-stamps); flex: 0 0 auto; }
 /* カードの種類（ノーマル・シルバー・ゴールド）。見出しと切り替えを1行に並べる。 */
 .tierRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); min-width: 0; }
 .upgradeRow { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
 .upgradeRow input { width: var(--tpl-stamp-hours-w); }
-.currentCard { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+/* 特典の札が2行に折り返しても、行の線から上下 8（表の行の上下の余白と同じ）あける。1行なら行の高さは変わらない。 */
+.currentCard { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); padding-block: var(--space-8); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
 .placeChecks { display: flex; flex-wrap: wrap; gap: var(--tpl-e78-step-gap) var(--tpl-stamp-appearance-gap); }
 .pinList { display: flex; flex-direction: column; }
 .pinRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); padding: var(--tpl-e78-switch-pad); border-bottom: 1px solid var(--color-hairline); }

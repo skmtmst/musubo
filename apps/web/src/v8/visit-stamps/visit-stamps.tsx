@@ -976,7 +976,7 @@ function VisitStampsScreen() {
       <ReasonDialog open={!!rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp} target={rejecting ? { accountId: rejecting.accountId, accountName: accounts.find(a => a.id === rejecting.accountId)?.name, friendName: rejecting.friendName } : undefined} title="申請を却下する" description="却下するとカードには足しません。お客さまはもう一度申請できます。" confirmLabel="却下する" busy={Boolean(rejecting && busy?.kind === 'reject' && busy.id === rejecting.row.id)} error={dialogError || undefined}
         onClose={() => setRejecting(null)} onConfirm={(why) => { if (rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp) void review(rejecting.row, 'reject', why) }} />
       <LegacyCorrectionDialog open={!!legacy && legacy.epoch === confirmScope.current.epoch && canStamp} friendName={legacy?.friendName ?? '友だち'}
-        count={legacy?.row.legacyRefund?.available ?? 0} transferable={legacy?.row.legacyRefund?.transferable ?? 0} rewards={legacy?.row.legacyRefund?.rewards ?? []}
+        count={legacy?.row.legacyRefund?.available ?? 0} transferable={legacy?.row.legacyRefund?.transferable ?? 0} expiresAt={legacy?.row.legacyRefund?.expiresAt ?? null} rewards={legacy?.row.legacyRefund?.rewards ?? []}
         transferLock={transferLock} busy={legacyBusy} error={legacy ? dialogError || undefined : undefined}
         onCancel={() => setLegacy(null)}
         onTransfer={({ count, reason }) => void decideLegacy({ kind: 'transfer', count, reason })}
