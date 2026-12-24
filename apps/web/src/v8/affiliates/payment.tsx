@@ -46,6 +46,7 @@ import {
   unsyncedReason,
   OTHER_CLOSE_STATEMENTS,
   closedSummary,
+  amountBreakdown,
   hasCloseTargets,
   type ReadLedger,
   type StatementConfirmSnapshot,
@@ -1203,7 +1204,7 @@ export default function PaymentTab() {
         <tbody>
           {paged.map((item) => {
             const summary = summaries.get(item.affiliateId)
-            const gross = item.grossAmount ?? item.amount + (item.deduction ?? 0) - (item.returned ?? 0)
+            const gross = item.grossAmount ?? item.amount + (item.deduction ?? 0)
             return (
               <Tr key={item.affiliateId} data-table-layout="columns">
                 <Td grow><FolderDotName>
@@ -1215,7 +1216,9 @@ export default function PaymentTab() {
                 <Td align="right" className={styles.colPayAmount}>
                   <span className={styles.stackEnd}>
                     <span className={styles.cellNum}>{formatYen(item.amount)}</span>
-                    <span className={styles.rowWrapEnd}><TruncatedText value={`元の報酬 ${formatYen(gross)} − 取消 ${formatYen(item.deduction ?? 0)}${(item.returned ?? 0) > 0 ? ` ＋ 返す分 ${formatYen(item.returned ?? 0)}` : ''}`} /></span>
+                    <span className={styles.rowWrapEnd}><TruncatedText value={(item.returned ?? 0) > 0
+                      ? amountBreakdown({ gross, deduction: item.deduction ?? 0, returned: item.returned ?? 0 }, '取消')
+                      : `元の報酬 ${formatYen(gross)} − 取消 ${formatYen(item.deduction ?? 0)}`} /></span>
                   </span>
                 </Td>
                 <Td collapseAt="narrow" align="right" className={styles.colPayCount}><span className={styles.cellNum}>{`${formatNumber(item.conversionCount)} 件`}</span></Td>

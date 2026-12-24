@@ -30,7 +30,7 @@ export function followupLeftMessage(status: Decision): string {
 
 /** 認め直しを断った理由と、手で払う案内。1件でもまとめてでも同じ文を出す。 */
 export function returnLimitMessage(amount: number): string {
-  return `認め直せませんでした。この成果は、差し引いた分を一度返しているため、もう一度は自動で返せません。払う場合は、¥${amount.toLocaleString('ja-JP')} を手で振り込んでください。`;
+  return `認め直せませんでした。差し引いた分を一度返しているため、もう一度は自動で返せません。¥${amount.toLocaleString('ja-JP')} は手で振り込んでください。`;
 }
 
 /**

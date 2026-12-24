@@ -137,7 +137,7 @@ describe('判断・台帳・マイル・知らせ', () => {
 });
 
 describe('差し引いた分をもう一度返す必要がある認め直し', () => {
-  const MESSAGE = '認め直せませんでした。この成果は、差し引いた分を一度返しているため、もう一度は自動で返せません。払う場合は、¥300 を手で振り込んでください。';
+  const MESSAGE = '認め直せませんでした。差し引いた分を一度返しているため、もう一度は自動で返せません。¥300 は手で振り込んでください。';
   const approve = { status: 'approved', expectedStatus: 'rejected' };
   /** 差し引き → 返す → 差し引き、まで済んだ締めの行。 */
   const deductedTwice = async () => {
