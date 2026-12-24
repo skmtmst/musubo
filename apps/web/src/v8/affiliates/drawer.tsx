@@ -42,6 +42,7 @@ import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { StatusPill } from './parts'
 import { isUncertainFailure } from './uncertain-failure'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
+import { FollowupLeftNote, followupLeftOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
 import { unconfirmedApproval } from './approvals'
 import styles from './affiliate-drawer.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -273,7 +274,13 @@ export default function AffiliateDrawer({
         onChanged()
       }
     } catch (cause) {
-      if (isUncertainFailure(cause)) {
+      const left = followupLeftOf(cause)
+      if (left) {
+        const { id, label } = unconfirmedApproval(item)
+        rememberFollowupLeft(accountId ?? null, [{ id, label, action: status, message: left, affiliateId: item.affiliateId }])
+        notifyToast(status === 'approved' ? '成果を認めました。後の処理が残っています。' : '成果を断りました。後の処理が残っています。', { tone: 'error' })
+        onChanged()
+      } else if (isUncertainFailure(cause)) {
         rememberUnconfirmed('approval', accountId ?? null, [unconfirmedApproval(item)])
         notifyToast('成果を決められたか確認できません。今の状態を読み直します。', { tone: 'error' })
         onChanged()
@@ -287,6 +294,7 @@ export default function AffiliateDrawer({
     }
   }, [accountId, onChanged, reloadAll])
 
+  const followups = useFollowupLeft(accountId ?? null).filter((item) => item.affiliateId === affiliate.id)
   const heldApprovals = useUnconfirmedBulk('approval', accountId ?? null).filter((item) => item.affiliateId === affiliate.id)
 
   const subLine = [
@@ -344,6 +352,13 @@ export default function AffiliateDrawer({
         <div className={styles.sectionHead}>
           <DetailSectionTitle>認めるのを待っている成果</DetailSectionTitle>
         </div>
+        {followups.length > 0 && !readonly ? (
+          <div className={styles.sectionNote}>
+            <Notice tone="warn">
+              <FollowupLeftNote items={followups} accountId={accountId ?? null} disabled={deciding !== null} onSettled={() => { reloadAll(); onChanged() }} />
+            </Notice>
+          </div>
+        ) : null}
         {heldApprovals.length > 0 ? (
           <div className={styles.sectionNote}>
             <Notice tone="warn">

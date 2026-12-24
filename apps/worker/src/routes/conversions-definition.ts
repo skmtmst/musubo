@@ -618,7 +618,8 @@ export interface BulkApprovalItemResult {
   conflicted: Array<{ id: string; currentStatus: ApprovalRevision }>;
   denied: string[];
   reviewRequired: Array<{ id: string; reasons: string[] }>;
-  failed: Array<{ id: string; error: string }>;
+  /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。無ければ保存していない。 */
+  failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown' }>;
 }
 
 /**
