@@ -711,7 +711,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
       setAdding({ done: index, total: targets.length })
       try {
         const problem = item.file ? mediaUpload.validate(item.file) : null
-        if (problem) throw new Error(problem)
+        if (problem) { failed.push(`${item.name}（${problem}）`); continue }
         const blob = item.file ?? await api.media.readContent(item.mediaId ?? '', accountId)
         const source = item.file ?? new File([blob], item.name, { type: blob.type || 'image/jpeg' })
         const cropped = await autoCropForInstagram(source, item.name, igFirstRatio)
