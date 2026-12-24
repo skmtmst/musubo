@@ -316,7 +316,7 @@ export default function ApprovalsTab() {
         } else {
           // 直す入力は無いので、断られた理由と手で払う額をそのまま出す。
           setActionError(isApiErrorInstance(e) && e.code === 'approval_return_limit'
-            ? japaneseDetailOf(e) || '認め直せませんでした。差し引いた分を一度返しているため、もう一度は自動で返せません。差し引いた時の支払明細で額を確かめて、手で振り込んでください。'
+            ? japaneseDetailOf(e) || '認め直せませんでした。この成果は、自動で返せる回数の上限に達しています。対象の金額を確かめる必要があるため、手で振り込まずに、運営にお問い合わせください。'
             : describeApiFailure(e, '承認・却下'))
         }
       }
