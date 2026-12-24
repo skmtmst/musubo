@@ -1078,7 +1078,7 @@ it.each([
   fireEvent.click(submit)
   await within(dialog).findByText('まだ締められません。')
   expect(dialog.textContent).toContain('取り消しか承認の反映が終わっていない成果があるため、まだ締められません。')
-  for (const line of ['何も締めていません。', ...lines]) expect(within(dialog).getByText(line)).toBeTruthy()
+  for (const line of ['何も締めていません。', ...lines]) expect(await within(dialog).findByText(line)).toBeTruthy()
   expect(FIX.test(dialog.textContent ?? '')).toBe(fixable)
   expect(Boolean(within(dialog).queryByText('終わると締められます。'))).toBe(fixable && !lines.includes(CONTACT))
   expect(dialog.textContent).not.toMatch(/変わった|替えました|担当へ/)
