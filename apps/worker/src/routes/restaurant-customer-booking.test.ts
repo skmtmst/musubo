@@ -1484,6 +1484,101 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   expect(await response.json()).toMatchObject({error:'request_conflict',savedAllergies:null,savedAllergyNote:'えび、卵'});
   expect(db.raw.prepare('SELECT allergies_json,allergy_note FROM rt_reservations WHERE id=?').get(h.id)).toEqual({allergies_json:null,allergy_note:'えび、卵'});
  });
+ it('独立確認：旧画面の「なし」を店の具体的な品目と同じ回答に保存しない',async()=>{
+  const {data:h}=await read(await hold('indep_legacy_none'));
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?,allergies_json=? WHERE id=?').run('えび',JSON.stringify([{kind:'option',value:'えび'}]),h.id);
+  const {customer_version}=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:customer_version,allergyNote:'無し'});
+  const saved=db.raw.prepare('SELECT status,allergies_json FROM rt_reservations WHERE id=?').get(h.id);
+  expect([response.status,saved]).toEqual([400,{status:'pending',allergies_json:JSON.stringify([{kind:'option',value:'えび'}])}]);
+ });
+ it('独立確認：すでに記録された品目を「そのほか」の別表記で送っても二重に保存しない',async()=>{
+  const {data:h}=await read(await hold('indep_merge_duplicate'));
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?,allergies_json=? WHERE id=?').run('えび',JSON.stringify([{kind:'option',value:'えび'}]),h.id);
+  const {customer_version}=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:customer_version,allergies:[{kind:'other',value:'海老'}]});
+  expect(response.status).toBe(200);
+  expect(db.raw.prepare('SELECT allergy_note,allergies_json FROM rt_reservations WHERE id=?').get(h.id)).toEqual({allergy_note:'えび',allergies_json:JSON.stringify([{kind:'option',value:'えび'}])});
+ });
+ it('独立確認：確定済みの未回答と壊れた選択式データを同じ扱いにしない',async()=>{
+  const {data:h}=await read(await hold('indep_bad_confirmed'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  expect((await request(url,{expectedVersion:h.version,allergies:[]})).status).toBe(200);
+  const response=await request(url,{expectedVersion:h.version,allergies:'卵'});
+  expect(response.status).toBe(400);
+ });
+ // 入口（お客さまの仮押さえ・確定・前の画面の文字）× 入力の種類 の表。管理画面の4入口と同じ表（restaurant-test-hold-day.test.ts）を使う。
+ const ALLERGY_INPUT_TABLE:Array<[string,unknown,{saved:unknown}|{code:string}]>=[
+  ['候補',[{kind:'option',value:'卵'}],{saved:[{kind:'option',value:'卵'}]}],
+  ['そのほか',[{kind:'other',value:'キウイ'}],{saved:[{kind:'other',value:'キウイ'}]}],
+  ['「なし」だけ',[{kind:'option',value:'なし'}],{saved:[{kind:'option',value:'なし'}]}],
+  ['「なし」の言い方（特になし）',[{kind:'other',value:'特になし'}],{saved:[{kind:'option',value:'なし'}]}],
+  ['「なし」と品目',[{kind:'option',value:'なし'},{kind:'option',value:'えび'}],{code:'allergy_none_with_others'}],
+  ['品目と「無し」と書いた物',[{kind:'option',value:'えび'},{kind:'other',value:'無し'}],{code:'allergy_none_with_others'}],
+  ['文の中の「なし」（卵なし）',[{kind:'other',value:'卵なし'}],{saved:[{kind:'other',value:'卵なし'}]}],
+  ['同じ品目の別の書き方（えび・海老）',[{kind:'option',value:'えび'},{kind:'other',value:'海老'}],{saved:[{kind:'option',value:'えび'}]}],
+  ['似ているだけの物（えび・えびせん）',[{kind:'option',value:'えび'},{kind:'other',value:'えびせん'}],{saved:[{kind:'option',value:'えび'},{kind:'other',value:'えびせん'}]}],
+  ['形が違う（文字だけ）','卵',{code:'invalid_customer_details'}],
+  ['読み取れない文字',[{kind:'other',value:'…'}],{code:'invalid_allergy_text'}],
+ ];
+ it.each(ALLERGY_INPUT_TABLE)('お客さまの仮押さえで：%s',async(_name,allergies,expected)=>{
+  const response=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_table_hold',allergies});
+  const body=await response.json() as {code?:string;data?:{id:string}};
+  if('code' in expected){
+   expect([response.status,body.code]).toEqual([400,expected.code]);
+   expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});
+  }else{
+   expect(response.status).toBeLessThan(300);
+   expect(JSON.parse((db.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(body.data!.id) as {allergies_json:string}).allergies_json)).toEqual(expected.saved);
+  }
+ });
+ it.each(ALLERGY_INPUT_TABLE)('お客さまの確定で：%s',async(_name,allergies,expected)=>{
+  const {data:h}=await read(await hold('allergy_table_confirm'));
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,allergies});
+  const body=await response.json() as {code?:string};
+  const row=db.raw.prepare('SELECT status,allergies_json FROM rt_reservations WHERE id=?').get(h.id) as {status:string;allergies_json:string|null};
+  if('code' in expected){
+   expect([response.status,body.code,row]).toEqual([400,expected.code,{status:'pending',allergies_json:null}]);
+  }else{
+   expect([response.status,row.status,JSON.parse(row.allergies_json!)]).toEqual([200,'confirmed',expected.saved]);
+  }
+ });
+ const NOTE_TABLE:Array<[string,string,{saved:unknown}|{code:string}]>=[
+  ['「無し」','無し',{code:'allergy_none_with_others'}],
+  ['「特になし。」','特になし。',{code:'allergy_none_with_others'}],
+  ['文の中の「なし」（卵なし）','卵なし',{saved:[{kind:'option',value:'えび'},{kind:'other',value:'卵なし'}]}],
+  ['同じ品目の別の書き方（海老）','海老',{saved:[{kind:'option',value:'えび'}]}],
+  ['似ているだけの物（えびせん）','えびせん',{saved:[{kind:'option',value:'えび'},{kind:'other',value:'えびせん'}]}],
+  ['読み取れない文字','…',{code:'invalid_allergy_text'}],
+  ['前の画面の長い文字（150字・今までどおり200字まで）','甲'.repeat(150),{saved:[{kind:'option',value:'えび'},{kind:'other',value:'甲'.repeat(150)}]}],
+ ];
+ it.each(NOTE_TABLE)('前の画面の文字を、お店の「えび」の記録に合わせる：%s',async(_name,allergyNote,expected)=>{
+  const warn=vi.spyOn(logger,'warn').mockImplementation(()=>{});
+  const {data:h}=await read(await hold('allergy_table_note'));
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?,allergies_json=? WHERE id=?').run('えび',JSON.stringify([{kind:'option',value:'えび'}]),h.id);
+  const {customer_version}=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:customer_version,allergyNote});
+  const body=await response.json() as {code?:string};
+  const row=db.raw.prepare('SELECT status,allergies_json FROM rt_reservations WHERE id=?').get(h.id) as {status:string;allergies_json:string};
+  if('code' in expected){
+   // お店の入力は消さずに断る。「なし」とぶつかった時は記録に残す（お客さまの情報は書かない）。
+   expect([response.status,body.code,row.status,JSON.parse(row.allergies_json)]).toEqual([400,expected.code,'pending',[{kind:'option',value:'えび'}]]);
+   if(expected.code==='allergy_none_with_others')expect(warn).toHaveBeenCalledWith('restaurant_reservation.allergy_none_conflicts_store_record');
+  }else{
+   expect([response.status,row.status,JSON.parse(row.allergies_json)]).toEqual([200,'confirmed',expected.saved]);
+  }
+  warn.mockRestore();
+ });
+ it('確定済みの予約でも、形の違う入力は比べる前に 400 で断り、保存しない',async()=>{
+  const {data:h}=await read(await hold('allergy_shape_confirmed'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  expect((await request(url,{expectedVersion:h.version,allergies:[{kind:'option',value:'卵'}]})).status).toBe(200);
+  for(const allergies of ['卵',[{kind:'option'}],[{kind:'x',value:'卵'}],{}]){
+   const response=await request(url,{expectedVersion:h.version,allergies});
+   expect([response.status,((await response.json()) as {code?:string}).code]).toEqual([400,'invalid_customer_details']);
+  }
+  expect(db.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(h.id)).toEqual({allergies_json:JSON.stringify([{kind:'option',value:'卵'}])});
+ });
  it('「なし」とほかを一緒に送ると、仮押さえ・確定とも理由の code を分けて断る',async()=>{
   const both=[{kind:'option',value:'なし'},{kind:'option',value:'えび'}];
   const held=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_both_hold',allergies:both});
@@ -1506,7 +1601,7 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
  it('「そのほか」の空・長さは整えた後の文字で数え、候補の変更とは別の code で断る',async()=>{
   const {data:h}=await read(await hold('allergy_other_text'));
   const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
-  for(const [value,message] of [['その他：','そのほかのアレルギーを書いてください'],['㍿'.repeat(30),'そのほかのアレルギーは100文字以内で書いてください'],['無し','アレルギーがない場合は「なし」を選んでください']] as const){
+  for(const [value,message] of [['その他：','そのほかのアレルギーを書いてください'],['㍿'.repeat(30),'そのほかのアレルギーは100文字以内で書いてください'],['😀…','そのほかのアレルギーは文字で書いてください']] as const){
    const response=await request(url,{expectedVersion:h.version,allergies:[{kind:'other',value}]});
    expect(response.status).toBe(400);
    expect(await response.json()).toMatchObject({code:'invalid_allergy_text',message});

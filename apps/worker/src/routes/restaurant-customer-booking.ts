@@ -7,7 +7,7 @@ import { restaurantWriteFollowups } from '../services/restaurant-write-followups
 import { restaurantRequestD1 } from '../services/restaurant-request-d1.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
-import { mergeRestaurantReservationAllergies, restaurantReservationAllergyKeys, restaurantReservationAllergyLabels, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyKeys, restaurantReservationAllergyLabels, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
 import { accountAllergyOptions } from '../services/allergy-options.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
@@ -60,6 +60,12 @@ function conditionsChanged(c: Context<Env>) {
 /** 選んだ時刻が受けられないとき。理由が満席と分かる時だけ「埋まりました」の slot_conflict、ほかは断定しない。 */
 function slotUnavailable(c: Context<Env>, slot: { unavailableReason?: string } | undefined) {
   return slot?.unavailableReason === 'full' ? liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409) : conditionsChanged(c);
+}
+
+/** お店の記録とお客さまの「なし」がぶつかった：お店の入力は消さずに断り、記録に残す（お客さまの情報は書かない）。 */
+function allergyConflict(c: Context<Env>, result: RestaurantReservationAllergyRejection) {
+  if (result.reason === 'none_with_others') logger.warn('restaurant_reservation.allergy_none_conflicts_store_record');
+  return allergyRejection(c, result);
 }
 
 /** アレルギーを断った理由ごとに code を分ける（候補の変更と、書き方の直し・「なし」の矛盾を取り違えない）。 */
@@ -375,6 +381,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       const legacyNote = !existingAllergies ? row.allergy_note?.trim() || null : null;
       const legacyPreserved = action === 'confirm' && !!legacyNote && b.allergies === undefined;
       if (action === 'confirm' && b.allergies !== undefined && b.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+      // 入力の形は、確定済みかどうかより先に確かめる（形が違えば保存せずに 400）。
+      if (action === 'confirm' && b.allergies !== undefined && !restaurantReservationAllergyShapeOk(b.allergies)) return allergyRejection(c, { reason:'invalid', message:'アレルギーを確認してください' });
       // 確定済みの予約へ送り直した時は、追加する前に「お店に入っている答え」と「今送った答え」を比べる。
       // 減った・増えた・全部外した（空の配列）のどれでも、違えば上書きせずに受付済みと前の内容を返す。
       if (action === 'confirm' && row.status === 'confirmed' && b.allergies !== undefined) {
@@ -387,19 +395,21 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       let mergedAllergies: RestaurantReservationAllergy[] | null = existingAllergies;
       if (requestedAllergies?.ok) {
         // お店が先に記録した品目を守る。「なし」と品目の矛盾は止める（安全側）。
-        const merged = mergeRestaurantReservationAllergies(existingAllergies ?? (row.allergy_note?.trim() ? [{ kind:'other', value:row.allergy_note.trim() }] : []), requestedAllergies.values);
-        if (!merged.ok) return allergyRejection(c, merged);
+        const merged = mergeRestaurantReservationAllergies(existingAllergies ?? restaurantReservationAllergiesFromNote(row.allergy_note), requestedAllergies.values);
+        if (!merged.ok) return allergyConflict(c, merged);
         mergedAllergies = merged.values;
       }
-      if (legacyPreserved && b.allergyNote !== undefined) {
+      // 前の画面の文字（allergyNote）も、すでに入っている答えがある時は同じ整え方・同じ足し合わせ（排他と重複）を通す。
+      if (action === 'confirm' && b.allergyNote !== undefined && (existingAllergies || legacyPreserved)) {
         const text = customerDetailValue(b.allergyNote);
-        if (text && text !== legacyNote) mergedAllergies = [{ kind:'other', value:legacyNote! }, { kind:'other', value:text }];
-      }
-      if (action === 'confirm' && existingAllergies && b.allergyNote !== undefined) {
-        const text = customerDetailValue(b.allergyNote);
-        if (text && text !== row.allergy_note && !existingAllergies.some(item => item.value === text)) {
-          if (existingAllergies.length >= 32 || text.length > 200) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergyNote']);
-          mergedAllergies = [...existingAllergies, { kind:'other', value:text }];
+        if (text) {
+          const base = existingAllergies ?? restaurantReservationAllergiesFromNote(legacyNote);
+          // 前の画面の自由記述は今までどおり200文字まで。読み取れるか・排他・重複は選択式と同じ関数で見る。
+          const checked = validateRestaurantReservationAllergies(restaurantReservationAllergiesFromNote(text), [], undefined, [], { otherMax: 200 });
+          if (!checked.ok) return allergyRejection(c, checked);
+          const merged = mergeRestaurantReservationAllergies(base, checked.values);
+          if (!merged.ok) return allergyConflict(c, merged);
+          if (JSON.stringify(merged.values) !== JSON.stringify(base)) mergedAllergies = merged.values;
         }
       }
       const mergedAllergyNote = mergedAllergies ? restaurantReservationAllergyLabels(mergedAllergies).join('、') || null : null;
