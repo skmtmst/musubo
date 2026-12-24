@@ -309,6 +309,7 @@ export type {
   AffiliatePaymentSummary,
   AffiliateArchiveImpact,
   AffiliateSettlementPreview,
+  AffiliateSettlementRecord,
   AffiliateAccountSettlementPreview,
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,

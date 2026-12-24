@@ -1,34 +1,61 @@
 /*
- * 支払いの確定を送ったのに、済んだかどうかがまだ分からない人の控え。店と人ごとに持つ。
- * 同じ鍵で送り直せば確定は1回だけになり、済んでいたかも分かる。
+ * 支払いの確定を送った人の控え。結果が分かるまで、店と人ごとに持つ。
+ * 同じ鍵で送れば、対象が変わっていても確定は1回だけになる。鍵は結果が分かるまで変えない。
  * 窓を閉じる・店を替える・画面を読み直す、のどれでも別の鍵で送らせないよう、このタブの間だけ残す。鍵は秘密ではない。
  */
-export type SettledTotal = { amount: number; conversionCount: number }
-export type HeldPaymentConfirm = SettledTotal & {
+export type HeldPaymentConfirm = {
   key: string
   statementKey: string
-  /** 送る前に読めていた、この人の確定済みの合計。 */
-  before: SettledTotal | null
+  name: string
+  /** 最後に送った対象の版。 */
+  version: string
+  /** 送った版ごとの「明細とLINE」の選択。同じ版では、最初に押した時のものを残す。 */
+  choices: Record<string, boolean>
+  /** 送った確定が済んだか、まだ分からない。断られただけの時は false。 */
+  unsure: boolean
+  /** 確定は済んだが、明細とLINEの知らせがまだ済んでいない。 */
+  confirmed?: boolean
 }
 
 const PREFIX = 'payment-confirm:'
 const memory = new Map<string, HeldPaymentConfirm>()
 const idOf = (accountId: string, affiliateId: string) => `${accountId}:${affiliateId}`
 
-const isTotal = (value: unknown): value is SettledTotal =>
-  Boolean(value) && typeof (value as SettledTotal).amount === 'number' && typeof (value as SettledTotal).conversionCount === 'number'
+function isHeld(value: unknown): value is HeldPaymentConfirm {
+  if (!value || typeof value !== 'object') return false
+  const held = value as Partial<HeldPaymentConfirm>
+  return typeof held.key === 'string' && typeof held.statementKey === 'string' && typeof held.name === 'string'
+    && typeof held.version === 'string' && typeof held.unsure === 'boolean' && Boolean(held.choices) && typeof held.choices === 'object'
+}
 
-export function readHeldPaymentConfirm(accountId: string, affiliateId: string): HeldPaymentConfirm | null {
-  const id = idOf(accountId, affiliateId)
-  const found = memory.get(id)
-  if (found) return found
+function readSaved(id: string): HeldPaymentConfirm | null {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(PREFIX + id) ?? 'null') as HeldPaymentConfirm | null
-    if (!isTotal(saved) || typeof saved.key !== 'string' || typeof saved.statementKey !== 'string') return null
-    return { ...saved, before: isTotal(saved.before) ? saved.before : null }
+    const saved: unknown = JSON.parse(sessionStorage.getItem(PREFIX + id) ?? 'null')
+    return isHeld(saved) ? saved : null
   } catch {
     return null
   }
+}
+
+export function readHeldPaymentConfirm(accountId: string, affiliateId: string): HeldPaymentConfirm | null {
+  const id = idOf(accountId, affiliateId)
+  return memory.get(id) ?? readSaved(id)
+}
+
+/** この店で、確定できたかまだ分からない人と、明細がまだの人。報酬が0件になって一覧から消えた人も含む。 */
+export function listOpenPaymentConfirms(accountId: string): { id: string; name: string; confirmed: boolean }[] {
+  const ids = new Set(memory.keys())
+  try {
+    for (let index = 0; index < sessionStorage.length; index++) {
+      const key = sessionStorage.key(index)
+      if (key?.startsWith(PREFIX)) ids.add(key.slice(PREFIX.length))
+    }
+  } catch { /* 保存を読めない時も、この画面の間は memory で足りる */ }
+  const store = idOf(accountId, '')
+  return [...ids].filter((id) => id.startsWith(store)).sort().flatMap((id) => {
+    const held = memory.get(id) ?? readSaved(id)
+    return held?.unsure || held?.confirmed ? [{ id: id.slice(store.length), name: held.name, confirmed: Boolean(held.confirmed) }] : []
+  })
 }
 
 export function holdPaymentConfirm(accountId: string, affiliateId: string, held: HeldPaymentConfirm) {

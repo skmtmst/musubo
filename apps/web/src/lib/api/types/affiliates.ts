@@ -157,6 +157,8 @@ export type AffiliateSettlementPreview = {
     unitReward: number | null
     subtotal: number
   }>
+  /** 確定の対象の版。確定する時に添える。 */
+  targetVersion: string
 }
 
 /** アカウント単位で締める前に確認する、追記台帳の対象。 */
@@ -279,6 +281,8 @@ export type AffiliateSettlementRecord = {
   statement: { id: string; createdAt: string; expiresAt: string | null } | null
   /** 渡した確定の操作の鍵で作られた記録か。 */
   matchesKey: boolean
+  /** 渡した鍵の記録だけ、確定した対象の版が入る。 */
+  targetVersion?: string | null
   statementIssuable: boolean
   notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
   notificationRetryable?: boolean

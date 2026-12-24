@@ -163,9 +163,9 @@ beforeEach(() => {
   mocks.exportPayoutBatch.mockResolvedValue({ success: true, data: { downloadUrl: '/download/zengin.csv' } })
   mocks.paymentPreview.mockResolvedValue({
     success: true,
-    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null },
+    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null, targetVersion: 'v1' },
   })
-  mocks.confirmPayment.mockResolvedValue({ success: true, data: { settlementId: 'stl-1' } })
+  mocks.confirmPayment.mockResolvedValue({ success: true, data: { kind: 'created', settlementId: 'stl-1' } })
   mocks.get.mockResolvedValue({ success: true, data: { id: 'aff-1', friendId: 'fr-1', email: 'yamada@example.com' } })
 })
 
@@ -234,7 +234,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
   })
 
   it('個別支払確定ダイアログは口座番号を出さず本人依頼導線と明細作成チェックを持ち、明細失敗時に警告する', async () => {
-    mocks.createStatement.mockRejectedValueOnce(new Error('statement fail'))
+    mocks.createStatement.mockRejectedValueOnce(new ApiError(422, 'statement fail'))
 
     render(
       React.createElement(AffiliatePaymentConfirmDialog, {
@@ -256,7 +256,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
 
     fireEvent.click(screen.getByRole('button', { name: /10,000.*確定する/ }))
     await waitFor(() => {
-      expect(document.body.textContent).toContain('支払いは確定しましたが、支払明細とLINE通知を作れませんでした')
+      expect(document.body.textContent).toMatch(/支払いは確定しました.*支払明細とLINE通知を作れませんでした/)
     })
   })
 })
