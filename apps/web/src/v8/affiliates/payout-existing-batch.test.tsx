@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import { AffiliateShell } from './frame'
+import { forgetPayoutExportMemory } from './payout-export-memory'
 
 vi.mock('@/lib/session-snapshot', async (original) => ({ ...await original<typeof import('@/lib/session-snapshot')>(), readSessionSnapshot: () => ({ stepUpMethod: 'password' }) }))
 vi.mock('next/navigation', () => ({
@@ -13,6 +14,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+const toastSpy = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toastSpy }))
 import PaymentTab from './payment'
 
 const PERIOD = { periodFrom: '2026-10-01T00:00:00.000Z', periodTo: '2026-10-31T14:59:59.999Z' }
@@ -28,18 +31,21 @@ const exportedElsewhere = () => json({ success: false, error: 'この締めの�
 const closedNotice = () => screen.getByText(/に締めた記録を読み出しました/).textContent
 
 type Sent = { path: string; key: string | null; body: { expectedVersion?: number } }
-const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, closed: true, creates: [] as Sent[], exports: [] as Sent[] }
+const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, reads: null as null | (() => Response), close: null as null | (() => Promise<Response>), stepUp: null as null | (() => Promise<Response>), closed: true, creates: [] as Sent[], exports: [] as Sent[] }
 
 beforeEach(() => {
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { create: null, exportCsv: null, resume: null, closed: true, creates: [], exports: [] })
+  Object.assign(server, { create: null, exportCsv: null, resume: null, reads: null, close: null, stepUp: null, closed: true, creates: [], exports: [] })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname } = new URL(String(input))
     const sent = () => ({ path: pathname, key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) as Sent['body'] })
     if (pathname === '/api/affiliate-payout-batches') { server.creates.push(sent()); return server.create!() }
     if (pathname.endsWith('/export')) { server.exports.push(sent()); return server.exportCsv!() }
+    if (pathname === '/api/auth/step-up' && server.stepUp) return server.stepUp()
+    if (pathname === '/api/affiliate-settlements' && server.close) return server.close()
+    if (pathname === '/api/affiliate-settlements/current' && server.reads) return server.reads()
     if (pathname === '/api/auth/step-up') return json({ success: true, data: { token: 'token', purpose: 'affiliate.payout.export', expiresAt: 'x' } })
     if (pathname === '/api/affiliate-settlements/preview') return json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, affiliates: [person], previewVersion: 'a'.repeat(64) } })
     if (pathname === '/api/affiliate-settlements') return json({ success: true, data: { kind: 'created', settlementId: 'stl-1', totalAmount: 1000, conversionCount: 1, version: 1, closedAt: '2026-10-31T15:00:00Z' } })
@@ -50,7 +56,7 @@ beforeEach(() => {
     return json({ success: true, data: [] })
   }))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); forgetPayoutExportMemory(); sessionStorage.clear(); toastSpy.mockClear(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const view = (accountId: string, readonly = false) => (
   <AffiliateShell.Provider value={{
@@ -181,4 +187,175 @@ it('閲覧のみの人には、銀行用 CSV の操作を出さない', async ()
   render(view('acc-1', true))
   await screen.findByText('山田太郎')
   expect(screen.queryByRole('button', { name: /銀行用 CSV/ })).toBeNull()
+})
+
+it('店Aの準備成功の遅着が店Bの確認窓を開かない', async () => {
+  let finish!: (response: Response) => void
+  server.create = () => new Promise<Response>(resolve => { finish = resolve })
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  await waitFor(() => expect(server.creates).toHaveLength(1))
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  await act(async () => { finish(json({ success: true, data: batch('b-old') }, 201)) })
+  expect(screen.queryByRole('dialog', { name: '本人確認をしてください' })).toBeNull()
+})
+
+it('店Aの書き出し成功の遅着が店Bでダウンロードを始めない', async () => {
+  let finish!: (response: Response) => void
+  server.resume = batch('b-old')
+  server.exportCsv = () => new Promise<Response>(resolve => { finish = resolve })
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  await confirmExport()
+  await waitFor(() => expect(server.exports).toHaveLength(1))
+  server.resume = null
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  await act(async () => { finish(json({ success: true, data: { ...batch('b-old', 'exported'), downloadUrl: '/api/affiliate-payout-batches/b-old/download?lineAccountId=acc-1&token=fake' } })) })
+  expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
+})
+
+it('CSV書き出し503では失敗を断定しない', async () => {
+  server.resume = batch('b-old')
+  server.exportCsv = () => json({ success: false, error: 'unavailable' }, 503)
+  render(view('acc-1'))
+  await pressCsv()
+  await confirmExport()
+  await waitFor(() => expect(server.exports).toHaveLength(1))
+  expect(document.body.textContent).not.toContain('CSVの出力に失敗しました')
+})
+
+/* 返事を待たせて、店を替えた後に返す。 */
+function delayed() {
+  let answer!: (response: Response) => void
+  const wait = () => new Promise<Response>((resolve) => { answer = resolve })
+  return { wait, answer: (response: Response) => act(async () => { answer(response); await new Promise((resolve) => setTimeout(resolve, 0)) }) }
+}
+const received = (id: string) => json({ success: true, data: { ...batch(id, 'exported'), version: 4, downloadUrl: '/dl/x.csv' } })
+const clicks = () => vi.mocked(HTMLAnchorElement.prototype.click).mock.calls.length
+
+it.each([
+  ['書き出しの返事', () => {}],
+  ['画面の読み直しの後の、書き出しの返事', () => forgetPayoutExportMemory()],
+])('%sが店を替えた後に届いても、元の店に戻れば同じ鍵で受け取れる', async (_name, between) => {
+  const late = delayed()
+  server.resume = batch('b-old')
+  server.exportCsv = late.wait
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  await confirmExport()
+  await waitFor(() => expect(server.exports).toHaveLength(1))
+  server.resume = null
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  await late.answer(received('b-old'))
+  expect(clicks()).toBe(0)
+  expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining('ファイルは、その店に戻ると受け取れます'), { tone: 'info' })
+  await waitFor(() => expect(screen.getByRole('button', { name: '銀行用 CSV…' })).toHaveProperty('disabled', false))
+
+  between()
+  server.resume = { ...batch('b-old', 'exported'), version: 4 }
+  server.exportCsv = () => received('b-old')
+  ui.rerender(view('acc-1'))
+  fireEvent.click(await screen.findByRole('button', { name: '銀行用 CSV を受け取る…' }))
+  const dialog = await screen.findByRole('dialog', { name: '本人確認をしてください' })
+  expect(within(dialog).getByText(/書き出し済みですが、ファイルをまだ受け取っていません/)).toBeTruthy()
+  fireEvent.change(within(dialog).getByLabelText('パスワード'), { target: { value: 'secret' } })
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '確認して受け取る' })) })
+  await waitFor(() => expect(clicks()).toBe(1))
+  expect(server.exports[1]).toEqual(server.exports[0])
+  expect(await screen.findByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true)
+})
+
+it('本人確認を待つ間に店を替えたら、書き出しを送らない', async () => {
+  const late = delayed()
+  server.resume = batch('b-old')
+  server.stepUp = late.wait
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  await confirmExport()
+  server.resume = null
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  await late.answer(json({ success: true, data: { token: 'token', purpose: 'affiliate.payout.export', expiresAt: 'x' } }))
+  expect(server.exports).toHaveLength(0)
+})
+
+it('書き出しの返事が途切れても、今の状態が書き出し済みなら、失敗と言わず受け取りへ進める', async () => {
+  server.resume = batch('b-1')
+  server.exportCsv = () => { server.resume = { ...batch('b-1', 'exported'), version: 4 }; return json({ success: false }, 503) }
+  render(view('acc-1'))
+  await pressCsv()
+  const dialog = await confirmExport()
+  await within(dialog).findByText(/書き出し済みですが、ファイルをまだ受け取っていません/)
+  expect(server.exports).toHaveLength(1)
+  server.exportCsv = () => received('b-1')
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '確認して受け取る' })) })
+  await waitFor(() => expect(clicks()).toBe(1))
+  expect(server.exports[1]).toEqual(server.exports[0])
+})
+
+it('書き出せたか分からず今の状態も読めない時は、読めるまで書き出しを送らせない', async () => {
+  server.resume = batch('b-1')
+  server.exportCsv = () => { server.reads = () => json({ success: false }, 503); return json({ success: false }, 503) }
+  render(view('acc-1'))
+  await pressCsv()
+  const dialog = await confirmExport()
+  await within(dialog).findByText(/今の状態も読み直せませんでした/)
+  expect(within(dialog).getByRole('button', { name: '確認して書き出す' })).toHaveProperty('disabled', true)
+  server.reads = null
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '今の状態を読み直す' })) })
+  await within(dialog).findByText(/まだ書き出されていません/)
+  expect(within(dialog).getByRole('button', { name: '確認して書き出す' })).toHaveProperty('disabled', false)
+  expect(server.exports).toHaveLength(1)
+})
+
+it('振込データの準備の返事が途切れても失敗と言わず、できていれば本人確認へ進み、分からなければ同じ鍵で送り直せる', async () => {
+  server.create = () => json({ success: false }, 503)
+  render(view('acc-1'))
+  await pressCsv()
+  await screen.findByText(/振込データを作れたか、確認できませんでした。もう一度押しても、二重には作りません/)
+  expect(document.body.textContent).not.toMatch(/失敗しました|失敗：/)
+  server.create = () => { server.resume = batch('b-1'); return json({ success: false }, 503) }
+  await pressCsv()
+  await screen.findByRole('dialog', { name: '本人確認をしてください' })
+  expect(server.creates[1]!.key).toBe(server.creates[0]!.key)
+})
+
+it('前の店の準備の返事は、今の店で進行中の準備の「処理中」を外さない', async () => {
+  const first = delayed()
+  const second = delayed()
+  server.create = first.wait
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  server.create = second.wait
+  await pressCsv()
+  await first.answer(json({ success: true, data: batch('b-old') }, 201))
+  for (const button of screen.getAllByRole('button', { name: /処理中/ })) expect(button).toHaveProperty('disabled', true)
+  await second.answer(json({ success: true, data: batch('b-new') }, 201))
+  await screen.findByRole('dialog', { name: '本人確認をしてください' })
+  expect(server.creates).toHaveLength(2)
+})
+
+it.each([
+  ['成功', () => json({ success: true, data: { kind: 'created', settlementId: 'stl-old', totalAmount: 9999, conversionCount: 9, version: 1, closedAt: '2026-10-31T15:00:00Z' } }), /切り替え前の店の期間を締めました/],
+  ['503', () => json({ success: false }, 503), /切り替え前の店の締めが済んだか、確認できていません/],
+])('期間を締めた返事（%s）が店を替えた後に届いても、今の店を締めたことにしない', async (_name, answer, toast) => {
+  const late = delayed()
+  server.closed = false
+  server.close = late.wait
+  const ui = render(view('acc-1'))
+  const close = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(close).toHaveProperty('disabled', false))
+  fireEvent.click(close)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '締める' }))
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  await late.answer(answer())
+  expect(screen.getByText('まだ締めていません')).toBeTruthy()
+  expect(screen.queryByText(/件を締めました/)).toBeNull()
+  expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(toast), expect.anything())
 })
