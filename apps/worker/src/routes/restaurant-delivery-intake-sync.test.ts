@@ -1010,6 +1010,31 @@ describe('レビュー（Gemini）の再現', () => {
     expect(rows).toEqual([{ created_at: EXPIRES + 5 }, { created_at: EXPIRES + 70 }]);
   });
 
+  it('届いた望む操作の後に効いたかもしれない行を読み切れない（上限以上ある）時は、要確認にする', async () => {
+    seedState({ status: 'stopped', until: NOW_SEC + 3600, version: 3 });
+    insertOp({ id: 'stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 3, until: NOW_SEC + 3600, startedMs: 100, completedMs: 150 });
+    const fill = (count: number, prefix: string) => {
+      for (let index = 0; index < count; index += 1) {
+        insertOp({ id: `${prefix}-${index}`, action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2, startedMs: 50, completedMs: 200 + index });
+      }
+    };
+    readOnly = true;
+    // 届いた停止の行も数に入るので、499 行（停止と合わせて 500 行）から読み切れない。
+    fill(498, 'late');
+    expect(syncOf(await list(), 'demaecan')).toBe('sending');
+    fill(1, 'last');
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+  });
+
+  it('毎分の処理は、送った店が後ろの候補にまた出ても、1回の処理で同じ店を2度見ない', async () => {
+    addStoreWithTenant('store-b', 'account-b', true);
+    seedState({ status: 'stopped', until: EXPIRES, version: 1 });
+    seedState({ store: 'store-b', account: 'account-b', service: 'rocketnow', status: 'stopped', until: EXPIRES, version: 1 });
+    at(EXPIRES);
+    expect(await sweepIntakeSync(env, async () => true, { pageSize: 1 })).toEqual({ checked: 2, attempted: 2, failed: 0 });
+    expect(sent).toHaveLength(2);
+  });
+
   describe('店を区別できない接続（環境×サービスで1つ）', () => {
     it('止めた統括・保管したアカウントの店でも、同じサービスを使ったことがあれば自動では送らず要確認（理由だけ返す）', async () => {
       seedState({ status: 'stopped', until: EXPIRES, version: 1 });
