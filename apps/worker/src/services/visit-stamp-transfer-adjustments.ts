@@ -6,7 +6,7 @@ import {stampCorrectionContext,currentStampIssueContext,stampEntryCaller,memberG
 import {stampSeriesId,rawStampCard} from './visit-stamp-definition-read.js';
 import {StampError} from './visit-stamp-rules.js';
 interface LegacySource {card_id:string;friend_id:string;line_account_id:string;kind:string;delta:number}
-async function legacyTransferState(db:D1Database,source:LegacySource,ledgerDelta:number){
+async function legacyTransferState(db:D1Database,source:LegacySource,ledgerDelta:number,capDelta=0){
  if(source.kind==='redeem')return null;
  const card=await rawStampCard(db,source.card_id);if(card.reward_rule!=='balance')return null;
  const frozen=await db.prepare(`SELECT 1 FROM visit_stamp_series_members WHERE series_id=? AND (friend_id=? OR ${erasedStampFriendMatches('erased_friend_ids_json','?','?')}) AND legacy_closed_at IS NOT NULL`).bind(stampSeriesId(card),source.friend_id,source.friend_id,source.card_id).first();if(!frozen)return null;
@@ -18,9 +18,9 @@ async function legacyTransferState(db:D1Database,source:LegacySource,ledgerDelta
  const net=await db.prepare(`SELECT COALESCE(SUM(COALESCE(a.source_delta,a.delta)),0) n FROM visit_stamp_issue_allocations a WHERE operation_id IN
  (SELECT id FROM visit_stamp_award_operations WHERE id=? UNION ALL SELECT id FROM visit_stamp_award_operations WHERE legacy_transfer_operation_id=?)`).bind(root.id,root.id).first<{n:number}>();
  const extras=await db.prepare(`SELECT COALESCE(SUM(json_extract(payload_json,'$.count')),0) n FROM visit_stamp_award_operations WHERE legacy_transfer_operation_id=? AND legacy_refund_entry_id IS NOT NULL AND status='completed'`).bind(root.id).first<{n:number}>();
- const cap=old.legacy_transfer_balance+(extras?.n??0);
+ const cap=old.legacy_transfer_balance+(extras?.n??0)+capDelta;
  const target=Math.min(cap,Math.max(0,cap+old.legacy_adjustment_delta+ledgerDelta)),difference=target-(net?.n??0);
- return {card,ctx,old,root,difference};
+ return {card,ctx,old,root,difference,capDelta};
 }
 export async function legacyTransferAdjustment(db:D1Database,source:LegacySource,nextEntryId:string,ledgerDelta:number,actorId:string,reason:string){
  const state=await legacyTransferState(db,source,ledgerDelta);if(!state)return [];
@@ -36,10 +36,28 @@ export async function legacyTransferAdjustment(db:D1Database,source:LegacySource
  return statements;
 }
 
-export async function legacyTransferRestoration(db:D1Database,source:LegacySource,ledgerDelta:number){
- const state=await legacyTransferState(db,source,ledgerDelta);if(!state)return null;
+/**
+ * 引継が済んだ旧カードの取消を戻す時の、今のカードへ届ける差。
+ * 旧カードを閉じる前の取消（引継の数に入っていない分）は、取り消していなければ引継で今のカードへ移っていたので、上限を戻す数だけ広げる（capDelta）。
+ * 期限切れで閉じた旧カードは、取り消していなくても消えていた分なので広げない。閉じた後の取消は引継の調整で減らした分を上限まで戻す。
+ */
+export async function legacyTransferRestoration(db:D1Database,source:LegacySource&{id:string},ledgerDelta:number){
+ // 閉じる前の取消は、調整（閉じた後の増減）には足さず上限だけを広げる。両方に足すと閉じた後の減りが消える。
+ const beforeClose=await legacyReverseBeforeClose(db,source);
+ const state=await legacyTransferState(db,source,beforeClose?0:ledgerDelta,beforeClose?ledgerDelta:0);if(!state)return null;
  if(state.difference<0)throw new StampError('引継分の訂正状態を確認してください',409);
  return state;
+}
+
+/** 取消の行が旧カードを閉じる前のもの（引継の調整を作っていない）で、期限切れで閉じたのではない時 true。 */
+async function legacyReverseBeforeClose(db:D1Database,source:LegacySource&{id:string}){
+ if(source.kind!=='reverse')return false;
+ const card=await rawStampCard(db,source.card_id);if(card.reward_rule!=='balance')return false;
+ if(await db.prepare('SELECT 1 FROM visit_stamp_award_operations WHERE operation_key=?').bind('legacy-adjust:'+source.id).first())return false;
+ const expiredClose=await db.prepare(`SELECT 1 FROM visit_stamp_series_members m JOIN visit_stamp_wallets w ON w.card_id=? AND w.friend_id=m.friend_id
+  WHERE m.series_id=? AND (m.friend_id=? OR ${erasedStampFriendMatches('m.erased_friend_ids_json','?','?')}) AND m.legacy_closed_at IS NOT NULL
+  AND w.expires_at IS NOT NULL AND julianday(w.expires_at)<=julianday(m.legacy_closed_at)`).bind(source.card_id,stampSeriesId(card),source.friend_id,source.friend_id,source.card_id).first();
+ return !expiredClose;
 }
 
 export async function transferredLegacyMember(db:D1Database,cardId:string,friendId:string){

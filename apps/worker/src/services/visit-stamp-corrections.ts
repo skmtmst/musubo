@@ -58,8 +58,9 @@ export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:
  const first=await db.prepare('SELECT occurred_at FROM visit_stamp_entries WHERE id=?').bind(e.original_id).first<{occurred_at:string}>();
  const ledgerAt=first?.occurred_at??e.occurred_at;
  const at=ledgerAt;
+ // 閉じる前の取消を戻す分は案Aから減らした配分が無いので、引継の家族の新しい押印として届ける（上の plan で restoreFamilyRootId を付けない）。
  const total=legacy?.difference??(await db.prepare('SELECT COALESCE(SUM(-COALESCE(source_delta,delta)),0) n FROM visit_stamp_issue_allocations WHERE operation_id=? AND COALESCE(source_delta,delta)<0').bind(original!.id).first<{n:number}>())!.n,cards=await stampAwardDefinitions(db,ctx);
- const plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:target?.accountId??e.line_account_id,receipt:false,legacyTransfer:false,part:0,restoreAt:new Date().toISOString(),...(legacy?{restoreFamilyRootId:legacy.root.id,units:[]}:{restoreSourceOperationId:original!.id,restoreAfterPart:-1,units:[]})};
+ const plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:target?.accountId??e.line_account_id,receipt:false,legacyTransfer:false,part:0,restoreAt:new Date().toISOString(),...(legacy?(legacy.capDelta?{}:{restoreFamilyRootId:legacy.root.id,units:[]}):{restoreSourceOperationId:original!.id,restoreAfterPart:-1,units:[]})};
  const entry=crypto.randomUUID(),operation=crypto.randomUUID(),payload=JSON.stringify({original:id,legacyTransferOperationId:legacy?.root.id??null});
  const allowed=stampCorrectionAllowed(e);
  const statements=[memberGuard(db,ctx,`(${guard?.sql??'1=1'}) AND ${allowed.sql}`,[...guard?.args??[],...allowed.args]),
@@ -67,7 +68,10 @@ export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:
  db.prepare(`INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,source_entry_id,total_delta,allocation_plan_json,original_operation_id,legacy_transfer_operation_id) VALUES(?,?,?,?,?,?,?,?,?,json_set(?,'$.restoreAt',strftime('%Y-%m-%dT%H:%M:%fZ','now')),?,?)`)
  .bind(operation,ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key,key,payload,payload,entry,total,stampPlanJson(plan),original?.id??null,legacy?.root.id??original?.legacy_transfer_operation_id??null),
  db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision)];
- if(legacy)statements.push(db.prepare('UPDATE visit_stamp_series_members SET legacy_adjustment_delta=legacy_adjustment_delta+? WHERE id=?').bind(-e.delta,legacy.old.id));
+ // 閉じる前の取消を戻す時は引継の数に足す（取り消していなければ引継に入っていた）。閉じた後の取消は調整を戻す。
+ if(legacy)statements.push(legacy.capDelta
+  ?db.prepare('UPDATE visit_stamp_series_members SET legacy_transfer_balance=legacy_transfer_balance+? WHERE id=?').bind(legacy.capDelta,legacy.old.id)
+  :db.prepare('UPDATE visit_stamp_series_members SET legacy_adjustment_delta=legacy_adjustment_delta+? WHERE id=?').bind(-e.delta,legacy.old.id));
  await stampWriteBatch(db,statements);
  const result=await applyAwardChunk(db,(await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE id=?').bind(operation).first<AwardOperation>())!);
  if(result.status==='pending')throw pendingOperationError('復元を処理中です。同じ来店をもう一度確認してください',result.parent_operation_id??result.id);return result;

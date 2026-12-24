@@ -68,16 +68,84 @@ it('戻す前に旧カードの期限が切れていても、取消と同じく�
  await setVisit('confirmed');expect(count('reverse')).toBe(2);
 });
 
-it('戻す前に旧カードが閉じて引継が済んでいれば、戻した3個は旧カードの訂正分に残り、今のカードへ勝手に移さない',async()=>{
+/** 旧カードでゴールの特典を使い、旧カードを閉じて残りを案Aへ引き継ぐ。 */
+async function closeAndTransfer(request='close-legacy'){
+ await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:20,reason:'ゴール用',actorId:'staff',requestId:'goal-'+request,kind:'manual'});
+ const offer=await offerStampReward(f.db,card,'friend','shop','goal',request);await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
+ const wallet=await stampWallet(f.db,card,'friend','shop');expect(wallet.rewardRule).toBe('milestone');
+ return wallet;
+}
+const progress=async()=>(await stampWallet(f.db,card,'friend','shop')).progress;
+const redemptions=()=>(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_redemptions').get() as {n:number}).n;
+
+it('閉じる前に取り消した来店を引継の後に戻すと、取り消していなければ引き継いでいた3個を案Aへ1回だけ届ける',async()=>{
  await cancelledThenPublished();
- await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:20,reason:'ゴール用',actorId:'staff',requestId:'goal-20',kind:'manual'});
- const offer=await offerStampReward(f.db,card,'friend','shop','goal','close-legacy');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
- const before=await stampWallet(f.db,card,'friend','shop');expect(before.rewardRule).toBe('milestone');
+ const before=await closeAndTransfer(),used=redemptions();
  await setVisit('visited');await reconcileStampVisit(f.db,'restaurant','visit-1');
  const after=await stampWallet(f.db,card,'friend','shop');
  expect(count('restore')).toBe(1);
- expect(after.progress).toBe(before.progress);expect(after.legacyCorrectionBalance).toBe((before.legacyCorrectionBalance??0)+3);expect(legacyBalance()).toBe(3);
- await reconcileStampVisit(f.db,'restaurant','visit-1');expect((await stampWallet(f.db,card,'friend','shop')).legacyCorrectionBalance).toBe(after.legacyCorrectionBalance);
+ expect(after.progress).toBe(before.progress+3);
+ expect(after.legacyCorrectionBalance??0).toBe(before.legacyCorrectionBalance??0);
+ // 戻しで特典やボーナスは増えない（来店の記録は1件・特典の使用は同じ数）。
+ expect(count('visit')).toBe(1);expect(redemptions()).toBe(used);
+ await reconcileStampVisit(f.db,'restaurant','visit-1');expect(await progress()).toBe(after.progress);expect(count('restore')).toBe(1);
+});
+
+it('取り消していなければと同じ数：最初から取り消さなかった人と、閉じる前に取り消して戻した人の案Aの進みがそろう',async()=>{
+ // 取り消さなかった人の進み
+ await reconcileStampVisit(f.db,'restaurant','visit-1');await publishMilestone();
+ const kept=(await closeAndTransfer()).progress;
+ f.raw.close();
+ f=createTestD1({foreignKeys:true});
+ // 同じ準備をもう一度（取り消してから戻す人）
+ f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id) VALUES('shop','試験','fixture','fake','fake','${tenant}');
+ INSERT INTO friends(id,line_user_id,line_account_id) VALUES('friend','U-friend','shop');
+ INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('staff','店員','admin','fake','${tenant}');
+ INSERT INTO rt_organizations(id,account_id,name) VALUES('org','shop','試験');
+ INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','試験','STORE','shop');
+ INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,line_uid) VALUES('visit-1','store','walk_in','試験',1,datetime('now'),datetime('now','+1 hour'),'visited','U-friend');`);
+ card=(await saveStampCard(f.db,tenant,{name:'旧カード',active:true,accountIds:['shop'],expectedVersion:0,settings})).id;
+ await setStampPin(f.db,'shop','staff','1234');
+ await cancelledThenPublished();await closeAndTransfer();
+ await setVisit('visited');
+ expect(await progress()).toBe(kept);
+});
+
+it('公開→引継→取消→戻しは、取消で案Aから減らした3個を戻す',async()=>{
+ await reconcileStampVisit(f.db,'restaurant','visit-1');await publishMilestone();
+ const start=(await closeAndTransfer()).progress;
+ await setVisit('confirmed');expect(await progress()).toBe(start-3);
+ await setVisit('visited');expect(await progress()).toBe(start);
+ expect({reverse:count('reverse'),restore:count('restore')}).toEqual({reverse:1,restore:1});
+});
+
+it('閉じる前の取消→引継→戻し→取消→戻しの往復でも、案Aの進みは戻した時だけ3個多い',async()=>{
+ await cancelledThenPublished();
+ const start=(await closeAndTransfer()).progress;
+ await setVisit('visited');expect(await progress()).toBe(start+3);
+ await setVisit('confirmed');expect(await progress()).toBe(start);
+ await setVisit('visited');expect(await progress()).toBe(start+3);
+ expect({reverse:count('reverse'),restore:count('restore')}).toEqual({reverse:2,restore:2});
+});
+
+it('期限切れで閉じた旧カードは、閉じる前の取消を戻しても案Aへ届けない（取り消していなくても消えていた分）',async()=>{
+ await cancelledThenPublished();
+ f.raw.prepare("UPDATE visit_stamp_wallets SET expires_at='2000-01-01T00:00:00Z' WHERE card_id=? AND friend_id='friend'").run(card);
+ await stampWallet(f.db,card,'friend','shop');
+ const closed=f.raw.prepare('SELECT legacy_closed_at FROM visit_stamp_series_members WHERE friend_id=? AND legacy_closed_at IS NOT NULL').get('friend');
+ expect(closed).toBeTruthy();
+ const start=await progress();
+ await setVisit('visited');await reconcileStampVisit(f.db,'restaurant','visit-1');
+ expect(count('restore')).toBe(1);expect(await progress()).toBe(start);
+});
+
+it('同じ来店の戻しを同時に2つ処理しても、戻すのは1回だけ',async()=>{
+ await cancelledThenPublished();
+ const start=(await closeAndTransfer()).progress;
+ f.raw.prepare("UPDATE rt_reservations SET status='visited',customer_version=customer_version+1 WHERE id='visit-1'").run();
+ await Promise.allSettled([reconcileStampVisit(f.db,'restaurant','visit-1'),reconcileStampVisit(f.db,'restaurant','visit-1')]);
+ await reconcileStampVisit(f.db,'restaurant','visit-1');
+ expect(count('restore')).toBe(1);expect(await progress()).toBe(start+3);
 });
 
 it('旧カードが閉じたが最初の引継が終わっていない時は、旧カードの台帳へ戻す',async()=>{
