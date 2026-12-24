@@ -1,0 +1,121 @@
+import type { RestaurantCustomerBooking } from '@line-crm/shared';
+import { restaurantBookingApi } from './api.js';
+import { getLineUserId } from './liff-auth.js';
+import { logFailure } from './user-message.js';
+
+/**
+ * 席の予約で「確定の結果が分からない」間の扱い。
+ *
+ * 決まり：確定を送った後に結果が分からない（通信の失敗・お店の失敗・内容の競合で受付済みを確かめられない）間は、
+ * その仮押さえ（hold.id）の予約を本人の予約一覧で読み直して状態を確かめる。日時・人数の似た予約からは推測しない。
+ *   受付済み → 受付済みの画面へ（2件目は作らない）
+ *   まだ仮押さえ → 返してから選び直せる
+ *   取り消し済み・押さえの期限切れ → そのまま選び直せる
+ *   読めない・一覧に無い・知らない状態 → 新しい仮押さえを作らず「前のご予約が入っている可能性があります」
+ * 画面を読み直しても忘れないように、確かめられていない hold.id だけを店・本人ごとに端末へ控える（名前・アレルギーなどは入れない）。
+ */
+
+export type HoldCheck =
+  | { kind: 'confirmed'; row: RestaurantCustomerBooking }
+  | { kind: 'held'; row: RestaurantCustomerBooking }
+  | { kind: 'cancelled'; row: RestaurantCustomerBooking }
+  | { kind: 'expired'; row: RestaurantCustomerBooking }
+  | { kind: 'unknown' };
+
+export const SEAT_UNCONFIRMED_TEXT = {
+  unknown: 'ご予約を受け付けたか確認できませんでした。「もう一度確かめる」を押してください。',
+  blocked: '前のご予約が入っている可能性があります。予約の一覧で確かめてください。',
+  cancelled: 'このご予約は取り消されています。時刻を選び直してください。',
+  expired: 'お取りしていた時間が過ぎました。時刻を選び直してください。',
+} as const;
+
+/** 本人の予約一覧（読めなかった時は null）から、その仮押さえの予約の状態を読む。 */
+export function classifyHold(rows: readonly RestaurantCustomerBooking[] | null, holdId: string, now = Date.now()): HoldCheck {
+  if (!rows) return { kind: 'unknown' };
+  const row = rows.find(item => item.id === holdId);
+  if (!row) return { kind: 'unknown' };
+  if (row.status === 'confirmed') return { kind: 'confirmed', row };
+  if (row.status === 'cancelled') return { kind: 'cancelled', row };
+  if (row.status === 'pending' && row.holdExpiresAt) {
+    const expires = Date.parse(row.holdExpiresAt);
+    if (Number.isFinite(expires)) return expires > now ? { kind: 'held', row } : { kind: 'expired', row };
+  }
+  return { kind: 'unknown' };
+}
+
+/** その仮押さえの予約を本人の予約一覧で読み直す（読めない時は unknown）。 */
+export async function readHold(storeId: string, holdId: string): Promise<HoldCheck> {
+  try {
+    return classifyHold((await restaurantBookingApi.mine(storeId)).data, holdId);
+  } catch (cause) {
+    logFailure('seat-confirm-reload', cause);
+    return classifyHold(null, holdId);
+  }
+}
+
+const STORAGE_KEY = 'musubo-seat-unconfirmed-v1';
+/** 控えの期限。過ぎた控えは読まずに消す。 */
+export const SEAT_UNCONFIRMED_TTL_MS = 24 * 60 * 60 * 1000;
+type Entry = { holdId: string; expiresAt: number };
+
+/** 店・本人ごとの控えの鍵。本人は LINE の番号をそのまま置かず、ハッシュにする。読めない時は null（控えない）。 */
+async function ownerKey(storeId: string): Promise<string | null> {
+  try {
+    const uid = getLineUserId();
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`seat-unconfirmed:${uid}`));
+    const hash = Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${storeId}:${hash}`;
+  } catch {
+    return null;
+  }
+}
+
+function readAll(now: number): Record<string, Entry> {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}') as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const entries: Record<string, Entry> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const entry = value as Partial<Entry> | null;
+      if (entry && typeof entry.holdId === 'string' && typeof entry.expiresAt === 'number' && entry.expiresAt > now) entries[key] = { holdId: entry.holdId, expiresAt: entry.expiresAt };
+    }
+    return entries;
+  } catch {
+    return {};
+  }
+}
+
+function writeAll(entries: Record<string, Entry>): void {
+  try {
+    if (Object.keys(entries).length) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    else window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* 端末に書けない時は、画面の中だけで扱う（読み直すと忘れる） */
+  }
+}
+
+/** 確かめられていない仮押さえを控える。 */
+export async function rememberUnconfirmedHold(storeId: string, holdId: string, now = Date.now()): Promise<void> {
+  const key = await ownerKey(storeId);
+  if (!key) return;
+  writeAll({ ...readAll(now), [key]: { holdId, expiresAt: now + SEAT_UNCONFIRMED_TTL_MS } });
+}
+
+/** この店・この本人の控え（無い・期限切れ・読めない時は null）。 */
+export async function storedUnconfirmedHold(storeId: string, now = Date.now()): Promise<string | null> {
+  const key = await ownerKey(storeId);
+  if (!key) return null;
+  const entries = readAll(now);
+  writeAll(entries);
+  return entries[key]?.holdId ?? null;
+}
+
+/** 確かめ終わった控えを消す（ほかの店・ほかの人の控えは残す）。 */
+export async function forgetUnconfirmedHold(storeId: string, holdId?: string, now = Date.now()): Promise<void> {
+  const key = await ownerKey(storeId);
+  if (!key) return;
+  const entries = readAll(now);
+  if (!entries[key] || (holdId && entries[key].holdId !== holdId)) { writeAll(entries); return; }
+  delete entries[key];
+  writeAll(entries);
+}
