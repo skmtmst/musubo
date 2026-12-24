@@ -75,7 +75,9 @@ async function closeAndTransfer(request='close-legacy'){
  const wallet=await stampWallet(f.db,card,'friend','shop');expect(wallet.rewardRule).toBe('milestone');
  return wallet;
 }
-const progress=async()=>(await stampWallet(f.db,card,'friend','shop')).progress;
+/** 案Aの財布は進みを必ず持つ。無ければここで落とす（数の比べを undefined で通さない）。 */
+const progressOf=(wallet:{progress?:number}):number=>{expect(wallet.progress).toBeTypeOf('number');return wallet.progress as number;};
+const progress=async()=>progressOf(await stampWallet(f.db,card,'friend','shop'));
 const redemptions=()=>(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_redemptions').get() as {n:number}).n;
 
 it('閉じる前に取り消した来店を引継の後に戻すと、取り消していなければ引き継いでいた3個を案Aへ1回だけ届ける',async()=>{
@@ -84,7 +86,7 @@ it('閉じる前に取り消した来店を引継の後に戻すと、取り消�
  await setVisit('visited');await reconcileStampVisit(f.db,'restaurant','visit-1');
  const after=await stampWallet(f.db,card,'friend','shop');
  expect(count('restore')).toBe(1);
- expect(after.progress).toBe(before.progress+3);
+ expect(after.progress).toBe(progressOf(before)+3);
  expect(after.legacyCorrectionBalance??0).toBe(before.legacyCorrectionBalance??0);
  // 戻しで特典やボーナスは増えない（来店の記録は1件・特典の使用は同じ数）。
  expect(count('visit')).toBe(1);expect(redemptions()).toBe(used);
@@ -94,7 +96,7 @@ it('閉じる前に取り消した来店を引継の後に戻すと、取り消�
 it('取り消していなければと同じ数：最初から取り消さなかった人と、閉じる前に取り消して戻した人の案Aの進みがそろう',async()=>{
  // 取り消さなかった人の進み
  await reconcileStampVisit(f.db,'restaurant','visit-1');await publishMilestone();
- const kept=(await closeAndTransfer()).progress;
+ const kept=progressOf(await closeAndTransfer());
  f.raw.close();
  f=createTestD1({foreignKeys:true});
  // 同じ準備をもう一度（取り消してから戻す人）
@@ -113,7 +115,7 @@ it('取り消していなければと同じ数：最初から取り消さなか�
 
 it('公開→引継→取消→戻しは、取消で案Aから減らした3個を戻す',async()=>{
  await reconcileStampVisit(f.db,'restaurant','visit-1');await publishMilestone();
- const start=(await closeAndTransfer()).progress;
+ const start=progressOf(await closeAndTransfer());
  await setVisit('confirmed');expect(await progress()).toBe(start-3);
  await setVisit('visited');expect(await progress()).toBe(start);
  expect({reverse:count('reverse'),restore:count('restore')}).toEqual({reverse:1,restore:1});
@@ -121,7 +123,7 @@ it('公開→引継→取消→戻しは、取消で案Aから減らした3個�
 
 it('閉じる前の取消→引継→戻し→取消→戻しの往復でも、案Aの進みは戻した時だけ3個多い',async()=>{
  await cancelledThenPublished();
- const start=(await closeAndTransfer()).progress;
+ const start=progressOf(await closeAndTransfer());
  await setVisit('visited');expect(await progress()).toBe(start+3);
  await setVisit('confirmed');expect(await progress()).toBe(start);
  await setVisit('visited');expect(await progress()).toBe(start+3);
@@ -141,7 +143,7 @@ it('期限切れで閉じた旧カードは、閉じる前の取消を戻して�
 
 it('同じ来店の戻しを同時に2つ処理しても、戻すのは1回だけ',async()=>{
  await cancelledThenPublished();
- const start=(await closeAndTransfer()).progress;
+ const start=progressOf(await closeAndTransfer());
  f.raw.prepare("UPDATE rt_reservations SET status='visited',customer_version=customer_version+1 WHERE id='visit-1'").run();
  await Promise.allSettled([reconcileStampVisit(f.db,'restaurant','visit-1'),reconcileStampVisit(f.db,'restaurant','visit-1')]);
  await reconcileStampVisit(f.db,'restaurant','visit-1');
