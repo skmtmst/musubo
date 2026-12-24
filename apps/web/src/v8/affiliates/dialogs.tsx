@@ -16,6 +16,7 @@ import {
   type AffiliateAccountSettlementPreview,
   type AffiliateArchiveImpact,
   type AffiliateSettlementPreview,
+  type AffiliateSettlementRecord,
 } from '@/lib/api'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatNumber } from '@/lib/format'
@@ -26,7 +27,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
-import { holdPaymentConfirm, readHeldPaymentConfirm, releasePaymentConfirm, type SettledTotal } from './payment-confirm-memory'
+import { holdPaymentConfirm, readHeldPaymentConfirm, releasePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
@@ -34,7 +35,8 @@ import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
  * （AffiliatePaymentConfirmDialog）ダイアログ。
  */
 
-type LoadPhase = 'loading' | 'ready' | 'empty' | 'error'
+/** unchecked は、先に送った確定が済んだかを読めていない。読めるまで確定させない。 */
+type LoadPhase = 'loading' | 'ready' | 'empty' | 'error' | 'unchecked'
 
 function dateLabel(value: string | null): string {
   return polishFormatDate(value, { style: 'day', fallback: '—' })
@@ -186,16 +188,6 @@ export function AffiliateArchiveDialog({
   )
 }
 
-async function readSettledTotal(affiliateId: string, accountId: string): Promise<SettledTotal | null> {
-  try {
-    const response = await api.affiliates.paymentSummaries(accountId)
-    const row = response.success ? response.data.find((item) => item.affiliateId === affiliateId) : undefined
-    return row ? { amount: row.settledReward, conversionCount: row.settledConversions } : null
-  } catch {
-    return null
-  }
-}
-
 /** 取り消し分の残り。unknown は読めない、shop は店のだれかに残りがあることだけが分かる。どちらも無いとは扱わない。 */
 type PendingDeduction = { amount: number; maybeMore: boolean } | 'unknown' | 'shop'
 
@@ -225,17 +217,28 @@ function deductionText(pending: PendingDeduction): string | null {
   return `取り消し分 ${yen(pending.amount)} は、この確定では差し引かれません。月末の締めで差し引きます。${pending.maybeMore ? 'これより多く残っているかは、ここでは分かりません。' : ''}`
 }
 
-/** 読めた合計だけを伝える。合計はほかの画面の確定でも増えるので、この操作の結果は言わない。 */
-function settledText(before: SettledTotal | null, now: SettledTotal | null): string {
-  if (!now) return '確定済みの金額は読めませんでした。もう一度読み直してください。'
-  const total = `今の確定済みは ${yen(now.amount)}（${formatNumber(now.conversionCount)} 件）です。`
-  if (!before) return `${total}支払いの一覧で確かめてください。`
-  const added = { amount: now.amount - before.amount, conversionCount: now.conversionCount - before.conversionCount }
-  if (added.amount === 0 && added.conversionCount === 0) return `${total}窓を開いた時から増えていません。反映が遅れていることもあるので、少し待ってもう一度読み直してください。`
-  const change = added.amount >= 0 && added.conversionCount >= 0
-    ? `窓を開いた時から ${yen(added.amount)}（${formatNumber(added.conversionCount)} 件）増えています。`
-    : `窓を開いた時の ${yen(before.amount)}（${formatNumber(before.conversionCount)} 件）から変わっています。`
-  return `${total}${change}この操作の分かは、ここでは分かりません。支払いの一覧で確かめてください。この操作では、支払明細とLINEの知らせは出していません。`
+/** 送る前にすでに済んでいた確定。statement が undefined の時は、明細の状態を読めていない。 */
+type SettledConfirm = Pick<AffiliateSettlementRecord, 'amount' | 'conversionCount' | 'closedAt'>
+  & Partial<Pick<AffiliateSettlementRecord, 'statement' | 'notificationStatus' | 'targetVersion'>>
+
+function settledStatementText(settled: SettledConfirm, chosen: boolean | undefined): string {
+  if (settled.statement === undefined) return '支払明細とLINEの知らせの状態は、確認できませんでした。'
+  if (settled.statement === null) {
+    return chosen === false
+      ? '支払明細とLINEの知らせは、出さない選択で送ったので出していません。'
+      : '支払明細とLINEの知らせは出ていません。まだこの画面からは出せません。'
+  }
+  switch (settled.notificationStatus) {
+    case 'sent': return '支払明細を作り、LINEで知らせました。'
+    case 'skipped': return '支払明細は作りました。LINEにつながっていないため、知らせていません。'
+    case 'failed': return '支払明細は作りました。LINEの知らせは送れていません。'
+    default: return '支払明細は作りました。LINEの知らせが届いたかは、確認できませんでした。'
+  }
+}
+
+function settledText(settled: SettledConfirm, chosen: boolean | undefined): string {
+  const closedAt = settled.closedAt ? `・${polishFormatDate(settled.closedAt)}` : ''
+  return `先に送った支払いは、すでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件${closedAt}）。${settledStatementText(settled, chosen)}`
 }
 
 export function AffiliatePaymentConfirmDialog({
@@ -272,8 +275,11 @@ export function AffiliatePaymentConfirmDialog({
   const [error, setError] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState('')
   const confirmLock = useRef(false)
-  /* 確定できたか分からない送信の中身。ある間は、同じ鍵と同じ金額の送り直しだけを許す。 */
-  const [unsure, setUnsure] = useState<SettledTotal | null>(null)
+  /* 結果が分かっていない確定の控え。ある間は、鍵を変えない。 */
+  const [held, setHeld] = useState<HeldPaymentConfirm | null>(null)
+  /** この窓の送信で作った確定。明細と知らせを自動で出すのは、この確定だけ。 */
+  const createdHere = useRef<string | null>(null)
+  const [settled, setSettled] = useState<{ record: SettledConfirm; chosen: boolean | undefined } | null>(null)
   const targetId = target?.id
   const session = useRef<{ targetId: string; accountId: string; invalid: boolean } | null>(null)
   const invalidSession = Boolean(session.current && targetId && (session.current.invalid || session.current.targetId !== targetId || session.current.accountId !== accountId))
@@ -287,56 +293,80 @@ export function AffiliatePaymentConfirmDialog({
   */
   const [contact, setContact] = useState<{ friendId: string | null; email: string | null } | null>(null)
 
-  /* この人の確定済みの合計。送る前と今を比べて、確定が済んだかを示す。 */
-  const [settledBefore, setSettledBefore] = useState<SettledTotal | null>(null)
-  const [settledNow, setSettledNow] = useState<SettledTotal | null>(null)
-
   const [pendingDeduction, setPendingDeduction] = useState<PendingDeduction>('unknown')
 
-  const load = useCallback(async (sent: typeof unsure = null) => {
+  /**
+   * 控えがあれば、先に送った確定が済んだかを鍵で確かめてから、今の対象を読む。
+   * 順番が逆だと、読む間に確定された分が残って見える。済んでいた時だけ true。
+   */
+  const load = useCallback(async (sent: HeldPaymentConfirm | null, known?: SettledConfirm): Promise<boolean> => {
     const opened = session.current
-    if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return
+    if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return false
+    const left = () => session.current !== opened || opened.invalid
     setPhase('loading')
     setPreview(null)
     setContact(null)
     setError('')
-    // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
+    let found = known
     if (sent) {
+      // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
       invalidateApiReads('/api/affiliate-payments')
       invalidateApiReads('/api/affiliate-settlements')
+      try {
+        const records = await api.affiliates.settlementRecords(targetId, accountId, sent.key)
+        if (left()) return false
+        if (!records.success) throw new Error(records.error)
+        found = records.data.items.find((record) => record.matchesKey) ?? known
+      } catch {
+        if (left()) return false
+        if (!known) {
+          setPhase('unchecked')
+          return false
+        }
+      }
+      if (found) {
+        releasePaymentConfirm(accountId, targetId)
+        setHeld(null)
+        setIdempotencyKey(crypto.randomUUID())
+        setStatementKey(crypto.randomUUID())
+        setSettled({ record: found, chosen: found.targetVersion ? sent.choices[found.targetVersion] : undefined })
+        onConfirmed()
+      }
     }
+    const done = Boolean(found)
     try {
-      const [response, settled, deduction] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readSettledTotal(targetId, accountId), readPendingDeduction(targetId, accountId)])
-      if (session.current !== opened || opened.invalid) return
+      const [response, deduction] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readPendingDeduction(targetId, accountId)])
+      if (left()) return done
       if (!response.success) throw new Error(response.error)
-      if (sent) setSettledNow(settled)
-      else setSettledBefore(settled)
+      /* 版が無い返事では、見た対象と同じものだけを確定できる保証が無い。 */
+      if (response.data.conversionCount > 0 && !response.data.targetVersion) throw new Error('対象の版を確認できませんでした')
       setPendingDeduction(deduction)
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
     } catch (saveFailure) {
-      if (session.current !== opened || opened.invalid) return
+      if (left()) return done
       saveErrors.capture(saveFailure)
       setPhase('error');
 
-      return
+      return done
     }
     // 依頼先の連絡手段は別口。ここが落ちても確定の画面自体は止めない。
     try {
       const detail = await api.affiliates.get(targetId);
 
-      if (session.current !== opened || opened.invalid) return
+      if (left()) return done
 
       const row = detail.success && detail.data
         ? (detail.data as typeof detail.data & { friendId?: string | null })
         : null
       setContact(row ? { friendId: row.friendId ?? null, email: row.email ?? null } : null)
     } catch (saveFailure) {
-      if (session.current !== opened || opened.invalid) return
+      if (left()) return done
       saveErrors.capture(saveFailure)
       setContact(null)
     }
-  }, [accountId, targetId, saveErrors])
+    return done
+  }, [accountId, onConfirmed, targetId, saveErrors])
 
   useEffect(() => {
     if (!targetId) {
@@ -351,34 +381,47 @@ export function AffiliatePaymentConfirmDialog({
     }
     if (session.current) return
     session.current = { targetId, accountId, invalid: false }
-    /* 確定できたか分からないまま閉じた窓なら、同じ鍵で続ける。新しい鍵では送らせない。 */
-    const held = readHeldPaymentConfirm(accountId, targetId)
-    setIdempotencyKey(held?.key ?? crypto.randomUUID())
-    setStatementKey(held?.statementKey ?? crypto.randomUUID())
-    setIssueStatement(true)
-    const sent = held ? { amount: held.amount, conversionCount: held.conversionCount } : null
-    setUnsure(sent)
-    setSettledBefore(held?.before ?? null)
-    void load(sent)
+    /* 結果が分からないまま閉じた窓なら、同じ鍵と、送った時の選択で続ける。 */
+    const saved = readHeldPaymentConfirm(accountId, targetId)
+    setHeld(saved)
+    setIdempotencyKey(saved?.key ?? crypto.randomUUID())
+    setStatementKey(saved?.statementKey ?? crypto.randomUUID())
+    setIssueStatement(saved?.choices[saved.version] ?? true)
+    createdHere.current = null
+    setSettled(null)
+    void load(saved)
   }, [load, targetId])
 
   const confirmPayment = async () => {
     if (!target || !preview || phase !== 'ready' || !idempotencyKey || confirmLock.current || !session.current || session.current.invalid || session.current.targetId !== target.id || session.current.accountId !== accountId || !scope?.accountId || scope.stale || confirmedScope.current !== scope || scope.accountId !== accountId) return
-    const sent = unsure ?? { amount: preview.amount, conversionCount: preview.conversionCount }
     const lineAccountId = scope.accountId
+    const { amount, targetVersion } = preview
+    const sent: HeldPaymentConfirm = {
+      key: idempotencyKey, statementKey, name: target.name, version: targetVersion, unsure: true,
+      choices: { ...held?.choices, [targetVersion]: held?.choices[targetVersion] ?? issueStatement },
+    }
     confirmLock.current = true
     setBusy(true)
     setError('')
-    holdPaymentConfirm(lineAccountId, target.id, { ...sent, key: idempotencyKey, statementKey, before: settledBefore })
+    setSettled(null)
+    /* 返事を待つ間に画面を読み直しても続けられるよう、送る前に残す。 */
+    holdPaymentConfirm(lineAccountId, target.id, sent)
     try {
       const response = await api.affiliates.confirmPayment(target.id, {
         lineAccountId,
-        expectedAmount: sent.amount,
+        expectedAmount: amount,
         idempotencyKey,
+        targetVersion,
       })
       if (!response.success) throw new Error(response.error)
+      if (response.data.kind === 'duplicate' && createdHere.current !== response.data.settlementId) {
+        const { amount: settledAmount, conversionCount, closedAt, targetVersion: settledVersion } = response.data
+        await load(sent, { amount: settledAmount, conversionCount, closedAt, targetVersion: settledVersion })
+        return
+      }
+      createdHere.current = response.data.settlementId
       releasePaymentConfirm(lineAccountId, target.id)
-      setUnsure(null)
+      setHeld(null)
       if (issueStatement) {
         try {
           const statement = await api.affiliates.createStatement({
@@ -406,33 +449,27 @@ export function AffiliatePaymentConfirmDialog({
       onClose()
     } catch (saveFailure) {
       if (isUncertainFailure(saveFailure)) {
-        setUnsure(sent)
+        setHeld(sent)
         // この後に親が読む一覧も、送る前に始まった取得中の答えを使わない。
         invalidateApiReads('/api/affiliate-payments')
         onConfirmed()
         await load(sent)
         return
       }
-      if (unsure) {
-        /* 鍵と金額を照合した断り（409）だけが、先に送った確定の結果を教えてくれる。ほかの断りでは、まだ分からないまま。 */
-        if (!isApiErrorInstance(saveFailure) || saveFailure.status !== 409) {
-          setError('送り直しを受け付けてもらえませんでした。先に送った確定が済んだかは、まだ分かりません。')
-          return
-        }
-        releasePaymentConfirm(lineAccountId, target.id)
-        setUnsure(null)
-        setIdempotencyKey(crypto.randomUUID())
-        setStatementKey(crypto.randomUUID())
-        invalidateApiReads('/api/affiliate-payments')
-        invalidateApiReads('/api/affiliate-settlements')
-        onConfirmed()
-        await load()
-        setError(saveFailure.code === 'IDEMPOTENCY_CONFLICT'
-          ? `先に送った ${yen(sent.amount)}（${formatNumber(sent.conversionCount)} 件）の確定は、済んでいました。この操作では、支払明細とLINEの知らせは出していません。`
-          : '支払いを確定できませんでした。金額か件数が変わっています。今の内容を読み直したので、確かめてください。')
+      if (isApiErrorInstance(saveFailure) && ['SETTLEMENT_CHANGED', 'NOTHING_TO_SETTLE'].includes(saveFailure.code ?? '')) {
+        /* 今回の送信は断られたが、同じ鍵の先の送信は処理中かもしれない。控えも鍵も残し、版だけ新しくする。 */
+        const kept = { ...sent, unsure: held?.unsure ?? false }
+        holdPaymentConfirm(lineAccountId, target.id, kept)
+        setHeld(kept)
+        if (!await load(kept)) setError('確定する対象が変わったため、今回の送信では確定していません。今の内容を確かめてください。')
         return
       }
-      releasePaymentConfirm(lineAccountId, target.id)
+      if (held) holdPaymentConfirm(lineAccountId, target.id, held)
+      else releasePaymentConfirm(lineAccountId, target.id)
+      if (held?.unsure) {
+        setError('送り直しを受け付けてもらえませんでした。先に送った確定が済んだかは、まだ分かりません。')
+        return
+      }
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -444,18 +481,18 @@ export function AffiliatePaymentConfirmDialog({
     }
   }
 
-  const changedSinceSent = Boolean(unsure && preview && (preview.amount !== unsure.amount || preview.conversionCount !== unsure.conversionCount))
-  const unsureText = unsure
-    ? `支払いを確定できたか、確認できませんでした。${phase === 'loading'
-      ? '今の状態を読み直しています。'
-      : phase === 'error'
-        ? '今の状態も読み直せませんでした。通信を確かめて、読み直してください。'
-        : phase === 'empty'
-          ? `読み直したところ、確定できる報酬は残っていません。${settledText(settledBefore, settledNow)}`
-          : `読み直したところ、まだ確定していない報酬が ${yen(preview?.amount ?? 0)} あります。${changedSinceSent
-            ? `先に送った ${yen(unsure.amount)} の確定が済んだか分かるまで、今の金額では確定できません。同じ確定を送り直すと、済んだかが分かります。`
-            : 'もう一度押すと、同じ確定を送り直します。'}同じ成果は二重に確定しません。`}`
-    : null
+  const missing = '先に送った確定の記録は、まだ見つかりません（処理中のことがあります）。'
+  const unsureText = phase === 'unchecked'
+    ? '先に送った確定が済んだか、確認できませんでした。確かめられるまで、確定はできません。通信を確かめて、もう一度確かめてください。'
+    : !held?.unsure || phase === 'loading'
+      ? null
+      : phase === 'empty'
+        ? `${missing}今、確定できる報酬はありません。少し待ってから、もう一度確かめてください。`
+        : phase === 'ready' && preview?.targetVersion !== held.version
+          ? `${missing}確定する対象は、送った時から変わっています。今の内容を確かめてから押してください。先に送った分が後から済んでも、確定は1回だけです。`
+          : phase === 'ready'
+            ? `${missing}もう一度押しても、確定は1回だけです。`
+            : missing
 
   const deductionNote = deductionText(pendingDeduction)
 
@@ -467,20 +504,21 @@ export function AffiliatePaymentConfirmDialog({
   if (!target) return null
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={title} description="確定すると、この金額で固定されます。" onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={settled && phase !== 'ready' ? `${target.name} への支払いは確定済みです` : title} description={settled && phase !== 'ready' ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />キャンセル</Button>
-            {!invalidSession && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
-                <Check size={16} />{changedSinceSent && unsure ? `先に送った ${yen(unsure.amount)} の確定を送り直す` : `${yen(preview.amount)} で確定する`}
-              </Button>) : null}
-            {!invalidSession && phase === 'empty' && unsure && scope?.accountId && !scope.stale ? (
-              <Button type="button" onClick={() => { void load(unsure) }}>今の状態を読み直す</Button>
+            {!invalidSession && (phase === 'unchecked' || (held?.unsure && phase !== 'loading')) && scope?.accountId && !scope.stale ? (
+              <Button type="button" disabled={busy} onClick={() => { void load(held) }}>確定できたか確かめる</Button>
             ) : null}
+            {!invalidSession && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
+                <Check size={16} />{`${yen(preview.amount)} で確定する`}
+              </Button>) : null}
           </>
         </DialogActions>)}>
         <div className="space-y-3 px-6 py-5">
       <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+      {settled && !invalidSession ? <div><Notice tone="info" message={settledText(settled.record, settled.chosen)} /></div> : null}
       {unsureText && !invalidSession && scope?.accountId && !scope.stale ? <div><Notice tone="warn" role="alert" message={unsureText} /></div> : null}
       {invalidSession ? (
         <Notice tone="warn">アカウントが変わりました。窓を閉じて選び直してください</Notice>
@@ -488,12 +526,12 @@ export function AffiliatePaymentConfirmDialog({
         <Notice tone="warn" message={!scope?.accountId ? '対象のLINEアカウントを確認できません。閉じてから確認し直してください。' : 'アカウントが変わりました。窓を閉じて選び直してください'} />
       ) : phase === 'loading' ? (
         <ListState kind="loading" title="確定する内容を読み込んでいます" />
-      ) : phase === 'error' ? (
+      ) : phase === 'unchecked' ? null : phase === 'error' ? (
         <ListState
           kind="error"
           title="確定する内容を表示できませんでした"
           description="金額を0とは扱いません。読み直してから確定してください。"
-          onRetry={() => { void load(unsure) }}
+          onRetry={() => { void load(held) }}
         />
       ) : phase === 'empty' ? (
         <ListState
@@ -504,7 +542,7 @@ export function AffiliatePaymentConfirmDialog({
       ) : preview ? (
         <div className="space-y-3">
           <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-[1fr_1fr_1.4fr_1.4fr]">
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">{changedSinceSent ? 'まだ確定していない額' : '確定する額'}</dt><dd className="text-ink mt-1 text-lg font-medium">{yen(preview.amount)}</dd></div>
+            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">確定する額</dt><dd className="text-ink mt-1 text-lg font-medium">{yen(preview.amount)}</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">成果の件数</dt><dd className="text-ink mt-1 text-lg font-medium">{formatNumber(preview.conversionCount)} 件</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">支払日</dt><dd className="mt-1 whitespace-nowrap text-lg font-medium text-success">{dateLabel(preview.paymentDate)}</dd></div>
@@ -571,7 +609,7 @@ export function AffiliatePaymentConfirmDialog({
             <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox
               checked={issueStatement}
               onCheckedChange={setIssueStatement}
-              description={`明細を作り、「支払明細を発行しました。確定額: ${yen((unsure ?? preview).amount)}」と、明細を開くリンクを送ります。`}
+              description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
             >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
           </div>
         </div>

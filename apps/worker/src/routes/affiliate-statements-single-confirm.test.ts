@@ -81,9 +81,12 @@ describe('1件ずつ確定した支払いの明細', () => {
     } as unknown as Env['Bindings']);
     return { status: response.status, body: await response.json() as Record<string, any> };
   }
-  const confirm = (affiliateId = 'affiliate-1', key = `confirm-key-${affiliateId}`) => call(`/api/affiliate-payments/${affiliateId}/confirm`, {
-    method: 'POST', body: { lineAccountId: 'account-1', expectedAmount: 5000, idempotencyKey: key },
-  });
+  const confirm = async (affiliateId = 'affiliate-1', key = `confirm-key-${affiliateId}`) => {
+    const { body } = await call(`/api/affiliate-payments/${affiliateId}/preview?lineAccountId=account-1`);
+    return call(`/api/affiliate-payments/${affiliateId}/confirm`, {
+      method: 'POST', body: { lineAccountId: 'account-1', expectedAmount: 5000, idempotencyKey: key, targetVersion: body.data.targetVersion },
+    });
+  };
   const issue = (settlementId: string, over: { affiliateId?: string; lineAccountId?: string; key?: string; who?: Who } = {}) => call('/api/affiliate-statements', {
     method: 'POST', key: over.key ?? 'statement-key-1', who: over.who,
     body: { lineAccountId: over.lineAccountId ?? 'account-1', settlementId, affiliateId: over.affiliateId ?? 'affiliate-1', expectedVersion: 1 },

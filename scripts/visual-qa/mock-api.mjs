@@ -5685,7 +5685,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
           { offerName: '定期便のはじめて購入', conversions: 8, unitReward: 5000, subtotal: 40000 },
           { offerName: '無料体験の申込', conversions: 9, unitReward: 3000, subtotal: 27000 },
           { offerName: '友だち追加だけ', conversions: 50, unitReward: 100, subtotal: 5000 },
-        ],
+        ], targetVersion: 'a'.repeat(64),
       },
     }
   }
