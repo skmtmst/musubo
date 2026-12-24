@@ -27,7 +27,7 @@ describe('店を区別できない接続（環境×サービスで1つ）', () =
     expect(sent).toHaveLength(0);
     const listed = (await list()).demaecan!;
     expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'auto_blocked' });
-    expect(listed.checkMessage).toContain('［再開する］');
+    expect(listed.checkMessage).toContain('［再開］を押してください');
     expect(JSON.stringify(listed)).not.toMatch(/store-z|account-z|別の/);
     const since = state('demaecan')?.needs_check_since;
     expect(since).not.toBeNull();
@@ -96,11 +96,32 @@ describe('店を区別できない接続（環境×サービスで1つ）', () =
     addStoreWithTenant('store-b', 'account-b', true);
     insertOp({ id: 'b-stop', store: 'store-b', account: 'account-b', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 1, until: NOW_SEC + 600, startedMs: 2001, completedMs: 2100 });
     expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'confirmed' });
-    testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET started_at_ms = 1500 WHERE id = 'b-stop'`).run();
+    // 返事と送り始めが同じ値なら、重なったとみなす。
+    testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET started_at_ms = 2000 WHERE id = 'b-stop'`).run();
     expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
     expect(await viewOf('store-b', NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
     // 確かめた後の行どうしの重なりは、もう要確認にしない。
     expect((await ackSeen('demaecan')).status).toBe(200);
+    expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'confirmed' });
+  });
+});
+
+describe('別の店の行との重なりの数え方', () => {
+  it('別の店の断られた行・同じ操作の行は重なりにせず、片方の後に始めただけの行では重なりを片づけない', async () => {
+    seedState({ status: 'open', version: 5 });
+    addStoreWithTenant('store-b', 'account-b', true);
+    const b = { store: 'store-b', account: 'account-b' };
+    insertOp({ id: 'mine-resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2, startedMs: 1000, completedMs: 2000 });
+    insertOp({ id: 'b-refused-stop', ...b, action: 'intake_stop', status: 'failed', reach: 'rejected', target: 1, until: NOW_SEC + 600, startedMs: 1500, completedMs: 1600 });
+    insertOp({ id: 'b-same-resume', ...b, action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2, startedMs: 1500, completedMs: 1600 });
+    expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'confirmed' });
+    insertOp({ id: 'mine-stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 3, until: NOW_SEC + 600, startedMs: 5000, completedMs: 5100 });
+    insertOp({ id: 'b-long-resume', ...b, action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 3, startedMs: 4000, completedMs: 7000 });
+    expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
+    // こちらの停止の後・別の店の再開の返事より前に始めて届いた行では、どちらが後に効いたか決まらない。
+    insertOp({ id: 'mine-between', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 4, startedMs: 6000, completedMs: 6100 });
+    expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
+    insertOp({ id: 'mine-after', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 5, startedMs: 7001, completedMs: 7100 });
     expect(await viewOf('store-shibuya', NOW_SEC)).toMatchObject({ sync: 'confirmed' });
   });
 });
@@ -113,7 +134,7 @@ describe('版なしの行（前の版の Worker が書いた行）は読まな�
       .run(id, action, status, createdAt, createdAt, createdAt, status === 'pending' ? null : createdAt);
   }
 
-  it('前の版が書いた停止（版つきの停止の行が無い）は、期限が過ぎても自動で再開せず「確かめて」、［再開する］で直す', async () => {
+  it('前の版が書いた停止（版つきの停止の行が無い）は、期限が過ぎても自動で再開せず「確かめて」、［再開］で直す', async () => {
     seedState({ status: 'stopped', until: EXPIRES, version: 1 });
     insertLegacy('old-stop', 'intake_stop', 'succeeded', NOW_SEC - 60);
     at(EXPIRES - 1);
@@ -123,7 +144,7 @@ describe('版なしの行（前の版の Worker が書いた行）は読まな�
     expect(sent).toHaveLength(0);
     const listed = (await list()).demaecan!;
     expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'legacy_stop' });
-    expect(listed.checkMessage).toContain('［再開する］');
+    expect(listed.checkMessage).toContain('［再開］を押してください');
     expect((await ackSeen('demaecan')).status).toBe(409);
     expect((await resume(['demaecan'])).status).toBe(200);
     expect((await list()).demaecan).toMatchObject({ intakeStatus: 'open', sync: 'confirmed' });

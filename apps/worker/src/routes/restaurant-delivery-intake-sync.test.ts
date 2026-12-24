@@ -281,7 +281,7 @@ describe('要確認と［確かめました］', () => {
     expect((await list()).demaecan?.checkMark).toBe(seen.checkMark);
   });
 
-  it('停止の期限が過ぎている時は［確かめました］を通さず、［再開する］か［停止する］で送ってもらう', async () => {
+  it('停止の期限が過ぎている時は［確かめました］を通さず、［再開］を押してもらう', async () => {
     seedNeedsCheck();
     at(NOW_SEC + 3600);
     io.readOnly = true;
@@ -292,7 +292,7 @@ describe('要確認と［確かめました］', () => {
     expect(response.status).toBe(409);
     const body = await response.json() as { code: string; error: string };
     expect(body.code).toBe('INTAKE_AUTO_BLOCKED');
-    expect(JSON.stringify(body)).toContain('［再開する］か［停止する］');
+    expect(JSON.stringify(body)).toContain('［再開］を押してください');
     expect(state('demaecan')?.checked_through_version).toBeNull();
   });
 
@@ -300,6 +300,15 @@ describe('要確認と［確かめました］', () => {
     await unknownResumeThenStop();
     expect((await resume(['demaecan'])).status).toBe(200);
     expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+  });
+
+  it('分からない停止は、その返事より後に始めて届いた同じ停止でだけ片づく（前に始めた物では片づかない）', async () => {
+    seedState({ status: 'stopped', until: NOW_SEC + 600, version: 2 });
+    insertOp({ id: 'unknown-stop', action: 'intake_stop', status: 'retryable_failed', reach: 'unknown', target: 1, until: NOW_SEC + 600, startedMs: 1000, completedMs: 2000 });
+    insertOp({ id: 'same-stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 2, until: NOW_SEC + 600, startedMs: 1500, completedMs: 2500 });
+    expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'stop_unconfirmed' });
+    testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET started_at_ms = 2001 WHERE id = 'same-stop'`).run();
+    expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'confirmed' });
   });
 
   it('期限の違う停止は違う結果として要確認にする（期限を相手へ送っているため）', async () => {

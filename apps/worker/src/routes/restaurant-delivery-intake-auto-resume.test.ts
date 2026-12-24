@@ -176,6 +176,23 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     expect(state('ubereats')).toMatchObject({ intake_status: 'stopped' });
   });
 
+  it('3回断られた間は「確認中」、4回目に断られた時に「何度も断られています」を出す', async () => {
+    await stop('demaecan');
+    respond = refused;
+    for (const later of [0, 60, 360]) {
+      at(EXPIRES + later);
+      await readList();
+    }
+    expect(resumeCalls).toHaveLength(3);
+    expect(await readEntry('demaecan')).toMatchObject({ sync: 'sending', checkReason: null });
+    at(EXPIRES + 1260);
+    await readList();
+    expect(resumeCalls).toHaveLength(4);
+    const entry = await readEntry('demaecan');
+    expect(entry).toMatchObject({ sync: 'needs_check', checkReason: 'auto_refused' });
+    expect(entry.checkMessage).toContain('［再開］を押してください');
+  });
+
   it.each([
     { name: '400', reply: async () => new Response('{}', { status: 400 }) },
     { name: '404', reply: async () => new Response('{}', { status: 404 }) },
