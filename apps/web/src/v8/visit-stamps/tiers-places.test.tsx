@@ -166,10 +166,11 @@ describe('カードを作る保存は、押してから全部が成功と分か�
     const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
     return { promise, resolve: (v: unknown) => settle.resolve(v), reject: (e: unknown) => settle.reject(e) }
   }
-  type Outcome = '成功' | '409' | '通信断' | 'ID なし'
+  type Outcome = '成功' | '409' | '422' | '通信断' | 'ID なし'
   const settle = (d: ReturnType<typeof deferred>, outcome: Outcome, ok: unknown) => {
     if (outcome === '成功') d.resolve(ok)
     else if (outcome === '409') d.reject(Object.assign(new Error('ほかの人が先に保存しました（見本）'), { status: 409 }))
+    else if (outcome === '422') d.reject(Object.assign(new Error('保存できませんでした（見本）'), { status: 422 }))
     else if (outcome === '通信断') d.reject(Object.assign(new Error('通信できませんでした（見本）'), { name: 'TypeError' }))
     else d.resolve({ success: true, data: {} })
   }
@@ -186,7 +187,8 @@ describe('カードを作る保存は、押してから全部が成功と分か�
     await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
     return view
   }
-  const cases: Array<[Outcome, Outcome | null]> = [['成功', '成功'], ['成功', '409'], ['成功', '通信断'], ['409', null], ['通信断', null], ['ID なし', null]]
+  // 作成が成功した後の元カードの保存は、はっきり断られても（422）作成は入っているので、結果が分からない扱い。
+  const cases: Array<[Outcome, Outcome | null]> = [['成功', '成功'], ['成功', '409'], ['成功', '422'], ['成功', '通信断'], ['409', null], ['通信断', null], ['ID なし', null]]
 
   describe.each(['B にいる間', 'A に戻った後'] as const)('返事が A→B→A の「%s」に届く', (timing) => {
     it.each(cases)('作成：%s・元カードの保存：%s', async (createOutcome, saveOutcome) => {
@@ -203,9 +205,10 @@ describe('カードを作る保存は、押してから全部が成功と分か�
       }
       await switchTo(view, 'acc-2')
       if (timing === 'B にいる間') await answer()
-      const readsBefore = fx.cards.mock.calls.length
       await switchTo(view, 'acc-1')
       await screen.findByDisplayValue('来店カード')
+      // 戻った A が開いた時の読み込みの後から数える。
+      const readsBefore = fx.cards.mock.calls.length
       if (timing === 'A に戻った後') {
         // 返事待ちの間は、戻った A でも保存できない。
         expect(await screen.findByText('カードの設定の保存の結果を確かめています')).toBeTruthy()
@@ -216,7 +219,7 @@ describe('カードを作る保存は、押してから全部が成功と分か�
       if (allDone) {
         await waitFor(() => expect(screen.queryByText(/保存の結果/)).toBeNull())
         // 送った画面が外れていても、今の画面は成功の後に一覧を読む（作る前の一覧のまま次の種類を選ばせない）。
-        await waitFor(() => expect(fx.cards.mock.calls.length).toBeGreaterThan(readsBefore))
+        if (timing === 'A に戻った後') await waitFor(() => expect(fx.cards.mock.calls.length).toBeGreaterThan(readsBefore))
       } else {
         expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
         expect(screen.getByText('画面を読み直して、カードの内容を見てください')).toBeTruthy()

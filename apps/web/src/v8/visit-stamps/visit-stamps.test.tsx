@@ -1290,6 +1290,7 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     ['409', (d: ReturnType<typeof deferred>) => d.reject(Object.assign(new Error('ほかの人が先に保存しました（見本）'), { status: 409 }))],
     ['通信断', (d: ReturnType<typeof deferred>) => d.reject(networkFailure())],
     ['ID の無い成功', (d: ReturnType<typeof deferred>) => d.resolve({ success: true, data: {} })],
+    ['成功の印の無い返事', (d: ReturnType<typeof deferred>) => d.resolve({ data: { id: 'card-new' } })],
   ] as const)('新しいカードの作成が A→B→A の後に「%s」で返ったら、結果が分からない扱いで読み直しだけ（作成は1回）', async (_label, answer) => {
     fx.cards.mockResolvedValue({ success: true, data: [] })
     const reply = deferred()
