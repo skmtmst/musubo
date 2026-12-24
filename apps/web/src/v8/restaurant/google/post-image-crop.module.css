@@ -18,6 +18,10 @@
 .body { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(var(--crop-side-min), 1fr); gap: var(--space-24); padding: calc(var(--space-24) + var(--space-2)) 0 calc(var(--space-32) + var(--space-12)); }
 .stageWrap, .settings { border-radius: var(--radius-tile); background: var(--color-surface-pearl); padding: var(--space-8); }
 .stage { display: grid; place-items: center; width: 100%; height: var(--crop-stage-h); overflow: hidden; background: var(--crop-stage-bg); }
+/* 余白を付けて入れるときの出来上がり。投稿と同じ形で見せる。 */
+.stage[data-hidden] { display: none; }
+.padPreview { position: relative; height: var(--crop-stage-h); max-width: 100%; margin-inline: auto; overflow: hidden; background: #ffffff; }
+.padPreview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 /* 画像の全体を見せる入れ物。枠の外を暗くする影は、この入れ物の外へはみ出させない。 */
 .canvas { position: relative; max-width: 100%; max-height: 100%; overflow: hidden; }
 .canvas img { display: block; width: 100%; height: 100%; max-width: none; user-select: none; pointer-events: none; }
@@ -42,4 +46,5 @@
 .footer > span { color: var(--color-ink-secondary); font-size: var(--text-caption); }
 .footer > div { display: flex; gap: var(--space-12); flex-shrink: 0; }
 .error { margin: var(--space-12) 0 0; color: var(--color-danger); font-size: var(--text-body); }
+@media (max-width: 720px) { .padPreview { width: 100%; height: auto; } }
 @media (max-width: 720px) { .dialog { padding: calc(var(--space-16) + var(--space-2)); } .body { grid-template-columns: 1fr; padding: calc(var(--space-16) + var(--space-2)) 0; } .stage { height: min(65vw, var(--crop-stage-h)); } .settings { gap: var(--space-14); } .footer { align-items: stretch; flex-direction: column; } .footer > div { justify-content: flex-end; } }
