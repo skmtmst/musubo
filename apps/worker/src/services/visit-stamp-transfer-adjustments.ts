@@ -61,3 +61,22 @@ export async function reverseLegacyVisit(db:D1Database,id:string,guard:{sql:stri
  if(!adjustments.length)statements.push(memberGuard(db,ctx),db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision));
  await stampWriteBatch(db,statements);await completeStampInverseEntry(db,inverse);return true;
 }
+/**
+ * reverseLegacyVisit と対になる戻し。引継の記録が無い旧カードの来店の取消を、旧カードの台帳へ1回だけ戻す。
+ * 旧カード（残高の決まり）の来店・戻しを取り消した行だと確かめられた時だけ書き、書いた（または戻し済み）なら true。
+ * 確かめられない時は false を返し、呼ぶ側が理由つきで止める。期限は取消と同じく見ない。
+ */
+export async function restoreLegacyVisit(db:D1Database,id:string,guard:{sql:string;args:unknown[]}){
+ const e=await db.prepare(`SELECT e.* FROM visit_stamp_entries e JOIN visit_stamp_entries original ON original.id=e.original_id AND original.card_id=e.card_id AND original.kind IN('visit','restore') AND original.delta>0
+  WHERE e.id=? AND e.kind='reverse' AND e.delta<0`).bind(id).first<LegacySource&{id:string;visit_key:string|null}>();
+ if(!e)return false;
+ const card=await rawStampCard(db,e.card_id);if(card.reward_rule!=='balance')return false;
+ if(await db.prepare('SELECT 1 FROM visit_stamp_entries WHERE original_id=?').bind(id).first())return true;
+ const target=await stampCorrectionContext(db,e);
+ const ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id);
+ const allowed=stampCorrectionAllowed(e);
+ await stampWriteBatch(db,[stampCasGuard(db,guard.sql,guard.args),stampCasGuard(db,allowed.sql,allowed.args),
+ db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now'))`).bind(crypto.randomUUID(),e.card_id,target?.friendId??e.friend_id,e.line_account_id,-e.delta,'restore:'+id,id,e.visit_key),
+ memberGuard(db,ctx),db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision)]);
+ return true;
+}

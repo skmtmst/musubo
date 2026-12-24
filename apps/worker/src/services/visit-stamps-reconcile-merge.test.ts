@@ -215,7 +215,7 @@ it('読取後・書込前に案Aが公開された来店復元は409で未処理
  expect(primary.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_visit_queue WHERE visit_id='visit-1'").get()).toEqual({n:1});
 }));
 
-it.fails('読取後・書込前に案Aが公開された来店復元は再実行で1回だけ復元する',withWalPair(async(primary,publisher)=>{
+it('読取後・書込前に案Aが公開された来店復元は再実行で1回だけ復元する',withWalPair(async(primary,publisher)=>{
  const card=await saveStampCard(primary.db,tenant,{name:'旧カード',active:true,accountIds:['shop'],expectedVersion:0,settings});
  await processVisitStampQueue({DB:primary.db} as Env['Bindings'],{visitId:'visit-1'});
  primary.raw.exec("UPDATE rt_reservations SET status='confirmed',customer_version=customer_version+1 WHERE id='visit-1'");
