@@ -186,6 +186,15 @@ describe('1件ずつのやり直し', () => {
     expect(credit()).toBe('settled');
   });
 
+  it('見られない店の成果は、あるとも言わず、動かさない', async () => {
+    add('ev');
+    sqlite.raw.exec("UPDATE staff_members SET account_scope = 'accounts'");
+    staff = { role: 'admin', accountScope: 'accounts' };
+    expect((await list()).status).toBe(404);
+    expect(await answer(await retry())).toEqual([404, 'UNSYNCED_NOT_FOUND']);
+    expect([credit(), audits.length]).toEqual(['settled', 0]);
+  });
+
   const CLOSE = 'affiliate.settlement.close';
   const APPROVE = ['/conversions', 'conversion.approval.edit'];
   it.each([

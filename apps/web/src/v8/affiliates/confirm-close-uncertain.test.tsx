@@ -1129,9 +1129,12 @@ it('締めの窓で断られた時も、その場でやり直せて、締めは�
   const { dialog, submit } = await openClose()
   server.close = () => { server.unsynced = { count: 1, unfixableCount: 0, friendNames: ['田中'] }; server.unsyncedItems = [UNSYNCED_ITEM]; return json({ success: false, code: 'REWARD_SYNC_LEFT', error: 'x', data: server.unsynced }, 409) }
   fireEvent.click(submit)
+  /* 反映が済むと、払う額が変わる。 */
+  server.period = { ...server.period, totalAmount: 2345 }
   await retryOne(within(dialog))
   await within(dialog).findByText('反映は終わりました。もう一度、期間を締められます。')
   expect(server.closes).toHaveLength(1)
+  await within(dialog).findByText('¥2,345')
   fireEvent.click(within(dialog).getByText('閉じる'))
   await waitFor(() => expect(screen.getByRole('button', { name: /期間を締める/ })).toHaveProperty('disabled', false))
 })

@@ -144,7 +144,8 @@ it('一覧を読めない時は、終わったとは言わず、前からの直�
 })
 
 it.each([
-  ['閲覧のみ', () => verifiedStaffRole('viewer'), true, '成果承認の権限が必要です'],
+  ['閲覧のみ', () => verifiedStaffRole('viewer', ['affiliate.settlement.close', '/conversions', 'conversion.approval.edit']), false, '成果承認の権限が必要です'],
+  ['画面が閲覧のみの時のオーナー', () => verifiedStaffRole('owner'), true, '成果承認の権限が必要です'],
   ['承認の権限が無いスタッフ', () => verifiedStaffRole('staff', ['affiliate.settlement.close', '/conversions']), false, '成果承認の権限が必要です'],
   ['成果の画面を見られないスタッフ', () => verifiedStaffRole('staff', ['affiliate.settlement.close', 'conversion.approval.edit']), false, '成果承認の権限が必要です'],
   ['締めの権限が無いスタッフ', () => verifiedStaffRole('staff', ['/conversions', 'conversion.approval.edit']), false, '期間を締める権限が必要です'],
