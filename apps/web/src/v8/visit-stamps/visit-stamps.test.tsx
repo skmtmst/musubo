@@ -1058,6 +1058,9 @@ describe('店を替えた後に届いた読み込みの返事は、今の店の�
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(reads).toBe(2))
     await go(view, route)
+    // 今の店の画面のカードの読み込みが終わってから入力する（A→B は3回目、A→B→A は4回目）。
+    await waitFor(() => expect(reads).toBe(route === 'A→Bの後' ? 3 : 4))
+    await act(async () => {})
     fireEvent.change(await screen.findByDisplayValue('然 来店スタンプカード'), { target: { value: '今の店で入力中' } })
     vi.mocked(notifyToast).mockClear()
     await act(async () => { late.resolve({ success: true, data: [{ ...card, name: '前の店の返事', accountIds: ['acc-1', 'acc-2'] }] }) })
@@ -1069,23 +1072,26 @@ describe('店を替えた後に届いた読み込みの返事は、今の店の�
 
   it.each(routes)('前の店のカード・申請・記録の読み込みの失敗が %s に届いても、誤りを出さない', async (route) => {
     const cardsA = deferred(), paperA = deferred(), logA = deferred()
+    // 今の店の画面の読み込みは、前の店の失敗が届くまで待たせる（読み込み中は誤りの表示が出る形）。
+    const hereLoads = deferred()
     let cardsReads = 0, paperReads = 0, logReads = 0
-    fx.cards.mockImplementation(() => (++cardsReads === 1 ? cardsA.promise : Promise.resolve({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })))
-    fx.paperRequests.mockImplementation((accountId: string) => (accountId === 'acc-1' && ++paperReads === 1 ? paperA.promise : Promise.resolve({ success: true, data: [] })))
-    fx.entries.mockImplementation(({ accountId }: { accountId: string }) => (accountId === 'acc-1' && ++logReads === 1 ? logA.promise : Promise.resolve(entriesOf(accountId, accountId === 'acc-1' ? 'A店の記録' : 'B店の記録'))))
+    fx.cards.mockImplementation(() => (++cardsReads === 1 ? cardsA.promise : hereLoads.promise.then(() => ({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] }))))
+    fx.paperRequests.mockImplementation(() => (++paperReads === 1 ? paperA.promise : hereLoads.promise.then(() => ({ success: true, data: [] }))))
+    fx.entries.mockImplementation(({ accountId }: { accountId: string }) => (++logReads === 1 ? logA.promise : hereLoads.promise.then(() => entriesOf(accountId, accountId === 'acc-1' ? 'A店の記録' : 'B店の記録'))))
     window.history.replaceState(null, '', '/visit-stamps?tab=history')
     const view = render(<VisitStampsV8 />)
     await waitFor(() => { expect(cardsReads).toBe(1); expect(paperReads).toBe(1); expect(logReads).toBe(1) })
     await go(view, route)
-    const here = route === 'A→Bの後' ? 'B店の記録' : 'A店の記録'
-    expect(await screen.findByText(here)).toBeTruthy()
     await act(async () => {
       const failure = new Error('見本の誤り（前の店の読み込み）')
       cardsA.reject(failure); paperA.reject(failure); logA.reject(failure)
     })
     await act(async () => {})
     expect(screen.queryByText(/見本の誤り/)).toBeNull()
-    expect(screen.getByText(here)).toBeTruthy()
+    await act(async () => { hereLoads.resolve(undefined) })
+    const here = route === 'A→Bの後' ? 'B店の記録' : 'A店の記録'
+    expect(await screen.findByText(here)).toBeTruthy()
+    expect(screen.queryByText(/見本の誤り/)).toBeNull()
     expect(screen.getByRole('table', { name: '押した・使った記録' })).toBeTruthy()
   })
 })
