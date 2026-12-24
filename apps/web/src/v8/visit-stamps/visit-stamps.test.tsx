@@ -677,7 +677,8 @@ describe('旧ルールの返却分の入口', () => {
   })
 
   it('期限切れの印の返却は入口を出し、開くと移す・使うとも灰色＋理由（返った個数で書く）', async () => {
-    withRefund(refund({ available: 0, transferable: 0, expiresAt: '2026-12-01T15:00:00.000Z', expired: true }))
+    // 端末の時計に頼らず、サーバーの期限切れの印で両方を灰色にする（期限の日付は先にしておく）。
+    withRefund(refund({ available: 0, transferable: 0, expiresAt: '2999-01-01T00:00:00.000Z', expired: true }))
     const dialog = await openDialog()
     expect((within(dialog).getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(true)
     expect((within(dialog).getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)

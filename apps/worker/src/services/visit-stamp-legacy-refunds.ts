@@ -32,8 +32,8 @@ export async function withLegacyRefunds(db:D1Database,accountId:string,items:Vis
  const refunds=new Map<string,VisitStampLegacyRefund>();
  for(const row of rows){
   const {available,expired,expires_at}=stampLegacyAvailability(row);if(available<1&&!expired)continue;
-  // 返却ごとに足さない。旧カードで共有する残りと、この返却で移せる上限を分けて返す。期限切れは理由が分かるよう印を残して 0。
-  const transferable=expired||row.moved||!row.rooted||!row.closed?0:Math.min(row.delta,available);
+  // 返却ごとに足さない。旧カードで共有する残りと、この返却で移せる上限を分けて返す。期限切れは理由が分かるよう印を残す（残りが 0 なので上限も 0）。
+  const transferable=row.moved||!row.rooted||!row.closed?0:Math.min(row.delta,available);
   const rewards=(JSON.parse(row.settings_json) as VisitStampSettings).rewards.map(({id,name,stamps})=>({id,name,stamps}));
   refunds.set(row.entry_id,{cardId:row.card_id,available,transferable,expiresAt:expires_at,expired,rewards});
  }
