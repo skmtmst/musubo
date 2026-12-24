@@ -90,8 +90,6 @@ it('旧カードが閉じたが最初の引継が終わっていない時は、�
  await setVisit('visited');await reconcileStampVisit(f.db,'restaurant','visit-1');
  expect(count('restore')).toBe(1);expect(legacyBalance()).toBe(balance+3);
 });
- else{expect(restored).toBe(1);expect(legacyBalance()).toBe(balance+3);}
-});
 
 it('別のお客さま・別の店の来店には混ざらない',async()=>{
  const otherCard=(await saveStampCard(f.db,tenant,{name:'別の店のカード',active:true,accountIds:['other'],expectedVersion:0,settings})).id;
