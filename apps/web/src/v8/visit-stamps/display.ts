@@ -167,7 +167,7 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
     }))
   return entries
     .filter((e) => e.kind !== 'reverse')
-    .map((e) => {
+    .map((e): HistoryRow => {
       const reverse = reversedBy.get(e.id)
       const sign = e.delta >= 0 ? '+' : '−'
       const amount = `${sign}${Math.abs(e.delta)} 個`
