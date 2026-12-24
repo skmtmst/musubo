@@ -728,8 +728,10 @@ restaurantCustomerBooking.post('/api/liff/restaurant/referrals',inputJsonBoundar
 restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoundary(),async c=>{
  const self=await identity(c);if(self instanceof Response)return self;
  const lineUid=self.uid;
- const b=await c.req.json<{formId:string;blockId:string;submissionKey:string;allergies?:unknown}>();
+ const b=await c.req.json<{formId:string;blockId:string;submissionKey:string;allergies?:unknown;allergyUnanswered?:unknown}>();
  if(!b || ![b.formId,b.blockId,b.submissionKey].every(v=>typeof v==='string' && v.length>0 && v.length<=200))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['formId','blockId','submissionKey']);
+ // 終わりの画面のアレルギーは「選んだ品目（allergies）」か「一度も答えていない印（allergyUnanswered:true）」のどちらか1つ。両方・印の値違いは断る。
+ if((b.allergyUnanswered!==undefined&&b.allergyUnanswered!==true)||(b.allergyUnanswered===true&&b.allergies!==undefined))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['allergies']);
  // フォームにアレルギーの答えが無く店が必須の時、終わりの画面で選んだ物（予約にだけ付ける）。形は確定の口で確かめる。
  // 形（配列・種類・文字）は、重ねる前・確定済みかどうかより先に確かめる（席の予約の確定と同じ関数）。
  if(b.allergies!==undefined&&!restaurantReservationAllergyShapeOk(b.allergies))return allergyRejection(c,{reason:'invalid',message:'アレルギーを確認してください'});
@@ -773,8 +775,9 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
    if(old.status==='confirmed'||old.status==='cancelled'){
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
     // 確定済みへの送り直しは、席の予約と同じ関数・同じ順で中身を確かめる（混在は400・違う答えは409で保存済みを返す）。
-    // アレルギーの答えを何も送っていない時（フォームに答えが無く、終わりの画面の答えも無い）は比べない（席の予約で送らない時と同じ）。
-    if(old.status==='confirmed'&&(formAllergies.length||b.allergies!==undefined)){
+    // 比べないのは、フォームに答えが無く、終わりの画面でも一度も答えていない印（allergyUnanswered）を送った時だけ。
+    // 印も品目も無い送信は「答えなし」として保存済みと比べる（違えば変更は届いていないと返す）。
+    if(old.status==='confirmed'&&!(b.allergyUnanswered===true&&!formAllergies.length)){
      const resend=confirmedAllergyResend(c,row!,allergies);
      if(resend)return withConfirmedBooking(await resend);
     }
@@ -784,7 +787,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  }else{
    const held=await restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({storeId:picked.storeId,courseId:picked.courseId,guestCount:picked.guestCount,startsAt:picked.startsAt,requestId})},c.env);
    // 仮押さえの口の競合も、同じ依頼の予約が受付済みかを読み直す（受付済みの時だけ予約を付ける）。
-   if(!held.ok)return withConfirmedBooking(held);
+   if(!held.ok)return withConfirmedBooking(held,true);
    const result=await held.json() as {data:{id:string;version:number}};holdId=result.data.id;version=result.data.version;
  }
  // 店がアレルギーを必須にしていて答えが無い時は、断って終わりにせず、席は押さえたまま選ぶ窓を出すための答えを返す。
@@ -798,11 +801,20 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
   * 結果を bookingCheck で必ず付ける：受付済み＝'confirmed'（予約も付ける）、取り消し済み＝'cancelled'、
   * それ以外（予約が無い・押さえのまま）＝'not_confirmed'、読み直せなかった＝'unavailable'（受け付けたか確かめられない）。
   * 同じ日時の別の予約は見ない。
+  * 仮押さえの口で席が埋まった（slot_conflict）返事でも、同じ鍵の予約がもうある時は同時に送った自分の送信なので、
+  * 満席と言わず bookingCheck:'processing'（処理中。同じ組で送り直すと結果が分かる）か 'cancelled' を付ける。
   * お客さまの画面は、予約が付いた返事だけを「受付済み」として扱う（取り消し済みなどの競合を予約済みと見せない）。
   */
- async function withConfirmedBooking(response:Response):Promise<Response>{
+ async function withConfirmedBooking(response:Response,fromHold=false):Promise<Response>{
   if(response.status!==409)return response;
   const body=await response.clone().json().catch(()=>null) as Record<string,unknown>|null;
+  if(fromHold&&body?.error==='slot_conflict'){
+   const own=await db.prepare('SELECT status,hold_expires_at FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked!.storeId,lineUid,requestId).first<{status:string;hold_expires_at:string|null}>().catch(()=>undefined);
+   if(own===undefined)return liffBookingJson(c,{...body,bookingCheck:'unavailable'},409);
+   if(own?.status==='cancelled')return liffBookingJson(c,{...body,bookingCheck:'cancelled'},409);
+   if(own?.status==='confirmed'||(own?.status==='pending'&&Date.parse(own.hold_expires_at??'')>Date.now()))return liffBookingJson(c,{...body,bookingCheck:'processing'},409);
+   return response;
+  }
   if(body?.error!=='request_conflict')return response;
   let row:CustomerReservationRow|null;
   try{

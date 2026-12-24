@@ -287,7 +287,7 @@ it('確定済みの予約へ違うアレルギーを送り直して断られた�
   let calls = 0;
   formBookingFailure = () => (++calls === 1
     ? reply({ success: false, code: 'allergy_required', message: '食べられない物を選んでください', allergyLabel: '食べられない物', allergyOptions: ['卵', 'えび'] }, 400)
-    : reply({ success: false, error: 'request_conflict', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409));
+    : reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409));
   await open('apps', 'page=form&id=f');
   fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
@@ -360,7 +360,7 @@ it('お店が今回の予約を読み直せなかった競合は、失敗と言�
   expect(screen.queryByText(/受け付けられませんでした/)).toBeNull();
   expect(screen.queryByText(/次回のご予約.*が決まりました/)).toBeNull();
   // 取り直すと、お店がもう一度読み直す（ここでは受付済みが分かった）
-  formBookingFailure = () => reply({ success: false, error: 'request_conflict', booking: booking('confirmed') }, 409);
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', booking: booking('confirmed') }, 409);
   fireEvent.click(screen.getByRole('button', { name: '予約を取り直す' }));
   expect(await screen.findByText(/次回のご予約.*が決まりました/)).toBeTruthy();
 });
@@ -386,6 +386,10 @@ const SEAT_TABLE: Array<[string, () => Response, string | null, 'retry' | 'fix' 
   ['400・それ以外の理由', () => reply({ success: false, error: 'saved_answer_required' }, 400), 'このご予約は受け付けられませんでした。回答を確かめて、もう一度送ってください。回答は保存されています。', 'fix'],
   ['404', () => reply({ success: false, error: 'not_found' }, 404), 'このご予約は受け付けられませんでした。お店へお問い合わせください。回答は保存されています。', 'retry'],
   ['500', () => reply({ success: false, error: 'booking_failed' }, 500), UNKNOWN, 'retry'],
+  ['500 なのに受付済みの印と予約（表に無い返事）', () => reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', booking: booking('confirmed') }, 500), UNKNOWN, 'retry'],
+  ['409 受付済みの予約だが印なし（表に無い返事）', () => reply({ success: false, error: 'request_conflict', booking: booking('confirmed') }, 409), UNKNOWN, 'retry'],
+  ['409 slot_conflict・cancelled', () => reply({ success: false, error: 'slot_conflict', bookingCheck: 'cancelled' }, 409), CANCELLED, 'fix'],
+  ['409 slot_conflict・processing が続く', () => reply({ success: false, error: 'slot_conflict', bookingCheck: 'processing' }, 409), 'ご予約を処理しています。少し待ってから「予約を取り直す」を押してください。回答は保存されています。', 'retry'],
   ['通信の失敗', () => { throw new TypeError('Failed to fetch'); }, UNKNOWN, 'retry'],
 ];
 for (const [label, failure, text, mode] of SEAT_TABLE) {
@@ -395,7 +399,7 @@ for (const [label, failure, text, mode] of SEAT_TABLE) {
     await open('apps', 'page=form&id=f');
     fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
     fireEvent.click(screen.getByRole('button', { name: '送信する' }));
-    expect(await screen.findByText(text!)).toBeTruthy();
+    expect(await screen.findByText(text!, {}, { timeout: 3000 })).toBeTruthy();
     if (mode === 'booked') {
       expect(screen.getByText(/次回のご予約.*が決まりました/)).toBeTruthy();
       return;
@@ -414,7 +418,7 @@ for (const [label, failure, text, mode] of SEAT_TABLE) {
 
 it('完了先があるフォームでも、最初の送信で受付済みの予約とぶつかった時は移らずに案内を出す', async () => {
   thanksUrl = true; allergyForm = true;
-  formBookingFailure = () => reply({ success: false, error: 'request_conflict', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409);
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409);
   await open('apps', 'page=form&id=f');
   fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
   fireEvent.change(screen.getByRole('textbox', { name: /食べ物のアレルギー/ }), { target: { value: '卵' } });
@@ -432,4 +436,55 @@ it('完了先があるフォームで、ぶつからずに予約できた時は�
   await waitFor(() => expect(writes.filter(w => w.path.endsWith('/form-booking'))).toHaveLength(1));
   await new Promise(resolve => setTimeout(resolve, 50));
   expect(screen.queryByText(/次回のご予約/)).toBeNull();
+});
+
+it('同じ鍵の同時送信で処理中と返ったら、満席と言わずに同じ組を1回だけ送り直し、受付済みなら予約済みにする', async () => {
+  let calls = 0;
+  formBookingFailure = () => (++calls === 1 ? reply({ success: false, error: 'slot_conflict', bookingCheck: 'processing' }, 409) : reply({ success: true, data: booking('confirmed') }));
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  expect(await screen.findByText(/次回のご予約.*が決まりました/, {}, { timeout: 3000 })).toBeTruthy();
+  expect(screen.queryByText(/ほかの方の予約で埋まりました/)).toBeNull();
+  const reserves = writes.filter(w => w.path.endsWith('/form-booking'));
+  expect(reserves).toHaveLength(2);
+  expect(reserves[1]!.body).toEqual(reserves[0]!.body);
+});
+
+it('終わりの画面で答えていない送信は、未回答の印を付けて送る（品目は付けない）', async () => {
+  failFormBooking = false;
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await screen.findByText(/次回のご予約/);
+  const [sent] = writes.filter(w => w.path.endsWith('/form-booking'));
+  expect(sent!.body).toEqual({ formId: 'f', blockId: 'b', submissionKey: expect.any(String), allergyUnanswered: true });
+});
+
+it('終わりの画面で選んだ品目を送った後に応答が切れたら、取り直しでも同じ品目の組を送り、保存済みと違えば前の内容のままと出す', async () => {
+  let calls = 0;
+  formBookingFailure = () => {
+    calls += 1;
+    if (calls === 1) return reply({ success: false, code: 'allergy_required', message: '食べられない物を選んでください', allergyLabel: '食べられない物', allergyOptions: ['卵', 'えび'] }, 400);
+    if (calls === 2) throw new TypeError('Failed to fetch');
+    return reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409);
+  };
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。');
+  fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '予約を取り直す' }));
+  expect(await screen.findByText('ご予約はすでに受け付けています。食べられない物は前の内容（えび）のままです。変えたい時はお店へご連絡ください。')).toBeTruthy();
+  const reserves = writes.filter(w => w.path.endsWith('/form-booking'));
+  expect(reserves).toHaveLength(3);
+  expect(reserves[1]!.body).toMatchObject({ allergies: [{ kind: 'option', value: '卵' }] });
+  expect(reserves[2]!.body).toEqual(reserves[1]!.body);
+  expect(reserves[2]!.body).not.toHaveProperty('allergyUnanswered');
 });

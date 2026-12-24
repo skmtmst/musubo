@@ -660,6 +660,18 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   expect(booking.allergies).toEqual([{kind:'option',value:'卵'},{kind:'other',value:'キウイ'}]);
   expect(db.raw.prepare('SELECT allergy_note,status FROM rt_reservations WHERE id=?').get(booking.id)).toEqual({allergy_note:'卵、その他：キウイ',status:'confirmed'});
  });
+ it('フォームの欄にアレルギーの答えがある時は、終わりの画面の未回答の印を付けても、確定済みの保存内容と比べる',async()=>{
+  savedAnswer(true,{blocks:[allergyBlock],answers:{answer_allergy:['卵']}});
+  await requireAllergy();
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  expect((await request('/api/liff/restaurant/form-booking',{...body,allergyUnanswered:true})).status).toBe(200);
+  db.raw.prepare("UPDATE rt_reservations SET allergy_note='えび',allergies_json=?").run(JSON.stringify([{kind:'option',value:'えび'}]));
+  const before=db.raw.prepare('SELECT * FROM rt_reservations').all();
+  const again=await request('/api/liff/restaurant/form-booking',{...body,allergyUnanswered:true});
+  expect(again.status).toBe(409);
+  expect(await again.json()).toMatchObject({error:'request_conflict',bookingCheck:'confirmed',savedAllergies:[{kind:'option',value:'えび'}]});
+  expect(db.raw.prepare('SELECT * FROM rt_reservations').all()).toEqual(before);
+ });
  it('フォームにアレルギーの欄が無く店が必須の時は、席を押さえたまま選ぶための答えを返し、選んだ物を付けて確定できる',async()=>{
   await database.saveVersionedAccountSetting(db.db,{accountId:'a1',key:'friend.allergy_options_v1',data:['卵','そば'],expectedVersion:0});
   savedAnswer(true);
@@ -827,14 +839,95 @@ describe('飲食4：コース・フォーム・系列店',()=>{
    expect(response.status).toBe(409);
    expect(await response.json()).toMatchObject({error:'request_conflict',bookingCheck:'confirmed',savedAllergies:ebi,booking:{status:'confirmed'}});
   });
-  it('確定済みでも、アレルギーの答えを何も送らない再試行は受付済みとして通す（席の予約で送らない時と同じ）',async()=>{
+  it('確定済みでも、一度も答えていない印（allergyUnanswered）を付けた再試行だけは比べずに受付済みとして通す',async()=>{
    await setup();
    await request('/api/liff/restaurant/form-booking',body);
    expect((await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi})).status).toBe(200);
    const before=reservation();
-   const again=await request('/api/liff/restaurant/form-booking',body);
+   const again=await request('/api/liff/restaurant/form-booking',{...body,allergyUnanswered:true});
    expect(again.status).toBe(200);
    expect(reservation()).toEqual(before);
+  });
+  it('確定済みに、印も品目も無い送信は「答えなし」として比べ、保存済みと違えば変更は届いていないと返す',async()=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   expect((await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi})).status).toBe(200);
+   const before=reservation(),saved=answer();
+   const again=await request('/api/liff/restaurant/form-booking',body);
+   expect(again.status).toBe(409);
+   expect(await again.json()).toMatchObject({error:'request_conflict',bookingCheck:'confirmed',savedAllergies:ebi,savedAllergyNote:'えび',booking:{status:'confirmed'}});
+   expect(reservation()).toEqual(before);
+   expect(answer()).toEqual(saved);
+  });
+  it.each([
+   ['印と品目の両方',{allergyUnanswered:true,allergies:ebi}],
+   ['印の値が true でない',{allergyUnanswered:'yes'}],
+   ['印が false',{allergyUnanswered:false}],
+  ])('終わりの画面のアレルギーの送り方が矛盾する（%s）時は、何も書かずに断る',async(_label,extra)=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   const before=reservation();
+   const response=await request('/api/liff/restaurant/form-booking',{...body,...extra});
+   expect(response.status).toBe(400);
+   expect(await response.json()).toMatchObject({code:'invalid_form_booking'});
+   expect(reservation()).toEqual(before);
+  });
+  describe('同じ鍵の同時の仮押さえ（後から来た方が席の重なりで断られた）',()=>{
+   // 先に来た送信が同じ鍵の予約を作った直後に、後から来た送信の仮押さえが断られた形を作る。
+   const raceHold=(after:()=>void=()=>{})=>{
+    const real=restaurantCustomerBooking.request.bind(restaurantCustomerBooking);
+    vi.spyOn(restaurantCustomerBooking,'request').mockImplementation((async(input:RequestInfo|URL,init?:RequestInit,env?:unknown)=>{
+     const response=await real(input as never,init as never,env as never);
+     if(new URL(String(input)).pathname!=='/api/liff/restaurant/holds')return response;
+     after();
+     return new Response(JSON.stringify({success:false,error:'slot_conflict'}),{status:409,headers:{'Content-Type':'application/json'}});
+    }) as never);
+   };
+   it('自分の予約が押さえ中なら、満席と言わず処理中の印を付ける。同じ組で送り直すと受付済みになる',async()=>{
+    await setup();
+    raceHold();
+    const first=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+    expect(first.status).toBe(409);
+    expect(await first.json()).toMatchObject({error:'slot_conflict',bookingCheck:'processing'});
+    vi.restoreAllMocks();
+    const again=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+    expect(again.status).toBe(200);
+    expect(reservation()).toMatchObject([{status:'confirmed',allergy_note:'えび'}]);
+    expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
+   });
+   it('自分の予約がもう受付済みでも、処理中の印（送り直すと保存済みと比べる）',async()=>{
+    await setup();
+    raceHold(()=>{db.raw.prepare("UPDATE rt_reservations SET status='confirmed',hold_expires_at=NULL,allergy_note='えび',allergies_json=?").run(JSON.stringify(ebi));});
+    const first=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'卵'}]});
+    expect(await first.json()).toMatchObject({error:'slot_conflict',bookingCheck:'processing'});
+    vi.restoreAllMocks();
+    const again=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'卵'}]});
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({error:'request_conflict',bookingCheck:'confirmed',savedAllergies:ebi});
+   });
+   it('自分の予約が取り消し済みなら、取り消しの印',async()=>{
+    await setup();
+    raceHold(()=>{db.raw.exec("UPDATE rt_reservations SET status='cancelled'");});
+    const first=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+    expect(await first.json()).toMatchObject({error:'slot_conflict',bookingCheck:'cancelled'});
+   });
+   it('自分の予約が押さえの期限切れなら、本当に埋まった時と同じく印を付けない',async()=>{
+    await setup();
+    raceHold(()=>{db.raw.exec("UPDATE rt_reservations SET hold_expires_at=datetime('now','-1 minute')");});
+    const first=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+    const json=await first.json() as Record<string,unknown>;
+    expect(json).toMatchObject({error:'slot_conflict'});
+    expect(json).not.toHaveProperty('bookingCheck');
+   });
+   it('同じ鍵の予約が無い（本当に埋まった）時は、印を付けずに満席のまま返す',async()=>{
+    await setup();
+    vi.spyOn(restaurantCustomerBooking,'request').mockImplementation((async()=>new Response(JSON.stringify({success:false,error:'slot_conflict'}),{status:409,headers:{'Content-Type':'application/json'}})) as never);
+    const first=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+    expect(first.status).toBe(409);
+    const json=await first.json() as Record<string,unknown>;
+    expect(json).toMatchObject({error:'slot_conflict'});
+    expect(json).not.toHaveProperty('bookingCheck');
+   });
   });
  });
  it('100文字を超えるフォームの答えは切らずに断る',async()=>{

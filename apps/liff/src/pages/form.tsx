@@ -7,7 +7,7 @@ import { LiffApiError, liffErrorMessage } from '../lib/api-error.js';
 import { useRequestGeneration } from '../lib/use-request-generation.js';
 import SeatBookingBlock from '../components/seat-booking-block.js';
 import { restaurantBookingApi } from '../lib/api.js';
-import { seatFormBookingFailure, seatFormBookingSuccess, type SeatFormBookingOutcome } from '../lib/seat-form-booking-outcome.js';
+import { seatFormBookingFailure, seatFormBookingSend, seatFormBookingSuccess, type SeatFormBookingOutcome, type SeatFormBookingSend } from '../lib/seat-form-booking-outcome.js';
 import FormReception, { choiceReceptionLabel } from '../components/form-reception.js';
 import { TextInput, ChoiceInput, FieldLabel, FieldCount } from '../components/forms/controls.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -112,6 +112,9 @@ function OtherTextInput({
     </>
   );
 }
+
+/** 同じ鍵の同時送信で「処理中」と返った時、同じ組を送り直すまでの待ち。 */
+const SEAT_RECHECK_MS = 1000;
 
 export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:boolean} = {}) {
   const words = useCustomerWords();
@@ -423,6 +426,10 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [bookingNotice, setBookingNotice] = useState<string | null>(null);
   // 同じ送信の結果として読む（状態は描画まで反映されないため）。案内がある時は完了先へ移らない。
   const bookingNoticeRef = useRef<string | null>(null);
+  /** 席の予約で送った組（鍵・欄ごと）。取り直しは、この組をそのまま送る（一部だけ抜いて送らない）。 */
+  const seatSends = useRef(new Map<string, SeatFormBookingSend>());
+  /** お店が聞いたアレルギーの項目名（取り直しの時に窓を閉じていても、案内に同じ名前を使う）。 */
+  const allergyLabelRef = useRef<string | null>(null);
 
   const submitErrorText = (err: unknown): string => {
     const status = (err as { status?: number }).status;
@@ -455,7 +462,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       setBooked([...made]);
       if (outcome.conflict) {
         // 前の送信で受け付けた予約そのものとぶつかった：変えた内容は届いていないことと、保存済みの内容を見せる（完了先へは移らない）。
-        const notice = allergyKeptNotice(allergyNeed?.label ?? 'アレルギー', outcome.saved);
+        const notice = allergyKeptNotice(allergyNeed?.label ?? allergyLabelRef.current ?? 'アレルギー', outcome.saved);
         bookingNoticeRef.current = notice;
         setBookingNotice(notice);
       }
@@ -466,15 +473,25 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
     setBookingNotice(null);
     bookingNoticeRef.current = null;
     setAllergyNeed(null);
-    for (const { block, picked } of targets) {
+    const rechecked = new Set<string>();
+    for (let index = 0; index < targets.length; index += 1) {
+      const { block, picked } = targets[index]!;
       if (!request.isCurrent(generation)) return null;
       const slot = picked!;
+      // 席の予約の組：終わりの画面で品目を選んだ時だけ新しい組にする。ほかは控えた組（無ければ未回答の印の組）をそのまま送る。
+      const sendKey = `${key}:${block.id}`;
+      const seatSend = slot.kind === 'seats'
+        ? (allergies?.length ? seatFormBookingSend({ formId: id!, blockId: block.id, submissionKey: key }, allergies) : seatSends.current.get(sendKey) ?? seatFormBookingSend({ formId: id!, blockId: block.id, submissionKey: key }))
+        : null;
+      if (seatSend) seatSends.current.set(sendKey, seatSend);
+      // 断られた時の扱いは、今回実際に送った品目で決める（取り直しで控えた組を送った時も同じ）。
+      const sentAllergies = seatSend ? seatSend.allergies : allergies;
       const meetingMode = formMeetingMode(answers[block.name])
         ?? (routingBlock?.id === block.id && routed?.status === 'ready' ? routed.target.meetingMode : null);
       if (style === 'consult' && slot.kind !== 'seats' && !meetingMode) return '会い方を確かめてから日時を選び直してください。回答は保存されています。';
       try {
         const res = slot.kind === 'seats'
-          ? (await restaurantBookingApi.formBooking({formId:id!,blockId:block.id,submissionKey:key,...(allergies?.length ? { allergies } : {})})).data
+          ? (await restaurantBookingApi.formBooking(seatSend!)).data
           : await api.createRequest(
           { menu_id: slot.menuId, staff_id: slot.staffId, starts_at: slot.startsAt, ...(meetingMode ? { meeting_mode: meetingMode } : {}), ...(routingToken.current && routingBlock?.id === block.id ? { routingToken: routingToken.current } : {}) },
           `${key}:booking:${block.id}`,
@@ -493,13 +510,14 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         // 店がアレルギーを必須にしていて答えが無い：断って終わりにせず、ここで選んでもらう。
         const allergyNeeded = formBookingAllergyNeed(err);
         if (allergyNeeded) {
+          allergyLabelRef.current = allergyNeeded.label;
           setAllergyNeed(allergyNeeded);
           setAllergyNeedError(null);
           return allergyNeeded.message;
         }
         // 終わりの画面で選んだ答えが断られた：書き方・「なし」の矛盾は欄の下へ。候補が変わった時は次から「そのほか」で送る。
         const allergyFix = allergyInputProblem(err);
-        if (allergyFix && !allergies?.length) {
+        if (allergyFix && !sentAllergies?.length) {
           // フォームに元からあるアレルギーの欄の答えが断られた：その欄の下に理由を出し、回答を直して送ってもらう（同じ回答の取り直しには誘導しない）。
           const names = collectInputs(layout).filter(input => input.fixedField === 'allergy').map(input => input.name);
           if (names.length) {
@@ -514,7 +532,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           setAllergyNeedError(allergyFix);
           return allergyNeed.message;
         }
-        if (allergies?.length && allergyNeed && allergyRejected(err)) {
+        if (sentAllergies?.length && allergyNeed && allergyRejected(err)) {
           setAllergyNeed({ ...allergyNeed, options: [] });
           setAllergyNeedError(null);
           return 'お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「この内容で予約する」を押してください';
@@ -526,7 +544,16 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         }
         // 席の予約：ぶつかった・断られた・届かなかった時も、対応表の文だけを出す（似た予約から受付済みを推測しない）。
         if (slot.kind === 'seats') {
-          const stopped = applySeatOutcome(seatFormBookingFailure(err, slot.startsAt));
+          const outcome = seatFormBookingFailure(err, slot.startsAt);
+          // 同じ鍵の同時送信で処理中：少し待って、同じ組を1回だけ送り直して自分の結果を読む。
+          if (outcome.kind === 'stop' && outcome.recheck && !rechecked.has(sendKey)) {
+            rechecked.add(sendKey);
+            await new Promise(resolve => setTimeout(resolve, SEAT_RECHECK_MS));
+            if (!request.isCurrent(generation)) return null;
+            index -= 1;
+            continue;
+          }
+          const stopped = applySeatOutcome(outcome);
           if (stopped !== undefined) return stopped;
           continue;
         }
