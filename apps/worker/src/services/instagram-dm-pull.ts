@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
+import { saveInstagramAppReplies, type InstagramAppReply } from './instagram-app-replies.js';
 import {
   INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS,
   normalizeInstagramSenderDisplayName,
@@ -13,7 +14,7 @@ import {
 } from './instagram-sender-profile.js';
 
 /**
- * Meta の会話（Conversations API）から、受け取ったDMを取り込む。
+ * Meta の会話（Conversations API）から、受け取ったDMと、Instagram のアプリから返した返信を取り込む。
  *
  * 受け口（Webhook）への通知は、アプリの審査が終わるまで届かないことがある。
  * 受信箱を開いたときにここで読み込めば、通知を待たずに DM を出せる。
@@ -68,6 +69,21 @@ export function inboundFromMeta(message: MetaMessage, businessId: string): { id:
   return { id, sender, text, receivedAt: new Date(time).toISOString() };
 }
 
+/** Meta の1件が店の返信なら、番号・本文・時刻を取り出す。お客さまのDMや形の崩れたものは null。 */
+export function replyFromMeta(message: MetaMessage, businessId: string): Omit<InstagramAppReply, 'customerId'> | null {
+  const id = message.id, text = message.message;
+  if (message.from?.id !== businessId || typeof id !== 'string' || !id || typeof text !== 'string') return null;
+  const time = typeof message.created_time === 'string' ? Date.parse(message.created_time) : NaN;
+  return Number.isFinite(time) ? { messageId: id, text, sentAt: new Date(time).toISOString() } : null;
+}
+
+/** 会話の相手（お客さま）の番号。1人に決まらない会話は null。 */
+function customerOf(messages: MetaMessage[], participants: MetaSender[], businessId: string): string | null {
+  const ids = new Set([...messages.map((message) => message?.from?.id), ...participants.map((participant) => participant?.id)]
+    .filter((id): id is string => typeof id === 'string' && /^\d{1,24}$/.test(id) && id !== businessId));
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
 function collectSenderHint(
   hints: Map<string, SenderProfileHint>,
   from: MetaSender | undefined,
@@ -101,6 +117,7 @@ async function pullConversationMessages(
   const threads = Array.isArray(payload.data) ? (payload.data as MetaThread[]).slice(0, MAX_THREADS) : [];
   const createdAt = new Date(now).toISOString();
   const senderHints = new Map<string, SenderProfileHint>();
+  const replies: InstagramAppReply[] = [];
   let saved = 0;
   for (const thread of threads) {
     const participants = Array.isArray(thread?.participants?.data) ? (thread.participants!.data as MetaSender[]) : [];
@@ -108,16 +125,22 @@ async function pullConversationMessages(
       if (participant && typeof participant === 'object') collectSenderHint(senderHints, participant, row.instagram_id);
     }
     const messages = Array.isArray(thread?.messages?.data) ? (thread.messages!.data as MetaMessage[]).slice(0, MAX_MESSAGES_PER_THREAD) : [];
+    const customerId = customerOf(messages, participants, row.instagram_id);
     for (const message of messages) {
       if (message && typeof message === 'object') collectSenderHint(senderHints, message.from, row.instagram_id);
       const inbound = message && typeof message === 'object' ? inboundFromMeta(message, row.instagram_id) : null;
-      if (!inbound) continue;
+      if (!inbound) {
+        const reply = customerId && message && typeof message === 'object' ? replyFromMeta(message, row.instagram_id) : null;
+        if (customerId && reply) replies.push({ ...reply, customerId });
+        continue;
+      }
       const result = await db.prepare(
         'INSERT OR IGNORE INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
       ).bind(inbound.id, row.line_account_id, row.id, row.instagram_id, inbound.sender, row.instagram_id, inbound.text, '[]', inbound.receivedAt, createdAt).run();
       saved += result.meta.changes ?? 0;
     }
   }
+  await saveInstagramAppReplies(db, row, replies, now);
   await saveInstagramSenderHints(
     db,
     {
