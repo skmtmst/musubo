@@ -428,8 +428,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const bookingNoticeRef = useRef<string | null>(null);
   /** 席の予約で送った組（鍵・欄ごと）。取り直しは、この組をそのまま送る（一部だけ抜いて送らない）。 */
   const seatSends = useRef(new Map<string, SeatFormBookingSend>());
-  /** お店が聞いたアレルギーの項目名（取り直しの時に窓を閉じていても、案内に同じ名前を使う）。 */
-  const allergyLabelRef = useRef<string | null>(null);
+  /** お店が最後に聞いたアレルギーの欄（項目名・候補）。取り直しの時に欄を閉じていても、案内と選び直しに同じ物を使う。 */
+  const allergyNeedRef = useRef<FormBookingAllergyNeed | null>(null);
 
   const submitErrorText = (err: unknown): string => {
     const status = (err as { status?: number }).status;
@@ -462,7 +462,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       setBooked([...made]);
       if (outcome.conflict) {
         // 前の送信で受け付けた予約そのものとぶつかった：変えた内容は届いていないことと、保存済みの内容を見せる（完了先へは移らない）。
-        const notice = allergyKeptNotice(allergyNeed?.label ?? allergyLabelRef.current ?? 'アレルギー', outcome.saved);
+        const notice = allergyKeptNotice(allergyNeed?.label ?? allergyNeedRef.current?.label ?? 'アレルギー', outcome.saved);
         bookingNoticeRef.current = notice;
         setBookingNotice(notice);
       }
@@ -510,7 +510,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         // 店がアレルギーを必須にしていて答えが無い：断って終わりにせず、ここで選んでもらう。
         const allergyNeeded = formBookingAllergyNeed(err);
         if (allergyNeeded) {
-          allergyLabelRef.current = allergyNeeded.label;
+          allergyNeedRef.current = allergyNeeded;
           setAllergyNeed(allergyNeeded);
           setAllergyNeedError(null);
           return allergyNeeded.message;
@@ -526,14 +526,16 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
             return `${allergyFix}。アレルギーの回答を直して、もう一度送ってください。`;
           }
         }
-        if (allergyFix && allergyNeed) {
+        // 終わりの画面で選んだ組（取り直しで控えた組を送った時も）が断られた：欄を閉じていても、最後に聞いた欄を戻して選び直してもらう。
+        const lastNeed = allergyNeed ?? (sentAllergies?.length ? allergyNeedRef.current : null);
+        if (allergyFix && lastNeed) {
           // 始めに欄を閉じているので、選び直せるように欄を戻してから理由を欄の下に出す。
-          setAllergyNeed(allergyNeed);
+          setAllergyNeed(lastNeed);
           setAllergyNeedError(allergyFix);
-          return allergyNeed.message;
+          return lastNeed.message;
         }
-        if (sentAllergies?.length && allergyNeed && allergyRejected(err)) {
-          setAllergyNeed({ ...allergyNeed, options: [] });
+        if (sentAllergies?.length && lastNeed && allergyRejected(err)) {
+          setAllergyNeed({ ...lastNeed, options: [] });
           setAllergyNeedError(null);
           return 'お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「この内容で予約する」を押してください';
         }

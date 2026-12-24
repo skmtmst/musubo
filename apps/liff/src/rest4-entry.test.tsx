@@ -488,3 +488,33 @@ it('終わりの画面で選んだ品目を送った後に応答が切れたら�
   expect(reserves[2]!.body).toEqual(reserves[1]!.body);
   expect(reserves[2]!.body).not.toHaveProperty('allergyUnanswered');
 });
+
+it('取り直しで送った組（終わりの画面で選んだ品目）が断られたら、フォームの欄ではなく、閉じていた終わりの画面の欄を戻して理由を出す', async () => {
+  allergyForm = true;
+  let calls = 0;
+  formBookingFailure = () => {
+    calls += 1;
+    if (calls === 1) return reply({ success: false, code: 'allergy_required', message: '食べられない物を選んでください', allergyLabel: '食べられない物', allergyOptions: ['卵', 'えび'] }, 400);
+    if (calls === 2) throw new TypeError('Failed to fetch');
+    return reply({ success: false, error: 'invalid_allergy_text', code: 'invalid_allergy_text', message: 'そのほかのアレルギーは文字で書いてください' }, 400);
+  };
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。');
+  fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '予約を取り直す' }));
+  // 終わりの画面の欄が戻り、理由はその欄の下に1回だけ。フォームの欄を直す案内は出さない
+  expect(await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'この内容で予約する' })).toBeTruthy();
+  expect(screen.getAllByText(/そのほかのアレルギーは文字で書いてください/)).toHaveLength(1);
+  expect(screen.queryByText(/アレルギーの回答を直して、もう一度送ってください/)).toBeNull();
+  const reserves = writes.filter(w => w.path.endsWith('/form-booking'));
+  expect(reserves[2]!.body).toEqual(reserves[1]!.body);
+});
