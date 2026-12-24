@@ -1288,6 +1288,12 @@ describe('extractApiErrorData', () => {
     const commonVarImpact = { blockingTotal: 2, canDelete: false }
     expect(extractApiErrorData(JSON.stringify({ data: commonVarImpact }))).toEqual(commonVarImpact)
     expect(extractApiErrorData('<html>proxy error</html>')).toBeUndefined()
+    /* 来店スタンプの処理中だけ操作IDを渡す。ほかの code や形の違う値では今の結果（undefined）のまま。 */
+    expect(extractApiErrorData(JSON.stringify({ error: '処理中です', code: 'operation_pending', operationId: 'op-1_A' }))).toEqual({ operationId: 'op-1_A' })
+    expect(extractApiErrorData(JSON.stringify({ error: '重なっています', code: 'closure_overlap', operationId: 'op-1' }))).toBeUndefined()
+    expect(extractApiErrorData(JSON.stringify({ error: '処理中です', code: 'operation_pending', operationId: 'op 1;drop' }))).toBeUndefined()
+    expect(extractApiErrorData(JSON.stringify({ error: '処理中です', code: 'operation_pending', operationId: 12 }))).toBeUndefined()
+    expect(extractApiErrorData(JSON.stringify({ error: '処理中です', code: 'operation_pending', operationId: 'op-1', data: { a: 1 } }))).toEqual({ a: 1 })
   })
 
   it('旧成果地点APIの409 currentVersionを画面用dataへ渡す', async () => {
