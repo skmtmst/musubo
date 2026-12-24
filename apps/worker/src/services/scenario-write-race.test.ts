@@ -339,6 +339,25 @@ describe('断った時に残す状態', () => {
   });
 });
 
+describe('「1回だけ」の予約とリマインダ', () => {
+  it.each([
+    ['申し込み', 'event_booking', { op: 'register', eventId: 'event' }, giveEvent, BOOK],
+    ['取り消し', 'event_booking', { op: 'cancel', eventId: 'event' }, () => { giveEvent(); giveBooking(); }, CANCEL],
+    ['開始', 'reminder', startReminder, giveReminder, REMIND],
+    ['停止', 'reminder', { op: 'stop', reminderId: 'reminder' }, () => { giveReminder(); giveReminding(); }, UNREMIND],
+  ] as const)('%s：書く瞬間に断られた回は数えず、友だちが戻れば動く', async (_name, type, config, prepare, write) => {
+    prepare();
+    run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json, repeat_on_refire) VALUES ('a', 'store', 'scenario_completed', 0, ?, ?, 0)`, type, JSON.stringify(config));
+    const fire = (db: D1Database) => runScenarioActions(db, { scenarioId: 'store', hook: 'scenario_completed', friendId: 'f', accountId: 'acc-1' });
+    const race = racing(write, () => run(`UPDATE friends SET line_account_id = 'acc-other' WHERE id = 'f'`));
+    expect(await fire(race.db)).toMatchObject({ executed: 0, failed: 1 });
+    expect(race.reached()).toBe(true);
+    run(`UPDATE friends SET line_account_id = 'acc-1' WHERE id = 'f'`);
+    expect(await fire(testDb.db)).toMatchObject({ executed: 1, failed: 0 });
+    expect(await fire(testDb.db)).toMatchObject({ executed: 0, skippedByOnce: 1 });
+  });
+});
+
 describe('共通の実行器に渡す条件', () => {
   const MARK = `'渡した条件' = '渡した条件'`;
   const calls: Array<[string, string, Record<string, unknown>, () => unknown, RegExp]> = [
