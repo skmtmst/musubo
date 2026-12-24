@@ -1135,6 +1135,7 @@ const REPLY_RESULTS: Array<[string, () => Response, '成立' | '記録待ち' | 
   ['版違い', () => refuseClose('VERSION_CONFLICT')(), '断り'],
   ['対象なし', () => refuseClose('NOTHING_TO_CLOSE')(), '断り'],
   ['大きさ', () => refuseClose('TOO_MANY_TO_CLOSE')(), '断り'],
+  ['差し引きの残り', () => refuseClose('DEDUCTION_LEFT')(), '断り'],
   ['権限なし403', () => json({ success: false, error: '権限がありません' }, 403), '断り'],
   ['回数の上限429', () => json({ success: false, error: '回数の上限です' }, 429), '断り'],
   ['サーバーの失敗503', () => json({ success: false, error: 'x' }, 503), '不明'],
