@@ -487,7 +487,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
           oncePerFriend: couponOnce === 'limited' ? initialPayload?.oncePerFriend !== false : couponOnce === 'once',
           ...(countTouched ? { maxUsesPerFriend: couponOnce === 'unlimited' ? null : couponOnce === 'limited' ? initialPayload?.maxUsesPerFriend : 1 } : {}),
           visibility: couponVisibility,
-          ...(couponOpen || initialPayload?.openToAll !== undefined ? { openToAll: couponOpen } : {}),
+          ...(couponOpen || initialPayload?.openToAll !== undefined ? { openToAll: couponOpen && !lottery } : {}),
           lottery,
           ...(lottery ? { lotteryRate: Number(lotteryRate), winnerLimit: Number(winnerLimit) } : {}),
           tapExtras,
@@ -924,7 +924,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                   onChange={value => { setCountTouched(true); setCouponOnce(value); setCouponDraft(current => current.instructions === defaultCouponInstructions(couponOnce !== 'unlimited') ? { ...current, instructions: defaultCouponInstructions(value !== 'unlimited') } : current) }}
                 /></SaveErrorField>
               </div>
-              {host ? null : <div className={styles.typeRow}>
+              {host || lottery ? null : <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>お客さまのクーポン画面</span>
                 <SaveErrorField names={["openToAll"]}><SegmentedControl
                   aria-label="お客さまのクーポン画面"
