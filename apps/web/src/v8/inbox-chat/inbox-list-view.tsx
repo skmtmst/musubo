@@ -30,7 +30,7 @@ import { InboxChannelTabs, type InboxChannelTabsState, type UnconfiguredInboxCha
 import { InboxChannelSetupGuide } from './inbox-empty-guide';
 import { ArrowUpDown, Bookmark, ListFilter } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import ActionMenu from '@/components/shared/action-menu';
 import { ChannelBadge, EmailInboxItem, INBOX_SORT_OPTIONS, InboxSavedView, InboxSort, StatusFilter, buildInboxUrl, formatWaitingDuration, sameYmd } from './inbox-model';
@@ -124,28 +124,6 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
   const sortButtonRef = useRef<HTMLButtonElement>(null)
   const savedSearchRef = useRef<HTMLDivElement>(null)
   const clock = useRelativeClock()
-  useEffect(() => {
-    if (!savedViewsOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || savedViewMenuId) return
-      setSavedViewsOpen(false)
-      savedSearchRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus()
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      if (savedViewMenuId && event.target instanceof Element && event.target.closest('[data-menu-portal]')) return
-      if (event.target instanceof Element && event.target.closest('[data-saved-views-panel]')) return
-      if (event.target instanceof Node && !savedSearchRef.current?.contains(event.target)) {
-        setSavedViewsOpen(false)
-        setSavedViewMenuId(null)
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [savedViewsOpen, savedViewMenuId, setSavedViewsOpen, setSavedViewMenuId])
   const sortLabel = INBOX_SORT_OPTIONS.find((option) => option.value === sortOrder)?.label ?? INBOX_SORT_OPTIONS[0].label
   return (<InboxListPane selected={Boolean(selectedChatId || selectedThreadId)}>
     <InboxListHeader
@@ -183,6 +161,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
             className={styles.toolDotWrap} aria-label={savedSearchLabel} title={savedSearchLabel}
             onClick={() => {
               setSavedViewsOpen((open) => !open)
+              setSavedViewMenuId(null)
               setSavedViewError('')
             }}
             aria-expanded={savedViewsOpen}

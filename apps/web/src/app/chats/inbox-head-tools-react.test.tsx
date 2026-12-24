@@ -269,6 +269,50 @@ describe('頭の3つの印と保存した検索', () => {
     expect(button.getAttribute('aria-expanded')).toBe('true')
   })
 
+  it('保存した検索の操作メニューを開いて外側を押すと上から1枚ずつ閉じる', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="保存した検索"]')!
+    await act(async () => button.click())
+    await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
+    const menuButton = document.querySelector<HTMLButtonElement>('button[aria-label="未対応だけの操作"]')!
+    await act(async () => menuButton.click())
+    await eventually(() => expect(document.querySelectorAll('[data-menu-portal]').length).toBe(2))
+    const operation = [...document.querySelectorAll('button')].find((item) => item.textContent?.includes('保存した検索を削除する'))!
+    expect(operation).toBeTruthy()
+    await act(async () => operation.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(operation.isConnected).toBe(true)
+    await act(async () => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('保存した検索を閉じて開き直すと、行の操作メニューは閉じた状態から始まる', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="保存した検索"]')!
+    await act(async () => button.click())
+    await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="未対応だけの操作"]')!.click())
+    await eventually(() => expect(document.querySelectorAll('[data-menu-portal]').length).toBe(2))
+    await act(async () => button.click())
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => button.click())
+    await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
+    expect(document.querySelector('button[aria-label="未対応だけの操作"]')!.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('[data-menu-portal]').length).toBe(1)
+
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="未対応だけの操作"]')!.click())
+    await eventually(() => expect(document.querySelectorAll('[data-menu-portal]').length).toBe(2))
+    await act(async () => document.dispatchEvent(new CustomEvent('overlay:modal-open', { detail: { owners: [] } })))
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => button.click())
+    await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
+    expect(document.querySelector('button[aria-label="未対応だけの操作"]')!.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('[data-menu-portal]').length).toBe(1)
+  })
+
   it('3つの印は字なしのアイコンだけで吹き出しが付く（F12・オーナー指摘）', async () => {
     await act(async () => root.render(<ChatsPage />))
     for (const label of ['絞り込み', '保存した検索', '対応ルール']) {
