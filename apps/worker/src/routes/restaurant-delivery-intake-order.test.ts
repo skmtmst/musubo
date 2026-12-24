@@ -145,7 +145,7 @@ describe('自動の返事の後（受付中をまだ書いていない）：手�
 });
 
 describe('送る権利の期限の後：自動の送信は「分からない」とし、手で押した操作は通す', () => {
-  it('期限の1秒前はまだ断る', async () => {
+  it('権利の期限に1秒足りない時は断る', async () => {
     seedStop({ until: EXPIRES });
     insertAutoResume({ id: 'auto', until: EXPIRES, status: 'pending', reach: null, completedMs: null, createdAt: EXPIRES });
     at(EXPIRES + INTAKE_SENDING_SECONDS - 1);
