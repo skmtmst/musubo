@@ -461,6 +461,8 @@
 @media (max-width: 1100px) { .editorColumns { grid-template-columns: minmax(0, 1fr); } }
 .editorSide { display: flex; flex-direction: column; gap: var(--space-16); }
 .editorSide { position: sticky; top: var(--space-16); }
+/* 縦に並ぶ幅では、見本を貼り付けず、右の列と同じ幅までにする。 */
+@media (max-width: 1100px) { .editorSide { position: static; width: 100%; max-width: var(--post-editor-side-w); } }
 .postPreview { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-16); border-radius: var(--tpl-rt-band-radius); background: var(--color-surface-pearl); }
 .previewCard { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); border-radius: var(--radius-card); background: var(--color-canvas); box-shadow: var(--shadow-raised-control); }
 .previewShop { margin: 0; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; }
