@@ -12,6 +12,7 @@
 - [列車 12/21 の反映履歴](release-log/unreleased/615-kenta-train-1221.md)
 - [リッチメニューなどで見本URLを使えないようにする修正履歴](release-log/unreleased/605-kenta-richmenu-preview-url-1221.md)
 - [大きいデータでの速度点検の修正履歴](release-log/unreleased/609-kenta-scale-benchmark-fix-1221.md)
+- [自分の二段階認証の解除が出ない不具合の修正履歴](release-log/unreleased/681-claude-self-two-factor-menu.md)
 - [店の業種に合うテンプレートの見本](release-log/unreleased/620-kenta-template-samples-1221.md)
 - [マイルの閲覧専用操作の修正履歴](release-log/unreleased/600-kenta-mileage-viewer-save.md)
 - [店の比較の店の組絞り込みの修正履歴](release-log/unreleased/607-kenta-c18-store-pool-1221.md)
