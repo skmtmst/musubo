@@ -221,9 +221,12 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   /** 確定を一度でも送った仮押さえ（画面を閉じる時に返さない）。 */
   const sentHolds = useRef(new Set<string>());
 
-  // 履歴の項目（location.key）は、押す・端末の戻る／進む・置き換えのどれで URL が変わっても新しくなる（同じ段の URL でも）。
+  // 端末の戻る・進み（POP）で開いた履歴の項目。同じ段の URL へ戻った時も変わる。ボタンで段を変えた時は段が先に変わり、
+  // 自分で書いた URL は後から追いつくので、それでは変えない（追いつく前に押した確定などを終わらせない）。
   const historyEntry = useLocation();
-  const requestContext = JSON.stringify([token, historyEntry.key, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
+  const poppedEntry = useRef(historyEntry.key);
+  if (navigationType === 'POP') poppedEntry.current = historyEntry.key;
+  const requestContext = JSON.stringify([token, poppedEntry.current, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
   // 段・URL・入力が変わったら（どの道でも）今の操作を終わらせ、その操作の busy を下ろす（use-seat-operation.ts）。
   const ops = useSeatOperation<SubmittingKind>(requestContext, () => {
     waitlistRemoveBusyRef.current = false;
