@@ -106,6 +106,17 @@ it('遅れて届いた状態は、表示している人が替わった後は出�
   expect(screen.queryByText(/処理中：/)).toBeNull()
 })
 
+it('読み直した後に届いた古い状態は、同じ人のままでも出さない', async () => {
+  let answer: (value: unknown) => void = () => {}
+  api.operation.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+  const { rerender } = render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} held={heldOf('op-old')} onRevoked={() => {}} />)
+  await waitFor(() => expect(api.operation).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-old'))
+  rerender(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={1} held={null} onRevoked={() => {}} />)
+  expect(await screen.findByText('使える特典 2件')).toBeTruthy()
+  await act(async () => { answer({ success: true, data: { id: 'op-old', status: 'pending', total: 3, applied: 1 } }) })
+  expect(screen.queryByText(/処理中：/)).toBeNull()
+})
+
 it('［続ける］は同じ描画中に2回押しても送信は1回', async () => {
   api.operation.mockResolvedValue({ success: true, data: { id: 'op-3', status: 'pending', total: 2, applied: 0 } })
   api.resume.mockImplementation(() => new Promise(() => {}))
