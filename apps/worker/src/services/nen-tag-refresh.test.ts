@@ -307,9 +307,9 @@ describe('対象にしてよいと確かめられた店だけ触る', () => {
 });
 
 /** 処理の途中か、これから再開される EC の出来事。 */
-function ecEvent(id: string, { status = 'retryable_failed', event = 'failed', attempts = 0, to = id as string | null, customer = null as string | null, source = 'eccube:a' } = {}): void {
+function ecEvent(id: string, { status = 'retryable_failed', event = 'failed', attempts = 0, to = id as string | null, customer = null as string | null, source = 'eccube:a', retryAt = '2026-12-31T00:00:00.000Z' as string | null } = {}): void {
   run("INSERT INTO ec_events(id,source,external_event_id,event_type,line_account_id,customer_id,line_user_id,payload,status,received_at,updated_at) VALUES('e-'||?,?,'x-'||?,'ec.order.confirmed','a',?,?,'{}',?,'x','x')", id, source, id, customer, to, event);
-  run("INSERT INTO ec_action_executions(id,event_id,line_account_id,action_type,rule_version,idempotency_key,status,attempt_count,created_at,updated_at) VALUES('w-'||?,'e-'||?,'a','process','1','k-'||?,?,?,'x','x')", id, id, id, status, attempts);
+  run("INSERT INTO ec_action_executions(id,event_id,line_account_id,action_type,rule_version,idempotency_key,status,attempt_count,next_retry_at,created_at,updated_at) VALUES('w-'||?,'e-'||?,'a','process','1','k-'||?,?,?,?,'x','x')", id, id, id, status, attempts, status === 'retryable_failed' ? retryAt : null);
 }
 function memberLink(friendId: string, source: string, shopKey: string): void {
   db.raw.pragma('foreign_keys = OFF');
@@ -548,12 +548,49 @@ describe('誰の EC の出来事を待つか', () => {
   test.each([
     ['済んだ', { status: 'succeeded', event: 'processed' }], ['送らずに終えた', { status: 'skipped', event: 'skipped' }], ['上限まで失敗した', { status: 'permanent_failed' }], ['回数を使い切った', { attempts: 3 }],
     ['処理は済み、控えだけが残った', { status: 'processing', event: 'processed' }], ['相手が決まらない', { status: 'pending', event: 'identity_pending' }],
+    ['次の時刻が無い昔の失敗', { attempts: 1, retryAt: null }], ['昔の失敗を送り直した処理が、途中で止まったまま', { attempts: 1, retryAt: null, event: 'processing' }],
   ])('もう再開しない出来事は待たない：%s', async (_name, options) => {
     shop('a');
     const id = friend('f1');
     ecEvent(id, options);
     expect(await waits()).toBe(false);
     expect(has(id, NEN_TAG.member)).toBe(true);
+  });
+});
+
+describe('EC の処理の途中で、結び付きや昔の失敗が変わる時', () => {
+  test('次の時刻が無い昔の失敗でも、EC が送り直して処理している間は待つ', async () => {
+    shop('a');
+    const id = friend('f1');
+    ecEvent(id, { attempts: 1, retryAt: null, event: 'processing' });
+    run('UPDATE ec_events SET updated_at=?', minutes(-1).toISOString());
+    expect(await scheduled(at(0))).toMatchObject({ skipped: 1 });
+    expect(await scheduled(at(0.25))).toMatchObject({ skipped: 0 });
+    expect(has(id, NEN_TAG.member)).toBe(true);
+  });
+
+  // f1 は処理を始めた時に決まった本人、f2 は途中の変更の後に決まる別の人。
+  test.each([
+    ['結び付きが外れる', () => { memberLink('f1', 'eccube:a', 'shop.test'); }, "UPDATE ec_identity_links SET unlinked_at='x'", 'f2'],
+    ['別の人へ結び付く', () => undefined, 'link', 'f1'],
+  ])('注文の情報を残した後に%s：始めに決まった本人のタグには触らず、本人の自動化が動く', async (_name, before, change, line) => {
+    shop('a');
+    connect('connected');
+    for (const id of ['f1', 'f2']) friend(id);
+    ecEvent('f2', { status: 'pending', event: 'received', customer: '7' });
+    before();
+    automation(NEN_TAG.purchaseFirst);
+    const received = await interleave(/^SELECT customer_id, orders_json, subscription_json, purchase_count/, (target) => processEcEvent(target, {
+      account: db.raw.prepare("SELECT * FROM line_accounts WHERE id='a'").get() as never, lineAccountId: 'a', eventRowId: 'e-f2', now: at(0).toISOString(),
+      event: { event_id: 'x-f2', event_type: 'ec.order.confirmed', customer_id: 7, line_user_id: line, occurred_at: at(0).toISOString(), order: { number: 'N-1', total: 3_000 } } as never,
+    }), async () => {
+      expect(count("SELECT COUNT(*) n FROM nen_ec_member_snapshots WHERE friend_id='f1' AND purchase_count=1")).toBe(1);
+      if (change === 'link') memberLink('f2', 'eccube:a', 'shop.test');
+      else run(change);
+      await scheduled(at(0));
+      expect([has('f1', NEN_TAG.purchaseFirst), waitingIds('a').includes('f1')]).toEqual([false, true]);
+    });
+    expect([received, has('f1', NEN_TAG.purchaseFirst), fired(NEN_TAG.purchaseFirst)]).toEqual(['processed', true, 1]);
   });
 });
 
@@ -622,6 +659,16 @@ describe('見送った人・失敗した人と、進む位置', () => {
     expect(position().last).toBe('f0019');
     for (let day = 0.5; day < 3; day += 0.25) await scheduled(at(day)).catch((error: Error) => { expect(error.message).toBe('nen_tag_refresh_all_failed'); });
     expect(has('f0041', NEN_TAG.member)).toBe(true);
+  });
+
+  test.each([['満杯', 200], ['あと5人で満杯', 195]])('一覧が%sの時に、次に見る人が全員失敗しても、同じ所で止まり続けない', async (_name, size) => {
+    shop('a');
+    const ids = friends(0, 211);
+    setting('nen_tag_refresh', JSON.stringify({ waiting: ids.slice(0, size).map((id) => ({ id, at: at(-1).toISOString() })), excluded: null }));
+    run("INSERT INTO nen_tag_refresh_state(id,last_friend_id,cycle_started_at,updated_at) VALUES(1,'f0199',?,?)", at(-1).toISOString(), at(-1).toISOString());
+    breakWrites("NEW.friend_id < 'f0210'");
+    for (let round = 0; round < 3; round += 1) await scheduled(at(round / 4)).catch((error: Error) => { expect(error.message).toBe('nen_tag_refresh_all_failed'); });
+    expect([has('f0210', NEN_TAG.member), waitingIds('a').length]).toEqual([true, 200]);
   });
 
   test('1人のデータが読めない時も、ほかの人は進む', async () => {

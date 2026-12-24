@@ -119,10 +119,7 @@ async function refreshScheduledNenTags(db: D1Database, now: Date): Promise<NenTa
   const results = await alignFriends(db, active, [...again, ...fresh], now);
   const freshResults = results.slice(again.length);
   const known = new Set([...waiting.values()].flat().map((item) => item.id));
-  // 初めて見た人まで全員が失敗した時は、DB などの不調かもしれないので、位置を進めずに失敗を知らせる。
-  // 前にも書けなかった人だけなら、その人たちは覚えてあるので、先へ進む。
   const everyoneFailed = freshResults.length > 0 && freshResults.every(({ written }) => written.outcome === 'failed');
-  const stay = everyoneFailed && fresh.some((friend) => !known.has(friend.id));
 
   for (const { id, shopId } of early) waiting.set(shopId, waiting.get(shopId)!.filter((item) => item.id !== id));
   for (const { friend, written } of results) {
@@ -130,6 +127,10 @@ async function refreshScheduledNenTags(db: D1Database, now: Date): Promise<NenTa
     if (written.outcome !== 'written' && list.length < WAITING_LIMIT) list.push({ id: friend.id, at: nowText });
     waiting.set(friend.line_account_id, list);
   }
+  // 全員が失敗した時は、DB などの不調かもしれないので、失敗を知らせて同じ所からもう一度試す。
+  // 留まるのは、この回で新しく覚えた人がいる時だけ。もう覚えてある人と、一覧が満杯で覚えられない人だけなら、先へ進む（満杯のまま同じ所で止まり続けないため）。
+  const remembered = new Set([...waiting.values()].flat().map((item) => item.id));
+  const stay = everyoneFailed && fresh.some((friend) => !known.has(friend.id) && remembered.has(friend.id));
   const cursor = stay ? position.last_friend_id : hasMore ? fresh.at(-1)!.id : null;
   // 対象の店が1つも無い間は、位置をそのままにする。
   const finished = cursor === null && active.size > 0;
