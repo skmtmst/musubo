@@ -20,6 +20,7 @@ import TruncatedText from './truncated-text'
 import SegmentedControl from './segmented'
 import Notice from './notice'
 import {BookingBlock,BookingSlot} from './booking-controls'
+import {emptyValue} from './empty-value'
 import {BookingVisibleLegend,BookingLegendHelp,BookingLegendItem,BookingStatus,BookingCardContent,ReservationSource,BookingNowLine,BookingGap,BookingDetail} from './booking-presentation'
 import {bookingStateLabels,reservationBookingState,reservationStatusLabel,reservationGapMinutes,type BookingState} from './booking-state'
 export {ReservationSource} from './booking-presentation'
@@ -56,14 +57,21 @@ function allergyDisplay(value:unknown, truncate=false){
  const label=typeof value==='string'?value.trim():state.values.join('・');
  return truncate?<TruncatedText value={label}/>:<StatusBadge size="dining" tone="info" surface="white">{label}</StatusBadge>;
 }
+/** 見落とすと危ないので、アレルギーがある時だけ赤で出す。 */
+function AllergyText({value}:{value:string|null}){
+ const state=classifyAllergy(value).state
+ return state==='present'?<span className={styles.allergyText}>{value}</span>:<>{state==='none'?'なし（確認済み）':emptyValue('unconfigured')}</>
+}
 export function ReservationDining({entry,dense=false,presentation,title='飲食'}:{entry:ReservationBoardEntry;dense?:boolean;presentation?:'detail';title?:string}) {
  if(dense){
  const facts=<ReservationFacts presentation={presentation} items={[{label:'アレルギー',value:allergyDisplay(entry.dining?.allergy??entry.currentAllergy)},{label:'記念日',value:entry.dining?.anniversary||'—'},...(entry.dining?.seatPreference?[{label:'席の好み',value:entry.dining.seatPreference}]:[]),...(entry.dining?.courseAllergens?.length?[{label:'コースの注意',value:entry.dining.courseAllergens.join('・')}]:[]),...(entry.currentAllergy&&entry.dining?.allergy&&entry.currentAllergy!==entry.dining.allergy?[{label:'今回の注意',value:entry.currentAllergy}]:[])]}/>
  return presentation==='detail'?<DetailSection title={title}>{facts}</DetailSection>:<div className={styles.denseDining}><strong>飲食（顧客情報と同じ段）</strong>{facts}</div>
  }
+ const recorded=entry.dining?.allergy?.trim()||null,current=entry.currentAllergy?.trim()||null
+ const same=(a:string|null,b:string|null)=>JSON.stringify([...classifyAllergy(a).values].sort())===JSON.stringify([...classifyAllergy(b).values].sort())&&classifyAllergy(a).state===classifyAllergy(b).state
  return <div className={styles.dining}><strong>{title}</strong><dl>
- <div><dt>今回の注意</dt><dd>{entry.currentAllergy?.trim()?entry.currentAllergy:'—'}</dd></div>
- <div><dt>アレルギー</dt><dd>{entry.dining?.allergy?.trim()?entry.dining?.allergy:'—'}</dd></div>
+ <div><dt>アレルギー</dt><dd><AllergyText value={current&&same(recorded,current)?current:recorded??current}/></dd></div>
+ {recorded&&current&&!same(recorded,current)?<div><dt>今回の注意</dt><dd><AllergyText value={current}/></dd></div>:null}
  <div><dt>記念日</dt><dd>{entry.dining?.anniversary?.trim()?entry.dining?.anniversary:'—'}</dd></div>
  <div><dt>席の好み</dt><dd>{entry.dining?.seatPreference?.trim()?entry.dining?.seatPreference:'—'}</dd></div>
  <div><dt>コースの注意</dt><dd>{entry.dining?.courseAllergens?.join('・')||'—'}</dd></div>
@@ -194,10 +202,12 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const boardBody = axis==='floor'&&floor ? (hasFloorShell ? <div className={styles.floorArea} onClick={onSelectFloorTable?e=>{if(e.target===e.currentTarget)onSelectFloorTable('')}:undefined}>{floorBody}</div> : floorBody) : axis==='list'||compact ? renderList?.()??list(entries) : axis==='month' ? <ReservationMonth resources={resources} key={onMonthDay ? renderedDays[0].slice(0,7) : undefined} onDayLedger={onMonthDay} month={renderedDays[0].slice(0,7)} entries={entries} onOpen={onOpen} readableNames={monthNamePresentation==='readable'}/> : <>{renderedDays.map(timeline)}</>
  /* 操作が1行の台帳は［印の見方］を操作の行に置き、印の見方だけの行を作らない。 */
  const legendInToolbar=!!singleRowToolbar&&!compact&&axis!=='list'
+ /* 確定だけの日は、印を見分ける相手が無いので出さない。全部の見方は「？」で開ける。 */
+ const legendNeeded=shownStates.some(state=>state!=='confirmed')
  const contents = <>
  {singleRowToolbar ? <ListToolbarFrame singleRow><ListToolbarRow data-control-row>{toolbar}{!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={[{value:'resource',label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list',label:'一覧'},{value:'month',label:'月'}]}/>:null}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button></ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> :  <div className={styles.toolbar} data-control-row>{toolbar}{columns==='today'?<><IconButton aria-label="印刷" onClick={()=>void print()} disabled={printing}><Printer size={16}/></IconButton><button ref={axisAnchor} type="button" className={styles.axisButton} aria-label={`予約の軸：${axisName[axis]}`} aria-haspopup="menu" aria-expanded={axisMenu} onClick={()=>setAxisMenu(!axisMenu)}>{axisName[axis]}</button><ActionMenu open={axisMenu} anchorRef={axisAnchor} onClose={()=>setAxisMenu(false)} items={(['list','resource',...(floor?['floor']:[]),'month'] as ReservationAxis[]).map(value=>({id:value,label:axisName[value],onSelect:()=>change(value)}))}/></>:!compact&&!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={[{value:'resource',label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list',label:'一覧'},{value:'month',label:'月'}]}/>:null}{kind==='seats'?<div className={styles.toolbarEnd}>{trailingToolbar}{columns!=='today'?<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()}><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</div>:<>{trailingToolbar}{columns!=='today'?<Button presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()}><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</>}{kind==='seats'&&!legend&&!notice&&!compact&&axis!=='list'&&shownStates.length===0?<BookingVisibleLegend dense states={shownStates}/>:null}</div>}
- {legend||(!compact&&axis!=='list'&&!(kind==='seats'&&shownStates.length===0)&&!(legendInToolbar&&shownStates.length===0))?<div className={styles.stateLegend}>{legend?<span className={styles.sourceLegend}>{legend}</span>:null}{!compact&&axis!=='list'?<BookingVisibleLegend dense states={shownStates} inline={!!legend} help={!legendInToolbar}/>:null}</div>:null}
- {error?<Notice tone="danger">{error}</Notice>:null}{notice&&kind==='seats'&&!legend&&!compact&&axis!=='list'&&shownStates.length===0&&!legendInToolbar?<div className={styles.noticeWithLegend}>{notice}<BookingVisibleLegend dense states={shownStates}/></div>:notice}
+ {legend||(!compact&&axis!=='list'&&!(kind==='seats'&&shownStates.length===0)&&!(legendInToolbar&&!legendNeeded))?<div className={styles.stateLegend}>{legend?<span className={styles.sourceLegend}>{legend}</span>:null}{!compact&&axis!=='list'?<BookingVisibleLegend dense states={shownStates} inline={!!legend} help={!legendInToolbar}/>:null}</div>:null}
+ {error?<Notice tone="danger">{error}</Notice>:null}{notice&&kind==='seats'&&!legend&&!compact&&axis!=='list'&&shownStates.length===0&&!legendInToolbar?<div className={styles.noticeWithLegend}>{notice}<BookingVisibleLegend dense states={shownStates}/></div>:notice&&legendInToolbar&&!legendNeeded?<div className={styles.noticeBelowToolbar}>{notice}</div>:notice}
  <div className={styles.screen}><CalendarPeriod period={axis==='month'?renderedDays[0].slice(0,7):axis==='resource'?renderedDays[0]:''} scope={axis} bleed={axis!=='list'}>{renderBody?renderBody(boardBody):boardBody}</CalendarPeriod></div>
  {printing?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{printContext??[...new Set((printRows??entries).map(e=>e.scopeId))].join('・')}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printRows??entries} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printRows??entries,true)}</div>,document.body):null}
  </>

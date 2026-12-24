@@ -26,6 +26,14 @@ import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock,
 import { shouldRestrictRestaurantReservationPii } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
+/** 席が取れない理由。卓を選んだ時は、人数の問題に読めないように卓の事情を返す。 */
+function noTableFailure(tableId: string | null | undefined, available: ReadonlyArray<{ id: string; tableIds?: string[] }>) {
+  if (!tableId) return { success: false, code: 'availability_conflict', error: '人数が入る空き卓がありません' } as const;
+  return available.some(table => table.id === tableId || table.tableIds?.includes(tableId))
+    ? { success: false, code: 'availability_conflict', error: '卓が決まっていない予約の分の席が足りなくなるため、受けられません。先にその予約の卓を決めてください' } as const
+    : { success: false, code: 'table_conflict', error: 'その卓には、同じ時間に予約か仮押さえが入っています。別の卓を選んでください' } as const;
+}
+
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
   const organization = await organizationFor(c);
@@ -173,9 +181,9 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
       return inputError(c,{success:false,error:'卓に入る人数を確認してください'},400,['guestCount','tableId']);
     const selected=capacity.select({startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,tableId:checked.value.tableId});
     const tableId=checked.value.tableId || (capacity.settings.enabled?(selected?.id??null):null);
-    if(!selected || !candidates.some(t=>t.id===selected.id||t.tableIds?.includes(selected.id)))return c.json({success:false,code:'availability_conflict',error:'人数が入る空き卓がありません'},409);
+    if(!selected || !candidates.some(t=>t.id===selected.id||t.tableIds?.includes(selected.id)))return c.json(noTableFailure(checked.value.tableId,candidates),409);
     if (tableId && await overlappingReservationExists(dbFor(c.env, storeId), storeId, tableId, checked.value.startsAt, checked.value.endsAt, undefined, c.env)) {
-      return c.json({ success: false, error: '同じ卓に重なる時間の予約があるため登録できません' }, 409);
+      return c.json({ success: false, code: 'table_conflict', error: '同じ卓に重なる時間の予約があるため登録できません' }, 409);
     }
     const id = crypto.randomUUID();
     const savedSource = body.source === 'phone' ? 'phone' : 'manual';
@@ -271,9 +279,9 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     const capacity=await restaurantSeatCapacity(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt);
     const selected=capacity.select({startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,tableId:checked.value.tableId});
     const tableId=checked.value.tableId || (capacity.settings.enabled?(selected?.id??null):null);
-    if(!selected || !candidates.some(t=>t.id===selected.id||t.tableIds?.includes(selected.id)))return c.json({success:false,code:'availability_conflict',error:'人数が入る空き卓がありません'},409);
+    if(!selected || !candidates.some(t=>t.id===selected.id||t.tableIds?.includes(selected.id)))return c.json(noTableFailure(checked.value.tableId,candidates),409);
     if (tableId && await overlappingReservationExists(dbFor(c.env, storeId), storeId, tableId, checked.value.startsAt, checked.value.endsAt, undefined, c.env)) {
-      return c.json({ success: false, error: '同じ卓に重なる時間の予約があるため登録できません' }, 409);
+      return c.json({ success: false, code: 'table_conflict', error: '同じ卓に重なる時間の予約があるため登録できません' }, 409);
     }
     const id = crypto.randomUUID();
     const db = dbFor(c.env, storeId);

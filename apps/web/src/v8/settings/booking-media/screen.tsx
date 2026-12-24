@@ -102,12 +102,15 @@ type ResumingTarget = {
   alreadyEnabled: boolean
 }
 
+/** Google の予約は専用の画面で扱う。 */
+const isGoogleMedium = (code: string) => code === 'google' || code === 'google_reservation'
+
 /** 予約メールの取り込みを店舗×媒体ごとに止める・再開できる媒体か。 */
 export function isEmailImportTarget(
   row: Pick<MediaRow, 'acceptsReservations' | 'code' | 'emailImportSupported'>,
   channel: ChannelState | undefined,
 ): boolean {
-  if (!row.acceptsReservations || row.code === 'google' || row.code === 'google_reservation') return false
+  if (!row.acceptsReservations || isGoogleMedium(row.code)) return false
   if (typeof row.emailImportSupported === 'boolean') return row.emailImportSupported
   if (typeof channel?.emailImportSupported === 'boolean') return channel.emailImportSupported
   return false
@@ -131,6 +134,10 @@ export function checkHttpsUrl(value: string): { ok: true; value: string | null }
 export function shortUrl(url: string): string {
   return url.replace(/^https:\/\//, '')
 }
+
+/** 候補に無い媒体を、名前を入れて足す時の値。 */
+const OTHER_MEDIUM = 'other-medium'
+const NEW_MEDIUM_NOTE = '予約を受けないグルメ媒体（口コミ・紹介のサイトなど）を足します。予約メールは取り込みません。予約サイトは、予約メールを取り込むと自動で現れます。足したら行の「…」から URL を入れます。'
 
 /** グルメ媒体のコード（gourmet_ で始まる英小文字・数字）。名前からは作れないので時刻から作る。 */
 export function gourmetCode(now = Date.now()): string {
@@ -241,6 +248,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const [editErrors, setEditErrors] = useState<{ page?: string; login?: string }>({})
   const [adding, setAdding] = useState(false)
   const [addName, setAddName] = useState('')
+  const [addCode, setAddCode] = useState('')
   const [addError, setAddError] = useState('')
   const [addNameError, setAddNameError] = useState('')
   const [addBusy, setAddBusy] = useState(false)
@@ -371,10 +379,12 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     if (!editing) return
     const page = checkHttpsUrl(editPage)
     const login = checkHttpsUrl(editLogin)
-    const errors = { page: !page.ok ? page.message : undefined, login: !login.ok ? login.message : undefined }
+    /* 候補から選んだ媒体は、どちらかの URL が入って初めて一覧に並ぶ。空のまま閉じて何も起きないのを防ぐ。 */
+    const nothingToAdd = page.ok && login.ok && !page.value && !login.value && addableRows.some((row) => row.code === editing.code)
+    const errors = { page: !page.ok ? page.message : nothingToAdd ? 'どちらかの URL を入れてください' : undefined, login: !login.ok ? login.message : undefined }
     setEditErrors(errors)
-    if (!page.ok || !login.ok) {
-      const field = document.getElementById(!page.ok ? 'media-page-url' : 'media-login-url')
+    if (!page.ok || !login.ok || nothingToAdd) {
+      const field = document.getElementById(!page.ok || nothingToAdd ? 'media-page-url' : 'media-login-url')
       field?.focus(); field?.scrollIntoView({ block: 'center' })
       return
     }
@@ -632,6 +642,16 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     .sort((a, b) => mediaOrder(a.code) - mediaOrder(b.code))
   const otherRows = rows.filter((row) => !connectedRows.includes(row) && (row.code.startsWith('gourmet_') || row.pageUrl || row.loginUrl || dirty.some((item) => item.code === row.code)))
 
+  /* まだリンクが無い媒体は「媒体を足す」の候補にする。Google は専用の画面があるので出さない。 */
+  const addableRows = rows.filter((row) => !isGoogleMedium(row.code) && !connectedRows.includes(row) && !otherRows.includes(row))
+  const addingRow = addableRows.find((row) => row.code === addCode)
+  const addsOther = !addingRow
+  const confirmAdd = () => {
+    if (!addingRow) return addMedium()
+    setAdding(false)
+    openEdit(addingRow)
+  }
+
   let table
   if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
   else if (!saved) table = <ListState kind="loading" />
@@ -757,7 +777,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               title="ほかの媒体のリンク"
               help="予約は取り込まず、リンクだけを持つ媒体です。ダッシュボードの「予約サイト・グルメ媒体」から開けます。"
               helpLabel="ほかの媒体のリンクの説明"
-              actions={<PermissionGatedButton size="compact" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
+              actions={<PermissionGatedButton size="compact" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddCode(addableRows[0]?.code ?? ''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
             />
             {otherRows.length === 0 ? <p className={styles.text}>まだありません。</p> : <ul className={styles.linkList}>
               {otherRows.map((row) => <li key={row.code} className={styles.linkRow} data-dirty={dirty.some((item) => item.code === row.code) || undefined}>
@@ -975,18 +995,21 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       <Dialog
         open={adding}
         title="媒体を足す"
-        description="予約を受けないグルメ媒体（口コミ・紹介のサイトなど）を足します。予約メールは取り込みません。予約サイトは、予約メールを取り込むと自動で現れます。足したら行の「…」から URL を入れます。"
-        confirmLabel="足す"
+        description={addableRows.length === 0 ? NEW_MEDIUM_NOTE : 'リンクだけを持つ媒体を足します。予約メールは取り込みません。'}
+        confirmLabel={addsOther ? '足す' : '次へ'}
         busy={addBusy}
-        confirmDisabled={!addName.trim()}
+        confirmDisabled={addsOther && !addName.trim()}
         confirmDisabledReason="媒体の名前を入れてください"
-        onConfirm={() => addMedium()}
+        onConfirm={() => confirmAdd()}
         onCancel={() => setAdding(false)}
         error={addError || undefined}
       >
-        <Field label="媒体の名前" htmlFor="media-name" required error={addNameError}>
+        {addableRows.length ? <Field label="媒体" required>
+          <Select aria-label="媒体" value={addCode} onChange={(value) => { setAddCode(value); setAddError(''); setAddNameError('') }} options={[...addableRows.map((row) => ({ value: row.code, label: row.name })), { value: OTHER_MEDIUM, label: 'そのほか' }]} />
+        </Field> : null}
+        {addsOther ? <Field label="媒体の名前" htmlFor="media-name" required error={addNameError}>
           <SaveErrorField names={["addName","add_name"]}><TextField id="media-name" value={addName} onChange={(event) => { setAddName(event.target.value); setAddNameError('') }} placeholder="例：OZmall" maxLength={100} /></SaveErrorField>
-        </Field>
+        </Field> : null}
       </Dialog>
     </></SaveErrorScope>
   )
