@@ -7,6 +7,7 @@ import { LiffApiError, liffErrorMessage } from '../lib/api-error.js';
 import { useRequestGeneration } from '../lib/use-request-generation.js';
 import SeatBookingBlock from '../components/seat-booking-block.js';
 import { restaurantBookingApi } from '../lib/api.js';
+import { seatFormBookingFailure, seatFormBookingSuccess, type SeatFormBookingOutcome } from '../lib/seat-form-booking-outcome.js';
 import FormReception, { choiceReceptionLabel } from '../components/form-reception.js';
 import { TextInput, ChoiceInput, FieldLabel, FieldCount } from '../components/forms/controls.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -444,6 +445,22 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       .map((block) => ({ block, picked: normalizeBookingValue(answers[block.name]) }))
       .filter((t) => t.block.type === 'booking' && t.picked !== null);
     const made: Array<{ startsAt: string; status: string }> = [];
+    /** 対応表の結果を画面へ。受付済みなら undefined（次の欄へ進む）、止まる時はその文を返す。 */
+    const applySeatOutcome = (outcome: SeatFormBookingOutcome): string | undefined => {
+      if (outcome.kind === 'stop') {
+        if (outcome.fixAnswers) setBookingFixAnswers(true);
+        return outcome.message;
+      }
+      made.push({ startsAt: outcome.startsAt, status: 'confirmed' });
+      setBooked([...made]);
+      if (outcome.conflict) {
+        // 前の送信で受け付けた予約そのものとぶつかった：変えた内容は届いていないことと、保存済みの内容を見せる（完了先へは移らない）。
+        const notice = allergyKeptNotice(allergyNeed?.label ?? 'アレルギー', outcome.saved);
+        bookingNoticeRef.current = notice;
+        setBookingNotice(notice);
+      }
+      return undefined;
+    };
     setBooked([]);
     setBookingFixAnswers(false);
     setBookingNotice(null);
@@ -463,6 +480,12 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           `${key}:booking:${block.id}`,
         );
         if (!request.isCurrent(generation)) return null;
+        if (slot.kind === 'seats') {
+          // 席の予約は、お店が返した予約の状態だけで画面の文を決める（lib/seat-form-booking-outcome.ts の対応表）。
+          const stopped = applySeatOutcome(seatFormBookingSuccess(res as { status?: string; startsAt?: string } | null, slot.startsAt));
+          if (stopped !== undefined) return stopped;
+          continue;
+        }
         made.push({ startsAt: slot.startsAt, status: res?.status ?? 'requested' });
         setBooked([...made]);
       } catch (err) {
@@ -473,27 +496,6 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           setAllergyNeed(allergyNeeded);
           setAllergyNeedError(null);
           return allergyNeeded.message;
-        }
-        // 内容がぶつかった（request_conflict）：受付済みを示す返事（受付済みの予約が付いている）の時だけ予約済みとし、
-        // 変更が届いていないことと保存済みの内容を見せる。予約の付かない競合（取り消し済みなど）は、本人の予約を読んで確かめる。
-        const conflict = (err as { body?: { error?: string; booking?: { status?: string; startsAt?: string } | null; savedAllergies?: RestaurantReservationAllergy[] | null; savedAllergyNote?: string | null } }).body;
-        if (conflict?.error === 'request_conflict') {
-          const proven = conflict.booking?.status === 'confirmed';
-          let confirmedAt: string | null = proven ? conflict.booking?.startsAt ?? slot.startsAt : null;
-          if (!confirmedAt && slot.kind === 'seats' && slot.storeId) {
-            try {
-              const mine = (await restaurantBookingApi.mine(slot.storeId)).data;
-              confirmedAt = mine.find(row => row.status === 'confirmed' && row.startsAt === slot.startsAt && row.guestCount === slot.guestCount)?.startsAt ?? null;
-            } catch (cause) { logFailure('form-booking-conflict-reload', cause); }
-            if (!request.isCurrent(generation)) return null;
-          }
-          if (!confirmedAt) return 'このご予約は受け付けられませんでした。日時を選び直してください。回答は保存されています。';
-          made.push({ startsAt: confirmedAt, status: 'confirmed' });
-          setBooked([...made]);
-          const notice = allergyKeptNotice(allergyNeed?.label ?? 'アレルギー', proven && conflict.savedAllergies !== undefined ? { allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote } : null);
-          bookingNoticeRef.current = notice;
-          setBookingNotice(notice);
-          continue;
         }
         // 終わりの画面で選んだ答えが断られた：書き方・「なし」の矛盾は欄の下へ。候補が変わった時は次から「そのほか」で送る。
         const allergyFix = allergyInputProblem(err);
@@ -521,6 +523,12 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         if (answerFailure) {
           setBookingFixAnswers(true);
           return answerFailure.message;
+        }
+        // 席の予約：ぶつかった・断られた・届かなかった時も、対応表の文だけを出す（似た予約から受付済みを推測しない）。
+        if (slot.kind === 'seats') {
+          const stopped = applySeatOutcome(seatFormBookingFailure(err, slot.startsAt));
+          if (stopped !== undefined) return stopped;
+          continue;
         }
         const code = (err as { body?: { error?: string } }).body?.error;
         if (code === 'slot_not_available') {

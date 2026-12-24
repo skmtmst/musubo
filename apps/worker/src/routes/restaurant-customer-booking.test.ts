@@ -758,25 +758,65 @@ describe('飲食4：コース・フォーム・系列店',()=>{
    // 押さえの期限が切れた予約を、仮押さえを取り直す前に取り消す
    db.raw.exec("UPDATE rt_reservations SET hold_expires_at=datetime('now','-1 minute')");
    const original=reservationForms.readRestaurantCustomerReservationForm;
-   vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{db.raw.exec("UPDATE rt_reservations SET status='cancelled'");return original(...args);});
+   // 同じ本人・同じ日時・同じ人数の別の受付済み（依頼が違う）があっても、今回の依頼の予約ではないので付けない
+   vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{db.raw.exec("UPDATE rt_reservations SET status='cancelled'");db.raw.exec("INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,customer_request_id) SELECT 'other_b',store_id,source,'other_b',customer_name,line_uid,guest_count,starts_at,ends_at,NULL,'confirmed','other_request' FROM rt_reservations WHERE id<>'other_b' LIMIT 1");return original(...args);});
    const response=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
    expect(response.status).toBe(409);
    const json=await response.json() as Record<string,unknown>;
-   expect(json).toMatchObject({error:'request_conflict'});
+   expect(json).toMatchObject({error:'request_conflict',bookingCheck:'cancelled'});
    expect(json).not.toHaveProperty('booking');
-   expect(reservation()).toMatchObject([{status:'cancelled'}]);
+   expect(db.raw.prepare("SELECT status FROM rt_reservations WHERE id<>'other_b'").all()).toEqual([{status:'cancelled'}]);
+   expect(db.raw.prepare("SELECT status FROM rt_reservations WHERE id='other_b'").get()).toEqual({status:'confirmed'});
   });
   it('受付済みと見た後に取り消された予約とぶつかった時は、読み直して受付済みの予約を付けない',async()=>{
    await setup();
    await request('/api/liff/restaurant/form-booking',body);
    expect((await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi})).status).toBe(200);
    const original=reservationForms.readRestaurantCustomerReservationForm;
-   vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{db.raw.exec("UPDATE rt_reservations SET status='cancelled'");return original(...args);});
+   vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{db.raw.exec("UPDATE rt_reservations SET status='cancelled'");db.raw.exec("INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,customer_request_id) SELECT 'other_b',store_id,source,'other_b',customer_name,line_uid,guest_count,starts_at,ends_at,NULL,'confirmed','other_request' FROM rt_reservations WHERE id<>'other_b' LIMIT 1");return original(...args);});
    const response=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'卵'}]});
    expect(response.status).toBe(409);
    const json=await response.json() as Record<string,unknown>;
-   expect(json).toMatchObject({error:'request_conflict'});
+   expect(json).toMatchObject({error:'request_conflict',bookingCheck:'cancelled'});
    expect(json).not.toHaveProperty('booking');
+  });
+  it('今回の予約が押さえのまま（受付済みでも取り消しでもない）でぶつかった時は、not_confirmed を付けて予約は付けない',async()=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   db.raw.exec("UPDATE rt_reservations SET hold_expires_at=NULL");
+   const response=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+   expect(response.status).toBe(409);
+   const json=await response.json() as Record<string,unknown>;
+   expect(json).toMatchObject({error:'request_conflict',bookingCheck:'not_confirmed'});
+   expect(json).not.toHaveProperty('booking');
+   expect(reservation()).toMatchObject([{status:'pending'}]);
+  });
+  it('ぶつかった後に今回の予約を読み直せなかった時は、受付済みとも取り消しとも言わず「確かめられない」を付ける',async()=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   const original=reservationForms.readRestaurantCustomerReservationForm;
+   vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{
+    db.raw.prepare("UPDATE rt_reservations SET status='confirmed',hold_expires_at=NULL,allergy_note='えび',allergies_json=?").run(JSON.stringify(ebi));
+    const prepare=db.db.prepare.bind(db.db);
+    vi.spyOn(db.db,'prepare').mockImplementation((sql:string)=>{if(sql.startsWith('SELECT *,NULL seat_type FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?'))throw new Error('read failed');return prepare(sql);});
+    return original(...args);
+   });
+   vi.spyOn(console,'error').mockImplementation(()=>{});
+   const response=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'卵'}]});
+   expect(response.status).toBe(409);
+   const json=await response.json() as Record<string,unknown>;
+   expect(json).toMatchObject({error:'request_conflict',bookingCheck:'unavailable'});
+   expect(json).not.toHaveProperty('booking');
+  });
+  it('受付済みの予約が取り消された後に同じ回答を送り直すと、取り消し済みの予約をそのまま返す（承認待ちにしない）',async()=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   expect((await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi})).status).toBe(200);
+   db.raw.exec("UPDATE rt_reservations SET status='cancelled'");
+   const again=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+   expect(again.status).toBe(200);
+   expect((await again.json() as {data:{status:string}}).data.status).toBe('cancelled');
+   expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
   });
   it('確定の口へ渡す前に受付済みになった予約とぶつかった時は、受付済みの予約と保存済みの内容を付けて返す',async()=>{
    await setup();
@@ -785,7 +825,7 @@ describe('飲食4：コース・フォーム・系列店',()=>{
    vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{db.raw.prepare("UPDATE rt_reservations SET status='confirmed',hold_expires_at=NULL,allergy_note='えび',allergies_json=?").run(JSON.stringify(ebi));return original(...args);});
    const response=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'卵'}]});
    expect(response.status).toBe(409);
-   expect(await response.json()).toMatchObject({error:'request_conflict',savedAllergies:ebi,booking:{status:'confirmed'}});
+   expect(await response.json()).toMatchObject({error:'request_conflict',bookingCheck:'confirmed',savedAllergies:ebi,booking:{status:'confirmed'}});
   });
   it('確定済みでも、アレルギーの答えを何も送らない再試行は受付済みとして通す（席の予約で送らない時と同じ）',async()=>{
    await setup();

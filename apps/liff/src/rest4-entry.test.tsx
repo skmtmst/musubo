@@ -130,7 +130,7 @@ for (const entry of ['apps', 'worker'] as const) {
     await open(entry, 'page=form&id=f');
     fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
     fireEvent.click(screen.getByRole('button', { name: '送信する' }));
-    await screen.findByText('予約の確保に失敗しました。回答は保存されています。');
+    await screen.findByText('この時刻はほかの方の予約で埋まりました。日時を選び直してください。回答は保存されています。');
     failFormBooking = false; fireEvent.click(screen.getByRole('button', { name: '予約を取り直す' }));
     await screen.findByText(/次回のご予約.*が決まりました/);
     await waitFor(() => expect(writes.filter(w => w.path.endsWith('/form-booking'))).toHaveLength(2));
@@ -336,27 +336,81 @@ it.each([
   }
 });
 
-it('受付済みの予約が付いていない競合は、本人の予約に受付済みが無ければ予約済みと見せない', async () => {
+it('受付済みの予約が付いていない競合は、本人に同じ日時・人数の別の受付済みがあっても予約済みと見せない', async () => {
   failFormBooking = false;
   formBookingFailure = () => reply({ success: false, error: 'request_conflict' }, 409);
-  mineRows = () => [{ ...booking('cancelled') }];
+  mineRows = submitted => { const seat = submitted?.['予約'] as { startsAt: string; guestCount: number } | undefined; return seat ? [{ ...booking('confirmed'), id: 'other', startsAt: seat.startsAt, guestCount: seat.guestCount }] : []; };
   await open('apps', 'page=form&id=f');
   fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
-  expect(await screen.findByText('このご予約は受け付けられませんでした。日時を選び直してください。回答は保存されています。')).toBeTruthy();
+  // お店が状態を付けていない競合は、受け付けたかどうか分からない：「確認できません」
+  expect(await screen.findByText('ご予約を受け付けたか確認できませんでした。少し待ってから「予約を取り直す」を押してください。回答は保存されています。')).toBeTruthy();
   expect(screen.queryByText(/次回のご予約.*が決まりました/)).toBeNull();
   expect(screen.queryByText(/ご予約はすでに受け付けています/)).toBeNull();
+  // 本人の予約一覧は読みにいかない（似た予約から推測しない）
+  expect(vi.mocked(fetch).mock.calls.some(([input]) => new URL(String(input), window.location.origin).pathname === '/api/liff/restaurant/reservations')).toBe(false);
 });
 
-it('受付済みの予約が付いていない競合でも、本人の予約に同じ日時の受付済みがあれば予約済みにし、変更が届いていないことを出す', async () => {
-  formBookingFailure = () => reply({ success: false, error: 'request_conflict' }, 409);
-  mineRows = submitted => { const seat = submitted?.['予約'] as { startsAt: string; guestCount: number } | undefined; return seat ? [{ ...booking('confirmed'), startsAt: seat.startsAt, guestCount: seat.guestCount }] : []; };
+it('お店が今回の予約を読み直せなかった競合は、失敗と言い切らず、確かめられないことを出して取り直せるようにする', async () => {
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict', bookingCheck: 'unavailable' }, 409);
   await open('apps', 'page=form&id=f');
   fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
-  expect(await screen.findByText('ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。')).toBeTruthy();
-  expect(screen.getByText(/次回のご予約.*が決まりました/)).toBeTruthy();
+  expect(await screen.findByText('ご予約を受け付けたか確認できませんでした。少し待ってから「予約を取り直す」を押してください。回答は保存されています。')).toBeTruthy();
+  expect(screen.queryByText(/受け付けられませんでした/)).toBeNull();
+  expect(screen.queryByText(/次回のご予約.*が決まりました/)).toBeNull();
+  // 取り直すと、お店がもう一度読み直す（ここでは受付済みが分かった）
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict', booking: booking('confirmed') }, 409);
+  fireEvent.click(screen.getByRole('button', { name: '予約を取り直す' }));
+  expect(await screen.findByText(/次回のご予約.*が決まりました/)).toBeTruthy();
 });
+
+// 対応表（lib/seat-form-booking-outcome.ts）の升を、本物の画面の流れで全部確かめる。完了先があるフォームで、
+// 受付済み以外の升は完了先へ移らず文を出す。受付済みと言うのは、お店が予約そのものを confirmed で返した升だけ。
+const CANCELLED = 'このご予約は取り消されています。改めて予約する時は、回答を直して日時を選び直してください。';
+const UNKNOWN = 'ご予約を受け付けたか確認できませんでした。少し待ってから「予約を取り直す」を押してください。回答は保存されています。';
+const SEAT_TABLE: Array<[string, () => Response, string | null, 'retry' | 'fix' | 'booked']> = [
+  ['200・予約 cancelled', () => reply({ success: true, data: booking('cancelled') }), CANCELLED, 'fix'],
+  ['200・予約 pending', () => reply({ success: true, data: booking('pending') }), UNKNOWN, 'retry'],
+  ['200・状態なし', () => reply({ success: true, data: { id: 'r1' } }), UNKNOWN, 'retry'],
+  ['409 request_conflict・予約 confirmed', () => reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', booking: booking('confirmed') }, 409), 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。', 'booked'],
+  ['409 request_conflict・bookingCheck cancelled', () => reply({ success: false, error: 'request_conflict', bookingCheck: 'cancelled' }, 409), CANCELLED, 'fix'],
+  ['409 request_conflict・bookingCheck not_confirmed', () => reply({ success: false, error: 'request_conflict', bookingCheck: 'not_confirmed' }, 409), 'このご予約は受け付けられませんでした。日時を選び直してください。回答は保存されています。', 'retry'],
+  ['409 request_conflict・bookingCheck unavailable', () => reply({ success: false, error: 'request_conflict', bookingCheck: 'unavailable' }, 409), UNKNOWN, 'retry'],
+  ['409 request_conflict・印なし', () => reply({ success: false, error: 'request_conflict' }, 409), UNKNOWN, 'retry'],
+  ['409 hold_expired', () => reply({ success: false, error: 'hold_expired' }, 409), 'お取りしていた時間が過ぎました。日時を選び直してください。回答は保存されています。', 'retry'],
+  ['409 slot_conflict（埋まった）', () => reply({ success: false, error: 'slot_conflict' }, 409), 'この時刻はほかの方の予約で埋まりました。日時を選び直してください。回答は保存されています。', 'retry'],
+  ['409 slot_conflict（受付の内容が変わった）', () => reply({ success: false, error: 'slot_conflict', reason: 'conditions_changed' }, 409), 'お店の受付の内容が変わりました。日時を選び直してください。回答は保存されています。', 'retry'],
+  ['409 course_period_unavailable', () => reply({ success: false, error: 'course_period_unavailable' }, 409), 'このコースは選んだ時刻にはご用意していません。日時を選び直してください。回答は保存されています。', 'retry'],
+  ['409 reservation_form_changed', () => reply({ success: false, error: 'reservation_form_changed' }, 409), 'お店の予約フォームが更新されました。回答を確かめて、もう一度送ってください。回答は保存されています。', 'fix'],
+  ['400・それ以外の理由', () => reply({ success: false, error: 'saved_answer_required' }, 400), 'このご予約は受け付けられませんでした。回答を確かめて、もう一度送ってください。回答は保存されています。', 'fix'],
+  ['404', () => reply({ success: false, error: 'not_found' }, 404), 'このご予約は受け付けられませんでした。お店へお問い合わせください。回答は保存されています。', 'retry'],
+  ['500', () => reply({ success: false, error: 'booking_failed' }, 500), UNKNOWN, 'retry'],
+  ['通信の失敗', () => { throw new TypeError('Failed to fetch'); }, UNKNOWN, 'retry'],
+];
+for (const [label, failure, text, mode] of SEAT_TABLE) {
+  it(`フォームの席予約「${label}」→ 対応表の文`, async () => {
+    thanksUrl = true;
+    formBookingFailure = failure;
+    await open('apps', 'page=form&id=f');
+    fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+    fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+    expect(await screen.findByText(text!)).toBeTruthy();
+    if (mode === 'booked') {
+      expect(screen.getByText(/次回のご予約.*が決まりました/)).toBeTruthy();
+      return;
+    }
+    expect(screen.queryByText(/次回のご予約/)).toBeNull();
+    expect(screen.queryByText(/承認待ち|確認待ち|受け付けています/)).toBeNull();
+    if (mode === 'fix') {
+      // 同じ回答で取り直しても通らないので「回答を直す」だけ
+      expect(screen.queryByRole('button', { name: '予約を取り直す' })).toBeNull();
+      expect(screen.getByRole('button', { name: '回答を直す' })).toBeTruthy();
+    } else {
+      expect(screen.getByRole('button', { name: '予約を取り直す' })).toBeTruthy();
+    }
+  });
+}
 
 it('完了先があるフォームでも、最初の送信で受付済みの予約とぶつかった時は移らずに案内を出す', async () => {
   thanksUrl = true; allergyForm = true;
