@@ -17,7 +17,7 @@ const item = (eventId: string, extra: Partial<AffiliateUnsyncedReward> = {}): Af
   ({ eventId, affiliateName: '山田太郎', amount: 1200, occurredAt: '2026-10-05T03:00:00.000Z', kind: 'reversal', friendName: '田中', place: 'here', fixable: true, ...extra })
 const list = (items: AffiliateUnsyncedReward[], count = items.length, unfixableCount = 0) => json({ success: true, data: { count, unfixableCount, items } })
 const refuse = (status: number, code: string, error: string) => () => json({ success: false, code, error }, status)
-const server = { list: (() => list([])) as () => Response | Promise<Response>, retry: lost as () => Response | Promise<Response>, retries: [] as unknown[], reads: [] as Array<string | null> }
+const server = { list: (() => list([])) as () => Response | Promise<Response>, retry: lost as () => Response | Promise<Response>, retries: [] as unknown[], reads: [] as Array<string | null>, pages: [] as string[] }
 const onChanged = vi.fn()
 const RETRY = '残りの処理をやり直す'
 
@@ -25,11 +25,11 @@ beforeEach(() => {
   verifiedStaffRole('owner')
   setCsrfToken('csrf-test')
   clearApiReadCache()
-  Object.assign(server, { list: () => list([item('ev-1')]), retry: lost, retries: [], reads: [] })
+  Object.assign(server, { list: () => list([item('ev-1')]), retry: lost, retries: [], reads: [], pages: [] })
   onChanged.mockClear()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(input))
-    if (pathname === '/api/affiliate-settlements/unsynced-rewards') { server.reads.push(searchParams.get('lineAccountId')); return server.list() }
+    if (pathname === '/api/affiliate-settlements/unsynced-rewards') { server.reads.push(searchParams.get('lineAccountId')); server.pages.push(`${searchParams.get('page')}/${searchParams.get('noticePage')}`); return server.list() }
     if (pathname.endsWith('/retry')) { server.retries.push([init?.method, pathname, JSON.parse(String(init?.body))]); return server.retry() }
     if (pathname === '/api/staff/me') return json({ success: true, data: readStaffIdentity() })
     return json({ success: true, data: [] })
@@ -58,7 +58,7 @@ it('1行に紹介者・額・成果の日・食い違いの種類を出し、別
     expect.stringMatching(/^紹介者が外れた成果・.*運営へお問い合わせください$/),
   ])
   expect(within(shown[3]!).queryByRole('button')).toBeNull()
-  expect(screen.getByText('ほか 20 件は、上の成果が終わると出ます。')).toBeTruthy()
+  expect(screen.getByText('24件中 1〜20件')).toBeTruthy()
   expect(screen.getByText(/1 件は、紹介者が外れているため、この画面からは直せません。運営へお問い合わせください。/)).toBeTruthy()
   expect(screen.queryByText('全部終わると締められます。')).toBeNull()
   expect(screen.queryByRole('button', { name: /まとめて/ })).toBeNull()
@@ -181,7 +181,7 @@ it('断られた知らせはもう一度送れて、届いたか分からない�
     expect.stringMatching(/^佐藤花子10月5日（月）・LINEの知らせが届いたか分かりません・別の店の成果届いたか確かめてください$/),
   ])
   expect(within(shown[1]!).queryByRole('button')).toBeNull()
-  expect(screen.getByText('ほか 3 件は、上の知らせが済むと出ます。')).toBeTruthy()
+  expect(screen.getByText('5件中 1〜5件')).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/反映は終わりました|締めを止めません/)
   fireEvent.click(retryButton(shown[0]!))
   const dialog = await screen.findByRole('dialog', { name: '残りの処理をやり直しますか？' })
@@ -190,6 +190,31 @@ it('断られた知らせはもう一度送れて、届いたか分からない�
   await send(dialog)
   expect(server.retries).toEqual([['POST', '/api/affiliate-settlements/unsynced-rewards/n-1/retry', { lineAccountId: 'acc-1' }]])
   await waitFor(async () => expect(await noticeRows()).toHaveLength(1))
+})
+
+it('送り直せない知らせや直せない成果が20件続いても、次のページで残りを見られる。2つの一覧は別々に動く', async () => {
+  const answer = (notices: { page: number; items: AffiliateApprovalNotice[] }) =>
+    json({ success: true, data: { count: 21, unfixableCount: 20, page: 1, items: [item('a', { fixable: false })], notices: { count: 21, ...notices } } })
+  server.list = () => answer({ page: 1, items: [noticeOf('n-a', 'unknown')] })
+  render(view())
+  await noticeRows()
+  server.list = () => answer({ page: 2, items: [noticeOf('n-b', 'refused', { affiliateName: '二枚目' })] })
+  const pager = screen.getByRole('navigation', { name: 'LINEの知らせのページ送り' })
+  fireEvent.click(within(pager).getByRole('button', { name: '次のページ' }))
+  await screen.findByText(/二枚目/)
+  expect(server.pages).toEqual(['1/1', '1/2'])
+  expect(screen.getByText('21件中 21〜21件')).toBeTruthy()
+  expect(server.retries).toEqual([])
+  fireEvent.click(within(screen.getByRole('navigation', { name: '反映が終わっていない成果のページ送り' })).getByRole('button', { name: '次のページ' }))
+  await waitFor(() => expect(server.pages).toEqual(['1/1', '1/2', '2/2']))
+})
+
+it.each([['知らせ', 422, 'REWARD_NOTICE_REFUSED', /残りの処理が、まだ全部は終わっていません。/], ['ほかの断り', 409, 'VERSION_CONFLICT', /保存できませんでした。もう一度お試しください。/]])('サーバーの文が英語の時（%s）は、そのまま出さず日本語で案内する', async (_name, status, code, text) => {
+  server.retry = refuse(status, code, 'Not finished')
+  render(view())
+  await send(await openConfirm())
+  await screen.findByText(text, { selector: '[role=alert], [role=status] *, p' })
+  expect(document.body.textContent).not.toMatch(/Not finished|API error/)
 })
 
 it('締めを止める成果と並ぶ時は、知らせは締めを止めないと伝える。締めの窓では知らせを出さない', async () => {

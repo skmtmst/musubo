@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { previewAffiliateAccountSettlement } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
+import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 
 const notifyAffiliateApproval = vi.fn().mockResolvedValue(undefined);
 vi.mock('../services/affiliate-notifier.js', async (original) => ({ ...await original<object>(), notifyAffiliateApproval }));
@@ -24,7 +25,7 @@ app.use('*', async (c, next) => {
 });
 app.route('/', affiliateUnsyncedRewards);
 const BASE = '/api/affiliate-settlements/unsynced-rewards';
-const list = (account = 'acc-1') => app.request(`${BASE}?lineAccountId=${account}`);
+const list = (account = 'acc-1', pages = '') => app.request(`${BASE}?lineAccountId=${account}${pages}`);
 const retry = (id = 'ev', lineAccountId: unknown = 'acc-1') => app.request(`${BASE}/${id}/retry`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lineAccountId }),
 });
@@ -45,6 +46,16 @@ const add = (id: string, kind: 'reversal' | 'approval' = 'reversal', at = '2026-
   const entry = sqlite.raw.prepare(`INSERT INTO affiliate_reward_entries (id, organization_id, line_account_id, affiliate_id, conversion_event_id, entry_type, amount_minor, status, idempotency_key) VALUES (?, 'tenant-1', 'acc-1', 'aff-1', ?, ?, 300, ?, ?)`);
   entry.run(`${id}-c`, id, 'credit', kind === 'reversal' ? 'settled' : 'reversed', `${id}-c`);
   if (kind === 'approval') entry.run(`${id}-d`, id, 'debit', 'reversed', `${id}-d`);
+};
+
+/** 承認も記録も済み、知らせだけが残った成果。 */
+const addNotice = async (id: string, status: 'failed' | 'unknown' = 'failed') => {
+  add(id, 'approval');
+  sqlite.raw.prepare("DELETE FROM affiliate_reward_entries WHERE conversion_event_id = ? AND entry_type = 'debit'").run(id);
+  sqlite.raw.prepare("UPDATE affiliate_reward_entries SET status = 'settled' WHERE conversion_event_id = ?").run(id);
+  sqlite.raw.prepare(`INSERT INTO outbound_send_requests (idempotency_key, channel, line_account_id, resource_id, payload_hash, status, failure_code, last_failed_at, created_at, updated_at)
+    SELECT ?, 'line', 'acc-1', ? || id || ':' || approved_at, 'x', ?, 'x', approved_at, approved_at, approved_at FROM conversion_events WHERE id = ?`)
+    .run(await createBroadcastRetryKey('affiliate-approval', id, '2026-09-01T00:00:00.000Z'), 'affiliate-approval:', status, id);
 };
 
 beforeEach(() => {
@@ -76,13 +87,13 @@ describe('食い違いの一覧', () => {
     const response = await list();
     const text = await response.text();
     const base = { affiliateName: '田中紹介', amount: 300, fixable: true, friendName: null };
-    expect(JSON.parse(text).data).toEqual({ count: 5, unfixableCount: 0, items: [
+    expect(JSON.parse(text).data).toEqual({ count: 5, unfixableCount: 0, page: 1, items: [
       { ...base, eventId: 'other', occurredAt: '2026-09-03T00:00:00.000Z', kind: 'approval', place: 'other' },
       { ...base, eventId: 'mixed', occurredAt: '2026-09-02T00:00:00.000Z', kind: 'reversal', place: 'other' },
       { ...base, eventId: 'here', occurredAt: '2026-09-01T00:00:00.000Z', kind: 'reversal', place: 'here', friendName: '利用者' },
       { ...base, eventId: 'none', occurredAt: '2026-08-31T00:00:00.000Z', kind: 'reversal', place: 'none' },
       { ...base, eventId: 'guest', occurredAt: '2026-08-30T00:00:00.000Z', kind: 'reversal', place: 'here' },
-    ], notices: { count: 0, items: [] } });
+    ], notices: { count: 0, items: [], page: 1 } });
     expect(text).not.toMatch(/秘密|別店|店なし|ORDER-777|acc-2|cp-|fr-/);
   });
 
@@ -101,10 +112,27 @@ describe('食い違いの一覧', () => {
     expect(credit('ok')).toBe('settled');
   });
 
-  it('20件まで並べ、数は全件を返す', async () => {
-    for (let index = 0; index < 23; index += 1) add(`e${index}`, 'reversal', `2026-09-01T00:00:${String(index).padStart(2, '0')}.000Z`);
-    const { data } = await (await list()).json() as { data: { count: number; items: unknown[] } };
-    expect([data.count, data.items.length]).toEqual([23, 20]);
+  it('20件ずつ、重なりも抜けも無く送れ、数は全件を返す。無いページや読めないページでも、0件とは言わない', async () => {
+    for (let index = 0; index < 23; index += 1) add(`e${index}`, 'reversal', `2026-09-01T00:00:${String(index % 5).padStart(2, '0')}.000Z`);
+    const read = async (pages: string) => {
+      const { data } = await (await list('acc-1', pages)).json() as { data: { count: number; page: number; items: Array<{ eventId: string }> } };
+      return { count: data.count, page: data.page, ids: data.items.map((item) => item.eventId) };
+    };
+    const [first, second] = [await read(''), await read('&page=2')];
+    expect([first.count, first.page, first.ids.length, second.count, second.page, second.ids.length]).toEqual([23, 1, 20, 23, 2, 3]);
+    expect(new Set([...first.ids, ...second.ids]).size).toBe(23);
+    expect(await read('&page=9')).toEqual(second);
+    for (const page of ['0', '-1', '1.5', 'x', '']) expect(await read(`&page=${page}`)).toEqual(first);
+  });
+
+  it('送り直せない知らせが20件を超えても、次のページで残りを見られる。知らせのページは成果のページと別に動く', async () => {
+    add('ev');
+    for (let index = 0; index < 22; index += 1) await addNotice(`n${String(index).padStart(2, '0')}`, 'unknown');
+    const read = async (pages: string) => (await (await list('acc-1', pages)).json() as { data: { page: number; notices: { count: number; page: number; items: Array<{ eventId: string }> } } }).data;
+    const [first, second] = [await read(''), await read('&noticePage=2')];
+    expect([first.notices.count, first.notices.items.length, second.notices.page, second.notices.items.length, second.page]).toEqual([22, 20, 2, 2, 1]);
+    expect(new Set([...first.notices.items, ...second.notices.items].map((item) => item.eventId)).size).toBe(22);
+    expect((await read('&noticePage=9')).notices).toEqual(second.notices);
   });
 });
 
@@ -206,5 +234,62 @@ describe('1件ずつのやり直し', () => {
     staff = { role: 'staff', permissionKeys: [...permissionKeys] };
     expect((await retry()).status).toBe(status);
     expect(credit()).toBe(status === 200 ? 'reversed' : 'settled');
+  });
+});
+
+describe('知らせだけが残った成果の送り直し', () => {
+  const tables = () => (sqlite.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map((row) => row.name);
+  const sizes = () => Object.fromEntries(tables().map((name) => [name, JSON.stringify(sqlite.raw.prepare(`SELECT * FROM "${name}"`).all())]));
+  const noticeCode = async () => answer(await retry());
+
+  beforeEach(async () => {
+    sqlite.raw.exec(`
+      INSERT INTO tags (id, name, line_account_id) VALUES ('tag', '紹介', 'acc-1');
+      UPDATE affiliate_offers SET tag_id = 'tag';
+    `);
+    await addNotice('ev');
+  });
+
+  it('知らせを1回だけ送り、外してあるタグ・シナリオ・マイル・報酬の記録には触らない', async () => {
+    const before = sizes();
+    expect((await retry()).status).toBe(200);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+    const after = sizes();
+    expect(Object.keys(after).filter((name) => after[name] !== before[name]).sort()).toEqual(['conversion_events', 'outbound_send_requests']);
+    expect(effects()).toEqual({ grants: 0, debits: 0, notices: 1 });
+    expect(audits.at(-1)?.[2]).toMatchObject({ result: 'success', after: { outcome: 'notice_sent' } });
+    expect(await noticeCode()).toEqual([404, 'UNSYNCED_NOT_FOUND']);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('同時に2人が押しても、送るのは1通', async () => {
+    const codes = (await Promise.all([retry(), retry()])).map((response) => response.status).sort();
+    expect(codes[0]).toBe(200);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['また断られた', () => Promise.reject(Object.assign(new Error('x'), { status: 429 })), 'REWARD_NOTICE_REFUSED'],
+    ['届いたか分からない', () => Promise.reject(new TypeError('x')), 'REWARD_NOTICE_UNKNOWN'],
+    ['送る相手がいない', () => Promise.resolve('skipped'), 'REWARD_NOTICE_NONE'],
+  ])('%s時は、済んだと言わない', async (_name, result, code) => {
+    notifyAffiliateApproval.mockImplementation(result);
+    expect(await noticeCode()).toEqual([422, code]);
+    expect(audits.at(-1)?.[2]).toMatchObject({ result: 'failed' });
+  });
+
+  it('送る直前に却下されたら送らず、判断が変わったと伝える', async () => {
+    const batch = sqlite.db.batch.bind(sqlite.db);
+    vi.spyOn(sqlite.db, 'batch').mockImplementationOnce(async (statements) => {
+      sqlite.raw.exec("UPDATE conversion_events SET approval_status = 'rejected', approved_at = '2026-09-09T00:00:00.000Z' WHERE id = 'ev'");
+      return batch(statements);
+    });
+    expect(await noticeCode()).toEqual([409, 'VERSION_CONFLICT']);
+    expect(effects()).toEqual({ grants: 0, debits: 0, notices: 0 });
+  });
+
+  it('別の店からの指定では送らない', async () => {
+    expect(await answer(await retry('ev', 'acc-2'))).toEqual([404, 'UNSYNCED_NOT_FOUND']);
+    expect(notifyAffiliateApproval).not.toHaveBeenCalled();
   });
 });

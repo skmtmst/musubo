@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type AffiliateApprovalNotice, type AffiliateUnsyncedReward, type AffiliateUnsyncedRewards } from '@/lib/api'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
-import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
+import ListPagination from '@/components/shared/list-pagination'
 import { notifyToast } from '@/components/shared/toast'
 import { formatNumber } from '@/lib/format'
 import { formatDate, formatYen } from './display'
@@ -21,6 +22,8 @@ function useRetryLockedReason(readonly: boolean): string | null {
 }
 
 const KIND_TEXT = { reversal: '取り消しの反映待ち', approval: '承認の反映待ち', refused: 'LINEの知らせをまだ送れていません', unknown: 'LINEの知らせが届いたか分かりません' } as const
+/** サーバーが1ページに返す件数。 */
+const PAGE_SIZE = 20
 type Row = AffiliateUnsyncedReward | AffiliateApprovalNotice
 const isNotice = (item: Row): item is AffiliateApprovalNotice => item.kind === 'refused' || item.kind === 'unknown'
 const placeText = (item: Row) =>
@@ -46,6 +49,8 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
   const lockedReason = useRetryLockedReason(readonly)
   const [list, setList] = useState<AffiliateUnsyncedRewards | null>(null)
   const [failed, setFailed] = useState(false)
+  /* 開いているページ。押せない成果や送り直せない知らせが続いても、次の20件へ進める。 */
+  const [pages, setPages] = useState({ rewards: 1, notices: 1 })
   const [target, setTarget] = useState<Row | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -57,7 +62,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
     const turn = ++reading.current
     try {
       invalidateApiReads('/api/affiliate-settlements')
-      const response = await api.affiliates.unsyncedRewards(accountId)
+      const response = await api.affiliates.unsyncedRewards(accountId, pages.rewards, pages.notices)
       if (reading.current !== turn) return
       if (!response.success || !Array.isArray(response.data?.items)) throw new Error('unsynced rewards unavailable')
       setList(response.data)
@@ -67,7 +72,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
       setList(null)
       setFailed(true)
     }
-  }, [accountId])
+  }, [accountId, pages])
   useEffect(() => {
     void read()
     return () => { reading.current += 1 }
@@ -92,10 +97,10 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
     } catch (cause) {
       if (!mounted.current) return
       /* 記録は直って一覧から消えるので、この知らせは一覧の外に残す。 */
-      if (isApiErrorInstance(cause) && (cause.code === 'REWARD_FOLLOWUP_LEFT' || cause.code?.startsWith('REWARD_NOTICE_'))) notifyToast(cause.message, { tone: 'error' })
+      if (isApiErrorInstance(cause) && (cause.code === 'REWARD_FOLLOWUP_LEFT' || cause.code?.startsWith('REWARD_NOTICE_'))) notifyToast(japaneseDetailOf(cause) || '残りの処理が、まだ全部は終わっていません。一覧を読み直して、残っている物を確かめてください。', { tone: 'error' })
       else setMessage(isUncertainFailure(cause)
         ? '残りの処理が終わったか、確認できませんでした。一覧に残っていれば、もう一度押せます。済んだ知らせとマイルは二度動きません。'
-        : isApiErrorInstance(cause) && [404, 409, 422].includes(cause.status) && cause.message ? cause.message : describeApiFailure(cause, '残りの処理'))
+        : (isApiErrorInstance(cause) && [404, 409, 422].includes(cause.status) && japaneseDetailOf(cause)) || describeApiFailure(cause, '残りの処理'))
     } finally {
       sending.current = false
       if (mounted.current) {
@@ -107,9 +112,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
     }
   }
 
-  const rest = list ? list.count - list.items.length : 0
   const notices = show === 'rewards' ? [] : list?.notices?.items ?? []
-  const restNotices = notices.length > 0 ? (list?.notices?.count ?? 0) - notices.length : 0
   const row = (item: Row) => {
     const sub = [formatDate(item.occurredAt), KIND_TEXT[item.kind], placeText(item)].filter(Boolean).join('・')
     return (
@@ -129,25 +132,25 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
   return (
     <div className={styles.unsynced}>
       {failed ? <>
-        <p><SentenceLines sentences={[show === 'notices' ? '知らせの一覧を読めませんでした。' : '止めている成果の一覧を読めませんでした。', ...fallback]} /></p>
+        <p className="text-callout"><SentenceLines sentences={[show === 'notices' ? '知らせの一覧を読めませんでした。' : '止めている成果の一覧を読めませんでした。', ...fallback]} /></p>
         <Button type="button" onClick={() => { setFailed(false); void read() }}>一覧を読み直す</Button>
-      </> : !list ? <p>{show === 'notices' ? '知らせの一覧を読んでいます。' : '止めている成果を読んでいます。'}</p> : show === 'notices' ? null : list.count === 0 ? (
-        <p>反映は終わりました。もう一度、期間を締められます。</p>
+      </> : !list ? <p className="text-callout">{show === 'notices' ? '知らせの一覧を読んでいます。' : '止めている成果を読んでいます。'}</p> : show === 'notices' ? null : list.count === 0 ? (
+        <p className="text-callout">反映は終わりました。もう一度、期間を締められます。</p>
       ) : <>
         <div className={styles.list} role="list" aria-label="反映が終わっていない成果">
           {list.items.map(row)}
         </div>
-        {rest > 0 ? <p>{`ほか ${formatNumber(rest)} 件は、上の成果が終わると出ます。`}</p> : null}
+        <ListPagination ariaLabel="反映が終わっていない成果のページ送り" total={list.count} page={list.page ?? 1} pageSize={PAGE_SIZE} disabled={busy} onPageChange={(rewards) => setPages((now) => ({ ...now, rewards }))} />
         {list.unfixableCount > 0
-          ? <p>{`${formatNumber(list.unfixableCount)} 件は、紹介者が外れているため、この画面からは直せません。運営へお問い合わせください。`}</p>
-          : <p>全部終わると締められます。</p>}
+          ? <p className="text-callout">{`${formatNumber(list.unfixableCount)} 件は、紹介者が外れているため、この画面からは直せません。運営へお問い合わせください。`}</p>
+          : <p className="text-callout">全部終わると締められます。</p>}
       </>}
       {notices.length > 0 ? <>
-        {show === 'all' ? <p>下の知らせは、締めを止めません。</p> : null}
+        {show === 'all' ? <p className="text-callout">下の知らせは、締めを止めません。</p> : null}
         <div className={styles.list} role="list" aria-label="LINEの知らせが済んでいない成果">{notices.map(row)}</div>
-        {restNotices > 0 ? <p>{`ほか ${formatNumber(restNotices)} 件は、上の知らせが済むと出ます。`}</p> : null}
+        <ListPagination ariaLabel="LINEの知らせのページ送り" total={list?.notices?.count ?? 0} page={list?.notices?.page ?? 1} pageSize={PAGE_SIZE} disabled={busy} onPageChange={(notices) => setPages((now) => ({ ...now, notices }))} />
       </> : null}
-      {message ? <p role="alert">{message}</p> : null}
+      {message ? <p role="alert" className="text-callout">{message}</p> : null}
       <ConfirmDialog
         open={target !== null}
         title="残りの処理をやり直しますか？"
@@ -158,7 +161,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
         onConfirm={() => { void retry() }}
         onCancel={() => { if (!busy) setTarget(null) }}
       >
-        <p><SentenceLines sentences={[...about, ...(target && isNotice(target) ? ['LINEの知らせだけを、もう一度送ります。'] : ['まだ送っていない知らせとマイルも、', 'ここで1回だけ済ませます。'])]} /></p>
+        <p className="text-callout"><SentenceLines sentences={[...about, ...(target && isNotice(target) ? ['LINEの知らせだけを、もう一度送ります。'] : ['まだ送っていない知らせとマイルも、', 'ここで1回だけ済ませます。'])]} /></p>
       </ConfirmDialog>
     </div>
   )

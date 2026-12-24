@@ -488,11 +488,11 @@ async function runApprovedConversionOfferActions(
   if (!plan || (!plan.tagId && !plan.scenarioId)) return failures;
 
   if (plan.tagId) {
-    if (!await stillDecided()) return failures;
     const attached = await db
       .prepare(`SELECT 1 AS present FROM friend_tags WHERE friend_id = ? AND tag_id = ?`)
       .bind(plan.friendId, plan.tagId)
       .first<{ present: number }>();
+    if (!await stillDecided()) return failures;
     if (!attached && !plan.tagExecutable) {
       // まだ付いていないのに実行できない参照 = 実行してはいけない古い不正参照。
       failures.push({
@@ -533,7 +533,6 @@ async function runApprovedConversionOfferActions(
   }
 
   if (plan.scenarioId) {
-    if (!await stillDecided()) return failures;
     const ongoing = await db
       .prepare(
         `SELECT 1 AS present FROM friend_scenarios
@@ -542,6 +541,7 @@ async function runApprovedConversionOfferActions(
       .bind(plan.friendId, plan.scenarioId)
       .first<{ present: number }>();
     if (!ongoing) {
+      if (!await stillDecided()) return failures;
       if (!plan.scenarioExecutable) {
         failures.push({
           action: 'scenario',

@@ -29,16 +29,29 @@ const JOINED = UNSYNCED_REWARDS_SQL.replace('WHERE credit.organization_id',
 
 type Scope = { tenantId: string; lineAccountId: string };
 
-/** 店の食い違いを、直せる物・新しい物から並べる。数は並べきれない分も含む全件。 */
-export async function listUnsyncedRewards(db: D1Database, scope: Scope): Promise<{ count: number; unfixableCount: number; items: UnsyncedRewardItem[] }> {
+/** 件数が減って、開いていたページが無くなった時は、最後のページを返す。0件と取り違えないため。 */
+async function withinPages<T extends { count: number; items: unknown[] }>(page: number, read: (page: number) => Promise<T>): Promise<T & { page: number }> {
+  const asked = Number.isSafeInteger(page) && page > 0 ? page : 1;
+  const found = await read(asked);
+  if (found.items.length > 0 || asked === 1) return { ...found, page: asked };
+  const last = Math.max(1, Math.ceil((await read(1)).count / UNSYNCED_REWARD_LIST_LIMIT));
+  return { ...await read(last), page: last };
+}
+
+/** 店の食い違いを、直せる物・新しい物から1ページずつ返す。数は全ページの件数。 */
+export function listUnsyncedRewards(db: D1Database, scope: Scope, page = 1): Promise<{ count: number; unfixableCount: number; items: UnsyncedRewardItem[]; page: number }> {
+  return withinPages(page, (at) => readUnsyncedRewards(db, scope, at));
+}
+
+async function readUnsyncedRewards(db: D1Database, scope: Scope, page: number): Promise<{ count: number; unfixableCount: number; items: UnsyncedRewardItem[] }> {
   const { results } = await db.prepare(
     `SELECT v.*, COUNT(*) OVER () AS total, SUM(v.fixable) OVER () AS fixable_total,
             CASE WHEN v.place = 'here' THEN (SELECT f.display_name FROM friends f WHERE f.id = v.friend_id AND f.line_account_id = v.line_account_id) END AS friend_name
        FROM (SELECT ce.id, ce.created_at, ce.friend_id, ce.approval_status, credit.line_account_id, credit.amount_minor,
                     a.name AS affiliate_name, ${FIXABLE} AS fixable, COALESCE(${PLACE}, 'none') AS place
                ${JOINED}) v
-      ORDER BY v.fixable DESC, v.created_at DESC, v.id LIMIT ?`,
-  ).bind(scope.tenantId, scope.lineAccountId, UNSYNCED_REWARD_LIST_LIMIT).all<{
+      ORDER BY v.fixable DESC, v.created_at DESC, v.id LIMIT ? OFFSET ?`,
+  ).bind(scope.tenantId, scope.lineAccountId, UNSYNCED_REWARD_LIST_LIMIT, (page - 1) * UNSYNCED_REWARD_LIST_LIMIT).all<{
     id: string; created_at: string; approval_status: string; amount_minor: number; affiliate_name: string | null;
     fixable: number; place: UnsyncedRewardItem['place']; friend_name: string | null; total: number; fixable_total: number;
   }>();
@@ -87,15 +100,19 @@ const NOTICES_SQL = `${OPEN_NOTICES_SQL}
 const NOTICE_KIND = `CASE WHEN o.status = 'failed' THEN 'refused' ELSE 'unknown' END`;
 
 /** 店の紹介者へ、まだ送れていない・届いたか分からない承認の知らせ。もう一度送れる物から並べる。 */
-export async function listApprovalNotices(db: D1Database, scope: Scope, now = new Date().toISOString()): Promise<{ count: number; items: ApprovalNoticeItem[] }> {
+export function listApprovalNotices(db: D1Database, scope: Scope, page = 1, now = new Date().toISOString()): Promise<{ count: number; items: ApprovalNoticeItem[]; page: number }> {
+  return withinPages(page, (at) => readApprovalNotices(db, scope, at, now));
+}
+
+async function readApprovalNotices(db: D1Database, scope: Scope, page: number, now: string): Promise<{ count: number; items: ApprovalNoticeItem[] }> {
   const { results } = await db.prepare(
     `SELECT v.*, COUNT(*) OVER () AS total,
             CASE WHEN v.place = 'here' THEN (SELECT f.display_name FROM friends f WHERE f.id = v.friend_id AND f.line_account_id = v.line_account_id) END AS friend_name
        FROM (SELECT ce.id, ce.created_at, ce.friend_id, ce.approval_amount_minor, o.line_account_id, a.name AS affiliate_name,
                     ${NOTICE_KIND} AS kind, COALESCE(${PLACE.replaceAll('credit.', 'o.')}, 'none') AS place
                ${NOTICES_SQL}) v
-      ORDER BY v.kind, v.created_at DESC, v.id LIMIT ?`,
-  ).bind(scope.tenantId, scope.lineAccountId, now, UNSYNCED_REWARD_LIST_LIMIT).all<{
+      ORDER BY v.kind, v.created_at DESC, v.id LIMIT ? OFFSET ?`,
+  ).bind(scope.tenantId, scope.lineAccountId, now, UNSYNCED_REWARD_LIST_LIMIT, (page - 1) * UNSYNCED_REWARD_LIST_LIMIT).all<{
     id: string; created_at: string; approval_amount_minor: number | null; affiliate_name: string;
     kind: ApprovalNoticeItem['kind']; place: ApprovalNoticeItem['place']; friend_name: string | null; total: number;
   }>();
@@ -116,7 +133,7 @@ export async function countApprovalNotices(db: D1Database, scope: Scope, now = n
 /** この店で今も済んでいない、1件の知らせ。送っている最中なら sending。 */
 export async function getApprovalNotice(
   db: D1Database, input: Scope & { eventId: string }, now = new Date().toISOString(),
-): Promise<{ kind: ApprovalNoticeItem['kind'] | 'sending'; place: ApprovalNoticeItem['place'] } | null> {
-  return db.prepare(`SELECT CASE WHEN o.status = 'in_progress' AND o.lease_expires_at > ? THEN 'sending' ELSE ${NOTICE_KIND} END AS kind, COALESCE(${PLACE.replaceAll('credit.', 'o.')}, 'none') AS place ${OPEN_NOTICES_SQL} AND ce.id = ?`)
+): Promise<{ kind: ApprovalNoticeItem['kind'] | 'sending'; approvedAt: string } | null> {
+  return db.prepare(`SELECT CASE WHEN o.status = 'in_progress' AND o.lease_expires_at > ? THEN 'sending' ELSE ${NOTICE_KIND} END AS kind, ce.approved_at AS approvedAt ${OPEN_NOTICES_SQL} AND ce.id = ?`)
     .bind(now, input.tenantId, input.lineAccountId, input.eventId).first();
 }

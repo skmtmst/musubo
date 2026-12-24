@@ -254,12 +254,13 @@ export type AffiliateApprovalNotice = Pick<AffiliateUnsyncedReward, 'eventId' | 
   amount: number | null
   kind: 'refused' | 'unknown'
 }
-/** count は並べきれない分も含む全件。notices は、古いWorkerでは付かない。 */
+/** count は全ページの件数、page は今のページ。notices は、古いWorkerでは付かない。 */
 export type AffiliateUnsyncedRewards = {
   count: number
   unfixableCount: number
   items: AffiliateUnsyncedReward[]
-  notices?: { count: number; items: AffiliateApprovalNotice[] }
+  page?: number
+  notices?: { count: number; items: AffiliateApprovalNotice[]; page?: number }
 }
 
 /** R43: 締め済み台帳の再開情報（明細発行・CSV準備の続きに使う）。 */

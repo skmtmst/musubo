@@ -191,7 +191,7 @@ describe('LINE の知らせだけが済まない時', () => {
     expect(push.mock.calls[0]![5]).toBe(push.mock.calls[1]![5]);
     /* 判断は変えていないので更新とは残さず、店は確かめた店を残す。 */
     expect(audits.map(([action, , opts]) => [action, opts?.lineAccountId, opts?.result, opts?.after?.outcome])).toEqual([
-      ['affiliate.settlement.retry_unsynced', 'acc-1', 'failed', 'notice_refused'], ['affiliate.settlement.retry_unsynced', 'acc-1', 'success', 'done'],
+      ['affiliate.settlement.retry_unsynced', 'acc-1', 'failed', 'notice_refused'], ['affiliate.settlement.retry_unsynced', 'acc-1', 'success', 'notice_sent'],
     ]);
   });
 
@@ -201,7 +201,7 @@ describe('LINE の知らせだけが済まない時', () => {
     const first = await retry();
     expect([first.status, first.body.code]).toEqual([422, 'REWARD_NOTICE_UNKNOWN']);
     expect(first.body.error).toContain('届いたか確かめてください');
-    expect((await list()).notices).toEqual({ count: 1, items: [notice('unknown')] });
+    expect((await list()).notices).toEqual({ count: 1, items: [notice('unknown')], page: 1 });
     const second = await retry();
     expect([second.status, second.body.code]).toEqual([409, 'REWARD_NOTICE_UNKNOWN']);
     expect((await single('approved', 'approved')).body.data).toMatchObject({ notice: expect.stringContaining('届いたか確かめて') });
@@ -261,7 +261,7 @@ describe('LINE の知らせだけが済まない時', () => {
     push.mockRejectedValueOnce(lineError(400));
     await retry();
     sqlite.raw.exec("UPDATE outbound_send_requests SET status = 'in_progress', failure_code = NULL, retryable = 0, lease_token = 't', lease_expires_at = '2026-01-01T00:00:00.000Z'; UPDATE conversion_events SET approval_notified_generation = approved_at");
-    expect((await list()).notices).toEqual({ count: 1, items: [notice('unknown')] });
+    expect((await list()).notices).toEqual({ count: 1, items: [notice('unknown')], page: 1 });
     expect((await retry()).status).toBe(409);
     expect(push).toHaveBeenCalledTimes(1);
   });

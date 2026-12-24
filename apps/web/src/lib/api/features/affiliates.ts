@@ -196,8 +196,8 @@ export const affiliatesMethods = {
       `/api/affiliate-settlements/preview?${new URLSearchParams({ lineAccountId, ...period })}`,
     ),
     /** 締めを止めている成果の一覧。 */
-    unsyncedRewards: (lineAccountId: string) => fetchApi<ApiResponse<AffiliateUnsyncedRewards>>(
-      `/api/affiliate-settlements/unsynced-rewards?${new URLSearchParams({ lineAccountId })}`,
+    unsyncedRewards: (lineAccountId: string, page = 1, noticePage = 1) => fetchApi<ApiResponse<AffiliateUnsyncedRewards>>(
+      `/api/affiliate-settlements/unsynced-rewards?${new URLSearchParams({ lineAccountId, page: String(page), noticePage: String(noticePage) })}`,
     ),
     /** 1件だけ、今の判断のまま残りの処理をやり直す。 */
     retryUnsyncedReward: (lineAccountId: string, eventId: string) => fetchApi<ApiResponse<{ eventId: string }>>(

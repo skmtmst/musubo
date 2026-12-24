@@ -35,7 +35,7 @@ export function followupLeftMessage(status: Decision): string {
 
 /** 承認は済み、知らせだけが済んでいない時の案内。 */
 export const NOTICE_TEXT = {
-  refused: '承認は保存しました。LINEの知らせは、まだ送れていません。もう一度送ると、知らせだけを送ります。',
+  refused: '承認は保存しました。LINEの知らせは、まだ送れていません。もう一度送ると、知らせを送り直し、案件の動作（タグ・シナリオ）も確かめ直します。',
   sending: '承認は保存しました。LINEの知らせは、ほかの操作で送っている途中です。少し待ってからもう一度送ると、結果を確かめます。',
   unknown: 'LINEの知らせが届いたか分かりません。紹介者に届いたか確かめてください。二重に届かないよう、送り直しません。',
 } as const;
