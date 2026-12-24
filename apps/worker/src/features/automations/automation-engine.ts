@@ -396,7 +396,7 @@ async function markStepFailure(
 ): Promise<'retry' | 'failed'> {
   if (error.retryable && step.attempt_number < MAX_ATTEMPTS) {
     const retryAt = addMinutes(now, RETRY_DELAYS_MINUTES[step.attempt_number - 1]);
-    // もとの予定は、止まって拾い直した分で間隔が延びないよう、失敗した数から決める。
+    // もとの予定は、途中で止まった分で間隔が延びないよう、失敗した数から決める。
     const failures = step.failures ?? 0;
     const plannedDelay = RETRY_DELAYS_MINUTES[Math.min(failures, RETRY_DELAYS_MINUTES.length - 1)];
     const plannedAt = addMinutes(await automationPlannedAt(db, run), plannedDelay);

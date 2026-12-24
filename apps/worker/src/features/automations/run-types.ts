@@ -42,7 +42,7 @@ export interface StepRow {
   idempotency_key: string;
   status: StepStatus;
   retry_at: string | null;
-  /** 記録に残した失敗の数。途中で止まって拾い直した分は、attempt_number と違って数えない。 */
+  /** 記録に残した失敗の数。途中で止まって再び動いた分は、attempt_number と違って数えない。 */
   failures: number | null;
   lease_expires_at: string | null;
 }

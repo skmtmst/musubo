@@ -659,7 +659,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
   });
 
 
-  test.each([30,90])('Codex再確認: 古い待機記録（dueAtなし）復元%d分', async (restore) => {
+  test.each([30,90])('独立試験：古い待機記録（dueAtなし）復元%d分', async (restore) => {
     const id=await start('form_submitted',[WAIT,...SEND_THEN_TAG]);
     expect(await run(id)).toBe('waiting');
     db.raw.exec("UPDATE automation_run_steps SET output_json=json_remove(output_json,'$.dueAt') WHERE step_key='wait'; UPDATE automation_runs SET input_event_json=json_remove(input_event_json,'$.__plannedAt')");
@@ -668,7 +668,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(restore===30?1:0);
   });
 
-  test('Codex再確認: 担当者の再開時刻を後続処理へ持ち越し、API詳細には出さない', async () => {
+  test('独立試験：担当者の再開時刻を後続処理へ持ち越し、API詳細には出さない', async () => {
     await guides();
     const hook={id:'hook',type:'flaky',params:{},onFailure:'stop'};
     const id=await start('form_submitted',[WAIT,hook,SEND,begin('start_scenario'),{...begin('start_reminder'),id:'reminder'},TAG]);
@@ -683,7 +683,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(JSON.stringify(await getAutomationExecutionRunSteps(db.db,id))).not.toContain('__plannedAt');
   });
 
-  test('Codex再確認: 予定を保持する実行は二重取得されず一覧も正しい', async () => {
+  test('独立試験：予定を保持する実行は二重取得されず一覧も正しい', async () => {
     const id=await start('form_submitted',[WAIT,...SEND_THEN_TAG]);
     expect(await run(id)).toBe('waiting');
     const list=async()=>(await getFriendUpcomingItems(db.db,'f','a',at(30))).find(x=>x.id===id);
@@ -698,7 +698,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(1);
   });
 
-  test('Codex再確認: 遅れて始めた待つが明けた直後に停止しても次の待つの本来の予定を維持', async () => {
+  test('独立試験：遅れて始めた待つが明けた直後に停止しても次の待つの本来の予定を維持', async () => {
     const id=await start('form_submitted',[WAIT,{...WAIT,id:'wait2',params:{durationMinutes:5}},...SEND_THEN_TAG]);
     // 0分作成、100分に初回待機を始める。予定60分、実際の再開160分。
     expect(await run(id,at(100))).toBe('waiting');
@@ -712,7 +712,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(0);
   });
 
-  test('Codex再確認: 遅れて拾った自動再試行完了直後の停止でも次の待つの本来の予定を維持', async () => {
+  test('独立試験：遅れて拾った自動再試行完了直後の停止でも次の待つの本来の予定を維持', async () => {
     const hook={id:'hook',type:'flaky',params:{},onFailure:'stop'};
     const id=await start('form_submitted',[hook,WAIT,...SEND_THEN_TAG]);
     const executors={...createAutomationActionExecutors({now:()=>at(200)}),flaky:async()=>{throw new Error('一時失敗')}};
