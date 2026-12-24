@@ -420,4 +420,5 @@ it('検査で読んだ行の照合は、行の数が同じで中身の重なり�
   expect(await unchanged(['A', 'B'], ['A', 'A'])).toBe(false);
   expect(await unchanged(['A', 'A', 'B'], ['A', 'B', 'B'])).toBe(false);
   expect(await unchanged(['A'], ['A', 'A'])).toBe(false);
+  expect(await unchanged(['A', 'B'], ['A'])).toBe(false);
 });
