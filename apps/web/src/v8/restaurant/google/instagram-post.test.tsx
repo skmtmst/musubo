@@ -504,7 +504,7 @@ describe('投稿の複数枚（2枚目からは Instagram にだけ出す）', (
     expect(await screen.findByRole('dialog', { name: 'Instagram に出す画像' })).toBeTruthy()
   })
 
-  it('選んだ画像と「見え方」は同じ物を指す。外したら1枚目に戻り、調整もその画像に効く', async () => {
+  it('選んだ画像と「見え方」は同じ物を指す。外すと1枚目に戻り、調整もその画像に効く', async () => {
     setupUpload()
     const row = await openDraft()
     const shown = () => within(screen.getByRole('region', { name: '投稿の見え方' }))

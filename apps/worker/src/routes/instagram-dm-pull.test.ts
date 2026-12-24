@@ -641,7 +641,7 @@ describe('Instagramのアプリから返した返信を読み込む', () => {
     expect(outbound()).toBe(1);
   });
 
-  it('90日で消した返信は、会話を読み直しても戻さない', async () => {
+  it('保管期間（90日）を過ぎた返信は、会話を読み直しても戻さない', async () => {
     await seedConnection(); stub(metaConversations);
     vi.setSystemTime(new Date('2027-03-20T03:00:00.000Z'));
     await openInbox();
