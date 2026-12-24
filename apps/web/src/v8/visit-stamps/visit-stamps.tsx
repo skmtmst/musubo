@@ -313,8 +313,8 @@ function VisitStampsScreen() {
     /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して先に作り、つなぐ。 */
     const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
     const makesNextTier = !!(upcoming && settings.tier && settings.completion === 'next_card' && !settings.nextCardId)
-    // カードを新しく作る書き込みは、二重に送ると二重に作られる。1回ずつ結果が分かるまで控え、不明の間は作らない（版で守られる保存は控えない）。
-    if ((!editCard || makesNextTier) && (!selectedAccountId || readUnsettledWrite(selectedAccountId, 'card-create'))) return
+    // カードを新しく作る書き込みは、二重に送ると二重に作られる。1回ずつ結果が分かるまで控え、不明の間は作らない（控えが送信を断る。版で守られる保存は控えない）。
+    if ((!editCard || makesNextTier) && !selectedAccountId) return
     const accountId = selectedAccountId
     const createOnce = async (input: VisitStampCardInput) => {
       const write = startUnsettledWrite(accountId!, 'card-create', { name: input.name, accountIds: input.accountIds }, newRequestId)
