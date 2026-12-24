@@ -8964,8 +8964,8 @@ CREATE TABLE saved_searches (
   CHECK (condition_format IN ('search_v1','segment_v1')), revision INTEGER NOT NULL DEFAULT 1
   CHECK (revision >= 1), updated_by TEXT, updated_at TEXT);
 
-CREATE TABLE scenario_action_fires (
-  action_id TEXT NOT NULL REFERENCES scenario_actions (id) ON DELETE CASCADE,
+CREATE TABLE "scenario_action_fires" (
+  action_id TEXT NOT NULL REFERENCES "scenario_actions" (id) ON DELETE CASCADE,
   friend_id TEXT NOT NULL REFERENCES friends (id) ON DELETE CASCADE,
   fired_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   PRIMARY KEY (action_id, friend_id)
