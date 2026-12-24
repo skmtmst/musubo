@@ -928,7 +928,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                 <span className={styles.labelSmall}>お客さまのクーポン画面</span>
                 <SaveErrorField names={["openToAll"]}><SegmentedControl
                   aria-label="お客さまのクーポン画面"
-                  options={[{ value: 'given' as const, label: '配った人にだけ出す' }, { value: 'open' as const, label: '友だち全員に最初から出す' }]}
+                  options={[{ value: 'given' as const, label: '配った人だけ' }, { value: 'open' as const, label: '友だち全員' }]}
                   value={couponOpen ? 'open' : 'given'}
                   onChange={value => setCouponOpen(value === 'open')}
                 /></SaveErrorField>
