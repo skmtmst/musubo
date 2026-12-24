@@ -33,12 +33,15 @@ export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
  * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
  * lost は返事が途切れた時、refused は断られた時、tooMany は件数が多すぎて断られた時、
  * debitLeft は前の締めで引ききれなかった取り消しが残っていて断られた時（left は人数と残りの額）、
+ * unsynced は取り消しか承認の反映が終わっていない成果があって断られた時（left は件数と、先頭の何件かの友だちの名前）、
  * earlier は、その前に送った締めが済んだか分からないまま断られた時（この間は「何も締めていない」と言わない）、
  * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
  */
 type DebitLeft = { affiliateCount: number; amount: number }
+type UnsyncedLeft = { count: number; friendNames: string[] }
 /** 押し直しても通らない断り。もう押す物が無いので、窓は［閉じる］だけにする。 */
 type Stopped = { reason: 'tooMany'; earlier: boolean } | { reason: 'debitLeft'; earlier: boolean; left: DebitLeft | null }
+  | { reason: 'unsynced'; earlier: boolean; left: UnsyncedLeft | null }
 type Rereading =
   | { reason: 'lost'; stage: 'reading' }
   | { reason: 'refused'; stage: 'reading'; earlier: boolean }
@@ -52,10 +55,24 @@ type CloseCheck =
   | Stopped & { stage: 'open' }
   | { reason: 'duplicate'; stage: 'other'; result: AffiliateAccountSettlementResult; other: AffiliateSettlementResume }
 
-const isStopped = <T extends { reason: string }>(about: T | null): about is T & Stopped => about?.reason === 'tooMany' || about?.reason === 'debitLeft'
+const isStopped = <T extends { reason: string }>(about: T | null): about is T & Stopped => about?.reason === 'tooMany' || about?.reason === 'debitLeft' || about?.reason === 'unsynced'
+
+/** 反映が終わっていない成果があって締められない理由。直し方は UNSYNCED_FIX。 */
+export function unsyncedReason(left: UnsyncedLeft | null): string[] {
+  const heading = ['取り消しか承認の反映が終わっていない成果があるため、', 'まだ締められません。']
+  if (!left) return heading
+  const more = left.count - left.friendNames.length
+  const names = left.friendNames.length === 0 ? [] : [`対象：${left.friendNames.join('、')}${more > 0 ? ` ほか ${formatNumber(more)} 件` : ''}`]
+  return [...heading, `残っているのは ${formatNumber(left.count)} 件です。`, ...names]
+}
+export const UNSYNCED_FIX = [
+  '直すには、「成果承認」のタブの「よく使う絞り込み」で、', '「認めなかった」か「認めた」を選びます。',
+  'その成果の「…」から［残りの処理をやり直す］を押してください。', '終わると締められます。',
+]
 
 function stoppedReason(about: Stopped): string[] {
   if (about.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。']
+  if (about.reason === 'unsynced') return unsyncedReason(about.left)
   return [
     '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
     ...(about.left ? [`残っているのは ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
@@ -81,7 +98,7 @@ function closeCheckSentences(check: CloseCheck, left: number): string[] {
   /* 記録が無くても、送った締めが後から届くことがある。締めていないとは言い切らない。 */
   if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
   const wait = earlier ? ['少し待って、読み直してください。'] : []
-  if (isStopped(about)) return [...heading, ...wait, '担当へ連絡してください。']
+  if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? UNSYNCED_FIX : ['担当へ連絡してください。'])]
   if (left === 0) return [...heading, '今、締められる成果はありません。', ...wait]
   return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
 }
@@ -91,11 +108,17 @@ const EARLIER_UNSURE = '前に送った締めが済んだかは、まだ確認�
 export const OTHER_CLOSE_STATEMENTS = '前の締めの明細は、その人の「確定した支払い」から出せます。'
 
 /** 今の送信では締めていないと、サーバーが言い切った時の番号。前に送った締めが後から済むことは、この番号では否定できない。 */
-const NOT_CLOSED_CODES = new Set(['VERSION_CONFLICT', 'NOTHING_TO_CLOSE', 'IDEMPOTENCY_CONFLICT', 'TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT'])
+const NOT_CLOSED_CODES = new Set(['VERSION_CONFLICT', 'NOTHING_TO_CLOSE', 'IDEMPOTENCY_CONFLICT', 'TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT', 'REWARD_SYNC_LEFT'])
 
 function debitLeftOf(data: unknown): DebitLeft | null {
   const left = data as { affiliateCount?: unknown; amount?: unknown } | null | undefined
   return typeof left?.affiliateCount === 'number' && typeof left.amount === 'number' ? { affiliateCount: left.affiliateCount, amount: left.amount } : null
+}
+
+function unsyncedLeftOf(data: unknown): UnsyncedLeft | null {
+  const left = data as { count?: unknown; friendNames?: unknown } | null | undefined
+  if (typeof left?.count !== 'number') return null
+  return { count: left.count, friendNames: Array.isArray(left.friendNames) ? left.friendNames.filter((name): name is string => typeof name === 'string') : [] }
 }
 
 export const closedSummary = (result: Pick<AffiliateAccountSettlementResult, 'totalAmount' | 'conversionCount'>) =>
@@ -230,7 +253,8 @@ export function SettlementCloseDialog({
         const earlier = code !== 'IDEMPOTENCY_CONFLICT' && (before?.unsure ?? false)
         settle(code === 'IDEMPOTENCY_CONFLICT' ? null : { ...sent, unsure: earlier })
         const stopped: Stopped | null = code === 'TOO_MANY_TO_CLOSE' ? { reason: 'tooMany', earlier }
-          : code === 'DEDUCTION_LEFT' ? { reason: 'debitLeft', earlier, left: debitLeftOf(isApiErrorInstance(cause) ? cause.data : null) } : null
+          : code === 'DEDUCTION_LEFT' ? { reason: 'debitLeft', earlier, left: debitLeftOf(isApiErrorInstance(cause) ? cause.data : null) }
+            : code === 'REWARD_SYNC_LEFT' ? { reason: 'unsynced', earlier, left: unsyncedLeftOf(isApiErrorInstance(cause) ? cause.data : null) } : null
         if (!stopped) await readAgain({ reason: 'refused', stage: 'reading', earlier })
         else if (earlier) await readAgain({ ...stopped, stage: 'reading' })
         else setCheck({ ...stopped, stage: 'open' })

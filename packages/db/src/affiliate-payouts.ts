@@ -1,5 +1,5 @@
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
-import { settlementSurvived, settlementWriteStatements, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
+import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
 export type AffiliateBankAccountType = 'ordinary' | 'checking';
 
@@ -213,6 +213,8 @@ export interface AffiliateAccountSettlementPreview {
     count: number;
     amount: number;
   };
+  /** 判断と台帳が食い違う成果。1件でもあれば見込みの額は当てにならず、締められない。 */
+  unsyncedRewards: UnsyncedRewards;
   previewVersion: string;
 }
 
@@ -331,13 +333,31 @@ const sameSetBinds = (keys: string[]) => [keys.length, JSON.stringify(keys)];
 /** 締めの見出しを書く条件。見せた対象と差し引きが、書く瞬間の物と全部同じ時だけ真になる。 */
 const closeTargetsUnchangedSql = (hasRevision: boolean) => `${sameSetSql(
   `SELECT ${closeTargetKeySql(hasRevision)} AS key ${unsettledConversionsSql('account')} AND ROUND(calc.amount_minor) > 0`,
-)} AND ${sameSetSql(`SELECT close_key AS key FROM (${UNAPPLIED_DEBITS_SQL})`)}`;
+)} AND ${sameSetSql(`SELECT close_key AS key FROM (${UNAPPLIED_DEBITS_SQL})`)}
+     AND NOT EXISTS (SELECT 1 ${UNSYNCED_REWARDS_SQL})`;
 const closeTargetsUnchangedBinds = (input: { tenantId: string; lineAccountId: string; periodTo: string }, targets: CloseTargets) => [
   ...sameSetBinds(targets.conversions),
   ...unsettledConversionBinds({ lineAccountId: input.lineAccountId, tenantId: input.tenantId, now: input.periodTo }),
   ...sameSetBinds(targets.debits),
   input.tenantId, input.lineAccountId,
+  input.tenantId, input.lineAccountId,
 ];
+
+/** 見分けられるよう、先頭の何件かだけ、だれの成果かを添える。 */
+export interface UnsyncedRewards { count: number; friendNames: string[] }
+const UNSYNCED_REWARD_NAMES = 3;
+
+async function unsyncedRewards(db: D1Database, input: { tenantId: string; lineAccountId: string }): Promise<UnsyncedRewards> {
+  const rows = await db.prepare(
+    `SELECT COUNT(*) OVER () AS total,
+            (SELECT f.display_name FROM friends f WHERE f.id = ce.friend_id) AS friend_name
+       ${UNSYNCED_REWARDS_SQL} ORDER BY ce.created_at DESC, ce.id LIMIT ?`,
+  ).bind(input.tenantId, input.lineAccountId, UNSYNCED_REWARD_NAMES).all<{ total: number; friend_name: string | null }>();
+  return {
+    count: Number(rows.results[0]?.total ?? 0),
+    friendNames: rows.results.flatMap((row) => row.friend_name ? [row.friend_name] : []),
+  };
+}
 
 /**
  * まだ次の締めへ入れていない取消(debit)を古い順で返す。
@@ -503,6 +523,7 @@ export async function previewAffiliateAccountSettlement(
     },
     totalDeduction: plan.totalDeduction,
     carriedDeduction: plan.carried,
+    unsyncedRewards: await unsyncedRewards(db, input),
     previewVersion: await accountPreviewVersion(input, closeTargets(rows, debits)),
   };
 }
@@ -514,7 +535,8 @@ export type CloseAffiliateAccountSettlementResult =
   | { kind: 'created' | 'duplicate'; settlementId: string; totalAmount: number; conversionCount: number; version: number; closedAt: string }
   | { kind: 'empty' | 'changed' | 'idempotency_conflict' | 'too_many' }
   /** 差し引きの残りがある人がいて、店の締めごと書けない。amount はその残りの合計。 */
-  | { kind: 'debit_left'; affiliateCount: number; amount: number };
+  | { kind: 'debit_left'; affiliateCount: number; amount: number }
+  | ({ kind: 'unsynced_rewards' } & UnsyncedRewards);
 
 /** 同じキーで済んだ締め。件数は、差し引きの行を除いた成果の数。 */
 async function findClosedByKey(
@@ -557,9 +579,11 @@ export async function closeAffiliateAccountSettlement(
   // 照合後に取り直すと、その隙に承認・締めが変わってheaderと明細がずれる。
   const rows = await eligibleRewards(db, input);
   const debits = await unappliedSettlementDebits(db, input);
+  const unsynced = await unsyncedRewards(db, input);
   // 対象より後に読む。対象を読む前に済んだ同じ操作の締めは、必ずここで見つかる。
   const existing = await findClosedByKey(db, input);
   if (existing) return existing;
+  if (unsynced.count > 0) return { kind: 'unsynced_rewards', ...unsynced };
   if (rows.length === 0) return { kind: 'empty' };
   // プレビューと同じ差し引き計画を作り、版で照合する。
   // 報酬だけでなく未適用の取消も版に入るため、プレビュー後に来た

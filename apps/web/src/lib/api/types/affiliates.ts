@@ -216,6 +216,14 @@ export type AffiliateAccountSettlementPreview = {
     count: number
     amount: number
   }
+  /**
+   * 取り消しか承認の反映が終わっていない成果。1件でもあれば見込みの額は当てにならず、締められない。
+   * friendNames は先頭の何件かだけ。古いWorkerでは付かない。
+   */
+  unsyncedRewards?: {
+    count: number
+    friendNames: string[]
+  }
   previewVersion: string
 }
 

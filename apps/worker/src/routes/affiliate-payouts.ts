@@ -179,6 +179,13 @@ affiliatePayouts.post(
       });
       if (result.kind === 'empty') return c.json({ success: false, error: '締める成果がありません。何も締めていません', code: 'NOTHING_TO_CLOSE' }, 409);
       if (result.kind === 'changed') return c.json({ success: false, error: '締める成果か差し引きが変わりました。何も締めていません', code: 'VERSION_CONFLICT' }, 409);
+      if (result.kind === 'unsynced_rewards') {
+        return c.json({
+          success: false, code: 'REWARD_SYNC_LEFT',
+          error: '取り消しか承認の反映が終わっていない成果があるため、まだ締められません。何も締めていません',
+          data: { count: result.count, friendNames: result.friendNames },
+        }, 409);
+      }
       if (result.kind === 'debit_left') {
         return c.json({
           success: false, code: 'DEDUCTION_LEFT',

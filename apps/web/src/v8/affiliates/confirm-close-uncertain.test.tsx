@@ -53,6 +53,7 @@ const server = {
   statement: null as null | (() => Response | Promise<Response>),
   deduction: 0 as number | null,
   carried: 0 as number | undefined,
+  unsynced: null as { count: number; friendNames: string[] } | null,
   listed: true,
 }
 const previewBody = (left = server.left) => ({ success: true, data: {
@@ -66,7 +67,7 @@ beforeEach(() => {
   verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, otherClose: null, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, otherClose: null, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true, unsynced: null })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -90,7 +91,7 @@ beforeEach(() => {
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return server.statement ? server.statement() : json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header, version: body.expectedPreviewVersion, account: body.lineAccountId }); return server.close() }
-    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [] } })
+    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, unsyncedRewards: server.unsynced ?? undefined, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [] } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
       return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, amount: server.otherClose?.totalAmount ?? 1000, statementIssued: false }], ...server.otherClose } : null })
@@ -901,6 +902,7 @@ it.each([
   ['締める成果が無い', 'NOTHING_TO_CLOSE', 0, '今、締められる成果はありません。'],
   ['成果が多すぎる', 'TOO_MANY_TO_CLOSE', 700, '担当へ連絡してください。'],
   ['差し引きの残りがある', 'DEDUCTION_LEFT', 700, '担当へ連絡してください。'],
+  ['反映が終わっていない成果がある', 'REWARD_SYNC_LEFT', 700, '終わると締められます。'],
 ])('前の締めが分からない間に次が断られても（%s）、締めていないとは言わず、分からないまま残し、後から済んだ記録を出す', async (_name, code, totalAmount, text) => {
   const { dialog, submit } = await closeLandsLate()
   const { key } = server.closes[0]!
@@ -910,7 +912,7 @@ it.each([
   await within(dialog).findByText(text)
   expect(within(dialog).getByText(earlierNote)).toBeTruthy()
   expect(dialog.textContent).not.toMatch(/締めていません|締めてあります/)
-  expect(Boolean(within(dialog).queryByRole('button', { name: '締める' }))).toBe(!['TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT'].includes(code))
+  expect(Boolean(within(dialog).queryByRole('button', { name: '締める' }))).toBe(!['TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT', 'REWARD_SYNC_LEFT'].includes(code))
   expect(readHeldClose('acc-1', PERIOD)).toMatchObject({ key, unsure: true })
   await screen.findByText('締めたか確認中です')
   server.closed = true
@@ -1051,6 +1053,50 @@ it.each([
   await screen.findByText('まだ締めていません')
 })
 
+it.each([
+  ['件数と名前', { count: 2, friendNames: ['田中', '佐藤'] }, '対象：田中、佐藤'],
+  ['名前より多い件数', { count: 5, friendNames: ['田中', '佐藤', '鈴木'] }, '対象：田中、佐藤、鈴木 ほか 2 件'],
+  ['名前の無い返事', { count: 1 }, '残っているのは 1 件です。'],
+  ['中身の無い返事', undefined, null],
+])('反映が終わっていない成果があって断られたら、理由と直し方を出して押し直させない（%s）', async (_name, data, left) => {
+  const { dialog, submit } = await openClose()
+  server.close = () => json({ success: false, code: 'REWARD_SYNC_LEFT', error: 'x', data }, 409)
+  fireEvent.click(submit)
+  await within(dialog).findByText('まだ締められません。')
+  expect(dialog.textContent).toContain('取り消しか承認の反映が終わっていない成果があるため、まだ締められません。')
+  expect(within(dialog).getByText('何も締めていません。')).toBeTruthy()
+  if (left) expect(within(dialog).getByText(left)).toBeTruthy()
+  else expect(dialog.textContent).not.toContain('残っているのは')
+  expect(dialog.textContent).toContain('その成果の「…」から［残りの処理をやり直す］を押してください。')
+  expect(dialog.textContent).not.toMatch(/変わった|替えました|担当へ/)
+  expect(within(dialog).queryByRole('button', { name: '締める' })).toBeNull()
+  fireEvent.click(within(dialog).getByText('閉じる'))
+  await screen.findByText('まだ締めていません')
+})
+
+it('見込みで反映の残りが分かれば、理由と直し方を出し、［期間を締める］を押せなくする', async () => {
+  server.unsynced = { count: 1, friendNames: ['田中'] }
+  renderPayment('acc-1')
+  await screen.findByText('対象：田中')
+  const open = screen.getByRole('button', { name: /期間を締める/ })
+  expect(open).toHaveProperty('disabled', true)
+  expect(open.getAttribute('title')).toBe('反映が終わっていない成果があります')
+  expect(screen.getByText('終わると締められます。')).toBeTruthy()
+})
+
+it('前に送った締めが分からない間は、反映の残りがあっても窓を開いて確かめられる', async () => {
+  beginClose('acc-1', PERIOD)
+  server.unsynced = { count: 1, friendNames: ['田中'] }
+  const { dialog } = await openClose()
+  expect(within(dialog).getByRole('button', { name: '今の状態を読み直す' })).toBeTruthy()
+})
+
+it('支払いの確定では、反映の残りがあると、取り消し分が無いとは言わない', async () => {
+  server.unsynced = { count: 1, friendNames: ['田中'] }
+  await openConfirm()
+  await screen.findByText(/取り消し分が残っているか、確認できませんでした/)
+})
+
 it('締めの控えは、鍵と操作の番号のどちらが違っても、書かず消さない', () => {
   const { sent, before } = beginClose('acc-1', PERIOD)
   expect(before).toBeNull()
@@ -1136,6 +1182,7 @@ const REPLY_RESULTS: Array<[string, () => Response, '成立' | '記録待ち' | 
   ['対象なし', () => refuseClose('NOTHING_TO_CLOSE')(), '断り'],
   ['大きさ', () => refuseClose('TOO_MANY_TO_CLOSE')(), '断り'],
   ['差し引きの残り', () => refuseClose('DEDUCTION_LEFT')(), '断り'],
+  ['反映の残り', () => refuseClose('REWARD_SYNC_LEFT')(), '断り'],
   ['権限なし403', () => json({ success: false, error: '権限がありません' }, 403), '断り'],
   ['回数の上限429', () => json({ success: false, error: '回数の上限です' }, 429), '断り'],
   ['サーバーの失敗503', () => json({ success: false, error: 'x' }, 503), '不明'],

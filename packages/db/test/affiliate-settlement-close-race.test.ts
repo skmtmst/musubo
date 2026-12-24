@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { closeAffiliateAccountSettlement, getClosedAccountSettlement, previewAffiliateAccountSettlement } from '../src/affiliate-payouts.js';
-import { ensureConversionRewardSnapshot, restoreSettledRewardOnReapproval, reverseSettledRewardOnRejection } from '../src/affiliate-settlements.js';
+import { ensureConversionRewardSnapshot, syncRewardLedger } from '../src/affiliate-settlements.js';
 import { asD1 } from './d1-test-helper.js';
 
 /* 店の締めで、対象を読んで版を比べた後・書く前に、ほかの操作が割り込む場面。 */
@@ -19,8 +19,8 @@ const addEvent = async (id: string, approvedAt: string, ref = 'ref-1') => {
   await ensureConversionRewardSnapshot(db, id, approvedAt);
 };
 const setApproval = (id: string, status: string) => sqlite.prepare('UPDATE conversion_events SET approval_status = ? WHERE id = ?').run(status, id);
-const reject = async (id: string) => { setApproval(id, 'rejected'); await reverseSettledRewardOnRejection(db, id, '2026-09-21T10:00:00.000Z'); };
-const reapprove = async (id: string) => { setApproval(id, 'approved'); expect(await restoreSettledRewardOnReapproval(db, id)).toBeTruthy(); };
+const reject = async (id: string) => { setApproval(id, 'rejected'); await syncRewardLedger(db, id, 'rejected', '2026-09-21T10:00:00.000Z'); };
+const reapprove = async (id: string) => { setApproval(id, 'approved'); expect(await syncRewardLedger(db, id, 'approved')).toMatchObject({ creditStatus: 'settled' }); };
 
 /** 書き込みのまとまりを送る直前に1回だけ割り込む。 */
 const beforeWrite = (step: () => Promise<void> | void): D1Database => {

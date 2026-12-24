@@ -682,11 +682,11 @@ export type {
 } from './affiliate-payments';
 export {
   affiliatePendingConversionsSubquery, confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
-  restoreSettledRewardOnReapproval, reverseSettledRewardOnRejection, settlementSurvived, settlementWriteStatements, updateAffiliateLifecycle,
+  settlementSurvived, syncRewardLedger, settlementWriteStatements, updateAffiliateLifecycle,
 } from './affiliate-settlements';
 export type {
-  AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateRewardReversal, AffiliateSettlementBreakdown,
-  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget, UpdateAffiliateLifecycleResult,
+  AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateSettlementBreakdown,
+  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, RewardLedgerState, SettlementWriteTarget, UpdateAffiliateLifecycleResult,
 } from './affiliate-settlements';
 export {
   EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_LINK_MARGIN_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, blockedStatementLink, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
