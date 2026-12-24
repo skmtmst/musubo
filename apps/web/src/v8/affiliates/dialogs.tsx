@@ -86,6 +86,7 @@ export function AffiliateArchiveDialog({
       setImpact(response.data)
       setPhase('ready')
     } catch {
+      if (openScope.current !== scope || scope?.stale) return
       setPhase('error')
     }
   }, [target, scope])

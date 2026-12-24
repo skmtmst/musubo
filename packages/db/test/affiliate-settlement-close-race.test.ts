@@ -105,6 +105,23 @@ describe('店の締めと、同時に起きたほかの操作', () => {
       expect(await preview()).toMatchObject({ totalAmount: 1000 });
     });
 
+    it('差し引きのある締めを同じキーで送り直しても、件数は成果だけを数える', async () => {
+      await reject('old-1');
+      const { previewVersion } = await preview();
+      const first = await close(previewVersion);
+      expect(first).toMatchObject({ kind: 'created', totalAmount: 700, conversionCount: 1 });
+      expect(await close(previewVersion)).toMatchObject({ kind: 'duplicate', totalAmount: 700, conversionCount: 1 });
+    });
+
+    it('差し引く取り消しが、同じ件数・同じ額の別の物に入れ替わっていたら締めない', async () => {
+      await addEvent('old-2', '2026-08-21T00:00:00.000Z', 'ref-2');
+      expect(await close((await preview(AUG)).previewVersion, { key: 'aug-key-2', period: AUG })).toMatchObject({ kind: 'created', totalAmount: 300 });
+      await reject('old-1');
+      const { previewVersion } = await preview();
+      expect(await close(previewVersion, { on: beforeWrite(async () => { await reapprove('old-1'); await reject('old-2'); }) })).toEqual({ kind: 'changed' });
+      expect(await preview()).toMatchObject({ totalAmount: 700, totalDeduction: 300 });
+    });
+
     it('疑い②：差し引くべき取り消しが増えていたら、差し引かずに締めない', async () => {
       const { previewVersion, totalAmount } = await preview();
       expect(totalAmount).toBe(1000);

@@ -13,6 +13,7 @@ import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AffiliateShell } from './frame'
 import PaymentTab from './payment'
 import AffiliateDrawer from './drawer'
+import { forgetCloseMemory } from './settlement-close-memory'
 import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 
 vi.mock('next/navigation', () => ({
@@ -39,7 +40,9 @@ const server = {
   holdPreview: false,
   heldPreviews: [] as Array<(response: Response) => void>,
   confirm: lost as () => Response | Promise<Response>,
-  close: lost as () => Response,
+  close: lost as () => Response | Promise<Response>,
+  /** 締めの今の対象。版は対象が変わるたびに変わる。 */
+  period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) },
   confirms: [] as Sent[],
   closes: [] as Sent[],
   statements: [] as string[],
@@ -59,12 +62,12 @@ beforeEach(() => {
   verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(input))
-    const body = init?.body ? JSON.parse(String(init.body)) as { idempotencyKey?: string; expectedAmount?: number; targetVersion?: string; lineAccountId?: string } : {}
+    const body = init?.body ? JSON.parse(String(init.body)) as { idempotencyKey?: string; expectedAmount?: number; targetVersion?: string; expectedPreviewVersion?: string; lineAccountId?: string } : {}
     const header = new Headers(init?.headers).get('Idempotency-Key')
     if (pathname === '/api/affiliate-payments/aff-1/confirm') { server.confirms.push({ key: body.idempotencyKey ?? null, amount: body.expectedAmount, version: body.targetVersion, account: body.lineAccountId }); return server.confirm() }
     if (pathname === '/api/affiliate-payments/aff-1/settlements') {
@@ -82,8 +85,8 @@ beforeEach(() => {
     if (pathname === '/api/staff/me') return json({ success: true, data: readStaffIdentity() ?? { id: 'staff-fixture', name: '本人', role: 'owner', permissionKeys: [] } })
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return server.statement ? server.statement() : json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
-    if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header }); return server.close() }
-    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [], previewVersion: 'a'.repeat(64) } })
+    if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header, version: body.expectedPreviewVersion, account: body.lineAccountId }); return server.close() }
+    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [] } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
       return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, statementIssued: false }] } : null })
@@ -94,7 +97,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const release of server.heldPreviews) release(json(previewBody()))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  cleanup(); verifiedStaffRole(null); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); forgetPaymentConfirmMemory(); sessionStorage.clear()
+  cleanup(); verifiedStaffRole(null); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); forgetPaymentConfirmMemory(); forgetCloseMemory(); sessionStorage.clear()
 })
 
 const onConfirmed = vi.fn()
@@ -669,12 +672,12 @@ function renderPayment(accountId: string) {
   return { move: (next: string) => view.rerender(page(next)) }
 }
 async function openClose() {
-  renderPayment('acc-1')
+  const page = renderPayment('acc-1')
   const open = await screen.findByRole('button', { name: /期間を締める/ })
   await waitFor(() => expect(open).toHaveProperty('disabled', false))
   fireEvent.click(open)
   const dialog = await screen.findByRole('dialog')
-  return { dialog, submit: within(dialog).getByRole('button', { name: '締める' }) }
+  return { page, dialog, submit: within(dialog).getByRole('button', { name: '締める' }) }
 }
 
 it('締めの返事が途切れても、台帳で締め済みと分かれば窓を閉じて締めた記録を出す', async () => {
@@ -712,6 +715,85 @@ it('台帳も読めなければ締めるを押せず、読み直すと今の状�
   fireEvent.click(reread)
   await screen.findByText(/に締めた記録を読み出しました/)
   expect(server.closes).toHaveLength(1)
+})
+
+const refuseClose = (code: string) => () => json({ success: false, code, error: '締める成果か差し引きが変わりました。何も締めていません' }, 409)
+const closedNow = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', totalAmount: 700, conversionCount: 1, version: 1, closedAt: '2026-10-31T15:00:00Z' } })
+
+it('締める内容が変わって断られたら、締めていないと伝え、今の額に替えて、同じ鍵と今の版で送り直せる', async () => {
+  const { dialog, submit } = await openClose()
+  server.close = () => { server.period = { totalAmount: 700, conversionCount: 1, previewVersion: 'b'.repeat(64) }; return refuseClose('VERSION_CONFLICT')() }
+  fireEvent.click(submit)
+  await within(dialog).findByText('今の内容に替えました。')
+  expect(within(dialog).getByText('締める成果か差し引きが変わったため、締めていません。')).toBeTruthy()
+  expect(within(dialog).getByText('¥700')).toBeTruthy()
+  expect(within(dialog).queryByText('¥1,000')).toBeNull()
+  server.close = closedNow
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  fireEvent.click(submit)
+  await screen.findByText(/件を締めました/)
+  expect(server.closes[1]).toEqual({ ...server.closes[0], version: 'b'.repeat(64) })
+})
+
+it('締められる成果が無くなっていたら、そう伝えて締めるを押せない形にする', async () => {
+  const { dialog, submit } = await openClose()
+  server.close = () => { server.period = { totalAmount: 0, conversionCount: 0, previewVersion: 'c'.repeat(64) }; return refuseClose('NOTHING_TO_CLOSE')() }
+  fireEvent.click(submit)
+  await within(dialog).findByText('今、締められる成果はありません。')
+  expect(submit).toHaveProperty('disabled', true)
+})
+
+it('ほかの人が先に締めていて断られたら、窓を閉じて締めた記録を出す', async () => {
+  const { submit } = await openClose()
+  server.close = () => { server.closed = true; return refuseClose('NOTHING_TO_CLOSE')() }
+  fireEvent.click(submit)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it.each([
+  ['閉じて', () => {}],
+  ['画面を読み直して', () => forgetCloseMemory()],
+])('返事が途切れた締めは、%s開き直しても同じ鍵で送り、済んだ後は別の鍵にする', async (_name, between) => {
+  const first = await openClose()
+  fireEvent.click(first.submit)
+  await within(first.dialog).findByText(/読み直したところ、まだ締められていません/)
+  for (const answer of [closedNow, closedNow]) {
+    cleanup()
+    between()
+    server.close = answer
+    const again = await openClose()
+    fireEvent.click(again.submit)
+    await screen.findByText(/件を締めました/)
+  }
+  expect(server.closes[1]!.key).toBe(server.closes[0]!.key)
+  expect(server.closes[2]!.key).not.toBe(server.closes[0]!.key)
+})
+
+it.each([
+  ['締めた返事', closedNow],
+  ['断る返事', refuseClose('VERSION_CONFLICT')],
+  ['途切れた返事', () => json({ success: false, error: 'x' }, 503)],
+])('店を替えた後に届いた%sは、次の店にも、元の店へ戻った画面にも出さない', async (_name, answer) => {
+  const { page, submit } = await openClose()
+  let release!: (response: Response) => void
+  server.close = () => new Promise<Response>((resolve) => { release = resolve })
+  fireEvent.click(submit)
+  await waitFor(() => expect(server.closes).toHaveLength(1))
+  page.move('acc-2')
+  await screen.findByText('まだ締めていません')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  page.move('acc-1')
+  await screen.findByText('まだ締めていません')
+  const open = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(open).toHaveProperty('disabled', false))
+  fireEvent.click(open)
+  const dialog = await screen.findByRole('dialog')
+  const before = dialog.textContent
+  await act(async () => { release(answer()); await new Promise((resolve) => setTimeout(resolve, 20)) })
+  expect(screen.getByRole('dialog').textContent).toBe(before)
+  expect(screen.getByText('まだ締めていません')).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: '締める' })).toHaveProperty('disabled', false)
 })
 
 const DEDUCTED = (amount: string) => `取り消し分 ${amount} は、この確定では差し引かれません。月末の締めで差し引きます。`

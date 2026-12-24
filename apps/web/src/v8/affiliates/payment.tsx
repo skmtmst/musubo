@@ -161,6 +161,8 @@ export default function PaymentTab() {
   /* 店を替えたら閉じる。元の店へ戻っても、前に開いていた引き出しは出さない。 */
   useEffect(() => { setSettledTarget(null) }, [accountId])
   const [closeOpen, setCloseOpen] = useState(false)
+  /* 前の店で開いた締めの窓を、次の店の額で出さない。 */
+  useEffect(() => { setCloseOpen(false) }, [accountId])
   const [closed, setClosed] = useState<AffiliateAccountSettlementResult | null>(null)
   const [resumed, setResumed] = useState<AffiliateSettlementResume | null>(null)
   const [batch, setBatch] = useState<PayoutResumeBatch | null>(null)
@@ -1313,10 +1315,11 @@ export default function PaymentTab() {
               bumpScopedMemory((v) => v + 1)
               notifyToast('締めの記録を追記しました。')
             }}
-            onFoundClosed={() => {
+            onFoundClosed={(reason) => {
               void load()
-              notifyToast('返事は途切れましたが、この期間は締め済みです。')
+              notifyToast(reason === 'lost' ? '返事は途切れましたが、この期間は締め済みです。' : 'この期間は、もう締められています。')
             }}
+            onPreview={setPreview}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog

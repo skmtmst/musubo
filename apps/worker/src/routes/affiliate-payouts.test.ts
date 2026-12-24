@@ -181,6 +181,29 @@ describe('affiliate settlement API', () => {
     expect(changed.status).toBe(409);
   });
 
+  it('同じキーなら版が違っても同じ締めの送り直しとして渡し、期間が違えば別の入力として渡す', async () => {
+    const send = (over: Record<string, unknown>) => request('/api/affiliate-settlements', {
+      method: 'POST', headers: { 'Idempotency-Key': 'settlement-request-1' },
+      body: { lineAccountId: 'account-1', periodFrom: preview.periodFrom, periodTo: preview.periodTo, expectedPreviewVersion: 'a'.repeat(64), ...over },
+    });
+    await send({});
+    await send({ expectedPreviewVersion: 'b'.repeat(64) });
+    await send({ periodFrom: '2026-07-01T00:00:00.000Z' });
+    const [first, newer, other] = dbMocks.closeAffiliateAccountSettlement.mock.calls.slice(-3).map((call) => call[1]);
+    expect(newer.requestFingerprint).toBe(first.requestFingerprint);
+    expect(newer.expectedPreviewVersion).toBe('b'.repeat(64));
+    expect(other.requestFingerprint).not.toBe(first.requestFingerprint);
+  });
+
+  it.each([['changed', 'VERSION_CONFLICT'], ['empty', 'NOTHING_TO_CLOSE'], ['idempotency_conflict', 'IDEMPOTENCY_CONFLICT']])('締めなかった理由（%s）を番号で返す', async (kind, code) => {
+    dbMocks.closeAffiliateAccountSettlement.mockResolvedValueOnce({ kind });
+    const response = await request('/api/affiliate-settlements', {
+      method: 'POST', headers: { 'Idempotency-Key': 'settlement-request-1' },
+      body: { lineAccountId: 'account-1', periodFrom: preview.periodFrom, periodTo: preview.periodTo, expectedPreviewVersion: preview.previewVersion },
+    });
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, code]);
+  });
+
   it('DB異常を空扱いにせず500にする', async () => {
     dbMocks.previewAffiliateAccountSettlement.mockRejectedValueOnce(new Error('db down'));
     const response = await request('/api/affiliate-settlements/preview?lineAccountId=account-1&periodFrom=2026-08-01&periodTo=2026-08-31');
