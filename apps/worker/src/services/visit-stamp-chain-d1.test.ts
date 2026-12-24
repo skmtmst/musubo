@@ -29,16 +29,46 @@ it('実 D1：次の種類の口と ふだんの保存の両方で、鎖の条件
  // C→A にしてから、A の次の種類の次を C にすると A→B→C→A。先頭の文が0件で 409。
  await saveStampCard(db,tenant,{name:'C',accountIds:['shop'],active:true,expectedVersion:c.version,settings:link(a.id)},c.id);
  await expect(saveStampCardWithNextTier(db,tenant,{id:a.id},{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null}},
-  {name:'B',accountIds:['shop'],active:true,expectedVersion:0,settings:{...link(c.id),tier:'silver'}})).rejects.toMatchObject({message:'次のカードが循環しています'});
+  {name:'B',accountIds:['shop'],active:true,expectedVersion:0,settings:{...link(c.id),tier:'silver'}})).rejects.toMatchObject({message:'次のカードが循環しています。別のカードを選んでください'});
  const d=await card('D');
  await expect(saveStampCard(db,tenant,{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:link(d.id)},a.id)).resolves.toMatchObject({id:a.id});
 },120000);
 
-it(`実 D1：${STAMP_CHAIN_LIMIT} 枚の鎖の先も1回の問い合わせでたどり、上限で止める`,async()=>{
- const ids:string[]=[];for(let i=0;i<=STAMP_CHAIN_LIMIT;i++)ids.push((await card(`鎖${i}`)).id);
- for(let i=ids.length-2;i>=1;i--)await saveStampCard(db,tenant,{name:`鎖${i}`,accountIds:['shop'],active:true,expectedVersion:1,settings:link(ids[i+1])},ids[i]);
- await expect(saveStampCard(db,tenant,{name:'先頭',accountIds:['shop'],active:true,expectedVersion:1,settings:link(ids[1])},ids[0])).rejects.toMatchObject({message:'次のカードが循環しています'});
-},120000);
+/** start から長さ length の鎖にする（start→k2→…）。50 枚を超える鎖は保存の口では作れないので、表へ直接書く。末尾の id を返す。 */
+async function chainFrom(start:string,length:number):Promise<string>{
+ let tail=start;
+ for(let i=2;i<=length;i++){
+  const id=crypto.randomUUID();
+  await db.batch([db.prepare('INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active) VALUES(?,?,?,?,1)').bind(id,tenant,`鎖${i}`,JSON.stringify(base)),
+   db.prepare("INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) VALUES(?,'shop')").bind(id),
+   db.prepare("UPDATE visit_stamp_cards SET settings_json=json_set(settings_json,'$.completion','next_card','$.nextCardId',?) WHERE id=?").bind(id,tail)]);
+  tail=id;
+ }
+ return tail;
+}
+const LONG=`次のカードのつながりは ${STAMP_CHAIN_LIMIT} 枚までです`;
+const newCard=(target:D1Database,next:string)=>saveStampCard(target,tenant,{name:'新しいカード',accountIds:['shop'],active:true,expectedVersion:0,settings:link(next)});
+const nextTier=async(target:D1Database,next:string)=>{const p=await card('元カード');return saveStampCardWithNextTier(target,tenant,{id:p.id},{name:'元カード',accountIds:['shop'],active:true,expectedVersion:p.version,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1}},
+ {name:'次の種類',accountIds:['shop'],active:true,expectedVersion:0,settings:{...link(next),tier:'silver'}});};
+for(const [name,run,added] of [['新しいカードの保存（1枚足す）',newCard,1],['次の種類の口（2枚足す）',nextTier,2]] as const){
+ for(const total of [STAMP_CHAIN_LIMIT,STAMP_CHAIN_LIMIT+1,STAMP_CHAIN_LIMIT+2]){
+  it(`実 D1：${name}で、合わせて ${total} 枚は${total<=STAMP_CHAIN_LIMIT?'通る':'上限を超えるので断る（循環なしと扱わない）'}`,async()=>{
+   const head=await card(`${name}${total}`);await chainFrom(head.id,total-added);
+   if(total<=STAMP_CHAIN_LIMIT)await expect(run(db,head.id)).resolves.toBeTruthy();
+   else await expect(run(db,head.id)).rejects.toMatchObject({status:400,message:LONG});
+  },120000);
+ }
+ it(`実 D1：${name}で、検査の時は ${STAMP_CHAIN_LIMIT} 枚でも、batch の前に1枚伸びたら何も書かずに 409`,async()=>{
+  const head=await card(`${name}伸びる`);const tail=await chainFrom(head.id,STAMP_CHAIN_LIMIT-added);let done=false;
+  const raced=new Proxy(db,{get(target,key){
+   if(key==='batch')return async(s:D1PreparedStatement[])=>{if(!done){done=true;await chainFrom(tail,2);}return target.batch(s);};
+   const value=(target as unknown as Record<PropertyKey,unknown>)[key];return typeof value==='function'?(value as (...x:unknown[])=>unknown).bind(target):value;
+  }});
+  const before=await db.prepare("SELECT COUNT(*) AS n FROM visit_stamp_cards WHERE name IN ('新しいカード','次の種類')").first<{n:number}>();
+  await expect(run(raced,head.id)).rejects.toMatchObject({status:409});
+  expect(await db.prepare("SELECT COUNT(*) AS n FROM visit_stamp_cards WHERE name IN ('新しいカード','次の種類')").first<{n:number}>()).toEqual(before);
+ },120000);
+}
 
 it('実 D1：検査の後・batch の前に C を「次は A」に変える割り込みでも、先頭の文の条件で何も書かずに 409',async()=>{
  const a=await card('A2');const c=await card('C2');let done=false;

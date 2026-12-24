@@ -1,7 +1,7 @@
 import {Hono} from 'hono';import {describe,it,expect,beforeEach,afterEach} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type {Env} from '../worker-env.js';
 import {saveStampCard} from '../services/visit-stamps.js';
-import {findCreatedStampCard,saveStampCardWithNextTier,STAMP_CHAIN_LIMIT} from '../services/visit-stamp-definition-save.js';
+import {findCreatedStampCard,saveStampCardWithNextTier} from '../services/visit-stamp-definition-save.js';
 import type {VisitStampSettings} from '@line-crm/shared';
 
 /*
@@ -201,15 +201,6 @@ describe('次のカードの鎖（検査の後に別のカードが変わって�
  it('割り込みが無ければ、同じ保存は通る（対照）',async()=>{
   const a=await parentCard(['shop']);const c=await parentCard(['shop']);
   await expect(saveStampCard(f.db,tenant,{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:linkTo(c.id)},a.id)).resolves.toMatchObject({id:a.id});
- });
- it(`鎖は ${STAMP_CHAIN_LIMIT} 枚までたどる。それより長い鎖の先は保存しない`,async()=>{
-  const ids:string[]=[];for(let i=0;i<STAMP_CHAIN_LIMIT+1;i++)ids.push((await parentCard(['shop'])).id);
-  for(let i=ids.length-2;i>=1;i--){const card=row(ids[i]);await saveStampCard(f.db,tenant,{name:card.name,accountIds:['shop'],active:true,expectedVersion:card.version,settings:linkTo(ids[i+1])},ids[i]);}
-  const head=row(ids[0]);
-  await expect(saveStampCard(f.db,tenant,{name:'先頭',accountIds:['shop'],active:true,expectedVersion:head.version,settings:linkTo(ids[1])},ids[0])).rejects.toMatchObject({message:'次のカードが循環しています'});
-  // 上限より短い鎖（途中から先）は通る（対照）。
-  const short=row(ids[STAMP_CHAIN_LIMIT-3]);
-  await expect(saveStampCard(f.db,tenant,{name:'短い鎖',accountIds:['shop'],active:true,expectedVersion:short.version,settings:linkTo(ids[STAMP_CHAIN_LIMIT-2])},ids[STAMP_CHAIN_LIMIT-3])).resolves.toMatchObject({id:ids[STAMP_CHAIN_LIMIT-3]});
  });
 });
 
