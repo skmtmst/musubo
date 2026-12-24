@@ -896,6 +896,26 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
               <SaveErrorField names={["summary","form.summary"]}><TextArea density="compact" height="post" id="gb-post-summary" value={form.summary} onChange={(e) => set({ summary: e.target.value })} disabled={!editable} maxLength={1500} aria-describedby="gb-post-summary-count" /></SaveErrorField>
               <span id="gb-post-summary-count" className="sr-only">{`${form.summary.length} / 1,500 文字`}</span>
             </Field>
+            <SaveErrorField names={["mediaSourceUrl","form.mediaSourceUrl","media_source_url","form.media_source_url"]}><PostImages
+              images={postImages} instagram={igOn}
+              editable={draftEditable} lockedReason={lockedReason} busy={!canEdit || busy !== null || upload.busy}
+              onFile={(file) => chooseFile('google', file)} onExtraFile={(file) => chooseFile('instagram', file, 'new')}
+              onMediaPick={() => { if (editable) setPicker('google') }} onExtraMediaPick={() => { if (editable) { setExtraPick(true); setPicker('instagram') } }}
+              onAdjust={(index, target) => index === 0 ? adjustCrop(target ?? 'google') : adjustExtra(index - 1)}
+              onRemove={removeImage} onReorder={reorderImages}
+              onEditCaption={igAvailable && form.igEnabled && !igCaptionOpen ? () => setIgCaptionOpen(true) : undefined}
+            >
+              {igAvailable ? (
+                <div className={styles.igToggleRow}>
+                  {draftEditable ? <>
+                  <SaveErrorField names={["igEnabled","form.igEnabled","ig_enabled","enabled","form.ig_enabled"]}>
+                    <Toggle checked={form.igEnabled} label="Instagram にも投稿する" lockedReason={lockedReason} disabled={!editable} onChange={(next) => { if (editable) toggleInstagram(next) }} />
+                  </SaveErrorField>
+                  <span className={styles.igToggleLabel}>Instagram にも投稿する</span>
+                  </> : <span className={styles.igToggleLabel}>{`Instagram にも投稿する：${form.igEnabled ? 'はい' : 'いいえ'}`}</span>}
+                </div>
+              ) : null}
+            </PostImages></SaveErrorField>
             <div className={styles.fieldPair}>
               <Field density="compact" label="種類" grow>
                 <SaveErrorField names={["kind","form.kind"]}><Select
@@ -974,30 +994,10 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
             ) : null}
           </div>
           <div className={styles.editorSide}>
-            <SaveErrorField names={["mediaSourceUrl","form.mediaSourceUrl","media_source_url","form.media_source_url"]}><PostImages
-              images={postImages} instagram={igOn}
-              editable={draftEditable} lockedReason={lockedReason} busy={!canEdit || busy !== null || upload.busy}
-              onFile={(file) => chooseFile('google', file)} onExtraFile={(file) => chooseFile('instagram', file, 'new')}
-              onMediaPick={() => { if (editable) setPicker('google') }} onExtraMediaPick={() => { if (editable) { setExtraPick(true); setPicker('instagram') } }}
-              onAdjust={(index, target) => index === 0 ? adjustCrop(target ?? 'google') : adjustExtra(index - 1)}
-              onRemove={removeImage} onReorder={reorderImages}
-              onEditCaption={igAvailable && form.igEnabled && !igCaptionOpen ? () => setIgCaptionOpen(true) : undefined}
-            >
-              {igAvailable ? (
-                <div className={styles.igToggleRow}>
-                  {draftEditable ? <>
-                  <SaveErrorField names={["igEnabled","form.igEnabled","ig_enabled","enabled","form.ig_enabled"]}>
-                    <Toggle checked={form.igEnabled} label="Instagram にも投稿する" lockedReason={lockedReason} disabled={!editable} onChange={(next) => { if (editable) toggleInstagram(next) }} />
-                  </SaveErrorField>
-                  <span className={styles.igToggleLabel}>Instagram にも投稿する</span>
-                  </> : <span className={styles.igToggleLabel}>{`Instagram にも投稿する：${form.igEnabled ? 'はい' : 'いいえ'}`}</span>}
-                </div>
-              ) : null}
-            </PostImages></SaveErrorField>
-            {firstId ? <PostPreview storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
+            <PostPreview storeName={accountName} summary={form.summary} caption={form.igCaption} button={form.kind !== 'offer' && form.ctaType ? CTA_LABELS[form.ctaType] : null}
               googleUrl={form.mediaSourceUrl} instagram={igOn} editable={draftEditable} busy={!canEdit || busy !== null || upload.busy} lockedReason={lockedReason}
               instagramImages={postImages.map((image, index) => index === 0 ? { ...image, url: form.igMediaSourceUrl ?? image.url } : image)}
-              onAdjustGoogle={() => adjustCrop('google')} onAdjustInstagram={(index) => index === 0 ? adjustCrop('instagram') : adjustExtra(index - 1)} /> : null}
+              onAdjustGoogle={() => adjustCrop('google')} onAdjustInstagram={(index) => index === 0 ? adjustCrop('instagram') : adjustExtra(index - 1)} />
             {igOn && form.igMediaSourceUrl ? <img className="sr-only" src={form.igMediaSourceUrl} alt="" aria-hidden="true" onLoad={(event) => { const { naturalWidth, naturalHeight } = event.currentTarget; setIgFirstRatio(naturalWidth && naturalHeight ? naturalWidth / naturalHeight : null) }} /> : null}
           </div>
         </div>

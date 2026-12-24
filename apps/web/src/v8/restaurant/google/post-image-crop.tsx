@@ -222,7 +222,7 @@ export function PostImageCrop({ target, source, step, lockedRatio, onClose, onCo
             <span id="post-image-fit-label">画像の入れ方</span>
             <div className={styles.shapes} role="group" aria-labelledby="post-image-fit-label">
               <FilterChip showCheck={false} selected={fit === 'cut'} disabled={!imageRatio || busy} onChange={() => setFit('cut')}>切り取る</FilterChip>
-              <FilterChip showCheck={false} selected={fit === 'pad'} disabled={!imageRatio || busy} onChange={() => setFit('pad')}>余白を付けて全体を入れる</FilterChip>
+              <FilterChip showCheck={false} selected={fit === 'pad'} disabled={!imageRatio || busy} onChange={() => setFit('pad')}>全体を入れる</FilterChip>
             </div>
           </div>}
           {fixedSquare ? <div><span>切り取る形</span><strong>正方形</strong></div> : google || lockedRatio ? <div><span>形</span><strong>{google ? '横長 4:3（Google の決まり）' : '1枚目と同じ形'}</strong></div> : <div>
@@ -236,7 +236,7 @@ export function PostImageCrop({ target, source, step, lockedRatio, onClose, onCo
           </div>}
           {padded ? null : <div><label htmlFor="post-image-frame-size">枠の大きさ</label><input id="post-image-frame-size" type="range" min={CROP_SCALE_MIN} max="1" step="0.01" value={frame.scale} disabled={!imageRatio || busy}
             onChange={(event) => { if (imageRatio) setFrame(current => clampFrame({ ...current, scale: Number(event.target.value) }, ratio, imageRatio)) }} /><div className={styles.zoomEnds}><span>小</span><span>大</span></div></div>}
-          {padded ? null : <div><span>{fixedSquare ? '暗い部分は表示されません' : '暗い部分は投稿されません'}</span></div>}
+          {padded ? <div><span>切らずに、足りない所を白で埋めます</span></div> : <div><span>{fixedSquare ? '暗い部分は表示されません' : '暗い部分は投稿されません'}</span></div>}
         </div>
       </div>
       <div className={styles.footer}><span>{fixedSquare ? '切り取った正方形の画像を保存します。' : '元画像は保持され、投稿用の表示範囲だけが保存されます。'}</span><div><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => void applyCrop()} disabled={!dimensions.width || busy} busy={busy}>{step && step.current < step.total ? '次へ（Instagram の画像）' : 'この画像で決める'}</Button></div></div>

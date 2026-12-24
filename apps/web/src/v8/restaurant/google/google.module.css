@@ -449,8 +449,8 @@
 
 /* 投稿を作る：左に文章と設定、右に画像。白い板が狭いときは縦に並べる。 */
 .editorColumns {
-  --post-editor-side-w: 472px;
-  --post-thumb-size: 150px;
+  --post-editor-side-w: 360px;
+  --post-thumb-size: 96px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--post-editor-side-w));
   gap: var(--tpl-rt-section-gap);
@@ -460,6 +460,7 @@
 .editorSide { min-width: 0; }
 @media (max-width: 1100px) { .editorColumns { grid-template-columns: minmax(0, 1fr); } }
 .editorSide { display: flex; flex-direction: column; gap: var(--space-16); }
+.editorSide { position: sticky; top: var(--space-16); }
 .postPreview { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-16); border-radius: var(--tpl-rt-band-radius); background: var(--color-surface-pearl); }
 .previewCard { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); border-radius: var(--radius-card); background: var(--color-canvas); box-shadow: var(--shadow-raised-control); }
 .previewShop { margin: 0; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; }
