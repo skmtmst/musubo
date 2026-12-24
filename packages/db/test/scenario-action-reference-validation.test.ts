@@ -131,9 +131,24 @@ describe('アクション保存前の参照検証（N-053）', () => {
       .toEqual({ ok: true });
   });
 
-  test('共通シナリオは何も確かめない', async () => {
+  test('共通シナリオは既定統括のどの店の物でも通し、別の統括の物と無い物は同じ文で弾く', async () => {
+    const message = 'タグが見つかりません。選び直してください。';
     expect(await validateScenarioActionReferences(db, null, 'tag', { tagIds: ['tag-ghost'] }))
-      .toEqual({ ok: true });
+      .toEqual({ ok: false, issue: { field: 'tagIds[0]', reason: 'missing', message } });
+    expect(await validateScenarioActionReferences(db, null, 'tag', { tagIds: ['tag-a'] }))
+      .toEqual({ ok: false, issue: { field: 'tagIds[0]', reason: 'cross-tenant', message } });
+    sqlite.prepare(`UPDATE line_accounts SET tenant_id = NULL WHERE id = 'acc-a'`).run();
+    for (const [type, config] of [
+      ['tag', { tagIds: ['tag-a', 'tag-common'] }], ['scenario', { scenarioId: 'scn-a' }], ['send_template', { templateId: 'tpl-a' }],
+      ['reminder', { reminderId: 'rem-1' }], ['event_booking', { eventId: 'ev-a' }], ['common_var', { varKey: 'shop_hours' }],
+      ['support_mark', { markId: 'mark-legacy' }],
+    ] as const) {
+      expect([type, await validateScenarioActionReferences(db, null, type, config)]).toEqual([type, { ok: true }]);
+    }
+    expect(await validateScenarioActionReferences(db, null, 'event_booking', { eventId: 'ev-b' }))
+      .toMatchObject({ ok: false, issue: { reason: 'cross-tenant', message: 'イベントが見つかりません。選び直してください。' } });
+    expect(await validateScenarioActionReferences(db, null, 'common_var', { varKey: 'common_key' }))
+      .toMatchObject({ ok: false, issue: { reason: 'missing' } });
   });
 
   test('幽霊参照を missing で弾く（#779 の再現）', async () => {

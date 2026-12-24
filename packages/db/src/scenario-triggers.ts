@@ -1,3 +1,6 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { tenantOfAccountSql } from './scenarios/index.js';
+
 /*
  * シナリオの開始のきっかけ。
  *
@@ -58,6 +61,7 @@ export async function getTagAddedScenarioIds(
  * 友だちと同じアカウントのシナリオと、全体共通（所属なし）のシナリオだけ。
  * 別組織のシナリオが同じ共通タグをきっかけにしていても、ここで混ぜない。
  * 全体共通は友だち追加のきっかけと同じく「どの組織にも流れる」設計なので保つ。
+ * ただし共通のシナリオは既定統括の物なので、別の統括のタグでは始めない。
  * 停止中は従来どおり外す。
  */
 export async function getTagAddedScenarioIdsForAccount(
@@ -71,7 +75,9 @@ export async function getTagAddedScenarioIdsForAccount(
          FROM scenario_triggers st
          JOIN scenarios s ON s.id = st.scenario_id
         WHERE st.kind = 'tag_added' AND st.tag_id = ?
-          AND s.is_active = 1 AND (s.line_account_id = ? OR s.line_account_id IS NULL)`,
+          AND s.is_active = 1
+          AND (s.line_account_id = ? OR (s.line_account_id IS NULL
+            AND EXISTS (SELECT 1 FROM tags t WHERE t.id = st.tag_id AND ${tenantOfAccountSql('t.line_account_id')} = '${DEFAULT_TENANT_ID}')))`,
     )
     .bind(tagId, lineAccountId)
     .all<{ scenario_id: string }>();

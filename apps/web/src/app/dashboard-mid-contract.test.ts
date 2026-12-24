@@ -3,6 +3,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dashboardNotificationDestination } from '@/components/dashboard/notification-summary'
+import { notificationLinkLabel } from '@/v8/notifications/destination'
 
 const fx = vi.hoisted(() => ({
   entryRoutesList: vi.fn(),
@@ -89,6 +90,15 @@ describe('ダッシュボードのQR・出荷予定・通知遷移・予約明�
         id: 'n1', eventType: 'unknown_future_kind', title: 'お知らせ', body: '', createdAt: '2026-12-01T00:00:00Z', read: false,
       } as never),
     ).toBe('/updates')
+  })
+
+  it('完了後の移動ができなかった知らせは、そのシナリオの詳細へ行く', () => {
+    const notice = (metadata: Record<string, unknown> | null) => ({
+      id: 'n1', eventType: 'scenario_move_unavailable', category: 'error', title: '', body: '', metadata, createdAt: '2026-12-01T00:00:00Z', isRead: false,
+    } as never)
+    expect(dashboardNotificationDestination(notice({ scenarioId: 'sc/1' }))).toBe('/scenarios/detail?id=sc%2F1')
+    expect(dashboardNotificationDestination(notice({ scenarioId: null }))).toBe('/scenarios')
+    expect(notificationLinkLabel(notice({ scenarioId: 'sc/1' }))).toBe('シナリオを開く')
   })
 
   it('ダッシュボードは予約明細を今日以降100件で取得し、壊れた日付でも画面を落とさない', async () => {

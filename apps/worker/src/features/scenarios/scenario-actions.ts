@@ -16,6 +16,8 @@ import {
   addTagToFriend,
   enrollFriendInScenario,
   getFriendFieldById,
+  collectActionResources,
+  findOtherTenantResource,
   isResourceInScenarioAccount,
   jstNow,
   setFriendFieldValue,
@@ -74,9 +76,11 @@ export interface RunActionRowsOptions {
   sourceEventId?: string
   /**
    * シナリオの LINE 公式アカウント。タグ・テンプレート・遷移先が別の
-   * アカウントのものなら実行しない。null は共通シナリオ（確かめない）。
+   * アカウントのものなら実行しない。null は共通シナリオ（同じ統括の物かだけ見る）。
    */
   accountId?: string | null
+  /** 参照を確かめる店。送信の相手を決める accountId を渡せない時に使う。null は全店共通。 */
+  referenceAccountId?: string | null
   executorDependencies?: AutomationActionExecutorDependencies
 }
 
@@ -229,6 +233,11 @@ export async function runScenarioActions(
   let actions: ScenarioActionRow[]
   try {
     actions = await loadScenarioActions(db, input)
+    if (actions.length > 0 && input.accountId === undefined) {
+      const owner = await db.prepare('SELECT line_account_id FROM scenarios WHERE id = ?').bind(input.scenarioId)
+        .first<{ line_account_id: string | null }>()
+      input = { ...input, referenceAccountId: owner?.line_account_id ?? null }
+    }
   } catch (err) {
     logger.error("services_scenario_actions_failed")
     return emptyActionsResult()
@@ -433,6 +442,12 @@ async function executeAction(
 ): Promise<boolean> {
   const config = JSON.parse(action.config_json) as unknown
   const accountId = options.accountId ?? null
+  // undefined は店が分からない呼び出し。推測で断らず、これまでの検査だけにする。
+  const referenceAccountId = options.referenceAccountId !== undefined ? options.referenceAccountId : options.accountId
+  if (referenceAccountId !== undefined && action.action_type !== 'tag' && action.action_type !== 'scenario'
+    && await findOtherTenantResource(db, referenceAccountId, collectActionResources(action.action_type, config))) {
+    throw new Error('scenario action reference belongs to another tenant')
+  }
   const numericEffectKey = action.repeat_on_refire === 0
     ? `once:${action.fires_key ?? action.id}`
     : options.sourceEventId ? JSON.stringify([options.sourceEventId, action.id]) : undefined
@@ -440,7 +455,7 @@ async function executeAction(
   switch (action.action_type) {
     case 'tag': {
       const c = config as TagActionConfig
-      const tagIds = await resolveTagIds(db, c, accountId)
+      const tagIds = await resolveTagIds(db, c, referenceAccountId)
       for (const tagId of tagIds) {
         if (c.op === 'remove') await detachTagAndFireSideEffects(db, friendId, tagId, numericEffectKey ? `${numericEffectKey}:remove:${tagId}` : undefined)
         else await addTagToFriend(db, friendId, tagId)
@@ -467,8 +482,8 @@ async function executeAction(
       // 遷移先が別の LINE 公式アカウントのシナリオなら動かさない。ID を
       // 直接渡せば他アカウントの人を動かせる、という抜けを塞ぐ。
       if (
-        c.scenarioId &&
-        !(await isResourceInScenarioAccount(db, 'scenario', c.scenarioId, accountId))
+        c.scenarioId && referenceAccountId !== undefined &&
+        !(await isResourceInScenarioAccount(db, 'scenario', c.scenarioId, referenceAccountId))
       ) {
         logger.warn("services_scenario_actions_warn")
         return false
@@ -512,7 +527,7 @@ async function executeAction(
 async function resolveTagIds(
   db: D1Database,
   c: TagActionConfig,
-  accountId: string | null,
+  accountId: string | null | undefined,
 ): Promise<string[]> {
   const ids = new Set<string>(Array.isArray(c.tagIds) ? c.tagIds : [])
   if (c.folderId) {
@@ -524,7 +539,7 @@ async function resolveTagIds(
   }
   const allowed: string[] = []
   for (const id of ids) {
-    if (await isResourceInScenarioAccount(db, 'tag', id, accountId)) {
+    if (accountId === undefined || await isResourceInScenarioAccount(db, 'tag', id, accountId)) {
       allowed.push(id)
       continue
     }

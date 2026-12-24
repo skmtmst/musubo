@@ -1,3 +1,4 @@
+import { findOtherTenantResource, getScenarioOwnerTenant, tenantOfAccountSql } from './reference-tenant.js';
 import { type AccountScopedResource, type ActionReferenceCheck, type InheritedAction, type ScenarioReferenceMismatch } from './types.js';
 
 
@@ -10,8 +11,8 @@ export const ACCOUNT_SCOPED_TABLES: Record<AccountScopedResource, string> = {
 /**
  * 参照資源が、そのシナリオと同じ LINE 公式アカウントのものか。
  *
- * - シナリオ側が共通（NULL）なら確かめない → true
- * - 資源が見つからないときは false（消された ID を黙って使わない）
+ * - シナリオ側が共通（NULL）なら、同じ統括（既定統括）の物かだけを見る。店の別と、無い ID は呼ぶ側に任せる
+ * - 店のシナリオで資源が見つからないときは false（消された ID を黙って使わない）
  * - 資源側が共通（NULL）なら true
  */
 export async function isResourceInScenarioAccount(
@@ -21,7 +22,7 @@ export async function isResourceInScenarioAccount(
   scenarioAccountId: string | null,
 ): Promise<boolean> {
   if (!resourceId) return true;
-  if (!scenarioAccountId) return true;
+  if (!scenarioAccountId) return await findOtherTenantResource(db, null, [{ kind: resource, id: resourceId }]) === null;
   const table = ACCOUNT_SCOPED_TABLES[resource];
   const row = await db
     .prepare(`SELECT line_account_id AS account_id FROM ${table} WHERE id = ?`)
@@ -45,7 +46,8 @@ export async function resourceExists(db: D1Database, table: string, id: string):
 /**
  * アクション保存前の参照検証。存在しない参照・別アカウント参照を弾く。
  *
- * 既存の参照の決まりに合わせる。シナリオ側が共通（NULL）なら確かめない。
+ * 既存の参照の決まりに合わせる。シナリオ側が共通（NULL）なら、既定統括のどの店の物でも通す。
+ * 別の統括の物は「見つからない」と同じ文にし、その ID があるかどうかを教えない。
  * 資源側の共通（NULL）は tag/template/scenario の3種だけ通し、それ以外へは
  * 推測で広げない。通すのは「ある」だけでなく「そのシナリオで使える」行だけ。
  * 書き込みはしない。呼び側が保存の前に呼ぶ。
@@ -60,19 +62,17 @@ export async function validateScenarioActionReferences(
   config: unknown,
   inheritedActions?: () => Promise<InheritedAction[]>,
 ): Promise<ActionReferenceCheck> {
-  if (!scenarioAccountId) return { ok: true };
   const c = (typeof config === 'object' && config !== null && !Array.isArray(config))
     ? config as Record<string, unknown>
     : {};
   const nonEmpty = (value: unknown): value is string =>
     typeof value === 'string' && value !== '';
 
-  // シナリオ側の統括。未設定の既存行は既定統括（176・283 と同じ扱い）。
-  const accountRow = await db
-    .prepare(`SELECT tenant_id AS tenant_id FROM line_accounts WHERE id = ?`)
-    .bind(scenarioAccountId)
-    .first<{ tenant_id: string | null }>();
-  const scenarioTenantId = accountRow?.tenant_id ?? SCENARIO_LEGACY_TENANT_ID;
+  const scenarioTenantId = await getScenarioOwnerTenant(db, scenarioAccountId);
+  const missing = (field: string, label: string): ActionReferenceCheck =>
+    ({ ok: false, issue: { field, reason: 'missing', message: `${label}が見つかりません。選び直してください。` } });
+  const otherTenant = (field: string, label: string): ActionReferenceCheck =>
+    ({ ok: false, issue: { field, reason: 'cross-tenant', message: `${label}が見つかりません。選び直してください。` } });
 
   const scoped = async (
     table: 'tags' | 'scenarios' | 'templates' | 'reminders',
@@ -83,13 +83,12 @@ export async function validateScenarioActionReferences(
   ): Promise<ActionReferenceCheck> => {
     const deleted = opts.skipDeleted ? ' AND deleted_at IS NULL' : '';
     const row = await db
-      .prepare(`SELECT line_account_id AS account_id FROM ${table} WHERE id = ?${deleted}`)
+      .prepare(`SELECT r.line_account_id AS account_id, ${tenantOfAccountSql('r.line_account_id')} AS tenant_id FROM ${table} r WHERE r.id = ?${deleted}`)
       .bind(id)
-      .first<{ account_id: string | null }>();
-    if (!row) {
-      return { ok: false, issue: { field, reason: 'missing', message: `${label}が見つかりません。選び直してください。` } };
-    }
-    if (row.account_id === null || row.account_id === scenarioAccountId) return { ok: true };
+      .first<{ account_id: string | null; tenant_id: string | null }>();
+    if (!row) return missing(field, label);
+    if (row.account_id !== null && row.account_id !== scenarioAccountId && row.tenant_id !== scenarioTenantId) return otherTenant(field, label);
+    if (!scenarioAccountId || row.account_id === null || row.account_id === scenarioAccountId) return { ok: true };
     return { ok: false, issue: { field, reason: 'cross-account', message: `別のLINEアカウントの${label}は使えません。` } };
   };
 
@@ -115,9 +114,9 @@ export async function validateScenarioActionReferences(
            LEFT JOIN ${scopeTable} s ON s.${scopeColumn} = t.id
           WHERE t.id = ?
             AND COALESCE(s.tenant_id, '${SCENARIO_LEGACY_TENANT_ID}') = ?
-            AND (s.line_account_id = ? OR s.line_account_id IS NULL)`,
+            AND (? IS NULL OR s.line_account_id = ? OR s.line_account_id IS NULL)`,
       )
-      .bind(id, scenarioTenantId, scenarioAccountId)
+      .bind(id, scenarioTenantId, scenarioAccountId, scenarioAccountId)
       .first<{ id: string; archived: number }>();
     if (usable && Number(usable.archived) !== 1) return { ok: true };
     if (usable && (await inheritedActions?.() ?? []).some((item) =>
@@ -143,7 +142,7 @@ export async function validateScenarioActionReferences(
       .first<{ tenant_id: string; line_account_id: string | null }>();
     const ownerTenant = scope?.tenant_id ?? SCENARIO_LEGACY_TENANT_ID;
     if (ownerTenant !== scenarioTenantId) {
-      return { ok: false, issue: { field, reason: 'cross-tenant', message: `別の統括の${label}は使えません。` } };
+      return otherTenant(field, label);
     }
     return { ok: false, issue: { field, reason: 'cross-account', message: `別のLINEアカウントの${label}は使えません。` } };
   };
@@ -189,6 +188,17 @@ export async function validateScenarioActionReferences(
       // 実行は (var_key, その友だちのアカウント, 未アーカイブ) の完全一致で読む。
       // 共通（NULL）行は実行で拾われないので、既存契約に無いものとして通さない。
       if (!nonEmpty(c.varKey)) return { ok: true };
+      if (!scenarioAccountId) {
+        // 共通のシナリオは、友だちの店ごとの値を使う。同じ統括のどこかの店にあればよい。
+        const shop = await db
+          .prepare(
+            `SELECT v.id FROM common_vars v JOIN line_accounts a ON a.id = v.line_account_id
+              WHERE v.var_key = ? AND v.archived_at IS NULL AND COALESCE(a.tenant_id, '${SCENARIO_LEGACY_TENANT_ID}') = ? LIMIT 1`,
+          )
+          .bind(c.varKey, scenarioTenantId)
+          .first<{ id: string }>();
+        return shop ? { ok: true } : missing('varKey', '共通情報');
+      }
       const row = await db
         .prepare(
           `SELECT id FROM common_vars
@@ -198,8 +208,11 @@ export async function validateScenarioActionReferences(
         .first<{ id: string }>();
       if (row) return { ok: true };
       const other = await db
-        .prepare(`SELECT id FROM common_vars WHERE var_key = ? AND archived_at IS NULL`)
-        .bind(c.varKey)
+        .prepare(
+          `SELECT v.id FROM common_vars v WHERE v.var_key = ? AND v.archived_at IS NULL
+              AND (v.line_account_id IS NULL OR ${tenantOfAccountSql('v.line_account_id')} = ?) LIMIT 1`,
+        )
+        .bind(c.varKey, scenarioTenantId)
         .first<{ id: string }>();
       if (other) {
         return { ok: false, issue: { field: 'varKey', reason: 'cross-account', message: '別のLINEアカウントの共通情報は使えません。' } };
@@ -217,13 +230,14 @@ export async function validateScenarioActionReferences(
     case 'event_booking': {
       if (!nonEmpty(c.eventId)) return { ok: true };
       const row = await db
-        .prepare(`SELECT line_account_id AS account_id, deleted_at FROM events WHERE id = ?`)
+        .prepare(`SELECT e.line_account_id AS account_id, e.deleted_at, ${tenantOfAccountSql('e.line_account_id')} AS tenant_id FROM events e WHERE e.id = ?`)
         .bind(c.eventId)
-        .first<{ account_id: string | null; deleted_at: string | null }>();
+        .first<{ account_id: string | null; deleted_at: string | null; tenant_id: string | null }>();
       if (!row || row.deleted_at !== null) {
         return { ok: false, issue: { field: 'eventId', reason: 'missing', message: 'イベントが見つかりません。選び直してください。' } };
       }
-      if (row.account_id !== scenarioAccountId) {
+      if (row.account_id !== scenarioAccountId && row.tenant_id !== scenarioTenantId) return otherTenant('eventId', 'イベント');
+      if (scenarioAccountId && row.account_id !== scenarioAccountId) {
         return { ok: false, issue: { field: 'eventId', reason: 'cross-account', message: '別のLINEアカウントのイベントは使えません。' } };
       }
       return { ok: true };

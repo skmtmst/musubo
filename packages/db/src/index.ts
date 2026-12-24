@@ -40,8 +40,8 @@ export type {
   UpdateTagDefinitionInput, UpdateTagDefinitionOptions, UpdateTagDefinitionResult,
 } from './tag-definitions';
 export {
-  ScenarioPublishCycleError, advanceFriendScenario, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
-  deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findScenarioReferenceMismatches,
+  ScenarioMoveTargetError, ScenarioPublishCycleError, advanceFriendScenario, checkScenarioMoveTarget, collectActionResources, collectQuestionResources, findOtherTenantResource, scenarioResourceMissingMessage, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
+  deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findScenarioMoveBlock, findScenarioReferenceMismatches,
   getFriendScenarioById, getFriendScenariosDueForDelivery, getPinnedScenarioStep, getScenarioById, getScenarioPublishedVersion, getScenarioSteps,
   getScenarioVersionById, getScenarios, getStepsForDelivery, isResourceInScenarioAccount, listMoveReferrers, moveFriendScenarioTo,
   parseScenarioVersionActions, parseScenarioVersionSteps, parseVersionStepId, pauseFriendScenario, pauseFriendScenarioDelivery, pauseFriendScenarioManual,
@@ -50,7 +50,7 @@ export {
 } from './scenarios/index';
 export type {
   AccountScopedResource, CreateScenarioInput, CreateScenarioStepInput, DeliveryMode, FriendScenario, FriendScenarioStatus,
-  MessageType, InheritedAction, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue,
+  MessageType, InheritedAction, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue, ScenarioMoveBlock,
   ScenarioDeliverySource, ScenarioPublishKey, ScenarioReferenceMismatch, ScenarioStep, ScenarioTriggerType, ScenarioVersion,
   ScenarioWithStepCount, ScenarioWithSteps, UpdateScenarioInput, UpdateScenarioStepInput,
 } from './scenarios/index';

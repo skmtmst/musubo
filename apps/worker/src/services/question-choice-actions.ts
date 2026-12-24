@@ -1,6 +1,6 @@
 import { validateTemplateMessage } from './template-message-validation.js'
 import { checkAutomatedEventBookingConfig } from './event-questions.js'
-import { getTemplateById, validateScenarioActionReferences, type InheritedAction } from '@line-crm/db'
+import { collectQuestionResources, findOtherTenantResource, getTemplateById, scenarioResourceMissingMessage, validateScenarioActionReferences, type InheritedAction } from '@line-crm/db'
 import { questionActionsError, type QuestionChoiceAction } from '@line-crm/shared'
 import { isScenarioActionComplete } from '../features/scenarios/scenario-actions/index.js'
 import { validateAutoReplyOperatorAction, type AutoReplyExecutionAction } from '../features/auto-replies/auto-reply-operator-action/index.js'
@@ -34,6 +34,9 @@ export async function prepareQuestionActionsDetail(
   inheritedActions?: () => Promise<InheritedAction[]>,
 ): Promise<QuestionActionsIssue | null> {
   const fail422 = (message: string): QuestionActionsIssue => ({ message, status: 422 })
+  if (!question) return null
+  const otherTenant = await findOtherTenantResource(db, accountId, collectQuestionResources(question))
+  if (otherTenant) return fail422(scenarioResourceMissingMessage(otherTenant))
   for (const [choiceIndex, choice] of (question?.choices ?? []).entries()) {
     const bad = questionActionsError(choice.actions)
     if (bad) return fail422(bad)

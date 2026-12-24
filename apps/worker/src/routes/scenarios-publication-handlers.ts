@@ -13,7 +13,7 @@ import { getScenarioTriggers, addScenarioTrigger, removeScenarioTrigger } from '
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { validScenarioPublishKey, serializeAction, VALID_ACTION_HOOKS, VALID_ACTION_TYPES, validateActionConfig, runTestSend, requireScenarioAccountScope, parseJson, runFriendScenarioOp, serializeFriendScenario } from './scenarios-definition.js';
+import { triggerTagProblem, unavailableReferenceProblem, validScenarioPublishKey, serializeAction, VALID_ACTION_HOOKS, VALID_ACTION_TYPES, validateActionConfig, runTestSend, requireScenarioAccountScope, parseJson, runFriendScenarioOp, serializeFriendScenario } from './scenarios-definition.js';
 import type { Context } from 'hono';
 
 export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/scenarios/:id/publish">) => {
@@ -142,6 +142,8 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
     if (code === 'SCENARIO_PUBLISH_CONFLICT') {
       return c.json({ success: false, error: '同時公開が競合しました。もう一度公開してください' }, 409);
     }
+    const unavailable = unavailableReferenceProblem(err);
+    if (unavailable) return inputError(c, unavailable, 422, unavailable.code === 'SCENARIO_MOVE_TARGET_INVALID' ? ['onCompleteScenarioId'] : []);
     if (code === 'SCENARIO_PUBLISH_CYCLE') {
       // モック化されたDBでも壊れないよう、型ではなく userMessage の有無で見る。
       const reason = err instanceof Error && 'userMessage' in err
@@ -449,7 +451,7 @@ export const post__api_scenarios_id_triggers_9 = async (c: Context<Env, "/api/sc
     if (!['friend_add', 'tag_added', 'form_answer', 'booking_confirmed'].includes(kind)) {
       return inputError(c, { success: false, error: 'きっかけの種類が不正です。' }, 400, ["kind"]);
     }
-    if (kind === 'tag_added' && !body.tagId) {
+    if (kind === 'tag_added' && (typeof body.tagId !== 'string' || !body.tagId)) {
       return inputError(c, { success: false, error: 'きっかけになるタグを選んでください。' }, 400, ["kind","tagId"]);
     }
 
@@ -459,18 +461,8 @@ export const post__api_scenarios_id_triggers_9 = async (c: Context<Env, "/api/sc
     if (!scenario) return fail(c, 404, 'SCENARIO_NOT_FOUND');
 
     if (kind === 'tag_added') {
-      const tag = await c.env.DB.prepare(`SELECT id, line_account_id FROM tags WHERE id = ?`)
-        .bind(body.tagId)
-        .first<{ id: string; line_account_id: string | null }>();
-      if (!tag) return inputError(c, { success: false, error: 'タグが見つかりません。' }, 400, ["tagId"]);
-      // 別組織のタグを開始条件に付けると、そのタグ操作で別組織の購読が
-      // 作られてしまう。共通タグと自組織のタグだけ受け付ける。
-      // 全体共通のシナリオはどの組織のタグでもよい（どの友だちにも流れる設計）。
-      if (tag.line_account_id !== null
-        && scenario.line_account_id !== null
-        && tag.line_account_id !== scenario.line_account_id) {
-        return inputError(c, { success: false, error: 'ほかのLINEアカウントのタグは開始条件にできません。' }, 400, ["tagId"]);
-      }
+      const problem = await triggerTagProblem(c.env.DB, scenario.line_account_id, String(body.tagId));
+      if (problem) return inputError(c, { success: false, error: problem }, 400, ["tagId"]);
     }
 
     await addScenarioTrigger(c.env.DB, scenarioId, kind as 'friend_add' | 'tag_added' | 'form_answer' | 'booking_confirmed', body.tagId ?? null);

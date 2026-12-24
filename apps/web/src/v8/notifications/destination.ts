@@ -32,6 +32,7 @@ export function notificationLinkLabel(item: NotificationCenterItem, context: Not
   if (to.startsWith('/ec-commerce')) return 'EC連携を開く'
   if (to.startsWith('/emergency')) return '運用状態を開く'
   if (to.startsWith('/broadcasts')) return '配信を開く'
+  if (to.startsWith('/scenarios')) return 'シナリオを開く'
   if (to.startsWith('/settings/manual-links')) return 'マニュアルの表を開く'
   // メンテナンスの予告は版の履歴ではないので「詳細を見る」（行き先は同じお知らせ一覧）。
   if (to.startsWith('/updates') && item.category === 'update' && typeof item.eventType === 'string' && item.eventType.length > 0 && !item.eventType.includes('maintenance')) return '更新履歴を見る'

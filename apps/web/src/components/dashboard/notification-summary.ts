@@ -63,6 +63,11 @@ export function dashboardNotificationDestination(
   }
   // 一斉配信(送信枠不足を含む)の通知は配信一覧へ。
   if (item.eventType.startsWith('broadcast')) return '/broadcasts'
+  // 完了後の移動ができなかった知らせは、移動先を直せるシナリオの詳細へ。
+  if (item.eventType === 'scenario_move_unavailable') {
+    const scenarioId = item.metadata?.scenarioId
+    return typeof scenarioId === 'string' && scenarioId ? `/scenarios/detail?id=${encodeURIComponent(scenarioId)}` : '/scenarios'
+  }
   // マニュアル導線の切断は正本表へ。直す場所が押してすぐ分かるようにする。
   if (item.eventType === 'manual_link_broken') return '/settings/manual-links'
   /*

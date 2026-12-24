@@ -54,7 +54,8 @@ import {
   evaluateCondition,
 } from './step-condition.js';
 export { SUPPORTED_CONDITION_TYPES, type ConditionType, isSupportedConditionType, evaluateCondition };
-import { runScenarioActions, resumePreviousScenario, runScenarioOp, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
+import { runScenarioActions, resumePreviousScenario, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
+import { moveAfterCompletion } from './scenario-completion-move.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
 import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
@@ -610,12 +611,8 @@ export async function finishScenario(
   try {
     if (mode === 'resume_previous') {
       await resumePreviousScenario(db, friendId, scenarioId);
-    } else if (mode === 'move' && scenario.on_complete_scenario_id) {
-      await runScenarioOp(db, friendId, scenarioId, {
-        op: 'start',
-        scenarioId: scenario.on_complete_scenario_id,
-        restart: 'from_start',
-      });
+    } else if (mode === 'move') {
+      await moveAfterCompletion(db, { enrollmentId, scenarioId, targetId: scenario.on_complete_scenario_id, friendId });
     }
   } catch (err) {
     logger.error("step_delivery.start_completion_scenario_failed");
