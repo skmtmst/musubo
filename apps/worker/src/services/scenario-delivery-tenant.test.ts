@@ -169,6 +169,17 @@ describe('別の統括のシナリオを始めてしまっている購読', () =
     expect([sends, list('SELECT id FROM friend_scenarios'), notices()]).toEqual([[], [], []]);
   });
 
+  it.each([
+    ['送る通が残っていない', () => run('UPDATE friend_scenarios SET current_step_order = 0')],
+    ['友だちがブロックしている', () => run(`UPDATE friends SET is_following = 0 WHERE id = 'friend-1'`)],
+    ['届け先の店につながる友だちがいない', () => undefined],
+  ])('%s時も、完了にせずに止めて知らせる', async (_label, change) => {
+    enroll('e', 'foreign', 'friend-1');
+    change();
+    await deliver();
+    expect([statusOf('e'), sends, notices().length]).toEqual(['paused', [], 1]);
+  });
+
   it('知らせを残せなくても、送らずに止める', async () => {
     insertFriend('here', 'acc-1', 'user-1');
     insertFriend('there', 'acc-other', 'user-1');
