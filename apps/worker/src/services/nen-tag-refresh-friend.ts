@@ -60,11 +60,12 @@ const RECENT_SQL = `EXISTS (SELECT 1 FROM (SELECT julianday(?) AS since) WHERE
 /**
  * その友だちの EC の出来事が、処理の途中か、これから再開される。
  * 誰の出来事かは EC の処理（processEcEvent）と同じ決め方にする：接続元・ショップ・店が合う結び付きがあればその友だち、無ければ LINE の番号。
+ * 出来事は溜まり続けるので、途中の状態の物だけを索引で引く（+ は、店ごとの索引で全件を読ませないため）。
  * 待つのは、回収（claimEcRetryExecution）がまだ取り得る物だけ。終わった物・上限まで失敗した物を待つと、その人のタグがずっと変わらない。
  */
-const EC_WAITING_SQL = `EXISTS (SELECT 1 FROM ec_action_executions waiting JOIN ec_events event ON event.id = waiting.event_id AND event.line_account_id = waiting.line_account_id
-  WHERE waiting.line_account_id = f.line_account_id AND waiting.status IN ('pending', 'processing', 'retryable_failed') AND waiting.attempt_count < waiting.max_attempts
-    AND event.status IN ('received', 'processing', 'failed')
+const EC_WAITING_SQL = `EXISTS (SELECT 1 FROM ec_events event CROSS JOIN ec_action_executions waiting ON waiting.event_id = event.id
+  WHERE event.status IN ('received', 'processing', 'failed') AND +event.line_account_id = f.line_account_id
+    AND waiting.line_account_id = event.line_account_id AND waiting.status IN ('pending', 'processing', 'retryable_failed') AND waiting.attempt_count < waiting.max_attempts
     AND f.id = COALESCE(
       (SELECT linked.id FROM ec_identity_links l JOIN friends linked ON linked.id = l.friend_id AND linked.line_account_id = l.line_account_id
         JOIN ec_connectors c ON c.line_account_id = l.line_account_id AND c.shop_domain = l.shop_key

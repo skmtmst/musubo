@@ -680,6 +680,37 @@ describe('見送った人・失敗した人と、進む位置', () => {
     expect([count('SELECT COUNT(*) n FROM friend_tags WHERE tag_id=?', NEN_TAG.member), fired(NEN_TAG.purchaseNone)]).toEqual([25, 0]);
   });
 
+  test('同じ時刻に2つの定期が動いても、先に始まって後に終わる方の古い一覧は残らない', async () => {
+    shop('a');
+    for (const id of ['f1', 'f2']) friend(id);
+    ecEvent('f1');
+    await interleave(SAVE, (target) => scheduled(at(0), target), async () => {
+      run("UPDATE ec_action_executions SET status='succeeded'");
+      await scheduled(at(0));
+    });
+    expect([waitingIds('a'), has('f1', NEN_TAG.member)]).toEqual([[], true]);
+  });
+
+  test('EC の出来事と処理の記録を、店の全件ぶん読まない', async () => {
+    shop('a');
+    friend('f1');
+    const queries: string[] = [];
+    const target = new Proxy(db.db, { get(source, key) {
+      const value = Reflect.get(source, key) as unknown;
+      if (key === 'prepare') return (sql: string) => { queries.push(sql); return source.prepare(sql); };
+      return typeof value === 'function' ? value.bind(source) : value;
+    } }) as D1Database;
+    await scheduled(at(0), target);
+    await scheduled(at(0.25), target);
+    const guarded = queries.filter((sql) => WRITE.test(sql));
+    expect(guarded.length).toBeGreaterThan(1);
+    for (const sql of guarded) {
+      const plan = (db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array((sql.match(/\?/g) ?? []).length).fill('')) as Array<{ detail: string }>).map((row) => row.detail);
+      expect(plan.filter((detail) => /^SCAN (?!.*(json_each|VIRTUAL TABLE|CONSTANT ROW|subquery|SUBQUERY))/.test(detail))).toEqual([]);
+      expect(plan.some((detail) => detail.includes('idx_ec_events_status_received (status=?'))).toBe(true);
+    }
+  });
+
   test('控えの値が読めない店も、最初から数え直して動く', async () => {
     shop('a');
     const id = friend('f1');
