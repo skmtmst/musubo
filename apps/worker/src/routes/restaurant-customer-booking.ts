@@ -727,6 +727,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/referrals',inputJsonBoundar
 /** 保存済み回答の公開版だけから、既存の席予約の口へ渡す。回答の再送も台帳を増やさない。 */
 restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoundary(),async c=>{
  const self=await identity(c);if(self instanceof Response)return self;
+ const lineUid=self.uid;
  const b=await c.req.json<{formId:string;blockId:string;submissionKey:string;allergies?:unknown}>();
  if(!b || ![b.formId,b.blockId,b.submissionKey].every(v=>typeof v==='string' && v.length>0 && v.length<=200))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['formId','blockId','submissionKey']);
  // フォームにアレルギーの答えが無く店が必須の時、終わりの画面で選んだ物（予約にだけ付ける）。形は確定の口で確かめる。
@@ -775,7 +776,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
     // アレルギーの答えを何も送っていない時（フォームに答えが無く、終わりの画面の答えも無い）は比べない（席の予約で送らない時と同じ）。
     if(old.status==='confirmed'&&(formAllergies.length||b.allergies!==undefined)){
      const resend=confirmedAllergyResend(c,row!,allergies);
-     if(resend)return resend;
+     if(resend)return withConfirmedBooking(await resend,old.id);
     }
     return liffBookingJson(c, {success:true,data:customerBooking(row!)});
    }
@@ -790,5 +791,16 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const allergyProblem=allergyField?restaurantReservationAnswerError({...form.definition,fields:[allergyField]},{allergies}):null;
  if(allergyProblem)return liffBookingJson(c,{success:false,error:'allergy_required',message:allergyProblem,allergyLabel:allergyField!.label,allergyOptions},400);
  base.pathname='/api/liff/restaurant/reservations/'+encodeURIComponent(holdId)+'/confirm';
- return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact,allergies})},c.env);
+ return withConfirmedBooking(await restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact,allergies})},c.env),holdId);
+ /**
+  * 内容がぶつかった（request_conflict）時は、その予約が本当に受付済みかを読み直し、受付済みの時だけ予約を付けて返す。
+  * お客さまの画面は、予約が付いた返事だけを「受付済み」として扱う（取り消し済みなどの競合を予約済みと見せない）。
+  */
+ async function withConfirmedBooking(response:Response,reservationId:string):Promise<Response>{
+  if(response.status!==409)return response;
+  const body=await response.clone().json().catch(()=>null) as Record<string,unknown>|null;
+  if(body?.error!=='request_conflict')return response;
+  const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=? AND line_uid=?').bind(reservationId,lineUid).first<CustomerReservationRow>();
+  return row?.status==='confirmed'?liffBookingJson(c,{...body,booking:customerBooking(row)},409):response;
+ }
 });

@@ -14,7 +14,8 @@ vi.mock('@line/liff', () => ({ default: sdk }));
 const writes: Array<{ path: string; body: Record<string, unknown>; headers: Headers }> = [];
 let workerSdk: typeof sdk;
 let formBookingFailure: (() => Response) | null = null;
-let failHold = true, failConfirm = true, failFormBooking = true, peopleForm = false, dynamicCourse = false, failCourseSubmit = false, courseGone = false, allergyForm = false;
+let failHold = true, failConfirm = true, failFormBooking = true, peopleForm = false, dynamicCourse = false, failCourseSubmit = false, courseGone = false, allergyForm = false, thanksUrl = false;
+let mineRows: (submitted: Record<string, unknown> | undefined) => unknown[] = () => [];
 const startsAt = '2026-10-12T09:00:00.000Z';
 const booking = (status = 'pending') => ({ id: 'r1', storeId: 'st', startsAt, endsAt: '2026-10-12T10:30:00.000Z', guestCount: 2, status, version: status === 'pending' ? 1 : 2, holdExpiresAt: status === 'pending' ? '2026-10-12T00:10:00Z' : null, seatType: 'table', note: null, customerPhone: null, courseId: 'c90', courseName: '夕食コース' });
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
@@ -22,7 +23,7 @@ const layout = { version: 2, header: [], sections: [{ id: 's', name: '来店', b
 
 beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
-  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = allergyForm = false;
+  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = allergyForm = thanksUrl = false; mineRows = () => [];
   sdk.closeWindow.mockClear();
   workerSdk = { ...sdk, getProfile: async () => ({ userId: 'fixture', displayName: 'Workerの本人' }), closeWindow: vi.fn() };
   document.body.innerHTML = '<div id="app"></div>'; vi.stubGlobal('liff', workerSdk);
@@ -46,12 +47,14 @@ beforeEach(() => {
       const formLayout = structuredClone(layout);
       if (dynamicCourse) { delete (formLayout.sections[0].blocks[0].booking as {courseId?:string}).courseId; formLayout.sections[0].blocks.push({id:'name',kind:'input',type:'text',name:'お名前',label:'お名前',required:true} as never); }
       if (peopleForm) Object.assign(formLayout.sections[0].blocks[0].booking, { kind: 'people', menuId: 'm1', staffId: 's1' });
+      if (thanksUrl) Object.assign(formLayout.options, { thanksUrl: 'https://example.com/thanks' });
       if (allergyForm) formLayout.sections[0].blocks.push({ id: 'al', kind: 'input', type: 'text', name: 'アレルギー', label: '食べ物のアレルギー', fixedField: 'allergy' } as never);
       return reply({ success: true, data: { id: 'f', name: '来店フォーム', fields: [], layout: formLayout, isActive: true } });
     }
     if (path === '/api/forms/f/opened') return reply({ success: true });
     if (path === '/api/forms/f/submit') { if (failCourseSubmit) { failCourseSubmit=false; courseGone=true; return reply({success:false,code:'restaurant_course_unavailable'},409); } return reply({ success: true, data: { complete: true } }); }
     if (path === '/api/liff/restaurant/form-booking' && formBookingFailure) return formBookingFailure();
+    if (path === '/api/liff/restaurant/reservations') return reply({ success: true, data: mineRows([...writes].reverse().find(w => w.path.endsWith('/submit'))?.body.data as Record<string, unknown> | undefined) });
     if (path === '/api/liff/restaurant/form-booking') return failFormBooking ? reply({ error: 'slot_conflict' }, 409) : reply({ success: true, data: booking('confirmed') });
     if (path === '/api/liff/booking/menus') return reply({ menus: [{ id: 'm1', name: '個別相談', duration_minutes: 90 }] });
     if (path === '/api/liff/booking/availability') return reply({ by_staff: [{ staff_id: 's1', display_name: '担当', slots: [{ date: '2026-10-12', start: '18:00', end: '19:30', startUtc: startsAt, remaining: 1 }] }] });
@@ -284,7 +287,7 @@ it('確定済みの予約へ違うアレルギーを送り直して断られた�
   let calls = 0;
   formBookingFailure = () => (++calls === 1
     ? reply({ success: false, code: 'allergy_required', message: '食べられない物を選んでください', allergyLabel: '食べられない物', allergyOptions: ['卵', 'えび'] }, 400)
-    : reply({ success: false, error: 'request_conflict', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび' }, 409));
+    : reply({ success: false, error: 'request_conflict', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409));
   await open('apps', 'page=form&id=f');
   fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
@@ -331,4 +334,48 @@ it.each([
     expect(await screen.findByText('アレルギーは32個まで、1つ100文字以内で入力してください')).toBeTruthy();
     expect(writes.filter(w => w.path.endsWith('/submit'))).toHaveLength(0);
   }
+});
+
+it('受付済みの予約が付いていない競合は、本人の予約に受付済みが無ければ予約済みと見せない', async () => {
+  failFormBooking = false;
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict' }, 409);
+  mineRows = () => [{ ...booking('cancelled') }];
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  expect(await screen.findByText('このご予約は受け付けられませんでした。日時を選び直してください。回答は保存されています。')).toBeTruthy();
+  expect(screen.queryByText(/次回のご予約.*が決まりました/)).toBeNull();
+  expect(screen.queryByText(/ご予約はすでに受け付けています/)).toBeNull();
+});
+
+it('受付済みの予約が付いていない競合でも、本人の予約に同じ日時の受付済みがあれば予約済みにし、変更が届いていないことを出す', async () => {
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict' }, 409);
+  mineRows = submitted => { const seat = submitted?.['予約'] as { startsAt: string; guestCount: number } | undefined; return seat ? [{ ...booking('confirmed'), startsAt: seat.startsAt, guestCount: seat.guestCount }] : []; };
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  expect(await screen.findByText('ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。')).toBeTruthy();
+  expect(screen.getByText(/次回のご予約.*が決まりました/)).toBeTruthy();
+});
+
+it('完了先があるフォームでも、最初の送信で受付済みの予約とぶつかった時は移らずに案内を出す', async () => {
+  thanksUrl = true; allergyForm = true;
+  formBookingFailure = () => reply({ success: false, error: 'request_conflict', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび', booking: booking('confirmed') }, 409);
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /食べ物のアレルギー/ }), { target: { value: '卵' } });
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  // 完了先へ移ると、この画面（お礼と案内）は出ない
+  expect(await screen.findByText('ご予約はすでに受け付けています。アレルギーは前の内容（えび）のままです。変えたい時はお店へご連絡ください。')).toBeTruthy();
+  expect(screen.getByText(/次回のご予約.*が決まりました/)).toBeTruthy();
+});
+
+it('完了先があるフォームで、ぶつからずに予約できた時は今までどおり完了先へ移る（対照）', async () => {
+  thanksUrl = true; failFormBooking = false;
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await waitFor(() => expect(writes.filter(w => w.path.endsWith('/form-booking'))).toHaveLength(1));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(screen.queryByText(/次回のご予約/)).toBeNull();
 });

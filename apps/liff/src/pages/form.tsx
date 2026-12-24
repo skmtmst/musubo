@@ -420,6 +420,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [booked, setBooked] = useState<Array<{ startsAt: string; status: string }>>([]);
   // 確定済みの予約に違う答えを送り直して断られた時の案内（予約はできているので、お礼の下に出す）。
   const [bookingNotice, setBookingNotice] = useState<string | null>(null);
+  // 同じ送信の結果として読む（状態は描画まで反映されないため）。案内がある時は完了先へ移らない。
+  const bookingNoticeRef = useRef<string | null>(null);
 
   const submitErrorText = (err: unknown): string => {
     const status = (err as { status?: number }).status;
@@ -445,6 +447,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
     setBooked([]);
     setBookingFixAnswers(false);
     setBookingNotice(null);
+    bookingNoticeRef.current = null;
     setAllergyNeed(null);
     for (const { block, picked } of targets) {
       if (!request.isCurrent(generation)) return null;
@@ -471,12 +474,25 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           setAllergyNeedError(null);
           return allergyNeeded.message;
         }
-        // 確定済みの予約へ違う答えを送り直した：予約はできている。変更が届いていないことと、保存済みの内容を見せる。
-        const conflict = (err as { body?: { error?: string; savedAllergies?: RestaurantReservationAllergy[] | null; savedAllergyNote?: string | null } }).body;
+        // 内容がぶつかった（request_conflict）：受付済みを示す返事（受付済みの予約が付いている）の時だけ予約済みとし、
+        // 変更が届いていないことと保存済みの内容を見せる。予約の付かない競合（取り消し済みなど）は、本人の予約を読んで確かめる。
+        const conflict = (err as { body?: { error?: string; booking?: { status?: string; startsAt?: string } | null; savedAllergies?: RestaurantReservationAllergy[] | null; savedAllergyNote?: string | null } }).body;
         if (conflict?.error === 'request_conflict') {
-          made.push({ startsAt: slot.startsAt, status: 'confirmed' });
+          const proven = conflict.booking?.status === 'confirmed';
+          let confirmedAt: string | null = proven ? conflict.booking?.startsAt ?? slot.startsAt : null;
+          if (!confirmedAt && slot.kind === 'seats' && slot.storeId) {
+            try {
+              const mine = (await restaurantBookingApi.mine(slot.storeId)).data;
+              confirmedAt = mine.find(row => row.status === 'confirmed' && row.startsAt === slot.startsAt && row.guestCount === slot.guestCount)?.startsAt ?? null;
+            } catch (cause) { logFailure('form-booking-conflict-reload', cause); }
+            if (!request.isCurrent(generation)) return null;
+          }
+          if (!confirmedAt) return 'このご予約は受け付けられませんでした。日時を選び直してください。回答は保存されています。';
+          made.push({ startsAt: confirmedAt, status: 'confirmed' });
           setBooked([...made]);
-          setBookingNotice(allergyKeptNotice(allergyNeed?.label ?? 'アレルギー', conflict.savedAllergies !== undefined ? { allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote } : null));
+          const notice = allergyKeptNotice(allergyNeed?.label ?? 'アレルギー', proven && conflict.savedAllergies !== undefined ? { allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote } : null);
+          bookingNoticeRef.current = notice;
+          setBookingNotice(notice);
           continue;
         }
         // 終わりの画面で選んだ答えが断られた：書き方・「なし」の矛盾は欄の下へ。候補が変わった時は次から「そのほか」で送る。
@@ -550,7 +566,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         const bookingMessage = await ensureBookings(current, generation);
         if (!request.isCurrent(generation)) return;
         setBookingError(bookingMessage);
-        const url = !bookingMessage ? layout!.options?.thanksUrl : undefined;
+        // 予約は済んだが変更が届かなかった案内がある時は、完了先へ移らずに案内を見せる。
+        const url = !bookingMessage && !bookingNoticeRef.current ? layout!.options?.thanksUrl : undefined;
         if (url) {
           window.location.href = url;
           return;
