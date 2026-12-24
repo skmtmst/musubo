@@ -101,3 +101,16 @@ it('別のお客さまの返却には、その人の旧カードの残りだけ�
  expect(theirs.available).toBe(await legacyAvailable('friend2'));expect(mine.available).toBe(await legacyAvailable('friend'));
  expect(theirs.available).not.toBe(mine.available);
 });
+
+it('旧カードが終わる前の返却には付けない',async()=>{
+ await grant('friend','old45',45);await useOld('friend','five','old-five');await publishMilestone();
+ await reverseStampEntry(f.db,redeemOf('old-five'),tenant,'staff','旧特典の使用取消');
+ const refund=refundOf(redeemOf('old-five'));
+ expect((await entries()).get(refund)!.legacyRefund).toBeUndefined();
+});
+
+it('個人情報を削除した方の旧カードの返却には付けない（訂正できない行）',async()=>{
+ const refund=await twoRefunds();
+ f.raw.prepare('UPDATE visit_stamp_series_members SET erased_friend_ids_json=? WHERE series_id=?').run(JSON.stringify([{friendId:'friend',discardedCardIds:[card]}]),card);
+ expect((await entries()).get(refund.five)!.legacyRefund).toBeUndefined();
+});
