@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard, VisitStampRewardGroup, VisitStampWallet } from '@line-crm/shared'
 
-const api = vi.hoisted(() => ({ wallet: vi.fn(), issues: vi.fn(), revoke: vi.fn() }))
+const api = vi.hoisted(() => ({ wallet: vi.fn(), issues: vi.fn(), revoke: vi.fn(), operation: vi.fn(), resume: vi.fn() }))
 vi.mock('@/lib/visit-stamps-api', () => ({ visitStampMilestoneApi: api }))
 vi.mock('@/components/shared/toast', () => ({ notifyToast: vi.fn() }))
 import { MilestoneCurrentCard } from './milestone-current-card'
@@ -63,4 +63,32 @@ it('前のカードが読めないときは数を推し量らず「数を確認�
   api.issues.mockRejectedValue(new Error('network'))
   view()
   expect(await screen.findByText('数を確認できません')).toBeTruthy()
+})
+
+const pending = () => Object.assign(new Error('処理中です'), { code: 'operation_pending', data: { operationId: 'op-1' } })
+
+it('別の操作が進んでいると断られたら、名前入りの処理中の帯と［続ける］を出し、押すと同じ操作を進めて読み込む', async () => {
+  api.wallet.mockRejectedValueOnce(pending())
+  api.operation.mockResolvedValue({ success: true, data: { id: 'op-1', status: 'pending', total: 3, applied: 1 } })
+  api.resume.mockResolvedValue({ success: true, data: { id: 'op-1', status: 'completed', total: 3, applied: 3 } })
+  view()
+  expect(await screen.findByText('処理中：山田さんの操作を進めています（1 / 3）。［続ける］で同じ操作を進めます')).toBeTruthy()
+  expect(api.operation).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-1')
+  fireEvent.click(screen.getByRole('button', { name: '続ける' }))
+  await waitFor(() => expect(api.resume).toHaveBeenCalledWith('card-1', 'acc-1', 'f1', 'op-1'))
+  expect(await screen.findByText('使える特典 2件')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '続ける' })).toBeNull()
+})
+
+it('手入力の押印で断られた操作IDを受け取ると、表の下に処理中の帯を出す', async () => {
+  api.operation.mockResolvedValue({ success: true, data: { id: 'op-2', status: 'pending', total: 2, applied: 0 } })
+  render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} pendingFromAction="op-2" onRevoked={() => {}} />)
+  expect(await screen.findByText('処理中：山田さんの操作を進めています（0 / 2）。［続ける］で同じ操作を進めます')).toBeTruthy()
+})
+
+it('pendingOperationId は operation_pending と操作IDがそろった時だけ返す', async () => {
+  const { pendingOperationId } = await import('./milestone-current-card')
+  expect(pendingOperationId(pending())).toBe('op-1')
+  expect(pendingOperationId(Object.assign(new Error('x'), { code: 'closure_overlap', data: { operationId: 'op-1' } }))).toBeNull()
+  expect(pendingOperationId(Object.assign(new Error('x'), { code: 'operation_pending' }))).toBeNull()
 })

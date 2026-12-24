@@ -53,7 +53,7 @@ import { storeStampCard } from './store-card'
 import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput, tierChain } from './tiers'
 import { StampPlaces } from './stamp-places'
 import { CurrentCard } from './current-card'
-import { MilestoneCurrentCard } from './milestone-current-card'
+import { MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import styles from './visit-stamps.module.css'
@@ -439,6 +439,8 @@ function VisitStampsScreen() {
     }).catch(() => {})
     return () => { live = false }
   }, [friendId, friendById])
+  /* 案Aのカードで手入力の押印が「別の操作が進んでいる」と断られたときの操作ID。今のカードの表に処理中と［続ける］を出す。 */
+  const [grantPending, setGrantPending] = useState<string | null>(null)
   const grant = async () => {
     if (!card || !selectedAccountId || !friendId || busy || busyLock.current) return
     busyLock.current = true
@@ -453,6 +455,8 @@ function VisitStampsScreen() {
       setCount(1); setMemo('')
       await loadLog()
     } catch (caught) {
+      const pendingId = pendingOperationId(caught)
+      if (pendingId) { setGrantPending(pendingId); return }
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -826,7 +830,7 @@ function VisitStampsScreen() {
               {card?.rewardRule === 'milestone' && selectedAccountId && friendId ? (
                 <Card as="section" variant="form" className={styles.section} aria-label="今のカード">
                   <SectionTitle help="店で手入力で選んだ友だちの今のカードです。特典を使ってもスタンプは減りません。失効は「…」から1枚ずつ選びます。">今のカード</SectionTitle>
-                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={log?.total ?? 0} onRevoked={() => void loadLog()} />
+                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={log?.total ?? 0} pendingFromAction={grantPending} onRevoked={() => void loadLog()} />
                 </Card>
               ) : null}
               {/* 押した・使った記録 */}
