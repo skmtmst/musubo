@@ -10,24 +10,23 @@ describe('機能設定の準備中の印', () => {
   })
 })
 
-describe('準備中の項目（デリバリー受注）はオンにできない', () => {
-  it('飲食店の「店舗運営」では、保存がオンでもオフに見せ、数にも入れない', async () => {
-    const { groupEnabledCount, groupFeatureCount, itemIsEnabled, restaurantItemKey, visibleFeatureGroups, withRestaurantMenuFeatures, PREPARING_FEATURE_REASON } = await import('./feature-settings')
-    const operations = visibleFeatureGroups({ specializedFeatureKeys: [], includeRestaurantTest: true, restaurantStyle: true })
-      .find(group => group.id === 'restaurant-operations')!
-    const delivery = operations.items.find(item => item.id === 'restaurant-delivery')!
-    // 今は全店で「隠していない＝オン」の保存になっている。
+describe('まだ使わない項目（デリバリー受注）は機能設定に出さない', () => {
+  it.each([true, false])('飲食店の並び=%s でも出さず、ほかの項目と数は変えない', async (restaurantStyle) => {
+    const { groupEnabledCount, groupFeatureCount, restaurantItemKey, visibleFeatureGroups, withRestaurantMenuFeatures } = await import('./feature-settings')
+    const groups = visibleFeatureGroups({ specializedFeatureKeys: [], includeRestaurantTest: true, restaurantStyle })
+    const ids = groups.flatMap(group => group.items.map(item => item.id))
+    expect(ids).not.toContain('restaurant-delivery')
+    expect(groups.every(group => group.items.length > 0)).toBe(true)
+    // 保存の形は変えない。
     const features = withRestaurantMenuFeatures({}, [])
     expect(features[restaurantItemKey('restaurant-delivery')]).toBe(true)
-    expect(delivery.preparing).toBe(true)
-    expect(itemIsEnabled(delivery, features)).toBe(false)
-    // Googleビジネス・LINE来店フォローの2件だけを数える（「2 件中 2 件オン」）。
+    if (!restaurantStyle) return
+    const operations = groups.find(group => group.id === 'restaurant-operations')!
     expect(groupFeatureCount(operations)).toBe(2)
     expect(groupEnabledCount(operations, features)).toBe(2)
-    expect(PREPARING_FEATURE_REASON).toBe('準備中のため、まだ使えません')
   })
 
-  it('標準の並びでも準備中の印が付き、ほかの項目には付かない', async () => {
+  it('目印が付くのはデリバリー受注だけ', async () => {
     const { FEATURE_GROUPS: groups } = await import('./feature-settings')
     expect(groups.flatMap(group => group.items).filter(item => item.preparing).map(item => item.id)).toEqual(['restaurant-delivery'])
   })

@@ -67,41 +67,19 @@ async function openGroup(name: string) {
   return within(host).getByRole('region', { name })
 }
 
-describe('機能設定（飲食店）：準備中の行と消せない行', () => {
-  it('デリバリー受注は準備中のまま灰色で残り、オンにできず、数にも入らない', async () => {
+describe('機能設定（飲食店）：出さない行と消せない行', () => {
+  it('デリバリー受注は出さない。数はGoogleビジネス・LINE来店フォローの2件のまま', async () => {
     await act(async () => { root.render(<FeatureSettingsScreen />) })
     await flush()
     const card = await openGroup('店舗運営')
-    const row = [...card.querySelectorAll('li')].find((item) => item.textContent?.includes('デリバリー受注'))!
-    expect(row.hasAttribute('data-preparing')).toBe(true)
-    expect(row.textContent).toContain('準備中')
-
-    const toggle = within(row).getByRole('switch')
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(toggle.getAttribute('aria-disabled')).toBe('true')
-    // 理由は焦点・マウスで出る吹き出しと、読み上げ用の説明の両方に入る。
-    const describedBy = (toggle.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
-    expect(describedBy.map((id) => document.getElementById(id)?.textContent)).toContain('準備中のため、まだ使えません')
-    await act(async () => { fireEvent.focus(toggle) })
-    expect(document.body.textContent).toContain('準備中のため、まだ使えません')
-    await act(async () => { fireEvent.blur(toggle) })
-
-    // 押しても変わらず、保存の帯（下書き）も出ない。
-    await act(async () => { fireEvent.click(toggle) })
-    expect(within(row).getByRole('switch').getAttribute('aria-checked')).toBe('false')
-    expect(within(host).queryByRole('button', { name: '機能設定を保存' })).toBeNull()
-    // お気に入りの星も押せない。
-    expect((row.querySelector('[data-part="favorite-star"]') as HTMLButtonElement).disabled).toBe(true)
-
-    // 数は Googleビジネス・LINE来店フォローの2件だけ。
+    expect(host.textContent).not.toContain('デリバリー')
     expect(card.textContent).toContain('2 件中 2 件オン')
-    // 「すべてオフ」→「すべてオン」でも、デリバリー受注はオフのまま。
+    // 「すべてオフ」→「すべてオン」も今までどおり動く。
     await act(async () => { fireEvent.click(within(card).getByRole('button', { name: /すべてオフ/ })) })
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'この区分をすべてオフにしますか？' })).getByRole('button', { name: '下書きをオフにする' })) })
     expect(card.textContent).toContain('2 件中 0 件オン')
     await act(async () => { fireEvent.click(within(card).getByRole('button', { name: /すべてオン/ })) })
     expect(card.textContent).toContain('2 件中 2 件オン')
-    expect(within(row).getByRole('switch').getAttribute('aria-checked')).toBe('false')
   })
 
   it('友だち追加URLは「配信」の友だち追加時のすぐ下に、消せない印つきで並ぶ', async () => {

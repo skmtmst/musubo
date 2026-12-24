@@ -137,18 +137,18 @@ export function billingBanner(summary: BillingSummary): { tone: 'info' | 'warn' 
   const renewal = [interval, summary.currentPeriodEndsLabel ? `次回の更新 ${summary.currentPeriodEndsLabel}` : null].filter(Boolean).join('・')
   switch (summary.state) {
     case 'exempt':
-      return { tone: 'info', title: '課金の対象外です', body: 'この統括は運営用のため、料金はかかりません。プランの内容はここで確認できます。' }
+      return { tone: 'info', title: '課金の対象外です', body: 'この統括は運営用のため、料金はかかりません。いまの料金はここで確認できます。' }
     case 'trialing':
       return {
         tone: 'warn',
         title: `無料トライアル中（${summary.trialEndsLabel ?? '—'} まで・残り${summary.trialDaysLeft ?? '—'}日）`,
-        body: `${PRODUCT_SCOPE.trial} ${PRODUCT_SCOPE.boundaries} 期限までにプランを選ぶと、そのまま使い続けられます。選ばなかった場合は配信と生成が止まり、${keep}`,
+        body: `期限を過ぎると配信とバナー生成が止まり、${keep}続けて使うときは、お問い合わせください。`,
       }
     case 'active':
       return {
         tone: 'info',
         title: `${summary.planName ?? 'プラン'}を契約中${renewal ? `（${renewal}）` : ''}`,
-        body: 'プランの変更・支払い方法・解約は「支払い方法を管理」から行えます。',
+        body: '支払い方法と解約は「支払い方法を管理」から行えます。',
       }
     case 'past_due':
       return {
@@ -163,9 +163,9 @@ export function billingBanner(summary: BillingSummary): { tone: 'info' | 'warn' 
         body: '配信とバナー生成を一時停止しています。未払いのお支払いを完了すると再開します。保存済みの設定や請求履歴は確認できます。',
       }
     case 'trial_expired':
-      return { tone: 'danger', title: '無料トライアルが終了しました', body: `配信とバナー生成が止まっています。プランを選ぶとすぐ再開します。${keep}` }
+      return { tone: 'danger', title: '無料トライアルが終了しました', body: `配信とバナー生成が止まっています。再開するときは、お問い合わせください。${keep}` }
     case 'canceled':
-      return { tone: 'danger', title: '契約が終了しています', body: `配信とバナー生成が止まっています。プランを選ぶとすぐ再開します。${keep}` }
+      return { tone: 'danger', title: '契約が終了しています', body: `配信とバナー生成が止まっています。再開するときは、お問い合わせください。${keep}` }
   }
 }
 
