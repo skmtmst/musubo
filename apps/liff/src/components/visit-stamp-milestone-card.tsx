@@ -23,14 +23,15 @@ function Phrases({ text }: { text: string }) {
 }
 
 /**
- * 中央そろえの文。「、」「。」の後でだけ折り返し、句読点の右の空き（半角ぶん）を詰める。
- * 行末に句読点が来ても、次の行が空きの分だけ右へずれて見えない。
+ * 中央そろえの文。「、」「。」の後でだけ折り返す。
+ * 句読点の右の空き（半角ぶん）を一度詰め、同じ行で続くときだけ列の間（column-gap）で戻す。
+ * 行の中は普通の空きのまま、行の終わりの句読点だけ空きが消えて、2行目が右へずれて見えない。
  */
 function CenteredPhrases({ text }: { text: string }) {
-  return <>{text.split(/(?<=[、。])/).map((part, i) => {
+  return <span className="flex flex-wrap justify-center gap-x-[0.5em]">{text.split(/(?<=[、。])/).map((part, i) => {
     const mark = /[、。]$/.test(part) ? part.slice(-1) : '';
-    return <span key={i} className="inline-block whitespace-nowrap">{mark ? <>{part.slice(0, -1)}<span className="-me-[0.5em]">{mark}</span></> : part}</span>;
-  })}</>;
+    return <span key={i} className="whitespace-nowrap">{mark ? <>{part.slice(0, -1)}<span className="-me-[0.5em]">{mark}</span></> : part}</span>;
+  })}</span>;
 }
 
 /** マス。使った特典のマスも埋まったまま。特典のマスは同じ個数の選択肢を1つにまとめる。 */
@@ -97,7 +98,7 @@ export function MilestoneCardFace({ card, wallet }: { card: VisitStampCard; wall
   const tint = card.settings.backgroundColor;
   const sub = card.settings.backgroundImageUrl ? { backgroundColor: tint ?? 'var(--color-canvas)' } : undefined;
   return (
-    <section className={stampStyles.card} aria-label={card.name}
+    <section className={`${stampStyles.card} text-left`} aria-label={card.name}
       style={tint ? { backgroundColor: tint, color: visitStampDarkInk(tint) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
       {card.settings.backgroundImageUrl ? <img className={stampStyles.background} src={card.settings.backgroundImageUrl} alt="" /> : null}
       <div className={stampStyles.content}>
