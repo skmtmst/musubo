@@ -2,16 +2,17 @@
  * 結果が分かっていない書き込みの控え（店ごと・操作の種類ごとに1つ）。
  * 来店スタンプの画面は店ごとに新しく作るので、送った画面が外れても、同じ店の画面はここを読む。結果が分かるまで、同じ種類の新しい送信を止める。
  * 置くのはメモリの中だけ。ページを再読み込みすると消え、一覧と記録は送った後に読んだ物になる（これが［画面を読み直す］）。
- * お客さまの名前と暗証番号は持たない。対象は、二重に送るとサーバーで二重に効く操作だけ（店で手入力・旧特典の使用・カードを新しく作る）。
+ * お客さまの名前と暗証番号は持たない。対象は、二重に送るとサーバーで二重に効く操作だけ（店で手入力・旧特典の使用）。
  *
  * 決まりは nextUnsettled の1か所にだけ書く（口ごとに書かない）。
  * - 最初の送信：成功・はっきり断られた（408・429・処理中を除く 4xx）なら外す。それ以外は「不明」にする。
  * - 不明の控えを外すのは、同じ鍵の再送が成功した時だけ（処理済みの返事も成功で返る）。一覧や記録の読み取りでは外さない。
  *   再送のそのほかの返事では外さず、鍵もそのまま。はっきり断られたら refused を付ける（読み直して記録を見る案内に替える）。
- * - カードの作成はサーバーに鍵が無いので再送しない。
+ *
+ * カードを新しく作る時の送信の鍵（cardCreateKey）も店ごとにここへ置く。店を往復しても同じ鍵で送るので、サーバーが2枚目を作らない。
  */
 
-export type UnsettledKind = 'grant' | 'legacy-use' | 'card-create'
+export type UnsettledKind = 'grant' | 'legacy-use'
 
 /** first＝最初の送信の返事待ち、unknown＝結果が分からない、retry＝同じ鍵の再送の返事待ち。 */
 export type UnsettledPhase = 'first' | 'unknown' | 'retry'
@@ -33,9 +34,6 @@ export type UnsettledEvent<P> =
   | { readonly type: 'send'; readonly accountId: string; readonly kind: UnsettledKind; readonly payload: P; readonly requestId: string }
   | { readonly type: 'reply'; readonly requestId: string; readonly reply: UnsettledReply }
 
-/** 再送できる種類（サーバーが同じ鍵を見分ける）。 */
-export const retryable = (kind: UnsettledKind) => kind !== 'card-create'
-
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
@@ -45,7 +43,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function nextUnsettled<P>(now: UnsettledWrite<P> | null, event: UnsettledEvent<P>): { next: UnsettledWrite<P> | null; accepted: boolean } {
   if (event.type === 'send') {
     if (!now) return { next: { accountId: event.accountId, kind: event.kind, payload: event.payload, requestId: event.requestId, phase: 'first', refused: false }, accepted: true }
-    if (now.phase !== 'unknown' || !retryable(now.kind) || !same(now.payload, event.payload)) return { next: now, accepted: false }
+    if (now.phase !== 'unknown' || !same(now.payload, event.payload)) return { next: now, accepted: false }
     return { next: { ...now, phase: 'retry' }, accepted: true }
   }
   if (!now || event.requestId !== now.requestId) return { next: now, accepted: false }
@@ -75,25 +73,17 @@ export function readUnsettledWrite<P>(accountId: string, kind: UnsettledKind): U
   return (writes.get(slot(accountId, kind)) as UnsettledWrite<P> | undefined) ?? null
 }
 
-const succeeded = new Map<string, number>()
-
-/** この店・この種類の書き込みが成功で外れた回数。送った画面が外れた後に成功しても、今の画面が一覧を読む合図にする。 */
-export function readSucceededWrites(accountId: string, kind: UnsettledKind): number {
-  return succeeded.get(slot(accountId, kind)) ?? 0
-}
-
 function apply<P>(accountId: string, kind: UnsettledKind, event: UnsettledEvent<P>): { next: UnsettledWrite<P> | null; accepted: boolean } {
   const result = nextUnsettled(readUnsettledWrite<P>(accountId, kind), event)
   if (result.accepted) {
     if (result.next) writes.set(slot(accountId, kind), result.next)
     else writes.delete(slot(accountId, kind))
-    if (event.type === 'reply' && event.reply === 'success') succeeded.set(slot(accountId, kind), readSucceededWrites(accountId, kind) + 1)
     notify()
   }
   return result
 }
 
-/** 送る前に控える。送ってよい時だけ控えを返す（返事待ち・内容の違う不明・再送できない種類の不明は null）。 */
+/** 送る前に控える。送ってよい時だけ控えを返す（返事待ち・内容の違う不明は null）。 */
 export function startUnsettledWrite<P>(accountId: string, kind: UnsettledKind, payload: P, makeRequestId: () => string): UnsettledWrite<P> | null {
   const prior = readUnsettledWrite<P>(accountId, kind)
   const result = apply<P>(accountId, kind, { type: 'send', accountId, kind, payload, requestId: prior?.requestId ?? makeRequestId() })
@@ -114,6 +104,20 @@ export function subscribeUnsettledWrites(listener: () => void): () => void {
 /** 試験用。ページを再読み込みした時と同じく、控えを全部消す。 */
 export function forgetUnsettledWrites(): void {
   writes.clear()
-  succeeded.clear()
+  createKeys.clear()
   notify()
+}
+
+const createKeys = new Map<string, string>()
+
+/** この店で新しいカードを作る時の送信の鍵。作れたと分かるまで同じ鍵を使う（店を往復しても同じ）。 */
+export function cardCreateKey(accountId: string, makeKey: () => string): string {
+  const key = createKeys.get(accountId) ?? makeKey()
+  createKeys.set(accountId, key)
+  return key
+}
+
+/** 作れたと分かったら鍵を捨てる（次に作るカードは別の鍵）。 */
+export function forgetCardCreateKey(accountId: string): void {
+  createKeys.delete(accountId)
 }

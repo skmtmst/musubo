@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1' as string | null,
   role: 'owner' as string | null,
-  cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(), pins: vi.fn(async () => ({ success: true, data: [] })), current: vi.fn(async () => ({ success: true, data: { cardId: 'c', cardName: 'c', tier: null, balance: 0, slots: null, hasWallet: false } })), revoke: vi.fn(),
+  cards: vi.fn(), save: vi.fn(), create: vi.fn(), nextTier: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(), pins: vi.fn(async () => ({ success: true, data: [] })), current: vi.fn(async () => ({ success: true, data: { cardId: 'c', cardName: 'c', tier: null, balance: 0, slots: null, hasWallet: false } })), revoke: vi.fn(),
   friendsList: vi.fn(), friendsGet: vi.fn(), staffList: vi.fn(), entries: vi.fn(), paperPhoto: vi.fn(),
   uploadImage: vi.fn(), replace: vi.fn(),
 }))
@@ -32,7 +32,7 @@ vi.mock('next/navigation', async () => {
 vi.mock('@/lib/visit-stamps-api', () => ({
   visitStampsApi: {
     storefrontQr:vi.fn(async()=>({success:true,data:null})),
-    cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
+    cards: fx.cards, save: fx.save, create: fx.create, nextTier: fx.nextTier, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
     wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
   },
 }))
@@ -63,6 +63,7 @@ beforeEach(() => {
   fx.cards.mockResolvedValue({ success: true, data: [normal] })
   fx.save.mockImplementation(async (id: string, body: object) => ({ success: true, data: { ...body, id } }))
   fx.create.mockResolvedValue({ success: true, data: { ...normal, id: 'card-silver' } })
+  fx.nextTier.mockImplementation(async (id: string, body: { card: object }) => ({ success: true, data: { card: { ...body.card, id }, nextCard: { ...normal, id: 'card-silver' } } }))
   fx.paperRequests.mockResolvedValue({ success: true, data: [] })
   fx.friendsList.mockResolvedValue({ success: true, data: { items: [{ id: 'f1', displayName: 'みさき', metadata: { name: '見本 115' } }] } })
   fx.friendsGet.mockImplementation(async (id: string) => ({ success: true, data: { id, displayName: 'みさき' } }))
@@ -95,7 +96,7 @@ describe('カードの種類のつなぎ方', () => {
 })
 
 describe('来店スタンプの設定（種類・店で押すとき）', () => {
-  it('「次の種類にする」を選ぶと回数の欄と種類の切り替えが出て、保存でシルバーを作ってからつなぐ', async () => {
+  it('「次の種類にする」を選ぶと回数の欄と種類の切り替えが出て、保存は次の種類の口へ元カードの版と一緒に1回で送る', async () => {
     render(<VisitStampsV8 />)
     await screen.findByDisplayValue('来店カード')
     expect(screen.queryByRole('radiogroup', { name: 'カードの種類' }) ?? screen.queryByRole('group', { name: 'カードの種類' })).toBeNull()
@@ -105,10 +106,13 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
     expect(await screen.findByText(/回ゴールしたら、シルバーに上がります/)).toBeTruthy()
     fireEvent.change(screen.getByRole('spinbutton', { name: '上がるまでのゴールの回数' }), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
-    await waitFor(() => expect(fx.save).toHaveBeenCalled())
-    expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ name: '来店カード（シルバー）', accountIds: ['acc-1', 'acc-2'], expectedVersion: 0,
-      settings: expect.objectContaining({ tier: 'silver', completion: 'repeat' }) }))
-    expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ settings: expect.objectContaining({ tier: 'normal', completion: 'next_card', nextCardId: 'card-silver', upgradeAfterGoals: 2 }) }))
+    await waitFor(() => expect(fx.nextTier).toHaveBeenCalledTimes(1))
+    expect(fx.nextTier).toHaveBeenCalledWith('card-1', {
+      card: expect.objectContaining({ expectedVersion: 2, accountIds: ['acc-1', 'acc-2'], settings: expect.objectContaining({ tier: 'normal', completion: 'next_card', nextCardId: null, upgradeAfterGoals: 2 }) }),
+      next: expect.objectContaining({ name: '来店カード（シルバー）', accountIds: ['acc-1', 'acc-2'], expectedVersion: 0, settings: expect.objectContaining({ tier: 'silver', completion: 'repeat' }) }),
+    })
+    expect(fx.create).not.toHaveBeenCalled()
+    expect(fx.save).not.toHaveBeenCalled()
   })
 
   it('「…」の奥ではなく ③ 店で押すときに、押せる店のチェックと店員の暗証番号の状態を出す（番号は出さない）', async () => {
@@ -160,95 +164,134 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
   })
 })
 
-describe('カードを作る保存は、押してから全部が成功と分かるまで1つの控え（店を往復しても作成は1回まで）', () => {
+describe('次の種類の保存（サーバーが元カードの版を見て1回で書く）', () => {
   const deferred = () => {
     let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
     const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
     return { promise, resolve: (v: unknown) => settle.resolve(v), reject: (e: unknown) => settle.reject(e) }
   }
-  type Outcome = '成功' | '409' | '422' | '通信断' | 'ID なし'
-  const settle = (d: ReturnType<typeof deferred>, outcome: Outcome, ok: unknown) => {
-    if (outcome === '成功') d.resolve(ok)
-    else if (outcome === '409') d.reject(Object.assign(new Error('ほかの人が先に保存しました（見本）'), { status: 409 }))
-    else if (outcome === '422') d.reject(Object.assign(new Error('保存できませんでした（見本）'), { status: 422 }))
-    else if (outcome === '通信断') d.reject(Object.assign(new Error('通信できませんでした（見本）'), { name: 'TypeError' }))
-    else d.resolve({ success: true, data: {} })
-  }
-  const switchTo = async (view: ReturnType<typeof render>, account: string) => { fx.accountId = account; view.rerender(<VisitStampsV8 />); await act(async () => {}) }
   const saveButton = () => screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
-  const chooseSilverAndSave = async () => {
-    const view = render(<VisitStampsV8 />)
-    await screen.findByDisplayValue('来店カード')
+  const chooseSilver = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'ゴールしたら' }))
     fireEvent.click(await screen.findByRole('radio', { name: '次の種類（シルバー）にする' }))
     fireEvent.click(screen.getByRole('button', { name: '選択する' }))
     await screen.findByText(/回ゴールしたら、シルバーに上がります/)
+  }
+  const chooseSilverAndSave = async () => {
+    const view = render(<VisitStampsV8 />)
+    await screen.findByDisplayValue('来店カード')
+    await chooseSilver()
     fireEvent.click(saveButton())
-    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fx.nextTier).toHaveBeenCalledTimes(1))
     return view
   }
-  // 作成が成功した後の元カードの保存は、はっきり断られても（422）作成は入っているので、結果が分からない扱い。
-  const cases: Array<[Outcome, Outcome | null]> = [['成功', '成功'], ['成功', '409'], ['成功', '422'], ['成功', '通信断'], ['409', null], ['通信断', null], ['ID なし', null]]
+  const ok = { success: true, data: { card: normal, nextCard: { ...normal, id: 'card-silver' } } }
+  const failure = (status?: number) => Object.assign(new Error('見本の失敗'), status ? { status } : { name: 'TypeError' })
+  const reloadOnly = () => screen.queryAllByRole('button').filter(b => /確かめる|画面を読み直す/.test(b.textContent ?? '')).map(b => b.textContent)
 
-  describe.each(['B にいる間', 'A に戻った後'] as const)('返事が A→B→A の「%s」に届く', (timing) => {
-    it.each(cases)('作成：%s・元カードの保存：%s', async (createOutcome, saveOutcome) => {
-      const create = deferred(); const put = deferred()
-      fx.create.mockImplementationOnce(() => create.promise)
-      if (saveOutcome) fx.save.mockImplementationOnce(() => put.promise)
-      const view = await chooseSilverAndSave()
-      const answer = async () => {
-        await act(async () => { settle(create, createOutcome, { success: true, data: { ...normal, id: 'card-silver' } }) })
-        if (saveOutcome) {
-          await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
-          await act(async () => { settle(put, saveOutcome, { success: true, data: normal }) })
-        }
-      }
-      await switchTo(view, 'acc-2')
-      if (timing === 'B にいる間') await answer()
-      await switchTo(view, 'acc-1')
-      await screen.findByDisplayValue('来店カード')
-      // 戻った A が開いた時の読み込みの後から数える。
-      const readsBefore = fx.cards.mock.calls.length
-      if (timing === 'A に戻った後') {
-        // 返事待ちの間は、戻った A でも保存できない。
-        expect(await screen.findByText('カードの設定の保存の結果を確かめています')).toBeTruthy()
-        expect(saveButton().disabled).toBe(true)
-        await answer()
-      }
-      const allDone = createOutcome === '成功' && saveOutcome === '成功'
-      if (allDone) {
-        await waitFor(() => expect(screen.queryByText(/保存の結果/)).toBeNull())
-        // 送った画面が外れていても、今の画面は成功の後に一覧を読む（作る前の一覧のまま次の種類を選ばせない）。
-        if (timing === 'A に戻った後') await waitFor(() => expect(fx.cards.mock.calls.length).toBeGreaterThan(readsBefore))
-      } else {
-        expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
-        expect(screen.getByText('画面を読み直して、カードの内容を見てください')).toBeTruthy()
-        expect(screen.queryAllByRole('button').filter(b => /確かめる|画面を読み直す/.test(b.textContent ?? '')).map(b => b.textContent)).toEqual(['画面を読み直す'])
-        expect(saveButton().disabled).toBe(true)
-        expect(notifyToast).not.toHaveBeenCalledWith(expect.stringContaining('保存できていません'), expect.anything())
-        // もう一度選んで保存しても送らない。
-        fireEvent.click(screen.getByRole('button', { name: 'ゴールしたら' }))
-        fireEvent.click(await screen.findByRole('radio', { name: '次の種類（シルバー）にする' }))
-        fireEvent.click(screen.getByRole('button', { name: '選択する' }))
-        fireEvent.click(saveButton())
-        await act(async () => {})
-      }
-      expect(fx.create).toHaveBeenCalledTimes(1)
-      expect(fx.save.mock.calls.length).toBeLessThanOrEqual(1)
-    })
+  it.each([
+    ['通信断', () => Promise.reject(failure())],
+    ['503', () => Promise.reject(failure(503))],
+    ['408（時間切れ）', () => Promise.reject(failure(408))],
+    ['429（混雑）', () => Promise.reject(failure(429))],
+    ['次のカードの ID が無い成功', () => Promise.resolve({ success: true, data: { card: normal } })],
+    ['元カードの ID が違う成功', () => Promise.resolve({ success: true, data: { card: { ...normal, id: 'card-9' }, nextCard: { ...normal, id: 'card-silver' } } })],
+    ['成功の印の無い返事', () => Promise.resolve({ data: ok.data })],
+  ] as const)('「%s」は結果が分からない扱い：帯と［画面を読み直す］だけ、保存は止め、失敗の知らせは出さない', async (_label, answer) => {
+    fx.nextTier.mockImplementationOnce(answer)
+    await chooseSilverAndSave()
+    expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
+    expect(screen.getByText('画面を読み直して、カードの内容を見てください')).toBeTruthy()
+    expect(reloadOnly()).toEqual(['画面を読み直す'])
+    expect(saveButton().disabled).toBe(true)
+    expect(notifyToast).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tone: 'error' }))
+    fireEvent.click(saveButton())
+    await act(async () => {})
+    expect(fx.nextTier).toHaveBeenCalledTimes(1)
   })
 
-  it('1つ目の書き込み（作成）がはっきり断られた時だけ控えを外し、下書きのまま知らせる', async () => {
-    fx.create.mockRejectedValueOnce(Object.assign(new Error('名前が長すぎます（見本）'), { status: 422 }))
+  it('成功したら、一覧を読み終えるまで保存を押せない形（処理中）にし、読み終えたら戻す', async () => {
+    const reply = deferred(); const reread = deferred()
+    fx.nextTier.mockImplementationOnce(() => reply.promise)
+    await chooseSilverAndSave()
+    fx.cards.mockImplementationOnce(() => reread.promise)
+    await act(async () => { reply.resolve(ok) })
+    // 一覧を読み終えるまでは「処理中」のまま押せない。
+    const busy = screen.getByRole('button', { name: /処理中/ }) as HTMLButtonElement
+    expect(busy.disabled || busy.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(screen.queryByText(/保存の結果/)).toBeNull()
+    await act(async () => { reread.resolve({ success: true, data: [{ ...normal, version: 3 }] }) })
+    fireEvent.change(await screen.findByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+  })
+
+  it('成功の後に一覧を読めなければ、［画面を読み直す］だけを出して保存を止める', async () => {
+    const reply = deferred()
+    fx.nextTier.mockImplementationOnce(() => reply.promise)
+    await chooseSilverAndSave()
+    fx.cards.mockRejectedValueOnce(failure(503))
+    await act(async () => { reply.resolve(ok) })
+    expect(await screen.findByText('カードの一覧を読み込めませんでした。画面を読み直してください')).toBeTruthy()
+    expect(reloadOnly()).toEqual(['画面を読み直す'])
+    expect(saveButton().disabled).toBe(true)
+  })
+
+  it('409（ほかで変わった）は帯を出さず競合として扱い、作成も保存も送り直さない', async () => {
+    fx.nextTier.mockRejectedValueOnce(Object.assign(new Error('ほかで変わりました。画面を読み直してください'), { status: 409 }))
+    await chooseSilverAndSave()
+    await act(async () => {})
+    expect(screen.queryByText('保存の結果が分かりません')).toBeNull()
+    expect(fx.nextTier).toHaveBeenCalledTimes(1)
+    expect(fx.create).not.toHaveBeenCalled()
+    expect(fx.save).not.toHaveBeenCalled()
+  })
+
+  it('はっきり断られた（422）時は下書きのまま知らせる', async () => {
+    fx.nextTier.mockRejectedValueOnce(Object.assign(new Error('名前が長すぎます（見本）'), { status: 422 }))
     await chooseSilverAndSave()
     await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('名前が長すぎます（見本）', expect.objectContaining({ tone: 'error' })))
     expect(screen.queryByText(/保存の結果/)).toBeNull()
     expect(screen.getByText(/回ゴールしたら、シルバーに上がります/)).toBeTruthy()
-    expect(fx.save).not.toHaveBeenCalled()
+  })
+
+  it('店を往復してもう一度保存しても、送るのは元カードの同じ版（サーバーが2回目を断る条件）', async () => {
+    const reply = deferred()
+    fx.nextTier.mockImplementationOnce(() => reply.promise)
+    const view = await chooseSilverAndSave()
+    fx.accountId = 'acc-2'; view.rerender(<VisitStampsV8 />); await act(async () => {})
+    fx.accountId = 'acc-1'; view.rerender(<VisitStampsV8 />); await act(async () => {})
+    await screen.findByDisplayValue('来店カード')
+    await chooseSilver()
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(fx.nextTier).toHaveBeenCalledTimes(2))
+    for (const [id, body] of fx.nextTier.mock.calls) { expect(id).toBe('card-1'); expect(body.card.expectedVersion).toBe(2) }
+    await act(async () => { reply.resolve(ok) })
+  })
+
+  it('作成の無い保存も、成功の印の無い返事なら結果が分からない扱い', async () => {
+    fx.save.mockResolvedValueOnce({ success: false, data: normal })
+    render(<VisitStampsV8 />)
+    fireEvent.change(await screen.findByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
+    expect(notifyToast).not.toHaveBeenCalledWith('来店スタンプの設定を保存しました。')
+  })
+
+  it('新しいカードで次の種類を選ぶと、作成の口へ next と送信の鍵を付けて1回で送る', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [] })
+    fx.create.mockResolvedValueOnce({ success: true, data: { ...normal, id: 'card-new' }, nextCard: { ...normal, id: 'card-silver' } })
+    render(<VisitStampsV8 />)
+    await screen.findByDisplayValue('来店スタンプカード')
+    await chooseSilver()
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+    expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 0, requestId: expect.stringMatching(/.+/),
+      settings: expect.objectContaining({ tier: 'normal', completion: 'next_card' }), next: expect.objectContaining({ expectedVersion: 0, settings: expect.objectContaining({ tier: 'silver' }) }) }))
+    expect(fx.nextTier).not.toHaveBeenCalled()
   })
 
   it('結果が分からない間も、入力した内容が消える読み直しには離脱の確認が出る', async () => {
-    fx.create.mockRejectedValueOnce(Object.assign(new Error('通信できませんでした（見本）'), { name: 'TypeError' }))
+    fx.nextTier.mockRejectedValueOnce(failure())
     await chooseSilverAndSave()
     expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
     const event = new Event('beforeunload', { cancelable: true })

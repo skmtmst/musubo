@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyReply, nextUnsettled, type UnsettledEvent, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
+import { cardCreateKey, classifyReply, forgetCardCreateKey, forgetUnsettledWrites, nextUnsettled, type UnsettledEvent, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 
 /*
  * 控えの決まりの表（状態×出来事）。升を1行ずつ試す。
@@ -16,7 +16,7 @@ const reply = (r: 'success' | 'refused' | 'unknown', requestId = 'req-1'): Unset
 type Expected = 'removed' | 'same' | Partial<UnsettledWrite>
 type Row = [string, UnsettledWrite<typeof P> | null, UnsettledEvent<typeof P>, Expected, boolean]
 
-/** 種類に関わらず同じ升。再送できるかで変わる「不明 × 同じ組で送る」は、種類ごとに足す。 */
+/** 種類に関わらず同じ升。「不明 × 同じ組で送る」は下で足す。 */
 const rows = (kind: UnsettledKind): Row[] => [
   ['なし × 送る', null, send(kind), { phase: 'first', requestId: 'req-new', refused: false }, true],
   ['なし × 返事', null, reply('success'), 'removed', false],
@@ -53,7 +53,7 @@ const check = (now: UnsettledWrite<typeof P> | null, event: UnsettledEvent<typeo
   else expect(result.next).toMatchObject(expected)
 }
 
-describe.each(['grant', 'legacy-use'] as const)('再送できる種類（%s）', (kind) => {
+describe.each(['grant', 'legacy-use'] as const)('%s', (kind) => {
   it.each([
     ...rows(kind),
     ['unknown × 同じ組で送る（同じ鍵で再送）', write(kind, 'unknown'), send(kind), { phase: 'retry', requestId: 'req-1', refused: false }, true] as Row,
@@ -61,12 +61,20 @@ describe.each(['grant', 'legacy-use'] as const)('再送できる種類（%s）',
   ])('%s', (_name, now, event, expected, accepted) => check(now, event, expected, accepted))
 })
 
-describe('カードの作成（サーバーに鍵が無いので再送しない）', () => {
-  it.each([
-    ...rows('card-create'),
-    ['unknown × 同じ組で送る（再送しない）', write('card-create', 'unknown'), send('card-create'), 'same', false] as Row,
-    ['unknown・refused × 同じ組で送る（再送しない）', write('card-create', 'unknown', true), send('card-create'), 'same', false] as Row,
-  ])('%s', (_name, now, event, expected, accepted) => check(now, event, expected, accepted))
+describe('カードを新しく作る時の送信の鍵（店ごと）', () => {
+  it('作れたと分かるまで同じ鍵、捨てた後は新しい鍵、店が違えば別の鍵', () => {
+    forgetUnsettledWrites()
+    let n = 0
+    const make = () => `key-${++n}`
+    expect(cardCreateKey('acc-1', make)).toBe('key-1')
+    expect(cardCreateKey('acc-1', make)).toBe('key-1')
+    expect(cardCreateKey('acc-2', make)).toBe('key-2')
+    forgetCardCreateKey('acc-1')
+    expect(cardCreateKey('acc-1', make)).toBe('key-3')
+    expect(cardCreateKey('acc-2', make)).toBe('key-2')
+    forgetUnsettledWrites()
+    expect(cardCreateKey('acc-2', make)).toBe('key-4')
+  })
 })
 
 describe('返事の分け方', () => {

@@ -18,7 +18,10 @@ export const visitStampsApi={
  entries:(query:import('@line-crm/shared').VisitStampEntryQuery)=>milestoneGet<import('@line-crm/shared').VisitStampEntryPage>(`/entries?${new URLSearchParams(Object.entries(query).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))}`),
  paperPhoto:(accountId:string,id:string)=>fetchApiBlob(path(`/paper-photos/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`)),
  cards:()=>fetchApi<Response<VisitStampCard[]>>(path('/cards')),
- create:(body:VisitStampCardInput)=>send<VisitStampCard>('/cards','POST',body),
+ /** 同じ requestId のカードが既にあれば、作らずに今の内容と alreadyCreated（sameInput＝送った入力と同じか）を返す。next があれば次の種類も一緒に作る。 */
+ create:(body:VisitStampCardInput&{next?:VisitStampCardInput})=>fetchApi<Response<VisitStampCard>&{alreadyCreated?:boolean;sameInput?:boolean}>(path('/cards'),{method:'POST',body:JSON.stringify(body)}),
+ /** 次の種類のカードを作り、元カードの次のカードにする（元カードの版が合う時だけ両方を書く）。 */
+ nextTier:(id:string,body:{card:VisitStampCardInput;next:VisitStampCardInput;requestId?:string})=>send<{card:VisitStampCard;nextCard:VisitStampCard}>(`/cards/${encodeURIComponent(id)}/next-tier`,'POST',body),
  save:(id:string,body:VisitStampCardInput)=>send<VisitStampCard>(`/cards/${encodeURIComponent(id)}`,'PUT',body),
  wallet:(id:string,accountId:string,friendId:string)=>milestoneGet<{wallet:VisitStampWallet;entries:VisitStampEntry[]}>(`/cards/${encodeURIComponent(id)}/wallet?${new URLSearchParams({accountId,friendId})}`),
  grant:(id:string,body:{accountId:string;friendId:string;count:number;reason:string;requestId:string;source?:'manual'|'paper'})=>milestoneSend<VisitStampWallet>(`/cards/${encodeURIComponent(id)}/grants`,'POST',body),
