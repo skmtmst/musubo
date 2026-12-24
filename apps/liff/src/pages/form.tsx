@@ -465,6 +465,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         // 終わりの画面で選んだ答えが断られた：書き方・「なし」の矛盾は欄の下へ。候補が変わった時は次から「そのほか」で送る。
         const allergyFix = allergies?.length ? allergyInputProblem(err) : null;
         if (allergyFix && allergyNeed) {
+          // 始めに欄を閉じているので、選び直せるように欄を戻してから理由を欄の下に出す。
+          setAllergyNeed(allergyNeed);
           setAllergyNeedError(allergyFix);
           return allergyNeed.message;
         }
