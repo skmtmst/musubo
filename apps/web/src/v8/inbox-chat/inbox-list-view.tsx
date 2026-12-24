@@ -192,7 +192,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
             <Bookmark aria-hidden size={16} />
             {hasInboxFilters ? <span aria-hidden="true" className={styles.toolDot} /> : null}
           </IconButton>
-          <MenuPortal open={savedViewsOpen} align="start" getAnchor={() => savedSearchRef.current} onClose={() => setSavedViewsOpen(false)}>
+          <MenuPortal open={savedViewsOpen} align="start" radius="panel" getAnchor={() => savedSearchRef.current} onClose={() => setSavedViewsOpen(false)}>
             <SavedSearchMenuSurface data-saved-views-panel>
               <p className="text-ink text-sm font-bold">保存した検索</p>
               <div className="mt-3 space-y-1">

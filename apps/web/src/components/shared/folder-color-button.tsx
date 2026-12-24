@@ -96,7 +96,7 @@ export default function FolderColorButton({ value, onChange, colors = FOLDER_SEL
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {compact ? (open ? <span className={styles.inlinePalette}>{palette}</span> : null) : (
-        <MenuPortal open={open} getAnchor={() => buttonRef.current} onClose={() => setOpen(false)} onEscape={close} placement={dropUp ? 'up' : undefined}>{palette}</MenuPortal>
+        <MenuPortal open={open} radius="menu-item" getAnchor={() => buttonRef.current} onClose={() => setOpen(false)} onEscape={close} placement={dropUp ? 'up' : undefined}>{palette}</MenuPortal>
       )}
     </span>
   )

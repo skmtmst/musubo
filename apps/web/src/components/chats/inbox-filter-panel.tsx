@@ -250,7 +250,7 @@ export default function InboxFilterPanel({
       </section>
     </div>
   )
-  return anchorRef ? <MenuPortal open={open} align="start" placement="down" getAnchor={() => anchorRef.current} getPositionRect={() => {
+  return anchorRef ? <MenuPortal open={open} align="start" placement="down" radius="panel" getAnchor={() => anchorRef.current} getPositionRect={() => {
     const anchor = anchorRef.current?.getBoundingClientRect()
     if (!anchor) return null
     const list = anchorRef.current?.closest('[data-inbox-v4="conversation-list"]')?.getBoundingClientRect()
