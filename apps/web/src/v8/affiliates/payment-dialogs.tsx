@@ -173,6 +173,7 @@ export const payoutBatchText = (batch: PayoutBatchSummary) => `${formatNumber(ba
 const UNSURE_EXPORT = {
   exported: '銀行用CSVは書き出し済みですが、ファイルをまだ受け取っていません。もう一度本人確認をすると、同じファイルを受け取れます。振込データは増えません。',
   open: '銀行用CSVを書き出せたか、確認できませんでした。いま読み直したところ、まだ書き出されていません。もう一度押しても、二重には書き出しません。',
+  reading: '銀行用CSVを書き出せたか、確認できていません。今の状態を読み直しています。',
   unreadable: '銀行用CSVを書き出せたか、確認できませんでした。今の状態も読み直せませんでした。',
 } as const
 
@@ -201,6 +202,9 @@ export function PayoutStepUpDialog({
   const [held, setHeld] = useState({ key: '', version: 0 })
   /* 書き出せたか分からない時に、読み直して分かった今の状態。 */
   const [unsure, setUnsure] = useState<keyof typeof UNSURE_EXPORT | null>(null)
+  /* 書き出し済みかどうかを読めていない間は、書き出しを送らせない。 */
+  const unread = unsure === 'reading' || unsure === 'unreadable'
+  const readTurn = useRef(0)
   /* いま窓に出している振込データ。返事を待つ間に店を替えた時、前の店の結果を今の画面に入れない。 */
   const shown = useRef({ batch, accountId })
   shown.current = { batch, accountId }
@@ -218,22 +222,33 @@ export function PayoutStepUpDialog({
     setError('')
     setPreferPassword(false)
     setBlocked(null)
-    /* 受け取れていない書き出しがあれば、同じ鍵と同じ版で続きから受け取る。 */
+    /*
+     * 送った書き出しの控えが残っていれば、同じ鍵と同じ版で続ける。
+     * 送れたか分からないまま閉じた窓かもしれないので、まず今の状態を読み、読めるまで書き出しを送らせない。
+     */
     const pending = readHeldPayoutExport(batch.id)
-    const resumable = pending && (batch.state !== 'created' || pending.version === batch.version)
-    setHeld(resumable ? pending : { key: crypto.randomUUID(), version: batch.version })
-    setUnsure(resumable && batch.state !== 'created' ? 'exported' : null)
+    setHeld(pending ?? { key: crypto.randomUUID(), version: batch.version })
+    setUnsure(pending ? 'reading' : null)
+    if (pending) void readExported(batch)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 窓を開いた時だけ始める
   }, [batch])
 
   /* 書き出し済みかを確かめる。読むだけで、書き出しは送らない。 */
   const readExported = async (mine: PayoutBatchSummary) => {
-    const stillShown = () => shown.current.batch?.id === mine.id && shown.current.accountId === accountId
+    const turn = ++readTurn.current
+    const stillShown = () => readTurn.current === turn && shown.current.batch?.id === mine.id && shown.current.accountId === accountId
     try {
       invalidateApiReads('/api/affiliate-settlements')
       const current = await api.affiliates.settlementCurrent(accountId, period)
       if (!stillShown()) return
       const found = current.success ? current.data?.batch : null
       if (found?.id !== mine.id) throw new Error('payout batch not found')
+      const pending = readHeldPayoutExport(mine.id)
+      /* 控えの版と違う振込データは書き出されていないので、控えの鍵では送れない。今の版で送る。 */
+      if (found.state === 'created' && pending && pending.version !== found.version) {
+        releasePayoutExport(mine.id)
+        setHeld({ key: crypto.randomUUID(), version: found.version })
+      }
       setUnsure(found.state === 'created' ? 'open' : 'exported')
       if (found.state !== 'created') onFoundExported(found)
     } catch {
@@ -248,7 +263,7 @@ export function PayoutStepUpDialog({
   }
 
   const exportCsv = async () => {
-    if (!batch || !ready || busy || blocked || unsure === 'unreadable' || stepUpMethod === 'none') return
+    if (!batch || !ready || busy || blocked || unread || stepUpMethod === 'none') return
     const mine = batch
     const stillShown = () => shown.current.batch === mine && shown.current.accountId === accountId
     let sent = false
@@ -363,7 +378,7 @@ export function PayoutStepUpDialog({
         <div className={styles.closeFooter}>
           <Button type="button" onClick={onClose} disabled={busy}>{blocked ? '閉じる' : 'やめる'}</Button>
           {stepUpMethod !== 'none' && !blocked ? (
-            <Button type="button" variant="primary" title={summary} onClick={() => { void exportCsv() }} disabled={busy || !ready || unsure === 'unreadable'} busy={busy} busyLabel="確認しています">
+            <Button type="button" variant="primary" title={summary} onClick={() => { void exportCsv() }} disabled={busy || !ready || unread} busy={busy} busyLabel="確認しています">
               <Download size={16} aria-hidden="true" />
               {unsure === 'exported' ? '確認して受け取る' : '確認して書き出す'}
             </Button>

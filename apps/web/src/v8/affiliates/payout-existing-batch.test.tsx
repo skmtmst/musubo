@@ -311,6 +311,104 @@ it('書き出せたか分からず今の状態も読めない時は、読める�
   expect(server.exports).toHaveLength(1)
 })
 
+const down = () => json({ success: false }, 503)
+const csvDialog = () => screen.findByRole('dialog', { name: '本人確認をしてください' })
+const exportButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: /^確認して(書き出す|受け取る)$/ })
+async function loseExport() {
+  server.resume = batch('b-1')
+  server.exportCsv = () => { server.reads = down; return down() }
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  const dialog = await confirmExport()
+  await within(dialog).findByText(/今の状態も読み直せませんでした/)
+  return { ui, dialog }
+}
+const typePassword = (dialog: HTMLElement) => fireEvent.change(within(dialog).getByLabelText('パスワード'), { target: { value: 'secret' } })
+
+it('書き出せたか分からないまま窓を閉じてもう一度開いても、今の状態を読めるまで書き出しを送らせず、読み直す口を残す', async () => {
+  const { dialog } = await loseExport()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+  await pressCsv()
+  const again = await csvDialog()
+  typePassword(again)
+  await within(again).findByText(/今の状態も読み直せませんでした/)
+  expect(exportButton(again)).toHaveProperty('disabled', true)
+  await act(async () => { fireEvent.click(within(again).getByRole('button', { name: '今の状態を読み直す' })) })
+  expect(exportButton(again)).toHaveProperty('disabled', true)
+  expect(server.exports).toHaveLength(1)
+
+  server.reads = null
+  await act(async () => { fireEvent.click(within(again).getByRole('button', { name: '今の状態を読み直す' })) })
+  await within(again).findByText(/まだ書き出されていません/)
+  server.exportCsv = () => received('b-1')
+  await act(async () => { fireEvent.click(exportButton(again)) })
+  await waitFor(() => expect(clicks()).toBe(1))
+  expect(server.exports[1]).toEqual(server.exports[0])
+})
+
+it('もう一度開いた窓で、今の状態を読んでいる間も、書き出しを送らせない', async () => {
+  const { dialog } = await loseExport()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
+  const late = delayed()
+  server.reads = late.wait as unknown as () => Response
+  await pressCsv()
+  const again = await csvDialog()
+  typePassword(again)
+  await within(again).findByText(/今の状態を読み直しています/)
+  expect(exportButton(again)).toHaveProperty('disabled', true)
+  await late.answer(json({ success: true, data: { settlementId: 'stl-1', batch: { ...batch('b-1', 'exported'), version: 4 }, affiliates: [person] } }))
+  await within(again).findByText(/書き出し済みですが、ファイルをまだ受け取っていません/)
+  typePassword(again)
+  expect(within(again).getByRole('button', { name: '確認して受け取る' })).toHaveProperty('disabled', false)
+})
+
+it('書き出せたか分からないまま店を替えて戻り、もう一度窓を開いても、今の状態を読めるまで書き出しを送らせない', async () => {
+  const { ui } = await loseExport()
+  Object.assign(server, { reads: null, resume: null })
+  ui.rerender(view('acc-2'))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  server.resume = batch('b-1')
+  ui.rerender(view('acc-1'))
+  const open = await screen.findByRole('button', { name: /^銀行用 CSV/ })
+  await waitFor(() => expect(open).toHaveProperty('disabled', false))
+  server.reads = down
+  fireEvent.click(open)
+  const again = await csvDialog()
+  typePassword(again)
+  await within(again).findByText(/今の状態も読み直せませんでした/)
+  expect(exportButton(again)).toHaveProperty('disabled', true)
+  expect(server.exports).toHaveLength(1)
+})
+
+it('控えと違う版の振込データが書き出されていなければ、控えを捨てて今の版で送る', async () => {
+  const { dialog } = await loseExport()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
+  server.reads = null
+  server.resume = { ...batch('b-1'), version: 5 }
+  await pressCsv()
+  const again = await csvDialog()
+  await within(again).findByText(/まだ書き出されていません/)
+  typePassword(again)
+  server.exportCsv = () => received('b-1')
+  await act(async () => { fireEvent.click(exportButton(again)) })
+  await waitFor(() => expect(clicks()).toBe(1))
+  expect(server.exports[1]!.body.expectedVersion).toBe(5)
+  expect(server.exports[1]!.key).not.toBe(server.exports[0]!.key)
+})
+
+it('控えの無い振込データは、窓を開いたらすぐ書き出せる', async () => {
+  server.resume = batch('b-1')
+  render(view('acc-1'))
+  await pressCsv()
+  const dialog = await csvDialog()
+  server.reads = down
+  typePassword(dialog)
+  expect(exportButton(dialog)).toHaveProperty('disabled', false)
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+})
+
 it('振込データの準備の返事が途切れても失敗と言わず、できていれば本人確認へ進み、分からなければ同じ鍵で送り直せる', async () => {
   server.create = () => json({ success: false }, 503)
   render(view('acc-1'))
