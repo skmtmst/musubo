@@ -766,6 +766,18 @@ describe('飲食4：コース・フォーム・系列店',()=>{
    expect(json).not.toHaveProperty('booking');
    expect(reservation()).toMatchObject([{status:'cancelled'}]);
   });
+  it('受付済みと見た後に取り消された予約とぶつかった時は、読み直して受付済みの予約を付けない',async()=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   expect((await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi})).status).toBe(200);
+   const original=reservationForms.readRestaurantCustomerReservationForm;
+   vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{db.raw.exec("UPDATE rt_reservations SET status='cancelled'");return original(...args);});
+   const response=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'卵'}]});
+   expect(response.status).toBe(409);
+   const json=await response.json() as Record<string,unknown>;
+   expect(json).toMatchObject({error:'request_conflict'});
+   expect(json).not.toHaveProperty('booking');
+  });
   it('確定の口へ渡す前に受付済みになった予約とぶつかった時は、受付済みの予約と保存済みの内容を付けて返す',async()=>{
    await setup();
    await request('/api/liff/restaurant/form-booking',body);
