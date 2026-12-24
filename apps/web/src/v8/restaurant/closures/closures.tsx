@@ -33,7 +33,7 @@ import { formatNumber } from '@/lib/format'
 /*
  * ★V8 予約枠・在庫 ›「休業日・貸切」タブ。
  *
- * 上：他の予約サイトの枠を閉じる知らせ（休業・貸切の分）→ 左：月のカレンダー（臨時休業・貸切・定休）
+ * 上：ほかの予約サイトの空きを閉じるお知らせ（休業・貸切の分）→ 左：月のカレンダー（臨時休業・貸切・定休）
  * ｜右：これからの休業・貸切（「…」から変える・消す）と Google の営業時間。
  * 足す・変える窓（）は closure-dialog.tsx。動きは BEHAVIOR.md。
  */
@@ -357,7 +357,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
 
   return (
     <SaveErrorScope errors={saveErrors}><>
-      {tasksError ? <ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={() => loadTasks()} /> : null}
+      {tasksError ? <ListState kind="error" title="空きを閉じるお知らせを読み込めませんでした" onRetry={() => loadTasks()} /> : null}
       {hoursStatus && hoursStatus !== 'available' && hoursStatus !== 'closed' ? <Notice tone="warn" action={<Button variant="text" onClick={hoursStatus === 'unconfigured' ? onOpenManualHours : undefined} href={hoursStatus === 'unconfigured' ? undefined : '/restaurant-test/google?tab=hours'}>営業時間を確認する</Button>}>{HOURS_STATUS_MESSAGE[hoursStatus]}</Notice> : null}
       {hoursError ? <ListState kind="error" title="営業時間を読み込めませんでした" error={hoursError} onRetry={() => loadOpeningHours()} /> : null}
       {mediaError ? <ListState kind="error" title="予約サイトを読み込めませんでした" error={mediaError} onRetry={() => loadMedia()} /> : null}

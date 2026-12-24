@@ -53,10 +53,10 @@ import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
  * ★V8 予約サイト・グルメ媒体（提案 E-4 `aSmph`。設定の中の1画面）。
  *
  * 店ごと×媒体ごとに「店舗ページの URL」「管理画面（ログイン）の URL」（https だけ）を持ち、
- * 他のサイトの枠を閉じる知らせを出す媒体（closeOnBooking）を選ぶ。予約を受けないグルメ媒体も足せる。
+ * 他のサイトの空きを閉じるお知らせを出す媒体（closeOnBooking）を選ぶ。予約を受けないグルメ媒体も足せる。
  * LINE 予約を他のサイトに貼る URL と貼り付け用のコードは、口が `available:false` を返すあいだ
  * 「まだ使えません」の案内だけを出し、コピーしない（決まりで「準備中」とは書かない）。
- * 保存した URL は「今日のお店」の右の列と「枠を閉じる知らせ」の［管理画面を開く ↗］に使われる。
+ * 保存した URL は「今日のお店」の右の列と「空きを閉じるお知らせ」の［管理画面を開く ↗］に使われる。
  * 動きは BEHAVIOR.md。
  */
 
@@ -659,8 +659,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           <TableHeadRow>
             <Th truncate>媒体</Th>
             <Th className={styles.stateCell}>状態</Th>
-            <Th>最後に届いた</Th>
-            <Th>今日</Th>
+            <Th className={styles.stateCell}>最後に届いた</Th>
+            <Th className={styles.stateCell}>今日</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
@@ -672,14 +672,14 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             const state = channelStatus({ verification: channel?.verification, status: channel?.status ?? 'preparing', daysWithoutReceipt: channel?.daysWithoutReceipt ?? null, receiveMethod: channel?.receiveMethod ?? 'email_forward' })
             const stateBadge = !enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
                   : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />
-            const preparing = !channel || channel.status === 'preparing'
+            const preparing = !channel || (channel.status === 'preparing' && channel.verification?.status !== 'connected')
             const changed = dirty.some((d) => d.code === row.code)
             return (
               <Tr key={row.code} data-dirty={changed || undefined}>
-                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{stateBadge}</span></Td>
+                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{stateBadge}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
                 <Td className={styles.stateCell}>{stateBadge}</Td>
-                <Td>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : <EmptyCell />}</Td>
-                <Td>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
+                <Td className={styles.stateCell}>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}</Td>
+                <Td className={styles.stateCell}>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>
                   <RowActions
                     subjectName={row.name}
@@ -725,8 +725,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           saveActions={showSaveBar ? saveBarActions : undefined}
           saveStatus={showSaveBar ? saveBarStatus : undefined}
           title="予約サイト・グルメ媒体"
-          help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「枠を閉じる知らせ」の［管理画面を開く］に使います。"
-      explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の枠を閉じる知らせを出します。"
+          help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「空きを閉じるお知らせ」の［管理画面を開く］に使います。"
+      explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の空きを閉じるお知らせを出します。"
           actions={(
             <span className={styles.headActions}>
               {storePicker}
@@ -752,8 +752,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               ) : undefined}
             >
               {item.kind === 'overdue'
-                ? `「${item.row.name}」で解除中に受け取った予約メール ${formatNumber(item.count)} 通は保管期限を過ぎています。原文の削除を再試行しています。`
-                : `「${item.row.name}」で解除中に受け取った予約メール ${formatNumber(item.count)} 通が、あと ${formatNumber(item.days)} 日で保管期限（最長30日）を迎えます。期限を過ぎると決まりどおり削除して監査に残します。${item.enabled ? '' : '［もう一度つなぐ］からまとめて取り込むか、取り込まず保管だけにするかを選んでください。'}`}
+                ? `「${item.row.name}」で解除中に受け取った予約メール ${formatNumber(item.count)} 通は保管期限を過ぎました。自動で削除します。`
+                : `「${item.row.name}」で解除中に受け取った予約メール ${formatNumber(item.count)} 通が、あと ${formatNumber(item.days)} 日で保管期限（最長30日）を迎えます。期限を過ぎると自動で削除します。${item.enabled ? '' : '［もう一度つなぐ］からまとめて取り込むか、取り込まず保管だけにするかを選んでください。'}`}
             </Notice>
           ))}
 
@@ -841,7 +841,9 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               ) : <StatusBadge tone={closeOn ? 'success' : 'neutral'}>{closeOn ? 'オン' : 'オフ'}</StatusBadge>}
               <span className={styles.switchText}>
                 <span className={styles.switchTitle}>LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる</span>
-                <span className={styles.switchSub} title={closeTargets.length ? `対象：${closeTargets.join('・')}` : '対象の媒体はありません'}>ダッシュボードの上に出ます</span>
+                {closeOn && closeTargets.length < bookable.length
+                  ? <span className={styles.switchSub}>{`いまは${closeTargets.join('・')}だけ知らせます`}{canManage ? <Button variant="text" onClick={() => setAllClose(true)}>全部の媒体にする</Button> : null}</span>
+                  : <span className={styles.switchSub}>ダッシュボードの上に出ます</span>}
               </span>
             </div>
             <div className={styles.switchRow}>
@@ -966,7 +968,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         <OperationTargetSummary accounts={[{ id: selectedAccountId ?? '' }]} store={{ id: storeId, name: stores.find(store => store.id === storeId)?.name }} />
         {resuming && resuming.overdueCount > 0 ? (
           <Notice tone="warn" role="status">
-            {`解除中に受け取ったメール ${formatNumber(resuming.overdueCount)} 通は保管期限を過ぎています。原文の削除を再試行しています。`}
+            {`解除中に受け取ったメール ${formatNumber(resuming.overdueCount)} 通は保管期限を過ぎました。自動で削除します。`}
           </Notice>
         ) : null}
         {resuming && resuming.upcomingExpiringCount > 0 && resuming.daysUntilNearestUpcomingHeldExpiry !== null ? (

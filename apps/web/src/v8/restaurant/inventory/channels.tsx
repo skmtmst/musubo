@@ -435,7 +435,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           </>
         )}
       >
-        <DialogNote>{stopping ? `${stopping.name}の予約が予約台帳に入らなくなります。予約サイトの設定はそのままなので、いつでもつなぎ直せます。` : ''}</DialogNote>
+        <DialogNote>{stopping ? `${stopping.name}の予約が予約台帳に入らなくなります。解除中に届いた予約メールは最長30日保管します。いつでもつなぎ直せます。` : ''}</DialogNote>
       </RsDialog>
       <RsDialog
         open={Boolean(detail)}
