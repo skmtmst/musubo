@@ -3,155 +3,21 @@
  * 相手の受付（remote）は、届いた順に最後の操作が勝つ相手として真似る。
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
 import { Miniflare } from 'miniflare';
-import type { Env } from '../worker-env.js';
-import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { restaurantDelivery } from './restaurant-delivery.js';
-import { analyzeIntake, intakeViews, sendManualIntake, sweepIntakeSync, syncIntake } from '../services/restaurant-delivery-intake-sync.js';
+import { analyzeIntake, intakeViews, sweepIntakeSync, syncIntake } from '../services/restaurant-delivery-intake-sync.js';
+import {
+  ack, ackSeen, addStoreWithTenant, afterFirstSnapshot, appliesThenTimesOut, at, backgroundCtx, busy, env, EXPIRES, gated, insertOp, io, lastSent, list, NOW_SEC, ok, refused, remote, resume, seedNeedsCheck, seedState, sent, setUp, state, stop, sweep, syncOf, testDb, timeout,
+  installIntakeHarness, type ListedService, type Service,
+} from './restaurant-delivery-intake-sync.harness.js';
 
-const TENANT = '00000000-0000-4000-8000-000000000001';
-const NOW = new Date('2026-10-09T03:00:00.000Z');
-const NOW_SEC = Math.floor(NOW.getTime() / 1000);
-const STOP_CONFIRM = 'delivery-intake-stop';
-const EXPIRES = NOW_SEC + 30 * 60;
-type Service = 'demaecan' | 'rocketnow';
-type Reply = () => Promise<Response>;
-
-let testDb: SqliteD1;
-let env: Env['Bindings'];
-let role: 'owner' | 'admin' | 'staff';
-let readOnly: boolean;
-/** 相手に届いた操作（返事を返す前に記録する）。 */
-let sent: Array<{ service: Service; action: 'stop' | 'resume'; stopUntil?: number }>;
-let remote: Record<Service, 'open' | 'stopped'>;
-/** 次の送信への返し方。先頭から1つずつ使う。空なら 200。 */
-let replies: Reply[];
-
-const ok: Reply = async () => new Response('{}', { status: 200 });
-const busy: Reply = async () => new Response('{}', { status: 503 });
-const refused: Reply = async () => new Response('{}', { status: 400 });
-const timeout: Reply = async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
-function gated(): { reply: Reply; release: () => void } {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  return { reply: async () => { await gate; return new Response('{}', { status: 200 }); }, release };
-}
-
-function setUp(options?: { now?: () => Date }) {
-  testDb = createTestD1({ loginPolicy: 'off', ...(options?.now ? { now: options.now } : {}) });
-  testDb.raw.prepare(`UPDATE tenants SET feature_packs = '["restaurant"]' WHERE id = ?`).run(TENANT);
-  testDb.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
-    VALUES ('account-2', 'ch-account-2', '渋谷店', 'token', 'secret', 1, ?)`).run(TENANT);
-  testDb.raw.prepare(`INSERT INTO rt_organizations (id, account_id, tenant_id, name) VALUES ('org-1', 'account-2', ?, '飲食店LAB')`).run(TENANT);
-  testDb.raw.prepare(`INSERT INTO rt_stores (id, organization_id, name, code, area, capacity, status, line_account_id)
-    VALUES ('store-shibuya', 'org-1', 'こもれび食堂 渋谷店', 'SHIBUYA', '東京', 20, 'active', 'account-2')`).run();
-  env = {
-    DB: testDb.db,
-    DEPLOY_ENV: 'test',
-    RESTAURANT_TEST_ENABLED: 'true',
-    RT_DELIVERY_SEND_ENABLED: 'true',
-    RT_DELIVERY_DEMAECAN_API_BASE_URL: 'https://demaecan.example.test',
-    RT_DELIVERY_DEMAECAN_API_TOKEN: 'demaecan-token',
-    RT_DELIVERY_ROCKETNOW_API_BASE_URL: 'https://rocketnow.example.test',
-    RT_DELIVERY_ROCKETNOW_API_TOKEN: 'rocketnow-token',
-  } as unknown as Env['Bindings'];
-}
-
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(NOW);
-  role = 'owner';
-  readOnly = false;
-  sent = [];
-  remote = { demaecan: 'open', rocketnow: 'open' };
-  replies = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
-    const service: Service = url.hostname.startsWith('demaecan') ? 'demaecan' : 'rocketnow';
-    const reply = replies.shift() ?? ok;
-    if (url.pathname === '/intake/stop') {
-      const body = JSON.parse(String(init?.body ?? '{}')) as { stop_until?: number };
-      sent.push({ service, action: 'stop', stopUntil: body.stop_until });
-      const response = await reply();
-      if (response.ok) remote[service] = 'stopped';
-      return response;
-    }
-    if (url.pathname === '/intake/resume') {
-      sent.push({ service, action: 'resume' });
-      const response = await reply();
-      if (response.ok) remote[service] = 'open';
-      return response;
-    }
-    return ok();
-  }));
-  setUp();
-});
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  testDb.raw.close();
-});
-
-function app() {
-  const instance = new Hono<Env>();
-  instance.use('*', async (c, next) => {
-    c.set('staff', { id: 'owner-1', name: '運営', role, readOnly, tenantId: TENANT });
-    return next();
-  });
-  instance.route('/', restaurantDelivery);
-  return instance;
-}
-function backgroundCtx() {
-  const tasks: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
-  return { ctx, done: () => Promise.all(tasks) };
-}
-function post(path: string, body: unknown, confirm?: string, ctx?: ExecutionContext) {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (confirm) headers['x-confirm-irreversible'] = confirm;
-  return app().request(`/api/restaurant-test/delivery${path}?account_id=account-2`, { method: 'POST', headers, body: JSON.stringify(body) }, env, ctx);
-}
-type ListedService = { service: string; intakeStatus: string; version: number; sync?: string; checkMark?: number };
-async function list(ctx?: ExecutionContext): Promise<Record<string, ListedService>> {
-  const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env, ctx);
-  expect(response.status).toBe(200);
-  const body = await response.json() as { services: ListedService[] };
-  return Object.fromEntries(body.services.map((entry) => [entry.service, entry]));
-}
-function at(seconds: number): void {
-  vi.setSystemTime(new Date(seconds * 1000));
-}
-function stop(services: Service[], preset = '30m', ctx?: ExecutionContext) {
-  return post('/intake/stop', { preset, services }, STOP_CONFIRM, ctx);
-}
-function resume(services: Service[], ctx?: ExecutionContext) {
-  return post('/intake/resume', { services }, undefined, ctx);
-}
-/** checkMark を渡さなければ、今の一覧の印（画面が今見ている物）を使う。 */
-async function ack(service: Service, expectedVersion: number, checkMark?: number) {
-  const mark = checkMark ?? (await list())[service]?.checkMark;
-  return post('/intake/check-confirmed', { service, expectedVersion, checkMark: mark });
-}
-function state(service: Service) {
-  return testDb.raw.prepare(`SELECT intake_status, stop_until, version, needs_check_since, checked_through_version
-      FROM rt_delivery_service_states WHERE store_id = 'store-shibuya' AND service = ?`)
-    .get(service) as { intake_status: string; stop_until: number | null; version: number; needs_check_since: number | null; checked_through_version: number | null } | undefined;
-}
-function syncOf(listed: Record<string, ListedService>, service: Service) {
-  return listed[service]?.sync;
-}
-/** 最後に相手へ届いた（200 を返した）操作は remote を見る。ここでは送った順の最後の操作。 */
-function lastSent(service: Service) {
-  return sent.filter((entry) => entry.service === service).at(-1);
-}
+installIntakeHarness();
 
 describe('手動と自動が重なった時', () => {
   it('再開を送る → 停止を送る → 停止が200 → 再開が200 の順でも、最後は停止にそろう（手動どうし）', async () => {
     await (await stop(['demaecan'])).json();
     const slow = gated();
-    replies = [slow.reply];
+    io.replies = [slow.reply];
     const resuming = resume(['demaecan']);
     await vi.waitFor(() => expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(1));
     at(NOW_SEC + 5);
@@ -169,7 +35,7 @@ describe('手動と自動が重なった時', () => {
   it('自動の再開を送っている同じ秒に延長（止め直し）しても、延長は消えない', async () => {
     await stop(['demaecan']);
     const slow = gated();
-    replies = [slow.reply];
+    io.replies = [slow.reply];
     const background = backgroundCtx();
     at(EXPIRES);
     await list(background.ctx);
@@ -186,7 +52,7 @@ describe('手動と自動が重なった時', () => {
     it(`補正の停止を送っている間に手動で ${next} しても、最後は押した方にそろう`, async () => {
       await stop(['demaecan']);
       const autoResume = gated();
-      replies = [autoResume.reply];
+      io.replies = [autoResume.reply];
       const background = backgroundCtx();
       at(EXPIRES);
       await list(background.ctx);
@@ -195,7 +61,7 @@ describe('手動と自動が重なった時', () => {
       expect((await stop(['demaecan'], '60m')).status).toBe(200);
       // 遅れて届いた再開の後、送った処理が停止を送り直す（補正）。その補正の送信を止めておく。
       const correcting = gated();
-      replies = [correcting.reply];
+      io.replies = [correcting.reply];
       autoResume.release();
       await vi.waitFor(() => expect(sent).toHaveLength(4));
       expect(sent[3]).toMatchObject({ action: 'stop', stopUntil: EXPIRES + 5 + 3600 });
@@ -219,7 +85,7 @@ describe('手動と自動が重なった時', () => {
   it('手動の再開が断られた同じ秒に2つの画面が読んでも、自動の再開は1回だけ送る', async () => {
     await stop(['demaecan']);
     at(EXPIRES);
-    replies = [refused];
+    io.replies = [refused];
     expect((await resume(['demaecan'])).status).toBe(502);
     const background = backgroundCtx();
     await Promise.all([list(background.ctx), list(background.ctx)]);
@@ -285,7 +151,7 @@ describe('結果が分からない・送信者が落ちた・DB の記録が書�
   });
 
   it('時間切れの手動の停止は 202 で返し、一覧を読んだ時にすぐ送り直す（手動は自動の間隔に数えない）', async () => {
-    replies = [timeout];
+    io.replies = [timeout];
     const response = await stop(['demaecan']);
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ sync: { demaecan: 'sending' } });
@@ -317,7 +183,7 @@ describe('要確認と［確かめました］', () => {
   async function unknownResumeThenStop(): Promise<number> {
     await stop(['demaecan']);
     at(EXPIRES);
-    replies = [timeout];
+    io.replies = [timeout];
     await list();
     at(EXPIRES + 10);
     expect((await stop(['demaecan'], '60m')).status).toBe(200);
@@ -335,7 +201,7 @@ describe('要確認と［確かめました］', () => {
     expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
     // 期限が過ぎて自動の再開を送る番になっても（相手に断られて停止のまま）、それだけでは消えない。
     at(EXPIRES + 20 + 60 * 60);
-    replies = [refused];
+    io.replies = [refused];
     expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
     expect(sent.at(-1)).toMatchObject({ action: 'resume' });
   });
@@ -358,9 +224,9 @@ describe('要確認と［確かめました］', () => {
   });
 
   it('期限の違う停止は違う結果として要確認にする（期限を相手へ送っているため）', async () => {
-    replies = [timeout];
+    io.replies = [timeout];
     expect((await stop(['demaecan'])).status).toBe(202);
-    replies = [ok, ok];
+    io.replies = [ok, ok];
     at(NOW_SEC + 5);
     const extended = await stop(['demaecan'], '60m');
     expect(await extended.json()).toMatchObject({ sync: { demaecan: 'needs_check' } });
@@ -369,7 +235,7 @@ describe('要確認と［確かめました］', () => {
   it('送っている途中は確かめられない（409）。見ていた版が変わった・確かめる物が無い時も 409', async () => {
     const version = await unknownResumeThenStop();
     const slow = gated();
-    replies = [slow.reply];
+    io.replies = [slow.reply];
     const before = sent.length;
     const pressing = stop(['demaecan'], '60m');
     await vi.waitFor(() => expect(sent).toHaveLength(before + 1));
@@ -391,7 +257,7 @@ describe('要確認と［確かめました］', () => {
 
   it('［確かめました］は停止・再開と同じ権限（店舗管理者以上）', async () => {
     const version = await unknownResumeThenStop();
-    role = 'staff';
+    io.role = 'staff';
     expect((await ack('demaecan', version)).status).toBe(403);
     expect(state('demaecan')?.checked_through_version).toBeNull();
   });
@@ -400,7 +266,7 @@ describe('要確認と［確かめました］', () => {
     const version = await unknownResumeThenStop();
     expect((await ack('demaecan', version)).status).toBe(200);
     at(EXPIRES + 10 + 3600);
-    replies = [timeout];
+    io.replies = [timeout];
     await list();
     at(EXPIRES + 10 + 3600 + 5);
     expect((await stop(['demaecan'], '60m')).status).toBe(200);
@@ -410,7 +276,7 @@ describe('要確認と［確かめました］', () => {
 
 describe('両方のサービス', () => {
   it('片方が届き、片方が分からない時は 202 で、サービスごとにそろい具合を返す', async () => {
-    replies = [ok, busy];
+    io.replies = [ok, busy];
     const response = await stop(['demaecan', 'rocketnow']);
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ stopped: ['demaecan', 'rocketnow'], sync: { demaecan: 'confirmed', rocketnow: 'sending' } });
@@ -437,7 +303,7 @@ describe('閲覧のみ', () => {
   it('閲覧のみの人が一覧を読んでも、期限の過ぎた停止を送らない（そろい具合は見える）', async () => {
     await stop(['demaecan']);
     at(EXPIRES);
-    readOnly = true;
+    io.readOnly = true;
     const listed = await list();
     expect(listed.demaecan).toMatchObject({ intakeStatus: 'stopped', sync: 'sending' });
     expect(sent).toHaveLength(1);
@@ -566,73 +432,6 @@ describe('前後の判断（DB の時刻）', () => {
 });
 
 describe('レビュー（Gemini）の再現', () => {
-  /** 相手で効いた後に返事が時間切れになる送信。release まで待つ。 */
-  function appliesThenTimesOut(service: Service, applied: 'open' | 'stopped') {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const reply: Reply = async () => {
-      await gate;
-      remote[service] = applied;
-      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-    };
-    return { reply, release };
-  }
-  async function sweep(allowed: (account: string) => Promise<boolean> = async () => true, limit?: number) {
-    return sweepIntakeSync(env, allowed, { limit });
-  }
-  /** 画面が見た状態（一覧の版と確認の印）のまま［確かめました］を押す。 */
-  async function ackSeen(service: Service, seen?: ListedService & { checkMark?: number }) {
-    const entry = seen ?? (await list())[service] as ListedService & { checkMark?: number };
-    return post('/intake/check-confirmed', { service, expectedVersion: entry.version, checkMark: entry.checkMark });
-  }
-  function insertOp(input: { id: string; store?: string; account?: string; service?: Service; action: 'intake_stop' | 'intake_resume'; status: string; reach: string | null;
-    target: number; until?: number | null; startedMs?: number | null; completedMs?: number | null; createdAt?: number }) {
-    const created = input.createdAt ?? NOW_SEC;
-    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
-      (id, account_id, store_id, service, action, target_kind, target_id, status, reach, attempts, requested_at, created_at, updated_at,
-       completed_at, target_version, sent_stop_until, started_at_ms, completed_at_ms)
-      VALUES (?, ?, ?, ?, ?, 'service', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(input.id, input.account ?? 'account-2', input.store ?? 'store-shibuya', input.service ?? 'demaecan', input.action, input.service ?? 'demaecan',
-        input.status, input.reach, created, created, created, input.status === 'pending' ? null : created, input.target, input.until ?? null,
-        input.startedMs ?? null, input.completedMs ?? null);
-  }
-  function seedState(input: { store?: string; account?: string; service?: Service; status: 'open' | 'stopped'; until?: number | null; version: number }) {
-    testDb.raw.prepare(`INSERT INTO rt_delivery_service_states (account_id, store_id, service, intake_status, stop_until, version, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 1, 1)`).run(input.account ?? 'account-2', input.store ?? 'store-shibuya', input.service ?? 'demaecan', input.status, input.until ?? null, input.version);
-  }
-  /** 開いたか分からない再開が残る停止（要確認）を、行で直接置く。 */
-  function seedNeedsCheck(store = 'store-shibuya', account = 'account-2', service: Service = 'demaecan') {
-    seedState({ store, account, service, status: 'stopped', until: NOW_SEC + 3600, version: 2 });
-    insertOp({ id: `${store}-${service}-stop`, store, account, service, action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 2, until: NOW_SEC + 3600, startedMs: 5000, completedMs: 6000, createdAt: NOW_SEC - 30 });
-    insertOp({ id: `${store}-${service}-resume`, store, account, service, action: 'intake_resume', status: 'failed', reach: 'unknown', target: 2, startedMs: 1000, completedMs: 2000, createdAt: NOW_SEC - 60 });
-  }
-  function addStoreWithTenant(id: string, account: string, pack: boolean) {
-    const tenant = `tenant-${id}`;
-    testDb.raw.prepare(`INSERT INTO tenants (id, name, feature_packs) VALUES (?, '別の統括', ?)`).run(tenant, pack ? '["restaurant"]' : '[]');
-    testDb.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
-      VALUES (?, ?, '別の店', 'token', 'secret', 1, ?)`).run(account, `ch-${account}`, tenant);
-    testDb.raw.prepare(`INSERT INTO rt_organizations (id, account_id, tenant_id, name) VALUES (?, ?, ?, '別の会社')`).run(`org-${id}`, account, tenant);
-    testDb.raw.prepare(`INSERT INTO rt_stores (id, organization_id, name, code, area, capacity, status, line_account_id)
-      VALUES (?, ?, '別の店', ?, '東京', 20, 'active', ?)`).run(id, `org-${id}`, id.toUpperCase(), account);
-  }
-
-  /**
-   * 最初の読み取り（状態・履歴・試みの数を同じ時点で読む batch）が終わった直後、呼び出し元へ返す前に run を割り込ませる。
-   * 履歴と試みの数を別々に読む作りなら、この割り込みが「履歴は前・数は後」の食い違いになる。
-   */
-  function afterFirstSnapshot(run: () => Promise<unknown>) {
-    const original = testDb.db.batch.bind(testDb.db);
-    let first = true;
-    const spy = vi.spyOn(testDb.db, 'batch').mockImplementation(async (statements) => {
-      const result = await original(statements);
-      if (first) {
-        first = false;
-        await run();
-      }
-      return result;
-    });
-    return () => spy.mockRestore();
-  }
 
   it('同じ時点で読む：読んだ直後に別の実行が補正の停止を送り終えても、同じ停止を二重に送らない', async () => {
     const store = { id: 'store-shibuya', lineAccountId: 'account-2' };
@@ -729,14 +528,14 @@ describe('レビュー（Gemini）の再現', () => {
 
   it('独立：再開が何度も拒否されて受付が止まったままなら要確認を出す', async () => {
     expect((await stop(['demaecan'])).status).toBe(200);
-    replies = [refused, refused, refused, refused];
+    io.replies = [refused, refused, refused, refused];
     for (const minutes of [0, 1, 6, 21]) {
       at(EXPIRES + minutes * 60);
       await sweep();
     }
     expect(sent.filter(entry => entry.action === 'resume')).toHaveLength(4);
     expect(remote.demaecan).toBe('stopped');
-    readOnly = true;
+    io.readOnly = true;
     expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
   });
 
@@ -777,7 +576,7 @@ describe('レビュー（Gemini）の再現', () => {
   it('H-1A: 自動の再開が相手で効いた後に時間切れでも、送っている間にもう一度止めた停止へそろう', async () => {
     await stop(['demaecan']);
     const late = appliesThenTimesOut('demaecan', 'open');
-    replies = [late.reply];
+    io.replies = [late.reply];
     const background = backgroundCtx();
     at(EXPIRES);
     await list(background.ctx);
@@ -793,7 +592,7 @@ describe('レビュー（Gemini）の再現', () => {
   it('H-1B: 手動の再開が相手で効いた後に時間切れ（送っている間に停止が200）でも、停止へそろう', async () => {
     await stop(['demaecan']);
     const late = appliesThenTimesOut('demaecan', 'open');
-    replies = [late.reply];
+    io.replies = [late.reply];
     const resuming = resume(['demaecan']);
     await vi.waitFor(() => expect(sent).toHaveLength(2));
     at(NOW_SEC + 5);
@@ -816,7 +615,7 @@ describe('レビュー（Gemini）の再現', () => {
 
   it('H-1D: 手動の停止が相手で効いた後に時間切れ（送っている間に再開が200）でも、再開へそろう', async () => {
     const late = appliesThenTimesOut('demaecan', 'stopped');
-    replies = [late.reply];
+    io.replies = [late.reply];
     const stopping = stop(['demaecan']);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     at(NOW_SEC + 5);
@@ -843,7 +642,7 @@ describe('レビュー（Gemini）の再現', () => {
     expect(seen.sync).toBe('needs_check');
     // 画面を開いた後に、停止の期限が来て自動の再開が時間切れになった。
     at(NOW_SEC + 3600);
-    replies = [timeout];
+    io.replies = [timeout];
     await list();
     const response = await ackSeen('demaecan', seen);
     expect(response.status).toBe(409);
@@ -886,7 +685,7 @@ describe('レビュー（Gemini）の再現', () => {
     addStoreWithTenant('store-b', 'account-b', true);
     seedState({ status: 'stopped', until: EXPIRES, version: 1 });
     seedState({ store: 'store-b', account: 'account-b', service: 'rocketnow', status: 'stopped', until: EXPIRES, version: 1 });
-    replies = [async () => { at(EXPIRES + 70); throw new DOMException('timeout', 'TimeoutError'); }];
+    io.replies = [async () => { at(EXPIRES + 70); throw new DOMException('timeout', 'TimeoutError'); }];
     at(EXPIRES);
     await sweep();
     const rows = testDb.raw.prepare(`SELECT store_id, created_at FROM rt_delivery_dispatches WHERE action = 'intake_resume' ORDER BY rowid`).all() as Array<{ store_id: string; created_at: number }>;
@@ -1021,7 +820,7 @@ describe('レビュー（Gemini）の再現', () => {
         insertOp({ id: `${prefix}-${index}`, action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2, startedMs: 50, completedMs: 200 + index });
       }
     };
-    readOnly = true;
+    io.readOnly = true;
     // 届いた停止の行も数に入るので、499 行（停止と合わせて 500 行）から読み切れない。
     fill(498, 'late');
     expect(syncOf(await list(), 'demaecan')).toBe('sending');
@@ -1048,7 +847,7 @@ describe('レビュー（Gemini）の再現', () => {
     seedState({ status: 'stopped', until: EXPIRES, version: 1 });
     seedState({ store: 'store-b', account: 'account-b', service: 'rocketnow', status: 'stopped', until: EXPIRES, version: 1 });
     // 結果が分からないと停止のまま候補に残り、待ちの時刻だけが進んで後ろのページにまた出る。
-    replies = [timeout, timeout];
+    io.replies = [timeout, timeout];
     at(EXPIRES);
     expect(await sweepIntakeSync(env, async () => true, { pageSize: 1 })).toEqual({ checked: 2, attempted: 2, failed: 0 });
     expect(sent).toHaveLength(2);
@@ -1140,433 +939,6 @@ describe('レビュー（Gemini）の再現', () => {
     }
   });
 
-  describe('Codex独立R4', () => {
-    const viewOf = async (storeId: string) => (await intakeViews(env, storeId, ['demaecan'], Math.floor(Date.now() / 1000))).get('demaecan')!;
-
-    it.each(['確認の読み取り', '相手への印の保存'])('自動再開が届いた後に%sが一度だけ失敗しても両店に要確認が残る', async failure => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      at(EXPIRES);
-      const prepare = testDb.db.prepare.bind(testDb.db);
-      let failed = false;
-      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        // 共有の照合は印の保存と同じ batch に入れたので、その batch の最初の文を一度だけ失敗させる。
-        if (failure === '確認の読み取り' && !failed && sql.includes('SELECT DISTINCT o.store_id, o.account_id')) {
-          failed = true;
-          throw new Error('一時的な読み取り失敗');
-        }
-        return prepare(sql);
-      });
-      if (failure === '相手への印の保存') {
-        testDb.raw.exec(`CREATE TRIGGER overlap_failure BEFORE INSERT ON rt_delivery_dispatches
-          WHEN NEW.error_code='delivery_shared_overlap' BEGIN SELECT RAISE(ABORT, '一時的な書き込み失敗'); END`);
-      }
-      replies = [async () => {
-        const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
-          { action: 'intake_stop', stopUntil: EXPIRES + 3600 }, EXPIRES, { requestedBy: 'owner-1' });
-        expect(manual).toMatchObject({ kind: 'applied' });
-        return ok();
-      }];
-      try {
-        expect(await sweep()).toMatchObject({ failed: 1 });
-      } finally {
-        spy.mockRestore();
-        testDb.raw.exec('DROP TRIGGER IF EXISTS overlap_failure');
-      }
-      expect(remote.demaecan).toBe('open');
-      expect(sent.map(row => row.action)).toEqual(['resume', 'stop']);
-      at(EXPIRES + 120);
-      await sweep();
-      await sweep();
-      expect(sent).toHaveLength(2);
-      const views = await Promise.all(['store-shibuya', 'store-b'].map(viewOf));
-      expect(views.map(v => [v.sync, v.checkReason])).toEqual([
-        ['needs_check', 'shared_overwrite'], ['needs_check', 'shared_overwrite'],
-      ]);
-    });
-
-    it('自動の補正停止と別店の手動再開が重なっても理由は両店とも shared_overwrite', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 2 });
-      insertOp({ id: 'late-resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1,
-        startedMs: NOW_SEC * 1000, completedMs: NOW_SEC * 1000 + 1 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      replies = [async () => {
-        const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
-          { action: 'intake_resume' }, NOW_SEC, { requestedBy: 'owner-1' });
-        expect(manual).toMatchObject({ kind: 'applied' });
-        return ok();
-      }];
-      expect(await sweep()).toMatchObject({ attempted: 1, failed: 0 });
-      expect(remote.demaecan).toBe('stopped');
-      expect(sent.map(row => row.action)).toEqual(['stop', 'resume']);
-      const views = await Promise.all(['store-shibuya', 'store-b'].map(viewOf));
-      expect(views.map(v => [v.sync, v.checkReason])).toEqual([
-        ['needs_check', 'shared_overwrite'], ['needs_check', 'shared_overwrite'],
-      ]);
-    });
-
-    it('旧版の408相当は61秒後も確認されていなければ自動で補正しない', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 2 });
-      insertOp({ id: 'current-stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 2,
-        until: EXPIRES, startedMs: NOW_SEC * 1000, completedMs: NOW_SEC * 1000 + 1 });
-      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
-        (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at, completed_at, error_code)
-        VALUES ('old-408','account-2','store-shibuya','demaecan','intake_resume','service','demaecan','failed',1,?,?,?,?,'delivery_rejected')`)
-        .run(...Array(4).fill(NOW_SEC + 1));
-      at(NOW_SEC + 62);
-      expect(await sweep()).toMatchObject({ attempted: 0 });
-      expect(sent).toEqual([]);
-      expect(await viewOf('store-shibuya')).toMatchObject({ busy: false, autoHold: true, sync: 'needs_check', checkReason: 'unconfirmed' });
-    });
-
-    it('確認済みの後から来た版なしの失敗は未確認のまま止める', async () => {
-      seedNeedsCheck();
-      expect((await ackSeen('demaecan')).status).toBe(200);
-      expect(state('demaecan')?.checked_through_version).toBe(3);
-      at(NOW_SEC + 1);
-      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
-        (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at, completed_at, error_code)
-        VALUES ('old-after-check','account-2','store-shibuya','demaecan','intake_resume','service','demaecan','failed',1,?,?,?,?,'delivery_rejected')`)
-        .run(...Array(4).fill(NOW_SEC + 1));
-      remote.demaecan = 'open';
-      at(NOW_SEC + 62);
-      await sweep();
-      const view = await viewOf('store-shibuya');
-      expect({ sent, autoHold: view.autoHold, sync: view.sync, reason: view.checkReason }).toEqual({
-        sent: [], autoHold: true, sync: 'needs_check', reason: 'unconfirmed',
-      });
-    });
-  });
-
-  describe('確かめ待ち（自動の送信の共有の照合）', () => {
-    it('照合の batch が落ちたら確かめ待ちのまま残り、そろったと出さず確認も通さず、次の見回りが照合だけをやり直す', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      at(EXPIRES);
-      const prepare = testDb.db.prepare.bind(testDb.db);
-      let failed = false;
-      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        if (!failed && sql.includes('SELECT DISTINCT o.store_id, o.account_id')) {
-          failed = true;
-          throw new Error('一時的な書き込み失敗');
-        }
-        return prepare(sql);
-      });
-      try {
-        expect(await sweep()).toMatchObject({ failed: 1 });
-      } finally {
-        spy.mockRestore();
-      }
-      expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
-      const pendingCode = () => testDb.raw.prepare(`SELECT COUNT(*) AS n FROM rt_delivery_dispatches
-        WHERE error_code = 'delivery_overlap_pending'`).get() as { n: number };
-      expect(pendingCode().n).toBe(1);
-      // 読むだけの表示（一覧の読み込みは照合のやり直しを始めるので、ここでは使わない）。
-      const viewAt = async (time: number) => (await intakeViews(env, 'store-shibuya', ['demaecan'], time)).get('demaecan')!;
-      const during = await viewAt(EXPIRES);
-      expect(during).toMatchObject({ sync: 'sending', settled: false, checking: true });
-      const pressed = await ackSeen('demaecan', { ...during, sync: during.sync } as unknown as ListedService & { checkMark?: number });
-      expect(pressed.status).toBe(409);
-      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_SENDING' });
-      expect(state('demaecan')?.checked_through_version ?? null).toBeNull();
-      expect(await viewAt(EXPIRES + 61)).toMatchObject({ sync: 'needs_check', checkReason: 'unconfirmed' });
-      at(EXPIRES + 61);
-      await sweep();
-      expect(sent).toHaveLength(1);
-      expect(pendingCode().n).toBe(0);
-      expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
-      expect(state('demaecan')).toMatchObject({ intake_status: 'open', needs_check_since: null });
-    });
-
-    it('返事の記録が書けずに送信中のまま残っても、閉じた後に確かめ待ちから照合をやり直し、両店に重なりを出す（送り直さない）', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      at(EXPIRES);
-      const prepare = testDb.db.prepare.bind(testDb.db);
-      // 返事の記録は、別の店の手動の操作（相手へ送っている間に終わる）が1回目、自動の再開が2回目。2回目だけを失敗させる。
-      let finishes = 0;
-      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        if (sql.includes('SET status = ?, error_code = CASE') && ++finishes === 2) throw new Error('一時的な書き込み失敗');
-        return prepare(sql);
-      });
-      replies = [async () => {
-        const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
-          { action: 'intake_stop', stopUntil: EXPIRES + 3600 }, EXPIRES, { requestedBy: 'owner-1' });
-        expect(manual).toMatchObject({ kind: 'applied' });
-        return ok();
-      }];
-      try {
-        await sweep();
-      } finally {
-        spy.mockRestore();
-      }
-      expect(finishes).toBe(2);
-      expect(testDb.raw.prepare("SELECT status, error_code FROM rt_delivery_dispatches WHERE store_id = 'store-shibuya'").get())
-        .toMatchObject({ status: 'pending', error_code: 'delivery_overlap_pending' });
-      at(EXPIRES + 61);
-      await sweep();
-      await sweep();
-      expect(sent.map(row => row.action)).toEqual(['resume', 'stop']);
-      const views = await Promise.all(['store-shibuya', 'store-b'].map(async id =>
-        (await intakeViews(env, id, ['demaecan'], EXPIRES + 61)).get('demaecan')!));
-      expect(views.map(v => [v.sync, v.checkReason])).toEqual([
-        ['needs_check', 'shared_overwrite'], ['needs_check', 'shared_overwrite'],
-      ]);
-    });
-
-    it('補正の停止で照合が落ちたら、状態とそろっていても確かめ待ちの間はそろったと出さない', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 2 });
-      insertOp({ id: 'late-resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1,
-        startedMs: NOW_SEC * 1000, completedMs: NOW_SEC * 1000 + 1 });
-      const prepare = testDb.db.prepare.bind(testDb.db);
-      let failed = false;
-      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        if (!failed && sql.includes('SELECT DISTINCT o.store_id, o.account_id')) {
-          failed = true;
-          throw new Error('一時的な書き込み失敗');
-        }
-        return prepare(sql);
-      });
-      try {
-        await sweep();
-      } finally {
-        spy.mockRestore();
-      }
-      expect(sent).toEqual([{ service: 'demaecan', action: 'stop', stopUntil: EXPIRES }]);
-      expect((await intakeViews(env, 'store-shibuya', ['demaecan'], NOW_SEC)).get('demaecan'))
-        .toMatchObject({ sync: 'sending', settled: false, checking: true });
-      // 期限の過ぎた停止も、そろっていない操作も無いので、毎分の処理は確かめ待ちの行だけを手がかりに拾う。
-      at(NOW_SEC + 61);
-      await sweep();
-      expect(sent).toHaveLength(1);
-      expect((await intakeViews(env, 'store-shibuya', ['demaecan'], NOW_SEC + 61)).get('demaecan'))
-        .toMatchObject({ sync: 'confirmed', checking: false });
-    });
-
-    it('同じ接続の別の店に確かめ待ちが残る間は、こちらの店もそろったと出さず、確かめましたも通さない', async () => {
-      seedState({ status: 'open', version: 1 });
-      insertOp({ id: 'mine', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1, startedMs: 1, completedMs: 2 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      insertOp({ id: 'b-checking', store: 'store-b', account: 'account-b', action: 'intake_resume', status: 'succeeded', reach: 'delivered',
-        target: 1, startedMs: 3, completedMs: 4 });
-      testDb.raw.prepare("UPDATE rt_delivery_dispatches SET error_code = 'delivery_overlap_pending' WHERE id = 'b-checking'").run();
-      const view = (await intakeViews(env, 'store-shibuya', ['demaecan'], NOW_SEC)).get('demaecan')!;
-      // 共有の接続なので、そろっていない間は自動で送れない印（要確認）になる。そろったとは出さない。
-      expect(view).toMatchObject({ sync: 'needs_check', settled: false });
-      const pressed = await ackSeen('demaecan', { ...view } as unknown as ListedService & { checkMark?: number });
-      expect(pressed.status).toBe(409);
-      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_SENDING' });
-      testDb.raw.prepare("UPDATE rt_delivery_dispatches SET error_code = NULL WHERE id = 'b-checking'").run();
-      expect((await intakeViews(env, 'store-shibuya', ['demaecan'], NOW_SEC)).get('demaecan')).toMatchObject({ sync: 'confirmed' });
-    });
-  });
-
-  describe('版なしの行（版を数に直して比べない）', () => {
-    function insertLegacy(id: string, action: 'intake_stop' | 'intake_resume', status: string, createdAt: number) {
-      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
-        (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at, completed_at)
-        VALUES (?, 'account-2', 'store-shibuya', 'demaecan', ?, 'service', 'demaecan', ?, 1, ?, ?, ?, ?)`)
-        .run(id, action, status, createdAt, createdAt, createdAt, status === 'pending' ? null : createdAt);
-    }
-    const viewAt = async (time: number) => (await intakeViews(env, 'store-shibuya', ['demaecan'], time)).get('demaecan')!;
-
-    it('確かめましたの後は、それより前の版なしの行で止めない（確認の境目より前は確認済み）', async () => {
-      seedState({ status: 'open', version: 1 });
-      insertOp({ id: 'resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1, startedMs: 1, completedMs: 2 });
-      insertLegacy('old-stop', 'intake_stop', 'succeeded', NOW_SEC + 1);
-      expect(await viewAt(NOW_SEC + 2)).toMatchObject({ sync: 'needs_check', checkReason: 'unconfirmed', autoHold: true });
-      at(NOW_SEC + 2);
-      expect((await ackSeen('demaecan', { ...(await viewAt(NOW_SEC + 2)) } as unknown as ListedService & { checkMark?: number })).status).toBe(200);
-      expect(await viewAt(NOW_SEC + 3)).toMatchObject({ sync: 'confirmed', needsCheck: false, autoHold: false });
-    });
-
-    it('望む状態と同じ版なしの失敗は、自動の送り直しの間隔に数えない', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      insertOp({ id: 'stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 1, until: EXPIRES, startedMs: 1, completedMs: 2 });
-      insertLegacy('old-resume', 'intake_resume', 'failed', EXPIRES - 10);
-      at(EXPIRES);
-      await sweep();
-      expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
-    });
-
-    it('送っている途中の版なしの行がある間は、画面の判定を通っても確かめましたを通さない', async () => {
-      seedNeedsCheck();
-      const seen = await viewAt(NOW_SEC);
-      insertLegacy('old-pending', 'intake_resume', 'pending', NOW_SEC);
-      const pressed = await ackSeen('demaecan', { ...seen, checkMark: seen.checkMark + 1 } as unknown as ListedService & { checkMark?: number });
-      expect(pressed.status).toBe(409);
-      expect(state('demaecan')?.checked_through_version ?? null).toBeNull();
-    });
-
-    it('後から今の状態の操作が届いていても、確認していない版なしの行は毎分の処理が拾って要確認の印を付ける', async () => {
-      seedState({ status: 'open', version: 2 });
-      insertLegacy('old-stop', 'intake_stop', 'succeeded', NOW_SEC + 20);
-      insertOp({ id: 'resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2,
-        startedMs: (NOW_SEC + 90) * 1000, completedMs: (NOW_SEC + 90) * 1000 + 1, createdAt: NOW_SEC + 70 });
-      at(NOW_SEC + 100);
-      await sweep();
-      expect(sent).toEqual([]);
-      expect(state('demaecan')?.needs_check_since).not.toBeNull();
-    });
-
-    it('新しい行が300件を超えても、確認していない版なしの行を読み落とさない', async () => {
-      seedState({ status: 'open', version: 1 });
-      insertOp({ id: 'resume-1', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1, startedMs: 1, completedMs: 2 });
-      insertLegacy('old-stop', 'intake_stop', 'succeeded', NOW_SEC + 1);
-      insertOp({ id: 'resume-2', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 1,
-        startedMs: (NOW_SEC + 100) * 1000, completedMs: (NOW_SEC + 100) * 1000 + 1, createdAt: NOW_SEC + 100 });
-      for (let index = 0; index < 300; index++) {
-        insertOp({ id: `refused-${index}`, action: 'intake_resume', status: 'failed', reach: 'rejected', target: 1,
-          startedMs: (NOW_SEC + 101) * 1000 + index * 2, completedMs: (NOW_SEC + 101) * 1000 + index * 2 + 1, createdAt: NOW_SEC + 101 });
-      }
-      expect(await viewAt(NOW_SEC + 200)).toMatchObject({ sync: 'needs_check', checkReason: 'unconfirmed', autoHold: true });
-    });
-
-    it('確認済みの重なりの印は、もう要確認にしない', async () => {
-      seedState({ status: 'open', version: 2 });
-      testDb.raw.prepare("UPDATE rt_delivery_service_states SET checked_through_version = 2 WHERE store_id = 'store-shibuya'").run();
-      insertOp({ id: 'overlap', action: 'intake_resume', status: 'failed', reach: 'unknown', target: 2, startedMs: 1, completedMs: 2 });
-      testDb.raw.prepare("UPDATE rt_delivery_dispatches SET error_code = 'delivery_shared_overlap' WHERE id = 'overlap'").run();
-      insertOp({ id: 'resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2, startedMs: 3, completedMs: 4 });
-      expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'confirmed', checkReason: null });
-    });
-  });
-
-  describe('店を区別できない接続（環境×サービスで1つ）', () => {
-    it('止めた統括・保管したアカウントの店でも、同じサービスを使ったことがあれば自動では送らず要確認（理由だけ返す）', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      addStoreWithTenant('store-z', 'account-z', false);
-      testDb.raw.prepare(`UPDATE tenants SET status = 'suspended' WHERE id = 'tenant-store-z'`).run();
-      testDb.raw.prepare(`UPDATE line_accounts SET archived_at = ?, is_active = 0 WHERE id = 'account-z'`).run(NOW_SEC);
-      insertOp({ id: 'z-old', store: 'store-z', account: 'account-z', action: 'intake_stop', status: 'failed', reach: 'rejected', target: 1, until: NOW_SEC + 60, startedMs: 1, completedMs: 2, createdAt: NOW_SEC - 86_400 * 30 });
-      at(EXPIRES);
-      expect(await sweep()).toMatchObject({ attempted: 0 });
-      expect(sent).toHaveLength(0);
-      const listed = (await list()).demaecan as ListedService & { checkReason?: string };
-      expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'auto_blocked' });
-      expect(JSON.stringify(listed)).not.toMatch(/store-z|account-z|別の/);
-      const since = state('demaecan')?.needs_check_since;
-      expect(since).not.toBeNull();
-      at(EXPIRES + 600);
-      await sweep();
-      expect(state('demaecan')?.needs_check_since).toBe(since);
-      const pressed = await ackSeen('demaecan');
-      expect(pressed.status).toBe(409);
-      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_AUTO_BLOCKED' });
-    });
-
-    it('読んだ後・送り始める前に2店目がつながったら、自動では送らない', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      at(EXPIRES);
-      const restore = afterFirstSnapshot(async () => {
-        seedState({ store: 'store-b', account: 'account-b', status: 'open', version: 1 });
-      });
-      try {
-        expect((await syncIntake(env, { id: 'store-shibuya', lineAccountId: 'account-2' }, 'demaecan', EXPIRES)).attempts).toBe(0);
-      } finally {
-        restore();
-      }
-      expect(sent).toHaveLength(0);
-      expect(state('demaecan')).toMatchObject({ intake_status: 'stopped' });
-    });
-
-    it('独立R3：自動再開の台帳の直後に別店が手動で停止したら、別店を開かない', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      at(EXPIRES);
-      const prepare = testDb.db.prepare.bind(testDb.db);
-      let interrupted = false;
-      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        const stmt = prepare(sql);
-        if (!sql.startsWith('INSERT INTO rt_delivery_dispatches') || !sql.includes("'intake_resume'") || !sql.includes('NOT EXISTS')) return stmt;
-        const bind = stmt.bind.bind(stmt);
-        stmt.bind = (...values) => {
-          const bound = bind(...values);
-          const run = bound.run.bind(bound);
-          bound.run = async <T = unknown>() => {
-            const result = await run<T>();
-            if (!interrupted && result.meta.changes === 1) {
-              interrupted = true;
-              const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
-                { action: 'intake_stop', stopUntil: EXPIRES + 3600 }, EXPIRES, { requestedBy: 'owner-1' });
-              expect(manual).toMatchObject({ kind: 'applied' });
-            }
-            return result;
-          };
-          return bound;
-        };
-        return stmt;
-      });
-      try {
-        await syncIntake(env, { id: 'store-shibuya', lineAccountId: 'account-2' }, 'demaecan', EXPIRES);
-      } finally {
-        spy.mockRestore();
-      }
-      expect(remote.demaecan).toBe('stopped');
-      expect(sent).toEqual([{ service: 'demaecan', action: 'stop', stopUntil: EXPIRES + 3600 }]);
-    });
-
-    it('送る直前の確かめの後に別店が手動で停止しても、送った後の確かめで両方の店を要確認にし（1回だけ）、自動で止め直さない', async () => {
-      seedState({ status: 'stopped', until: EXPIRES, version: 1 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      at(EXPIRES);
-      const prepare = testDb.db.prepare.bind(testDb.db);
-      let interrupted = false;
-      // 直前の確かめ（AS other_store）が「ほかの店なし」と答えた後、HTTP の前に店Bの手動の停止を割り込ませる（防げない1秒未満の隙間）。
-      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        const stmt = prepare(sql);
-        if (!sql.includes('AS other_store')) return stmt;
-        const bind = stmt.bind.bind(stmt);
-        stmt.bind = (...values) => {
-          const bound = bind(...values);
-          const first = bound.first.bind(bound);
-          bound.first = (async () => {
-            const result = await first();
-            if (!interrupted) {
-              interrupted = true;
-              const manual = await sendManualIntake(env, { id: 'store-b', lineAccountId: 'account-b' }, 'demaecan',
-                { action: 'intake_stop', stopUntil: EXPIRES + 3600 }, EXPIRES, { requestedBy: 'owner-1' });
-              expect(manual).toMatchObject({ kind: 'applied' });
-            }
-            return result;
-          }) as typeof bound.first;
-          return bound;
-        };
-        return stmt;
-      });
-      try {
-        await syncIntake(env, { id: 'store-shibuya', lineAccountId: 'account-2' }, 'demaecan', EXPIRES);
-      } finally {
-        spy.mockRestore();
-      }
-      expect(sent).toEqual([{ service: 'demaecan', action: 'stop', stopUntil: EXPIRES + 3600 }, { service: 'demaecan', action: 'resume' }]);
-      const viewOf = async (storeId: string) => (await intakeViews(env, storeId, ['demaecan'], EXPIRES + 1)).get('demaecan')!;
-      expect(await viewOf('store-shibuya')).toMatchObject({ sync: 'needs_check', checkReason: 'shared_overwrite' });
-      expect(await viewOf('store-b')).toMatchObject({ sync: 'needs_check', checkReason: 'shared_overwrite' });
-      at(EXPIRES + 120);
-      await sweep();
-      await sweep();
-      // 自動で止め直さない・知らせ（店Bの要確認の記録）は1回だけ。
-      expect(sent).toHaveLength(2);
-      const marks = testDb.raw.prepare(`SELECT store_id, COUNT(*) AS n FROM rt_delivery_dispatches WHERE error_code = 'delivery_shared_overlap' GROUP BY store_id ORDER BY store_id`).all();
-      expect(marks).toEqual([{ store_id: 'store-b', n: 1 }, { store_id: 'store-shibuya', n: 1 }]);
-      const since = testDb.raw.prepare(`SELECT store_id, needs_check_since FROM rt_delivery_service_states WHERE service = 'demaecan' ORDER BY store_id`).all() as Array<{ needs_check_since: number | null }>;
-      expect(since.every((row) => row.needs_check_since !== null)).toBe(true);
-    });
-
-    it('補正の停止（自動の停止）も、別の店が使う接続では送らない。手で押した停止・再開は今までどおり送る', async () => {
-      seedState({ status: 'stopped', until: NOW_SEC + 6 * 3600, version: 3 });
-      insertOp({ id: 'resume', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 2, startedMs: 100, completedMs: 300, createdAt: NOW_SEC - 30 });
-      insertOp({ id: 'stop', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 3, until: NOW_SEC + 6 * 3600, startedMs: 200, completedMs: 250, createdAt: NOW_SEC - 30 });
-      addStoreWithTenant('store-b', 'account-b', true);
-      seedState({ store: 'store-b', account: 'account-b', status: 'open', version: 1 });
-      await sweep();
-      expect(sent).toHaveLength(0);
-      expect(((await list()).demaecan as ListedService & { checkReason?: string }).checkReason).toBe('auto_blocked');
-      expect((await resume(['demaecan'])).status).toBe(200);
-      expect(lastSent('demaecan')).toMatchObject({ action: 'resume' });
-    });
-  });
 });
 
 describe('毎分の処理の時間の上限', () => {
