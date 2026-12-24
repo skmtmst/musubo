@@ -933,7 +933,7 @@ describe('再開する処理とのすき間（受け入れた残り）と、送�
     expect(fired(tagId)).toBe(1);
   });
 
-  test('ECが同じ注文を送り直したら、再試行上限の記録が残っていても処理中は本人に先回りしない', async () => {
+  test('ECが同じ注文をもう一度送ったら、再試行上限の記録が残っていても処理中は本人に先回りしない', async () => {
     shop('a');
     connect('connected');
     const id = friend('f1');
