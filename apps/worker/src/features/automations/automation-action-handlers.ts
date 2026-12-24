@@ -17,6 +17,7 @@ import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-con
 import { patchFriendMetadata } from '../friends/friend-metadata/index.js';
 import {
   addTagToFriend,
+  conditionHolds,
   getLineAccountById,
   getFriendById,
   getSupportMarkById,
@@ -40,6 +41,7 @@ import {
   hashOutboundPayload,
   reserveOutboundSend,
 } from '../../services/outbound-idempotency.js';
+import { guardSuffix } from '../../services/write-guard.js';
 import { buildMessage } from '../../services/line-message.js';
 import {
   buildOutgoingWebhookBody,
@@ -739,8 +741,12 @@ async function reminderExecutor(context: AutomationActionContext, operation: 'st
     .bind(reminderId, context.lineAccountId).first();
   if (!reminder) throw invalid('reminder_not_found', 'リマインダが見つからないか、別のLINE公式アカウントにあります');
   if (operation === 'stop') {
-    await context.db.prepare(`UPDATE friend_reminders SET status = 'cancelled', updated_at = ?
-      WHERE friend_id = ? AND reminder_id = ? AND status = 'active'`).bind(jstNow(), friend.id, reminderId).run();
+    const guard = guardSuffix(context.writeGuard);
+    const { meta } = await context.db.prepare(`UPDATE friend_reminders SET status = 'cancelled', updated_at = ?
+      WHERE friend_id = ? AND reminder_id = ? AND status = 'active'${guard.sql}`).bind(jstNow(), friend.id, reminderId, ...guard.binds).run();
+    if (context.writeGuard && !meta?.changes && !await conditionHolds(context.db, context.writeGuard)) {
+      throw invalid('reminder_not_found', 'リマインダが見つからないか、別のLINE公式アカウントにあります');
+    }
     return;
   }
   const sourceEventId = `action:${context.idempotencyKey}`;
@@ -751,7 +757,8 @@ async function reminderExecutor(context: AutomationActionContext, operation: 'st
   try {
     await enrollFriendInReminder(context.db, { friendId: friend.id, reminderId,
       targetDate: typeof context.action.params.targetDate === 'string' ? context.action.params.targetDate : jstNow().slice(0, 10),
-      sourceKind: 'automation', sourceId: context.action.id, sourceEventId });
+      sourceKind: 'automation', sourceId: context.action.id, sourceEventId,
+      ...(context.writeGuard ? { writeGuard: { sql: context.writeGuard.sql, binds: [...context.writeGuard.binds] } } : {}) });
   } catch (error) { if (!await existing()) throw error; }
 }
 

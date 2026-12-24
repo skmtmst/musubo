@@ -1,3 +1,4 @@
+import { guardSuffix } from './write-guard.js'
 import { computeIdentityKey } from '../lib/identity-key.js'
 import { AutomationActionError, type AutomationActionContext } from '../features/automations/automation-engine/index.js'
 import { getSlotsWithRemaining } from './event-availability.js'
@@ -53,9 +54,10 @@ export async function executeEventBookingAction(context: AutomationActionContext
     if (!targets.results?.length) stop('event_booking_missing', '取り消す申し込みがありません')
     for (const target of targets.results) {
       if (target.status !== 'cancelled') {
+        const guard = guardSuffix(context.writeGuard)
         const changed = await db.prepare(`UPDATE event_bookings SET confirmation_revision = confirmation_revision + 1, status = 'cancelled', cancelled_at = ?, cancelled_by = 'system', updated_at = ?,
-          internal_note = COALESCE(internal_note || char(10), '') || ? WHERE id = ? AND status = ?`)
-          .bind(now, now, marker, target.id, target.status).run()
+          internal_note = COALESCE(internal_note || char(10), '') || ? WHERE id = ? AND status = ?${guard.sql}`)
+          .bind(now, now, marker, target.id, target.status, ...guard.binds).run()
         if (!changed.meta?.changes) stop('event_booking_changed', '申し込みが変更されたため取り消せません')
       }
       try {
@@ -105,6 +107,7 @@ export async function executeEventBookingAction(context: AutomationActionContext
           cancelDeadlineHoursBefore: event.cancel_deadline_hours_before, confirmationMessageExtra: event.confirmation_message_extra,
           approvalDeadlineHours: event.approval_deadline_hours, slotStartsAt: slot.starts_at, slotEndsAt: slot.ends_at })
         // 空き・友だち上限・仮押さえ・二重申込・質問定義未変更の判定と作成を1つのSQLで行う。
+        const guard = guardSuffix(context.writeGuard, 15)
         const inserted = await db.prepare(`INSERT OR IGNORE INTO event_bookings
           (id,line_account_id,event_id,slot_id,friend_id,status,requested_at,identity_key,party_size,
            answer_snapshot_json,event_version_id,event_snapshot_json,approval_expires_at,first_participation,first_participation_attended_count,first_participation_checked_at)
@@ -121,11 +124,11 @@ export async function executeEventBookingAction(context: AutomationActionContext
           AND NOT EXISTS (SELECT 1 FROM event_waitlist WHERE event_id=?3 AND slot_id=s.id AND identity_key=?7 AND status IN ('waiting','offered','accepted'))
           AND (?13 IS NULL OR ?13 >
             (SELECT COUNT(*) FROM event_bookings WHERE event_id=?3 AND identity_key=?7 AND status IN ('requested','confirmed'))
-            + (SELECT COUNT(*) FROM event_waitlist WHERE event_id=?3 AND identity_key=?7 AND status IN ('offered','accepted')))`)
+            + (SELECT COUNT(*) FROM event_waitlist WHERE event_id=?3 AND identity_key=?7 AND status IN ('offered','accepted')))${guard.sql}`)
           .bind(bookingId, lineAccountId, eventId, friend.id, status, now, identity, event.current_published_version_id, snapshot,
             status === 'requested' ? new Date(Date.parse(now) + (event.approval_deadline_hours ?? 24) * 3600000).toISOString() : null,
             slot.id, new Date(Date.parse(now) + (event.entry_cutoff_hours_before ?? 0) * 3600000).toISOString(), event.max_bookings_per_friend,
-            answerSnapshot.json, expectedQuestionsJson).run()
+            answerSnapshot.json, expectedQuestionsJson, ...guard.binds).run()
         if (inserted.meta?.changes) { booking = { id: bookingId, slot_id: slot.id, status, starts_at: slot.starts_at }; break }
         // 同時再送が先に同じ申込を作った場合も成功として同じ回を使う。
         booking = await db.prepare(`SELECT b.id,b.slot_id,b.status,s.starts_at FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id WHERE b.id=?`)

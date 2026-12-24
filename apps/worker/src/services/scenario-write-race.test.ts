@@ -6,6 +6,7 @@ import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { runActionRows, runScenarioActions } from '../features/scenarios/scenario-actions/index.js';
 import { testSendSteps } from '../features/scenarios/scenario-test-send/index.js';
 import { handleQuestionAnswer } from '../features/scenarios/scenario-question-answer/index.js';
+import { executeConfiguredAction } from './action-execution-context.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { pushImmediateFirstStep } from './immediate-first-step.js';
 import { moveAfterCompletion } from './scenario-completion-move.js';
@@ -157,6 +158,20 @@ const SEND_GATE = /SELECT f\.line_account_id AS account FROM friends f/;
 const sendMessage = { messageType: 'text', content: 'お知らせ' };
 const reach = async () => { run(`UPDATE scenario_steps SET on_reach_tag_id = 'tag' WHERE id = 'store-step'`); await publish('store'); enroll('e', 'store', 'active'); };
 
+const BOOK = /INTO event_bookings/, CANCEL = /UPDATE event_bookings SET/, REMIND = /INTO friend_reminders/, UNREMIND = /UPDATE friend_reminders SET/;
+const startReminder = { op: 'start', reminderId: 'reminder', targetDate: '2099-01-01' };
+const giveEvent = () => {
+  run(`INSERT INTO events (id, name, line_account_id, target_type, is_published, lifecycle_status, requires_approval) VALUES ('event', '会', 'acc-1', 'single', 1, 'published', 0)`);
+  run(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, is_active) VALUES ('slot', 'event', '2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z', 1)`);
+};
+const giveBooking = () => run(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size)
+  VALUES ('booking', 'acc-1', 'event', 'slot', 'f', 'confirmed', '2026-01-01', 'k', 1)`);
+const giveReminder = () => run(`INSERT INTO reminders (id, name, line_account_id, lifecycle_status, is_active) VALUES ('reminder', '来店前日', 'acc-1', 'published', 1)`);
+const giveReminding = () => run(`INSERT INTO friend_reminders (id, friend_id, reminder_id, target_date, status) VALUES ('fr', 'f', 'reminder', '2099-01-01', 'active')`);
+const only = (table: string) => (testDb.raw.prepare(`SELECT status FROM ${table}`).get() as { status: string } | undefined)?.status;
+const bookingStatus = () => only('event_bookings');
+const reminderStatus = () => only('friend_reminders');
+
 const MOUTHS: Mouth[] = [
   { name: 'アクションのタグ付与', write: ADD, act: action('tag', { op: 'add', tagIds: ['tag'] }), done: tagged, resource: TAG, cells: USES_RESOURCE },
   { name: 'アクションのタグ除去', write: REMOVE, prepare: giveTag, act: action('tag', { op: 'remove', tagIds: ['tag'] }), done: () => !tagged(), resource: TAG, cells: USES_RESOURCE },
@@ -207,6 +222,10 @@ const MOUTHS: Mouth[] = [
   { name: '登録した時の1通目', write: null, prepare: () => enroll('e', 'store', 'active'), act: immediate('once'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '押すたびの1通目（はじめて）', write: null, act: immediate('every-click'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '押すたびの1通目（読んだ後の再訪）', write: null, prepare: () => { enroll('e', 'store', 'active'); run('UPDATE friend_scenarios SET current_step_order = 0'); }, act: immediate('every-click'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
+  { name: 'イベントの申し込み', write: BOOK, prepare: giveEvent, act: action('event_booking', { op: 'register', eventId: 'event' }), done: () => bookingStatus() === 'confirmed', resource: null, cells: SENDS },
+  { name: 'イベントの申し込みの取り消し', write: CANCEL, prepare: () => { giveEvent(); giveBooking(); }, act: action('event_booking', { op: 'cancel', eventId: 'event' }), done: () => bookingStatus() === 'cancelled', resource: null, cells: SENDS },
+  { name: 'リマインダの開始', write: REMIND, prepare: giveReminder, act: action('reminder', startReminder), done: () => reminderStatus() === 'active', resource: null, cells: SENDS },
+  { name: 'リマインダの停止', write: UNREMIND, prepare: () => { giveReminder(); giveReminding(); }, act: action('reminder', { op: 'stop', reminderId: 'reminder' }), done: () => reminderStatus() === 'cancelled', resource: null, cells: SENDS },
 ];
 
 describe.each(MOUTHS)('$name', (mouth) => {
@@ -310,18 +329,49 @@ describe('断った時に残す状態', () => {
       ['友だちが別の統括へ移っていたら動かさない', MOVED, untouched],
       ['シナリオが別の統括の物になっていたら動かさない', `UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'store'`, untouched],
     ])('%s', async (_label, change, status) => {
-      run(`INSERT INTO reminders (id, name, line_account_id) VALUES ('reminder', '来店前日', 'acc-1')`);
-      run(`INSERT INTO friend_reminders (id, friend_id, reminder_id, target_date, status) VALUES ('fr', 'f', 'reminder', '2099-01-01', 'active')`);
-      run(`INSERT INTO events (id, name, line_account_id, target_type, is_published) VALUES ('event', '会', 'acc-1', 'single', 1)`);
-      run(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, is_active) VALUES ('slot', 'event', '2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z', 1)`);
-      run(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size)
-           VALUES ('booking', 'acc-1', 'event', 'slot', 'f', 'confirmed', '2026-01-01', 'k', 1)`);
+      for (const give of [giveEvent, giveBooking, giveReminder, giveReminding]) give();
       // 実行器へ渡す前の、最後の照合の直前に変わる。
       const race = racing(/^SELECT 1 AS ok WHERE/, () => { if (change) run(change); });
       await action(type, config)(race.db);
       expect(race.reached()).toBe(true);
       expect(testDb.raw.prepare(`SELECT status FROM ${table}`).all()).toEqual([{ status }]);
     });
+  });
+});
+
+describe('共通の実行器に渡す条件', () => {
+  const MARK = `'渡した条件' = '渡した条件'`;
+  const calls: Array<[string, string, Record<string, unknown>, () => unknown, RegExp]> = [
+    ['申し込み', 'event_booking', { op: 'register', eventId: 'event' }, giveEvent, BOOK],
+    ['取り消し', 'event_booking', { op: 'cancel', eventId: 'event' }, () => { giveEvent(); giveBooking(); }, CANCEL],
+    ['開始', 'start_reminder', startReminder, giveReminder, REMIND],
+    ['停止', 'stop_reminder', { reminderId: 'reminder' }, () => { giveReminder(); giveReminding(); }, UNREMIND],
+  ];
+  const written = async (type: string, params: Record<string, unknown>, writeGuard?: { sql: string; binds: unknown[] }) => {
+    const statements: Array<{ sql: string; binds: number }> = [];
+    const db = { ...testDb.db, prepare: (sql: string) => {
+      const statement = testDb.db.prepare(sql);
+      return { ...statement, bind: (...binds: unknown[]) => { statements.push({ sql, binds: binds.length }); return statement.bind(...binds); } };
+    } } as unknown as D1Database;
+    await executeConfiguredAction(db, { friendId: 'f', accountId: 'acc-1', source: 'test', sourceEventId: 'e', actionId: 'a', type, params, writeGuard });
+    return statements;
+  };
+
+  it.each(calls)('%s：渡さなければ文も値の数も同じで、渡した時は書く文だけが条件付きになる', async (_name, type, params, prepare, write) => {
+    prepare();
+    const plain = await written(type, params);
+    testDb.raw.exec('DELETE FROM event_booking_transition_runs; DELETE FROM event_booking_reminders; DELETE FROM event_bookings; DELETE FROM event_slots; DELETE FROM events; DELETE FROM friend_reminders; DELETE FROM reminders');
+    prepare();
+    const guarded = await written(type, params, { sql: `${MARK} AND ? = 1`, binds: [1] });
+    expect(plain.map(({ sql }) => sql).join()).not.toContain(MARK);
+    const changed = guarded.filter(({ sql }) => sql.includes(MARK));
+    expect(changed).toHaveLength(1);
+    expect(changed[0].sql).toMatch(write);
+    // リマインダの登録は、条件が付く時だけ VALUES を SELECT … WHERE にする。
+    const strip = ({ sql, binds }: { sql: string; binds: number }) => sql.includes(MARK)
+      ? { sql: write === REMIND ? plain.find((item) => REMIND.test(item.sql))!.sql : sql.replace(/ AND \('渡した条件' = '渡した条件' AND \?\d* = 1\)/, ''), binds: binds - 1 }
+      : { sql, binds };
+    expect(guarded.map(strip)).toEqual(plain);
   });
 });
 

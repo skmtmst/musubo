@@ -562,6 +562,7 @@ async function executeAction(
       await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
         sourceEventId: options.sourceEventId ?? (action.repeat_on_refire === 0 ? `once:${action.fires_key ?? action.id}` : crypto.randomUUID()),
         actionId: action.id, type, params: c,
+        writeGuard: options.referenceOwner ? friendAllowed ?? undefined : undefined,
         dependencies: options.referenceOwner
           ? sendThroughScenario(db, { scenarioId: options.referenceOwner.scenarioId, friendId }, options.executorDependencies)
           : options.executorDependencies })
@@ -779,7 +780,7 @@ export async function resumePreviousScenario(
     .bind(jstNow(), friendId, previousId, ...onlyIf.binds)
     .run()
   if (updated.meta?.changes) return true
-if (!await conditionHolds(db, onlyIf)) throw new Error('前のシナリオを再開できませんでした')
+  if (!await conditionHolds(db, onlyIf)) throw new Error('前のシナリオを再開できませんでした')
   return false
 }
 
