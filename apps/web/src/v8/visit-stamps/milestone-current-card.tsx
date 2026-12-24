@@ -81,7 +81,7 @@ export function MilestoneCurrentCard({ cardId, accountId, friendId, friendName, 
   const [error, setError] = useState('')
   const request = useRef(newRequestId())
   const lock = useRef(false)
-  // 読み込みの世代。読み直した後に届いた古い状態は捨てる。
+  // 読み込みの世代。再読み込みの後に届いた古い状態は捨てる。
   const generation = useRef(0)
   // 表示している相手。遅れて届いた状態は、組がこの相手と違えば捨てる。
   const target = useRef({ cardId, accountId, friendId })

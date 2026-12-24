@@ -2,7 +2,7 @@ import type { VisitStampOperationStatus } from '@line-crm/shared'
 import { visitStampMilestoneApi } from '@/lib/visit-stamps-api'
 
 /*
- * 「受け付け中」で返った来店スタンプの操作の控え。店ごと・お客さまごとに、このタブの間だけ残す（画面を読み直しても帯を出す）。
+ * 「受け付け中」で返った来店スタンプの操作の控え。店ごと・お客さまごとに、このタブの間だけ残す（画面を再読み込みしても帯を出す）。
  * 操作の番号・お客さま・店・操作を受け付けたカードは1つの組（StampOperationKey）で持ち、状態の読み取りと［続ける］はこの組だけで送る。
  * 今選んでいる人・今のカードの ID を混ぜられないよう、読む口・続ける口は組そのものを受け取る。操作の番号は秘密ではない。
  */
@@ -78,7 +78,7 @@ export function releaseStampOperation(expected: StampOperationKey): boolean {
   return true
 }
 
-/** 試験用。画面の読み直しと同じく、memory だけを消す。 */
+/** 試験用。画面の再読み込みと同じく、memory だけを消す。 */
 export function forgetHeldStampOperationsInMemory() {
   memory.clear()
 }

@@ -445,7 +445,7 @@ function VisitStampsScreen() {
     return () => { live = false }
   }, [friendId, friendById])
   /*
-   * 操作が「受け付け中」で返ったときの控え（操作の番号・お客さま・店・カードの組）。店ごとにこのタブの間残し、読み直しても帯を出す。
+   * 操作が「受け付け中」で返ったときの控え（操作の番号・お客さま・店・カードの組）。店ごとにこのタブの間残し、再読み込みしても帯を出す。
    * 組がいま表示している今のカードと同じならそのカードの表に、違えば（旧カードの操作・別の人）記録の上の帯に出す。
    */
   const [heldList, setHeldList] = useState<readonly HeldStampOperation[]>([])
@@ -460,7 +460,7 @@ function VisitStampsScreen() {
     setWalletReload(n => n + 1)
     void loadLog()
   }
-  // サーバーの記録で受け付け中の旧特典の移動（読み直した・別の端末）も控えにする。同じ番号の控えは足さない。
+  // サーバーの記録で受け付け中の旧特典の移動（再読み込み・別の端末）も控えにする。同じ番号の控えは足さない。
   useEffect(() => {
     for (const key of pendingLegacyOperations(log?.items ?? [])) {
       if (readHeldStampOperations(key.accountId).some(h => h.key.operationId === key.operationId)) continue

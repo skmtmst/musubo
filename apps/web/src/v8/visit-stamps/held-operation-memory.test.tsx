@@ -16,7 +16,7 @@ beforeEach(() => { sessionStorage.clear(); forgetHeldStampOperationsInMemory(); 
 afterEach(() => cleanup())
 
 describe('控えを書く・消すのは操作の組が一致する時だけ', () => {
-  it('読み直し（memory が消える）でも、このタブの保存から戻る', () => {
+  it('再読み込み（memory が消える）でも、このタブの保存から戻る', () => {
     holdStampOperation(held('op-1', 'f1'))
     forgetHeldStampOperationsInMemory()
     expect(ids()).toEqual(['op-1'])

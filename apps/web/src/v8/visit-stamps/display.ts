@@ -133,7 +133,7 @@ export type HistoryLegacyRefund = { entryId: string; cardId: string; refunded: n
 /** count は表に出す短い文、countTitle は吹き出しに出す全文（短くした時だけ）。 */
 export type HistoryRow = { id: string; friendId: string; at: string; count: string; countTitle?: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
 
-/** 返却の行の印のうち、移動が受け付け中のもの（サーバーの記録）。画面を読み直した・別の端末でも［続ける］を出すために使う。 */
+/** 返却の行の印のうち、移動が受け付け中のもの（サーバーの記録）。画面の再読み込み・別の端末でも［続ける］を出すために使う。 */
 export function pendingLegacyOperations(entries: readonly VisitStampEntry[]): Array<{ operationId: string; cardId: string; accountId: string; friendId: string }> {
   return entries.flatMap((entry) => {
     const raw = (entry as VisitStampEntry & { legacyRefund?: { cardId?: unknown; pendingOperationId?: unknown } | null }).legacyRefund

@@ -8,7 +8,7 @@ type RefundRow=StampLegacyFundsRow&{entry_id:string;delta:number;settings_json:s
 /**
  * 店の記録一覧で、旧特典の使用取消で返った行に legacyRefund を付ける。1ページにつき問い合わせは1回、候補のIDは1変数（json_each）で渡す。
  * 使う口・移す口が断る行（旧カードが終わっていない・停止中・別の店・削除済みの方・期限内で残り0）には付けない。期限切れは 0 で付ける。
- * この返却の移動が受け付け中なら、その操作の番号を付ける（残りが0でも付ける。画面は別の端末・読み直しでも［続ける］を出す）。
+ * この返却の移動が受け付け中なら、その操作の番号を付ける（残りが0でも付ける。画面は別の端末・再読み込みでも［続ける］を出す）。
  */
 export async function withLegacyRefunds(db:D1Database,accountId:string,items:VisitStampEntry[]):Promise<VisitStampEntry[]>{
  const ids=items.filter(e=>e.kind==='reverse'&&e.delta>0).map(e=>e.id);

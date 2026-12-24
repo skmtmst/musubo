@@ -739,7 +739,7 @@ describe('旧ルールの返却分の入口', () => {
     expect(fx.transferLegacy).not.toHaveBeenCalled()
   })
 
-  it.each(['連打', '読み直し'] as const)('受け付け中の帯は%sでも安全に扱う（連打は送信1回・読み直しでも帯が残る）', async (mode) => {
+  it.each(['連打', '再読み込み'] as const)('受け付け中の帯は%sでも安全に扱う（連打は送信1回・再読み込みでも帯が残る）', async (mode) => {
     withRefund(refund({ transferable: 4 }))
     fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-resume' } }))
     fx.operation.mockResolvedValue({ success: true, data: { id: 'op-resume', status: 'pending', total: 4, applied: 1 } })

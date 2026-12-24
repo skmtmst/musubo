@@ -106,7 +106,7 @@ it('遅れて届いた状態は、表示している人が替わった後は出�
   expect(screen.queryByText(/処理中：/)).toBeNull()
 })
 
-it('読み直した後に届いた古い状態は、同じ人のままでも出さない', async () => {
+it('再読み込みの後に届いた古い状態は、同じ人のままでも出さない', async () => {
   let answer: (value: unknown) => void = () => {}
   api.operation.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
   const { rerender } = render(<MilestoneCurrentCard cardId="card-1" accountId="acc-1" friendId="f1" friendName="山田" canManage reloadKey={0} held={heldOf('op-old')} onRevoked={() => {}} />)
