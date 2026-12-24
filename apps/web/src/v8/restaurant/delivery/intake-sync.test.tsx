@@ -362,7 +362,7 @@ describe('サービスごとの表示', () => {
     ['停止', STOPPED, '停止を送りました。確認中です', '受付が止まっているか'],
     ['再開', {}, '再開を送りました。確認中です', '受付が始まっているか'],
     ['時間が過ぎた停止', { ...STOPPED, stopUntil: '2020-01-01T00:00:00.000Z' }, '再開を送りました。確認中です', '受付が始まっているか'],
-  ])('%s：確認中・要確認・確認済みを出し分ける', async (_name, state, sending, asking) => {
+  ])('%s：確認中・要確認・確認済みを出し分ける', async (name, state, sending, asking) => {
     const view = await open(listed({ demaecan: { ...state, sync: 'sending' } }))
     expect(card('出前館').getByText(sending)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
@@ -371,7 +371,7 @@ describe('サービスごとの表示', () => {
     const second = await open(listed({ demaecan: { ...state, sync: 'needs_check' } }))
     expect(card('出前館').getByText('配達サービスの画面で要確認')).toBeTruthy()
     expect(screen.getByText(new RegExp(`出前館の画面でも、${asking}確かめてください。`))).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: /確かめました/ })).toHaveLength(1)
+    expect(screen.queryAllByRole('button', { name: /確かめました/ })).toHaveLength(name === '時間が過ぎた停止' ? 0 : 1)
     second.unmount()
 
     await open(listed({ demaecan: { ...state, sync: 'confirmed' } }))
@@ -601,5 +601,76 @@ describe('［確かめました］', () => {
     fireEvent.click(button)
     await flush()
     expect(fixture.confirmIntakeChecked).not.toHaveBeenCalled()
+  })
+})
+
+describe('要確認の理由と、次に押す物', () => {
+  const EXPIRED = { intakeStatus: 'stopped' as const, stopUntil: '2020-01-01T00:00:00.000Z' }
+  const needs = (patch: Partial<DeliveryServiceState>) => listed({ demaecan: { version: 7, checkMark: 4, sync: 'needs_check', ...patch } })
+  const STOP_MESSAGE = '受付の停止が配達サービスに届いたか分かりません。受付が止まっているか確かめてください'
+
+  it.each([
+    ['stop_unconfirmed', STOPPED, '止まっていない時は、出前館の画面で止めてから［確かめました］を押してください。'],
+    ['overlap', STOPPED, '止まっていない時は、出前館の画面で止めてから［確かめました］を押してください。'],
+    ['overlap', {}, '始まっていない時は、出前館の画面で始めてから［確かめました］を押してください。'],
+    ['resume_unconfirmed', {}, '始まっていない時は、出前館の画面で始めてから［確かめました］を押してください。'],
+    ['resume_unconfirmed', STOPPED, '確かめたら［確かめました］を押してください。'],
+    ['stop_unconfirmed', {}, '確かめたら［確かめました］を押してください。'],
+    ['new_reason', STOPPED, '止まっていない時は、出前館の画面で止めてから［確かめました］を押してください。'],
+  ])('時間内の %s は、サーバーの文と［確かめました］を出す', async (checkReason, state, next) => {
+    await open(needs({ ...state, checkReason: checkReason as DeliveryServiceState['checkReason'], checkMessage: STOP_MESSAGE }))
+    expect(screen.getByText('出前館：受付の停止が配達サービスに届いたか分かりません。')).toBeTruthy()
+    expect(screen.getByText('受付が止まっているか確かめてください。')).toBeTruthy()
+    expect(screen.getByText(next)).toBeTruthy()
+    expect(screen.queryByText(/を送りました/)).toBeNull()
+    expect(checkButton()).toBeTruthy()
+  })
+
+  it.each(['stop_unconfirmed', 'overlap', 'resume_unconfirmed', 'connection', 'auto_refused', 'auto_blocked', 'legacy_stop', undefined])('時間が過ぎた停止の %s は、［確かめました］を出さずに［再開］へ案内する', async (checkReason) => {
+    await open(needs({ ...EXPIRED, checkReason: checkReason as DeliveryServiceState['checkReason'], checkMessage: checkReason && STOP_MESSAGE }))
+    expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+    expect(screen.queryByText(/［確かめました］/)).toBeNull()
+    expect(screen.getByText('確かめたら、出前館の［再開］を押してください。')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '出前館の受付を再開' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('サーバーの文に［再開］があれば、同じ案内を重ねない', async () => {
+    await open(needs({ ...EXPIRED, checkReason: 'auto_blocked', checkMessage: '自動では再開しません。配達サービスの画面で確かめ、［再開］で送ってください' }))
+    expect(screen.getAllByText(/［再開］/)).toHaveLength(1)
+  })
+
+  it('サーバーの文が「。」で終わっていても、句点を重ねない', async () => {
+    await open(needs({ ...STOPPED, checkReason: 'stop_unconfirmed', checkMessage: `${STOP_MESSAGE}。` }))
+    expect(screen.getByText('受付が止まっているか確かめてください。')).toBeTruthy()
+    expect(screen.queryByText(/。。|^。$/)).toBeNull()
+  })
+
+  it('見ている間に時間が過ぎたら、［確かめました］を下げる', async () => {
+    vi.setSystemTime(new Date('2026-12-24T03:00:00.000Z'))
+    await open(needs({ ...STOPPED, stopUntil: '2026-12-24T03:01:00.000Z', checkReason: 'stop_unconfirmed', checkMessage: STOP_MESSAGE }))
+    expect(checkButton()).toBeTruthy()
+    await pass(90_000)
+    expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+  })
+
+  it('押した時に時間が過ぎていたら（409）、状態が変わったとは言わず、サーバーの文を出す', async () => {
+    await open(needs({ ...STOPPED, checkReason: 'stop_unconfirmed', checkMessage: STOP_MESSAGE }))
+    fixture.confirmIntakeChecked.mockRejectedValue(new ApiError(409, '停止の期限が過ぎています。［再開］を押してください', 'INTAKE_AUTO_BLOCKED'))
+    fireEvent.click(checkButton())
+    await flush()
+    expect(screen.getByText('出前館：停止の期限が過ぎています。［再開］を押してください')).toBeTruthy()
+    expect(screen.queryByText(/変わっていました/)).toBeNull()
+  })
+
+  it('記録した後も確かめることが残る時は、済んだとも確認中とも言わない', async () => {
+    const left = needs({ ...STOPPED, version: 8, checkReason: 'overlap', checkMessage: STOP_MESSAGE })
+    await open(needs({ ...STOPPED, checkReason: 'stop_unconfirmed', checkMessage: STOP_MESSAGE }))
+    fixture.confirmIntakeChecked.mockResolvedValue({ success: true, service: 'demaecan', version: 8, sync: 'needs_check', checkMark: 4 })
+    fixture.orders.mockResolvedValue(left)
+    fireEvent.click(checkButton())
+    await flush()
+    expect(screen.getByText(/まだ確かめることが残っている/)).toBeTruthy()
+    expect(screen.queryByText(/確認済みにしました|まだ確認中です/)).toBeNull()
+    expect(checkButton()).toBeTruthy()
   })
 })

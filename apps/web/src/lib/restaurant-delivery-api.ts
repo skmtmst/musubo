@@ -47,6 +47,15 @@ export type DeliveryConnectionStatus = 'connected' | 'disconnected' | 'error'
 export type DeliveryIntakeStatus = 'open' | 'stopped'
 /** 配達サービスの受付とそろっているか。sending は確認中、needs_check は人が相手の画面で確かめる。 */
 export type DeliveryIntakeSync = 'confirmed' | 'sending' | 'needs_check'
+/** 要確認の理由。画面は文（checkMessage）を出し、理由では出し分けない。知らない値が来ても、要確認のまま扱う。 */
+export type DeliveryIntakeCheckReason =
+  | 'stop_unconfirmed'
+  | 'overlap'
+  | 'resume_unconfirmed'
+  | 'connection'
+  | 'auto_refused'
+  | 'auto_blocked'
+  | 'legacy_stop'
 export type DeliveryCancelReasonCode =
   | 'out_of_stock'
   | 'store_busy'
@@ -69,6 +78,9 @@ export interface DeliveryServiceState {
   sync?: DeliveryIntakeSync
   /** 見た時までの試みの印。［確かめました］でそのまま送り返す。見た後に試みが増えていたら、サーバーが断る。 */
   checkMark?: number
+  checkReason?: DeliveryIntakeCheckReason | null
+  /** 要確認の時に、お店の人へ出す文。 */
+  checkMessage?: string | null
   todayCount: number
   todayAmount: number
 }
@@ -269,6 +281,8 @@ export interface DeliveryIntakeCheckData {
   version: number
   sync: DeliveryIntakeSync
   checkMark: number | null
+  checkReason?: DeliveryIntakeCheckReason | null
+  checkMessage?: string | null
 }
 
 /** Uber Eats 接続の型は `restaurant-delivery-ubereats-types` にある（ここから出し直す）。 */

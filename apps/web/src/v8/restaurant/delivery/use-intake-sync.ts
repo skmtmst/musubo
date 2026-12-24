@@ -96,7 +96,9 @@ export function useIntakeCheck({ reload, setNotice }: {
       if (!isCurrent()) return
       live.current.setNotice(result.sync === 'confirmed'
         ? { tone: 'success', text: `${label}の受付を確認済みにしました。` }
-        : { tone: 'info', text: `${label}の画面で確かめたことを記録しました。受付の状態はまだ確認中です。` })
+        : result.sync === 'needs_check'
+          ? { tone: 'warn', text: `${label}の画面で確かめたことを記録しました。まだ確かめることが残っているので、案内をご覧ください。` }
+          : { tone: 'info', text: `${label}の画面で確かめたことを記録しました。受付の状態はまだ確認中です。` })
     } catch (err) {
       if (!isCurrent()) return
       if (!(err instanceof ApiError)) {
@@ -114,7 +116,10 @@ export function useIntakeCheck({ reload, setNotice }: {
         ? { tone: 'warn', text: `${label}へまだ送っている途中です。少し待ってから、もう一度${label}の画面で確かめてください。` }
         : err.code === 'NOTHING_TO_CHECK'
           ? { tone: 'info', text: `${label}には、確かめる必要のある操作がもうありません。` }
-          : intakeConflictNotice([service], latest?.services ?? null))
+          /* 開いている間に停止の時間が過ぎた時。記録ではそろわないので、次に押す物が書かれたサーバーの文を出す。 */
+          : err.code === 'INTAKE_AUTO_BLOCKED'
+            ? { tone: 'warn', text: `${label}：${errorMessage(err, `停止の時間が過ぎています。${label}の画面で確かめ、［再開］を押してください。`)}` }
+            : intakeConflictNotice([service], latest?.services ?? null))
     }
   }, [])
 }

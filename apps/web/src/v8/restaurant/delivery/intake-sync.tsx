@@ -14,6 +14,7 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 import { knownValue } from '@/lib/known-value'
 import {
   DELIVERY_SERVICE_LABELS,
+  type DeliveryIntakeCheckReason,
   type DeliveryIntakeSync,
   type DeliveryService,
   type DeliveryServiceState,
@@ -34,11 +35,15 @@ function labelOf(service: DeliveryService): string {
   return knownValue(DELIVERY_SERVICE_LABELS, service, '配達サービス')
 }
 
+/** 停止の時間が過ぎたのに、まだ停止中のままか。 */
+function isStopExpired(state: DeliveryServiceState, nowMs: number): boolean {
+  const until = state.intakeStatus === 'stopped' && state.stopUntil ? Date.parse(state.stopUntil) : Number.NaN
+  return Number.isFinite(until) && until <= nowMs
+}
+
 /** 配達サービスにそろえたい向き。停止の時間が過ぎていれば、サーバーは再開を送っている。 */
 export function intakeDirection(state: DeliveryServiceState, nowMs: number): IntakeAction {
-  if (state.intakeStatus !== 'stopped') return 'resume'
-  const until = state.stopUntil ? Date.parse(state.stopUntil) : Number.NaN
-  return Number.isFinite(until) && until <= nowMs ? 'resume' : 'stop'
+  return state.intakeStatus === 'stopped' && !isStopExpired(state, nowMs) ? 'stop' : 'resume'
 }
 
 /** サービスの札の下に出す短い1行。 */
@@ -49,7 +54,10 @@ export function IntakeSyncLine({ state, nowMs, showConfirmed }: { state: Deliver
   return null
 }
 
-/** 人が確かめる必要のあるサービスの案内。何を見るか・違っていた時にどうするかまで書く。 */
+/**
+ * 人が確かめる必要のあるサービスの案内。何が起きたかはサーバーの文（checkMessage）を出し、次に押す物を添える。
+ * 停止の時間が過ぎた後は、確かめた記録だけではそろわずサーバーも断るので、［確かめました］を出さずに［再開］へ案内する。
+ */
 export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, checking, onCheck }: {
   state: DeliveryServiceState
   nowMs: number
@@ -61,13 +69,20 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
 }) {
   const lockedReason = usePermissionLockReason(canManage)
   const label = state.label || labelOf(state.service)
+  const expired = isStopExpired(state, nowMs)
   const direction = intakeDirection(state, nowMs)
   const words = WORDS[direction]
+  const message = state.checkMessage?.trim().replace(/。$/, '')
+  const sentences = message ? `${label}：${message}。`.split(/(?<=。)/) : [`${label}へ${words.sent}。${label}の画面でも、${words.asking}確かめてください。`]
+  /* 違っていた時の直し方は、理由が今そろえたい向きと合う時だけ書く（逆の向きへ直させないため）。 */
+  const opposite: DeliveryIntakeCheckReason = direction === 'stop' ? 'resume_unconfirmed' : 'stop_unconfirmed'
+  if (!expired) sentences.push(state.checkReason === opposite ? '確かめたら［確かめました］を押してください。' : `${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`)
+  else if (!message?.includes('［再開］')) sentences.push(`確かめたら、${label}の［再開］を押してください。`)
   return (
     <Notice
       tone="warn"
       density="compact"
-      action={(
+      action={expired ? undefined : (
         <Button
           size="compact"
           aria-label={`${label}の受付を確かめました`}
@@ -84,8 +99,7 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
       )}
     >
       {/* 狭い幅でもサービス名の途中で折れないよう、文ごとに行を分ける。 */}
-      <span className={styles.checkSentence}>{`${label}へ${words.sent}。${label}の画面でも、${words.asking}確かめてください。`}</span>
-      <span className={styles.checkSentence}>{`${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`}</span>
+      {sentences.map((sentence) => <span key={sentence} className={styles.checkSentence}>{sentence}</span>)}
     </Notice>
   )
 }
