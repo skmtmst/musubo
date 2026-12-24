@@ -24,6 +24,7 @@
 - 保存：`PUT /api/restaurant-test/media-links/:code`（storeId・pageUrl・loginUrl・closeOnBooking・expectedVersion）。変えた媒体だけを順に送る。
 - 取り込みの停止・再開：`PUT /api/restaurant-test/media-email-import/:code`（storeId・enabled・expectedVersion・再開時は heldAction）。
 - 媒体を足す：`POST /api/restaurant-test/media`（code は `gourmet_` ＋時刻、name）。予約を受けない媒体として足す。
+- 媒体を足す窓：まだリンクが無い用意済みの媒体（Google を除く）を候補に出し、選ぶと URL の窓へ進む（どちらかの URL が必須）。「そのほか」は名前を入れて足す。候補が無ければ名前だけの窓にする。
 - 予約ページ：`POST /api/restaurant-test/reservation-link`（owner・admin だけ）。
 
 ## 表（つないでいる媒体）
