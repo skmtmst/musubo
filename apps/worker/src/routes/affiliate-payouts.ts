@@ -36,7 +36,6 @@ import { auditLog } from '../lib/audit-log.js';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { formatJstMonthDay } from '../services/billing-plans.js';
 import {
   affiliateStatementNoticeKey,
   buildAffiliateStatementOutboundMeta,
@@ -388,9 +387,17 @@ affiliatePayouts.get(
 /** 明細のリンクを開ける長さ。発行の時も、延ばす時も同じ。 */
 const STATEMENT_OPEN_MS = 30 * 24 * 60 * 60_000;
 
+/** 知らせに書く新しい期限。延ばした日と年が違う時は、年も付ける。期限だけから決まるので、送り直しても同じ文になる。 */
+function extendedUntilText(until: string): string {
+  const day = (ms: number) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric' }).format(ms);
+  const end = Date.parse(until);
+  const [year, ...monthDay] = day(end).split('/');
+  return day(end - STATEMENT_OPEN_MS).startsWith(`${year}/`) ? monthDay.join('/') : [year, ...monthDay].join('/');
+}
+
 function statementNoticeMessage(c: Context<Env>, totalAmount: number, statementId: string, extendedUntil: string | null = null): string {
   const origin = c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin;
-  const lead = extendedUntil ? `前にお知らせした支払明細を、${formatJstMonthDay(extendedUntil)}まで開けるようにしました。` : '支払明細を発行しました。';
+  const lead = extendedUntil ? `前にお知らせした支払明細を、${extendedUntilText(extendedUntil)}まで開けるようにしました。` : '支払明細を発行しました。';
   return `${lead}確定額: ${formatYen(totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(origin, 'statements', statementId)}`;
 }
 

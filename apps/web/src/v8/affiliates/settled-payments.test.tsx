@@ -87,9 +87,9 @@ it.each([
   ['期限が切れた明細', expired(), 'リンクの期限が11/30に切れました', EXTEND],
   ['知らせが送れないまま期限が切れた明細', expired({ notificationStatus: 'failed', statementLinkState: 'expired' }), 'リンクの期限が11/30に切れました', EXTEND],
   ['知らせの記録が無いまま期限が切れた明細', expired({ notificationStatus: 'unknown', notificationRecorded: false }), 'リンクの期限が11/30に切れました', EXTEND],
-  ['期限を延ばした明細', extended(), '12/24 に期限を 1/23 まで延ばし、LINEで知らせました', null],
-  ['延ばしたが知らせは送れない明細', extended('failed', true), '12/24 に期限を 1/23 まで延ばしました。LINEの知らせは送れませんでした', '知らせだけ送り直す'],
-  ['延ばしたが知らせが届いたか不明の明細', extended('unknown'), '12/24 に期限を 1/23 まで延ばしました。知らせが届いたか確認できません。本人に確かめてください', null],
+  ['期限を延ばした明細', extended(), '12/24 に期限を 2027/1/23 まで延ばし、LINEで知らせました', null],
+  ['延ばしたが知らせは送れない明細', extended('failed', true), '12/24 に期限を 2027/1/23 まで延ばしました。LINEの知らせは送れませんでした', '知らせだけ送り直す'],
+  ['延ばしたが知らせが届いたか不明の明細', extended('unknown'), '12/24 に期限を 2027/1/23 まで延ばしました。知らせが届いたか確認できません。本人に確かめてください', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
   server.items = [item]
@@ -472,16 +472,32 @@ it('期限を延ばす前に変わる事と変わらない事を1文ずつ伝え
     server.items = [expired()]
     show()
     const dialog = await open(EXTEND)
-    for (const text of ['¥31,400 の明細を 1/23 まで開けるようにし、', 'LINEでもう一度知らせます。', '番号・金額・PDFは変わりません。', '前に送ったリンクも、また開けます。']) {
+    for (const text of ['¥31,400 の明細を 2027/1/23 まで開けるようにし、', 'LINEでもう一度知らせます。', '番号・金額・PDFは変わりません。', '前に送ったリンクも、また開けます。']) {
       expect(within(dialog).getByText(text)).toBeTruthy()
     }
     const go = within(dialog).getByRole('button', { name: '延ばして知らせる' })
     act(() => { go.click(); go.click() })
-    expect(await screen.findByText('12/24 に期限を 1/23 まで延ばし、LINEで知らせました')).toBeTruthy()
+    expect(await screen.findByText('12/24 に期限を 2027/1/23 まで延ばし、LINEで知らせました')).toBeTruthy()
     expect(server.extended).toEqual([{ path: '/api/affiliate-statements/st-1/extend', body: { lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-1', expectedExpiresAt: EXPIRED } }])
     expect([server.sent.length, server.resent.length]).toEqual([0, 0])
     expect(toastSpy.mock.calls).toEqual([['山田太郎 の明細の期限を延ばし、LINEで知らせました。']])
     expect(screen.queryByRole('dialog')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each([
+  ['同じ年', '2026-11-20T03:00:00Z', '12/20'],
+  ['新しい期限が大みそか', '2026-12-01T14:59:59Z', '12/31'],
+  ['新しい期限が日本時間の元日', '2026-12-01T15:00:00Z', '2027/1/1'],
+  ['日本時間の元日に延ばす', '2026-12-31T15:00:00Z', '1/31'],
+])('延ばす前の窓の日付は、日本時間で年をまたぐ時だけ年を付ける（%s）', async (_name, now, until) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+  try {
+    server.items = [expired({ statement: { ...STATEMENT, expiresAt: '2026-10-30T03:00:00.000Z' } })]
+    show()
+    expect(within(await open(EXTEND)).getByText(`¥31,400 の明細を ${until} まで開けるようにし、`)).toBeTruthy()
   } finally {
     vi.useRealTimers()
   }

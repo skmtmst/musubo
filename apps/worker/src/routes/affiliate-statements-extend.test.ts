@@ -112,7 +112,7 @@ describe('期限が切れた明細を30日延ばす', () => {
     expect([...files]).toEqual(beforeFiles);
     expect(await opens()).toBe(true);
     expect(pushes).toHaveLength(2);
-    expect(pushes[1]!.text).toMatch(/^前にお知らせした支払明細を、1\/23まで開けるようにしました。確定額: ¥30,000。/);
+    expect(pushes[1]!.text).toMatch(/^前にお知らせした支払明細を、2027\/1\/23まで開けるようにしました。確定額: ¥30,000。/);
     expect(pushes[1]!.text).toContain(id);
     expect(pushes[1]!.key).not.toBe(pushes[0]!.key);
     expect(logs()).toEqual([expect.objectContaining({
@@ -122,6 +122,32 @@ describe('期限が切れた明細を30日延ばす', () => {
     const after = await record();
     expect(after).toMatchObject({ statement: { id, expiresAt: UNTIL }, statementExtendedAt: NOW, notificationStatus: 'sent' });
     expect(after).not.toHaveProperty('statementExpired');
+  });
+
+  it.each([
+    ['同じ年', '2026-12-01T03:00:00.000Z', '12/31'],
+    ['新しい期限が大みそかの最後', '2026-12-01T14:59:59.000Z', '12/31'],
+    ['新しい期限が日本時間の元日', '2026-12-01T15:00:00.000Z', '2027/1/1'],
+    ['大みそかに延ばし、年が明けてから送り直す', '2026-12-31T14:30:00.000Z', '2027/1/30'],
+    ['日本時間の元日に延ばす', '2026-12-31T15:00:00.000Z', '1/31'],
+  ])('知らせの日付は、日本時間で年をまたぐ時だけ年を付け、後で送り直しても同じ文になる（%s）', async (_name, now, until) => {
+    vi.setSystemTime(new Date(now));
+    onPush = async () => { onPush = async () => {}; throw temporary(); };
+    await extend();
+    vi.setSystemTime(new Date(Date.parse(now) + 60 * 60_000));
+    expect((await resend()).status).toBe(200);
+    expect(pushes.slice(1).map((item) => item.text.split('\n')[0])).toEqual([`前にお知らせした支払明細を、${until}まで開けるようにしました。確定額: ¥30,000。LINEで本人確認して確認できます。`]);
+  });
+
+  it('確定額は前の知らせと同じ値で、お金の記録は1行も動かない', async () => {
+    const money = () => ['affiliate_settlements', 'affiliate_settlement_lines', 'affiliate_reward_entries', 'affiliate_reward_calculations', 'affiliate_payout_batches', 'affiliate_payout_batch_lines', 'affiliate_payout_results', 'mileage_ledger', 'mileage_wallets']
+      .map((table) => [table, sqlite.prepare(`SELECT * FROM ${table}`).all()]);
+    const before = money();
+    const yen = (text: string) => /確定額: (¥[\d,]+)/.exec(text)![1];
+    sqlite.exec("UPDATE affiliates SET commission_rate = 99, hold_days = 9 WHERE id = 'affiliate-1'");
+    await extend();
+    expect(pushes.map((item) => yen(item.text))).toEqual(['¥30,000', '¥30,000']);
+    expect(money()).toEqual(before);
   });
 
   it('2人が同時に押しても、延びるのも記録も知らせも1回だけで、もう1人には変わったと伝える', async () => {
@@ -153,7 +179,7 @@ describe('期限が切れた明細を30日延ばす', () => {
     const again = await Promise.all([resend(), resend()]);
     expect(again.map((item) => item.status)).toEqual([200, 200]);
     expect(pushes).toHaveLength(2);
-    expect(pushes[1]!.text).toContain('1/23まで');
+    expect(pushes[1]!.text).toContain('2027/1/23まで');
     await resend();
     expect([pushes.length, logs().length]).toEqual([2, 1]);
   });
@@ -195,7 +221,7 @@ describe('期限が切れた明細を30日延ばす', () => {
       await deliverAffiliateStatementNotice({
         db: slow, env: env(), lineAccountId: 'account-1', affiliateId: 'affiliate-1', statementId: id, text: () => '前の知らせ', mode: 'initial',
       });
-      expect(pushes.map((item) => item.text)).toEqual([expect.stringContaining('1/23まで')]);
+      expect(pushes.map((item) => item.text)).toEqual([expect.stringContaining('2027/1/23まで')]);
     });
   });
 

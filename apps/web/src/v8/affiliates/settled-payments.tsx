@@ -47,8 +47,14 @@ const EXTEND_BLOCKED = { store_unready: 'この店はLINEの設定が終わっ�
 
 /** 文の中の日付。「1/23」。今年でない時は年も付ける。 */
 const dayText = (iso: string | null) => formatMonthDay(iso).split('/').map(Number).join('/')
-/** 延ばした後の期限。30日以内なので年は付けない。 */
-const untilText = (iso: string) => dayText(iso).split('/').slice(-2).join('/')
+const OPEN_MS = 30 * 24 * 60 * 60_000
+/** 延ばした後の期限。延ばした日と年が違う時は、LINEの知らせと同じく年も付ける。 */
+const untilText = (iso: string) => {
+  const day = (ms: number) => new Date(ms).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric' })
+  const end = Date.parse(iso)
+  const [year, ...monthDay] = day(end).split('/')
+  return day(end - OPEN_MS).startsWith(`${year}/`) ? monthDay.join('/') : [year, ...monthDay].join('/')
+}
 
 /** 確定1件の、明細と知らせの状態。色だけに頼らず文で伝える。 */
 function recordState(record: AffiliateSettlementRecord): { text: string; action: Action | 'reload' | null; locked?: string } {
@@ -253,7 +259,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
                       setRefused('')
                       setTarget({
                         record, action: state.action as Action, key: crypto.randomUUID(),
-                        until: untilText(new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString()),
+                        until: untilText(new Date(Date.now() + OPEN_MS).toISOString()),
                       })
                     }}>
                       {ACTION_LABEL[state.action]}
@@ -278,7 +284,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
         onCancel={() => { if (!busy) setTarget(null) }}
       >
         {target?.action === 'extend' ? (
-          <p><SentenceLines sentences={[
+          <p className="text-callout"><SentenceLines sentences={[
             `${amount} の明細を ${target.until} まで開けるようにし、`, 'LINEでもう一度知らせます。',
             '番号・金額・PDFは変わりません。', '前に送ったリンクも、また開けます。',
           ]} /></p>
