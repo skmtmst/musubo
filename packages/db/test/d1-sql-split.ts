@@ -17,8 +17,22 @@
  * だからここで数えて見張る。
  */
 
+import { D1_MAX_COMPOUND_SELECT_TERMS } from '../src/compound-select.js';
+
 /** D1(workerd)の SQLITE_MAX_COMPOUND_SELECT。実測値。 */
-export const D1_MAX_COMPOUND_SELECT = 5;
+export const D1_MAX_COMPOUND_SELECT = D1_MAX_COMPOUND_SELECT_TERMS;
+
+/**
+ * 試験用の D1 が、本物の D1 と同じ所で落ちるようにする。
+ * 語の数を先に見て、上限を超え得る文だけを数えるので、ほとんどの文では何もしない。
+ */
+export function assertD1CompoundLimit(sql: string): void {
+  const words = sql.match(/\b(?:UNION|INTERSECT|EXCEPT)\b/gi);
+  if (!words || words.length < D1_MAX_COMPOUND_SELECT) return;
+  if (splitSqlIntoStatements(sql).some((statement) => maxCompoundTerms(statement) > D1_MAX_COMPOUND_SELECT)) {
+    throw new Error('D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR');
+  }
+}
 
 // --- ここから下は wrangler 4.77.0 の src/d1/splitter.ts と同じ切り方 ---
 // wrangler がファイルを文に割ってから D1 へ送るので、数える単位を合わせる。

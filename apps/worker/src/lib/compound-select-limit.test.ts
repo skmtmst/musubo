@@ -129,6 +129,25 @@ function analyzeCompoundBlocks(text: string): CompoundBlockResult[] {
   return results;
 }
 
+/**
+ * 実行時に UNION でつなぐ所。つなぐ数は文字列からは分からないので、上限で分けていると確かめた所だけを並べる。
+ * 新しく書く時は `@line-crm/db/src/compound-select.js` の `selectCompoundParts` を使う。
+ */
+const JOINED_AT_RUNTIME: Record<string, string> = {
+  'packages/db/src/compound-select.ts': '上限で分ける共通の処理',
+  'packages/db/src/tags/names.ts': '4個ずつに分ける',
+  'packages/db/src/tags/usage-references.ts': '4個ずつに分ける',
+  'apps/worker/src/services/operation-dispatch-health.ts': '5個ずつに分ける',
+  'apps/worker/src/services/nen-tag-sync.ts': '分けていない。友だち6人以上で D1 の上限を超える（別の直しで扱う）',
+};
+
+test('実行時に UNION でつなぐ所は、上限を確かめた所だけ', { timeout: 30000 }, () => {
+  const joined = SCAN_ROOTS.flatMap((root) => listSourceFiles(root.dir)
+    .filter((file) => /\.join\(\s*[`'"][^)]*\b(?:UNION|INTERSECT|EXCEPT)\b/i.test(readFileSync(file, 'utf8')))
+    .map((file) => `${root.label}/${relative(root.dir, file)}`));
+  expect(joined.sort()).toEqual(Object.keys(JOINED_AT_RUNTIME).sort());
+});
+
 describe(`実行時SQLの compound SELECT が D1 の上限(${D1_MAX_COMPOUND_SELECT_TERMS}項)を超えない`, () => {
   // 545件超のTSをAST走査するためCIの並列負荷で5秒既定を超えることがある。判定は変えず制限だけ延ばす。
   test('apps/worker/src・packages/db/src 配下（試験を除く）を走査して、超えるものが無いことを確かめる', { timeout: 30000 }, () => {
