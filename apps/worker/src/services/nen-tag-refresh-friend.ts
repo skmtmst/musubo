@@ -77,12 +77,22 @@ const EC_WAITING_SQL = `EXISTS (SELECT 1 FROM ec_events event CROSS JOIN ec_acti
       CASE WHEN event.line_user_id IN (f.line_user_id, f.line_platform_user_id) THEN f.id END)))`;
 
 /**
+ * 付けようとしているタグの、前の付与の後処理（シナリオ・自動化など）が、まだ動いているかもしれない。
+ * 後処理は1つずつ「予約してから動かす」ので、途中で外れたタグをここで付けると、残りの分が新しいタグのきっかけとして動く。
+ * 最近動いた物だけを見る。昔のやり残しまで待つと、その人にはずっとタグが付かない（昔の分は、付与の日時が違うので動かない）。
+ * 束縛は、付けるタグの一覧・境の日時。
+ */
+const SIDE_EFFECTS_SQL = `EXISTS (SELECT 1 FROM friend_tag_side_effect_runs effect
+  WHERE effect.friend_id = f.id AND effect.tag_id IN (SELECT value FROM json_each(?)) AND julianday(effect.updated_at) > julianday(?))`;
+
+/**
  * 計画どおりに書いてよいかの、ただ1つの条件。変えるタグが無い人を「見終えた」と数える時も、同じ条件を使う。
- * 店・友だちの情報・今のタグ・使えるタグが計画の時と同じで、本人の操作と EC の処理が途中でないこと。
+ * 店・友だちの情報・今のタグ・使えるタグが計画の時と同じで、本人の操作・EC の処理・前の付与の後処理が途中でないこと。
  */
 const VALID_SQL = `EXISTS (SELECT 1 FROM line_accounts a WHERE a.id = ? AND ${SHOP_BASIS_SQL} = ?)
   AND ${USABLE_SQL} = ?
-  AND EXISTS (SELECT 1 FROM friends f WHERE f.id = ? AND ${INFO_SQL} = ? AND ${TAGS_SQL} = ? AND NOT ${RECENT_SQL} AND NOT ${EC_WAITING_SQL})`;
+  AND EXISTS (SELECT 1 FROM friends f WHERE f.id = ? AND ${INFO_SQL} = ? AND ${TAGS_SQL} = ? AND NOT ${RECENT_SQL} AND NOT ${EC_WAITING_SQL}
+    AND NOT ${SIDE_EFFECTS_SQL})`;
 
 /** 計画を立てる。計画に入らない人は、情報を読めなかった人。null は、もうその店の対象でない人。 */
 async function planTogether(db: D1Database, shops: ReadonlyMap<string, Shop>, friends: readonly Friend[], now: Date): Promise<Map<string, Plan | null>> {
@@ -156,7 +166,7 @@ export async function writeQuietly(db: D1Database, shop: Shop, friend: Friend, p
   // DB と JS で文字の書き方が違うと、取り除いた後の形を言い当てられない。片方だけ書かないよう、先に確かめる。
   if (JSON.stringify(held) !== plan.tags) return { added: 0, removed: 0, outcome: 'failed' };
   const since = new Date(now.getTime() - RECENT_MS).toISOString();
-  const binds = (tags: string): unknown[] => [shop.id, shop.basisText, plan.candidates, shop.id, plan.usable, friend.id, plan.info, tags, since, since];
+  const binds = (tags: string): unknown[] => [shop.id, shop.basisText, plan.candidates, shop.id, plan.usable, friend.id, plan.info, tags, since, since, JSON.stringify(add), since];
   if (add.length + remove.length === 0) {
     const same = await db.prepare(`SELECT 1 AS same WHERE ${VALID_SQL}`).bind(...binds(plan.tags)).first();
     return { added: 0, removed: 0, outcome: same ? 'written' : 'skipped' };

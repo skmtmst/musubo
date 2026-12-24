@@ -208,6 +208,8 @@ describe('前の付与の、終わっていない工程', () => {
     await halfDone(id);
     const { since } = db.raw.prepare('SELECT assigned_at since FROM friend_tags WHERE friend_id=?').get(id) as { since: string };
     run('DELETE FROM friend_tags WHERE friend_id=?', id);
+    // 後処理が最近動いた人は見送るので、昔のやり残しの形にする。
+    run("UPDATE friend_tag_side_effect_runs SET updated_at='x'");
     await start(new Date(since));
     expect(has(id, NEN_TAG.purchaseNone)).toBe(true);
     expect(await attachTagAndFireSideEffects(db.db, id, NEN_TAG.purchaseNone)).toEqual({ added: false });
@@ -591,6 +593,46 @@ describe('EC の処理の途中で、結び付きや昔の失敗が変わる時'
       expect([has('f1', NEN_TAG.purchaseFirst), waitingIds('a').includes('f1')]).toEqual([false, true]);
     });
     expect([received, has('f1', NEN_TAG.purchaseFirst), fired(NEN_TAG.purchaseFirst)]).toEqual(['processed', true, 1]);
+  });
+});
+
+describe('前の付与の後処理が、まだ動いているかもしれない時', () => {
+  /** 前に付いて外れたタグの、後処理の記録。 */
+  const effect = (id: string, updated: string, status = 'pending', tagId: string = NEN_TAG.purchaseNone) =>
+    run("INSERT INTO friend_tag_side_effect_runs(friend_id,tag_id,step_key,assigned_at,status,created_at,updated_at) VALUES(?,?,'event_tag_change','y',?,'x',?)", id, tagId, status, updated);
+
+  test.each(STARTS)('%s：最近動いた後処理があるタグは付けず、人ごと見送る。昔のやり残しなら待たずに付ける', async (_name, start) => {
+    shop('a');
+    for (const id of ['f1', 'f2']) friend(id);
+    effect('f1', toJstString(minutes(-9)));
+    effect('f2', toJstString(minutes(-11)));
+    // 今回付けないタグの後処理は、最近動いていても待たない。
+    effect('f2', toJstString(minutes(-1)), 'pending', NEN_TAG.petRegistered);
+    expect(await start(at(0))).toMatchObject({ skipped: 1, failed: 0 });
+    expect(['f1', 'f2'].map((id) => [has(id, NEN_TAG.purchaseNone), has(id, NEN_TAG.member)])).toEqual([[false, false], [true, true]]);
+    expect(await start(at(0.25))).toMatchObject({ skipped: 0, failed: 0 });
+    expect(has('f1', NEN_TAG.purchaseNone)).toBe(true);
+  });
+
+  test.each(STARTS)('%s：計画の後・付ける直前に後処理が動いても、1件も書かない', async (_name, start) => {
+    shop('a');
+    friend('f1');
+    expect(await interleave(WRITE, (target) => start(at(0), target), () => { effect('f1', toJstString(minutes(0)), 'running'); })).toMatchObject({ added: 0, skipped: 1 });
+    expect(count("SELECT COUNT(*) n FROM friend_tags WHERE friend_id='f1'")).toBe(0);
+  });
+
+  test('付与の後処理の途中でタグが外れても、付け直しは付けない', async () => {
+    shop('a');
+    friend('f1');
+    vi.useFakeTimers({ toFake: ['Date'], now: at(0) });
+    try {
+      // マイルの記録が済み、シナリオ登録の途中。
+      await interleave(/^SELECT line_account_id FROM friends/, (target) => attachTagAndFireSideEffects(target, 'f1', NEN_TAG.purchaseNone), async () => {
+        run('DELETE FROM friend_tags');
+        expect(await scheduled(at(0))).toMatchObject({ added: 0, skipped: 1 });
+      });
+    } finally { vi.useRealTimers(); }
+    expect(has('f1', NEN_TAG.purchaseNone)).toBe(false);
   });
 });
 
