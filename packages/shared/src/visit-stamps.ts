@@ -31,7 +31,8 @@ export interface VisitStampSettings {
   rewards: VisitStampReward[];
 }
 export type VisitStampRewardRule = 'balance' | 'milestone';
-export interface VisitStampCardInput { rewardRule?:VisitStampRewardRule; name: string; accountIds: string[]; settings: VisitStampSettings; expectedVersion: number; active: boolean }
+export interface VisitStampCardInput { rewardRule?:VisitStampRewardRule; name: string; accountIds: string[]; settings: VisitStampSettings; expectedVersion: number; active: boolean;
+ /** 新しいカードを作る時の送信の鍵（UUID）。同じ鍵なら作らずに今の内容を返す。 */ requestId?: string }
 export interface VisitStampCard extends VisitStampCardInput { id: string; version: number;seriesId?:string;editionId?:string }
 export interface VisitStampWallet { cardId: string; friendId: string; balance: number; earnedTotal: number; expiresAt: string | null;
  rewardRule?:VisitStampRewardRule;editionId?:string;issuedCardId?:string;progress?:number;slotCount?:number;ordinal?:number;

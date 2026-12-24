@@ -1,0 +1,137 @@
+import {Hono} from 'hono';import {describe,it,expect,beforeEach,afterEach} from 'vitest';
+import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type {Env} from '../worker-env.js';
+import {saveStampCard} from '../services/visit-stamps.js';
+import type {VisitStampSettings} from '@line-crm/shared';
+
+/*
+ * カードを作る保存の二重防止（サーバー側）。
+ * - 次の種類の口：元カードの版を条件に、次の種類の作成と元カードの保存を1つの batch で書く。版が違えば何も書かない。
+ * - 新しいカード：送信の鍵（UUID）をカードの id に使い、同じ鍵なら作らずに今の内容を返す。
+ */
+const tenant='00000000-0000-4000-8000-000000000001';
+const base:VisitStampSettings={mode:'visit',amountUnit:1000,maxPerVisit:1,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'reward',name:'特典',stamps:1}]};
+const parentSettings:VisitStampSettings={...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1};
+const nextSettings:VisitStampSettings={...base,tier:'silver',completion:'repeat',nextCardId:null};
+const KEY='5f2b8c1e-3d4a-4b6c-9e8f-0a1b2c3d4e5f';
+let f:SqliteD1;let app:Hono<Env>;
+const count=()=>(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_cards').get() as {n:number}).n;
+const row=(id:string)=>f.raw.prepare('SELECT name,version,settings_json FROM visit_stamp_cards WHERE id=?').get(id) as {name:string;version:number;settings_json:string};
+const accountsOf=(id:string)=>(f.raw.prepare('SELECT line_account_id AS a FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY a').all(id) as Array<{a:string}>).map(r=>r.a);
+function call(path:string,method='GET',body?:unknown){return app.request(`https://localhost${path}`,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})},{DB:f.db} as Env['Bindings']);}
+const shops=(n:number)=>Array.from({length:n},(_,i)=>i===0?'shop':i===1?'other':`shop-${i}`);
+function addShops(ids:string[]){for(const a of ids)f.raw.prepare('INSERT OR IGNORE INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id,login_channel_id) VALUES(?,?,?,\'unused\',\'token\',?,?)').run(a,a,a,tenant,'login-'+a);}
+async function parentCard(accountIds:string[]){return saveStampCard(f.db,tenant,{name:'カード',accountIds,active:true,expectedVersion:0,settings:base});}
+const nextTierBody=(accountIds:string[],expectedVersion:number)=>({card:{name:'カード',accountIds,active:true,expectedVersion,settings:parentSettings},next:{name:'カード（シルバー）',accountIds,active:true,expectedVersion:0,settings:nextSettings}});
+const createBody=(over:Record<string,unknown>={})=>({name:'新しいカード',accountIds:['shop'],active:true,expectedVersion:0,settings:base,requestId:KEY,...over});
+
+beforeEach(()=>{
+ f=createTestD1({now:()=>new Date()});addShops(['shop','other']);
+ f.raw.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('staff','店員','admin','unused',?)").run(tenant);
+ app=new Hono<Env>();app.use('/api/visit-stamps/*',async(c,next)=>{c.set('staff',{id:'staff',name:'店員',role:'admin',readOnly:false,tenantId:tenant});await next();});app.route('/',visitStamps);
+});
+afterEach(()=>{f.raw.close();});
+/** 今の人が見られる店を shop だけにする。 */
+function scopeToShop(){f.raw.exec("UPDATE staff_members SET account_scope='accounts' WHERE id='staff';INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('staff','shop','now')");}
+
+describe('次の種類の口（元カードの版を条件に1つの batch）',()=>{
+ it('成功すると次の種類を1枚作り、元カードがそれを指し、版が1つ進む',async()=>{
+  const parent=await parentCard(['shop']);const before=count();
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(['shop'],parent.version));
+  expect(res.status).toBe(201);const data=(await res.json() as any).data;
+  expect(count()).toBe(before+1);expect(data.card.id).toBe(parent.id);expect(data.card.settings.nextCardId).toBe(data.nextCard.id);
+  expect(row(parent.id).version).toBe(parent.version+1);expect(accountsOf(data.nextCard.id)).toEqual(['shop']);
+ });
+ it('成功の後に同じ内容をもう一度送っても、版が進んでいるので 409 で何も書かない（2枚目を作らない）',async()=>{
+  const parent=await parentCard(['shop']);const body=nextTierBody(['shop'],parent.version);
+  expect((await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',body)).status).toBe(201);
+  const afterFirst={n:count(),parent:row(parent.id)};
+  const again=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',body);
+  expect(again.status).toBe(409);expect((await again.json() as any).error).toBe('ほかで変わりました。画面を読み直してください');
+  expect(count()).toBe(afterFirst.n);expect(row(parent.id)).toEqual(afterFirst.parent);
+ });
+ it('古い版のままでは、元カードの店の行も期限も変えず、次の種類も作らない',async()=>{
+  const parent=await parentCard(['shop','other']);
+  await saveStampCard(f.db,tenant,{name:'ほかで変えた',accountIds:['shop','other'],active:true,expectedVersion:parent.version,settings:base},parent.id);
+  const before={n:count(),parent:row(parent.id),accounts:accountsOf(parent.id)};
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',{...nextTierBody(['shop'],parent.version),card:{...nextTierBody(['shop'],parent.version).card,settings:{...parentSettings,expiryBasis:'last_visit',expiryMonths:3}}});
+  expect(res.status).toBe(409);
+  expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);expect(accountsOf(parent.id)).toEqual(before.accounts);
+ });
+ it('共通カード（2つの店）を A と B から同じ版で送っても、次の種類は1枚だけ',async()=>{
+  const parent=await parentCard(['shop','other']);const before=count();
+  const [a,b]=await Promise.all([call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(['shop','other'],parent.version)),call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(['shop','other'],parent.version))]);
+  expect([a.status,b.status].sort()).toEqual([201,409]);expect(count()).toBe(before+1);
+ });
+ it('元カードの店を今の人が見られない時は、何も書かずに断る',async()=>{
+  const parent=await parentCard(['shop','other']);scopeToShop();const before={n:count(),parent:row(parent.id)};
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(['shop'],parent.version));
+  expect(res.status).toBe(403);expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);
+ });
+ it('次の種類の入力が誤っていれば、元カードも書かない',async()=>{
+  const parent=await parentCard(['shop']);const before={n:count(),parent:row(parent.id)};
+  const body=nextTierBody(['shop'],parent.version);
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',{...body,next:{...body.next,name:''}});
+  expect(res.status).toBe(400);expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);
+ });
+ it('先頭の UPDATE が当たった後に後ろの INSERT が失敗すると、batch 全体が戻る（元カードの版も内容も元のまま）',async()=>{
+  const parent=await parentCard(['shop']);const before={n:count(),parent:row(parent.id),accounts:accountsOf(parent.id)};
+  f.raw.exec(`CREATE TRIGGER fail_next_accounts BEFORE INSERT ON visit_stamp_card_accounts WHEN NEW.card_id<>'${parent.id}' BEGIN SELECT RAISE(ABORT,'test failure'); END`);
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(['shop'],parent.version));
+  expect(res.status).toBeGreaterThanOrEqual(500);
+  expect(count()).toBe(before.n);expect(row(parent.id)).toEqual(before.parent);expect(accountsOf(parent.id)).toEqual(before.accounts);
+  f.raw.exec('DROP TRIGGER fail_next_accounts');
+  expect((await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(['shop'],parent.version))).status).toBe(201);
+ });
+ it('店が100の共通カードでも、1文の bind は100を超えない（試験の D1 は100を超えると落ちる）',async()=>{
+  const ids=shops(100);addShops(ids);const parent=await parentCard(ids);
+  const res=await call(`/api/visit-stamps/cards/${parent.id}/next-tier`,'POST',nextTierBody(ids,parent.version));
+  expect(res.status).toBe(201);const data=(await res.json() as any).data;expect(accountsOf(data.nextCard.id)).toHaveLength(100);expect(accountsOf(parent.id)).toHaveLength(100);
+ });
+});
+
+describe('新しいカードの送信の鍵',()=>{
+ it('同じ鍵・同じ内容の再送は作らずに今の内容を返す',async()=>{
+  const first=await call('/api/visit-stamps/cards','POST',createBody());expect(first.status).toBe(201);
+  const id=(await first.json() as any).data.id;expect(id).toBe(KEY);const n=count();
+  const again=await call('/api/visit-stamps/cards','POST',createBody());expect(again.status).toBe(200);
+  expect(await again.json()).toMatchObject({success:true,data:{id:KEY},alreadyCreated:true,sameInput:true});expect(count()).toBe(n);
+ });
+ it('同じ鍵で中身が違う再送は、作らず・書き換えず、今の内容と「すでに作られている」印を返す',async()=>{
+  expect((await call('/api/visit-stamps/cards','POST',createBody())).status).toBe(201);const n=count();
+  const again=await call('/api/visit-stamps/cards','POST',createBody({name:'変えた名前'}));
+  expect(await again.json()).toMatchObject({data:{id:KEY,name:'新しいカード'},alreadyCreated:true,sameInput:false});
+  expect(count()).toBe(n);expect(row(KEY).name).toBe('新しいカード');
+ });
+ it('鍵が UUID の形でなければ 400 で作らない',async()=>{
+  const n=count();for(const requestId of ['abc','5f2b8c1e3d4a4b6c9e8f0a1b2c3d4e5f',42]){
+   expect((await call('/api/visit-stamps/cards','POST',createBody({requestId}))).status).toBe(400);}
+  expect(count()).toBe(n);
+ });
+ it('鍵の無い前の版の呼び方でも、変わらず作れる',async()=>{
+  const {requestId:_omit,...old}=createBody();const res=await call('/api/visit-stamps/cards','POST',old);
+  expect(res.status).toBe(201);expect((await res.json() as any).data.id).not.toBe(KEY);
+ });
+ it('別のテナントの同じ id と、見られない店のカードの同じ id は、どちらも同じ 409 で中身も有無も言わない',async()=>{
+  f.raw.exec('PRAGMA foreign_keys=OFF');
+  f.raw.prepare("INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json) VALUES(?,'other-tenant','よそのカード','{}')").run(KEY);
+  f.raw.exec('PRAGMA foreign_keys=ON');
+  const foreign=await call('/api/visit-stamps/cards','POST',createBody());const foreignBody=await foreign.json();
+  f.raw.prepare('DELETE FROM visit_stamp_cards WHERE id=?').run(KEY);
+  await saveStampCard(f.db,tenant,{name:'見えない店のカード',accountIds:['other'],active:true,expectedVersion:0,settings:base},undefined,KEY);
+  scopeToShop();const n=count();
+  const hidden=await call('/api/visit-stamps/cards','POST',createBody());const hiddenBody=await hidden.json();
+  expect(foreign.status).toBe(409);expect(hidden.status).toBe(409);expect(hiddenBody).toEqual(foreignBody);
+  expect(JSON.stringify(hiddenBody)).not.toContain('見えない店のカード');expect(count()).toBe(n);
+ });
+ it('見られる店でも、送った店に付いていないカードの同じ id は 409',async()=>{
+  await saveStampCard(f.db,tenant,{name:'別の店のカード',accountIds:['other'],active:true,expectedVersion:0,settings:base},undefined,KEY);
+  const res=await call('/api/visit-stamps/cards','POST',createBody());expect(res.status).toBe(409);
+ });
+ it('次の種類と一緒に作る時も、同じ鍵の再送で増えない（2枚作った後は 0 枚）',async()=>{
+  const body=createBody({settings:parentSettings,next:{name:'新しいカード（シルバー）',accountIds:['shop'],active:true,expectedVersion:0,settings:nextSettings}});
+  const n=count();const first=await call('/api/visit-stamps/cards','POST',body);expect(first.status).toBe(201);
+  const created=await first.json() as any;expect(created.data.id).toBe(KEY);expect(created.data.settings.nextCardId).toBe(created.nextCard.id);expect(count()).toBe(n+2);
+  const again=await call('/api/visit-stamps/cards','POST',body);
+  expect(await again.json()).toMatchObject({alreadyCreated:true,sameInput:true,data:{id:KEY}});expect(count()).toBe(n+2);
+ });
+});

@@ -15,6 +15,7 @@ import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import type { VisitStampCardInput, VisitStampLiffCardItem, VisitStampQrInput, VisitStampEntry } from '@line-crm/shared';
 import { dbFor } from '../services/db-router.js';
+import { saveStampCardWithNextTier, findCreatedStampCard, stampRequestKey } from '../services/visit-stamp-definition-save.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getStaffById } from '@line-crm/db';
@@ -60,7 +61,28 @@ visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJso
   if(input.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
   await backgroundImage(c,input);
   if(!Array.isArray(input.accountIds))throw new StampError('押せる店舗を選んでください');for(const a of input.accountIds)await account(c,a);
-  return c.json({success:true,data:await saveStampCard(dbFor(c.env),tenant(c),input)},201);
+  // 送信の鍵（画面が下書きを開いた時の UUID）。同じ鍵のカードが既にあれば作らず、今の内容と「すでに作られている」印を返す。
+  const db=dbFor(c.env),key=stampRequestKey((input as {requestId?:unknown}).requestId);
+  if(key){const found=await findCreatedStampCard(db,tenant(c),key,input,(await getVisibleLineAccountScope(db,c.get('staff'))).ids);
+    if(found)return c.json({success:true,data:found.card,alreadyCreated:true,sameInput:found.sameInput});}
+  // 新しいカードと、その次の種類のカードを一緒に作る（next がある時）。両方を1つの batch で書く。
+  const next=(input as {next?:unknown}).next as VisitStampCardInput|undefined;
+  if(next!==undefined){
+    if(!next||typeof next!=='object'||!Array.isArray(next.accountIds))throw new StampError('押せる店舗を選んでください');
+    await backgroundImage(c,next);for(const a of next.accountIds)await account(c,a);
+    const saved=await saveStampCardWithNextTier(db,tenant(c),{newId:key??crypto.randomUUID()},input,next);
+    return c.json({success:true,data:saved.card,nextCard:saved.nextCard},201);
+  }
+  return c.json({success:true,data:await saveStampCard(db,tenant(c),input,undefined,key)},201);
+});
+/** 次の種類のカードを作り、元カードの「次のカード」にする。元カードの版が合う時だけ、1つの batch で両方を書く。 */
+visitStamps.post('/api/visit-stamps/cards/:id/next-tier',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
+  const db=dbFor(c.env),b=await body(c),old=await readStampCard(db,await stampCard(db,c.req.param('id'),tenant(c)));
+  const parent=b.card as VisitStampCardInput,next=b.next as VisitStampCardInput;
+  if(!parent||typeof parent!=='object'||!next||typeof next!=='object'||!Array.isArray(parent.accountIds)||!Array.isArray(next.accountIds))throw new StampError('押せる店舗を選んでください');
+  await backgroundImage(c,parent);await backgroundImage(c,next);
+  for(const a of new Set([...old.accountIds,...parent.accountIds,...next.accountIds]))await account(c,a);
+  return c.json({success:true,data:await saveStampCardWithNextTier(db,tenant(c),{id:c.req.param('id')},parent,next)},201);
 });
 visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const db=dbFor(c.env),old=await readStampCard(db,await stampCard(db,c.req.param('id'),tenant(c))),input=await body(c) as unknown as VisitStampCardInput;
