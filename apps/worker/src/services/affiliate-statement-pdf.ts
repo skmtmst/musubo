@@ -1,19 +1,19 @@
 export function simplePdf(snapshot: {
   affiliateCode: string; periodFrom: string; periodTo: string; totalAmount: number; currency: string;
-  grossAmount?: number; deductionAmount?: number; exportedBy?: string; exportedAt?: string;
+  grossAmount?: number; deductionAmount?: number; returnedAmount?: number; returnedFrom?: string[]; exportedBy?: string; exportedAt?: string;
 }): Uint8Array {
   const ascii = (value: string) => value.replace(/[^\x20-\x7E]/g, '?').replace(/[()\\]/g, '\\$&');
   const deduction = snapshot.deductionAmount ?? 0;
+  const returned = snapshot.returnedAmount ?? 0;
   const lines = [
     'Affiliate payment statement',
     ...(snapshot.exportedBy && snapshot.exportedAt ? [`Exported by: ${ascii(snapshot.exportedBy)}`, `Exported at: ${ascii(snapshot.exportedAt)}`] : []),
     `Affiliate: ${ascii(snapshot.affiliateCode)}`,
     `Period: ${ascii(snapshot.periodFrom)} - ${ascii(snapshot.periodTo)}`,
-    // 取消の差し引きがあるときだけ内訳を分けて出す。
-    ...(deduction > 0 ? [
-      `Gross: ${snapshot.currency} ${snapshot.grossAmount ?? snapshot.totalAmount + deduction}`,
-      `Adjustment: -${snapshot.currency} ${deduction}`,
-    ] : []),
+    // 取消の差し引きか、差し引いた分を返す額があるときだけ内訳を分けて出す。
+    ...(deduction > 0 || returned > 0 ? [`Gross: ${snapshot.currency} ${snapshot.grossAmount ?? snapshot.totalAmount + deduction - returned}`] : []),
+    ...(deduction > 0 ? [`Adjustment: -${snapshot.currency} ${deduction}`] : []),
+    ...(returned > 0 ? [`Adjustment returned${snapshot.returnedFrom?.length ? ` for ${ascii(snapshot.returnedFrom.join(', '))}` : ''}: +${snapshot.currency} ${returned}`] : []),
     `Amount: ${snapshot.currency} ${snapshot.totalAmount}`,
   ];
   const stream = `BT /F1 14 Tf 72 760 Td ${lines.map((line, index) => `${index ? '0 -24 Td ' : ''}(${line}) Tj`).join(' ')} ET`;

@@ -314,7 +314,8 @@ export default function ApprovalsTab() {
             })
           }
         } else {
-          setActionError(describeApiFailure(e, '承認・却下'))
+          // 直す入力は無いので、断られた理由と手で払う額をそのまま出す。
+          setActionError(isApiErrorInstance(e) && e.code === 'approval_return_limit' ? e.message : describeApiFailure(e, '承認・却下'))
         }
       }
     } finally {

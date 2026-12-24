@@ -46,6 +46,7 @@ import {
   unsyncedReason,
   OTHER_CLOSE_STATEMENTS,
   closedSummary,
+  hasCloseTargets,
   type ReadLedger,
   type StatementConfirmSnapshot,
   type StatementIssueTarget,
@@ -1038,8 +1039,8 @@ export default function PaymentTab() {
             type="button"
             variant="primary"
             onClick={() => setCloseOpen(true)}
-            disabled={!preview.conversionCount || Boolean(closed) || (unsynced !== null && !readHeldClose(accountId ?? '', preview)?.unsure)}
-            title={closed ? 'この期間は締めました' : unsynced ? '反映が終わっていない成果があります' : !preview.conversionCount ? '締められる成果がありません' : undefined}
+            disabled={!hasCloseTargets(preview) || Boolean(closed) || (unsynced !== null && !readHeldClose(accountId ?? '', preview)?.unsure)}
+            title={closed ? 'この期間は締めました' : unsynced ? '反映が終わっていない成果があります' : !hasCloseTargets(preview) ? '締められる成果がありません' : undefined}
           >
             <Lock size={16} aria-hidden="true" /> 期間を締める…
           </Button>
@@ -1129,6 +1130,9 @@ export default function PaymentTab() {
         {(preview?.totalDeduction ?? 0) > 0 || (preview?.carriedDeduction?.amount ?? 0) > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`締めたあとに取り消された分 ${formatYen(preview?.totalDeduction ?? 0)} を差し引いています。${(preview?.carriedDeduction?.amount ?? 0) > 0 ? `今回引ききれない ${formatYen(preview?.carriedDeduction?.amount ?? 0)} は次回へ繰り越し、正の振込はその分だけ減ります。` : ''}`}</Notice></div>
         ) : null}
+        {(preview?.totalReturned ?? 0) > 0 ? (
+          <div className={styles.fullRow}><Notice tone="info">{`前に差し引いたあとで認め直された分 ${formatYen(preview?.totalReturned ?? 0)} を、今回の支払いで返します。`}</Notice></div>
+        ) : null}
         {preview?.excludedZeroAmount && preview.excludedZeroAmount.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="warn">{`報酬が0円の成果 ${formatNumber(preview.excludedZeroAmount.count)} 件は、支払えないため今回の締め対象から外れています。対象は「期間を締める」の確かめで見られます。`}</Notice></div>
         ) : null}
@@ -1199,7 +1203,7 @@ export default function PaymentTab() {
         <tbody>
           {paged.map((item) => {
             const summary = summaries.get(item.affiliateId)
-            const gross = item.grossAmount ?? item.amount + (item.deduction ?? 0)
+            const gross = item.grossAmount ?? item.amount + (item.deduction ?? 0) - (item.returned ?? 0)
             return (
               <Tr key={item.affiliateId} data-table-layout="columns">
                 <Td grow><FolderDotName>
@@ -1211,7 +1215,7 @@ export default function PaymentTab() {
                 <Td align="right" className={styles.colPayAmount}>
                   <span className={styles.stackEnd}>
                     <span className={styles.cellNum}>{formatYen(item.amount)}</span>
-                    <span className={styles.rowWrapEnd}><TruncatedText value={`元の報酬 ${formatYen(gross)} − 取消 ${formatYen(item.deduction ?? 0)}`} /></span>
+                    <span className={styles.rowWrapEnd}><TruncatedText value={`元の報酬 ${formatYen(gross)} − 取消 ${formatYen(item.deduction ?? 0)}${(item.returned ?? 0) > 0 ? ` ＋ 返す分 ${formatYen(item.returned ?? 0)}` : ''}`} /></span>
                   </span>
                 </Td>
                 <Td collapseAt="narrow" align="right" className={styles.colPayCount}><span className={styles.cellNum}>{`${formatNumber(item.conversionCount)} 件`}</span></Td>

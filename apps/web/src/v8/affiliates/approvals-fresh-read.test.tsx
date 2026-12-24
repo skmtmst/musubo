@@ -145,3 +145,12 @@ it('引き出しで結果が分からない時は、失敗と言い切らず確�
   expect(toastSpy).toHaveBeenCalledWith('成果を決められたか確認できません。今の状態を読み直します。', { tone: 'error' })
   expect(toastSpy).not.toHaveBeenCalledWith(expect.stringContaining('決められませんでした'))
 })
+
+it('認め直しを断られたら、入力の誤りとは言わず、理由と手で払う額をそのまま出す', async () => {
+  const reason = '認め直せませんでした。この成果は、差し引いた分を一度返しているため、もう一度は自動で返せません。払う場合は、¥300 を手で振り込んでください。'
+  render(<ApprovalsTab />)
+  server.send = async () => json({ success: false, code: 'approval_return_limit', error: reason, data: { id: 'ev-1', currentStatus: 'pending', amount: 300 } }, 422)
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(reason)
+  expect(screen.queryByText(/入力を直してください/)).toBeNull()
+})

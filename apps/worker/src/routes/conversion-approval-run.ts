@@ -11,6 +11,8 @@ type OfferActionFailures = Awaited<ReturnType<typeof runApprovedConversionOfferA
 
 export type ApprovalRun =
   | { kind: 'refused'; outcome: 'not_found' | 'conflict' | 'unbillable'; currentStatus: Decided['currentStatus'] }
+  /** 差し引いた分を一度返した成果。もう一度は返せないので、認め直しを断った。 */
+  | { kind: 'return_limit'; amount: number; currentStatus: Decided['currentStatus'] }
   | { kind: 'done'; alreadySet: boolean }
   /** 判断は保存済み。案件の動作だけが残った。 */
   | { kind: 'offer_actions_left'; failures: OfferActionFailures }
@@ -24,6 +26,11 @@ export function followupLeftMessage(status: Decision): string {
   return status === 'approved'
     ? '承認は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。もう一度送ると、残った処理だけをやり直します。'
     : '却下は保存しました。後の処理（報酬とマイルの取り消し）が終わっていません。もう一度送ると、残った処理だけをやり直します。';
+}
+
+/** 認め直しを断った理由と、手で払う案内。1件でもまとめてでも同じ文を出す。 */
+export function returnLimitMessage(amount: number): string {
+  return `認め直せませんでした。この成果は、差し引いた分を一度返しているため、もう一度は自動で返せません。払う場合は、¥${amount.toLocaleString('ja-JP')} を手で振り込んでください。`;
 }
 
 /**
@@ -45,6 +52,9 @@ export async function runConversionApproval(
   let audited = false;
   try {
     const decided = await decideConversionApproval(db, eventId, status, expectedStatus);
+    if (decided.outcome === 'return_limit') {
+      return { kind: 'return_limit', amount: decided.amount ?? 0, currentStatus: decided.currentStatus };
+    }
     if (decided.outcome !== 'updated' && decided.outcome !== 'already_set') {
       return { kind: 'refused', outcome: decided.outcome, currentStatus: decided.currentStatus };
     }

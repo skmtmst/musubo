@@ -192,7 +192,7 @@ export function AffiliateArchiveDialog({
 }
 
 /** 取り消し分の残り。unknown は読めない、shop は店のだれかに残りがあることだけが分かる。どちらも無いとは扱わない。 */
-type PendingDeduction = { amount: number; maybeMore: boolean } | 'unknown' | 'shop'
+type PendingDeduction = { amount: number; maybeMore: boolean; returned?: number } | 'unknown' | 'shop'
 
 /**
  * 月末の締めの見込みから、この人の取り消し分の残りを読む。引ききれない残りは店の合計しか無い。
@@ -206,9 +206,10 @@ async function readPendingDeduction(affiliateId: string, accountId: string): Pro
     /* 反映が終わっていない成果があると、見込みの差し引きは当てにならない。 */
     if ((response.data.unsyncedRewards?.count ?? 0) > 0) return 'unknown'
     const carried = response.data.carriedDeduction?.amount
-    if (row && row.deduction < row.grossAmount) return { amount: row.deduction, maybeMore: false }
+    const returned = row?.returned ?? 0
+    if (row && row.deduction < row.grossAmount + returned) return { amount: row.deduction, maybeMore: false, returned }
     if (carried === undefined) return 'unknown'
-    if (row && row.deduction > 0) return { amount: row.deduction, maybeMore: carried > 0 }
+    if (row && row.deduction > 0) return { amount: row.deduction, maybeMore: carried > 0, returned }
     return carried > 0 ? 'shop' : { amount: 0, maybeMore: false }
   } catch {
     return 'unknown'
@@ -218,8 +219,9 @@ async function readPendingDeduction(affiliateId: string, accountId: string): Pro
 function deductionText(pending: PendingDeduction): string | null {
   if (pending === 'unknown') return '取り消し分が残っているか、確認できませんでした。残っていても、この確定では差し引かれません。'
   if (pending === 'shop') return 'この店に、差し引ききれていない取り消し分があります。この人の分かは、ここでは分かりません。月末の締めで確かめてください。'
-  if (pending.amount <= 0) return null
-  return `取り消し分 ${yen(pending.amount)} は、この確定では差し引かれません。月末の締めで差し引きます。${pending.maybeMore ? 'これより多く残っているかは、ここでは分かりません。' : ''}`
+  const back = (pending.returned ?? 0) > 0 ? `前に差し引いた分のうち ${yen(pending.returned ?? 0)} は、月末の締めで返します。この確定には入りません。` : ''
+  if (pending.amount <= 0) return back || null
+  return `取り消し分 ${yen(pending.amount)} は、この確定では差し引かれません。月末の締めで差し引きます。${pending.maybeMore ? 'これより多く残っているかは、ここでは分かりません。' : ''}${back}`
 }
 
 /** 送る前にすでに済んでいた確定。statement が undefined の時は、明細の状態を読めていない。 */

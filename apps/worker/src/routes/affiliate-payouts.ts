@@ -189,7 +189,7 @@ affiliatePayouts.post(
       if (result.kind === 'debit_left') {
         return c.json({
           success: false, code: 'DEDUCTION_LEFT',
-          error: '前の取り消しの差し引きが残っている人がいるため、まだ締められません。何も締めていません',
+          error: '差し引いた分を、もう一度返す必要がある人がいるため、まだ締められません。何も締めていません',
           data: { affiliateCount: result.affiliateCount, amount: result.amount },
         }, 409);
       }

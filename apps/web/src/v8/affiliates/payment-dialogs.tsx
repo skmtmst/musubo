@@ -32,7 +32,7 @@ export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
 /**
  * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
  * lost は返事が途切れた時、refused は断られた時、tooMany は件数が多すぎて断られた時、
- * debitLeft は前の締めで引ききれなかった取り消しが残っていて断られた時（left は人数と残りの額）、
+ * debitLeft は差し引いた分をもう一度返す必要があって断られた時（left は人数とその額）、
  * unsynced は取り消しか承認の反映が終わっていない成果があって断られた時（left は件数と、画面から直せない件数と、直せる成果の友だちの名前）、
  * earlier は、その前に送った締めが済んだか分からないまま断られた時（この間は「何も締めていない」と言わない）、
  * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
@@ -82,12 +82,12 @@ function stoppedReason(about: Stopped): string[] {
   if (about.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。']
   if (about.reason === 'unsynced') return unsyncedReason()
   return [
-    '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
-    ...(about.left ? [`残っているのは ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
+    '差し引いた分を、もう一度返す必要がある人がいるため、', 'まだ締められません。',
+    ...(about.left ? [`対象は ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
   ]
 }
 
-function closeCheckSentences(check: CloseCheck, left: number): string[] {
+function closeCheckSentences(check: CloseCheck, left: boolean): string[] {
   const about = check.stage === 'unreadable' ? check.target : check
   if (about.reason === 'duplicate') {
     const heading = `前に送った操作で、締めてありました（${closedSummary(about.result)}）。`
@@ -107,7 +107,7 @@ function closeCheckSentences(check: CloseCheck, left: number): string[] {
   if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
   const wait = earlier ? ['少し待って、読み直してください。'] : []
   if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? unsyncedFix(about.left) : ['担当へ連絡してください。'])]
-  if (left === 0) return [...heading, '今、締められる成果はありません。', ...wait]
+  if (!left) return [...heading, '今、締められる成果はありません。', ...wait]
   return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
 }
 
@@ -128,6 +128,16 @@ function unsyncedLeftOf(data: unknown): UnsyncedLeft | null {
   if (typeof left?.count !== 'number' || typeof left.unfixableCount !== 'number') return null
   return { count: left.count, unfixableCount: left.unfixableCount, friendNames: Array.isArray(left.friendNames) ? left.friendNames.filter((name): name is string => typeof name === 'string') : [] }
 }
+
+/** 締める物があるか。成果が無くても、返す分だけで締められる。 */
+export const hasCloseTargets = (preview: Pick<AffiliateAccountSettlementPreview, 'conversionCount' | 'totalReturned'>) =>
+  preview.conversionCount > 0 || (preview.totalReturned ?? 0) > 0
+/** 払う額の内訳。差し引きも返す分も無ければ、元の報酬だけになる。 */
+export const amountBreakdown = (input: { gross: number; deduction: number; returned: number }, deductionWord: string) => [
+  `元の報酬 ${formatYen(input.gross)}`,
+  ...(input.deduction > 0 ? [`− ${deductionWord} ${formatYen(input.deduction)}`] : []),
+  ...(input.returned > 0 ? [`＋ 返す分 ${formatYen(input.returned)}`] : []),
+].join(' ')
 
 export const closedSummary = (result: Pick<AffiliateAccountSettlementResult, 'totalAmount' | 'conversionCount'>) =>
   `${formatYen(result.totalAmount)}・${formatNumber(result.conversionCount)} 件`
@@ -319,7 +329,7 @@ export function SettlementCloseDialog({
                 <Button type="button" onClick={() => { void readAgain(reread) }} disabled={busy}>今の状態を読み直す</Button>
               ) : undefined}
             >
-              <SentenceLines sentences={closeCheckSentences(check, preview.conversionCount)} />
+              <SentenceLines sentences={closeCheckSentences(check, hasCloseTargets(preview))} />
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>
@@ -328,8 +338,11 @@ export function SettlementCloseDialog({
               <dt>合計</dt>
               <dd>
                 {formatYen((duplicate ?? preview).totalAmount)}
-                {!duplicate && (preview.totalDeduction ?? 0) > 0 ? (
-                  <span className={styles.closeSub}>{`元の報酬 ${formatYen(preview.totalAmount + (preview.totalDeduction ?? 0))} − 取消の差し引き ${formatYen(preview.totalDeduction ?? 0)}`}</span>
+                {!duplicate && ((preview.totalDeduction ?? 0) > 0 || (preview.totalReturned ?? 0) > 0) ? (
+                  <span className={styles.closeSub}>{amountBreakdown({
+                    gross: preview.totalAmount + (preview.totalDeduction ?? 0) - (preview.totalReturned ?? 0),
+                    deduction: preview.totalDeduction ?? 0, returned: preview.totalReturned ?? 0,
+                  }, '取消の差し引き')}</span>
                 ) : null}
               </dd>
             </div>
@@ -359,8 +372,8 @@ export function SettlementCloseDialog({
               <Button
                 type="button"
                 variant="primary"
-                onClick={() => { if (preview.conversionCount) void closeSettlement() }}
-                disabled={busy || !preview.conversionCount || unreadable}
+                onClick={() => { if (hasCloseTargets(preview)) void closeSettlement() }}
+                disabled={busy || !hasCloseTargets(preview) || unreadable}
                 title={unreadable ? '今の状態を読み直すと押せます' : undefined}
                 busy={busy}
                 busyLabel="締めています"

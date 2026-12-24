@@ -81,13 +81,13 @@ describe('締めた成果の、取り消し→再承認→取り消し', () => {
     expect(await forecast(OCT)).toEqual([1000, 0, 0]);
   });
 
-  it('全額を差し引いた後：2回目の取り消しで、もう一度は引かない', async () => {
+  it('全額を差し引いた後：認め直すと次の締めで返す見込みになり、返す前の取り消しで元に戻る', async () => {
     await add('new', '2026-09-20', 1000);
     await reject();
     expect(await close(SEPT)).toMatchObject({ totalAmount: 700 });
     await add('later', '2026-10-05', 1000);
     await reapprove();
-    expect([entries(), await forecast(OCT)]).toEqual([RESTORED, [1000, 0, 0]]);
+    expect([entries(), await forecast(OCT)]).toEqual([RESTORED, [1300, 0, 0]]);
     await reject();
     expect([entries(), await forecast(OCT)]).toEqual([REVERSED, [1000, 0, 0]]);
     expect(await close(OCT)).toMatchObject({ kind: 'created', totalAmount: 1000 });
@@ -100,12 +100,12 @@ describe('締めた成果の、取り消し→再承認→取り消し', () => {
     await add('later', '2026-10-05', 1000);
     expect(await forecast(OCT)).toEqual([900, 100, 0]);
     await reapprove();
-    expect([entries(), await forecast(OCT)]).toEqual([RESTORED, [1000, 0, 0]]);
+    expect([entries(), await forecast(OCT)]).toEqual([RESTORED, [1200, 0, 0]]);
     await reject();
     expect([entries(), await forecast(OCT)]).toEqual([REVERSED, [900, 100, 0]]);
   });
 
-  it('残りを引けない締めは、払いすぎの金額で通さず、店の締めを1行も書かない', async () => {
+  it('前の締めで一部を引いた取り消しの残りを、次の締めで引き、ほかの人の締めも通す', async () => {
     await add('new', '2026-09-20', 200);
     await reject();
     await close(SEPT);
@@ -113,11 +113,9 @@ describe('締めた成果の、取り消し→再承認→取り消し', () => {
     await reject();
     await add('later', '2026-10-05', 1000);
     await add('other', '2026-10-06', 500, '2');
-    const counts = () => ['affiliate_settlements', 'affiliate_settlement_lines', 'affiliate_reward_entries'].map((table) => sqlite.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get());
-    const before = counts();
     expect(await forecast(OCT)).toEqual([1400, 100, 0]);
-    expect(await close(OCT)).toEqual({ kind: 'debit_left', affiliateCount: 1, amount: 100 });
-    expect(counts()).toEqual(before);
+    expect(await close(OCT)).toMatchObject({ kind: 'created', totalAmount: 1400, conversionCount: 2 });
+    expect(await forecast(OCT)).toEqual([0, 0, 0]);
   });
 
   it('差し引きの残りがある人に、今回の報酬が無ければ、ほかの人の締めは通す', async () => {

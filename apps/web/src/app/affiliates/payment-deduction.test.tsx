@@ -106,4 +106,12 @@ describe('R288 支払い画面の差し引き表示', () => {
     expect(screen.getByText(/締めたあとに取り消された分 ¥300 を差し引いています/)).toBeTruthy()
     expect(screen.getByText(/今回引ききれない ¥100 は次回へ繰り越し/)).toBeTruthy()
   })
+
+  test('認め直された分を返す時は、行と知らせに返す額を出す', async () => {
+    fixture.previewImpl = () => Promise.resolve({ success: true, data: { ...PREVIEW, totalAmount: 1000, totalReturned: 300, carriedDeduction: { count: 0, amount: 0 }, affiliates: [{ ...PREVIEW.affiliates[0], amount: 1000, returned: 300 }] } })
+    fixture.currentImpl = () => Promise.resolve({ success: true, data: null })
+    render(<AffiliatePaymentTab accountId="acc-1" />)
+    expect(await screen.findByText('元の報酬 ¥1,000 − 取消 ¥300 ＋ 返す分 ¥300')).toBeTruthy()
+    expect(screen.getByText('前に差し引いたあとで認め直された分 ¥300 を、今回の支払いで返します。')).toBeTruthy()
+  })
 })

@@ -135,3 +135,35 @@ describe('判断・台帳・マイル・知らせ', () => {
     expect([ledger(), followups()]).toEqual([['reversed', true], { grants: 1, reversals: 1, notices: 1 }]);
   });
 });
+
+describe('差し引いた分をもう一度返す必要がある認め直し', () => {
+  const MESSAGE = '認め直せませんでした。この成果は、差し引いた分を一度返しているため、もう一度は自動で返せません。払う場合は、¥300 を手で振り込んでください。';
+  const approve = { status: 'approved', expectedStatus: 'rejected' };
+  /** 差し引き → 返す → 差し引き、まで済んだ締めの行。 */
+  const deductedTwice = async () => {
+    await mouths.単体('approved', 'pending');
+    await mouths.単体('rejected', 'approved');
+    seedLedger(['reversed', true]);
+    for (const [index, amount] of [-300, 300, -300].entries()) {
+      sqlite.raw.exec(`INSERT INTO affiliate_settlements (id, organization_id, line_account_id, period_from, period_to, total_amount_minor, state, closed_by, idempotency_key, closed_at) VALUES ('s${index}', 'tenant-1', 'acc-1', '2026-08-01', '2026-08-31', 0, 'closed', 'owner-1', 's${index}', '2026-08-31');
+        INSERT INTO affiliate_settlement_lines (id, settlement_id, affiliate_id, entry_id, amount_minor) VALUES ('${amount > 0 ? 'return:' : ''}${index}', 's${index}', 'aff-1', 'debit', ${amount})`);
+    }
+  };
+
+  it('単体：理由と手で払う額を返し、判断・台帳・マイル・知らせを動かさない', async () => {
+    await deductedTwice();
+    const before = [ledger(), followups()];
+    const response = await send('/api/conversions/events/ev/approval', 'PATCH', approve);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ success: false, code: 'approval_return_limit', error: MESSAGE, data: { id: 'ev', currentStatus: 'rejected', amount: 300 } });
+    expect([ledger(), followups()]).toEqual(before);
+  });
+
+  it('まとめて：その1件だけ理由を付けて断り、残りは認める', async () => {
+    await deductedTwice();
+    sqlite.raw.exec(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, created_at) VALUES ('ev-2', 'cp-1', 'fr-1', 'aff-1', 'ref', '2026-09-02T00:00:00.000Z')`);
+    const response = await send('/api/conversions/approvals/bulk', 'POST', { items: [{ id: 'ev', ...approve }, { id: 'ev-2', status: 'approved', expectedStatus: 'pending' }] });
+    expect((await response.json() as { data: unknown }).data).toMatchObject({ succeeded: ['ev-2'], failed: [{ id: 'ev', error: MESSAGE }] });
+    expect((sqlite.raw.prepare(`SELECT approval_status AS s FROM conversion_events ORDER BY id`).all() as Array<{ s: string }>).map((row) => row.s)).toEqual(['rejected', 'approved']);
+  });
+});

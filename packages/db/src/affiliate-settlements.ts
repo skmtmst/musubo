@@ -1,3 +1,4 @@
+import { carryLineStatement, conversionLineSql, type CarryLine } from './affiliate-settlement-carry.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { sqlIdSet } from './id-queries.js';
 import { dbTableExists } from './utils.js';
@@ -649,17 +650,10 @@ export function settlementWriteStatements(
     targets: SettlementWriteTarget[];
     now: string;
     /**
-     * 全体締めが同時に付ける取消(entry_id 参照)の消費行。
-     * 別締めに先取りされて1行でも欠けたら、報酬行もろとも巻き戻す。
-     * 個別締めは渡さない(従来どおり報酬行だけを見る)。
+     * 差し引きと返す行。別の締めが先に使っていて1行でも書けなければ、報酬の行もろとも巻き戻す。
+     * 個別締めは渡さない（報酬の行だけを見る）。
      */
-    expectedDebitEntryIds?: string[];
-    /**
-     * 取り込む取消行。巻き戻し文より先に積むため、ここで受け取る。
-     * amount は負数(差し引き)。書込みは条件付きで、別締めが先に同じ
-     * 取消を付けていたら0行になる(entry_id の UNIQUE との二重構え)。
-     */
-    debitLines?: Array<{ debitId: string; affiliateId: string; amount: number }>;
+    carryLines?: CarryLine[];
     /** 保留日数を数える時点。読んだ時と同じ値を渡し、書込みの瞬間にも同じ条件を満たす行だけを書く。 */
     asOf: string;
     /**
@@ -712,32 +706,27 @@ export function settlementWriteStatements(
     );
   }
 
-  // 取消の消費行は報酬行の直後・巻き戻し文より先に積む。
-  // 順序が逆だと巻き戻しがまだ無い行を数えて締めごと消してしまう。
-  for (const line of input.debitLines ?? []) {
-    statements.push(db.prepare(
-      `INSERT INTO affiliate_settlement_lines
-         (id, settlement_id, affiliate_id, entry_id, amount_minor, status, created_at)
-       SELECT ?, ?, ?, ?, ?, 'included', ?
-        WHERE NOT EXISTS (
-          SELECT 1 FROM affiliate_settlement_lines slx WHERE slx.entry_id = ?
-        ) AND EXISTS (SELECT 1 FROM affiliate_settlements WHERE id = ?)`,
-    ).bind(crypto.randomUUID(), input.settlementId, line.affiliateId, line.debitId, line.amount, input.now, line.debitId, input.settlementId));
+  // 差し引きと返す行は、報酬の行の直後・巻き戻し文より先に積む。
+  // 順序が逆だと、巻き戻しがまだ無い行を数えて締めごと消してしまう。
+  const carryLineIds: string[] = [];
+  for (const line of input.carryLines ?? []) {
+    const { lineId, statement } = carryLineStatement(db, { settlementId: input.settlementId, now: input.now, line });
+    carryLineIds.push(lineId);
+    statements.push(statement);
   }
 
   // 巻き戻しの3文。fenceを通らなかった対象が1件でもあれば、この確定で
   // 書いた明細行 → credit → header の順に消す(子から先に消してFKを壊さない)。
   // 述語はいずれも「自分が消す表」を数えないため、途中経過に左右されない。
-  // 取消の消費行も数える。別締めに先取りされて欠けたら、
+  // 差し引きと返す行も数える。別締めに先取りされて欠けたら、
   // 報酬行が全部書けていても締めごと消す(部分適用は残らない)。
   const writtenEntries =
     `(SELECT COUNT(*) FROM affiliate_reward_entries re
        WHERE substr(re.idempotency_key, 1, ?) = ?)`;
-  const debitIds = input.expectedDebitEntryIds ?? [];
-  const writtenDebits = debitIds.length > 0
+  const writtenCarries = carryLineIds.length > 0
     ? ` OR (SELECT COUNT(*) FROM affiliate_settlement_lines sl2
              WHERE sl2.settlement_id = ?
-               AND sl2.entry_id IN (${sqlIdSet(debitIds).sql})) <> ?`
+               AND sl2.id IN (${sqlIdSet(carryLineIds).sql})) <> ?`
     : '';
   const unseenLeft = input.wholeOf
     ? ` OR EXISTS (SELECT 1 ${unsettledConversionsSql()} AND ROUND(calc.amount_minor) > 0)`
@@ -747,10 +736,10 @@ export function settlementWriteStatements(
   statements.push(
     db.prepare(
       `DELETE FROM affiliate_settlement_lines
-        WHERE settlement_id = ? AND (${writtenEntries} <> ?${writtenDebits}${unseenLeft})`,
+        WHERE settlement_id = ? AND (${writtenEntries} <> ?${writtenCarries}${unseenLeft})`,
     ).bind(
       input.settlementId, entryKeyPrefix.length, entryKeyPrefix, input.targets.length,
-      ...(debitIds.length > 0 ? [input.settlementId, ...sqlIdSet(debitIds).binds, debitIds.length] : []),
+      ...(carryLineIds.length > 0 ? [input.settlementId, ...sqlIdSet(carryLineIds).binds, carryLineIds.length] : []),
       ...(input.wholeOf
         ? unsettledConversionBinds({ ...input, affiliateId: input.wholeOf.affiliateId, now: input.asOf })
         : []),
@@ -1119,7 +1108,7 @@ async function findSettledByKey(
 ): Promise<ConfirmAffiliateSettlementResult | null> {
   const row = await db.prepare(
     `SELECT id, affiliate_id, total_amount_minor, closed_at, request_fingerprint,
-            (SELECT COUNT(*) FROM affiliate_settlement_lines WHERE settlement_id = affiliate_settlements.id) AS line_count
+            (SELECT COUNT(*) FROM affiliate_settlement_lines sl WHERE sl.settlement_id = affiliate_settlements.id AND ${conversionLineSql('sl')}) AS line_count
        FROM affiliate_settlements
       WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<{

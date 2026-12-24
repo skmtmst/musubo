@@ -179,6 +179,8 @@ export type AffiliateAccountSettlementPreview = {
     grossAmount: number
     /** 今回差し引く取消額。無いときは 0。 */
     deduction: number
+    /** 前に差し引いた後で認め直され、今回返す額。古いWorkerでは付かない。 */
+    returned?: number
     conversionCount: number
     /** 管理画面へ口座番号を返さず、登録の有無だけを扱う。 */
     bankProfileRegistered: boolean
@@ -212,6 +214,8 @@ export type AffiliateAccountSettlementPreview = {
    * 古いWorkerでは付かないので、画面側は未設定でも動くこと。
    */
   totalDeduction?: number
+  /** 前に差し引いた後で認め直され、今回返す額の合計。古いWorkerでは付かない。 */
+  totalReturned?: number
   carriedDeduction?: {
     count: number
     amount: number
