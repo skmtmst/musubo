@@ -69,7 +69,7 @@ async function api(path: string, method: string, body?: unknown) {
     headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify(body ?? {}),
   }, { DB: testDb.db, WORKER_URL: 'https://worker.example.com', API_KEY: 'unused' } as unknown as Env['Bindings']);
-  return { status: response.status, body: await response.json().catch(() => ({})) as { error?: string; code?: string } };
+  return { status: response.status, body: await response.json().catch(() => ({})) as { error?: string; code?: string; data?: { id: string } } };
 }
 
 const ACTIONS: Array<[string, string, (suffix: string) => Record<string, unknown>]> = [
@@ -165,8 +165,8 @@ describe('開始タグ（triggerTagId）の保存', () => {
 
   it.each([null, ''])('作成：タグの指定なし（%j）は、そのまま作れる', async (tagId) => {
     const before = count();
-    expect((await create('acc-1', tagId)).status).toBe(201);
-    expect(count()).toBe(before + 1);
+    const created = await create('acc-1', tagId);
+    expect([created.status, saved(created.body.data!.id)?.trigger_tag_id, count()]).toEqual([201, null, before + 1]);
   });
 
   it.each(['shared', 'store'])('更新：%s のシナリオは、別の統括のタグと無いタグを同じ文で断り、ほかの欄も書かない', async (id) => {
@@ -311,5 +311,7 @@ describe('保存済みの設定の実行', () => {
       action_type: 'tag' as const, config_json: JSON.stringify({ op: 'add', tagIds: ['tag-other'] }), condition_json: null, repeat_on_refire: 1 };
     expect(await runActionRows(testDb.db, [row], 'friend-other')).toMatchObject({ executed: 1 });
     expect(list('SELECT tag_id FROM friend_tags')).toEqual([{ tag_id: 'tag-other' }]);
+    const mark = { ...row, action_type: 'support_mark' as const, config_json: JSON.stringify({ markId: 'mark-other' }) };
+    expect(await runActionRows(testDb.db, [mark], 'friend-other')).toMatchObject({ executed: 1 });
   });
 });
