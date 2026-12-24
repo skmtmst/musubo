@@ -132,7 +132,7 @@ describe('手動と自動が重なった時', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('自動の再開の権利を取った後に手で止め直したら、届いた再開でも受付中に書かない', async () => {
+  it('自動の再開の権利を取った後に手でもう一度止めたら、届いた再開でも受付中に書かない', async () => {
     seedStop({ until: EXPIRES });
     at(EXPIRES);
     const restore = aroundClaim({ after: async () => { expect((await stop(['demaecan'], '60m')).status).toBe(200); } });
