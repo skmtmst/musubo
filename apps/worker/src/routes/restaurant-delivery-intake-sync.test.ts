@@ -112,7 +112,7 @@ function post(path: string, body: unknown, confirm?: string, ctx?: ExecutionCont
   if (confirm) headers['x-confirm-irreversible'] = confirm;
   return app().request(`/api/restaurant-test/delivery${path}?account_id=account-2`, { method: 'POST', headers, body: JSON.stringify(body) }, env, ctx);
 }
-type ListedService = { service: string; intakeStatus: string; version: number; sync?: string };
+type ListedService = { service: string; intakeStatus: string; version: number; sync?: string; checkMark?: number };
 async function list(ctx?: ExecutionContext): Promise<Record<string, ListedService>> {
   const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env, ctx);
   expect(response.status).toBe(200);
@@ -128,8 +128,10 @@ function stop(services: Service[], preset = '30m', ctx?: ExecutionContext) {
 function resume(services: Service[], ctx?: ExecutionContext) {
   return post('/intake/resume', { services }, undefined, ctx);
 }
-function ack(service: Service, expectedVersion: number) {
-  return post('/intake/check-confirmed', { service, expectedVersion });
+/** checkMark を渡さなければ、今の一覧の印（画面が今見ている物）を使う。 */
+async function ack(service: Service, expectedVersion: number, checkMark?: number) {
+  const mark = checkMark ?? (await list())[service]?.checkMark;
+  return post('/intake/check-confirmed', { service, expectedVersion, checkMark: mark });
 }
 function state(service: Service) {
   return testDb.raw.prepare(`SELECT intake_status, stop_until, version, needs_check_since, checked_through_version
@@ -247,7 +249,7 @@ describe('手動と自動が重なった時', () => {
     } finally { spy.mockRestore(); }
     expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(0);
     at(EXPIRES + 60);
-    await sweepIntakeSync(env, EXPIRES + 60, async () => true);
+    await sweepIntakeSync(env, async () => true);
     expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
     expect(remote.demaecan).toBe('open');
     expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
@@ -367,8 +369,9 @@ describe('要確認と［確かめました］', () => {
     const version = await unknownResumeThenStop();
     const slow = gated();
     replies = [slow.reply];
+    const before = sent.length;
     const pressing = stop(['demaecan'], '60m');
-    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ action: 'stop' }));
+    await vi.waitFor(() => expect(sent).toHaveLength(before + 1));
     const during = await ack('demaecan', version);
     expect(during.status).toBe(409);
     expect(await during.json()).toMatchObject({ code: 'INTAKE_SENDING' });
@@ -454,7 +457,7 @@ describe('毎分の処理', () => {
   }
 
   it('対象が無い時は何も送らずに終わる', async () => {
-    expect(await sweepIntakeSync(env, NOW_SEC, async () => true)).toEqual({ checked: 0, failed: 0 });
+    expect(await sweepIntakeSync(env, async () => true)).toEqual({ checked: 0, attempted: 0, failed: 0 });
     expect(sent).toHaveLength(0);
   });
 
@@ -464,16 +467,18 @@ describe('毎分の処理', () => {
     addStore('store-b', 'account-b', true);
     addStore('store-off', 'account-off', false);
     at(EXPIRES);
-    const first = await sweepIntakeSync(env, EXPIRES, (account) => restaurantDeliveryAllowedForAccount(env, account), 2);
-    expect(first.checked).toBe(2);
+    const first = await sweepIntakeSync(env, (account) => restaurantDeliveryAllowedForAccount(env, account), { limit: 2 });
+    // 上限は実際に送った数で数える（対象外の店は数えない）。
+    expect(first).toMatchObject({ checked: 4, attempted: 2 });
+    expect(testDb.raw.prepare(`SELECT COUNT(*) AS n FROM rt_delivery_dispatches WHERE action = 'intake_resume'`).get()).toEqual({ n: 2 });
     let calls = 0;
-    const result = await sweepIntakeSync(env, EXPIRES, async (account) => {
+    const result = await sweepIntakeSync(env, async (account) => {
       calls += 1;
       if (calls === 1) throw new Error('boom');
       return restaurantDeliveryAllowedForAccount(env, account);
     });
     expect(result.failed).toBe(1);
-    await sweepIntakeSync(env, EXPIRES, (account) => restaurantDeliveryAllowedForAccount(env, account));
+    await sweepIntakeSync(env, (account) => restaurantDeliveryAllowedForAccount(env, account));
     const resumedStores = testDb.raw.prepare(`SELECT DISTINCT store_id FROM rt_delivery_dispatches WHERE action = 'intake_resume' ORDER BY store_id`).all();
     expect(resumedStores).toEqual([{ store_id: 'store-b' }, { store_id: 'store-shibuya' }]);
     expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
@@ -496,7 +501,7 @@ describe('記録の列より前の行（DB の更新の前に書かれた行）'
     insertLegacy('legacy-failed', 'retryable_failed', NOW_SEC - 7200);
     const listed = await list();
     expect(syncOf(listed, 'demaecan')).toBe('confirmed');
-    expect(await sweepIntakeSync(env, NOW_SEC, async () => true)).toEqual({ checked: 0, failed: 0 });
+    expect(await sweepIntakeSync(env, async () => true)).toEqual({ checked: 0, attempted: 0, failed: 0 });
     expect(sent).toHaveLength(0);
     expect(testDb.raw.prepare(`SELECT id, status, target_version FROM rt_delivery_dispatches ORDER BY id`).all()).toEqual([
       { id: 'legacy-failed', status: 'retryable_failed', target_version: null },
@@ -572,7 +577,7 @@ describe('レビュー（Gemini）の再現', () => {
     return { reply, release };
   }
   async function sweep(allowed: (account: string) => Promise<boolean> = async () => true, limit?: number) {
-    return sweepIntakeSync(env, Math.floor(Date.now() / 1000), allowed, limit);
+    return sweepIntakeSync(env, allowed, { limit });
   }
   /** 画面が見た状態（一覧の版と確認の印）のまま［確かめました］を押す。 */
   async function ackSeen(service: Service, seen?: ListedService & { checkMark?: number }) {
@@ -781,8 +786,21 @@ describe('レビュー（Gemini）の再現', () => {
     expect(await restaurantDeliveryAllowedForAccount(env, 'account-2')).toBe(false);
     testDb.raw.prepare(`UPDATE line_accounts SET archived_at = NULL, is_active = 0 WHERE id = 'account-2'`).run();
     expect(await restaurantDeliveryAllowedForAccount(env, 'account-2')).toBe(false);
-    testDb.raw.prepare(`UPDATE line_accounts SET is_active = 1 WHERE id = 'account-2'`).run();
-    testDb.raw.prepare(`UPDATE tenants SET status = 'suspended' WHERE id = ?`).run(TENANT);
-    expect(await restaurantDeliveryAllowedForAccount(env, 'account-2')).toBe(false);
+    // 既定の統括は止められないので、別の統括の店で確かめる。
+    addStoreWithTenant('store-c', 'account-c', true);
+    expect(await restaurantDeliveryAllowedForAccount(env, 'account-c')).toBe(true);
+    testDb.raw.prepare(`UPDATE tenants SET status = 'suspended' WHERE id = 'tenant-store-c'`).run();
+    expect(await restaurantDeliveryAllowedForAccount(env, 'account-c')).toBe(false);
+  });
+});
+
+describe('毎分の処理の時間の上限', () => {
+  it('時間の上限を使い切ったら、残りは次の回に回す（送らない）', async () => {
+    await stop(['demaecan']);
+    at(EXPIRES);
+    expect(await sweepIntakeSync(env, async () => true, { budgetMs: 0 })).toMatchObject({ attempted: 0 });
+    expect(sent).toHaveLength(1);
+    expect(await sweepIntakeSync(env, async () => true)).toMatchObject({ attempted: 1 });
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
   });
 });
