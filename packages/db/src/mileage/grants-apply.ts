@@ -2,6 +2,7 @@ import { resolveRankMileageMultiplier, resolveMileageMultiplier } from './multip
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { jstNow } from '../utils.js';
 import { type ReferralMileageBeneficiary, type MileageLedgerEntry, type ApplyMileageRulesInput, type EngagementEvent, type MileageRuleRow, type MileageRuleConditions } from './types.js';
+import { ownApprovalOf } from './conversion-decision.js';
 import { resolvePinnedRuleRow } from './rules.js';
 import { postMileageEntry, recordEngagementEvent, enqueueMileageEvent } from './events.js';
 import { resolveReferralMileageBeneficiary, mileageGrantExpiresAt, getMileageAvailableBalance, reserveMileageGrantNotification, renderMileageGrantNotification, reverseMileageGrantsForCancellation } from './grants-beneficiaries.js';
@@ -37,6 +38,8 @@ export async function applyMileageRulesImmediately(
     metadata,
     occurredAt,
   });
+  // musubo の承認から生まれた出来事なら、積んだ時の承認のままの時だけ付ける。
+  const onlyWhile = await ownApprovalOf(db, event.id);
 
   // snapshot がある行は固定版を、無い行(NULL 互換)は従来どおり live を読む。
   // 全店共通(line_account_id IS NULL)は版を持たないので、どちらの場合も live を読む。
@@ -243,6 +246,7 @@ export async function applyMileageRulesImmediately(
     // m22o: 公開版の有効期限を台帳へ残す。使い道の山へ写る既存の仕組みが拾う。
     const expiresAt = mileageGrantExpiresAt(occurredAt, rule.expires_after_days ?? null);
     const entry = await postMileageEntry(db, {
+      onlyWhile,
       programId: rule.program_id,
       beneficiaryUserId,
       beneficiaryFriendId,

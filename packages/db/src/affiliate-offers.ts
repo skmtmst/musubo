@@ -1,5 +1,5 @@
 import { secondReturnAmount, secondReturnNeededSql } from './affiliate-settlement-carry.js';
-import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
+import { DECIDED_AT_SQL, hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from './id-queries.js';
@@ -383,10 +383,10 @@ async function writeApprovalDecision(
   const [decided] = await db.batch([
     db.prepare(
       `UPDATE conversion_events
-          SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
+          SET approval_status = ?, approved_at = ${DECIDED_AT_SQL}${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
         WHERE id = ? AND affiliate_id IS NOT NULL AND ${matches}${
         status === 'approved' ? ` AND NOT ${secondReturnNeededSql('conversion_events.id')}` : ''}`,
-    ).bind(status, now, eventId, ...binds),
+    ).bind(status, now, now, eventId, ...binds),
     ...rewardLedgerStatements(db, eventId, status, now),
   ]);
   return (decided?.meta?.changes ?? 0) > 0;

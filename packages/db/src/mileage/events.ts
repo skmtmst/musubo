@@ -1,17 +1,9 @@
 import { dbTableExists, jstNow, toJstString } from '../utils.js';
-import { type ConversionDecisionGuard, type RecordEngagementEventInput, type EngagementEvent, type EnqueueMileageEventInput, type PostMileageEntryInput, type MileageLedgerEntry } from './types.js';
+import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMileageEventInput, type PostMileageEntryInput, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
+import { guardedValues } from './conversion-decision.js';
 
-/** 値の並びを、判断が版のままの時だけ入る形にする。条件が無い時は、いつもの VALUES。 */
-function guardedValues(count: number, guard: ConversionDecisionGuard | undefined): { sql: string; binds: Array<string | null> } {
-  const marks = Array.from({ length: count }, () => '?').join(', ');
-  if (!guard) return { sql: `VALUES (${marks})`, binds: [] };
-  return {
-    sql: `SELECT ${marks} WHERE EXISTS (SELECT 1 FROM conversion_events WHERE id = ? AND approval_status = ? AND approved_at IS ?)`,
-    binds: [guard.eventId, guard.status, guard.decidedAt],
-  };
-}
 
 /**
  * Persist one normalized user action exactly once.

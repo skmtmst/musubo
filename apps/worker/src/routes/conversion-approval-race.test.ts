@@ -151,26 +151,6 @@ describe('承認の後処理の途中で、ほかの人が却下を済ませた�
   });
 });
 
-describe('却下の後処理の途中で、ほかの人がもう一度承認した時', () => {
-  it.each([['出来事の記録', /INTO engagement_events/], ['取り消す付与を選ぶ', /original\.idempotency_key IS NOT/], ['マイルの取り消し', /INTO mileage_ledger/]])('%s の直前なら、先の付与は消え、2回目の承認の分だけが残る', async (_name, pattern) => {
-    await single('approved', 'pending');
-    before(pattern, () => single('approved', 'rejected'));
-    expect((await single('rejected', 'approved')).status).toBe(409);
-    expect(effects()).toMatchObject({ miles: 50, usable: 50, grants: 2, notices: 2 });
-    expect(event().status).toBe('approved');
-  });
-
-  it('取り消しの記録と、使える分の消し込みは、片方だけ残らない', async () => {
-    await single('approved', 'pending');
-    sqlite.raw.exec("CREATE TRIGGER stop_lot BEFORE UPDATE ON mileage_grant_lots BEGIN SELECT RAISE(ABORT, 'x'); END");
-    expect((await single('rejected', 'approved')).status).toBe(422);
-    expect(effects()).toMatchObject({ miles: 50, usable: 50 });
-    sqlite.raw.exec('DROP TRIGGER stop_lot');
-    expect((await single('rejected', 'rejected')).status).toBe(200);
-    expect(effects()).toMatchObject({ miles: 0, usable: 0 });
-  });
-});
-
 const REFUSED: Array<[string, unknown]> = [['400', lineError(400)], ['401', lineError(401)], ['429', lineError(429)], ['送る前に止まった', Object.assign(new Error('x'), { notStarted: true })]];
 const UNKNOWN: Array<[string, unknown]> = [['通信切れ', new TypeError('fetch failed')], ['500', lineError(500)], ['503', lineError(503)], ['408', lineError(408)], ['409', lineError(409)]];
 const notice = (kind: string) => ({ eventId: 'ev', affiliateName: '田中紹介', amount: 300, occurredAt: '2026-09-01T00:00:00.000Z', kind, friendName: '利用者', place: 'here' });

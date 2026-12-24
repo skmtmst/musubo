@@ -1,5 +1,5 @@
 import { dbTableExists } from '../utils.js';
-import { type AffiliateConversionMileageContext, type ConversionDecisionGuard, type MileageLedgerEntry } from './types.js';
+import { type AffiliateConversionMileageContext, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID } from './program.js';
 import { recordEngagementEvent, enqueueMileageEvent, postMileageEntry } from './events.js';
 import { resolveMileageSource } from './source.js';
@@ -9,7 +9,7 @@ import { resolveMileageSource } from './source.js';
  * Project one ASP approval decision into the generic mileage foundation.
  * Repeated calls are safe. Rejection appends compensating entries instead of
  * deleting or editing the original grants, preserving a complete audit trail.
- * decidedAt は確かめた判断の版。書く瞬間に判断か版が変わっていれば、何も書かずに例外にする。
+ * decidedAt は確かめた判断の版。承認では、書く瞬間に却下か別の版になっていれば、何も書かずに例外にする。
  */
 export async function syncAffiliateConversionMileage(
   db: D1Database,
@@ -67,7 +67,7 @@ export async function syncAffiliateConversionMileage(
   // 紹介成果の承認自体は維持し、ECが管理する店の台帳・付与キューは触らない。
   if (context.beneficiary_line_account_id && await resolveMileageSource(db, context.beneficiary_line_account_id) === 'ec') return;
 
-  const onlyWhile: ConversionDecisionGuard = { eventId, status, decidedAt: context.approved_at };
+  const onlyWhile = status === 'approved' ? { eventId, decidedAt: context.approved_at } : null;
   const programId = context.mileage_program_id ?? DEFAULT_MILEAGE_PROGRAM_ID;
   const decisionVersion = context.approved_at ?? `legacy-${status}`;
   const occurredAt = context.approved_at ?? context.created_at;
@@ -111,9 +111,6 @@ export async function syncAffiliateConversionMileage(
   }
 
   if (status === 'approved') {
-    const grantKey = `affiliate-conversion-grant:${eventId}:${decisionVersion}`;
-    // 却下の取り消しが済む前に、もう一度承認されることがある。別の判断の付与を残さない。
-    await reverseGrants(grantKey);
     // 承認時に凍結したマイル数があれば、変更後の案件設定ではなく
     // 凍結値を使う。0 の凍結も有効（0 のまま完了し、後日の再送で増えない）。
     const rewardMiles = context.frozen_miles ?? context.reward_miles ?? 0;
@@ -132,54 +129,55 @@ export async function syncAffiliateConversionMileage(
         : '紹介成果承認',
       source: 'affiliate_conversion',
       sourceEventId: eventId,
-      idempotencyKey: grantKey,
+      idempotencyKey: `affiliate-conversion-grant:${eventId}:${decisionVersion}`,
       metadata: { offerId: context.offer_id, offerName: context.offer_name },
       occurredAt,
     });
     return;
   }
-  await reverseGrants(null);
 
-  /** まだ取り消していない付与を取り消す。except は、この判断で付ける分の鍵。 */
-  async function reverseGrants(except: string | null): Promise<void> {
-    const grants = await db
-      .prepare(
-        `SELECT original.*
-           FROM mileage_ledger original
-           LEFT JOIN mileage_ledger reversal ON reversal.reverses_entry_id = original.id
-          WHERE original.program_id = ?
-            AND original.source = 'affiliate_conversion'
-            AND original.source_event_id = ?
-            AND original.entry_type = 'grant'
-            AND original.status = 'available'
-            AND original.idempotency_key IS NOT ?
-            AND reversal.id IS NULL`,
-      )
-      .bind(programId, eventId, except)
-      .all<MileageLedgerEntry>();
+  const grants = await db
+    .prepare(
+      `SELECT original.*
+         FROM mileage_ledger original
+         LEFT JOIN mileage_ledger reversal ON reversal.reverses_entry_id = original.id
+        WHERE original.program_id = ?
+          AND original.source = 'affiliate_conversion'
+          AND original.source_event_id = ?
+          AND original.entry_type = 'grant'
+          AND original.status = 'available'
+          AND reversal.id IS NULL`,
+    )
+    .bind(programId, eventId)
+    .all<MileageLedgerEntry>();
 
-    for (const grant of grants.results) {
-      await postMileageEntry(db, {
-        onlyWhile,
-        programId,
-        beneficiaryUserId: grant.beneficiary_user_id,
-        beneficiaryFriendId: grant.beneficiary_friend_id,
-        engagementEventId: event.id,
-        entryType: 'reversal',
-        status: 'available',
-        amount: -grant.amount,
-        reason: '紹介成果の却下による取消',
-        source: 'affiliate_conversion',
-        sourceEventId: eventId,
-        idempotencyKey: `affiliate-conversion-reversal:${grant.id}`,
-        reversesEntryId: grant.id,
-        // 取り消した付与の未使用分を、同じまとまりで交換対象から外す。交換の内訳は
-        // ロットから選ぶため、台帳の取消だけでは取消済みロットが使われてしまう。
-        // 使い切った分は交換側の予約が残り、未使用分だけを無効化する。
-        voidReversedGrantLot: true,
-        metadata: { originalEntryId: grant.id },
-        occurredAt,
-      });
+  for (const grant of grants.results) {
+    await postMileageEntry(db, {
+      programId,
+      beneficiaryUserId: grant.beneficiary_user_id,
+      beneficiaryFriendId: grant.beneficiary_friend_id,
+      engagementEventId: event.id,
+      entryType: 'reversal',
+      status: 'available',
+      amount: -grant.amount,
+      reason: '紹介成果の却下による取消',
+      source: 'affiliate_conversion',
+      sourceEventId: eventId,
+      idempotencyKey: `affiliate-conversion-reversal:${grant.id}`,
+      reversesEntryId: grant.id,
+      metadata: { originalEntryId: grant.id },
+      occurredAt,
+    });
+    // 取り消した付与の未使用分を交換対象から外す。交換の内訳は
+    // ロットから選ぶため、台帳の取消だけでは取消済みロットが使われてしまう。
+    // 使い切った分は交換側の予約が残り、未使用分だけを無効化する。
+    // 再送では取消済みのため grants に載らず、ここも再実行されない。
+    if (await dbTableExists(db, 'mileage_grant_lots')) {
+      await db.prepare(
+        `UPDATE mileage_grant_lots
+            SET remaining_amount = 0, status = 'void'
+          WHERE ledger_entry_id = ? AND status = 'available'`,
+      ).bind(grant.id).run();
     }
   }
 }
