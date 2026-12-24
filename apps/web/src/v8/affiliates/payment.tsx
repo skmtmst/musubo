@@ -962,7 +962,11 @@ export default function PaymentTab() {
     }
   }
 
-  const download = (downloadUrl: string) => {
+  const download = (downloadUrl: string | null) => {
+    if (downloadUrl === null) {
+      notifyToast('振込する人はいません。銀行用のファイルはありません。')
+      return
+    }
     const anchor = document.createElement('a')
     anchor.href = `${process.env.NEXT_PUBLIC_API_URL ?? ''}${downloadUrl}`
     anchor.download = ''

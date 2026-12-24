@@ -444,6 +444,66 @@ describe('振込データと締めの金額の照合', () => {
     expect((await mark(batch.id)).kind).toBe('changed');
   });
 
+  // 田中さんの行は 700円と -300円の2行。口座の列が1つでも違えば、CSVでは別の行になる。
+  it.each([
+    ['銀行コード', 'bank_code', '0002'], ['銀行名', 'bank_name', '別の銀行'], ['支店コード', 'branch_code', '002'], ['支店名', 'branch_name', '別の支店'],
+    ['口座の種類', 'account_type', 'checking'], ['口座番号', 'account_number_encrypted', '別の暗号文'], ['末尾4桁', 'account_last4', '9999'], ['名義', 'account_holder_name', 'ﾍﾞﾂ'],
+  ])('同じ人の行で%sだけが違う振込データは、人ごとの合計が合っていても書き出さない', async (_name, column, value) => {
+    const batch = await made();
+    expect(sqlite.prepare(`UPDATE affiliate_payout_batch_lines SET ${column} = ? WHERE affiliate_id = 'affiliate-1' AND amount_minor < 0`).run(value).changes).toBe(1);
+    expect(await agree(batch.id)).toBe(false);
+    expect(await mark(batch.id)).toEqual({ kind: 'changed' });
+    expect(sqlite.prepare('SELECT state, version FROM affiliate_payout_batches').get()).toEqual({ state: 'created', version: 1 });
+  });
+
+  it('口座が2つに分かれた行が、どちらもプラスの額でも書き出さない', async () => {
+    const batch = await made();
+    change("UPDATE affiliate_settlement_lines SET amount_minor = 200 WHERE settlement_id = 's' AND affiliate_id = 'affiliate-1'");
+    sqlite.exec("UPDATE affiliate_payout_batch_lines SET amount_minor = 200 WHERE affiliate_id = 'affiliate-1'");
+    expect(await agree(batch.id)).toBe(true);
+    sqlite.exec("UPDATE affiliate_payout_batch_lines SET account_last4 = '9999' WHERE id = (SELECT id FROM affiliate_payout_batch_lines WHERE affiliate_id = 'affiliate-1' LIMIT 1)");
+    expect(await agree(batch.id)).toBe(false);
+    expect((await mark(batch.id)).kind).toBe('changed');
+  });
+
+  it('同じ人の行に違う口座を書こうとした時は、作成を丸ごと取り消し、口座を返事に出さない', async () => {
+    const mixed = new Proxy(db, {
+      get: (target, key) => key === 'prepare'
+        ? (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.includes('LEFT JOIN affiliate_bank_profiles')) return statement;
+          return { bind: (...values: unknown[]) => ({ all: async () => {
+            const found = await statement.bind(...values).all<{ amount_minor: number; account_last4: string }>();
+            return { ...found, results: found.results.map((row) => row.amount_minor < 0 ? { ...row, account_last4: '9999' } : row) };
+          } }) };
+        }
+        : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target),
+    });
+    expect(await make(mixed)).toEqual({ kind: 'amount_mismatch' });
+    expect([count('affiliate_payout_batches'), count('affiliate_payout_batch_lines')]).toEqual([0, 0]);
+    expect((await make()).kind).toBe('created');
+  });
+
+  it('振込データを書く途中のほかの失敗は、金額の違いと言わずに投げる', async () => {
+    const broken = new Proxy(db, {
+      get: (target, key) => key === 'batch'
+        ? async () => { throw new Error('D1_ERROR: database is locked'); }
+        : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target),
+    });
+    await expect(make(broken)).rejects.toThrow('database is locked');
+  });
+
+  it('0円になった人の行が残っている振込データは、その人を出さずに書き出せる', async () => {
+    const batch = await made();
+    change("UPDATE affiliate_settlement_lines SET amount_minor = CASE WHEN amount_minor < 0 THEN -700 ELSE amount_minor END WHERE settlement_id = 's' AND affiliate_id = 'affiliate-1'");
+    change("UPDATE affiliate_settlements SET total_amount_minor = 1000 WHERE id = 's'");
+    sqlite.exec("UPDATE affiliate_payout_batch_lines SET amount_minor = -700 WHERE amount_minor < 0; UPDATE affiliate_payout_batches SET total_amount_minor = 1000");
+    const data = (await getAffiliatePayoutBatchExport(db, { ...SCOPE, batchId: batch.id }))!;
+    expect(data.amountsAgree).toBe(true);
+    expect(data.lines.map((line) => [line.affiliateId, line.amount])).toEqual([['affiliate-2', 1000]]);
+    expect((await mark(batch.id)).kind).toBe('exported');
+  });
+
   it('行の数が入っている振込データでも、開き直す時と同じ操作を送り直す時に、人数を数え直す', async () => {
     const batch = await made();
     sqlite.exec('UPDATE affiliate_payout_batches SET line_count = 3');

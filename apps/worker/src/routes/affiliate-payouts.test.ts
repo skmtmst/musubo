@@ -398,6 +398,29 @@ describe('bounded payout export retries', () => {
     expect((await request('/api/affiliate-payout-batches/batch-1/export', { ...options, headers: { ...headers, 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
     expect(dbMocks.consumeStepUpGrant).toHaveBeenCalledOnce();
   });
+  it('全員が0円の書き出し済みデータの取り直しは、ファイルを渡さず、記録も本人確認も動かさない', async () => {
+    await prepareRetry(1);
+    const old = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, lines: [] });
+    const response = await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { id: 'batch-1', state: 'exported', version: 2, totalAmount: 0, payeeCount: 0, downloadUrl: null } });
+    expect([dbMocks.markAffiliatePayoutExported, dbMocks.consumeStepUpGrant, dbMocks.decryptCredential, bucket.put].map((mock) => mock.mock.calls.length)).toEqual([0, 0, 0, 0]);
+  });
+  it('振り込む行のある書き出し済みデータの取り直しは、照合の結果によらず、その時のファイルを返す', async () => {
+    await prepareRetry(1);
+    const old = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, amountsAgree: false });
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers })).status).toBe(200);
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+  it('送金の行が無くても、金額が合わない書き出し済みデータは「振り込む人がいない」と言わない', async () => {
+    await prepareRetry(1);
+    const old = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, amountsAgree: false, lines: [] });
+    const response = await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers });
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, 'PAYOUT_AMOUNT_MISMATCH']);
+  });
   it('lets the original staff retry within fifteen minutes without another grant or CSV write', async () => {
     await prepareRetry(14);
     expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers })).status).toBe(200);

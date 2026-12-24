@@ -400,7 +400,8 @@ export function PayoutStepUpDialog({
   batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'> | null
   accountId: string
   onClose: () => void
-  onExported: (downloadUrl: string) => void
+  /** 振り込む人がいない時は null。銀行用のファイルは無い。 */
+  onExported: (downloadUrl: string | null) => void
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
