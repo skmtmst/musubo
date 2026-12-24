@@ -267,28 +267,36 @@ function convertRichMessage(name: string, payload: AssetPayloadInput, template=f
   return { ok: true, message: { messageType: 'imagemap', altText, messageContent: JSON.stringify({ baseUrl, baseSize: size, actions: result.actions, altText }) } };
 }
 
+/** クーポンのカードの色。写真が無くても、ひと目でクーポンと分かるようにする。 */
+const COUPON_COLOR = '#2E7A45';
+
 function convertCoupon(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
   const assetId = text(payload.assetId);
   if (!assetId) return { ok: false, error: 'クーポンを素材として保存してから選んでください' };
   const error = couponPayloadError(payload);
   if (error) return { ok: false, error };
   const title = text(payload.title) || name || 'クーポン';
-  // 利用条件・コード・利用ガイドはカードに出さず、お客さまの詳細で見せる。押しただけでは使用済みにならない。
+  // コード・利用ガイドはカードに出さず、お客さまの詳細で見せる。押しただけでは使用済みにならない。
   const view = couponPresentation(payload, name);
   const open = { type: 'uri', label: 'クーポンを見る', uri: couponViewUrl(assetId) };
   const badges = hasCouponPresentation(payload) ? [view.kindLabel, view.countLabel].filter(Boolean) : [];
+  const badge = (value: string, main: boolean) => ({ type: 'box', layout: 'vertical', flex: 0, cornerRadius: '4px', paddingTop: '2px', paddingBottom: '2px', paddingStart: '8px', paddingEnd: '8px',
+    backgroundColor: main ? '#E6F3EA' : '#F1F2F4', contents: [{ type: 'text', text: value, size: 'xs', color: main ? COUPON_COLOR : '#4A5565' }] });
   const body: Record<string, unknown>[] = [
-    ...(badges.length ? [{ type: 'box', layout: 'horizontal', spacing: 'sm', contents: badges.map(value => ({ type: 'text', text: value, size: 'xs', wrap: true })) }] : []),
+    ...(badges.length ? [{ type: 'box', layout: 'horizontal', spacing: 'sm', contents: badges.map((value, index) => badge(value, index === 0 && Boolean(view.kindLabel))) }] : []),
     { type: 'text', text: title, weight: 'bold', wrap: true },
-    ...(view.beforePrice ? [{ type: 'text', text: view.beforePrice, decoration: 'line-through', size: 'sm' }] : []),
-    ...(view.benefit ? [{ type: 'text', text: view.benefit, weight: 'bold', size: 'xxl', wrap: true }] : []),
+    ...(view.beforePrice ? [{ type: 'text', text: view.beforePrice, decoration: 'line-through', size: 'sm', color: '#4A5565' }] : []),
+    ...(view.benefit ? [{ type: 'text', text: view.benefit, weight: 'bold', size: 'xxl', color: COUPON_COLOR, wrap: true }] : []),
     ...(!hasCouponPresentation(payload) ? [{ type: 'text', text: text(payload.description), wrap: true }] : []),
-    { type: 'text', text: view.periodShort, size: 'sm', wrap: true },
+    { type: 'separator' },
+    { type: 'text', text: `期限　${view.periodCard}`, size: 'sm', weight: 'bold', wrap: true },
+    ...(view.conditions ? [{ type: 'text', text: `条件　${view.conditions}`, size: 'sm', color: '#4A5565', wrap: true }] : []),
   ];
   const bubble = { type: 'bubble',
+    header: { type: 'box', layout: 'vertical', backgroundColor: COUPON_COLOR, paddingAll: '12px', contents: [{ type: 'text', text: 'COUPON', size: 'sm', weight: 'bold', color: '#FFFFFF' }] },
     ...(text(payload.imageUrl) ? { hero: { type: 'image', url: text(payload.imageUrl), size: 'full', aspectRatio: '1:1', aspectMode: 'cover', action: open } } : {}),
     body: { type: 'box', layout: 'vertical', spacing: 'md', contents: body, action: open },
-    footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: open }] },
+    footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', color: COUPON_COLOR, action: open }] },
   };
   const sizeError = validateFlexMessage(template?maskInterpolationTextPropertiesForValidation(bubble):bubble);
   if (sizeError) return {ok:false,error:sizeError};

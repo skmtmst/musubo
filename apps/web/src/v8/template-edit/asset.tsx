@@ -268,6 +268,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const [tapExtras, setTapExtras] = useState<TapExtras | undefined>(draftState?.tapExtras ?? (init?.tapExtras))
   const [pickedMedia, setPickedMedia] = useState<MediaItem | null>(draftState?.pickedMedia ?? (null))
   const [pickerOpen, setPickerOpen] = useState(false)
+  /* だれに出すか。open はお客さまのクーポン画面に最初から出す（受け取りの記録は、開いた時に作る）。 */
+  const [couponOpen, setCouponOpen] = useState<boolean>(initialPayload?.openToAll === true)
   const [couponOnce, setCouponOnce] = useState<'once' | 'unlimited' | 'limited'>(draftState?.couponOnce ?? (typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? 'limited' : init ? init.couponOnce : 'once'))
   const [countTouched, setCountTouched] = useState(draftState?.countTouched ?? (false))
   const [couponVisibility, setCouponVisibility] = useState<'friends' | 'link'>(draftState?.couponVisibility ?? (init ? init.couponVisibility : 'friends'))
@@ -485,6 +487,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
           oncePerFriend: couponOnce === 'limited' ? initialPayload?.oncePerFriend !== false : couponOnce === 'once',
           ...(countTouched ? { maxUsesPerFriend: couponOnce === 'unlimited' ? null : couponOnce === 'limited' ? initialPayload?.maxUsesPerFriend : 1 } : {}),
           visibility: couponVisibility,
+          ...(couponOpen || initialPayload?.openToAll !== undefined ? { openToAll: couponOpen } : {}),
           lottery,
           ...(lottery ? { lotteryRate: Number(lotteryRate), winnerLimit: Number(winnerLimit) } : {}),
           tapExtras,
@@ -921,6 +924,15 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                   onChange={value => { setCountTouched(true); setCouponOnce(value); setCouponDraft(current => current.instructions === defaultCouponInstructions(couponOnce !== 'unlimited') ? { ...current, instructions: defaultCouponInstructions(value !== 'unlimited') } : current) }}
                 /></SaveErrorField>
               </div>
+              {host ? null : <div className={styles.typeRow}>
+                <span className={styles.labelSmall}>お客さまのクーポン画面</span>
+                <SaveErrorField names={["openToAll"]}><SegmentedControl
+                  aria-label="お客さまのクーポン画面"
+                  options={[{ value: 'given' as const, label: '配った人にだけ出す' }, { value: 'open' as const, label: '友だち全員に最初から出す' }]}
+                  value={couponOpen ? 'open' : 'given'}
+                  onChange={value => setCouponOpen(value === 'open')}
+                /></SaveErrorField>
+              </div>}
               <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>受け取れる人</span>
                 <SaveErrorField names={["couponVisibility"]}>{initialPayload?.visibility === 'link' ? <SegmentedControl
