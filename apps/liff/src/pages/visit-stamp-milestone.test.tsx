@@ -7,6 +7,9 @@ import {
   MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_NONE_YET, MILESTONE_PENDING, MILESTONE_PENDING_LONG, MILESTONE_PENDING_LONG_MS, MILESTONE_PICK_FIRST, initialPick, legacyUseNote, loadAllPreviousCards, previousUsableCount, usablePreviousCards,
 } from './visit-stamp-milestone';
 
+/** 句読点ごとに分けて描いた文を、段落の全文で探す。 */
+const wholeText = (text: string) => (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === text;
+
 afterEach(cleanup);
 
 describe('案Aのカード（お客さま）', () => {
@@ -110,12 +113,12 @@ describe('旧ルールの案内と処理中', () => {
   it('処理中は読み直すだけで、長く続くときは店の人への案内を足す', () => {
     const onReload = vi.fn();
     const { rerender } = render(<MilestonePending long={false} busy={false} onReload={onReload} />);
-    expect(screen.getByText(MILESTONE_PENDING)).toBeTruthy();
-    expect(screen.queryByText(MILESTONE_PENDING_LONG)).toBeNull();
+    expect(screen.getByText(wholeText(MILESTONE_PENDING))).toBeTruthy();
+    expect(screen.queryByText(wholeText(MILESTONE_PENDING_LONG))).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'もう一度開く' }));
     expect(onReload).toHaveBeenCalled();
     rerender(<MilestonePending long busy={false} onReload={onReload} />);
-    expect(screen.getByText(MILESTONE_PENDING_LONG)).toBeTruthy();
+    expect(screen.getByText(wholeText(MILESTONE_PENDING_LONG))).toBeTruthy();
   });
 });
 

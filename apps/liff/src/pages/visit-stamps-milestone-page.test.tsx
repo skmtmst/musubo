@@ -16,6 +16,9 @@ import VisitStamps from './visit-stamps.js';
 import { choiceWallet, legacyWallet, previousSampleCard, previousWallet, sampleMilestoneCard } from './visit-stamp-milestone-fixtures.js';
 import { MILESTONE_LEGACY_TITLE, MILESTONE_NONE_YET, MILESTONE_PENDING, MILESTONE_PICK_FIRST, MILESTONE_SHOW, MILESTONE_USED_TITLE } from './visit-stamp-milestone.js';
 
+/** 句読点ごとに分けて描いた文を、段落の全文で探す。 */
+const wholeText = (text: string) => (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === text;
+
 const pendingError = () => Object.assign(new Error('pending'), { body: { error: '処理中です', code: 'operation_pending' } });
 
 beforeEach(() => {
@@ -72,7 +75,7 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     render(<VisitStamps />);
     fireEvent.click(await screen.findByRole('radio', { name: 'ソフトドリンク2杯' }));
     fireEvent.click(screen.getByRole('button', { name: MILESTONE_SHOW }));
-    expect(await screen.findByText(MILESTONE_PENDING)).toBeTruthy();
+    expect(await screen.findByText(wholeText(MILESTONE_PENDING))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'もう一度開く' }));
     expect(await screen.findByText('スタンプ 12 / 20')).toBeTruthy();
     expect(fx.cards).toHaveBeenCalledTimes(2);
