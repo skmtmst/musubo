@@ -23,9 +23,9 @@ function chainSql(tenantId:string,start:string,where:Sql):Sql {
   SELECT 1 FROM chain LEFT JOIN visit_stamp_cards f ON f.id=chain.id AND f.tenant_id=? WHERE ${where.sql})`,binds:[start,tenantId,tenantId,...where.binds]};
 }
 
-/** 保存する1枚。own は既にあるカードの今の版（新しいカードは null。同じ id があれば UNIQUE で batch 全体が戻る）。link は次のカードを指す時だけ。 */
+/** 保存する1枚。own は既にあるカードの今の版（決まりを変える保存はその行を今の版から外すので、版と is_current で足りる。新しいカードは null。同じ id があれば UNIQUE で batch 全体が戻る）。link は次のカードを指す時だけ。 */
 export type StampWriteCard={
- own:{id:string;version:number;balanceOnly?:boolean}|null;
+ own:{id:string;version:number}|null;
  series:string;accountIds:string[];
  link?:{nextId:string;forbidden:string[];added:number;exclusive?:boolean};
 };
@@ -40,7 +40,7 @@ const STAMP_CHANGED_ELSEWHERE='ほかで変わりました。画面を読み直�
 function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UPDATED):Part[] {
  const parts:Part[]=[];
  for(const card of cards){
-  if(card.own)parts.push({ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1${card.own.balanceOnly?" AND reward_rule='balance'":''})`,binds:[card.own.id,tenantId,card.own.version]},fail:()=>new StampError(changed,409)});
+  if(card.own)parts.push({ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1)`,binds:[card.own.id,tenantId,card.own.version]},fail:()=>new StampError(changed,409)});
   parts.push({ok:{sql:'NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM line_accounts a WHERE a.id=j.value AND a.tenant_id=? AND a.archived_at IS NULL))',binds:[JSON.stringify(card.accountIds),tenantId]},
    fail:()=>new StampError('指定した店舗は使えません',403)});
   // このカードを次のカードにしている有効なカード（別の系列）の店が、このカードの店に全部入っているか。
@@ -223,7 +223,7 @@ export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,pa
  const parentId=old?old.id:(parent as {newId:string}).newId;
  // 元カードと次の種類の2枚。次の種類の先（元カード→次の種類→…）は、2枚を含めて上限まで・元カードへ戻らない。
  const writes:StampWriteCard[]=[
-  {own:old?{id:old.id,version:parentInput.expectedVersion,balanceOnly:true}:null,series:parentId,accountIds:parentInput.accountIds},
+  {own:old?{id:old.id,version:parentInput.expectedVersion}:null,series:parentId,accountIds:parentInput.accountIds},
   {own:null,series:nextId,accountIds:nextInput.accountIds,link:linkOf(nextInput.settings,[parentId,nextId],2)},
  ];
  await checkStampWrite(db,tenantId,writes,STAMP_CHANGED_ELSEWHERE);
