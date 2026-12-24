@@ -9,6 +9,7 @@ import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.
 import {accountCustomerLook} from '../services/customer-look.js';
 import { restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
+import { accountAllergyOptions } from '../services/allergy-options.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
 import { ageFromBirthday, restaurantReservationAnswerError } from '@line-crm/shared';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
@@ -143,22 +144,25 @@ restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
   if(!store)return liffBookingJson(c,{success:false,error:'not_found'},404);
   const db=dbFor(c.env,store.id);
   const formReady=readRestaurantCustomerReservationForm(db,store.id,self.accountId);
+  // アレルギーの候補は管理画面・友だち情報と同じアカウントの一覧。店の情報と同じ往復で返す。
+  // 読めない時は候補を返さず（画面は選んだ物を「そのほか」として送り直せる）、予約の画面は開く。
+  const allergyReady=accountAllergyOptions(dbFor(c.env),store.line_account_id).then(result=>result.options,()=>{logger.warn('restaurant_booking.allergy_options_unavailable');return undefined;});
   if(c.req.query('initial')==='1'){
     // 予約一覧は空きの計算を待たない。予約変更・新規予約に進んだ時に週の空きを読む。
     if(c.req.query('mine')==='1' && c.req.query('mineOnly')==='1') {
-      const [{form:reservationForm},courses,bookings,settings]=await Promise.all([formReady,customerCourses(c,store),customerBookings(db,store.id,self.uid),getBookingAdminSettings(db,store.line_account_id)]);
+      const [{form:reservationForm},courses,bookings,settings,allergyOptions]=await Promise.all([formReady,customerCourses(c,store),customerBookings(db,store.id,self.uid),getBookingAdminSettings(db,store.line_account_id),allergyReady]);
       if(!settings)return liffBookingJson(c,{success:false,error:'not_found'},404);
-      return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,initial:{dates:[],courses,availability:[],bookings,mineOnly:true,cancelDeadlineMinutesBefore:settings.cancelDeadlineMinutesBefore}}});
+      return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,allergyOptions,initial:{dates:[],courses,availability:[],bookings,mineOnly:true,cancelDeadlineMinutesBefore:settings.cancelDeadlineMinutesBefore}}});
     }
     const today=tzDateStr(store.timezone,new Date()),requested=c.req.query('date');
     const selected=requested&&/^\d{4}-\d{2}-\d{2}$/.test(requested)&&requested>=today&&Number.isFinite(Date.parse(requested))?requested:today;
     const start=selected>jstDateOffset(6,new Date(today+'T03:00:00Z'))?jstDateOffset(-6,new Date(selected+'T03:00:00Z')):today;
     const dates=Array.from({length:7},(_,i)=>jstDateOffset(i,new Date(start+'T03:00:00Z')));
-    const [{form:reservationForm},courses,availability,bookings]=await Promise.all([formReady,customerCourses(c,store),customerAvailabilityDays(db,store,dates,Number(c.req.query('guestCount')??2)),c.req.query('mine')==='1'?customerBookings(db,store.id,self.uid):Promise.resolve(undefined)]);
-    return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,initial:{dates,courses,availability,bookings}}});
+    const [{form:reservationForm},courses,availability,bookings,allergyOptions]=await Promise.all([formReady,customerCourses(c,store),customerAvailabilityDays(db,store,dates,Number(c.req.query('guestCount')??2)),c.req.query('mine')==='1'?customerBookings(db,store.id,self.uid):Promise.resolve(undefined),allergyReady]);
+    return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,allergyOptions,initial:{dates,courses,availability,bookings}}});
   }
-  const {form:reservationForm}=await formReady;
-  return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm}});
+  const [{form:reservationForm},allergyOptions]=await Promise.all([formReady,allergyReady]);
+  return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,allergyOptions}});
 });
 restaurantCustomerBooking.get('/api/liff/restaurant/availability/week',async c=>{
   const dates=(c.req.query('dates')??'').split(',');
@@ -410,7 +414,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       const form=formSnapshot?.form;
       if(form){
         if((b.expectedFormVersion??0)!==form.version)return liffBookingJson(c,{success:false,error:'reservation_form_changed'},409);
-        const problem=restaurantReservationAnswerError(form.definition,{customerName:b.customerName===undefined?row.customer_name:b.customerName,customerPhone:b.customerPhone===undefined?row.customer_phone:b.customerPhone,customerBirthday:b.customerBirthday,allergyNote:mergedAllergies ? (customerDetailValue(b.allergyNote) || (mergedAllergies.length ? 'あり' : null)) : legacyPreserved ? (customerDetailValue(b.allergyNote) || 'あり') : b.allergyNote===undefined?row.allergy_note:b.allergyNote,note:b.note===undefined?row.note:b.note});
+        const problem=restaurantReservationAnswerError(form.definition,{customerName:b.customerName===undefined?row.customer_name:b.customerName,customerPhone:b.customerPhone===undefined?row.customer_phone:b.customerPhone,customerBirthday:b.customerBirthday,allergies:mergedAllergies ?? (b.allergyNote===undefined&&!row.allergy_note?.trim() ? [] : undefined),allergyNote:mergedAllergies ? undefined : legacyPreserved ? (customerDetailValue(b.allergyNote) || 'あり') : b.allergyNote===undefined?row.allergy_note:b.allergyNote,note:b.note===undefined?row.note:b.note});
         if(problem)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:problem},400,['customerName','customerPhone','customerBirthday','allergyNote','note']);
       }
       if (row.customer_version !== b.expectedVersion)
