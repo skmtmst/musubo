@@ -222,6 +222,7 @@ describe('期限が切れた明細を30日延ばす', () => {
         db: slow, env: env(), lineAccountId: 'account-1', affiliateId: 'affiliate-1', statementId: id, text: () => '前の知らせ', mode: 'initial',
       });
       expect(pushes.map((item) => item.text)).toEqual([expect.stringContaining('2027/1/23まで')]);
+      expect(sqlite.prepare("SELECT retryable, next_retry_at FROM outbound_send_requests WHERE failure_code = 'STATEMENT_NOTICE_REPLACED'").all()).toEqual([{ retryable: 0, next_retry_at: null }]);
     });
   });
 
@@ -251,6 +252,21 @@ describe('期限が切れた明細を30日延ばす', () => {
   ])('%sは断り、何も変えない', async (_name, over, who, status) => {
     expect((await extend(over, who)).status).toBe(status);
     expect([expiry(), logs().length, pushes.length]).toEqual([EXPIRED, 0, 1]);
+  });
+
+  it('書く直前に期限が別の値へ変わっていたら、切れたままでも延ばさず、知らせない', async () => {
+    const slow = new Proxy(db, {
+      get(target, name) {
+        const value = Reflect.get(target, name);
+        if (name !== 'batch') return typeof value === 'function' ? value.bind(target) : value;
+        return (statements: D1PreparedStatement[]) => {
+          sqlite.exec("UPDATE affiliate_statements SET expires_at = '2026-12-01T03:00:00.000Z'");
+          return target.batch(statements);
+        };
+      },
+    });
+    expect((await extend({}, { db: slow })).body.code).toBe('STATEMENT_EXPIRY_CHANGED');
+    expect([expiry(), logs().length, pushes.length]).toEqual(['2026-12-01T03:00:00.000Z', 0, 1]);
   });
 
   it('まだ切れていない明細は延ばさない', async () => {
