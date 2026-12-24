@@ -1,5 +1,5 @@
 import { prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
-import { restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
+import { restaurantFormBookingAllergies, restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
 import { timingSpan } from '../lib/server-timing.js';
 import { jstDateOffset } from '@line-crm/shared';
 import { customerAvailabilityDays } from '../services/restaurant-customer-week.js';
@@ -693,8 +693,10 @@ restaurantCustomerBooking.post('/api/liff/restaurant/referrals',inputJsonBoundar
 /** 保存済み回答の公開版だけから、既存の席予約の口へ渡す。回答の再送も台帳を増やさない。 */
 restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoundary(),async c=>{
  const self=await identity(c);if(self instanceof Response)return self;
- const b=await c.req.json<{formId:string;blockId:string;submissionKey:string}>();
+ const b=await c.req.json<{formId:string;blockId:string;submissionKey:string;allergies?:unknown}>();
  if(!b || ![b.formId,b.blockId,b.submissionKey].every(v=>typeof v==='string' && v.length>0 && v.length<=200))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['formId','blockId','submissionKey']);
+ // フォームにアレルギーの答えが無く店が必須の時、終わりの画面で選んだ物（予約にだけ付ける）。形は確定の口で確かめる。
+ if(b.allergies!==undefined&&(!Array.isArray(b.allergies)||b.allergies.length>32))return liffBookingInputError(c,{success:false,error:'invalid_customer_details'},400,['allergies']);
  const db=dbFor(c.env);
  const saved=await db.prepare(`SELECT s.id,s.data,v.layout,v.fields FROM form_submit_claims q
  JOIN form_submissions s ON s.id=q.submission_id JOIN friends f ON f.id=s.friend_id
@@ -714,6 +716,12 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
   const mismatch=restaurantFormBookingContactMismatch(inputs,answers);
   return mismatch ? liffBookingInputError(c,{success:false,error:'form_contact_mismatch'},400,[mismatch]) : liffBookingJson(c,{success:false,error:'invalid_booking_answer'},400);
  }
+ // フォームのアレルギーの答えを予約の allergies として渡す。候補に無い物は「そのほか」で残す。
+ const allergyOptions=await accountAllergyOptions(db,store.line_account_id).then(result=>result.options,()=>{logger.warn('restaurant_form_booking.allergy_options_unavailable');return [] as string[];});
+ const formAllergies=restaurantFormBookingAllergies(inputs,answers,allergyOptions);
+ if(!formAllergies)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:'アレルギーは1つ100文字以内で書いてください'},400,['allergies']);
+ const allergies=[...formAllergies];
+ for(const item of (b.allergies??[]) as RestaurantReservationAllergy[])if(!allergies.some(existing=>existing.kind===item?.kind&&existing.value===item?.value))allergies.push(item);
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.id+':'+block.id));
  const requestId='form_'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
  const base=new URL(c.req.url);base.pathname='/api/liff/restaurant/holds';
@@ -732,6 +740,10 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
    if(!held.ok)return held;
    const result=await held.json() as {data:{id:string;version:number}};holdId=result.data.id;version=result.data.version;
  }
+ // 店がアレルギーを必須にしていて答えが無い時は、断って終わりにせず、席は押さえたまま選ぶ窓を出すための答えを返す。
+ const allergyField=form.definition.fields.find(field=>field.id==='allergy');
+ const allergyProblem=allergyField?restaurantReservationAnswerError({...form.definition,fields:[allergyField]},{allergies}):null;
+ if(allergyProblem)return liffBookingJson(c,{success:false,error:'allergy_required',message:allergyProblem,allergyLabel:allergyField!.label,allergyOptions},400);
  base.pathname='/api/liff/restaurant/reservations/'+encodeURIComponent(holdId)+'/confirm';
- return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact})},c.env);
+ return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact,...(allergies.length?{allergies}:{})})},c.env);
 });

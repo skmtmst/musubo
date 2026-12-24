@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { FormInputBlock } from '@line-crm/shared';
-import { restaurantFormBookingContact } from './restaurant-form-booking-contact.js';
+import { restaurantFormBookingAllergies, restaurantFormBookingContact } from './restaurant-form-booking-contact.js';
 
 const block=(name:string,extra:Partial<FormInputBlock>={}):FormInputBlock=>({id:name,kind:'input',type:'text',name,label:name,...extra});
 
@@ -18,4 +18,34 @@ it('文字列以外を連絡先へ変換せず、未回答の欄を勝手に埋�
   const fields=[block('name',{fixedField:'name'}),block('tel',{fixedField:'tel'})];
   expect(restaurantFormBookingContact(fields,{name:{value:'別人'}})).toBeNull();
   expect(restaurantFormBookingContact(fields,{name:null,tel:'  '})).toEqual({});
+});
+
+describe('フォームのアレルギーの答えを予約の形にする',()=>{
+  const allergy=(name:string,extra:Partial<FormInputBlock>={}):FormInputBlock=>block(name,{type:'checkbox',fixedField:'allergy',choices:[{id:'a',label:'卵'},{id:'b',label:'えび'},{id:'o',label:'そのほか（自由に書く）',isOther:true}],...extra});
+  const options=['卵','えび','乳'];
+  it('候補は候補、候補に無い物は「そのほか」で残す。表記ゆれは既存の正規化だけ',()=>{
+    expect(restaurantFormBookingAllergies([allergy('al')],{al:['卵','キウイ','海老']},options)).toEqual([{kind:'option',value:'卵'},{kind:'other',value:'キウイ'},{kind:'option',value:'えび'}]);
+  });
+  it('書いた文字を区切らない（1行の欄は1つの「そのほか」）',()=>{
+    expect(restaurantFormBookingAllergies([allergy('al',{type:'text',choices:undefined})],{al:'卵と乳、少量なら可'},options)).toEqual([{kind:'other',value:'卵と乳、少量なら可'}]);
+  });
+  it('欄が複数あれば全部を合わせ、同じ食材は1つにする',()=>{
+    expect(restaurantFormBookingAllergies([allergy('a1'),allergy('a2')],{a1:['卵'],a2:['玉子','そば']},options)).toEqual([{kind:'option',value:'卵'},{kind:'other',value:'そば'}]);
+  });
+  it('欄が無い・未回答・「そのほか」を選んだだけは空（「なし」にしない）',()=>{
+    expect(restaurantFormBookingAllergies([block('name',{fixedField:'name'})],{name:'本人'},options)).toEqual([]);
+    expect(restaurantFormBookingAllergies([allergy('al')],{al:[]},options)).toEqual([]);
+    expect(restaurantFormBookingAllergies([allergy('al')],{},options)).toEqual([]);
+    expect(restaurantFormBookingAllergies([allergy('al')],{al:['そのほか（自由に書く）','  ']},options)).toEqual([]);
+  });
+  it('「なし」と書いた答えは「なし」。ほかの答えがあればそちらを残す',()=>{
+    expect(restaurantFormBookingAllergies([allergy('al',{type:'text',choices:undefined})],{al:'なし'},options)).toEqual([{kind:'option',value:'なし'}]);
+    expect(restaurantFormBookingAllergies([allergy('a1',{type:'text',choices:undefined}),allergy('a2')],{a1:'なし',a2:['えび']},options)).toEqual([{kind:'option',value:'えび'}]);
+  });
+  it('お店の候補を読めない時は、なし以外を「そのほか」で残す',()=>{
+    expect(restaurantFormBookingAllergies([allergy('al')],{al:['卵']},[])).toEqual([{kind:'other',value:'卵'}]);
+  });
+  it('100文字を超える答えは切らずに null（推測しない）',()=>{
+    expect(restaurantFormBookingAllergies([allergy('al',{type:'text',choices:undefined})],{al:'あ'.repeat(101)},options)).toBeNull();
+  });
 });

@@ -645,6 +645,51 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE status='confirmed'").get()).toEqual({n:0});
   expect(db.raw.prepare('SELECT COUNT(*) n FROM form_submissions').get()).toEqual({n:1});
  });
+ const allergyBlock={id:'allergy-block',kind:'input',type:'checkbox',name:'answer_allergy',label:'アレルギー',fixedField:'allergy',choices:[{id:'a1',label:'卵'},{id:'a2',label:'えび'},{id:'ao',label:'そのほか（自由に書く）',isOther:true}]};
+ const requireAllergy=async()=>{const definition=defaultRestaurantReservationForm();definition.fields=definition.fields.map(field=>field.id==='allergy'?{...field,label:'食べられない物',required:true}:field);await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});};
+ it('フォームのアレルギーの答えを予約へ渡し、候補に無い物は「そのほか」で残す（店が必須でも確定できる）',async()=>{
+  savedAnswer(true,{blocks:[allergyBlock],answers:{answer_allergy:['卵','キウイ']}});
+  await requireAllergy();
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
+  expect(response.status,await response.clone().text()).toBe(200);
+  const booking=(await read(response)).data;
+  expect(booking.allergies).toEqual([{kind:'option',value:'卵'},{kind:'other',value:'キウイ'}]);
+  expect(db.raw.prepare('SELECT allergy_note,status FROM rt_reservations WHERE id=?').get(booking.id)).toEqual({allergy_note:'卵、その他：キウイ',status:'confirmed'});
+ });
+ it('フォームにアレルギーの欄が無く店が必須の時は、席を押さえたまま選ぶための答えを返し、選んだ物を付けて確定できる',async()=>{
+  await database.saveVersionedAccountSetting(db.db,{accountId:'a1',key:'friend.allergy_options_v1',data:['卵','そば'],expectedVersion:0});
+  savedAnswer(true);
+  await requireAllergy();
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  const need=await request('/api/liff/restaurant/form-booking',body);
+  expect(need.status).toBe(400);
+  expect(await need.json()).toMatchObject({code:'allergy_required',message:'食べられない物を選んでください',allergyLabel:'食べられない物',allergyOptions:['卵','そば']});
+  expect(db.raw.prepare("SELECT status FROM rt_reservations").all()).toEqual([{status:'pending'}]);
+  const done=await request('/api/liff/restaurant/form-booking',{...body,allergies:[{kind:'option',value:'そば'}]});
+  expect(done.status,await done.clone().text()).toBe(200);
+  expect((await read(done)).data.allergies).toEqual([{kind:'option',value:'そば'}]);
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
+ });
+ it('フォームのアレルギーが未回答で店が必須の時も、選ぶための答えを返す。必須でなければ未回答のまま確定する',async()=>{
+  savedAnswer(true,{blocks:[allergyBlock],answers:{answer_allergy:[]}});
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  const plain=await request('/api/liff/restaurant/form-booking',body);
+  expect(plain.status).toBe(200);
+  expect((await read(plain)).data.allergies ?? null).toBeNull();
+ });
+ it('フォームの答えと終わりの画面で選んだ物の両方があれば、合わせて残す',async()=>{
+  savedAnswer(true,{blocks:[allergyBlock],answers:{answer_allergy:['卵']}});
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key',allergies:[{kind:'option',value:'えび'},{kind:'option',value:'卵'}]});
+  expect(response.status).toBe(200);
+  expect((await read(response)).data.allergies).toEqual([{kind:'option',value:'卵'},{kind:'option',value:'えび'}]);
+ });
+ it('100文字を超えるフォームの答えは切らずに断る',async()=>{
+  savedAnswer(true,{blocks:[{...allergyBlock,type:'text',choices:undefined}],answers:{answer_allergy:'あ'.repeat(101)}});
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({code:'invalid_reservation_answers',message:'アレルギーは1つ100文字以内で書いてください'});
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});
+ });
  it('版の数字が同じでも、確定の読取後に店の設定が変われば回答からの確定を戻す',async()=>{
   savedAnswer(true);
   await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition:defaultRestaurantReservationForm()});
