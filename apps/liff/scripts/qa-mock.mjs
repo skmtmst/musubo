@@ -133,7 +133,15 @@ const QA_LINK = {
 
 // ---- 飲食店の席の予約の見本 ----
 const SEAT_QA_NOW = Date.parse('2026-10-07T00:00:00Z');
-const SEAT_STORE = { id: 'qa-store', name: '見本 本店', timezone: 'Asia/Tokyo' };
+/** アレルギーの候補は Worker と同じくアカウントの一覧（既定の8つ）を店の情報に入れて返す。 */
+const SEAT_STORE = { id: 'qa-store', name: '見本 本店', timezone: 'Asia/Tokyo', allergyOptions: ['卵', '乳', '小麦', 'そば', '落花生', 'えび', 'かに', 'くるみ'] };
+/** features に seat-allergy-required があるときだけ、店の予約フォームでアレルギーを必須にする。 */
+function seatStore() {
+  if (!state.features.includes('seat-allergy-required')) return SEAT_STORE;
+  const fields = [['name', 'お名前', true], ['dateTime', '日にち・時間', true], ['guestCount', '人数', true], ['phone', '電話番号', false], ['birthday', '生年月日', false], ['allergy', 'アレルギー', true], ['note', 'ご要望', false]]
+    .map(([id, label, required]) => ({ id, label, enabled: true, required }));
+  return { ...SEAT_STORE, reservationForm: { version: 1, definition: { title: 'ご予約', completionMessage: 'ご予約を受け付けました。内容をご確認ください。', fields } } };
+}
 const seatBookings = new Map();
 /** 架空のコースの写真（料理の絵）。撮影は外部へ出ないので data: で持つ。 */
 const QA_COURSE_PHOTO = `data:image/svg+xml,${encodeURIComponent(
@@ -168,7 +176,19 @@ function seatMock(method, pathname, url, body) {
   if (method==='GET' && pathname==='/api/liff/restaurant/courses') return [200,{success:true,timezone:'Asia/Tokyo',data:SEAT_COURSES}];
   if (method==='GET' && pathname==='/api/liff/restaurant/referrals') return [200,{success:true,data:[{storeId:'qa-other-store',storeName:'見本 恵比寿店',distanceKm:1.2,startsAt:new Date(`${url.searchParams.get('date')}T19:30:00+09:00`).toISOString(),endsAt:new Date(`${url.searchParams.get('date')}T21:30:00+09:00`).toISOString(),bookingUrl:'https://liff.line.me/qa?page=restaurant&token=qa-other'}]}];
   if (method === 'GET' && pathname.startsWith('/api/liff/restaurant/link/')) {
-    return pathname.endsWith('/qa-seat') ? [200, { success: true, data: SEAT_STORE }] : [404, { success: false, error: 'not_found' }];
+    return pathname.endsWith('/qa-seat') ? [200, { success: true, data: seatStore() }] : [404, { success: false, error: 'not_found' }];
+  }
+  // 週の空き（Worker の /availability/week と同じく、日ごとの答えを並べる。読めない日は null）。
+  if (method === 'GET' && pathname === '/api/liff/restaurant/availability/week') {
+    const data = (url.searchParams.get('dates') ?? '').split(',').map((date) => {
+      const day = new URL(url);
+      day.pathname = '/api/liff/restaurant/availability';
+      day.searchParams.delete('dates');
+      day.searchParams.set('date', date);
+      const [status, payload] = seatMock('GET', day.pathname, day, body);
+      return status === 200 ? payload.data : null;
+    });
+    return [200, { success: true, data }];
   }
   if (method === 'GET' && pathname === '/api/liff/restaurant/availability') {
     const date = url.searchParams.get('date') ?? '';
@@ -207,6 +227,10 @@ function seatMock(method, pathname, url, body) {
     if (m[2] === 'confirm') {
       if (body && 'note' in body) next.note = body.note ?? null;
       if (body && 'customerPhone' in body) next.customerPhone = body.customerPhone ?? null;
+      if (body && Array.isArray(body.allergies)) {
+        next.allergies = body.allergies;
+        next.allergyNote = body.allergies.map((a) => a.value === 'なし' ? 'なし' : a.kind === 'other' ? `その他：${a.value}` : a.value).join('、') || null;
+      } else if (body && 'allergyNote' in body) next.allergyNote = body.allergyNote ?? null;
     }
     if (m[2] === 'reschedule') {
       next.startsAt = body.startsAt;
