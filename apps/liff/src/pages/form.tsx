@@ -1,5 +1,7 @@
-import { formBookingAnswerFailure } from '../lib/form-booking-failure.js';
-import { jstDate as japanDate } from '@line-crm/shared';
+import { formBookingAllergyNeed, formBookingAnswerFailure, type FormBookingAllergyNeed } from '../lib/form-booking-failure.js';
+import AllergyField from '../components/allergy-choices.js';
+import { EMPTY_ALLERGY_DRAFT, allergyPayload, type AllergyDraft } from '../lib/allergy-choice.js';
+import { jstDate as japanDate, DEFAULT_ALLERGY_OPTIONS, type RestaurantReservationAllergy } from '@line-crm/shared';
 import { useCustomerWords, useCustomerStyle } from '../components/customer-style-scope.js';
 import { LiffApiError, liffErrorMessage } from '../lib/api-error.js';
 import { useRequestGeneration } from '../lib/use-request-generation.js';
@@ -404,6 +406,10 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [bookingFixAnswers, setBookingFixAnswers] = useState(false);
   const [courseRefresh, setCourseRefresh] = useState(0);
   const [bookingRetrying, setBookingRetrying] = useState(false);
+  /** 店がアレルギーを必須にしていて、フォームに答えが無かった時に、終わりの画面で選ぶ欄。席は押さえたまま。 */
+  const [allergyNeed, setAllergyNeed] = useState<FormBookingAllergyNeed | null>(null);
+  const [allergyDraft, setAllergyDraft] = useState<AllergyDraft>(EMPTY_ALLERGY_DRAFT);
+  const [allergyNeedError, setAllergyNeedError] = useState<string | null>(null);
   /** 確保できた予約 (終わりの画面の一文「次回のご予約（10月14日 13:00）は…」に使う)。 */
   const [booked, setBooked] = useState<Array<{ startsAt: string; status: string }>>([]);
 
@@ -422,7 +428,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
    * 枠の再確認と重なり防止は予約の受け口が担い、埋まっていれば断る。
    * 試し回答では予約を入れない。失敗の文言を返し、空なら全件確保できた。
    */
-  const ensureBookings = async (key: string, generation: number): Promise<string | null> => {
+  const ensureBookings = async (key: string, generation: number, allergies?: RestaurantReservationAllergy[]): Promise<string | null> => {
     if (testToken || !layout) return null;
     const targets = collectInputs(layout)
       .map((block) => ({ block, picked: normalizeBookingValue(answers[block.name]) }))
@@ -430,6 +436,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
     const made: Array<{ startsAt: string; status: string }> = [];
     setBooked([]);
     setBookingFixAnswers(false);
+    setAllergyNeed(null);
     for (const { block, picked } of targets) {
       if (!request.isCurrent(generation)) return null;
       const slot = picked!;
@@ -438,7 +445,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       if (style === 'consult' && slot.kind !== 'seats' && !meetingMode) return '会い方を確かめてから日時を選び直してください。回答は保存されています。';
       try {
         const res = slot.kind === 'seats'
-          ? (await restaurantBookingApi.formBooking({formId:id!,blockId:block.id,submissionKey:key})).data
+          ? (await restaurantBookingApi.formBooking({formId:id!,blockId:block.id,submissionKey:key,...(allergies?.length ? { allergies } : {})})).data
           : await api.createRequest(
           { menu_id: slot.menuId, staff_id: slot.staffId, starts_at: slot.startsAt, ...(meetingMode ? { meeting_mode: meetingMode } : {}), ...(routingToken.current && routingBlock?.id === block.id ? { routingToken: routingToken.current } : {}) },
           `${key}:booking:${block.id}`,
@@ -448,6 +455,13 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         setBooked([...made]);
       } catch (err) {
         logFailure('form-booking-request', err);
+        // 店がアレルギーを必須にしていて答えが無い：断って終わりにせず、ここで選んでもらう。
+        const allergyNeeded = formBookingAllergyNeed(err);
+        if (allergyNeeded) {
+          setAllergyNeed(allergyNeeded);
+          setAllergyNeedError(null);
+          return allergyNeeded.message;
+        }
         const answerFailure = formBookingAnswerFailure(err);
         if (answerFailure) {
           setBookingFixAnswers(true);
@@ -463,11 +477,11 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
     return null;
   };
 
-  const retryBookings = async () => {
+  const retryBookings = async (allergies?: RestaurantReservationAllergy[]) => {
     const generation = request.begin();
     setBookingRetrying(true);
     try {
-      const message = await ensureBookings(idemKey, generation);
+      const message = await ensureBookings(idemKey, generation, allergies);
       if (request.isCurrent(generation)) setBookingError(message);
     } finally {
       if (request.isCurrent(generation)) setBookingRetrying(false);
@@ -634,7 +648,38 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
               試しの回答のため、集計には入りません。
             </p>
           ) : null}
-          {bookingError && (
+          {bookingError && allergyNeed && (
+            <div className="mx-6 mb-6 rounded-[10px] border border-liff-line-strong bg-canvas p-4" data-allergy-need>
+              <p className="text-sm font-bold text-ink">{bookingError}</p>
+              <div className="mt-3 flex flex-col gap-1.5">
+                <FieldLabel htmlFor="form-booking-allergy" required>{allergyNeed.label}</FieldLabel>
+                <AllergyField
+                  id="form-booking-allergy"
+                  required
+                  options={allergyNeed.options.length ? allergyNeed.options : DEFAULT_ALLERGY_OPTIONS}
+                  value={allergyDraft}
+                  onChange={next => { setAllergyDraft(next); setAllergyNeedError(null); }}
+                  disabled={bookingRetrying}
+                  error={allergyNeedError}
+                />
+              </div>
+              <Button variant="primary" className="mt-4 w-full"
+                type="button"
+                disabled={bookingRetrying}
+                onClick={() => {
+                  // 候補を読めなかった時は、選んだ物を「そのほか」で送る（黙って落とさない）。
+                  const checked = allergyPayload(allergyDraft, allergyNeed.options.length ? allergyNeed.options : undefined, !allergyNeed.options.length);
+                  const problem = !checked.ok ? checked.problem : !checked.allergies.length ? `${allergyNeed.label}を選んでください` : null;
+                  setAllergyNeedError(problem);
+                  if (problem || !checked.ok) return;
+                  void retryBookings(checked.allergies);
+                }}
+              >
+                {bookingRetrying ? '確保中…' : 'この内容で予約する'}
+              </Button>
+            </div>
+          )}
+          {bookingError && !allergyNeed && (
             <div className="mx-6 mb-6 rounded-[10px] border border-liff-line-strong bg-canvas p-4">
               <p className="text-sm font-bold text-ink">{bookingError}</p>
               <div className="mt-3 flex gap-2">

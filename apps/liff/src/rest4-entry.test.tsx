@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 
@@ -193,3 +193,51 @@ for (const [title, body, message] of [
     expect(await screen.findByRole('button', { name: '送信する' })).toBeTruthy();
   });
 }
+
+/* 店がアレルギーを必須にしていてフォームに答えが無い時は、断って終わりにせず、終わりの画面で選んで予約できる。 */
+it('フォーム予約でアレルギーの答えが要る時は、終わりの画面で選び、選んだ物を付けて予約し直す', async () => {
+  let calls = 0;
+  formBookingFailure = () => (++calls === 1
+    ? reply({ success: false, code: 'allergy_required', error: 'allergy_required', message: '食べられない物を選んでください', allergyLabel: '食べられない物', allergyOptions: ['卵', 'そば'] }, 400)
+    : reply({ success: true, data: booking('confirmed') }));
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  expect(await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '回答を直す' })).toBeNull();
+  // 何も選ばずに押すと、欄の下に知らせて送らない
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  expect(await screen.findByText('食べられない物を選んでください')).toBeTruthy();
+  expect(writes.filter(w => w.path.endsWith('/form-booking'))).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  fireEvent.click(within(sheet).getByRole('checkbox', { name: 'そば' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /食べられない物/ }).textContent).toContain('そば'));
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  await screen.findByText(/次回のご予約.*が決まりました/);
+  const reserves = writes.filter(w => w.path.endsWith('/form-booking'));
+  expect(reserves).toHaveLength(2);
+  expect(reserves[0].body).not.toHaveProperty('allergies');
+  expect(reserves[1].body).toMatchObject({ submissionKey: reserves[0].body.submissionKey, allergies: [{ kind: 'option', value: 'そば' }] });
+  expect(writes.filter(w => w.path.endsWith('/submit'))).toHaveLength(1);
+});
+
+it('お店の候補を読めなかった時は既定の候補で選び、選んだ物を「そのほか」で送る', async () => {
+  let calls = 0;
+  formBookingFailure = () => (++calls === 1
+    ? reply({ success: false, code: 'allergy_required', message: 'アレルギーを選んでください', allergyLabel: 'アレルギー', allergyOptions: [] }, 400)
+    : reply({ success: true, data: booking('confirmed') }));
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await screen.findByText('ご予約にはアレルギーの回答が必要です。選んでから予約してください。');
+  fireEvent.click(screen.getByRole('button', { name: /アレルギー/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  fireEvent.click(within(sheet).getByRole('checkbox', { name: '小麦' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  await screen.findByText(/次回のご予約/);
+  expect(writes.filter(w => w.path.endsWith('/form-booking'))[1]!.body).toMatchObject({ allergies: [{ kind: 'other', value: '小麦' }] });
+});
