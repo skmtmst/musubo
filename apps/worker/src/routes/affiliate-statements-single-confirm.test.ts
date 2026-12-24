@@ -87,9 +87,9 @@ describe('1件ずつ確定した支払いの明細', () => {
       method: 'POST', body: { lineAccountId: 'account-1', expectedAmount: 5000, idempotencyKey: key, targetVersion: body.data.targetVersion },
     });
   };
-  const issue = (settlementId: string, over: { affiliateId?: string; lineAccountId?: string; key?: string; who?: Who } = {}) => call('/api/affiliate-statements', {
+  const issue = (settlementId: string, over: { affiliateId?: string; lineAccountId?: string; key?: string; who?: Who; version?: number } = {}) => call('/api/affiliate-statements', {
     method: 'POST', key: over.key ?? 'statement-key-1', who: over.who,
-    body: { lineAccountId: over.lineAccountId ?? 'account-1', settlementId, affiliateId: over.affiliateId ?? 'affiliate-1', expectedVersion: 1 },
+    body: { lineAccountId: over.lineAccountId ?? 'account-1', settlementId, affiliateId: over.affiliateId ?? 'affiliate-1', expectedVersion: over.version ?? 1 },
   });
   const records = (query = '', affiliateId = 'affiliate-1', who?: Who) => call(`/api/affiliate-payments/${affiliateId}/settlements?lineAccountId=account-1${query}`, { who });
   const addSettlement = (id: string, owner: string | null, state: string, rows: Array<[string, number, string]>, scope: { tenantId?: string; lineAccountId?: string } = {}) => {
@@ -123,6 +123,13 @@ describe('1件ずつ確定した支払いの明細', () => {
     expect((await issue(settlementId, { key: 'statement-key-2' })).body).toMatchObject({ created: false, alreadyIssued: true });
     expect([count('affiliate_statements'), pushes.length, files.size]).toEqual([1, 1, 1]);
     expect((await records()).body.data.items[0]).toMatchObject({ statement: { id: issued.body.data.id }, notificationStatus: 'sent', notificationRetryable: false });
+  });
+
+  it('確定した時の版と違う版では、明細も知らせも出さず断る', async () => {
+    const { body } = await confirm();
+    expect((await issue(body.data.settlementId, { version: 2 })).status).toBe(409);
+    expect([count('affiliate_statements'), pushes.length, files.size]).toEqual([0, 0, 0]);
+    expect((await issue(body.data.settlementId, { key: 'statement-key-2' })).status).toBe(201);
   });
 
   it('別の画面から同時に押しても、明細1枚・知らせ1通に収まる', async () => {

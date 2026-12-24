@@ -79,6 +79,7 @@ function renderDialog(settlement: { bankProfileRegistered: boolean } | null) {
       periodTo={PREVIEW.periodTo}
       onClose={() => {}}
       onConfirmed={confirmed}
+      onShowSettled={() => {}}
     />,
   )
   return { confirmed }
@@ -109,7 +110,7 @@ afterEach(() => {
 
 describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
   test('窓を開いたままアカウントが変わったら、元に戻っても確定できない', async () => {
-    const props = { settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn() }
+    const props = { settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn(), onShowSettled: vi.fn() }
     const view = render(<AffiliatePaymentConfirmDialog {...props} accountId="acc-1" target={{ id: 'aff-1', name: '紹介者いち' }} />)
     await screen.findByRole('checkbox')
     view.rerender(<AffiliatePaymentConfirmDialog {...props} accountId="acc-2" target={{ id: 'aff-1', name: '紹介者いち' }} />)
@@ -121,7 +122,7 @@ describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
     expect(fixture.confirmCalls).toBe(0)
   })
   test('窓を開いたまま対象オブジェクトが作り直されても鍵を保ち、連打しても一度だけ確定する', async () => {
-    const props = { accountId: 'acc-1', settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn() }
+    const props = { accountId: 'acc-1', settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn(), onShowSettled: vi.fn() }
     let release!: (value: unknown) => void
     const paidKeys = new Set<string>()
     fixture.confirmImpl = () => {

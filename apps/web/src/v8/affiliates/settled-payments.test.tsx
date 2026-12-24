@@ -10,7 +10,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import type { AffiliateSettlementRecord } from '@/lib/api'
 const toastSpy = vi.hoisted(() => vi.fn())
 vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toastSpy }))
-import { forgetPaymentConfirmMemory, holdPaymentConfirm, readHeldPaymentConfirm } from './payment-confirm-memory'
+import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SettledPayments, SettledPaymentsDrawer } from './settled-payments'
 
@@ -44,7 +44,7 @@ beforeEach(() => {
     if (url.pathname === '/api/affiliate-payments/aff-1/settlements') { server.reads.push(url.search); return server.read ? server.read() : json({ success: true, data: { items: server.items, truncated: server.truncated } }) }
     if (url.pathname === '/api/affiliate-statements') { server.sent.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) }); return server.issue() }
     if (url.pathname === '/api/affiliate-payments/aff-1/confirm') return server.confirm()
-    if (url.pathname === '/api/affiliate-payments/aff-1/preview') return json({ success: true, data: { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', amount: 1000, conversionCount: 1, periodFrom: null, periodTo: '2026-12-31T14:59:59.999Z', closeDate: null, paymentDate: null, bankDestination: null, breakdown: [] } })
+    if (url.pathname === '/api/affiliate-payments/aff-1/preview') return json({ success: true, data: { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', amount: 1000, conversionCount: 1, targetVersion: 'v1', periodFrom: null, periodTo: '2026-12-31T14:59:59.999Z', closeDate: null, paymentDate: null, bankDestination: null, breakdown: [] } })
     if (url.pathname === '/api/staff/me') return json({ success: true, data: readStaffIdentity() })
     return json({ success: true, data: [] })
   }))
@@ -71,12 +71,12 @@ it.each([
   expect(screen.queryAllByRole('button').map((button) => button.textContent)).toEqual(action ? [action] : [])
 })
 
-it('明細を作ると、その確定の版で1回だけ送り、読み直した状態を出す', async () => {
+it('明細を作ると、その確定の版で1回だけ送り、最新の状態を出す', async () => {
   show()
   const dialog = await open()
   expect(dialog.textContent).toContain('¥31,400（12 件）の明細を作ります。この方のLINEにも知らせます。')
   const go = within(dialog).getByRole('button', { name: '明細を作って知らせる' })
-  fireEvent.click(go); fireEvent.click(go)
+  act(() => { go.click(); go.click() })
   expect(await screen.findByText('明細を作り、LINEで知らせました')).toBeTruthy()
   expect(server.sent).toHaveLength(1)
   expect(server.sent[0]!.body).toEqual({ lineAccountId: 'acc-1', settlementId: 'stl-1', affiliateId: 'aff-1', expectedVersion: 3 })
@@ -94,7 +94,7 @@ it('LINEにつながっていない人には、知らせが届かないことを
 it.each([
   ['通信が切れた', lost],
   ['5xx', () => json({ success: false, error: '不調' }, 503)],
-])('明細を作る返事が%s時は、作れなかったと言わず、読み直した状態を出して勝手に送り直さない', async (_name, answer) => {
+])('明細を作る返事が%s時は、作れなかったと言わず、最新の状態を出して勝手に送らない', async (_name, answer) => {
   server.issue = () => { server.items = [issued('sent')]; return answer() }
   show()
   fireEvent.click(within(await open()).getByRole('button', { name: '明細を作って知らせる' }))
@@ -223,31 +223,58 @@ it.each([
   ['見つからなければ残す', 'confirm-key-1', false, false],
   ['別の確定の控えには触れない', 'confirm-key-2', true, false],
 ])('結果待ちの確定の控えは、同じ鍵の記録が%s', async (_name, heldKey, matchesKey, released) => {
-  holdPaymentConfirm('acc-1', 'aff-1', { key: heldKey, statementKey: 'st-key', amount: 31400, conversionCount: 12, before: null })
+  replacePaymentConfirm('acc-1', 'aff-1', null, { key: heldKey, operation: 'op-1', statementKey: 'st-key', name: '山田太郎', version: 'v1', choices: { v1: true }, unsure: true })
   server.items = [record({ matchesKey })]
   show({ settlementKey: 'confirm-key-1' })
   await screen.findByText('¥31,400（12 件）')
   expect(readHeldPaymentConfirm('acc-1', 'aff-1') === null).toBe(released)
 })
 
-it('確定の返事が切れたら、その操作の鍵で確定した支払いを開ける', async () => {
-  let key = ''
+it('確定の返事が切れても記録が見つかれば、その操作の鍵で確定した支払いを開ける', async () => {
   const { onShowSettled, onClose } = confirmDialog()
-  fireEvent.click(await screen.findByRole('button', { name: /¥1,000 で確定する/ }))
-  fireEvent.click(await screen.findByRole('button', { name: '確定した支払いを見る' }))
+  const button = await screen.findByRole('button', { name: /¥1,000 で確定する/ })
+  expect(screen.queryByRole('button', { name: '確定した支払いを見る' })).toBeNull()
+  server.items = [record({ matchesKey: true })]
+  fireEvent.click(button)
+  await screen.findByText(/すでに確定済みでした（¥31,400・12件・.*「確定した支払いを見る」から出せます/)
+  fireEvent.click(screen.getByRole('button', { name: '確定した支払いを見る' }))
   const call = vi.mocked(fetch).mock.calls.find(([input]) => String(input).endsWith('/confirm'))
-  key = JSON.parse(String(call![1]!.body)).idempotencyKey
-  expect(onShowSettled).toHaveBeenCalledWith(key)
+  expect(onShowSettled).toHaveBeenCalledWith(JSON.parse(String(call![1]!.body)).idempotencyKey)
   expect(onClose).toHaveBeenCalled()
+  expect(server.sent).toHaveLength(0)
 })
 
-it('確定のあと明細の返事だけが切れたら、作れなかったと言わず確定した支払いへ案内する', async () => {
-  server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z' } }, 201)
+it('確定のあと明細の返事だけが切れたら、作れなかったと言わず、その確定の鍵で確定した支払いへ案内する', async () => {
+  server.confirm = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', amount: 1000, conversionCount: 1, closedAt: '2026-12-24T03:00:00Z', targetVersion: 'v1' } }, 201)
   server.issue = lost
-  confirmDialog()
+  const { onShowSettled } = confirmDialog()
   fireEvent.click(await screen.findByRole('button', { name: /¥1,000 で確定する/ }))
-  expect(await screen.findByText(/支払明細を作れたかは、確認できませんでした。/)).toBeTruthy()
-  expect(screen.getByRole('button', { name: '確定した支払いを見る' })).toBeTruthy()
+  await screen.findByText(/支払明細とLINEの知らせが済んだかは、確認できませんでした。/)
+  const key = readHeldPaymentConfirm('acc-1', 'aff-1')!.key
+  fireEvent.click(screen.getByRole('button', { name: '確定した支払いを見る' }))
+  expect(onShowSettled).toHaveBeenCalledWith(key)
+})
+
+it.each([
+  ['成功', () => json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }, 201)],
+  ['途切れ', () => json({ success: false }, 503)],
+  ['断り', () => json({ success: false, error: '締め内容が更新されています' }, 409)],
+])('明細を作る返事（%s）を待つ間に店を切り替えたら、送るのは元の店の1回だけで、別の店の欄は変えない', async (_name, answer) => {
+  let finish = (_: Response) => {}
+  server.issue = () => new Promise<Response>((resolve) => { finish = resolve })
+  const person = { id: 'aff-1', name: '山田太郎', lineLinked: true }
+  const ui = render(<SettledPayments person={person} accountId="acc-1" readonly={false} />)
+  fireEvent.click(within(await open()).getByRole('button', { name: '明細を作って知らせる' }))
+  server.items = [record({ settlementId: 'stl-9', amount: 777, conversionCount: 1 })]
+  ui.rerender(<SettledPayments person={person} accountId="acc-2" readonly={false} />)
+  await screen.findByText('¥777（1 件）')
+  const before = server.reads.length
+  await act(async () => { finish(answer()); await new Promise((resolve) => setTimeout(resolve, 30)) })
+  expect(server.reads).toHaveLength(before)
+  expect(server.sent.map(({ body }) => [body.lineAccountId, body.settlementId])).toEqual([['acc-1', 'stl-1']])
+  expect(screen.getByText('明細はまだ作っていません')).toBeTruthy()
+  expect(screen.queryByText(/確認できませんでした|締め内容が更新されています/)).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('確定の権限が無い担当者には、確定のボタンを灰色にして理由を付け、押しても送らない', async () => {

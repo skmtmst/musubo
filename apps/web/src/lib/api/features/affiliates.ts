@@ -9,7 +9,6 @@ import type {
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
-  AffiliateSettlementRecord,
   AffiliateStatement,
   AffiliateOffer,
   OfferVersion,
