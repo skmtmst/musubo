@@ -284,6 +284,23 @@ describe('断った時に残す状態', () => {
     expect(await resume()).toBe('active');
   });
 
+  it('前のシナリオの再開：いまのシナリオが全店共通でも、戻り先が別の統括の物なら断る', async () => {
+    enroll('n', 'next', 'paused');
+    enroll('e', 'store', 'active', { previous: 'next' });
+    run(`UPDATE scenarios SET line_account_id = NULL WHERE id = 'store'`);
+    run(NEXT);
+    await action('scenario', { op: 'resume_previous' })(testDb.db);
+    expect(statusOf('next')).toBe('paused');
+  });
+
+  it('シナリオの開始：もう読んでいても、友だちが別の統括へ移っていたら成功と数えない', async () => {
+    enroll('n', 'next', 'active');
+    run(MOVED);
+    run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json) VALUES ('a', 'store', 'scenario_completed', 0, 'scenario', '{"op":"start","scenarioId":"next"}')`);
+    expect(await runScenarioActions(testDb.db, { scenarioId: 'store', hook: 'scenario_completed', friendId: 'f', accountId: 'acc-1' }))
+      .toMatchObject({ executed: 0, failed: 1 });
+  });
+
   describe.each([
     ['イベントの申し込みの取り消し', 'event_booking', { op: 'cancel', eventId: 'event' }, 'event_bookings', 'confirmed'],
     ['リマインダの停止', 'reminder', { op: 'stop', reminderId: 'reminder' }, 'friend_reminders', 'active'],
@@ -299,8 +316,10 @@ describe('断った時に残す状態', () => {
       run(`INSERT INTO event_slots (id, event_id, starts_at, ends_at, is_active) VALUES ('slot', 'event', '2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z', 1)`);
       run(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size)
            VALUES ('booking', 'acc-1', 'event', 'slot', 'f', 'confirmed', '2026-01-01', 'k', 1)`);
-      if (change) run(change);
-      await action(type, config)(testDb.db);
+      // 実行器へ渡す前の、最後の照合の直前に変わる。
+      const race = racing(/^SELECT 1 AS ok WHERE/, () => { if (change) run(change); });
+      await action(type, config)(race.db);
+      expect(race.reached()).toBe(true);
       expect(testDb.raw.prepare(`SELECT status FROM ${table}`).all()).toEqual([{ status }]);
     });
   });
