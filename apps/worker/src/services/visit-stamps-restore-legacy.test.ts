@@ -133,7 +133,7 @@ it('個人情報を削除した方の旧カードの取消は戻さない（読�
  const erase=()=>f.raw.prepare('UPDATE visit_stamp_series_members SET erased_friend_ids_json=? WHERE series_id=?').run(JSON.stringify([{friendId:'friend',discardedCardIds:[card]}]),card);
  const entries=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get();
  const batch=f.db.batch.bind(f.db);let erased=false;
- f.db.batch=(async(statements:D1PreparedStatement[])=>{if(!erased){erased=true;erase();}return batch(statements);}) as typeof f.db.batch;
+ f.db.batch=(async(statements:D1PreparedStatement[])=>{if(!erased&&statements.some(st=>((st as unknown as {sql?:string}).sql??'').includes("'来店記録の再確認'"))){erased=true;erase();}return batch(statements);}) as typeof f.db.batch;
  await expect(restoreMilestoneEntry(f.db,cancelReverse())).rejects.toMatchObject({status:409});
  expect(erased).toBe(true);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_entries').get()).toEqual(entries);
