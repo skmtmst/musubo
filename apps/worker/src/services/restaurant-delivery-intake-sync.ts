@@ -467,10 +467,9 @@ async function abandonOp(db: D1Database, id: string, now: number): Promise<void>
  */
 async function resolveOverlapCheck(db: D1Database, id: string, resultCode: string | null, now: number): Promise<boolean> {
   const mine = `(SELECT m.rowid FROM rt_delivery_dispatches m WHERE m.id = ? AND m.error_code = '${OVERLAP_PENDING}' AND m.status <> 'pending')`;
-  // 重なりの印の行（どこかの自動の送信が足した行）は相手の操作として数えない。
+  // 確かめ待ちを外した後はこの文が何も書かないので、同じ照合が2回走っても印は1回だけ足される。
   const laterOther = `FROM rt_delivery_dispatches o, rt_delivery_dispatches me WHERE me.id = ? AND o.target_kind = 'service' AND o.target_id = me.target_id
-      AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> me.store_id AND o.rowid > ${mine}
-      AND IFNULL(o.error_code, '') <> '${SHARED_OVERLAP}'`;
+      AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> me.store_id AND o.rowid > ${mine}`;
   const [, overlapped] = await db.batch([
     db.prepare(`INSERT INTO rt_delivery_dispatches
         (id, account_id, store_id, service, action, target_kind, target_id, status, reach, error_code, attempts, requested_at, created_at, updated_at,
@@ -480,9 +479,7 @@ async function resolveOverlapCheck(db: D1Database, id: string, resultCode: strin
         COALESCE((SELECT st.version FROM rt_delivery_service_states st WHERE st.store_id = x.store_id AND st.service = me.target_id), 0) + 1,
         me.sent_stop_until, me.started_at_ms, me.completed_at_ms
       FROM (SELECT DISTINCT o.store_id, o.account_id ${laterOther}) x, rt_delivery_dispatches me
-      WHERE me.id = ? AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches dup WHERE dup.store_id = x.store_id
-        AND dup.target_kind = 'service' AND dup.target_id = me.target_id AND dup.error_code = '${SHARED_OVERLAP}'
-        AND dup.action = me.action AND dup.started_at_ms = me.started_at_ms)`)
+      WHERE me.id = ?`)
       .bind(now, now, now, now, id, id, id),
     db.prepare(`UPDATE rt_delivery_dispatches SET status = 'failed', reach = 'unknown', error_code = '${SHARED_OVERLAP}',
         version = version + 1, updated_at = ?
