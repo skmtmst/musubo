@@ -51,5 +51,5 @@ export async function sendScenarioMessages(
   if (await stopForeignScenarioDelivery(db, recipient)) return null;
   return { response: send.via === 'reply'
     ? await send.client.replyMessage(send.replyToken, messages)
-    : await send.client.pushMessage(send.to, messages, ...(send.retryKey === undefined ? [] : [send.retryKey])) };
+    : await send.client.pushMessage(send.to, messages, ...('retryKey' in send ? [send.retryKey] : [])) };
 }

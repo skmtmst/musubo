@@ -1,9 +1,20 @@
 import { jstNow } from '../utils.js';
-import { foreignFriendSql, friendOfOwnerCondition, type WriteCondition } from './reference-tenant.js';
+import { allConditions, foreignFriendSql, friendOfOwnerCondition, type WriteCondition } from './reference-tenant.js';
 
 /** 友だちがシナリオを読んでよいか。登録・再開の書き込みと、送る直前の判定で同じ決まりを使う。 */
 export const friendCanReadScenario = (friendId: string, scenarioId: string): WriteCondition =>
   friendOfOwnerCondition(friendId, { scenarioId });
+
+/**
+ * シナリオ currentId から、友だちが前に読んでいた previousId へ戻してよいか。
+ * どちらも友だちが読めて、シナリオ同士も別の統括の物でないこと。全店共通のシナリオは、どちらの側でも断らない。
+ */
+export const canResumePreviousScenario = (friendId: string, currentId: string, previousId: string): WriteCondition => allConditions(
+  friendCanReadScenario(friendId, previousId), friendCanReadScenario(friendId, currentId), {
+    sql: `NOT EXISTS (SELECT 1 FROM scenarios p JOIN scenarios c ON c.id = ? WHERE p.id = ? AND ${foreignFriendSql('p.line_account_id', 'c.line_account_id')})`,
+    binds: [currentId, previousId],
+  },
+);
 
 export interface ForeignScenarioDelivery { friendAccountId: string }
 

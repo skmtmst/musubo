@@ -42,7 +42,7 @@ export type {
 export {
   ScenarioMoveTargetError, ScenarioPublishCycleError, advanceFriendScenario, checkScenarioMoveTarget, collectActionResources, collectQuestionResources, findOtherTenantResource, scenarioResourceMissingMessage, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
   deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findForeignScenarioDelivery, findScenarioMoveBlock, friendMoveCondition,
-  scenarioTagCondition, friendOfOwnerCondition, ownedResourceCondition, sameTenantResourceCondition, allConditions, conditionHolds, abortFieldWriteUnless, friendCanReadScenario, stopFriendScenario, findScenarioReferenceMismatches,
+  scenarioTagCondition, friendOfOwnerCondition, ownedResourceCondition, sameTenantResourceCondition, allConditions, conditionHolds, abortFieldWriteUnless, canResumePreviousScenario, friendCanReadScenario, stopFriendScenario, findScenarioReferenceMismatches,
   getFriendScenarioById, getFriendScenariosDueForDelivery, getPinnedScenarioStep, getScenarioById, getScenarioPublishedVersion, getScenarioSteps,
   getScenarioVersionById, getScenarios, getStepsForDelivery, isResourceInScenarioAccount, listMoveReferrers, moveFriendScenarioTo,
   parseScenarioVersionActions, parseScenarioVersionSteps, parseVersionStepId, pauseFriendScenario, pauseFriendScenarioDelivery, pauseFriendScenarioManual,

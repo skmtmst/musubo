@@ -73,7 +73,7 @@ export {
   ScenarioMoveTargetError,
   type ScenarioMoveBlock,
 } from './move-target.js';
-export { findForeignScenarioDelivery, friendCanReadScenario, stopFriendScenario, type ForeignScenarioDelivery } from './foreign-delivery.js';
+export { findForeignScenarioDelivery, canResumePreviousScenario, friendCanReadScenario, stopFriendScenario, type ForeignScenarioDelivery } from './foreign-delivery.js';
 export {
   findBranchCycle,
   ScenarioPublishCycleError,

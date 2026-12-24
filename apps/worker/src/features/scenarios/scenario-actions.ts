@@ -25,6 +25,7 @@ import {
   allConditions,
   conditionHolds,
   abortFieldWriteUnless,
+  canResumePreviousScenario,
   friendCanReadScenario,
   friendOfOwnerCondition,
   friendFieldValueStatements,
@@ -501,12 +502,15 @@ async function executeAction(
   switch (action.action_type) {
     case 'tag': {
       const c = config as TagActionConfig
+      let refused = false
       for (const tagId of await resolveTagIds(db, c)) {
         // 別のアカウントのタグは飛ばす。ID を直接渡せば付けられる、という抜けを塞ぐ（画面で選べないだけでは足りない）。
         const onlyIf = owner ? ownedResourceCondition('tag', tagId, owner, friendId) : undefined
-        if (c.op === 'remove') await detachTagAndFireSideEffects(db, friendId, tagId, numericEffectKey ? `${numericEffectKey}:remove:${tagId}` : undefined, onlyIf)
-        else await addTagToFriend(db, friendId, tagId, { onlyIf })
+        if (c.op === 'remove') refused = Boolean((await detachTagAndFireSideEffects(db, friendId, tagId, numericEffectKey ? `${numericEffectKey}:remove:${tagId}` : undefined, onlyIf)).refused) || refused
+        else if (!await addTagToFriend(db, friendId, tagId, { onlyIf }) && onlyIf) refused = !await conditionHolds(db, onlyIf) || refused
       }
+      // 使えるタグは全部動かした上で失敗にする。「1回だけ」の控えを使わず、使えるようになれば次に動く。
+      if (refused) throw new Error('tag is no longer available')
       return false
     }
 
@@ -535,8 +539,7 @@ async function executeAction(
         c.scenarioId && referenceAccountId !== undefined &&
         !(await isResourceInScenarioAccount(db, 'scenario', c.scenarioId, referenceAccountId))
       ) {
-        logger.warn("services_scenario_actions_warn")
-        return false
+        throw new Error('scenario is no longer available')
       }
       await runScenarioOp(db, friendId, action.scenario_id, c, owner && ((id) => ownedResourceCondition('scenario', id, owner, friendId)), options.sourceEventId)
       return true
@@ -732,7 +735,7 @@ export async function runScenarioOp(
     // 元々稼働中の同じ購読は重複開始。新しい移動とは扱わない。
     const active = await db.prepare(`SELECT 1 FROM friend_scenarios WHERE friend_id=? AND scenario_id=? AND status IN ('active','delivering')`)
       .bind(friendId, c.scenarioId).first()
-    if (active && !previousScenarioId) return
+    if (active && !previousScenarioId && await conditionHolds(db, onlyIf)) return
     throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
   }
   if (previousScenarioId) await db.batch([
@@ -749,6 +752,7 @@ export async function runScenarioOp(
  *
  * 戻り先は friend_scenarios.previous_scenario_id に控えてある。控えが無ければ
  * 何もしない。**適当なシナリオを選んで再開しない**。意図しない配信が始まる。
+ * 友だち・いまのシナリオ・戻り先のどれかが別の統括の物なら、書かずに例外にする。
  */
 export async function resumePreviousScenario(
   db: D1Database,
@@ -766,7 +770,7 @@ export async function resumePreviousScenario(
   const previousId = row?.previous_scenario_id ?? null
   if (!previousId) return false
 
-  const onlyIf = friendCanReadScenario(friendId, previousId)
+  const onlyIf = canResumePreviousScenario(friendId, currentScenarioId, previousId)
   const updated = await db
     .prepare(
       `UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status = 'active', updated_at = ?
@@ -774,7 +778,9 @@ export async function resumePreviousScenario(
     )
     .bind(jstNow(), friendId, previousId, ...onlyIf.binds)
     .run()
-  return (updated.meta?.changes ?? 0) > 0
+  if (updated.meta?.changes) return true
+if (!await conditionHolds(db, onlyIf)) throw new Error('前のシナリオを再開できませんでした')
+  return false
 }
 
 /**

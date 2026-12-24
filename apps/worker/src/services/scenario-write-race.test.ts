@@ -9,7 +9,7 @@ import { handleQuestionAnswer } from '../features/scenarios/scenario-question-an
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { pushImmediateFirstStep } from './immediate-first-step.js';
 import { moveAfterCompletion } from './scenario-completion-move.js';
-import { processStepDeliveries } from './step-delivery.js';
+import { finishScenario, processStepDeliveries } from './step-delivery.js';
 
 /*
  * 確かめてから書く・送るまでの間に変わり得る物と、シナリオの書き込みの口の表。
@@ -175,9 +175,10 @@ const MOUTHS: Mouth[] = [
   { name: 'シナリオの開始', write: START, act: action('scenario', { op: 'start', scenarioId: 'next' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: STARTS },
   { name: '質問のシナリオの開始', write: START, act: answer({ behavior: 'scenario', scenario: { op: 'start', scenarioId: 'next' } }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: STARTS },
   { name: '読んだところからの再開', write: RESUME, prepare: () => enroll('n', 'next', 'paused'), act: action('scenario', { op: 'start', scenarioId: 'next', restart: 'from_read' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: STARTS },
-  // 戻り先は、友だちが前に読んでいたシナリオ。いまのシナリオの持ち主には左右されない。
   { name: '1つ前のシナリオの再開', write: RESUME, prepare: () => { enroll('n', 'next', 'paused'); enroll('e', 'store', 'active', { previous: 'next' }); }, act: action('scenario', { op: 'resume_previous' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next',
-    cells: { 友だちの店: '断る', 参照する物の店: '断る', シナリオの統括: '書く', 公開版: '書く' } },
+    cells: USES_RESOURCE },
+  { name: '完了した後の1つ前のシナリオの再開', write: RESUME, prepare: () => { enroll('n', 'next', 'paused'); enroll('e', 'store', 'active', { previous: 'next' }); },
+    act: (db) => finishScenario(db, 'e', 'store', 'f', { on_complete_mode: 'resume_previous', on_complete_scenario_id: null }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: USES_RESOURCE },
   // 移動先の店に、つながった友だちがいない。
   { name: '完了後の移動', stopsWhen: '同じ統括の別の店', write: START, prepare: () => enroll('e', 'store', 'completed'), act: (db) => moveAfterCompletion(db, { enrollmentId: 'e', scenarioId: 'store', targetId: 'next', friendId: 'f' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: STARTS },
   { name: '定期の配信', write: null, prepare: () => enroll('e', 'store', 'active'), act: deliver, done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
@@ -276,6 +277,38 @@ describe('断った時に残す状態', () => {
     await action('reminder', { op: 'stop', reminderId: 'reminder' })(testDb.db);
     expect(testDb.raw.prepare('SELECT status FROM friend_reminders').all()).toEqual([{ status }]);
   });
+});
+
+describe('「1回だけ」のアクション', () => {
+  const FOREIGN_FRIEND = `UPDATE friends SET line_account_id = 'acc-other' WHERE id = 'f'`;
+  const kinds: Array<[string, string, unknown, () => unknown, () => boolean, string]> = [
+    ['タグ付与', 'tag', { op: 'add', tagIds: ['tag'] }, () => undefined, tagged, TAG],
+    ['タグ除去', 'tag', { op: 'remove', tagIds: ['tag'] }, giveTag, () => !tagged(), TAG],
+    ['情報欄', 'friend_field', { fieldId: 'field', op: 'set', value: '済' }, () => undefined, () => value() === '済', FIELD],
+    ['対応マーク', 'support_mark', { markId: 'mark' }, () => undefined, () => has(`SELECT 1 FROM friends WHERE support_mark_id = 'mark'`), MARK],
+    ['シナリオの停止', 'scenario', { op: 'stop', scenarioId: 'next' }, () => enroll('n', 'next', 'active'), () => statusOf('next') === 'paused', NEXT],
+    ['シナリオの開始', 'scenario', { op: 'start', scenarioId: 'next' }, () => undefined, () => statusOf('next') === 'active', NEXT],
+    ['1つ前の再開', 'scenario', { op: 'resume_previous' }, () => { enroll('n', 'next', 'paused'); enroll('e', 'store', 'active', { previous: 'next' }); }, () => statusOf('next') === 'active', NEXT],
+    ['共通情報の加算', 'common_var', { varKey: 'stock', op: 'add', value: 1 }, giveVar, () => has(`SELECT 1 FROM common_vars WHERE value = '2'`), FOREIGN_FRIEND],
+    ['メッセージ', 'send_message', sendMessage, () => undefined, () => hook.sends.includes('U-f'), FOREIGN_FRIEND],
+  ];
+  const back = `UPDATE friends SET line_account_id = 'acc-1' WHERE id = 'f'; UPDATE tags SET line_account_id = 'acc-1'; UPDATE scenarios SET line_account_id = 'acc-1';`
+    + ['friend_field_scopes', 'support_mark_scopes'].map((table) => `UPDATE ${table} SET tenant_id = '${DEFAULT_TENANT_ID}'`).join(';');
+
+  for (const [reason, change] of [['友だちの店', () => FOREIGN_FRIEND], ['参照する物の店', (resource: string) => resource]] as const) {
+    it.each(kinds)(`%s：${reason}で断られた回は数えず、使えるようになれば1回だけ動く`, async (_name, type, config, prepare, done, resource) => {
+      await prepare();
+      run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json, repeat_on_refire) VALUES ('a', 'store', 'scenario_completed', 0, ?, ?, 0)`, type, JSON.stringify(config));
+      const fire = () => runScenarioActions(testDb.db, { scenarioId: 'store', hook: 'scenario_completed', friendId: 'f', accountId: 'acc-1' });
+      run(change(resource));
+      expect(await fire()).toMatchObject({ executed: 0, failed: 1 });
+      expect(done()).toBe(false);
+      testDb.raw.exec(back);
+      expect(await fire()).toMatchObject({ executed: 1, failed: 0 });
+      expect(done()).toBe(true);
+      expect(await fire()).toMatchObject({ executed: 0, skippedByOnce: 1 });
+    });
+  }
 });
 
 describe('口の漏れ', () => {
