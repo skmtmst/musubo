@@ -87,10 +87,10 @@ export function useIntakeCheck({ reload, setNotice }: {
   live.current = { reload, setNotice }
 
   /* isCurrent は、押した時と同じ店・同じ権限で画面を見ているか。離れていたら何も知らせない。 */
-  return useCallback(async (accountId: string, service: DeliveryService, version: number, isCurrent: () => boolean) => {
+  return useCallback(async (accountId: string, service: DeliveryService, seen: { expectedVersion: number; checkMark: number }, isCurrent: () => boolean) => {
     const label = DELIVERY_SERVICE_LABELS[service]
     try {
-      const result = await restaurantDeliveryApi.confirmIntakeChecked(accountId, service, version)
+      const result = await restaurantDeliveryApi.confirmIntakeChecked(accountId, service, seen)
       if (!isCurrent()) return
       await live.current.reload(true)
       if (!isCurrent()) return

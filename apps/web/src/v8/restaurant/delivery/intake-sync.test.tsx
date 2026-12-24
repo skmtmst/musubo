@@ -492,7 +492,7 @@ describe('自動の読み直し', () => {
 
 describe('店の切り替え', () => {
   it('切り替え中と切り替え後に、前の店のそろい具合・案内・結果を出さない', async () => {
-    const view = await open(listed({ demaecan: { ...STOPPED, sync: 'needs_check' } }))
+    const view = await open(listed({ demaecan: { ...STOPPED, checkMark: 1, sync: 'needs_check' } }))
     let finish!: (value: unknown) => void
     fixture.confirmIntakeChecked.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
     fireEvent.click(checkButton())
@@ -525,7 +525,7 @@ describe('店の切り替え', () => {
 })
 
 describe('［確かめました］', () => {
-  const NEEDS = listed({ demaecan: { ...STOPPED, version: 7, sync: 'needs_check' } })
+  const NEEDS = listed({ demaecan: { ...STOPPED, version: 7, checkMark: 4, sync: 'needs_check' } })
 
   it('見ていた版を付けて1回だけ送り、読み直して確認済みと伝える', async () => {
     await open(NEEDS)
@@ -535,9 +535,29 @@ describe('［確かめました］', () => {
     fireEvent.click(button)
     fireEvent.click(button)
     await flush()
-    expect(fixture.confirmIntakeChecked.mock.calls).toEqual([['account-1', 'demaecan', 7]])
+    expect(fixture.confirmIntakeChecked.mock.calls).toEqual([['account-1', 'demaecan', { expectedVersion: 7, checkMark: 4 }]])
     expect(screen.getByText('出前館の受付を確認済みにしました。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /確かめました/ })).toBeNull()
+  })
+
+  it('断られた後は、読み直した版と印で送り直す', async () => {
+    await open(NEEDS)
+    fixture.confirmIntakeChecked.mockRejectedValueOnce(new ApiError(409, 'x', 'STALE_INTAKE')).mockResolvedValueOnce({ success: true, service: 'demaecan', version: 8, sync: 'confirmed', checkMark: 5 })
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, version: 7, checkMark: 5, sync: 'needs_check' } }))
+    fireEvent.click(checkButton())
+    await flush()
+    expect(screen.getByText(/いま、出前館は停止中（要確認）です。/)).toBeTruthy()
+    fireEvent.click(checkButton())
+    await flush()
+    expect(fixture.confirmIntakeChecked.mock.calls[1]).toEqual(['account-1', 'demaecan', { expectedVersion: 7, checkMark: 5 }])
+  })
+
+  it('印が届いていない時は、送らずに読み直しを促す', async () => {
+    await open(listed({ demaecan: { ...STOPPED, version: 7, sync: 'needs_check' } }))
+    fireEvent.click(checkButton())
+    await flush()
+    expect(fixture.confirmIntakeChecked).not.toHaveBeenCalled()
+    expect(screen.getByText('サービスの状態を読み直してから操作してください。')).toBeTruthy()
   })
 
   it('記録してもまだそろっていない時は、確認済みと言わない', async () => {

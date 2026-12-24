@@ -67,6 +67,8 @@ export interface DeliveryServiceState {
   stopUntil: string | null
   /** 記録の列がまだ無いサーバーでは届かない。 */
   sync?: DeliveryIntakeSync
+  /** 見た時までの試みの印。［確かめました］でそのまま送り返す。見た後に試みが増えていたら、サーバーが断る。 */
+  checkMark?: number
   todayCount: number
   todayAmount: number
 }
@@ -266,6 +268,7 @@ export interface DeliveryIntakeCheckData {
   service: DeliveryService
   version: number
   sync: DeliveryIntakeSync
+  checkMark: number | null
 }
 
 /** Uber Eats 接続の型は `restaurant-delivery-ubereats-types` にある（ここから出し直す）。 */
@@ -459,10 +462,10 @@ export const restaurantDeliveryApi = {
   },
 
   /** 配達サービスの画面で受付の状態を確かめた記録。相手へは何も送らない。 */
-  confirmIntakeChecked(accountId: string, service: DeliveryService, expectedVersion: number): Promise<DeliveryIntakeCheckData> {
+  confirmIntakeChecked(accountId: string, service: DeliveryService, seen: { expectedVersion: number; checkMark: number }): Promise<DeliveryIntakeCheckData> {
     return fetchApi<DeliveryIntakeCheckData>(withAccount(`${BASE}/intake/check-confirmed`, accountId), {
       method: 'POST',
-      body: JSON.stringify({ service, expectedVersion }),
+      body: JSON.stringify({ service, ...seen }),
     })
   },
 

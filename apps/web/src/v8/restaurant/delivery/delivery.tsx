@@ -822,19 +822,19 @@ function DeliveryInner() {
     }
   }, [intakeScope, loadOrders, claimIntake, releaseIntake, showIntakeResult, setNotice])
 
-  /* 押した時に見ていた版を付けて送る。ほかの人が先に動かしていたら、サーバーが断る。 */
+  /* 押した時に見ていた版と印を付けて送る。ほかの人の操作や自動の再開で変わっていたら、サーバーが断る。 */
   const checkService = useCallback(async (service: DeliveryService) => {
     const current = currentIntake.current
     const state = current.services.find((entry) => entry.service === service)
     const reason = intakeContextReason(current, intakeScope)
       ?? (current.storeId && intakeBusy.current.has(current.storeId) ? '受付の変更が終わるまでお待ちください。' : undefined)
-      ?? (state?.sync === 'needs_check' && Number.isSafeInteger(state.version) ? undefined : 'サービスの状態を読み直してから操作してください。')
+      ?? (state?.sync === 'needs_check' && Number.isSafeInteger(state.version) && Number.isSafeInteger(state.checkMark) ? undefined : 'サービスの状態を読み直してから操作してください。')
     if (reason) { setNotice({ tone: 'warn', text: reason }); return }
     const storeId = current.storeId!
     const job: IntakeJob = { kind: 'check', service }
     if (!claimIntake(storeId, job)) return
     try {
-      await recordIntakeCheck(current.accountId!, service, state!.version!, () => intakeMounted.current && currentIntake.current.scope === intakeScope)
+      await recordIntakeCheck(current.accountId!, service, { expectedVersion: state!.version!, checkMark: state!.checkMark! }, () => intakeMounted.current && currentIntake.current.scope === intakeScope)
     } finally {
       releaseIntake(storeId, job)
     }
