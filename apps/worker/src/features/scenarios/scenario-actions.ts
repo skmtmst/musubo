@@ -26,6 +26,7 @@ import {
   conditionHolds,
   abortFieldWriteUnless,
   friendCanReadScenario,
+  friendOfOwnerCondition,
   friendFieldValueStatements,
   validateFriendFieldValue,
   type PinnedScenarioAction,
@@ -34,6 +35,9 @@ import {
 } from '@line-crm/db'
 
 import { detachTagAndFireSideEffects } from '../friends/friend-tag-attach/index.js'
+import { LineClient } from '@line-crm/line-sdk'
+import { sendScenarioMessages, type ScenarioRecipient } from '../../services/scenario-send.js'
+import { AutomationActionError } from '../automations/automation-engine/index.js'
 import { executeConfiguredAction } from '../../services/action-execution-context.js'
 import type { AutomationActionExecutorDependencies } from '../automations/automation-action-executors/index.js'
 import { runEventBookingAction, validEventBookingAction } from '../../services/event-booking-action.js'
@@ -448,6 +452,28 @@ export async function runActionRows(
   return result
 }
 
+/** アクションのメッセージも、シナリオから送る口を通す。送る中身と記録は、アクションの実行器の決まりのまま。 */
+function sendThroughScenario(
+  db: D1Database, recipient: ScenarioRecipient, dependencies: AutomationActionExecutorDependencies = {},
+): AutomationActionExecutorDependencies {
+  const create = dependencies.createLineClient ?? ((token: string) => new LineClient(token))
+  return {
+    ...dependencies,
+    createLineClient: (token) => {
+      const client = create(token)
+      return {
+        linkRichMenuToUser: (userId, menuId) => client.linkRichMenuToUser(userId, menuId),
+        unlinkRichMenuFromUser: (userId) => client.unlinkRichMenuFromUser(userId),
+        pushMessage: async (to, messages, retryKey) => {
+          const sent = await sendScenarioMessages(db, recipient, messages, { via: 'push', client, to, retryKey })
+          if (!sent) throw new AutomationActionError('line_request_rejected', '友だちのLINEアカウントでは、このシナリオを使えません', false)
+          return sent.response
+        },
+      }
+    },
+  }
+}
+
 /** @returns シナリオの購読状態を触ったか。 */
 async function executeAction(
   db: D1Database,
@@ -466,6 +492,8 @@ async function executeAction(
   // 確かめてから書くまでの間に持ち主が変わっても使わないよう、書き込みの文にも同じ条件を付ける。
   const owner: ScenarioReferenceOwner | null = options.referenceOwner ? { scenarioId: options.referenceOwner.scenarioId }
     : options.accountId === undefined ? null : { accountId: options.accountId }
+  // 友だちが別の統括の店へ移っていたら、参照する物が無いアクションでも友だちへ書かず、送らない。
+  const friendAllowed = owner && friendOfOwnerCondition(friendId, owner)
   const numericEffectKey = action.repeat_on_refire === 0
     ? `once:${action.fires_key ?? action.id}`
     : options.sourceEventId ? JSON.stringify([options.sourceEventId, action.id]) : undefined
@@ -475,7 +503,7 @@ async function executeAction(
       const c = config as TagActionConfig
       for (const tagId of await resolveTagIds(db, c)) {
         // 別のアカウントのタグは飛ばす。ID を直接渡せば付けられる、という抜けを塞ぐ（画面で選べないだけでは足りない）。
-        const onlyIf = owner ? ownedResourceCondition('tag', tagId, owner) : undefined
+        const onlyIf = owner ? ownedResourceCondition('tag', tagId, owner, friendId) : undefined
         if (c.op === 'remove') await detachTagAndFireSideEffects(db, friendId, tagId, numericEffectKey ? `${numericEffectKey}:remove:${tagId}` : undefined, onlyIf)
         else await addTagToFriend(db, friendId, tagId, { onlyIf })
       }
@@ -484,13 +512,13 @@ async function executeAction(
 
     case 'friend_field': {
       const c = config as FriendFieldActionConfig
-      await applyFriendField(db, friendId, c, numericEffectKey, owner && c.fieldId ? sameTenantResourceCondition('friend_field', c.fieldId, owner) : null)
+      await applyFriendField(db, friendId, c, numericEffectKey, owner && c.fieldId ? sameTenantResourceCondition('friend_field', c.fieldId, owner, friendId) : null)
       return false
     }
 
     case 'support_mark': {
       const c = config as SupportMarkActionConfig
-      const onlyIf = owner && c.markId ? sameTenantResourceCondition('support_mark', c.markId, owner) : allConditions()
+      const onlyIf = owner && c.markId ? sameTenantResourceCondition('support_mark', c.markId, owner, friendId) : allConditions(friendAllowed)
       const { meta } = await db
         .prepare(`UPDATE friends SET support_mark_id = ?, updated_at = ? WHERE id = ? AND ${onlyIf.sql}`)
         .bind(c.markId ?? null, jstNow(), friendId, ...onlyIf.binds)
@@ -510,12 +538,12 @@ async function executeAction(
         logger.warn("services_scenario_actions_warn")
         return false
       }
-      await runScenarioOp(db, friendId, action.scenario_id, c, owner && ((id) => ownedResourceCondition('scenario', id, owner)), options.sourceEventId)
+      await runScenarioOp(db, friendId, action.scenario_id, c, owner && ((id) => ownedResourceCondition('scenario', id, owner, friendId)), options.sourceEventId)
       return true
     }
 
     case 'common_var': {
-      await applyCommonVar(db, friendId, config as CommonVarActionConfig, numericEffectKey)
+      await applyCommonVar(db, friendId, config as CommonVarActionConfig, numericEffectKey, allConditions(friendAllowed))
       return false
     }
 
@@ -523,13 +551,17 @@ async function executeAction(
     case 'send_message':
     case 'event_booking':
     case 'reminder': {
+      if (friendAllowed && !await conditionHolds(db, friendAllowed)) throw new Error('friend belongs to another tenant')
       const c = config as Record<string, unknown>
       const type = action.action_type === 'reminder'
         ? (c.op === 'stop' || c.op === 'cancel' ? 'stop_reminder' : 'start_reminder')
         : action.action_type === 'event_booking' ? 'event_booking' : 'send_message'
       await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
         sourceEventId: options.sourceEventId ?? (action.repeat_on_refire === 0 ? `once:${action.fires_key ?? action.id}` : crypto.randomUUID()),
-        actionId: action.id, type, params: c, dependencies: options.executorDependencies })
+        actionId: action.id, type, params: c,
+        dependencies: options.referenceOwner
+          ? sendThroughScenario(db, { scenarioId: options.referenceOwner.scenarioId, friendId }, options.executorDependencies)
+          : options.executorDependencies })
       return false
     }
     default: {
@@ -764,7 +796,8 @@ async function applyCommonVar(
   db: D1Database,
   friendId: string,
   c: CommonVarActionConfig,
-  effectKey?: string,
+  effectKey: string | undefined,
+  onlyIf: WriteCondition,
 ): Promise<void> {
   if (!c.varKey) throw new Error('common_var action requires varKey')
   const delta = Number(c.value ?? 0)
@@ -784,8 +817,8 @@ async function applyCommonVar(
               updated_at = ?
         WHERE var_key = ?
           AND line_account_id = (SELECT line_account_id FROM friends WHERE id = ?)
-          AND archived_at IS NULL`,
-    ).bind(signed, signed, signed, signed, now, c.varKey, friendId),
+          AND archived_at IS NULL AND ${onlyIf.sql}`,
+    ).bind(signed, signed, signed, signed, now, c.varKey, friendId, ...onlyIf.binds),
     // 履歴は更新後の行から取るので、版・値・名前が今の行と必ず一致する。
     // 既存の履歴に欠番があっても、負けた側が誤った行を補うことはない。
     // batch が原子的なので、敗者がいることもない。
@@ -796,20 +829,21 @@ async function applyCommonVar(
          FROM common_vars cv
         WHERE cv.var_key = ?
           AND cv.line_account_id = (SELECT line_account_id FROM friends WHERE id = ?)
-          AND cv.archived_at IS NULL`,
+          AND cv.archived_at IS NULL AND ${onlyIf.sql}`,
     ).bind(
       crypto.randomUUID(),
       c.op === 'add' ? 'シナリオ加算' : 'シナリオ減算',
       now,
       c.varKey,
       friendId,
+      ...onlyIf.binds,
     ),
   ]
   if (effectKey) {
     await commitNumericEffect(db, friendId, effectKey, [
       db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM common_vars WHERE var_key=?
-        AND line_account_id=(SELECT line_account_id FROM friends WHERE id=?) AND archived_at IS NULL)
-        THEN '{}' ELSE 'MISSING_COMMON_VAR' END)`).bind(c.varKey, friendId),
+        AND line_account_id=(SELECT line_account_id FROM friends WHERE id=?) AND archived_at IS NULL) AND ${onlyIf.sql}
+        THEN '{}' ELSE 'MISSING_COMMON_VAR' END)`).bind(c.varKey, friendId, ...onlyIf.binds),
       ...statements,
     ])
   } else {

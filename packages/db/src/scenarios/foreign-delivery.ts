@@ -1,19 +1,9 @@
 import { jstNow } from '../utils.js';
-import { tenantOfAccountSql as tenantOf, type WriteCondition } from './reference-tenant.js';
-
-/**
- * 友だち f が、別の統括の店のシナリオ s を読んでいるか。はっきり言える時だけ真にする。
- * 店が決まっていない友だちは統括を決められず、自分でそのシナリオを始めた人かもしれないので含めない。
- * 全店共通のシナリオは、どの店のきっかけからも始まるので含めない。
- */
-const FOREIGN = `f.line_account_id IS NOT NULL AND s.line_account_id IS NOT NULL
-        AND ${tenantOf('f.line_account_id')} <> ${tenantOf('s.line_account_id')}`;
+import { foreignFriendSql, friendOfOwnerCondition, type WriteCondition } from './reference-tenant.js';
 
 /** 友だちがシナリオを読んでよいか。登録・再開の書き込みと、送る直前の判定で同じ決まりを使う。 */
-export const friendCanReadScenario = (friendId: string, scenarioId: string): WriteCondition => ({
-  sql: `NOT EXISTS (SELECT 1 FROM friends f JOIN scenarios s ON s.id = ? WHERE f.id = ? AND ${FOREIGN})`,
-  binds: [scenarioId, friendId],
-});
+export const friendCanReadScenario = (friendId: string, scenarioId: string): WriteCondition =>
+  friendOfOwnerCondition(friendId, { scenarioId });
 
 export interface ForeignScenarioDelivery { friendAccountId: string }
 
@@ -23,7 +13,7 @@ export async function findForeignScenarioDelivery(
 ): Promise<ForeignScenarioDelivery | null> {
   const row = await db.prepare(
     `SELECT f.line_account_id AS account FROM friends f JOIN scenarios s ON s.id = ?
-      WHERE f.id IN (SELECT value FROM json_each(?)) AND ${FOREIGN} LIMIT 1`,
+      WHERE f.id IN (SELECT value FROM json_each(?)) AND ${foreignFriendSql('f.line_account_id', 's.line_account_id')} LIMIT 1`,
   ).bind(input.scenarioId, JSON.stringify(input.friendIds)).first<{ account: string }>();
   return row ? { friendAccountId: row.account } : null;
 }

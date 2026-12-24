@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishScenarioVersion, resumeFriendScenarioById } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { runActionRows, runScenarioActions } from '../features/scenarios/scenario-actions/index.js';
+import { testSendSteps } from '../features/scenarios/scenario-test-send/index.js';
 import { handleQuestionAnswer } from '../features/scenarios/scenario-question-answer/index.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { pushImmediateFirstStep } from './immediate-first-step.js';
@@ -98,9 +99,19 @@ const action = (type: string, config: unknown, sourceEventId?: string): Act => a
 const answer = (choice: Record<string, unknown>): Act => async (db) => {
   run('UPDATE scenario_steps SET question_json = ? WHERE id = ?',
     JSON.stringify({ text: '選んでください', tapMode: 'single', choices: [{ label: 'はい', behavior: 'none', ...choice }] }), 'store-step');
-  await handleQuestionAnswer(db, { replyMessage: async () => ({}), pushMessage: async () => ({}) } as never, { id: 'f', line_user_id: 'U-f' },
-    { kind: 'live', stepId: 'store-step', choiceIndex: 0, lineAccountId: 'acc-1' }, undefined);
+  await press(db, undefined);
 };
+const press = (db: D1Database, replyToken: string | undefined) => handleQuestionAnswer(db,
+  { replyMessage: async () => { hook.sends.push('reply'); return {}; }, pushMessage: push } as never, { id: 'f', line_user_id: 'U-f' },
+  { kind: 'live', stepId: 'store-step', choiceIndex: 0, lineAccountId: 'acc-1' }, replyToken);
+/** 質問への返信。先に1回押しておけば、もう一度押した時の返信になる。 */
+const replies = (replyToken?: string): Pick<Mouth, 'prepare' | 'act' | 'done'> => ({
+  prepare: () => run('UPDATE scenario_steps SET question_json = ? WHERE id = ?', JSON.stringify({ text: '選んでください', tapMode: 'single',
+    choices: [{ label: 'はい', behavior: 'none', reply: 'ありがとう', repeatReply: 'もう受け付けました' }] }), 'store-step'),
+  act: (db) => press(db, replyToken),
+  done: () => hook.sends.includes(replyToken ? 'reply' : 'U-f'),
+});
+const pressedBefore = async () => { await replies().prepare!(); await press(testDb.db, undefined); hook.sends.length = 0; };
 const deliver: Act = (db) => processStepDeliveries(db, { pushMessage: push } as never);
 const immediate = (mode: 'once' | 'every-click'): Act => (db) => pushImmediateFirstStep(db, 'f', 'store', { defaultAccessToken: 'token' }, { mode });
 
@@ -108,6 +119,10 @@ const tagged = () => has(`SELECT 1 FROM friend_tags WHERE friend_id = 'f' AND ta
 const giveTag = () => run(`INSERT INTO friend_tags (friend_id, tag_id) VALUES ('f', 'tag')`);
 const value = () => (testDb.raw.prepare(`SELECT value FROM friend_field_values WHERE friend_id = 'f'`).get() as { value: string } | undefined)?.value;
 const giveValue = () => run(`INSERT INTO friend_field_values (friend_id, field_id, value, updated_at) VALUES ('f', 'field', '1', '2026-01-01')`);
+
+/** 友だちの店の値を足すので、移った先の店にも同じ名前の値を置く。 */
+const giveVar = () => { for (const [id, first] of [['acc-1', '1'], ['acc-2', '1'], ['acc-other', '10']])
+  run(`INSERT INTO common_vars (id, line_account_id, name, var_key, value) VALUES (?, ?, '在庫', 'stock', ?)`, `var-${id}`, id, first); };
 
 /** 参照する物を別の統括の物にする変更。 */
 const TAG = `UPDATE tags SET line_account_id = 'acc-other' WHERE id = 'tag'`;
@@ -128,13 +143,18 @@ interface Mouth {
   /** 参照する物の変更と、版が見えなくなるシナリオ。 */
   resource: string | null;
   version?: 'store' | 'next';
+  /** 統括の境界とは別の決まりで、書く先が無くなる時。 */
+  stopsWhen?: '同じ統括の別の店' | '店が未定';
   cells: { 友だちの店: Cell; 参照する物の店: Cell; シナリオの統括: Cell; 公開版: Cell };
 }
-const USES_RESOURCE: Mouth['cells'] = { 友だちの店: '書く', 参照する物の店: '断る', シナリオの統括: '断る', 公開版: '書く' };
+const USES_RESOURCE: Mouth['cells'] = { 友だちの店: '断る', 参照する物の店: '断る', シナリオの統括: '断る', 公開版: '書く' };
 const STARTS: Mouth['cells'] = { 友だちの店: '断る', 参照する物の店: '断る', シナリオの統括: '断る', 公開版: '断る' };
 const SENDS: Mouth['cells'] = { 友だちの店: '断る', 参照する物の店: '対象なし', シナリオの統括: '断る', 公開版: '書く' };
 const ADD = /INTO friend_tags/, REMOVE = /DELETE FROM friend_tags/, START = /INTO friend_scenarios/;
 const STOP = /UPDATE friend_scenarios SET[^;]*status\s*=\s*'paused'/, RESUME = /UPDATE friend_scenarios SET[^;]*status\s*=\s*'active'/;
+/** 送る直前に相手を確かめる読み取り。ここを通らない送り方は、割り込みに届かず赤くなる。 */
+const SEND_GATE = /SELECT f\.line_account_id AS account FROM friends f/;
+const sendMessage = { messageType: 'text', content: 'お知らせ' };
 const reach = async () => { run(`UPDATE scenario_steps SET on_reach_tag_id = 'tag' WHERE id = 'store-step'`); await publish('store'); enroll('e', 'store', 'active'); };
 
 const MOUTHS: Mouth[] = [
@@ -158,7 +178,8 @@ const MOUTHS: Mouth[] = [
   // 戻り先は、友だちが前に読んでいたシナリオ。いまのシナリオの持ち主には左右されない。
   { name: '1つ前のシナリオの再開', write: RESUME, prepare: () => { enroll('n', 'next', 'paused'); enroll('e', 'store', 'active', { previous: 'next' }); }, act: action('scenario', { op: 'resume_previous' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next',
     cells: { 友だちの店: '断る', 参照する物の店: '断る', シナリオの統括: '書く', 公開版: '書く' } },
-  { name: '完了後の移動', write: START, prepare: () => enroll('e', 'store', 'completed'), act: (db) => moveAfterCompletion(db, { enrollmentId: 'e', scenarioId: 'store', targetId: 'next', friendId: 'f' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: STARTS },
+  // 移動先の店に、つながった友だちがいない。
+  { name: '完了後の移動', stopsWhen: '同じ統括の別の店', write: START, prepare: () => enroll('e', 'store', 'completed'), act: (db) => moveAfterCompletion(db, { enrollmentId: 'e', scenarioId: 'store', targetId: 'next', friendId: 'f' }), done: () => statusOf('next') === 'active', resource: NEXT, version: 'next', cells: STARTS },
   { name: '定期の配信', write: null, prepare: () => enroll('e', 'store', 'active'), act: deliver, done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '定期の配信（つながった友だちへ）', write: null, prepare: () => {
     run(`UPDATE friends SET line_account_id = 'acc-2' WHERE id = 'f'`);
@@ -170,6 +191,18 @@ const MOUTHS: Mouth[] = [
     await resumeFriendScenarioById(testDb.db, 'e');
     run(`UPDATE friend_scenarios SET next_delivery_at = ?`, PAST);
   }, act: deliver, done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
+  { name: '質問への返信（返信トークン）', write: SEND_GATE, ...replies('token'), resource: null, cells: SENDS },
+  { name: '質問への返信（プッシュ）', write: SEND_GATE, ...replies(), resource: null, cells: SENDS },
+  { name: 'もう一度押した時の返信（返信トークン）', write: SEND_GATE, ...replies('token'), prepare: pressedBefore, resource: null, cells: SENDS },
+  { name: 'もう一度押した時の返信（プッシュ）', write: SEND_GATE, ...replies(), prepare: pressedBefore, resource: null, cells: SENDS },
+  { name: 'アクションのメッセージ', write: SEND_GATE, act: action('send_message', sendMessage), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
+  { name: '質問のアクションのメッセージ', write: SEND_GATE, act: answer({ behavior: 'action', actions: [{ actionType: 'send_message', config: sendMessage, onFailure: 'continue' }] }), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
+  { name: '試し送り', write: SEND_GATE, act: async (db) => {
+    const steps = testDb.raw.prepare(`SELECT * FROM scenario_steps WHERE scenario_id = 'store'`).all() as never;
+    await testSendSteps(db, undefined as never, steps, 'f', 'acc-1');
+  }, done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
+  // 足す先は、友だちの店の値。
+  { name: '共通情報の加算', stopsWhen: '店が未定', write: /UPDATE common_vars/, prepare: giveVar, act: action('common_var', { varKey: 'stock', op: 'add', value: 1 }), done: () => has(`SELECT 1 FROM common_vars WHERE value IN ('2', '11')`), resource: null, cells: SENDS },
   { name: '登録した時の1通目', write: null, prepare: () => enroll('e', 'store', 'active'), act: immediate('once'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '押すたびの1通目（はじめて）', write: null, act: immediate('every-click'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
   { name: '押すたびの1通目（読んだ後の再訪）', write: null, prepare: () => { enroll('e', 'store', 'active'); run('UPDATE friend_scenarios SET current_step_order = 0'); }, act: immediate('every-click'), done: () => hook.sends.includes('U-f'), resource: null, cells: SENDS },
@@ -201,6 +234,12 @@ describe.each(MOUTHS)('$name', (mouth) => {
     シナリオの統括: `UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'store'`,
     公開版: `UPDATE scenarios SET current_published_version_id = NULL WHERE id = '${mouth.version ?? 'store'}'`,
   };
+  // 統括が同じ・決められない友だちは、別の統括の物ではない。
+  it.each([['同じ統括の別の店', 'acc-2'], ['店が未定', null]] as const)('友だちが%sになっても、別の統括の時のようには断らない', async (label, account) => {
+    const written = await attempt(`UPDATE friends SET line_account_id = ${account ? `'${account}'` : 'NULL'} WHERE id = 'f'`);
+    expect(written).toBe(mouth.stopsWhen !== label);
+  });
+
   for (const [what, cell] of Object.entries(mouth.cells) as Array<[keyof Mouth['cells'], Cell]>) {
     if (cell === '対象なし') {
       it(`${what}：対象なし`, () => { expect(changes[what]).toBeNull(); });
@@ -216,13 +255,21 @@ describe('口の漏れ', () => {
     .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
     .map((file) => ({ file, text: readFileSync(join(root, file), 'utf8') }));
 
-  it('シナリオの本文を送る処理は、どれも sendScenarioMessages だけで LINE へ送る', () => {
-    const senders = sources.filter(({ text }) => /INTO messages_log[^;]*'outgoing'[^;]*'scenario'|\bclaimFriendScenarioForDelivery\(/.test(text));
-    expect(senders.map(({ file }) => file).sort()).toEqual(['services/immediate-first-step.ts', 'services/step-delivery.ts']);
-    for (const { text } of senders) {
-      expect(text).toContain('await sendScenarioMessages(');
-      expect(text).not.toMatch(/\.(pushMessage|replyMessage|multicast|broadcast)\(/);
-    }
+  /** シナリオの処理。名前にシナリオが付く物と、シナリオの記録や版を読み書きして送る物。 */
+  const isScenarioCode = ({ file, text }: { file: string; text: string }) => /(^|\/)scenario/.test(file)
+    || /\b(claimFriendScenarioForDelivery|getPinnedScenarioStep|getScenarioStepById|scenarioSendKey)\(|INTO messages_log[^;]*'outgoing'[^;]*'scenario/.test(text);
+  /** 変数に入れて渡す形も拾えるよう、呼び出しではなく名前で探す。 */
+  const DIRECT = /(?:\.|\?\.|\[['"])(?:push|reply|multicast|broadcast|narrowcast)(?:\w*Message\w*)?(?:['"]\])?\(/g;
+  const direct = ({ text }: { text: string }) => (text.match(DIRECT) ?? []).filter((call) => !/^\??\.push\($/.test(call));
+
+  it('シナリオの処理から LINE へ直接送る所は、共通の口の1か所だけ', () => {
+    const scenario = sources.filter(isScenarioCode);
+    expect(scenario.map(({ file }) => file)).toEqual(expect.arrayContaining([
+      'services/step-delivery.ts', 'services/immediate-first-step.ts', 'features/scenarios/scenario-question-answer.ts',
+      'features/scenarios/scenario-actions.ts', 'features/scenarios/scenario-test-send.ts',
+    ]));
+    expect(scenario.filter((source) => direct(source).length > 0).map((source) => [source.file, direct(source)]))
+      .toEqual([['services/scenario-send.ts', ['.replyMessage(', '.pushMessage(']]]);
   });
 
   it('持ち主の決まりなしでシナリオを動かすのは、フォームだけ', () => {

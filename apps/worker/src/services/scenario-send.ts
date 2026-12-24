@@ -3,10 +3,12 @@ import { logger } from '@line-crm/shared/server';
 import type { LineClient, Message } from '@line-crm/line-sdk';
 
 /** scenarioId のシナリオを、購読した友だち friendId の分として recipientId の友だちへ送る。 */
-export interface ScenarioRecipient { scenarioId: string; friendId: string; recipientId?: string }
+export interface ScenarioRecipient { scenarioId: string; friendId: string; recipientId?: string;
+  /** 試し送り。送ってはいけない相手なら断るだけで、購読には触らない。 */
+  test?: boolean }
 
 export type ScenarioSend =
-  | { via: 'push'; client: Pick<LineClient, 'pushMessage'>; to: string; retryKey?: string }
+  | { via: 'push'; client: { pushMessage(to: string, messages: Message[], retryKey?: string): Promise<unknown> }; to: string; retryKey?: string }
   | { via: 'reply'; client: Pick<LineClient, 'replyMessage'>; replyToken: string };
 
 /**
@@ -18,6 +20,7 @@ export async function stopForeignScenarioDelivery(db: D1Database, input: Scenari
     scenarioId: input.scenarioId, friendIds: [input.friendId, input.recipientId ?? input.friendId],
   });
   if (!foreign) return false;
+  if (input.test) return true;
   if (!await stopFriendScenario(db, input.friendId, input.scenarioId)) return true;
   try {
     await createNotificationOnce(db, {
@@ -38,14 +41,15 @@ export async function stopForeignScenarioDelivery(db: D1Database, input: Scenari
 }
 
 /**
- * シナリオの本文を LINE へ送るただ1つの口。定期の配信・登録した時の1通目・再訪・再開のどれもここを通す。
- * 送る直前に相手を確かめ、送ってはいけない相手なら送らずに false を返す。
+ * シナリオから友だちの LINE へ送るただ1つの口。定期の配信・登録した時の1通目・再訪・再開・
+ * 質問への返信・アクションのメッセージ・試し送りのどれもここを通す。
+ * 送る直前に相手を確かめ、送ってはいけない相手なら送らずに null を返す。
  */
 export async function sendScenarioMessages(
   db: D1Database, recipient: ScenarioRecipient, messages: Message[], send: ScenarioSend,
-): Promise<boolean> {
-  if (await stopForeignScenarioDelivery(db, recipient)) return false;
-  if (send.via === 'reply') await send.client.replyMessage(send.replyToken, messages);
-  else await send.client.pushMessage(send.to, messages, send.retryKey);
-  return true;
+): Promise<{ response: unknown } | null> {
+  if (await stopForeignScenarioDelivery(db, recipient)) return null;
+  return { response: send.via === 'reply'
+    ? await send.client.replyMessage(send.replyToken, messages)
+    : await send.client.pushMessage(send.to, messages, ...(send.retryKey === undefined ? [] : [send.retryKey])) };
 }

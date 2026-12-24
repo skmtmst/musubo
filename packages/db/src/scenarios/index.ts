@@ -56,6 +56,7 @@ export {
   findOtherTenantResource,
   tenantOfAccountSql,
   scenarioTagCondition,
+  friendOfOwnerCondition,
   ownedResourceCondition,
   sameTenantResourceCondition,
   allConditions,

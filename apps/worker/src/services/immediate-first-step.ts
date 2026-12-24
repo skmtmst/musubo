@@ -229,7 +229,7 @@ export async function pushImmediateFirstStep(
     const attachReachTag = async (firstStep: PinnedScenarioStep) => {
       if (!firstStep.on_reach_tag_id) return;
       try {
-        await addTagToFriend(db, friendId, firstStep.on_reach_tag_id, { onlyIf: scenarioTagCondition(scenarioId, firstStep.on_reach_tag_id) });
+        await addTagToFriend(db, friendId, firstStep.on_reach_tag_id, { onlyIf: scenarioTagCondition(scenarioId, firstStep.on_reach_tag_id, friendId) });
       } catch (err) {
         logger.error("immediate_first_step.attach_reach_tag_failed");
       }

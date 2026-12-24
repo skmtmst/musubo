@@ -37,6 +37,7 @@ import {
   type QuestionStepRef,
   type ScenarioQuestionChoice,
 } from './scenario-question.js'
+import { sendScenarioMessages } from '../../services/scenario-send.js'
 import { acquireWorkflow, type WorkflowExecution } from '../../services/workflow-execution.js'
 import { stableWebhookStepId } from '../../services/incoming-webhook-receipts.js'
 import { runActionRows, pinnedActionsToRows, runScenarioOp } from './scenario-actions.js'
@@ -145,7 +146,7 @@ export async function handleQuestionAnswer(
       const {expandSendCommonVars}=await import('../../services/interpolation-context.js')
       const expanded=await expandSendCommonVars(db,text,{kind:'scenario',id:target.versionStepId ?? input.stepId},
         {lineAccountId:accountId,friendId:friend.id})
-      result.replyTokenConsumed=await sendReply(lineClient,friend,replyToken,expanded)
+      result.replyTokenConsumed=await sendRepeatReply(db,target.scenarioId,lineClient,friend,replyToken,expanded)
     } catch { /* The accepted first choice and its remaining work stay intact. */ }
     return result
   }
@@ -178,7 +179,7 @@ export async function executeQuestionAnswer(
     catch { failed=true }
   }
   for(const id of choice.addTagIds ?? []) await stage(`tag:add:${id}`,async owned=>{
-    const tag=await attachTagAndFireSideEffects(owned,friend.id,id,undefined,ownedResourceCondition('tag',id,owner))
+    const tag=await attachTagAndFireSideEffects(owned,friend.id,id,undefined,ownedResourceCondition('tag',id,owner,friend.id))
     if(tag.refused) throw new Error('answer_resource_unavailable')
   })
   if(choice.scoreChange) await stage('tap-extra-score',async owned=>{
@@ -187,7 +188,7 @@ export async function executeQuestionAnswer(
     await applyTapExtras(owned,friend.id,accountId,{scoreChange:choice.scoreChange},execution.ref.subjectId)
   })
   for(const id of choice.removeTagIds ?? []) await stage(`tag:remove:${id}`,async owned=>{
-    const tag=await detachTagAndFireSideEffects(owned,friend.id,id,`${execution.sourceEventId}:remove:${id}`,ownedResourceCondition('tag',id,owner))
+    const tag=await detachTagAndFireSideEffects(owned,friend.id,id,`${execution.sourceEventId}:remove:${id}`,ownedResourceCondition('tag',id,owner,friend.id))
     if(tag.refused) throw new Error('answer_resource_unavailable')
   })
   if(choice.field?.fieldId) await stage('field',async owned=>{
@@ -196,12 +197,12 @@ export async function executeQuestionAnswer(
     if(!field) throw new Error('answer_resource_unavailable')
     const checked=validateFriendFieldValue(field,choice.field!.value ?? '')
     if(!checked.ok) throw new Error('answer_value_invalid')
-    await owned.batch([abortFieldWriteUnless(owned,field.id,sameTenantResourceCondition('friend_field',field.id,owner)),
+    await owned.batch([abortFieldWriteUnless(owned,field.id,sameTenantResourceCondition('friend_field',field.id,owner,friend.id)),
       ...friendFieldValueStatements(owned,{friendId:friend.id,fieldId:field.id,value:checked.value,updatedBy:'scenario',field})])
   })
   if(choice.behavior==='scenario' && choice.scenario) await stage('scenario',async owned=>{
     if(choice.scenario!.scenarioId && !await isResourceInScenarioAccount(db,'scenario',choice.scenario!.scenarioId,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!,(id)=>ownedResourceCondition('scenario',id,owner))
+    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!,(id)=>ownedResourceCondition('scenario',id,owner,friend.id))
   })
   if (choice.behavior === 'action') {
     for (const [index, action] of (choice.actions ?? []).entries()) {
@@ -250,8 +251,11 @@ export async function executeQuestionAnswer(
       const text=await expandSendCommonVars(db,choice.reply,{kind:'scenario',id:target.versionStepId ?? target.logLiveStepId ?? target.scenarioId},
         {lineAccountId:target.scenarioAccountId,friendId:friend.id})
       await execution.step('reply_attempt',async()=>({attempted:true}))
-      if(replyToken) { consumed=true;await lineClient.replyMessage(replyToken,[{type:'text',text}]) }
-      else await lineClient.pushMessage(friend.line_user_id,[{type:'text',text}],await stableWebhookStepId(execution.sourceEventId,'reply'))
+      consumed=Boolean(replyToken)
+      const sent=await sendScenarioMessages(db,{scenarioId:target.scenarioId,friendId:friend.id},[{type:'text',text}],replyToken
+        ? {via:'reply',client:lineClient,replyToken}
+        : {via:'push',client:lineClient,to:friend.line_user_id,retryKey:await stableWebhookStepId(execution.sourceEventId,'reply')})
+      if(!sent) { consumed=false;throw new Error('answer_recipient_unavailable') }
       await execution.step('reply_confirmed',async()=>({accepted:true}))
     }catch { failed=true }
   }
@@ -481,19 +485,19 @@ async function logPostback(
   }
 }
 
-async function sendReply(
+async function sendRepeatReply(
+  db: D1Database,
+  scenarioId: string,
   lineClient: LineClient,
-  friend: { line_user_id: string },
+  friend: { id: string; line_user_id: string },
   replyToken: string | undefined,
   text: string,
 ): Promise<boolean> {
   try {
-    if (replyToken) {
-      await lineClient.replyMessage(replyToken, [{ type: 'text', text }])
-      return true
-    }
-    await lineClient.pushMessage(friend.line_user_id, [{ type: 'text', text }])
-    return false
+    const sent = await sendScenarioMessages(db, { scenarioId, friendId: friend.id }, [{ type: 'text', text }], replyToken
+      ? { via: 'reply', client: lineClient, replyToken }
+      : { via: 'push', client: lineClient, to: friend.line_user_id })
+    return Boolean(sent && replyToken)
   } catch (err) {
     logger.error("services_scenario_question_answer_failed")
     return false

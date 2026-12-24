@@ -569,7 +569,7 @@ async function processSingleDelivery(
   // 失敗してもログに残すだけで配信フローは止めない。
   if (currentStep.on_reach_tag_id) {
     try {
-      await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id, { onlyIf: scenarioTagCondition(fs.scenario_id, currentStep.on_reach_tag_id) });
+      await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id, { onlyIf: scenarioTagCondition(fs.scenario_id, currentStep.on_reach_tag_id, friend.id) });
     } catch (err) {
       logger.error("step_delivery.attach_reach_tag_failed");
     }
