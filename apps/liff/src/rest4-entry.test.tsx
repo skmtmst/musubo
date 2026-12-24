@@ -14,7 +14,7 @@ vi.mock('@line/liff', () => ({ default: sdk }));
 const writes: Array<{ path: string; body: Record<string, unknown>; headers: Headers }> = [];
 let workerSdk: typeof sdk;
 let formBookingFailure: (() => Response) | null = null;
-let failHold = true, failConfirm = true, failFormBooking = true, peopleForm = false, dynamicCourse = false, failCourseSubmit = false, courseGone = false;
+let failHold = true, failConfirm = true, failFormBooking = true, peopleForm = false, dynamicCourse = false, failCourseSubmit = false, courseGone = false, allergyForm = false;
 const startsAt = '2026-10-12T09:00:00.000Z';
 const booking = (status = 'pending') => ({ id: 'r1', storeId: 'st', startsAt, endsAt: '2026-10-12T10:30:00.000Z', guestCount: 2, status, version: status === 'pending' ? 1 : 2, holdExpiresAt: status === 'pending' ? '2026-10-12T00:10:00Z' : null, seatType: 'table', note: null, customerPhone: null, courseId: 'c90', courseName: '夕食コース' });
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
@@ -22,7 +22,7 @@ const layout = { version: 2, header: [], sections: [{ id: 's', name: '来店', b
 
 beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
-  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = false;
+  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = allergyForm = false;
   sdk.closeWindow.mockClear();
   workerSdk = { ...sdk, getProfile: async () => ({ userId: 'fixture', displayName: 'Workerの本人' }), closeWindow: vi.fn() };
   document.body.innerHTML = '<div id="app"></div>'; vi.stubGlobal('liff', workerSdk);
@@ -46,6 +46,7 @@ beforeEach(() => {
       const formLayout = structuredClone(layout);
       if (dynamicCourse) { delete (formLayout.sections[0].blocks[0].booking as {courseId?:string}).courseId; formLayout.sections[0].blocks.push({id:'name',kind:'input',type:'text',name:'お名前',label:'お名前',required:true} as never); }
       if (peopleForm) Object.assign(formLayout.sections[0].blocks[0].booking, { kind: 'people', menuId: 'm1', staffId: 's1' });
+      if (allergyForm) formLayout.sections[0].blocks.push({ id: 'al', kind: 'input', type: 'text', name: 'アレルギー', label: '食べ物のアレルギー', fixedField: 'allergy' } as never);
       return reply({ success: true, data: { id: 'f', name: '来店フォーム', fields: [], layout: formLayout, isActive: true } });
     }
     if (path === '/api/forms/f/opened') return reply({ success: true });
@@ -277,4 +278,57 @@ it('終わりの画面で選んだ物が断られたら、書き方・「なし�
   await screen.findByText(/次回のご予約/);
   const reserves = writes.filter(w => w.path.endsWith('/form-booking'));
   expect(reserves.map(w => w.body.allergies)).toEqual([undefined, [{ kind: 'option', value: 'なし' }], [{ kind: 'option', value: '卵' }], [{ kind: 'other', value: '卵' }]]);
+});
+
+it('確定済みの予約へ違うアレルギーを送り直して断られたら、予約はできたまま、変更が届いていないことと保存済みの品目を出す', async () => {
+  let calls = 0;
+  formBookingFailure = () => (++calls === 1
+    ? reply({ success: false, code: 'allergy_required', message: '食べられない物を選んでください', allergyLabel: '食べられない物', allergyOptions: ['卵', 'えび'] }, 400)
+    : reply({ success: false, error: 'request_conflict', savedAllergies: [{ kind: 'option', value: 'えび' }], savedAllergyNote: 'えび' }, 409));
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。');
+  fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  expect(await screen.findByText('ご予約はすでに受け付けています。食べられない物は前の内容（えび）のままです。変えたい時はお店へご連絡ください。')).toBeTruthy();
+  expect(screen.getByText(/次回のご予約.*が決まりました/)).toBeTruthy();
+  // 同じ回答での取り直しには誘導しない
+  expect(screen.queryByRole('button', { name: '予約を取り直す' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'この内容で予約する' })).toBeNull();
+});
+
+it('フォームに元からあるアレルギーの欄が予約で断られたら、その欄の下に理由を出し、回答を直して送ってもらう', async () => {
+  allergyForm = true;
+  formBookingFailure = () => reply({ success: false, error: 'invalid_allergy_text', code: 'invalid_allergy_text', message: 'そのほかのアレルギーは文字で書いてください' }, 400);
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /食べ物のアレルギー/ }), { target: { value: '★★' } });
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  expect(await screen.findByText('そのほかのアレルギーは文字で書いてください。アレルギーの回答を直して、もう一度送ってください。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '予約を取り直す' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '回答を直す' }));
+  // 直す欄の下に理由が出る
+  expect(await screen.findByText('そのほかのアレルギーは文字で書いてください')).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: /食べ物のアレルギー/ })).toBeTruthy();
+});
+
+it.each([
+  ['ちょうど100', 'あ'.repeat(100), 100], ['101', 'あ'.repeat(101), 101], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, 100], ['98文字＋「…」', `${'あ'.repeat(98)}…`, 101], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), 100],
+] as const)('フォームのアレルギーの欄の文字数：%s は、出す数字と送る前の確かめが同じ', async (_name, value, length) => {
+  allergyForm = true; failFormBooking = false;
+  await open('apps', 'page=form&id=f');
+  fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /食べ物のアレルギー/ }), { target: { value } });
+  expect(screen.getByText(`${length}/100文字`)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  if (length <= 100) await screen.findByText(/次回のご予約/);
+  else {
+    expect(await screen.findByText('アレルギーは32個まで、1つ100文字以内で入力してください')).toBeTruthy();
+    expect(writes.filter(w => w.path.endsWith('/submit'))).toHaveLength(0);
+  }
 });

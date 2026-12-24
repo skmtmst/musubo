@@ -1,4 +1,4 @@
-import { DEFAULT_ALLERGY_OPTIONS,defaultRestaurantReservationForm,restaurantCourseServesIn,restaurantReservationAllergyAnswer,sameRestaurantReservationAllergyAnswer,restaurantReservationAnswerError,type RestaurantReservationAllergy } from '@line-crm/shared';
+import { DEFAULT_ALLERGY_OPTIONS,defaultRestaurantReservationForm,restaurantCourseServesIn,sameRestaurantReservationAllergyAnswer,restaurantReservationAnswerError,type RestaurantReservationAllergy } from '@line-crm/shared';
 import { useRequestGeneration } from '../../lib/use-request-generation.js';
 import { FieldError } from '../../components/forms/controls.js';
 import Card from '../../components/ui/card.js';
@@ -47,7 +47,7 @@ import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
 import SeatMine from './seat-mine.js';
-import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyPayload, allergyRejected, type AllergyDraft } from '../../lib/allergy-choice.js';
+import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyKeptNotice, allergyPayload, allergyRejected, type AllergyDraft } from '../../lib/allergy-choice.js';
 const loadSeatWaitlistSheet = () => import('../../components/seat-waitlist-sheet.js');
 const loadWaitlistOffer = () => import('../../components/waitlist-offer-content.js');
 const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
@@ -718,9 +718,7 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
       if(!target && hold && (conflict?.error==='request_conflict'||conflict?.error==='version_conflict')){
         const notice = (saved: {allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null}) =>
-          allergies && !sameRestaurantReservationAllergyAnswer(allergies, saved.allergies?.length ? saved.allergies : saved.allergyNote)
-            ? `ご予約はすでに受け付けています。${allergyLabel(store) ?? 'アレルギー'}は前の内容（${restaurantReservationAllergyAnswer(saved).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`
-            : 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
+          allergyKeptNotice(allergyLabel(store) ?? 'アレルギー', allergies && !sameRestaurantReservationAllergyAnswer(allergies, saved.allergies?.length ? saved.allergies : saved.allergyNote) ? saved : null);
         if (conflict.error==='request_conflict' && conflict.savedAllergies !== undefined) setError(notice({ allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote }));
         try{
           const saved=(await restaurantBookingApi.mine(store.id)).data.find(row=>row.id===hold.id&&row.status==='confirmed');

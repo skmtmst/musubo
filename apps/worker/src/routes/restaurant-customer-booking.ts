@@ -7,7 +7,7 @@ import { restaurantWriteFollowups } from '../services/restaurant-write-followups
 import { restaurantRequestD1 } from '../services/restaurant-request-d1.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
-import { sameAllergen, mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
+import { ALLERGY_TEXT_MAX, sameAllergen, mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
 import { accountAllergyOptions } from '../services/allergy-options.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
@@ -71,6 +71,18 @@ function allergyConflict(c: Context<Env>, result: RestaurantReservationAllergyRe
 /** アレルギーを断った理由ごとに code を分ける（候補の変更と、書き方の直し・「なし」の矛盾を取り違えない）。 */
 function allergyRejection(c: Context<Env>, result: { reason: keyof typeof RESTAURANT_RESERVATION_ALLERGY_CODES; message: string }) {
   return liffBookingInputError(c, { success:false, error:RESTAURANT_RESERVATION_ALLERGY_CODES[result.reason], message:result.message }, 400, ['allergies']);
+}
+/**
+ * 確定済みの予約へアレルギーを送り直した時の確かめ（席の予約・フォームからの予約で同じ）。形は呼ぶ前に確かめる。
+ * 送った側の「なし」と品目の混在は 400。保存済みと違えば 409 で、上書きせず保存済みの内容を返す。同じなら null（受付済みとして通す）。
+ */
+function confirmedAllergyResend(c: Context<Env>, row: CustomerReservationRow, requested: RestaurantReservationAllergy[]): Response | Promise<Response> | null {
+  const mixed = restaurantReservationAllergiesNoneWithOthers(requested);
+  if (mixed) return allergyRejection(c, mixed);
+  const existing = reservationAllergyProjection(row).allergies;
+  // 1つずつ種類（なし／品目）→整えた後の文字の順に比べる。保存済みの「なし」＋品目は品目で比べる（初回と同じ送り直しは通す）。
+  if (!sameRestaurantReservationAllergyAnswer(requested, existing ?? row.allergy_note)) return liffBookingJson(c, { success:false, error:'request_conflict', savedAllergies: existing ?? null, savedAllergyNote: row.allergy_note ?? null }, 409);
+  return null;
 }
 
 restaurantCustomerBooking.onError((e, c) => {
@@ -386,11 +398,9 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       // 確定済みの予約へ送り直した時は、追加する前に「お店に入っている答え」と「今送った答え」を比べる。
       // 減った・増えた・全部外した（空の配列）のどれでも、違えば上書きせずに受付済みと前の内容を返す。
       if (action === 'confirm' && row.status === 'confirmed' && b.allergies !== undefined) {
-        // 形は上で確かめ済み。送った側の「なし」と品目の混在は、確定済みでも比べる前に断る。
-        const mixed = restaurantReservationAllergiesNoneWithOthers(b.allergies as RestaurantReservationAllergy[]);
-        if (mixed) return allergyRejection(c, mixed);
-        // 1つずつ種類（なし／品目）→整えた後の文字の順に比べる。保存済みの「なし」＋品目は品目で比べる（初回と同じ送り直しは通す）。
-        if (!sameRestaurantReservationAllergyAnswer(b.allergies as RestaurantReservationAllergy[], existingAllergies ?? row.allergy_note)) return liffBookingJson(c, { success:false, error:'request_conflict', savedAllergies: existingAllergies ?? null, savedAllergyNote: row.allergy_note ?? null }, 409);
+        // 形は上で確かめ済み。混在は 400、保存済みと違えば 409（フォームからの予約と同じ関数）。
+        const resend = confirmedAllergyResend(c, row, b.allergies as RestaurantReservationAllergy[]);
+        if (resend) return resend;
       }
       const requestedAllergies = action === 'confirm' && row.status !== 'confirmed' && b.allergies !== undefined ? await validateReservationAllergies(dbFor(c.env), row.store_id, b.allergies, existingAllergies?.filter(item => item.kind === 'option').map(item => item.value) ?? [], row.allergies_json == null ? row.allergy_note?.trim() : undefined, existingAllergies?.filter(item => item.kind === 'other').map(item => item.value) ?? []) : null;
       if (requestedAllergies && !requestedAllergies.ok) return allergyRejection(c, requestedAllergies);
@@ -720,7 +730,8 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const b=await c.req.json<{formId:string;blockId:string;submissionKey:string;allergies?:unknown}>();
  if(!b || ![b.formId,b.blockId,b.submissionKey].every(v=>typeof v==='string' && v.length>0 && v.length<=200))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['formId','blockId','submissionKey']);
  // フォームにアレルギーの答えが無く店が必須の時、終わりの画面で選んだ物（予約にだけ付ける）。形は確定の口で確かめる。
- if(b.allergies!==undefined&&(!Array.isArray(b.allergies)||b.allergies.length>32))return liffBookingInputError(c,{success:false,error:'invalid_customer_details'},400,['allergies']);
+ // 形（配列・種類・文字）は、重ねる前・確定済みかどうかより先に確かめる（席の予約の確定と同じ関数）。
+ if(b.allergies!==undefined&&!restaurantReservationAllergyShapeOk(b.allergies))return allergyRejection(c,{reason:'invalid',message:'アレルギーを確認してください'});
  const db=dbFor(c.env);
  const saved=await db.prepare(`SELECT s.id,s.data,v.layout,v.fields FROM form_submit_claims q
  JOIN form_submissions s ON s.id=q.submission_id JOIN friends f ON f.id=s.friend_id
@@ -743,7 +754,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  // フォームのアレルギーの答えを予約の allergies として渡す。候補に無い物は「そのほか」で残す。
  const allergyOptions=await accountAllergyOptions(db,store.line_account_id).then(result=>result.options,()=>{logger.warn('restaurant_form_booking.allergy_options_unavailable');return [] as string[];});
  const formAllergies=restaurantFormBookingAllergies(inputs,answers,allergyOptions);
- if(!formAllergies)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:'アレルギーは1つ100文字以内で書いてください'},400,['allergies']);
+ if(!formAllergies)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:`アレルギーは1つ${ALLERGY_TEXT_MAX}文字以内で書いてください`},400,['allergies']);
  const allergies=[...formAllergies];
  // 終わりの画面で選んだ答えを足す（同じ物は表記・種別の違いを見ずに1つにする）。形の確かめは確定の口が行う。
  for(const item of (b.allergies??[]) as RestaurantReservationAllergy[]){
@@ -760,6 +771,12 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  if(old && (old.status!=='pending' || Date.parse(old.hold_expires_at??'')>Date.now())){
    if(old.status==='confirmed'||old.status==='cancelled'){
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
+    // 確定済みへの送り直しは、席の予約と同じ関数・同じ順で中身を確かめる（混在は400・違う答えは409で保存済みを返す）。
+    // アレルギーの答えを何も送っていない時（フォームに答えが無く、終わりの画面の答えも無い）は比べない（席の予約で送らない時と同じ）。
+    if(old.status==='confirmed'&&(formAllergies.length||b.allergies!==undefined)){
+     const resend=confirmedAllergyResend(c,row!,allergies);
+     if(resend)return resend;
+    }
     return liffBookingJson(c, {success:true,data:customerBooking(row!)});
    }
    holdId=old.id;version=old.customer_version;

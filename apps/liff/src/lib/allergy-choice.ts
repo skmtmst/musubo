@@ -3,7 +3,7 @@
  * 決まりは管理画面の選び方と同じ：「なし」と、ほかは同時に選べない。候補に無い物は「そのほか」に書く。
  * 書いた文字を勝手に区切ったり、別の候補へ置き換えたりしない（表記ゆれの既存の正規化だけ使う）。
  */
-import { isAllergyNoneWord, sameAllergen, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { restaurantReservationAllergyAnswer, isAllergyNoneWord, sameAllergen, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 export const ALLERGY_NONE = 'なし';
 export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
@@ -103,4 +103,13 @@ function allergyRejectionCode(error: unknown): string | null {
   if (e?.status !== 400) return null;
   const code = e.code ?? e.body?.code ?? e.body?.error;
   return typeof code === 'string' ? code : null;
+}
+
+/**
+ * 確定済みの予約へ違うアレルギーを送り直して断られた時（409）の案内。席の予約・フォームからの予約で同じ文。
+ * 保存済みの内容が返っていれば、それを見せて前の内容のままと伝える。無ければ、あとの変更が届いていないことだけを伝える。
+ */
+export function allergyKeptNotice(label: string, saved: { allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null } | null): string {
+  if (!saved) return 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
+  return `ご予約はすでに受け付けています。${label}は前の内容（${restaurantReservationAllergyAnswer({ allergies: saved.allergies ?? null, allergyNote: saved.allergyNote ?? null }).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`;
 }

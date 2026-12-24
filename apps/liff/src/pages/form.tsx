@@ -1,7 +1,7 @@
 import { formBookingAllergyNeed, formBookingAnswerFailure, type FormBookingAllergyNeed } from '../lib/form-booking-failure.js';
 import AllergyField from '../components/allergy-choices.js';
-import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyPayload, allergyRejected, type AllergyDraft } from '../lib/allergy-choice.js';
-import { jstDate as japanDate, DEFAULT_ALLERGY_OPTIONS, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyKeptNotice, allergyPayload, allergyRejected, type AllergyDraft } from '../lib/allergy-choice.js';
+import { jstDate as japanDate, DEFAULT_ALLERGY_OPTIONS, ALLERGY_TEXT_MAX, allergyTextLength, type RestaurantReservationAllergy } from '@line-crm/shared';
 import { useCustomerWords, useCustomerStyle } from '../components/customer-style-scope.js';
 import { LiffApiError, liffErrorMessage } from '../lib/api-error.js';
 import { useRequestGeneration } from '../lib/use-request-generation.js';
@@ -92,17 +92,23 @@ function otherLabel(block: FormInputBlock): string {
 function OtherTextInput({
   value,
   onChange,
+  allergy = false,
 }: {
   value: string;
   onChange: (next: string) => void;
+  /** アレルギーの欄：送る時の確かめと同じ数え方で文字数を出す（「…」は3文字）。 */
+  allergy?: boolean;
 }) {
   return (
-    <TextInput
-      type="text"
-      value={value}
-      placeholder="具体的に入力してください"
-      onChange={(e) => onChange(e.target.value)}
-    />
+    <>
+      <TextInput
+        type="text"
+        value={value}
+        placeholder="具体的に入力してください"
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {allergy ? <FieldCount value={value} length={allergyTextLength(value)} max={ALLERGY_TEXT_MAX} /> : null}
+    </>
   );
 }
 
@@ -412,6 +418,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [allergyNeedError, setAllergyNeedError] = useState<string | null>(null);
   /** 確保できた予約 (終わりの画面の一文「次回のご予約（10月14日 13:00）は…」に使う)。 */
   const [booked, setBooked] = useState<Array<{ startsAt: string; status: string }>>([]);
+  // 確定済みの予約に違う答えを送り直して断られた時の案内（予約はできているので、お礼の下に出す）。
+  const [bookingNotice, setBookingNotice] = useState<string | null>(null);
 
   const submitErrorText = (err: unknown): string => {
     const status = (err as { status?: number }).status;
@@ -436,6 +444,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
     const made: Array<{ startsAt: string; status: string }> = [];
     setBooked([]);
     setBookingFixAnswers(false);
+    setBookingNotice(null);
     setAllergyNeed(null);
     for (const { block, picked } of targets) {
       if (!request.isCurrent(generation)) return null;
@@ -462,8 +471,25 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
           setAllergyNeedError(null);
           return allergyNeeded.message;
         }
+        // 確定済みの予約へ違う答えを送り直した：予約はできている。変更が届いていないことと、保存済みの内容を見せる。
+        const conflict = (err as { body?: { error?: string; savedAllergies?: RestaurantReservationAllergy[] | null; savedAllergyNote?: string | null } }).body;
+        if (conflict?.error === 'request_conflict') {
+          made.push({ startsAt: slot.startsAt, status: 'confirmed' });
+          setBooked([...made]);
+          setBookingNotice(allergyKeptNotice(allergyNeed?.label ?? 'アレルギー', conflict.savedAllergies !== undefined ? { allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote } : null));
+          continue;
+        }
         // 終わりの画面で選んだ答えが断られた：書き方・「なし」の矛盾は欄の下へ。候補が変わった時は次から「そのほか」で送る。
-        const allergyFix = allergies?.length ? allergyInputProblem(err) : null;
+        const allergyFix = allergyInputProblem(err);
+        if (allergyFix && !allergies?.length) {
+          // フォームに元からあるアレルギーの欄の答えが断られた：その欄の下に理由を出し、回答を直して送ってもらう（同じ回答の取り直しには誘導しない）。
+          const names = collectInputs(layout).filter(input => input.fixedField === 'allergy').map(input => input.name);
+          if (names.length) {
+            setFieldErrors(prev => ({ ...prev, ...Object.fromEntries(names.map(name => [name, allergyFix])) }));
+            setBookingFixAnswers(true);
+            return `${allergyFix}。アレルギーの回答を直して、もう一度送ってください。`;
+          }
+        }
         if (allergyFix && allergyNeed) {
           // 始めに欄を閉じているので、選び直せるように欄を戻してから理由を欄の下に出す。
           setAllergyNeed(allergyNeed);
@@ -655,6 +681,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
               title={layout.options?.thanksText || 'ご回答ありがとうございました'}
               body={bookingNote || undefined}
             />
+            {bookingNotice ? <p className="mt-4 text-center text-sm font-bold text-ink" role="status">{bookingNotice}</p> : null}
           </div>
           {testToken ? (
             <p className="px-6 pb-8 text-center text-xs text-ink-faint">
@@ -1283,6 +1310,7 @@ function BlockView({
             </FormSelectControl>
             {(isOtherFreeText(block, text) || Boolean(otherLabel(block) && text === otherLabel(block))) && (
               <OtherTextInput
+                allergy={block.fixedField === 'allergy'}
                 value={text === otherLabel(block) ? '' : text}
                 onChange={(next) => onChange(block.name, next || otherLabel(block))}
               />
@@ -1312,6 +1340,7 @@ function BlockView({
                   </FormChoiceRow>
                   {choice.isOther && checkedRadio && (
                     <OtherTextInput
+                      allergy={block.fixedField === 'allergy'}
                       value={isFree ? text : ''}
                       onChange={(next) => onChange(block.name, next)}
                     />
@@ -1356,6 +1385,7 @@ function BlockView({
                   </FormChoiceRow>
                   {choice.isOther && isChecked && (
                     <OtherTextInput
+                      allergy={block.fixedField === 'allergy'}
                       value={freeTexts[0] ?? ''}
                       onChange={(next) =>
                         onChange(
@@ -1436,8 +1466,10 @@ function BlockView({
           />
         )}
 
-        {/* 文字数。上限を決めているときだけ出す */}
-        {(block.type === 'text' || block.type === 'textarea') &&
+        {/* 文字数。上限を決めているときだけ出す。アレルギーの欄は決まった数え方（「…」は3文字）で、上限を決めていなくても出す */}
+        {(block.type === 'text' || block.type === 'textarea') && block.fixedField === 'allergy' && !block.limit?.max ? (
+          <FieldCount value={text} length={allergyTextLength(text)} max={ALLERGY_TEXT_MAX} />
+        ) : (block.type === 'text' || block.type === 'textarea') &&
           block.limit?.max &&
           !block.limit.hideCounter && (
             <FieldCount value={text} max={block.limit.max} />

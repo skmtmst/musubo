@@ -696,6 +696,72 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   expect(response.status,await response.clone().text()).toBe(200);
   expect((await read(response)).data.allergies).toEqual([{kind:'option',value:'卵'}]);
  });
+ describe('フォームからの予約の送り直し（同じ送信キー）',()=>{
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  const ebi=[{kind:'option',value:'えび'}];
+  const VARIANTS=[
+   ['同じ答え',ebi],
+   ['えび→卵',[{kind:'option',value:'卵'}]],
+   ['追加',[{kind:'option',value:'えび'},{kind:'option',value:'卵'}]],
+   ['なし混在',[{kind:'option',value:'なし'},{kind:'option',value:'えび'}]],
+   ['不正な種別',[{kind:'bad',value:'えび'}]],
+  ] as const;
+  const setup=async()=>{
+   await database.saveVersionedAccountSetting(db.db,{accountId:'a1',key:'friend.allergy_options_v1',data:['卵','そば','えび'],expectedVersion:0});
+   savedAnswer(true);
+   await requireAllergy();
+  };
+  const reservation=()=>db.raw.prepare('SELECT status,allergy_note,allergies_json,customer_version FROM rt_reservations').all();
+  const answer=()=>db.raw.prepare('SELECT data FROM form_submissions').all();
+  // 確定済み：同じ答えだけ受付済みとして通す。違う答えは409で保存済みを返し、混在・不正な種別は400。どれも書き換えない。
+  const confirmedExpect:Record<string,[number,Record<string,unknown>]>={
+   '同じ答え':[200,{success:true}],
+   'えび→卵':[409,{error:'request_conflict',savedAllergies:ebi,savedAllergyNote:'えび'}],
+   '追加':[409,{error:'request_conflict',savedAllergies:ebi,savedAllergyNote:'えび'}],
+   'なし混在':[400,{code:'allergy_none_with_others'}],
+   '不正な種別':[400,{code:'invalid_customer_details'}],
+  };
+  it.each(VARIANTS)('確定済みへ「%s」を送り直す',async(name,allergies)=>{
+   await setup();
+   expect((await request('/api/liff/restaurant/form-booking',body)).status).toBe(400);
+   const first=await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi});
+   expect(first.status,await first.clone().text()).toBe(200);
+   const before=reservation(),saved=answer();
+   expect(before).toMatchObject([{status:'confirmed',allergy_note:'えび'}]);
+   const resent=await request('/api/liff/restaurant/form-booking',{...body,allergies});
+   const [status,shape]=confirmedExpect[name]!;
+   expect([name,resent.status]).toEqual([name,status]);
+   expect(await resent.json()).toMatchObject(shape);
+   expect(reservation()).toEqual(before);
+   expect(answer()).toEqual(saved);
+  });
+  // 処理途中（席は押さえたが確定していない）：まだ何も保存していないので、正しい形なら今の答えで確定する。混在・不正な種別は400で押さえたまま。
+  const pendingExpect:Record<string,[number,string|null]>={
+   '同じ答え':[200,'えび'],'えび→卵':[200,'卵'],'追加':[200,'えび、卵'],'なし混在':[400,null],'不正な種別':[400,null],
+  };
+  it.each(VARIANTS)('処理途中へ「%s」を送る',async(name,allergies)=>{
+   await setup();
+   expect((await request('/api/liff/restaurant/form-booking',body)).status).toBe(400);
+   const before=reservation(),saved=answer();
+   expect(before).toMatchObject([{status:'pending',allergy_note:null}]);
+   const resent=await request('/api/liff/restaurant/form-booking',{...body,allergies});
+   const [status,note]=pendingExpect[name]!;
+   expect([name,resent.status,await resent.clone().text()].slice(0,2)).toEqual([name,status]);
+   if(status===200)expect(reservation()).toMatchObject([{status:'confirmed',allergy_note:note}]);
+   else expect(reservation()).toEqual(before);
+   expect(answer()).toEqual(saved);
+   expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
+  });
+  it('確定済みでも、アレルギーの答えを何も送らない再試行は受付済みとして通す（席の予約で送らない時と同じ）',async()=>{
+   await setup();
+   await request('/api/liff/restaurant/form-booking',body);
+   expect((await request('/api/liff/restaurant/form-booking',{...body,allergies:ebi})).status).toBe(200);
+   const before=reservation();
+   const again=await request('/api/liff/restaurant/form-booking',body);
+   expect(again.status).toBe(200);
+   expect(reservation()).toEqual(before);
+  });
+ });
  it('100文字を超えるフォームの答えは切らずに断る',async()=>{
   savedAnswer(true,{blocks:[{...allergyBlock,type:'text',choices:undefined}],answers:{answer_allergy:'あ'.repeat(101)}});
   const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
