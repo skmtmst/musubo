@@ -112,6 +112,7 @@ import { liffCouponRoutes } from './routes/liff-coupons.js';
 import { couponRoutes } from './routes/coupons.js';
 import { affiliateSelfRoutes } from './routes/affiliate-self.js';
 import { affiliatePayouts } from './routes/affiliate-payouts.js';
+import { affiliateUnsyncedRewards } from './routes/affiliate-unsynced-rewards.js';
 import { webhooks } from './routes/webhooks.js';
 import { publicApi } from './routes/public-api.js';
 import { calendar } from './routes/calendar.js';
@@ -415,6 +416,7 @@ app.route('/', couponRoutes);
 app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
+app.route('/', affiliateUnsyncedRewards);
 
 
 app.route('/', webhooks);

@@ -46,7 +46,7 @@ type AffiliatePermission =
   | 'affiliate.settlement.close'
   | 'affiliate.payout.export';
 
-function affiliatePermission(permission: AffiliatePermission) {
+export function affiliatePermission(permission: AffiliatePermission) {
   return async (c: Context<Env>, next: Next) => {
     const staff = c.get('staff');
     if (!staff || (staff.role === 'staff' && !staff.permissionKeys?.includes(permission))) {
@@ -56,11 +56,11 @@ function affiliatePermission(permission: AffiliatePermission) {
   };
 }
 
-function tenantId(c: Context<Env>): string {
+export function tenantId(c: Context<Env>): string {
   return c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
 }
 
-async function accountVisible(c: Context<Env>, lineAccountId: string): Promise<boolean> {
+export async function accountVisible(c: Context<Env>, lineAccountId: string): Promise<boolean> {
   const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
   return scope.allowedAccountIds.includes(lineAccountId);
 }

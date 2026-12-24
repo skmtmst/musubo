@@ -700,6 +700,7 @@ export type {
 } from './affiliate-payouts';
 export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
 export type { SettlementCarry } from './affiliate-settlement-carry';
+export { getUnsyncedReward, listUnsyncedRewards, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
 export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
 export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {
