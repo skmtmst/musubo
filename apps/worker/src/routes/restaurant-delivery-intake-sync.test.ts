@@ -792,6 +792,66 @@ describe('レビュー（Gemini）の再現', () => {
     testDb.raw.prepare(`UPDATE tenants SET status = 'suspended' WHERE id = 'tenant-store-c'`).run();
     expect(await restaurantDeliveryAllowedForAccount(env, 'account-c')).toBe(false);
   });
+
+  it('［確かめました］は、見ていた版か印のどちらかが古ければ通さない（要確認のある時）', async () => {
+    seedNeedsCheck();
+    const seen = (await list()).demaecan as ListedService & { checkMark: number };
+    expect(seen).toMatchObject({ version: 2, sync: 'needs_check' });
+    const oldVersion = await ack('demaecan', seen.version - 1, seen.checkMark);
+    expect(await oldVersion.json()).toMatchObject({ code: 'STALE_INTAKE' });
+    const oldMark = await ack('demaecan', seen.version, seen.checkMark - 1);
+    expect(await oldMark.json()).toMatchObject({ code: 'STALE_INTAKE' });
+    expect(state('demaecan')).toMatchObject({ version: 2, checked_through_version: null });
+    expect((await ackSeen('demaecan', seen)).status).toBe(200);
+  });
+
+  it('［確かめました］は、要確認が無くても見ていた版か印が古ければ「読み直して」と返す', async () => {
+    seedState({ status: 'open', version: 3 });
+    const seen = (await list()).demaecan as ListedService & { checkMark: number };
+    expect(seen.sync).not.toBe('needs_check');
+    expect(await (await ack('demaecan', 2, seen.checkMark)).json()).toMatchObject({ code: 'STALE_INTAKE' });
+    expect(await (await ack('demaecan', 3, seen.checkMark + 1)).json()).toMatchObject({ code: 'STALE_INTAKE' });
+    expect(await (await ack('demaecan', 3, seen.checkMark)).json()).toMatchObject({ code: 'NOTHING_TO_CHECK' });
+  });
+
+  it('確認していない結果の分からない行を読み切れない（上限以上ある）時は、要確認にする', async () => {
+    seedState({ status: 'open', version: 1 });
+    const fill = (count: number, prefix: string) => {
+      for (let index = 0; index < count; index += 1) {
+        insertOp({ id: `${prefix}-${index}`, action: 'intake_resume', status: 'failed', reach: 'unknown', target: 2, startedMs: 100 + index, completedMs: 100 + index, createdAt: NOW_SEC - 3600 });
+      }
+    };
+    fill(499, 'unknown');
+    expect(syncOf(await list(), 'demaecan')).not.toBe('needs_check');
+    fill(1, 'last');
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+  });
+
+  it('毎分の処理は、間隔を待って送らなかった店を上限に数えず、次の店へ送る', async () => {
+    addStoreWithTenant('store-b', 'account-b', true);
+    const later = EXPIRES + 3600;
+    seedState({ store: 'store-b', account: 'account-b', status: 'stopped', until: EXPIRES, version: 1 });
+    for (let index = 0; index < 3; index += 1) {
+      insertOp({ id: `b-${index}`, store: 'store-b', account: 'account-b', action: 'intake_resume', status: 'failed', reach: 'rejected', target: 2, startedMs: 10 + index, completedMs: 10 + index, createdAt: later - 100 });
+    }
+    seedState({ status: 'stopped', until: EXPIRES, version: 1 });
+    insertOp({ id: 'a-0', action: 'intake_resume', status: 'failed', reach: 'rejected', target: 2, startedMs: 20, completedMs: 20, createdAt: later - 70 });
+    at(later);
+    expect(await sweep(async () => true, 1)).toMatchObject({ checked: 2, attempted: 1 });
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
+  });
+
+  it('毎分の処理は、店ごとに時刻を取り直して渡す', async () => {
+    addStoreWithTenant('store-b', 'account-b', true);
+    seedState({ status: 'stopped', until: EXPIRES, version: 1 });
+    seedState({ store: 'store-b', account: 'account-b', status: 'stopped', until: EXPIRES, version: 1 });
+    at(EXPIRES);
+    const times = [EXPIRES, EXPIRES + 5, EXPIRES + 70];
+    await sweepIntakeSync(env, async () => true, { clock: () => times.shift() ?? EXPIRES + 70 });
+    const rows = testDb.raw.prepare(`SELECT created_at FROM rt_delivery_dispatches WHERE action = 'intake_resume' ORDER BY rowid`).all();
+    expect(rows).toEqual([{ created_at: EXPIRES + 5 }, { created_at: EXPIRES + 70 }]);
+  });
 });
 
 describe('毎分の処理の時間の上限', () => {
