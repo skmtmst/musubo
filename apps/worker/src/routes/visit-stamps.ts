@@ -1,6 +1,7 @@
 import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
-import {requireStampPublication,requireStampClient,stampClientCompatible} from '../services/visit-stamp-api-contract.js';
+import {withLegacyRefunds} from '../services/visit-stamp-legacy-refunds.js';
+import {requireStampPublication,requireStampClient,stampClientCompatible,STAMP_MILESTONE_CONTRACT} from '../services/visit-stamp-api-contract.js';
 import {latestStampCard,rawStampCard} from '../services/visit-stamp-definition-read.js';
 import {stampIssueHistory,stampOwnedOperation,stampEntryAllocations} from '../services/visit-stamp-history.js';
 import { verifyLineIdToken } from '../services/line-id-token-verify.js';
@@ -12,7 +13,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { featureJobCanRun } from '../services/feature-enforcement.js';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import type { VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampQrInput } from '@line-crm/shared';
+import type { VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampQrInput, VisitStampEntry } from '@line-crm/shared';
 import { dbFor } from '../services/db-router.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
@@ -213,7 +214,9 @@ visitStamps.get('/api/visit-stamps/entries',async c=>{
  AND (? IS NULL OR e.friend_id=? OR EXISTS(SELECT 1 FROM friends x JOIN friends y ON x.user_id=y.user_id WHERE x.id=e.friend_id AND y.id=? AND y.line_account_id=?)) AND (? IS NULL OR e.kind=?)`;
  const args=[a,from??null,from??null,to??null,to??null,friend??null,friend??null,friend??null,a,kind??null,kind??null];
  const total=await db.prepare(`SELECT COUNT(*) AS n FROM visit_stamp_entries e WHERE ${where}`).bind(...args).first<{n:number}>();
- const items=(await db.prepare(`SELECT e.id,e.card_id AS cardId,e.friend_id AS friendId,e.line_account_id AS accountId,e.kind,e.delta,e.actor_id AS actorId,e.reason,e.created_at AS createdAt,e.original_id AS originalId FROM visit_stamp_entries e WHERE ${where} ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`).bind(...args,pageSize,(page-1)*pageSize).all()).results;
+ const rows=(await db.prepare(`SELECT e.id,e.card_id AS cardId,e.friend_id AS friendId,e.line_account_id AS accountId,e.kind,e.delta,e.actor_id AS actorId,e.reason,e.created_at AS createdAt,e.original_id AS originalId FROM visit_stamp_entries e WHERE ${where} ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`).bind(...args,pageSize,(page-1)*pageSize).all<VisitStampEntry>()).results;
+ // 旧特典の返却分の印は、案Aを扱える画面にだけ返す。
+ const items=c.req.header('X-Visit-Stamp-Contract')===STAMP_MILESTONE_CONTRACT?await withLegacyRefunds(db,a,rows):rows;
  return c.json({success:true,data:buildOffsetListResponse({ items,total:total!.n,page,pageSize, paging: { limit: pageSize, offset: (page - 1) * pageSize }, sort: [{ field: 'created_at', direction: 'desc' }, { field: 'id', direction: 'desc' }] })});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id/paper-requests',async c=>{

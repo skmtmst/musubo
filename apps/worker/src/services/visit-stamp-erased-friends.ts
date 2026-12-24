@@ -28,8 +28,12 @@ export function erasedStampFriendMatches(json:string,friend:string,card:string,m
  return `EXISTS(SELECT 1 FROM json_each(${json}) erased WHERE ${erasedStampFriendIdSql('erased')}=${friend}${condition})`;
 }
 export function stampCorrectionAllowed(source:{card_id:string;friend_id:string}){
- return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON c.tenant_id=m.tenant_id
- WHERE c.id=? AND ${erasedStampFriendMatches('m.erased_friend_ids_json','?','c.id','discarded')})`,args:[source.card_id,source.friend_id]};
+ return {sql:stampCorrectionAllowedSql('?','?'),args:[source.card_id,source.friend_id]};
+}
+/** card・friend は SQL の式（列名や ?）。一覧の行ごとに同じ判定を1回の問い合わせで使う。 */
+export function stampCorrectionAllowedSql(card:string,friend:string){
+ return `NOT EXISTS(SELECT 1 FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON c.tenant_id=m.tenant_id
+ WHERE c.id=${card} AND ${erasedStampFriendMatches('m.erased_friend_ids_json',friend,'c.id','discarded')})`;
 }
 export async function assertStampCorrectionAllowed(db:D1Database,source:{card_id:string;friend_id:string}){
  const allowed=stampCorrectionAllowed(source);
