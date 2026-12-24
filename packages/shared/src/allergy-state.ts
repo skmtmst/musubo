@@ -15,6 +15,13 @@ const noneKeys=new Set(ALLERGY_NONE_WORDS.map(noneKey));
 /** 決めた言い方に完全に一致した時だけ真。迷う文は偽（アレルギーありの側に倒す）。 */
 export function isAllergyNoneWord(value:string):boolean{return noneKeys.has(noneKey(text(value)));}
 function text(value:string){return value.normalize('NFKC').trim().replace(/^その他\s*:\s*/, '').replace(/^その他\s*：\s*/, '');}
+/** アレルギーの文字の上限。そのほかの答え・友だち情報・お店の候補で同じ。 */
+export const ALLERGY_TEXT_MAX=100;
+/**
+ * アレルギーの文字数の数え方（全部の口で同じ）。全角・半角をそろえ（NFKC）、前後の空白と「その他：」を外した本文を1文字ずつ数える。
+ * 「…」は「...」の3文字、「ｶﾞ」は「ガ」の1文字、絵文字は1文字。画面の残り文字数もこれで数える。
+ */
+export function allergyTextLength(value:string):number{return [...text(value)].length;}
 function kana(value:string){return value.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));}
 export function normalizeAllergen(value:string, options:readonly string[]=[]):string {
  const clean=text(value), normalized=noneKeys.has(noneKey(clean))?'なし':aliases[kana(clean)]??clean;

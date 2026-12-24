@@ -1,10 +1,10 @@
-import { normalizeAllergen, sameAllergen, classifyAllergy, allergenIdentity } from './allergy-state.js';
+import { normalizeAllergen, sameAllergen, classifyAllergy, allergenIdentity, allergyTextLength, ALLERGY_TEXT_MAX } from './allergy-state.js';
 export type RestaurantReservationAllergy =
   | { kind: 'option'; value: string }
   | { kind: 'other'; value: string };
 
 /** 「そのほか」に書ける長さ。整えた後の文字（絵文字なども1文字）で数える。 */
-export const RESTAURANT_RESERVATION_OTHER_MAX = 100;
+export const RESTAURANT_RESERVATION_OTHER_MAX = ALLERGY_TEXT_MAX;
 /**
  * 「そのほか」に書いた文字の直す所。画面とサーバーで同じ関数・同じ数え方（表記を整えた後の文字）にする。
  * 空（「その他：」だけも含む）・100文字超・読み取れない（文字も数字も無い）時に、お客さま向けの1文を返す。問題が無ければ null。
@@ -13,7 +13,7 @@ export const RESTAURANT_RESERVATION_OTHER_MAX = 100;
 export function restaurantReservationOtherProblem(value: string, max: number = RESTAURANT_RESERVATION_OTHER_MAX): string | null {
   const clean = normalizeAllergen(value);
   if (!clean) return 'そのほかのアレルギーを書いてください';
-  if ([...clean].length > max) return `そのほかのアレルギーは${max}文字以内で書いてください`;
+  if (allergyTextLength(value) > max) return `そのほかのアレルギーは${max}文字以内で書いてください`;
   if (!/[\p{L}\p{N}]/u.test(clean)) return 'そのほかのアレルギーは文字で書いてください';
   return null;
 }

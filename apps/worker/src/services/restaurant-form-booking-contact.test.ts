@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FormInputBlock } from '@line-crm/shared';
+import { validateAnswer, type FormInputBlock } from '@line-crm/shared';
 import { restaurantFormBookingAllergies, restaurantFormBookingContact } from './restaurant-form-booking-contact.js';
 
 const block=(name:string,extra:Partial<FormInputBlock>={}):FormInputBlock=>({id:name,kind:'input',type:'text',name,label:name,...extra});
@@ -54,5 +54,18 @@ describe('フォームのアレルギーの答えを予約の形にする',()=>{
     expect(restaurantFormBookingAllergies([text],{al:'㍿'.repeat(25)},options)).toEqual([{kind:'other',value:'㍿'.repeat(25)}]);
     expect(restaurantFormBookingAllergies([text],{al:'㍿'.repeat(26)},options)).toBeNull();
     expect(restaurantFormBookingAllergies([text],{al:'😀'.repeat(100)},options)).toHaveLength(1);
+  });
+});
+
+describe('アレルギーの文字数：フォームの検証と予約への変換が同じ結果',()=>{
+  const a=(n:number)=>'あ'.repeat(n);
+  const text=block('al',{type:'text',fixedField:'allergy'});
+  const CASES:[string,string,boolean][]=[
+    ['ちょうど100',a(100),true],['101',a(101),false],['「その他：」＋100',`その他：${a(100)}`,true],['98文字＋「…」',`${a(98)}…`,false],
+    ['97文字＋「㈱」',`${a(97)}㈱`,true],['99文字＋「℃」',`${a(99)}℃`,false],['絵文字（あ＋99）',`あ${'😀'.repeat(99)}`,true],['「ｶﾞ」×100','ｶﾞ'.repeat(100),true],['「ｶﾞ」×101','ｶﾞ'.repeat(101),false],
+  ];
+  it.each(CASES)('%s',(_name,value,ok)=>{
+    expect(validateAnswer(text,value)===null).toBe(ok);
+    expect(restaurantFormBookingAllergies([text],{al:value},[])!==null).toBe(ok);
   });
 });

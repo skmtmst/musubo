@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mergeRestaurantReservationAllergies, pickRestaurantReservationAllergies, restaurantReservationAllergiesNeedOptions, restaurantReservationAllergyAnswer, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, restaurantReservationAllergiesFromNote, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies } from './restaurant-reservation-allergies.js';
 import { restaurantReservationAnswerError } from './restaurant-reservation-form.js';
-import { ALLERGY_NONE_WORDS, allergenIdentity, classifyAllergy, sameAllergen } from './allergy-state.js';
+import { ALLERGY_NONE_WORDS, ALLERGY_TEXT_MAX, allergenIdentity, allergyTextLength, classifyAllergy, sameAllergen } from './allergy-state.js';
+import { validateAllergyValues } from './fixed-friend-fields.js';
 
 describe('予約のアレルギー', () => {
   it('共通候補と予約だけのその他を区別して扱う', () => {
@@ -225,5 +226,38 @@ describe('「なし」と品目の総当たり', () => {
       expect([pair, sameRestaurantReservationAllergyAnswer([{ value: a }], [{ value: b }])]).toEqual([pair, same]);
       if (ka !== kb) expect([pair, same]).toEqual([pair, false]);
     }
+  });
+});
+
+/*
+ * 文字数の決まり（全部の口で同じ）：NFKC でそろえ、前後の空白と「その他：」を外した本文を1文字ずつ数えて100文字まで。
+ * 予約の「そのほか」・フォームの検証と友だち情報と候補（validateAllergyValues）・予約の確かめが同じ結果になることを守る。
+ */
+describe('アレルギーの文字数の決まり', () => {
+  const a = (n: number) => 'あ'.repeat(n);
+  const CASES: [string, string, number][] = [
+    ['ちょうど100', a(100), 100], ['101', a(101), 101],
+    ['「その他：」＋100', `その他：${a(100)}`, 100], ['「その他:」（半角）＋100', `その他:${a(100)}`, 100], ['「その他：」＋101', `その他：${a(101)}`, 101],
+    ['98文字＋「…」', `${a(98)}…`, 101], ['97文字＋「…」', `${a(97)}…`, 100],
+    ['97文字＋「㈱」', `${a(97)}㈱`, 100], ['98文字＋「㈱」', `${a(98)}㈱`, 101],
+    ['98文字＋「℃」', `${a(98)}℃`, 100], ['99文字＋「℃」', `${a(99)}℃`, 101],
+    ['絵文字（あ＋99）', `あ${'😀'.repeat(99)}`, 100], ['絵文字（あ＋100）', `あ${'😀'.repeat(100)}`, 101],
+    ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), 100], ['「ｶﾞ」×101', 'ｶﾞ'.repeat(101), 101],
+    ['前後の空白', `  ${a(100)}  `, 100],
+  ];
+  it.each(CASES)('%s：数え方と、3つの口の結果が同じ', (_name, value, length) => {
+    const ok = length <= ALLERGY_TEXT_MAX;
+    expect(allergyTextLength(value)).toBe(length);
+    expect(restaurantReservationOtherProblem(value) === null).toBe(ok);
+    expect(validateAllergyValues([value]).ok).toBe(ok);
+    expect(validateRestaurantReservationAllergies([{ kind: 'other', value }], []).ok).toBe(ok);
+  });
+  it('保存済みで決まりを超える値は、変えていなければ通す（ほかの新しい超過は断る）', () => {
+    const saved = `${a(98)}…`;
+    expect(validateAllergyValues([saved, '卵'], { keep: [saved] }).ok).toBe(true);
+    expect(validateAllergyValues([saved], { keep: JSON.stringify([saved]) }).ok).toBe(true);
+    expect(validateAllergyValues([saved, a(101)], { keep: [saved] }).ok).toBe(false);
+    expect(validateAllergyValues([`${saved}い`], { keep: [saved] }).ok).toBe(false);
+    expect(validateAllergyValues([saved]).ok).toBe(false);
   });
 });
