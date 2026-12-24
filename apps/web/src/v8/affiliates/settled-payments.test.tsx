@@ -8,6 +8,8 @@ import { setCsrfToken } from '@/lib/api/transport/session'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import type { AffiliateSettlementRecord } from '@/lib/api'
+const toastSpy = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toastSpy }))
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SettledPayments, SettledPaymentsDrawer } from './settled-payments'
 
@@ -46,7 +48,7 @@ beforeEach(() => {
     return json({ success: true, data: [] })
   }))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearApiReadCache(); verifiedStaffRole(null) })
+afterEach(() => { cleanup(); toastSpy.mockClear(); vi.unstubAllGlobals(); clearApiReadCache(); verifiedStaffRole(null) })
 
 const show = (props: Partial<React.ComponentProps<typeof SettledPayments>> = {}) =>
   render(<SettledPayments person={{ id: 'aff-1', name: '山田太郎', lineLinked: true }} accountId="acc-1" readonly={false} {...props} />)
@@ -178,6 +180,42 @@ const confirmDialog = (onShowSettled = vi.fn(), onClose = vi.fn()) => {
   render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={onClose} onConfirmed={() => {}} onShowSettled={onShowSettled} />)
   return { onShowSettled, onClose }
 }
+
+it.each([
+  ['成功', () => json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }, 201), /^山田太郎 の支払明細を作り/],
+  ['503', () => json({ success: false }, 503), /^山田太郎 の明細を作れたか、確認できていません/],
+  ['断り', () => json({ success: false, error: '締め内容が更新されています' }, 409), /^山田太郎：/],
+])('明細を作る返事（%s）が別の人へ切り替えたあとに届いても、前の人の記録や知らせを今の欄へ出さない', async (_name, answer, toast) => {
+  let finish = (_: Response) => {}
+  server.issue = () => new Promise<Response>((resolve) => { finish = resolve })
+  const real = globalThis.fetch
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => new URL(String(input)).pathname === '/api/affiliate-payments/aff-2/settlements'
+    ? json({ success: true, data: { items: [record({ settlementId: 'stl-9', amount: 777, conversionCount: 1 })], truncated: false } })
+    : real(input, init)))
+  const props = { accountId: 'acc-1', readonly: false }
+  const ui = render(<SettledPayments {...props} person={{ id: 'aff-1', name: '山田太郎', lineLinked: true }} />)
+  fireEvent.click(within(await open()).getByRole('button', { name: '明細を作って知らせる' }))
+  ui.rerender(<SettledPayments {...props} person={{ id: 'aff-2', name: '鈴木花子', lineLinked: true }} />)
+  await screen.findByText('¥777（1 件）')
+  const before = server.reads.length
+  await act(async () => { finish(answer()); await new Promise((resolve) => setTimeout(resolve, 30)) })
+  expect(server.reads).toHaveLength(before)
+  expect(toastSpy.mock.lastCall?.[0]).toMatch(toast)
+  expect(screen.getByText('¥777（1 件）')).toBeTruthy()
+  expect(screen.queryByText('¥31,400（12 件）')).toBeNull()
+  expect(screen.queryByText(/明細を作れたか/)).toBeNull()
+  expect(screen.queryByText('締め内容が更新されています')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '明細を作る' }))
+  expect(within(await screen.findByRole('dialog')).getByRole('button', { name: '明細を作って知らせる' })).toHaveProperty('disabled', false)
+})
+
+it('開いたままの再描画・画面へ戻る操作では、確定した支払いを読み直さない', async () => {
+  const ui = show()
+  await screen.findByText('¥31,400（12 件）')
+  ui.rerender(<SettledPayments person={{ id: 'aff-1', name: '山田太郎', lineLinked: true }} accountId="acc-1" readonly={false} />)
+  await act(async () => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); await new Promise((resolve) => setTimeout(resolve, 30)) })
+  expect(server.reads).toHaveLength(1)
+})
 
 it('確定の返事が切れたら、その操作の鍵で確定した支払いを開ける', async () => {
   let key = ''

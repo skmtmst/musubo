@@ -66,7 +66,8 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
   const [error, setError] = useState('')
   const [unsure, setUnsure] = useState<'issue' | 'resend' | null>(null)
   const generation = useRef(0)
-  const sending = useRef(false)
+  /* 送っている間の操作。人や店が替わると外すので、遅い返事は今の欄に触れない。 */
+  const sending = useRef<object | null>(null)
 
   const load = useCallback(async () => {
     const mine = ++generation.current
@@ -92,14 +93,18 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
     if (hidden) return
     setTarget(null)
     setUnsure(null)
+    sending.current = null
+    setBusy(false)
     void load()
-    return () => { generation.current += 1 }
+    return () => { generation.current += 1; sending.current = null }
   }, [hidden, load])
 
   const run = async () => {
     if (!target || sending.current) return
     const { record, action, key } = target
-    sending.current = true
+    const mine = {}
+    sending.current = mine
+    const here = () => sending.current === mine
     setBusy(true)
     setError('')
     setUnsure(null)
@@ -115,9 +120,16 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
       } else {
         notifyToast('支払明細はありますが、LINEの知らせを確かめてください。')
       }
+      if (!here()) return
       setTarget(null)
       await load()
     } catch (failure) {
+      if (!here()) {
+        notifyToast(isUncertainFailure(failure)
+          ? `${person.name} の${action === 'resend' ? '知らせを送り直せたか' : '明細を作れたか'}、確認できていません。もう一度開いて確かめてください。`
+          : `${person.name}：${describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')}`, { tone: 'error' })
+        return
+      }
       if (isUncertainFailure(failure)) {
         setUnsure(action)
         setTarget(null)
@@ -126,8 +138,10 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
         setError(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成'))
       }
     } finally {
-      sending.current = false
-      setBusy(false)
+      if (here()) {
+        sending.current = null
+        setBusy(false)
+      }
     }
   }
 
