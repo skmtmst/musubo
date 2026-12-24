@@ -50,7 +50,7 @@ it('返却2件には旧カードで共有する同じ残りと、それぞれの
  const refund=await twoRefunds(),rows=await entries(),available=await legacyAvailable('friend');
  expect(available).toBeGreaterThan(5);
  const five=rows.get(refund.five)!.legacyRefund!,goal=rows.get(refund.goal)!.legacyRefund!;
- expect(five).toEqual({cardId:card,available,transferable:5,expiresAt:null,expired:false,rewards:[{id:'five',name:'5個の特典',stamps:5},{id:'goal',name:'20個の特典',stamps:20}]});
+ expect(five).toEqual({cardId:card,available,transferable:5,expiresAt:null,expired:false,pendingOperationId:null,rewards:[{id:'five',name:'5個の特典',stamps:5},{id:'goal',name:'20個の特典',stamps:20}]});
  expect(goal).toEqual({...five,transferable:Math.min(20,available)});
  expect([...rows.values()].filter(e=>e.legacyRefund).map(e=>e.id).sort()).toEqual([refund.five,refund.goal].sort());
  expect([...(await entries('shop',false)).values()].some(e=>'legacyRefund' in e)).toBe(false);
@@ -70,6 +70,18 @@ it('移せる上限の数で移す口が通り、1つ多いと断られる。移
  expect((await call(`/api/visit-stamps/cards/${before.cardId}/legacy-corrections`,'POST',body(before.transferable))).status).toBe(200);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_award_operations WHERE legacy_refund_entry_id=?').get(refund.five)).toEqual(firstApplied);
  expect((await entries()).get(refund.goal)!.legacyRefund).toEqual(other);
+});
+
+it('返却の移動が受け付け中なら、その返却の印に操作の番号を付け、ほかの返却には付けない',async()=>{
+ const refund=await twoRefunds(),before=(await entries()).get(refund.five)!.legacyRefund!;
+ expect((await call(`/api/visit-stamps/cards/${before.cardId}/legacy-corrections`,'POST',{accountId:'shop',friendId:'friend',refundEntryId:refund.five,count:before.transferable,reason:'返却分を今のカードへ'})).status).toBe(200);
+ const op=(f.raw.prepare('SELECT id FROM visit_stamp_award_operations WHERE legacy_refund_entry_id=?').get(refund.five) as {id:string}).id;
+ f.raw.prepare("UPDATE visit_stamp_award_operations SET status='pending' WHERE id=?").run(op);
+ const rows=await entries();
+ expect(rows.get(refund.five)!.legacyRefund!.pendingOperationId).toBe(op);
+ expect(rows.get(refund.goal)!.legacyRefund!.pendingOperationId).toBeNull();
+ f.raw.prepare("UPDATE visit_stamp_award_operations SET status='completed' WHERE id=?").run(op);
+ expect((await entries()).get(refund.five)!.legacyRefund!.pendingOperationId).toBeNull();
 });
 
 it('返した cardId と rewards の id で、旧特典として使う口が通る',async()=>{
