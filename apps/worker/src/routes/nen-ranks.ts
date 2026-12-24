@@ -308,6 +308,7 @@ nenRanks.put('/api/nen/rank-settings', requireRole('owner', 'admin'), inputJsonB
   }
   const sync = await syncToEc(c, accountId);
   // 付け替えは見える範囲の友だちだけ。ここで待つと保存が遅くなるので、上限を切って先頭だけ回し、残りは定期処理に任せる。
+  // 付け直しはタグをそろえるだけで、シナリオや自動化のきっかけは動かさない。
   const refreshed = await refreshAllNenTags(c.env.DB, [accountId], 200).catch(() => ({ friends: 0, added: 0, removed: 0 }));
   return c.json({ success: true, data: { ...(await settingsResponse(c, accountId)), sync, refreshed } });
 });

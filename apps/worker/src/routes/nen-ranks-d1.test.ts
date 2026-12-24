@@ -236,12 +236,16 @@ describe('PUT /api/nen/rank-settings', () => {
     // 付け替え：見える範囲（然アカウント）の友だちだけ。friend-a はプラチナのタグが付く。
     // （テストDBには migration 080 のタグが無いので、初期4ランクのタグも作り直されている。IDは応答から取る）
     const tagOf = (name: string) => body.data.ranks.find((r: any) => r.name === name).tagId as string;
-    const attachedFor = (friendId: string) => tagSide.attach.mock.calls.filter((call) => call[1] === friendId).map((call) => call[2]);
+    const attachedFor = (friendId: string) => (sql.prepare('SELECT tag_id FROM friend_tags WHERE friend_id = ?').all(friendId) as Array<{ tag_id: string }>).map((row) => row.tag_id);
     expect(attachedFor('friend-a')).toContain(tagOf('プラチナ'));
     expect(attachedFor('friend-a')).not.toContain(tagOf('ゴールド'));
     // EC のキーがないときは金額からタグを推測しない。
     expect(attachedFor('friend-b').filter((tag) => body.data.ranks.some((rank: any) => rank.tagId === tag))).toEqual([]);
     expect(attachedFor('friend-c')).toEqual([]);
+    // 保存では静かに合わせる。シナリオや自動化のきっかけは動かさない。
+    expect(body.data.refreshed).toMatchObject({ friends: 2, failed: 0 });
+    expect(tagSide.attach).not.toHaveBeenCalled();
+    expect(tagSide.detach).not.toHaveBeenCalled();
   });
 
   it('ECが落ちていると failed と理由が残り、再送で synced に戻る', async () => {
@@ -718,16 +722,17 @@ describe('空のランク設定', () => {
     expect(sql.prepare('SELECT COUNT(*) AS n FROM nen_member_rank_sync').get()).toEqual({ n: 0 });
   });
   it('キーなしは保持し、不明なキーだけ古いランクタグを外し、空の店は保持する', async () => {
+    const detached = () => tagSide.detach.mock.calls.map((call: unknown[]) => call[2]);
     sql.prepare("INSERT INTO friend_tags (friend_id, tag_id) VALUES ('friend-b', 'nen-tag-member-rank-gold')").run();
     await syncNenEcTags(db, 'friend-b');
-    expect(tagSide.detach).not.toHaveBeenCalledWith(expect.anything(), 'friend-b', 'nen-tag-member-rank-gold');
+    expect(detached()).not.toContain('nen-tag-member-rank-gold');
     sql.prepare("UPDATE nen_ec_member_snapshots SET member_rank_key = 'vip' WHERE friend_id = 'friend-b'").run();
     await syncNenEcTags(db, 'friend-b');
-    expect(tagSide.detach).toHaveBeenCalledWith(expect.anything(), 'friend-b', 'nen-tag-member-rank-gold');
+    expect(detached()).toContain('nen-tag-member-rank-gold');
     tagSide.detach.mockClear();
     sql.prepare("UPDATE friends SET line_account_id = 'account-empty' WHERE id = 'friend-b'").run();
     await syncNenEcTags(db, 'friend-b');
-    expect(tagSide.detach).not.toHaveBeenCalledWith(expect.anything(), 'friend-b', 'nen-tag-member-rank-gold');
+    expect(detached()).not.toContain('nen-tag-member-rank-gold');
   });
   it('ランク表の読取失敗ではタグを外さない', async () => {
     sql.prepare("INSERT INTO friend_tags (friend_id, tag_id) VALUES ('friend-b', 'nen-tag-member-rank-gold')").run();
