@@ -294,13 +294,11 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
     tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
   });
   const data = await Promise.all(items.map(async (item) => {
-    // 明細を作れるのは、店の締めと1件ずつの確定。支払明細の口と同じ条件にする。
-    const statementIssuable = item.state === 'closed' || (item.state === 'partial' && item.kind === 'single');
-    if (!item.statement) return { ...item, statementIssuable };
+    if (!item.statement) return item;
     const notice = await getStatementNoticeState(c.env.DB, {
       idempotencyKey: await affiliateStatementNoticeKey(item.statement.id),
     });
-    return { ...item, statementIssuable, notificationStatus: notice.status, notificationRetryable: notice.retryable };
+    return { ...item, notificationStatus: notice.status, notificationRetryable: notice.retryable };
   }));
   return c.json({ success: true, data: { items: data, truncated } });
 });
