@@ -19,7 +19,9 @@ const KNOWN: Record<string, number> = {
   'components/shared/folder-color-button.tsx': 1,
   'components/shared/notification-panel.tsx': 2,
 }
-const LISTENER = /(?:document|window)\.addEventListener\(\s*['"](?:pointerdown|mousedown|click|keydown)['"]/g
+const LISTENER = /\b(?:document|window)\s*\.\s*addEventListener\s*\(\s*['"`](?:pointerdown|mousedown|click|keydown)['"`]/g
+/* コメントの中の書き方は数えない（文字列の中の // は残す）。 */
+const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\/|(^|[^:'"`\\])\/\/[^\n]*/g, (_match, lead: string | undefined) => lead ?? '')
 
 function portalFiles(): string[] {
   const out = execFileSync('git', ['grep', '-l', '<MenuPortal', '--', '*.tsx'], { cwd: root, encoding: 'utf8' })
@@ -31,9 +33,18 @@ describe('浮き窓を描くファイルの自前の閉じる処理', () => {
     const files = portalFiles()
     expect(files.length).toBeGreaterThan(10)
     const over = files.flatMap((file) => {
-      const count = (readFileSync(`${root}${file}`, 'utf8').match(LISTENER) ?? []).length
+      const count = (withoutComments(readFileSync(`${root}${file}`, 'utf8')).match(LISTENER) ?? []).length
       return count > (KNOWN[file] ?? 0) ? [`${file}: ${count}`] : []
     })
     expect(over).toEqual([])
+  })
+})
+
+describe('数え方', () => {
+  const count = (source: string) => (withoutComments(source).match(LISTENER) ?? []).length
+  it('コメントの中は数えず、空白をはさんだ書き方は数える', () => {
+    expect(count("// document.addEventListener('pointerdown', close)\n/* window.addEventListener('keydown', f) */\n{/* document.addEventListener('click', f) */}")).toBe(0)
+    expect(count("document . addEventListener ( 'pointerdown', close)\nwindow.addEventListener(\n  `keydown`, f)")).toBe(2)
+    expect(count("const url = 'https://example.test'; document.addEventListener('mousedown', f) // 閉じる")).toBe(1)
   })
 })
