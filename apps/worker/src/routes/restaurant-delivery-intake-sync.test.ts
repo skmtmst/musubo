@@ -1282,12 +1282,10 @@ describe('レビュー（Gemini）の再現', () => {
       addStoreWithTenant('store-b', 'account-b', true);
       at(EXPIRES);
       const prepare = testDb.db.prepare.bind(testDb.db);
-      let failed = false;
+      // 返事の記録は、別の店の手動の操作（相手へ送っている間に終わる）が1回目、自動の再開が2回目。2回目だけを失敗させる。
+      let finishes = 0;
       const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-        if (!failed && sql.includes('SET status = ?, error_code = CASE')) {
-          failed = true;
-          throw new Error('一時的な書き込み失敗');
-        }
+        if (sql.includes('SET status = ?, error_code = CASE') && ++finishes === 2) throw new Error('一時的な書き込み失敗');
         return prepare(sql);
       });
       replies = [async () => {
@@ -1301,7 +1299,9 @@ describe('レビュー（Gemini）の再現', () => {
       } finally {
         spy.mockRestore();
       }
-      expect(failed).toBe(true);
+      expect(finishes).toBe(2);
+      expect(testDb.raw.prepare("SELECT status, error_code FROM rt_delivery_dispatches WHERE store_id = 'store-shibuya'").get())
+        .toMatchObject({ status: 'pending', error_code: 'delivery_overlap_pending' });
       at(EXPIRES + 61);
       await sweep();
       await sweep();
