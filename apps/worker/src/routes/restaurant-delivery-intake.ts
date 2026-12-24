@@ -92,6 +92,11 @@ export async function sendIntakeOps(
   return outcome;
 }
 
+/** 自動の再開を送っている間に押された時の返し方（何も送っていない）。画面の通信は data の中だけを渡すので、data にも同じ物を入れる。 */
+export function autoSendingResponse(c: Context<Env>, detail: Record<string, unknown>) {
+  return fail(c, 409, INTAKE_AUTO_SENDING_MESSAGE, { code: 'INTAKE_AUTO_SENDING', ...detail, data: detail });
+}
+
 /** どのサービスにも送れなかった時の返し方（前と同じ）。 */
 export function refusedResponse(c: Context<Env>, failed: IntakeOpsOutcome['failed']) {
   const first = failed[0];

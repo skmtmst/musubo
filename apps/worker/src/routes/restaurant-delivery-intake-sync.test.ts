@@ -122,7 +122,7 @@ describe('手動と自動が重なった時', () => {
     const restore = aroundClaim({ after: async () => {
       const pressed = await stop(['demaecan'], '60m');
       expect(pressed.status).toBe(409);
-      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_AUTO_SENDING', autoSending: ['demaecan'], stopped: [] });
+      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_AUTO_SENDING', autoSending: ['demaecan'], stopped: [], data: { autoSending: ['demaecan'], stopped: [], failed: [] } });
     } });
     try {
       await syncIntake(env, SHIBUYA, 'demaecan', EXPIRES);

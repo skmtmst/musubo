@@ -13,7 +13,7 @@ import { DELIVERY_SERVICES, DELIVERY_SERVICE_LABELS, isDeliveryService, isIntake
 import type { DeliveryAction, DeliveryDispatchResult } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
 import { INTAKE_STOP_CONFIRM_TOKEN, isoOrNull, deliveryStore, sendWithLedger, serviceStates, menuTargetFingerprint } from './restaurant-delivery-common.js';
-import { INTAKE_AUTO_SENDING_MESSAGE, sendIntakeOps, refusedResponse } from './restaurant-delivery-intake.js';
+import { autoSendingResponse, sendIntakeOps, refusedResponse } from './restaurant-delivery-intake.js';
 
 export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
   // ---------- D-5 `h7OeT` 商品と品切れ一括 ----------
@@ -277,7 +277,7 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
         return fail(c, 409, outcome.applied.length > 0 || outcome.conflict === 'after_send' ? '対象の状態が変わりました。一部は停止済みの可能性があります。画面を読み直してください' : '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, states: current, stopped: outcome.applied, sync: outcome.sync });
       }
       if (outcome.autoSending.length > 0) {
-        return fail(c, 409, INTAKE_AUTO_SENDING_MESSAGE, { code: 'INTAKE_AUTO_SENDING', autoSending: outcome.autoSending, stopped: outcome.applied, failed: outcome.failed, sync: outcome.sync });
+        return autoSendingResponse(c, { autoSending: outcome.autoSending, stopped: outcome.applied, failed: outcome.failed, sync: outcome.sync });
       }
       if (outcome.applied.length === 0) return refusedResponse(c, outcome.failed);
       return c.json({
@@ -320,7 +320,7 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
         return fail(c, 409, '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, resumed: outcome.applied, sync: outcome.sync });
       }
       if (outcome.autoSending.length > 0) {
-        return fail(c, 409, INTAKE_AUTO_SENDING_MESSAGE, { code: 'INTAKE_AUTO_SENDING', autoSending: outcome.autoSending, resumed: outcome.applied, failed: outcome.failed, sync: outcome.sync });
+        return autoSendingResponse(c, { autoSending: outcome.autoSending, resumed: outcome.applied, failed: outcome.failed, sync: outcome.sync });
       }
       if (outcome.applied.length === 0) return refusedResponse(c, outcome.failed);
       return c.json({ success: true, resumed: outcome.applied, failed: outcome.failed, sync: outcome.sync }, outcome.unconfirmed ? 202 : 200);
