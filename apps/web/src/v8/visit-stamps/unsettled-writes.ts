@@ -9,7 +9,7 @@
  * - 不明の控えを外すのは、同じ鍵の再送が成功した時だけ（処理済みの返事も成功で返る）。一覧や記録の読み取りでは外さない。
  *   再送のそのほかの返事では外さず、鍵もそのまま。はっきり断られたら refused を付ける（読み直して記録を見る案内に替える）。
  *
- * カードを新しく作る時の送信の鍵（cardCreateKey）も店ごとにここへ置く。店を往復しても同じ鍵で送るので、サーバーが2枚目を作らない。
+ * カードを新しく作る時の送信の鍵（cardCreateKey）は、この下にまとめて置く（ページを読み直しても残す）。
  */
 
 export type UnsettledKind = 'grant' | 'legacy-use'
@@ -104,20 +104,41 @@ export function subscribeUnsettledWrites(listener: () => void): () => void {
 /** 試験用。ページを再読み込みした時と同じく、控えを全部消す。 */
 export function forgetUnsettledWrites(): void {
   writes.clear()
-  createKeys.clear()
   notify()
 }
 
+/*
+ * 新しいカードの送信の鍵。店ごとの「新しいカードの下書き」と一組で、同じ下書きから送る限り同じ鍵になる（サーバーは同じ鍵なら同じカードを返す）。
+ * 成功の返事では捨てない（店を往復した前の画面の返事が、今の画面の鍵を動かさない）。捨てるのは、下書きを捨てた時と、読んだ一覧にその id のカードが載った時だけ。
+ * ページを読み直しても残るよう、タブの中の保存（sessionStorage）にも置く。使えない時はメモリだけ。
+ */
 const createKeys = new Map<string, string>()
+const storageKey = (accountId: string) => `visit-stamp-create-key:${accountId}`
+const storage = (): Storage | null => { try { return typeof window === 'undefined' ? null : window.sessionStorage } catch { return null } }
 
-/** この店で新しいカードを作る時の送信の鍵。作れたと分かるまで同じ鍵を使う（店を往復しても同じ）。 */
+/** この店の新しいカードの下書きの鍵。無ければ作って覚える。 */
 export function cardCreateKey(accountId: string, makeKey: () => string): string {
-  const key = createKeys.get(accountId) ?? makeKey()
+  const key = createKeys.get(accountId) ?? storage()?.getItem(storageKey(accountId)) ?? makeKey()
   createKeys.set(accountId, key)
+  try { storage()?.setItem(storageKey(accountId), key) } catch { /* 置けなくてもメモリの鍵で送る */ }
   return key
 }
 
-/** 作れたと分かったら鍵を捨てる（次に作るカードは別の鍵）。 */
+/** 下書きを捨てた時に鍵を捨てる（次の下書きは別の鍵）。 */
 export function forgetCardCreateKey(accountId: string): void {
   createKeys.delete(accountId)
+  try { storage()?.removeItem(storageKey(accountId)) } catch { /* 無ければ何もしない */ }
+}
+
+/** 読んだ一覧に、この店の鍵の id のカードが載っていれば鍵を捨てる（作れたと分かった）。 */
+export function settleCardCreateKey(accountId: string, listedIds: readonly string[]): void {
+  const key = createKeys.get(accountId) ?? storage()?.getItem(storageKey(accountId))
+  if (key && listedIds.includes(key)) forgetCardCreateKey(accountId)
+}
+
+/** 試験用。どの店の鍵も捨てる。 */
+export function forgetAllCardCreateKeys(): void {
+  for (const accountId of [...createKeys.keys()]) forgetCardCreateKey(accountId)
+  const s = storage()
+  if (s) for (const k of Object.keys(s)) if (k.startsWith('visit-stamp-create-key:')) s.removeItem(k)
 }

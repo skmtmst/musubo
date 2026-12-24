@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { cardCreateKey, classifyReply, forgetCardCreateKey, forgetUnsettledWrites, nextUnsettled, type UnsettledEvent, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
+import { cardCreateKey, classifyReply, forgetAllCardCreateKeys, forgetCardCreateKey, forgetUnsettledWrites, settleCardCreateKey, nextUnsettled, type UnsettledEvent, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 
 /*
  * 控えの決まりの表（状態×出来事）。升を1行ずつ試す。
@@ -61,19 +62,36 @@ describe.each(['grant', 'legacy-use'] as const)('%s', (kind) => {
   ])('%s', (_name, now, event, expected, accepted) => check(now, event, expected, accepted))
 })
 
-describe('カードを新しく作る時の送信の鍵（店ごと）', () => {
-  it('作れたと分かるまで同じ鍵、捨てた後は新しい鍵、店が違えば別の鍵', () => {
-    forgetUnsettledWrites()
+describe('カードを新しく作る時の送信の鍵（店ごとの下書きと一組）', () => {
+  it('同じ店では同じ鍵。捨てるのは下書きを捨てた時と、一覧にその id が載った時だけ。店が違えば別の鍵', () => {
+    forgetAllCardCreateKeys()
     let n = 0
     const make = () => `key-${++n}`
     expect(cardCreateKey('acc-1', make)).toBe('key-1')
     expect(cardCreateKey('acc-1', make)).toBe('key-1')
     expect(cardCreateKey('acc-2', make)).toBe('key-2')
-    forgetCardCreateKey('acc-1')
+    // 一覧に載っていない（空・別のカード）なら捨てない。
+    settleCardCreateKey('acc-1', [])
+    settleCardCreateKey('acc-1', ['card-x'])
+    expect(cardCreateKey('acc-1', make)).toBe('key-1')
+    // 控えを全部消しても（返事の控え）、鍵は残る。
+    forgetUnsettledWrites()
+    expect(cardCreateKey('acc-1', make)).toBe('key-1')
+    // 一覧に載ったら捨てる。ほかの店の鍵は残る。
+    settleCardCreateKey('acc-1', ['card-x', 'key-1'])
     expect(cardCreateKey('acc-1', make)).toBe('key-3')
     expect(cardCreateKey('acc-2', make)).toBe('key-2')
-    forgetUnsettledWrites()
+    // 下書きを捨てたら捨てる。
+    forgetCardCreateKey('acc-2')
     expect(cardCreateKey('acc-2', make)).toBe('key-4')
+    forgetAllCardCreateKeys()
+  })
+  it('ページを読み直しても残るよう、タブの中の保存にも置く', () => {
+    forgetAllCardCreateKeys()
+    expect(cardCreateKey('acc-9', () => 'key-saved')).toBe('key-saved')
+    expect(window.sessionStorage.getItem('visit-stamp-create-key:acc-9')).toBe('key-saved')
+    forgetCardCreateKey('acc-9')
+    expect(window.sessionStorage.getItem('visit-stamp-create-key:acc-9')).toBeNull()
   })
 })
 

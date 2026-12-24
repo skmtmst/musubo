@@ -73,7 +73,7 @@ import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import { cardCreateKey, classifyReply, forgetCardCreateKey, readUnsettledWrite, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
+import { cardCreateKey, classifyReply, forgetCardCreateKey, readUnsettledWrite, settleCardCreateKey, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 import { CardSaveNotice, UnsettledNotice, reloadPage, type CardSaveState } from './unsettled-notice'
 import Toggle from '@/components/shared/toggle'
 
@@ -255,6 +255,8 @@ function VisitStampsScreen() {
     try {
       const res = await visitStampsApi.cards()
       if (!Array.isArray(res.data)) throw new Error('カード一覧を読み込めませんでした。')
+      // 一覧に新しいカードの鍵の id が載っていれば、作れたと分かったので鍵を捨てる。
+      if (scope.accountId) settleCardCreateKey(scope.accountId, res.data.map(c => c.id))
       if (!fresh()) return true
       cardsShown.current = request
       setCards(res.data); setLoadError(null)
@@ -334,7 +336,6 @@ function VisitStampsScreen() {
         // 新しいカードは店ごとの送信の鍵を付ける。同じ鍵ならサーバーは作らずに今の内容を返す。
         const res = await visitStampsApi.create({ ...body, requestId: cardCreateKey(accountId, newRequestId), ...(nextTier ? { next: nextTier } : {}) })
         savedCard(res)
-        forgetCardCreateKey(accountId)
         alreadyThere = res.alreadyCreated === true && res.sameInput !== true
       }
       if (!inScope(scope)) return
@@ -1088,7 +1089,7 @@ function VisitStampsScreen() {
             )}
             actions={(
               <>
-                <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
+                <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; if (!editCard && selectedAccountId) forgetCardCreateKey(selectedAccountId); resetDraft(card) }}>キャンセル</Button>
                 <Button variant="primary" disabled={!dirty || saving || imageBusy || (!!cardSave && cardSave !== 'created')} disabledReason={cardSave === 'unknown' || cardSave === 'unread' ? '画面を読み直してください' : imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
                   if (card?.active && slotCount(card.settings) !== slotCount(settings)) setSlotConfirmation(JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds]))
                   else void save()

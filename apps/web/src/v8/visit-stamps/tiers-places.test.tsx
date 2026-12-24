@@ -43,7 +43,7 @@ vi.mock('@/lib/api', () => ({
 }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
-import { forgetUnsettledWrites } from './unsettled-writes'
+import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
 import { tierChain, nextTierInput, choosesNextTier } from './tiers'
 import type { VisitStampCard } from '@line-crm/shared'
@@ -74,6 +74,7 @@ beforeEach(() => {
   fx.revoke.mockResolvedValue({ success: true, data: { cardId: 'card-silver', friendId: 'f1', revoked: 3 } })
   vi.mocked(notifyToast).mockClear()
   forgetUnsettledWrites()
+  forgetAllCardCreateKeys()
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 

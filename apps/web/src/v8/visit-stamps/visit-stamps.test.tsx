@@ -48,7 +48,7 @@ vi.mock('./unsettled-notice', async (importOriginal) => ({ ...(await importOrigi
 import VisitStampsV8 from './visit-stamps'
 import { reloadPage } from './unsettled-notice'
 import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOperations } from './held-operation-memory'
-import { forgetUnsettledWrites } from './unsettled-writes'
+import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
 
 const card = {
@@ -64,6 +64,7 @@ beforeEach(() => {
   sessionStorage.clear()
   forgetHeldStampOperationsInMemory()
   forgetUnsettledWrites()
+  forgetAllCardCreateKeys()
   flushListUrlState()
   window.history.replaceState(null, '', '/visit-stamps')
   fx.replace.mockImplementation((href: string) => {
@@ -1241,16 +1242,65 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     expect(screen.queryByRole('button', { name: '画面を読み直す' })).toBeNull()
   })
 
-  it('同じ鍵で同じ中身なら（再送が届いただけ）保存できた扱い。次に作るカードは別の鍵', async () => {
-    fx.create.mockResolvedValueOnce({ success: true, data: { ...card, id: 'card-new', accountIds: ['acc-1'] }, alreadyCreated: true, sameInput: true })
-    await startNewCard()
-    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('来店スタンプの設定を保存しました。'))
+  it('同じ鍵で同じ中身なら（再送が届いただけ）保存できた扱い。一覧にその id が載ったら鍵を捨て、次に作るカードは別の鍵', async () => {
+    const reply = deferred()
+    fx.create.mockImplementationOnce(() => reply.promise)
+    const used = await (async () => {
+      const view = await startNewCard()
+      await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+      const key = fx.create.mock.calls[0][0].requestId as string
+      // 保存の後に読む一覧に、その id のカードが載る。
+      fx.cards.mockResolvedValue({ success: true, data: [{ ...card, id: key, accountIds: ['acc-1'] }] })
+      await act(async () => { reply.resolve({ success: true, data: { ...card, id: key, accountIds: ['acc-1'] }, alreadyCreated: true, sameInput: true }) })
+      await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('来店スタンプの設定を保存しました。'))
+      view.unmount()
+      return key
+    })()
     expect(screen.queryByText('このカードはすでに作られています')).toBeNull()
-    const used = fx.create.mock.calls[0][0].requestId
-    cleanup(); fx.create.mockClear()
+    fx.create.mockClear()
     await startNewCard('2枚目')
     await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
     expect(fx.create.mock.calls[0][0].requestId).not.toBe(used)
+  })
+
+  it('新しいカードの下書きを［キャンセル］で捨てたら、次の保存は別の鍵', async () => {
+    fx.create.mockRejectedValueOnce(Object.assign(new Error('名前が長すぎます（見本）'), { status: 422 }))
+    await startNewCard()
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+    const first = fx.create.mock.calls[0][0].requestId
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+    fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: '別のカード' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(2))
+    expect(fx.create.mock.calls[1][0].requestId).not.toBe(first)
+  })
+
+  describe.each(['戻る前', '戻った後'] as const)('前の画面の作成の成功が A→B→A の「%s」に届く', (timing) => {
+    it.each(['空', '失敗'] as const)('戻った A の一覧の読み込みが「%s」でも、同じ下書きから送ると同じ鍵（サーバーが同じカードを返す）', async (listed) => {
+      const reply = deferred()
+      fx.create.mockImplementationOnce(() => reply.promise)
+      const view = await startNewCard()
+      await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+      const key = fx.create.mock.calls[0][0].requestId as string
+      const success = { success: true, data: { ...card, id: key, accountIds: ['acc-1'] } }
+      await switchTo(view, 'acc-2')
+      if (timing === '戻る前') await act(async () => { reply.resolve(success) })
+      // 戻った A の一覧は、作成が入る前に読んだ物（空）か、読めない。
+      if (listed === '空') fx.cards.mockResolvedValue({ success: true, data: [] })
+      else fx.cards.mockRejectedValue(Object.assign(new Error('読み込めませんでした（見本）'), { status: 503 }))
+      await switchTo(view, 'acc-1')
+      if (timing === '戻った後') await act(async () => { reply.resolve(success) })
+      // 前の画面の成功は、今の画面に「保存しました」も帯も出さない。
+      expect(notifyToast).not.toHaveBeenCalledWith('来店スタンプの設定を保存しました。')
+      expect(screen.queryByText(/保存の結果/)).toBeNull()
+      if (listed === '失敗') return
+      fx.create.mockResolvedValueOnce({ ...success, alreadyCreated: true, sameInput: false })
+      fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: 'もう一度作る' } })
+      fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+      await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(2))
+      expect(fx.create.mock.calls[1][0].requestId).toBe(key)
+      expect(await screen.findByText('このカードはすでに作られています')).toBeTruthy()
+    })
   })
 
   it('結果が分からない押印の再送が断られても（429・422）鍵を残し、失敗の知らせを出さず、読み直す案内に替える', async () => {
