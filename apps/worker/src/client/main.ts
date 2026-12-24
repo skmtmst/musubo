@@ -19,6 +19,7 @@ declare const liff: {
   getFriendship(): Promise<{ friendFlag: boolean }>;
   isInClient(): boolean;
   closeWindow(): void;
+  openWindow(params: { url: string; external?: boolean }): void;
   logout(): void;
 };
 
@@ -53,6 +54,8 @@ function getPage(): string | null {
   if (path === 'booking' || path === 'booking/history') return 'salon-book';
   if (/^restaurant\/reserve\/[^/]+$/.test(path)) return 'restaurant';
   if (path === 'restaurant/menu') return 'restaurant-menu';
+  // 店頭・店員の来店スタンプQR（services/visit-stamp-qr.ts が作るURL）。ここで拾わないと押印せずに終わる。
+  if (path === 'visit-stamps/qr') return 'visit-stamp-qr';
   const params = new URLSearchParams(window.location.search);
   return params.get('page');
 }
@@ -352,7 +355,7 @@ function prepareRestaurantModule(): Promise<RestaurantModule> {
   return restaurantModule;
 }
 
-async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'coupons' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book', configReady?: Promise<LiffConfigData | null>): Promise<void> {
+async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-stamp-qr' | 'coupons' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book', configReady?: Promise<LiffConfigData | null>): Promise<void> {
   // 既存 linkAndAddFlow と同じ初期化シーケンスを踏む:
   //   ① profile + idToken + friendFlag を並列取得
   //   ② /api/liff/link で UUID 確定 (ref/ig 含む) — booking エンドポイントが
@@ -414,7 +417,8 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'coupons' 
   // ④ 未友達なら friend-add UI に流す。booking API は friends.is_following = 1
   //    を要求するので、ここを skip すると最終的に cannot_book / friend_not_found
   //    で詰む。
-  if (!friendship.friendFlag) {
+  //    来店スタンプのQRだけは、友だち追加の案内と追加後の読み直しを専用の画面が持つ。
+  if (!friendship.friendFlag && page !== 'visit-stamp-qr') {
     await configReady;
     showFriendAdd(profile);
     return;
@@ -448,6 +452,13 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'coupons' 
     if (!await linked) { showError('クーポンを開けませんでした。時間をおいて、もう一度開いてください。'); return; }
     const { mountCoupons } = await import('./coupons/main.js');
     mountCoupons(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
+    return;
+  }
+  if (page === 'visit-stamp-qr') {
+    // 本人と友だちの確認は押印のAPIが行う。友だちになる前は紐付けが失敗しても案内を出す。
+    await linked;
+    const { mountVisitStampQr } = await import('./visit-stamps/main.js');
+    mountVisitStampQr(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken, sdk: liff });
     return;
   }
   if (page === 'visit-stamps') {
@@ -752,6 +763,8 @@ async function openPage(): Promise<void> {
       await initSalonBooking();
     } else if (page === 'visit-stamps') {
       await initSalonBooking('visit-stamps');
+    } else if (page === 'visit-stamp-qr') {
+      await initSalonBooking('visit-stamp-qr');
     } else if (page === 'coupons') {
       await initSalonBooking('coupons');
     } else if (page === 'event') {
