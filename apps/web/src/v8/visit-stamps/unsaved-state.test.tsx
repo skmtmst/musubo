@@ -44,6 +44,7 @@ vi.mock('@/lib/api', async importOriginal => ({
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
 import { notifyToast } from '@/components/shared/toast'
+import { forgetUnsettledWrites } from './unsettled-writes'
 
 const card = {
   id: 'card-1', name: '然 来店スタンプカード', accountIds: ['acc-1'], active: true, version: 3, expectedVersion: 3,
@@ -55,6 +56,7 @@ const card = {
 
 beforeEach(() => {
   fx.accountId = 'acc-1'
+  forgetUnsettledWrites()
   flushListUrlState()
   window.history.replaceState(null, '', '/visit-stamps')
   fx.replace.mockImplementation((href: string) => {

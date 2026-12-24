@@ -11,7 +11,7 @@ import { useSearchParams } from 'next/navigation';
 
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, Gift, ImageIcon, Minus, Plus, QrCode, Stamp } from 'lucide-react';
 import { VISIT_STAMP_DEFAULT_COLOR, VISIT_STAMP_TIERS, VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import type { VisitStampCard, VisitStampEntryPage, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared';
@@ -73,6 +73,8 @@ import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
+import Notice from '@/components/shared/notice'
+import { markUnsettledWriteUnknown, readUnsettledWrite, resultUnknown, settleUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 import Toggle from '@/components/shared/toggle'
 
 /*
@@ -239,16 +241,29 @@ function VisitStampsScreen() {
     setDraftReady(true)
   }, [selectedAccountId])
 
+  /*
+   * カード一覧の読み込み。権限が決まると（role が変わると）必ずもう1回読む。権限を待つ間に届いた返事も捨てずに出し、
+   * 同じ画面の読み込みどうしは番号で比べて、後から始めた読み込みの結果を古い返事で上書きしない。読み込み中のまま止まらない。
+   */
+  const cardsRequest = useRef(0)
+  const cardsShown = useRef(0)
   const loadCards = useCallback(async (scope: ReplyScope = replyScope()) => {
+    if (!inScope(scope)) return
+    const request = ++cardsRequest.current
+    const fresh = () => mounted.current && request >= cardsShown.current
     try {
       const res = await visitStampsApi.cards()
       if (!Array.isArray(res.data)) throw new Error('カード一覧を読み込めませんでした。')
-      applyInScope(scope, () => { setCards(res.data); setLoadError(null) })
+      if (!fresh()) return
+      cardsShown.current = request
+      setCards(res.data); setLoadError(null)
     } catch (caught) {
-      applyInScope(scope, () => { const fieldFailure = saveErrors.capture(caught); if (!fieldFailure) setLoadError(caught) })
+      if (!fresh()) return
+      const fieldFailure = saveErrors.capture(caught)
+      if (!fieldFailure) setLoadError(caught)
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- replyScope・applyInScope は ref だけを読む
-  }, [saveErrors])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- replyScope・inScope は ref だけを読む。role が変わったらもう1回読む
+  }, [saveErrors, role])
   useEffect(() => { setDraftReady(false) }, [selectedAccountId])
   useEffect(() => { void loadCards() }, [loadCards])
   useEffect(() => { if (cards) resetDraft(editCard) }, [cards, editCard, resetDraft])
@@ -291,26 +306,32 @@ function VisitStampsScreen() {
     if (problem) { setIssue(problem); return }
     setIssue(null)
     if (!accountIds.length) { notifyToast('③ 店で押すときで、押せる店を1つ以上選んでください。', { tone: 'error' }); return }
+    /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して先に作り、つなぐ。 */
+    const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
+    const makesNextTier = !!(upcoming && settings.tier && settings.completion === 'next_card' && !settings.nextCardId)
+    // カードを新しく作る保存は二重に送ると二重に作られるので、結果が分かるまで控える（版で守られる保存は控えない）。
+    const write = (!editCard || makesNextTier) && selectedAccountId ? startUnsettledWrite(selectedAccountId, 'card-create', { name: name.trim(), accountIds }, newRequestId) : null
+    if ((!editCard || makesNextTier) && !write) return
     const scope = replyScope()
     draftAccess.current.saving = true
     setSaving(true)
     try {
       let saved = settings
-      /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して先に作り、つなぐ。 */
-      const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
-      if (upcoming && settings.tier && settings.completion === 'next_card' && !settings.nextCardId) {
+      if (upcoming && makesNextTier) {
         const created = await visitStampsApi.create({ ...nextTierInput(name, settings, upcoming), accountIds, active: true, expectedVersion: 0 })
         saved = { ...settings, nextCardId: created.data.id }
       }
       const body = { name: name.trim(), accountIds, settings: saved, active: editCard?.active ?? true, expectedVersion: editCard?.version ?? 0 }
       if (editCard) await visitStampsApi.save(editCard.id, body)
       else await visitStampsApi.create(body)
+      if (write) settleUnsettledWrite(write)
       if (inScope(scope)) {
         saveConflict.clear()
         notifySaved('来店スタンプの設定を保存しました。')
         await loadCards(scope)
       }
     } catch (caught) {
+      if (write) { if (resultUnknown(caught)) markUnsettledWriteUnknown(write); else settleUnsettledWrite(write) }
       applyInScope(scope, () => {
         const fieldFailure = saveErrors.capture(caught)
         const conflict = (caught as { status?: number })?.status === 409
@@ -452,7 +473,6 @@ function VisitStampsScreen() {
   const [reason, setReason] = useState<ManualReason>('paper')
   const [memo, setMemo] = useState('')
   const [manualExpanded, setManualExpanded] = useState(false)
-  const grantRequest = useRef(newRequestId())
   /* 友だちの詳細などから ?friend=<友だちID> で開くと、その人を選んだ状態で始める。 */
   useEffect(() => {
     const id = params.get('friend')
@@ -495,27 +515,48 @@ function VisitStampsScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 記録を読んだときだけ見る
   }, [log])
-  const grant = async () => {
-    if (!card || !selectedAccountId || !friendId || busy || busyLock.current) return
+  /*
+   * 店で手入力の押印。送った組（カード・お客さま・個数・理由）と鍵（requestId）を、結果が分かるまで画面の外に控える。
+   * 店を替えて戻っても控えを読み、結果が分かるまで新しい押印は送らない。結果が分からない時は［確かめる］で同じ組・同じ鍵を送る。
+   */
+  const sendGrant = async (payload: GrantPayload) => {
+    if (!selectedAccountId || busy || busyLock.current) return
+    const accountId = selectedAccountId
+    const write = startUnsettledWrite(accountId, 'grant', payload, newRequestId)
+    if (!write) return
     busyLock.current = true
     const scope = replyScope()
     setBusy({ kind: 'grant' })
     try {
-      await visitStampsApi.grant(card.id, {
-        accountId: selectedAccountId, friendId, count, reason: manualReasonText(reason, memo),
-        requestId: grantRequest.current, source: reason === 'paper' ? 'paper' : 'manual',
-      })
-      grantRequest.current = newRequestId()
+      await visitStampsApi.grant(payload.cardId, { accountId, friendId: payload.friendId, count: payload.count, reason: payload.reason, requestId: write.requestId, source: payload.source })
+      settleUnsettledWrite(write)
       if (!inScope(scope)) return
-      notifyToast(`${polishFormatNumber(count)} 個 押しました。`)
+      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。`)
       setCount(1); setMemo('')
       await loadLog(scope)
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
-      if (pendingId) { hold({ key: { operationId: pendingId, cardId: card.id, accountId: selectedAccountId, friendId }, friendName: selectedFriend ? friendNames(selectedFriend).name : '友だち', what: '手入力の押印' }); return }
+      if (pendingId) {
+        settleUnsettledWrite(write)
+        const friend = friendById(payload.friendId)
+        hold({ key: { operationId: pendingId, cardId: payload.cardId, accountId, friendId: payload.friendId }, friendName: friend ? friendNames(friend).name : '友だち', what: '手入力の押印' })
+        return
+      }
+      if (resultUnknown(caught)) markUnsettledWriteUnknown(write)
+      else settleUnsettledWrite(write)
       applyInScope(scope, () => { const fieldFailure = saveErrors.capture(caught); if (!fieldFailure) notifyToast(message(caught, '押印を足せませんでした。'), { tone: 'error' }) })
     } finally { busyLock.current = false; setBusy(null) }
   }
+  const grant = () => {
+    if (!card || !friendId) return
+    void sendGrant({ cardId: card.id, friendId, count, reason: manualReasonText(reason, memo), source: reason === 'paper' ? 'paper' : 'manual' })
+  }
+  const unsettled = <P,>(kind: UnsettledKind) => (selectedAccountId ? readUnsettledWrite<P>(selectedAccountId, kind) : null)
+  const grantWrite = useSyncExternalStore(subscribeUnsettledWrites, () => unsettled<GrantPayload>('grant'), () => null)
+  const legacyUseWrite = useSyncExternalStore(subscribeUnsettledWrites, () => unsettled<LegacyUsePayload>('legacy-use'), () => null)
+  const cardCreateWrite = useSyncExternalStore(subscribeUnsettledWrites, () => unsettled('card-create'), () => null)
+  const confirmCardCreate = async (write: UnsettledWrite) => { await loadCards(); settleUnsettledWrite(write) }
+  const grantWho = (write: UnsettledWrite<GrantPayload>) => { const friend = friendById(write.payload.friendId); return friend ? withHonorific(friendNames(friend).name) : 'お客さま' }
 
   // 描く時も今の店の控えだけ。
   const heldHere = heldList.filter(h => h.key.accountId === selectedAccountId)
@@ -556,6 +597,11 @@ function VisitStampsScreen() {
     const refund = target?.row.legacyRefund
     if (!target || !refund || legacyBusy || target.epoch !== confirmScope.current.epoch) return
     if (input.kind === 'transfer' && !canManage) return
+    // 旧特典の使用は鍵が違うと二重に使えるので、結果が分かるまで控える。結果が分からない時は同じ組なら同じ鍵で送る。
+    const write = input.kind === 'use'
+      ? startUnsettledWrite<LegacyUsePayload>(target.accountId, 'legacy-use', { cardId: refund.cardId, friendId: target.row.friendId, rewardId: input.rewardId, reason: input.reason }, () => target.requestId)
+      : null
+    if (input.kind === 'use' && !write) { setDialogError(LEGACY_USE_UNSETTLED); return }
     const scope = replyScope()
     setLegacyBusy(true); setDialogError('')
     try {
@@ -563,8 +609,9 @@ function VisitStampsScreen() {
       if (input.kind === 'transfer') {
         await visitStampMilestoneApi.transferLegacy(refund.cardId, { accountId: target.accountId, friendId: target.row.friendId, refundEntryId: refund.entryId, count: input.count, reason: input.reason })
       } else {
-        await visitStampMilestoneApi.useLegacy(refund.cardId, { accountId: target.accountId, friendId: target.row.friendId, rewardId: input.rewardId, requestId: target.requestId, reason: input.reason, pin: input.pin })
+        await visitStampMilestoneApi.useLegacy(refund.cardId, { accountId: target.accountId, friendId: target.row.friendId, rewardId: input.rewardId, requestId: write!.requestId, reason: input.reason, pin: input.pin })
       }
+      if (write) settleUnsettledWrite(write)
       // 別の返却の行の残りも変わるので、記録（残りの印）とカードの両方を読む。
       applyInScope(scope, () => {
         notifyToast(input.kind === 'transfer' ? `返った${input.count}個を今のカードへ移しました。` : '旧特典を使いました。')
@@ -574,6 +621,7 @@ function VisitStampsScreen() {
       })
     } catch (caught) {
       const pendingId = pendingOperationId(caught)
+      if (write) { if (!pendingId && resultUnknown(caught)) markUnsettledWriteUnknown(write); else settleUnsettledWrite(write) }
       if (pendingId) {
         hold({ key: { operationId: pendingId, cardId: refund.cardId, accountId: target.accountId, friendId: target.row.friendId }, friendName: target.friendName, what: input.kind === 'transfer' ? '旧特典の移動' : '旧特典の使用' })
         applyInScope(scope, () => setLegacy(null))
@@ -684,6 +732,9 @@ function VisitStampsScreen() {
           {tab === 'settings' ? (
             <div className={styles.pair}>
               <div className={styles.settingsMain}>
+              {cardCreateWrite ? <Notice tone="warn" statusWord={false}
+                message={cardCreateWrite.state === 'sending' ? '前のカードの作成の結果を確かめています。結果が分かるまで、カードは新しく作りません' : '前のカードの作成の結果が分かりません。［確かめる］でカードを読み込みます'}
+                action={cardCreateWrite.state === 'unknown' ? <Button variant="secondary" size="compact" onClick={() => void confirmCardCreate(cardCreateWrite)}>確かめる</Button> : undefined} /> : null}
               {/* ① カードの設定 */}
               <section className={styles.card} aria-label="① カードの設定">
                 <SectionTitle help="カードの名前・マスの数・期限と、何個で何を渡すか（特典）を決めます。マスの数と特典の個数は別々に決めます（特典はマスの数以下）。特典を使うと、その個数だけスタンプが減ります。">① カードの設定</SectionTitle>
@@ -929,6 +980,11 @@ function VisitStampsScreen() {
           {tab === 'history' ? (
             <HistoryColumns expanded={manualExpanded} onExpandedChange={setManualExpanded}>
               <>
+              {grantWrite ? <Notice tone="warn" statusWord={false}
+                message={grantWrite.state === 'sending' ? `前の押印（${grantWho(grantWrite)}・${polishFormatNumber(grantWrite.payload.count)} 個）の結果を確かめています。結果が分かるまで、新しい押印は送りません` : `前の押印（${grantWho(grantWrite)}・${polishFormatNumber(grantWrite.payload.count)} 個）の結果が分かりません。［確かめる］で同じ内容をもう一度確かめます`}
+                action={grantWrite.state === 'unknown' ? <Button variant="secondary" size="compact" busy={busy?.kind === 'grant'} onClick={() => void sendGrant(grantWrite.payload)}>確かめる</Button> : undefined} /> : null}
+              {legacyUseWrite ? <Notice tone="warn" statusWord={false}
+                message={legacyUseWrite.state === 'sending' ? '前の旧特典の使用の結果を確かめています。結果が分かるまで、別の内容では使えません' : '前の旧特典の使用の結果が分かりません。同じ行の「返った分の扱いを決める」から、同じ特典と理由で決めると確かめます'} /> : null}
               {heldElsewhere.map(h => <HeldOperationNotice key={h.key.operationId} held={h} onDone={(key) => releaseHeld(key, drawScope)} />)}
               {/* 案Aのカードは、店で手入力で選んだ友だちの今のカードを記録の上に表で出す */}
               {card?.rewardRule === 'milestone' && selectedAccountId && friendId ? (
@@ -996,7 +1052,7 @@ function VisitStampsScreen() {
                       </div>
                       <Field label="メモ"><SaveErrorField names={["memo"]}><TextField value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} placeholder={reason === 'paper' ? '例：紙のカードを確かめて回収済み' : '例：レシートを確認済み'} /></SaveErrorField></Field>
                       <span className={styles.addLine}>
-                        <Button disabled={!friendId || busy?.kind === 'grant'} onClick={() => void grant()} title={friendId ? undefined : '先に友だちを選んでください'} busy={busy?.kind === 'grant'} busyLabel="処理中…"><Stamp size={16} aria-hidden="true" />押印を足す</Button>
+                        <Button disabled={!friendId || busy?.kind === 'grant' || !!grantWrite} onClick={() => void grant()} title={grantWrite ? '前の押印の結果を確かめています' : friendId ? undefined : '先に友だちを選んでください'} busy={busy?.kind === 'grant'} busyLabel="処理中…"><Stamp size={16} aria-hidden="true" />押印を足す</Button>
                       </span>
                     </>
               ) : null}
@@ -1018,7 +1074,7 @@ function VisitStampsScreen() {
             actions={(
               <>
                 <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
-                <Button variant="primary" disabled={!dirty || saving || imageBusy} disabledReason={imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
+                <Button variant="primary" disabled={!dirty || saving || imageBusy || !!cardCreateWrite} disabledReason={cardCreateWrite ? '前のカードの作成の結果を確かめています' : imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
                   if (card?.active && slotCount(card.settings) !== slotCount(settings)) setSlotConfirmation(JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds]))
                   else void save()
                 }} busy={Boolean(saving)} busyLabel="処理中…"><Check size={16} aria-hidden="true" />保存する</Button>
@@ -1082,6 +1138,10 @@ function HistoryColumns({ expanded, onExpandedChange, children }: {
 }) {
   return <DetailColumns presentation="card" asideLabel="店で手入力" expanded={expanded} onExpandedChange={onExpandedChange} aside={children[1]}>{children[0]}</DetailColumns>
 }
+
+type GrantPayload = { cardId: string; friendId: string; count: number; reason: string; source: 'paper' | 'manual' }
+type LegacyUsePayload = { cardId: string; friendId: string; rewardId: string; reason: string }
+const LEGACY_USE_UNSETTLED = '前の旧特典の使用の結果を確かめています。結果が分かるまで、別の内容では使えません。同じ特典と理由で決めると、前の使用の結果を確かめます。'
 
 /** 店ごとに画面の中身を新しく作る。前の店の画面は外れるので、遅い返事も続きの読み込みも今の店の画面の状態に書けない。 */
 function VisitStampsForStore() {
