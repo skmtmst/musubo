@@ -40,12 +40,6 @@ afterEach(() => {
 });
 
 const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-/** 約束が終わったか（古い押下の続きは終わらない約束で止める）。 */
-function watch(gate: Promise<boolean> | true) {
-  const done = vi.fn();
-  void Promise.resolve(gate).then(done);
-  return done;
-}
 
 describe('画面を閉じた後に届いた返事（店を替えた時も同じ）', () => {
   it('開いた時の照合：受付済みの返事でも受け付けましたを出さず、控えは端末に残す（その店を開いた時に照合する）', async () => {
@@ -72,19 +66,17 @@ describe('画面を閉じた後に届いた返事（店を替えた時も同じ�
     expect(await storedUnconfirmedHold('a')).toBe('h-a');
   });
 
-  it('控えを読んでいる途中に押した門：その押下の続きは行わない', async () => {
+  it('控えを読んでいる途中に押した門：その押下では開かない（閉じている）', async () => {
     const d = deps('a');
     const { result, unmount } = renderHook(() => useSeatUnconfirmed(d));
     let gate!: Promise<boolean> | true;
     act(() => { gate = result.current.holdGate('done'); });
     expect(gate).not.toBe(true);
-    const done = watch(gate);
     unmount();
-    await flush();
-    expect(done).not.toHaveBeenCalled();
+    await expect(Promise.resolve(gate)).resolves.toBe(false);
   });
 
-  it('門の照合：まだ仮押さえで返している途中に閉じたら、返した後に読み直さず、門の続きも受け付けましたも出さない', async () => {
+  it('門の照合：まだ仮押さえで返している途中に閉じたら、返した後に読み直さず、門は閉じたまま、受け付けましたも出さない', async () => {
     await rememberUnconfirmedHold('a', 'h-a');
     const held = { ...confirmed, status: 'pending' as const, holdExpiresAt: new Date(NOW + 600000).toISOString(), holdState: 'held' as const };
     vi.mocked(restaurantBookingApi.mine).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ success: true, data: [held] });
@@ -94,13 +86,11 @@ describe('画面を閉じた後に届いた返事（店を替えた時も同じ�
     await waitFor(() => expect(result.current.unconfirmedId).toBe('h-a'));
     let gate!: Promise<boolean> | true;
     act(() => { gate = result.current.holdGate('done'); });
-    const done = watch(gate);
     await waitFor(() => expect(d.queueRelease).toHaveBeenCalledWith('h-a', 2));
     unmount();
     await act(async () => { released(); });
-    await flush();
+    await expect(Promise.resolve(gate)).resolves.toBe(false);
     expect(restaurantBookingApi.mine).toHaveBeenCalledTimes(2);
-    expect(done).not.toHaveBeenCalled();
     expect(d.showDone).not.toHaveBeenCalled();
     expect(await storedUnconfirmedHold('a')).toBe('h-a');
   });

@@ -26,9 +26,6 @@ type SeatUnconfirmedDeps = {
 /** 確かめられていない予約の控え（1つの店の画面の中）。番号は書くたびに進む。expiresAt は最初に控えた時から24時間で、延ばさない。 */
 export type SeatControl = { readonly storeId: string; readonly holdId: string; readonly expiresAt: number; readonly seq: number };
 
-/** 古い返事の印。その押下の続き（呼んだ側の段の切り替え・読み直しも）は行わない。 */
-const DROP = Symbol('drop');
-
 /**
  * 席の予約で、確定の結果が分からない間の扱い（状態の決め方は lib/seat-unconfirmed.ts）。
  *
@@ -89,16 +86,15 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     setUnconfirmedId(null);
   }
 
-  /** 照合の間は「ご予約を確かめています…」だけを出す（失敗の文は結果が出てから選ぶ）。古い返事（DROP）なら終わらない約束を返し、続きを止める。 */
-  async function checking<T>(run: () => Promise<T | typeof DROP>, fallback: T): Promise<T> {
+  /** 照合の間は「ご予約を確かめています…」だけを出す（失敗の文は結果が出てから選ぶ）。 */
+  async function checking<T>(run: () => Promise<T>, fallback: T): Promise<T> {
     if (busyRef.current) return fallback;
     const mine = ++op.current;
     busyRef.current = true;
     setBusy(true);
     setSubmittingKind('check');
-    let result: T | typeof DROP = DROP;
     try {
-      result = await run();
+      return await run();
     } finally {
       if (op.current === mine) {
         busyRef.current = false;
@@ -106,7 +102,6 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
         setSubmittingKind(null);
       }
     }
-    return result === DROP ? new Promise<T>(() => {}) : result;
   }
 
   /**
@@ -180,13 +175,12 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     const waited = !entry.finished;
     return checking(async () => {
       await pending;
-      // 待っている間に画面を閉じた（店を替えた）なら続けない。照合で受付済みと分かり受け付けましたを出したなら、その押下では作らない。
-      if (!alive.current) return DROP;
-      if (waited && entry.showedDone) return false;
+      // 待っている間に画面を閉じた（店を替えた）・照合で受付済みと分かり受け付けましたを出した：その押下では作らない。
+      if (!alive.current || (waited && entry.showedDone)) return false;
       const c = restamp();
       if (!c) return true;
       const check = await verify(c, true);
-      return check ? applyGate(c, check, onConfirmed) : DROP;
+      return check ? applyGate(c, check, onConfirmed) : false;
     }, false);
   }
 

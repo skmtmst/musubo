@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-crm/shared';
 
 /**
@@ -93,7 +93,8 @@ function gateOnce(state: State) {
 }
 
 let go: NavigateFunction = () => {};
-function Probe() { go = useNavigate(); return null; }
+let here: Location | null = null;
+function Probe() { go = useNavigate(); here = useLocation(); return null; }
 function open(entry = '/restaurant/reserve/tok') {
   render(
     <MemoryRouter initialEntries={[entry]}>
@@ -976,6 +977,9 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
     if (coursesB) await act(async () => { coursesB!.resolve({ success: true, data: [] }); });
     await screen.findByRole('radio', { name: '19:00 空きあり' });
     expectNoResultOfA();
+    // 前の画面の返事で URL も動かさない（次の店の URL のまま）。
+    expect(here?.pathname).toBe('/restaurant/reserve/tok2');
+    expect(here?.search).toBe('');
     // 前の店の返事の続き（読み直し・返却）は行わない。控えはそれぞれの店に残る。
     expect(vi.mocked(seat.mine).mock.calls.length).toBe(minesBefore);
     expect(vi.mocked(seat.cancel).mock.calls.length).toBe(cancelsBefore);

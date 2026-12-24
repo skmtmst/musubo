@@ -530,6 +530,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   /**
    * 非同期の返事の後に URL・段を動かす唯一の口（系列店への移動・段の切り替え・受け付けました）。
    * 始めた時の世代（mutation.begin）のまま、つまり画面を閉じていない・店や段や入力を替えていない時だけ動かす。
+   * 門の照合が古い時、門は「閉じている（false）」を返し、呼んだ側の続きはここで止まる。
    */
   function moveIfLive(generation: number, move: () => void): boolean {
     if (!mutation.isCurrent(generation)) return false;
@@ -555,7 +556,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   // 画面を閉じる（店を替える）時、確定を一度も送っていない仮押さえだけ返す（失敗しても期限で戻る）。
   // 確定を送った仮押さえは、受付済みかもしれないので返さない（控えのまま、その店を開いた時に照合する）。
   const unsentHold = useRef<RestaurantCustomerBooking | null>(null);
-  unsentHold.current = hold && !expired && !sentHolds.current.has(hold.id) ? hold : null;
+  unsentHold.current = hold && !sentHolds.current.has(hold.id) ? hold : null;
   useEffect(() => () => {
     const left = unsentHold.current;
     if (left) void queueRelease(left.id, left.version);
@@ -643,7 +644,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     busyRef.current=true;
     setError(null);
     if (target) {
-      moveIfLive(requestGeneration, () => setView('confirm'));
+      setView('confirm');
       busyRef.current=false;
       return;
     }
