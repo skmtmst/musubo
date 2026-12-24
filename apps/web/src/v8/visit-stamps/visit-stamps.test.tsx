@@ -880,7 +880,7 @@ describe('旧ルールの返却分の入口', () => {
       }
     })
 
-    it('同じ店で［続ける］が完了したら、帯の控えを消し、タブを替えて戻っても帯を出さない', async () => {
+    it('同じ店で［続ける］が完了したら、帯の控えを消し、タブを替えて戻っても帯を作らない', async () => {
       withRefund(refund({ transferable: 4 }))
       holdStampOperation({ key: { operationId: 'op-a', cardId: 'legacy-card-1', accountId: 'acc-1', friendId: 'f1' }, friendName: '見本 183', what: '旧特典の移動' })
       fx.operation.mockResolvedValue({ success: true, data: { id: 'op-a', status: 'pending', total: 4, applied: 1 } })
@@ -890,14 +890,16 @@ describe('旧ルールの返却分の入口', () => {
       fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
       await waitFor(() => expect(screen.queryByText(/見本 183さんの旧特典の移動（/)).toBeNull())
       expect(heldIds('acc-1')).toEqual([])
-      // 状態の読み込みが遅い時に、消えたはずの控えから帯を描かない。
+      // 消えた控えから帯を作り直さない（終わった操作の状態を読みに行かない）。
       fx.operation.mockImplementation(() => new Promise(() => {}))
+      const reads = fx.operation.mock.calls.length
       fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
       await screen.findByDisplayValue('然 来店スタンプカード')
       fireEvent.click(screen.getByRole('tab', { name: '押した・使った記録' }))
       await screen.findByRole('table', { name: '押した・使った記録' })
       await act(async () => {})
       expect(screen.queryByText(/見本 183さんの旧特典の移動/)).toBeNull()
+      expect(fx.operation.mock.calls.length).toBe(reads)
     })
 
     it('A の遅い［続ける］の完了は、B へ替えた後に届いても A の控えだけを消し、B の帯は残す', async () => {
