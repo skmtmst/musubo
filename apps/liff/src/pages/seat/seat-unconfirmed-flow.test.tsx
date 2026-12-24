@@ -684,6 +684,23 @@ describe('もう一度確かめるの途中に戻る', () => {
     expect(await storedUnconfirmedHold('st')).toBeNull();
   });
 
+  it.each(Object.keys(leave))('%s：門の照合の間に先の照合の返事が届いても、確かめていますは消えず押せないまま', async (way) => {
+    await toUnconfirmed();
+    let first!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    let second!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    vi.mocked(seat.mine).mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度確かめる' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(2));
+    vi.mocked(seat.mine).mockReturnValueOnce(new Promise((resolve) => { second = resolve; }));
+    await leave[way]!();
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(3));
+    await act(async () => { first({ success: true, data: [rowFor('held')] }); });
+    // 門の照合がまだ busy を持っている（先の照合の終わりで外さない）。
+    expect(screen.getByText('ご予約を確かめています…', { exact: false })).toBeTruthy();
+    await act(async () => { second({ success: true, data: [rowFor('cancelled')] }); });
+    await expectBackOnPick('cancelled');
+  });
+
   it.each(Object.keys(leave))('%s：門の照合が読めず閉じたままの時に、先の照合の返事（まだ仮押さえ）で門を開けない', async (way) => {
     await toUnconfirmed();
     let first!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
@@ -750,6 +767,16 @@ describe('持ち直しの後の扱い', () => {
     fireEvent.click(screen.getByRole('button', { name: '← 時刻を選び直す' }));
     expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
     expect(seat.hold).toHaveBeenCalledTimes(1);
+  });
+
+  it('送り直しても控えの期限は最初に控えた時から24時間のまま（延びない）', async () => {
+    await toReheld();
+    expect(await storedUnconfirmedEntry('st')).toEqual({ holdId: 'h-1', expiresAt: NOW + 24 * 60 * 60 * 1000 });
+    vi.setSystemTime(new Date(NOW + 60_000));
+    vi.mocked(seat.confirm).mockRejectedValueOnce(err(400, { error: 'invalid_customer_details' }));
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await waitFor(() => expect(seat.confirm).toHaveBeenCalledTimes(2));
+    expect(await storedUnconfirmedEntry('st')).toEqual({ holdId: 'h-1', expiresAt: NOW + 24 * 60 * 60 * 1000 });
   });
 
   it('席を返し終わるまで読み直さない（返した後の状態で決める）', async () => {
