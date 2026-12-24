@@ -527,7 +527,7 @@ export async function syncIntake(env: Env['Bindings'], store: IntakeStore, servi
     await recoverOverlapChecks(db, store, service, at);
     const { state, view, count } = await readSnapshot(db, store.id, service, at);
     // 別の店も使う接続かは、送り始めの行を書く時に同じ条件で確かめる（startOp の guard）。
-    if (view.settled || view.busy || view.checking || view.autoHold || at < view.nextAttemptAt) break;
+    if (view.settled || view.busy || view.autoHold || at < view.nextAttemptAt) break;
     const op = view.desired;
     const id = await startOp(db, store, service, op, view.targetVersion, at, { stateVersion: state.version, opCount: count });
     if (!id) break;
