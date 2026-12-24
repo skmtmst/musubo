@@ -14,7 +14,8 @@ import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AffiliateShell } from './frame'
 import PaymentTab from './payment'
 import AffiliateDrawer from './drawer'
-import { forgetCloseMemory } from './settlement-close-memory'
+import { beginClose, forgetCloseMemory, readHeldClose, replaceHeldClose } from './settlement-close-memory'
+import { REPLY_ORDER_CASES, heldReplies, timeOut } from '@/test-utils/reply-order'
 import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 
 vi.mock('next/navigation', () => ({
@@ -37,6 +38,8 @@ const server = {
   recordReads: 0,
   previewDown: false,
   closed: false,
+  /** 同じ期間の、もっと新しい別の締め。台帳はこちらを返す。 */
+  otherClose: null as null | { settlementId: string; totalAmount: number },
   currentDown: false,
   holdPreview: false,
   heldPreviews: [] as Array<(response: Response) => void>,
@@ -63,7 +66,7 @@ beforeEach(() => {
   verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, otherClose: null, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -90,7 +93,7 @@ beforeEach(() => {
     if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [] } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
-      return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, statementIssued: false }] } : null })
+      return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, amount: server.otherClose?.totalAmount ?? 1000, statementIssued: false }], ...server.otherClose } : null })
     }
     return json({ success: true, data: [] })
   }))
@@ -842,7 +845,10 @@ it('済んだ締めの記録をまだ読めなければ、元の額と件数を�
   expect(within(dialog).getByText('1 件')).toBeTruthy()
   expect(within(dialog).getByText('¥1,000')).toBeTruthy()
   expect(dialog.textContent).not.toContain('¥700')
-  expect(submit).toHaveProperty('disabled', true)
+  expect(dialog.textContent).toContain('締めた時の額で固定されています')
+  expect(dialog.textContent).not.toContain('締めると、')
+  expect(within(dialog).queryByRole('button', { name: /^(締める|やめる)$/ })).toBeNull()
+  expect(within(dialog).getByText('閉じる').closest('button')).toHaveProperty('disabled', false)
   expect(screen.queryByText('締めました')).toBeNull()
   const issue = screen.getByRole('button', { name: '支払明細をまとめて出す' })
   expect(issue.getAttribute('aria-disabled') === 'true' || (issue as HTMLButtonElement).disabled).toBe(true)
@@ -886,6 +892,130 @@ it('締めていないと答えが返ったら、次に開く窓では確認中�
   expect(within(dialog).getByText('¥700')).toBeTruthy()
   cleanup()
   expect(within((await openClose()).dialog).queryByText(closeNote)).toBeNull()
+})
+
+it('同じ期間に別の新しい締めがあれば、前に送った締めの続きとして明細へ進まず、今の締めを示す', async () => {
+  const { dialog, submit } = await closeLandsLate()
+  server.closed = true
+  server.otherClose = { settlementId: 'stl-2', totalAmount: 700 }
+  fireEvent.click(submit)
+  await within(dialog).findByText('同じ期間に、別の締め（¥700・1 件）もあります。')
+  expect(within(dialog).getByText('前に送った操作で、締めてありました（¥1,000・1 件）。')).toBeTruthy()
+  expect(within(dialog).getByText('前の締めの明細は、その人の「確定した支払い」から出せます。')).toBeTruthy()
+  fireEvent.click(within(dialog).getByText('閉じる'))
+  fireEvent.click(await screen.findByRole('button', { name: '支払明細をまとめて出す' }))
+  const issue = await screen.findByRole('dialog')
+  expect(issue.textContent).toContain('¥700')
+  expect(issue.textContent).not.toContain('¥1,000')
+})
+
+it('確かめた台帳をそのまま使い、直後に別の締めが増えても、明細の対象を黙って替えない', async () => {
+  const { submit } = await closeLandsLate()
+  server.closed = true
+  fireEvent.click(submit)
+  await screen.findByText(/に締めた記録を読み出しました/)
+  server.otherClose = { settlementId: 'stl-2', totalAmount: 700 }
+  fireEvent.click(await screen.findByRole('button', { name: '支払明細をまとめて出す' }))
+  const issue = await screen.findByRole('dialog')
+  expect(issue.textContent).toContain('¥1,000')
+  fireEvent.click(within(issue).getByRole('button', { name: '支払明細を発行する' }))
+  await within(issue).findAllByText(/店または締めの状態が変わりました/)
+  expect(server.statements).toHaveLength(0)
+})
+
+it('一覧の締めが別の締めに替わったら、替わったことを知らせる', async () => {
+  server.closed = true
+  server.confirm = created()
+  renderPayment('acc-1')
+  await screen.findByText(/に締めた記録を読み出しました/)
+  expect(screen.queryByText(/別の締めもあります/)).toBeNull()
+  server.otherClose = { settlementId: 'stl-2', totalAmount: 700 }
+  clearApiReadCache()
+  fireEvent.click(await screen.findByRole('button', { name: /操作/ }))
+  fireEvent.click(await screen.findByText('明細を見る'))
+  fireEvent.click(await confirmButton())
+  await screen.findByText(/出していた締め（¥1,000・1 件）から、新しい締め（¥700・1 件）に替えました/)
+})
+
+it('成果が多すぎて断られたら、締めていないと言い、押し直させない', async () => {
+  const { dialog, submit } = await openClose()
+  server.close = refuseClose('TOO_MANY_TO_CLOSE')
+  fireEvent.click(submit)
+  await within(dialog).findByText('成果が多すぎて、一度に締められません。')
+  expect(within(dialog).getByText('何も締めていません。')).toBeTruthy()
+  expect(within(dialog).getByText('担当へ連絡してください。')).toBeTruthy()
+  expect(within(dialog).queryByRole('button', { name: '締める' })).toBeNull()
+  fireEvent.click(within(dialog).getByText('閉じる'))
+  await screen.findByText('まだ締めていません')
+})
+
+it('締めの控えは、鍵と操作の番号のどちらが違っても、書かず消さない', () => {
+  const { sent, before } = beginClose('acc-1', PERIOD)
+  expect(before).toBeNull()
+  for (const expected of [null, { ...sent, key: 'k2' }, { ...sent, operation: 'o2' }]) {
+    expect(replaceHeldClose('acc-1', PERIOD, expected, null)).toBe(false)
+    expect(readHeldClose('acc-1', PERIOD)).toEqual(sent)
+  }
+  const again = beginClose('acc-1', PERIOD)
+  expect(again.sent).toMatchObject({ key: sent.key, unsure: true })
+  expect(replaceHeldClose('acc-1', PERIOD, sent, { ...sent, unsure: false })).toBe(false)
+  forgetCloseMemory()
+  expect(readHeldClose('acc-1', PERIOD)).toEqual(again.sent)
+  expect(readHeldClose('acc-2', PERIOD)).toBeNull()
+  expect(replaceHeldClose('acc-1', PERIOD, again.sent, null)).toBe(true)
+  expect(readHeldClose('acc-1', PERIOD)).toBeNull()
+})
+
+it.each(REPLY_ORDER_CASES)('締めを送って$change、2回目を送る：1回目 $first・2回目 $second（$arrival）なら、2回目の返事だけで決まる', async ({ change, arrival, first, second }) => {
+  const replies = heldReplies()
+  server.close = replies.ask
+  const make = (kind: typeof first) => () => {
+    if (kind === '時間切れ') return timeOut()
+    if (kind === '503') return json({ success: false, error: 'x' }, 503)
+    return kind === '409' ? refuseClose('VERSION_CONFLICT')() : closedNow()
+  }
+  const reply = (index: number, kind: typeof first) => act(() => replies.reply(index, make(kind)))
+  const { page, submit } = await openClose()
+  fireEvent.click(submit)
+  await waitFor(() => expect(replies.sent()).toBe(1))
+  if (change === '画面を読み込む') { cleanup(); forgetCloseMemory() } else page.move('acc-2')
+  if (arrival === '1回目が、2回目を送る前に着く') await reply(0, first)
+  let current: { dialog: HTMLElement; submit: HTMLElement }
+  if (change === '画面を読み込む') current = await openClose()
+  else {
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    page.move('acc-1')
+    const open = await screen.findByRole('button', { name: /期間を締める/ })
+    await waitFor(() => expect(open).toHaveProperty('disabled', false))
+    fireEvent.click(open)
+    const dialog = await screen.findByRole('dialog')
+    current = { dialog, submit: within(dialog).getByRole('button', { name: '締める' }) }
+  }
+  expect(within(current.dialog).getByText(closeNote)).toBeTruthy()
+  fireEvent.click(current.submit)
+  await waitFor(() => expect(replies.sent()).toBe(2))
+  const key = server.closes[0]!.key
+  expect(server.closes[1]!.key).toBe(key)
+
+  const held = () => readHeldClose('acc-1', PERIOD)
+  const settled = () => {
+    if (second === '成功') { expect(held()).toBeNull(); expect(screen.getByText(/件を締めました/)).toBeTruthy(); return }
+    expect(held()).toMatchObject({ key, unsure: second !== '409' })
+    expect(within(current.dialog).getByText(second === '409' ? '今の内容に替えました。' : closeNote)).toBeTruthy()
+  }
+  if (arrival === '1回目が先に着く') {
+    const before = held()
+    await reply(0, first)
+    expect(held()).toEqual(before)
+    expect(current.submit.getAttribute('aria-busy') === 'true' || (current.submit as HTMLButtonElement).disabled).toBe(true)
+  }
+  await reply(1, second)
+  await waitFor(settled)
+  if (arrival === '2回目が先に着く') { await reply(0, first); settled() }
+  if (second === '成功') return
+  cleanup()
+  forgetCloseMemory()
+  expect(Boolean(within((await openClose()).dialog).queryByText(closeNote))).toBe(second !== '409')
 })
 
 const DEDUCTED = (amount: string) => `取り消し分 ${amount} は、この確定では差し引かれません。月末の締めで差し引きます。`

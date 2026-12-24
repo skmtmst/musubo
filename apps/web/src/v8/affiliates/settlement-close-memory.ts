@@ -1,60 +1,59 @@
 /*
- * 期間の締めを送る鍵の控え。締まったと分かるまで、店と期間ごとに同じ鍵を使う。
+ * 期間の締めを送った時の控え。締まったと分かるまで、店と期間ごとに同じ鍵を使う。
  * 同じ鍵で送れば、返事が途切れた締めが届いていても二重には締まらず、済んだ締めの中身が返る。
  * 窓を閉じる・画面を読み直すのどれでも鍵が替わらないよう、このタブの間だけ残す。鍵は秘密ではない。
  */
-const PREFIX = 'settlement-close:'
-const memory = new Map<string, string>()
+export type HeldClose = {
+  key: string
+  /** 送るたびに変える番号。遅れて届いた返事が、後から送った締めの控えに触れないよう見分ける。 */
+  operation: string
+  /** 送った締めが済んだか、まだ分からない。true の間は、締めていないと言い切らない。 */
+  unsure: boolean
+}
 export type ClosePeriod = { periodFrom: string; periodTo: string }
+
+const PREFIX = 'settlement-close:'
+const memory = new Map<string, HeldClose>()
 const idOf = (accountId: string, period: ClosePeriod) => `${accountId}:${period.periodFrom}:${period.periodTo}`
 
-export function heldCloseKey(accountId: string, period: ClosePeriod): string {
+export function readHeldClose(accountId: string, period: ClosePeriod): HeldClose | null {
   const id = idOf(accountId, period)
-  let key = memory.get(id)
+  const held = memory.get(id)
+  if (held) return held
   try {
-    key ??= sessionStorage.getItem(PREFIX + id) ?? undefined
-    key ??= crypto.randomUUID()
-    sessionStorage.setItem(PREFIX + id, key)
+    const saved = JSON.parse(sessionStorage.getItem(PREFIX + id) ?? 'null') as Partial<HeldClose> | null
+    return typeof saved?.key === 'string' && typeof saved.operation === 'string' && typeof saved.unsure === 'boolean' ? saved as HeldClose : null
   } catch {
-    // 保存できない時も、この画面の間は memory で足りる。
-    key ??= crypto.randomUUID()
+    return null
   }
-  memory.set(id, key)
-  return key
 }
 
 /**
- * 送った締めの結果が分からないままか。窓を閉じても画面を読み直しても覚えておき、締めていないと言い切らない。
- * 送る前に立て、サーバーが締めていないと答えた時か、締めた記録を読めた時だけ下ろす。
+ * 控えを書く・消す、ただ1つの口。今の控えが expected と同じ鍵・同じ操作の時だけ next に替える（null は控えなし）。
+ * 違えば何もせず false を返す。
  */
-const UNSURE = 'settlement-close-unsure:'
-const unsure = new Set<string>()
-export function isCloseUnsure(accountId: string, period: ClosePeriod): boolean {
+export function replaceHeldClose(accountId: string, period: ClosePeriod, expected: HeldClose | null, next: HeldClose | null): boolean {
+  const current = readHeldClose(accountId, period)
+  if (current?.key !== expected?.key || current?.operation !== expected?.operation) return false
   const id = idOf(accountId, period)
-  if (unsure.has(id)) return true
-  try { return sessionStorage.getItem(UNSURE + id) !== null } catch { return false }
-}
-export function setCloseUnsure(accountId: string, period: ClosePeriod, value: boolean) {
-  const id = idOf(accountId, period)
-  if (value) unsure.add(id)
-  else unsure.delete(id)
+  if (next) memory.set(id, next)
+  else memory.delete(id)
   try {
-    if (value) sessionStorage.setItem(UNSURE + id, '1')
-    else sessionStorage.removeItem(UNSURE + id)
-  } catch { /* 上と同じ */ }
+    if (next) sessionStorage.setItem(PREFIX + id, JSON.stringify(next))
+    else sessionStorage.removeItem(PREFIX + id)
+  } catch { /* 保存できない時も、この画面の間は memory で足りる */ }
+  return true
 }
 
-/** 送った鍵の控えだけを消す。遅れて届いた返事が、後から作った鍵を消さないようにする。 */
-export function forgetCloseKey(accountId: string, period: ClosePeriod, key: string) {
-  const id = idOf(accountId, period)
-  if (memory.get(id) !== key) return
-  memory.delete(id)
-  try { sessionStorage.removeItem(PREFIX + id) } catch { /* 上と同じ */ }
-  setCloseUnsure(accountId, period, false)
+/** 送る直前に、同じ鍵のまま新しい操作の番号を付ける。before は、その前に送った締めの控え。 */
+export function beginClose(accountId: string, period: ClosePeriod): { sent: HeldClose; before: HeldClose | null } {
+  const before = readHeldClose(accountId, period)
+  const sent = { key: before?.key ?? crypto.randomUUID(), operation: crypto.randomUUID(), unsure: true }
+  replaceHeldClose(accountId, period, before, sent)
+  return { sent, before }
 }
 
 /** 試験用。画面の再読み込みと同じく、memory だけを消す。 */
 export function forgetCloseMemory() {
   memory.clear()
-  unsure.clear()
 }
