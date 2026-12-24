@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allergyDraftItems, allergyDraftText, allergyPayload, allergyRejected, allergyRows, EMPTY_ALLERGY_DRAFT, toggleAllergyChoice, type AllergyDraft } from './allergy-choice';
+import { allergyDraftItems, allergyDraftText, allergyInputProblem, allergyPayload, allergyRejected, allergyRows, EMPTY_ALLERGY_DRAFT, toggleAllergyChoice, type AllergyDraft } from './allergy-choice';
 
 const OPTIONS = ['卵', '乳', '小麦', 'えび'];
 const draft = (patch: Partial<AllergyDraft>): AllergyDraft => ({ ...EMPTY_ALLERGY_DRAFT, ...patch });
@@ -57,12 +57,38 @@ describe('送る形', () => {
 });
 
 describe('候補の変更で断られたか', () => {
-  it('400 で allergies の欄を指した時だけ真', () => {
-    expect(allergyRejected({ status: 400, body: { fields: { allergies: ['invalid'] } } })).toBe(true);
-    expect(allergyRejected({ status: 400, body: { fields: { allergyNote: ['x'] } } })).toBe(false);
-    expect(allergyRejected({ status: 409, body: { fields: { allergies: [] } } })).toBe(false);
-    expect(allergyRejected({ status: 400, fields: { allergies: 'x' }, body: {} })).toBe(true);
+  it('候補の変更（allergy_option_unavailable）の時だけ真。ほかの理由・ほかの状態では偽', () => {
+    expect(allergyRejected({ status: 400, code: 'allergy_option_unavailable', body: { error: 'allergy_option_unavailable', fields: { allergies: ['x'] } } })).toBe(true);
+    expect(allergyRejected({ status: 400, body: { error: 'allergy_option_unavailable' } })).toBe(true);
+    expect(allergyRejected({ status: 400, body: { code: 'allergy_option_unavailable' } })).toBe(true);
+    // 欄が allergies でも、理由が書き方・「なし」の矛盾・形の誤りなら「候補が変わった」とは案内しない
+    expect(allergyRejected({ status: 400, code: 'invalid_allergy_text', body: { fields: { allergies: ['x'] } } })).toBe(false);
+    expect(allergyRejected({ status: 400, code: 'allergy_none_with_others', body: { fields: { allergies: ['x'] } } })).toBe(false);
+    expect(allergyRejected({ status: 400, body: { error: 'invalid_customer_details', fields: { allergies: ['invalid'] } } })).toBe(false);
+    expect(allergyRejected({ status: 409, code: 'allergy_option_unavailable', body: {} })).toBe(false);
     expect(allergyRejected(new Error('network'))).toBe(false);
     expect(allergyRejected(null)).toBe(false);
+  });
+});
+
+describe('書き方・「なし」の矛盾で断られた時の理由', () => {
+  it('invalid_allergy_text と allergy_none_with_others はお店の言葉を欄の下へ。ほかは null', () => {
+    expect(allergyInputProblem({ status: 400, code: 'invalid_allergy_text', body: { message: 'そのほかのアレルギーは100文字以内で書いてください' } })).toBe('そのほかのアレルギーは100文字以内で書いてください');
+    expect(allergyInputProblem({ status: 400, body: { error: 'allergy_none_with_others', message: '「なし」とほかのアレルギーは一緒に選べません' } })).toBe('「なし」とほかのアレルギーは一緒に選べません');
+    expect(allergyInputProblem({ status: 400, code: 'invalid_allergy_text', body: {} })).toBe('アレルギーの内容を確かめてください');
+    expect(allergyInputProblem({ status: 400, code: 'invalid_allergy_text', body: { message: 'あ'.repeat(121) } })).toBe('アレルギーの内容を確かめてください');
+    expect(allergyInputProblem({ status: 400, code: 'allergy_option_unavailable', body: { message: 'x' } })).toBeNull();
+    expect(allergyInputProblem({ status: 409, code: 'invalid_allergy_text', body: { message: 'x' } })).toBeNull();
+    expect(allergyInputProblem(null)).toBeNull();
+  });
+});
+
+describe('そのほかの長さはサーバーと同じ数え方', () => {
+  it('整えた後の文字で数える（㍿は「株式会社」4文字、絵文字は1文字）', () => {
+    const items = (value: string) => draft({ otherOn: true, otherText: value });
+    expect(allergyPayload(items('㍿'.repeat(25)), [])).toMatchObject({ ok: true });
+    expect(allergyPayload(items('㍿'.repeat(26)), [])).toEqual({ ok: false, problem: 'そのほかのアレルギーは100文字以内で書いてください' });
+    expect(allergyPayload(items('😀'.repeat(100)), [])).toMatchObject({ ok: true });
+    expect(allergyPayload(items('その他：'), [])).toMatchObject({ ok: false });
   });
 });

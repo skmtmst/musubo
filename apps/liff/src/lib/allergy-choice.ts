@@ -3,11 +3,11 @@
  * 決まりは管理画面の選び方と同じ：「なし」と、ほかは同時に選べない。候補に無い物は「そのほか」に書く。
  * 書いた文字を勝手に区切ったり、別の候補へ置き換えたりしない（表記ゆれの既存の正規化だけ使う）。
  */
-import { normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 export const ALLERGY_NONE = 'なし';
 export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
-export const ALLERGY_OTHER_MAX = 100;
+export const ALLERGY_OTHER_MAX = RESTAURANT_RESERVATION_OTHER_MAX;
 export const ALLERGY_MAX_ITEMS = 32;
 
 /** 選んだ候補（「なし」を含む）と「そのほか」。外した「そのほか」の文字は、選び直したときのために残す。 */
@@ -72,10 +72,10 @@ export function allergyPayload(draft: AllergyDraft, options: readonly string[] |
   }
   if (draft.otherOn) {
     const text = draft.otherText.trim();
-    if (!text) return { ok: false, problem: 'そのほかのアレルギーを書いてください' };
-    if ([...text].length > ALLERGY_OTHER_MAX) return { ok: false, problem: `そのほかのアレルギーは${ALLERGY_OTHER_MAX}文字以内で書いてください` };
+    // 空（「その他：」だけも）・長さ・「なし」の意味は、サーバーと同じ関数・同じ数え方（整えた後の文字）で見る。
+    const problem = restaurantReservationOtherProblem(text);
+    if (problem) return { ok: false, problem };
     const normalized = normalizeAllergen(text, options ?? []);
-    if (normalized === ALLERGY_NONE) return { ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' };
     list.push(!asOther && options?.includes(normalized) ? { kind: 'option', value: normalized } : { kind: 'other', value: text });
   }
   // 同じ食材を候補と「そのほか」の両方に入れても1つにする（お店へは同じ1件として届く）。
@@ -90,9 +90,20 @@ export function allergyPayload(draft: AllergyDraft, options: readonly string[] |
   return { ok: true, allergies: unique };
 }
 
-/** 送った選び方を、お店の候補を確かめられずに断られたか（古い画面・候補の変更）。 */
+/** お店の候補が変わった・確かめられなかったので断られたか（候補を読み直す・「そのほか」で送り直す）。 */
 export function allergyRejected(error: unknown): boolean {
-  const e = error as { status?: number; fields?: unknown; body?: { fields?: unknown } } | null;
-  if (e?.status !== 400) return false;
-  return [e.fields, e.body?.fields].some(fields => !!fields && typeof fields === 'object' && 'allergies' in fields);
+  return allergyRejectionCode(error) === RESTAURANT_RESERVATION_ALLERGY_CODES.option_unavailable;
+}
+/** 書き方の直し・「なし」の矛盾で断られた時の、欄の下に出す理由。候補の変更とは分ける。 */
+export function allergyInputProblem(error: unknown): string | null {
+  const code = allergyRejectionCode(error);
+  if (code !== RESTAURANT_RESERVATION_ALLERGY_CODES.other_text && code !== RESTAURANT_RESERVATION_ALLERGY_CODES.none_with_others) return null;
+  const message = (error as { body?: { message?: unknown } })?.body?.message;
+  return typeof message === 'string' && message.trim() && message.length <= 120 ? message.trim() : 'アレルギーの内容を確かめてください';
+}
+function allergyRejectionCode(error: unknown): string | null {
+  const e = error as { status?: number; code?: unknown; body?: { code?: unknown; error?: unknown } } | null;
+  if (e?.status !== 400) return null;
+  const code = e.code ?? e.body?.code ?? e.body?.error;
+  return typeof code === 'string' ? code : null;
 }

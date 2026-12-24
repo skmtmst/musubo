@@ -150,7 +150,7 @@ describe('席の予約の流れ', () => {
     expect(screen.getByRole('timer').textContent).toContain('10分 お取りしています');
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
-    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0 });
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0, allergies: [] });
     expect(screen.getByText('確定')).toBeTruthy();
     expect(screen.getByText('2名')).toBeTruthy();
     expect(screen.getByText('然 - NEN - 本店')).toBeTruthy();
@@ -184,7 +184,7 @@ describe('席の予約の流れ', () => {
     expect(screen.getByText('13/50文字')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
-    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: '記念日です', customerPhone: '09000002222',customerName:'見本 143',expectedFormVersion:0 });
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: '記念日です', customerPhone: '09000002222',customerName:'見本 143',expectedFormVersion:0, allergies: [] });
     expect(screen.getByText('記念日のコース')).toBeTruthy();
     expect(screen.queryByText('お席')).toBeNull();
   });
@@ -226,6 +226,7 @@ describe('席の予約の流れ', () => {
       customerName: '見本 143',
       customerBirthday: '1990-04-12',
       expectedFormVersion: 0,
+      allergies: [],
     });
   });
 
@@ -301,7 +302,7 @@ describe('席の予約の流れ', () => {
     expect(screen.getAllByText(/19:00/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
-    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0 });
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0, allergies: [] });
   });
 });
 
@@ -422,7 +423,7 @@ it.each([
   expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ storeId: store.id, startsAt: '2026-10-07T10:00:00.000Z', guestCount: 2 }));
   fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
   await screen.findByText('ご予約を受け付けました');
-  expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null, customerName: '見本 143', expectedFormVersion: 7, ...(store.referralId ? { referralId: store.referralId } : {}) });
+  expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null, customerName: '見本 143', expectedFormVersion: 7, allergies: [], ...(store.referralId ? { referralId: store.referralId } : {}) });
 });
 
 it('変更予約もリンクの店名を折り畳み外に出し、仮押さえなしで同じ予約と版を送る', async () => {

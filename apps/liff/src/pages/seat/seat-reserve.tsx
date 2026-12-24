@@ -1,4 +1,4 @@
-import { DEFAULT_ALLERGY_OPTIONS,defaultRestaurantReservationForm,restaurantCourseServesIn,restaurantReservationAnswerError } from '@line-crm/shared';
+import { DEFAULT_ALLERGY_OPTIONS,defaultRestaurantReservationForm,restaurantCourseServesIn,restaurantReservationAllergyAnswer,restaurantReservationAllergyKeys,restaurantReservationAnswerError,type RestaurantReservationAllergy } from '@line-crm/shared';
 import { useRequestGeneration } from '../../lib/use-request-generation.js';
 import { FieldError } from '../../components/forms/controls.js';
 import Card from '../../components/ui/card.js';
@@ -47,7 +47,7 @@ import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
 import SeatMine from './seat-mine.js';
-import { EMPTY_ALLERGY_DRAFT, allergyPayload, allergyRejected, type AllergyDraft } from '../../lib/allergy-choice.js';
+import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyPayload, allergyRejected, type AllergyDraft } from '../../lib/allergy-choice.js';
 const loadSeatWaitlistSheet = () => import('../../components/seat-waitlist-sheet.js');
 const loadWaitlistOffer = () => import('../../components/waitlist-offer-content.js');
 const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
@@ -684,7 +684,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
             note: note.trim() || null,
             customerPhone: normalizePhone(phone) || null,
             customerName:customerName.trim(),expectedFormVersion:store.reservationForm?.version??0,
-            ...(allergies?.length ? {allergies} : {}),
+            // アレルギーを聞く時は、未回答も空の配列で明示して送る（古い画面の省略と区別する）。
+            ...(allergies ? {allergies} : {}),
             ...(birthday.trim() ? {customerBirthday:birthday.trim()} : {}),
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
@@ -700,17 +701,31 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       logFailure(target ? 'seat-reschedule' : 'seat-confirm', e);
       setError(seatErrorMessage(e));
       // お店の候補が変わった・古い画面のままだった：候補を読み直す。2回目からは選んだ物を「そのほか」で送り、行き止まりにしない。
+      // 書き方の直し・「なし」の矛盾：候補の変更と取り違えず、欄の下に理由を出す。
+      const allergyFix = !target && allergies ? allergyInputProblem(e) : null;
+      if (allergyFix) {
+        setError(null);
+        setAllergyError(allergyFix);
+        document.querySelector('[data-allergy-field]')?.scrollIntoView?.({block:'center'});
+      }
       if(!target && allergies?.length && allergyRejected(e)){
         setError('お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「予約する」を押してください');
         if(allergyRejections.current++>0){setAllergyAsOther(true);}
         else{try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration)){setStore(fresh.data);if(!fresh.data.allergyOptions)setAllergyAsOther(true);}}catch{if(mutation.isCurrent(requestGeneration))setAllergyAsOther(true);}}
       }
-      // 送り直しより前の確定が届いていた：受け付けた内容（お店に届いた方）を見せる。
-      if(!target && hold && (e as {body?:{error?:string}}).body?.error==='request_conflict'){
+      // 送り直しより前の確定が届いていた（同時に送って版で負けた時も）：受け付けた内容（お店に届いた方）を見せる。
+      // アレルギーが今送った内容と違えば、前の内容のままであることを、入っている内容を見せて伝える。
+      const conflict = (e as {body?:{error?:string;savedAllergies?:RestaurantReservationAllergy[]|null;savedAllergyNote?:string|null}}).body;
+      if(!target && hold && (conflict?.error==='request_conflict'||conflict?.error==='version_conflict')){
+        const notice = (saved: {allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null}) =>
+          allergies && JSON.stringify(restaurantReservationAllergyKeys(saved.allergies?.length ? saved.allergies : saved.allergyNote)) !== JSON.stringify(restaurantReservationAllergyKeys(allergies))
+            ? `ご予約はすでに受け付けています。${allergyLabel(store) ?? 'アレルギー'}は前の内容（${restaurantReservationAllergyAnswer(saved).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`
+            : 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
+        if (conflict.error==='request_conflict' && conflict.savedAllergies !== undefined) setError(notice({ allergies: conflict.savedAllergies, allergyNote: conflict.savedAllergyNote }));
         try{
           const saved=(await restaurantBookingApi.mine(store.id)).data.find(row=>row.id===hold.id&&row.status==='confirmed');
           if(saved&&mutation.isCurrent(requestGeneration)){
-            setDoneNotice('ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。');
+            setDoneNotice(notice(saved));
             setResult({booking:saved,changed:false});setHold(null);requestId.current=null;setView('done');
           }
         }catch(cause){logFailure('seat-confirm-reload',cause);}

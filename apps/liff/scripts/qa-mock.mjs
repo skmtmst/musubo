@@ -224,6 +224,17 @@ function seatMock(method, pathname, url, body) {
     const old = seatBookings.get(decodeURIComponent(m[1]));
     if (!old) return [404, { success: false, error: 'not_found' }];
     const next = { ...old, version: old.version + 1, holdExpiresAt: null, status: m[2] === 'cancel' ? 'cancelled' : 'confirmed' };
+    // seat-allergy-none-with-others：お店が「なし」とほかを一緒に送ったと断る（欄の下の理由の見本）。
+    if (m[2] === 'confirm' && state.features.includes('seat-allergy-none-with-others')) {
+      const message = '「なし」とほかのアレルギーは一緒に選べません';
+      return [400, { success: false, error: message, code: 'allergy_none_with_others', message, fields: { allergies: [message] } }];
+    }
+    // seat-allergy-confirmed-earlier：前の確定（えび・卵）が先に届いていた（前の内容のままの知らせの見本）。
+    if (m[2] === 'confirm' && state.features.includes('seat-allergy-confirmed-earlier')) {
+      const savedAllergies = [{ kind: 'option', value: 'えび' }, { kind: 'option', value: '卵' }];
+      seatBookings.set(old.id, { ...next, allergies: savedAllergies, allergyNote: 'えび、卵' });
+      return [409, { success: false, error: 'request_conflict', savedAllergies, savedAllergyNote: 'えび、卵' }];
+    }
     if (m[2] === 'confirm') {
       if (body && 'note' in body) next.note = body.note ?? null;
       if (body && 'customerPhone' in body) next.customerPhone = body.customerPhone ?? null;
