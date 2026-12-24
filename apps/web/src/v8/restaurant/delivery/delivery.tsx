@@ -995,12 +995,10 @@ function DeliveryInner() {
             <PackageX size={16} aria-hidden="true" />
             品切れ一括設定
           </Button>
-          <span className={styles.intakeAction}>
-            <Button variant="danger-outline" disabled={Boolean(bulkStopReason) || stopBusy || busyService !== null} disabledReason={loading && !data ? undefined : bulkStopReason} aria-description={loading && !data ? '読み込み中です' : undefined} title={loading && !data ? '読み込み中です' : undefined} onClick={() => openStop()}>
-              <Pause size={16} aria-hidden="true" />
-              受付をまとめて止める
-            </Button>
-          </span>
+          <Button variant="danger-outline" disabled={(loading && !data) || stopBusy || busyService !== null} lockedReason={loading && !data ? undefined : bulkStopReason} aria-description={loading && !data ? '読み込み中です' : undefined} title={loading && !data ? '読み込み中です' : undefined} onClick={() => openStop()}>
+            <Pause size={16} aria-hidden="true" />
+            受付をまとめて止める
+          </Button>
         </>
       ) : null}
     </div>

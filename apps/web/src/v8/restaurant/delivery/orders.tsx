@@ -169,19 +169,6 @@ function signedPercent(value: number | null | undefined): string | undefined {
   return `${value > 0 ? '+' : '-'}${Math.abs(value)}%`
 }
 
-/*
- * 絵（yrLKt）の増減は色付きの札。点は無い。取れないときは札を出さない。
- * 札は共通の `StatusBadge` が描き、ここは文と色を渡すだけの小さな関数。
- */
-function deltaMark(text: string | undefined, tone: StatusBadgeTone) {
-  if (!text) return undefined
-  return (
-    <StatusBadge tone={tone} size="compact" dot={false}>
-      {text}
-    </StatusBadge>
-  )
-}
-
 function ServiceCard({
   state,
   canManage,
@@ -230,8 +217,8 @@ function ServiceCard({
             <Button
               size="compact"
               textTone="accent"
-              disabled={Boolean(actionReason) || busy}
-              disabledReason={actionReason}
+              disabled={busy}
+              lockedReason={actionReason}
               busy={busy}
               busyLabel=""
               doneLabel=""
@@ -244,8 +231,8 @@ function ServiceCard({
             <Button
               size="compact"
               textTone="danger"
-              disabled={Boolean(actionReason) || busy}
-              disabledReason={actionReason}
+              disabled={busy}
+              lockedReason={actionReason}
               aria-label={`${label}の受付を止める`}
               onClick={() => onStop(state.service)}
             >
@@ -555,7 +542,8 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
           icon={<ShoppingBag size={16} />}
           value={kpis?.todayCount ?? null}
           unit="件"
-          delta={deltaMark(signedCount(kpis?.todayCountDelta, '件'), 'success')}
+          badge={signedCount(kpis?.todayCountDelta, '件')}
+          badgeTone="accent"
           detail={`受け渡し済み ${countText(kpis?.handedOverCount)}`}
         />
         <KpiCard
@@ -565,7 +553,8 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
           value={kpis?.todaySales ?? null}
           unit=""
           valueText={formatYen(kpis?.todaySales)}
-          delta={deltaMark(signedPercent(kpis?.todaySalesDeltaPercent), 'success')}
+          badge={signedPercent(kpis?.todaySalesDeltaPercent)}
+          badgeTone="accent"
           detail={`平均単価 ${formatYen(kpis?.averageAmount)}`}
         />
         <KpiCard
@@ -574,7 +563,8 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
           icon={<Zap size={16} />}
           value={kpis?.urgentCount ?? null}
           unit="件"
-          delta={deltaMark((kpis?.urgentCount ?? 0) > 0 ? '要対応' : undefined, 'danger')}
+          badge={(kpis?.urgentCount ?? 0) > 0 ? '要対応' : undefined}
+          badgeTone="danger"
           detail="待ち時間と注文内容から自動判定"
         />
         <KpiCard
@@ -583,7 +573,8 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
           icon={<Timer size={16} />}
           value={kpis?.averagePrepMinutes ?? null}
           unit="分"
-          delta={deltaMark(signedCount(kpis?.averagePrepMinutesDelta, '分'), 'success')}
+          badge={signedCount(kpis?.averagePrepMinutesDelta, '分')}
+          badgeTone="accent"
           detail="目標 15分以内"
         />
       </KpiBand>

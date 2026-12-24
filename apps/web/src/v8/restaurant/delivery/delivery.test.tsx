@@ -632,6 +632,14 @@ describe('注文履歴のページ送り', () => {
 })
 
 
+/** 灰色で押せず、理由を吹き出しと読み上げで伝えるボタンか。並びを動かす文は下に置かない。 */
+function expectLocked(button: HTMLElement, reason: RegExp): void {
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  const notes = (button.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '')
+  expect(notes.join('')).toMatch(reason)
+  expect(button.parentElement!.querySelector('[role="status"]')).toBeNull()
+}
+
 describe('Uberの接続と未完成の操作を分ける', () => {
   it('保存済みの接続を読み、注文連携の説明は共通の窓で開く', async () => {
     render(<DeliveryPage />)
@@ -640,7 +648,7 @@ describe('Uberの接続と未完成の操作を分ける', () => {
     const uber = within(screen.getByRole('region', { name: 'Uber Eats' }))
     expect(uber.getByText('接続済み')).toBeTruthy()
     expect(uber.queryByText('受付中')).toBeNull()
-    expect((uber.getByRole('button', { name: 'Uber Eatsの受付を止める' }) as HTMLButtonElement).disabled).toBe(true)
+    expectLocked(uber.getByRole('button', { name: 'Uber Eatsの受付を止める' }), /営業状態の連携は準備中/)
     fireEvent.click(uber.getByRole('button', { name: 'Uber Eatsの受付を止める' }))
     expect(fixture.stopIntake).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Uber Eats の対応範囲を見る' }))
@@ -655,7 +663,7 @@ describe('Uberの接続と未完成の操作を分ける', () => {
     fixture.resumeIntake.mockResolvedValue({ failed: [] })
     render(<DeliveryPage />)
     const uber = await screen.findByRole('button', { name: 'Uber Eatsの受付を再開' })
-    expect((uber as HTMLButtonElement).disabled).toBe(true)
+    expectLocked(uber, /営業状態の連携は準備中/)
     fireEvent.click(uber)
     expect(fixture.resumeIntake).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'ロケットナウの受付を再開' }))
@@ -886,8 +894,7 @@ describe('受付操作は現在の接続状態と店を確かめる', () => {
     expect(card.queryByText('受付中')).toBeNull()
     expect(card.queryByText('停止中')).toBeNull()
     const button = card.getByRole('button', { name: `${label}の受付を${intakeStatus === 'open' ? '止める' : '再開'}` }) as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    expect(button.getAttribute('aria-description')).toMatch(/接続/)
+    expectLocked(button, /接続/)
     fireEvent.click(button)
     expect(fixture.stopIntake).not.toHaveBeenCalled()
     expect(fixture.resumeIntake).not.toHaveBeenCalled()
@@ -924,8 +931,7 @@ describe('受付操作は現在の接続状態と店を確かめる', () => {
     render(<DeliveryPage />)
     await screen.findByRole('region', { name: '出前館' })
     const button = screen.getByRole('button', { name: '受付をまとめて止める' }) as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    expect(button.getAttribute('aria-description')).toMatch(/接続/)
+    expectLocked(button, /接続/)
     act(() => fixture.board!.onStopService('demaecan'))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(fixture.stopIntake).not.toHaveBeenCalled()
@@ -1398,7 +1404,7 @@ it('切替先の一覧待ちでは前の店のサービスを表示せず停止�
   view.rerender(<DeliveryPage />)
   expect(fixture.stopDialog!.services).toEqual([])
   const button = screen.getByRole('button', { name: '受付をまとめて止める', exact: true }) as HTMLButtonElement
-  expect(button.disabled).toBe(true)
+  expectLocked(button, /注文の状態を読み直してから/)
   fireEvent.click(button)
   expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(fixture.stopSubmit).toBeTypeOf('function')
@@ -1406,7 +1412,7 @@ it('切替先の一覧待ちでは前の店のサービスを表示せず停止�
   expect(fixture.stopIntake).not.toHaveBeenCalled()
   const next = ordersData([]);next.store = { id: 'store-2', name: '切替先の店' }
   await act(async () => { finish(next) })
-  await waitFor(() => expect(button.disabled).toBe(false))
+  await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull())
   fireEvent.click(button)
   const dialog = within(await screen.findByRole('alertdialog', { name: '受付を一括停止しますか？' }))
   expect((dialog.getByRole('checkbox', { name: /出前館の受付を止める/ }) as HTMLInputElement).checked).toBe(false)

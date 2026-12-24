@@ -113,7 +113,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--tpl-rt-dlv-stat-gap);
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -436,20 +436,11 @@
   min-width: 0;
 }
 
-/* 状態による理由は、同じサービスの操作の次の行にまとめる。 */
 .serviceTop,
 .headActions { flex-wrap: wrap; }
 
-/* 状態理由の行数が違っても、横並びの札と件数は同じ下端にそろえる。 */
-.serviceBottom { margin-top: auto; }
-
-/* 理由の行はその操作だけと縦に組み、頭の操作列全体へ広げない。 */
-.intakeAction {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--tpl-rt-dlv-act-gap);
-}
+/* 横並びの札と件数は、下の1行の有無に関わらず同じ高さから始める。 */
+.serviceBottom { align-items: flex-start; }
 
 /* 店舗の数が分かるまで操作欄の位置だけを保つ。 */
 .pendingStore { visibility: hidden; }
