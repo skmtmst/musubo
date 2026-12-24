@@ -261,11 +261,6 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
       const now = nowSec();
       const stopUntil = intakeStopUntil(body.preset, now);
       const outcome = await sendIntakeOps(c, store, services, { action: 'intake_stop', stopUntil }, now, expected);
-      if (outcome.conflict) {
-        const states = await serviceStates(c, store);
-        const current = await Promise.all(services.map(async (item) => ({ service: item, version: states.find((state) => state.service === item)?.version ?? 0, intakeStatus: states.find((state) => state.service === item)?.intake_status ?? 'open', connectionStatus: states.find((state) => state.service === item)?.connection_status ?? 'disconnected', target: await deliveryTargetFingerprint(c.env, item) })));
-        return fail(c, 409, outcome.applied.length > 0 || outcome.conflict === 'after_send' ? '対象の状態が変わりました。一部は停止済みの可能性があります。画面を読み直してください' : '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, states: current, stopped: outcome.applied, sync: outcome.sync });
-      }
       auditLog(
         c,
         'restaurant.delivery.intake.stop',
@@ -275,6 +270,12 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
           lineAccountId: store.lineAccountId,
         },
       );
+      // 一部を送った後に分かった重なりでも、送った分は監査に残す（上の auditLog）。
+      if (outcome.conflict) {
+        const states = await serviceStates(c, store);
+        const current = await Promise.all(services.map(async (item) => ({ service: item, version: states.find((state) => state.service === item)?.version ?? 0, intakeStatus: states.find((state) => state.service === item)?.intake_status ?? 'open', connectionStatus: states.find((state) => state.service === item)?.connection_status ?? 'disconnected', target: await deliveryTargetFingerprint(c.env, item) })));
+        return fail(c, 409, outcome.applied.length > 0 || outcome.conflict === 'after_send' ? '対象の状態が変わりました。一部は停止済みの可能性があります。画面を読み直してください' : '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, states: current, stopped: outcome.applied, sync: outcome.sync });
+      }
       if (outcome.applied.length === 0) return refusedResponse(c, outcome.failed);
       return c.json({
         success: true,
@@ -301,10 +302,6 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
 
       const now = nowSec();
       const outcome = await sendIntakeOps(c, store, services, { action: 'intake_resume' }, now, null);
-      if (outcome.conflict) {
-        // 送っている間にほかの操作（停止など）が先に書かれた。後から書かれた方を残し、相手へはそろえる処理が送り直す。
-        return fail(c, 409, '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, resumed: outcome.applied, sync: outcome.sync });
-      }
       auditLog(
         c,
         'restaurant.delivery.intake.resume',
@@ -314,6 +311,11 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
           lineAccountId: store.lineAccountId,
         },
       );
+      // 一部を送った後に分かった重なりでも、送った分は監査に残す（上の auditLog）。
+      if (outcome.conflict) {
+        // 送っている間にほかの操作（停止など）が先に書かれた。後から書かれた方を残し、相手へはそろえる処理が送り直す。
+        return fail(c, 409, '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, resumed: outcome.applied, sync: outcome.sync });
+      }
       if (outcome.applied.length === 0) return refusedResponse(c, outcome.failed);
       return c.json({ success: true, resumed: outcome.applied, failed: outcome.failed, sync: outcome.sync }, outcome.unconfirmed ? 202 : 200);
     },

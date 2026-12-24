@@ -127,7 +127,7 @@ export async function scheduled(
         if(!restaurantTestEnabled(env))return;
         const {sweepIntakeSync}=await import('../services/restaurant-delivery-intake-sync.js');
         const {restaurantDeliveryAllowedForAccount}=await import('../services/tenant-features.js');
-        const result=await sweepIntakeSync(env,Math.floor(event.scheduledTime/1000),(accountId)=>restaurantDeliveryAllowedForAccount(env,accountId));
+        const result=await sweepIntakeSync(env,(accountId)=>restaurantDeliveryAllowedForAccount(env,accountId));
         if(result.failed>0)throw new Error('restaurant_delivery_intake_sync_partial');
       }},
       {name:'customer segments and ranks',run:async()=>{

@@ -12,7 +12,7 @@ import {
   syncIntake,
   type IntakeOp,
   type IntakeSync,
-  type IntakeView,
+  type IntakeServiceView,
 } from '../services/restaurant-delivery-intake-sync.js';
 import { fail } from '../lib/fail.js';
 import type { StoreContext } from './restaurant-google.js';
@@ -68,7 +68,8 @@ export async function sendIntakeOps(
       requestedBy: c.get('staff')?.id ?? 'unknown',
     });
     if (result.kind === 'conflict') {
-      if (result.sent === 'delivered') delivered.push(service);
+      // 送った後に分かった重なりは、結果が分からなくても、その場で最新の望む状態へそろえる。
+      if (result.sent === 'delivered' || result.sent === 'unknown') delivered.push(service);
       if (outcome.conflict !== 'after_send') outcome.conflict = result.sent ? 'after_send' : 'before_send';
       // 画面が見ていた版で送る時は、残りを送らずに読み直してもらう。
       if (expected) break;
@@ -98,7 +99,7 @@ export function refusedResponse(c: Context<Env>, failed: IntakeOpsOutcome['faile
   );
 }
 
-export function syncMap(views: Map<DeliveryService, IntakeView>): Partial<Record<DeliveryService, IntakeSync>> {
+export function syncMap(views: Map<DeliveryService, IntakeServiceView>): Partial<Record<DeliveryService, IntakeSync>> {
   return Object.fromEntries([...views].map(([service, view]) => [service, view.sync]));
 }
 
@@ -111,7 +112,7 @@ export async function syncOnListRead(
   store: StoreContext,
   states: DeliveryServiceStateRow[],
   now: number,
-): Promise<{ states: DeliveryServiceStateRow[]; sync: Map<DeliveryService, IntakeView> }> {
+): Promise<{ states: DeliveryServiceStateRow[]; sync: Map<DeliveryService, IntakeServiceView> }> {
   // 記録の列がまだ無い（DB の更新より先にコードが出た）時も、一覧は読めるようにする（そろい具合だけ出さない）。
   const views = await intakeViews(c.env, store.id, DELIVERY_SERVICES, now).catch(() => null);
   if (!views) return { states, sync: new Map() };
@@ -138,12 +139,14 @@ export function registerIntakeCheck(restaurantDelivery: Hono<Env>): void {
     async (c) => {
       const store = await deliveryStore(c);
       if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
-      const body = await c.req.json<{ service?: unknown; expectedVersion?: unknown }>().catch(() => ({} as { service?: unknown; expectedVersion?: unknown }));
+      const body = await c.req.json<{ service?: unknown; expectedVersion?: unknown; checkMark?: unknown }>()
+        .catch(() => ({} as { service?: unknown; expectedVersion?: unknown; checkMark?: unknown }));
       if (!isDeliveryService(body.service)) return fail(c, 400, '対象のサービスが選べていません');
-      if (!Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 0) return fail(c, 400, '受付の状態を読み直してください');
+      if (!Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 0
+        || !Number.isSafeInteger(body.checkMark) || Number(body.checkMark) < 0) return fail(c, 400, '受付の状態を読み直してください');
       const service = body.service;
       const now = Math.floor(Date.now() / 1000);
-      const result = await confirmIntakeChecked(c.env, store, service, Number(body.expectedVersion), now);
+      const result = await confirmIntakeChecked(c.env, store, service, { version: Number(body.expectedVersion), checkMark: Number(body.checkMark) }, now);
       if (result.kind === 'stale') return fail(c, 409, '受付の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE' });
       if (result.kind === 'sending') return fail(c, 409, 'まだ送っている途中です。少し待ってから確かめてください', { code: 'INTAKE_SENDING' });
       if (result.kind === 'nothing') return fail(c, 409, '確かめる必要のある操作はありません。画面を読み直してください', { code: 'NOTHING_TO_CHECK' });
@@ -153,7 +156,8 @@ export function registerIntakeCheck(restaurantDelivery: Hono<Env>): void {
         after: { service, version: result.version },
       });
       const views = await intakeViews(c.env, store.id, [service], now);
-      return c.json({ success: true, service, version: result.version, sync: views.get(service)?.sync ?? 'confirmed' });
+      const view = views.get(service);
+      return c.json({ success: true, service, version: result.version, sync: view?.sync ?? 'confirmed', checkMark: view?.checkMark ?? null });
     },
   );
 }

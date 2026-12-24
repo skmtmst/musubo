@@ -253,7 +253,6 @@ export async function sendWithLedger(
     targetId: string | null;
     externalId?: string | null;
     expectedOrderVersion?: number;
-    expectedIntake?: { service: DeliveryService; version: number; target: string };
     expectedMenu?: { id: string; version: number; target: string };
     body?: Record<string, unknown>;
     now: number;
@@ -266,15 +265,6 @@ export async function sendWithLedger(
     const target = item ? await menuTargetFingerprint(c.env, item.external_item_ids_json) : null;
     if (!item || item.version !== input.expectedMenu.version || target !== input.expectedMenu.target) {
       const conflict: DeliveryDispatchResult = { ok: false, error: { code: 'delivery_menu_conflict', message: '商品の状態が変わりました。', retryable: false }, nextAttemptAt: null };
-      await closeDispatch(c, store, dispatchId, conflict, input.now);
-      return conflict;
-    }
-  }
-  if (input.expectedIntake) {
-    const current = (await serviceStates(c, store)).find((state) => state.service === input.service);
-    const target = await deliveryTargetFingerprint(c.env, input.service);
-    if (!current || current.version !== input.expectedIntake.version || target !== input.expectedIntake.target) {
-      const conflict: DeliveryDispatchResult = { ok: false, error: { code: 'delivery_intake_conflict', message: '受付状態が変わりました。', retryable: false }, nextAttemptAt: null };
       await closeDispatch(c, store, dispatchId, conflict, input.now);
       return conflict;
     }
