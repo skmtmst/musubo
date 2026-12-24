@@ -4,7 +4,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, getDefaultNormalizer, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard } from '@line-crm/shared'
-import { LEGACY_REASON_EXAMPLE, LEGACY_TRANSFER_EXPIRED, LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
+import { LEGACY_REASON_EXAMPLE, LEGACY_TRANSFER_EXPIRED, LEGACY_USE_EXPIRED, LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
 import { MilestoneNotices, MilestoneSummaryTable } from './milestone-summary'
 import { MILESTONE_REVOKE_CONFIRM } from './milestone'
 
@@ -164,15 +164,18 @@ describe('確定した見本との形合わせ', () => {
     expect(screen.getByRole('alertdialog', { name: 'カードを失効させますか？' })).toBeTruthy()
     expect(document.querySelector('[data-qa-dialog-callout]')).toBeNull()
   })
-  it('旧カードの期限が過ぎていれば、移すは初めから選べず理由を出す（使うは選べる）', () => {
+  it('旧カードの期限が過ぎていれば、移すも使うも初めから選べず、それぞれの理由を出す', () => {
     render(<LegacyCorrectionDialog open friendName="山田" count={5} expiresAt="2000-01-01T00:00:00.000Z" rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
     expect((screen.getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(true)
     expect(screen.getByText(LEGACY_TRANSFER_EXPIRED)).toBeTruthy()
-    expect((screen.getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByText(LEGACY_USE_EXPIRED)).toBeTruthy()
   })
   it('期限前なら移すを選べる', () => {
     render(<LegacyCorrectionDialog open friendName="山田" count={5} expiresAt="2999-01-01T00:00:00.000Z" rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
     expect((screen.getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(false)
     expect(screen.queryByText(LEGACY_TRANSFER_EXPIRED)).toBeNull()
+    expect((screen.getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(false)
+    expect(screen.queryByText(LEGACY_USE_EXPIRED)).toBeNull()
   })
 })

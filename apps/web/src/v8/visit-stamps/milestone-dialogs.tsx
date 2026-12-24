@@ -91,11 +91,12 @@ export function legacyChoiceNotes(count: number): Record<LegacyCorrectionChoice,
 export const LEGACY_NO_TRANSFERABLE = '今のカードへ移せる分が残っていません。'
 export const LEGACY_NO_REWARD = '返った分で使える旧特典がありません。'
 export const LEGACY_TRANSFER_EXPIRED = '期限が切れているため移せません。'
+export const LEGACY_USE_EXPIRED = '期限が切れているため使えません。'
 
 /**
  * count は旧カードで共有する返却の残り、transferable は今のカードへ移せる上限（サーバーの値をそのまま使う）。
  * transferLock・useLock は権限で選べない時の理由（灰色＋理由）。
- * expiresAt は旧カードの期限。開いた時点で過ぎていれば、移すは初めから選べない（使うは期限に関係しない）。
+ * expiresAt は旧カードの期限。開いた時点で過ぎていれば、移すも使うも初めから選べない（サーバーも期限切れの残りを0として断る）。
  */
 export function LegacyCorrectionDialog({ open, friendName, count, transferable = count, expiresAt = null, rewards, transferLock, useLock, busy, error, onCancel, onTransfer, onUse }: {
   open: boolean; friendName: string; count: number; transferable?: number; expiresAt?: string | null; rewards: readonly VisitStampReward[]; transferLock?: string; useLock?: string; busy: boolean; error?: string
@@ -112,7 +113,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   const notes = legacyChoiceNotes(transferable)
   const expired = expiresAt !== null && Date.parse(expiresAt) <= Date.now()
   const transferOff = transferable < 1 || expired
-  const useOff = usable.length === 0
+  const useOff = usable.length === 0 || expired
   fields.define('choice', '返った分の使い方', () => (choice ? null : '使い方を選んでください。'), { required: true })
   fields.define('reward', '使う旧特典', () => (choice !== 'use' || rewardId ? null : '使う旧特典を選んでください。'), { required: choice === 'use' })
   fields.define('pin', '店員の暗証番号', () => (choice !== 'use' || /^\d{4}$/.test(pin) ? null : '暗証番号は4桁の数字で入れてください。'), { required: choice === 'use' })
@@ -136,7 +137,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
             <RadioCardGroup legend="返った分の使い方" invalid={fields.invalid('choice')} aria-describedby={fields.invalid('choice') ? 'vs-legacy-choice-error' : undefined}>
               <RadioCard name="vs-legacy-choice" value="transfer" checked={choice === 'transfer'} invalid={fields.invalid('choice')} disabled={transferOff} disabledReason={expired ? LEGACY_TRANSFER_EXPIRED : transferOff ? LEGACY_NO_TRANSFERABLE : undefined} lockedReason={transferLock}
                 onChange={() => { if (transferLock || transferOff) return; fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={notes.transfer} />
-              <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} invalid={fields.invalid('choice')} disabled={useOff} disabledReason={useOff ? LEGACY_NO_REWARD : undefined} lockedReason={useLock}
+              <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} invalid={fields.invalid('choice')} disabled={useOff} disabledReason={expired ? LEGACY_USE_EXPIRED : useOff ? LEGACY_NO_REWARD : undefined} lockedReason={useLock}
                 onChange={() => { if (useLock || useOff) return; fields.clear('choice'); setChoice('use') }} title="旧特典として使う" note={notes.use} />
             </RadioCardGroup>
           </div>
