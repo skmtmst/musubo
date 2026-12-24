@@ -654,11 +654,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   else if (connectedRows.length === 0) table = <p className={styles.text}>まだつないでいる予約サイトはありません。</p>
   else {
     table = (
-      <DataTable density="media" mobileMinWidth="34rem" columnWeights={[3, 2, 2, 1, 1]} className={styles.table} data-design="booking-media">
+      <DataTable density="media" columnWeights={[3, 2, 2, 1, 1]} className={styles.table} data-design="booking-media">
         <thead>
           <TableHeadRow>
             <Th truncate>媒体</Th>
-            <Th>状態</Th>
+            <Th className={styles.stateCell}>状態</Th>
             <Th>最後に届いた</Th>
             <Th>今日</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
@@ -670,13 +670,14 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             const enabled = channel?.emailImportEnabled !== false
             const heldCount = channel?.heldCount ?? 0
             const state = channelStatus({ verification: channel?.verification, status: channel?.status ?? 'preparing', daysWithoutReceipt: channel?.daysWithoutReceipt ?? null, receiveMethod: channel?.receiveMethod ?? 'email_forward' })
+            const stateBadge = !enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
+                  : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />
             const preparing = !channel || channel.status === 'preparing'
             const changed = dirty.some((d) => d.code === row.code)
             return (
               <Tr key={row.code} data-dirty={changed || undefined}>
-                <Td><MediaName name={row.name} /></Td>
-                <Td>{!enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
-                  : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />}</Td>
+                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{stateBadge}</span></Td>
+                <Td className={styles.stateCell}>{stateBadge}</Td>
                 <Td>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : <EmptyCell />}</Td>
                 <Td>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>

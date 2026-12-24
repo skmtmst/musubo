@@ -52,9 +52,14 @@
   width: var(--tpl-e49-col-menu);
 }
 
+/* スマホでは状態の列が隠れるので、媒体名の下に同じ状態を出す。 */
+.mobileState { display: none; }
+@media (max-width: 600px) { .mobileState { display: flex; padding-block: var(--space-4); } .table .stateCell { display: none; } }
+
 .linkList { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .linkList > li { display: flex; align-items: center; gap: var(--space-16); min-height: 48px; border-bottom: 1px solid var(--color-hairline); }
-.linkCells { display: flex; flex: 1; justify-content: flex-end; gap: var(--space-16); min-width: 0; }
+.linkList > li > :first-child { flex: 1 1 auto; width: auto; }
+.linkCells { display: flex; flex: none; justify-content: flex-end; gap: var(--space-16); min-width: 0; }
 
 .importCell {
   display: flex;
