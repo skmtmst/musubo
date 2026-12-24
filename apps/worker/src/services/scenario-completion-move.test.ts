@@ -268,12 +268,16 @@ describe('配り終えた時の移動', () => {
     expect(notice!.title + notice!.body + notice!.metadata).not.toMatch(/名前-|shared/);
   });
 
-  it('知らせを残せなくても、元のシナリオは完了する', async () => {
+  it('知らせを残せなくても、元のシナリオは完了し、完了時のアクションも動く', async () => {
+    run(`INSERT INTO tags (id, name, line_account_id, normalized_name) VALUES ('done', '完了', 'acc-1', '完了')`);
+    run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json)
+         VALUES ('done-action', 'source', 'scenario_completed', 0, 'tag', '{"op":"add","tagIds":["done"]}')`);
     await publishWithTarget('source', 'next-other');
     enroll('source', 'friend-1');
     run(`CREATE TRIGGER fail_notice BEFORE INSERT ON notifications BEGIN SELECT RAISE(ABORT, 'no notice'); END`);
     await deliver();
     expect(statusOf('source', 'friend-1')).toBe('completed');
+    expect(list(`SELECT friend_id FROM friend_tags WHERE tag_id = 'done'`)).toEqual([{ friend_id: 'friend-1' }]);
   });
 });
 

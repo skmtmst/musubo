@@ -51,6 +51,13 @@ export {
   findScenarioReferenceMismatches,
 } from './references.js';
 export {
+  collectActionResources,
+  collectQuestionResources,
+  findOtherTenantResource,
+  tenantOfAccountSql,
+  scenarioResourceMissingMessage,
+} from './reference-tenant.js';
+export {
   checkScenarioMoveTarget,
   findScenarioMoveBlock,
   ScenarioMoveTargetError,

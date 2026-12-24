@@ -1,6 +1,7 @@
 import { jstNow } from '../utils.js';
 import { type ScenarioVersion, type Scenario, type ScenarioPublishKey } from './types.js';
 import { checkScenarioMoveTarget, ScenarioMoveTargetError } from './move-target.js';
+import { collectActionResources, collectQuestionResources, findOtherTenantResource, ScenarioReferenceTenantError, type ScenarioResourceRef } from './reference-tenant.js';
 import { getScenarioSteps } from './steps.js';
 import { buildVersionSnapshotSteps, buildVersionSnapshotActions, canonicalPublishPayload, getScenarioVersionById, getScenarioPublishedVersion, canonicalPayloadOfVersion } from './snapshots.js';
 
@@ -109,6 +110,20 @@ export async function findCrossScenarioCycle(
   return null;
 }
 
+/** 公開する通とアクションが指す物。壊れた設定は、それぞれの検査と実行時の扱いに任せる。 */
+function collectDraftResources(steps: Array<Record<string, unknown>>, actions: Array<Record<string, unknown>>): ScenarioResourceRef[] {
+  const parse = (raw: unknown): unknown => {
+    try { return typeof raw === 'string' ? JSON.parse(raw) : null; } catch { return null; }
+  };
+  return [
+    ...steps.flatMap((step) => [
+      ...(typeof step.on_reach_tag_id === 'string' ? [{ kind: 'tag' as const, id: step.on_reach_tag_id }] : []),
+      ...collectQuestionResources(parse(step.question_json) as { choices?: unknown } | null),
+    ]),
+    ...actions.flatMap((action) => collectActionResources(String(action.action_type), parse(action.config_json))),
+  ];
+}
+
 /**
  * いまの下書きを公開版として固定する。単一原子 protocol。
  *
@@ -173,6 +188,12 @@ export async function publishScenarioVersion(
     const target = await checkScenarioMoveTarget(db, scenarioId, scenario.on_complete_scenario_id);
     if (!target.ok) throw new ScenarioMoveTargetError(target);
   }
+  const otherTenant = await findOtherTenantResource(db, scenario.line_account_id ?? null, [
+    ...collectDraftResources(draftSteps, draftActions),
+    ...(await db.prepare('SELECT tag_id FROM scenario_triggers WHERE scenario_id = ? AND tag_id IS NOT NULL').bind(scenarioId)
+      .all<{ tag_id: string }>()).results.map((row) => ({ kind: 'tag' as const, id: row.tag_id })),
+  ]);
+  if (otherTenant) throw new ScenarioReferenceTenantError(otherTenant);
 
   for (let attempt = 0; attempt < 5; attempt++) {
     // 期待値の再読込。毎回いまの指針と版番号を取り直す。

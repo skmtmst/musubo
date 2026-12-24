@@ -40,7 +40,7 @@ export type {
   UpdateTagDefinitionInput, UpdateTagDefinitionOptions, UpdateTagDefinitionResult,
 } from './tag-definitions';
 export {
-  ScenarioMoveTargetError, ScenarioPublishCycleError, advanceFriendScenario, checkScenarioMoveTarget, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
+  ScenarioMoveTargetError, ScenarioPublishCycleError, advanceFriendScenario, checkScenarioMoveTarget, collectActionResources, collectQuestionResources, findOtherTenantResource, scenarioResourceMissingMessage, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
   deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findScenarioMoveBlock, findScenarioReferenceMismatches,
   getFriendScenarioById, getFriendScenariosDueForDelivery, getPinnedScenarioStep, getScenarioById, getScenarioPublishedVersion, getScenarioSteps,
   getScenarioVersionById, getScenarios, getStepsForDelivery, isResourceInScenarioAccount, listMoveReferrers, moveFriendScenarioTo,

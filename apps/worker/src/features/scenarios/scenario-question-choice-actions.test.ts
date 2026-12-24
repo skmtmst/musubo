@@ -11,7 +11,7 @@ const client = { pushMessage: vi.fn(async () => ({})), replyMessage: vi.fn(async
 afterEach(() => { store?.raw.close(); vi.clearAllMocks() })
 async function seed() {
   store = createTestD1()
-  store.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','ca','店','token','secret');
+  store.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','ca','店','token','secret'),('other','co','別の店','token','secret');
     INSERT INTO tags(id,name,line_account_id,created_at) VALUES('first','前','a','2026-12-09'),('last','後','a','2026-12-09');
     INSERT INTO notification_rules(id,name,event_type,conditions,channels,line_account_id,is_active,version) VALUES('r','担当者','message_received','{}','["dashboard"]','a',1,2);`)
   insertFriend(store.raw, 'f', { line_user_id: 'Uf', line_account_id: 'a' })

@@ -249,7 +249,7 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
       if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["question"]);
       questionJson = checked.json;
       const questionObject = parseQuestion(checked.json);
-      if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
+      if (questionObject) {
         const scenario = await getScenarioById(c.env.DB, scenarioId);
         const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, scenario?.line_account_id ?? null);
         if (issue) {
@@ -257,7 +257,7 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
             ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
             : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
         }
-        questionJson = JSON.stringify(questionObject);
+        if (questionObject.choices.some(choice => choice.behavior === 'action')) questionJson = JSON.stringify(questionObject);
       }
     }
 

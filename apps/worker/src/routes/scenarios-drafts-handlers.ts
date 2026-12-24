@@ -24,7 +24,7 @@ import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.j
 import { resumeQuestionAnswer, registerLegacyQuestionAnswers } from '../features/scenarios/scenario-question-answer/index.js';
 import { LineClient } from '@line-crm/line-sdk';
 
-import { moveTargetProblem, serializeScenario, serializeStep, VALID_DELIVERY_MODES, validateStepSchedule, validateStepCondition, validateQuestionForStorage } from './scenarios-definition.js';
+import { unavailableReferenceProblem, serializeScenario, serializeStep, VALID_DELIVERY_MODES, validateStepSchedule, validateStepCondition, validateQuestionForStorage } from './scenarios-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_scenarios_id_question_answers_1 = async (c: Context<Env, "/api/scenarios/:id/question-answers">) => {
@@ -462,8 +462,8 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
 
     return c.json({ success: true, data: serializeScenario(updated) });
   } catch (err) {
-    const moveTarget = moveTargetProblem(err);
-    if (moveTarget) return inputError(c, moveTarget, 422, ['onCompleteScenarioId']);
+    const unavailable = unavailableReferenceProblem(err);
+    if (unavailable) return inputError(c, unavailable, 422, ['onCompleteScenarioId']);
     if (err instanceof Error && err.message === 'SCENARIO_CONFIRMATION_CONFLICT') {
       const current = await getScenarioById(c.env.DB, c.req.param('id'));
       if (!current) return fail(c, 404, 'SCENARIO_NOT_FOUND');
@@ -646,14 +646,14 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     const stepQuestion = validateQuestionForStorage(body.question);
     if (!stepQuestion.ok) return inputError(c, { success: false, error: stepQuestion.error }, 400, ["question"]);
     const questionObject = parseQuestion(stepQuestion.json);
-    if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
+    if (questionObject) {
       const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, (await getScenarioById(c.env.DB, scenarioId))?.line_account_id ?? null);
       if (issue) {
         return issue.fields
           ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
           : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
       }
-      stepQuestion.json = JSON.stringify(questionObject);
+      if (questionObject.choices.some(choice => choice.behavior === 'action')) stepQuestion.json = JSON.stringify(questionObject);
     }
     if (body.messageType === 'text' && body.messageContent.trim() === '' && stepQuestion.json === null) {
       return inputError(c, { success: false, error: '本文または質問を入力してください。' }, 400, ["messageType","messageContent","question"]);

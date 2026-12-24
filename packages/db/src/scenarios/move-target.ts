@@ -1,4 +1,4 @@
-import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { tenantOfAccountSql as tenantOf } from './reference-tenant.js';
 
 /*
  * 「別のシナリオへ移動」の移動先が、そのシナリオから使える物か。
@@ -19,11 +19,6 @@ const MESSAGES: Record<ScenarioMoveTargetReason, string> = {
 };
 
 const unusable = (reason: ScenarioMoveTargetReason): ScenarioMoveTargetCheck => ({ ok: false, reason, message: MESSAGES[reason] });
-
-/** 持ち主の店から統括を求める。店の指定が無い行は既定統括、店の行が消えていれば NULL。 */
-const tenantOf = (account: string): string =>
-  `CASE WHEN ${account} IS NULL THEN '${DEFAULT_TENANT_ID}'
-        ELSE (SELECT COALESCE(a.tenant_id, '${DEFAULT_TENANT_ID}') FROM line_accounts a WHERE a.id = ${account}) END`;
 
 /** 使えない移動先を保存・公開しようとした。userMessage はそのまま画面に出せる。 */
 export class ScenarioMoveTargetError extends Error {
