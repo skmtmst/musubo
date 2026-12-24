@@ -30,6 +30,7 @@
 - [飲食店の試験モードの予約金管理（作業中）](release-log/unreleased/644-kenta-money-c5.md)
 - [お客さまのLINE予約の待ち時間を減らす修正履歴](release-log/unreleased/657-kenta-seat-speed.md)
 - [検証環境で更新前の人数・行数を確認する機能の追加履歴](release-log/unreleased/651-kenta-d1-preview.md)
+- [プライバシーポリシーの施行日を12月25日にした反映履歴](release-log/unreleased/682-claude-privacy-effective-1225.md)
 - [プライバシーポリシーにInstagramの送り主の情報を書き足した反映履歴](release-log/unreleased/656-claude-privacy-instagram-sender.md)
 - [予約操作の待ち時間を減らす修正履歴](release-log/unreleased/649-kenta-restaurant-booking-d1-calls.md)
 - [列車 12/21 の反映履歴](release-log/unreleased/615-kenta-train-1221.md)
@@ -2279,6 +2280,7 @@
 - [予約に店内メモを足した反映履歴](release-log/unreleased/652-claude-restaurant-staff-memo.md)
 - [予約の名前・未配席・コースの料金の表示の反映履歴](release-log/unreleased/661-claude-ledger-name-course-price.md)
 - [アカウントを移す道具の2列の参照の反映履歴 #678](release-log/unreleased/678-claude-transfer-composite-keys.md)
+- [本番の予約メールを受け取る設定の反映履歴 #683](release-log/unreleased/683-kenta-raw-mail-production.md)
 - [mainへそろえるPRの見比べの基準の反映履歴](release-log/unreleased/674-claude-main-release-gate.md)
 - [アカウントを本番へ移す道具の反映履歴](release-log/unreleased/672-claude-account-transfer-tool.md)
 - [LINEの予約のカレンダーと横に流せる日にちの帯の反映履歴](release-log/unreleased/662-claude-liff-calendar-strip.md)
@@ -2340,3 +2342,4 @@
 - [シナリオ1通目の即時配信で絞り込み条件・分岐条件を守る修正履歴](release-log/unreleased/673-kenta-first-step-condition.md) — 反映履歴、確認 2026-12-23。
 - [対応マークと対応状況の札・選ぶ欄をそろえた反映履歴](release-log/unreleased/673-kenta-status-pill-1223.md) — 反映履歴、確認 2026-12-23。
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
+- [画像の削除と種類の多い条件が失敗するのを直した反映履歴](release-log/unreleased/684-kenta-d1-compound-limit.md) — 反映履歴、確認 2026-12-24。
