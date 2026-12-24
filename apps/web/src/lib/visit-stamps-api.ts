@@ -15,7 +15,7 @@ export const visitStampsApi={
  staffQrStatus:(id:string,accountId:string)=>fetchApi<Response<import('@line-crm/shared').VisitStampQrStatus>>(path(`/staff-qr/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`)),
  revokeStaffQr:(id:string,accountId:string)=>fetchApi<Response<{id:string}>>(path(`/staff-qr/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`),{method:'DELETE'}),
 
- entries:(query:import('@line-crm/shared').VisitStampEntryQuery)=>fetchApi<Response<import('@line-crm/shared').VisitStampEntryPage>>(path(`/entries?${new URLSearchParams(Object.entries(query).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))}`)),
+ entries:(query:import('@line-crm/shared').VisitStampEntryQuery)=>milestoneGet<import('@line-crm/shared').VisitStampEntryPage>(`/entries?${new URLSearchParams(Object.entries(query).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))}`),
  paperPhoto:(accountId:string,id:string)=>fetchApiBlob(path(`/paper-photos/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`)),
  cards:()=>fetchApi<Response<VisitStampCard[]>>(path('/cards')),
  create:(body:VisitStampCardInput)=>send<VisitStampCard>('/cards','POST',body),
