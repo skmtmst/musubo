@@ -83,8 +83,9 @@ describe('自動の送信中：手で押しても相手へ送らずに断る（4
     at(EXPIRES + INTAKE_SENDING_SECONDS - 1);
     const pressed = await pressAt(press);
     expect(pressed.status).toBe(409);
-    const body = await pressed.json() as { code: string; error?: string; message?: string };
+    const body = await pressed.json() as { code: string; error?: string; message?: string; data?: Record<string, unknown> };
     expect(body.code).toBe('INTAKE_AUTO_SENDING');
+    expect(body.data).toMatchObject({ autoSending: ['demaecan'], [press === 'stop' ? 'stopped' : 'resumed']: [], failed: [] });
     expect(JSON.stringify(body)).toContain('自動で［再開］を送っているところです');
     expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
     auto.release();
