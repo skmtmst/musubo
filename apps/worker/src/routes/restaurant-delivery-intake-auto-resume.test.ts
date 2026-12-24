@@ -7,7 +7,7 @@ import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { restaurantDelivery } from './restaurant-delivery.js';
-import { INTAKE_CHECK_MESSAGES, intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
+import { INTAKE_CHECK_MESSAGES, INTAKE_SENDING_SECONDS, intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
 import { deliveryIntegrationFailures } from '../services/operations-health-delivery.js';
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -26,7 +26,8 @@ let respond: (() => Promise<Response>) | null;
 
 const ok = async () => new Response('{}', { status: 200 });
 const busy = async () => new Response('{}', { status: 503 });
-const refused = async () => new Response('{}', { status: 400 });
+/** はっきり断られた返事（許可の一覧にある 429）。 */
+const refused = async () => new Response('{}', { status: 429 });
 const timeout = async (): Promise<Response> => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
 
 beforeEach(() => {
@@ -194,8 +195,6 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
   });
 
   it.each([
-    { name: '400', reply: async () => new Response('{}', { status: 400 }) },
-    { name: '404', reply: async () => new Response('{}', { status: 404 }) },
     { name: '429', reply: async () => new Response('{}', { status: 429 }) },
   ])('はっきり断られた（$name）時は、1分あけて送り直す', async ({ reply }) => {
     await stop('demaecan');
@@ -214,6 +213,13 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     { name: '時間切れ', reply: timeout },
     { name: '通信失敗', reply: async (): Promise<Response> => { throw new TypeError('fetch failed'); } },
     { name: '408', reply: async () => new Response('{}', { status: 408 }) },
+    // 配達サービスの返事の仕様が文書で確かめられないので、処理していないと言い切れない番号は全部「分からない」。
+    { name: '304', reply: async () => new Response(null, { status: 304 }) },
+    { name: '400', reply: async () => new Response('{}', { status: 400 }) },
+    { name: '404', reply: async () => new Response('{}', { status: 404 }) },
+    { name: '409', reply: async () => new Response('{}', { status: 409 }) },
+    { name: '422', reply: async () => new Response('{}', { status: 422 }) },
+    { name: '425', reply: async () => new Response('{}', { status: 425 }) },
     { name: '500', reply: async () => new Response('{}', { status: 500 }) },
     { name: '503', reply: busy },
   ])('結果が分からない（$name）時は開いたと決めつけず停止のまま、その停止にはもう送らず「再開が届いたか分からない」', async ({ reply }) => {
@@ -276,7 +282,7 @@ describe('数え直し', () => {
   it('手動の再開は自動の間隔を待たずにすぐ送り、断られても自動の間隔は縮めない', async () => {
     const last = await twoFailures();
     at(last + 10);
-    expect((await post('/intake/resume', { services: ['demaecan'] })).status).toBe(502);
+    expect((await post('/intake/resume', { services: ['demaecan'] })).status).toBe(503);
     expect(resumeCalls).toHaveLength(3);
     at(last + 11);
     await readList();
@@ -329,21 +335,6 @@ describe('同時に読んだ時・送っている間', () => {
     expect((await first).demaecan).toBe('open');
     expect(resumeCalls).toHaveLength(1);
     expect(resumeRows('demaecan')).toEqual([expect.objectContaining({ status: 'succeeded' })]);
-  });
-
-  it('自動の再開を送っている間に手動でもう一度止めたら、送り終わっても受付中へ戻さない', async () => {
-    await stop('demaecan');
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    respond = async () => { await gate; return new Response('{}', { status: 200 }); };
-    at(EXPIRES);
-    const reading = readList();
-    await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
-    at(EXPIRES + 5);
-    await stop('demaecan', '60m');
-    release();
-    expect((await reading).demaecan).toBe('stopped');
-    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 5 + 60 * 60 });
   });
 
   it('本番と同じく後ろで走らせる口がある時は、一覧の応答は送信を待たない', async () => {
@@ -409,7 +400,7 @@ describe('同時に読んだ時・送っている間', () => {
     expect(resumeRows('demaecan')).toHaveLength(0);
   });
 
-  it('前の要求が落ちて送信中の行が残ったら、60秒たっても送り直さず「再開が届いたか分からない」にする', async () => {
+  it('前の要求が落ちて送信中の行が残ったら、送る権利の期限を過ぎても送り直さず「再開が届いたか分からない」にする', async () => {
     await stop('demaecan');
     at(EXPIRES);
     testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
@@ -418,9 +409,9 @@ describe('同時に読んだ時・送っている間', () => {
       SELECT 'crashed', 'account-2', 'store-shibuya', 'demaecan', 'intake_resume', 'service', 'demaecan', 'pending', 0, ?, ?, ?, 2, ?, MAX(completed_at_ms) + 1
       FROM rt_delivery_dispatches`)
       .run(EXPIRES, EXPIRES, EXPIRES, EXPIRES);
-    at(EXPIRES + 59);
+    at(EXPIRES + INTAKE_SENDING_SECONDS - 1);
     expect(await readEntry('demaecan')).toMatchObject({ intakeStatus: 'stopped', sync: 'sending' });
-    at(EXPIRES + 60);
+    at(EXPIRES + INTAKE_SENDING_SECONDS);
     expect(await readEntry('demaecan')).toMatchObject({ intakeStatus: 'stopped', sync: 'needs_check', checkReason: 'resume_unconfirmed' });
     at(EXPIRES + 3600);
     await readList();
@@ -446,39 +437,6 @@ describe('知らせ', () => {
 
 
 describe('独立: 自動再開と手動停止の競合', () => {
-  it('遅れて相手に適用された再開の後も、手動の停止を DB で保ち、相手とずれ得ることを「確かめて」で知らせる', async () => {
-    await stop('demaecan');
-    let remote: 'open' | 'stopped' = 'stopped';
-    let release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const stops: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.endsWith('/intake/resume')) {
-        resumeCalls.push(url); await gate; remote = 'open';
-      } else if (url.endsWith('/intake/stop')) {
-        stops.push(url); remote = 'stopped';
-      }
-      return ok();
-    }));
-    const tasks: Promise<unknown>[] = [];
-    const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
-    at(EXPIRES);
-    expect((await readList(ctx)).demaecan).toBe('stopped');
-    await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
-    at(EXPIRES + 5);
-    await stop('demaecan', '60m');
-    expect(stops).toHaveLength(1);
-    release();
-    await Promise.all(tasks);
-    await readList();
-    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 5 + 3600 });
-    // 自動では止め直さない（相手は後から届いた再開で開いている）。どちらが後に届いたか分からないと知らせる。
-    expect(stops).toHaveLength(1);
-    expect(remote).toBe('open');
-    expect(await readEntry('demaecan')).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
-  });
-
   it('手動再開が断られた秒でも自動再開の送る権利は1つだけ', async () => {
     await stop('demaecan');
     at(EXPIRES);
@@ -492,23 +450,5 @@ describe('独立: 自動再開と手動停止の競合', () => {
     expect(resumeCalls).toHaveLength(2);
     await readList();
     expect(resumeCalls).toHaveLength(2);
-  });
-
-  it('同じ秒に止め直すと古い自動再開の成功で期限が消えない', async () => {
-    await stop('demaecan');
-    at(EXPIRES);
-    respond = refused;
-    expect((await post('/intake/resume', {services:['demaecan']})).status).not.toBe(200);
-    let release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    respond = async () => { await gate; return ok(); };
-    const tasks: Promise<unknown>[] = [];
-    const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
-    await readList(ctx);
-    await vi.waitFor(() => expect(resumeCalls).toHaveLength(2));
-    await stop('demaecan', '60m');
-    release();
-    await Promise.all(tasks);
-    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES+3600 });
   });
 });

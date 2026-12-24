@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Miniflare } from 'miniflare';
-import { INTAKE_CHECK_MESSAGES, intakeViews, sweepIntakeSync, syncIntake } from '../services/restaurant-delivery-intake-sync.js';
+import { INTAKE_CHECK_MESSAGES, INTAKE_SENDING_SECONDS, intakeViews, sweepIntakeSync, syncIntake } from '../services/restaurant-delivery-intake-sync.js';
 import {
   ack, ackSeen, addStoreWithTenant, aroundClaim, at, backgroundCtx, busy, env, EXPIRES, gated, insertAutoResume, insertOp, io, list, NOW_SEC, ok, refused, remote, resume,
   seedNeedsCheck, seedState, seedStop, sent, setUp, state, stop, sweep, syncOf, testDb, timeout, appliesThenTimesOut,
@@ -37,27 +37,11 @@ describe('手動と自動が重なった時', () => {
     expect(sent).toHaveLength(3);
   });
 
-  it('自動の再開を送っている同じ秒に延長（止め直し）しても、延長は消えず、受付中に書き換えない', async () => {
-    await stop(['demaecan']);
-    const slow = gated();
-    io.replies = [slow.reply];
-    const background = backgroundCtx();
-    at(EXPIRES);
-    await list(background.ctx);
-    await vi.waitFor(() => expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(1));
-    expect((await stop(['demaecan'], '60m')).status).toBe(200);
-    slow.release();
-    await background.done();
-    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 3600 });
-    expect(sent).toHaveLength(3);
-    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
-  });
-
   it('手動の再開が断られた同じ秒に2つの画面が読んでも、自動の再開は1回だけ送る', async () => {
     await stop(['demaecan']);
     at(EXPIRES);
     io.replies = [refused];
-    expect((await resume(['demaecan'])).status).toBe(502);
+    expect((await resume(['demaecan'])).status).toBe(503);
     // 断られた手動の操作は状態を変えない（版も進めない）。
     expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', version: 1 });
     const background = backgroundCtx();
@@ -132,20 +116,24 @@ describe('手動と自動が重なった時', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('自動の再開の権利を取った後に手でもう一度止めたら、届いた再開でも受付中に書かない', async () => {
+  it('自動の再開の権利を取った後に手で止めると、送らずに断り（409）、届いた再開の受付中を書く', async () => {
     seedStop({ until: EXPIRES });
     at(EXPIRES);
-    const restore = aroundClaim({ after: async () => { expect((await stop(['demaecan'], '60m')).status).toBe(200); } });
+    const restore = aroundClaim({ after: async () => {
+      const pressed = await stop(['demaecan'], '60m');
+      expect(pressed.status).toBe(409);
+      expect(await pressed.json()).toMatchObject({ code: 'INTAKE_AUTO_SENDING', autoSending: ['demaecan'], stopped: [] });
+    } });
     try {
       await syncIntake(env, SHIBUYA, 'demaecan', EXPIRES);
     } finally { restore(); }
-    expect(sent.map((entry) => entry.action)).toEqual(['stop', 'resume']);
-    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 3600, version: 2 });
+    expect(sent.map((entry) => entry.action)).toEqual(['resume']);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open', version: 2 });
   });
 });
 
 describe('結果が分からない・送信者が落ちた・DB の記録が書けない', () => {
-  it('返事の記録が書けなかった手動の停止は 202（確認中）で、送り直さず、60秒後に「停止が届いたか分からない」にする', async () => {
+  it('返事の記録が書けなかった手動の停止は 202（確認中）で、送り直さず、送る権利の期限の後に「停止が届いたか分からない」にする', async () => {
     const original = testDb.db.prepare.bind(testDb.db);
     let failed = false;
     const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
@@ -162,9 +150,9 @@ describe('結果が分からない・送信者が落ちた・DB の記録が書�
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ stopped: ['demaecan'], sync: { demaecan: 'sending' } });
     expect(state('demaecan')).toMatchObject({ intake_status: 'stopped' });
-    at(NOW_SEC + 59);
+    at(NOW_SEC + INTAKE_SENDING_SECONDS - 1);
     expect(syncOf(await list(), 'demaecan')).toBe('sending');
-    at(NOW_SEC + 60);
+    at(NOW_SEC + INTAKE_SENDING_SECONDS);
     expect((await list()).demaecan).toMatchObject({ sync: 'needs_check', checkReason: 'stop_unconfirmed' });
     await sweep();
     expect(sent).toHaveLength(1);
@@ -201,14 +189,14 @@ describe('結果が分からない・送信者が落ちた・DB の記録が書�
     expect(sent).toHaveLength(2);
   });
 
-  it('送信者が落ちて自動の再開の送信中の行が残ったら、送り直さず、60秒後に「再開が届いたか分からない」にする', async () => {
+  it('送信者が落ちて自動の再開の送信中の行が残ったら、送り直さず、送る権利の期限の後に「再開が届いたか分からない」にする', async () => {
     await stop(['demaecan']);
     at(EXPIRES);
     insertAutoResume({ id: 'crashed', until: EXPIRES, status: 'pending', reach: null, completedMs: null, createdAt: EXPIRES });
-    at(EXPIRES + 59);
+    at(EXPIRES + INTAKE_SENDING_SECONDS - 1);
     expect(syncOf(await list(), 'demaecan')).toBe('sending');
     expect(sent).toHaveLength(1);
-    at(EXPIRES + 60);
+    at(EXPIRES + INTAKE_SENDING_SECONDS);
     const background = backgroundCtx();
     await Promise.all([list(background.ctx), list(background.ctx)]);
     await background.done();
@@ -309,6 +297,33 @@ describe('要確認と［確かめました］', () => {
     expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'stop_unconfirmed' });
     testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET started_at_ms = 2001 WHERE id = 'same-stop'`).run();
     expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'confirmed' });
+  });
+
+  it('期限の違う停止どうしが重なった時は、再開を送ったとは書かず、どちらの期限が残ったか分からないと出す', async () => {
+    const first = gated();
+    io.replies = [first.reply];
+    const stopping = stop(['demaecan']);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    at(NOW_SEC + 5);
+    expect((await stop(['demaecan'], '60m')).status).toBe(200);
+    first.release();
+    expect((await stopping).status).toBe(409);
+    const listed = (await list()).demaecan!;
+    expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
+    expect(listed.checkMessage).not.toContain('再開');
+    expect(listed.checkMessage).toContain('期限');
+  });
+
+  it('もう一方の自動の再開が先に断られたら、同じ版でも続けて送らない', async () => {
+    seedStop({ until: EXPIRES });
+    at(EXPIRES);
+    io.replies = [refused];
+    const restore = aroundClaim({ before: () => syncIntake(env, SHIBUYA, 'demaecan', EXPIRES) });
+    try {
+      await syncIntake(env, SHIBUYA, 'demaecan', EXPIRES);
+    } finally { restore(); }
+    expect(sent).toHaveLength(1);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', version: 1 });
   });
 
   it('期限の違う停止は違う結果として要確認にする（期限を相手へ送っているため）', async () => {

@@ -38,8 +38,13 @@ export async function runIntakeSync(c: Context<Env>, store: StoreContext, servic
   await work;
 }
 
+/** 自動の再開を送っている間に手で押された時の文（まだ何も送っていない）。 */
+export const INTAKE_AUTO_SENDING_MESSAGE = '自動で［再開］を送っているところです。少し待って、もう一度押してください';
+
 export interface IntakeOpsOutcome {
   applied: DeliveryService[];
+  /** 自動の再開を送っているところなので、送らずに断ったサービス。 */
+  autoSending: DeliveryService[];
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>;
   /** 届いたか分からないサービスがある（202 で返す）。 */
   unconfirmed: boolean;
@@ -50,7 +55,7 @@ export interface IntakeOpsOutcome {
 
 /**
  * 手で押した停止・再開をサービスごとに1回ずつ送る。届いたか分からない・ほかの操作と重なった時は送り直さず、
- * そろい具合（sync）で「確かめて」を返す。
+ * そろい具合（sync）で「確かめて」を返す。自動の再開を送っているサービスには送らない（autoSending）。
  */
 export async function sendIntakeOps(
   c: Context<Env>,
@@ -60,7 +65,7 @@ export async function sendIntakeOps(
   now: number,
   expected: Array<{ service: DeliveryService; version: number }> | null,
 ): Promise<IntakeOpsOutcome> {
-  const outcome: IntakeOpsOutcome = { applied: [], failed: [], unconfirmed: false, conflict: null, sync: {} };
+  const outcome: IntakeOpsOutcome = { applied: [], autoSending: [], failed: [], unconfirmed: false, conflict: null, sync: {} };
   for (const service of services) {
     const result = await sendManualIntake(c.env, store, service, op, now, {
       expectedVersion: expected?.find((entry) => entry.service === service)?.version,
@@ -70,6 +75,10 @@ export async function sendIntakeOps(
       if (outcome.conflict !== 'after_send') outcome.conflict = result.sent ? 'after_send' : 'before_send';
       // 画面が見ていた版で送る時は、残りを送らずに読み直してもらう。
       if (expected) break;
+      continue;
+    }
+    if (result.kind === 'auto_sending') {
+      outcome.autoSending.push(service);
       continue;
     }
     if (result.kind === 'refused') {

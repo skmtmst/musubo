@@ -27,7 +27,8 @@ export const io: { role: 'owner' | 'admin' | 'staff'; readOnly: boolean; replies
 
 export const ok: Reply = async () => new Response('{}', { status: 200 });
 export const busy: Reply = async () => new Response('{}', { status: 503 });
-export const refused: Reply = async () => new Response('{}', { status: 400 });
+/** はっきり断られた返事（許可の一覧にある 429）。 */
+export const refused: Reply = async () => new Response('{}', { status: 429 });
 export const timeout: Reply = async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
 export function gated(): { reply: Reply; release: () => void } {
   let release!: () => void;
