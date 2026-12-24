@@ -322,6 +322,14 @@ const UNAPPLIED_DEBITS_SQL = `SELECT u.*,
              AND c.entry_type = 'credit'
              AND c.status <> 'reversed'
         )
+        -- 差し引くのは、締めの明細に入った確定の取り消しだけ。払う約束をしていない分は引かない。
+        -- だれから引くかは台帳の行が持つので、成果の紹介者が外れていても変わらない。
+        AND EXISTS (
+          SELECT 1 FROM affiliate_reward_entries c
+            JOIN affiliate_settlement_lines closed ON closed.entry_id = c.id AND closed.status = 'included'
+           WHERE c.conversion_event_id = d.conversion_event_id AND c.entry_type = 'credit'
+             AND c.affiliate_id = d.affiliate_id
+        )
       GROUP BY d.id) u
       WHERE ROUND(u.unapplied) > 0`;
 
@@ -343,19 +351,30 @@ const closeTargetsUnchangedBinds = (input: { tenantId: string; lineAccountId: st
   input.tenantId, input.lineAccountId,
 ];
 
-/** 見分けられるよう、先頭の何件かだけ、だれの成果かを添える。 */
-export interface UnsyncedRewards { count: number; friendNames: string[] }
+/**
+ * 締めを止めている成果。unfixableCount は、この店の成果承認の一覧に出ず、画面から直せない件数。
+ * friendNames は直せる成果の先頭の何件かだけ。友だちがこの店にいなければ、件数だけ数えて名前を伏せる。
+ */
+export interface UnsyncedRewards { count: number; unfixableCount: number; friendNames: string[] }
 const UNSYNCED_REWARD_NAMES = 3;
 
 async function unsyncedRewards(db: D1Database, input: { tenantId: string; lineAccountId: string }): Promise<UnsyncedRewards> {
   const rows = await db.prepare(
-    `SELECT COUNT(*) OVER () AS total,
-            (SELECT f.display_name FROM friends f WHERE f.id = ce.friend_id) AS friend_name
-       ${UNSYNCED_REWARDS_SQL} ORDER BY ce.created_at DESC, ce.id LIMIT ?`,
-  ).bind(input.tenantId, input.lineAccountId, UNSYNCED_REWARD_NAMES).all<{ total: number; friend_name: string | null }>();
+    `SELECT COUNT(*) OVER () AS total, SUM(fixable) OVER () AS fixable_total, fixable, friend_name FROM (
+       SELECT ce.id, ce.created_at,
+              COALESCE(ce.affiliate_id = credit.affiliate_id AND EXISTS (SELECT 1 FROM conversion_points cp
+                WHERE cp.id = ce.conversion_point_id AND cp.line_account_id = credit.line_account_id), 0) AS fixable,
+              (SELECT f.display_name FROM friends f
+                WHERE f.id = ce.friend_id AND f.line_account_id = credit.line_account_id) AS friend_name
+         ${UNSYNCED_REWARDS_SQL})
+      ORDER BY fixable DESC, friend_name IS NULL, created_at DESC, id LIMIT ?`,
+  ).bind(input.tenantId, input.lineAccountId, UNSYNCED_REWARD_NAMES)
+    .all<{ total: number; fixable_total: number; fixable: number; friend_name: string | null }>();
+  const count = Number(rows.results[0]?.total ?? 0);
   return {
-    count: Number(rows.results[0]?.total ?? 0),
-    friendNames: rows.results.flatMap((row) => row.friend_name ? [row.friend_name] : []),
+    count,
+    unfixableCount: count - Number(rows.results[0]?.fixable_total ?? 0),
+    friendNames: rows.results.flatMap((row) => row.fixable && row.friend_name ? [row.friend_name] : []),
   };
 }
 

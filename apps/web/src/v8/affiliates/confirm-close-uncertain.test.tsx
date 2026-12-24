@@ -13,6 +13,7 @@ import { flushListUrlState } from '@/components/shared/list-url-state'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AffiliateShell } from './frame'
 import PaymentTab from './payment'
+import { SentenceLines } from './unconfirmed-bulk'
 import AffiliateDrawer from './drawer'
 import { beginClose, forgetCloseMemory, readHeldClose, replaceHeldClose } from './settlement-close-memory'
 import { OLD_READ_CASES, REPLY_ORDER_CASES, heldReplies, timeOut } from '@/test-utils/reply-order'
@@ -53,7 +54,7 @@ const server = {
   statement: null as null | (() => Response | Promise<Response>),
   deduction: 0 as number | null,
   carried: 0 as number | undefined,
-  unsynced: null as { count: number; friendNames: string[] } | null,
+  unsynced: null as { count: number; unfixableCount: number; friendNames: string[] } | null,
   listed: true,
 }
 const previewBody = (left = server.left) => ({ success: true, data: {
@@ -667,9 +668,9 @@ it('確定の窓は、1件ずつの確定で起きることだけを書く', asy
 })
 
 const closeNote = /期間を締められたか、確認できませんでした。/
-function renderPayment(accountId: string) {
+function renderPayment(accountId: string, readonly = false) {
   const page = (id: string) => (
-    <AffiliateShell.Provider value={{ tab: 'payment', readonly: false, rolePending: false, narrow: false, accountId: id, accountName: '本店LINE', counts: {}, setCount: () => {}, focusAffiliateId: null } as React.ComponentProps<typeof AffiliateShell.Provider>['value']}>
+    <AffiliateShell.Provider value={{ tab: 'payment', readonly, rolePending: false, narrow: false, accountId: id, accountName: '本店LINE', counts: {}, setCount: () => {}, focusAffiliateId: null } as React.ComponentProps<typeof AffiliateShell.Provider>['value']}>
       <PaymentTab />
     </AffiliateShell.Provider>
   )
@@ -902,7 +903,7 @@ it.each([
   ['締める成果が無い', 'NOTHING_TO_CLOSE', 0, '今、締められる成果はありません。'],
   ['成果が多すぎる', 'TOO_MANY_TO_CLOSE', 700, '担当へ連絡してください。'],
   ['差し引きの残りがある', 'DEDUCTION_LEFT', 700, '担当へ連絡してください。'],
-  ['反映が終わっていない成果がある', 'REWARD_SYNC_LEFT', 700, '終わると締められます。'],
+  ['反映が終わっていない成果がある', 'REWARD_SYNC_LEFT', 700, 'ページを読み直して確かめてください。'],
 ])('前の締めが分からない間に次が断られても（%s）、締めていないとは言わず、分からないまま残し、後から済んだ記録を出す', async (_name, code, totalAmount, text) => {
   const { dialog, submit } = await closeLandsLate()
   const { key } = server.closes[0]!
@@ -1053,46 +1054,65 @@ it.each([
   await screen.findByText('まだ締めていません')
 })
 
+const FIX = /「成果承認」のタブの「よく使う絞り込み」で、「認めなかった」か「認めた」を選びます。その成果の「…」から［残りの処理をやり直す］を押してください。/
+const CONTACT = '運営へお問い合わせください。'
 it.each([
-  ['件数と名前', { count: 2, friendNames: ['田中', '佐藤'] }, '対象：田中、佐藤'],
-  ['名前より多い件数', { count: 5, friendNames: ['田中', '佐藤', '鈴木'] }, '対象：田中、佐藤、鈴木 ほか 2 件'],
-  ['名前の無い返事', { count: 1 }, '残っているのは 1 件です。'],
-  ['中身の無い返事', undefined, null],
-])('反映が終わっていない成果があって断られたら、理由と直し方を出して押し直させない（%s）', async (_name, data, left) => {
+  ['直せる物だけ', { count: 2, unfixableCount: 0, friendNames: ['田中', '佐藤'] }, ['成果承認から直せるのは 2 件です。', '対象：田中、佐藤', '終わると締められます。'], true],
+  ['名前より多い件数', { count: 5, unfixableCount: 0, friendNames: ['田中', '佐藤', '鈴木'] }, ['対象：田中、佐藤、鈴木 ほか 2 件'], true],
+  ['直せない物が混ざる', { count: 3, unfixableCount: 2, friendNames: ['田中'] }, ['成果承認から直せるのは 1 件です。', '対象：田中', 'ほかの 2 件は、この画面からは直せません。', CONTACT], true],
+  ['直せない物だけ', { count: 2, unfixableCount: 2, friendNames: [] }, ['残りの 2 件は、この画面からは直せません。', CONTACT], false],
+  ['名前の無い返事', { count: 1, unfixableCount: 0 }, ['成果承認から直せるのは 1 件です。'], true],
+  ['直せるか分からない返事', { count: 1 }, ['ページを読み直して確かめてください。'], false],
+  ['中身の無い返事', undefined, ['ページを読み直して確かめてください。'], false],
+])('反映が終わっていない成果があって断られたら、理由と、直せる分だけの直し方を出して押し直させない（%s）', async (_name, data, lines, fixable) => {
   const { dialog, submit } = await openClose()
   server.close = () => json({ success: false, code: 'REWARD_SYNC_LEFT', error: 'x', data }, 409)
   fireEvent.click(submit)
   await within(dialog).findByText('まだ締められません。')
   expect(dialog.textContent).toContain('取り消しか承認の反映が終わっていない成果があるため、まだ締められません。')
-  expect(within(dialog).getByText('何も締めていません。')).toBeTruthy()
-  if (left) expect(within(dialog).getByText(left)).toBeTruthy()
-  else expect(dialog.textContent).not.toContain('残っているのは')
-  expect(dialog.textContent).toContain('その成果の「…」から［残りの処理をやり直す］を押してください。')
+  for (const line of ['何も締めていません。', ...lines]) expect(within(dialog).getByText(line)).toBeTruthy()
+  expect(FIX.test(dialog.textContent ?? '')).toBe(fixable)
+  expect(Boolean(within(dialog).queryByText('終わると締められます。'))).toBe(fixable && !lines.includes(CONTACT))
   expect(dialog.textContent).not.toMatch(/変わった|替えました|担当へ/)
   expect(within(dialog).queryByRole('button', { name: '締める' })).toBeNull()
   fireEvent.click(within(dialog).getByText('閉じる'))
   await screen.findByText('まだ締めていません')
 })
 
-it('見込みで反映の残りが分かれば、理由と直し方を出し、［期間を締める］を押せなくする', async () => {
-  server.unsynced = { count: 1, friendNames: ['田中'] }
+it('知らせは1文ごとに行を替え、「、」で続く部分だけ同じ行に並べる', () => {
+  const { container } = render(<SentenceLines sentences={['理由があるため、', '締められません。', '対象：田中', '何も締めていません。']} />)
+  expect(container.innerHTML.replace(/ class="[^"]*"/g, '')).toBe('<span>理由があるため、</span><span>締められません。</span><br><span>対象：田中</span><br><span>何も締めていません。</span>')
+})
+
+it.each([
+  ['直せる', { count: 1, unfixableCount: 0, friendNames: ['田中'] }, '対象：田中'],
+  ['直せない', { count: 1, unfixableCount: 1, friendNames: [] }, CONTACT],
+])('見込みで反映の残り（%s）が分かれば、理由と次にすることを出し、［期間を締める］を押せなくする', async (_name, unsynced, text) => {
+  server.unsynced = unsynced
   renderPayment('acc-1')
-  await screen.findByText('対象：田中')
+  await screen.findByText(text)
   const open = screen.getByRole('button', { name: /期間を締める/ })
   expect(open).toHaveProperty('disabled', true)
   expect(open.getAttribute('title')).toBe('反映が終わっていない成果があります')
-  expect(screen.getByText('終わると締められます。')).toBeTruthy()
+  expect(Boolean(screen.queryByText('終わると締められます。'))).toBe(unsynced.unfixableCount === 0)
+})
+
+it('閲覧のみの人には、反映の残りの理由だけを出し、押せない操作は案内しない', async () => {
+  server.unsynced = { count: 1, unfixableCount: 0, friendNames: ['田中'] }
+  renderPayment('acc-1', true)
+  await screen.findByText('まだ締められません。')
+  expect(screen.queryByText(/残りの処理をやり直す|対象：/)).toBeNull()
 })
 
 it('前に送った締めが分からない間は、反映の残りがあっても窓を開いて確かめられる', async () => {
   beginClose('acc-1', PERIOD)
-  server.unsynced = { count: 1, friendNames: ['田中'] }
+  server.unsynced = { count: 1, unfixableCount: 0, friendNames: ['田中'] }
   const { dialog } = await openClose()
   expect(within(dialog).getByRole('button', { name: '今の状態を読み直す' })).toBeTruthy()
 })
 
 it('支払いの確定では、反映の残りがあると、取り消し分が無いとは言わない', async () => {
-  server.unsynced = { count: 1, friendNames: ['田中'] }
+  server.unsynced = { count: 1, unfixableCount: 0, friendNames: ['田中'] }
   await openConfirm()
   await screen.findByText(/取り消し分が残っているか、確認できませんでした/)
 })

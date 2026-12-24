@@ -24,7 +24,7 @@ import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
-import { WholeSentence } from './unconfirmed-bulk'
+import { SentenceLines, WholeSentence } from './unconfirmed-bulk'
 
 /** 今読んだ締めの台帳。show は、読んだこの台帳をそのまま画面に出す（期間から取り直さない）。 */
 export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
@@ -33,12 +33,12 @@ export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
  * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
  * lost は返事が途切れた時、refused は断られた時、tooMany は件数が多すぎて断られた時、
  * debitLeft は前の締めで引ききれなかった取り消しが残っていて断られた時（left は人数と残りの額）、
- * unsynced は取り消しか承認の反映が終わっていない成果があって断られた時（left は件数と、先頭の何件かの友だちの名前）、
+ * unsynced は取り消しか承認の反映が終わっていない成果があって断られた時（left は件数と、画面から直せない件数と、直せる成果の友だちの名前）、
  * earlier は、その前に送った締めが済んだか分からないまま断られた時（この間は「何も締めていない」と言わない）、
  * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
  */
 type DebitLeft = { affiliateCount: number; amount: number }
-type UnsyncedLeft = { count: number; friendNames: string[] }
+type UnsyncedLeft = NonNullable<AffiliateAccountSettlementPreview['unsyncedRewards']>
 /** 押し直しても通らない断り。もう押す物が無いので、窓は［閉じる］だけにする。 */
 type Stopped = { reason: 'tooMany'; earlier: boolean } | { reason: 'debitLeft'; earlier: boolean; left: DebitLeft | null }
   | { reason: 'unsynced'; earlier: boolean; left: UnsyncedLeft | null }
@@ -57,22 +57,30 @@ type CloseCheck =
 
 const isStopped = <T extends { reason: string }>(about: T | null): about is T & Stopped => about?.reason === 'tooMany' || about?.reason === 'debitLeft' || about?.reason === 'unsynced'
 
-/** 反映が終わっていない成果があって締められない理由。直し方は UNSYNCED_FIX。 */
-export function unsyncedReason(left: UnsyncedLeft | null): string[] {
-  const heading = ['取り消しか承認の反映が終わっていない成果があるため、', 'まだ締められません。']
-  if (!left) return heading
-  const more = left.count - left.friendNames.length
-  const names = left.friendNames.length === 0 ? [] : [`対象：${left.friendNames.join('、')}${more > 0 ? ` ほか ${formatNumber(more)} 件` : ''}`]
-  return [...heading, `残っているのは ${formatNumber(left.count)} 件です。`, ...names]
+/** 反映が終わっていない成果があって締められない理由と、その直し方。画面から直せない分は、直せるとは言わない。 */
+export function unsyncedReason(): string[] {
+  return ['取り消しか承認の反映が終わっていない成果があるため、', 'まだ締められません。']
 }
-export const UNSYNCED_FIX = [
-  '直すには、「成果承認」のタブの「よく使う絞り込み」で、', '「認めなかった」か「認めた」を選びます。',
-  'その成果の「…」から［残りの処理をやり直す］を押してください。', '終わると締められます。',
-]
+export function unsyncedFix(left: UnsyncedLeft | null): string[] {
+  if (!left) return ['残っている件数を読めませんでした。', 'ページを読み直して確かめてください。']
+  const fixable = left.count - left.unfixableCount
+  const more = fixable - left.friendNames.length
+  const names = left.friendNames.length === 0 ? [] : [`対象：${left.friendNames.join('、')}${more > 0 ? ` ほか ${formatNumber(more)} 件` : ''}`]
+  return [
+    ...(fixable > 0 ? [
+      `成果承認から直せるのは ${formatNumber(fixable)} 件です。`, ...names,
+      '「成果承認」のタブの「よく使う絞り込み」で、', '「認めなかった」か「認めた」を選びます。',
+      'その成果の「…」から［残りの処理をやり直す］を押してください。',
+    ] : []),
+    ...(left.unfixableCount > 0
+      ? [`${fixable > 0 ? 'ほかの' : '残りの'} ${formatNumber(left.unfixableCount)} 件は、この画面からは直せません。`, '運営へお問い合わせください。']
+      : ['終わると締められます。']),
+  ]
+}
 
 function stoppedReason(about: Stopped): string[] {
   if (about.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。']
-  if (about.reason === 'unsynced') return unsyncedReason(about.left)
+  if (about.reason === 'unsynced') return unsyncedReason()
   return [
     '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
     ...(about.left ? [`残っているのは ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
@@ -98,7 +106,7 @@ function closeCheckSentences(check: CloseCheck, left: number): string[] {
   /* 記録が無くても、送った締めが後から届くことがある。締めていないとは言い切らない。 */
   if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
   const wait = earlier ? ['少し待って、読み直してください。'] : []
-  if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? UNSYNCED_FIX : ['担当へ連絡してください。'])]
+  if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? unsyncedFix(about.left) : ['担当へ連絡してください。'])]
   if (left === 0) return [...heading, '今、締められる成果はありません。', ...wait]
   return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
 }
@@ -116,9 +124,9 @@ function debitLeftOf(data: unknown): DebitLeft | null {
 }
 
 function unsyncedLeftOf(data: unknown): UnsyncedLeft | null {
-  const left = data as { count?: unknown; friendNames?: unknown } | null | undefined
-  if (typeof left?.count !== 'number') return null
-  return { count: left.count, friendNames: Array.isArray(left.friendNames) ? left.friendNames.filter((name): name is string => typeof name === 'string') : [] }
+  const left = data as { count?: unknown; unfixableCount?: unknown; friendNames?: unknown } | null | undefined
+  if (typeof left?.count !== 'number' || typeof left.unfixableCount !== 'number') return null
+  return { count: left.count, unfixableCount: left.unfixableCount, friendNames: Array.isArray(left.friendNames) ? left.friendNames.filter((name): name is string => typeof name === 'string') : [] }
 }
 
 export const closedSummary = (result: Pick<AffiliateAccountSettlementResult, 'totalAmount' | 'conversionCount'>) =>
@@ -311,7 +319,7 @@ export function SettlementCloseDialog({
                 <Button type="button" onClick={() => { void readAgain(reread) }} disabled={busy}>今の状態を読み直す</Button>
               ) : undefined}
             >
-              {closeCheckSentences(check, preview.conversionCount).map((sentence) => <WholeSentence key={sentence}>{sentence}</WholeSentence>)}
+              <SentenceLines sentences={closeCheckSentences(check, preview.conversionCount)} />
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>

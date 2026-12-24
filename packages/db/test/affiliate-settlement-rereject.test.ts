@@ -183,7 +183,7 @@ describe('判断 × credit × debit × 操作 × 割り込みの、全部の升'
   const settle = async (status: Decision, expected: Ledger, approvedInAugust: boolean) => {
     expect([approval(), ledger()]).toEqual([status, expected]);
     const totalAmount = septemberTotal(status, expected, approvedInAugust);
-    expect(await preview(SEPT)).toMatchObject({ totalAmount, unsyncedRewards: { count: 0, friendNames: [] } });
+    expect(await preview(SEPT)).toMatchObject({ totalAmount, unsyncedRewards: { count: 0, unfixableCount: 0, friendNames: [] } });
     expect(await close(SEPT)).toMatchObject({ kind: 'created', totalAmount });
   };
 
@@ -244,10 +244,10 @@ describe('判断 × credit × debit × 操作 × 割り込みの、全部の升'
   it.each(CELLS.filter((cell) => cell.from === cell.to))('締めの守り：$name の前', async ({ from, start }) => {
     seedLedger(from, start);
     const unsynced = from === 'rejected' ? start[0] === 'settled' : start[0] === 'reversed' && start[1];
-    expect((await preview(SEPT)).unsyncedRewards).toEqual(unsynced ? { count: 1, friendNames: ['田中'] } : { count: 0, friendNames: [] });
+    expect((await preview(SEPT)).unsyncedRewards).toEqual(unsynced ? { count: 1, unfixableCount: 0, friendNames: ['田中'] } : { count: 0, unfixableCount: 0, friendNames: [] });
     if (!unsynced) { expect(await close(SEPT)).toMatchObject({ kind: 'created' }); return; }
     const before = closedRows();
-    expect(await close(SEPT)).toEqual({ kind: 'unsynced_rewards', count: 1, friendNames: ['田中'] });
+    expect(await close(SEPT)).toEqual({ kind: 'unsynced_rewards', count: 1, unfixableCount: 0, friendNames: ['田中'] });
     expect(closedRows()).toEqual(before);
   });
 });
@@ -296,19 +296,14 @@ describe('台帳へ書く時に、失敗や締めが重なる', () => {
     expect(await close(SEPT)).toMatchObject({ kind: 'duplicate', totalAmount: 1000 });
   });
 
-  it('ほかの店と、紹介者のいない成果の食い違いでは止めない。友だちの名前を3件まで添える', async () => {
-    await add('new', '2026-09-20', 1000, '2');
+  it('ほかの店の食い違いでは止めない。友だちの名前を3件まで添える', async () => {
     seedLedger('rejected', ['settled', false]);
-    sqlite.exec(`UPDATE conversion_events SET affiliate_id = NULL WHERE id = 'old'`);
-    expect((await preview(SEPT)).unsyncedRewards).toEqual({ count: 0, friendNames: [] });
-    sqlite.exec(`UPDATE conversion_events SET affiliate_id = 'affiliate-1' WHERE id = 'old'`);
     expect((await previewAffiliateAccountSettlement(db, { ...SEPT, lineAccountId: 'account-2' })).unsyncedRewards.count).toBe(0);
-    for (const id of ['m1', 'm2', 'm3']) await add(id, '2026-08-25', 100, '2');
-    expect(await closeAffiliateAccountSettlement(db, { ...SEPT, actorId: 'staff-1', expectedPreviewVersion: (await preview(SEPT)).previewVersion, idempotencyKey: 'k', requestFingerprint: 'fp', now: SEPT.periodTo })).toMatchObject({ kind: 'unsynced_rewards', count: 1 });
     await decide('rejected', 'rejected');
+    for (const id of ['m1', 'm2', 'm3', 'm4']) await add(id, '2026-08-25', 1000, '2');
     expect(await close(SEPT)).toMatchObject({ kind: 'created' });
-    sqlite.exec(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id IN ('m1', 'm2', 'm3', 'new')`);
-    expect((await preview(OCT)).unsyncedRewards).toEqual({ count: 4, friendNames: ['佐藤', '佐藤', '佐藤'] });
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id LIKE 'm%'`);
+    expect((await preview(OCT)).unsyncedRewards).toEqual({ count: 4, unfixableCount: 0, friendNames: ['佐藤', '佐藤', '佐藤'] });
   });
 });
 
@@ -330,5 +325,66 @@ describe('前からある食い違い', () => {
     expect(await close(SEPT)).toMatchObject({ kind: 'unsynced_rewards', count: 1 });
     await repair();
     expect(await close(SEPT)).toMatchObject({ kind: 'created', totalAmount: status === 'rejected' ? 700 : 1000 });
+  });
+});
+
+describe('成果の結び付きが変わった時', () => {
+  const OTHER_SHOP = `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id) VALUES ('account-2', 'channel-2', '別の店', 'token', 'secret', '${TENANT}');`;
+  const detach = () => sqlite.exec(`UPDATE conversion_events SET affiliate_id = NULL WHERE id = 'old'`);
+  const uncloseCredit = () => sqlite.exec(`DELETE FROM affiliate_settlement_lines WHERE entry_id IN (SELECT id FROM affiliate_reward_entries WHERE conversion_event_id = 'old')`);
+  beforeEach(() => add('new', '2026-09-20', 1000));
+
+  /* 差し引く額は、台帳の確定が前の締めに入ったかだけで決まる。成果の紹介者の有無では変えない。 */
+  it.each([
+    ['締めた確定の取り消し・紹介者あり', false, false, 700],
+    ['締めた確定の取り消し・紹介者が外れた', true, false, 700],
+    ['締めていない確定の取り消し・紹介者あり', false, true, 1000],
+    ['締めていない確定の取り消し・紹介者が外れた', true, true, 1000],
+  ])('差し引き：%s', async (_name, detached, neverClosed, totalAmount) => {
+    await reject();
+    if (neverClosed) uncloseCredit();
+    if (detached) detach();
+    expect(await forecast(SEPT)).toEqual([totalAmount, 1000 - totalAmount, 0]);
+    expect(await close(SEPT)).toMatchObject({ kind: 'created', totalAmount });
+    await add('later', '2026-10-05', 1000);
+    expect(await forecast(OCT)).toEqual([1000, 0, 0]);
+  });
+
+  it.each([
+    ['rejected', ['settled', false], 1], ['rejected', ['settled', true], 1], ['approved', ['reversed', true], 1],
+    ['approved', ['settled', false], 0], ['approved', ['settled', true], 0], ['rejected', ['reversed', true], 0],
+  ] as Array<[Decision, Ledger, number]>)('紹介者が外れた成果は、判断を送っても何も書かず、食い違いなら締めを止めて画面から直せない件数に入れる：%s・%s', async (from, start, count) => {
+    seedLedger(from, start);
+    detach();
+    for (const to of ['approved', 'rejected'] as const) {
+      expect(await setConversionApproval(db, 'old', to)).toBe(false);
+      expect((await decide(to, from)).outcome).toBe('not_found');
+      expect([approval(), ledger()]).toEqual([from, start]);
+    }
+    expect((await preview(SEPT)).unsyncedRewards).toEqual({ count, unfixableCount: count, friendNames: [] });
+    expect((await close(SEPT)).kind).toBe(count ? 'unsynced_rewards' : 'created');
+  });
+
+  it.each([['まとめて書く直前', 'before'], ['書いた直後', 'after']] as const)('%sに紹介者が外れても、判断と台帳は食い違わない', async (_name, when) => {
+    await reject(around(when, async () => detach())).catch(() => undefined);
+    expect([approval(), ledger()]).toEqual(when === 'before' ? ['approved', ['settled', false]] : ['rejected', ['reversed', true]]);
+  });
+
+  it('友だちが別の店へ移ったら、件数は残して名前を伏せる。見込みにも断りにも出さない', async () => {
+    sqlite.exec(OTHER_SHOP);
+    seedLedger('rejected', ['settled', false]);
+    sqlite.exec(`UPDATE friends SET line_account_id = 'account-2', display_name = '移った後の名前' WHERE id = 'friend-1'`);
+    const hidden = { count: 1, unfixableCount: 0, friendNames: [] };
+    expect((await preview(SEPT)).unsyncedRewards).toEqual(hidden);
+    await add('new2', '2026-09-20', 1000, '2');
+    expect(await close(SEPT)).toEqual({ kind: 'unsynced_rewards', ...hidden });
+  });
+
+  it.each([['店が無い', 'NULL'], ['別の店', `'account-2'`]])('成果地点に%s成果は、画面から直せない件数に分けて、名前を出さない', async (_name, shop) => {
+    sqlite.exec(`${OTHER_SHOP} INSERT INTO conversion_points (id, name, event_type, value, line_account_id) VALUES ('point-2', '別', 'purchase', 1, ${shop});`);
+    await add('mixed', '2026-08-25', 1000, '2');
+    expect(await close(SEPT)).toMatchObject({ kind: 'created' });
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id IN ('old', 'mixed'); UPDATE conversion_events SET conversion_point_id = 'point-2' WHERE id = 'old';`);
+    expect((await preview(OCT)).unsyncedRewards).toEqual({ count: 2, unfixableCount: 1, friendNames: ['佐藤'] });
   });
 });

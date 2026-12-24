@@ -183,7 +183,7 @@ affiliatePayouts.post(
         return c.json({
           success: false, code: 'REWARD_SYNC_LEFT',
           error: '取り消しか承認の反映が終わっていない成果があるため、まだ締められません。何も締めていません',
-          data: { count: result.count, friendNames: result.friendNames },
+          data: { count: result.count, unfixableCount: result.unfixableCount, friendNames: result.friendNames },
         }, 409);
       }
       if (result.kind === 'debit_left') {

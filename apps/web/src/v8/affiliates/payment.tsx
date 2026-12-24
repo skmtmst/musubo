@@ -33,7 +33,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
-import { WholeSentence } from './unconfirmed-bulk'
+import { SentenceLines } from './unconfirmed-bulk'
 import { SettledPaymentsDrawer, usePaymentLockedReason } from './settled-payments'
 import { readHeldClose } from './settlement-close-memory'
 import { listOpenPaymentConfirms } from './payment-confirm-memory'
@@ -42,7 +42,7 @@ import {
   BulkStatementConfirmDialog,
   PayoutStepUpDialog,
   SettlementCloseDialog,
-  UNSYNCED_FIX,
+  unsyncedFix,
   unsyncedReason,
   OTHER_CLOSE_STATEMENTS,
   closedSummary,
@@ -1124,7 +1124,7 @@ export default function PaymentTab() {
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
         {unsynced && !closed ? (
-          <div className={styles.fullRow}><Notice tone="warn">{[...unsyncedReason(unsynced), ...UNSYNCED_FIX].map((sentence) => <WholeSentence key={sentence}>{sentence}</WholeSentence>)}</Notice></div>
+          <div className={styles.fullRow}><Notice tone="warn"><SentenceLines sentences={[...unsyncedReason(), ...(readonly ? [] : unsyncedFix(unsynced))]} /></Notice></div>
         ) : null}
         {(preview?.totalDeduction ?? 0) > 0 || (preview?.carriedDeduction?.amount ?? 0) > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`締めたあとに取り消された分 ${formatYen(preview?.totalDeduction ?? 0)} を差し引いています。${(preview?.carriedDeduction?.amount ?? 0) > 0 ? `今回引ききれない ${formatYen(preview?.carriedDeduction?.amount ?? 0)} は次回へ繰り越し、正の振込はその分だけ減ります。` : ''}`}</Notice></div>

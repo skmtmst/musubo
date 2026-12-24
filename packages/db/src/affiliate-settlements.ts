@@ -468,9 +468,10 @@ export interface RewardLedgerState {
 
 /**
  * 判断と台帳の食い違い。却下なのに確定が有効か、承認なのに取り消し済みのまま。
- * 差し引きの額が変わるので、1件でも残る店は締めない。紹介者のいない成果には払う相手がいないので数えない。
+ * 差し引きの額が変わるので、1件でも残る店は締めない。
+ * 成果に紹介者が付いているかは見ない。台帳の行が、払った相手を自分で持っている。
  */
-const UNSYNCED_REWARD = `ce.affiliate_id IS NOT NULL AND credit.entry_type = 'credit' AND (
+const UNSYNCED_REWARD = `credit.entry_type = 'credit' AND (
           (ce.approval_status = 'rejected' AND credit.status <> 'reversed')
           OR (ce.approval_status = 'approved' AND credit.status = 'reversed' AND EXISTS (
             SELECT 1 FROM affiliate_reward_entries d
@@ -497,7 +498,7 @@ export function rewardLedgerStatements(
   now: string,
 ): D1PreparedStatement[] {
   const decided = `EXISTS (SELECT 1 FROM conversion_events ce
-             WHERE ce.id = credit.conversion_event_id AND ce.approval_status = '${status}')`;
+             WHERE ce.id = credit.conversion_event_id AND ce.affiliate_id IS NOT NULL AND ce.approval_status = '${status}')`;
   const debitExists = `EXISTS (SELECT 1 FROM affiliate_reward_entries d
              WHERE d.conversion_event_id = credit.conversion_event_id AND d.entry_type = 'debit')`;
   if (status === 'approved') {

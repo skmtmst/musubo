@@ -215,13 +215,13 @@ describe('affiliate settlement API', () => {
   });
 
   it('反映が終わっていない成果で締められない時は、専用の番号と、件数・友だちの名前を返す', async () => {
-    dbMocks.closeAffiliateAccountSettlement.mockResolvedValueOnce({ kind: 'unsynced_rewards', count: 4, friendNames: ['田中', '佐藤'] });
+    dbMocks.closeAffiliateAccountSettlement.mockResolvedValueOnce({ kind: 'unsynced_rewards', count: 4, unfixableCount: 1, friendNames: ['田中', '佐藤'] });
     const response = await request('/api/affiliate-settlements', {
       method: 'POST', headers: { 'Idempotency-Key': 'settlement-request-1' },
       body: { lineAccountId: 'account-1', periodFrom: preview.periodFrom, periodTo: preview.periodTo, expectedPreviewVersion: preview.previewVersion },
     });
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ success: false, code: 'REWARD_SYNC_LEFT', data: { count: 4, friendNames: ['田中', '佐藤'] } });
+    expect(await response.json()).toMatchObject({ success: false, code: 'REWARD_SYNC_LEFT', data: { count: 4, unfixableCount: 1, friendNames: ['田中', '佐藤'] } });
   });
 
   it('DB異常を空扱いにせず500にする', async () => {

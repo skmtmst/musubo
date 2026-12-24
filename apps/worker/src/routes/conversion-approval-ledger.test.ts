@@ -46,10 +46,13 @@ const ledger = (): Ledger => {
   return [(rows.find((row) => row.type === 'credit')?.status ?? 'none') as Ledger[0], rows.some((row) => row.type === 'debit')];
 };
 const seedLedger = ([credit, debit]: Ledger) => {
-  sqlite.raw.exec('DELETE FROM affiliate_reward_entries');
+  sqlite.raw.exec('DELETE FROM affiliate_settlement_lines; DELETE FROM affiliate_reward_entries');
   const add = (type: string, status: string) => sqlite.raw.prepare(`INSERT INTO affiliate_reward_entries (id, organization_id, line_account_id, affiliate_id, conversion_event_id, entry_type, amount_minor, status, idempotency_key)
     VALUES (?, 'tenant-1', 'acc-1', 'aff-1', 'ev', ?, 300, ?, ?)`).run(type, type, status, type);
-  if (credit !== 'none') add('credit', credit);
+  if (credit !== 'none') {
+    add('credit', credit);
+    sqlite.raw.exec(`INSERT INTO affiliate_settlement_lines (id, settlement_id, affiliate_id, entry_id, amount_minor) VALUES ('line', 'closed', 'aff-1', 'credit', 300)`);
+  }
   if (debit) add('debit', 'reversed');
 };
 const settledAs = (status: Decision, [credit, debit]: Ledger): Ledger => credit === 'none' ? ['none', false]
@@ -83,6 +86,7 @@ beforeEach(() => {
     INSERT INTO affiliate_offers (id, name, reward_amount, reward_miles, line_account_id, created_at) VALUES ('offer', '定期便', 300, 50, 'acc-1', '2026-08-01');
     INSERT INTO affiliate_links (id, affiliate_id, ref_code, line_account_id, offer_id, created_at) VALUES ('link', 'aff-1', 'ref', 'acc-1', 'offer', '2026-08-01');
     INSERT OR IGNORE INTO mileage_programs (id, code, name, created_at, updated_at) VALUES ('default', 'default', 'マイル', '2026-08-01', '2026-08-01');
+    INSERT INTO affiliate_settlements (id, organization_id, line_account_id, period_from, period_to, total_amount_minor, state, closed_by, idempotency_key, closed_at) VALUES ('closed', 'tenant-1', 'acc-1', '2026-07-01', '2026-07-31', 300, 'closed', 'owner-1', 'closed', '2026-07-31');
     INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, created_at) VALUES ('ev', 'cp-1', 'fr-1', 'aff-1', 'ref', '2026-09-01T00:00:00.000Z');
   `);
 });
