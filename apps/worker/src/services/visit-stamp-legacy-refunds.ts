@@ -1,11 +1,12 @@
 import type {VisitStampEntry,VisitStampLegacyRefund,VisitStampSettings} from '@line-crm/shared';
+import {sqlIdSet} from '@line-crm/db/id-queries';
 import {erasedStampFriendMatches,stampCorrectionAllowedSql} from './visit-stamp-erased-friends.js';
 import {STAMP_LEGACY_FUNDS_SELECT,stampLegacyAvailability,type StampLegacyFundsRow} from './visit-stamp-legacy-funds.js';
 
 type RefundRow=StampLegacyFundsRow&{entry_id:string;delta:number;settings_json:string;closed:number;moved:number;rooted:number};
 
 /**
- * 店の記録一覧で、旧特典の使用取消で返った行に legacyRefund を付ける。1ページにつき問い合わせは1回。
+ * 店の記録一覧で、旧特典の使用取消で返った行に legacyRefund を付ける。1ページにつき問い合わせは1回、候補のIDは1変数（json_each）で渡す。
  * 使う口・移す口が断る行（旧カードが終わっていない・停止中・別の店・削除済みの方・期限内で残り0）には付けない。期限切れは 0 で付ける。
  */
 export async function withLegacyRefunds(db:D1Database,accountId:string,items:VisitStampEntry[]):Promise<VisitStampEntry[]>{
@@ -23,11 +24,11 @@ export async function withLegacyRefunds(db:D1Database,accountId:string,items:Vis
  JOIN visit_stamp_redemptions r ON original.idempotency_key='redeem:'||r.id AND original.card_id=r.card_id AND original.friend_id=r.friend_id AND r.issued_card_id IS NULL AND r.status='cancelled'
  JOIN visit_stamp_cards lc ON lc.id=e.card_id AND lc.reward_rule='balance'
  JOIN funds ON funds.card_id=lc.id AND (funds.friend_id=e.friend_id OR ${erasedStampFriendMatches('funds.erased_friend_ids_json','e.friend_id','e.card_id','any')})
- WHERE e.id IN (${ids.map(()=>'?').join(',')}) AND e.kind='reverse' AND e.delta>0 AND e.line_account_id=?
+ WHERE e.id IN (${sqlIdSet(ids).sql}) AND e.kind='reverse' AND e.delta>0 AND e.line_account_id=?
   AND EXISTS(SELECT 1 FROM visit_stamp_cards live JOIN visit_stamp_card_accounts la ON la.card_id=live.id
    WHERE COALESCE(live.series_id,live.id)=COALESCE(lc.series_id,lc.id) AND live.is_current=1 AND live.active=1 AND la.line_account_id=?)
   AND ${stampCorrectionAllowedSql('e.card_id','e.friend_id')} AND ${stampCorrectionAllowedSql('e.card_id','original.friend_id')}`)
-  .bind(...ids,accountId,accountId).all<RefundRow>()).results;
+  .bind(...sqlIdSet(ids).binds,accountId,accountId).all<RefundRow>()).results;
  const refunds=new Map<string,VisitStampLegacyRefund>();
  for(const row of rows){
   const {available,expired,expires_at}=stampLegacyAvailability(row);if(available<1&&!expired)continue;

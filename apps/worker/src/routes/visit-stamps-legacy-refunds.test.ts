@@ -129,3 +129,13 @@ it('操作IDは店・お客さま・カードの組でだけ読めて続けら�
  expect(resume.status).toBe(404);
  expect((await call(`/api/visit-stamps/cards/${card}/operations/${op}?accountId=other&friendId=friend`)).status).not.toBe(200);
 });
+
+it('返却の候補が100件を超える記録のページでも、一覧を丸ごと読めて本物の返却に印を付ける',async()=>{
+ const refund=await twoRefunds();
+ const insert=f.raw.prepare("INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at,created_at) VALUES(?,?,'friend','shop','reverse',1,'試験の返却',?,datetime('now'),datetime('now','-1 day'))");
+ for(let i=0;i<150;i++)insert.run(`bulk-${i}`,card,`bulk-${i}`);
+ const rows=await entries();
+ expect(rows.size).toBeGreaterThan(150);
+ expect(rows.get(refund.five)!.legacyRefund).toMatchObject({cardId:card,expired:false});
+ expect(rows.get('bulk-0')!.legacyRefund).toBeUndefined();
+});
