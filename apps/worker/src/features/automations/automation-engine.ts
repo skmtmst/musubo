@@ -63,6 +63,8 @@ export interface AutomationActionContext {
   commonActionVersionId: string | null;
   isTest: boolean;
   restaurantDeliveryScope?: RestaurantAutomationDeliveryScope;
+  /** 呼び出し元の条件。渡された時だけ、予約とリマインダを書く文に付ける。 */
+  writeGuard?: { sql: string; binds: readonly unknown[] };
 }
 
 export type AutomationActionExecutor = (

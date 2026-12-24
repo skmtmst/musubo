@@ -363,7 +363,7 @@ describe('保存済みの設定の実行', () => {
   });
 
   it('店が分からない呼び出しは、統括を照合せずに動く', async () => {
-    const row = { id: 'row', scenario_id: '', hook: 'on_enroll' as const, step_id: null, choice_index: null, sort_order: 0,
+    const row = { id: 'row', scenario_id: '', hook: 'scenario_completed' as const, step_id: null, choice_index: null, sort_order: 0,
       action_type: 'tag' as const, config_json: JSON.stringify({ op: 'add', tagIds: ['tag-other'] }), condition_json: null, repeat_on_refire: 1 };
     expect(await runActionRows(testDb.db, [row], 'friend-other')).toMatchObject({ executed: 1 });
     expect(list('SELECT tag_id FROM friend_tags')).toEqual([{ tag_id: 'tag-other' }]);

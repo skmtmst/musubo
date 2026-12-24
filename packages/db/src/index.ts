@@ -41,14 +41,15 @@ export type {
 } from './tag-definitions';
 export {
   ScenarioMoveTargetError, ScenarioPublishCycleError, advanceFriendScenario, checkScenarioMoveTarget, collectActionResources, collectQuestionResources, findOtherTenantResource, scenarioResourceMissingMessage, tenantOfAccountSql, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
-  deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findForeignScenarioDelivery, findScenarioMoveBlock, friendMoveCondition, scenarioInAccountCondition, findScenarioReferenceMismatches,
+  deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findForeignScenarioDelivery, findScenarioMoveBlock, friendMoveCondition,
+  scenarioTagCondition, friendOfOwnerCondition, ownedResourceCondition, sameTenantResourceCondition, allConditions, conditionHolds, abortFieldWriteUnless, canResumePreviousScenario, friendCanReadScenario, stopFriendScenario, findScenarioReferenceMismatches,
   getFriendScenarioById, getFriendScenariosDueForDelivery, getPinnedScenarioStep, getScenarioById, getScenarioPublishedVersion, getScenarioSteps,
   getScenarioVersionById, getScenarios, getStepsForDelivery, isResourceInScenarioAccount, listMoveReferrers, moveFriendScenarioTo,
   parseScenarioVersionActions, parseScenarioVersionSteps, parseVersionStepId, pauseFriendScenario, pauseFriendScenarioDelivery, pauseFriendScenarioManual,
   publishScenarioVersion, recoverStuckDeliveries, reorderScenarios, resumeFriendScenario, resumeFriendScenarioById, retryFailedFriendScenario,
   scenarioStepExists, updateScenario, updateScenarioStep, validateScenarioActionReferences,
 } from './scenarios/index';
-export type { WriteCondition } from './scenarios/index';
+export type { ScenarioReferenceOwner, WriteCondition } from './scenarios/index';
 export type {
   AccountScopedResource, CreateScenarioInput, CreateScenarioStepInput, DeliveryMode, FriendScenario, FriendScenarioStatus,
   MessageType, InheritedAction, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue, ScenarioMoveBlock,

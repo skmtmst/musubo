@@ -154,18 +154,30 @@ describe('別の統括のシナリオを始めてしまっている購読', () =
     const sent = notices();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ line_account_id: 'acc-1' });
-    expect(sent[0]!.title).toContain('名前-store');
     expect(JSON.stringify(sent[0])).not.toMatch(/foreign|acc-other/);
   });
 
-  it('店が決まっていない友だちも、別の統括のシナリオから移された購読なら送らずに止める', async () => {
-    await publishMoveToForeign('store');
-    insertFriend('nobody', null);
-    enroll('from', 'store', 'nobody', 'completed');
-    enroll('e', 'foreign', 'nobody');
-    await deliver();
+  it.each(['once', 'every-click'] as const)('登録した時・押した時（%s）も、送らずに始まっている購読を止めて知らせる', async (mode) => {
+    enroll('e', 'foreign', 'friend-1');
+    await pushImmediateFirstStep(testDb.db, 'friend-1', 'foreign', { defaultAccessToken: 'token' }, { mode });
     expect([sends, statusOf('e')]).toEqual([[], 'paused']);
     expect(notices()).toMatchObject([{ line_account_id: 'acc-1' }]);
+  });
+
+  it('まだ始まっていない時に押しても、購読を作らず、知らせも出さない', async () => {
+    await pushImmediateFirstStep(testDb.db, 'friend-1', 'foreign', { defaultAccessToken: 'token' }, { mode: 'every-click' });
+    expect([sends, list('SELECT id FROM friend_scenarios'), notices()]).toEqual([[], [], []]);
+  });
+
+  it.each([
+    ['送る通が残っていない', () => run('UPDATE friend_scenarios SET current_step_order = 0')],
+    ['友だちがブロックしている', () => run(`UPDATE friends SET is_following = 0 WHERE id = 'friend-1'`)],
+    ['届け先の店につながる友だちがいない', () => undefined],
+  ])('%s時も、完了にせずに止めて知らせる', async (_label, change) => {
+    enroll('e', 'foreign', 'friend-1');
+    change();
+    await deliver();
+    expect([statusOf('e'), sends, notices().length]).toEqual(['paused', [], 1]);
   });
 
   it('知らせを残せなくても、送らずに止める', async () => {
@@ -193,13 +205,25 @@ describe('いま正しく届いている購読', () => {
     expect(notices()).toEqual([]);
   });
 
-  it('店が決まっていない友だちが別の統括の店のシナリオを自分で始めた時は、以前に別のシナリオを読み終えていても届く', async () => {
+  // 購読の行には入口が残らない。移動と本人の操作を時刻の近さで推測すると、自分で始めた人を止めてしまう。
+  it.each([
+    ['ずっと前に別のシナリオを読み終えている', '2025-06-01T00:00:00+09:00', PAST],
+    ['別のシナリオを読み終えた直後', PAST, '2026-01-01T00:00:30+09:00'],
+  ])('店が決まっていない友だちは、%sでも、自分で始めた別の統括の店のシナリオが届く', async (_label, finished, started) => {
     await publishMoveToForeign('store');
     insertFriend('person', null);
-    enroll('before', 'store', 'person', 'completed', '2025-06-01T00:00:00+09:00');
-    enroll('e', 'foreign', 'person');
+    enroll('before', 'store', 'person', 'completed', finished);
+    enroll('e', 'foreign', 'person', 'active', started);
     await deliver();
     expect(sends).toEqual([{ to: 'U-person', text: '本文-foreign' }]);
     expect(statusOf('e')).toBe('completed');
+    expect(notices()).toEqual([]);
+  });
+
+  it('全店共通のシナリオは、別の統括の店の友だちにも届く', async () => {
+    await publish('shared');
+    enroll('e', 'shared', 'friend-other');
+    await deliver();
+    expect(sends).toEqual([{ to: 'U-friend-other', text: '本文-shared' }]);
   });
 });

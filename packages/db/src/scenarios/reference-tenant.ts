@@ -68,15 +68,68 @@ const RESOURCES: Record<ScenarioResourceKind, { table: string; otherTenant: (own
 /** 書き込みの文の WHERE に足す条件。確かめてから書くまでの間の変更を通さない。 */
 export interface WriteCondition { sql: string; binds: readonly unknown[] }
 
-/** シナリオが今そのタグを使えるか。タグが無い時と、別の統括の物になった時は成り立たない。 */
-export const scenarioTagCondition = (scenarioId: string, tagId: string): WriteCondition => ({
+/** 参照の持ち主。シナリオなら、書き込みの瞬間の店をシナリオの行から読む。 */
+export type ScenarioReferenceOwner = { scenarioId: string } | { accountId: string | null };
+const ownerOf = (owner: ScenarioReferenceOwner): { sql: string; bind: string | null } => 'scenarioId' in owner
+  ? { sql: SCENARIO_OWNER, bind: owner.scenarioId }
+  : { sql: `(SELECT COALESCE(${tenantOfAccountSql('p.account')}, '${DEFAULT_TENANT_ID}') AS tenant, p.account AS account FROM (SELECT ? AS account) p) own`, bind: owner.accountId };
+
+/**
+ * 友だちの店 friend と、持ち主の店 owner の統括が違うか。両方の店が分かる時だけ真にする。
+ * 店が決まっていない友だちは統括を決められず、全店共通の物はどの店の友だちも使うので、どちらも含めない。
+ */
+export const foreignFriendSql = (friend: string, owner: string): string =>
+  `${friend} IS NOT NULL AND ${owner} IS NOT NULL AND ${tenantOfAccountSql(friend)} <> ${tenantOfAccountSql(owner)}`;
+/** 書き込む瞬間に、友だちが持ち主と別の統括の店へ移っていないか。同じ統括の別の店なら成り立つ。 */
+export function friendOfOwnerCondition(friendId: string, owner: ScenarioReferenceOwner): WriteCondition {
+  const [source, bind] = 'scenarioId' in owner
+    ? ['scenarios s ON s.id = ?', owner.scenarioId] : ['(SELECT ? AS line_account_id) s', owner.accountId];
+  return {
+    sql: `NOT EXISTS (SELECT 1 FROM friends f JOIN ${source} WHERE f.id = ? AND ${foreignFriendSql('f.line_account_id', 's.line_account_id')})`,
+    binds: [bind, friendId],
+  };
+}
+
+/**
+ * アクションや質問から、その友だちへそのタグ・シナリオを使えるか（isResourceInScenarioAccount と同じ決まり）。
+ * 店の物はその店からだけ、全店共通のシナリオからは既定統括のどの店の物でも使える。
+ */
+export function ownedResourceCondition(kind: 'tag' | 'scenario', id: string, owner: ScenarioReferenceOwner, friendId: string): WriteCondition {
+  const own = ownerOf(owner);
+  return allConditions({
+    sql: `EXISTS (SELECT 1 FROM ${own.sql} JOIN ${RESOURCES[kind].table} r ON r.id = ? WHERE r.line_account_id IS NULL
+        OR r.line_account_id = own.account OR (own.account IS NULL AND ${tenantOfAccountSql('r.line_account_id')} = own.tenant))`,
+    binds: [own.bind, id],
+  }, friendOfOwnerCondition(friendId, owner));
+}
+/** その友だちへの情報欄・対応マークに、別の統括の物を使っていないか。 */
+export function sameTenantResourceCondition(kind: 'friend_field' | 'support_mark', id: string, owner: ScenarioReferenceOwner, friendId: string): WriteCondition {
+  const own = ownerOf(owner);
+  return allConditions({ sql: `NOT EXISTS (${RESOURCES[kind].otherTenant(own.sql, BOUND_IDS)})`, binds: [own.bind, JSON.stringify([id])] },
+    friendOfOwnerCondition(friendId, owner));
+}
+
+export const allConditions = (...conditions: Array<WriteCondition | null | undefined>): WriteCondition => {
+  const present = conditions.filter((condition): condition is WriteCondition => Boolean(condition));
+  return { sql: present.map(({ sql }) => `(${sql})`).join(' AND ') || '1', binds: present.flatMap(({ binds }) => [...binds]) };
+};
+/** 書き込みが0件だった時に、条件のために書かなかったのかを見分ける。 */
+export const conditionHolds = async (db: D1Database, condition: WriteCondition): Promise<boolean> =>
+  Boolean(await db.prepare(`SELECT 1 AS ok WHERE ${condition.sql}`).bind(...condition.binds).first());
+
+/** シナリオが今そのタグをその友だちへ付けられるか。タグが無い時と、タグか友だちが別の統括の物になった時は成り立たない。 */
+export const scenarioTagCondition = (scenarioId: string, tagId: string, friendId: string): WriteCondition => allConditions({
   sql: `EXISTS (SELECT 1 FROM tags WHERE id = ?) AND NOT EXISTS (${RESOURCES.tag.otherTenant(SCENARIO_OWNER, BOUND_IDS)})`,
   binds: [tagId, scenarioId, JSON.stringify([tagId])],
-});
+}, friendOfOwnerCondition(friendId, { scenarioId }));
 
 /** batch の中で条件が成り立たなければ、batch 全体を失敗させて書き込みを戻す。 */
 export const abortUnless = (db: D1Database, condition: WriteCondition): D1PreparedStatement =>
   db.prepare(`SELECT json(CASE WHEN ${condition.sql} THEN '{}' ELSE 'CONDITION_CHANGED' END)`).bind(...condition.binds);
+/** abortUnless と同じ働きをする、書き込みの文だけの形。読みの文を混ぜられない batch で、情報欄の書き込みの前に置く。 */
+export const abortFieldWriteUnless = (db: D1Database, fieldId: string, condition: WriteCondition): D1PreparedStatement =>
+  db.prepare(`UPDATE friend_fields SET name = name WHERE id = ? AND json(CASE WHEN ${condition.sql} THEN '{}' ELSE 'CONDITION_CHANGED' END) IS NOT NULL`)
+    .bind(fieldId, ...condition.binds);
 export const isAbortedByCondition = (error: unknown): boolean => /malformed JSON/i.test(String(error));
 
 /** 公開と同じ batch で流す照合。公開する物と、いまのきっかけのタグに、別の統括の物があれば公開ごと戻す。 */

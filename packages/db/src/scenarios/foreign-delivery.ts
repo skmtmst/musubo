@@ -1,44 +1,40 @@
-import { tenantOfAccountSql as tenantOf } from './reference-tenant.js';
+import { jstNow } from '../utils.js';
+import { allConditions, foreignFriendSql, friendOfOwnerCondition, type WriteCondition } from './reference-tenant.js';
 
-/** 別の統括のシナリオを始めてしまっている購読。知らせる店と、そこへ移した元のシナリオ。 */
-export interface ForeignScenarioDelivery {
-  noticeAccountId: string | null;
-  /** 知らせる店の統括のシナリオだけを返す。 */
-  movedFrom: { id: string; name: string } | null;
-}
+/** 友だちがシナリオを読んでよいか。登録・再開の書き込みと、送る直前の判定で同じ決まりを使う。 */
+export const friendCanReadScenario = (friendId: string, scenarioId: string): WriteCondition =>
+  friendOfOwnerCondition(friendId, { scenarioId });
 
 /**
- * 店のシナリオを、別の統括の友だちが読んでいないか。
- *
- * 移動先を確かめる前に始まった購読が残っていると、つながっている別の店の友だちへ本文が届く。
- * 店が決まっていない友だちは統括を決められず、その店のシナリオを自分で始めた人には届けるので、
- * 別の統括のシナリオを読み終えた直後に、完了後の移動で始まった購読だけを対象にする。
+ * シナリオ currentId から、友だちが前に読んでいた previousId へ戻してよいか。
+ * どちらも友だちが読めて、シナリオ同士も別の統括の物でないこと。全店共通のシナリオは、どちらの側でも断らない。
  */
+export const canResumePreviousScenario = (friendId: string, currentId: string, previousId: string): WriteCondition => allConditions(
+  friendCanReadScenario(friendId, previousId), friendCanReadScenario(friendId, currentId), {
+    sql: `NOT EXISTS (SELECT 1 FROM scenarios p JOIN scenarios c ON c.id = ? WHERE p.id = ? AND ${foreignFriendSql('p.line_account_id', 'c.line_account_id')})`,
+    binds: [currentId, previousId],
+  },
+);
+
+export interface ForeignScenarioDelivery { friendAccountId: string }
+
+/** 送る相手（購読した友だちと、実際に届ける友だち）に、別の統括の店の友だちがいるか。 */
 export async function findForeignScenarioDelivery(
-  db: D1Database,
-  enrollmentId: string,
+  db: D1Database, input: { scenarioId: string; friendIds: string[] },
 ): Promise<ForeignScenarioDelivery | null> {
   const row = await db.prepare(
-    `WITH current AS (
-       SELECT e.id, e.friend_id, e.scenario_id, e.started_at, f.line_account_id AS friend_account,
-              ${tenantOf('f.line_account_id')} AS friend_tenant, ${tenantOf('s.line_account_id')} AS scenario_tenant
-         FROM friend_scenarios e JOIN friends f ON f.id = e.friend_id JOIN scenarios s ON s.id = e.scenario_id
-        WHERE e.id = ? AND s.line_account_id IS NOT NULL
-     ), moved AS (
-       SELECT src.id, src.name, src.line_account_id AS account, ${tenantOf('src.line_account_id')} AS tenant
-         FROM current c JOIN friend_scenarios p ON p.friend_id = c.friend_id AND p.status = 'completed'
-         JOIN scenario_versions v ON v.id = p.published_version_id AND v.on_complete_mode = 'move' AND v.on_complete_scenario_id = c.scenario_id
-         JOIN scenarios src ON src.id = p.scenario_id
-        WHERE ${tenantOf('src.line_account_id')} <> c.scenario_tenant
-          AND unixepoch(c.started_at) - unixepoch(p.updated_at) BETWEEN 0 AND 60
-        ORDER BY p.updated_at DESC LIMIT 1
-     )
-     SELECT COALESCE(c.friend_account, m.account) AS account,
-            CASE WHEN c.friend_account IS NULL OR m.tenant = c.friend_tenant THEN m.id END AS moved_id,
-            CASE WHEN c.friend_account IS NULL OR m.tenant = c.friend_tenant THEN m.name END AS moved_name
-       FROM current c LEFT JOIN moved m ON 1 = 1
-      WHERE CASE WHEN c.friend_account IS NULL THEN m.id IS NOT NULL ELSE c.friend_tenant <> c.scenario_tenant END`,
-  ).bind(enrollmentId).first<{ account: string | null; moved_id: string | null; moved_name: string | null }>();
-  if (!row) return null;
-  return { noticeAccountId: row.account, movedFrom: row.moved_id ? { id: row.moved_id, name: row.moved_name ?? '' } : null };
+    `SELECT f.line_account_id AS account FROM friends f JOIN scenarios s ON s.id = ?
+      WHERE f.id IN (SELECT value FROM json_each(?)) AND ${foreignFriendSql('f.line_account_id', 's.line_account_id')} LIMIT 1`,
+  ).bind(input.scenarioId, JSON.stringify(input.friendIds)).first<{ account: string }>();
+  return row ? { friendAccountId: row.account } : null;
+}
+
+/** 動いている購読を止める。止めた行があれば true。 */
+export async function stopFriendScenario(db: D1Database, friendId: string, scenarioId: string): Promise<boolean> {
+  const result = await db.prepare(
+    `UPDATE friend_scenarios
+        SET confirmation_revision = confirmation_revision + 1, status = 'paused', pause_reason = 'delivery_failed', updated_at = ?
+      WHERE friend_id = ? AND scenario_id = ? AND status IN ('active', 'delivering')`,
+  ).bind(jstNow(), friendId, scenarioId).run();
+  return Boolean(result.meta.changes);
 }

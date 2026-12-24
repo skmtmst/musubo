@@ -36,6 +36,8 @@ const PINNED_SOURCE = {
 };
 
 const dbMocks = vi.hoisted(() => ({
+  findForeignScenarioDelivery: vi.fn(async () => null),
+  scenarioTagCondition: vi.fn((scenarioId: string, tagId: string) => ({ sql: 'tag', binds: [scenarioId, tagId] })),
   getScenarioById: vi.fn(),
   isOperationCapabilityStopped: vi.fn(async () => false),
   getScenarioPublishedVersion: vi.fn(),
@@ -579,6 +581,6 @@ describe('on_reach_tag', () => {
     await pushImmediateFirstStep(db, 'friend-1', 'scn-1', ctx, {
       enrollment: { id: 'fs-1', current_step_order: 0 },
     });
-    expect(dbMocks.addTagToFriend).toHaveBeenCalledWith(db, 'friend-1', 'tag-9', { fromScenarioId: 'scn-1' });
+    expect(dbMocks.addTagToFriend).toHaveBeenCalledWith(db, 'friend-1', 'tag-9', { onlyIf: { sql: 'tag', binds: ['scn-1', 'tag-9'] } });
   });
 });

@@ -31,7 +31,7 @@ export async function moveAfterCompletion(db: D1Database, input: MoveInput): Pro
       if (failure) break;
       const targetId = input.targetId!;
       await runScenarioOp(db, input.friendId, input.scenarioId, { op: 'start', scenarioId: targetId, restart: 'from_start' },
-        undefined, friendMoveCondition({ ...input, targetId }));
+        () => friendMoveCondition({ ...input, targetId }));
       return;
     } catch {
       failure = 'not_started';

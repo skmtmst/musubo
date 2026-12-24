@@ -48,7 +48,6 @@ export {
 } from './snapshots.js';
 export {
   isResourceInScenarioAccount,
-  scenarioInAccountCondition,
   validateScenarioActionReferences,
   findScenarioReferenceMismatches,
 } from './references.js';
@@ -58,6 +57,13 @@ export {
   findOtherTenantResource,
   tenantOfAccountSql,
   scenarioTagCondition,
+  friendOfOwnerCondition,
+  ownedResourceCondition,
+  sameTenantResourceCondition,
+  allConditions,
+  conditionHolds,
+  abortFieldWriteUnless,
+  type ScenarioReferenceOwner,
   type WriteCondition,
   scenarioResourceMissingMessage,
 } from './reference-tenant.js';
@@ -68,7 +74,7 @@ export {
   ScenarioMoveTargetError,
   type ScenarioMoveBlock,
 } from './move-target.js';
-export { findForeignScenarioDelivery, type ForeignScenarioDelivery } from './foreign-delivery.js';
+export { findForeignScenarioDelivery, canResumePreviousScenario, friendCanReadScenario, stopFriendScenario, type ForeignScenarioDelivery } from './foreign-delivery.js';
 export {
   findBranchCycle,
   ScenarioPublishCycleError,

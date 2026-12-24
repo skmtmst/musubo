@@ -1,3 +1,4 @@
+import type { WriteCondition } from '@line-crm/db';
 import { createAutomationActionExecutors, type AutomationActionExecutorDependencies } from '../features/automations/automation-action-executors/index.js';
 import { stableWebhookStepId } from './incoming-webhook-receipts.js';
 
@@ -6,6 +7,8 @@ export async function executeConfiguredAction(db: D1Database, input: {
   friendId: string; accountId?: string | null; source: string; sourceEventId: string;
   actionId: string; type: string; params: Record<string, unknown>;
   dependencies?: AutomationActionExecutorDependencies;
+  /** 呼び出し元の条件。予約とリマインダを書く瞬間にも成り立つ時だけ書く。 */
+  writeGuard?: WriteCondition;
 }): Promise<void> {
   const friend = await db.prepare('SELECT line_account_id FROM friends WHERE id = ?').bind(input.friendId)
     .first<{ line_account_id: string | null }>();
@@ -17,5 +20,6 @@ export async function executeConfiguredAction(db: D1Database, input: {
   await executor({ db, runId: key, lineAccountId: accountId, automationId: input.source,
     automationVersionId: input.source, friendId: input.friendId, sourceEventId: input.sourceEventId,
     inputEvent: { type: input.source }, action: { id: input.actionId, type: input.type, params: input.params, onFailure: 'stop' },
-    stepExecutionId: key, idempotencyKey: key, attemptNumber: 1, commonActionVersionId: null, isTest: false });
+    stepExecutionId: key, idempotencyKey: key, attemptNumber: 1, commonActionVersionId: null, isTest: false,
+    ...(input.writeGuard ? { writeGuard: input.writeGuard } : {}) });
 }

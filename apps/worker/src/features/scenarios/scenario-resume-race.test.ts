@@ -34,7 +34,7 @@ for (const changed of ['completed', 'unpublished'] as const) {
     };
     await expect(runScenarioOp(f.db, 'f', 'old', {
       op: 'start', scenarioId: 'new', restart, rememberPrevious: true,
-    }, 'answer')).rejects.toThrow();
+    }, null, 'answer')).rejects.toThrow();
     expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({ status: 'active' });
     expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='new'").get()).toEqual({ status: changed === 'completed' ? 'completed' : restart === 'from_read' ? 'paused' : 'active' });
   });
