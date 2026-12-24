@@ -409,6 +409,20 @@ describe('今の操作 × 途中の行動 × 返事（離れた後の返事は�
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(screen.queryByText('移動しています…')).toBeNull();
   });
+  it.each(REPLIES)('系列店への移動の返事（%s）は、戻ってから始めた次の押下（仮押さえ）の送信中を消さない', async (reply) => {
+    prime();
+    const started = await OPS['系列店への移動（日時）']!();
+    await LEAVE['戻ってから進む']();
+    await settle();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    click('この時刻で進む');
+    await waitCalls(seat.hold, 1);
+    await settle();
+    const before = snapshot();
+    await act(async () => { started.deliver(reply); });
+    await settle();
+    expect(snapshot()).toEqual(before);
+  });
   it('一覧の読み込みの途中で戻ると、［予約の一覧で確かめる］は読み込み中のまま残らない', async () => {
     prime();
     await OPS['一覧の読み込み（一覧）']!();
