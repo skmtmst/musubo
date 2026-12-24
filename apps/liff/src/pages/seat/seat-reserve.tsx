@@ -1,4 +1,4 @@
-import { defaultRestaurantReservationForm,restaurantCourseServesIn,restaurantReservationAnswerError } from '@line-crm/shared';
+import { DEFAULT_ALLERGY_OPTIONS,defaultRestaurantReservationForm,restaurantCourseServesIn,restaurantReservationAnswerError } from '@line-crm/shared';
 import { useRequestGeneration } from '../../lib/use-request-generation.js';
 import { FieldError } from '../../components/forms/controls.js';
 import Card from '../../components/ui/card.js';
@@ -47,6 +47,7 @@ import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
 import SeatMine from './seat-mine.js';
+import { EMPTY_ALLERGY_DRAFT, allergyPayload, allergyRejected, type AllergyDraft } from '../../lib/allergy-choice.js';
 const loadSeatWaitlistSheet = () => import('../../components/seat-waitlist-sheet.js');
 const loadWaitlistOffer = () => import('../../components/waitlist-offer-content.js');
 const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
@@ -72,6 +73,12 @@ const SUBMITTING_TITLES: Record<SubmittingKind, string> = {
 };
 
 /** 選んだ日が帯に入るよう、帯の始まりを最小限だけ動かす。今日より早い日は出さない。 */
+/** アレルギーを聞く店だけ、その欄名（完了・自分の予約で答えを見せる）。 */
+function allergyLabel(store: Store): string | undefined {
+  const field = (store.reservationForm?.definition ?? defaultRestaurantReservationForm()).fields.find(item => item.id === 'allergy');
+  return field?.enabled === false ? undefined : field?.label;
+}
+
 function stripStartFor(current: string, picked: string, today: string): string {
   const start = current || today;
   if (picked < start) return picked < today ? today : picked;
@@ -141,7 +148,13 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
   const [note, setNote] = useState('');
   const [phone, setPhone] = useState('');
   const [birthday, setBirthday] = useState('');
-  const [allergy,setAllergy]=useState('');
+  /* アレルギーは選ぶ形（管理画面と同じ候補）。候補を確かめられない時だけ、選んだ物を「そのほか」で送る。 */
+  const [allergy,setAllergy]=useState<AllergyDraft>(EMPTY_ALLERGY_DRAFT);
+  const [allergyAsOther,setAllergyAsOther]=useState(false);
+  const [allergyError,setAllergyError]=useState<string|null>(null);
+  const allergyRejections=useRef(0);
+  /* 確定がすでに受け付け済みで、あとから変えた内容が届かなかった時の知らせ。 */
+  const [doneNotice,setDoneNotice]=useState<string|null>(null);
   const [guestCount, setGuestCount] = useState(defaultGuests);
   const [date, setDate] = useState('');
   const [startsAt, setStartsAt] = useState<string | null>(null);
@@ -638,9 +651,20 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     if (!store || busyRef.current) return;
     // 変更は、今の空きで時刻が空いている時だけ送る（端末の戻る・進むで開いた確認から満席の時刻を送らない）。
     if (target && !(slot && slotOpen)) return;
-    const problem = target ? '' : restaurantReservationAnswerError(store.reservationForm?.definition??defaultRestaurantReservationForm(),{customerName,customerPhone:phone,customerBirthday:birthday,allergyNote:allergy,note}) || noteProblem(note) || phoneProblem(phone);
-    if (problem) {
-      setError(problem);
+    const definition = store.reservationForm?.definition??defaultRestaurantReservationForm();
+    const allergyOn = !target && definition.fields.find(field=>field.id==='allergy')?.enabled !== false;
+    const allergyAnswer = allergyOn ? allergyPayload(allergy, store.allergyOptions, allergyAsOther) : null;
+    const allergies = allergyAnswer?.ok ? allergyAnswer.allergies : undefined;
+    // 必須の確かめは確定の口と同じ関数・同じ値（選んだ形）で行う。
+    const allergyProblem = allergyAnswer && !allergyAnswer.ok ? allergyAnswer.problem
+      : allergyOn ? restaurantReservationAnswerError({...definition,fields:definition.fields.filter(field=>field.id==='allergy')},{allergies}) : null;
+    setAllergyError(allergyProblem || null);
+    // 直す欄が見える所まで動かす。窓は勝手に開かない。
+    if (allergyProblem) document.querySelector('[data-allergy-field]')?.scrollIntoView?.({block:'center'});
+    // アレルギーの直す所は欄の下だけに出す（画面の下の知らせと二重にしない）。ほかの欄の直す所は今までどおり下に出す。
+    const problem = target ? '' : restaurantReservationAnswerError({...definition,fields:definition.fields.filter(field=>field.id!=='allergy')},{customerName,customerPhone:phone,customerBirthday:birthday,note}) || noteProblem(note) || phoneProblem(phone);
+    if (problem || allergyProblem) {
+      setError(problem || null);
       return;
     }
     const requestGeneration = mutation.begin();
@@ -659,11 +683,13 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
         : await restaurantBookingApi.confirm(hold!.id, hold!.version, {
             note: note.trim() || null,
             customerPhone: normalizePhone(phone) || null,
-            customerName:customerName.trim(),allergyNote:allergy.trim()||null,expectedFormVersion:store.reservationForm?.version??0,
+            customerName:customerName.trim(),expectedFormVersion:store.reservationForm?.version??0,
+            ...(allergies?.length ? {allergies} : {}),
             ...(birthday.trim() ? {customerBirthday:birthday.trim()} : {}),
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
       if (!mutation.isCurrent(requestGeneration)) return;
+      setDoneNotice(null);
       setResult({ booking: r.data, changed: !!target });
       setHold(null);
       setTarget(null);
@@ -673,6 +699,22 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       if (!mutation.isCurrent(requestGeneration)) return;
       logFailure(target ? 'seat-reschedule' : 'seat-confirm', e);
       setError(seatErrorMessage(e));
+      // お店の候補が変わった・古い画面のままだった：候補を読み直す。2回目からは選んだ物を「そのほか」で送り、行き止まりにしない。
+      if(!target && allergies?.length && allergyRejected(e)){
+        setError('お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「予約する」を押してください');
+        if(allergyRejections.current++>0){setAllergyAsOther(true);}
+        else{try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration)){setStore(fresh.data);if(!fresh.data.allergyOptions)setAllergyAsOther(true);}}catch{if(mutation.isCurrent(requestGeneration))setAllergyAsOther(true);}}
+      }
+      // 送り直しより前の確定が届いていた：受け付けた内容（お店に届いた方）を見せる。
+      if(!target && hold && (e as {body?:{error?:string}}).body?.error==='request_conflict'){
+        try{
+          const saved=(await restaurantBookingApi.mine(store.id)).data.find(row=>row.id===hold.id&&row.status==='confirmed');
+          if(saved&&mutation.isCurrent(requestGeneration)){
+            setDoneNotice('ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。');
+            setResult({booking:saved,changed:false});setHold(null);requestId.current=null;setView('done');
+          }
+        }catch(cause){logFailure('seat-confirm-reload',cause);}
+      }
       if((e as {body?:{error?:string}}).body?.error==='reservation_form_changed'){
         try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration))setStore(fresh.data);}catch{setError('予約フォームを読み直せませんでした。通信を確認して、もう一度お試しください');}
       }
@@ -864,7 +906,11 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     setNote('');
     setPhone('');
     setBirthday('');
-    setAllergy('');
+    setAllergy(EMPTY_ALLERGY_DRAFT);
+    setAllergyAsOther(false);
+    setAllergyError(null);
+    allergyRejections.current=0;
+    setDoneNotice(null);
     setTarget(null);
     setResult(null);
     setStartsAt(null);
@@ -1040,8 +1086,12 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
                 onName={setCustomerName}
                 birthday={birthday}
                 onBirthday={setBirthday}
-                allergy={target?.allergyNote??allergy}
-                onAllergy={setAllergy}
+                allergy={allergy}
+                allergyOptions={store.allergyOptions ?? DEFAULT_ALLERGY_OPTIONS}
+                savedAllergy={target ?? undefined}
+                onAllergy={next=>{setAllergy(next);setAllergyError(null);}}
+                allergyError={allergyError}
+                busy={busy}
                 // 確認は仮押さえした中身で出す（確定はこの仮押さえを送る）。
                 startsAt={!target && hold ? hold.startsAt : slot.startsAt}
                 endsAt={!target && hold ? hold.endsAt : slot.endsAt}
@@ -1069,11 +1119,14 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
               cancelDeadlineMinutesBefore={minutes}
               changed={result.changed}
               completionMessage={store.reservationForm?.definition.completionMessage}
+              allergyLabel={allergyLabel(store)}
+              notice={doneNotice}
             />
           )}
           {view === 'mine' && (
             <SeatMine
               rows={mine}
+              allergyLabel={allergyLabel(store)}
               timeZone={store.timezone}
               cancelDeadlineMinutesBefore={minutes}
               loading={mineLoading}

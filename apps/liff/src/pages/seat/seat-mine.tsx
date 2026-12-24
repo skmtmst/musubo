@@ -1,5 +1,5 @@
 import FieldError from '../../components/ui/field-error.js';
-import type { CustomerSeatWaitlist, RestaurantCustomerBooking } from '@line-crm/shared';
+import { restaurantReservationAllergyAnswer, type CustomerSeatWaitlist, type RestaurantCustomerBooking } from '@line-crm/shared';
 import LoadingView, { InlineStatus } from '../../components/loading-view.js';
 import Card from '../../components/ui/card.js';
 import Badge from '../../components/ui/badge.js';
@@ -41,6 +41,7 @@ export function activeStoreWaitlists(
  */
 export default function SeatMine({
   rows,
+  allergyLabel,
   timeZone,
   cancelDeadlineMinutesBefore,
   loading = false,
@@ -63,6 +64,8 @@ export default function SeatMine({
   onOpenWaitlistOffer,
 }: {
   rows: RestaurantCustomerBooking[];
+  /** アレルギーを聞く店の欄名。予約の答えを1行で見せる（答えていなければ「未回答」）。 */
+  allergyLabel?: string;
   timeZone: string;
   cancelDeadlineMinutesBefore: number;
   loading?: boolean;
@@ -116,6 +119,11 @@ export default function SeatMine({
             <p className="text-[13px] leading-5 text-liff-sub">
               {`${b.guestCount}名・${STATUS_LABEL[b.status] ?? b.status}`}
             </p>
+            {allergyLabel && b.status === 'confirmed' ? (() => {
+              const text = `${allergyLabel}：${restaurantReservationAllergyAnswer(b).text ?? '未回答'}`;
+              // 食べ物の安全に関わるので省略しない（折り返して全部見せる）。
+              return <p className="break-words text-xs leading-[18px] text-liff-sub [word-break:auto-phrase]">{text}</p>;
+            })() : null}
             {cancelled ? null : late ? (
               <p className="mt-2 text-[13px] leading-6 text-liff-sub">
                 取り消し・変更の締め切りを過ぎました。お店へ直接ご連絡ください。

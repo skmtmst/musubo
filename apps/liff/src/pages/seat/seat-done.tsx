@@ -1,4 +1,4 @@
-import type { RestaurantCustomerBooking } from '@line-crm/shared';
+import { restaurantReservationAllergyAnswer, type RestaurantCustomerBooking } from '@line-crm/shared';
 import StatusView from '../../components/ui/status-view.js';
 import CompletionPanel from '../../components/ui/completion-panel.js';
 import Card from '../../components/ui/card.js';
@@ -14,7 +14,7 @@ export default function SeatDone({
   storeName,
   timeZone,
   cancelDeadlineMinutesBefore,
-  changed,completionMessage,
+  changed,completionMessage,allergyLabel,notice,
 }: {
   booking: RestaurantCustomerBooking;
   /** コースの1名の料金（税込）。分からないときは合計を出さない。 */
@@ -25,6 +25,10 @@ export default function SeatDone({
   /** 変更のあと。題を「変更しました」にする。 */
   changed: boolean;
   completionMessage?:string;
+  /** アレルギーを聞く店の欄名。聞かない店は出さない。 */
+  allergyLabel?:string;
+  /** 受け付け済みの予約に、あとから変えた内容が届かなかったときの知らせ。 */
+  notice?:string|null;
 }) {
   if (!Object.hasOwn(STATUS_LABEL, booking.status) || !Number.isFinite(Date.parse(booking.startsAt))) {
     return <CompletionPanel designNode="kxmnZ">
@@ -38,6 +42,7 @@ export default function SeatDone({
     ['人数', `${booking.guestCount}名`],
     ...(booking.courseName ? [['コース', booking.courseName] as [string, string]] : []),
     ...(total ? [['合計', total] as [string, string]] : []),
+    ...(allergyLabel ? [[allergyLabel, restaurantReservationAllergyAnswer(booking).text ?? '未回答'] as [string, string]] : []),
     ['お店', storeName],
     ['状態', booking.status === 'confirmed' ? '確定' : STATUS_LABEL[booking.status] ?? booking.status],
   ];
@@ -50,6 +55,7 @@ export default function SeatDone({
         title={changed ? 'ご予約を変更しました' : 'ご予約を受け付けました'}
         body={`${!changed&&completionMessage?completionMessage:'ご予約の内容をご確認ください。'}\n${changeRule(booking.startsAt, cancelDeadlineMinutesBefore, timeZone)}。`}
       />
+      {notice ? <p role="status" className="text-[13px] leading-6 text-liff-wait-ink">{notice}</p> : null}
       <Card className="px-3.5 py-1">
       <dl>
         {rows.map(([k, v]) => (
