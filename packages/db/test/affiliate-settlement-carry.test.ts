@@ -363,9 +363,13 @@ describe('振込データと締めの金額の照合', () => {
   });
   const TOTAL_UP = "UPDATE affiliate_settlements SET total_amount_minor = total_amount_minor + 100 WHERE id = 's'";
   const LINE_DOWN = "UPDATE affiliate_settlement_lines SET amount_minor = amount_minor - 1 WHERE settlement_id = 's' AND affiliate_id = 'affiliate-1'";
-  const SWAP = "UPDATE affiliate_settlement_lines SET amount_minor = amount_minor + CASE affiliate_id WHEN 'affiliate-1' THEN 100 ELSE -100 END WHERE settlement_id = 's'";
+  // 田中さんは2行なので +200円、もう1人は1行で -200円。
+  const SWAP = "UPDATE affiliate_settlement_lines SET amount_minor = amount_minor + CASE affiliate_id WHEN 'affiliate-1' THEN 100 ELSE -200 END WHERE settlement_id = 's'";
   // 田中さんは2行で -200円、もう1人は1行で1,600円。合計は1,400円のまま。
   const NEGATIVE = "UPDATE affiliate_settlement_lines SET amount_minor = CASE affiliate_id WHEN 'affiliate-1' THEN -100 ELSE 1600 END WHERE settlement_id = 's'";
+  const NEGATIVE_TOTAL = "UPDATE affiliate_settlements SET total_amount_minor = 1600 WHERE id = 's'";
+  const EXTRA = `INSERT INTO affiliate_payout_batch_lines (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code, bank_name, branch_code, branch_name, account_type, account_number_encrypted, account_last4, account_holder_name)
+    SELECT 'extra', b.id, l.id, 'affiliate-3', 50, '0001', '銀行', '001', '本店', 'ordinary', 'x', '1111', 'ﾀﾅｶ' FROM affiliate_payout_batches b, affiliate_settlement_lines l WHERE l.settlement_id <> 's' LIMIT 1`;
   const GONE = "UPDATE affiliate_settlement_lines SET status = 'withheld' WHERE settlement_id = 's' AND affiliate_id = 'affiliate-2'";
   let settlementId = '';
   const change = (sql: string) => { expect(sqlite.prepare(sql.replaceAll("'s'", `'${settlementId}'`)).run().changes).toBeGreaterThan(0); };
@@ -391,8 +395,10 @@ describe('振込データと締めの金額の照合', () => {
     await bank('2');
   });
 
-  it.each([['締めの合計が違う', TOTAL_UP], ['行の合計が違う', LINE_DOWN], ['マイナスの人がいて、払う額が締めの合計を超える', NEGATIVE]])('%s時は、振込データを作らない', async (_name, sql) => {
-    change(sql);
+  it.each([['締めの合計が違う', [TOTAL_UP]], ['行の合計が違う', [LINE_DOWN]], ['マイナスの人がいて、払う額が締めの合計を超える', [NEGATIVE]],
+    ['マイナスの人がいて、払う額が行の合計を超える', [NEGATIVE, NEGATIVE_TOTAL]],
+  ])('%s時は、振込データを作らない', async (_name, sqls) => {
+    sqls.forEach(change);
     expect(await make()).toEqual({ kind: 'amount_mismatch' });
     expect([count('affiliate_payout_batches'), count('affiliate_payout_batch_lines')]).toEqual([0, 0]);
   });
@@ -420,6 +426,7 @@ describe('振込データと締めの金額の照合', () => {
   it.each([
     ['締めの合計', TOTAL_UP], ['締めの行', LINE_DOWN], ['締めの人ごとの額', SWAP], ['締めの1人の行が対象外になり、金額', GONE],
     ['振込データの合計', 'UPDATE affiliate_payout_batches SET total_amount_minor = 1500'],
+    ['締めに居ない人の行が入って、振込データの行', EXTRA],
     ['振込データの行', "UPDATE affiliate_payout_batch_lines SET amount_minor = amount_minor + 1 WHERE affiliate_id = 'affiliate-2'"],
   ])('%sが締めと合わない振込データは、書き出さない', async (_name, sql) => {
     const batch = await made();
