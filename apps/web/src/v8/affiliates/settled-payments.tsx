@@ -59,6 +59,20 @@ function recordState(record: AffiliateSettlementRecord): { text: string; action:
   }
 }
 
+type StatementSend = Awaited<ReturnType<typeof api.affiliates.createStatement | typeof api.affiliates.resendStatementNotice>>
+/**
+ * 明細か知らせを送り、断られた理由も結果として返す。
+ * この操作には入力欄が無いので、理由は欄へ渡さず、呼ぶ側が一覧の上に出す。
+ */
+async function sendStatement(send: () => Promise<StatementSend>): Promise<{ response?: StatementSend; failure?: unknown }> {
+  try {
+    const response = await send()
+    return response.success ? { response } : { failure: new Error(response.error) }
+  } catch (failure) {
+    return { failure }
+  }
+}
+
 /** 1人の確定した支払いの一覧。明細を後から1回だけ作り、送れなかった知らせだけを送り直す。 */
 export function SettledPayments({ person, accountId, readonly, settlementKey }: {
   person: Person
@@ -129,10 +143,23 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
     setUnsure(null)
     const scope = { lineAccountId: accountId, settlementId: record.settlementId, affiliateId: person.id }
     try {
-      const response = action === 'resend'
-        ? await api.affiliates.resendStatementNotice(record.statement!.id, scope)
-        : await api.affiliates.createStatement({ ...scope, expectedVersion: record.version }, key)
-      if (!response.success) throw new Error(response.error)
+      const { response, failure } = await sendStatement(() => action === 'resend'
+        ? api.affiliates.resendStatementNotice(record.statement!.id, scope)
+        : api.affiliates.createStatement({ ...scope, expectedVersion: record.version }, key))
+      if (!response) {
+        if (!here()) {
+          notifyToast(isUncertainFailure(failure)
+            ? `${person.name} の${action === 'resend' ? '知らせを送り直せたか' : '明細を作れたか'}、確認できていません。もう一度開いて確かめてください。`
+            : `${person.name}：${describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')}`, { tone: 'error' })
+          return
+        }
+        /* 断られた時は、窓を開いた時の版や状態が古いことがある。閉じて、今の状態から選び直してもらう。 */
+        if (isUncertainFailure(failure)) setUnsure(action)
+        else setRefused(asSentence(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')))
+        setTarget(null)
+        await load()
+        return
+      }
       if (response.notificationStatus === 'sent') {
         notifyToast(action !== 'resend' ? `${person.name} の支払明細を作り、LINEで知らせました。`
           : response.notificationAttempted === false ? `${person.name} へのLINEの知らせは、すでに送れていました。`
@@ -143,18 +170,6 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
         notifyToast('支払明細はありますが、LINEの知らせを確かめてください。')
       }
       if (!here()) return
-      setTarget(null)
-      await load()
-    } catch (failure) {
-      if (!here()) {
-        notifyToast(isUncertainFailure(failure)
-          ? `${person.name} の${action === 'resend' ? '知らせを送り直せたか' : '明細を作れたか'}、確認できていません。もう一度開いて確かめてください。`
-          : `${person.name}：${describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')}`, { tone: 'error' })
-        return
-      }
-      /* 断られた時は、窓を開いた時の版や状態が古いことがある。閉じて、今の状態から選び直してもらう。 */
-      if (isUncertainFailure(failure)) setUnsure(action)
-      else setRefused(asSentence(describeApiFailure(failure, action === 'resend' ? '送り直し' : '作成')))
       setTarget(null)
       await load()
     } finally {
