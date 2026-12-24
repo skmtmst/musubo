@@ -83,6 +83,7 @@ export default function DateField({
   }
   const [focused, setFocused] = useState<Date>(startDate)
   const [view, setView] = useState<'days' | 'years' | 'months'>('days')
+  const [jumped, setJumped] = useState(false)
   const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -109,8 +110,10 @@ export default function DateField({
   const draftDate = parseDate(draftValue)
   const draftInvalid = Boolean(draftValue && (!draftDate || isDisabled(draftDate)))
   const stale = open && !inline && !acceptedValues.current.has(value)
-  const confirmDisabled = disabled || stale || draftInvalid
-  const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : disabled ? '日付を変更できません。' : undefined
+  // 年・月だけ選んで確定すると前の日付のまま閉じてしまうので、日を押すまで確定させない。
+  const dayMissing = jumped && !(draftDate && draftDate.getFullYear() === focused.getFullYear() && draftDate.getMonth() === focused.getMonth())
+  const confirmDisabled = disabled || stale || draftInvalid || dayMissing
+  const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : dayMissing ? '日を選んでください。' : disabled ? '日付を変更できません。' : undefined
 
   useEffect(() => {
     if (inline) setDraftValue(value)
@@ -142,6 +145,7 @@ export default function DateField({
     setDraftValue(value)
     setFocused(startDate())
     setView('days')
+    setJumped(false)
     setSlide(null)
     setOpen(true)
   }
@@ -198,11 +202,13 @@ export default function DateField({
     const next = new Date(year, monthIndex, 1)
     next.setDate(Math.min(focused.getDate(), new Date(year, monthIndex + 1, 0).getDate()))
     setSlide(null)
+    setJumped(true)
     setFocused(maxDate && next > maxDate ? maxDate : next)
   }
 
   const choose = (day: Date) => {
     if (isDisabled(day)) return
+    setJumped(false)
     const next = formatValue(day)
     if (inline) {
       setDraftValue(next)
@@ -314,7 +320,7 @@ export default function DateField({
           {!inline ? <div className={styles.footer}>
             <div className={styles.footerGroup}>
               {birthday ? null : <Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button>}
-              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => { setDraftValue(''); if (clearable) emitImmediate('') }}>消す</Button>
+              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => { setDraftValue(''); setJumped(false); if (clearable) emitImmediate('') }}>消す</Button>
             </div>
             <div className={styles.footerGroup}>
               <Button type="button" size="compact" variant="secondary" onClick={cancel}>キャンセル</Button>

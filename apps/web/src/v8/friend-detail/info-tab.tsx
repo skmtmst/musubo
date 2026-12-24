@@ -90,7 +90,7 @@ function FieldInput({ field, value, onChange, disabled, computed = false, id, ac
     )
   }
   if (field.type === 'date') {
-    return <SaveErrorField names={["value"]}><DateField birthday={field.fixedKey === 'birthday'} id={id} value={value} onChange={onChange} aria-labelledby={`${id}-label`} placeholder="（未設定）" /></SaveErrorField>
+    return <SaveErrorField names={["value"]}><DateField birthday={field.fixedKey === 'birthday' || /誕生日|生年月日/.test(field.name)} id={id} value={value} onChange={onChange} aria-labelledby={`${id}-label`} placeholder="（未設定）" /></SaveErrorField>
   }
   if (computed) return <TextField id={id} value={value} disabled readOnly aria-readonly="true" placeholder="（未設定）" />
   const inputType = field.type === 'number' ? 'number' : field.type === 'url' ? 'url' : field.type === 'tel' ? 'tel' : field.type === 'email' ? 'email' : 'text'
