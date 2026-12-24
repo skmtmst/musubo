@@ -277,6 +277,15 @@ describe('離れ方 × 予約の状態', () => {
         expect(vi.mocked(seat.confirm).mock.calls.at(-1)?.slice(0, 2)).toEqual(['h-1', 2]);
       }
     });
+    it('確かめている間は「確認できませんでした」を消し、確かめていますだけを出す', async () => {
+      await toUnconfirmed();
+      vi.mocked(seat.mine).mockReturnValueOnce(new Promise(() => {}));
+      fireEvent.click(screen.getByRole('button', { name: 'もう一度確かめる' }));
+      await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(2));
+      expect(screen.getByText('ご予約を確かめています…', { exact: false })).toBeTruthy();
+      expect(screen.queryByText(TEXT.unknown, { exact: false })).toBeNull();
+    });
+
     it('同じ時に2回押しても、照合は1回だけ', async () => {
       await toUnconfirmed();
       vi.mocked(seat.mine).mockReturnValueOnce(new Promise(() => {}));
@@ -622,6 +631,27 @@ describe('確定を送っている間に戻る × 予約の状態（送った返
       });
     });
   }
+});
+
+describe('確定の後の照合の途中に端末の戻る', () => {
+  it('古い照合の結果（まだ仮押さえ）を、門で確かめて進んだ日時の段に出さない', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByText('ご予約の内容');
+    let first!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    vi.mocked(seat.confirm).mockRejectedValueOnce(err(500));
+    vi.mocked(seat.mine).mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(1));
+    mineOnce('cancelled');
+    await act(async () => { go(-1); });
+    await expectBackOnPick('cancelled');
+    await act(async () => { first({ success: true, data: [rowFor('held')] }); });
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
+    expect(screen.queryByText(TEXT.notSent, { exact: false })).toBeNull();
+    expect(screen.queryByText('ご予約の内容')).toBeNull();
+  });
 });
 
 type ReleaseReply = 'ok' | '409' | '500' | 'network' | 'shape';

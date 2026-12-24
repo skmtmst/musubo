@@ -58,4 +58,16 @@ describe('別の店の画面へ替わった時', () => {
     // 前の店の控えは端末に残り、その店で開いた時に照合する。
     expect(await storedUnconfirmedHold('a')).toBe('h-a');
   });
+
+  it('控えを読んでいる途中に替わっても、前の店の控えを読み直さず、この店の門は開く', async () => {
+    await rememberUnconfirmedHold('a', 'h-a');
+    const { result, rerender } = renderHook((props: ReturnType<typeof deps>) => useSeatUnconfirmed(props), { initialProps: deps('a') });
+    // 控えの読み取り（非同期）が終わる前に、別の店の画面へ替わる。
+    rerender(deps('b'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(restaurantBookingApi.mine).not.toHaveBeenCalled();
+    expect(result.current.unconfirmedId).toBeNull();
+    await expect(Promise.resolve(result.current.holdGate('done'))).resolves.toBe(true);
+    expect(await storedUnconfirmedHold('a')).toBe('h-a');
+  });
 });
