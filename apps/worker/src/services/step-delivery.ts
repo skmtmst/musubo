@@ -56,6 +56,7 @@ import {
 export { SUPPORTED_CONDITION_TYPES, type ConditionType, isSupportedConditionType, evaluateCondition };
 import { runScenarioActions, resumePreviousScenario, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
 import { moveAfterCompletion } from './scenario-completion-move.js';
+import { stopForeignScenarioDelivery } from './scenario-foreign-delivery.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
 import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
@@ -260,6 +261,9 @@ async function processSingleDelivery(
     await completeFriendScenario(db, fs.id);
     return false;
   }
+
+  if (scenarioRow.line_account_id && enrolledFriend.line_account_id !== scenarioRow.line_account_id
+    && await stopForeignScenarioDelivery(db, fs.id)) return false;
 
   const friend = await resolveScenarioDeliveryFriend(
     db,
@@ -557,7 +561,7 @@ async function processSingleDelivery(
   // 失敗してもログに残すだけで配信フローは止めない。
   if (currentStep.on_reach_tag_id) {
     try {
-      await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id);
+      await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id, { fromScenarioId: fs.scenario_id });
     } catch (err) {
       logger.error("step_delivery.attach_reach_tag_failed");
     }

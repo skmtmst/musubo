@@ -29,8 +29,9 @@ export async function prepareQuestionActionsDetail(
 ): Promise<QuestionActionsIssue | null> {
   const fail422 = (message: string): QuestionActionsIssue => ({ message, status: 422 })
   if (!question) return null
-  const otherTenant = await findOtherTenantResource(db, accountId, collectQuestionResources(question))
-  if (otherTenant) return fail422(scenarioResourceMissingMessage(otherTenant))
+  // 保存の時は、無い物も別の統括の物と同じ結果にする。保存した後で消えた物は、押された時にその処理だけを飛ばす。
+  const unusable = await findOtherTenantResource(db, accountId, collectQuestionResources(question), { includeMissing: pin })
+  if (unusable) return fail422(scenarioResourceMissingMessage(unusable))
   for (const [choiceIndex, choice] of (question?.choices ?? []).entries()) {
     const bad = questionActionsError(choice.actions)
     if (bad) return fail422(bad)

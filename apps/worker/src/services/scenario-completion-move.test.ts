@@ -59,6 +59,7 @@ beforeEach(async () => {
        VALUES ('owner-1', 'owner', 'owner', ?, 1, 'active', ?, '[]', 'full')`, KEY, DEFAULT_TENANT_ID);
   insertScenario('source', 'acc-1');
   insertScenario('shared', null);
+  insertScenario('source-shop2', 'acc-2');
   insertScenario('other-source', 'acc-other');
   insertScenario('next', 'acc-1');
   insertScenario('next-shop2', 'acc-2');
@@ -115,6 +116,22 @@ const deliver = () => processStepDeliveries(testDb.db, {
 } as never);
 const statusOf = (scenarioId: string, friendId: string) =>
   get<{ status: string } | undefined>('SELECT status FROM friend_scenarios WHERE scenario_id = ? AND friend_id = ?', scenarioId, friendId)?.status;
+/** 登録の文を作る瞬間（移動先を確かめ終えた後）に、ほかの人の変更を1回だけ割り込ませる。 */
+function deliverWithChange(targetId: string, change: () => void) {
+  const prepare = testDb.db.prepare.bind(testDb.db);
+  let done = false;
+  const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+    const statement = prepare(sql);
+    if (!/INSERT OR IGNORE INTO friend_scenarios/.test(sql)) return statement;
+    const bind = statement.bind.bind(statement);
+    statement.bind = (...args: unknown[]) => {
+      if (!done && args.includes(targetId)) { done = true; change(); }
+      return bind(...args);
+    };
+    return statement;
+  });
+  return deliver().finally(() => { spy.mockRestore(); expect(done).toBe(true); });
+}
 const notices = () => list<{ line_account_id: string | null; title: string; body: string; metadata: string }>(
   `SELECT line_account_id, title, body, metadata FROM notifications WHERE event_type = 'scenario_move_unavailable' ORDER BY rowid`);
 
@@ -185,6 +202,8 @@ describe('配り終えた時の移動', () => {
     ['全店共通 → 統括の指定が無い店', 'shared', 'next-shop2', 'friend-2'],
     ['全店共通 → 全店共通', 'shared', 'next-shared', 'friend-2'],
     ['店がまだ決まっていない友だち', 'shared', 'next', 'friend-none'],
+    ['統括の指定が無い店 → 同じ店', 'source-shop2', 'next-shop2', 'friend-2'],
+    ['統括の指定が無い店 → 全店共通', 'source-shop2', 'next-shared', 'friend-2'],
   ])('%s は移動して、次の本文も届く', async (_label, id, target, friend) => {
     await publishWithTarget(id, target);
     enroll(id, friend);
@@ -203,6 +222,14 @@ describe('配り終えた時の移動', () => {
     enroll('shared', 'linked-1');
     await deliver();
     expect(statusOf('next-shop2', 'linked-1')).toBe('active');
+    run(`UPDATE friend_scenarios SET next_delivery_at = '2026-01-01T00:00:00+09:00' WHERE status = 'active'`);
+    await deliver();
+    expect(sends).toEqual([
+      { to: 'U-linked-1', text: '本文-shared' },
+      { to: 'U-linked-2', text: '本文-next-shop2' },
+    ]);
+    expect(statusOf('next-shop2', 'linked-1')).toBe('completed');
+    expect(notices()).toEqual([]);
   });
 
   it.each([
@@ -227,8 +254,9 @@ describe('配り終えた時の移動', () => {
     const sent = notices();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ line_account_id: 'acc-1', title: `シナリオ「名前-${id}」の完了後の移動ができませんでした` });
-    expect(JSON.parse(sent[0]!.metadata)).toMatchObject({ scenarioId: id, reason });
-    if (target) expect(sent[0]!.title + sent[0]!.body).not.toContain(target);
+    const version = get<{ v: string }>('SELECT current_published_version_id AS v FROM scenarios WHERE id = ?', id).v;
+    expect(JSON.parse(sent[0]!.metadata)).toEqual({ scenarioId: id, reason, versionId: version });
+    if (target) expect(JSON.stringify(sent[0])).not.toContain(target);
   });
 
   it.each([
@@ -253,9 +281,65 @@ describe('配り終えた時の移動', () => {
     enroll('source', 'friend-1');
     enroll('running', 'friend-1');
     run(`UPDATE friend_scenarios SET next_delivery_at = '2099-01-01T00:00:00+09:00' WHERE scenario_id = 'running'`);
+    enroll('next', 'friend-1');
+    run(`UPDATE friend_scenarios SET status = 'completed', next_delivery_at = NULL WHERE scenario_id = 'next'`);
+    const history = get('SELECT * FROM friend_scenarios WHERE scenario_id = ?', 'next');
     await deliver();
-    expect([statusOf('source', 'friend-1'), statusOf('next', 'friend-1')]).toEqual(['completed', undefined]);
+    expect(statusOf('source', 'friend-1')).toBe('completed');
+    expect(list('SELECT * FROM friend_scenarios WHERE scenario_id = ?', 'next')).toEqual([history]);
     expect(notices().map((notice) => JSON.parse(notice.metadata).reason)).toEqual(['not_started']);
+  });
+
+  it('移動先を読み終えていた友だちは、前の購読を消して最初から始める', async () => {
+    await publishWithTarget('source', 'next');
+    enroll('source', 'friend-1');
+    enroll('next', 'friend-1');
+    run(`UPDATE friend_scenarios SET status = 'completed', next_delivery_at = NULL WHERE scenario_id = 'next'`);
+    await deliver();
+    expect(list(`SELECT status, current_step_order FROM friend_scenarios WHERE scenario_id = 'next'`)).toEqual([{ status: 'active', current_step_order: -1 }]);
+  });
+
+  describe('確かめてから登録するまでに変わった時', () => {
+    beforeEach(() => {
+      insertFriend('linked-1', 'acc-1', 'user-1');
+      insertFriend('linked-2', 'acc-2', 'user-1');
+      run(`INSERT INTO tags (id, name, line_account_id, normalized_name) VALUES ('done', '完了', 'acc-1', '完了')`);
+      run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json)
+           VALUES ('done-action', 'shared', 'scenario_completed', 0, 'tag', '{"op":"add","tagIds":["done"]}')`);
+    });
+
+    it.each([
+      ['移動先が別の統括の物になった', `UPDATE scenarios SET line_account_id = 'acc-other' WHERE id = 'next-shop2'`, 'missing'],
+      ['元のシナリオが別の店の物になった', `UPDATE scenarios SET line_account_id = 'acc-1' WHERE id = 'shared'`, 'cross_account'],
+      ['友だちの連携が外れた', `UPDATE friends SET user_id = NULL WHERE id = 'linked-1'`, 'friend_account'],
+      ['移動先が止まった', `UPDATE scenarios SET is_active = 0 WHERE id = 'next-shop2'`, 'stopped'],
+    ])('%s：移さず、読み終えた記録と元の完了・アクションを残して、今の理由を知らせる', async (_label, change, reason) => {
+      await publishWithTarget('shared', 'next-shop2');
+      enroll('shared', 'linked-1');
+      enroll('next-shop2', 'linked-1');
+      run(`UPDATE friend_scenarios SET status = 'completed', next_delivery_at = NULL WHERE scenario_id = 'next-shop2'`);
+      const history = get('SELECT * FROM friend_scenarios WHERE scenario_id = ?', 'next-shop2');
+      await deliverWithChange('next-shop2', () => run(change));
+      expect(list('SELECT * FROM friend_scenarios WHERE scenario_id = ?', 'next-shop2')).toEqual([history]);
+      expect(statusOf('shared', 'linked-1')).toBe('completed');
+      expect(list(`SELECT friend_id FROM friend_tags WHERE tag_id = 'done'`)).toEqual([{ friend_id: 'linked-1' }]);
+      expect(notices().map((notice) => JSON.parse(notice.metadata).reason)).toEqual([reason]);
+    });
+
+    it('移動先が公開し直されただけなら、新しい版で移す', async () => {
+      await publishWithTarget('shared', 'next-shop2');
+      enroll('shared', 'linked-1');
+      const republish = () => {
+        const old = get<{ v: string }>(`SELECT current_published_version_id AS v FROM scenarios WHERE id = 'next-shop2'`).v;
+        run(`UPDATE scenario_versions SET status = 'retired' WHERE id = ?`, old);
+        run(`INSERT INTO scenario_versions (id, scenario_id, version_number, delivery_mode, steps_snapshot, actions_snapshot, status, published_at, created_at, updated_at)
+             SELECT 'fresh', scenario_id, version_number + 1, delivery_mode, steps_snapshot, actions_snapshot, 'published', published_at, created_at, updated_at FROM scenario_versions WHERE id = ?`, old);
+        run(`UPDATE scenarios SET current_published_version_id = 'fresh' WHERE id = 'next-shop2'`);
+      };
+      await deliverWithChange('next-shop2', republish);
+      expect(list(`SELECT status, published_version_id AS v FROM friend_scenarios WHERE scenario_id = 'next-shop2'`)).toEqual([{ status: 'active', v: 'fresh' }]);
+      expect(notices()).toEqual([]);
+    });
   });
 
   it('別の統括の店の友だちは全店共通のシナリオへ移さず、共通のシナリオの名前も知らせに出さない', async () => {
@@ -284,8 +368,9 @@ describe('配り終えた時の移動', () => {
 describe('別の統括のシナリオの購読者にされている友だち', () => {
   beforeEach(() => enroll('next-other', 'friend-1'));
 
-  it('店の違う友だちには本文を送らず、購読を止める', async () => {
+  it('店の違う友だちには本文を送らず、購読を止めて知らせる', async () => {
     await deliver();
+    expect(notices()).toMatchObject([{ line_account_id: 'acc-1', title: '使えないシナリオの配信を止めました' }]);
     expect(sends).toEqual([]);
     expect(statusOf('next-other', 'friend-1')).toBe('paused');
   });
