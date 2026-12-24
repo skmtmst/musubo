@@ -171,7 +171,7 @@ function VisitStampsScreen() {
   const confirmScope = useRef({ selectedAccountId, role, epoch: 0 })
   if (confirmScope.current.selectedAccountId !== selectedAccountId || confirmScope.current.role !== role) confirmScope.current = { selectedAccountId, role, epoch: confirmScope.current.epoch + 1 }
   /*
-   * 画面は店ごとに作り直す（VisitStampsForStore の key）。前の店の画面は外れるので、遅い返事や続きの読み込みは今の店の画面の状態に書けない。
+   * 画面は店ごとに新しく作る（VisitStampsForStore の key）。前の店の画面は外れるので、遅い返事や続きの読み込みは今の店の画面の状態に書けない。
    * 画面の外へ出る物（知らせ・誤りの窓・記録とカードの読み込み）は、この共通の口を通す。送った時の画面・店・世代（replyScope）を操作の最初に固定し、
    * await の後の読み込みにも同じ物を渡す。今と同じ時だけ apply する。
    * 控え（受け付け中の操作）は店ごとの記録なので、返事が遅れても送った店の分として書く・消す（画面は変わった知らせで今の店の控えを読む）。
@@ -477,7 +477,7 @@ function VisitStampsScreen() {
   useEffect(() => {
     syncHeld()
     return subscribeHeldStampOperations((accountId) => { if (accountId === confirmScope.current.selectedAccountId) syncHeld() })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 画面は店ごとに作り直すので、作った時に1回だけつなぐ
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 画面は店ごとに新しく作るので、作った時に1回だけつなぐ
   }, [])
   /** 控えを書く。送った店の分として書く（画面は変わった知らせで今の店の控えを読む）。 */
   const hold = (next: HeldStampOperation) => { holdStampOperation(next) }
@@ -1083,7 +1083,7 @@ function HistoryColumns({ expanded, onExpandedChange, children }: {
   return <DetailColumns presentation="card" asideLabel="店で手入力" expanded={expanded} onExpandedChange={onExpandedChange} aside={children[1]}>{children[0]}</DetailColumns>
 }
 
-/** 店ごとに画面の中身を作り直す。前の店の画面は外れるので、遅い返事も続きの読み込みも今の店の画面の状態に書けない。 */
+/** 店ごとに画面の中身を新しく作る。前の店の画面は外れるので、遅い返事も続きの読み込みも今の店の画面の状態に書けない。 */
 function VisitStampsForStore() {
   const { selectedAccountId } = useAccount()
   return <VisitStampsScreen key={selectedAccountId ?? ''} />

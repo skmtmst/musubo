@@ -1004,7 +1004,7 @@ describe('店を替えた後に届いたほかの操作の返事も、今の店�
     })
 })
 
-describe('店を替えた後に届いた読み込みの返事は、今の店の画面に書かない（画面は店ごとに作り直す）', () => {
+describe('店を替えた後に届いた読み込みの返事は、今の店の画面に書かない（画面は店ごとに新しく作る）', () => {
   const routes = ['A→Bの後', 'A→B→Aの後'] as const
   const deferred = () => {
     let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }

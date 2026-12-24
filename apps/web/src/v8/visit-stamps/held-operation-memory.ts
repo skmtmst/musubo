@@ -29,7 +29,7 @@ const PREFIX = 'visit-stamp-held:'
 const memory = new Map<string, readonly HeldStampOperation[]>()
 const listeners = new Set<(accountId: string) => void>()
 
-/** 控えが変わった時に知らせる（書いた店の ID を渡す）。店ごとに作り直した画面は、ここで今の店の控えを読む。戻り値で外す。 */
+/** 控えが変わった時に知らせる（書いた店の ID を渡す）。店ごとに新しく作る画面は、ここで今の店の控えを読む。戻り値で外す。 */
 export function subscribeHeldStampOperations(listener: (accountId: string) => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
