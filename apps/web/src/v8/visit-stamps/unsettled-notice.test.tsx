@@ -16,7 +16,7 @@ describe('帯の文（2文の時は文の切れ目で2行）', () => {
     ['押印の再送が断られた', write('grant', 'unknown', true), { lead: '前の押印の結果が分かりません', message: '読み直して、記録に出ているか見てください' }],
     ['旧特典の使用の不明', write('legacy-use', 'unknown'), { lead: '前の押印の結果が分かりません', message: '同じ特典と理由で決めると、二重に使わずに確かめます' }],
     ['旧特典の使用の再送が断られた', write('legacy-use', 'unknown', true), { lead: '前の押印の結果が分かりません', message: '読み直して、記録に出ているか見てください' }],
-    ['カードの作成の不明', write('card-create', 'unknown'), { lead: '前の押印の結果が分かりません', message: '読み直して、カードが出ているか見てください' }],
+    ['カードを作る保存の不明（どこまで入ったか分からないので同じ文）', write('card-create', 'unknown'), { lead: '保存の結果が分かりません', message: '画面を読み直して、カードの内容を見てください' }],
   ] as const)('%s', (_name, w, expected) => {
     expect(unsettledText(w, '前の押印')).toEqual(expected)
   })

@@ -16,7 +16,8 @@ export function reloadPage(): void {
 export function unsettledText(write: UnsettledWrite, what: string): { lead?: string; message: string } {
   if (write.phase !== 'unknown') return { message: `${what}の結果を確かめています` }
   const lead = `${what}の結果が分かりません`
-  if (write.kind === 'card-create') return { lead, message: '読み直して、カードが出ているか見てください' }
+  // カードを作る保存は、どこまで入ったか分からないので、同じ文で読み直して見てもらう。
+  if (write.kind === 'card-create') return { lead: '保存の結果が分かりません', message: '画面を読み直して、カードの内容を見てください' }
   if (write.refused) return { lead, message: '読み直して、記録に出ているか見てください' }
   return { lead, message: write.kind === 'legacy-use' ? '同じ特典と理由で決めると、二重に使わずに確かめます' : '［確かめる］を押すと、同じ内容で確かめます' }
 }

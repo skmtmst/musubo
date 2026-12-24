@@ -1195,15 +1195,15 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     const view = render(<VisitStampsV8 />)
     fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: '新しいカード' } })
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
-    expect(await screen.findByText('前のカードの作成の結果が分かりません')).toBeTruthy()
-    expect(screen.getByText('読み直して、カードが出ているか見てください')).toBeTruthy()
+    expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
+    expect(screen.getByText('画面を読み直して、カードの内容を見てください')).toBeTruthy()
     // 結果が分からない時は失敗の知らせを出さない（帯だけ）。
     expect(notifyToast).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tone: 'error' }))
     expect(screen.queryByRole('button', { name: '確かめる' })).toBeNull()
     // 一覧を読めても外さない（A→B→A で画面を新しく作ると一覧を読む）。
     fx.cards.mockResolvedValue({ success: true, data: [card] })
     await switchTo(view, 'acc-2'); await switchTo(view, 'acc-1')
-    expect(await screen.findByText('前のカードの作成の結果が分かりません')).toBeTruthy()
+    expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
     expect((screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '画面を読み直す' }))
     expect(reloadPage).toHaveBeenCalledTimes(1)
@@ -1273,8 +1273,8 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     await switchTo(view, 'acc-2')
     if (timing === '戻る前') await act(async () => { reply.resolve({ success: true, data: card }) })
     await switchTo(view, 'acc-1')
-    if (timing === '戻る前') { expect(screen.queryByText(/前のカードの作成/)).toBeNull(); return }
-    expect(await screen.findByText(/前のカードの作成の結果を確かめています/)).toBeTruthy()
+    if (timing === '戻る前') { expect(screen.queryByText(/保存の結果/)).toBeNull(); return }
+    expect(await screen.findByText('カードの設定の保存の結果を確かめています')).toBeTruthy()
     fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: 'もう一度作る' } })
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
@@ -1283,7 +1283,30 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     expect(fx.create).toHaveBeenCalledTimes(1)
     if (timing === '来ない') return
     await act(async () => { reply.resolve({ success: true, data: card }) })
-    await waitFor(() => expect(screen.queryByText(/前のカードの作成/)).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/保存の結果/)).toBeNull())
+  })
+
+  it.each([
+    ['409', (d: ReturnType<typeof deferred>) => d.reject(Object.assign(new Error('ほかの人が先に保存しました（見本）'), { status: 409 }))],
+    ['通信断', (d: ReturnType<typeof deferred>) => d.reject(networkFailure())],
+    ['ID の無い成功', (d: ReturnType<typeof deferred>) => d.resolve({ success: true, data: {} })],
+  ] as const)('新しいカードの作成が A→B→A の後に「%s」で返ったら、結果が分からない扱いで読み直しだけ（作成は1回）', async (_label, answer) => {
+    fx.cards.mockResolvedValue({ success: true, data: [] })
+    const reply = deferred()
+    fx.create.mockImplementationOnce(() => reply.promise)
+    window.history.replaceState(null, '', '/visit-stamps?tab=settings')
+    const view = render(<VisitStampsV8 />)
+    fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: '新しいカード' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+    await switchTo(view, 'acc-2'); await switchTo(view, 'acc-1')
+    await act(async () => { answer(reply) })
+    expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
+    fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: 'もう一度作る' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await act(async () => {})
+    expect(fx.create).toHaveBeenCalledTimes(1)
+    expect(notifyToast).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tone: 'error' }))
   })
 
   it('旧特典の使用は、結果が分かるまで同じ店では別の内容で使えず、同じ特典と理由なら同じ鍵で確かめる', async () => {

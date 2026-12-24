@@ -14,7 +14,7 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, Gift, ImageIcon, Minus, Plus, QrCode, Stamp } from 'lucide-react';
 import { VISIT_STAMP_DEFAULT_COLOR, VISIT_STAMP_TIERS, VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
-import type { VisitStampCard, VisitStampCardInput, VisitStampEntryPage, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared';
+import type { VisitStampCard, VisitStampEntryPage, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared';
 import { PageFrame, PageHeading } from '@/components/templates/page-frame';
 import { DetailColumns } from '@/components/templates/detail-columns';
 import { StaffQr, StorefrontQr } from './qr'
@@ -73,7 +73,7 @@ import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import { readUnsettledWrite, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
+import { readSucceededWrites, readUnsettledWrite, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 import { UnsettledNotice, reloadPage } from './unsettled-notice'
 import Toggle from '@/components/shared/toggle'
 
@@ -302,63 +302,54 @@ function VisitStampsScreen() {
     },
   })
 
-  /** 作った次の種類のカード（元のカードの保存がまだの間だけ）。もう一度の保存で作らず、この ID につなぐ。 */
-  const createdNextTier = useRef<{ key: string; id: string } | null>(null)
   const save = async () => {
     if (!allowDraftEdit() || imageBusy) return
     const problem = settingsIssue(name, settings) ?? (settings.completion === 'next_card' && !choosesNextTier(settings, nextTierId) && !nextCards.some(c => c.id === settings.nextCardId) ? { field: 'nextCardId' as const, message: '同じ店舗の有効な次のカードを選んでください。' } : null)
     if (problem) { setIssue(problem); return }
     setIssue(null)
     if (!accountIds.length) { notifyToast('③ 店で押すときで、押せる店を1つ以上選んでください。', { tone: 'error' }); return }
+    // 作成を含む保存の結果が分からない間は、この店の設定の保存と作成を全部止める（読み直すまで）。
+    if (!selectedAccountId || readUnsettledWrite(selectedAccountId, 'card-create')) return
     /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して先に作り、つなぐ。 */
     const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
     const makesNextTier = !!(upcoming && settings.tier && settings.completion === 'next_card' && !settings.nextCardId)
-    // カードを新しく作る書き込みは、二重に送ると二重に作られる。1回ずつ結果が分かるまで控え、不明の間は作らない（控えが送信を断る。版で守られる保存は控えない）。
-    if ((!editCard || makesNextTier) && !selectedAccountId) return
-    const accountId = selectedAccountId
-    const createOnce = async (input: VisitStampCardInput) => {
-      const write = startUnsettledWrite(accountId!, 'card-create', { name: input.name, accountIds: input.accountIds }, newRequestId)
-      if (!write) throw UNSETTLED_CREATE
-      try {
-        const created = await visitStampsApi.create(input)
-        replyUnsettledWrite(write, null)
-        return created
-      } catch (caught) {
-        throw replyUnsettledWrite(write, caught) ? UNSETTLED_CREATE : caught
-      }
-    }
+    /*
+     * カードを作る保存（新しいカード・次の種類の作成＋元カードの保存）は、押してから全部が成功と分かるまでを1つの控えにする。
+     * 外すのは、全部成功した時と、1つ目の書き込みがはっきり断られて何も入っていない時だけ。それ以外は結果が分からない扱い（読み直しだけ）。
+     */
+    const write = !editCard || makesNextTier ? startUnsettledWrite(selectedAccountId, 'card-create', { name: name.trim(), accountIds }, newRequestId) : null
+    if ((!editCard || makesNextTier) && !write) return
     const scope = replyScope()
     draftAccess.current.saving = true
     setSaving(true)
-    let createdNext: string | null = null
+    let wrote = false
     try {
       let saved = settings
       if (upcoming && makesNextTier) {
-        // 1つ目の書き込み（次の種類の作成）。作れたら ID を覚え、続きの保存が断られても、もう一度の保存では作らずつなぐだけにする。
-        const madeKey = JSON.stringify([accountId, editCard?.id ?? null, upcoming])
-        const made = createdNextTier.current?.key === madeKey ? createdNextTier.current.id : null
-        createdNext = made ?? (await createOnce({ ...nextTierInput(name, settings, upcoming), accountIds, active: true, expectedVersion: 0 })).data.id
-        createdNextTier.current = { key: madeKey, id: createdNext }
-        saved = { ...settings, nextCardId: createdNext }
+        const nextCardId = createdCardId(await visitStampsApi.create({ ...nextTierInput(name, settings, upcoming), accountIds, active: true, expectedVersion: 0 }))
+        wrote = true
+        saved = { ...settings, nextCardId }
       }
       const body = { name: name.trim(), accountIds, settings: saved, active: editCard?.active ?? true, expectedVersion: editCard?.version ?? 0 }
       if (editCard) await visitStampsApi.save(editCard.id, body)
-      else await createOnce(body)
-      createdNextTier.current = null
+      else createdCardId(await visitStampsApi.create(body))
+      if (write) replyUnsettledWrite(write, null)
       if (inScope(scope)) {
         saveConflict.clear()
         notifySaved('来店スタンプの設定を保存しました。')
         await loadCards(scope)
       }
     } catch (caught) {
-      // 作成の結果が分からない時は帯だけにする（失敗の知らせは、はっきり断られた時だけ）。
-      if (caught === UNSETTLED_CREATE) return
+      if (write) {
+        // 何も入っていないと確かなのは、1つ目の書き込みがはっきり断られた時だけ（409 は作成済みかもしれないので分からない扱い）。
+        const nothingWritten = !wrote && (caught as { status?: unknown })?.status !== 409
+        if (replyUnsettledWrite(write, nothingWritten ? caught : SAVE_UNSETTLED)) return
+      }
       applyInScope(scope, () => {
         const fieldFailure = saveErrors.capture(caught)
         const conflict = (caught as { status?: number })?.status === 409
         if (conflict) saveConflict.mark()
-        else if (!fieldFailure && !createdNext) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
-        if (createdNext) notifyToast(NEXT_TIER_CREATED, { tone: 'error' })
+        else if (!fieldFailure) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
       })
     } finally { draftAccess.current.saving = false; setSaving(false) }
   }
@@ -578,6 +569,14 @@ function VisitStampsScreen() {
   const grantWrite = useSyncExternalStore(subscribeUnsettledWrites, () => unsettled<GrantPayload>('grant'), () => null)
   const legacyUseWrite = useSyncExternalStore(subscribeUnsettledWrites, () => unsettled<LegacyUsePayload>('legacy-use'), () => null)
   const cardCreateWrite = useSyncExternalStore(subscribeUnsettledWrites, () => unsettled('card-create'), () => null)
+  // カードを作る保存が成功したら一覧を読む（送った画面が店の往復で外れていても、今の画面が作る前の一覧のままにならない）。
+  const cardSaves = useSyncExternalStore(subscribeUnsettledWrites, () => (selectedAccountId ? readSucceededWrites(selectedAccountId, 'card-create') : 0), () => 0)
+  const cardSavesSeen = useRef(cardSaves)
+  useEffect(() => {
+    if (cardSaves === cardSavesSeen.current) return
+    cardSavesSeen.current = cardSaves
+    void loadCards()
+  }, [cardSaves, loadCards])
   const grantWho = (write: UnsettledWrite<GrantPayload>) => { const friend = friendById(write.payload.friendId); return friend ? withHonorific(friendNames(friend).name) : 'お客さま' }
 
   // 描く時も今の店の控えだけ。
@@ -761,7 +760,7 @@ function VisitStampsScreen() {
           {tab === 'settings' ? (
             <div className={styles.pair}>
               <div className={styles.settingsMain}>
-              {cardCreateWrite ? <UnsettledNotice write={cardCreateWrite} what="前のカードの作成" canAct={canManage} onReload={reloadPage} /> : null}
+              {cardCreateWrite ? <UnsettledNotice write={cardCreateWrite} what="カードの設定の保存" canAct={canManage} onReload={reloadPage} /> : null}
               {/* ① カードの設定 */}
               <section className={styles.card} aria-label="① カードの設定">
                 <SectionTitle help="カードの名前・マスの数・期限と、何個で何を渡すか（特典）を決めます。マスの数と特典の個数は別々に決めます（特典はマスの数以下）。特典を使うと、その個数だけスタンプが減ります。">① カードの設定</SectionTitle>
@@ -1099,7 +1098,7 @@ function VisitStampsScreen() {
             actions={(
               <>
                 <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
-                <Button variant="primary" disabled={!dirty || saving || imageBusy || !!cardCreateWrite} disabledReason={cardCreateWrite ? '前のカードの作成の結果を確かめています' : imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
+                <Button variant="primary" disabled={!dirty || saving || imageBusy || !!cardCreateWrite} disabledReason={cardCreateWrite ? 'カードの設定の保存の結果を確かめています' : imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
                   if (card?.active && slotCount(card.settings) !== slotCount(settings)) setSlotConfirmation(JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds]))
                   else void save()
                 }} busy={Boolean(saving)} busyLabel="処理中…"><Check size={16} aria-hidden="true" />保存する</Button>
@@ -1166,9 +1165,14 @@ function HistoryColumns({ expanded, onExpandedChange, children }: {
 
 type GrantPayload = { cardId: string; friendId: string; count: number; reason: string; source: 'paper' | 'manual' }
 type LegacyUsePayload = { cardId: string; friendId: string; rewardId: string; reason: string }
-/** 作成の結果が分からない（帯に任せる）印。 */
-const UNSETTLED_CREATE = new Error('card-create-unsettled')
-const NEXT_TIER_CREATED = '次の種類のカードは作りました。元のカードはまだ保存できていません。もう一度保存すると、作ったカードにつなぎます。'
+/** 作成を含む保存の結果が分からない時に控えへ渡す返事（状態が無いので、分からない扱いになる）。 */
+const SAVE_UNSETTLED = new Error('card-save-unsettled')
+/** 作成の返事から ID を取り出す。成功の印と ID が無い返事は、結果が分からない扱いにする。 */
+function createdCardId(response: { success?: unknown; data?: { id?: unknown } } | null | undefined): string {
+  const id = response?.success === true ? response.data?.id : undefined
+  if (typeof id !== 'string' || !id) throw SAVE_UNSETTLED
+  return id
+}
 const LEGACY_USE_UNSETTLED = '前の旧特典の使用の結果を確かめています。同じ特典と理由で決めると確かめます'
 /** 旧特典の窓の文。控えの今の状態から作る（窓を開いた後に返事が届いても、帯と食い違わない）。 */
 const legacyUseText = (write: UnsettledWrite) => write.phase !== 'unknown' ? LEGACY_USE_UNSETTLED : write.refused ? LEGACY_USE_REFUSED : LEGACY_USE_UNKNOWN

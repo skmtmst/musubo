@@ -75,11 +75,19 @@ export function readUnsettledWrite<P>(accountId: string, kind: UnsettledKind): U
   return (writes.get(slot(accountId, kind)) as UnsettledWrite<P> | undefined) ?? null
 }
 
+const succeeded = new Map<string, number>()
+
+/** この店・この種類の書き込みが成功で外れた回数。送った画面が外れた後に成功しても、今の画面が一覧を読む合図にする。 */
+export function readSucceededWrites(accountId: string, kind: UnsettledKind): number {
+  return succeeded.get(slot(accountId, kind)) ?? 0
+}
+
 function apply<P>(accountId: string, kind: UnsettledKind, event: UnsettledEvent<P>): { next: UnsettledWrite<P> | null; accepted: boolean } {
   const result = nextUnsettled(readUnsettledWrite<P>(accountId, kind), event)
   if (result.accepted) {
     if (result.next) writes.set(slot(accountId, kind), result.next)
     else writes.delete(slot(accountId, kind))
+    if (event.type === 'reply' && event.reply === 'success') succeeded.set(slot(accountId, kind), readSucceededWrites(accountId, kind) + 1)
     notify()
   }
   return result
@@ -106,5 +114,6 @@ export function subscribeUnsettledWrites(listener: () => void): () => void {
 /** 試験用。ページを再読み込みした時と同じく、控えを全部消す。 */
 export function forgetUnsettledWrites(): void {
   writes.clear()
+  succeeded.clear()
   notify()
 }
