@@ -240,3 +240,98 @@ it('切替前後の押印と使用履歴を本人の詳細・管理財布で読�
   expect(entries.map((e:any)=>e.reason)).not.toContain('別の人の押印');
  }
 });
+
+describe('LIFFの種類の公開中ルール（latestRule）',()=>{
+ const baseSettings={mode:'visit' as const,amountUnit:1000,maxPerVisit:5,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'reward',name:'特典',stamps:1}]};
+ it('旧カード所持中に今が案AならlatestRuleだけmilestoneを返し、新版の中身は混ぜず問い合わせも増やさない',async()=>{
+  await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,reason:'旧',actorId:'staff',requestId:'legacy-hold',kind:'manual'});
+  const row=f.raw.prepare('SELECT settings_json,version FROM visit_stamp_cards WHERE id=?').get(card) as {settings_json:string;version:number};
+  await saveStampCard(f.db,tenant,{name:'非公開の新版名',accountIds:['shop'],active:true,expectedVersion:row.version,rewardRule:'milestone',settings:{...JSON.parse(row.settings_json),slotCount:20,receiptBonus:4,instructions:'新版の案内文',rewards:[{id:'secret-reward',name:'新版の特典名',stamps:10}]}},card);
+
+  const prepare=f.db.prepare.bind(f.db);let count=0;
+  f.db.prepare=((sql:string)=>{count++;return prepare(sql);}) as typeof f.db.prepare;
+  count=0;const plainDetailRes=await call(`/api/liff/visit-stamps/cards/${card}?accountId=shop`);const plainQueries=count;
+  count=0;const contractDetailRes=await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`);const contractQueries=count;
+  expect(plainDetailRes.status).toBe(200);expect(contractDetailRes.status).toBe(200);
+  expect(contractQueries).toBeLessThanOrEqual(plainQueries);
+
+  const detailText=await contractDetailRes.text(),detail=JSON.parse(detailText).data;
+  expect(Object.keys(detail).sort()).toEqual(['card','entries','latestRule','wallet']);
+  expect(detail.wallet.rewardRule).toBe('balance');expect(detail.card.rewardRule).toBe('balance');expect(detail.latestRule).toBe('milestone');
+  expect(detailText).not.toMatch(/非公開の新版名|新版の案内文|secret-reward|新版の特典名/);
+
+  const listRes=await contractCall('/api/liff/visit-stamps/cards?accountId=shop');expect(listRes.status).toBe(200);
+  const listText=await listRes.text(),list=JSON.parse(listText).data;
+  expect(list).toHaveLength(1);expect(Object.keys(list[0]).sort()).toEqual(['card','latestRule','wallet']);
+  expect(list[0].wallet.rewardRule).toBe('balance');expect(list[0].latestRule).toBe('milestone');
+  expect(listText).not.toMatch(/非公開の新版名|新版の案内文|secret-reward|新版の特典名/);
+ });
+
+ it('旧カードで今も旧ならbalance、案Aのカードならmilestoneを返す',async()=>{
+  await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:1,reason:'旧',actorId:'staff',requestId:'still-old',kind:'manual'});
+  const oldList=(await (await contractCall('/api/liff/visit-stamps/cards?accountId=shop')).json() as any).data;
+  const oldDetail=(await (await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).json() as any).data;
+  expect(oldList[0].latestRule).toBe('balance');expect(oldDetail.latestRule).toBe('balance');
+
+  const milestone=await saveStampCard(f.db,tenant,{name:'最初から案A',accountIds:['shop'],active:true,expectedVersion:0,rewardRule:'milestone',settings:{...baseSettings,slotCount:10,rewards:[{id:'m5',name:'5個',stamps:5}]}});
+  const mList=(await (await contractCall('/api/liff/visit-stamps/cards?accountId=shop')).json() as any).data;
+  const mDetail=(await (await contractCall(`/api/liff/visit-stamps/cards/${milestone.id}?accountId=shop`)).json() as any).data;
+  expect(mList.find((x:any)=>x.card.id===milestone.id)?.latestRule).toBe('milestone');
+  expect(mDetail.wallet.rewardRule).toBe('milestone');expect(mDetail.latestRule).toBe('milestone');
+ });
+
+ it('種類の上がり先だけが案Aのとき、今の旧種類にはbalanceを返し、上位の旧財布所持後に上位だけ案Aになればmilestoneを返す',async()=>{
+  const {setStampPin}=await import('../services/visit-stamps.js');await setStampPin(f.db,'shop','staff','1234');
+  const silver=await saveStampCard(f.db,tenant,{name:'シルバー',accountIds:['shop'],active:true,expectedVersion:0,rewardRule:'milestone',settings:{...baseSettings,tier:'silver',slotCount:20,rewards:[{id:'silver-secret',name:'上位だけの特典',stamps:10}]}});
+  const normalRow=f.raw.prepare('SELECT version FROM visit_stamp_cards WHERE id=?').get(card) as {version:number};
+  await saveStampCard(f.db,tenant,{name:'ノーマル',accountIds:['shop'],active:true,expectedVersion:normalRow.version,settings:{...baseSettings,tier:'normal',completion:'next_card',nextCardId:silver.id}},card);
+  await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:1,reason:'来店',actorId:'staff',requestId:'normal-1',kind:'manual'});
+
+  const listText=await (await contractCall('/api/liff/visit-stamps/cards?accountId=shop')).text();
+  const detailText=await (await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).text();
+  expect(JSON.parse(listText).data[0]).toMatchObject({card:{id:card},wallet:{rewardRule:'balance'},latestRule:'balance'});
+  expect(JSON.parse(detailText).data).toMatchObject({card:{id:card},wallet:{rewardRule:'balance'},latestRule:'balance'});
+  expect(listText+detailText).not.toMatch(/silver-secret|上位だけの特典/);
+
+  const gold=await saveStampCard(f.db,tenant,{name:'ゴールド',accountIds:['shop'],active:true,expectedVersion:0,settings:{...baseSettings,tier:'gold'}});
+  const bronze=await saveStampCard(f.db,tenant,{name:'ブロンズ',accountIds:['shop'],active:true,expectedVersion:0,settings:{...baseSettings,tier:'normal',completion:'next_card',nextCardId:gold.id}});
+  await grantStamps(f.db,{cardId:bronze.id,friendId:'friend',accountId:'shop',count:1,reason:'昇格前',actorId:'staff',requestId:'b1',kind:'manual'});
+  const offered=(await (await call(`/api/liff/visit-stamps/cards/${bronze.id}/rewards?accountId=shop`,'POST',{rewardId:'reward',requestId:'b-offer'})).json() as any).data.id;
+  await call(`/api/liff/visit-stamps/redemptions/${offered}/use?accountId=shop`,'POST',{pin:'1234'});
+  await grantStamps(f.db,{cardId:gold.id,friendId:'friend',accountId:'shop',count:1,reason:'上位旧押印',actorId:'staff',requestId:'g1',kind:'manual'});
+  await saveStampCard(f.db,tenant,{name:'新ゴールド',accountIds:['shop'],active:true,expectedVersion:gold.version,rewardRule:'milestone',settings:{...baseSettings,tier:'gold',slotCount:20}},gold.id);
+  const upgraded=(await (await contractCall(`/api/liff/visit-stamps/cards/${bronze.id}?accountId=shop`)).json() as any).data;
+  expect(upgraded.card.id).toBe(gold.id);expect(upgraded.wallet.rewardRule).toBe('balance');expect(upgraded.latestRule).toBe('milestone');
+ });
+
+ it('契約の印が無い呼び出しは、今が旧でも案Aでも返事の形を1文字も増やさない',async()=>{
+  await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,reason:'旧',actorId:'staff',requestId:'no-header',kind:'manual'});
+  for(const afterSwitch of [false,true]){
+   if(afterSwitch)await saveA();
+   for(const res of [await call('/api/liff/visit-stamps/cards?accountId=shop'),await contractCall('/api/liff/visit-stamps/cards?accountId=shop','GET',undefined,undefined,'')]){
+    const text=await res.text(),parsed=JSON.parse(text);
+    expect(text).not.toContain('latestRule');
+    expect(Object.keys(parsed.data[0]).sort()).toEqual(['card','wallet']);
+   }
+   for(const res of [await call(`/api/liff/visit-stamps/cards/${card}?accountId=shop`),await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`,'GET',undefined,undefined,'')]){
+    const text=await res.text(),parsed=JSON.parse(text);
+    expect(text).not.toContain('latestRule');
+    expect(Object.keys(parsed.data).sort()).toEqual(['card','entries','wallet']);
+   }
+  }
+ });
+
+ it('別の店のカードは新契約でも一覧に出ず、直接指定でも403になりlatestRuleを漏らさない',async()=>{
+  const otherMilestone=await saveStampCard(f.db,tenant,{name:'他店限定カード',accountIds:['other'],active:true,expectedVersion:0,rewardRule:'milestone',settings:{...baseSettings,slotCount:15,rewards:[{id:'other-secret',name:'他店限定特典',stamps:5}]}});
+  const listRes=await contractCall(`/api/liff/visit-stamps/cards?accountId=shop&card=${otherMilestone.id}`);
+  expect(listRes.status).toBe(200);
+  const listText=await listRes.text();
+  expect(JSON.parse(listText).data.map((x:any)=>x.card.id)).toEqual([card]);
+  expect(listText).not.toMatch(/他店限定|other-secret/);
+
+  const detailRes=await contractCall(`/api/liff/visit-stamps/cards/${otherMilestone.id}?accountId=shop`);
+  expect(detailRes.status).toBe(403);
+  const detailText=await detailRes.text();
+  expect(detailText).not.toMatch(/latestRule|milestone|他店限定|other-secret/);
+ });
+});

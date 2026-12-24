@@ -1,7 +1,7 @@
 import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
-import {requireStampPublication,requireStampClient,stampClientCompatible} from '../services/visit-stamp-api-contract.js';
-import {latestStampCard,rawStampCard} from '../services/visit-stamp-definition-read.js';
+import {requireStampPublication,requireStampClient,stampClientCompatible,STAMP_MILESTONE_CONTRACT} from '../services/visit-stamp-api-contract.js';
+import {latestStampCard,rawStampCard,readStampCardState} from '../services/visit-stamp-definition-read.js';
 import {stampIssueHistory,stampOwnedOperation,stampEntryAllocations} from '../services/visit-stamp-history.js';
 import { verifyLineIdToken } from '../services/line-id-token-verify.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
@@ -12,7 +12,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { featureJobCanRun } from '../services/feature-enforcement.js';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import type { VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampQrInput } from '@line-crm/shared';
+import type { VisitStampCardInput, VisitStampLiffCardItem, VisitStampQrInput } from '@line-crm/shared';
 import { dbFor } from '../services/db-router.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
@@ -168,22 +168,28 @@ visitStamps.post('/api/liff/visit-stamps/qr/redeem',inputJsonBoundary(),async c=
   }
 });
 visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
+  const contract=c.req.header('X-Visit-Stamp-Contract'),milestone=contract===STAMP_MILESTONE_CONTRACT;
   const x=await customer(c),rows=(await x.db.prepare('SELECT a.card_id FROM visit_stamp_card_accounts a JOIN visit_stamp_cards c ON c.id=a.card_id WHERE a.line_account_id=? AND c.is_current=1').bind(x.a).all<{card_id:string}>()).results;
-  const data:Array<{card:VisitStampCard;wallet:VisitStampWallet}>=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);
+  const data:VisitStampLiffCardItem[]=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);
     if(card.active&&!await stampCardLocked(x.db,card.id,x.friendId,x.a)&&!await stampTierPassed(x.db,card.id,x.friendId)){
-      if(!await stampClientCompatible(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract')))continue;
+      if(!await stampClientCompatible(x.db,card.id,x.friendId,x.a,contract))continue;
       const wallet=await stampWallet(x.db,r.card_id,x.friendId,x.a,undefined,true);
       if(data.some(item=>item.wallet.cardId===wallet.cardId))continue;
-      data.push({card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet});
+      const edition=!wallet.editionId||wallet.editionId===card.id?card:await rawStampCard(x.db,wallet.editionId);
+      const viewed=await readStampCardState(x.db,edition,true);
+      data.push({card:viewed.card,wallet,...(milestone?{latestRule:viewed.latestRule}:{})});
     }
   }
   return c.json({success:true,data});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
+  const contract=c.req.header('X-Visit-Stamp-Contract'),milestone=contract===STAMP_MILESTONE_CONTRACT;
   const x=await customer(c),card=await stampCard(x.db,c.req.param('id'),x.tenantId);
-  await requireStampClient(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract'));
+  await requireStampClient(x.db,card.id,x.friendId,x.a,contract);
   const wallet=await stampWallet(x.db,card.id,x.friendId,x.a,undefined,true);
-  return c.json({success:true,data:{card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId)}});
+  const edition=!wallet.editionId||wallet.editionId===card.id?card:await rawStampCard(x.db,wallet.editionId);
+  const viewed=await readStampCardState(x.db,edition,true);
+  return c.json({success:true,data:{card:viewed.card,wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId),...(milestone?{latestRule:viewed.latestRule}:{})}});
 });
 visitStamps.post('/api/liff/visit-stamps/cards/:id/rewards',inputJsonBoundary(), async c=>{
   const x=await customer(c),b=await body(c);await stampCard(x.db,c.req.param('id'),x.tenantId);

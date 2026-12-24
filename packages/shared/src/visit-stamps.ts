@@ -38,6 +38,8 @@ export interface VisitStampWallet { cardId: string; friendId: string; balance: n
  issuedStatus?:VisitStampIssuedCard['status'];memberRevision?:number;issueRevision?:number;rewardGroups?:VisitStampRewardGroup[];previousCards?:VisitStampIssuedCard[];
  hasMorePreviousCards?:boolean;legacyCorrectionBalance?:number;
 }
+export interface VisitStampLiffCardItem { card: VisitStampCard; wallet: VisitStampWallet; latestRule?: VisitStampRewardRule }
+export interface VisitStampLiffCardDetail extends VisitStampLiffCardItem { entries: VisitStampEntry[] }
 export interface VisitStampRewardGroup {
  stamps:number;rewards:VisitStampReward[];status:'unreached'|'available'|'selected'|'used'|'expired';selectedRewardId:string|null;redemptionId:string|null;
 }
