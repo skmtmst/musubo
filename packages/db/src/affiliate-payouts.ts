@@ -1167,38 +1167,6 @@ export async function claimOrGetAffiliateStatement(
   throw new Error('affiliate statement claim lost without active record');
 }
 
-export async function confirmAffiliateStatementFile(
-  db: D1Database,
-  input: { statementId: string; checksum: string; /** 復旧が済んだら、元の作成時刻へ戻す。 */ createdAt?: string },
-): Promise<boolean> {
-  const result = await db.prepare(
-    `UPDATE affiliate_statements SET file_checksum = ?, created_at = COALESCE(?, created_at) WHERE id = ? AND status = 'generated'`,
-  ).bind(input.checksum, input.createdAt ?? null, input.statementId).run();
-  return Number(result.meta.changes ?? 0) === 1;
-}
-
-export async function rollbackUnstoredAffiliateStatement(
-  db: D1Database,
-  input: { statementId: string; outboundIdempotencyKey?: string },
-): Promise<boolean> {
-  const stmts: D1PreparedStatement[] = [
-    db.prepare(
-      `DELETE FROM affiliate_statements WHERE id = ? AND file_checksum IS NULL`,
-    ).bind(input.statementId),
-  ];
-  if (input.outboundIdempotencyKey) {
-    stmts.push(
-      db.prepare(
-        `DELETE FROM outbound_send_requests
-          WHERE idempotency_key = ?
-            AND NOT EXISTS (SELECT 1 FROM affiliate_statements WHERE id = ?)`,
-      ).bind(input.outboundIdempotencyKey, input.statementId),
-    );
-  }
-  const results = await db.batch(stmts);
-  return Number(results[0]?.meta?.changes ?? 0) === 1;
-}
-
 export async function createAffiliateStatement(
   db: D1Database,
   input: {
@@ -1246,27 +1214,6 @@ export async function isStatementExpired(db: D1Database, statementId: string, no
   const row = await db.prepare(`SELECT expires_at FROM affiliate_statements WHERE id = ? AND status = 'generated'`)
     .bind(statementId).first<{ expires_at: string | null }>();
   return row !== null && statementLinkState(row.expires_at, nowMs) === 'expired';
-}
-
-/**
- * 止まった明細のファイルを仕上げ直す人を1人に決める。作成時刻を今にできた人だけが進み、
- * ほかの人からは「作っている途中」に見える。済んだら confirm、だめなら release で元の時刻へ戻す。
- */
-export async function claimStatementRecovery(
-  db: D1Database, input: { statementId: string; createdAt: string; now: string },
-): Promise<boolean> {
-  const result = await db.prepare(
-    `UPDATE affiliate_statements SET created_at = ?, file_checksum = NULL
-      WHERE id = ? AND created_at = ? AND status = 'generated'`,
-  ).bind(input.now, input.statementId, input.createdAt).run();
-  return Number(result.meta.changes ?? 0) === 1;
-}
-
-export async function releaseStatementRecovery(
-  db: D1Database, input: { statementId: string; claimedAt: string; createdAt: string },
-): Promise<void> {
-  await db.prepare('UPDATE affiliate_statements SET created_at = ? WHERE id = ? AND created_at = ?')
-    .bind(input.createdAt, input.statementId, input.claimedAt).run();
 }
 
 export async function getAffiliateStatementDownload(

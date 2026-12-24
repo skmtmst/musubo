@@ -406,30 +406,36 @@ async function ensureExistingStatementPdf(
   record: StoredAffiliateStatementRecord,
   fallbackSnapshot: AffiliateStatementSnapshot | null,
 ): Promise<'ready' | 'preparing' | 'failed'> {
-  const existsInBucket = record.fileChecksum !== null && Boolean(await c.env.IMAGES.head(record.objectKey));
-  if (existsInBucket) return 'ready';
+  const issued = record.fileChecksum !== null;
+  if (issued && await c.env.IMAGES.head(record.objectKey)) return 'ready';
   const resolvedSnapshot = parseStoredStatementSnapshot(record.snapshotJson, fallbackSnapshot);
   if (!resolvedSnapshot) return await c.env.IMAGES.head(record.objectKey) ? 'ready' : 'failed';
-  const { id: statementId, createdAt } = record.statement;
-  const claimedAt = new Date().toISOString();
-  if (!await claimStatementRecovery(c.env.DB, { statementId, createdAt, now: claimedAt })) return 'preparing';
+  const statementId = record.statement.id;
+  // 発行済みでファイルだけ無い時は、明細の記録に触らず、同じ中身を置き直す。
+  const recovery = issued ? null : await claimStatementRecovery(c.env.DB, {
+    statementId, createdAt: record.statement.createdAt,
+    noticeKey: await affiliateStatementNoticeKey(statementId), now: new Date().toISOString(),
+  });
+  if (!issued && !recovery) return 'preparing';
   const pdf = simplePdf({
     ...resolvedSnapshot,
     exportedBy: record.generatedBy || c.get('staff')!.id,
-    exportedAt: record.statement.createdAt,
+    exportedAt: recovery?.createdAt ?? record.statement.createdAt,
   });
   const checksum = await sha256Hex(new TextDecoder().decode(pdf));
   try {
     await c.env.IMAGES.put(record.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
   } catch {
-    await releaseStatementRecovery(c.env.DB, { statementId, claimedAt, createdAt });
+    if (recovery) await releaseStatementRecovery(c.env.DB, { statementId, ...recovery });
     return 'failed';
   }
-  if (!await confirmAffiliateStatementFile(c.env.DB, { statementId, checksum, createdAt })) {
-    await c.env.IMAGES.delete(record.objectKey).catch(() => undefined);
-    return 'failed';
-  }
-  return 'ready';
+  if (!recovery) return 'ready';
+  const saved = await confirmAffiliateStatementFile(c.env.DB, { statementId, checksum, ...recovery });
+  if (saved === 'stored') return 'ready';
+  // ほかの処理が引き継いだ時は、置いたファイルはそちらの物でもあるので消さない。
+  if (saved === 'taken') return 'preparing';
+  await c.env.IMAGES.delete(record.objectKey).catch(() => undefined);
+  return 'failed';
 }
 
 affiliatePayouts.post(
@@ -554,22 +560,26 @@ affiliatePayouts.post(
       });
     }
 
-    const pdf = simplePdf({ ...snapshot, exportedBy: staffId, exportedAt: claim.statement.createdAt });
+    const { createdAt } = claim.statement;
+    const pdf = simplePdf({ ...snapshot, exportedBy: staffId, exportedAt: createdAt });
     const checksum = await sha256Hex(new TextDecoder().decode(pdf));
     try {
       await c.env.IMAGES.put(claim.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
     } catch {
       await rollbackUnstoredAffiliateStatement(c.env.DB, {
         statementId: claim.statement.id,
+        createdAt,
         outboundIdempotencyKey: outboundNotice.idempotencyKey,
       });
       return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
     }
-    const confirmed = await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum });
-    if (!confirmed) {
+    const saved = await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum, owner: createdAt, createdAt });
+    if (saved === 'taken') return statementPreparing(c);
+    if (saved === 'gone') {
       await c.env.IMAGES.delete(claim.objectKey).catch(() => undefined);
       await rollbackUnstoredAffiliateStatement(c.env.DB, {
         statementId: claim.statement.id,
+        createdAt,
         outboundIdempotencyKey: outboundNotice.idempotencyKey,
       }).catch(() => undefined);
       return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
