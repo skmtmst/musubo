@@ -23,9 +23,9 @@ function chainSql(tenantId:string,start:string,where:Sql):Sql {
   SELECT 1 FROM chain LEFT JOIN visit_stamp_cards f ON f.id=chain.id AND f.tenant_id=? WHERE ${where.sql})`,binds:[start,tenantId,tenantId,...where.binds]};
 }
 
-/** 保存する1枚。own は今の版（既にあるカード）か、まだ無いこと（新しいカード）。link は次のカードを指す時だけ。 */
+/** 保存する1枚。own は既にあるカードの今の版（新しいカードは null。同じ id があれば UNIQUE で batch 全体が戻る）。link は次のカードを指す時だけ。 */
 export type StampWriteCard={
- own:{id:string;version:number;balanceOnly?:boolean}|{newId:string};
+ own:{id:string;version:number;balanceOnly?:boolean}|null;
  series:string;accountIds:string[];
  link?:{nextId:string;forbidden:string[];added:number;exclusive?:boolean};
 };
@@ -40,9 +40,7 @@ const STAMP_CHANGED_ELSEWHERE='ほかで変わりました。画面を読み直�
 function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UPDATED):Part[] {
  const parts:Part[]=[];
  for(const card of cards){
-  parts.push('newId' in card.own
-   ?{ok:{sql:'NOT EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=?)',binds:[card.own.newId]},fail:()=>new StampError(changed,409)}
-   :{ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1${card.own.balanceOnly?" AND reward_rule='balance'":''})`,binds:[card.own.id,tenantId,card.own.version]},fail:()=>new StampError(changed,409)});
+  if(card.own)parts.push({ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1${card.own.balanceOnly?" AND reward_rule='balance'":''})`,binds:[card.own.id,tenantId,card.own.version]},fail:()=>new StampError(changed,409)});
   parts.push({ok:{sql:'NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM line_accounts a WHERE a.id=j.value AND a.tenant_id=? AND a.archived_at IS NULL))',binds:[JSON.stringify(card.accountIds),tenantId]},
    fail:()=>new StampError('指定した店舗は使えません',403)});
   // このカードを次のカードにしている有効なカード（別の系列）の店が、このカードの店に全部入っているか。
@@ -96,7 +94,7 @@ export async function saveLegacyStampCard(db:D1Database,tenantId:string,input:Vi
   checkLegacyCardInput(input);
   const cardId=id?stampId(id):newId??crypto.randomUUID();if(!id&&input.expectedVersion!==0)throw new StampError('新しいカードの版は0です', 400, ["expectedVersion"]);
   if(id)await stampCard(db,id,tenantId);
-  const write:StampWriteCard={own:id?{id:cardId,version:input.expectedVersion}:{newId:cardId},series:cardId,accountIds:input.accountIds,link:linkOf(input.settings,[cardId],1)};
+  const write:StampWriteCard={own:id?{id:cardId,version:input.expectedVersion}:null,series:cardId,accountIds:input.accountIds,link:linkOf(input.settings,[cardId],1)};
   await checkStampWrite(db,tenantId,[write]);
   const token=crypto.randomUUID(),guard=stampWriteGuard(tenantId,[write]);
   const statements=[id
@@ -134,7 +132,7 @@ export async function saveStampCard(db:D1Database,tenantId:string,input:VisitSta
  const definition=(!old&&newId)||crypto.randomUUID(),series=old?stampSeriesId(old):definition,token=crypto.randomUUID(),settings={...input.settings};
  // 次のカードの id は系列の id にそろえる（読むだけ。つなぐ先の確かめは stampWriteParts）。
  if(settings.completion==='next_card')settings.nextCardId=stampSeriesId(await latestStampCard(db,settings.nextCardId!,tenantId));
- const write:StampWriteCard={own:old?{id:old.id,version:input.expectedVersion}:{newId:definition},series,accountIds:input.accountIds,link:linkOf(settings,[series],1,true)};
+ const write:StampWriteCard={own:old?{id:old.id,version:input.expectedVersion}:null,series,accountIds:input.accountIds,link:linkOf(settings,[series],1,true)};
  await checkStampWrite(db,tenantId,[write]);
  if(old?.reward_rule==='balance'&&await db.prepare(`SELECT 1 FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id JOIN line_accounts a ON a.id=f.line_account_id
  WHERE w.card_id=? AND a.tenant_id=? AND f.user_id IS NOT NULL GROUP BY f.user_id HAVING COUNT(*)>1 LIMIT 1`).bind(old.id,old.tenant_id).first())throw new StampError('同じお客さまに別々の発行済みカードがあります。管理者が確認してください',409);
@@ -225,8 +223,8 @@ export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,pa
  const parentId=old?old.id:(parent as {newId:string}).newId;
  // 元カードと次の種類の2枚。次の種類の先（元カード→次の種類→…）は、2枚を含めて上限まで・元カードへ戻らない。
  const writes:StampWriteCard[]=[
-  {own:old?{id:old.id,version:parentInput.expectedVersion,balanceOnly:true}:{newId:parentId},series:parentId,accountIds:parentInput.accountIds},
-  {own:{newId:nextId},series:nextId,accountIds:nextInput.accountIds,link:linkOf(nextInput.settings,[parentId,nextId],2)},
+  {own:old?{id:old.id,version:parentInput.expectedVersion,balanceOnly:true}:null,series:parentId,accountIds:parentInput.accountIds},
+  {own:null,series:nextId,accountIds:nextInput.accountIds,link:linkOf(nextInput.settings,[parentId,nextId],2)},
  ];
  await checkStampWrite(db,tenantId,writes,STAMP_CHANGED_ELSEWHERE);
  const token=crypto.randomUUID(),guard=stampWriteGuard(tenantId,writes);

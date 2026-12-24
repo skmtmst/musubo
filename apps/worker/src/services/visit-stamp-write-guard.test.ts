@@ -50,7 +50,7 @@ function chainFrom(start:string,length:number):string {
 }
 function linkRaw(from:string,to:string){f.raw.prepare("UPDATE visit_stamp_cards SET settings_json=json_set(settings_json,'$.completion','next_card','$.nextCardId',?) WHERE id=? OR (series_id=? AND is_current=1)").run(to,from,from);}
 
-/** 3つの口（＋新しいカード）。A（またはX）→C をつなぐ保存。added は保存で鎖に入る枚数。 */
+/** 3つの口（それぞれ新しいカードの時も）。A（またはX）→C をつなぐ保存。added は保存で鎖に入る枚数。 */
 type Path={name:string;milestone:boolean;added:number;hasOwn:boolean;run:(db:D1Database,a:Made|null,c:Made)=>Promise<unknown>;made:()=>number};
 const named=(name:string)=>(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_cards WHERE name=?').get(name) as {n:number}).n;
 const PATHS:Path[]=[
@@ -60,6 +60,9 @@ const PATHS:Path[]=[
   run:(db,_a,c)=>saveStampCard(db,tenant,{name:'X を作る',accountIds:['shop'],active:true,expectedVersion:0,settings:settingsOf(false,c.id)})},
  {name:'紙のカードの決まりの保存',milestone:true,added:1,hasOwn:true,made:()=>named('A を保存'),
   run:(db,a,c)=>saveStampCard(db,tenant,{name:'A を保存',rewardRule:'milestone',accountIds:['shop'],active:true,expectedVersion:a!.version,settings:settingsOf(true,c.id)},a!.id)},
+ {name:'新しいカードと次の種類を一緒に作る',milestone:false,added:2,hasOwn:false,made:()=>named('A を保存')+named('次の種類'),
+  run:(db,_a,c)=>saveStampCardWithNextTier(db,tenant,{newId:crypto.randomUUID()},{name:'A を保存',accountIds:['shop'],active:true,expectedVersion:0,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1}},
+   {name:'次の種類',accountIds:['shop'],active:true,expectedVersion:0,settings:{...base,tier:'silver',completion:'next_card',nextCardId:c.id}})},
  {name:'次の種類の口',milestone:false,added:2,hasOwn:true,made:()=>named('A を保存')+named('次の種類'),
   run:(db,a,c)=>saveStampCardWithNextTier(db,tenant,{id:a!.id},{name:'A を保存',accountIds:['shop'],active:true,expectedVersion:a!.version,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1}},
    {name:'次の種類',accountIds:['shop'],active:true,expectedVersion:0,settings:{...base,tier:'silver',completion:'next_card',nextCardId:c.id}})},
