@@ -58,11 +58,13 @@ const PATHS:Path[]=[
   run:(db,a,c)=>saveStampCard(db,tenant,{name:'A を保存',accountIds:['shop'],active:true,expectedVersion:a!.version,settings:settingsOf(false,c.id)},a!.id)},
  {name:'残高の決まりの保存（新しいカード）',milestone:false,added:1,hasOwn:false,made:()=>named('X を作る'),
   run:(db,_a,c)=>saveStampCard(db,tenant,{name:'X を作る',accountIds:['shop'],active:true,expectedVersion:0,settings:settingsOf(false,c.id)})},
- {name:'紙のカードの決まりの保存',milestone:true,added:1,hasOwn:true,made:()=>named('A を保存'),
+ {name:'紙のカードの決まりの保存（既にあるカード）',milestone:true,added:1,hasOwn:true,made:()=>named('A を保存'),
   run:(db,a,c)=>saveStampCard(db,tenant,{name:'A を保存',rewardRule:'milestone',accountIds:['shop'],active:true,expectedVersion:a!.version,settings:settingsOf(true,c.id)},a!.id)},
  {name:'新しいカードと次の種類を一緒に作る',milestone:false,added:2,hasOwn:false,made:()=>named('A を保存')+named('次の種類'),
   run:(db,_a,c)=>saveStampCardWithNextTier(db,tenant,{newId:crypto.randomUUID()},{name:'A を保存',accountIds:['shop'],active:true,expectedVersion:0,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1}},
    {name:'次の種類',accountIds:['shop'],active:true,expectedVersion:0,settings:{...base,tier:'silver',completion:'next_card',nextCardId:c.id}})},
+ {name:'紙のカードの決まりの保存（新しいカード）',milestone:true,added:1,hasOwn:false,made:()=>named('X を作る'),
+  run:(db,_a,c)=>saveStampCard(db,tenant,{name:'X を作る',rewardRule:'milestone',accountIds:['shop'],active:true,expectedVersion:0,settings:settingsOf(true,c.id)})},
  {name:'次の種類の口',milestone:false,added:2,hasOwn:true,made:()=>named('A を保存')+named('次の種類'),
   run:(db,a,c)=>saveStampCardWithNextTier(db,tenant,{id:a!.id},{name:'A を保存',accountIds:['shop'],active:true,expectedVersion:a!.version,settings:{...base,tier:'normal',completion:'next_card',nextCardId:null,upgradeAfterGoals:1}},
    {name:'次の種類',accountIds:['shop'],active:true,expectedVersion:0,settings:{...base,tier:'silver',completion:'next_card',nextCardId:c.id}})},
@@ -140,7 +142,7 @@ describe('反対側：誰かの次のカードになっているカードの保�
 });
 
 describe(`鎖の長さの境目（保存するカードを含めて ${STAMP_CHAIN_LIMIT} 枚まで）`,()=>{
- for(const path of PATHS.filter(p=>p.name!=='紙のカードの決まりの保存')){
+ for(const path of PATHS.filter(p=>!p.milestone)){
   for(const total of [STAMP_CHAIN_LIMIT-1,STAMP_CHAIN_LIMIT,STAMP_CHAIN_LIMIT+1,STAMP_CHAIN_LIMIT+2]){
    it(`${path.name}：合わせて ${total} 枚は${total<=STAMP_CHAIN_LIMIT?'通る':'断る'}`,async()=>{
     const a=path.hasOwn?await make('A'):null;const c=await make('C');chainFrom(c.id,total-path.added);
