@@ -267,7 +267,7 @@ function convertRichMessage(name: string, payload: AssetPayloadInput, template=f
   return { ok: true, message: { messageType: 'imagemap', altText, messageContent: JSON.stringify({ baseUrl, baseSize: size, actions: result.actions, altText }) } };
 }
 
-/** クーポンのカードの色。写真が無くても、ひと目でクーポンと分かるようにする。 */
+/** クーポンのカードで使う緑（特典の文字とボタン）。 */
 const COUPON_COLOR = '#2E7A45';
 
 /**
@@ -293,7 +293,6 @@ export function couponCardBubble(payload: AssetPayloadInput, name: string) {
     ...(view.conditions ? [{ type: 'text', text: `条件　${view.conditions}`, size: 'sm', color: '#4A5565', wrap: true }] : []),
   ];
   return { type: 'bubble',
-    header: { type: 'box', layout: 'vertical', backgroundColor: COUPON_COLOR, paddingAll: '12px', contents: [{ type: 'text', text: 'COUPON', size: 'sm', weight: 'bold', color: '#FFFFFF' }] },
     ...(text(payload.imageUrl) ? { hero: { type: 'image', url: text(payload.imageUrl), size: 'full', aspectRatio: '1:1', aspectMode: 'cover', action: open } } : {}),
     body: { type: 'box', layout: 'vertical', spacing: 'md', contents: body, action: open },
     footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', color: COUPON_COLOR, action: open }] },

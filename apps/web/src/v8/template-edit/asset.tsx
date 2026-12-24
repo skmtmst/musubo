@@ -918,6 +918,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
               <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>1人が使える回数</span>
                 <SaveErrorField names={["couponOnce"]}><SegmentedControl
+                  className={styles.typeChoice}
                   aria-label="1人が使える回数"
                   options={[{ value: 'once' as const, label: '1人1回だけ' }, { value: 'unlimited' as const, label: '何回でも' }, ...(typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? [{ value: 'limited' as const, label: `1人${initialPayload.maxUsesPerFriend}回` }] : [])]}
                   value={couponOnce}
@@ -927,6 +928,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
               {host || lottery ? null : <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>クーポン画面に出す相手</span>
                 <SaveErrorField names={["openToAll"]}><SegmentedControl
+                  className={styles.typeChoice}
                   aria-label="クーポン画面に出す相手"
                   options={[{ value: 'given' as const, label: '配った人だけ' }, { value: 'open' as const, label: '友だち全員' }]}
                   value={couponOpen ? 'open' : 'given'}
@@ -936,6 +938,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
               <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>受け取れる人</span>
                 <SaveErrorField names={["couponVisibility"]}>{initialPayload?.visibility === 'link' ? <SegmentedControl
+                  className={styles.typeChoice}
                   aria-label="受け取れる人"
                   options={[{ value: 'friends' as const, label: '友だちだけ' }, ...(initialPayload?.visibility === 'link' ? [{ value: 'link' as const, label: 'リンクを知っている人（保存済み）' }] : [])]}
                   value={couponVisibility}

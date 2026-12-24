@@ -47,14 +47,13 @@ function box(node: Node): ReactNode {
 export default function LinePreviewCoupon({ payload, name, accountName, iconUrl, time, tokenNames }: {
   payload: AssetPayloadInput; name: string; accountName?: string | null; iconUrl?: string | null; time?: string; tokenNames?: InsertTokenNames
 }) {
-  const card = sampleFlexText(couponCardBubble(payload, name), tokenNames) as { header: Node; hero?: { url?: string }; body: Node; footer: Node }
+  const card = sampleFlexText(couponCardBubble(payload, name), tokenNames) as { hero?: { url?: string }; body: Node; footer: Node }
   const photo = card.hero ? safeFlexAssetUrl(card.hero.url) : null
   const icon = safeFlexAssetUrl(iconUrl ?? undefined)
   return <div className={styles.fit} data-line-preview-coupon="" data-preview-full="">
     <div className={styles.message}>
       <span className={styles.avatar} aria-hidden="true">{icon ? <img src={icon} alt="" width={30} height={30} /> : (accountName?.trim().charAt(0) || '店')}</span>
       <div className={styles.card}>
-        {box(card.header)}
         {photo ? <img className={styles.photo} src={photo} alt="クーポンの画像" width={300} height={300} referrerPolicy="no-referrer" /> : null}
         <div className={styles.body}>{box(card.body)}</div>
         <div className={styles.footer}>{box(card.footer)}</div>
