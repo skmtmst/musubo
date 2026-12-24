@@ -602,3 +602,27 @@ for (const [label, seat2, sims] of SEAT_SCENARIOS) {
     }
   });
 }
+
+it('予約の欄が2つ：前の欄だけが品目を聞き、後の欄が聞く前に保存済みとぶつかったら、後の欄の案内は前の欄の項目名を使わない', async () => {
+  secondSeat = { storeId: 'st2', first: false };
+  formBookingFailure = (body) => {
+    if (body.blockId === 'b') return body.allergyUnanswered === true
+      ? reply({ success: false, code: 'allergy_required', message: '店Aの品目を選んでください', allergyLabel: '店Aの品目', allergyOptions: ['卵', 'えび'] }, 400)
+      : reply({ success: true, data: { ...booking('confirmed'), id: 'b' } });
+    return reply({ success: false, error: 'request_conflict', bookingCheck: 'confirmed', savedAllergies: [{ kind: 'option', value: 'そば' }], savedAllergyNote: 'そば', booking: { ...booking('confirmed'), id: 'b2' } }, 409);
+  };
+  await open('apps', 'page=form&id=f');
+  await screen.findAllByRole('radio', { name: '18:00' });
+  for (const radio of screen.getAllByRole('radio', { name: '18:00' })) fireEvent.click(radio);
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+  await screen.findByText('ご予約には店Aの品目の回答が必要です。選んでから予約してください。');
+  fireEvent.click(screen.getByRole('button', { name: /店Aの品目/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
+  // 後の欄の店は項目名を聞いていないので「アレルギー」。前の欄の「店Aの品目」を混ぜない
+  await waitFor(() => expect(screen.queryByRole('status')?.textContent).toBe('ご予約はすでに受け付けています。アレルギーは前の内容（そば）のままです。変えたい時はお店へご連絡ください。'));
+  expect(document.body.textContent?.match(/次回のご予約（[^）]+）が決まりました/g) ?? []).toHaveLength(2);
+});
