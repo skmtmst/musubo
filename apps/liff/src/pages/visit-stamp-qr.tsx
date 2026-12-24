@@ -1,7 +1,7 @@
 import { liffErrorMessage } from '../lib/api-error.js';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router-dom';
-import liff from '@line/liff';
+import liff from '../lib/liff-runtime.js';
 import type {VisitStampQrResult} from '@line-crm/shared';
 import {api,visitStampsApi} from '../lib/api.js';
 import LiffHeader from '../components/ui/liff-header.js';

@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 const couponMount = vi.hoisted(() => vi.fn());
 vi.mock('./entry-route-coupon/main.js', () => ({ mountEntryRouteCoupon: couponMount }));
 const mount = vi.hoisted(() => vi.fn());
-vi.mock('./visit-stamps/main.js', () => ({ mountVisitStamps: mount }));
+const qrMount = vi.hoisted(() => vi.fn());
+vi.mock('./visit-stamps/main.js', () => ({ mountVisitStamps: mount, mountVisitStampQr: qrMount }));
 
 beforeEach(() => {
-  vi.resetModules(); mount.mockClear(); couponMount.mockClear();
+  vi.resetModules(); mount.mockClear(); couponMount.mockClear(); qrMount.mockClear();
   window.history.replaceState(null, '', '/?liffId=store-id&page=visit-stamps&card=chosen');
   document.body.innerHTML = '<div id="app"></div>';
   vi.stubGlobal('liff', {
@@ -66,4 +67,28 @@ test('クーポンQRも未フォローなら友だち追加へ進み、追加前
   await import('./main.js');
   await vi.waitFor(() => expect(document.getElementById('addFriendBtn')).toBeTruthy());
   expect(couponMount).not.toHaveBeenCalled();
+});
+
+// QRのURLは services/visit-stamp-qr.ts が作る形（liff.line.me/<LIFF ID>/visit-stamps/qr?…）。LINE は続きの道を liff.state で渡す。
+const QR_QUERY = 'accountId=account&liffId=store-id&token=qr-token';
+test.each([
+  ['道のまま開いたとき', `/visit-stamps/qr?${QR_QUERY}`],
+  ['LINE が liff.state で渡したとき', `/?liffId=store-id&liff.state=${encodeURIComponent(`/visit-stamps/qr?${QR_QUERY}`)}`],
+])('来店スタンプのQRは押印の画面を開く：%s', async (_name, url) => {
+  window.history.replaceState(null, '', url);
+  vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(path.startsWith('/api/liff/config') ? configResponse() : new Response(JSON.stringify({ success: true, data: {} })))));
+  await import('./main.js');
+  await vi.waitFor(() => expect(qrMount).toHaveBeenCalledWith(document.getElementById('app'), expect.objectContaining({ liffId: 'store-id', lineUserId: 'friend', idToken: 'id-token' })));
+  expect(window.location.pathname).toBe('/visit-stamps/qr');
+  expect(new URLSearchParams(window.location.search).get('token')).toBe('qr-token');
+  expect(new URLSearchParams(window.location.search).get('accountId')).toBe('account');
+  expect(mount).not.toHaveBeenCalled();
+});
+test('来店スタンプのQRは、友だちになる前の人にも専用の案内の画面を開く', async () => {
+  window.history.replaceState(null, '', `/visit-stamps/qr?${QR_QUERY}`);
+  vi.mocked((globalThis as unknown as { liff: { getFriendship: ReturnType<typeof vi.fn> } }).liff.getFriendship).mockResolvedValue({ friendFlag: false });
+  vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(path.startsWith('/api/liff/config') ? configResponse() : new Response('{}', { status: 503 }))));
+  await import('./main.js');
+  await vi.waitFor(() => expect(qrMount).toHaveBeenCalled());
+  expect(document.getElementById('addFriendBtn')).toBeNull();
 });
