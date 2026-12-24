@@ -37,6 +37,15 @@
 
 /* クーポンの回数・公開範囲：小さい題＋切り替え。 */
 .typeRow { display: flex; align-items: center; gap: var(--tpl-rule-row-gap); font-size: var(--text-body); }
+/* 項目名と選ぶ所の幅をそろえ、上下に並ぶボタンの左・真ん中・右の線を合わせる。 */
+.typeRow > .labelSmall { flex: 0 0 12em; }
+.typeChoice { min-width: 17rem; }
+/* スマホでは項目名の下へ置き、選ぶ所を横いっぱいにする。 */
+@media (max-width: 600px) {
+  .typeRow { flex-direction: column; align-items: stretch; gap: var(--space-4); }
+  .typeRow > .labelSmall { flex: none; }
+  .typeChoice { min-width: 0; width: 100%; }
+}
 
 /* 本文の箱：余白14・間8。字 13/22 の4行・間の16・差し込むの並び。 */
 .bodyBox {

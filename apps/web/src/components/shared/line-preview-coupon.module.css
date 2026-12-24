@@ -1,0 +1,17 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* 実物の LINE の画面（幅402pt）のうち、アイコンの左端から時刻の右端まで＝368pt を、見本の幅に当てはめる。 */
+.fit { container-type: inline-size; flex-shrink: 0; width: 100%; }
+.message { --line-u: calc(100cqw / 368); display: flex; align-items: flex-start; color: #444444; }
+.avatar { display: grid; flex-shrink: 0; place-items: center; overflow: hidden; width: calc(30 * var(--line-u)); height: calc(30 * var(--line-u)); margin-right: calc(6 * var(--line-u)); border-radius: 50%; background: var(--color-canvas); font-size: calc(13 * var(--line-u)); font-weight: 600; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.card { flex-shrink: 0; overflow: hidden; width: calc(300 * var(--line-u)); border-radius: calc(17 * var(--line-u)); background: #ffffff; }
+.photo { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; }
+.body { padding: calc(20 * var(--line-u)) calc(20 * var(--line-u)) calc(10 * var(--line-u)); }
+.footer { padding: calc(10 * var(--line-u)); }
+.row { display: flex; }
+.text { margin: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.separator { border-top: 1px solid #d4d6da; }
+.button { display: grid; height: calc(52 * var(--line-u)); place-items: center; border-radius: calc(8 * var(--line-u)); color: #ffffff; font-size: calc(15 * var(--line-u)); }
+.time { flex-shrink: 0; align-self: flex-end; margin-left: calc(5 * var(--line-u)); color: #4a5a78; font-size: calc(9 * var(--line-u)); }
+}
