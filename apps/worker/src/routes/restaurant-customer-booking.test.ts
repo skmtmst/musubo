@@ -1569,6 +1569,27 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   }
   warn.mockRestore();
  });
+ it('梨の「ナシ」は「なし」と別の答え：お店の「なし」に足すと、お店の記録も品目も残る',async()=>{
+  const {data:a}=await read(await hold('allergy_pear_merge'));
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?,allergies_json=? WHERE id=?').run('なし',JSON.stringify([{kind:'option',value:'なし'}]),a.id);
+  const {customer_version}=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(a.id) as {customer_version:number};
+  const merged=await request(`/api/liff/restaurant/reservations/${a.id}/confirm`,{expectedVersion:customer_version,allergies:[{kind:'other',value:'ﾅｼ'}]});
+  expect(merged.status,await merged.clone().text()).toBe(200);
+  // お店の「なし」は消さず、品目も残す。見せ方は品目あり（注意が出る）
+  expect(db.raw.prepare('SELECT allergy_note,allergies_json FROM rt_reservations WHERE id=?').get(a.id)).toEqual({allergy_note:'その他：ナシ',allergies_json:JSON.stringify([{kind:'option',value:'なし'},{kind:'other',value:'ナシ'}])});
+ });
+ it('梨の「ナシ」と「なし」が同じ送信にあれば順に関係なく断り、確定済みの「なし」へ「ナシ」を送り直すと違う答えとして扱う',async()=>{
+  const {data:b}=await read(await hold('allergy_pear_mixed'));
+  for(const allergies of [[{kind:'option',value:'なし'},{kind:'other',value:'ナシ'}],[{kind:'other',value:'ナシ'},{kind:'option',value:'なし'}]]){
+   const response=await request(`/api/liff/restaurant/reservations/${b.id}/confirm`,{expectedVersion:b.version,allergies});
+   expect([response.status,((await response.json()) as {code?:string}).code]).toEqual([400,'allergy_none_with_others']);
+  }
+  const url=`/api/liff/restaurant/reservations/${b.id}/confirm`;
+  expect((await request(url,{expectedVersion:b.version,allergies:[{kind:'option',value:'なし'}]})).status).toBe(200);
+  const resent=await request(url,{expectedVersion:b.version,allergies:[{kind:'other',value:'ナシ'}]});
+  expect(resent.status).toBe(409);
+  expect(await resent.json()).toMatchObject({error:'request_conflict',savedAllergies:[{kind:'option',value:'なし'}]});
+ });
  it('確定済みの予約でも、形の違う入力は比べる前に 400 で断り、保存しない',async()=>{
   const {data:h}=await read(await hold('allergy_shape_confirmed'));
   const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {classifyAllergy,normalizeAllergen,allergenOverlap,canonicalAllergyOptions,allergenKey,isAllergyNoneWord} from './allergy-state.js';
+import {classifyAllergy,normalizeAllergen,allergenOverlap,canonicalAllergyOptions,allergenIdentity,sameAllergen,isAllergyNoneWord} from './allergy-state.js';
 describe('アレルギーの共通判定',()=>{
  it.each([null,undefined,'',' ',[],'[]'])('未設定を明示なしにしない: %j',raw=>expect(classifyAllergy(raw).state).toBe('unset'));
  it.each(['なし','無し','その他：なし',' その他: 無し ',[{kind:'other',value:'なし'}],'["無し"]'])('明示なし: %j',raw=>expect(classifyAllergy(raw)).toEqual({state:'none',values:[]}));
@@ -22,6 +22,10 @@ it('「なし」は決めた言い方に完全に一致した時だけ。文の�
  expect(isAllergyNoneWord('特になし')).toBe(true);expect(isAllergyNoneWord('卵なし')).toBe(false);
 });
 it('同じ品目かは整えた後の文字で見る',()=>{
- expect(allergenKey('海老')).toBe(allergenKey('えび'));expect(allergenKey('エビ')).toBe(allergenKey('えび'));
- expect(allergenKey('甲殻類')).not.toBe(allergenKey('えび'));expect(allergenKey('えびせん')).not.toBe(allergenKey('えび'));
+ expect(sameAllergen('海老','えび')).toBe(true);expect(sameAllergen('エビ','えび')).toBe(true);
+ expect(sameAllergen('甲殻類','えび')).toBe(false);expect(sameAllergen('えびせん','えび')).toBe(false);
+ // 先に種類を分ける：梨の「ナシ」は品目、「なし」はアレルギーなし。鍵の文字が似ていても同じにしない
+ expect(allergenIdentity('なし')).toEqual({kind:'none'});expect(allergenIdentity('ナシ')).toEqual({kind:'item',key:'なし'});
+ expect(sameAllergen('なし','ナシ')).toBe(false);expect(sameAllergen('無し','ﾅｼ')).toBe(false);expect(sameAllergen('ナシ','ﾅｼ')).toBe(true);
+ expect(allergenIdentity('  ')).toBeNull();expect(sameAllergen('','')).toBe(false);
 });
