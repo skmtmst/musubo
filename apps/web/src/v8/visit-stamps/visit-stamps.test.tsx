@@ -1275,6 +1275,47 @@ describe('結果が分かっていない書き込みは、店を替えて戻っ�
     expect(fx.create.mock.calls[1][0].requestId).not.toBe(first)
   })
 
+  it('外れた画面が始めた一覧の読み込みに鍵の id が載っても、今の画面の鍵は消さない。今の画面が自分で読んだ一覧に載った時だけ消す', async () => {
+    const reply = deferred()
+    fx.create.mockImplementationOnce(() => reply.promise)
+    const view = await startNewCard()
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
+    const key = fx.create.mock.calls[0][0].requestId as string
+    const made = { ...card, id: key, accountIds: ['acc-1'] }
+    // 保存の後に前の画面が始める一覧の読み込みは、店を往復した後に届く。
+    const oldList = deferred()
+    fx.cards.mockImplementationOnce(() => oldList.promise)
+    await act(async () => { reply.resolve({ success: true, data: made }) })
+    await waitFor(() => expect(fx.cards).toHaveBeenCalled())
+    await switchTo(view, 'acc-2')
+    fx.cards.mockResolvedValue({ success: true, data: [] })
+    await switchTo(view, 'acc-1')
+    await act(async () => { oldList.resolve({ success: true, data: [made] }) })
+    expect(window.sessionStorage.getItem('visit-stamp-create-key:acc-1')).toBe(key)
+    // 今の画面の下書きから送ると同じ鍵。今の画面が読んだ一覧に載ったら、そこで初めて鍵を捨てる。
+    fx.create.mockResolvedValueOnce({ success: true, data: made, alreadyCreated: true, sameInput: true })
+    fx.cards.mockResolvedValue({ success: true, data: [made] })
+    fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: 'もう一度作る' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(2))
+    expect(fx.create.mock.calls[1][0].requestId).toBe(key)
+    await waitFor(() => expect(window.sessionStorage.getItem('visit-stamp-create-key:acc-1')).toBeNull())
+  })
+
+  it('結果が分からない間に新しいカードの下書きを［キャンセル］で捨てたら鍵も捨て、もう一度画面を開いて作るカードは別の鍵', async () => {
+    fx.create.mockRejectedValueOnce(networkFailure())
+    const view = await startNewCard()
+    expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
+    const first = fx.create.mock.calls[0][0].requestId as string
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+    expect(window.sessionStorage.getItem('visit-stamp-create-key:acc-1')).toBeNull()
+    await switchTo(view, 'acc-2'); await switchTo(view, 'acc-1')
+    fireEvent.change(await screen.findByDisplayValue('来店スタンプカード'), { target: { value: '別のカード' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(2))
+    expect(fx.create.mock.calls[1][0].requestId).not.toBe(first)
+  })
+
   describe.each(['戻る前', '戻った後'] as const)('前の画面の作成の成功が A→B→A の「%s」に届く', (timing) => {
     it.each(['空', '失敗'] as const)('戻った A の一覧の読み込みが「%s」でも、同じ下書きから送ると同じ鍵（サーバーが同じカードを返す）', async (listed) => {
       const reply = deferred()
