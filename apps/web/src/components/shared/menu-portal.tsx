@@ -31,8 +31,9 @@ function topModal(): Element | undefined {
     for (let parent: Element | null = el; parent; parent = parent.parentElement) highest = Math.max(highest, Number(getComputedStyle(parent).zIndex) || 0)
     return highest
   }
+  // 浮かせた面の中の aria-modal の面（受信箱の絞り込みなど）は、面の一部で、上に重なった窓ではない。
   return [...document.querySelectorAll('[aria-modal="true"]')]
-    .filter(el => !el.closest('[hidden],[inert],[aria-hidden="true"],[data-closing]'))
+    .filter(el => !el.closest('[hidden],[inert],[aria-hidden="true"],[data-closing],[data-menu-portal]'))
     .sort((a, b) => layer(a) - layer(b)).at(-1)
 }
 
@@ -46,7 +47,6 @@ export type MenuPortalPlacement = 'down' | 'up'
 export type MenuPortalProps = {
   /** 絞り込みの窓など、開いた面の最初の操作へ焦点を移して戻す。 */
   focusPanel?: boolean
-  keepOpenOnModal?: boolean
   /** 操作メニューの閉じる時間（提案Fは80ms）。候補欄の既定は変えない。 */
   exitDuration?: number
   /** 開いているネイティブ窓の中、またはbodyへ出す。閉じたら何も描かない。 */
@@ -161,7 +161,6 @@ export default function MenuPortal({
   children,
   exitDuration,
   focusPanel = false,
-  keepOpenOnModal = false,
   placement: forcedPlacement,
 }: MenuPortalProps) {
   const leaving = useV8Leave(open, exitDuration)
@@ -189,13 +188,12 @@ export default function MenuPortal({
     if (modal && !belongsToModal(anchorRef.current(), modal)) { closeRef.current(); return }
     // 面の中に描いた窓（面から開いた別の器の中も含む）では閉じない。閉じると中の欄ごと窓が消える。
     const closeForModal = (event: Event) => {
-      if (keepOpenOnModal) return
       if ((event as CustomEvent<OverlayModalOpenDetail>).detail?.owners?.includes(panelKey)) return
       closeRef.current()
     }
     document.addEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
     return () => document.removeEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
-  }, [open, keepOpenOnModal, panelKey])
+  }, [open, panelKey])
   const positionRef = useRef(getPositionRect)
   positionRef.current = getPositionRect
 

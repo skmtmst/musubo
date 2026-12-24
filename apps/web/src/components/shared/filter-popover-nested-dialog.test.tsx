@@ -284,3 +284,46 @@ it('独立: 伝播を止めたクリックの後のマイクロタスクから�
   expect(screen.getByRole('dialog',{name:'別の窓'})).toBeTruthy()
   expect(screen.queryByRole('button',{name:'中の操作'})).toBeNull()
 })
+
+function OpenTogether() {
+  const [open, setOpen] = useState(false)
+  return <FilterPopover open={open} onClose={() => setOpen(false)} label="絞り込み"
+    trigger={<button onClick={() => setOpen(true)}>絞り込みと窓を一緒に開く</button>}>
+    <EntitySelect aria-label="担当で絞り込む" noun="担当者" size="full" value="" onChange={() => {}} defaultOpen
+      options={[{ value: '', label: 'すべて' }, { value: 'u1', label: '山田' }]} />
+  </FilterPopover>
+}
+
+it('浮き窓と中の選ぶ窓が同じ描画で開いても、浮き窓は残る', async () => {
+  render(<OpenTogether />)
+  fireEvent.click(screen.getByRole('button', { name: '絞り込みと窓を一緒に開く' }))
+  await flush()
+  expect(picker()).toBeTruthy()
+  expect(popover()).toBeTruthy()
+})
+
+function ReopenWhileLeaving() {
+  const [open, setOpen] = useState(false)
+  const [inner, setInner] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  return <>
+    <button ref={anchor} onClick={() => { setOpen(true); setInner(true) }}>浮き窓と窓を開く</button>
+    <button onClick={() => setOpen(false)}>浮き窓だけ閉じる</button>
+    <MenuPortal open={open} exitDuration={80} getAnchor={() => anchor.current} onClose={() => setOpen(false)}>
+      <p>閉じかけでも残る中身</p>
+      <Dialog open={inner} onClose={() => setInner(false)} title="中に描いた窓"><p>中に描いた窓</p></Dialog>
+    </MenuPortal>
+  </>
+}
+
+it('閉じかけの浮き窓を中の窓ごともう一度開いても、浮き窓は残る', async () => {
+  render(<ReopenWhileLeaving />)
+  fireEvent.click(screen.getByRole('button', { name: '浮き窓と窓を開く' }))
+  await flush()
+  expect(screen.getByText('中に描いた窓', { selector: 'p' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '浮き窓だけ閉じる', hidden: true }))
+  fireEvent.click(screen.getByRole('button', { name: '浮き窓と窓を開く', hidden: true }))
+  await flush()
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)) })
+  expect(screen.getByText('閉じかけでも残る中身')).toBeTruthy()
+})

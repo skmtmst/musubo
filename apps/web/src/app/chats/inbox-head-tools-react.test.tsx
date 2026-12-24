@@ -139,6 +139,46 @@ describe('頭の3つの印と保存した検索', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('絞り込みは外側を押すと閉じる', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const filter = host.querySelector('button[aria-label="絞り込み"]') as HTMLButtonElement
+    await act(async () => filter.click())
+    await eventually(() => expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull())
+    expect(filter.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(filter.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('絞り込みを開いたまま保存した検索を押すと、保存した検索が開いたまま残る', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const filter = host.querySelector('button[aria-label="絞り込み"]') as HTMLButtonElement
+    const saved = host.querySelector('button[aria-label="保存した検索"]') as HTMLButtonElement
+    await act(async () => filter.click())
+    await eventually(() => expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull())
+    await act(async () => { saved.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); saved.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(saved.getAttribute('aria-expanded')).toBe('true')
+    await eventually(() => expect(document.body.textContent).toContain('未対応だけ'))
+    expect(filter.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('絞り込みの中の選ぶ窓を開いている間、絞り込みは閉じない', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const filter = host.querySelector('button[aria-label="絞り込み"]') as HTMLButtonElement
+    await act(async () => filter.click())
+    await eventually(() => expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull())
+    const panel = document.querySelector('[role="dialog"][aria-label="絞り込み"]') as HTMLElement
+    const assignee = panel.querySelector('button[aria-label="担当者で絞り込む"]') as HTMLButtonElement
+    await act(async () => { assignee.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); assignee.click() })
+    await eventually(() => expect([...document.querySelectorAll('[role="dialog"]')].some((item) => /担当者/.test(item.getAttribute('aria-label') ?? item.textContent ?? '') && item !== panel)).toBe(true))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(filter.getAttribute('aria-expanded')).toBe('true')
+    const picker = [...document.querySelectorAll('[role="dialog"]')].find((item) => item !== panel && !panel.contains(item)) as HTMLElement
+    await act(async () => picker.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    expect(filter.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[role="dialog"][aria-label="絞り込み"]')).not.toBeNull()
+  })
+
   it('保存した検索内の操作メニューは親を閉じずに操作できる', async () => {
     await act(async () => root.render(<ChatsPage />))
     const button = host.querySelector('button[aria-label="保存した検索"]') as HTMLButtonElement
