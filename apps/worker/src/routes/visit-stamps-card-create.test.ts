@@ -116,7 +116,7 @@ describe('新しいカードの送信の鍵',()=>{
   expect(count()).toBe(n);expect(row(KEY).name).toBe('新しいカード');
  });
  it('鍵が UUID の形でなければ（null・空も）400 で作らない',async()=>{
-  const n=count();for(const requestId of ['abc','5f2b8c1e3d4a4b6c9e8f0a1b2c3d4e5f',42]){
+  const n=count();for(const requestId of ['abc','5f2b8c1e3d4a4b6c9e8f0a1b2c3d4e5f',42,null,'']){
    expect((await call('/api/visit-stamps/cards','POST',createBody({requestId}))).status).toBe(400);}
   expect(count()).toBe(n);
  });
@@ -186,6 +186,17 @@ describe('次のカードの鎖（検査の後に別のカードが変わって�
   const before=row(a.id);
   await expect(saveStampCard(db,tenant,{name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:linkTo(c.id)},a.id)).rejects.toMatchObject({status:409});
   expect(row(a.id)).toEqual(before);
+ });
+ it('紙のカードの決まりの保存も：検査の後に C を「次は A」に変えると、何も書かずに 409',async()=>{
+  const ms:VisitStampSettings={...base,slotCount:10};
+  const save=(name:string,settings:VisitStampSettings,expectedVersion=0,id?:string)=>saveStampCard(f.db,tenant,{rewardRule:'milestone',name,accountIds:['shop'],active:true,expectedVersion,settings},id);
+  const a=await save('A',ms);const c=await save('C',ms);
+  const db=interrupting(()=>save('C',{...ms,completion:'next_card',nextCardId:a.id},c.version,c.id));
+  const before=count();
+  await expect(saveStampCard(db,tenant,{rewardRule:'milestone',name:'A',accountIds:['shop'],active:true,expectedVersion:a.version,settings:{...ms,completion:'next_card',nextCardId:c.id}},a.id)).rejects.toMatchObject({status:409});
+  // C の新しい版（割り込み）だけが増え、A は今の版のまま。
+  expect(count()).toBe(before+1);
+  expect(f.raw.prepare("SELECT COUNT(*) AS n FROM visit_stamp_cards WHERE COALESCE(series_id,id)=? AND is_current=1 AND json_extract(settings_json,'$.completion')='next_card'").get(a.id)).toEqual({n:0});
  });
  it('割り込みが無ければ、同じ保存は通る（対照）',async()=>{
   const a=await parentCard(['shop']);const c=await parentCard(['shop']);
