@@ -150,6 +150,7 @@ export function registerIntakeCheck(restaurantDelivery: Hono<Env>): void {
       if (result.kind === 'stale') return fail(c, 409, '受付の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE' });
       if (result.kind === 'sending') return fail(c, 409, 'まだ送っている途中です。少し待ってから確かめてください', { code: 'INTAKE_SENDING' });
       if (result.kind === 'nothing') return fail(c, 409, '確かめる必要のある操作はありません。画面を読み直してください', { code: 'NOTHING_TO_CHECK' });
+      if (result.kind === 'blocked') return fail(c, 409, 'この配達サービスは自動で再開・停止できません。配達サービスの画面で確かめ、停止・再開のボタンで送ってください', { code: 'INTAKE_AUTO_BLOCKED' });
       auditLog(c, 'restaurant.delivery.intake.check_confirmed', { id: store.id, kind: 'rt_store' }, {
         result: 'success',
         lineAccountId: store.lineAccountId,

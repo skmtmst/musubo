@@ -16,6 +16,9 @@ import type { DeliveryService } from './delivery-service-types.js';
  *   消えるのは［確かめました］を押した時と、望む状態が変わってその操作と同じ結果になった時だけ。
  * - 送り直しは失敗が続くと 1分→5分→15分（以後15分）とあける。数えるのは今の版以降の同じ操作の試みだけ。
  * - この仕組みより前の台帳の行（target_version が NULL）は読まない。当てた直後に昔の行を送り直すことはない。
+ *   ただし配備の切り替え中に前の版の Worker が書いた行（その店×サービスで最初の版つきの行の少し前以降）は、競合として読む。
+ * - 接続は環境×サービスで1つで、要求に店の識別子が無い。ほかの店も使い得る接続では自動で送らず（停止も再開も）、要確認にする。
+ *   手で押した送信は今までどおり送る。
  */
 
 /** DB の時刻（ミリ秒）。Worker の時計は Worker ごとにずれるので、前後の判断には使わない。 */
@@ -96,16 +99,32 @@ export interface IntakeView {
   settled: boolean;
   busy: boolean;
   needsCheck: boolean;
+  /** 要確認の理由（要確認でなければ null）。 */
+  checkReason: IntakeCheckReason | null;
+  /** この接続では自動で送らない（別の店も使う接続で、そろっていない）。 */
+  autoBlocked: boolean;
   /** 次に送ってよい時刻（秒）。 */
   nextAttemptAt: number;
   /** 自動で送るならこの版の試みとして記録する（今の版の次。状態を書けばこの版になる）。 */
   targetVersion: number;
 }
 
-/** 読んだ履歴。truncated は確認していない行を読み切れなかった（要確認に倒す）。 */
+/** 読んだ履歴。truncated は効いたかもしれない行・確認していない行を読み切れなかった（要確認に倒す）。 */
 export interface IntakeHistory { ops: OpRow[]; truncated: boolean }
+/**
+ * 要確認の理由。unconfirmed＝結果が分からない操作が残る、auto_blocked＝この接続では自動で送れない（店を区別できない接続を別の店も使っている）、
+ * auto_refused＝自動の送り直しが間隔を使い切っても断られ続けている。
+ */
+export type IntakeCheckReason = 'unconfirmed' | 'auto_blocked' | 'auto_refused';
+/** 自動の送り直しが、間隔（1→5→15分）を使い切ってなお断られた回数。これに達したら要確認にする（送り直しは15分おきに続ける）。 */
+export const INTAKE_REFUSED_CHECK_FAILURES = INTAKE_RETRY_SECONDS.length + 1;
 
-export function analyzeIntake(state: StateRow, ops: readonly OpRow[], now: number, options: { truncated?: boolean } = {}): IntakeView {
+export function analyzeIntake(
+  state: StateRow,
+  ops: readonly OpRow[],
+  now: number,
+  options: { truncated?: boolean; sharedConnection?: boolean } = {},
+): IntakeView {
   const desired = desiredOp(state, now);
   const pending = ops.filter((op) => op.status === 'pending');
   const busy = pending.some((op) => op.created_at > now - INTAKE_SENDING_SECONDS);
@@ -125,18 +144,25 @@ export function analyzeIntake(state: StateRow, ops: readonly OpRow[], now: numbe
     && (lastsAfterConflicts || (conflicts.length === 0 && !unsureDesired));
   // 要確認は、保存した状態（押した結果・自動の再開を書いた結果）と比べる。時間がたって期限が過ぎただけでは消えない。
   const checkedThrough = state.checked_through_version;
-  const needsCheck = truncated || ops.some((op) => (op.reach === 'unknown' || (op.status === 'pending' && op.created_at <= now - INTAKE_SENDING_SECONDS))
+  const unconfirmed = truncated || ops.some((op) => (op.reach === 'unknown' || (op.status === 'pending' && op.created_at <= now - INTAKE_SENDING_SECONDS))
     && !sameOp(rowOp(op), literalOp(state)) && (checkedThrough === null || op.target_version > checkedThrough));
   // 間隔：今の版の後に始めた（自動の）同じ操作の届かなかった試みの数。手で押すと状態の版が進むので数え直しになる。
   const failed = ops.filter((op) => op.status !== 'pending' && op.reach !== 'delivered'
     && op.target_version > state.version && sameOp(rowOp(op), desired));
   const lastFailedAt = failed.reduce((latest, op) => Math.max(latest, op.completed_at ?? op.created_at), 0);
   const nextAttemptAt = failed.length === 0 ? 0 : lastFailedAt + intakeRetrySeconds(failed.length);
+  const refusedOut = !settled && failed.length >= INTAKE_REFUSED_CHECK_FAILURES;
+  // 店を区別できない接続を別の店も使っている間は、そろっていなくても自動では送らない（別の店の受付まで変えるため）。
+  const autoBlocked = options.sharedConnection === true && !settled && !busy;
+  const checkReason: IntakeCheckReason | null = unconfirmed ? 'unconfirmed' : autoBlocked ? 'auto_blocked' : refusedOut ? 'auto_refused' : null;
+  const needsCheck = checkReason !== null;
   return {
     desired,
     settled,
     busy,
     needsCheck,
+    checkReason,
+    autoBlocked,
     sync: needsCheck ? 'needs_check' : settled ? 'confirmed' : 'sending',
     nextAttemptAt,
     targetVersion: state.version + 1,
@@ -148,59 +174,107 @@ async function readState(db: D1Database, storeId: string, service: DeliveryServi
       FROM rt_delivery_service_states WHERE store_id = ? AND service = ?`)
     .bind(storeId, service).first<StateRow>() ?? NO_STATE;
 }
+
+/** 読む行の値。版なしの行（配備の切り替え中に前の版の Worker が書いた行）は、記録の列を秒の列から補う。 */
+function effective(a: string) {
+  return {
+    version: `COALESCE(${a}.target_version, 0)`,
+    // 版なしの行は届いたかの記録が無い。成功＝届いた、時間切れ・一時的な失敗＝分からない、ほか＝断られた、とみなす。
+    reach: `COALESCE(${a}.reach, CASE WHEN ${a}.target_version IS NOT NULL OR ${a}.status = 'pending' THEN NULL
+        WHEN ${a}.status = 'succeeded' THEN 'delivered'
+        WHEN ${a}.error_code IN ('delivery_timeout', 'delivery_temporary_failure', 'delivery_sender_lost') THEN 'unknown' ELSE 'rejected' END)`,
+    started: `COALESCE(${a}.started_at_ms, ${a}.created_at * 1000)`,
+    // 秒の記録は切り捨てなので、返事は次の秒の頭に終わったとみなす（前後を「重なった」側に倒す）。
+    completed: `COALESCE(${a}.completed_at_ms, CASE WHEN ${a}.target_version IS NULL AND ${a}.status <> 'pending'
+        THEN (COALESCE(${a}.completed_at, ${a}.updated_at) + 1) * 1000 END)`,
+  };
+}
 /**
- * 1つのサービスの履歴。新しい方から HISTORY_LIMIT 行に、確認していない「結果が分からない・送信中」の行を足す
- * （古い行に押し出されて要確認が消えないように）。サービスごとに読み、ほかのサービスの行と上限を分け合わない。
+ * 読む受付の行：版つきの行と、切り替え中の版なしの行。切り替え中＝その店×サービスで最初に版つきの行が書かれた時刻の
+ * INTAKE_SENDING_SECONDS 前以降に書かれた版なしの行。版つきの行が1つも無い間は版なしの行を読まない（昔の行を一斉に送り直さない）。
  */
-async function readOps(db: D1Database, storeId: string, service: DeliveryService, checkedThrough: number | null): Promise<IntakeHistory> {
-  const columns = `rowid AS seq, id, target_id, action, status, reach, target_version, sent_stop_until,
-        started_at_ms, completed_at_ms, created_at, completed_at`;
-  const scope = `store_id = ? AND target_kind = 'service' AND target_id = ? AND target_version IS NOT NULL
-       AND action IN ('intake_stop', 'intake_resume')`;
-  const [recent, unchecked] = await Promise.all([
-    db.prepare(`SELECT ${columns} FROM rt_delivery_dispatches WHERE ${scope} ORDER BY rowid DESC LIMIT ${HISTORY_LIMIT}`)
-      .bind(storeId, service).all<OpRow>(),
-    db.prepare(`SELECT ${columns} FROM rt_delivery_dispatches WHERE ${scope}
-        AND target_version > ? AND (reach = 'unknown' OR status = 'pending') ORDER BY rowid DESC LIMIT ${UNCHECKED_LIMIT}`)
-      .bind(storeId, service, checkedThrough ?? -1).all<OpRow>(),
+function intakeRowsSql(a: string, store: string, service: string): string {
+  return `${a}.store_id = ${store} AND ${a}.target_kind = 'service' AND ${a}.target_id = ${service}
+      AND ${a}.action IN ('intake_stop', 'intake_resume')
+      AND (${a}.target_version IS NOT NULL OR ${a}.created_at >= (SELECT MIN(v.created_at) FROM rt_delivery_dispatches v
+        WHERE v.store_id = ${store} AND v.target_kind = 'service' AND v.target_id = ${service} AND v.target_version IS NOT NULL) - ${INTAKE_SENDING_SECONDS})`;
+}
+/**
+ * 同じ接続（環境×サービスで1つ。要求に店の識別子が無い）を、ほかの店も使い得るか。統括・店の状態を問わず、
+ * そのサービスの受付の状態の行か受付の操作の行を持つ店は全部数える（止めている店・つながりが切れた店も、受付を変えたことがある）。
+ */
+function otherStoreOnConnectionSql(store: string, service: string): string {
+  return `(EXISTS (SELECT 1 FROM rt_delivery_service_states o WHERE o.service = ${service} AND o.store_id <> ${store})
+      OR EXISTS (SELECT 1 FROM rt_delivery_dispatches o WHERE o.target_kind = 'service' AND o.target_id = ${service}
+        AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> ${store}))`;
+}
+/** 行の操作が、今の望む操作（期限の過ぎた停止なら再開）と同じか（SQL。k は店・サービス・今の時刻）。 */
+function matchesDesiredSql(a: string): string {
+  const stoppedNow = `FROM rt_delivery_service_states s WHERE s.store_id = k.store_id AND s.service = k.service
+        AND s.intake_status = 'stopped' AND s.stop_until IS NOT NULL AND s.stop_until > k.now`;
+  return `((${a}.action = 'intake_stop' AND ${a}.sent_stop_until = (SELECT s.stop_until ${stoppedNow}))
+      OR (${a}.action = 'intake_resume' AND NOT EXISTS (SELECT 1 ${stoppedNow})))`;
+}
+
+interface IntakeSnapshot { state: StateRow; history: IntakeHistory; count: number; sharedConnection: boolean; view: IntakeView }
+
+/**
+ * 状態・履歴・試みの数・接続の共有を、1回の batch（同じ時点）で読む。送る権利と確認の印（checkMark）は、
+ * 読んだ履歴と同じ時点の試みの数で照合する（別々に読むと、間に終わった試みを履歴に含まないまま数だけ進む）。
+ * 履歴は、新しい方から HISTORY_LIMIT 行に、確認していない「結果が分からない・送信中」の行と、一番新しく届いた望む操作と
+ * その後も効いたかもしれない行を足す（断られた行が多くても、そろっていない操作が押し出されないように）。
+ */
+async function readSnapshot(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<IntakeSnapshot> {
+  const k = `WITH k(store_id, service, now) AS (SELECT ?, ?, ?)`;
+  const e = effective('a');
+  const eb = effective('b');
+  const columns = `a.rowid AS seq, a.id, a.target_id, a.action, a.status, ${e.reach} AS reach, ${e.version} AS target_version,
+        a.sent_stop_until, ${e.started} AS started_at_ms, ${e.completed} AS completed_at_ms, a.created_at, a.completed_at`;
+  const rows = `${k} SELECT ${columns} FROM rt_delivery_dispatches a, k WHERE ${intakeRowsSql('a', 'k.store_id', 'k.service')}`;
+  const latestDesiredStart = `(SELECT MAX(${eb.started}) FROM rt_delivery_dispatches b
+        WHERE ${intakeRowsSql('b', 'k.store_id', 'k.service')} AND ${eb.reach} = 'delivered' AND ${matchesDesiredSql('b')})`;
+  const params = [storeId, service, now];
+  const [stateResult, countResult, sharedResult, recent, unchecked, open, latest] = await db.batch([
+    db.prepare(`SELECT intake_status, stop_until, version, needs_check_since, needs_check_version, checked_through_version
+        FROM rt_delivery_service_states WHERE store_id = ? AND service = ?`).bind(storeId, service),
+    db.prepare(`SELECT COUNT(*) AS attempts FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?`)
+      .bind(storeId, service),
+    db.prepare(`${k} SELECT ${otherStoreOnConnectionSql('k.store_id', 'k.service')} AS shared FROM k`).bind(...params),
+    db.prepare(`${rows} ORDER BY a.rowid DESC LIMIT ${HISTORY_LIMIT}`).bind(...params),
+    db.prepare(`${rows} AND ${e.version} > COALESCE((SELECT s.checked_through_version FROM rt_delivery_service_states s
+        WHERE s.store_id = k.store_id AND s.service = k.service), -1)
+        AND (${e.reach} = 'unknown' OR a.status = 'pending') ORDER BY a.rowid DESC LIMIT ${UNCHECKED_LIMIT}`).bind(...params),
+    db.prepare(`${rows} AND (${e.reach} IN ('delivered', 'unknown') OR a.status = 'pending')
+        AND (${e.completed} IS NULL OR ${e.completed} >= COALESCE(${latestDesiredStart}, -1)) ORDER BY a.rowid DESC LIMIT ${UNCHECKED_LIMIT}`).bind(...params),
+    db.prepare(`${rows} AND ${e.reach} = 'delivered' AND ${matchesDesiredSql('a')} ORDER BY ${e.started} DESC LIMIT 1`).bind(...params),
   ]);
+  const state = (stateResult?.results?.[0] as StateRow | undefined) ?? NO_STATE;
+  const count = Number((countResult?.results?.[0] as { attempts?: number } | undefined)?.attempts ?? 0);
+  const sharedConnection = Number((sharedResult?.results?.[0] as { shared?: number } | undefined)?.shared ?? 1) !== 0;
   const byId = new Map<string, OpRow>();
-  for (const row of [...(recent.results ?? []), ...(unchecked.results ?? [])]) byId.set(row.id, row);
+  for (const result of [recent, unchecked, open, latest]) {
+    for (const row of (result?.results ?? []) as OpRow[]) byId.set(row.id, row);
+  }
   const ops = [...byId.values()].sort((left, right) => Number(left.seq) - Number(right.seq));
-  return { ops, truncated: (unchecked.results?.length ?? 0) >= UNCHECKED_LIMIT };
-}
-async function readView(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<{ state: StateRow; history: IntakeHistory; view: IntakeView }> {
-  const state = await readState(db, storeId, service);
-  const history = await readOps(db, storeId, service, state.checked_through_version);
-  return { state, history, view: analyzeIntake(state, history.ops, now, { truncated: history.truncated }) };
-}
-/**
- * 受付の試みの数（送る権利の照合に使う。読んだ後にほかの試みが始まっていたら書けない）。
- * 配備の途中で前の版の Worker が書く行（版なし）も数える。
- */
-async function opCount(db: D1Database, storeId: string, service: DeliveryService): Promise<number> {
-  const row = await db.prepare(`SELECT COUNT(*) AS count FROM rt_delivery_dispatches
-      WHERE store_id = ? AND target_kind = 'service' AND target_id = ?`)
-    .bind(storeId, service).first<{ count: number }>();
-  return Number(row?.count ?? 0);
+  const truncated = (unchecked?.results?.length ?? 0) >= UNCHECKED_LIMIT || (open?.results?.length ?? 0) >= UNCHECKED_LIMIT;
+  return { state, history: { ops, truncated }, count, sharedConnection, view: analyzeIntake(state, ops, now, { truncated, sharedConnection }) };
 }
 
 /**
- * 送信者が落ちて残った送信中の行を、結果が分からない試みとして閉じる（版つきの行だけ）。
+ * 送信者が落ちて残った送信中の行を、結果が分からない試みとして閉じる（版つきの行と、切り替え中の版なしの行）。
  * 終わりの時刻は送り始めの時刻にする（送り直しの間隔は送り始めから数え、落ちたと分かった時にはもう1分たっている）。
  */
 async function closeLostSends(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<void> {
   await db.prepare(`UPDATE rt_delivery_dispatches
       SET status = 'failed', reach = 'unknown', error_code = 'delivery_sender_lost',
           completed_at = created_at, completed_at_ms = ${ROW_ORDERED_NOW_MS}, version = version + 1, updated_at = ?
-    WHERE store_id = ? AND target_kind = 'service' AND target_id = ? AND target_version IS NOT NULL
-      AND status = 'pending' AND created_at <= ?`)
-    .bind(now, storeId, service, now - INTAKE_SENDING_SECONDS).run();
+    WHERE ${intakeRowsSql('rt_delivery_dispatches', '?', '?')} AND status = 'pending' AND created_at <= ?`)
+    .bind(now, storeId, service, storeId, service, now - INTAKE_SENDING_SECONDS).run();
 }
 
 /**
- * 送り始めの行を、外へ送る前に書き終える。guard を渡すと、読んだ時から状態の版と試みの数が変わっていない時だけ書ける
- * （同じ版への送り直しの権利は1つだけ）。
+ * 送り始めの行を、外へ送る前に書き終える。guard を渡すと（自動の送信）、読んだ時から状態の版と試みの数が変わっておらず、
+ * 同じ接続をほかの店が使っていない時だけ書ける（同じ版への送り直しの権利は1つだけ。途中で2店目がつながっても送らない）。
  */
 async function startOp(
   db: D1Database,
@@ -216,7 +290,8 @@ async function startOp(
   const guardSql = guard ? `WHERE COALESCE((SELECT version FROM rt_delivery_service_states WHERE store_id = ? AND service = ?), 0) = ?
       AND (SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?
-        AND status = 'pending' AND (target_version IS NOT NULL OR created_at > ?))` : '';
+        AND status = 'pending' AND (target_version IS NOT NULL OR created_at > ?))
+      AND NOT ${otherStoreOnConnectionSql('?', '?')}` : '';
   // 操作の名前は決まった2つだけなので、SQL の文の中に書く（台帳の行の種類が文から読める）。
   const action = op.action === 'intake_stop' ? 'intake_stop' : 'intake_resume';
   const result = await db.prepare(`INSERT INTO rt_delivery_dispatches
@@ -225,7 +300,8 @@ async function startOp(
     SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')} ${guardSql}`)
     .bind(id, store.lineAccountId, store.id, service, service, now, now, now, targetVersion,
       op.action === 'intake_stop' ? op.stopUntil : null, store.id, service,
-      ...(guard ? [store.id, service, guard.stateVersion, store.id, service, guard.opCount, store.id, service, now - INTAKE_SENDING_SECONDS] : []))
+      ...(guard ? [store.id, service, guard.stateVersion, store.id, service, guard.opCount, store.id, service, now - INTAKE_SENDING_SECONDS,
+        service, store.id, service, store.id] : []))
     .run();
   return Number(result.meta?.changes ?? 0) === 1 ? id : null;
 }
@@ -322,8 +398,8 @@ export async function syncIntake(env: Env['Bindings'], store: IntakeStore, servi
   for (let round = 0; round < INTAKE_SYNC_ROUNDS; round += 1) {
     const at = clock();
     await closeLostSends(db, store.id, service, at);
-    const [{ state, view }, count] = await Promise.all([readView(db, store.id, service, at), opCount(db, store.id, service)]);
-    if (view.settled || view.busy || at < view.nextAttemptAt) break;
+    const { state, view, count } = await readSnapshot(db, store.id, service, at);
+    if (view.settled || view.busy || view.autoBlocked || at < view.nextAttemptAt) break;
     const op = view.desired;
     const id = await startOp(db, store, service, op, view.targetVersion, at, { stateVersion: state.version, opCount: count });
     if (!id) break;
@@ -335,7 +411,7 @@ export async function syncIntake(env: Env['Bindings'], store: IntakeStore, servi
     }
     if (reach !== 'delivered' && sameOp(desiredOp(await readState(db, store.id, service), clock()), op)) break;
   }
-  const { state, view } = await readView(db, store.id, service, clock());
+  const { state, view } = await readSnapshot(db, store.id, service, clock());
   if ((state.needs_check_since !== null) !== view.needsCheck) await saveNeedsCheck(db, store.id, service, view.needsCheck, clock());
   return { view, attempts };
 }
@@ -394,7 +470,7 @@ export async function intakeViews(env: Env['Bindings'], storeId: string, service
   const db = dbFor(env, storeId);
   const views = new Map<DeliveryService, IntakeServiceView>();
   await Promise.all(services.map(async (service) => {
-    const [{ state, view }, count] = await Promise.all([readView(db, storeId, service, now), opCount(db, storeId, service)]);
+    const { state, view, count } = await readSnapshot(db, storeId, service, now);
     views.set(service, { ...view, version: state.version, checkMark: count });
   }));
   return views;
@@ -402,10 +478,10 @@ export async function intakeViews(env: Env['Bindings'], storeId: string, service
 
 /** そろえる処理が要るか（読むだけ）。送信中・間隔待ちは要らない側。 */
 export function intakeNeedsWork(view: IntakeView, now: number): boolean {
-  return !view.settled && !view.busy && now >= view.nextAttemptAt;
+  return !view.settled && !view.busy && !view.autoBlocked && now >= view.nextAttemptAt;
 }
 
-export type CheckConfirmResult = { kind: 'confirmed'; version: number } | { kind: 'stale' } | { kind: 'sending' } | { kind: 'nothing' };
+export type CheckConfirmResult = { kind: 'confirmed'; version: number } | { kind: 'stale' } | { kind: 'sending' } | { kind: 'nothing' } | { kind: 'blocked' };
 
 /**
  * ［確かめました］。画面が見た状態の版と試みの数（checkMark）のまま、送信中の操作が無い時だけ、ここまでの試みを確認済みにする。
@@ -421,10 +497,12 @@ export async function confirmIntakeChecked(
 ): Promise<CheckConfirmResult> {
   const db = dbFor(env, store.id);
   await closeLostSends(db, store.id, service, now);
-  const [{ state, history, view }, count] = await Promise.all([readView(db, store.id, service, now), opCount(db, store.id, service)]);
+  const { state, history, view, count } = await readSnapshot(db, store.id, service, now);
   if (view.busy || history.ops.some((op) => op.status === 'pending')) return { kind: 'sending' };
   if (state.version !== seen.version || count !== seen.checkMark) return { kind: 'stale' };
   if (!view.needsCheck) return { kind: 'nothing' };
+  // 自動で送れない接続だけが理由なら、確かめても変わらない（停止・再開のボタンで送る）。
+  if (view.checkReason === 'auto_blocked') return { kind: 'blocked' };
   const unchanged = `(SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?
         AND target_version IS NOT NULL AND status = 'pending')`;
@@ -452,53 +530,81 @@ function matchesStateSql(row: string): string {
  * 毎分の定期処理から、そろっていないかもしれないサービスを拾う（新しい cron は足さない）。拾うのは
  * 期限の過ぎた停止・落ちた送信中の行・直近1日に相手で効いたかもしれない操作のうち、今の状態と違う（または結果が分からない）のに、
  * その後に今の状態の操作が届いていない物。最後の1行だけでは見ない。最終の判断（送るか）は syncIntake がする。
- * 対象外の店・送る必要の無かった物は上限に数えない。時刻は店ごとに取り直し、処理全体にも時間の上限を付ける。
+ * 送る必要は無くても、要確認の印をまだ付けていない（確認していない結果の分からない操作がある）物も拾い、印を付ける。
+ * 候補は待ちの長い順に CANDIDATE_PAGE 件ずつ、続きから読み進める（先頭に対象外の店が並んでも、後ろの店まで届く）。
+ * 対象外の店・送る必要の無かった物は上限に数えない。時刻は店ごとに取り直し、新しい店を始める前に処理全体の時間の上限を見る。
  */
+const CANDIDATE_PAGE = 500;
 export async function sweepIntakeSync(
   env: Env['Bindings'],
   allowed: (accountId: string) => Promise<boolean>,
-  options: { limit?: number; budgetMs?: number; clock?: () => number } = {},
+  options: { limit?: number; budgetMs?: number; clock?: () => number; pageSize?: number } = {},
 ): Promise<{ checked: number; attempted: number; failed: number }> {
   const db = dbFor(env);
   const clock = options.clock ?? (() => Math.floor(Date.now() / 1000));
   const limit = options.limit ?? 20;
+  const pageSize = options.pageSize ?? CANDIDATE_PAGE;
   // 処理全体の時間は本物の経過時間で測る（Date は試験で止められるので使わない）。
   const startedAt = performance.now();
   const budgetMs = options.budgetMs ?? 25_000;
   const now = clock();
+  const ed = effective('d');
+  const el = effective('later');
   const lastTry = `(SELECT MAX(d.created_at) FROM rt_delivery_dispatches d WHERE d.store_id = due.store_id
       AND d.target_kind = 'service' AND d.target_id = due.service AND d.target_version IS NOT NULL)`;
-  const rows = await db.prepare(`SELECT due.store_id, due.service, due.account_id FROM (
-      SELECT store_id, service, account_id FROM rt_delivery_service_states
-        WHERE intake_status = 'stopped' AND stop_until <= ?
-      UNION
-      SELECT store_id, target_id AS service, account_id FROM rt_delivery_dispatches
-        WHERE status = 'pending' AND target_kind = 'service' AND target_version IS NOT NULL AND created_at <= ?
-      UNION
-      SELECT d.store_id, d.target_id AS service, d.account_id FROM rt_delivery_dispatches d
-        LEFT JOIN rt_delivery_service_states s ON s.store_id = d.store_id AND s.service = d.target_id
-        WHERE d.target_kind = 'service' AND d.target_id IN ('ubereats', 'demaecan', 'rocketnow') AND d.requested_at >= ?
-          AND d.target_version IS NOT NULL AND d.reach IN ('delivered', 'unknown')
-          AND (d.reach = 'unknown' OR NOT ${matchesStateSql('d')})
-          AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches later WHERE later.store_id = d.store_id
-            AND later.target_kind = 'service' AND later.target_id = d.target_id AND later.target_version IS NOT NULL
-            AND later.reach = 'delivered' AND ${matchesStateSql('later')} AND later.started_at_ms > d.completed_at_ms)
-    ) due ORDER BY ${lastTry} ASC LIMIT 500`)
-    .bind(now, now - INTAKE_SENDING_SECONDS, now - 24 * 60 * 60)
-    .all<{ store_id: string; service: DeliveryService; account_id: string }>();
+  const candidates = `SELECT store_id, service, account_id, last_try FROM (
+      SELECT due.store_id, due.service, due.account_id, COALESCE(${lastTry}, -1) AS last_try FROM (
+        SELECT store_id, service, account_id FROM rt_delivery_service_states
+          WHERE intake_status = 'stopped' AND stop_until <= ?
+        UNION
+        SELECT store_id, target_id AS service, account_id FROM rt_delivery_dispatches
+          WHERE status = 'pending' AND target_kind = 'service' AND target_version IS NOT NULL AND created_at <= ?
+        UNION
+        SELECT d.store_id, d.target_id AS service, d.account_id FROM rt_delivery_dispatches d
+          LEFT JOIN rt_delivery_service_states s ON s.store_id = d.store_id AND s.service = d.target_id
+          WHERE d.target_kind = 'service' AND d.target_id IN ('ubereats', 'demaecan', 'rocketnow') AND d.requested_at >= ?
+            AND ${intakeRowsSql('d', 'd.store_id', 'd.target_id')} AND ${ed.reach} IN ('delivered', 'unknown')
+            AND (${ed.reach} = 'unknown' OR NOT ${matchesStateSql('d')})
+            AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches later WHERE ${intakeRowsSql('later', 'd.store_id', 'd.target_id')}
+              AND ${el.reach} = 'delivered' AND ${matchesStateSql('later')} AND ${el.started} > ${ed.completed})
+        UNION
+        SELECT d.store_id, d.target_id AS service, d.account_id FROM rt_delivery_dispatches d
+          JOIN rt_delivery_service_states s ON s.store_id = d.store_id AND s.service = d.target_id
+          WHERE d.target_kind = 'service' AND d.target_id IN ('ubereats', 'demaecan', 'rocketnow') AND d.requested_at >= ?
+            AND s.needs_check_since IS NULL AND ${intakeRowsSql('d', 'd.store_id', 'd.target_id')} AND ${ed.reach} = 'unknown'
+            AND ${ed.version} > COALESCE(s.checked_through_version, -1) AND NOT ${matchesStateSql('d')}
+      ) due
+    ) WHERE (last_try, store_id, service) > (?, ?, ?) ORDER BY last_try, store_id, service LIMIT ${pageSize}`;
   const allowedByAccount = new Map<string, boolean>();
+  const visited = new Set<string>();
+  let checked = 0;
   let attempted = 0;
   let failed = 0;
-  for (const row of rows.results ?? []) {
-    if (attempted >= limit || performance.now() - startedAt >= budgetMs) break;
-    try {
-      if (!allowedByAccount.has(row.account_id)) allowedByAccount.set(row.account_id, await allowed(row.account_id));
-      if (!allowedByAccount.get(row.account_id)) continue;
-      const result = await syncIntake(env, { id: row.store_id, lineAccountId: row.account_id }, row.service, clock());
-      if (result.attempts > 0) attempted += 1;
-    } catch {
-      failed += 1;
+  let cursor: [number, string, string] = [-2, '', ''];
+  for (;;) {
+    const page = await db.prepare(candidates)
+      .bind(now, now - INTAKE_SENDING_SECONDS, now - 24 * 60 * 60, now - 24 * 60 * 60, ...cursor)
+      .all<{ store_id: string; service: DeliveryService; account_id: string; last_try: number }>();
+    const rows = page.results ?? [];
+    for (const row of rows) {
+      if (attempted >= limit || performance.now() - startedAt >= budgetMs) return { checked, attempted, failed };
+      // 送った店は待ちの時刻が進んで後ろのページにまた出るので、1回の処理で同じ店×サービスは1度だけ見る。
+      const key = `${row.store_id}\u0000${row.service}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      checked += 1;
+      try {
+        if (!allowedByAccount.has(row.account_id)) allowedByAccount.set(row.account_id, await allowed(row.account_id));
+        if (!allowedByAccount.get(row.account_id)) continue;
+        const result = await syncIntake(env, { id: row.store_id, lineAccountId: row.account_id }, row.service, clock());
+        if (result.attempts > 0) attempted += 1;
+      } catch {
+        failed += 1;
+      }
     }
+    if (rows.length < pageSize) break;
+    const last = rows[rows.length - 1]!;
+    cursor = [Number(last.last_try), last.store_id, last.service];
   }
-  return { checked: rows.results?.length ?? 0, attempted, failed };
+  return { checked, attempted, failed };
 }
