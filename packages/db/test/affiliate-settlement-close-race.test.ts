@@ -91,6 +91,7 @@ describe('店の締めと、同時に起きたほかの操作', () => {
     const { previewVersion } = await preview();
     expect(await close(previewVersion, { on: beforeWrite(() => { sqlite.exec('UPDATE affiliates SET hold_days = 30'); }) })).toEqual({ kind: 'changed' });
     expect(rows()).toEqual([0, 0, 0]);
+    expect(await preview()).toMatchObject({ totalAmount: 0, conversionCount: 0 });
   });
 
   it('新しい成果が増えていたら締めない', async () => {

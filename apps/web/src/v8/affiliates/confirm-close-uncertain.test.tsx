@@ -831,12 +831,16 @@ it('途切れた締めが後から済み、別の成果が増えていても、�
 })
 
 it('済んだ締めの記録をまだ読めなければ、元の額と件数を出したまま、明細へも次の締めへも進ませない', async () => {
-  const { dialog, submit } = await closeLandsLate()
+  await closeLandsLate()
+  cleanup()
+  const { dialog, submit } = await openClose()
+  expect(within(dialog).getByText('¥700')).toBeTruthy()
   fireEvent.click(submit)
   await within(dialog).findByText('前に送った操作で、締めてありました（¥1,000・1 件）。')
   await within(dialog).findByText('締めた記録を、まだ読み出せていません。')
   expect(dialog.textContent).toMatch(/10\/01〜10\/31 は締めてあります/)
   expect(within(dialog).getByText('1 件')).toBeTruthy()
+  expect(within(dialog).getByText('¥1,000')).toBeTruthy()
   expect(dialog.textContent).not.toContain('¥700')
   expect(submit).toHaveProperty('disabled', true)
   expect(screen.queryByText('締めました')).toBeNull()
