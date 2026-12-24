@@ -44,7 +44,7 @@ beforeEach(() => {
     }
     if (path === '/api/liff/restaurant/holds') return failHold ? reply({ error: 'booking_failed' }, 500) : reply({ success: true, data: booking() }, 201);
     // 確定が 500 の時はその予約を1件だけ読み直す。お店はまだ仮押さえ（holdState: held）と答える。
-    if (path === '/api/liff/restaurant/reservations' && !options.method) return reply({ success: true, data: [{ ...booking(), holdState: 'held' }] });
+    if (path === '/api/liff/restaurant/reservations' && !options.method && url.searchParams.get('id') === 'r1') return reply({ success: true, data: [{ ...booking(), holdState: 'held' }] });
     if (path === '/api/liff/restaurant/reservations/r1/confirm') return failConfirm ? reply({ error: 'booking_failed' }, 500) : reply({ success: true, data: booking('confirmed') });
     if (path === '/api/forms/f') {
       const formLayout = structuredClone(layout);

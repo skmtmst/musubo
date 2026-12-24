@@ -34,10 +34,10 @@ export async function withListHoldStates(db: D1Database, storeId: string, uid: s
 
 type HoldState = 'held' | 'expired';
 
-/** pending の行にだけ holdState を足す（status・holdExpiresAt はそのまま）。 */
+/** 仮押さえの行にだけ holdState を足す（states は pending の行だけ。status・holdExpiresAt はそのまま）。 */
 function withHoldState(rows: RestaurantCustomerBooking[], states: Map<string, HoldState>): RestaurantCustomerBooking[] {
   return rows.map((row) => {
-    const holdState = row.status === 'pending' ? states.get(row.id) : undefined;
+    const holdState = states.get(row.id);
     return holdState ? { ...row, holdState } : row;
   });
 }

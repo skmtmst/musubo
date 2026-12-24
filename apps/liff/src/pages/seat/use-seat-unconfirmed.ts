@@ -71,7 +71,8 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     return controlRef.current;
   }
 
-  const current = (c: SeatControl) => controlRef.current === c;
+  /** その返事の控えが今の控えか。番号は書くたびに変わるので、番号が同じなら店・本人・hold.id も同じ。 */
+  const current = (c: SeatControl) => controlRef.current?.seq === c.seq;
 
   /** 受付済みと確かめられた：受付済みの画面へ（2件目は作らない）。 */
   function showConfirmed(row: RestaurantCustomerBooking, notice: string | null) {

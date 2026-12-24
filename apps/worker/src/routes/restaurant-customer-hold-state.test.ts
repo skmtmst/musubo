@@ -129,6 +129,15 @@ describe('id で1件だけ読む', () => {
     expect((await mine(`&id=${other.id}`, 'two')).data).toHaveLength(1);
   });
 
+  it('同じ本人でも、別の店の予約はこの店の ID 読みで返さない', async () => {
+    db.raw.exec("INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store2','org','二号店','s2','a2')");
+    db.raw.exec("INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status,hold_expires_at) VALUES('elsewhere','store2','line','本人','Uone',2,'2027-10-01T03:00:00.000Z','2027-10-01T04:30:00.000Z','pending','2999-01-01T00:00:00.000Z')");
+    const res = await mine('&id=elsewhere');
+    expect(res.status).toBe(200);
+    expect(res.data).toEqual([]);
+    expect(res.text).toBe((await mine('&id=no-such-id')).text);
+  });
+
   it('一覧の100件に載らない仮押さえも読める', async () => {
     const h = await hold();
     const insert = db.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status) VALUES(?,'store','line','本人','Uone',2,?,?,'cancelled')");
