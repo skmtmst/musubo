@@ -149,7 +149,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
         {choice === 'use' ? (
           <>
             <CheckedField id="vs-legacy-reward" label="使う旧特典" fields={fields} name="reward"><div {...fields.bind('reward')}><SaveErrorField names={['rewardId']}>
-              <Select id="vs-legacy-reward" aria-label="使う旧特典" size="full" value={rewardId} error={fields.error('reward') ?? undefined}
+              <Select id="vs-legacy-reward" aria-label="使う旧特典" size="full" value={rewardId} invalid={fields.invalid('reward')}
                 onChange={(v) => { fields.clear('reward'); setRewardId(v) }}
                 options={[{ value: '', label: '旧特典を選んでください' }, ...usable.map((reward) => ({ value: reward.id, label: `${reward.name}（${reward.stamps}個）` }))]} />
             </SaveErrorField></div></CheckedField>

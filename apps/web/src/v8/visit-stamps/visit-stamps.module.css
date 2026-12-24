@@ -528,6 +528,8 @@
 /* 狭い幅で記録タブの先頭に出る［店で手入力］は、タブの線から共通の 12（上の余白 4＋8）あける。 */
 @container v8-page (max-width: 1099px) {
   .body > [data-presentation='card']:first-child { padding-top: var(--space-8); }
+  /* 狭い幅では設定タブの上に［プレビューを見る］（下の余白 12）が出るので、①②はそこから 24（12＋上の余白 4＋8）あける。記録タブの［店で手入力］の下と同じ。 */
+  .body > .pair:first-child { padding-top: var(--space-8); }
 }
 .receiptCount { width: var(--tpl-e78-col-stamps); flex: 0 0 auto; }
 /* カードの種類（ノーマル・シルバー・ゴールド）。見出しと切り替えを1行に並べる。 */

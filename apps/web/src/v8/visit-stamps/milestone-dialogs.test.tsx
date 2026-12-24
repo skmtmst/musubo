@@ -98,6 +98,8 @@ describe('旧ルールの返却分', () => {
     await frame()
     expect(onUse).not.toHaveBeenCalled()
     expect(document.getElementById('vs-legacy-pin-error')?.textContent).toBe('暗証番号は4桁の数字で入れてください。')
+    // 選ぶ欄の誤りは欄の下に1回だけ出す（欄の中と外で重ねない）。
+    expect(screen.getAllByText('使う旧特典を選んでください。')).toHaveLength(1)
   })
 
   it('理由の例文は選んだ使い方に合わせる', () => {
