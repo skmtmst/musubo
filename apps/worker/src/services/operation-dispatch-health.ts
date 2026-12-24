@@ -6,13 +6,13 @@ import {
   type OperationHealthResultInput,
   type OperationHealthStatus,
 } from '@line-crm/db';
-
+import { D1_MAX_COMPOUND_SELECT_TERMS } from '@line-crm/db/src/compound-select.js';
 
 import { DELIVERY_DISPATCH_JOB_NAMES } from './feature-enforcement.js';
 
 const WARNING_MINUTES = 10;
 const DANGER_MINUTES = 30;
-export const OPERATION_DISPATCH_COMPOUND_SELECT_LIMIT = 5;
+export const OPERATION_DISPATCH_COMPOUND_SELECT_LIMIT = D1_MAX_COMPOUND_SELECT_TERMS;
 
 type DispatchState = 'queued' | 'sending' | 'retrying' | 'dead';
 

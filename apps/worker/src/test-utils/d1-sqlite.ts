@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { useSqliteClock } from './sqlite-clock.js'
+import { assertD1CompoundLimit } from '@line-crm/db/test/d1-sql-split.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DB_PKG_ROOT = join(__dirname, '../../../../packages/db')
@@ -45,6 +46,8 @@ function promiseMethod<T>(sync:()=>T):(()=>Promise<T>) & {sync:()=>T} {
   return Object.assign(async()=>sync(),{sync});
 }
 function wrap(raw: Database.Database, sql: string, args: unknown[]) {
+  // 本物の D1 は1文6個目の SELECT から失敗する。準備の時ではなく、流した時に失敗させる。
+  const checked = <T>(sync: () => T) => promiseMethod(() => { assertD1CompoundLimit(sql); return sync() })
   const rewritten = rewriteNumbered(sql, args)
   sql = rewritten.sql
   args = rewritten.args
@@ -54,11 +57,11 @@ function wrap(raw: Database.Database, sql: string, args: unknown[]) {
     return a as never
   })
   return {
-    first: promiseMethod(<T = unknown>(): T | null => {
+    first: checked(<T = unknown>(): T | null => {
       const row = raw.prepare(sql).get(...normalized)
       return (row as T) ?? null
     }),
-    all: promiseMethod(<T = unknown>(): { results: T[]; meta?: { changes:number; last_row_id:number } } => {
+    all: checked(<T = unknown>(): { results: T[]; meta?: { changes:number; last_row_id:number } } => {
       const rows = raw.prepare(sql).all(...normalized)
       if (/\bRETURNING\b/i.test(sql) && !/^\s*(SELECT|PRAGMA)/i.test(sql)) {
         const meta=raw.prepare('SELECT changes() AS changes,last_insert_rowid() AS last_row_id').get() as {changes:number;last_row_id:number};
@@ -66,7 +69,7 @@ function wrap(raw: Database.Database, sql: string, args: unknown[]) {
       }
       return { results: rows as T[] }
     }),
-    run: promiseMethod(() => {
+    run: checked(() => {
       const info = raw.prepare(sql).run(...normalized)
       return { meta: { changes: info.changes, last_row_id: Number(info.lastInsertRowid) } }
     }),
