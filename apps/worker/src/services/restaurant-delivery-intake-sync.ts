@@ -424,7 +424,6 @@ async function abandonOp(db: D1Database, id: string, now: number): Promise<void>
 async function markSharedOverlap(db: D1Database, store: IntakeStore, service: DeliveryService, id: string, op: IntakeOp, now: number): Promise<boolean> {
   const others = await db.prepare(`SELECT DISTINCT o.store_id, o.account_id FROM rt_delivery_dispatches o
       WHERE o.target_kind = 'service' AND o.target_id = ? AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> ?
-        AND o.error_code IS NOT '${SHARED_OVERLAP}'
         AND o.rowid > (SELECT mine.rowid FROM rt_delivery_dispatches mine WHERE mine.id = ?)`)
     .bind(service, store.id, id).all<{ store_id: string; account_id: string }>();
   const affected = others.results ?? [];
