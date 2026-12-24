@@ -73,7 +73,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); clearToastsForTest(); forgetStaffIdentity(); forgetSessionSnapshot(); Object.defineProperty(window, 'matchMedia', { configurable: true, value: media }) })
 
-it.each(['unknown', 'viewer', 'readOnly', 'view_only', 'staff-no-key', 'read-proxy'])('%sでも同じ変更項目を残して拒否し、選択・解除・実行結果は使える', async kind => {
+it.each(['unknown', 'viewer', 'readOnly', 'view_only', 'staff-no-key', 'read-proxy'])('%sでも同じ変更項目を残して拒否し、選ぶ四角は押せず実行結果は使える', async kind => {
   await mount(); restrict(kind); await flush()
   const creates = screen.getAllByRole('button', { name: /ルールを作る/ }) as HTMLButtonElement[]
   expect(creates.length).toBeGreaterThan(0)
@@ -90,11 +90,12 @@ it.each(['unknown', 'viewer', 'readOnly', 'view_only', 'staff-no-key', 'read-pro
   if (kind === 'unknown') expect(document.querySelector('[data-permission-locked], [data-read-only-notice]')).toBeNull()
   fireEvent.click(within(listMenu).getByRole('menuitem', { name: '実行結果を見る' }))
   expect(net.push).toHaveBeenCalledWith('/auto-replies/runs?id=rule-a')
-  fireEvent.click(screen.getByRole('checkbox', { name: '営業時間を選択' }))
-  const bulk = screen.getByRole('region', { name: '選択中のまとめ操作' })
-  for (const label of ['まとめて止める', 'まとめて再開', 'フォルダへ移す']) fireEvent.click(within(bulk).getByRole('button', { name: label }))
-  fireEvent.click(within(bulk).getByRole('button', { name: '選択を外す' }))
-  expect((screen.getByRole('checkbox', { name: '営業時間を選択' }) as HTMLInputElement).checked).toBe(false)
+  const box = screen.getByRole('checkbox', { name: '営業時間を選択' }) as HTMLInputElement
+  if (kind === 'unknown') expect(box.disabled).toBe(true)
+  else expect(box.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(box)
+  expect(box.checked).toBe(false)
+  expect(screen.queryByRole('region', { name: '選択中のまとめ操作' })).toBeNull()
   expect(writes()).toBe(0); expect(delayed).toHaveLength(0)
   expect(net.list).toHaveBeenCalled(); expect(net.folders).toHaveBeenCalled()
 })

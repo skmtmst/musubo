@@ -286,7 +286,7 @@ describe('POST /webhook — 古い予約と予約失敗 (#622)', () => {
     const rows = eventRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      routing_status: 'suppressed', delivery_count: 0, error_code: 'send_claim_unavailable',
+      routing_status: 'partial_failed', delivery_count: 0, error_code: 'send_claim_unavailable',
     });
   });
 });
@@ -836,7 +836,7 @@ describe('POST /webhook — 複数送信の結末は不明を最優先 (#622)', 
   });
 });
 
-describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#622)', () => {
+describe('POST /webhook — 友だち追加URLの案内も同じ送信権の下 (#622)', () => {
   function seedIntroTemplate(): void {
     raw.prepare(
       `INSERT INTO message_templates (id, name, message_type, message_content)
@@ -845,7 +845,7 @@ describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#6
     raw.prepare(`UPDATE entry_routes SET intro_template_id = 'tpl-1' WHERE id = 'route-1'`).run();
   }
 
-  test('並行followの負けた側は流入リンクの案内も押さない', async () => {
+  test('並行followの負けた側は友だち追加URLの案内も押さない', async () => {
     seedIntroTemplate();
     lineClientMocks.replyMessage.mockImplementation(
       async () => { await new Promise((resolve) => setTimeout(resolve, 50)); },
@@ -853,7 +853,7 @@ describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#6
     const occurredAt=Date.now();
     await Promise.all([postFollow('webhook-a',db,{},occurredAt), postFollow('webhook-b',db,{},occurredAt)]);
 
-    // シナリオ1通（reply）＋ 流入リンクの案内1通（push）。負けた側は0通。
+    // シナリオ1通（reply）＋ 友だち追加URLの案内1通（push）。負けた側は0通。
     expect(lineClientMocks.replyMessage.mock.calls.length).toBe(1);
     expect(lineClientMocks.pushMessage.mock.calls.length).toBe(1);
   });
@@ -890,7 +890,7 @@ describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#6
   });
 });
 
-describe('POST /webhook — 流入リンクの案内の共通情報 (N-189)', () => {
+describe('POST /webhook — 友だち追加URLの案内の共通情報 (N-189)', () => {
   // 紹介リンクの案内テンプレートにも {{var.*}} を書ける。消えた共通情報は
   // 生のまま送らず fail-closed で止め、出所を台帳へ残す。
   test('消えた共通情報を含む案内テンプレートは送らず、台帳へ残す', async () => {
@@ -1005,5 +1005,80 @@ describe('クーポンQRからの初回追加', () => {
     await postFollow('coupon-delayed', db, {}, Date.now() - 120_000);
     expect(lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('https://liff.line.me/liff-1/?page=coupons&couponId=entry-coupon'))).toHaveLength(0);
     expect(raw.prepare('SELECT COUNT(*) AS n FROM entry_route_coupon_receipts').get()).toEqual({ n: 0 });
+  });
+});
+
+describe('POST /webhook — 1通目の条件外・遅延配信と台帳記録', () => {
+  test('1通目の絞り込み条件に合わないときは送信失敗にせず suppressed / first_step_condition_not_met で残す', async () => {
+    const cond = JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-missing' }] });
+    raw.prepare(`UPDATE scenario_steps SET target_condition_json = ? WHERE scenario_id = 'scenario-1'`).run(cond);
+    await publishScenarioVersion(db, 'scenario-1', { staffId: null, idempotencyKey: 'cond-unmatch-1' });
+
+    await postFollow('webhook-cond-unmatch');
+
+    expect(sendCount()).toBe(0);
+    expect(eventRows()).toEqual([
+      { routing_status: 'suppressed', delivery_count: 0, error_code: 'first_step_condition_not_met' },
+    ]);
+    // 購読は active のまま残り、定期配信へ委ねられる
+    expect(raw.prepare(`SELECT status, current_step_order FROM friend_scenarios WHERE friend_id = 'friend-1'`).get())
+      .toEqual({ status: 'active', current_step_order: -1 });
+    // 失敗件数（failed / partial_failed）にも数えず、再送制限にも引っ掛けない
+    expect(raw.prepare(`SELECT COUNT(*) AS n FROM friend_add_events WHERE routing_status IN ('failed', 'partial_failed')`).get())
+      .toEqual({ n: 0 });
+    await expect(isFriendAddResendSuppressed(db, {
+      lineAccountId: 'account-1', friendId: 'friend-1', resendSuppressionHours: 24, now: new Date(),
+    })).resolves.toBe(false);
+    // 送信権の予約も返している
+    expect(raw.prepare(`SELECT COUNT(*) AS n FROM friend_add_send_claims`).get()).toEqual({ n: 0 });
+  });
+
+  test('1通目が60分後（遅延配信）のときも送信失敗にせず suppressed / first_step_scheduled_later で残す', async () => {
+    raw.prepare(`UPDATE scenario_steps SET delay_minutes = 60 WHERE scenario_id = 'scenario-1'`).run();
+    await publishScenarioVersion(db, 'scenario-1', { staffId: null, idempotencyKey: 'delay-60-1' });
+
+    await postFollow('webhook-delay-60');
+
+    expect(sendCount()).toBe(0);
+    expect(eventRows()).toEqual([
+      { routing_status: 'suppressed', delivery_count: 0, error_code: 'first_step_scheduled_later' },
+    ]);
+    expect(raw.prepare(`SELECT COUNT(*) AS n FROM friend_add_events WHERE routing_status IN ('failed', 'partial_failed')`).get())
+      .toEqual({ n: 0 });
+    expect(raw.prepare(`SELECT COUNT(*) AS n FROM friend_add_send_claims`).get()).toEqual({ n: 0 });
+  });
+
+  test('1通目の条件判定が DB エラーで失敗した時は suppressed に丸めず partial_failed / condition_evaluation_failed で残す', async () => {
+    const cond = JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-missing' }] });
+    raw.prepare(`UPDATE scenario_steps SET target_condition_json = ? WHERE scenario_id = 'scenario-1'`).run(cond);
+    await publishScenarioVersion(db, 'scenario-1', { staffId: null, idempotencyKey: 'cond-eval-err-1' });
+
+    const sabotage = breakOnceOn(db, 'FROM friend_tags', new Error('D1 transient'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await postFollow('webhook-cond-eval-err', sabotage.db);
+    errorSpy.mockRestore();
+
+    expect(sabotage.calls()).toBe(1);
+    expect(sendCount()).toBe(0);
+    expect(eventRows()).toEqual([
+      { routing_status: 'partial_failed', delivery_count: 0, error_code: 'condition_evaluation_failed' },
+    ]);
+  });
+
+  test('振分設定が「シナリオのスケジュールどおり（timing: scenario）」の時も送信失敗にせず suppressed / first_step_scheduled_later で残す', async () => {
+    raw.prepare(`UPDATE friend_add_rule_versions SET status = 'draft' WHERE id = 'version-1'`).run();
+    raw.prepare(
+      `INSERT INTO friend_add_rule_versions (id, rule_id, version_number, definition_snapshot, status)
+       SELECT 'version-sched', 'rule-1', 2, json_set(definition_snapshot, '$.timing', 'scenario'), 'published'
+         FROM friend_add_rule_versions WHERE id = 'version-1'`,
+    ).run();
+    raw.prepare(`UPDATE friend_add_rules SET current_version_id = 'version-sched' WHERE id = 'rule-1'`).run();
+
+    await postFollow('webhook-timing-scenario');
+
+    expect(sendCount()).toBe(0);
+    expect(eventRows()).toEqual([
+      { routing_status: 'suppressed', delivery_count: 0, error_code: 'first_step_scheduled_later' },
+    ]);
   });
 });

@@ -87,7 +87,7 @@ formDocuments.get('/api/form-files/:id/content', requireRole('owner', 'admin', '
   if (await customerDeletionPending(c.env.DB, row.friend_id, row.submission_id)) return c.json({ success: false, error: 'この書類は削除中です。もう一度削除を実行してください。' }, 409);
   if (row.scan_status === 'quarantined') return c.json({ success: false, error: '危ないファイルのため開けません' }, 409);
   if (row.scan_status === 'rejected') return c.json({ success: false, error: '安全を確認できませんでした。別のファイルを選んでください' }, 409);
-  if (documentExpired(row)) return c.json({ success: false, error: '期限で消しました' }, 410);
+  if (documentExpired(row)) return c.json({ success: false, error: '期限が過ぎたため削除しました' }, 410);
   if (row.scan_status !== 'clean') return c.json({ success: false, error: '検査中です' }, 409);
   const object = await c.env.IMAGES.get(row.r2_key);
   if (!object) return c.json({ success: false, error: '書類が見つかりません' }, 404);

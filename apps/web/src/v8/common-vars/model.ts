@@ -177,7 +177,7 @@ export function blockedReason(input: {
       + '使用先から外してから、もう一度お試しください。'
   }
   if (!validNonNegInt(impact.total) || !validNonNegInt(impact.blockingTotal)) return '使用先件数を確認できないため削除できません。画面を読み直してからお試しください。'
-  if (reasonRequirement.check(input.reason)) return '消した理由を入力してください。'
+  if (reasonRequirement.check(input.reason)) return '削除した理由を入力してください。'
   const keyProblem = typedKeyRequirement(impact).check(input.typedKey)
   if (keyProblem) return keyProblem
   return null

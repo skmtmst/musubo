@@ -8,7 +8,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('開店準備完了ダイアログの再確認と離脱後ガード', () => {
+describe('はじめの設定完了ダイアログの再確認と離脱後ガード', () => {
   it('「もう一度確かめる」の実行中はボタンを処理中にし、重複実行を防いだあとに遷移する', async () => {
     let resolveRetry!: (value: boolean) => void
     const acknowledge = vi.fn<() => Promise<boolean>>()

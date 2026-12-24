@@ -36,6 +36,7 @@ import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { scenarioReferenceData } from './scenario-reference-data'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import InlineSettings from '@/components/shared/inline-settings'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 import { ToggleField } from '@/components/shared/toggle'
@@ -195,6 +196,7 @@ function toDraftActions(actions: ScenarioAction[]): ScenarioDraftActionV6[] {
 interface Option {
   id: string
   name: string
+  color?: string | null
   folderId?: string | null
   groupId?: string | null
   /** 'archived' は保管中。 */
@@ -390,7 +392,7 @@ export default function ActionEditor({
   const [templates, setTemplates] = useState<ActionTargetOption[]>([])
   const [reminders, setReminders] = useState<ActionTargetOption[]>([])
   const [events, setEvents] = useState<ActionTargetOption[]>([])
-  const [statuses, setStatuses] = useState<ActionLookupStatuses>({})
+  const [statuses, setStatuses] = useState<ActionLookupStatuses>({ tags: 'loading', fields: 'loading', marks: 'loading', scenarios: 'loading', vars: 'loading', templates: 'loading', reminders: 'loading', events: 'loading' })
   const targetsLoading = Object.values(statuses).some((value) => value === 'loading')
 
   const lookups: ActionLookups = {
@@ -575,7 +577,7 @@ export default function ActionEditor({
     }
     settle('tags', () => scenarioReferenceData.tags(selectedAccountId), (data) => setTags(data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId, status: t.status }))))
     settle('fields', () => scenarioReferenceData.friendFields(selectedAccountId), (data) => setFields(data.map((f) => ({ id: f.id, name: f.name, folderId: f.folderId }))))
-    settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => setMarks(data.map((m) => ({ id: m.id, name: m.name, status: m.archivedAt ? 'archived' : 'active' }))))
+    settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => setMarks(data.map((m) => ({ id: m.id, name: m.name, color: m.color, status: m.archivedAt ? 'archived' : 'active' }))))
     settle('scenarios', () => scenarioReferenceData.scenarios(selectedAccountId), (data) =>
       setScenarioOpts(data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId }))))
     settle('vars', () => scenarioReferenceData.commonVars(selectedAccountId), (data) => setVars(data.map((v) => ({ varKey: v.varKey, name: v.name, folderId: v.folderId }))))
@@ -763,7 +765,7 @@ export default function ActionEditor({
     .filter(kind => kind.type !== 'common_var' && (!kind.feature || actionFeatureVisibility.enabled(kind.feature)))
     .map(kind => {
       const target = kind.type === 'tag' ? { items: tags.filter(row => row.status !== 'archived'), key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true, lookup: 'tags' as const }
-        : kind.type === 'support_mark' ? { items: marks.filter(row => row.status !== 'archived'), key: 'markId', title: '対応マーク', kind: undefined, lookup: 'marks' as const }
+        : kind.type === 'support_mark' ? { items: marks.filter(row => row.status !== 'archived').map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', title: '対応マーク', kind: undefined, lookup: 'marks' as const }
         : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind, lookup: 'fields' as const }
         : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind, lookup: 'scenarios' as const }
         : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind, lookup: 'templates' as const }
@@ -1007,10 +1009,10 @@ export function ActionConfigEditor({
   onChange: (config: unknown) => void
 }) {
   const c = (action.config ?? {}) as Record<string, unknown>
-  const [eventSlots, setEventSlots] = useState<Array<{ id: string; starts_at: string }>>([])
-  const [eventSlotsLoading, setEventSlotsLoading] = useState(false)
-  const [eventSlotsFailed, setEventSlotsFailed] = useState(false)
   const eventId = typeof c.eventId === 'string' ? c.eventId : ''
+  const [eventSlots, setEventSlots] = useState<Array<{ id: string; starts_at: string }>>([])
+  const [eventSlotsLoading, setEventSlotsLoading] = useState(() => Boolean(accountId && eventId))
+  const [eventSlotsFailed, setEventSlotsFailed] = useState(false)
   /* 欄の部品へ渡す状態。機能を使っていない種類は欄の代わりに offNotice を出す。 */
   const pickerStatus = (kind: ActionLookupKind) => {
     const value = statuses?.[kind]
@@ -1019,6 +1021,7 @@ export function ActionConfigEditor({
   const offNotice = (kind: ActionLookupKind, noun: string) => statuses?.[kind] === 'off'
     ? <p className="text-ink-secondary text-xs">{noun}の機能を使っていないため、選んだ{noun}の名前を出せません。設定はそのまま残ります。</p>
     : null
+  const slotStatus: CandidateStatus = eventSlotsLoading ? 'loading' : eventSlotsFailed ? 'error' : 'ready'
 
   useEffect(() => {
     let cancelled = false
@@ -1097,7 +1100,7 @@ export function ActionConfigEditor({
             candidatesStatus={pickerStatus('marks')} candidatesFixed={[REMOVE_MARK]}
             options={[
               { value: REMOVE_MARK, label: 'マークを外す' },
-              ...marks.filter((m) => m.status !== 'archived' || m.id === c.markId).map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.status === 'archived' ? `${m.name}（保管中）` : m.name })),
+              ...marks.filter((m) => m.status !== 'archived' || m.id === c.markId).map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.status === 'archived' ? `${m.name}（保管中）` : m.name, pill: supportMarkPill(m) })),
             ]}
           />}</SaveErrorField>
         </div>
@@ -1250,6 +1253,7 @@ export function ActionConfigEditor({
             <EntitySelect
               aria-label="開催回"
               value={typeof c.slotId === 'string' ? c.slotId : ''}
+              candidatesStatus={slotStatus}
               options={[
                 { value: '', label: c.op === 'cancel' ? 'イベント全体の申込を取り消す' : '次に空いている回' },
                 ...eventSlots.map((slot) => ({

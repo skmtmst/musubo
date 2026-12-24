@@ -49,7 +49,7 @@ it('下帯の削除入口は赤い文字で、押すと使用先を確認し、�
   await within(dialog).findByText('使っている設定はありません。')
   expect(state.impact).toHaveBeenCalledWith('var-1', 'a')
   expect(within(dialog).queryByRole('button', { name: '削除する', exact: true })).toBeNull()
-  fireEvent.change(within(dialog).getByRole('textbox', { name: /消した理由/ }), { target: { value: '店舗情報の変更のため' } })
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /削除した理由/ }), { target: { value: '店舗情報の変更のため' } })
   const confirm = within(dialog).getByRole('button', { name: '削除する', exact: true })
   expect(confirm.getAttribute('data-variant')).toBe('danger')
   expect(confirm.className).toContain('standard')
@@ -117,7 +117,7 @@ it('確認と理由がそろったら対象アカウントで一度だけ削除�
   fireEvent.click(await screen.findByRole('button', { name: '削除する', exact: true }))
   const dialog = await screen.findByRole('alertdialog')
   await within(dialog).findByText('使っている設定はありません。')
-  fireEvent.change(within(dialog).getByRole('textbox', { name: /消した理由/ }), { target: { value: '整理のため' } })
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /削除した理由/ }), { target: { value: '整理のため' } })
   fireEvent.click(within(dialog).getByRole('button', { name: '削除する', exact: true }))
   await waitFor(() => expect(state.remove).toHaveBeenCalledWith('var-1', 'a', '整理のため'))
   expect(state.remove).toHaveBeenCalledTimes(1)
@@ -129,7 +129,7 @@ it('アカウントを切り替えて戻しても古い削除確定は送らな�
   fireEvent.click(await screen.findByRole('button', { name: '削除する', exact: true }))
   const dialog = await screen.findByRole('alertdialog')
   await within(dialog).findByText('使っている設定はありません。')
-  fireEvent.change(within(dialog).getByRole('textbox', { name: /消した理由/ }), { target: { value: '整理のため' } })
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /削除した理由/ }), { target: { value: '整理のため' } })
   const target = within(dialog).getByRole('button', { name: '削除する', exact: true })
   const key = Object.keys(target).find(item => item.startsWith('__reactProps$'))!
   const handler = (target as unknown as Record<string, { onClick: (event: unknown) => unknown }>)[key].onClick

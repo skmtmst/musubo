@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
+
 /**
  * 送信が失敗したとき、それが「確かに届いていない」のか
  * 「届いたかどうか分からない」のかを分ける。
@@ -28,6 +30,7 @@ export function classifyDeliveryFailure(error: unknown): BroadcastDeliveryOutcom
 
 /** 台帳に残す理由。状態番号が読めれば残す（何が起きたか運用者が追えるように）。 */
 export function deliveryErrorCode(error: unknown): string {
+  if (error instanceof CouponDeliveryBlockedError) return 'coupon_not_deliverable';
   const status = (error as { status?: unknown } | null | undefined)?.status;
   if (typeof status === 'number' && Number.isFinite(status)) return `line_http_${status}`;
   return 'line_no_response';

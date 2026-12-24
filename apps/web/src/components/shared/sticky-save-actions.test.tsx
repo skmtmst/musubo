@@ -82,7 +82,7 @@ it('左欄の配布は緑と印を保ち、保管・切り戻しは副操作、�
     <Button variant="danger" disabled onClick={blocked}>別の移行を切り戻す</Button>
     <Button variant="danger">公開を取り消す</Button>
     <Button variant="danger" onClick={remove}><Upload aria-hidden="true" />削除する</Button>
-    <Button variant="danger" aria-label="削除" icon={<Upload aria-hidden="true" />} />
+    <Button variant="danger" aria-label="フォルダを削除する" icon={<Upload aria-hidden="true" />} />
   </>} actions={<Button>キャンセル</Button>} />)
   const send = screen.getByRole('button', { name: 'アカウントへ配る' })
   expect(send.getAttribute('data-variant')).toBe('primary')
@@ -94,7 +94,7 @@ it('左欄の配布は緑と印を保ち、保管・切り戻しは副操作、�
   const clearButton = screen.getByRole('button', { name: '選ぶのをやめる' })
   expect(clearButton.getAttribute('data-variant')).toBe('text')
   expect(clearButton.querySelector('svg.lucide-x')).not.toBeNull()
-  expect(screen.getByRole('button', { name: '削除', exact: true }).textContent).toBe('削除')
+  expect(screen.getByRole('button', { name: 'フォルダを削除する', exact: true }).textContent).toBe('フォルダを削除する')
   expect(screen.getByRole('button', { name: '削除する' }).querySelector('svg')).toBeNull()
   fireEvent.click(clearButton); fireEvent.click(screen.getByRole('button', { name: '別の移行を切り戻す' })); fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   expect(clear).toHaveBeenCalledTimes(1); expect(blocked).not.toHaveBeenCalled(); expect(remove).toHaveBeenCalledTimes(1)

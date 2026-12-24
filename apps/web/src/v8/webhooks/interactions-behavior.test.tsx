@@ -193,12 +193,52 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
     expect(buttonByText('確かめたので送り直す')).toBeTruthy()
   })
 
+  it('まとめてやり直すは、選んだ期間ではなく全期間の古い順に5件が対象だと窓で確かめてから送る', async () => {
+    route = (url, method) => method === 'POST' && url.includes('/retry-failed')
+      ? json({ success: true, data: { requested: 2, succeeded: 2, failed: 0, skipped: 0, remaining: 0, needsReview: 0, excluded: 0 } })
+      : undefined
+    await render()
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    expect(retries()).toEqual([])
+    const box = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement | null
+    expect(box?.textContent).toContain('全期間')
+    expect(box?.textContent).toContain('古い順に5件')
+    await act(async () => { buttonByText('キャンセル')!.click() })
+    expect(retries()).toEqual([])
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
+    expect(retries().map((call) => call.url)).toEqual([`${process.env.NEXT_PUBLIC_API_URL}/api/webhooks/interactions/retry-failed?lineAccountId=account-a`])
+  })
+
+  it('まとめてやり直すの確認を続けて2回押しても、送り直しを頼むのは1回だけ', async () => {
+    let respond: (value: Response) => void = () => {}
+    route = (url, method) => method === 'POST' && url.includes('/retry-failed')
+      ? new Promise<Response>(resolve => { respond = resolve }) as unknown as Response
+      : undefined
+    await render()
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    const confirm = buttonByText('古い順に5件を送り直す')!
+    await act(async () => { confirm.click(); confirm.click() })
+    await act(async () => { respond(json({ success: true, data: { requested: 1, succeeded: 1, failed: 0, skipped: 0, remaining: 0, needsReview: 0, excluded: 0 } })) })
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toHaveLength(1)
+  })
+
+  it('まとめてやり直すの確認を開いたまま店を切り替えたら、窓を閉じて新しい店へは送らない', async () => {
+    await render()
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    expect(buttonByText('古い順に5件を送り直す')).toBeTruthy()
+    accountId = 'account-b'; await render()
+    expect(buttonByText('古い順に5件を送り直す')).toBeUndefined()
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toHaveLength(0)
+  })
+
   it('まとめてやり直すと、結果不明と残りの件数を成功扱いにせず、続きの方法を案内する', async () => {
     route = (url, method) => method === 'POST' && url.includes('/retry-failed')
       ? json({ success: true, data: { requested: 5, succeeded: 1, failed: 0, skipped: 0, remaining: 3, needsReview: 1, excluded: 0 } })
       : undefined
     await render()
     await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
     expect(retries().map((call) => call.url)).toEqual([`${process.env.NEXT_PUBLIC_API_URL}/api/webhooks/interactions/retry-failed?lineAccountId=account-a`])
     expect(notice()).toContain('まだ失敗のまま残っているものが3 件あります。もう一度押すと続きをやり直します。')
     expect(notice()).toContain('届いたか分からないものが1 件あります。相手先の記録で同じ処理がないか確かめてから、一覧で1件ずつやり直してください。')
@@ -210,6 +250,7 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
       : undefined
     await render()
     await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
     await act(async () => {})
     expect(notice()).not.toContain('2 件が届きました')
     expect(document.querySelector('[data-toast]')?.textContent).toContain('2 件を確認し、2 件が届きました。')

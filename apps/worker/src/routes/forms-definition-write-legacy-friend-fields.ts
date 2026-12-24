@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
 import { logger } from '@line-crm/shared/server';
 import { hasDeliveryAccess } from '@line-crm/shared';
 import { formatAddressValue, type FormLayout } from '@line-crm/shared';
@@ -285,6 +286,8 @@ async function runFormPostEffects(input: {
         // Flex などテキスト以外のテンプレート送信。組み立ては
         // 呼び出し側(buildMessage)が済ませてあり、ここは送信だけを受け持つ。
         pushMessage: async (message, stableSuffix) => {
+          const blockedStep = `coupon:${stableSuffix}`;
+          if (done(blockedStep)) throw new CouponDeliveryBlockedError();
           const target = await getFriendById(db, friendId);
           if (!target?.line_user_id) return;
           const accessToken = await resolveFriendAccessToken(
@@ -300,7 +303,10 @@ async function runFormPostEffects(input: {
             [message],
             await input.lineRetryKey(`layout:${stableSuffix}`),
             (request) => dispatchLineProxyLocally(request, input.env, input.executionCtx),
-          );
+          ).catch(async error => {
+            if (error instanceof CouponDeliveryBlockedError && claim) await claim.checkpoint(blockedStep);
+            throw error;
+          });
         },
       }).then((result) => {
         // 効果ごとの集計の合計を配分結果にする。再開時は残した集計を
@@ -539,6 +545,7 @@ async function runFormPostEffects(input: {
       await effect.run();
     } catch (error) {
       if (error instanceof ClaimOwnershipLost) throw error;
+      if (error instanceof CouponDeliveryBlockedError) { if(claim)await claim.checkpoint(effect.step);continue; }
       if (['metadata','layout_effects','legacy_fields'].includes(effect.step)) registrationsReady = false;
       logger.error("forms.run_form_post_effects_failed");
       continue;

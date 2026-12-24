@@ -15,6 +15,8 @@ export interface EntityPickerItem {
   isDefault?: boolean
   /** 候補自身の印の色。指定しない候補は既存の札の色を使う。 */
   color?: string | null
+  /** 閉じた欄の値と候補の一覧を状態の札で描く（対応マークなど）。 */
+  pill?: ReactNode
   /** 置き場のフォルダ。null は未分類。undefined はフォルダを持たない種類。 */
   folderId?: string | null
   /** 複数のフォルダに属する候補（統括の一括配信など）。空配列は未分類。 */

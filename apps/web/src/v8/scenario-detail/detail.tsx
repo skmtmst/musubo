@@ -691,7 +691,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
                   },
                   {
                     id: 'delete',
-                    label: 'このシナリオを削除',
+                    label: 'このシナリオを削除する',
                     tone: 'danger' as const,
                     dividerBefore: true,
                     onSelect: () => {

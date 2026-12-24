@@ -26,7 +26,7 @@ async function openSecondKey() {
   ] })
   render(<SelfPasskeys enabled />)
   await screen.findByText('パスキー 2')
-  fireEvent.click(screen.getAllByRole('button', { name: '削除' })[1])
+  fireEvent.click(screen.getAllByRole('button', { name: '削除する' })[1])
   return screen.findByRole('alertdialog')
 }
 
@@ -50,7 +50,7 @@ it('ログイン本人が切り替わったら古い確認を閉じる', async (
   fx.call.mockResolvedValue({ success: true, data: [{ id: 'key-2', createdAt: '2026-02-01T00:00:00Z', lastUsedAt: null }] })
   const view = render(<SelfPasskeys enabled />)
   await screen.findByText('パスキー 1')
-  fireEvent.click(screen.getByRole('button', { name: '削除' }))
+  fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   const held = fx.held!
   fx.id = 'operator-2'
   view.rerender(<SelfPasskeys enabled />)
@@ -72,7 +72,7 @@ it('本人確認の途中で別の本人に切り替わったら削除を送ら�
   fx.call.mockResolvedValue({ success: true, data: [{ id: 'key-2', createdAt: '2026-02-01T00:00:00Z', lastUsedAt: null }] })
   const view = render(<SelfPasskeys enabled />)
   await screen.findByText('パスキー 1')
-  fireEvent.click(screen.getByRole('button', { name: '削除' }))
+  fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
   expect(fx.gate).toHaveBeenCalledOnce()

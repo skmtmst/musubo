@@ -11,7 +11,7 @@ import InlineEdit from '@/components/shared/inline-edit'
 import Select from '@/components/shared/select'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import StatusBadge from '@/components/shared/status-badge'
-import { SUPPORT_STATUS_TONES, StatusDot } from '@/components/shared/status-pill'
+import { SUPPORT_STATUS_TONES, supportStatusSelectOptions } from '@/components/shared/status-pill'
 import TagOverflow from '@/components/shared/tag-overflow'
 import TagPill from '@/components/shared/tag-pill'
 import { TextArea } from '@/components/shared/text-field'
@@ -96,9 +96,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
             <Select
               size="full"
               aria-label="対応状況を変える"
-              treatment="pill"
-              icon={<StatusDot tone={SUPPORT_STATUS_TONES[effectiveStatus ?? 'unread']} />}
-              options={STATUS_OPTIONS.map((option) => ({ ...option, tone: SUPPORT_STATUS_TONES[option.value], leading: <StatusDot tone={SUPPORT_STATUS_TONES[option.value]} /> }))}
+              options={supportStatusSelectOptions()}
               value={effectiveStatus ?? 'unread'}
               onChange={(next) => saveChatStatus(next as NonNullable<ChatStatusInfo['status']>)}
             />

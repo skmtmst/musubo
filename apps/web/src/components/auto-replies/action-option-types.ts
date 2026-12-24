@@ -16,4 +16,4 @@
  * 種別を足したときに片方だけ増えるのを避けるため。
  */
 
-export type Option = { id: string; name: string; status?: 'active' | 'archived' }
+export type Option = { id: string; name: string; color?: string | null; status?: 'active' | 'archived' }

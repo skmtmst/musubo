@@ -297,12 +297,12 @@ describe('R261 再追加「何も配信しない」は配信欄を適用外に�
 })
 
 describe('R262 確認段のテストは経路・日時・友だちを指定できる', () => {
-  it('試す流入リンク・想定日時・試す友だちをテストAPIへ渡す', async () => {
+  it('試す友だち追加URL・想定日時・試す友だちをテストAPIへ渡す', async () => {
     state.search = 'step=preview'
     await renderExisting()
     await act(async () => { button('試す条件を指定').click() })
     expect(document.body.textContent).not.toContain('Demo Person')
-    await act(async () => { fireEvent.click(getByRole(document.body, 'button', { name: '試す流入リンク' })) })
+    await act(async () => { fireEvent.click(getByRole(document.body, 'button', { name: '試す友だち追加URL' })) })
     const route = await findByRole(document.body, 'radio', { name: '紹介QR' })
     await act(async () => { fireEvent.click(route); fireEvent.click(within(route.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: '選択する' })); fireEvent.change(getByRole(document.body, 'textbox', { name: '想定日時' }), { target: { value: '2026-09-28T10:00' } }) })
     api.friends.list.mockResolvedValue({

@@ -63,6 +63,7 @@ export function describe(report: TransferReport): string {
     `動き出さないように止めた予約・途中の送信: ${list(report.stopped)}`,
     `本番でも続けて動く、これからの予定: ${list(report.keptSchedules)}`,
     `移さない行を指していたため空にした参照: ${list(report.clearedReferences)}`,
+    `統括で共有していて移さない行: ${list(report.sharedLeft)}`,
     `本番で登録し直す値: ${list(report.clearedSecrets)}`,
     `画像などのファイル: ${report.objectKeys.length}件`,
     `担当者: 同じメールで対応付け ${report.mappedStaff}人・本番にいない人への参照を外した ${report.unmappedStaff}人`,

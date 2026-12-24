@@ -51,6 +51,7 @@ import { aggregationUnitFor, aggregationUnits } from './broadcast-aggregation.js
 import { createBroadcastRetryKey } from './broadcast-retry-key.js';
 import { processBroadcastAfterActions } from './broadcast-after-actions.js';
 import { classifyDeliveryFailure, deliveryErrorCode } from './broadcast-delivery-outcome.js';
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { evaluateQuota, fetchQuota, shortfallMessage } from './broadcast-quota-guard.js';
 import { getSendPermissionForAccount, type SendPermissionCache } from '../../services/send-entitlements.js';
 import { recordLineTokenDefaultFallback } from '../../services/line-token.js';
@@ -799,6 +800,11 @@ export async function processScheduledBroadcasts(
     } catch (err) {
       // 分析の一時対象者が期限切れ・消滅している予約は毎tick再試行しても
       // 届かない。下書きへ戻して予約を消す（内容は残るので作り直せる）。
+      if (err instanceof CouponDeliveryBlockedError) {
+        await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_lock_at=NULL
+          WHERE id=? AND status IN ('draft','sending') AND stopped_at IS NULL AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
+        continue;
+      }
       if (err instanceof LimitedBroadcastError) {
         await holdLimitedBroadcast(db, broadcast, err.message);
         continue;
@@ -900,7 +906,10 @@ export async function processQueuedBroadcasts(
     try {
       await processQueuedBroadcastBatches(db, client, broadcast, workerUrl);
     } catch (err) {
-      logger.error("services_broadcast_failed");
+      if (err instanceof CouponDeliveryBlockedError) {
+        await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_offset=0,batch_lock_at=NULL
+          WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
+      } else logger.error("services_broadcast_failed");
     }
   }
 }
@@ -1289,6 +1298,11 @@ async function processQueuedBroadcastBatches(
             state: outcome,
             errorCode: deliveryErrorCode(err),
           });
+          if (err instanceof CouponDeliveryBlockedError) {
+            blocked.add(friend.id);
+            currentOffset++;
+            continue;
+          }
           if (outcome === 'unknown') blocked.add(friend.id);
           const released=await db.prepare(
             `UPDATE broadcasts
@@ -1377,6 +1391,11 @@ async function processQueuedBroadcastBatches(
         state: outcome,
         errorCode: deliveryErrorCode(err),
       });
+      if (err instanceof CouponDeliveryBlockedError) {
+        for (const id of sendableIds) blocked.add(id);
+        currentOffset += batch.length;
+        continue;
+      }
       // 送信失敗: ロック解除 + offsetを保存して次のCronで再開
       await releaseProgress(progressBase + currentOffset);
       return; // batch_offset が currentOffset に戻り、次の cron で再開可能

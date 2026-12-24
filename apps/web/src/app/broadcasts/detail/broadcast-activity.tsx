@@ -66,7 +66,7 @@ export default function BroadcastActivity({
           </li>
         ))}
       </ol>
-      <p className="text-ink-faint mt-4 text-xs">記録は消せません。取り消しは逆向きの記録として残ります。</p>
+      <p className="text-ink-faint mt-4 text-xs">記録は削除できません。取り消しは逆向きの記録として残ります。</p>
     </section>
   )
 }

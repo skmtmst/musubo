@@ -391,7 +391,7 @@ export async function updateFriendFollowStatus(
       )
       .bind(now, occurredAt ?? null, now, now, existing.id, lineAccountId, includeUnassigned, occurredAt ?? null, now)
       .run();
-    return Number(applied.meta?.changes ?? 0) === 1;
+    return Number(applied.meta?.changes ?? 0) >= 1;
   }
   const applied = await db
     .prepare(
@@ -406,7 +406,7 @@ export async function updateFriendFollowStatus(
     )
     .bind(occurredAt ?? null, now, now, existing.id, lineAccountId, includeUnassigned, occurredAt ?? null, now)
     .run();
-  return Number(applied.meta?.changes ?? 0) === 1;
+  return Number(applied.meta?.changes ?? 0) >= 1;
 }
 
 /** Get merged metadata across all friend records sharing the same user_id (UUID). */

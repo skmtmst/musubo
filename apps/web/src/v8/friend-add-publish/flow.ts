@@ -7,7 +7,7 @@ import type { FriendAddRoutingValidation, FriendAddRoutingVersion } from '@line-
 import type { FriendAddRule } from '@/lib/api'
 
 /** 作る手順（5段）。確認・完了の頭で同じ並びを使う。 */
-export const PUBLISH_STEPS = ['基本設定', '流入リンク', '初回案内', 'あわせて行うこと', '確認'] as const
+export const PUBLISH_STEPS = ['基本設定', '友だち追加URL', '初回案内', 'あわせて行うこと', '確認'] as const
 
 /** 作る画面（/friend-add-settings?view=edit）の手順の指定。PUBLISH_STEPS と同じ並び。 */
 export const PUBLISH_STEP_KEYS = ['basic', 'routes', 'message', 'actions', 'preview'] as const

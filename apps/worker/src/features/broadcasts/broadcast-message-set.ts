@@ -4,7 +4,7 @@ import { rememberInterpolationResolution, rememberedInterpolationFailures } from
 import { assertRecipientInterpolationPlacement, maskMessageTextPropertiesForValidation } from '../../services/interpolation-placement.js';
 import { maskInterpolationTokensForValidation } from '@line-crm/shared';
 import type { Message } from '@line-crm/line-sdk';
-import { broadcastButtonsFlex, normalizeStoreInterpolations, convertBroadcastAsset, isBroadcastAssetKind, splitBroadcastText, validateFlexMessage, validateImagemapMessage } from '@line-crm/shared';
+import { broadcastButtonsFlex, normalizeStoreInterpolations, convertBroadcastAsset, couponPayloadError, isBroadcastAssetKind, splitBroadcastText, validateFlexMessage, validateImagemapMessage } from '@line-crm/shared';
 import { autoTrackContent } from '../../services/auto-track.js';
 import { buildMessage } from '../../services/line-message.js';
 import {
@@ -189,6 +189,10 @@ function parseStoredBroadcastMessageParts(input: {
     }
   }
   if (bubbles === undefined || bubbles === null) {
+    if (input.messageType === 'coupon') {
+      const error = couponPayloadError(jsonObject(input.messageContent, 'coupon'));
+      if (error) throw new Error(error);
+    }
     return [{
       id: 'legacy-1',
       messageType: input.messageType,

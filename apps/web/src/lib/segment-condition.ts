@@ -54,7 +54,7 @@ export function isRuleComplete(rule: SegmentRule): boolean {
       return !(has(v?.min) && has(v?.max) && Number(v.min) > Number(v.max))
     }
     case 'member_tier':
-      return typeof rule.value === 'string' && rule.value !== ''
+      return typeof rule.value === 'string' && rule.value.trim() !== ''
     case 'registered_at':
     case 'last_reaction_at':
     case 'last_activity_at':

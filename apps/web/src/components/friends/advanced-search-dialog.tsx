@@ -18,6 +18,7 @@ import DateField from '@/components/shared/date-field';
 import Button from '@/components/shared/button';
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card';
 import Select from '@/components/shared/select';
+import { supportMarkPill, supportStatusSelectOptions } from '@/components/shared/status-pill';
 import HelpTip from '@/components/shared/help-tip';
 import { useOverlayFocus } from '@/components/shared/overlay-utils';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -98,7 +99,7 @@ export default function AdvancedSearchDialog({
   tags: Tag[]
   /** 友だち情報の項目名。取れないときは空でよい（自由入力にする）。 */
   fieldNames: string[]
-  marks: Array<{ id: string; name: string }>
+  marks: Array<{ id: string; name: string; color?: string | null }>
   scenarios: Scenario[]
   onClose: () => void
   onLoadSaved?: () => void
@@ -643,12 +644,7 @@ export default function AdvancedSearchDialog({
                       onChange={(value) =>
                         patch(i, { ...b, value: value as 'unread' | 'in_progress' | 'on_hold' | 'resolved' })
                       }
-                      options={[
-                        { value: 'unread', label: '未対応' },
-                        { value: 'in_progress', label: '対応中' },
-                        { value: 'on_hold', label: '保留' },
-                        { value: 'resolved', label: '対応済み' },
-                      ]}
+                      options={supportStatusSelectOptions()}
                     /></SaveErrorField>
                   </>
                 )}
@@ -972,7 +968,7 @@ function OrAxisPicker({
   onAdd,
 }: {
   axis: (typeof OR_AXES)[number]
-  marks: Array<{ id: string; name: string }>
+  marks: Array<{ id: string; name: string; color?: string | null }>
   scenarios: Scenario[]
   onAdd: (condition: SavedSearchCondition) => void
 }) {
@@ -993,7 +989,7 @@ function OrAxisPicker({
             value={draft}
             onChange={setDraft}
             disabled={waitingForOptions}
-            options={options.map((option) => ({ ...entityOptionMetadata(option), value: option.id, label: option.name }))}
+            options={options.map((option) => ({ ...entityOptionMetadata(option), value: option.id, label: option.name, pill: axis.input === 'mark' ? supportMarkPill(option) : undefined }))}
             className="min-w-0 flex-1"
           /></SaveErrorField>
         ) : axis.input === 'date' ? (

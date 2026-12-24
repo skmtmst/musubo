@@ -228,7 +228,7 @@ async function openStepForm(index: number) {
 
 async function openDeleteScenario() {
   fireEvent.click(screen.getByRole('button', { name: 'このシナリオのその他操作' }))
-  await chooseMenuItem('このシナリオを削除')
+  await chooseMenuItem('このシナリオを削除する')
   return screen.findByRole('alertdialog')
 }
 
@@ -286,7 +286,7 @@ describe('シナリオ全体を削除する確認', () => {
   it('通の削除にも操作先と環境を示す', async () => {
     await render()
     await openRowMenu(1)
-    await chooseMenuItem('この通を削除')
+    await chooseMenuItem('この通を削除する')
     const dialog = screen.getByRole('alertdialog')
     expect(within(dialog).getByText('LINEアカウント')).toBeTruthy()
     expect(within(dialog).getByText('環境')).toBeTruthy()
@@ -299,7 +299,7 @@ describe('シナリオ全体を削除する確認', () => {
     expect(within(stop).getByText('環境')).toBeTruthy()
     fireEvent.click(within(stop).getByRole('button', { name: 'キャンセル' }))
     await openRowMenu(1)
-    await chooseMenuItem('この通を削除')
+    await chooseMenuItem('この通を削除する')
     const step = screen.getByRole('alertdialog')
     expect(within(step).getByText('LINEアカウント')).toBeTruthy()
     expect(within(step).getByText('環境')).toBeTruthy()
@@ -323,7 +323,7 @@ describe('シナリオ全体を削除する確認', () => {
     stubStats(undefined)
     await render()
     fireEvent.click(screen.getByRole('button', { name: 'このシナリオのその他操作' }))
-    await chooseMenuItem('このシナリオを削除')
+    await chooseMenuItem('このシナリオを削除する')
     await waitFor(() => expect(host.textContent).toContain('確認できません'))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(calls.remove).not.toHaveBeenCalled()
@@ -682,7 +682,7 @@ describe('保存・開始のきっかけ・配信の3つの段', () => {
     expect(screen.getByRole('menuitem', { name: 'まとめて下見' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'まとめてテストを送る' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'このシナリオを複製' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'このシナリオを削除' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'このシナリオを削除する' })).toBeTruthy()
     await chooseMenuItem('対象を絞る')
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('対象の絞り込み')
@@ -745,7 +745,7 @@ describe('通ごとの数と通の行', () => {
     const menu = await openRowMenu(1)
     const names = within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim() ?? '')
     expect(names).toHaveLength(6)
-    for (const name of ['プレビュー', 'テスト', 'アクション', 'この通を複製', 'この通を削除']) expect(names, name).toContain(name)
+    for (const name of ['プレビュー', 'テスト', 'アクション', 'この通を複製', 'この通を削除する']) expect(names, name).toContain(name)
     expect(names.some((name) => name.startsWith('編集'))).toBe(true)
   })
 

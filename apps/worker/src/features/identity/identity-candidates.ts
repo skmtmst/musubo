@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import type {
   DecideIdentityCandidateRequest,
@@ -352,12 +353,7 @@ function listItem(row: CandidateRow): IdentityCandidateListItem {
  * 候補の名前・一致した根拠をサーバー側で絞る。
  * 取得済みの先頭ページだけを画面内検索すると、51件目以降にしか
  * 無い名前へ辿れない。スナップショットの label と根拠の label を対象にする。
- * LIKE の `%` `_` `\` は検索語から退避する。
  */
-function likePattern(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
-
 export async function listIdentityCandidates(
   db: D1Database,
   input: {
@@ -388,15 +384,15 @@ export async function listIdentityCandidates(
   const needle = input.q?.trim() ?? '';
   const searchSql = needle
     ? ` AND (
-        json_extract(left_snapshot_json, '$.label') LIKE ? ESCAPE '\\'
-        OR json_extract(right_snapshot_json, '$.label') LIKE ? ESCAPE '\\'
+        ${containsText("json_extract(left_snapshot_json, '$.label')")}
+        OR ${containsText("json_extract(right_snapshot_json, '$.label')")}
         OR EXISTS (
           SELECT 1 FROM json_each(identity_candidates.evidence_json) je
-          WHERE json_extract(je.value, '$.label') LIKE ? ESCAPE '\\'
+          WHERE ${containsText("json_extract(je.value, '$.label')")}
         )
       )`
     : '';
-  const searchBindings = needle ? [likePattern(needle), likePattern(needle), likePattern(needle)] : [];
+  const searchBindings = needle ? [needle, needle, needle] : [];
 
   const statusSql = input.status === 'all' ? '' : ' AND status = ?';
   const statusBindings = input.status === 'all' ? [] : [input.status];

@@ -122,7 +122,7 @@ export const post__api_auto_replies_1 = async (c: Context<Env, "/api/auto-replie
      * 直接入力のカードは構造まで見る。テンプレートから写した中身
      * （content を送らず templateId だけ送った場合）は対象外にする。
      */
-    if (body.responseContent) {
+    if (body.responseContent || resolvedResponseType === 'coupon') {
       const validation = validateTemplateMessage(resolvedResponseType, resolvedResponseContent);
       const flexError = validateFlexContent(resolvedResponseType, resolvedResponseContent) ?? (validation.ok ? null : validation.error);
       if (flexError) return inputError(c, { success: false, error: flexError }, 400, ["responseType","responseContent"]);
@@ -423,6 +423,13 @@ export const put__api_auto_replies_id_2 = async (c: Context<Env, "/api/auto-repl
       }
     }
 
+    // 停止中や共通の旧ルールは部分更新で直接保存するため、現在の種別と本文を合わせて確認する。
+    if (('responseType' in input || 'responseContent' in input || 'templateId' in input)
+      && (input.responseType ?? existing.response_type) === 'coupon') {
+      const content = input.responseContent ?? existing.response_content;
+      const validation = validateTemplateMessage('coupon', typeof content === 'string' ? content : '');
+      if (!validation.ok) return inputError(c, { success: false, error: validation.error }, 400, ["responseType","responseContent"]);
+    }
     const updated = await updateAutoReply(c.env.DB, id, input as Parameters<typeof updateAutoReply>[2]);
 
     if (!updated) {

@@ -9,8 +9,8 @@ import { LineClient } from '@line-crm/line-sdk';
 
 import type { WebhookEvent } from '@line-crm/line-sdk';
 
-import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
-import type { EntryRoute, Friend } from '@line-crm/db';
+import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, canContinueOlderFollow, getFollowSendStop, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
+import type { EntryRoute, FollowSendStop, Friend } from '@line-crm/db';
 
 
 import { isStoppedEntryRouteRef, getActiveStopSuppressionSafe } from '../services/entry-route-stop.js';
@@ -18,14 +18,14 @@ import { applyFriendAddRouting } from '../features/friends/friend-add-routing/in
 import { fireEvent, logOutgoingMessage } from '../services/event-bus.js';
 
 import { buildMessage } from '../services/step-delivery.js';
-import { pushImmediateFirstStep } from '../services/immediate-first-step.js';
+import { pushImmediateFirstStep, type ImmediateSkipReason } from '../services/immediate-first-step.js';
 
 import type { Env } from '../worker-env.js';
 import { awardActivityMileage } from '../services/activity-mileage.js';
 import { createEccubeCoupon } from '../services/eccube-coupon.js';
 import { issueFriendAddCoupon } from '../features/friends/friend-add-coupon/index.js';
 
-import { isFriendScopeConflict, type FollowSendOutcome, stableRetryKey, classifyFollowSendFailure } from './webhook-definition-is-friend-scope-conflict.js';
+import { claimUnassignedFriend, isFriendScopeConflict, type FollowSendOutcome, stableRetryKey, classifyFollowSendFailure } from './webhook-definition-is-friend-scope-conflict.js';
 
 /** イベント順に1回だけ呼び、follow の台帳・振分・通知を進める。 */
 export async function handleFollowEvent(
@@ -60,14 +60,22 @@ export async function handleFollowEvent(
 
     let friend: Friend;
     try {
-      friend = execution ? await execution.step('friend',async()=>{ return upsertFriend(execution?.mutationDb('friend') ?? db, {
-        lineUserId: userId,
-        lineAccountId,
-        followOccurredAt: toJstString(new Date(event.timestamp)),
-        displayName: profile?.displayName ?? null,
-        pictureUrl: profile?.pictureUrl ?? null,
-        statusMessage: profile?.statusMessage ?? null,
-      }); }) : await upsertFriend(db,{lineUserId:userId,lineAccountId,followOccurredAt:toJstString(new Date(event.timestamp)),displayName:profile?.displayName ?? null,pictureUrl:profile?.pictureUrl ?? null,statusMessage:profile?.statusMessage ?? null});
+      friend = await replay('friend', async () => {
+        const ownDb = execution?.mutationDb('friend') ?? db;
+        const register = () => upsertFriend(ownDb, {
+          lineUserId: userId,
+          lineAccountId,
+          followOccurredAt: toJstString(new Date(event.timestamp)),
+          displayName: profile?.displayName ?? null,
+          pictureUrl: profile?.pictureUrl ?? null,
+          statusMessage: profile?.statusMessage ?? null,
+        });
+        const registered = await register();
+        // 古いフォローは行の所属も変えない。フォロー中の未割当の行だけ引き取り、ほかの店が先なら自店の行を作る。
+        if (!lineAccountId || registered.line_account_id !== null || registered.is_following === 0) return registered;
+        await claimUnassignedFriend(ownDb, registered.id, userId, lineAccountId);
+        return register();
+      });
     } catch (err) {
       if (!isFriendScopeConflict(err)) throw err;
       // 同一 line_user_id が別アカウント所有。friend 行なしではフォロー処理を
@@ -75,7 +83,16 @@ export async function handleFollowEvent(
       logger.warn("line_webhook_friend_scope_conflict");
       return;
     }
-    if (friend.is_following === 0 || (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp)) return;
+    if (friend.is_following === 0) return;
+    // メッセージや LIFF が先に作った行にも最後のフォロー日時が入る。本当に新しいフォローやブロックが無いかを確かめる。
+    if (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp) {
+      // 店が決まらない行には、確かめる台帳が無い。
+      if (!lineAccountId || friend.line_account_id !== lineAccountId) return;
+      // 答えは工程に残す。やり直しで答えが変わると、残った工程を終えられない。送ってよいかは送る直前に別に確かめる。
+      if (!await replay('followOrder', () => canContinueOlderFollow(db, {
+        lineAccountId, friendId: friend.id, occurredAt: toJstString(new Date(event.timestamp)),
+      }))) return;
+    }
     const friendKind = (friend.unfollow_count ?? 0) > 0 ? 'returning' : 'first_time';
 
     // 台帳はWebhookイベント単位。初回流入 friends.ref_code とは分離し、
@@ -150,6 +167,7 @@ export async function handleFollowEvent(
     // 停止ref由来では unknown-route/アカウント共通の友だち追加
     // シナリオを含めタグ・シナリオを一切開始しないため、破棄したことを覚える。
     let stoppedRefDiscarded = false;
+    let stopCheckUnavailable = false;
     if (currentAttribution?.refCode && (await isStoppedEntryRouteRef(db, currentAttribution.refCode))) {
       try {
         await db.prepare(
@@ -202,9 +220,9 @@ export async function handleFollowEvent(
     // 明示の帰属(候補・既存ref)がある場合はそちらが勝ち、ここでは見ない。
     if (!stoppedRefDiscarded && !currentAttribution && !friendRefCode && lineAccountId && userId) {
       const suppression = await getActiveStopSuppressionSafe(db, lineAccountId, userId);
-      if (suppression) {
-        stoppedRefDiscarded = true;
-      }
+      // 読めない時は「停止していた」と決めず、送らずにやり直しへ回す。
+      if (suppression === 'unknown') stopCheckUnavailable = true;
+      else if (suppression) stoppedRefDiscarded = true;
     }
     const referralRoute: EntryRoute | null = friendRefCode
       ? await getEntryRouteByRefCode(db, friendRefCode)
@@ -237,6 +255,12 @@ export async function handleFollowEvent(
     let claimGeneration = 0;
     let claimError = false;
     let fencedOut = false;
+    /** 持ち主かどうかを確かめられなかった。奪われたと分かった時とは分ける。 */
+    let fenceUnavailable = false;
+    /** 送らないと決めた理由。前の実行で結末が決まっていた・送れていた時と、確かめられなかった時も含む。 */
+    let sendStop: FollowSendStop | 'already_finished' | 'already_sent' | 'send_claim_unavailable' | null = null;
+    /** 前の実行が、このフォローで送れていた数。 */
+    let sentBefore = 0;
     /** 再取得した予約に送信開始印が残る場合は、二重送信を防ぐため送らず照合する。 */
     let previousDispatchUnknown = false;
     /*
@@ -283,8 +307,8 @@ export async function handleFollowEvent(
         logWebhookStepFailure('friend_add_delivery_record', err, lineAccountId, event);
       }
     };
-    if (friendAddLedgerUnavailable) {
-      // 台帳が作れていない＝送信権を持てない。何も送らない。
+    if (friendAddLedgerUnavailable || stopCheckUnavailable) {
+      // 台帳が作れていない＝送信権を持てない。停止したリンクから来たかを確かめられない時も、何も送らない。
       claimError = true;
       sendRight = false;
     } else if (friendAddEventId && lineAccountId) {
@@ -312,6 +336,31 @@ export async function handleFollowEvent(
         logWebhookStepFailure('friend_add_send_claim', err, lineAccountId, event);
       }
     }
+    /**
+     * お客さまへ送る直前に、今もフォロー中かを確かめる。確かめられなければ送らない。
+     * 前の実行の結末は、この実行が何も書いていない最初の1回だけで見る。
+     */
+    const confirmRecipient = async (first = false): Promise<boolean> => {
+      try {
+        const current = await getFollowSendStop(db, {
+          lineAccountId, friendId: friend.id, eventId: friendAddEventId,
+          occurredAt: toJstString(new Date(event.timestamp)),
+        });
+        if (first) sentBefore = current.sentCount;
+        // 送れた記録があれば、送り始めた印の期限や再送を抑える時間に関係なく送り直さない。
+        sendStop = first && current.finished ? 'already_finished' : sentBefore > 0 ? 'already_sent' : current.stop;
+      } catch (err) {
+        sendStop = 'send_claim_unavailable';
+        logWebhookStepFailure('friend_add_send_recipient', err, lineAccountId, event);
+      }
+      if (sendStop) sendRight = false;
+      return sendStop === null;
+    };
+    // 登録やタグ付けの前にも確かめ、送らない人のシナリオを始めない。
+    const mayStart = sendRight;
+    await confirmRecipient(true);
+    // 元から送らない実行では、その理由を残す。前の実行で終わっている・送れている時だけ、前の結末を守る。
+    if (!mayStart && sendStop !== 'already_finished' && sendStop !== 'already_sent') sendStop = null;
     /*
      * **外部効果の直前に必ず通す関門。**
      *
@@ -325,6 +374,7 @@ export async function handleFollowEvent(
      * 回収済み・確認できないときは送らない（fail-closed）。
      */
     const holdSendRight = async (options?: { external?: boolean }): Promise<boolean> => {
+      if (sendRight && options?.external && !(await confirmRecipient())) return false;
       if (!sendRight || friendAddEventId == null || lineAccountId == null) return sendRight;
       try {
         const held = await touchFriendAddSendClaim(db, {
@@ -338,6 +388,7 @@ export async function handleFollowEvent(
         return held;
       } catch (err) {
         fencedOut = true;
+        fenceUnavailable = true;
         logWebhookStepFailure('friend_add_send_fence', err, lineAccountId, event);
         return false;
       }
@@ -359,7 +410,7 @@ export async function handleFollowEvent(
             eventId: friendAddEventId,
             entryRouteId: currentAttribution?.entryRouteId ?? referralRoute?.id ?? null,
             sendRight,
-            claimError,
+            claimError: claimError || sendStop === 'send_claim_unavailable',
             dispatchUnknown: previousDispatchUnknown,
             // 登録・アクションも送信と同じ予約の下で行う。
             fence: holdSendRight,
@@ -389,6 +440,16 @@ export async function handleFollowEvent(
     }
     let scenarioEnrollmentId = routing?.enrollments[0]?.enrollment.id ?? null;
     let friendAddDeliveryCount = 0;
+    let hasRuleTextError = false;
+    let hasScenarioDispatchError = false;
+    let hasFirstStepConditionUnmatched = false;
+    let hasFirstStepScheduledLater = false;
+    let hasFirstStepEvaluationFailed = false;
+    const noteFirstStepSkipReason = (reason: ImmediateSkipReason): void => {
+      if (reason === 'condition_unmatched') hasFirstStepConditionUnmatched = true;
+      else if (reason === 'scheduled_later') hasFirstStepScheduledLater = true;
+      else if (reason === 'condition_evaluation_failed') hasFirstStepEvaluationFailed = true;
+    };
 
     if (routing?.messageText && !routing.suppressed && sendRight) {
       try {
@@ -405,10 +466,14 @@ export async function handleFollowEvent(
           }
           noteSendOutcome('delivered');
           friendAddDeliveryCount += 1;
+          await noteDelivered();
           await logOutgoingMessage(db, { friendId: friend.id, messageType: 'text', content,
             deliveryType: 'push', source: 'friend_add', lineAccountId });
         }
-      } catch (error) { logWebhookStepFailure('friend_add_rule_text', error, lineAccountId, event); }
+      } catch (error) {
+        hasRuleTextError = true;
+        logWebhookStepFailure('friend_add_rule_text', error, lineAccountId, event);
+      }
     }
 
     if (routing?.routed) {
@@ -418,8 +483,14 @@ export async function handleFollowEvent(
           // 「前回読んだところから」で再開したぶんは、ここで1通目を出さない。
           // 出すと続きではなく最初の1通がもう一度届く。次の通は
           // next_delivery_at を見て cron が出す。
-          if (resumed) continue;
-          if (routing.timing !== 'immediate') continue;
+          if (resumed) {
+            hasFirstStepScheduledLater = true;
+            continue;
+          }
+          if (routing.timing !== 'immediate') {
+            hasFirstStepScheduledLater = true;
+            continue;
+          }
           // 回収されていたら古い持ち主として送らない。
           // 送る直前に関門を通す（持ち主の確認・期限の延長・送信の印）。
           if (!(await holdSendRight({ external: true }))) break;
@@ -433,6 +504,7 @@ export async function handleFollowEvent(
               reply: { client: lineClient, replyToken: event.replyToken },
               skipCooldown: true,
               onSendOutcome: noteSendOutcome,
+              onSkipReason: noteFirstStepSkipReason,
               // 送達不明のまま cron に送り直させない（二重に届く）。
               unknownSendPolicy: 'stop' as const,
               retryKey: sendRetryKey(`routed:${scenarioId}`),
@@ -444,6 +516,7 @@ export async function handleFollowEvent(
             logger.log("routes_webhook_log");
           }
         } catch (err) {
+          hasScenarioDispatchError = true;
           logWebhookStepFailure('routed_scenario_delivery', err, lineAccountId, event);
         }
       }
@@ -493,6 +566,7 @@ export async function handleFollowEvent(
               reply: { client: lineClient, replyToken: event.replyToken },
               skipCooldown: true,
               onSendOutcome: noteSendOutcome,
+              onSkipReason: noteFirstStepSkipReason,
               // 送達不明のまま cron に送り直させない（二重に届く）。
               unknownSendPolicy: 'stop' as const,
               retryKey: sendRetryKey(`scenario:${scenario.id}`),
@@ -504,13 +578,14 @@ export async function handleFollowEvent(
             logger.log("routes_webhook_log");
           }
         } catch (err) {
+          hasScenarioDispatchError = true;
           logWebhookStepFailure('scenario_enrollment', err, lineAccountId, event);
         }
       }
     }
 
     /*
-     * 流入リンクの付随処理（案内の送信・専用シナリオ）と友だち追加クーポン。
+     * 友だち追加URLの付随処理（案内の送信・専用シナリオ）と友だち追加クーポン。
      *
      * **どれも外部送信なので、シナリオ配信と同じ送信権の下で行う。**
      * しかも「まとめて1回だけ確認」では足りない。確認したあと前の送信に
@@ -653,31 +728,69 @@ export async function handleFollowEvent(
      *   送ったか分からない       … partial_failed / delivery_unknown
      *                              **自動再送しない。** 送り直すと二重に届く。
      *   送っていない・断られた   … partial_failed / send_failed（再送できる）
+     *   送ってよいか不明         … partial_failed / send_claim_unavailable（やり直しで送る）
      *   条件などで送らなかった   … suppressed（理由つき）
      */
-    const delivered = friendAddDeliveryCount > 0;
+    const deliveryCount = Math.max(sentBefore, friendAddDeliveryCount);
+    const delivered = deliveryCount > 0;
     /*
      * **結末の分からない送信が1つでもあれば送達不明。** 別の通が送れていても
      * 変わらない。ここで「送れた」に丸めると予約を返してしまい、不明だった
      * 通を次のfollowが送り直す。
      */
     const deliveryUnknown = currentSendOutcome() === 'unknown';
+    const nothingSent = !delivered && ['none', 'failed'].includes(currentSendOutcome());
+    /** 送ってよいかを確かめられないまま、1通も送らずに終えた。「送らない」とは決めない。 */
+    const undecided = nothingSent && !stoppedRefDiscarded && (claimError || sendStop === 'send_claim_unavailable');
+    /** 1通も送らずに終える理由。 */
+    const withheld = nothingSent && !undecided ? sendStop : null;
+    /** 送れた後に、残りを送るのをやめた。 */
+    const stoppedAfterDelivery = delivered && sendStop !== null;
     const actionFailed = (routing?.actionFailureCount ?? 0) > 0;
-    const deliveryErrorCode = (stoppedRefDiscarded ? 'entry_route_stopped' : null)
-      ?? routing?.suppressReason
-      ?? (claimError
-        ? 'send_claim_unavailable'
-        : (previousDispatchUnknown
+    const hasDeliveryAttemptError =
+      currentSendOutcome() === 'failed'
+      || hasFirstStepEvaluationFailed
+      || hasRuleTextError
+      || hasScenarioDispatchError;
+    // 送信失敗や判定エラーが無く、1通目の条件外または時刻指定・遅延配信で見送ったときは
+    // 失敗（partial_failed / send_failed）に入れず suppressed＋理由コードで残す。
+    const nonFailureSkipCode =
+      !delivered
+      && !stoppedRefDiscarded
+      && !routing?.suppressed
+      && !claimError
+      && !previousDispatchUnknown
+      && sendRight
+      && !deliveryUnknown
+      && !hasDeliveryAttemptError
+        ? (hasFirstStepScheduledLater
+          ? 'first_step_scheduled_later'
+          : (hasFirstStepConditionUnmatched ? 'first_step_condition_not_met' : null))
+        : null;
+    const deliveryErrorCode = stoppedAfterDelivery
+      ? (deliveryUnknown ? 'delivery_unknown' : null)
+      : (stoppedRefDiscarded ? 'entry_route_stopped' : null)
+        ?? (undecided ? 'send_claim_unavailable' : withheld)
+        ?? routing?.suppressReason
+        ?? (previousDispatchUnknown
           ? 'delivery_unknown'
-          : (!sendRight
+          : (!sendRight && !sendStop
             ? 'duplicate_in_flight'
-            : (deliveryUnknown ? 'delivery_unknown' : (delivered ? null : 'send_failed')))));
-    const deliveryStatus = (stoppedRefDiscarded || routing?.suppressed)
+            : (deliveryUnknown
+              ? 'delivery_unknown'
+              : (delivered
+                ? null
+                : (nonFailureSkipCode
+                  ?? (hasFirstStepEvaluationFailed ? 'condition_evaluation_failed' : 'send_failed'))))));
+    const deliveryStatus = !stoppedAfterDelivery && !undecided
+      && (stoppedRefDiscarded || withheld || routing?.suppressed || nonFailureSkipCode !== null)
       ? 'suppressed' as const
       : (delivered ? 'completed' as const : 'partial_failed' as const);
     const ledgerErrorCode = actionFailed ? 'action_failed' : deliveryErrorCode;
-    let ledgerFinalized = false;
-    if (friendAddEventId && lineAccountId && !fencedOut) {
+    // このフォローの送信がもう終わっているやり直しでは、前の結末を書き換えない。
+    let ledgerFinalized = sendStop === 'already_finished';
+    let ledgerUnavailable = false;
+    if (!ledgerFinalized && friendAddEventId && lineAccountId && !fencedOut) {
       try {
         ledgerFinalized = await markFriendAddEventRouting(db, {
           eventId: friendAddEventId,
@@ -690,7 +803,7 @@ export async function handleFollowEvent(
           winningRuleVersionId: routing?.ruleVersionId ?? null,
           errorCode: ledgerErrorCode,
           scenarioEnrollmentId,
-          deliveryCount: friendAddDeliveryCount,
+          deliveryCount,
           // 処理だけ失敗した場合、再試行完了後は送信側の元の結末へ戻す。
           actionBaseStatus: actionFailed ? deliveryStatus : null,
           actionBaseErrorCode: actionFailed ? deliveryErrorCode : null,
@@ -705,6 +818,7 @@ export async function handleFollowEvent(
           logger.warn("friend_add_ledger_finalize_fenced_out_send_right_revoked");
         }
       } catch (err) {
+        ledgerUnavailable = true;
         logWebhookStepFailure('friend_add_event_mark_complete', err, lineAccountId, event);
       }
     }
@@ -748,5 +862,8 @@ export async function handleFollowEvent(
         attributionStatus: currentAttribution ? 'captured' : 'unavailable',
       },
     }, lineAccessToken, lineAccountId, execution));
+    // 送ってよいかを確かめられず1通も送っていない受信と、結末を台帳へ残せなかった受信は、成功にしない。
+    // 成功にすると、やり直しが来ず、届かないまま・「処理中」のまま終わる。
+    if (undecided || ledgerUnavailable || (nothingSent && !stoppedRefDiscarded && fenceUnavailable)) throw new Error('friend_add_result_unconfirmed');
     return;
 }

@@ -104,7 +104,7 @@ export function renderFormDialogs({ active, activeIndex, canEditForms, closeDele
       {(folderDialogOpen || editingFolder) && selectedAccountId ? (
         <FolderAddDialog key={editingFolder?.id ?? 'new'} kind="form" accountId={selectedAccountId}
           folder={editingFolder ?? undefined}
-          note="フォームを分けてしまう箱です。消しても、中のフォームは未分類に残ります。"
+          note="フォームを分けてしまう箱です。削除しても、中のフォームは未分類に残ります。"
           onClose={() => { setFolderDialogOpen(false); setEditingFolder(null) }}
           onAdded={() => { setEditingFolder(null); void loadForms() }}
           onReload={loadForms} />
@@ -180,7 +180,7 @@ export function renderFormDialogs({ active, activeIndex, canEditForms, closeDele
     menuItems: [...(active ? [{ allowed: canEditForms, id: 'body-0', label: "複製", onSelect: () => detailGuard.protect(() => { closeDetail(); openDuplicate(active) }) }] : []),
         ...(active && active.isActive ? [{ allowed: canEditForms, id: 'body-1', label: "受付を止める", onSelect: () => detailGuard.protect(() => { closeDetail(); void openStop(active) }) }] : []),
         ...(active ? [{ allowed: canEditForms, id: 'body-2', label: "フォルダへ移す", onSelect: () => detailGuard.protect(() => { closeDetail(); openMove(active) }) }] : []),
-        ...(active ? [{ allowed: canEditForms, id: 'body-3', label: "アーカイブ・削除", onSelect: () => detailGuard.protect(() => { closeDetail(); void openDelete(active) }) }] : []),], primaryAllowed: canEditForms }}
+        ...(active ? [{ allowed: canEditForms, id: 'body-3', label: "アーカイブ・削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); void openDelete(active) }) }] : []),], primaryAllowed: canEditForms }}
        status={active ? <><StatusBadge tone={active.isActive ? 'success' : 'neutral'}>{active.isActive ? '公開中' : '下書き'}</StatusBadge>{(active.pendingPostActionCount ?? 0) > 0 ? <StatusBadge tone="danger">{'後処理の未完 ' + active.pendingPostActionCount}</StatusBadge> : null}</> : null}>
 <DetailContent>
         {active ? (

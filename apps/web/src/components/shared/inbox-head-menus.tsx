@@ -1,7 +1,7 @@
 'use client'
 
 import { User } from 'lucide-react'
-import { StatusDot, SUPPORT_STATUS_TONES, SUPPORT_STATUS_LABELS, SUPPORT_STATUS_ORDER } from '@/components/shared/status-pill'
+import { StatusDot, SupportStatusBadge, SUPPORT_STATUS_TONES, SUPPORT_STATUS_LABELS, SUPPORT_STATUS_ORDER } from '@/components/shared/status-pill'
 import Select from '@/components/shared/select'
 import { buildOperatorRows, type OperatorOption } from '@/components/chats/inbox-dropdown'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
@@ -84,7 +84,7 @@ export function HeadStatusMenu({
         value: status,
         label: HEAD_STATUS_LABEL[status],
         tone: SUPPORT_STATUS_TONES[status],
-        leading: <StatusDot tone={SUPPORT_STATUS_TONES[status]} />,
+        pill: <SupportStatusBadge status={status} />,
       }))}
     /></SaveErrorField>
   )

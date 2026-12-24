@@ -65,8 +65,8 @@ export function unresolvedNoticeText(unresolved: readonly string[], names: Inser
   const how = context === 'pack'
     ? `続けて送ると送信が止まるため、${templates.length ? templates.map((name) => `「${name}」`).join('') : 'このテンプレート'}を外すか、1通ずつ入力欄で直してください。`
     : context === 'insert'
-      ? `${templates.length ? templates.map((name) => `「${name}」`).join('') + 'は' : ''}このまま入力欄に入れられますが、送る前にその部分を書き換えるか消してください。`
-      : '送る前にその部分を書き換えるか消してください（このままでは送れません）。'
+      ? `${templates.length ? templates.map((name) => `「${name}」`).join('') + 'は' : ''}このまま入力欄に入れられますが、送る前にその部分を書き換えるか削除してください。`
+      : '送る前にその部分を書き換えるか削除してください（このままでは送れません）。'
   return `${what}入りません。${how}`
 }
 
@@ -82,7 +82,7 @@ export const PREVIEW_FAILED_TEXT = {
  */
 export function unresolvedSendFailureText(variables: readonly string[] = [], names: InsertTokenNames = {}): string {
   const labels = unresolvedInserts(variables, names).map((item) => `「${item.label}」`).join('')
-  return `${labels ? `${labels}が` : '差し込みの値が'}入らないため、送りませんでした。その部分を書き換えるか消してから、送り直してください。`
+  return `${labels ? `${labels}が` : '差し込みの値が'}入らないため、送りませんでした。その部分を書き換えるか削除してから、送り直してください。`
 }
 
 /** 口の失敗文に差し込みの記号が混ざっていても、札の名前に置き換えて見せる。 */

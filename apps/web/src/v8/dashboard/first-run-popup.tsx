@@ -11,12 +11,12 @@ import { nextFirstStepKey, type FirstStepsSummary } from './first-steps'
 import styles from './first-run-popup.module.css'
 
 /*
-  「開店準備を始めましょう」の初回ポップアップ。
+  「はじめの設定を始めましょう」の初回ポップアップ。
   承認済み Pen /Users/masatosakamoto/Documents/musubo-course-media-upload-20261110.pen
   枠 02 (C5i3rw) ＝ PC、枠 02b (nt3Po) ＝ スマホ（画面下部固定のボトムシート）。
 
   9項目の済み／未済は実データ計測の summary をそのまま出す。ここで済みにしない。
-  閉じたあとは上の帯の「開店準備 N/M」の札から開き直す（枠 02 の足の注記どおり）。
+  閉じたあとは上の帯の「はじめの設定 N/M」の札から開き直す（枠 02 の足の注記どおり）。
 */
 
 export function firstRunPopupDismissedKey(accountId: string): string {
@@ -93,15 +93,11 @@ export type FirstRunPopupProps = {
 function firstRunCopy(style: AccountStyle | null | undefined) {
   if (style === 'standard') {
     return {
-      chipLabel: 'はじめの設定',
-      title: 'はじめの設定を始めましょう',
       leadPc: '上から順に進めると、LINEで配信やお問い合わせ対応を始められるようになります。',
       leadSp: '順番に進めるとLINE配信を始められます',
     }
   }
   return {
-    chipLabel: '開店準備',
-    title: '開店準備を始めましょう',
     leadPc: '上から順に進めると、LINEで予約を受け付けられるようになります。',
     leadSp: '順番に進めるとLINE予約を受け付けられます',
   }
@@ -169,7 +165,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry, styl
       <SheetDialog
         className={styles.card}
         titleId={titleId}
-        title={copy.title}
+        title="はじめの設定を始めましょう"
         /* 枠 02 の輪 cohVt（スマホは K4fHC）。印は画面が作って持ち主に渡す。 */
         mark={<span className={styles.ring}><span className={styles.ringText}>{position}</span></span>}
         /*
@@ -245,7 +241,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry, styl
           </Button>
           <span className={styles.footerSpacer} />
           <span className={styles.note}>
-            {`閉じたあとは右上の「${copy.chipLabel} ${summary.done}/${summary.total}」からいつでも再開できます`}
+            {`閉じたあとは右上の「はじめの設定 ${summary.done}/${summary.total}」からいつでも再開できます`}
           </span>
         </div>
       </SheetDialog>

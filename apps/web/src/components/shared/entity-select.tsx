@@ -118,7 +118,7 @@ export default function EntitySelect(props: EntitySelectProps) {
   /* 選んでいるのが固定の選択肢（すべて・未設定など）なら、候補の読み込みに関係なくその名前で言う。 */
   const fixedChosen = Boolean(props.candidatesFixed && props.value != null && props.candidatesFixed.includes(String(props.value)) && options.some((option) => option.value === String(props.value)))
   const shownOptions = props.candidatesFixed && candidatesUnsettled ? options.filter((option) => props.candidatesFixed!.includes(option.value)) : options
-  const items = shownOptions.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, disabled: option.disabled, locked: option.locked,
+  const items = shownOptions.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, pill: option.value === '' || isAllOption(option) ? undefined : option.pill, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
   const localFolders: EntityPickerFolder[] = [...new Map([
     ...shownOptions.flatMap((option) => option.folders ?? []),

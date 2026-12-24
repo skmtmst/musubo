@@ -2,6 +2,7 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 
 const m = vi.hoisted(() => ({ account: 'A', id: 'one', get: vi.fn(), update: vi.fn(), decide: vi.fn(), listMenus: vi.fn(), listMenuStaff: vi.fn(), confirmation: undefined as undefined | (() => void), cancel: undefined as undefined | (() => void) }))
 
@@ -140,4 +141,23 @@ describe('予約の内容を変える時のメニュー・担当の欄は、候�
     expect(field('担当').textContent).toContain('担当A')
     expect(invalid(field('担当'))).toBe(false)
   })
+})
+
+describe('予約の内容を変える時にメニューを変えたら、前のメニューの担当を候補に残さない', () => {
+  for (const state of ['loading', 'error'] as const) {
+    it(`新しいメニューの担当を${state === 'loading' ? '読み込み中' : '読み込めなかった時'}は、前のメニューの担当を選べない`, async () => {
+      m.listMenus.mockResolvedValue({ menus: [menu('menu-one', 'oneメニュー'), menu('menu-two', 'twoメニュー')] })
+      m.listMenuStaff.mockImplementation(async (_account: string, menuId: string) => {
+        if (menuId === 'menu-one') return { staff: [staff('staff', '前のメニューの担当')] }
+        if (state === 'loading') return new Promise(() => {})
+        throw new Error('network')
+      })
+      await openEdit()
+      expect(field('担当').textContent).toContain('前のメニューの担当')
+      await pickEntity('予約メニュー', 'twoメニュー')
+      for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
+      fireEvent.click(field('担当').querySelector('button')!)
+      expect(screen.queryAllByText('前のメニューの担当').filter((el) => el.closest('[role="dialog"]'))).toHaveLength(0)
+    })
+  }
 })

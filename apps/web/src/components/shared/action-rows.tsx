@@ -7,6 +7,7 @@ import { EntityPickerField } from '@/components/shared/entity-picker'
 import type { EntityKind } from '@/components/shared/entity-picker-sources'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import Button from '@/components/shared/button'
 import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
@@ -66,7 +67,7 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
       picker: { title: '担当者通知を選ぶ', items: options.notificationRules ?? [], apply: (action, ids) => ({ ...action, config: { notificationRuleId: ids[0], notificationRuleVersion: options.notificationRules?.find(r => r.id === ids[0])?.version ?? 0 } }) } },
     ...ACTION_KINDS.filter(kind => !kind.feature || visibility.enabled(kind.feature)).map(kind => {
       const target = kind.type === 'tag' ? { items: options.tags.filter(row => row.status !== 'archived'), key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true, lookup: 'tags' as const }
-        : kind.type === 'support_mark' ? { items: options.marks.filter(row => row.status !== 'archived'), key: 'markId', label: '対応マーク', kind: undefined, lookup: 'marks' as const }
+        : kind.type === 'support_mark' ? { items: options.marks.filter(row => row.status !== 'archived').map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', label: '対応マーク', kind: undefined, lookup: 'marks' as const }
         : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: 'common_var' as EntityKind, lookup: 'vars' as const }
         : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: 'friend_field' as EntityKind, lookup: 'fields' as const }
         : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind, lookup: 'scenarios' as const }

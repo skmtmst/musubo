@@ -45,6 +45,8 @@ export type AssetTableProps = {
   items: BroadcastMessageAsset[]; label: string; canMutate: boolean; lockedReason?: string
   onEdit: BroadcastAssetListLayout['onEdit']; onDelete: BroadcastAssetListLayout['onDelete']
   reload: BroadcastAssetListLayout['reload']
+  /** 表に出ている範囲を決める条件（種類・検索・フォルダ・状態・件数・ページ）。変わると選択を外す。 */
+  scopeKey: string
 }
 type NativeCarousels = {
   items: Template[]
@@ -215,7 +217,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
         }] : []),
       ]} />
   </>
-  const tableProps: AssetTableProps = { items: filtered.slice((page - 1) * pageSize, page * pageSize), label: meta.title, canMutate, lockedReason, onEdit, onDelete, reload }
+  const tableProps: AssetTableProps = { items: filtered.slice((page - 1) * pageSize, page * pageSize), label: meta.title, canMutate, lockedReason, onEdit, onDelete, reload, scopeKey: [kind, query, folderId, status, pageSize, page].join('|') }
   return <SaveErrorScope errors={saveErrors}><ListPage title={pageConfig?.title ?? 'テンプレート'} heightMode="content" headingSize={pageConfig ? undefined : 'regular'} createPlacement={pageConfig ? undefined : 'narrow-heading'} skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
     help={pageConfig?.help ?? '配信などで使う、メッセージのひな形です。'} tabs={tabs}
     stats={!pageConfig ? <KpiBand>

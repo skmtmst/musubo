@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
+import { failOutboundSend } from './outbound-idempotency.js';
 import { logger } from '@line-crm/shared/server';
 import {
   claimDueScheduledChatSends,
@@ -190,6 +192,7 @@ async function dispatchOne(
     if (reservation.kind !== 'replay') await lineClient.pushMessage(target.friend.line_user_id, [message, ...(renewalMessage ? [renewalMessage] : [])], row.idempotency_key);
   } catch (error) {
     const failure = classifyLineOutboundFailure(error, nowIso);
+    if (error instanceof CouponDeliveryBlockedError && reservation.kind !== 'replay') await failOutboundSend(env.DB,{key:row.idempotency_key,leaseToken:reservation.leaseToken,...failure,now:nowIso});
     // unknown(送達可否が分からない)は自動再送すると二重送信になり得るため
     // retryable=false扱いでfailedへ確定し、台帳に残す。
     const retryable =

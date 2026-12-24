@@ -175,7 +175,7 @@ export default function RoutingSection({ blocks, refs, routing, readOnly, stores
           })}
           <Tr data-fallback selected={hit === -1} data-invalid={(problem?.row === value.rules.length || unavailableTarget(value.fallback)) || undefined}>
             <HandleCell />
-            <Td><div className={styles.cond}><div className={styles.condition}><TruncatedText className={styles.question} value="どれにも当たらない" /><StatusBadge size="compact" dot={false}>消せない</StatusBadge></div></div></Td>
+            <Td><div className={styles.cond}><div className={styles.condition}><TruncatedText className={styles.question} value="どれにも当たらない" /><StatusBadge size="compact" dot={false}>削除できない</StatusBadge></div></div></Td>
             {targetCells(value.fallback, (fallback) => set({ fallback }), 'どれにも当たらないとき', problem?.row === value.rules.length || unavailableTarget(value.fallback))}
             <ActionCell>—</ActionCell>
           </Tr>

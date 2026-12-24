@@ -17,7 +17,7 @@ import type { Env } from '../worker-env.js';
 
 import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
 import { hasStaffPermission } from '../middleware/role-guard.js';
-import { canAccessBroadcast, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, ACCOUNT_ACCESS_ERROR, unsupportedVariablesError, parseStoredSegmentConditions, rejectIfAudienceUnusable, recordLifecycle, serializeBroadcast, broadcastLedgerSummary, parseExpectedVersion, recordBroadcastControlAudit, queueMarkerFor, kickQueueProcessing } from './broadcasts-definition.js';
+import { canAccessBroadcast, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, ACCOUNT_ACCESS_ERROR, unsupportedVariablesError, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, recordLifecycle, serializeBroadcast, broadcastLedgerSummary, parseExpectedVersion, recordBroadcastControlAudit, queueMarkerFor, kickQueueProcessing } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 import { isReservationPinnedSnapshot } from '../services/common-var-snapshot.js';
 import { BroadcastCommonVarResolutionError, isCommonVarGuardError, reservationCommonVarPin, reservationPinConflictErrorBody, reservationPinErrorBody } from '../features/broadcasts/index.js';
@@ -175,6 +175,8 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     if ((raw.operator !== 'AND' && raw.operator !== 'OR') || !Array.isArray(raw.rules)) {
       return inputError(c, { success: false, error: 'segmentConditions must be { operator: "AND" | "OR", rules: [] }' }, 400, ["segmentConditions"]);
     }
+    const emptyTierError = rejectIfEmptyMemberTier(c, raw as SegmentCondition, ["segmentConditions"]);
+    if (emptyTierError) return emptyTierError;
     try {
       const { buildPublicSegmentQuery } = await import('../services/segment-query.js');
       buildPublicSegmentQuery(raw as SegmentCondition);
@@ -186,13 +188,44 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     segmentConditions = null;
   }
 
+  // 予約日時だけが変わっても、配信の状態を一致させる。
+  let statusUpdate: 'draft' | 'scheduled' | undefined = body.saveAsDraft ? 'draft' : undefined;
+  if (!body.saveAsDraft && body.scheduledAt !== undefined) {
+    statusUpdate = body.scheduledAt ? 'scheduled' : 'draft';
+  }
+  const resultingStatus = statusUpdate ?? existing.status;
+
   // 分析の一時対象者は、下書きを保存し直すたびに所属・期限を確かめる。
-  // 今回の条件が来なければ、保存済みの条件をそのまま確かめる。
-  // 対象の決め方が segment 以外へ変わる保存では条件は使われないので確かめない。
+  // 条件内の参照所有者は、条件を変更したとき・アカウントを切り替えたとき・
+  // 予約状態の保存を行うときに確かめる（タイトルだけの修正で既存下書きを閉じ込めない）。
   const resultingSegmentConditions = segmentConditions !== undefined
     ? parseStoredSegmentConditions(segmentConditions)
     : parseStoredSegmentConditions(existingRaw.segment_conditions);
+  const makesNewReservation = resultingStatus === 'scheduled' && existing.status !== 'scheduled';
+  const changesScheduledTimingOrOptions =
+    resultingStatus === 'scheduled'
+    && ((body.scheduledAt !== undefined && body.scheduledAt !== existing.scheduled_at)
+      || (body.messageOptions !== undefined && !sameJsonMeaning(existing.message_options_json, body.messageOptions)));
+  const checksConditionOwners =
+    segmentConditions !== undefined
+    || (body.lineAccountId !== undefined && body.lineAccountId !== existing.line_account_id)
+    || makesNewReservation
+    || changesScheduledTimingOrOptions;
   if (resultingTargetType === 'segment' && resultingSegmentConditions) {
+    if (checksConditionOwners) {
+      const previousStoredCondition =
+        resultingAccountId === existing.line_account_id
+          ? parseStoredSegmentConditions(existingRaw.segment_conditions)
+          : null;
+      const conditionError = await rejectIfConditionInvalid(
+        c,
+        resultingSegmentConditions,
+        resultingAccountId,
+        ["segmentConditions"],
+        { existingConditions: [previousStoredCondition] },
+      );
+      if (conditionError) return conditionError;
+    }
     const audienceError = await rejectIfAudienceUnusable(
       c, resultingSegmentConditions, resultingAccountId,
     );
@@ -210,12 +243,6 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
       return inputError(c, { success: false, error: 'stealthSpreadMinutes must be an integer between 0 and 720' }, 400, ["stealthSpreadMinutes"]);
     }
     stealthSpreadMinutes = n;
-  }
-
-  // 予約日時だけが変わっても、配信の状態を一致させる。
-  let statusUpdate: 'draft' | 'scheduled' | undefined = body.saveAsDraft ? 'draft' : undefined;
-  if (!body.saveAsDraft && body.scheduledAt !== undefined) {
-    statusUpdate = body.scheduledAt ? 'scheduled' : 'draft';
   }
 
   const snapshotSemanticsChanged = (
@@ -240,7 +267,6 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
    * 2人以上なら承認フロー（approval-request）へ進めるので、ここでは止めない。
    */
   let approvalConfirmedCount: number | undefined;
-  const makesNewReservation = statusUpdate === 'scheduled' && existing.status !== 'scheduled';
   if (makesNewReservation) {
     try {
       const approval = await import('../features/broadcasts/broadcast-approval/index.js');
@@ -317,7 +343,6 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
    * 日時を決め直すときは、保存後の中身で固定し直す。予約を外すときは固定を捨て、
    * すぐ送るときは送り始めの値を使う。送り始めた試行の固定はそのまま残す。
    */
-  const resultingStatus = statusUpdate ?? existing.status;
   const reservationPinned = isReservationPinnedSnapshot(existing.common_var_snapshot);
   const resultingScheduledAt = body.scheduledAt !== undefined ? body.scheduledAt : existing.scheduled_at;
   const scheduleMoved = body.scheduledAt !== undefined

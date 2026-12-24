@@ -187,7 +187,7 @@ export function CancellationSection({ state, connected, testMode, canEdit }: { s
                   <Td>{tier.percent === 0 ? '無料' : `料金の ${tier.percent}%`}</Td>
                   <Td>{canEdit ? <RowMenu appearance="box" size="row" label={`${tierLabel(tiers, index)}の操作`} items={[
                     { id: 'edit', label: '変更する', onSelect: () => setEditing(index) },
-                    ...(tiers.length > 1 ? [{ id: 'remove', label: '消す', tone: 'danger' as const, onSelect: () => setTiers(tiers.filter((_, i) => i !== index)) }] : []),
+                    ...(tiers.length > 1 ? [{ id: 'remove', label: '削除する', tone: 'danger' as const, onSelect: () => setTiers(tiers.filter((_, i) => i !== index)) }] : []),
                   ]} /> : null}</Td>
                 </Tr>
               ))}

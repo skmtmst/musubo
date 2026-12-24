@@ -28,6 +28,8 @@ export function useActionOptions(): ActionOptions {
     marks: [],
     scenarios: [],
     vars: [],
+    targetsLoading: true,
+    statuses: { tags: 'loading', fields: 'loading', marks: 'loading', scenarios: 'loading', vars: 'loading', templates: 'loading', reminders: 'loading', events: 'loading', notificationRules: 'loading' },
   })
 
   const [attempt, setAttempt] = useState(0)
@@ -61,7 +63,7 @@ export function useActionOptions(): ActionOptions {
     // タグ・シナリオの候補は今のアカウントだけにする（別のアカウントの候補を混ぜない）。
     settle('tags', () => api.tags.list({ accountId: selectedAccountId }), (data) => ({ tags: data.map((t) => ({ ...t, id: t.id, name: t.name, status: t.status === 'archived' ? 'archived' as const : 'active' as const })) }))
     settle('fields', () => scenarioReferenceData.friendFields(selectedAccountId), (data) => ({ fields: data.map((f) => ({ ...f, id: f.id, name: f.name, status: f.status === 'archived' ? 'archived' as const : 'active' as const })) }))
-    settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => ({ marks: data.map((m) => ({ id: m.id, name: m.name, status: m.archivedAt ? 'archived' as const : 'active' as const })) }))
+    settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => ({ marks: data.map((m) => ({ id: m.id, name: m.name, color: m.color, status: m.archivedAt ? 'archived' as const : 'active' as const })) }))
     settle('scenarios', () => api.scenarios.list({ accountId: selectedAccountId }), (data) => ({ scenarios: data.map((s) => ({ ...s, id: s.id, name: s.name })) }))
     settle('vars', () => scenarioReferenceData.commonVars(selectedAccountId), (data) => ({ vars: data.map((v) => ({ varKey: v.varKey, name: v.name })) }))
     settle('notificationRules', () => api.notifications.operatorRules.list(selectedAccountId), (data) => ({

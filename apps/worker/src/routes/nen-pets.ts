@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { jstDate as japanDate, jstDateOffset as japanDateOffset, jstMonthStart as japanMonthStart } from '@line-crm/shared';
 import { Hono, type Context } from 'hono';
@@ -120,11 +121,6 @@ function petView(row: PetRow, products: FeedingProductRow[], today: Date, treatL
   };
 }
 
-/** LIKE の %・_ が検索語へ混入しても、任意一致として効かないよう逃がす。 */
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 /** 健康日記（37-4）はメモリ上で絞り込んだ結果を分けるために使う。 */
 function paginate<T>(items: T[], pageParam: string | undefined, sizeParam?: string) {
   const { page, limit: pageSize } = parseOffsetPaging({ page: pageParam, limit: sizeParam === 'all' ? String(MAX_PETS) : sizeParam }, { defaultLimit: PAGE_SIZE, pagePolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1 }, limitPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1, maximum: MAX_PETS } });
@@ -154,10 +150,10 @@ nenPets.get('/api/nen/pets', async (c) => {
   const where: string[] = ['f.line_account_id = ?'];
   const binds: Array<string | number | null> = [accountId];
   if (q) {
-    const needle = `%${escapeLike(q.toLowerCase())}%`;
-    where.push(`(LOWER(p.name) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(p.breed, '')) LIKE ? ESCAPE '\\'
-      OR LOWER(COALESCE(f.display_name, '')) LIKE ? ESCAPE '\\'
-      OR LOWER(COALESCE(s.customer_id, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(p.customer_id, '')) LIKE ? ESCAPE '\\')`);
+    const needle = q.toLowerCase();
+    where.push(`(${containsText("p.name")} OR ${containsText("COALESCE(p.breed, '')")}
+      OR ${containsText("COALESCE(f.display_name, '')")}
+      OR ${containsText("COALESCE(s.customer_id, '')")} OR ${containsText("COALESCE(p.customer_id, '')")})`);
     binds.push(needle, needle, needle, needle, needle);
   }
   if (species === 'dog' || species === 'cat' || species === 'other') {

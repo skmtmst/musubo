@@ -27,7 +27,6 @@
 .tableWrap {
   min-width: 0;
 }
-.colCheck { width: var(--tpl-il-col-check); }
 .colPool { width: var(--tpl-il-col-pool); min-width: 0; }
 .colBecame { width: var(--tpl-il-col-became); min-width: 0; gap: var(--tpl-il-name-gap); }
 .colFriends { width: var(--tpl-il-col-friends); gap: var(--tpl-il-name-gap); }

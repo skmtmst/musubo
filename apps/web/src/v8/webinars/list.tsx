@@ -254,7 +254,7 @@ function FolderForm({
   const initialColor = folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value
   const guard = useUnsavedGuard({ dirty: name !== (folder?.name ?? '') || color !== initialColor || busy, busy, onDiscard: onCancel })
   return <><FolderEditorDialog open title={folder ? 'フォルダを直す' : 'フォルダを追加'}
-    description="ウェビナーを分けてしまう箱です。消しても、中のウェビナーは未分類に残ります。"
+    description="ウェビナーを分けてしまう箱です。削除しても、中のウェビナーは未分類に残ります。"
     name={name} onNameChange={(next) => { setName(next); onNameEdit() }} nameError={nameError || undefined} color={color} onColorChange={setColor}
     busy={busy} error={error || undefined} placeholder="例：商品説明"
     onCancel={onCancel} onConfirm={() => onSave(name.trim(), color)} confirmLabel={folder ? '保存する' : 'フォルダを追加'} />
@@ -1074,7 +1074,7 @@ function WebinarList() {
           addFolderDisabled={!selectedAccountId}
           rows={folderRows}
         >
-          <FolderPanelNote>フォルダを消しても、中のウェビナーは未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、中のウェビナーは未分類に残ります</FolderPanelNote>
         </FolderPanel>
       </>}
       collapsedFolders={foldersLoadError ? null : <>{createButton}{folderSelect}{selectedFolderRow ? <CollapsedFolderActions row={selectedFolderRow} /> : null}</>}

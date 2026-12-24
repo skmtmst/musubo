@@ -13,6 +13,7 @@ import { findInvalidRangeIssue, isStructurallyEmpty, pruneCondition, type FieldO
 import { formatNumber } from '@/lib/format';
 import Button from '@/components/shared/button';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
+import { supportMarkPill } from './status-pill';
 import EntityRemoteField from './entity-remote-field';
 import { type RuleKind, type Option, KindPicker, TagPicker, MemberTierRule } from "./condition-builder-gap-parts"
 /*
@@ -116,6 +117,7 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
   const [counting, setCounting] = useState(false)
   /* WEB067：候補（タグ・シナリオ・友だち情報・対応マーク）が読めなかったこと。読み直せる。 */
   const [optionsFailed, setOptionsFailed] = useState(false)
+  const [optionsLoading, setOptionsLoading] = useState(!options)
   const [optionsAttempt, setOptionsAttempt] = useState(0)
 
   const condition: SegmentCondition = value ?? { operator: 'AND', rules: [], groups: [] }
@@ -127,6 +129,7 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
       setScenarios(options.scenarios)
       setFields([])
       setMarks([])
+      setOptionsLoading(false)
       return () => { cancelled = true }
     }
     /*
@@ -139,8 +142,10 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
     setScenarios([])
     setOptionsFailed(false)
     if (!selectedAccountId) {
+      setOptionsLoading(false)
       return () => { cancelled = true }
     }
+    setOptionsLoading(true)
     void (async () => {
       try {
         const [tagRes, fieldRes, markRes, scenarioRes] = await Promise.all([
@@ -157,7 +162,7 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
         if (cancelled) return
         if (tagRes.success && Array.isArray(tagRes.data)) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, color: t.color, groupId: t.groupId })))
         if (fieldRes.success && Array.isArray(fieldRes.data)) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name })))
-        if (markRes.success && Array.isArray(markRes.data)) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name })))
+        if (markRes.success && Array.isArray(markRes.data)) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name, color: m.color })))
         if (scenarioRes.success && Array.isArray(scenarioRes.data)) setScenarios(scenarioRes.data.map((s) => ({ id: s.id, name: s.name, folderId: s.folderId })))
         if (!tagRes.success || !fieldRes.success || !markRes.success || !scenarioRes.success) setOptionsFailed(true)
       } catch {
@@ -166,6 +171,8 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
          * 選択肢の読み込みが丸ごと失敗しても、条件の入力行自体は残す。
          * 名前・日付・スコアのような選択肢を使わない条件は組めるままにする。
          */
+      } finally {
+        if (!cancelled) setOptionsLoading(false)
       }
     })()
     return () => {
@@ -281,6 +288,8 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
               fields={fields}
               marks={marks}
               scenarios={scenarios}
+              optionsLoading={optionsLoading}
+              optionsFailed={optionsFailed}
             /></fieldset>
           </div>
         </div>
@@ -369,13 +378,17 @@ interface RuleEditorProps {
   fields: Option[]
   marks: Option[]
   scenarios: Option[]
+  /** 候補の読み込みの状態。読めた候補が1件でもあれば選ばせ、空で失敗がある時だけ読めなかったと出す。 */
+  optionsLoading: boolean
+  optionsFailed: boolean
 }
 
 const inputClass =
   'border-hairline rounded-control text-ink h-9 border px-3 text-sm min-w-0 flex-1'
 
-function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEditorProps) {
+function RuleEditor({ rule, onChange, tags, fields, marks, scenarios, optionsLoading, optionsFailed }: RuleEditorProps) {
   const v = rule.value as Record<string, unknown>
+  const pickStatus = (items: Option[]): 'loading' | 'ready' | 'error' => optionsLoading ? 'loading' : optionsFailed && items.length === 0 ? 'error' : 'ready'
   /*
    * R258: 名前の検索対象は1つ以上必要。最後の1つを外そうとしたら
    * 外さずに欄の下で理由を知らせる（曜日・受信元と同じ扱い）。
@@ -411,6 +424,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEdit
         </div>
         <TagPicker
           tags={tags}
+          candidatesStatus={pickStatus(tags)}
           selected={selected}
           multiple={isMulti}
           onChange={(next) =>
@@ -569,9 +583,9 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEdit
               ]}
             />
           </div>
-          <EntitySelect aria-label="条件の対応マーク" size="full" values={selected}
+          <EntitySelect aria-label="条件の対応マーク" noun="対応マーク" size="full" candidatesStatus={pickStatus(marks)} values={selected}
             options=
-            {marks.map((mark) =>({ ...entityOptionMetadata(mark), value:mark.id, label: mark.name }))}
+            {marks.map((mark) =>({ ...entityOptionMetadata(mark), value:mark.id, label: mark.name, pill: supportMarkPill(mark) }))}
             onChange={(markIds) =>
                     onChange({
                       type: rule.type,
@@ -594,6 +608,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEdit
           <EntitySelect
             kind="friend_field" aria-label="友だち情報の項目"
             value={String(v.fieldId ?? '')}
+            candidatesStatus={pickStatus(fields)}
             onChange={(value) => onChange({ type: rule.type, value: { ...v, fieldId: value } })}
             options={[{ value: '', label: '項目を選ぶ' }, ...fields.map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: f.name }))]}
           />
@@ -622,6 +637,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEdit
           <EntitySelect kind="scenario"
             aria-label="購読中のシナリオ"
             value={String(rule.value ?? '')}
+            candidatesStatus={pickStatus(scenarios)}
             onChange={(value) => onChange({ type: rule.type, value: value })}
             options={[{ value: '', label: 'シナリオを選ぶ' }, ...scenarios.map((sc) => ({ ...entityOptionMetadata(sc), value: sc.id, label: sc.name }))]}
           />
@@ -635,6 +651,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEdit
           <EntitySelect kind="scenario"
             aria-label="シナリオ"
             value={String(v.scenarioId ?? '')}
+            candidatesStatus={pickStatus(scenarios)}
             onChange={(value) => onChange({ type: rule.type, value: { ...v, scenarioId: value } })}
             options={[{ value: '', label: 'シナリオを選ぶ' }, ...scenarios.map((sc) => ({ ...entityOptionMetadata(sc), value: sc.id, label: sc.name }))]}
           />

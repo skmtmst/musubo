@@ -9,7 +9,7 @@ import { moreGuideSummary } from '@/v8/onboarding/public/more-guide/index'
 import styles from './setup-chip.module.css'
 
 /*
-  上の帯の「開店準備 N/M」の札（店の画面ならどこでも同じ動き。統括の画面には出さない）。
+  上の帯の「はじめの設定 N/M」の札（店の画面ならどこでも同じ動き。統括の画面には出さない）。
   承認済み Pen 枠 02 (C5i3rw) の札 IJocF は薄い主色の丸い地、文字 XzDt5 は主色の太字。
   - ガイドの案内中：押せない札（いまの手順は重ね表示が案内する）
   - 押せる札は「はじめの設定」へ移る。ホームのポップアップは開き直さない
@@ -66,7 +66,7 @@ export function SetupChip() {
     return <Link href="/#more-guide" className={styles.chip} data-setup-chip="more" aria-label={`${text}。ダッシュボードで開く`}>{text}</Link>
   }
   if (shared?.dismissed !== false) return null
-  const label = shared?.style === 'standard' ? 'はじめの設定' : '開店準備'
+  const label = 'はじめの設定'
   const refresh = shared?.refresh ?? null
   if (pathname === '/getting-started' && guide?.phase === 'paused' && refresh) {
     const failed = refresh.state === 'failed'

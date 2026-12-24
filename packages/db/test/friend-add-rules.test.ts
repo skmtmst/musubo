@@ -303,10 +303,10 @@ describe('friend add rules', () => {
   });
 
   /*
-   * 「設定名・流入リンクで探す」。設定名に当たらなくても、一覧が参照する
-   * 版に選ばれた流入リンクの名前で当たること。
+   * 「設定名・友だち追加URLで探す」。設定名に当たらなくても、一覧が参照する
+   * 版に選ばれた友だち追加URLの名前で当たること。
    */
-  test('検索は流入リンクの名前にも当たる', async () => {
+  test('検索は友だち追加URLの名前にも当たる', async () => {
     sqlite.prepare(
       `INSERT INTO entry_routes (id, ref_code, name) VALUES ('route-1', 'ref-shop', '店頭QRコード')`,
     ).run();

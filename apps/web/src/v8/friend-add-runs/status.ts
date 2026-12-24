@@ -28,15 +28,39 @@ const ROUTING_ACTIONS: Record<FriendAddEventRoutingStatus, string> = {
 
 /** 送達不明：届いたか分からない。自動では送り直さない（送り直すと二重に届く）。 */
 export const DELIVERY_UNKNOWN_CODE = 'delivery_unknown'
+/** 1通目の条件に合わなかったため送らなかった。送信失敗ではない。 */
+export const FIRST_STEP_CONDITION_NOT_MET_CODE = 'first_step_condition_not_met'
+/** 1通目が即時ではなく、設定時刻に定期配信から送る。送信失敗ではない。 */
+export const FIRST_STEP_SCHEDULED_LATER_CODE = 'first_step_scheduled_later'
 
 export function routingLabel(status: FriendAddEventRoutingStatus, errorCode: string | null): { label: string; tone: StatusBadgeTone } {
   if (errorCode === DELIVERY_UNKNOWN_CODE) return { label: '送達不明', tone: 'danger' }
+  if (status === 'suppressed' && errorCode === FIRST_STEP_SCHEDULED_LATER_CODE) {
+    return { label: '配信予定', tone: 'neutral' }
+  }
   return Object.prototype.hasOwnProperty.call(ROUTING_LABELS, status) ? ROUTING_LABELS[status] : { label: '不明', tone: 'neutral' }
 }
 
 export function routingAction(status: FriendAddEventRoutingStatus, errorCode: string | null): string {
   if (errorCode === DELIVERY_UNKNOWN_CODE) return '送達不明・要確認（自動では送り直しません）'
+  if (status === 'suppressed' && (errorCode === FIRST_STEP_CONDITION_NOT_MET_CODE || errorCode === 'friend_condition_not_met')) {
+    return '条件に合わないため送りませんでした'
+  }
+  if (status === 'suppressed' && errorCode === FIRST_STEP_SCHEDULED_LATER_CODE) {
+    return '設定時刻に定期配信から送ります'
+  }
   return Object.prototype.hasOwnProperty.call(ROUTING_ACTIONS, status) ? ROUTING_ACTIONS[status] : '状態を確認中'
+}
+
+/** 実行詳細の「行ったこと」欄に出す、送らなかった理由の1行。 */
+export function suppressedNote(errorCode: string | null): string {
+  if (errorCode === FIRST_STEP_CONDITION_NOT_MET_CODE || errorCode === 'friend_condition_not_met') {
+    return '条件に合わないため送りませんでした'
+  }
+  if (errorCode === FIRST_STEP_SCHEDULED_LATER_CODE) {
+    return '設定時刻に定期配信から送ります'
+  }
+  return '配信なし'
 }
 
 /** DB には JST の時刻をオフセットなしで保存した古い行がある。UTC へ読み替えず、そのまま JST として出す。 */

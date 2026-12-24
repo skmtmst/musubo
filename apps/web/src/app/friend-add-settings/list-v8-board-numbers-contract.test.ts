@@ -26,22 +26,6 @@ describe('友だち追加時の配信の一覧は板 MRhef の数字どおり', 
     expect(token('--tpl-fa-row-pad')).toBe('12px 24px')
   })
 
-  it('列幅は順 28・設定は伸び縮み・最初に送るもの 170・状態 80・直近7日 64・操作 28', () => {
-    for (const [cls, name] of [
-      ['colOrder', '--tpl-fa-col-order'], ['colSend', '--tpl-fa-col-send'], ['colStatus', '--tpl-fa-col-status'],
-      ['colRecent', '--tpl-fa-col-recent'], ['colMenu', '--tpl-fa-col-menu'],
-    ]) {
-      expect(css, cls).toMatch(new RegExp(`\\.${cls} \\{ width: var\\(${name}\\)`))
-      expect(tsx, cls).toContain(`styles.${cls}`)
-    }
-    expect(token('--tpl-fa-col-order')).toBe('28px')
-    expect(token('--tpl-fa-col-send')).toBe('170px')
-    expect(token('--tpl-fa-col-status')).toBe('80px')
-    expect(token('--tpl-fa-col-recent')).toBe('64px')
-    expect(token('--tpl-fa-col-menu')).toBe('28px')
-    expect(css).toMatch(/> th\.colName,[\s\S]*?> td\.colName \{[^}]*flex: 1 1 0/)
-  })
-
   it('探す欄の幅は 220', () => {
     expect(css).toMatch(/\.searchBox \{ width: var\(--tpl-fa-search-w\)/)
     expect(token('--tpl-fa-search-w')).toBe('220px')

@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
@@ -836,18 +837,18 @@ describe('NEN photo review', () => {
 
   /*
    *  一覧は名前・ペット名・コメントの部分一致で絞れる。
-   * LIKE の記号（% _ \）は逃がして、検索語そのものにだけ当てる。
+   * 記号（% _ \）も文字として、検索語そのものにだけ当てる。
    */
-  it('filters the photo list by owner, pet name and caption with escaped LIKE', async () => {
+  it('filters the photo list by owner, pet name and caption as literal text', async () => {
     const { app, statements } = harness();
     const response = await app.request('/api/nen-members/photos?accountId=account-a&q=50%25_%5C');
     expect(response.status).toBe(200);
     const list = statements.find((entry) => entry.query.includes('ORDER BY ps.created_at'));
-    expect(list?.query).toContain("ps.caption LIKE ? ESCAPE '\\'");
-    expect(list?.query).toContain("p.name LIKE ? ESCAPE '\\'");
-    expect(list?.query).toContain("f.display_name LIKE ? ESCAPE '\\'");
+    expect(list?.query).toContain(containsText('ps.caption'));
+    expect(list?.query).toContain(containsText('p.name'));
+    expect(list?.query).toContain(containsText('f.display_name'));
     expect(list?.bindings).toEqual([
-      expect.any(String), 'account-a', 'account-a', '%50\\%\\_\\\\%', '%50\\%\\_\\\\%', '%50\\%\\_\\\\%', 200, 0,
+      expect.any(String), 'account-a', 'account-a', '50%_\\', '50%_\\', '50%_\\', 200, 0,
     ]);
   });
 
@@ -856,7 +857,7 @@ describe('NEN photo review', () => {
     const response = await app.request('/api/nen-members/photos?accountId=account-a');
     expect(response.status).toBe(200);
     const list = statements.find((entry) => entry.query.includes('ORDER BY ps.created_at'));
-    expect(list?.query).not.toContain('LIKE');
+    expect(list?.query).not.toContain('instr(');
     expect(list?.bindings).toEqual([expect.any(String), 'account-a', 'account-a', 200, 0]);
   });
 });

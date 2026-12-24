@@ -372,7 +372,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   async function discardCreatedDraft() {
     if (!createdDraft || discardDraftLock.current) return
     if (createdDraft.accountId !== candidateAccountRef.current) {
-      setDiscardDraftError('作成したアカウントに戻してから、下書きを消してください。')
+      setDiscardDraftError('作成したアカウントに戻してから、下書きを削除してください。')
       return
     }
     discardDraftLock.current = true
@@ -388,7 +388,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       setDiscardDraftError(cause instanceof ApiError && cause.code === 'rich_menu_delete_blocked'
         ? '公開状態や使われている場所を確認してから、一覧で削除してください。'
         : cause instanceof ApiError && cause.status === 409
-        ? '下書きの状態が変わったため消せません。編集を続けて最新の状態を確かめてください。'
+        ? '下書きの状態が変わったため削除できません。編集を続けて最新の状態を確かめてください。'
         : '下書きの削除結果を確認できません。一覧で下書きが残っているか確認してください。移動すると未保存の変更は失われます。')
     } finally {
       discardDraftLock.current = false
@@ -1394,9 +1394,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       </Dialog>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="メニューの入力"
         title={discardUnknown ? '下書きの確認' : createdDraft ? '下書きをどうしますか？' : undefined}
-        description={discardUnknown ? discardDraftError : createdDraft ? '保存された下書きがあります。残すか、消して移るか選んでください。' : undefined}
+        description={discardUnknown ? discardDraftError : createdDraft ? '保存された下書きがあります。残すか、削除して移るか選んでください。' : undefined}
         saveLabel={discardUnknown ? '一覧で確認する' : createdDraft ? '下書きを残して移る' : undefined}
-        discardLabel={createdDraft ? '下書きを消して移る' : undefined}
+        discardLabel={createdDraft ? '下書きを削除して移る' : undefined}
         discardDisabled={discardUnknown}
         busy={saving || discardingDraft} error={discardUnknown ? undefined : discardDraftError}
         onSave={discardUnknown ? async () => true : createdDraft ? async () => !dirty || await saveDraft() : undefined}
