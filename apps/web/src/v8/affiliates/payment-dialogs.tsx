@@ -32,6 +32,7 @@ export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
 /**
  * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
  * lost は返事が途切れた時、refused は断られて何も締めていない時、tooMany は件数が多すぎて断られた時、
+ * debitLeft は前の締めで引ききれなかった取り消しが残っていて断られた時（left は人数と残りの額）、
  * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
  */
 type Rereading =
@@ -41,10 +42,18 @@ type CloseCheck =
   | Rereading
   | { reason: 'unreadable'; stage: 'unreadable'; target: Rereading }
   | { reason: 'lost' | 'refused' | 'tooMany'; stage: 'open' }
+  | { reason: 'debitLeft'; stage: 'open'; left: { affiliateCount: number; amount: number } | null }
   | { reason: 'duplicate'; stage: 'other'; result: AffiliateAccountSettlementResult; other: AffiliateSettlementResume }
 
 function closeCheckSentences(check: CloseCheck, left: number): string[] {
   if (check.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。', '何も締めていません。', '担当へ連絡してください。']
+  if (check.reason === 'debitLeft') {
+    return [
+      '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
+      ...(check.left ? [`残っているのは ${formatNumber(check.left.affiliateCount)} 人、${formatYen(check.left.amount)} です。`] : []),
+      '何も締めていません。', '担当へ連絡してください。',
+    ]
+  }
   const about = check.stage === 'unreadable' ? check.target : check
   if (about.reason === 'duplicate') {
     const heading = `前に送った操作で、締めてありました（${closedSummary(about.result)}）。`
@@ -66,7 +75,12 @@ function closeCheckSentences(check: CloseCheck, left: number): string[] {
 export const OTHER_CLOSE_STATEMENTS = '前の締めの明細は、その人の「確定した支払い」から出せます。'
 
 /** サーバーが、この鍵で締めた記録が無いことを確かめた上で断った時の番号。 */
-const NOT_CLOSED_CODES = new Set(['VERSION_CONFLICT', 'NOTHING_TO_CLOSE', 'IDEMPOTENCY_CONFLICT', 'TOO_MANY_TO_CLOSE'])
+const NOT_CLOSED_CODES = new Set(['VERSION_CONFLICT', 'NOTHING_TO_CLOSE', 'IDEMPOTENCY_CONFLICT', 'TOO_MANY_TO_CLOSE', 'DEDUCTION_LEFT'])
+
+function debitLeftOf(data: unknown): { affiliateCount: number; amount: number } | null {
+  const left = data as { affiliateCount?: unknown; amount?: unknown } | null | undefined
+  return typeof left?.affiliateCount === 'number' && typeof left.amount === 'number' ? { affiliateCount: left.affiliateCount, amount: left.amount } : null
+}
 
 export const closedSummary = (result: Pick<AffiliateAccountSettlementResult, 'totalAmount' | 'conversionCount'>) =>
   `${formatYen(result.totalAmount)}・${formatNumber(result.conversionCount)} 件`
@@ -197,6 +211,7 @@ export function SettlementCloseDialog({
       if (NOT_CLOSED_CODES.has(code)) {
         settle(code === 'IDEMPOTENCY_CONFLICT' ? null : { ...sent, unsure: false })
         if (code === 'TOO_MANY_TO_CLOSE') setCheck({ reason: 'tooMany', stage: 'open' })
+        else if (code === 'DEDUCTION_LEFT') setCheck({ reason: 'debitLeft', stage: 'open', left: debitLeftOf(isApiErrorInstance(cause) ? cause.data : null) })
         else await readAgain({ reason: 'refused', stage: 'reading' })
         return
       }
@@ -221,7 +236,7 @@ export function SettlementCloseDialog({
   const duplicate = about?.reason === 'duplicate' ? about.result : null
   const unreadable = check?.stage === 'unreadable'
   /* もう押す物が無い時は［閉じる］だけにする。 */
-  const finished = duplicate !== null || check?.reason === 'tooMany'
+  const finished = duplicate !== null || check?.reason === 'tooMany' || check?.reason === 'debitLeft'
   const reread: Rereading | null = check?.stage === 'unreadable' ? check.target
     : check?.reason === 'lost' && check.stage === 'open' ? { reason: 'lost', stage: 'reading' } : null
 

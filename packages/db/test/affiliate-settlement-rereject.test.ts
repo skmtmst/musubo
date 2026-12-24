@@ -116,9 +116,17 @@ describe('締めた成果の、取り消し→再承認→取り消し', () => {
     const counts = () => ['affiliate_settlements', 'affiliate_settlement_lines', 'affiliate_reward_entries'].map((table) => sqlite.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get());
     const before = counts();
     expect(await forecast(OCT)).toEqual([1400, 100, 0]);
-    expect(await close(OCT)).toEqual({ kind: 'changed' });
-    expect(await close(OCT)).toEqual({ kind: 'changed' });
+    expect(await close(OCT)).toEqual({ kind: 'debit_left', affiliateCount: 1, amount: 100 });
     expect(counts()).toEqual(before);
+  });
+
+  it('差し引きの残りがある人に、今回の報酬が無ければ、ほかの人の締めは通す', async () => {
+    await add('new', '2026-09-20', 200);
+    await reject();
+    await close(SEPT);
+    await add('other', '2026-10-06', 500, '2');
+    expect(await forecast(OCT)).toEqual([500, 0, 100]);
+    expect(await close(OCT)).toMatchObject({ kind: 'created', totalAmount: 500 });
   });
 
   it('3往復しても、反対の行は1件のままで、次の締めから1回だけ引く', async () => {
@@ -203,7 +211,7 @@ describe('台帳へ書く時に、ほかの操作や失敗が重なる', () => {
   });
 });
 
-describe('取り消したのに確定が有効なまま残っている成果', () => {
+describe('取り消し済みで、確定が有効なままの成果', () => {
   beforeEach(async () => {
     await add('new', '2026-09-20', 1000);
     await reject();

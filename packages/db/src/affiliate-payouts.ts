@@ -295,6 +295,8 @@ type UnappliedDebit = {
   unapplied: number;
   createdAt: string;
   closeKey: string;
+  /** 前の締めで一部を引いた残りか。1つの取り消しを引けるのは1回だけなので、残りは次の締めに書けない。 */
+  partlyApplied: boolean;
 };
 
 /** 未適用の取り消し。読む時と、締めを書く瞬間の照合で同じ式を使う。 */
@@ -303,7 +305,8 @@ const UNAPPLIED_DEBITS_SQL = `SELECT u.*,
        FROM (SELECT d.id, d.affiliate_id,
             d.amount_minor AS amount,
             d.amount_minor + COALESCE(SUM(sl.amount_minor), 0) AS unapplied,
-            d.created_at
+            d.created_at,
+            EXISTS (SELECT 1 FROM affiliate_settlement_lines used WHERE used.entry_id = d.id) AS partly_applied
        FROM affiliate_reward_entries d
        LEFT JOIN affiliate_settlement_lines sl
          ON sl.entry_id = d.id AND sl.status = 'included'
@@ -358,7 +361,7 @@ export async function unappliedSettlementDebits(
     `${UNAPPLIED_DEBITS_SQL}
       ORDER BY u.created_at, u.id`,
   ).bind(input.tenantId, input.lineAccountId).all<{
-    id: string; affiliate_id: string; amount: number; unapplied: number; created_at: string; close_key: string;
+    id: string; affiliate_id: string; amount: number; unapplied: number; created_at: string; close_key: string; partly_applied: number;
   }>();
   return rows.results.map((row) => ({
     id: row.id,
@@ -367,6 +370,7 @@ export async function unappliedSettlementDebits(
     unapplied: Math.round(Number(row.unapplied)),
     createdAt: row.created_at,
     closeKey: row.close_key,
+    partlyApplied: Boolean(row.partly_applied),
   }));
 }
 
@@ -508,7 +512,9 @@ const REFUSED_BEFORE_RUN = /SQLITE_TOOBIG|string or blob too big|too many SQL va
 
 export type CloseAffiliateAccountSettlementResult =
   | { kind: 'created' | 'duplicate'; settlementId: string; totalAmount: number; conversionCount: number; version: number; closedAt: string }
-  | { kind: 'empty' | 'changed' | 'idempotency_conflict' | 'too_many' };
+  | { kind: 'empty' | 'changed' | 'idempotency_conflict' | 'too_many' }
+  /** 差し引きの残りがある人がいて、店の締めごと書けない。amount はその残りの合計。 */
+  | { kind: 'debit_left'; affiliateCount: number; amount: number };
 
 /** 同じキーで済んだ締め。件数は、差し引きの行を除いた成果の数。 */
 async function findClosedByKey(
@@ -569,6 +575,15 @@ export async function closeAffiliateAccountSettlement(
   const targets = closeTargets(rows, debits);
   if (await accountPreviewVersion(input, targets) !== input.expectedPreviewVersion) {
     return { kind: 'changed' };
+  }
+  const planned = new Set(plan.lines.map((line) => line.debitId));
+  const left = debits.filter((debit) => debit.partlyApplied && planned.has(debit.id));
+  if (left.length > 0) {
+    return {
+      kind: 'debit_left',
+      affiliateCount: new Set(left.map((debit) => debit.affiliateId)).size,
+      amount: left.reduce((sum, debit) => sum + debit.unapplied, 0),
+    };
   }
   const totalAmount = Array.from(grossByAffiliate).reduce(
     (sum, [affiliateId, gross]) => sum + gross - (plan.perAffiliate.get(affiliateId) ?? 0),

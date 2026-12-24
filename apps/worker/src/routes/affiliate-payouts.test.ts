@@ -204,6 +204,16 @@ describe('affiliate settlement API', () => {
     expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, code]);
   });
 
+  it('差し引きの残りで締められない時は、専用の番号と、人数・残りの額を返す', async () => {
+    dbMocks.closeAffiliateAccountSettlement.mockResolvedValueOnce({ kind: 'debit_left', affiliateCount: 2, amount: 1100 });
+    const response = await request('/api/affiliate-settlements', {
+      method: 'POST', headers: { 'Idempotency-Key': 'settlement-request-1' },
+      body: { lineAccountId: 'account-1', periodFrom: preview.periodFrom, periodTo: preview.periodTo, expectedPreviewVersion: preview.previewVersion },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'DEDUCTION_LEFT', data: { affiliateCount: 2, amount: 1100 } });
+  });
+
   it('DB異常を空扱いにせず500にする', async () => {
     dbMocks.previewAffiliateAccountSettlement.mockRejectedValueOnce(new Error('db down'));
     const response = await request('/api/affiliate-settlements/preview?lineAccountId=account-1&periodFrom=2026-08-01&periodTo=2026-08-31');

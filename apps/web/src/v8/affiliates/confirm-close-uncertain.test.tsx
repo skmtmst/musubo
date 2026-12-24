@@ -949,6 +949,25 @@ it('成果が多すぎて断られたら、締めていないと言い、押し�
   await screen.findByText('まだ締めていません')
 })
 
+it.each([
+  ['人数と残りの額', { affiliateCount: 2, amount: 1100 }, true],
+  ['中身の無い返事', undefined, false],
+  ['額だけ無い返事', { affiliateCount: 2 }, false],
+])('差し引きの残りがあって断られたら、内容が変わったとは言わず、理由を出して押し直させない（%s）', async (_name, data, known) => {
+  const { dialog, submit } = await openClose()
+  server.close = () => json({ success: false, code: 'DEDUCTION_LEFT', error: 'x', data }, 409)
+  fireEvent.click(submit)
+  await within(dialog).findByText('まだ締められません。')
+  expect(dialog.textContent).toContain('前の取り消しの差し引きが残っている人がいるため、まだ締められません。')
+  expect(within(dialog).getByText('何も締めていません。')).toBeTruthy()
+  expect(Boolean(within(dialog).queryByText('残っているのは 2 人、¥1,100 です。'))).toBe(known)
+  expect(/残っているのは/.test(dialog.textContent ?? '')).toBe(known)
+  expect(dialog.textContent).not.toMatch(/変わった|替えました/)
+  expect(within(dialog).queryByRole('button', { name: '締める' })).toBeNull()
+  fireEvent.click(within(dialog).getByText('閉じる'))
+  await screen.findByText('まだ締めていません')
+})
+
 it('締めの控えは、鍵と操作の番号のどちらが違っても、書かず消さない', () => {
   const { sent, before } = beginClose('acc-1', PERIOD)
   expect(before).toBeNull()
