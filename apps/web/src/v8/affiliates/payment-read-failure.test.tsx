@@ -80,6 +80,30 @@ it('振り込む人がいない書き出しでは、ファイルを開かず「�
  opened.mockRestore()
 })
 
+/* 台帳の返事と同じ形。全員が0円の締めは、振込なしの人だけが並ぶ。 */
+const zeroPerson={affiliateId:'aff-1',affiliateName:'山田太郎',code:'aff-1',amount:0,conversionCount:1,statementIssued:false,bankProfileRegistered:false,transferRequired:false}
+const ledgerOf=(batch:object,affiliates:object[])=>({success:true,data:{settlementId:'s1',state:'closed',version:1,closedAt:'2026-10-31T15:00:00Z',totalAmount:0,conversionCount:1,periodFrom:'2026-10-01T00:00:00.000Z',periodTo:'2026-10-31T14:59:59.999Z',affiliates,batch}})
+it.each(['exported','created'])('振り込む人が0人の振込データ（%s）は、読み直した後も書き出しも受け取りも出さず、ファイルが無いと出す',async(state)=>{
+ f.current.mockResolvedValue(ledgerOf({id:'batch-1',version:2,state,lineCount:3,payeeCount:0,totalAmount:0},[zeroPerson]))
+ for(let visit=0;visit<2;visit+=1){
+  const view=render(<PaymentTab/>)
+  const button=await screen.findByRole('button',{name:'銀行用 CSV…'})
+  await screen.findByText(/振込する人はいません。銀行用のファイルはありません。/)
+  expect(button).toHaveProperty('disabled',true)
+  expect(document.body.textContent).not.toMatch(/出力済み|受け取る|準備も作成済み/)
+  view.unmount()
+ }
+})
+it.each([
+ ['人数が分からない',{lineCount:3,totalAmount:0}],
+ ['0人なのに額がある',{lineCount:3,payeeCount:0,totalAmount:500}],
+])('%s返事は、振り込む人がいないとは言わない',async(_name,counts)=>{
+ f.current.mockResolvedValue(ledgerOf({id:'batch-1',version:2,state:'exported',...counts},[{...zeroPerson,amount:500,transferRequired:true}]))
+ render(<PaymentTab/>)
+ await screen.findByRole('button',{name:'銀行用 CSV は出力済み'})
+ expect(document.body.textContent).not.toContain('振込する人はいません')
+})
+
 it('閲覧のみの人は保護された再開情報を要求せず支払いの集計を読める',async()=>{
  f.readonly=true
  f.current.mockRejectedValue(new Error('protected'))
