@@ -1,4 +1,5 @@
 'use client'
+import { compareInstant } from '@/lib/instant-order'
 import {useEffect,useRef,useState} from 'react'
 import {ChevronDown} from 'lucide-react'
 import {withHonorific,type ReservationBoardEntry} from '@line-crm/shared'
@@ -82,7 +83,7 @@ export default function ReservationUnassigned({entries,resources,resourceNames,p
 }){
  const [all,setAll]=useState(false)
  if(!entries.length)return null
- const sorted=[...entries].sort((a,b)=>Number(settled(a))-Number(settled(b))||a.startsAt.localeCompare(b.startsAt)),waiting=sorted.filter(entry=>!settled(entry)).length
+ const sorted=[...entries].sort((a,b)=>Number(settled(a))-Number(settled(b))||compareInstant(a.startsAt, b.startsAt)),waiting=sorted.filter(entry=>!settled(entry)).length
  const shown=all||paper?sorted:sorted.slice(0,SHOWN)
  return <section className={styles.panel} aria-label="未配席の予約">
   <h3 className={styles.heading}>卓が決まっていない予約（未配席）{' '}{waiting?<><span className={styles.total}>{`${waiting}件`}</span>{' '}<StatusBadge size="compact" tone="caution">要確認</StatusBadge></>:null}</h3>

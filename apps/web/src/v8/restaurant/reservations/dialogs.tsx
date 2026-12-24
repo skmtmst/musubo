@@ -1,4 +1,5 @@
 'use client'
+import { compareInstant } from '@/lib/instant-order'
 import { normalizePhone, phoneProblem, seatBoardEntry, withHonorific } from '@line-crm/shared';
 
 import { datetimeLocalJstToUtcIso, jstDateTimeLocal, jstCalendar } from '@/lib/jst-datetime'
@@ -381,7 +382,7 @@ function upcomingReservationsOnTable(
         && !item.departed_at
         && new Date(item.ends_at).getTime() > asOfMs,
     )
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
 }
 
 function mergeReservationsByRevision(

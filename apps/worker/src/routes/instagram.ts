@@ -18,6 +18,7 @@ import {
 } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
+import { removeInstagramAppReply, saveInstagramAppReplies } from '../services/instagram-app-replies.js';
 import { instagramDmPulledAtKey } from '../services/instagram-dm-pull.js';
 import {
   createSenderProfileExecutionBudget,
@@ -929,11 +930,14 @@ instagram.post('/api/instagram/webhook', async (c) => {
     for (const row of rows) for (const event of entry.messaging ?? []) {
       const msg = event?.message;
       if (msg?.is_echo) {
-        if (msg.is_deleted) continue;
+        if (msg.is_deleted) {
+          if (event.sender?.id === row.instagram_id && typeof msg.mid === 'string' && msg.mid) await removeInstagramAppReply(c.env.DB, row.instagram_id, msg.mid);
+          continue;
+        }
         if (typeof msg.mid !== 'string' || !msg.mid || msg.mid.length > 512 ||
             event.sender?.id !== row.instagram_id || typeof event.recipient?.id !== 'string' ||
             !Number.isSafeInteger(event.timestamp) || event.timestamp! <= 0 || event.timestamp! > 8640000000000000) continue;
-        const alreadyRecorded = await c.env.DB.prepare("SELECT 1 FROM instagram_outbound_messages WHERE instagram_id=? AND meta_message_id=? AND status='sent' LIMIT 1")
+        const alreadyRecorded = await c.env.DB.prepare("SELECT 1 FROM instagram_outbound_messages WHERE instagram_id=? AND meta_message_id=? AND status='sent' AND staff_id<>'instagram_app' LIMIT 1")
           .bind(row.instagram_id, msg.mid).first();
         if (alreadyRecorded) continue;
         const echoTime = event.timestamp!;
@@ -953,12 +957,19 @@ instagram.post('/api/instagram/webhook', async (c) => {
           for (const candidate of hits.length > 1 ? hits : possible) await c.env.DB.prepare("UPDATE instagram_outbound_messages SET resolution_evidence=COALESCE(resolution_evidence,'') || '[echo_ambiguous]' WHERE idempotency_key=? AND status IN ('pending','unknown','not_sent_confirmed') AND COALESCE(resolution_evidence,'') NOT LIKE '%[echo_ambiguous]%'").bind(candidate.idempotency_key).run();
           continue;
         }
-        if (!hits.length) continue;
+        if (!hits.length) {
+          // musubo の送信記録に無い返信は、Instagram のアプリから返したもの。会話に並べる。
+          const text = typeof msg.text === 'string' ? msg.text : '';
+          if (text.trim() || (Array.isArray(msg.attachments) && msg.attachments.length > 0)) await saveInstagramAppReplies(c.env.DB, row, [
+            { messageId: msg.mid, customerId: event.recipient.id, text, sentAt: new Date(echoTime).toISOString() }]);
+          continue;
+        }
         const hit = hits[0];
         await c.env.DB.prepare(`UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=?,resolution_kind=NULL,
           resolution_evidence=CASE WHEN status='not_sent_confirmed' THEN COALESCE(resolution_evidence,'') || '\n[echo_after_not_sent]' ELSE resolution_evidence END
           WHERE idempotency_key=? AND status IN ('pending','unknown','not_sent_confirmed')`)
           .bind(msg.mid, new Date(echoTime).toISOString(), hit.idempotency_key).run();
+        await removeInstagramAppReply(c.env.DB, row.instagram_id, msg.mid);
         continue;
       }
       if (

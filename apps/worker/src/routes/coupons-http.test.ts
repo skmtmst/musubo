@@ -77,6 +77,39 @@ describe('お客さまのクーポン（LIFF）', () => {
     expect(d1.raw.prepare('SELECT COUNT(*) AS n FROM coupon_receipts').get()).toEqual({ n: 3 });
   });
 
+  it('「友だち全員」のクーポンは配らなくても出る。開く前から数え、開いたら受け取りが1枚だけ残る', async () => {
+    const count = async () => (await data<{ usable: number }>(await request('/api/liff/coupons/count'))).usable;
+    const receipts = () => Number((d1.raw.prepare('SELECT COUNT(*) AS n FROM coupon_receipts').get() as { n: number }).n);
+    expect(await count()).toBe(0);
+    d1.raw.prepare('UPDATE broadcast_message_assets SET payload_json=? WHERE id IN (?,?)').run(JSON.stringify({ ...base, openToAll: true }), C1, C3);
+    expect(await count()).toBe(1);
+    expect(receipts()).toBe(0);
+    for (let i = 0; i < 2; i++) expect((await data<Wallet>(await request('/api/liff/coupons'))).usable.map(item => item.id)).toEqual([C1]);
+    expect(d1.raw.prepare('SELECT friend_id, source FROM coupon_receipts').all()).toEqual([{ friend_id: 'f', source: 'open' }]);
+    expect(await count()).toBe(1);
+    // あとから配信で届いても増えず、1人1回の決まりも変わらない。
+    deliver(C1, 'f');
+    expect((await request(`/api/liff/coupons/${C1}/use`, 'POST', { requestId: 'r1' })).status).toBe(200);
+    expect((await request(`/api/liff/coupons/${C1}/use`, 'POST', { requestId: 'r2' })).status).toBe(409);
+    expect([await count(), receipts()]).toEqual([0, 1]);
+  });
+
+  it('「友だち全員」でも、下書き・止めた・期限切れは出さず、これからの分は数えない。「配った人だけ」に戻しても開いた人の分は残る', async () => {
+    const open = { ...base, openToAll: true };
+    const draft = '77777777-7777-4777-8777-777777777777', ended = '88888888-8888-4888-8888-888888888888', later = '99999999-9999-4999-8999-999999999999';
+    asset(draft, 'a', open, 0); asset(ended, 'a', { ...open, endsAt: '2020-02-01T00:00' }); asset(later, 'a', { ...open, startsAt: '2098-01-01T00:00' });
+    d1.raw.prepare('UPDATE broadcast_message_assets SET payload_json=? WHERE id=?').run(JSON.stringify(open), C1);
+    expect((await request(`/api/coupons/${C1}/stop`, 'POST')).status).toBe(200);
+    expect(await data<{ usable: number }>(await request('/api/liff/coupons/count'))).toEqual({ usable: 0 });
+    expect((await data<Wallet>(await request('/api/liff/coupons'))).usable.map(item => [item.id, item.state])).toEqual([[later, 'upcoming']]);
+    expect((await request(`/api/coupons/${C1}/resume`, 'POST')).status).toBe(200);
+    expect((await data<Wallet>(await request('/api/liff/coupons'))).usable.map(item => item.id)).toEqual([C1, later]);
+    d1.raw.prepare('UPDATE broadcast_message_assets SET payload_json=? WHERE id=?').run(JSON.stringify({ ...base, openToAll: false }), C1);
+    expect((await data<Wallet>(await request('/api/liff/coupons'))).usable.map(item => item.id)).toEqual([C1, later]);
+    caller = { lineUserId: 'u2', lineAccountId: 'a' };
+    expect((await data<Wallet>(await request('/api/liff/coupons'))).usable.map(item => item.id)).toEqual([later]);
+  });
+
   it('期限の近い順。まだ始まっていないクーポンは後ろ。期限切れは過去へ', async () => {
     const soon = '44444444-4444-4444-8444-444444444444', later = '55555555-5555-4555-8555-555555555555', old = '66666666-6666-4666-8666-666666666666';
     asset(soon, 'a', { ...base, title: 'もうすぐ', endsAt: '2026-12-06T00:00' });

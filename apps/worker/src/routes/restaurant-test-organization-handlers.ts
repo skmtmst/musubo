@@ -315,7 +315,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       LEFT JOIN rt_tables t ON t.id = r.table_id
       LEFT JOIN rt_menu_items m ON m.id = r.course_id
       WHERE ${reservationFilter.where}
-      ORDER BY r.starts_at ASC LIMIT ? OFFSET ?`).bind(...reservationFilter.params, reservationFilter.limit, reservationFilter.offset).all(),
+      ORDER BY julianday(r.starts_at) ASC, r.id LIMIT ? OFFSET ?`).bind(...reservationFilter.params, reservationFilter.limit, reservationFilter.offset).all(),
     dbFor(c.env).prepare(`SELECT t.*, (SELECT version FROM rt_floors f WHERE f.id=t.floor_id) floor_version FROM rt_tables t JOIN rt_stores s ON s.id = t.store_id
       WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
       ORDER BY t.store_id, t.code`).bind(orgId, scopedStoreId, scopedStoreId).all(),
