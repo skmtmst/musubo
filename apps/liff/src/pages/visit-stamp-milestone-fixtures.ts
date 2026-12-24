@@ -51,7 +51,7 @@ export const legacyWallet: VisitStampWallet = {
 
 /** QR を読んだ後：1個たまって7個（届いた特典なし）。 */
 export const qrAddedWallet = wallet(7);
-/** QR を読んだ後：2個たまって10個、10個のマスに届いた。 */
-export const qrReachedWallet = wallet(10, { rewardGroups: groups(10, [5]) });
+/** QR を読んだ後：2個たまって10個、10個のマスに届いた。5個のマスは前から使える（今回届いたものではない）。 */
+export const qrReachedWallet = wallet(10, { rewardGroups: groups(10) });
 /** QR を読んだ後：前のカードが埋まり、3枚目のカードに1個。 */
 export const qrNewCardWallet = wallet(1, { ordinal: 3, issuedCardId: 'issued-3', rewardGroups: groups(1) });
