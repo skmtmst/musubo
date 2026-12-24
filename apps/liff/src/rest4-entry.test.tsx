@@ -43,8 +43,8 @@ beforeEach(() => {
       return reply({ success: true, data: { storeId: 'st', date, guestCount: 2, slots: [{ startsAt: new Date(`${date}T18:00:00+09:00`).toISOString(), endsAt: new Date(`${date}T19:30:00+09:00`).toISOString(), available: true, remainingTables: 2, seatTypes: ['table'] }], cancelDeadlineMinutesBefore: 0, cutoffMinutesBefore: 0 } });
     }
     if (path === '/api/liff/restaurant/holds') return failHold ? reply({ error: 'booking_failed' }, 500) : reply({ success: true, data: booking() }, 201);
-    // 確定が 500 の時は本人の予約一覧を読み直す。仮押さえのまま（版1・期限内）と答える。
-    if (path === '/api/liff/restaurant/reservations' && !options.method) return reply({ success: true, data: [booking()] });
+    // 確定が 500 の時はその予約を1件だけ読み直す。お店はまだ仮押さえ（holdState: held）と答える。
+    if (path === '/api/liff/restaurant/reservations' && !options.method) return reply({ success: true, data: [{ ...booking(), holdState: 'held' }] });
     if (path === '/api/liff/restaurant/reservations/r1/confirm') return failConfirm ? reply({ error: 'booking_failed' }, 500) : reply({ success: true, data: booking('confirmed') });
     if (path === '/api/forms/f') {
       const formLayout = structuredClone(layout);

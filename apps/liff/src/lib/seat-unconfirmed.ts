@@ -7,11 +7,12 @@ import { logFailure } from './user-message.js';
  * 席の予約で「確定の結果が分からない」間の扱い。
  *
  * 決まり：確定を送った後に結果が分からない（通信の失敗・お店の失敗・内容の競合で受付済みを確かめられない）間は、
- * その仮押さえ（hold.id）の予約を本人の予約一覧で読み直して状態を確かめる。日時・人数の似た予約からは推測しない。
- *   受付済み → 受付済みの画面へ（2件目は作らない）
- *   まだ仮押さえ → 返してから選び直せる
- *   取り消し済み・押さえの期限切れ → そのまま選び直せる
- *   読めない・一覧に無い・知らない状態 → 新しい仮押さえを作らず「前のご予約が入っている可能性があります」
+ * その仮押さえ（hold.id）の予約をお店に1件だけ読み直して状態を確かめる。日時・人数の似た予約からは推測しない。
+ * 端末の時計では決めない。期限切れは、お店がその時の時刻で決めた holdState だけで分かる。
+ *   受付済み（status が confirmed） → 受付済みの画面へ（2件目は作らない）
+ *   取り消し済み（status が cancelled）・期限切れ（holdState が expired） → 選び直せる
+ *   まだ仮押さえ（holdState が held） → 返してから読み直す（返した返事では決めない）
+ *   読めない・行が無い・holdState が無い（古いお店側）・形が違う → 新しい仮押さえを作らず「前のご予約が入っている可能性があります」
  * 画面を読み直しても忘れないように、確かめられていない hold.id だけを店・本人ごとに端末へ控える（名前・アレルギーなどは入れない）。
  */
 
@@ -29,27 +30,24 @@ export const SEAT_UNCONFIRMED_TEXT = {
   expired: 'お取りしていた時間が過ぎました。時刻を選び直してください。',
 } as const;
 
-/** 本人の予約一覧（読めなかった時は null）から、その仮押さえの予約の状態を読む。 */
-export function classifyHold(rows: readonly RestaurantCustomerBooking[] | null, holdId: string, now = Date.now()): HoldCheck {
-  if (!rows) return { kind: 'unknown' };
-  const row = rows.find(item => item.id === holdId);
-  if (!row) return { kind: 'unknown' };
+/** お店の返事（読めなかった時は null）から、その店のその仮押さえの予約の状態を読む。 */
+export function classifyHold(rows: readonly RestaurantCustomerBooking[] | null, storeId: string, holdId: string): HoldCheck {
+  const row = Array.isArray(rows) ? rows.find(item => item?.id === holdId) : undefined;
+  if (!row || row.storeId !== storeId || !Number.isInteger(row.version)) return { kind: 'unknown' };
   if (row.status === 'confirmed') return { kind: 'confirmed', row };
   if (row.status === 'cancelled') return { kind: 'cancelled', row };
-  if (row.status === 'pending' && row.holdExpiresAt) {
-    const expires = Date.parse(row.holdExpiresAt);
-    if (Number.isFinite(expires)) return expires > now ? { kind: 'held', row } : { kind: 'expired', row };
-  }
+  if (row.status === 'pending' && row.holdState === 'expired') return { kind: 'expired', row };
+  if (row.status === 'pending' && row.holdState === 'held') return { kind: 'held', row };
   return { kind: 'unknown' };
 }
 
-/** その仮押さえの予約を本人の予約一覧で読み直す（読めない時は unknown）。 */
+/** その仮押さえの予約を、お店に1件だけ読み直す（読めない時は unknown）。 */
 export async function readHold(storeId: string, holdId: string): Promise<HoldCheck> {
   try {
-    return classifyHold((await restaurantBookingApi.mine(storeId)).data, holdId);
+    return classifyHold((await restaurantBookingApi.mine(storeId, holdId))?.data ?? null, storeId, holdId);
   } catch (cause) {
     logFailure('seat-confirm-reload', cause);
-    return classifyHold(null, holdId);
+    return { kind: 'unknown' };
   }
 }
 
@@ -91,7 +89,7 @@ export function rememberUnconfirmedHoldNow(storeId: string, holdId: string, now 
   try { uid = getLineUserId(); } catch { return true; }
   const hash = ownerHashes.get(uid);
   if (!hash) return false;
-  writeAll({ ...readAll(now), [`${storeId}:${hash}`]: { holdId, expiresAt: now + SEAT_UNCONFIRMED_TTL_MS } });
+  writeEntry(`${storeId}:${hash}`, holdId, now);
   return true;
 }
 
@@ -122,13 +120,14 @@ function writeAll(entries: Record<string, Entry>): void {
 /** 確かめられていない仮押さえを控える。 */
 export async function rememberUnconfirmedHold(storeId: string, holdId: string, now = Date.now()): Promise<void> {
   const key = await ownerKey(storeId);
-  if (!key) return;
-  writeAll({ ...readAll(now), [key]: { holdId, expiresAt: now + SEAT_UNCONFIRMED_TTL_MS } });
+  if (key) writeEntry(key, holdId, now);
 }
 
-/** 期限内の控えが端末に1つでもあるか（その場で分かる。無ければ照合を待たずに済む）。 */
-export function hasStoredUnconfirmedHold(now = Date.now()): boolean {
-  return Object.keys(readAll(now)).length > 0;
+/** 控えを書く。同じ hold.id を書き直しても期限は延ばさない（最初に書いた時から24時間で消え、それ以上は閉じない）。 */
+function writeEntry(key: string, holdId: string, now: number): void {
+  const entries = readAll(now);
+  const expiresAt = entries[key]?.holdId === holdId ? entries[key].expiresAt : now + SEAT_UNCONFIRMED_TTL_MS;
+  writeAll({ ...entries, [key]: { holdId, expiresAt } });
 }
 
 /** この店・この本人の控え（無い・期限切れ・読めない時は null）。 */

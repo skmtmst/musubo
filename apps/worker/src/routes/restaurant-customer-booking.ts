@@ -20,6 +20,7 @@ import { identity } from './restaurant-customer-identity.js';
 import { restaurantCoursePhoto } from '../services/restaurant-customer-menu.js';
 import { registerRestaurantCustomerMenuRoutes } from './restaurant-customer-menu.js';
 import { restaurantSeatCapacity, type CapacityExtraGuard } from '../services/restaurant-seat-capacity.js';
+import { customerBookingById, withListHoldStates } from '../services/restaurant-customer-hold-state.js';
 import { RESTAURANT_CHANGE_RETRY, retryOnceOnRestaurantChange } from '../services/restaurant-change-retry.js';
 import { referralCandidates } from '../services/restaurant-referrals.js';
 import { collectInputs, parseLayout, normalizeBookingValue } from '@line-crm/shared';
@@ -340,7 +341,9 @@ restaurantCustomerBooking.get(
     if (self instanceof Response) return self;
     const store = await storeFor(c, self.accountId, c.req.query('storeId'), true);
     if (!store) return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
-    const rows=await customerBookings(dbFor(c.env,store.id),store.id,self.uid);
+    // id を付けた時は本人のその店の1件だけ（一覧の100件に載らない仮押さえも確かめられる）。
+    const id = c.req.query('id'), db = dbFor(c.env, store.id);
+    const rows = id === undefined ? await withListHoldStates(db, store.id, self.uid, await customerBookings(db, store.id, self.uid)) : await customerBookingById(db, store.id, self.uid, id);
     return liffBookingJson(c, { success: true, data: rows });
   },
 );

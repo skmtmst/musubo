@@ -75,14 +75,19 @@ type State = 'held' | 'confirmed' | 'cancelled' | 'expired' | 'unknown';
 const STATES: State[] = ['held', 'confirmed', 'cancelled', 'expired', 'unknown'];
 /** 読み直しで返るお店の返事。まだ仮押さえは版が進んでいる（返す時はお店の今の版で送る）。 */
 function rowFor(state: Exclude<State, 'unknown'>, expiresAfter = NOW + 600000): RestaurantCustomerBooking {
-  if (state === 'held') return booking({ version: 2, holdExpiresAt: new Date(expiresAfter).toISOString() });
+  if (state === 'held') return booking({ version: 2, holdExpiresAt: new Date(expiresAfter).toISOString(), holdState: 'held' });
   if (state === 'confirmed') return booking({ status: 'confirmed', version: 2, holdExpiresAt: null });
   if (state === 'cancelled') return booking({ status: 'cancelled', version: 2, holdExpiresAt: null });
-  return booking({ holdExpiresAt: new Date(NOW - 1).toISOString() });
+  return booking({ holdState: 'expired' });
 }
 function mineOnce(state: State, expiresAfter?: number) {
   if (state === 'unknown') vi.mocked(seat.mine).mockRejectedValueOnce(err(500));
   else vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [rowFor(state, expiresAfter)] });
+}
+/** 門の照合：まだ仮押さえなら返した後にもう一度読むので、その読み直しは取り消し済みと答える。 */
+function gateOnce(state: State) {
+  mineOnce(state);
+  if (state === 'held') mineOnce('cancelled');
 }
 
 let go: NavigateFunction = () => {};
@@ -223,7 +228,8 @@ describe('確定が失敗した直後の読み直し × 予約の状態', () => 
     await waitFor(() => expect(alertText()).toContain(state === 'held' ? TEXT.notSent : TEXT[state]));
     const send = screen.getByRole('button', { name: '予約を確定する' });
     expect(send.hasAttribute('disabled')).toBe(state !== 'held');
-    expect(await storedUnconfirmedHold('st')).toBeNull();
+    // まだ仮押さえで持ち直す時は、先の確定が後から通る恐れがあるので控えを残す（離れる時に門で確かめる）。
+    expect(await storedUnconfirmedHold('st')).toBe(state === 'held' ? 'h-1' : null);
   });
 });
 
@@ -237,7 +243,7 @@ describe('離れ方 × 予約の状態', () => {
     describe(way, () => {
       it.each(STATES)('%s', async (state) => {
         await toUnconfirmed();
-        mineOnce(state);
+        gateOnce(state);
         await run();
         if (state === 'confirmed') return expectDone();
         if (state === 'unknown') return expectBlockedOnConfirm();
@@ -268,7 +274,7 @@ describe('離れ方 × 予約の状態', () => {
       await waitFor(() => expect(alertText()).toContain(state === 'held' ? TEXT.notSent : TEXT[state]));
       expect(screen.getByRole('button', { name: '予約を確定する' }).hasAttribute('disabled')).toBe(state !== 'held');
       expect(seat.cancel).not.toHaveBeenCalled();
-      expect(await storedUnconfirmedHold('st')).toBeNull();
+      expect(await storedUnconfirmedHold('st')).toBe(state === 'held' ? 'h-1' : null);
       if (state === 'held') {
         // 受け付けていないと確かめた仮押さえは、お店の今の版で送り直す。
         vi.mocked(seat.confirm).mockResolvedValueOnce({ success: true, data: booking({ status: 'confirmed', version: 3, holdExpiresAt: null }) });
@@ -323,7 +329,7 @@ describe('離れ方 × 予約の状態', () => {
       vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [] });
       fireEvent.click(screen.getByRole('button', { name: '予約の一覧で確かめる' }));
       await screen.findByRole('button', { name: '新しく予約する' });
-      mineOnce(state);
+      gateOnce(state);
       fireEvent.click(screen.getByRole('button', { name: '新しく予約する' }));
       if (state === 'unknown') {
         await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
@@ -348,7 +354,7 @@ describe('離れ方 × 予約の状態', () => {
 describe('開き直し × 予約の状態（端末の控えを先に照合する）', () => {
   it.each(STATES)('%s', async (state) => {
     await rememberUnconfirmedHold('st', 'h-1');
-    mineOnce(state);
+    gateOnce(state);
     open();
     if (state === 'confirmed') {
       expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
@@ -357,7 +363,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
       return;
     }
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
-    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(state === 'held' ? 2 : 1));
     if (state === 'unknown') {
       await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
       // 読めないままは新しい仮押さえを作らない。確かめられたら（受付済み）受付済みの画面へ。
@@ -379,7 +385,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByText('ご予約の内容');
     expect(seat.hold).toHaveBeenCalledTimes(1);
-    expect(seat.mine).toHaveBeenCalledTimes(1);
+    expect(seat.mine).toHaveBeenCalledTimes(state === 'held' ? 2 : 1);
   });
 
   it('コースのある店：読めない間はコースの段の［次へ］でも仮押さえを作らない', async () => {
@@ -412,6 +418,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     expect(await screen.findByText('ご予約を確かめています…')).toBeTruthy();
     expect(seat.hold).not.toHaveBeenCalled();
     if (state === 'unknown') mineOnce('unknown');
+    if (state === 'held') mineOnce('cancelled');
     await act(async () => {
       if (state === 'unknown') fail(err(500));
       else late({ success: true, data: [rowFor(state)] });
@@ -429,7 +436,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     await screen.findByText('ご予約の内容');
     expect(seat.hold).toHaveBeenCalledTimes(1);
     if (state === 'cancelled') { expect(seat.cancel).not.toHaveBeenCalled(); return; }
-    // まだ仮押さえ：返せたと分かってから仮押さえする。
+    // まだ仮押さえ：返して読み直し、取り消し済みと分かってから仮押さえする。
     expect(seat.cancel).toHaveBeenCalledWith('h-1', 2);
     expect(vi.mocked(seat.cancel).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(seat.hold).mock.invocationCallOrder[0]!);
   });
@@ -480,7 +487,7 @@ describe('コースのある店：コースの段へ戻る時も先に読み直�
     mineOnce('unknown');
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByRole('button', { name: 'もう一度確かめる' });
-    mineOnce(state);
+    gateOnce(state);
     fireEvent.click(screen.getByRole('button', { name: 'コースの段に戻る' }));
     if (state === 'unknown') return expectBlockedOnConfirm();
     expect(await screen.findByRole('button', { name: 'このコースで進む' })).toBeTruthy();
@@ -608,7 +615,7 @@ describe('確定を送っている間に戻る × 予約の状態（送った返
         await screen.findByText('ご予約の内容');
         fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
         await waitFor(() => expect(seat.confirm).toHaveBeenCalledTimes(1));
-        mineOnce(state);
+        gateOnce(state);
         await run();
         if (state === 'confirmed') {
           await expectDone();
@@ -654,38 +661,107 @@ describe('確定の後の照合の途中に端末の戻る', () => {
   });
 });
 
-type ReleaseReply = 'ok' | '409' | '500' | 'network' | 'shape';
+describe('もう一度確かめるの途中に戻る', () => {
+  const leave: Record<string, () => Promise<void>> = {
+    '上の戻る': async () => { fireEvent.click(screen.getByRole('button', { name: '日時の段に戻る' })); },
+    '端末の戻る': async () => { await act(async () => { go(-1); }); },
+  };
+  it.each(Object.keys(leave))('%s：門の照合で進んだ後に、先の照合の返事（まだ仮押さえ）で仮押さえを戻さない', async (way) => {
+    await toUnconfirmed();
+    let first!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    vi.mocked(seat.mine).mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度確かめる' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(2));
+    mineOnce('cancelled');
+    await leave[way]!();
+    await expectBackOnPick('cancelled');
+    await act(async () => { first({ success: true, data: [rowFor('held')] }); });
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
+    expect(screen.queryByText(TEXT.notSent, { exact: false })).toBeNull();
+    expect(screen.queryByText('ご予約の内容')).toBeNull();
+    expect(await storedUnconfirmedHold('st')).toBeNull();
+  });
+});
+
+describe('端末の時計では決めない', () => {
+  it('端末では期限を過ぎていても、お店がまだ仮押さえと答える間は門を開けない', async () => {
+    await toUnconfirmed();
+    vi.setSystemTime(new Date(NOW + 3_600_000));
+    const stale = booking({ version: 2, holdExpiresAt: new Date(NOW + 600000).toISOString(), holdState: 'held' });
+    vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [stale] }).mockResolvedValueOnce({ success: true, data: [stale] });
+    fireEvent.click(screen.getByRole('button', { name: '← 時刻を選び直す' }));
+    await waitFor(() => expect(seat.cancel).toHaveBeenCalledWith('h-1', 2));
+    await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
+    expect(screen.getByText('ご予約の内容')).toBeTruthy();
+    expect(await storedUnconfirmedHold('st')).toBe('h-1');
+  });
+
+  it('お店が holdState を返さない（古いお店側）間は、端末で期限を過ぎていても門を開けない', async () => {
+    await toUnconfirmed();
+    vi.setSystemTime(new Date(NOW + 3_600_000));
+    vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [booking({ version: 2 })] });
+    fireEvent.click(screen.getByRole('button', { name: '← 時刻を選び直す' }));
+    await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
+    expect(seat.cancel).not.toHaveBeenCalled();
+    expect(seat.hold).toHaveBeenCalledTimes(1);
+  });
+});
+
+type ReleaseReply = 'ok' | 'other' | '409' | '500' | 'network' | 'shape';
 function releaseOnce(kind: ReleaseReply) {
   if (kind === 'ok') vi.mocked(seat.cancel).mockResolvedValueOnce({ success: true, data: booking({ status: 'cancelled', version: 3 }) });
+  else if (kind === 'other') vi.mocked(seat.cancel).mockResolvedValueOnce({ success: true, data: booking({ id: 'h-other', status: 'cancelled', version: 3 }) });
   else if (kind === 'shape') vi.mocked(seat.cancel).mockResolvedValueOnce({ success: true, data: booking({ version: 3 }) });
   else vi.mocked(seat.cancel).mockRejectedValueOnce(kind === 'network' ? err(undefined) : err(Number(kind), { error: kind === '409' ? 'version_conflict' : 'internal' }));
 }
-const FAILED: ReleaseReply[] = ['409', '500', 'network', 'shape'];
-const AFTER: Array<'confirmed' | 'held' | 'cancelled' | 'unknown'> = ['confirmed', 'held', 'cancelled', 'unknown'];
-const RELEASE_CASES: Array<[ReleaseReply, (typeof AFTER)[number] | null]> = [['ok', null], ...FAILED.flatMap((kind) => AFTER.map((after) => [kind, after] as [ReleaseReply, (typeof AFTER)[number]]))];
+const RELEASES: ReleaseReply[] = ['ok', 'other', '409', '500', 'network', 'shape'];
+const RELEASE_CASES: Array<[ReleaseReply, State]> = RELEASES.flatMap((kind) => STATES.map((after) => [kind, after] as [ReleaseReply, State]));
+const opens = (after: State) => after === 'cancelled' || after === 'expired';
 
-describe('仮押さえを返す返事 × 読み直し（返せたとお店が答えた時だけ門が開く）', () => {
+describe('仮押さえを返す返事 × 返した後の読み直し（読み直しで取り消し済み・期限切れと分かった時だけ門が開く。返した返事は見ない）', () => {
+  async function expectAfterLeave(after: State) {
+    await waitFor(() => expect(seat.cancel).toHaveBeenCalledWith('h-1', 2));
+    if (opens(after)) {
+      expect(await screen.findByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
+      await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
+      return;
+    }
+    if (after === 'confirmed') {
+      expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
+      return;
+    }
+    await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
+    expect(screen.getByText('ご予約の内容')).toBeTruthy();
+    expect(await storedUnconfirmedHold('st')).toBe('h-1');
+    expect(seat.hold).toHaveBeenCalledTimes(1);
+  }
+
   describe('分からないまま ← 時刻を選び直す', () => {
     it.each(RELEASE_CASES)('返す返事 %s・読み直し %s', async (kind, after) => {
       await toUnconfirmed();
       mineOnce('held');
       releaseOnce(kind);
-      if (after) mineOnce(after);
+      mineOnce(after);
       fireEvent.click(screen.getByRole('button', { name: '← 時刻を選び直す' }));
-      await waitFor(() => expect(seat.cancel).toHaveBeenCalledWith('h-1', 2));
-      if (kind === 'ok' || after === 'cancelled') {
-        expect(await screen.findByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
-        await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
-        return;
-      }
-      if (after === 'confirmed') {
-        expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
-        return;
-      }
-      await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
-      expect(screen.getByText('ご予約の内容')).toBeTruthy();
-      expect(await storedUnconfirmedHold('st')).toBe('h-1');
-      expect(seat.hold).toHaveBeenCalledTimes(1);
+      await expectAfterLeave(after);
+    });
+  });
+
+  describe('まだ仮押さえで持ち直しの後に ← 時刻を選び直す（先の確定が後から通った場合も含む）', () => {
+    it.each(RELEASE_CASES)('返す返事 %s・読み直し %s', async (kind, after) => {
+      open();
+      fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+      fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+      await screen.findByText('ご予約の内容');
+      vi.mocked(seat.confirm).mockRejectedValueOnce(err(500));
+      mineOnce('held');
+      fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+      await waitFor(() => expect(alertText()).toContain(TEXT.notSent));
+      mineOnce('held');
+      releaseOnce(kind);
+      mineOnce(after);
+      fireEvent.click(screen.getByRole('button', { name: '← 時刻を選び直す' }));
+      await expectAfterLeave(after);
     });
   });
 
@@ -694,7 +770,7 @@ describe('仮押さえを返す返事 × 読み直し（返せたとお店が答
       await rememberUnconfirmedHold('st', 'h-1');
       mineOnce('held');
       releaseOnce(kind);
-      if (after) mineOnce(after);
+      mineOnce(after);
       open();
       if (after === 'confirmed') {
         expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
@@ -702,7 +778,7 @@ describe('仮押さえを返す返事 × 読み直し（返せたとお店が答
       }
       fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
       await waitFor(() => expect(seat.cancel).toHaveBeenCalledWith('h-1', 2));
-      if (kind === 'ok' || after === 'cancelled') {
+      if (opens(after)) {
         await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
         fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
         await screen.findByText('ご予約の内容');
@@ -717,18 +793,5 @@ describe('仮押さえを返す返事 × 読み直し（返せたとお店が答
       await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
       expect(seat.hold).not.toHaveBeenCalled();
     });
-  });
-
-  it.each(['409', 'shape'] as const)('一覧を見てから新しく予約する：返せない（%s）時は止める', async (kind) => {
-    await toUnconfirmed();
-    vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [] });
-    fireEvent.click(screen.getByRole('button', { name: '予約の一覧で確かめる' }));
-    await screen.findByRole('button', { name: '新しく予約する' });
-    mineOnce('held');
-    releaseOnce(kind);
-    mineOnce('held');
-    fireEvent.click(screen.getByRole('button', { name: '新しく予約する' }));
-    await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
-    expect(screen.getByRole('button', { name: '新しく予約する' })).toBeTruthy();
   });
 });

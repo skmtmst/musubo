@@ -22,7 +22,7 @@ function deps(storeId: string) {
     store: { id: storeId }, ready: true, showMine: false,
     busyRef: { current: false }, requestId: { current: null as string | null },
     setBusy: vi.fn(), setSubmittingKind: vi.fn(), setError: vi.fn(), setHold: vi.fn(), setExpired: vi.fn(),
-    setDoneNotice: vi.fn(), setResult: vi.fn(), showDone: vi.fn(), queueRelease: vi.fn(async () => true),
+    setDoneNotice: vi.fn(), setResult: vi.fn(), showDone: vi.fn(), queueRelease: vi.fn(async () => {}),
   };
 }
 
@@ -44,7 +44,7 @@ describe('別の店の画面へ替わった時', () => {
     vi.mocked(restaurantBookingApi.mine).mockReturnValueOnce(new Promise((resolve) => { reply = resolve; }));
     const first = deps('a');
     const { result, rerender } = renderHook((props: ReturnType<typeof deps>) => useSeatUnconfirmed(props), { initialProps: first });
-    await waitFor(() => expect(restaurantBookingApi.mine).toHaveBeenCalledWith('a'));
+    await waitFor(() => expect(restaurantBookingApi.mine).toHaveBeenCalledWith('a', 'h-a'));
     expect(result.current.unconfirmedId).toBe('h-a');
     const second = deps('b');
     rerender(second);
@@ -66,6 +66,29 @@ describe('別の店の画面へ替わった時', () => {
     rerender(deps('b'));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(restaurantBookingApi.mine).not.toHaveBeenCalled();
+    expect(result.current.unconfirmedId).toBeNull();
+    await expect(Promise.resolve(result.current.holdGate('done'))).resolves.toBe(true);
+    expect(await storedUnconfirmedHold('a')).toBe('h-a');
+  });
+
+  it('門の照合の途中に替わったら、前の店の受付済みの返事で受け付けましたを出さず、この店の門は開く', async () => {
+    await rememberUnconfirmedHold('a', 'h-a');
+    vi.mocked(restaurantBookingApi.mine).mockRejectedValueOnce(new Error('offline'));
+    let reply!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    vi.mocked(restaurantBookingApi.mine).mockReturnValueOnce(new Promise((resolve) => { reply = resolve; }));
+    const first = deps('a');
+    const { result, rerender } = renderHook((props: ReturnType<typeof deps>) => useSeatUnconfirmed(props), { initialProps: first });
+    // 開いた時の照合は読めず、控えたまま。
+    await waitFor(() => expect(result.current.unconfirmedId).toBe('h-a'));
+    let gate!: Promise<boolean> | true;
+    act(() => { gate = result.current.holdGate('done'); });
+    await waitFor(() => expect(restaurantBookingApi.mine).toHaveBeenCalledTimes(2));
+    const second = deps('b');
+    rerender(second);
+    await act(async () => { reply({ success: true, data: [confirmed] }); });
+    await expect(Promise.resolve(gate)).resolves.toBe(false);
+    expect(first.showDone).not.toHaveBeenCalled();
+    expect(second.showDone).not.toHaveBeenCalled();
     expect(result.current.unconfirmedId).toBeNull();
     await expect(Promise.resolve(result.current.holdGate('done'))).resolves.toBe(true);
     expect(await storedUnconfirmedHold('a')).toBe('h-a');

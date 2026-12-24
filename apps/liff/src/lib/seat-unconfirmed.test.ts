@@ -21,25 +21,31 @@ function row(overrides: Partial<RestaurantCustomerBooking> = {}): RestaurantCust
   };
 }
 
-describe('classifyHold：その仮押さえの予約だけで状態を決める', () => {
+describe('classifyHold：お店がその仮押さえについて返した状態だけで決める（端末の時計は見ない）', () => {
+  const past = new Date(NOW - 3_600_000).toISOString();
   it.each([
     ['受付済み', [row({ status: 'confirmed', holdExpiresAt: null })], 'confirmed'],
-    ['期限内の仮押さえ', [row()], 'held'],
     ['取り消し済み', [row({ status: 'cancelled' })], 'cancelled'],
-    ['期限切れの仮押さえ', [row({ holdExpiresAt: new Date(NOW - 1).toISOString() })], 'expired'],
-    ['期限ちょうどは切れている', [row({ holdExpiresAt: new Date(NOW).toISOString() })], 'expired'],
-    ['期限の無い仮押さえ', [row({ holdExpiresAt: null })], 'unknown'],
-    ['期限が読めない仮押さえ', [row({ holdExpiresAt: 'x' })], 'unknown'],
+    ['お店が期限切れと返した', [row({ holdState: 'expired' })], 'expired'],
+    ['お店がまだ押さえていると返した（端末では期限を過ぎていても）', [row({ holdState: 'held', holdExpiresAt: past })], 'held'],
+    ['端末では期限を過ぎていても、お店が何も言わなければ読めない', [row({ holdExpiresAt: past })], 'unknown'],
+    ['holdState の無い仮押さえ（古いお店側）', [row()], 'unknown'],
+    ['知らない holdState', [row({ holdState: 'gone' as never })], 'unknown'],
+    ['期限切れの印が付いていても仮押さえでない', [row({ status: 'no_show' as never, holdState: 'expired' })], 'unknown'],
     ['知らない状態', [row({ status: 'no_show' as never })], 'unknown'],
-    ['一覧に無い', [row({ id: 'other', status: 'confirmed' })], 'unknown'],
-    ['一覧が読めない', null, 'unknown'],
+    ['別の店の行', [row({ storeId: 'other', status: 'cancelled' })], 'unknown'],
+    ['版が読めない行', [row({ status: 'cancelled', version: 'x' as never })], 'unknown'],
+    ['行が無い', [row({ id: 'other', status: 'confirmed' })], 'unknown'],
+    ['空の返事', [], 'unknown'],
+    ['形の違う返事', { id: 'h-1' }, 'unknown'],
+    ['読めない', null, 'unknown'],
   ] as const)('%s → %s', (_label, rows, kind) => {
-    expect(classifyHold(rows as RestaurantCustomerBooking[] | null, 'h-1', NOW).kind).toBe(kind);
+    expect(classifyHold(rows as unknown as RestaurantCustomerBooking[] | null, 'st', 'h-1').kind).toBe(kind);
   });
 
   it('同じ日時・人数の別の予約が受付済みでも、推測で受付済みにしない', () => {
     const twin = row({ id: 'twin', status: 'confirmed' });
-    expect(classifyHold([twin], 'h-1', NOW).kind).toBe('unknown');
+    expect(classifyHold([twin], 'st', 'h-1').kind).toBe('unknown');
   });
 });
 
@@ -82,6 +88,12 @@ describe('端末の控え', () => {
     await rememberUnconfirmedHold('st', 'h-1', NOW);
     expect(await storedUnconfirmedHold('st', NOW + SEAT_UNCONFIRMED_TTL_MS)).toBeNull();
     expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('同じ予約の番号を書き直しても期限は延びない（最初に書いた時から24時間で消える）', async () => {
+    await rememberUnconfirmedHold('st', 'h-1', NOW);
+    await rememberUnconfirmedHold('st', 'h-1', NOW + SEAT_UNCONFIRMED_TTL_MS - 1);
+    expect(await storedUnconfirmedHold('st', NOW + SEAT_UNCONFIRMED_TTL_MS)).toBeNull();
   });
 
   it('壊れた控えは無視する', async () => {
