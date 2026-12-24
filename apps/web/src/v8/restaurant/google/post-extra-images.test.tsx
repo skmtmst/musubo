@@ -9,7 +9,7 @@ afterEach(() => cleanup())
 const image = (n: number): PostRowImage => ({ id: `m-${n}`, filename: `photo-${n}.jpg`, url: `https://example.test/${n}.jpg` })
 
 function open(images: PostRowImage[], props: Partial<React.ComponentProps<typeof PostImageRow>> = {}) {
-  const handlers = { onAddFile: vi.fn(), onMediaPick: vi.fn(), onAdjust: vi.fn(), onRemove: vi.fn(), onReorder: vi.fn() }
+  const handlers = { onAddFile: vi.fn(), onMediaPick: vi.fn(), onSelect: vi.fn(), onRemove: vi.fn(), onReorder: vi.fn() }
   render(<PostImageRow images={images} instagram busy={false} {...handlers} {...props} />)
   return handlers
 }
@@ -23,24 +23,17 @@ describe('投稿の画像の並び（横1列）', () => {
     expect(screen.getByText(`3 / ${POST_IMAGE_MAX}枚`)).toBeTruthy()
   })
 
-  it('最初は1枚目を選んでいて、Google と Instagram の切り取りを別々に直せる', () => {
-    const handlers = open([image(1), image(2)])
+  it('最初は1枚目を選んでいる。画像を押すと選び、その1枚の［外す］に替わる（切り取りは「見え方」から直す）', () => {
+    const handlers = open([image(1), image(2), image(3)])
     expect(tiles()[0].getAttribute('aria-current')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Googleの切り取りを調整' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Instagramの切り取りを調整' }))
-    expect(handlers.onAdjust.mock.calls).toEqual([[0, 'google'], [0, 'instagram']])
     fireEvent.click(screen.getByRole('button', { name: '1枚目を外す' }))
     expect(handlers.onRemove).toHaveBeenCalledWith(0)
-  })
-
-  it('画像を押すと選び、その1枚の［切り取りを調整］［外す］に替わる', () => {
-    const handlers = open([image(1), image(2), image(3)])
     fireEvent.click(tiles()[2])
     expect(tiles().map((tile) => tile.getAttribute('aria-current'))).toEqual([null, null, 'true'])
-    fireEvent.click(screen.getByRole('button', { name: '3枚目の切り取りを調整' }))
-    expect(handlers.onAdjust).toHaveBeenCalledWith(2, undefined)
+    expect(handlers.onSelect).toHaveBeenCalledWith(2)
     fireEvent.click(screen.getByRole('button', { name: '3枚目を外す' }))
     expect(handlers.onRemove).toHaveBeenCalledWith(2)
+    expect(screen.queryByRole('button', { name: /切り取り/ })).toBeNull()
   })
 
   it('＋で端末の画像を、隣のボタンで登録メディアから足す。10枚そろったら足す入口を出さない', () => {
@@ -67,7 +60,7 @@ describe('投稿の画像の並び（横1列）', () => {
     expect(screen.getByText('1 / 1枚')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /追加する/ })).toBeNull()
     expect(screen.queryByText('つまみで並べ替え')).toBeNull()
-    expect(screen.getByRole('button', { name: '1枚目の切り取りを調整' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '1枚目を外す' })).toBeTruthy()
   })
 
   it('処理中は押せない', () => {

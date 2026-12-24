@@ -31,7 +31,12 @@ const fixture = vi.hoisted(() => ({
   mediaList: vi.fn(),
   mediaDownload: vi.fn(),
   mediaReadContent: vi.fn(),
+  mediaPrepare: vi.fn(),
+  mediaComplete: vi.fn(),
+  mediaDetail: vi.fn(),
 }))
+const autoCrop = vi.hoisted(() => vi.fn())
+vi.mock('./post-image-auto-crop', () => ({ autoCropForInstagram: autoCrop }))
 
 vi.mock('@/lib/restaurant-google-api', () => ({
   restaurantGoogleApi: {
@@ -50,7 +55,7 @@ vi.mock('@/lib/restaurant-google-api', () => ({
 vi.mock('@/lib/api', () => ({
   api: {
     instagram: { connection: fixture.igConnection },
-    media: { list: fixture.mediaList, download: fixture.mediaDownload, readContent: fixture.mediaReadContent, contentUrl: (id: string) => `https://example.test/media/${id}` },
+    media: { list: fixture.mediaList, download: fixture.mediaDownload, readContent: fixture.mediaReadContent, prepareUploads: fixture.mediaPrepare, completeUpload: fixture.mediaComplete, detail: fixture.mediaDetail, contentUrl: (id: string) => `https://example.test/media/${id}` },
   },
   ApiError: class ApiError extends Error {},
 }))
@@ -166,7 +171,7 @@ describe('投稿を作る画面の Instagram の区画と画像の欄（★V8-B 
     fixture.mediaList.mockResolvedValue({ success: true, data: { items: [registeredImage], total: 1, limit: 20, offset: 0 } })
     fixture.mediaReadContent.mockResolvedValue(new Blob(['image'], { type: 'image/jpeg' }))
     fixture.mediaDownload.mockRejectedValue(new Error('追加の本人確認が必要です'))
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
     const NativeURL = URL
     vi.stubGlobal('URL', class extends NativeURL {
       static createObjectURL() { return 'blob:test-image' }
@@ -182,10 +187,10 @@ describe('投稿を作る画面の Instagram の区画と画像の欄（★V8-B 
     fireEvent.click(await screen.findByRole('button', { name: '料理写真.jpg を選ぶ' }))
     await waitFor(() => expect(fixture.mediaReadContent).toHaveBeenCalledWith('media-1', 'acc-1'))
     expect(fixture.mediaDownload).not.toHaveBeenCalled()
-    expect(await screen.findByRole('dialog', { name: 'Google用画像の切り取り位置を確認' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Google に出す画像' })).toBeTruthy()
   })
 
-  it('左に文章と設定、右に画像の欄が1つ。「Instagram にも投稿する」は画像の欄の中に置く', async () => {
+  it('左に本文・画像・設定の順、右に「見え方」。「Instagram にも投稿する」は画像の欄の中に置く', async () => {
     fixture.igConnection.mockReturnValue(connection('connected'))
     render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} />)
     const toggle = await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
@@ -195,12 +200,13 @@ describe('投稿を作る画面の Instagram の区画と画像の欄（★V8-B 
     expect(images.textContent).toContain('ファイルをドロップしても')
     expect(screen.queryByText('Instagram 用の画像')).toBeNull()
     expect(screen.queryByText('Google ビジネス用の画像')).toBeNull()
-    /* 本文・種類・ボタン・リンク先・公開方法は画像の欄より前（左の列）。 */
+    /* 画像の欄は本文のすぐ下。種類・公開方法と「見え方」はその後ろ。 */
     const columns = document.querySelector('[data-post-editor-columns]') as HTMLElement
     const summary = screen.getByLabelText(/本文/)
     expect(columns.contains(summary)).toBe(true)
     expect(summary.compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByLabelText('公開方法').compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(images.compareDocumentPosition(screen.getByLabelText('公開方法')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(images.compareDocumentPosition(screen.getByText('見え方')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     /* 保存と確認のボタンは下の帯にまとめる。 */
     expect(screen.getByRole('button', { name: '下書きを保存する' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /公開内容を確認する/ })).toBeTruthy()
@@ -394,23 +400,60 @@ describe('投稿の複数枚（2枚目からは Instagram にだけ出す）', (
     expect(await screen.findByText('下書きを保存しました')).toBeTruthy()
   })
 
-  it('1枚目を外すと、2枚目が1枚目（Google と Instagram）になる', async () => {
+  /* 1枚目が替わると Google 用（4:3）の切り取りが続けて開く。閉じれば、そのままの画像を使う。 */
+  const closeGoogleCrop = async () => {
+    const dialog = await screen.findByRole('dialog', { name: 'Google に出す画像' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+  }
+
+  it('1枚目を外すと、2枚目が1枚目（Google と Instagram）になり、Google 用の切り取りが開く', async () => {
+    fixture.mediaReadContent.mockResolvedValue(new Blob(['image'], { type: 'image/jpeg' }))
     await openDraft()
     fireEvent.click(screen.getByRole('button', { name: '1枚目を外す' }))
     expect(screen.getByText('2 / 10枚')).toBeTruthy()
+    await closeGoogleCrop()
     fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
     await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
     expect(sentPayload()).toMatchObject({ mediaId: 'media-2', instagram: { mediaId: 'media-2', extraMedia: [{ mediaId: 'media-3', originalMediaId: 'media-3-original' }] } })
   })
 
   it('3枚目をつまみで先頭へ動かすと、それが1枚目になり、前の1枚目は2枚目になる', async () => {
+    fixture.mediaReadContent.mockResolvedValue(new Blob(['image'], { type: 'image/jpeg' }))
     const row = await openDraft()
     fireEvent.click(row.getByRole('button', { name: '3枚目（Instagram）を選ぶ' }))
     fireEvent.keyDown(screen.getByRole('button', { name: /3枚目を並び替え/ }), { key: 'ArrowUp' })
     fireEvent.keyDown(screen.getByRole('button', { name: /2枚目を並び替え/ }), { key: 'ArrowUp' })
+    await closeGoogleCrop()
     fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
     await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
     expect(sentPayload()).toMatchObject({ mediaId: 'media-3', instagram: { mediaId: 'media-3', extraMedia: [{ mediaId: 'media-1' }, { mediaId: 'media-2' }] } })
+  })
+
+  it('画像をまとめて選ぶと、切り取りの窓を開かずに足す。使えない画像と10枚を超える分は、理由を出して足さない', async () => {
+    autoCrop.mockImplementation(async (file: File) => file)
+    fixture.igConnection.mockReturnValue(connection('connected'))
+    fixture.post.mockResolvedValue({ post: draft({}), store: { id: 'store', name: '然カフェ 本店' }, writeEnabled: true, canPublish: true })
+    fixture.savePost.mockResolvedValue({ post: draft({}) })
+    let seq = 0
+    fixture.mediaPrepare.mockImplementation(async () => ({ success: true, data: { sessions: [{ id: `up-${++seq}` }] } }))
+    fixture.mediaComplete.mockImplementation(async (id: string) => ({ success: true, data: { mediaId: id } }))
+    fixture.mediaDetail.mockImplementation(async (id: string) => ({ success: true, data: { item: { id, url: `https://example.test/${id}` } } }))
+    const upload = { validate: (file: File) => file.name === '大きい.jpg' ? '10MBを超えています' : '', extractMetadata: async () => ({}), put: async () => 'etag' }
+    render(<PostEditor accountId="acc-1" kind="standard" postId="p-1" go={go} mediaUpload={upload as never} />)
+    await screen.findByText('3 / 10枚')
+    const first = document.querySelector('img[aria-hidden="true"]') as HTMLImageElement
+    Object.defineProperty(first, 'naturalWidth', { configurable: true, value: 1080 })
+    Object.defineProperty(first, 'naturalHeight', { configurable: true, value: 1350 })
+    fireEvent.load(first)
+    const names = ['a', '大きい', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    fireEvent.change(document.querySelector('input[type="file"][multiple]') as HTMLInputElement, { target: { files: names.map((name) => new File(['x'], `${name}.jpg`, { type: 'image/jpeg' })) } })
+    expect(await screen.findByText(/1枚は追加できませんでした：大きい\.jpg（10MBを超えています）。画像は合わせて10枚までなので、2枚は追加していません。/)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('9 / 10枚')).toBeTruthy()
+    expect(autoCrop.mock.calls.map(([, name, ratio]) => [name, ratio])).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((name) => [`${name}.jpg`, 0.8]))
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+    await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
+    expect((sentPayload().instagram.extraMedia as { mediaId: string; originalMediaId: string }[]).slice(0, 4)).toEqual([...extraMedia, { mediaId: 'up-2', originalMediaId: 'up-1' }, { mediaId: 'up-4', originalMediaId: 'up-3' }])
   })
 
   it('Instagram にも投稿しないときは、1枚目だけを出す（足す入口は出さない）', async () => {

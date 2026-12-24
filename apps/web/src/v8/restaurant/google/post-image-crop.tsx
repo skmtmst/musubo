@@ -239,7 +239,7 @@ export function PostImageCrop({ target, source, step, lockedRatio, onClose, onCo
           {padded ? <div><span>切らずに、足りない所を白で埋めます</span></div> : <div><span>{fixedSquare ? '暗い部分は表示されません' : '暗い部分は投稿されません'}</span></div>}
         </div>
       </div>
-      <div className={styles.footer}><span>{fixedSquare ? '切り取った正方形の画像を保存します。' : '元画像は保持され、投稿用の表示範囲だけが保存されます。'}</span><div><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => void applyCrop()} disabled={!dimensions.width || busy} busy={busy}>{step && step.current < step.total ? '次へ（Instagram の画像）' : 'この画像で決める'}</Button></div></div>
+      <div className={styles.footer}><span>{fixedSquare ? '切り取った正方形の画像を保存します。' : '元画像は保持され、投稿用の表示範囲だけが保存されます。'}</span><div><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => void applyCrop()} disabled={!dimensions.width || busy} busy={busy}>{step && step.current < step.total ? '次へ（Instagram の画像）' : fixedSquare ? 'この位置で確定' : 'この画像で決める'}</Button></div></div>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
     </div>
   </div>

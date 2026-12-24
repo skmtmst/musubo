@@ -83,7 +83,7 @@ import { autoCropForInstagram } from './post-image-auto-crop'
 import { POST_IMAGE_MAX, PostImageRow, type PostExtraImage, type PostRowImage } from './post-extra-images'
 import MediaSlot from '@/components/shared/media-slot'
 import { PostPreview } from './post-preview'
-import { useAccount } from '@/contexts/account-context'
+import { useOptionalAccount } from '@/contexts/account-context'
 
 /*
  * ★V8 Googleビジネス 投稿（一覧 ・投稿を作る ）と公開前の確認。
@@ -582,7 +582,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const saveErrors = useSaveFormErrors()
   const { allowed: canEdit, lockedReason } = useGooglePermission()
   const openedAdjust = useRef(false)
-  const accountName = useAccount().selectedAccount?.name ?? 'お店の名前'
+  const accountName = useOptionalAccount()?.selectedAccount?.name ?? 'お店の名前'
 
   const [form, setForm] = useState<PostForm>(emptyForm(kindFromUrl))
   const [initial, setInitial] = useState<PostForm>(emptyForm(kindFromUrl))

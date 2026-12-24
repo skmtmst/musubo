@@ -228,7 +228,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   const canManage = canManageRole(role)
-  const lockReason = usePermissionLockReason(canManage)
+  const lockReason = usePermissionLockReason(canManage, 'manager')
   /* 表示中の店舗を変えるのも書き込みなので、閲覧のみの人には理由を出す。 */
   const storeLock = usePermissionLockReason(role !== 'viewer')
 
@@ -734,6 +734,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           )}
         >
         <div className={styles.body}>
+          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>この画面では「{stores.find(store => store.id === storeSelection.id)?.name}」の設定を表示しています。ほかの予約画面でも使う場合は、表示店舗に指定できます。</Notice> : null}
           {conflict ? (
             <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               ほかの人が先にこの店の媒体の設定を変えました。読み直してから、もう一度変えてください。
@@ -778,7 +779,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               {otherRows.map((row) => <li key={row.code} data-dirty={dirty.some((item) => item.code === row.code) || undefined}>
                 <MediaName name={row.name} />
                 <span className={styles.linkCells}>{row.pageUrl ? <UrlCell url={row.pageUrl} label="店舗ページ" /> : null}{row.loginUrl ? <UrlCell url={row.loginUrl} label="管理画面" /> : null}</span>
-                {canManage ? <RowActions subjectName={row.name} menuItems={[{ id: 'edit', label: 'リンクを変更する', onSelect: () => openEdit(row) }]} /> : null}
+                <RowActions subjectName={row.name} menuLockedReason={canManage ? undefined : lockReason} menuButtonProps={!canManage && !lockReason ? { disabled: true } : undefined}
+                  menuItems={canManage ? [{ id: 'edit', label: 'リンクを変更する', onSelect: () => openEdit(row) }] : []} />
               </li>)}
             </ul>}
           </section>
