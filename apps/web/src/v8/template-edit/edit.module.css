@@ -37,6 +37,8 @@
 
 /* クーポンの回数・公開範囲：小さい題＋切り替え。 */
 .typeRow { display: flex; align-items: center; gap: var(--tpl-rule-row-gap); font-size: var(--text-body); }
+/* スマホでは項目名の下へ置き、選ぶ所の文字が切れないようにする。 */
+@media (max-width: 600px) { .typeRow { flex-direction: column; align-items: flex-start; gap: var(--space-4); } }
 
 /* 本文の箱：余白14・間8。字 13/22 の4行・間の16・差し込むの並び。 */
 .bodyBox {
