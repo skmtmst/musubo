@@ -2282,6 +2282,7 @@
 - [予約の名前・未配席・コースの料金の表示の反映履歴](release-log/unreleased/661-claude-ledger-name-course-price.md)
 - [アカウントを移す道具の2列の参照の反映履歴 #678](release-log/unreleased/678-claude-transfer-composite-keys.md)
 - [本番の予約メールを受け取る設定の反映履歴 #683](release-log/unreleased/683-kenta-raw-mail-production.md)
+- [本番で見つかったことの直しの列車の反映履歴 #685](release-log/unreleased/685-claude-production-findings-train.md)
 - [mainへそろえるPRの見比べの基準の反映履歴](release-log/unreleased/674-claude-main-release-gate.md)
 - [アカウントを本番へ移す道具の反映履歴](release-log/unreleased/672-claude-account-transfer-tool.md)
 - [LINEの予約のカレンダーと横に流せる日にちの帯の反映履歴](release-log/unreleased/662-claude-liff-calendar-strip.md)
