@@ -567,7 +567,6 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     setSubmittingKind('check');
     try {
       const check = await readHold(store.id, id);
-      if (unconfirmedRef.current !== id) return false;
       if (check.kind === 'unknown') {
         setError(SEAT_UNCONFIRMED_TEXT.blocked);
         return false;
@@ -600,7 +599,6 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     setError(null);
     try {
       const check = await readHold(store.id, id);
-      if (unconfirmedRef.current !== id) return;
       if (check.kind === 'unknown') {
         setError(SEAT_UNCONFIRMED_TEXT.unknown);
         return;
@@ -653,6 +651,7 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       unconfirmedRef.current = id;
       setUnconfirmedId(id);
       const check = await readHold(s.id, id);
+      // 照合の間に確かめ終えて先へ進んでいたら、遅れた結果で画面を動かさない。
       if (unconfirmedRef.current !== id) return;
       // 読めない：控えたまま。日時・コースの段に「前のご予約が入っている可能性」を出し続ける（pendingNotice）。
       if (check.kind === 'unknown') return;
@@ -679,10 +678,6 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
   /** 日時の段の「次へ」。公開コースがある店はコースの段へ、無い店はそのまま仮押さえする。 */
   function goNext() {
     if (!slotOpen || busyRef.current) return;
-    if (!target && unconfirmedRef.current) {
-      void settleUnconfirmed('done').then((go) => { if (go) goNext(); });
-      return;
-    }
     if (!hasCourses) {
       void proceed();
       return;

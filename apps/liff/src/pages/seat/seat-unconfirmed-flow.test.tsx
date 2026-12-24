@@ -363,6 +363,40 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     expect(seat.mine).toHaveBeenCalledTimes(1);
   });
 
+  it('コースのある店：読めない間はコースの段の［次へ］でも仮押さえを作らない', async () => {
+    vi.mocked(seat.courses).mockResolvedValue({ success: true, data: [{ id: 'season', name: '季節のコース', price: 8800, durationMinutes: 120, allergens: [], photoUrl: null }] });
+    await rememberUnconfirmedHold('st', 'h-1');
+    mineOnce('unknown');
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByRole('button', { name: 'このコースで進む' });
+    expect(alertText()).toContain(TEXT.blocked);
+    mineOnce('unknown');
+    fireEvent.click(screen.getByRole('button', { name: 'このコースで進む' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'このコースで進む' }).hasAttribute('disabled')).toBe(false));
+    expect(alertText()).toContain(TEXT.blocked);
+    expect(seat.hold).not.toHaveBeenCalled();
+  });
+
+  it('照合の結果が遅れて届いても、確かめ終えて進んだ画面は動かさない', async () => {
+    let late!: (value: { success: true; data: RestaurantCustomerBooking[] }) => void;
+    await rememberUnconfirmedHold('st', 'h-1');
+    vi.mocked(seat.mine).mockReturnValueOnce(new Promise((resolve) => { late = resolve; }));
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    await waitFor(() => expect(seat.mine).toHaveBeenCalledTimes(1));
+    mineOnce('cancelled');
+    vi.mocked(seat.hold).mockResolvedValueOnce({ success: true, data: booking({ id: 'h-2' }) });
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByText('ご予約の内容');
+    await act(async () => { late({ success: true, data: [rowFor('confirmed')] }); });
+    expect(screen.queryByText('ご予約を受け付けました')).toBeNull();
+    expect(screen.getByText('ご予約の内容')).toBeTruthy();
+  });
+
   it('ほかの店・ほかの人の控えは照合しない', async () => {
     await rememberUnconfirmedHold('other-store', 'h-x');
     setLiffContext({ liffId: 'liff', lineUserId: 'U-2', idToken: 'fixture' });
