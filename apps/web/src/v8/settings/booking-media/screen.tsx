@@ -45,8 +45,9 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { formatNumber } from '@/lib/format'
 import { useBookingMediaStoreSelection } from './use-store-selection'
-import { channelStatus, formatChannelAt, type RestaurantChannel } from '@/v8/restaurant/inventory/channels'
-import { Status } from '@/components/shared/status'
+import { channelStatus, type RestaurantChannel } from '@/v8/restaurant/inventory/channels'
+import { formatAt } from '@/v8/restaurant/inventory/format'
+import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 
 /*
  * ★V8 予約サイト・グルメ媒体（提案 E-4 `aSmph`。設定の中の1画面）。
@@ -674,7 +675,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                 <Td><MediaName name={row.name} /></Td>
                 <Td>{!enabled ? <StatusBadge tone="neutral">{heldCount > 0 ? `接続解除中（保留 ${formatNumber(heldCount)} 通）` : '接続解除中'}</StatusBadge>
                   : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />}</Td>
-                <Td>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatChannelAt(channel.lastReceivedAt) : <EmptyCell />}</Td>
+                <Td>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : <EmptyCell />}</Td>
                 <Td>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>
                   <RowActions
@@ -940,7 +941,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         open={stopping !== null}
         title={stopping ? `${stopping.name}の接続を解除しますか？` : '接続を解除しますか？'}
         description="解除すると、この予約サイトの予約が予約台帳に入らなくなります。解除中に届いた予約メールは最長30日保管します。いつでもつなぎ直せます。"
-        tone="danger"
+        confirmVariant="danger"
         confirmLabel="接続解除"
         busy={stopping !== null && togglingCode === stopping.code}
         onConfirm={() => { if (stopping) void stopEmailImport(stopping, channels.find((item) => item.code === stopping.code)).finally(() => setStopping(null)) }}
