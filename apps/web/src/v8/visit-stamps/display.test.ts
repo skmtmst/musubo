@@ -106,4 +106,17 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].legacyRefund?.entryId).toBe('r1')
   })
+  it('元の使用の行が別のページにあっても、返却の行を単独で出し、印から入口を出す', () => {
+    const rows = historyRows([{ ...base, reason: '旧特典の使用取消', legacyRefund: ok } as never], () => undefined)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: 'r1', friendId: 'f', count: '+10 個（取り消しで戻った分）', why: '旧特典の使用取消', reversible: false, reversed: false })
+    expect(rows[0].legacyRefund?.entryId).toBe('r1')
+  })
+  it('元の行が同じページにある取り消しは、単独の行を作らない', () => {
+    const rows = historyRows([
+      { ...base, id: 'e1', kind: 'redeem', delta: -10, originalId: null, reason: '旧特典' },
+      { ...base, legacyRefund: ok } as never,
+    ], () => undefined)
+    expect(rows.map((row) => row.id)).toEqual(['e1'])
+  })
 })

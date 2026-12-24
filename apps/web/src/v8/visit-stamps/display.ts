@@ -154,6 +154,16 @@ export function legacyRefundOf(entry: VisitStampEntry): HistoryLegacyRefund | nu
 export function historyRows(entries: VisitStampEntry[], name: (id: string) => string | undefined): HistoryRow[] {
   const reversedBy = new Map(entries.filter((e) => e.kind === 'reverse' && e.originalId).map((e) => [e.originalId!, e]))
   const who = (id: string | null) => (id ? name(id) ?? '担当者' : '自動')
+  const onPage = new Set(entries.map((e) => e.id))
+  // 元の行が別のページにある取り消しは単独の行にする（返却の印はサーバーが取り消しの行に付けるので、元の行が無くても入口を出せる）。
+  const alone: HistoryRow[] = entries
+    .filter((e) => e.kind === 'reverse' && !(e.originalId && onPage.has(e.originalId)))
+    .map((e) => ({
+      id: e.id, friendId: e.friendId, at: e.createdAt,
+      count: `${e.delta >= 0 ? '+' : '−'}${Math.abs(e.delta)} 個（取り消しで戻った分）`,
+      why: e.reason || KIND_LABEL[e.kind] || e.kind, actor: who(e.actorId),
+      reversed: false, reversible: false, legacyRefund: legacyRefundOf(e),
+    }))
   return entries
     .filter((e) => e.kind !== 'reverse')
     .map((e) => {
@@ -177,6 +187,7 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
         reversible: !reverse && e.delta !== 0 && ['visit', 'manual', 'paper', 'redeem'].includes(e.kind),
       }
     })
+    .concat(alone)
     .sort((a, b) => b.at.localeCompare(a.at))
 }
 

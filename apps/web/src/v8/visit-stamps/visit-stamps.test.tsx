@@ -664,6 +664,18 @@ describe('旧ルールの返却分の入口', () => {
     expect(screen.queryByRole('dialog', { name: '旧ルールの返却分' })).toBeNull()
   })
 
+  it('元の使用の行が別のページにある返却の行でも、入口を出して返却の行の id で開く', async () => {
+    fx.entries.mockResolvedValue({ success: true, data: { items: [
+      { id: 'r1', cardId: 'legacy-card-1', friendId: 'f1', accountId: 'acc-1', kind: 'reverse', delta: 10, actorId: 's1', reason: '旧特典の使用取消', createdAt: '2026-01-14T09:10:00.000Z', originalId: 'e1', legacyRefund: refund({ transferable: 4 }) },
+    ], total: 6, page: 2, pageSize: 5 } })
+    fx.transferLegacy.mockResolvedValue({ success: true, data: {} })
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    await waitFor(() => expect(fx.transferLegacy).toHaveBeenCalledWith('legacy-card-1', { accountId: 'acc-1', friendId: 'f1', refundEntryId: 'r1', count: 4, reason: '取り消した分を移す' }))
+  })
+
   it('印の無い行には入口を出さない', async () => {
     withRefund(null)
     await openMenu()
