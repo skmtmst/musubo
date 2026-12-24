@@ -288,8 +288,8 @@ describe('V8 シナリオの通し：配信を始める→止める', () => {
     renderNode(<ScenarioDetailPage />)
     await flush()
 
-    // 止まっているので「配信を再開する」が出る。
-    const resume = await screen.findByRole('button', { name: '配信を再開する' })
+    // 一度も始めていないので「配信を始める」が出る。
+    const resume = await screen.findByRole('button', { name: '配信を始める' })
     fireEvent.click(resume)
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('配信をはじめますか')
@@ -299,7 +299,7 @@ describe('V8 シナリオの通し：配信を始める→止める', () => {
     expect(updateScenario).not.toHaveBeenCalled()
 
     // チェックを入れて始める。
-    fireEvent.click(await screen.findByRole('button', { name: '配信を再開する' }))
+    fireEvent.click(await screen.findByRole('button', { name: '配信を始める' }))
     const dialog2 = await screen.findByRole('dialog')
     fireEvent.click(within(dialog2).getByRole('checkbox', { name: '内容と対象を確かめました' }))
     fireEvent.click(within(dialog2).getByRole('button', { name: 'この内容ではじめる' }))

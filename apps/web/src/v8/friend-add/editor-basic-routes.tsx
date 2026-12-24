@@ -23,12 +23,12 @@ import TruncatedText from '@/components/shared/truncated-text';
 import { type FriendAddRuleDefinition,type FriendAddRuleOptions } from '@/lib/api';
 import { pruneCondition } from '@/lib/segment-condition';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
-import { CircleAlert,Plus,Route,UserPlus,UserRound } from 'lucide-react';
+import { CircleAlert,Link2,Plus,Route,UserPlus,UserRound,Users } from 'lucide-react';
 import type { Dispatch,SetStateAction } from 'react';
 import { useEffect,useMemo,useState } from 'react';
 import { EditorRule,RouteUse,b244Requirements } from './editor-model';
 import styles from './editor.module.css';
-import { conditionSummary,localInputValue } from './text';
+import { ALL_ROUTES_LABEL,ALL_ROUTES_OVERLAP_NOTE,ALL_ROUTES_SHORT_LABEL,conditionSummary,localInputValue } from './text';
 
 import { ReadOnlyText } from './editor-message';
 /** 名前の共通の頭（「秋フェア チラシ」「秋フェア 店頭ポスター」→「秋フェア」）。 */
@@ -132,7 +132,7 @@ export function BasicStep({ rule, setRule, definition, setDefinition, options, c
   )
 }
 
-/* ===== 作る② 流入リンク（板 ・1152 ） ===== */
+/* ===== 作る② 友だち追加URL（板 ・1152 ） ===== */
 export function RoutesStep({ rule, definition, setDefinition, options, routeUses, toggleRoute, canEdit, routeError }: {
   rule: EditorRule
   definition: FriendAddRuleDefinition
@@ -157,13 +157,16 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
     return [...chosen, ...filtered.filter((route) => !definition.routeIds.includes(route.id))]
   }, [definition.routeIds, keyword, options.routes])
   const selectedCount = definition.routeIds.length
+  /* 友だち追加URLを選ばず、どの入口から友だちになった人にも動く。選ぶとリンクの一覧は畳む。 */
+  const allRoutes = !rule.isFallback && definition.allRoutes === true
+  const chooseAllRoutes = (next: boolean) => setDefinition((current) => ({ ...current, allRoutes: next, routeIds: next ? [] : current.routeIds }))
   const raw = definition.friendCondition ?? ''
   const parsed = parseFriendConditionJson(raw)
   const legacy = raw.trim() !== '' && parsed === null
   const conditionLine = legacy ? '友だち条件：確認できません' : conditionSummary(parsed, options.tags)
   const conditionName = parsed && parsed.rules.length + (parsed.groups?.length ?? 0) > 0 ? conditionLine.replace(/^友だち条件：/, '') : ''
   const conditions = (<>
-      <p className={styles.subDesc}>空のままなら、選んだリンクから来た全員に送ります。</p>
+      <p className={styles.subDesc}>{allRoutes ? '空のままなら、友だち追加した全員に送ります。' : '空のままなら、選んだリンクから来た全員に送ります。'}</p>
       <div className={styles.datePair}>
         <div className={styles.field}><Field label="有効期間 はじめ" htmlFor="fa-from"><SaveErrorField names={["activeFrom","definition.activeFrom","active_from","definition.active_from"]}><DateTimeField
             id="fa-from"
@@ -214,12 +217,36 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
   </>)
   return (
     <>
-      <Card variant="form" gap="normal" className={styles.card} aria-label="どの流入リンクから来た人に送るか" data-friend-add-routes>
-        <CardHeader size="stacked" title={<>どの流入リンクから来た人に送るか</>} meta={<>選んだリンクの URL・QR（どちらも同じ入口）から追加された人に動きます</>} />
-        <ListToolbar searchSlot={<SearchField
+      <Card variant="form" gap="normal" className={styles.card} aria-label="どの友だち追加URLから来た人に送るか" data-friend-add-routes>
+        <CardHeader size="stacked" title={<>どの友だち追加URLから来た人に送るか</>} meta={<>選んだリンクの URL・QR（どちらも同じ入口）から追加された人に動きます</>} />
+        {rule.isFallback ? null : canEdit ? (
+          <SaveErrorField names={["allRoutes","definition.allRoutes"]}><RadioCardGroup legend="送る相手の入口" className={styles.kindPair}>
+            <RadioCard
+              name="fa-route-scope"
+              value="all"
+              checked={allRoutes}
+              onChange={() => chooseAllRoutes(true)}
+              icon={<Users size={16} />}
+              title={ALL_ROUTES_SHORT_LABEL}
+              note="ふつうのQR・検索・どの友だち追加URLからでも"
+              className={styles.kindCard}
+            />
+            <RadioCard
+              name="fa-route-scope"
+              value="routes"
+              checked={!allRoutes}
+              onChange={() => chooseAllRoutes(false)}
+              icon={<Link2 size={16} />}
+              title="選んだ友だち追加URLから来た人"
+              note="チラシ・店頭など入口ごとに案内を分ける"
+              className={styles.kindCard}
+            />
+          </RadioCardGroup></SaveErrorField>
+        ) : allRoutes ? <ReadOnlyText label="送る相手の入口" value={ALL_ROUTES_LABEL} /> : null}
+        {allRoutes ? null : <><ListToolbar searchSlot={<SearchField
           value={query}
-          placeholder="流入リンクの名前で探す"
-          aria-label="流入リンクの名前で探す"
+          placeholder="友だち追加URLの名前で探す"
+          aria-label="友だち追加URLの名前で探す"
           onChange={setQuery}
           onClear={() => setQuery('')}
         />} />
@@ -253,18 +280,18 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
           )
         })}
         {visibleRoutes.length === 0 ? (
-          <p className={styles.cardDesc}>条件に合う流入リンクはありません。名前を変えて探してください。</p>
-        ) : null}
-        <div className={styles.routeFoot}>
-          {canEdit ? (
+          <p className={styles.cardDesc}>条件に合う友だち追加URLはありません。名前を変えて探してください。</p>
+        ) : null}</>}
+        {!allRoutes || narrow ? <div className={styles.routeFoot}>
+          {canEdit && !allRoutes ? (
             <Button href="/inflow-links" variant="text">
-              <Plus size={16} aria-hidden="true" />流入リンクを新しく発行する
+              <Plus size={16} aria-hidden="true" />友だち追加URLを新しく発行する
             </Button>
           ) : null}
           {narrow ? <Button type="button" variant="text" onClick={() => setConditionsDialogOpen(true)}>対象をしぼる <OptionalBadge /></Button> : null}
           <span className={styles.spacer} aria-hidden="true" />
-          <span className={styles.countNote}>{selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>
-        </div>
+          {allRoutes ? null : <span className={styles.countNote}>{selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>}
+        </div> : null}
         {routeError ? <p id="fa-routes-error" className={styles.fieldError} role="alert">{routeError}</p> : null}
         {!narrow ? (
           <div className={styles.narrowBox} aria-label="対象をしぼる" role="group">
@@ -281,7 +308,9 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
         icon={<Route size={16} aria-hidden="true" />}
         message={rule.isFallback
           ? 'この設定は、流入経路を確定できなかった人へ最後に動きます。'
-          : '基本の追加URL・素のQR・検索から来た人は、どの設定でも選べません。いちばん最後の「経路が分からなかった人」が動きます。'}
+          : allRoutes
+            ? ALL_ROUTES_OVERLAP_NOTE
+            : '基本の追加URL・ふつうのQR・検索から来た人にも送るときは「すべての友だち追加」を選びます。リンクを選んだときは、それ以外から来た人にいちばん最後の「経路が分からなかった人」が動きます。'}
       />
     </>
   )

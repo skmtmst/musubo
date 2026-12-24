@@ -84,7 +84,7 @@ describe('g2UNV 送り先を選ぶ段', () => {
       const row = screen.getByText(`${step.stepOrder}通目`).parentElement!
       expect(row.textContent, step.id).toContain(step.timing)
     }
-    expect(screen.getByText('1通ずつの結果はまだ繋がっていません。1通ごとの送信結果を返す取得口が接続されると表示されます。')).toBeTruthy()
+    expect(screen.queryByText('1通ずつの結果はまだ繋がっていません。1通ごとの送信結果を返す取得口が接続されると表示されます。')).toBeNull()
   })
 
   it('送り先を選ぶまで「内容を確認」を押せず、選ぶと誰へ何通送るかの確認へ進む', async () => {

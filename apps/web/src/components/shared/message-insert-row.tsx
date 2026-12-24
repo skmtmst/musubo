@@ -24,7 +24,7 @@ export const MessageInsertButton = forwardRef<HTMLButtonElement, {
   return <><button ref={setRef} type="button" data-message-insert-button={kind} className={styles.button} onClick={onClick} disabled={disabled} aria-describedby={describedBy} {...lock.handlers} title={lockedReason ? undefined : title} aria-expanded={expanded} aria-haspopup={expanded === undefined ? undefined : 'menu'}><Icon aria-hidden="true" />{label}</button>{lock.node}</>
 })
 /** moreFirst：広いときは「その他」に畳む項目を先に並べる（統括の店の差し込み・絵 ）。狭いときは今までどおり末尾の「その他」。 */
-export default function MessageInsertRow({ children, count, more, readOnly = false, moreFirst = false }: { children: ReactNode; count?: ReactNode; more?: ReactNode; readOnly?: boolean; moreFirst?: boolean }) {
+export default function MessageInsertRow({ children, count, more, readOnly = false, moreFirst = false, hideLabel = false }: { children: ReactNode; count?: ReactNode; more?: ReactNode; readOnly?: boolean; moreFirst?: boolean; hideLabel?: boolean }) {
   const rowRef = useRef<HTMLDivElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const [narrow, setNarrow] = useState(false)
@@ -36,8 +36,8 @@ export default function MessageInsertRow({ children, count, more, readOnly = fal
     observer.observe(body)
     return () => observer.disconnect()
   }, [])
-  return <div ref={rowRef} data-message-insert-row className={styles.row} role="group" aria-label={readOnly ? '文字数' : '利用できる差し込み項目'}>
-    {readOnly ? null : <div className={styles.controls}><span className={styles.label}>差し込む</span>
+  return <div ref={rowRef} data-message-insert-row data-button-row={hideLabel || undefined} className={styles.row} role="group" aria-label={readOnly ? '文字数' : '利用できる差し込み項目'}>
+    {readOnly ? null : <div className={styles.controls}>{hideLabel ? null : <span className={styles.label}>差し込む</span>}
       {more && moreFirst && !narrow ? <div className={styles.controls}>{more}</div> : null}
       {children}
       {more ? narrow ? <MessageInsertButton ref={moreRef} kind="other" label="その他" expanded={open} onClick={() => setOpen(value => !value)} /> : moreFirst ? null : <div className={styles.controls}>{more}</div> : null}

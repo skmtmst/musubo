@@ -1,3 +1,4 @@
+import { containsText, excludesText } from './text-search.js';
 import {asString,asStringArray,asRecord,buildDateRange} from './segment-condition-values.js';
 import { sqlIdSet } from './id-queries.js';
 /*
@@ -71,9 +72,9 @@ function buildValueComparison(
     case 'not_equals':
       return { sql: `(${valueExpr} IS NULL OR ${valueExpr} != ?)`, bindings: [text] }
     case 'contains':
-      return { sql: `${valueExpr} LIKE ?`, bindings: [`%${text}%`] }
+      return { sql: containsText(valueExpr), bindings: [text] }
     case 'not_contains':
-      return { sql: `(${valueExpr} IS NULL OR ${valueExpr} NOT LIKE ?)`, bindings: [`%${text}%`] }
+      return { sql: `(${valueExpr} IS NULL OR ${excludesText(valueExpr)})`, bindings: [text] }
     case 'exists':
       return { sql: `(${valueExpr} IS NOT NULL AND ${valueExpr} != '')`, bindings: [] }
     case 'not_exists':
@@ -331,8 +332,8 @@ function buildRuleClause(rule: SegmentRule): { sql: string; bindings: unknown[] 
       const words = text.split(/[\s　]+/).filter(Boolean)
       const perWord = words.map((word) => {
         const perColumn = columns.map((col) => {
-          bindings.push(`%${word}%`)
-          return `${col} LIKE ?`
+          bindings.push(word)
+          return containsText(col)
         })
         return `(${perColumn.join(' OR ')})`
       })
@@ -343,15 +344,15 @@ function buildRuleClause(rule: SegmentRule): { sql: string; bindings: unknown[] 
     case 'private_memo': {
       const text = asString(rule.value, 'private_memo')
       if (text === '') throw new Error('private_memo rule requires a non-empty value')
-      bindings.push(`%${text}%`)
-      return { sql: `EXISTS (SELECT 1 FROM chats memo_chat WHERE memo_chat.friend_id = f.id AND memo_chat.notes LIKE ?)`, bindings }
+      bindings.push(text)
+      return { sql: `EXISTS (SELECT 1 FROM chats memo_chat WHERE memo_chat.friend_id = f.id AND ${containsText('memo_chat.notes')})`, bindings }
     }
 
     case 'status_message': {
       const text = asString(rule.value, 'status_message')
       if (text === '') throw new Error('status_message rule requires a non-empty value')
-      bindings.push(`%${text}%`)
-      return { sql: `f.status_message LIKE ?`, bindings }
+      bindings.push(text)
+      return { sql: containsText('f.status_message'), bindings }
     }
 
     case 'registered_at':

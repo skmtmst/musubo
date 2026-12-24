@@ -91,7 +91,7 @@ export const accountHandoversPaths = {
       tags: ['LINE Accounts'],
       summary: '進行中の引き継ぎを取り消す',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-      responses: { '200': { description: '取り消した' }, '409': { description: '終わった引き継ぎは消せない' } },
+      responses: { '200': { description: '取り消した' }, '409': { description: '終わった引き継ぎは削除できない' } },
     },
   },
   '/api/account-handovers/{id}/rollback': {

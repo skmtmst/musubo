@@ -9,9 +9,9 @@ export async function setMileageRewardStatus(
 ): Promise<MileageRewardSummary> {
   const result = await db.prepare(
     `UPDATE mileage_rewards SET status = ?, updated_at = ?
-      WHERE id = ? AND line_account_id = ? AND current_published_version_id IS NOT NULL`,
-  ).bind(input.status, new Date().toISOString(), input.id, input.lineAccountId).run();
-  if ((result.meta?.changes ?? 0) !== 1) throw new MileageRewardError('not_found', '使い道が見つかりません', 404);
+      WHERE id = ? AND line_account_id = ? AND current_published_version_id IS NOT NULL RETURNING id`,
+  ).bind(input.status, new Date().toISOString(), input.id, input.lineAccountId).all<{ id: string }>();
+  if (result.results.length !== 1) throw new MileageRewardError('not_found', '使い道が見つかりません', 404);
   return (await getMileageReward(db, input))!;
 }
 

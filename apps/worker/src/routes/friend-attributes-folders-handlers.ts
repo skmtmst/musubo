@@ -1,3 +1,4 @@
+import {FolderWriteFailure} from '../lib/folder-write-failure.js';
 import { folderNameConflict, inputError } from '../lib/input-errors.js';
 
 import { getFolderById, createFolder, updateFolder, swapFolderOrder, FolderConflictError, FolderNameConflictError, deleteFolder, isFolderKind } from '@line-crm/db';
@@ -175,7 +176,7 @@ export const post__api_folders_id_swap_order_3 = async (c: Context<Env, "/api/fo
     return c.json({ success: true, data: { swapped: [id, withId] } });
   } catch (err) {
     if (err instanceof FolderConflictError) return c.json({success:false,code:'VERSION_CONFLICT',error:'フォルダが更新されました'},409);
-    throw err;
+    throw new FolderWriteFailure(err,'folder_swap');
   }
 };
 

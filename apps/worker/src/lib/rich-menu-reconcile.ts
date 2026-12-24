@@ -31,7 +31,7 @@ const RECONCILE_FIX: Record<ReconcileDiffKind, { label: string; action: string }
   stale_page_richmenu_id: { label: '記録を直す', action: 'clear-page-ref' },
   status_mismatch: { label: '下書きに戻す', action: 'reset-status' },
   default_mismatch: { label: 'こちらに合わせる', action: 'relink-default' },
-  orphan_shell: { label: 'LINEから消す', action: 'delete-shell' },
+  orphan_shell: { label: 'LINEから削除する', action: 'delete-shell' },
   external_only: { label: 'こちらに取り込む', action: 'import-external' },
 };
 

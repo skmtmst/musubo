@@ -208,5 +208,7 @@ export function useFriendInfoData({ friendId, accountId }: Options) {
     })
     return () => { cancelled = true }
   }, [friendId, accountId, friend?.displayName, friend?.realName, purchaseRetry, friend?.id])
-  return { friend, setFriend, loading, error, mileage, setFriendRetry, setMileageRetry, setRichMenuRetry, setFieldsRetry, setUpcomingRetry, friendFields, richMenu, upcoming, purchase, setPurchaseRetry }
+  /** リッチメニューを付け替えた直後に欄の名前をすぐ変える（サーバーは短時間控えるため読み直さない）。 */
+  const replaceRichMenu = (next: { id: string | null; name: string | null; isDefault: boolean }) => setRichMenu({ kind: 'data', ...next })
+  return { friend, setFriend, loading, error, mileage, setFriendRetry, setMileageRetry, setRichMenuRetry, setFieldsRetry, setUpcomingRetry, friendFields, richMenu, replaceRichMenu, upcoming, purchase, setPurchaseRetry }
 }

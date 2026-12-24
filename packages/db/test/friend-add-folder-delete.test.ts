@@ -54,6 +54,7 @@ it('他店と存在しないフォルダは変更しない', async () => {
 it.each([
   "UPDATE friend_add_rule_folders SET name='改名' WHERE id='folder'",
   "UPDATE friend_add_rule_folders SET color='#ef4444' WHERE id='folder'",
+  "UPDATE folders SET color='#ef4444' WHERE id='folder'",
   "UPDATE friend_add_rule_folders SET updated_at='later' WHERE id='folder'",
   "DELETE FROM friend_add_rule_folders WHERE id='folder'",
 ])('独立した接続が読み取り後に変更したとき、競合を返して設定を触らない: %s', async (sql) => {

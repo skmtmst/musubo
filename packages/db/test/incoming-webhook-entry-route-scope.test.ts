@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { getIncomingWebhooks } from '../src/webhooks.js';
@@ -34,6 +35,7 @@ describe('受信Webhookと流入経路の統括分離', () => {
       ALTER TABLE incoming_webhooks ADD COLUMN deleted_at TEXT;
       ALTER TABLE incoming_webhooks ADD COLUMN deleted_by_staff_id TEXT;
     `);
+    sqlite.exec(readFileSync(new URL('../migrations/838_entry_route_slugs.sql', import.meta.url), 'utf8'));
     db = asD1(sqlite);
   });
 

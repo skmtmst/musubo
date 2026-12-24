@@ -167,7 +167,7 @@ export default function MediaReplacementDialog({
     <SaveErrorScope errors={saveErrors}><Dialog
       open={source !== null}
       title={source ? `「${source.filename}」の使用先を差し替える` : ''}
-      description="元のメディアは消さず、使われている場所だけを既存の別メディアへ付け替えます。"
+      description="元のメディアは削除せず、使われている場所だけを既存の別メディアへ付け替えます。"
       busy={busy}
       error={error || undefined}
       onCancel={onClose}

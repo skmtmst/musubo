@@ -165,6 +165,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
           return Promise.resolve({ success: true, data: [{ id: 'tag-vip', name: 'VIP', color: '#008000', createdAt: '2026-09-01T00:00:00.000Z' }] })
         },
       },
+      tagGroups: { ...actual.api.tagGroups, list: () => Promise.resolve({ success: true, data: [] }) },
       friendFields: {
         ...actual.api.friendFields,
         forFriend: () =>
@@ -402,14 +403,15 @@ describe('N-035 友だち詳細から担当・対応状況を変える', () => {
     await render('info')
     const edit = document.querySelector<HTMLButtonElement>('[data-customer-info-panel] section[aria-label="タグ"] button')!
     await act(async () => { edit.click() })
-    await eventually(() => expect(document.querySelector('[data-friend-tag-editor]')).toBeTruthy())
+    const tagDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).find((dialog) => dialog.textContent?.includes('タグを編集')) ?? null
+    await eventually(() => expect(tagDialog()?.querySelector('input[type="checkbox"][aria-label="VIP"]')).toBeTruthy())
     expect(net.calls.some((call) => call.name === 'tags.list')).toBe(true)
-    const checkbox = document.querySelector<HTMLInputElement>('[data-friend-tag-editor] input[type="checkbox"]')!
+    const checkbox = tagDialog()!.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="VIP"]')!
     await act(async () => { checkbox.click() })
-    const dialogSave = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((button) => button.textContent?.trim() === '保存する')!
+    const dialogSave = Array.from(tagDialog()!.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent?.trim() === '保存する')!
     await act(async () => { dialogSave.click() })
     await eventually(() => expect(net.calls.some((call) => call.name === 'friends.addTag' && call.args[0] === 'friend-1' && call.args[1] === 'tag-vip')).toBe(true))
-    expect(document.querySelector('[data-friend-tag-editor]')).toBeNull()
+    await eventually(() => expect(tagDialog()).toBeNull())
   })
 
   it('管理者は「対応」の編集を開いて担当・対応状況を保存できる', async () => {

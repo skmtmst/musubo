@@ -132,6 +132,9 @@ export type {
   EntryRouteGenre,
   EntryRouteCouponReceived,
   CreateEntryRouteInput,
+  UpdateEntryRouteInput,
+  EntryRouteSlugAvailability,
+  EntryRouteOrderSummary,
   EntryRouteMonth,
   EntryRouteFunnel,
 } from './types/entry-routes.js';

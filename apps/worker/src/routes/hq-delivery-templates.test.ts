@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { beforeEach, afterEach, expect, test } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { hqTemplates } from './hq-templates.js';
-import { parseDeliveryDefinition } from '../services/hq-templates/delivery.js';
+import { parseDeliveryDefinition, validateDeliveryReferences } from '../services/hq-templates/delivery.js';
 import type { Env } from '../worker-env.js';
 import { EMPTY_FRIEND_ADD_RULE_DEFINITION } from '@line-crm/db';
 let fixture:SqliteD1,app:Hono<Env>;
@@ -22,6 +22,19 @@ async function req(path:string,method='GET',body?:unknown){const r=await app.req
 async function create(type:keyof typeof definitions,definition:unknown=definitions[type]){const r=await req('','POST',{type,name:'配る案内',definition,requestId:crypto.randomUUID()});expect(r.status,JSON.stringify(r.body)).toBe(201);return r.body.data.template.id as string;}
 async function preflight(id:string){const r=await req(`/${id}/preflight`,'POST',{accountIds:['a1']});expect(r.status,JSON.stringify(r.body)).toBe(200);return r.body.data;}
 async function distribute(id:string,p:any,mode='create'){return req(`/${id}/distribute`,'POST',{preflightId:p.preflightId,resolutions:p.stores.flatMap((s:any)=>s.items.map((i:any)=>({accountId:s.accountId,sourceId:i.sourceId,mode:i.operation==='reuse'?'overwrite':mode})))});}
+test('友だち追加の全経路指定は配布先の下書きにも残る',async()=>{
+ const id=await create('friend_add_rule',{...add,settings:{...add.settings,definition:{...add.settings.definition,allRoutes:true}}});
+ const result=await distribute(id,await preflight(id));
+ expect(result.status).toBe(200);
+ const row=fixture.raw.prepare("SELECT definition_snapshot FROM friend_add_rule_versions WHERE status='draft'").get() as {definition_snapshot:string};
+ expect(JSON.parse(row.definition_snapshot)).toMatchObject({allRoutes:true,routeIds:[]});
+});
+test('配布先の参照検査でも全経路指定なら個別の経路を外す',async()=>{
+ fixture.raw.exec("INSERT INTO entry_routes(id,name,ref_code,line_account_id,is_active) VALUES('r1','紹介','CODE','a1',1)");
+ const definition={...add,schemaVersion:1 as const,settings:{...add.settings,definition:{...add.settings.definition,allRoutes:true,routeIds:['r1']}},references:[{sourceId:'r1',kind:'entry_route' as const,name:'紹介',accountId:'a1'}]};
+ const result=await validateDeliveryReferences(fixture.db,'a1','friend_add_rule',definition);
+ expect(result).toMatchObject({definition:{allRoutes:true,routeIds:[]}});
+});
 test.each(['auto_reply','friend_add_rule','reminder'] as const)('%s: 保存・配布・一覧・配った版・再送・下書きの上書きと別名',async type=>{
  const id=await create(type),p=await preflight(id);
  expect(p.stores[0].items[0]).toMatchObject({sourceId:type,allowedModes:['create']});

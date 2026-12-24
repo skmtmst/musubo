@@ -23,10 +23,11 @@ import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Link2, RefreshCw, TriangleAlert } from 'lucide-react'
-import type { ApiResponse, EntryRoute, EntryRouteGenre, Scenario, Tag, TagGroup, TrafficPool, Template } from '@line-crm/shared'
+import type { ApiResponse, CreateEntryRouteInput, EntryRoute, EntryRouteGenre, Scenario, Tag, TagGroup, TrafficPool, Template } from '@line-crm/shared'
 import { ApiError, api, type BroadcastMessageAsset } from '@/lib/api'
 import { isPoolsFeatureAvailable } from '@/lib/pools-availability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import QrDialog, { type QrRoute } from '../qr-dialog'
 import { useAccount } from '@/contexts/account-context'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -38,7 +39,7 @@ import Card, { CardHeader } from '@/components/shared/card'
 import Dialog from '@/components/shared/dialog'
 import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isForbidden } from '@/components/shared/api-error-message'
 import Select from '@/components/shared/select'
 import { EntityKindDialog, EntityKindPickerField } from '@/components/shared/entity-picker-sources'
 import { TextField } from '@/components/shared/text-field'
@@ -78,9 +79,43 @@ function suggestRef(name: string): string {
   return /^[a-z0-9]/.test(ascii) ? ascii.slice(0, 64) : ''
 }
 
+/** 名前から作れないとき（日本語の名前など）の末尾の文字。英小文字と数字だけで、重なったら作り直す。 */
+export function randomRef(): string {
+  const alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
+  const bytes = crypto.getRandomValues(new Uint8Array(8))
+  return `line-${Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')}`
+}
+
+/** 自動で作り直して発行し直す回数の上限。 */
+const AUTO_REF_RETRIES = 3
+
 /** 保存日時（実データ）を「M月d日 H:mm」にする。壊れていたら出さない。 */
 function formatSavedAt(value: string): string {
   return polishFormatDate(value, { style: 'detail', fallback: '' })
+}
+
+const UNVERIFIED_PUBLISH = '発行できたかを確かめられませんでした。一覧で同じ名前のURLが無いかを見てから、もう一度発行してください。'
+
+/** この店に、送った中身どおりに作られたリンクか（名前だけの一致では自分の物と見なさない）。 */
+function sameRoute(route: EntryRoute, sent: CreateEntryRouteInput, accountId: string): boolean {
+  const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null)
+  return route.lineAccountId === accountId
+    && route.name === sent.name
+    && same(route.genre, sent.genre)
+    && same(route.tagId, sent.tagId)
+    && same(route.scenarioId, sent.scenarioId)
+    && same(route.introTemplateId, sent.introTemplateId)
+    && same(route.poolId, sent.poolId)
+    && same(route.redirectUrl, sent.redirectUrl)
+    && route.isActive === (sent.isActive ?? true)
+    && Boolean(route.couponEnabled) === Boolean(sent.couponEnabled)
+    && (!sent.couponEnabled || (same(route.couponAssetId, sent.couponAssetId) && same(route.couponAudience, sent.couponAudience)))
+}
+
+type CandidateKindStatus = 'loading' | 'ready' | 'error' | 'forbidden'
+/** 候補に無い操作の対象の呼び方。読み終えて無い時だけ「今は選べません」と言う。 */
+function missingTitle(status: CandidateKindStatus): string {
+  return status === 'loading' ? '読み込み中…' : status === 'error' ? '読み込めませんでした' : status === 'forbidden' ? '見る権限がありません' : '今は選べません'
 }
 
 export default function InflowCreateV8() {
@@ -116,8 +151,13 @@ function InflowCreate() {
   const [genres, setGenres] = useState<EntryRouteGenre[]>([])
   const [candidatesError,setCandidatesError]=useState(false)
   const [candidatesLoading,setCandidatesLoading]=useState(true)
+  const [kindStatus, setKindStatus] = useState<Record<'tag' | 'template' | 'scenario', CandidateKindStatus>>({ tag: 'loading', template: 'loading', scenario: 'loading' })
   const [candidatesRetry,setCandidatesRetry]=useState(0)
-  const [refCode, setRefCode] = useState(initialRef || suggestRef(initialName))
+  /* 名前から作れない間に使う自動の文字。名前を打つたびには変えない。 */
+  const [autoRef, setAutoRef] = useState(randomRef)
+  const [refCode, setRefCode] = useState(() => initialRef || suggestRef(initialName) || autoRef)
+  /* 発行できたリンク。QR と URL の窓を出し、閉じたら一覧へ戻る。 */
+  const [published, setPublished] = useState<(QrRoute & { id: string }) | null>(null)
   const [refTouched, setRefTouched] = useState(initialRef !== '')
   const [tagId, setTagId] = useState('')
   const [scenarioId, setScenarioId] = useState('')
@@ -132,7 +172,6 @@ function InflowCreate() {
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [pools, setPools] = useState<TrafficPool[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
-  const [pruneNotice, setPruneNotice] = useState<string | null>(null)
   /* 発行が 409（見分けるための文字が使用中）で返り、同じ文字の発行済みリンクが見つかったときだけ立つ。 */
   const [conflict, setConflict] = useState<EntryRoute | null>(null)
   const [showCompare, setShowCompare] = useState(false)
@@ -147,6 +186,9 @@ function InflowCreate() {
     let cancelled = false
     setCandidatesError(false)
     setCandidatesLoading(true)
+    // 前のアカウントの候補を、次の一覧が届く前や読めなかった時に残さない。
+    setTags([]); setScenarios([]); setTemplates([])
+    setKindStatus({ tag: 'loading', template: 'loading', scenario: 'loading' })
     /* プールは補助データ。機能がオフでも発行画面は止めない。有効と分からない限り口を呼ばない。 */
     const poolsRequest: Promise<ApiResponse<TrafficPool[]>> = isPoolsFeatureAvailable().then((ok) =>
       ok ? api.pools.list({ suppressFeatureDisabledEvent: true }) : { success: false as const, error: 'feature_disabled' },
@@ -163,31 +205,29 @@ function InflowCreate() {
     ]).then(([t, s, p, tp, tg, g]) => {
       if (cancelled) return
       setCandidatesLoading(false)
+      const statusOf = (result: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus =>
+        result.status === 'fulfilled' && result.value.success ? 'ready' : result.status === 'rejected' && isForbidden(result.reason) ? 'forbidden' : 'error'
+      setKindStatus({ tag: statusOf(t), template: statusOf(tp), scenario: statusOf(s) })
+      // 「使える」と知らせた種類は、ほかの口が失敗しても候補を入れる（使えるのに空で「今は選べません」と出さない）。
+      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
+      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
+      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       const required=[t,s,tp,tg,g]
       if(required.some(result=>result.status==='rejected'||!result.value.success)||p.status==='rejected'||(!p.value.success&&p.value.error!=='feature_disabled')){setCandidatesError(true);return}
-      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
       if (tg.status === 'fulfilled' && tg.value.success) setTagGroups(tg.value.data)
-      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
       if (p.status === 'fulfilled' && p.value.success) setPools(p.value.data)
-      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       if (g.status === 'fulfilled' && g.value.success) setGenres(g.value.data)
     })
     return () => { cancelled = true }
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。
   }, [selectedAccountId,candidatesRetry])
 
-  /* 新しい候補にない選択は解除し、解除したときだけ帯で知らせる。 */
-  useEffect(() => {
-    const tagIds = new Set(tags.map((tag) => tag.id))
-    const scenarioIds = new Set(scenarios.map((scenario) => scenario.id))
-    const templateIds = new Set(templates.map((template) => template.id))
-    let removed = 0
-    if (tagId && !tagIds.has(tagId)) { setTagId(''); removed += 1 }
-    if (scenarioId && !scenarioIds.has(scenarioId)) { setScenarioId(''); removed += 1 }
-    if (introTemplateId && !templateIds.has(introTemplateId)) { setIntroTemplateId(''); removed += 1 }
-    if (removed > 0) setPruneNotice(`選んでいた候補のうち${removed} 件は、今のアカウントにないため外しました。選び直してください。`)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags, scenarios, templates])
+  /* 候補を最後まで読めて、今のアカウントに無いと分かった選択だけを数える。値は外さず、選び直すまで発行しない。 */
+  const candidatesKnown = !candidatesLoading && !candidatesError
+  const staleCount = candidatesKnown
+    ? [tagId && !tags.some((tag) => tag.id === tagId), scenarioId && !scenarios.some((scenario) => scenario.id === scenarioId), introTemplateId && !templates.some((template) => template.id === introTemplateId)].filter(Boolean).length
+    : 0
+  const staleReason = staleCount ? `選んでいた候補のうち${staleCount}件は、今のアカウントにありません。選び直してください。` : null
 
   const validRef = REF_PATTERN.test(refCode)
   const workerBase = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '')
@@ -195,10 +235,10 @@ function InflowCreate() {
   const previewUrl = validRef ? `${workerBase}/r/${refCode}` : ''
 
   const dirty = Boolean(
-    (name && name !== initialName) || genre || newGenre || (refCode && refCode !== initialRef && refCode !== suggestRef(initialName))
+    (name && name !== initialName) || genre || newGenre || (refTouched && refCode && refCode !== initialRef)
     || coupon.couponEnabled || coupon.couponAssetId || tagId || scenarioId || introTemplateId || poolId || redirectUrl || !isActive,
   )
-  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving })
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
@@ -224,10 +264,48 @@ function InflowCreate() {
     return true
   }
 
+  /*
+   * 発行は同時に1つだけ（続けて押しても1回）。作り直しの間も鍵は外さず、最後にだけ外す。
+   * 末尾ごとに、この画面から見た持ち主を覚える（末尾を書き換えたら別の末尾として扱う）。
+   * - 'unknown'：送ったが応答が分からず、作れたかをまだ確かめられていない。確かめられるまで、この末尾では送らない。
+   * - 'foreign'：使用中と返り、ほかの人の物と分かった。応答が分からない時も自分の物として引き取らない。
+   * 一度でも応答の分からなかった末尾は、使用中と返っても自動で作り直さない（自分の物が後から出来ていることがある）。
+   */
+  const publishingRef = useRef(false)
+  const refOwners = useRef(new Map<string, 'unknown' | 'foreign'>())
+  const everUnknown = useRef(new Set<string>())
+  const doSave = async (): Promise<void> => {
+    if (publishingRef.current || published) return
+    publishingRef.current = true
+    try { await publishOnce() } finally { publishingRef.current = false; if (saveScope.current.active) setSaving(false) }
+  }
+
+  /*
+   * 送った中身と同じリンクがこの店にあれば、発行済みとして出す。
+   * 'adopted'＝出した、'absent'＝無かった、'unverified'＝一覧を読めず確かめられなかった。
+   */
+  const adoptIfCreated = async (sent: CreateEntryRouteInput, accountId: string): Promise<'adopted' | 'absent' | 'unverified'> => {
+    let routes: EntryRoute[]
+    try {
+      const listed = await api.entryRoutes.list(accountId)
+      if (!listed.success) return 'unverified'
+      routes = listed.data
+    } catch {
+      return 'unverified'
+    }
+    const existing = routes.find((route) => route.refCode === sent.refCode && sameRoute(route, sent, accountId))
+    if (!existing) return 'absent'
+    notifySaved('友だち追加URLを発行しました。')
+    disarm()
+    setPublished({ id: existing.id, refCode: existing.refCode, name: existing.name, genre: existing.genre ?? null, isActive: existing.isActive, couponEnabled: existing.couponEnabled ?? sent.couponEnabled })
+    return 'adopted'
+  }
+
   /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
-  const doSave = async () => {
-    if(candidatesError || candidatesLoading)return
-    if (!validateFields()) return
+  const publishOnce = async (refOverride?: string, autoRetry = 0): Promise<void> => {
+    if(candidatesError || candidatesLoading || staleReason)return
+    if (refOverride === undefined && !validateFields()) return
+    const ref = (refOverride ?? refCode).trim()
     if (!selectedAccountId) {
       setSaveError('LINEアカウントを選んでください（画面上部で選べます）')
       return
@@ -236,32 +314,63 @@ function InflowCreate() {
     const current = () => scope.active && saveScope.current === scope
     setSaving(true)
     setSaveError(null)
+    const genreName = genre === '__new' ? newGenre.trim() : genre
+    const sent: CreateEntryRouteInput = {
+      name: name.trim(),
+      genre: genreName || null,
+      refCode: ref,
+      tagId: tagId || null,
+      scenarioId: scenarioId || null,
+      introTemplateId: introTemplateId || null,
+      poolId: poolId || null,
+      redirectUrl: redirectUrl.trim() || null,
+      isActive,
+      lineAccountId: selectedAccountId,
+      ...coupon,
+    }
+    if (refOwners.current.get(ref) === 'unknown') {
+      /* 前に送って応答の分からなかった末尾：送る前に作れていたかを確かめる。確かめられない間は送らない。 */
+      const found = await adoptIfCreated(sent, selectedAccountId)
+      if (!current()) return
+      if (found === 'adopted') { refOwners.current.delete(ref); return }
+      if (found === 'unverified') { setSaveError(UNVERIFIED_PUBLISH); return }
+      refOwners.current.delete(ref)
+    }
     try {
-      const genreName = genre === '__new' ? newGenre.trim() : genre
-      const res = await api.entryRoutes.create({
-        name: name.trim(),
-        genre: genreName || null,
-        refCode: refCode.trim(),
-        tagId: tagId || null,
-        scenarioId: scenarioId || null,
-        introTemplateId: introTemplateId || null,
-        poolId: poolId || null,
-        redirectUrl: redirectUrl.trim() || null,
-        isActive,
-        lineAccountId: selectedAccountId,
-        ...coupon,
-      })
+      const res = await api.entryRoutes.create(sent)
       if (!current()) return
       if (!res.success) throw new Error(res.error)
       notifySaved('友だち追加URLを発行しました。')
-      router.push(createPageReturnHref('/inflow-links', res.data.id))
+      // 発行した直後に QR コードと URL を見せる（コピー・QR の保存はこの窓から）。閉じたら一覧へ戻る。
+      disarm()
+      setPublished({ id: res.data.id, refCode: res.data.refCode ?? ref, name: res.data.name ?? name.trim(), genre: res.data.genre ?? null, isActive: res.data.isActive ?? isActive, couponEnabled: res.data.couponEnabled ?? coupon.couponEnabled })
     } catch (error) {
       if (!current()) return
       const fieldFailure = saveErrors.capture(error);
 
+      const known = error instanceof ApiError && error.status >= 400 && error.status < 500
+      const taken = error instanceof ApiError && error.status === 409
+      if (!known && refOwners.current.get(ref) !== 'foreign') {
+        /* 応答が分からない：まず作れていたかを確かめる。確かめられなければ、確かめられるまでこの末尾では送らない。 */
+        refOwners.current.set(ref, 'unknown')
+        everUnknown.current.add(ref)
+        const found = await adoptIfCreated(sent, selectedAccountId)
+        if (found === 'adopted') { refOwners.current.delete(ref); return }
+        if (!current()) return
+        if (found === 'unverified') { setSaveError(UNVERIFIED_PUBLISH); return }
+      }
+      if (taken) refOwners.current.set(ref, 'foreign')
+      if (taken && !everUnknown.current.has(ref) && !refTouched && autoRetry < AUTO_REF_RETRIES) {
+        /* 自動で作った文字がほかのリンクと重なった。作り直してそのまま発行し直す（人が決めた文字は勝手に変えない）。 */
+        const next = randomRef()
+        setAutoRef(next)
+        setRefCode(next)
+        await publishOnce(next, autoRetry + 1)
+        return
+      }
       if (error instanceof ApiError && error.status === 409) {
         /* 見分けるための文字が使用中。同じ文字の発行済みリンクを探して比べられるようにする。 */
-        const existing = await findRouteByRef(refCode.trim(), selectedAccountId)
+        const existing = await findRouteByRef(ref, selectedAccountId)
         if (!current()) return
         if (existing) {
           setConflict(existing)
@@ -275,8 +384,6 @@ function InflowCreate() {
       setSaveError(describeApiFailure(error, '発行', {
         scope: 'store',
       })) }
-    } finally {
-      if (current()) setSaving(false)
     }
   }
 
@@ -420,7 +527,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]) ?? staleReason, onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}
@@ -428,7 +535,7 @@ function InflowCreate() {
       )} dirty={false}
     >
       {candidatesError?<ListState kind="error" title="候補を読み込めませんでした" onRetry={()=>setCandidatesRetry(value=>value+1)}/>:null}
-      {pruneNotice ? <Notice tone="warn" message={pruneNotice} onClose={() => setPruneNotice(null)} /> : null}
+      {staleReason ? <Notice tone="warn" message={staleReason} /> : null}
       {saveError ? <Notice tone="danger" message={saveError} onClose={() => setSaveError(null)} /> : null}
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-where">
@@ -438,7 +545,7 @@ function InflowCreate() {
             onChange={event => {
               setName(event.target.value)
               setFieldErrors(previous => ({ ...previous, 'ir-name': '' }))
-              if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
+              if (!refTouched) { setRefCode(suggestRef(event.target.value) || autoRef); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
               if (saveError) setSaveError(null)
             }} placeholder="夏のInstagram投稿" />
           <div className={styles.field}>
@@ -473,7 +580,7 @@ function InflowCreate() {
             aria-describedby={fieldErrors['ir-redirect'] ? 'ir-redirect-error' : undefined}
           /></SaveErrorField>
 <FieldError id="ir-redirect-error">{fieldErrors['ir-redirect']}</FieldError></Field>
-        <Field label="見分けるための文字（URL の最後に付く）" required><SaveErrorField names={["refCode","refTouched","ref_code","ref_touched"]}><TextField
+        <Field label="見分けるための文字（URL の最後に付く）" required note="半角英数字・_・ハイフン（1〜64文字）"><SaveErrorField names={["refCode","refTouched","ref_code","ref_touched"]}><TextField
             id="ir-ref"
             type="text"
             value={refCode}
@@ -482,7 +589,7 @@ function InflowCreate() {
             aria-invalid={Boolean(fieldErrors['ir-ref']) || (refCode !== '' && !validRef)}
             aria-describedby={fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? 'ir-ref-error' : undefined}
           /></SaveErrorField>
-{fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? <FieldError id="ir-ref-error">半角英数字・_・ハイフンで1〜64文字にしてください</FieldError> : null}</Field>
+{fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? <FieldError id="ir-ref-error">半角英数字・_・ハイフンで1〜64文字にしてください</FieldError> : !refTouched ? <p className={styles.cardNote}>自動で作りました。ほかと重なったら作り直して発行します。直したいときは書き換えてください。</p> : null}</Field>
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-account">
@@ -520,7 +627,7 @@ function InflowCreate() {
               id: string }>
               value={[
           ...(tagId ? [{ kind: 'tag', id: tagId }] : []), ...(introTemplateId ? [{ kind: 'template', id: introTemplateId }] : []), ...(scenarioId ? [{ kind: 'scenario', id: scenarioId }] : []),
-        ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? '未設定'}
+        ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? (action.id ? missingTitle(kindStatus[action.kind as 'tag' | 'template' | 'scenario']) : '未設定')}
               onChange={next => { setTagId(next.find(action => action.kind === 'tag')?.id ?? ''); setIntroTemplateId(next.find(action => action.kind === 'template')?.id ?? ''); setScenarioId(next.find(action => action.kind === 'scenario')?.id ?? '') }}
           choices={([
                 { id: 'tag' as const, label: 'タグを付ける', items: tags, selected: tagId },
@@ -529,13 +636,13 @@ function InflowCreate() {
           ]).filter(kind => !kind.selected).map(kind => ({ id: kind.id, label: kind.label, make: () =>({ kind: kind.id, id: '' }),
           picker:{ title: `${kind.label}対象を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
           reorderable={false}
-          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
+          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} candidatesStatus={kindStatus[action.kind as 'tag' | 'template' | 'scenario']} onRetryCandidates={() => setCandidatesRetry(value => value + 1)} onChange={id => update({ ...action, id })}
             />}
             /></SaveErrorField>
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-url">
-        <CardHeader size="stacked" titleId="ir-new-url" title={<>発行される URL</>} meta={<>発行したあと、一覧の「…」から QR コードと URL をコピーできます</>} />
+        <CardHeader size="stacked" titleId="ir-new-url" title={<>発行される URL</>} meta={<>発行するとすぐ QR コードと URL が出ます。あとで一覧の「…」からも出せます</>} />
         <div className={styles.urlBox}>
           <Link2 size={16} aria-hidden="true" className={styles.urlIcon} />
           <span className={styles.urlText} title={previewUrl || undefined}>{previewUrl || `例：${workerBase}/r/summer-ig`}</span>
@@ -572,6 +679,7 @@ function InflowCreate() {
         </p>
       </Dialog>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した友だち追加URL" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      {published ? <QrDialog route={published} onClose={() => router.push(createPageReturnHref('/inflow-links', published.id))} /> : null}
     </CreatePage></SaveErrorScope>
   )
 }

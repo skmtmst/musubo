@@ -1,3 +1,5 @@
+import { restaurantAttendanceWarning } from '../services/restaurant-attendance-warning.js';
+import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
 import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
@@ -84,10 +86,10 @@ export const put__api_restaurant_test_tables_layout_1 = async (c: Context<Env, "
   ), eligible AS MATERIALIZED (SELECT t.id FROM rt_tables t JOIN positions p ON p.id=t.id WHERE t.store_id=?)
   UPDATE rt_tables SET confirmation_revision=confirmation_revision+1, floor_x=(SELECT x FROM positions WHERE id=rt_tables.id),floor_y=(SELECT y FROM positions WHERE id=rt_tables.id),
     join_group=(SELECT join_group FROM positions WHERE id=rt_tables.id),updated_at=datetime('now')
-    WHERE id IN (SELECT id FROM eligible) AND (SELECT COUNT(*) FROM eligible)=? AND changes()=1`)
+    WHERE id IN (SELECT id FROM eligible) AND (SELECT COUNT(*) FROM eligible)=? AND changes()=1 RETURNING id`)
     .bind(JSON.stringify(rows), body.storeId, rows.length)]);
   if(!result[0].meta.changes)return c.json({success:false,code:'version_conflict',error:'座席図を読み直してください'},409);
-  if (result[1].meta.changes !== rows.length) return c.json({ success: false, error: '卓が見つかりません。配置を読み直してください' }, 404);
+  if (result[1].results.length !== rows.length) return c.json({ success: false, error: '卓が見つかりません。配置を読み直してください' }, 404);
   return c.json({ success: true, data: { tables: rows } });
 };
 
@@ -375,11 +377,12 @@ export const put__api_restaurant_test_opening_hours_9 = async (c: Context<Env, "
   const policy = body.lateArrivalPolicy;
   if (policy != null && (typeof policy !== 'object' || !Number.isInteger(policy.cancelAfterMinutes) || policy.cancelAfterMinutes<1 || policy.cancelAfterMinutes>1440 || typeof policy.message!=='string' || !policy.message.trim() || Array.from(policy.message).length>1000)) return inputError(c, {success:false,error:'遅刻の取消分数と案内文を確認してください'}, 400, ["lateArrivalPolicy"]);
   const db = dbFor(c.env, storeId);
-  const result = body.expectedVersion === 0
+  const save = body.expectedVersion === 0
     ? await db.prepare(`INSERT INTO rt_opening_hours_settings (store_id, hours_json, updated_by, late_cancel_after_minutes, late_arrival_message) VALUES (?, ?, ?, ?, ?) ON CONFLICT(store_id) DO NOTHING`)
-      .bind(storeId, JSON.stringify(hours), c.get('staff')?.id || '管理者',policy?.cancelAfterMinutes??null,policy?.message.trim()??null).run()
+      .bind(storeId, JSON.stringify(hours), c.get('staff')?.id || '管理者',policy?.cancelAfterMinutes??null,policy?.message.trim()??null)
     : await db.prepare(`UPDATE rt_opening_hours_settings SET hours_json = ?, version = version + 1, updated_by = ?, updated_at = datetime('now'), late_cancel_after_minutes=CASE WHEN ? THEN ? ELSE late_cancel_after_minutes END, late_arrival_message=CASE WHEN ? THEN ? ELSE late_arrival_message END
-      WHERE store_id = ? AND version = ?`).bind(JSON.stringify(hours), c.get('staff')?.id || '管理者',Number(policy!==undefined),policy?.cancelAfterMinutes??null,Number(policy!==undefined),policy?.message.trim()??null,storeId, body.expectedVersion).run();
+      WHERE store_id = ? AND version = ?`).bind(JSON.stringify(hours), c.get('staff')?.id || '管理者',Number(policy!==undefined),policy?.cancelAfterMinutes??null,Number(policy!==undefined),policy?.message.trim()??null,storeId, body.expectedVersion);
+  const [result]=await db.batch([save,inventoryReviewStatement(db,storeId,'opening_hours_saved')]);
   if (!result.meta.changes) return c.json({ success: false, error: 'ほかの担当者が先に保存しました。読み直してください' }, 409);
   return c.json({ success: true, data: { storeId, hours, version: body.expectedVersion! + 1 } });
 };
@@ -686,12 +689,13 @@ export const get__api_restaurant_test_reservations_day_24 = async (c: Context<En
   const store = await db.prepare('SELECT timezone FROM rt_stores WHERE id = ?').bind(storeId).first<{ timezone: string }>();
   const from = restaurantCivilTime(date, 0, store!.timezone);
   const to = restaurantCivilTime(date, 1440, store!.timezone);
+  const now = new Date();
   const rows = await db.prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
     FROM rt_reservations r JOIN rt_stores s ON s.id = r.store_id
     LEFT JOIN rt_tables t ON t.id = r.table_id LEFT JOIN rt_menu_items m ON m.id = r.course_id
     WHERE r.store_id = ? AND datetime(r.starts_at) < datetime(?) AND datetime(r.ends_at) > datetime(?)
     ORDER BY r.starts_at, r.id`).bind(storeId, to, from).all();
-  return c.json({ success: true, data: { date, reservations: (rows.results as Array<Record<string, unknown>>).map(row => sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) })), closures: (await closuresForRange(db, storeId, from, to)).map(publicClosure) } });
+  return c.json({ success: true, data: { date, reservations: (rows.results as Array<Record<string, unknown>>).map(row => ({ ...sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }), attendanceWarning: restaurantAttendanceWarning({ ...row, store_timezone: store!.timezone }, now) })), closures: (await closuresForRange(db, storeId, from, to)).map(publicClosure) } });
 };
 
 export const get__api_restaurant_test_customers_history_25 = async (c: Context<Env, "/api/restaurant-test/customers/history">) => {

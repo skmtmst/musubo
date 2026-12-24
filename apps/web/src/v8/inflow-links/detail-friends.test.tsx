@@ -80,10 +80,10 @@ describe('流入経路の詳細（WEB035/036）', () => {
     friendsFor = async () => json({ success: true, data: { friends: [{ id: 'f1', displayName: '来た友だち', trackedAt: '2026-10-01T00:00:00Z', currentStatus: 'active' }] } })
     await act(async () => { root.render(<InflowDetailV8 />) })
     await settle()
-    expect(host.textContent).toContain('タグ「VIP」を付けて')
+    // 設定したタグは設定の欄にだけ出し、来た人の行には混ぜない。
+    expect(document.getElementById('route-tag')?.closest('[data-entity-picker-field]')?.textContent).toContain('VIP')
     const row = [...host.querySelectorAll('tbody tr')].find((element) => element.textContent?.includes('来た友だち'))
     expect(row).toBeTruthy()
-    expect(row?.querySelectorAll('td')[4].textContent).toBe('—')
     expect(row?.textContent).not.toContain('VIP')
   })
 
@@ -92,7 +92,7 @@ describe('流入経路の詳細（WEB035/036）', () => {
     await act(async () => { root.render(<InflowDetailV8 />) })
     await settle()
     expect(host.textContent).toContain('この経路から来た友だちを読み込めませんでした')
-    expect(host.textContent).not.toContain('この経路から来た友だちは、まだいません')
+    expect(host.textContent).not.toContain('まだ友だちはいません')
   })
 
   it('A の友だちが遅れて届いても、B の数のまま', async () => {
@@ -113,58 +113,47 @@ describe('流入経路の詳細（WEB035/036）', () => {
   })
 })
 
-describe('R11: 流入後の成果の帯は4枚、5つ目は下の1行', () => {
-  it('返金・取消は帯の下の短い1行で注文明細へ行ける', async () => {
-    await act(async () => { root.render(<InflowDetailV8 />) })
-    await settle()
-    const band = host.querySelector('[aria-label="流入後の成果"]')
-    expect(band).not.toBeNull()
-    // 帯の中は4枚だけ。
-    expect(band!.querySelectorAll('[data-kpi-presentation]').length).toBe(4)
-    // 5つ目は帯の外の短い1行。
-    expect(host.textContent).toContain('返金・取消')
-    const go = [...host.querySelectorAll('button')].find((button) => button.textContent === '注文明細へ →')
-    expect(go).not.toBeUndefined()
-    expect(go!.closest('[aria-label="流入後の成果"]')).toBeNull()
-    await act(async () => { go!.click() })
-    await settle()
-    const toggle = [...host.querySelectorAll('button')].find((button) => button.textContent === '注文を見る')
-    expect(toggle?.getAttribute('aria-expanded')).toBe('true')
+it('誰も来ていない経路は、表やタブの代わりに次にすることを出す', async () => {
+  const base = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const { pathname } = new URL(String(input))
+    if (pathname.endsWith('/funnel')) return json({ success: true, data: funnel(0) })
+    if (pathname.endsWith('/orders')) return json({ success: true, data: { refCode: 'ref-a', total: 0, summary: { refunded: 0, cancelled: 0, totalAmount: 0, refundedAmount: 0 }, items: [] } })
+    return base(input)
   })
+  await act(async () => { root.render(<InflowDetailV8 />) }); await settle()
+  expect(host.textContent).toContain('まだ友だちはいません')
+  expect(host.textContent).toContain('ポスターを店頭に貼るか、URLを送ると、ここに並びます。')
+  expect(host.querySelector('[role="tablist"]')).toBeNull()
+})
+
+it('友だちは来ていなくても、数が読めない間は「まだいません」だけにしない', async () => {
+  const base = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => new URL(String(input)).pathname.endsWith('/funnel') ? json({ success: false }, 503) : base(input))
+  await act(async () => { root.render(<InflowDetailV8 />) }); await settle()
+  expect(host.querySelector('[role="tablist"]')).toBeTruthy()
+  const band = host.querySelector('[data-kpi-strip]')!
+  expect(band.textContent).toContain('読み込めませんでした')
+  expect(band.textContent).not.toMatch(/(^|[^0-9])0(回|人|件)/)
 })
 
 describe('月の区切りは日本時間（WEB038）', () => {
   it('日本時間で10月1日1時の友だちは10月に数える', async () => {
-    const { monthKeyOf } = await import('./detail')
+    const { monthKeyOf } = await import('./detail-months')
     expect(monthKeyOf('2026-09-30T16:00:00.000Z')).toBe('2026-10')
     expect(monthKeyOf('2026-09-30T14:00:00.000Z')).toBe('2026-09')
   })
 })
 
-it('操作の案内はその後のメニューを指す', async () => {
-  await act(async () => { root.render(<InflowDetailV8 />) }); await settle()
-  expect(host.textContent).toContain('「その後」の「…」から')
-  expect(host.textContent).not.toContain('右上の「…」から')
-})
-
-it('停止中の経路はメニューに停止や再開を出さず、帯から再開できる', async () => {
+it('停止中の経路は「…」から再開でき、止める項目は出さない', async () => {
   routeActive = false
   await act(async () => { root.render(<InflowDetailV8 />) }); await settle()
-  const menu = host.querySelector<HTMLButtonElement>('button[aria-label^="この経路の操作"]')!
-  await act(async () => { menu.click() })
-  const menuItems = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)
-  expect(menuItems).not.toContain('受付を止める')
-  expect(menuItems).not.toContain('受付を再開する')
-  expect([...host.querySelectorAll('button')].some(button => button.textContent?.includes('受付を再開する'))).toBe(true)
+  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="この経路の操作"]')!.click() })
   const entries = [...document.querySelectorAll('[role="menuitem"]')]
+  const labels = entries.map(node => node.textContent)
+  expect(labels).not.toContain('受付を止める')
+  expect(labels).toContain('受付を再開する')
   expect(entries.find(node => node.textContent === '別リンクへ送る')?.querySelector('svg.lucide-arrow-right')).toBeTruthy()
-})
-
-it('読み込み中は停止も再開も対象にしない', async () => {
-  const { routeMenuState } = await import('./detail')
-  expect(routeMenuState(null)).toBeNull()
-  expect(routeMenuState({ isActive: true })).toBe('stop')
-  expect(routeMenuState({ isActive: false })).toBeNull()
 })
 
 it('経路の取得中は再開する操作や案内を出さない', async () => {
@@ -175,12 +164,12 @@ it('経路の取得中は再開する操作や案内を出さない', async () =
   })
   await act(async () => { root.render(<InflowDetailV8 />) }); await settle()
   expect(host.textContent).not.toContain('受付を再開する')
-  expect(host.querySelector('button[aria-label^="この経路の操作"]')).toBeNull()
+  expect(host.querySelector('button[aria-label="この経路の操作"]')).toBeNull()
 })
 
 it('受付を止めると削除には共通メニューの印を付ける', async () => {
   await act(async () => { root.render(<InflowDetailV8 />) }); await settle()
-  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label^="この経路の操作"]')!.click() })
+  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="この経路の操作"]')!.click() })
   const entries = [...document.querySelectorAll('[role="menuitem"]')]
   expect(entries.find(node => node.textContent === '受付を止める')?.querySelector('svg.lucide-pause')).toBeTruthy()
   expect(entries.find(node => node.textContent === '削除する')?.querySelector('svg.lucide-trash-2')).toBeTruthy()

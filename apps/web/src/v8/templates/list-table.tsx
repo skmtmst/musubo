@@ -8,8 +8,9 @@ import { isRichVideoTemplate } from './list-model'
 import AccountRequiredState from '@/components/shared/account-required-state'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import BulkBar from '@/components/shared/bulk-bar'
+import type { BulkRunnerMark } from '@/components/shared/bulk-runner'
 import Button from '@/components/shared/button'
-import Checkbox,{ UnavailableSelection } from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
 import type { InsertTokenNames } from '@/components/shared/insert-tokens'
@@ -21,7 +22,6 @@ import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import { RovingTbody } from '@/components/shared/row-roving'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -59,6 +59,7 @@ type RenderTemplateListContext = {
   openMenuId: string | null
   openMove: (ids: string[]) => void
   removableSelected: Template[]
+  bulkRunner: BulkRunnerMark
   rowMenuItems: (t: Template) => ActionMenuItem[]
   sectionWord: "リッチビデオのテンプレート" | "質問のテンプレート" | "メッセージのテンプレート"
   selectedAccountId: string | null
@@ -70,6 +71,10 @@ type RenderTemplateListContext = {
   setOpenMenuId: Dispatch<SetStateAction<string | null>>
   setPendingBulkDelete: Dispatch<SetStateAction<Template[] | null>>
   setSelectedIds: Dispatch<SetStateAction<Set<string>>>
+  /** 権限を確かめている間。鍵や「閲覧のみ」を出さず、押せないだけにする。 */
+  leadPending: boolean
+  /** 条件を1つにした文字。見出しの四角へ渡す（変わったら一覧が選択を外す）。 */
+  selectionResetKey: string
   shownItems: Template[]
   templates: Template[]
   tokenNames: InsertTokenNames
@@ -83,7 +88,7 @@ type RenderTemplateListContext = {
 const KIND_ICONS = { image: ImageIcon, flex: LayoutTemplate, carousel: GalleryHorizontal, question: HelpCircle, video: Video } as const
 const kindIcon = (kind: string) => Object.prototype.hasOwnProperty.call(KIND_ICONS, kind) ? KIND_ICONS[kind as keyof typeof KIND_ICONS] : FileText
 
-export function renderTemplateList({ accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref, createLabel, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove, removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view }: RenderTemplateListContext) {
+export function renderTemplateList({ leadPending, selectionResetKey, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref, createLabel, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove, removableSelected, bulkRunner, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view }: RenderTemplateListContext) {
   return (accountLoading || view === 'loading' ? (
     <div className={styles.skeletonRows} aria-label="読み込み中" data-design-node="susGP">
       {[0, 1, 2, 3].map((i) => (
@@ -127,7 +132,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
         <div className={styles.tableWrap}>
           <DataTable presentation="template-list" columnSizing="content">
             <colgroup>
-              <col className={styles.colSelect} />
+              <ListLeadCol />
               <col />
               {narrow && <col className={styles.colKind} />}
               <col className={styles.colPublish} />
@@ -138,15 +143,15 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
             </colgroup>
             <thead>
               <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  {/* 閲覧のみ：対象外の枠と理由だけを残す（差し戻しH）。 */}
-                  {canMutateTemplates ? (<SaveErrorField names={["allOnPageSelected","all_on_page_selected"]}><Checkbox
-                      checked={allOnPageSelected}
-                      indeterminate={!allOnPageSelected && selectedCount > 0}
-                      onCheckedChange={() => toggleAllOnPage()}
-                      aria-label="このページのテンプレートをすべて選択"
-                    /></SaveErrorField>) : <UnavailableSelection label="このページのテンプレートをすべて選択" />}
-                </Th>
+                <ListLeadTh selection={{
+                  label: 'このページのテンプレートをすべて選択',
+                  resetKey: selectionResetKey,
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: () => { if (canMutateTemplates) toggleAllOnPage() },
+                  unavailableReason: canMutateTemplates || leadPending ? null : '閲覧のみのため選べません',
+                  disabled: leadPending,
+                }} />
                 <Th className={styles.headCell}>テンプレート</Th>
                 {narrow && <Th className={styles.headCell}>種類</Th>}
                 <Th className={styles.headCell}>公開</Th>
@@ -177,13 +182,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
                     onContextMenuCapture={() => setContextId(t.id)}
 
                   >
-                    <Td className={styles.selectCell}>
-                      {canMutateTemplates ? (<SaveErrorField names={[`shownItems.${saveFieldIndex}.id`,"id","t.id"]}><Checkbox
-                          checked={selectedIds.has(t.id)}
-                          onCheckedChange={() => toggleOne(t.id)}
-                          aria-label={`「${t.name}」を選択`}
-                        /></SaveErrorField>) : <UnavailableSelection label={`「${t.name}」を選択`} />}
-                    </Td>
+                    <ListLeadCell selection={{ label: `「${t.name}」を選択`, checked: selectedIds.has(t.id), onCheckedChange: () => { if (canMutateTemplates) toggleOne(t.id) }, unavailableReason: canMutateTemplates || leadPending ? null : '閲覧のみのため選べません', disabled: leadPending }} />
                     <NameCell
                       name={
                         <div className={styles.dotLine}>
@@ -264,7 +263,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
 
       {/* まとめての帯（選ぶと表の下に出る）：フォルダへ移す・まとめて削除。 */}
       {canMutateTemplates && selectedCount > 0 ? (
-        <BulkBar filtered={filterActive} count={selectedCount} total={filteredTemplates.length} onSelectAll={() => setSelectedIds(new Set(filteredTemplates.map(item => item.id)))} onClear={clearSelection}><Button
+        <BulkBar runner={bulkRunner} filtered={filterActive} count={selectedCount} total={filteredTemplates.length} onSelectAll={() => setSelectedIds(new Set(filteredTemplates.map(item => item.id)))} onClear={clearSelection}><Button
             type="button"
             variant="secondary"
             disabled={moving}
@@ -287,7 +286,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
             }}
           >
             <Trash2 size={16} aria-hidden="true" />
-            まとめて削除
+            まとめて削除する
           </Button></BulkBar>
       ) : null}
     </>

@@ -976,7 +976,7 @@ export async function updateAutomationDraft(
           AND current_draft_version_id = ?
           AND EXISTS (
             SELECT 1 FROM automation_versions WHERE id = ? AND automation_id = ?
-          )`,
+          ) RETURNING id`,
     ).bind(
       name, now, nextVersionId, folderId !== undefined ? 1 : 0, folderId ?? null, current.id, input.lineAccountId, expectedVersionId,
       nextVersionId, current.id,
@@ -997,7 +997,7 @@ export async function updateAutomationDraft(
   ];
   const before=input.transaction?.before??[];
   const results = await db.batch([...before,...statements,...(input.transaction?.after?.(nextVersionId)??[])]);
-  if ((results[before.length].meta?.changes ?? 0) !== 1 || (results[before.length+1].meta?.changes ?? 0) !== 1) {
+  if ((results[before.length].meta?.changes ?? 0) !== 1 || results[before.length+1].results.length !== 1) {
     throw new AutomationDraftError('version_conflict', '編集中の下書きが変わりました。再読み込みしてください');
   }
   // 版が新しくなったので札も変わる。画面はこれを次の突き合わせに使う。

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DeliveryMenuItem } from '@/lib/restaurant-delivery-api'
 import SoldOutBoard from './bulk'
+import type { BulkRunnerMark } from '@/components/shared/bulk-runner'
 
 afterEach(cleanup)
 
@@ -31,6 +32,7 @@ function baseProps(overrides: Partial<React.ComponentProps<typeof SoldOutBoard>>
     error: null,
     selected: ['menu-1'],
     busy: false,
+    runner: {} as BulkRunnerMark,
     busyItemId: null,
     canManage: true,
     onToggle: vi.fn(),

@@ -386,7 +386,7 @@ export default function HistoryTab() {
 
   return (
     <MileageFrame
-      explanation={ecSource ? 'ここはmusuboの過去の履歴です。現在の残高とランクはECと同期しています。' : '明細はあとから消せません。間違えて付けたときは「減らす」で取り消しの明細を足します。'}
+      explanation={ecSource ? 'ここはmusuboの過去の履歴です。現在の残高とランクはECと同期しています。' : '明細はあとから削除できません。間違えて付けたときは「減らす」で取り消しの明細を足します。'}
       actions={<div className={styles.headActions}>
         <Button onClick={exportCsv} disabled={!canExport}>
           <Download size={16} aria-hidden="true" /> CSVで書き出す

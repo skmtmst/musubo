@@ -102,7 +102,7 @@ describe('題と注意', () => {
 
   it('右の欄に、消すと条件から外れる注意を出す', () => {
     renderForm()
-    expect(screen.getByText('このタグを消すと、上の配信やフォームの条件から外れます。消す前に確認が出ます。')).toBeTruthy()
+    expect(screen.getByText('このタグを削除すると、上の配信やフォームの条件から外れます。削除する前に確認が出ます。')).toBeTruthy()
   })
 })
 

@@ -271,7 +271,10 @@ export default function scanOwnerRules() {
     const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
     if (!text) continue
     const c = css(el), size = parseFloat(c.fontSize), weight = Number(c.fontWeight)
-    if (size < 14 && weight < 500) add('thintext', el, { size, weight }, text)
+    // 顧客情報の欄の空の値（未設定・—など）だけは、値（600）と見分けるため 400 と決めてある。
+    // 共通部品 customer-info-panel が付ける印（data-empty-value と emptyValue の組）で、太さ 400 のときだけ数えない。
+    const customerInfoEmpty = el.hasAttribute('data-empty-value') && weight === 400 && [...el.classList].some(name => /^customer-info-panel_emptyValue(__|$)/.test(name))
+    if (size < 14 && weight < 500 && !customerInfoEmpty) add('thintext', el, { size, weight }, text)
   }
   // 同じ段の押せるもの同士は、外枠が 1px でも重ならない（予約管理の予約元と印刷が重なった）。
   // 欄の中に収めた印（消すボタンなど）は欄の内側にあるので数えない。見える範囲は切り抜きの内側だけ、

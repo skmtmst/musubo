@@ -223,7 +223,7 @@ describe('件数が不正な共通情報の削除', () => {
     deleteImpact.mockResolvedValue({ success: true, data: impactOf(notice, overrides) })
     await render()
     await click(byLabel('臨時のお知らせを選ぶ'))
-    await click(button('選択した共通情報を削除'))
+    await click(button('選択した共通情報を削除する'))
     expect(document.body.textContent).toContain('使用先を確認できないため削除できません。')
     expect(document.body.textContent).not.toContain('を削除しますか？')
     expect(deleteVar).not.toHaveBeenCalled()

@@ -91,8 +91,8 @@ export async function createTrafficPool(
   if (!accountIds.length || !accountIds.includes(input.activeAccountId)) throw new Error('Invalid pool membership');
   await db.batch([
     db.prepare(`INSERT INTO traffic_pools (id, slug, name, active_account_id, is_active, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 1, ?, ?)`)
-      .bind(id, input.slug, input.name, input.activeAccountId, now, now),
+      VALUES (?, CASE WHEN EXISTS (SELECT 1 FROM entry_route_slugs WHERE slug=?) THEN NULL ELSE ? END, ?, ?, 1, ?, ?)`)
+      .bind(id, input.slug, input.slug, input.name, input.activeAccountId, now, now),
     ...accountIds.map((accountId) => db.prepare(
       `INSERT INTO pool_accounts (id, pool_id, line_account_id, is_active, created_at) VALUES (?, ?, ?, 1, ?)`,
     ).bind(crypto.randomUUID(), id, accountId, now)),

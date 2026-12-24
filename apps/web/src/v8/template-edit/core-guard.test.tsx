@@ -86,7 +86,7 @@ describe('テンプレート保存応答の失敗補完と利用先リンクID�
     expect(screen.getByRole('link', { name: /リマインダ「前日案内」/ }).getAttribute('href')).toBe('/reminders/edit?id=rm%201%262')
     expect(screen.getByRole('link', { name: /リマインダ「当日案内」/ }).getAttribute('href')).toBe('/reminders/detail?id=rm%2F2%3Fz%3D9')
     expect(screen.getByRole('link', { name: /リッチメニュー「通常メニュー」/ }).getAttribute('href')).toBe('/rich-menus/edit?id=rg%2F1%23top')
-    expect(screen.getByRole('link', { name: /流入リンク「チラシ」/ }).getAttribute('href')).toBe('/inflow-links/detail?id=tl%261%3D2')
+    expect(screen.getByRole('link', { name: /友だち追加URL「チラシ」/ }).getAttribute('href')).toBe('/inflow-links/detail?id=tl%261%3D2')
 
     // success:false で error が空でも日本語の既定エラーを返す
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))

@@ -8,6 +8,7 @@ export default defineConfig({
     'scripts/visual-qa/first-message-dashboard.spec.mjs',
     'scripts/visual-qa/friends-interactions.spec.mjs',
     'scripts/visual-qa/inbox-narrow.spec.mjs',
+    'scripts/visual-qa/inbox-head-fit.spec.mjs',
     'scripts/visual-qa/busy-buttons.spec.mjs',
     'scripts/visual-qa/composer-toggle-wrap.spec.mjs',
     'apps/web/src/app/chats/inbox-673-behavior.spec.mjs',

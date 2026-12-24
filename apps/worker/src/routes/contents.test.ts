@@ -1027,10 +1027,10 @@ describe('メディアの削除', () => {
     expect(mocks.deleteMedia).not.toHaveBeenCalled();
   });
 
-  it('実体の削除後に、占有した操作としてDBの行を消す', async () => {
+  it('占有した操作としてDBの行を消してから、実体を最後に消す', async () => {
     await req('/api/media/md-1?accountId=account-1', 'DELETE');
     expect(mocks.deleteMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', expect.objectContaining({ lockId: 'file-scan-delete:media:md-1', r2Key: MEDIA.r2_key }));
-    expect(del.mock.invocationCallOrder[0]).toBeLessThan(mocks.deleteMedia.mock.invocationCallOrder[0]);
+    expect(del.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.deleteMedia.mock.invocationCallOrder[0]);
   });
   it('検査ファイルの削除と競合した素材は保管庫に触れない', async () => {
     const batch = vi.spyOn(env.DB, 'batch').mockRejectedValueOnce(new Error('malformed JSON'));
@@ -2634,10 +2634,10 @@ it('メディアは版の指定なし・古い版で保存しない', async () =
   expect(stale.status).toBe(409);
   expect(mocks.updateMedia).not.toHaveBeenCalled();
 });
-it('保管庫の削除に失敗したら記録を消さず再試行できる', async () => {
+it('保管庫の削除に失敗しても行の削除は戻さず、使われない実体だけが残る', async () => {
   vi.mocked(env.IMAGES.delete).mockRejectedValueOnce(new Error('R2 unavailable'));
   const response = await req('/api/media/md-1?accountId=account-1', 'DELETE');
-  expect(response.status).toBe(503);
-  expect(await response.json()).toMatchObject({ code: 'MEDIA_STORAGE_DELETE_FAILED' });
-  expect(mocks.deleteMedia).not.toHaveBeenCalled();
+  expect(response.status).toBe(200);
+  expect(mocks.deleteMedia).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(env.IMAGES.delete)).toHaveBeenCalledTimes(1);
 });

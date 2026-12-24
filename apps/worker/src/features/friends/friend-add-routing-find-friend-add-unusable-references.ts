@@ -22,7 +22,7 @@ import { type FriendAddSuppressReason, evaluateFriendAddSchedule, normalizeActio
  * 所有者が未設定（NULL）のタグ・シナリオも**使えない扱い**にする。
  * どのアカウントの持ち物か言い切れないものを、このアカウントの配信条件と
  * して読むと、他店の友だちを数える形になりうる。
- * 流入リンクだけは、保存時の契約（未設定＋同一テナントは可）にそろえる。
+ * 友だち追加URLだけは、保存時の契約（未設定＋同一テナントは可）にそろえる。
  * 友だち情報欄は `friend_field_scopes` の所属を見る（所属が無ければ共通）。
  * フォーム・対応マークは所属の置き場が無いので、存在だけを確かめる。
  */
@@ -544,8 +544,11 @@ export async function loadPublishedFriendAddCandidates(
         WHERE r.line_account_id = ? AND r.friend_kind = ?
           AND r.status = 'published' AND r.archived_at IS NULL
           AND (
-            (r.is_unknown_route_fallback = 0 AND ? IS NOT NULL AND EXISTS (
-              SELECT 1 FROM json_each(v.definition_snapshot, '$.routeIds') WHERE value = ?
+            (r.is_unknown_route_fallback = 0 AND (
+              json_type(v.definition_snapshot, '$.allRoutes') = 'true'
+              OR (? IS NOT NULL AND EXISTS (
+                SELECT 1 FROM json_each(v.definition_snapshot, '$.routeIds') WHERE value = ?
+              ))
             ))
             OR r.is_unknown_route_fallback = 1
           )

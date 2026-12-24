@@ -28,13 +28,16 @@ import TextLink from '@/components/shared/text-link'
 import { useAccount } from '@/contexts/account-context'
 import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
-import { Lock, Plus } from 'lucide-react'
+import { CalendarX2, Lock, Plus } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
+import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { QuietError, RestaurantShell, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
-import { KIND_LABEL, dayTitle, scopeText } from '@/v8/restaurant/closures/public/format/index'
+import { ClosureQuickAdd } from '@/v8/restaurant/closures/public/closure-quick-add/index'
+import { KIND_LABEL, dayTitle, scopeText, todayIn } from '@/v8/restaurant/closures/public/format/index'
 import { ReservationCreateDialog, type ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { CancelReservationDialog,EditReservationDialog,InboundTrialDialog,StopTableDialog,type ReservationPatch } from './dialogs'
 import { dayRange,monthRange,sameDay,toYmd,weekRange,type LedgerView } from './format'
@@ -49,8 +52,11 @@ import { isReservationInputError } from './edit-save-result'
 /** 一覧の見出しに出す期間の名前。 */
 const PERIOD_LABEL: Record<string, string> = { today: '今日の予約', past: '過去の予約', upcoming: '今後の予約' }
 
+/** 台帳の「…」から休業日・貸切を足す時の、押した時点の店と日。 */
+type ClosureEntry = { accountId: string; storeId: string; day: string }
+
 /* 頭の右：見方の切り替え（数はその月を取り直して今日・今週・今月で数える。遅い応答は捨てる）と主ボタン。 */
-export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCreate, onHold }: {
+export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCreate, onHold, onClosure }: {
   storePicker: ReactNode
   day: Date
   storeId: string
@@ -59,6 +65,7 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
   canWrite: boolean
   onCreate: (preset: ReservationCreatePreset) => void
   onHold: (preset: PhonePreset) => void
+  onClosure: (entry: ClosureEntry) => void
 }) {
   const {selectedAccountId}=useAccount()
   const role = useStaffRole()
@@ -89,6 +96,9 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
   const newLock = useNewBookingLockReason()
   const permissionLock = usePermissionLockReason(canWrite)
   const createLock = permissionLock ?? newLock ?? undefined
+  /* 休業日・貸切の口は「予約枠・在庫」の権限で開く。予約を変えられる人でも、そちらが無ければ押せない。 */
+  const canClose = canEditFeature('/restaurant-test/inventory', role)
+  const closureLock = usePermissionLockReason(canClose) ?? newLock ?? undefined
   return (
     <div className={styles.headControls}>
       {storePicker}
@@ -112,6 +122,14 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
                 disabled: busy || !storeId || !canWrite,
                 lockedReason: createLock,
                 onSelect: () => { if (canWrite && !createLock) onHold({ date: day, hold: true }) },
+              },
+              {
+                id: 'closure',
+                label: '休業日・貸切を登録する',
+                icon: <CalendarX2 size={16} aria-hidden="true" />,
+                disabled: busy || !storeId || !canClose,
+                lockedReason: closureLock,
+                onSelect: () => { if (selectedAccountId && storeId && canClose && !closureLock) onClosure({ accountId: selectedAccountId, storeId, day: toYmd(day) }) },
               },
               {
                 id: 'waitlist',
@@ -139,12 +157,14 @@ async function runCurrentPhoneAction<T>(current: () => boolean, action: () => Pr
   }
 }
 
-function LedgerBody({ ctx, view, day, period, status, search, page, source, phone, createPreset, onDay, onPeriod, onStatus, onSearch, onPage, onSource, onPhone, onCreate, onView, pageSize, onPageSize, todayAxis='resource' }: {
+function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, status, search, page, source, phone, createPreset, onDay, onPeriod, onStatus, onSearch, onPage, onSource, onPhone, onCreate, onView, pageSize, onPageSize, todayAxis='resource' }: {
   todayAxis?: 'resource' | 'floor'
   pageSize: number
   onPageSize: (size: number) => void
   onView:(view:LedgerView, initialAxis?:'floor')=>void
   ctx: RestaurantV8Context
+  closureEntry?: ClosureEntry | null
+  onClosure?: (entry: ClosureEntry | null) => void
   view: LedgerView
   day: Date
   period: string
@@ -256,7 +276,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       .then((res) => { if (current) setDayClosures({ day: today, closures: Array.isArray(res.data?.closures) ? res.data.closures : [] }) })
       .catch(() => { if (current) setDayClosures(null) })
     return () => { current = false }
-  }, [view, storeId, accountId])
+  }, [view, storeId, accountId, dayRetry])
 
   const rows = useMemo(() => {
     const scoped = store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations
@@ -317,6 +337,9 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const attendanceActive = useRef(true)
   const attendanceWorking = useRef(false)
   useEffect(() => { attendanceActive.current = true; return () => { attendanceActive.current = false } }, [])
+  /* 先の日付の予約を来店にする前の確かめ（ダッシュボードと同じ窓）。 */
+  const futureVisit = useFutureVisitConfirm(scope)
+  const confirmFutureVisit = (row: RestaurantReservation) => futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning })
   /* 来店・退店の答え（新しい状態と版）を、読み直しを待たずに表と詳細へ反映する。 */
   const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount?: number }) => {
     const saved = result.data
@@ -338,6 +361,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const closed = () => attendanceActive.current && attendanceLocation.current.token === location.token && attendanceLocation.current.key === locationKey && attendanceLocation.current.detailId === closedDetailId
     const row = rows.find(r => r.id === id) ?? data.reservations.find(r => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !current() || detailReservation?.id !== id || !row) return
+    if (action === 'visited' && row.attendanceWarning) {
+      attendanceWorking.current = true
+      let confirmed = false
+      try { confirmed = await confirmFutureVisit(row) } finally { attendanceWorking.current = false }
+      if (!confirmed || !current()) return
+    }
     attendanceWorking.current = true
     let failure: { error: unknown } | undefined
     let savedButUnread = false
@@ -368,6 +397,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const row = rows.find((r) => r.id === id) ?? data.reservations.find((r) => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !row || attendanceScope.current !== scope) return
     if (action === 'depart' && !checkout) { setRowCheckout({ row, scope }); return }
+    if (action === 'visited' && row.attendanceWarning) {
+      attendanceWorking.current = true
+      let confirmed = false
+      try { confirmed = await confirmFutureVisit(row) } finally { attendanceWorking.current = false }
+      if (!confirmed || attendanceScope.current !== scope) return
+    }
     attendanceWorking.current = true
     let failure: { error: unknown } | undefined
     let savedButUnread = false
@@ -542,6 +577,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           return rowAttendance(rowCheckoutCurrent.id, 'depart', { checkoutAmount, requestId })
         }}
       /> : null}
+      {futureVisit.dialog}
       <ReservationListDetailDrawer
         accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null}
         operationScope={scope}
@@ -670,6 +706,24 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           }), '受信専用のデータとして取り込みました。').then((ok) => { if (ok) setShowImport(false) })
         }}
       />
+      {closureEntry && closureEntry.accountId === accountId && closureEntry.storeId === storeId ? (
+        <ClosureQuickAdd
+          key={JSON.stringify(closureEntry)}
+          accountId={accountId}
+          storeId={storeId}
+          timezone={store?.timezone || 'Asia/Tokyo'}
+          today={todayIn(store?.timezone)}
+          day={closureEntry.day}
+          tables={tables}
+          onClose={() => onClosure?.(null)}
+          onSaved={() => {
+            onClosure?.(null)
+            setDayRetry(n => n + 1)
+            setMonthRevision(revision => revision + 1)
+            void reload()
+          }}
+        />
+      ) : null}
       <StopTableDialog
         table={stopTableId ? tables.find(t => t.id === stopTableId && t.is_active) ?? null : null}
         accountId={accountId}
@@ -708,6 +762,7 @@ export default function ReservationsPage({ embedded = false, storeId: dashboardS
   const [source, setSource] = useState('all')
   const [phone, setPhone] = useState<PhonePreset | null>(null)
   const [createPreset, setCreatePreset] = useState<ReservationCreatePreset | null>(null)
+  const [closureEntry, setClosureEntry] = useState<ClosureEntry | null>(null)
 
   useEffect(() => {
     if (embedded) { setRequestedStoreId(dashboardStoreId); return }
@@ -786,12 +841,13 @@ export default function ReservationsPage({ embedded = false, storeId: dashboardS
           canWrite={canWrite}
           onCreate={setCreatePreset}
           onHold={setPhone}
+          onClosure={setClosureEntry}
         />
       )}
     >
       {(ctx) => (
         <LedgerBody onView={changeView} todayAxis={todayAxis}
-          ctx={ctx} view={view} day={day} period={period} status={status} search={search} page={page} pageSize={pageSize} onPageSize={setPageSize} source={source} phone={null} createPreset={createPreset}
+          ctx={ctx} closureEntry={closureEntry} onClosure={setClosureEntry} view={view} day={day} period={period} status={status} search={search} page={page} pageSize={pageSize} onPageSize={setPageSize} source={source} phone={null} createPreset={createPreset}
           onDay={setDay}
           onPeriod={(value) => { setPeriod(value); setPage(1) }}
           onStatus={(value) => { setStatus(value); setPage(1) }}

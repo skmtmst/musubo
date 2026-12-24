@@ -2,7 +2,7 @@ import { Miniflare } from 'miniflare';
 import type { SqliteD1 } from './d1-sqlite.js';
 
 /** 計測専用。SQLiteで用意した見本だけを、使い捨てのworkerd D1へ複製する。 */
-export async function localRestaurantD1(fixture: SqliteD1) {
+export async function localRestaurantD1(fixture: SqliteD1, options?:{bulkRows?:boolean}) {
   const runtime = new Miniflare({modules:true,script:'export default {fetch(){return new Response("local benchmark")}}',
     compatibilityDate:'2026-03-17',d1Databases:['DB'],d1Persist:false});
   try {
@@ -15,9 +15,14 @@ export async function localRestaurantD1(fixture: SqliteD1) {
     const data=[];
     for(const table of objects.filter(row=>row.type==='table')) {
       const rows=fixture.raw.prepare(`SELECT * FROM "${table.name}"`).all() as Array<Record<string,unknown>>;
+      // 表ごとに一度だけ読む。大きな計測用fixtureでも準備の走査を増やさない。
+      const writable=new Set((fixture.raw.prepare(`PRAGMA table_xinfo("${table.name}")`).all() as Array<{name:string;hidden:number}>).filter(column=>column.hidden===0).map(column=>column.name));
+      if(options?.bulkRows && rows.length && !rows.some(row=>Object.values(row).some(value=>value instanceof Uint8Array))) {
+        const columns=Object.keys(rows[0]).filter(column=>writable.has(column));
+        for(let offset=0;offset<rows.length;offset+=250)data.push(native.prepare(`INSERT INTO "${table.name}" (${columns.map(column=>`"${column}"`).join(',')}) SELECT ${columns.map(column=>`json_extract(value,'$.${column}')`).join(',')} FROM json_each(?)`).bind(JSON.stringify(rows.slice(offset,offset+250))));
+        continue;
+      }
       for(const row of rows) {
-        // Generated columns are read-only in real D1; PRAGMA table_xinfo marks them hidden.
-        const writable=new Set((fixture.raw.prepare(`PRAGMA table_xinfo("${table.name}")`).all() as Array<{name:string;hidden:number}>).filter(column=>column.hidden===0).map(column=>column.name));
         const columns=Object.keys(row).filter(column=>writable.has(column));
         data.push(native.prepare(`INSERT INTO "${table.name}" (${columns.map(column=>`"${column}"`).join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).bind(...columns.map(column=>row[column])));
       }

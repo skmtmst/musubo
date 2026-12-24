@@ -38,6 +38,7 @@ export interface RestaurantFollowupJob {
     lease_until: string | null;
     idempotency_key: string;
     message_log_id: string | null;
+    failure_reason?: string | null;
 }
 /** 本体をまだ作っていない送り方も表す。本文は作成後のシナリオが正本。 */
 export interface RestaurantFollowupRow {

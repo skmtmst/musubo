@@ -460,7 +460,7 @@ export const post__api_common_vars_id_replace_6 = async (c: Context<Env, "/api/c
     // 差し替えて保管するときも、やった人の理由を版履歴に残す。
     const replaceReason = typeof body.changeReason === 'string' ? body.changeReason.trim() : '';
     if (!replaceReason) {
-      return inputError(c, { success: false, error: '変えた・消した理由を入力してください', code: 'common_var_reason_required' }, 400, ["changeReason"]);
+      return inputError(c, { success: false, error: '変えた・削除した理由を入力してください', code: 'common_var_reason_required' }, 400, ["changeReason"]);
     }
     const result = await applyCommonVarReplacementPlan(c.env.DB, plan, c.get('staff').id, replaceReason);
     let remainingUsageCount: number | null = null;
@@ -513,7 +513,7 @@ export const delete__api_common_vars_id_7 = async (c: Context<Env, "/api/common-
     const deleteReason = c.req.query('reason')?.trim() ?? '';
     if (!deleteReason) {
       return c.json(
-        { success: false, error: '消した理由を入力してください', code: 'common_var_reason_required' },
+        { success: false, error: '削除した理由を入力してください', code: 'common_var_reason_required' },
         400,
       );
     }

@@ -1,5 +1,11 @@
 'use client'
 
+import FriendRichMenuPicker from '@/components/friends/friend-rich-menu-picker'
+import { EntityMultiPickerDialog } from '@/components/shared/entity-picker'
+import { toPickerItems, useEntityFolders } from '@/components/shared/entity-picker-sources'
+import { canEditFeature } from '@/lib/staff-capability'
+import { useStaffRole } from '@/lib/staff-role'
+import { richMenuDisplayName } from '@/lib/rich-menu-display-name'
 import { useEffect, useRef, useState } from 'react'
 import StatusBadge from '@/components/shared/status-badge'
 import {
@@ -15,12 +21,12 @@ import {
 import type { FriendField, Tag } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import Dialog from '@/components/shared/dialog'
-import Checkbox from '@/components/shared/checkbox'
 import TextLink from '@/components/shared/text-link'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import TagPill from '@/components/shared/tag-pill'
-import CustomerInfoPanel, { CustomerInfoRail } from '@/components/shared/customer-info-panel'
+import CustomerInfoPanel, { CustomerInfoEmpty, CustomerInfoRail } from '@/components/shared/customer-info-panel'
+import customerPanelStyles from '@/components/shared/customer-info-panel.module.css'
+import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import TagOverflow from '@/components/shared/tag-overflow'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -54,15 +60,6 @@ function GroupHead({ title, action }: { title: string; action?: React.ReactNode 
     <div className={styles.groupHead}>
       <p className={styles.groupTitle}>{title}</p>
       {action}
-    </div>
-  )
-}
-
-function Kv({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className={styles.kv}>
-      <dt>{label}</dt>
-      <dd title={typeof children === 'string' ? children : undefined}>{children}</dd>
     </div>
   )
 }
@@ -104,6 +101,10 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
   const starred = fields.filter((f) => f.isStarred)
   const { mileage, mileageStatus, richMenu, richMenuStatus } = data
   const support = friend.support
+  const formCount = typeof friend.formSubmissionTotal === 'number' ? friend.formSubmissionTotal : friend.formSubmissions?.length ?? 0
+  const lastContact = data.historyStatus === 'ready' ? lastContactText(data.historyItems) : emptyValue('unknown')
+  const [richMenuPickerOpen, setRichMenuPickerOpen] = useState(false)
+  useEffect(() => { setRichMenuPickerOpen(false) }, [friendId, selectedAccountId, perms.manage])
   const [tagDialogOpen, setTagDialogOpen] = useState(false)
   const [availableTags, setAvailableTags] = useState<Tag[]>([])
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
@@ -116,6 +117,18 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
     tagScopeRef.current = { friendId, accountId: selectedAccountId, canEdit: perms.editSupport }
   }
   const tagScope = tagScopeRef.current
+  const tagFolders = useEntityFolders('tag', selectedAccountId)
+  const loadTagFolders = tagFolders.load
+  useEffect(() => { if (tagDialogOpen) loadTagFolders() }, [tagDialogOpen, loadTagFolders])
+  const canCreateTags = canEditFeature('/tags', useStaffRole())
+  /* 窓の中でタグを作る（受信箱の右の欄と同じ形）。作ったタグは選んだ状態で足り、保存で付く。 */
+  const createTagInPicker = async (name: string) => {
+    if (!selectedAccountId || !tagScopeRef.current.canEdit || tagScope !== tagScopeRef.current) return null
+    const res = await api.tags.create({ name, lineAccountId: selectedAccountId })
+    if (!res.success || tagScope !== tagScopeRef.current) return null
+    setAvailableTags((current) => [...current.filter((tag) => tag.id !== res.data.id), res.data])
+    return { id: res.data.id, name: res.data.name, color: res.data.color, folderId: res.data.groupId ?? null }
+  }
   useEffect(() => {
     tagRequestRef.current += 1
     setTagDialogOpen(false)
@@ -146,15 +159,16 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       if (request === tagRequestRef.current) setTagBusy(false)
     }
   }
-  const saveTags = async () => {
+  const saveTags = async (ids: string[]) => {
     if (tagBusy || !tagScopeRef.current.canEdit || tagScope !== tagScopeRef.current) return
+    setSelectedTagIds(ids)
     const request = ++tagRequestRef.current
     const ownerId = friendId
     const isCurrent = () => request === tagRequestRef.current && tagScope === tagScopeRef.current && tagScopeRef.current.canEdit
     setTagBusy(true)
     setTagError('')
     const current = new Set((friend.tags ?? []).map((tag) => tag.id))
-    const next = new Set(selectedTagIds)
+    const next = new Set(ids)
     try {
       const changes = await Promise.all([
         ...[...next].filter((id) => !current.has(id)).map((id) => api.friends.addTag(ownerId, id)),
@@ -212,16 +226,15 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       actionWording
       hiddenPersonalCount={data.hiddenPersonalCount}
       sections={[
-        { key: 'support', label: '対応', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <><dl className={styles.kvList}>
-        <Kv label="状況">{support ? <StatusBadge tone={SUPPORT_TONES[support.status]}>{SUPPORT_LABELS[support.status]}</StatusBadge> : <span className={styles.faint}>やり取りなし</span>}</Kv>
-        <Kv label="担当">{support?.operatorName ?? <span className={styles.faint}>未割り当て</span>}</Kv>
-        <Kv label="最後の連絡">{data.historyStatus === 'ready' ? lastContactText(data.historyItems) : emptyValue('unknown')}</Kv>
-      </dl></> },
+        { key: 'support', label: '対応', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <CustomerInfoRows rows={[
+        { label: '状況', value: support ? <StatusBadge tone={SUPPORT_TONES[support.status]}>{SUPPORT_LABELS[support.status]}</StatusBadge> : 'やり取りなし', empty: !support },
+        { label: '担当', value: support?.operatorName ?? '未割り当て', empty: !support?.operatorName },
+        { label: '最後の連絡', value: lastContact, empty: lastContact === emptyValue('unknown') },
+      ]} /> },
         { key: 'tags', label: 'タグ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={() => void openTagEditor()}>編集</PermissionGatedButton>, content: <><div className={styles.tags}>
         {friend.tags?.length
           ? <TagOverflow maxVisible={2}>{friend.tags.map((tag) => <TagPill key={tag.id} name={tag.name} color={tag.color} size="xs" />)}</TagOverflow>
           : <span className={`${styles.memo} ${styles.faint}`}>タグはありません</span>}
-        {<PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={() => void openTagEditor()}>＋ 追加</PermissionGatedButton>}
       </div></> },
         /* マイルを使っていない店は、失敗や読み直し・マイル画面への入口を出さず、使っていないとだけ伝える。 */
         { key: 'mileage', label: 'マイル', action: mileageStatus === 'disabled' ? undefined : <TextLink inline href={`/mileage/friends/detail?id=${encodeURIComponent(friendId)}`}>詳細を見る</TextLink>, content: mileageStatus === 'disabled' ? <p className={`${styles.memo} ${styles.faint}`}>マイルは使っていません</p> : <>{mileageStatus === 'error' ? (
@@ -237,27 +250,25 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           </span>
         </div>
       )}{mileageStatus === 'ready' && mileage?.balanceSource === 'ec' ? <p className={styles.memo}>会員ランク：{mileage.ecRank ?? '未設定'}（ECと同期）</p> : mileageStatus === 'ready' && mileage?.balanceSource !== 'ec' && selectedAccountId ? visibleRank?.status === 'error' ? <p className={`${styles.memo} ${styles.faint}`}>会員ランクを読み込めませんでした <Button variant="text" size="inline" onClick={() => setRankRetry(value => value + 1)}>もう一度読み込む</Button></p> : visibleRank?.status === 'ready' && visibleRank.name ? <p className={styles.memo}>{`会員ランク：${visibleRank.name}`}</p> : null : null}</> },
-        { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '変更する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => consents.reload()} /> },
-        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <TextLink inline href="/rich-menus">変更する</TextLink> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変更する</Button>, content: <>{richMenuStatus === 'error' ? (
+        { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '編集する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => consents.reload()} /> },
+        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <Button variant="text" size="inline" actionWording disabled={richMenuStatus !== 'ready'} disabledReason={richMenuStatus === 'error' ? '読み直してから開いてください。' : '読み込み中です。'} onClick={() => setRichMenuPickerOpen(true)}>編集する</Button> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>編集する</Button>, content: <>{richMenuStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           読み込めませんでした
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
         </p>
       ) : (
-        <p className={styles.value} title={richMenu?.name ?? undefined}>
-          {richMenuStatus === 'ready'
-            ? <>{richMenu?.name ?? '既定のメニュー'}{richMenu?.isDefault ? <span className={styles.faint}>（全員に出しているもの）</span> : null}</>
-            : emptyValue('unknown')}
-        </p>
+        richMenuStatus === 'ready' && richMenu?.id
+          ? <span className={customerPanelStyles.value} title={richMenuDisplayName(richMenu)}>{richMenuDisplayName(richMenu)}</span>
+          : richMenuStatus === 'ready'
+          ? <CustomerInfoEmpty>{richMenuDisplayName(richMenu)}</CustomerInfoEmpty>
+          : <CustomerInfoEmpty>{emptyValue('unknown')}</CustomerInfoEmpty>
       )}</> },
-        { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <><p className={`${styles.memo} ${support?.notes ? '' : styles.faint}`}>{support?.notes || 'メモはありません'}</p></> }]}
+        { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: support?.notes ? <p className={styles.memo}>{support.notes}</p> : <CustomerInfoEmpty>メモはありません</CustomerInfoEmpty> }]}
       more={<div className={styles.more}>
         {starred.length > 0 ? (
           <section className={styles.group} aria-label="★つき友だち情報">
             <GroupHead title="★つき友だち情報" action={<TextLink inline href={`/friends/detail?id=${encodeURIComponent(friendId)}&tab=info`}>すべて見る</TextLink>} />
-            <dl className={styles.kvList}>
-              {starred.map((f) => <Kv key={f.id} label={f.name}>{values[f.id] || <span className={styles.faint}>{emptyValue('unconfigured')}</span>}</Kv>)}
-            </dl>
+            <CustomerInfoRows rows={starred.map((f) => ({ label: f.name, value: values[f.id] || emptyValue('unconfigured'), empty: !values[f.id] }))} />
           </section>
         ) : null}
         {data.fieldsStatus === 'error' ? (
@@ -268,29 +279,37 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
         ) : null}
         <section className={styles.group} aria-label="友だち情報">
           <GroupHead title="友だち情報" />
-          <dl className={styles.kvList}>
-            <Kv label="システム表示名">{friend.systemDisplayName || <span className={styles.faint}>未設定</span>}</Kv>
-            <Kv label="追加日">{friend.createdAt ? formatDay(friend.createdAt) : emptyValue('unknown')}</Kv>
-            <Kv label="流入元">{friend.firstTrackedLinkName ?? emptyValue('unknown')}</Kv>
-          </dl>
+          <CustomerInfoRows rows={[
+            { label: 'システム表示名', value: friend.systemDisplayName || '未設定', empty: !friend.systemDisplayName },
+            { label: '追加日', value: friend.createdAt ? formatDay(friend.createdAt) : emptyValue('unknown'), empty: !friend.createdAt },
+            { label: '流入元', value: friend.firstTrackedLinkName ?? emptyValue('unknown'), empty: !friend.firstTrackedLinkName },
+          ]} />
         </section>
         <section className={styles.group} aria-label="フォーム回答">
           <GroupHead title="フォーム回答" action={<TextLink inline href={`/friends/detail?id=${encodeURIComponent(friendId)}&tab=forms`}>すべて見る</TextLink>} />
-          <p className={styles.value}>
-            {typeof friend.formSubmissionTotal === 'number'
-              ? friend.formSubmissionTotal > 0 ? `${formatNumber(friend.formSubmissionTotal)} 件` : '回答はまだありません'
-              : friend.formSubmissions?.length ? `${formatNumber(friend.formSubmissions.length)} 件` : '回答はまだありません'}
-          </p>
+          {formCount > 0 ? <span className={customerPanelStyles.value}>{`${formatNumber(formCount)} 件`}</span> : <CustomerInfoEmpty>回答はまだありません</CustomerInfoEmpty>}
         </section>
       </div>}
     />
   </aside></CustomerInfoRail><DeliveryConsentDrawer open={consentOpen} friendId={friendId} friendName={realName || friend.displayName} friendAccountId={friend.lineAccountId ?? null} selectedAccountId={selectedAccountId} rows={consents.rows} canEdit={perms.manage} status={consents.status} onRetry={() => consents.reload()} onClose={() => setConsentOpen(false)} onSaved={consents.reload} />
-    <SaveErrorScope errors={saveErrors}><Dialog open={tagDialogOpen && perms.editSupport} title="タグを編集" designWidth={480} busy={tagBusy} error={tagError} confirmLabel="保存する" onConfirm={() => void saveTags()} onCancel={() => setTagDialogOpen(false)}>
-      <div className={styles.dialogBody} data-friend-tag-editor>
-        {availableTags.map((tag) => <Checkbox key={tag.id} checked={selectedTagIds.includes(tag.id)} disabled={tagBusy} onCheckedChange={(checked) => setSelectedTagIds((current) => checked ? [...current, tag.id] : current.filter((id) => id !== tag.id))}>{tag.name}</Checkbox>)}
-        {!tagBusy && availableTags.length === 0 && !tagError ? <p className={styles.memo}>選べるタグはありません</p> : null}
-      </div>
-    </Dialog></SaveErrorScope>
+    {/* 共通の選ぶ窓（左にフォルダ・上に検索・右に候補・選んだものの帯）。保存は今付いているタグとの差（増えた分を付け、減った分を外す）だけを送る。 */}
+    {richMenuPickerOpen && perms.manage ? <FriendRichMenuPicker friendId={friendId} accountId={friend.lineAccountId ?? selectedAccountId ?? null} current={richMenu} onChanged={data.replaceRichMenu} onClose={() => setRichMenuPickerOpen(false)} /> : null}
+    {tagDialogOpen && perms.editSupport ? <SaveErrorScope errors={saveErrors}><EntityMultiPickerDialog
+      title="タグを編集"
+      items={toPickerItems('tag', availableTags)}
+      folders={tagFolders.folders}
+      foldersFailed={tagFolders.failed}
+      initialIds={selectedTagIds}
+      allowEmpty
+      busy={tagBusy}
+      state={tagBusy && availableTags.length === 0 && !tagError ? <p className={styles.memo}>タグを読み込んでいます…</p> : !tagBusy && availableTags.length === 0 && !tagError ? <p className={styles.memo}>選べるタグはありません</p> : undefined}
+      error={tagError || undefined}
+      confirmLabel="保存する"
+      searchPlaceholder="タグ名で探す"
+      createAction={canCreateTags ? { label: 'タグを作る', placeholder: '新しいタグの名前', onCreate: createTagInPicker } : undefined}
+      onConfirm={(ids) => void saveTags(ids)}
+      onCancel={() => { if (!tagBusy) setTagDialogOpen(false) }}
+    /></SaveErrorScope> : null}
   </>
   )
 }

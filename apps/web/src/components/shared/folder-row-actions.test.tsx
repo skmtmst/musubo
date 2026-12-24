@@ -38,6 +38,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
 })
 
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+const rowToast = vi.hoisted(() => vi.fn())
+vi.mock('./toast', async (original) => ({ ...await original<typeof import('./toast')>(), notifyToast: rowToast }))
 
 import FolderPanel from './folder-panel'
 import { useFolderRowActions } from './folder-row-actions'
@@ -136,7 +138,7 @@ describe('フォルダの「…」（共通）', () => {
     const props = { enabled: true, onChanged: vi.fn(), onDeleted: vi.fn() }
     await act(async () => root.render(<Screen {...props} accountId="acc-1" />))
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === '削除する'))
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
     await act(async () => root.render(<Screen {...props} accountId="acc-2" />))
     expect(document.querySelector('[role="alertdialog"]')).toBeNull()
@@ -155,14 +157,14 @@ describe('フォルダの「…」（共通）', () => {
   it('V8 の言葉で出す。端の行には押せない並べ替えを置かない', async () => {
     await act(async () => { root.render(<Screen enabled onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    expect(menuItems()).toEqual(['名前を変更する', '色を変更する', '並べ替える（下へ）', '消す'])
+    expect(menuItems()).toEqual(['名前を変更する', '色を変更する', '並べ替える（下へ）', '削除する'])
   })
 
   it('所有先と環境を表示し、選択中アカウントで穴埋めしない', async () => {
     const folders = [{ ...FOLDERS[0], accountId: 'acc-owner' }, FOLDERS[1]]
     await act(async () => { root.render(<Screen enabled folders={folders} onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('フォルダの所有店'))
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('環境')
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('選択中の店')
@@ -172,7 +174,7 @@ describe('フォルダの「…」（共通）', () => {
     const folders = [{ ...FOLDERS[0], accountId: 'acc-owner' }]
     await act(async () => { root.render(<Screen enabled folders={folders} onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     await act(async () => { await capturedConfirm.current?.() })
     expect(remove).not.toHaveBeenCalled()
   })
@@ -181,7 +183,7 @@ describe('フォルダの「…」（共通）', () => {
     const folders = [{ ...FOLDERS[0], accountId: null }]
     await act(async () => { root.render(<Screen enabled folders={folders} onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('所属なし')
     await act(async () => { await capturedConfirm.current?.() })
     expect(remove).toHaveBeenCalledWith('f-1', undefined, 7)
@@ -190,7 +192,7 @@ describe('フォルダの「…」（共通）', () => {
   it('所有先を確認できないフォルダは削除しない', async () => {
     await act(async () => { root.render(<Screen enabled folders={[FOLDERS[0]]} onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     await act(async () => { await capturedConfirm.current?.() })
     expect(remove).not.toHaveBeenCalled()
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('所有先を確認できません')
@@ -199,7 +201,7 @@ describe('フォルダの「…」（共通）', () => {
   it('削除完了直後に古い確定を繰り返しても一度だけ送る', async () => {
     await act(async () => { root.render(<Screen enabled onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     const held = capturedConfirm.current!
     await act(async () => { held(); await Promise.resolve(); await Promise.resolve(); held(); await Promise.resolve() })
     expect(remove).toHaveBeenCalledTimes(1)
@@ -208,7 +210,7 @@ describe('フォルダの「…」（共通）', () => {
   it('閉じた確認の古い確定は削除しない', async () => {
     await act(async () => { root.render(<Screen enabled onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     const held = capturedConfirm.current!
     await click([...document.querySelectorAll('[role="alertdialog"] button')].find((el) => el.textContent?.trim() === 'キャンセル'))
     await act(async () => { await held() })
@@ -220,11 +222,11 @@ describe('フォルダの「…」（共通）', () => {
     remove.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
     await act(async () => { root.render(<Screen enabled accountId="acc-1" onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     await click([...document.querySelectorAll('[role="alertdialog"] button')].find((el) => el.textContent?.trim() === '削除する'))
     await act(async () => { root.render(<Screen enabled accountId="acc-2" onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     const button = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((el) => el.textContent?.trim() === '削除する')!
     expect(button).toBeTruthy()
     expect(button.disabled).toBe(false)
@@ -244,7 +246,7 @@ describe('フォルダの「…」（共通）', () => {
   it('旧アカウントの確認を保持しても切替後に削除できない', async () => {
     await act(async () => { root.render(<Screen enabled accountId="acc-1" onChanged={() => {}} onDeleted={() => {}} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     const held = capturedConfirm.current!
     await act(async () => { root.render(<Screen enabled accountId="acc-2" onChanged={() => {}} onDeleted={() => {}} />) })
     await act(async () => { await held() })
@@ -256,7 +258,7 @@ describe('フォルダの「…」（共通）', () => {
     const onDeleted = vi.fn()
     await act(async () => { root.render(<Screen enabled onChanged={onChanged} onDeleted={onDeleted} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === '削除する'))
     expect(document.body.textContent).toContain('「キャンペーン」を削除しますか？')
     expect(document.body.textContent).toContain('中のリッチメニュー 2 件は消えずに「未分類」へ移ります。')
     expect(remove).not.toHaveBeenCalled()
@@ -271,7 +273,7 @@ describe('フォルダの「…」（共通）', () => {
     const onChanged = vi.fn(), onDeleted = vi.fn()
     await act(async () => { root.render(<Screen enabled onChanged={onChanged} onDeleted={onDeleted} />) })
     await click(menuButton('キャンペーン'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === '削除する'))
     const dialog = within(document.querySelector('[role="alertdialog"]') as HTMLElement)
     await click(dialog.getByRole('button', { name: '削除する' }))
     expect(remove).toHaveBeenCalledWith('f-1', 'acc-1', 7)
@@ -317,4 +319,17 @@ it('色の変更に失敗しても窓と入力を残し、再試行で名前・�
   await click(dialog.getByRole('button', { name: '保存する' }))
   expect(onChanged).toHaveBeenCalledOnce()
   expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+it('並べ替えが保存できなければ黙らず、理由に合った案内を出して今の並びを読み直す', async () => {
+  const { ApiError } = await import('@/lib/api')
+  swap.mockRejectedValueOnce(new ApiError(409, 'フォルダが更新されました', 'VERSION_CONFLICT'))
+  rowToast.mockClear()
+  const onChanged = vi.fn()
+  await act(async () => { root.render(<Screen enabled onChanged={onChanged} onDeleted={() => {}} />) })
+  await click(menuButton('キャンペーン'))
+  await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '並べ替える（下へ）'))
+  expect(swap).toHaveBeenCalledTimes(1)
+  expect(onChanged).toHaveBeenCalled()
+  expect(rowToast).toHaveBeenCalledWith('ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。', expect.objectContaining({ tone: 'error' }))
 })

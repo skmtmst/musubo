@@ -9,20 +9,6 @@
   padding: var(--tpl-wh-body-pad);
 }
 
-.createRow {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-ms-key-row-gap);
-}
-
-.createSpace {
-  height: var(--tpl-ms-key-btn-h);
-}
-
-.spacer {
-  flex: 1 1 0;
-}
-
 .createRule,
 .footNote {
   margin: 0;

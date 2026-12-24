@@ -55,7 +55,7 @@ export default function ScenarioDeleteDialog({ target, busy, error, summary, dis
         {target.stepCount === undefined ? '— 読み込めませんでした' : `${target.stepCount} 通`}
       </p>
       {target.lineAccountId === null && <p className={styles.deleteWarn}>全アカウント共通のシナリオです。すべてのアカウントから消えます。</p>}
-      <p className={styles.deleteFaint}>回答フォーム・流入経路・計測リンクからの参照は数えられていません。消したあとに参照が外れることがあります。</p>
+      <p className={styles.deleteFaint}>回答フォーム・流入経路・計測リンクからの参照は数えられていません。削除したあとに参照が外れることがあります。</p>
       {!targetStillListed && <SaveErrorField names={["duplicateName", "duplicate_name"]}><p className={styles.deleteWarn}>
         このシナリオが一覧から外れました（LINEアカウントの切り替えなど）。この窓を閉じて、いまの一覧から選び直してください。
       </p></SaveErrorField>}

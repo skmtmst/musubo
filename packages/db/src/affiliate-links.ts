@@ -128,11 +128,12 @@ export async function createAffiliateLink(
     const refCode = _slugGen(len);
 
     try {
-      await db
+      const saved = await db
         .prepare(
           `INSERT INTO affiliate_links
              (id, affiliate_id, ref_code, label, line_account_id, offer_id, is_active, created_at, operation_id)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+           SELECT ?, ?, ?, ?, ?, ?, 1, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM entry_route_slugs WHERE slug=?)`,
         )
         .bind(
           id,
@@ -143,8 +144,13 @@ export async function createAffiliateLink(
           input.offerId ?? null,
           now,
           input.operationId ?? null,
+          refCode,
         )
         .run();
+      if (saved.meta.changes !== 1) {
+        if (attempt >= 10) throw new Error('ENTRY_ROUTE_SLUG_TAKEN');
+        continue;
+      }
 
       // Insert succeeded — fetch and return the row
       return (await db

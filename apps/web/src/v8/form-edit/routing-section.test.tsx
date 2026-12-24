@@ -293,7 +293,7 @@ it('条件の質問名は答えの欄と同じ段に置き、省略されても�
   expect(range.contains(screen.getByRole('button',{name:'1 行目の範囲の終わり'}))).toBe(true)
   // どれにも当たらない行も同じ形の段に置き、行の高さをそろえる。
   const fallback=line('どれにも当たらない')
-  expect(fallback.textContent).toContain('消せない')
+  expect(fallback.textContent).toContain('削除できない')
   expect(fallback.className).toBe(question.className)
   // 閲覧のみでも、質問名と答えは同じ段。行き先の名前も1行で省略し、全文を title に残す。
   rerender(<RoutingSection blocks={blocks} refs={refs} routing={routing} readOnly onChange={() => {}} />)

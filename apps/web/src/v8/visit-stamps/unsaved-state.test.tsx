@@ -291,3 +291,28 @@ it('会員ランクの編集は窓で開き、キャンセルしてから変更�
   await waitFor(() => expect(fx.save).toHaveBeenCalled())
   expect(JSON.stringify(fx.save.mock.calls)).toContain('"multiplier":3')
 })
+
+it('保存の帯は、作成でも編集でも、お客さまのカードへすぐ届くと先に知らせる', async () => {
+  const note = '保存するとお客さまのカードにすぐ反映されます'
+  const bar = () => screen.getByRole('button', { name: '保存する' }).closest<HTMLElement>('[data-shared-part="sticky-bar"]')!
+  emptyCards()
+  const created = render(<VisitStampsV8 />)
+  await nameInput()
+  expect(within(bar()).queryByText(note)).not.toBeNull()
+  created.unmount()
+
+  fx.cards.mockResolvedValue({ success: true, data: [card] })
+  render(<VisitStampsV8 />)
+  fireEvent.change(await screen.findByDisplayValue(card.name), { target: { value: '新しい名前' } })
+  expect(within(bar()).queryByText('保存していない変更があります')).not.toBeNull()
+  expect(within(bar()).queryByText(note)).not.toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: /紙のカードの移行/ }))
+  expect(screen.queryByText(note)).toBeNull()
+})
+
+it('閲覧のみでは、保存の知らせも出さない', async () => {
+  fx.role = verifiedStaffRole('viewer')
+  render(<VisitStampsV8 />)
+  await screen.findByDisplayValue(card.name)
+  expect(screen.queryByText('保存するとお客さまのカードにすぐ反映されます')).toBeNull()
+})

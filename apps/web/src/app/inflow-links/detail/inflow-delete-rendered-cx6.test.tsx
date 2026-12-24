@@ -27,7 +27,8 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 async function open() {
   render(<Page />)
-  fireEvent.click(await screen.findByRole('button', { name: '止める' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'この経路の操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '受付を止める' }))
   return screen.findByRole('alertdialog')
 }
 
@@ -40,12 +41,14 @@ async function selectTarget(dialog: HTMLElement) {
 
 it('実際の確認窓に名前と3つの選択肢、残る記録を示す', async () => {
   const dialog = await open()
-  expect(dialog.textContent).toContain('「店頭QR」を削除しますか？')
+  expect(dialog.textContent).toContain('「店頭QR」の受付を止めますか？')
   expect(dialog.closest('[data-design-node="UIaM7"]')).toBeTruthy()
   expect(within(dialog).getByRole('radio', { name: /新しい人を受けるのをやめる（おすすめ）/ })).toBeTruthy()
   expect(within(dialog).getByRole('radio', { name: /別の友だち追加URLへ送るようにする/ })).toBeTruthy()
   expect(within(dialog).getByRole('radio', { name: /このまま削除する/ })).toBeTruthy()
   expect(dialog.textContent).toContain('付いたタグ・進んでいるシナリオは消えません')
+  fireEvent.click(within(dialog).getByRole('radio', { name: /このまま削除する/ }))
+  expect(dialog.textContent).toContain('「店頭QR」を削除しますか？')
   expect(fx.update).not.toHaveBeenCalled()
 })
 
@@ -98,5 +101,8 @@ it('処理中は二重送信できず、窓を閉じられない', async () => {
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(screen.getByRole('alertdialog')).toBe(dialog)
   await act(async () => finish({ success: true, data: { ...route, isActive: false } }))
-  await waitFor(() => expect(fx.replace).toHaveBeenCalledWith('/inflow-links'))
+  // 止めた後も詳細に残り、札で結果が分かる。
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(screen.getByText('停止中')).toBeTruthy()
+  expect(fx.replace).not.toHaveBeenCalled()
 })

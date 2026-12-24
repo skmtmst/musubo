@@ -162,7 +162,7 @@ export async function updateCommonActionDraft(
             SELECT 1 FROM common_action_versions
              WHERE id = ? AND common_action_id = ? AND status = 'draft'
                AND draft_revision = ?
-          )`,
+          ) RETURNING id`,
     ).bind(
       name, description, now, folderId !== undefined ? 1 : 0, folderId ?? null, owner.id, input.lineAccountId, expected,
       expected, owner.id, expectedRevision,
@@ -171,10 +171,10 @@ export async function updateCommonActionDraft(
       `UPDATE common_action_versions
           SET action_config = ?, draft_revision = draft_revision + 1
         WHERE id = ? AND common_action_id = ? AND status = 'draft'
-          AND draft_revision = ?`,
+          AND draft_revision = ? AND changes() = 1`,
     ).bind(JSON.stringify(actions), expected, owner.id, expectedRevision),
   ]);
-  if ((result[0].meta?.changes ?? 0) !== 1 || (result[1].meta?.changes ?? 0) !== 1) {
+  if (result[0].results.length !== 1 || (result[1].meta?.changes ?? 0) !== 1) {
     throw new CommonActionValidationError(
       'draft_revision_conflict',
       '別の担当者が先に保存しました。読み込み直して差分を確認してください',
@@ -283,7 +283,7 @@ export async function publishCommonActionDraft(
             SELECT 1 FROM common_action_versions
              WHERE id = ? AND common_action_id = ? AND status = 'draft'
                AND draft_revision = ?
-          )`,
+          ) RETURNING id`,
     ).bind(
       draft.id, now, owner.id, input.lineAccountId, draft.id,
       draft.id, owner.id, expectedRevision,
@@ -295,7 +295,7 @@ export async function publishCommonActionDraft(
           AND draft_revision = ?`,
     ).bind(JSON.stringify(pinned), now, draft.id, owner.id, expectedRevision),
   ]);
-  if ((result[0].meta?.changes ?? 0) !== 1 || (result[1].meta?.changes ?? 0) !== 1) {
+  if (result[0].results.length !== 1 || (result[1].meta?.changes ?? 0) !== 1) {
     throw new CommonActionValidationError(
       'draft_revision_conflict',
       '公開前に下書きが更新されました。差分を確認し直してください',

@@ -1,6 +1,7 @@
 import { signedLiffState } from '../test-utils/liff-oauth.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { updateEntryRoute } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { useSqliteClock } from '../test-utils/sqlite-clock.js';
@@ -145,6 +146,16 @@ describe('form intro referral ownership', () => {
     expect((await send({...valid,ref:'ref-link'})).status).toBe(404);
     expect(firstLink()).toEqual({first_tracked_link_id:null});
     expect(push).not.toHaveBeenCalled();
+  });
+  it.each(['original', 'former', 'current'])('フォーム案内でも元refを引き継ぎ、停止後は引き継がない (%s)', async (ref) => {
+    db.raw.exec("INSERT INTO entry_routes(id,ref_code,name,line_account_id) VALUES('route','original','Route','account-a')");
+    await updateEntryRoute(db.db, 'route', { urlSlug: 'former' });
+    await updateEntryRoute(db.db, 'route', { urlSlug: 'current' });
+    expect((await send({ ...valid, ref })).status).toBe(200);
+    expect(JSON.stringify(push.mock.calls[0][0])).toContain('ref=original');
+    db.raw.exec("UPDATE entry_routes SET is_active=0 WHERE id='route'");
+    expect((await send({ ...valid, ref })).status).toBe(200);
+    expect(JSON.stringify(push.mock.calls[1][0])).not.toContain('ref=');
   });
   it('keeps a stopped entry route suppressed even when its ref matches an active tracked link', async () => {
     seedLink('account-a');

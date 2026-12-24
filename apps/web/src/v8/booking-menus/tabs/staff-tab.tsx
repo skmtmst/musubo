@@ -174,7 +174,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
       { if (!fieldFailure)
       setRemoveError(cause instanceof ApiError && cause.status === 403
         ? permissionDeniedMessage('store')
-        : '消せませんでした。もう一度お試しください。') }
+        : '削除できませんでした。もう一度お試しください。') }
     } finally {
       inFlightStaffOps.delete(lockKey)
       operationLock.current = false

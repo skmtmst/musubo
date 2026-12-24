@@ -185,7 +185,7 @@ export function MessageButtonsSection({ buttons, error, onChange, liffId, accoun
                 <SaveErrorField names={[`buttons.${buttonIndex}.value`,"value","button.value"]}><TextField type="url" aria-label={`ボタン${buttonIndex + 1}のURL`} value={button.value} placeholder="https://example.com/guide.pdf" onChange={(event) => patchButton(buttonIndex, { uri: event.target.value })} /></SaveErrorField>
               )}
             /></SaveErrorField>
-            <button type="button" aria-label={`ボタン${buttonIndex + 1}を削除`} onClick={() => onChange(buttons.filter((_, i) => i !== buttonIndex))} className="flex justify-center text-danger"><Trash2 size={16} aria-hidden /></button>
+            <button type="button" aria-label={`ボタン${buttonIndex + 1}を削除する`} onClick={() => onChange(buttons.filter((_, i) => i !== buttonIndex))} className="flex justify-center text-danger"><Trash2 size={16} aria-hidden /></button>
           </div>
         ))}
         {buttons.length === 0 && <p className="rounded-control bg-canvas-sunken p-3 text-xs text-ink-faint">ボタンはまだありません。</p>}

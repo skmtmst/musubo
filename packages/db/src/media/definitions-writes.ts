@@ -96,8 +96,8 @@ export async function updateMedia(
     sets.push('revision = revision + 1');
     values.push(id, lineAccountId);
     if (input.expectedRevision !== undefined) values.push(input.expectedRevision);
-    const result = await db.prepare(`UPDATE media SET ${sets.join(', ')} WHERE id = ? AND line_account_id = ?${input.expectedRevision === undefined ? '' : ' AND revision = ?'}`).bind(...values).run();
-    if (Number(result.meta?.changes ?? 0) !== 1) return null;
+    const result = await db.prepare(`UPDATE media SET ${sets.join(', ')} WHERE id = ? AND line_account_id = ?${input.expectedRevision === undefined ? '' : ' AND revision = ?'} RETURNING id`).bind(...values).all<{ id: string }>();
+    if (result.results.length !== 1) return null;
   }
   return getMediaById(db, id, lineAccountId);
 }

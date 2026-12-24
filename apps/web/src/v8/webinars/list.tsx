@@ -54,9 +54,10 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { publicationStateLabel } from '@/components/webinars/publication-label';
 import { useAccount } from '@/contexts/account-context';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
-import { runUndoable } from '@/lib/undoable';
+import { describeFolderFailure } from '@/components/shared/folder-failure';
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
 import { formatListTimestamp, formatNumber } from '@/lib/format';
-import { ApiError, webinarApi, type Webinar, type WebinarFolder, type WebinarListItem, type WebinarListParams, type WebinarOverview } from '@/lib/api';
+import { api, ApiError, webinarApi, type Webinar, type WebinarFolder, type WebinarListItem, type WebinarListParams, type WebinarOverview } from '@/lib/api';
 import { beforeStart, publicPath, showsCounts, statusLabel, statusTone, webinarListCsv, webinarLoadFailure, type WebinarLoadFailure } from './helpers';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -232,12 +233,18 @@ function FolderForm({
   folder,
   busy,
   error,
+  nameError,
+  onNameEdit,
   onCancel,
   onSave,
 }: {
   folder: WebinarFolder | null
   busy: boolean
   error: string
+  /** 同じ名前のときに名前の欄の下に出す文。 */
+  nameError: string
+  /** 名前の入力が変わるたびに、名前の欄の失敗を消す。 */
+  onNameEdit: () => void
   onCancel: () => void
   onSave: (name: string, color: string | null) => void
 }) {
@@ -247,8 +254,8 @@ function FolderForm({
   const initialColor = folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value
   const guard = useUnsavedGuard({ dirty: name !== (folder?.name ?? '') || color !== initialColor || busy, busy, onDiscard: onCancel })
   return <><FolderEditorDialog open title={folder ? 'フォルダを直す' : 'フォルダを追加'}
-    description="ウェビナーを分けてしまう箱です。消しても、中のウェビナーは未分類に残ります。"
-    name={name} onNameChange={setName} color={color} onColorChange={setColor}
+    description="ウェビナーを分けてしまう箱です。削除しても、中のウェビナーは未分類に残ります。"
+    name={name} onNameChange={(next) => { setName(next); onNameEdit() }} nameError={nameError || undefined} color={color} onColorChange={setColor}
     busy={busy} error={error || undefined} placeholder="例：商品説明"
     onCancel={onCancel} onConfirm={() => onSave(name.trim(), color)} confirmLabel={folder ? '保存する' : 'フォルダを追加'} />
     <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
@@ -387,6 +394,7 @@ function WebinarList() {
   const [deletingFolderAccountId, setDeletingFolderAccountId] = useState<string | null>(null)
   const [folderBusy, setFolderBusy] = useState(false)
   const [folderError, setFolderError] = useState('')
+  const [folderNameError, setFolderNameError] = useState('')
 
   const visibleItems = loadedAccountId === selectedAccountId ? items : []
   const visibleOverview = overviewAccountId === selectedAccountId ? overview : null
@@ -555,6 +563,7 @@ function WebinarList() {
     if (!selectedAccountId || !canEdit || folderBusy) return
     setFolderBusy(true)
     setFolderError('')
+    setFolderNameError('')
     try {
       const result = editingFolder ? await webinarApi.updateFolder(selectedAccountId, editingFolder.id, { name, color })
         : await webinarApi.createFolder(selectedAccountId, { name, color })
@@ -564,43 +573,68 @@ function WebinarList() {
       await refreshFolders()
       await refreshGrandTotal()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを保存できませんでした。もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'save', { forbiddenMessage: forbiddenMessageForRole(role, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        setEditingFolder(null)
+        setFolderFormOpen(false)
+        notifyToast(failure.message, { tone: 'error' })
+      } else if (failure.nameError) setFolderNameError(failure.nameError)
+      else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void refreshFolders()
     } finally {
       setFolderBusy(false)
     }
   }
 
-  /* フォルダの並べ替えは押した瞬間に画面を変え、裏で保存する（5秒は元に戻せる）。 */
-  const moveFolder = (index: number, direction: -1 | 1) => {
-    if (!selectedAccountId || !canEdit || folderBusy) return
+  /*
+   * フォルダの並べ替えは押した瞬間に画面を変え、隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。
+   * 保存中の連打は送らない。失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。
+   */
+  const reorderLock = useRef(false)
+  const reloadFolderOrder = async (accountId: string, generation: number) => {
+    try {
+      const response = await webinarApi.folders(accountId)
+      if (folderGeneration.current !== generation || !response.success || !Array.isArray(response.data)) return null
+      setFolders(response.data)
+      return response.data
+    } catch {
+      return null
+    }
+  }
+  const moveFolder = async (index: number, direction: -1 | 1) => {
+    if (!selectedAccountId || !canEdit || folderBusy || reorderLock.current) return
     const current = folders[index]
     const other = folders[index + direction]
     if (!current || !other) return
+    reorderLock.current = true
+    const accountId = selectedAccountId
+    const generation = folderGeneration.current
     const before = folders
     const swapped = [...folders]
     swapped[index] = other
     swapped[index + direction] = current
     setFolders(swapped)
     setFolderError('')
-    runUndoable({
-      message: `フォルダ「${current.name}」の並び順を変えました`,
-      commit: async () => {
-        const results = await Promise.all([
-          webinarApi.updateFolder(selectedAccountId, current.id, { displayOrder: other.displayOrder }),
-          webinarApi.updateFolder(selectedAccountId, other.id, { displayOrder: current.displayOrder }),
-        ])
-        if (results.some((result) => !result.success)) return { success: false }
-      },
-      undo: () => setFolders(before),
-      onCommitted: () => {
-        void refreshFolders()
-        void refreshGrandTotal()
-      },
-      failureMessage: '並び順を保存できませんでした。もう一度お試しください。',
-    })
+    try {
+      const result = await api.folders.swapOrder(current.id, other.id, accountId)
+      if (!result.success) throw new Error(result.error)
+      const latest = await reloadFolderOrder(accountId, generation)
+      if (latest && latest.map((item) => item.id).join('\n') !== swapped.map((item) => item.id).join('\n')) {
+        notifyToast('ほかの人もフォルダを並べ替えていたため、最新の並びを表示しました。', { tone: 'info' })
+      } else {
+        notifyToast(`フォルダ「${current.name}」の並び順を変えました`)
+      }
+      void refreshGrandTotal()
+    } catch (reason) {
+      if (folderGeneration.current !== generation) return
+      saveErrors.capture(reason)
+      setFolders(before)
+      await reloadFolderOrder(accountId, generation)
+      notifyToast(describeFolderFailure(reason, 'reorder').message, { tone: 'error' })
+    } finally {
+      reorderLock.current = false
+    }
   }
 
   const removeFolder = async () => {
@@ -613,10 +647,14 @@ function WebinarList() {
       setDeletingFolder(null)
       await Promise.all([refresh(), refreshFolders(), refreshGrandTotal()])
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(role, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        if (selectedFolder === deletingFolder.id) setSelectedFolder('')
+        setDeletingFolder(null)
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void refreshFolders()
     } finally {
       setFolderBusy(false)
     }
@@ -766,7 +804,7 @@ function WebinarList() {
         label: folder.name,
         count: folder.count,
         color: folder.color,
-        onEdit: manageable ? () => detailGuard.protect(() => { setFolderError(''); closeDetail(); setEditingFolder(folder) }) : undefined,
+        onEdit: manageable ? () => detailGuard.protect(() => { setFolderError(''); setFolderNameError(''); closeDetail(); setEditingFolder(folder) }) : undefined,
         onMoveUp: manageable && index > 0 ? () => detailGuard.protect(() => { void moveFolder(index, -1) }) : undefined,
         onMoveDown: manageable && index < folders.length - 1 ? () => detailGuard.protect(() => { void moveFolder(index, 1) }) : undefined,
         onDelete: manageable ? () => detailGuard.protect(() => { if (renderedAccountScope !== accountScope.current) return; setFolderError(''); setDeletingFolderAccountId(selectedAccountId); setDeletingFolder(folder) }) : undefined,
@@ -1031,12 +1069,12 @@ function WebinarList() {
           createAction={createButton}
           activeId={selectedFolder}
           onSelect={(id) => { setSelectedFolder(id); setPage(1) }}
-          onAddFolder={canEdit ? () => detailGuard.protect(() => { setFolderError(''); closeDetail(); setFolderFormOpen(true) }) : undefined}
+          onAddFolder={canEdit ? () => detailGuard.protect(() => { setFolderError(''); setFolderNameError(''); closeDetail(); setFolderFormOpen(true) }) : undefined}
           addFolderLabel="フォルダを追加"
           addFolderDisabled={!selectedAccountId}
           rows={folderRows}
         >
-          <FolderPanelNote>フォルダを消しても、中のウェビナーは未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、中のウェビナーは未分類に残ります</FolderPanelNote>
         </FolderPanel>
       </>}
       collapsedFolders={foldersLoadError ? null : <>{createButton}{folderSelect}{selectedFolderRow ? <CollapsedFolderActions row={selectedFolderRow} /> : null}</>}
@@ -1055,7 +1093,8 @@ function WebinarList() {
         ) : null}
         {(folderFormOpen || editingFolder) ? (
           <FolderForm key={editingFolder?.id ?? 'new'} folder={editingFolder} busy={folderBusy} error={folderError}
-            onCancel={() => { if (!folderBusy) { setFolderFormOpen(false); setEditingFolder(null); setFolderError('') } }}
+            nameError={folderNameError} onNameEdit={() => setFolderNameError('')}
+            onCancel={() => { if (!folderBusy) { setFolderFormOpen(false); setEditingFolder(null); setFolderError(''); setFolderNameError('') } }}
             onSave={(name, color) => void saveFolder(name, color)} />
         ) : null}
         <DetailPanel

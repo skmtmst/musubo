@@ -45,6 +45,7 @@ export const BROADCAST_TEMPORARY_ERROR_CODES = [
   'line_http_429',
   'stopped_before_dispatch',
   'recipient_interpolation_unresolved',
+  'coupon_not_deliverable',
 ] as const;
 
 export function isTemporaryLedgerErrorCode(code: string | null | undefined): boolean {
@@ -110,6 +111,7 @@ export function classifyBroadcastRecipient(
   if(errorCode==='simulation_suppressed')return RECIPIENT_VIEWS.simulation_suppressed;
   if (state === 'sent') return RECIPIENT_VIEWS.delivered;
   if (state === 'unknown') return RECIPIENT_VIEWS.unknown;
+  if (state === 'failed' && errorCode === 'coupon_not_deliverable') return {group:'failed_temporary',label:'クーポンの公開状態を確認してください',detail:'まだ送っていません。クーポンを公開してから再送してください',retryable:true};
   if (state === 'failed' && errorCode === 'recipient_interpolation_unresolved') return {group:'failed_temporary',label:'差し込みを確認してください',detail:'まだ送っていません。必要な情報を直してから再送してください',retryable:true};
   if (state === 'failed') {
     return isTemporaryLedgerErrorCode(errorCode)

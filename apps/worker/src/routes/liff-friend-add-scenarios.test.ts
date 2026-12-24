@@ -33,6 +33,7 @@ const dbMocks = {
   createUser: vi.fn().mockResolvedValue({ id: 'U-uuid' }),
   getUserByEmailForAccess: vi.fn().mockResolvedValue(null),
   linkFriendToUser: vi.fn().mockResolvedValue(undefined),
+  resolveEntryRouteRef: vi.fn(async (_db: unknown, ref: string) => ref),
   getEntryRouteByRefCode: vi.fn().mockResolvedValue(null),
   recordRefTracking: vi.fn().mockResolvedValue(undefined),
   recordFriendAddAttributionCandidate: vi.fn().mockResolvedValue({ status: 'pending' }),

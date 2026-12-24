@@ -326,6 +326,23 @@ describe('渡すものと交換できる人', () => {
     expect((f.save.mock.calls[0][4] as { commonActionVersionId: string }).commonActionVersionId).toBe('action-1-v2')
   })
 
+  it('選んである共通アクションは、候補を読み込み中なら読み込み中、読めなければ読み込めなかったと出し、選んである扱いにしない', async () => {
+    f.query = 'id=reward-1'
+    f.reward.mockResolvedValue({ success: true, data: existing({ rewardKind: 'tag' }, { commonActionVersionId: 'action-1-v2' }) })
+    f.rewards.mockResolvedValue({ success: true, data: { rewards: [] } })
+    f.resources.mockReturnValue(new Promise(() => {}))
+    await render()
+    const field = () => host.querySelector('#reward-action')?.closest('[data-entity-picker-field]')
+    expect(field()?.textContent).toContain('読み込み中')
+    expect(field()?.textContent).not.toContain('現在選択中の公開版')
+    await act(async () => { root.unmount() })
+    root = createRoot(host)
+    f.resources.mockResolvedValue({ success: false, error: 'x' })
+    await render()
+    expect(field()?.textContent).toContain('読み込めませんでした')
+    expect(field()?.textContent).not.toContain('現在選択中の公開版')
+  })
+
   it('交換できる人の条件は共通の条件の部品で開き、下書きへそのまま保存する', async () => {
     const condition = { operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-vip' }] }
     f.query = 'id=reward-1'

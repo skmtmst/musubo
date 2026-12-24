@@ -68,5 +68,10 @@
     "filename": "src/v8/tag-edit/search-edit.tsx",
     "fingerprint": "b8f5512011d3230e",
     "reason": "5補助参照はreferenceErrorsを各欄へ渡し、未取得を明示して選択を止める。主要一覧のsuccess:falseとHTTP拒否は全体の失敗へ変更し、再取得へ。"
+  },
+  {
+    "filename": "src/v8/inflow-links/use-route-detail.ts",
+    "fingerprint": "387965fd9e828a2f",
+    "reason": "来た友だちの読み込み失敗は状態を error にし、空の一覧ではなく失敗の知らせと再読み込みを出す。空の配列は表示に使わない。"
   }
 ]

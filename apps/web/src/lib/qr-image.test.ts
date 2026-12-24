@@ -19,12 +19,9 @@ const QR_PAGES = [
 ]
 
 describe('QRライブラリの表示時読み込み(PERF-09)', () => {
-  it('流入リンク作成は発行した行へ戻り、QRはWorkerの画像を使う', () => {
-    const create = fs.readFileSync(path.join(SRC, 'v8/inflow-links/new/create.tsx'), 'utf8')
-    expect(create).toContain("router.push(createPageReturnHref('/inflow-links', res.data.id))")
+  it('友だち追加URLのQRの窓はWorkerの画像を使う', () => {
     const dialog = fs.readFileSync(path.join(SRC, 'v8/inflow-links/qr-dialog.tsx'), 'utf8')
     expect(dialog).toContain('<DashboardQrDialog')
-    expect(dialog).toContain('baseLink={referralUrl(route.refCode)}')
     expect(dialog).toContain('stopped: route.isActive === false')
     expect(dialog).toContain('api.entryRoutes.qrImage')
     expect(dialog).not.toMatch(/from\s+['"]qrcode['"]/)

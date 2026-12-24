@@ -25,7 +25,7 @@ const compiled = await build({
     } createRoot(document.getElementById('root')).render(<Fixture/>);
   ` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
-  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env.NODE_ENV': '"production"' },
+  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
   plugins: [{ name: 'browser-fixture', setup(build) {
     build.onResolve({ filter: /^@\/components\/shared\/list-navigation$/ }, () => ({ path: 'link', namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'import React from "react";export default function Link(p){return React.createElement("a",p)}', resolveDir: webRoot }))

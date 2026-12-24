@@ -17,13 +17,17 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { InlineDetailHoldingContext } from '@/components/shared/use-inline-detail-guard'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state';
-import { CircleDashed, FolderOpen, GripVertical, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
+import { CircleDashed, FolderOpen, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink } from '@/components/shared/table';
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 
 import type { Tag, TagGroup } from '@line-crm/shared';
 import { api, ApiError, type ListStats } from '@/lib/api';
+import { formatNumber } from '@/lib/format';
 import { useRowLeaving } from '@/lib/use-row-leaving';
 import { RovingTbody } from '@/components/shared/row-roving';
 import { ListPageBody } from '@/components/templates';
@@ -44,6 +48,7 @@ import { withViewTransition } from '@/components/shared/view-transition';
 import { notifyToast } from '@/components/shared/toast';
 import { japaneseDetailOf } from '@/components/shared/api-error-message';
 import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
+import { describeFolderFailure } from '@/components/shared/folder-failure';
 import { useStaffRole } from '@/lib/staff-role';
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
@@ -94,6 +99,12 @@ type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 
 import { EXTENDED_PAGE_SIZES as PAGE_SIZES } from '@/components/shared/page-size-options'
 
+/** まとめて操作の1件分のフォルダ移動。入力欄の無い操作なので、失敗は投げて結果の欄に理由を出す。 */
+async function moveTagForBulk(tagId: string, groupId: string | null) {
+  const res = await api.tags.setGroup(tagId, groupId)
+  if (!res.success) throw new Error('移せませんでした')
+}
+
 /** 連動の文（絵の「本人+10・1.2倍 他1」）。マイル以外の連動は「他N」。0件は「—」。 */
 /**
  * 窓なしの保管で、5秒たって送る直前に呼ぶ。影響を読み直し、その間に友だちに付いた・
@@ -104,6 +115,8 @@ export async function archiveIfStillUnused(
   tagId: string,
   accountId: string,
   tagsApi: Pick<typeof api.tags, 'dependencies' | 'archive'> = api.tags,
+  /** 影響を読んだ後、保管を送る直前に呼ぶ（まとめて操作の世代の確かめ）。 */
+  beforeWrite?: () => void,
 ): Promise<{ success: boolean; error?: string }> {
   const res = await tagsApi.dependencies(tagId, accountId)
   if (!res.success) return { success: false, error: res.error }
@@ -111,6 +124,7 @@ export async function archiveIfStillUnused(
   const inUse = impact.friendCount > 0 || impact.references.length > 0 || impact.linkedActions.length > 0
     || impact.pendingRunCount > 0 || impact.blockingReferenceCount > 0 || !impact.canArchive
   if (inUse) return { success: false, error: 'in_use' }
+  beforeWrite?.()
   const archived = await tagsApi.archive(tagId, accountId, { expectedVersion: impact.tag.version, impactRevision: impact.revision }, crypto.randomUUID())
   if (!archived.success) return { success: false, error: archived.error }
   return { success: true }
@@ -147,6 +161,7 @@ function TagFolderDialog({
   const [color, setColor] = useState<string | null>(group ? (group.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [nameError, setNameError] = useState('')
   const dirty = name !== (group?.name ?? '') || color !== (group ? (group.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
   const guard = useUnsavedGuard({ dirty: dirty || saving, busy: saving, onDiscard: onClose })
   const depth = useContext(OverlayDepthContext)
@@ -160,24 +175,28 @@ function TagFolderDialog({
     if (!trimmed || saving) return
     setSaving(true)
     setError('')
+    setNameError('')
     try {
       const res = group
         ? await api.tagGroups.update(group.id, { name: trimmed, color, accountId: group.accountId })
         : await api.tagGroups.create({ name: trimmed, color, accountId })
-      if (!res.success) {
-        setError(res.error)
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!res.success) throw new Error(res.error)
       guard.disarm()
       onSaved()
       onClose()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-
-
-      setError(group ? 'フォルダを直せませんでした' : 'フォルダを追加できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'save')
+      if (failure.kind === 'missing') {
+        notifyToast(failure.message, { tone: 'error' })
+        onSaved()
+        onClose()
+        return
+      }
+      if (failure.kind === 'conflict') onSaved()
+      if (failure.nameError) setNameError(failure.nameError)
+      else setError(failure.message)
     } finally {
       setSaving(false)
     }
@@ -186,8 +205,8 @@ function TagFolderDialog({
   return (
     <SaveErrorScope errors={saveErrors}><FolderEditorDialog open
       title={group ? 'フォルダを直す' : 'フォルダを追加'}
-      description="タグを分けてしまう箱です。消しても、入っていたタグは未分類として残ります。"
-      name={name} onNameChange={setName} color={color} onColorChange={setColor}
+      description="タグを分けてしまう箱です。削除しても、入っていたタグは未分類として残ります。"
+      name={name} onNameChange={(next) => { setName(next); setNameError('') }} nameError={nameError || undefined} color={color} onColorChange={setColor}
       colors={TAG_FOLDER_COLORS}
       placeholder="例：VIP" busy={saving} error={error || undefined}
       onCancel={onClose} onConfirm={() => void save()} confirmLabel={group ? '保存する' : 'フォルダを追加'}
@@ -463,11 +482,30 @@ export default function TagsTab({
     }
   }
 
-  /* フォルダの並び順。押した瞬間に並び替え、裏で保存。失敗は戻して「もう一度」。 */
+  /* フォルダの並びだけを読み直す。読めなければ null（今の並びはそのまま）。 */
+  const reloadGroups = async (requestAccount: typeof accountId): Promise<TagGroup[] | null> => {
+    try {
+      const res = await api.tagGroups.list(requestAccount)
+      if (requestAccount !== currentAccount.current || !res.success || !Array.isArray(res.data)) return null
+      setGroups(res.data)
+      return res.data
+    } catch {
+      return null
+    }
+  }
+
+  /*
+   * フォルダの並び順。押した瞬間に並び替え、隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。
+   * 保存中の連打は送らない。失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。
+   * 保存できても、ほかの人が先に並べ替えていれば、最新の並びを見せて知らせる。
+   */
+  const reorderLock = useRef(false)
   const moveGroupOrder = async (group: TagGroup, direction: -1 | 1) => {
     const index = groups.findIndex((item) => item.id === group.id)
     const other = groups[index + direction]
-    if (!other || folderBusy) return
+    if (index < 0 || !other || folderBusy || reorderLock.current) return
+    reorderLock.current = true
+    const requestAccount = accountId
     const previous = groups
     const next = [...groups]
     next[index] = other
@@ -476,27 +514,36 @@ export default function TagsTab({
     setFolderBusy(true)
     setFolderError('')
     try {
-      const [currentResult, otherResult] = await Promise.all([
-        api.tagGroups.update(group.id, { sortOrder: index + direction, accountId: group.accountId }),
-        api.tagGroups.update(other.id, { sortOrder: index, accountId: other.accountId }),
-      ])
-      if (!currentResult.success) throw new Error(currentResult.error)
-      if (!otherResult.success) throw new Error(otherResult.error)
-      void load()
+      const result = await api.tagGroups.swapOrder(group.id, other.id, group.accountId)
+      if (!result.success) throw new Error(result.error)
+      const latest = await reloadGroups(requestAccount)
+      if (latest && latest.map((item) => item.id).join('\n') !== next.map((item) => item.id).join('\n')) {
+        notifyToast('ほかの人もフォルダを並べ替えていたため、最新の並びを表示しました。', { tone: 'info' })
+      }
     } catch (reason) {
+      if (requestAccount !== currentAccount.current) return
       const fieldFailure = saveErrors.capture(reason)
-      setGroups(previous);
-      const message = describeApiFailureForRole(reason, '保存', staffRoleRef.current, 'store')
+      setGroups(previous)
+      const failure = describeFolderFailure(reason, 'reorder')
+      const message = failure.kind === 'forbidden'
+        ? describeApiFailureForRole(reason, '保存', staffRoleRef.current, 'store')
+        : failure.message
       { if (!fieldFailure) setFolderError(message) }
-      notifyToast(message, {
+      await reloadGroups(requestAccount)
+      // 食い違い・消えたフォルダは、最新の並びを見てから選び直してもらう。
+      const retryable = failure.kind === 'network' || failure.kind === 'unknown'
+      notifyToast(message, retryable ? {
         tone: 'error',
         actionLabel: 'もう一度',
-        onAction: () => { void moveGroupOrder(group, direction) },
-      })
+        onAction: () => { void moveGroupOrderRef.current(group, direction) },
+      } : { tone: 'error' })
     } finally {
+      reorderLock.current = false
       setFolderBusy(false)
     }
   }
+  const moveGroupOrderRef = useRef(moveGroupOrder)
+  moveGroupOrderRef.current = moveGroupOrder
 
   const removeGroup = async () => {
     if (!deletingGroup || folderBusy || !renderedDeleteTicket || renderedDeleteTicket !== deleteTicket.current || deleteLock.current || accountId !== currentAccount.current) return
@@ -514,8 +561,18 @@ export default function TagsTab({
       void load()
     } catch (reason) {
       if (renderedDeleteTicket !== deleteTicket.current || accountId !== currentAccount.current) return
-      const fieldFailure = saveErrors.capture(reason)
-      { if (!fieldFailure) setFolderError(describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store')) }
+      if (saveErrors.capture(reason)) return
+      const failure = describeFolderFailure(reason, 'delete', { forbiddenMessage: describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store') })
+      if (failure.kind === 'missing') {
+        deleteTicket.current = null
+        if (folder === group.id) setFolder('')
+        setDeletingGroup(null)
+        notifyToast(failure.message, { tone: 'error' })
+        void load()
+        return
+      }
+      if (failure.kind === 'conflict') await load()
+      setFolderError(failure.message)
     } finally {
       deleteLock.current = false
       setFolderBusy(false)
@@ -628,6 +685,45 @@ export default function TagsTab({
   ]
 
   const filterActive = Boolean(query || folder || usageFilter !== 'all' || sourceFilter !== 'all' || quick.length || onlyArchived)
+
+  /* 一覧の左はしの四角と、まとめて操作（フォルダへ移す・保管する）。どちらも「…」にある1件ずつの操作のくり返し。 */
+  const UNFILED_GROUP = '__unfiled__'
+  const bulk = useListBulk<Tag>({
+    items: liveOrder.shown,
+    getId: (tag) => tag.id,
+    getName: (tag) => tag.name,
+    noun: 'タグ',
+    accountId,
+    resetKey: [view.q, view.folder, view.usage, view.source, view.quick, view.archived, view.size, view.page].join('|'),
+    canEdit,
+    pending: staffRole === null,
+    loading: status === 'loading',
+    hint: '使われているタグは、まとめて保管できません',
+    onChanged: () => { void load() },
+    actions: [
+      {
+        key: 'move', button: 'フォルダへ移す', label: '移す',
+        folders: [{ value: UNFILED_GROUP, label: '未分類' }, ...groups.map((group) => ({ value: group.id, label: group.name }))],
+        run: async (tag, { folderId }) => {
+          try {
+            await moveTagForBulk(tag.id, folderId === UNFILED_GROUP ? null : folderId)
+          } catch (cause) { throw new Error(bulkFailureReason(cause, '移せませんでした')) }
+        },
+      },
+      {
+        key: 'archive', button: '保管する', label: '保管する',
+        applies: (tag) => tag.status !== 'archived',
+        skipReason: 'すでに保管済み',
+        note: '使われていないタグだけを保管します。使われているタグは「…」から影響を見て1件ずつ保管してください。',
+        run: async (tag, context) => {
+          if (!accountId) throw new Error('アカウントを選び直してください')
+          let result: { success: boolean; error?: string }
+          try { result = await archiveIfStillUnused(tag.id, accountId, api.tags, context.ensureCurrent) } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
+          if (!result.success) throw new Error(result.error === 'in_use' ? '使われているため保管できません' : '保管できませんでした')
+        },
+      },
+    ],
+  })
   const clearFilters = () => { setView({ q: '', folder: '', usage: 'all', source: 'all', quick: '', archived: '', page: '1' }) }
 
   const createButton = (wide: boolean) => status === 'forbidden' ? null : (
@@ -677,7 +773,7 @@ export default function TagsTab({
   const folderNote = (
     <>
       {canEdit ? null : <span className={styles.viewerFolderAddSpace} aria-hidden="true" />}
-      <FolderPanelNote>フォルダを消しても、中のタグは未分類に残ります</FolderPanelNote>
+      <FolderPanelNote>フォルダを削除しても、中のタグは未分類に残ります</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
           <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => load({ userInitiated: true })}>もう一度</Button></Notice>
@@ -707,8 +803,19 @@ export default function TagsTab({
   ) : (
     !ready ? <ListState kind="loading" title="タグを読み込んでいます" data-design-node="U0aKD" /> : <>
       <DataTable className={styles.table} data-design="TagTable">
+        <colgroup>
+          <ListLeadCol ordered />
+          <col className={styles.colName} />
+          {hasStatusColumn ? <col /> : null}
+          <col className={styles.colCount} />
+          <col className={styles.colSource} />
+          <col className={styles.colLink} />
+          <col className={styles.colUsage} />
+          <col className={styles.colMenu} />
+        </colgroup>
         <thead>
           <TableHeadRow>
+            <ListLeadTh ordered selection={bulk.pageSelection} />
             <Th className={styles.colName}>タグ</Th>
             {hasStatusColumn ? <Th>状態</Th> : null}
             <Th className={styles.colCount}>人数</Th>
@@ -719,7 +826,7 @@ export default function TagsTab({
           </TableHeadRow>
         </thead>
         <RovingTbody reorderScope={JSON.stringify([accountId, view])} reorderKey={liveOrder.shown.map((tag) => tag.id).join(',')}>
-          {liveOrder.shown.map((tag) => {
+          {liveOrder.shown.map((tag, rowIndex) => {
             const group = groups.find((item) => item.id === tag.groupId)
             const editHref = `/tags/edit?id=${tag.id}`
             return (
@@ -735,26 +842,27 @@ export default function TagsTab({
                 tabIndex={0}
                 detailKey="tag" onOpen={() => openTagDetail(tag.id)}
                 data-row-id={tag.id}
+                selected={bulk.isSelected(tag.id) || undefined}
               >
+                <ListLeadCell
+                  ordered
+                  selection={bulk.rowSelection(tag)}
+                  draggable={canEdit && tag.status !== 'archived'}
+                  onDragStart={() => setDragId(tag.id)}
+                  onDragEnd={() => setDragId(null)}
+                  order={{
+                    kind: 'handle',
+                    /* 閲覧のみ・保管済み：つまみは出さず、場所だけ空けて番号の位置を保つ */
+                    handle: canEdit && tag.status !== 'archived' ? <ReorderHandle label={tag.name} onMove={(direction) => void keyboardMove(tag.id, direction)}>
+                      <span aria-hidden>⠿</span>
+                    </ReorderHandle> : null,
+                    /* 番号は保存した並び順の位置。絞り込み中は全体の位置ではないので出さない。 */
+                    number: filterActive ? null : formatNumber((currentPage - 1) * pageSize + rowIndex + 1),
+                  }}
+                />
                 <Td className={styles.colName} data-list-name-cell>
                   <ContextMenu label={`タグ「${tag.name}」の操作`} items={tagContextItems(tag)}>
                     <div className={styles.nameRow}>
-                      <span
-                        className={styles.gripBox}
-                        draggable={canEdit && tag.status !== 'archived'}
-                        onClick={(event) => event.stopPropagation()}
-                        onDragStart={() => setDragId(tag.id)}
-                        onDragEnd={() => setDragId(null)}
-                      >
-                        {/* 閲覧のみ：つまみは隠し、幅だけ空けて名前の位置を保つ */}
-                        {canEdit && tag.status !== 'archived' ? (
-                          <ReorderHandle label={tag.name} onMove={(direction) => void keyboardMove(tag.id, direction)}>
-                            <GripVertical className={styles.gripIcon} aria-hidden="true" />
-                          </ReorderHandle>
-                        ) : (
-                          <span className={styles.gripSpace} aria-hidden="true" />
-                        )}
-                      </span>
                       <FolderDotName folder={group}>
                         {canEdit ? <RowNameLink prefetch={false} href={editHref} title={tag.name} className={styles.name}>{tag.name}</RowNameLink> : <span title={tag.name}>{tag.name}</span>}
                       </FolderDotName>
@@ -868,7 +976,9 @@ export default function TagsTab({
           <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         <RefreshCover refreshing={status === 'loading' && loaded}>{table}</RefreshCover>
+        {bulk.bar}
       </ListPageBody>
+      {bulk.dialog}
 
       {/* 行の詳細パネル。フォルダの入力中はそちらを出す。 */}
       {folderDialog ? null : (

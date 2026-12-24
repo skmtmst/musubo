@@ -343,3 +343,6 @@
   max-width: 100%;
 }
 .roBand { }
+
+/* 段の中で表の下に置いたお知らせは、表との間を12あける（お知らせは自分の上下の余白を持たない）。 */
+.board section > :global([data-design-part='notice']):not(:first-child) { margin-top: var(--polish-space-field); }

@@ -69,6 +69,7 @@ import { AI_ACCOUNT_FIELD_ERROR,bannerFailureMessage,generationStartFailureMessa
 const AI_ACCOUNT_FIELD_ID = 'hq-banner-ai-account'
 import { formatNumber } from '@/lib/format'
 import StatusBadge from '@/components/shared/status-badge'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden' | 'notfound' | 'missing'
 type Filter = 'all' | 'favorite' | 'delivered'
@@ -163,6 +164,8 @@ function ProjectInner() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   const distributionImages = useMemo(() => images.filter((image) => selectedImages.includes(image.id)), [images, selectedImages])
+  /* 配る書き込みは共通の実行の仕組みを通す。候補は今選んでいる画像。 */
+  const distributionRunner = useBulkRunner<BannerImage>({ getId: image => image.id, live: distributionImages, scope: projectId, allowed: canManage, loading: status === 'loading' })
   usePageTitle(project ? project.name : null)
   // ★V8 パンくずは「ホーム › バナー生成 › プロジェクト名」。
   usePageCrumbs([{ label: 'バナー生成', href: '/hq/banners' }])
@@ -632,7 +635,7 @@ function ProjectInner() {
   const doneSoFar = running ? running.doneCount + running.failedCount : 0
 
   const distributionDialog = distributionOpen && canManage
-    ? <BannerDistributionV8 projectName={project.name} images={distributionImages} accounts={distributionTargets} accountsFailed={accountsFailed}
+    ? <BannerDistributionV8 projectName={project.name} images={distributionImages} runner={distributionRunner} accounts={distributionTargets} accountsFailed={accountsFailed}
       folders={distributionFolders} filter={distributionFilter} onFilter={setDistributionFilter}
       deliverImage={deliverForDistribution} failureMessage={(caught) => bannerFailureMessage(caught, 'アカウントへの配布')} onClose={closeDistribution} />
     : null

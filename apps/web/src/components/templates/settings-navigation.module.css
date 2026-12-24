@@ -17,3 +17,7 @@
   .columns[data-has-aside='true'] { grid-template-columns: minmax(0, 1fr); }
 }
 }
+
+/* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
+.main > :global([data-design-part='notice']):not(:first-child),
+.main > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-settings-content-gap)); }

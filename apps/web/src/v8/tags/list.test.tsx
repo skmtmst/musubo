@@ -81,7 +81,8 @@ const fixture = { items: FRIEND_ATTRIBUTES_QA_TAGS, groups: FRIEND_ATTRIBUTES_QA
 describe('V8 タグ タグの一覧', () => {
   it('絵の列（タグ・人数・付け方・連動・使っている所・操作）と4つのタブを出し、名前の前にフォルダの色の丸', async () => {
     await render(<TagsList fixture={fixture} />)
-    const heads = [...container.querySelectorAll('thead th')].map((th) => th.textContent?.trim())
+    expect(container.querySelector('thead th')?.hasAttribute('data-list-lead')).toBe(true)
+    const heads = [...container.querySelectorAll('thead th:not([data-list-lead])')].map((th) => th.textContent?.trim())
     // 左にフォルダの列があるため、表にはフォルダ列を置かない。
     expect(heads).toEqual(['タグ', '人数', '付け方', '連動', '使っている所', '操作'])
     expect(container.querySelectorAll('tbody [data-list-name]').length).toBe(FRIEND_ATTRIBUTES_QA_TAGS.length)

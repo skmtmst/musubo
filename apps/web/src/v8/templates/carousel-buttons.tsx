@@ -69,7 +69,7 @@ export default function CarouselButtons({ interpolation, actions, selectedIndex,
         <SettingsFormRow layout="columns">{label}{tap}</SettingsFormRow>
       </div>
       <FieldError id={`cr-button-${ai}-error`}>{fields.error(`card-${selectedIndex}-button-${ai}`)}</FieldError>
-      {actions.length > 1 ? <div><Button variant="text" textTone="danger" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}を外す`} onClick={() => { setEditing(null); onChange(actions.filter((_, index) => index !== ai)) }}>このボタンを消す</Button></div> : null}
+      {actions.length > 1 ? <div><Button variant="text" textTone="danger" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}を外す`} onClick={() => { setEditing(null); onChange(actions.filter((_, index) => index !== ai)) }}>このボタンを削除する</Button></div> : null}
       {host ? null : <InlineSettings flow="column" open={editing === ai && action.kind === 'action'} title={`ボタン${ai + 1}の動き`} onClose={() => setEditing(null)}>{editing === ai && action.kind === 'action' ? editActions() : null}</InlineSettings>}
     </Fragment>
   })}</>

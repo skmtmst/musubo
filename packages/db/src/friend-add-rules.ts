@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { jstNow } from './utils.js';
 
 /** フォルダだけを消し、同じアカウントの設定は未分類へ戻す。公開版・実行履歴は残す。 */
@@ -5,19 +6,22 @@ export async function deleteFriendAddRuleFolder(
   db: D1Database,
   input: { lineAccountId: string; folderId: string },
 ): Promise<'deleted' | 'not_found' | 'conflict'> {
-  const folder = await db.prepare(`SELECT name, color, updated_at FROM friend_add_rule_folders
-    WHERE id = ? AND line_account_id = ?`)
+  const folder = await db.prepare(`SELECT old.name, old.color, old.updated_at, f.color AS folder_color, f.revision FROM friend_add_rule_folders old
+    LEFT JOIN folders f ON f.id=old.id AND f.kind='friend_add_rule' AND f.account_id=old.line_account_id
+    WHERE old.id = ? AND old.line_account_id = ?`)
     .bind(input.folderId, input.lineAccountId)
-    .first<{ name: string; color: string | null; updated_at: string }>();
+    .first<{ name: string; color: string | null; updated_at: string; folder_color: string | null; revision: number | null }>();
   if (!folder) return 'not_found';
   try {
     await db.batch([
       // 改名・色変更・削除が読み取り後に入った場合は、まとめ書き全体を戻す。
       db.prepare(`SELECT json(CASE WHEN EXISTS (
-        SELECT 1 FROM friend_add_rule_folders
-        WHERE id = ? AND line_account_id = ? AND name = ? AND color IS ? AND updated_at = ?
+        SELECT 1 FROM friend_add_rule_folders old
+        LEFT JOIN folders f ON f.id=old.id AND f.kind='friend_add_rule' AND f.account_id=old.line_account_id
+        WHERE old.id = ? AND old.line_account_id = ? AND old.name = ? AND old.color IS ? AND old.updated_at = ?
+          AND f.color IS ? AND f.revision IS ?
       ) THEN '{}' ELSE 'FRIEND_ADD_FOLDER_CONFLICT' END)`)
-        .bind(input.folderId, input.lineAccountId, folder.name, folder.color, folder.updated_at),
+        .bind(input.folderId, input.lineAccountId, folder.name, folder.color, folder.updated_at, folder.folder_color, folder.revision),
       db.prepare(`UPDATE friend_add_rules SET folder_name = NULL, lock_version = lock_version + 1, updated_at = ?
         WHERE line_account_id = ? AND folder_name = ?`)
         .bind(jstNow(), input.lineAccountId, folder.name),
@@ -55,6 +59,7 @@ export interface FriendAddRuleAction {
 }
 
 export interface FriendAddRuleDefinition {
+  allRoutes?: boolean;
   routeIds: string[];
   scenarioId: string | null;
   messageType: 'text' | 'template' | 'form' | 'scenario';
@@ -109,6 +114,7 @@ export interface FriendAddRuleRow {
 }
 
 export const EMPTY_FRIEND_ADD_RULE_DEFINITION: FriendAddRuleDefinition = {
+  allRoutes: false,
   routeIds: [],
   scenarioId: null,
   messageType: 'text',
@@ -240,10 +246,6 @@ function makeRuleCursor(row: FriendAddRuleRow): string {
 
 export const FRIEND_ADD_UNCATEGORIZED_FOLDER = '__uncategorized';
 
-function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
-}
-
 export async function listFriendAddRulesPage(
   db: D1Database,
   input: {
@@ -272,12 +274,12 @@ export async function listFriendAddRulesPage(
   }
   if (input.search) {
     /*
-     * 「設定名・流入リンクで探す」（★V8 ）。設定名に加えて、一覧が
+     * 「設定名・友だち追加URLで探す」（★V8 ）。設定名に加えて、一覧が
      * 参照する版（下書きがあれば下書き、なければ公開版）に選ばれている
-     * 流入リンクの名前でも当たるようにする。版の取り方は RULE_SELECT と同じ。
+     * 友だち追加URLの名前でも当たるようにする。版の取り方は RULE_SELECT と同じ。
      */
     clauses.push(`(
-      r.name LIKE ? ESCAPE '\\'
+      ${containsText('r.name')}
       OR EXISTS (
         SELECT 1
           FROM friend_add_rule_versions rv
@@ -287,13 +289,10 @@ export async function listFriendAddRulesPage(
            (SELECT d.id FROM friend_add_rule_versions d
              WHERE d.rule_id = r.id AND d.status = 'draft' LIMIT 1),
            r.current_version_id)
-           AND er.name LIKE ? ESCAPE '\\'
+           AND ${containsText('er.name')}
       )
     )`);
-    bindings.push(
-      `%${escapeLikePattern(input.search)}%`,
-      `%${escapeLikePattern(input.search)}%`,
-    );
+    bindings.push(input.search, input.search);
   }
   if (input.folderName) {
     if (input.folderName === FRIEND_ADD_UNCATEGORIZED_FOLDER) {
@@ -463,7 +462,8 @@ export async function saveFriendAddRuleDraft(
       `UPDATE friend_add_rules
           SET name = ?, folder_name = ?, priority = ?, status = 'draft', updated_at = ?,
               lock_version = lock_version + 1
-        WHERE id = ? AND line_account_id = ? AND archived_at IS NULL AND lock_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND archived_at IS NULL AND lock_version = ?
+        RETURNING id`,
     ).bind(
       input.name,
       input.folderName ?? null,
@@ -479,20 +479,24 @@ export async function saveFriendAddRuleDraft(
       `UPDATE friend_add_rule_versions
           SET definition_snapshot = ?, last_test_status = NULL, last_tested_at = NULL,
               last_tested_by_staff_id = NULL, draft_save_idempotency_key = ?, updated_at = ?
-        WHERE id = ? AND rule_id = ? AND status = 'draft'`,
+        WHERE id = ? AND rule_id = ? AND status = 'draft' AND changes() = 1`,
     ).bind(JSON.stringify(input.definition), input.idempotencyKey, now, draftId, input.ruleId));
   } else {
     statements.push(db.prepare(
       `INSERT INTO friend_add_rule_versions
         (id, rule_id, version_number, definition_snapshot, status, draft_save_idempotency_key,
          created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'draft', ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, 'draft', ?, ?, ? WHERE changes() = 1`,
     ).bind(draftId, input.ruleId, nextVersion, JSON.stringify(input.definition), input.idempotencyKey, now, now));
   }
-  const results = await db.batch(statements);
-  const updateResult = await results[0];
-  if ((updateResult?.meta?.changes ?? 0) !== 1) throw new Error('FRIEND_ADD_RULE_VERSION_CONFLICT');
-  const saved = await getFriendAddRule(db, input);
+  // RETURNING の行数はトリガーによるフォルダ側の更新を数えない。
+  // 本文の書込みも同じバッチ内のCASに従い、最後にトリガー実行後の版を読む。
+  statements.push(db.prepare(`${RULE_SELECT}
+    WHERE r.line_account_id = ? AND r.id = ? AND r.archived_at IS NULL LIMIT 1`)
+    .bind(input.lineAccountId, input.ruleId));
+  const results = await db.batch<FriendAddRuleRow>(statements);
+  if (results[0]?.results.length !== 1) throw new Error('FRIEND_ADD_RULE_VERSION_CONFLICT');
+  const saved = results[results.length - 1]?.results[0];
   if (!saved) throw new Error('FRIEND_ADD_RULE_NOT_SAVED');
   return saved;
 }
@@ -644,9 +648,10 @@ export async function archiveFriendAddRule(
     `UPDATE friend_add_rules SET status = 'archived', archived_at = ?, updated_at = ?, lock_version = lock_version + 1
       WHERE id = ? AND line_account_id = ?
         AND is_unknown_route_fallback = 0 AND archived_at IS NULL
-        AND (? IS NULL OR lock_version = ?) AND (? IS NULL OR status = ?)`,
-  ).bind(now, now, input.ruleId, input.lineAccountId, input.expectedVersion ?? null, input.expectedVersion ?? null, input.expectedStatus ?? null, input.expectedStatus ?? null).run();
-  if ((result.meta?.changes ?? 0) !== 1) throw new Error(input.expectedVersion === undefined ? 'FRIEND_ADD_RULE_NOT_ARCHIVED' : 'FRIEND_ADD_RULE_VERSION_CONFLICT');
+        AND (? IS NULL OR lock_version = ?) AND (? IS NULL OR status = ?)
+        RETURNING id`,
+  ).bind(now, now, input.ruleId, input.lineAccountId, input.expectedVersion ?? null, input.expectedVersion ?? null, input.expectedStatus ?? null, input.expectedStatus ?? null).all<{ id: string }>();
+  if (result.results.length !== 1) throw new Error(input.expectedVersion === undefined ? 'FRIEND_ADD_RULE_NOT_ARCHIVED' : 'FRIEND_ADD_RULE_VERSION_CONFLICT');
 }
 
 /**

@@ -59,6 +59,7 @@ export type FixedQrResource = {
   downloadPdf?: (paper: 'A4' | 'A5') => Promise<Blob>
   downloadImage?: (format: string, size: string) => Promise<Blob>
   paperSizes?: boolean
+  onPoster?: () => void
   formats?: { value: string; label: string }[]
   sizes?: { value: string; label: string }[]
 }
@@ -206,7 +207,7 @@ export default function QrDialog({
   /* 止めた経路は QR も印刷も出さない（M）。選択肢にも出さない。 */
   const routeStopped = route != null && !route.isActive
   const routeMissing = routeId !== '' && !route && !routesPending && !routesError && lookupState!=='loading'
-  const link = resource?.url ?? (route && route.isActive ? `${base}/r/${route.refCode}` : baseLink)
+  const link = resource?.url ?? (route && route.isActive ? `${base}/r/${route.urlSlug ?? route.refCode}` : baseLink)
   const blocked = resource ? Boolean(resource.stopped) : routeSelectionPending || routesError || Boolean(routeId && !route) || routeStopped
 
   useEffect(() => {
@@ -541,27 +542,16 @@ export default function QrDialog({
                 サーバーのPDFを取り寄せ、基本の追加URLのときだけ従来の
                 ブラウザ印刷を使う。止めた経路では押せない。
               */}
-              {resource?.downloadPdf || route && route.isActive ? (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => void downloadPdf()}
-                  disabled={blocked || pdfState === 'working' || imageState === 'working'}
-                  title={blocked ? disabledReason : undefined}
-                >
-                  PDFで印刷
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={printQr}
-                  disabled={blocked}
-                  title={blocked ? disabledReason : undefined}
-                >
-                  PDFで印刷
-                </Button>
-              )}
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => { if (resource?.downloadPdf || route?.isActive) void downloadPdf(); else printQr() }}
+                disabled={blocked || pdfState === 'working' || imageState === 'working'}
+                title={blocked ? disabledReason : undefined}
+              >
+                PDFで印刷
+              </Button>
+              {resource?.onPoster ? <Button type="button" onClick={resource.onPoster} disabled={blocked} title={blocked ? disabledReason : undefined}>ポスターを作る</Button> : null}
             </div>
             {imageState === 'failed' ? <FieldError id="qr-save-error">QRを保存できませんでした。もう一度お試しください。</FieldError> : null}
             {pdfState === 'failed' ? (

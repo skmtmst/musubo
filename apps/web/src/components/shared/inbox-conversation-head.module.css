@@ -12,7 +12,7 @@
   background: var(--color-canvas);
   position: relative;
 }
-.cheadWho { display: flex; min-width: 0; flex: 1 1 120px; align-items: center; gap: var(--tpl-inbox-chead-gap); }
+.cheadWho { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--tpl-inbox-chead-gap); }
 .cheadBack { flex: none; border: 0; background: none; color: var(--color-ink-faint); cursor: pointer; }
 .cheadText { display: flex; flex: 1 1 auto; min-width: 0; flex-direction: column; }
 .cheadName {
@@ -34,35 +34,22 @@
   white-space: nowrap;
 }
 .cheadSub { overflow: hidden; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-inbox-chead-sub-lh); text-overflow: ellipsis; white-space: nowrap; }
-.cheadTools { display: flex; flex: none; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: var(--tpl-inbox-chead-gap); margin-left: auto; }
+.cheadTools { display: flex; flex: 0 1000 auto; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: var(--tpl-inbox-chead-gap); margin-left: auto; }
 .cheadTools > * { flex-shrink: 0; }
-.cheadTools :global([data-head-operator]) { flex: none; }
-.cheadSquare {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--tpl-inbox-chead-ctl);
-  height: var(--tpl-inbox-chead-ctl);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--color-canvas);
-  outline: 1px solid var(--color-hairline);
-  outline-offset: -1px;
-  color: var(--color-ink-secondary);
-  cursor: pointer;
-}
-.cheadSquare:hover { background: var(--color-canvas-sunken); }
-.cheadSquare svg { width: var(--tpl-inbox-chead-panel-icon); height: var(--tpl-inbox-chead-panel-icon); }
-.cheadSquare[aria-expanded='true'] { background: var(--color-surface-pearl); }
-.cheadSquare:disabled { cursor: wait; opacity: var(--polish-disabled-opacity); }
+/* 担当の欄だけが縮む（名前を…で省略）。下限より狭くなる前に、頭が人の印だけに切り替える。 */
+.cheadTools > .cheadOperator { display: flex; flex: 0 1 auto; min-width: var(--tpl-inbox-chead-op-min); max-width: var(--tpl-inbox-chead-op-max); }
+.cheadTools > .cheadOperator[data-icon-only] { flex: none; min-width: 0; }
+.cheadOperator :global([data-head-operator]) { display: flex; flex: 1 1 auto; min-width: 0; }
+/* 🔍 と … は 4 だけ空ける（押せる広さは各 36 のまま）。 */
+.cheadIcons { display: flex; flex: none; align-items: center; gap: var(--tpl-inbox-chead-icon-gap); }
 
-.cheadName:focus-visible, .cheadSquare:focus-visible, .cheadBack:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.cheadName:focus-visible, .cheadBack:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 }
 
-.cheadTools :global([data-compact-operator]) { position: relative; display: inline-flex; flex: none; }
-.cheadTools :global([data-compact-operator])::after { content: attr(data-initial); position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: var(--text-caption); font-weight: 600; }
-.cheadTools :global([data-compact-operator] [data-choice-value]), .cheadTools :global([data-compact-operator] [data-choice-chevron]) { visibility: hidden; }
-.cheadTools :global([data-compact-operator]) { width: 36px; }
-html:root .cheadTools :global([data-compact-operator] [data-choice-field]) { box-sizing: border-box; width: 36px; min-width: 0; padding: 0; }
+/* 担当の欄は中身の幅（max-content）をやめ、頭が渡す幅に収める。 */
+html:root .cheadOperator :global([data-head-operator] [data-entity-content]) { width: 100%; min-width: 0; max-width: 100%; }
+/* 人の印だけ：名前と矢印を隠し、印を真ん中に。四角は他の操作と同じ高さ（36）。 */
+html:root .cheadOperator[data-icon-only] :global([data-head-operator] [data-entity-content]) { width: var(--tpl-inbox-chead-ctl); }
+html:root .cheadOperator[data-icon-only] :global([data-choice-field]) { justify-content: center; padding: 0; gap: 0; }
+html:root .cheadOperator[data-icon-only] :global([data-choice-field] > :has(> [data-choice-value])),
+html:root .cheadOperator[data-icon-only] :global([data-choice-chevron]) { display: none; }

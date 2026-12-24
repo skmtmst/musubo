@@ -28,7 +28,7 @@ const measure = () => [...document.querySelectorAll('[data-style-change-entry] a
   }
 })
 
-for (const width of [1024, 1152, 1440]) for (const place of ['popup', 'card']) test(`標準のダッシュボードの${place === 'popup' ? '開店準備のポップアップ' : 'はじめにやること'}で、スタイルの入口の押せる範囲が ${width} で 24 以上ある`, async () => {
+for (const width of [1024, 1152, 1440]) for (const place of ['popup', 'card']) test(`標準のダッシュボードの${place === 'popup' ? 'はじめの設定のポップアップ' : 'はじめにやること'}で、スタイルの入口の押せる範囲が ${width} で 24 以上ある`, async () => {
   styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' })
   const browser = await connectGuardBrowser()
   const context = await browser.newContext({ viewport: { width, height: 1080 }, locale: 'ja-JP', reducedMotion: 'reduce' })

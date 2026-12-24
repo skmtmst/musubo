@@ -130,6 +130,8 @@ describe('席の予約の計算 (E-11)', () => {
 
   it('失敗の中身は出さず、理由ごとの1文にする', () => {
     expect(seatErrorMessage({ status: 409, body: { error: 'slot_conflict' } })).toContain('埋まりました');
+    // 満席と分からない変更で止まった時は「埋まりました」と断定しない。
+    expect(seatErrorMessage({ status: 409, body: { error: 'slot_conflict', reason: 'conditions_changed' } } as never)).toBe('お店の受付の内容が変わりました。もう一度お選びください。');
     expect(seatErrorMessage({ status: 409, body: { error: 'hold_expired' } })).toContain('時間が過ぎました');
     expect(seatErrorMessage({ status: 403, body: { error: 'self_deadline_passed' } })).toContain('締め切り');
     expect(seatErrorMessage(new Error('API 500: {"error":"booking_failed"}'))).not.toMatch(/API|500|booking_failed/);

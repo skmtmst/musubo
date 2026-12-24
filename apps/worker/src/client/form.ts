@@ -87,7 +87,7 @@ interface FormState {
   submitIdempotencyKey: FormIdempotencyKey | null;
   submitting: boolean;
   verifiedXUsername: string;
-  /** 流入リンクの ?ref= がある場合、報酬は友だちの初回流入でなく、そのキャンペーンの reward_template_id に帰属させる。 */
+  /** 友だち追加URLの ?ref= がある場合、報酬は友だちの初回流入でなく、そのキャンペーンの reward_template_id に帰属させる。 */
   refTrackedLinkId: string | null;
 }
 
@@ -1368,7 +1368,7 @@ export async function initForm(formId: string | null, openBookingForm?: () => Pr
         ? requestedOrigin
         : json.data.webhookOrigin;
 
-    // キャンペーンへ報酬を帰属できるよう、流入リンクの ref を回答まで引き継ぐ。
+    // キャンペーンへ報酬を帰属できるよう、友だち追加URLの ref を回答まで引き継ぐ。
     const refParam = urlParams.get('ref');
     if (refParam) {
       state.refTrackedLinkId = refParam;

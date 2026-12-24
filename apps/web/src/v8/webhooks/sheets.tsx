@@ -227,6 +227,7 @@ export default function WebhooksSheetsV8() {
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
       boardId="DxAAA"
+      contentSurface="board"
       headingSize="regular"
       title="外部連携"
       help={WEBHOOKS_DESCRIPTION}
@@ -253,7 +254,7 @@ export default function WebhooksSheetsV8() {
           onConfirm={() => handleDisconnect()}
           onCancel={() => { if (busy !== 'disconnect') setDisconnectFor(null) }}
         >
-          <p className="text-body">このLINEアカウントの連携設定・同期の記録・Google側の許可を消します。</p>
+          <p className="text-body">このLINEアカウントの連携設定・同期の記録・Google側の許可を削除します。</p>
           <OperationTargetSummary accounts={[{ id: disconnectFor?.id ?? '', name: disconnectFor?.label === disconnectFor?.id ? undefined : disconnectFor?.label }]} />
         </Dialog>
       )}

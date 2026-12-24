@@ -105,9 +105,10 @@ export async function readDraftSettings(db: D1Database, raw: unknown, checkRefer
   /*
    * カードはJSONとして読めるだけでは足りない。`{}` のような構造のない
    * 内容は送信時に落ちるだけなので、保存の側で止める。テンプレートから
-   * 写した中身はテンプレート側の検査に任せ、直接入力だけここで見る。
+   * 写した中身はテンプレート側の検査に任せる。クーポンの保存済み本文も
+   * 確かめ、未解決のテンプレート参照は配布先で確かめる。
    */
-  if (!templateId) {
+  if (!templateId || (responseType === 'coupon' && (checkReferences || responseContent))) {
     const validation = validateTemplateMessage(responseType, responseContent);
     const flexError = validateFlexContent(responseType, responseContent) ?? (validation.ok ? null : validation.error);
     if (flexError) return { ok: false, error: flexError , field: "responseContent" };

@@ -138,10 +138,10 @@ export async function assignTagToGroup(
 ): Promise<Tag | null> {
   const result = await db
     .prepare(`UPDATE tags SET folder_id = ?, updated_at = ?, version = version + 1 WHERE id = ?
-      AND (? IS NULL OR EXISTS (SELECT 1 FROM folders f WHERE f.id = ? AND f.kind = 'tag' AND f.account_id IS tags.line_account_id))`)
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM folders f WHERE f.id = ? AND f.kind = 'tag' AND f.account_id IS tags.line_account_id)) RETURNING id`)
     .bind(groupId, jstNow(), id, groupId, groupId)
-    .run();
-  if (Number(result.meta?.changes ?? 0) !== 1) return null;
+    .all<{ id: string }>();
+  if (result.results.length !== 1) return null;
   return (
     (await db.prepare(`SELECT * FROM tags WHERE id = ?`).bind(id).first<Tag>()) ??
     null

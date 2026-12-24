@@ -391,7 +391,7 @@ describe('消せない理由の窓', () => {
     }))
     const view = renderList()
     await pick(view, '通常メニュー', '取り下げ・削除する')
-    const dialog = await findDialog(/「通常メニュー」はまだ消せません/)
+    const dialog = await findDialog(/「通常メニュー」はまだ削除できません/)
     await waitFor(() => expect(dialog.querySelectorAll('ol > li').length).toBeGreaterThan(0))
     expect(within(dialog).queryByRole('button', { name: 'キャンセル' })).toBeNull()
     expect(within(dialog).getAllByRole('button', { name: '閉じる' }).length).toBeGreaterThan(0)

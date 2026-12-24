@@ -287,16 +287,17 @@ describe('保存した開催回の日時表示', () => {
     expect(row().textContent).toContain('11/2（木）14:00直近の回')
   })
 
-  it('同じ行の詳細見出しにも保存済みの過去日時を表示する', async () => {
+  it('同じ行の詳細の開催の内容にも保存済みの過去日時を表示する（頭には日時を詰めない）', async () => {
     const previousUrl = window.location.href
     try {
       window.history.replaceState(null, '', '/events?event=ev-1')
       response({ next_slot_starts_at: null, latest_past_slot_starts_at: '2000-11-02T05:00:00.000Z' })
       await render()
       const panel = screen.getByRole('dialog', { name: '秋のしつけ教室' })
-      const description = document.getElementById(panel.getAttribute('aria-describedby')!)
-      expect(description?.textContent).toContain('11/2（木）14:00')
-      expect(description?.textContent).not.toContain('日時未設定')
+      const schedule = panel.querySelector('[data-detail-fact="schedule"]')
+      expect(schedule?.textContent).toContain('11/2（木）14:00')
+      expect(schedule?.textContent).not.toContain('日時未設定')
+      expect(panel.getAttribute('aria-describedby')).toBeNull()
     } finally {
       window.history.replaceState(null, '', previousUrl)
     }

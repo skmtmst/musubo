@@ -366,7 +366,7 @@ function EarningRuleForm({ focusName, inFlightSaveAccounts, onContinue }: { focu
       <Card variant="aside" aria-labelledby="er-new-caution">
         <h2 className={styles.sideTitle} id="er-new-caution">気をつけること</h2>
         <p className={styles.caution}>
-          ・付けたマイルはあとから消せません（減らすで取り消しの明細を足します）
+          ・付けたマイルはあとから削除できません（減らすで取り消しの明細を足します）
           <br />
           ・確定待ちは、確定の日まで残高に入りません
         </p>

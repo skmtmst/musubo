@@ -42,6 +42,33 @@ export async function updateLineAccountTag(db: D1Database, tenantId: string, id:
     .bind(...values, jstNow(), tenantId, id).run();
   return getLineAccountTag(db, tenantId, id);
 }
+/**
+ * 隣のフォルダと並び順を入れ替える。読んだ時の並び順のままの時だけ、2件を1回の batch で保存する
+ * （片方だけ保存されない。先にほかの人が並べ替えていれば何も変えず 'conflict'）。
+ */
+export async function swapLineAccountTagOrder(db: D1Database, tenantId: string, id: string, withId: string): Promise<'ok' | 'missing' | 'conflict'> {
+  const [a, b] = await Promise.all([getLineAccountTag(db, tenantId, id), getLineAccountTag(db, tenantId, withId)]);
+  if (!a || !b) return 'missing';
+  let aOrder = b.display_order;
+  let bOrder = a.display_order;
+  if (a.display_order === b.display_order) {
+    const aIsFirst = a.name <= b.name;
+    aOrder = aIsFirst ? a.display_order + 1 : a.display_order;
+    bOrder = aIsFirst ? b.display_order : b.display_order + 1;
+  }
+  const guard = (row: LineAccountTag) => db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM line_account_tags WHERE tenant_id=? AND id=? AND display_order=?) THEN '{}' ELSE 'LINE_ACCOUNT_FOLDER_CONFLICT' END)")
+    .bind(tenantId, row.id, row.display_order);
+  const now = jstNow();
+  try {
+    await db.batch([guard(a), guard(b),
+      db.prepare('UPDATE line_account_tags SET display_order = ?, updated_at = ? WHERE tenant_id = ? AND id = ?').bind(aOrder, now, tenantId, a.id),
+      db.prepare('UPDATE line_account_tags SET display_order = ?, updated_at = ? WHERE tenant_id = ? AND id = ?').bind(bOrder, now, tenantId, b.id)]);
+  } catch (error) {
+    if (/malformed JSON|LINE_ACCOUNT_FOLDER_CONFLICT/i.test(String(error))) return 'conflict';
+    throw error;
+  }
+  return 'ok';
+}
 export async function deleteLineAccountTag(db: D1Database, tenantId: string, id: string): Promise<void> {
   await db.batch([
     db.prepare('UPDATE line_accounts SET folder_id=NULL, revision=revision+1, updated_at=? WHERE folder_id=? AND COALESCE(tenant_id,?)=?').bind(jstNow(),id,DEFAULT_TENANT_ID,tenantId),

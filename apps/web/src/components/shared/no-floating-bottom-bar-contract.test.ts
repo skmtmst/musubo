@@ -8,7 +8,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /**
  * 画面の下に浮く配置（position: sticky/fixed + bottom / inset / inset-block-end）を許可する例外一覧。
  * 例外は「窓（Dialog）・右の欄（Drawer）」「受信箱の入力欄（composer）」
- * 「まとめて選んだときの一括バー」「開店準備ガイドの重ね表示の帯」
+ * 「まとめて選んだときの一括バー」「はじめの設定ガイドの重ね表示の帯」
  * 「スマホ専用画面（/m）」「通知トースト」に限る。
  *
  * セレクタは前方一致や部分一致ではなく完全一致で照合し、
@@ -45,10 +45,10 @@ const ALLOWED_CSS_BOTTOM_FLOAT: Record<string, { selectors: readonly string[]; r
     selectors: [':global(:root) .inboxSummaryPane:not([data-wide])'],
     reason: '受信箱の狭い幅で右欄を重ねるオーバーレイ（.inboxSummaryPane）',
   },
-  // 開店準備ガイドの重ね表示（吹き出しが出ない手順の白い小カード・完了通知・スマホ簡易表示）。黒い帯は A03 で廃止
+  // はじめの設定ガイドの重ね表示（吹き出しが出ない手順の白い小カード・完了通知・スマホ簡易表示）。黒い帯は A03 で廃止
   'v8/onboarding/guide-overlay.module.css': {
     selectors: ['.note', '.completed', '.stack'],
-    reason: '開店準備ガイドの重ね表示（吹き出しが出ない手順の操作・完了通知・スマホ簡易表示）',
+    reason: 'はじめの設定ガイドの重ね表示（吹き出しが出ない手順の操作・完了通知・スマホ簡易表示）',
   },
   // スマホ専用 /m の返信入力欄・下部タブ
   'components/templates/mobile-frame.module.css': {

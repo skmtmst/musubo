@@ -603,6 +603,7 @@ export function OnCompleteDialog({
                 }}
                 error={targetError || undefined}
                 disabled={candidatesState === 'loading'}
+                candidatesStatus={candidatesState}
                 options={[
                   {
                     value: '',
@@ -1061,9 +1062,6 @@ export function TestSendDialog({
               </li>
             ))}
           </ul>
-          <p className="text-ink-faint px-4 py-2 text-xs leading-relaxed">
-            1通ずつの結果はまだ繋がっていません。1通ごとの送信結果を返す取得口が接続されると表示されます。
-          </p>
         </div>
       )}
 

@@ -323,7 +323,7 @@ const saveButton = () => findByText(container, 'button', '下書きを保存')
 const hasSaveButton = () => saveButton() !== null
 const nameValue = () => findById(container, 'te-name')?.value ?? null
 const insertOptions = async () => {
-  const trigger = findByText(container, 'button', '項目を選ぶ')
+  const trigger = findByText(container, 'button', '差し込む')
   if (!trigger || isDisabled(trigger)) return ''
   await act(async () => { click(trigger) })
   const text = document.body.textContent ?? ''
