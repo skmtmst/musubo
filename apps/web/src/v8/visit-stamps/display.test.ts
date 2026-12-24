@@ -113,13 +113,13 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
   it('元の使用の行が別のページにあっても、返却の行を単独で出し、印から入口を出す', () => {
     const rows = historyRows([{ ...base, reason: '旧特典の使用取消', legacyRefund: ok } as never], () => undefined)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ id: 'r1', friendId: 'f', count: '+10 個（取り消しで戻った分）', why: '旧特典の使用取消', reversible: false, reversed: false })
+    expect(rows[0]).toMatchObject({ id: 'r1', friendId: 'f', count: '+10 個（返却）', countTitle: '+10 個（取り消しで戻った分）', why: '旧特典の使用取消', reversible: false, reversed: false })
     expect(rows[0].legacyRefund?.entryId).toBe('r1')
   })
   it('単独の取り消しで減った行（マイナス）には「戻った分」を付けない', () => {
     const rows = historyRows([{ ...base, delta: -3, reason: '押しまちがい' } as never], () => undefined)
-    expect(rows[0].count).toBe('−3 個（取り消しで減った分）')
-    expect(rows[0].count).not.toContain('戻った')
+    expect(rows[0]).toMatchObject({ count: '−3 個（取り消し）', countTitle: '−3 個（取り消しで減った分）' })
+    expect(`${rows[0].count}${rows[0].countTitle}`).not.toContain('戻った')
   })
   it('元の行が同じページにある取り消しは、単独の行を作らない', () => {
     const rows = historyRows([

@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import type { VisitStampIssuedCard, VisitStampReward } from '@line-crm/shared'
 import { withHonorific } from '@line-crm/shared'
-import Dialog from '@/components/shared/dialog'
+import Dialog, { DialogActions } from '@/components/shared/dialog'
+import Button from '@/components/shared/button'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import Select from '@/components/shared/select'
 import { TextField } from '@/components/shared/text-field'
@@ -114,12 +115,15 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   const expired = expiredMark || (expiresAt !== null && Date.parse(expiresAt) <= Date.now())
   const transferOff = transferable < 1 || expired
   const useOff = usable.length === 0 || expired
+  // 選べる使い方が1つも無い時は、理由の欄と［決める］を出さず［閉じる］だけにする（灰色の選択肢と理由は残す）。
+  const nothing = (transferOff || !!transferLock) && (useOff || !!useLock)
   fields.define('choice', '返った分の使い方', () => (choice ? null : '使い方を選んでください。'), { required: true })
   fields.define('reward', '使う旧特典', () => (choice !== 'use' || rewardId ? null : '使う旧特典を選んでください。'), { required: choice === 'use' })
   fields.define('pin', '店員の暗証番号', () => (choice !== 'use' || /^\d{4}$/.test(pin) ? null : '暗証番号は4桁の数字で入れてください。'), { required: choice === 'use' })
   fields.define('reason', '理由', () => (reason.trim() ? null : '理由を入れてください。'), { required: true })
   return (
     <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
+      footer={nothing ? <DialogActions><Button onClick={onCancel}>閉じる</Button></DialogActions> : undefined}
       confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
       confirmMissingInput={{ prefix: '決められません。', reason: requiredInputReason([
         { label: '返った分の使い方', value: choice, select: true },
@@ -136,7 +140,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
           <div {...fields.bind('choice')}>
             <RadioCardGroup legend="返った分の使い方" invalid={fields.invalid('choice')} aria-describedby={fields.invalid('choice') ? 'vs-legacy-choice-error' : undefined}>
               <RadioCard name="vs-legacy-choice" value="transfer" checked={choice === 'transfer'} invalid={fields.invalid('choice')} disabled={transferOff} disabledReason={expired ? LEGACY_TRANSFER_EXPIRED : transferOff ? LEGACY_NO_TRANSFERABLE : undefined} lockedReason={transferLock}
-                onChange={() => { if (transferLock || transferOff) return; fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={notes.transfer} />
+                onChange={() => { if (transferLock || transferOff) return; fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={transferOff ? undefined : notes.transfer} />
               <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} invalid={fields.invalid('choice')} disabled={useOff} disabledReason={expired ? LEGACY_USE_EXPIRED : useOff ? LEGACY_NO_REWARD : undefined} lockedReason={useLock}
                 onChange={() => { if (useLock || useOff) return; fields.clear('choice'); setChoice('use') }} title="旧特典として使う" note={notes.use} />
             </RadioCardGroup>
@@ -154,12 +158,12 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
             </SaveErrorField></CheckedField>
           </>
         ) : null}
-        <CheckedField id="vs-legacy-reason" label="理由" fields={fields} name="reason"><SaveErrorField names={['reason']}>
+        {nothing ? null : <CheckedField id="vs-legacy-reason" label="理由" fields={fields} name="reason"><SaveErrorField names={['reason']}>
           <TextField {...checkedProps(fields, 'reason', 'vs-legacy-reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder={LEGACY_REASON_EXAMPLE[choice || 'transfer']} />
-        </SaveErrorField></CheckedField>
+        </SaveErrorField></CheckedField>}
         {error ? <FieldError id="vs-legacy-refused">{error}</FieldError> : null}
         {/* ［決める］のすぐ上に置く。ボタンが真ん中に並ぶ帯の横では幅が足りず切れる。 */}
-        <p className={styles.muted}>{LEGACY_CORRECTION_NO_VISIT}</p>
+        {nothing ? null : <p className={styles.muted}>{LEGACY_CORRECTION_NO_VISIT}</p>}
       </div>
     </Dialog>
   )

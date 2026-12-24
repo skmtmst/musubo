@@ -36,7 +36,7 @@ export default function HistoryTable({ rows, friendName, canViewFriends, canMana
       return <Tr key={row.id} data-row-id={row.id}>
         <Td className={styles.colWhen}><TruncatedText className={styles.plain} value={shortDateTime(row.at)} /></Td>
         <Td grow>{href ? <RowNameLink href={href} title={label}><TruncatedText value={label} /></RowNameLink> : <TruncatedText className={styles.name} value={label} />}</Td>
-        <Td className={styles.colCount}><TruncatedText className={`${styles.countText} ${row.reversed ? styles.countReversed : ''}`} value={row.count} /></Td>
+        <Td className={styles.colCount}><TruncatedText className={`${styles.countText} ${row.reversed ? styles.countReversed : ''}`} value={row.count} fullText={row.countTitle} /></Td>
         <Td className={styles.colWhy}><TruncatedText className={styles.muted} value={row.why} /></Td>
         <Td className={styles.colActor}><TruncatedText className={styles.muted} value={row.actor} /></Td>
         <Td className={styles.colMenu}>

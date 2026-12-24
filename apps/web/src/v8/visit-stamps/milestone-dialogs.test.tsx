@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /* 案Aの店の窓：失効は1枚ずつ・最初は未選択。旧ルールの返却分は2つの使い方を未選択で並べ、断る理由を出す。 */
 import React from 'react'
-import { act, cleanup, fireEvent, getDefaultNormalizer, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, getDefaultNormalizer, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard } from '@line-crm/shared'
 import { LEGACY_REASON_EXAMPLE, LEGACY_TRANSFER_EXPIRED, LEGACY_USE_EXPIRED, LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
@@ -170,6 +170,24 @@ describe('確定した見本との形合わせ', () => {
     expect(screen.getByText(LEGACY_TRANSFER_EXPIRED)).toBeTruthy()
     expect((screen.getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)
     expect(screen.getByText(LEGACY_USE_EXPIRED)).toBeTruthy()
+  })
+  it('選べる使い方が1つも無い時は、理由の欄と［決める］を出さず［閉じる］だけ。返った数は0と書かない', () => {
+    const onCancel = vi.fn()
+    render(<LegacyCorrectionDialog open friendName="山田" count={10} transferable={0} expired rewards={rewards} busy={false} onCancel={onCancel} onTransfer={() => {}} onUse={() => {}} />)
+    expect(screen.queryByRole('button', { name: '決める' })).toBeNull()
+    expect(screen.queryByLabelText(/理由/)).toBeNull()
+    expect(document.body.textContent).not.toContain('返った0個')
+    expect(screen.getByText(/返った10個の扱いを選びます/)).toBeTruthy()
+    const footer = document.querySelector('[data-window-actions]') as HTMLElement
+    expect(footer.textContent).toBe('閉じる')
+    fireEvent.click(within(footer).getByRole('button', { name: '閉じる' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+  it('片方でも選べる時は、理由の欄と［決める］を出す', () => {
+    render(<LegacyCorrectionDialog open friendName="山田" count={5} transferable={0} rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
+    expect(screen.getByRole('button', { name: '決める' })).toBeTruthy()
+    expect(screen.getByLabelText(/理由/)).toBeTruthy()
+    expect(within(document.querySelector('[data-window-actions]') as HTMLElement).queryByRole('button', { name: '閉じる' })).toBeNull()
   })
   it('期限前なら移すを選べる', () => {
     render(<LegacyCorrectionDialog open friendName="山田" count={5} expiresAt="2999-01-01T00:00:00.000Z" rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)

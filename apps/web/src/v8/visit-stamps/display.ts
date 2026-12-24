@@ -130,7 +130,8 @@ export function shortDateTime(iso: string): string {
  * cardId は旧カードの版の id（扱う口の :id）。available は旧カードで共有する残り、transferable は今のカードへ移せる上限。
  */
 export type HistoryLegacyRefund = { entryId: string; cardId: string; refunded: number; available: number; transferable: number; expiresAt: string | null; expired: boolean; rewards: VisitStampReward[] }
-export type HistoryRow = { id: string; friendId: string; at: string; count: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
+/** count は表に出す短い文、countTitle は吹き出しに出す全文（短くした時だけ）。 */
+export type HistoryRow = { id: string; friendId: string; at: string; count: string; countTitle?: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
 
 /** 返却の行の印のうち、移動が受け付け中のもの（サーバーの記録）。画面を読み直した・別の端末でも［続ける］を出すために使う。 */
 export function pendingLegacyOperations(entries: readonly VisitStampEntry[]): Array<{ operationId: string; cardId: string; accountId: string; friendId: string }> {
@@ -170,7 +171,8 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
     .filter((e) => e.kind === 'reverse' && !(e.originalId && onPage.has(e.originalId)))
     .map((e) => ({
       id: e.id, friendId: e.friendId, at: e.createdAt,
-      count: e.delta >= 0 ? `+${Math.abs(e.delta)} 個（取り消しで戻った分）` : `−${Math.abs(e.delta)} 個（取り消しで減った分）`,
+      count: e.delta >= 0 ? `+${Math.abs(e.delta)} 個（返却）` : `−${Math.abs(e.delta)} 個（取り消し）`,
+      countTitle: e.delta >= 0 ? `+${Math.abs(e.delta)} 個（取り消しで戻った分）` : `−${Math.abs(e.delta)} 個（取り消しで減った分）`,
       why: e.reason || KIND_LABEL[e.kind] || e.kind, actor: who(e.actorId),
       reversed: false, reversible: false, legacyRefund: legacyRefundOf(e),
     }))
