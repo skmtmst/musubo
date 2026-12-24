@@ -45,7 +45,7 @@ vi.mock('@/lib/api', () => ({
 }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
-import { forgetHeldStampOperationsInMemory } from './held-operation-memory'
+import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOperations } from './held-operation-memory'
 import { notifyToast } from '@/components/shared/toast'
 
 const card = {
@@ -820,4 +820,150 @@ describe('旧ルールの返却分の入口', () => {
     await waitFor(() => expect(fx.entries.mock.calls.length).toBeGreaterThan(before))
     for (const call of [...fx.operation.mock.calls, ...fx.resume.mock.calls]) expect(call.slice(0, 3)).toEqual(['legacy-card-1', 'acc-1', 'f1'])
   })
+
+  describe('店を替えた後に届いた返事は、今の店の画面に出さない（控えは送った店の分として書く・消す）', () => {
+    type Outcome = '受け付け中' | '完了' | '失敗' | '時間切れ'
+    type Route = 'A→Bの後' | 'A→B→Aの後' | 'Bも処理中'
+    const outcomes: Outcome[] = ['受け付け中', '完了', '失敗', '時間切れ']
+    const routes: Route[] = ['A→Bの後', 'A→B→Aの後', 'Bも処理中']
+    const heldIds = (account: string) => readHeldStampOperations(account).map((h) => h.key.operationId)
+    const switchTo = (view: ReturnType<typeof render>, account: string) => { fx.accountId = account; view.rerender(<VisitStampsV8 />) }
+    const heldB = { key: { operationId: 'op-b', cardId: 'legacy-card-1', accountId: 'acc-2', friendId: 'f2' }, friendName: '佐藤', what: '旧特典の移動' }
+
+    it.each(outcomes.flatMap((o) => routes.map((r) => [o, r] as const)))('A の返事が「%s」で %s に届く', async (outcome, route) => {
+      withRefund(refund({ transferable: 4 }))
+      if (route === 'Bも処理中') holdStampOperation(heldB)
+      fx.operation.mockImplementation(async (_c: string, _a: string, _f: string, id: string) => ({ success: true, data: { id, status: 'pending', total: 4, applied: 1 } }))
+      let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
+      fx.transferLegacy.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject } }))
+      window.history.replaceState(null, '', '/visit-stamps?tab=history')
+      const view = render(<VisitStampsV8 />)
+      await screen.findByRole('table', { name: '押した・使った記録' })
+      fireEvent.click(screen.getAllByRole('button', { name: /記録のその他操作/ })[0])
+      fireEvent.click(await screen.findByRole('menuitem', { name: '返った分の扱いを決める' }))
+      const dialog = await screen.findByRole('dialog', { name: '旧ルールの返却分' })
+      fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+      fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '返却分を移す' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+      await waitFor(() => expect(fx.transferLegacy).toHaveBeenCalledTimes(1))
+      switchTo(view, 'acc-2')
+      await screen.findByRole('table', { name: '押した・使った記録' })
+      if (route === 'A→B→Aの後') { switchTo(view, 'acc-1'); await screen.findByRole('table', { name: '押した・使った記録' }) }
+      if (route === 'Bも処理中') expect(await screen.findByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '旧ルールの返却分' })).toBeNull())
+      const entriesBefore = fx.entries.mock.calls.length
+      vi.mocked(notifyToast).mockClear()
+      await act(async () => {
+        if (outcome === '受け付け中') settle.reject(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-a' } }))
+        else if (outcome === '完了') settle.resolve({ success: true, data: { id: 'op-a', status: 'completed', total: 4, applied: 4 } })
+        else if (outcome === '失敗') settle.reject(new Error('移せませんでした（見本の誤り）'))
+        else settle.reject(Object.assign(new Error('時間切れ（見本）'), { name: 'TimeoutError' }))
+      })
+      // 控え：A は送った店の分として書く（受け付け中だけ残る）。B の控えには触らない。
+      expect(heldIds('acc-1')).toEqual(outcome === '受け付け中' ? ['op-a'] : [])
+      expect(heldIds('acc-2')).toEqual(route === 'Bも処理中' ? ['op-b'] : [])
+      // 画面：古い返事の知らせ・窓・誤り・記録の読み込みは出さない。
+      expect(notifyToast).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog', { name: '旧ルールの返却分' })).toBeNull()
+      expect(screen.queryByText(/見本の誤り|時間切れ/)).toBeNull()
+      expect(fx.entries.mock.calls.length).toBe(entriesBefore)
+      const bandA = screen.queryByText(/見本 183さんの旧特典の移動（/)
+      if (route === 'A→B→Aの後' && outcome === '受け付け中') expect(await screen.findByText(/見本 183さんの旧特典の移動（/)).toBeTruthy()
+      else expect(bandA).toBeNull()
+      if (route === 'Bも処理中') expect(screen.getByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+    })
+
+    it('A の遅い［続ける］の完了は、B へ替えた後に届いても A の控えだけを消し、B の帯は残す', async () => {
+      withRefund(refund({ transferable: 4 }))
+      holdStampOperation({ key: { operationId: 'op-a', cardId: 'legacy-card-1', accountId: 'acc-1', friendId: 'f1' }, friendName: '見本 183', what: '旧特典の移動' })
+      holdStampOperation(heldB)
+      fx.operation.mockImplementation(async (_c: string, _a: string, _f: string, id: string) => ({ success: true, data: { id, status: 'pending', total: 4, applied: 1 } }))
+      let done: (v: unknown) => void = () => {}
+      fx.resume.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+      window.history.replaceState(null, '', '/visit-stamps?tab=history')
+      const view = render(<VisitStampsV8 />)
+      fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+      await waitFor(() => expect(fx.resume).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-a'))
+      switchTo(view, 'acc-2')
+      expect(await screen.findByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      const entriesBefore = fx.entries.mock.calls.length
+      await act(async () => { done({ success: true, data: { id: 'op-a', status: 'completed', total: 4, applied: 4 } }) })
+      expect(heldIds('acc-1')).toEqual([])
+      expect(heldIds('acc-2')).toEqual(['op-b'])
+      expect(screen.getByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      expect(screen.queryByText(/見本 183さんの旧特典の移動（/)).toBeNull()
+      expect(fx.entries.mock.calls.length).toBe(entriesBefore)
+    })
+  })
+})
+
+describe('店を替えた後に届いたほかの操作の返事も、今の店の画面に出さない', () => {
+  type Op = '紙の承認' | '紙の却下' | '手入力' | '記録の取り消し' | '暗証番号の保存' | '設定の保存' | '背景画像'
+  const ops: Op[] = ['紙の承認', '紙の却下', '手入力', '記録の取り消し', '暗証番号の保存', '設定の保存', '背景画像']
+  const later = () => {
+    let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
+    const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
+    return { promise, settle: () => settle }
+  }
+  const tabOf: Record<Op, string> = { 紙の承認: 'paper', 紙の却下: 'paper', 手入力: 'history', 記録の取り消し: 'history', 暗証番号の保存: 'settings', 設定の保存: 'settings', 背景画像: 'settings' }
+  const sent: Record<Op, () => unknown[]> = {
+    紙の承認: () => fx.reviewPaper.mock.calls, 紙の却下: () => fx.reviewPaper.mock.calls, 手入力: () => fx.grant.mock.calls, 記録の取り消し: () => fx.reverse.mock.calls,
+    暗証番号の保存: () => fx.setPin.mock.calls, 設定の保存: () => fx.save.mock.calls, 背景画像: () => fx.uploadImage.mock.calls,
+  }
+  const send = async (op: Op) => {
+    if (op === '紙の承認') fireEvent.click(await screen.findByRole('button', { name: '見本 183さんの 7個を承認' }))
+    else if (op === '紙の却下') {
+      fireEvent.click(await screen.findByRole('button', { name: '却下' }))
+      const dialog = await screen.findByRole('alertdialog', { name: '申請を却下する' })
+      fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '写真が読めない' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '却下する' }))
+    } else if (op === '手入力') {
+      await screen.findByRole('heading', { name: '店で手入力' })
+      fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: 'レシートあり' } })
+      fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
+    } else if (op === '記録の取り消し') {
+      fireEvent.click((await screen.findAllByRole('button', { name: /記録のその他操作/ }))[0])
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'この記録を取り消す' }))
+      const dialog = await screen.findByRole('alertdialog', { name: '記録を取り消す' })
+      fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '記録の誤り' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' }))
+    } else if (op === '暗証番号の保存') {
+      fireEvent.click(await screen.findByRole('button', { name: '設定する' }))
+      const dialog = await screen.findByRole('dialog', { name: '店員の暗証番号' })
+      fireEvent.change(within(dialog).getByLabelText('暗証番号（4桁）'), { target: { value: '1234' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    } else if (op === '設定の保存') {
+      fireEvent.change(await screen.findByDisplayValue('然 来店スタンプカード'), { target: { value: '新しいカード' } })
+      fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    } else {
+      await screen.findByDisplayValue('然 来店スタンプカード')
+      fireEvent.change(screen.getByLabelText('背景画像を追加（ファイル）'), { target: { files: [new File(['image'], 'card.png', { type: 'image/png' })] } })
+    }
+    await waitFor(() => expect(sent[op]()).toHaveLength(1))
+  }
+  const loads = () => [fx.paperRequests.mock.calls.length, fx.entries.mock.calls.length, fx.cards.mock.calls.length, fx.pins.mock.calls.length]
+
+  it.each(ops.flatMap((op) => (['成功', '失敗'] as const).flatMap((outcome) => (['A→Bの後', 'A→B→Aの後'] as const).map((route) => [op, outcome, route] as const))))(
+    '%s の返事が「%s」で %s に届く', async (op, outcome, route) => {
+      fx.cards.mockResolvedValue({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })
+      const reply = later()
+      for (const mock of [fx.reviewPaper, fx.grant, fx.reverse, fx.setPin, fx.save, fx.uploadImage]) mock.mockImplementation(() => reply.promise)
+      window.history.replaceState(null, '', `/visit-stamps?tab=${tabOf[op]}&friend=f1`)
+      const view = render(<VisitStampsV8 />)
+      await send(op)
+      fx.accountId = 'acc-2'; view.rerender(<VisitStampsV8 />)
+      if (route === 'A→B→Aの後') { await act(async () => {}); fx.accountId = 'acc-1'; view.rerender(<VisitStampsV8 />) }
+      await act(async () => {})
+      const before = loads()
+      vi.mocked(notifyToast).mockClear()
+      await act(async () => {
+        if (outcome === '成功') reply.settle().resolve(op === '背景画像' ? { success: true, data: { url: 'https://example.test/images/late.png' } } : { success: true, data: card })
+        else reply.settle().reject(new Error('見本の誤り（遅い返事）'))
+      })
+      await act(async () => {})
+      expect(notifyToast).not.toHaveBeenCalled()
+      expect(screen.queryByText(/見本の誤り/)).toBeNull()
+      expect(loads()).toEqual(before)
+      expect(screen.queryByAltText('背景画像')).toBeNull()
+    })
 })
