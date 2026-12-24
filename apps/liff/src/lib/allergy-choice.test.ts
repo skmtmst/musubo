@@ -43,6 +43,9 @@ describe('送る形', () => {
     expect(allergyPayload(draft({ otherOn: true, otherText: 'あ'.repeat(101) }), OPTIONS)).toEqual({ ok: false, problem: 'そのほかのアレルギーは100文字以内で書いてください' });
     expect(allergyPayload(draft({ otherOn: true, otherText: 'あ'.repeat(100) }), OPTIONS).ok).toBe(true);
     expect(allergyPayload(draft({ otherOn: true, otherText: 'なし' }), OPTIONS)).toEqual({ ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' });
+    for (const text of ['無し', '特になし', 'アレルギーはありません。']) expect(allergyPayload(draft({ otherOn: true, otherText: text }), OPTIONS)).toEqual({ ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' });
+    // 文の中の「なし」は品目として送る
+    expect(allergyPayload(draft({ otherOn: true, otherText: '卵なし' }), OPTIONS)).toEqual({ ok: true, allergies: [{ kind: 'other', value: '卵なし' }] });
   });
   it('そのほかに書いた表記ゆれは既存の正規化だけで候補にし、同じ食材は1つにする', () => {
     expect(allergyPayload(draft({ otherOn: true, otherText: '玉子' }), OPTIONS)).toEqual({ ok: true, allergies: [{ kind: 'option', value: '卵' }] });
@@ -84,11 +87,12 @@ describe('書き方・「なし」の矛盾で断られた時の理由', () => {
 });
 
 describe('そのほかの長さはサーバーと同じ数え方', () => {
-  it('整えた後の文字で数える（㍿は「株式会社」4文字、絵文字は1文字）', () => {
+  it('整えた後の文字で数える（㍿は「株式会社」4文字、絵文字は1文字、文字の無い物は読み取れない）', () => {
     const items = (value: string) => draft({ otherOn: true, otherText: value });
     expect(allergyPayload(items('㍿'.repeat(25)), [])).toMatchObject({ ok: true });
     expect(allergyPayload(items('㍿'.repeat(26)), [])).toEqual({ ok: false, problem: 'そのほかのアレルギーは100文字以内で書いてください' });
-    expect(allergyPayload(items('😀'.repeat(100)), [])).toMatchObject({ ok: true });
+    expect(allergyPayload(items('卵' + '😀'.repeat(99)), [])).toMatchObject({ ok: true });
+    expect(allergyPayload(items('😀😀'), [])).toEqual({ ok: false, problem: 'そのほかのアレルギーは文字で書いてください' });
     expect(allergyPayload(items('その他：'), [])).toMatchObject({ ok: false });
   });
 });

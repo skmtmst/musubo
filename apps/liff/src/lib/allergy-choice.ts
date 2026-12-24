@@ -3,7 +3,7 @@
  * 決まりは管理画面の選び方と同じ：「なし」と、ほかは同時に選べない。候補に無い物は「そのほか」に書く。
  * 書いた文字を勝手に区切ったり、別の候補へ置き換えたりしない（表記ゆれの既存の正規化だけ使う）。
  */
-import { normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { allergenKey, isAllergyNoneWord, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 export const ALLERGY_NONE = 'なし';
 export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
@@ -72,16 +72,18 @@ export function allergyPayload(draft: AllergyDraft, options: readonly string[] |
   }
   if (draft.otherOn) {
     const text = draft.otherText.trim();
-    // 空（「その他：」だけも）・長さ・「なし」の意味は、サーバーと同じ関数・同じ数え方（整えた後の文字）で見る。
+    // 空（「その他：」だけも）・長さ・読み取れない文字は、サーバーと同じ関数・同じ数え方（整えた後の文字）で見る。
     const problem = restaurantReservationOtherProblem(text);
     if (problem) return { ok: false, problem };
+    // 「なし」の言い方（無し・特になし など、決めた一覧に完全一致）を書いた時は、「なし」を選んでもらう（窓の中で直せる）。
+    if (isAllergyNoneWord(text)) return { ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' };
     const normalized = normalizeAllergen(text, options ?? []);
     list.push(!asOther && options?.includes(normalized) ? { kind: 'option', value: normalized } : { kind: 'other', value: text });
   }
-  // 同じ食材を候補と「そのほか」の両方に入れても1つにする（お店へは同じ1件として届く）。
+  // 同じ食材（整えた後の文字が同じ）を候補と「そのほか」の両方に入れても1つにする（お店と同じ比べ方）。
   const seen = new Set<string>();
   const unique = list.filter(item => {
-    const key = normalizeAllergen(item.value, options ?? []);
+    const key = allergenKey(normalizeAllergen(item.value, options ?? []));
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
