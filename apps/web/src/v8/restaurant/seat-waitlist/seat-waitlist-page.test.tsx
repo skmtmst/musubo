@@ -33,6 +33,7 @@ import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity
 import type { SeatWaitlistEntry } from '@/lib/restaurant-test-api'
 import { resetListUrlState } from '@/components/shared/list-url-state'
 import SeatWaitlistPage from './seat-waitlist-page'
+import { SEAT_WAITLIST_NOTIFY_UNAVAILABLE } from './model'
 
 const STORE = { id: 'fixture-store', organization_id: 'org', name: '見本 店', code: 'S-1', area: null, capacity: 20, timezone: 'Asia/Tokyo', status: 'active', line_status: 'connected', google_status: 'connected', line_account_id: 'fixture-account', line_account_name: null }
 const entry = (id: string, status: SeatWaitlistEntry['status'], startsAt: string, extra: Partial<SeatWaitlistEntry> = {}): SeatWaitlistEntry => ({
@@ -114,15 +115,17 @@ describe('キャンセル待ちの一覧：読み込みと表示', () => {
     expect(kpi('期限切れ')).toContain('1人')
   })
 
-  it('［空きを知らせる］は待っています の行だけ。押すと準備中の窓で、送る口は呼ばない', async () => {
+  it('［空きを知らせる］は待っています の行だけ。手で送る口はまだ無いので、押せない形で理由を出し、準備中の窓も送る口も呼ばない', async () => {
     render(<SeatWaitlistPage />)
     await table()
-    expect(within(rowOf('見本 41さま')).getByRole('button', { name: '空きを知らせる' })).toBeTruthy()
     expect(within(rowOf('見本 42さま')).queryByRole('button', { name: '空きを知らせる' })).toBeNull()
     expect(within(rowOf('見本 44さま')).queryByRole('button', { name: '空きを知らせる' })).toBeNull()
-    fireEvent.click(within(rowOf('見本 41さま')).getByRole('button', { name: '空きを知らせる' }))
-    const dialog = await screen.findByRole('dialog', { name: '現在準備中です' })
-    expect(dialog.textContent).toContain('「空きを知らせる」')
+    const notify = within(rowOf('見本 41さま')).getByRole('button', { name: '空きを知らせる' })
+    expect(notify.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.focus(notify)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(SEAT_WAITLIST_NOTIFY_UNAVAILABLE)
+    fireEvent.click(notify)
+    expect(screen.queryByRole('dialog', { name: '現在準備中です' })).toBeNull()
     expect(fx.cancelSeatWaitlist).not.toHaveBeenCalled()
   })
 

@@ -68,12 +68,14 @@ describe('店舗側のユーザー追加', () => {
     render(React.createElement(NewStaffPage))
     fireEvent.change(screen.getByLabelText(/名前/), { target: { value: '田中太郎' } })
     fireEvent.change(screen.getByLabelText(/メールアドレス/), { target: { value: 'tanaka@example.com' } })
+    fireEvent.click(screen.getByRole('radio', { name: /管理者/ }))
     fireEvent.click(screen.getByRole('button', { name: '招待メールを送る' }))
 
     await waitFor(() => expect(mocks.createStaff).toHaveBeenCalledTimes(1))
     expect(mocks.createStaff.mock.calls[0][0]).toMatchObject({
       name: '田中太郎',
       email: 'tanaka@example.com',
+      role: 'admin',
       accountScope: 'accounts',
       scopedLineAccountIds: ['acct-shibuya'],
       assignedLineAccountId: 'acct-shibuya',

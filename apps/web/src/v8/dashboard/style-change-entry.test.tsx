@@ -20,9 +20,9 @@ it('はじめにやることのカードは、見出しの行の右・「畳む�
   expect(screen.getByRole('progressbar').compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-it('開店準備のポップアップは、題の下の説明のさらに下にスタイルの入口を置く', () => {
+it('はじめの設定のポップアップは、題の下の説明のさらに下にスタイルの入口を置く', () => {
   render(<FirstRunPopup summary={summary()} onStartGuide={() => {}} onClose={() => {}} styleEntry={entry} />)
-  const dialog = screen.getByRole('dialog', { name: '開店準備を始めましょう' })
+  const dialog = screen.getByRole('dialog', { name: 'はじめの設定を始めましょう' })
   const slot = screen.getByTestId('style-entry')
   expect(dialog.contains(slot)).toBe(true)
   const lead = screen.getByText('上から順に進めると、LINEで予約を受け付けられるようになります。')

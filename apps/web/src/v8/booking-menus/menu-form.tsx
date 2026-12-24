@@ -352,7 +352,7 @@ export default function MenuFormV8() {
       if (!target) {
         setEditStatus('error')
         setEditError(menusResult.status === 'fulfilled'
-          ? 'このメニューは見つかりませんでした。消されたか、別のアカウントのものです。'
+          ? 'このメニューは見つかりませんでした。削除されたか、別のアカウントのものです。'
           : bookingErrorText(menusResult.reason, '読み込み'))
       } else if (matricesResult.status === 'rejected' || staffResult.status === 'rejected') {
         setEditStatus('error')
@@ -906,7 +906,7 @@ export default function MenuFormV8() {
       const fresh = await bookingApi.listMenus(selectedAccountId)
       const target = fresh.menus.find((menu) => menu.id === menuId)
       if (!target) {
-        setEditError('このメニューは見つかりませんでした。消されたか、別のアカウントのものです。')
+        setEditError('このメニューは見つかりませんでした。削除されたか、別のアカウントのものです。')
         return
       }
       const bulk = await bookingApi.listStaffMenusBulk(selectedAccountId)
@@ -1282,7 +1282,7 @@ export default function MenuFormV8() {
                   <DelayedSkeleton loading skeleton={<Skeleton width="100%" height={36} />} />
                 </span>
               ) : tagStatus === 'error' ? (
-                <p className="text-ink-faint text-sm">タグを読み込めませんでした。タグなしで保存できます。</p>
+                <p className="text-ink-faint text-sm">{autoTagId === null ? 'タグを読み込めませんでした。タグなしで保存できます。' : 'タグを読み込めませんでした。設定してあるタグはそのまま残ります。'}</p>
               ) : tagCandidates.length === 0 && autoTagId === null ? (
                 <p className="text-ink-faint text-sm">このアカウントに使えるタグがありません。タグなしで保存できます。</p>
               ) : (

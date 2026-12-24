@@ -106,3 +106,35 @@ it('差し込みの未解決は障害番号付き500へ変換せず理由付き4
   expect(res.status).toBe(422);
   expect(await res.json()).toMatchObject({code:'RECIPIENT_INTERPOLATION_UNRESOLVED',data:{failures:[{reason:'missing_answer'}]}});
 });
+
+it('フォルダ500の原因分類だけを依頼番号に結び、SQLやIDをログ・通知・応答へ出さない', async () => {
+  const { FolderWriteFailure } = await import('./folder-write-failure.js');
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  report.mockClear();
+  const app = new Hono<Env>();
+  app.use('*', apiContractMiddleware);
+  app.patch('/api/tag-groups/:id', () => {
+    throw new FolderWriteFailure(new Error('D1_ERROR: no such column: private-name; SQL UPDATE folders WHERE id=private-id token=secret'), 'tag_group_update');
+  });
+  app.onError(unhandledWorkerError);
+  const response = await app.request('/api/tag-groups/private-id', { method: 'PATCH' }, {} as Env['Bindings']);
+  const body = await response.json<{ incidentId: string; error: { code: string } }>();
+  expect(response.status).toBe(500);
+  expect(body.error.code).toBe('INTERNAL_SERVER_ERROR');
+  expect(log.mock.calls.map(([raw]) => JSON.parse(String(raw)).code)).toEqual(['unhandled_worker_error', 'folder_write.schema_column']);
+  expect(log.mock.calls.every(([raw]) => JSON.parse(String(raw)).requestId === body.incidentId)).toBe(true);
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ incidentId: body.incidentId, folderWrite: { operation: 'tag_group_update', reason: 'schema_column' } }));
+  expect(JSON.stringify([body, log.mock.calls, report.mock.calls])).not.toMatch(/private-|token=|UPDATE folders/);
+});
+
+it('未公開クーポンの拒否は422で理由を返し障害通知しない', async () => {
+  const { CouponDeliveryBlockedError, COUPON_DELIVERY_MESSAGE } = await import('../services/coupon-delivery-error.js');
+  report.mockClear();
+  const app = new Hono<Env>();
+  app.post('/send', () => { throw new CouponDeliveryBlockedError(); });
+  app.onError(unhandledWorkerError);
+  const response = await app.request('/send', { method: 'POST' }, {} as Env['Bindings']);
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({ success: false, code: 'COUPON_NOT_DELIVERABLE', error: COUPON_DELIVERY_MESSAGE });
+  expect(report).not.toHaveBeenCalled();
+});

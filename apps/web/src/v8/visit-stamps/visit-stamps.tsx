@@ -64,6 +64,7 @@ import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import ImageFrame from '@/components/shared/image-frame'
 import LinePreview from '@/components/shared/line-preview'
+import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
@@ -516,7 +517,7 @@ function VisitStampsScreen() {
     return <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" boardId={STAMP_TABS.find(t => t.key === tab)?.board}>
       <PageHeading headingSize="regular" title="来店スタンプ" />
       {stampTabs}
-      <div className={tpl.split} data-template-region="body" role="tabpanel" id={`visit-stamp-panel-${tab}`} aria-labelledby={`visit-stamp-tab-${tab}`}>{loadError ? <ListState kind="error" error={loadError} onRetry={() => loadCards()} /> : <ListState kind="loading" />}</div>
+      <StampsWaiting settings={tab === 'settings'} preview={!loadError} panel={{ role: 'tabpanel', id: `visit-stamp-panel-${tab}`, 'aria-labelledby': `visit-stamp-tab-${tab}` }}>{loadError ? <ListState kind="error" error={loadError} onRetry={() => loadCards()} /> : <ListState kind="loading" />}</StampsWaiting>
     </PageFrame></SaveErrorScope>
   }
 
@@ -646,7 +647,7 @@ function VisitStampsScreen() {
                       </span>
                       {ro ? null : (
                         <RowActions menuButtonProps={{ disabled: saving }} subjectName={reward.name} menuItems={[{ id: 'edit', label: '特典を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setRewardEdit(reward) } }]}
-                          destructiveItem={settings.rewards.length > 1 ? { id: 'delete', label: '特典を消す', onSelect: () => set({ rewards: settings.rewards.filter((r) => r.id !== reward.id) }) } : undefined} />
+                          destructiveItem={settings.rewards.length > 1 ? { id: 'delete', label: '特典を削除する', onSelect: () => set({ rewards: settings.rewards.filter((r) => r.id !== reward.id) }) } : undefined} />
                       )}
                     </div>
                   ))}
@@ -700,7 +701,7 @@ function VisitStampsScreen() {
                       <span className={styles.sub} title={multiplierDetail(m)}>{m.active === false ? `止めています・${multiplierDetail(m)}` : multiplierDetail(m)}</span>
                     </span>
                     {ro ? null : <RowActions menuButtonProps={{ disabled: saving }} subjectName={multiplierName(m)} menuItems={[{ id: 'edit', label: '倍率を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setMultEdit(i) } }]}
-                      destructiveItem={{ id: 'delete', label: '倍率を消す', onSelect: () => set({ multipliers: settings.multipliers.filter((_, k) => k !== i) }) }} />}
+                      destructiveItem={{ id: 'delete', label: '倍率を削除する', onSelect: () => set({ multipliers: settings.multipliers.filter((_, k) => k !== i) }) }} />}
                   </div>
                 ))}
                 <div className={styles.switchRow}>
@@ -890,7 +891,12 @@ function VisitStampsScreen() {
       {canManage && tab === 'settings' ? (
         <div className={tpl.footer} data-template-region="footer">
           <StickyBar
-            status={hasUnsavedChanges ? '保存していない変更があります' : cards !== null && draftReady && !card ? 'まだ公開していません' : undefined}
+            status={(
+              <>
+                {hasUnsavedChanges ? <><span data-status-line>保存していない変更があります</span>{' ・ '}</> : cards !== null && draftReady && !card ? <><span data-status-line>まだ公開していません</span>{' ・ '}</> : null}
+                <span data-status-line>保存するとお客さまのカードにすぐ反映されます</span>
+              </>
+            )}
             actions={(
               <>
                 <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
@@ -928,6 +934,25 @@ function VisitStampsScreen() {
   )
 }
 
+/*
+ * 読み込み中・失敗の本文。読み込み後と同じ入れ物（狭い板の［プレビューを見る］の段・本文の余白・左のカードと右の見本）に置き、
+ * 出来上がりに入れ替わっても位置と幅が動かないようにする。
+ */
+function StampsWaiting({ settings, preview, panel, children }: { settings: boolean; preview: boolean; panel?: React.HTMLAttributes<HTMLDivElement>; children: React.ReactNode }) {
+  const look = settings && preview ? <LinePreview title="お客さまの見え方"><DelayedSkeleton loading skeleton={<Skeleton className={styles.customerCardSkeleton} />} /></LinePreview> : null
+  return <>
+    {look ? <div className={tpl.asideToggle}><PreviewLauncher title="お客さまの見え方" label="プレビューを見る">{look}</PreviewLauncher></div> : null}
+    <div className={tpl.split} data-template-region="body" {...panel}>
+      <div className={styles.body}>
+        {settings ? <div className={styles.pair}>
+          <div className={styles.settingsMain}>{look ? <div className={styles.card}>{children}</div> : children}</div>
+          {look ? <PreviewAside className={styles.look} contentClassName={styles.lookContent} aria-hidden="true" data-template-region="preview" data-preview-narrow="hidden">{look}</PreviewAside> : null}
+        </div> : children}
+      </div>
+    </div>
+  </>
+}
+
 function HistoryColumns({ expanded, onExpandedChange, children }: {
   expanded: boolean; onExpandedChange: (expanded: boolean) => void; children: [React.ReactNode, React.ReactNode]
 }) {
@@ -935,5 +960,5 @@ function HistoryColumns({ expanded, onExpandedChange, children }: {
 }
 
 export default function VisitStampsV8() {
-  return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><div className={tpl.split}><ListState kind="loading" /></div></PageFrame>}><VisitStampsScreen /></Suspense>
+  return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><StampsWaiting settings preview><ListState kind="loading" /></StampsWaiting></PageFrame>}><VisitStampsScreen /></Suspense>
 }

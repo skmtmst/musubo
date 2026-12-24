@@ -1,13 +1,16 @@
 import { setCookie } from 'hono/cookie';
 import { navigationProof } from '../lib/navigation-proof.js';
-import { getEntryRouteByRefCode, getLineAccountByChannelId, getTrafficPoolBySlug, getTrafficPoolById, getRandomPoolAccount, getPoolAccounts } from '@line-crm/db';
+import { resolveEntryRouteRef, getEntryRouteByRefCode, getLineAccountByChannelId, getTrafficPoolBySlug, getTrafficPoolById, getRandomPoolAccount, getPoolAccounts } from '@line-crm/db';
 import { isStoppedEntryRouteRef, ENTRY_ROUTE_STOPPED_HTML } from '../services/entry-route-stop.js';
 import type { Env } from '../worker-env.js';
 import { stoppedLineAccountResponse, encodeState } from './liff-definition.js';
 import type { Context } from 'hono';
 
 export const get__auth_line_1 = async (c: Context<Env, "/auth/line">) => {
-  const ref = c.req.query('ref') || '';
+  const inputRef = c.req.query('ref') || '';
+  let ref: string;
+  try { ref = await resolveEntryRouteRef(c.env.DB, inputRef); }
+  catch { return c.html(ENTRY_ROUTE_STOPPED_HTML, 410); }
   // 開始時にも停止判定する。停止前のページから停止後に押した
   // 場合を拒否する。不存在 ref は共有 namespace の正規フローのため通す。
   // DB 読取失敗は fail-closed (止める側) に倒す。
@@ -204,7 +207,10 @@ export const get__auth_line_1 = async (c: Context<Env, "/auth/line">) => {
 };
 
 export const get__auth_oauth_2 = async (c: Context<Env, "/auth/oauth">) => {
-  const ref = c.req.query('ref') || '';
+  const inputRef = c.req.query('ref') || '';
+  let ref: string;
+  try { ref = await resolveEntryRouteRef(c.env.DB, inputRef); }
+  catch { return c.html(ENTRY_ROUTE_STOPPED_HTML, 410); }
   // /auth/line と同じく開始時に停止判定する。停止前のページから
   // 停止後に押した場合を拒否する。不存在 ref は正規フローのため通す。
   if (await isStoppedEntryRouteRef(c.env.DB, ref)) {

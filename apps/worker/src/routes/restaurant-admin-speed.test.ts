@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as backgroundService from '../services/restaurant-background.js';
+import * as attendanceService from '../services/restaurant-attendance.js';
+import * as stampService from '../services/visit-stamps.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -43,6 +45,14 @@ const fullWorker=process.env.RESTAURANT_SPEED_FULL_WORKER ? (await import('../in
 type Env = import('../index.js').Env;
 
 const phases=new AsyncLocalStorage<'foreground'|'background'>();
+const stages=new AsyncLocalStorage<'save'|'stamp'>();
+const stageMs:Record<string,number>={};
+const setAttendance=attendanceService.setRestaurantAttendance,processStamps=stampService.processVisitStampQueue;
+async function timedStage<T>(name:'save'|'stamp',work:()=>Promise<T>):Promise<T> {
+  if(phases.getStore()==='background')return work();
+  const started=performance.now();
+  try{return await stages.run(name,work);}finally{stageMs[name]=(stageMs[name]??0)+performance.now()-started;}
+}
 const dispatch=backgroundService.restaurantBackground;
 let testDb: SqliteD1;
 let env: Env['Bindings'];
@@ -77,6 +87,8 @@ beforeEach(() => {
     { id: 'account-2', name: '店舗A', is_active: 1, channel_access_token: 'token-2' },
   ];
   vi.spyOn(backgroundService,'restaurantBackground').mockImplementation((c,work)=>dispatch(c,()=>phases.run('background',work)));
+  vi.spyOn(attendanceService,'setRestaurantAttendance').mockImplementation((...args)=>timedStage('save',()=>setAttendance(...args)));
+  vi.spyOn(stampService,'processVisitStampQueue').mockImplementation((...args)=>timedStage('stamp',()=>processStamps(...args)));
   background.length = 0;
   testDb = createTestD1({ loginPolicy: 'off' });
   testDb.raw.prepare(`UPDATE tenants SET feature_packs = '["restaurant"]' WHERE id = '00000000-0000-4000-8000-000000000001'`).run();
@@ -129,19 +141,21 @@ async function seed() {
 
 async function measure(operation:string,method:string,path:string,body:unknown,status=200) {
   for(let n=0;n<background.length;n++)await background[n];
-  const calls:Array<{phase:string;sql:string;method:string}>=[];
-  const counter=countRestaurantAdminD1Calls(testDb.db,Number(process.env.ADMIN_SPEED_LATENCY_MS??1),(sql,method)=>{calls.push({phase:phases.getStore()??'foreground',sql,method})}); env.DB=counter.db;
+  for(const name of Object.keys(stageMs))delete stageMs[name];
+  const calls:Array<{phase:string;stage:string;sql:string;method:string}>=[];
+  const counter=countRestaurantAdminD1Calls(testDb.db,Number(process.env.ADMIN_SPEED_LATENCY_MS??1),(sql,method)=>{calls.push({phase:phases.getStore()??'foreground',stage:stages.getStore()??'other',sql,method})}); env.DB=counter.db;
   const start=performance.now();
   const res=await requestAs(path+'?account_id=account-1','owner-key',method,body);
   const elapsed=performance.now()-start;
   const foreground=calls.filter(call=>call.phase==='foreground').length;
-  measurements.push({operation,foreground,atResponse:counter.count,elapsedMs:elapsed,goalMet:elapsed<=2000&&foreground<=30,calls});
+  measurements.push({operation,foreground,atResponse:counter.count,elapsedMs:elapsed,goalMet:elapsed<=2000&&foreground<=30,
+    stages:Object.fromEntries(['save','stamp','other'].map(stage=>[stage,{calls:calls.filter(call=>call.phase==='foreground'&&call.stage===stage).length,ms:stage==='other'?Math.max(0,elapsed-(stageMs.save??0)-(stageMs.stamp??0)):stageMs[stage]??0}])),calls});
   expect(res.status,await res.clone().text()).toBe(status);
-  // 押印の結果を優先し、来店の2秒未達は実測内訳として報告する承認済みの残件。
   // 応答後の処理と混ぜず、到達した同期往復数そのものを回帰の上限にする。
-  const ceilings:Record<string,number>={'cold-create':15,visited:35,'visited-retry':9,'undo-visit':19,'table-stop':8,'menu-save':7};
-  expect(foreground,operation+' 同期D1往復').toBeLessThanOrEqual(ceilings[operation]+(fullWorker?8:0));
-  if(process.env.ADMIN_SPEED_LATENCY_MS&&['cold-create','table-stop','menu-save'].includes(operation))
+  const ceilings:Record<string,number>={'cold-create':15,visited:20,'visited-retry':9,'undo-visit':17,'table-stop':8,'menu-save':7};
+  const entranceCalls=fullWorker?(['visited','visited-retry','undo-visit'].includes(operation)?3:8):0;
+  expect(foreground,operation+' 同期D1往復').toBeLessThanOrEqual(ceilings[operation]+entranceCalls);
+  if(process.env.ADMIN_SPEED_LATENCY_MS&&['cold-create','visited','table-stop','menu-save'].includes(operation))
     expect(elapsed,operation+' 応答は2秒以内').toBeLessThanOrEqual(2000);
   return res;
 }
@@ -163,12 +177,13 @@ it('来店の同期往復数を固定し、押印済みの結果を返して再�
   testDb.raw.exec(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,line_uid,status)
     VALUES('speed-booking','store-ginza','phone','見本',2,'${from}','${to}','table-ginza','speed-uid','confirmed')`);
   const arrived=await measure('visited','POST','/api/restaurant-test/reservations/speed-booking/attendance',{action:'visited',expectedVersion:1,requestId:'arrive'});
-  expect(await arrived.json()).toMatchObject({data:{stamp:{status:'recorded',count:1}}});
+  expect(await arrived.json()).toMatchObject({data:{customer_version:2,stamp:{status:'recorded',count:1}}});
   for(let n=0;n<background.length;n++) await background[n];
   expect(testDb.raw.prepare("SELECT SUM(delta) n FROM visit_stamp_entries WHERE visit_key='restaurant:speed-booking'").get()).toEqual({n:1});
   await measure('visited-retry','POST','/api/restaurant-test/reservations/speed-booking/attendance',{action:'visited',expectedVersion:1,requestId:'arrive'});
+  expect(testDb.raw.prepare("SELECT SUM(delta) n FROM visit_stamp_entries WHERE visit_key='restaurant:speed-booking'").get()).toEqual({n:1});
   const undone=await measure('undo-visit','POST','/api/restaurant-test/reservations/speed-booking/attendance',{action:'undo_visit',expectedVersion:2,requestId:'undo'});
-  expect(await undone.json()).toMatchObject({data:{stamp:{status:'pending_or_unavailable',count:0}}});
+  expect(await undone.json()).toMatchObject({data:{customer_version:3,stamp:{status:'pending_or_unavailable',count:0}}});
   for(let n=0;n<background.length;n++) await background[n];
   expect(testDb.raw.prepare("SELECT SUM(delta) n FROM visit_stamp_entries WHERE visit_key='restaurant:speed-booking'").get()).toEqual({n:0});
 },120000);
@@ -183,3 +198,36 @@ it('メニュー保存は未処理連携の件数に依存せず30往復以内',
   await measure('menu-save','PATCH','/api/restaurant-test/menu/menu-ginza',{allergens:['えび']});
   expect(testDb.raw.prepare("SELECT allergens_json FROM rt_menu_items WHERE id='menu-ginza'").get()).toEqual({allergens_json:'["えび"]'});
 });
+
+function reservationState() {
+  return ['rt_reservations','rt_seat_visit_marks','rt_reservation_departures','visit_stamp_wallets','visit_stamp_entries','visit_stamp_visit_queue','rt_reservation_events'].map(table => testDb.raw.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
+}
+
+it('来店の不正入力と古い版の拒否で予約・印・スタンプ・キューを変更しない', async () => {
+  await seed();
+  testDb.raw.exec(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,line_uid,status,customer_version)
+    VALUES('guard-booking','store-ginza','phone','見本',2,'${from}','${to}','table-ginza','speed-uid','confirmed',2)`);
+  const path='/api/restaurant-test/reservations/guard-booking/attendance?account_id=account-1';
+  const before=reservationState();
+  const invalid=await requestAs(path,'owner-key','POST',{action:'visited',expectedVersion:0,requestId:'invalid'});
+  expect(invalid.status).toBe(400);
+  expect(reservationState()).toEqual(before);
+  const stale=await requestAs(path,'owner-key','POST',{action:'visited',expectedVersion:1,requestId:'stale'});
+  expect(stale.status).toBe(409);
+  expect(reservationState()).toEqual(before);
+});
+
+it('同じ予約への同時操作は一方だけ成功し、同じ友だちの別予約は各一度ずつ押印する', async () => {
+  await seed();
+  testDb.raw.exec(`UPDATE visit_stamp_cards SET settings_json=json_set(settings_json,'$.firstVisitBonus',2);
+    INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,line_uid,status) VALUES
+    ('concurrent-a','store-ginza','phone','見本',2,'${from}','${to}','table-ginza','speed-uid','confirmed'),
+    ('concurrent-b','store-ginza','phone','見本',2,'2099-06-02T04:00:00Z','2099-06-02T05:30:00Z','table-ginza','speed-uid','confirmed');`);
+  const visit=(id:string,key:string)=>requestAs(`/api/restaurant-test/reservations/${id}/attendance?account_id=account-1`,'owner-key','POST',{action:'visited',expectedVersion:1,requestId:key});
+  const results=await Promise.all([visit('concurrent-a','a1'),visit('concurrent-a','a2'),visit('concurrent-b','b1')]);
+  expect(results.map(res=>res.status).sort()).toEqual([200,200,409]);
+  for(let n=0;n<background.length;n++)await background[n];
+  expect(testDb.raw.prepare("SELECT count(*) n FROM rt_seat_visit_marks WHERE reservation_id IN('concurrent-a','concurrent-b')").get()).toEqual({n:2});
+  expect(testDb.raw.prepare("SELECT delta FROM visit_stamp_entries WHERE visit_key IN('restaurant:concurrent-a','restaurant:concurrent-b') AND kind='visit' ORDER BY delta").all()).toEqual([{delta:1},{delta:3}]);
+  expect(testDb.raw.prepare('SELECT balance FROM visit_stamp_wallets').all()).toEqual([{balance:4}]);
+},120000);

@@ -2,6 +2,7 @@ import { readUiSource as readFileSync } from '../scripts/test-ui-source.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { STEPS as FRIEND_ADD_STEPS } from '@/v8/friend-add/editor-model'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (p: string) => readFileSync(join(HERE, p), 'utf8')
@@ -47,7 +48,7 @@ describe('最後の細かい板の印', () => {
     expect(REMINDER_EDIT).toContain("narrowBoard ? 'r1l0bT' : 'p5YuP'")
     expect(REMINDER_EDIT).toContain('boardId={boardId}')
     expect(FRIEND_ADD_EDITOR).toContain("boardId={step === 'routes' && narrow ? 'xHpkS' :")
-    expect(FRIEND_ADD_EDITOR).toContain("{ key: 'routes', label: '流入リンク', node: 'h8uNW' }")
+    expect(FRIEND_ADD_STEPS.find((step) => step.key === 'routes')).toEqual({ key: 'routes', label: '友だち追加URL', node: 'h8uNW' })
   })
 
   it('予約して送る小窓にMyJP7を付ける', () => {

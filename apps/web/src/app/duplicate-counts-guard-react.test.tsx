@@ -98,6 +98,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('@/contexts/account-context', () => ({
+  useOptionalAccount: () => null,
   useAccount: () => ({
     selectedAccountId: 'visual-qa-account',
     selectedAccount: { id: 'visual-qa-account', name: '画面確認アカウント' },

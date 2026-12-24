@@ -15,7 +15,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 function Host({ onCancel = vi.fn() }: { onCancel?: () => void }) {
   const [name, setName] = useState('')
   const [color, setColor] = useState<string | null>(null)
-  return <FolderEditorDialog open title="フォルダを追加" name={name} onNameChange={setName}
+  return <FolderEditorDialog nameError={undefined} open title="フォルダを追加" name={name} onNameChange={setName}
     color={color} onColorChange={setColor} colors={[{ value: '#3b82f6', name: '青' }, { value: '#ef4444', name: '赤' }]}
     allowClear onCancel={onCancel} />
 }
@@ -42,10 +42,10 @@ it('常設の色を選び、矢印キーでも変えられる。変換中Escで�
 })
 
 it('共通の追加窓はIME確定で送らず、名前・色・所属を送り、失敗時は入力を残して再試行できる', async () => {
-  vi.mocked(api.folders.create).mockResolvedValueOnce({ success: false, error: '同じ名前のフォルダがあります' })
+  vi.mocked(api.folders.create).mockRejectedValueOnce(Object.assign(new Error('同じ名前のフォルダがあります'), { status: 409, code: 'FOLDER_NAME_CONFLICT' }))
     .mockResolvedValueOnce({ success: true, data: { id: 'f-new' } } as never)
   const onAdded = vi.fn(), onClose = vi.fn()
-  await act(async () => { render(<FolderAddDialog kind="template" accountId="a-1" onAdded={onAdded} onClose={onClose} />) })
+  await act(async () => { render(<FolderAddDialog onReload={() => {}} kind="template" accountId="a-1" onAdded={onAdded} onClose={onClose} />) })
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   fireEvent.change(input, { target: { value: ' 購入 ' } })
   expect(screen.getAllByRole('radio')).toHaveLength(9)
@@ -54,7 +54,8 @@ it('共通の追加窓はIME確定で送らず、名前・色・所属を送り�
   expect(api.folders.create).not.toHaveBeenCalled()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' })) })
   expect(api.folders.create).toHaveBeenCalledWith({ kind: 'template', name: '購入', color: '#ef4444', accountId: 'a-1' })
-  expect(screen.getByRole('alert').textContent).toContain('同じ名前')
+  expect(document.body.textContent).toContain('同じ名前のフォルダがあります。別の名前にしてください。')
+  expect(input.getAttribute('aria-invalid')).toBe('true')
   expect((input as HTMLInputElement).value).toBe(' 購入 ')
   expect(screen.getByRole('radio', { name: '赤' }).getAttribute('aria-checked')).toBe('true')
   expect(onClose).not.toHaveBeenCalled()
@@ -66,7 +67,7 @@ it('共通の追加窓はIME確定で送らず、名前・色・所属を送り�
 
 it('F22: a folder created from a shared dialog belongs to the selected account', async () => {
   vi.mocked(api.folders.create).mockResolvedValue({ success: true, data: { id: 'folder-new' } } as never)
-  render(<FolderAddDialog kind="scenario" onAdded={() => {}} onClose={() => {}} />)
+  render(<FolderAddDialog onReload={() => {}} kind="scenario" onAdded={() => {}} onClose={() => {}} />)
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: 'Campaign' } })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' })) })
   expect(api.folders.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'scenario', accountId: 'selected-account' }))
@@ -78,7 +79,7 @@ it('N-147: 同じ窓で名前と色を更新し、フォルダの所属をAPIへ
   const updated = { ...folder, name: 'After', color: '#ef4444' }
   vi.mocked(api.folders.update).mockResolvedValue({ success: true, data: updated })
   const onAdded = vi.fn(), onClose = vi.fn()
-  render(<FolderAddDialog kind="template" folder={folder} accountId="a-1" onAdded={onAdded} onClose={onClose} />)
+  render(<FolderAddDialog onReload={() => {}} kind="template" folder={folder} accountId="a-1" onAdded={onAdded} onClose={onClose} />)
   expect(screen.getByRole('dialog')).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: ' After ' } })
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))
@@ -90,7 +91,7 @@ it('N-147: 同じ窓で名前と色を更新し、フォルダの所属をAPIへ
 })
 
 it('その場の小さい色ボタンは明示指定すれば従来どおり上へ開く', async () => {
-  render(<FolderEditorDialog open title="フォルダを追加" name="購入" onNameChange={() => {}} color={null} onColorChange={() => {}} colorAppearance="button" onCancel={() => {}} />)
+  render(<FolderEditorDialog nameError={undefined} open title="フォルダを追加" name="購入" onNameChange={() => {}} color={null} onColorChange={() => {}} colorAppearance="button" onCancel={() => {}} />)
   fireEvent.click(screen.getByRole('button', { name: 'フォルダの色：色なし' }))
   expect(screen.getByRole('radiogroup')).toBeTruthy()
   expect(document.querySelector('[data-menu-portal]')?.getAttribute('data-placement')).toBe('up')
@@ -99,7 +100,7 @@ it('その場の小さい色ボタンは明示指定すれば従来どおり上�
 it('色が未設定の既存フォルダは名前だけ保存しても色を付けない', async () => {
   const folder = { id: 'uncolored', kind: 'template', name: 'Before', parentId: null, displayOrder: 1, color: null, createdAt: '', updatedAt: '' }
   vi.mocked(api.folders.update).mockResolvedValue({ success: true, data: { ...folder, name: 'After' } })
-  render(<FolderAddDialog kind="template" folder={folder} accountId="a-1" onAdded={() => {}} onClose={() => {}} />)
+  render(<FolderAddDialog onReload={() => {}} kind="template" folder={folder} accountId="a-1" onAdded={() => {}} onClose={() => {}} />)
   expect(screen.getAllByRole('radio').every(radio => radio.getAttribute('aria-checked') === 'false')).toBe(true)
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: 'After' } })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })

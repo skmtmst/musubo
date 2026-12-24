@@ -46,4 +46,14 @@ describe('停止中の卓の知らせ', () => {
     expect(stoppedTablesText([table('t2', ' 2 ', '  '), table('t7', ' 7 ', ' 2 ')])).toBe('卓「2」「7・2」は停止中のため出していません')
     expect(stoppedTablesText([table('t7', '7', '2'), table('t2', '2', '')])).toBe('卓「7・2」「2」は停止中のため出していません')
   })
+
+  it('表示名が付いた稼働卓でも、その卓番と同じ表示名の停止卓には卓番を添えて見分ける', () => {
+    // 座席図では「2」、時間×卓では「2 テーブル2」と出る稼働卓（code='2'・label='テーブル2'）に対し、
+    // 停止卓（code='7'・label='2'）が「卓「2」」とだけ出ると営業中の卓2が止まっているように見える（Claude C12）。
+    const storeTables = [table('t2', '2', 'テーブル2'), table('t7', '7', '2')]
+    expect(stoppedTablesText([storeTables[1]], storeTables)).toBe('卓「7・2」は停止中のため出していません')
+
+    const alphaStore = [table('t2', 'T2', 'テーブル2'), table('t7', 'T7', 'T2')]
+    expect(stoppedTablesText([alphaStore[1]], alphaStore)).toBe('卓「T7・T2」は停止中のため出していません')
+  })
 })

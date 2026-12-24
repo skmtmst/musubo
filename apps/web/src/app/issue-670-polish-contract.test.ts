@@ -94,7 +94,8 @@ describe('画面横断の磨き上げ契約の実動作', () => {
     expect(onChange).toHaveBeenCalledWith([items[1], items[0]])
   })
 
-  it('受信箱の担当メニューはプルダウン自称の「担当」だけで重複ラベルを出さない', () => {
+  it('受信箱の担当メニューは「人の印＋名前」で、見出しの言葉を重ねて出さない', () => {
+    // 担当は「人の印＋未割り当て（名前）」。「担当：」の文字は出さず、印と読み上げで伝える。
     const { container } = render(
       React.createElement(HeadOperatorMenu, {
         value: 'unassigned',
@@ -102,8 +103,10 @@ describe('画面横断の磨き上げ契約の実動作', () => {
         onChange: vi.fn(),
       }),
     )
-    expect(container.textContent).toContain('担当')
+    expect(container.textContent).toContain('未割り当て')
     expect(container.textContent).not.toContain('担当者')
+    expect(container.textContent).not.toContain('担当：')
+    expect(container.querySelector('[data-choice-field] svg.lucide-user')).not.toBeNull()
   })
 
   it('オートメーション一覧は閲覧のみでも行メニューに「動いた記録を見る」を残し、AA未満の緑を使わない', async () => {

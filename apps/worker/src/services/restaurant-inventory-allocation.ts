@@ -1,3 +1,4 @@
+import { inventoryReviewStatement } from './restaurant-inventory-review-queue.js';
 import { tzDateStr } from './availability.js';
 import { restaurantTableCapacity } from './restaurant-inventory.js';
 
@@ -136,6 +137,6 @@ export async function saveInventoryAllocation(
       version=i.version+1, updated_by=?,updated_at=datetime('now')
     FROM allocations WHERE i.store_id=? AND julianday(i.starts_at)=allocations.starts AND changes()=1`)
     .bind(affectedJson,changedBy,storeId);
-  const [result] = await db.batch([save, sync]);
+  const [result] = await db.batch([save, inventoryReviewStatement(db,storeId,'allocation_saved'), sync]);
   return result.meta.changes ? { version: settings.version } : 'conflict';
 }

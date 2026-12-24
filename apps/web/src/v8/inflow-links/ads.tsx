@@ -44,6 +44,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
+import { routeSlug } from './route-form'
 
 /*
  * ★V8 広告連携（Pencil：画面 ・広告費を手で入れる ）。
@@ -625,7 +626,7 @@ export default function AdsV8({ pendingWrites }: { pendingWrites?: Set<string> }
               {costRows.map((row) => {
                 const platform = platforms.find((item) => item.id === row.adPlatformId)
                 const route = row.entryRouteId ? routeById.get(row.entryRouteId) : undefined
-                const link = route ? `${workerHost}/r/${route.refCode}` : null
+                const link = route ? `${workerHost}/r/${routeSlug(route)}` : null
                 const cost = row.totals.length === 0 ? emptyValue('unknown') : row.totals.map((total) => formatMinor(total.amountMinor, total.currency)).join(' ')
                 return (
                   <Tr key={`${row.sourceLabel}|${row.adPlatformId ?? ''}|${row.entryRouteId ?? ''}`} data-table-layout="columns">

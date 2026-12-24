@@ -138,7 +138,7 @@ it('結びを削除してから再オンしても元の本文を再利用して�
  const next=await enable();expect(next.step_id).toBe(first.step_id);expect(count('scenario_steps')).toBe(1);
  expect(t.raw.prepare('SELECT message_content FROM scenario_steps').get()).toEqual({message_content:'残す本文'});
 });
-it('本体のない管理対象も旧予約通知と旧待ち通知を送らず、旧本文の編集を拒む',async()=>{
+it('本体のない管理対象も旧予約通知を送らず、待ちの案内は決まった文で1通だけ送り、旧本文の編集を拒む',async()=>{
  const starts=new Date(Date.now()+180*60000).toISOString(),ends=new Date(Date.now()+240*60000).toISOString();
  t.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status) VALUES('r','s','line','友だち','UID',2,?,?,'confirmed')").run(starts,ends);
  t.raw.exec("INSERT INTO rt_customer_notice_outbox(id,store_id,reservation_id,customer_version,line_uid,message,retry_key) VALUES('notice','s','r',1,'UID','旧通知','retry')");
@@ -146,7 +146,8 @@ it('本体のない管理対象も旧予約通知と旧待ち通知を送らず�
  t.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,line_uid,identity_key,status) VALUES('w','s',?,?,2,'友だち','UID','uid','waiting')").run(starts,ends);
  t.raw.prepare("UPDATE rt_seat_waitlist SET status='invited',invited_at=?,hold_expires_at=?,notification_retry_key='wait-retry' WHERE id='w'").run(new Date().toISOString(),new Date(Date.now()+1800000).toISOString());
  const env={DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'];
- await dispatchWaitlistInvites(env,'a');expect(legacySend).not.toHaveBeenCalled();
+ // 来店フォローが送信中でない間は、待ちの案内を決まった文で必ず送る。
+ await dispatchWaitlistInvites(env,'a');expect(legacySend).toHaveBeenCalledTimes(1);
  expect(count('scenario_source_jobs')).toBe(0);expect(count('rt_store_followup_templates')).toBe(0);
  t.raw.exec("INSERT INTO rt_line_flows(id,organization_id,store_id,flow_type,title,body) VALUES('flow','o','s','reservation_24h','旧','旧本文')");
  expect(()=>t.raw.exec("UPDATE rt_line_flows SET body='変更' WHERE id='flow'")).toThrow('edit_restaurant_followup_in_common_scenario');

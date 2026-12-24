@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { maskSensitiveString } from './ec-identity-mask.js';
 import { reverseSourceConversions } from './conversion-event-sources.js';
 import { sqlIdSet } from './id-queries.js';
@@ -390,9 +391,8 @@ export async function listEcOrders(
     bindings.push(input.status);
   }
   if (input.query) {
-    clauses.push(`(o.order_number LIKE ? ESCAPE '\\' OR COALESCE(f.display_name, '') LIKE ? ESCAPE '\\')`);
-    const escaped = input.query.replace(/[\\%_]/g, (value) => `\\${value}`);
-    bindings.push(`%${escaped}%`, `%${escaped}%`);
+    clauses.push(`(${containsText('o.order_number')} OR ${containsText("COALESCE(f.display_name, '')")})`);
+    bindings.push(input.query, input.query);
   }
   if (input.from) { clauses.push('julianday(o.ordered_at) >= julianday(?)'); bindings.push(input.from); }
   if (input.to) { clauses.push('julianday(o.ordered_at) < julianday(?)'); bindings.push(input.to); }

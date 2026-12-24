@@ -5,6 +5,7 @@ import { useId } from 'react'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { EntityPickerField, type EntityPickerFolder } from './entity-picker'
+import ListState from './list-state'
 import { ENTITY_KINDS, useMaybeAccount, type EntityKind } from './entity-picker-data'
 
 const TemplatePreviewPhone = dynamic(() => import('./entity-picker-sources').then((module) => module.TemplatePreviewPhone), { ssr: false })
@@ -68,7 +69,9 @@ type CommonProps = {
   hideSelectedMeta?: boolean
   placeholder?: string
   loading?: boolean
-  candidatesStatus?: 'loading' | 'ready' | 'error'
+  candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
+  /** 候補を読めなかった時、窓の中に出す［もう一度読み込む］。 */
+  onRetryCandidates?: () => void
   createLabel?: (query: string) => string
   onCreate?: (query: string) => void
   defaultOpen?: boolean
@@ -80,6 +83,8 @@ type CommonProps = {
   actionHidden?: boolean
   /** 呼び出し元の印は欄に入れず、窓を開く操作の意味を共通にする。 */
   icon?: ReactNode
+  /** 欄の頭に出す印（会話の頭の担当の人の印など）。窓の頭の印にも使う。 */
+  fieldIcon?: LucideIcon
   /** 移行前のSelectと同じ呼び出し口。 */
   treatment?: 'box' | 'text' | 'pill'
   menuHeading?: string
@@ -102,7 +107,7 @@ export default function EntitySelect(props: EntitySelectProps) {
   const errorId = `${useId()}-error`
   const previewAccountName = props.accountId === undefined || props.accountId === account?.selectedAccountId ? account?.selectedAccount?.name : undefined
   const heads = splitOptionHeads(options, props.label)
-  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, disabled: option.disabled, locked: option.locked,
+  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, pill: option.value === '' || isAllOption(option) ? undefined : option.pill, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
   const localFolders: EntityPickerFolder[] = [...new Map([
     ...options.flatMap((option) => option.folders ?? []),
@@ -111,10 +116,11 @@ export default function EntitySelect(props: EntitySelectProps) {
   ].map((folder) => [folder.id, folder])).values()]
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
   const common = {
-    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
+    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind && props.candidatesStatus !== 'forbidden' ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
     disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     confirmLabel: props.confirmLabel, placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
-    state: loading ? <p role="status">読み込んでいます。</p> : undefined,
+    // 候補を読み終えるまで・読めなかった時は、窓の候補を知らせに替えて確定を押せなくする（固定の項目だけを選べる状態を作らない）。
+    state: loading ? <p role="status">読み込んでいます。</p> : props.candidatesStatus === 'loading' ? <ListState kind="loading" /> : props.candidatesStatus === 'forbidden' ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : props.candidatesStatus === 'error' ? <ListState kind="error" title={`${noun}を読み込めませんでした`} onRetry={props.onRetryCandidates} /> : undefined,
     describedBy: [props['aria-describedby'], error ? errorId : undefined].filter(Boolean).join(' ') || undefined, defaultOpen: props.defaultOpen, valuePrefix: props.valuePrefix, hideSelectedMeta: props.hideSelectedMeta, actionHidden: props.actionHidden,
   }
   const defaultValue = props.values === undefined && (options.some(option => option.value === props.value && isAllOption(option)) || (!props.value && /すべて/.test(props.placeholder ?? '')))

@@ -176,6 +176,7 @@
 .tpFootNote { color: var(--color-ink-secondary); font-size: var(--text-caption); white-space: nowrap; }
 /* S2Vgi：一覧の下の「選んだもの」の帯（薄い緑の地・左に名前・右に件数）。 */
 .pickedBand { display: flex; align-items: center; gap: var(--tpl-picker-gap); width: 100%; min-width: 0; padding: var(--tpl-inbox-tp-band-pad); background: var(--polish-selection-bg); font-size: var(--text-caption); }
+.missingRow { display: flex; align-items: center; padding: var(--tpl-inbox-tp-band-pad); }
 .pickedLabel { flex: none; color: var(--color-ink); font-weight: 600; }
 .pickedNames { flex: 1; min-width: 0; overflow: hidden; color: var(--color-ink); text-overflow: ellipsis; white-space: nowrap; }
 .pickedCount { flex: none; color: var(--color-ink); font-weight: 600; }
@@ -203,10 +204,19 @@
 /* の絞り込み：項目名と値を1行の本文として見せる。 */
 .field[data-value-prefix] .fieldName { max-width: 100%; font-size: var(--polish-text-body); font-weight: var(--font-weight-ui); line-height: var(--tpl-inbox-row-preview-lh); }
 .fieldAction { display: inline-flex; align-items: center; gap: var(--tpl-picker-tiny-gap); flex-shrink: 0; font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
-.fieldClear { position: relative; border: 0; background: none; color: var(--color-ink-secondary); font-size: var(--text-caption); cursor: pointer; }
+/* 「外す」と重ねない。右の印（余白・印・すき間）と「外す」の2文字ぶんを空ける。 */
+.fieldTrigger[data-before-clear] { inset-inline-end: calc(var(--polish-space-field) + var(--polish-icon-control) + var(--tpl-toolbar-gap) + var(--picker-clear-w)); width: auto; }
+.field { --picker-clear-w: calc(2 * var(--text-caption)); }
+.fieldClear { flex: none; width: var(--picker-clear-w); padding: 0; white-space: nowrap; position: relative; border: 0; background: none; color: var(--color-ink-secondary); font-size: var(--text-caption); cursor: pointer; }
 .fieldClear:focus-visible { outline: var(--polish-focus-width) solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }
 .fieldChips { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: var(--tpl-picker-tiny-gap); padding-block: var(--tpl-picker-tiny-gap); pointer-events: none; }
 .fieldChips button { position: relative; pointer-events: auto; }
+.fieldNamePill { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; flex-shrink: 1; }
+.fieldPrefix { color: var(--color-ink); font-size: var(--polish-text-body); font-weight: var(--font-weight-ui); white-space: nowrap; }
+.pillChip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; }
+.pillRemove { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
+.pillRemove:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
+.pillRemove:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 }
 
 @layer components {
@@ -255,6 +265,9 @@ html:root .cardRadio:focus-visible { outline: var(--focus-ring); outline-offset:
   min-width: 0;
 }
 
+/* 「外す」がある欄は、開く範囲が手前で終わるので、右端の印も押せるようにする。 */
+html:root .field[data-choice-field] .fieldChevronOpen { pointer-events: auto; cursor: pointer; }
+
 /* 絞り込みで「すべて」以外を選んでいる欄は、枠を緑の細い線にする。 */
 :root .field[data-filter-active]:not([data-invalid]) {
   box-shadow: var(--shadow-raised-control), inset 0 0 0 var(--choice-ring) var(--color-selection-border);
@@ -288,5 +301,24 @@ html:root .field[data-choice-field][data-multiple] > .fieldTrigger {
 :root .field [data-permission-locked] { cursor: not-allowed; }
 /* 欄全体が薄いので、中の外す印は二重に薄くしない。 */
 :root .field[data-disabled] :global([data-permission-locked]) { opacity: var(--polish-enabled-opacity); }
+
+/* 長い名前の札でも隣や外枠へはみ出さず、×や頭文字を残して札の名前側だけを縮める。 */
+html:root .fieldNamePill > [data-design-node='xRvDB'],
+html:root .multiName > [data-design-node='xRvDB'],
+html:root .pillChip > :not(.pillRemove) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+html:root .fieldPrefix,
+html:root .pillRemove {
+  flex: none;
+}
+.pillRemove[data-permission-locked],
+.pillRemove[data-permission-locked]:hover {
+  opacity: var(--polish-disabled-opacity);
+  background: transparent;
+  cursor: not-allowed;
+}
 
 .navigation { padding-inline: var(--space-20); }

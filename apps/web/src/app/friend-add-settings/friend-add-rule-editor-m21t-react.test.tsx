@@ -297,12 +297,12 @@ describe('R261 再追加「何も配信しない」は配信欄を適用外に�
 })
 
 describe('R262 確認段のテストは経路・日時・友だちを指定できる', () => {
-  it('試す流入リンク・想定日時・試す友だちをテストAPIへ渡す', async () => {
+  it('試す友だち追加URL・想定日時・試す友だちをテストAPIへ渡す', async () => {
     state.search = 'step=preview'
     await renderExisting()
     await act(async () => { button('試す条件を指定').click() })
     expect(document.body.textContent).not.toContain('Demo Person')
-    await act(async () => { fireEvent.click(getByRole(document.body, 'button', { name: '試す流入リンク' })) })
+    await act(async () => { fireEvent.click(getByRole(document.body, 'button', { name: '試す友だち追加URL' })) })
     const route = await findByRole(document.body, 'radio', { name: '紹介QR' })
     await act(async () => { fireEvent.click(route); fireEvent.click(within(route.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: '選択する' })); fireEvent.change(getByRole(document.body, 'textbox', { name: '想定日時' }), { target: { value: '2026-09-28T10:00' } }) })
     api.friends.list.mockResolvedValue({
@@ -340,4 +340,27 @@ it('確認画面の二重送信対策は保存した時間を表示し、テス�
   const row = [...host.querySelectorAll('li')].find(item => item.textContent?.includes('二重送信を防ぐ'))
   expect(row?.textContent).toContain('同じ人へは7日に1回まで')
   expect(row?.textContent).not.toContain('テスト')
+})
+
+it('ほかの設定と重なっても、テストが通れば有効にでき、どちらが先に送られるかと自分に関わる重なりだけを出す', async () => {
+  state.search = 'step=preview'
+  api.conflicts.mockResolvedValue({ success: true, data: {
+    rules: [
+      { id: 'rule-1', name: '再追加の案内', priority: 2, weekdays: [], timeWindows: [], friendCondition: null },
+      { id: 'rule-shop', name: '店頭QRの案内', priority: 1, weekdays: [], timeWindows: [], friendCondition: null },
+      { id: 'rule-flyer', name: 'チラシの案内', priority: 3, weekdays: [], timeWindows: [], friendCondition: null },
+    ],
+    conflicts: [
+      { code: 'same_route', ruleIds: ['rule-1', 'rule-shop'], message: '対象が重なる設定があります。', matchedLast28Days: {} },
+      { code: 'same_priority', ruleIds: ['rule-shop', 'rule-flyer'], message: 'ほかの二つどうしの重なりです。', matchedLast28Days: {} },
+    ],
+  } })
+  await renderExisting({ allRoutes: true, routeIds: [] })
+  await act(async () => { await Promise.resolve() })
+  expect(host.textContent).toContain('「店頭QRの案内」（1番目）と対象が重なります。重なった人には、順番が小さい「店頭QRの案内」だけが送られ、この設定は送られません。')
+  expect(host.textContent).not.toContain('ほかの二つどうしの重なりです。')
+  expect((button('有効にする') as HTMLButtonElement).disabled).toBe(true)
+  await act(async () => { button('テストする（送らずに判定）').click(); await Promise.resolve() })
+  expect(host.textContent).toContain('テストで判定が通りました')
+  expect((button('有効にする') as HTMLButtonElement).disabled).toBe(false)
 })

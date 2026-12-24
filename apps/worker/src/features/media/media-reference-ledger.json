@@ -1,0 +1,2047 @@
+{
+ "reasons": {
+  "history": "送った後・起きた後の記録（履歴・監査・ログ・受け付けた依頼の控え）。使用中かどうかの判定には入れない",
+  "notMedia": "画像の住所もメディアIDも入らない（種類・条件・ID・数・ハッシュ・リンク先・外部サービスの URL・設定値）",
+  "otherStore": "登録メディア・上げた画像とは別の置き場の画像（お客さまの投稿写真・添付・飲食店の受信メール）。その置き場の削除処理が守る",
+  "hqPrivate": "統括の非公開の原本と配布の記録。統括の素材の定期の片付け（hq-media-cleanup）が守る",
+  "external": "LINE・Instagram・Google が持つ画像の住所。登録メディアではない",
+  "mediaSelf": "登録メディア・上げた画像そのものの記録（消す側の表）",
+  "backup": "移行の時の控えの表。読まれない",
+  "unreviewed": "今ある列で、画像の住所が入るかをまだ個別に確かめていない。確かめたら確かめる一覧か上の理由へ移す"
+ },
+ "notes": {
+  "account_style_preferences.cards_json": "ダッシュボードに並べるカードの種類の一覧。読み書きはカードの決まった鍵だけを通す",
+  "account_styles.cards_json": "同上（今のスタイルのカードの種類の一覧）",
+  "account_styles.settings_json": "日数などの数だけ。保存の時に 1〜365 の数以外は断る",
+  "nen_knowledge_articles.body": "AI 相談が読む知識の本文。マイグレーションで入れる文章で、画面から画像を入れる口が無い",
+  "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない"
+ },
+ "versions": {
+  "auto_reply_versions": {
+   "current": "全部の版を確かめる",
+   "pinned": "全部の版を確かめる（作成の依頼・送った記録が版を指す）",
+   "reserved": "全部の版を確かめる",
+   "pending": "全部の版を確かめる",
+   "outside": "外す版は無い"
+  },
+  "broadcast_asset_versions": {
+   "current": "broadcast_message_assets.published_version の版",
+   "pinned": "版を指す表が無い（配信は送る時に本文を写す）",
+   "reserved": "予約の公開は無い",
+   "pending": "送信待ちの配信は本文を写して持つ（broadcasts を確かめる）",
+   "outside": "今の版でない古い版。反応の集計が文字とタグだけ読む"
+  },
+  "common_var_versions": {
+   "current": "今の値は common_vars を確かめる",
+   "pinned": "送信待ちの配信は値を common_var_snapshot に写して持つ（broadcasts を確かめる）",
+   "reserved": "予定の値は common_var_schedules を確かめる",
+   "pending": "同上",
+   "outside": "全部の版。変更履歴の画面に出すだけで、送る口も値を戻す口も読まない"
+  },
+  "customer_notification_versions": {
+   "current": "customer_notification_definitions.current_version_id の版",
+   "pinned": "notification_instances.definition_version_id が指す版のうち、送信待ち・再送待ちの配信があるもの",
+   "reserved": "予約の公開は無い",
+   "pending": "notification_deliveries が pending・retry_wait・再送できる failed の版",
+   "outside": "今の版でなく、送り終えた・再送しない配信だけが指す古い版"
+  },
+  "event_versions": {
+   "current": "今の内容は events を確かめる",
+   "pinned": "event_bookings・event_waitlist が指すが、版の控えを読む口が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "お知らせは送る時に events から読む",
+   "outside": "全部の版。書くだけで読まない"
+  },
+  "form_versions": {
+   "current": "forms.current_published_version_id の版（本体 forms も確かめる）",
+   "pinned": "予約（bookings）・回答（form_submissions）が指すのは受け付けた時の控えで、送らない",
+   "reserved": "予約の公開は無い",
+   "pending": "送信後の文は送る時に今の版から読む",
+   "outside": "今の版でない古い版。受け付けた回答の控え"
+  },
+  "friend_add_routing_versions": {
+   "current": "下書き・公開の版",
+   "pinned": "版を指す表が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "振り分けは今の版だけを読む",
+   "outside": "退いた版"
+  },
+  "friend_add_rule_versions": {
+   "current": "下書き・公開の版",
+   "pinned": "friend_add_events は勝った版の記録で、送らない",
+   "reserved": "予約の公開は無い",
+   "pending": "振り分けは今の版だけを読む",
+   "outside": "退いた版"
+  },
+  "mileage_earning_rule_published_versions": {
+   "current": "published の版",
+   "pinned": "版を指す表が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "条件の判定は今の版だけを読む",
+   "outside": "退いた版。判定に使わない"
+  },
+  "mileage_reward_versions": {
+   "current": "今の下書き・公開の版",
+   "pinned": "mileage_reward_codes は版ごとの引換コードで、画像を持たない",
+   "reserved": "予約の公開は無い",
+   "pending": "mileage_redemptions が reserved・delivering・delivery_failed の版",
+   "outside": "今の版でなく、届け終えた交換だけが指す版"
+  },
+  "reminder_version_steps": {
+   "current": "全部の版のステップを確かめる",
+   "pinned": "全部（friend_reminders が登録した時の版で届く）",
+   "reserved": "全部の版を確かめる",
+   "pending": "全部の版を確かめる",
+   "outside": "外す版は無い"
+  },
+  "reminder_versions": {
+   "current": "ステップは reminder_version_steps で全部の版を確かめる",
+   "pinned": "friend_reminders が登録した時の版を指す（ステップは全部確かめる）",
+   "reserved": "予約の公開は無い",
+   "pending": "送る時はステップ（reminder_version_steps）を読む",
+   "outside": "この表の settings_snapshot は送る時刻などの設定の控えで、画像を送らない"
+  },
+  "rich_menu_versions": {
+   "current": "下書き・公開の版",
+   "pinned": "rich_menu_assignments が友だちに付けている版",
+   "reserved": "切り替え予定は rich_menu_schedules を確かめる",
+   "pending": "rich_menu_publish_runs が running の版",
+   "outside": "しまった版で、友だちに付いておらず公開の途中でもないもの"
+  },
+  "scenario_versions": {
+   "current": "公開中の版",
+   "pinned": "friend_scenarios（途中の友だち）・rt_store_followup_templates（来店フォロー）が指す版",
+   "reserved": "予約の公開は無い",
+   "pending": "scenario_source_jobs が pending・running・failed の版",
+   "outside": "退いた版で、途中の友だちも送る前の仕事も指さないもの"
+  },
+  "template_versions": {
+   "current": "templates.published_version と同じ番号の版（本体 templates も確かめる）",
+   "pinned": "template_references の fixed が指す番号の版／統括の一斉配信が送る店へ写した版（hq_template_version_id）",
+   "reserved": "effective_from が未来の版",
+   "pending": "一斉配信・予約の送信は送る時に本文を写すので、版を指さない",
+   "outside": "どれにも当たらない過去の版。送る口が読まない"
+  },
+  "webinar_versions": {
+   "current": "今の設定は webinar_editor_settings を確かめる",
+   "pinned": "版を指す表が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "送る時に今の設定を読む",
+   "outside": "全部の版。書くだけで読まない"
+  }
+ },
+ "excluded": {
+  "_617_backup_mileage_rewards": {
+   "backup": [
+    "image_url"
+   ]
+  },
+  "account_email_attachment_parts": {
+   "otherStore": [
+    "content"
+   ]
+  },
+  "account_email_attachments": {
+   "otherStore": [
+    "content_type",
+    "message_id"
+   ]
+  },
+  "account_email_messages": {
+   "history": [
+    "body_text"
+   ]
+  },
+  "account_email_reads": {
+   "notMedia": [
+    "last_message_id"
+   ]
+  },
+  "account_email_threads": {
+   "notMedia": [
+    "last_message_at"
+   ]
+  },
+  "account_style_preferences": {
+   "notMedia": [
+    "answers_json",
+    "cards_json",
+    "metrics_json"
+   ]
+  },
+  "account_styles": {
+   "notMedia": [
+    "answers_json",
+    "cards_json",
+    "metrics_json",
+    "settings_json"
+   ]
+  },
+  "action_score_rule_versions": {
+   "notMedia": [
+    "rules_json"
+   ]
+  },
+  "ad_conversion_event_accounts": {
+   "notMedia": [
+    "platform_ids_json"
+   ]
+  },
+  "ad_conversion_logs": {
+   "history": [
+    "error_message",
+    "request_body",
+    "response_body"
+   ]
+  },
+  "ad_conversion_outbox": {
+   "history": [
+    "click_context_json"
+   ]
+  },
+  "ad_cost_import_runs": {
+   "history": [
+    "error_message"
+   ]
+  },
+  "ad_event_mapping_dispatches": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "affiliate_attribution_decisions": {
+   "history": [
+    "candidates_json"
+   ]
+  },
+  "affiliate_clicks": {
+   "notMedia": [
+    "url"
+   ]
+  },
+  "affiliate_reward_calculations": {
+   "history": [
+    "offer_name_snapshot"
+   ]
+  },
+  "affiliate_statements": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "ai_answer_logs": {
+   "history": [
+    "answer_snapshot_json"
+   ]
+  },
+  "analytics_cross_runs": {
+   "history": [
+    "query_json",
+    "result_json"
+   ]
+  },
+  "analytics_daily_metrics": {
+   "notMedia": [
+    "dimension_value"
+   ]
+  },
+  "analytics_events": {
+   "history": [
+    "dimensions_json"
+   ]
+  },
+  "analytics_export_jobs": {
+   "history": [
+    "params_json"
+   ]
+  },
+  "analytics_funnel_runs": {
+   "history": [
+    "result_json"
+   ]
+  },
+  "analytics_funnel_versions": {
+   "notMedia": [
+    "comparison_groups_json",
+    "segment_json",
+    "steps_json"
+   ]
+  },
+  "analytics_report_runs": {
+   "history": [
+    "delivery_results_json",
+    "result_json"
+   ]
+  },
+  "analytics_report_schedules": {
+   "notMedia": [
+    "alert_rules_json",
+    "channels_json",
+    "recipients_json",
+    "saved_analysis_ids_json",
+    "sections_json"
+   ]
+  },
+  "analytics_saved_analysis_snapshots": {
+   "history": [
+    "result_json"
+   ]
+  },
+  "analytics_saved_analysis_versions": {
+   "notMedia": [
+    "definition_json"
+   ]
+  },
+  "analytics_url_exposure_queue": {
+   "notMedia": [
+    "message_id"
+   ]
+  },
+  "analytics_url_exposures": {
+   "notMedia": [
+    "message_id"
+   ]
+  },
+  "audit_events": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "auto_replies": {
+   "notMedia": [
+    "friend_conditions_json",
+    "keywords_json",
+    "message_kinds_json",
+    "response_weekdays_json"
+   ]
+  },
+  "auto_reply_action_runs": {
+   "history": [
+    "action_snapshot",
+    "result_json"
+   ]
+  },
+  "auto_reply_create_requests": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "auto_reply_deliveries": {
+   "history": [
+    "message_json"
+   ]
+  },
+  "auto_reply_evaluation_details": {
+   "notMedia": [
+    "reason_codes_json"
+   ]
+  },
+  "auto_reply_evaluations": {
+   "notMedia": [
+    "incoming_message_log_id",
+    "message_kind",
+    "message_log_id"
+   ]
+  },
+  "automation_run_steps": {
+   "history": [
+    "error_message",
+    "input_json",
+    "output_json"
+   ]
+  },
+  "automation_runs": {
+   "history": [
+    "execution_plan_json",
+    "input_event_json"
+   ]
+  },
+  "banner_generations": {
+   "hqPrivate": [
+    "error_message",
+    "reference_image_id",
+    "reference_images"
+   ]
+  },
+  "banner_image_deliveries": {
+   "hqPrivate": [
+    "banner_image_id",
+    "media_id"
+   ]
+  },
+  "banner_images": {
+   "hqPrivate": [
+    "media_id",
+    "parent_image_id"
+   ]
+  },
+  "billing_invoices": {
+   "notMedia": [
+    "hosted_invoice_url"
+   ]
+  },
+  "booking_assignment_settings": {
+   "notMedia": [
+    "resources_json"
+   ]
+  },
+  "booking_audit_logs": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "booking_availability_exceptions": {
+   "notMedia": [
+    "hours_json"
+   ]
+  },
+  "booking_calendar_busy_cache": {
+   "notMedia": [
+    "busy_json"
+   ]
+  },
+  "booking_calendar_switch_audit": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "booking_cancellation_policies": {
+   "notMedia": [
+    "tiers_json"
+   ]
+  },
+  "booking_charges": {
+   "history": [
+    "policy_snapshot_json"
+   ]
+  },
+  "booking_deposit_rules": {
+   "notMedia": [
+    "rule_json"
+   ]
+  },
+  "booking_entitlement_events": {
+   "history": [
+    "after_json",
+    "before_json",
+    "request_json"
+   ]
+  },
+  "booking_groups": {
+   "history": [
+    "request_json"
+   ]
+  },
+  "booking_idempotency_keys": {
+   "history": [
+    "response_body"
+   ]
+  },
+  "booking_makeup_credits": {
+   "history": [
+    "rule_snapshot_json",
+    "use_request_json"
+   ]
+  },
+  "booking_monthly_contracts": {
+   "history": [
+    "request_json"
+   ]
+  },
+  "booking_monthly_event_applications": {
+   "notMedia": [
+    "payload_digest"
+   ]
+  },
+  "booking_monthly_operations": {
+   "history": [
+    "request_json",
+    "response_json"
+   ]
+  },
+  "booking_operation_runs": {
+   "history": [
+    "result_json"
+   ]
+  },
+  "booking_pass_billing_events": {
+   "history": [
+    "request_json"
+   ]
+  },
+  "booking_pass_plans": {
+   "history": [
+    "request_json"
+   ],
+   "notMedia": [
+    "event_target_scope_json",
+    "target_scope_json"
+   ]
+  },
+  "booking_pass_purchases": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "booking_payment_events": {
+   "history": [
+    "receipt_url"
+   ]
+  },
+  "booking_payments": {
+   "notMedia": [
+    "receipt_url"
+   ]
+  },
+  "booking_resource_consumptions": {
+   "history": [
+    "snapshot_source"
+   ]
+  },
+  "booking_routing_staff_groups": {
+   "notMedia": [
+    "staff_ids_json"
+   ]
+  },
+  "booking_series": {
+   "history": [
+    "request_json"
+   ],
+   "notMedia": [
+    "rule_json"
+   ]
+  },
+  "booking_settings": {
+   "notMedia": [
+    "store_photo_order_json"
+   ]
+  },
+  "booking_stripe_test_operations": {
+   "history": [
+    "request_json"
+   ],
+   "notMedia": [
+    "checkout_url"
+   ]
+  },
+  "booking_sync_notices": {
+   "history": [
+    "message"
+   ]
+  },
+  "booking_waitlist": {
+   "notMedia": [
+    "capacity_windows_json"
+   ]
+  },
+  "bookings": {
+   "history": [
+    "deposit_snapshot_json",
+    "meeting_url",
+    "menu_snapshot_json",
+    "notification_policy_snapshot",
+    "policy_snapshot_json"
+   ],
+   "notMedia": [
+    "meeting_url_source"
+   ]
+  },
+  "broadcast_ab_live_tests": {
+   "history": [
+    "start_request_json",
+    "start_result_json"
+   ],
+   "notMedia": [
+    "choice_value",
+    "stats_json"
+   ]
+  },
+  "broadcast_ab_tests": {
+   "history": [
+    "start_request_json",
+    "start_result_json"
+   ],
+   "notMedia": [
+    "choice_value",
+    "stats_json"
+   ]
+  },
+  "broadcast_asset_publish_keys": {
+   "history": [
+    "payload_json"
+   ]
+  },
+  "broadcast_execution_contexts": {
+   "history": [
+    "execution_request_json"
+   ]
+  },
+  "broadcast_lifecycle_events": {
+   "history": [
+    "detail_json"
+   ]
+  },
+  "broadcast_media_upload_sessions": {
+   "mediaSelf": [
+    "r2_key"
+   ]
+  },
+  "broadcast_saved_views": {
+   "notMedia": [
+    "filters_json"
+   ]
+  },
+  "broadcasts": {
+   "notMedia": [
+    "common_var_snapshot_at",
+    "message_type"
+   ]
+  },
+  "chats": {
+   "notMedia": [
+    "last_customer_message_at",
+    "last_message_at",
+    "last_operator_message_at"
+   ]
+  },
+  "codex_cloud_tasks": {
+   "history": [
+    "fallback_conversation_url",
+    "official_task_url"
+   ],
+   "notMedia": [
+    "message_ts"
+   ]
+  },
+  "common_var_export_jobs": {
+   "history": [
+    "filter_json"
+   ]
+  },
+  "common_var_versions": {
+   "history": [
+    "value"
+   ]
+  },
+  "conversion_definition_revisions": {
+   "notMedia": [
+    "after_config_json",
+    "before_config_json"
+   ]
+  },
+  "conversion_events": {
+   "history": [
+    "event_type_snapshot",
+    "point_name_snapshot"
+   ]
+  },
+  "conversion_ingestion_events": {
+   "history": [
+    "payload_shape_json"
+   ]
+  },
+  "conversion_points": {
+   "notMedia": [
+    "source_config_json",
+    "target_url"
+   ]
+  },
+  "customer_notification_versions": {
+   "notMedia": [
+    "definition_id"
+   ]
+  },
+  "ec_action_execution_attempts": {
+   "notMedia": [
+    "error_message_safe"
+   ]
+  },
+  "ec_action_executions": {
+   "notMedia": [
+    "error_message_safe"
+   ]
+  },
+  "ec_auto_line_attribution_events": {
+   "history": [
+    "request_json"
+   ]
+  },
+  "ec_auto_line_rule_events": {
+   "history": [
+    "request_json",
+    "response_json"
+   ]
+  },
+  "ec_auto_line_sends": {
+   "history": [
+    "messages_snapshot_json"
+   ]
+  },
+  "ec_behavior_events": {
+   "history": [
+    "product_snapshot_json"
+   ]
+  },
+  "ec_connectors": {
+   "notMedia": [
+    "event_types_json",
+    "identity_rules_json"
+   ]
+  },
+  "ec_events": {
+   "history": [
+    "error_message",
+    "identity_recovery_mode",
+    "payload"
+   ]
+  },
+  "ec_notification_account_settings": {
+   "notMedia": [
+    "button_url"
+   ]
+  },
+  "ec_notification_settings": {
+   "notMedia": [
+    "button_url"
+   ]
+  },
+  "ec_order_lines": {
+   "notMedia": [
+    "product_url"
+   ]
+  },
+  "ec_orders": {
+   "notMedia": [
+    "detail_url"
+   ]
+  },
+  "entry_routes": {
+   "notMedia": [
+    "redirect_url"
+   ]
+  },
+  "error_messages": {
+   "history": [
+    "message"
+   ]
+  },
+  "event_booking_idempotency_keys": {
+   "history": [
+    "response_body"
+   ]
+  },
+  "event_booking_transition_runs": {
+   "history": [
+    "after_json",
+    "before_json",
+    "input_snapshot",
+    "steps_json"
+   ]
+  },
+  "event_bookings": {
+   "history": [
+    "answer_snapshot_json",
+    "event_snapshot_json"
+   ]
+  },
+  "event_change_logs": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "event_occurrence_applicant_snapshots": {
+   "history": [
+    "payload_json"
+   ]
+  },
+  "event_versions": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "event_waitlist": {
+   "history": [
+    "answer_snapshot_json",
+    "event_snapshot_json"
+   ]
+  },
+  "events": {
+   "notMedia": [
+    "makeup_rule_json",
+    "venue_url"
+   ]
+  },
+  "field_migration_items": {
+   "history": [
+    "converted_value",
+    "source_value"
+   ]
+  },
+  "field_migration_runs": {
+   "history": [
+    "error_message",
+    "usage_targets_json"
+   ],
+   "notMedia": [
+    "preview_snapshot_hash"
+   ]
+  },
+  "file_scan_configs": {
+   "notMedia": [
+    "external_endpoint_url"
+   ]
+  },
+  "form_submission_files": {
+   "otherStore": [
+    "r2_key"
+   ]
+  },
+  "form_submit_claims": {
+   "notMedia": [
+    "step_completed_at_json"
+   ]
+  },
+  "form_submit_outbox": {
+   "history": [
+    "payload"
+   ]
+  },
+  "form_versions": {
+   "notMedia": [
+    "on_submit_message_type",
+    "on_submit_webhook_url"
+   ]
+  },
+  "forms": {
+   "notMedia": [
+    "on_submit_message_type",
+    "on_submit_webhook_url"
+   ]
+  },
+  "friend_add_action_runs": {
+   "history": [
+    "action_snapshot"
+   ]
+  },
+  "friend_bulk_run_items": {
+   "history": [
+    "after_json",
+    "before_json",
+    "error_message"
+   ]
+  },
+  "friend_bulk_runs": {
+   "history": [
+    "error_message",
+    "execution_plan_json",
+    "operation_json",
+    "selection_json"
+   ]
+  },
+  "friend_delivery_consent_events": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "friend_export_jobs": {
+   "history": [
+    "columns_json",
+    "filter_json"
+   ]
+  },
+  "friend_field_create_requests": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "friend_field_values": {
+   "otherStore": [
+    "media_id",
+    "value",
+    "value_json"
+   ]
+  },
+  "friend_fields": {
+   "notMedia": [
+    "default_value",
+    "options_json"
+   ]
+  },
+  "friend_identity_links": {
+   "history": [
+    "evidence_snapshot_json"
+   ]
+  },
+  "friend_import_jobs": {
+   "history": [
+    "result_json",
+    "rows_json"
+   ]
+  },
+  "friend_scenario_op_keys": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "friends": {
+   "external": [
+    "picture_url",
+    "status_message"
+   ]
+  },
+  "funnel_steps": {
+   "history": [
+    "match_json"
+   ]
+  },
+  "funnels": {
+   "notMedia": [
+    "segment_json"
+   ]
+  },
+  "google_sheets_integrations": {
+   "notMedia": [
+    "sync_cursor_json"
+   ]
+  },
+  "google_sheets_sync_runs": {
+   "history": [
+    "cursor_json"
+   ]
+  },
+  "hq_broadcast_runs": {
+   "history": [
+    "approval_json",
+    "input_json"
+   ]
+  },
+  "hq_broadcast_saved_views": {
+   "notMedia": [
+    "conditions_json"
+   ]
+  },
+  "hq_broadcast_targets": {
+   "history": [
+    "preflight_json"
+   ]
+  },
+  "hq_media": {
+   "hqPrivate": [
+    "media_id"
+   ]
+  },
+  "hq_media_cleanup_jobs": {
+   "hqPrivate": [
+    "keys_json",
+    "media_id",
+    "scan_json",
+    "tokens_json"
+   ]
+  },
+  "hq_media_deliveries": {
+   "hqPrivate": [
+    "hq_media_id",
+    "media_id"
+   ]
+  },
+  "hq_media_publications": {
+   "hqPrivate": [
+    "media_id",
+    "r2_key"
+   ]
+  },
+  "hq_media_readonly_copies": {
+   "hqPrivate": [
+    "media_id"
+   ]
+  },
+  "hq_media_storage_reservations": {
+   "hqPrivate": [
+    "r2_key"
+   ]
+  },
+  "hq_media_trash": {
+   "hqPrivate": [
+    "hq_media_id"
+   ]
+  },
+  "hq_store_comparison_export_jobs": {
+   "history": [
+    "filters_json"
+   ],
+   "notMedia": [
+    "account_ids_json"
+   ]
+  },
+  "hq_support_messages": {
+   "history": [
+    "body"
+   ]
+  },
+  "hq_support_reply_drafts": {
+   "history": [
+    "body"
+   ]
+  },
+  "hq_support_requests": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "last_message_at"
+   ]
+  },
+  "hq_template_distribution_results": {
+   "hqPrivate": [
+    "snapshot_token"
+   ]
+  },
+  "hq_template_preflight_resolutions": {
+   "hqPrivate": [
+    "snapshot_token"
+   ]
+  },
+  "hq_template_preflights": {
+   "hqPrivate": [
+    "snapshot_token"
+   ]
+  },
+  "hq_template_saved_views": {
+   "notMedia": [
+    "filters_json"
+   ]
+  },
+  "hq_template_versions": {
+   "hqPrivate": [
+    "content_hash",
+    "definition_json"
+   ]
+  },
+  "identity_candidate_decisions": {
+   "history": [
+    "impact_snapshot_json",
+    "reprocess_scope_json"
+   ]
+  },
+  "identity_candidates": {
+   "history": [
+    "evidence_json",
+    "impact_json",
+    "left_snapshot_json",
+    "right_snapshot_json"
+   ]
+  },
+  "identity_events": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "imagemap_images": {
+   "mediaSelf": [
+    "r2_key"
+   ]
+  },
+  "inbox_assignment_settings": {
+   "notMedia": [
+    "targets_json"
+   ]
+  },
+  "inbox_conversation_events": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "inbox_notes": {
+   "history": [
+    "body"
+   ]
+  },
+  "inbox_response_samples": {
+   "history": [
+    "schedule_snapshot_json"
+   ]
+  },
+  "incoming_webhook_queue": {
+   "history": [
+    "payload_encrypted"
+   ],
+   "notMedia": [
+    "body_hash"
+   ]
+  },
+  "incoming_webhook_receipts": {
+   "history": [
+    "action_refs_json",
+    "identity_match_json"
+   ],
+   "notMedia": [
+    "body_hash"
+   ]
+  },
+  "incoming_webhook_steps": {
+   "history": [
+    "result_json"
+   ]
+  },
+  "incoming_webhook_unmatched_events": {
+   "history": [
+    "identity_attempts_json",
+    "masked_shape_json"
+   ],
+   "notMedia": [
+    "candidate_friend_ids_json"
+   ]
+  },
+  "incoming_webhooks": {
+   "history": [
+    "latest_masked_sample_json"
+   ],
+   "notMedia": [
+    "action_refs_json",
+    "identity_match_json"
+   ]
+  },
+  "instagram_connections": {
+   "external": [
+    "posts_json",
+    "profile_json"
+   ]
+  },
+  "instagram_messages": {
+   "external": [
+    "attachments_json",
+    "content"
+   ]
+  },
+  "instagram_outbound_messages": {
+   "external": [
+    "content",
+    "meta_message_id"
+   ]
+  },
+  "instagram_sender_profiles": {
+   "external": [
+    "picture_fetched_at",
+    "picture_url"
+   ]
+  },
+  "line_account_connection_checks": {
+   "notMedia": [
+    "expected_url",
+    "registered_url"
+   ]
+  },
+  "line_accounts": {
+   "external": [
+    "line_picture_url",
+    "official_profile_url"
+   ]
+  },
+  "line_message_unsends": {
+   "notMedia": [
+    "line_message_account_key",
+    "line_message_id"
+   ]
+  },
+  "line_senders": {
+   "notMedia": [
+    "request_json"
+   ]
+  },
+  "manual_links": {
+   "notMedia": [
+    "url"
+   ]
+  },
+  "mcp_connections": {
+   "notMedia": [
+    "account_ids_json"
+   ]
+  },
+  "media": {
+   "mediaSelf": [
+    "public_url",
+    "r2_key"
+   ]
+  },
+  "media_file_scans": {
+   "mediaSelf": [
+    "media_id"
+   ]
+  },
+  "media_upload_sessions": {
+   "mediaSelf": [
+    "r2_key",
+    "result_media_id",
+    "target_media_id"
+   ]
+  },
+  "media_usages": {
+   "mediaSelf": [
+    "media_id"
+   ]
+  },
+  "media_versions": {
+   "mediaSelf": [
+    "content_hash",
+    "media_id",
+    "r2_key"
+   ]
+  },
+  "meet_callback_receipts": {
+   "notMedia": [
+    "payload_hash"
+   ]
+  },
+  "meet_consultation_notification_runs": {
+   "history": [
+    "meet_url",
+    "result_json"
+   ]
+  },
+  "meet_consultations": {
+   "notMedia": [
+    "meet_url"
+   ]
+  },
+  "member_rank_mutations": {
+   "history": [
+    "request_json",
+    "response_json"
+   ]
+  },
+  "menu_versions": {
+   "notMedia": [
+    "rules_json"
+   ]
+  },
+  "menus": {
+   "notMedia": [
+    "addon_menu_ids_json",
+    "audience_tag_ids_json",
+    "fixed_meeting_url",
+    "recurring_freqs_json"
+   ]
+  },
+  "message_templates": {
+   "notMedia": [
+    "message_type"
+   ]
+  },
+  "messages_log": {
+   "history": [
+    "content",
+    "search_content",
+    "sender_snapshot_json"
+   ],
+   "notMedia": [
+    "correction_of_message_id",
+    "line_message_account_key",
+    "line_message_id",
+    "message_type",
+    "quoted_message_id"
+   ]
+  },
+  "mileage_adjustment_notifications": {
+   "history": [
+    "message_text"
+   ]
+  },
+  "mileage_event_queue": {
+   "history": [
+    "applied_published_snapshot"
+   ]
+  },
+  "mileage_redemption_attempts": {
+   "history": [
+    "error_message"
+   ]
+  },
+  "mileage_redemptions": {
+   "history": [
+    "failure_message",
+    "reward_kind_snapshot",
+    "reward_name_snapshot"
+   ]
+  },
+  "musubo_annual_renewal_notices": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "musubo_final_line_notices": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "musubo_individual_quotes": {
+   "history": [
+    "customer_summary_json"
+   ],
+   "notMedia": [
+    "final_prices_json"
+   ]
+  },
+  "musubo_line_removal_notices": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "musubo_pending_additions": {
+   "notMedia": [
+    "price_snapshot_json"
+   ]
+  },
+  "musubo_pricing_conditions": {
+   "notMedia": [
+    "price_schedule_json"
+   ]
+  },
+  "musubo_tenant_billing": {
+   "history": [
+    "resumption_offer_json"
+   ],
+   "notMedia": [
+    "pricing_selection_json",
+    "pricing_snapshot_json"
+   ]
+  },
+  "nen_campaign_settings": {
+   "notMedia": [
+    "button_url"
+   ]
+  },
+  "nen_columns": {
+   "notMedia": [
+    "article_url"
+   ]
+  },
+  "nen_consultation_logs": {
+   "history": [
+    "answers_json"
+   ]
+  },
+  "nen_consultation_logs_v2": {
+   "notMedia": [
+    "answers_json",
+    "source_ids_json",
+    "tags_json"
+   ]
+  },
+  "nen_ec_member_snapshots": {
+   "history": [
+    "orders_json",
+    "subscription_json"
+   ]
+  },
+  "nen_knowledge_articles": {
+   "notMedia": [
+    "body",
+    "source_url",
+    "tags_json"
+   ]
+  },
+  "nen_pet_profiles": {
+   "otherStore": [
+    "image_r2_key",
+    "image_url"
+   ]
+  },
+  "nen_photo_assessment_runs": {
+   "otherStore": [
+    "error_message",
+    "photo_id",
+    "photo_id_history"
+   ]
+  },
+  "nen_photo_asset_jobs": {
+   "otherStore": [
+    "error_message",
+    "photo_id"
+   ]
+  },
+  "nen_photo_bulk_decision_receipts": {
+   "otherStore": [
+    "result_json"
+   ]
+  },
+  "nen_photo_derivatives": {
+   "otherStore": [
+    "content_type",
+    "photo_id",
+    "r2_key"
+   ]
+  },
+  "nen_photo_original_download_audit": {
+   "otherStore": [
+    "photo_id",
+    "photo_id_history"
+   ]
+  },
+  "nen_photo_original_download_grants": {
+   "otherStore": [
+    "photo_id",
+    "photo_id_history"
+   ]
+  },
+  "nen_photo_publication_reward_outbox": {
+   "otherStore": [
+    "photo_id"
+   ]
+  },
+  "nen_photo_publications": {
+   "otherStore": [
+    "photo_id"
+   ]
+  },
+  "nen_photo_review_events": {
+   "otherStore": [
+    "photo_id",
+    "photo_id_history"
+   ]
+  },
+  "nen_photo_reward_outbox": {
+   "otherStore": [
+    "photo_id"
+   ]
+  },
+  "nen_photo_risk_assessments": {
+   "otherStore": [
+    "photo_id",
+    "photo_id_history"
+   ]
+  },
+  "nen_photo_submissions": {
+   "otherStore": [
+    "content_hash",
+    "content_type",
+    "image_url",
+    "public_image_url",
+    "public_r2_key",
+    "r2_key",
+    "review_image_url",
+    "review_r2_key"
+   ]
+  },
+  "notification_aggregate_metrics": {
+   "notMedia": [
+    "definition_id"
+   ]
+  },
+  "notification_deliveries": {
+   "notMedia": [
+    "error_message_safe"
+   ]
+  },
+  "notification_delivery_attempts": {
+   "notMedia": [
+    "error_message_safe"
+   ]
+  },
+  "notification_instances": {
+   "notMedia": [
+    "definition_id",
+    "definition_version_id",
+    "source_metadata_json"
+   ]
+  },
+  "notifications": {
+   "history": [
+    "body"
+   ]
+  },
+  "operation_audit": {
+   "history": [
+    "detail_json"
+   ]
+  },
+  "operation_control_sets": {
+   "notMedia": [
+    "states_json"
+   ]
+  },
+  "operation_deployment_events": {
+   "history": [
+    "migration_json",
+    "smoke_check_json"
+   ]
+  },
+  "operation_health_results": {
+   "history": [
+    "threshold_json",
+    "value_json"
+   ]
+  },
+  "operation_health_runs": {
+   "history": [
+    "error_message"
+   ]
+  },
+  "operation_incidents": {
+   "history": [
+    "before_snapshot_json",
+    "restore_report_json",
+    "restored_snapshot_json",
+    "stopped_definitions_json",
+    "stopped_snapshot_json"
+   ],
+   "notMedia": [
+    "capabilities_json",
+    "error_message"
+   ]
+  },
+  "operation_infra_probes": {
+   "history": [
+    "payload"
+   ]
+  },
+  "operation_notification_outbox": {
+   "history": [
+    "payload_json"
+   ]
+  },
+  "operator_push_preferences": {
+   "notMedia": [
+    "kinds_json"
+   ]
+  },
+  "outbound_send_requests": {
+   "notMedia": [
+    "payload_hash"
+   ]
+  },
+  "outgoing_webhook_deliveries": {
+   "history": [
+    "body_json"
+   ],
+   "notMedia": [
+    "error_message_safe"
+   ]
+  },
+  "outgoing_webhooks": {
+   "notMedia": [
+    "url"
+   ]
+  },
+  "photo_safety_recheck_events": {
+   "otherStore": [
+    "photo_id",
+    "photo_id_history"
+   ]
+  },
+  "photo_safety_rechecks": {
+   "otherStore": [
+    "photo_id"
+   ]
+  },
+  "platform_announcements": {
+   "history": [
+    "body"
+   ]
+  },
+  "platform_settings": {
+   "notMedia": [
+    "value"
+   ]
+  },
+  "postal_import_manifest": {
+   "notMedia": [
+    "source_url"
+   ]
+  },
+  "qa_entries": {
+   "notMedia": [
+    "questions_json",
+    "tags_json"
+   ]
+  },
+  "ref_tracking": {
+   "notMedia": [
+    "source_url"
+   ]
+  },
+  "registration_applications": {
+   "notMedia": [
+    "pricing_snapshot_json"
+   ]
+  },
+  "reminder_delivery_runs": {
+   "history": [
+    "last_error_message",
+    "sent_message_content"
+   ],
+   "notMedia": [
+    "message_log_id",
+    "sent_message_type"
+   ]
+  },
+  "reminder_steps": {
+   "notMedia": [
+    "message_type"
+   ]
+  },
+  "reminder_version_steps": {
+   "history": [
+    "target_condition_json"
+   ],
+   "notMedia": [
+    "message_type"
+   ]
+  },
+  "reminder_versions": {
+   "history": [
+    "settings_snapshot"
+   ]
+  },
+  "restaurant_payment_policies": {
+   "notMedia": [
+    "policy_json"
+   ]
+  },
+  "restaurant_reservation_payments": {
+   "history": [
+    "cancel_request_json",
+    "course_snapshot_json",
+    "onsite_request_json",
+    "policy_snapshot_json",
+    "request_json",
+    "reservation_snapshot_json"
+   ]
+  },
+  "rich_menu_device_confirmations": {
+   "notMedia": [
+    "definition_fingerprint"
+   ]
+  },
+  "rich_menu_manual_publish_requests": {
+   "history": [
+    "definition_snapshot",
+    "result_json"
+   ]
+  },
+  "rich_menu_pages": {
+   "notMedia": [
+    "image_content_type"
+   ]
+  },
+  "rich_menu_publish_run_pages": {
+   "notMedia": [
+    "image_status"
+   ]
+  },
+  "rich_menu_publish_runs": {
+   "history": [
+    "diffs_json"
+   ]
+  },
+  "rich_menu_versions": {
+   "notMedia": [
+    "definition_fingerprint"
+   ]
+  },
+  "rt_approval_requests": {
+   "history": [
+    "payload_json"
+   ]
+  },
+  "rt_channel_close_tasks": {
+   "notMedia": [
+    "recipient_ids_json",
+    "trigger_sources_json"
+   ]
+  },
+  "rt_close_notification_settings": {
+   "notMedia": [
+    "membership_ids_json"
+   ]
+  },
+  "rt_closure_close_tasks": {
+   "notMedia": [
+    "table_ids_json"
+   ]
+  },
+  "rt_closures": {
+   "notMedia": [
+    "periods_json",
+    "table_ids_json"
+   ]
+  },
+  "rt_delivery_events": {
+   "history": [
+    "payload_json"
+   ]
+  },
+  "rt_delivery_menu_items": {
+   "notMedia": [
+    "external_item_ids_json"
+   ]
+  },
+  "rt_email_digests": {
+   "otherStore": [
+    "media_id"
+   ]
+  },
+  "rt_floors": {
+   "notMedia": [
+    "fixtures_json",
+    "outline_json"
+   ]
+  },
+  "rt_gbp_posts": {
+   "notMedia": [
+    "cta_url"
+   ]
+  },
+  "rt_google_changes": {
+   "history": [
+    "after_json",
+    "before_json",
+    "target_json"
+   ]
+  },
+  "rt_google_connections": {
+   "external": [
+    "location_maps_url"
+   ]
+  },
+  "rt_google_posts": {
+   "notMedia": [
+    "content_fingerprint",
+    "cta_url",
+    "redeem_online_url",
+    "search_url"
+   ]
+  },
+  "rt_google_profiles": {
+   "external": [
+    "profile_json"
+   ]
+  },
+  "rt_held_reservation_emails": {
+   "otherStore": [
+    "media_id"
+   ]
+  },
+  "rt_inbound_emails": {
+   "notMedia": [
+    "message_id"
+   ],
+   "otherStore": [
+    "media_id",
+    "r2_key"
+   ]
+  },
+  "rt_media_tenant_migration_map": {
+   "otherStore": [
+    "new_media_id",
+    "old_media_id"
+   ]
+  },
+  "rt_media_unattributed_email_refs": {
+   "otherStore": [
+    "media_id"
+   ]
+  },
+  "rt_media_verifications": {
+   "otherStore": [
+    "media_id",
+    "url"
+   ]
+  },
+  "rt_menu_items": {
+   "history": [
+    "allergens_json",
+    "service_periods_json"
+   ]
+  },
+  "rt_opening_hours_settings": {
+   "notMedia": [
+    "hours_json"
+   ]
+  },
+  "rt_reservation_events": {
+   "history": [
+    "payload_json"
+   ]
+  },
+  "rt_reservations": {
+   "history": [
+    "dining_snapshot_json"
+   ],
+   "notMedia": [
+    "allergies_json"
+   ],
+   "otherStore": [
+    "media_id",
+    "media_store_code"
+   ]
+  },
+  "rt_store_feature_flags": {
+   "notMedia": [
+    "config_json"
+   ]
+  },
+  "rt_store_followup_targets": {
+   "notMedia": [
+    "approved_content_hash"
+   ]
+  },
+  "rt_store_media_email_settings": {
+   "otherStore": [
+    "media_id"
+   ]
+  },
+  "rt_store_media_links": {
+   "notMedia": [
+    "login_url",
+    "page_url"
+   ],
+   "otherStore": [
+    "media_id"
+   ]
+  },
+  "rt_sync_events": {
+   "history": [
+    "error_message",
+    "payload_json"
+   ]
+  },
+  "saved_search_revisions": {
+   "notMedia": [
+    "conditions_json"
+   ]
+  },
+  "saved_searches": {
+   "notMedia": [
+    "conditions_json"
+   ]
+  },
+  "scenario_actions": {
+   "notMedia": [
+    "condition_json"
+   ]
+  },
+  "scenario_publish_keys": {
+   "history": [
+    "content_snapshot"
+   ]
+  },
+  "scenario_source_jobs": {
+   "notMedia": [
+    "message_log_id"
+   ]
+  },
+  "scenario_steps": {
+   "notMedia": [
+    "condition_value",
+    "message_type",
+    "target_condition_json"
+   ]
+  },
+  "scenario_versions": {
+   "notMedia": [
+    "audience_condition_json"
+   ]
+  },
+  "scenarios": {
+   "notMedia": [
+    "audience_condition_json"
+   ]
+  },
+  "scheduled_chat_sends": {
+   "notMedia": [
+    "message_type",
+    "quoted_message_id",
+    "sent_message_id"
+   ]
+  },
+  "staff": {
+   "notMedia": [
+    "fixed_meeting_url"
+   ]
+  },
+  "style_analytics_results": {
+   "history": [
+    "selection_json"
+   ]
+  },
+  "style_change_logs": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "support_email_messages": {
+   "history": [
+    "body_text"
+   ],
+   "notMedia": [
+    "message_id"
+   ]
+  },
+  "support_email_threads": {
+   "notMedia": [
+    "last_customer_message_at",
+    "last_message_at",
+    "last_operator_message_at"
+   ]
+  },
+  "support_mark_archive_requests": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "support_mark_create_requests": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "support_mark_rule_create_requests": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "support_marks": {
+   "notMedia": [
+    "display_locations_json"
+   ]
+  },
+  "tag_update_requests": {
+   "history": [
+    "response_json"
+   ]
+  },
+  "template_publish_keys": {
+   "history": [
+    "message_content"
+   ],
+   "notMedia": [
+    "message_type"
+   ]
+  },
+  "template_versions": {
+   "notMedia": [
+    "message_type"
+   ]
+  },
+  "templates": {
+   "notMedia": [
+    "draft_message_type",
+    "message_type"
+   ]
+  },
+  "tenants": {
+   "notMedia": [
+    "logo_background_color"
+   ]
+  },
+  "tiktok_pnl_settings": {
+   "notMedia": [
+    "spreadsheet_url"
+   ]
+  },
+  "tracked_links": {
+   "notMedia": [
+    "original_url"
+   ]
+  },
+  "uid_migration_delivery_consents": {
+   "history": [
+    "after_json",
+    "before_json"
+   ]
+  },
+  "uid_migration_items": {
+   "history": [
+    "after_json",
+    "before_json",
+    "error_message",
+    "evidence_json"
+   ]
+  },
+  "update_history": {
+   "history": [
+    "snapshot_admin_deployment",
+    "snapshot_liff_deployment",
+    "snapshot_worker_url"
+   ]
+  },
+  "user_profile_values": {
+   "notMedia": [
+    "value_json"
+   ]
+  },
+  "visit_stamp_paper_photos": {
+   "otherStore": [
+    "content_type"
+   ]
+  },
+  "visit_stamp_paper_requests": {
+   "otherStore": [
+    "photo_url"
+   ]
+  },
+  "webhook_interaction_logs": {
+   "history": [
+    "request_body_json"
+   ]
+  },
+  "webinar_actions": {
+   "notMedia": [
+    "config_json"
+   ]
+  },
+  "webinar_comments": {
+   "history": [
+    "body"
+   ]
+  },
+  "webinar_editor_settings": {
+   "history": [
+    "notification_test_json",
+    "public_page_test_json"
+   ],
+   "notMedia": [
+    "viewing_condition_json"
+   ]
+  },
+  "webinar_followup_configs": {
+   "notMedia": [
+    "booking_url"
+   ]
+  },
+  "webinar_notification_jobs": {
+   "history": [
+    "last_error_message"
+   ]
+  },
+  "webinar_user_comments": {
+   "history": [
+    "body"
+   ]
+  },
+  "webinar_versions": {
+   "history": [
+    "snapshot_json"
+   ]
+  },
+  "webinars": {
+   "notMedia": [
+    "schedule_json"
+   ]
+  },
+  "workflow_steps": {
+   "hqPrivate": [
+    "input_json",
+    "result_json"
+   ]
+  }
+ }
+}

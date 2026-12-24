@@ -822,7 +822,7 @@ const EmergencyControlV8 = (
         )}
         <Notice tone="info">
           {historyState === 'ready' ? `種類の件数は、取得した直近${formatNumber(operations.length)}件の記録から数えています。` : ''}
-          だれが、いつ、何を止めたかが残ります。通常の管理者は消せません。緊急停止はオーナーと許可された人だけが実行できます。
+          だれが、いつ、何を止めたかが残ります。通常の管理者は削除できません。緊急停止はオーナーと許可された人だけが実行できます。
 
         </Notice>
       </section>

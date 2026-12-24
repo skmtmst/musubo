@@ -1217,7 +1217,7 @@ staff.post('/api/staff/:id/two-factor/confirm', inputJsonBoundary({"code":["stri
     ${proof ? `AND EXISTS(SELECT 1 FROM platform_settings WHERE key=? AND value=?)
       AND EXISTS(SELECT 1 FROM auth_step_up_grants g WHERE g.token_hash=? AND g.staff_id=staff_members.id
         AND g.purpose='auth.mfa.reenroll' AND g.consumed_at IS NOT NULL AND g.session_token_hash=?
-        AND julianday(g.expires_at)>julianday('now') AND (g.issued_policy_version IS NULL OR g.issued_policy_version=staff_members.policy_version))` : ''}`)
+        AND julianday(g.expires_at)>julianday('now') AND (g.issued_policy_version IS NULL OR g.issued_policy_version=staff_members.policy_version))` : ''} RETURNING id`)
     .bind(encryptedSecret, new Date().toISOString(), result.step, id, member.totp_secret_enc, encrypted,
       ...(proof ? [proofKey, proofValue, proof.grantHash, proof.sessionHash] : []));
   const promoted = proof ? (await c.env.DB.batch([
@@ -1225,8 +1225,8 @@ staff.post('/api/staff/:id/two-factor/confirm', inputJsonBoundary({"code":["stri
     auditEventStatement(c.env.DB, { category: 'auth', action: 'auth.mfa.reenroll', actorPrincipalId: id, actorRole: member.role,
       tenantId: member.tenant_id, targetKind: 'staff', targetId: id, riskLevel: 'high', retentionClass: 'security' }, { sql: 'changes()=1', params: [] }),
     c.env.DB.prepare('DELETE FROM platform_settings WHERE key=? AND value=? AND changes()=1').bind(proofKey, proofValue),
-  ]))[0] : await promotion.run();
-  if (promoted.meta.changes !== 1) return c.json({ success: false, error: '二段階認証はすでに設定されています' }, 409);
+  ]))[0] : await promotion.all<{ id: string }>();
+  if (promoted.results.length !== 1) return c.json({ success: false, error: '二段階認証はすでに設定されています' }, 409);
   const updated = await getStaffById(c.env.DB, id);
   if (updated) {
     await clearTwoFactorSetupAttempts(c.env.DB, id);

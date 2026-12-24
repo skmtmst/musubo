@@ -185,3 +185,11 @@ it('検証先でない期限切れ通知は閉じ、結果不明の通知は保�
  expect(fixture.raw.prepare("SELECT status FROM member_rank_notices WHERE id='expired-unknown'").get()).toEqual({status:'scheduled'});
  expect(fakeProxy).toHaveBeenCalledTimes(1);
 });
+
+it('未公開クーポンの通知を取り消して他の通知の処理を止めない',async()=>{
+ const {CouponDeliveryBlockedError}=await import('./coupon-delivery-error.js');
+ transmit.mockRejectedValueOnce(new CouponDeliveryBlockedError());
+ await processLiveRankNotices(fixture.db,now,{transmit});await processLiveRankNotices(fixture.db,now,{transmit});
+ expect(transmit).toHaveBeenCalledTimes(1);
+ expect(fixture.raw.prepare('SELECT status FROM member_rank_notices WHERE id=?').get('notice-1')).toEqual({status:'cancelled'});
+});

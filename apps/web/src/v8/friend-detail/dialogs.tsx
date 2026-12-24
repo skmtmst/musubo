@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Chat, Scenario } from '@line-crm/shared'
 import Dialog from '@/components/shared/dialog'
 import Select from '@/components/shared/select'
+import { supportStatusSelectOptions } from '@/components/shared/status-pill'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { api, ApiError, describeSaveFailure } from '@/lib/api'
 import { loadOperators } from '@/lib/operators-cache'
@@ -164,12 +165,7 @@ export function useSupportEditor(friendId: string, onSaved: (notice: string) => 
             disabled={busy}
             onChange={(value) => setStatus(value as Chat['status'])}
             aria-label="対応状況を変える"
-            options={[
-              { value: 'unread', label: '未対応' },
-              { value: 'in_progress', label: '対応中' },
-              { value: 'on_hold', label: '保留' },
-              { value: 'resolved', label: '対応済み' },
-            ]}
+            options={supportStatusSelectOptions()}
           /></SaveErrorField></Field>
         <Field label="担当者"><SaveErrorField names={["operatorId","operator_id"]}><EntitySelect
             size="full"

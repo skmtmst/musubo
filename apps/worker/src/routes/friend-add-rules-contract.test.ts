@@ -162,6 +162,100 @@ describe('friend-add rule data contracts', () => {
 
   afterEach(() => testDb.raw.close());
 
+  it('全経路を保存し、友だち追加URLあり・なしでテストでき、別店舗のリンクは拒む', async () => {
+    seedRuleAndRun(testDb);
+    const definition = JSON.parse(String((testDb.raw.prepare(
+      "SELECT definition_snapshot FROM friend_add_rule_versions WHERE id='version-1'",
+    ).get() as { definition_snapshot: string }).definition_snapshot));
+    const saved = await app(testDb.db).request('/api/friend-add-rules/rule-1/draft', json('PUT', {
+      accountId: 'account-1', name: '全経路', friendKind: 'first_time', priority: 2,
+      definition: { ...definition, allRoutes: true, routeIds: ['route-1'] },
+    }, 'all-routes-save-key'));
+    expect(saved.status).toBe(200);
+    const detail = await app(testDb.db).request('/api/friend-add-rules/rule-1?account_id=account-1');
+    await expect(detail.json()).resolves.toMatchObject({
+      data: { rule: { definition: { allRoutes: true, routeIds: [] } } },
+    });
+    for (const routeId of [null, 'route-1']) {
+      const tested = await app(testDb.db).request('/api/friend-add-rules/test', json('POST', {
+        accountId: 'account-1', ruleId: 'rule-1', routeId, expectedAt: '2026-09-28T10:00',
+      }));
+      await expect(tested.json()).resolves.toMatchObject({ success: true, data: { matched: true } });
+    }
+    testDb.raw.prepare("INSERT INTO entry_routes (id, name, ref_code, is_active, line_account_id) VALUES ('other-store-route', '別店舗', 'OTHER', 1, 'account-2')").run();
+    const foreign = await app(testDb.db).request('/api/friend-add-rules/test', json('POST', {
+      accountId: 'account-1', ruleId: 'rule-1', routeId: 'other-store-route', expectedAt: '2026-09-28T10:00',
+    }));
+    await expect(foreign.json()).resolves.toMatchObject({ data: { matched: false } });
+    const conflicts = await app(testDb.db).request('/api/friend-add-rules/conflicts?account_id=account-1&kind=first_time');
+    await expect(conflicts.json()).resolves.toMatchObject({ data: { conflicts: expect.arrayContaining([
+      expect.objectContaining({ code: 'same_route', ruleIds: expect.arrayContaining(['rule-1', 'rule-2']) }),
+    ]) } });
+    const current = testDb.raw.prepare("SELECT lock_version FROM friend_add_rules WHERE id='rule-1'").get() as { lock_version: number };
+    const duplicate = await app(testDb.db).request('/api/friend-add-rules/rule-1/duplicate?account_id=account-1', json('POST', {
+      expectedVersion: current.lock_version,
+    }, 'all-routes-copy-key'));
+    expect(duplicate.status).toBe(201);
+    const copied = await duplicate.json() as { data: { id: string } };
+    const copiedDetail = await app(testDb.db).request(`/api/friend-add-rules/${copied.data.id}?account_id=account-1`);
+    await expect(copiedDetail.json()).resolves.toMatchObject({ data: { rule: { definition: { allRoutes: true, routeIds: [] } } } });
+  });
+
+
+  it('全経路は受け皿や空の下書きと重ならず、他の対象とは重なる', async () => {
+    seedRuleAndRun(testDb);
+    seedFallback(testDb, { id: 'fallback-own', accountId: 'account-1', status: 'published' });
+    const base = { routeIds: [], scenarioId: 'scenario-1', messageType: 'text', messageText: '案内',
+      timing: 'immediate', actions: [], friendCondition: '', activeFrom: null, activeUntil: null };
+    const insert = testDb.raw.prepare("INSERT INTO friend_add_rule_versions(id,rule_id,version_number,definition_snapshot,status) VALUES(?,?,10,?,'draft')");
+    insert.run('draft-1', 'rule-1', JSON.stringify({ ...base, allRoutes: true }));
+    insert.run('draft-2', 'rule-2', JSON.stringify(base));
+    testDb.raw.prepare("UPDATE friend_add_rules SET priority=2 WHERE id='rule-1'").run();
+    const save = testDb.raw.prepare('UPDATE friend_add_rule_versions SET definition_snapshot=? WHERE id=?');
+    const conflicts = async () => {
+      const response = await app(testDb.db).request('/api/friend-add-rules/conflicts?account_id=account-1&kind=first_time');
+      expect(response.status).toBe(200);
+      const body = await response.json() as { data: { conflicts: Array<{ code: string; ruleIds: string[] }> } };
+      return body.data.conflicts.filter(item => item.code === 'same_route');
+    };
+    expect(await conflicts()).toEqual([]);
+    const tested = await app(testDb.db).request('/api/friend-add-rules/test', json('POST', {
+      accountId: 'account-1', ruleId: 'rule-1', routeId: null,
+    }));
+    expect(await tested.json()).toMatchObject({ data: { matched: true, reasons: [expect.not.stringContaining('紹介キャンペーン')] } });
+    // 受け皿に不正な過去の定義があっても通常設定とは競合しない。
+    insert.run('draft-fallback', 'fallback-own', JSON.stringify({ ...base, allRoutes: true }));
+    expect(await conflicts()).toEqual([]);
+    for (const target of [{ ...base, allRoutes: true }, { ...base, routeIds: ['route-1'] }]) {
+      save.run(JSON.stringify(target), 'draft-2');
+      expect(await conflicts()).toEqual([expect.objectContaining({ ruleIds: expect.arrayContaining(['rule-1', 'rule-2']), message: expect.stringContaining('優先順位') })]);
+      const overlapTest = await app(testDb.db).request('/api/friend-add-rules/test', json('POST', { accountId: 'account-1', ruleId: 'rule-1', routeId: null }));
+      expect(await overlapTest.json()).toMatchObject({ data: { matched: true, reasons: expect.arrayContaining([expect.stringContaining('紹介キャンペーン')]) } });
+    }
+  });
+
+  it.each(['true', 1, null])('真偽値でない全経路指定 %s は保存を拒否する', async allRoutes => {
+    seedRuleAndRun(testDb);
+    const response = await app(testDb.db).request('/api/friend-add-rules/rule-1/draft', json('PUT', {
+      accountId: 'account-1', name: '不正', friendKind: 'first_time', priority: 2,
+      definition: { routeIds: [], allRoutes, scenarioId: null, messageType: 'text', messageText: '案内',
+        timing: 'immediate', actions: [], friendCondition: '', activeFrom: null, activeUntil: null },
+    }, 'all-routes-invalid-key'));
+    expect(response.status).toBe(400);
+  });
+
+  it('受け皿では全経路指定を保存できない', async () => {
+    seedRuleAndRun(testDb);
+    seedFallback(testDb, { id: 'fallback-own', accountId: 'account-1', status: 'published' });
+    const response = await app(testDb.db).request('/api/friend-add-rules/fallback-own/draft', json('PUT', {
+      accountId: 'account-1', name: '受け皿', friendKind: 'first_time', priority: 9999,
+      definition: { routeIds: [], allRoutes: true, scenarioId: null, messageType: 'text', messageText: '案内',
+        timing: 'immediate', actions: [], friendCondition: '', activeFrom: null, activeUntil: null },
+    }, 'all-routes-fallback-key'));
+    expect(response.status).toBe(400);
+    expect(testDb.raw.prepare("SELECT COUNT(*) AS count FROM friend_add_rule_versions WHERE rule_id='fallback-own'").get()).toEqual({ count: 1 });
+  });
+
   it('友だち行がない履歴は一覧にも総数にも含めず、絞り込みとページ送りでも一致する', async () => {
     seedRuleAndRun(testDb);
     testDb.raw.pragma('foreign_keys = OFF');
@@ -366,6 +460,28 @@ describe('friend-add rule data contracts', () => {
     expect(stop.status).toBe(409);
   });
 
+  it('旧フォルダの改名を共通表と設定の版へ一度だけ反映する', async () => {
+    seedRuleAndRun(testDb);
+    const created = await app(testDb.db).request('/api/friend-add-rules/folders', json(
+      'POST', { accountId: 'account-1', name: '紹介' }, 'friend-add-folder-rename-01',
+    ));
+    expect(created.status).toBe(201);
+    const { data: { id } } = await created.json() as { data: { id: string } };
+    testDb.raw.prepare("UPDATE friend_add_rules SET folder_name='紹介' WHERE id='rule-1'").run();
+    const before = testDb.raw.prepare("SELECT lock_version FROM friend_add_rules WHERE id='rule-1'").get() as { lock_version: number };
+
+    const renamed = await app(testDb.db).request(`/api/friend-add-rules/folders/${id}`, json(
+      'PATCH', { accountId: 'account-1', name: '店頭', color: '#16a34a' },
+    ));
+    expect(renamed.status).toBe(200);
+    expect(testDb.raw.prepare('SELECT name,color FROM folders WHERE id=?').get(id))
+      .toEqual({ name: '店頭', color: '#16a34a' });
+    expect(testDb.raw.prepare('SELECT name,color FROM friend_add_rule_folders WHERE id=?').get(id))
+      .toEqual({ name: '店頭', color: null });
+    expect(testDb.raw.prepare("SELECT folder_id,folder_name,lock_version FROM friend_add_rules WHERE id='rule-1'").get())
+      .toEqual({ folder_id: id, folder_name: '店頭', lock_version: before.lock_version + 1 });
+  });
+
   it('停止routeは別account・停止済みの受け皿を数えず、公開中ルールを保つ', async () => {
     seedRuleAndRun(testDb);
     seedFallback(testDb, { id: 'fallback-other', accountId: 'account-2', status: 'published' });
@@ -554,7 +670,7 @@ describe('friend-add rule data contracts', () => {
     // シナリオの欠落と、選んだ経路が無い（どこにも届かない）欠落の両方を挙げる。
     expect(failedBody.data.reasons).toEqual(expect.arrayContaining([
       '実際に配信するシナリオを決めてください。',
-      '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。',
+      '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。',
     ]));
     expect(testDb.raw.prepare(
       "SELECT last_tested_by_staff_id FROM friend_add_rule_versions WHERE id = 'version-3'",
@@ -618,13 +734,13 @@ describe('friend-add rule data contracts', () => {
     expect(sundayBody.data.matched).toBe(false);
     expect(sundayBody.data.reasons).toContain('この曜日は配信対象ではありません。');
 
-    // 対象外の流入リンク → 経路の理由
+    // 対象外の友だち追加URL → 経路の理由
     const wrongRoute = await app(testDb.db).request('/api/friend-add-rules/test', json(
       'POST', { ...inside, routeId: 'route-9' },
     ));
     const wrongRouteBody = await wrongRoute.json() as { data: { matched: boolean; reasons: string[] } };
     expect(wrongRouteBody.data.matched).toBe(false);
-    expect(wrongRouteBody.data.reasons).toContain('試した流入リンクはこの設定の対象ではありません。');
+    expect(wrongRouteBody.data.reasons).toContain('試した友だち追加URLはこの設定の対象ではありません。');
 
     // 他アカウントの友だちは「いない」と返す（存在を教えない）
     insertFriend(testDb.raw, 'friend-x', { line_account_id: 'account-2' });
@@ -645,7 +761,7 @@ describe('friend-add rule data contracts', () => {
   /*
    * 期限切れ・リンク未選択の下書きを選択可能と誤表示しないよう、テストと公開前確認の両方で同じ理由を返す。
    */
-  it('期限切れ・流入リンク未選択はテストと公開前確認の両方で止まる', async () => {
+  it('期限切れ・友だち追加URL未選択はテストと公開前確認の両方で止まる', async () => {
     seedRuleAndRun(testDb);
     const expired = JSON.stringify({
       routeIds: [], scenarioId: 'scenario-1', messageType: 'text',
@@ -671,8 +787,8 @@ describe('friend-add rule data contracts', () => {
     expect(testedBody.success).toBe(false);
     expect(testedBody.data.matched).toBe(false);
     expect(testedBody.data.reasons).toEqual(expect.arrayContaining([
-      '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を消してください。',
-      '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。',
+      '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を削除してください。',
+      '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。',
     ]));
 
     const validate = await app(testDb.db).request('/api/friend-add-rules/rule-expired/validate?account_id=account-1', {

@@ -7,22 +7,7 @@ import { createEntryRoute, updateEntryRoute } from '../src/entry-routes.js';
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function asD1(sqlite: Database.Database): D1Database {
-  return {
-    prepare(query: string) {
-      return {
-        bind(...params: unknown[]) {
-          const statement = sqlite.prepare(query);
-          return {
-            async run() { statement.run(...params); return { results: [], success: true, meta: {} }; },
-            async first<T>() { return (statement.get(...params) as T) ?? null; },
-            async all<T>() { return { results: statement.all(...params) as T[], success: true, meta: {} }; },
-          };
-        },
-      };
-    },
-  } as unknown as D1Database;
-}
+import { asD1 } from './d1-test-helper.js';
 
 // M (476): 受付停止はいつ・なぜ止めたかを残す。QRダイアログの停止表示が読む。
 describe('entry route stopped', () => {

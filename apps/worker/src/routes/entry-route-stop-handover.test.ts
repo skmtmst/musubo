@@ -256,6 +256,44 @@ describe('停止由来の引き継ぎ (N-244差戻・実DB)', () => {
     expect(sentCount()).toBeGreaterThan(0);
   });
 
+  test.each(['A', 'A-former', 'A-current'])('公開末尾 %s のOAuth→followは元のrefに帰属する', async (ref) => {
+    dbs.raw.exec("INSERT INTO entry_route_slugs(slug,entry_route_id,is_current,created_at) VALUES('A-former','routeA',0,'now'),('A-current','routeA',1,'now')");
+    currentSub = 'U-slug';
+    const { app, env } = setupApp(dbs.db);
+    expect((await postCallback(app, env, ref)).status).toBe(200);
+    await postFollow(app, env, currentSub, 'ev-slug');
+    expect(friendRow(currentSub).ref_code).toBe('A');
+    expect(lastEvent()).toMatchObject({ attribution_status: 'captured', ref_code: 'A', entry_route_id: 'routeA' });
+    expect(dbs.raw.prepare('SELECT DISTINCT ref_code FROM ref_tracking').all()).toEqual([{ ref_code: 'A' }]);
+    expect(count('friend_scenarios')).toBeGreaterThan(0);
+  });
+
+  test.each(['A', 'A-former', 'A-current'])('公開末尾 %s のLIFF intent→link→followは元のrefに帰属する', async (ref) => {
+    dbs.raw.exec("INSERT INTO entry_route_slugs(slug,entry_route_id,is_current,created_at) VALUES('A-former','routeA',0,'now'),('A-current','routeA',1,'now')");
+    currentSub = 'U-slug-liff';
+    const { app, env } = setupApp(dbs.db);
+    // 友だち行をOAuthで用意するが、経路はまだ付けない。
+    expect((await postCallback(app, env, '')).status).toBe(200);
+    expect((await postIntent(app, env, ref)).status).toBe(200);
+    expect((await postLink(app, env, ref)).status).toBe(200);
+    await postFollow(app, env, currentSub, 'ev-slug-liff');
+    expect(friendRow(currentSub).ref_code).toBe('A');
+    expect(lastEvent()).toMatchObject({ attribution_status: 'captured', ref_code: 'A', entry_route_id: 'routeA' });
+    expect(dbs.raw.prepare('SELECT DISTINCT ref_code FROM ref_tracking').all()).toEqual([{ ref_code: 'A' }]);
+  });
+
+  test.each(['B', 'B-former', 'B-current'])('停止末尾 %s のLIFF直送とfollowを抑止する', async (ref) => {
+    dbs.raw.exec("INSERT INTO entry_route_slugs(slug,entry_route_id,is_current,created_at) VALUES('B-former','routeB',0,'now'),('B-current','routeB',1,'now')");
+    currentSub = 'U-stopped-slug';
+    const { app, env } = setupApp(dbs.db);
+    expect((await postIntent(app, env, ref)).status).toBe(404);
+    await postFollow(app, env, currentSub, 'ev-stopped-slug');
+    expect(lastEvent().routing_status).toBe('suppressed');
+    expect(friendRow(currentSub).ref_code).toBeNull();
+    expect(dbs.raw.prepare('SELECT DISTINCT ref_code FROM entry_route_stop_suppressions').all()).toEqual([{ ref_code: 'B' }]);
+    expect(count('ref_tracking')).toBe(0);
+  });
+
   test('T0b production経路: LIFF連携だけでは広告同意にせず外部送信し0件', async () => {
     currentSub = 'U0b';
     const { app, env } = setupApp(dbs.db);

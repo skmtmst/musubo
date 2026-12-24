@@ -52,6 +52,6 @@ describe('記録のタブ', () => {
     await waitFor(() => expect(screen.getByText('送信を始めた')).toBeTruthy())
     const items = screen.getByLabelText('記録').textContent ?? ''
     expect(items.indexOf('送信を始めた')).toBeLessThan(items.indexOf('承認した'))
-    expect(items).toContain('記録は消せません')
+    expect(items).toContain('記録は削除できません')
   })
 })

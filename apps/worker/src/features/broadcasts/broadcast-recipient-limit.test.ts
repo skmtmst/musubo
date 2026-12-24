@@ -19,6 +19,11 @@ function seed(store: SqliteD1, deliveryLimit: unknown) {
 }
 beforeEach(() => { line.batches=[];line.broadcastCalls=0;vi.stubGlobal('fetch',vi.fn(async input => new Response(JSON.stringify(String(input).endsWith('/consumption')?{totalUsage:8}:{type:'limited',value:10}),{status:200}))); });
 afterEach(() => { vi.unstubAllGlobals();vi.restoreAllMocks(); });
+/** 指定した関数の中の DB の読み取りだけを、顧客の本文を含む例外で落とす。 */
+function failPrepareIn(store: SqliteD1, name: string) {
+  const original=store.db.prepare.bind(store.db);
+  vi.spyOn(store.db,'prepare').mockImplementation(sql=>{if(new Error().stack?.includes(name))throw new Error('顧客の本文');return original(sql);});
+}
 describe('配信先の上限と残り通数', () => {
   it('送信済みを含む場合も古い処理は新世代を停止しない', async () => {
     const store=createTestD1();try {
@@ -211,6 +216,23 @@ describe('配信先の上限と残り通数', () => {
       expect(attempt.changes).toBe(1);await reopenFailedClaims(store.db,'limited',attempt.attemptNo!);
       line.batches=[];await processQueuedBroadcasts(store.db,client);
       expect(line.batches.flat()).toEqual(['U-'+failed]);expect(line.broadcastCalls).toBe(0);
+    }finally{store.raw.close();}
+  });
+  it('人数の確認中に予期しない例外が起きても、止めた理由に例外の文を出さない', async () => {
+    const store=createTestD1();try {
+      seed(store,{upToRemainingQuota:true});const row=(await getBroadcastById(store.db,'limited'))!;
+      failPrepareIn(store,'countLimitedAudience');
+      expect(await guardScheduledBroadcastQuota(store.db,row,'own')).toEqual({blocked:true,message:'送る人数と送信枠を確かめ直してください。'});
+    }finally{store.raw.close();}
+  });
+  it('送る直前の枠の取り直しで予期しない例外が起きても、お知らせに例外の文を出さない', async () => {
+    const store=createTestD1();try {
+      seed(store,{upToRemainingQuota:true});const client=new LineClient('unused');
+      await processBroadcastSend(store.db,client,'limited');
+      failPrepareIn(store,'renewLimitedReservation');
+      await processQueuedBroadcasts(store.db,client);
+      expect(store.raw.prepare("SELECT body FROM notifications WHERE event_type='broadcast.quota_short'").all()).toEqual([{body:'送信枠を確認できません。'}]);
+      expect(line.batches).toEqual([]);expect(line.broadcastCalls).toBe(0);
     }finally{store.raw.close();}
   });
   it('予約の期限を越えた再開で、外から使われた枠を取り直せなければ送らない', async () => {

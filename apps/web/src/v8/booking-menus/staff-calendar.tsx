@@ -244,7 +244,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, inFl
             <p className={styles.body}>{`これからの予約は、${withHonorific(person?.name ?? '')}のカレンダーに書きません。予約はそのまま残ります。`}</p>
             <RadioCardGroup legend="これまでに書いた予定をどうしますか" legendVisible>
               <RadioCard name="calendar-write-off" value="keep" icon={<CalendarCheck size={16} />} title="カレンダーの予定は残す" note="いま書いてある予定はそのまま" checked={writeOff === 'keep'} onChange={() => setWriteOff('keep')} />
-              <RadioCard name="calendar-write-off" value="remove" icon={<CalendarX2 size={16} />} title={`これから先の予約の予定を消す${mine.futureEventCount !== undefined ? `（${mine.futureEventCount} 件）` : ''}`} note="今日より後の予定だけ。過去の予定は消しません" checked={writeOff === 'remove'} onChange={() => setWriteOff('remove')} />
+              <RadioCard name="calendar-write-off" value="remove" icon={<CalendarX2 size={16} />} title={`これから先の予約の予定を削除する${mine.futureEventCount !== undefined ? `（${mine.futureEventCount} 件）` : ''}`} note="今日より後の予定だけ。過去の予定は削除しません" checked={writeOff === 'remove'} onChange={() => setWriteOff('remove')} />
             </RadioCardGroup>
           </Dialog>
         </>

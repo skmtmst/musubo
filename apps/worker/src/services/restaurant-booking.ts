@@ -58,11 +58,15 @@ export function validRestaurantDate(date: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
     && new Date(date).toISOString().slice(0, 10) === date;
 }
+// 時差そのものは毎回計算する。大量の日付を見回るときも書式の作り直しは避ける。
+const civilTimeFormatters=new Map<string,Intl.DateTimeFormat>();
 export function restaurantCivilTime(date: string, minute: number, timezone: string): string {
+  let formatter=civilTimeFormatters.get(timezone);
+  if(!formatter){formatter=new Intl.DateTimeFormat('en-US',{timeZone:timezone,timeZoneName:'longOffset'});civilTimeFormatters.set(timezone,formatter);if(civilTimeFormatters.size>32)civilTimeFormatters.delete(civilTimeFormatters.keys().next().value!);}
   const civil = Date.parse(`${date}T00:00:00Z`) + minute * 60_000;
   let utc = civil;
   for (let i = 0; i < 4; i++) {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longOffset' }).formatToParts(new Date(utc));
+    const parts = formatter.formatToParts(new Date(utc));
     const offset = /GMT([+-])(\d{2}):(\d{2})/.exec(parts.find(p => p.type === 'timeZoneName')?.value ?? 'GMT');
     utc = civil - (offset ? (offset[1] === '+' ? 1 : -1) * (Number(offset[2]) * 60 + Number(offset[3])) * 60_000 : 0);
   }

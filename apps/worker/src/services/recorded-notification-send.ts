@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-delivery-error.js';
 import {createBroadcastRetryKey} from '../features/broadcasts/broadcast-retry-key/index.js';
 import {hashOutboundPayload,reserveOutboundSend,completeOutboundSendStatement,failOutboundSend,classifyLineOutboundFailure,type OutboundChannel} from './outbound-idempotency.js';
 
@@ -17,6 +18,7 @@ export async function sendRecordedNotification(db:D1Database,input:{
  const reservation=await reserveOutboundSend(db,{key,channel:input.channel,resourceId:input.sourceId,
   payloadHash:await hashOutboundPayload(input.payload),lineAccountId:input.lineAccountId,retryInProgress:false,now});
  if(reservation.kind==='replay')return;
+ if(reservation.kind==='failed'&&reservation.code===COUPON_DELIVERY_CODE)throw new CouponDeliveryBlockedError();
  if(reservation.kind!=='acquired'&&reservation.kind!=='retry')throw new NotificationDeliveryIncomplete(reservation.kind==='failed'||reservation.kind==='conflict'?'failed':'unknown');
  if(reservation.kind==='retry'&&input.channel==='line'&&reservation.previousFailureCode!=='NOTIFICATION_PRECONDITION_CHANGED'){
   const original=await db.prepare('SELECT created_at FROM outbound_send_requests WHERE idempotency_key=?').bind(key).first<{created_at:string}>();
@@ -39,6 +41,7 @@ export async function sendRecordedNotification(db:D1Database,input:{
    !accepted&&input.channel==='line'?classifyLineOutboundFailure(error,now):
    {status:'unknown' as const,code:'NOTIFICATION_DELIVERY_UNKNOWN',retryable:false,nextRetryAt:null};
   await failOutboundSend(db,{key,leaseToken:reservation.leaseToken,...failure,now}).catch(()=>undefined);
+  if(!accepted&&error instanceof CouponDeliveryBlockedError)throw error;
   throw new NotificationDeliveryIncomplete(failure.status==='unknown'?'unknown':'failed',!accepted&&error instanceof NotificationDeliveryBlocked?error.message:undefined);
  }
 }

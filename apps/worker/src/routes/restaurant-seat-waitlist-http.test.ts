@@ -418,6 +418,161 @@ describe('席の空き待ち', () => {
   });
 });
 
+describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現）', () => {
+  const START = (() => { const d = new Date(Date.now() + 6 * 86_400_000); d.setUTCHours(10, 0, 0, 0); return d.toISOString(); })();
+  const END = new Date(Date.parse(START) + 120 * 60_000).toISOString();
+  async function seedFullSlotWithLineWaiter() {
+    testDb.raw.exec("UPDATE rt_tables SET is_active=0");
+    for (const id of ['t5a', 't5b']) testDb.raw.prepare(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active) VALUES (?,'store-s',?,?,'table',3,5,1)`).run(id, id, id);
+    for (const [id, table] of [['qa-a', 't5a'], ['qa-b', 't5b']]) testDb.raw.prepare(`INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES (?,'store-s','manual','店で入れた組',5,?,?,?,'confirmed')`).run(id, START, END, table);
+    testDb.raw.exec(`INSERT INTO friends(id,line_account_id,line_user_id,display_name,is_following) VALUES('friend-w','account-9','U-w','待つ客',1)`);
+    const { insertSeatWaitlistEntry } = await import('./restaurant-test-definition.js');
+    expect(await insertSeatWaitlistEntry(testDb.db, { storeId: 'store-s', startsAt: START, endsAt: END, guestCount: 5, customerName: '待つ客', customerPhone: null, lineUid: 'U-w' })).toMatchObject({ ok: true });
+  }
+  const waiter = () => testDb.raw.prepare('SELECT status,table_id,notified_at IS NOT NULL notified FROM rt_seat_waitlist').get();
+
+  test('卓の自動割り当てがオフの店でも、取り消しで空いた卓を先頭の組に仮押さえして知らせる', async () => {
+    await seedFullSlotWithLineWaiter();
+    await approveFollowup();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a', notified: 1 });
+    expect(commonSender).toHaveBeenCalledTimes(1);
+    expect(commonSender.mock.calls[0]?.[2]).toBe('U-w');
+  });
+
+  // REVIEW-WAITLIST 要修正3（migration 834）。仮押さえ中の待ちがいても、空き卓があれば卓未定の予約を通す。
+  test('卓の自動割り当てがオフの店で仮押さえ中の待ちがいても、空き卓があれば未配席の予約を受け付ける', async () => {
+    await seedFullSlotWithLineWaiter();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    // 仮押さえの後で卓が1つ空く（店が卓を足した）。オフの店は新しい予約を未配席で入れる。
+    testDb.raw.exec(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active) VALUES ('t2','store-s','t2','t2','table',1,2,1)`);
+    expect(() => testDb.raw.prepare(`INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES ('walk','store-s','manual','空き卓の組',2,?,?,NULL,'confirmed')`).run(START, END)).not.toThrow();
+  });
+
+  test('自動配席オフの店で仮押さえ中でも、管理画面の手入力は結合卓で入る組を卓未定で受け付け、その2卓を使い切ったあとの組は断る', async () => {
+    await seedFullSlotWithLineWaiter();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    for (const id of ['j1', 'j2']) testDb.raw.prepare(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active,join_group) VALUES (?,'store-s',?,?,'table',1,4,1,'g')`).run(id, id, id);
+    testDb.raw.prepare("INSERT OR REPLACE INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store-s',?,'test')").run(JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '11:00', closesAt: '23:30' }] }))));
+    const six = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '6名の組', guestCount: 6, startsAt: START, endsAt: END, source: 'phone' });
+    expect(six.status, await six.clone().text()).toBe(201);
+    expect((await six.json() as { data: { tableId: string | null } }).data.tableId).toBeNull();
+    const pair = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '2名の組', guestCount: 2, startsAt: START, endsAt: END, source: 'phone' });
+    expect(pair.status).toBe(409);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+  });
+
+  test('管理画面の手入力も、書く直前に関係する変更で止まったら1回だけ読み直し、2回とも止まったら満席と断定しない文で断る', async () => {
+    testDb.raw.exec("UPDATE rt_tables SET is_active=0");
+    for (const id of ['m1', 'm2', 'm3']) testDb.raw.prepare(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active) VALUES (?,'store-s',?,?,'table',1,4,1)`).run(id, id, id);
+    testDb.raw.prepare("INSERT OR REPLACE INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store-s',?,'test')").run(JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '11:00', closesAt: '23:30' }] }))));
+    const prepare = testDb.db.prepare.bind(testDb.db);
+    let inserted = 0, limit = 1;
+    const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (inserted < limit && sql.includes('(id, store_id, source, entry_point, external_id')) {
+        inserted++;
+        testDb.raw.prepare("INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES (?,'store-s','manual','割り込み',2,?,?,NULL,'confirmed')").run(`cut-in-${inserted}`, START, END);
+      }
+      return prepare(sql);
+    });
+    try {
+      const once = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '1回目', guestCount: 2, startsAt: START, endsAt: END, source: 'phone' });
+      expect(once.status, await once.clone().text()).toBe(201);
+      expect(inserted).toBe(1);
+      inserted = 0; limit = 2;
+      testDb.raw.exec("DELETE FROM rt_reservations WHERE customer_name IN ('1回目','割り込み')");
+      const twice = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '2回目', guestCount: 2, startsAt: START, endsAt: END, source: 'phone' });
+      expect(inserted).toBe(2);
+      expect(twice.status).toBe(409);
+      expect(await twice.json()).toMatchObject({ code: 'availability_changed', error: 'お店の受付の内容が変わりました。もう一度お選びください' });
+      expect(testDb.raw.prepare("SELECT count(*) n FROM rt_reservations WHERE customer_name='2回目'").get()).toEqual({ n: 0 });
+    } finally { spy.mockRestore(); }
+  });
+
+  test('LINE来店フォローが承認前（作成待ち）の店でも、繰り上げた組へ決まった案内が1通届き、あとで承認しても2通にしない', async () => {
+    await seedFullSlotWithLineWaiter();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a', notified: 1 });
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(cardSender.mock.calls[0]?.[1]).toMatchObject({ to: 'U-w', accountId: 'account-9', featureId: 'restaurant_test' });
+    expect(commonSender).not.toHaveBeenCalled();
+    // 承認されて送信中に切り替わっても、2件目の取り消し・見回りで同じ招待を重ねて送らない。
+    await approveFollowup();
+    expect((await patch('/api/restaurant-test/reservations/qa-b', { status: 'cancelled' })).status).toBe(200);
+    await processBookingWaitlists(env, 'account-9', 'store-s');
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('見回りで決まった案内を送ったあとに承認され、残っていた出来事からフォローの仕事が作られても、フォローは重ねて送らない', async () => {
+    await seedFullSlotWithLineWaiter();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(waiter()).toMatchObject({ status: 'invited', notified: 1 });
+    // 毎分の見回り・LIFF の見送りは出来事の処理を呼ばない。招待の出来事がフォロー未処理のまま残った形にする。
+    testDb.raw.exec("UPDATE rt_reservation_event_receipts SET status='pending',lease_until=NULL,next_attempt_at=NULL WHERE consumer_key='followup' AND event_id IN (SELECT id FROM rt_reservation_events WHERE event_type='restaurant.waitlist.invited')");
+    await approveFollowup();
+    const { processRestaurantEvents } = await import('../services/restaurant-events.js');
+    const { processScenarioSourceJobs } = await import('../features/scenarios/scenario-source-jobs.js');
+    await processRestaurantEvents(env, 'store-s');
+    await processScenarioSourceJobs(env);
+    expect(commonSender).not.toHaveBeenCalled();
+    expect(cardSender).toHaveBeenCalledTimes(1);
+  });
+
+  test('旧型のフォローの仕事があとの時刻に予定されている間は、見回りは決まった案内を送らずフォローに任せる', async () => {
+    await seedFullSlotWithLineWaiter();
+    testDb.raw.exec("UPDATE rt_store_followup_step_bindings SET offset_minutes=10 WHERE store_id='store-s' AND trigger='waitlist_invited'");
+    await approveFollowup();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(testDb.raw.prepare("SELECT status FROM scenario_source_jobs WHERE source_kind='restaurant_waitlist'").all()).toEqual([{ status: 'pending' }]);
+    await processBookingWaitlists(env, 'account-9', 'store-s');
+    expect(cardSender).not.toHaveBeenCalled();
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('来店フォローは承認済みでも「キャンセル待ちの案内」の行がオフなら、決まった案内を1通送る', async () => {
+    await seedFullSlotWithLineWaiter();
+    // 行を変えると承認が外れる（DB の仕組み）ので、行をオフにしてから承認する。
+    testDb.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE store_id='store-s' AND trigger='waitlist_invited'");
+    await approveFollowup();
+    expect(testDb.raw.prepare("SELECT sending_status FROM rt_store_followup_templates WHERE store_id='store-s'").get()).toEqual({ sending_status: 'active' });
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', notified: 1 });
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('来店フォローを承認したあと店が止めた場合も、決まった案内を1通送る', async () => {
+    await seedFullSlotWithLineWaiter();
+    await approveFollowup();
+    testDb.raw.exec("UPDATE rt_store_followup_templates SET sending_status='stopped' WHERE store_id='store-s'");
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', notified: 1 });
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('LINE来店フォローが送信中なら、フォローの1通だけで決まった案内は重ねない', async () => {
+    await seedFullSlotWithLineWaiter();
+    await approveFollowup();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    expect(commonSender).toHaveBeenCalledTimes(1);
+    expect(cardSender).not.toHaveBeenCalled();
+    // 2件目の取り消し・見回りでも増やさない。
+    expect((await patch('/api/restaurant-test/reservations/qa-b', { status: 'cancelled' })).status).toBe(200);
+    await processBookingWaitlists(env, 'account-9', 'store-s');
+    expect(commonSender).toHaveBeenCalledTimes(1);
+    expect(cardSender).not.toHaveBeenCalled();
+  });
+});
+
 describe('席の来店の印', () => {
   test('来店→来店済み・遅れる→分数だけ・取り消せる', async () => {
     seedReservation('res-1');

@@ -120,7 +120,7 @@ function Kpi({ kpi, onPreparing }: { kpi: StyleKpi; onPreparing: () => void }) {
 
 export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const [floorView,setFloorView]=useState(initialFloorView)
-  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
+  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, futureVisitDialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
   useEffect(()=>setFloorView(initialFloorView),[accountId])
 
   const restaurantListTab = style === 'restaurant' && (tab === 'bookings' || tab === 'people')
@@ -130,7 +130,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload)
   const { qrRequested } = wizard
   const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested, defaultFolded: true })
-  /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「開店準備 N/9」の札。 */
+  /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「はじめの設定 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
     accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
   })
@@ -406,7 +406,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
           return { snapshot: res.data.snapshot, rows: res.data.reservations.map((r) => ({ time: formatDate(r.startsAt, { style: 'time' }), name: `${withHonorific(r.name, 'さま')}`, sub: `${formatNumber(r.partySize)}名`, pay: null })) }
         }}
         mediaNote={style === 'restaurant' ? '他の予約サイトの同じ時間の枠は、それぞれの管理画面で閉じてください。' : null} />
-      {/* 「開店準備を始めましょう」（承認済み Pen 枠 02 / 02b）。 */}
+      {/* 「はじめの設定を始めましょう」（承認済み Pen 枠 02 / 02b）。 */}
       {firstRunPopup.open && start.summary ? (
         <FirstRunPopup
           summary={start.summary}
@@ -417,6 +417,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         />
       ) : null}
       {start.arrived && style !== 'restaurant' && accountId && canManageRole(role) ? <FirstRunDoneDialog accountId={accountId} style={style} minutes={start.firstRun?.minutes ?? null} steps={start.steps} progress={start.progress} onClose={start.dismissArrived} /> : null}
+      {futureVisitDialog}
       {checkoutRow?<CheckoutDialog key={`${accountId}/${checkoutRow.id}`} description={`${withHonorific(checkoutRow.name)}・${checkoutRow.people??'—'}名・${checkoutRow.seat??'未配席'}`} canWrite={canWrite} onClose={closeCheckout} onSave={saveCheckout} onReload={()=>{closeCheckout();void reload()}}/>:null}
       {preparing.dialog}
       {seatWaitlist.overlays}

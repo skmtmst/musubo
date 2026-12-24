@@ -44,6 +44,8 @@ const routeFile = args.includes('--routes-file') ? args[args.indexOf('--routes-f
 if (routeFile && process.env.PRESENTATION_ROUTES) throw new Error('Route selectors cannot be combined')
 const selected = routeFile ? JSON.parse(readFileSync(routeFile, 'utf8')) : process.env.PRESENTATION_ROUTES?.split(',').map(route => queryFixtures[route] ?? route) ?? routes
 if (routeFile && (!Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length || selected.some(route => !routes.includes(route)))) throw new Error('Invalid screen route selection')
+// 別の画面へ移すだけの入口。着いた先を確かめ、比べる相手も着いた先と同じ画面にする。
+const forwardedRoutes = { '/inflow-links/edit': '/inflow-links' }
 const { chromium } = await import('@playwright/test')
 const browser = await chromium.launch()
 const rows = []
@@ -54,6 +56,8 @@ async function inspect(url, route, width, capture) {
   try {
     page = await openPage(browser, { baseUrl: url, route, width, stable: true, settleMs: 0, requireSuccess: true, onPageError: e => errors.push(e.message), onPageCreated: page => { pending = trackPendingApiRequests(page) } })
     await waitForPresentationReady(page, pending)
+    const destination = url === baseUrl ? forwardedRoutes[route] : null
+    if (destination && new URL(page.url()).pathname !== destination) throw new Error(`${destination} へ移りませんでした`)
     const pageFailure = await page.evaluate(() => /画面を表示できませんでした/.test(document.body.innerText) || [...document.querySelectorAll('main h1,main h2')].some(el => el.textContent?.trim() === 'ページが見つかりません'))
     if (pageFailure) throw new Error('画面のエラー境界を表示しています')
     const loadFailure = await page.evaluate(() => Boolean(document.querySelector('[data-list-state="error"]')) || [...document.querySelectorAll('[role="alert"]')].some(el => /読み込めません|読み込みに失敗|取得できません|取得に失敗/.test(el.textContent ?? '')))
@@ -94,7 +98,7 @@ const problems = row => [
 try {
   for (const width of [1024, 1152, 1440]) for (const route of selected) {
     const head = await inspect(baseUrl, route, width, true)
-    const base = compareUrl ? await inspect(compareUrl, route, width, false) : null
+    const base = compareUrl ? await inspect(compareUrl, forwardedRoutes[route] ?? route, width, false) : null
     const headError = head.error || head.errors.join('; ') || null
     const baseError = base ? base.error || base.errors.join('; ') || null : null
     if (headError && headError === baseError) {

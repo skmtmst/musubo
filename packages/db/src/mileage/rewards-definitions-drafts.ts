@@ -215,10 +215,10 @@ export async function publishMileageReward(
             SELECT 1 FROM mileage_reward_versions v
              WHERE v.id = ? AND v.reward_id = mileage_rewards.id
              ${revisionGuard.replaceAll('revision', 'v.revision')}
-          )`,
+          ) RETURNING id`,
     ).bind(now, reward.id, input.lineAccountId, draft.id, draft.id, ...revisionBinds),
   ]);
-  if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+  if ((results[0]?.meta?.changes ?? 0) !== 1 || results[1]?.results.length !== 1) {
     throw new MileageRewardError('version_conflict', '公開前に内容が変わりました。読み直してください', 409);
   }
   const published = await getMileageReward(db, input);

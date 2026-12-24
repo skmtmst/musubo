@@ -88,3 +88,26 @@ it('リサーチは配布先の公開版を使い、他店や未公開版を使�
  f.raw.exec("UPDATE broadcast_message_assets SET published_version=0 WHERE id='a-template'");
  await expect(resolveHqBroadcastMaterials(f.db,'tenant','a',changed)).rejects.toMatchObject({status:409});
 });
+
+it('統括のテスト配信で店舗の完成済み未公開クーポンだけを外し、案内は送る', async () => {
+ const payload={title:'案内券',description:'割引',startsAt:'2026-01-01T00:00',endsAt:'2027-01-01T00:00'};
+ f.raw.prepare("UPDATE hq_template_versions SET definition_json=? WHERE id='v'").run(JSON.stringify({...definition,asset:{kind:'coupon',payload}}));
+ f.raw.prepare("INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at) VALUES ('a-template','a','coupon','案内券',?,0,'now','now')").run(JSON.stringify(payload));
+ f.raw.exec("UPDATE line_accounts SET liff_id='fixture-liff' WHERE id='a'; UPDATE line_accounts SET channel_access_token='token-b' WHERE id='b'; INSERT INTO friends(id,line_user_id,line_account_id) VALUES('test-friend','U-a','a'); INSERT INTO account_settings(line_account_id,key,value) VALUES('a','test_recipients','[\"test-friend\"]')");
+ const changed={...input,messageBubbles:[{id:'asset',type:'coupon',content:{...payload,assetId:'source-template',hqTemplateId:'hq',hqTemplateVersionId:'v'}},{id:'text',type:'text',content:{text:'ご案内'}}]};
+ f.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES('coupon-run','tenant','coupon-request','owner',?)").run(JSON.stringify(changed));
+ f.raw.exec("INSERT INTO hq_broadcast_targets(run_id,line_account_id,account_name) VALUES('coupon-run','a','a')");
+ const bodies: Array<{messages:unknown[]}>=[];
+ vi.stubGlobal('fetch',vi.fn(async (_url:string,init:RequestInit)=>{
+   bodies.push(JSON.parse(String(init.body)));
+   return Response.json({});
+ }));
+ const {testHqBroadcast}=await import('./hq-broadcast-details.js');
+ const {getHqBroadcastRun}=await import('../../services/hq-broadcasts.js');
+ const {withCouponDeliveryGuard}=await import('../../services/coupon-delivery-guard.js');
+ const run=await getHqBroadcastRun(f.db,'tenant','coupon-run');
+ await expect(withCouponDeliveryGuard({DB:f.db},()=>testHqBroadcast(f.db,run,'owner','a'))).resolves.toMatchObject({sent:1,failed:0});
+ expect(bodies).toHaveLength(1);
+ expect(bodies[0].messages).toEqual([{type:'text',text:'【テスト配信】\nご案内'}]);
+ expect(f.raw.prepare("SELECT target_id FROM audit_events WHERE action='coupon.delivery_skipped'").all()).toEqual([{target_id:'a-template'}]);
+});

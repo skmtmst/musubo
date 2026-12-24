@@ -499,7 +499,7 @@ async function ensureConsentedPhotoSitePublication(
           SET publication_consent_version = ?, publication_consent_at = ?,
               publication_withdrawn_at = NULL, public_pet_name = ?,
               public_image_url = COALESCE(public_image_url, review_image_url), updated_at = ?
-        WHERE ps.id = ? AND ps.friend_id = ? AND ps.line_account_id = ? AND ${photoSafetySql('ps')}`,
+        WHERE ps.id = ? AND ps.friend_id = ? AND ps.line_account_id = ? AND ${photoSafetySql('ps')} RETURNING id`,
     ).bind(
       input.consentVersion, input.now, input.showPetName ? 1 : 0, input.now,
       input.photoId, input.friendId, input.lineAccountId,
@@ -527,7 +527,7 @@ async function ensureConsentedPhotoSitePublication(
          removed_at = NULL`,
     ).bind(placementId, publicationId, input.lineAccountId, siteLabel, input.now),
   ]);
-  return result[0]?.meta.changes === 1;
+  return result[0]?.results.length === 1;
 }
 
 export

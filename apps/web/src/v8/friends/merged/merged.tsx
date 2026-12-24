@@ -183,7 +183,7 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
             }
           />
         ) : null}
-<ListToolbar layout="stacked"
+<ListToolbar
             search={{ label: '統合ユーザーを探す', value: u.q, onChange: u.setQ, placeholder: '名前・メール・電話で探す', width: 220 }}
             filters={<>
 

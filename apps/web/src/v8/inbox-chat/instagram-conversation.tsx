@@ -49,10 +49,9 @@ function quoteHead(content: string): string {
  * 受信箱の中央に出す Instagram の会話。頭・吹き出し・返信欄は LINE の会話と同じ部品を使う。
  * Instagram には担当・対応状況が無いので、頭はそれを出さず、右の欄の出し入れだけ置く。
  */
-export default function InstagramConversation({ chat, thread, panel, onBack }: {
+export default function InstagramConversation({ chat, thread, onBack }: {
   chat: InstagramInboxConversation
   thread: InstagramThread
-  panel?: { open: boolean; onToggle: () => void }
   onBack: () => void
 }) {
   const router = useRouter()
@@ -96,7 +95,6 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
         sub={`Instagram・${formatListRecent(lastMessageAt)}`}
         subTitle={`Instagram・最終受信 ${formatInboxDatetime(lastMessageAt)}`}
         onBack={onBack}
-        panel={panel}
       />
       {loadFailed ? (
         <Notice tone="danger" role="alert" message="会話を読み込めませんでした。" action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>もう一度読み込む</Button>} />

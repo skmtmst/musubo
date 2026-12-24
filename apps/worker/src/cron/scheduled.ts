@@ -85,6 +85,14 @@ export async function scheduled(
       } catch {
         logger.error('restaurant_booking.customer_notice_recovery_failed');
       }
+      // 検証では顧客の確認を先に回収し、店舗担当者への満席作業だけを後続で見直す。
+      // 通常の大量配信・重い処理のレーン全体は呼ばない。
+      try {
+        const { processRestaurantInventoryRuleQueue } = await import('../services/restaurant-inventory-rules.js');
+        await processRestaurantInventoryRuleQueue(env);
+      } catch {
+        logger.error('restaurant_inventory.review_staging_failed');
+      }
     }
     if (qaEnvironment(env) && !qaOutboundStopped(env)) {
       const { processDueBannerGenerations } = await import('../services/banner-jobs.js');

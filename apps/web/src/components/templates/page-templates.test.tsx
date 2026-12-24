@@ -119,10 +119,10 @@ describe('V8 の型へ渡す操作', () => {
   })
   it('作成の危ない操作と保存を分け、押せない保存は実行しない', () => {
     const save = vi.fn()
-    render(<CreatePage title="作成" destructive={<button>削除</button>} footerActions={<button disabled onClick={save}>保存</button>}>入力</CreatePage>)
+    render(<CreatePage title="作成" destructive={<button>削除する</button>} footerActions={<button disabled onClick={save}>保存</button>}>入力</CreatePage>)
     const saveButton = screen.getByRole('button', { name: '保存' })
     fireEvent.click(saveButton)
     expect(save).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '削除' }).parentElement).not.toBe(saveButton.parentElement)
+    expect(screen.getByRole('button', { name: '削除する' }).parentElement).not.toBe(saveButton.parentElement)
   })
 })

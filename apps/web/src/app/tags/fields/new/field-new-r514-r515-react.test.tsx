@@ -63,11 +63,11 @@ describe('R514 既存項目の取得失敗を隠さず、読み直すまで保�
     expect(createButton().disabled).toBe(true)
     expect(fixture.fieldsCreate).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
+    fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試す名前' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     await waitFor(() => expect(createButton().disabled).toBe(false))
-    expect((screen.getByPlaceholderText('例：愛犬のお名前') as HTMLInputElement).value).toBe('試す名前')
+    expect((screen.getByLabelText('項目名') as HTMLInputElement).value).toBe('試す名前')
     expect(fixture.fieldsCreate).not.toHaveBeenCalled()
 
     fireEvent.click(createButton())
@@ -91,7 +91,7 @@ describe('R515 応答消失後の再試行は同じ要求キーで送る', () =>
   it('入力を変えない再試行は同じキーになる', async () => {
     render(<NewFriendFieldPage />)
     await waitFor(() => expect(createButton().disabled).toBe(false))
-    fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
+    fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試す名前' } })
 
     fixture.fieldsCreate.mockRejectedValueOnce(new Error('response lost'))
     fireEvent.click(createButton())
@@ -132,7 +132,7 @@ it('フォルダ名だけが未保存のとき、キャンセルで確認する'
 it('フォルダ名が未保存のとき、情報欄の保存前に確認する', async () => {
   render(<React.StrictMode><NewFriendFieldPage /></React.StrictMode>)
   await waitFor(() => expect(createButton().disabled).toBe(false))
-  fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
+  fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試す名前' } })
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
@@ -148,14 +148,14 @@ it('フォルダ名が未保存のとき、情報欄の保存前に確認する'
 it('情報欄とフォルダの両方が未保存でもキャンセル確認は1枚で、編集継続なら両方残る', async () => {
   render(<NewFriendFieldPage />)
   await waitFor(() => expect(createButton().disabled).toBe(false))
-  fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
+  fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試す名前' } })
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
   expect(screen.getAllByRole('dialog', { name: '保存していない変更があります' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
-  expect((screen.getByPlaceholderText('例：愛犬のお名前') as HTMLInputElement).value).toBe('試す名前')
+  expect((screen.getByLabelText('項目名') as HTMLInputElement).value).toBe('試す名前')
   if (!screen.queryByRole('textbox', { name: '新しいフォルダの名前' })) {
     fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
     fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
@@ -168,7 +168,7 @@ it('フォルダ作成中は情報欄の保存を止め、理由を表示する'
   fixture.foldersCreate.mockImplementation(() => new Promise(() => {}))
   render(<NewFriendFieldPage />)
   await waitFor(() => expect(createButton().disabled).toBe(false))
-  fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
+  fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試す名前' } })
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
@@ -197,9 +197,9 @@ it('分類案内から別の分類を選べ、同名は正規化して注意す�
   expect(details.querySelector('a[href="/tags/new"]')?.textContent).toContain('タグを作る')
   expect(details.querySelector('a[href="/tags/marks/new"]')?.textContent).toContain('マークを作る')
   expect(details.querySelector('a[href="/friends"]')?.textContent).toContain('友だち一覧で条件を作る')
-  fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: ' a   b ' } })
+  fireEvent.change(screen.getByLabelText('項目名'), { target: { value: ' a   b ' } })
   expect(screen.getByText(/同じ名前の項目がすでにあります/).textContent).toContain('Ａ  Ｂ')
   expect(createButton().disabled).toBe(false)
-  fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '別の名前' } })
+  fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '別の名前' } })
   expect(screen.queryByText(/同じ名前の項目がすでにあります/)).toBeNull()
 })

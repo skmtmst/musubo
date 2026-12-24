@@ -242,6 +242,17 @@ describe('複製', () => {
     expect(sql).toContain('is_active');
   });
 
+  it('全経路を指定した友だち追加の設定を下書きへ引き継ぐ', async () => {
+    db.getRecipeById.mockResolvedValue({ ...RECIPE, item_count: 1,
+      items_json: JSON.stringify([{ kind: 'friend_add_rule', name: '案内', note: '見本', config: { allRoutes: true } }]) });
+    const response = await makeApp().fetch(clone({ accountId: 'acc-1' }), env);
+    expect(response.status).toBe(202);
+    const index = prepare.mock.calls.findIndex(([sql]) => /INSERT INTO friend_add_rule_versions/.test(sql));
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(bind.mock.calls[index][2]).toEqual(expect.any(String));
+    expect(JSON.parse(String(bind.mock.calls[index][2]))).toMatchObject({ allRoutes: true, routeIds: [] });
+  });
+
   it('レシピ由来の長いシナリオ名をそのまま作る', async () => {
     const name = '長い案内'.repeat(18);
     db.getRecipeById.mockResolvedValue({ ...RECIPE, item_count: 1, items_json: JSON.stringify([{ kind: 'シナリオ', name, note: '見本' }]) });

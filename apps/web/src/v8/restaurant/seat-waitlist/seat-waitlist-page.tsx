@@ -30,7 +30,7 @@ import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-acce
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useSeatWaitlistCancel } from './cancel-dialog'
 import { seatWaitlistMenuItems } from './entry-menu'
-import { LISTED_STATUSES, SEAT_WAITLIST_VIEWS, VIEW_LABEL, countSeatWaitlist, filterSeatWaitlist, isSeatWaitlistView, describeSeatWaitlistStatus, sortSeatWaitlist } from './model'
+import { LISTED_STATUSES, SEAT_WAITLIST_VIEWS, VIEW_LABEL, countSeatWaitlist, filterSeatWaitlist, isSeatWaitlistView, describeSeatWaitlistStatus, sortSeatWaitlist, SEAT_WAITLIST_NOTIFY_UNAVAILABLE } from './model'
 import { SEAT_WAITLIST_SERVER_LIMIT, useSeatWaitlist } from './use-seat-waitlist'
 import { useWaitlistStore } from './use-waitlist-store'
 
@@ -73,8 +73,7 @@ export default function SeatWaitlistPage() {
   /* 数の帯の読み込み中は、店が決まってキャンセル待ちを読んでいる間だけ。店を決められない時は「—」。 */
   const countsLoading = (stores.loading || Boolean(storeId)) && !entries && !load.error && !stores.error && !stores.missing && !stores.empty
 
-  /* 空きを知らせる・予約にするは送る口がまだ無い（登録・期限・送り方は別のカードで決める）。押すと共通の準備中の窓。 */
-  const notify = () => { if (canWrite) preparing.open('空きを知らせる') }
+  /* 予約にするは送る口がまだ無い（登録・期限・送り方は別のカードで決める）。押すと共通の準備中の窓。 */
   const menuFor = (entry: SeatWaitlistEntry) => seatWaitlistMenuItems(entry, {
     lockedReason: writeLock,
     onConvert: () => { if (canWrite) preparing.open('予約にする') },
@@ -111,7 +110,7 @@ export default function SeatWaitlistPage() {
               <Td align="right">{`${formatNumber(entry.guest_count)}名`}</Td>
               <StatusCell><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></StatusCell>
               <Td>{entry.status === 'waiting' ? (
-                <Button size="compact" disabled={role === null} lockedReason={writeLock} onClick={notify}>空きを知らせる</Button>
+                <Button size="compact" disabled={role === null} lockedReason={writeLock ?? SEAT_WAITLIST_NOTIFY_UNAVAILABLE}>空きを知らせる</Button>
               ) : null}</Td>
               <ActionCell><RowMenu appearance="plain" label={`${name}の操作`} items={menuFor(entry)} /></ActionCell>
             </Tr>

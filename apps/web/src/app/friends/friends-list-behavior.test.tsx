@@ -152,7 +152,7 @@ describe('友だち一覧の読込状態', () => {
     fireEvent.click(within(screen.getByText('友だちを読み込めませんでした').closest('td')!).getByRole('button', { name: 'もう一度読み込む' }))
     expect(await screen.findByText('戻った人')).toBeTruthy()
     expect(fx.list).toHaveBeenCalledTimes(2)
-    expect(screen.getByText('1件')).toBeTruthy()
+    expect(screen.getByText('1人中 1〜1人')).toBeTruthy()
     const readyMenu = await openListMenu()
     expect(readyMenu.getByRole<HTMLButtonElement>('menuitem', { name: '表示中をCSVで書き出す' }).disabled).toBe(false)
   })

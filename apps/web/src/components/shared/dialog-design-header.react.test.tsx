@@ -81,7 +81,7 @@ describe('窓の頭の余白・高さを絵から渡す', () => {
   })
 
   it('ConfirmDialog も同じ口を素通しする', () => {
-    render(<ConfirmDialog open title="消しますか" description="戻せません" designHeaderPadding="24px 24px 0" onCancel={vi.fn()} onConfirm={vi.fn()} />)
+    render(<ConfirmDialog open title="削除しますか" description="戻せません" designHeaderPadding="24px 24px 0" onCancel={vi.fn()} onConfirm={vi.fn()} />)
     const panel = document.body.querySelector('[data-design-part="dialog"]') as HTMLElement
     expect(panel.style.getPropertyValue('--dialog-design-header-padding')).toBe('24px 24px 0')
   })

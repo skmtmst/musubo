@@ -1,3 +1,4 @@
+import { COUPON_DELIVERY_MESSAGE, filterCouponDelivery } from '../services/coupon-delivery-guard.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { getFriendsByLineUserIds, readProxyPushRecipient } from './line-proxy-recipients.js';
@@ -600,6 +601,16 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       } else suppressed=await hasSuppressedDeliveryRecipients(c.env.DB,caller.lineAccountId,uids);
       if(suppressed) {
         return c.json({message:'Message dispatch contains recipients with delivery suppression',code:'DELIVERY_CONSENT_SUPPRESSED'},409);
+      }
+    }
+
+    if (isMessageSend && rawBody) {
+      let payload: { messages?: unknown } | null = null;
+      try { payload = JSON.parse(rawBody); } catch { /* 不正な本文の扱いは従来どおり。 */ }
+      if (Array.isArray(payload?.messages)) {
+        const messages = await filterCouponDelivery(c.env.DB, { accountId: caller.lineAccountId, path, messages: payload.messages, deliveryId: retryKey });
+        if (payload.messages.length && !messages.length) return c.json({ code: 'COUPON_NOT_DELIVERABLE', message: COUPON_DELIVERY_MESSAGE }, 422);
+        if (messages !== payload.messages) rawBody = JSON.stringify({ ...payload, messages });
       }
     }
 

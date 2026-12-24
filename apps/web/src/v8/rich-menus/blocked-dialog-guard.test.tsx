@@ -39,7 +39,7 @@ describe('BlockedDeleteDialog の処理中ガード', () => {
 
     render(
       <BlockedDeleteDialog
-        title="まだ消せません"
+        title="まだ削除できません"
         description="このメニューは使われているため削除できません。"
         rows={[
           { key: 'default', text: '既定メニューとして公開中', action: { label: '外す', onSelect } },
@@ -67,7 +67,7 @@ describe('BlockedDeleteDialog の処理中ガード', () => {
 
     render(
       <BlockedDeleteDialog
-        title="まだ消せません"
+        title="まだ削除できません"
         description="このメニューは使われているため削除できません。"
         rows={[
           { key: 'default', text: '既定メニューとして公開中', action: { label: '外す', onSelect } },

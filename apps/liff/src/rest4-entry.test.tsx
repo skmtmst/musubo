@@ -13,6 +13,7 @@ const sdk = vi.hoisted(() => ({
 vi.mock('@line/liff', () => ({ default: sdk }));
 const writes: Array<{ path: string; body: Record<string, unknown>; headers: Headers }> = [];
 let workerSdk: typeof sdk;
+let formBookingFailure: (() => Response) | null = null;
 let failHold = true, failConfirm = true, failFormBooking = true, peopleForm = false, dynamicCourse = false, failCourseSubmit = false, courseGone = false;
 const startsAt = '2026-10-12T09:00:00.000Z';
 const booking = (status = 'pending') => ({ id: 'r1', storeId: 'st', startsAt, endsAt: '2026-10-12T10:30:00.000Z', guestCount: 2, status, version: status === 'pending' ? 1 : 2, holdExpiresAt: status === 'pending' ? '2026-10-12T00:10:00Z' : null, seatType: 'table', note: null, customerPhone: null, courseId: 'c90', courseName: '夕食コース' });
@@ -21,7 +22,7 @@ const layout = { version: 2, header: [], sections: [{ id: 's', name: '来店', b
 
 beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
-  writes.length = 0; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = false;
+  writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = false;
   sdk.closeWindow.mockClear();
   workerSdk = { ...sdk, getProfile: async () => ({ userId: 'fixture', displayName: 'Workerの本人' }), closeWindow: vi.fn() };
   document.body.innerHTML = '<div id="app"></div>'; vi.stubGlobal('liff', workerSdk);
@@ -49,6 +50,7 @@ beforeEach(() => {
     }
     if (path === '/api/forms/f/opened') return reply({ success: true });
     if (path === '/api/forms/f/submit') { if (failCourseSubmit) { failCourseSubmit=false; courseGone=true; return reply({success:false,code:'restaurant_course_unavailable'},409); } return reply({ success: true, data: { complete: true } }); }
+    if (path === '/api/liff/restaurant/form-booking' && formBookingFailure) return formBookingFailure();
     if (path === '/api/liff/restaurant/form-booking') return failFormBooking ? reply({ error: 'slot_conflict' }, 409) : reply({ success: true, data: booking('confirmed') });
     if (path === '/api/liff/booking/menus') return reply({ menus: [{ id: 'm1', name: '個別相談', duration_minutes: 90 }] });
     if (path === '/api/liff/booking/availability') return reply({ by_staff: [{ staff_id: 's1', display_name: '担当', slots: [{ date: '2026-10-12', start: '18:00', end: '19:30', startUtc: startsAt, remaining: 1 }] }] });
@@ -171,5 +173,23 @@ for (const entry of ['apps', 'worker'] as const) {
     expect(reserves[0].headers.get('Idempotency-Key')).toBe(`${answers[0].headers.get('Idempotency-Key')}:booking:b`);
     expect(reserves[1].headers.get('Idempotency-Key')).toBe(reserves[0].headers.get('Idempotency-Key'));
     expect(writes.some(w => w.path === '/api/liff/restaurant/form-booking')).toBe(false);
+  });
+}
+
+/* フォーム予約の400は、何を直せばよいかを言い、同じ答えのまま取り直すボタンは出さない。 */
+for (const [title, body, message] of [
+  ['電話の形', { success: false, code: 'invalid_customer_details', error: '入力内容を確認してください', message: '電話番号は0から始まる10〜11桁の数字で入れてください。', fields: { customerPhone: '入力内容を確認してください' } }, '電話番号は0から始まる10〜11桁の数字で入れてください。回答を直して、もう一度送ってください。'],
+  ['店の必須項目', { success: false, code: 'invalid_reservation_answers', error: '入力内容を確認してください', message: '電話番号を入れてください', fields: { customerPhone: '入力内容を確認してください' } }, '電話番号を入れてください。回答を直して、もう一度送ってください。'],
+  ['名前の食い違い', { success: false, code: 'form_contact_mismatch', error: '入力内容を確認してください', fields: { customerName: '入力内容を確認してください' } }, 'お名前を入れる欄が2つ以上あり、違う内容が入っています。同じお名前にそろえて、もう一度送ってください。'],
+] as const) {
+  it(`フォーム予約の400（${title}）は直す所を言い、回答を直す操作だけを出す`, async () => {
+    formBookingFailure = () => reply(body, 400);
+    await open('apps', 'page=form&id=f');
+    fireEvent.click(await screen.findByRole('radio', { name: '18:00' }));
+    fireEvent.click(screen.getByRole('button', { name: '送信する' }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '予約を取り直す' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '回答を直す' }));
+    expect(await screen.findByRole('button', { name: '送信する' })).toBeTruthy();
   });
 }

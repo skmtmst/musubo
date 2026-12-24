@@ -37,13 +37,16 @@
 /* 題とタブの間は headingText の gap が持つ。二重に余白を足さない。 */
 :global(:root) .headingTabs { margin-top: 0; }
 :global(:root) .headingNotice { min-width: 0; }
+/* 閲覧帯の上は題の列から24（本文のお知らせと同じ、題→お知らせの決まり）。題の列の中に置く型（作る・詳細・予約）は列の間の分を戻す。 */
+:global(:root) .headingText > .headingNotice { margin-top: calc(var(--polish-space-section) - var(--tpl-head-gap)); }
+:global(:root) .heading[data-heading-size='compact'] .headingText > .headingNotice { margin-top: calc(var(--polish-space-section) - var(--tpl-compact-gap)); }
 :global(:root) .headingNotice:empty { display: none; }
-/* 一覧の閲覧帯は見出しと操作の行の下の全幅の行。題の列の中に置くと操作の分だけ幅が足りない。操作の行（crumbs 持ちは order 3）の後・手順（order 5）の前。上との間は題の列の間と同じに見えるよう、行の間との差を戻す。 */
-:global(:root) [data-page-template='list'] .heading > .headingNotice { flex-basis: 100%; order: 4; margin-top: calc(var(--tpl-head-gap) - var(--polish-space-field)); }
-:global(:root) [data-page-template='list'] .heading[data-heading-size='compact'] > .headingNotice { margin-top: calc(var(--tpl-compact-gap) - var(--polish-space-field)); }
-:global(:root) [data-page-template='list'] .heading[data-heading-size='large'] > .headingNotice { margin-top: calc(var(--tpl-head-gap) - var(--tpl-large-gap)); }
+/* 一覧の閲覧帯は見出しと操作の行の下の全幅の行。題の列の中に置くと操作の分だけ幅が足りない。操作の行（crumbs 持ちは order 3）の後・手順（order 5）の前。上との間は24（行の間との差を足す）。 */
+:global(:root) [data-page-template='list'] .heading > .headingNotice { flex-basis: 100%; order: 4; margin-top: calc(var(--polish-space-section) - var(--polish-space-field)); }
+:global(:root) [data-page-template='list'] .heading[data-heading-size='compact'] > .headingNotice { margin-top: calc(var(--polish-space-section) - var(--polish-space-field)); }
+:global(:root) [data-page-template='list'] .heading[data-heading-size='large'] > .headingNotice { margin-top: calc(var(--polish-space-section) - var(--tpl-large-gap)); }
 /* 飲食店の器（RestaurantShell の templateHeading）も同じ全幅の行。Shell は頭の大きさを変えないため基本の補正だけ。 */
-:global(:root) [data-page-template='restaurant'] .heading > .headingNotice { flex-basis: 100%; order: 4; margin-top: calc(var(--tpl-head-gap) - var(--polish-space-field)); }
+:global(:root) [data-page-template='restaurant'] .heading > .headingNotice { flex-basis: 100%; order: 4; margin-top: calc(var(--polish-space-section) - var(--polish-space-field)); }
 /* 詳細のタブも headingText の段間だけを使う。 */
 :global(:root) [data-page-template='detail'] .headingTabs { margin-top: 0; }
 /* タブの有無によらず、題の下は共通の余白を使う。 */
@@ -54,6 +57,7 @@
 :global(:root) .heading[data-heading-size='compact'] .description { font-size: var(--tpl-desc-size); line-height: var(--tpl-compact-desc-lh); }
 :global(:root) .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--polish-space-row); flex-shrink: 0; }
 :global(:root) .tabs { padding: 0 var(--polish-space-section); flex-shrink: 0; }
+:global(:root) [data-page-template='settings'] .tabs { padding-bottom: var(--space-8); }
 /* 境目は帯が持つ。包みは同じ線を重ねない。 */
 :global(:root) .stats { border: 0; flex-shrink: 0; }
 :global(:root) .notice { padding: 0 var(--polish-space-section) var(--polish-space-card); }
@@ -61,7 +65,7 @@
 :global(:root) .split { display: flex; flex: 1; min-width: 0; }
 :global(:root) .main { min-width: 0; flex: 1; }
 /* 表の塊は白。フォルダの列は板の地のまま。 */
-:global(:root) .split > .main:has([data-shared-part='list-table']) { background: var(--color-canvas); }
+:global(:root) .split > .main:has([data-shared-part='list-table'], [data-list-state], [data-empty-list]) { background: var(--color-canvas); }
 /* カードを載せる本文は、表があっても板と同じ地にする。 */
 :global(:root) .split > .main[data-content-surface='board'] { background: var(--color-board-tint); }
 /* ：境目の線はフォルダの列が持つ。中身は左線を重ねない。 */
@@ -87,6 +91,9 @@
 :global(:root) .content { min-width: 0; }
 :global(:root) .listCards { display: grid; grid-template-columns: repeat(var(--tpl-list-card-columns), minmax(0, 1fr)); gap: var(--polish-space-card); padding-inline: var(--tpl-list-inset); align-items: start; }
 :global(:root) .listCards[data-card-inset='parent'] { padding-inline: 0; }
+/* 同じ段のカードの中の行をそろえる（subgrid）。カードの行の間はカード自身の間隔、lead の中身も同じ行に並べる。 */
+:global(:root) .listCards[data-card-align-rows] > [data-design-part='card'] { display: grid; grid-row: span var(--tpl-list-card-rows); grid-template-rows: subgrid; align-content: start; }
+:global(:root) .listCards[data-card-align-rows] > [data-design-part='card'] > [data-card-lead] { display: contents; }
 @container v8-page (max-width: 1099px) {
   :global(:root) .listCards[data-card-columns='4'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   :global(:root) .listCards[data-card-narrow-columns] { grid-template-columns: repeat(var(--tpl-list-card-narrow-columns), minmax(0, 1fr)); }
@@ -392,6 +399,7 @@
 :global(:root) [data-page-template='create'] .heading { row-gap: var(--tpl-create-head-row-gap); }
 :global(:root) [data-page-template='detail'] .heading { row-gap: var(--tpl-detail-head-row-gap); }
 :global(:root) [data-page-template='detail'] .headingText { gap: var(--tpl-detail-title-gap); }
+/* 操作が「…」だけの頭は、長い名前でも「…」を次の行へ落とさない。名前のほうを省略する。 */ :global(:root) [data-page-template='detail'] .heading:has(> .actions > [data-page-heading-actions] > [data-row-menu]:first-child:last-child) > .headingText { flex-basis: 0; }
 :global(:root) [data-page-template='detail'] .description { font-size: var(--tpl-detail-desc-size); line-height: var(--tpl-detail-desc-lh); }
 /*
  * ★V8 手順（共通部品 Fa8ED・決まり q1xNMz 2026-10-08）：作る型では題 → 説明 → 手順の順。手順は題と説明のすぐ下・左寄せ・1行で、
@@ -581,6 +589,8 @@
 
 /* ：白い板の下は24。操作の帯は専用の下端を持つ。 */
 :global(:root) .frame:not([data-page-template="inbox"]):not(:has([data-shared-part="sticky-bar"])) { padding-bottom: var(--polish-space-section); }
+/* 一覧の白い面は、行の数・0件・読み込み中・失敗のどれでも板の下端まで届く（フォルダの列の有無とも同じ）。下に地の色の帯を残さない。 */
+:global(:root) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list])) { padding-bottom: 0; }
 
 /* ：PC では目次と型を横に置き、狭い白い板では見本だけを畳む。 */
 :global(:root) .frame[data-template-layout='customer-look'] .settings { flex-direction: row; gap: var(--tpl-settings-gap); }
@@ -669,9 +679,23 @@
 :global(:root) .frame > .heading + .listBody > .split:first-child > .main > .content:first-child > .listSection:first-child { padding-top: 0; }
 :global(:root) .toolbar + .content > .listSection:first-child { padding-top: 0; }
 :global(:root) .content > .listSection:last-child { padding-bottom: 0; }
+/*
+ * お知らせの前後は12（続くお知らせ同士・お知らせと表・帯・道具の段）。
+ * 段の中のお知らせは自分の上下12を持たず、段の間（12）と段の上下の余白に任せる（二重に足さない）。
+ * お知らせだけの段は下の余白を持たず、上12で前とあける。次の段も上12。
+ * 前がふつうの段（下16）の時は、その16を打ち消して12にする（:has の入れ子は使えないため、お知らせの段の側で持つ）。
+ */
+:global(:root) .listSection > :global([data-design-part='notice']) { margin-block: 0; }
+:global(:root) .listSection:has(> :global([data-design-part='notice'])) { row-gap: var(--polish-space-field); }
+:global(:root) .listSection:not(:has(> :not(:global([data-design-part='notice'])))):has(+ .listSection) { padding-bottom: 0; }
+:global(:root) .listSection:not(:has(> :not(:global([data-design-part='notice'])))) { padding-top: var(--polish-space-field); }
+:global(:root) .listSection:not(:has(> :not(:global([data-design-part='notice'])))) + .listSection { padding-top: var(--polish-space-field); }
+:global(:root) .listSection:has(> :not(:global([data-design-part='notice']))) + .listSection:not(:has(> :not(:global([data-design-part='notice'])))) { margin-top: calc(-1 * var(--polish-space-card)); }
 
 /* 数の帯を白い板の余白の内側へ置く。道具に含む帯は道具の余白を使う。 */
 :global(:root) .stats:has([data-kpi-strip]) { padding: var(--space-8) var(--tpl-list-inset) 0; min-width: 0; max-width: 100%; }
+/* 題のすぐ下の帯の段がお知らせから始まるときは、題→お知らせをほかの画面と同じ24にする（題→数の帯は16のまま）。 */
+:global(:root) .heading + .listBody > .stats:has([data-kpi-strip]) > :global([data-design-part='notice']):first-child { margin-top: calc(var(--polish-space-section) - var(--space-8) - var(--tpl-head-pad-bottom)); }
 /* タブの下の帯は上を12あける（タブの下線と帯の上の影をくっつけない）。型のタブの段も、画面が置いたタブの段も同じ。 */
 :global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .listBody > .stats:has([data-kpi-strip]) { padding-top: var(--space-12); }
 :global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) + .split > .createContent > [data-kpi-strip]:first-child { margin-top: var(--space-12); }
@@ -769,17 +793,6 @@
 :global(html:root) .frame[data-template-layout='friends'] :global([data-kpi-strip][data-kpi-presentation='band'] [data-kpi-detail]) {
   display: flex; min-height: var(--tpl-band-detail-h);
 }
-:global(html:root) .frame[data-template-layout='friends'] :global([data-shared-part='list-toolbar']:not([data-toolbar-row])) {
-  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--space-12);
-}
-:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row]) {
-  display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap); min-height: var(--control-h);
-}
-:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row] > [data-toolbar-role='search']) {
-  flex: 0 1 auto;
-}
-
-:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row-break]) { display: none; }
 
 /* 本文の中にページ送りを置く場合も、表の内側余白を一度だけ持つ。 */
 :global(:root) .listBody[data-table-inset] .content .pagination { padding-inline: var(--tpl-list-inset); }
@@ -787,8 +800,9 @@
 :global(:root) .listBody .toolbar > :global([data-design-part='notice']) { flex: 1 0 100%; margin-block: 0; }
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
-/* 実寸判定で入らない行は折り返し、狭い幅や選択件数の追加にも追従する。 */
-:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row][data-toolbar-fit='wrap']) { flex-wrap: wrap; }
+/* 道具の段の外に置いた帯（絞り込み中・選択肢を読めなかった知らせなど）は、道具の段の下に1段ずつ全幅で縦に並べ、段の間は12。 */
+:global(:root) .listBody .toolbar:has(> :global([data-shared-part='list-toolbar'])):not([data-toolbar-row-gap]):not([data-notice-spacing]):not(:has(> [data-template-region='notice'], > :global([data-kpi-strip]))) { row-gap: var(--space-12); }
+:global(:root) .listBody .toolbar:has(> :global([data-shared-part='list-toolbar'])) > :is(div, p, section):not(:global([data-shared-part='list-toolbar'])):not(:empty) { flex: 1 0 100%; min-width: 0; margin-block: 0; }
 
 /* 入力不足の理由は対応するボタンの下に置く。 */
 .heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }
@@ -809,8 +823,8 @@
 }
 
 /* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */
-:global(:root) .toolbar:has(> [data-template-region='notice']) { row-gap: var(--space-16); }
-:global(:root) .toolbar > [data-template-region='notice'] { display: flex; flex-direction: column; gap: var(--space-16); }
+:global(:root) .toolbar:has(> [data-template-region='notice']) { row-gap: var(--polish-space-field); }
+:global(:root) .toolbar > [data-template-region='notice'] { display: flex; flex-direction: column; gap: var(--polish-space-field); }
 :global(:root) .toolbar > [data-template-region='notice'] :global([data-design-part='notice']) { margin-block: 0; }
 /* 案内が不要で中身が空の段は、行間も作らない。 */
 :global(:root) .toolbar > div:empty { display: none; }
@@ -818,3 +832,34 @@
 :global(:root) .headingStatus { flex: 0 1 auto; max-inline-size: 45%; min-width: 0; margin-inline-start: auto; align-self: center; }
 :global(:root) [data-page-template="create"] .heading > .headingStatus { order: 1; }
 :global(:root) [data-page-template="create"] .heading:has(> .headingStatus) > .actions { margin-left: 0; }
+
+/*
+ * お知らせの前後は12。並びのすき間が16の型（設定の中身）では、お知らせの側とその次で4を戻す。
+ * 道具の段の先頭・本文の先頭がお知らせの時は、帯・道具の段との間も12にする。
+ */
+:global(:root) .settingsContent > [data-design-part='notice']:not(:first-child),
+:global(:root) .settingsContent > [data-design-part='notice'] + * { margin-top: calc(var(--polish-space-field) - var(--tpl-settings-content-gap)); }
+:global(:root) .settingsContent > :global([data-sb-settings-screen]) > [data-design-part='notice']:not(:first-child),
+:global(:root) .settingsContent > :global([data-sb-settings-screen]) > [data-design-part='notice'] + * { margin-top: calc(var(--polish-space-field) - var(--tpl-settings-content-gap)); }
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child:has(> [data-template-region='notice']:first-child) { padding-top: 0; }
+:global(:root) .toolbar:has(+ .content > [data-design-part='notice']:first-child),
+:global(:root) .toolbar:has(+ .content > :first-child > [data-design-part='notice']:first-child) { padding-bottom: var(--polish-space-field); }
+
+/* 数の帯と同じ段に置いたお知らせ（自動応答の送信状態など）は、帯との間を12あける。 */
+:global(:root) .stats > [data-design-part='notice'] + * { margin-top: var(--polish-space-field); }
+/* 詳細の型の本文（すき間20）でも、お知らせの前後は12。 */
+:global(:root) .detailContent > [data-design-part='notice']:not(:first-child),
+:global(:root) .detailContent > [data-design-part='notice'] + * { margin-top: calc(var(--polish-space-field) - var(--tpl-detail-content-gap)); }
+/* 画面が道具の段の行間を広げていても、お知らせの段との間は12（決まりを強く当てる）。 */
+:global(:root) .toolbar.toolbar:has(> [data-template-region='notice']) { row-gap: var(--polish-space-field); }
+/* タブの直後の道具の段がお知らせから始まる時は、タブとの間を12にする。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .listBody > .split:first-child > .main > .toolbar.toolbar:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }
+/* 数の帯の直後の道具の段の先頭が、道具の枠の中のお知らせの時も、帯との間を12にする。 */
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child:has(> :first-child > :first-child > [data-design-part='notice']:first-child) { padding-top: 0; }
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child:has(> :global([data-shared-part='list-toolbar']) > :first-child > [data-design-part='notice']:first-child) { padding-top: 0; }
+/* 題の段の中にタブがある型（予約設定など）でも、タブの直後のお知らせまでは12。 */
+:global(:root) .frame > .heading:has([role='tablist']) + .listBody > .split:first-child > .main > .toolbar.toolbar:first-child:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }
+/* 作る型のタブの下に一覧の本文を入れた画面（予約設定のメニュー・受付枠・担当スタッフ）も、タブ→お知らせは12。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .split > .createContent > .listBody:first-child > .split > .main > .toolbar.toolbar:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }
+/* 作る型の流れの中のタブの直後で、本文の先頭がお知らせの時（予約設定の受付枠・担当スタッフのシフト）も、タブ→お知らせは12。 */
+:global(:root) .createFlow > .tabs ~ .split:has(> .createContent > :first-child > [data-design-part='notice']:first-child) { margin-top: calc(var(--polish-space-field) - var(--tpl-create-content-gap)); }

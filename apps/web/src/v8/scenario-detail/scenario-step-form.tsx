@@ -13,7 +13,6 @@ import ScheduleInput, { buildSchedulePayload } from '@/components/scenarios/sche
 import StepPreview from '@/components/scenarios/step-preview'
 import Button, { ButtonRow } from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
-import { emptyValue } from '@/components/shared/empty-value'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { Field, FieldError } from '@/components/shared/form-controls'
@@ -490,17 +489,7 @@ export function ScenarioStepForm({
                 {describeAfterSend(stepForm.afterSend).label}
               </dd>
             </div>
-            {/* 「送信枠を超えていません」「テスト送信が未完了です」は設計にあるが、
-                残りの送信枠もテスト送信の済み／未済も**数える口が無い**。
-                数を作らずに、繋がっていないことをそのまま書く。 */}
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-ink-faint shrink-0">配信前チェック</dt>
-              <dd className="text-ink-faint min-w-0 text-right">{emptyValue('unknown')}</dd>
-            </div>
           </dl>
-          <p className="text-ink-faint mt-2 text-xs leading-relaxed">
-            配信前チェックはまだ繋がっていません。残りの送信枠とテスト送信の記録を返す取得口が接続されると表示されます。
-          </p>
         </div>
       </aside>
       </div>

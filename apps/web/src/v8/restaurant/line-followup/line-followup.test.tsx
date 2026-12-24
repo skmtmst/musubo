@@ -46,7 +46,7 @@ async function text(value:string){const field=screen.getByRole('textbox',{name:'
 async function accept(){fireEvent.click(screen.getByRole('button',{name:'この内容でオンにする'}));await waitFor(()=>expect(screen.queryByRole('button',{name:'この内容でオンにする'})).toBeNull())}
 async function save(){fireEvent.click(screen.getByRole('button',{name:'保存して作る'}));await screen.findByRole('dialog',{name:'保存の結果'})}
 
-describe('開店準備の案内', () => {
+describe('はじめの設定の案内', () => {
  const guideAt = (procedureIndex: number) => ({
   phase: 'active' as const, stepKey: 'followup', procedureIndex, anchor: null, pausedAnchor: null,
   start: vi.fn(), startAt: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(),
@@ -254,7 +254,10 @@ it('作成待ちはスイッチをオフで示し、送られないことと作�
  const pending=within(card('reservation_created'))
  expect(pending.getByRole('switch').getAttribute('aria-checked')).toBe('false')
  expect(pending.getByText('作成待ち・まだ送られません')).toBeTruthy()
- expect(pending.getByText('作るまでは、決まった短い確認を送ります')).toBeTruthy()
+ // 作るまで決まった短い確認を送ることは、札の「？」の中で伝える（カードの高さをそろえるため行には出さない）。
+ expect(pending.queryByText(/作るまでは、決まった短い確認を送ります/)).toBeNull()
+ fireEvent.click(pending.getByRole('button',{name:'作成待ち・まだ送られませんの説明'}))
+ expect(within(pending.getByRole('note')).getByText(/作るまでは、決まった短い確認を送ります/)).toBeTruthy()
  expect(screen.getByText(/オン 0つ・変更 0件・作成待ち 2件/)).toBeTruthy()
  fireEvent.click(pending.getByRole('switch'))
  await screen.findByRole('dialog',{name:'予約したときを変える'})
@@ -324,7 +327,7 @@ it('予約の日時の差し込みは日本語で見せ、保存するキーを�
  await ready();await edit();
  const field=screen.getByRole('textbox',{name:'本文'});
  expect(field.textContent).toContain('予約の日時');expect(field.textContent).not.toContain('reservation_datetime');
- fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ',exact:true}));fireEvent.click(await screen.findByRole('button',{name:'予約の人数を差し込む'}));await accept();await save();
+ fireEvent.click(screen.getByRole('button',{name:'差し込む',exact:true}));fireEvent.click(await screen.findByRole('button',{name:'予約の人数を差し込む'}));await accept();await save();
  expect(f.saveRow.mock.calls[0][3].messageBubbles[0].content.text).toContain('{{var.reservation_datetime}}');
  expect(f.saveRow.mock.calls[0][3].messageBubbles[0].content.text).toContain('{{reservation.guest_count}}');
 });

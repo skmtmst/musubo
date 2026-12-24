@@ -10,7 +10,7 @@
 .history { display: flex; flex-direction: column; }
 .historyRow { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr; gap: var(--space-8); padding: var(--space-8) 0; border-top: 1px solid var(--color-divider); color: var(--color-ink); font-size: var(--text-caption); }
 .faint { color: var(--color-ink-faint); font-size: var(--text-caption); }
-.summary { color: var(--color-ink); font-size: var(--text-body); }
+.summary { margin: 0; color: var(--color-ink); font-size: var(--customer-info-value-size, var(--text-body)); font-weight: var(--customer-info-value-weight, inherit); }
 .footer { display: flex; justify-content: center; gap: var(--space-8); width: 100%; }
 
 .radios { display: flex; flex-direction: column; gap: var(--space-8); }

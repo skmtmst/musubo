@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { createBroadcastRetryKey } from '../broadcasts/broadcast-retry-key/index.js';
 import { NotificationDeliveryIncomplete, sendRecordedNotification } from '../../services/recorded-notification-send.js';
 
@@ -26,12 +27,12 @@ export async function sendLiveIntent(db: D1Database, intent: LiveIntent, send: (
   await sendRecordedNotification(db,{sourceId:`ec-live:${intent.id}`,channel:'line',recipient:intent.friendId,lineAccountId:intent.accountId,payload:intent.payload,send});
   state = 'sent';
  } catch (error) {
-  state = error instanceof NotificationDeliveryIncomplete ? error.deliveryStatus : 'unknown';
+  state = error instanceof CouponDeliveryBlockedError ? 'failed' : error instanceof NotificationDeliveryIncomplete ? error.deliveryStatus : 'unknown';
   // An HTTP timeout or server error cannot prove that LINE did not accept the request.
   if(state==='failed' && error instanceof NotificationDeliveryIncomplete && !error.blockedReason){
    const key=await createBroadcastRetryKey('notification',`ec-live:${intent.id}`,'line',intent.friendId);
    const record=await db.prepare('SELECT failure_code FROM outbound_send_requests WHERE idempotency_key=?').bind(key).first<{failure_code:string|null}>();
-   if(!record || !['LINE_RATE_LIMITED','LINE_REQUEST_REJECTED'].includes(record.failure_code??'')){
+   if(!record || !['LINE_RATE_LIMITED','LINE_REQUEST_REJECTED','COUPON_NOT_DELIVERABLE'].includes(record.failure_code??'')){
     state='unknown';
     // The shared ledger must not leave an ambiguous request eligible for a retry.
     await db.prepare("UPDATE outbound_send_requests SET status='unknown',retryable=0,next_retry_at=NULL WHERE idempotency_key=? AND status='failed' AND failure_code='LINE_TEMPORARILY_UNAVAILABLE'").bind(key).run();

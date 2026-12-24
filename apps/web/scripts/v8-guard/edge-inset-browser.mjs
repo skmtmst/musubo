@@ -3,6 +3,8 @@
  * 板の端にくっついていないかを測る。内側の余白は題の左端と、型の標準の
  * 内側の余白（--tpl-list-inset）。題が印や左の設定メニューの分だけ右にある画面でも、
  * 標準の余白を守っている塊は通す。
+ * 端は、目に見える境界（外側と違う地・その側の線・外枠の線・その側に出る影）で、左右別々に測る。
+ * 型の枠が板と同じ地のまま内側に寄る時は、その寄せ幅を余白に含める。枠が板からはみ出せば、枠そのものを落とす。
  * 表は行の線を板の端まで引き、中身を内側に置く作りなので数えない（中身の切れは別の見張り）。
  * page.evaluate で単独に動く。見本の座標や許可表は持たない。
  */
@@ -18,7 +20,45 @@ export default function scanEdgeInset() {
   let frame = title.closest('[data-page-template]')
   if (!frame) for (let p = title.parentElement; p && p !== main.parentElement; p = p.parentElement) if (css(p).backgroundColor === 'rgb(255, 255, 255)') frame = p
   if (!frame) return findings
-  const board = frame.getBoundingClientRect()
+  const side = (c, s) => c[`border${s}Style`] !== 'none' && parseFloat(c[`border${s}Width`]) > 0
+  const painted = c => c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent'
+  // 色の書き方（rgb・oklch・color など）によらず、描いた結果の赤・緑・青・不透明度で読む。
+  const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+  const inks = new Map()
+  const ink = color => {
+    if (!inks.has(color)) { pen.clearRect(0, 0, 1, 1); pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); inks.set(color, [...pen.getImageData(0, 0, 1, 1).data]) }
+    return inks.get(color)
+  }
+  const shown = color => ink(color)[3] > 0
+  // 重なった地の見える色。html・body に地が無ければ、ブラウザの白。
+  const ground = el => {
+    if (!el) return [255, 255, 255]
+    const [r, g, b, a] = ink(css(el).backgroundColor), behind = ground(el.parentElement)
+    return [r, g, b].map((v, i) => behind[i] + (v - behind[i]) * a / 255)
+  }
+  // 影がその側に見える幅。ずれ・ぼかし・広がりを足し引きし、上や下だけの線は左右 0 になる。
+  const shadowAt = (c, s) => c.boxShadow !== 'none' && c.boxShadow.split(/,(?![^()]*\))/).some(shadow => {
+    const inner = /\binset\b/.test(shadow)
+    const [x, , blur, spread] = [...shadow.matchAll(/(-?[\d.]+(?:e-?\d+)?)px/g)].map(m => +m[1])
+    const toward = (s === 'Left') === inner ? x : -x
+    return blur + spread + toward > 0 && shown(shadow.replace(/-?[\d.]+(?:e-?\d+)?px|\binset\b/g, '').trim())
+  })
+  const edgeAt = (el, s) => {
+    const c = css(el)
+    if (c.display === 'contents') return false
+    if (side(c, s) && c[`border${s}Style`] !== 'hidden' && shown(c[`border${s}Color`])) return true
+    if (c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 && shown(c.outlineColor)) return true
+    if (shadowAt(c, s) || c.backgroundImage !== 'none') return true
+    const behind = ground(el.parentElement)
+    return ground(el).some((v, i) => Math.abs(v - behind[i]) >= 0.5)
+  }
+  // 左と右は別々に、内側から外へ最初に見える端を探す。どこにも無い側は枠の端。
+  const inMain = main.contains(frame)
+  const [first, last] = inMain ? [frame, main] : [main, frame]
+  const boardAt = s => { for (let p = first; p; p = p === last ? null : p.parentElement) if (edgeAt(p, s)) return p; return frame }
+  const board = { left: boardAt('Left').getBoundingClientRect().left, right: boardAt('Right').getBoundingClientRect().right }
+  const frameBox = frame.getBoundingClientRect()
+  if (inMain && (frameBox.left < board.left - 1 || frameBox.right > board.right + 1)) findings.push({ kind: 'edge-hug', target: '[data-page-template]', text: 'frame', measure: { left: Math.round(frameBox.left - board.left), right: Math.round(board.right - frameBox.right), inset: 0 } })
   const inset = title.getBoundingClientRect().left - board.left
   // 型の標準24pxを基準にする。検査される側のCSS変数が壊れても基準を一緒に縮めない。
   const need = 24
@@ -41,8 +81,6 @@ export default function scanEdgeInset() {
     }
     return parts.slice(-4).join(' > ')
   }
-  const side = (c, s) => c[`border${s}Style`] !== 'none' && parseFloat(c[`border${s}Width`]) > 0
-  const painted = c => c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent'
   const kind = el => {
     if (el.matches('[data-template-region="toolbar"]')) return 'toolbar'
     if (el.matches('[data-kpi-strip]')) return el.parentElement?.closest('[data-kpi-strip]') ? null : 'band'

@@ -22,7 +22,7 @@ vi.mock('@/components/rich-menus/canvas-editor', () => ({
     <div>
       <button type="button" onClick={() => onSelectArea('ghost-area')}>存在しない面を選ぶ</button>
       <button type="button" onClick={() => onUpdateArea('ghost-area', { label: 'x' })}>存在しない面を更新</button>
-      <button type="button" onClick={() => onDeleteArea('ghost-area')}>存在しない面を削除</button>
+      <button type="button" onClick={() => onDeleteArea('ghost-area')}>存在しない面を削除する</button>
     </div>
   ),
 }))
@@ -110,7 +110,7 @@ describe('renderButtonsStep の27面目以降の記号表示と存在しないID
 
     expect(screen.getByText('面 27「27番目のボタン」の動き')).toBeTruthy()
     expect(screen.queryByText(/面 \[/)).toBeNull()
-    expect(screen.queryByRole('button', { name: 'この面を消す' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'この面を削除する' })).toBeNull()
   })
 
   it('存在しないタブID・面IDの切替や操作は無視し、実在するタブ切替だけ反映する', () => {
@@ -154,7 +154,7 @@ describe('renderButtonsStep の27面目以降の記号表示と存在しないID
     fireEvent.click(screen.getByRole('button', { name: '存在しないタブへ切替' }))
     fireEvent.click(screen.getByRole('button', { name: '存在しない面を選ぶ' }))
     fireEvent.click(screen.getByRole('button', { name: '存在しない面を更新' }))
-    fireEvent.click(screen.getByRole('button', { name: '存在しない面を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '存在しない面を削除する' }))
 
     expect(setActivePageId).not.toHaveBeenCalled()
     expect(setSelectedAreaId).not.toHaveBeenCalled()

@@ -312,7 +312,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
       return
     }
     if (ok) {
-      /* 開店準備ガイドの手順2/3（枠14 F8mSog）は保存できた時に次へ進む。 */
+      /* はじめの設定ガイドの手順2/3（枠14 F8mSog）は保存できた時に次へ進む。 */
       if (!editing) {
         if (guidedEditor) writeGuideDraft(guideTableKey, null)
         emitGuideSignal('tables.form')

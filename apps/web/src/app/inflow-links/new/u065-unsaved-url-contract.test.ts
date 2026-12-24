@@ -45,7 +45,10 @@ afterEach(() => {
 describe('流入URLの保存前表示', () => {
   it('REF未入力では例示URLと未発行案内を出し、REF入力後は見本URLと発行案内を出し、見本QRは出さない', async () => {
     render(React.createElement(InflowCreateV8))
-    expect(await screen.findByText('例：http://worker.test/r/summer-ig')).toBeTruthy()
+    // 末尾の文字は自動で入る。空にした時だけ例の URL と未発行の案内に戻る。
+    expect(await screen.findByText(/^http:\/\/worker\.test\/r\/line-[a-z0-9]{8}$/)).toBeTruthy()
+    fireEvent.change(document.getElementById('ir-ref') as HTMLInputElement, { target: { value: '' } })
+    expect(screen.getByText('例：http://worker.test/r/summer-ig')).toBeTruthy()
     expect(screen.getByText('まだ発行されていません')).toBeTruthy()
     expect(document.body.textContent).not.toContain('見本のQR')
 
