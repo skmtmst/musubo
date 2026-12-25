@@ -3,7 +3,7 @@ import { api, fetchApi, type InboxStats } from '@/lib/api';
 import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events';
 import { invalidateApiReads } from '@/lib/api/transport/read-cache';
 import { withRequestTimeout } from '@/lib/request-timeout';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusFilter } from './inbox-model';
 
 type Options = {
@@ -60,25 +60,31 @@ export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQu
 
 
   const [assigneeUnreadStatus, setAssigneeUnreadStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  /** 担当者の一覧の読み込みの状態。選んだ担当者を読み込み中・失敗で「今は選べません」と言わない。 */
+  const [operatorsStatus, setOperatorsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [operatorsRetry, setOperatorsRetry] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setOperators([])
+    setOperatorsStatus('loading')
     if (!selectedAccountId) return () => { cancelled = true }
       ; (async () => {
         try {
           const res = await fetchApi<{ success: boolean; data: Array<{ id: string; name: string }> }>(
             `/api/operators${selectedAccountId ? `?lineAccountId=${encodeURIComponent(selectedAccountId)}` : ''}`,
           )
-          if (!cancelled && res.success) setOperators(res.data)
+          if (cancelled) return
+          if (res.success) { setOperators(res.data); setOperatorsStatus('ready') } else setOperatorsStatus('error')
         } catch {
-          // 担当を選べないだけ。返信そのものは続けられる。
+          // 担当を選べないだけ。返信そのものは続けられる。欄には失敗と出し、読み直せるようにする。
+          if (!cancelled) setOperatorsStatus('error')
         }
       })()
     return () => {
       cancelled = true
     }
-  }, [selectedAccountId])
+  }, [selectedAccountId, operatorsRetry])
 
   useEffect(() => {
     let cancelled = false
@@ -190,5 +196,6 @@ export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQu
    * 条件に対応した応答が届くまでは `—` を出す。
    */
   const quickCountsNow = quickCounts?.key === quickCountsKey ? quickCounts.counts : null
-  return { operators, assigneeUnread, assigneeUnreadStatus, statusCountsNow, quickCountsNow }
+  const retryOperators = useCallback(() => setOperatorsRetry((n) => n + 1), [])
+  return { operators, operatorsStatus, retryOperators, assigneeUnread, assigneeUnreadStatus, statusCountsNow, quickCountsNow }
 }

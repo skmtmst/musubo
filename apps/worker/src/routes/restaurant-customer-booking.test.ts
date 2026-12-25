@@ -31,6 +31,7 @@ vi.mock('@line-crm/db', async (o) => ({
   ...(await o<Record<string, unknown>>()),
   isAccountFeatureEnabled: vi.fn(async () => true),
 }));
+
 import { restaurantCustomerBooking } from './restaurant-customer-booking.js';import { resetVerifiedTokensForTest } from './restaurant-customer-identity.js';
 import {
   customerAvailability,
@@ -180,7 +181,11 @@ describe('飲食店の本人予約', () => {
     const confirmed=await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody);
     expect(confirmed.status).toBe(200);
     expect((await read(confirmed)).data.allergies).toEqual([...allergies,{kind:'other',value:'ごま'}]);
-    expect((await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody)).status).toBe(200);
+    // 確定済みへの送り直しは、送った答えとお店に入っている答えを比べる。同じなら200、違えば上書きせず前の内容を返す。
+    expect((await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,{expectedVersion:booking.version,allergies:[...allergies,{kind:'other',value:'ごま'}]})).status).toBe(200);
+    const differ=await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody);
+    expect(differ.status).toBe(409);
+    expect(await differ.json()).toMatchObject({error:'request_conflict',savedAllergies:[...allergies,{kind:'other',value:'ごま'}]});
   });
   it('本人の席予約で候補外を候補として送れない', async () => {
     const response=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_input_2',allergies:[{kind:'option',value:'未知'}]});
@@ -1102,7 +1107,6 @@ it('LINEの候補は昼休み・閉店を越える入店を出さず、短いコ
  expect(overnight.find(s=>s.startsAt===at('14:30'))?.available).toBe(true)
  expect(overnight.find(s=>s.startsAt===at('15:00'))?.available).toBeUndefined() // 当日リストに翌日開始は含めない
 })
-
 
 describe('予約確定の最低限のLINE確認',()=>{
  const confirm=async()=>{const h=(await read(await hold())).data;const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:1});expect(response.status).toBe(200);return (await read(response)).data}

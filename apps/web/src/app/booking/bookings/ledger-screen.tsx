@@ -122,6 +122,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
     sourceFilter,
     setSourceFilter,
     staffList,
+    candidatesStatus,
     staffBreaks,
     boardStaff,
     setBoardStaff,
@@ -275,7 +276,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
             notice={calendarStatus==='loading'?<ListState kind="loading"/>:availability.status==='error'?<Notice tone="danger">空き枠を読み込めませんでした。予約の記録だけを表示しています。<Button onClick={()=>setSummarySeq(n=>n+1)}>もう一度読み込む</Button></Notice>:availability.status==='loading'?<p className="text-body">空き枠を読み込んでいます</p>:availability.status==='unconfigured'?<Notice tone="warn" action={<Button href="/booking/menus">設定する</Button>}>担当者か予約メニューが未設定です。予約設定で登録すると空き枠が出ます。</Notice>:null}
             slots={availability.status==='ready'?availability.slots.filter(s=>s.remaining>0&&['available','limited'].includes(s.state)).map(s=>({resourceId:staffList.find(t=>t.display_name===s.staffName)?.id??'',startsAt:s.startUtc??`${s.date}T${s.start}:00+09:00`,href:`/booking/bookings/new?${new URLSearchParams({date:s.date,time:s.start,staff:s.staffName,menu:s.menuId})}`})):[]} entries={(calendarStatus==='ready'?calendarItems:[]).map(r=>peopleBoardEntry({...r,customer_name:r.friend_name,lock_version:(r as unknown as {lock_version:number}).lock_version,line_account_id:selectedAccountId}))}
             legend={view==='day'||view==='week'?<BookingSourceLegend sources={['line','phone']}/>:undefined}
-            trailingToolbar={view==='day'||view==='week'?<><EntitySelect width={146} aria-label={`${words.staff}で絞り込む`} valuePrefix={`${words.staff}：`} value={boardStaff} onChange={setBoardStaff} options={[{value:'all',label:'すべて'},...staffList.map(r=>({value:r.id,label:r.display_name}))]}/><Select size="content" label={SOURCE_FILTER_NAME} aria-label="予約元で絞り込む" value={sourceFilter} onChange={setSourceFilter} options={SOURCE_FILTER_OPTIONS}/></>:undefined}
+            trailingToolbar={view==='day'||view==='week'?<><EntitySelect width={146} aria-label={`${words.staff}で絞り込む`} valuePrefix={`${words.staff}：`} noun={words.staff} candidatesStatus={candidatesStatus} candidatesFixed={['all']} onRetryCandidates={()=>setSummarySeq(n=>n+1)} value={boardStaff} onChange={setBoardStaff} options={[{value:'all',label:'すべて'},...staffList.map(r=>({value:r.id,label:r.display_name}))]}/><Select size="content" label={SOURCE_FILTER_NAME} aria-label="予約元で絞り込む" value={sourceFilter} onChange={setSourceFilter} options={SOURCE_FILTER_OPTIONS}/></>:undefined}
             resources={staffList.filter(r=>view!=='day'||boardStaff==='all'||r.id===boardStaff).map(r=>({id:r.id,label:r.display_name,active:true,capacity:1}))}
             onOpen={setDetailId} canWrite={canOperate}
             renderList={view === 'day' ? () => <PeopleDayList usageStyle={usageStyle} rows={calendarStatus === 'ready' ? calendarItems : []} canMark={canOperate} visits={visits} onOpen={setDetailId} /> : undefined}
@@ -368,6 +369,9 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
             <EntitySelect
               aria-label={`${words.staff}で絞り込む`}
               valuePrefix={`${words.staff}: `}
+              noun={words.staff}
+              candidatesStatus={candidatesStatus} candidatesFixed={['all']}
+              onRetryCandidates={() => setSummarySeq((n) => n + 1)}
               value={staffFilter}
               onChange={setStaffFilter}
               options={[
@@ -407,6 +411,9 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                 {/* 担当者と予約経路は一覧と件数の両方を絞り込む。 */}
                 <EntitySelect
                   aria-label={`${words.staff}で絞り込む`}
+                  noun={words.staff}
+                  candidatesStatus={candidatesStatus} candidatesFixed={['all']}
+                  onRetryCandidates={() => setSummarySeq((n) => n + 1)}
                   value={staffFilter}
                   onChange={setStaffFilter}
                   options={[

@@ -1,5 +1,5 @@
 import { formatRestaurantCancellationNotice, prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
-import { restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
+import { restaurantFormBookingAllergies, restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
 import { timingSpan } from '../lib/server-timing.js';
 import { jstDateOffset, reservationInstant } from '@line-crm/shared';
 import { customerAvailabilityDays } from '../services/restaurant-customer-week.js';
@@ -7,8 +7,9 @@ import { restaurantWriteFollowups } from '../services/restaurant-write-followups
 import { restaurantRequestD1 } from '../services/restaurant-request-d1.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
-import { restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { ALLERGY_TEXT_MAX, sameAllergen, mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
+import { accountAllergyOptions } from '../services/allergy-options.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
 import { ageFromBirthday, restaurantReservationAnswerError } from '@line-crm/shared';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
@@ -59,6 +60,29 @@ function conditionsChanged(c: Context<Env>) {
 /** 選んだ時刻が受けられないとき。理由が満席と分かる時だけ「埋まりました」の slot_conflict、ほかは断定しない。 */
 function slotUnavailable(c: Context<Env>, slot: { unavailableReason?: string } | undefined) {
   return slot?.unavailableReason === 'full' ? liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409) : conditionsChanged(c);
+}
+
+/** お店の記録とお客さまの「なし」がぶつかった：お店の入力は消さずに断り、記録に残す（お客さまの情報は書かない）。 */
+function allergyConflict(c: Context<Env>, result: RestaurantReservationAllergyRejection) {
+  if (result.reason === 'none_with_others') logger.warn('restaurant_reservation.allergy_none_conflicts_store_record');
+  return allergyRejection(c, result);
+}
+
+/** アレルギーを断った理由ごとに code を分ける（候補の変更と、書き方の直し・「なし」の矛盾を取り違えない）。 */
+function allergyRejection(c: Context<Env>, result: { reason: keyof typeof RESTAURANT_RESERVATION_ALLERGY_CODES; message: string }) {
+  return liffBookingInputError(c, { success:false, error:RESTAURANT_RESERVATION_ALLERGY_CODES[result.reason], message:result.message }, 400, ['allergies']);
+}
+/**
+ * 確定済みの予約へアレルギーをもう一度送った時の確かめ（席の予約・フォームからの予約で同じ）。形は呼ぶ前に確かめる。
+ * 送った側の「なし」と品目の混在は 400。保存済みと違えば 409 で、上書きせず保存済みの内容を返す。同じなら null（受付済みとして通す）。
+ */
+function confirmedAllergyResend(c: Context<Env>, row: CustomerReservationRow, requested: RestaurantReservationAllergy[]): Response | Promise<Response> | null {
+  const mixed = restaurantReservationAllergiesNoneWithOthers(requested);
+  if (mixed) return allergyRejection(c, mixed);
+  const existing = reservationAllergyProjection(row).allergies;
+  // 1つずつ種類（なし／品目）→整えた後の文字の順に比べる。保存済みの「なし」＋品目は品目で比べる（初回と同じ送り直しは通す）。
+  if (!sameRestaurantReservationAllergyAnswer(requested, existing ?? row.allergy_note)) return liffBookingJson(c, { success:false, error:'request_conflict', savedAllergies: existing ?? null, savedAllergyNote: row.allergy_note ?? null }, 409);
+  return null;
 }
 
 restaurantCustomerBooking.onError((e, c) => {
@@ -143,22 +167,25 @@ restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
   if(!store)return liffBookingJson(c,{success:false,error:'not_found'},404);
   const db=dbFor(c.env,store.id);
   const formReady=readRestaurantCustomerReservationForm(db,store.id,self.accountId);
+  // アレルギーの候補は管理画面・友だち情報と同じアカウントの一覧。店の情報と同じ往復で返す。
+  // 読めない時は候補を返さず（画面は選んだ物を「そのほか」として送り直せる）、予約の画面は開く。
+  const allergyReady=accountAllergyOptions(dbFor(c.env),store.line_account_id).then(result=>result.options,()=>{logger.warn('restaurant_booking.allergy_options_unavailable');return undefined;});
   if(c.req.query('initial')==='1'){
     // 予約一覧は空きの計算を待たない。予約変更・新規予約に進んだ時に週の空きを読む。
     if(c.req.query('mine')==='1' && c.req.query('mineOnly')==='1') {
-      const [{form:reservationForm},courses,bookings,settings]=await Promise.all([formReady,customerCourses(c,store),customerBookings(db,store.id,self.uid),getBookingAdminSettings(db,store.line_account_id)]);
+      const [{form:reservationForm},courses,bookings,settings,allergyOptions]=await Promise.all([formReady,customerCourses(c,store),customerBookings(db,store.id,self.uid),getBookingAdminSettings(db,store.line_account_id),allergyReady]);
       if(!settings)return liffBookingJson(c,{success:false,error:'not_found'},404);
-      return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,initial:{dates:[],courses,availability:[],bookings,mineOnly:true,cancelDeadlineMinutesBefore:settings.cancelDeadlineMinutesBefore}}});
+      return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,allergyOptions,initial:{dates:[],courses,availability:[],bookings,mineOnly:true,cancelDeadlineMinutesBefore:settings.cancelDeadlineMinutesBefore}}});
     }
     const today=tzDateStr(store.timezone,new Date()),requested=c.req.query('date');
     const selected=requested&&/^\d{4}-\d{2}-\d{2}$/.test(requested)&&requested>=today&&Number.isFinite(Date.parse(requested))?requested:today;
     const start=selected>jstDateOffset(6,new Date(today+'T03:00:00Z'))?jstDateOffset(-6,new Date(selected+'T03:00:00Z')):today;
     const dates=Array.from({length:7},(_,i)=>jstDateOffset(i,new Date(start+'T03:00:00Z')));
-    const [{form:reservationForm},courses,availability,bookings]=await Promise.all([formReady,customerCourses(c,store),customerAvailabilityDays(db,store,dates,Number(c.req.query('guestCount')??2)),c.req.query('mine')==='1'?customerBookings(db,store.id,self.uid):Promise.resolve(undefined)]);
-    return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,initial:{dates,courses,availability,bookings}}});
+    const [{form:reservationForm},courses,availability,bookings,allergyOptions]=await Promise.all([formReady,customerCourses(c,store),customerAvailabilityDays(db,store,dates,Number(c.req.query('guestCount')??2)),c.req.query('mine')==='1'?customerBookings(db,store.id,self.uid):Promise.resolve(undefined),allergyReady]);
+    return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,allergyOptions,initial:{dates,courses,availability,bookings}}});
   }
-  const {form:reservationForm}=await formReady;
-  return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm}});
+  const [{form:reservationForm},allergyOptions]=await Promise.all([formReady,allergyReady]);
+  return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,allergyOptions}});
 });
 restaurantCustomerBooking.get('/api/liff/restaurant/availability/week',async c=>{
   const dates=(c.req.query('dates')??'').split(',');
@@ -217,7 +244,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
   if (!store) return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
   if (body.allergies !== undefined && body.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
   const holdAllergies = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), store.id, body.allergies);
-  if (holdAllergies && !holdAllergies.ok) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+  if (holdAllergies && !holdAllergies.ok) return allergyRejection(c, holdAllergies);
   const db = dbFor(c.env, store.id),
     startsAt = new Date(body.startsAt).toISOString();
   const [course,old] = await Promise.all([customerCourse(db,store.id,body.courseId),db
@@ -366,24 +393,35 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       const legacyNote = !existingAllergies ? row.allergy_note?.trim() || null : null;
       const legacyPreserved = action === 'confirm' && !!legacyNote && b.allergies === undefined;
       if (action === 'confirm' && b.allergies !== undefined && b.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
-      const requestedAllergies = action === 'confirm' && b.allergies !== undefined ? await validateReservationAllergies(dbFor(c.env), row.store_id, b.allergies, existingAllergies?.filter(item => item.kind === 'option').map(item => item.value) ?? [], row.allergies_json == null ? row.allergy_note?.trim() : undefined, existingAllergies?.filter(item => item.kind === 'other').map(item => item.value) ?? []) : null;
-      if (requestedAllergies && !requestedAllergies.ok) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+      // 入力の形は、確定済みかどうかより先に確かめる（形が違えば保存せずに 400）。
+      if (action === 'confirm' && b.allergies !== undefined && !restaurantReservationAllergyShapeOk(b.allergies)) return allergyRejection(c, { reason:'invalid', message:'アレルギーを確認してください' });
+      // 確定済みの予約へもう一度送った時は、追加する時点で「お店に入っている答え」と「今送った答え」を比べる。
+      // 少ない・多い・全部なし（空の配列）のどれでも、違えば上書きせずに受付済みと保存済みの内容を返す。
+      if (action === 'confirm' && row.status === 'confirmed' && b.allergies !== undefined) {
+        // 形は上で確かめ済み。混在は 400、保存済みと違えば 409（フォームからの予約と同じ関数）。
+        const resend = confirmedAllergyResend(c, row, b.allergies as RestaurantReservationAllergy[]);
+        if (resend) return resend;
+      }
+      const requestedAllergies = action === 'confirm' && row.status !== 'confirmed' && b.allergies !== undefined ? await validateReservationAllergies(dbFor(c.env), row.store_id, b.allergies, existingAllergies?.filter(item => item.kind === 'option').map(item => item.value) ?? [], row.allergies_json == null ? row.allergy_note?.trim() : undefined, existingAllergies?.filter(item => item.kind === 'other').map(item => item.value) ?? []) : null;
+      if (requestedAllergies && !requestedAllergies.ok) return allergyRejection(c, requestedAllergies);
       let mergedAllergies: RestaurantReservationAllergy[] | null = existingAllergies;
       if (requestedAllergies?.ok) {
-        const merged: RestaurantReservationAllergy[] = existingAllergies ? [...existingAllergies] : row.allergy_note?.trim() ? [{ kind:'other', value:row.allergy_note.trim() }] : [];
-        for (const item of requestedAllergies.values) if (!merged.some(existing => existing.kind === item.kind && existing.value === item.value)) merged.push(item);
-        if (merged.length > 32) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
-        mergedAllergies = merged;
+        // お店が先に記録した品目を守る。「なし」と品目の矛盾は止める（安全側）。
+        const merged = mergeRestaurantReservationAllergies(existingAllergies ?? restaurantReservationAllergiesFromNote(row.allergy_note), requestedAllergies.values);
+        if (!merged.ok) return allergyConflict(c, merged);
+        mergedAllergies = merged.values;
       }
-      if (legacyPreserved && b.allergyNote !== undefined) {
+      // 前の画面の文字（allergyNote）も、すでに入っている答えがある時は同じ整え方・同じ足し合わせ（排他と重複）を通す。
+      if (action === 'confirm' && b.allergyNote !== undefined && (existingAllergies || legacyPreserved)) {
         const text = customerDetailValue(b.allergyNote);
-        if (text && text !== legacyNote) mergedAllergies = [{ kind:'other', value:legacyNote! }, { kind:'other', value:text }];
-      }
-      if (action === 'confirm' && existingAllergies && b.allergyNote !== undefined) {
-        const text = customerDetailValue(b.allergyNote);
-        if (text && text !== row.allergy_note && !existingAllergies.some(item => item.value === text)) {
-          if (existingAllergies.length >= 32 || text.length > 200) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergyNote']);
-          mergedAllergies = [...existingAllergies, { kind:'other', value:text }];
+        if (text) {
+          const base = existingAllergies ?? restaurantReservationAllergiesFromNote(legacyNote);
+          // 前の画面の自由記述は今までどおり200文字まで。読み取れるか・排他・重複は選択式と同じ関数で見る。
+          const checked = validateRestaurantReservationAllergies(restaurantReservationAllergiesFromNote(text), [], undefined, [], { otherMax: 200 });
+          if (!checked.ok) return allergyRejection(c, checked);
+          const merged = mergeRestaurantReservationAllergies(base, checked.values);
+          if (!merged.ok) return allergyConflict(c, merged);
+          if (JSON.stringify(merged.values) !== JSON.stringify(base)) mergedAllergies = merged.values;
         }
       }
       const mergedAllergyNote = mergedAllergies ? restaurantReservationAllergyLabels(mergedAllergies).join('、') || null : null;
@@ -410,7 +448,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       const form=formSnapshot?.form;
       if(form){
         if((b.expectedFormVersion??0)!==form.version)return liffBookingJson(c,{success:false,error:'reservation_form_changed'},409);
-        const problem=restaurantReservationAnswerError(form.definition,{customerName:b.customerName===undefined?row.customer_name:b.customerName,customerPhone:b.customerPhone===undefined?row.customer_phone:b.customerPhone,customerBirthday:b.customerBirthday,allergyNote:mergedAllergies ? (customerDetailValue(b.allergyNote) || (mergedAllergies.length ? 'あり' : null)) : legacyPreserved ? (customerDetailValue(b.allergyNote) || 'あり') : b.allergyNote===undefined?row.allergy_note:b.allergyNote,note:b.note===undefined?row.note:b.note});
+        const problem=restaurantReservationAnswerError(form.definition,{customerName:b.customerName===undefined?row.customer_name:b.customerName,customerPhone:b.customerPhone===undefined?row.customer_phone:b.customerPhone,customerBirthday:b.customerBirthday,allergies:mergedAllergies ?? (b.allergyNote===undefined&&!row.allergy_note?.trim() ? [] : undefined),allergyNote:mergedAllergies ? undefined : legacyPreserved ? (customerDetailValue(b.allergyNote) || 'あり') : b.allergyNote===undefined?row.allergy_note:b.allergyNote,note:b.note===undefined?row.note:b.note});
         if(problem)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:problem},400,['customerName','customerPhone','customerBirthday','allergyNote','note']);
       }
       if (row.customer_version !== b.expectedVersion)
@@ -694,8 +732,14 @@ restaurantCustomerBooking.post('/api/liff/restaurant/referrals',inputJsonBoundar
 /** 保存済み回答の公開版だけから、既存の席予約の口へ渡す。回答の再送も台帳を増やさない。 */
 restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoundary(),async c=>{
  const self=await identity(c);if(self instanceof Response)return self;
- const b=await c.req.json<{formId:string;blockId:string;submissionKey:string}>();
+ const lineUid=self.uid;
+ const b=await c.req.json<{formId:string;blockId:string;submissionKey:string;allergies?:unknown;allergyUnanswered?:unknown}>();
  if(!b || ![b.formId,b.blockId,b.submissionKey].every(v=>typeof v==='string' && v.length>0 && v.length<=200))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['formId','blockId','submissionKey']);
+ // 終わりの画面のアレルギーは「選んだ品目（allergies）」か「一度も答えていない印（allergyUnanswered:true）」のどちらか1つ。両方・印の値違いは断る。
+ if((b.allergyUnanswered!==undefined&&b.allergyUnanswered!==true)||(b.allergyUnanswered===true&&b.allergies!==undefined))return liffBookingInputError(c,{success:false,error:'invalid_form_booking'},400,['allergies']);
+ // フォームにアレルギーの答えが無く店が必須の時、終わりの画面で選んだ物（予約にだけ付ける）。形は確定の口で確かめる。
+ // 形（配列・種類・文字）は、重ねる前・確定済みかどうかより先に確かめる（席の予約の確定と同じ関数）。
+ if(b.allergies!==undefined&&!restaurantReservationAllergyShapeOk(b.allergies))return allergyRejection(c,{reason:'invalid',message:'アレルギーを確認してください'});
  const db=dbFor(c.env);
  const saved=await db.prepare(`SELECT s.id,s.data,v.layout,v.fields FROM form_submit_claims q
  JOIN form_submissions s ON s.id=q.submission_id JOIN friends f ON f.id=s.friend_id
@@ -715,6 +759,16 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
   const mismatch=restaurantFormBookingContactMismatch(inputs,answers);
   return mismatch ? liffBookingInputError(c,{success:false,error:'form_contact_mismatch'},400,[mismatch]) : liffBookingJson(c,{success:false,error:'invalid_booking_answer'},400);
  }
+ // フォームのアレルギーの答えを予約の allergies として渡す。候補に無い物は「そのほか」で残す。
+ const allergyOptions=await accountAllergyOptions(db,store.line_account_id).then(result=>result.options,()=>{logger.warn('restaurant_form_booking.allergy_options_unavailable');return [] as string[];});
+ const formAllergies=restaurantFormBookingAllergies(inputs,answers,allergyOptions);
+ if(!formAllergies)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:`アレルギーは1つ${ALLERGY_TEXT_MAX}文字以内で書いてください`},400,['allergies']);
+ const allergies=[...formAllergies];
+ // 終わりの画面で選んだ答えを足す（同じ物は表記・種別の違いを見ずに1つにする）。形の確かめは確定の口が行う。
+ for(const item of (b.allergies??[]) as RestaurantReservationAllergy[]){
+  // 種類（なし／品目）→整えた後の文字の順に比べる（1本目と同じ関数）。読めない物は確定の口に断らせるため、そのまま渡す。
+  if(typeof item?.value!=='string'||!allergies.some(existing=>sameAllergen(existing.value,item.value)))allergies.push(item);
+ }
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.id+':'+block.id));
  const requestId='form_'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
  const base=new URL(c.req.url);base.pathname='/api/liff/restaurant/holds';
@@ -725,14 +779,57 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  if(old && (old.status!=='pending' || Date.parse(old.hold_expires_at??'')>Date.now())){
    if(old.status==='confirmed'||old.status==='cancelled'){
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
+    // 確定済みへの送り直しは、席の予約と同じ関数・同じ順で中身を確かめる（混在は400・違う答えは409で保存済みを返す）。
+    // 比べないのは、フォームに答えが無く、終わりの画面でも一度も答えていない印（allergyUnanswered）を送った時だけ。
+    // 印も品目も無い送信は「答えなし」として保存済みと比べる（違えば変更は届いていないと返す）。
+    if(old.status==='confirmed'&&!(b.allergyUnanswered===true&&!formAllergies.length)){
+     const resend=confirmedAllergyResend(c,row!,allergies);
+     if(resend)return withConfirmedBooking(await resend);
+    }
     return liffBookingJson(c, {success:true,data:customerBooking(row!)});
    }
    holdId=old.id;version=old.customer_version;
  }else{
    const held=await restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({storeId:picked.storeId,courseId:picked.courseId,guestCount:picked.guestCount,startsAt:picked.startsAt,requestId})},c.env);
-   if(!held.ok)return held;
+   // 仮押さえの口の競合も、同じ依頼の予約が受付済みかを読み直す（受付済みの時だけ予約を付ける）。
+   if(!held.ok)return withConfirmedBooking(held,true);
    const result=await held.json() as {data:{id:string;version:number}};holdId=result.data.id;version=result.data.version;
  }
+ // 店がアレルギーを必須にしていて答えが無い時は、断って終わりにせず、席は押さえたまま選ぶ窓を出すための答えを返す。
+ const allergyField=form.definition.fields.find(field=>field.id==='allergy');
+ const allergyProblem=allergyField?restaurantReservationAnswerError({...form.definition,fields:[allergyField]},{allergies}):null;
+ if(allergyProblem)return liffBookingJson(c,{success:false,error:'allergy_required',message:allergyProblem,allergyLabel:allergyField!.label,allergyOptions},400);
  base.pathname='/api/liff/restaurant/reservations/'+encodeURIComponent(holdId)+'/confirm';
- return restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact})},c.env);
+ return withConfirmedBooking(await restaurantCustomerBooking.request(base.href,{method:'POST',headers,body:JSON.stringify({expectedVersion:version,expectedFormVersion:form.version,...contact,allergies})},c.env));
+ /**
+  * 内容がぶつかった（request_conflict）時は、この回答・この欄から作った依頼（requestId）の予約を、本人・店で読み直し、
+  * 結果を bookingCheck で必ず付ける：受付済み＝'confirmed'（予約も付ける）、取り消し済み＝'cancelled'、
+  * それ以外（予約が無い・押さえのまま）＝'not_confirmed'、読み直せなかった＝'unavailable'（受け付けたか確かめられない）。
+  * 同じ日時の別の予約は見ない。
+  * 仮押さえの口で席が埋まった（slot_conflict）返事でも、同じ鍵の予約がもうある時は同時に送った自分の送信なので、
+  * 満席と言わず bookingCheck:'processing'（処理中。同じ組で送り直すと結果が分かる）か 'cancelled' を付ける。
+  * お客さまの画面は、予約が付いた返事だけを「受付済み」として扱う（取り消し済みなどの競合を予約済みと見せない）。
+  */
+ async function withConfirmedBooking(response:Response,fromHold=false):Promise<Response>{
+  if(response.status!==409)return response;
+  const body=await response.clone().json().catch(()=>null) as Record<string,unknown>|null;
+  if(fromHold&&body?.error==='slot_conflict'){
+   const own=await db.prepare('SELECT status,hold_expires_at FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked!.storeId,lineUid,requestId).first<{status:string;hold_expires_at:string|null}>().catch(()=>undefined);
+   if(own===undefined)return liffBookingJson(c,{...body,bookingCheck:'unavailable'},409);
+   if(own?.status==='cancelled')return liffBookingJson(c,{...body,bookingCheck:'cancelled'},409);
+   if(own?.status==='confirmed'||(own?.status==='pending'&&Date.parse(own.hold_expires_at??'')>Date.now()))return liffBookingJson(c,{...body,bookingCheck:'processing'},409);
+   return response;
+  }
+  if(body?.error!=='request_conflict')return response;
+  let row:CustomerReservationRow|null;
+  try{
+   row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked!.storeId,lineUid,requestId).first<CustomerReservationRow>();
+  }catch(cause){
+   console.error('form booking conflict reload failed',cause);
+   return liffBookingJson(c,{...body,bookingCheck:'unavailable'},409);
+  }
+  if(row?.status==='confirmed')return liffBookingJson(c,{...body,bookingCheck:'confirmed',booking:customerBooking(row)},409);
+  if(row?.status==='cancelled')return liffBookingJson(c,{...body,bookingCheck:'cancelled'},409);
+  return liffBookingJson(c,{...body,bookingCheck:'not_confirmed'},409);
+ }
 });

@@ -2,8 +2,8 @@ import { restaurantAttendanceWarning } from '../services/restaurant-attendance-w
 import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
 import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
-import { restaurantReservationAllergyLabels } from '@line-crm/shared';
-import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { restaurantReservationAllergyLabels, RESTAURANT_RESERVATION_ALLERGY_CODES } from '@line-crm/shared';
+import { attachReservationFriendAllergies, validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
@@ -31,7 +31,7 @@ import { restaurantTableCapacity, validateRestaurantOpeningHours } from '../serv
 import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../services/restaurant-google-hours-source.js';
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
-import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
+import { authenticatedTenantId, hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
 import { filterRowsByStoreIds, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
@@ -648,7 +648,7 @@ export const post__api_restaurant_test_reservations_holds_23 = async (c: Context
   if (!await storeBelongsTo(c, organization.id, body.storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
   if (raw?.allergies !== undefined && raw?.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = raw?.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), body.storeId, raw.allergies);
-  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);
   const db = dbFor(c.env, body.storeId);
   const failure = await phoneIntakeFailure(db, body.storeId, body.startsAt, body.endsAt);
   if (failure) return c.json({ success: false, code: failure, error: failure }, 409);
@@ -690,12 +690,17 @@ export const get__api_restaurant_test_reservations_day_24 = async (c: Context<En
   const from = restaurantCivilTime(date, 0, store!.timezone);
   const to = restaurantCivilTime(date, 1440, store!.timezone);
   const now = new Date();
-  const rows = await db.prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
+  const rows = await db.prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name, m.allergens_json AS course_allergens_json
     FROM rt_reservations r JOIN rt_stores s ON s.id = r.store_id
     LEFT JOIN rt_tables t ON t.id = r.table_id LEFT JOIN rt_menu_items m ON m.id = r.course_id
     WHERE r.store_id = ? AND datetime(r.starts_at) < datetime(?) AND datetime(r.ends_at) > datetime(?)
     ORDER BY r.starts_at, r.id`).bind(storeId, to, from).all();
-  return c.json({ success: true, data: { date, reservations: (rows.results as Array<Record<string, unknown>>).map(row => ({ ...sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }), attendanceWarning: restaurantAttendanceWarning({ ...row, store_timezone: store!.timezone }, now) })), closures: (await closuresForRange(db, storeId, from, to)).map(publicClosure) } });
+  const rowsWithFriends = await attachReservationFriendAllergies(
+    db,
+    organization.tenant_id ?? authenticatedTenantId(c),
+    rows.results as Array<Record<string, unknown>>,
+  );
+  return c.json({ success: true, data: { date, reservations: rowsWithFriends.map(row => ({ ...sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }), attendanceWarning: restaurantAttendanceWarning({ ...row, store_timezone: store!.timezone }, now) })), closures: (await closuresForRange(db, storeId, from, to)).map(publicClosure) } });
 };
 
 export const get__api_restaurant_test_customers_history_25 = async (c: Context<Env, "/api/restaurant-test/customers/history">) => {

@@ -72,6 +72,13 @@ type CommonProps = {
   candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
   /** 候補を読めなかった時、窓の中に出す［もう一度読み込む］。 */
   onRetryCandidates?: () => void
+  /**
+   * 読み込みと関係なく選べる固定の項目の値（「なし」「担当者だけに知らせる」など）。渡すと、読み込み中・失敗の時も
+   * 知らせを一覧の下に出してこの項目だけを選べるまま残す。読み終えていない候補（前のアカウントの残りなど）は並べない。
+   */
+  candidatesFixed?: readonly string[]
+  /** 窓の一覧の下に足す知らせ（同じ欄で選べるほかの種類の候補を読めなかった時など）。一覧は隠さない。 */
+  listNotice?: ReactNode
   createLabel?: (query: string) => string
   onCreate?: (query: string) => void
   defaultOpen?: boolean
@@ -107,20 +114,27 @@ export default function EntitySelect(props: EntitySelectProps) {
   const errorId = `${useId()}-error`
   const previewAccountName = props.accountId === undefined || props.accountId === account?.selectedAccountId ? account?.selectedAccount?.name : undefined
   const heads = splitOptionHeads(options, props.label)
-  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, pill: option.value === '' || isAllOption(option) ? undefined : option.pill, disabled: option.disabled, locked: option.locked,
+  const candidatesUnsettled = props.candidatesStatus === 'loading' || props.candidatesStatus === 'error' || props.candidatesStatus === 'forbidden'
+  /* 選んでいるのが固定の選択肢（すべて・未設定など）なら、候補の読み込みに関係なくその名前で言う。 */
+  const fixedChosen = Boolean(props.candidatesFixed && props.value != null && props.candidatesFixed.includes(String(props.value)) && options.some((option) => option.value === String(props.value)))
+  const shownOptions = props.candidatesFixed && candidatesUnsettled ? options.filter((option) => props.candidatesFixed!.includes(option.value)) : options
+  const items = shownOptions.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, pill: option.value === '' || isAllOption(option) ? undefined : option.pill, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
   const localFolders: EntityPickerFolder[] = [...new Map([
-    ...options.flatMap((option) => option.folders ?? []),
-    ...options.filter((option) => option.folderId && option.folderName)
+    ...shownOptions.flatMap((option) => option.folders ?? []),
+    ...shownOptions.filter((option) => option.folderId && option.folderName)
       .map((option) => ({ id: option.folderId!, name: option.folderName!, color: option.folderColor })),
   ].map((folder) => [folder.id, folder])).values()]
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
+  const candidatesNotice = props.candidatesStatus === 'loading' ? <ListState kind="loading" /> : props.candidatesStatus === 'forbidden' ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : props.candidatesStatus === 'error' ? <ListState kind="error" title={`${noun}を読み込めませんでした`} onRetry={props.onRetryCandidates} /> : undefined
   const common = {
-    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind && props.candidatesStatus !== 'forbidden' ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
+    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: fixedChosen ? 'ready' : props.candidatesStatus, createHref: kind && props.candidatesStatus !== 'forbidden' ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
     disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     confirmLabel: props.confirmLabel, placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
-    // 候補を読み終えるまで・読めなかった時は、窓の候補を知らせに替えて確定を押せなくする（固定の項目だけを選べる状態を作らない）。
-    state: loading ? <p role="status">読み込んでいます。</p> : props.candidatesStatus === 'loading' ? <ListState kind="loading" /> : props.candidatesStatus === 'forbidden' ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : props.candidatesStatus === 'error' ? <ListState kind="error" title={`${noun}を読み込めませんでした`} onRetry={props.onRetryCandidates} /> : undefined,
+    // 固定の項目を渡さない欄は、候補を読み終えるまで・読めなかった時に窓の候補を知らせに替えて確定を押せなくする。
+    state: loading ? <p role="status">読み込んでいます。</p> : props.candidatesFixed ? false : candidatesNotice,
+    // 固定の項目がある欄は知らせを一覧の下に出す。false は「一覧を知らせに替えない」の印（権限なしの既定の知らせにも替えない）。
+    listFooter: props.candidatesFixed || props.listNotice ? <>{props.candidatesFixed ? candidatesNotice : null}{props.listNotice}</> : undefined,
     describedBy: [props['aria-describedby'], error ? errorId : undefined].filter(Boolean).join(' ') || undefined, defaultOpen: props.defaultOpen, valuePrefix: props.valuePrefix, hideSelectedMeta: props.hideSelectedMeta, actionHidden: props.actionHidden,
   }
   const defaultValue = props.values === undefined && (options.some(option => option.value === props.value && isAllOption(option)) || (!props.value && /すべて/.test(props.placeholder ?? '')))

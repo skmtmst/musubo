@@ -1,5 +1,6 @@
 import { ageFromBirthday } from './fixed-friend-fields.js';
 import { phoneProblem } from './phone.js';
+import type { RestaurantReservationAllergy } from './restaurant-reservation-allergies.js';
 
 /** 専用の席予約の設定。管理画面の見本と実際のLIFFが同じ定義を読む。 */
 export const RESTAURANT_RESERVATION_FIELD_IDS=['name','dateTime','guestCount','phone','birthday','allergy','note'] as const;
@@ -26,6 +27,8 @@ export interface RestaurantReservationAnswers {
  customerPhone?:string|null;
  customerBirthday?:string|null;
  allergyNote?:string|null;
+ /** 選んだアレルギー。渡したときは allergyNote より先に見る（文字数は選び方の検査で見る）。 */
+ allergies?:readonly RestaurantReservationAllergy[]|null;
  note?:string|null;
 }
 /** 管理画面の必須設定は、確定APIとLIFFの両方で同じ条件で検査する。 */
@@ -33,6 +36,10 @@ export function restaurantReservationAnswerError(form:RestaurantReservationForm,
  const values={name:answers.customerName,phone:answers.customerPhone,birthday:answers.customerBirthday,allergy:answers.allergyNote,note:answers.note};
  for(const field of form.fields){
   if(!(field.id in values))continue;
+  if(field.id==='allergy'&&answers.allergies!==undefined){
+   if(field.enabled&&field.required&&!answers.allergies?.length)return `${field.label}を選んでください`;
+   continue;
+  }
   const value=values[field.id as keyof typeof values];
   if(value!=null&&typeof value!=='string')return `${field.label}を確認してください`;
   if(field.enabled&&field.required&&!value?.trim())return `${field.label}を入れてください`;

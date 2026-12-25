@@ -62,7 +62,7 @@ describe('送信後アクションの要約・条件検証・候補取得', () =
     expect(describeAction(makeAction('event_booking', { eventId: 'ev-1', op: 'cancel', slotId: 'slot-1' }), LOOKUPS)).toBe('申し込みを取り消す「試食会」（選んだ回）')
     expect(describeAction(makeAction('event_booking', { eventId: 'ev-1', op: 'register' }), LOOKUPS)).toBe('イベントに申し込む「試食会」')
     expect(describeAction(makeAction('send_message', { content: '' }), LOOKUPS)).toBe('本文未入力')
-    expect(describeAction(makeAction('send_template', { templateId: '' }), LOOKUPS)).toBe('テンプレート未選択')
+    expect(describeAction(makeAction('send_template', { templateId: '' }), LOOKUPS)).toBe('テンプレートを送信（テンプレート未選択）')
     expect(describeAction(makeAction('tag', { op: 'add', tagIds: [] }), LOOKUPS)).toBe('タグを追加（タグ未選択）')
     expect(describeAction(makeAction('tag', { op: 'add', tagIds: ['tag-1'] }), LOOKUPS)).toBe('タグを追加「初回案内済み」')
   })
