@@ -6,7 +6,11 @@ export function visitStampDarkInk(color: string): boolean {
 export type VisitStampTier = 'normal' | 'silver' | 'gold';
 export const VISIT_STAMP_TIERS: readonly VisitStampTier[] = ['normal', 'silver', 'gold'];
 export const VISIT_STAMP_TIER_LABELS: Record<VisitStampTier, string> = { normal: 'ノーマル', silver: 'シルバー', gold: 'ゴールド' };
-export interface VisitStampReward { id: string; name: string; stamps: number }
+export interface VisitStampReward {
+  id: string; name: string; stamps: number;
+  /** 共通カードの特典を使える店。無しは全部の店。店だけの特典は、その店だけが入る。 */
+  accountIds?: string[];
+}
 export interface VisitStampMultiplier {
   name?: string; active?: boolean; multiplier: number; from?: string; to?: string; weekdays?: number[];
   startMinute?: number; endMinute?: number;
@@ -65,3 +69,19 @@ export type VisitStampQrResult =
 export interface VisitStampQrStatus {
   qr:VisitStampQr; result:(Extract<VisitStampQrResult,{status:'success'}>&{friendName:string})|null;
 }
+
+/** 共通カードで、統括が決める「店が変えてよい範囲」。 */
+export interface VisitStampGroupPolicy {
+  /** 1個にする金額の下と上（円）。 */
+  minAmountUnit: number; maxAmountUnit: number;
+  /** 来店1回で1個を許すか。 */
+  allowVisitMode: boolean;
+  /** 店だけの特典を許すか。 */
+  allowStoreRewards: boolean;
+  /** 倍率とボーナスを入れて1回に押せる上限。 */
+  maxStampsPerVisit: number;
+}
+/** 共通カードを使う店が独自に決めるたまり方・ボーナス・店だけの特典。見た目・期限・ランクは統括のカードに従う。 */
+export type VisitStampStoreRules = Pick<VisitStampSettings, 'mode' | 'amountUnit' | 'maxPerVisit' | 'maxStackedStamps' | 'stackingOrder' | 'stampInterval' | 'firstVisitBonus' | 'receiptBonus' | 'multipliers' | 'rankMultipliers'> & { rewards: VisitStampReward[] };
+export type VisitStampTransferMode = 'move' | 'zero';
+export interface VisitStampGroupStore { accountId: string; rules: VisitStampStoreRules; transferMode: VisitStampTransferMode; version: number; joinedAt: string }

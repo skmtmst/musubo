@@ -9909,7 +9909,7 @@ CREATE TABLE visit_stamp_cards (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
  settings_json TEXT NOT NULL CHECK(json_valid(settings_json)), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
  write_token TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now'))
-);
+, group_policy_json TEXT CHECK(group_policy_json IS NULL OR json_valid(group_policy_json)));
 
 CREATE TABLE visit_stamp_checkouts (
  kind TEXT NOT NULL CHECK(kind IN ('restaurant','booking')), visit_id TEXT NOT NULL, line_account_id TEXT NOT NULL,
@@ -9922,6 +9922,17 @@ CREATE TABLE visit_stamp_entries (
  actor_id TEXT, reason TEXT NOT NULL, idempotency_key TEXT NOT NULL, original_id TEXT UNIQUE REFERENCES visit_stamp_entries(id),
  visit_key TEXT, expires_at TEXT, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now')),
  UNIQUE(card_id,friend_id,idempotency_key)
+);
+
+CREATE TABLE visit_stamp_group_stores (
+  line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+  card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  rules_json TEXT NOT NULL CHECK(json_valid(rules_json)),
+  previous_card_id TEXT REFERENCES visit_stamp_cards(id),
+  transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('move','zero')),
+  version INTEGER NOT NULL DEFAULT 1,
+  joined_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT(datetime('now'))
 );
 
 CREATE TABLE visit_stamp_paper_photos (
@@ -9979,6 +9990,20 @@ CREATE TABLE visit_stamp_staff_pins (
  line_account_id TEXT NOT NULL REFERENCES line_accounts(id), staff_id TEXT NOT NULL REFERENCES staff_members(id),
  salt TEXT NOT NULL, hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, locked_until TEXT,
  updated_at TEXT NOT NULL DEFAULT(datetime('now')), PRIMARY KEY(line_account_id,staff_id)
+);
+
+CREATE TABLE visit_stamp_transfers (
+  id TEXT PRIMARY KEY,
+  reason TEXT NOT NULL CHECK(reason IN ('store_card','same_person')),
+  from_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  from_friend_id TEXT NOT NULL,
+  to_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  to_friend_id TEXT NOT NULL,
+  line_account_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(amount>=0),
+  occasion TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(from_card_id,from_friend_id,occasion)
 );
 
 CREATE TABLE visit_stamp_visit_queue (
@@ -12932,6 +12957,8 @@ CREATE UNIQUE INDEX uq_google_calendar_connections_active_staff
   ON google_calendar_connections (staff_id)
   WHERE staff_id IS NOT NULL AND is_active = 1;
 
+CREATE INDEX visit_stamp_group_stores_card ON visit_stamp_group_stores(card_id);
+
 CREATE UNIQUE INDEX visit_stamp_one_paper ON visit_stamp_paper_requests(card_id,friend_id) WHERE status IN ('pending','approved');
 
 CREATE UNIQUE INDEX visit_stamp_one_visit ON visit_stamp_entries(card_id,friend_id,visit_key) WHERE kind='visit';
@@ -12940,6 +12967,8 @@ CREATE INDEX visit_stamp_qr_account ON visit_stamp_qr_codes(line_account_id);
 
 CREATE UNIQUE INDEX visit_stamp_qr_one_active
   ON visit_stamp_qr_codes(card_id,line_account_id,kind,session_id) WHERE status='active';
+
+CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id,to_friend_id);
 
 CREATE INDEX workflow_customer_deletion_digest ON operation_audit(target_kind, json_extract(CASE WHEN json_valid(detail_json) THEN detail_json ELSE '{}' END,'$.recipientDigest'));
 
