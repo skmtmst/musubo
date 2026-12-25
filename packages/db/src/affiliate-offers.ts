@@ -686,6 +686,7 @@ export async function holdApprovalNotice(
  * 成果の承認の知らせの待ちの行を消す文。eventWhere は conversion_events ce の行を選ぶ条件。
  * keep が 'current' なら、今も承認済みの成果の今の版の待ちの行だけを残す（判断を変えた時）。'none' なら全部の版を消す（成果を消す時）。
  * 消すのは待ちの印の行だけで、送った・送信中・分からない・断られた記録は残す。成果の行を消す時は、成果の行より先に流す。
+ * 地点に店の無い成果の行は店も空なので、店の空の行も候補に入れ、成果と店は中の条件で確かめる。
  */
 export function dropHeldApprovalNotices(
   db: D1Database,
@@ -699,7 +700,7 @@ export function dropHeldApprovalNotices(
     : '';
   return db.prepare(
     `DELETE FROM outbound_send_requests
-      WHERE line_account_id IN (SELECT ${heldNoticeAccountSql('ce')} FROM conversion_events ce WHERE ${eventWhere})
+      WHERE (line_account_id IS NULL OR line_account_id IN (SELECT ${heldNoticeAccountSql('ce')} FROM conversion_events ce WHERE ${eventWhere}))
         AND status = 'failed' AND failure_code = ?
         AND EXISTS (SELECT 1 FROM conversion_events ce
                      WHERE ${eventWhere}

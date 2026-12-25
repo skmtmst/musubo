@@ -206,4 +206,55 @@ describe('承認の知らせを送る店', () => {
     expect(LineClientMock).not.toHaveBeenCalled();
     expect(pushMessage).not.toHaveBeenCalled();
   });
+  /** 店の無い古い友だちを、どの店の友だちと読むか。既定の店の番号だけを返す DB。 */
+  const legacyDb = (defaultAccountId: string | null) => {
+    const first = vi.fn(async () => (defaultAccountId ? { id: defaultAccountId } : null));
+    const statement = { first, bind: () => statement };
+    return { prepare: vi.fn(() => statement) } as unknown as D1Database;
+  };
+  const recipient = (affiliateAccount: string | null, friendAccount: string | null) => {
+    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff', friend_id: 'friend', line_account_id: affiliateAccount });
+    dbMocks.getFriendById.mockResolvedValue({ id: 'friend', line_user_id: 'Ufriend', line_account_id: friendAccount });
+  };
+
+  it('友だちの前の店が止まっていても、店が違えば黙って送らないのではなく、送り先が分からないと返す', async () => {
+    recipient('acct-2', 'acct-1');
+    dbMocks.getLineAccountById.mockResolvedValue({ id: 'acct-1', channel_access_token: null, is_active: 0 });
+    await expect(notifyAffiliateApproval(DB, env, 'aff', 'Offer', 100)).resolves.toBe('recipient_unknown');
+    expect(dbMocks.getLineAccountById).not.toHaveBeenCalled();
+    expect(pushMessage).not.toHaveBeenCalled();
+  });
+
+  it('店の無い古い友だちは、既定の店が紹介者の今の店だと確かめられた時だけ、今まで通り既定のトークンで送る', async () => {
+    recipient('acct-1', null);
+    await expect(notifyAffiliateApproval(legacyDb('acct-1'), env, 'aff', 'Offer', 100)).resolves.toBeUndefined();
+    expect(LineClientMock).toHaveBeenCalledWith('env-token');
+    expect(pushMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['既定の店が別の店の', 'acct-9'],
+    ['既定の店が無い', null],
+  ])('店の無い古い友だちは、%s時、既定のトークンで送らず、送り先が分からないと返す', async (_label, defaultAccount) => {
+    recipient('acct-1', null);
+    await expect(notifyAffiliateApproval(legacyDb(defaultAccount), env, 'aff', 'Offer', 100)).resolves.toBe('recipient_unknown');
+    expect(LineClientMock).not.toHaveBeenCalled();
+  });
+
+  it('店の無い古い紹介者は、友だちの店が既定の店の時だけ、その店から送る', async () => {
+    recipient(null, 'acct-1');
+    dbMocks.getLineAccountById.mockResolvedValue({ id: 'acct-1', channel_access_token: 'acct-1-token', is_active: 1 });
+    await expect(notifyAffiliateApproval(legacyDb('acct-1'), env, 'aff', 'Offer', 100)).resolves.toBeUndefined();
+    expect(LineClientMock).toHaveBeenCalledWith('acct-1-token');
+    vi.clearAllMocks();
+    recipient(null, 'acct-1');
+    await expect(notifyAffiliateApproval(legacyDb('acct-9'), env, 'aff', 'Offer', 100)).resolves.toBe('recipient_unknown');
+    expect(pushMessage).not.toHaveBeenCalled();
+  });
+
+  it('紹介者も友だちも店の無い古い組み合わせは、今まで通り既定のトークンで送る', async () => {
+    recipient(null, null);
+    await expect(notifyAffiliateApproval(legacyDb(null), env, 'aff', 'Offer', 100)).resolves.toBeUndefined();
+    expect(LineClientMock).toHaveBeenCalledWith('env-token');
+  });
 });

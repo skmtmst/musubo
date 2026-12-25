@@ -184,4 +184,22 @@ describe('待ちの行の置き場所と消し方', () => {
     await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev'], 'none').run();
     expect(keys()).toEqual(['wait-ev-2']);
   });
+
+  it('店の無い地点の成果でも、その成果の待ちの行を消す。ほかの成果の店の無い行と、ほかの店の行は残す', async () => {
+    sqlite.exec(`INSERT INTO conversion_points (id, name, event_type, value, line_account_id) VALUES ('point-none', '店の無い地点', 'purchase', 100, NULL)`);
+    const none = (id: string) => sqlite.prepare(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, created_at)
+      VALUES (?, 'point-none', 'friend-1', 'affiliate-1', 'r', 'approved', ?, ?)`).run(id, AT, AT);
+    none('ev-none');
+    none('ev-none-2');
+    event('ev');
+    waiting('wait-none', 'ev-none', AT);
+    waiting('wait-none-2', 'ev-none-2', AT);
+    waiting('wait-ev', 'ev', AT);
+    sqlite.exec(`UPDATE outbound_send_requests SET line_account_id = NULL WHERE idempotency_key IN ('wait-none', 'wait-none-2')`);
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id = 'ev-none'`);
+    await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev-none'], 'current').run();
+    expect(keys()).toEqual(['wait-ev', 'wait-none-2']);
+    await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev-none-2'], 'none').run();
+    expect(keys()).toEqual(['wait-ev']);
+  });
 });
