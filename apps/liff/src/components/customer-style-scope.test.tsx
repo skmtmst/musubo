@@ -17,6 +17,7 @@ it.each([
   ['standard', 'メニュー・お店の確認待ち'], ['ec', 'メニュー・お店の確認待ち'],
   ['restaurant', 'コース・お店の確認待ち'], ['salon', 'メニュー・お店の確認待ち'],
   ['consult', '面談の種類・確認待ち'], ['lesson', 'クラス・確認待ち'],
+  ['hotel', 'プラン・フロントの確認待ち'],
 ])('公開APIの正式業種 %s を使い、URLの業種を採用しない', async (style, text) => {
   window.history.replaceState(null, '', '/?style=restaurant');
   vi.mocked(api.liffConfig).mockResolvedValue(config(style));

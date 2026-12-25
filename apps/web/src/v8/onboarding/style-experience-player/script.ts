@@ -109,6 +109,24 @@ const consultRow = (state: StyleRow['state']): StyleRow => ({ id: 'row-hina', ti
 const consultKpis = (results: number, week: number, newBookings: number) =>
   kpis(['bookings', 4, '件'], ['resultPending', results, '件'], ['weekBookings', week, '件'], ['noShowRate', 3, '', '3%'], ['newBookings', newBookings, '件'])
 
+const HOTEL_MENU = menu('dayuse', '日帰りプラン', 60, 8800, 'ラウンジと休憩のご利用', 1)
+const hotelBoard = (state: 'pending' | 'booked' | 'active' | 'done', withNew: boolean): StyleBoard => ({
+  from: '10:00', to: '16:00',
+  columns: [
+    { id: 'aoi', name: '見本 あおい', initial: 'あ', tone: 'blue', count: withNew ? 2 : 1, next: '次の空き 14:00' },
+    { id: 'kai', name: '見本 かい', initial: 'か', tone: 'green', count: 1, next: '次の空き 11:00' },
+  ],
+  entries: [
+    { id: 'h-1', columnId: 'aoi', start: '11:00', end: '12:00', name: '見本 ゆい', menu: '日帰りプラン', state: 'done', stateLabel: 'ご利用済み' },
+    { id: 'h-2', columnId: 'kai', start: '15:00', end: '16:00', name: '見本 そら', menu: '貸切スパプラン', state: 'booked', stateLabel: '確定' },
+    ...(withNew ? [{ id: 'h-new', columnId: 'aoi', start: '13:00', end: '14:00', name: '見本 みお', menu: '日帰りプラン', state, stateLabel: state === 'pending' ? '承認待ち' : state === 'done' ? 'ご利用済み' : state === 'active' ? 'ご利用中' : '確定', selected: true }] : []),
+  ],
+  free: [],
+})
+const hotelRow = (state: StyleRow['state']): StyleRow => ({ id: 'row-mio', time: '13:00', name: '見本 みお', course: '日帰りプラン', staff: '見本 あおい', state, highlight: true })
+const hotelKpis = (bookings: number, attention: number, week: number, newBookings: number) =>
+  kpis(['bookings', bookings, '件'], ['attention', attention, '件'], ['weekBookings', week, '件'], ['noShowRate', 2, '', '2%'], ['newBookings', newBookings, '件'])
+
 /* ── 教室（最小版だけ。クラスの予約の LIFF は描く部分の切り出しの後） ───────────────── */
 
 const lessonKpis = (attendance: number, occupancy: number, newBookings: number) =>
@@ -140,12 +158,13 @@ const ecDashboard = (friends: number, orders: number, sent: number): DashboardSc
 
 export const STYLE_EXPERIENCE_SCRIPT: StyleExperienceScript = {
   version: 1,
-  order: ['restaurant', 'salon', 'consult', 'lesson', 'standard', 'ec'],
+  order: ['restaurant', 'salon', 'consult', 'lesson', 'hotel', 'standard', 'ec'],
   tabs: [
     { label: '飲食店', styles: ['restaurant'] },
     { label: 'サロン', styles: ['salon'] },
     { label: '面談・相談', styles: ['consult'] },
     { label: '教室・レッスン', styles: ['lesson'] },
+    { label: 'ホテル', styles: ['hotel'] },
     { label: '標準・EC', styles: ['standard', 'ec'] },
   ],
   styles: {
@@ -295,6 +314,49 @@ export const STYLE_EXPERIENCE_SCRIPT: StyleExperienceScript = {
         { step: 'thanks', ms: 4000, line: 'お礼の文と時刻の見本です（自動で送る機能の有無と条件は確認中です）', phone: { part: 'line-talk', data: { richMenu: true, caption: '翌日 12:00', messages: [{ from: 'shop', starter: 'reminder-thanks', text: '昨日はご参加ありがとうございました。ご質問がありましたら、このトークでお知らせください。', time: '12:00' }] } }, dashboard: { kpis: lessonKpis(0, 80, 2) } },
       ],
       richMenu: menuButtons('lesson'),
+    },
+    hotel: {
+      label: 'ホテル',
+      account: 'musubo ホテル',
+      can: [
+        { text: 'プランと日時を選んで、LINE から予約の申し込みを受けられます', basis: 'apps/liff/src/components/menu-list・date-time-picker' },
+        { text: 'フロントごとの盤と一覧で予約を見て、承認やご利用を記録できます', basis: 'STYLE_DEFAULT_METRIC_IDS.hotel.attention・StaffBoard・TodayList' },
+        { text: '前日の案内とご利用のお礼の文を用意できます（お礼を自動で送る機能の有無と条件は確認中です）', basis: "standardStarter('hotel').reminder-day-before・reminder-thanks" },
+      ],
+      steps: [{ key: 'reserve', label: '予約' }, { key: 'accept', label: '承認' }, { key: 'remind', label: 'リマインド' }, { key: 'visit', label: 'ご利用' }, { key: 'thanks', label: 'お礼' }],
+      scenes: [
+        {
+          step: 'reserve', ms: 3500, line: 'プランと日時を選んで予約を申し込みます',
+          phone: { part: 'booking-datetime', data: { menu: HOTEL_MENU, staffName: null, closedDates: [], closedWeekdays: [], view: 'list', slots: [slot(1, '11:00'), slot(1, '13:00'), slot(1, '14:00'), slot(2, '11:00'), slot(3, '13:00')] } },
+          dashboard: { kpis: hotelKpis(5, 1, 14, 1) },
+          board: { kind: 'staff-board', data: hotelBoard('pending', false) },
+        },
+        {
+          step: 'accept', ms: 3500, line: 'フロントが確認して承認します',
+          phone: { part: 'booking-facts', title: 'ご予約', step: 4, steps: ['プラン', 'フロント', '日時', '確認'], data: { heading: 'リクエストを受け付けました', done: true, facts: [{ label: 'プラン', value: '日帰りプラン' }, { label: 'フロント', value: '見本 あおい' }, { label: '日時', at: { day: 1, time: '13:00' } }, { label: '状態', value: 'フロントの確認待ち' }] } },
+          dashboard: { kpis: hotelKpis(6, 1, 15, 2), rows: [hotelRow({ label: '承認待ち', tone: 'warning' })], side: [{ id: 'new-bookings', title: '新着予約', rows: [{ label: '見本 みお さま', value: '日帰りプラン・13:00' }] }] },
+          board: { kind: 'staff-board', data: hotelBoard('booked', true) },
+        },
+        {
+          step: 'remind', ms: 3500, line: '設定すると、前日の案内を送れます（初期セットは停止中）',
+          phone: { part: 'line-talk', data: { caption: '前日 18:00', messages: [{ from: 'shop', starter: 'reminder-day-before', text: '明日のご予約についてご案内します。お会いできるのを楽しみにしています。', time: '18:00' }], richMenu: true } },
+          dashboard: { kpis: hotelKpis(6, 0, 15, 2), rows: [hotelRow({ label: '確定', tone: 'info' })] },
+          board: { kind: 'staff-board', data: hotelBoard('booked', true) },
+        },
+        {
+          step: 'visit', ms: 3500, line: 'ご利用を記録します',
+          phone: { part: 'line-talk', data: { caption: '前日 18:00', messages: [{ from: 'shop', starter: 'reminder-day-before', text: '明日のご予約についてご案内します。お会いできるのを楽しみにしています。', time: '18:00' }], richMenu: true } },
+          dashboard: { kpis: hotelKpis(6, 0, 15, 2), rows: [hotelRow({ label: 'ご利用済み', tone: 'success' })] },
+          board: { kind: 'staff-board', data: hotelBoard('active', true) },
+        },
+        {
+          step: 'thanks', ms: 4000, line: 'お礼の文と時刻の見本です（自動で送る機能の有無と条件は確認中です）',
+          phone: { part: 'line-talk', data: { caption: '翌日 12:00', messages: [{ from: 'shop', starter: 'reminder-thanks', text: '昨日はご利用ありがとうございました。またのお越しをお待ちしています。', time: '12:00' }], richMenu: true } },
+          dashboard: { kpis: hotelKpis(6, 0, 15, 2), rows: [hotelRow({ label: 'ご利用済み', tone: 'success' })] },
+          board: { kind: 'staff-board', data: hotelBoard('done', true) },
+        },
+      ],
+      richMenu: menuButtons('hotel'),
     },
     standard: {
       label: '標準',

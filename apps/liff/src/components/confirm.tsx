@@ -259,7 +259,7 @@ export default function Confirm({
           {policyReady && paymentOptions ? paymentOptions.allowedMethods.map(method => <FormChoiceRow key={method} selected={paymentMethod === method}>
             <ChoiceInput type="radio" name="payment-method" value={method} checked={paymentMethod === method} required disabled={submitting}
               onChange={() => setPaymentChoice({ key: currentPolicyKey, method })} />
-            {method === 'online' ? 'オンラインで先に払う' : 'お店で払う'}
+            {method === 'online' ? 'オンラインで先に払う' : style === 'hotel' ? words.payOnsite : 'お店で払う'}
           </FormChoiceRow>) : null}
           {policyReady && missingPaymentOptions ? <p role="alert" className="text-[13px] leading-6 text-danger">
             お支払い方法を読み込めませんでした。<Button variant="link" onClick={() => { setPolicyState('loading'); setPolicyRetry(n => n + 1); }}>もう一度</Button>

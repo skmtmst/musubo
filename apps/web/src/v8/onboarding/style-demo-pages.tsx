@@ -10,19 +10,20 @@ import { Steps } from '@/components/templates/steps'
 import { Check } from 'lucide-react'
 import { styleTerm } from '@/lib/terms'
 import { RestaurantFollowupDemo } from '@/v8/restaurant/line-followup/public/demo'
-import { ConsultAfterDemo, ConsultOperationDemo, EcAfterDemo, EcOperationDemo, LessonAfterDemo, LessonOperationDemo, RestaurantAfterDemo, SalonAfterDemo, SalonOperationDemo, StandardAfterDemo } from './style-operation-demo'
+import { ConsultAfterDemo, ConsultOperationDemo, EcAfterDemo, EcOperationDemo, HotelAfterDemo, HotelOperationDemo, LessonAfterDemo, LessonOperationDemo, RestaurantAfterDemo, SalonAfterDemo, SalonOperationDemo, StandardAfterDemo } from './style-operation-demo'
 import StyleChoiceVideo from './style-choice-video'
 import { STYLE_EXPERIENCE_SCRIPT } from './style-experience-player'
 import StyleSettingDemo from './style-setting-demo'
 import styles from './style-demo-pages.module.css'
 
-const afterLabel: Record<AccountStyle, string> = { restaurant: '来店のあとも', salon: '来店のあとも', consult: '相談のあとも', lesson: 'レッスンのあとも', standard: '問い合わせのあとも', ec: '注文のあとも' }
+const afterLabel: Record<AccountStyle, string> = { restaurant: '来店のあとも', salon: '来店のあとも', consult: '相談のあとも', lesson: 'レッスンのあとも', hotel: 'ご利用のあとも', standard: '問い合わせのあとも', ec: '注文のあとも' }
 const labelsFor = (style: AccountStyle) => ['できること', '設定のしかた', style === 'restaurant' ? 'LINE来店フォロー' : style === 'standard' ? 'お知らせを作る' : 'よく使う操作', afterLabel[style], '見本から始める']
 const headings: Record<AccountStyle, string[]> = {
  restaurant: ['席と人数で、予約を受ける', '予約を受ける準備をする', 'LINE来店フォローで、かんたんに作る', '来店のあとも、つながりが続く', 'お店に合う見本から始められる'],
  salon: ['メニューと担当で、予約を受ける', '予約を受ける準備をする', '担当ごとの予定を確認する', '来店のあとも、つながりが続く', 'サロンに合う見本から始められる'],
  consult: ['相談の予約を、わかりやすく受ける', '相談を受ける準備をする', '相談の予定を確認する', '相談のあとも、つながりが続く', '相談に合う見本から始められる'],
  lesson: ['レッスンの予定と予約をまとめる', 'イベントを受け付ける準備をする', 'クラスの予定を確認する', 'レッスンのあとも、つながりが続く', '教室に合う見本から始められる'],
+ hotel: ['プランと日時で、予約を受ける', '予約を受ける準備をする', 'フロントで予約を確認する', 'ご利用のあとも、つながりが続く', 'ホテルに合う見本から始められる'],
  standard: ['問い合わせとお知らせを、ひとつに', 'お客さまを分類する準備をする', 'お知らせを作る', '問い合わせのあとも、つながりが続く', '使い方に合う見本から始められる'],
  ec: ['注文とお問い合わせを確認する', `${styleTerm('ec', 'V12')}を分類する準備をする`, '商品の案内を用意する', '注文のあとも、つながりが続く', 'お店に合う見本から始められる'],
 }
@@ -31,6 +32,7 @@ const content: Record<AccountStyle, { setting: string; operation: string; after:
   salon: { setting: 'メニューと担当者、受付時間を設定します。', operation: '担当ごとの予定を確認します。', after: '来店を記録し、次のご案内に備えます。', feature: '担当とメニューに合わせた見本から始められます。' },
   consult: { setting: '相談のメニューと受付時間を設定します。', operation: 'オンラインまたは対面の相談予約を確認します。', after: '面談の結果を確認し、次のご案内に備えます。', feature: '相談の使い方に合わせた見本から始められます。' },
   lesson: { setting: 'イベント予約を使う場合は、受付の予定を設定します。', operation: 'クラスの予定と出席を確認します。', after: 'レッスンの出席を記録します。', feature: 'クラスと出欠に合わせた見本から始められます。' },
+  hotel: { setting: 'プランとフロントの担当枠、受付時間を設定します。', operation: '届いた予約をフロントで確認し、承認します。', after: 'ご利用を記録し、次のご案内に備えます。', feature: 'プランとフロントの受付に合わせた見本から始められます。' },
   standard: { setting: 'お客さまを分類するタグを作れます。', operation: 'お知らせの文とプレビューを確認します。', after: 'お問い合わせを受信箱で確認し、担当者が返事します。', feature: '使い方に合わせた見本と画面から始められます。' },
   ec: { setting: `${styleTerm('ec', 'V12')}を分類するタグを作れます。`, operation: '商品の案内を用意します。', after: '注文の数とお問い合わせを確認します。', feature: 'お店の使い方に合わせた見本から始められます。' },
 }
@@ -80,11 +82,13 @@ export default function StyleDemoPages({ accountName, accountLabel, viewing, pag
         : safePage === 2 && viewing === 'salon' ? <SalonOperationDemo />
         : safePage === 2 && viewing === 'consult' ? <ConsultOperationDemo />
         : safePage === 2 && viewing === 'lesson' ? <LessonOperationDemo />
+        : safePage === 2 && viewing === 'hotel' ? <HotelOperationDemo />
         : safePage === 2 && viewing === 'ec' ? <EcOperationDemo />
         : safePage === 3 && viewing === 'restaurant' ? <RestaurantAfterDemo />
         : safePage === 3 && viewing === 'salon' ? <SalonAfterDemo />
         : safePage === 3 && viewing === 'consult' ? <ConsultAfterDemo />
         : safePage === 3 && viewing === 'lesson' ? <LessonAfterDemo />
+        : safePage === 3 && viewing === 'hotel' ? <HotelAfterDemo />
         : safePage === 3 && viewing === 'standard' ? <StandardAfterDemo />
         : safePage === 3 && viewing === 'ec' ? <EcAfterDemo />
         : safePage === 4 ? <Card layout="vertical" padding="default" gap="normal" aria-label="見本から始める案内">

@@ -70,7 +70,7 @@ export async function loadStyleSetupProgress(accountId: string, style: AccountSt
 async function loadOtherStyleSetupProgress(accountId: string, style: Exclude<AccountStyle, 'restaurant'>, reader: Reader): Promise<StyleSetupProgress> {
   const { read } = reader
   if (style === 'standard') return { style, steps: {} }
-  if (style === 'salon' || style === 'consult') {
+  if (style === 'salon' || style === 'consult' || style === 'hotel') {
     const [menusResponse, staffResponse, accountResponse, googleHoursResponse] = await Promise.all([
       read(() => bookingApi.listMenus(accountId)), read(() => bookingApi.listStaff(accountId)),
       read(() => api.lineAccounts.get(accountId)),
@@ -87,9 +87,9 @@ async function loadOtherStyleSetupProgress(accountId: string, style: Exclude<Acc
     const slots = both(hasMenus, hasStaff, linked, hours)
     return { style, steps: {
       hours: googleHoursResponse,
-      attributes: evidence(style === 'salon' ? hasMenus : slots, style === 'salon' ? menus === null ? 'メニューを読み込めていません' : '有効なメニューを登録してください' : slots === null ? '面談枠の設定を読み込めていません' : '担当者と面談できる時間を設定してください'),
-      friendAdd: evidence(style === 'salon' ? hasStaff : bookingUrl, style === 'salon' ? staff === null ? '担当者を読み込めていません' : '有効な担当者を登録してください' : bookingUrl === null ? '予約ページを確認できていません' : 'LINEの予約ページを設定してください'),
-      scenario: evidence(both(slots, bookingUrl), slots === null || bookingUrl === null ? '予約受付の設定を確認できていません' : '担当するメニュー・営業時間・予約ページを確認してください'),
+      attributes: evidence(style === 'consult' ? slots : hasMenus, style === 'hotel' ? menus === null ? 'プランを読み込めていません' : '有効なプランを登録してください' : style === 'salon' ? menus === null ? 'メニューを読み込めていません' : '有効なメニューを登録してください' : slots === null ? '面談枠の設定を読み込めていません' : '担当者と面談できる時間を設定してください'),
+      friendAdd: evidence(style === 'consult' ? bookingUrl : hasStaff, style === 'hotel' ? staff === null ? 'フロントの担当を読み込めていません' : 'フロントの担当枠を登録してください' : style === 'salon' ? staff === null ? '担当者を読み込めていません' : '有効な担当者を登録してください' : bookingUrl === null ? '予約ページを確認できていません' : 'LINEの予約ページを設定してください'),
+      scenario: evidence(both(slots, bookingUrl), slots === null || bookingUrl === null ? '予約受付の設定を確認できていません' : style === 'hotel' ? '担当するプラン・営業時間・予約ページを確認してください' : '担当するメニュー・営業時間・予約ページを確認してください'),
     } }
   }
   if (style === 'lesson') {

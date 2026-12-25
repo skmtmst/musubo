@@ -7,13 +7,13 @@ import { standardStarter } from '../../../../../worker/src/services/style-starte
 import { STYLE_EXPERIENCE_SCRIPT as script } from './script'
 import { FORBIDDEN_DEMO_TEXT, collectStrings } from './demo-guard.fixture'
 
-const INDUSTRY = ['restaurant', 'salon', 'consult', 'lesson'] as const
+const INDUSTRY = ['restaurant', 'salon', 'consult', 'lesson', 'hotel'] as const
 
 describe('スタイル体験の見本の台本', () => {
-  it('6 つのスタイルを全部持ち、札は 5 つ（標準・EC は 1 つの札で続けて流す）', () => {
+  it('7 つのスタイルを全部持ち、札は 6 つ（標準・EC は 1 つの札で続けて流す）', () => {
     expect([...script.order].sort()).toEqual([...ACCOUNT_STYLES].sort())
     expect(Object.keys(script.styles).sort()).toEqual([...ACCOUNT_STYLES].sort())
-    expect(script.tabs.map(tab => tab.styles)).toEqual([['restaurant'], ['salon'], ['consult'], ['lesson'], ['standard', 'ec']])
+    expect(script.tabs.map(tab => tab.styles)).toEqual([['restaurant'], ['salon'], ['consult'], ['lesson'], ['hotel'], ['standard', 'ec']])
   })
 
   it('スタイルと札の名前が画面の言葉（styleTerm V01）と同じ', () => {

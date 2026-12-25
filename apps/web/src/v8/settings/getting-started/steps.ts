@@ -195,6 +195,11 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
       replace('friendAdd', '面談の URL を用意する', '予約ページを確認する', '予約ページを開く', '/booking/menus', '面談の予約ページを確認している', '面談の予約ページを開き、案内するURLを確認します。')
       replace('scenario', '面談の受付を確認する', '受付枠を公開する', '予約設定を開く', '/booking/menus?tab=hours', '面談の受付枠を公開し、受付を確認している', '面談の受付枠を公開し、予約できるか確認します。')
       break
+    case 'hotel':
+      replace('attributes', 'プランを登録する', '予約で受け付けるプランを決める', '予約設定を開く', '/booking/menus', '予約プランが登録されている', '予約で受け付けるプランを登録します。')
+      replace('friendAdd', 'フロントの担当枠を登録する', '予約を受け付けるフロントを決める', '担当者を開く', '/booking/menus?tab=staff', 'フロントの担当枠が登録されている', 'フロントの担当枠を登録します。')
+      replace('scenario', '予約の受付を確認する', '受付枠と予約ページを用意する', '予約設定を開く', '/booking/menus?tab=hours', '受付枠と予約ページを確認している', '受付枠を設定し、予約ページから受け付けられるか確認します。')
+      break
     case 'ec':
       replace('attributes', 'ストアをつなぐ', 'ECストアの連携を設定する', 'EC連携を開く', '/ec-commerce', 'ECストアの連携を設定している', 'ECストアをつなぎ、連携の設定を確認します。')
       replace('friendAdd', 'ストアの商品を確認する', 'つないだストアの商品を確認する', 'EC連携を開く', '/ec-commerce', 'つないだストアの商品を確認している', 'つないだECストアの商品を確認します。')

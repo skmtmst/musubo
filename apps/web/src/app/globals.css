@@ -191,7 +191,7 @@
   --sample-restaurant-bg: #f6efe4; --sample-restaurant-ink: #7a4b16;
   --sample-salon-bg: #f3ecf3; --sample-salon-ink: #6b3a68;
   --sample-consult-bg: #eaf1f8; --sample-consult-ink: #24527a;
-  --sample-lesson-bg: #eaf5ef; --sample-lesson-ink: #1f6b46;
+  --sample-lesson-bg: #eaf5ef; --sample-lesson-ink: #1f6b46; --sample-hotel-bg: #e8ecf2; --sample-hotel-ink: #3a4b63;
   /*
    * 回答の選択肢の緑。白地に文字として載るので AA の 4.5:1 が要る。
    * 以前の #00a947 は 3.1:1。色あいはそのままに濃くした（4.64:1）。

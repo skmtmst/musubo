@@ -33,6 +33,7 @@ const SAMPLE_TAGS: Record<AccountStyle, string[]> = {
   salon: ['新規のお客さま', 'リピーター', 'しばらく来ていない'],
   consult: ['資料を見た', '面談済み', '検討中'],
   lesson: ['体験に参加', '入会済み', '振替を希望'],
+  hotel: ['初めてのご利用', 'リピーター', 'お問い合わせあり'],
 };
 /** ⑤友だち追加から始めるシナリオの見本。ごあいさつ（④）のあとに届く 2 通。 */
 const SAMPLE_SCENARIO_STEPS: Record<AccountStyle, [string, string]> = {
@@ -42,6 +43,7 @@ const SAMPLE_SCENARIO_STEPS: Record<AccountStyle, [string, string]> = {
   salon: ['友だち追加ありがとうございました。ご予約は、下のメニューの「予約する」からできます。', 'スタイルのご相談も、このトークで受け付けています。お気軽にお送りください。'],
   consult: ['友だち追加ありがとうございました。面談のご予約は、下のメニューの「面談を予約する」からできます。', '資料やよくある質問は、下のメニューからご覧いただけます。ご質問はこのトークでも受け付けています。'],
   lesson: ['友だち追加ありがとうございました。クラスのご予約は、下のメニューの「クラスを予約する」からできます。', 'スケジュールは、下のメニューからご覧いただけます。体験のご相談もこのトークで受け付けています。'],
+  hotel: ['友だち追加ありがとうございました。ご予約は、下のメニューの「予約する」からできます。', 'ご利用案内やアクセスは、下のメニューからご覧いただけます。ご質問はこのトークでも受け付けています。'],
 };
 export function isCustomerUri(value: unknown): value is string {
   if (typeof value !== 'string') return false;
@@ -55,8 +57,9 @@ export function standardStarter(style: AccountStyle): StarterDefinition {
     salon: 'サロン',
     consult: 'ご相談',
     lesson: 'レッスン',
+    hotel: 'ホテル',
   };
-  const welcome = style === 'ec' ? '友だち追加ありがとうございます。商品やご利用ガイドは、下のメニューからご覧いただけます。' : style === 'standard' ? '友だち追加ありがとうございます。お知らせ・お申し込み・お問い合わせは、下のメニューからご確認いただけます。' : style === 'consult' ? '友だち追加ありがとうございます。面談のご予約・資料は、下のメニューからご確認いただけます。' : `こんにちは。${names[style]}へのお問い合わせありがとうございます。ご希望をお知らせください。`;
+  const welcome = style === 'ec' ? '友だち追加ありがとうございます。商品やご利用ガイドは、下のメニューからご覧いただけます。' : style === 'standard' ? '友だち追加ありがとうございます。お知らせ・お申し込み・お問い合わせは、下のメニューからご確認いただけます。' : style === 'consult' ? '友だち追加ありがとうございます。面談のご予約・資料は、下のメニューからご確認いただけます。' : style === 'hotel' ? '友だち追加ありがとうございます。ご予約やご利用案内は、下のメニューからご確認いただけます。' : `こんにちは。${names[style]}へのお問い合わせありがとうございます。ご希望をお知らせください。`;
   return {
     items: [
       {
@@ -74,13 +77,13 @@ export function standardStarter(style: AccountStyle): StarterDefinition {
         text: welcome,
       },
       ...initialMenuItems(style),
-      ...(['salon', 'consult'].includes(style)
+      ...(['salon', 'consult', 'hotel'].includes(style)
         ? [
             {
               key: 'booking',
               kind: 'booking_menu' as const,
               feature: 'booking',
-              name: `${names[style]}の予約`,
+              name: style === 'hotel' ? '日帰りプラン' : `${names[style]}の予約`,
               durationMinutes: 60,
               price: 0,
             },
@@ -98,13 +101,13 @@ export function standardStarter(style: AccountStyle): StarterDefinition {
             },
           ]
         : []),
-      ...(['salon', 'consult', 'lesson'].includes(style)
+      ...(['salon', 'consult', 'lesson', 'hotel'].includes(style)
         ? [
             {
               key: 'reminder-day-before',
               kind: 'reminder' as const,
               feature: 'reminders',
-              name: style === 'consult' ? '面談の前日の案内' : style === 'lesson' ? 'クラスの前日の案内' : '前日のリマインド',
+              name: style === 'consult' ? '面談の前日の案内' : style === 'lesson' ? 'クラスの前日の案内' : style === 'hotel' ? 'ご予約の前日の案内' : '前日のリマインド',
               offsetMinutes: -1440,
               offsetDays: -1,
               sendAtTime: '18:00',
@@ -122,11 +125,11 @@ export function standardStarter(style: AccountStyle): StarterDefinition {
               key: 'reminder-thanks',
               kind: 'reminder' as const,
               feature: 'reminders',
-              name: style === 'consult' ? '面談のお礼' : style === 'lesson' ? '参加のお礼' : '来店のお礼',
+              name: style === 'consult' ? '面談のお礼' : style === 'lesson' ? '参加のお礼' : style === 'hotel' ? 'ご利用のお礼' : '来店のお礼',
               offsetMinutes: 1440,
               offsetDays: 1,
               sendAtTime: '12:00',
-              text: style === 'consult' || style === 'lesson' ? '昨日はご参加ありがとうございました。ご質問がありましたら、このトークでお知らせください。' : '昨日はありがとうございました。またのお越しをお待ちしています。',
+              text: style === 'consult' || style === 'lesson' ? '昨日はご参加ありがとうございました。ご質問がありましたら、このトークでお知らせください。' : style === 'hotel' ? '昨日はご利用ありがとうございました。またのお越しをお待ちしています。' : '昨日はありがとうございました。またのお越しをお待ちしています。',
             },
           ]
         : []),

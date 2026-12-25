@@ -1,4 +1,5 @@
 import { formatYen } from '@line-crm/shared';
+import { useCustomerWords } from './customer-style-scope.js';
 import { bookingPriceText, staffNominationFee } from '../lib/booking-price.js';
 import Button from './ui/button/index.js';
 import { useEffect, useState } from 'react';
@@ -32,6 +33,7 @@ export default function StaffList({
   /** 読み込み中・失敗・選ぶものが無い間は、下の帯を出さないための合図。 */
   onLoadState?: (ready: boolean) => void;
 }) {
+  const words = useCustomerWords();
   const [loaded, setLoaded] = useState<{ menuId: string; list: StaffItem[] } | null>(null);
   const list = loaded?.menuId === menu.id ? loaded.list : null;
   const [failed, setFailed] = useState(false);
@@ -67,7 +69,7 @@ export default function StaffList({
   return (
     <div className="space-y-3.5">
       <div>
-        <h2 className="text-xl font-bold text-ink">担当を選んでください</h2>
+        <h2 className="text-xl font-bold text-ink">{`${words.staff}を選んでください`}</h2>
         <p className="mt-3.5 text-xs leading-[18px] text-liff-sub">
           {`${menu.name}・${menu.duration_minutes}分・${
             bookingPriceText(menu.base_price, menu.price_mode)

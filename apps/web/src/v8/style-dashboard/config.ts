@@ -102,6 +102,23 @@ export const STYLE_CONFIG: Record<IndustryStyle, StyleConfig> = {
     links: { bookings: '/events', people: '/friends' },
     analyticsDefault: 'payments',
   },
+  hotel: {
+    title: styleTerm('hotel', 'V02'),
+    help: 'ホテルの予約と、今日やることをまとめて見る画面です。数える日はご利用日です。予約が入った日で数えるのは「新着予約」だけです。',
+    tabs: { main: styleTerm('hotel', 'V03'), bookings: styleTerm('hotel', 'V06'), people: styleTerm('hotel', 'V11'), analytics: '分析' },
+    views: [
+      { value: 'board', label: '盤（時間×フロント）' },
+      { value: 'list', label: '一覧' },
+      { value: 'calendar', label: 'カレンダー' },
+    ],
+    staffNoun: styleTerm('hotel', 'V08'),
+    primary: styleTerm('hotel', 'V20'),
+    walkIn: false,
+    search: '名前・電話で探す',
+    defaultView: 'list',
+    links: { bookings: '/booking/bookings', people: '/friends' },
+    analyticsDefault: 'overview',
+  },
 }
 
 export const TAB_KEYS: DashboardTab[] = ['main', 'bookings', 'people', 'analytics']

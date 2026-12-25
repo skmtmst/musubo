@@ -334,3 +334,72 @@ export function EcAfterDemo() {
     </Card>
   </section>
 }
+
+const HOTEL_BOARD_SAMPLE: SalonColumn[] = [
+  {
+    staff: '見本 あおい', next: '次の空き 14:00',
+    entries: [
+      { time: displayRange('11:00', '12:00'), name: '見本 ゆい', menu: '日帰りプラン', state: 'done', stateLabel: 'ご利用済み' },
+      { time: displayRange('13:00', '14:00'), name: '見本 みお', menu: 'ラウンジプラン', state: 'booked', stateLabel: '承認待ち' },
+    ],
+  },
+  {
+    staff: '見本 かい', next: '次の空き 11:00',
+    entries: [
+      { time: displayRange('15:00', '16:00'), name: '見本 そら', menu: '貸切スパプラン', state: 'booked', stateLabel: '予約' },
+    ],
+  },
+]
+
+const HOTEL_AFTER_SAMPLE = {
+  visit: { time: displayRange('11:00', '12:00'), name: '見本 ゆい', menu: '日帰りプラン', staff: '見本 あおい' },
+  thanks: { when: '翌日 12:00', text: '昨日はご利用ありがとうございました。またのお越しをお待ちしています。' },
+}
+
+/** ホテル3ページ目「フロントで予約を確認する」の静止見本。保存・送信はしない。 */
+export function HotelOperationDemo() {
+  return <section aria-label="フロントの予定の見本">
+    <p className={styles.note}>画面の見本です。実際の設定は変わりません。</p>
+    <Card layout="vertical" padding="default" gap="normal" aria-label="フロントの予定">
+      <strong>フロントの予定（見本）</strong>
+      {HOTEL_BOARD_SAMPLE.map(column => (
+        <section key={column.staff} aria-label={`${column.staff}の予定`}>
+          <p className={styles.description}>{column.staff}・{column.next}</p>
+          <ul className={styles.can}>
+            {column.entries.map(entry => (
+              <li key={`${column.staff}-${entry.time}`}>
+                <StatusBadge tone={entry.state === 'done' ? 'success' : entry.stateLabel === '承認待ち' ? 'caution' : 'info'}>{entry.stateLabel}</StatusBadge>
+                <span>{entry.time} {entry.name} さま・{entry.menu}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className={styles.note}>名前・数は架空です。見本のため実際の設定は変わりません。</p>
+    </Card>
+  </section>
+}
+
+/** ホテル4ページ目「ご利用のあとも、つながりが続く」の静止見本。保存・送信はしない。 */
+export function HotelAfterDemo() {
+  return <section aria-label="ご利用のあとの見本">
+    <p className={styles.note}>画面の見本です。実際の設定は変わりません。</p>
+    <Card layout="vertical" padding="default" gap="normal" aria-label="ご利用のあと">
+      <strong>ご利用のあと（見本）</strong>
+      <section aria-label="ご利用の記録">
+        <p className={styles.description}>予約台帳のご利用記録</p>
+        <ul className={styles.can}>
+          <li>
+            <StatusBadge tone="success">ご利用済み</StatusBadge>
+            <span>{HOTEL_AFTER_SAMPLE.visit.time} {HOTEL_AFTER_SAMPLE.visit.name} さま・{HOTEL_AFTER_SAMPLE.visit.menu}・フロント {HOTEL_AFTER_SAMPLE.visit.staff}</span>
+          </li>
+        </ul>
+      </section>
+      <section aria-label="お礼の見本">
+        <p className={styles.description}>LINEのお礼の見本（{HOTEL_AFTER_SAMPLE.thanks.when}・停止中）</p>
+        <p className={styles.description}>{HOTEL_AFTER_SAMPLE.thanks.text}</p>
+      </section>
+      <p className={styles.note}>名前・数は架空です。お礼を自動で送る機能の有無と条件は確認中のため、「翌日 12:00」や「停止中」を含め、この見本では送り始める手順を示しません。実際の設定は変わりません。</p>
+    </Card>
+  </section>
+}

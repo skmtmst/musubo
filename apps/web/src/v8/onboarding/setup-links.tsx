@@ -7,6 +7,7 @@ export function setupLinksFor(style: AccountStyle) {
   if (style === 'consult') return [{ href: '/booking/menus', label: '面談の会い方・固定URLを設定する' }, { href: '/booking/menus?tab=staff', label: '担当のカレンダーを設定する' }]
   if (style === 'lesson') return [{ href: '/booking/menus?tab=passes', label: '回数券・月謝を設定する' }, { href: '/events', label: 'クラス・振替を設定する' }]
   if (style === 'salon') return [{ href: '/booking/menus?tab=passes', label: '回数券・月謝を設定する' }, { href: '/booking/menus?tab=staff', label: '担当を設定する' }]
+  if (style === 'hotel') return [{ href: '/booking/menus', label: 'プランを設定する' }, { href: '/booking/menus?tab=staff', label: 'フロントの受付枠を設定する' }]
   return []
 }
 

@@ -111,7 +111,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
   const canConfigure = staffRole === 'owner' || staffRole === 'admin'
   const canWrite = canConfigure || staffRole === 'staff'
   const hoursHref = '/restaurant-test/google?tab=hours'
-  const legacyHref = accountStyle === 'salon' || accountStyle === 'consult' ? '/booking/bookings/new' : accountStyle === 'lesson' ? '/events' : null
+  const legacyHref = accountStyle === 'salon' || accountStyle === 'consult' || accountStyle === 'hotel' ? '/booking/bookings/new' : accountStyle === 'lesson' ? '/events' : null
   const todayInput = toYmd(new Date())
   const [kind, setKind] = useState(preset.hold ? 'hold' : 'customer')
   const [holdMinutes, setHoldMinutes] = useState('15')

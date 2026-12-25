@@ -101,6 +101,7 @@ describe('template samples', () => {
             salon: 2,
             consult: 3,
             lesson: 3,
+            hotel: 2,
           }[style],
       );
       for (const item of result.body.data.items) {
