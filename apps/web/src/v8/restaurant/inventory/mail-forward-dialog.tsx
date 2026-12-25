@@ -117,7 +117,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
     : intake.status === 'loading' ? <p className={styles.text}>アドレスを読み込んでいます…</p>
       : intake.status === 'error' ? <Notice tone="danger" action={<Button size="compact" onClick={onRetry}>もう一度読み込む</Button>}>アドレスを読み込めませんでした。</Notice>
         : <><p className={styles.text}>最初に、musubo で受け取るためのアドレスを用意します。</p><span><Button variant="primary" onClick={onIssue} busy={issuing} busyLabel="処理中…">取り込みアドレスを発行する</Button></span></>
-  const confirm = (primary: boolean) => confirmUrl ? <>
+  const confirmForwarding = (primary: boolean) => confirmUrl ? <>
     {verification?.requester ? <p className={styles.text}>転送元：<strong>{verification.requester}</strong></p> : null}
     <span><Button variant={primary ? 'primary' : 'secondary'} href={confirmUrl} external onClick={() => { if (verification) onStart(verification.id) }}>{verification?.startedAt || status === 'checking' ? '確認ページをもう一度開く' : '確認ページを開く'}</Button></span>
   </> : null
@@ -141,7 +141,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
   </>
   const confirmStep = <>
     <p className={styles.text}>{status === 'checking' ? '開いた先で［確認］を押したら、3へ進んでください。' : 'Google から確認メールが届きました。お店の Gmail なら、開いた先で［確認］を押します。'}</p>
-    {confirm(status !== 'checking')}
+    {confirmForwarding(status !== 'checking')}
   </>
   const addressPair = intake.status === 'ready' ? <>
     <p className={styles.label}>差出人</p><CopyRow value={IKYU_SENDER} label="一休の差出人" />
@@ -170,7 +170,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
           {lastReceived ? <p className={styles.text}>最後に届いた：{lastReceived}</p> : null}
           <StoreCode code={storeCode ?? null} onSave={onSaveStoreCode} />
           <div className={styles.group}><p className={styles.label}>転送先のアドレス</p>{addressRow}</div>
-          {confirmUrl ? <div className={styles.group}><p className={styles.text}>別の Gmail から、転送の申請が届いています。お店の Gmail の時だけ、開いた先で［確認］を押してください。</p>{confirm(false)}</div> : null}
+          {confirmUrl ? <div className={styles.group}><p className={styles.text}>別の Gmail から、転送の申請が届いています。お店の Gmail の時だけ、開いた先で［確認］を押してください。</p>{confirmForwarding(false)}</div> : null}
         </> : <>
           <p className={styles.text}>お店に届く一休の予約メールを、musubo へ自動で転送します。設定は最初の1回だけです。</p>
           {mail === 'gmail' ? <div className={styles.phoneOnly}><Notice tone="warn">Gmail の転送はスマホのアプリでは設定できません。パソコンでこの画面を開いてください。</Notice></div> : null}
