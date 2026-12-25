@@ -56,9 +56,9 @@ export async function getTodaySeatReservations(
                 (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, m.name AS course_name
            FROM rt_reservations r
            LEFT JOIN rt_menu_items m ON m.id = r.course_id
-          WHERE r.store_id = ? AND r.starts_at >= ? AND r.starts_at < ?
+          WHERE r.store_id = ? AND julianday(r.starts_at) >= julianday(?) AND julianday(r.starts_at) < julianday(?)
             AND r.status NOT IN ('cancelled')
-          ORDER BY r.starts_at ASC LIMIT 200`,
+          ORDER BY julianday(r.starts_at) ASC, r.id LIMIT 200`,
       )
       .bind(store.id, dayStart, dayEnd)
       .all<{
@@ -122,7 +122,8 @@ export async function getTodaySeatReservations(
       });
     }
   }
-  rows.sort((a, b) => (a.starts_at < b.starts_at ? -1 : a.starts_at > b.starts_at ? 1 : 0));
+  // 予約サイト由来は「+09:00」、ほかは「Z」の形なので、文字ではなく時刻で比べる。
+  rows.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   return rows.slice(0, 200);
 }
 

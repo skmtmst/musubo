@@ -346,9 +346,9 @@ it.each(['tasks','media'])('closure auxiliary %s failure is visible and retryabl
  const call=kind==='tasks'?fixture.channelCloseTasks:fixture.mediaLinks
  call.mockRejectedValueOnce(new Error('人工取得失敗'))
  render(<InventoryPage />)
- const error=await screen.findByText(kind==='tasks'?'枠を閉じる知らせを読み込めませんでした':'予約サイトを読み込めませんでした')
+ const error=await screen.findByText(kind==='tasks'?'空きを閉じるお知らせを読み込めませんでした':'予約サイトを読み込めませんでした')
  fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
- await waitFor(()=>expect(screen.queryByText(kind==='tasks'?'枠を閉じる知らせを読み込めませんでした':'予約サイトを読み込めませんでした')).toBeNull())
+ await waitFor(()=>expect(screen.queryByText(kind==='tasks'?'空きを閉じるお知らせを読み込めませんでした':'予約サイトを読み込めませんでした')).toBeNull())
 })
 
 describe('c5 失敗した API ごとの再読み込み分離', () => {

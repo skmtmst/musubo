@@ -14,7 +14,9 @@ import CopyTextButton from '@/components/shared/copy-text-button'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Copy, RefreshCw } from 'lucide-react'
 import HelpTip from '@/components/shared/help-tip'
-import MediaVerificationCard, { verificationState, type MediaVerification } from './media-verification-card'
+import MediaVerificationCard from './media-verification-card'
+import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from './channel-status'
+import MailForwardDialog from './mail-forward-dialog'
 import { useRouter } from 'next/navigation'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -32,10 +34,13 @@ import StatusBadge from '@/components/shared/status-badge'
 import DateTimeField from '@/components/shared/date-time-field'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
 import { fetchApi } from '@/lib/api'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { restaurantTestApi, type RestaurantIntakeAddress } from '@/lib/restaurant-test-api'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { DialogNote, RowMore, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import { dayLabelParen, formatAt } from './format'
+export type { RestaurantChannel } from './channel-status'
 import styles from './inventory.module.css'
 import { BOOKING_SITES_ANCHOR, BOOKING_SITES_COMPLETE_SIGNAL, BOOKING_SITES_SAVED_SIGNAL, emitGuideSignal, guideAnchorAttribute, useGuideSignal } from '@/v8/onboarding/public/guide-overlay/index'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -53,27 +58,6 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
  * 検証環境は受信専用。媒体へは書き戻さない。
  */
 
-export type RestaurantChannel = {
-  id: string
-  code: string
-  name: string
-  todayCount: number | null
-  lastReceivedAt: string | null
-  unreadableCount: number | null
-  receiveMethod: 'email_forward' | 'direct' | 'manual'
-  status: 'receiving' | 'not_receiving' | 'preparing'
-  daysWithoutReceipt: number | null
-  /** 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに入る。 */
-  verification?: MediaVerification | null
-  /** 予約メールの取り込みを店舗×媒体ごとに止められるか・いま取り込んでいるか（設定の［止める］と同じ値）。 */
-  emailImportSupported?: boolean
-  emailImportEnabled?: boolean
-  emailImportVersion?: number
-}
-
-/** 表と確認の欄に出す予約サイト（並び順もこのとおり）。 */
-const MEDIA_ORDER = ['gurunavi', 'hotpepper', 'retty', 'tabelog'] as const
-
 type InboundEmail = {
   id: string
   storeId: string
@@ -88,20 +72,6 @@ const METHOD_LABEL: Record<RestaurantChannel['receiveMethod'], string> = {
   email_forward: 'メール転送',
   direct: '直接つなぐ',
   manual: '手入力',
-}
-
-function channelStatus(channel: RestaurantChannel): { value: string; label: string; tone?: ReturnType<typeof verificationState>['tone'] } {
-  const verification = channel.verification
-  if (verification && verification.status !== 'connected') {
-    const state = verificationState(verification)
-    return { value: state.tone, label: state.label, tone: state.tone }
-  }
-  if (verification?.status === 'connected' && channel.status !== 'not_receiving') return { value: 'active', label: '接続済み' }
-  if (channel.status === 'preparing') return { value: 'draft-neutral', label: '未設定' }
-  if (channel.status === 'not_receiving') return { value: 'warning', label: channel.daysWithoutReceipt === null ? '届いていない' : `${channel.daysWithoutReceipt}日届いていない` }
-  if (channel.receiveMethod === 'direct') return { value: 'active', label: 'つながっている' }
-  if (channel.receiveMethod === 'manual') return { value: 'active', label: '使っている' }
-  return { value: 'active', label: '接続済み' }
 }
 
 const accountQuery = (accountId: string, storeId: string) =>
@@ -157,6 +127,13 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   /* 取り込みを止める確認（Pen 1218-booking-seat-flow 5）。止める・再開の口は設定の［止める］と同じ。 */
   const [stopping, setStopping] = useState<RestaurantChannel | null>(null)
   const [toggling, setToggling] = useState(false)
+  /* 窓は開いた店のものだけを出す。店が切り替わったら閉じ、前の店のアドレスを見せない。 */
+  const [storeCodeEditing, setStoreCodeEditing] = useState(false)
+  const leave = useUnsavedGuard({ dirty: storeCodeEditing, busy })
+  const [forwardingScope, setForwardingScope] = useState<string | null>(null)
+  const forwarding = forwardingScope === scope
+  const setForwarding = (next: boolean) => setForwardingScope(next ? scope : null)
+  const [addressScope, setAddressScope] = useState('')
 
   useEffect(() => {
     const seq = ++loadSeqRef.current
@@ -183,6 +160,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         return
       }
       setChannels(Array.isArray(chansRes.value) ? chansRes.value : [])
+      setAddressScope(JSON.stringify([accountId, storeId]))
       if (addrRes.status === 'fulfilled') {
         setAddresses(Array.isArray(addrRes.value) ? addrRes.value : [])
       } else {
@@ -204,13 +182,22 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
     }
   }, [accountId, storeId, canEdit, reload])
 
-  const retryLoad = () => {
+  /* 一休をつなぐ窓を開いている間の読み直し。失敗しても画面は今のまま残す。 */
+  const refreshChannels = useCallback(() => {
+    const seq = loadSeqRef.current
+    void fetchApi<{ success: true; data: RestaurantChannel[] }>(`/api/restaurant-test/channels?${accountQuery(accountId, storeId)}`)
+      .then((res) => { if (seq === loadSeqRef.current && Array.isArray(res.data)) setChannels(res.data) })
+      .catch(() => undefined)
+  }, [accountId, storeId])
+
+  const retryLoad = useCallback(() => {
     if (loadingRef.current) return
     setReload((n) => n + 1)
-  }
+  }, [])
 
   const pendingIssued = issued && issued.storeId === storeId && !addresses?.some((row) => row.id === issued.id) ? issued.address : null
-  const address = pendingIssued ?? addresses?.[0]?.address ?? null
+  const scopedAddresses = addressScope === scope ? addresses : null
+  const address = pendingIssued ?? scopedAddresses?.[0]?.address ?? null
 
 
   /*
@@ -279,7 +266,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const shown = MEDIA_ORDER
     .map((code) => channels.find((channel) => channel.code === code))
     .filter((channel): channel is RestaurantChannel => Boolean(channel))
-  const verificationRows = shown.flatMap((channel) => channel.verification ? [{ channelId: channel.id, name: channel.name, verification: channel.verification }] : [])
+  const ikyu = shown.find((channel) => channel.code === 'ikyu')
+  const verificationRows = shown.flatMap((channel) => channel.verification && channel.code !== 'ikyu' ? [{ channelId: channel.id, name: channel.name, verification: channel.verification }] : [])
   const startVerification = (verificationId: string) => {
     if (!canEditRef.current) return
     void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(accountId)}`, {
@@ -303,7 +291,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
     })
       .then(() => {
         setStopping(null)
-        setMessage({ tone: 'success', text: enabled ? `${channel.name}の予約メールの取り込みを再開しました。` : `${channel.name}の予約メールの取り込みを止めました。` })
+        setMessage({ tone: 'success', text: enabled ? `${channel.name}をつなぎ直しました。` : `${channel.name}の接続を解除しました。` })
         setReload((n) => n + 1)
       })
       .catch((error: unknown) => { setStopping(null); setMessage({ tone: 'error', text: describeApiFailure(error, enabled ? '取り込みの再開' : '取り込みの停止') }); setReload((n) => n + 1) })
@@ -312,10 +300,11 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
 
   const rowItems = (channel: RestaurantChannel) => [
     { id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) },
+    ...(canEdit && channel.code === 'ikyu' && channel.emailImportEnabled !== false ? [{ id: 'forward', label: 'つなぎ方を見る', onSelect: () => setForwarding(true) }] : []),
     ...(canEdit && channel.emailImportSupported === true
       ? [channel.emailImportEnabled === false
-        ? { id: 'resume-import', group: 'manage' as const, label: '取り込みを再開する', onSelect: () => toggleImport(channel, true) }
-        : { id: 'stop-import', group: 'destructive' as const, label: '取り込みを止める', onSelect: () => setStopping(channel) }]
+        ? { id: 'resume-import', group: 'manage' as const, label: 'もう一度つなぐ', onSelect: () => toggleImport(channel, true) }
+        : { id: 'stop-import', group: 'destructive' as const, label: '接続解除', onSelect: () => setStopping(channel) }]
       : []),
   ]
 
@@ -369,7 +358,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         </thead>
         <tbody>
           {shown.map((channel) => {
-            const state = channel.emailImportEnabled === false ? { value: 'paused', label: '止めています', tone: 'neutral' as const } : channelStatus(channel)
+            const state = channel.emailImportEnabled === false ? { value: 'paused', label: '接続解除中', tone: 'neutral' as const } : channelStatus(channel)
             const preparing = channel.status === 'preparing'
             return (
               <Tr key={channel.id} data-row-id={channel.id}>
@@ -404,6 +393,22 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           ))}
         </Card>
       ) : null}
+      <MailForwardDialog
+        open={forwarding}
+        intake={address ? { status: 'ready', address } : addressesError ? { status: 'error' } : scopedAddresses ? { status: 'none' } : { status: 'loading' }}
+        lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt, timezone) : null}
+        onRetry={retryLoad}
+        onRefresh={refreshChannels}
+        verification={ikyu?.verification}
+        connected={ikyu?.verification?.status === 'connected' || Boolean(ikyu?.lastReceivedAt)}
+        issuing={busy}
+        onIssue={issue}
+        onStart={startVerification}
+        storeCode={ikyu?.storeCode}
+        onEditingChange={setStoreCodeEditing}
+        onSaveStoreCode={(storeCode) => restaurantTestApi.saveMediaStoreCode(accountId, 'ikyu', { storeId, storeCode }).then(refreshChannels)}
+        onClose={() => setForwarding(false)}
+      />
       <RsDialog
         open={reissueOpen && reissueScope === scope}
         title="取り込みアドレスを発行し直しますか？"
@@ -423,7 +428,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       </RsDialog>
       <RsDialog
         open={Boolean(stopping)}
-        title="取り込みを止めますか？"
+        title="接続を解除しますか？"
         width={480}
         top={220}
         busy={toggling}
@@ -431,11 +436,11 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         actions={(
           <>
             <Button type="button" onClick={() => setStopping(null)} disabled={toggling}>やめる</Button>
-            <Button type="button" variant="danger" disabled={!canEdit || toggling} busy={toggling} busyLabel="処理中…" onClick={() => { if (stopping) toggleImport(stopping, false) }}>止める</Button>
+            <Button type="button" variant="danger" disabled={!canEdit || toggling} busy={toggling} busyLabel="処理中…" onClick={() => { if (stopping) toggleImport(stopping, false) }}>接続解除</Button>
           </>
         )}
       >
-        <DialogNote>{stopping ? `${stopping.name}の予約メールを取り込まなくなります。止めている間に届いた予約は台帳に入りません。` : ''}</DialogNote>
+        <DialogNote>{stopping ? `${stopping.name}の予約が予約台帳に入らなくなります。解除中に届いた予約メールは最長30日保管します。いつでもつなぎ直せます。` : ''}</DialogNote>
       </RsDialog>
       <RsDialog
         open={Boolean(detail)}
@@ -486,6 +491,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         </div>
         <DialogNote>取り込むと、空いている卓から自動で選んで予約台帳に入れます。</DialogNote>
       </RsDialog>
+      <UnsavedLeaveDialog open={leave.leaveTarget !== null} subject="一休の店舗番号" onConfirm={leave.confirmLeave} onCancel={leave.cancelLeave} />
     </div>
   )
 }

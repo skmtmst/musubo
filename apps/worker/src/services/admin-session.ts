@@ -17,6 +17,7 @@ import {
 } from '@line-crm/db';
 
 import { sendPlainMail } from './plain-mail.js';
+import { unfamiliarLoginMailHtml } from './musubo-notice-mails.js';
 import { securityEmailEnabled } from './staff-security-notice.js';
 
 /**
@@ -129,6 +130,7 @@ async function notifyUnfamiliarLogin(
             : /Mac OS|Macintosh/.test(device.userAgent) ? 'Mac'
               : /Linux/.test(device.userAgent) ? 'Linux' : '不明な端末')
       : '不明な端末';
+    const at = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
     await sendPlainMail(c.env, {
       to: staff.email,
       subject: '【musubo】いつもと違う端末・場所からのログインがありました',
@@ -136,12 +138,13 @@ async function notifyUnfamiliarLogin(
         `${staff.name} 様`,
         '',
         'musubo の管理画面に、いつもと違う端末または場所からのログインがありました。',
-        `日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`,
+        `日時: ${at}`,
         `端末: ${deviceLabel}`,
         `接続元: ${device.ipPrefix ?? '不明'}`,
         '',
         'このログインに心当たりがない場合は、パスワードの変更と他の端末のログイン解除を行い、管理者へ連絡してください。',
       ].join('\n'),
+      html: unfamiliarLoginMailHtml({ name: staff.name, at, device: deviceLabel, origin: device.ipPrefix ?? '不明' }),
     });
   } catch (error) {
     logger.error("admin_session.notify_unfamiliar_login_failed");

@@ -44,7 +44,7 @@ import { formatDate, formatNumber } from '@/lib/format'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { Armchair,BellRing,CalendarCheck,CalendarDays,CalendarX2,Check,CircleUserRound,ClipboardList,Clock3,Copy,CreditCard,ExternalLink,Link2,MessageCircle,Plus,RefreshCw,Repeat2,SlidersHorizontal,Sparkles,UserPlus,UserRoundX,Users,Video } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useEffect,useMemo,useState } from 'react'
+import { useEffect,useMemo,useRef,useState } from 'react'
 import { ReservationCreateDialog } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { WalkInDialog } from '@/v8/restaurant/front-desk/public/walk-in-dialog/index'
 import { bookingEmptyState, EmptyBookings } from './empty-bookings'
@@ -148,13 +148,32 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const cancelStoreId = cancelRow?.booking?.storeId ?? store.today?.find(row => row.id === cancelRow?.reservationId)?.store_id
   const storeLock = restaurantStoreReady ? undefined : (!store.loading && !store.showingPrevious) || store.error ? '店舗情報を確認できません。店舗の選択を確認するか、読み直してください。' : '店舗情報を読み込んでいます。確認が終わるまでお待ちください。'
   const reservationLock = cfg.walkIn ? storeLock ?? (!today ? failed ? '予約情報を確認できません。読み直してからお試しください。' : '予約情報を読み込んでいます。確認が終わるまでお待ちください。' : undefined) : undefined
+  /* 盤の日にちは盤だけの物。上の数の帯は今日のまま動かさない。 */
+  const boardFilters = style === 'restaurant' && tab === 'main' && view === 'board'
+  const [boardDate, setBoardDate] = useState(date)
+  const [boardStaff, setBoardStaff] = useState('all')
+  const onBoard = useRef(false)
+  useEffect(() => {
+    const entered = boardFilters && !onBoard.current
+    onBoard.current = boardFilters
+    if (!boardFilters) return
+    // ほかの表示で選んだ日にちは、盤を開いた時だけ引き継ぐ。
+    if (entered && date !== jstToday()) setBoardDate(date)
+    // 開いたまま0時を過ぎたら上の数だけを新しい今日へ進め、見ている盤の日にちは動かさない。
+    const follow = () => { if (date !== jstToday()) setDate(jstToday()) }
+    follow()
+    const timer = setInterval(follow, 30_000)
+    return () => clearInterval(timer)
+  }, [boardFilters, date, setDate])
+  useEffect(() => { if (boardFilters && staff !== 'all') { setBoardStaff(staff); setStaff('all') } }, [boardFilters, staff, setStaff])
+
   const headActions = (
     <>
       {cfg.walkIn ? <Button disabled={role === null} lockedReason={writeLock || storeLock} onClick={() => { if (canWrite && restaurantStoreReady) setWalkInOpen(true) }}><UserPlus size={16} aria-hidden="true" />{restaurantWalkIn}</Button> : null}
       <Button lockedReason={roleLock} {...(roleWrite ? { href: '/broadcasts' } : { disabled: role === null })}><MessageCircle size={16} aria-hidden="true" />LINE を送る</Button>
       <Button disabled={role === null} lockedReason={closureLock} onClick={() => { if (canCloseDays) setClosureOpen(true) }}><CalendarX2 size={16} aria-hidden="true" />休みを入れる</Button>
       <Button disabled={role === null} lockedReason={roleLock} onClick={() => { if (roleWrite) setViewOpen(true) }}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button>
-      {cfg.walkIn || (today && !hasEmptyBookingAction) ? <Button variant="primary" disabled={role === null} lockedReason={writeLock || reservationLock} onClick={() => { if (canWrite && (!cfg.walkIn || (restaurantStoreReady && today))) addNew() }}><Plus size={16} aria-hidden="true" />{cfg.primary}</Button> : null}
+      {cfg.walkIn || (today && !hasEmptyBookingAction) ? <Button variant="primary" disabled={role === null} lockedReason={writeLock || reservationLock} onClick={() => { if (canWrite && (!cfg.walkIn || (restaurantStoreReady && today))) addNew(boardFilters ? { date: boardDate } : undefined) }}><Plus size={16} aria-hidden="true" />{cfg.primary}</Button> : null}
     </>
   )
 
@@ -166,8 +185,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       {analyticsTab
         ? <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
         : <SegmentedControl aria-label="期間" value={range} onChange={(v) => setParam({ range: v === 'today' ? null : v })} options={RANGES} />}
-      <div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
-      <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
+      {boardFilters ? null : <><div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
+      <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} /></>}
       <ListToolbarEnd>
         <Select size="content" label="比べる" aria-label="比べる" value={compare} onChange={setCompare} options={COMPARE} />
         {previousAt
@@ -259,22 +278,26 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             accountId={store.accountId}
             storeId={store.store.id}
             storeName={store.store.name}
-            date={date}
-            staffFilter={staff}
-            staffFilterName={today.staff.find((s) => s.id === staff)?.name}
+            date={boardDate}
+            today={jstToday()}
+            onDate={setBoardDate}
+            staffOptions={staffOptions}
+            onStaff={setBoardStaff}
+            staffFilter={boardStaff}
+            staffFilterName={today.staff.find((s) => s.id === boardStaff)?.name}
             search={search}
             onSearch={setSearch}
             searchPlaceholder={cfg.search}
             tables={tables}
             courses={courses}
             canWrite={rowWrite}
-            previousRows={store.showingPrevious && date === jstToday() ? store.today : null}
+            previousRows={store.showingPrevious && boardDate === jstToday() ? store.today : null}
             role={role}
             storeReady={restaurantStoreReady}
             busy={Boolean(busy)}
             revision={boardRevision}
             onSlot={(tableId, time) => {
-              if (canWrite && restaurantStoreReady) addNew({ date, time, tableId })
+              if (canWrite && restaurantStoreReady) addNew({ date: boardDate, time, tableId })
             }}
             onCancelReservation={(r) =>
               setCancelRow({
@@ -292,7 +315,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
               })
             }
             onEditReservation={(id) =>
-              router.push(`/restaurant-test/reservations?date=${encodeURIComponent(date)}&id=${encodeURIComponent(id)}`)
+              router.push(`/restaurant-test/reservations?date=${encodeURIComponent(boardDate)}&id=${encodeURIComponent(id)}`)
             }
             onReloadDashboard={() => void reload()}
           />
@@ -391,7 +414,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         onChangeStyle={(next) => { if (!layout) return; setBusy('layout'); void styleApi.save(accountId, { expectedVersion: layout.version, style: next }).then(() => { notifyToast('型を変えました。'); window.location.assign('/') }).catch((e) => { if (!viewErrors.capture(e)) notifyToast(japaneseDetailOf(e) || '型を変えられませんでした。', { tone: 'error' }) }).finally(() => setBusy('')) }}
         onReset={() => { if (!layout) return; setBusy('layout'); void styleApi.resetCards(accountId, layout.version).then((r) => { if (!applyPresentation(r.data, true)) return; setCardDefaults(r.data.cards); notifyToast('型に戻しました。') }).catch((e) => notifyToast(japaneseDetailOf(e) || '型に戻せませんでした。', { tone: 'error' })).finally(() => setBusy('')) }}
         onSave={(next, metricIds) => { if (!layout) return; setBusy('layout'); void styleApi.saveCards(accountId, layout.version, next.map((c) => ({ id: c.id, visible: c.on })), metricIds).then((r) => { if (!applyPresentation(r.data)) return; setViewOpen(false); notifyToast('表示を保存しました。'); void load() }).catch((e) => { if (!viewErrors.capture(e)) notifyToast(japaneseDetailOf(e) || '表示を保存できませんでした。時間をおいて、もう一度お試しください。', { tone: 'error' }) }).finally(() => setBusy('')) }} /></SaveErrorScope>
-      <ClosureDialog key={JSON.stringify([accountId, store?.store?.id ?? null])} open={closureOpen} date={date} busy={busy === 'closure'} seatNoun={style === 'restaurant' ? '卓' : style === 'lesson' ? '講師' : '担当者'} accountId={accountId} store={style === 'restaurant' && store.store ? { id: store.store.id, name: store.store.name } : undefined}
+      <ClosureDialog key={JSON.stringify([accountId, store?.store?.id ?? null])} open={closureOpen} date={boardFilters ? boardDate : date} busy={busy === 'closure'} seatNoun={style === 'restaurant' ? '卓' : style === 'lesson' ? '講師' : '担当者'} accountId={accountId} store={style === 'restaurant' && store.store ? { id: store.store.id, name: store.store.name } : undefined}
         targets={{ staff: style === 'restaurant' ? [] : (today?.staff ?? []), seats: style === 'restaurant' ? closureTables(tables) : [] }}
         affectedNote="その時間の予約は取り消しません。重なる予約への連絡は自動では送られません。"
         onClose={() => setClosureOpen(false)}
