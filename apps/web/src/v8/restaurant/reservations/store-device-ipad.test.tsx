@@ -1,0 +1,744 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { STORE_DEVICE_PERMISSION_KEY, type RestaurantFloor, type StaffMember } from '@line-crm/shared'
+import StoreDeviceShell from '@/components/layout/store-device-shell'
+import StyleGate from '@/components/shared/style-gate'
+import { StoreDeviceChromeProvider, useRegisterStoreDeviceChrome } from '@/components/shell/store-device-chrome'
+import ViewPermissionGate from '@/components/view-permission-gate'
+import { api } from '@/lib/api'
+import { styleApi } from '@/lib/api/helpers/styles'
+import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
+import { isStoreDeviceIdentity } from '@/lib/staff-role'
+import {
+  restaurantTestApi,
+  type RestaurantMenuItem,
+  type RestaurantReservation,
+  type RestaurantTable,
+} from '@/lib/restaurant-test-api'
+import { EditReservationDialog } from './dialogs'
+import StoreDeviceDetailDrawer from './store-device-detail-drawer'
+import StoreDeviceIntakeDrawer from './store-device-intake-drawer'
+import TodayView from './today'
+
+let mockPathname = '/restaurant-test/reservations'
+const mockPush = vi.fn()
+const mockReplace = vi.fn()
+const mockLogout = vi.fn(async () => undefined)
+let mockSideRail = false
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  useSearchParams: () => new URLSearchParams(''),
+}))
+
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    selectedAccountId: 'account-shibuya',
+    accounts: [{ id: 'account-shibuya', name: '見本 渋谷店' }],
+    loading: false,
+    error: null,
+    refreshing: false,
+    setSelectedAccountId: vi.fn(),
+    refreshAccounts: vi.fn(),
+  }),
+}))
+
+vi.mock('@/lib/logout', () => ({
+  logoutAndGoToLogin: (...args: unknown[]) => mockLogout(...args),
+}))
+
+vi.mock('@/components/shared/use-side-rail', () => ({
+  useSideRail: () => mockSideRail,
+}))
+
+const sampleTables: RestaurantTable[] = [
+  {
+    id: 'table-c1',
+    store_id: 'store-shibuya',
+    code: 'C1',
+    label: 'カウンター',
+    seat_type: 'counter',
+    min_capacity: 1,
+    max_capacity: 1,
+    floor_x: 420,
+    floor_y: 160,
+    width: 44,
+    height: 44,
+    shape: 'circle',
+    join_group: null,
+    is_active: 1,
+  },
+  {
+    id: 'table-t1',
+    store_id: 'store-shibuya',
+    code: 'T1',
+    label: '2人卓',
+    seat_type: 'table',
+    min_capacity: 1,
+    max_capacity: 2,
+    floor_x: 100,
+    floor_y: 110,
+    width: 64,
+    height: 64,
+    shape: 'rectangle',
+    join_group: null,
+    is_active: 1,
+  },
+  {
+    id: 'table-t3',
+    store_id: 'store-shibuya',
+    code: 'T3',
+    label: '窓側4人卓',
+    seat_type: 'table',
+    min_capacity: 2,
+    max_capacity: 4,
+    floor_x: 240,
+    floor_y: 110,
+    width: 84,
+    height: 64,
+    shape: 'rectangle',
+    join_group: 'A',
+    is_active: 1,
+  },
+  {
+    id: 'table-t4',
+    store_id: 'store-shibuya',
+    code: 'T4',
+    label: '4人卓',
+    seat_type: 'table',
+    min_capacity: 2,
+    max_capacity: 4,
+    floor_x: 100,
+    floor_y: 200,
+    width: 84,
+    height: 64,
+    shape: 'rectangle',
+    join_group: null,
+    is_active: 1,
+  },
+]
+
+const sampleFloor: RestaurantFloor = {
+  id: 'floor-1',
+  storeId: 'store-shibuya',
+  name: '1階',
+  width: 660,
+  height: 420,
+  version: 1,
+  outline: [
+    { x: 0, y: 0 },
+    { x: 660, y: 0 },
+    { x: 660, y: 420 },
+    { x: 0, y: 420 },
+  ],
+  fixtures: [
+    { id: 'fix-kitchen', kind: 'kitchen', x: 470, y: 16, width: 170, height: 90 },
+    { id: 'fix-entrance', kind: 'entrance', x: 280, y: 390, width: 90, height: 24 },
+  ],
+  tables: sampleTables.map((table) => ({
+    id: table.id,
+    x: table.floor_x,
+    y: table.floor_y,
+    width: table.width ?? 80,
+    height: table.height ?? 64,
+    rotation: 0,
+    shape: table.shape ?? 'rectangle',
+    joinGroup: table.join_group,
+    minCapacity: table.min_capacity,
+    maxCapacity: table.max_capacity,
+  })),
+}
+
+vi.mock('./use-ledger-floor', () => ({
+  useLedgerFloor: () => ({
+    floor: sampleFloor,
+    floors: [sampleFloor],
+    error: null,
+    reload: vi.fn(),
+  }),
+}))
+
+const priceStrippedCourse = {
+  id: 'course-deer',
+  store_id: 'store-shibuya',
+  kind: 'course',
+  name: '秋の鹿肉コース',
+  confirmation_revision: 1,
+  allergens_json: '["えび","卵"]',
+  service_periods_json: '["dinner"]',
+  duration_minutes: 120,
+  status: 'active',
+} as unknown as RestaurantMenuItem
+
+const pricedCourse: RestaurantMenuItem = {
+  ...priceStrippedCourse,
+  price: 8800,
+  tax_mode: 'tax_included',
+}
+
+function makeReservation(overrides: Partial<RestaurantReservation> = {}): RestaurantReservation {
+  return {
+    id: 'res-yamada',
+    store_id: 'store-shibuya',
+    store_name: '見本 渋谷店',
+    source: 'line',
+    entry_point: null,
+    external_id: 'ext-yamada',
+    customer_name: '見本 山田',
+    customer_phone: '09012345678',
+    line_uid: 'U-yamada',
+    guest_count: 4,
+    starts_at: '2026-10-01T10:00:00.000Z',
+    ends_at: '2026-10-01T12:00:00.000Z',
+    table_id: 'table-t4',
+    table_label: 'T4 4人卓',
+    course_id: 'course-deer',
+    course_name: '秋の鹿肉コース',
+    status: 'confirmed',
+    allergy_note: 'えび、卵',
+    allergies: [
+      { kind: 'option', value: 'えび' },
+      { kind: 'option', value: '卵' },
+    ],
+    friend_allergy: 'そば',
+    friend_allergy_status: 'present',
+    note: 'お誕生日プレート希望（ローソク2本）',
+    staff_memo: '窓際ご希望。コートお預かり予定',
+    customer_version: 2,
+    sync_direction: 'inbound_only',
+    ...overrides,
+  }
+}
+
+function makeStaffIdentity(overrides: Partial<StaffMember> = {}): StaffMember {
+  return {
+    id: 'staff-device-1',
+    tenantId: 'tenant-1',
+    name: '高橋',
+    email: null,
+    role: 'staff',
+    readOnly: false,
+    isActive: true,
+    permissionKeys: ['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY],
+    permissionViewKeys: ['/restaurant-test/tables'],
+    notificationPreferences: {},
+    inviteStatus: 'active',
+    createdAt: '2026-10-01T00:00:00.000Z',
+    updatedAt: '2026-10-01T00:00:00.000Z',
+    assignedLineAccountId: 'account-shibuya',
+    canAccessDescendantAccounts: false,
+    accountScope: 'accounts',
+    scopedLineAccountIds: ['account-shibuya'],
+    ...overrides,
+  }
+}
+
+function setSessionPermissions(editKeys: string[], viewKeys: string[], role = 'staff') {
+  window.localStorage.setItem('lh_staff_role', role)
+  window.localStorage.setItem('lh_staff_permissions', JSON.stringify(editKeys))
+  window.localStorage.setItem('lh_staff_view_permissions', JSON.stringify(viewKeys))
+}
+
+beforeEach(() => {
+  mockPathname = '/restaurant-test/reservations'
+  mockSideRail = false
+  mockPush.mockReset()
+  mockReplace.mockReset()
+  mockLogout.mockClear()
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  forgetStaffIdentity()
+  const staffApi = api.staff
+  vi.spyOn(staffApi, 'me').mockResolvedValue({ success: true, data: makeStaffIdentity() })
+})
+
+afterEach(() => {
+  cleanup()
+  forgetStaffIdentity()
+  delete document.documentElement.dataset.storeDevice
+  vi.restoreAllMocks()
+})
+
+describe('店舗端末アカウントの識別と画面外枠・経路制限', () => {
+  it('permissionKeys または permissionViewKeys に store.device があるときだけ店舗端末として判定する', () => {
+    expect(isStoreDeviceIdentity(null)).toBe(false)
+    expect(
+      isStoreDeviceIdentity(
+        makeStaffIdentity({
+          permissionKeys: ['/restaurant-test/reservations'],
+          permissionViewKeys: ['/restaurant-test/tables'],
+        }),
+      ),
+    ).toBe(false)
+    expect(isStoreDeviceIdentity(makeStaffIdentity())).toBe(true)
+    expect(
+      isStoreDeviceIdentity(
+        makeStaffIdentity({
+          permissionKeys: [],
+          permissionViewKeys: ['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY],
+        }),
+      ),
+    ).toBe(true)
+  })
+
+  it('1段ヘッダーと左メニューを描き、偽物の担当切替・ロック・準備中ボタンを置かずログアウトが動作する', () => {
+    const identity = makeStaffIdentity()
+    rememberStaffIdentity(identity)
+    const onCreate = vi.fn()
+
+    function RegisteredChild() {
+      useRegisterStoreDeviceChrome(true, {
+        storeName: '見本 渋谷店',
+        stores: [{ id: 'store-shibuya', name: '見本 渋谷店' }],
+        selectedStoreId: 'store-shibuya',
+        onSelectStore: null,
+        updatedAtLabel: '18:15',
+        canWrite: true,
+        readOnly: false,
+        createDisabled: false,
+        onOpenCreate: onCreate,
+      })
+      return <div>台帳本文</div>
+    }
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <RegisteredChild />
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    expect(document.documentElement.dataset.storeDevice).toBe('true')
+    expect(screen.getByRole('heading', { name: '見本 渋谷店' })).toBeTruthy()
+    expect(screen.getByText('18:15 更新').tagName).toBe('SPAN')
+
+    // 担当枠は場所だけ用意し、押せる偽物のボタンにしない
+    const operatorSlot = screen.getByText('担当：高橋')
+    expect(operatorSlot.tagName).toBe('SPAN')
+    expect(operatorSlot.closest('button')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+    expect(onCreate).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }))
+    const nav = screen.getByRole('navigation', { name: '店舗端末メニュー' })
+    expect(within(nav).getByRole('button', { name: '予約台帳' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav).queryByText(/準備中/)).toBeNull()
+    expect(within(nav).queryByRole('button', { name: /担当を切り替える/ })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: /画面をロック/ })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: /来店スタンプ/ })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: /クーポン/ })).toBeNull()
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'ログアウト' }))
+    expect(mockLogout).toHaveBeenCalledWith('/login')
+  })
+
+  it('ViewPermissionGate は店舗端末で予約台帳を許可し、設定・配信・名簿などのURL直打ちを遮断する', async () => {
+    const identity = makeStaffIdentity()
+    rememberStaffIdentity(identity)
+    setSessionPermissions(
+      ['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY],
+      ['/restaurant-test/tables'],
+    )
+
+    mockPathname = '/restaurant-test/reservations'
+    const { unmount } = render(
+      <ViewPermissionGate>
+        <div>予約台帳の中身</div>
+      </ViewPermissionGate>,
+    )
+    expect(screen.getByText('予約台帳の中身')).toBeTruthy()
+    unmount()
+
+    for (const blocked of ['/settings', '/friends', '/broadcasts', '/analytics']) {
+      mockPathname = blocked
+      const view = render(
+        <ViewPermissionGate>
+          <div>開いてはいけない画面</div>
+        </ViewPermissionGate>,
+      )
+      expect(await screen.findByText('この端末ではこの画面を開けません')).toBeTruthy()
+      expect(screen.queryByText('開いてはいけない画面')).toBeNull()
+      view.unmount()
+    }
+  })
+
+  it('StyleGate は店舗端末で GET /api/dashboard/style を呼ばずに予約台帳を表示する', () => {
+    const identity = makeStaffIdentity()
+    rememberStaffIdentity(identity)
+    const styleSpy = vi.spyOn(styleApi, 'get')
+    mockPathname = '/restaurant-test/reservations'
+
+    render(
+      <StyleGate>
+        <div>予約台帳の業種通過中身</div>
+      </StyleGate>,
+    )
+
+    expect(screen.getByText('予約台帳の業種通過中身')).toBeTruthy()
+    expect(styleSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('今日の予約・右端56px帯・座席表とPC画面の不変性', () => {
+  it('店舗端末では月と印刷とつながる先と卓停止を出さず、狭い幅でも今日の確認を data-today-rail に畳める', () => {
+    mockSideRail = false
+    const identity = makeStaffIdentity()
+    rememberStaffIdentity(identity)
+
+    const rows: RestaurantReservation[] = [
+      makeReservation(),
+      makeReservation({
+        id: 'res-ito',
+        customer_name: '見本 伊藤',
+        table_id: 'table-t3',
+        status: 'visited',
+        arrived_at: '2026-10-01T08:30:00.000Z',
+        starts_at: '2026-10-01T08:30:00.000Z',
+        ends_at: '2026-10-01T10:15:00.000Z',
+        allergy_note: null,
+        allergies: null,
+        friend_allergy: null,
+        friend_allergy_status: 'none',
+      }),
+      makeReservation({
+        id: 'res-suzuki',
+        customer_name: '見本 鈴木',
+        table_id: 'table-t1',
+        status: 'pending',
+        starts_at: '2026-10-01T09:30:00.000Z',
+        ends_at: '2026-10-01T11:30:00.000Z',
+      }),
+    ]
+
+    render(
+      <TodayView
+        rows={rows}
+        later={[]}
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        day={new Date('2026-10-01T00:00:00+09:00')}
+        isToday={false}
+        busy={false}
+        canWrite
+        canManage
+        source="all"
+        onSource={vi.fn()}
+        onDay={vi.fn()}
+        onAdd={vi.fn()}
+        onOpen={vi.fn()}
+        onDetail={vi.fn()}
+        onStopTable={vi.fn()}
+        onReload={vi.fn()}
+        storeId="store-shibuya"
+        storeName="見本 渋谷店"
+        onView={vi.fn()}
+      />,
+    )
+
+    const axisGroup = screen.getByRole('group', { name: '予約の軸' })
+    expect(within(axisGroup).getByRole('button', { name: '時間×卓' })).toBeTruthy()
+    expect(within(axisGroup).getByRole('button', { name: '座席表' })).toBeTruthy()
+    expect(within(axisGroup).getByRole('button', { name: '一覧' })).toBeTruthy()
+    expect(within(axisGroup).queryByRole('button', { name: '月' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '印刷' })).toBeNull()
+    expect(screen.queryByText('つながる先')).toBeNull()
+
+    // 1080幅相当（useSideRail=false）でも店舗端末では右端の data-today-rail に畳める
+    const side = screen.getByRole('region', { name: '今日の確認' })
+    fireEvent.click(within(side).getByRole('button', { name: '今日の確認を畳む' }))
+    const foldedRail = screen.getByRole('region', { name: '今日の確認' })
+    expect(foldedRail.hasAttribute('data-today-rail')).toBe(true)
+    fireEvent.click(within(foldedRail).getByRole('button', { name: '今日の確認を開く' }))
+    expect(screen.getByRole('region', { name: '今日の確認' }).hasAttribute('data-today-rail')).toBe(false)
+
+    // 座席表に切り替えると来店中・予約あり・要対応の状態と凡例が出て、卓選択時に「この卓を止める」は出ない
+    fireEvent.click(within(axisGroup).getByRole('button', { name: '座席表' }))
+    expect(screen.getByRole('list', { name: '卓の状態の見方' })).toBeTruthy()
+    const t3Group = document.querySelector('[data-floor-table="table-t3"]')
+    const t1Group = document.querySelector('[data-floor-table="table-t1"]')
+    const t4Group = document.querySelector('[data-floor-table="table-t4"]')
+    expect(t3Group?.getAttribute('data-live-status')).toBe('active')
+    expect(t1Group?.getAttribute('data-live-status')).toBe('attention')
+    expect(t4Group?.getAttribute('data-live-status')).toBe('reserved')
+
+    fireEvent.click(t4Group!)
+    expect(screen.getByRole('button', { name: 'この卓に予約を入れる' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'この卓を止める' })).toBeNull()
+  })
+
+  it('store.device の印がない通常のPCスタッフでは月・印刷・つながる先・この卓を止める・コース価格表示を一切変えない', () => {
+    const pcIdentity = makeStaffIdentity({
+      permissionKeys: ['/restaurant-test/reservations'],
+      permissionViewKeys: ['/restaurant-test/tables'],
+      role: 'owner',
+    })
+    rememberStaffIdentity(pcIdentity)
+
+    render(
+      <TodayView
+        rows={[makeReservation()]}
+        later={[]}
+        tables={sampleTables}
+        courses={[pricedCourse]}
+        day={new Date('2026-10-01T00:00:00+09:00')}
+        isToday={false}
+        busy={false}
+        canWrite
+        canManage
+        source="all"
+        onSource={vi.fn()}
+        onDay={vi.fn()}
+        onAdd={vi.fn()}
+        onOpen={vi.fn()}
+        onDetail={vi.fn()}
+        onStopTable={vi.fn()}
+        onReload={vi.fn()}
+        storeId="store-shibuya"
+        storeName="見本 渋谷店"
+        onView={vi.fn()}
+      />,
+    )
+
+    const axisGroup = screen.getByRole('group', { name: '予約の軸' })
+    expect(within(axisGroup).getByRole('button', { name: '月' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '印刷' })).toBeTruthy()
+    expect(screen.getByText('つながる先')).toBeTruthy()
+
+    fireEvent.click(within(axisGroup).getByRole('button', { name: '座席表' }))
+    expect(screen.queryByRole('list', { name: '卓の状態の見方' })).toBeNull()
+    fireEvent.click(document.querySelector('[data-floor-table="table-t4"]')!)
+    expect(screen.getByRole('button', { name: 'この卓を止める' })).toBeTruthy()
+  })
+})
+
+describe('右詳細Drawer・コース価格省略対応・空き卓計算・金額なし空席化・受付Drawer', () => {
+  it('詳細Drawerは価格を出さず、伏せ字電話に偽物の10秒ボタンを置かず、availability APIなしで空き卓を出し、金額入力なしで空席にする', async () => {
+    vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
+      success: true,
+      data: { visitCount: 3, visits: [{ starts_at: '2026-08-14T10:00:00.000Z' } as never] },
+    })
+    const availabilitySpy = vi.spyOn(restaurantTestApi, 'seatAvailability')
+    const onAssignTable = vi.fn(async () => true)
+    const onAttendance = vi.fn(async () => ({}))
+
+    const confirmed = makeReservation()
+    const { rerender } = render(
+      <StoreDeviceDetailDrawer
+        reservation={confirmed}
+        dayReservations={[confirmed]}
+        accountId="account-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        busy={false}
+        canWrite
+        onClose={vi.fn()}
+        onCancel={vi.fn()}
+        onRestore={vi.fn()}
+        onEdit={vi.fn()}
+        onAssignTable={onAssignTable}
+        onAttendance={onAttendance}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText(/3回/)).toBeTruthy())
+    expect(screen.getByText('アレルギー：えび・卵・そば（コースと重なり）')).toBeTruthy()
+    expect(screen.getByText('4名 ・ 秋の鹿肉コース')).toBeTruthy()
+    expect(screen.queryByText(/8,800/)).toBeNull()
+    expect(screen.getByText('090-****-5678')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /10秒/ })).toBeNull()
+
+    // 卓を変える：/api/restaurant-test/availability を呼ばずに当日の予約と卓から空席（T3）を出す
+    fireEvent.click(screen.getByRole('button', { name: '卓を変える' }))
+    expect(availabilitySpy).not.toHaveBeenCalled()
+    const freeTableBtn = screen.getByRole('button', { name: /T3（4席）/ })
+    fireEvent.click(freeTableBtn)
+    await waitFor(() => expect(onAssignTable).toHaveBeenCalledWith('res-yamada', 'table-t3', 2))
+
+    // 席に案内（来店にする）
+    fireEvent.click(screen.getByRole('button', { name: '席に案内（来店にする）' }))
+    await waitFor(() => expect(onAttendance).toHaveBeenCalledWith('res-yamada', 'visited'))
+
+    // 来店中になると「空席にする」に変わり、会計金額窓を開かず checkoutAmount を送らない
+    const seated = makeReservation({ status: 'visited', arrived_at: '2026-10-01T10:02:00.000Z' })
+    rerender(
+      <StoreDeviceDetailDrawer
+        reservation={seated}
+        dayReservations={[seated]}
+        accountId="account-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        busy={false}
+        canWrite
+        onClose={vi.fn()}
+        onCancel={vi.fn()}
+        onRestore={vi.fn()}
+        onEdit={vi.fn()}
+        onAssignTable={onAssignTable}
+        onAttendance={onAttendance}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '空席にする' }))
+    await waitFor(() => expect(onAttendance).toHaveBeenCalledTimes(2))
+    const [, departAction, departPayload] = onAttendance.mock.calls[1] as [
+      string,
+      string,
+      { checkoutAmount?: number; requestId: string },
+    ]
+    expect(departAction).toBe('depart')
+    expect(departPayload.checkoutAmount).toBeUndefined()
+    expect(typeof departPayload.requestId).toBe('string')
+  })
+
+  it('予約を入れるDrawerは allergy-options API を呼ばず、アレルギー初期未選択のまま確定すると未回答で送信し、コース価格を出さない', async () => {
+    const allergyApiSpy = vi.spyOn(api.accountSettings, 'getAllergyOptions')
+    vi.spyOn(restaurantTestApi, 'customerSearch').mockResolvedValue({
+      success: true,
+      data: [{ name: '見本 木村', phone: '09000009012', lineUid: 'U-kimura' }],
+    })
+    vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
+      success: true,
+      data: { visitCount: 2, visits: [] },
+    })
+    const createSpy = vi.spyOn(restaurantTestApi, 'createReservation').mockResolvedValue({
+      success: true,
+      data: { id: 'res-new', tableId: 'table-t3', lineNotice: { sent: true, reason: null } },
+    })
+    const onCreated = vi.fn()
+
+    render(
+      <StoreDeviceIntakeDrawer
+        open
+        accountId="account-shibuya"
+        storeId="store-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        currentDayYmd="2026-10-01"
+        currentDayReservations={[]}
+        currentOpeningHours={[
+          { weekday: 4, periods: [{ opensAt: '18:00', closesAt: '23:00' }] },
+        ]}
+        preset={{ date: '2026-10-01', time: '19:30' }}
+        busy={false}
+        onClose={vi.fn()}
+        onCreated={onCreated}
+      />,
+    )
+
+    expect(allergyApiSpy).not.toHaveBeenCalled()
+    expect(screen.getByText('現在：未選択（未回答）')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '秋の鹿肉コース' })).toBeTruthy()
+    expect(screen.queryByText(/円/)).toBeNull()
+
+    // 電話番号検索でLINE友だちを選んでも「アレルギーなし（確認済み）」を勝手に選ばない
+    fireEvent.change(screen.getByLabelText(/電話番号でLINE友だちを探す/), {
+      target: { value: '09000009012' },
+    })
+    const friendBtn = await screen.findByRole('button', { name: /見本 木村 さま/ })
+    fireEvent.click(friendBtn)
+    expect(screen.getByText('現在：未選択（未回答）')).toBeTruthy()
+
+    const lineSwitch = screen.getByRole('switch', { name: 'LINEで確認を送る' })
+    expect(lineSwitch.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(lineSwitch)
+    expect(lineSwitch.getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }))
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
+    const [, submittedBody] = createSpy.mock.calls[0]!
+    expect(submittedBody.customerName).toBe('見本 木村')
+    expect(submittedBody.notifyLine).toBe(true)
+    expect('allergies' in submittedBody).toBe(false)
+    expect(onCreated).toHaveBeenCalledTimes(1)
+  })
+
+  it('内容を直す窓（EditReservationDialog）も price が省略されたコースと allergyAccountId=null でエラーなく動作する', () => {
+    const allergyApiSpy = vi.spyOn(api.accountSettings, 'getAllergyOptions')
+    render(
+      <EditReservationDialog
+        accountId="account-shibuya"
+        allergyAccountId={null}
+        staffRole="staff"
+        reservation={makeReservation()}
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        busy={false}
+        canWrite
+        onClose={vi.fn()}
+        onSave={vi.fn(async () => ({ saved: true }))}
+        onCancelReservation={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+    expect(allergyApiSpy).not.toHaveBeenCalled()
+    expect(screen.queryByText(/NaN/)).toBeNull()
+    expect(screen.queryByText(/undefined/)).toBeNull()
+  })
+
+  it('閲覧のみの店舗端末では閲覧のみバッジを出し、予約登録・卓変更・変更・取消・来店案内ボタンを一切出さない', () => {
+    const viewerIdentity = makeStaffIdentity({
+      role: 'staff',
+      readOnly: true,
+      roleBundle: 'view_only',
+      permissionKeys: [],
+      permissionViewKeys: ['/restaurant-test/reservations', '/restaurant-test/tables', STORE_DEVICE_PERMISSION_KEY],
+    })
+    rememberStaffIdentity(viewerIdentity)
+    setSessionPermissions(
+      [],
+      ['/restaurant-test/reservations', '/restaurant-test/tables', STORE_DEVICE_PERMISSION_KEY],
+      'viewer',
+    )
+
+    function ReadOnlyChild() {
+      useRegisterStoreDeviceChrome(true, {
+        storeName: '見本 渋谷店',
+        stores: [{ id: 'store-shibuya', name: '見本 渋谷店' }],
+        selectedStoreId: 'store-shibuya',
+        onSelectStore: null,
+        updatedAtLabel: '18:15',
+        canWrite: false,
+        readOnly: true,
+        createDisabled: true,
+        onOpenCreate: null,
+      })
+      return (
+        <StoreDeviceDetailDrawer
+          reservation={makeReservation()}
+          dayReservations={[makeReservation()]}
+          accountId="account-shibuya"
+          tables={sampleTables}
+          courses={[priceStrippedCourse]}
+          busy={false}
+          canWrite={false}
+          onClose={vi.fn()}
+          onCancel={vi.fn()}
+          onRestore={vi.fn()}
+          onEdit={vi.fn()}
+          onAssignTable={vi.fn(async () => true)}
+          onAttendance={vi.fn()}
+        />
+      )
+    }
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <ReadOnlyChild />
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    expect(screen.getByText('閲覧のみ')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '予約を入れる' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '卓を変える' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '内容を直す' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /取消/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /席に案内/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /空席にする/ })).toBeNull()
+  })
+})

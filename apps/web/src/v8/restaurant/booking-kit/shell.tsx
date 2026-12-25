@@ -44,6 +44,7 @@ export interface RestaurantV8Context {
   /** 店舗を選ぶ欄で今選んでいる店舗（先頭が既定）。 */
   store: RestaurantStore | null
   selectedStoreId: string
+  selectStore?: (storeId: string) => void
   busy: boolean
   /** 書き込み操作の共通処理。成功したら取り直して帯を出す。 */
   mutate: (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean; refreshInBackground?: boolean | (() => boolean) } | ((message: string) => void)) => Promise<boolean>
@@ -265,8 +266,14 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
     [snapshot, selectedStoreId],
   )
   const missingRequestedStore = Boolean(snapshot && initialStoreId && selectedStoreId && !store)
+  const selectStore = useCallback((next: string) => {
+    setSelectedStoreId((current) => {
+      if (next !== current) clearApiReadCache()
+      return next
+    })
+  }, [])
   const ctx: RestaurantV8Context | null = snapshot?.organization && !missingRequestedStore
-    ? { tableDefinition, data: snapshot, store, selectedStoreId, busy, mutate, reload: async () => { await load() }, patchReservation }
+    ? { tableDefinition, data: snapshot, store, selectedStoreId, selectStore, busy, mutate, reload: async () => { await load() }, patchReservation }
     : null
 
   const content = loading && !snapshot ? (

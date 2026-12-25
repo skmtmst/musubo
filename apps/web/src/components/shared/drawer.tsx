@@ -44,7 +44,7 @@ export type DrawerProps = {
    * 'editor' は 540 の編集の引き出し（ダッシュボード編集 ：頭 16/20・閉じるは枠つき 30・
    * 中 12/20・下 14/20・開くのは 200ms）。v8 だけで効く。
    */
-  width?: 'narrow' | 'editor' | 'order' | 'composer' | 'hours'
+  width?: 'narrow' | 'editor' | 'order' | 'composer' | 'hours' | 'intake'
   /** V8は480・540の2段。旧指定は共通部品で段へそろえる。 */
   designWidth?: number
   /** 編集の引き出しを画面の下端まで伸ばす。省略時は内容の高さ。 */
@@ -148,7 +148,7 @@ export default function Drawer({
       data-design-width=""
       data-height-mode={heightMode}
       data-viewport-inset={viewportInset || undefined}
-      style={{ '--drawer-design-width': `${width === 'composer' ? 1160 : width === 'hours' ? 520 : width === 'editor' ? 540 : drawerWidth(designWidth ?? (width === 'order' ? 540 : 480))}px` } as CSSProperties}
+      style={{ '--drawer-design-width': `${width === 'composer' ? 1160 : width === 'intake' ? 924 : width === 'hours' ? 520 : width === 'editor' ? 540 : drawerWidth(designWidth ?? (width === 'order' ? 540 : 480))}px` } as CSSProperties}
       tabIndex={-1}
       data-initial-focus={initialFocus}
       data-closing={leaving || undefined}

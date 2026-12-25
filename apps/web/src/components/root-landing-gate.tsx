@@ -7,10 +7,12 @@ import PagePending from '@/components/templates/page-pending'
 import { api } from '@/lib/api'
 import { savedLineRegistrationAccount } from '@/lib/line-account-entry'
 import { decideRootLanding, musuboOnboardingResumePath } from '@/lib/hq-navigation'
+import { useIsStoreDevice } from '@/lib/staff-role'
 
 export default function RootLandingGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
+  const storeDevice = useIsStoreDevice()
   const { accounts, selectedAccountId, setSelectedAccountId, loading, error, refreshing, refreshAccounts } = useAccount()
   // 一覧の取得に失敗したのに店舗数0として扱うと、統括へ飛ばされて
   // 「アカウントが1件も無い」ように見える（Issue #978）。
@@ -26,10 +28,12 @@ export default function RootLandingGate({ children }: { children: React.ReactNod
   useEffect(() => {
     if (decisionAccountId) {
       setSelectedAccountId(decisionAccountId)
+    } else if (storeDevice && pathname === '/' && !loading && !loadFailed && selectedAccountId) {
+      router.replace('/restaurant-test/reservations')
     } else if (decision.action === 'go-hq' && !needsOnboardingLookup) {
       router.replace('/hq')
     }
-  }, [decision.action, decisionAccountId, needsOnboardingLookup, router, setSelectedAccountId])
+  }, [decision.action, decisionAccountId, loadFailed, loading, needsOnboardingLookup, pathname, router, selectedAccountId, setSelectedAccountId, storeDevice])
 
   useEffect(() => {
     if (!needsOnboardingLookup) return
@@ -54,7 +58,7 @@ export default function RootLandingGate({ children }: { children: React.ReactNod
     )
   }
 
-  if (decision.action !== 'show-dashboard') {
+  if (decision.action !== 'show-dashboard' || (storeDevice && pathname === '/')) {
     return <PagePending stage="root" />
   }
 

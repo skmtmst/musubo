@@ -11,7 +11,7 @@ import { useAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { ApiError } from '@/lib/api'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
-import { useStaffIdentityLoad } from '@/lib/staff-role'
+import { useIsStoreDevice, useStaffIdentityLoad } from '@/lib/staff-role'
 import { styleTerm } from '@/lib/terms'
 
 export type StyleRoute = {
@@ -153,15 +153,20 @@ export default function StyleGate({ children, route: given }: { children: ReactN
   const pathname = usePathname() ?? ''
   const route = given !== undefined ? given : styleRouteForPath(pathname)
   const { selectedAccountId, accounts, loading } = useAccount()
+  const storeDevice = useIsStoreDevice()
   const accountId = route ? selectedAccountId : null
-  const profile = useAccountStyle(accountId)
+  const profile = useAccountStyle(storeDevice ? null : accountId)
   const style = profile.status === 'ready' && !profile.stale ? profile.data?.style ?? null : null
   const allowed = route !== null && style !== null && route.styles.includes(style)
     && (!route.requireSelected || profile.data?.styleSelected === true)
-  const past = usePastRestaurantStore(route?.pastRestaurantReadable && style !== null && !allowed ? accountId : null, style)
+  const past = usePastRestaurantStore(!storeDevice && route?.pastRestaurantReadable && style !== null && !allowed ? accountId : null, style)
 
   if (!route) return <>{children}</>
   if (!selectedAccountId) return loading ? <ListState kind="loading" /> : <AccountRequiredState hasAccounts={accounts.length > 0} />
+  if (storeDevice) {
+    if (route.styles.includes('restaurant')) return <>{children}</>
+    return <StyleUnavailableScreen route={route} current="restaurant" />
+  }
   if (profile.status === 'idle' || profile.status === 'loading') return <ListState kind="loading" />
   if (profile.status === 'error' || profile.stale || style === null) {
     return <ListState kind="error" title="使い方のスタイルを確認できませんでした" onRetry={profile.reload} />

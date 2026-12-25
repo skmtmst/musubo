@@ -1,0 +1,422 @@
+.root {
+  --control-h: 44px;
+  --text-nano: 14px;
+  --text-micro: 14px;
+  --text-caption: 14px;
+  --text-label: 14px;
+  --text-body: 15px;
+  --text-callout: 15px;
+  --polish-text-support: 14px;
+  --tpl-badge-h: 24px;
+  --tpl-band-number-size: 24px;
+  --tpl-band-number-lh: 28px;
+  --tpl-rs-lh-10: 17px;
+  --tpl-rs-lh-11: 18px;
+  --tpl-rs-lh-12: 19px;
+  --tpl-rs-lh-13: 20px;
+  --tpl-rs-lh-14: 20px;
+  --tpl-board-row-h: 48px;
+  --tpl-board-block-top: 2px;
+  --tpl-board-resource-w: 122px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100dvh;
+  max-width: 100vw;
+  overflow-x: clip;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 54px;
+  padding: 0 14px;
+  background: var(--color-canvas);
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.menuButton:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.menuButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.storeName {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.storePickerWrap {
+  min-width: 180px;
+  max-width: 260px;
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.syncText {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  color: var(--color-ink-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.syncDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-icon-tile-green);
+  flex-shrink: 0;
+}
+
+.operatorSlot {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.main {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px 12px;
+  overflow-x: clip;
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--color-scrim);
+}
+
+.menuPanel {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-float);
+  border-right: 1px solid var(--color-hairline);
+  color: var(--color-ink);
+}
+
+.menuHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.menuList {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.menuFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-top: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.menuItem:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.menuItem svg {
+  color: var(--color-ink-secondary);
+  flex-shrink: 0;
+}
+
+.menuItem[aria-current='page'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+}
+
+.menuItem[aria-current='page']:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+  border: 0;
+}
+
+.menuItem[aria-current='page'] svg {
+  color: var(--color-accent-deep);
+}
+
+.menuOperatorStatus {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--color-ink-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  user-select: none;
+}
+
+.menuOperatorStatus svg {
+  color: var(--color-ink-secondary);
+  flex-shrink: 0;
+}
+
+.menuOperatorName {
+  margin-left: auto;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 店舗端末の外枠（.root）配下専用のタッチ寸法・横2列維持（PCには一切当たらない） */
+.root :global(button),
+.root :global(summary),
+.root :global([role='button']),
+.root :global([role='tab']),
+.root :global([role='radio']),
+.root :global([role='combobox']),
+.root :global([role='switch']),
+.root :global(select),
+.root :global(input) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+:global(html:root) .root :global(:is([data-toolbar-row], [data-control-row]) [role='group']) {
+  height: 48px;
+}
+
+:global(html:root) .root :global([data-kpi-strip][data-kpi-presentation='band']) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+}
+
+:global(html:root) .root :global([data-kpi-strip][data-kpi-presentation='band'] > [data-design-version]) {
+  padding-block: 8px;
+  padding-inline: 16px;
+  gap: 2px;
+}
+
+:global(html:root) .root :global([data-kpi-number]) {
+  font-size: 24px;
+  line-height: 28px;
+}
+
+.root :global([data-kpi-label]),
+.root :global([data-kpi-unit]),
+.root :global([data-kpi-detail]),
+.root :global([data-kpi-detail] span),
+.root :global([data-kpi-badge]) {
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.root :global(div:has(> [data-ledger-side])) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.root :global(div:has(> [data-ledger-side]) > :first-child) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.root :global([data-ledger-side]) {
+  flex: 0 0 292px;
+  width: 292px;
+  min-width: 292px;
+  max-width: 292px;
+}
+
+.root :global([data-ledger-side]:has([data-today-rail])) {
+  flex: 0 0 56px;
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+}
+
+.root :global([data-ledger-side] [data-today-rail]) {
+  inline-size: 56px;
+  width: 56px;
+}
+
+.root :global([data-reservation-board]),
+.root :global([data-ledger-side]) {
+  font-size: 14px;
+}
+
+.root :global([data-reservation-board] span),
+.root :global([data-reservation-board] small),
+.root :global([data-reservation-board] strong),
+.root :global([data-reservation-board] p),
+.root :global([data-reservation-board] button),
+.root :global([data-reservation-board] svg text),
+.root :global([data-ledger-side] span),
+.root :global([data-ledger-side] p),
+.root :global([data-ledger-side] button),
+.root :global([data-ledger-side] li) {
+  font-size: 14px;
+}
+
+.root :global([data-ledger-side] h3) {
+  font-size: 16px;
+}
+
+.root :global([data-reservation-board] [data-list-toolbar]),
+.root :global([data-reservation-board] [data-toolbar-row]) {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.root :global([data-reservation-board] div:has(> [role='group'][aria-label='時間の目盛り'])) {
+  margin-block-start: 10px;
+}
+
+.root :global([data-reservation-board] [data-resource-id]),
+.root :global([data-reservation-board] div:has(> [data-resource-id])) {
+  min-height: 50px;
+}
+
+.root :global([data-reservation-board] div:has(> [data-resource-id]) > strong) {
+  padding: 4px 8px;
+  line-height: 16px;
+}
+
+.root :global([data-reservation-board] [data-placement='timeline']) {
+  min-height: 44px;
+  padding: 2px 6px;
+}
+
+.root :global([data-ledger-side] [data-seat-allergy='danger']) {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-danger);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.root :global([data-ledger-side] [data-seat-allergy='caution']) {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-warning);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] [role='region'][aria-label='座席表の表示範囲']) {
+  height: 430px;
+  max-height: 430px;
+}
+
+@media (max-width: 1100px) {
+  .root :global([data-reservation-board] [data-segmented-control] button) {
+    padding-inline: 8px;
+  }
+}

@@ -13,6 +13,7 @@ import { placeFixtureLabels } from './restaurant-floor-map'
 
 export type FloorView = { scale: number | null; fit: boolean; full: boolean }
 export const initialFloorView: FloorView = { scale: null, fit: false, full: false }
+export const fitFullFloorView: FloorView = { scale: null, fit: true, full: true }
 const MIN_READABLE_SCALE = 1 // 地図の文字12px、印15pxを初期表示で縮めない。
 
 /** 保存座標を変えず、配置の余白と画面の表示倍率だけを計算する。 */
@@ -37,11 +38,14 @@ export function floorViewGeometry(floor: RestaurantFloor, width: number, height:
 type Props = Omit<ComponentProps<typeof RestaurantFloorMap>, 'viewport' | 'style' | 'penTableStyle' | 'onPan'> & {
  view?: FloorView
  onViewChange?: (view: FloorView) => void
+ defaultFitFull?: boolean
+ statusLegend?: boolean
 }
 
 /** 閲覧用の共通座席表。図面編集のドラッグ・保存とは別に表示だけを動かす。 */
-export default function RestaurantFloorViewer({ view: controlled, onViewChange, ...props }: Props) {
- const [local, setLocal] = useState(initialFloorView)
+export default function RestaurantFloorViewer({ view: controlled, onViewChange, defaultFitFull = false, statusLegend = false, ...props }: Props) {
+ const defaultView = defaultFitFull ? fitFullFloorView : initialFloorView
+ const [local, setLocal] = useState(defaultView)
  const view = controlled ?? local
  const update = (next: FloorView) => { setLocal(next); onViewChange?.(next) }
  const frame = useRef<HTMLDivElement>(null)
@@ -101,12 +105,17 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
  }, [props.floor.id, props.floor.storeId])
  const previousStore=useRef(props.floor.storeId)
  useLayoutEffect(()=>{
-  if(previousStore.current!==props.floor.storeId){previousStore.current=props.floor.storeId;pendingAnchor.current=null;update(initialFloorView)}
+  if(previousStore.current!==props.floor.storeId){previousStore.current=props.floor.storeId;pendingAnchor.current=null;update(defaultView)}
  },[props.floor.storeId]) // eslint-disable-line react-hooks/exhaustive-deps
  const {legendItems}=placeFixtureLabels(props.floor,props.floor.fixtures,f=>({wall:'壁',entrance:'入口',kitchen:'厨房',toilet:'トイレ',window:'窓'}[f.kind]))
  return <div className={styles.viewer}>
   <div className={styles.tools} onClick={e => e.stopPropagation()}>
-   <ListToolbar singleRow trailing={<>
+   <ListToolbar singleRow filters={statusLegend ? <span className={styles.statusLegend} role="list" aria-label="卓の状態の見方">
+    <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="active" aria-hidden="true"/>来店中</span>
+    <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="reserved" aria-hidden="true"/>予約あり</span>
+    <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="attention" aria-hidden="true"/>要対応</span>
+    <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="empty" aria-hidden="true"/>空席</span>
+   </span> : undefined} trailing={<>
     <IconButton aria-label="縮小" title="縮小" onClick={() => changeScale(geometry.scale / 1.2)} disabled={geometry.scale <= 0.1}><Minus size={16} aria-hidden="true"/></IconButton>
     <IconButton aria-label="拡大" title="拡大" onClick={() => changeScale(geometry.scale * 1.2)} disabled={geometry.scale >= 4}><Plus size={16} aria-hidden="true"/></IconButton>
     <Button onClick={() => { pendingAnchor.current = null; update({ scale: null, fit: true, full: true }); frame.current?.scrollTo?.({ left: 0, top: 0 }) }}>全体を表示</Button>

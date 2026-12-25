@@ -1,7 +1,7 @@
 'use client'
 
 import { compareInstant } from '@/lib/instant-order'
-import { useStaffRole } from '@/lib/staff-role'
+import { useIsStoreDevice, useStaffRole } from '@/lib/staff-role'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { useState, type ReactNode } from 'react'
@@ -149,6 +149,7 @@ export default function ListView({
   onAttendance?: (id: string, action: 'visited' | 'depart') => void
 }) {
   const { selectedAccountId } = useAccount()
+  const storeDevice = useIsStoreDevice()
   const [localSearch, setLocalSearch] = useState('')
   const currentSearch = search ?? localSearch
   const trimmedSearch = currentSearch.trim()
@@ -254,7 +255,7 @@ export default function ListView({
           visited
             ? {
                 id: 'depart',
-                label: '退店にする',
+                label: storeDevice ? '空席にする' : '退店にする',
                 disabled: writeDisabled,
                 disabledReason: busy ? 'ほかの操作を反映しています' : undefined,
                 lockedReason: canWrite ? undefined : writeLockReason,
@@ -402,12 +403,14 @@ export default function ListView({
         loadPrintEntries={printEntries}
         axis={axis}
         floor={floor}
+        hideMonthAxis={storeDevice}
+        hidePrint={storeDevice}
         dates={[toYmd(day)]}
         onAxis={(v) => {
           setAxis(v)
           if (v === 'resource') onView('today')
           else if (v === 'month') onView('month')
-          else if (v === 'floor' && view === 'month') onView('today', 'floor')
+          else if (v === 'floor' && (view === 'month' || storeDevice)) onView('today', 'floor')
           else if (v === 'list') onView('list')
         }}
         columns="dining"
@@ -471,17 +474,19 @@ export default function ListView({
           <>
             {view !== 'list' ? <span className={styles.dateSpacer} /> : null}
             {view === 'list' && onPageSize ? <PageSizeSelect value={pageSize} onChange={onPageSize} disabled={busy} /> : null}
-            <PermissionGatedButton
-              allowed={canImport && !newLock}
-              need="manager"
-              deniedReason={newLock ?? undefined}
-              size={view === 'list' ? 'compact' : undefined}
-              presentation="restaurant"
-              disabled={busy}
-              onClick={handleImport}
-            >
-              <Inbox size={16} aria-hidden="true" />受信データを試す
-            </PermissionGatedButton>
+            {!storeDevice ? (
+              <PermissionGatedButton
+                allowed={canImport && !newLock}
+                need="manager"
+                deniedReason={newLock ?? undefined}
+                size={view === 'list' ? 'compact' : undefined}
+                presentation="restaurant"
+                disabled={busy}
+                onClick={handleImport}
+              >
+                <Inbox size={16} aria-hidden="true" />受信データを試す
+              </PermissionGatedButton>
+            ) : null}
           </>
         }
         renderBody={(body) => (

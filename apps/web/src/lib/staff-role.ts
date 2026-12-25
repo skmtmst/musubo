@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { rememberStaffIdentity, forgetStaffIdentity, readStaffIdentity, subscribeStaffIdentity, staffIdentityGeneration } from './staff-identity-state'
-import type { StaffMember } from '@line-crm/shared'
+import { isStoreDeviceAccess, type StaffMember } from '@line-crm/shared'
 import { SESSION_LOST_EVENT } from './session-events'
 import { api } from '@/lib/api'
 
@@ -130,4 +130,38 @@ export function useTenantAdministratorAccess(): boolean {
   const identity = useStaffIdentity()
   return Boolean(identity && canAdministerRole(identity.role)
     && !identity.readOnly && identity.accountScope !== 'accounts')
+}
+
+/** 店舗の共用端末アカウント（store.device）かどうかを判定する。 */
+export function isStoreDeviceIdentity(
+  identity: Pick<StaffMember, 'permissionKeys' | 'permissionViewKeys'> | null | undefined,
+): boolean {
+  if (!identity) return false
+  return isStoreDeviceAccess({
+    permissionKeys: identity.permissionKeys,
+    viewPermissionKeys: identity.permissionViewKeys,
+  })
+}
+
+function readStoredStoreDeviceHint(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const parse = (raw: string | null): string[] => {
+      if (!raw) return []
+      const parsed: unknown = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+    }
+    return isStoreDeviceAccess({
+      permissionKeys: parse(window.localStorage.getItem('lh_staff_permissions')),
+      viewPermissionKeys: parse(window.localStorage.getItem('lh_staff_view_permissions')),
+    })
+  } catch {
+    return false
+  }
+}
+
+export function useIsStoreDevice(): boolean {
+  const identity = useStaffIdentity()
+  if (identity) return isStoreDeviceIdentity(identity)
+  return readStoredStoreDeviceHint()
 }

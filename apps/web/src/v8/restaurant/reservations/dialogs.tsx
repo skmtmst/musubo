@@ -160,7 +160,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   ]
   const courseOptions = [
     { value: '', label: '席のみ' },
-    ...courses.filter((course) => course.status === 'active' || course.id === reservation.course_id).map((course) => ({ value: course.id, label: `${course.name} ${polishFormatYen(course.price)}` })),
+    ...courses.filter((course) => course.status === 'active' || course.id === reservation.course_id).map((course) => ({ value: course.id, label: typeof course.price === 'number' ? `${course.name} ${polishFormatYen(course.price)}` : course.name })),
   ]
   return (
     <SaveErrorScope errors={fields}><RsDialog

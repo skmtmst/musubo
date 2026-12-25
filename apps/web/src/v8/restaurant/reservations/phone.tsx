@@ -467,7 +467,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
               <Field labelSize="compact" label="コース">
                 <SaveErrorField names={["courseId","course_id"]}><EntitySelect aria-label="コース" size="full" value={courseId} onChange={setCourseId} options={[
                   { value: '', label: '席のみ' },
-                  ...courses.map((c) => ({ ...entityOptionMetadata(c), value: c.id, label: `${c.name} ${polishFormatYen(c.price)}` })),
+                  ...courses.map((c) => ({ ...entityOptionMetadata(c), value: c.id, label: typeof c.price === 'number' ? `${c.name} ${polishFormatYen(c.price)}` : c.name })),
                 ]} /></SaveErrorField>
               </Field>
             </SettingsFormRow>
