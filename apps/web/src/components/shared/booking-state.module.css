@@ -158,9 +158,9 @@
 
 /* 縦の担当盤（時間×担当）：4列と右欄が並ぶ幅では左右の余白と札の内側を詰め、2行のまま名前とメニュー名を残す。 */
 @container booking-board (max-width: 12.5rem) {
-  [data-placement='board'] { padding-inline: var(--space-6); }
-  [data-placement='board'] > .cardHeading { gap: var(--space-4); }
-  [data-placement='board'] > .cardDetails > .cardMeta > .label { padding-inline: var(--space-4); }
+  .surface[data-placement='board'] { padding-inline: var(--space-6); }
+  .surface[data-placement='board'] > .cardHeading { gap: var(--space-4); }
+  .surface[data-placement='board'] > .cardDetails > .cardMeta > .label { padding-inline: var(--space-4); }
 }
 
 .visibleLegend:has(> .legend:empty) { width: auto; }
