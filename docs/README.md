@@ -2335,6 +2335,7 @@
 - [予約枠・在庫の臨時休業登録と空き卓・日付欄・案内文の修正履歴](release-log/unreleased/635-kenta-restaurant-inventory.md) — 反映履歴、確認 2026-12-21。
 - [飲食店の予約情報・来店回数の連動修正履歴](release-log/unreleased/638-kenta-restaurant-data-linkage.md) — 反映履歴、確認 2026-12-21。
 - [受信箱の担当自動割り当てと分析「返事の速さ」の反映履歴](release-log/unreleased/642-kenta-c12-inbox-assign.md) — 反映履歴、確認 2026-12-22。
+- [友だち一覧のまとめてタグ付与で全店共通タグを選べるようにした修正履歴](release-log/unreleased/0000-kenta-bulk-shared-tag-1226.md) — 反映履歴、確認 2026-12-26。
 
 - [グルメ媒体を契約先ごとに分ける修正履歴](release-log/unreleased/647-kenta-rt-media-tenant.md)
 - [アレルギーの打ちかけ保存と日付選択の即時反映の修正履歴](release-log/unreleased/653-kenta-restaurant-qa3-inputs.md) — 反映履歴、確認 2026-12-22。
