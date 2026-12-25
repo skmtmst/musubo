@@ -1,3 +1,4 @@
+- [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/0000-kenta-restaurant-cancel-notice-1226.md)
 - [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
