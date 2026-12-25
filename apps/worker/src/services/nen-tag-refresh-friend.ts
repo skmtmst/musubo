@@ -167,12 +167,15 @@ export function quietStamp(now: Date): string {
   return toJstString(now).replace(/(\.\d{3})/, `$1${digits}`);
 }
 
-/** 1人分をそろえる。取り除く文と付ける文を1つの batch に入れ、付ける文は「取り除いた後の形」の時だけ動く。 */
+/** 1人分をそろえる。取り除く文と付ける文を1つの batch に入れ、取り除く文が計画どおり動いた時だけ付ける文も動く。 */
 export async function writeQuietly(db: D1Database, shop: Shop, friend: Friend, plan: Plan, now: Date): Promise<Written> {
   const { add, remove } = plan;
   const held = JSON.parse(plan.tags) as Array<[string, string]>;
-  // DB と JS で文字の書き方が違うと、取り除いた後の形を言い当てられない。片方だけ書かないよう、先に確かめる。
-  if (JSON.stringify(held) !== plan.tags) return { added: 0, removed: 0, outcome: 'failed' };
+  const leftRows = held.filter(([tagId]) => !remove.includes(tagId));
+  // DB と JS で文字の書き方が違う時や、計画の取り除く数が合わない時は、片方だけ書かないよう先に止める。
+  if (JSON.stringify(held) !== plan.tags || held.length - leftRows.length !== remove.length) {
+    return { added: 0, removed: 0, outcome: 'failed' };
+  }
   const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
   const since = before(RECENT_MS);
   const restartable = before(RESTART_MS);
@@ -182,16 +185,21 @@ export async function writeQuietly(db: D1Database, shop: Shop, friend: Friend, p
     return { added: 0, removed: 0, outcome: same ? 'written' : 'skipped' };
   }
   const statements: D1PreparedStatement[] = [];
+  const expected: number[] = [];
   if (remove.length > 0) {
     statements.push(db.prepare(`DELETE FROM friend_tags WHERE friend_id = ? AND tag_id IN (SELECT value FROM json_each(?)) AND ${VALID_SQL}`)
       .bind(friend.id, JSON.stringify(remove), ...binds(plan.tags)));
+    expected.push(remove.length);
   }
   if (add.length > 0) {
-    const left = JSON.stringify(held.filter(([tagId]) => !remove.includes(tagId)));
-    statements.push(db.prepare(`INSERT INTO friend_tags (friend_id, tag_id, assigned_at) SELECT ?, value, ? FROM json_each(?) WHERE ${VALID_SQL}`)
-      .bind(friend.id, quietStamp(now), JSON.stringify(add), ...binds(left)));
+    const left = JSON.stringify(leftRows);
+    const afterRemove = remove.length > 0 ? 'changes() = ? AND ' : '';
+    const whereBinds = remove.length > 0 ? [remove.length, ...binds(left)] : binds(left);
+    statements.push(db.prepare(`INSERT INTO friend_tags (friend_id, tag_id, assigned_at) SELECT ?, value, ? FROM json_each(?) WHERE ${afterRemove}${VALID_SQL}`)
+      .bind(friend.id, quietStamp(now), JSON.stringify(add), ...whereBinds));
+    expected.push(add.length);
   }
   const changed = (await db.batch(statements)).map((result) => result.meta.changes ?? 0);
-  return changed.every((count) => count > 0)
+  return changed.every((count, index) => count === expected[index])
     ? { added: add.length, removed: remove.length, outcome: 'written' } : { added: 0, removed: 0, outcome: 'skipped' };
 }

@@ -4,12 +4,15 @@
  * Bへ切り替えたとき、Aの下書き（AのIDと編集内容）がBへ保存されないことを確かめる。
  * 監査の再現: audit-reports reproductions/audit-deep-rank-account.test.tsx
  *
- * 修正後の期待：切替の瞬間に下書きとdirtyは破棄され（破棄したことは画面へ出す）、
- * Bの設定だけが表示される。未保存ではないので保存はできず、AのIDはBへ送られない。
+ * 期待する動き：保存していない変更がある間に店を替えようとすると離脱確認の窓を出し、
+ * 破棄を選んで切り替わると下書きとdirtyは破棄され、Bの設定だけが表示される
+ * （ランク設定は店ごとに画面を作り直し、ライフタイムは破棄したことを画面へ出す）。
+ * 未保存ではないので保存はできず、AのIDはBへ送られない。
  */
-import React from 'react'
+import React, { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import type { NenRankSettingsData } from '@/lib/nen-ranks-api'
 
 const m = vi.hoisted(() => ({ ranks: vi.fn(), milestones: vi.fn(), resync: vi.fn(), settings: vi.fn(), tagUses: vi.fn() }))
@@ -122,7 +125,7 @@ describe('DEEP-21 ランク設定タブ', () => {
     fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: 'A編集中' } })
     fireEvent.click(saveButton())
     await flush()
-    expect(m.tagUses).toHaveBeenCalledWith('A', [])
+    expect(m.tagUses).toHaveBeenCalledWith('A', [{ id: 'rank-A', name: 'A編集中' }])
     v.rerender(<RankSettingsTab {...props} accountId="B" settings={settings('B')} />)
     await act(async () => answer({ success: true, data: { items: [{ kind: 'scenario', id: 's', name: 'Aのシナリオ' }], total: 1 } }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -130,7 +133,7 @@ describe('DEEP-21 ランク設定タブ', () => {
     fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: 'B編集中' } })
     fireEvent.click(saveButton())
     await flush()
-    expect(m.tagUses).toHaveBeenLastCalledWith('B', [])
+    expect(m.tagUses).toHaveBeenLastCalledWith('B', [{ id: 'rank-B', name: 'B編集中' }])
     expect(m.ranks).not.toHaveBeenCalled()
   })
 
@@ -146,6 +149,80 @@ describe('DEEP-21 ランク設定タブ', () => {
     expect(m.settings).toHaveBeenCalledWith('A')
     v.rerender(<RankSettingsTab {...props} accountId="B" status="loading" settings={null} />)
     await act(async () => latest({ success: true, data: withRules }))
+    expect(m.ranks).not.toHaveBeenCalled()
+  })
+
+  it('保存していない変更がある時に店を替えようとすると確認の窓が出て、破棄を選ぶまで切り替わらない', async () => {
+    const props = common()
+    function Harness() {
+      const [accountId, setAccountId] = useState('A')
+      return (
+        <>
+          <button type="button" onClick={() => requestUnsavedAction(() => setAccountId('B'))}>Bへ替える</button>
+          <RankSettingsTab {...props} accountId={accountId} settings={settings(accountId)} />
+        </>
+      )
+    }
+    render(<Harness />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: 'A編集中' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bへ替える' }))
+    await flush()
+    const leaveDialog = screen.getByRole('dialog', { name: '保存していない変更があります' })
+    expect(leaveDialog.textContent).toContain('このまま移ると、ランク設定への変更が消えます。')
+    expect((screen.getByLabelText('ランク名 1') as HTMLInputElement).value).toBe('A編集中')
+
+    fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    await flush()
+    expect((screen.getByLabelText('ランク名 1') as HTMLInputElement).value).toBe('A編集中')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bへ替える' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+    await flush()
+    expect((screen.getByLabelText('ランク名 1') as HTMLInputElement).value).toBe('Bランク')
+    expect(saveButton().disabled).toBe(true)
+    expect(m.ranks).not.toHaveBeenCalled()
+  })
+
+  it('保存の前の確かめの窓を開いた状態で店を替えようとしても確認の窓が出て、破棄で両方の窓が閉じてBへ移る', async () => {
+    const props = common()
+    function Harness() {
+      const [accountId, setAccountId] = useState('A')
+      return (
+        <>
+          <button type="button" onClick={() => requestUnsavedAction(() => setAccountId('B'))}>Bへ替える</button>
+          <RankSettingsTab {...props} accountId={accountId} settings={settings(accountId)} />
+        </>
+      )
+    }
+    render(<Harness />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: 'A編集中' } })
+    fireEvent.click(saveButton())
+    await flush()
+    expect(screen.getByRole('dialog', { name: 'ランク設定を保存しますか？' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bへ替える' }))
+    await flush()
+    const leaveDialog = screen.getByRole('dialog', { name: '保存していない変更があります' })
+    expect(leaveDialog.textContent).toContain('このまま移ると、ランク設定への変更が消えます。')
+    expect((screen.getByLabelText('ランク名 1') as HTMLInputElement).value).toBe('A編集中')
+    expect(m.ranks).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    await flush()
+    expect((screen.getByLabelText('ランク名 1') as HTMLInputElement).value).toBe('A編集中')
+    expect(screen.getByRole('dialog', { name: 'ランク設定を保存しますか？' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bへ替える' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+    await flush()
+    expect(screen.queryAllByRole('dialog')).toEqual([])
+    expect((screen.getByLabelText('ランク名 1') as HTMLInputElement).value).toBe('Bランク')
+    expect(saveButton().disabled).toBe(true)
     expect(m.ranks).not.toHaveBeenCalled()
   })
 })

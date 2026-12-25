@@ -14,6 +14,7 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePa
 vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => m.role }))
 
 import MembersV8 from './members'
+import RankSettingsV8 from './ranks'
 
 const SETTINGS: NenRankSettingsData = {
   ranks: [
@@ -44,17 +45,36 @@ beforeEach(() => {
 })
 
 describe('ランク設定を保存する前の窓', () => {
-  it('種類と名前を並べ、残りは本当の総数から数える。まだタグが無いランクは入力中の名前で調べる', async () => {
+  it('種類と名前を並べ、残りは本当の総数から数える。画面の各ランクのIDと入力中の名前で調べる', async () => {
     m.tagUses.mockResolvedValue(ok({ total: 12, items: [
       { kind: 'scenario', id: 's', name: 'ご案内' }, { kind: 'automation', id: 'a', name: 'お知らせ' }, { kind: 'webhook', id: 'w', name: '連携先' },
       { kind: 'mileage', id: 'm', name: 'ゴールドのタグ' }, { kind: 'score', id: null, name: null },
     ] }))
     await open()
-    expect(m.tagUses).toHaveBeenCalledWith('acc-1', ['VIP'])
+    expect(m.tagUses).toHaveBeenCalledWith('acc-1', [
+      { id: 'gold', name: 'VIP' },
+      { id: 'base', name: 'レギュラー' },
+    ])
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'シナリオご案内', '自動化お知らせ', '外部連携連携先', 'マイルゴールドのタグ', 'スコア', 'ほか 7件',
     ])
     expect(m.saveRanks).not.toHaveBeenCalled()
+  })
+
+  it('タグがある行の名前変更や追加した行も、今のIDと名前で調べる', async () => {
+    render(<MembersV8 accountId="acc-1" tab="ranks" status="ready" settings={SETTINGS} onRetry={() => {}} onSaved={() => {}} onChangeTab={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'ランクを足す' }))
+    fireEvent.change(screen.getByLabelText('ランク名 2'), { target: { value: 'プラチナ' } })
+    fireEvent.change(screen.getByLabelText('しきい値 2'), { target: { value: '100000' } })
+    fireEvent.change(screen.getByLabelText('マイル還元 2'), { target: { value: '3' } })
+    fireEvent.change(screen.getByLabelText('ランク名 3'), { target: { value: 'ベーシック' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    expect(m.tagUses).toHaveBeenCalledWith('acc-1', [
+      { id: 'gold', name: 'ゴールド' },
+      { id: null, name: 'プラチナ' },
+      { id: 'base', name: 'ベーシック' },
+    ])
   })
 
   it('無い時だけ「いまはありません」と出す', async () => {
@@ -94,15 +114,110 @@ describe('ランク設定を保存する前の窓', () => {
     expect(m.saveRanks).toHaveBeenCalledOnce()
   })
 
-  it('続けて2回押しても、保存は1回だけ送る', async () => {
+  it('画面が描き直される前に2回続けて押しても、保存は1回だけ送る', async () => {
     m.saveRanks.mockReturnValue(new Promise(() => {}))
     await open()
     const button = confirmButton()
-    fireEvent.click(button)
-    fireEvent.click(button)
+    act(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
     await flush()
     expect(m.saveRanks).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('保存の失敗・競合による中断・成功のどの出口でも鍵が解け、次の保存を送れる', async () => {
+    const rules = { yearStartMonth: 1, applyOnReach: 'immediate', keepUntil: 'year_end', countOrders: 'paid', version: 1, syncStatus: 'synced' as const, syncError: null, syncedAt: null, updatedAt: '2026-10-11T00:00:00Z' }
+    const withRules: NenRankSettingsData = { ...SETTINGS, rules }
+    m.settings
+      .mockResolvedValueOnce(ok(withRules))
+      .mockResolvedValueOnce(ok({ ...withRules, rules: { ...rules, version: 2 } }))
+    m.saveRanks
+      .mockResolvedValueOnce({ success: false, error: '一時的な失敗' })
+      .mockResolvedValueOnce(ok({ ...withRules, sync: { status: 'synced', error: null } }))
+
+    render(<MembersV8 accountId="acc-1" tab="ranks" status="ready" settings={withRules} onRetry={() => {}} onSaved={() => {}} onChangeTab={() => {}} />)
+    fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: 'VIP' } })
+
+    // 失敗の出口：鍵が解け、もう一度試せる。
+    fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    fireEvent.click(confirmButton())
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(1)
+
+    // 競合による中断の出口：版の確かめで止まっても鍵が解け、比較の窓から1回だけ保存できる。
+    fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    fireEvent.click(confirmButton())
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '比べてから保存' }))
+    await flush()
+    const forceButton = screen.getByRole('button', { name: 'この内容で保存する' })
+    act(() => {
+      fireEvent.click(forceButton)
+      fireEvent.click(forceButton)
+    })
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(2)
+
+    // 成功の出口：再編集してまた保存できる。
+    fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: 'VVIP' } })
+    m.settings.mockResolvedValueOnce(ok(withRules))
+    fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    fireEvent.click(confirmButton())
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(3)
+  })
+
+  it('店が替わった後に古い返事が届いても、新しい店の保存中の鍵を解かない', async () => {
+    const activeShop = { current: { id: 'acc-1' as string | null } }
+    const rules = { yearStartMonth: 1, applyOnReach: 'immediate', keepUntil: 'year_end', countOrders: 'paid', version: 1, syncStatus: 'synced' as const, syncError: null, syncedAt: null, updatedAt: '2026-10-11T00:00:00Z' }
+    const withConflict: NenRankSettingsData = { ...SETTINGS, rules }
+    let finishA!: (value: unknown) => void
+    let finishB!: (value: unknown) => void
+    m.settings.mockResolvedValue(ok({ ...withConflict, rules: { ...rules, version: 2 } }))
+    m.saveRanks
+      .mockImplementationOnce(() => new Promise((resolve) => { finishA = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishB = resolve }))
+
+    const view = render(
+      <RankSettingsV8 activeShop={activeShop} accountId="acc-1" status="ready" settings={SETTINGS} onSaved={() => {}} onRetry={() => {}} readonly={false} onTopBand={() => {}} />,
+    )
+    fireEvent.change(screen.getByLabelText('ランク名 1'), { target: { value: '店1の編集' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    fireEvent.click(confirmButton())
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(1)
+
+    // 店を切り替え、新しい店で競合比較の窓を開いた状態で保存を始める。
+    activeShop.current = { id: 'acc-2' }
+    view.rerender(
+      <RankSettingsV8 activeShop={activeShop} accountId="acc-2" status="ready" settings={withConflict} onSaved={() => {}} onRetry={() => {}} readonly={false} onTopBand={() => {}} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    fireEvent.click(confirmButton())
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '比べてから保存' }))
+    await flush()
+    const forceButton = screen.getByRole('button', { name: 'この内容で保存する' })
+    fireEvent.click(forceButton)
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(2)
+
+    // 店1の古い応答がここで返っても、店2の保存中の鍵は解けない。
+    await act(async () => { finishA(ok(SETTINGS)) })
+    expect(forceButton).toHaveProperty('disabled', true)
+    act(() => { forceButton.removeAttribute('disabled'); fireEvent.click(forceButton) })
+    await flush()
+    expect(m.saveRanks).toHaveBeenCalledTimes(2)
+
+    await act(async () => { finishB(ok(withConflict)) })
   })
 
   it('やめると保存せず、入力は残る', async () => {

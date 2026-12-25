@@ -37,10 +37,22 @@ function harness(staff: Record<string, unknown> = {}, database: D1Database = db)
   app.onError(unhandledWorkerError);
   return app;
 }
-async function look(options: { shop?: string; names?: string[]; staff?: Record<string, unknown>; database?: D1Database } = {}) {
+async function look(options: {
+  shop?: string;
+  names?: string[];
+  ranks?: Array<{ id?: string | null; name: string }>;
+  rawQuery?: string;
+  staff?: Record<string, unknown>;
+  database?: D1Database;
+} = {}) {
   const query = new URLSearchParams({ accountId: options.shop ?? SHOP });
+  for (const rank of options.ranks ?? []) {
+    query.append('rankId', rank.id ?? '');
+    query.append('rankName', rank.name);
+  }
   for (const name of options.names ?? []) query.append('rankName', name);
-  const res = await harness(options.staff, options.database).request(`/api/nen/rank-settings/tag-uses?${query}`);
+  const extra = options.rawQuery ? `&${options.rawQuery}` : '';
+  const res = await harness(options.staff, options.database).request(`/api/nen/rank-settings/tag-uses?${query}${extra}`);
   return { status: res.status, body: await res.json() as any };
 }
 const uses = async (options: Parameters<typeof look>[0] = {}) => {
@@ -195,6 +207,44 @@ describe('動くものだけを出す', () => {
     scenario('ゴールドの案内');
     expect(await uses()).toEqual(['scenario:ゴールドの案内']);
   });
+
+  it('新しいランク名とタグが無いランクでも、共通タグが外れる時に動く自動化を出す', async () => {
+    run("INSERT INTO tags(id,name) VALUES('vip','[会員] ランク：VIP'),('dia','[会員] ランク：ダイヤ')");
+    run("INSERT INTO nen_rank_settings(id,line_account_id,rank_key,name,annual_threshold_yen,mile_rate_percent,tag_id,sort_order,created_at,updated_at) VALUES('r-vip',?,'vip','VIP',200000,4,NULL,4,'x','x')", SHOP);
+    automation('VIP離脱の案内', { tagId: 'vip', action: 'remove' });
+    automation('ダイヤ離脱の案内', { tagId: 'dia', action: 'remove' });
+    expect((await uses({ names: ['ダイヤ'] })).sort()).toEqual(['automation:VIP離脱の案内', 'automation:ダイヤ離脱の案内'].sort());
+    expect((await uses({ ranks: [{ id: 'r-vip', name: 'VIP' }, { id: null, name: 'ダイヤ' }] })).sort()).toEqual(
+      ['automation:VIP離脱の案内', 'automation:ダイヤ離脱の案内'].sort(),
+    );
+  });
+
+  it('タグが実在する行は、同じ名前の別の共通タグを探さない', async () => {
+    run("INSERT INTO tags(id,name) VALUES('custom-gold','専用ゴールド'),('vip','[会員] ランク：VIP')");
+    const gold = sql.prepare("SELECT id FROM nen_rank_settings WHERE line_account_id=? AND rank_key='gold'").get(SHOP) as { id: string };
+    run('UPDATE nen_rank_settings SET tag_id=? WHERE id=?', 'custom-gold', gold.id);
+    scenario('専用タグの案内', { tag: 'custom-gold' });
+    scenario('共通ゴールドの案内', { tag: GOLD });
+    scenario('共通VIPの案内', { tag: 'vip' });
+    expect(await uses()).toEqual(['scenario:専用タグの案内']);
+    expect(await uses({ ranks: [{ id: gold.id, name: 'VIP' }] })).toEqual(['scenario:専用タグの案内']);
+  });
+
+  it('タグが無い行の名前を変えている時は、新しい名前の共通タグで調べる', async () => {
+    run("INSERT INTO tags(id,name) VALUES('vip','[会員] ランク：VIP'),('royal','[会員] ランク：ロイヤル')");
+    const gold = sql.prepare("SELECT id FROM nen_rank_settings WHERE line_account_id=? AND rank_key='gold'").get(SHOP) as { id: string };
+    const silver = sql.prepare("SELECT id FROM nen_rank_settings WHERE line_account_id=? AND rank_key='silver'").get(SHOP) as { id: string };
+    run("UPDATE nen_rank_settings SET tag_id='missing' WHERE id=?", gold.id);
+    run('UPDATE nen_rank_settings SET tag_id=NULL WHERE id=?', silver.id);
+    scenario('ゴールドの案内', { tag: GOLD });
+    scenario('シルバーの案内', { tag: 'nen-tag-member-rank-silver' });
+    scenario('VIPの案内', { tag: 'vip' });
+    automation('ロイヤル離脱の案内', { tagId: 'royal', action: 'remove' });
+    expect(await uses({ ranks: [{ id: gold.id, name: 'VIP' }, { id: silver.id, name: 'ロイヤル' }] })).toEqual([
+      'scenario:VIPの案内',
+      'automation:ロイヤル離脱の案内',
+    ]);
+  });
 });
 
 describe('店の範囲', () => {
@@ -225,9 +275,12 @@ describe('店の範囲', () => {
     expect((await look()).status).toBe(403);
   });
 
-  it('ランクの本数や文字数を超えた指定は断る', async () => {
+  it('ランクの本数や文字数を超えた指定や不揃いな指定は断る', async () => {
     expect((await look({ names: Array.from({ length: 9 }, (_, index) => `R${index}`) })).status).toBe(400);
     expect((await look({ names: ['あ'.repeat(21)] })).status).toBe(400);
+    expect((await look({ rawQuery: 'rankId=only-id' })).status).toBe(400);
+    expect((await look({ ranks: [{ id: 'dup', name: 'A' }, { id: 'dup', name: 'B' }] })).status).toBe(400);
+    expect((await look({ ranks: [{ id: 'a', name: '   ' }] })).status).toBe(400);
   });
 });
 

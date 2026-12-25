@@ -7,7 +7,7 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Notice from '@/components/shared/notice'
 import { formatNumber } from '@/lib/format'
-import { isNenRankTagUses, nenRanksApi, type NenRankTagUse, type NenRankTagUses } from '@/lib/nen-ranks-api'
+import { isNenRankTagUses, nenRanksApi, type NenRankDraftName, type NenRankTagUse, type NenRankTagUses } from '@/lib/nen-ranks-api'
 import styles from './rank-save-dialog.module.css'
 
 type Look = { status: 'loading' } | { status: 'error' } | { status: 'ready'; uses: NenRankTagUses }
@@ -22,21 +22,21 @@ const KIND_LABEL: Record<NenRankTagUse['kind'], string> = {
 }
 
 /** 開いている間だけ置く。開くたびに調べ直し、閉じた後に届いた答えは捨てる。 */
-export default function RankSaveDialog({ accountId, newRankNames, onConfirm, onCancel }: {
+export default function RankSaveDialog({ accountId, ranks, onConfirm, onCancel }: {
   accountId: string
-  /** まだタグが無いランクの、入力中の名前。 */
-  newRankNames: string[]
+  /** 画面にある各ランクのIDと、入力中の名前。 */
+  ranks: NenRankDraftName[]
   onConfirm: () => void
   onCancel: () => void
 }) {
   const [look, setLook] = useState<Look>({ status: 'loading' })
-  const names = useRef(newRankNames)
+  const currentRanks = useRef(ranks)
   const latest = useRef(0)
 
   const load = useCallback(async () => {
     const turn = ++latest.current
     setLook({ status: 'loading' })
-    const next = await nenRanksApi.tagUses(accountId, names.current)
+    const next = await nenRanksApi.tagUses(accountId, currentRanks.current)
       .then((res): Look => (res.success && isNenRankTagUses(res.data) ? { status: 'ready', uses: res.data } : { status: 'error' }))
       .catch((): Look => ({ status: 'error' }))
     if (latest.current === turn) setLook(next)

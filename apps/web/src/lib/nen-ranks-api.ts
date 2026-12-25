@@ -138,6 +138,11 @@ export interface NenRankTagUses {
   total: number
 }
 
+export interface NenRankDraftName {
+  id: string | null
+  name: string
+}
+
 /** 形の違う応答を「動くものは無い」と読まないための確かめ。 */
 export function isNenRankTagUses(value: unknown): value is NenRankTagUses {
   if (typeof value !== 'object' || value === null) return false
@@ -157,10 +162,17 @@ export const nenRanksApi = {
     }),
   settings: (accountId: string) =>
     fetchApi<ApiResponse<NenRankSettingsData>>(`/api/nen/rank-settings?accountId=${encodeURIComponent(accountId)}`),
-  /** ランクのタグで動くもの。newRankNames は、まだタグが無いランクの入力中の名前。 */
-  tagUses: (accountId: string, newRankNames: string[]) => {
+  /** ランクのタグで動くもの。画面にある各ランクのIDと入力中の名前を渡す。 */
+  tagUses: (accountId: string, ranks: ReadonlyArray<NenRankDraftName | string>) => {
     const search = new URLSearchParams({ accountId })
-    for (const name of newRankNames) search.append('rankName', name)
+    for (const rank of ranks) {
+      if (typeof rank === 'string') {
+        search.append('rankName', rank)
+      } else {
+        search.append('rankId', rank.id ?? '')
+        search.append('rankName', rank.name)
+      }
+    }
     return fetchApi<ApiResponse<NenRankTagUses>>(`/api/nen/rank-settings/tag-uses?${search}`)
   },
   initialize: (accountId: string) =>

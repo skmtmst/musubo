@@ -457,6 +457,36 @@ describe.each(STARTS)('計画と書き込みの間に変わる物（%s）', (kin
       else expect(same).toEqual([[true, true], false]);
     });
   });
+
+  test.each([
+    ['全部', [NEN_TAG.petRegistered, NEN_TAG.actionPhotoPosted]],
+    ['一部', [NEN_TAG.petRegistered]],
+  ] as const)('外す予定のタグの%sが書き込み直前に別の処理で消えていた時は、付ける側も書かずに見送る', async (_scope, gone) => {
+    shop('a');
+    const id = friend('f1');
+    hold(id, NEN_TAG.petRegistered);
+    hold(id, NEN_TAG.actionPhotoPosted);
+    automation(NEN_TAG.purchaseNone);
+    automation(NEN_TAG.petRegistered, 'remove');
+    let snapshotAfterDelete: unknown;
+    const result = await interleave(WRITE, (target) => start(at(0), target), () => {
+      for (const tagId of gone) {
+        run('DELETE FROM friend_tags WHERE friend_id=? AND tag_id=?', id, tagId);
+      }
+      snapshotAfterDelete = written();
+    });
+    expect(result).toMatchObject({ friends: 1, added: 0, removed: 0, skipped: 1, failed: 0 });
+    expect(written()).toEqual(snapshotAfterDelete);
+    expect(has(id, NEN_TAG.member)).toBe(false);
+    expect(has(id, NEN_TAG.purchaseNone)).toBe(false);
+    expect(line.push).not.toHaveBeenCalled();
+    if (kind === '定期') expect(waitingIds('a')).toEqual([id]);
+    expect(await start(at(0.25))).toMatchObject({ friends: 1, skipped: 0, failed: 0 });
+    expect([has(id, NEN_TAG.member), has(id, NEN_TAG.purchaseNone), has(id, NEN_TAG.petRegistered), has(id, NEN_TAG.actionPhotoPosted)]).toEqual([
+      true, true, false, false,
+    ]);
+    expect([count('SELECT COUNT(*) n FROM automation_runs'), count('SELECT COUNT(*) n FROM friend_tag_side_effect_runs'), line.push.mock.calls.length]).toEqual([0, 0, 0]);
+  });
 });
 
 describe('付け直し × 本人の出来事', () => {

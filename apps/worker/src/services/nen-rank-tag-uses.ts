@@ -9,28 +9,67 @@ import {
   listConversionPointsForSource,
   listTagMileageGrants,
   listTagStartedScenarios,
+  type NenRankSetting,
 } from '@line-crm/db';
 import { listAutomationsForEvents } from '../features/automations/automation-trigger-handlers/index.js';
 import { matchConditions } from './event-bus.js';
 import { accountFeatureIsEnabled } from './feature-enforcement.js';
-import { rankTagName } from './nen-rank-tag-name.js';
-import { RankTagResolver } from './nen-tag-rules.js';
+import { decideRankTagTargets } from './nen-rank-tag-name.js';
+import { RANK_TAGS } from './nen-tag-rules.js';
 
 export type RankTagUseKind = 'scenario' | 'automation' | 'webhook' | 'score' | 'mileage' | 'conversion';
 /** 店の指定が無く、担当者が見てよいか決まらないものは name を null にする。 */
 export type RankTagUse = { kind: RankTagUseKind; id: string | null; name: string | null };
+export type DraftRankName = { id?: string | null; name: string };
 
 const SHOWN = 5;
 /** どのタグでも動く設定を拾うための、どの設定にも書かれていないタグ。 */
 const ANY_TAG = 'nen-rank-tag-uses:any';
 
-/** 付くことがあるランクのタグ。まだタグが無いランクは、保存すると同じ名前の共通タグを使う。 */
-async function attachableTagIds(db: D1Database, accountId: string, newRankNames: readonly string[]): Promise<string[]> {
-  const ranks = await getNenRankSettings(db, accountId);
-  const names = [...ranks.map((rank) => rank.name), ...newRankNames];
-  const ids = new Set(ranks.map((rank) => rank.tag_id).filter((id): id is string => Boolean(id)));
-  for (const name of new Set(names)) {
-    const tag = await findTagByNormalizedName(db, rankTagName(name), null);
+/**
+ * 保存後の各行と、保存済みの残りの行を並べる。
+ * ID が合う行は入力中の名前で置き換え、画面にまだ出ていない別タブの追加行も見落とさないよう残す。
+ */
+function previewRankRows(
+  existing: readonly NenRankSetting[],
+  drafts: readonly DraftRankName[],
+): Array<{ name: string; tag_id: string | null }> {
+  const byId = new Map(existing.map((rank) => [rank.id, rank]));
+  const matched = new Set<string>();
+  const rows: Array<{ name: string; tag_id: string | null }> = [];
+  for (const draft of drafts) {
+    const name = draft.name.trim();
+    if (!name) continue;
+    const id = draft.id?.trim() || null;
+    const current = id ? byId.get(id) : undefined;
+    if (current) {
+      matched.add(current.id);
+      rows.push({ name, tag_id: current.tag_id });
+    } else {
+      rows.push({ name, tag_id: null });
+    }
+  }
+  for (const rank of existing) {
+    if (!matched.has(rank.id)) rows.push({ name: rank.name, tag_id: rank.tag_id });
+  }
+  return rows;
+}
+
+/** 付くことがあるランクのタグ。保存の口（saveNenRankSettings・ensureRankTags）と同じ決め方で選ぶ。 */
+async function attachableTagIds(
+  db: D1Database,
+  ranks: readonly NenRankSetting[],
+  drafts: readonly DraftRankName[],
+): Promise<string[]> {
+  const targets = await decideRankTagTargets(db, previewRankRows(ranks, drafts));
+  const ids = new Set<string>();
+  const globalNames = new Set<string>();
+  for (const target of targets) {
+    if (target.tagId) ids.add(target.tagId);
+    else globalNames.add(target.globalTagName);
+  }
+  for (const globalName of globalNames) {
+    const tag = await findTagByNormalizedName(db, globalName, null);
     if (tag) ids.add(tag.id);
   }
   return [...ids];
@@ -45,12 +84,23 @@ async function attachableTagIds(db: D1Database, accountId: string, newRankNames:
 export async function listRankTagUses(
   db: D1Database,
   accountId: string,
-  options: { newRankNames?: readonly string[]; canSeeUnassigned: boolean },
+  options: {
+    draftRanks?: readonly DraftRankName[];
+    newRankNames?: readonly string[];
+    canSeeUnassigned: boolean;
+  },
 ): Promise<{ items: RankTagUse[]; total: number }> {
-  const [added, removed] = await Promise.all([
-    attachableTagIds(db, accountId, options.newRankNames ?? []),
-    new RankTagResolver(db).managedTagIds(accountId),
-  ]);
+  const ranks = await getNenRankSettings(db, accountId);
+  const drafts: DraftRankName[] = [
+    ...(options.draftRanks ?? []),
+    ...(options.newRankNames ?? []).map((name) => ({ id: null, name })),
+  ];
+  const added = await attachableTagIds(db, ranks, drafts);
+  const removed = [...new Set([
+    ...RANK_TAGS,
+    ...ranks.map((rank) => rank.tag_id).filter((id): id is string => Boolean(id)),
+    ...added,
+  ])];
   const events = [
     ...[...added, ANY_TAG].map((tagId) => ({ tagId, action: 'add' })),
     ...[...removed, ANY_TAG].map((tagId) => ({ tagId, action: 'remove' })),

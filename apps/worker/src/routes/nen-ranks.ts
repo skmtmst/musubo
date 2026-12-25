@@ -1,5 +1,4 @@
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
-import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
@@ -29,8 +28,8 @@ import type { Env } from '../worker-env.js';
 import { denyReadOnly, requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { NenRankSyncError, buildNenRankSyncPayload, pushNenRankSettingsToEc } from '../services/nen-rank-sync.js';
-import { rankTagName } from '../services/nen-rank-tag-name.js';
-import { listRankTagUses } from '../services/nen-rank-tag-uses.js';
+import { decideRankTagTargets, existingRankTagNames } from '../services/nen-rank-tag-name.js';
+import { listRankTagUses, type DraftRankName } from '../services/nen-rank-tag-uses.js';
 import { refreshAllNenTags } from '../services/nen-tag-sync.js';
 import { deleteNenRank, NenRankDeleteError, countRankMembers, rankDeleteMembers, type ConfirmedRankMember } from '../services/nen-rank-delete.js';
 import { getMemberRankSync, syncMemberRanks } from '../services/nen-member-rank-sync.js';
@@ -98,30 +97,21 @@ function serializeRank(rank: NenRankSetting, tagName: string | null, count: numb
   };
 }
 
-async function tagNames(db: D1Database, ids: Array<string | null>): Promise<Map<string, string>> {
-  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  if (unique.length === 0) return new Map();
-  const rows = await db.prepare(
-    `SELECT id, name FROM tags WHERE id IN (${sqlIdSet(unique).sql})`,
-  ).bind(...(unique.length ? sqlIdSet(unique).binds : [])).all<{ id: string; name: string }>();
-  return new Map(rows.results.map((row) => [row.id, row.name]));
-}
-
 /**
  * ランクに友だち属性タグを用意する。無ければ「[会員] ランク：◯◯」を作る。
  * 初期の4ランクは migration 080 のタグ ID を指しているが、そのタグが無い環境（新しい統括）では作り直す。
  */
 async function ensureRankTags(db: D1Database, ranks: NenRankSetting[], now: string): Promise<NenRankSetting[]> {
-  const existing = await tagNames(db, ranks.map((rank) => rank.tag_id));
+  const targets = await decideRankTagTargets(db, ranks);
   const result: NenRankSetting[] = [];
-  for (const rank of ranks) {
-    if (rank.tag_id && existing.has(rank.tag_id)) {
-      result.push(rank);
+  for (const target of targets) {
+    if (target.tagId) {
+      result.push(target.rank);
       continue;
     }
-    const tag = await findOrCreateGlobalTag(db, { name: rankTagName(rank.name), color: '#10B981' });
-    await setNenRankTagId(db, rank.id, tag.id, now);
-    result.push({ ...rank, tag_id: tag.id });
+    const tag = await findOrCreateGlobalTag(db, { name: target.globalTagName, color: '#10B981' });
+    await setNenRankTagId(db, target.rank.id, tag.id, now);
+    result.push({ ...target.rank, tag_id: tag.id });
   }
   return result;
 }
@@ -161,7 +151,7 @@ async function settingsResponse(c: Context<Env>, accountId: string) {
     getNenLifetimeMilestones(db, accountId),
     getNenMemberKpis(db, [accountId]),
   ]);
-  const names = await tagNames(db, ranks.map((rank) => rank.tag_id));
+  const names = await existingRankTagNames(db, ranks.map((rank) => rank.tag_id));
   const reached = await countNenMilestoneReached(db, [accountId], milestones.map((m) => m.threshold_yen));
   return {
     ranks: ranks.map((rank) => serializeRank(rank, rank.tag_id ? names.get(rank.tag_id) ?? null : null, kpis.byRank[rank.rank_key] ?? 0)),
@@ -199,17 +189,41 @@ nenRanks.get('/api/nen/rank-settings', async (c) => {
 const MAX_RANKS = 8;
 const MAX_RANK_NAME = 20;
 
-/** 保存の前に見せる、ランクのタグが付く・外れるで動くもの。rankName は、まだタグが無いランクの入力中の名前。 */
+/** 保存の前に見せる、ランクのタグが付く・外れるで動くもの。画面の今の行（rankId と rankName の組、または新規の rankName）を受ける。 */
 nenRanks.get('/api/nen/rank-settings/tag-uses', requireRole('owner', 'admin'), denyReadOnly(), async (c) => {
   const accountId = accountIdFrom(c);
   const denied = await requireAccount(c, accountId, { beforeSave: true });
   if (denied) return denied;
-  const newRankNames = (c.req.queries('rankName') ?? []).map((name) => name.trim()).filter(Boolean);
-  if (newRankNames.length > MAX_RANKS || newRankNames.some((name) => name.length > MAX_RANK_NAME)) {
-    return inputError(c, { success: false, error: 'ランク名を確認してください' }, 400, ['rankName']);
+  const rawIds = c.req.queries('rankId');
+  const rawNames = c.req.queries('rankName') ?? [];
+  let draftRanks: DraftRankName[];
+  if (rawIds !== undefined) {
+    if (rawIds.length !== rawNames.length || rawNames.length > MAX_RANKS) {
+      return inputError(c, { success: false, error: 'ランク名を確認してください' }, 400, ['rankName']);
+    }
+    const seenIds = new Set<string>();
+    draftRanks = [];
+    for (let index = 0; index < rawNames.length; index += 1) {
+      const id = rawIds[index]!.trim() || null;
+      const name = rawNames[index]!.trim();
+      if (!name || name.length > MAX_RANK_NAME) {
+        return inputError(c, { success: false, error: 'ランク名を確認してください' }, 400, ['rankName']);
+      }
+      if (id) {
+        if (seenIds.has(id)) return inputError(c, { success: false, error: 'ランク名を確認してください' }, 400, ['rankId']);
+        seenIds.add(id);
+      }
+      draftRanks.push({ id, name });
+    }
+  } else {
+    const newRankNames = rawNames.map((name) => name.trim()).filter(Boolean);
+    if (newRankNames.length > MAX_RANKS || newRankNames.some((name) => name.length > MAX_RANK_NAME)) {
+      return inputError(c, { success: false, error: 'ランク名を確認してください' }, 400, ['rankName']);
+    }
+    draftRanks = newRankNames.map((name) => ({ id: null, name }));
   }
   const { canSeeUnassigned } = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
-  return c.json({ success: true, data: await listRankTagUses(c.env.DB, accountId, { newRankNames, canSeeUnassigned }) });
+  return c.json({ success: true, data: await listRankTagUses(c.env.DB, accountId, { draftRanks, canSeeUnassigned }) });
 });
 
 nenRanks.post('/api/nen/rank-settings/initialize', requireRole('owner', 'admin'), denyReadOnly(), inputJsonBoundary({"accountId":["string"]}), async (c) => {
@@ -251,7 +265,7 @@ nenRanks.delete('/api/nen/rank-settings/:id', requireRole('owner', 'admin'), asy
       typeof body.replacementRankId === 'string' ? body.replacementRankId : null, body.expectedVersion,
       async (ranks, now) => {
         if(body.confirmedMembers===undefined)return ensureRankTags(c.env.DB,ranks,now);
-        const names=await tagNames(c.env.DB,ranks.map(rank=>rank.tag_id));
+        const names=await existingRankTagNames(c.env.DB,ranks.map(rank=>rank.tag_id));
         if(ranks.some(rank=>!rank.tag_id||!names.has(rank.tag_id)))throw new NenRankDeleteError('ランクのタグを保存してから再確認してください',409,await countRankMembers(c.env.DB,accountId,ranks[0].rank_key));
         return ranks;
       }, actor,body.confirmedMembers as ConfirmedRankMember[]|undefined);

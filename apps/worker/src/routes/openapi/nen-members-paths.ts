@@ -43,7 +43,9 @@ export const nenMembersPaths = {
       description: 'オーナーまたは管理者が、保存の前の確認に使います。先頭5件と本当の総数を返します。止まっているもの・公開していないもの・ほかの店のものは含みません。',
       parameters: [
         { name: 'accountId', in: 'query', required: true, schema: { type: 'string' } },
-        { name: 'rankName', in: 'query', required: false, description: 'まだタグが無いランクの入力中の名前。繰り返し指定できる',
+        { name: 'rankId', in: 'query', required: false, description: '画面にある各ランクのID（新規行は空文字）。rankName と同じ順・同じ件数で繰り返し指定できる',
+          schema: { type: 'array', maxItems: 8, items: { type: 'string' } } },
+        { name: 'rankName', in: 'query', required: false, description: '画面にある各ランクの入力中の名前（または新規ランクの名前）。繰り返し指定できる',
           schema: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 20 } } },
       ],
       responses: { '200': { description: '動くもの（kind・id・name、先頭5件）と total' }, '400': { description: '入力不備' }, '403': { description: '権限または店へのアクセスがない' } },

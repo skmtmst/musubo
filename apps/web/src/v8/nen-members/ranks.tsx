@@ -10,6 +10,7 @@ import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import { RowActions } from '@/components/shared/row-actions';
 import Dialog from '@/components/shared/dialog'
+import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
 import Select from '@/components/shared/select'
@@ -77,7 +78,9 @@ export default function RankSettingsV8({
   const [drafts, setDrafts] = useState<RankDraft[]>([])
   const [asideExpanded, setAsideExpanded] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busyShop, setBusyShop] = useState<ActiveShop['current'] | null>(null)
+  const busy = busyShop === activeShop.current
+  const savingShop = useRef<ActiveShop['current'] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */
@@ -159,26 +162,27 @@ export default function RankSettingsV8({
   /** 入力の誤りは窓を出す前に知らせる。 */
   const askSave = () => {
     setError('')
-    if (busy || !fields.submit()) return
+    if (busy || savingShop.current === activeShop.current || !fields.submit()) return
     setNotice('')
     setAsking(true)
   }
 
   const save = async (force = false) => {
     const target = activeShop.current
-    if (busy) return
-    const rows = drafts.map((row) => ({
-      id: row.id,
-      name: row.name.trim(),
-      annualThresholdYen: parseYen(row.threshold),
-      mileRatePercent: parsePercent(row.rate),
-    }))
-    setError('')
-    if (!fields.submit()) return
-    setBusy(true)
-    setError('')
-    setNotice('')
+    if (busy || savingShop.current === target) return
+    savingShop.current = target
     try {
+      const rows = drafts.map((row) => ({
+        id: row.id,
+        name: row.name.trim(),
+        annualThresholdYen: parseYen(row.threshold),
+        mileRatePercent: parsePercent(row.rate),
+      }))
+      setError('')
+      if (!fields.submit()) return
+      setBusyShop(target)
+      setError('')
+      setNotice('')
       if (!force && await checkConflict()) return
       if (activeShop.current !== target) return
       const res = await nenRanksApi.saveRanks(accountId, rows)
@@ -197,14 +201,14 @@ export default function RankSettingsV8({
       /* 保存の口が版の違いを 409 で返したときも、競合の帯へ。 */
       if (caught instanceof ApiError && caught.status === 409) {
         await showConflict()
-      } else {
-        { if (!fieldFailure)
+      } else if (!fieldFailure) {
         setError(describeApiFailure(caught, 'ランク設定の保存', {
           scope: 'store',
-        })) }
+        }))
       }
     } finally {
-      if (activeShop.current === target) setBusy(false)
+      if (savingShop.current === target) savingShop.current = null
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
@@ -241,7 +245,7 @@ export default function RankSettingsV8({
     if (!ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeShop.current || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
     const row = drafts[removeTarget]
     if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId) return
-    setBusy(true)
+    setBusyShop(target)
     setError('')
     try {
       const res = await nenRanksApi.deleteRank(accountId, row.id, {
@@ -271,7 +275,7 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
-      if (activeShop.current === target) setBusy(false)
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
@@ -288,7 +292,7 @@ export default function RankSettingsV8({
 
   const resync = async () => {
     const target = activeShop.current
-    setBusy(true)
+    setBusyShop(target)
     setError('')
     try {
       const res = await nenRanksApi.resync(accountId)
@@ -306,14 +310,14 @@ export default function RankSettingsV8({
         scope: 'store',
       })) }
     } finally {
-      if (activeShop.current === target) setBusy(false)
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
   const initialize = async () => {
     const target = activeShop.current
     if (readonly || busy) return
-    setBusy(true)
+    setBusyShop(target)
     setError('')
     try {
       const res = await nenRanksApi.initialize(accountId)
@@ -323,7 +327,7 @@ export default function RankSettingsV8({
     } catch (caught) {
       if (activeShop.current === target) setError(describeApiFailure(caught, '初期ランクの作成', { scope: 'store' }))
     } finally {
-      if (activeShop.current === target) setBusy(false)
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
@@ -472,7 +476,9 @@ export default function RankSettingsV8({
           </Button>
         </div>
 
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="ランク設定への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <OverlayDepthContext.Provider value={1}>
+        <UnsavedLeaveDialog open={leaveTarget !== null} subject="ランク設定への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      </OverlayDepthContext.Provider>
 
       {/* dEv6G：会員がいるランクは移す先が必須（API の決まりと同じ）。 */}
       <Dialog
@@ -522,7 +528,7 @@ export default function RankSettingsV8({
       {asking && !readonly ? (
         <RankSaveDialog
           accountId={accountId}
-          newRankNames={drafts.filter((row) => !row.tagName).map((row) => row.name.trim())}
+          ranks={drafts.map((row) => ({ id: row.id, name: row.name.trim() }))}
           onConfirm={() => { setAsking(false); void save() }}
           onCancel={() => setAsking(false)}
         />
