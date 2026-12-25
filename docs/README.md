@@ -55,6 +55,7 @@
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
+- [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/0000-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
 - [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
@@ -2355,4 +2356,3 @@
 - [対応マークと対応状況の札・選ぶ欄をそろえた反映履歴](release-log/unreleased/673-kenta-status-pill-1223.md) — 反映履歴、確認 2026-12-23。
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
 - [画像の削除と種類の多い条件が失敗するのを直した反映履歴](release-log/unreleased/684-kenta-d1-compound-limit.md) — 反映履歴、確認 2026-12-24。
-- [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/0000-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
