@@ -1,4 +1,5 @@
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { sqlIdSet } from './id-queries.js';
 import { tenantOfAccountSql } from './scenarios/index.js';
 
 /*
@@ -8,8 +9,6 @@ import { tenantOfAccountSql } from './scenarios/index.js';
  * 読み取りは scenario_triggers に統一し、互換用の古い列では判断しない。
  * 複数の保存先を見比べると、片方だけ変更したときに結果がずれる。
  */
-import { sqlIdSet } from './id-queries.js';
-
 export type ScenarioTriggerKind = 'friend_add' | 'tag_added' | 'form_answer' | 'booking_confirmed';
 
 export interface ScenarioTrigger {
@@ -101,12 +100,14 @@ export async function listTagStartedScenarios(
       `SELECT s.id, s.name, s.line_account_id
          FROM scenarios s
          JOIN scenario_versions sv ON sv.id = s.current_published_version_id AND sv.status = 'published'
-        WHERE s.is_active = 1 AND (s.line_account_id = ? OR s.line_account_id IS NULL)
+        WHERE s.is_active = 1
           AND EXISTS (SELECT 1 FROM scenario_triggers st
-            WHERE st.scenario_id = s.id AND st.kind = 'tag_added' AND st.tag_id IN (${tags.sql}))
+            WHERE st.scenario_id = s.id AND st.kind = 'tag_added' AND st.tag_id IN (${tags.sql})
+              AND (s.line_account_id = ? OR (s.line_account_id IS NULL
+                AND EXISTS (SELECT 1 FROM tags t WHERE t.id = st.tag_id AND ${tenantOfAccountSql('t.line_account_id')} = '${DEFAULT_TENANT_ID}'))))
         ORDER BY s.name, s.id`,
     )
-    .bind(lineAccountId, ...tags.binds)
+    .bind(...tags.binds, lineAccountId)
     .all<{ id: string; name: string; line_account_id: string | null }>();
   return rows.results;
 }

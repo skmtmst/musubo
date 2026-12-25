@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { findOtherTenantResource, getTagAddedScenarioIdsForAccount, publishScenarioVersion } from '@line-crm/db';
+import { findOtherTenantResource, getTagAddedScenarioIdsForAccount, listTagStartedScenarios, publishScenarioVersion } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { authMiddleware } from '../middleware/auth.js';
@@ -133,11 +133,15 @@ describe('きっかけのタグ', () => {
   });
 
   it('保存済みの別の統括のタグでは、全店共通のシナリオを始めない', async () => {
+    await publishScenarioVersion(testDb.db, 'shared', { staffId: null, idempotencyKey: 'shared' });
     for (const [i, tag] of ['tag-shop2', 'tag-other'].entries()) {
       run(`INSERT INTO scenario_triggers (id, scenario_id, kind, tag_id) VALUES (?, 'shared', 'tag_added', ?)`, `trigger-${i}`, tag);
     }
     expect(await getTagAddedScenarioIdsForAccount(testDb.db, 'tag-shop2', 'acc-2')).toEqual(['shared']);
     expect(await getTagAddedScenarioIdsForAccount(testDb.db, 'tag-other', 'acc-other')).toEqual([]);
+    // 「このタグで始まるシナリオ」の一覧も、実際に始まる物と同じ範囲にする。
+    expect((await listTagStartedScenarios(testDb.db, ['tag-shop2'], 'acc-2')).map((row) => row.id)).toEqual(['shared']);
+    expect(await listTagStartedScenarios(testDb.db, ['tag-other'], 'acc-other')).toEqual([]);
   });
 });
 
