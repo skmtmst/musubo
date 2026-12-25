@@ -76,7 +76,7 @@ async function ownerKey(storeId: string): Promise<string | null> {
 }
 
 /**
- * 確定を送る直前に、その場で控えを書く。鍵がまだ無い時だけ false（呼ぶ側は rememberUnconfirmedHold を待つ）。
+ * 確定を送る直前に、その場で控えを書く。鍵がまだ無い時だけ false（呼ぶ側は prepareUnconfirmedHoldOwner を待つ）。
  * 本人が分からない・端末に書けない時は、待っても書けないので true。
  */
 export function rememberUnconfirmedHoldNow(storeId: string, holdId: string, expiresAt: number, now = Date.now()): boolean {
@@ -86,6 +86,11 @@ export function rememberUnconfirmedHoldNow(storeId: string, holdId: string, expi
   if (!hash) return false;
   writeEntry(`${storeId}:${hash}`, holdId, expiresAt, now);
   return true;
+}
+
+/** 本人の控えの鍵を先に用意する（用意が終わった後は、送る直前にその場で控えを書ける）。 */
+export async function prepareUnconfirmedHoldOwner(): Promise<void> {
+  await ownerKey('');
 }
 
 function readAll(now: number): Record<string, Entry> {

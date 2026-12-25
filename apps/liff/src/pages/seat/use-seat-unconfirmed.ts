@@ -2,7 +2,19 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import type { RestaurantCustomerBooking } from '@line-crm/shared';
 import { seatErrorMessage } from '../../lib/seat-reserve.js';
 import type { SeatOperations } from './use-seat-operation.js';
-import { SEAT_UNCONFIRMED_TEXT, SEAT_UNCONFIRMED_TTL_MS, forgetUnconfirmedHold, readHold, rememberUnconfirmedHold, rememberUnconfirmedHoldNow, storedUnconfirmedEntry, type HoldCheck } from '../../lib/seat-unconfirmed.js';
+import {
+  SEAT_UNCONFIRMED_TEXT,
+  SEAT_UNCONFIRMED_TTL_MS,
+  forgetUnconfirmedHold,
+  prepareUnconfirmedHoldOwner,
+  readHold,
+  rememberUnconfirmedHoldNow,
+  storedUnconfirmedEntry,
+  type HoldCheck,
+} from '../../lib/seat-unconfirmed.js';
+
+/** 門の照合で受付済みと分かった時の扱い（'done' は完了画面へ、'continue' はそのまま次へ進む）。 */
+export type GateConfirmedPolicy = 'done' | 'continue' | ((holdId: string) => 'done' | 'continue');
 
 /** 席の予約の画面から受け取る物（状態の書き換えと、席を返す口）。 */
 type SeatUnconfirmedDeps = {
@@ -10,6 +22,8 @@ type SeatUnconfirmedDeps = {
   ready: boolean;
   /** 今の段。開いた時の照合は、始めた時の段のままの時だけ画面を動かす（予約の一覧で開いた時は一覧のまま）。 */
   view: string;
+  /** 端末の戻る・進む（POP）の回数。同じ段の前の履歴へ戻った時も開いた時の照合を効かせない。 */
+  popGeneration?: number;
   /** 今の操作（照合の busy もその操作の物）。 */
   ops: Pick<SeatOperations<'check'>, 'begin' | 'isCurrent' | 'hold' | 'release' | 'busyRef'>;
   requestId: RefObject<string | null>;
@@ -29,14 +43,14 @@ export type SeatControl = { readonly storeId: string; readonly holdId: string; r
 /**
  * 席の予約で、確定の結果が分からない間の扱い（状態の決め方は lib/seat-unconfirmed.ts）。
  *
- * 画面は店（token）ごとに作り直す（seat-reserve.tsx の key）。この入れ物は1つの店だけを扱い、前の店の状態を持ち越さない。
+ * 画面は店（token）ごとに作り直す（seat-reserve.tsx の key）。この入れ物は1つの店だけを扱い、別の店の状態を持ち越さない。
  * 照合・返却・送信の返事が控えと画面に効くのは live の時だけ：この画面が生きていて、始めた時の控えが今の控えのままで、
  * 始めた操作が今の操作（use-seat-operation.ts。段・URL が変われば終わる）の時。終わった操作の照合は控えを残し、次の門でもう一度照合する。
  * 門が開いた（true）後に段を動かすかは、呼ぶ側が ops.move で決める（返事を画面に効かせる口はそこ1つ）。
  * 新しい仮押さえを作ってよいかは holdGate の1か所で決める。控えが無ければ開いている。控えがある時に開くのは、
  * お店がその hold.id について取り消し済み（status）か期限切れ（holdState）と返した時と、控えの24時間が過ぎた時だけ。
  * まだ仮押さえなら返してから読み直す。返した返事（成功・409 など）では決めない。端末の時計で予約の期限は決めない。
- * 端末へ控えを書くのは確定を送る前の1か所だけ。控えが解けるまで新しい仮押さえは作らないので、1つの店・本人に控えは1つ。
+ * 端末へ控えを書くのは確定を送る直前の1か所だけ。控えが解けるまで新しい仮押さえは作らないので、1つの店・本人に控えは1つ。
  */
 export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
   const { store, ops, requestId, setError, setHold, setExpired } = deps;
@@ -48,11 +62,11 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
   const reading = useRef<{ done: Promise<void>; finished: boolean; showedDone: boolean } | null>(null);
   const viewNow = useRef(deps.view);
   viewNow.current = deps.view;
-  /** 段が動いた回数（戻ってから進んで同じ段に戻った時も進む）。開いた時の照合は、一度も段が動いていない時だけ効かせる。 */
+  /** 段や履歴が動いた回数（戻ってから進んで同じ段に戻った時も進む）。開いた時の照合は、一度も動いていない時だけ効かせる。 */
   const viewMoves = useRef(0);
-  useLayoutEffect(() => { viewMoves.current++; }, [deps.view]);
+  useLayoutEffect(() => { viewMoves.current++; }, [deps.view, deps.popGeneration]);
 
-  /** 控え（画面の中）を書き換える唯一の関数。書くたびに新しい物になり、前の控えで始めた返事は効かなくなる。null で解き、端末の控えも消す。 */
+  /** 控え（画面の中）を書き換える唯一の関数。書くたびに新しい物になり、古い控えで始めた返事は効かなくなる。null で解き、端末の控えも解く。 */
   function setControl(next: SeatControl | null) {
     const prev = controlRef.current;
     controlRef.current = next && { storeId: next.storeId, holdId: next.holdId, expiresAt: next.expiresAt };
@@ -71,7 +85,7 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     deps.showDone();
   }
 
-  /** 仮押さえを画面から外す（返すのは呼ぶ側）。 */
+  /** 仮押さえを画面からクリアする（返すのは呼ぶ側）。 */
   function dropHold() {
     setHold(null);
     setExpired(false);
@@ -109,10 +123,10 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
   }
 
   /**
-   * 門の照合の結果。取り消し済み・期限切れ：開く。受付済み：'done' なら受け付けましたへ（閉じる）、'continue'（一覧で見た後）なら開く。
+   * 門の照合の結果。取り消し済み・期限切れ：開く。受付済み：'done' なら受け付けましたへ（閉じる）、'continue'（一覧で確定済みを見た後）なら開く。
    * まだ仮押さえ（返せなかった）・読めない：閉じて「前のご予約が入っている可能性」。
    */
-  function applyGate(c: SeatControl, check: HoldCheck, onConfirmed: 'done' | 'continue'): boolean {
+  function applyGate(c: SeatControl, check: HoldCheck, onConfirmed: GateConfirmedPolicy): boolean {
     if (check.kind === 'unknown' || check.kind === 'held') {
       setUnconfirmedId(c.holdId);
       setError(SEAT_UNCONFIRMED_TEXT.blocked);
@@ -120,7 +134,8 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     }
     settle();
     setError(null);
-    if (check.kind === 'confirmed' && onConfirmed === 'done') {
+    const policy = typeof onConfirmed === 'function' ? onConfirmed(c.holdId) : onConfirmed;
+    if (check.kind === 'confirmed' && policy === 'done') {
       showConfirmed(check.row, null);
       return false;
     }
@@ -130,7 +145,7 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
 
   /**
    * 端末の控えを読み、あれば開いた時に照合する（1回だけ）。開いた時の段のままなら、受付済みは受け付けましたへ（予約の一覧で開いた時は一覧のまま）。
-   * 照合の間に段が動いていたら（戻ってから進んで同じ段に戻った時も）、結果は効かせず控えを残す（次の門でもう一度照合する）。
+   * 照合の間に段や履歴が動いていたら（戻ってから進んで同じ段に戻った時も）、結果は効かせず控えを残す（次の門でもう一度照合する）。
    */
   function ensureReading(storeId: string): Promise<void> {
     if (reading.current) return reading.current.done;
@@ -140,7 +155,7 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     const movesAtOpen = viewMoves.current;
     entry.done = (async () => {
       const stored = await storedUnconfirmedEntry(storeId);
-      if (!stored) return;
+      if (!stored || !alive.current) return;
       setControl({ storeId, ...stored });
       const c = controlRef.current!;
       setUnconfirmedId(stored.holdId);
@@ -156,11 +171,11 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
 
   /**
    * 新しい仮押さえを作ってよいか（仮押さえを作る呼び出しは必ずここを通す）。
-   * onConfirmed：受付済みだった時に受け付けましたへ進む（'done'）か、一覧で見た後なので続ける（'continue'）か。
+   * onConfirmed：受付済みだった時に受け付けましたへ進む（'done'）か、一覧で確定済みを見た後なので続ける（'continue'）か。
    * 控えが無く読み終わっている時は、待たずにその場で true を返す（押した直後に送る・二度押しを防ぐ）。
    * op は呼ぶ側が begin で取った操作。照合の途中で段を離れた（op が終わった）ら、控えを残して false。
    */
-  function holdGate(onConfirmed: 'done' | 'continue', op: number): true | Promise<boolean> {
+  function holdGate(onConfirmed: GateConfirmedPolicy, op: number): true | Promise<boolean> {
     if (!store) return Promise.resolve(false);
     const pending = ensureReading(store.id);
     const entry = reading.current!;
@@ -170,8 +185,9 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
     const waited = !entry.finished;
     return checking(op, async () => {
       await pending;
-      // 待っている間に照合で受付済みと分かり受け付けましたを出した：その押下では作らない。
-      if (waited && entry.showedDone) return false;
+      // 待っている間に操作が終わった・照合で受付済みと分かり受け付けましたを出した：その押下では作らない。
+      if (!alive.current || !ops.isCurrent(op) || (waited && entry.showedDone)) return false;
+      if (controlRef.current && Date.now() >= controlRef.current.expiresAt) settle();
       const c = controlRef.current;
       if (!c) return true;
       const check = await verify(c, true, op);
@@ -220,17 +236,25 @@ export function useSeatUnconfirmed(deps: SeatUnconfirmedDeps) {
   }
 
   /**
-   * 確定を送る前に控える（送っている間に戻る・閉じても、次の仮押さえの前・開いた時に照合する）。画面にはまだ出さない。
+   * 確定を送る直前に控える（送っている間に戻る・閉じても、次の仮押さえの前・開いた時に照合する）。画面にはまだ出さない。
    * 端末へ書くのはここだけ。同じ hold.id の送り直しは最初の期限のまま（期限を過ぎていれば書かない）。
-   * 返す control は、この送信の返事が効くかを確かめるのに使う。written が true でなければ書き終わるまで待つ。
+   * 鍵が既にあればその場で書いて控えを返す。まだ無ければ鍵を用意し、その間に操作 op が終わっていたら控えを書かずに null を返す。
    */
-  function rememberBeforeSend(holdId: string): { control: SeatControl | null; written: Promise<void> | true } {
-    if (!store) return { control: null, written: true };
+  function rememberBeforeSend(holdId: string, op: number): SeatControl | null | Promise<SeatControl | null> {
+    if (!store) return null;
+    const storeId = store.id;
     const prev = controlRef.current;
     const expiresAt = prev?.holdId === holdId ? prev.expiresAt : Date.now() + SEAT_UNCONFIRMED_TTL_MS;
-    setControl({ storeId: store.id, holdId, expiresAt });
-    const written = rememberUnconfirmedHoldNow(store.id, holdId, expiresAt) || rememberUnconfirmedHold(store.id, holdId, expiresAt);
-    return { control: controlRef.current, written };
+    const commit = () => {
+      setControl({ storeId, holdId, expiresAt });
+      rememberUnconfirmedHoldNow(storeId, holdId, expiresAt);
+      return controlRef.current;
+    };
+    if (rememberUnconfirmedHoldNow(storeId, holdId, expiresAt)) {
+      setControl({ storeId, holdId, expiresAt });
+      return controlRef.current;
+    }
+    return prepareUnconfirmedHoldOwner().then(() => (alive.current && ops.isCurrent(op) ? commit() : null));
   }
 
   // 開いた時：この店・この本人の確かめられていない仮押さえが端末に控えてあれば、先に照合する。

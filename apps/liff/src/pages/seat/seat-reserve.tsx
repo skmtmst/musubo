@@ -6,7 +6,7 @@ import { useUrlStep } from '../../lib/use-url-step.js';
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigationType, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import liff from '../../lib/liff-runtime.js';
-import type { CustomerSeatWaitlist, RestaurantCustomerAvailability, RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
+import type { RestaurantCustomerAvailability, RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
 import LiffHeader from '../../components/ui/liff-header.js';
 import LiffLookScope from '../../components/liff-look-scope.js';
 import Stepper from '../../components/ui/Stepper.js';
@@ -34,7 +34,6 @@ import {
   phoneProblem,
   seatText,
   seatErrorMessage,
-  upcomingBookings,
   waitlistEligibleSlots,
   weekday,
   zonedParts,
@@ -53,8 +52,9 @@ const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
 import { restaurantInitialOptions, restaurantLinkPath, type RestaurantInitialPrefetch } from '../../lib/restaurant-initial.js';
 import { getLiffId } from '../../lib/liff-auth.js';
 import { SEAT_UNCONFIRMED_TEXT } from '../../lib/seat-unconfirmed.js';
-import { useSeatUnconfirmed } from './use-seat-unconfirmed.js';
+import { useSeatUnconfirmed, type SeatControl } from './use-seat-unconfirmed.js';
 import { useSeatOperation } from './use-seat-operation.js';
+import { useSeatMine } from './use-seat-mine.js';
 
 import type { View, Course, Store } from './seat-reserve-types.js';
 
@@ -174,27 +174,6 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   const [expired, setExpired] = useState(false);
   const [target, setTarget] = useState<RestaurantCustomerBooking | null>(null);
   const [result, setResult] = useState<{ booking: RestaurantCustomerBooking; changed: boolean } | null>(null);
-  const [mine, setMine] = useState<RestaurantCustomerBooking[]>([]);
-  const [mineLoading, setMineLoading] = useState(false);
-  const [mineRefreshFailed, setMineRefreshFailed] = useState(false);
-  const mineLoadingRef = useRef(false);
-  /** 一覧の段へ移る途中（URL が一覧になったら読み込みを始める）。 */
-  const minePending = useRef(false);
-  const mineReloadGenRef = useRef(0);
-  const cancelledRowsRef = useRef<Map<string, RestaurantCustomerBooking>>(new Map());
-  const [cancelling, setCancelling] = useState<RestaurantCustomerBooking | null>(null);
-  const [myWaitlists, setMyWaitlists] = useState<CustomerSeatWaitlist[]>([]);
-  const [myWaitlistLoading, setMyWaitlistLoading] = useState(false);
-  const [myWaitlistError, setMyWaitlistError] = useState<string | null>(null);
-  const [myWaitlistActionError, setMyWaitlistActionError] = useState<string | null>(null);
-  const [myWaitlistActionNotice, setMyWaitlistActionNotice] = useState<string | null>(null);
-  const [removingWaitlist, setRemovingWaitlist] = useState<CustomerSeatWaitlist | null>(null);
-  const [removingWaitlistId, setRemovingWaitlistId] = useState<string | null>(null);
-  const [waitlistOffer, setWaitlistOffer] = useState<{ id: string; decline: boolean } | null>(null);
-  const [myWaitlistNow, setMyWaitlistNow] = useState(() => Date.now());
-  const waitlistReloadGenRef = useRef(0);
-  const waitlistLoadedStoreRef = useRef<string | null>(null);
-  const waitlistRemoveBusyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('LINEのお客さま');
   /* 席のみの長さは、席のみで読んだ空きの実際の長さ（店の今の決まり）。決め打ちしない。 */
@@ -221,24 +200,70 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   /** 確定を一度でも送った仮押さえ（画面を閉じる時に返さない）。 */
   const sentHolds = useRef(new Set<string>());
 
-  // 端末の戻る・進み（POP）で開いた履歴の項目。同じ段の URL へ戻った時も変わる。ボタンで段を変えた時は段が先に変わり、
-  // 自分で書いた URL は後から追いつくので、それでは変えない（追いつく前に押した確定などを終わらせない）。
+  // 端末の戻る・進み（POP）で履歴の項目が変わるたびに番号を進める（別の段を経由して元の履歴キーへ直接戻った時も進む）。
+  // ボタンで段を変えた時は段が先に変わり、自分で書いた URL は後から追いつくので、PUSH・REPLACE では進めない。
   const historyEntry = useLocation();
-  const poppedEntry = useRef(historyEntry.key);
-  if (navigationType === 'POP') poppedEntry.current = historyEntry.key;
-  const requestContext = JSON.stringify([token, poppedEntry.current, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
+  const lastLocationKey = useRef(historyEntry.key);
+  const popGeneration = useRef(0);
+  if (historyEntry.key !== lastLocationKey.current) {
+    lastLocationKey.current = historyEntry.key;
+    if (navigationType === 'POP') popGeneration.current += 1;
+  }
+  const requestContext = JSON.stringify([token, popGeneration.current, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
+  const onMineOperationEnd = useRef<() => void>(() => {});
   // 段・URL・入力が変わったら（どの道でも）今の操作を終わらせ、その操作の busy を下ろす（use-seat-operation.ts）。
   const ops = useSeatOperation<SubmittingKind>(requestContext, () => {
-    waitlistRemoveBusyRef.current = false;
-    setRemovingWaitlistId(null);
+    referralRetryBusyRef.current = false;
+    setReferralRetrying(false);
     setReferringStoreId(null);
-    // 一覧の読み込みも終わる（一覧へ移る途中で、これから読む時は読み込み中のまま）。
-    if (!minePending.current) {
-      mineLoadingRef.current = false;
-      setMineLoading(false);
-    }
+    onMineOperationEnd.current();
   });
   const { busyRef, busy, kind: submittingKind } = ops;
+
+  const {
+    mine,
+    mineLoading,
+    mineLoadingRef,
+    mineRefreshFailed,
+    cancelling,
+    setCancelling,
+    myWaitlists,
+    myWaitlistLoading,
+    myWaitlistError,
+    myWaitlistActionError,
+    setMyWaitlistActionError,
+    myWaitlistActionNotice,
+    setMyWaitlistActionNotice,
+    removingWaitlist,
+    setRemovingWaitlist,
+    removingWaitlistId,
+    waitlistOffer,
+    setWaitlistOffer,
+    myWaitlistNow,
+    resetMineOperation,
+    applyMineRows,
+    loadMine,
+    loadWaitlists,
+    beginInitialMineLoad,
+    markInitialMineLoaded,
+    invalidateWaitlists,
+    openMine,
+    retryMine,
+    doCancel,
+    doRemoveWaitlist,
+    confirmedIdsSeen,
+    clearMineForNewBooking,
+  } = useSeatMine({
+    store,
+    loadState,
+    view,
+    setView,
+    popGeneration: popGeneration.current,
+    requestContext,
+    ops,
+    setError,
+  });
+  onMineOperationEnd.current = resetMineOperation;
 
   const [waitlistEnabled,setWaitlistEnabled]=useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
@@ -342,57 +367,10 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     }));
   }, []);
 
-  const applyMineRows = useCallback((rows: RestaurantCustomerBooking[]) => {
-    const upcoming = upcomingBookings(rows);
-    const serverById = new Map(rows.map((row) => [row.id, row]));
-    const merged = [...upcoming];
-    for (const [id, fallback] of cancelledRowsRef.current) {
-      if (merged.some((row) => row.id === id)) continue;
-      const fromServer = serverById.get(id);
-      merged.push(fromServer ? { ...fromServer, status: 'cancelled' } : fallback);
-    }
-    merged.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    setMine(merged);
-    setMineRefreshFailed(false);
-  }, []);
-
-  const loadMine = useCallback(async (s: Store) => {
-    const gen = ++mineReloadGenRef.current;
-    const r = await restaurantBookingApi.mine(s.id);
-    if (gen !== mineReloadGenRef.current) return;
-    applyMineRows(r.data);
-  }, [applyMineRows]);
-
-  const loadWaitlists = useCallback(async (s: Store, options?: { silent?: boolean }) => {
-    const gen = ++waitlistReloadGenRef.current;
-    waitlistLoadedStoreRef.current = s.id;
-    if (!options?.silent) {
-      setMyWaitlistLoading(true);
-      setMyWaitlistError(null);
-    }
-    try {
-      const r = await api.seatWaitlists({ active: true, storeId: s.id });
-      if (gen !== waitlistReloadGenRef.current) return;
-      if (!r || !Array.isArray(r.waitlist)) throw new Error('Invalid seat waitlist response');
-      setMyWaitlists(r.waitlist);
-      setMyWaitlistNow(Date.now());
-      setMyWaitlistError(null);
-    } catch (e) {
-      if (gen !== waitlistReloadGenRef.current) return;
-      logFailure('seat-waitlist-mine', e);
-      if (!options?.silent) {
-        setMyWaitlistError('空いたら知らせるの登録を読み込めませんでした。もう一度お試しください。');
-      }
-    } finally {
-      if (gen === waitlistReloadGenRef.current && !options?.silent) {
-        setMyWaitlistLoading(false);
-      }
-    }
-  }, []);
-
   const load = useCallback(async () => {
     setLoadState('loading');
     setWaitlistEnabled(false);
+    beginInitialMineLoad();
     const attempt = ++loadAttempt.current;
     // 待ち受付の設定が読めるまではボタンを出さず、予約本体の描画は先に進める。
     const settingsPromise = api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;});
@@ -431,12 +409,15 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
         setDays({});
       }
       await Promise.all([coursesPromise,...(mineOnly?[]:[loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined)]),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s),loadWaitlists(s)]:[])]);
-      if(attempt===loadAttempt.current)setLoadState('ready');
+      if(attempt===loadAttempt.current){
+        if(showMine)markInitialMineLoaded();
+        setLoadState('ready');
+      }
     } catch (e) {
       logFailure('seat-link', e);
       if(attempt===loadAttempt.current)setLoadState((e as { status?: number }).status === 404 ? 'missing' : 'error');
     }
-  }, [token, loadDays, loadMine, loadWaitlists, showMine]);
+  }, [token, loadDays, loadMine, loadWaitlists, applyMineRows, beginInitialMineLoad, markInitialMineLoaded, showMine]);
 
   useEffect(() => {
     void load();
@@ -448,18 +429,6 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
       .then((p) => p.displayName && setCustomerName(p.displayName))
       .catch((e) => logFailure('seat-profile', e));
   }, []);
-
-  useEffect(() => {
-    if (view === 'mine' && store && waitlistLoadedStoreRef.current !== store.id) {
-      void loadWaitlists(store);
-    }
-  }, [view, store, loadWaitlists]);
-
-  useEffect(() => {
-    if (view !== 'mine' || !myWaitlists.some((w) => w.status === 'invited')) return;
-    const timer = window.setInterval(() => setMyWaitlistNow(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [view, myWaitlists]);
 
   // はじめに開いた日に空きが無ければ、帯で空きのある最初の日を選んでおく。本人が日を選んだ後は替えない。
   useEffect(() => {
@@ -542,7 +511,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   }
 
   const { controlRef, unconfirmedId, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
-    store, ready: loadState === 'ready', view, ops, requestId, setError, setHold, setExpired,
+    store, ready: loadState === 'ready', view, popGeneration: popGeneration.current, ops, requestId, setError, setHold, setExpired,
     setDoneNotice, setResult, showDone: () => setView('done'), queueRelease,
   });
 
@@ -721,14 +690,16 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     const op = ops.begin();
     ops.hold(op, target ? 'reschedule' : 'confirm');
     setError(null);
-    // 新しい予約は、送る前に端末へ控える（送っている間に閉じても、開いた時にその予約を照合できる）。
+    // 新しい予約は、送る直前に端末へ控える（送っている間に閉じても、開いた時にその予約を照合できる）。
     // 前の確定の結果が分からないまま持ち直しの仮押さえを送り直す時は、断られても控えを解かない（先の確定が後から通る恐れ）。
     const sentHold = target ? null : hold;
     const carried = !!sentHold && controlRef.current?.holdId === sentHold.id;
-    if (sentHold) sentHolds.current.add(sentHold.id);
-    const { control: sent, written } = sentHold ? rememberBeforeSend(sentHold.id) : { control: null, written: true as const };
+    const prepared = sentHold ? rememberBeforeSend(sentHold.id, op) : null;
+    let sent: SeatControl | null = prepared instanceof Promise ? null : prepared;
     try {
-      if (written !== true) await written;
+      if (prepared instanceof Promise) sent = await prepared;
+      if ((sentHold && !sent) || !ops.isCurrent(op)) return;
+      if (sentHold) sentHolds.current.add(sentHold.id);
       const r = target && slot
         ? await restaurantBookingApi.reschedule(target.id, {
             expectedVersion: target.version,
@@ -790,10 +761,10 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
       if(!target && allergies?.length && allergyRejected(e)){
         setError('お店のアレルギーの選択肢が変わりました。内容を確かめて、もう一度「予約する」を押してください');
         if(allergyRejections.current++>0){setAllergyAsOther(true);}
-        else{try{const fresh=await restaurantBookingApi.link(token);if(ops.isCurrent(op)){setStore(fresh.data);if(!fresh.data.allergyOptions)setAllergyAsOther(true);}}catch{if(ops.isCurrent(op))setAllergyAsOther(true);}}
+        else{try{const fresh=await restaurantBookingApi.link(token);if(!ops.isCurrent(op))return;setStore(fresh.data);if(!fresh.data.allergyOptions)setAllergyAsOther(true);}catch{if(!ops.isCurrent(op))return;setAllergyAsOther(true);}}
       }
       if((e as {body?:{error?:string}}).body?.error==='reservation_form_changed'){
-        try{const fresh=await restaurantBookingApi.link(token);if(ops.isCurrent(op))setStore(fresh.data);}catch{setError('予約フォームを読み直せませんでした。通信を確認して、もう一度お試しください');}
+        try{const fresh=await restaurantBookingApi.link(token);if(!ops.isCurrent(op))return;setStore(fresh.data);}catch{if(!ops.isCurrent(op))return;setError('予約フォームを読み直せませんでした。通信を確認して、もう一度お試しください');}
       }
       if ((e as { body?: { error?: string } }).body?.error === 'hold_expired') setExpired(true);
       // 確定・変更でコースの時間帯が合わなくなった：コースの段へ戻して読み直す（新規の仮押さえは段を離れると返す）。
@@ -824,57 +795,6 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     });
   }
 
-  /** 予約の一覧の段へ。読み込みは URL が一覧になった後に始まる（下の effect）。 */
-  function openMine() {
-    if (!store || mineLoadingRef.current) return;
-    mineLoadingRef.current = true;
-    minePending.current = true;
-    setMineLoading(true);
-    cancelledRowsRef.current.clear();
-    setMine([]);
-    setMineRefreshFailed(false);
-    setMyWaitlistActionError(null);
-    setMyWaitlistActionNotice(null);
-    setError(null);
-    setView('mine');
-    void loadWaitlists(store);
-  }
-
-  /** 一覧を読む操作。読み込み中の表示・失敗の文・届いた一覧は、その操作の続きを見ている時だけ出す。 */
-  async function loadMineView(s: Store, retry: boolean) {
-    const op = ops.begin();
-    mineLoadingRef.current = true;
-    setMineLoading(true);
-    try {
-      // 届いた一覧は、一覧を読み直すたびに進む番号（loadMine）で古い物を捨てる。一覧の段でなければ出ない。
-      await loadMine(s);
-    } catch (e) {
-      if (!ops.isCurrent(op)) return;
-      logFailure('seat-mine', e);
-      if (retry && mine.length > 0) setMineRefreshFailed(true);
-      else setError('ご予約を読み込めませんでした。電波のよいところで、もう一度お試しください。');
-    } finally {
-      if (ops.isCurrent(op)) {
-        mineLoadingRef.current = false;
-        setMineLoading(false);
-      }
-    }
-  }
-  // 一覧の段を開いた時（ボタン・端末の戻る／進む）に一覧を読む。段は URL より先に変わるので、URL も一覧になってから始める
-  // （先に始めると URL の変化で終わる）。?view=mine で開いた一覧は、店の読み込みが読む。
-  useEffect(() => {
-    if (view !== 'mine' || showMine || !store || params.get('step') !== 'mine') return;
-    minePending.current = false;
-    void loadMineView(store, false);
-  }, [view, historyEntry.key]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function retryMine() {
-    if (!store || mineLoadingRef.current) return;
-    setError(null);
-    setMineRefreshFailed(false);
-    await loadMineView(store, true);
-  }
-
   function startChange(b: RestaurantCustomerBooking) {
     if (!store) return;
     const d = zonedParts(b.startsAt, store.timezone).date;
@@ -894,97 +814,15 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     setView('pick');
   }
 
-  async function doCancel() {
-    if (!store || !cancelling || busyRef.current) return;
-    const targetBooking = cancelling;
-    const op = ops.begin();
-    ops.hold(op, 'cancel');
-    setError(null);
-    setMineRefreshFailed(false);
-    let cancelledRow: RestaurantCustomerBooking;
-    try {
-      const res = await restaurantBookingApi.cancel(targetBooking.id, targetBooking.version);
-      cancelledRow = { ...targetBooking, ...(res?.data ?? {}), status: 'cancelled' };
-    } catch (e) {
-      logFailure('seat-cancel', e);
-      if (ops.release(op)) setError(seatErrorMessage(e));
-      return;
-    }
-    cancelledRowsRef.current.set(targetBooking.id, cancelledRow);
-    setCancelling(null);
-    setMine((prev) => prev.map((row) => (row.id === targetBooking.id ? cancelledRow : row)));
-    ops.release(op);
-
-    const gen = ++mineReloadGenRef.current;
-    void restaurantBookingApi.mine(store.id).then(
-      (r) => {
-        if (gen !== mineReloadGenRef.current) return;
-        applyMineRows(r.data);
-      },
-      (e) => {
-        if (gen !== mineReloadGenRef.current) return;
-        logFailure('seat-mine', e);
-        setMineRefreshFailed(true);
-      },
-    );
-  }
-
-  async function doRemoveWaitlist() {
-    if (!store || !removingWaitlist || waitlistRemoveBusyRef.current || busyRef.current) return;
-    const targetItem = removingWaitlist;
-    const op = ops.begin();
-    waitlistRemoveBusyRef.current = true;
-    ops.hold(op, 'unwaitlist');
-    setRemovingWaitlist(null);
-    setRemovingWaitlistId(targetItem.id);
-    setMyWaitlistActionError(null);
-    setMyWaitlistActionNotice(null);
-    ++waitlistReloadGenRef.current;
-    setMyWaitlists((prev) => prev.filter((w) => w.id !== targetItem.id));
-
-    try {
-      await api.cancelSeatWaitlist(targetItem.id);
-      if (ops.release(op)) {
-        waitlistRemoveBusyRef.current = false;
-        setRemovingWaitlistId(null);
-      }
-      void loadWaitlists(store, { silent: true });
-    } catch (e) {
-      const status = (e as { status?: number }).status;
-      if (status === 404) {
-        const latest = await api.seatWaitlists(targetItem.id).catch(() => null);
-        const own = latest?.waitlist?.find((w) => w.id === targetItem.id);
-        if (own?.status === 'converted') {
-          setMyWaitlistActionNotice('この待ちは予約が確定しています。上の予約一覧をご確認ください。');
-          void loadMine(store).catch((err) => logFailure('seat-mine', err));
-        } else if (own && (own.status === 'cancelled' || own.status === 'finished')) {
-          setMyWaitlistActionNotice('この登録はすでに終了しています。');
-        } else {
-          logFailure('seat-waitlist-cancel', e);
-          setMyWaitlists((prev) => (prev.some((w) => w.id === targetItem.id) ? prev : [...prev, targetItem]));
-          setMyWaitlistActionError('登録を外せませんでした。通信を確認して、もう一度お試しください。');
-        }
-      } else {
-        logFailure('seat-waitlist-cancel', e);
-        setMyWaitlists((prev) => (prev.some((w) => w.id === targetItem.id) ? prev : [...prev, targetItem]));
-        setMyWaitlistActionError('登録を外せませんでした。通信を確認して、もう一度お試しください。');
-      }
-      if (ops.release(op)) {
-        waitlistRemoveBusyRef.current = false;
-        setRemovingWaitlistId(null);
-      }
-    }
-  }
-
   async function newBooking() {
-    // 前の確定の結果が分からないまま：予約の一覧で見た後なので、受付済みなら続けて別の時刻を取れる。読めなければ止める。
-    if (busyRef.current) return;
+    // 予約の一覧を読み終えて失敗が無く、確定済みとして画面に出ている予約だけは、そのまま別の時刻を取れる。それ以外は受け付けましたを出す。
+    if (busyRef.current || mineLoadingRef.current) return;
+    const seenConfirmed = confirmedIdsSeen();
     const op = ops.begin();
-    const gate = holdGate('continue', op);
+    const gate = holdGate((holdId) => (seenConfirmed.has(holdId) ? 'continue' : 'done'), op);
     if (gate !== true && !(await gate)) return;
     ops.move(op, () => {
-      cancelledRowsRef.current.clear();
-      setMineRefreshFailed(false);
+      clearMineForNewBooking();
       courseRef.current=null;
       setCourseId(null);
       setNote('');
@@ -1122,7 +960,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
                 guestCount={guestCount}
                 onClose={() => {
                   setWaitlistOpen(false);
-                  waitlistLoadedStoreRef.current = null;
+                  invalidateWaitlists();
                 }}
               />}
               </DeferredSheet>
@@ -1135,13 +973,15 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
               {(referralError || referralRetrying) && <>
                 {referralError && !referralRetrying && <FieldError tone="inherit">空きを読み込めませんでした。</FieldError>}
                 <Button variant="restaurant-control" busy={referralRetrying} disabled={busy || referralRetrying || referringStoreId !== null} onClick={async()=>{
-                  if(referralRetryBusyRef.current)return;
+                  if(busyRef.current || referralRetryBusyRef.current)return;
+                  const op=ops.begin();
                   referralRetryBusyRef.current=true;setReferralRetrying(true);
                   try{
                     const next=await restaurantBookingApi.referrals(store.id,date,guestCount,fullStartsAt,courseId);
+                    if(!ops.isCurrent(op))return;
                     setReferrals(next.data);setReferralError(false);setReferralLoaded(true);
-                  }catch{setReferralError(true);}
-                  finally{referralRetryBusyRef.current=false;setReferralRetrying(false);}
+                  }catch{if(!ops.isCurrent(op))return;setReferralError(true);}
+                  finally{if(ops.isCurrent(op)){referralRetryBusyRef.current=false;setReferralRetrying(false);}}
                 }}>{referralRetrying ? '読み込んでいます…' : 'もう一度読み込む'}</Button>
               </>}
               {referrals.map(r=>{
@@ -1309,6 +1149,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
               {mineLoading ? '読み込んでいます…' : 'キャンセル'}
             </Button>
           )}
+          {!target && unconfirmedId && unconfirmedCheckLink}
         </BottomBar>
       )}
       {view === 'confirm' && confirmReady && (
@@ -1347,7 +1188,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
           <Button variant="primary" onClick={() => liff.closeWindow()}>
             LINEに戻る
           </Button>
-          <Button variant="secondary" disabled={busy} onClick={() => void newBooking()}>
+          <Button variant="secondary" disabled={busy || mineLoading} onClick={() => void newBooking()}>
             新しく予約する
           </Button>
         </BottomBar>
