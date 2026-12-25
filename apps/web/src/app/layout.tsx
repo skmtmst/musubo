@@ -60,11 +60,6 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ja" data-theme="v8" className={`${inter.variable} ${notoSansJp.variable}`}>
-      <head>
-        {/* 部品の読み込み失敗を最初から見張るため、ほかの部品より先に読む（後回しにすると失敗を見逃す）。 */}
-        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
-        <script src="/reopen-on-missing-part.js" />
-      </head>
       {/* 書体は globals.css の --font-sans が正本（#976 U080）。inline style はやめる。 */}
       <body className="bg-canvas-sunken text-ink font-sans">
         <HistoryInterceptionRoot />
