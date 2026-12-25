@@ -25,7 +25,13 @@ import {
   type RestaurantReservation,
   type RestaurantTable,
 } from '@/lib/restaurant-test-api'
-import { useStaffIdentity } from '@/lib/staff-role'
+import {
+  clearStoreDeviceOperator,
+  getStoreDeviceOperator,
+  isStoreDeviceOperatorError,
+  requestStoreDeviceOperatorSelection,
+  useStoreDeviceOperator,
+} from '@/lib/store-device-operator-state'
 import type { ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { addDays, hm, maskPhone, mdWeek, toYmd } from './format'
 import { computeStoreDeviceSeatCandidates } from './store-device-detail-drawer'
@@ -154,8 +160,8 @@ export default function StoreDeviceIntakeDrawer({
   onClose: () => void
   onCreated: (options: { lineWarning?: string }) => void
 }) {
-  const identity = useStaffIdentity()
-  const operatorName = identity?.name?.trim() || '担当'
+  const activeOperator = useStoreDeviceOperator(storeId)
+  const operatorName = activeOperator?.name?.trim() || '未選択'
 
   const todayDate = useMemo(() => new Date(), [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const todayYmd = toYmd(todayDate)
@@ -448,6 +454,7 @@ export default function StoreDeviceIntakeDrawer({
 
   const canToggleLine = kind === 'phone' && Boolean(selectedFriend?.lineUid)
   const isDirty = Boolean(customerName.trim() || phoneInput.trim() || allergies.length > 0 || courseId)
+  const submitRef = useRef<() => void>(() => undefined)
 
   const handleSubmit = async () => {
     if (saving || busy) return
@@ -469,6 +476,14 @@ export default function StoreDeviceIntakeDrawer({
     const chosenTableId = tableChoice === 'auto' ? (recommendedCandidate?.tableId ?? null) : tableChoice
     if (kind === 'walk_in' && !chosenTableId) {
       setSubmitError('いま案内できる空席がありません。人数または空席を確認してください。')
+      return
+    }
+
+    if (!getStoreDeviceOperator(storeId)) {
+      requestStoreDeviceOperatorSelection({
+        reason: '予約を登録する前に、操作する担当者を選んでください。',
+        onSelected: () => submitRef.current(),
+      })
       return
     }
 
@@ -508,7 +523,14 @@ export default function StoreDeviceIntakeDrawer({
         onCreated({ lineWarning })
       }
     } catch (error) {
-      if (isSaveConflict(error)) {
+      if (isStoreDeviceOperatorError(error)) {
+        clearStoreDeviceOperator()
+        setSubmitError(describeApiFailure(error, '担当者の確認'))
+        requestStoreDeviceOperatorSelection({
+          reason: '担当者の確認が必要です。もう一度あなたの名前を選んでください。',
+          onSelected: () => submitRef.current(),
+        })
+      } else if (isSaveConflict(error)) {
         void reloadDayAvailability(dateYmd).catch(() => {})
         setSubmitError(describeStoreDeviceIntakeConflict(error))
       } else {
@@ -517,6 +539,9 @@ export default function StoreDeviceIntakeDrawer({
     } finally {
       setSaving(false)
     }
+  }
+  submitRef.current = () => {
+    void handleSubmit()
   }
 
   return (

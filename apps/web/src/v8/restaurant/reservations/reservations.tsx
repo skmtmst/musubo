@@ -30,6 +30,12 @@ import { useAccount } from '@/contexts/account-context'
 import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { canManageRole, useIsStoreDevice, useStaffIdentity, useStaffRole } from '@/lib/staff-role'
 import { useRegisterStoreDeviceChrome } from '@/components/shell/store-device-chrome'
+import {
+  clearStoreDeviceOperator,
+  ensureStoreDeviceOperator,
+  isStoreDeviceOperatorError,
+  requestStoreDeviceOperatorSelection,
+} from '@/lib/store-device-operator-state'
 import { canEditFeature } from '@/lib/staff-capability'
 import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
@@ -282,6 +288,7 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
     storeName: store?.name ?? '',
     stores: data.stores,
     selectedStoreId: storeId,
+    lineAccountId: store?.line_account_id ?? (accountId || null),
     onSelectStore: ctx.selectStore ?? null,
     updatedAtLabel: view === 'today' && (dayError !== null || todayRows === null) ? null : lastUpdatedHm,
     canWrite,
@@ -323,12 +330,25 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
 
   /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形）。 */
   const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean, background = false) => {
-    const ok = await mutate(action, success, { onCommitted, rethrow, refreshInBackground: background })
+    const wrappedAction = async () => {
+      try {
+        return await action()
+      } catch (error) {
+        if (storeDevice && isStoreDeviceOperatorError(error)) {
+          clearStoreDeviceOperator()
+          requestStoreDeviceOperatorSelection({
+            reason: describeApiFailure(error, '担当者の確認'),
+          })
+        }
+        throw error
+      }
+    }
+    const ok = await mutate(wrappedAction, success, { onCommitted, rethrow, refreshInBackground: background })
     if (ok) setMonthRevision(revision => revision + 1)
     /* 失敗時は取り直す（競合 409 の古い表示で残さない）。 */
     if (!ok) void reload()
     return ok
-  }, [mutate, reload])
+  }, [mutate, reload, storeDevice])
 
   const restoreReservation=(id:string)=>{
     const target=rows.find((r) => r.id === id) ?? otherRow(id);
@@ -574,7 +594,14 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
           source={source}
           onSource={onSource}
           onDay={onDay}
-          onAdd={(preset) => onCreate({ date: toYmd(preset.date ?? day), time: preset.time, tableId: preset.tableId })}
+          onAdd={(preset) => {
+            const open = () => onCreate({ date: toYmd(preset.date ?? day), time: preset.time, tableId: preset.tableId })
+            if (storeDevice) {
+              ensureStoreDeviceOperator(storeId, open, '予約を入れる前に、操作する担当者を選んでください。')
+            } else {
+              open()
+            }
+          }}
           onOpen={setOpenId}
           onDetail={id=>{const r=rows.find(r=>r.id===id)??otherRow(id);if(!storeDevice&&r?.hold_expires_at)setOpenId(id);else setDetailId(id)}}
           onStopTable={setStopTableId}
@@ -598,11 +625,37 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
           onSearch={onSearch}
           onPage={onPage}
           onImport={() => setShowImport(true)}
-          onCreate={() => onCreate({ date: toYmd(day) })}
+          onCreate={() => {
+            const open = () => onCreate({ date: toYmd(day) })
+            if (storeDevice) {
+              ensureStoreDeviceOperator(storeId, open, '予約を入れる前に、操作する担当者を選んでください。')
+            } else {
+              open()
+            }
+          }}
           onOpen={setDetailId}
-          onCancel={setCancelId}
-          onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。')}
-          onAttendance={(id, action) => rowAttendance(id, action)}
+          onCancel={(id) => {
+            if (storeDevice) {
+              ensureStoreDeviceOperator(storeId, () => setCancelId(id), '予約を取り消す前に、操作する担当者を選んでください。')
+            } else {
+              setCancelId(id)
+            }
+          }}
+          onRestore={(id) => {
+            const run = () => save(() => restoreReservation(id), '予約を有効に戻しました。')
+            if (storeDevice) {
+              ensureStoreDeviceOperator(storeId, () => { void run() }, '予約を有効に戻す前に、操作する担当者を選んでください。')
+              return
+            }
+            return run()
+          }}
+          onAttendance={(id, action) => {
+            if (storeDevice) {
+              ensureStoreDeviceOperator(storeId, () => { void rowAttendance(id, action) }, '来店・退店を記録する前に、操作する担当者を選んでください。')
+              return
+            }
+            return rowAttendance(id, action)
+          }}
         />
       )}
       {rowCheckoutCurrent ? <CheckoutDialog
@@ -698,16 +751,28 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
             const result = await restaurantTestApi.updateReservation(accountId, opened.id, patch)
             if (!current()) throw new QuietError()
             return result
-          }, '予約を変更しました。', { rethrow: (error) => !current() || isReservationInputError(error), refreshInBackground: true })
+          }, '予約を変更しました。', { rethrow: (error) => !current() || isReservationInputError(error) || (storeDevice && isStoreDeviceOperatorError(error)), refreshInBackground: true })
           if (!current()) return { saved: false }
           if (saved) setOpenId('')
           else void reload()
           return { saved }
         }}
-        onCancelReservation={(id) => { setOpenId(''); setCancelId(id) }}
-        onRestore={(id) =>
-          save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setOpenId('') })
-        }
+        onCancelReservation={(id) => {
+          setOpenId('')
+          if (storeDevice) {
+            ensureStoreDeviceOperator(storeId, () => setCancelId(id), '予約を取り消す前に、操作する担当者を選んでください。')
+          } else {
+            setCancelId(id)
+          }
+        }}
+        onRestore={(id) => {
+          const run = () => save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setOpenId('') })
+          if (storeDevice) {
+            ensureStoreDeviceOperator(storeId, () => { void run() }, '予約を有効に戻す前に、操作する担当者を選んでください。')
+            return
+          }
+          return run()
+        }}
       />
       <CancelReservationDialog
         reservation={cancelling}
@@ -716,7 +781,12 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
         onClose={() => setCancelId('')}
         onConfirm={(id) => {
           if (!cancelTarget || cancelTarget.id !== id || cancelTarget.generation !== cancelScope.current.generation || cancelTarget.accountId !== cancelScope.current.accountId || cancelTarget.storeId !== cancelScope.current.storeId) return
-          return save(() => restaurantTestApi.updateReservation(accountId, id, { status: 'cancelled', expectedVersion: (rows.find(r=>r.id===id)?.customer_version ?? 1) }), cancelling && cancelling.hold_expires_at && cancelling.status === 'pending' ? '押さえを解除しました。' : '予約を取り消しました。', undefined, undefined, true).then((ok) => { if (ok) setCancelId('') })
+          const run = () => save(() => restaurantTestApi.updateReservation(accountId, id, { status: 'cancelled', expectedVersion: (rows.find(r=>r.id===id)?.customer_version ?? 1) }), cancelling && cancelling.hold_expires_at && cancelling.status === 'pending' ? '押さえを解除しました。' : '予約を取り消しました。', undefined, undefined, true).then((ok) => { if (ok) setCancelId('') })
+          if (storeDevice) {
+            ensureStoreDeviceOperator(storeId, () => { void run() }, '予約を取り消す前に、操作する担当者を選んでください。')
+            return
+          }
+          return run()
         }}
       />
       {storeDevice ? (

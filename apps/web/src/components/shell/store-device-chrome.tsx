@@ -11,6 +11,7 @@ export type StoreDeviceChromeState = {
   storeName: string
   stores: readonly StoreDeviceStoreOption[]
   selectedStoreId: string
+  lineAccountId?: string | null
   onSelectStore: ((storeId: string) => void) | null
   updatedAtLabel: string | null
   canWrite: boolean
@@ -23,6 +24,7 @@ const DEFAULT_CHROME_STATE: StoreDeviceChromeState = {
   storeName: '',
   stores: [],
   selectedStoreId: '',
+  lineAccountId: null,
   onSelectStore: null,
   updatedAtLabel: null,
   canWrite: false,
@@ -57,6 +59,7 @@ function sameChromeState(a: StoreDeviceChromeState, b: StoreDeviceChromeState): 
     a.storeName === b.storeName
     && sameStores(a.stores, b.stores)
     && a.selectedStoreId === b.selectedStoreId
+    && (a.lineAccountId ?? null) === (b.lineAccountId ?? null)
     && a.onSelectStore === b.onSelectStore
     && a.updatedAtLabel === b.updatedAtLabel
     && a.canWrite === b.canWrite
@@ -100,6 +103,7 @@ export function useRegisterStoreDeviceChrome(enabled: boolean, next: StoreDevice
     next.storeName,
     next.stores,
     next.selectedStoreId,
+    next.lineAccountId,
     next.onSelectStore,
     next.updatedAtLabel,
     next.canWrite,

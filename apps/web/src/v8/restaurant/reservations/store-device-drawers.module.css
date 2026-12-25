@@ -24,6 +24,7 @@
   --sd-s240: 240px;
   --sd-pill: 999px;
   --sd-border-strong: 1.5px;
+  --sd-phone-tracking: 0.02em;
   --sd-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }
 
@@ -157,11 +158,18 @@
   overflow-wrap: anywhere;
 }
 
-.phoneSlotReserve {
+.phoneRevealGroup {
   display: inline-flex;
   align-items: center;
-  min-height: var(--sd-s20);
-  flex-shrink: 0;
+  gap: var(--sd-s8);
+  flex-wrap: wrap;
+}
+
+.phoneRawNumber {
+  font-size: var(--sd-s16);
+  font-weight: 700;
+  color: var(--color-ink);
+  letter-spacing: var(--sd-phone-tracking);
 }
 
 .tablePickerPanel {

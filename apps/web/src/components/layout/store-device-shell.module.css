@@ -123,20 +123,228 @@
   flex-shrink: 0;
 }
 
-.operatorSlot {
+.operatorButton {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 44px;
+  height: 44px;
   padding: 0 12px;
   border-radius: var(--radius-control);
-  background: var(--color-surface-pearl);
-  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-control-border);
+  box-shadow: var(--shadow-raised-control);
   color: var(--color-ink);
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;
-  user-select: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .operatorButton:hover {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.operatorButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.operatorButtonUnset {
+  border-color: var(--color-status-warn);
+  background: var(--color-caution-band);
+}
+
+.pickerOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--color-scrim);
+}
+
+.pickerDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 48px);
+  border-radius: 16px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  overflow: hidden;
+}
+
+.pickerHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.pickerTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--color-ink);
+}
+
+.pickerSubtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--color-ink-secondary);
+  line-height: 1.45;
+}
+
+.pickerClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 10px;
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pickerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+}
+
+.pickerEmpty {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 15px;
+  color: var(--color-ink-secondary);
+  line-height: 1.5;
+}
+
+.pickerGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pickerOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-board);
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pickerOption:hover:not(:disabled) {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.pickerOption:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.pickerOptionSelected {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-deep);
+  color: var(--color-accent-deep);
+}
+
+.pickerOptionName {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pickerOptionMeta {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.lockScreen {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--color-ground);
+}
+
+.lockCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(500px, 100%);
+  padding: 32px 28px;
+  border-radius: 18px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  box-shadow: var(--shadow-float);
+  text-align: center;
+}
+
+.lockIconWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+  color: var(--color-ink);
+}
+
+.lockTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
+.lockDescription {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+
+.lockActions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .main {

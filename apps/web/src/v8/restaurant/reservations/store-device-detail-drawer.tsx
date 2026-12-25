@@ -1,8 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, TriangleAlert, UserRoundX } from 'lucide-react'
-import { reservationOccupies, seatBoardEntry, withHonorific } from '@line-crm/shared'
+import {
+  STORE_DEVICE_PHONE_REVEAL_SECONDS,
+  reservationOccupies,
+  seatBoardEntry,
+  withHonorific,
+} from '@line-crm/shared'
 import ActionMenu from '@/components/shared/action-menu'
 import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -22,6 +27,12 @@ import {
   type RestaurantReservation,
   type RestaurantTable,
 } from '@/lib/restaurant-test-api'
+import {
+  clearStoreDeviceOperator,
+  ensureStoreDeviceOperator,
+  isStoreDeviceOperatorError,
+  requestStoreDeviceOperatorSelection,
+} from '@/lib/store-device-operator-state'
 import {
   INACTIVE_STATUSES,
   hm,
@@ -318,22 +329,45 @@ export default function StoreDeviceDetailDrawer({
   const [failure, setFailure] = useState<{ scope: object; error: unknown } | null>(null)
   const [unread, setUnread] = useState<{ scope: object; version: number } | null>(null)
   const [stampNotice, setStampNotice] = useState<{ scope: object; message: string } | null>(null)
+  const [revealingPhone, setRevealingPhone] = useState(false)
+  const [revealedPhone, setRevealedPhone] = useState<{
+    scope: object
+    phone: string
+    remainingSeconds: number
+  } | null>(null)
+  const revealTimeoutRef = useRef<number | null>(null)
+  const revealIntervalRef = useRef<number | null>(null)
   const waitingForReload = unread?.scope === scope && unread.version === (reservation?.customer_version ?? 1)
   const working = useRef(false)
   const active = useRef(true)
+
+  const clearRevealedPhone = useCallback(() => {
+    if (revealTimeoutRef.current !== null) {
+      window.clearTimeout(revealTimeoutRef.current)
+      revealTimeoutRef.current = null
+    }
+    if (revealIntervalRef.current !== null) {
+      window.clearInterval(revealIntervalRef.current)
+      revealIntervalRef.current = null
+    }
+    setRevealedPhone(null)
+    setRevealingPhone(false)
+  }, [])
 
   useEffect(() => {
     active.current = true
     return () => {
       active.current = false
+      clearRevealedPhone()
     }
-  }, [])
+  }, [clearRevealedPhone])
 
   useEffect(() => {
     setPickingTable(false)
     setMenuOpen(false)
     setConfirmNoShow(false)
-  }, [id, accountId, storeId])
+    clearRevealedPhone()
+  }, [id, accountId, storeId, clearRevealedPhone])
 
   useEffect(() => {
     if (!id) return
@@ -378,6 +412,11 @@ export default function StoreDeviceDetailDrawer({
     })
   }, [tables, dayReservations, reservation])
 
+  const handleClose = () => {
+    clearRevealedPhone()
+    onClose()
+  }
+
   if (!reservation) {
     return (
       <Drawer
@@ -386,9 +425,58 @@ export default function StoreDeviceDetailDrawer({
         width="editor"
         headerIcon={false}
         heightMode="viewport"
-        onClose={onClose}
+        onClose={handleClose}
       />
     )
+  }
+
+  const handleRevealPhone = async () => {
+    if (!canWrite || !id || !accountId || revealingPhone || busy || waitingForReload || !active.current) return
+    setRevealingPhone(true)
+    setFailure(null)
+    try {
+      const res = await restaurantTestApi.revealReservationPhone(accountId, id)
+      if (!active.current || currentScope.current !== scope) return
+      const rawPhone = res.data.customerPhone?.trim() || ''
+      const ttlSeconds = Math.max(
+        1,
+        Math.min(60, Number(res.data.expiresInSeconds) || STORE_DEVICE_PHONE_REVEAL_SECONDS),
+      )
+      clearRevealedPhone()
+      if (!rawPhone) return
+      setRevealedPhone({ scope, phone: rawPhone, remainingSeconds: ttlSeconds })
+      const expiresAtMs = Date.now() + ttlSeconds * 1000
+      revealTimeoutRef.current = window.setTimeout(() => {
+        clearRevealedPhone()
+      }, ttlSeconds * 1000)
+      revealIntervalRef.current = window.setInterval(() => {
+        const left = Math.ceil((expiresAtMs - Date.now()) / 1000)
+        if (left <= 0) {
+          clearRevealedPhone()
+        } else {
+          setRevealedPhone((prev) =>
+            prev && prev.scope === scope ? { ...prev, remainingSeconds: left } : prev,
+          )
+        }
+      }, 1000)
+    } catch (error) {
+      if (!active.current || currentScope.current !== scope) return
+      if (isStoreDeviceOperatorError(error)) {
+        clearStoreDeviceOperator()
+        requestStoreDeviceOperatorSelection({
+          reason: describeApiFailure(error, '電話番号の表示'),
+          onSelected: () => {
+            void handleRevealPhone()
+          },
+        })
+      } else {
+        setFailure({ scope, error })
+      }
+    } finally {
+      if (active.current && currentScope.current === scope) {
+        setRevealingPhone(false)
+      }
+    }
   }
 
   const performAttendance = async (
@@ -402,7 +490,19 @@ export default function StoreDeviceDetailDrawer({
     try {
       const result = await (checkout ? onAttendance(id, action, checkout) : onAttendance(id, action))
       if (active.current && currentScope.current === scope && result && typeof result === 'object') {
-        if ('error' in result && result.error) setFailure({ scope, error: result.error })
+        if ('error' in result && result.error) {
+          if (isStoreDeviceOperatorError(result.error)) {
+            clearStoreDeviceOperator()
+            requestStoreDeviceOperatorSelection({
+              reason: describeApiFailure(result.error, '来店・退店の記録'),
+              onSelected: () => {
+                void performAttendance(action, checkout)
+              },
+            })
+          } else {
+            setFailure({ scope, error: result.error })
+          }
+        }
         if ('savedButUnread' in result && result.savedButUnread === true) {
           setUnread({ scope, version: reservation.customer_version ?? 1 })
         }
@@ -412,7 +512,19 @@ export default function StoreDeviceDetailDrawer({
       }
       return result
     } catch (error) {
-      if (active.current && currentScope.current === scope) setFailure({ scope, error })
+      if (active.current && currentScope.current === scope) {
+        if (isStoreDeviceOperatorError(error)) {
+          clearStoreDeviceOperator()
+          requestStoreDeviceOperatorSelection({
+            reason: describeApiFailure(error, '来店・退店の記録'),
+            onSelected: () => {
+              void performAttendance(action, checkout)
+            },
+          })
+        } else {
+          setFailure({ scope, error })
+        }
+      }
       return { error }
     } finally {
       working.current = false
@@ -480,7 +592,13 @@ export default function StoreDeviceDetailDrawer({
             label: '空席（退店）を取り消す',
             disabled: busy || waitingForReload,
             onSelect: () => {
-              void performAttendance('undo_departure')
+              ensureStoreDeviceOperator(
+                storeId,
+                () => {
+                  void performAttendance('undo_departure')
+                },
+                '記録を戻す前に、操作する担当者を選んでください。',
+              )
             },
           },
         ]
@@ -491,7 +609,13 @@ export default function StoreDeviceDetailDrawer({
               label: '席への案内を取り消す',
               disabled: busy || waitingForReload,
               onSelect: () => {
-                void performAttendance('undo_visit')
+                ensureStoreDeviceOperator(
+                  storeId,
+                  () => {
+                    void performAttendance('undo_visit')
+                  },
+                  '記録を戻す前に、操作する担当者を選んでください。',
+                )
               },
             },
           ]
@@ -501,7 +625,13 @@ export default function StoreDeviceDetailDrawer({
       label: hold ? '仮押さえを解除する' : '予約を取り消す',
       tone: 'danger' as const,
       disabled: busy || waitingForReload,
-      onSelect: () => onCancel(reservation.id),
+      onSelect: () => {
+        ensureStoreDeviceOperator(
+          storeId,
+          () => onCancel(reservation.id),
+          '予約を取り消す前に、操作する担当者を選んでください。',
+        )
+      },
     },
     ...(!seated && !departed && !hold && reservation.status !== 'pending'
       ? [
@@ -510,7 +640,13 @@ export default function StoreDeviceDetailDrawer({
             label: '無断キャンセルにする',
             tone: 'danger' as const,
             disabled: busy || waitingForReload,
-            onSelect: () => setConfirmNoShow(true),
+            onSelect: () => {
+              ensureStoreDeviceOperator(
+                storeId,
+                () => setConfirmNoShow(true),
+                '無断キャンセルにする前に、操作する担当者を選んでください。',
+              )
+            },
           },
         ]
       : []),
@@ -540,7 +676,7 @@ export default function StoreDeviceDetailDrawer({
         titleAccessory={<StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>}
         description={`${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}${stayText ? `（${stayText}）` : ''} ・ ${seatLabel}`}
         busy={busy}
-        onClose={onClose}
+        onClose={handleClose}
         footer={
           <div className={styles.footerBar}>
             {canWrite ? (
@@ -551,7 +687,16 @@ export default function StoreDeviceDetailDrawer({
                       type="button"
                       variant="secondary"
                       disabled={busy || waitingForReload}
-                      onClick={() => onEdit(reservation.id)}
+                      onClick={() => {
+                        ensureStoreDeviceOperator(
+                          storeId,
+                          () => {
+                            clearRevealedPhone()
+                            onEdit(reservation.id)
+                          },
+                          '予約を変更する前に、操作する担当者を選んでください。',
+                        )
+                      }}
                     >
                       内容を直す
                     </Button>
@@ -562,7 +707,13 @@ export default function StoreDeviceDetailDrawer({
                       variant="secondary"
                       disabled={busy || waitingForReload}
                       onClick={() => {
-                        void onRestore(reservation.id)
+                        ensureStoreDeviceOperator(
+                          storeId,
+                          () => {
+                            void onRestore(reservation.id)
+                          },
+                          '予約を有効に戻す前に、操作する担当者を選んでください。',
+                        )
                       }}
                     >
                       予約を有効に戻す
@@ -599,7 +750,13 @@ export default function StoreDeviceDetailDrawer({
                         variant="primary"
                         disabled={busy || waitingForReload}
                         onClick={() => {
-                          void performAttendance('depart', { requestId: crypto.randomUUID() })
+                          ensureStoreDeviceOperator(
+                            storeId,
+                            () => {
+                              void performAttendance('depart', { requestId: crypto.randomUUID() })
+                            },
+                            '空席にする前に、操作する担当者を選んでください。',
+                          )
                         }}
                       >
                         <Check size={16} aria-hidden="true" />
@@ -612,7 +769,13 @@ export default function StoreDeviceDetailDrawer({
                         variant="primary"
                         disabled={busy || waitingForReload}
                         onClick={() => {
-                          void performAttendance('visited')
+                          ensureStoreDeviceOperator(
+                            storeId,
+                            () => {
+                              void performAttendance('visited')
+                            },
+                            '席に案内する前に、操作する担当者を選んでください。',
+                          )
                         }}
                       >
                         <Check size={16} aria-hidden="true" />
@@ -624,7 +787,7 @@ export default function StoreDeviceDetailDrawer({
               </>
             ) : (
               <div className={styles.footerRight}>
-                <Button type="button" variant="secondary" onClick={onClose}>
+                <Button type="button" variant="secondary" onClick={handleClose}>
                   閉じる
                 </Button>
               </div>
@@ -712,13 +875,19 @@ export default function StoreDeviceDetailDrawer({
                         className={`${styles.choice} ${current ? styles.choicePicked : ''}`}
                         disabled={busy}
                         onClick={() => {
-                          void onAssignTable(
-                            reservation.id,
-                            candidate.tableId,
-                            reservation.customer_version ?? 1,
-                          ).then((ok) => {
-                            if (ok) setPickingTable(false)
-                          })
+                          ensureStoreDeviceOperator(
+                            storeId,
+                            () => {
+                              void onAssignTable(
+                                reservation.id,
+                                candidate.tableId,
+                                reservation.customer_version ?? 1,
+                              ).then((ok) => {
+                                if (ok) setPickingTable(false)
+                              })
+                            },
+                            '卓を変更する前に、操作する担当者を選んでください。',
+                          )
                         }}
                       >
                         {`${candidate.chipLabel}${index === 0 ? '・おすすめ' : ''}`}
@@ -750,8 +919,51 @@ export default function StoreDeviceDetailDrawer({
             <div className={styles.detailRow}>
               <dt>電話番号</dt>
               <dd>
-                <span>{maskPhone(reservation.customer_phone) || emptyValue('unknown')}</span>
-                <span className={styles.phoneSlotReserve} data-store-device-phone-slot="" />
+                {revealedPhone?.scope === scope ? (
+                  <>
+                    <span
+                      className={styles.phoneRawNumber}
+                      data-store-device-revealed-phone=""
+                    >
+                      {revealedPhone.phone}
+                    </span>
+                    <span className={styles.phoneRevealGroup}>
+                      <StatusBadge tone="warning">
+                        {`残り${revealedPhone.remainingSeconds}秒`}
+                      </StatusBadge>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={clearRevealedPhone}
+                      >
+                        隠す
+                      </Button>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>{maskPhone(reservation.customer_phone) || emptyValue('unknown')}</span>
+                    {canWrite && reservation.customer_phone ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy || waitingForReload || revealingPhone}
+                        data-store-device-phone-slot=""
+                        onClick={() => {
+                          ensureStoreDeviceOperator(
+                            storeId,
+                            () => {
+                              void handleRevealPhone()
+                            },
+                            '電話番号を表示する前に、操作する担当者を選んでください。',
+                          )
+                        }}
+                      >
+                        {revealingPhone ? '取得中…' : '10秒だけ表示'}
+                      </Button>
+                    ) : null}
+                  </>
+                )}
               </dd>
             </div>
             <div className={styles.detailRow}>

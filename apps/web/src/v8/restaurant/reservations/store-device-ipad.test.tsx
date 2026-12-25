@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { STORE_DEVICE_PERMISSION_KEY, type RestaurantFloor, type StaffMember } from '@line-crm/shared'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  STORE_DEVICE_IDLE_LOCK_MS,
+  STORE_DEVICE_PERMISSION_KEY,
+  type RestaurantFloor,
+  type StaffMember,
+} from '@line-crm/shared'
 import StoreDeviceShell from '@/components/layout/store-device-shell'
 import StyleGate from '@/components/shared/style-gate'
 import { StoreDeviceChromeProvider, useRegisterStoreDeviceChrome } from '@/components/shell/store-device-chrome'
@@ -11,6 +16,13 @@ import { api } from '@/lib/api'
 import { styleApi } from '@/lib/api/helpers/styles'
 import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { isStoreDeviceIdentity } from '@/lib/staff-role'
+import {
+  clearStoreDeviceOperator,
+  clearStoreDeviceOperatorAndLock,
+  getStoreDeviceOperator,
+  setStoreDeviceOperator,
+  storeDeviceOperatorHeaders,
+} from '@/lib/store-device-operator-state'
 import {
   restaurantTestApi,
   type RestaurantMenuItem,
@@ -267,6 +279,8 @@ beforeEach(() => {
   mockLogout.mockClear()
   window.localStorage.clear()
   window.sessionStorage.clear()
+  clearStoreDeviceOperatorAndLock()
+  setStoreDeviceOperator({ id: 'staff-takahashi', name: '高橋', storeId: 'store-shibuya' })
   forgetStaffIdentity()
   const staffApi = api.staff
   vi.spyOn(staffApi, 'me').mockResolvedValue({ success: true, data: makeStaffIdentity() })
@@ -274,8 +288,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  clearStoreDeviceOperatorAndLock()
   forgetStaffIdentity()
   delete document.documentElement.dataset.storeDevice
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -301,7 +317,7 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     ).toBe(true)
   })
 
-  it('1段ヘッダーと左メニューを描き、偽物の担当切替・ロック・準備中ボタンを置かずログアウトが動作する', () => {
+  it('1段ヘッダーと左メニューを描き、担当切替・ロック・ログアウトを備え、準備中の項目を置かない', () => {
     const identity = makeStaffIdentity()
     rememberStaffIdentity(identity)
     const onCreate = vi.fn()
@@ -311,6 +327,7 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
         storeName: '見本 渋谷店',
         stores: [{ id: 'store-shibuya', name: '見本 渋谷店' }],
         selectedStoreId: 'store-shibuya',
+        lineAccountId: 'account-shibuya',
         onSelectStore: null,
         updatedAtLabel: '18:15',
         canWrite: true,
@@ -333,10 +350,8 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     expect(screen.getByRole('heading', { name: '見本 渋谷店' })).toBeTruthy()
     expect(screen.getByText('18:15 更新').tagName).toBe('SPAN')
 
-    // 担当枠は場所だけ用意し、押せる偽物のボタンにしない
-    const operatorSlot = screen.getByText('担当：高橋')
-    expect(operatorSlot.tagName).toBe('SPAN')
-    expect(operatorSlot.closest('button')).toBeNull()
+    const operatorBtn = screen.getByRole('button', { name: '操作している担当者' })
+    expect(operatorBtn.textContent).toContain('担当：高橋')
 
     fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
     expect(onCreate).toHaveBeenCalledTimes(1)
@@ -345,8 +360,8 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     const nav = screen.getByRole('navigation', { name: '店舗端末メニュー' })
     expect(within(nav).getByRole('button', { name: '予約台帳' }).getAttribute('aria-current')).toBe('page')
     expect(within(nav).queryByText(/準備中/)).toBeNull()
-    expect(within(nav).queryByRole('button', { name: /担当を切り替える/ })).toBeNull()
-    expect(within(nav).queryByRole('button', { name: /画面をロック/ })).toBeNull()
+    expect(within(nav).getByRole('button', { name: /担当を切り替える/ })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: '画面をロック' })).toBeTruthy()
     expect(within(nav).queryByRole('button', { name: /来店スタンプ/ })).toBeNull()
     expect(within(nav).queryByRole('button', { name: /クーポン/ })).toBeNull()
 
@@ -534,7 +549,7 @@ describe('今日の予約・右端56px帯・座席表とPC画面の不変性', (
 })
 
 describe('右詳細Drawer・コース価格省略対応・空き卓計算・金額なし空席化・受付Drawer', () => {
-  it('詳細Drawerは価格を出さず、伏せ字電話に偽物の10秒ボタンを置かず、availability APIなしで空き卓を出し、金額入力なしで空席にする', async () => {
+  it('詳細Drawerは価格を出さず、伏せ字電話と10秒表示ボタンを出し、availability APIなしで空き卓を出し、金額入力なしで空席にする', async () => {
     vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
       success: true,
       data: { visitCount: 3, visits: [{ starts_at: '2026-08-14T10:00:00.000Z' } as never] },
@@ -543,7 +558,7 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     const onAssignTable = vi.fn(async () => true)
     const onAttendance = vi.fn(async () => ({}))
 
-    const confirmed = makeReservation()
+    const confirmed = makeReservation({ customer_phone: '***-****-5678' })
     const { rerender } = render(
       <StoreDeviceDetailDrawer
         reservation={confirmed}
@@ -566,8 +581,8 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     expect(screen.getByText('アレルギー：えび・卵・そば（コースと重なり）')).toBeTruthy()
     expect(screen.getByText('4名 ・ 秋の鹿肉コース')).toBeTruthy()
     expect(screen.queryByText(/8,800/)).toBeNull()
-    expect(screen.getByText('090-****-5678')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /10秒/ })).toBeNull()
+    expect(screen.getByText('***-****-5678')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '10秒だけ表示' })).toBeTruthy()
 
     // 卓を変える：/api/restaurant-test/availability を呼ばずに当日の予約と卓から空席（T3）を出す
     fireEvent.click(screen.getByRole('button', { name: '卓を変える' }))
@@ -752,6 +767,7 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
 
     expect(screen.getByText('閲覧のみ')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '予約を入れる' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '10秒だけ表示' })).toBeNull()
     expect(screen.queryByRole('button', { name: '卓を変える' })).toBeNull()
     expect(screen.queryByRole('button', { name: '内容を直す' })).toBeNull()
     expect(screen.queryByRole('button', { name: /取消/ })).toBeNull()
@@ -935,7 +951,240 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
       ),
     ).toBeTruthy()
     expect(dayReloadSpy).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', '2026-10-01')
-    // 入力した名前は消えずに保たれる
+    // 入力済みの氏名はそのまま維持する
     expect((screen.getByLabelText(/お名前/) as HTMLInputElement).value).toBe('見本 団体')
+  })
+})
+
+describe('店舗端末の担当者ワンタップ切替・未選択ガード・30分ロック・電話10秒表示・内容を直すの番号保護', () => {
+  it('担当未選択のときは変更操作の前に担当者選択を出し、有効な人間スタッフだけを候補に出してサーバー検証後に操作を再開する', async () => {
+    clearStoreDeviceOperator()
+    rememberStaffIdentity(makeStaffIdentity())
+
+    vi.spyOn(api.staff, 'list').mockResolvedValue({
+      success: true,
+      data: [
+        { id: 'staff-ipad', name: '店舗端末', isActive: true, isStoreDevice: true } as unknown as StaffMember,
+        { id: 'staff-retired', name: '退職者', isActive: false, isStoreDevice: false } as unknown as StaffMember,
+        { id: 'staff-sato', name: '佐藤', isActive: true, isStoreDevice: false } as unknown as StaffMember,
+        { id: 'staff-takahashi', name: '高橋', isActive: true, isStoreDevice: false } as unknown as StaffMember,
+      ],
+    })
+    const verifySpy = vi
+      .spyOn(restaurantTestApi, 'verifyStoreDeviceOperator')
+      .mockResolvedValue({
+        success: true,
+        data: { operator: { id: 'staff-sato', name: '佐藤', storeId: 'store-shibuya' } },
+      })
+    const onCreate = vi.fn()
+
+    function RegisteredChild() {
+      useRegisterStoreDeviceChrome(true, {
+        storeName: '見本 渋谷店',
+        stores: [{ id: 'store-shibuya', name: '見本 渋谷店' }],
+        selectedStoreId: 'store-shibuya',
+        lineAccountId: 'account-shibuya',
+        onSelectStore: null,
+        updatedAtLabel: '18:15',
+        canWrite: true,
+        readOnly: false,
+        createDisabled: false,
+        onOpenCreate: onCreate,
+      })
+      return <div>台帳本文</div>
+    }
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <RegisteredChild />
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    expect(screen.getByRole('button', { name: '操作している担当者' }).textContent).toContain('担当を選ぶ')
+    expect(storeDeviceOperatorHeaders()).toEqual({})
+
+    // 担当未選択のまま「予約を入れる」を押すと、まだ onCreate は呼ばれず担当者選択ダイアログが開く
+    fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+    expect(onCreate).not.toHaveBeenCalled()
+
+    const dialog = await screen.findByRole('dialog', { name: '担当を切り替える' })
+    expect(within(dialog).getByText('予約を入れる前に、操作する担当者を選んでください。')).toBeTruthy()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /佐藤/ })).toBeTruthy())
+    // 端末自身と無効なスタッフは候補に出ない
+    expect(within(dialog).queryByRole('button', { name: /店舗端末/ })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: /退職者/ })).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /佐藤/ }))
+    await waitFor(() =>
+      expect(verifySpy).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'staff-sato'),
+    )
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('button', { name: '操作している担当者' }).textContent).toContain('担当：佐藤')
+    expect(storeDeviceOperatorHeaders()).toEqual({ 'X-Store-Device-Operator-Id': 'staff-sato' })
+  })
+
+  it('30分無操作（および手動ロック）で予約の中身をDOMから完全に外し、自動読み直しと書きかけ下書きを止めて再ログイン導線だけを出す', () => {
+    vi.useFakeTimers()
+    rememberStaffIdentity(makeStaffIdentity())
+    const pollSpy = vi.fn()
+
+    function SimulatedLedgerWithDraft() {
+      const [draftName, setDraftName] = useState('書きかけのお客さま名')
+      useEffect(() => {
+        const id = window.setInterval(() => {
+          pollSpy()
+        }, 30_000)
+        return () => window.clearInterval(id)
+      }, [])
+      return (
+        <div>
+          <p>機密の予約一覧：見本 山田さま（えびアレルギー）</p>
+          <input
+            aria-label="書きかけ入力"
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+          />
+        </div>
+      )
+    }
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={STORE_DEVICE_IDLE_LOCK_MS}>
+          <SimulatedLedgerWithDraft />
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    expect(screen.getByText(/機密の予約一覧：見本 山田さま/)).toBeTruthy()
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(pollSpy).toHaveBeenCalledTimes(2)
+
+    // 15分後に操作するとタイマーがリセットされ、さらに20分後（合計35分、最後の操作から20分）ではまだロックしない
+    act(() => {
+      vi.advanceTimersByTime(14 * 60_000)
+      fireEvent.pointerDown(window)
+      vi.advanceTimersByTime(20 * 60_000)
+    })
+    expect(screen.getByText(/機密の予約一覧：見本 山田さま/)).toBeTruthy()
+
+    // 最後の操作から30分経過するとロックし、予約DOMが完全に外れ、裏のポーリングも止まる
+    act(() => {
+      vi.advanceTimersByTime(10 * 60_000 + 100)
+    })
+    expect(screen.getByText('30分間操作がなかったため画面をロックしました')).toBeTruthy()
+    expect(screen.queryByText(/機密の予約一覧/)).toBeNull()
+    expect(screen.queryByLabelText('書きかけ入力')).toBeNull()
+    expect(getStoreDeviceOperator()).toBeNull()
+
+    // ロックした時点の回数を記録し、さらに10分経ってもポーリングが1回も動かないことを確かめる
+    const callsAtLock = pollSpy.mock.calls.length
+    act(() => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(pollSpy.mock.calls.length).toBe(callsAtLock)
+
+    fireEvent.click(screen.getByRole('button', { name: '再ログインして解除' }))
+    expect(mockLogout).toHaveBeenCalledWith('/login')
+  })
+
+  it('電話番号の「10秒だけ表示」は監査付きAPIから番号を取得して表示し、10秒経過で自動的にDOMから消去して伏せ字に戻す', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
+      success: true,
+      data: { visitCount: 1, visits: [] },
+    })
+    const revealSpy = vi
+      .spyOn(restaurantTestApi, 'revealReservationPhone')
+      .mockResolvedValue({
+        success: true,
+        data: { customerPhone: '090-1234-5678', expiresInSeconds: 10 },
+      })
+
+    const reservation = makeReservation({ customer_phone: '***-****-5678' })
+    render(
+      <StoreDeviceDetailDrawer
+        reservation={reservation}
+        dayReservations={[reservation]}
+        accountId="account-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        busy={false}
+        canWrite
+        onClose={vi.fn()}
+        onCancel={vi.fn()}
+        onRestore={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('***-****-5678')).toBeTruthy()
+    expect(screen.queryByText('090-1234-5678')).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '10秒だけ表示' }))
+    })
+    expect(revealSpy).toHaveBeenCalledWith('account-shibuya', 'res-yamada')
+    expect(screen.getByText('090-1234-5678')).toBeTruthy()
+    expect(screen.getByText('残り10秒')).toBeTruthy()
+
+    // 9秒後：まだ表示中（残り1秒）
+    act(() => {
+      vi.advanceTimersByTime(9_000)
+    })
+    expect(screen.getByText('090-1234-5678')).toBeTruthy()
+
+    // 10秒到達：生の電話番号はDOMから完全に外れ、伏せ字に戻る
+    act(() => {
+      vi.advanceTimersByTime(1_000)
+    })
+    expect(screen.queryByText('090-1234-5678')).toBeNull()
+    expect(screen.getByText('***-****-5678')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '10秒だけ表示' })).toBeTruthy()
+  })
+
+  it('内容を直す窓（EditReservationDialog）は店舗端末で生の電話番号も伏せ字も入力欄へ先に出さず、未入力のまま保存した時は customerPhone を送らず既存の番号を守る', async () => {
+    rememberStaffIdentity(makeStaffIdentity())
+    const onSave = vi.fn(async () => ({ saved: true }))
+
+    render(
+      <EditReservationDialog
+        accountId="account-shibuya"
+        allergyAccountId={null}
+        staffRole="staff"
+        reservation={makeReservation({ customer_phone: '***-****-5678' })}
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        busy={false}
+        canWrite
+        onClose={vi.fn()}
+        onSave={onSave}
+        onCancelReservation={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const phoneField = screen.getByLabelText('電話番号') as HTMLInputElement
+    expect(phoneField.value).toBe('')
+    expect(phoneField.placeholder).toContain('***-****-5678')
+
+    // 番号欄を触らず名前だけ直して保存すると customerPhone 鍵を送らない（D1の既存番号を上書きしない）
+    fireEvent.change(screen.getByLabelText(/お名前/), { target: { value: '見本 山田太郎' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const firstPatch = onSave.mock.calls[0]![0]
+    expect(firstPatch.customerName).toBe('見本 山田太郎')
+    expect('customerPhone' in firstPatch).toBe(false)
+
+    // 新しい番号を入力して保存したときだけ正規化した customerPhone を送る
+    fireEvent.change(phoneField, { target: { value: '080-9999-1111' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+    const secondPatch = onSave.mock.calls[1]![0]
+    expect(secondPatch.customerPhone).toBe('08099991111')
   })
 })

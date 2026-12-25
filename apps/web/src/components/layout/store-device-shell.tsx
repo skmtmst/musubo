@@ -1,26 +1,67 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { Calendar, LogOut, Menu, Plus, User, X } from 'lucide-react'
+import { STORE_DEVICE_IDLE_LOCK_MS } from '@line-crm/shared'
+import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, User, X } from 'lucide-react'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import EntitySelect from '@/components/shared/entity-select'
+import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
 import { useStoreDeviceChrome } from '@/components/shell/store-device-chrome'
 import SessionLostNotice from '@/components/session-lost-notice'
 import { useAccount } from '@/contexts/account-context'
+import { api } from '@/lib/api'
 import { logoutAndGoToLogin } from '@/lib/logout'
-import { useStaffIdentity } from '@/lib/staff-role'
+import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import {
+  STORE_DEVICE_OPERATOR_PROMPT_EVENT,
+  clearStoreDeviceOperator,
+  ensureStoreDeviceOperator,
+  setStoreDeviceLockReason,
+  setStoreDeviceOperator,
+  useStoreDeviceLockReason,
+  useStoreDeviceOperator,
+  type StoreDeviceOperatorPromptRequest,
+} from '@/lib/store-device-operator-state'
 import styles from './store-device-shell.module.css'
 
-export default function StoreDeviceShell({ children }: { children: ReactNode }) {
+type OperatorCandidate = {
+  id: string
+  name: string
+  isActive: boolean
+  isStoreDevice: boolean
+}
+
+export default function StoreDeviceShell({
+  children,
+  idleTimeoutMs = STORE_DEVICE_IDLE_LOCK_MS,
+}: {
+  children: ReactNode
+  idleTimeoutMs?: number
+}) {
   const pathname = usePathname() ?? '/'
   const router = useRouter()
-  const identity = useStaffIdentity()
   const { accounts, selectedAccountId } = useAccount()
   const chrome = useStoreDeviceChrome()
+  const selectedAccount = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0] ?? null
+  const effectiveAccountId = chrome.lineAccountId || selectedAccountId || selectedAccount?.id || ''
+  const effectiveStoreId = chrome.selectedStoreId || ''
+  const activeOperator = useStoreDeviceOperator(effectiveStoreId || undefined)
+  const lockReason = useStoreDeviceLockReason()
+  const locked = lockReason !== null
+
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerReason, setPickerReason] = useState<string | null>(null)
+  const [staffLoading, setStaffLoading] = useState(false)
+  const [staffError, setStaffError] = useState<string | null>(null)
+  const [verifyingId, setVerifyingId] = useState<string | null>(null)
+  const [candidates, setCandidates] = useState<OperatorCandidate[]>([])
+  const pendingActionRef = useRef<(() => void) | null>(null)
+
   const openButtonRef = useRef<HTMLButtonElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
 
@@ -34,6 +75,99 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
   useEffect(() => {
     setMenuOpen(false)
   }, [pathname])
+
+  const lockScreen = useCallback((reason: 'manual' | 'idle') => {
+    pendingActionRef.current = null
+    setMenuOpen(false)
+    setPickerOpen(false)
+    setPickerReason(null)
+    clearStoreDeviceOperator()
+    setStoreDeviceLockReason(reason)
+  }, [])
+
+  // 30分無操作でロック（ロック中は予約の中身をDOMから外し、裏の読み直しも止める）
+  useEffect(() => {
+    if (locked || idleTimeoutMs <= 0) return
+    let timerId = window.setTimeout(() => {
+      lockScreen('idle')
+    }, idleTimeoutMs)
+
+    const resetIdleTimer = () => {
+      window.clearTimeout(timerId)
+      timerId = window.setTimeout(() => {
+        lockScreen('idle')
+      }, idleTimeoutMs)
+    }
+
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input', 'focusin'] as const
+    for (const eventName of events) {
+      window.addEventListener(eventName, resetIdleTimer, { passive: true })
+    }
+    return () => {
+      window.clearTimeout(timerId)
+      for (const eventName of events) {
+        window.removeEventListener(eventName, resetIdleTimer)
+      }
+    }
+  }, [locked, idleTimeoutMs, lockScreen])
+
+  const loadCandidates = useCallback(async () => {
+    if (!effectiveAccountId) {
+      setCandidates([])
+      return
+    }
+    setStaffLoading(true)
+    setStaffError(null)
+    try {
+      const res = await api.staff.list(effectiveAccountId)
+      if (!res.success) {
+        setStaffError(res.error || '担当者一覧の取得に失敗しました。')
+        setCandidates([])
+        return
+      }
+      const rows: unknown[] = Array.isArray(res.data) ? res.data : []
+      const list = rows
+        .map((member: unknown): OperatorCandidate => {
+          const raw = (member ?? {}) as Record<string, unknown>
+          return {
+            id: String(raw.id ?? ''),
+            name: String(raw.name ?? '').trim(),
+            isActive: Boolean(raw.isActive),
+            isStoreDevice: Boolean(raw.isStoreDevice),
+          }
+        })
+        .filter(
+          (item: OperatorCandidate) =>
+            Boolean(item.id && item.name && item.isActive && !item.isStoreDevice),
+        )
+      setCandidates(list)
+    } catch (error) {
+      setStaffError(describeApiFailure(error, '担当者一覧の取得'))
+    } finally {
+      setStaffLoading(false)
+    }
+  }, [effectiveAccountId])
+
+  const openOperatorPicker = useCallback(
+    (reason?: string | null, onSelected?: () => void) => {
+      if (locked) return
+      pendingActionRef.current = onSelected ?? null
+      setPickerReason(reason ?? null)
+      setStaffError(null)
+      setPickerOpen(true)
+      void loadCandidates()
+    },
+    [locked, loadCandidates],
+  )
+
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      const detail = (event as CustomEvent<StoreDeviceOperatorPromptRequest>).detail
+      openOperatorPicker(detail?.reason ?? null, detail?.onSelected)
+    }
+    window.addEventListener(STORE_DEVICE_OPERATOR_PROMPT_EVENT, onPrompt)
+    return () => window.removeEventListener(STORE_DEVICE_OPERATOR_PROMPT_EVENT, onPrompt)
+  }, [openOperatorPicker])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -49,15 +183,108 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [menuOpen])
 
-  const selectedAccount = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0] ?? null
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !verifyingId) {
+        event.preventDefault()
+        pendingActionRef.current = null
+        setPickerOpen(false)
+        setPickerReason(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pickerOpen, verifyingId])
+
   const displayStoreName = chrome.storeName || selectedAccount?.name || '店舗端末'
-  const operatorName = identity?.name?.trim() || '未設定'
-  const onReservationsPage = pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/')
+  const onReservationsPage =
+    pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/')
 
   const handleLogout = async () => {
     if (loggingOut) return
     setLoggingOut(true)
     await logoutAndGoToLogin('/login')
+  }
+
+  const handleSelectCandidate = async (candidate: OperatorCandidate) => {
+    if (verifyingId) return
+    if (!effectiveAccountId || !effectiveStoreId) {
+      setStaffError('店舗情報を読み込んでから担当者を選んでください。')
+      return
+    }
+    setVerifyingId(candidate.id)
+    setStaffError(null)
+    try {
+      const res = await restaurantTestApi.verifyStoreDeviceOperator(
+        effectiveAccountId,
+        effectiveStoreId,
+        candidate.id,
+      )
+      const verified = res.data.operator
+      setStoreDeviceOperator({
+        id: verified.id,
+        name: verified.name,
+        storeId: verified.storeId,
+      })
+      const resume = pendingActionRef.current
+      pendingActionRef.current = null
+      setPickerOpen(false)
+      setPickerReason(null)
+      if (resume) {
+        window.setTimeout(() => resume(), 0)
+      }
+    } catch (error) {
+      setStaffError(describeApiFailure(error, '担当者の切り替え'))
+      void loadCandidates()
+    } finally {
+      setVerifyingId(null)
+    }
+  }
+
+  if (locked) {
+    return (
+      <div className={styles.root} data-store-device-shell="true" data-store-device-locked="true">
+        <SessionLostNotice />
+        <header className={styles.topbar} aria-label="店舗端末ヘッダー">
+          <div className={styles.brand}>
+            <h1 className={styles.storeName}>{displayStoreName}</h1>
+          </div>
+          <div className={styles.topRight}>
+            <StatusBadge tone="neutral">画面ロック中</StatusBadge>
+          </div>
+        </header>
+        <main id="main-content" tabIndex={-1} aria-label="画面ロック中" className={styles.lockScreen}>
+          <section className={styles.lockCard}>
+            <span className={styles.lockIconWrap} aria-hidden="true">
+              <Lock size={28} />
+            </span>
+            <h2 className={styles.lockTitle}>
+              {lockReason === 'idle'
+                ? '30分間操作がなかったため画面をロックしました'
+                : '画面をロックしています'}
+            </h2>
+            <p className={styles.lockDescription}>
+              お客さまの予約内容と個人情報を守るため、予約台帳の表示と自動更新を止めています。入力途中の未保存データは破棄されました。続けるには再ログインしてください。
+            </p>
+            <div className={styles.lockActions}>
+              <Button
+                type="button"
+                presentation="restaurant"
+                variant="primary"
+                disabled={loggingOut}
+                onClick={() => {
+                  void handleLogout()
+                }}
+              >
+                <LogOut size={16} aria-hidden="true" />
+                {loggingOut ? 'ログイン画面へ移動しています…' : '再ログインして解除'}
+              </Button>
+            </div>
+          </section>
+        </main>
+      </div>
+    )
   }
 
   return (
@@ -82,7 +309,10 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
                 aria-label="店舗"
                 size="full"
                 value={chrome.selectedStoreId}
-                onChange={chrome.onSelectStore}
+                onChange={(nextStoreId) => {
+                  clearStoreDeviceOperator()
+                  chrome.onSelectStore?.(nextStoreId)
+                }}
                 options={chrome.stores.map((store) => ({ value: store.id, label: store.name }))}
               />
             </div>
@@ -97,18 +327,31 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
               <span>{`${chrome.updatedAtLabel} 更新`}</span>
             </span>
           ) : null}
-          {chrome.readOnly ? (
-            <StatusBadge tone="neutral">閲覧のみ</StatusBadge>
-          ) : null}
-          <span className={styles.operatorSlot} data-store-device-operator-slot="">
-            {`担当：${operatorName}`}
-          </span>
+          {chrome.readOnly ? <StatusBadge tone="neutral">閲覧のみ</StatusBadge> : null}
+          <button
+            type="button"
+            className={`${styles.operatorButton} ${!activeOperator && !chrome.readOnly ? styles.operatorButtonUnset : ''}`}
+            data-store-device-operator-slot=""
+            aria-label="操作している担当者"
+            aria-haspopup="dialog"
+            aria-expanded={pickerOpen}
+            onClick={() => openOperatorPicker()}
+          >
+            <span>{activeOperator ? `担当：${activeOperator.name}` : '担当を選ぶ'}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
           {chrome.canWrite && chrome.onOpenCreate ? (
             <Button
               presentation="restaurant"
               variant="primary"
               disabled={chrome.createDisabled}
-              onClick={chrome.onOpenCreate}
+              onClick={() => {
+                ensureStoreDeviceOperator(
+                  effectiveStoreId,
+                  () => chrome.onOpenCreate?.(),
+                  '予約を入れる前に、操作する担当者を選んでください。',
+                )
+              }}
             >
               <Plus size={16} aria-hidden="true" />
               予約を入れる
@@ -131,11 +374,7 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
               openButtonRef.current?.focus()
             }}
           />
-          <nav
-            id="store-device-menu"
-            className={styles.menuPanel}
-            aria-label="店舗端末メニュー"
-          >
+          <nav id="store-device-menu" className={styles.menuPanel} aria-label="店舗端末メニュー">
             <div className={styles.menuHead}>
               <button
                 ref={closeButtonRef}
@@ -168,16 +407,36 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
               </button>
             </div>
             <div className={styles.menuFoot}>
-              <div className={styles.menuOperatorStatus} data-store-device-menu-operator="">
+              <button
+                type="button"
+                className={styles.menuItem}
+                data-store-device-menu-operator=""
+                onClick={() => {
+                  setMenuOpen(false)
+                  openOperatorPicker()
+                }}
+              >
                 <User size={20} aria-hidden="true" />
-                <span>現在の担当</span>
-                <span className={styles.menuOperatorName}>{operatorName}</span>
-              </div>
+                <span>担当を切り替える</span>
+                <span className={styles.menuOperatorName}>
+                  {activeOperator ? activeOperator.name : '未選択'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                onClick={() => lockScreen('manual')}
+              >
+                <Lock size={20} aria-hidden="true" />
+                <span>画面をロック</span>
+              </button>
               <button
                 type="button"
                 className={styles.menuItem}
                 disabled={loggingOut}
-                onClick={() => { void handleLogout() }}
+                onClick={() => {
+                  void handleLogout()
+                }}
               >
                 <LogOut size={20} aria-hidden="true" />
                 <span>{loggingOut ? 'ログアウトしています…' : 'ログアウト'}</span>
@@ -185,6 +444,90 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
             </div>
           </nav>
         </>
+      ) : null}
+
+      {pickerOpen ? (
+        <div
+          className={styles.pickerOverlay}
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !verifyingId) {
+              pendingActionRef.current = null
+              setPickerOpen(false)
+              setPickerReason(null)
+            }
+          }}
+        >
+          <section
+            className={styles.pickerDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-label="担当を切り替える"
+          >
+            <header className={styles.pickerHeader}>
+              <div>
+                <h2 className={styles.pickerTitle}>担当を切り替える</h2>
+                <p className={styles.pickerSubtitle}>
+                  操作するスタッフをタップしてください（暗証番号は不要です）
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.pickerClose}
+                aria-label="閉じる"
+                disabled={Boolean(verifyingId)}
+                onClick={() => {
+                  pendingActionRef.current = null
+                  setPickerOpen(false)
+                  setPickerReason(null)
+                }}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className={styles.pickerBody}>
+              {pickerReason ? <Notice tone="warn" role="status" message={pickerReason} /> : null}
+              {staffError ? <Notice tone="danger" role="alert" message={staffError} /> : null}
+
+              {staffLoading ? (
+                <p className={styles.pickerEmpty}>店舗のスタッフを読み込んでいます…</p>
+              ) : candidates.length === 0 ? (
+                <p className={styles.pickerEmpty}>
+                  この店舗で選べる有効なスタッフが見つかりません。管理画面のスタッフ設定を確認してください。
+                </p>
+              ) : (
+                <div className={styles.pickerGrid}>
+                  {candidates.map((candidate) => {
+                    const selected = activeOperator?.id === candidate.id
+                    const verifying = verifyingId === candidate.id
+                    return (
+                      <button
+                        key={candidate.id}
+                        type="button"
+                        disabled={Boolean(verifyingId)}
+                        className={`${styles.pickerOption} ${selected ? styles.pickerOptionSelected : ''}`}
+                        onClick={() => {
+                          void handleSelectCandidate(candidate)
+                        }}
+                      >
+                        <span className={styles.pickerOptionName}>
+                          {selected ? <Check size={16} aria-hidden="true" /> : <User size={16} aria-hidden="true" />}
+                          <span>{candidate.name}</span>
+                        </span>
+                        {verifying ? (
+                          <span className={styles.pickerOptionMeta}>確認中…</span>
+                        ) : selected ? (
+                          <StatusBadge tone="success">選択中</StatusBadge>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
       ) : null}
     </div>
   )
