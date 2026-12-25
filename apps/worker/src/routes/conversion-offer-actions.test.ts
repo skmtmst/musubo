@@ -15,6 +15,7 @@ import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqli
 import { limitD1Patterns } from '../test-utils/d1-pattern-limit.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
+import { countApprovalNotices, listApprovalNotices } from '@line-crm/db';
 
 const notifyAffiliateApproval = vi.fn().mockResolvedValue(undefined);
 vi.mock('../services/affiliate-notifier.js', () => ({ notifyAffiliateApproval }));
@@ -684,5 +685,152 @@ describe('N-212 承認確定時の案件動作', () => {
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({ code: 'approval_conflict', data: { currentStatus: 'rejected' } });
     });
+  });
+});
+
+describe('案件の動作で止まった時の LINE の知らせ', () => {
+  const NOTICE_HELD = 'LINEの知らせもまだ送っていません';
+  const notifyOn = () => sqlite.raw.prepare(`UPDATE affiliates SET notify_on_conversion = 1 WHERE id = 'aff-1'`).run();
+  const approvedAt = (id = 'ev-1') => (sqlite.raw.prepare(`SELECT approved_at AS at FROM conversion_events WHERE id = ?`).get(id) as { at: string }).at;
+  const noticeOnly = (id = 'ev-1', at = approvedAt(id)) => patch(id, { status: 'approved', expectedStatus: 'approved', only: 'notice', approvedAt: at });
+  const redo = (id = 'ev-1') => patch(id, { status: 'approved', expectedStatus: 'approved' });
+  const flag = async (id = 'ev-1') => {
+    const list = await listApprovals('approved');
+    const body = (await list.json()) as { data: { eventId: string; offerActionsIncomplete: boolean }[] };
+    return body.data.find((row) => row.eventId === id)?.offerActionsIncomplete;
+  };
+  const paymentNotices = async () => ({
+    list: (await listApprovalNotices(sqlite.db, { tenantId: 'tenant-1', lineAccountId: 'acc-1' })).count,
+    count: await countApprovalNotices(sqlite.db, { tenantId: 'tenant-1', lineAccountId: 'acc-1' }),
+  });
+  /** 消えたタグを結んだ案件の成果を承認し、案件の動作で止める。 */
+  async function approveWithMissingTag() {
+    notifyOn();
+    seedOffer('off-1', 'acc-1', { tagId: 'tag-missing' });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    const res = await patch('ev-1', { status: 'approved', expectedStatus: 'pending' });
+    expect(res.status).toBe(422);
+    return (await res.json()) as { code: string; error: string };
+  }
+
+  test('消えたタグで止まった時は、LINEの知らせもまだ送っていないことと、設定を直してから押すと知らせも届くことを伝える', async () => {
+    const body = await approveWithMissingTag();
+    expect(body.code).toBe('offer_actions_incomplete');
+    expect(body.error).toContain(NOTICE_HELD);
+    expect(body.error).toContain('案件の設定を直してから［残りの処理をやり直す］を押すと、知らせも届きます');
+    expect(notifyAffiliateApproval).not.toHaveBeenCalled();
+    // 支払いの画面の「知らせが済んでいない」には数えない。まだ送ろうとしていないので、断られた物ではない。
+    expect(await paymentNotices()).toEqual({ list: 0, count: { refused: 0, unknown: 0 } });
+  });
+
+  test('まとめて承認でも、知らせがまだと伝える', async () => {
+    notifyOn();
+    seedOffer('off-1', 'acc-1', { tagId: 'tag-missing' });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    const res = (await (await bulk([{ id: 'ev-1', status: 'approved', expectedStatus: 'pending' }])).json()) as { data: { failed: { id: string; error: string }[] } };
+    expect(res.data.failed).toEqual([expect.objectContaining({ id: 'ev-1', error: expect.stringContaining(NOTICE_HELD) })]);
+  });
+
+  test('知らせを受け取らない紹介者では、知らせのことは書かない', async () => {
+    seedOffer('off-1', 'acc-1', { tagId: 'tag-missing' });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    const res = await patch('ev-1', { status: 'approved', expectedStatus: 'pending' });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).not.toContain(NOTICE_HELD);
+    expect(await flag()).toBe(true);
+    sqlite.raw.prepare(`UPDATE affiliate_offers SET tag_id = NULL WHERE id = 'off-1'`).run();
+    expect(await flag()).toBe(false);
+  });
+
+  test.each([
+    ['消えたタグを案件から外した', `UPDATE affiliate_offers SET tag_id = NULL WHERE id = 'off-1'`],
+    ['案件を止めた', `UPDATE affiliate_offers SET is_active = 0 WHERE id = 'off-1'`],
+  ])('%s時も、知らせがまだの成果は一覧に残り、やり直すとちょうど1通届く', async (_label, fix) => {
+    await approveWithMissingTag();
+    expect(await flag()).toBe(true);
+    sqlite.raw.prepare(fix).run();
+    expect(await flag()).toBe(true);
+    const res = await redo();
+    expect(res.status).toBe(200);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+    expect(await flag()).toBe(false);
+    expect((await redo()).status).toBe(200);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+    expect(await paymentNotices()).toEqual({ list: 0, count: { refused: 0, unknown: 0 } });
+  });
+
+  test('待っている知らせを、知らせだけの送り直しでは送らない。いつもの送り直しで後の処理を確かめてから送る', async () => {
+    await approveWithMissingTag();
+    sqlite.raw.prepare(`UPDATE affiliate_offers SET tag_id = NULL WHERE id = 'off-1'`).run();
+    const only = await noticeOnly();
+    expect([only.status, ((await only.json()) as { code: string }).code]).toEqual([422, 'approval_followup_incomplete']);
+    expect(notifyAffiliateApproval).not.toHaveBeenCalled();
+    expect((await redo()).status).toBe(200);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+  });
+
+  test('後で知らせを切った紹介者では、待っていた知らせを送らず、一覧にも残さない', async () => {
+    await approveWithMissingTag();
+    sqlite.raw.prepare(`UPDATE affiliates SET notify_on_conversion = 0 WHERE id = 'aff-1'`).run();
+    sqlite.raw.prepare(`UPDATE affiliate_offers SET tag_id = NULL WHERE id = 'off-1'`).run();
+    expect(await flag()).toBe(false);
+    expect((await redo()).status).toBe(200);
+    expect(notifyAffiliateApproval).not.toHaveBeenCalled();
+    sqlite.raw.prepare(`UPDATE affiliates SET notify_on_conversion = 1 WHERE id = 'aff-1'`).run();
+    expect(await flag()).toBe(false);
+  });
+
+  test('この仕組みより前に承認し、知らせの記録が無い昔の成果は、一覧に出さず、知らせも送らない', async () => {
+    notifyOn();
+    seedOffer('off-1', 'acc-1', { isActive: false });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-old', 'REF-OK');
+    sqlite.raw.prepare(
+      `UPDATE conversion_events SET approval_status = 'approved', approved_at = '2026-05-01T00:00:00.000Z', approval_notified_generation = NULL WHERE id = 'ev-old'`,
+    ).run();
+    expect(await flag('ev-old')).toBe(false);
+    expect(await paymentNotices()).toEqual({ list: 0, count: { refused: 0, unknown: 0 } });
+    expect(count(`SELECT COUNT(*) AS n FROM outbound_send_requests`)).toBe(0);
+    expect(notifyAffiliateApproval).not.toHaveBeenCalled();
+  });
+
+  test('知らせだけ先に届き、案件の動作が残っていた古い順番の成果へ、知らせだけの送り直しで「済んだ」と言わない', async () => {
+    notifyOn();
+    seedTag('tag-a', 'acc-1');
+    seedOffer('off-1', 'acc-1', { tagId: 'tag-a' });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    expect((await patch('ev-1', { status: 'approved', expectedStatus: 'pending' })).status).toBe(200);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+    // 古い順番で、知らせを送った後にタグが消えて付けられなかった形にする。
+    sqlite.raw.prepare(`DELETE FROM friend_tags WHERE tag_id = 'tag-a'`).run();
+    sqlite.raw.prepare(`DELETE FROM friend_tag_side_effect_runs WHERE tag_id = 'tag-a'`).run();
+    sqlite.raw.prepare(`UPDATE tags SET status = 'archived' WHERE id = 'tag-a'`).run();
+    const only = await noticeOnly();
+    expect([only.status, ((await only.json()) as { code: string }).code]).toEqual([422, 'approval_followup_incomplete']);
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
+  });
+
+  test('知らせだけの送り直しで、ほかの要求が送っている途中の知らせを「届いたか分からない」にしない', async () => {
+    notifyOn();
+    seedOffer('off-1', 'acc-1');
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    expect((await patch('ev-1', { status: 'approved', expectedStatus: 'pending' })).status).toBe(200);
+    // 店の分からない古い記録で、送っている途中のまま。
+    const live = new Date(Date.now() + 60_000).toISOString();
+    sqlite.raw.prepare(
+      `UPDATE outbound_send_requests SET status = 'in_progress', response_id = NULL, completed_at = NULL, line_account_id = NULL, lease_token = 'other', lease_expires_at = ?`,
+    ).run(live);
+    const sending = await noticeOnly();
+    expect([sending.status, ((await sending.json()) as { code: string }).code]).toEqual([422, 'approval_notice_incomplete']);
+    sqlite.raw.prepare(`UPDATE outbound_send_requests SET lease_expires_at = '2026-01-01T00:00:00.000Z'`).run();
+    const stale = await noticeOnly();
+    expect(stale.status).toBe(200);
+    expect(((await stale.json()) as { data: { notice?: string } }).data.notice).toContain('届いたか');
+    expect(notifyAffiliateApproval).toHaveBeenCalledTimes(1);
   });
 });

@@ -111,7 +111,7 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
       return inputError(c, {
           success: false,
           code: 'offer_actions_incomplete',
-          error: offerActionFailureMessage(run.failures),
+          error: offerActionFailureMessage(run.failures, run.noticeHeld),
           data: { id: eventId, approvalStatus: 'approved', actionFailures: run.failures },
         }, 422, []);
     }
@@ -219,7 +219,7 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
         if (run.kind !== 'done') {
           result.failed.push({
             id: itemId,
-            error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures)
+            error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures, run.noticeHeld)
               : run.kind === 'notice_left' ? NOTICE_TEXT[run.notice]
               : run.kind === 'notice_none' ? NOTICE_TEXT.none
               : run.kind === 'rest_left' ? REST_LEFT_TEXT[run.rest] : followupLeftMessage(parsed.status),
