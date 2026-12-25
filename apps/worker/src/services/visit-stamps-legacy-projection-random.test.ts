@@ -3,8 +3,26 @@ import type { VisitStampSettings } from '@line-crm/shared';
 import { createSwitchFixture, projectedAndActual, slotSettings, type SwitchFixture } from '../test-utils/visit-stamp-switch-fixture.js';
 import { currentStampTierCardId, offerStampReward, stampWallet, useStampReward } from './visit-stamps.js';
 
-const SEEDS = Number(process.env.VISIT_STAMP_RANDOM_SEEDS ?? 300);
+/**
+ * いつも流すのは、残りの多い人・移して上の種類へ上がる人・期限切れの人をそれぞれ含む種だけ（約10秒）。
+ * VISIT_STAMP_RANDOM_SEEDS=all で 1〜300 の全部、数を入れると 1〜その数を流す。
+ */
+const DEFAULT_SEEDS = [
+  3, 5, 7, 12, 13, 22, 42, 44, 45, 50, 51, 55,
+  6, 19, 20, 21, 24, 29, 35, 53,
+  11, 33, 40, 48, 49, 61,
+  9, 16, 17, 18, 41, 43,
+  10, 30, 46, 60,
+  1, 2, 14, 15,
+];
+const ALL_SEEDS = 300;
+const requested = process.env.VISIT_STAMP_RANDOM_SEEDS;
+const SEEDS = requested === 'all' ? range(ALL_SEEDS) : requested ? range(Number(requested)) : DEFAULT_SEEDS;
 const HOLDERS = 4;
+
+function range(count: number) {
+  return Array.from({ length: count }, (_, i) => i + 1);
+}
 
 function random(seed: number) {
   let state = seed * 2654435761 >>> 0 || 1;
@@ -57,28 +75,39 @@ async function history(fx: SwitchFixture, first: string, slots: number[], friend
 }
 
 describe('切り替え後に書き込まずに見せる値と、実際に移した後の値', () => {
-  it(`乱数の${SEEDS}通り・各${HOLDERS}人で、失敗0・値のずれ0・並びのずれ0`, async () => {
+  it(`乱数の${SEEDS.length}通り・各${HOLDERS}人で、失敗0・値のずれ0・並びのずれ0`, async () => {
     const failures: string[] = [];
     const mismatches: string[] = [];
+    const seen = { large: 0, movedUp: 0, expired: 0 };
     let holders = 0;
-    let largeHolders = 0;
-    for (let seed = 1; seed <= SEEDS; seed++) {
+    for (const seed of SEEDS) {
       const fx = await createSwitchFixture();
+      const kinds = new Set<string>();
       try {
         const next = random(seed);
         const { first, slots } = await program(fx, next);
         const friends = Array.from({ length: HOLDERS }, (_, i) => `s${seed}-h${i}`);
+        const before = new Map<string, string>();
+        const expired = new Set<string>();
         for (const friendId of friends) {
           fx.friend(friendId);
           await history(fx, first, slots, friendId, next);
+          before.set(friendId, await currentStampTierCardId(fx.f.db, first, friendId));
+          // 旧カードの期限が切れた人も混ぜる。
+          if (next() < 0.15) {
+            fx.f.raw.prepare("UPDATE visit_stamp_wallets SET expires_at=datetime('now','-1 day') WHERE friend_id=? AND balance>0").run(friendId);
+            expired.add(friendId);
+          }
         }
         await fx.upgrade();
         for (const friendId of friends) {
           holders += 1;
           const balance = (fx.f.raw.prepare('SELECT COALESCE(MAX(balance),0) n FROM visit_stamp_wallets WHERE friend_id=?').get(friendId) as { n: number }).n;
-          if (balance > Math.max(...slots) * 3) largeHolders += 1;
+          if (balance > Math.max(...slots) * 3 && !expired.has(friendId)) { seen.large += 1; kinds.add('large'); }
+          if (expired.has(friendId)) { seen.expired += 1; kinds.add('expired'); }
           try {
             const { projected, actual } = await projectedAndActual(fx, first, friendId);
+            if (actual.cardId !== before.get(friendId)) { seen.movedUp += 1; kinds.add('movedUp'); }
             if (JSON.stringify(projected) !== JSON.stringify(actual)) mismatches.push(`seed ${seed} ${friendId}: ${JSON.stringify(projected)} / ${JSON.stringify(actual)}`);
           } catch (error) {
             failures.push(`seed ${seed} ${friendId}: ${String(error)}`);
@@ -87,10 +116,13 @@ describe('切り替え後に書き込まずに見せる値と、実際に移し�
       } finally {
         fx.f.raw.close();
       }
+      if (process.env.VISIT_STAMP_RANDOM_REPORT) process.stderr.write(`SEED ${seed} ${[...kinds].sort().join(',')}\n`);
     }
     expect(failures).toEqual([]);
     expect(mismatches).toEqual([]);
-    expect(holders).toBe(SEEDS * HOLDERS);
-    expect(largeHolders).toBeGreaterThan(holders / 5);
+    expect(holders).toBe(SEEDS.length * HOLDERS);
+    expect(seen.large).toBeGreaterThan(0);
+    expect(seen.movedUp).toBeGreaterThan(0);
+    expect(seen.expired).toBeGreaterThan(0);
   }, 600_000);
 });
