@@ -2345,3 +2345,9 @@
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
 - [差し引きの繰り越し・返す分と振込額の照合の反映履歴](release-log/unreleased/0000-kenta-payout-carry.md) — 反映履歴、確認 2026-12-24。
 - [締めを止めている成果の一覧とやり直しの反映履歴](release-log/unreleased/0000-kenta-payout-fix-entry.md) — 反映履歴、確認 2026-12-24。
+- [締める直前に変わった時に締めず確かめ直す反映履歴](release-log/unreleased/0000-kenta-payout-close-target.md) — 反映履歴、確認 2026-12-24。
+- [支払いを確定する前に見ていた成果と照らす反映履歴](release-log/unreleased/0000-kenta-payout-confirm-target.md) — 反映履歴、確認 2026-12-24。
+- [1件ずつ確定した人の支払明細と知らせの反映履歴](release-log/unreleased/0000-kenta-payout-partial-statement.md) — 反映履歴、確認 2026-12-24。
+- [取り消し・認め直し・もう一度の取り消しの差し引きの反映履歴](release-log/unreleased/0000-kenta-payout-rereject.md) — 反映履歴、確認 2026-12-24。
+- [確定した支払いの一覧と明細・知らせの送り直しの反映履歴](release-log/unreleased/0000-kenta-payout-settled-list.md) — 反映履歴、確認 2026-12-24。
+- [知らせだけを送り直す道と、届いたか分からない知らせの見せ方の反映履歴](release-log/unreleased/0000-kenta-payout-notice-only.md) — 反映履歴、確認 2026-12-26。
