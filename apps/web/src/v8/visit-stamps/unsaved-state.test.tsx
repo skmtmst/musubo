@@ -333,4 +333,74 @@ it('ほかの人が先に保存していたら窓を閉じ、比べる・読み�
   press(await typeName(card.name, '新しい名前'), '保存する')
   expect(await screen.findByText('ほかの人が来店スタンプを先に保存しました')).toBeTruthy()
   await closed('カードの見た目')
+  // 送れなかった内容を「変更なし」と扱わず、開き直して保存すればもう一度送る。
+  const again = await openStampPart('カードの見た目')
+  expect(within(again).getByDisplayValue('新しい名前')).toBeTruthy()
+  press(again, '保存する')
+  await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(2))
+})
+
+it('画像の登録中に窓を閉じたら、あとから届いた画像を下書きに入れない', async () => {
+  let finish!: (value: unknown) => void
+  fx.uploadImage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  render(<VisitStampsV8 />)
+  const look = await openStampPart('カードの見た目')
+  fireEvent.change(within(look).getByLabelText('背景画像を追加（ファイル）'), { target: { files: [new File(['image'], 'card.png', { type: 'image/png' })] } })
+  await waitFor(() => expect(fx.uploadImage).toHaveBeenCalled())
+  press(look, 'キャンセル')
+  await closed('カードの見た目')
+  await act(async () => { finish({ success: true, data: { url: 'https://example.test/images/late.png' } }) })
+  expect(unload()).toBe(false)
+  press(await typeName(card.name, '新しい名前'), '保存する')
+  await waitFor(() => expect(fx.save).toHaveBeenCalled())
+  expect(JSON.stringify(fx.save.mock.calls)).not.toContain('late.png')
+})
+
+it('別の窓に誤りがあって移った時も、破棄すれば保存してある内容へ戻る', async () => {
+  fx.cards.mockResolvedValue({ success: true, data: [{ ...card, settings: { ...card.settings, completion: 'next_card', nextCardId: 'gone' } }] })
+  render(<VisitStampsV8 />)
+  press(await typeName(card.name, '変えかけの名前'), '保存する')
+  const rewards = await screen.findByRole('dialog', { name: '特典' })
+  press(rewards, 'キャンセル')
+  fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+  await closed('特典')
+  expect(within(await rows()).getByText(/^然 来店スタンプカード・/)).toBeTruthy()
+  expect(unload()).toBe(false)
+  expect(fx.save).not.toHaveBeenCalled()
+})
+
+it('窓を開いたまま店が替わったら窓を閉じ、前の店の入力を持ち込まない', async () => {
+  fx.cards.mockResolvedValue({ success: true, data: [card, { ...card, id: 'card-2', name: '渋谷のカード', accountIds: ['acc-2'] }] })
+  const view = render(<VisitStampsV8 />)
+  await typeName(card.name, '銀座だけの名前')
+  fx.accountId = 'acc-2'
+  view.rerender(<VisitStampsV8 />)
+  await closed('カードの見た目')
+  expect(within(await rows()).getByText(/^渋谷のカード・/)).toBeTruthy()
+  expect(screen.queryByText(/銀座だけの名前/)).toBeNull()
+  expect(unload()).toBe(false)
+})
+
+it('保存中は、特典・ボーナス・たまり方の窓の追加や入力も止める', async () => {
+  fx.save.mockImplementation(() => new Promise(() => {}))
+  const locked = (node: HTMLElement) => (node as HTMLInputElement).disabled || (node as HTMLInputElement).readOnly === true
+  const first = render(<VisitStampsV8 />)
+  const bonus = await openStampPart('ボーナス・倍率')
+  const receipt = within(bonus).getByRole('spinbutton', { name: 'カードを受け取った時のボーナス' })
+  fireEvent.change(receipt, { target: { value: '2' } })
+  press(bonus, '保存する')
+  await waitFor(() => expect(locked(receipt)).toBe(true))
+  expect(locked(within(bonus).getByRole('button', { name: '倍率を足す' }))).toBe(true)
+  first.unmount()
+  render(<VisitStampsV8 />)
+  const earn = await openStampPart('たまり方')
+  fireEvent.click(within(earn).getByRole('radio', { name: '会計の金額で' }))
+  press(earn, '保存する')
+  await waitFor(() => expect(locked(within(earn).getByRole('radio', { name: '会計の金額で' }))).toBe(true))
+})
+
+it('店頭のQRの行は、カードを始めてから出す', async () => {
+  emptyCards()
+  render(<VisitStampsV8 />)
+  expect(within(await rows()).queryByRole('button', { name: /^店頭のQR/ })).toBeNull()
 })

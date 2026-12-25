@@ -216,15 +216,18 @@ function VisitStampsScreen() {
     input?.focus()
     input?.scrollIntoView?.({ block: 'center', behavior: scrollMotion() })
   }, [issue])
+  /* 窓を閉じた・店を替えた後に届いた画像は、下書きへ入れない。 */
+  const imageTurn = useRef(0)
   const uploadImage = async (file: File) => {
     if (!allowDraftEdit()) return
+    const turn = ++imageTurn.current
     if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 3 * 1024 * 1024 || !file.size) { notifyToast('背景画像はJPG・PNG、3MBまでです。', { tone: 'error' }); return }
     setImageBusy(true)
-    try { const res = await api.uploads.image(file); if (!res.success) throw new Error('背景画像を預けられませんでした。'); if (allowDraftEdit()) setSettings(s => ({ ...s, backgroundImageUrl: res.data.url })) }
+    try { const res = await api.uploads.image(file); if (!res.success) throw new Error('背景画像を預けられませんでした。'); if (turn === imageTurn.current && allowDraftEdit()) setSettings(s => ({ ...s, backgroundImageUrl: res.data.url })) }
     catch (e) {
       const fieldFailure = saveErrors.capture(e)
  { if (!fieldFailure) notifyToast(message(e, '背景画像を預けられませんでした。'), { tone: 'error' }) } }
-    finally { setImageBusy(false) }
+    finally { if (turn === imageTurn.current) setImageBusy(false) }
   }
 
   const resetDraft = useCallback((c: VisitStampCard | null) => {
@@ -251,14 +254,6 @@ function VisitStampsScreen() {
   useEffect(() => { void loadCards() }, [loadCards])
   useEffect(() => { if (cards) resetDraft(editCard) }, [cards, editCard, resetDraft])
 
-  const dirty = useMemo(() => {
-    // 一覧の読込完了までは初期値が空で、比較対象のカードもまだ無い。読込中に
-    // 「保存していない変更」を出さない。
-    if (!cards || !draftReady) return false
-    const base = editCard ? { name: editCard.name, settings: editCard.settings, accountIds: editCard.accountIds } : null
-    return !base || JSON.stringify(base) !== JSON.stringify({ name, settings, accountIds })
-  }, [cards, draftReady, editCard, name, settings, accountIds])
-
   const hasUnsavedChanges = !!cards && draftReady && initialDraft !== null && initialDraft !== JSON.stringify({ name, settings, accountIds })
 
   /* 設定の下書きを保存せずに離れるときは確かめる（保存できる人だけ。閲覧のみは変えられない）。 */
@@ -283,7 +278,8 @@ function VisitStampsScreen() {
     },
   })
 
-  const openPart = (id: StampPart) => { setPartStart({ name, settings }); setPart(id) }
+  /* 戻す先は、カードがある店では保存してある内容、まだ無い店では今の下書き。 */
+  const openPart = (id: StampPart) => { setPartStart(editCard ? { name: editCard.name, settings: editCard.settings } : { name, settings }); setPart(id) }
   const save = async (): Promise<boolean> => {
     if (!allowDraftEdit() || imageBusy) return false
     const problem = settingsIssue(name, settings) ?? (settings.completion === 'next_card' && !choosesNextTier(settings, nextTierId) && !nextCards.some(c => c.id === settings.nextCardId) ? { field: 'nextCardId' as const, message: '同じ店舗の有効な次のカードを選んでください。' } : null)
@@ -506,6 +502,11 @@ function VisitStampsScreen() {
   const [bonusOpen, setBonusOpen] = useState(false)
   const [rankOpen, setRankOpen] = useState(false)
   const [pinBusy, setPinBusy] = useState(false)
+  /* 店が替わったら、前の店の窓を中の小窓ごと閉じる。 */
+  useEffect(() => {
+    imageTurn.current++; setImageBusy(false)
+    setPart(null); setPartStart(null); setRewardEdit(null); setMultEdit(null); setBonusOpen(false); setRankOpen(false)
+  }, [selectedAccountId])
   const [pinVersion, setPinVersion] = useState(0)
   const set = (patch: Partial<VisitStampSettings>) => { if (!allowDraftEdit()) return; setIssue(null); setSettings((s) => ({ ...s, ...patch })) }
 
@@ -575,7 +576,8 @@ function VisitStampsScreen() {
     { id: 'bonus', icon: <Sparkles size={20} />, label: 'ボーナス・倍率', value: bonusText },
     // 店頭のQRと暗証番号を変えられるのは管理者だけ。担当者には行を出さない。
     ...(canManage ? [
-      { id: 'qr' as const, icon: <QrCode size={20} />, label: '店頭のQR', value: '印刷して店に置く' },
+      // 店頭のQRは、カードを始めてから作れる。
+      ...(card ? [{ id: 'qr' as const, icon: <QrCode size={20} />, label: '店頭のQR', value: '印刷して店に置く' }] : []),
       { id: 'pins' as const, icon: <KeyRound size={20} />, label: '店員の暗証番号', value: '特典を使う時に店員が打つ4桁' },
     ] : []),
   ]
@@ -602,6 +604,7 @@ function VisitStampsScreen() {
   const closePart = () => {
     if (saving) return
     if (partStart) { setName(partStart.name); setSettings(partStart.settings) }
+    imageTurn.current++; setImageBusy(false)
     setIssue(null); setPart(null)
   }
   const partDirty = partStart !== null && JSON.stringify(partStart) !== JSON.stringify({ name, settings })
@@ -634,7 +637,11 @@ function VisitStampsScreen() {
           {tab === 'settings' ? (
             <div className={styles.pair}>
               <div className={styles.settingsMain}>
-              {tierMode ? <TierTabs index={tierAt} available={chain.length} onSelect={(next) => { if (next !== tierAt) setTierIndex(next) }} /> : null}
+              {tierMode ? <TierTabs index={tierAt} available={chain.length} onSelect={(next) => {
+                if (next === tierAt) return
+                if (hasUnsavedChanges) { notifyToast('先に保存するか、キャンセルしてから種類を切り替えてください。', { tone: 'error' }); return }
+                setTierIndex(next)
+              }} /> : null}
               <SettingRows label="来店スタンプの設定" rows={stampRows} onOpen={openPart} />
               <EditorSurface {...partWindow} open={part === 'look'} title="カードの見た目">
                 <div className={styles.dialogBody}>
