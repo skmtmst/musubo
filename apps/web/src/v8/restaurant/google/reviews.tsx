@@ -70,7 +70,7 @@ const RATING_OPTIONS: Array<{ value: string; label: string }> = [
 ]
 
 const REVIEW_TABLE_DESIGN: GridTableDesign = {
-  columns: 'var(--tpl-rt-col-150) minmax(0, 1fr) var(--tpl-rt-col-130) var(--tpl-rt-col-130) var(--tpl-rt-col-130)',
+  columns: 'var(--tpl-rt-col-100) minmax(0, 1fr) var(--tpl-rt-col-90) var(--tpl-rt-col-130) var(--tpl-rt-col-110)',
   gap: 'var(--tpl-rt-col-gap)',
   rowPadding: 'var(--space-12) var(--tpl-list-inset)',
   headPadding: '0 var(--tpl-list-inset)',
