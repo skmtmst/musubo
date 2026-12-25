@@ -7,6 +7,8 @@ import { checkStampWrite, lengthOf, linkOf, saveStampCard } from './visit-stamp-
 import { freezeLegacyStampMembers, stampCasGuard } from './visit-stamp-members.js';
 import { StampError, stampId, validateStampSettings } from './visit-stamp-rules.js';
 
+const PROGRAM_UPGRADE_CURSOR_KEY = 'visit_stamps.program_upgrade_cursor';
+
 export function ensureMilestoneSlotCount(settings: VisitStampSettings): VisitStampSettings {
   if (!settings || !Array.isArray(settings.rewards) || settings.rewards.length === 0) return settings;
   if (settings.slotCount !== undefined) return settings;
@@ -254,7 +256,10 @@ export async function upgradeLegacyStampPrograms(
   const db = dbFor(env as Env['Bindings']);
   const limit = Math.max(1, Math.min(options?.limit ?? 5, 25));
   const seenPrograms = new Set<string>();
-  let cursor = '';
+  // 失敗し続ける組が先頭にあっても後ろの組が隠れないよう、前回の続きから読み、最後まで行ったら先頭へ戻る。
+  const saved = await db.prepare('SELECT value FROM platform_settings WHERE key=?').bind(PROGRAM_UPGRADE_CURSOR_KEY).first<{ value: string }>();
+  let cursor = saved?.value ?? '';
+  let wrapped = cursor === '';
   let scanned = 0;
   let upgradedPrograms = 0;
   let upgradedCards = 0;
@@ -267,12 +272,17 @@ export async function upgradeLegacyStampPrograms(
         .bind(cursor)
         .all<{ id: string }>()
     ).results;
-    if (!candidates.length) break;
+    if (!candidates.length) {
+      cursor = '';
+      if (wrapped) break;
+      wrapped = true;
+      continue;
+    }
 
     for (const candidate of candidates) {
+      if (upgradedPrograms >= limit || scanned >= 100) break;
       cursor = candidate.id;
       scanned += 1;
-      if (upgradedPrograms >= limit || scanned > 100) break;
 
       let programId: string;
       try {
@@ -299,5 +309,7 @@ export async function upgradeLegacyStampPrograms(
     }
   }
 
+  await db.prepare('INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .bind(PROGRAM_UPGRADE_CURSOR_KEY, cursor).run();
   return { upgradedPrograms, upgradedCards, skippedPrograms };
 }

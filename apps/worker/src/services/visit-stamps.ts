@@ -203,7 +203,11 @@ export async function inspectStampWallet(db:D1Database,cardId:string,friendId:st
     ? {cardId,friendId:canonical,balance:r.balance,earnedTotal:r.earned_total,expiresAt:r.expires_at}
     : {cardId,friendId:canonical,balance:0,earnedTotal:0,expiresAt:null};
 }
-export async function grantStamps(db:D1Database,input:{cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string}):Promise<VisitStampWallet> {
+type StampGrantInput={cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string};
+export async function grantStamps(db:D1Database,input:StampGrantInput):Promise<VisitStampWallet> {
+  return grantStampsOnce(db,input,true);
+}
+async function grantStampsOnce(db:D1Database,input:StampGrantInput,retryOnSwitch:boolean):Promise<VisitStampWallet> {
   if(await usesManagedStamp(db,input.cardId,input.friendId))return grantMilestoneStamps(db,input);
   const c=await stampCard(db,input.cardId);if(!c.active)throw new StampError('カードは停止中です',409);
   if(!Number.isSafeInteger(input.count)||input.count<1||input.count>10000||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('押印数と理由を確認してください', 400, ["count","reason"]);
@@ -227,7 +231,14 @@ export async function grantStamps(db:D1Database,input:{cardId:string;friendId:st
   ]);
   if(!caller.results.length)throw new StampError('カードとお客さまの店舗が一致しません',403);
   const receipt=receipts.results[0] as {delta:number;reason:string;kind:string;line_account_id:string}|undefined;
-  if(!receipt)throw new StampError(settings.stampInterval?.mode==='same_day'?'同じ日は1回までです。日本時間の0時以降に押せます':`前の押印から${settings.stampInterval?.hours??0}時間あけてください`,409);
+  if(!receipt){
+    // 押す直前に組が新ルールへ切り替わった時は、旧ルールでは何も書いていないので、読み直して新ルールで1回だけ押す。
+    if(retryOnSwitch&&await usesManagedStamp(db,input.cardId,input.friendId))return grantStampsOnce(db,input,false);
+    const live=await stampCard(db,input.cardId);
+    if(!live.active)throw new StampError('カードは停止中です',409);
+    if(live.version!==c.version)throw new StampError('カードの設定が保存し直されました。もう一度押してください',409);
+    throw new StampError(settings.stampInterval?.mode==='same_day'?'同じ日は1回までです。日本時間の0時以降に押せます':`前の押印から${settings.stampInterval?.hours??0}時間あけてください`,409);
+  }
   if(receipt.delta!==input.count||receipt.reason!==input.reason.trim()||receipt.kind!==input.kind||receipt.line_account_id!==input.accountId)throw new StampError('同じ押印の依頼で内容が変わっています', 409, ["count","reason","kind","accountId"]);
   return readStampWallet(db,input.cardId,walletFriendId);
 }
