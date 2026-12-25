@@ -332,3 +332,58 @@ test('列型の表・平らにした表包みのお知らせ・狭い設定の�
     await browser.close()
   }
 })
+
+test('数の帯と同じ段に置いた閲覧のみの帯は左右24を二重に足さず帯と端がそろう', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const baseUrl = process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310'
+  const viewerApiFetch = async (method, path) => {
+    const res = await mockFetch(method, path)
+    if (method === 'GET' && path.startsWith('/api/staff/me') && res.status === 200) {
+      const j = JSON.parse(res.body)
+      j.data = {
+        ...j.data,
+        role: 'staff',
+        readOnly: true,
+        permissions: [],
+        permissionViewKeys: ['/conversions?tab=affiliates', '/conversions'],
+      }
+      return { ...res, body: JSON.stringify(j) }
+    }
+    return res
+  }
+  const browser = await connectGuardBrowser()
+  try {
+    for (const width of [1152, 1440]) {
+      const page = await openPage(browser, { baseUrl, route: '/affiliates?tab=payment', width, stable: true, requireSuccess: true, apiFetch: viewerApiFetch })
+      try {
+        await page.evaluate(() => {
+          localStorage.setItem('lh_staff_role', 'staff')
+          localStorage.setItem('lh_staff_permissions', '[]')
+          localStorage.setItem('lh_staff_view_permissions', JSON.stringify(['affiliates']))
+        })
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('[data-kpi-strip]')
+        const box = await page.evaluate(() => {
+          const frame = document.querySelector('[data-page-template]')
+          const band = frame.querySelector('[data-kpi-strip]')
+          const ro = [...frame.querySelectorAll('[data-design-part="notice"]')].find((n) => n.textContent?.includes('閲覧のみで見ています'))
+          const f = frame.getBoundingClientRect()
+          const b = band.getBoundingClientRect()
+          const r = ro.getBoundingClientRect()
+          return {
+            bandLeft: Math.round(b.left - f.left),
+            bandRight: Math.round(f.right - b.right),
+            noticeLeft: Math.round(r.left - f.left),
+            noticeRight: Math.round(f.right - r.right),
+          }
+        })
+        assert.deepEqual(box, { bandLeft: 24, bandRight: 24, noticeLeft: 24, noticeRight: 24 }, `${width}`)
+        assert.deepEqual(await page.evaluate(scan), [], `findings ${width}`)
+      } finally {
+        await page.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})

@@ -702,6 +702,8 @@
 
 /* 数の帯を白い板の余白の内側へ置く。道具に含む帯は道具の余白を使う。 */
 :global(:root) .stats:has([data-kpi-strip]) { padding: var(--space-8) var(--tpl-list-inset) 0; min-width: 0; max-width: 100%; }
+/* 数の帯と同じ段（左右24の内側）に置いた閲覧のみ・お知らせの包みは、左右の余白を二重に足さない。 */
+:global(:root) .stats:has([data-kpi-strip]) > :has(> :global([data-design-part='notice']):only-child) { margin-inline: 0; padding-inline: 0; }
 /* 題のすぐ下の帯の段がお知らせから始まるときは、題→お知らせをほかの画面と同じ24にする（題→数の帯は16のまま）。 */
 :global(:root) .heading + .listBody > .stats:has([data-kpi-strip]) > :global([data-design-part='notice']):first-child { margin-top: calc(var(--polish-space-section) - var(--space-8) - var(--tpl-head-pad-bottom)); }
 /* タブの下の帯は上を12あける（タブの下線と帯の上の影をくっつけない）。型のタブの段も、画面が置いたタブの段も同じ。 */
