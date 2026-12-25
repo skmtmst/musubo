@@ -264,6 +264,15 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     expect(fx.save).not.toHaveBeenCalled()
   })
 
+  it('公開準備がまだで次の種類を足せない時は、競合の帯を出さず、その理由をそのまま知らせる', async () => {
+    fx.nextTier.mockRejectedValueOnce(Object.assign(new Error('今は次の種類を足せません。新しいスタンプカードの公開準備ができるまでお待ちください'), { status: 409, code: 'milestone_not_ready' }))
+    await chooseSilverAndSave()
+    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('今は次の種類を足せません。新しいスタンプカードの公開準備ができるまでお待ちください', expect.objectContaining({ tone: 'error' })))
+    expect(screen.queryByText('ほかの人が来店スタンプを先に保存しました')).toBeNull()
+    expect(screen.getByText(/回ゴールしたら、シルバーに上がります/)).toBeTruthy()
+    expect(fx.nextTier).toHaveBeenCalledTimes(1)
+  })
+
   it('はっきり断られた（422）時は下書きのまま知らせる', async () => {
     fx.nextTier.mockRejectedValueOnce(Object.assign(new Error('名前が長すぎます（見本）'), { status: 422 }))
     await chooseSilverAndSave()

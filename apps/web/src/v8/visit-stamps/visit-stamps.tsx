@@ -360,8 +360,10 @@ function VisitStampsScreen() {
       ifAlive(() => {
         if (caught === SAVE_UNSETTLED || classifyReply(caught) === 'unknown') { setCardSave('unknown'); return }
         const fieldFailure = saveErrors.capture(caught)
-        const conflict = (caught as { status?: number })?.status === 409
-        if (conflict) { setPart(null); saveConflict.mark() }
+        const notReady = (caught as { code?: unknown })?.code === 'milestone_not_ready'
+        const conflict = !notReady && (caught as { status?: number })?.status === 409
+        if (notReady) notifyToast(message(caught, '今は保存できません。'), { tone: 'error' })
+        else if (conflict) { setPart(null); saveConflict.mark() }
         else if (!fieldFailure) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
       })
       return false

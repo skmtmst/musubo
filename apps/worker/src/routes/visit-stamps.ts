@@ -1,7 +1,7 @@
 import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
 import {withLegacyRefunds} from '../services/visit-stamp-legacy-refunds.js';
-import {requireStampPublication,requireStampClient,stampClientCompatible,STAMP_MILESTONE_CONTRACT} from '../services/visit-stamp-api-contract.js';
+import {requireStampPublication,STAMP_NEXT_TIER_NOT_READY,requireStampClient,stampClientCompatible,STAMP_MILESTONE_CONTRACT} from '../services/visit-stamp-api-contract.js';
 import {latestStampCard,rawStampCard,readStampCardState,stampProgramCards} from '../services/visit-stamp-definition-read.js';
 import {stampIssueHistory,stampOwnedOperation,stampEntryAllocations} from '../services/visit-stamp-history.js';
 import { verifyLineIdToken } from '../services/line-id-token-verify.js';
@@ -90,7 +90,7 @@ visitStamps.post('/api/visit-stamps/cards/:id/next-tier',requireRole('owner','ad
   const rawParent=b.card as VisitStampCardInput,rawNext=b.next as VisitStampCardInput;
   const parent=rawParent&&typeof rawParent==='object'&&milestoneEnabled?{...rawParent,rewardRule:'milestone' as const,settings:ensureMilestoneSlotCount(rawParent.settings)}:rawParent;
   const next=rawNext&&typeof rawNext==='object'&&milestoneEnabled?{...rawNext,rewardRule:'milestone' as const,settings:ensureMilestoneSlotCount(rawNext.settings)}:rawNext;
-  if(parent?.rewardRule==='milestone'||next?.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
+  if(parent?.rewardRule==='milestone'||next?.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'),false,STAMP_NEXT_TIER_NOT_READY);
   if(!parent||typeof parent!=='object'||!next||typeof next!=='object'||!Array.isArray(parent.accountIds)||!Array.isArray(next.accountIds))throw new StampError('押せる店舗を選んでください');
   await backgroundImage(c,parent);await backgroundImage(c,next);
   for(const a of new Set([...old.accountIds,...parent.accountIds,...next.accountIds]))await account(c,a);

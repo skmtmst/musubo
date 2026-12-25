@@ -121,6 +121,7 @@ describe('旗を切った後の切り替え済みカード', () => {
       next: cardInput('次の種類', 0, switchSettings, 'milestone'),
     }, undefined);
     expect(tier.status).toBe(409);
+    expect(await tier.json()).toMatchObject({ code: 'milestone_not_ready', error: '今は次の種類を足せません。新しいスタンプカードの公開準備ができるまでお待ちください' });
     expect(fx.currentRules().map(c => c.name)).not.toContain('次の種類');
   });
 });
