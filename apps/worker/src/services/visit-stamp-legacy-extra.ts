@@ -3,11 +3,16 @@ import {StampError,pendingOperationError,stampId} from './visit-stamp-rules.js';
 import {stampIssueContext,currentStampIssueContext} from './visit-stamp-issues.js';
 import {acceptStampAward,milestoneStampWallet} from './visit-stamp-awards.js';
 import {stampCasGuard} from './visit-stamp-members.js';
+import {latestStampCard} from './visit-stamp-definition-read.js';
 export interface LegacyStampCorrectionInput {cardId:string;friendId:string;accountId:string;refundEntryId:string;count:number;reason:string;actorId:string}
 /** 旧特典の使用取消で返った分だけ、元の返却1件につき明示した1回を移す。 */
 export async function transferLegacyStampCorrection(db:D1Database,input:LegacyStampCorrectionInput){
  stampId(input.refundEntryId);if(!Number.isSafeInteger(input.count)||input.count<1||input.count>10000||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('移す個数と理由を確認してください');
- const old=await stampIssueContext(db,input.cardId,input.friendId,input.accountId);
+ let old=await stampIssueContext(db,input.cardId,input.friendId,input.accountId);
+ if(!old.member.legacy_closed_at){
+  const live=await latestStampCard(db,input.cardId);
+  if(live.reward_rule==='milestone'&&live.active){await milestoneStampWallet(db,input.cardId,input.friendId,input.accountId);old=await stampIssueContext(db,input.cardId,input.friendId,input.accountId);}
+ }
  const source=await db.prepare(`SELECT e.id,e.card_id,e.friend_id,e.delta,original.friend_id original_friend_id FROM visit_stamp_entries e JOIN visit_stamp_entries original ON original.id=e.original_id
  JOIN visit_stamp_redemptions r ON original.idempotency_key='redeem:'||r.id AND original.card_id=r.card_id AND original.friend_id=r.friend_id
  WHERE e.id=? AND e.card_id IN(SELECT id FROM visit_stamp_cards WHERE COALESCE(series_id,id)=?) AND (e.friend_id=? OR ${erasedStampFriendMatches('?','e.friend_id','e.card_id','any')}) AND e.kind='reverse' AND e.delta>0

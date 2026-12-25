@@ -68,10 +68,8 @@ it('戻す前に旧カードの期限が切れていても、取消と同じく�
  await setVisit('confirmed');expect(count('reverse')).toBe(2);
 });
 
-/** 旧カードでゴールの特典を使い、旧カードを閉じて残りを案Aへ引き継ぐ。 */
-async function closeAndTransfer(request='close-legacy'){
- await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:20,reason:'ゴール用',actorId:'staff',requestId:'goal-'+request,kind:'manual'});
- const offer=await offerStampReward(f.db,card,'friend','shop','goal',request);await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
+/** 最初の読み取りで旧カードを閉じて残りを案Aへ引き継ぐ。 */
+async function closeAndTransfer(){
  const wallet=await stampWallet(f.db,card,'friend','shop');expect(wallet.rewardRule).toBe('milestone');
  return wallet;
 }
@@ -152,8 +150,7 @@ it('同じ来店の戻しを同時に2つ処理しても、戻すのは1回だ�
 
 it('旧カードが閉じたが最初の引継が終わっていない時は、旧カードの台帳へ戻す',async()=>{
  await cancelledThenPublished();
- await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:20,reason:'ゴール用',actorId:'staff',requestId:'goal-20',kind:'manual'});
- const offer=await offerStampReward(f.db,card,'friend','shop','goal','close-legacy');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
+ await stampWallet(f.db,card,'friend','shop');
  f.raw.prepare("UPDATE visit_stamp_award_operations SET status='pending' WHERE operation_key=?").run('@legacy-transfer:'+card);
  const balance=legacyBalance();
  // 取消の側（引継の調整なしで旧カードへ書く）と対になり、旧カードの台帳へ1回だけ戻す。

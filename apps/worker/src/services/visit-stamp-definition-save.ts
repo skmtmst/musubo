@@ -99,18 +99,18 @@ export function stampWriteGuard(tenantId:string,cards:StampWriteCard[]):Sql {
  return {sql:parts.map(p=>` AND (${p.ok.sql})`).join(''),binds:parts.flatMap(p=>p.ok.binds)};
 }
 /** 保存の前の確かめ。同じ条件を1回の SELECT で読み、最初に成り立たない物の理由で断る。 */
-async function checkStampWrite(db:D1Database,tenantId:string,cards:StampWriteCard[],changed=STAMP_UPDATED):Promise<void> {
+export async function checkStampWrite(db:D1Database,tenantId:string,cards:StampWriteCard[],changed=STAMP_UPDATED):Promise<void> {
  const parts=stampWriteParts(tenantId,cards,changed);
  const row=await db.prepare(`SELECT ${parts.map((p,i)=>`(${p.ok.sql}) AS c${i}`).join(',')}`).bind(...parts.flatMap(p=>p.ok.binds)).first<Record<string,number>>();
  const failed=parts.findIndex((_,i)=>!row?.[`c${i}`]);
  if(failed>=0)throw parts[failed].fail();
 }
 /** 設定が次のカードを指す時の link。 */
-function linkOf(settings:VisitStampSettings,forbidden:string[],exclusive=false):StampWriteCard['link'] {
+export function linkOf(settings:VisitStampSettings,forbidden:string[],exclusive=false):StampWriteCard['link'] {
  return settings.completion==='next_card'&&settings.nextCardId?{nextId:settings.nextCardId,forbidden,exclusive}:undefined;
 }
 /** 次のカードを指す保存は鎖の長さを見る（1枚が鎖に入る）。指さない保存は長さを増やさない。 */
-const lengthOf=(settings:VisitStampSettings):StampWriteCard['length']=>settings.completion==='next_card'&&settings.nextCardId?{added:1,down:settings.nextCardId}:undefined;
+export const lengthOf=(settings:VisitStampSettings):StampWriteCard['length']=>settings.completion==='next_card'&&settings.nextCardId?{added:1,down:settings.nextCardId}:undefined;
 
 /** 残高の決まりのカードの入力の形（名前・有効・版・店・設定）。店が使えるかは stampWriteParts が見る。 */
 function checkLegacyCardInput(input:VisitStampCardInput):void {
@@ -238,17 +238,74 @@ export async function findCreatedStampCard(db:D1Database,tenantId:string,key:str
  * 元カードも新しい時（{newId}＝送信の鍵）：先頭の INSERT が元カードを作る。同じ鍵が既にあれば UNIQUE で batch 全体が戻り 409（ふつうは呼ぶ側が先に findCreatedStampCard で返す）。
  * 店の行は json_each の1文ずつで、店の数に関わらず bind は4つ。
  */
+function checkMilestoneCardInput(input:VisitStampCardInput):void {
+ if(!input||typeof input.name!=='string'||!input.name.trim()||input.name.length>100||typeof input.active!=='boolean'||!Number.isSafeInteger(input.expectedVersion)
+   ||!Array.isArray(input.accountIds)||!input.accountIds.length||input.accountIds.length>100||new Set(input.accountIds).size!==input.accountIds.length)throw new StampError('カードと店舗の設定を確認してください');
+ validateStampSettings(input.settings);
+ if(!Number.isSafeInteger(input.settings.slotCount)||input.settings.slotCount!<1||input.settings.rewards.some(r=>r.stamps>input.settings.slotCount!))throw new StampError('マスの数と特典の場所を確認してください');
+ for(const account of input.accountIds)stampId(account);
+}
+
 export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,parent:{id:string}|{newId:string},parentInput:VisitStampCardInput,nextInput:VisitStampCardInput):Promise<{card:VisitStampCard;nextCard:VisitStampCard}> {
  // 元カードの「次のカード」はサーバーが決める（送られた nextCardId は使わない）。決めた id を入れてから同じ確かめをかける。
  if(parentInput?.settings?.completion!=='next_card')throw new StampError('カードと店舗の設定を確認してください',400,['settings']);
+ const old='id' in parent?await latestStampCard(db,stampId(parent.id),tenantId):null;
+ const isMilestone=parentInput?.rewardRule==='milestone'||nextInput?.rewardRule==='milestone';
+ if(!isMilestone&&old?.reward_rule==='milestone')throw new StampError('画面を読み直してから保存してください',409);
+ if(isMilestone&&(parentInput?.rewardRule!=='milestone'||nextInput?.rewardRule!=='milestone'))throw new StampError('画面を読み直してから保存してください',409);
  const nextId=crypto.randomUUID(),parentSettings={...parentInput.settings,nextCardId:nextId};
- checkLegacyCardInput({...parentInput,settings:parentSettings});checkLegacyCardInput(nextInput);
- if(parentInput.rewardRule==='milestone'||nextInput.rewardRule==='milestone')throw new StampError('画面を読み直してから保存してください',409);
+ if(isMilestone){checkMilestoneCardInput({...parentInput,settings:parentSettings});checkMilestoneCardInput(nextInput);}
+ else{checkLegacyCardInput({...parentInput,settings:parentSettings});checkLegacyCardInput(nextInput);}
  if(nextInput.expectedVersion!==0||('newId' in parent&&parentInput.expectedVersion!==0))throw new StampError('新しいカードの版は0です',400,['expectedVersion']);
  if(!nextInput.active)throw new StampError('次のカードには別の有効なカードを選んでください');
  if(parentInput.accountIds.some(a=>!nextInput.accountIds.includes(a)))throw new StampError('次のカードは同じ店舗で使えるカードを選んでください',400,['accountIds']);
- const old='id' in parent?await latestStampCard(db,stampId(parent.id),tenantId):null;
- if(old?.reward_rule==='milestone')throw new StampError('画面を読み直してから保存してください',409);
+ if(isMilestone){
+  const nextSettings={...nextInput.settings};
+  if(nextSettings.completion==='next_card')nextSettings.nextCardId=stampSeriesId(await latestStampCard(db,nextSettings.nextCardId!,tenantId));
+  const parentSeries=old?stampSeriesId(old):(parent as {newId:string}).newId,parentDefinition=old?crypto.randomUUID():parentSeries;
+  const writes:StampWriteCard[]=[
+   {own:old?{id:old.id,version:parentInput.expectedVersion}:null,series:parentSeries,accountIds:parentInput.accountIds,
+    length:{added:2,down:nextSettings.completion==='next_card'&&nextSettings.nextCardId?nextSettings.nextCardId:null}},
+   {own:null,series:nextId,accountIds:nextInput.accountIds,link:linkOf(nextSettings,[parentSeries,nextId],true)},
+  ];
+  await checkStampWrite(db,tenantId,writes,STAMP_CHANGED_ELSEWHERE);
+  if(old?.reward_rule==='balance'&&await db.prepare(`SELECT 1 FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id JOIN line_accounts a ON a.id=f.line_account_id
+   WHERE w.card_id=? AND a.tenant_id=? AND f.user_id IS NOT NULL GROUP BY f.user_id HAVING COUNT(*)>1 LIMIT 1`).bind(old.id,old.tenant_id).first())throw new StampError('同じお客さまに別々の発行済みカードがあります。管理者が確認してください',409);
+  const token=crypto.randomUUID(),guard=stampWriteGuard(tenantId,writes);
+  const marked='EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?)';
+  const anchorId=old?old.id:parentDefinition;
+  const statements:D1PreparedStatement[]=[];
+  if(old){
+   statements.push(db.prepare(`UPDATE visit_stamp_cards SET is_current=0,write_token=? WHERE id=?${guard.sql}`).bind(token,old.id,...guard.binds));
+   statements.push(db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token,version,reward_rule,series_id,is_current)
+    SELECT ?,?,?,?,?,?,?,'milestone',?,1 WHERE ${marked}`)
+    .bind(parentDefinition,tenantId,parentInput.name.trim(),JSON.stringify(parentSettings),parentInput.active?1:0,token,old.version+1,parentSeries,old.id,token));
+  }else{
+   statements.push(db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token,version,reward_rule,series_id,is_current)
+    SELECT ?,?,?,?,?,?,1,'milestone',NULL,1 WHERE 1${guard.sql}`)
+    .bind(parentDefinition,tenantId,parentInput.name.trim(),JSON.stringify(parentSettings),parentInput.active?1:0,token,...guard.binds));
+  }
+  statements.push(
+   db.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token,version,reward_rule,series_id,is_current)
+    SELECT ?,?,?,?,1,?,1,'milestone',NULL,1 WHERE ${marked}`)
+    .bind(nextId,tenantId,nextInput.name.trim(),JSON.stringify(nextSettings),token,anchorId,token),
+   db.prepare(`INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) SELECT ?,value FROM json_each(?) WHERE ${marked}`)
+    .bind(parentDefinition,JSON.stringify(parentInput.accountIds),parentDefinition,token),
+   db.prepare(`INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) SELECT ?,value FROM json_each(?) WHERE ${marked}`)
+    .bind(nextId,JSON.stringify(nextInput.accountIds),nextId,token),
+  );
+  if(old?.reward_rule==='balance'){
+   const programCards=await stampProgramCards(db,old.id),program=stampSeriesId(programCards[0]);
+   for(const [stage,legacy] of programCards.entries())if(legacy.reward_rule==='balance'){
+    statements.push(stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND version=? AND reward_rule='balance' AND (?=1 OR is_current=1))`,[legacy.id,legacy.version,legacy.id===old.id?1:0]),
+     ...freezeLegacyStampMembers(db,legacy,program,parentDefinition,token,stage));
+   }
+  }
+  try{
+   const result=await db.batch(statements);if(!result[0].meta.changes)throw new StampError(STAMP_CHANGED_ELSEWHERE,409);
+  }catch(error){if(error instanceof StampError)throw error;if(/UNIQUE constraint failed.*visit_stamp_cards|STAMP_STATE_CHANGED|malformed JSON/.test(String(error)))throw new StampError(STAMP_CHANGED_ELSEWHERE,409);throw error;}
+  return {card:await readStampCard(db,await stampCard(db,parentDefinition,tenantId)),nextCard:await readStampCard(db,await stampCard(db,nextId,tenantId))};
+ }
  const parentId=old?old.id:(parent as {newId:string}).newId;
  // 元カードと次の種類の2枚。元カードの上流＋2枚＋次の種類の先が上限まで。次の種類の先は元カードへ戻らない。
  const writes:StampWriteCard[]=[

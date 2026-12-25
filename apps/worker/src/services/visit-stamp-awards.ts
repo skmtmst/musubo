@@ -1,4 +1,4 @@
-import {closeExpiredLegacyStamp} from './visit-stamp-legacy-transition.js';
+import {closeActiveLegacyStamp,closeExpiredLegacyStamp} from './visit-stamp-legacy-transition.js';
 import {stampPlanJson} from './visit-stamp-plan-codec.js';
 import {stampAwardDefinitions} from './visit-stamp-award-definitions.js';
 import {applyStampAwardPlan as applyAwardChunk} from './visit-stamp-award-plan.js';
@@ -60,6 +60,7 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
 }
 async function initMilestoneStampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,allowPending:boolean):Promise<VisitStampWallet>{
  await closeExpiredLegacyStamp(db,cardId,friendId,accountId);
+ await closeActiveLegacyStamp(db,cardId,friendId,accountId);
  let ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
  const blocking=await db.prepare("SELECT COALESCE(parent_operation_id,id) AS id,operation_key FROM visit_stamp_award_operations WHERE tenant_id=? AND program_id=? AND holder_key=? AND status='pending' ORDER BY CASE WHEN parent_operation_id IS NULL THEN 0 ELSE 1 END,rowid LIMIT 1").bind(ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key).first<{id:string;operation_key:string}>();
  if(blocking&&!blocking.operation_key.startsWith('@receipt-bonus:')&&!blocking.operation_key.startsWith('@legacy-transfer:')){
@@ -102,16 +103,18 @@ async function initMilestoneStampWallet(db:D1Database,cardId:string,friendId:str
  return readIssueWallet(db,ctx,allowPending);
 }
 export async function milestoneStampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,allowPending=false):Promise<VisitStampWallet>{
- try{return await initMilestoneStampWallet(db,cardId,friendId,accountId,allowPending);}
- catch(e){
-  if(e instanceof StampError&&e.status===409){
-   if(allowPending){
-    const ctx=await peekStampIssueContext(db,cardId,friendId,accountId);
-    if(ctx&&(e.code==='operation_pending'||await pendingStampOperationId(db,ctx)))return readIssueWallet(db,ctx,true);
+ for(let attempt=0;;attempt++){
+  try{return await initMilestoneStampWallet(db,cardId,friendId,accountId,allowPending);}
+  catch(e){
+   if(e instanceof StampError&&e.status===409){
+    if(e.message.startsWith('カードが更新されました')&&attempt<4)continue;
+    if(allowPending){
+     const ctx=await peekStampIssueContext(db,cardId,friendId,accountId);
+     if(ctx&&(e.code==='operation_pending'||await pendingStampOperationId(db,ctx)))return readIssueWallet(db,ctx,true);
+    }
    }
-   if(e.message.startsWith('カードが更新されました'))return initMilestoneStampWallet(db,cardId,friendId,accountId,allowPending);
+   throw e;
   }
-  throw e;
  }
 }
 export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,guard?:StampWriteGuard):Promise<VisitStampWallet>{
@@ -119,10 +122,17 @@ export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,g
  if(!Number.isSafeInteger(input.count)||input.count<1||input.count>10000||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('押印数と理由を確認してください');
  if(input.at&&!Number.isFinite(Date.parse(input.at)))throw new StampError('押印日時を確認してください');
  // pendingの同じ依頼はwalletを読まずに進める。途中の権利は公開しない。
- let ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);
- const samePending=await db.prepare("SELECT * FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?").bind(ctx.member.program_id,ctx.member.holder_key,input.requestId).first<AwardOperation>();
- if(!samePending&&(!ctx.issue||!ctx.member.receipt_initialized)){await milestoneStampWallet(db,input.cardId,input.friendId,input.accountId);ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);}
- const operation=await acceptStampAward(db,ctx,input,guard);
- if(operation.status==='pending')throw pendingOperationError('押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
- return readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId));
+ for(let attempt=0;;attempt++){
+  try{
+   let ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);
+   const samePending=await db.prepare("SELECT * FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?").bind(ctx.member.program_id,ctx.member.holder_key,input.requestId).first<AwardOperation>();
+   if(!samePending&&(!ctx.issue||!ctx.member.receipt_initialized||ctx.card.reward_rule==='balance')){await milestoneStampWallet(db,input.cardId,input.friendId,input.accountId);ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);}
+   const operation=await acceptStampAward(db,ctx,input,guard);
+   if(operation.status==='pending')throw pendingOperationError('押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
+   return readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId));
+  }catch(e){
+   if(e instanceof StampError&&e.status===409&&e.message.startsWith('カードが更新されました')&&attempt<3)continue;
+   throw e;
+  }
+ }
 }

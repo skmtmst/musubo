@@ -27,7 +27,11 @@ it('上位種類を先に保存しても、下位を後から保存して今の�
  const offer=await offerStampReward(f.db,normal.id,'friend','shop','goal','old-goal');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
  await saveStampCard(f.db,tenant,{name:'新シルバー',active:true,accountIds:['shop'],expectedVersion:silver.version,rewardRule:'milestone',settings:s},silver.id);
  await saveStampCard(f.db,tenant,{name:'新ノーマル',active:true,accountIds:['shop'],expectedVersion:normal.version,rewardRule:'milestone',settings},normal.id);
- const wallet=await stampWallet(f.db,normal.id,'friend','shop');expect(wallet.cardId).toBe(silver.id);expect(wallet.rewardRule).toBe('balance');expect(wallet.balance).toBe(0);
+ const beforeRead=snapshots();
+ expect(await inspectStampWallet(f.db,normal.id,'friend','shop')).toMatchObject({cardId:silver.id,rewardRule:'milestone',progress:0,balance:0});
+ expect(await currentStampTier(f.db,normal.id,'friend')).toMatchObject({cardId:silver.id,balance:0,hasWallet:true});
+ expect(snapshots()).toEqual(beforeRead);
+ const wallet=await stampWallet(f.db,normal.id,'friend','shop');expect(wallet.cardId).toBe(silver.id);expect(wallet.rewardRule).toBe('milestone');expect(wallet.progress).toBe(0);expect(wallet.balance).toBe(0);
 });
 
 it('同一会員に独立した旧財布が2つある場合は、自動合算せず保存全体を断る',async()=>{

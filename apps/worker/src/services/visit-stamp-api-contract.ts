@@ -13,6 +13,7 @@ export async function requireStampClient(db:D1Database,cardId:string,friendId:st
 }
 export async function stampClientCompatible(db:D1Database,cardId:string,friendId:string,accountId:string,contract:unknown){
  if(contract===STAMP_MILESTONE_CONTRACT)return true;
- const existing=await peekStampIssueContext(db,cardId,friendId,accountId),rule=existing?.card.reward_rule??(await latestStampCard(db,cardId)).reward_rule;
- return rule!=='milestone';
+ if((await latestStampCard(db,cardId)).reward_rule==='milestone')return false;
+ const existing=await peekStampIssueContext(db,cardId,friendId,accountId);
+ return existing?.card.reward_rule!=='milestone';
 }

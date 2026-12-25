@@ -20,7 +20,7 @@ import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getStaffById } from '@line-crm/db';
 import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, inspectStampWallet, stampEntries, grantStamps, reverseStampEntry,
-  setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked } from '../services/visit-stamps.js';
+  setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked, ensureMilestoneSlotCount, switchStampProgramToMilestone } from '../services/visit-stamps.js';
 
 export const visitStamps=new Hono<Env>();
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{c.header('Cache-Control','private, no-store');await next();});
@@ -57,8 +57,16 @@ visitStamps.get('/api/visit-stamps/cards',async c=>{
   return c.json({success:true,data});
 });
 visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
-  const input=await body(c) as unknown as VisitStampCardInput;
-  if(input.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
+  const rawInput=await body(c) as unknown as VisitStampCardInput;
+  const milestoneEnabled=c.env.VISIT_STAMP_MILESTONE_ENABLED==='true';
+  const rawNext=(rawInput as {next?:unknown}).next as VisitStampCardInput|undefined;
+  const next=rawNext!==undefined&&rawNext&&typeof rawNext==='object'&&milestoneEnabled
+    ?{...rawNext,rewardRule:'milestone' as const,settings:ensureMilestoneSlotCount(rawNext.settings)}
+    :rawNext;
+  const input=milestoneEnabled
+    ?{...rawInput,rewardRule:'milestone' as const,settings:ensureMilestoneSlotCount(rawInput.settings),...(rawNext!==undefined?{next}:{})}
+    :rawInput;
+  if(input.rewardRule==='milestone'||(next&&typeof next==='object'&&next.rewardRule==='milestone'))requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
   await backgroundImage(c,input);
   if(!Array.isArray(input.accountIds))throw new StampError('押せる店舗を選んでください');for(const a of input.accountIds)await account(c,a);
   // 送信の鍵（画面が下書きを開いた時の UUID）。同じ鍵のカードが既にあれば作らず、今の内容と「すでに作られている」印を返す。
@@ -66,7 +74,6 @@ visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJso
   if(key){const found=await findCreatedStampCard(db,tenant(c),key,input,(await getVisibleLineAccountScope(db,c.get('staff'))).ids);
     if(found)return c.json({success:true,data:found.card,alreadyCreated:true,sameInput:found.sameInput});}
   // 新しいカードと、その次の種類のカードを一緒に作る（next がある時）。両方を1つの batch で書く。
-  const next=(input as {next?:unknown}).next as VisitStampCardInput|undefined;
   if(next!==undefined){
     if(!next||typeof next!=='object'||!Array.isArray(next.accountIds))throw new StampError('押せる店舗を選んでください');
     await backgroundImage(c,next);for(const a of next.accountIds)await account(c,a);
@@ -78,17 +85,27 @@ visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJso
 /** 次の種類のカードを作り、元カードの「次のカード」にする。元カードの版が合う時だけ、1つの batch で両方を書く。 */
 visitStamps.post('/api/visit-stamps/cards/:id/next-tier',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const db=dbFor(c.env),b=await body(c),old=await readStampCard(db,await stampCard(db,c.req.param('id'),tenant(c)));
-  const parent=b.card as VisitStampCardInput,next=b.next as VisitStampCardInput;
+  const milestoneEnabled=c.env.VISIT_STAMP_MILESTONE_ENABLED==='true';
+  const rawParent=b.card as VisitStampCardInput,rawNext=b.next as VisitStampCardInput;
+  const parent=rawParent&&typeof rawParent==='object'&&milestoneEnabled?{...rawParent,rewardRule:'milestone' as const,settings:ensureMilestoneSlotCount(rawParent.settings)}:rawParent;
+  const next=rawNext&&typeof rawNext==='object'&&milestoneEnabled?{...rawNext,rewardRule:'milestone' as const,settings:ensureMilestoneSlotCount(rawNext.settings)}:rawNext;
+  if(parent?.rewardRule==='milestone'||next?.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
   if(!parent||typeof parent!=='object'||!next||typeof next!=='object'||!Array.isArray(parent.accountIds)||!Array.isArray(next.accountIds))throw new StampError('押せる店舗を選んでください');
   await backgroundImage(c,parent);await backgroundImage(c,next);
   for(const a of new Set([...old.accountIds,...parent.accountIds,...next.accountIds]))await account(c,a);
-  return c.json({success:true,data:await saveStampCardWithNextTier(db,tenant(c),{id:c.req.param('id')},parent,next)},201);
+  const saved=await saveStampCardWithNextTier(db,tenant(c),{id:c.req.param('id')},parent,next);
+  if(parent.rewardRule==='milestone')await switchStampProgramToMilestone(db,saved.card.id);
+  return c.json({success:true,data:saved},201);
 });
 visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const db=dbFor(c.env),old=await readStampCard(db,await stampCard(db,c.req.param('id'),tenant(c))),input=await body(c) as unknown as VisitStampCardInput;
   if(input.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
   await backgroundImage(c,input);
   if(!Array.isArray(input.accountIds))throw new StampError('押せる店舗を選んでください');for(const a of [...old.accountIds,...input.accountIds])await account(c,a);
+  if(input.rewardRule==='milestone'){
+    const res=await switchStampProgramToMilestone(db,c.req.param('id'),{cardId:c.req.param('id'),tenantId:tenant(c),input});
+    return c.json({success:true,data:res.card!});
+  }
   return c.json({success:true,data:await saveStampCard(db,tenant(c),input,c.req.param('id'))});
 });
 visitStamps.get('/api/visit-stamps/cards/:id/wallet',async c=>{

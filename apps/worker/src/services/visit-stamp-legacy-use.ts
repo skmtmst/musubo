@@ -12,7 +12,12 @@ export interface LegacyStampUseInput {cardId:string;friendId:string;accountId:st
 /** 店員が旧方式を選んだ時だけ訂正残高を消費する。今の発行カードの押印やゴールは変えない。 */
 export async function useLegacyStampCorrection(db:D1Database,input:LegacyStampUseInput){
  stampId(input.requestId);stampId(input.rewardId);if(typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('訂正分を使う理由を入力してください');
- const ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);await assertNoStampOperation(db,ctx);await assertStampSourcesCurrent(db,ctx);
+ let ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);
+ if(ctx.card.reward_rule==='balance'&&!ctx.member.legacy_closed_at){
+  const liveCheck=await latestStampCard(db,input.cardId);
+  if(liveCheck.reward_rule==='milestone'&&liveCheck.active){await milestoneStampWallet(db,input.cardId,input.friendId,input.accountId);ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);}
+ }
+ await assertNoStampOperation(db,ctx);await assertStampSourcesCurrent(db,ctx);
  const card=await rawStampCard(db,input.cardId),source=(await stampLegacyFunds(db,ctx)).find(row=>row.card_id===card.id);if(!source)throw new StampError('終了した旧カードの訂正分が見つかりません',409);
  const request='legacy-correction:'+input.requestId,prior=await db.prepare(`SELECT r.id,r.reward_id,r.status,r.used_by,r.line_account_id,e.reason FROM visit_stamp_redemptions r
  JOIN visit_stamp_entries e ON e.card_id=r.card_id AND e.friend_id=r.friend_id AND e.idempotency_key='redeem:'||r.id

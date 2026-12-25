@@ -17,12 +17,12 @@ it('次の種類だけ案Aでも、旧ノーマルを終えた余りと種類初
  const r=await offerStampReward(f.db,normal.id,'friend','shop','goal','old-final');await useStampReward(f.db,r.id,'friend','shop','staff','1234');
  const w=await stampWallet(f.db,normal.id,'friend','shop');expect(w.cardId).toBe(silver.id);expect(w.progress).toBe(5);expect((await stampWallet(f.db,normal.id,'friend','shop')).progress).toBe(5);
 });
-it('すでに旧シルバーを持つ人は、ノーマルの会員行がなくても旧規則のまま続ける',async()=>{
+it('すでに旧シルバーを持つ人は、ノーマルの会員行がなくても今の種類と残りの数を新ルールへ引き継ぐ',async()=>{
  const {silver,normal}=await setup();await stampWallet(f.db,normal.id,'friend','shop');
  f.raw.prepare('INSERT INTO visit_stamp_wallets(card_id,friend_id,balance,earned_total) VALUES(?,?,7,7)').run(silver.id,'friend');
  await saveStampCard(f.db,tenant,{name:'シルバー',active:true,accountIds:['shop'],expectedVersion:silver.version,settings:{...s,tier:'silver'},rewardRule:'milestone'},silver.id);
- const snapshot=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get();expect((await inspectStampWallet(f.db,silver.id,'friend','shop')).balance).toBe(7);expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get()).toEqual(snapshot);
- const w=await stampWallet(f.db,silver.id,'friend','shop');expect(w.rewardRule).toBe('balance');expect(w.balance).toBe(7);
+ const snapshot=f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get();expect(await inspectStampWallet(f.db,silver.id,'friend','shop')).toMatchObject({rewardRule:'milestone',progress:7,balance:7});expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get()).toEqual(snapshot);
+ const w=await stampWallet(f.db,silver.id,'friend','shop');expect(w.rewardRule).toBe('milestone');expect(w.progress).toBe(7);expect(w.balance).toBe(7);
 });
 it('すでに旧シルバーへ上がった後、ノーマルだけ案Aにしても今の種類を戻さない',async()=>{
  const {silver,normal}=await setup();await grantStamps(f.db,{cardId:normal.id,friendId:'friend',accountId:'shop',count:20,reason:'旧来店',kind:'manual',actorId:'staff',requestId:'old20'});const r=await offerStampReward(f.db,normal.id,'friend','shop','goal','last');await useStampReward(f.db,r.id,'friend','shop','staff','1234');
@@ -60,7 +60,7 @@ it('上がり先を最新の設定から外して後で案A保存しても、受
  const saved=await saveStampCard(f.db,tenant,{name:'新ノーマル',active:true,accountIds:['shop'],expectedVersion:normal.version,settings:{...s,completion:'next_card',nextCardId:silver.id},rewardRule:'milestone'},normal.id);
  await saveStampCard(f.db,tenant,{name:'ノーマルの次回以降は繰返す',active:true,accountIds:['shop'],expectedVersion:saved.version,settings:{...s,completion:'repeat'},rewardRule:'milestone'},normal.id);
  await saveStampCard(f.db,tenant,{name:'新シルバー',active:true,accountIds:['shop'],expectedVersion:silver.version,settings:s,rewardRule:'milestone'},silver.id);
- const current=await stampWallet(f.db,normal.id,'friend','shop');expect(current.cardId).toBe(silver.id);expect(current.rewardRule).toBe('balance');expect(current.balance).toBe(7);
+ const current=await stampWallet(f.db,normal.id,'friend','shop');expect(current.cardId).toBe(silver.id);expect(current.rewardRule).toBe('milestone');expect(current.progress).toBe(7);expect(current.balance).toBe(7);
  expect((await stampWallet(f.db,silver.id,'friend','shop')).balance).toBe(7);expect(f.raw.prepare('SELECT COUNT(DISTINCT program_id) n FROM visit_stamp_series_members').get()).toEqual({n:1});
 });
 it('系列の保存を読み込んだ後で上位の設定版が変わったら、旧財布の固定も保存全体も戻す',async()=>{

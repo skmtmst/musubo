@@ -14,9 +14,9 @@ beforeEach(async()=>{
 afterEach(()=>{f.raw.close();vi.useRealTimers();});
 const grant=(key:string,count:number)=>grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count,kind:'manual',reason:'旧カードへの押印',actorId:'staff',requestId:key});
 async function migrate(settings:VisitStampSettings=s){
+ const offer=await offerStampReward(f.db,card,'friend','shop','goal','last-old-reward');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
  const row=f.raw.prepare('SELECT version FROM visit_stamp_cards WHERE id=?').get(card) as {version:number};
  await saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop'],expectedVersion:row.version,settings,rewardRule:'milestone'},card);
- const offer=await offerStampReward(f.db,card,'friend','shop','goal','last-old-reward');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
  return stampWallet(f.db,card,'friend','shop');
 }
 it('移行後に元の旧23個を取り消すと引継3個も消え、使用済み特典は戻らない',async()=>{
@@ -109,8 +109,8 @@ it('移行の受理直前に期限を越えた場合も、同じ取引で止め�
 it('期限内に受理した大量移行は、期限後の同じ依頼で続行し、持っている分を減らさない',async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
  await saveStampCard(f.db,tenant,{name:'旧カード',active:true,accountIds:['shop'],expectedVersion:1,settings:{...s,expiryBasis:'last_visit',expiryMonths:1}},card);await grant('old100',100);
- await saveStampCard(f.db,tenant,{name:'1マスの案A',active:true,accountIds:['shop'],expectedVersion:2,settings:{...s,slotCount:1,rewards:[{id:'one',name:'1個',stamps:1}]},rewardRule:'milestone'},card);
  const r=await offerStampReward(f.db,card,'friend','shop','goal','old-goal');await useStampReward(f.db,r.id,'friend','shop','staff','1234');
+ await saveStampCard(f.db,tenant,{name:'1マスの案A',active:true,accountIds:['shop'],expectedVersion:2,settings:{...s,slotCount:1,rewards:[{id:'one',name:'1個',stamps:1}]},rewardRule:'milestone'},card);
  for(let i=0;i<20;i++){try{await stampWallet(f.db,card,'friend','shop');break;}catch(e){expect(e).toMatchObject({status:409});}}
  vi.setSystemTime(new Date('2027-01-15T00:00:00Z'));const source=f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE idempotency_key=?").get('redeem:'+r.id) as {id:string};await reverseStampEntry(f.db,source.id,tenant,'staff','旧使用取消');const refundEntryId=(f.raw.prepare('SELECT id FROM visit_stamp_entries WHERE original_id=?').get(source.id) as {id:string}).id;
  const {transferLegacyStampCorrection}=await import('./visit-stamp-legacy-extra.js');const input={cardId:card,friendId:'friend',accountId:'shop',refundEntryId,count:20,reason:'期限内の大量移行',actorId:'staff'};
@@ -123,10 +123,11 @@ it('旧台帳の3万1個の引継・取消・復元も小分けで続行し、1�
  f.raw.prepare("INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES(?,?,'friend','shop','manual',30021,'従来の集計押印','historical-many',datetime('now'))").run(source,card);
  const prepare=f.db.prepare.bind(f.db);let maximum=0;
  f.db.prepare=(sql:string)=>{const q=prepare(sql),bind=q.bind.bind(q);q.bind=(...args:unknown[])=>{for(const a of args)if(typeof a==='string'&&a.length*3>maximum){maximum=Math.max(maximum,new TextEncoder().encode(a).length);expect(maximum).toBeLessThan(200000);}return bind(...args);};return q;};
- await saveStampCard(f.db,tenant,{name:'1マス',active:true,accountIds:['shop'],expectedVersion:1,settings:{...s,slotCount:1,rewards:[{id:'one',name:'1個',stamps:1}]},rewardRule:'milestone'},card);
  const offer=await offerStampReward(f.db,card,'friend','shop','goal','historical-last');
+ await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
+ await saveStampCard(f.db,tenant,{name:'1マス',active:true,accountIds:['shop'],expectedVersion:1,settings:{...s,slotCount:1,rewards:[{id:'one',name:'1個',stamps:1}]},rewardRule:'milestone'},card);
  const until=async(action:()=>Promise<unknown>)=>{for(let i=0;i<2500;i++){try{return await action();}catch(e){if(!(e instanceof Error)||!e.message.includes('処理中'))throw e;}}throw new Error('分割が完了しません');};
- await useStampReward(f.db,offer.id,'friend','shop','staff','1234');await until(()=>stampWallet(f.db,card,'friend','shop'));
+ await until(()=>stampWallet(f.db,card,'friend','shop'));
  expect(f.raw.prepare('SELECT SUM(progress) n FROM visit_stamp_issued_cards').get()).toEqual({n:30001});
  await until(()=>reverseStampEntry(f.db,source,tenant,'staff','元の集計を取消'));
  expect(f.raw.prepare('SELECT SUM(progress) n FROM visit_stamp_issued_cards').get()).toEqual({n:0});
@@ -138,13 +139,13 @@ it('旧台帳の3万1個の引継・取消・復元も小分けで続行し、1�
 it('長く開かなかった人の余りも、実際に新カードへ移した時刻から期限を数えて直後に失効しない',async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-01-01T00:00:00.000Z'));
  await grant('old-23',23);
+ const offer=await offerStampReward(f.db,card,'friend','shop','goal','last-old-reward');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
  const row=f.raw.prepare('SELECT version FROM visit_stamp_cards WHERE id=?').get(card) as {version:number};
  await saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop'],expectedVersion:row.version,settings:{...s,expiryBasis:'first_visit',expiryMonths:1},rewardRule:'milestone'},card);
- const offer=await offerStampReward(f.db,card,'friend','shop','goal','last-old-reward');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
  vi.setSystemTime(new Date('2027-03-01T00:00:00.000Z'));
  const w=await stampWallet(f.db,card,'friend','shop');
  expect(w.progress).toBe(3);expect(w.issuedStatus).toBe('open');expect(w.expiresAt).toBe('2027-04-01T00:00:00.000Z');
- expect(f.raw.prepare('SELECT legacy_closed_at FROM visit_stamp_series_members WHERE series_id=?').get(card)).toEqual({legacy_closed_at:'2027-01-01T00:00:00.000Z'});
+ expect(f.raw.prepare('SELECT legacy_closed_at FROM visit_stamp_series_members WHERE series_id=?').get(card)).toEqual({legacy_closed_at:'2027-03-01T00:00:00.000Z'});
  const after=await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,kind:'manual',reason:'引継後の来店',actorId:'staff',requestId:'after-transfer'});
  expect(after.ordinal).toBe(1);expect(after.progress).toBe(5);expect(after.rewardGroups?.find(g=>g.stamps===5)?.status).toBe('available');
 });

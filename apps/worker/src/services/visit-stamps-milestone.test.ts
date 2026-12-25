@@ -83,19 +83,21 @@ it('設定の保存は新しい版を作り、発行済みの版の設定を上�
  expect(saved.id).toBe(cardId);expect(saved.editionId).not.toBe(cardId);expect(saved.version).toBe(first!.version+1);
  const before=fixture.raw.prepare('SELECT settings_json,is_current FROM visit_stamp_cards WHERE id=?').get(cardId);expect(before).toEqual({settings_json:first!.settings_json,is_current:0});
 });
-it('旧財布の人は保存時の旧版に固定し、新しい人だけ新しい規則を受け取る',async()=>{
+it('旧財布の人は保存時の旧版で固定し、最初の読取で残高を新ルールへ移して受取ボーナスは重ねない',async()=>{
  const legacy=await saveStampCard(fixture.db,tenant,{name:'旧カード',active:true,settings,accountIds:['shop'],expectedVersion:0});
  await grantStamps(fixture.db,{cardId:legacy.id,friendId:'friend',accountId:'shop',count:19,requestId:'old-nineteen',kind:'manual',reason:'来店',actorId:'staff'});
  await saveStampCard(fixture.db,tenant,{name:'新しいカード',active:true,settings:{...settings,receiptBonus:4},accountIds:['shop'],expectedVersion:legacy.version,rewardRule:'milestone'},legacy.id);
- expect((await stampWallet(fixture.db,legacy.id,'friend','shop')).balance).toBe(19);
- const old=fixture.raw.prepare('SELECT current_card_id,receipt_initialized,legacy_closed_at FROM visit_stamp_series_members WHERE series_id=?').get(legacy.id);expect(old).toEqual({current_card_id:legacy.id,receipt_initialized:1,legacy_closed_at:null});
+ const frozen=fixture.raw.prepare('SELECT current_card_id,receipt_initialized,legacy_closed_at FROM visit_stamp_series_members WHERE series_id=?').get(legacy.id);
+ expect(frozen).toEqual({current_card_id:legacy.id,receipt_initialized:1,legacy_closed_at:null});
+ const moved=await stampWallet(fixture.db,legacy.id,'friend','shop') as PaperWallet;
+ expect(moved.rewardRule).toBe('milestone');expect(moved.progress).toBe(19);expect(moved.balance).toBe(19);
  const fresh=await stampWallet(fixture.db,legacy.id,'second','shop') as PaperWallet;expect(fresh.progress).toBe(4);expect(fresh.slotCount).toBe(20);
 });
-it('旧の最高特典を使った後の余りは一度だけ引き継ぎ、移した日から期限を数える',async()=>{
+it('旧カードでの使用後の残りは切替後の最初の読取で一度だけ引き継ぎ、移した日から期限を数える',async()=>{
  const legacy=await saveStampCard(fixture.db,tenant,{name:'旧カード',active:true,settings,accountIds:['shop'],expectedVersion:0});
  await grantStamps(fixture.db,{cardId:legacy.id,friendId:'friend',accountId:'shop',count:23,requestId:'old-23',kind:'manual',reason:'来店',actorId:'staff',at:'2026-01-01T00:00:00Z'});
- await saveStampCard(fixture.db,tenant,{name:'新しいカード',active:true,settings:{...settings,expiryBasis:'first_visit',expiryMonths:3,receiptBonus:4},accountIds:['shop'],expectedVersion:legacy.version,rewardRule:'milestone'},legacy.id);
  const offer=await offerStampReward(fixture.db,legacy.id,'friend','shop','reward-20','legacy-goal');await useStampReward(fixture.db,offer.id,'friend','shop','staff','1234');
+ await saveStampCard(fixture.db,tenant,{name:'新しいカード',active:true,settings:{...settings,expiryBasis:'first_visit',expiryMonths:3,receiptBonus:4},accountIds:['shop'],expectedVersion:legacy.version,rewardRule:'milestone'},legacy.id);
  const w=await stampWallet(fixture.db,legacy.id,'friend','shop') as PaperWallet;expect(w.progress).toBe(3);expect(w.expiresAt).not.toBeNull();
  expect(Date.parse(w.expiresAt!)).toBeGreaterThan(Date.now()+80*86400000);expect((await stampWallet(fixture.db,legacy.id,'friend','shop')).balance).toBe(3);
  expect(fixture.raw.prepare('SELECT SUM(delta) n FROM visit_stamp_entries WHERE card_id<>? AND delta>0').get(cardId)).toEqual({n:23});

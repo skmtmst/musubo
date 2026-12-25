@@ -188,10 +188,11 @@ it('読取後・書込前に案Aが公開された来店取消は409で未処理
  expect(primary.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_visit_queue WHERE visit_id='visit-1'").get()).toEqual({n:0});
  await reconcileStampVisit(primary.db,'restaurant','visit-1');
  expect(primary.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE visit_key='restaurant:visit-1' AND kind='reverse'").get()).toEqual({n:1});
- expect((await stampWallet(primary.db,card.id,'friend','shop')).balance).toBe(0);
+ const settled=await stampWallet(primary.db,card.id,'friend','shop');
+ expect(settled.rewardRule).toBe('milestone');expect(settled.progress).toBe(0);
 
- await grantStamps(primary.db,{cardId:card.id,friendId:'friend',accountId:'shop',count:20,reason:'ゴール達成',actorId:'staff',requestId:'goal-20',kind:'manual'});
- const offer=await offerStampReward(primary.db,card.id,'friend','shop','goal','close-legacy');
+ const filled=await grantStamps(primary.db,{cardId:card.id,friendId:'friend',accountId:'shop',count:20,reason:'ゴール達成',actorId:'staff',requestId:'goal-20',kind:'manual'});
+ const offer=await offerStampReward(primary.db,card.id,'friend','shop','goal','close-legacy',filled.issuedCardId);
  await useStampReward(primary.db,offer.id,'friend','shop','staff','1234');
  const nextWallet=await stampWallet(primary.db,card.id,'friend','shop');
  expect(nextWallet.rewardRule).toBe('milestone');

@@ -29,7 +29,7 @@ it('Aだけを削除してもBの押印と特典は使え、受取ボーナス�
 it('旧ルールを持っている共通カードの残高もBへ残し、Aの財布や個人情報は残さない',async()=>{
  const old=await card('balance');await award(old.id);await saveStampCard(f.db,tenant,{name:'新しい共通カード',active:true,accountIds:['a','b'],expectedVersion:old.version,settings:s,rewardRule:'milestone'},old.id);
  expect((await stampWallet(f.db,old.id,'friend-b','b')).balance).toBe(10);await remove('a');
- const w=await stampWallet(f.db,old.id,'friend-b','b');expect(w.rewardRule).toBe('balance');expect(w.balance).toBe(10);
+ const w=await stampWallet(f.db,old.id,'friend-b','b');expect(w.rewardRule).toBe('milestone');expect(w.progress).toBe(10);expect(w.balance).toBe(10);
  expect(f.raw.prepare("SELECT 1 FROM visit_stamp_wallets WHERE friend_id='friend-a'").get()).toBeUndefined();expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 it('両方削除後の新規登録は前のholderへ結び直さず、前のカードや特典を出さない',async()=>{
@@ -191,9 +191,9 @@ it('重複で削除された旧財布の復元・追加引継を断り、付け�
   const c=await card('balance');
   await grantStamps(f.db,{cardId:c.id,friendId:'friend-a',accountId:'a',count:23,kind:'manual',reason:'来店',actorId:'staff',requestId:'old-23'});
   await grantStamps(f.db,{cardId:c.id,friendId:'friend-a',accountId:'a',count:2,kind:'manual',reason:'来店',actorId:'staff',requestId:'old-two'});
-  await saveStampCard(f.db,tenant,{name:'共通カード',active:true,accountIds:['a','b'],expectedVersion:c.version,settings:s,rewardRule:'milestone'},c.id);
   const goal=await offerStampReward(f.db,c.id,'friend-a','a','goal','goal-used');
   await useStampReward(f.db,goal.id,'friend-a','a','staff','1234');
+  await saveStampCard(f.db,tenant,{name:'共通カード',active:true,accountIds:['a','b'],expectedVersion:c.version,settings:s,rewardRule:'milestone'},c.id);
   await stampWallet(f.db,c.id,'friend-a','a');
   const source=entryId(c.id,'old-two'),redeem=entryId(c.id,'redeem:'+goal.id);
   await reverseStampEntry(f.db,source,tenant,'staff','先に押印を取消');
@@ -448,10 +448,12 @@ it('旧方式の付与は本人の別店舗の財布に一度だけ押せる',as
 
 it.each(['duplicate','transferred','same-owner','remaining-source'] as const)('旧ゴール使用後の未受理の余りは削除した重複財布から引き継がない（%s）',async(mode)=>{
  await setStampPin(f.db,'a','staff','1234');
+ const {closeActiveLegacyStamp}=await import('./visit-stamp-legacy-transition.js');
  const c=await card('balance');
  await grantStamps(f.db,{cardId:c.id,friendId:'friend-a',accountId:'a',count:23,kind:'manual',reason:'来店',actorId:'staff',requestId:'old-23'});
- await saveStampCard(f.db,tenant,{name:'共通カード',active:true,accountIds:['a','b'],expectedVersion:c.version,settings:s,rewardRule:'milestone'},c.id);
  const goal=await offerStampReward(f.db,c.id,'friend-a','a','goal','goal-used');await useStampReward(f.db,goal.id,'friend-a','a','staff','1234');
+ await saveStampCard(f.db,tenant,{name:'共通カード',active:true,accountIds:['a','b'],expectedVersion:c.version,settings:s,rewardRule:'milestone'},c.id);
+ await closeActiveLegacyStamp(f.db,c.id,'friend-a','a');
  const transfer=()=>f.raw.prepare("SELECT * FROM visit_stamp_award_operations WHERE operation_key LIKE '@legacy-transfer:%'").get() as {id:string;status:string;total_delta:number;applied_delta:number;payload_json:string}|undefined;
  expect(transfer()).toBeUndefined();
  if(mode==='duplicate'||mode==='remaining-source')addRemainingWallet(c.id);

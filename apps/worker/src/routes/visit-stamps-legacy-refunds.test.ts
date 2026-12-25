@@ -5,7 +5,7 @@ import type {VisitStampEntry,VisitStampSettings} from '@line-crm/shared';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
 import {visitStamps} from './visit-stamps.js';
 import type {Env} from '../worker-env.js';
-import {grantStamps,offerStampReward,reverseStampEntry,saveStampCard,setStampPin,useStampReward} from '../services/visit-stamps.js';
+import {grantStamps,offerStampReward,reverseStampEntry,saveStampCard,setStampPin,stampWallet,useStampReward} from '../services/visit-stamps.js';
 import {currentStampIssueContext} from '../services/visit-stamp-issues.js';
 import {stampLegacyFunds} from '../services/visit-stamp-legacy-funds.js';
 
@@ -33,7 +33,7 @@ async function publishMilestone(){
 }
 /** 旧カードで5個と20個の特典を使い、案Aへ移った後に両方の使用を取り消す。返却は +5 と +20 の2件。 */
 async function twoRefunds(){
- await grant('friend','old45',45);await useOld('friend','five','old-five');await publishMilestone();await useOld('friend','goal','old-goal');
+ await grant('friend','old45',45);await useOld('friend','five','old-five');await useOld('friend','goal','old-goal');await publishMilestone();
  const five=redeemOf('old-five'),goal=redeemOf('old-goal');
  await reverseStampEntry(f.db,five,tenant,'staff','旧特典の使用取消');await reverseStampEntry(f.db,goal,tenant,'staff','旧特典の使用取消');
  return {five:refundOf(five),goal:refundOf(goal)};
@@ -115,8 +115,8 @@ it('期限切れは印を残して残り・上限を0にし、カード停止中
 });
 
 it('別のお客さまの返却には、その人の旧カードの残りだけを付ける',async()=>{
- await grant('friend2','f2-26',26);await useOld('friend2','five','f2-five');
- const refund=await twoRefunds();await useOld('friend2','goal','f2-goal');
+ await grant('friend2','f2-26',26);await useOld('friend2','five','f2-five');await useOld('friend2','goal','f2-goal');
+ const refund=await twoRefunds();
  await reverseStampEntry(f.db,redeemOf('f2-five'),tenant,'staff','旧特典の使用取消');
  const rows=await entries(),mine=rows.get(refund.five)!.legacyRefund!,theirs=rows.get(refundOf(redeemOf('f2-five')))!.legacyRefund!;
  expect(theirs.available).toBe(await legacyAvailable('friend2'));expect(mine.available).toBe(await legacyAvailable('friend'));
@@ -124,8 +124,9 @@ it('別のお客さまの返却には、その人の旧カードの残りだけ�
 });
 
 it('旧カードが終わる前の返却には付けない',async()=>{
- await grant('friend','old45',45);await useOld('friend','five','old-five');await publishMilestone();
+ await grant('friend','old45',45);await useOld('friend','five','old-five');
  await reverseStampEntry(f.db,redeemOf('old-five'),tenant,'staff','旧特典の使用取消');
+ await publishMilestone();await stampWallet(f.db,card,'friend','shop');
  const refund=refundOf(redeemOf('old-five'));
  expect((await entries()).get(refund)!.legacyRefund).toBeUndefined();
 });

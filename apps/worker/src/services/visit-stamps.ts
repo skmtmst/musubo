@@ -12,7 +12,10 @@ import {reconcileMilestoneVisit} from './visit-stamp-auto-awards.js';
 import {currentStampIssueContext,peekStampIssueContext,readIssueWallet,stampEntryCaller,memberGuard,assertNoStampOperation} from './visit-stamp-issues.js';
 import {legacyStampBoundary} from './visit-stamp-legacy-transition.js';
 import {reverseMilestoneEntry} from './visit-stamp-corrections.js';
-import {latestStampCard,stampSeriesId,stampProgramCards} from './visit-stamp-definition-read.js';
+import {latestStampCard,rawStampCard,stampSeriesId,stampProgramCards} from './visit-stamp-definition-read.js';
+import {emptyMilestoneRewardGroups,projectLegacyMilestoneState} from './visit-stamp-legacy-projection.js';
+import {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms} from './visit-stamp-program-upgrade.js';
+export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms} from './visit-stamp-program-upgrade.js';
 import {stampIssueContext} from './visit-stamp-issues.js';
 import {milestoneStampWallet,grantMilestoneStamps} from './visit-stamp-awards.js';
 import {offerMilestoneReward,useMilestoneReward} from './visit-stamp-rewards.js';
@@ -66,7 +69,10 @@ export async function usesManagedStamp(db:D1Database,cardId:string,friendId:stri
 }
 async function usesMilestone(db:D1Database,cardId:string,friendId:string,accountId:string){
  if((await latestStampCard(db,cardId)).reward_rule!=='milestone')return false;
- return (await stampIssueContext(db,cardId,friendId,accountId)).card.reward_rule==='milestone';
+ const ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
+ if(ctx.card.reward_rule==='milestone')return true;
+ await milestoneStampWallet(db,cardId,friendId,accountId);
+ return (await currentStampIssueContext(db,cardId,friendId,accountId)).card.reward_rule==='milestone';
 }
 export async function stampFriend(db:D1Database,cardId:string,friendId:string,accountId:string) {
   await currentStampFriend(db,cardId,friendId,accountId);
@@ -128,12 +134,18 @@ export async function currentStampTier(db:D1Database,cardId:string,friendId:stri
   const person=await db.prepare('SELECT line_account_id FROM friends WHERE id=?').bind(friendId).first<{line_account_id:string}>();
   if(person&&await usesManagedStamp(db,cardId,friendId)){
     const ctx=await peekStampIssueContext(db,cardId,friendId,person.line_account_id);
-    if(ctx){const s=JSON.parse(ctx.card.settings_json) as VisitStampSettings,latest=ctx.card.is_current?ctx.card:await latestStampCard(db,ctx.card.id,ctx.card.tenant_id),w=await inspectStampWallet(db,ctx.card.id,friendId,person.line_account_id);return {cardId:ctx.member.series_id,cardName:latest.name,tier:s.tier??null,balance:w.balance,slots:w.slotCount??s.slotCount??null,hasWallet:!!ctx.issue||ctx.member.receipt_initialized===1};}
+    if(ctx){
+      const w=await inspectStampWallet(db,ctx.card.id,friendId,person.line_account_id);
+      const shownCard=w.editionId?await rawStampCard(db,w.editionId):ctx.card;
+      const s=JSON.parse(shownCard.settings_json) as VisitStampSettings;
+      const latest=shownCard.is_current?shownCard:await latestStampCard(db,shownCard.id,shownCard.tenant_id);
+      return {cardId:w.cardId,cardName:latest.name,tier:s.tier??null,balance:w.balance,slots:w.slotCount??s.slotCount??null,hasWallet:!!ctx.issue||ctx.member.receipt_initialized===1};
+    }
   }
   const id=await currentStampTierCardId(db,cardId,friendId),card=await stampCard(db,id),s=JSON.parse(card.settings_json) as VisitStampSettings;
   const subject=await canonicalStampFriend(db,id,friendId);
   const w=await db.prepare('SELECT balance FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(id,subject).first<{balance:number}>();
-  return {cardId:id,cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
+  return {cardId:stampSeriesId(card),cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
 }
 export async function stampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,writeGuard?:{sql:string;args:unknown[]},allowPending=false):Promise<VisitStampWallet> {
   // 所属・同じ人の財布・前段カードを同じ読取で照合し、同じ友だちを繰り返し読まない。
@@ -176,9 +188,13 @@ export async function readStampWallet(db:D1Database,cardId:string,friendId:strin
 export async function inspectStampWallet(db:D1Database,cardId:string,friendId:string,accountId:string):Promise<VisitStampWallet> {
   if(await usesManagedStamp(db,cardId,friendId)){
     const ctx=await peekStampIssueContext(db,cardId,friendId,accountId);
-    if(ctx&&(ctx.issue||ctx.card.reward_rule==='balance'))return readIssueWallet(db,ctx,true);
+    if(ctx){
+      const projected=await projectLegacyMilestoneState(db,ctx);
+      if(projected)return projected.wallet;
+      if(ctx.issue||ctx.card.reward_rule==='balance')return readIssueWallet(db,ctx,true);
+    }
     const live=await latestStampCard(db,cardId),settings=JSON.parse(live.settings_json) as VisitStampSettings;
-    if(live.reward_rule==='milestone')return {cardId:live.series_id??live.id,friendId,balance:0,earnedTotal:0,expiresAt:null,rewardRule:'milestone',editionId:live.id,progress:0,slotCount:settings.slotCount};
+    if(live.reward_rule==='milestone')return {cardId:live.series_id??live.id,friendId,balance:0,earnedTotal:0,expiresAt:null,rewardRule:'milestone',editionId:live.id,progress:0,slotCount:settings.slotCount,rewardGroups:emptyMilestoneRewardGroups(settings,0),previousCards:[],hasMorePreviousCards:false};
   }
   await stampFriend(db,cardId,friendId,accountId);
   const canonical=await canonicalStampFriend(db,cardId,friendId);
@@ -227,9 +243,17 @@ export async function reverseStampEntry(db:D1Database,id:string,tenantId:string,
   const entry=await db.prepare(`SELECT e.* FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id WHERE e.id=? AND c.tenant_id=?`).bind(stampId(id),tenantId).first<{card_id:string;friend_id:string;line_account_id:string;delta:number;kind:string;idempotency_key:string}>();
   if(!entry)throw new StampError('記録が見つかりません',404);if(!['visit','manual','paper','redeem'].includes(entry.kind))throw new StampError('この記録は取り消せません',409);
   if(entry.kind==='redeem'&&!await db.prepare("SELECT 1 FROM visit_stamp_redemptions WHERE 'redeem:'||id=? AND card_id=? AND friend_id=? AND line_account_id=?").bind(entry.idempotency_key,entry.card_id,entry.friend_id,entry.line_account_id).first())throw new StampError('内部の振替は元の押印の訂正から戻してください',409);
-  const correction=await stampCorrectionContext(db,entry),ledgerFriend=correction?.friendId??entry.friend_id;
+  let correction=await stampCorrectionContext(db,entry);
   const priorInverse=await db.prepare('SELECT id,actor_id,reason FROM visit_stamp_entries WHERE original_id=?').bind(id).first<{id:string;actor_id:string;reason:string}>();
   if(priorInverse){const pending=await db.prepare("SELECT 1 FROM visit_stamp_award_operations WHERE source_entry_id=? AND status='pending'").bind(priorInverse.id).first();if(pending){if(priorInverse.actor_id!==actorId||priorInverse.reason!==reason.trim())throw new StampError('同じ取消の依頼で内容が変わっています',409);await completeStampInverseEntry(db,priorInverse.id);return milestoneStampWallet(db,entry.card_id,correction?.friendId??await stampEntryCaller(db,entry.friend_id,entry.line_account_id),correction?.accountId??entry.line_account_id);}throw new StampError('すでに取り消しています',409);}
+  if(correction&&!correction.ctx.member.legacy_closed_at&&correction.ctx.card.reward_rule==='balance'){
+    const live=await latestStampCard(db,correction.ctx.card.id);
+    if(live.reward_rule==='milestone'&&live.active){
+      await milestoneStampWallet(db,correction.ctx.card.id,correction.friendId,correction.accountId);
+      correction=await stampCorrectionContext(db,entry);
+    }
+  }
+  const ledgerFriend=correction?.friendId??entry.friend_id;
   if(correction)await assertNoStampOperation(db,correction.ctx);
   const inverseId=crypto.randomUUID();
   const adjustments=await legacyTransferAdjustment(db,entry,inverseId,-entry.delta,actorId,reason.trim());
@@ -263,7 +287,7 @@ export async function revokeStampWallet(db:D1Database,input:StampRevokeInput):Pr
     const ctx=await peekStampIssueContext(db,input.cardId,input.friendId,input.accountId);
     if(ctx){const scope=stampProgramEntryScope(ctx),prior=await db.prepare(`SELECT e.delta FROM visit_stamp_entries e WHERE ${scope.sql} AND e.idempotency_key=? AND e.kind='expire' AND e.visit_key IS NULL AND e.line_account_id=? AND e.card_id IN(SELECT id FROM visit_stamp_cards WHERE COALESCE(series_id,id)=?)`).bind(...scope.args,'revoke:'+input.requestId,input.accountId,stampSeriesId(await latestStampCard(db,input.cardId))).first<{delta:number}>();if(prior)return {cardId:input.cardId,friendId:ctx.member.friend_id!,revoked:-prior.delta};}
   }
-  if(input.issuedCardId||await usesMilestone(db,input.cardId,input.friendId,input.accountId))return revokeIssuedStamp(db,input);
+  if(await usesMilestone(db,input.cardId,input.friendId,input.accountId)||input.issuedCardId)return revokeIssuedStamp(db,input);
   stampId(input.requestId);
   const friendId=(await stampWallet(db,input.cardId,input.friendId,input.accountId)).friendId,key='revoke:'+input.requestId;
   const ctx=await usesManagedStamp(db,input.cardId,input.friendId)?await stampIssueContext(db,input.cardId,input.friendId,input.accountId):null;
@@ -282,7 +306,7 @@ export async function revokeStampWallet(db:D1Database,input:StampRevokeInput):Pr
   return {cardId:input.cardId,friendId,revoked:-entry.delta};
 }
 export async function offerStampReward(db:D1Database,cardId:string,friendId:string,accountId:string,rewardId:string,requestId:string,issuedCardId?:string):Promise<VisitStampRedemption> {
-  if(issuedCardId||await usesMilestone(db,cardId,friendId,accountId))return offerMilestoneReward(db,cardId,friendId,accountId,rewardId,requestId,issuedCardId);
+  if(await usesMilestone(db,cardId,friendId,accountId)||issuedCardId)return offerMilestoneReward(db,cardId,friendId,accountId,rewardId,requestId,issuedCardId);
   stampId(requestId);const c=await stampCard(db,cardId);if(!c.active)throw new StampError('カードは停止中です',409);
   const reward=(JSON.parse(c.settings_json) as VisitStampSettings).rewards.find(x=>x.id===rewardId);if(!reward)throw new StampError('特典が見つかりません',404);
   const submitted=friendId,wallet=await stampWallet(db,cardId,friendId,accountId);friendId=wallet.friendId;
@@ -306,9 +330,12 @@ export async function useStampReward(db:D1Database,id:string,friendId:string,acc
   const submittedFriendId=friendId;
   const selected=await db.prepare('SELECT card_id FROM visit_stamp_redemptions WHERE id=?').bind(stampId(id)).first<{card_id:string}>();
   if(!selected)throw new StampError('特典が見つかりません',404);
-  friendId=(await stampWallet(db,selected.card_id,friendId,accountId)).friendId;
-  const r=await db.prepare('SELECT * FROM visit_stamp_redemptions WHERE id=? AND friend_id=? AND line_account_id=?').bind(stampId(id),friendId,accountId).first<{card_id:string;status:string;stamps:number;reward_name:string}>();
-  if(!r)throw new StampError('特典が見つかりません',404);if(r.status!=='offered')throw new StampError('この特典はすでに処理済みです',409);
+  const wallet=await stampWallet(db,selected.card_id,friendId,accountId);friendId=wallet.friendId;
+  const canonical=await canonicalStampFriend(db,selected.card_id,submittedFriendId);
+  const r=await db.prepare('SELECT * FROM visit_stamp_redemptions WHERE id=? AND (friend_id=? OR friend_id=?) AND line_account_id=?').bind(stampId(id),friendId,canonical,accountId).first<{card_id:string;status:string;stamps:number;reward_name:string}>();
+  if(!r)throw new StampError('特典が見つかりません',404);
+  if((await latestStampCard(db,selected.card_id)).reward_rule==='milestone'||wallet.rewardRule==='milestone')throw new StampError('カードの決まりが新しくなりました。画面を読み直して特典を選び直してください',409);
+  if(r.status!=='offered')throw new StampError('この特典はすでに処理済みです',409);
   await readStampWallet(db,r.card_id,friendId);
   const card=await stampCard(db,r.card_id),settings=JSON.parse(card.settings_json) as VisitStampSettings;
   const goal=Math.max(...settings.rewards.map(reward=>reward.stamps));
@@ -366,6 +393,10 @@ export async function applyPaperStamps(db:D1Database,id:string,tenantId:string,a
       acceptedStatements:()=>[db.prepare("UPDATE visit_stamp_paper_requests SET status='approved',reason=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(reason.trim(),actorId,new Date().toISOString(),id),stampCasGuard(db,'changes()=1')]});
     if(operation.status==='pending')throw pendingOperationError('紙のカードの押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
     return {id,status:'approved'};
+  }
+  if(!approve&&await usesManagedStamp(db,r.card_id,r.friend_id)){
+    const live=await latestStampCard(db,r.card_id);
+    if(live.reward_rule==='milestone'&&live.active)await milestoneStampWallet(db,r.card_id,r.friend_id,r.line_account_id);
   }
   await readStampWallet(db,r.card_id,r.friend_id);
   const card=await stampCard(db,r.card_id);if(!card.active)throw new StampError('カードは停止中です',409);
@@ -524,6 +555,9 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
 
 }
 export async function processVisitStampQueue(env:Env['Bindings'],scope?:{storeId?:string;visitId?:string}) {
+  if(!scope){
+    try{await upgradeLegacyStampPrograms(env);}catch{logger.error('visit_stamps.program_upgrade_failed');}
+  }
   const db=dbFor(env);let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;
   try {queue=(await db.prepare(`SELECT kind,visit_id,generation FROM visit_stamp_visit_queue q
     WHERE (? IS NULL OR (q.kind='restaurant' AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=q.visit_id AND r.store_id=?)))

@@ -23,10 +23,10 @@ export async function legacyStampBoundary(db:D1Database,ctx:StampIssueContext,ac
  statements.push(db.prepare(`UPDATE visit_stamp_series_members SET legacy_closed_at=?,legacy_transfer_balance=MAX(0,COALESCE((SELECT balance FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?),0)),
  current_card_id=CASE WHEN series_id=? THEN ? ELSE current_card_id END,completed_goals=?,revision=revision+1,updated_at=? WHERE id=? AND legacy_closed_at IS NULL AND ${guard}`)
  .bind(now,ctx.card.id,ctx.member.friend_id,series,target.id,goals,now,ctx.member.id,...args));
+ statements.push(stampCasGuard(db,'EXISTS(SELECT 1 FROM visit_stamp_series_members WHERE id=? AND legacy_closed_at=?)',[ctx.member.id,now]));
  if(series!==ctx.member.series_id){
   const id=stampMemberId(series,ctx.member.holder_key),existing=await db.prepare('SELECT * FROM visit_stamp_series_members WHERE id=?').bind(id).first<StampMember>();
   if(existing)throw new StampError('次の種類の発行済みカードを管理者が確認してください',409);
-  statements.push(stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_series_members WHERE id=? AND legacy_closed_at=?)`,[ctx.member.id,now]));
   statements.push(db.prepare(`INSERT INTO visit_stamp_series_members(id,tenant_id,series_id,program_id,holder_key,friend_id,current_card_id,stage)
   VALUES(?,?,?,?,?,?,?,?)`).bind(id,ctx.member.tenant_id,series,ctx.member.program_id,ctx.member.holder_key,ctx.member.friend_id,target.id,ctx.member.stage+1));
  }
@@ -42,4 +42,17 @@ export async function closeExpiredLegacyStamp(db:D1Database,cardId:string,friend
  if(!statements.length)statements.push(memberGuard(db,ctx));
  statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at)
  SELECT ?,card_id,friend_id,?,'expire',-MAX(balance,0),'有効期限切れ','expire:'||expires_at||':'||version,datetime('now') FROM visit_stamp_wallets WHERE card_id=? AND friend_id=? AND balance>0 AND expires_at IS NOT NULL AND julianday(expires_at)<=julianday('now')`).bind(crypto.randomUUID(),accountId,ctx.card.id,ctx.member.friend_id),db.prepare('UPDATE visit_stamp_series_members SET legacy_transfer_balance=0 WHERE id=?').bind(ctx.member.id));await stampWriteBatch(db,statements);return true;
+}
+export async function closeActiveLegacyStamp(db:D1Database,cardId:string,friendId:string,accountId:string){
+ const ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
+ if(ctx.card.reward_rule!=='balance'||ctx.member.legacy_closed_at)return false;
+ const live=await latestStampCard(db,ctx.card.id);
+ if(live.reward_rule!=='milestone'||!live.active)return false;
+ if(await db.prepare("SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND status='pending'").bind(ctx.member.program_id,ctx.member.holder_key).first())return false;
+ const expired=await db.prepare("SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=? AND expires_at IS NOT NULL AND julianday(expires_at)<=julianday('now')").bind(ctx.card.id,ctx.member.friend_id).first();
+ if(expired)return closeExpiredLegacyStamp(db,cardId,friendId,accountId);
+ const statements=await legacyStampBoundary(db,ctx,accountId,`(NOT EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?) OR EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=? AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))`,[ctx.card.id,ctx.member.friend_id,ctx.card.id,ctx.member.friend_id]);
+ if(!statements.length)return false;
+ await stampWriteBatch(db,statements);
+ return true;
 }
