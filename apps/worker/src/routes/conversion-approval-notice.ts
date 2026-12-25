@@ -1,5 +1,5 @@
 import { logger } from '@line-crm/shared/server';
-import { getApprovalNotificationState, getConversionApprovalNotifyInfo, markApprovalNotified, releaseApprovalNotification } from '@line-crm/db';
+import { getApprovalNotice, getApprovalNotificationState, getConversionApprovalNotifyInfo, markApprovalNotified, releaseApprovalNotification } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
@@ -78,4 +78,36 @@ async function recordedNotice(db: D1Database, key: string): Promise<ApprovalNoti
   if (!row || row.status === 'succeeded') return 'sent';
   if (row.status === 'failed') return 'refused';
   return row.status === 'in_progress' && (row.lease_expires_at ?? '') > new Date().toISOString() ? 'sending' : 'unknown';
+}
+
+/**
+ * 知らせだけを送り直した結果。
+ * missing は、この店に済んでいない知らせの記録が無い。waiting は、送る前から送っている途中か届いたか分からない物で、送っていない。
+ * changed は、送る直前に判断が変わっていた。left は送ろうとして済まなかった。
+ */
+export type NoticeResend =
+  | { kind: 'sent' }
+  | { kind: 'missing' }
+  | { kind: 'waiting'; notice: 'sending' | 'unknown' }
+  | { kind: 'changed' }
+  | { kind: 'left'; notice: 'refused' | 'sending' | 'unknown' | 'none' };
+
+/**
+ * 承認の後の処理（マイル・タグ・シナリオ・報酬の記録）は通さず、断られた知らせだけを送り直す。
+ * 送り直すのは LINE にはっきり断られた物だけ。送っている途中・届いたか分からない物は、今の状態を返すだけにする。
+ * 例外は、送る前の読み書きで止まった時だけ投げる。
+ */
+export async function resendApprovalNotice(
+  db: D1Database,
+  env: Env['Bindings'],
+  input: { tenantId: string; lineAccountId: string; eventId: string },
+): Promise<NoticeResend> {
+  const notice = await getApprovalNotice(db, input);
+  if (!notice) return { kind: 'missing' };
+  if (notice.kind !== 'refused') return { kind: 'waiting', notice: notice.kind };
+  const sent = await notifyApprovalOnce(db, env, input.eventId, notice.approvedAt);
+  if (sent === 'sent') return { kind: 'sent' };
+  // 送れなかったのは、送る直前に判断が変わっていたためかもしれない。
+  if (sent === 'refused' && await getApprovalNotice(db, input) === null) return { kind: 'changed' };
+  return { kind: 'left', notice: sent };
 }

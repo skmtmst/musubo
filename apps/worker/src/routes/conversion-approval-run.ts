@@ -1,9 +1,10 @@
 import type { Context } from 'hono';
 import { logger } from '@line-crm/shared/server';
-import { decideConversionApproval, syncAffiliateConversionMileage } from '@line-crm/db';
+import { approvalNoticeResource, decideConversionApproval, getApprovalNotificationState, syncAffiliateConversionMileage } from '@line-crm/db';
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
-import { notifyApprovalOnce, type ApprovalNotice } from './conversion-approval-notice.js';
+import { notifyApprovalOnce, resendApprovalNotice, type ApprovalNotice } from './conversion-approval-notice.js';
 import { runApprovedConversionOfferActions } from './conversions-definition.js';
 
 type Decision = 'approved' | 'rejected';
@@ -35,8 +36,8 @@ export function followupLeftMessage(status: Decision): string {
 
 /** 承認は済み、知らせだけが済んでいない時の案内。 */
 export const NOTICE_TEXT = {
-  refused: '承認は保存しました。LINEの知らせは、まだ送れていません。もう一度送ると、知らせを送り直し、案件の動作（タグ・シナリオ）も確かめ直します。',
-  sending: '承認は保存しました。LINEの知らせは、ほかの操作で送っている途中です。少し待ってからもう一度送ると、結果を確かめます。',
+  refused: '承認は保存しました。LINEの知らせは、まだ送れていません。［残りの処理をやり直す］を押すと、知らせだけを送り直します。',
+  sending: '承認は保存しました。LINEの知らせは、ほかの操作で送っている途中です。少し待ってから［残りの処理をやり直す］を押すと、結果を確かめます。',
   unknown: 'LINEの知らせが届いたか分かりません。紹介者に届いたか確かめてください。二重に届かないよう、送り直しません。',
 } as const;
 
@@ -131,4 +132,43 @@ async function readDecision(db: D1Database, eventId: string): Promise<SavedDecis
     status: row.approval_status === 'approved' || row.approval_status === 'rejected' ? row.approval_status : 'pending',
     decidedAt: row.approved_at,
   };
+}
+
+/**
+ * 承認の後の処理が済み、知らせだけが残った成果の知らせを送り直す。マイル・タグ・シナリオ・報酬の記録は動かさない。
+ * 手で外したタグを付け直さないため、知らせだけの印が付いた送り直しはここを通す。
+ * 今の承認で知らせを一度も送ろうとしていない時だけは、後の処理が済んでいないので、いつもの送り直しへ回す。
+ */
+export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string): Promise<ApprovalRun> {
+  const db = c.env.DB;
+  try {
+    const decision = await readDecision(db, eventId);
+    if (!decision) return { kind: 'refused', outcome: 'not_found', currentStatus: 'pending' };
+    if (decision.status !== 'approved') return { kind: 'refused', outcome: 'conflict', currentStatus: decision.status };
+    const owner = await db
+      .prepare(`SELECT a.line_account_id FROM conversion_events ce JOIN affiliates a ON a.id = ce.affiliate_id WHERE ce.id = ?`)
+      .bind(eventId)
+      .first<{ line_account_id: string | null }>();
+    const tenantId = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
+    const resent = owner?.line_account_id
+      ? await resendApprovalNotice(db, c.env, { tenantId, lineAccountId: owner.line_account_id, eventId })
+      : { kind: 'missing' as const };
+    if (resent.kind === 'sent') return { kind: 'done', alreadySet: true, noticeUnknown: false };
+    if (resent.kind === 'changed') {
+      const now = await readDecision(db, eventId);
+      return { kind: 'refused', outcome: 'conflict', currentStatus: now?.status ?? 'pending' };
+    }
+    if (resent.kind === 'missing') {
+      const tried = decision.decidedAt !== null && await db
+        .prepare(`SELECT 1 AS found FROM outbound_send_requests WHERE resource_id = ?`)
+        .bind(approvalNoticeResource(eventId, decision.decidedAt))
+        .first() !== null;
+      if (!tried && (await getApprovalNotificationState(db, eventId)).send) return runConversionApproval(c, eventId, 'approved', 'approved');
+      return { kind: 'done', alreadySet: true, noticeUnknown: false };
+    }
+    if (resent.notice === 'refused' || resent.notice === 'sending') return { kind: 'notice_left', notice: resent.notice };
+    return { kind: 'done', alreadySet: true, noticeUnknown: resent.notice === 'unknown' };
+  } catch (cause) {
+    return { kind: 'unverified', cause };
+  }
 }

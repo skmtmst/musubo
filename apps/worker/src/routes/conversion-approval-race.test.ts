@@ -223,7 +223,7 @@ describe('LINE の知らせだけが済まない時', () => {
     await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
     const second = await retry();
     expect([second.status, second.body.code]).toEqual([409, 'REWARD_NOTICE_SENDING']);
-    expect((await single('approved', 'approved')).body).toMatchObject({ code: 'approval_followup_incomplete', error: expect.stringContaining('送っている途中') });
+    expect((await single('approved', 'approved')).body).toMatchObject({ code: 'approval_notice_incomplete', error: expect.stringContaining('送っている途中') });
     fail(lineError(400));
     expect((await first).body.code).toBe('REWARD_NOTICE_REFUSED');
     expect((await list()).notices.count).toBe(1);
@@ -259,12 +259,58 @@ describe('LINE の知らせだけが済まない時', () => {
   it('普段の承認：断られたら残りがあると返し、もう一度送ると知らせだけを送る', async () => {
     push.mockRejectedValueOnce(lineError(400)).mockRejectedValueOnce(lineError(400));
     const first = await single('approved', 'pending');
-    expect([first.status, first.body.code]).toEqual([422, 'approval_followup_incomplete']);
+    expect([first.status, first.body.code]).toEqual([422, 'approval_notice_incomplete']);
     expect(first.body.error).toContain('LINEの知らせは、まだ送れていません');
-    expect((await bulk('approved', 'approved')).body.data).toMatchObject({ succeeded: [], failed: [{ id: 'ev', decision: 'saved', error: expect.stringContaining('まだ送れていません') }] });
+    expect((await bulk('approved', 'approved')).body.data).toMatchObject({ succeeded: [], failed: [{ id: 'ev', decision: 'saved', left: 'notice', error: expect.stringContaining('まだ送れていません') }] });
     expect((await single('approved', 'approved')).status).toBe(200);
     expect(effects()).toMatchObject({ miles: 50, grants: 1, notices: 3 });
     expect(audits.filter(([action]) => action === 'conversion.approval.update')).toHaveLength(1);
+  });
+
+  const noticeOnly = () => send('/api/conversions/events/ev/approval', 'PATCH', { status: 'approved', expectedStatus: 'approved', only: 'notice' });
+  const tagged = () => n("SELECT COUNT(*) AS n FROM friend_tags WHERE tag_id = 'tag-a'");
+
+  it('普段の承認：知らせだけの印で送り直すと、知らせだけを送り、手で外したタグを付け直さず、マイルも増やさない', async () => {
+    sqlite.raw.exec("UPDATE affiliate_offers SET tag_id = 'tag-a'");
+    push.mockRejectedValueOnce(lineError(400)).mockRejectedValueOnce(lineError(400));
+    expect((await single('approved', 'pending')).body.code).toBe('approval_notice_incomplete');
+    expect(tagged()).toBe(1);
+    sqlite.raw.exec("DELETE FROM friend_tags WHERE tag_id = 'tag-a'");
+    const again = await noticeOnly();
+    expect([again.status, again.body.code, again.body.error]).toEqual([422, 'approval_notice_incomplete', expect.stringContaining('知らせだけを送り直します')]);
+    expect((await noticeOnly()).status).toBe(200);
+    expect([tagged(), effects()]).toEqual([0, expect.objectContaining({ miles: 50, grants: 1, notices: 3 })]);
+    expect(sendRecord()).toMatchObject({ status: 'succeeded' });
+    expect((await noticeOnly()).status).toBe(200);
+    expect(push).toHaveBeenCalledTimes(3);
+    expect(audits.filter(([action]) => action === 'conversion.approval.update')).toHaveLength(1);
+  });
+
+  it('知らせだけの印でも、届いたか分からない知らせは送り直さず、確かめるよう伝える', async () => {
+    push.mockRejectedValueOnce(lineError(500));
+    await single('approved', 'pending');
+    const again = await noticeOnly();
+    expect([again.status, again.body.data?.notice]).toEqual([200, expect.stringContaining('届いたか確かめて')]);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it('知らせをまだ一度も送ろうとしていない承認は、知らせだけの印でも、残りの処理をやり直して終える', async () => {
+    sqlite.raw.exec("CREATE TRIGGER stop_event BEFORE INSERT ON engagement_events BEGIN SELECT RAISE(ABORT, 'x'); END");
+    expect((await single('approved', 'pending')).body.code).toBe('approval_followup_incomplete');
+    sqlite.raw.exec('DROP TRIGGER stop_event');
+    expect((await noticeOnly()).status).toBe(200);
+    expect(effects()).toMatchObject({ miles: 50, grants: 1, notices: 1 });
+  });
+
+  it('知らせだけの印は、却下された成果では送らずに断り、承認のままの送り直し以外には付けられない', async () => {
+    push.mockRejectedValueOnce(lineError(400));
+    await single('approved', 'pending');
+    await single('rejected', 'approved');
+    expect([(await noticeOnly()).status, push.mock.calls.length]).toEqual([409, 1]);
+    for (const body of [{ status: 'approved', expectedStatus: 'pending', only: 'notice' }, { status: 'rejected', expectedStatus: 'rejected', only: 'notice' }, { status: 'approved', expectedStatus: 'approved', only: 'all' }]) {
+      expect((await send('/api/conversions/events/ev/approval', 'PATCH', body)).status).toBe(400);
+    }
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it('まとめて承認：届いたか分からない成果を、済んだ物と分けて知らせる', async () => {

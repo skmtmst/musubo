@@ -39,7 +39,7 @@ import {
   type AffiliateItem,
 } from './display'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk, UnconfirmedBulkActions, WholeSentence, type UnconfirmedBulkItem } from './unconfirmed-bulk'
-import { FollowupLeftNote, followupLeftOf, forgetFollowupLeft, hasFollowupLeft, rememberFollowupLeft, useFollowupLeft } from './followup-left'
+import { FollowupLeftNote, followupLeftOf, forgetFollowupLeft, hasFollowupLeft, noticeOnlyOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
 import AttributionSection from './attribution-view'
 import { formatBulkMoneyNote } from './bulk-money-note'
 import { bulkBreakdown } from './bulk-breakdown'
@@ -287,7 +287,7 @@ export default function ApprovalsTab() {
       const left = followupLeftOf(e)
       if (left) {
         rememberFollowupLeft(accountId, [{
-          id: eventId, action, message: left,
+          id: eventId, action, message: left, noticeOnly: noticeOnlyOf(e),
           label: target ? itemDisplayLabel(target) : eventId, affiliateId: target?.affiliateId ?? undefined,
         }])
         if (mounted.current && accountScope.current.generation === startGeneration) await loadItems({ fresh: true })
@@ -486,7 +486,7 @@ export default function ApprovalsTab() {
             const left = res.data.failed.filter((entry) => entry.decision === 'saved')
             left.forEach((entry) => acknowledged.add(entry.id))
             rememberFollowupLeft(startAccountId, left.map((entry) => ({
-              id: entry.id, action, message: entry.error, label: labels[entry.id] ?? entry.id,
+              id: entry.id, action, message: entry.error, label: labels[entry.id] ?? entry.id, noticeOnly: entry.left === 'notice',
               affiliateId: chunk.find((item) => item.eventId === entry.id)?.affiliateId ?? undefined,
             })))
             const unread = new Set(res.data.failed.filter((entry) => entry.decision === 'unknown').map((entry) => entry.id))

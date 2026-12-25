@@ -106,6 +106,34 @@ it('引き出しで認めた結果が分からず承認待ちのままなら、�
   expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull()
 })
 
+const noticeLeftBody = { success: false, code: 'approval_notice_incomplete', error: '承認は保存しました。LINEの知らせは、まだ送れていません。［残りの処理をやり直す］を押すと、知らせだけを送り直します。', data: { id: 'ev-1', approvalStatus: 'approved' } }
+const noticeNote = /お客様 ?\S* の成果：承認は保存しました。LINEの知らせは、まだ送れていません/
+
+it.each([
+  ['一覧', () => { render(<ApprovalsTab />) }],
+  ['引き出し', () => { renderDrawer() }],
+])('%s：残りが知らせだけの時のやり直しは、知らせだけを送る印を付けて送り、また断られても印を保つ', async (_name, open) => {
+  open()
+  server.send = async () => { server.status = 'approved'; return json(noticeLeftBody, 422) }
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(noticeNote)
+
+  server.send = async () => json(noticeLeftBody, 422)
+  fireEvent.click(await screen.findByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(2))
+  await waitFor(() => expect(screen.getByRole('button', { name: '残りの処理をやり直す' }).hasAttribute('disabled')).toBe(false))
+
+  server.send = async () => json({ success: true, data: { id: 'ev-1', approvalStatus: 'approved', alreadySet: true } })
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(screen.queryByText(noticeNote)).toBeNull())
+  const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)))
+  expect(sent).toEqual([
+    { status: 'approved', expectedStatus: 'pending' },
+    { status: 'approved', expectedStatus: 'approved', only: 'notice' },
+    { status: 'approved', expectedStatus: 'approved', only: 'notice' },
+  ])
+})
+
 const leftBody = { success: false, code: 'approval_followup_incomplete', error: '承認は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。もう一度送ると、残った処理だけをやり直します。', data: { id: 'ev-1', approvalStatus: 'approved' } }
 const savedNote = /お客様 ?\S* の成果：承認は保存しました。後の処理/
 

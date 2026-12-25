@@ -18,6 +18,8 @@ export type FollowupLeft = {
   /** サーバーが返した、残っている処理と次にすること。 */
   message: string
   affiliateId?: string
+  /** 残りが知らせだけ。やり直しは知らせだけを送り、マイル・タグ・シナリオは動かさない。 */
+  noticeOnly?: boolean
 }
 
 const EMPTY: readonly FollowupLeft[] = []
@@ -59,8 +61,13 @@ export function resetFollowupLeft() {
 /** 判断は保存済みで後の処理だけが残った、という返事か。そうならサーバーの案内を返す。 */
 export function followupLeftOf(cause: unknown): string | null {
   if (!isApiErrorInstance(cause)) return null
-  if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete') return null
+  if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete' && cause.code !== 'approval_notice_incomplete') return null
   return cause.message
+}
+
+/** 残りが知らせだけ、という返事か。 */
+export function noticeOnlyOf(cause: unknown): boolean {
+  return isApiErrorInstance(cause) && cause.code === 'approval_notice_incomplete'
 }
 
 /**
@@ -106,8 +113,8 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
         if (!shown.current) break
         try {
           /* 期待する状態も同じ判断にする。判断は書き換わらず、残った処理だけが走る。 */
-          const res = item.action === 'approved'
-            ? await api.conversionApprovals.approve(item.id, item.action)
+          const res = item.noticeOnly ? await api.conversionApprovals.resendNotice(item.id)
+            : item.action === 'approved' ? await api.conversionApprovals.approve(item.id, item.action)
             : await api.conversionApprovals.reject(item.id, item.action)
           if (!res.success) throw new Error(res.error)
           if (res.data?.notice) notifyToast(res.data.notice, { tone: 'error' })
@@ -115,7 +122,7 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
         } catch (cause) {
           const message = followupLeftOf(cause)
           if (message) {
-            rememberFollowupLeft(accountId, [{ ...item, message }])
+            rememberFollowupLeft(accountId, [{ ...item, message, noticeOnly: noticeOnlyOf(cause) }])
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
             forgetFollowupLeft(accountId, [item.id])
             setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)

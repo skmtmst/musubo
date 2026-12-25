@@ -4,7 +4,7 @@ import { fail } from '../lib/fail.js';
 import { getAttributionDecisionView } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { readApprovalDecision, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId, bulkApprovalReviewCheck, verifyBulkApprovalAccountScope } from './conversions-definition.js';
-import { followupLeftMessage, NOTICE_TEXT, returnLimitMessage, runConversionApproval } from './conversion-approval-run.js';
+import { followupLeftMessage, NOTICE_TEXT, returnLimitMessage, runApprovalNoticeOnly, runConversionApproval } from './conversion-approval-run.js';
 import type { Context } from 'hono';
 
 export const get__api_conversions_events_id_attribution_1 = async (c: Context<Env, "/api/conversions/events/:id/attribution">) => {
@@ -47,16 +47,23 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
   // 書いていたため、400/404の失敗も「更新」の記録に混ざっていた。
   try {
     const body = await c.req
-      .json<{ status?: unknown; expectedStatus?: unknown }>()
-      .catch(() => ({}) as { status?: unknown; expectedStatus?: unknown });
+      .json<{ status?: unknown; expectedStatus?: unknown; only?: unknown }>()
+      .catch(() => ({}) as { status?: unknown; expectedStatus?: unknown; only?: unknown });
 
     const parsed = readApprovalDecision(body);
     if (!parsed.ok) {
       return inputError(c, { success: false, error: parsed.error }, 400, ["status","expectedStatus"]);
     }
+    // only: notice は「承認の後の処理は済み、知らせだけが残った」と返した成果の送り直し。承認のままの送り直しにだけ使える。
+    const noticeOnly = body.only === 'notice';
+    if (body.only !== undefined && (!noticeOnly || parsed.status !== 'approved' || parsed.expectedStatus !== 'approved')) {
+      return inputError(c, { success: false, error: 'only は、承認のままの送り直しで notice だけを指定できます' }, 400, ["only"]);
+    }
 
     const eventId = c.req.param('id');
-    const run = await runConversionApproval(c, eventId, parsed.status, parsed.expectedStatus);
+    const run = noticeOnly
+      ? await runApprovalNoticeOnly(c, eventId)
+      : await runConversionApproval(c, eventId, parsed.status, parsed.expectedStatus);
     if (run.kind === 'refused' && run.outcome === 'not_found') {
       // 存在しない成果とアフィリエイト帰属のない成果は、どちらも404にする。
       return fail(c, 404, 'ATTRIBUTED_CONVERSION_EVENT_NOT_FOUND');
@@ -107,7 +114,8 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
     if (run.kind === 'followup_left' || run.kind === 'notice_left') {
       return inputError(c, {
           success: false,
-          code: 'approval_followup_incomplete',
+          // approval_notice_incomplete は、残りが知らせだけ。画面は only: notice で送り直し、後の処理を動かさない。
+          code: run.kind === 'notice_left' ? 'approval_notice_incomplete' : 'approval_followup_incomplete',
           error: run.kind === 'notice_left' ? NOTICE_TEXT[run.notice] : followupLeftMessage(parsed.status),
           data: { id: eventId, approvalStatus: parsed.status },
         }, 422, []);
@@ -196,6 +204,7 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
             error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures)
               : run.kind === 'notice_left' ? NOTICE_TEXT[run.notice] : followupLeftMessage(parsed.status),
             decision: 'saved',
+            ...(run.kind === 'notice_left' ? { left: 'notice' as const } : {}),
           });
           continue;
         }

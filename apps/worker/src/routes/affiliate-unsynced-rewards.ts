@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import { getApprovalNotice, getUnsyncedReward, listApprovalNotices, listUnsyncedRewards } from '@line-crm/db';
+import { getUnsyncedReward, listApprovalNotices, listUnsyncedRewards } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { accountVisible, affiliatePermission, tenantId } from './affiliate-payouts.js';
-import { notifyApprovalOnce } from './conversion-approval-notice.js';
+import { resendApprovalNotice } from './conversion-approval-notice.js';
 import { NOTICE_TEXT, runConversionApproval } from './conversion-approval-run.js';
 import { requireApprovalPermission } from './conversions-definition.js';
 
@@ -59,24 +59,25 @@ affiliateUnsyncedRewards.post(
     const unsynced = await getUnsyncedReward(c.env.DB, input);
     const changed = () => c.json({ success: false, code: 'VERSION_CONFLICT', error: 'ほかの人が、この成果の判断を変えました。読み直してください' }, 409);
     if (!unsynced) {
-      const notice = await getApprovalNotice(c.env.DB, input);
-      if (!notice) return notFound();
       const left = (kind: keyof typeof RETRY_NOTICE_TEXT, status: 409 | 422) =>
         c.json({ success: false, code: `REWARD_NOTICE_${kind.toUpperCase()}`, error: RETRY_NOTICE_TEXT[kind] }, status);
-      if (notice.kind !== 'refused') return left(notice.kind, 409);
       // 残っているのは知らせだけ。承認の後の処理（マイル・タグ・シナリオ）は通さず、送る口だけを動かす。
-      const sent = await notifyApprovalOnce(c.env.DB, c.env, eventId, notice.approvedAt).catch((cause: unknown) => {
+      const resent = await resendApprovalNotice(c.env.DB, c.env, input).catch((cause: unknown) => {
         audit('failed', 'unverified');
         throw cause;
       });
-      if (sent === 'sent') {
+      if (resent.kind === 'missing') return notFound();
+      if (resent.kind === 'waiting') return left(resent.notice, 409);
+      if (resent.kind === 'sent') {
         audit('success', 'notice_sent');
         return c.json({ success: true, data: { eventId } });
       }
-      // 送れなかったのは、送る直前に判断が変わっていたためかもしれない。
-      const lost = sent === 'refused' && await getApprovalNotice(c.env.DB, input) === null;
-      audit('failed', lost ? 'refused' : `notice_${sent}`);
-      return lost ? changed() : left(sent, 422);
+      if (resent.kind === 'changed') {
+        audit('failed', 'refused');
+        return changed();
+      }
+      audit('failed', `notice_${resent.notice}`);
+      return left(resent.notice, 422);
     }
     if (!unsynced.fixable) {
       return c.json({ success: false, code: 'UNSYNCED_NOT_FIXABLE', error: '紹介者が外れているため、ここでは直せません。運営へお問い合わせください' }, 409);
