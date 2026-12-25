@@ -81,7 +81,7 @@ async function recordedNotice(db: D1Database, key: string): Promise<ApprovalNoti
 }
 
 /**
- * 知らせだけを送り直した結果。
+ * 知らせだけをもう一度送った結果。
  * missing は、この店に済んでいない知らせの記録が無い。waiting は、送る前から送っている途中か届いたか分からない物で、送っていない。
  * changed は、送る直前に判断が変わっていた。left は送ろうとして済まなかった。
  */

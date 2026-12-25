@@ -270,7 +270,7 @@ describe('LINE の知らせだけが済まない時', () => {
   const noticeOnly = () => send('/api/conversions/events/ev/approval', 'PATCH', { status: 'approved', expectedStatus: 'approved', only: 'notice' });
   const tagged = () => n("SELECT COUNT(*) AS n FROM friend_tags WHERE tag_id = 'tag-a'");
 
-  it('普段の承認：知らせだけの印で送り直すと、知らせだけを送り、手で外したタグを付け直さず、マイルも増やさない', async () => {
+  it('普段の承認：知らせだけの印で送り直すと、知らせだけを送り、手で取り除いたタグをもう一度付けず、マイルも増やさない', async () => {
     sqlite.raw.exec("UPDATE affiliate_offers SET tag_id = 'tag-a'");
     push.mockRejectedValueOnce(lineError(400)).mockRejectedValueOnce(lineError(400));
     expect((await single('approved', 'pending')).body.code).toBe('approval_notice_incomplete');

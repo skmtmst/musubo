@@ -136,7 +136,7 @@ async function readDecision(db: D1Database, eventId: string): Promise<SavedDecis
 
 /**
  * 承認の後の処理が済み、知らせだけが残った成果の知らせを送り直す。マイル・タグ・シナリオ・報酬の記録は動かさない。
- * 手で外したタグを付け直さないため、知らせだけの印が付いた送り直しはここを通す。
+ * 人が取り除いたタグをもう一度付けないため、知らせだけの印が付いた送り直しはここを通す。
  * 今の承認で知らせを一度も送ろうとしていない時だけは、後の処理が済んでいないので、いつもの送り直しへ回す。
  */
 export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string): Promise<ApprovalRun> {
