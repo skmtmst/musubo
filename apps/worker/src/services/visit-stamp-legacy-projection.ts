@@ -75,9 +75,12 @@ export async function projectLegacyMilestoneState(db: D1Database, ctx: StampIssu
     if (settings.completion !== 'next_card' || !settings.nextCardId) {
       const fullCount = Math.floor((remaining - 1) / slotCount);
       const start = ordinal;
-      for (let o = start + fullCount - 1; o >= Math.max(start, start + fullCount - 21) && closedNewestFirst.length < 21; o--) {
-        closedNewestFirst.push(projectedCard(currentCard, settings, o, slotCount, 'closed', now));
+      const newestTier: VisitStampIssuedCard[] = [];
+      for (let o = start + fullCount - 1; o >= Math.max(start, start + fullCount - 21); o--) {
+        newestTier.push(projectedCard(currentCard, settings, o, slotCount, 'closed', now));
       }
+      closedNewestFirst.unshift(...newestTier);
+      if (closedNewestFirst.length > 21) closedNewestFirst.length = 21;
       totalClosed += fullCount;
       ordinal += fullCount;
       remaining -= fullCount * slotCount;
@@ -104,8 +107,6 @@ export async function projectLegacyMilestoneState(db: D1Database, ctx: StampIssu
       currentSeries = nextSeries;
       goals = 0;
       ordinal = 1;
-      const nextSettings = JSON.parse(currentCard.settings_json) as VisitStampSettings;
-      remaining += nextSettings.receiptBonus ?? 0;
     } else {
       ordinal += 1;
     }
