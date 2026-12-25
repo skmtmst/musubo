@@ -201,10 +201,13 @@ describe('本人の統合と、手で取消をした決めごとの分', () => {
     `INSERT INTO friends (id, line_user_id, display_name, line_account_id, created_at) VALUES (?, ?, ?, 'acc-1', '2026-07-01T00:00:00.000Z')`,
   ).run(id, `U-${id}`, `見本-${id}`);
   /** 紹介者を紹介した人を、別の友だちへ付け替える。 */
-  const moveUpper = (friendId: string) => sqlite.raw.exec(`
-    INSERT INTO affiliates (id, name, code, friend_id, tenant_id, line_account_id, notify_on_conversion) VALUES ('aff-${friendId}', '別の紹介', 'CODE-${friendId}', '${friendId}', 'tenant-1', 'acc-1', 0);
-    INSERT INTO affiliate_links (id, affiliate_id, ref_code, line_account_id, offer_id, created_at) VALUES ('link-${friendId}', 'aff-${friendId}', 'ref-${friendId}', 'acc-1', NULL, '2026-07-01');
-    UPDATE ref_tracking SET ref_code = 'ref-${friendId}' WHERE id = 'rt-1';`);
+  const moveUpper = (friendId: string) => {
+    sqlite.raw.prepare(`INSERT INTO affiliates (id, name, code, friend_id, tenant_id, line_account_id, notify_on_conversion) VALUES (?, '別の紹介', ?, ?, 'tenant-1', 'acc-1', 0)`)
+      .run(`aff-${friendId}`, `CODE-${friendId}`, friendId);
+    sqlite.raw.prepare(`INSERT INTO affiliate_links (id, affiliate_id, ref_code, line_account_id, offer_id, created_at) VALUES (?, ?, ?, 'acc-1', NULL, '2026-07-01')`)
+      .run(`link-${friendId}`, `aff-${friendId}`, `ref-${friendId}`);
+    sqlite.raw.prepare(`UPDATE ref_tracking SET ref_code = ? WHERE id = 'rt-1'`).run(`ref-${friendId}`);
+  };
 
   it('統合の前に手で取消をした決めごとの分は、統合の後の却下→再承認でも付け直さない', async () => {
     rules();

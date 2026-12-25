@@ -66,7 +66,7 @@ export async function conversionGrantManuallyRevoked(db: D1Database, programId: 
  * その成果の承認で、同じ決めごとから同じ人へ付けた分を、前の承認の時にスタッフが手で取消をしたか。
  * 付けたきっかけが musubo の承認の出来事で、同じ成果の物だけを数える（外から同じ形で届いた出来事は数えない）。
  * 同じ人は、同じ友だちか、今の本人（統合先）に付けた分か、今その本人に統合されている友だちに付けた分。
- * 統合の前に友だちへ付けて取り消した分も、統合の後に同じ人として数える。統合を解いた友だちは、別の人として数えない。
+ * 統合の前に友だちへ付けて取消をした分も、統合の後に同じ人として数える。統合を解いた友だちは、別の人として数えない。
  */
 export async function conversionRuleGrantManuallyRevoked(db: D1Database, input: {
   programId: string;
