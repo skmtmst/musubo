@@ -141,6 +141,20 @@ describe('付与の取消をした時の山と台帳', () => {
     expect(await books()).toMatchObject({ ledger: -20, lots: 0 });
   });
 
+  it('引き直しが足りなかった付与の交換を2件返しても、引き直した分より多くは山へ戻さない', async () => {
+    const first = await grant(50, 1);
+    const second = await grant(10, 2);
+    const a = await redeem(30);
+    const b = await redeem(20);
+    expect(lot(first.id).status).toBe('exhausted');
+    await cancelByRule(first);
+    expect(await books()).toMatchObject({ ledger: -40, lots: 0 });
+    await refundMileageRewardRedemption(db, { redemptionId: a, reason: '返す' });
+    await refundMileageRewardRedemption(db, { redemptionId: b, reason: '返す' });
+    expect([lot(second.id).remaining, lot(first.id).status]).toEqual([10, 'void']);
+    expect(await books()).toMatchObject({ ledger: 10, lots: 10 });
+  });
+
   it('この仕組みの前に閉じた山（引き直しの記録が無い物）には触らず、交換を返しても今までどおり戻さない', async () => {
     const first = await grant(50, 1);
     const second = await grant(100, 2);
