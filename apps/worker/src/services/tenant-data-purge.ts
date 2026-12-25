@@ -3,11 +3,15 @@ import {
   listTenantsDueForPurge,
   markExpiredTrialRetentionAnchors,
   markTenantDataPurged,
+  PURGE_CYCLE_BREAKS,
+  purgeKeepReferencedCondition,
+  purgeTableReferencesItself,
   purgeTablesChildFirst,
   recordTenantDataPurgeAudit,
   recordAuditEvent,
   retentionCutoff,
   RETENTION_R2_KEY_COLUMNS,
+  tenantDueForPurgeCondition,
   tenantScopeCondition,
   toJstString,
   type TenantRetention,
@@ -112,6 +116,9 @@ const DELETE_GUARD_CODES: ReadonlyArray<[string, string]> = [
   ['published scenario versions cannot be deleted', 'immutable_scenario_version'],
 ];
 
+/** 文を流すその時点で、統括がまだ削除の対象か。`?` は統括ID・今の時刻・保存期限の境目。 */
+const STILL_DUE = ` AND EXISTS (SELECT 1 FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')})`;
+
 function deleteFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   return DELETE_GUARD_CODES.find(([guard]) => message.includes(guard))?.[1] ?? 'delete_failed';
@@ -185,7 +192,7 @@ interface OneTenantResult {
   deletedObjects: number;
   failedObjects: number;
   finished: boolean;
-  failure?: { table: string; failureCode: string; r2DeletedBeforeFailure: number };
+  failure?: { table: string; failureCode: string; r2DeletedBeforeFailure: number; failedObjects?: number };
 }
 
 /**
@@ -212,6 +219,7 @@ async function purgeOneTenant(
   out: OneTenantResult,
 ): Promise<OneTenantResult> {
   const startedAt = now;
+  const cutoff = retentionCutoff(now);
   const byTable: Record<string, number> = {};
   let remaining = budget;
   // 816の実行者がR2を操作中なら、台帳も参照も残して次回へ回す。
@@ -236,9 +244,14 @@ async function purgeOneTenant(
     }
     // 回答フォームだけ統括またぎの使い回しを守る条件にする（? が1つ増える）。
     const sharedForm = table === 'forms';
-    const condition = sharedForm ? formsPurgeCondition() : tenantScopeCondition(table);
-    const tenantParams = sharedForm ? [tenant.id, tenant.id] : [tenant.id];
+    // まだ指されている行は残す。指されたまま消すと外部キーに拒まれて止まるか、残す記録が消える。
+    // 最後に、文を流すその時点でも統括が削除の対象のままかを確かめる。途中で契約に戻ったら何も消さない。
+    const condition = (sharedForm ? formsPurgeCondition() : tenantScopeCondition(table))
+      + purgeKeepReferencedCondition(table) + STILL_DUE;
+    const tenantParams = [...(sharedForm ? [tenant.id, tenant.id] : [tenant.id]), tenant.id, now, cutoff];
     const keyColumns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
+    // 訂正・取り消しのように同じ表の行を指す表は、指す側から順に消すので、1文で上限に届かなくても続ける。
+    const peelsInLayers = purgeTableReferencesItself(table);
 
     for (;;) {
       const chunk = Math.min(ROWS_PER_STATEMENT, remaining);
@@ -251,13 +264,20 @@ async function purgeOneTenant(
       // 読む順と消す順を rowid で揃えるので、両者は必ず同じ行を指す。
       let r2DeletedBeforeFailure = 0;
       if (keyColumns.length > 0) {
-        const objects = await deleteR2Objects(env, table, condition, keyColumns, tenant.id, chunk);
+        const objects = await deleteR2Objects(env, table, condition, keyColumns, tenantParams, chunk);
         out.deletedObjects += objects.deleted;
         r2DeletedBeforeFailure = objects.deleted;
         out.failedObjects += objects.failed;
-        if (objects.failed > 0 && (table === 'form_submission_files' || table === 'media' || table === 'media_versions' || table === 'hq_media_publications' || table === 'hq_media_storage_reservations')) {
-          // 次回も削除を再試行できるよう、R2 キーと親行への参照を保つ。
+        if (objects.failed > 0) {
+          // 画像を消せないまま行を消すと、鍵の記録が無くなって二度と消せない。
+          // 行と親への参照を残して止め、次の回に同じ所からやり直す。止めたことは件数と理由だけ監査に残す。
           out.finished = false;
+          out.failure = {
+            table,
+            failureCode: env.IMAGES ? 'r2_delete_failed' : 'r2_unavailable',
+            r2DeletedBeforeFailure: 0,
+            failedObjects: objects.failed,
+          };
           break tables;
         }
       }
@@ -270,15 +290,7 @@ async function purgeOneTenant(
               SELECT ${table}.rowid FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?
             )`,
         ).bind(...tenantParams, chunk);
-        const cycleParents: Record<string, { parent: string; columns: string[]; scope: string }> = {
-          hq_template_versions: { parent: 'hq_templates', columns: ['current_version_id'], scope: 'tenant_id = ?' },
-          action_score_rule_versions: { parent: 'action_score_rule_sets', columns: ['current_draft_version_id', 'current_published_version_id'], scope: 'line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = ?)' },
-          automation_versions: { parent: 'automation_definitions', columns: ['current_draft_version_id', 'current_published_version_id'], scope: 'line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = ?)' },
-          common_action_versions: { parent: 'common_actions', columns: ['current_draft_version_id', 'current_published_version_id'], scope: 'line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = ?)' },
-          mileage_reward_versions: { parent: 'mileage_rewards', columns: ['current_draft_version_id', 'current_published_version_id'], scope: 'line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = ?)' },
-          banner_images: { parent: 'banner_generations', columns: ['reference_image_id'], scope: 'tenant_id = ?' },
-        };
-        const cycle = cycleParents[table];
+        const cycleClears = PURGE_CYCLE_BREAKS.filter((cut) => cut.table === table && cut.clear);
         const batch: D1PreparedStatement[] = [];
         if (GUARDED_PURGE_TABLES.has(table)) {
           batch.push(env.DB.prepare(`INSERT INTO tenant_purge_guard (tenant_id, table_name)
@@ -296,11 +308,11 @@ async function purgeOneTenant(
               )
             )`).bind(tenant.id, tenant.id, ...tenantParams, chunk));
         }
-        if (cycle) {
+        for (const cut of cycleClears) {
           // 対象の版だけ参照を外し、削除と同じ batch で確定する。
-          for (const column of cycle.columns) {
-            batch.push(env.DB.prepare(`UPDATE ${cycle.parent} SET ${column} = NULL
-              WHERE ${cycle.scope} AND ${column} IN (
+          for (const column of cut.columns) {
+            batch.push(env.DB.prepare(`UPDATE ${cut.referrer} SET ${column} = NULL
+              WHERE ${cut.clear} AND ${column} IN (
                 SELECT ${table}.id FROM ${table} WHERE ${table}.rowid IN (
                   SELECT ${table}.rowid FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?
                 )
@@ -331,10 +343,16 @@ async function purgeOneTenant(
         remaining -= changes;
       }
       // 上限ちょうどで切れた場合も、次の回が同じ表をもう一度見る。
-      if (changes < chunk) break;
+      if (changes === 0 || (changes < chunk && !peelsInLayers)) break;
     }
   }
 
+  if (out.finished) {
+    // 最後の表まで来ても、途中で契約に戻っていたら消し終えた扱いにしない。
+    const due = await env.DB.prepare(`SELECT 1 AS due FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')}`)
+      .bind(tenant.id, now, cutoff).first();
+    if (!due) out.finished = false;
+  }
   const finishedAt = out.finished ? now : null;
   try {
     await recordTenantDataPurgeAudit(
@@ -366,7 +384,7 @@ async function purgeOneTenant(
     out.failure ??= { table: 'tenant_data_purge_audit', failureCode: 'audit_failed', r2DeletedBeforeFailure: 0 };
     logger.error('tenant_data_purge.audit_failed');
   }
-  if (out.finished) await markTenantDataPurged(env.DB, tenant.id, now);
+  if (out.finished && !(await markTenantDataPurged(env.DB, tenant.id, now))) out.finished = false;
 
   return out;
 }
@@ -376,7 +394,7 @@ async function deleteR2Objects(
   table: string,
   condition: string,
   columns: string[],
-  tenantId: string,
+  params: unknown[],
   chunk: number,
 ): Promise<{ deleted: number; failed: number }> {
   const selected = await env.DB
@@ -384,7 +402,7 @@ async function deleteR2Objects(
       `SELECT ${columns.map((column) => `${table}.${column}`).join(', ')}
          FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?`,
     )
-    .bind(tenantId, chunk)
+    .bind(...params, chunk)
     .all<Record<string, string | null>>();
 
   const keys = [...new Set((selected.results ?? [])
