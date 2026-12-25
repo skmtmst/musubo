@@ -263,3 +263,9 @@ html:root .single[data-padding='none'] { padding:0; }
 html:root .multi[data-height='short'] { min-height:var(--tpl-nm-textarea-h); }
 html:root .multi[data-area-padding='inline'] { padding:0 var(--tpl-field-pad-x); }
 html:root .multi[data-area-padding='md'] { padding:var(--space-8) var(--space-12); }
+
+/* 店舗共用端末（StoreDeviceShell が付与）では文字・数値の1行入力も選択欄と同じ44pxにそろえる。PCには一切当たらない。 */
+html:root[data-store-device='true'] .single {
+  height: 44px;
+  min-height: 44px;
+}

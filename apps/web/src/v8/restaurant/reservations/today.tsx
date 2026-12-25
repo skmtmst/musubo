@@ -128,7 +128,6 @@ function shortFloorCustomerLabel(item: RestaurantReservation, wide: boolean): st
   if (!raw) return `${item.guest_count}名`
   if (wide) return `${raw} ${item.guest_count}名`
   const parts = raw.split(/[\s　]+/).filter(Boolean)
-  if (parts.length >= 2 && parts[0] === '見本') return parts[1]
   return parts[0] ?? raw
 }
 
@@ -589,7 +588,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                 </div><div className={styles.nextActions}><ReservationSource value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
               </DisclosureItem>
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
-                <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(pendingCustomerLabel(item.customer_name))}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>
+                <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>
                 <ReservationAllergyTodayList
                   items={allergyNotices.map(({ item, notice }) => ({
                     id: item.id,
@@ -614,15 +613,6 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
       </div>
     </>
   )
-}
-
-/** 承認待ち一覧の短い呼び名。「見本 鈴木」のように先頭が「見本」で後ろが苗字のときは「見本 鈴木」まで残す。 */
-function pendingCustomerLabel(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length >= 2 && parts[0] === '見本' && !/^\d+$/.test(parts[1]!)) {
-    return `${parts[0]} ${parts[1]}`
-  }
-  return parts[0] ?? name
 }
 
 /** 来店中・退店済み・終了の予約。 */

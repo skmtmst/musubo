@@ -5,7 +5,7 @@ import { normalizePhone, phoneProblem, seatBoardEntry, withHonorific } from '@li
 import { datetimeLocalJstToUtcIso, jstDateTimeLocal, jstCalendar } from '@/lib/jst-datetime'
 
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Download } from 'lucide-react'
 import { Field } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
@@ -84,6 +84,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   onRestore: (id: string) => void | Promise<unknown>
 }) {
   const storeDevice = useIsStoreDevice()
+  const editFormId = useId()
   const initialReservation = useRef<{ id: string; version: number } | null>(null)
   if (reservation && initialReservation.current?.id !== reservation.id) {
     initialReservation.current = { id: reservation.id, version: reservation.customer_version ?? 1 }
@@ -206,9 +207,12 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     <SaveErrorScope errors={fields}><RsDialog
       noValidate
       open
+      formId={storeDevice ? editFormId : undefined}
+      actionsPlacement={storeDevice ? 'footer' : 'body'}
+      bodyOffset={storeDevice ? 0 : undefined}
       title={hold ? `押さえ（${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}）` : `${withHonorific(reservation.customer_name)}の予約${canWrite ? 'を変更' : ''}`}
       width={600}
-      top={120}
+      top={storeDevice ? 16 : 120}
       busy={busy}
       dirty={reservation && JSON.stringify(allergies) !== JSON.stringify(reservationAllergies(reservation)) ? true : undefined}
       onCancel={onClose}
@@ -237,7 +241,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             )
           ) : null}
           <Button type="button" onClick={onClose} disabled={busy || savingSelf || restoringSelf}>{canWrite && !hold ? 'キャンセル' : '閉じる'}</Button>
-          {canWrite && !hold ? <Button type="submit" variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere}><Check aria-hidden="true" />保存する</Button> : null}
+          {canWrite && !hold ? <Button type="submit" form={storeDevice ? editFormId : undefined} variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere}><Check aria-hidden="true" />保存する</Button> : null}
         </>
       )}
     >

@@ -439,7 +439,7 @@ describe('今日の予約・右端56px帯・座席表とPC画面の不変性', (
       }),
       makeReservation({
         id: 'res-suzuki',
-        customer_name: '見本 鈴木',
+        customer_name: '鈴木 太郎',
         table_id: 'table-t1',
         status: 'pending',
         starts_at: '2026-10-01T09:30:00.000Z',
@@ -479,7 +479,7 @@ describe('今日の予約・右端56px帯・座席表とPC画面の不変性', (
     expect(within(axisGroup).queryByRole('button', { name: '月' })).toBeNull()
     expect(screen.queryByRole('button', { name: '印刷' })).toBeNull()
     expect(screen.queryByText('つながる先')).toBeNull()
-    expect(screen.getByText('・承認待ちが 1 件（見本 鈴木さん・LINE）')).toBeTruthy()
+    expect(screen.getByText('・承認待ちが 1 件（鈴木さん・LINE）')).toBeTruthy()
 
     // 1080幅相当（useSideRail=false）でも店舗端末では右端の data-today-rail に畳める
     const side = screen.getByRole('region', { name: '今日の確認' })
@@ -1154,21 +1154,33 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
     const onSave = vi.fn(async () => ({ saved: true }))
 
     render(
-      <EditReservationDialog
-        accountId="account-shibuya"
-        allergyAccountId={null}
-        staffRole="staff"
-        reservation={makeReservation({ customer_phone: '***-****-5678' })}
-        tables={sampleTables}
-        courses={[priceStrippedCourse]}
-        busy={false}
-        canWrite
-        onClose={vi.fn()}
-        onSave={onSave}
-        onCancelReservation={vi.fn()}
-        onRestore={vi.fn()}
-      />,
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <EditReservationDialog
+            accountId="account-shibuya"
+            allergyAccountId={null}
+            staffRole="staff"
+            reservation={makeReservation({ customer_phone: '***-****-5678' })}
+            tables={sampleTables}
+            courses={[priceStrippedCourse]}
+            busy={false}
+            canWrite
+            onClose={vi.fn()}
+            onSave={onSave}
+            onCancelReservation={vi.fn()}
+            onRestore={vi.fn()}
+          />
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
     )
+
+    const dialog = screen.getByRole('dialog')
+    const dialogBody = dialog.querySelector('[data-window-body]') as HTMLElement
+    const dialogFooter = dialog.querySelector('[data-window-actions]') as HTMLElement
+    expect(within(dialogFooter).getByRole('button', { name: '予約を取り消す' })).toBeTruthy()
+    expect(within(dialogFooter).getByRole('button', { name: 'キャンセル' })).toBeTruthy()
+    expect(within(dialogFooter).getByRole('button', { name: '保存する' })).toBeTruthy()
+    expect(within(dialogBody).queryByRole('button', { name: '保存する' })).toBeNull()
 
     const phoneField = screen.getByLabelText('電話番号') as HTMLInputElement
     expect(phoneField.value).toBe('')
