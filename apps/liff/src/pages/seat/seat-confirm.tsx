@@ -4,7 +4,9 @@ import Button from '../../components/ui/button/index.js';
 import { useEffect, useState } from 'react';
 import PrivacyNote from '../../components/ui/privacy-note.js';
 import { changeRule, courseTotalText, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
-import { jstDate, withHonorific,defaultRestaurantReservationForm,type RestaurantReservationForm } from '@line-crm/shared'
+import { jstDate, withHonorific,defaultRestaurantReservationForm,restaurantReservationAllergyAnswer,type RestaurantReservationForm,type RestaurantReservationAllergy } from '@line-crm/shared'
+import AllergyField from '../../components/allergy-choices.js';
+import type { AllergyDraft } from '../../lib/allergy-choice.js';
 
 
 /**
@@ -20,7 +22,7 @@ export default function SeatConfirm({
   courseName,
   coursePrice,
   customerName,
-  definition=defaultRestaurantReservationForm(),onName,birthday='',onBirthday,allergy='',onAllergy,
+  definition=defaultRestaurantReservationForm(),onName,birthday='',onBirthday,allergy,allergyOptions=[],savedAllergy,onAllergy,allergyError=null,busy=false,
   startsAt,
   endsAt,
   guestCount,
@@ -44,7 +46,18 @@ export default function SeatConfirm({
   /** コースの1名の料金（税込）。分からないときは合計を出さない。 */
   coursePrice?: number | null;
   customerName: string;
-  definition?:RestaurantReservationForm;onName?:(value:string)=>void;birthday?:string;onBirthday?:(value:string)=>void;allergy?:string;onAllergy?:(value:string)=>void;
+  definition?:RestaurantReservationForm;onName?:(value:string)=>void;birthday?:string;onBirthday?:(value:string)=>void;
+  /** 新しい予約で選んでいるアレルギー。 */
+  allergy?:AllergyDraft;
+  /** お店の候補（管理画面と同じ一覧）。 */
+  allergyOptions?:readonly string[];
+  /** 変更のときに見せる、前の予約の答え（変えられない）。 */
+  savedAllergy?:{allergies?:RestaurantReservationAllergy[]|null;allergyNote?:string|null};
+  onAllergy?:(value:AllergyDraft)=>void;
+  /** アレルギーの欄の直す所。 */
+  allergyError?:string|null;
+  /** 送っている間は選び直せない。 */
+  busy?:boolean;
   startsAt: string;
   endsAt: string;
   guestCount: number;
@@ -151,9 +164,11 @@ export default function SeatConfirm({
             />
           </dd>
         </div>}
-        {field('allergy').enabled&&<div className="contents"><dt className="shrink-0 text-[13px] leading-5 text-liff-sub"><FieldLabel htmlFor="seat-allergy" required={field('allergy').required}>{field('allergy').label}</FieldLabel></dt><dd className="min-w-0 flex-1">{reschedule?<span>{allergy||'なし'}</span>:<TextInput id="seat-allergy" value={allergy} maxLength={200} required={field('allergy').required} onChange={e=>onAllergy?.(e.target.value)} placeholder="例：乳製品（ない場合は「なし」）" />}</dd></div>}
+        {field('allergy').enabled&&<div className="contents"><dt className="shrink-0 text-[13px] leading-5 text-liff-sub [&>div]:flex-wrap [&_label]:whitespace-nowrap">{reschedule?field('allergy').label:<FieldLabel htmlFor="seat-allergy" required={field('allergy').required}>{field('allergy').label}</FieldLabel>}</dt><dd className="min-w-0 flex-1">{reschedule||!allergy
+          ? <span className="block break-words text-[13px] leading-5 font-semibold text-ink">{restaurantReservationAllergyAnswer(savedAllergy??{}).text??'未回答'}</span>
+          : <AllergyField id="seat-allergy" required={field('allergy').required} options={allergyOptions} value={allergy} onChange={next=>onAllergy?.(next)} disabled={busy} error={allergyError} />}</dd></div>}
       </dl>
-      {field('note').enabled&&<div className="flex flex-col gap-1.5">
+      {field('note').enabled&&<div className="mt-3.5 flex flex-col gap-1.5">
         <FieldLabel htmlFor="seat-note" required={field('note').required}>{field('note').label}</FieldLabel>
         {reschedule ? (
           <p className="flex h-9 items-center truncate rounded-(--liff-radius) bg-canvas px-3 text-sm text-ink outline outline-1 -outline-offset-1 outline-liff-line-strong">
@@ -172,7 +187,7 @@ export default function SeatConfirm({
         )}
         {!reschedule && <FieldCount value={note} max={200} />}
       </div>}
-      <ul className="flex flex-col gap-1 rounded-(--liff-radius) bg-liff-off-bg p-3 text-xs leading-[18px] text-liff-sub">
+      <ul className="mt-3.5 flex flex-col gap-1 rounded-(--liff-radius) bg-liff-off-bg p-3 text-xs leading-[18px] text-liff-sub">
         <li>{`・${changeRule(startsAt, cancelDeadlineMinutesBefore, timeZone, now)}`}</li>
         <li>{`・${late}`}</li>
       </ul>

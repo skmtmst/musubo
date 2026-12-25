@@ -1,5 +1,5 @@
 /** LIFF と管理画面の見本で共有する入力の形。通信・送信は呼ぶ側が持つ。 */
-import { useEffect, useLayoutEffect, useState, useRef, forwardRef, type InputHTMLAttributes, type ReactNode, type LabelHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, forwardRef, type InputHTMLAttributes, type ButtonHTMLAttributes, type ReactNode, type LabelHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type Ref } from 'react'
 import { PREFECTURES, type FormInputBlock, type FormFileAnswer } from '@line-crm/shared'
 import Button from '../ui/button/index'
 import Icon from '../ui/icon'
@@ -75,6 +75,21 @@ export function FormTextControl({ block, value, onChange, ...props }: {
 
 export function FormSelectControl({ children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <div className={styles.wrap}><select {...props} className={`${styles.input} ${styles.select}`}>{children}</select><span className={styles.endIcon}><FieldIcon mark="chevron" /></span></div>
+}
+
+/**
+ * 押すと下の窓で選ぶ欄。入力欄と同じ高さ・枠・角で、右端に下向きの矢印。
+ * 選んだ中身は切らずに折り返して全部見せる。未選択は薄い字の案内。
+ */
+export function FormPickerButton({ value, placeholder, className = '', ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 'children'> & {
+  /** 選んだ中身。品目の並びを渡すと、品目ごとにまとめて区切りの後ろで折り返す（1つが1行に入り切らない時だけ中で折る）。 */
+  value: string | readonly string[];
+  placeholder: string;
+}) {
+  const items = typeof value === 'string' ? (value ? [value] : []) : value;
+  return <div className={styles.wrap}><button type="button" {...props} className={`${styles.input} ${styles.picker} ${className}`}>
+    {items.length ? <span className={styles.pickerValue}>{items.map((item, index) => <span key={index} className={styles.pickerItem}>{index < items.length - 1 ? `${item}、` : item}</span>)}</span> : <span className={styles.pickerPlaceholder}>{placeholder}</span>}
+  </button><span className={styles.endIcon}><FieldIcon mark="chevron" /></span></div>
 }
 
 export function FormChoiceRow({ children, selected }: { children: ReactNode; selected: boolean }) {
