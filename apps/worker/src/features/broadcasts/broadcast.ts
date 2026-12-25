@@ -1111,26 +1111,27 @@ async function processQueuedBroadcastBatches(
     sql: `SELECT f.id, f.line_platform_user_id AS line_user_id, f.display_name FROM friends f WHERE f.is_following = 1 AND COALESCE(f.is_hidden,0)=0${fixedHqAudience ? ` AND (${DELIVERY_CONSENT_ALLOWED_SQL})` : ''}`,
     bindings: [],
   }, accountId);
+  const currentAttemptNo = Number(raw.send_attempt_no ?? 1) || 1;
   const unavailable=await db.prepare(`UPDATE broadcast_send_claims SET state='failed',error_code='recipient_unavailable'
     WHERE broadcast_id=? AND (
-      (state='claimed' AND dispatched_at IS NULL)
+      (state='claimed' AND dispatched_at IS NULL AND (?=1 OR attempt_no=?))
       OR (state='failed' AND error_code IN ('line_http_429','stopped_before_dispatch') AND attempt_no=?))
       AND NOT EXISTS (SELECT 1 FROM (${currentRecipients.sql}) f WHERE f.id=friend_id)
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`)
-    .bind(broadcast.id,Number(raw.send_attempt_no ?? 1),...currentRecipients.bindings,broadcast.id,lockVersion).run();
+    .bind(broadcast.id,currentAttemptNo,currentAttemptNo,currentAttemptNo,...currentRecipients.bindings,broadcast.id,lockVersion).run();
   if(fixedHqAudience&&Number(unavailable.meta?.changes??0)>0){await holdMissingBroadcastAudience(db,{id:broadcast.id,expected:fixedHqAudience.count,known:0,started:true,expectedLockVersion:lockVersion,requireBatchLock:true});return;}
   const pending = await db.prepare(`SELECT f.id,f.line_user_id,f.display_name,c.state,c.attempt_no,c.dispatched_at,c.error_code
     FROM broadcast_send_claims c JOIN (${currentRecipients.sql}) f ON f.id=c.friend_id
     WHERE c.broadcast_id=? ${fixedHqAudience?'':`AND (
-      (c.state='claimed' AND c.dispatched_at IS NULL)
+      (c.state='claimed' AND c.dispatched_at IS NULL AND (?=1 OR c.attempt_no=?))
       OR (c.state='failed' AND c.error_code IN ('line_http_429','stopped_before_dispatch') AND c.attempt_no=?))`}
-    ORDER BY c.friend_id`).bind(...currentRecipients.bindings,broadcast.id,...(fixedHqAudience?[]:[Number(raw.send_attempt_no ?? 1)])).all<{
+    ORDER BY c.friend_id`).bind(...currentRecipients.bindings,broadcast.id,...(fixedHqAudience?[]:[currentAttemptNo,currentAttemptNo,currentAttemptNo])).all<{
       id:string; line_user_id:string; display_name:string|null;state:string;attempt_no:number;dispatched_at:string|null;error_code:string|null;
     }>();
   if(fixedHqAudience&&(!accountId||pending.results.length!==fixedHqAudience.count||await broadcastAudienceToken(accountId,pending.results)!==fixedHqAudience.recipientToken)){
     await holdMissingBroadcastAudience(db,{id:broadcast.id,expected:fixedHqAudience.count,known:0,started:true,expectedLockVersion:lockVersion,requireBatchLock:true});return;
   }
-  const friends = fixedHqAudience?pending.results.filter(row=>(row.state==='claimed'&&row.dispatched_at===null)||(row.state==='failed'&&['line_http_429','stopped_before_dispatch'].includes(row.error_code??'')&&row.attempt_no===Number(raw.send_attempt_no??1))):pending.results;
+  const friends = fixedHqAudience?pending.results.filter(row=>(row.state==='claimed'&&row.dispatched_at===null&&(currentAttemptNo===1||row.attempt_no===currentAttemptNo))||(row.state==='failed'&&['line_http_429','stopped_before_dispatch'].includes(row.error_code??'')&&row.attempt_no===currentAttemptNo)):pending.results;
   const audienceCount = await db.prepare('SELECT COUNT(*) AS n FROM broadcast_send_claims WHERE broadcast_id=?')
     .bind(broadcast.id).first<{n:number}>();
   const progressBase = Number(audienceCount?.n ?? 0) - friends.length;

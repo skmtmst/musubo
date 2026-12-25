@@ -1,6 +1,7 @@
 import { readRestaurantFollowupResourceManagement } from '../services/restaurant-followup-resource-management.js';
 import {defaultWindow} from './automation-execution-window.js';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
+import { BLOCKED_FRIEND_CODE, BLOCKED_FRIEND_MESSAGE } from '../services/blocked-friend-send-stop.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { automationTabCounts } from '../services/tab-counts.js';
 import { Hono } from 'hono';
@@ -247,6 +248,7 @@ function actionLabels(value: string | null): string[] {
 }
 
 function safeFailureReason(code: string | null, failedAction: string | null): string {
+  if (code === BLOCKED_FRIEND_CODE) return BLOCKED_FRIEND_MESSAGE;
   if (code === 'line_api_error') return 'LINEへの送信を完了できませんでした';
   if (code?.startsWith('webhook_')) return '外部連携先が応答しませんでした';
   if (code === 'common_action_version_missing') return '使う共通アクションの版を確認してください';
@@ -313,11 +315,15 @@ function mapExecutionRun(row: {
   duration_ms: number | null;
   successful_actions: string | null;
   skipped_actions: string | null;
+  blocked_actions?: string | null;
   failed_action: string | null;
   failure_code: string | null;
 }, holdReason: string | null = null): AutomationExecutionRun {
   const successfulActions = actionLabels(row.successful_actions);
-  const skippedActions = actionLabels(row.skipped_actions);
+  const blockedActions = actionLabels(row.blocked_actions ?? null);
+  // 送らなかった処理は理由つきで出すので、「見送り」には重ねない。
+  const skippedActions = actionLabels(row.skipped_actions).filter((label) => !blockedActions.includes(label));
+  const blockedNote = blockedActions.length ? `${blockedActions.join('／')}は${BLOCKED_FRIEND_MESSAGE}` : null;
   const failedAction = row.failed_action ? automationActionLabel(row.failed_action) : null;
   const failureReason = safeFailureReason(row.failure_code, failedAction);
   // domainの `waiting` は待機(wait)と失敗の再試行待ちを兼ねる。
@@ -337,8 +343,8 @@ function mapExecutionRun(row: {
     : row.status === 'failed'
       ? failureReason
       : row.status === 'partial'
-        ? [successfulActions.join('／'), skippedActions.length ? `${skippedActions.join('／')}は見送り` : null, failedAction ? failureReason : null].filter(Boolean).join('。') || null
-        : [successfulActions.join('／') || null, pendingReason].filter(Boolean).join('。') || null;
+        ? [successfulActions.join('／'), skippedActions.length ? `${skippedActions.join('／')}は見送り` : null, blockedNote, failedAction ? failureReason : null].filter(Boolean).join('。') || null
+        : [successfulActions.join('／') || null, blockedNote, pendingReason].filter(Boolean).join('。') || null;
   return {
     id: row.id,
     ownerKind: 'automation',

@@ -164,6 +164,7 @@ export async function handleEvent(
           lineAccountId,
           replyToken: event.replyToken,
           sourceEventId: event.webhookEventId,
+          occurredAt: toJstString(new Date(event.timestamp)),
         });
         // 制限にかかったときは、ここで終わる。自動応答まで回すと、
         // 「もう押せません」と自動応答の両方が届く。

@@ -903,6 +903,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/broadcasts/{id}/cancel',
   'POST /api/broadcasts/{id}/correction',
   'POST /api/broadcasts/{id}/resume',
+  'GET /api/broadcasts/{id}/retry-scope',
   'POST /api/broadcasts/{id}/retry-failed',
   'POST /api/broadcasts/{id}/send',
   'POST /api/broadcasts/{id}/stop',

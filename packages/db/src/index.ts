@@ -13,8 +13,9 @@ export {
   getCompanySettings, isCompanyLogo, saveCompanySettings,
 } from './company-settings';
 export {
+  BEFORE_RESTORE_CODE, beforeRestoreSql, wasBeforeRestore,
   getFollowingLineUserIdsByTag, getFriendAddBreakdown, getFriendById, getFriendByLineUserId, getFriendByLineUserIdForAccount, getFriendWithFirstTrackedLinkName,
-  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
+  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, restoreFollowFromContact, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
 } from './friends/index';
 export type {
   Friend, FriendWithFirstTrackedLinkName, GetFriendsOptions, UpsertFriendInput,
@@ -81,18 +82,18 @@ export type {
   ResolvedContent, StepLike,
 } from './scenario-resolve';
 export {
-  beginBroadcastRetryAttempt, createBroadcast, createBroadcastInsight, deleteBroadcast, getBroadcastById, getBroadcastListPage,
+  beginBroadcastRetryAttempt, beginScopedBroadcastRetryAttempt, beginUnscopedBroadcastRetryAttempt, createBroadcast, createBroadcastInsight, deleteBroadcast, getBroadcastById, getBroadcastListPage,
   getBroadcasts, getPendingInsights, getQueuedBroadcasts, isBroadcastStopped, markInsightFailed, recoverStalledBroadcasts,
   requestBroadcastStop, resumeBroadcastSending, updateBroadcast, updateBroadcastBatchProgress, updateBroadcastFailedAccountIds, updateBroadcastLineRequestId,
   updateBroadcastStatus, updateInsightResult,
 } from './broadcasts/index';
 export type {
   Broadcast, BroadcastCommonVarPin, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
-  BroadcastTargetType, CreateBroadcastInput, UpdateBroadcastInput,
+  BroadcastTargetType, CreateBroadcastInput, ScopedBroadcastRetryAttemptResult, UnscopedBroadcastRetryAttemptResult, UpdateBroadcastInput,
 } from './broadcasts/index';
 export {
-  RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countRetryableRecipients, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
-  reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
+  ACTIVE_CLAIM_ACCOUNT_SQL, RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countOutOfScopeUnsentClaims, countRetryableRecipients, getBroadcastRetryScopes, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
+  readUnclaimedDedupRecipients, reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
 } from './broadcast-send-claims';
 export type {
   BroadcastLedgerCounts, BroadcastSendClaimState, MarkDispatchedInput, SettleInput,
@@ -195,7 +196,7 @@ export {
   createWebhookInteraction, deleteIncomingWebhook, deleteOutgoingWebhook, deletePendingWebhookInteraction, encryptWebhookSecret, finishWebhookInteraction,
   getActiveOutgoingWebhooksByEvent, getIncomingWebhookById, getIncomingWebhookUnmatchedById, getIncomingWebhooks, getOutgoingWebhookById, getOutgoingWebhookDeliverySummaries,
   getOutgoingWebhooks, getWebhookInteractionById, getWebhookSecretKeyStats, hasSucceededInteractionForKey, hasWebhookSecret, isKnownOutgoingEventType,
-  listFailedWebhookInteractionsForRetry, listIncomingWebhookUnmatched, listWebhookInteractions, markFailedInteractionsRetried, markStalePendingWebhookInteractions, recordIncomingWebhookUnmatched,
+  listFailedWebhookInteractionsForRetry, readScopedWebhookRetries, listIncomingWebhookUnmatched, listWebhookInteractions, markFailedInteractionsRetried, markStalePendingWebhookInteractions, recordIncomingWebhookUnmatched,
   resolveIncomingWebhookUnmatched, resolvePreviousWebhookSecret, resolveWebhookSecret, restoreIncomingWebhook, restoreOutgoingWebhook, restoreWebhookInteractionFailure,
   updateIncomingWebhook, updateIncomingWebhookConfig, updateIncomingWebhookMaskedSample, updateOutgoingWebhook, webhookKeyId,
 } from './webhooks';
@@ -265,7 +266,7 @@ export type {
   IncomingLineMessageRecord,
 } from './line-message-unsends';
 export {
-  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
+  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, isFriendAddScenarioBlocked, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
   claimInitialFriendAddActionRun, finishFriendAddActionRun, finishFriendAddEventActionRetry, listFriendAddEvents, markFriendAddEventRouting, recordFriendAddAttributionCandidate,
   recordFriendAddDelivery, recordFriendAddEvent, releaseFriendAddSendRight, touchFriendAddSendClaim,
 } from './friend-add-events';
@@ -369,7 +370,7 @@ export type {
   InboxChannel,
 } from './inbox-reads';
 export {
-  createNotification, createNotificationOnce, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts,
+  createNotification, createNotificationOnce, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts, getNotificationCenterSnapshot, markScopedNotificationsRead,
   getNotificationRuleById, getNotificationRules, getNotifications, markAllNotificationsRead, markNotificationRead, updateNotificationRule,
   updateNotificationStatus,
 } from './notifications';

@@ -8,7 +8,7 @@ import type { ScenarioSourceJob } from './source-job-types.js';
 import { scheduleRestaurantAnniversaries, restaurantAnniversaryState } from '../../services/restaurant-anniversary-followup.js';
 import { parseBroadcastMessageParts } from '../broadcasts/broadcast-message-set/index.js';
 import { reservationInstant } from '@line-crm/shared';
-import { getLineAccountById, getFriendById, parseScenarioVersionSteps, activeTenantLineAccountSql, isOperationCapabilityStopped, type ScenarioVersion } from '@line-crm/db';
+import { getLineAccountById, getFriendById, parseScenarioVersionSteps, activeTenantLineAccountSql, isOperationCapabilityStopped, wasBeforeRestore, type ScenarioVersion } from '@line-crm/db';
 
 import type { Message } from '@line-crm/line-sdk';
 import type { Env } from '../../worker-env.js';
@@ -144,7 +144,9 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
         try {
             const state = await sourceState(db, j);
             // LINE retry-keyの24時間より後は不明な送信を再実行せず止める。
-            if (!state || Date.now() - instantMs(j.scheduled_at) >= 24 * 60 * 60000) {
+            // 予約の確定と空きの案内は、ブロック中に予定時刻が来ていても今も役に立つので残す。
+            if (!state || Date.now() - instantMs(j.scheduled_at) >= 24 * 60 * 60000
+                || (!['reservation_created', 'waitlist_invited'].includes(state.trigger) && await wasBeforeRestore(db, j.friend_id, j.scheduled_at))) {
                 await db.prepare("UPDATE scenario_source_jobs SET status='cancelled',lease_until=NULL WHERE id=? AND lease_until=?").bind(j.id, lease).run();
                 continue;
             }

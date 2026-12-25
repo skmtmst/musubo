@@ -99,6 +99,8 @@ export interface RunActionRowsOptions {
    * （自動応答やフォームのように、設定の持ち主と送信する店がいつも同じ呼び出し）。
    */
   referenceOwner?: ActionReferenceOwner
+  /** お客さまからの受信をその場で処理している時だけ、その時刻。 */
+  customerReceivedAt?: string | null
   executorDependencies?: AutomationActionExecutorDependencies
 }
 
@@ -208,6 +210,8 @@ export interface RunActionsResult {
   eventBookingFailure?: { code: string; reason: string }
   /** 中身が埋まっていないため飛ばした数。 */
   skippedIncomplete: number
+  /** ブロック中のため送らなかった数。実行した数にも、1回だけの記録にも入れない。 */
+  notSent?: number
   /**
    * このアクションでシナリオの購読状態を触ったか。
    * 呼び出し側（step-delivery）が、そのあとの進行判断に使う。
@@ -425,6 +429,10 @@ export async function runActionRows(
       }
 
       const touched = await executeAction(db, action, input.friendId, options)
+      if (touched === 'not_sent') {
+        result.notSent = (result.notSent ?? 0) + 1
+        continue
+      }
       if (touched) result.scenarioTouched = true
       result.executed++
 
@@ -475,13 +483,13 @@ function sendThroughScenario(
   }
 }
 
-/** @returns シナリオの購読状態を触ったか。 */
+/** @returns シナリオの購読状態を触ったか。ブロック中で送らなかった時は `not_sent`。 */
 async function executeAction(
   db: D1Database,
   action: ScenarioActionRow,
   friendId: string,
   options: RunActionRowsOptions = {},
-): Promise<boolean> {
+): Promise<boolean | 'not_sent'> {
   const config = JSON.parse(action.config_json) as unknown
   const accountId = options.accountId ?? null
   // undefined は店が分からない呼び出し。推測で断らず、これまでの検査だけにする。
@@ -559,14 +567,14 @@ async function executeAction(
       const type = action.action_type === 'reminder'
         ? (c.op === 'stop' || c.op === 'cancel' ? 'stop_reminder' : 'start_reminder')
         : action.action_type === 'event_booking' ? 'event_booking' : 'send_message'
-      await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
+      const outcome = await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
         sourceEventId: options.sourceEventId ?? (action.repeat_on_refire === 0 ? `once:${action.fires_key ?? action.id}` : crypto.randomUUID()),
-        actionId: action.id, type, params: c,
+        actionId: action.id, type, params: c, customerReceivedAt: options.customerReceivedAt,
         writeGuard: options.referenceOwner ? friendAllowed ?? undefined : undefined,
         dependencies: options.referenceOwner
           ? sendThroughScenario(db, { scenarioId: options.referenceOwner.scenarioId, friendId }, options.executorDependencies)
           : options.executorDependencies })
-      return false
+      return outcome?.notSent ? 'not_sent' : false
     }
     default: {
       const exhaustive: never = action.action_type

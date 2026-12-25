@@ -165,6 +165,8 @@ export async function executeQuestionAnswer(
   db:D1Database,execution:WorkflowExecution,lineClient:LineClient,
   friend:{id:string;line_user_id:string},target:ResolvedAnswerTarget,choiceIndex:number,
   replyToken:string|undefined,resuming:boolean,operatorMailEnv?:Env['Bindings'],
+  /** お客さまが押した時刻。やり直しでも元の時刻を使う。 */
+  answeredAt=execution.occurredAt,
 ):Promise<boolean> {
   const question=parseQuestion(target.questionJson)
   if(!question || !question.choices[choiceIndex]) { await execution.fail();throw new Error('answer_snapshot_invalid') }
@@ -217,7 +219,7 @@ export async function executeQuestionAnswer(
             ? await runAutoReplyAction(owned, row, friend.id, { lineAccountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`, env: operatorMailEnv })
             : await runActionRows(owned, [row as import('./scenario-actions.js').ScenarioActionRow], friend.id, {
                 fires: 'pinned', accountId: target.scenarioAccountId, referenceOwner: { ...owner, ownerAccountId: target.scenarioAccountId }, sourceEventId: `${execution.sourceEventId}:${key}`,
-                executorDependencies,
+                customerReceivedAt: answeredAt, executorDependencies,
               })
           if (outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
           return outcome
@@ -240,7 +242,7 @@ export async function executeQuestionAnswer(
     && (a.choice_index ?? null)===choiceIndex)) await stage(`action:${action.id}`,async owned=>{
       const references=await validateScenarioActionReferences(db,target.scenarioAccountId,action.action_type,JSON.parse(action.config_json))
       if(!references.ok)throw new Error('answer_resource_unavailable')
-      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,referenceOwner:{...owner,ownerAccountId:target.scenarioAccountId},sourceEventId:execution.sourceEventId,executorDependencies})
+      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,referenceOwner:{...owner,ownerAccountId:target.scenarioAccountId},sourceEventId:execution.sourceEventId,customerReceivedAt:answeredAt,executorDependencies})
       if(outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
       return outcome
     })
@@ -271,7 +273,7 @@ export async function resumeQuestionAnswer(db:D1Database,input:{
   const ref={scopeId:input.scopeId,processKind:'question_answer',subjectId:input.executionId,stepKey:'__run'}
   const root=await getWorkflowStep(db,ref)
   if(!root?.input_json) throw new Error('answer_not_found')
-  const snapshot=JSON.parse(root.input_json) as {friendId:string;target:ResolvedAnswerTarget;choiceIndex:number}
+  const snapshot=JSON.parse(root.input_json) as {friendId:string;target:ResolvedAnswerTarget;choiceIndex:number;answeredAt?:string}
   const friend=await db.prepare('SELECT id,line_platform_user_id AS line_user_id,line_account_id FROM friends WHERE id=?').bind(snapshot.friendId)
     .first<{id:string;line_user_id:string;line_account_id:string|null}>()
   if(!friend || `line:${friend.line_account_id ?? 'default'}`!==input.scopeId || (snapshot.target.scenarioAccountId!==null && snapshot.target.scenarioAccountId!==friend.line_account_id))
@@ -315,19 +317,19 @@ export async function resumeQuestionAnswer(db:D1Database,input:{
   await execution.db.prepare(`UPDATE workflow_steps SET status='pending',attempt_count=0,next_attempt_at=NULL,error_code=NULL
     WHERE scope_id=? AND process_kind=? AND subject_id=? AND step_key!='__run' AND status IN ('failed','exhausted')`)
     .bind(ref.scopeId,ref.processKind,ref.subjectId).run()
-  await executeQuestionAnswer(db,execution,input.lineClient,friend,snapshot.target,snapshot.choiceIndex,undefined,true,input.operatorMailEnv)
+  await executeQuestionAnswer(db,execution,input.lineClient,friend,snapshot.target,snapshot.choiceIndex,undefined,true,input.operatorMailEnv,snapshot.answeredAt)
   return true
   }catch(error){await execution.fail();throw error}
 }
 
 /** 工程の受領記録がない押下は、人が照合するまで送達不明として扱う。 */
 export async function registerLegacyQuestionAnswers(db:D1Database,scenarioId:string,canSee:(accountId:string|null)=>Promise<boolean>):Promise<void>{
-  const logs=await db.prepare(`SELECT m.friend_id,m.content,f.line_account_id FROM messages_log m
+  const logs=await db.prepare(`SELECT m.friend_id,m.content,COALESCE(m.line_event_at,m.created_at) AS answered_at,f.line_account_id FROM messages_log m
     JOIN friends f ON f.id=m.friend_id WHERE m.source='postback' AND m.direction='incoming' AND m.content LIKE 'sq:%'
       AND (EXISTS(SELECT 1 FROM scenario_steps st WHERE st.id=m.scenario_step_id AND st.scenario_id=?)
         OR EXISTS(SELECT 1 FROM scenario_versions sv WHERE sv.scenario_id=? AND m.scenario_version_step_id LIKE sv.id || ':%'))
     ORDER BY m.created_at,m.id LIMIT 100`).bind(scenarioId,scenarioId)
-    .all<{friend_id:string;content:string;line_account_id:string|null}>()
+    .all<{friend_id:string;content:string;answered_at:string;line_account_id:string|null}>()
   for(const log of logs.results){
     if(!await canSee(log.line_account_id))continue
     const parsed=parseQuestionPostback(log.content)
@@ -340,7 +342,7 @@ export async function registerLegacyQuestionAnswers(db:D1Database,scenarioId:str
     const subjectId=await stableWebhookStepId(`question:${accountId}:${log.friend_id}:${target.versionStepId ?? target.logLiveStepId}`,
       String(question.tapMode==='single'?'single':parsed.choiceIndex))
     await ensureWorkflowStep(db,{scopeId:`line:${accountId ?? 'default'}`,processKind:'question_answer',subjectId,stepKey:'__run'},
-      {status:'unknown',maxAttempts:50,input:{friendId:log.friend_id,target,choiceIndex:parsed.choiceIndex}})
+      {status:'unknown',maxAttempts:50,input:{friendId:log.friend_id,target,choiceIndex:parsed.choiceIndex,answeredAt:log.answered_at}})
   }
 }
 
