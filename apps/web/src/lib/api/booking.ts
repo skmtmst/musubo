@@ -142,6 +142,12 @@ export const bookingApi = {
   },
   getBooking: (accountId: string, id: string) =>
     fetchApi<{ booking: BookingAdminDetail }>(withAccount(`/api/booking/admin/bookings/${id}`, accountId)),
+  /** 店舗未選択の予約詳細で所属店だけを確認する口（予約の中身は返さない）。 */
+  getBookingStore: (id: string) =>
+    fetchApi<ApiResponse<{ lineAccountId: string; displayName: string }>>(
+      `/api/booking/admin/bookings/${encodeURIComponent(id)}/store`,
+      { cache: 'no-store' },
+    ),
   /** 重なった2件の表示情報と理由、カレンダー連携の案内。 */
   getConflicts: (accountId: string) =>
     fetchApi<ApiResponse<BookingConflictsResponse>>(withAccount('/api/booking/admin/conflicts', accountId)),

@@ -49,3 +49,14 @@ export function returnAccountTarget<T extends { id: string }>(location: string, 
     return null
   }
 }
+
+/** 店舗未選択の予約詳細で、サーバーへ所属店を問い合わせる対象の予約ID。 */
+export function bookingDetailLookupId(pathname: string | null, location: string): string | null {
+  if (pathname !== '/booking/bookings/detail' || !location) return null
+  try {
+    const id = new URL(location, 'https://local.invalid').searchParams.get('id')?.trim() ?? ''
+    return id || null
+  } catch {
+    return null
+  }
+}
