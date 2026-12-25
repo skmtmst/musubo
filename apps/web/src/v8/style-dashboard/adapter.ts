@@ -1,3 +1,4 @@
+import { compareInstant } from '@/lib/instant-order'
 import { checkoutAnalytics } from './analytics-checkout'
 import { knownValue } from '@/lib/known-value'
 import { reservationBookingState } from '@/components/shared/booking-state'
@@ -91,7 +92,7 @@ export function kpisFor(style: IndustryStyle, s: StyleSnapshot, range: Dashboard
   const r = RANGE_WORD[range]
   if (style === 'restaurant') return [
     kpi({ id: 'today', key: 'bookings', title: `${r}の予約`, unit: `組・${num(s, 'guests') ?? '—'}人`, detail: () => `初めて ${num(s, 'firstTime') ?? '—'}・常連 ${num(s, 'regular') ?? '—'}`, link: { label: '一覧', href: '/restaurant-test/reservations' }, help: '取消・無断・押さえを除く予約です。来店日で数えます。' }, s),
-    kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => `未配席 ${num(s, 'unseated') ?? '—'}・枠閉じ ${num(s, 'mediaCloseTasks') ?? '—'}`, link: { label: '内訳', href: '/restaurant-test/reservations' }, help: '承認待ち・卓が決まっていない予約・他の予約サイトの枠を閉じる知らせの数です。' }, s),
+    kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => `未配席 ${num(s, 'unseated') ?? '—'}・枠閉じ ${num(s, 'mediaCloseTasks') ?? '—'}`, link: { label: '内訳', href: '/restaurant-test/reservations' }, help: '承認待ち・卓が決まっていない予約・ほかの予約サイトの空きを閉じるお知らせの数です。' }, s),
     kpi({ id: 'free', key: 'freeTables', title: '空席（いま）', unit: '卓', detail: (x) => { const total = x.metrics.freeTables?.totalTables; return total !== undefined && Number.isInteger(total) && total >= 0 ? `動いている${formatNumber(total)}卓中` : '卓の総数は未取得' }, link: { label: '座席表', href: '/restaurant-test/tables' }, help: '動いている卓のうち、いま予約が重なっていない卓の数です。' }, s),
     kpi({ id: 'noshow', key: 'noShowRate', title: '無断キャンセル率', lower: true, detail: () => '期間内', link: { label: '人を見る', href: '/friends' }, help: '無断キャンセルの割合です。' }, s),
     // 飲食の newBookings は今日の未確認だけなので、数の帯は口が数えた期間の件数を読む。未取得・欠測は「—」と理由のまま（行の数で埋めない）。
@@ -188,13 +189,13 @@ function boardOf(style: IndustryStyle, sch: StyleSchedule, now: Date): StyleBoar
   const today = parts(now.toISOString(), tz)
   const showsToday = sch.range === 'today' && sch.from.slice(0, 10) <= today.date && today.date < sch.to.slice(0, 10)
   const nowMin = toMin(today.time)
-  const nextOf = (columnId: string) => availableSlots.filter((s) => s.columnId === columnId && (!showsToday || toMin(hm(s.startsAt, tz)) >= nowMin)).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0]
+  const nextOf = (columnId: string) => availableSlots.filter((s) => s.columnId === columnId && (!showsToday || toMin(hm(s.startsAt, tz)) >= nowMin)).sort((a, b) => compareInstant(a.startsAt, b.startsAt))[0]
   const columns = sch.columns.map((c, i) => {
     const next = nextOf(c.id)
     const closed = sch.closures.find((x) => x.target !== 'store' && x.targetIds.includes(c.id))
     return { id: c.id, name: c.name, initial: c.name.slice(0, 1), tone: TONES[i % TONES.length], count: sch.entries.filter((e) => e.columnIds[0] === c.id).length, next: closed ? '休み' : next ? `次の空き ${hm(next.startsAt, tz)}` : '空きなし', off: Boolean(closed) }
   })
-  const firstNext = columns.map((c) => ({ c, s: nextOf(c.id) })).filter((x) => x.s).sort((a, b) => a.s!.startsAt.localeCompare(b.s!.startsAt))[0]
+  const firstNext = columns.map((c) => ({ c, s: nextOf(c.id) })).filter((x) => x.s).sort((a, b) => compareInstant(a.s!.startsAt, b.s!.startsAt))[0]
   const entries: StyleBoard['entries'] = sch.entries.filter((e) => e.columnIds[0]).map((e) => {
     const b = e.booking
     const st = b ? bookingStatus(b, style) : { label: '', tone: 'info' as const }
@@ -375,7 +376,7 @@ function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, hre
   if (style === 'salon') cards.push(waiting('rebook', '次回予約がまだ', ['今日来た人のうち次の予約がまだ'], 'LINE で次回を案内する'))
   if (style === 'consult') {
     const availableSlots = bookableScheduleSlots(sch)
-    const byCol = sch.columns.map((c) => { const slots = availableSlots.filter((x) => x.columnId === c.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt)); return slots.length ? { label: c.name, value: `${hm(slots[0].startsAt, tz)}〜${hm(slots.at(-1)!.endsAt, tz)}` } : null }).filter((x): x is { label: string; value: string } => Boolean(x))
+    const byCol = sch.columns.map((c) => { const slots = availableSlots.filter((x) => x.columnId === c.id).sort((a, b) => compareInstant(a.startsAt, b.startsAt)); return slots.length ? { label: c.name, value: `${hm(slots[0].startsAt, tz)}〜${hm(slots.at(-1)!.endsAt, tz)}` } : null }).filter((x): x is { label: string; value: string } => Boolean(x))
     // 開いた中身は理由の文、閉じた要約は空の値の言葉（空き0は「なし」、出せない時は「—」）。見出しの期間は予定表の期間から。
     const known = sch.availability.status === 'available'
     cards.push({ id: 'free', title: `${periodWord(sch, range, now).word}の空き`, rows: byCol.length ? byCol : [{ label: known ? '空きはありません' : '空きを出せません', value: '' }], summary: byCol.length ? { text: byCol.map((x) => `${x.label} ${x.value}`).join('・') } : known ? NONE_SUMMARY : UNKNOWN_SUMMARY })
@@ -388,7 +389,7 @@ const LINKS: Record<IndustryStyle, string> = { restaurant: '/restaurant-test/res
 export function toToday(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, selected: string, range: DashboardRange, now = new Date()): StyleToday {
   // 教室の管理は開催回を並べ、参加者ごとの予約は回の名簿で確認する。
   if (style === 'lesson') sch = { ...sch, entries: sch.entries.filter(entry => entry.kind === 'class') }
-  const sorted = sch.entries.slice().sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+  const sorted = sch.entries.slice().sort((a, b) => compareInstant(a.startsAt, b.startsAt))
   const rows = sorted.map((e) => rowOf(style, e, sch, now))
   const dayRows = rows.filter((_, i) => parts(sorted[i].startsAt, sch.timeZone).date === selected)
   return {
@@ -464,7 +465,7 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
 
 /* ── 表示を変える ── */
 const CARD_LABEL: Record<string, string> = {
-  'connection-alert': '接続の異常の帯', 'channel-close-alert': '他の予約サイトの枠を閉じる知らせ', 'today-seats': '席', reservations: '予約', customers: 'お客さま', analytics: '分析',
+  'connection-alert': '接続の異常の帯', 'channel-close-alert': 'ほかの予約サイトの空きを閉じるお知らせ', 'today-seats': '席', reservations: '予約', customers: 'お客さま', analytics: '分析',
   ledger: '台帳', consultations: '面談', 'results-pending': '結果待ち', staff: '担当者', classes: 'クラス', members: '会員', trials: '体験',
   'getting-started': 'はじめにやること', inbox: '受信箱', deliveries: '配信',
 }

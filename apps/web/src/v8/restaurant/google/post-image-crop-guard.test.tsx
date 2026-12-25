@@ -56,7 +56,7 @@ describe('PostImageCrop の画像切替リセット・離脱中断・権限エ�
     )
 
     loadImageReady(container)
-    expect((screen.getByRole('button', { name: 'この位置で確定' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'この画像で決める' }) as HTMLButtonElement).disabled).toBe(false)
 
     fireEvent.error(container.querySelector('img') as HTMLImageElement)
     expect(screen.getByRole('alert').textContent).toContain('画像を読み込めませんでした')
@@ -64,7 +64,7 @@ describe('PostImageCrop の画像切替リセット・離脱中断・権限エ�
     rerender(<PostImageCrop target="google" source={sourceB} onClose={vi.fn()} onConfirm={vi.fn()} />)
 
     expect(screen.queryByRole('alert')).toBeNull()
-    expect((screen.getByRole('button', { name: 'この位置で確定' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'この画像で決める' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('切り取り生成（toBlob）の途中で窓を閉じたら onConfirm を呼ばない', async () => {
@@ -76,7 +76,7 @@ describe('PostImageCrop の画像切替リセット・離脱中断・権限エ�
     )
 
     loadImageReady(container)
-    fireEvent.click(screen.getByRole('button', { name: 'この位置で確定' }))
+    fireEvent.click(screen.getByRole('button', { name: 'この画像で決める' }))
 
     unmount()
     finishBlob(new Blob(['jpeg'], { type: 'image/jpeg' }))
@@ -93,7 +93,7 @@ describe('PostImageCrop の画像切替リセット・離脱中断・権限エ�
     )
 
     loadImageReady(container)
-    fireEvent.click(screen.getByRole('button', { name: 'この位置で確定' }))
+    fireEvent.click(screen.getByRole('button', { name: 'この画像で決める' }))
 
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('権限がありません')

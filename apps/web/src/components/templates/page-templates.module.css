@@ -662,6 +662,10 @@
   display: flex; flex: 0 0 var(--tpl-sd-side-w); flex-direction: column; gap: var(--polish-space-field);
   inline-size: var(--tpl-sd-side-w); min-inline-size: 0; min-height: 0; padding: 0; border: 0;
 }
+/* 「今日の確認」を畳んだら細い帯だけを残し、盤を右まで広げる。 */
+@container v8-page (min-width: 1101px) {
+  .detailColumns[data-detail-columns='style-dashboard'] .detailColumnAside:has([data-today-rail]) { flex-basis: var(--tpl-sd-rail-w); inline-size: var(--tpl-sd-rail-w); }
+}
 .detailColumns[data-detail-columns='style-roster'] .detailColumnAside { flex-basis: var(--tpl-sd-roster-w); inline-size: var(--tpl-sd-roster-w); }
 @container v8-page (max-width: 1099px) {
   .detailColumns:is([data-detail-columns='style-dashboard'], [data-detail-columns='style-roster']) { flex-direction: column; align-items: stretch; gap: var(--tpl-sd-col-gap); }
