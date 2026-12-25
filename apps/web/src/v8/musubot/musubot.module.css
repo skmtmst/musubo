@@ -76,6 +76,11 @@
 }
 
 /* 押す物の上に乗る場所しか無い時は、右はしから少しだけのぞく。 */
+/* よけ終わるまでは、下になった押す物を先に押せるようにする。会話の窓は動かないので除く。 */
+.host[data-moving]:not([data-view='chat'], [data-view='pointing']) * {
+  pointer-events: none;
+}
+
 .host[data-tucked] .home {
   transform: translateX(var(--mbot-hide));
 }

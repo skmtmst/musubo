@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { findFreeLift, type Box } from './placement'
 import { isRichMessageOpen } from './screens'
 
@@ -7,6 +7,8 @@ export const PRESSABLE = [
   'button', 'a[href]', 'input', 'select', 'textarea', 'summary',
   ...['button', 'tab', 'switch', 'checkbox', 'menuitem', 'link'].map((role) => `[role="${role}"]`),
 ].join(', ')
+/** 縦に並んだ、横に長い操作のボタン。送ると下を通るので、画面の外にある間もよける。 */
+const STACKED_ACTIONS = '[data-detail-actions][data-action-layout="stacked"]'
 const GUIDE = '[role="region"][aria-label="はじめの設定ガイド"]'
 const TOAST = '[data-toast]:not([data-closing])'
 const OWN = '[data-musubot]'
@@ -24,6 +26,9 @@ const LIFT_STEP = 8
 const HIGHEST_LIFT = 320
 const GAP = 8
 const SETTLE_MS = 160
+const PASSING_MS = 80
+/** 上へよける動きが終わるまでの時間（--motion-base より少し長く）。 */
+const MOVE_MS = 260
 /** 中身を増やさずに、欄や窓が開いた・閉じたことを表す印。 */
 const OPENING_MARKS = ['hidden', 'open', 'aria-expanded', 'aria-selected', 'aria-hidden', 'data-open', 'data-state']
 const MOVING = new Set(['transform', 'translate', 'width', 'height', 'max-height', 'bottom', 'top', 'right', 'left', 'visibility', 'opacity'])
@@ -33,7 +38,7 @@ export interface Surroundings {
   lift: number
   /** どの高さにも場所が無いので、右はしへ引っこむ。 */
   tucked: boolean
-  /** はじめの設定ガイドか、リッチメッセージの画面が出ている。むすぼんは隠れる。 */
+  /** はじめの設定ガイドか、リッチメッセージの画面が出ている。または、どこに置いても押す物に重なる。むすぼんは隠れる。 */
   hidden: boolean
 }
 
@@ -67,14 +72,20 @@ function measure(shape: Shape, floor: number): Surroundings {
   const home: Box = { left: width - size.right - size.width, right: width - size.right, bottom: height - floor - size.bottom, top: height - floor - size.bottom - size.height }
   const near = boxesOf(PRESSABLE).filter((box) => box.right > home.left && box.bottom > home.top - HIGHEST_LIFT)
   const search = { highest: Math.min(HIGHEST_LIFT, height / 2), step: LIFT_STEP }
-  const lift = findFreeLift(home, [...near, ...toasts], search)
+  // 送った後によけるのでは一瞬重なる。長いボタンが下を通る画面では、初めから右はしへ引っこむ。
+  const passes = boxesOf(`${STACKED_ACTIONS} :is(${PRESSABLE})`).some((box) => box.left < home.right && box.right > home.left)
+  const lift = passes ? null : findFreeLift(home, [...near, ...toasts], search)
   if (lift !== null) return { lift, tucked: false, hidden }
   const edge: Box = { ...home, left: width - size.tucked, right: width }
-  return { lift: findFreeLift(edge, [...near, ...toasts], search) ?? 0, tucked: true, hidden }
+  const edgeLift = findFreeLift(edge, [...near, ...toasts], search)
+  return { lift: edgeLift ?? 0, tucked: true, hidden: hidden || edgeLift === null }
 }
 
-/** 画面が動いた・中身が変わった後に、居場所を測り直す。`floor` は、下のタブなどが使う高さ。 */
-export function useSurroundings({ active, shape, floor, onChange }: { active: boolean; shape: Shape; floor: number; onChange: () => void }): Surroundings {
+/**
+ * 画面が動いた・中身が変わった後に、居場所を測り直す。`floor` は、下のタブなどが使う高さ。
+ * よけ終わるまでは `host` に印（data-moving）を付け、下になった押す物をそのまま押せるようにする。
+ */
+export function useSurroundings({ active, shape, floor, host, onChange }: { active: boolean; shape: Shape; floor: number; host: RefObject<HTMLElement | null>; onChange: () => void }): Surroundings {
   const [state, setState] = useState<Surroundings>(() => ({ lift: 0, tucked: false, hidden: shouldHide() }))
   const notify = useRef(onChange)
   useEffect(() => { notify.current = onChange })
@@ -86,16 +97,24 @@ export function useSurroundings({ active, shape, floor, onChange }: { active: bo
   useEffect(() => {
     if (!active) return
     let timer = 0
+    let arriving = 0
+    let passing = 0
     const later = () => {
+      host.current?.setAttribute('data-moving', '')
       window.clearTimeout(timer)
-      timer = window.setTimeout(update, SETTLE_MS)
+      window.clearTimeout(arriving)
+      // 送っている間も一定の間隔でよけ、重なって見える時間を短くする。
+      if (!passing) passing = window.setTimeout(() => { passing = 0; update() }, PASSING_MS)
+      timer = window.setTimeout(() => {
+        update()
+        arriving = window.setTimeout(() => host.current?.removeAttribute('data-moving'), MOVE_MS)
+      }, SETTLE_MS)
     }
     update()
     const observer = new MutationObserver((records) => {
       if (records.some((record) => !(record.target instanceof Element && record.target.closest(OWN)))) {
         // 居場所は落ち着いてから測るが、隠れるのは待たない。
-        const hidden = shouldHide()
-        setState((current) => current.hidden === hidden ? current : { ...current, hidden })
+        if (shouldHide()) setState((current) => current.hidden ? current : { ...current, hidden: true })
         later()
       }
     })
@@ -107,14 +126,18 @@ export function useSurroundings({ active, shape, floor, onChange }: { active: bo
     window.addEventListener('transitionend', onMoved)
     window.addEventListener('scroll', later, { capture: true, passive: true })
     window.addEventListener('resize', later)
+    const element = host.current
     return () => {
       window.clearTimeout(timer)
+      window.clearTimeout(arriving)
+      window.clearTimeout(passing)
+      element?.removeAttribute('data-moving')
       observer.disconnect()
       window.removeEventListener('scroll', later, { capture: true })
       window.removeEventListener('resize', later)
       window.removeEventListener('transitionend', onMoved)
     }
-  }, [active, update])
+  }, [active, update, host])
   return state
 }
 

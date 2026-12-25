@@ -53,6 +53,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
     active: !away && view !== 'pointing',
     shape: view === 'pointing' ? 'home' : view,
     floor: surface === 'phone' && view !== 'chat' ? PHONE_TAB_HEIGHT : 0,
+    host,
     onChange: () => recheck.current(),
   })
 
