@@ -4,6 +4,8 @@
  * 元の一覧のアカウントが見られるアカウントなら名指しし、押すとそのアカウントを選んで同じ画面をそのまま開く。
  * 統括を開けない人でも、統括の一覧を通らずに正しい詳細へ進める。
  * 名指しできないとき（印が無い・空・見られないアカウント）は、今までどおり統括の一覧へ案内する。
+ * なお、予約詳細（/booking/bookings/detail?id=...）は URL の印に頼らずサーバーで予約の所属店を確かめる専用案内を出し、
+ * ここでの共通 returnAccount 案内は所属店確認の口を持たない店舗単位の編集・詳細画面（/templates/edit など）で検査する。
  */
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -12,7 +14,7 @@ import { storeSelectionHref } from '@/lib/hq-navigation'
 import { returnAccountTarget } from '@/lib/store-route-guard'
 
 const state = vi.hoisted(() => ({
-  pathname: '/booking/bookings/detail',
+  pathname: '/templates/edit',
   selectedAccountId: null as string | null,
   accounts: [] as Array<{ id: string; name: string; displayName?: string }>,
   setSelectedAccountId: vi.fn(),
@@ -46,17 +48,17 @@ const ACCOUNTS = [
   { id: 'acc-1', name: 'shibuya', displayName: '見本 渋谷店' },
   { id: 'acc-2', name: 'honten', displayName: '見本 本店' },
 ]
-const RETURN_TO = encodeURIComponent('/booking/bookings?view=list&status=confirmed')
+const RETURN_TO = encodeURIComponent('/templates?page=2')
 const detailUrl = (returnAccount?: string) =>
-  `/booking/bookings/detail?id=bk-1&returnTo=${RETURN_TO}${returnAccount === undefined ? '' : `&returnAccount=${encodeURIComponent(returnAccount)}`}`
+  `/templates/edit?id=tpl-1&returnTo=${RETURN_TO}${returnAccount === undefined ? '' : `&returnAccount=${encodeURIComponent(returnAccount)}`}`
 
 function Child() {
-  return React.createElement('div', null, '予約の詳細の本文')
+  return React.createElement('div', null, 'テンプレートの詳細の本文')
 }
 const renderGate = () => render(React.createElement(StoreSelectionGate, null, React.createElement(Child)))
 
 beforeEach(() => {
-  state.pathname = '/booking/bookings/detail'
+  state.pathname = '/templates/edit'
   state.selectedAccountId = null
   state.accounts = ACCOUNTS
   state.setSelectedAccountId.mockReset()
@@ -66,14 +68,14 @@ afterEach(() => {
   window.history.replaceState({}, '', '/')
 })
 
-describe('店舗未選択で、戻り先を持つ予約詳細を開いたとき', () => {
+describe('店舗未選択で、戻り先を持つ詳細を開いたとき', () => {
   it('元の一覧のアカウントを名指しし、押すとそのアカウントを選ぶ（同じ画面・戻り先はそのまま）', () => {
     window.history.replaceState({}, '', detailUrl('acc-2'))
     const { rerender } = renderGate()
 
     expect(screen.getByRole('heading', { name: 'LINE公式アカウントを選んでください' })).toBeTruthy()
     expect(screen.getByText(/「見本 本店」の画面です/)).toBeTruthy()
-    expect(screen.queryByText('予約の詳細の本文')).toBeNull()
+    expect(screen.queryByText('テンプレートの詳細の本文')).toBeNull()
     // 統括の一覧を通る案内は出さない（統括を開けない人の行き止まりにしない）。
     expect(screen.queryByRole('link', { name: 'LINE公式アカウントを選択する' })).toBeNull()
 
@@ -87,7 +89,7 @@ describe('店舗未選択で、戻り先を持つ予約詳細を開いたとき'
     // 選び終えると、同じ URL のまま詳細の本文を出す。
     state.selectedAccountId = 'acc-2'
     rerender(React.createElement(StoreSelectionGate, null, React.createElement(Child)))
-    expect(screen.getByText('予約の詳細の本文')).toBeTruthy()
+    expect(screen.getByText('テンプレートの詳細の本文')).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'LINE公式アカウントを選んでください' })).toBeNull()
   })
 
