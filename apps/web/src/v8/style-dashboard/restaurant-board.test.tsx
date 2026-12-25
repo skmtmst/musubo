@@ -1019,6 +1019,28 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       await waitFor(() => expect(screen.queryByText('最新の予約を読み込めませんでした。')).toBeNull())
     })
 
+    it('盤の日付の窓で日を押しても、読み込みの間に窓が閉じず［確定］まで進める', async () => {
+      render(<StyleDashboard style="restaurant" />)
+      await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })
+      let answer = () => {}
+      const held = new Promise<void>((resolve) => { answer = resolve })
+      restaurantCalls.reservationsDay.mockImplementation(async (_account: string, _store: string, date: string) => {
+        await held
+        return { data: { reservations: [sampleReservation(date)] } }
+      })
+      const board = within(screen.getByRole('region', { name: /の時間×卓$/ }))
+      const box = board.getByRole('searchbox')
+      fireEvent.click(board.getByTitle(/10月10日/))
+      const picker = await screen.findByRole('dialog', { name: '日付を選ぶ' })
+      fireEvent.click(within(picker).getByRole('button', { name: /10月15日/ }))
+      const confirm = within(await screen.findByRole('dialog', { name: '日付を選ぶ' })).getByRole('button', { name: '確定' })
+      expect(board.getByRole('searchbox')).toBe(box)
+      fireEvent.click(confirm)
+      expect(screen.queryByRole('dialog', { name: '日付を選ぶ' })).toBeNull()
+      answer()
+      expect(await board.findByRole('button', { name: /山田 太郎/ })).toBeTruthy()
+    })
+
     it('別の日の盤を見て頭の［予約を入れる］を押すと、その日の日付で窓が開く', async () => {
       render(<StyleDashboard style="restaurant" />)
       await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })

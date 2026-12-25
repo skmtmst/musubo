@@ -322,6 +322,7 @@ export function RestaurantTimeTableBoard({
       <div role="region" className={styles.boardWrap} aria-label={`${dayLabel}の時間×卓`}>
         <ReservationBoard
           singleRowToolbar
+          keepFrame
           hideAxisSwitch
           axis="resource"
           dates={[date]}

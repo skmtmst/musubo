@@ -85,7 +85,7 @@ export function ReservationDining({entry,dense=false,presentation,title='飲食'
 }
 export type ReservationBoardSlot={resourceId:string;startsAt:string;href?:string}
 /** 保存先による違いは表示型と変更契約に閉じ、すべての入口を同じ盤で描く。 */
-export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,renderBody,renderList,formatListDateTime,selectedId,breaks,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false}: {
+export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false}: {
  hideAxisSwitch?:boolean;
  /** 印刷の写しだけで使う。背景の設定に頼らない罫線の盤（見出しは各ページにくり返す）で描く。 */
  paper?:boolean;
@@ -99,6 +99,8 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  selectedId?:string;
  timeDirection?: 'vertical';
  renderBody?:(body:ReactNode)=>ReactNode;
+ /** 中身を差し替えている間も盤の枠を保つ。枠が替わると操作の列まで作り直され、開いている日付の窓が閉じる。 */
+ keepFrame?:boolean;
  renderList?:()=>ReactNode;
  formatListDateTime?:(value:string)=>string;
  columns?:'standard'|'dining'|'today';
@@ -271,5 +273,5 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  {printing?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{printContext??[...new Set((printRows??entries).map(e=>e.scopeId))].join('・')}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</div>,document.body):null}
  </>
  const props={className:styles.board,'data-kind':kind,'data-columns':columns,'aria-label':title,'data-reservation-board':true,'data-list-skeleton':axis==='list'||compact?true:undefined,'data-print-active':printing?'true':undefined,'data-axis':axis}
- return renderBody||compact||kind==='people'&&timeDirection==='vertical'?<section {...props}>{contents}</section>:<Card frame="inset" overflow="hidden" {...props}>{contents}</Card>
+ return renderBody&&!keepFrame||compact||kind==='people'&&timeDirection==='vertical'?<section {...props}>{contents}</section>:<Card frame="inset" overflow="hidden" {...props}>{contents}</Card>
 }
