@@ -125,9 +125,15 @@ async function readApprovalNotices(db: D1Database, scope: Scope, page: number, n
   };
 }
 
-export async function countApprovalNotices(db: D1Database, scope: Scope, now = new Date().toISOString()): Promise<number> {
-  const row = await db.prepare(`SELECT COUNT(*) AS total ${NOTICES_SQL}`).bind(scope.tenantId, scope.lineAccountId, now).first<{ total: number }>();
-  return Number(row?.total ?? 0);
+/**
+ * 済んでいない知らせの件数を、種類ごとに返す。
+ * refused はもう一度送れる物、unknown は届いたか分からず送り直さない物。unknown は確かめた後も残るので、警告の数には入れない。
+ */
+export async function countApprovalNotices(db: D1Database, scope: Scope, now = new Date().toISOString()): Promise<{ refused: number; unknown: number }> {
+  const row = await db.prepare(
+    `SELECT COALESCE(SUM(o.status = 'failed'), 0) AS refused, COALESCE(SUM(o.status <> 'failed'), 0) AS unknown ${NOTICES_SQL}`,
+  ).bind(scope.tenantId, scope.lineAccountId, now).first<{ refused: number; unknown: number }>();
+  return { refused: Number(row?.refused ?? 0), unknown: Number(row?.unknown ?? 0) };
 }
 
 /** この店で今も済んでいない、1件の知らせ。送っている最中なら sending。 */

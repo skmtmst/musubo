@@ -112,8 +112,8 @@ affiliatePayouts.get(
       const data = await previewAffiliateAccountSettlement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, periodFrom, periodTo,
       });
-      const approvalNoticesLeft = await countApprovalNotices(c.env.DB, { tenantId: tenantId(c), lineAccountId });
-      return c.json({ success: true, data: { ...data, approvalNoticesLeft } });
+      const notices = await countApprovalNotices(c.env.DB, { tenantId: tenantId(c), lineAccountId });
+      return c.json({ success: true, data: { ...data, approvalNoticesLeft: notices.refused, approvalNoticesUnknown: notices.unknown } });
     } catch (error) {
       throw error;
     }

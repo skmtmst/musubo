@@ -22,6 +22,8 @@ function useRetryLockedReason(readonly: boolean): string | null {
 }
 
 const KIND_TEXT = { reversal: '取り消しの反映待ち', approval: '承認の反映待ち', refused: 'LINEの知らせをまだ送れていません', unknown: 'LINEの知らせが届いたか分かりません' } as const
+/** 届いたか分からない知らせの確かめ方。二重に届かないよう、ここからは送り直さない。 */
+const UNKNOWN_HOW_TO_CHECK = '届いたか分からない知らせは、紹介者に届いたかを直接聞いて確かめてください。'
 /** サーバーが1ページに返す件数。 */
 const PAGE_SIZE = 20
 type Row = AffiliateUnsyncedReward | AffiliateApprovalNotice
@@ -147,6 +149,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
       </>}
       {notices.length > 0 ? <>
         {show === 'all' ? <p className="text-callout">下の知らせは、締めを止めません。</p> : null}
+        {notices.some((item) => item.kind === 'unknown') ? <p className="text-callout">{UNKNOWN_HOW_TO_CHECK}</p> : null}
         <div className={styles.list} role="list" aria-label="LINEの知らせが済んでいない成果">{notices.map(row)}</div>
         <ListPagination ariaLabel="LINEの知らせのページ送り" total={list?.notices?.count ?? 0} page={list?.notices?.page ?? 1} pageSize={PAGE_SIZE} disabled={busy} onPageChange={(notices) => setPages((now) => ({ ...now, notices }))} />
       </> : null}

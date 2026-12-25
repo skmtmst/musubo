@@ -100,7 +100,7 @@ beforeEach(() => {
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header, version: body.expectedPreviewVersion, account: body.lineAccountId }); return server.close() }
     if (pathname === '/api/affiliate-settlements/unsynced-rewards' && server.unsyncedItems) return json({ success: true, data: { count: server.unsyncedItems.length, unfixableCount: 0, items: server.unsyncedItems, notices: { count: server.notices.length, items: server.notices } } })
     if (pathname.endsWith('/retry')) { server.retries += 1; server.unsynced = null; server.unsyncedItems = []; server.notices = []; return json({ success: true, data: { eventId: 'ev-1' } }) }
-    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, totalReturned: server.returned, unsyncedRewards: server.unsynced ?? undefined, approvalNoticesLeft: server.notices.length, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction, returned: server.returned }] : [] } })
+    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, totalReturned: server.returned, unsyncedRewards: server.unsynced ?? undefined, approvalNoticesLeft: server.notices.filter((item) => (item as { kind?: string }).kind !== 'unknown').length, approvalNoticesUnknown: server.notices.filter((item) => (item as { kind?: string }).kind === 'unknown').length, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction, returned: server.returned }] : [] } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
       return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, amount: server.otherClose?.totalAmount ?? 1000, statementIssued: false }], ...server.otherClose } : null })
@@ -1135,6 +1135,17 @@ it.each([['締める前', false], ['締めた後', true]])('LINEの知らせだ�
   if (!closed) expect(screen.getByRole('button', { name: /期間を締める/ })).toHaveProperty('disabled', false)
   await retryOne(within(document.body))
   await waitFor(() => expect(screen.queryByText('締めは止めません。')).toBeNull())
+})
+
+it('届いたか分からない知らせだけの時は、警告にせず知らせるだけにし、一覧と確かめ方は残す。締めは止めない', async () => {
+  Object.assign(server, { unsyncedItems: [], notices: [{ eventId: 'ev-1', affiliateName: '山田太郎', amount: 1200, occurredAt: '2026-10-05T03:00:00.000Z', kind: 'unknown', friendName: null, place: 'other' }] })
+  renderPayment('acc-1')
+  await screen.findByText('届いたか分からない承認の知らせがあります。')
+  expect(screen.queryByText('承認の知らせが、LINEで届いていないかもしれません。')).toBeNull()
+  await screen.findByText('届いたか分からない知らせは、紹介者に届いたかを直接聞いて確かめてください。')
+  expect(screen.getByText('届いたか確かめてください')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /期間を締める/ })).toHaveProperty('disabled', false)
+  expect(screen.queryByText('まだ締められません。')).toBeNull()
 })
 
 it('締めの窓で断られた時も、その場でやり直せて、締めは勝手に送り直さない', async () => {

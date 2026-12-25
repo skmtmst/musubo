@@ -192,6 +192,19 @@ it('断られた知らせはもう一度送れて、届いたか分からない�
   await waitFor(async () => expect(await noticeRows()).toHaveLength(1))
 })
 
+it('届いたか分からない知らせがある時だけ、確かめ方を1文で添える', async () => {
+  const howTo = '届いたか分からない知らせは、紹介者に届いたかを直接聞いて確かめてください。'
+  server.list = () => withNotices([], [noticeOf('n-1', 'refused'), noticeOf('n-2', 'unknown')])
+  const shown = render(view({ show: 'notices' }))
+  await noticeRows()
+  expect(screen.getAllByText(howTo)).toHaveLength(1)
+  shown.unmount()
+  server.list = () => withNotices([], [noticeOf('n-1', 'refused')])
+  render(view({ show: 'notices' }))
+  await noticeRows()
+  expect(screen.queryByText(howTo)).toBeNull()
+})
+
 it('送り直せない知らせや直せない成果が20件続いても、次のページで残りを見られる。2つの一覧は別々に動く', async () => {
   const answer = (notices: { page: number; items: AffiliateApprovalNotice[] }) =>
     json({ success: true, data: { count: 21, unfixableCount: 20, page: 1, items: [item('a', { fixable: false })], notices: { count: 21, ...notices } } })

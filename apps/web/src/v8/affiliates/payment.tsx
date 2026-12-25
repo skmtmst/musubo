@@ -1030,6 +1030,9 @@ export default function PaymentTab() {
   )
 
   const stopping = closed ? null : unsynced
+  /* 送り直せる知らせだけを警告の数にする。届いたか分からない知らせは送り直さず、確かめた後も残るので、知らせるだけにする。 */
+  const noticesToSend = preview?.approvalNoticesLeft ?? 0
+  const noticesUnknown = preview?.approvalNoticesUnknown ?? 0
   const closeBox = preview ? (
     <div className={styles.closeBox}>
         <div className={styles.closeCell}>
@@ -1139,9 +1142,11 @@ export default function PaymentTab() {
         {preview?.carriedOver && preview.carriedOver.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
-        {stopping || (preview?.approvalNoticesLeft ?? 0) > 0 ? (
-          <div className={styles.fullRow}><Notice tone="warn">
-            <SentenceLines sentences={stopping ? unsyncedReason() : ['承認の知らせが、LINEで届いていないかもしれません。', '締めは止めません。']} />
+        {stopping || noticesToSend > 0 || noticesUnknown > 0 ? (
+          <div className={styles.fullRow}><Notice tone={stopping || noticesToSend > 0 ? 'warn' : 'info'}>
+            <SentenceLines sentences={stopping ? unsyncedReason() : noticesToSend > 0
+              ? ['承認の知らせが、LINEで届いていないかもしれません。', '締めは止めません。']
+              : ['届いたか分からない承認の知らせがあります。', '締めは止めません。']} />
             {accountId ? <UnsyncedRewards key={accountId} accountId={accountId} readonly={readonly} show={stopping ? 'all' : 'notices'} refreshKey={preview} fallback={readonly || !stopping ? [] : unsyncedFix(stopping)} onChanged={() => { void load({ background: true }) }} /> : null}
           </Notice></div>
         ) : null}

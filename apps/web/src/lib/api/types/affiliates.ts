@@ -233,8 +233,10 @@ export type AffiliateAccountSettlementPreview = {
     unfixableCount: number
     friendNames: string[]
   }
-  /** まだ送れていない・届いたか分からない承認の知らせの件数。締めは止めない。古いWorkerでは付かない。 */
+  /** まだ送れていない承認の知らせの件数。もう一度送れる。締めは止めない。古いWorkerでは付かない。 */
   approvalNoticesLeft?: number
+  /** 届いたか分からない承認の知らせの件数。送り直さず、確かめた後も残る。締めは止めない。古いWorkerでは付かない。 */
+  approvalNoticesUnknown?: number
   previewVersion: string
 }
 
