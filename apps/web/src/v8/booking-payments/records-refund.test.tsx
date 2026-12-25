@@ -316,6 +316,9 @@ it.each([
       : within(dialog).getByRole('textbox', { name: /返金の理由/ })
     : within(dialog).getByText('理由')
   expect.soft(inputOrReason.closest('[data-dialog-column="content"]')).not.toBeNull()
+  // 手順2の確かめも手順1と同じ真ん中に置く（共通の窓の、手順つきの確認の印）。
+  expect.soft(dialog.parentElement?.hasAttribute('data-stepped')).toBe(step === 2)
+  expect.soft(dialog.parentElement?.hasAttribute('data-design-top')).toBe(false)
   // 左の読み合わせは箱を重ねず、対象と同じ左端に置く。
   expect.soft(summaryLabel.closest('[data-layout]')?.getAttribute('data-layout')).toBe('plain')
   if (step === 2) {

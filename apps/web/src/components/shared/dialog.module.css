@@ -19,8 +19,13 @@
   align-items: flex-start;
   padding-top: clamp(var(--space-16), 260px, calc(50dvh - var(--space-16)));
 }
-.confirmationOverlay:not([data-design-top]) > .panel {
+.confirmationOverlay:not([data-design-top]):not([data-stepped]) > .panel {
   max-height: calc(100dvh - clamp(var(--space-16), 260px, calc(50dvh - var(--space-16))) - var(--space-16));
+}
+/* 手順つきの確認は前の手順と同じ真ん中に置き、手順を進めても戻っても窓の中心を動かさない。 */
+.confirmationOverlay[data-stepped]:not([data-design-top]) {
+  align-items: center;
+  padding-top: var(--space-16);
 }
 
 .panel {
