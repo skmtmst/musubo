@@ -8,6 +8,8 @@ CREATE TABLE visit_stamp_group_stores (
   card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
   rules_json TEXT NOT NULL CHECK(json_valid(rules_json)),
   previous_card_id TEXT REFERENCES visit_stamp_cards(id),
+  -- links＝外した時に元へ戻す店のカードのつながり、chain＝数を移す元の種類のカード（ノーマルから順）。
+  previous_links_json TEXT NOT NULL DEFAULT '{"links":[],"chain":[]}' CHECK(json_valid(previous_links_json)),
   transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('move','zero')),
   version INTEGER NOT NULL DEFAULT 1,
   joined_at TEXT NOT NULL,

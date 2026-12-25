@@ -27,15 +27,6 @@ export function rulesWithinPolicy(rules: VisitStampStoreRules, policy: VisitStam
   return policy.allowStoreRewards || rules.rewards.length === 0;
 }
 
-/** その店で実際に使う設定。見た目・期限・ランクは共通カード、たまり方・ボーナスは店。特典は、その店で使える物だけ。 */
-export function groupSettingsAt(card: VisitStampSettings, rules: VisitStampStoreRules, accountId: string): VisitStampSettings {
-  const { rewards, ...earning } = rules;
-  return { ...card, ...earning, rewards: [...card.rewards.filter(reward => !reward.accountIds || reward.accountIds.includes(accountId)), ...rewards.map(reward => ({ ...reward, accountIds: [accountId] }))] };
-}
-
-/** 共通カードのゴールの個数。店だけの特典はゴールに数えない。 */
-export const stampGoal = (card: VisitStampSettings) => Math.max(...card.rewards.map(reward => reward.stamps));
-
 /** 店の決まりを保存してよいか確かめる。個数や倍率の形は、店のカードと同じ決まりで見る。 */
 export function validateStoreRules(card: VisitStampSettings, rules: VisitStampStoreRules, policy: VisitStampGroupPolicy): void {
   if (!rules || !Array.isArray(rules.rewards)) throw new StampError('スタンプの設定を確認してください', 400, ['settings']);

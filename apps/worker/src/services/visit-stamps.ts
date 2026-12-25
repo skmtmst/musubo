@@ -2,7 +2,13 @@ import { refreshStampVisitCount } from './visit-stamp-visit-count.js';
 import { accountCustomerStyle } from './customer-style.js';
 import { logger } from '@line-crm/shared/server';
 import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption, VisitStampPinStatus, VisitStampRevokeResult, VisitStampCurrentTier } from '@line-crm/shared';
+import type { VisitStampStoreRules } from '@line-crm/shared';
 import { VISIT_STAMP_TIERS } from '@line-crm/shared';
+import { groupSettingsAt } from './visit-stamp-group-settings.js';
+import { ensureStampTransfer } from './visit-stamp-transfer.js';
+import { canonicalStampFriend, stampSubjectSql } from './visit-stamp-identity.js';
+import { stampExpiry, stampExpiryExpression } from './visit-stamp-expiry.js';
+export { canonicalStampFriend, stampExpiry, stampExpiryExpression };
 import type { Env } from '../worker-env.js';
 import { getStaffById, applyMileageRulesForEvent } from '@line-crm/db';
 import { getVisibleLineAccountScope } from './account-access.js';
@@ -73,39 +79,26 @@ export function calculateVisitStamps(s:VisitStampSettings,amount:number,at:strin
   count*=Math.max(1,...s.rankMultipliers.filter(m=>m.active!==false&&tagNames.includes(m.tagName)).map(m=>m.multiplier));
   return Math.min(s.maxStackedStamps??s.maxPerVisit,Math.floor(count+(after?bonus:0)));
 }
-export function stampExpiry(at:string,months:number|null,jst=false):string|null {
-  if(months===null)return null;const offset=jst?9*3600000:0,d=new Date(Date.parse(at)+offset),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);
-  const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return new Date(d.getTime()-offset).toISOString();
-}
-/** 最初の押印をSQL内で選び、同時の初回押印でも起点を一つにする。受け取りは来店に数えない。 */
-export function stampExpiryExpression(s:VisitStampSettings,at:string):{sql:string;args:unknown[]} {
-  if(s.expiryBasis==='none'||s.expiryMonths===null)return {sql:'NULL',args:[]};
-  if(s.expiryBasis!=='first_visit')return {sql:'?',args:[stampExpiry(at,s.expiryMonths,s.expiryBasis==='last_visit')]};
-  return {sql:`(SELECT strftime('%Y-%m-%dT%H:%M:%fZ',strftime('%Y-%m-%d',date(anchor,'start of month',?,
-    '+'||(MIN(CAST(strftime('%d',anchor) AS INTEGER),CAST(strftime('%d',date(anchor,'start of month',?,'-1 day')) AS INTEGER))-1)||' days'))
-    ||strftime('T%H:%M:%f',anchor),'-9 hours') FROM (SELECT strftime('%Y-%m-%dT%H:%M:%f',COALESCE((SELECT e.occurred_at FROM visit_stamp_entries e
-    WHERE e.card_id=w.card_id AND e.friend_id=w.friend_id AND e.kind IN ('visit','manual','paper') AND e.delta>0
-    AND e.idempotency_key<>'@receipt-bonus' ORDER BY julianday(e.occurred_at),e.rowid LIMIT 1),?),'+9 hours') AS anchor))`,
-    args:[`+${s.expiryMonths} months`,`+${s.expiryMonths+1} months`,at]};
-}
+/** 共通カードの間隔は店ごとに数える。朝にカフェ、夜にレストランでも両方で押せる。 */
+const sameStore=(accountId?:string)=>accountId?' AND e.line_account_id=?':'';
 /** 間隔は店頭QRだけ。制限なしでも日本時間で同日1回。 */
-export function storefrontStampIntervalCondition(s:VisitStampSettings,at:string,exempt=true):{sql:string;args:unknown[]} {
+export function storefrontStampIntervalCondition(s:VisitStampSettings,at:string,exempt=true,groupAccountId?:string):{sql:string;args:unknown[]} {
  if(exempt)return {sql:'1=1',args:[]};
  const hours=s.stampInterval?.mode==='hours'?s.stampInterval.hours:undefined;
  return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.card_id=w.card_id AND e.friend_id=w.friend_id
  AND e.kind='visit' AND e.visit_key LIKE 'storefront:%' AND e.delta>0
  AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')
- AND (date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:hours?[at,at,hours]:[at]};
+ AND (date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''})${sameStore(groupAccountId)})`,args:[...(hours?[at,at,hours]:[at]),...(groupAccountId?[groupAccountId]:[])]};
 }
 
-export function stampIntervalCondition(s:VisitStampSettings,at:string,exempt=false):{sql:string;args:unknown[]} {
+export function stampIntervalCondition(s:VisitStampSettings,at:string,exempt=false,groupAccountId?:string):{sql:string;args:unknown[]} {
   const interval=s.stampInterval;
   if(exempt||!interval||interval.mode==='none')return {sql:'1=1',args:[]};
   const condition=interval.mode==='same_day'?`date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')`:`julianday(e.occurred_at)>julianday(?)-?/24.0`;
   return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.card_id=w.card_id AND e.friend_id=w.friend_id
     AND e.kind IN ('visit','manual') AND e.delta>0 AND e.idempotency_key<>'@receipt-bonus'
-    AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse') AND ${condition})`,
-    args:interval.mode==='same_day'?[at]:[at,interval.hours!]};
+    AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse') AND ${condition}${sameStore(groupAccountId)})`,
+    args:[...(interval.mode==='same_day'?[at]:[at,interval.hours!]),...(groupAccountId?[groupAccountId]:[])]};
 }
 function storedStampExpiry(s:VisitStampSettings):{sql:string;args:unknown[]} {
   if(s.expiryBasis==='none'||s.expiryMonths===null)return {sql:'NULL',args:[]};
@@ -114,10 +107,18 @@ function storedStampExpiry(s:VisitStampSettings):{sql:string;args:unknown[]} {
   if(s.expiryBasis==='last_visit')expression.sql=expression.sql.replace('ORDER BY julianday(e.occurred_at),e.rowid','ORDER BY julianday(e.occurred_at) DESC,e.rowid DESC');
   expression.args[2]=null;return expression;
 }
-type CardRow={id:string;tenant_id:string;name:string;settings_json:string;active:number;version:number};
+export type CardRow={id:string;tenant_id:string;name:string;settings_json:string;active:number;version:number;group_policy_json:string|null};
 export async function stampCard(db:D1Database,id:string,tenantId?:string):Promise<CardRow> {
   const r=await db.prepare('SELECT * FROM visit_stamp_cards WHERE id=? AND (? IS NULL OR tenant_id=?)').bind(stampId(id),tenantId??null,tenantId??null).first<CardRow>();
   if(!r)throw new StampError('カードが見つかりません',404);return r;
+}
+/** その店で使う設定。共通カードは、店のたまり方・ボーナス・店だけの特典を重ねる。 */
+export async function stampSettingsAt(db:D1Database,card:CardRow,accountId:string):Promise<VisitStampSettings> {
+  const settings=JSON.parse(card.settings_json) as VisitStampSettings;
+  if(!card.group_policy_json)return settings;
+  const store=await db.prepare('SELECT rules_json FROM visit_stamp_group_stores WHERE line_account_id=?').bind(accountId).first<{rules_json:string}>();
+  if(!store)throw new StampError('この店舗では使えないカードです',403);
+  return groupSettingsAt(settings,JSON.parse(store.rules_json) as VisitStampStoreRules,accountId);
 }
 export async function readStampCard(db:D1Database,r:CardRow):Promise<VisitStampCard> {
   const accounts=await db.prepare('SELECT line_account_id FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY line_account_id').bind(r.id).all<{line_account_id:string}>();
@@ -158,16 +159,6 @@ export async function stampFriend(db:D1Database,cardId:string,friendId:string,ac
     JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id WHERE c.id=? AND f.id=? AND a.id=?`).bind(cardId,friendId,accountId).first();
   if(!row)throw new StampError('カードとお客さまの店舗が一致しません',403);
 }
-export async function canonicalStampFriend(db:D1Database,cardId:string,friendId:string):Promise<string> {
-  const f=await db.prepare('SELECT user_id FROM friends WHERE id=?').bind(friendId).first<{user_id:string|null}>();
-  if(!f?.user_id)return friendId;
-  const existing=await db.prepare(`SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id
-    WHERE w.card_id=? AND f.user_id=? ORDER BY w.friend_id LIMIT 1`).bind(cardId,f.user_id).first<{friend_id:string}>();
-  if(existing)return existing.friend_id;
-  const first=await db.prepare(`SELECT f.id FROM friends f JOIN visit_stamp_card_accounts a ON a.line_account_id=f.line_account_id
-    WHERE a.card_id=? AND f.user_id=? ORDER BY f.id LIMIT 1`).bind(cardId,f.user_id).first<{id:string}>();
-  return first?.id??friendId;
-}
 /** 財布を初めて作る操作と受け取りボーナスを一つのトランザクションにする。 */
 export function createStampWalletStatements(db:D1Database,cardId:string,friendId:string,accountId:string,bonus:number,guard='1=1',guardArgs:unknown[]=[]) {
   return [
@@ -193,6 +184,8 @@ export async function stampTierPassed(db:D1Database,cardId:string,friendId:strin
 }
 /** 友だちが今使っている種類のカード。種類を使わないカードはそのまま。 */
 export async function currentStampTierCardId(db:D1Database,cardId:string,friendId:string):Promise<string> {
+  const friend=await db.prepare('SELECT line_account_id FROM friends WHERE id=?').bind(friendId).first<{line_account_id:string|null}>();
+  if(friend?.line_account_id)await ensureStampTransfer(db,friendId,friend.line_account_id);
   let id=cardId;
   for(let i=0;i<VISIT_STAMP_TIERS.length&&await stampTierPassed(db,id,friendId);i++){
     const row=await db.prepare('SELECT settings_json FROM visit_stamp_cards WHERE id=?').bind(id).first<{settings_json:string}>();
@@ -208,21 +201,20 @@ export async function currentStampTier(db:D1Database,cardId:string,friendId:stri
   return {cardId:id,cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
 }
 export async function stampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,writeGuard?:{sql:string;args:unknown[]}):Promise<VisitStampWallet> {
+  await ensureStampTransfer(db,friendId,accountId);
   // 所属・同じ人の財布・前段カードを同じ読取で照合し、同じ友だちを繰り返し読まない。
   const context=await db.prepare(`WITH subject AS (
-    SELECT c.*,CASE WHEN COALESCE(f.user_id,'')='' THEN f.id ELSE COALESCE(
-      (SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends wf ON wf.id=w.friend_id WHERE w.card_id=c.id AND wf.user_id=f.user_id ORDER BY w.friend_id LIMIT 1),
-      (SELECT cf.id FROM friends cf JOIN visit_stamp_card_accounts ca ON ca.line_account_id=cf.line_account_id WHERE ca.card_id=c.id AND cf.user_id=f.user_id ORDER BY cf.id LIMIT 1),f.id) END AS friend_id
+    SELECT c.*,${stampSubjectSql('?1','?2')} AS friend_id
     FROM friends f JOIN line_accounts a ON a.id=f.line_account_id JOIN visit_stamp_cards c ON c.tenant_id=a.tenant_id
-    JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id WHERE c.id=? AND f.id=? AND a.id=?
+    JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id WHERE c.id=?1 AND f.id=?2 AND a.id=?3
   ) SELECT subject.*,NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=subject.id AND w.friend_id=subject.friend_id)
-    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=? AND c.active=1
+    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?3 AND c.active=1
       AND json_extract(c.settings_json,'$.completion')='next_card' AND json_extract(c.settings_json,'$.nextCardId')=subject.id) AS locked FROM subject`)
-    .bind(cardId,friendId,accountId,accountId).first<CardRow&{friend_id:string;locked:number}>();
+    .bind(cardId,friendId,accountId).first<CardRow&{friend_id:string;locked:number}>();
   if(!context)throw new StampError('カードとお客さまの店舗が一致しません',403);
   if(context.locked)throw new StampError('前のカードのゴール特典を使うと受け取れます',409);
   friendId=context.friend_id;
-  const settings=JSON.parse(context.settings_json) as VisitStampSettings;
+  const settings=await stampSettingsAt(db,context,accountId);
   // 期限切れは再読込でも一度だけ。残高はSQLの現在値を使う。
   const expire=db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at)
     SELECT ?,card_id,friend_id,?,'expire',-MAX(balance,0),'有効期限切れ','expire:'||expires_at||':'||version,datetime('now')
@@ -254,9 +246,9 @@ export async function grantStamps(db:D1Database,input:{cardId:string;friendId:st
   const c=await stampCard(db,input.cardId);if(!c.active)throw new StampError('カードは停止中です',409);
   if(!Number.isSafeInteger(input.count)||input.count<1||input.count>10000||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('押印数と理由を確認してください', 400, ["count","reason"]);
   stampId(input.requestId);input.friendId=(await stampWallet(db,input.cardId,input.friendId,input.accountId)).friendId;
-  const at=input.at??new Date().toISOString(),settings=JSON.parse(c.settings_json) as VisitStampSettings;
+  const at=input.at??new Date().toISOString(),settings=await stampSettingsAt(db,c,input.accountId);
   if(!Number.isFinite(Date.parse(at)))throw new StampError('押印日時を確認してください');
-  const expiry=stampExpiryExpression(settings,at),interval=stampIntervalCondition(settings,at,input.kind==='paper');
+  const expiry=stampExpiryExpression(settings,at),interval=stampIntervalCondition(settings,at,input.kind==='paper',c.group_policy_json?input.accountId:undefined);
   await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,expires_at,occurred_at)
     SELECT ?,w.card_id,w.friend_id,?,?,?,?,?,?,?,${expiry.sql},? FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND ${interval.sql}`)
     .bind(crypto.randomUUID(),input.accountId,input.kind,input.count,input.actorId,input.reason.trim(),input.requestId,input.visitKey??null,...expiry.args,at,input.cardId,input.friendId,...interval.args).run();
@@ -330,7 +322,7 @@ export async function verifyStampPin(db:D1Database,accountId:string,staffId:stri
 }
 export async function offerStampReward(db:D1Database,cardId:string,friendId:string,accountId:string,rewardId:string,requestId:string):Promise<VisitStampRedemption> {
   stampId(requestId);const c=await stampCard(db,cardId);if(!c.active)throw new StampError('カードは停止中です',409);
-  const reward=(JSON.parse(c.settings_json) as VisitStampSettings).rewards.find(x=>x.id===rewardId);if(!reward)throw new StampError('特典が見つかりません',404);
+  const reward=(await stampSettingsAt(db,c,accountId)).rewards.find(x=>x.id===rewardId);if(!reward)throw new StampError('特典が見つかりません',404);
   const wallet=await stampWallet(db,cardId,friendId,accountId);friendId=wallet.friendId;if(wallet.balance<reward.stamps)throw new StampError('スタンプが足りません',409);
   await db.prepare(`INSERT OR IGNORE INTO visit_stamp_redemptions(id,card_id,friend_id,line_account_id,reward_id,reward_name,stamps,request_id) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),cardId,friendId,accountId,rewardId,reward.name,reward.stamps,requestId).run();
@@ -364,7 +356,7 @@ export async function useStampReward(db:D1Database,id:string,friendId:string,acc
     db.prepare(`UPDATE visit_stamp_redemptions SET status='used',used_by=?,used_at=datetime('now') WHERE id=? AND status='offered'
       AND EXISTS(SELECT 1 FROM visit_stamp_entries WHERE idempotency_key='redeem:'||? AND card_id=? AND friend_id=?)`).bind(staffId,id,id,r.card_id,friendId),
   ];
-  if(next&&nextFriend)statements.push(...createStampWalletStatements(db,next.id,nextFriend,accountId,(JSON.parse(next.settings_json) as VisitStampSettings).receiptBonus??0,
+  if(next&&nextFriend)statements.push(...createStampWalletStatements(db,next.id,nextFriend,accountId,next.group_policy_json?0:(JSON.parse(next.settings_json) as VisitStampSettings).receiptBonus??0,
     `changes()=1 AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND version=?)`,[next.id,next.version]));
   const results=await db.batch(statements);
   if(!results[0].meta.changes)throw new StampError('使用済み、期限切れ、またはスタンプ不足です',409);
@@ -416,12 +408,7 @@ function stampVisitWriteGuard(kind:StampVisitKind,visit:StampVisit):{sql:string;
 }
 /** 来店1件のカードで共通に使う名寄せ、段階制限、既存押印を同じスナップショットから読む。 */
 async function readStampVisitCardState(db:D1Database,cardId:string,friendId:string,accountId:string,key:string) {
-  return db.prepare(`WITH owner AS (SELECT (SELECT user_id FROM friends WHERE id=?1) AS user_id), subject AS (
-    SELECT CASE WHEN COALESCE(owner.user_id,'')='' THEN ?1 ELSE COALESCE(
-      (SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id
-        WHERE w.card_id=?2 AND f.user_id=owner.user_id ORDER BY w.friend_id LIMIT 1),
-      (SELECT f.id FROM friends f JOIN visit_stamp_card_accounts a ON a.line_account_id=f.line_account_id
-        WHERE a.card_id=?2 AND f.user_id=owner.user_id ORDER BY f.id LIMIT 1),?1) END AS friend_id FROM owner
+  return db.prepare(`WITH subject AS (SELECT ${stampSubjectSql('?2','?1')} AS friend_id
   ) SELECT subject.friend_id,
     NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=?2 AND w.friend_id=subject.friend_id)
     AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
@@ -442,6 +429,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   // 業種の表示型にかかわらず、予約完了を有効な来店カードへつなぐ。
   const guard=stampVisitWriteGuard(kind,visit);
   const key=kind+':'+id;
+  await ensureStampTransfer(db,visit.friend_id,visit.account_id);
   const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
   for(const card of cards) {
     const cardState=await readStampVisitCardState(db,card.id,visit.friend_id,visit.account_id,key);
@@ -473,7 +461,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       continue;
     }
     if(!card.active||!await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))continue;
-    const s=JSON.parse(card.settings_json) as VisitStampSettings;
+    const s=await stampSettingsAt(db,card,visit.account_id);
     // 会計・版と世代・タグは互いに依存しない読み取り。財布を更新する前に全て確かめる。
     const [checkoutResult,guardResult,tagsResult]=await db.batch<Record<string,unknown>>([
       db.prepare('SELECT amount FROM visit_stamp_checkouts WHERE kind=? AND visit_id=?').bind(kind,id),
@@ -489,7 +477,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
     const regular=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,false,tags),first=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,true,tags);
     await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
     if(!first&&!regular)continue;
-    const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at);
+    const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at,false,card.group_policy_json?visit.account_id:undefined);
     await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,expires_at,occurred_at)
       SELECT ?,?,?,?,'visit',CASE WHEN w.visit_count=0 THEN ? ELSE ? END,'来店から自動押印',?,?,${expiry.sql},? FROM visit_stamp_wallets w
       WHERE w.card_id=? AND w.friend_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1)

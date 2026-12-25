@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { VisitStampGroupPolicy, VisitStampSettings } from '@line-crm/shared';
-import { groupSettingsAt, rulesWithinPolicy, stampGoal, storeRulesFrom, validateGroupPolicy, validateStoreRules } from './visit-stamp-group-rules.js';
+import { groupSettingsAt, stampGoal } from './visit-stamp-group-settings.js';
+import { rulesWithinPolicy, storeRulesFrom, validateGroupPolicy, validateStoreRules } from './visit-stamp-group-rules.js';
 
 const card: VisitStampSettings = {
   mode: 'visit', amountUnit: 1000, maxPerVisit: 3, firstVisitBonus: 1, expiryMonths: 6, expiryBasis: 'last_visit', timezone: 'Asia/Tokyo', slotCount: 10,

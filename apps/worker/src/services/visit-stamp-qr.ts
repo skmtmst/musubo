@@ -1,6 +1,6 @@
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import type { VisitStampSettings, VisitStampQr, VisitStampQrInput, VisitStampQrResult, VisitStampQrStatus } from '@line-crm/shared';
-import { calculateVisitStamps, canonicalStampFriend, readStampCard, readStampWallet, stampCard, stampFriend, stampId, stampIntervalCondition, storefrontStampIntervalCondition, stampExpiryExpression, stampWallet, getStampVisit, StampError } from './visit-stamps.js';
+import { calculateVisitStamps, canonicalStampFriend, currentStampTierCardId, stampSettingsAt, readStampCard, readStampWallet, stampCard, stampFriend, stampId, stampIntervalCondition, storefrontStampIntervalCondition, stampExpiryExpression, stampWallet, getStampVisit, StampError } from './visit-stamps.js';
 
 type QrRow = {
   id:string; card_id:string; line_account_id:string; kind:'storefront'|'staff'; token:string;
@@ -39,7 +39,7 @@ export async function storefrontQr(db:D1Database,cardId:string,accountId:string)
 }
 /** 交換のCASと発行を一つのbatchにする。再送は同じ世代を返し、別セッションには触れない。 */
 export async function issueStampQr(db:D1Database,cardId:string,accountId:string,actorId:string,kind:'storefront'|'staff',input:VisitStampQrInput):Promise<VisitStampQr> {
-  const card=await permittedCard(db,cardId,accountId),settings=JSON.parse(card.settings_json) as VisitStampSettings;
+  const card=await permittedCard(db,cardId,accountId),settings=await stampSettingsAt(db,card,accountId);
   const requestId=stampId(input.requestId),sessionId=kind==='storefront'?'storefront':stampId(input.sessionId);
   const previousId=kind==='storefront'?input.expectedQrId:input.previousQrId;
   if(previousId!=null)stampId(previousId);
@@ -102,10 +102,10 @@ async function successResult(db:D1Database,row:QrRow,friendId:string,awarded:num
   const nextReward=[...card.settings.rewards].sort((a,b)=>a.stamps-b.stamps).find(r=>r.stamps>wallet.balance)??null;
   return {status:'success',card,wallet,awarded,at,entryId,nextReward};
 }
-async function limitedResult(db:D1Database,row:QrRow,friendId:string,at:string,settings:VisitStampSettings,boundVisit=false):Promise<VisitStampQrResult> {
+async function limitedResult(db:D1Database,row:QrRow,friendId:string,at:string,settings:VisitStampSettings,boundVisit=false,group?:string):Promise<VisitStampQrResult> {
   const entries=boundVisit?"e.kind IN ('visit','manual') AND e.idempotency_key<>'@receipt-bonus'":"e.kind='visit' AND e.visit_key LIKE 'storefront:%'";
   const last=await db.prepare(`SELECT MAX(e.occurred_at) AS at FROM visit_stamp_entries e WHERE e.card_id=? AND e.friend_id=? AND ${entries}
-    AND e.delta>0 AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')`).bind(row.card_id,friendId).first<{at:string|null}>();
+    AND e.delta>0 AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')${group?' AND e.line_account_id=?':''}`).bind(row.card_id,friendId,...(group?[group]:[])).first<{at:string|null}>();
   const lastMs=Date.parse(last?.at??at),jst=japanCalendar(new Date(lastMs));
   const midnight=Date.UTC(jst.getUTCFullYear(),jst.getUTCMonth(),jst.getUTCDate()+1)-9*3600000;
   const hours=settings.stampInterval?.mode==='hours'?settings.stampInterval.hours!:0;
@@ -117,9 +117,11 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
   stampId(requestId);
   const submittedFriendId=friendId;
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return {status:'invalid',reason:'invalid'};
-  const row=await db.prepare('SELECT * FROM visit_stamp_qr_codes WHERE token=? AND line_account_id=?').bind(token,accountId).first<QrRow>();
-  if(!row)return {status:'invalid',reason:'invalid'};
-  await stampFriend(db,row.card_id,friendId,accountId);
+  const issued=await db.prepare('SELECT * FROM visit_stamp_qr_codes WHERE token=? AND line_account_id=?').bind(token,accountId).first<QrRow>();
+  if(!issued)return {status:'invalid',reason:'invalid'};
+  await stampFriend(db,issued.card_id,friendId,accountId);
+  // QRは店のカード（ノーマル）で出す。種類が上がったお客さまには、今の種類のカードへ押す。
+  const root=await stampCard(db,issued.card_id),row={...issued,card_id:await currentStampTierCardId(db,issued.card_id,friendId)};
   friendId=await canonicalStampFriend(db,row.card_id,friendId);
   const key=`qr:${row.id}:${requestId}`;
   const receipt=await db.prepare('SELECT id,delta,occurred_at FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND idempotency_key=?')
@@ -129,9 +131,9 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
     ?successResult(db,row,friendId,(await db.prepare('SELECT delta FROM visit_stamp_entries WHERE id=?').bind(row.consumed_entry_id).first<{delta:number}>())!.delta,row.consumed_at!,row.consumed_entry_id!)
     :{status:'invalid',reason:'used'};
   let at=now();const card=await stampCard(db,row.card_id);
-  if(row.status==='revoked'||!card.active||qrOutdated(row,card))return {status:'invalid',reason:'revoked'};
+  if(row.status==='revoked'||!card.active||!root.active||qrOutdated(row,root))return {status:'invalid',reason:'revoked'};
   if(row.expires_at&&row.expires_at<=at)return {status:'invalid',reason:'expired'};
-  const settings=JSON.parse(card.settings_json) as VisitStampSettings;
+  const settings=await stampSettingsAt(db,card,accountId),group=card.group_policy_json?accountId:undefined;
   const visit=visitId?await getStampVisit(db,'restaurant',visitId):null;
   if(visitId&&(!visit||visit.account_id!==accountId||visit.friend_id!==submittedFriendId||!visit.visited||!await db.prepare("SELECT 1 FROM rt_seat_visit_marks WHERE reservation_id=? AND kind='visited' AND undone_at IS NULL").bind(visitId).first()))throw new StampError('本人の来店済み予約を選んでください',409,['visitId']);
   if(!visitId){
@@ -151,16 +153,16 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
   const wallet=await stampWallet(db,row.card_id,friendId,accountId);friendId=wallet.friendId;
   const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(submittedFriendId).all<{name:string}>()).results.map(t=>t.name);
   const regular=calculateVisitStamps(settings,visitAmount,at,false,tags,visit?undefined:row.base_count),first=calculateVisitStamps(settings,visitAmount,at,true,tags,visit?undefined:row.base_count);
-  const interval=visit?stampIntervalCondition(settings,at):storefrontStampIntervalCondition(settings,at,row.kind!=='storefront'),expiry=stampExpiryExpression(settings,at),entryId=crypto.randomUUID();
+  const interval=visit?stampIntervalCondition(settings,at,false,group):storefrontStampIntervalCondition(settings,at,row.kind!=='storefront',group),expiry=stampExpiryExpression(settings,at),entryId=crypto.randomUUID();
   const results=await db.batch([
     db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,expires_at,occurred_at)
       SELECT ?,w.card_id,w.friend_id,q.line_account_id,'visit',CASE WHEN w.visit_count=0 THEN ? ELSE ? END,?, ?, ?, ?, ${expiry.sql},?
-      FROM visit_stamp_wallets w JOIN visit_stamp_qr_codes q ON q.card_id=w.card_id JOIN visit_stamp_cards c ON c.id=q.card_id
+      FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id JOIN visit_stamp_qr_codes q ON q.id=?
       JOIN line_accounts a ON a.id=q.line_account_id JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id
-      WHERE q.id=? AND q.status='active' AND (q.expires_at IS NULL OR q.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND c.active=1 AND c.version=?
+      WHERE w.card_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards g WHERE g.id=q.card_id AND g.active=1 AND g.version=?) AND q.status='active' AND (q.expires_at IS NULL OR q.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND c.active=1 AND c.version=?
       AND a.is_active=1 AND a.archived_at IS NULL AND w.friend_id=? AND EXISTS(SELECT 1 FROM friends f WHERE f.id=? AND f.line_account_id=a.id AND f.is_following=1)
       AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid WHERE r.id=? AND f.id=? AND s.line_account_id=q.line_account_id AND r.status IN ('visited','seated') AND EXISTS(SELECT 1 FROM rt_seat_visit_marks m WHERE m.reservation_id=r.id AND m.kind='visited' AND m.undone_at IS NULL))) AND ${interval.sql}`)
-      .bind(entryId,first,regular,row.kind==='staff'?row.issued_by:null,row.kind==='storefront'?'店頭のQR':'店員のQR',key,visitKey,...expiry.args,at,row.id,card.version,friendId,submittedFriendId,visitId??null,visitId??null,submittedFriendId,...interval.args),
+      .bind(entryId,first,regular,row.kind==='staff'?row.issued_by:null,row.kind==='storefront'?'店頭のQR':'店員のQR',key,visitKey,...expiry.args,at,row.id,row.card_id,root.version,card.version,friendId,submittedFriendId,visitId??null,visitId??null,submittedFriendId,...interval.args),
     db.prepare(`UPDATE visit_stamp_qr_codes SET status='used',consumed_friend_id=?,consumed_at=?,consumed_entry_id=?
       WHERE id=? AND kind='staff' AND status='active' AND EXISTS(SELECT 1 FROM visit_stamp_entries WHERE id=?)`)
       .bind(friendId,at,entryId,row.id,entryId),
@@ -169,7 +171,7 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
       AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND version=?)
       AND EXISTS(SELECT 1 FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit')
       AND EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid WHERE r.id=? AND f.id=? AND r.status IN('visited','seated') AND EXISTS(SELECT 1 FROM rt_seat_visit_marks m WHERE m.reservation_id=r.id AND m.kind='visited' AND m.undone_at IS NULL))`)
-      .bind(friendId,now(),row.card_id,friendId,visitKey,row.id,row.card_id,row.card_version,row.card_id,friendId,visitKey,visitId,submittedFriendId)]:[]),
+      .bind(friendId,now(),row.card_id,friendId,visitKey,row.id,issued.card_id,issued.card_version,row.card_id,friendId,visitKey,visitId,submittedFriendId)]:[]),
   ]);
   if(visit){const counted=await db.prepare("SELECT id,delta,occurred_at FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'").bind(row.card_id,friendId,visitKey).first<{id:string;delta:number;occurred_at:string}>();
    if(counted&&((await qrView(db,await qrRow(db,row.id,accountId))).status==='active'||(await qrRow(db,row.id,accountId)).consumed_friend_id===friendId))return {...await successResult(db,row,friendId,counted.delta,counted.occurred_at,counted.id),alreadyCounted:!results[0].meta.changes};}
@@ -180,12 +182,12 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
   if(current.status==='used'&&current.consumed_friend_id===friendId)return successResult(db,current,friendId,(await db.prepare('SELECT delta FROM visit_stamp_entries WHERE id=?').bind(current.consumed_entry_id).first<{delta:number}>())!.delta,current.consumed_at!,current.consumed_entry_id!);
   if(current.status!=='active')return {status:'invalid',reason:current.status==='used'?'used':'revoked'};
   if(current.expires_at&&current.expires_at<=now())return {status:'invalid',reason:'expired'};
-  const latestCard=await stampCard(db,row.card_id);
-  if(!latestCard.active||qrOutdated(row,latestCard))return {status:'invalid',reason:'revoked'};
+  const latestCard=await stampCard(db,row.card_id),latestRoot=await stampCard(db,issued.card_id);
+  if(!latestCard.active||!latestRoot.active||qrOutdated(row,latestRoot))return {status:'invalid',reason:'revoked'};
   // 読んでいる間に設定が変わった時は、古い設定で押さず、新しい設定で押し直す。
-  if(latestCard.version!==card.version&&retries>0)return redeemStampQr(db,accountId,submittedFriendId,token,requestId,visitId,retries-1);
+  if((latestCard.version!==card.version||latestRoot.version!==root.version)&&retries>0)return redeemStampQr(db,accountId,submittedFriendId,token,requestId,visitId,retries-1);
   if(!await db.prepare('SELECT 1 FROM friends WHERE id=? AND line_account_id=? AND is_following=1').bind(submittedFriendId,accountId).first())return {status:'friend_required'};
   if(!await db.prepare('SELECT 1 FROM line_accounts WHERE id=? AND is_active=1 AND archived_at IS NULL').bind(accountId).first())return {status:'invalid',reason:'revoked'};
-  if(visit||row.kind==='storefront')return limitedResult(db,row,friendId,at,settings,!!visit);
+  if(visit||row.kind==='storefront')return limitedResult(db,row,friendId,at,settings,!!visit,group);
   return {status:'invalid',reason:'invalid'};
 }
