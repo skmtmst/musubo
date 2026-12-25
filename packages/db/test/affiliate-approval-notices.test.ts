@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { APPROVAL_NOTICE_WAITING_CODE, holdApprovalNotice, readApprovalNoticeRecord } from '../src/affiliate-offers.js';
+import { APPROVAL_NOTICE_WAITING_CODE, dropHeldApprovalNotices, holdApprovalNotice, readApprovalNoticeRecord } from '../src/affiliate-offers.js';
+import { OUTBOUND_HOLD_CODES } from '../src/outbound-holds.js';
 import { countApprovalNotices, listApprovalNotices, rewardOutOfSync } from '../src/affiliate-unsynced-rewards.js';
 import { asD1 } from './d1-test-helper.js';
 
@@ -118,5 +119,69 @@ describe('知らせだけを送ってよいかの元になる記録', () => {
     expect(await rewardOutOfSync(db, 'ev')).toBe(true);
     sqlite.exec(`UPDATE affiliate_reward_entries SET status = 'settled' WHERE id = 'c'`);
     expect(await rewardOutOfSync(db, 'ev')).toBe(false);
+  });
+});
+
+describe('待ちの印の一覧', () => {
+  /** 待ち・保留の印として名付けた定数。どれも、送信の失敗の数え方から外す一覧に入っていないといけない。 */
+  const holdConstants = () => ['packages/db/src', 'apps/worker/src'].flatMap((dir) => {
+    const root = join(import.meta.dirname, '..', '..', '..', dir);
+    return readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .flatMap((file) => [...readFileSync(join(root, file), 'utf8').matchAll(/export const \w+_(?:WAITING|PENDING|HOLD)_CODE\s*=\s*'([A-Z_]+)'/g)]
+        .map((match) => match[1]!));
+  });
+
+  it('待ち・保留の印は全部、送信の失敗として並べない一覧に入っている', () => {
+    const found = holdConstants();
+    expect(found).toEqual(expect.arrayContaining([APPROVAL_NOTICE_WAITING_CODE, 'STATEMENT_NOTICE_PENDING']));
+    expect(found.filter((code) => !OUTBOUND_HOLD_CODES.includes(code))).toEqual([]);
+  });
+});
+
+describe('待ちの行の置き場所と消し方', () => {
+  const event = (id: string, at = AT) => sqlite.prepare(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, created_at)
+    VALUES (?, 'point-1', 'friend-1', 'affiliate-1', 'r', 'approved', ?, ?)`).run(id, at, at);
+  const keys = () => sqlite.prepare(`SELECT idempotency_key AS k FROM outbound_send_requests ORDER BY k`).all().map((row) => (row as { k: string }).k);
+  const waiting = (key: string, id: string, at: string) => sqlite.prepare(`INSERT INTO outbound_send_requests (idempotency_key, channel, resource_id, payload_hash, line_account_id, status, failure_code,
+      attempt_count, retryable, last_failed_at, created_at, updated_at) VALUES (?, 'line', ?, 'h', 'account-1', 'failed', ?, 1, 0, ?, ?, ?)`)
+    .run(key, `affiliate-approval:${id}:${at}`, APPROVAL_NOTICE_WAITING_CODE, AT, AT, AT);
+
+  it('待ちの行は成果の地点の店に置き、紹介者の店を変えても同じ店のまま', async () => {
+    event('ev');
+    sqlite.exec(`UPDATE affiliates SET line_account_id = 'account-2' WHERE id = 'affiliate-1'`);
+    expect(await holdApprovalNotice(db, 'ev', AT, { key: 'k-ev', now: NOW })).toBe(true);
+    expect(sqlite.prepare(`SELECT line_account_id AS account FROM outbound_send_requests`).all()).toEqual([{ account: 'account-1' }]);
+  });
+
+  it('判断を変えた時は今の版の待ちの行だけを残し、成果を消す時は全部の版を消す。送った・断られた記録と、ほかの成果の待ちの行は残す', async () => {
+    const OLD = '2026-08-01T00:00:00.000Z';
+    event('ev');
+    event('other');
+    waiting('wait-now', 'ev', AT);
+    waiting('wait-old', 'ev', OLD);
+    waiting('wait-other', 'other', OLD);
+    seed('sent', 'succeeded');
+    sqlite.exec(`UPDATE outbound_send_requests SET resource_id = 'affiliate-approval:ev:${OLD}x' WHERE idempotency_key = 'k-sent'`);
+    seed('refused', 'failed');
+    sqlite.exec(`UPDATE outbound_send_requests SET resource_id = 'affiliate-approval:ev:${OLD}y' WHERE idempotency_key = 'k-refused'`);
+    await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev'], 'current').run();
+    expect(keys()).toEqual(['k-refused', 'k-sent', 'wait-now', 'wait-other']);
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id = 'ev'`);
+    await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev'], 'current').run();
+    expect(keys()).toEqual(['k-refused', 'k-sent', 'wait-other']);
+    waiting('wait-now', 'ev', AT);
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'approved' WHERE id = 'ev'`);
+    await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev'], 'none').run();
+    expect(keys()).toEqual(['k-refused', 'k-sent', 'wait-other']);
+  });
+
+  it('成果の番号が別の成果の番号の頭と同じでも、その成果の待ちの行だけを消す', async () => {
+    event('ev');
+    event('ev-2');
+    waiting('wait-ev', 'ev', AT);
+    waiting('wait-ev-2', 'ev-2', AT);
+    await dropHeldApprovalNotices(db, 'ce.id = ?', ['ev'], 'none').run();
+    expect(keys()).toEqual(['wait-ev-2']);
   });
 });

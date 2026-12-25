@@ -1,6 +1,6 @@
 import { logger } from '@line-crm/shared/server';
 import {
-  dropHeldApprovalNotice, getApprovalNotice, getApprovalNotificationState, getConversionApprovalNotifyInfo, holdApprovalNotice as holdNoticeRecord,
+  APPROVAL_NOTICE_WAITING_CODE, dropHeldApprovalNotice, getApprovalNotice, getApprovalNotificationState, getConversionApprovalNotifyInfo, holdApprovalNotice as holdNoticeRecord,
   markApprovalNotified, releaseApprovalNotification,
 } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
@@ -57,7 +57,10 @@ export async function notifyApprovalOnce(
   if (!claimed) return recordedNotice(db, key);
   let skipped = false;
   try {
-    skipped = await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount, key) === 'skipped';
+    const pushed = await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount, key);
+    // 今の店で送り先を確かめられなかった。送っていないが、どこへ送るべきかを人が確かめるまで送り直さない。
+    if (pushed === 'recipient_unknown') return unknownNotice(db, key, leaseToken, 'AFFILIATE_RECIPIENT_UNKNOWN');
+    skipped = pushed === 'skipped';
   } catch (error) {
     return failedNotice(db, eventId, approvedAt, key, leaseToken, error);
   }
@@ -83,8 +86,13 @@ export async function notifyApprovalOnce(
  * 戻り値は、今その版の知らせが待っている状態か。紹介者が知らせを受け取らない時は残さず false。
  */
 export async function holdApprovalNotice(db: D1Database, eventId: string, approvedAt: string): Promise<boolean> {
-  const key = await createBroadcastRetryKey('affiliate-approval', eventId, approvedAt);
+  const key = await approvalNoticeKeyOf(eventId)(approvedAt);
   return holdNoticeRecord(db, eventId, approvedAt, { key, now: new Date().toISOString() });
+}
+
+/** その成果の承認の知らせの鍵を、承認の版から作る。 */
+export function approvalNoticeKeyOf(eventId: string): (approvedAt: string) => Promise<string> {
+  return (approvedAt) => createBroadcastRetryKey('affiliate-approval', eventId, approvedAt);
 }
 
 /** 判断が変わって使わなくなった版の、待っている記録を消す。 */
@@ -103,19 +111,23 @@ async function failedNotice(db: D1Database, eventId: string, approvedAt: string,
   return unknownNotice(db, key, leaseToken);
 }
 
-async function unknownNotice(db: D1Database, key: string, leaseToken: string): Promise<ApprovalNotice> {
+async function unknownNotice(db: D1Database, key: string, leaseToken: string, code = 'LINE_DELIVERY_UNKNOWN'): Promise<ApprovalNotice> {
   logger.error('conversions.approval_notice_unknown');
   await failOutboundSend(db, {
-    key, leaseToken, status: 'unknown', code: 'LINE_DELIVERY_UNKNOWN', retryable: false, nextRetryAt: null, now: new Date().toISOString(),
+    key, leaseToken, status: 'unknown', code, retryable: false, nextRetryAt: null, now: new Date().toISOString(),
   }).catch(() => undefined);
   return 'unknown';
 }
 
-/** 送信権を取れなかった時の、今の状態。印だけがあって記録の無い古い成果は、送ってある。 */
+/**
+ * 送信権を取れなかった時の、今の状態。印だけがあって記録の無い古い成果は、送ってある。
+ * 待ちの行は、まだ1通も送っていない記録なので、断られた物とは読まない。
+ */
 async function recordedNotice(db: D1Database, key: string): Promise<ApprovalNotice> {
-  const row = await db.prepare(`SELECT status, lease_expires_at FROM outbound_send_requests WHERE idempotency_key = ?`)
-    .bind(key).first<{ status: string; lease_expires_at: string | null }>();
+  const row = await db.prepare(`SELECT status, failure_code, lease_expires_at FROM outbound_send_requests WHERE idempotency_key = ?`)
+    .bind(key).first<{ status: string; failure_code: string | null; lease_expires_at: string | null }>();
   if (!row || row.status === 'succeeded') return 'sent';
+  if (row.status === 'failed' && row.failure_code === APPROVAL_NOTICE_WAITING_CODE) return 'none';
   if (row.status === 'failed') return 'refused';
   return row.status === 'in_progress' && (row.lease_expires_at ?? '') > new Date().toISOString() ? 'sending' : 'unknown';
 }

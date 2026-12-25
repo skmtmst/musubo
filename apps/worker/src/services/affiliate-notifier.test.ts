@@ -187,3 +187,23 @@ it('W21: 承認の再試行番号をLINEへそのまま渡す', async () => {
   await notifyAffiliateApproval(DB, env, 'aff', 'Offer', 100, key);
   expect(pushMessage).toHaveBeenCalledWith('Ufriend', expect.any(Array), key);
 });
+
+describe('承認の知らせを送る店', () => {
+  it('紹介者の今の店と友だちの店が同じなら、その店から送る', async () => {
+    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff', friend_id: 'friend', line_account_id: 'acct-2' });
+    dbMocks.getFriendById.mockResolvedValue({ id: 'friend', line_user_id: 'Ufriend', line_account_id: 'acct-2' });
+    dbMocks.getLineAccountById.mockResolvedValue({ id: 'acct-2', channel_access_token: 'acct-2-token', is_active: 1 });
+    await expect(notifyAffiliateApproval(DB, env, 'aff', 'Offer', 100)).resolves.toBeUndefined();
+    expect(LineClientMock).toHaveBeenCalledWith('acct-2-token');
+    expect(pushMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('友だちが紹介者の今の店にいなければ、前の店からは送らず、送り先が分からないと返す', async () => {
+    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff', friend_id: 'friend', line_account_id: 'acct-2' });
+    dbMocks.getFriendById.mockResolvedValue({ id: 'friend', line_user_id: 'Ufriend', line_account_id: 'acct-1' });
+    dbMocks.getLineAccountById.mockResolvedValue({ id: 'acct-1', channel_access_token: 'acct-1-token', is_active: 1 });
+    await expect(notifyAffiliateApproval(DB, env, 'aff', 'Offer', 100)).resolves.toBe('recipient_unknown');
+    expect(LineClientMock).not.toHaveBeenCalled();
+    expect(pushMessage).not.toHaveBeenCalled();
+  });
+});

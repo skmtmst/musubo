@@ -205,6 +205,7 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
       'ev-1',
       'approved',
       'pending',
+      { noticeKeyOf: expect.any(Function) },
     );
     expect(dbMocks.syncAffiliateConversionMileage).toHaveBeenCalledWith(
       expect.anything(),

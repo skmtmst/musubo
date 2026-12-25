@@ -33,11 +33,12 @@ export interface AffiliateNotifierEnv {
   LINE_CHANNEL_ACCESS_TOKEN: string;
 }
 
+/** 送り先と送る店のトークン。friendAccountId は友だちの店、affiliateAccountId は紹介者の今の店。送る相手が無ければ null。 */
 async function resolveAffiliatePushTarget(
   db: D1Database,
   env: AffiliateNotifierEnv,
   affiliateId: string,
-): Promise<{ lineUserId: string; accessToken: string; accountId: string | null } | null> {
+): Promise<{ lineUserId: string; accessToken: string; accountId: string | null; friendAccountId: string | null; affiliateAccountId: string | null } | null> {
   const affiliate = await getAffiliateById(db, affiliateId);
   if (!affiliate?.friend_id) return null;
 
@@ -59,7 +60,10 @@ async function resolveAffiliatePushTarget(
     context: 'affiliate-notifier.push',
   });
   if (!accessToken) return null;
-  return { lineUserId: friend.line_user_id, accessToken, accountId };
+  return {
+    lineUserId: friend.line_user_id, accessToken, accountId,
+    friendAccountId: friend.line_account_id ?? null, affiliateAccountId: affiliate.line_account_id ?? null,
+  };
 }
 
 /** 参加者・結び付いた友だち・LINE ID・トークンがなければ送信しない。配送エラーは上へ渡し、公開の継続可能な入口で記録する。 */
@@ -69,11 +73,16 @@ async function pushAffiliate(
   affiliateId: string,
   text: string,
   retryKey?: string,
-): Promise<void | 'skipped'> {
+  options: { sameAccount?: boolean } = {},
+): Promise<void | 'skipped' | 'recipient_unknown'> {
   const target = await resolveAffiliatePushTarget(db, env, affiliateId)
     // LINE へ送る前に止まった。送ったかもしれない失敗と分けられるよう、印を付ける。
     .catch((cause: unknown) => { throw Object.assign(new Error('affiliate_push_not_started', { cause }), { notStarted: true }); });
   if (!target) return 'skipped';
+  // 紹介者の今の店と友だちの店が違えば、前の店からは送らない。どこへ送るべきか分からないと返す。
+  if (options.sameAccount && target.affiliateAccountId && target.friendAccountId && target.affiliateAccountId !== target.friendAccountId) {
+    return 'recipient_unknown';
+  }
   const client = new LineClient(target.accessToken);
   if (retryKey) await client.pushMessage(target.lineUserId, [{ type: 'text', text }], retryKey);
   else await client.pushMessage(target.lineUserId, [{ type: 'text', text }]);
@@ -395,7 +404,7 @@ export async function notifyAffiliateApproval(
   offerName: string | null,
   rewardAmount: number,
   retryKey?: string,
-): Promise<void | 'skipped'> {
+): Promise<void | 'skipped' | 'recipient_unknown'> {
   let text: string;
   if (offerName && offerName.trim()) {
     text =
@@ -408,5 +417,6 @@ export async function notifyAffiliateApproval(
       `✅ 成果が承認されました！\n` +
       `『アフィリ』と送るとマイページで確認できます`;
   }
-  return pushAffiliate(db, env, affiliateId, text, retryKey);
+  // 承認の知らせは、紹介者の今の店から、その店の友だちへだけ送る。
+  return pushAffiliate(db, env, affiliateId, text, retryKey, { sameAccount: true });
 }

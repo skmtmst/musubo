@@ -1,4 +1,5 @@
-import { APPROVAL_NOTICE_PREFIX, APPROVAL_NOTICE_WAITING_CODE } from './affiliate-offers.js';
+import { APPROVAL_NOTICE_PREFIX } from './affiliate-offers.js';
+import { notOutboundHoldSql } from './outbound-holds.js';
 import { UNSYNCED_REWARD_OF_EVENT_SQL, UNSYNCED_REWARDS_SQL } from './affiliate-settlements.js';
 
 /** 判断と報酬の記録が食い違う成果の1行。別の店の物は、店・案件・友だちの名前を持たない。 */
@@ -99,7 +100,7 @@ const OPEN_NOTICES_SQL = `FROM outbound_send_requests o
        WHERE o.line_account_id = ? AND o.status IN ('failed', 'unknown', 'in_progress')
          AND substr(o.resource_id, 1, ${APPROVAL_NOTICE_PREFIX.length}) = '${APPROVAL_NOTICE_PREFIX}'
          AND (o.status <> 'failed' OR a.notify_on_conversion = 1)
-         AND (o.failure_code IS NULL OR o.failure_code <> '${APPROVAL_NOTICE_WAITING_CODE}')`;
+         AND ${notOutboundHoldSql('o.failure_code')}`;
 /** 送っている最中の物は除く。途中で止まって時間が過ぎた記録は、届いたか分からない物として並べる。 */
 const NOTICES_SQL = `${OPEN_NOTICES_SQL}
          AND (o.status <> 'in_progress' OR o.lease_expires_at <= ?)`;

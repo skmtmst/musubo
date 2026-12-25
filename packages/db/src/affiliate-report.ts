@@ -937,7 +937,7 @@ export async function getConversionApprovalQueue(
                                          AND fsd.scenario_id = off.scenario_id)))
                 OR (ce.approval_status = 'approved' AND a.notify_on_conversion = 1
                     AND EXISTS (SELECT 1 FROM outbound_send_requests ow
-                                 WHERE ow.line_account_id = a.line_account_id AND ow.status = 'failed'
+                                 WHERE ow.line_account_id IS cp.line_account_id AND ow.status = 'failed'
                                    AND ow.failure_code = '${APPROVAL_NOTICE_WAITING_CODE}'
                                    AND ow.resource_id = '${APPROVAL_NOTICE_PREFIX}' || ce.id || ':' || ce.approved_at))
               THEN 1 ELSE 0 END AS offer_actions_incomplete,

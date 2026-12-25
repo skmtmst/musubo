@@ -1,3 +1,4 @@
+import { notOutboundHoldSql } from '@line-crm/db';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, SCENARIO_COUPON_UNSENT_CODE } from './coupon-delivery-error.js';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LEASE_MS = 60_000;
@@ -326,6 +327,7 @@ export function classifyLineOutboundFailure(error: unknown, now: string): Outbou
   };
 }
 
+/** 店の送信の失敗と、届いたか分からない物。まだ1通も送っていない待ちの行は、失敗ではないので並べない。 */
 export async function listOutboundSendFailures(
   db: D1Database,
   args: { lineAccountId: string; limit: number },
@@ -334,7 +336,7 @@ export async function listOutboundSendFailures(
     `SELECT idempotency_key, resource_id, status, failure_code, attempt_count,
             retryable, next_retry_at, last_failed_at, updated_at
        FROM outbound_send_requests
-      WHERE line_account_id = ? AND status IN ('failed', 'unknown')
+      WHERE line_account_id = ? AND status IN ('failed', 'unknown') AND ${notOutboundHoldSql('failure_code')}
       ORDER BY updated_at DESC, idempotency_key DESC
       LIMIT ?`,
   ).bind(args.lineAccountId, args.limit).all<{

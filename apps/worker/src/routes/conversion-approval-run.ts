@@ -4,7 +4,7 @@ import { conversionOfferActionsLeft, decideConversionApproval, readApprovalNotic
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
-import { dropHeldNoticeOf, holdApprovalNotice, notifyApprovalOnce, resendApprovalNotice, type ApprovalNotice } from './conversion-approval-notice.js';
+import { approvalNoticeKeyOf, dropHeldNoticeOf, holdApprovalNotice, notifyApprovalOnce, resendApprovalNotice, type ApprovalNotice } from './conversion-approval-notice.js';
 import { runApprovedConversionOfferActions } from './conversions-definition.js';
 
 type Decision = 'approved' | 'rejected';
@@ -86,7 +86,8 @@ export async function runConversionApproval(
   let audited = false;
   let version: SavedDecision | null = null;
   try {
-    const decided = await decideConversionApproval(db, eventId, status, expectedStatus);
+    // 承認では、知らせの待ちの行を承認と同じまとまりで書く。書けなければ承認も保存されない。
+    const decided = await decideConversionApproval(db, eventId, status, expectedStatus, { noticeKeyOf: approvalNoticeKeyOf(eventId) });
     if (decided.outcome === 'return_limit') {
       return { kind: 'return_limit', amount: decided.amount ?? 0, currentStatus: decided.currentStatus };
     }
@@ -99,7 +100,7 @@ export async function runConversionApproval(
     version = await readDecision(db, eventId);
     if (version?.status !== status) return { kind: 'refused', outcome: 'conflict', currentStatus: version?.status ?? 'pending' };
     const { decidedAt } = version;
-    // 後の処理のどこで止まっても知らせがまだだと分かるよう、先に「待っている」と残す。送るのは全部済んでから。
+    // 後の処理のどこで止まっても知らせがまだだと分かるよう、「待っている」記録を確かめる。承認と同じまとまりで書けていれば、ここは読むだけになる。
     const noticeHeld = status === 'approved' && decidedAt !== null && await holdApprovalNotice(db, eventId, decidedAt);
     // 前回落ちた分を直せるよう、already_set でも後の処理を走らせる。どれも同じ判断では1回分しか残らない。
     await syncAffiliateConversionMileage(db, eventId, status, decidedAt);
