@@ -61,7 +61,7 @@ export default function SeatDone({
         {rows.map(([k, v]) => (
           <div key={k} className="flex items-start gap-2 py-2.5">
             <dt className="w-18 shrink-0 text-xs leading-[17px] text-liff-sub">{k}</dt>
-            <dd className="min-w-0 flex-1 truncate text-[15px] leading-[22px] font-bold text-ink" title={v}>
+            <dd className={`min-w-0 flex-1 text-[15px] leading-[22px] font-bold text-ink ${allergyLabel && k === allergyLabel ? 'break-words' : 'truncate'}`} title={v}>
               {v}
             </dd>
           </div>
