@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { openStampPart } from '@/test-utils/visit-stamp-part'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -81,30 +82,43 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 
 
-const nameInput = async () => screen.findByDisplayValue('来店スタンプカード')
+const START_NOTE = 'そのままでも始められます。あとから変えられます'
+const rows = () => screen.findByRole('region', { name: '来店スタンプの設定' })
+/** 「カードの見た目」の窓で名前を変える。保存はまだ押さない。 */
+const typeName = async (from: string, to: string) => {
+  const look = await openStampPart('カードの見た目')
+  fireEvent.change(within(look).getByDisplayValue(from), { target: { value: to } })
+  return look
+}
+const press = (box: HTMLElement, name: string) => fireEvent.click(within(box).getByRole('button', { name }))
+const closed = (name: string) => waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
+/** まだカードが無い店で、窓の［保存する］で下書きに入れる。 */
+const draftName = async (from: string, to: string) => { press(await typeName(from, to), '保存する'); await closed('カードの見た目') }
+const unsavedNote = () => document.querySelector('[data-form-save-status][data-dirty="true"]')
+const start = () => screen.getByRole('button', { name: 'このカードを始める' })
 const unload = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
 const leave = () => { const link = document.createElement('a'); link.href = '/tags'; link.textContent = 'タグへ'; document.body.append(link); fireEvent.click(link); link.remove() }
 const emptyCards = () => fx.cards.mockResolvedValue({ success: true, data: [] })
 
-it('未作成の初期表示は未公開と伝え、初期値を保存でき、離脱を妨げない', async () => {
+it('未作成の初期表示はそのまま始められると伝え、離脱を妨げない', async () => {
   emptyCards()
   render(<VisitStampsV8 />)
-  await nameInput()
-  expect(screen.queryByText('まだ公開していません')).not.toBeNull()
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
-  expect(screen.getByRole('button', { name: '保存する' }).hasAttribute('disabled')).toBe(false)
+  expect(within(await rows()).getByText(/^来店スタンプカード・/)).toBeTruthy()
+  expect(screen.queryByText(START_NOTE)).not.toBeNull()
+  expect(unsavedNote()).toBeNull()
+  expect(start().hasAttribute('disabled')).toBe(false)
   expect(unload()).toBe(false)
   expect(fx.create).not.toHaveBeenCalled()
 })
 
-it('未作成のキャンセルは初期値と未公開へ戻し、離脱の確認を残さない', async () => {
+it('未作成のキャンセルは初期値へ戻し、離脱の確認を残さない', async () => {
   emptyCards()
   render(<VisitStampsV8 />)
-  fireEvent.change(await nameInput(), { target: { value: '入力中のカード' } })
+  await draftName('来店スタンプカード', '入力中のカード')
+  expect(within(await rows()).getByText(/^入力中のカード・/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  await nameInput()
-  expect(screen.queryByText('まだ公開していません')).not.toBeNull()
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
+  expect(within(await rows()).getByText(/^来店スタンプカード・/)).toBeTruthy()
+  expect(unsavedNote()).toBeNull()
   expect(unload()).toBe(false)
   expect(fx.create).not.toHaveBeenCalled()
 })
@@ -112,13 +126,13 @@ it('未作成のキャンセルは初期値と未公開へ戻し、離脱の確�
 it('未作成でも入力したら離脱を確認し、留まると入力を保ち、確定後だけ移る', async () => {
   emptyCards()
   render(<VisitStampsV8 />)
-  fireEvent.change(await nameInput(), { target: { value: '入力中のカード' } })
-  expect(screen.queryByText('保存していない変更があります')).not.toBeNull()
+  await draftName('来店スタンプカード', '入力中のカード')
+  expect(unsavedNote()).not.toBeNull()
   expect(unload()).toBe(true)
   leave()
   expect(screen.queryByRole('dialog')).not.toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
-  expect(screen.queryByDisplayValue('入力中のカード')).not.toBeNull()
+  expect(screen.queryByText(/^入力中のカード・/)).not.toBeNull()
   expect(fx.push).not.toHaveBeenCalled()
   leave()
   fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
@@ -126,122 +140,126 @@ it('未作成でも入力したら離脱を確認し、留まると入力を保�
   expect(fx.create).not.toHaveBeenCalled()
 })
 
-
-it('未作成の入力を初期値に戻せば変更の案内と離脱確認を消し、初期保存は使える', async () => {
+it('未作成の入力を初期値に戻せば変更の案内と離脱確認を消し、そのまま始められる', async () => {
   emptyCards()
   render(<VisitStampsV8 />)
-  fireEvent.change(await nameInput(), { target: { value: '別のカード' } })
+  await draftName('来店スタンプカード', '別のカード')
   expect(unload()).toBe(true)
-  fireEvent.change(screen.getByDisplayValue('別のカード'), { target: { value: '来店スタンプカード' } })
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
-  expect(screen.queryByText('まだ公開していません')).not.toBeNull()
+  await draftName('別のカード', '来店スタンプカード')
+  expect(unsavedNote()).toBeNull()
+  expect(screen.queryByText(START_NOTE)).not.toBeNull()
   expect(unload()).toBe(false)
-  expect(screen.getByRole('button', { name: '保存する' }).hasAttribute('disabled')).toBe(false)
+  expect(start().hasAttribute('disabled')).toBe(false)
 })
 
 it('未作成の設定変更も離脱確認の対象となり、タブを往復して保持する', async () => {
   emptyCards()
   render(<VisitStampsV8 />)
-  await nameInput()
-  fireEvent.change(screen.getByRole('textbox', { name: '使い方の説明' }), { target: { value: 'ご来店ごとに押します' } })
+  const look = await openStampPart('カードの見た目')
+  fireEvent.change(within(look).getByRole('textbox', { name: '使い方の説明' }), { target: { value: 'ご来店ごとに押します' } })
+  press(look, '保存する')
+  await closed('カードの見た目')
   expect(unload()).toBe(true)
   fireEvent.click(screen.getByRole('tab', { name: /紙のカードの移行/ }))
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
-  expect(screen.getByDisplayValue('ご来店ごとに押します')).toBeTruthy()
-  expect(screen.queryByText('保存していない変更があります')).not.toBeNull()
+  expect(within(await openStampPart('カードの見た目')).getByDisplayValue('ご来店ごとに押します')).toBeTruthy()
+  expect(unsavedNote()).not.toBeNull()
   expect(fx.create).not.toHaveBeenCalled()
 })
 
-it('保存済みカードは変更した時だけ確認し、キャンセルすると保存状態へ戻る', async () => {
+it('保存済みカードは窓で変えた時だけ離脱を確認し、破棄すると保存した内容へ戻る', async () => {
   render(<VisitStampsV8 />)
-  const input = await screen.findByDisplayValue(card.name)
-  expect(screen.queryByText('まだ公開していません')).toBeNull()
-  expect(screen.getByRole('button', { name: '保存する' }).hasAttribute('disabled')).toBe(true)
+  await rows()
+  expect(screen.queryByText(START_NOTE)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'このカードを始める' })).toBeNull()
   expect(unload()).toBe(false)
-  fireEvent.change(input, { target: { value: '更新したカード' } })
+  const look = await typeName(card.name, '更新したカード')
   expect(unload()).toBe(true)
-  leave()
-  expect(screen.queryByRole('dialog')).not.toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
-  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  expect(screen.queryByDisplayValue(card.name)).not.toBeNull()
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
+  press(look, 'キャンセル')
+  fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+  await closed('カードの見た目')
+  expect(within(await rows()).getByText(/^然 来店スタンプカード・/)).toBeTruthy()
   expect(unload()).toBe(false)
   expect(fx.save).not.toHaveBeenCalled()
 })
 
-it('未作成の設定を保存したらカードを読み直し、未保存と未公開の案内を消す', async () => {
+it('未作成の設定で始めたらカードを読み直し、始める帯と未保存の案内を消す', async () => {
   const saved = { ...card, name: '新しいカード' }
   fx.cards.mockResolvedValueOnce({ success: true, data: [] }).mockResolvedValue({ success: true, data: [saved] })
   fx.create.mockResolvedValue({ success: true, data: saved })
   render(<VisitStampsV8 />)
-  fireEvent.change(await nameInput(), { target: { value: saved.name } })
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await draftName('来店スタンプカード', saved.name)
+  fireEvent.click(start())
   await waitFor(() => expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ name: saved.name, accountIds: ['acc-1'], active: true, expectedVersion: 0 })))
-  await waitFor(() => expect(screen.getByRole('button', { name: '保存する' }).hasAttribute('disabled')).toBe(true))
-  expect(screen.queryByText('まだ公開していません')).toBeNull()
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
-  expect(unload()).toBe(false)
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'このカードを始める' })).toBeNull())
+  expect(screen.queryByText(START_NOTE)).toBeNull()
+  expect(unsavedNote()).toBeNull()
+  await waitFor(() => expect(unload()).toBe(false))
 })
 
 it('未作成の保存失敗は入力と離脱確認を保ち、成功まで勝手に移らない', async () => {
   emptyCards()
   fx.create.mockRejectedValue(new Error('保存できませんでした。'))
   render(<VisitStampsV8 />)
-  fireEvent.change(await nameInput(), { target: { value: '保存待ちのカード' } })
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await draftName('来店スタンプカード', '保存待ちのカード')
+  fireEvent.click(start())
   await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('保存できませんでした。', expect.anything()))
-  expect(screen.queryByDisplayValue('保存待ちのカード')).not.toBeNull()
+  expect(within(await rows()).getByText(/^保存待ちのカード・/)).toBeTruthy()
   expect(unload()).toBe(true)
   expect(fx.push).not.toHaveBeenCalled()
 })
 
-
 it.each(['empty', 'saved'] as const)('カードの%s初期値は描画が落ち着いても変更として扱わない', async kind => {
   if (kind === 'empty') emptyCards()
   render(<VisitStampsV8 />)
-  await screen.findByDisplayValue(kind === 'empty' ? '来店スタンプカード' : card.name)
+  await screen.findByText(kind === 'empty' ? /^来店スタンプカード・/ : /^然 来店スタンプカード・/)
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
+  expect(unsavedNote()).toBeNull()
   expect(unload()).toBe(false)
 })
 
 it('取得待ちの間は未作成かどうかを断定せず、保存操作も出さない', () => {
   fx.cards.mockReturnValue(new Promise(() => {}))
   render(<VisitStampsV8 />)
-  expect(screen.queryByText('まだ公開していません')).toBeNull()
-  expect(screen.queryByText('保存していない変更があります')).toBeNull()
-  expect(screen.queryByRole('button', { name: '保存する' })).toBeNull()
+  expect(screen.queryByText(START_NOTE)).toBeNull()
+  expect(unsavedNote()).toBeNull()
+  expect(screen.queryByRole('button', { name: 'このカードを始める' })).toBeNull()
   expect(unload()).toBe(false)
 })
 
 it.each(['viewer', 'staff'])('役割%sは設定を変えられず、初期値で離脱を妨げない', async role => {
   emptyCards(); fx.role = role
   render(<VisitStampsV8 />)
-  expect((await nameInput()).hasAttribute('readonly')).toBe(true)
+  const look = await openStampPart('カードの見た目')
+  expect(within(look).getByDisplayValue('来店スタンプカード').hasAttribute('readonly')).toBe(true)
   expect(screen.queryByRole('button', { name: '保存する' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'このカードを始める' })).toBeNull()
   expect(unload()).toBe(false)
 })
 
+const pickTwelve = async () => {
+  const look = await openStampPart('カードの見た目')
+  fireEvent.click(within(look).getByRole('button', { name: 'マスの数' }))
+  fireEvent.click(screen.getByRole('button', { name: '12 個' }))
+  press(look, '保存する')
+}
+
 it('公開中カードのマス数を変える場合だけ、影響を確認して保存する', async () => {
   render(<VisitStampsV8 />)
-  fireEvent.click(await screen.findByRole('button', { name: 'マスの数' }))
-  fireEvent.click(screen.getByRole('button', { name: '12 個' }))
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await pickTwelve()
   const dialog = screen.getByRole('dialog', { name: 'マスの数を変更しますか？' })
   expect(within(dialog).getByText(/お客さま/)).toBeTruthy()
   expect(fx.save).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: '変更して保存する' }))
   await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
   expect(fx.save.mock.calls[0][1].settings.slotCount).toBe(12)
+  await closed('カードの見た目')
 })
 
-it('確認を取り消すと保存せず、入力したマス数を保持する', async () => {
+it('確認を取り消すと保存せず、窓と入力したマス数を保持する', async () => {
   render(<VisitStampsV8 />)
-  fireEvent.click(await screen.findByRole('button', { name: 'マスの数' }))
-  fireEvent.click(screen.getByRole('button', { name: '12 個' }))
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await pickTwelve()
   fireEvent.click(within(screen.getByRole('dialog', { name: 'マスの数を変更しますか？' })).getByRole('button', { name: 'キャンセル' }))
   expect(fx.save).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'マスの数' }).textContent).toContain('12')
@@ -250,69 +268,69 @@ it('確認を取り消すと保存せず、入力したマス数を保持する'
 it('停止中カードのマス数変更は確認なしで保存する', async () => {
   fx.cards.mockResolvedValue({ success: true, data: [{...card, active:false}] })
   render(<VisitStampsV8 />)
-  fireEvent.click(await screen.findByRole('button', { name: 'マスの数' }))
-  fireEvent.click(screen.getByRole('button', { name: '12 個' }))
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await pickTwelve()
   await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('dialog', { name: 'マスの数を変更しますか？' })).toBeNull()
 })
 
 it('公開中でもマス数以外の変更は確認なしで保存する', async () => {
   render(<VisitStampsV8 />)
-  fireEvent.change(await screen.findByDisplayValue('然 来店スタンプカード'), { target: { value: '新しい名前' } })
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  press(await typeName(card.name, '新しい名前'), '保存する')
   await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('dialog', { name: 'マスの数を変更しますか？' })).toBeNull()
+  await closed('カードの見た目')
 })
 
-it('会員ランクの編集は窓で開き、キャンセルしてから変更をまとめて保存できる', async () => {
+it('会員ランクの編集は上の窓で開き、キャンセルしてから変更をまとめて保存できる', async () => {
   fx.cards.mockResolvedValue({ success: true, data: [{ ...card, settings: { ...card.settings, rankMultipliers: [{ tagName: '常連', multiplier: 2 }] } }] })
   render(<VisitStampsV8 />)
-  await screen.findByDisplayValue('然 来店スタンプカード')
-  const toggle = screen.getByRole('switch', { name: '会員ランクの倍率を使う' })
-  fireEvent.click(toggle)
-  expect(toggle.getAttribute('aria-checked')).toBe('false')
-  fireEvent.click(toggle)
+  let bonus = await openStampPart('ボーナス・倍率')
+  const toggle = () => screen.getByRole('switch', { name: '会員ランクの倍率を使う' })
+  fireEvent.click(toggle())
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(toggle())
   let dialog = await screen.findByRole('dialog', { name: '会員ランクの倍率' })
-  expect(screen.getByText('② たまる決まり')).toBeTruthy()
   expect(within(dialog).getAllByRole('button', { name: 'キャンセル' })).toHaveLength(1)
   expect(within(dialog).getAllByRole('button', { name: '変更する' })).toHaveLength(1)
-  fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
-  expect(toggle.getAttribute('aria-checked')).toBe('false')
-  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+  press(dialog, 'キャンセル')
+  await closed('会員ランクの倍率')
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  press(bonus, 'キャンセル')
+  fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+  await closed('ボーナス・倍率')
+  bonus = await openStampPart('ボーナス・倍率')
+  expect(toggle().getAttribute('aria-checked')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: '会員ランクの倍率のその他操作' }))
   fireEvent.click(await screen.findByText('ランクと倍率を変更する'))
   dialog = await screen.findByRole('dialog', { name: '会員ランクの倍率' })
   fireEvent.change(within(dialog).getByLabelText('倍率'), { target: { value: '3' } })
-  fireEvent.click(within(dialog).getByRole('button', { name: '変更する' }))
+  press(dialog, '変更する')
   expect(unload()).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await closed('会員ランクの倍率')
+  press(bonus, '保存する')
   await waitFor(() => expect(fx.save).toHaveBeenCalled())
   expect(JSON.stringify(fx.save.mock.calls)).toContain('"multiplier":3')
 })
 
-it('保存の帯は、作成でも編集でも、お客さまのカードへすぐ届くと先に知らせる', async () => {
-  const note = '保存するとお客さまのカードにすぐ反映されます'
-  const bar = () => screen.getByRole('button', { name: '保存する' }).closest<HTMLElement>('[data-shared-part="sticky-bar"]')!
+it('始める帯は、カードが無い店の設定タブだけに出す', async () => {
   emptyCards()
   const created = render(<VisitStampsV8 />)
-  await nameInput()
-  expect(within(bar()).queryByText(note)).not.toBeNull()
+  await rows()
+  expect(start().closest('[data-shared-part="sticky-bar"]')?.textContent).toContain(START_NOTE)
+  fireEvent.click(screen.getByRole('tab', { name: /紙のカードの移行/ }))
+  expect(screen.queryByText(START_NOTE)).toBeNull()
   created.unmount()
-
+  window.history.replaceState(null, '', '/visit-stamps')
   fx.cards.mockResolvedValue({ success: true, data: [card] })
   render(<VisitStampsV8 />)
-  fireEvent.change(await screen.findByDisplayValue(card.name), { target: { value: '新しい名前' } })
-  expect(within(bar()).queryByText('保存していない変更があります')).not.toBeNull()
-  expect(within(bar()).queryByText(note)).not.toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: /紙のカードの移行/ }))
-  expect(screen.queryByText(note)).toBeNull()
+  await rows()
+  expect(document.querySelector('[data-shared-part="sticky-bar"]')).toBeNull()
 })
 
-it('閲覧のみでは、保存の知らせも出さない', async () => {
-  fx.role = verifiedStaffRole('viewer')
+it('ほかの人が先に保存していたら窓を閉じ、比べる・読み直すの知らせを出す', async () => {
+  fx.save.mockRejectedValue(Object.assign(new Error('ほかの人が先に保存しました。'), { status: 409 }))
   render(<VisitStampsV8 />)
-  await screen.findByDisplayValue(card.name)
-  expect(screen.queryByText('保存するとお客さまのカードにすぐ反映されます')).toBeNull()
+  press(await typeName(card.name, '新しい名前'), '保存する')
+  expect(await screen.findByText('ほかの人が来店スタンプを先に保存しました')).toBeTruthy()
+  await closed('カードの見た目')
 })

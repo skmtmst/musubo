@@ -18,7 +18,7 @@
   min-width: 0;
 }
 
-/* 左：① カードの設定 → ② たまる決まり を縦に並べる。右：お客さまの見え方（スマホ枠）。 */
+/* 左：設定の一覧（押すと、その分だけを変える窓が開く）。右：お客さまの見え方（スマホ枠）。 */
 .settingsMain {
   display: flex;
   flex: 1;
@@ -65,9 +65,6 @@
   background: var(--color-canvas);
 }
 
-.cardRules {
-  gap: var(--tpl-e78-card-gap-s);
-}
 
 .sectionTitle {
   display: flex;
@@ -188,6 +185,13 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.subWrap {
+  margin: 0;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
 }
 
 .addLine {
@@ -470,7 +474,8 @@
     flex-direction: column;
   }
 
-  .side {
+  .side,
+  .settingsMain {
     width: 100%;
 }
 }
@@ -531,8 +536,32 @@
 .upgradeRow { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
 .upgradeRow input { width: var(--tpl-stamp-hours-w); }
 .currentCard { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
-.placeChecks { display: flex; flex-wrap: wrap; gap: var(--tpl-e78-step-gap) var(--tpl-stamp-appearance-gap); }
 .pinList { display: flex; flex-direction: column; }
 .pinRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); padding: var(--tpl-e78-switch-pad); border-bottom: 1px solid var(--color-hairline); }
 .pinRow > .name { flex: 1; min-width: 0; }
 .cardTitle > .tierChip { flex: 0 0 auto; padding: 0 var(--tpl-e78-step-gap); border-radius: var(--tpl-e78-radius-xs); background: color-mix(in srgb, currentColor 18%, transparent); font-size: var(--tpl-e78-tiny-size); line-height: var(--tpl-e78-tiny-lh); font-weight: 600; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .expiryRow { flex-wrap: wrap; }
+  .expiryRow > .field:first-child, .expiryRow > .fieldGrow { flex: 1 1 100%; width: 100%; }
+  .expiryLength { width: 100%; }
+}
+
+/* 設定の一覧：1行に「何の設定か」と「今の内容」を出し、押すとその分だけの窓が開く。 */
+.settingRows { gap: 0; padding-block: var(--space-4); }
+.settingRow { display: flex; align-items: center; gap: var(--space-12); width: 100%; min-height: 64px; padding: var(--space-8) 0; border: 0; border-bottom: 1px solid var(--color-hairline); background: none; color: var(--color-ink); text-align: left; cursor: pointer; }
+.settingRow:last-child { border-bottom: 0; }
+.settingRow > svg { flex: 0 0 auto; color: var(--color-ink-secondary); }
+.settingIcon { display: inline-flex; flex: 0 0 auto; color: var(--color-ink-secondary); }
+.settingText { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.settingLabel { font-size: var(--tpl-e78-name-size); line-height: var(--tpl-e78-name-lh); font-weight: 600; }
+.settingValue { display: flex; align-items: center; gap: var(--space-8); color: var(--color-ink-secondary); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); font-weight: 500; }
+.settingDot { flex: 0 0 auto; width: 16px; height: 16px; border-radius: var(--tpl-e78-pill); }
+/* マスが増えてもカードを縮めない（トークの中が縦に送れる）。 */
+.customerCard { flex-shrink: 0; }
+.dialogBody { min-width: 0; width: 100%; }
+.dialogBody > * { min-width: 0; max-width: 100%; }
+.dialogBody .card { padding: 0; box-shadow: none; background: none; border: 0; }
+.dialogBody .card > .sectionHead { display: none; }
+.dialogBody .customerCard { align-self: center; }
+@media (max-width: 600px) { .appearance { flex-wrap: wrap; } .stacking { flex-direction: column; } }

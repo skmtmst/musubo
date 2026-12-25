@@ -5,6 +5,7 @@ import { canEditFeature } from '@/lib/staff-capability'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { flushListUrlState, useListUrlValue } from '@/components/shared/list-url-state';
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict';
+import Notice from '@/components/shared/notice'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { notifySaved, notifyToast } from '@/components/shared/toast';
 import { useSearchParams } from 'next/navigation';
@@ -12,7 +13,7 @@ import { useSearchParams } from 'next/navigation';
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Gift, ImageIcon, Minus, Plus, QrCode, Stamp } from 'lucide-react';
+import { CalendarClock, Coins, KeyRound, Layers, Palette, Sparkles, Store, Check, Gift, ImageIcon, Minus, Plus, QrCode, Stamp } from 'lucide-react';
 import { VISIT_STAMP_DEFAULT_COLOR, VISIT_STAMP_TIERS, VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import type { VisitStampCard, VisitStampEntryPage, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared';
 import { PageFrame, PageHeading } from '@/components/templates/page-frame';
@@ -51,10 +52,12 @@ import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, pr
 import { BonusDialog, MultiplierDialog, PhotoDialog, RankDialog, ReasonDialog, RewardDialog } from './dialogs';
 import { storeStampCard } from './store-card'
 import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput, tierChain } from './tiers'
-import { StampPlaces } from './stamp-places'
+import { StampPins } from './stamp-places'
 import { CurrentCard } from './current-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
+import EditorSurface from '@/components/shared/editor-surface'
+import { SettingRows, type SettingRow } from './setting-rows'
 import styles from './visit-stamps.module.css'
 import { formatNumber as polishFormatNumber } from '@/lib/format';
 import TruncatedText from '@/components/shared/truncated-text'
@@ -75,8 +78,9 @@ import Toggle from '@/components/shared/toggle'
  * ★V8 来店スタンプ（G-8a〜a3）。マイル（オンライン・特定の動き）とは別のスタンプカード。
  *
  * 共通のタブでカードの設定／紙のカードの移行／記録を切り替える。
- * 記録は左、店で手入力は右。設定の下書きはタブを切り替えても保持する。
- * ①② は下書きで、下の帯の［保存する］でまとめて保存する。③・店で手入力・④の取り消しは、その場で口を呼ぶ。
+ * 履歴は左、店で手入力は右。設定の下書きはタブを切り替えても保持する。
+ * 設定は一覧の行を押して窓で変える。カードがある店は窓ごとにすぐ保存し、まだ無い店は下書きにためて［このカードを始める］で作る。
+ * 紙の承認・店で手入力・履歴の取り消しは、その場で口を呼ぶ。
  * 呼ぶ口は visit-stamps-api だけ。動き・権限は BEHAVIOR.md。
  */
 
@@ -93,7 +97,7 @@ const CAP_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10, 20].map((n) => ({ value: String(n)
 const STAMP_TABS = [
   { key: 'settings', label: 'カードの設定', board: 'fpPlW' },
   { key: 'paper', label: '紙のカードの移行', board: 'byCFU' },
-  { key: 'history', label: '押した・使った記録', board: 'NVN1Y' },
+  { key: 'history', label: 'スタンプ履歴', board: 'NVN1Y' },
 ] as const
 
 /* 口の日本語の理由があればそれ。英語の内部文（API error など）は出さず、運用者の言葉にする。 */
@@ -141,6 +145,15 @@ function SectionTitle({ children, help, extra }: { children: string; help: strin
   )
 }
 
+type StampPart = 'look' | 'rewards' | 'expiry' | 'earn' | 'bonus' | 'qr' | 'pins'
+/** 直す欄がある窓。保存で誤りが見つかった時に、その窓を開く。 */
+function partOfField(field: StampSettingField): StampPart {
+  if (field === 'name' || field === 'instructions') return 'look'
+  if (field === 'rewards' || field === 'nextCardId') return 'rewards'
+  if (field === 'receiptBonus') return 'bonus'
+  return 'earn'
+}
+
 function VisitStampsScreen() {
   const saveErrors = useSaveFormErrors()
 
@@ -156,6 +169,9 @@ function VisitStampsScreen() {
   }
   usePageTitle('来店スタンプ')
   const [qrOpen,setQrOpen]=useState(false)
+  const [part, setPart] = useState<StampPart | null>(null)
+  /* 窓を開いた時の下書き。保存せずに閉じたら、ここへ戻す。 */
+  const [partStart, setPartStart] = useState<{ name: string; settings: VisitStampSettings } | null>(null)
   const { selectedAccountId, accounts } = useAccount()
   const role = useStaffRole()
   /* カードの設定は管理者、押印と承認はスタンプの編集権限。権限が無い人には理由つきの押せない形で残す。 */
@@ -245,7 +261,7 @@ function VisitStampsScreen() {
 
   const hasUnsavedChanges = !!cards && draftReady && initialDraft !== null && initialDraft !== JSON.stringify({ name, settings, accountIds })
 
-  /* ①② の下書きを保存せずに離れるときは確かめる（保存できる人だけ。閲覧のみは変えられない）。 */
+  /* 設定の下書きを保存せずに離れるときは確かめる（保存できる人だけ。閲覧のみは変えられない）。 */
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
     dirty: canManage && hasUnsavedChanges,
     busy: saving,
@@ -267,12 +283,18 @@ function VisitStampsScreen() {
     },
   })
 
-  const save = async () => {
-    if (!allowDraftEdit() || imageBusy) return
+  const openPart = (id: StampPart) => { setPartStart({ name, settings }); setPart(id) }
+  const save = async (): Promise<boolean> => {
+    if (!allowDraftEdit() || imageBusy) return false
     const problem = settingsIssue(name, settings) ?? (settings.completion === 'next_card' && !choosesNextTier(settings, nextTierId) && !nextCards.some(c => c.id === settings.nextCardId) ? { field: 'nextCardId' as const, message: '同じ店舗の有効な次のカードを選んでください。' } : null)
-    if (problem) { setIssue(problem); return }
+    if (problem) {
+      const target = partOfField(problem.field)
+      if (part !== target) openPart(target)
+      setIssue(problem)
+      return false
+    }
     setIssue(null)
-    if (!accountIds.length) { notifyToast('③ 店で押すときで、押せる店を1つ以上選んでください。', { tone: 'error' }); return }
+    if (!accountIds.length) { notifyToast('店を選び直してから、もう一度保存してください。', { tone: 'error' }); return false }
     draftAccess.current.saving = true
     setSaving(true)
     try {
@@ -289,13 +311,15 @@ function VisitStampsScreen() {
       saveConflict.clear()
       notifySaved('来店スタンプの設定を保存しました。')
       await loadCards()
+      return true
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught);
 
 
       const conflict = (caught as { status?: number })?.status === 409
-      if (conflict) saveConflict.mark()
+      if (conflict) { setPart(null); saveConflict.mark() }
       else if (!fieldFailure) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
+      return false
     } finally { draftAccess.current.saving = false; setSaving(false) }
   }
 
@@ -319,7 +343,7 @@ function VisitStampsScreen() {
   const staffName = useCallback((id: string) => staff.find((s) => s.id === id)?.name, [staff])
   const friendById = useCallback((id: string): FriendLite | undefined => friends.find((f) => f.id === id) ?? friendCache[id], [friendCache, friends])
 
-  /* ── ③ 紙のカードの申請 ── */
+  /* ── 紙のカードの申請 ── */
   const [paper, setPaper] = useState<PaperRow[] | null>(null)
   const [paperError, setPaperError] = useState<unknown>(null)
   /* 紙のカードはお客さまからの申請をやめ、店で手入力だけにした。確かめていない申請が残る店だけ、片付くまでタブを残す。 */
@@ -349,7 +373,7 @@ function VisitStampsScreen() {
     return () => { paperRequest.current++ }
   }, [loadPaper])
   /* 一覧に名前が無い友だちだけ、1人ずつ読む（申請は多くても 200 件）。 */
-  /* ④ 店全体の押した・使った記録（期間・友だち・種類で絞れる口。ここは新しい順に全部）。 */
+  /* 店全体のスタンプ履歴（期間・友だち・種類で絞れる口。ここは新しい順に全部）。 */
   const [log, setLog] = useState<VisitStampEntryPage | null>(null)
   const [logError, setLogError] = useState<unknown>(null)
   const [logPage, setLogPage] = useListUrlValue('logPage', 1)
@@ -459,7 +483,7 @@ function VisitStampsScreen() {
     } finally { busyLock.current = false; setBusy(null) }
   }
 
-  /* ── ④ の行（取り消しは元の行にまとめる） ── */
+  /* ── 履歴の行（取り消しは元の行にまとめる） ── */
   const rows = useMemo(() => historyRows(log?.items ?? [], staffName), [log, staffName])
   const [reversing, setReversing] = useState<{ id: string; epoch: number; accountId: string | null; friendName: string | null } | null>(null)
   const reverse = async (entryId: string, why: string) => {
@@ -539,10 +563,26 @@ function VisitStampsScreen() {
   const selectedFriend = friendById(friendId)
   const stampable = canStamp && !!card
 
+  const firstReward = sortedRewards(settings.rewards)
+  const colorDot = <span className={styles.settingDot} style={{ backgroundColor: cardColor }} />
+  const expiryText = expiryBasis === 'none' ? '期限なし' : `${expiryBasis === 'last_visit' ? '最後の来店' : '最初の来店'}から${settings.expiryMonths}か月`
+  const intervalText = interval.mode === 'same_day' ? '同じ日は1回まで' : interval.mode === 'hours' ? `${interval.hours}時間あける` : '間隔の制限なし'
+  const bonusText = [...settings.multipliers.filter(m => m.active !== false).map(multiplierName), ...(settings.firstVisitBonus > 0 ? [`初回 +${settings.firstVisitBonus}個`] : []), ...(settings.receiptBonus ? [`受け取り +${settings.receiptBonus}個`] : [])].join('・') || 'なし'
+  const stampRows: SettingRow<StampPart>[] = [
+    { id: 'look', icon: <Palette size={20} />, label: 'カードの見た目', value: <>{colorDot}{`${name}・${slotCount(settings)}マス`}</> },
+    { id: 'rewards', icon: <Gift size={20} />, label: '特典', value: firstReward.map(r => `${r.stamps}個で${r.name}`).join('・') || '未設定' },
+    { id: 'expiry', icon: <CalendarClock size={20} />, label: '有効期限', value: expiryText },
+    { id: 'earn', icon: <Coins size={20} />, label: 'たまり方', value: `${settings.mode === 'visit' ? '来店1回で1個' : `${polishFormatNumber(settings.amountUnit)}円で1個・1回${settings.maxPerVisit}個まで`}・${intervalText}` },
+    { id: 'bonus', icon: <Sparkles size={20} />, label: 'ボーナス・倍率', value: bonusText },
+    // 店頭のQRと暗証番号を変えられるのは管理者だけ。担当者には行を出さない。
+    ...(canManage ? [
+      { id: 'qr' as const, icon: <QrCode size={20} />, label: '店頭のQR', value: '印刷して店に置く' },
+      { id: 'pins' as const, icon: <KeyRound size={20} />, label: '店員の暗証番号', value: '特典を使う時に店員が打つ4桁' },
+    ] : []),
+  ]
+
   /* お客さまの見え方。右の列（スマホ枠）と、狭い板で開く窓の両方に出す。 */
-  const customerLook = settings ? (
-    <LinePreview title="お客さまの見え方" accountName={accounts.find(a => a.id === selectedAccountId)?.name}>
-      <div className={styles.customerCard} style={{ backgroundColor: cardColor, color: visitStampDarkInk(cardColor) ? 'var(--color-ink)' : 'var(--color-canvas)' }}>
+  const customerCard = <div className={styles.customerCard} style={{ backgroundColor: cardColor, color: visitStampDarkInk(cardColor) ? 'var(--color-ink)' : 'var(--color-canvas)' }}>
         {settings.backgroundImageUrl ? <img width={400} height={250} className={styles.cardImage} src={settings.backgroundImageUrl} alt="" /> : null}
         <div className={styles.customerCardContent}>
           <div className={styles.cardTitle} style={settings.backgroundImageUrl ? { backgroundColor: cardColor } : undefined}>
@@ -557,16 +597,35 @@ function VisitStampsScreen() {
           <span className={styles.cardExpiry} style={settings.backgroundImageUrl ? { backgroundColor: cardColor } : undefined}>{previewExpiry(settings.expiryMonths, expiryBasis)}</span>
         </div>
       </div>
-    </LinePreview>
-  ) : null
+  const customerLook = (
+    <LinePreview title="お客さまの見え方" accountName={accounts.find(a => a.id === selectedAccountId)?.name}>{customerCard}</LinePreview>
+  )
+  const closePart = () => {
+    if (saving) return
+    if (partStart) { setName(partStart.name); setSettings(partStart.settings) }
+    setIssue(null); setPart(null)
+  }
+  const partDirty = partStart !== null && JSON.stringify(partStart) !== JSON.stringify({ name, settings })
+  /* カードがある店は、窓の［保存する］ですぐ反映する。まだ無い店は下書きに入れ、［このカードを始める］でまとめて作る。 */
+  const savePart = async () => {
+    if (!card) {
+      const problem = settingsIssue(name, settings)
+      if (problem && partOfField(problem.field) === part) { setIssue(problem); return }
+      setIssue(null); setPart(null); return
+    }
+    if (!partDirty) { setPart(null); return }
+    if (editCard?.active && slotCount(editCard.settings) !== slotCount(settings)) { setSlotConfirmation(JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])); return }
+    if (await save()) setPart(null)
+  }
+  const partWindow = { surface: 'dialog' as const, footerAlign: 'center' as const, busy: saving, dirty: partDirty, onCancel: closePart, cancelLabel: canManage ? undefined : '閉じる', onConfirm: canManage ? () => void savePart() : undefined, confirmLabel: '保存する', confirmDisabled: imageBusy }
   return (
-    <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" boardId={STAMP_TABS.find(t => t.key === tab)?.board} hasFooter={canManage && tab === 'settings'}>
+    <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" boardId={STAMP_TABS.find(t => t.key === tab)?.board} hasFooter={canManage && tab === 'settings' && !card}>
       <PageHeading
         headingSize="regular"
         title="来店スタンプ"
-        statusNote={canManage && tab === 'settings' ? <FormSaveStatus dirty={hasUnsavedChanges} /> : undefined}
+        statusNote={canManage && tab === 'settings' ? <FormSaveStatus dirty={!card && hasUnsavedChanges} /> : undefined}
         actions={<>{stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
-        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。${canManage && tab === 'settings' ? '保存はページのいちばん下です。' : ''}`}
+        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。${canManage && tab === 'settings' ? '変えたい行を押してください。' : ''}`}
       />
       {stampTabs}
       {role === 'viewer' ? <div className={tpl.notice}><ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice></div> : null}
@@ -576,17 +635,17 @@ function VisitStampsScreen() {
           {tab === 'settings' ? (
             <div className={styles.pair}>
               <div className={styles.settingsMain}>
-              {/* ① カードの設定 */}
-              <section className={styles.card} aria-label="① カードの設定">
-                <SectionTitle help="カードの名前・マスの数・期限と、何個で何を渡すか（特典）を決めます。マスの数と特典の個数は別々に決めます（特典はマスの数以下）。特典を使うと、その個数だけスタンプが減ります。">① カードの設定</SectionTitle>
-                {tierMode ? <TierTabs index={tierAt} available={chain.length} onSelect={(next) => {
-                  if (next === tierAt) return
-                  if (hasUnsavedChanges) { notifyToast('先に保存するか、キャンセルしてから種類を切り替えてください。', { tone: 'error' }); return }
-                  setTierIndex(next)
-                }} /> : null}
+              {tierMode ? <TierTabs index={tierAt} available={chain.length} onSelect={(next) => { if (next !== tierAt) setTierIndex(next) }} /> : null}
+              <SettingRows label="来店スタンプの設定" rows={stampRows} onOpen={openPart} />
+              <EditorSurface {...partWindow} open={part === 'look'} title="カードの見た目">
+                <div className={styles.dialogBody}>
+                {customerCard}
                 <Field label="カードの名前"><SaveErrorField names={["name","issue"]}><TextField {...fieldProps('name')} value={name} onChange={(e) => { if (!allowDraftEdit()) return; setIssue(null); setName(e.target.value) }} readOnly={draftLocked} maxLength={100} /></SaveErrorField>
-{fieldError('name')}</Field>
-                <div className={styles.field}>
+{fieldError('name')}</Field><div className={styles.field}>
+                    <span className={styles.label}>マスの数</span>
+                    <SaveErrorField names={["settings"]}><Select aria-label="マスの数" size="full" disabled={draftLocked} value={String(slotCount(settings))} onChange={(v) => { if (allowDraftEdit()) setSettings((s) => withSlotCount(s, Number(v))) }}
+                      options={SLOT_OPTIONS.some((o) => o.value === String(slotCount(settings))) ? SLOT_OPTIONS : [...SLOT_OPTIONS, { value: String(slotCount(settings)), label: `${slotCount(settings)} 個` }]} /></SaveErrorField>
+                  </div><div className={styles.field}>
                   <span className={styles.label}>カードの見た目 <HelpTip label="カードの見た目の説明">画像があるときは画像を使います。色は文字の下地です。</HelpTip></span>
                   <div className={styles.appearance}>
                     <div className={styles.imageSlot}>
@@ -609,34 +668,13 @@ function VisitStampsScreen() {
                       {ro ? <span className={styles.colorSwatch} style={{ backgroundColor: cardColor }} aria-label={`カードの色 ${cardColor}`} /> : <ColorWell disabled={saving} value={cardColor} allowAlpha={false} allowClear={false} onChange={v => { if(v) set({ backgroundColor: v }) }} />}
                     </div>
                   </div>
+                </div><Field label="使い方の説明（お客さまに見える）"><SaveErrorField names={["instructions","settings.instructions"]}><TextArea {...fieldProps('instructions')} compact aria-label="使い方の説明" rows={2} readOnly={draftLocked} value={settings.instructions ?? ''} onChange={e => { if([...e.target.value].length <= 500) set({ instructions: e.target.value }) }} /></SaveErrorField>
+{fieldError('instructions')}
+<span className={styles.counter}>{`${[...(settings.instructions ?? '')].length} / 500`}</span></Field>
                 </div>
-                <div className={styles.expiryRow}>
-                  <div className={styles.field}>
-                    <span className={styles.label}>マスの数</span>
-                    <SaveErrorField names={["settings"]}><Select aria-label="マスの数" size="full" disabled={draftLocked} value={String(slotCount(settings))} onChange={(v) => { if (allowDraftEdit()) setSettings((s) => withSlotCount(s, Number(v))) }}
-                      options={SLOT_OPTIONS.some((o) => o.value === String(slotCount(settings))) ? SLOT_OPTIONS : [...SLOT_OPTIONS, { value: String(slotCount(settings)), label: `${slotCount(settings)} 個` }]} /></SaveErrorField>
-                  </div>
-                  <div className={`${styles.field} ${styles.fieldGrow}`}>
-                    <span className={styles.label}>有効期限</span>
-                    <SaveErrorField names={["expiryBasis","expiry_basis"]}><Select aria-label="有効期限の起点" size="full" disabled={draftLocked} value={expiryBasis} onChange={v => set({ expiryBasis: v as VisitStampSettings['expiryBasis'], expiryMonths: v === 'none' ? null : settings.expiryMonths ?? 6 })}
-                      options={[{ value: 'last_visit', label: '最後の来店から' }, { value: 'first_visit', label: '最初の来店から' }, { value: 'none', label: '設定しない' }]} /></SaveErrorField>
-                  </div>
-                  {expiryBasis !== 'none' ? <div className={styles.expiryLength}><SaveErrorField names={["expiryMonths","settings.expiryMonths","expiry_months","settings.expiry_months"]}><Select aria-label="有効期限の長さ" size="full" disabled={draftLocked} value={String(settings.expiryMonths)} onChange={v => set({ expiryMonths: Number(v) })} options={EXPIRY_OPTIONS} /></SaveErrorField></div> : null}
-                </div>
-                <div className={styles.row2}>
-                  <div className={styles.field}>
-                    <span className={styles.label}>期限の前に知らせる <HelpTip label="期限のお知らせの説明">同じ期限のお知らせは1回だけLINEで送ります。</HelpTip></span>
-                    {expiryBasis === 'none' ? <span className={styles.sub}>期限を設定すると選べます</span> : <SaveErrorField names={["expiryReminder","settings.expiryReminder","expiry_reminder","settings.expiry_reminder"]}><Select aria-label="期限の前に知らせる" size="full" disabled={draftLocked} value={settings.expiryReminder ?? 'none'} onChange={v => set({ expiryReminder: v as VisitStampSettings['expiryReminder'] })} options={REMINDER_OPTIONS} /></SaveErrorField>}
-                  </div>
-                  <div className={styles.field}>
-                    <span className={styles.label}>ゴールしたら <HelpTip label="ゴールしたらの説明">ゴールの特典を使うと、次のカードを受け取れます。選んだカードの名前が欄に出ます（絵 fpPlW）。</HelpTip></span>
-                    <SaveErrorField names={["nextCardId","settings.nextCardId","next_card_id","settings.next_card_id"]}><EntitySelect id="stamp-nextCardId" error={issue?.field === 'nextCardId' ? issue.message : undefined} aria-label="ゴールしたら" size="full" disabled={draftLocked} value={choosesNextTier(settings, nextTierId) ? 'next_tier' : settings.completion === 'next_card' ? settings.nextCardId ?? 'repeat' : 'repeat'}
-                      onChange={v => v === 'next_tier' ? set({ tier: VISIT_STAMP_TIERS[tierAt], completion: 'next_card', nextCardId: nextTierId, upgradeAfterGoals: settings.upgradeAfterGoals ?? 1 }) : set({ completion: v === 'repeat' ? 'repeat' : 'next_card', nextCardId: v === 'repeat' ? null : v })}
-                      options={[{ value: 'repeat', label: '同じカードをもう一度' }, ...(upcomingTier ? [{ value: 'next_tier', label: `次の種類（${VISIT_STAMP_TIER_LABELS[upcomingTier]}）にする` }] : []), ...nextCards.map(c => ({ ...entityOptionMetadata(c), value: c.id, label: c.name })), ...(settings.completion === 'next_card' && settings.nextCardId && !nextCards.some(c => c.id === settings.nextCardId) ? [{ value: settings.nextCardId, label: '次のカードを選び直してください', disabled: true }] : [])]} /></SaveErrorField>
-                  </div>
-                </div>
-                {choosesNextTier(settings, nextTierId) ? <UpgradeAfterGoals tier={VISIT_STAMP_TIERS[tierAt]} value={settings.upgradeAfterGoals ?? 1} disabled={draftLocked} onChange={n => set({ upgradeAfterGoals: n })} /> : null}
-                <span className={styles.label}>特典</span>
+              </EditorSurface>
+              <EditorSurface {...partWindow} open={part === 'rewards'} title="特典">
+                <div className={styles.dialogBody}>
                 <div id="stamp-rewards" tabIndex={-1} className={styles.rewards}>
                   {sortedRewards(settings.rewards).map((reward) => (
                     <div key={reward.id} className={styles.reward}>
@@ -655,22 +693,37 @@ function VisitStampsScreen() {
                 {fieldError('rewards')}
                 {ro || settings.rewards.length >= 20 ? null : (
                   <span className={styles.addLine}><Button variant="text" disabled={saving} onClick={() => { if (!allowDraftEdit()) return; setRewardEdit('new') }}><Plus size={16} aria-hidden="true" />特典を足す</Button></span>
-                )}
-                <Field label="使い方の説明（お客さまに見える）"><SaveErrorField names={["instructions","settings.instructions"]}><TextArea {...fieldProps('instructions')} compact aria-label="使い方の説明" rows={2} readOnly={draftLocked} value={settings.instructions ?? ''} onChange={e => { if([...e.target.value].length <= 500) set({ instructions: e.target.value }) }} /></SaveErrorField>
-{fieldError('instructions')}
-<span className={styles.counter}>{`${[...(settings.instructions ?? '')].length} / 500`}</span></Field>
-              </section>
-
-              {/* ② たまる決まり */}
-              <section className={`${styles.card} ${styles.cardRules}`} aria-label="② たまる決まり">
-                <SectionTitle help="来店1回ごとか、会計の金額ごとかを選びます。倍率は 曜日・時間・期間 で決め、いくつも当たるときはかけ合わせます。会員ランクは当たる中でいちばん高い倍率だけを使います。1回の上限は倍率の前、重ねたときの上限は倍率と初回ボーナスを重ねたあとにかかります。止めた倍率は使いません。">② たまる決まり</SectionTitle>
+                )}<div className={styles.field}>
+                    <span className={styles.label}>ゴールしたら <HelpTip label="ゴールしたらの説明">ゴールの特典を使うと、次のカードを受け取れます。選んだカードの名前が欄に出ます（絵 fpPlW）。</HelpTip></span>
+                    <SaveErrorField names={["nextCardId","settings.nextCardId","next_card_id","settings.next_card_id"]}><EntitySelect id="stamp-nextCardId" error={issue?.field === 'nextCardId' ? issue.message : undefined} aria-label="ゴールしたら" size="full" disabled={draftLocked} value={choosesNextTier(settings, nextTierId) ? 'next_tier' : settings.completion === 'next_card' ? settings.nextCardId ?? 'repeat' : 'repeat'}
+                      onChange={v => v === 'next_tier' ? set({ tier: VISIT_STAMP_TIERS[tierAt], completion: 'next_card', nextCardId: nextTierId, upgradeAfterGoals: settings.upgradeAfterGoals ?? 1 }) : set({ completion: v === 'repeat' ? 'repeat' : 'next_card', nextCardId: v === 'repeat' ? null : v })}
+                      options={[{ value: 'repeat', label: '同じカードをもう一度' }, ...(upcomingTier ? [{ value: 'next_tier', label: `次の種類（${VISIT_STAMP_TIER_LABELS[upcomingTier]}）にする` }] : []), ...nextCards.map(c => ({ ...entityOptionMetadata(c), value: c.id, label: c.name })), ...(settings.completion === 'next_card' && settings.nextCardId && !nextCards.some(c => c.id === settings.nextCardId) ? [{ value: settings.nextCardId, label: '次のカードを選び直してください', disabled: true }] : [])]} /></SaveErrorField>
+                  </div>{choosesNextTier(settings, nextTierId) ? <UpgradeAfterGoals tier={VISIT_STAMP_TIERS[tierAt]} value={settings.upgradeAfterGoals ?? 1} disabled={draftLocked} onChange={n => set({ upgradeAfterGoals: n })} /> : null}
+                </div>
+              </EditorSurface>
+              <EditorSurface {...partWindow} open={part === 'expiry'} title="有効期限">
+                <div className={styles.dialogBody}>
+                <div className={styles.expiryRow}><div className={`${styles.field} ${styles.fieldGrow}`}>
+                    <span className={styles.label}>有効期限</span>
+                    <SaveErrorField names={["expiryBasis","expiry_basis"]}><Select aria-label="有効期限の起点" size="full" disabled={draftLocked} value={expiryBasis} onChange={v => set({ expiryBasis: v as VisitStampSettings['expiryBasis'], expiryMonths: v === 'none' ? null : settings.expiryMonths ?? 6 })}
+                      options={[{ value: 'last_visit', label: '最後の来店から' }, { value: 'first_visit', label: '最初の来店から' }, { value: 'none', label: '設定しない' }]} /></SaveErrorField>
+                  </div>
+                  {expiryBasis !== 'none' ? <div className={styles.expiryLength}><SaveErrorField names={["expiryMonths","settings.expiryMonths","expiry_months","settings.expiry_months"]}><Select aria-label="有効期限の長さ" size="full" disabled={draftLocked} value={String(settings.expiryMonths)} onChange={v => set({ expiryMonths: Number(v) })} options={EXPIRY_OPTIONS} /></SaveErrorField></div> : null}
+                </div><div className={styles.field}>
+                    <span className={styles.label}>期限の前に知らせる <HelpTip label="期限のお知らせの説明">同じ期限のお知らせは1回だけLINEで送ります。</HelpTip></span>
+                    {expiryBasis === 'none' ? <span className={styles.sub}>期限を設定すると選べます</span> : <SaveErrorField names={["expiryReminder","settings.expiryReminder","expiry_reminder","settings.expiry_reminder"]}><Select aria-label="期限の前に知らせる" size="full" disabled={draftLocked} value={settings.expiryReminder ?? 'none'} onChange={v => set({ expiryReminder: v as VisitStampSettings['expiryReminder'] })} options={REMINDER_OPTIONS} /></SaveErrorField>}
+                  </div>
+                </div>
+              </EditorSurface>
+              <EditorSurface {...partWindow} open={part === 'earn'} title="たまり方">
+                <div className={styles.dialogBody}>
                 <div className={styles.radio} role="radiogroup" aria-label="たまり方">
                   <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'visit'} disabled={draftLocked} onChange={() => set({ mode: 'visit' })}>来店 1回で 1個</Radio></SaveErrorField>
                   <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'amount'} disabled={draftLocked} onChange={() => set({ mode: 'amount' })}>会計の金額で</Radio></SaveErrorField>
                 </div>
                 {settings.mode === 'amount' ? (
                   <div className={`${styles.row2} ${styles.amount}`}>
-                    <Field label="何円ごとに 1個"><NumberInput numericText {...fieldProps('amountUnit')} unit="円" value={polishFormatNumber(settings.amountUnit)} readOnly={draftLocked} inputMode="numeric"
+                    <Field label="何円ごとに 1個" ><NumberInput numericText {...fieldProps('amountUnit')} unit="円" value={polishFormatNumber(settings.amountUnit)} readOnly={draftLocked} inputMode="numeric"
                         onChange={(e) => { const n = Number(e.target.value.replace(/[^\d]/g, '')); set({ amountUnit: Number.isFinite(n) ? n : 0 }) }} />
 {fieldError('amountUnit')}</Field>
                     <Field label="1回の上限"><NumberInput numericText {...fieldProps('maxPerVisit')} unit="個" value={settings.maxPerVisit} readOnly={draftLocked} inputMode="numeric"
@@ -691,7 +744,12 @@ function VisitStampsScreen() {
                     <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'none'} disabled={draftLocked} onChange={() => set({ stampInterval: { mode: 'none' } })}>制限しない</Radio></SaveErrorField>
                   </div>
                 </div>
-                <span className={styles.label}>倍率・ボーナス</span>
+                </div>
+              </EditorSurface>
+              <EditorSurface {...partWindow} open={part === 'bonus'} title="ボーナス・倍率">
+                <div className={styles.dialogBody}>
+<span className={styles.label}>くわしい数え方 <HelpTip label="くわしい数え方の説明">倍率は 曜日・時間・期間 で決め、いくつも当たるときはかけ合わせます。会員ランクは当たる中でいちばん高い倍率だけを使います。1回の上限は倍率の前、重ねたときの上限は倍率と初回ボーナスを重ねたあとにかかります。止めた倍率は使いません。</HelpTip></span>
+
                 {settings.multipliers.map((m, i) => (
                   <div key={i} className={styles.switchRow}>
                     {/* 切る＝止める（消さない）。消すのは「…」から。 */}
@@ -722,8 +780,8 @@ function VisitStampsScreen() {
                 </div>
                 <div className={styles.receiptRow}>
                   <span className={styles.texts}>
-                    <span className={styles.name}>カードを受け取った時のボーナス</span>
-                    <span className={styles.sub} title="友だちがカードを受け取った時に押す数（0〜50）">友だちがカードを受け取った時に押す数（0〜50）</span>
+                    <span className={styles.name}>受け取りボーナス</span>
+                    <span className={styles.sub} title="友だちがカードを受け取った時に押す数（0〜50）">カードを受け取った時（0〜50）</span>
                   </span>
                   <SaveErrorField names={["receiptBonus","settings.receiptBonus","receipt_bonus","settings.receipt_bonus"]}><NumberInput leadingAdornment={<Plus size={16} aria-hidden="true" />} unit="個" note={false} {...fieldProps('receiptBonus')} aria-label="カードを受け取った時のボーナス" type="number" min={0} max={50} readOnly={draftLocked} value={settings.receiptBonus ?? 0} onChange={e => set({ receiptBonus: Number(e.target.value) })} /></SaveErrorField>
                 </div>
@@ -744,11 +802,18 @@ function VisitStampsScreen() {
                 {ro || settings.multipliers.length >= 20 ? null : (
                   <span className={styles.addLine}><Button variant="text" disabled={saving} onClick={() => { if (!allowDraftEdit()) return; setMultEdit('new') }}><Plus size={16} aria-hidden="true" />倍率を足す</Button></span>
                 )}
-                  {card&&selectedAccountId&&card.accountIds.includes(selectedAccountId)?<StorefrontQr key={card.id+":"+card.version+":"+selectedAccountId} card={card} accountId={selectedAccountId} shop={accounts.find(a=>a.id===selectedAccountId)?.displayName??card.name} canManage={canManage}/>:null}
-              </section>
-              <StampPlaces accounts={accounts.map((a) => ({ id: a.id, name: a.displayName || a.name }))} accountIds={accountIds} readOnly={draftLocked}
-                onAccountIdsChange={(ids) => { if (allowDraftEdit()) setAccountIds(ids) }} accountId={selectedAccountId} staff={staff} canManage={canManage}
+                </div>
+              </EditorSurface>
+              <EditorSurface surface="dialog" footerAlign="center" open={part === 'qr'} title="店頭のQR" cancelLabel="閉じる" onCancel={closePart}>
+                <div className={styles.dialogBody}>
+                {card&&selectedAccountId&&card.accountIds.includes(selectedAccountId)?<StorefrontQr key={card.id+":"+card.version+":"+selectedAccountId} card={card} accountId={selectedAccountId} shop={accounts.find(a=>a.id===selectedAccountId)?.displayName??card.name} canManage={canManage}/>:null}
+                </div>
+              </EditorSurface><EditorSurface surface="dialog" footerAlign="center" open={part === 'pins'} title="店員の暗証番号" cancelLabel="閉じる" onCancel={closePart}>
+                <div className={styles.dialogBody}>
+                <StampPins accountId={selectedAccountId} staff={staff} canManage={canManage}
                 busy={pinBusy} error={dialogError || undefined} onSavePin={savePin} pinVersion={pinVersion} />
+                </div>
+              </EditorSurface>
               </div>
               <PreviewAside className={styles.look} contentClassName={styles.lookContent} aria-label="お客さまの見え方" data-template-region="preview" data-preview-narrow="hidden">{customerLook}</PreviewAside>
             </div>
@@ -820,11 +885,11 @@ function VisitStampsScreen() {
           ) : null}
           {tab === 'history' ? (
             <HistoryColumns expanded={manualExpanded} onExpandedChange={setManualExpanded}>
-              {/* 押した・使った記録 */}
-              <Card as="section" variant="form" className={styles.section} aria-label="押した・使った記録">
+              {/* スタンプ履歴 */}
+              <Card as="section" variant="form" className={styles.section} aria-label="スタンプ履歴">
                 <SectionTitle
-                  help="この店で押した・使った記録です（共通のカードでも、この店で押した・使ったものだけ）。来店・会計で自動で押したもの、店で足したもの、紙のカードから移したもの、特典で使ったものが新しい順に並びます。まちがいは「…」から取り消せます（取り消しも記録に残ります）。"
-                >押した・使った記録</SectionTitle>
+                  help="この店のスタンプ履歴です（共通のカードでも、この店の分だけ）。来店・会計で自動で押したもの、店で足したもの、紙のカードから移したもの、特典で使ったものが新しい順に並びます。まちがいは「…」から取り消せます（取り消しも記録に残ります）。"
+                >スタンプ履歴</SectionTitle>
                 {log ? (
                   <ListToolbarRow>
                     <ListToolbarEnd>
@@ -888,22 +953,14 @@ function VisitStampsScreen() {
           ) : null}
         </div>
       </div>
-      {canManage && tab === 'settings' ? (
+      {canManage && tab === 'settings' && !card ? (
         <div className={tpl.footer} data-template-region="footer">
           <StickyBar
-            status={(
-              <>
-                {hasUnsavedChanges ? <><span data-status-line>保存していない変更があります</span>{' ・ '}</> : cards !== null && draftReady && !card ? <><span data-status-line>まだ公開していません</span>{' ・ '}</> : null}
-                <span data-status-line>保存するとお客さまのカードにすぐ反映されます</span>
-              </>
-            )}
+            status={<span data-status-line>そのままでも始められます。あとから変えられます</span>}
             actions={(
               <>
                 <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
-                <Button variant="primary" disabled={!dirty || saving || imageBusy} disabledReason={imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
-                  if (card?.active && slotCount(card.settings) !== slotCount(settings)) setSlotConfirmation(JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds]))
-                  else void save()
-                }} busy={Boolean(saving)} busyLabel="処理中…"><Check size={16} aria-hidden="true" />保存する</Button>
+                <Button variant="primary" disabled={saving || imageBusy} disabledReason={imageBusy ? '画像を登録しています' : undefined} onClick={() => void save()} busy={Boolean(saving)} busyLabel="処理中…"><Check size={16} aria-hidden="true" />このカードを始める</Button>
               </>
             )}
           />
@@ -927,7 +984,7 @@ function VisitStampsScreen() {
       <ConfirmDialog open={slotConfirmation !== null && !!card && card.active && slotConfirmation === JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])} title="マスの数を変更しますか？" description="お客さまのカードのマス表示が変わります。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。" warning confirmLabel="変更して保存する" busy={saving} busyLabel="保存しています…" confirmDisabled={!canManage || saving || imageBusy} onCancel={() => { if (!saving) setSlotConfirmation(null) }} onConfirm={() => {
         if (!canManage || saving || imageBusy || !card || slotConfirmation !== JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])) return
         setSlotConfirmation(null)
-        return save()
+        return save().then(saved => { if (saved) setPart(null) })
       }} />
       <PhotoDialog url={photoUrl} name={photo ? friendNames(friendById(photo.friend_id) ?? { displayName: '友だち' }).name : ''} onClose={() => setPhoto(null)} />
     </PageFrame></SaveErrorScope>

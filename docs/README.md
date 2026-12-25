@@ -2286,6 +2286,7 @@
 - [本番で見つかったことの直しの列車の反映履歴 #685](release-log/unreleased/685-claude-production-findings-train.md)
 - [一休の連携・予約台帳・料金の単価表の列車の反映履歴 #687](release-log/unreleased/687-claude-ikyu-ledger-pricing-train.md)
 - [配備後の点検で見つけた直しの反映履歴 #688](release-log/unreleased/688-claude-after-deploy-fixes.md)
+- [来店スタンプの設定を短い一覧に変えた反映履歴 #690](release-log/unreleased/690-claude-visit-stamp-rows.md)
 - [mainへそろえるPRの見比べの基準の反映履歴](release-log/unreleased/674-claude-main-release-gate.md)
 - [アカウントを本番へ移す道具の反映履歴](release-log/unreleased/672-claude-account-transfer-tool.md)
 - [LINEの予約のカレンダーと横に流せる日にちの帯の反映履歴](release-log/unreleased/662-claude-liff-calendar-strip.md)
