@@ -28,6 +28,7 @@ export const SEAT_UNCONFIRMED_TEXT = {
   blocked: '前のご予約が入っている可能性があります。予約の一覧で確かめてください。',
   cancelled: 'このご予約は取り消されています。時刻を選び直してください。',
   expired: 'お取りしていた時間が過ぎました。時刻を選び直してください。',
+  mineNotCompleted: '前のご予約は受け付けが完了していませんでした。「新しく予約する」からもう一度ご予約いただけます。',
 } as const;
 
 /** お店の返事（読めなかった時は null）から、その店のその仮押さえの予約の状態を読む。 */
@@ -51,7 +52,7 @@ export async function readHold(storeId: string, holdId: string): Promise<HoldChe
   }
 }
 
-const STORAGE_KEY = 'musubo-seat-unconfirmed-v1';
+export const SEAT_UNCONFIRMED_STORAGE_KEY = 'musubo-seat-unconfirmed-v1';
 /** 控えの期限。過ぎた控えは読まずに消す。 */
 export const SEAT_UNCONFIRMED_TTL_MS = 24 * 60 * 60 * 1000;
 type Entry = { holdId: string; expiresAt: number };
@@ -95,7 +96,7 @@ export async function prepareUnconfirmedHoldOwner(): Promise<void> {
 
 function readAll(now: number): Record<string, Entry> {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}') as unknown;
+    const parsed = JSON.parse(window.localStorage.getItem(SEAT_UNCONFIRMED_STORAGE_KEY) ?? '{}') as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const entries: Record<string, Entry> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
@@ -110,8 +111,8 @@ function readAll(now: number): Record<string, Entry> {
 
 function writeAll(entries: Record<string, Entry>): void {
   try {
-    if (Object.keys(entries).length) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-    else window.localStorage.removeItem(STORAGE_KEY);
+    if (Object.keys(entries).length) window.localStorage.setItem(SEAT_UNCONFIRMED_STORAGE_KEY, JSON.stringify(entries));
+    else window.localStorage.removeItem(SEAT_UNCONFIRMED_STORAGE_KEY);
   } catch {
     /* 端末に書けない時は、画面の中だけで扱う（読み直すと忘れる） */
   }
@@ -127,6 +128,22 @@ export async function rememberUnconfirmedHold(storeId: string, holdId: string, e
 function writeEntry(key: string, holdId: string, expiresAt: number, now: number): void {
   if (expiresAt <= now) return;
   writeAll({ ...readAll(now), [key]: { holdId, expiresAt } });
+}
+
+/** 鍵の用意が済んでいれば、その場でこの店・この本人の控えを読む（未用意の時だけ undefined）。 */
+export function storedUnconfirmedEntryNow(storeId: string, now = Date.now()): Entry | null | undefined {
+  let uid: string;
+  try { uid = getLineUserId(); } catch { return null; }
+  const hash = ownerHashes.get(uid);
+  if (!hash) return undefined;
+  try {
+    if (!window.localStorage.getItem(SEAT_UNCONFIRMED_STORAGE_KEY)) return null;
+  } catch {
+    return null;
+  }
+  const entries = readAll(now);
+  writeAll(entries);
+  return entries[`${storeId}:${hash}`] ?? null;
 }
 
 /** この店・この本人の控え（無い・期限切れ・読めない時は null）。 */

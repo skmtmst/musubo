@@ -564,14 +564,26 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     expect(vi.mocked(seat.cancel).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(seat.hold).mock.invocationCallOrder[0]!);
   });
 
-  it('予約の一覧で開いた時は、控えが受付済みでも一覧のまま（控えは消す）', async () => {
+  it('予約の一覧で開いた時は、控えが受付済みなら一覧を再取得して確定が出てから控えを解く（出なければ残す）', async () => {
     await rememberUnconfirmedHold('st', 'h-1');
-    vi.mocked(seat.mine).mockImplementation(async (_store: string, id?: string) => ({ success: true, data: id ? [rowFor('confirmed')] : [] }) as never);
+    let listCalls = 0;
+    vi.mocked(seat.mine).mockImplementation(async (_store: string, id?: string) => {
+      if (id) return { success: true, data: [rowFor('confirmed')] } as never;
+      listCalls += 1;
+      // 初回の一覧はまだ仮押さえ、照合後の再取得で確定として返る。
+      return { success: true, data: [listCalls === 1 ? rowFor('held') : rowFor('confirmed')] } as never;
+    });
     open('/restaurant/reserve/tok?view=mine');
     await waitFor(() => expect(seat.mine).toHaveBeenCalledWith('st', 'h-1'));
+    expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+    expect(screen.queryByText('お取りしている途中', { exact: false })).toBeNull();
     await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
-    expect(screen.getByRole('button', { name: '新しく予約する' })).toBeTruthy();
+    expect(listCalls).toBe(2);
     expect(screen.queryByText('ご予約を受け付けました')).toBeNull();
+    const createBtn = screen.getByRole('button', { name: '新しく予約する' });
+    await waitFor(() => expect(createBtn.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(createBtn);
+    expect(await screen.findByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
   });
 
   it('ほかの店・ほかの人の控えは照合しない', async () => {

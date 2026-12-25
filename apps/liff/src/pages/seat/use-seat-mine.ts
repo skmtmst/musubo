@@ -30,6 +30,8 @@ export function useSeatMine(deps: UseSeatMineDeps) {
   const { store, loadState, view, setView, popGeneration, requestContext, ops, setError } = deps;
   const opsRef = useRef(ops);
   opsRef.current = ops;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const [mine, setMine] = useState<RestaurantCustomerBooking[]>([]);
   const mineRef = useRef<RestaurantCustomerBooking[]>([]);
@@ -37,6 +39,7 @@ export function useSeatMine(deps: UseSeatMineDeps) {
   const mineLoadingRef = useRef(false);
   const [mineRefreshFailed, setMineRefreshFailed] = useState(false);
   const mineRefreshFailedRef = useRef(false);
+  const [mineNotice, setMineNotice] = useState<string | null>(null);
   /** 一覧の段へ切り替わる途中で、これから読み込みを始める印。 */
   const minePending = useRef(false);
   /** 初期読み込み（?view=mine）で一覧を取得済みであることを示す印。最初の描画で一度だけ消費する。 */
@@ -65,6 +68,13 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     mineLoadedByInit.current = false;
     mineLoadedRef.current = false;
   }
+
+  useLayoutEffect(() => {
+    if (view !== 'mine') {
+      ++mineReloadGenRef.current;
+      setMineNotice(null);
+    }
+  }, [view]);
 
   // 段や履歴が変わった時は、開いていた取り消し・解除の確認窓や案内シートを閉じる。
   useLayoutEffect(() => {
@@ -171,6 +181,7 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     mineRef.current = [];
     setMine([]);
     setMineRefreshFailed(false);
+    setMineNotice(null);
     setMyWaitlistActionError(null);
     setMyWaitlistActionNotice(null);
     setError(null);
@@ -178,32 +189,67 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     void loadWaitlists(store);
   }
 
-  /** 一覧を読む操作。読み込み中の表示・失敗の文・届いた一覧は、その操作が今の操作である時だけ出す。 */
-  async function loadMineView(s: Store, retry: boolean) {
-    const currentOps = opsRef.current;
-    const op = currentOps.begin();
+  /** 一覧の取得と反映。世代番号で順序を守り、後から届いた古い一覧の返事で新しい一覧を上書きしない。 */
+  const fetchMineView = useCallback(async (
+    s: Store,
+    options: { retry: boolean; isLive: () => boolean },
+  ): Promise<boolean> => {
+    const gen = ++mineReloadGenRef.current;
+    const active = () => gen === mineReloadGenRef.current && options.isLive();
     mineLoadingRef.current = true;
     mineLoadedRef.current = false;
+    mineRefreshFailedRef.current = false;
     setMineLoading(true);
+    setMineRefreshFailed(false);
+    setError(null);
     try {
-      await loadMine(s, () => currentOps.isCurrent(op));
+      const r = await restaurantBookingApi.mine(s.id);
+      if (!active()) return false;
+      applyMineRows(r.data);
+      return true;
     } catch (e) {
-      if (!currentOps.isCurrent(op)) return;
+      if (!active()) return false;
       mineLoadedRef.current = false;
       logFailure('seat-mine', e);
-      if (retry && mineRef.current.length > 0) {
+      if (options.retry && mineRef.current.length > 0) {
         mineRefreshFailedRef.current = true;
         setMineRefreshFailed(true);
       } else {
         setError('ご予約を読み込めませんでした。電波のよいところで、もう一度お試しください。');
       }
+      return false;
     } finally {
-      if (currentOps.isCurrent(op)) {
+      if (active()) {
         mineLoadingRef.current = false;
         setMineLoading(false);
       }
     }
+  }, [applyMineRows, setError]);
+
+  /** 一覧を読む操作。読み込み中の表示・失敗の文・届いた一覧は、その操作が今の操作である時だけ出す。 */
+  async function loadMineView(s: Store, retry: boolean) {
+    const currentOps = opsRef.current;
+    const op = currentOps.begin();
+    await fetchMineView(s, { retry, isLive: () => currentOps.isCurrent(op) });
   }
+
+  /** 照合の結果が決まった後の一覧の再取得。返却・期限切れの仮押さえは先に一覧から除き、新しい世代で取得する。 */
+  const reloadMineAfterVerify = useCallback(async (
+    s: Store,
+    options: { dropPendingId?: string; isLive: () => boolean },
+  ): Promise<boolean> => {
+    if (options.dropPendingId) {
+      cancelledRowsRef.current.delete(options.dropPendingId);
+      const filtered = mineRef.current.filter(
+        (row) => !(row.id === options.dropPendingId && row.status === 'pending'),
+      );
+      if (filtered.length !== mineRef.current.length) {
+        mineRef.current = filtered;
+        setMine(filtered);
+      }
+    }
+    return fetchMineView(s, { retry: mineRef.current.length > 0, isLive: options.isLive });
+  }, [fetchMineView]);
 
   // 一覧の段を開いた時（ボタン・端末の戻る／進む）に一覧を読む。初期読み込みで取得済みの初回だけは重複して読まない。
   useEffect(() => {
@@ -229,6 +275,7 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     if (!store || !cancelling || currentOps.busyRef.current) return;
     const targetBooking = cancelling;
     const op = currentOps.begin();
+    ++mineReloadGenRef.current;
     currentOps.hold(op, 'cancel');
     setError(null);
     mineRefreshFailedRef.current = false;
@@ -320,7 +367,7 @@ export function useSeatMine(deps: UseSeatMineDeps) {
   /** 今の一覧を読み終えて失敗が無く、確定済みとして画面に出ている予約 ID の集合。 */
   function confirmedIdsSeen(): ReadonlySet<string> {
     if (
-      view !== 'mine' ||
+      viewRef.current !== 'mine' ||
       mineLoadingRef.current ||
       minePending.current ||
       !mineLoadedRef.current ||
@@ -335,6 +382,7 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     cancelledRowsRef.current.clear();
     mineRefreshFailedRef.current = false;
     setMineRefreshFailed(false);
+    setMineNotice(null);
   }
 
   return {
@@ -342,6 +390,8 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     mineLoading,
     mineLoadingRef,
     mineRefreshFailed,
+    mineNotice,
+    setMineNotice,
     cancelling,
     setCancelling,
     myWaitlists,
@@ -366,6 +416,7 @@ export function useSeatMine(deps: UseSeatMineDeps) {
     invalidateWaitlists,
     openMine,
     retryMine,
+    reloadMineAfterVerify,
     doCancel,
     doRemoveWaitlist,
     confirmedIdsSeen,

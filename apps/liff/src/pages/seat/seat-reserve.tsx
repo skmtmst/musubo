@@ -230,6 +230,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     mineLoading,
     mineLoadingRef,
     mineRefreshFailed,
+    mineNotice,
+    setMineNotice,
     cancelling,
     setCancelling,
     myWaitlists,
@@ -254,6 +256,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     invalidateWaitlists,
     openMine,
     retryMine,
+    reloadMineAfterVerify,
     doCancel,
     doRemoveWaitlist,
     confirmedIdsSeen,
@@ -515,9 +518,40 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     return pending;
   }
 
-  const { controlRef, unconfirmedId, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
-    store, ready: loadState === 'ready', view, popGeneration, ops, requestId, setError, setHold, setExpired,
-    setDoneNotice, setResult, showDone: () => setView('done'), queueRelease,
+  const reloadMineAfterCheck = useCallback(
+    (options: { dropPendingId?: string; isLive: () => boolean }) =>
+      store ? reloadMineAfterVerify(store, options) : Promise.resolve(false),
+    [store, reloadMineAfterVerify],
+  );
+  const {
+    controlRef,
+    unconfirmedId,
+    checkingStartup,
+    settle,
+    holdGate,
+    recheck,
+    recheckMine,
+    verify,
+    afterConfirmCheck,
+    rememberBeforeSend,
+  } = useSeatUnconfirmed({
+    store,
+    ready: loadState === 'ready',
+    view,
+    popGeneration,
+    ops,
+    requestId,
+    setError,
+    setHold,
+    setExpired,
+    setDoneNotice,
+    setResult,
+    showDone: () => setView('done'),
+    queueRelease,
+    reloadMineAfterCheck,
+    isConfirmedOnMine: (holdId) => confirmedIdsSeen().has(holdId),
+    mineReadyRows: view === 'mine' && !mineLoading && !mineRefreshFailed ? mine : null,
+    setMineNotice,
   });
 
   /** お取りしていた席を返す (ほかのお客さまが選べるように)。失敗しても期限で外れるので止めない。 */
@@ -803,6 +837,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   function startChange(b: RestaurantCustomerBooking) {
     if (!store) return;
+    setMineNotice(null);
     const d = zonedParts(b.startsAt, store.timezone).date;
     setTarget(b);
     courseRef.current=b.courseId ?? null;
@@ -1076,6 +1111,13 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
               cancelDeadlineMinutesBefore={minutes}
               loading={mineLoading}
               refreshFailed={mineRefreshFailed}
+              notice={mineNotice}
+              recheckingUnconfirmed={submittingKind === 'check'}
+              onRecheckUnconfirmed={
+                !mineLoading && !checkingStartup && !!unconfirmedId && !confirmedIdsSeen().has(unconfirmedId)
+                  ? () => void recheckMine()
+                  : undefined
+              }
               error={error}
               onRetry={() => void retryMine()}
               onChange={startChange}
