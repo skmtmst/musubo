@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import IconButton from '@/components/shared/icon-button'
+import Button from '@/components/shared/button'
 import { defaultTitleForPath, documentTitleForPath } from '@/lib/page-title'
 import { readStaffIdentity, subscribeStaffIdentity } from '@/lib/staff-identity-state'
 import type { StandCharacter } from './character'
@@ -36,7 +36,7 @@ function rememberResting(resting: boolean): void {
 function RestingTab({ onOpen }: { onOpen: () => void }) {
   return (
     <div className={styles.restingTab} onClick={onOpen}>
-      <IconButton variant="plain" aria-label="むすぼんを呼ぶ" title="むすぼんを呼ぶ"><SmallFace /></IconButton>
+      <Button variant="text" fullWidth aria-label="むすぼんを呼ぶ" title="むすぼんを呼ぶ"><SmallFace /></Button>
     </div>
   )
 }

@@ -16,8 +16,9 @@
   --mbot-call-right: 9px;
   --mbot-call-bottom: 17px;
   --mbot-mark: 26px;
-  --mbot-mark-right: -4px;
-  --mbot-mark-top: -6px;
+  --mbot-hit: 44px;
+  --mbot-mark-right: -8px;
+  --mbot-mark-top: -10px;
   --mbot-mark-line: 2.5px solid var(--mbot-ink);
   --mbot-hide: 64px;
   --mbot-edge: 16px;
@@ -103,10 +104,15 @@
   position: absolute;
   right: var(--mbot-mark-right);
   top: var(--mbot-mark-top);
+  display: grid;
+  width: var(--mbot-hit);
+  height: var(--mbot-hit);
+  align-items: center;
 }
 
 .mark {
   display: grid;
+  flex: none;
   width: var(--mbot-mark);
   height: var(--mbot-mark);
   place-items: center;
@@ -399,6 +405,7 @@
 
 /* ---- 電話 ---- */
 .host[data-surface='phone'] {
+  --mbot-tab-w: 56px;
   --mbot-panel-w: 100vw;
   --mbot-panel-h: 610px;
   --mbot-edge: 12px;

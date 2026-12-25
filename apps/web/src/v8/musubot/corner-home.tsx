@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import IconButton from '@/components/shared/icon-button'
+import Button from '@/components/shared/button'
 import { createCornerCharacter } from './character'
 import styles from './musubot.module.css'
 import { hasRoomToStroll } from './surroundings'
@@ -31,9 +31,9 @@ export function CornerHome({ onOpen, recheckRef }: { onOpen: () => void; recheck
       {/* キャラのどこを押しても開く。読み上げとキーボードは、中の「?」のボタンを使う。 */}
       <div className={styles.call} onClick={onOpen}>
         <div className={styles.callButton}>
-          <IconButton variant="plain" aria-label="むすぼんに聞く" title="むすぼんに聞く">
+          <Button variant="text" fullWidth aria-label="むすぼんに聞く" title="むすぼんに聞く">
             <span aria-hidden="true" className={styles.mark}>?</span>
-          </IconButton>
+          </Button>
         </div>
       </div>
     </div>
