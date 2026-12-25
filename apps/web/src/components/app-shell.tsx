@@ -33,6 +33,7 @@ import { PagePendingLayout } from './templates/page-pending'
 import { routePendingForPath } from '@/lib/route-pending'
 import MusuboLogo from './shared/musubo-logo'
 import { GuideHost } from '@/v8/onboarding/public/guide-overlay/index'
+import { MusubotHost } from '@/v8/musubot'
 import { useAuthSessionRefreshing } from './auth-refresh-context'
 import PagePending from './templates/page-pending'
 
@@ -139,6 +140,8 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
                 </Workspace>
               </div>
             </div>
+            {/* 右下の案内役。全画面で1つ。画面側は置かない。 */}
+            {!onboarding ? <MusubotHost surface="desktop" /> : null}
             </GuideHost>
           )}
         </PageChromeProvider>
