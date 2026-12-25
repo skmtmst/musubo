@@ -13,9 +13,11 @@ import type { DeliveryService } from './delivery-service-types.js';
  * - 自動で送るのは、期限の過ぎた停止の再開だけ。送る権利は「状態の版と台帳の行の数が読んだ時のまま」の時だけ
  *   台帳に送信中の行を書けた1人が持つ。受付中への切り替えは「状態の版が権利を取った時のまま」の時だけ書く
  *   （誰が書いても同じ条件・同じ値なので、2回書いても1回しか効かない）。
- * - 自動の再開は、はっきり断られた（送る前に止めた・429）時だけ 1分→5分→15分（以後15分）あけて送り直し、停止の期限から2時間でやめる。
+ * - 自動の再開は、はっきり断られた（429）時だけ 1分→5分→15分（以後15分）あけて送り直し、停止の期限から2時間でやめる。
  *   一度でも結果が分からなければ（時間切れ・通信失敗・5xx・429 以外の 4xx・3xx・送信者が落ちた）、その停止にはもう送らず「確かめて」。
- *   つながりの鍵が無効・未設定の時も送らず「つながりを確かめて」。
+ *   つながりの鍵が無効・未設定の時と、外へ出す前に止めた時（送信を止める設定・大きさの上限など）も、送り直さず「つながりと送信の設定を確かめて」。
+ * - 送信中か・送信者が落ちたかは、行を書いた時の Worker の時刻（秒）で数える。手動で複数のサービスを順に送る時も、
+ *   行を書く・記録する直前に時刻を取り直す（押した時刻のままだと、送っている途中の行を落ちた送信と取り違える）。
  * - 別の操作と時間が重なった（どちらが後に相手へ届いたか分からない）時は、書き込まずに、読む時に両方の店で「確かめて」を出す。
  * - 版の無い行（この仕組みより前・入れ替えの途中に前の版の Worker が書いた行）は読まない。
  *   前の版が書いた停止（台帳に版つきの停止の行が無い停止）は、期限が過ぎたら自動で再開せず「確かめて」。
@@ -50,7 +52,7 @@ export const INTAKE_REFUSED_CHECK_FAILURES = INTAKE_RETRY_SECONDS.length + 1;
  * そのほかの 4xx（408・409・425 を含む）・3xx・1xx・一覧に無い番号は、相手が処理したか分からない扱いにする。
  */
 const REFUSED_CODES: ReadonlySet<string> = new Set(['delivery_rate_limited', 'delivery_authentication_failed']);
-/** 送り直しても通らない断られ方（つながりの鍵が無効・未設定）。 */
+/** 送り直しても通らない断られ方（つながりの鍵が無効・未設定）。外へ出す前に止めた行（reach = 'not_sent'）も同じ扱い。 */
 const CONNECTION_ERRORS = `('delivery_authentication_failed', 'delivery_not_configured')`;
 /** 返事の記録が無い送信中の行の終わりの時刻の代わり（どの送り始めより後）。 */
 const OPEN_END = '9000000000000000';
@@ -80,7 +82,7 @@ function expiredStop(state: StateRow, now: number): boolean {
 /**
  * 「確かめて」の理由。強い順に並べ、いちばん強い1つを出す（停止が届いたか分からない時は注文が入り続け得るので先頭）。
  * stop_unconfirmed・resume_unconfirmed＝その操作が届いたか分からない、overlap＝別の操作と重なりどちらが後に届いたか分からない、
- * connection＝つながりの鍵が無効・未設定で自動の再開を送れない、auto_refused＝自動の再開が断られ続けている（期限から2時間までは15分おきに送る）、
+ * connection＝つながりの鍵が無効・未設定か、外へ出す前に止めた（送信を止める設定など）ので自動の再開を送れない、auto_refused＝自動の再開が断られ続けている（期限から2時間までは15分おきに送る）、
  * auto_stopped＝停止の期限から2時間たっても再開が通らず、自動の再開をやめた、
  * auto_blocked＝同じ接続をほかの店も使うので自動で再開しない、legacy_stop＝入れ替えの途中に受けた停止なので自動で再開しない。
  */
@@ -90,7 +92,7 @@ export const INTAKE_CHECK_MESSAGES: Record<IntakeCheckReason, string> = {
   stop_unconfirmed: '受付の停止が配達サービスに届いたか分かりません。注文が入り続けているかもしれません。配達サービスの画面で受付が止まっているか確かめてください',
   overlap: '受付の停止と再開が同時に送られ、どちらが後に届いたか分かりません。配達サービスの画面で受付の状態を確かめてください',
   resume_unconfirmed: '受付の再開が配達サービスに届いたか分かりません。配達サービスの画面で受付が開いているか確かめてください',
-  connection: '配達サービスとのつながりを確かめてください。受付の再開を送れませんでした。配達サービスの画面で確かめ、［再開］を押してください',
+  connection: '停止の期限が過ぎた後の受付の再開を、配達サービスへ送れませんでした。つながりと送信の設定を確かめ、配達サービスの画面で確かめてから［再開］を押してください',
   auto_refused: '停止の期限が過ぎた後の受付の再開が、配達サービスに何度も断られています（期限から2時間までは自動で送り直します）。配達サービスの画面で確かめ、［再開］を押してください',
   auto_stopped: '停止の期限から2時間たっても受付の再開が通らなかったため、自動の再開をやめました。配達サービスの画面で確かめ、［再開］を押してください',
   auto_blocked: 'この配達サービスはほかの店と同じつながりを使うため、期限が過ぎても自動では再開しません。配達サービスの画面で確かめ、［再開］を押してください',
@@ -132,6 +134,8 @@ export interface IntakeView {
   saveDue: boolean;
   /** 次に自動の再開を送ってよい時刻（秒）。 */
   nextAttemptAt: number;
+  /** 断られたので、この時刻（秒）まで自動の再開を送らずに待っている。送っている途中・待っていない時は null。 */
+  autoRetryAt: number | null;
 }
 
 export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
@@ -169,6 +173,7 @@ export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
     autoDue: waiting && !facts.busy && now >= nextAttemptAt,
     saveDue,
     nextAttemptAt,
+    autoRetryAt: waiting && !facts.busy && auto.refused > 0 && now < nextAttemptAt ? nextAttemptAt : null,
   };
 }
 
@@ -220,10 +225,10 @@ async function readFacts(db: D1Database, storeId: string, service: DeliveryServi
       ${overlapSql('')} AS overlap,
       ${overlapSql('AND a.action <> b.action')} AS overlap_mixed,
       EXISTS (SELECT 1 FROM r WHERE r.action = 'intake_stop' AND r.sent_stop_until = st.stop_until) AS versioned_stop,
-      (SELECT COUNT(*) FROM r a WHERE ${autoRow('a')} AND a.reach IN ('rejected', 'not_sent')) AS auto_refused,
+      (SELECT COUNT(*) FROM r a WHERE ${autoRow('a')} AND a.reach = 'rejected') AS auto_refused,
       (SELECT MAX(a.target_version) FROM r a WHERE ${autoRow('a')} AND a.reach = 'delivered') AS auto_delivered_version,
       EXISTS (SELECT 1 FROM r a WHERE ${autoRow('a')} AND (a.reach = 'unknown' OR a.status = 'pending')) AS auto_unsure,
-      EXISTS (SELECT 1 FROM r a WHERE ${autoRow('a')} AND a.error_code IN ${CONNECTION_ERRORS}) AS auto_connection_failed,
+      EXISTS (SELECT 1 FROM r a WHERE ${autoRow('a')} AND (a.error_code IN ${CONNECTION_ERRORS} OR a.reach = 'not_sent')) AS auto_connection_failed,
       (SELECT MAX(COALESCE(a.completed_at, a.created_at)) FROM r a WHERE ${autoRow('a')}) AS auto_last_at
     FROM k LEFT JOIN st ON 1 = 1`).bind(storeId, service, now).first<Record<string, number | string | null>>();
   if (!row) throw new Error('intake facts unavailable');
@@ -461,19 +466,21 @@ export async function sendManualIntake(
   options: { expectedVersion?: number; requestedBy: string | null },
 ): Promise<ManualIntakeResult> {
   const db = dbFor(env, store.id);
+  // 前のサービスへの送信に時間がかかっても、行を書く・記録する時刻は今の時刻で（syncIntake と同じ）。
+  const clock = () => Math.max(now, Math.floor(Date.now() / 1000));
   // 届いた自動の再開の受付中がまだ書けていなければ先に書く（書けないままだと、手動の操作は送らずに断る）。
-  await saveAutoResume(db, store.id, service, now);
+  await saveAutoResume(db, store.id, service, clock());
   const state = await readState(db, store.id, service);
   if (options.expectedVersion !== undefined && state.version !== options.expectedVersion) return { kind: 'conflict', sent: null };
-  const id = await startManualOp(db, store, service, op, state.version + 1, now);
+  const id = await startManualOp(db, store, service, op, state.version + 1, clock());
   if (!id) return { kind: 'auto_sending' };
-  const result = await dispatchIntake(env, service, op, now);
+  const result = await dispatchIntake(env, service, op, clock());
   let reach = reachOf(result);
-  try { await finishOp(db, id, result, now); } catch { reach = 'unknown'; }
+  try { await finishOp(db, id, result, clock()); } catch { reach = 'unknown'; }
   if (reach !== 'delivered' && reach !== 'unknown') {
     return { kind: 'refused', code: result.ok ? 'delivery_temporary_failure' : result.error.code, retryable: result.ok ? true : result.error.retryable };
   }
-  const written = await writeState(db, store, service, state.version, now, op, options.requestedBy);
+  const written = await writeState(db, store, service, state.version, clock(), op, options.requestedBy);
   return written ? { kind: 'applied', reach } : { kind: 'conflict', sent: reach };
 }
 

@@ -260,9 +260,10 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           // 相手の受付の状態とそろっているか。confirmed・sending（確認中）・needs_check（相手の画面でも確かめてほしい）。
           // checkMark は［確かめました］で送り返す印（見た時の試みの数）。見た後に試みが増えていたら確かめさせない。
           // checkReason は要確認の理由、checkMessage はお店の人へ出す文（停止と再開のどちらが分からないかが分かる）。別の店の名前や有無は出さない。
+          // autoRetryAt は、期限の過ぎた停止への自動の再開が断られて、次に送るまで待っている時の次の時刻（待っていなければ null）。
           ...(sync.has(state.service)
             ? { sync: sync.get(state.service)!.sync, checkMark: sync.get(state.service)!.checkMark, checkReason: sync.get(state.service)!.checkReason,
-              checkMessage: sync.get(state.service)!.checkMessage }
+              checkMessage: sync.get(state.service)!.checkMessage, autoRetryAt: isoOrNull(sync.get(state.service)!.autoRetryAt) }
             : {}),
           todayCount: todaySummary.byService.get(state.service)?.count ?? 0,
           todayAmount: todaySummary.byService.get(state.service)?.amount ?? 0,

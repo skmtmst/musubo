@@ -113,7 +113,7 @@ export function post(path: string, body: unknown, confirm?: string, ctx?: Execut
   if (confirm) headers['x-confirm-irreversible'] = confirm;
   return app().request(`/api/restaurant-test/delivery${path}?account_id=account-2`, { method: 'POST', headers, body: JSON.stringify(body) }, env, ctx);
 }
-export type ListedService = { service: string; intakeStatus: string; version: number; sync?: string; checkMark?: number; checkReason?: string | null; checkMessage?: string | null };
+export type ListedService = { service: string; intakeStatus: string; version: number; sync?: string; checkMark?: number; checkReason?: string | null; checkMessage?: string | null; autoRetryAt?: string | null };
 export async function list(ctx?: ExecutionContext): Promise<Record<string, ListedService>> {
   const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env, ctx);
   expect(response.status).toBe(200);

@@ -88,7 +88,8 @@ export async function sendIntakeOps(
     outcome.applied.push(service);
     if (result.reach !== 'delivered') outcome.unconfirmed = true;
   }
-  outcome.sync = syncMap(await intakeViews(c.env, store.id, services, now));
+  // サービスを順に送った後なので、そろい具合は今の時刻で読む。
+  outcome.sync = syncMap(await intakeViews(c.env, store.id, services, Math.max(now, Math.floor(Date.now() / 1000))));
   return outcome;
 }
 

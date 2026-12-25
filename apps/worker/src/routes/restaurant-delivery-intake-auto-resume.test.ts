@@ -162,7 +162,7 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     });
   }
 
-  it('ubereats：外へは出さず（今の送り方では受付の操作を送れない）、台帳の記録も同じ間隔でしか増やさない', async () => {
+  it('ubereats：外へは出さず（今の送り方では受付の操作を送れない）、記録は1回だけで送り直さず「つながりと送信の設定を確かめて」', async () => {
     seedStopped('ubereats', EXPIRES);
     at(EXPIRES);
     await readList();
@@ -170,11 +170,12 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     at(EXPIRES + 59);
     await readList();
     expect(resumeRows('ubereats')).toEqual([expect.objectContaining({ status: 'failed', error_code: 'delivery_action_unsupported' })]);
-    at(EXPIRES + 60);
+    at(EXPIRES + 15 * 60);
     await readList();
-    expect(resumeRows('ubereats')).toHaveLength(2);
+    expect(resumeRows('ubereats')).toHaveLength(1);
     expect(resumeCalls).toHaveLength(0);
     expect(state('ubereats')).toMatchObject({ intake_status: 'stopped' });
+    expect(await readEntry('ubereats')).toMatchObject({ sync: 'needs_check', checkReason: 'connection' });
   });
 
   it('3回断られた間は「確認中」、4回目に断られた時に「何度も断られています」を出す', async () => {
@@ -250,7 +251,7 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     expect(resumeCalls).toHaveLength(1);
     const entry = await readEntry('demaecan');
     expect(entry).toMatchObject({ intakeStatus: 'stopped', sync: 'needs_check', checkReason: 'connection' });
-    expect(entry.checkMessage).toContain('つながりを確かめて');
+    expect(entry.checkMessage).toContain('つながりと送信の設定を確かめ');
   });
 
   it('つながりが設定されていない時も、自動では送り直さず「つながりを確かめて」', async () => {
