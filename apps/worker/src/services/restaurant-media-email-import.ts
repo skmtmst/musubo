@@ -16,7 +16,7 @@ const DEFAULT_HOLD_END_HOUR = 23;
 
 export type RestaurantMediaRow = {
   id: string;
-  code: 'retty' | 'gurunavi' | 'tabelog' | 'hotpepper';
+  code: 'retty' | 'gurunavi' | 'tabelog' | 'hotpepper' | 'ikyu';
   name: string;
   parser_key: string;
 };

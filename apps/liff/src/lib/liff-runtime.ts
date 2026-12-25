@@ -5,6 +5,8 @@ export interface CustomerLiffRuntime {
   getProfile(): Promise<{ userId: string; displayName: string }>;
   getAccessToken(): string | null;
   closeWindow(): void;
+  isInClient?(): boolean;
+  openWindow?(params: { url: string; external?: boolean }): void;
 }
 
 let runtime: CustomerLiffRuntime | null = null;
@@ -16,4 +18,6 @@ export default {
   getProfile: () => (runtime ?? sdk).getProfile(),
   getAccessToken: () => (runtime ?? sdk).getAccessToken(),
   closeWindow: () => (runtime ?? sdk).closeWindow(),
+  isInClient: () => runtime?.isInClient ? runtime.isInClient() : sdk.isInClient(),
+  openWindow: (params: { url: string; external?: boolean }) => runtime?.openWindow ? runtime.openWindow(params) : sdk.openWindow(params),
 };

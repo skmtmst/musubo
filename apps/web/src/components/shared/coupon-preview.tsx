@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { couponDate, couponPresentation, couponPresentationError, type AssetPayloadInput } from '@line-crm/shared'
 import { formatDateTime } from '@/lib/format'
 import LinePreview from './line-preview'
+import LinePreviewCoupon from './line-preview-coupon'
 import SegmentedControl from './segmented'
 import StatusBadge from './status-badge'
 import Button from './button'
@@ -12,7 +13,7 @@ import styles from './coupon-preview.module.css'
 
 /** State switching is a preview only; it never reads or changes a customer's usage. */
 export default function CouponPreview({ payload, name, accountName, wrapPhone }: { payload: AssetPayloadInput; name: string; accountName?: string; /** 見本のスマホだけを包む（列の高さへ収める時など）。状態の切り替えは包まない。 */ wrapPhone?: (phone: ReactNode) => ReactNode }) {
-  const [state, setState] = useState<'ready' | 'used' | 'expired'>('ready')
+  const [state, setState] = useState<'card' | 'ready' | 'used' | 'expired'>('card')
   const numericError = couponPresentationError({ couponType: payload.couponType, discount: payload.discount })
   const view = couponPresentation(numericError ? { ...payload, discount: { mode: 'none' } } : payload, name)
   const limit = typeof payload.maxUsesPerFriend === 'number' && Number.isInteger(payload.maxUsesPerFriend) && payload.maxUsesPerFriend > 0 ? payload.maxUsesPerFriend : payload.oncePerFriend === false ? null : 1
@@ -21,8 +22,11 @@ export default function CouponPreview({ payload, name, accountName, wrapPhone }:
   const reason = state === 'used' ? 'このクーポンは使用済みです' : '有効期限が切れています'
   const date = (value: unknown) => typeof value === 'string' && Number.isFinite(couponDate(value)) ? formatDateTime(new Date(couponDate(value))) : '未設定'
   return <div className={styles.preview}>
-    <SegmentedControl size="small" aria-label="クーポンの見本の状態" value={state} onChange={value => setState(value as typeof state)} options={[{ value: 'ready', label: '使用前' }, { value: 'used', label: '使用済み' }, { value: 'expired', label: '期限切れ' }]} />
+    <SegmentedControl size="small" aria-label="クーポンの見本の状態" value={state} onChange={value => setState(value as typeof state)} options={[{ value: 'card', label: '届いた時' }, { value: 'ready', label: '使用前' }, { value: 'used', label: '使用済み' }, { value: 'expired', label: '期限切れ' }]} />
     {(wrapPhone ?? (phone => phone))(
+    state === 'card' ? <LinePreview title={null} caption={null} accountName={accountName}>
+      <LinePreviewCoupon payload={payload} name={name} accountName={accountName} />
+    </LinePreview> :
     <LinePreview title={null} caption={null} accountName={accountName}>
       <article className={styles.card} data-coupon-preview-state={state}>
         {image ? <img className={styles.image} src={image} alt="クーポンの写真" /> : null}

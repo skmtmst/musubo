@@ -113,13 +113,35 @@ it('自分の行の「二段階認証を解除する」で、止まる物と戻�
   expect(dialog.textContent).toContain('あとから「二段階認証を設定する」で、設定し直せます。')
 })
 
-/* 組織を作った本人は役割を変えられないが、自分の二段階認証は自分で外せる（Meta審査用の組織で見つかった） */
-it('組織を作った本人でも、自分の行に「二段階認証を解除する」が出る。役割の変更は出さない', async () => {
-  state.members = state.members.map((item) => item.id === 'me' ? { ...item, role: 'owner', isAccountCreator: true } as StaffMember : item)
+const initialMembers = state.members
+async function openMenu(name: string) {
   await act(async () => { render(<StaffPage />) })
   const table = await screen.findByRole('table', { name: 'ユーザーの一覧' })
-  await waitFor(() => expect(within(table).getByRole('button', { name: 'ログイン中の人の中身を見る' })).toBeTruthy())
-  fireEvent.click(within(table).getByRole('button', { name: 'ログイン中の人の操作' }))
-  expect(await screen.findByRole('menuitem', { name: '二段階認証を解除する' })).toBeTruthy()
-  expect(screen.queryByRole('menuitem', { name: '役割を変更する' })).toBeNull()
+  await waitFor(() => expect(within(table).getByRole('button', { name: `${name}の中身を見る` })).toBeTruthy())
+  fireEvent.click(within(table).getByRole('button', { name: `${name}の操作` }))
+  await screen.findAllByRole('menuitem')
+}
+
+/* GET /api/staff は、組織を作った本人と統括全体の担当者を必ず canManageInAccount: false で返す（Meta審査用の組織で見つかった） */
+it.each([
+  ['組織を作った本人', { role: 'owner', isAccountCreator: true, canManageInAccount: false }],
+  ['統括全体の担当者', { role: 'admin', isAccountCreator: false, canManageInAccount: false }],
+])('%sでも自分の行に「二段階認証を解除する」が出る。役割の変更・停止・削除は出さない', async (_name, overrides) => {
+  state.members = initialMembers.map((item) => item.id === 'me' ? { ...item, ...overrides } as StaffMember : item)
+  await openMenu('ログイン中の人')
+  expect(screen.getByRole('menuitem', { name: '二段階認証を解除する' })).toBeTruthy()
+  for (const name of ['役割を変更する', '止める', '削除']) expect(screen.queryByRole('menuitem', { name })).toBeNull()
+})
+
+it('まだ登録していない本人には「二段階認証を設定する」を出す', async () => {
+  state.members = initialMembers.map((item) => item.id === 'me' ? { ...item, role: 'owner', isAccountCreator: true, canManageInAccount: false, twoFactorEnabled: false } as StaffMember : item)
+  await openMenu('ログイン中の人')
+  expect(screen.getByRole('menuitem', { name: '二段階認証を設定する' })).toBeTruthy()
+})
+
+it('ほかの人の行には、二段階認証の項目を出さない', async () => {
+  state.members = initialMembers.map((item) => ({ ...item, canManageInAccount: item.id !== 'me' }) as StaffMember)
+  await openMenu('見本 141')
+  expect(screen.getByRole('menuitem', { name: '役割を変更する' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: /二段階認証/ })).toBeNull()
 })
