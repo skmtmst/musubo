@@ -21,11 +21,14 @@ describe('来店スタンプの見せ方', () => {
     expect(stackedCap({ ...settings, maxStackedStamps: 8 })).toBe(8)
   })
 
-  it('特典の下の1行：途中の特典はスタンプが減らず、ゴールの特典は使うか次のスタンプで次へ進む', () => {
+  it('特典の下の1行：方式に応じて減らない案内と残高消費の案内を出し分ける', () => {
     expect(rewardNote(settings.rewards[0], settings)).toBe('使ってもスタンプは減らない')
     expect(rewardNote(settings.rewards[1], settings)).toBe('使うか次のスタンプで新カード')
     expect(rewardNote(settings.rewards[1], { ...settings, completion: 'next_card', nextCardId: 'card-2' })).toBe('使うか次のスタンプで次のカード')
     expect(rewardNote(settings.rewards[1], { ...settings, slotCount: 12 })).toBe('使ってもスタンプは減らない')
+    expect(rewardNote(settings.rewards[0], settings, false)).toBe('使うとスタンプが 5 個へる')
+    expect(rewardNote(settings.rewards[1], settings, false)).toBe('使ったら新しいカードへ')
+    expect(rewardNote(settings.rewards[1], { ...settings, completion: 'next_card', nextCardId: 'card-2' }, false)).toBe('使ったら次のカードへ')
   })
 
   it('お客さまの見え方：済み・特典・空きのマス', () => {

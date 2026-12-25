@@ -52,9 +52,14 @@ export function sortedRewards(rewards: VisitStampReward[]): VisitStampReward[] {
 }
 
 /**
- * 特典の下の1行。途中の特典は使ってもスタンプが減らず、ゴールの特典は使うか次のスタンプで次へ進む。
+ * 特典の下の1行。カードの方式（milestoneRule）に応じて減らない案内と残高消費の案内を出し分ける。
  */
-export function rewardNote(reward: VisitStampReward, settings: VisitStampSettings): string {
+export function rewardNote(reward: VisitStampReward, settings: VisitStampSettings, milestoneRule = true): string {
+  if (!milestoneRule) {
+    return reward.stamps >= Math.max(...settings.rewards.map(r => r.stamps))
+      ? settings.completion === 'next_card' ? '使ったら次のカードへ' : '使ったら新しいカードへ'
+      : `使うとスタンプが ${reward.stamps} 個へる`
+  }
   return reward.stamps >= slotCount(settings)
     ? settings.completion === 'next_card' ? '使うか次のスタンプで次のカード' : '使うか次のスタンプで新カード'
     : '使ってもスタンプは減らない'

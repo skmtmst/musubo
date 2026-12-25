@@ -1156,6 +1156,7 @@ describe('店を替えた後に届いた読み込みの返事は、今の店の�
 
 describe('使っても残る決まりの特典表示と取り消し確認', () => {
   it('特典の下の1行と「ゴールしたら」の説明を、使っても残る決まりの文で出す', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' as const }], milestoneEnabled: true })
     render(<VisitStampsV8 />)
     const rewards = await openStampPart('特典')
     expect(within(rewards).getByText('使ってもスタンプは減らない')).toBeTruthy()
@@ -1165,6 +1166,7 @@ describe('使っても残る決まりの特典表示と取り消し確認', () =
   })
 
   it('0個の特典記録は「特典」と出して取り消せ、取り消す窓は特典用と来店用で説明を分ける', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' as const }], milestoneEnabled: true })
     fx.entries.mockResolvedValue({ success: true, data: { items: [
       { id: 'm-redeem', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: 0, actorId: 's1', reason: 'ドリンク 1杯', createdAt: '2026-01-15T09:10:00.000Z', originalId: null },
       { id: 'm-reversed', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: 0, actorId: 's1', reason: 'デザート 1品', createdAt: '2026-01-14T09:10:00.000Z', originalId: null },

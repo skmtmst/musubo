@@ -249,7 +249,9 @@ const pickTwelve = async () => {
   press(look, '保存する')
 }
 
-it('公開中カードのマス数を変える場合だけ、影響を確認して保存する', async () => {
+it('公開中カードのマス数を変える場合だけ、カードの方式に合わせた影響を確認して保存する', async () => {
+  fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' as const }], milestoneEnabled: true })
+  fx.save.mockResolvedValue({ success: true, data: { ...card, rewardRule: 'milestone' as const, version: 4, expectedVersion: 4 } })
   render(<VisitStampsV8 />)
   await pickTwelve()
   const dialog = screen.getByRole('dialog', { name: 'マスの数を変更しますか？' })
@@ -259,7 +261,16 @@ it('公開中カードのマス数を変える場合だけ、影響を確認し�
   fireEvent.click(within(dialog).getByRole('button', { name: '変更して保存する' }))
   await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
   expect(fx.save.mock.calls[0][1].settings.slotCount).toBe(12)
+  expect(fx.save.mock.calls[0][1].rewardRule).toBe('milestone')
   await closed('カードの見た目')
+})
+
+it('残高方式の公開中カードでマス数を変える確認窓は、即時反映の案内文を出す', async () => {
+  render(<VisitStampsV8 />)
+  await pickTwelve()
+  const dialog = screen.getByRole('dialog', { name: 'マスの数を変更しますか？' })
+  expect(within(dialog).getByText('お客さまのカードのマス表示が変わります。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。')).toBeTruthy()
+  expect(dialog.textContent).not.toContain('次に発行するカードから変わります')
 })
 
 it('確認を取り消すと保存せず、窓と入力したマス数を保持する', async () => {
