@@ -22,15 +22,15 @@ visitStamps.onError((e, c) => {
   return inputError(c, { success: false, ...((e.status === 400 || e.status === 422) ? { fields: e.fields } : {}), error: e.message }, e.status);
 });
 const tenant=(c:Context<Env>)=>{const t=c.get('staff')?.tenantId;if(!t)throw new StampError('ログインが必要です',401);return t;};
-async function account(c:Context<Env>,id:unknown) {
+export async function account(c:Context<Env>,id:unknown) {
   const a=stampId(id);const db=dbFor(c.env),row=await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(a).first<{tenant_id:string}>();
   if(!row||row.tenant_id!==tenant(c)||!(await getVisibleLineAccountScope(db,c.get('staff'))).ids.includes(a))throw new StampError('この店舗の権限がありません',403);
   if(!await featureJobCanRun(db,{accountId:a,featureId:'visit_stamps',job:'visit stamps'}))throw new StampError('来店スタンプは停止中です',403);return a;
 }
-async function body(c:Context<Env>):Promise<Record<string,unknown>> {
+export async function body(c:Context<Env>):Promise<Record<string,unknown>> {
   const input=await c.req.json().catch(()=>null);if(!input||typeof input!=='object'||Array.isArray(input))throw new StampError('入力を確認してください');return input;
 }
-async function backgroundImage(c:Context<Env>,input:VisitStampCardInput) {
+export async function backgroundImage(c:Context<Env>,input:Pick<VisitStampCardInput,'settings'>) {
   const value=input.settings?.backgroundImageUrl;if(!value)return;
   let url:URL;try{url=new URL(value);}catch{throw new StampError('アップロードした背景画像を選んでください');}
   const origin=new URL(c.env.WORKER_URL||c.req.url).origin;
@@ -45,7 +45,12 @@ visitStamps.get('/api/visit-stamps/cards',async c=>{
   if(!scope.ids.length)return c.json({success:true,data:[]});
   const rows=(await dbFor(c.env).prepare(`SELECT DISTINCT c.id FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
     WHERE c.tenant_id=? AND a.line_account_id IN (${sqlIdSet(scope.ids).sql})`).bind(tenant(c),...sqlIdSet(scope.ids).binds).all<{id:string}>()).results;
-  const data=[];for(const r of rows)data.push(await readStampCard(dbFor(c.env),await stampCard(dbFor(c.env),r.id,tenant(c))));
+  const data=[];
+  for(const r of rows){
+    const row=await stampCard(dbFor(c.env),r.id,tenant(c)),card=await readStampCard(dbFor(c.env),row);
+    // 共通カードは、自分が見られない店のことを渡さない。
+    data.push(row.group_policy_json?{...card,accountIds:card.accountIds.filter(id=>scope.ids.includes(id))}:card);
+  }
   return c.json({success:true,data});
 });
 visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJsonBoundary(), async c=>{

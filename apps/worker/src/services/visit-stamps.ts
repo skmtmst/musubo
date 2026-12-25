@@ -130,7 +130,11 @@ export async function saveStampCard(db:D1Database,tenantId:string,input:VisitSta
     ||!Array.isArray(input.accountIds)||!input.accountIds.length||input.accountIds.length>100||new Set(input.accountIds).size!==input.accountIds.length)throw new StampError('カードと店舗の設定を確認してください', 400, ["name","active","expectedVersion","accountIds"]);
   validateStampSettings(input.settings);
   for(const a of input.accountIds){stampId(a);if(!await db.prepare('SELECT id FROM line_accounts WHERE id=? AND tenant_id=? AND archived_at IS NULL').bind(a,tenantId).first())throw new StampError('指定した店舗は使えません',403);}
-  const cardId=id?stampId(id):crypto.randomUUID();if(id)await stampCard(db,id,tenantId);else if(input.expectedVersion!==0)throw new StampError('新しいカードの版は0です', 400, ["expectedVersion"]);
+  const cardId=id?stampId(id):crypto.randomUUID();
+  if(id&&(await stampCard(db,id,tenantId)).group_policy_json)throw new StampError('共通カードは統括で変えてください',409);
+  // 1つの店で使うカードは1枚。共通カードの店には、店だけのカードを足さない。
+  for(const a of input.accountIds)if(await db.prepare('SELECT 1 FROM visit_stamp_group_stores WHERE line_account_id=?').bind(a).first())throw new StampError('この店は共通カードを使っています',409);
+  if(!id&&input.expectedVersion!==0)throw new StampError('新しいカードの版は0です', 400, ["expectedVersion"]);
   if (input.settings.completion === 'next_card') {
     const next = await stampCard(db, input.settings.nextCardId!, tenantId);
     if (next.id === cardId || !next.active) throw new StampError('次のカードには別の有効なカードを選んでください');

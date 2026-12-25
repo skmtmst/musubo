@@ -85,3 +85,13 @@ export interface VisitStampGroupPolicy {
 export type VisitStampStoreRules = Pick<VisitStampSettings, 'mode' | 'amountUnit' | 'maxPerVisit' | 'maxStackedStamps' | 'stackingOrder' | 'stampInterval' | 'firstVisitBonus' | 'receiptBonus' | 'multipliers' | 'rankMultipliers'> & { rewards: VisitStampReward[] };
 export type VisitStampTransferMode = 'move' | 'zero';
 export interface VisitStampGroupStore { accountId: string; rules: VisitStampStoreRules; transferMode: VisitStampTransferMode; version: number; joinedAt: string }
+/** 店ごとの月の数。押した数と使った数（個）。 */
+export interface VisitStampGroupStat { accountId: string; given: number; used: number }
+/** 統括が作る・変える共通カード。 */
+export interface VisitStampGroupCardInput {
+  name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; expectedVersion: number;
+  stores: Array<{ accountId: string; transferMode: VisitStampTransferMode }>;
+}
+export interface VisitStampGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; stores: VisitStampGroupStore[] }
+/** 店の画面に出す共通カード。ほかの店の名前や決まりは入れない。 */
+export interface VisitStampStoreGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; store: VisitStampGroupStore }

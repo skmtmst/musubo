@@ -1,13 +1,10 @@
-import type { VisitStampGroupPolicy, VisitStampGroupStore, VisitStampSettings, VisitStampStoreRules, VisitStampTransferMode } from '@line-crm/shared';
+import type { VisitStampGroupCard, VisitStampGroupCardInput, VisitStampGroupStore, VisitStampSettings, VisitStampStoreGroupCard, VisitStampStoreRules, VisitStampTransferMode } from '@line-crm/shared';
 import { rulesWithinPolicy, storeRulesFrom, validateGroupPolicy, validateStoreRules } from './visit-stamp-group-rules.js';
 import { stampCardChain } from './visit-stamp-transfer.js';
 import { StampError, stampCard, stampId, validateStampSettings, type CardRow } from './visit-stamps.js';
 
-export interface GroupCardInput {
-  name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; expectedVersion: number;
-  stores: Array<{ accountId: string; transferMode: VisitStampTransferMode }>;
-}
-export interface GroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; stores: VisitStampGroupStore[] }
+export type GroupCardInput = VisitStampGroupCardInput;
+export type GroupCard = VisitStampGroupCard;
 type StoreRow = { line_account_id: string; card_id: string; rules_json: string; previous_card_id: string | null; previous_links_json: string; transfer_mode: VisitStampTransferMode; version: number; joined_at: string };
 
 /** 種類のカードの先頭（ノーマル）。店のつながりと決まりは先頭のカードが持つ。 */
@@ -120,6 +117,15 @@ export async function saveGroupCard(db: D1Database, tenantId: string, input: Gro
   const result = await db.batch(statements);
   if (!result[0].meta.changes) throw new StampError('カードが更新されました。読み直してください', 409);
   return readGroupCard(db, tenantId, cardId);
+}
+
+/** 店の画面で見る共通カード。使っていない店は null。ほかの店だけの特典と、ほかの店の決まりは渡さない。 */
+export async function readStoreGroupCard(db: D1Database, tenantId: string, accountId: string): Promise<VisitStampStoreGroupCard | null> {
+  const row = await db.prepare('SELECT * FROM visit_stamp_group_stores WHERE line_account_id=?').bind(stampId(accountId)).first<StoreRow>();
+  if (!row) return null;
+  const { stores, ...card } = await readGroupCard(db, tenantId, row.card_id);
+  const rewards = card.settings.rewards.filter(reward => !reward.accountIds || reward.accountIds.includes(accountId)).map(({ accountIds, ...reward }) => ({ ...reward, ...(accountIds ? { accountIds: [accountId] } : {}) }));
+  return { ...card, settings: { ...card.settings, rewards }, store: stores.find(store => store.accountId === accountId)! };
 }
 
 /** 店が、自分の店のたまり方・ボーナス・店だけの特典を変える。 */

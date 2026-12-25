@@ -61,6 +61,7 @@ import { scenarioDrafts } from './routes/scenario-drafts.js';
 import { broadcastMediaDirect } from './routes/broadcast-media-direct.js';
 import { hqBroadcasts } from './routes/hq-broadcasts.js';
 import { visitStamps } from './routes/visit-stamps.js';
+import { groupVisitStamps } from './routes/hq-visit-stamps.js';
 
 import { Hono, type Context } from 'hono';
 import { noindexHeaderMiddleware, robotsTxtHandler } from './lib/robots.js';
@@ -536,6 +537,7 @@ app.route('/', siteTracking);
 app.route('/', snsConnections);
 // 飲食店向けの検証専用領域。既存NEN機能とはAPI/DB名前空間を分離する。
 app.route('/', visitStamps);
+app.route('/', groupVisitStamps);
 app.route('/', restaurantExternalLinks);
 app.route('/', restaurantTest);
 app.route('/', restaurantCustomerBooking);
