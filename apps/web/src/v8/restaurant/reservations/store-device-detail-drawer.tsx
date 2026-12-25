@@ -275,6 +275,8 @@ export default function StoreDeviceDetailDrawer({
   courses,
   busy,
   canWrite,
+  writeLockedReason = null,
+  verifyingLabel = null,
   onClose,
   onCancel,
   onRestore,
@@ -291,6 +293,8 @@ export default function StoreDeviceDetailDrawer({
   courses: RestaurantMenuItem[]
   busy: boolean
   canWrite: boolean
+  writeLockedReason?: string | null
+  verifyingLabel?: string | null
   onClose: () => void
   onCancel: (id: string) => void
   onRestore: (id: string) => void | Promise<unknown>
@@ -370,6 +374,13 @@ export default function StoreDeviceDetailDrawer({
   }, [id, accountId, storeId, clearRevealedPhone])
 
   useEffect(() => {
+    if (!writeLockedReason) return
+    setPickingTable(false)
+    setMenuOpen(false)
+    setConfirmNoShow(false)
+  }, [writeLockedReason])
+
+  useEffect(() => {
     if (!id) return
     if (!phone && !lineUid) {
       setHistory({ state: 'none' })
@@ -431,7 +442,7 @@ export default function StoreDeviceDetailDrawer({
   }
 
   const handleRevealPhone = async () => {
-    if (!canWrite || !id || !accountId || revealingPhone || busy || waitingForReload || !active.current) return
+    if (!canWrite || writeLockedReason || !id || !accountId || revealingPhone || busy || waitingForReload || !active.current) return
     setRevealingPhone(true)
     setFailure(null)
     try {
@@ -483,7 +494,7 @@ export default function StoreDeviceDetailDrawer({
     action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
     checkout?: { requestId: string },
   ) => {
-    if (!onAttendance || !canWrite || busy || waitingForReload || working.current || !active.current) return
+    if (!onAttendance || !canWrite || writeLockedReason || busy || waitingForReload || working.current || !active.current) return
     working.current = true
     setFailure(null)
     setStampNotice(null)
@@ -687,7 +698,9 @@ export default function StoreDeviceDetailDrawer({
                       type="button"
                       variant="secondary"
                       disabled={busy || waitingForReload}
+                      lockedReason={writeLockedReason ?? undefined}
                       onClick={() => {
+                        if (writeLockedReason) return
                         ensureStoreDeviceOperator(
                           storeId,
                           () => {
@@ -706,7 +719,9 @@ export default function StoreDeviceDetailDrawer({
                       type="button"
                       variant="secondary"
                       disabled={busy || waitingForReload}
+                      lockedReason={writeLockedReason ?? undefined}
                       onClick={() => {
+                        if (writeLockedReason) return
                         ensureStoreDeviceOperator(
                           storeId,
                           () => {
@@ -720,18 +735,22 @@ export default function StoreDeviceDetailDrawer({
                     </Button>
                   ) : (
                     <>
-                      <button
+                      <Button
                         ref={menuAnchorRef}
                         type="button"
-                        className={styles.dangerOutlineButton}
+                        variant="danger-outline"
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
                         disabled={busy || waitingForReload}
-                        onClick={() => setMenuOpen((prev) => !prev)}
+                        lockedReason={writeLockedReason ?? undefined}
+                        onClick={() => {
+                          if (writeLockedReason) return
+                          setMenuOpen((prev) => !prev)
+                        }}
                       >
                         <span>{hold ? '仮押さえ解除' : '取消・無断'}</span>
                         <ChevronDown size={16} aria-hidden="true" />
-                      </button>
+                      </Button>
                       <ActionMenu
                         open={menuOpen}
                         anchorRef={menuAnchorRef}
@@ -749,7 +768,9 @@ export default function StoreDeviceDetailDrawer({
                         presentation="restaurant"
                         variant="primary"
                         disabled={busy || waitingForReload}
+                        lockedReason={writeLockedReason ?? undefined}
                         onClick={() => {
+                          if (writeLockedReason) return
                           ensureStoreDeviceOperator(
                             storeId,
                             () => {
@@ -768,7 +789,9 @@ export default function StoreDeviceDetailDrawer({
                         presentation="restaurant"
                         variant="primary"
                         disabled={busy || waitingForReload}
+                        lockedReason={writeLockedReason ?? undefined}
                         onClick={() => {
+                          if (writeLockedReason) return
                           ensureStoreDeviceOperator(
                             storeId,
                             () => {
@@ -850,7 +873,11 @@ export default function StoreDeviceDetailDrawer({
                     type="button"
                     variant="secondary"
                     disabled={busy || waitingForReload}
-                    onClick={() => setPickingTable((prev) => !prev)}
+                    lockedReason={writeLockedReason ?? undefined}
+                    onClick={() => {
+                      if (writeLockedReason) return
+                      setPickingTable((prev) => !prev)
+                    }}
                   >
                     {pickingTable ? '閉じる' : '卓を変える'}
                   </Button>
@@ -948,8 +975,10 @@ export default function StoreDeviceDetailDrawer({
                         type="button"
                         variant="secondary"
                         disabled={busy || waitingForReload || revealingPhone}
+                        lockedReason={writeLockedReason ?? undefined}
                         data-store-device-phone-slot=""
                         onClick={() => {
+                          if (writeLockedReason) return
                           ensureStoreDeviceOperator(
                             storeId,
                             () => {
@@ -976,6 +1005,14 @@ export default function StoreDeviceDetailDrawer({
             </div>
           </dl>
 
+          {verifyingLabel ? (
+            <Notice
+              tone="warn"
+              statusWord={false}
+              role="status"
+              message={`直前の操作（${verifyingLabel}）の結果を確かめています。通信が戻ると最新の予約表を読み込んでお知らせします。`}
+            />
+          ) : null}
           {failureNotice}
           {unreadNotice}
           {stampNotice?.scope === scope ? (

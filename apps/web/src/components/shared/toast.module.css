@@ -73,6 +73,10 @@
   cursor: pointer;
 }
 
+.undoIcon {
+  display: none;
+}
+
 .undo:focus-visible {
   outline: revert;
 }
@@ -173,3 +177,69 @@ html:root .host { bottom: var(--toast-bottom, var(--space-16)); }
 html:root .toast { background: var(--color-canvas); color: var(--color-ink); outline: 1px solid var(--color-code-border); box-shadow: var(--shadow-float); }
 html:root .message { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 html:root .iconInfo { color: var(--color-status-info); }
+
+/* 店舗共用端末（iPad）では盤の下中央に44pxタッチ基準で出す。PCは一切変えない。 */
+html:root[data-store-device='true'] .host {
+  right: auto;
+  left: calc(50vw - 151px);
+  bottom: 20px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  align-items: center;
+}
+html:root[data-store-device='true'] .toast {
+  width: auto;
+  max-width: calc(100vw - 24px);
+  min-height: 58px;
+  gap: 12px;
+  padding: 7px 10px 7px 16px;
+  border-radius: 12px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+html:root[data-store-device='true'] .toast:has(.undo) .message {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html:root[data-store-device='true'] .toast:not(:has(.undo)) .message {
+  max-width: min(640px, calc(100vw - 120px));
+}
+html:root[data-store-device='true'] .icon {
+  width: 20px;
+  height: 20px;
+}
+html:root[data-store-device='true'] .undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  min-height: 44px;
+  min-width: 108px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  box-shadow: inset 0 0 0 1.5px var(--color-accent-deep);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+}
+html:root[data-store-device='true'] .undoIcon {
+  display: block;
+  flex: none;
+}
+html:root[data-store-device='true'] .close {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--color-ink-secondary);
+}
+html:root[data-store-device='true'] .close > svg {
+  width: 18px;
+  height: 18px;
+}

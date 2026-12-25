@@ -7,6 +7,14 @@ export type StoreDeviceStoreOption = {
   name: string
 }
 
+export type StoreDeviceOfflineBannerState = {
+  kind: 'offline' | 'verifying'
+  headline: string
+  description: string
+  reconnecting: boolean
+  onRetry: () => void | Promise<unknown>
+}
+
 export type StoreDeviceChromeState = {
   storeName: string
   stores: readonly StoreDeviceStoreOption[]
@@ -17,7 +25,10 @@ export type StoreDeviceChromeState = {
   canWrite: boolean
   readOnly: boolean
   createDisabled: boolean
+  createLabel?: string | null
+  createLockedReason?: string | null
   onOpenCreate: (() => void) | null
+  offlineBanner?: StoreDeviceOfflineBannerState | null
 }
 
 const DEFAULT_CHROME_STATE: StoreDeviceChromeState = {
@@ -30,7 +41,10 @@ const DEFAULT_CHROME_STATE: StoreDeviceChromeState = {
   canWrite: false,
   readOnly: false,
   createDisabled: true,
+  createLabel: null,
+  createLockedReason: null,
   onOpenCreate: null,
+  offlineBanner: null,
 }
 
 type StoreDeviceChromeContextValue = {
@@ -54,6 +68,21 @@ function sameStores(
   return a.every((item, index) => item.id === b[index]?.id && item.name === b[index]?.name)
 }
 
+function sameOfflineBanner(
+  a: StoreDeviceOfflineBannerState | null | undefined,
+  b: StoreDeviceOfflineBannerState | null | undefined,
+): boolean {
+  if (!a && !b) return true
+  if (!a || !b) return false
+  return (
+    a.kind === b.kind
+    && a.headline === b.headline
+    && a.description === b.description
+    && a.reconnecting === b.reconnecting
+    && a.onRetry === b.onRetry
+  )
+}
+
 function sameChromeState(a: StoreDeviceChromeState, b: StoreDeviceChromeState): boolean {
   return (
     a.storeName === b.storeName
@@ -65,7 +94,10 @@ function sameChromeState(a: StoreDeviceChromeState, b: StoreDeviceChromeState): 
     && a.canWrite === b.canWrite
     && a.readOnly === b.readOnly
     && a.createDisabled === b.createDisabled
+    && (a.createLabel ?? null) === (b.createLabel ?? null)
+    && (a.createLockedReason ?? null) === (b.createLockedReason ?? null)
     && a.onOpenCreate === b.onOpenCreate
+    && sameOfflineBanner(a.offlineBanner, b.offlineBanner)
   )
 }
 
@@ -109,7 +141,10 @@ export function useRegisterStoreDeviceChrome(enabled: boolean, next: StoreDevice
     next.canWrite,
     next.readOnly,
     next.createDisabled,
+    next.createLabel,
+    next.createLockedReason,
     next.onOpenCreate,
+    next.offlineBanner,
   ])
   useEffect(() => {
     if (!enabled) return

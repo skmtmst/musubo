@@ -44,6 +44,58 @@
   flex-shrink: 0;
 }
 
+:global(html:root) .offlineBanner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  border-radius: 0;
+  border-bottom: 2px solid var(--color-status-danger);
+  box-shadow: none;
+  background: var(--polish-status-danger-bg);
+  color: var(--color-danger-action);
+  flex-shrink: 0;
+}
+
+:global(html:root) .offlineBanner :global([data-notice-dot]),
+:global(html:root) .offlineBanner > div > span:first-child {
+  display: none;
+}
+
+:global(html:root) .offlineBanner :global([data-notice-message]) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+:global(html:root) .offlineBanner :global([data-notice-heading]) {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--color-danger-action);
+}
+
+:global(html:root) .offlineBanner :global([data-notice-message]) > div:last-child {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19px;
+  color: #7f1d1d;
+}
+
+.offlineHeadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.offlineHeadline > svg {
+  flex-shrink: 0;
+}
+
 .brand {
   display: flex;
   align-items: center;

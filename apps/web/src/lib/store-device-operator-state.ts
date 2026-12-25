@@ -20,10 +20,12 @@ export type StoreDeviceOperatorPromptRequest = {
 
 const OPERATOR_STORAGE_KEY = 'lh_store_device_operator'
 const LOCK_STORAGE_KEY = 'lh_store_device_locked'
+const SESSION_STARTED_STORAGE_KEY = 'lh_store_device_session_started_at'
 export const STORE_DEVICE_OPERATOR_PROMPT_EVENT = 'lh:store-device-operator-prompt'
 
 let cachedOperator: StoreDeviceSelectedOperator | null | undefined = undefined
 let cachedLockReason: 'manual' | 'idle' | null | undefined = undefined
+let cachedSessionStartedAtMs: number | null | undefined = undefined
 const listeners = new Set<() => void>()
 
 function emitChange(): void {
@@ -123,10 +125,55 @@ export function setStoreDeviceLockReason(next: 'manual' | 'idle' | null): void {
 export function clearStoreDeviceOperatorAndLock(): void {
   cachedOperator = null
   cachedLockReason = null
+  cachedSessionStartedAtMs = null
   if (typeof window !== 'undefined') {
     try {
       window.sessionStorage.removeItem(OPERATOR_STORAGE_KEY)
       window.sessionStorage.removeItem(LOCK_STORAGE_KEY)
+      window.sessionStorage.removeItem(SESSION_STARTED_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+  }
+  emitChange()
+}
+
+export function ensureStoreDeviceSessionStartedAt(nowMs: number = Date.now()): number {
+  if (
+    typeof cachedSessionStartedAtMs === 'number'
+    && Number.isFinite(cachedSessionStartedAtMs)
+    && cachedSessionStartedAtMs > 0
+  ) {
+    return cachedSessionStartedAtMs
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage.getItem(SESSION_STARTED_STORAGE_KEY)
+      if (raw) {
+        const parsed = Number(raw)
+        if (Number.isFinite(parsed) && parsed > 0 && parsed <= nowMs + 60_000) {
+          cachedSessionStartedAtMs = parsed
+          return parsed
+        }
+      }
+      window.sessionStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(nowMs))
+    } catch {
+      // ignore
+    }
+  }
+  cachedSessionStartedAtMs = nowMs
+  return nowMs
+}
+
+export function setStoreDeviceSessionStartedAtForTest(startedAtMs: number | null): void {
+  cachedSessionStartedAtMs = startedAtMs ?? undefined
+  if (typeof window !== 'undefined') {
+    try {
+      if (startedAtMs === null) {
+        window.sessionStorage.removeItem(SESSION_STARTED_STORAGE_KEY)
+      } else {
+        window.sessionStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(startedAtMs))
+      }
     } catch {
       // ignore
     }

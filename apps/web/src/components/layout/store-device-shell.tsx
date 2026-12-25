@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { STORE_DEVICE_IDLE_LOCK_MS } from '@line-crm/shared'
-import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, User, X } from 'lucide-react'
+import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@line-crm/shared'
+import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, TriangleAlert, User, X } from 'lucide-react'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import EntitySelect from '@/components/shared/entity-select'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
+import { dismissAllToasts } from '@/components/shared/toast'
 import { useStoreDeviceChrome } from '@/components/shell/store-device-chrome'
 import SessionLostNotice from '@/components/session-lost-notice'
 import { useAccount } from '@/contexts/account-context'
@@ -19,6 +20,7 @@ import {
   STORE_DEVICE_OPERATOR_PROMPT_EVENT,
   clearStoreDeviceOperator,
   ensureStoreDeviceOperator,
+  ensureStoreDeviceSessionStartedAt,
   setStoreDeviceLockReason,
   setStoreDeviceOperator,
   useStoreDeviceLockReason,
@@ -54,6 +56,8 @@ export default function StoreDeviceShell({
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [sessionExpired, setSessionExpired] = useState(false)
+  const sessionCutoffTriggeredRef = useRef(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerReason, setPickerReason] = useState<string | null>(null)
   const [staffLoading, setStaffLoading] = useState(false)
@@ -81,8 +85,57 @@ export default function StoreDeviceShell({
     setMenuOpen(false)
     setPickerOpen(false)
     setPickerReason(null)
+    dismissAllToasts()
     clearStoreDeviceOperator()
     setStoreDeviceLockReason(reason)
+  }, [])
+
+  // 通信断の間でも朝4時（日本時間）と16時間のログイン期限で予約内容を隠して自動ログアウトする
+  useEffect(() => {
+    const startedAtMs = ensureStoreDeviceSessionStartedAt()
+    const expiryMs = computeStoreDeviceSessionExpiryMs(startedAtMs)
+
+    const checkCutoff = () => {
+      if (sessionCutoffTriggeredRef.current) return
+      if (Date.now() < expiryMs) return
+      sessionCutoffTriggeredRef.current = true
+      pendingActionRef.current = null
+      setMenuOpen(false)
+      setPickerOpen(false)
+      setPickerReason(null)
+      dismissAllToasts()
+      setSessionExpired(true)
+      setLoggingOut(true)
+      void logoutAndGoToLogin('/login')
+    }
+
+    checkCutoff()
+    if (sessionCutoffTriggeredRef.current) return
+
+    let timerId = 0
+    const scheduleNext = () => {
+      const remaining = expiryMs - Date.now()
+      if (remaining <= 0) {
+        checkCutoff()
+        return
+      }
+      timerId = window.setTimeout(() => {
+        checkCutoff()
+        if (!sessionCutoffTriggeredRef.current) {
+          scheduleNext()
+        }
+      }, Math.min(remaining, 15_000))
+    }
+    scheduleNext()
+
+    const onWake = () => checkCutoff()
+    window.addEventListener('focus', onWake)
+    document.addEventListener('visibilitychange', onWake)
+    return () => {
+      window.clearTimeout(timerId)
+      window.removeEventListener('focus', onWake)
+      document.removeEventListener('visibilitychange', onWake)
+    }
   }, [])
 
   // 30分無操作でロック（ロック中は予約の中身をDOMから外し、裏の読み直しも止める）
@@ -242,6 +295,36 @@ export default function StoreDeviceShell({
     }
   }
 
+  if (sessionExpired) {
+    return (
+      <div
+        className={styles.root}
+        data-store-device-shell="true"
+        data-store-device-session-expired="true"
+      >
+        <header className={styles.topbar} aria-label="店舗端末ヘッダー">
+          <div className={styles.brand}>
+            <h1 className={styles.storeName}>{displayStoreName}</h1>
+          </div>
+          <div className={styles.topRight}>
+            <StatusBadge tone="neutral">ログアウト中</StatusBadge>
+          </div>
+        </header>
+        <main id="main-content" tabIndex={-1} aria-label="ログアウト中" className={styles.lockScreen}>
+          <section className={styles.lockCard}>
+            <span className={styles.lockIconWrap} aria-hidden="true">
+              <LogOut size={28} />
+            </span>
+            <h2 className={styles.lockTitle}>営業日の切り替え時刻のためログアウトしました</h2>
+            <p className={styles.lockDescription}>
+              お客さまの予約内容と個人情報を保護するため、予約台帳の表示を終了しログイン画面へ移動しています。
+            </p>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
   if (locked) {
     return (
       <div className={styles.root} data-store-device-shell="true" data-store-device-locked="true">
@@ -345,7 +428,9 @@ export default function StoreDeviceShell({
               presentation="restaurant"
               variant="primary"
               disabled={chrome.createDisabled}
+              lockedReason={chrome.createLockedReason ?? undefined}
               onClick={() => {
+                if (chrome.createLockedReason) return
                 ensureStoreDeviceOperator(
                   effectiveStoreId,
                   () => chrome.onOpenCreate?.(),
@@ -353,12 +438,50 @@ export default function StoreDeviceShell({
                 )
               }}
             >
-              <Plus size={16} aria-hidden="true" />
-              予約を入れる
+              {chrome.createLabel ? (
+                chrome.createLabel
+              ) : (
+                <>
+                  <Plus size={16} aria-hidden="true" />
+                  予約を入れる
+                </>
+              )}
             </Button>
           ) : null}
         </div>
       </header>
+
+      {chrome.offlineBanner ? (
+        <Notice
+          tone={chrome.offlineBanner.kind === 'verifying' ? 'warn' : 'danger'}
+          statusWord={false}
+          role="alert"
+          className={styles.offlineBanner}
+          data-store-device-offline-banner={chrome.offlineBanner.kind}
+          heading={
+            <span className={styles.offlineHeadline}>
+              <TriangleAlert size={18} aria-hidden="true" />
+              <span>{chrome.offlineBanner.headline}</span>
+            </span>
+          }
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              busy={chrome.offlineBanner.reconnecting}
+              busyLabel="接続中…"
+              widthReserve="idle"
+              onClick={() => {
+                void chrome.offlineBanner?.onRetry()
+              }}
+            >
+              もう一度つなぐ
+            </Button>
+          }
+        >
+          {chrome.offlineBanner.description}
+        </Notice>
+      ) : null}
 
       <main id="main-content" tabIndex={-1} aria-label="予約台帳の内容" className={styles.main}>
         {children}

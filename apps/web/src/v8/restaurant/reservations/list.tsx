@@ -90,6 +90,7 @@ export default function ListView({
   search,
   busy,
   canWrite,
+  writeLockedReason = null,
   canImport,
   onPeriod,
   onStatus,
@@ -134,6 +135,7 @@ export default function ListView({
   search?: string
   busy: boolean
   canWrite: boolean
+  writeLockedReason?: string | null
   /** 受信データの試し（媒体受信の口）は管理者だけ。 */
   canImport: boolean
   onPeriod: (value: string) => void
@@ -208,6 +210,7 @@ export default function ListView({
   const moveMonth = (offset: number) => onDay(new Date(Date.UTC(year, month - 1 + offset, 1, 3)))
   const pageCount = Math.max(1, Math.ceil(effectiveTotal / pageSize))
   const writeLockReason = usePermissionLockReason(canWrite, 'feature')
+  const effectiveWriteLock = (!canWrite ? writeLockReason : undefined) ?? (writeLockedReason || undefined)
   /* 予約を任されていない担当者には、行の操作を理由つきの押せない形で残す。閲覧のみの人には置かない。 */
   const showRowActions = useStaffRole() === 'staff' || canWrite
   const writeDisabled = busy || (!canWrite && !writeLockReason)
@@ -215,27 +218,27 @@ export default function ListView({
   const newLock = useNewBookingLockReason()
 
   const handleImport = () => {
-    if (!canImport || busy || newLock) return
+    if (!canImport || busy || newLock || writeLockedReason) return
     return onImport()
   }
   const handleCreate = () => {
-    if (!canWrite || busy || newLock) return
+    if (!canWrite || busy || newLock || writeLockedReason) return
     return onCreate()
   }
   const handleEdit = (id: string) => {
-    if (!canWrite || busy) return
+    if (!canWrite || busy || writeLockedReason) return
     return onEdit(id)
   }
   const handleCancel = (id: string) => {
-    if (!canWrite || busy) return
+    if (!canWrite || busy || writeLockedReason) return
     return onCancel(id)
   }
   const handleRestore = (id: string) => {
-    if (!canWrite || busy) return
+    if (!canWrite || busy || writeLockedReason) return
     return onRestore(id)
   }
   const handleAttendance = (id: string, action: 'visited' | 'depart') => {
-    if (!canWrite || busy || !onAttendance) return
+    if (!canWrite || busy || writeLockedReason || !onAttendance) return
     return onAttendance(id, action)
   }
 
@@ -258,7 +261,7 @@ export default function ListView({
                 label: storeDevice ? '空席にする' : '退店にする',
                 disabled: writeDisabled,
                 disabledReason: busy ? 'ほかの操作を反映しています' : undefined,
-                lockedReason: canWrite ? undefined : writeLockReason,
+                lockedReason: effectiveWriteLock,
                 onSelect: () => handleAttendance(target.id, 'depart'),
               }
             : {
@@ -266,7 +269,7 @@ export default function ListView({
                 label: '来店にする',
                 disabled: writeDisabled,
                 disabledReason: busy ? 'ほかの操作を反映しています' : undefined,
-                lockedReason: canWrite ? undefined : writeLockReason,
+                lockedReason: effectiveWriteLock,
                 onSelect: () => handleAttendance(target.id, 'visited'),
               },
         ]
@@ -278,7 +281,7 @@ export default function ListView({
         edit={{
           label: '変更',
           disabled: writeDisabled,
-          lockedReason: canWrite ? undefined : writeLockReason,
+          lockedReason: effectiveWriteLock,
           onClick: () => handleEdit(target.id),
         }}
         menuItems={[
@@ -290,7 +293,7 @@ export default function ListView({
                 label: '予約を有効に戻す',
                 disabled: writeDisabled,
                 disabledReason: busy ? 'ほかの操作を反映しています' : undefined,
-                lockedReason: canWrite ? undefined : writeLockReason,
+                lockedReason: effectiveWriteLock,
                 onSelect: () => handleRestore(target.id),
               }]
             : [{
@@ -299,7 +302,7 @@ export default function ListView({
                 tone: 'danger' as const,
                 disabled: writeDisabled,
                 disabledReason: busy ? 'ほかの操作を反映しています' : undefined,
-                lockedReason: canWrite ? undefined : writeLockReason,
+                lockedReason: effectiveWriteLock,
                 onSelect: () => handleCancel(target.id),
               }]),
         ]}

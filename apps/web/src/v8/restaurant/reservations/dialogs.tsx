@@ -68,7 +68,7 @@ function ReadOnlyChoice({ label, value, options }: { label: string; value: strin
   return <SaveErrorField names={["shown"]}><TextField aria-label={label} value={shown} readOnly aria-readonly="true" title={shown} /></SaveErrorField>
 }
 
-export function EditReservationDialog({ accountId, allergyAccountId, staffRole, reservation, tables, courses, busy, canWrite, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
+export function EditReservationDialog({ accountId, allergyAccountId, staffRole, reservation, tables, courses, busy, canWrite, writeLockedReason, verifyingLabel, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
   accountId: string
   allergyAccountId?: string | null
   staffRole?: string | null
@@ -78,6 +78,8 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   courses: RestaurantMenuItem[]
   busy: boolean
   canWrite: boolean
+  writeLockedReason?: string | null
+  verifyingLabel?: string | null
   onClose: () => void
   onSave: (patch: ReservationPatch) => Promise<ReservationEditSaveResult> | void
   onCancelReservation: (id: string) => void
@@ -114,8 +116,8 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const saving = useRef(false)
   const restoringRef = useRef(false)
   const attempt = useRef(0)
-  const currentInput = useRef({ draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict })
-  currentInput.current = { draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict }
+  const currentInput = useRef({ draft, allergies, canWrite, writeLockedReason, busy, changedElsewhere, onSave, tableConflict })
+  currentInput.current = { draft, allergies, canWrite, writeLockedReason, busy, changedElsewhere, onSave, tableConflict }
   useEffect(() => () => { attempt.current += 1 }, [])
   fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
@@ -127,8 +129,8 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const saveRef = useRef<() => void>(() => undefined)
   const save = async () => {
-    const { draft: input, allergies: selectedAllergies, canWrite: allowed, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
-    if (saving.current || working || !allowed || stale) return
+    const { draft: input, allergies: selectedAllergies, canWrite: allowed, writeLockedReason: locked, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
+    if (saving.current || working || !allowed || locked || stale) return
     if (fields.submit().length > 0) {
       requestAnimationFrame(() => {
         const target = document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid="true"]')
@@ -176,7 +178,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         }
       }
     } catch (error) {
-      if (ticket === attempt.current) {
+      if (ticket === attempt.current && !(error instanceof QuietError)) {
         if (storeDevice && isStoreDeviceOperatorError(error)) {
           clearStoreDeviceOperator()
           requestStoreDeviceOperatorSelection({
@@ -221,10 +223,10 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         <>
           {canWrite ? (
             hold ? (
-              <Button type="button" variant="danger" className={styles.dialogLeft} disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>押さえを解除</Button>
+              <Button type="button" variant="danger" className={styles.dialogLeft} disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined} onClick={() => { if (!writeLockedReason) onCancelReservation(reservation.id) }}>押さえを解除</Button>
             ) : inactive ? (
-              <Button type="button" className={styles.dialogLeft} busy={restoringSelf} busyLabel="処理中…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => {
-                if (saving.current || restoringRef.current || busy || changedElsewhere) return
+              <Button type="button" className={styles.dialogLeft} busy={restoringSelf} busyLabel="処理中…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined} onClick={() => {
+                if (saving.current || restoringRef.current || busy || writeLockedReason || changedElsewhere) return
                 const res = onRestore(reservation.id)
                 if (res && typeof (res as Promise<unknown>).finally === 'function') {
                   restoringRef.current = true
@@ -237,14 +239,15 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
                 return res
               }}>予約を有効に戻す</Button>
             ) : (
-              <Button type="button" className={styles.dialogLeft} variant="danger-outline" disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>予約を取り消す</Button>
+              <Button type="button" className={styles.dialogLeft} variant="danger-outline" disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined} onClick={() => { if (!writeLockedReason) onCancelReservation(reservation.id) }}>予約を取り消す</Button>
             )
           ) : null}
           <Button type="button" onClick={onClose} disabled={busy || savingSelf || restoringSelf}>{canWrite && !hold ? 'キャンセル' : '閉じる'}</Button>
-          {canWrite && !hold ? <Button type="submit" form={storeDevice ? editFormId : undefined} variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere}><Check aria-hidden="true" />保存する</Button> : null}
+          {canWrite && !hold ? <Button type="submit" form={storeDevice ? editFormId : undefined} variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined}><Check aria-hidden="true" />保存する</Button> : null}
         </>
       )}
     >
+      {verifyingLabel ? <Notice tone="warn" statusWord={false} role="status" message={`直前の操作（${verifyingLabel}）の結果を確かめています。通信が戻ると最新の予約表を読み込んでお知らせします。`} /> : null}
       {changedElsewhere ? <Notice tone="warn" role="alert" message={canWrite && !hold ? "別の操作で予約が変更されたか、一覧から移動しました。入力を控えてから閉じ、最新の予約を開き直してください。" : "別の操作で予約が変更されたか、一覧から移動しました。閉じて最新の予約を開き直してください。"} /> : null}
       {!changedElsewhere && saveError !== null ? <Notice tone="danger" role="alert" message={describeApiFailure(saveError, '保存')} /> : null}
       {hold ? (
@@ -294,10 +297,12 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   )
 }
 
-export function CancelReservationDialog({ reservation, accountId, busy, onClose, onConfirm }: {
+export function CancelReservationDialog({ reservation, accountId, busy, writeLockedReason, verifyingLabel, onClose, onConfirm }: {
   reservation: RestaurantReservation | null
   accountId: string
   busy: boolean
+  writeLockedReason?: string | null
+  verifyingLabel?: string | null
   onClose: () => void
   onConfirm: (id: string) => void | Promise<unknown>
 }) {
@@ -314,10 +319,11 @@ export function CancelReservationDialog({ reservation, accountId, busy, onClose,
       actions={(
         <>
           <Button onClick={onClose} disabled={busy}>キャンセル</Button>
-          <Button variant="danger" busy={busy} busyLabel="処理しています…" widthReserve="idle" disabled={busy} onClick={() => (reservation ? onConfirm(reservation.id) : undefined)}>{hold ? '解除する' : '取り消す'}</Button>
+          <Button variant="danger" busy={busy} busyLabel="処理しています…" widthReserve="idle" disabled={busy} lockedReason={writeLockedReason ?? undefined} onClick={() => (reservation && !writeLockedReason ? onConfirm(reservation.id) : undefined)}>{hold ? '解除する' : '取り消す'}</Button>
         </>
       )}
     >
+      {verifyingLabel ? <Notice tone="warn" statusWord={false} role="status" message={`直前の操作（${verifyingLabel}）の結果を確かめています。通信が戻ると最新の予約表を読み込んでお知らせします。`} /> : null}
       {reservation ? <OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: reservation.store_id, name: reservation.store_name }} /> : null}
       {reservation ? <p className={styles.dialogStrong}>{hold ? `押さえ ${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}` : `${monthDayWeek(reservation.starts_at)} ${hm(reservation.starts_at)} ${withHonorific(reservation.customer_name)} ${reservation.guest_count}名`}</p> : null}
       <DialogNote>{hold ? '押さえを解除すると、その時間の卓は空きに戻ります。台帳には履歴が残ります。' : '台帳には取消として残ります。その時間帯の卓は空きに戻ります。取り消した予約は「復活」で戻せます。'}</DialogNote>

@@ -18,6 +18,7 @@ import Drawer from '@/components/shared/drawer'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
 import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
+import { isStoreDeviceNetworkError } from '@/lib/store-device-network'
 import {
   restaurantTestApi,
   type RestaurantClosure,
@@ -144,6 +145,9 @@ export default function StoreDeviceIntakeDrawer({
   currentOpeningHours,
   preset,
   busy,
+  writeLockedReason = null,
+  verifyingLabel = null,
+  onUncertainCreate,
   onClose,
   onCreated,
 }: {
@@ -157,6 +161,17 @@ export default function StoreDeviceIntakeDrawer({
   currentOpeningHours: readonly RestaurantOpeningDay[] | null
   preset: ReservationCreatePreset | null
   busy: boolean
+  writeLockedReason?: string | null
+  verifyingLabel?: string | null
+  onUncertainCreate?: (spec: {
+    kind: IntakeKind
+    dateYmd: string
+    customerName: string
+    guestCount: number
+    startsAt: string
+    tableId: string | null
+    knownReservationIds: string[]
+  }) => void
   onClose: () => void
   onCreated: (options: { lineWarning?: string }) => void
 }) {
@@ -457,7 +472,7 @@ export default function StoreDeviceIntakeDrawer({
   const submitRef = useRef<() => void>(() => undefined)
 
   const handleSubmit = async () => {
-    if (saving || busy) return
+    if (saving || busy || writeLockedReason) return
     setSubmitError('')
     setNameMissingError(false)
 
@@ -486,6 +501,14 @@ export default function StoreDeviceIntakeDrawer({
       })
       return
     }
+
+    const knownReservationIds = (
+      dateYmd === currentDayYmd
+        ? currentDayReservations
+        : loadedDay?.ymd === dateYmd
+          ? loadedDay.rows
+          : []
+    ).map((r) => r.id)
 
     setSaving(true)
     try {
@@ -530,6 +553,16 @@ export default function StoreDeviceIntakeDrawer({
           reason: '担当者の確認が必要です。もう一度あなたの名前を選んでください。',
           onSelected: () => submitRef.current(),
         })
+      } else if (isStoreDeviceNetworkError(error) && onUncertainCreate) {
+        onUncertainCreate({
+          kind,
+          dateYmd,
+          customerName: kind === 'walk_in' ? trimmedName || 'ウォークイン' : trimmedName,
+          guestCount,
+          startsAt: effectiveStartsAt,
+          tableId: chosenTableId,
+          knownReservationIds,
+        })
       } else if (isSaveConflict(error)) {
         void reloadDayAvailability(dateYmd).catch(() => {})
         setSubmitError(describeStoreDeviceIntakeConflict(error))
@@ -556,7 +589,18 @@ export default function StoreDeviceIntakeDrawer({
       showDirtyIndicator={false}
       busy={saving || busy}
       onClose={onClose}
-      band={submitError ? <Notice tone="danger" role="alert" message={submitError} /> : undefined}
+      band={
+        verifyingLabel ? (
+          <Notice
+            tone="warn"
+            statusWord={false}
+            role="status"
+            message={`直前の操作（${verifyingLabel}）の結果を確かめています。通信が戻ると最新の予約表を読み込んでお知らせします（自動では送り直しません）。`}
+          />
+        ) : submitError ? (
+          <Notice tone="danger" role="alert" message={submitError} />
+        ) : undefined
+      }
       footer={
         <div className={styles.footerBar}>
           <div className={styles.footerLeft}>
@@ -590,7 +634,9 @@ export default function StoreDeviceIntakeDrawer({
               presentation="restaurant"
               variant="primary"
               disabled={saving || busy}
+              lockedReason={writeLockedReason ?? undefined}
               onClick={() => {
+                if (writeLockedReason) return
                 void handleSubmit()
               }}
             >

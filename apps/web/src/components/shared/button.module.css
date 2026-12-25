@@ -361,8 +361,8 @@ html:root :is(:global([data-design-part='dialog']), :global([data-design-part='d
   outline-offset: var(--polish-focus-offset);
 }
 
-/* 店舗共用端末の窓・引き出し下部では白い副ボタンを保ち、hover の無い触る端末では乗せ色を残さない。 */
-html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary {
+/* 店舗共用端末の窓・引き出し下部では白い副ボタンを保ち、ロック時は共通の灰色を優先し、hover の無い触る端末では乗せ色を残さない。 */
+html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary:not([data-permission-locked]) {
   border-color: transparent;
   background: var(--color-canvas);
   box-shadow: var(--shadow-raised-control);
@@ -370,15 +370,15 @@ html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :g
   outline-offset: -1px;
 }
 @media (hover: hover) {
-  html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary:hover:not(:disabled) {
+  html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary:not([data-permission-locked]):hover:not(:disabled) {
     background: var(--color-canvas-sunken);
   }
 }
 @media (hover: none) {
-  html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary:hover:not(:disabled) {
+  html:root[data-store-device='true'] :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary:not([data-permission-locked]):hover:not(:disabled) {
     background: var(--color-canvas);
   }
-  html:root[data-store-device='true'] .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']):hover:not(:disabled) {
+  html:root[data-store-device='true'] .button.secondary:not([data-permission-locked]):is(:not([data-presentation]), [data-presentation='restaurant']):hover:not(:disabled) {
     background: var(--color-canvas);
   }
 }

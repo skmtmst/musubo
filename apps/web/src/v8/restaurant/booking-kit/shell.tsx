@@ -4,7 +4,8 @@ import { BoundaryBanner } from '@/v8/restaurant/common-a/public/boundary-banner'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { phoneReservationFailure } from './phone-error'
-import { useStaffRole } from '@/lib/staff-role'
+import { useIsStoreDevice, useStaffRole } from '@/lib/staff-role'
+import { isStoreDeviceNetworkError } from '@/lib/store-device-network'
 import { notifySaved } from '@/components/shared/toast'
 import { type ComponentProps, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from '@/contexts/account-context'
@@ -167,6 +168,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   usePageCrumbs([{ label: 'ホーム', href: '/' }], pageChrome)
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
+  const storeDevice = useIsStoreDevice() && bare
   const [snapshot, setSnapshot] = useState<RestaurantSnapshot | null>(null)
   const [selectedStoreId, setSelectedStoreId] = useState(initialStoreId)
   const [loading, setLoading] = useState(true)
@@ -295,7 +297,9 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       </SaveErrorField>
     </span>
   ) : null
-  const noticeBand = loadError !== null && snapshot?.organization ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>load()}/> : notice ? (
+  const suppressStoreDeviceOfflineError =
+    storeDevice && loadError !== null && Boolean(snapshot?.organization) && isStoreDeviceNetworkError(loadError)
+  const noticeBand = loadError !== null && snapshot?.organization && !suppressStoreDeviceOfflineError ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>load()}/> : notice ? (
     <Notice role="status" tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />
   ) : null
 
