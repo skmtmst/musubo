@@ -4,6 +4,7 @@
 .body { display: flex; flex-direction: column; gap: var(--polish-space-card); inline-size: 100%; }
 .body > * { align-self: stretch; }
 .facts { display: flex; flex-direction: column; gap: var(--polish-space-row); padding: var(--polish-space-field) var(--polish-space-card); border-radius: var(--radius-control); background: var(--polish-table-head-bg); }
+.facts[data-layout='plain'] { padding: 0; background: none; }
 .facts dl { display: flex; flex-direction: column; gap: var(--polish-space-row); margin: 0; }
 .facts dl > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: var(--polish-space-field); font-size: var(--text-body); }
 .facts dt { color: var(--color-ink-secondary); font-size: var(--text-label); }

@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Steps } from '@/components/templates/steps'
 import Checkbox from './checkbox'
+import { DetailFields } from './detail-content'
 import Dialog, { DialogColumns } from './dialog'
 import { Field, TextInput } from './form-controls'
 import Radio from './radio'
@@ -24,9 +25,11 @@ import { formatNumber } from '@/lib/format'
 
 export type Fact = { label: string; value: ReactNode }
 
-function Facts({ facts, testMode, testText }: { facts: Fact[]; testMode?: boolean; testText: string }) {
+/** 2列の窓では箱を重ねず、左の対象と同じ左端に揃える。stacked は項目名の下に中身を置き、長い文も欄の幅いっぱいで折り返す。 */
+function Facts({ facts, testMode, testText, layout }: { facts: Fact[]; testMode?: boolean; testText: string; layout?: 'plain' | 'stacked' }) {
+  if (layout === 'stacked') return <DetailFields>{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</DetailFields>
   return (
-    <div className={styles.facts}>
+    <div className={styles.facts} data-layout={layout}>
       <dl>{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
       {testMode ? <TestModeNote>{testText}</TestModeNote> : null}
     </div>
@@ -134,8 +137,8 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
       <DialogColumns summary={<div className={styles.body}>
         {targetSummary}
         {step === 1
-          ? <Facts facts={deleted ? [...facts, { label: '返金の理由', value: deletedCustomerReason }] : facts} testMode={testMode} testText="本当の返金は起きません" />
-          : <Facts testMode={testMode} testText="本当の返金は起きません" facts={[
+          ? <Facts layout="plain" facts={deleted ? [...facts, { label: '返金の理由', value: deletedCustomerReason }] : facts} testMode={testMode} testText="本当の返金は起きません" />
+          : <Facts layout="plain" testMode={testMode} testText="本当の返金は起きません" facts={[
             { label: '返金する額', value: `${yen(amount)}（${amount < paidAmount ? '一部' : '全額'}）` },
             ...(destination ? [{ label: '返金先', value: destination }] : []),
             { label: '返金のあと', value: amount < paidAmount ? `支払い済み ${yen(paidAmount - amount)} が残ります` : '返金済みになります' },
@@ -160,7 +163,7 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
           ) : (
             <>
               {/* 絵 v6mT4f：理由・記録、送る LINE の文、取り消せない案内。 */}
-              <Facts testText="本当の返金は起きません" facts={[
+              <Facts layout="stacked" testText="本当の返金は起きません" facts={[
                 { label: '理由', value: reasonValue },
                 ...(actorLabel ? [{ label: '記録', value: `${actorLabel} として残ります` }] : []),
               ]} />

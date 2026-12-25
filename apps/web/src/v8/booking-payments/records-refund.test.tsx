@@ -316,5 +316,12 @@ it.each([
       : within(dialog).getByRole('textbox', { name: /返金の理由/ })
     : within(dialog).getByText('理由')
   expect.soft(inputOrReason.closest('[data-dialog-column="content"]')).not.toBeNull()
+  // 左の読み合わせは箱を重ねず、対象と同じ左端に置く。
+  expect.soft(summaryLabel.closest('[data-layout]')?.getAttribute('data-layout')).toBe('plain')
+  if (step === 2) {
+    // 右の理由・記録は項目名の下に中身を置き、長い理由も欄の幅で折り返す。
+    expect.soft(inputOrReason.closest('[data-detail-fields]')).not.toBeNull()
+    expect.soft(within(dialog).getByText(deleted ? '削除済み' : '人数の変更').closest('dd')?.previousElementSibling?.textContent).toBe('理由')
+  }
   expect(net.refund).not.toHaveBeenCalled()
 })
