@@ -7,11 +7,11 @@ import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 import { jstDate as japanDate } from '@/lib/jst-datetime'
 
 import { jstDate } from '@/lib/jst-datetime'
-import {Fragment,isValidElement,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type DragEvent} from 'react'
+import {Fragment,isValidElement,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type DragEvent} from 'react'
 import {ChevronLeft,ChevronRight,Printer,TriangleAlert,Ellipsis} from 'lucide-react'
 import {createPortal} from 'react-dom'
 import {reservationOccupies} from '@line-crm/shared'
-import type {ReservationAxis,ReservationBoardEntry,ReservationBoardMove,ReservationBoardResource,RestaurantFloor} from '@line-crm/shared'
+import type {ReservationAxis,ReservationBoardEntry,ReservationBoardMove,ReservationBoardResource,RestaurantClosure,RestaurantFloor} from '@line-crm/shared'
 import IconButton from './icon-button'
 import ActionMenu from './action-menu'
 import Button from './button'
@@ -34,6 +34,7 @@ import CalendarPeriod from './calendar-period'
 import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd, ListToolbarOptional } from './list-toolbar'
 import ReservationPeopleGrid from './reservation-people-grid'
 import ReservationUnassigned,{type ReservationFreeTable} from './reservation-unassigned'
+import {collectResourcePaperBoxes,computePaperTimelinePlan,type PaperOpeningHoursInput} from './reservation-board-paper'
 import styles from './reservation-board.module.css'
 const hm=(iso:string)=>formatDate(iso,{style:'time'})
 const civil=(iso:string)=>japanCalendar(new Date(Date.parse(iso)))
@@ -85,7 +86,7 @@ export function ReservationDining({entry,dense=false,presentation,title='飲食'
 }
 export type ReservationBoardSlot={resourceId:string;startsAt:string;href?:string}
 /** 保存先による違いは表示型と変更契約に閉じ、すべての入口を同じ盤で描く。 */
-export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false}: {
+export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,closures,openingHours,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false}: {
  hideAxisSwitch?:boolean;
  /** 印刷の写しだけで使う。背景の設定に頼らない罫線の盤（見出しは各ページにくり返す）で描く。 */
  paper?:boolean;
@@ -96,6 +97,8 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  /** 紙にだけ使う、前の夜から続く予約と翌日の明け方の予約。画面を絞り込んでも紙は全件にする時に渡す。 */
  printAroundEntries?:ReservationBoardEntry[];
  breaks?:Record<string,ReadonlyArray<{weekday:number;start_time:string;end_time:string}>>;
+ closures?:ReadonlyArray<RestaurantClosure>;
+ openingHours?:PaperOpeningHoursInput;
  selectedId?:string;
  timeDirection?: 'vertical';
  renderBody?:(body:ReactNode)=>ReactNode;
@@ -148,7 +151,9 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const labelStep=wide?1:kind==='seats'?Math.max(1,Math.ceil(hours.length/8)):1
  const days=dates?.length?dates:[...new Set(entries.map(e=>dayKey(e.startsAt)))].sort()
  const renderedDays=days.length?days:[jstDate()]
- const overBooked=(e:ReservationBoardEntry,rows:ReservationBoardEntry[],resource:ReservationBoardResource)=>{const overlapping=rows.filter(other=>other.id!==e.id&&other.resourceIds.includes(resource.id)&&reservationOccupies(other.status,other.holdExpiresAt,now.getTime(),other.departedAt??null)&&Date.parse(other.startsAt)<Date.parse(e.endsAt)&&Date.parse(other.endsAt)>Date.parse(e.startsAt));return reservationOccupies(e.status,e.holdExpiresAt,now.getTime(),e.departedAt??null)&&overlapping.length>=(kind==='seats'?1:Math.max(1,resource.capacity))}
+ const hatchRawId=useId()
+ const hatchId=`paper-cut-${hatchRawId.replace(/[^A-Za-z0-9_-]/g,'')}`
+ const overBooked=(e:ReservationBoardEntry,rows:ReservationBoardEntry[],resource:ReservationBoardResource)=>{if(e.status==='closed')return false;const overlapping=rows.filter(other=>other.id!==e.id&&other.status!=='closed'&&other.resourceIds.includes(resource.id)&&reservationOccupies(other.status,other.holdExpiresAt,now.getTime(),other.departedAt??null)&&Date.parse(other.startsAt)<Date.parse(e.endsAt)&&Date.parse(other.endsAt)>Date.parse(e.startsAt));return reservationOccupies(e.status,e.holdExpiresAt,now.getTime(),e.departedAt??null)&&overlapping.length>=(kind==='seats'?1:Math.max(1,resource.capacity))}
  /* 色の見本は、表に出ている状態だけ（ふつう2〜3個）。全部は「印の見本」の小さな窓で見る。 */
  const shownStates=(()=>{const shown=axis==='month'?entries.filter(e=>dayKey(e.startsAt).startsWith(renderedDays[0].slice(0,7))):[...entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))||axis==='resource'&&carried(e)),...(axis==='resource'?nextDayEntries??[]:[])];const set=new Set<BookingState>(shown.map(e=>reservationBookingState(e)));if(axis==='resource'&&shown.some(e=>e.resourceIds.some(id=>{const resource=resources.find(r=>r.id===id);return resource?overBooked(e,boardDay?shown:shown.filter(other=>dayKey(other.startsAt)===dayKey(e.startsAt)),resource):false})))set.add('attention');return [...set]})()
  const shownDate=renderedDays[0],shownNow=minutesFrom(shownDate,now.toISOString()),/* 日付が変わっても、今の時刻が盤にある間は「今」を見せる。 */todayShown=shownDate===japanDate(now)||shownNow>=24*60&&shownNow<to
@@ -215,25 +220,45 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  }
  /** 盤の日付から見た時刻。飲食の盤だけ、日をまたいだ時刻に「翌」を付ける。 */
  const dayTime=(date:string,iso:string)=>kind==='seats'&&minutesFrom(date,iso)>=24*60?`翌${Number(hm(iso).slice(0,2))}${hm(iso).slice(2)}`:hm(iso)
- /* 印刷の盤。格子・予約の形は背景ではなく罫線で描き、ブラウザの「背景のグラフィック」が切れていても白黒で読める。 */
+ /* 印刷の盤。格子・予約・省略帯は背景ではなく罫線と線画で描き、ブラウザの「背景のグラフィック」が切れていても白黒で読める。 */
  const paperTimeline=(date:string)=>{
-  const rows=[...entries.filter(e=>dayKey(e.startsAt)===date||carried(e)),...(nextDayEntries??[])],at=(iso:string)=>minutesFrom(date,iso),span=to-from,x=(m:number)=>`${(m-from)/span*100}%`
-  const lines=Array.from({length:span/30+1},(_,i)=>from+i*30)
-  return <div key={date} className={styles.paperDay}>{date===renderedDays[0]?<p className={styles.paperLegend} data-paper-legend>{[['confirmed','確定'],['hold','押さえ・承認待ち'],['cancelled','取消・休み'],['attention','重なり・無断取消']].map(([state,label])=><span key={state}><i data-state={state} aria-hidden="true"/>{label}</span>)}<span>太い縦線＝1時間・細い縦線＝30分</span></p>:null}{renderedDays.length>1?<h3 className={styles.paperDate}>{paperDate(date)}</h3>:null}{unassigned(rows,date)}
-  <table className={styles.paperBoard} data-board-paper data-kind={kind}>
-   <thead><tr><th scope="col" className={styles.paperCorner}>{kind==='seats'?'卓':'担当'}</th><th scope="col" className={styles.paperAxis}><div className={styles.paperTrack}>{[...hours,to].map(m=><span key={m} className={styles.paperTime} data-edge={m===from?'start':m===to?'end':undefined} style={{left:x(m)}}>{hourLabel(m)}</span>)}</div></th></tr></thead>
-   <tbody>{resources.filter(r=>r.active||rows.some(e=>e.resourceIds.includes(r.id))).map(resource=><tr key={resource.id}>
-    <th scope="row" className={styles.paperResource}><span>{resourceNames?.[resource.id]||resource.label}</span>{kind==='seats'?<small>{`${resource.capacity}名`}</small>:null}{resource.groupLabel?<small>{resource.groupLabel}</small>:null}</th>
-    <td className={styles.paperCell}><div className={styles.paperTrack}>{lines.map(m=><i key={m} aria-hidden="true" className={styles.paperGrid} data-grid={(m-from)%60===0?'hour':'half'} style={{left:x(m)}}/>)}
-     {rows.filter(e=>e.resourceIds.includes(resource.id)).map(e=>{const start=Math.max(from,at(e.startsAt)),length=(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000,state=overBooked(e,rows,resource)?'attention':reservationBookingState(e),warning=classifyAllergy(e.currentAllergy??e.dining?.allergy).values.join('、'),mark=state==='confirmed'||state==='active'?'':reservationStatusLabel(e,state)
-      return <div key={e.id} className={styles.paperBooking} data-state={state} style={{left:x(start),width:`${Math.max(1,Math.min(length,to-start))/span*100}%`}}>
-       <strong>{e.customerName}<span>{` ${e.guestCount}名`}</span></strong>
-       <span>{`${dayTime(date,e.startsAt)}〜${dayTime(date,e.endsAt)}`}{mark?`・${mark}`:''}</span>
-       <span>{e.courseName??(kind==='seats'?'席のみ':'予約')}</span>
-       {warning?<span data-paper-warning>{`⚠ ${warning}`}</span>:null}
-      </div>})}
-    </div></td></tr>)}</tbody>
-  </table></div>
+  const rows=[...entries.filter(e=>dayKey(e.startsAt)===date||carried(e)),...(renderedDays.length===1?nextDayEntries??[]:[])]
+  const dayClosures=(closures??[]).filter(c=>c.startDate<=date&&date>=c.startDate&&date<=c.endDate)
+  const visibleResources=resources.filter(r=>r.active||rows.some(e=>e.resourceIds.includes(r.id))||dayClosures.some(c=>c.tableIds.includes(r.id)))
+  const allResourceIds=visibleResources.map(r=>r.id)
+  const plan=computePaperTimelinePlan({date,entries:rows,closures:dayClosures,breaks,openingHours,defaultFrom:kind==='people'?9*60:17*60,defaultTo:kind==='people'?18*60:23*60})
+  const firstPageRows=Math.max(1,Math.min(visibleResources.length,9)),labelRowIndex=Math.floor((firstPageRows-1)/2),labelAtBottom=firstPageRows>1&&firstPageRows%2===0
+  const laneHeightPt=visibleResources.length===1&&plan.omitted.length>0?76:51
+  return <div key={date} className={styles.paperDay}>
+   <svg className={styles.paperDefs} aria-hidden="true"><defs><pattern id={hatchId} width="8.5" height="8.5" patternUnits="userSpaceOnUse"><path d="M-2.125,2.125 L2.125,-2.125 M0,8.5 L8.5,0 M6.375,10.625 L10.625,6.375" stroke="#cfcfcf" strokeWidth="1.1"/></pattern></defs></svg>
+   {date===renderedDays[0]?<p className={styles.paperLegend} data-paper-legend>{[['confirmed','確定'],['hold','押さえ・承認待ち'],['cancelled','取消・休み'],['attention','重なり・無断取消']].map(([state,label])=><span key={state}><i data-state={state} aria-hidden="true"/>{label}</span>)}<span>太い縦線＝1時間・細い縦線＝30分</span></p>:null}
+   {renderedDays.length>1?<h3 className={styles.paperDate}>{paperDate(date)}{plan.omittedSummary?` ／ ${plan.omittedSummary}`:''}</h3>:null}
+   {unassigned(rows,date)}
+   <table className={styles.paperBoard} data-board-paper data-kind={kind}>
+    <thead><tr><th scope="col" className={styles.paperCorner}>{kind==='seats'?'卓':'担当'}</th><th scope="col" className={styles.paperAxis}><div className={styles.paperTrack}>
+     {plan.omitted.length>0?<svg className={styles.paperCutAxisSvg} aria-hidden="true">{plan.omitted.map(band=><g key={band.from}><rect x={`${band.leftPct}%`} y="0" width={`${band.widthPct}%`} height="100%" fill="#ffffff"/><rect x={`${band.leftPct}%`} y="0" width={`${band.widthPct}%`} height="100%" fill={`url(#${hatchId})`}/><line x1={`${band.leftPct}%`} y1="0" x2={`${band.leftPct}%`} y2="100%" stroke="#444444" strokeWidth="1.5" strokeDasharray="3 2"/><line x1={`${band.leftPct+band.widthPct}%`} y1="0" x2={`${band.leftPct+band.widthPct}%`} y2="100%" stroke="#444444" strokeWidth="1.5" strokeDasharray="3 2"/></g>)}</svg>:null}
+     {plan.axisMarks.map(mark=><span key={mark.key} className={styles.paperTime} data-edge={mark.align==='start'?'start':mark.align==='end'?'end':undefined} data-long-edge={(mark.align==='start'||mark.align==='end')&&mark.label.length>=6?mark.align:undefined} data-cut-align={mark.align==='before-cut'||mark.align==='after-cut'?mark.align:undefined} style={{left:`${mark.leftPct}%`}}>{mark.label}</span>)}
+    </div></th></tr></thead>
+    <tbody>{visibleResources.map((resource,rowIndex)=>{
+     const {items,laneCount}=collectResourcePaperBoxes({date,kind,resource,allResourceIds,rows,closures:dayClosures,breaks,plan,nowMs:now.getTime(),warningOf:e=>classifyAllergy(e.currentAllergy??e.dining?.allergy).values.join('、')})
+     const cellHeightPt=laneCount>1?6+laneCount*47:laneHeightPt
+     const showCutLabel=rowIndex===labelRowIndex
+     return <tr key={resource.id}>
+      <th scope="row" className={styles.paperResource}><span>{resourceNames?.[resource.id]||resource.label}</span>{kind==='seats'?<small>{`${resource.capacity}名`}</small>:null}{resource.groupLabel?<small>{resource.groupLabel}</small>:null}</th>
+      <td className={styles.paperCell} style={{height:`${cellHeightPt}pt`}}><div className={styles.paperTrack}>
+       {plan.gridLines.map(line=><i key={line.key} aria-hidden="true" className={styles.paperGrid} data-grid={line.kind} style={{left:`${line.leftPct}%`}}/>)}
+       {plan.omitted.map(band=><div key={`cut-${band.from}`} className={styles.paperCut} data-paper-cut data-has-label={showCutLabel||undefined} data-last-row={rowIndex===visibleResources.length-1||undefined} style={{left:`${band.leftPct}%`,width:`${band.widthPct}%`}}>
+        <svg className={styles.paperCutSvg} aria-hidden="true"><rect width="100%" height="100%" fill="#ffffff"/><rect width="100%" height="100%" fill={`url(#${hatchId})`}/></svg>
+        {showCutLabel?<span className={styles.paperCutLabel} data-paper-cut-label data-anchor={labelAtBottom?'bottom':undefined}><svg className={styles.paperCutLabelBg} aria-hidden="true"><rect width="100%" height="100%" fill="#ffffff"/></svg><span className={styles.paperCutText}>{band.label}<br/>予約なし・省略</span></span>:null}
+       </div>)}
+       {items.map(box=><div key={box.id} className={styles.paperBooking} data-state={box.state} style={{left:`${box.leftPct}%`,width:`${box.widthPct}%`,...(laneCount>1?{top:`${3+box.lane*47}pt`,bottom:'auto',height:'45pt'}:{})}}>
+        <strong><span className={styles.paperCustomer}>{box.title}</span>{box.guestLabel?<span className={styles.paperGuests}>{` ${box.guestLabel}`}</span>:null}</strong>
+        <span>{box.timeLabel}{box.statusLabel?`・${box.statusLabel}`:''}</span>
+        {box.detailLabel?<span>{box.detailLabel}</span>:null}
+        {box.warningLabel?<span data-paper-warning>{`⚠ ${box.warningLabel}`}</span>:null}
+       </div>)}
+      </div></td></tr>})}</tbody>
+   </table></div>
  }
  const timeline=(date:string)=>{
   if(paper)return paperTimeline(date)
@@ -265,12 +290,15 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const legendInToolbar=!!singleRowToolbar&&!compact&&axis!=='list'
  /* 確定だけの日は、印を見分ける相手が無いので出さない。全部の見方は「？」で開ける。 */
  const legendNeeded=shownStates.some(state=>state!=='confirmed')
+ const basePrintContext=printContext??[...new Set((printRows??entries).map(e=>e.scopeId))].join('・')
+ const singleDayPaperSummary=printing&&axis==='resource'&&renderedDays.length===1?computePaperTimelinePlan({date:renderedDays[0],entries:printList,closures:(closures??[]).filter(c=>c.startDate<=renderedDays[0]&&renderedDays[0]<=c.endDate),breaks,openingHours,defaultFrom:kind==='people'?9*60:17*60,defaultTo:kind==='people'?18*60:23*60}).omittedSummary:null
+ const fullPrintContext=singleDayPaperSummary?(basePrintContext?`${basePrintContext} ／ ${singleDayPaperSummary}`:singleDayPaperSummary):basePrintContext
  const contents = <>
  {singleRowToolbar&&hideAxisSwitch ? <ListToolbarFrame singleRow={!phoneBoard}><ListToolbarRow data-control-row>{toolbarItems}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button></ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> : singleRowToolbar ? <ListToolbarFrame singleRow><ListToolbarRow data-control-row>{toolbar}{!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={[{value:'resource',label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list',label:'一覧'},{value:'month',label:'月'}]}/>:null}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button></ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> :  <div className={styles.toolbar} data-control-row>{toolbar}{columns==='today'?<><IconButton aria-label="印刷" onClick={()=>void print()} disabled={printing}><Printer size={16}/></IconButton><button ref={axisAnchor} type="button" className={styles.axisButton} aria-label={`予約の軸：${axisName[axis]}`} aria-haspopup="menu" aria-expanded={axisMenu} onClick={()=>setAxisMenu(!axisMenu)}>{axisName[axis]}</button><ActionMenu open={axisMenu} anchorRef={axisAnchor} onClose={()=>setAxisMenu(false)} items={(['list','resource',...(floor?['floor']:[]),'month'] as ReservationAxis[]).map(value=>({id:value,label:axisName[value],onSelect:()=>change(value)}))}/></>:!compact&&!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={[{value:'resource',label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list',label:'一覧'},{value:'month',label:'月'}]}/>:null}{kind==='seats'?<div className={styles.toolbarEnd}>{trailingToolbar}{columns!=='today'?<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()}><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</div>:<>{trailingToolbar}{columns!=='today'?<Button presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()}><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</>}{kind==='seats'&&!legend&&!notice&&!compact&&axis!=='list'&&shownStates.length===0?<BookingVisibleLegend dense states={shownStates}/>:null}</div>}
  {legend||(!compact&&axis!=='list'&&!(kind==='seats'&&shownStates.length===0)&&!(legendInToolbar&&!legendNeeded))?<div className={styles.stateLegend}>{legend?<span className={styles.sourceLegend}>{legend}</span>:null}{!compact&&axis!=='list'?<BookingVisibleLegend dense states={shownStates} inline={!!legend} help={!legendInToolbar}/>:null}{timeNav}</div>:timeNav?<div className={styles.stateLegend}>{timeNav}</div>:null}
  {error?<Notice tone="danger">{error}</Notice>:null}{notice&&kind==='seats'&&!legend&&!compact&&axis!=='list'&&shownStates.length===0&&!legendInToolbar?<div className={styles.noticeWithLegend}>{notice}<BookingVisibleLegend dense states={shownStates}/></div>:notice&&legendInToolbar&&!legendNeeded&&!timeNav?<div className={styles.noticeBelowToolbar}>{notice}</div>:notice}
  <div className={styles.screen}><CalendarPeriod period={axis==='month'?renderedDays[0].slice(0,7):axis==='resource'?renderedDays[0]:''} scope={axis} bleed={axis!=='list'}>{renderBody?renderBody(boardBody):boardBody}</CalendarPeriod></div>
- {printing?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{printContext??[...new Set((printRows??entries).map(e=>e.scopeId))].join('・')}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</div>,document.body):null}
+ {printing?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{fullPrintContext}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} breaks={breaks} closures={closures} openingHours={openingHours} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</div>,document.body):null}
  </>
  const props={className:styles.board,'data-kind':kind,'data-columns':columns,'aria-label':title,'data-reservation-board':true,'data-list-skeleton':axis==='list'||compact?true:undefined,'data-print-active':printing?'true':undefined,'data-axis':axis}
  return renderBody&&!keepFrame||compact||kind==='people'&&timeDirection==='vertical'?<section {...props}>{contents}</section>:<Card frame="inset" overflow="hidden" {...props}>{contents}</Card>

@@ -534,6 +534,8 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
           rows={rows}
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
           night={night.rows}
+          openingHours={night.openingHours}
+          closures={dayClosures?.day === toYmd(day) ? dayClosures.closures : undefined}
           onNightRetry={night.failed ? night.retry : undefined}
           tables={tables}
           day={day}

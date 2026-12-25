@@ -22,7 +22,7 @@ import {useAccount} from '@/contexts/account-context'
  * 箱は予約元の色（LINE・レストランボード＝緑、予約媒体＝赤、電話＝灰）、承認待ちは黄の枠、押さえは灰の枠。
  */
 import { useEffect,useId,useMemo,useRef,useState } from 'react'
-import type {ReservationAxis} from '@line-crm/shared'
+import type {ReservationAxis, RestaurantOpeningHours} from '@line-crm/shared'
 import KpiCard from '@/components/shared/kpi-card'
 import Link from '@/components/shared/list-navigation'
 import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react'
@@ -38,7 +38,7 @@ import Select from '@/components/shared/select'
 import { RowNameButton } from '@/components/shared/table'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 
-import { restaurantTestApi, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
+import { restaurantTestApi, type RestaurantClosure, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import KpiBand from '@/components/shared/kpi-band'
 import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, minutesOf, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, stoppedTablesText, toYmd } from './format'
 import styles from './reservations.module.css'
@@ -120,7 +120,7 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
 
 const NO_NIGHT: RestaurantReservation[] = []
 
-export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+export default function TodayView({ rows, later, night = NO_NIGHT, openingHours, closures, onNightRetry, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -132,6 +132,10 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
   later: RestaurantReservation[]
   /** 営業が0時をまたぐ日だけ渡す、翌日の予約。 */
   night?: RestaurantReservation[]
+  /** 紙の空き時間をまとめるために使う、その日の営業時間。 */
+  openingHours?: RestaurantOpeningHours | null
+  /** その日の休業・貸切。 */
+  closures?: ReadonlyArray<RestaurantClosure>
   /** 翌日の予約を読めなかった時だけ渡す、読み直しの操作。 */
   onNightRetry?: () => void
   tables: RestaurantTable[]
@@ -357,7 +361,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
             </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
-          nextDayEntries={nextDayEntries} onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
+          nextDayEntries={nextDayEntries} openingHours={openingHours} closures={closures} onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
           canWrite={canWrite} busy={busy} onOpen={onDetail}
