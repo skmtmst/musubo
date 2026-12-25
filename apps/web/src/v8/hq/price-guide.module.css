@@ -56,6 +56,6 @@
   margin: 0;
   color: var(--color-ink-faint);
   font-size: var(--text-caption);
-  font-weight: 400;
+  font-weight: var(--polish-weight-label);
   line-height: var(--tpl-hq-contract-lh);
 }
