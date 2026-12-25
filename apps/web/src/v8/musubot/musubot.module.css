@@ -1,0 +1,454 @@
+/*
+ * 右下の案内役「むすぼん」。画面に重ねる置き場所（.host）は1つだけで、
+ * 丸窓・会話の窓・指して聞く覆いは、すべてその中に置く。
+ */
+.host {
+  --mbot-lift: 0px;
+  --mbot-floor: 0px;
+  --mbot-layer: 45;
+  --mbot-ink: #0c0f0e;
+  --mbot-reply: #f1f5f3;
+  --mbot-warning-ink: #5e3c00;
+  --mbot-bar: #1d1d1f;
+  --mbot-home-w: 230px;
+  --mbot-home-h: 210px;
+  --mbot-call: 82px;
+  --mbot-call-right: 9px;
+  --mbot-call-bottom: 17px;
+  --mbot-mark: 26px;
+  --mbot-mark-right: 1px;
+  --mbot-mark-top: -1px;
+  --mbot-mark-line: 2.5px solid var(--mbot-ink);
+  --mbot-hide: 64px;
+  --mbot-edge: 16px;
+  --mbot-panel-w: min(380px, calc(100vw - 32px));
+  --mbot-panel-h: 560px;
+  --mbot-stand-w: 190px;
+  --mbot-stand-h: 128px;
+  --mbot-stand-right: 10px;
+  --mbot-panel-room: calc(100dvh - var(--mbot-stand-h) - var(--mbot-edge) - var(--mbot-lift) - 8px);
+  --mbot-panel-shadow: 0 0 0 1px #1d1d1f14, 0 8px 24px #1d1d1f29;
+  --mbot-face: 32px;
+  --mbot-tab-w: 40px;
+  --mbot-tab-h: 48px;
+  --mbot-dot: 7px;
+  --mbot-title: 15px;
+  --mbot-line: 1.65;
+  --mbot-dash: 2px dashed var(--color-accent-deep);
+  --mbot-ring: 2.5px solid var(--color-accent-deep);
+  --mbot-ring-glow: 0 0 0 5px #087a3e2e;
+  --mbot-bar-pad: 8px 8px 8px 20px;
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--mbot-floor) + var(--mbot-lift));
+  z-index: var(--mbot-layer);
+  width: 0;
+  height: 0;
+  color: var(--color-ink);
+  font-size: var(--polish-text-body);
+  line-height: var(--mbot-line);
+  transition: bottom var(--motion-base) var(--motion-ease-out);
+}
+
+/* 指して聞く間は、お知らせや右の欄も含めて、画面のどこも押されないように一番上で覆う。 */
+.host[data-view='pointing'] {
+  --mbot-layer: 130;
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+
+/* 電話は、下のタブの上に立つ。 */
+.host[data-surface='phone']:not([data-view='chat'], [data-view='pointing']) {
+  --mbot-floor: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---- ふだん（丸窓） ---- */
+.home {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--mbot-home-w);
+  height: var(--mbot-home-h);
+  pointer-events: none;
+  transition: transform var(--motion-panel) var(--motion-ease-out);
+}
+
+/* 押す物の上に乗る場所しか無い時は、右はしから少しだけのぞく。 */
+.host[data-tucked] .home {
+  transform: translateX(var(--mbot-hide));
+}
+
+.corner {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.call {
+  position: absolute;
+  right: var(--mbot-call-right);
+  bottom: var(--mbot-call-bottom);
+  width: var(--mbot-call);
+  height: var(--mbot-call);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.mark {
+  position: absolute;
+  right: var(--mbot-mark-right);
+  top: var(--mbot-mark-top);
+  display: grid;
+  width: var(--mbot-mark);
+  height: var(--mbot-mark);
+  place-items: center;
+  border: var(--mbot-mark-line);
+  border-radius: 50%;
+  background: var(--color-canvas);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+}
+
+.host :is(.call, .restingTab, .foldedOpen, .footer button, .log):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.smallFace {
+  flex: none;
+  width: var(--mbot-face);
+  height: var(--mbot-face);
+}
+
+.restingTab {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-24);
+  display: grid;
+  width: var(--mbot-tab-w);
+  height: var(--mbot-tab-h);
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
+  background: var(--color-canvas);
+  box-shadow: var(--mbot-panel-shadow);
+  cursor: pointer;
+}
+
+/* ---- 小さくたたんだ会話 ---- */
+.folded {
+  position: absolute;
+  right: var(--mbot-edge);
+  bottom: var(--mbot-edge);
+  display: flex;
+  width: max-content;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+  box-shadow: var(--mbot-panel-shadow);
+}
+
+.foldedOpen {
+  display: flex;
+  min-height: var(--control-h);
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.foldedOpen:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.icon {
+  width: var(--space-16);
+  height: var(--space-16);
+}
+
+/* 場所が無い時は、顔だけの細い印にする。 */
+.host[data-tucked] :is(.foldedOpen > :not(:first-child), .foldedOpen + *) {
+  display: none;
+}
+
+.host[data-tucked] .folded {
+  right: 0;
+}
+
+.host[data-tucked] .restingTab {
+  transform: translateX(50%);
+}
+
+/* ---- 会話の窓 ---- */
+.panel {
+  position: absolute;
+  right: var(--mbot-edge);
+  bottom: var(--mbot-edge);
+  display: flex;
+  width: var(--mbot-panel-w);
+  height: min(var(--mbot-panel-h), var(--mbot-panel-room));
+  flex-direction: column;
+  border-radius: var(--radius-panel);
+  background: var(--color-canvas);
+  box-shadow: var(--mbot-panel-shadow);
+}
+
+.stand {
+  position: absolute;
+  right: var(--mbot-stand-right);
+  bottom: 100%;
+  width: var(--mbot-stand-w);
+  height: var(--mbot-stand-h);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.stand svg {
+  width: 100%;
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-8) var(--space-6) var(--space-16);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--mbot-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.log {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-10);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-14);
+}
+
+.log > * {
+  flex: none;
+  margin: 0;
+}
+
+.reply,
+.mine {
+  max-width: 94%;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-card);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.reply {
+  background: var(--mbot-reply);
+}
+
+.mine {
+  align-self: flex-end;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-edge);
+  font-weight: var(--font-weight-bold);
+}
+
+.answerTitle {
+  display: block;
+  font-weight: var(--font-weight-bold);
+}
+
+.warning {
+  display: block;
+  margin-top: var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-control);
+  background: var(--color-warning-bg);
+  color: var(--mbot-warning-ink);
+}
+
+.caption {
+  color: var(--color-ink-secondary);
+  font-size: var(--polish-text-support);
+}
+
+.options {
+  display: grid;
+  width: 100%;
+  gap: var(--space-8);
+}
+
+.options[data-pair] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.host .options .option {
+  height: auto;
+  min-height: var(--control-h);
+  padding-block: var(--space-6);
+  white-space: normal;
+}
+
+.thinking {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-14) var(--space-12);
+  border-radius: var(--radius-card);
+  background: var(--mbot-reply);
+}
+
+.thinking i {
+  width: var(--mbot-dot);
+  height: var(--mbot-dot);
+  border-radius: 50%;
+  background: var(--mbot-ink);
+  animation: musubot-think var(--motion-spin) var(--motion-ease-in-out) infinite;
+}
+
+.thinking i:nth-child(2) {
+  animation-delay: var(--motion-fast);
+}
+
+.thinking i:nth-child(3) {
+  animation-delay: var(--motion-base);
+}
+
+@keyframes musubot-think {
+  40% {
+    transform: translateY(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking i {
+    animation: none;
+  }
+}
+
+.form {
+  display: flex;
+  flex: none;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-14) var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.form > :last-child {
+  flex: none;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  padding: 0 var(--space-8) var(--space-6);
+}
+
+.footer button {
+  min-height: var(--control-h-compact);
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.footer button:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
+/* ---- 画面のボタンを指して聞く ---- */
+.pointing {
+  position: absolute;
+  inset: 0;
+}
+
+.cover {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: help;
+}
+
+.outline,
+.aimed {
+  position: absolute;
+  border: var(--mbot-dash);
+  border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+.aimed {
+  border: var(--mbot-ring);
+  box-shadow: var(--mbot-ring-glow);
+}
+
+.pointBar {
+  position: absolute;
+  bottom: var(--space-24);
+  left: 50%;
+  display: flex;
+  width: max-content;
+  max-width: calc(100% - var(--space-32));
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--mbot-bar-pad);
+  border-radius: var(--radius-card);
+  background: var(--mbot-bar);
+  color: var(--color-on-accent);
+  font-weight: var(--font-weight-bold);
+  transform: translateX(-50%);
+}
+
+/* ---- 電話 ---- */
+.host[data-surface='phone'] {
+  --mbot-panel-w: 100vw;
+  --mbot-panel-h: 610px;
+  --mbot-edge: 12px;
+}
+
+.host[data-surface='phone'] .panel {
+  right: 0;
+  bottom: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+}
+
+.host[data-surface='phone'] :is(.footer button, .options .option, .foldedOpen) {
+  min-height: calc(var(--space-24) + var(--space-20));
+}
+
+/* 動かした字の大きさのままだと、iPhone が入力時に画面を拡大する。 */
+.host[data-surface='phone'] .form input {
+  font-size: var(--space-16);
+}
