@@ -17,6 +17,7 @@ import { formatDate, formatNumber } from '@/lib/format'
 import {
   compareRestaurantTables,
   restaurantTestApi,
+  type RestaurantClosure,
   type RestaurantMenuItem,
   type RestaurantReservation,
   type RestaurantTable,
@@ -65,6 +66,18 @@ function formatSeatLabel(
   reservation: RestaurantReservation,
   tableById: Map<string, RestaurantTable>,
 ): string {
+  const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
+  if (entry.resourceIds.length >= 2) {
+    const joinedTables = entry.resourceIds
+      .map((tableId) => tableById.get(tableId))
+      .filter((item): item is RestaurantTable => Boolean(item))
+      .sort(compareRestaurantTables)
+    if (joinedTables.length >= 2) {
+      const codes = joinedTables.map((item) => item.code).join('+')
+      const maxCap = joinedTables.reduce((sum, item) => sum + item.max_capacity, 0)
+      return `${codes} 結合（${maxCap}名）`
+    }
+  }
   const table = reservation.table_id ? tableById.get(reservation.table_id) : undefined
   if (table) {
     const label = table.label?.trim()
@@ -75,6 +88,78 @@ function formatSeatLabel(
   return summary.assigned ? summary.label : '未配席'
 }
 
+export type StoreDeviceSeatCandidate = {
+  key: string
+  tableId: string
+  tableIds: string[]
+  joined: boolean
+  codeLabel: string
+  maxCapacity: number
+  chipLabel: string
+  autoLabel: string
+}
+
+function isTableClosedInPeriod(
+  tableId: string,
+  closures: readonly RestaurantClosure[] | undefined,
+  startMs: number,
+  endMs: number,
+): boolean {
+  if (!closures || closures.length === 0) return false
+  return closures.some((closure) => {
+    const affectsTable = closure.tableIds.length === 0 || closure.tableIds.includes(tableId)
+    if (!affectsTable) return false
+    if (closure.allDay) {
+      const cStart = Date.parse(`${closure.startDate}T00:00:00+09:00`)
+      const cEnd = Date.parse(`${closure.endDate}T24:00:00+09:00`)
+      return cStart < endMs && cEnd > startMs
+    }
+    const sTime = closure.startTime || '00:00'
+    const eTime = closure.endTime || '23:59'
+    const cStart = Date.parse(`${closure.startDate}T${sTime}:00+09:00`)
+    const cEnd = Date.parse(`${closure.endDate}T${eTime}:00+09:00`)
+    return cStart < endMs && cEnd > startMs
+  })
+}
+
+function findUnoccupiedActiveTables(
+  tables: readonly RestaurantTable[],
+  reservations: readonly RestaurantReservation[],
+  target: {
+    startsAt: string
+    endsAt: string
+    excludeReservationId?: string
+    closures?: readonly RestaurantClosure[]
+  },
+  nowMs: number,
+): RestaurantTable[] {
+  const startMs = Date.parse(target.startsAt)
+  const endMs = Date.parse(target.endsAt)
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return []
+  return [...tables].filter((table) => {
+    if (!table.is_active) return false
+    if (isTableClosedInPeriod(table.id, target.closures, startMs, endMs)) return false
+    const occupied = reservations.some((other) => {
+      if (other.id === target.excludeReservationId) return false
+      if (INACTIVE_STATUSES.includes(other.status)) return false
+      if (
+        !reservationOccupies(
+          other.status,
+          other.hold_expires_at ?? null,
+          nowMs,
+          other.departed_at ?? null,
+        )
+      ) {
+        return false
+      }
+      const entry = seatBoardEntry(other as unknown as Record<string, unknown>)
+      if (!entry.resourceIds.includes(table.id)) return false
+      return Date.parse(other.starts_at) < endMs && Date.parse(other.ends_at) > startMs
+    })
+    return !occupied
+  })
+}
+
 export function computeStoreDeviceFreeTables(
   tables: readonly RestaurantTable[],
   reservations: readonly RestaurantReservation[],
@@ -83,33 +168,92 @@ export function computeStoreDeviceFreeTables(
     endsAt: string
     guestCount: number
     excludeReservationId?: string
+    closures?: readonly RestaurantClosure[]
   },
   nowMs: number = Date.now(),
 ): RestaurantTable[] {
-  const startMs = Date.parse(target.startsAt)
-  const endMs = Date.parse(target.endsAt)
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return []
-  return [...tables]
-    .filter((table) => {
-      if (!table.is_active) return false
-      if (target.guestCount < table.min_capacity || target.guestCount > table.max_capacity) return false
-      const occupied = reservations.some((other) => {
-        if (other.id === target.excludeReservationId) return false
-        if (INACTIVE_STATUSES.includes(other.status)) return false
-        if (!reservationOccupies(other.status, other.hold_expires_at ?? null, nowMs, other.departed_at ?? null)) {
-          return false
-        }
-        const entry = seatBoardEntry(other as unknown as Record<string, unknown>)
-        if (!entry.resourceIds.includes(table.id)) return false
-        return Date.parse(other.starts_at) < endMs && Date.parse(other.ends_at) > startMs
-      })
-      return !occupied
-    })
+  const openTables = findUnoccupiedActiveTables(tables, reservations, target, nowMs)
+  return openTables
+    .filter(
+      (table) => target.guestCount >= table.min_capacity && target.guestCount <= table.max_capacity,
+    )
     .sort(
       (a, b) =>
         a.max_capacity - target.guestCount - (b.max_capacity - target.guestCount)
         || compareRestaurantTables(a, b),
     )
+}
+
+/**
+ * サーバー側（seatTableAvailability / planRestaurantSeats）と同じ条件で、
+ * 1卓の空席に加えて結合グループ（join_group 全卓が稼働中かつ空きで、1卓では収まらず合算定員に入る場合）も候補に含める。
+ */
+export function computeStoreDeviceSeatCandidates(
+  tables: readonly RestaurantTable[],
+  reservations: readonly RestaurantReservation[],
+  target: {
+    startsAt: string
+    endsAt: string
+    guestCount: number
+    excludeReservationId?: string
+    closures?: readonly RestaurantClosure[]
+  },
+  nowMs: number = Date.now(),
+): StoreDeviceSeatCandidate[] {
+  const openTables = findUnoccupiedActiveTables(tables, reservations, target, nowMs)
+  const singleCandidates: StoreDeviceSeatCandidate[] = openTables
+    .filter(
+      (table) => target.guestCount >= table.min_capacity && target.guestCount <= table.max_capacity,
+    )
+    .sort(
+      (a, b) =>
+        a.max_capacity - target.guestCount - (b.max_capacity - target.guestCount)
+        || compareRestaurantTables(a, b),
+    )
+    .map((table) => ({
+      key: table.id,
+      tableId: table.id,
+      tableIds: [table.id],
+      joined: false,
+      codeLabel: table.code,
+      maxCapacity: table.max_capacity,
+      chipLabel: `${table.code}（${table.max_capacity}席）`,
+      autoLabel: `自動（おすすめ：${table.code}・${table.max_capacity}人卓）`,
+    }))
+
+  const joinedCandidates: StoreDeviceSeatCandidate[] = []
+  const joinGroups = [...new Set(openTables.map((t) => t.join_group).filter((g): g is string => Boolean(g)))]
+  for (const group of joinGroups) {
+    const allInGroup = tables.filter((t) => t.join_group === group)
+    const openMembers = openTables
+      .filter((t) => t.join_group === group)
+      .sort(compareRestaurantTables)
+    if (openMembers.length < 2 || openMembers.length !== allInGroup.length) continue
+    const minCapacity = openMembers.reduce((sum, t) => sum + t.min_capacity, 0)
+    const maxCapacity = openMembers.reduce((sum, t) => sum + t.max_capacity, 0)
+    if (
+      target.guestCount >= minCapacity
+      && target.guestCount <= maxCapacity
+      && openMembers.every((t) => t.max_capacity < target.guestCount)
+    ) {
+      const codes = openMembers.map((t) => t.code).join('+')
+      joinedCandidates.push({
+        key: `join:${group}`,
+        tableId: openMembers[0].id,
+        tableIds: openMembers.map((t) => t.id),
+        joined: true,
+        codeLabel: `${codes} 結合`,
+        maxCapacity,
+        chipLabel: `${codes} 結合（${maxCapacity}名）`,
+        autoLabel: `自動（おすすめ：${codes} 結合・${maxCapacity}名）`,
+      })
+    }
+  }
+
+  joinedCandidates.sort((a, b) => a.maxCapacity - b.maxCapacity || a.tableId.localeCompare(b.tableId))
+  return [...singleCandidates, ...joinedCandidates].sort(
+    (a, b) => a.maxCapacity - target.guestCount - (b.maxCapacity - target.guestCount),
+  )
 }
 
 export default function StoreDeviceDetailDrawer({
@@ -226,7 +370,7 @@ export default function StoreDeviceDetailDrawer({
 
   const candidateTables = useMemo(() => {
     if (!reservation) return []
-    return computeStoreDeviceFreeTables(tables, dayReservations, {
+    return computeStoreDeviceSeatCandidates(tables, dayReservations, {
       startsAt: reservation.starts_at,
       endsAt: reservation.ends_at,
       guestCount: reservation.guest_count,
@@ -559,25 +703,25 @@ export default function StoreDeviceDetailDrawer({
                     : 'この時間帯と人数に合う空席はありません'}
                 </p>
                 <div className={styles.choices}>
-                  {candidateTables.map((table, index) => {
-                    const current = table.id === reservation.table_id
+                  {candidateTables.map((candidate, index) => {
+                    const current = candidate.tableId === reservation.table_id
                     return (
                       <button
-                        key={table.id}
+                        key={candidate.key}
                         type="button"
                         className={`${styles.choice} ${current ? styles.choicePicked : ''}`}
                         disabled={busy}
                         onClick={() => {
                           void onAssignTable(
                             reservation.id,
-                            table.id,
+                            candidate.tableId,
                             reservation.customer_version ?? 1,
                           ).then((ok) => {
                             if (ok) setPickingTable(false)
                           })
                         }}
                       >
-                        {`${table.code}（${table.max_capacity}席）${index === 0 ? '・おすすめ' : ''}`}
+                        {`${candidate.chipLabel}${index === 0 ? '・おすすめ' : ''}`}
                       </button>
                     )
                   })}

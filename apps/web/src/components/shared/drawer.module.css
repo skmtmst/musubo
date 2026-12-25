@@ -421,9 +421,10 @@ html:root .panel[data-width='hours'] .footer { min-height: var(--hours-editor-fo
 html:root .panel[data-width='hours'] .close { width:36px; height:36px; flex-basis:36px; border:0; border-radius:0; box-shadow:none; background:transparent; }
 html:root .panel[data-width='hours'] .close:not(:focus-visible) { outline-color:transparent; }
 
-/* 店舗共用端末（StoreDeviceShell が付与）ではポータル引き出しの閉じる操作・入力・文字を44px/14px基準にそろえる。PCには一切当たらない。 */
+/* 店舗共用端末（StoreDeviceShell が付与）ではポータル引き出しの題・余白・閉じる操作・入力・文字を44px/14px基準にそろえる。PCには一切当たらない。 */
 html:root[data-store-device='true'] .panel {
   --control-h: 44px;
+  --detail-title-size: 20px;
   --text-nano: 14px;
   --text-micro: 14px;
   --text-caption: 14px;
@@ -433,12 +434,31 @@ html:root[data-store-device='true'] .panel {
   --polish-text-support: 14px;
   --tpl-badge-h: 24px;
 }
+html:root[data-store-device='true'] .panel.panel .header {
+  padding: 14px 20px;
+}
+html:root[data-store-device='true'] .panel.panel .title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+html:root[data-store-device='true'] .panel.panel .body {
+  padding: 14px 20px;
+}
+html:root[data-store-device='true'] .panel.panel .footer {
+  padding: 12px 20px;
+}
 html:root[data-store-device='true'] .panel .close {
   width: 44px;
   height: 44px;
   flex-basis: 44px;
   border: 1px solid var(--color-hairline);
   border-radius: 10px;
+}
+@media (hover: none) {
+  html:root[data-store-device='true'] .panel .close:hover:not(:disabled):not(:focus-visible) {
+    background: transparent;
+  }
 }
 html:root[data-store-device='true'] .panel :is(button, [role='switch'], [role='combobox'], input, select) {
   min-height: 44px;

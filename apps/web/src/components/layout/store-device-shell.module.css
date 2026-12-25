@@ -15,8 +15,8 @@
   --tpl-rs-lh-12: 19px;
   --tpl-rs-lh-13: 20px;
   --tpl-rs-lh-14: 20px;
-  --tpl-board-row-h: 48px;
-  --tpl-board-block-top: 2px;
+  --tpl-board-row-h: 46px;
+  --tpl-board-block-top: 1px;
   --tpl-board-resource-w: 122px;
   display: flex;
   flex-direction: column;
@@ -68,8 +68,10 @@
   flex-shrink: 0;
 }
 
-.menuButton:hover {
-  background: var(--color-canvas-sunken);
+@media (hover: hover) {
+  .menuButton:hover {
+    background: var(--color-canvas-sunken);
+  }
 }
 
 .menuButton:focus-visible {
@@ -143,6 +145,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 10px;
   padding: 8px 12px 12px;
   overflow-x: clip;
 }
@@ -214,8 +217,10 @@
   cursor: pointer;
 }
 
-.menuItem:hover {
-  background: var(--color-canvas-sunken);
+@media (hover: hover) {
+  .menuItem:hover {
+    background: var(--color-canvas-sunken);
+  }
 }
 
 .menuItem:focus-visible {
@@ -373,23 +378,44 @@
   gap: 4px;
 }
 
-.root :global([data-reservation-board] div:has(> [role='group'][aria-label='時間の目盛り'])) {
-  margin-block-start: 10px;
-}
-
 .root :global([data-reservation-board] [data-resource-id]),
 .root :global([data-reservation-board] div:has(> [data-resource-id])) {
-  min-height: 50px;
+  min-height: 46px;
 }
 
 .root :global([data-reservation-board] div:has(> [data-resource-id]) > strong) {
-  padding: 4px 8px;
-  line-height: 16px;
+  padding: 2px 8px;
+  line-height: 15px;
 }
 
 .root :global([data-reservation-board] [data-placement='timeline']) {
   min-height: 44px;
   padding: 2px 6px;
+}
+
+.root :global([data-reservation-board] [data-empty-slot] :is(button, a)) {
+  opacity: 0;
+}
+
+.root :global([data-reservation-board] [data-empty-slot] :is(button, a)::before) {
+  content: none;
+}
+
+.root :global([data-reservation-board] [data-empty-slot] :is(button, a):is(:focus-visible, :active)) {
+  opacity: 1;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] > [data-list-toolbar]) {
+  margin-bottom: 10px;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] [data-floor-tools]) {
+  padding: 10px 0 6px;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] [data-floor-tools] [data-list-toolbar]) {
+  padding: 0;
+  margin: 0;
 }
 
 .root :global([data-ledger-side] [data-seat-allergy='danger']) {

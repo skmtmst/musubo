@@ -17,9 +17,10 @@ import {
   type RestaurantReservation,
   type RestaurantTable,
 } from '@/lib/restaurant-test-api'
+import { ApiError } from '@/lib/api/transport/errors'
 import { EditReservationDialog } from './dialogs'
-import StoreDeviceDetailDrawer from './store-device-detail-drawer'
-import StoreDeviceIntakeDrawer from './store-device-intake-drawer'
+import StoreDeviceDetailDrawer, { computeStoreDeviceSeatCandidates } from './store-device-detail-drawer'
+import StoreDeviceIntakeDrawer, { formatFriendAllergyStatus } from './store-device-intake-drawer'
 import TodayView from './today'
 
 let mockPathname = '/restaurant-test/reservations'
@@ -85,6 +86,22 @@ const sampleTables: RestaurantTable[] = [
     height: 64,
     shape: 'rectangle',
     join_group: null,
+    is_active: 1,
+  },
+  {
+    id: 'table-t2',
+    store_id: 'store-shibuya',
+    code: 'T2',
+    label: '2人卓',
+    seat_type: 'table',
+    min_capacity: 1,
+    max_capacity: 2,
+    floor_x: 170,
+    floor_y: 110,
+    width: 64,
+    height: 64,
+    shape: 'rectangle',
+    join_group: 'A',
     is_active: 1,
   },
   {
@@ -740,5 +757,185 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     expect(screen.queryByRole('button', { name: /取消/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /席に案内/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /空席にする/ })).toBeNull()
+  })
+
+  it('友だち情報アレルギーの全5状態（内容あり・なし・未回答・登録なし・確かめられません）を言い分け、自動選択しない', async () => {
+    expect(formatFriendAllergyStatus('present', ['えび', 'そば'])).toEqual({
+      text: '友だち情報のアレルギー：えび・そば',
+      tone: 'danger',
+    })
+    expect(formatFriendAllergyStatus('none', [])).toEqual({
+      text: '友だち情報のアレルギー：なし',
+      tone: 'normal',
+    })
+    expect(formatFriendAllergyStatus('unanswered', [])).toEqual({
+      text: '友だち情報のアレルギー：未回答',
+      tone: 'normal',
+    })
+    expect(formatFriendAllergyStatus('not_registered', [])).toEqual({
+      text: '友だち情報のアレルギー：登録なし',
+      tone: 'normal',
+    })
+    expect(formatFriendAllergyStatus('unreadable', [])).toEqual({
+      text: '友だち情報のアレルギーを確かめられません',
+      tone: 'caution',
+    })
+    expect(formatFriendAllergyStatus(undefined, undefined)).toEqual({
+      text: '友だち情報のアレルギーを確かめられません',
+      tone: 'caution',
+    })
+
+    vi.spyOn(restaurantTestApi, 'customerSearch').mockResolvedValue({
+      success: true,
+      data: [
+        {
+          name: '見本 海老原',
+          phone: '090-****-9012',
+          lineUid: 'U-present',
+          friendAllergyState: 'present',
+          friendAllergyValues: ['えび', 'そば'],
+        },
+        {
+          name: '見本 木村',
+          phone: '090-****-9012',
+          lineUid: 'U-none',
+          friendAllergyState: 'none',
+          friendAllergyValues: [],
+        },
+        {
+          name: '見本 不明',
+          phone: '090-****-9012',
+          lineUid: 'U-unreadable',
+          friendAllergyState: 'unreadable',
+          friendAllergyValues: [],
+        },
+      ],
+    })
+    vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
+      success: true,
+      data: { visitCount: 1, visits: [] },
+    })
+
+    render(
+      <StoreDeviceIntakeDrawer
+        open
+        accountId="account-shibuya"
+        storeId="store-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        currentDayYmd="2026-10-01"
+        currentDayReservations={[]}
+        currentOpeningHours={[{ weekday: 4, periods: [{ opensAt: '18:00', closesAt: '23:00' }] }]}
+        preset={{ date: '2026-10-01', time: '19:30' }}
+        busy={false}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText(/電話番号でLINE友だちを探す/), {
+      target: { value: '9012' },
+    })
+    expect(await screen.findByText('友だち情報のアレルギー：えび・そば')).toBeTruthy()
+    expect(screen.getByText('友だち情報のアレルギー：なし')).toBeTruthy()
+    expect(screen.getByText('友だち情報のアレルギーを確かめられません')).toBeTruthy()
+
+    // どの友だち札を選んでもアレルギーの選択肢は自動で選ばれず「現在：未選択（未回答）」のまま
+    fireEvent.click(screen.getByRole('button', { name: /見本 海老原 さま/ }))
+    expect(screen.getByText('現在：未選択（未回答）')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /見本 木村 さま/ }))
+    expect(screen.getByText('現在：未選択（未回答）')).toBeTruthy()
+  })
+
+  it('1卓では入らない6名でも T2+T3 結合（6名）が空いていれば時刻と卓候補に出し、サーバーが 409 を返した時は日本語の案内を出して空きを読み直す', async () => {
+    const candidatesFor6 = computeStoreDeviceSeatCandidates(
+      sampleTables,
+      [],
+      {
+        startsAt: '2026-10-01T10:00:00.000Z',
+        endsAt: '2026-10-01T12:00:00.000Z',
+        guestCount: 6,
+      },
+      Date.parse('2026-10-01T09:00:00.000Z'),
+    )
+    expect(candidatesFor6).toHaveLength(1)
+    expect(candidatesFor6[0]).toMatchObject({
+      joined: true,
+      tableId: 'table-t2',
+      tableIds: ['table-t2', 'table-t3'],
+      chipLabel: 'T2+T3 結合（6名）',
+    })
+
+    const dayReloadSpy = vi.spyOn(restaurantTestApi, 'reservationsDay').mockResolvedValue({
+      success: true,
+      data: {
+        date: '2026-10-01',
+        reservations: [
+          makeReservation({
+            id: 'res-taken-t2',
+            table_id: 'table-t2',
+            table_ids_json: '["table-t2","table-t3"]',
+            starts_at: '2026-10-01T10:30:00.000Z',
+            ends_at: '2026-10-01T12:30:00.000Z',
+          }),
+        ],
+        closures: [],
+      },
+    })
+    vi.spyOn(restaurantTestApi, 'openingHours').mockResolvedValue({
+      success: true,
+      data: {
+        storeId: 'store-shibuya',
+        hours: [{ weekday: 4, periods: [{ opensAt: '18:00', closesAt: '23:00' }] }],
+        hoursStatus: 'available',
+        version: 1,
+        updatedBy: null,
+        updatedAt: null,
+      },
+    })
+    const createSpy = vi.spyOn(restaurantTestApi, 'createReservation').mockRejectedValue(
+      new ApiError(
+        409,
+        'その卓には、同じ時間に予約か仮押さえが入っています。別の卓を選んでください',
+        'table_conflict',
+      ),
+    )
+
+    render(
+      <StoreDeviceIntakeDrawer
+        open
+        accountId="account-shibuya"
+        storeId="store-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        currentDayYmd="2026-10-01"
+        currentDayReservations={[]}
+        currentOpeningHours={[{ weekday: 4, periods: [{ opensAt: '18:00', closesAt: '23:00' }] }]}
+        preset={{ date: '2026-10-01', time: '19:30' }}
+        busy={false}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    )
+
+    // 6名を選ぶと 1卓(最大4名)では入らないが T2+T3 結合（6名）で 19:30 が満席にならず選べる
+    fireEvent.click(screen.getByRole('button', { name: '6名〜' }))
+    expect(screen.getByRole('button', { name: '19:30' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '19:30 満席' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'T2+T3 結合（6名）' })).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText(/お名前/), { target: { value: '見本 団体' } })
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }))
+
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
+    expect(createSpy.mock.calls[0]![1].tableId).toBe('table-t2')
+    expect(
+      await screen.findByText(
+        /その卓には、同じ時間に予約か仮押さえが入っています。別の卓を選んでください（最新の空き状況を読み直しました）/,
+      ),
+    ).toBeTruthy()
+    expect(dayReloadSpy).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', '2026-10-01')
+    // 入力した名前は消えずに保たれる
+    expect((screen.getByLabelText(/お名前/) as HTMLInputElement).value).toBe('見本 団体')
   })
 })

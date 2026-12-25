@@ -109,7 +109,7 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
  },[props.floor.storeId]) // eslint-disable-line react-hooks/exhaustive-deps
  const {legendItems}=placeFixtureLabels(props.floor,props.floor.fixtures,f=>({wall:'壁',entrance:'入口',kitchen:'厨房',toilet:'トイレ',window:'窓'}[f.kind]))
  return <div className={styles.viewer}>
-  <div className={styles.tools} onClick={e => e.stopPropagation()}>
+  <div className={styles.tools} data-floor-tools="" onClick={e => e.stopPropagation()}>
    <ListToolbar singleRow filters={statusLegend ? <span className={styles.statusLegend} role="list" aria-label="卓の状態の見方">
     <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="active" aria-hidden="true"/>来店中</span>
     <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="reserved" aria-hidden="true"/>予約あり</span>

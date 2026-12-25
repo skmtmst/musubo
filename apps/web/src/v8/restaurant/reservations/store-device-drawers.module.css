@@ -217,8 +217,10 @@
   white-space: nowrap;
 }
 
-.dangerOutlineButton:hover:not(:disabled) {
-  background: var(--color-danger-bg);
+@media (hover: hover) {
+  .dangerOutlineButton:hover:not(:disabled) {
+    background: var(--color-danger-bg);
+  }
 }
 
 .dangerOutlineButton:disabled {
@@ -304,8 +306,10 @@
   flex: 1 1 0;
 }
 
-.choice:hover:not(:disabled):not([aria-disabled='true']) {
-  background: var(--color-canvas-sunken);
+@media (hover: hover) {
+  .choice:hover:not(:disabled):not([aria-disabled='true']) {
+    background: var(--color-canvas-sunken);
+  }
 }
 
 .choice:focus-visible {
@@ -393,6 +397,16 @@
   font-size: var(--sd-s14);
   font-weight: 600;
   color: var(--color-accent-deep);
+}
+
+.friendAllergyDanger {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.friendAllergyCaution {
+  color: var(--color-warning);
+  font-weight: 700;
 }
 
 .allergyHintBox {

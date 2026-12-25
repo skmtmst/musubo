@@ -74,7 +74,7 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
             aria-controls="store-device-menu"
             onClick={() => setMenuOpen(true)}
           >
-            <Menu size={22} aria-hidden="true" />
+            <Menu size={24} strokeWidth={2.2} aria-hidden="true" />
           </button>
           {chrome.stores.length > 1 && chrome.onSelectStore ? (
             <div className={styles.storePickerWrap}>
@@ -147,7 +147,7 @@ export default function StoreDeviceShell({ children }: { children: ReactNode }) 
                   openButtonRef.current?.focus()
                 }}
               >
-                <X size={22} aria-hidden="true" />
+                <X size={24} strokeWidth={2.2} aria-hidden="true" />
               </button>
               <span className={styles.storeName}>{displayStoreName}</span>
             </div>

@@ -10,15 +10,17 @@ import {
   normalizeAllergen,
   type RestaurantOpeningDay,
   type RestaurantReservationAllergy,
+  type StoreDeviceFriendAllergyState,
 } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import Drawer from '@/components/shared/drawer'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
 import {
   restaurantTestApi,
+  type RestaurantClosure,
   type RestaurantMenuItem,
   type RestaurantReservation,
   type RestaurantTable,
@@ -26,7 +28,7 @@ import {
 import { useStaffIdentity } from '@/lib/staff-role'
 import type { ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { addDays, hm, maskPhone, mdWeek, toYmd } from './format'
-import { computeStoreDeviceFreeTables } from './store-device-detail-drawer'
+import { computeStoreDeviceSeatCandidates } from './store-device-detail-drawer'
 import styles from './store-device-drawers.module.css'
 
 const PRIMARY_ALLERGY_CHIPS = ['えび', 'かに', '卵', '乳', '小麦', 'そば'] as const
@@ -38,6 +40,44 @@ type FriendCandidate = {
   name: string
   phone: string
   lineUid: string
+  friendAllergyState?: StoreDeviceFriendAllergyState
+  friendAllergyValues?: string[]
+}
+
+export function formatFriendAllergyStatus(
+  state: StoreDeviceFriendAllergyState | undefined,
+  values: readonly string[] | undefined,
+): { text: string; tone: 'danger' | 'caution' | 'normal' } {
+  if (state === 'present') {
+    const list = (values ?? []).map((item) => item.trim()).filter(Boolean)
+    return list.length > 0
+      ? { text: `友だち情報のアレルギー：${list.join('・')}`, tone: 'danger' }
+      : { text: '友だち情報のアレルギーを確かめられません', tone: 'caution' }
+  }
+  if (state === 'none') {
+    return { text: '友だち情報のアレルギー：なし', tone: 'normal' }
+  }
+  if (state === 'unanswered') {
+    return { text: '友だち情報のアレルギー：未回答', tone: 'normal' }
+  }
+  if (state === 'not_registered') {
+    return { text: '友だち情報のアレルギー：登録なし', tone: 'normal' }
+  }
+  return { text: '友だち情報のアレルギーを確かめられません', tone: 'caution' }
+}
+
+export function describeStoreDeviceIntakeConflict(error: unknown): string {
+  if (!isSaveConflict(error)) return describeApiFailure(error, '予約の登録')
+  if (error.code === 'closure_conflict' || error.message === 'closure_conflict') {
+    return 'その時間帯は臨時休業・貸切に重なるため登録できません。最新の空き状況を読み直したので、別の時刻または卓を選んでください。'
+  }
+  if (
+    typeof error.message === 'string'
+    && /[ぁ-んァ-ヶ一-龠]/u.test(error.message)
+  ) {
+    return `${error.message}（最新の空き状況を読み直しました）`
+  }
+  return 'タッチの差で席が埋まりました。最新の空き状況を読み直したので、別の時刻または卓を選んでください。'
 }
 
 function normalizePhoneDigits(raw: string): string {
@@ -147,6 +187,7 @@ export default function StoreDeviceIntakeDrawer({
   const [loadedDay, setLoadedDay] = useState<{
     ymd: string
     rows: RestaurantReservation[]
+    closures: RestaurantClosure[]
     hours: RestaurantOpeningDay[] | null
   } | null>(null)
 
@@ -178,12 +219,30 @@ export default function StoreDeviceIntakeDrawer({
     setNameMissingError(false)
   }, [open, preset, currentDayYmd, todayYmd, tomorrowYmd])
 
+  const reloadDayAvailability = useMemo(
+    () => async (targetYmd: string) => {
+      if (!accountId || !storeId || !targetYmd) return
+      const [dayRes, hoursRes] = await Promise.all([
+        restaurantTestApi.reservationsDay(accountId, storeId, targetYmd),
+        restaurantTestApi.openingHours(accountId, storeId, targetYmd),
+      ])
+      setLoadedDay({
+        ymd: targetYmd,
+        rows: dayRes.data.reservations,
+        closures: dayRes.data.closures ?? [],
+        hours: hoursRes.data.hours,
+      })
+    },
+    [accountId, storeId],
+  )
+
   useEffect(() => {
     if (!open || !accountId || !storeId || !dateYmd) return
     if (dateYmd === currentDayYmd) {
       setLoadedDay({
         ymd: currentDayYmd,
         rows: [...currentDayReservations],
+        closures: [],
         hours: currentOpeningHours ? [...currentOpeningHours] : null,
       })
       return
@@ -198,12 +257,18 @@ export default function StoreDeviceIntakeDrawer({
         setLoadedDay({
           ymd: dateYmd,
           rows: dayRes.data.reservations,
+          closures: dayRes.data.closures ?? [],
           hours: hoursRes.data.hours,
         })
       })
       .catch(() => {
         if (!active) return
-        setLoadedDay({ ymd: dateYmd, rows: [], hours: currentOpeningHours ? [...currentOpeningHours] : null })
+        setLoadedDay({
+          ymd: dateYmd,
+          rows: [],
+          closures: [],
+          hours: currentOpeningHours ? [...currentOpeningHours] : null,
+        })
       })
     return () => {
       active = false
@@ -227,6 +292,8 @@ export default function StoreDeviceIntakeDrawer({
               name: item.name,
               phone: item.phone ?? '',
               lineUid: item.lineUid ?? '',
+              friendAllergyState: item.friendAllergyState,
+              friendAllergyValues: item.friendAllergyValues,
             }))
           setFriends(matched)
         })
@@ -274,6 +341,7 @@ export default function StoreDeviceIntakeDrawer({
     : DEFAULT_STAY_MINUTES
 
   const dayRows = loadedDay?.ymd === dateYmd ? loadedDay.rows : currentDayReservations
+  const dayClosures = loadedDay?.ymd === dateYmd ? loadedDay.closures : []
   const dayHours = loadedDay?.ymd === dateYmd ? loadedDay.hours : currentOpeningHours
   const nowMs = Date.now()
   const nowHm = hm(new Date(nowMs).toISOString())
@@ -283,15 +351,15 @@ export default function StoreDeviceIntakeDrawer({
     return slots.map((time) => {
       const startsAt = new Date(`${dateYmd}T${time}:00+09:00`).toISOString()
       const endsAt = new Date(Date.parse(startsAt) + stayMinutes * 60_000).toISOString()
-      const free = computeStoreDeviceFreeTables(
+      const candidates = computeStoreDeviceSeatCandidates(
         tables,
         dayRows,
-        { startsAt, endsAt, guestCount },
+        { startsAt, endsAt, guestCount, closures: dayClosures },
         nowMs,
       )
-      return { time, available: free.length > 0 }
+      return { time, available: candidates.length > 0 }
     })
-  }, [dateYmd, dayHours, stayMinutes, nowMs, tables, dayRows, guestCount])
+  }, [dateYmd, dayHours, stayMinutes, nowMs, tables, dayRows, dayClosures, guestCount])
 
   useEffect(() => {
     if (!open || kind !== 'phone') return
@@ -311,23 +379,23 @@ export default function StoreDeviceIntakeDrawer({
     return new Date(Date.parse(effectiveStartsAt) + stayMinutes * 60_000).toISOString()
   }, [effectiveStartsAt, stayMinutes])
 
-  const freeTables = useMemo(() => {
+  const seatCandidates = useMemo(() => {
     if (!effectiveStartsAt || !effectiveEndsAt) return []
-    return computeStoreDeviceFreeTables(
+    return computeStoreDeviceSeatCandidates(
       tables,
       dayRows,
-      { startsAt: effectiveStartsAt, endsAt: effectiveEndsAt, guestCount },
+      { startsAt: effectiveStartsAt, endsAt: effectiveEndsAt, guestCount, closures: dayClosures },
       nowMs,
     )
-  }, [tables, dayRows, effectiveStartsAt, effectiveEndsAt, guestCount, nowMs])
+  }, [tables, dayRows, dayClosures, effectiveStartsAt, effectiveEndsAt, guestCount, nowMs])
 
-  const recommendedTable = freeTables[0] ?? null
+  const recommendedCandidate = seatCandidates[0] ?? null
 
   useEffect(() => {
-    if (tableChoice !== 'auto' && !freeTables.some((table) => table.id === tableChoice)) {
+    if (tableChoice !== 'auto' && !seatCandidates.some((item) => item.tableId === tableChoice)) {
       setTableChoice('auto')
     }
-  }, [freeTables, tableChoice])
+  }, [seatCandidates, tableChoice])
 
   const isNoneSelected = allergies.some((item) => normalizeAllergen(item.value) === 'なし')
   const allergyBadgeText =
@@ -398,7 +466,7 @@ export default function StoreDeviceIntakeDrawer({
       return
     }
 
-    const chosenTableId = tableChoice === 'auto' ? (recommendedTable?.id ?? null) : tableChoice
+    const chosenTableId = tableChoice === 'auto' ? (recommendedCandidate?.tableId ?? null) : tableChoice
     if (kind === 'walk_in' && !chosenTableId) {
       setSubmitError('いま案内できる空席がありません。人数または空席を確認してください。')
       return
@@ -440,7 +508,12 @@ export default function StoreDeviceIntakeDrawer({
         onCreated({ lineWarning })
       }
     } catch (error) {
-      setSubmitError(describeApiFailure(error, '予約の登録'))
+      if (isSaveConflict(error)) {
+        void reloadDayAvailability(dateYmd).catch(() => {})
+        setSubmitError(describeStoreDeviceIntakeConflict(error))
+      } else {
+        setSubmitError(describeApiFailure(error, '予約の登録'))
+      }
     } finally {
       setSaving(false)
     }
@@ -683,18 +756,16 @@ export default function StoreDeviceIntakeDrawer({
                 className={`${styles.choice} ${tableChoice === 'auto' ? styles.choicePicked : ''}`}
                 onClick={() => setTableChoice('auto')}
               >
-                {recommendedTable
-                  ? `自動（おすすめ：${recommendedTable.code}・${recommendedTable.max_capacity}人卓）`
-                  : '自動で選ぶ'}
+                {recommendedCandidate ? recommendedCandidate.autoLabel : '自動で選ぶ'}
               </button>
-              {freeTables.slice(0, 6).map((table) => (
+              {seatCandidates.slice(0, 6).map((candidate) => (
                 <button
-                  key={table.id}
+                  key={candidate.key}
                   type="button"
-                  className={`${styles.choice} ${tableChoice === table.id ? styles.choicePicked : ''}`}
-                  onClick={() => setTableChoice(table.id)}
+                  className={`${styles.choice} ${tableChoice === candidate.tableId ? styles.choicePicked : ''}`}
+                  onClick={() => setTableChoice(candidate.tableId)}
                 >
-                  {`${table.code}（${table.max_capacity}席）`}
+                  {candidate.chipLabel}
                 </button>
               ))}
             </div>
@@ -730,6 +801,10 @@ export default function StoreDeviceIntakeDrawer({
               <div className={styles.friendList}>
                 {friends.map((friend) => {
                   const picked = selectedFriend?.lineUid === friend.lineUid
+                  const allergyInfo = formatFriendAllergyStatus(
+                    friend.friendAllergyState,
+                    friend.friendAllergyValues,
+                  )
                   return (
                     <button
                       key={friend.lineUid}
@@ -762,7 +837,18 @@ export default function StoreDeviceIntakeDrawer({
                           </span>
                         </div>
                         <div className={styles.friendCardMeta}>
-                          {maskPhone(friend.phone) || 'LINE連携済み'}
+                          <span
+                            className={
+                              allergyInfo.tone === 'danger'
+                                ? styles.friendAllergyDanger
+                                : allergyInfo.tone === 'caution'
+                                  ? styles.friendAllergyCaution
+                                  : undefined
+                            }
+                          >
+                            {allergyInfo.text}
+                          </span>
+                          <span>{` ／ ${maskPhone(friend.phone) || 'LINE連携済み'}`}</span>
                         </div>
                       </div>
                       {picked ? <StatusBadge tone="success">選択中</StatusBadge> : null}

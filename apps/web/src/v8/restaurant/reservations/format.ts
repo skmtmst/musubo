@@ -112,9 +112,13 @@ export function mdWeek(day: Date): string {
   return dayTitle(day)
 }
 
-/** 電話番号は真ん中を伏せる（「090-****-1234」）。 */
+/** 電話番号は真ん中を伏せる（「090-****-1234」）。サーバー側で既に伏せ字済みの場合はそのまま保つ。 */
 import { maskPhone as shared_maskPhone } from '@line-crm/shared'
-export const maskPhone = shared_maskPhone
+export function maskPhone(phone: string | null | undefined): string {
+  if (!phone) return ''
+  if (phone.includes('*')) return phone.trim()
+  return shared_maskPhone(phone)
+}
 
 export function dayRange(day: Date): { from: string; to: string } {
   return { from: new Date(`${toYmd(day)}T00:00:00+09:00`).toISOString(), to: addDays(day, 1).toISOString() }
