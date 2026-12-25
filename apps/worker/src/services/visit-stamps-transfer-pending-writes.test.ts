@@ -227,6 +227,15 @@ describe('移している途中に旧カード・新カードへ書く口', () =
     expect(fx.f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
+  it('お客さまの画面は、途中なら数を返さずに処理中で返し、開くたびに前へ進む', async () => {
+    await fx.grant(card, 'friend', 10000);
+    await switchedMidTransfer();
+    const applied = () => (fx.f.raw.prepare("SELECT applied_delta FROM visit_stamp_award_operations WHERE operation_key LIKE '@legacy-transfer:%'").get() as { applied_delta: number }).applied_delta;
+    const before = applied();
+    await expect(stampWallet(fx.f.db, card, 'friend', 'shop', undefined, true)).rejects.toMatchObject({ status: 409, code: 'operation_pending' });
+    expect(applied()).toBeGreaterThan(before);
+  });
+
   it('［続ける］は1回で1回の接触と同じ量を進め、押すたびに前へ進んで終わる', async () => {
     await fx.grant(card, 'friend', 10000);
     await switchedMidTransfer();
