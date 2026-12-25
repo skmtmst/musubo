@@ -1,7 +1,7 @@
-import { prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
+import { formatRestaurantCancellationNotice, prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
 import { restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
 import { timingSpan } from '../lib/server-timing.js';
-import { jstDateOffset } from '@line-crm/shared';
+import { jstDateOffset, reservationInstant } from '@line-crm/shared';
 import { customerAvailabilityDays } from '../services/restaurant-customer-week.js';
 import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { restaurantRequestD1 } from '../services/restaurant-request-d1.js';
@@ -431,7 +431,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       if (
         action !== 'confirm' &&
         Date.now() >=
-          Date.parse(row.starts_at) -
+          Date.parse(reservationInstant(row.starts_at)) -
             settings.cancelDeadlineMinutesBefore * 60000
       )
         return liffBookingJson(c, { success: false, error: 'self_deadline_passed' }, 403);
@@ -564,7 +564,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             store.id,
             hoursVersion,
             action,
-            action, courseId, courseId, store.id, Math.round((Date.parse(ends)-Date.parse(starts))/60000),
+            action, courseId, courseId, store.id, Math.round((Date.parse(reservationInstant(ends))-Date.parse(reservationInstant(starts)))/60000),
           ),
         // UPDATEが0件なら別の版への通知は作らない。
         confirmation ?? db
@@ -578,7 +578,12 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             next.customer_version,
             self.uid,
             action === 'cancel'
-              ? `${store.name}の予約を取り消しました。`
+              ? formatRestaurantCancellationNotice({
+                  storeName: store.name,
+                  timezone: store.timezone,
+                  startsAt: starts,
+                  guestCount: count,
+                })
               : `${store.name}の予約を${action === 'confirm' ? '確定' : '変更'}しました。\n${new Intl.DateTimeFormat('ja-JP', { timeZone: store.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(starts))}\n${count}名\n変更・取り消しはLINEの予約ページから行えます。`,
             crypto.randomUUID(),
           ),
