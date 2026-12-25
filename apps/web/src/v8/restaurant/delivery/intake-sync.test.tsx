@@ -768,7 +768,8 @@ describe('再開をこの画面から送れないサービスと、記録でき�
   })
 
   it('届いた操作を記録できていない時は［確かめました］を出さず、押し直してもらう', async () => {
-    await open(listed({ demaecan: { ...EXPIRED, version: 3, checkMark: 2, sync: 'needs_check', checkReason: 'unsaved',
+    // 期限の過ぎていない停止でも出さない（期限が過ぎた時はもともと出さない）。
+    await open(listed({ demaecan: { ...STOPPED, version: 3, checkMark: 2, sync: 'needs_check', checkReason: 'unsaved',
       checkMessage: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください' } }))
     expect(screen.getByText('確かめたら、もう一度［止める］か［再開］を押してください。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '出前館の受付を確かめました' })).toBeNull()
