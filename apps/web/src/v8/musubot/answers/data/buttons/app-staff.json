@@ -1,0 +1,8 @@
+{"sources":[
+{"screens":["/staff/email-change"],"buttons":[
+{"id":"bf1acc745ec","revision":"abb50b1f","label":"変更を確定する","place":"メールアドレスの変更の画面（確認メールから開く）","what":"新しいメールアドレスへの変更を決めます。","after":"すぐに変わり、前のアドレスにも知らせが届きます。リンクは一度だけ使えます。"}
+]},
+{"screens":["/staff/invite"],"buttons":[
+{"id":"be50c3ad56a","revision":"57b88744","label":"参加する","place":"管理画面への招待の画面（招待メールから開く）","what":"招待を受けて、メールアドレスの確認を終えます。","after":"続けて届くメールから、LINEとの連携を行ってください。"}
+]}
+]}

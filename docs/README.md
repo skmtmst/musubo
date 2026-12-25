@@ -45,6 +45,9 @@
 - [マイルの閲覧専用操作の修正履歴](release-log/unreleased/600-kenta-mileage-viewer-save.md)
 - [店の比較の店の組絞り込みの修正履歴](release-log/unreleased/607-kenta-c18-store-pool-1221.md)
 - [通知の受け取り方の動き](../apps/web/src/v8/settings/push/BEHAVIOR.md)
+- [むすぼん（右下の案内役）の動き](../apps/web/src/v8/musubot/BEHAVIOR.md)
+- [むすぼん（右下の案内役）のコード案内](../apps/web/src/v8/musubot/README.md)
+- [むすぼん（右下の案内役）の反映履歴](release-log/unreleased/691-claude-musubot.md)
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
 - [座席・卓管理の表示修正](release-log/unreleased/630-kenta-restaurant-tables.md)
 - [飲食店の案内文と設定の道順の修正](release-log/unreleased/631-kenta-restaurant-wording.md)
@@ -610,6 +613,7 @@
 - [LINE Harness Plugin Template](../packages/plugin-template/README.md)
 - [文書の入口とリンクの検査](../scripts/docs/README.md)
 - [画面確認の道具](../scripts/visual-qa/README.md)
+- [ムスボットのボタンの説明を調べる台本](../scripts/musubot/README.md)
 - [お客さまのデザインの見本と実際の LIFF の一致を確かめる手順](../scripts/visual-qa/liff-preview-match/README.md) — 撮影と測定の手順、確認 2026-12-10。
 
 - [cleanup-f01-1019.md](qa/cleanup-f01-1019.md)
