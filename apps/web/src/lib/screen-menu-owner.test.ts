@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { HQ_MENU_SECTIONS, MENU_SECTIONS, SCREEN_MENU_OWNER, menuOwnerForScreen } from './menu'
+import {
+  HQ_MENU_SECTIONS,
+  MENU_SECTIONS,
+  SCREEN_MENU_OWNER,
+  SIDEBAR_ACTIVE_MENU_OWNER,
+  menuOwnerForScreen,
+  sidebarMenuOwnerForScreen,
+} from './menu'
 
 /**
  * #984 LAY-15: 画面 → 左メニューの所属。
@@ -25,12 +32,17 @@ describe('画面→メニュー所属の正本（#984 LAY-15）', () => {
   it('所属先の項目がメニューに実在する', () => {
     // 統括の画面（/accounts/new など）は統括の左メニューの項目に属する。
     const ids = new Set([...MENU_SECTIONS, ...HQ_MENU_SECTIONS].flatMap((section) => section.items.map((item) => item.id)))
-    for (const [screen, owner] of Object.entries(SCREEN_MENU_OWNER)) {
+    for (const [screen, owner] of [...Object.entries(SCREEN_MENU_OWNER), ...Object.entries(SIDEBAR_ACTIVE_MENU_OWNER)]) {
       const candidates = typeof owner === 'string' ? [owner] : owner
       for (const id of candidates) {
         expect(ids.has(id), `${screen} の所属先 ${id} がメニューに無い`).toBe(true)
       }
     }
+  })
+
+  it('管理者限定の統合ユーザー入口は門のメニュー所属に含めず、左メニュー現在地だけ「友だち」を選ぶ', () => {
+    expect(menuOwnerForScreen('/users', '')).toBeUndefined()
+    expect(sidebarMenuOwnerForScreen('/users', '')).toEqual(['friends'])
   })
 
   it('LINEアカウントの登録は統括の「アカウント」が選ばれる', () => {

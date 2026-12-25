@@ -55,7 +55,7 @@ vi.mock('@/lib/api', async (orig) => {
 import UsersV8 from './users-screen'
 import MergedUsersV8 from '@/v8/friends/merged/merged'
 import MergedPersonDetailViewV8 from '@/components/merged-person/merged-person-detail-v8'
-import { menuOwnerForScreen } from '@/lib/menu'
+import { menuOwnerForScreen, sidebarMenuOwnerForScreen } from '@/lib/menu'
 
 const SAMPLE_ROW = {
   identityKey: 'uid:person-sample-1',
@@ -136,7 +136,8 @@ describe('統合ユーザー一覧の共通型と権限表示', () => {
     expect(container.querySelector('[data-template-region="pagination"]')?.textContent).toContain('1人中 1〜1人')
     expect(screen.getByRole('navigation', { name: '友だちの画面' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'CSVで書き出す・取り込む' }).getAttribute('href')).toBe('/friends/migrations')
-    expect(menuOwnerForScreen('/users', '')).toEqual(['friends'])
+    expect(menuOwnerForScreen('/users', '')).toBeUndefined()
+    expect(sidebarMenuOwnerForScreen('/users', '')).toEqual(['friends'])
     expect(fx.pageTitle).toHaveBeenLastCalledWith('統合ユーザー')
     expect(fx.pageCrumbs).toHaveBeenLastCalledWith([{ label: '友だち', href: '/friends' }])
 
