@@ -84,12 +84,20 @@ export type MenuPortalProps = {
    */
   className?: string
   /**
+   * className を渡さない時に器が持つ角丸。中の面の角丸と同じ値を選ぶ（器の丸い箱が面の角と影をそろえて切る）。
+   * 既定は card。
+   */
+  radius?: MenuPortalRadius
+  /**
    * Esc で閉じずに別のことをするとき（フォルダを選ぶ欄の「名前を入れる」板から一覧へ戻る）。
    * 渡さなければ Esc は onClose。
    */
   onEscape?: () => void
   children: ReactNode
 }
+
+/** 器の角丸。中の面が使う角丸の値と同じ名前。 */
+export type MenuPortalRadius = 'card' | 'panel' | 'control' | 'menu-item'
 
 export type MenuPortalRect = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width'>
 
@@ -156,6 +164,7 @@ export default function MenuPortal({
   onClose,
   getPositionRect,
   className,
+  radius = 'card',
   onEscape,
   onReady,
   children,
@@ -411,9 +420,9 @@ export default function MenuPortal({
     <div
       ref={panelRef}
       // 静的に読める形にする（直書き借金の見張り）。重なりの数字と
-      // 画面端の上限は style へ。見た目（白地・角丸・浮きの影）は子が持つ。
+      // 画面端の上限は style へ。白地と枠は子、浮きの影と角丸は器が持つ（子の影は器の箱に切られるため）。
       // 高さの上限と続きの影だけは器が持つ（子は自分の上限を外す）。
-      className={`fixed min-w-0 ${styles.motion}${className ? ` ${className}` : ''}`}
+      className={`fixed min-w-0 ${styles.motion} ${className ?? styles.floatSurface}`}
       data-menu-portal=""
       data-ready={Boolean(geometry)}
       data-origin={geometry?.origin}
@@ -432,8 +441,9 @@ export default function MenuPortal({
       // 開く動きの起点（押した角）を部品の CSS が決めるための印。
       data-align={align}
       data-has-more={hasMore ? 'true' : 'false'}
+      data-radius={className ? undefined : radius}
       style={{
-        ...(className && hasMore ? ({ '--menu-portal-more': MORE_SHADOW } as CSSProperties) : null),
+        ...(hasMore ? ({ '--menu-portal-more': MORE_SHADOW } as CSSProperties) : null),
         top: geometry?.top ?? 0,
         left: geometry?.left ?? 0,
         width: geometry?.width,
@@ -444,9 +454,7 @@ export default function MenuPortal({
         maxHeight: geometry?.maxHeight,
         overflowY: 'auto',
         overscrollBehavior: 'contain',
-        // 下に続きがある間だけ下端の影（続きの目印）。
-        // 見た目を器に持たせたとき（className）は、class が --menu-portal-more を重ねる。
-        boxShadow: className ? undefined : hasMore ? MORE_SHADOW : undefined,
+        // 下に続きがある間だけの下端の影（続きの目印）は、class が --menu-portal-more を浮きの影と重ねる。
         // 測る前の一瞬だけ隠す（左上へのちらつき防止）。
         visibility: geometry ? undefined : 'hidden',
       }}

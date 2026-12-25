@@ -52,6 +52,8 @@ export default function InboxFilterPanel({
   open,
   value,
   operators,
+  operatorsStatus,
+  onRetryOperators,
   unassignedUnreadCount = null,
   assigneeUnread = null,
   assigneeUnreadStatus = 'loading',
@@ -67,6 +69,9 @@ export default function InboxFilterPanel({
   open: boolean
   value: InboxFilterValue
   operators: { id: string; name: string }[]
+  /** 担当者の一覧の読み込みの状態。渡した時だけ、読み込み中・失敗を欄に出す。 */
+  operatorsStatus?: 'loading' | 'ready' | 'error'
+  onRetryOperators?: () => void
   /** 未取得・取得失敗は null。取得済みの0件とは区別する。 */
   unassignedUnreadCount?: number | null
   /** 担当者ごとの未読数。未取得・失敗時は名前の後ろを「—」にする。 */
@@ -144,6 +149,9 @@ export default function InboxFilterPanel({
             <div className="mt-1.5">
               <EntitySelect clearable size="full" confirmLabel="選択する"
                 aria-label="担当者で絞り込む"
+                noun="担当者"
+                candidatesStatus={operatorsStatus} candidatesFixed={['unassigned']}
+                onRetryCandidates={onRetryOperators}
                 placeholder="すべて"
                 value={value.assignee === 'all' ? '' : value.assignee}
                 onChange={(next) => set({ assignee: next || 'all' })}
@@ -242,7 +250,7 @@ export default function InboxFilterPanel({
       </section>
     </div>
   )
-  return anchorRef ? <MenuPortal open={open} align="start" placement="down" getAnchor={() => anchorRef.current} getPositionRect={() => {
+  return anchorRef ? <MenuPortal open={open} align="start" placement="down" radius="panel" getAnchor={() => anchorRef.current} getPositionRect={() => {
     const anchor = anchorRef.current?.getBoundingClientRect()
     if (!anchor) return null
     const list = anchorRef.current?.closest('[data-inbox-v4="conversation-list"]')?.getBoundingClientRect()

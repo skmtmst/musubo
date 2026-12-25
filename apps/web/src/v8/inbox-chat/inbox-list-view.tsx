@@ -74,6 +74,8 @@ type Props = {
   statusFilter: StatusFilter
   assigneeFilter: string
   operators: { id: string; name: string; }[]
+  operatorsStatus?: 'loading' | 'ready' | 'error'
+  retryOperators?: () => void
   savingView: boolean
   setSavedViewName: Dispatch<SetStateAction<string>>
   createSavedView: (draft?: SavedViewDraft) => Promise<SavedViewSaveResult>
@@ -115,7 +117,7 @@ type Props = {
   staffRole: string | null
 }
 
-export default function InboxList({ selectedInstagramKey, handleSelectInstagram, handleSelectAccountEmail, unreadOnly, selectedChatId, selectedThreadId, setFilterOpen, filterOpen, setSavedViewsOpen, setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId, savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen, savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter, dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators, savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter, setAssigneeFilter, setUnreadOnly, channel, router, nameQuery, setNameQuery, assigneeUnreadStatus, assigneeUnread, listScrollRef, emailError, loadEmails, chatListFailed, loadChats, emailItems, chats, handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters, clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder, channelTabs, unconfiguredChannel, channelSetupInList, staffRole }: Props) {
+export default function InboxList({ selectedInstagramKey, handleSelectInstagram, handleSelectAccountEmail, unreadOnly, selectedChatId, selectedThreadId, setFilterOpen, filterOpen, setSavedViewsOpen, setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId, savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen, savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter, dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators, operatorsStatus, retryOperators, savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter, setAssigneeFilter, setUnreadOnly, channel, router, nameQuery, setNameQuery, assigneeUnreadStatus, assigneeUnread, listScrollRef, emailError, loadEmails, chatListFailed, loadChats, emailItems, chats, handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters, clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder, channelTabs, unconfiguredChannel, channelSetupInList, staffRole }: Props) {
   // 緑の点は目で見る印。読み上げには名前で絞り込み中を伝える。
   const savedSearchLabel = hasInboxFilters ? '保存した検索（絞り込み中）' : '保存した検索'
   // 並びは題の横の印から選ぶ。選んだ並びは吹き出しとメニューの ✓ で分かるようにする。
@@ -169,7 +171,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
             <Bookmark aria-hidden size={16} />
             {hasInboxFilters ? <span aria-hidden="true" className={styles.toolDot} /> : null}
           </IconButton>
-          <MenuPortal open={savedViewsOpen} align="start" getAnchor={() => savedSearchRef.current} onClose={() => setSavedViewsOpen(false)}>
+          <MenuPortal open={savedViewsOpen} align="start" radius="panel" getAnchor={() => savedSearchRef.current} onClose={() => setSavedViewsOpen(false)}>
             <SavedSearchMenuSurface data-saved-views-panel>
               <p className="text-ink text-sm font-bold">保存した検索</p>
               <div className="mt-3 space-y-1">
@@ -291,6 +293,8 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
           favorite: true,
         }}
         operators={operators}
+        operatorsStatus={operatorsStatus}
+        onRetryOperators={retryOperators}
         existingNames={savedViews.map((view) => view.name)}
         saving={savingView}
         onSave={async (draft) => {
@@ -317,6 +321,8 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
         slaEnabled={slaEnabled}
         quickCounts={quickCountsNow && slaEnabled ? { ...quickCountsNow, overdue: overdueTotal } : quickCountsNow}
         operators={operators}
+        operatorsStatus={operatorsStatus}
+        onRetryOperators={retryOperators}
         assigneeUnread={assigneeUnread}
         assigneeUnreadStatus={assigneeUnreadStatus}
         onChange={(next) => {
