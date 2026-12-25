@@ -109,6 +109,11 @@
   .cardMeta:has([data-booking-guests]) > [data-booking-source], .cardMeta [data-booking-warning-text] { display: none; }
   :root [data-placement='timeline'] .cardMeta svg[data-booking-warning-mark] { display: block; width: var(--space-16); height: var(--space-16); flex: none; }
 }
+/* 補足の文まで出せる幅では、状態の札を縮めず、長い注意の文を先に省略する。 */
+@container booking-card (min-width: 14.001rem) {
+  .cardMeta > .label { flex-shrink: 0; }
+  .cardMeta > [data-booking-warning] { flex-shrink: 1; min-width: 0; overflow: hidden; }
+}
 /* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さ、状態は枠の線と説明で分かる）。90分の帯（最小の表示幅で内側159px）は名前と札がどちらも入るので、畳まない。 */
 @container booking-card (max-width: 9.75rem) {
   .cardHeading:has(+ .cardDetails > [data-booking-start]) > .time { display: none; }
