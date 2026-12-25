@@ -10,13 +10,13 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
-import ListToolbar from '@/components/shared/list-toolbar'
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
-import { ActionCell, DataTable, DateCell, RowNameButton, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
+import { DataTable, DateCell, RowNameButton, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -39,16 +39,16 @@ const UID_STATUS = {
 } as const
 
 export default function UsersV8() {
-  usePageTitle('統合ユーザー')
   const u = useMergedUsers()
   const staffRole = useStaffRole()
   const canManage = canManageRole(staffRole)
   const isReadOnly = staffRole !== null && !canManage
   const manageLockedReason = usePermissionLockReason(canManage, 'manager')
   const [openedPersonId, setOpenedPersonId] = useState<string | null>(null)
+  usePageTitle(openedPersonId ? '統合ユーザーの詳細' : '統合ユーザー')
   usePageCrumbs(openedPersonId
-    ? [{ label: 'ホーム', href: '/' }, { label: '友だち', href: '/friends' }, { label: '統合ユーザー', href: '/users', onSelect: () => requestUnsavedAction(() => setOpenedPersonId(null)) }]
-    : [{ label: 'ホーム', href: '/' }, { label: '友だち', href: '/friends' }])
+    ? [{ label: '友だち', href: '/friends' }, { label: '統合ユーザー', href: '/users', onSelect: () => requestUnsavedAction(() => setOpenedPersonId(null)) }]
+    : [{ label: '友だち', href: '/friends' }])
   const [expanded, setExpanded] = useState<string | null>(null)
 
   const summary = useUsersSummary()
@@ -167,58 +167,56 @@ export default function UsersV8() {
       )}
       notice={u.exportError ? <Notice tone="danger">{u.exportError}</Notice> : undefined}
       toolbar={(
-        <ListToolbar
-          search={{
-            label: '統合ユーザーを検索',
-            value: u.q,
-            onChange: u.setQ,
-            placeholder: '名前・メール・電話で探す',
-            width: 220,
-          }}
-          filters={(
-            <>
-              <SaveErrorField names={['uid', 'u.uid']}>
-                <Select
-                  aria-label="UID連携で絞り込む"
-                  label="UID連携"
-                  size="content"
-                  value={u.uid}
-                  onChange={u.setUid}
-                  options={[
-                    { value: '', label: 'UID：すべて' },
-                    { value: 'linked', label: 'UID：連携済み' },
-                    { value: 'unlinked', label: 'UID：未連携・要確認' },
-                  ]}
-                />
-              </SaveErrorField>
-              <SaveErrorField names={['account', 'u.account']}>
-                <EntitySelect
-                  kind="line_account"
-                  aria-label="所属アカウントで絞り込む"
-                  label="所属アカウント"
-                  valuePrefix="所属アカウント"
-                  size="content"
-                  value={u.account}
-                  onChange={u.setAccount}
-                  options={[
-                    { value: '', label: '所属アカウント：すべて' },
-                    ...u.accountOptions.map((a) => ({ ...entityOptionMetadata(a), value: a.id, label: a.name })),
-                  ]}
-                />
-              </SaveErrorField>
-              <SaveErrorField names={['onlyDups', 'u.onlyDups', 'only_dups', 'u.only_dups']}>
-                <Checkbox
-                  checked={u.onlyDups}
-                  onCheckedChange={u.setOnlyDups}
-                >
-                  複数アカウントのみ
-                </Checkbox>
-              </SaveErrorField>
-            </>
-          )}
-          trailing={(
-            <>
-              <span className={styles.countText}>
+        <ListToolbarFrame>
+          <ListToolbarRow>
+            <ListToolbarSearchSlot
+              width={220}
+              search={{
+                label: '統合ユーザーを検索',
+                value: u.q,
+                onChange: u.setQ,
+                placeholder: '名前・メール・電話で探す',
+              }}
+            />
+            <SaveErrorField names={['uid', 'u.uid']}>
+              <Select
+                aria-label="UID連携で絞り込む"
+                label="UID連携"
+                size="content"
+                value={u.uid}
+                onChange={u.setUid}
+                options={[
+                  { value: '', label: 'すべて' },
+                  { value: 'linked', label: '連携済み' },
+                  { value: 'unlinked', label: '未連携・要確認' },
+                ]}
+              />
+            </SaveErrorField>
+            <SaveErrorField names={['account', 'u.account']}>
+              <EntitySelect
+                kind="line_account"
+                aria-label="所属アカウントで絞り込む"
+                label="所属アカウント"
+                valuePrefix="所属アカウント"
+                size="content"
+                value={u.account}
+                onChange={u.setAccount}
+                options={[
+                  { value: '', label: '所属アカウント：すべて' },
+                  ...u.accountOptions.map((a) => ({ ...entityOptionMetadata(a), value: a.id, label: a.name })),
+                ]}
+              />
+            </SaveErrorField>
+            <SaveErrorField names={['onlyDups', 'u.onlyDups', 'only_dups', 'u.only_dups']}>
+              <Checkbox
+                checked={u.onlyDups}
+                onCheckedChange={u.setOnlyDups}
+              >
+                複数アカウントのみ
+              </Checkbox>
+            </SaveErrorField>
+            <ListToolbarEnd>
+              <span className={styles.countText} aria-label="表示件数">
                 {u.loading && u.total === 0 ? '更新中…' : u.error ? '—人' : `${formatNumber(u.total)}人`}
               </span>
               <Button
@@ -233,9 +231,9 @@ export default function UsersV8() {
                 <Download size={16} aria-hidden="true" />
                 CSVで書き出す
               </Button>
-            </>
-          )}
-        />
+            </ListToolbarEnd>
+          </ListToolbarRow>
+        </ListToolbarFrame>
       )}
       pagination={u.total > 0 && !u.error ? (
         <ListPager>
@@ -254,8 +252,8 @@ export default function UsersV8() {
     >
       <DataTable aria-label="統合ユーザーの一覧">
         <colgroup>
+          <col className={styles.colPerson} />
           <col />
-          <col className={styles.colFriends} />
           <col className={styles.colState} />
           <col className={styles.colDate} />
           <col className={styles.colAction} />
@@ -266,7 +264,7 @@ export default function UsersV8() {
             <Th>結び付いた友だち</Th>
             <Th>状態</Th>
             <Th>最終接触</Th>
-            <Th>操作</Th>
+            <Th showActionLabel>操作</Th>
           </TableHeadRow>
         </thead>
         <tbody>
@@ -350,9 +348,9 @@ export default function UsersV8() {
                   </span>
                 </Td>
                 <DateCell>{formatDateTime(row.lastActivityAt)}</DateCell>
-                <ActionCell>
+                <Td>
                   {personId ? (
-                    <Button type="button" variant="text" size="inline" onClick={() => openPerson(personId)}>
+                    <Button type="button" variant="text" size="inline" align="start" onClick={() => openPerson(personId)}>
                       詳細を見る →
                     </Button>
                   ) : (
@@ -360,19 +358,20 @@ export default function UsersV8() {
                       type="button"
                       variant="text"
                       size="inline"
+                      align="start"
                       onClick={() => setExpanded((current) => (current === row.identityKey ? null : row.identityKey))}
                     >
                       {expanded === row.identityKey ? '閉じる' : '開く'}
                     </Button>
                   )}
-                </ActionCell>
+                </Td>
               </Tr>
             )
             if (expanded !== row.identityKey || personId) return [main]
             return [
               main,
-              <tr key={`${row.identityKey}-detail`} className={styles.detailRow}>
-                <td colSpan={5}>
+              <Tr key={`${row.identityKey}-detail`}>
+                <Td colSpan={5}>
                   <div className={styles.detailGrid}>
                     <div>
                       <p className={styles.detailHeading}>登録アカウント</p>
@@ -394,8 +393,8 @@ export default function UsersV8() {
                       {row.xUsername ? <p>{`X：@${row.xUsername}`}</p> : null}
                     </div>
                   </div>
-                </td>
-              </tr>,
+                </Td>
+              </Tr>,
             ]
           })}
         </tbody>

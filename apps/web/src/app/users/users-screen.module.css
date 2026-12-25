@@ -1,7 +1,7 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
-  .colFriends {
-    width: var(--tpl-fr-mu-col-friends);
+  .colPerson {
+    width: var(--tpl-fr-search-sm);
   }
 
   .colState {
@@ -13,7 +13,7 @@
   }
 
   .colAction {
-    width: var(--tpl-fr-dup-col-action);
+    width: var(--tpl-fr-mig-col-action);
   }
 
   .person {
@@ -65,15 +65,13 @@
     padding: var(--tpl-fr-state-pad);
   }
 
-  .detailRow td {
-    padding: var(--polish-space-field) var(--polish-space-section);
-    background: var(--color-canvas-sunken);
-  }
-
   .detailGrid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--polish-space-card);
+    padding: var(--polish-space-field);
+    border-radius: var(--radius-control);
+    background: var(--color-canvas-sunken);
     color: var(--color-ink-secondary);
     font-size: var(--text-body);
   }
@@ -113,5 +111,23 @@
 
   .contactLines p {
     margin: 0;
+  }
+
+  @container v8-page (max-width: 1000px) {
+    .colPerson {
+      width: var(--tpl-fr-search-xs);
+    }
+
+    .colState {
+      width: var(--tpl-fr-dup-n-col-evidence);
+    }
+
+    .colDate {
+      width: var(--tpl-fr-mig-col-action);
+    }
+
+    .colAction {
+      width: var(--tpl-fr-mig-col-state);
+    }
   }
 }

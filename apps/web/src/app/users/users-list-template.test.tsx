@@ -12,6 +12,8 @@ const fx = vi.hoisted(() => ({
   accountsList: vi.fn(),
   stats: vi.fn(),
   personGet: vi.fn(),
+  pageTitle: vi.fn(),
+  pageCrumbs: vi.fn(),
 }))
 
 vi.mock('next/link', () => ({
@@ -24,7 +26,11 @@ vi.mock('next/navigation', async () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/users',
 }))
-vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/components/shell/page-chrome', async () => ({
+  ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(),
+  usePageTitle: (title: string | null | undefined) => fx.pageTitle(title),
+  usePageCrumbs: (crumbs: unknown) => fx.pageCrumbs(crumbs),
+}))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '見本本店', isActive: true }], loading: false }),
 }))
@@ -49,6 +55,7 @@ vi.mock('@/lib/api', async (orig) => {
 import UsersV8 from './users-screen'
 import MergedUsersV8 from '@/v8/friends/merged/merged'
 import MergedPersonDetailViewV8 from '@/components/merged-person/merged-person-detail-v8'
+import { menuOwnerForScreen } from '@/lib/menu'
 
 const SAMPLE_ROW = {
   identityKey: 'uid:person-sample-1',
@@ -129,6 +136,26 @@ describe('統合ユーザー一覧の共通型と権限表示', () => {
     expect(container.querySelector('[data-template-region="pagination"]')?.textContent).toContain('1人中 1〜1人')
     expect(screen.getByRole('navigation', { name: '友だちの画面' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'CSVで書き出す・取り込む' }).getAttribute('href')).toBe('/friends/migrations')
+    expect(menuOwnerForScreen('/users', '')).toEqual(['friends'])
+    expect(fx.pageTitle).toHaveBeenLastCalledWith('統合ユーザー')
+    expect(fx.pageCrumbs).toHaveBeenLastCalledWith([{ label: '友だち', href: '/friends' }])
+
+    const uidSelect = screen.getByRole('button', { name: 'UID連携で絞り込む' })
+    expect(uidSelect.textContent?.replace(/\s+/g, '')).toBe('UID連携：すべて')
+    fireEvent.click(uidSelect)
+    expect(await screen.findByRole('option', { name: '連携済み' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: '未連携・要確認' })).toBeTruthy()
+    fireEvent.click(uidSelect)
+
+    fireEvent.click(screen.getByRole('button', { name: '詳細を見る →' }))
+    await screen.findByText('同じ人に重なって届かないようにする')
+    expect(fx.pageTitle).toHaveBeenLastCalledWith('統合ユーザーの詳細')
+    const detailCrumbs = fx.pageCrumbs.mock.calls.at(-1)?.[0] as Array<{ label: string; href?: string; onSelect?: () => void }>
+    expect(detailCrumbs.map((c) => c.label)).toEqual(['友だち', '統合ユーザー'])
+    await waitFor(() => {
+      detailCrumbs[1]?.onSelect?.()
+    })
+    await screen.findByText('見本 太郎')
 
     fx.usersList.mockResolvedValue({
       success: true,

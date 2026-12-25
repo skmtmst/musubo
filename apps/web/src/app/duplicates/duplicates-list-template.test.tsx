@@ -128,10 +128,21 @@ describe('重複検出一覧の共通型と権限表示', () => {
     await screen.findByText('見本 太郎')
 
     expect(container.querySelector('[data-page-template="list"]')).not.toBeNull()
+    expect(container.querySelector('[data-template-region="stats"] [data-design-part="notice"]')).not.toBeNull()
     expect(container.querySelector('[data-template-region="stats"] [data-design-node="G9C4Uw"]')).not.toBeNull()
-    expect(container.querySelector('[data-template-region="notice"] [data-design-part="notice"]')).not.toBeNull()
     expect(container.querySelector('[data-template-region="toolbar"] [data-shared-part="list-toolbar"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-shared-part="list-table"]').length).toBe(3)
+    const candidateTable = screen.getByRole('table', { name: '重複の候補' })
+    expect(Array.from(candidateTable.querySelectorAll('thead th')).map((th) => th.textContent?.trim())).toEqual([
+      '候補',
+      '確からしさ',
+      '一致した根拠',
+      'アカウント',
+      '最終更新',
+      '操作',
+    ])
+    expect(screen.getByRole('link', { name: '見本 太郎' }).getAttribute('href')).toBe('/friends/identity-candidates?id=cand-sample-1')
+    expect(screen.getByRole('link', { name: '見本 たろう' }).getAttribute('href')).toBe('/friends/identity-candidates?id=cand-sample-1')
     expect(screen.getByRole('navigation', { name: '友だちの画面' })).toBeTruthy()
     expect(screen.getByRole('link', { name: '根拠を確認 →' }).getAttribute('href')).toBe('/friends/identity-candidates?id=cand-sample-1')
     expect(screen.getByRole('link', { name: 'CSVで書き出す・取り込む' }).getAttribute('href')).toBe('/friends/migrations')

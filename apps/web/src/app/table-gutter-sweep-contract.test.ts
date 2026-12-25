@@ -100,15 +100,7 @@ describe('表の外側の余白の洗い出し', () => {
     expect(css).toMatch(/\.table td\.td:last-child[^{]*\{[^}]*padding-right: var\(--tpl-fr-cell-inset\)/)
   })
 
-  it('/duplicates：外側は見出しの余白にそろえ、操作は右へ寄せる', () => {
-    const body = code(read("app/duplicates/list-screen.tsx"))
-    expect(body).toContain('<Th showActionLabel>操作</Th>')
-    expect(read("app/friends/friends-v8.module.css")).toContain('.table td')
-    // 操作のリンク・色・折り返しは text-button-style.test.mjs で実ページを描き、故障と復元も確かめる。
-    expect(body).toContain('candidate.left.label')
-    expect(body).toContain('candidate.right.label')
-
-  })
+  // /duplicates は共通 DataTable を使い、見出しと候補・操作リンクは duplicates-list-template.test.tsx の実描画と text-button-style.test.mjs の実ページ計測で確かめる。
 
   it('/tags・/tags/folders/new：先頭列と操作列の外側をそろえる', () => {
     const body = code(read('v8', 'tags', 'tags-tab.tsx'))

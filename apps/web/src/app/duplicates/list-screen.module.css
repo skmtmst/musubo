@@ -28,10 +28,11 @@
     width: var(--tpl-fr-dup-col-num-last);
   }
 
-  .noticeStack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--polish-space-field);
+  .trailingMeta {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tpl-chip-h);
+    gap: var(--tpl-toolbar-gap);
   }
 
   .metaText {

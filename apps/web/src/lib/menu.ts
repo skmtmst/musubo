@@ -329,6 +329,7 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
   '/booking/staff': 'booking-menus',
   '/booking/staff/new': 'booking-menus',
   '/duplicates': 'friends',
+  '/users': 'friends',
   // 他サイトを閉じる作業は、予約枠・在庫か予約台帳のどちらかを任された人が開ける。
   '/restaurant-test/close-tasks': ['restaurant-inventory', 'restaurant-reservations'],
 }

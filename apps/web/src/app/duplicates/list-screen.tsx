@@ -9,13 +9,13 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
-import ListToolbar from '@/components/shared/list-toolbar'
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
-import { ActionCell, DataTable, DateCell, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
+import { DataTable, DateCell, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import TextLink from '@/components/shared/text-link'
 import TruncatedText from '@/components/shared/truncated-text'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
@@ -32,7 +32,7 @@ const CONFIDENCE_LABEL = { very_high: '最高', high: '高', medium: '中', low:
 
 export default function DuplicatesV8() {
   usePageTitle('重複検出')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち', href: '/friends' }])
+  usePageCrumbs([{ label: '友だち', href: '/friends' }])
   const d = useDuplicatesData()
   const staffRole = useStaffRole()
   const canManage = canManageRole(staffRole)
@@ -108,70 +108,70 @@ export default function DuplicatesV8() {
         />
       )}
       stats={(
-        <KpiBand data-design-node="G9C4Uw" gridClassName="grid grid-cols-4">
-          <KpiCard
-            presentation="band"
-            icon={<Inbox size={16} aria-hidden="true" />}
-            loading={d.loading}
-            title="重複候補"
-            value={null}
-            valueText={d.duplicateTotalText.replace(/組$/u, '')}
-            valueTextWithUnit={/組$/u.test(d.duplicateTotalText)}
-            unit="組"
-            detail={d.loading && d.statusCounts === null ? '' : kpiCandidateDetail}
-          />
-          <KpiCard
-            presentation="band"
-            icon={<Inbox size={16} aria-hidden="true" />}
-            loading={d.loading}
-            title="確認済み"
-            value={d.statusCounts !== null ? d.statusCounts.linked ?? 0 : null}
-            unit="組"
-            help="統合ユーザーに紐付け済みの組数です"
-            helpDisplay="question"
-            detail={d.statusCounts !== null ? '統合ユーザーに紐付け済みの組数です' : d.loading ? '' : '読み込めませんでした'}
-          />
-          <KpiCard
-            presentation="band"
-            icon={<Inbox size={16} aria-hidden="true" />}
-            loading={d.loading}
-            title="重複配信の削減"
-            value={null}
-            unit=""
-            help="配信前プレビューの実績を接続したあと、重複分を除いた削減の見込みをここに表示します。"
-            helpDisplay="question"
-            detail="配信実績の接続を待っています"
-          />
-          <KpiCard
-            presentation="band"
-            icon={<Inbox size={16} aria-hidden="true" />}
-            loading={d.loading}
-            title="1配信あたりの無駄"
-            value={null}
-            valueText={d.data ? `¥${formatNumber(d.data.wastedPerBroadcastYen)}` : '—'}
-            unit=""
-            help="重複している友だち登録の数に1通あたりの単価を掛けた見積りです。実際に送った配信の実績ではありません。"
-            helpDisplay="question"
-            detail={d.data ? `¥${formatNumber(d.data.msgUnitYen)}/通の見積り` : d.loading ? '' : '読み込めませんでした'}
-          />
-        </KpiBand>
-      )}
-      notice={statsNotice ? (
-        <div className={styles.noticeStack}>
+        <>
           {infoNotice}
-          {statsNotice}
-        </div>
-      ) : infoNotice}
+          <KpiBand data-design-node="G9C4Uw" gridClassName="grid grid-cols-4">
+            <KpiCard
+              presentation="band"
+              icon={<Inbox size={16} aria-hidden="true" />}
+              loading={d.loading}
+              title="重複候補"
+              value={null}
+              valueText={d.duplicateTotalText.replace(/組$/u, '')}
+              valueTextWithUnit={/組$/u.test(d.duplicateTotalText)}
+              unit="組"
+              detail={d.loading && d.statusCounts === null ? '' : kpiCandidateDetail}
+            />
+            <KpiCard
+              presentation="band"
+              icon={<Inbox size={16} aria-hidden="true" />}
+              loading={d.loading}
+              title="確認済み"
+              value={d.statusCounts !== null ? d.statusCounts.linked ?? 0 : null}
+              unit="組"
+              help="統合ユーザーに紐付け済みの組数です"
+              helpDisplay="question"
+              detail={d.statusCounts !== null ? '統合ユーザーに紐付け済みの組数です' : d.loading ? '' : '読み込めませんでした'}
+            />
+            <KpiCard
+              presentation="band"
+              icon={<Inbox size={16} aria-hidden="true" />}
+              loading={d.loading}
+              title="重複配信の削減"
+              value={null}
+              unit=""
+              help="配信前プレビューの実績を接続したあと、重複分を除いた削減の見込みをここに表示します。"
+              helpDisplay="question"
+              detail="配信実績の接続を待っています"
+            />
+            <KpiCard
+              presentation="band"
+              icon={<Inbox size={16} aria-hidden="true" />}
+              loading={d.loading}
+              title="1配信あたりの無駄"
+              value={null}
+              valueText={d.data ? `¥${formatNumber(d.data.wastedPerBroadcastYen)}` : '—'}
+              unit=""
+              help="重複している友だち登録の数に1通あたりの単価を掛けた見積りです。実際に送った配信の実績ではありません。"
+              helpDisplay="question"
+              detail={d.data ? `¥${formatNumber(d.data.msgUnitYen)}/通の見積り` : d.loading ? '' : '読み込めませんでした'}
+            />
+          </KpiBand>
+        </>
+      )}
+      notice={statsNotice}
       toolbar={(
-        <ListToolbar
-          search={{
-            label: '名前・メール・電話で探す',
-            value: d.query,
-            onChange: d.setQuery,
-            placeholder: '名前・メール・電話で探す',
-            width: 220,
-          }}
-          filters={(
+        <ListToolbarFrame>
+          <ListToolbarRow>
+            <ListToolbarSearchSlot
+              width={220}
+              search={{
+                label: '名前・メール・電話で探す',
+                value: d.query,
+                onChange: d.setQuery,
+                placeholder: '名前・メール・電話で探す',
+              }}
+            />
             <SaveErrorField names={['status', 'd.status']}>
               <Select
                 aria-label="状態で絞り込む"
@@ -188,18 +188,18 @@ export default function DuplicatesV8() {
                 ]}
               />
             </SaveErrorField>
-          )}
-          trailing={(
-            <>
-              {d.data?.computedAt ? (
-                <span className={styles.metaText}>{`${formatRelative(d.data.computedAt)}に見直した`}</span>
-              ) : null}
-              <span className={styles.countText}>
-                {d.candidatesLoading && d.candidateTotal === 0 ? '更新中…' : `${formatNumber(d.candidateTotal)}組`}
+            <ListToolbarEnd>
+              <span className={styles.trailingMeta} aria-label="表示件数">
+                {d.data?.computedAt ? (
+                  <span className={styles.metaText}>{`${formatRelative(d.data.computedAt)}に見直した`}</span>
+                ) : null}
+                <span className={styles.countText}>
+                  {d.candidatesLoading && d.candidateTotal === 0 ? '更新中…' : `${formatNumber(d.candidateTotal)}組`}
+                </span>
               </span>
-            </>
-          )}
-        />
+            </ListToolbarEnd>
+          </ListToolbarRow>
+        </ListToolbarFrame>
       )}
     >
       <DataTable aria-label="重複の候補">
@@ -312,11 +312,11 @@ export default function DuplicatesV8() {
                   <TruncatedText value={accountsText} />
                 </Td>
                 <DateCell>{formatDateTime(candidate.reviewedAt ?? candidate.detectedAt)}</DateCell>
-                <ActionCell>
+                <Td>
                   <TextLink inline href={href}>
                     根拠を確認 →
                   </TextLink>
-                </ActionCell>
+                </Td>
               </Tr>
             )
           })}
