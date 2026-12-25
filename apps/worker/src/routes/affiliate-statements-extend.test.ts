@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineClient } from '@line-crm/line-sdk';
-import { getAffiliateStatementDownload, getClosedAccountSettlement } from '@line-crm/db';
+import { extendAffiliateStatement, getAffiliateStatementDownload, getClosedAccountSettlement } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { deliverAffiliateStatementNotice } from '../services/affiliate-notifier.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
@@ -245,6 +245,20 @@ describe('期限が切れた明細を30日延ばす', () => {
       expect((await extend()).body).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
       expect((await extend()).body.code).toBe('STATEMENT_EXPIRY_CHANGED');
       expect(await record()).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
+      expect((await resend()).status).toBe(200);
+      expect([logs().length, pushes.length]).toEqual([1, 2]);
+    });
+
+    it('期限を書けなかった延長は、勝った人と同じ期限の知らせを前の知らせとして渡されても閉じない', async () => {
+      onPush = async () => { onPush = async () => {}; throw temporary(); };
+      expect((await extend()).body).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
+      const won = sqlite.prepare(`SELECT idempotency_key AS key, resource_id AS resourceId, payload_hash AS payloadHash
+        FROM outbound_send_requests WHERE status = 'failed' AND retryable = 1`).get() as { key: string; resourceId: string; payloadHash: string };
+      expect(await extendAffiliateStatement(db, {
+        tenantId: TENANT, lineAccountId: 'account-1', statementId: id, expectedExpiresAt: EXPIRED, expiresAt: UNTIL, now: NOW,
+        actorId: 'staff-2', actorRole: 'owner', notice: won, previousNotice: won,
+      })).toBe(false);
+      expect(sqlite.prepare('SELECT retryable FROM outbound_send_requests WHERE idempotency_key = ?').get(won.key)).toEqual({ retryable: 1 });
       expect((await resend()).status).toBe(200);
       expect([logs().length, pushes.length]).toEqual([1, 2]);
     });
