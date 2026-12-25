@@ -87,7 +87,10 @@
 :global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] + * { margin-top: var(--space-16); }
 /* 板の直下・一覧の本文に直に置いた数の帯も、型の stats と同じ左右の内側の余白に収める（題・道具の行と端をそろえる）。帯側の下余白は持たせず、帯→次の段を型の16にそろえる。 */
 :global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); margin-bottom: 0; }
+:global(:root) .frame > :is(:global([data-design-part='notice']), :global([role='status']):has(> :global([data-design-part='notice']))) { margin-inline: var(--tpl-list-inset); }
 :global(:root) .listBody:not([data-table-inset]) .content > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); }
+:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])),
+:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .split > .main > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])) { margin-inline: var(--tpl-list-inset); }
 :global(:root) .content { min-width: 0; }
 :global(:root) .listCards { display: grid; grid-template-columns: repeat(var(--tpl-list-card-columns), minmax(0, 1fr)); gap: var(--polish-space-card); padding-inline: var(--tpl-list-inset); align-items: start; }
 :global(:root) .listCards[data-card-inset='parent'] { padding-inline: 0; }
@@ -584,8 +587,9 @@
 :global(:root) .listBody .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-16); }
 :global(:root) [data-list-skeleton] .pagination > :only-child { flex: 1; min-width: 0; }
 
-/* 旧画面が表の外に足していた枠も、共通の型で平らにする。 */
+/* 旧画面が表の外に足していた枠も、共通の型で平らにする。同じ包みに置かれた知らせや失敗の1枚は左右の内側余白を保つ。 */
 :global(:root) [data-list-skeleton] .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) { margin: 0; padding-inline: 0; border: 0; border-radius: var(--radius-flat); box-shadow: none; }
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) > :is(:global([data-design-part='notice']), :global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact'])) { margin-inline: var(--tpl-list-inset); }
 
 /* ：白い板の下は24。操作の帯は専用の下端を持つ。 */
 :global(:root) .frame:not([data-page-template="inbox"]):not(:has([data-shared-part="sticky-bar"])) { padding-bottom: var(--polish-space-section); }

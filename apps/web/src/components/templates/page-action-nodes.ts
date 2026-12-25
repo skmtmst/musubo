@@ -3,18 +3,19 @@ import { ArrowRight } from 'lucide-react'
 import Button, { type ButtonProps } from '@/components/shared/button'
 import type { ReactElement } from 'react'
 
-function structuralWrapper(node: ReactNode): node is ReactElement<{ children?: ReactNode }> {
-  return isValidElement<{ children?: ReactNode }>(node) && (node.type === Fragment || (node.type === 'div' || node.type === 'span') && Object.keys(node.props).every(key => key === 'children'))
+function structuralWrapper(node: ReactNode, unwrapStyled = false): node is ReactElement<{ children?: ReactNode; className?: string }> {
+  return isValidElement<{ children?: ReactNode; className?: string }>(node)
+    && (node.type === Fragment || (node.type === 'div' || node.type === 'span') && Object.keys(node.props).every(key => key === 'children' || (unwrapStyled && key === 'className')))
 }
 
 /** 表示条件や操作を持たない包みだけを展開する。 */
-export function headingActionNodes(children: ReactNode): ReactNode[] {
-  return flattenActionNodes(children, '')
+export function headingActionNodes(children: ReactNode, options?: { unwrapStyled?: boolean }): ReactNode[] {
+  return flattenActionNodes(children, '', options?.unwrapStyled ?? false)
 }
-function flattenActionNodes(children: ReactNode, parentKey: string): ReactNode[] {
+function flattenActionNodes(children: ReactNode, parentKey: string, unwrapStyled: boolean): ReactNode[] {
   return Children.toArray(children).flatMap((node, index) => {
     const key = `${parentKey}/${isValidElement(node) ? node.key ?? index : index}`
-    if (structuralWrapper(node)) return flattenActionNodes(node.props.children, key)
+    if (structuralWrapper(node, unwrapStyled)) return flattenActionNodes(node.props.children, key, unwrapStyled)
     return [isValidElement(node) ? cloneElement(node, { key }) : node]
   })
 }
