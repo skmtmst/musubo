@@ -99,6 +99,7 @@ async function rejectAndApproveAgain(manual: () => Promise<unknown>, again: type
  * 紹介者を紹介した人の分（70）を取消をした その人 70・紹介者 250 → 今回 その人 0・紹介者 250
  * 確定待ちの決めごとの分を取消をした      確定待ち 100 → 今回 0（使える分 50 は3つとも同じ）
  * 外から届いた同じ形の付与を取消をした    250   250   250
+ * 同じ人への2つ目の決めごと（30）を取消をした 280   280   250
  */
 type Case = [name: string, manual: () => Promise<unknown>, expected: number, notices?: number];
 
@@ -165,6 +166,17 @@ describe('スタッフが手で取消をしたマイルと、却下→再承認'
     await single('approved', 'rejected');
     await drain();
     expect(milesOf('fr-2')).toBe(250);
+  });
+
+  it('同じ人への決めごとが2つある時、手で取消をした決めごとだけ付け直さず、もう1つは付く', async () => {
+    rules();
+    sqlite.raw.prepare(
+      `INSERT INTO mileage_rules (id, program_id, name, event_type, source, amount, initial_status, is_active, conditions, created_at, updated_at)
+       VALUES ('rule-b', 'default', '紹介の追加ボーナス', 'affiliate_conversion_approved', 'affiliate_conversion', 30, 'available', 1, NULL, '2026-01-02', '2026-01-02')`).run();
+    await rejectAndApproveAgain(() => revoke("mileage_rule_id = 'rule-b'"));
+    // 案件50＋決めごと100は2回、追加の30は1回目だけで取消済み。
+    expect(milesOf('fr-2')).toBe(250);
+    expect(n("SELECT COUNT(*) AS n FROM mileage_ledger WHERE entry_type = 'grant' AND mileage_rule_id = 'rule-b'")).toBe(1);
   });
 
   it('紹介者を紹介した人が別の人に変わっていたら、その新しい人には今までどおり付く', async () => {
