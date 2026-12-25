@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { logger } from '@line-crm/shared/server';
-import { approvalNoticeResource, decideConversionApproval, getApprovalNotificationState, syncAffiliateConversionMileage } from '@line-crm/db';
+import { decideConversionApproval, readApprovalNoticeRecord, rewardOutOfSync, syncAffiliateConversionMileage } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
@@ -18,8 +18,15 @@ export type ApprovalRun =
   | { kind: 'return_limit'; amount: number; currentStatus: Decided['currentStatus'] }
   /** 報酬の記録・マイル・案件の動作は済んだ。noticeUnknown は、知らせが届いたかだけが分からない。 */
   | { kind: 'done'; alreadySet: boolean; noticeUnknown: boolean }
-  /** 知らせだけが残った。refused は断られていて送り直せる。sending はほかの要求が送っている途中。 */
-  | { kind: 'notice_left'; notice: 'refused' | 'sending' }
+  /** 知らせだけが残った。refused は断られていて送り直せる。sending はほかの要求が送っている途中。approvedAt はその承認の版。 */
+  | { kind: 'notice_left'; notice: 'refused' | 'sending'; approvedAt: string }
+  /** 知らせを送る相手か設定が無く、1通も送っていない。 */
+  | { kind: 'notice_none' }
+  /**
+   * 知らせだけの送り直しで、知らせのほかにも残りがあると分かったか、済んだと確かめられなかった。何も送っていない。
+   * ledger は報酬の記録が判断と食い違っている。followup は、今の版で後の処理が済んだ記録が無い。
+   */
+  | { kind: 'rest_left'; rest: 'ledger' | 'followup' }
   /** 判断は保存済み。案件の動作だけが残った。 */
   | { kind: 'offer_actions_left'; failures: OfferActionFailures }
   /** 判断は保存済み。報酬の記録・マイル・案件の動作のどこかで止まった。 */
@@ -34,12 +41,22 @@ export function followupLeftMessage(status: Decision): string {
     : '却下は保存しました。後の処理（報酬とマイルの取り消し）が終わっていません。もう一度送ると、残った処理だけをやり直します。';
 }
 
-/** 承認は済み、知らせだけが済んでいない時の案内。 */
+/** 承認は済み、知らせだけが済んでいない時の案内。none は支払いの画面の直す入口と同じ文。 */
 export const NOTICE_TEXT = {
+  none: '知らせを送る相手か設定が無いため、LINEの知らせは送っていません。',
   refused: '承認は保存しました。LINEの知らせは、まだ送れていません。［残りの処理をやり直す］を押すと、知らせだけを送り直します。',
   sending: '承認は保存しました。LINEの知らせは、ほかの操作で送っている途中です。少し待ってから［残りの処理をやり直す］を押すと、結果を確かめます。',
   unknown: 'LINEの知らせが届いたか分かりません。紹介者に届いたか確かめてください。二重に届かないよう、送り直しません。',
 } as const;
+
+/** 知らせだけの送り直しで、知らせのほかに残りがあった時の案内。次に押すと、いつもの送り直しで残りをやり直す。 */
+export const REST_LEFT_TEXT = {
+  ledger: '承認は保存しました。報酬の記録が承認と食い違っているため、知らせは送っていません。もう一度押すと、報酬の記録・マイル・案件の動作をやり直してから知らせます。',
+  followup: '承認は保存しました。報酬の記録・マイル・案件の動作が済んだと確かめられないため、知らせは送っていません。もう一度押すと、残った処理をやり直してから知らせます。',
+} as const;
+
+/** 画面が見ていた承認の版と、今の版が違う時の案内。 */
+export const VERSION_CHANGED_TEXT = '状態が変わりました。読み直してください。';
 
 /** 認め直しを断った理由と、手で払う案内。1件でもまとめてでも同じ文を出す。 */
 export function returnLimitMessage(amount: number): string {
@@ -56,6 +73,7 @@ export function returnLimitMessage(amount: number): string {
  *
  * 後の処理には、保存した直後の判断の版（判断した時刻）を渡す。マイルと知らせは、書く瞬間にその版のままの時だけ書かれる。
  * 途中で版が変わっていれば、済んだとは言わずに断る。
+ * 知らせは、報酬の記録・マイル・案件の動作が全部済んでから送る。知らせの記録があれば、その版の後の処理は済んでいると言えるようにするため。
  */
 export async function runConversionApproval(
   c: Context<Env>,
@@ -90,15 +108,15 @@ export async function runConversionApproval(
     let notice: ApprovalNotice = 'none';
     let failures: OfferActionFailures = [];
     if (status === 'approved') {
-      notice = await notifyApprovalOnce(db, c.env, eventId, decidedAt);
       failures = await runApprovedConversionOfferActions(db, eventId, stillDecided);
+      if (failures.length === 0 && await stillDecided()) notice = await notifyApprovalOnce(db, c.env, eventId, decidedAt);
     }
     const last = await readDecision(db, eventId);
     if (last?.status !== status || last.decidedAt !== decidedAt) {
       return { kind: 'refused', outcome: 'conflict', currentStatus: last?.status ?? 'pending' };
     }
     if (failures.length > 0) return { kind: 'offer_actions_left', failures };
-    if (notice === 'refused' || notice === 'sending') return { kind: 'notice_left', notice };
+    if ((notice === 'refused' || notice === 'sending') && decidedAt) return { kind: 'notice_left', notice, approvedAt: decidedAt };
     return { kind: 'done', alreadySet: decided.outcome === 'already_set', noticeUnknown: notice === 'unknown' };
   } catch (cause) {
     const read = await readDecision(db, eventId).catch(() => null);
@@ -137,38 +155,48 @@ async function readDecision(db: D1Database, eventId: string): Promise<SavedDecis
 /**
  * 承認の後の処理が済み、知らせだけが残った成果の知らせを送り直す。マイル・タグ・シナリオ・報酬の記録は動かさない。
  * 人が取り除いたタグをもう一度付けないため、知らせだけの印が付いた送り直しはここを通す。
- * 今の承認で知らせを一度も送ろうとしていない時だけは、後の処理が済んでいないので、いつもの送り直しへ回す。
+ *
+ * 画面の印は目安で、送ってよいかはここで今の記録から決める。
+ * seenApprovedAt は画面が見ていた承認の版。今の版と違えば何もせず断る。
+ * 報酬の記録が食い違っている時と、今の版で後の処理が済んだ記録（知らせの段まで進んだ記録）が無い時は、送らずに残りを返す。
  */
-export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string): Promise<ApprovalRun> {
+export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string, seenApprovedAt: string): Promise<ApprovalRun> {
   const db = c.env.DB;
   try {
     const decision = await readDecision(db, eventId);
     if (!decision) return { kind: 'refused', outcome: 'not_found', currentStatus: 'pending' };
-    if (decision.status !== 'approved') return { kind: 'refused', outcome: 'conflict', currentStatus: decision.status };
+    if (decision.status !== 'approved' || decision.decidedAt === null || decision.decidedAt !== seenApprovedAt) {
+      return { kind: 'refused', outcome: 'conflict', currentStatus: decision.status };
+    }
+    const approvedAt = decision.decidedAt;
+    if (await rewardOutOfSync(db, eventId)) return { kind: 'rest_left', rest: 'ledger' };
+    const record = await readApprovalNoticeRecord(db, eventId, approvedAt);
+    if (!record.marked && record.status === null) return { kind: 'rest_left', rest: 'followup' };
     const owner = await db
       .prepare(`SELECT a.line_account_id FROM conversion_events ce JOIN affiliates a ON a.id = ce.affiliate_id WHERE ce.id = ?`)
       .bind(eventId)
       .first<{ line_account_id: string | null }>();
+    if (!owner?.line_account_id) return record.status === 'succeeded' ? done() : { kind: 'notice_none' };
     const tenantId = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
-    const resent = owner?.line_account_id
-      ? await resendApprovalNotice(db, c.env, { tenantId, lineAccountId: owner.line_account_id, eventId })
-      : { kind: 'missing' as const };
-    if (resent.kind === 'sent') return { kind: 'done', alreadySet: true, noticeUnknown: false };
+    const resent = await resendApprovalNotice(db, c.env, { tenantId, lineAccountId: owner.line_account_id, eventId });
+    if (resent.kind === 'sent') return done();
     if (resent.kind === 'changed') {
       const now = await readDecision(db, eventId);
       return { kind: 'refused', outcome: 'conflict', currentStatus: now?.status ?? 'pending' };
     }
+    // この店に済んでいない知らせが無い。送ってあるか、送る相手か設定が無くて送らなかった。
     if (resent.kind === 'missing') {
-      const tried = decision.decidedAt !== null && await db
-        .prepare(`SELECT 1 AS found FROM outbound_send_requests WHERE resource_id = ?`)
-        .bind(approvalNoticeResource(eventId, decision.decidedAt))
-        .first() !== null;
-      if (!tried && (await getApprovalNotificationState(db, eventId)).send) return runConversionApproval(c, eventId, 'approved', 'approved');
-      return { kind: 'done', alreadySet: true, noticeUnknown: false };
+      const now = await readApprovalNoticeRecord(db, eventId, approvedAt);
+      if (now.status === 'succeeded') return done();
+      if (now.status === 'in_progress' || now.status === 'unknown') return done(true);
+      return { kind: 'notice_none' };
     }
-    if (resent.notice === 'refused' || resent.notice === 'sending') return { kind: 'notice_left', notice: resent.notice };
-    return { kind: 'done', alreadySet: true, noticeUnknown: resent.notice === 'unknown' };
+    if (resent.notice === 'none') return { kind: 'notice_none' };
+    if (resent.notice === 'refused' || resent.notice === 'sending') return { kind: 'notice_left', notice: resent.notice, approvedAt };
+    return done(resent.notice === 'unknown');
   } catch (cause) {
     return { kind: 'unverified', cause };
   }
 }
+
+const done = (noticeUnknown = false): ApprovalRun => ({ kind: 'done', alreadySet: true, noticeUnknown });

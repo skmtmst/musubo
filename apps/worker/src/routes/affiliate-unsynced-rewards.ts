@@ -13,7 +13,7 @@ const RETRY_NOTICE_TEXT = {
   refused: 'LINEの知らせは、まだ送れていません。一覧からもう一度送れます。',
   sending: 'LINEの知らせは、ほかの操作で送っている途中です。少し待って、読み直してください。',
   unknown: NOTICE_TEXT.unknown,
-  none: '知らせを送る相手か設定が無いため、LINEの知らせは送っていません。',
+  none: NOTICE_TEXT.none,
 } as const;
 
 /*

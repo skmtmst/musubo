@@ -1,5 +1,5 @@
 import { APPROVAL_NOTICE_PREFIX } from './affiliate-offers.js';
-import { UNSYNCED_REWARDS_SQL } from './affiliate-settlements.js';
+import { UNSYNCED_REWARD_OF_EVENT_SQL, UNSYNCED_REWARDS_SQL } from './affiliate-settlements.js';
 
 /** 判断と報酬の記録が食い違う成果の1行。別の店の物は、店・案件・友だちの名前を持たない。 */
 export interface UnsyncedRewardItem {
@@ -76,6 +76,11 @@ export async function getUnsyncedReward(
     `SELECT ce.approval_status, ${FIXABLE} AS fixable, COALESCE(${PLACE}, 'none') AS place ${JOINED} AND ce.id = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.eventId).first<{ approval_status: 'approved' | 'rejected'; fixable: number; place: UnsyncedRewardItem['place'] }>();
   return row ? { status: row.approval_status, fixable: Number(row.fixable) === 1, place: row.place } : null;
+}
+
+/** この成果の判断と報酬の記録が、今も食い違っているか。どの店の記録でも見る。 */
+export async function rewardOutOfSync(db: D1Database, eventId: string): Promise<boolean> {
+  return await db.prepare(UNSYNCED_REWARD_OF_EVENT_SQL).bind(eventId).first() !== null;
 }
 
 /** 承認は済み、LINE の知らせだけが済んでいない成果の1行。締めは止めない。 */

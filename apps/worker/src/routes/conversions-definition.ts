@@ -622,7 +622,7 @@ export interface BulkApprovalItemResult {
   denied: string[];
   reviewRequired: Array<{ id: string; reasons: string[] }>;
   /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。無ければ保存していない。 */
-  failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown'; /** notice は、残りが知らせだけ。 */ left?: 'notice' }>;
+  failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown'; /** notice は、残りが知らせだけ。approvedAt はその承認の版で、知らせだけを送り直す時に渡す。 */ left?: 'notice'; approvedAt?: string }>;
   /** succeeded のうち、LINE の知らせが届いたか分からない物。無ければ付けない。 */
   noticeUnknown?: string[];
 }
