@@ -1,10 +1,10 @@
 import type { Context } from 'hono';
 import { logger } from '@line-crm/shared/server';
-import { decideConversionApproval, readApprovalNoticeRecord, rewardOutOfSync, syncAffiliateConversionMileage } from '@line-crm/db';
+import { conversionOfferActionsLeft, decideConversionApproval, readApprovalNoticeRecord, rewardOutOfSync, syncAffiliateConversionMileage } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
-import { notifyApprovalOnce, resendApprovalNotice, type ApprovalNotice } from './conversion-approval-notice.js';
+import { dropHeldNoticeOf, holdApprovalNotice, notifyApprovalOnce, resendApprovalNotice, type ApprovalNotice } from './conversion-approval-notice.js';
 import { runApprovedConversionOfferActions } from './conversions-definition.js';
 
 type Decision = 'approved' | 'rejected';
@@ -27,8 +27,8 @@ export type ApprovalRun =
    * ledger は報酬の記録が判断と食い違っている。followup は、今の版で後の処理が済んだ記録が無い。
    */
   | { kind: 'rest_left'; rest: 'ledger' | 'followup' }
-  /** 判断は保存済み。案件の動作だけが残った。 */
-  | { kind: 'offer_actions_left'; failures: OfferActionFailures }
+  /** 判断は保存済み。案件の動作が残った。noticeHeld は、LINE の知らせもそれが済むまで送らずに待っている。 */
+  | { kind: 'offer_actions_left'; failures: OfferActionFailures; noticeHeld: boolean }
   /** 判断は保存済み。報酬の記録・マイル・案件の動作のどこかで止まった。 */
   | { kind: 'followup_left' }
   /** 途中で止まり、今の状態も読めない。保存できたとも、できていないとも言えない。 */
@@ -99,6 +99,8 @@ export async function runConversionApproval(
     version = await readDecision(db, eventId);
     if (version?.status !== status) return { kind: 'refused', outcome: 'conflict', currentStatus: version?.status ?? 'pending' };
     const { decidedAt } = version;
+    // 後の処理のどこで止まっても知らせがまだだと分かるよう、先に「待っている」と残す。送るのは全部済んでから。
+    const noticeHeld = status === 'approved' && decidedAt !== null && await holdApprovalNotice(db, eventId, decidedAt);
     // 前回落ちた分を直せるよう、already_set でも後の処理を走らせる。どれも同じ判断では1回分しか残らない。
     await syncAffiliateConversionMileage(db, eventId, status, decidedAt);
     const stillDecided = async () => {
@@ -113,9 +115,10 @@ export async function runConversionApproval(
     }
     const last = await readDecision(db, eventId);
     if (last?.status !== status || last.decidedAt !== decidedAt) {
+      if (noticeHeld && decidedAt) await dropHeldNoticeOf(db, eventId, decidedAt);
       return { kind: 'refused', outcome: 'conflict', currentStatus: last?.status ?? 'pending' };
     }
-    if (failures.length > 0) return { kind: 'offer_actions_left', failures };
+    if (failures.length > 0) return { kind: 'offer_actions_left', failures, noticeHeld };
     if ((notice === 'refused' || notice === 'sending') && decidedAt) return { kind: 'notice_left', notice, approvedAt: decidedAt };
     return { kind: 'done', alreadySet: decided.outcome === 'already_set', noticeUnknown: notice === 'unknown' };
   } catch (cause) {
@@ -124,6 +127,8 @@ export async function runConversionApproval(
     const current = read.status;
     // 判断を確かめた後に、ほかの人が別の判断へ変えていた。同じ判断に戻っていても、別の版として扱う。
     if (version && (current !== status || read.decidedAt !== version.decidedAt)) {
+      // 使わなくなった版の、待っている知らせの記録を片付ける。消せなくても、今の版でないので一覧にも送信にも出ない。
+      if (status === 'approved' && version.decidedAt) await dropHeldNoticeOf(db, eventId, version.decidedAt).catch(() => undefined);
       return { kind: 'refused', outcome: 'conflict', currentStatus: current };
     }
     if (current === status) {
@@ -171,7 +176,10 @@ export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string, se
     const approvedAt = decision.decidedAt;
     if (await rewardOutOfSync(db, eventId)) return { kind: 'rest_left', rest: 'ledger' };
     const record = await readApprovalNoticeRecord(db, eventId, approvedAt);
-    if (!record.marked && record.status === null) return { kind: 'rest_left', rest: 'followup' };
+    // 知らせが後の処理を待っている間は、後の処理が済んでいない。
+    if (!record.marked && (record.status === null || record.waiting)) return { kind: 'rest_left', rest: 'followup' };
+    // 知らせを先に送っていた古い順番の成果は、知らせの記録があっても案件の動作が残っていることがある。
+    if (await conversionOfferActionsLeft(db, eventId)) return { kind: 'rest_left', rest: 'followup' };
     const owner = await db
       .prepare(`SELECT a.line_account_id FROM conversion_events ce JOIN affiliates a ON a.id = ce.affiliate_id WHERE ce.id = ?`)
       .bind(eventId)
@@ -188,6 +196,9 @@ export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string, se
     if (resent.kind === 'missing') {
       const now = await readApprovalNoticeRecord(db, eventId, approvedAt);
       if (now.status === 'succeeded') return done();
+      if (now.status === 'in_progress' && (now.leaseExpiresAt ?? '') > new Date().toISOString()) {
+        return { kind: 'notice_left', notice: 'sending', approvedAt };
+      }
       if (now.status === 'in_progress' || now.status === 'unknown') return done(true);
       return { kind: 'notice_none' };
     }

@@ -20,6 +20,9 @@ const dbMocks = {
   // 再送が already_set でも通知を取り残さないよう、送信記録を使う。
   getApprovalNotificationState: vi.fn(),
   markApprovalNotified: vi.fn(),
+  // 知らせを待たせる記録はここでは見ない。紹介者は知らせを受け取らない扱いにする。
+  holdApprovalNotice: vi.fn().mockResolvedValue(false),
+  dropHeldApprovalNotice: vi.fn().mockResolvedValue(undefined),
 };
 vi.mock('@line-crm/db', () => dbMocks);
 

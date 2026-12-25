@@ -1,5 +1,8 @@
 import { logger } from '@line-crm/shared/server';
-import { getApprovalNotice, getApprovalNotificationState, getConversionApprovalNotifyInfo, markApprovalNotified, releaseApprovalNotification } from '@line-crm/db';
+import {
+  dropHeldApprovalNotice, getApprovalNotice, getApprovalNotificationState, getConversionApprovalNotifyInfo, holdApprovalNotice as holdNoticeRecord,
+  markApprovalNotified, releaseApprovalNotification,
+} from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
@@ -40,8 +43,11 @@ export async function notifyApprovalOnce(
   const state = await getApprovalNotificationState(db, eventId);
   if (!state.send) return recordedNotice(db, key);
   const info = await getConversionApprovalNotifyInfo(db, eventId);
-  // 紹介者が成果の通知を切っているときは送信処理に進まない。
-  if (!info || !info.notifyOnConversion) return 'none';
+  // 紹介者が成果の通知を切っているときは送信処理に進まない。待たせていた記録も、送らないと決まったので消す。
+  if (!info || !info.notifyOnConversion) {
+    await dropHeldApprovalNotice(db, key);
+    return 'none';
+  }
   const now = new Date();
   const leaseToken = crypto.randomUUID();
   const claimed = await markApprovalNotified(db, eventId, approvedAt, {
@@ -70,6 +76,20 @@ export async function notifyApprovalOnce(
     // LINE は受け付けた後なので、届いたか分からない。
   }
   return unknownNotice(db, key, leaseToken);
+}
+
+/**
+ * 承認を保存した直後に、その版の知らせを「後の処理が済むまで待っている」と残す。送るのは notifyApprovalOnce。
+ * 戻り値は、今その版の知らせが待っている状態か。紹介者が知らせを受け取らない時は残さず false。
+ */
+export async function holdApprovalNotice(db: D1Database, eventId: string, approvedAt: string): Promise<boolean> {
+  const key = await createBroadcastRetryKey('affiliate-approval', eventId, approvedAt);
+  return holdNoticeRecord(db, eventId, approvedAt, { key, now: new Date().toISOString() });
+}
+
+/** 判断が変わって使わなくなった版の、待っている記録を消す。 */
+export async function dropHeldNoticeOf(db: D1Database, eventId: string, approvedAt: string): Promise<void> {
+  await dropHeldApprovalNotice(db, await createBroadcastRetryKey('affiliate-approval', eventId, approvedAt));
 }
 
 /** 送る途中の失敗。はっきり断られて記録も戻せた時だけ refused、ほかは届いたか分からない。 */

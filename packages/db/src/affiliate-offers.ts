@@ -583,20 +583,71 @@ export const approvalNoticeResource = (eventId: string, approvedAt: string): str
 export const APPROVAL_NOTICE_PREFIX = 'affiliate-approval:';
 
 /**
+ * 承認の後の処理が済むまで、知らせを待たせている記録の印。送信の記録と同じ行に、断られた物とは別の理由で残す。
+ * この印は承認を保存した直後に付けるので、この仕組みより前に承認した成果には付いていない。
+ */
+export const APPROVAL_NOTICE_WAITING_CODE = 'APPROVAL_NOTICE_WAITING';
+
+/**
  * その承認の版で、知らせの段まで進んだ記録。marked は送信権の印が今の版に付いている、status はその版の送信の記録。
  * 承認の後の処理は、報酬の記録・マイル・案件の動作が済んでから知らせへ進むので、どちらかがあれば、その版の後の処理は一度済んでいる。
+ * waiting は、後の処理が済むのを待っている記録で、知らせの段にはまだ進んでいない。leaseExpiresAt は送っている途中の物の期限。
  */
 export async function readApprovalNoticeRecord(
   db: D1Database,
   eventId: string,
   approvedAt: string,
-): Promise<{ marked: boolean; status: string | null }> {
+): Promise<{ marked: boolean; status: string | null; waiting: boolean; leaseExpiresAt: string | null }> {
   const row = await db.prepare(
-    `SELECT ce.approval_notified_generation IS ? AS marked,
-            (SELECT o.status FROM outbound_send_requests o WHERE o.resource_id = ?) AS status
-       FROM conversion_events ce WHERE ce.id = ?`,
-  ).bind(approvedAt, approvalNoticeResource(eventId, approvedAt), eventId).first<{ marked: number; status: string | null }>();
-  return { marked: Number(row?.marked ?? 0) === 1, status: row?.status ?? null };
+    `SELECT ce.approval_notified_generation IS ? AS marked, o.status, o.failure_code, o.lease_expires_at
+       FROM conversion_events ce LEFT JOIN outbound_send_requests o ON o.resource_id = ?
+      WHERE ce.id = ?`,
+  ).bind(approvedAt, approvalNoticeResource(eventId, approvedAt), eventId)
+    .first<{ marked: number; status: string | null; failure_code: string | null; lease_expires_at: string | null }>();
+  return {
+    marked: Number(row?.marked ?? 0) === 1,
+    status: row?.status ?? null,
+    waiting: row?.status === 'failed' && row.failure_code === APPROVAL_NOTICE_WAITING_CODE,
+    leaseExpiresAt: row?.lease_expires_at ?? null,
+  };
+}
+
+/**
+ * 承認を保存した直後に、その版の知らせを「後の処理が済むまで待っている」と残す。送るのは後の処理が全部済んでから。
+ * 途中で止まっても、この記録があれば、知らせがまだだと分かる。
+ * 残すのは、今も同じ版で承認済み・その版の知らせをまだ送り始めていない・紹介者が知らせを受け取り送り先の店がある時だけ。
+ * 同じ鍵の記録が既にあれば何もしない。戻り値は、今この版の知らせが待っている状態か。
+ * 送る中身はまだ決めないので、中身の印には仮の値を入れる。送り始める時に本当の値へ書き換わる。
+ */
+export async function holdApprovalNotice(
+  db: D1Database,
+  eventId: string,
+  approvedAt: string,
+  hold: { key: string; now: string },
+): Promise<boolean> {
+  const [, read] = await db.batch([db.prepare(
+    `INSERT INTO outbound_send_requests
+       (idempotency_key, channel, resource_id, payload_hash, line_account_id, status, failure_code,
+        attempt_count, retryable, last_failed_at, created_at, updated_at)
+     SELECT ?, 'line', ?, ?, a.line_account_id, 'failed', ?, 1, 0, ?, ?, ?
+       FROM conversion_events ce JOIN affiliates a ON a.id = ce.affiliate_id
+      WHERE ce.id = ? AND ce.approval_status = 'approved' AND ce.approved_at IS ?
+        AND ce.approval_notified_generation IS NOT ?
+        AND a.notify_on_conversion = 1 AND a.line_account_id IS NOT NULL
+     ON CONFLICT(idempotency_key) DO NOTHING`,
+  ).bind(
+    hold.key, approvalNoticeResource(eventId, approvedAt), APPROVAL_NOTICE_WAITING_CODE, APPROVAL_NOTICE_WAITING_CODE,
+    hold.now, hold.now, hold.now, eventId, approvedAt, approvedAt,
+  ), db.prepare(
+    `SELECT 1 AS waiting FROM outbound_send_requests WHERE idempotency_key = ? AND status = 'failed' AND failure_code = ?`,
+  ).bind(hold.key, APPROVAL_NOTICE_WAITING_CODE)]);
+  return (read?.results?.length ?? 0) > 0;
+}
+
+/** 知らせを送らないと決まった時に、待っている記録だけを消す。送り始めた記録・断られた記録は残す。 */
+export async function dropHeldApprovalNotice(db: D1Database, key: string): Promise<void> {
+  await db.prepare(`DELETE FROM outbound_send_requests WHERE idempotency_key = ? AND status = 'failed' AND failure_code = ?`)
+    .bind(key, APPROVAL_NOTICE_WAITING_CODE).run();
 }
 export interface ApprovalNoticeClaim { key: string; payloadHash: string; leaseToken: string; leaseExpiresAt: string; now: string }
 
@@ -630,7 +681,10 @@ export async function markApprovalNotified(
       WHERE ce.id = ? AND changes() = 1
      ON CONFLICT(idempotency_key) DO UPDATE
         SET status = 'in_progress', payload_hash = excluded.payload_hash, line_account_id = excluded.line_account_id,
-            failure_code = NULL, retryable = 0, next_retry_at = NULL, attempt_count = attempt_count + 1,
+            failure_code = NULL, retryable = 0, next_retry_at = NULL,
+            -- 待っていた記録は、ここが初めての送信。
+            attempt_count = CASE WHEN outbound_send_requests.failure_code = '${APPROVAL_NOTICE_WAITING_CODE}' THEN 1 ELSE attempt_count + 1 END,
+            created_at = CASE WHEN outbound_send_requests.failure_code = '${APPROVAL_NOTICE_WAITING_CODE}' THEN excluded.created_at ELSE created_at END,
             lease_token = excluded.lease_token, lease_expires_at = excluded.lease_expires_at, updated_at = excluded.updated_at
       WHERE outbound_send_requests.status = 'failed'`,
   ).bind(
@@ -842,6 +896,33 @@ export async function getConversionOfferActionPlan(
     scenarioId: row.scenario_id,
     scenarioExecutable: row.scenario_executable === 1,
   };
+}
+
+/**
+ * 承認済みの成果に、案件の動作の残りがはっきり残っているか。読むだけで、何も動かさない。
+ * 人がタグを外した・シナリオを止めた形は残りに数えない（知らせだけの送り直しで付け直さないため）。
+ * 数えるのは、タグ付与の後の処理が台帳で済んでいない・付いていないタグが今は使えない・この成果でシナリオを一度も始めていない、のどれか。
+ * 停止中の案件や、案件を結んでいない成果は、動かす物が無いので残りなし。
+ */
+export async function conversionOfferActionsLeft(db: D1Database, eventId: string): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS left_over
+       FROM conversion_events ce
+       JOIN affiliate_links al ON al.ref_code = ce.attributed_ref_code AND al.affiliate_id = ce.affiliate_id
+       JOIN affiliate_offers off ON off.id = al.offer_id AND off.is_active = 1
+      WHERE ce.id = ? AND ce.approval_status = 'approved'
+        AND ((off.tag_id IS NOT NULL AND (
+               EXISTS (SELECT 1 FROM friend_tag_side_effect_runs tr
+                        WHERE tr.friend_id = ce.friend_id AND tr.tag_id = off.tag_id AND tr.status != 'completed')
+               OR (NOT EXISTS (SELECT 1 FROM friend_tags ft WHERE ft.friend_id = ce.friend_id AND ft.tag_id = off.tag_id)
+                   AND NOT EXISTS (SELECT 1 FROM tags t WHERE t.id = off.tag_id AND t.status = 'active' AND t.line_account_id = off.line_account_id))))
+          OR (off.scenario_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM friend_scenarios fs
+                                WHERE fs.friend_id = ce.friend_id AND fs.scenario_id = off.scenario_id AND fs.status != 'completed')
+               AND NOT EXISTS (SELECT 1 FROM friend_scenarios fsd
+                                WHERE fsd.id = 'conversion-offer:' || ce.id AND fsd.friend_id = ce.friend_id AND fsd.scenario_id = off.scenario_id)))`,
+  ).bind(eventId).first<{ left_over: number }>();
+  return row !== null;
 }
 
 /** Resolved attribution detail for an affiliate-attributed conversion event. */

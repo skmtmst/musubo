@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { readApprovalNoticeRecord } from '../src/affiliate-offers.js';
+import { APPROVAL_NOTICE_WAITING_CODE, holdApprovalNotice, readApprovalNoticeRecord } from '../src/affiliate-offers.js';
 import { countApprovalNotices, listApprovalNotices, rewardOutOfSync } from '../src/affiliate-unsynced-rewards.js';
 import { asD1 } from './d1-test-helper.js';
 
@@ -69,11 +69,45 @@ describe('済んでいない承認の知らせの数', () => {
 describe('知らせだけを送ってよいかの元になる記録', () => {
   it('今の版の送信の印か送信の記録があれば、知らせの段まで進んだと読む。前の版の記録は数えない', async () => {
     seed('ev', 'failed', { version: '2026-08-01T00:00:00.000Z' });
-    expect(await readApprovalNoticeRecord(db, 'ev', AT)).toEqual({ marked: false, status: null });
+    expect(await readApprovalNoticeRecord(db, 'ev', AT)).toMatchObject({ marked: false, status: null, waiting: false });
     sqlite.exec(`UPDATE conversion_events SET approval_notified_generation = '${AT}' WHERE id = 'ev'`);
-    expect(await readApprovalNoticeRecord(db, 'ev', AT)).toEqual({ marked: true, status: null });
+    expect(await readApprovalNoticeRecord(db, 'ev', AT)).toMatchObject({ marked: true, status: null, waiting: false });
     seed('ev2', 'failed');
-    expect(await readApprovalNoticeRecord(db, 'ev2', AT)).toEqual({ marked: false, status: 'failed' });
+    expect(await readApprovalNoticeRecord(db, 'ev2', AT)).toMatchObject({ marked: false, status: 'failed', waiting: false });
+  });
+
+  it('後の処理を待っている知らせは、知らせの段に進んだとは読まず、済んでいない知らせの数にも一覧にも入れない', async () => {
+    seed('ev', 'failed');
+    sqlite.exec(`UPDATE outbound_send_requests SET failure_code = '${APPROVAL_NOTICE_WAITING_CODE}', retryable = 0 WHERE idempotency_key = 'k-ev'`);
+    expect(await readApprovalNoticeRecord(db, 'ev', AT)).toMatchObject({ marked: false, status: 'failed', waiting: true });
+    expect(await countApprovalNotices(db, scope, NOW)).toEqual({ refused: 0, unknown: 0 });
+    expect((await listApprovalNotices(db, scope, 1, NOW)).count).toBe(0);
+  });
+
+  it('待っている記録は、今の版で承認済み・まだ送り始めていない・知らせを受け取る紹介者の時だけ残し、ある記録は書き換えない', async () => {
+    const event = (id: string, affiliate = 'affiliate-1') => sqlite.prepare(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, created_at)
+      VALUES (?, 'point-1', 'friend-1', ?, 'r', 'approved', ?, ?)`).run(id, affiliate, AT, AT);
+    const hold = (id: string, at = AT) => holdApprovalNotice(db, id, at, { key: `k-${id}`, now: NOW });
+    const rows = () => sqlite.prepare(`SELECT idempotency_key AS k, status, failure_code AS code, line_account_id AS account FROM outbound_send_requests ORDER BY k`).all();
+    event('ev');
+    expect(await hold('ev')).toBe(true);
+    expect(await hold('ev')).toBe(true);
+    event('old-version');
+    expect(await hold('old-version', '2026-08-01T00:00:00.000Z')).toBe(false);
+    event('marked');
+    sqlite.exec(`UPDATE conversion_events SET approval_notified_generation = '${AT}' WHERE id = 'marked'`);
+    expect(await hold('marked')).toBe(false);
+    event('off', 'affiliate-off');
+    expect(await hold('off')).toBe(false);
+    event('rejected');
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id = 'rejected'`);
+    expect(await hold('rejected')).toBe(false);
+    seed('sent', 'succeeded');
+    expect(await holdApprovalNotice(db, 'sent', AT, { key: 'k-sent', now: NOW })).toBe(false);
+    expect(rows()).toEqual([
+      { k: 'k-ev', status: 'failed', code: APPROVAL_NOTICE_WAITING_CODE, account: 'account-1' },
+      { k: 'k-sent', status: 'succeeded', code: null, account: 'account-1' },
+    ]);
   });
 
   it('承認した成果の報酬の記録が取り消されたままなら、食い違いとして読む。どの店の記録でも見る', async () => {

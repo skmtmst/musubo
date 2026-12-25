@@ -609,7 +609,7 @@ export type {
 } from './affiliate-links';
 export {
   OFFER_ATTRIBUTION_WINDOW_DEFAULT, createAffiliateOffer, createOfferVersion, decideConversionApproval, enrollAffiliateInOffer, freezeConversionApproval,
-  approvalNoticeResource, readApprovalNoticeRecord, getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
+  APPROVAL_NOTICE_WAITING_CODE, approvalNoticeResource, conversionOfferActionsLeft, dropHeldApprovalNotice, holdApprovalNotice, readApprovalNoticeRecord, getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
   jstMonthRange, listAffiliateOffers, listOfferVersions, markApprovalNotified, releaseApprovalNotification, setConversionApproval,
   updateAffiliateOffer,
 } from './affiliate-offers';
