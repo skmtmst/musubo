@@ -1,0 +1,5 @@
+{"sources":[
+{"screens":["/ec-commerce"],"buttons":[
+{"id":"b4bfb19407e","revision":"d0fddc9c","label":"会員のつき合わせ","place":"EC連携・上のタブ","what":"お店の会員とLINEの友だちを結び付ける画面を見ます。","after":"つき合わせの画面へ移ります。何も変わりません。"}
+]}
+]}
