@@ -20,7 +20,7 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { ActionDraft } from './action-draft'
 import { UNKNOWN_CONDITION_REASON } from './draft-conditions'
 import styles from './create.module.css'
-import { b244Requirements, newActionDraft } from './draft-model'
+import { b244Requirements, isEditableTextSendMessage, newActionDraft } from './draft-model'
 import { EDITABLE_ACTIONS, EVENTS, REPRESENTATIVE_TRIGGER_EVENTS, TRIGGER_SHORT_NOTES } from './draft-options'
 import { actionRowIcon, actionRowTitle, isKnownAutomationActionType, ResourcePick } from './draft-view-parts'
 import { FriendMultiSelect } from './friend-multi-select'
@@ -285,14 +285,20 @@ export function AutomationFields({
                 知らせる相手と文面は、見本から作ったときのまま保ちます。変えるときは、することを選び直してください。
               </p>
             ) : row.type === 'send_message' ? (
-              <Field label="送る文面" htmlFor={`v8-message-${row.key}`} requirement={b244Requirements.row_message}><SaveErrorField names={["message","editingRow.message","editing_row.message"]}><TextArea
-                  invalid={inputError?.target === `v8-message-${row.key}`}
-                  aria-describedby={inputError?.target === `v8-message-${row.key}` ? 'v8-action-error' : undefined}
-                  id={`v8-message-${row.key}`}
-                  value={row.message}
-                  onChange={(event) => updateAction(row.key, { message: event.target.value })}
-                /></SaveErrorField>
+              isEditableTextSendMessage(row) ? (
+                <Field label="送る文面" htmlFor={`v8-message-${row.key}`} requirement={b244Requirements.row_message}><SaveErrorField names={["message","editingRow.message","editing_row.message"]}><TextArea
+                    invalid={inputError?.target === `v8-message-${row.key}`}
+                    aria-describedby={inputError?.target === `v8-message-${row.key}` ? 'v8-action-error' : undefined}
+                    id={`v8-message-${row.key}`}
+                    value={row.message}
+                    onChange={(event) => updateAction(row.key, { message: event.target.value })}
+                  /></SaveErrorField>
 {inputError?.target === `v8-message-${row.key}` ? <FieldError id="v8-action-error">{inputError.message}</FieldError> : null}</Field>
+              ) : (
+                <p className={styles.cardDesc}>
+                  文章以外のメッセージ。保存した内容のまま保ちます。
+                </p>
+              )
             ) : isKnownAutomationActionType(row.type) ? (
               <p className={styles.cardDesc}>
                 この手順の設定は保存した内容のまま保ちます。変えるときは、この行を削除して新しく追加してください。
