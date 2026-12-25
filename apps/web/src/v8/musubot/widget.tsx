@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Button from '@/components/shared/button'
+import { isImeComposing } from '@/components/shared/ime'
 import { defaultTitleForPath, documentTitleForPath } from '@/lib/page-title'
 import { readStaffIdentity, subscribeStaffIdentity } from '@/lib/staff-identity-state'
 import type { StandCharacter } from './character'
@@ -49,9 +50,14 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
   const screenName = defaultTitleForPath(screen) || documentTitleForPath(screen, '')
   const host = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
+  /** 本人が会話を開いた時だけ、質問欄へ焦点を移す。隠れて戻った時は、画面で書いている人の邪魔をしない。 */
+  const focusQuestion = useRef(false)
+  /** たたんでも隠れても、書きかけの質問を残す。 */
+  const [question, setQuestion] = useState('')
   const { lift, tucked, hidden } = useSurroundings({
     active: !away && view !== 'pointing',
     shape: view === 'pointing' ? 'home' : view,
+    phone: surface === 'phone',
     floor: surface === 'phone' && view !== 'chat' ? PHONE_TAB_HEIGHT : 0,
     host,
     onChange: () => recheck.current(),
@@ -76,6 +82,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
 
   const open = useCallback(() => {
     rememberResting(false)
+    focusQuestion.current = true
     setView('chat')
     if (messages.length === 0) void welcome()
   }, [messages.length, welcome])
@@ -84,6 +91,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
     show('resting')
   }, [show])
   const onPressed = useCallback((pressed: PressedElement) => {
+    focusQuestion.current = true
     setView('chat')
     void askPressed(pressed)
   }, [askPressed])
@@ -92,7 +100,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
     if (away || view !== 'chat') return
     const onKeyDown = (event: KeyboardEvent) => {
       // 上に窓が開いている時の Esc は、その窓を閉じるために使う。
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return
+      if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event) || document.querySelector('[aria-modal="true"]')) return
       if (event.target instanceof Element && event.target.closest('[data-musubot]')) close()
     }
     window.addEventListener('keydown', onKeyDown)
@@ -118,6 +126,9 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
         <ChatPanel
           chat={chat}
           standRef={stand}
+          focusRef={focusQuestion}
+          question={question}
+          onQuestion={setQuestion}
           onFold={() => show('folded')}
           onClose={close}
           onPoint={() => setView('pointing')}

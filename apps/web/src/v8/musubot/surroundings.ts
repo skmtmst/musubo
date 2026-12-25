@@ -16,12 +16,14 @@ const OWN = '[data-musubot]'
 /** 出ている姿。会話の窓だけは大きいので、押す物はよけず、お知らせだけをよける。 */
 export type Shape = 'home' | 'folded' | 'resting' | 'chat'
 
-/** 姿ごとに場所を取る大きさ（右端・下端からの距離）。`tucked` は、右はしへ引っこんだ時に見えている幅。 */
+/** 姿ごとに場所を取る大きさ（右端・下端からの距離）。`home` は、丸窓から上と右へはみ出す「?」も含む。`tucked` は、右はしへ引っこんだ時に見えている幅。 */
 const SHAPES: Record<Exclude<Shape, 'chat'>, { right: number; bottom: number; width: number; height: number; tucked: number }> = {
-  home: { right: 9, bottom: 17, width: 82, height: 82, tucked: 27 },
+  home: { right: 1, bottom: 17, width: 90, height: 83, tucked: 27 },
   folded: { right: 12, bottom: 12, width: 264, height: 60, tucked: 56 },
   resting: { right: 0, bottom: 24, width: 40, height: 48, tucked: 20 },
 }
+/** 電話の「しまった印」は、指で押しやすいよう幅が広い。 */
+const PHONE_RESTING = { ...SHAPES.resting, width: 56, tucked: 28 }
 const LIFT_STEP = 8
 const HIGHEST_LIFT = 320
 const GAP = 8
@@ -58,7 +60,7 @@ function boxesOf(selector: string): Box[] {
     .filter((box): box is Box => box !== null)
 }
 
-function measure(shape: Shape, floor: number): Surroundings {
+function measure(shape: Shape, floor: number, phone: boolean): Surroundings {
   const hidden = shouldHide()
   const height = window.innerHeight
   // 右の送り棒の幅を除く。
@@ -68,7 +70,7 @@ function measure(shape: Shape, floor: number): Surroundings {
     const top = Math.min(height, ...toasts.map((box) => box.top))
     return { lift: toasts.length > 0 ? height - top - GAP : 0, tucked: false, hidden }
   }
-  const size = SHAPES[shape]
+  const size = phone && shape === 'resting' ? PHONE_RESTING : SHAPES[shape]
   const home: Box = { left: width - size.right - size.width, right: width - size.right, bottom: height - floor - size.bottom, top: height - floor - size.bottom - size.height }
   const near = boxesOf(PRESSABLE).filter((box) => box.right > home.left && box.bottom > home.top - HIGHEST_LIFT)
   const search = { highest: Math.min(HIGHEST_LIFT, height / 2), step: LIFT_STEP }
@@ -82,25 +84,32 @@ function measure(shape: Shape, floor: number): Surroundings {
 }
 
 /**
- * 画面が動いた・中身が変わった後に、居場所を測り直す。`floor` は、下のタブなどが使う高さ。
+ * 画面が動いた・中身が変わった後に、居場所を測り直す。`floor` は、下のタブなどが使う高さ。電話の下の安全域は、置き場所の余白から実際の値を読んで足す。
  * よけ終わるまでは `host` に印（data-moving）を付け、下になった押す物をそのまま押せるようにする。
  */
-export function useSurroundings({ active, shape, floor, host, onChange }: { active: boolean; shape: Shape; floor: number; host: RefObject<HTMLElement | null>; onChange: () => void }): Surroundings {
+export function useSurroundings({ active, shape, phone, floor, host, onChange }: { active: boolean; shape: Shape; phone: boolean; floor: number; host: RefObject<HTMLElement | null>; onChange: () => void }): Surroundings {
   const [state, setState] = useState<Surroundings>(() => ({ lift: 0, tucked: false, hidden: shouldHide() }))
   const notify = useRef(onChange)
   useEffect(() => { notify.current = onChange })
+  const safeArea = useRef(0)
   const update = useCallback(() => {
-    const next = measure(shape, floor)
+    // 隠れている間は読めないので、最後に読めた値を使う。
+    if (host.current) safeArea.current = Number.parseFloat(getComputedStyle(host.current).paddingBottom) || 0
+    const next = measure(shape, floor + safeArea.current, phone)
     setState((current) => current.lift === next.lift && current.tucked === next.tucked && current.hidden === next.hidden ? current : next)
     notify.current()
-  }, [shape, floor])
+  }, [shape, floor, phone, host])
+  // 隠れていた物が出てきたら、安全域を読んで測り直す。
+  useEffect(() => { if (active && !state.hidden) update() }, [active, state.hidden, update])
   useEffect(() => {
     if (!active) return
     let timer = 0
     let arriving = 0
     let passing = 0
+    let pressing = false
     const later = () => {
-      host.current?.setAttribute('data-moving', '')
+      // むすぼんを押している間に付けると、離した時に押したことにならない。
+      if (!pressing) host.current?.setAttribute('data-moving', '')
       window.clearTimeout(timer)
       window.clearTimeout(arriving)
       // 送っている間も一定の間隔でよけ、重なって見える時間を短くする。
@@ -123,6 +132,11 @@ export function useSurroundings({ active, shape, floor, host, onChange }: { acti
     const onMoved = (event: TransitionEvent) => {
       if (MOVING.has(event.propertyName) && !(event.target instanceof Element && event.target.closest(OWN))) later()
     }
+    const onPress = (event: Event) => { pressing = event.target instanceof Element && event.target.closest(OWN) !== null }
+    const onRelease = () => window.setTimeout(() => { pressing = false })
+    window.addEventListener('pointerdown', onPress, { capture: true })
+    window.addEventListener('pointerup', onRelease, { capture: true })
+    window.addEventListener('pointercancel', onRelease, { capture: true })
     window.addEventListener('transitionend', onMoved)
     window.addEventListener('scroll', later, { capture: true, passive: true })
     window.addEventListener('resize', later)
@@ -136,6 +150,9 @@ export function useSurroundings({ active, shape, floor, host, onChange }: { acti
       window.removeEventListener('scroll', later, { capture: true })
       window.removeEventListener('resize', later)
       window.removeEventListener('transitionend', onMoved)
+      window.removeEventListener('pointerdown', onPress, { capture: true })
+      window.removeEventListener('pointerup', onRelease, { capture: true })
+      window.removeEventListener('pointercancel', onRelease, { capture: true })
     }
   }, [active, update, host])
   return state

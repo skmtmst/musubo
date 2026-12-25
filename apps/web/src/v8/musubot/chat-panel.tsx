@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useRef, type RefObject } from 'react'
 import { Minus, X } from 'lucide-react'
 import Button from '@/components/shared/button'
 import CopyTextButton from '@/components/shared/copy-text-button'
@@ -57,16 +57,19 @@ function Message({ message, onAct }: { message: ChatMessage; onAct: PanelChat['a
 }
 
 /** 会話の窓。画面を見ながら使うので、後ろの画面は押せるままにする。 */
-export function ChatPanel({ chat, standRef, onFold, onClose, onPoint, onRest }: {
+export function ChatPanel({ chat, standRef, focusRef, question, onQuestion, onFold, onClose, onPoint, onRest }: {
   chat: PanelChat
   standRef: RefObject<StandCharacter | null>
+  /** 本人が開いた時だけ true。質問欄へ焦点を移したら戻す。 */
+  focusRef: RefObject<boolean>
+  question: string
+  onQuestion: (question: string) => void
   onFold: () => void
   onClose: () => void
   onPoint: () => void
   onRest: () => void
 }) {
   const titleId = useId()
-  const [question, setQuestion] = useState('')
   const stage = useRef<SVGSVGElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -83,9 +86,11 @@ export function ChatPanel({ chat, standRef, onFold, onClose, onPoint, onRest }: 
     }
   }, [standRef])
   useEffect(() => {
+    if (!focusRef.current) return
+    focusRef.current = false
     // 電話では、開いただけで文字盤が出ないようにする。
     if (window.matchMedia?.('(hover: hover)').matches) field.current?.focus({ preventScroll: true })
-  }, [])
+  }, [focusRef])
   useEffect(() => {
     const box = log.current
     if (!box) return
@@ -97,7 +102,7 @@ export function ChatPanel({ chat, standRef, onFold, onClose, onPoint, onRest }: 
   const send = () => {
     const text = question.trim()
     if (!text) return
-    setQuestion('')
+    onQuestion('')
     ask(text)
   }
   /** 選んだボタンは消えるので、続きを読める所へ移す（Esc も効くままにする）。 */
@@ -124,7 +129,7 @@ export function ChatPanel({ chat, standRef, onFold, onClose, onPoint, onRest }: 
           send()
         }}
       >
-        <TextField ref={field} aria-label="質問" placeholder="困っていることを書く" maxLength={QUESTION_MAX} autoComplete="off" value={question} onChange={(event) => setQuestion(event.target.value)} />
+        <TextField ref={field} aria-label="質問" placeholder="困っていることを書く" maxLength={QUESTION_MAX} autoComplete="off" value={question} onChange={(event) => onQuestion(event.target.value)} />
         <Button type="submit" variant="primary">聞く</Button>
       </form>
       <footer className={styles.footer}>

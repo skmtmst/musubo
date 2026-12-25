@@ -3,9 +3,11 @@
 import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { QuietBoundary } from './quiet-boundary'
 import { showsMusubot } from './screens'
 
-const MusubotWidget = dynamic(() => import('./widget').then((module) => module.MusubotWidget), { ssr: false })
+/** 読み込めない時は、何も出さない。案内役のために、開いている画面を止めない。 */
+const MusubotWidget = dynamic(() => import('./widget').then((module) => module.MusubotWidget, () => () => null), { ssr: false })
 
 export type MusubotSurface = 'desktop' | 'phone'
 
@@ -31,5 +33,5 @@ export function MusubotHost({ surface, away = false }: { surface: MusubotSurface
   const screen = usePathname() ?? '/'
   const quiet = useQuietMoment()
   if (!quiet) return null
-  return <MusubotWidget surface={surface} screen={screen} away={away || !showsMusubot(screen)} />
+  return <QuietBoundary><MusubotWidget surface={surface} screen={screen} away={away || !showsMusubot(screen)} /></QuietBoundary>
 }

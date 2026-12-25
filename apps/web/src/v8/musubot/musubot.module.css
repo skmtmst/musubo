@@ -18,7 +18,8 @@
   --mbot-mark: 26px;
   --mbot-hit: 44px;
   --mbot-mark-right: -8px;
-  --mbot-mark-top: -10px;
+  --mbot-mark-top: -1px;
+  --mbot-mark-rise: -9px;
   --mbot-mark-line: 2.5px solid var(--mbot-ink);
   --mbot-hide: 64px;
   --mbot-edge: 16px;
@@ -62,6 +63,9 @@
 /* 電話は、下のタブの上に立つ。 */
 .host[data-surface='phone']:not([data-view='chat'], [data-view='pointing']) {
   --mbot-floor: calc(56px + env(safe-area-inset-bottom, 0px));
+
+  /* 見た目は変わらない。安全域の実際の値を、置き場所の計算で読むために持たせる。 */
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* ---- ふだん（丸窓） ---- */
@@ -123,6 +127,8 @@
   place-items: center;
   border: var(--mbot-mark-line);
   border-radius: 50%;
+  /* 「?」は丸窓の上の角に見せ、押せる範囲は丸窓の中に収める。上の押す物をふさがないため。 */
+  translate: 0 var(--mbot-mark-rise);
   background: var(--color-canvas);
   font-weight: var(--font-weight-bold);
   line-height: 1;

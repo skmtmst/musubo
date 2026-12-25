@@ -9,7 +9,7 @@ const noop = () => {}
 
 function Probe() {
   const host = useRef<HTMLDivElement>(null)
-  const { lift, tucked, hidden } = useSurroundings({ active: true, shape: 'home', floor: 0, host, onChange: noop })
+  const { lift, tucked, hidden } = useSurroundings({ active: true, shape: 'home', phone: false, floor: 0, host, onChange: noop })
   return <div ref={host} data-musubot data-testid="probe" data-place={hidden ? '隠れる' : tucked ? '右はし' : `上へ${lift}`} />
 }
 
@@ -66,6 +66,32 @@ describe('むすぼんの居場所', () => {
     putButton({ left: 0, top: 0, right: 1152, bottom: 1100 })
     render(<Probe />)
     expect(place()).toBe('隠れる')
+  })
+
+  it('電話の下の安全域の分も足して測る', () => {
+    const style = document.createElement('style')
+    style.textContent = '[data-musubot] { padding-bottom: 34px }'
+    document.head.append(style)
+    // 安全域が無ければ丸窓の上に収まり、34 上がると重なる高さ。
+    putButton({ left: 1000, top: 940, right: 1100, bottom: 980 })
+    render(<Probe />)
+    expect(place()).toMatch(/^上へ[1-9]/)
+    style.remove()
+  })
+
+  it('むすぼんを押している間に画面が変わっても、押したことを無くさない', () => {
+    render(<Probe />)
+    act(() => {
+      document.querySelector('[data-musubot]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(isMoving()).toBe(false)
+    act(() => {
+      window.dispatchEvent(new Event('pointerup'))
+      vi.advanceTimersByTime(1)
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(isMoving()).toBe(true)
   })
 
   it('画面を送ると、よけ終わるまで下の物を押せる印を付け、終わったら外す', () => {
