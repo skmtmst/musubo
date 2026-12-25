@@ -25,7 +25,7 @@ function random(seed: number) {
   };
 }
 
-/** 断られるのは普通のこと（足りない・同時に動いた・もう取り消した）。それ以外の失敗は試験を落とす。 */
+/** 断られるのは普通のこと（足りない・同時に動いた・もう取消済み）。それ以外の失敗は試験を落とす。 */
 async function allowRefusal(run: () => Promise<unknown>): Promise<void> {
   try { await run(); } catch (error) {
     if (error instanceof MileageV6Error || error instanceof MileageRewardError || error instanceof MileageAdjustmentError) return;

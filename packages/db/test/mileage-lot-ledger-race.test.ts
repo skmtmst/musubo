@@ -112,7 +112,7 @@ describe('返却が重なった時', () => {
     return { earlier, later, earlierWrote };
   }
 
-  it('同じ取り消した付与の交換を2件同時に返しても、どちらも引き直し先の山へ戻る', async () => {
+  it('取消済みの同じ付与の交換を2件同時に返しても、どちらも引き直し先の山へ戻る', async () => {
     const a = await w.grant(50, 1);
     const b = await w.grant(100, 2);
     const first = await w.redeem(20);

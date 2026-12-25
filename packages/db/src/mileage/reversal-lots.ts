@@ -85,7 +85,7 @@ class LotPlan {
     return row ? this.remember(row) : null;
   }
 
-  /** その付与を取り消した逆向きの行。 */
+  /** その付与の取消の逆向きの行。 */
   async reversalOf(lotId: string): Promise<RowState | null> {
     const row = await this.db.prepare(
       `SELECT id, metadata FROM mileage_ledger WHERE reverses_entry_id = ? AND amount < 0`,
@@ -267,7 +267,7 @@ export async function settleReversedGrantLot(db: D1Database, grantEntryId: strin
  * 交換を返す時に、内訳の山へ量を戻す計画を組む。
  * 生きている山へはそのまま戻す。取り消して閉じた山へ割り当てていた分は、閉じた時の引き直し先へ戻し、
  * 引き直し先も取り消されていれば、さらにその先へたどる（同じ山を2度通らない）。
- * 引き直した量を全部戻した後の分は、取消の時に引けなかった量（lotShortfall）を埋めた分として記録する。
+ * 引き直しの量をすべて戻し終えた後の分は、取消の時に引けなかった量（lotShortfall）を埋める分として記録する。
  * 引き直しの記録が無い閉じた山（この仕組みの前に閉じた物）へは今までどおり戻さない。
  */
 async function returnToLot(plan: LotPlan, lotId: string, amount: number, beneficiaryKey: string, seen: ReadonlySet<string>): Promise<number> {

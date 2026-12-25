@@ -109,7 +109,7 @@ export async function completeRefundWrites(
             ...lots.guard.binds,
           ),
           // 返却は生きている山へ戻す。取り消して閉じた山(void)へは戻さず、閉じた時の引き直し先へ戻す
-          // （取り消した付与が交換で復活しないように）。
+          // （取消済みの付与が交換で復活しないように）。
           ...lots.statements,
           ...(current.rewardCodeId
             ? [db.prepare(
