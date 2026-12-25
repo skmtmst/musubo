@@ -2346,3 +2346,4 @@
 - [差し引きの繰り越し・返す分と振込額の照合の反映履歴](release-log/unreleased/0000-kenta-payout-carry.md) — 反映履歴、確認 2026-12-24。
 - [締めを止めている成果の一覧とやり直しの反映履歴](release-log/unreleased/0000-kenta-payout-fix-entry.md) — 反映履歴、確認 2026-12-24。
 - [支払明細の期限を延ばす反映履歴](release-log/unreleased/0000-kenta-payout-expiry.md) — 反映履歴、確認 2026-12-24。
+- [支払明細の知らせの状態・確定した支払いの入口・詳細の余白の反映履歴](release-log/unreleased/0000-kenta-payout-small-1226.md) — 反映履歴、確認 2026-12-26。
