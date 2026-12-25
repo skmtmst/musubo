@@ -49,21 +49,41 @@ export async function notifyApprovalOnce(
     payloadHash: await hashOutboundPayload(JSON.stringify([info.affiliateId, info.offerName, info.rewardAmount])),
   });
   if (!claimed) return recordedNotice(db, key);
+  let skipped = false;
   try {
-    if (await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount, key) === 'skipped') {
-      await db.prepare(`DELETE FROM outbound_send_requests WHERE idempotency_key = ? AND lease_token = ?`).bind(key, leaseToken).run();
-      return 'none';
-    }
+    skipped = await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount, key) === 'skipped';
+  } catch (error) {
+    return failedNotice(db, eventId, approvedAt, key, leaseToken, error);
+  }
+  if (skipped) {
+    // 1通も送っていない。送信の記録を消せない時は、断られた物として残し、届いたか分からない物にはしない。
+    const at = new Date().toISOString();
+    const removed = await db.prepare(`DELETE FROM outbound_send_requests WHERE idempotency_key = ? AND lease_token = ?`)
+      .bind(key, leaseToken).run().then(() => true, () => false);
+    if (!removed) await releaseApprovalNotification(db, eventId, approvedAt, { key, leaseToken, code: 'LINE_NOT_SENT', now: at }).catch(() => false);
+    return 'none';
+  }
+  try {
     const saved = await completeOutboundSendStatement(db, { key, responseId: key, leaseToken, now: new Date().toISOString() }).run();
     if ((saved.meta?.changes ?? 0) === 1) return 'sent';
-  } catch (error) {
-    const at = new Date().toISOString();
-    const code = refusedCode(error, at);
-    if (code && await releaseApprovalNotification(db, eventId, approvedAt, { key, leaseToken, code, now: at }).catch(() => false)) {
-      logger.error('conversions.approval_notice_refused');
-      return 'refused';
-    }
+  } catch {
+    // LINE は受け付けた後なので、届いたか分からない。
   }
+  return unknownNotice(db, key, leaseToken);
+}
+
+/** 送る途中の失敗。はっきり断られて記録も戻せた時だけ refused、ほかは届いたか分からない。 */
+async function failedNotice(db: D1Database, eventId: string, approvedAt: string, key: string, leaseToken: string, error: unknown): Promise<ApprovalNotice> {
+  const at = new Date().toISOString();
+  const code = refusedCode(error, at);
+  if (code && await releaseApprovalNotification(db, eventId, approvedAt, { key, leaseToken, code, now: at }).catch(() => false)) {
+    logger.error('conversions.approval_notice_refused');
+    return 'refused';
+  }
+  return unknownNotice(db, key, leaseToken);
+}
+
+async function unknownNotice(db: D1Database, key: string, leaseToken: string): Promise<ApprovalNotice> {
   logger.error('conversions.approval_notice_unknown');
   await failOutboundSend(db, {
     key, leaseToken, status: 'unknown', code: 'LINE_DELIVERY_UNKNOWN', retryable: false, nextRetryAt: null, now: new Date().toISOString(),
@@ -107,7 +127,7 @@ export async function resendApprovalNotice(
   if (notice.kind !== 'refused') return { kind: 'waiting', notice: notice.kind };
   const sent = await notifyApprovalOnce(db, env, input.eventId, notice.approvedAt);
   if (sent === 'sent') return { kind: 'sent' };
-  // 送れなかったのは、送る直前に判断が変わっていたためかもしれない。
-  if (sent === 'refused' && await getApprovalNotice(db, input) === null) return { kind: 'changed' };
+  // 送れなかったのは、送る直前に判断が変わっていたためかもしれない。新しい版の知らせが断られていても、別の知らせとして扱う。
+  if (sent === 'refused' && (await getApprovalNotice(db, input))?.approvedAt !== notice.approvedAt) return { kind: 'changed' };
   return { kind: 'left', notice: sent };
 }
