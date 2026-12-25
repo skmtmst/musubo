@@ -308,4 +308,53 @@ describe('飲食店の予約取消時のLINE通知文面', () => {
     expect(mocks.automationPush).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(mocks.automationPush.mock.calls[0])).toContain('見本食堂 2027-10-01 18:00 4名 取消');
   });
+
+  it('時差の印が無いUTC日時でも、お客さま向け応答にZを付けて返し、変更と取消の締め切りをUTC基準で判定する', async () => {
+    db.raw.exec("UPDATE booking_settings SET cancel_deadline_minutes_before=60 WHERE line_account_id='a1'");
+    const first = await holdAndConfirm('2027-10-01T10:00:00.000Z', 2, 'req_tzless_before_deadline');
+    const second = await holdAndConfirm('2027-10-02T10:00:00.000Z', 2, 'req_tzless_after_deadline');
+    db.raw
+      .prepare("UPDATE rt_reservations SET starts_at='2027-10-01 10:00:00', ends_at='2027-10-01 12:00:00', customer_version=customer_version+1 WHERE id=?")
+      .run(first.id);
+    db.raw
+      .prepare("UPDATE rt_reservations SET starts_at='2027-10-02T10:00:00', ends_at='2027-10-02T12:00:00', customer_version=customer_version+1 WHERE id=?")
+      .run(second.id);
+
+    const listRes = await liffRequest('/api/liff/restaurant/reservations?storeId=store');
+    expect(listRes.status).toBe(200);
+    const listed = ((await listRes.json()) as { data: RestaurantCustomerBooking[] }).data;
+    const listedFirst = listed.find((item) => item.id === first.id);
+    const listedSecond = listed.find((item) => item.id === second.id);
+    expect(listedFirst?.startsAt).toBe('2027-10-01T10:00:00Z');
+    expect(listedFirst?.endsAt).toBe('2027-10-01T12:00:00Z');
+    expect(listedSecond?.startsAt).toBe('2027-10-02T10:00:00Z');
+
+    vi.useFakeTimers();
+    try {
+      // 10:00Z（日本時間19:00）の60分前＝09:00Zが締め切り。日本時間の10:00（01:00Z）と誤読すると08:59Zで締め切り超過になる。
+      vi.setSystemTime(new Date('2027-10-01T08:59:59.000Z'));
+      const allowedCancel = await liffRequest(`/api/liff/restaurant/reservations/${first.id}/cancel`, {
+        expectedVersion: first.version + 1,
+      });
+      expect(allowedCancel.status).toBe(200);
+
+      // 締め切り時刻ちょうど（09:00Z）以降は self_deadline_passed（403）で断る。
+      vi.setSystemTime(new Date('2027-10-02T09:00:00.000Z'));
+      const blockedReschedule = await liffRequest(`/api/liff/restaurant/reservations/${second.id}/reschedule`, {
+        expectedVersion: second.version + 1,
+        startsAt: '2027-10-03T10:00:00.000Z',
+        guestCount: 3,
+      });
+      expect(blockedReschedule.status).toBe(403);
+      expect(await blockedReschedule.json()).toMatchObject({ success: false, error: 'self_deadline_passed' });
+
+      const blockedCancel = await liffRequest(`/api/liff/restaurant/reservations/${second.id}/cancel`, {
+        expectedVersion: second.version + 1,
+      });
+      expect(blockedCancel.status).toBe(403);
+      expect(await blockedCancel.json()).toMatchObject({ success: false, error: 'self_deadline_passed' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

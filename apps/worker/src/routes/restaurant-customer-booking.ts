@@ -268,7 +268,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
       (old.status === 'pending' && !old.hold_expires_at)
     )
       return liffBookingJson(c, { success: false, error: 'request_conflict' }, 409);
-    if(old.status!=='pending'||Date.parse(old.hold_expires_at!)>Date.now())return liffBookingJson(c, { success: true, data: customerBooking(old) });
+    if(old.status!=='pending'||Date.parse(reservationInstant(old.hold_expires_at!))>Date.now())return liffBookingJson(c, { success: true, data: customerBooking(old) });
   }
   const result = await customerAvailability(
       db,
@@ -457,7 +457,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         action === 'confirm' &&
         (row.status !== 'pending' ||
           !row.hold_expires_at ||
-          Date.parse(row.hold_expires_at) <= Date.now())
+          Date.parse(reservationInstant(row.hold_expires_at)) <= Date.now())
       )
         return liffBookingJson(c, { success: false, error: 'hold_expired' }, 409);
       if (
@@ -476,8 +476,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       let availabilityCapacity: Awaited<ReturnType<typeof restaurantSeatCapacity>> | null = null;
       let allocationGuard: D1PreparedStatement | null = null;
       let rulesGuard: CapacityExtraGuard | null = null;
-      let starts = row.starts_at,
-        ends = row.ends_at,
+      let starts = reservationInstant(row.starts_at),
+        ends = reservationInstant(row.ends_at),
         table = row.table_id,
         seatType = row.seat_type,
         count = row.guest_count,
@@ -776,7 +776,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const old=await db.prepare('SELECT id,customer_version,status,hold_expires_at FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked.storeId,self.uid,requestId).first<{id:string;customer_version:number;status:string;hold_expires_at:string|null}>();
  let holdId:string,version:number;
  const {form}=await readRestaurantCustomerReservationForm(db,store.id,self.accountId);
- if(old && (old.status!=='pending' || Date.parse(old.hold_expires_at??'')>Date.now())){
+ if(old && (old.status!=='pending' || Date.parse(reservationInstant(old.hold_expires_at??''))>Date.now())){
    if(old.status==='confirmed'||old.status==='cancelled'){
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
     // 確定済みへの送り直しは、席の予約と同じ関数・同じ順で中身を確かめる（混在は400・違う答えは409で保存済みを返す）。
@@ -817,7 +817,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
    const own=await db.prepare('SELECT status,hold_expires_at FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked!.storeId,lineUid,requestId).first<{status:string;hold_expires_at:string|null}>().catch(()=>undefined);
    if(own===undefined)return liffBookingJson(c,{...body,bookingCheck:'unavailable'},409);
    if(own?.status==='cancelled')return liffBookingJson(c,{...body,bookingCheck:'cancelled'},409);
-   if(own?.status==='confirmed'||(own?.status==='pending'&&Date.parse(own.hold_expires_at??'')>Date.now()))return liffBookingJson(c,{...body,bookingCheck:'processing'},409);
+   if(own?.status==='confirmed'||(own?.status==='pending'&&Date.parse(reservationInstant(own.hold_expires_at??''))>Date.now()))return liffBookingJson(c,{...body,bookingCheck:'processing'},409);
    return response;
   }
   if(body?.error!=='request_conflict')return response;
