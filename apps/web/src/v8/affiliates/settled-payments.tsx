@@ -171,7 +171,9 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
           : response.notificationAttempted === false ? `${person.name} へのLINEの知らせは、すでに送れていました。`
             : `${person.name} へLINEの知らせを送り直しました。`)
       } else if (response.notificationStatus === 'skipped') {
-        notifyToast(`${person.name} の支払明細を作りました。LINEにはつながっていません。`)
+        notifyToast(action === 'resend'
+          ? `${person.name} へのLINEの知らせは送っていません。LINEにつながっていないためです。`
+          : `${person.name} の支払明細を作りました。LINEにはつながっていません。`)
       } else {
         notifyToast('支払明細はありますが、LINEの知らせを確かめてください。')
       }

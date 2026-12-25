@@ -528,6 +528,15 @@ it('延ばせたがLINEにつながっていなかった時は、知らせてい
   expect(screen.queryByRole('button', { name: '知らせだけ送り直す' })).toBeNull()
 })
 
+it('LINEにつながっていない人へ知らせだけをもう一度送った時は、作ったとは言わず、送っていないと伝える', async () => {
+  server.items = [extended('failed', true)]
+  server.resend = () => { server.items = [extended('skipped')]; return json({ success: true, data: { statementId: 'st-1' }, notificationAttempted: false, notificationStatus: 'skipped', notificationRetryable: false, notificationRecorded: true }) }
+  show()
+  fireEvent.click(within(await open('知らせだけ送り直す')).getByRole('button', { name: '送り直す' }))
+  await waitFor(() => expect(toastSpy.mock.calls).toEqual([['山田太郎 へのLINEの知らせは送っていません。LINEにつながっていないためです。']]))
+  expect(await screen.findByText('12/24 に期限を 2027/1/23 まで延ばしました。LINEにつながっていないため知らせていません')).toBeTruthy()
+})
+
 it.each([
   ['返事が途切れ、延びていた', lost, extended(), /期限を延ばせたか、確認できませんでした/, 0],
   ['返事が途切れ、延びていなかった', lost, expired(), /期限を延ばせたか、確認できませんでした/, 1],
