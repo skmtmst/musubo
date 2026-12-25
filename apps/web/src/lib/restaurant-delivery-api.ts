@@ -79,6 +79,8 @@ export interface DeliveryServiceState {
   stopUntil: string | null
   /** 記録の列がまだ無いサーバーでは届かない。 */
   sync?: DeliveryIntakeSync
+  /** 確認中（sync = 'sending'）の操作の向き。確認中でない時は null。 */
+  syncDirection?: 'stop' | 'resume' | null
   /** 見た時までの試みの印。［確かめました］でそのまま送り返す。見た後に試みが増えていたら、サーバーが断る。 */
   checkMark?: number
   checkReason?: DeliveryIntakeCheckReason | null

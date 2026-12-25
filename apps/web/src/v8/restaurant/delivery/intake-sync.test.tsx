@@ -666,6 +666,16 @@ describe('要確認の理由と、次に押す物', () => {
     expect(screen.queryByText(/変わっていました/)).toBeNull()
   })
 
+  it('押した時に未記録の操作が残っていたら（409 INTAKE_REDO）、状態が変わったとは言わずサーバーの文を出す', async () => {
+    await open(needs({ ...STOPPED, checkReason: 'stop_unconfirmed', checkMessage: STOP_MESSAGE }))
+    fixture.confirmIntakeChecked.mockRejectedValue(new ApiError(409, '送った操作がこの画面に記録できていません。配達サービスの画面で確かめ、もう一度［止める］か［再開］を押してください', 'INTAKE_REDO'))
+    fireEvent.click(checkButton())
+    await flush()
+    const line = screen.getByText('出前館：送った操作がこの画面に記録できていません。配達サービスの画面で確かめ、もう一度［止める］か［再開］を押してください')
+    expect(line.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('warn')
+    expect(screen.queryByText(/変わっていました/)).toBeNull()
+  })
+
   it('記録した後も確かめることが残る時は、済んだとも確認中とも言わない', async () => {
     const left = needs({ ...STOPPED, version: 8, checkReason: 'overlap', checkMessage: STOP_MESSAGE })
     await open(needs({ ...STOPPED, checkReason: 'stop_unconfirmed', checkMessage: STOP_MESSAGE }))
@@ -788,7 +798,78 @@ describe('再開をこの画面から送れないサービスと、記録でき�
     fixture.resumeIntake.mockRejectedValue(new ApiError(409, 'x', 'INTAKE_AUTO_SENDING', { autoSending: ['demaecan'], resumed: [], failed: [], sync: { demaecan: 'sending' } }))
     fixture.orders.mockResolvedValue(listed({ demaecan: { sync: 'confirmed' } }))
     await resumeDemaecan()
-    expect(screen.getByText('出前館は、停止の時間が過ぎたので自動で受付を再開しました。')).toBeTruthy()
+    const line = screen.getByText('出前館は、停止の時間が過ぎたので自動で受付を再開しました。')
+    expect(line.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('success')
     expect(screen.queryByText(/送っているところです/)).toBeNull()
+  })
+
+  it('停止の409に記録できなかったサービス（unsure）が含まれる時は、そのサービスも名前つきで注意の知らせに出す', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' }, rocketnow: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockRejectedValue(new ApiError(409, 'x', 'INTAKE_AUTO_SENDING', {
+      autoSending: ['demaecan'], stopped: [], failed: [], unsure: ['rocketnow'], sync: { demaecan: 'sending', rocketnow: 'needs_check' },
+    }))
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...EXPIRED, sync: 'sending' }, rocketnow: { sync: 'needs_check' } }))
+    await stopDemaecan()
+    const line = screen.getByText(/ロケットナウは、停止を送った結果を記録できませんでした。配達サービスの画面で受付の状態を確かめてください。出前館は、停止の時間が過ぎたので自動で受付の再開を送っているところです。/)
+    expect(line.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('warn')
+  })
+
+  it('停止の409の後、もう一度読んだ一覧で自動の再開が終わっていれば、成功の緑にせず注意で「いま注文を受けています」を先に伝える', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockRejectedValue(new ApiError(409, 'x', 'INTAKE_AUTO_SENDING', {
+      autoSending: ['demaecan'], stopped: [], failed: [], sync: { demaecan: 'sending' },
+    }))
+    fixture.orders.mockResolvedValue(listed({ demaecan: { intakeStatus: 'open', stopUntil: null, sync: 'confirmed' } }))
+    await stopDemaecan()
+    const line = screen.getByText(/出前館はいま注文を受けています.*止める時は、もう一度［止める］を押してください。/)
+    expect(line.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('warn')
+    expect(screen.queryByText(/送っているところです/)).toBeNull()
+  })
+
+  it('自動の再開の409の後、もう一度読んだ一覧で要確認になっていれば、送っているところとは言わず下の案内へ促す', async () => {
+    await open(listed({ demaecan: { ...EXPIRED, sync: 'sending' } }))
+    fixture.resumeIntake.mockRejectedValue(new ApiError(409, 'x', 'INTAKE_AUTO_SENDING', {
+      autoSending: ['demaecan'], resumed: [], failed: [], sync: { demaecan: 'sending' },
+    }))
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...EXPIRED, sync: 'needs_check', checkReason: 'resume_unconfirmed' } }))
+    await resumeDemaecan()
+    const line = screen.getByText('出前館は、自動の再開の結果を配達サービスの画面で確かめる必要があります。下の案内をご覧ください。')
+    expect(line.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('warn')
+    expect(screen.queryByText(/送っているところです|少し待つと結果が出ます/)).toBeNull()
+  })
+
+  it.each(['resume_unconfirmed', 'stop_unconfirmed', 'unsaved'] as const)('Uber Eats：期限が過ぎた停止に %s が残っていても、押せない［再開］を出さず［確かめました］へ案内する', async (checkReason) => {
+    const data = listed()
+    data.services = data.services.map((state) => state.service === 'ubereats'
+      ? { ...state, ...EXPIRED, version: 3, checkMark: 1, sync: 'needs_check' as const, checkReason,
+        checkMessage: '受付の操作が配達サービスに届いたか分かりません。配達サービスの画面で受付の状態を確かめてください' }
+      : state)
+    await open(data)
+    expect(screen.getByText('Uber Eatsの画面で受付を開けたら、［確かめました］を押してください。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Uber Eatsの受付を確かめました' })).toBeTruthy()
+    expect(screen.queryByText(/Uber Eatsの［再開］|［止める］か［再開］|注文を受け始めます/)).toBeNull()
+  })
+
+  it('Uber Eats：期限内の停止に未記録（unsaved）が残っていても、押せないボタンを案内せず［確かめました］を出す', async () => {
+    const data = listed()
+    data.services = data.services.map((state) => state.service === 'ubereats'
+      ? { ...state, ...STOPPED, version: 3, checkMark: 1, sync: 'needs_check' as const, checkReason: 'unsaved' as const,
+        checkMessage: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください' }
+      : state)
+    await open(data)
+    expect(screen.getByRole('button', { name: 'Uber Eatsの受付を確かめました' })).toBeTruthy()
+    expect(screen.queryByText(/［止める］か［再開］/)).toBeNull()
+  })
+
+  it('受付中への停止が送信中・未記録の間（syncDirection=stop）は、逆向きの「再開を送りました」を出さない', async () => {
+    await open(listed({ demaecan: { intakeStatus: 'open', stopUntil: null, sync: 'sending', syncDirection: 'stop' } }))
+    expect(card('出前館').getByText('停止を送りました。確認中です')).toBeTruthy()
+    expect(card('出前館').queryByText(/再開を送りました/)).toBeNull()
+  })
+
+  it('期限内の停止中への再開が送信中・未記録の間（syncDirection=resume）は、逆向きの「停止を送りました」を出さない', async () => {
+    await open(listed({ demaecan: { ...STOPPED, sync: 'sending', syncDirection: 'resume' } }))
+    expect(card('出前館').getByText('再開を送りました。確認中です')).toBeTruthy()
+    expect(card('出前館').queryByText(/停止を送りました/)).toBeNull()
   })
 })

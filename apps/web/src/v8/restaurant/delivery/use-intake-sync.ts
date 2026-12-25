@@ -39,6 +39,7 @@ export function intakeAutoSendingOf(err: unknown): DeliveryIntakeAutoSendingData
     stopped: services(data.stopped),
     resumed: services(data.resumed),
     failed: Array.isArray(data.failed) ? data.failed.filter((entry) => DELIVERY_SERVICES.includes(entry?.service as DeliveryService)) : [],
+    unsure: services(data.unsure),
     sync: data.sync && typeof data.sync === 'object' ? data.sync : {},
   }
 }
@@ -135,7 +136,10 @@ export function useIntakeCheck({ reload, setNotice }: {
           /* 開いている間に停止の時間が過ぎた時。記録ではそろわないので、次に押す物が書かれたサーバーの文を出す。 */
           : err.code === 'INTAKE_AUTO_BLOCKED'
             ? { tone: 'warn', text: `${label}：${errorMessage(err, `停止の時間が過ぎています。${label}の画面で確かめ、［再開］を押してください。`)}` }
-            : intakeConflictNotice([service], latest?.services ?? null))
+            /* 届いた操作を画面に記録できていない時。確かめただけではそろわないので、サーバーの文を出す。 */
+            : err.code === 'INTAKE_REDO'
+              ? { tone: 'warn', text: `${label}：${errorMessage(err, '送った操作がこの画面に記録できていません。配達サービスの画面で確かめ、もう一度［止める］か［再開］を押してください。')}` }
+              : intakeConflictNotice([service], latest?.services ?? null))
     }
   }, [])
 }
