@@ -485,6 +485,7 @@ describe('ルール一覧の読み込みと表示', () => {
   it('行に実績を表示し、動いた記録へ名前を渡す', async () => {
     vi.spyOn(api.automations, 'list').mockResolvedValueOnce({ success: true, data: [automation('au-1', '問い合わせを担当へ知らせる', { failureCount30d: 7 })], summary: null })
     await render(<AutomationListV8 />)
+    expect(host.querySelector('[data-column-sizing="content"]')).not.toBeNull()
     const row = host.querySelector('[data-row-id="au-1"]')!
     expect(row.textContent).toContain('312 回')
     expect(row.textContent).toContain('失敗 7 回')

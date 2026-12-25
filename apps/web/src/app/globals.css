@@ -1287,7 +1287,7 @@
   --tpl-am-tab-h: 28.5px; --tpl-am-band-top-line: inset 0 1px 0 var(--color-hairline); --tpl-am-ro-row-pad: 12px 24px;
   --tpl-am-create-after: 14px; --tpl-am-create-w: 135px; --tpl-am-add-space: 32px; --tpl-am-note-lh: 17px; --tpl-am-notice-after: 5px;
   --tpl-am-col-gap: 16px; --tpl-am-head-h: var(--polish-table-head); --tpl-am-head-pad: 12px 20px; --tpl-am-row-h: var(--polish-table-row); --tpl-am-narrow-row-h: var(--polish-table-row); --tpl-am-row-pad: 8px 20px; --tpl-am-cell-gap: 2px; --tpl-am-num-pad-end: 8px;
-  --tpl-am-col-trigger: 184px; --tpl-am-col-who: 110px; --tpl-am-col-do: 140px; --tpl-am-col-runs: 104px; --tpl-am-col-state: calc(6 * var(--text-caption) + var(--tpl-badge-dot) + var(--polish-status-gap) + 2 * var(--space-8)); --tpl-am-col-ops: 110px;
+  --tpl-am-col-trigger: 164px; --tpl-am-col-who: 88px; --tpl-am-col-do: 132px; --tpl-am-col-runs: 98px; --tpl-am-col-state: calc(6 * var(--text-caption) + var(--tpl-badge-dot) + var(--polish-status-gap) + 2 * var(--space-8)); --tpl-am-col-ops: 110px;
   --tpl-am-pill-gap: 4px; --tpl-am-pill-pad: 2px 8px; --tpl-am-pill-lh: 18px; --tpl-am-ops-gap: 6px; --tpl-am-edit-w: 81px; --tpl-am-foot-pad: 12px 24px;
   --tpl-am-run-row-h: var(--polish-table-row); --tpl-am-run-col-rule: 170px; --tpl-am-run-col-result: 110px; --tpl-am-run-col-done: 150px; --tpl-am-run-col-time: 84px; --tpl-am-run-col-ops: 120px; --tpl-am-pager-h: 32px; --tpl-am-pager-pad: 12px 20px; --tpl-am-run-foot-pad: 32px 0 0;
   --tpl-am-ca-row-h: var(--polish-table-row); --tpl-am-ca-col-steps: 200px; --tpl-am-ca-col-used: 96px; --tpl-am-ca-col-version: 90px;
