@@ -68,6 +68,7 @@ import { consumeStepUpToken, stepUpRequiredResponse } from '../lib/step-up.js';
 import { auditEventStatement, getPlatformSetting } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { sendPlainMail } from '../services/plain-mail.js';
+import { trustedLoginMailHtml } from '../services/musubo-notice-mails.js';
 
 export const adminAuth = new Hono<Env>();
 adminAuth.use('/api/auth/*', async (c, next) => { c.header('Cache-Control', 'private, no-store'); await next(); });
@@ -900,7 +901,7 @@ adminAuth.post('/api/auth/sessions/trust-current', inputJsonBoundary(), async (c
   ]);
   if (Number(result[2]?.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: 'ログインの状態が変わりました。読み直してください' }, 409);
   if (staff.email && c.env.DEPLOY_ENV !== 'test' && c.env.DEPLOY_ENV !== 'staging') {
-    try { await sendPlainMail(c.env, { to: staff.email, subject: '【musubo】ログインを本人として確認しました', body: `${staff.name} 様\n\nmusubo のログインが本人の操作として確認されました。\n接続元: ${prefix}\n心当たりがない場合はパスワードを変更し、他のログインを終了してください。` }); }
+    try { await sendPlainMail(c.env, { to: staff.email, subject: '【musubo】ログインを本人として確認しました', body: `${staff.name} 様\n\nmusubo のログインが本人の操作として確認されました。\n接続元: ${prefix}\n心当たりがない場合はパスワードを変更し、他のログインを終了してください。`, html: trustedLoginMailHtml({ name: staff.name, origin: prefix }) }); }
     catch {
       logger.error('admin_auth.trusted_login_notification_failed');
       await recordAuditEvent(c.env.DB, { category: 'auth', action: 'auth.login_trusted.notify_failed', actorPrincipalId: staff.id, tenantId: staff.tenant_id, targetKind: 'staff', targetId: staff.id, result: 'failed', retentionClass: 'security', ipPrefix: prefix }).catch(() => logger.error('admin_auth.trusted_login_notification_audit_failed'));

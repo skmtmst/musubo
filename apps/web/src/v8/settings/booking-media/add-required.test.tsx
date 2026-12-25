@@ -96,6 +96,27 @@ it('追加に失敗した時は名前と窓を残し、既存の権限の入口�
   expect(net.add).toHaveBeenCalledTimes(1)
 })
 
+it('用意済みの媒体を選ぶと、URLを入れる窓に進み、入れると一覧に並ぶ', async () => {
+  net.media.mockResolvedValue({ data: [{ ...row }, { ...row, code: 'tablecheck', name: 'TableCheck', pageUrl: null }, { ...row, code: 'google_reservation', name: 'Google の予約通知', pageUrl: null }] })
+  render(<BookingMedia />)
+  await screen.findByText('人工媒体')
+  expect(screen.queryByText('TableCheck')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '媒体を足す', exact: true }))
+  const dialog = await screen.findByRole('dialog', { name: '媒体を足す', exact: true })
+  expect(dialog.textContent).toContain('TableCheck')
+  expect(dialog.textContent).not.toContain('Google の予約通知')
+  expect(within(dialog).queryByRole('textbox', { name: '媒体の名前' })).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  const urls = await screen.findByRole('dialog', { name: 'TableCheckの URL' })
+  fireEvent.click(within(urls).getByRole('button', { name: '変更する' }))
+  expect(within(urls).getByText('どちらかの URL を入れてください')).toBeTruthy()
+  fireEvent.change(within(urls).getByLabelText(/店舗ページの URL/), { target: { value: 'https://fixture.invalid/tablecheck' } })
+  fireEvent.click(within(urls).getByRole('button', { name: '変更する' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('TableCheck')).toBeTruthy()
+  expect(net.add).not.toHaveBeenCalled()
+})
+
 it('閲覧のみの追加入口は灰色で出し、押しても開かない', async () => {
   net.role = 'viewer'
   render(<BookingMedia />)

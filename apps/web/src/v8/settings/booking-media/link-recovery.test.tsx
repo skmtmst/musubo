@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.resetAllMocks(); net.account = 'a'; net.role = 'owner'; net.contextId = null
   net.list.mockImplementation(async (account: string) => ({ data: { stores: [store('current', account), store('foreign', 'foreign-account')] } }))
   net.context.mockImplementation(async () => ({ data: { selectedStore: net.contextId ? { id: net.contextId } : null } }))
-  net.media.mockResolvedValue({ data: [{ code: 'fixture', name: '人工媒体', acceptsReservations: true, pageUrl: null, loginUrl: null, closeOnBooking: false, version: 3 }] })
+  net.media.mockResolvedValue({ data: [{ code: 'fixture', name: '人工媒体', acceptsReservations: true, pageUrl: 'https://fixture.invalid/page', loginUrl: null, closeOnBooking: false, version: 3 }] })
   net.channels.mockResolvedValue({ data: [] })
   net.notice.mockResolvedValue({ data: { notifyReopen: false, recipientMode: 'responsible', membershipIds: [], version: 1 } })
   net.link.mockResolvedValue({ data: success })
@@ -159,7 +159,7 @@ it('遅い旧503が切替後に届いても新アカウントの成功を書き�
 it('設定リンクへの移動は既存の未保存確認を通り、続行は入力を保ち破棄した時だけ移る', async () => {
   net.link.mockRejectedValue(new ApiError(503)); render(<BookingMedia />)
   const link = await screen.findByRole('link', { name: setupLink })
-  const label = 'LINE・電話で予約が入ったら、他のサイトの枠を閉じる知らせを出す'
+  const label = 'LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる'
   fireEvent.click(screen.getByRole('switch', { name: label }))
   fireEvent.click(link)
   const dialog = within(await screen.findByRole('dialog', { name: '保存していない変更があります' }))

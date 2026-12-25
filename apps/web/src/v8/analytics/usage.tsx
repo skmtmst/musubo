@@ -46,7 +46,7 @@ function summarizeMenuFeatures(settings: { features: Record<string, boolean>; sp
   const features = { ...DEFAULT_FEATURES, ...settings.features }
   const items = visibleFeatureGroups({
     specializedFeatureKeys: settings.specializedFeatureKeys ?? SPECIALIZED_FEATURE_KEYS.filter((key) => settings.features[key] === true),
-  }).flatMap((group) => group.items)
+  }).flatMap((group) => group.items).filter((item) => !item.preparing)
   return { enabled: items.filter((item) => itemIsEnabled(item, features)).length, total: items.length }
 }
 function usageObservation(item: Category): { text: string; tone: 'normal' | 'warning' | 'unknown' } {

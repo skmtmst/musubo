@@ -1,0 +1,61 @@
+/* 請求の単価表（項目は左、金額は右） */
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--polish-space-row);
+}
+
+.title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-lead);
+  font-weight: 700;
+  line-height: var(--tpl-hq-plan-name-lh);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-hq-plans-gap);
+  padding: var(--mp-px-12) 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mp-px-4);
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--tpl-hq-contract-lh);
+}
+
+.value {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: var(--mp-px-8);
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  font-weight: var(--polish-weight-label);
+  line-height: var(--tpl-hq-contract-lh);
+}

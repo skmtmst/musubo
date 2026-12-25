@@ -19,7 +19,7 @@ export function summarizeMenuFeatures(settings: FeatureSettings): { enabled: num
     // booleanから、実際に表示できる専用項目だけを復元する。
     specializedFeatureKeys: settings.specializedFeatureKeys
       ?? SPECIALIZED_FEATURE_KEYS.filter((key) => settings.features[key] === true),
-  }).flatMap((group) => group.items)
+  }).flatMap((group) => group.items).filter((item) => !item.preparing)
   return {
     enabled: items.filter((item) => itemIsEnabled(item, features)).length,
     total: items.length,

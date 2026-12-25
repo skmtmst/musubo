@@ -1,4 +1,5 @@
 'use client'
+import { compareInstant } from '@/lib/instant-order'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { useLedgerFloor } from './use-ledger-floor'
 import LedgerEmpty from './ledger-empty'
@@ -233,7 +234,7 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
     if (!selectedTable) return []
     return shown
       .filter(item => sameDay(new Date(item.starts_at), day) && seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(selectedTable.id))
-      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+      .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
   }, [shown, day, selectedTable])
   const hidden = tables.filter((table) => !table.is_active && !columns.includes(table))
 
@@ -249,14 +250,14 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
     const sorted = (list: RestaurantReservation[]) => list
       // これから来る予約だけ。来店中・退店済み・終了は「次の予約」に出さない。
       .filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item) && !hasArrivedOrLeft(item) && new Date(item.starts_at).getTime() >= nowMs)
-      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+      .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
     return sorted(bookings)[0] ?? sorted(later.filter((item) => source === 'all' || reservationSourceKey(item) === source))[0] ?? null
   }, [bookings, later, isToday, day, source, now])
   const nextOtherDay = next ? !sameDay(new Date(next.starts_at), day) : false
 
   const pending = countedBookings.filter((item) => item.status === 'pending')
   // 「なし」と書いた予約はアレルギーありに数えない（詳細の窓と同じ見分け方）。
-  const allergies = bookings.filter((item) => classifyAllergy(item.allergy_note).state === 'present').sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const allergies = bookings.filter((item) => classifyAllergy(item.allergy_note).state === 'present').sort((a, b) => compareInstant(a.starts_at, b.starts_at))
   const tableById = new Map(tables.map((table) => [table.id, table]))
 
   /* 選んだ日の、これからの混む時間に空いている卓。 */
