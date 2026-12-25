@@ -175,6 +175,11 @@ export type MediaVerificationView = {
   requester: string | null;
 };
 
+/** DBの datetime('now') は世界標準時だが印が無い。印を付けて返し、画面で日本時間と取り違えないようにする。 */
+function utcIso(value: string | null): string | null {
+  return value && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? `${value.replace(' ', 'T')}Z` : value;
+}
+
 /**
  * 店の確認の状態を読む。読む前に期限を過ぎたものを片付ける。
  * まだ押していない行は「期限切れ」にし、押した行は確認中のまま暗証番号・リンクだけ消す。
@@ -202,7 +207,7 @@ export async function listMediaVerifications(
     }>();
   return new Map(results.map((row) => [row.media_id, {
     id: row.id, method: row.method, status: row.status, pin: row.pin, url: row.url,
-    receivedAt: row.received_at, expiresAt: row.expires_at, startedAt: row.started_at, connectedAt: row.connected_at,
+    receivedAt: row.received_at, expiresAt: row.expires_at, startedAt: utcIso(row.started_at), connectedAt: utcIso(row.connected_at),
     requester: row.requester,
   }]));
 }
