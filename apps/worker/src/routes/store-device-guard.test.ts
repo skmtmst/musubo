@@ -891,5 +891,134 @@ describe('印のない既存スタッフの応答完全一致（1文字も変え
     expect(afterSnapshot).toBe(beforeSnapshot);
     expect(afterDay).toBe(beforeDay);
     expect(afterDetail).toBe(beforeDetail);
+
+    const beforeStaffList = await (
+      await callApi('/api/staff?lineAccountId=account-shibuya', { bearer: 'lh_before_after' })
+    ).text();
+    fixture.raw
+      .prepare('UPDATE staff_members SET permission_keys = ? WHERE id = ?')
+      .run(JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]), 'staff-before-after');
+    fixture.raw
+      .prepare('UPDATE staff_members SET permission_keys = ? WHERE id = ?')
+      .run(JSON.stringify(['/restaurant-test/reservations']), 'staff-before-after');
+    const afterStaffList = await (
+      await callApi('/api/staff?lineAccountId=account-shibuya', { bearer: 'lh_before_after' })
+    ).text();
+    expect(afterStaffList).toBe(beforeStaffList);
+  });
+});
+
+describe('店舗端末アカウントのスタッフ一覧最小化とログアウト疎通', () => {
+  it('GET /api/staff は店舗端末のときだけ名前・表示用の印・有効可否のみを返しメールや権限情報を一切含めない', async () => {
+    const deviceStaffRes = await callApi('/api/staff?lineAccountId=account-shibuya', {
+      bearer: 'lh_store_device',
+    });
+    expect(deviceStaffRes.status).toBe(200);
+    const deviceStaffText = await deviceStaffRes.text();
+    expect(deviceStaffText).not.toContain('@example.test');
+    expect(deviceStaffText).not.toContain('email');
+    expect(deviceStaffText).not.toContain('permissionKeys');
+    expect(deviceStaffText).not.toContain('permissionViewKeys');
+    expect(deviceStaffText).not.toContain('permissionScope');
+    expect(deviceStaffText).not.toContain('roleBundle');
+    expect(deviceStaffText).not.toContain('notificationPreferences');
+    expect(deviceStaffText).not.toContain('twoFactorEnabled');
+
+    const deviceStaffJson = JSON.parse(deviceStaffText) as {
+      success: boolean;
+      data: Array<Record<string, unknown>>;
+    };
+    expect(deviceStaffJson.success).toBe(true);
+    expect(deviceStaffJson.data.length).toBeGreaterThanOrEqual(3);
+    for (const row of deviceStaffJson.data) {
+      expect(Object.keys(row).sort()).toEqual(['id', 'isActive', 'isStoreDevice', 'name']);
+    }
+    const selfRow = deviceStaffJson.data.find((row) => row.id === 'staff-store-device');
+    const normalRow = deviceStaffJson.data.find((row) => row.id === 'staff-normal');
+    expect(selfRow).toEqual({
+      id: 'staff-store-device',
+      name: '見本 staff-store-device',
+      isActive: true,
+      isStoreDevice: true,
+    });
+    expect(normalRow).toEqual({
+      id: 'staff-normal',
+      name: '見本 staff-normal',
+      isActive: true,
+      isStoreDevice: false,
+    });
+
+    // lineAccountId 未指定や担当外の店舗指定は店舗端末では通さない
+    insertStaff({
+      id: 'staff-allscope-device',
+      token: 'lh_allscope_device',
+      role: 'admin',
+      permissionKeys: [STORE_DEVICE_PERMISSION_KEY],
+      accountScope: 'all',
+      scopedAccountIds: [],
+    });
+    expect((await callApi('/api/staff', { bearer: 'lh_allscope_device' })).status).toBe(403);
+    expect(
+      (await callApi('/api/staff?lineAccountId=account-ebisu', { bearer: 'lh_store_device' })).status,
+    ).toBe(403);
+
+    // 印のないスタッフは従来どおりメールアドレス（本人実値・他人伏せ字）や権限項目を含む応答を受け取る
+    const normalStaffRes = await callApi('/api/staff?lineAccountId=account-shibuya', {
+      bearer: 'lh_staff_normal',
+    });
+    expect(normalStaffRes.status).toBe(200);
+    const normalStaffJson = (await normalStaffRes.json()) as {
+      data: Array<Record<string, unknown>>;
+    };
+    const normalSelf = normalStaffJson.data.find((row) => row.id === 'staff-normal')!;
+    expect(normalSelf.email).toBe('staff-normal@example.test');
+    expect(Array.isArray(normalSelf.permissionKeys)).toBe(true);
+  });
+
+  it('POST /api/auth/logout が店舗端末のBearerセッションでもCookieセッションでも必ず通りセッションを失効させる', async () => {
+    const bearerSession = await issueSessionBearer('staff-store-device', 'device-logout-bearer');
+    const beforeMe = await callApi('/api/staff/me', { bearer: bearerSession });
+    expect(beforeMe.status).toBe(200);
+
+    const bearerLogout = await callApi('/api/auth/logout', {
+      method: 'POST',
+      bearer: bearerSession,
+    });
+    expect(bearerLogout.status).toBe(200);
+    expect(await bearerLogout.json()).toEqual({ success: true, data: null });
+    expect((await callApi('/api/staff/me', { bearer: bearerSession })).status).toBe(401);
+
+    // Cookie + CSRF セッションでのログアウトも確実に通る
+    await issueSessionBearer('staff-store-device', 'device-logout-cookie');
+    const cookieHeader = 'lh_admin_session=device-logout-cookie; lh_csrf=sample-csrf-token';
+    const cookieMeBefore = await app.request(
+      'https://admin.example.test/api/staff/me',
+      { headers: { Cookie: cookieHeader, 'CF-Connecting-IP': '203.0.113.10' } },
+      env,
+    );
+    expect(cookieMeBefore.status).toBe(200);
+
+    const cookieLogout = await app.request(
+      'https://admin.example.test/api/auth/logout',
+      {
+        method: 'POST',
+        headers: {
+          Cookie: cookieHeader,
+          'X-CSRF-Token': 'sample-csrf-token',
+          Origin: 'https://admin.example.test',
+          'CF-Connecting-IP': '203.0.113.10',
+        },
+      },
+      env,
+    );
+    expect(cookieLogout.status).toBe(200);
+    expect(await cookieLogout.json()).toEqual({ success: true, data: null });
+
+    const cookieMeAfter = await app.request(
+      'https://admin.example.test/api/staff/me',
+      { headers: { Cookie: cookieHeader, 'CF-Connecting-IP': '203.0.113.10' } },
+      env,
+    );
+    expect(cookieMeAfter.status).toBe(401);
   });
 });

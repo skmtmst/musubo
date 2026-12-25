@@ -204,6 +204,7 @@ export function sanitizeRestaurantMembershipRow<T extends Record<string, unknown
   const staff = c.get('staff');
   const canViewContacts = Boolean(
     staff
+      && !isStoreDeviceRequest(c)
       && !staff.readOnly
       && (staff.role === 'owner'
         || staff.role === 'admin'

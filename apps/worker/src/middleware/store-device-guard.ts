@@ -21,6 +21,7 @@ export function isStoreDeviceContext(c: Pick<Context<Env>, 'get'>): boolean {
 
 const STORE_DEVICE_ALLOWED_EXACT: ReadonlyArray<readonly [method: string, path: string]> = [
   ['GET', '/api/auth/session'],
+  ['POST', '/api/auth/logout'],
   ['GET', '/api/staff/me'],
   ['GET', '/api/staff'],
   ['GET', '/api/tenants/me'],
