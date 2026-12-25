@@ -4,18 +4,24 @@ import { dispatchToDeliveryService, type DeliveryDispatchResult } from './restau
 import type { DeliveryService } from './delivery-service-types.js';
 
 /**
- * 受付の停止・再開を「今の望む状態（受付の状態の行・版つき）」と「相手へ送った操作（送信の台帳）」でそろえる。
+ * 受付の停止・再開を、受付の状態の行（版つき）と送信の台帳でそろえる。
  *
- * - 手動の停止・再開は待たせず、その場で送る。届いた・結果が分からない時は望む状態をその操作にし、版を1つ進める。
- *   はっきり断られた・送れなかった時は状態を変えず、版だけ進める（次の試みと区別するため）。
- * - そろえる処理は、望む状態の操作が「違う結果になる前の操作がすべて返事を受けた後に送り始め、届いた」時に確認済みとする。
- *   前後は DB の時刻（ミリ秒）で、前の返事の記録 < 次の送り始めの記録 の時だけ「前が先に終わった」とする。
- *   同じ値・記録が無い時は重なったとみなし、望む状態をもう一度送る。
- * - 結果が分からない前の操作（時間切れ・送信者が落ちた）が、今の望む状態と違う結果になるなら「要確認」。
- *   相手がこちらの時間切れの後に処理する場合までは防げないので、届いた後も要確認は残す。
- *   消えるのは［確かめました］を押した時と、望む状態が変わってその操作と同じ結果になった時だけ。
- * - 送り直しは失敗が続くと 1分→5分→15分（以後15分）とあける。数えるのは今の版以降の同じ操作の試みだけ。
- * - この仕組みより前の台帳の行（target_version が NULL）は読まない。当てた直後に昔の行を送り直すことはない。
+ * - 手動の停止・再開はその場で1回送る。届いた・結果が分からない時は状態をその操作にし、版を1つ進める。
+ *   はっきり断られた・送れなかった時は状態を変えない。結果が分からない手動の操作は送り直さず「確かめて」にする。
+ * - 同じ店×サービスへは自動と手動を一度に1つだけ送る。自動の再開が送信中（返事を受けて受付中を書き終えるまで）の間は、
+ *   手動の操作を相手へ送る前に断る。手動が送信中の間は、自動は送る権利を取らない。どちらも権利を取る文の条件で決める。
+ * - 自動で送るのは、期限の過ぎた停止の再開だけ。送る権利は「状態の版と台帳の行の数が読んだ時のまま」の時だけ
+ *   台帳に送信中の行を書けた1人が持つ。受付中への切り替えは「状態の版が権利を取った時のまま」の時だけ書く
+ *   （誰が書いても同じ条件・同じ値なので、2回書いても1回しか効かない）。
+ * - 自動の再開は、はっきり断られた（429）時だけ 1分→5分→15分（以後15分）あけて送り直し、停止の期限から2時間でやめる。
+ *   一度でも結果が分からなければ（時間切れ・通信失敗・5xx・429 以外の 4xx・3xx・送信者が落ちた）、その停止にはもう送らず「確かめて」。
+ *   つながりの鍵が無効・未設定の時と、外へ出す前に止めた時（送信を止める設定・大きさの上限など）も、送り直さず「つながりと送信の設定を確かめて」。
+ * - 送信中か・送信者が落ちたかは、行を書いた時の Worker の時刻（秒）で数える。手動で複数のサービスを順に送る時も、
+ *   行を書く・記録する直前に時刻を取り直す（押した時刻のままだと、送っている途中の行を落ちた送信と取り違える）。
+ * - 別の操作と時間が重なった（どちらが後に相手へ届いたか分からない）時は、書き込まずに、読む時に両方の店で「確かめて」を出す。
+ * - 版の無い行（この仕組みより前・入れ替えの途中に前の版の Worker が書いた行）は読まない。
+ *   前の版が書いた停止（台帳に版つきの停止の行が無い停止）は、期限が過ぎたら自動で再開せず「確かめて」。
+ * - 接続は環境×サービスで1つで、要求に店の識別子が無い。ほかの店も使い得る接続では自動で再開しない。
  */
 
 /** DB の時刻（ミリ秒）。Worker の時計は Worker ごとにずれるので、前後の判断には使わない。 */
@@ -31,11 +37,25 @@ function orderedNowMs(storeSql: string, serviceSql: string): string {
 }
 const ROW_ORDERED_NOW_MS = orderedNowMs('rt_delivery_dispatches.store_id', 'rt_delivery_dispatches.target_id');
 export const INTAKE_RETRY_SECONDS = [60, 5 * 60, 15 * 60] as const;
-/** 送っている途中とみなす長さ。送信の時間切れ（10秒）より十分長い。これを過ぎた送信中の行は送信者が落ちたとみなす。 */
-export const INTAKE_SENDING_SECONDS = 60;
-/** 1回の処理の中でそろえ直す回数の上限。残りは次の機会（一覧の読み込み・毎分の定期処理）に回す。 */
-export const INTAKE_SYNC_ROUNDS = 2;
-const HISTORY_LIMIT = 300;
+/**
+ * 送っている途中とみなす長さ（送る権利の期限）。送信の時間切れ（10秒）に記録の書き込みの分を少し足した長さ。
+ * これを過ぎた送信中の行は送信者が落ちたとみなし、結果が分からない試みとして閉じる。
+ */
+export const INTAKE_SENDING_SECONDS = 20;
+/** 停止の期限からこの長さを過ぎたら、自動の再開はもう送らず「確かめて」にする。 */
+export const INTAKE_AUTO_GIVE_UP_SECONDS = 2 * 60 * 60;
+/** 自動の再開が断られ続けていると知らせる回数（1回目と、1・5・15分あけた3回）。以後も15分おきに送る。 */
+export const INTAKE_REFUSED_CHECK_FAILURES = INTAKE_RETRY_SECONDS.length + 1;
+/**
+ * はっきり断られたと言える返事（許可の一覧）。配達サービスごとの返事の仕様が文書で確かめられないので、
+ * HTTP の決まりで処理していないと言える 429（混み合い）と、つながりの鍵の 401・403 だけにする。
+ * そのほかの 4xx（408・409・425 を含む）・3xx・1xx・一覧に無い番号は、相手が処理したか分からない扱いにする。
+ */
+const REFUSED_CODES: ReadonlySet<string> = new Set(['delivery_rate_limited', 'delivery_authentication_failed']);
+/** 送り直しても通らない断られ方（つながりの鍵が無効・未設定）。外へ出す前に止めた行（reach = 'not_sent'）も同じ扱い。 */
+const CONNECTION_ERRORS = `('delivery_authentication_failed', 'delivery_not_configured')`;
+/** 返事の記録が無い送信中の行の終わりの時刻の代わり（どの送り始めより後）。 */
+const OPEN_END = '9000000000000000';
 
 export type IntakeOp = { action: 'intake_stop'; stopUntil: number } | { action: 'intake_resume' };
 export type IntakeSync = 'confirmed' | 'sending' | 'needs_check';
@@ -47,170 +67,272 @@ interface StateRow {
   stop_until: number | null;
   version: number;
   needs_check_since: number | null;
-  needs_check_version: number | null;
   checked_through_version: number | null;
 }
-interface OpRow {
-  id: string;
-  target_id: DeliveryService;
-  action: 'intake_stop' | 'intake_resume';
-  status: string;
-  reach: Reach | null;
-  target_version: number;
-  sent_stop_until: number | null;
-  started_at_ms: number | null;
-  completed_at_ms: number | null;
-  created_at: number;
-  completed_at: number | null;
-}
-const NO_STATE: StateRow = { intake_status: 'open', stop_until: null, version: 0, needs_check_since: null, needs_check_version: null, checked_through_version: null };
+const NO_STATE: StateRow = { intake_status: 'open', stop_until: null, version: 0, needs_check_since: null, checked_through_version: null };
 
 export function intakeRetrySeconds(failures: number): number {
   if (failures <= 0) return 0;
   return INTAKE_RETRY_SECONDS[Math.min(failures, INTAKE_RETRY_SECONDS.length) - 1]!;
 }
-function literalOp(state: StateRow): IntakeOp {
-  return state.intake_status === 'stopped' && state.stop_until !== null ? { action: 'intake_stop', stopUntil: state.stop_until } : { action: 'intake_resume' };
+function expiredStop(state: StateRow, now: number): boolean {
+  return state.intake_status === 'stopped' && state.stop_until !== null && state.stop_until <= now;
 }
-/** 今の望む操作。停止の期限が過ぎていれば再開（自動の再開）。 */
-function desiredOp(state: StateRow, now: number): IntakeOp {
-  return state.intake_status === 'stopped' && state.stop_until !== null && state.stop_until > now
-    ? { action: 'intake_stop', stopUntil: state.stop_until } : { action: 'intake_resume' };
-}
-/** 期限の違う停止は違う操作（相手へ期限を送っているので、後から届くと結果が変わる）。 */
-function sameOp(a: IntakeOp, b: IntakeOp): boolean {
-  return a.action === b.action && (a.action !== 'intake_stop' || a.stopUntil === (b as { stopUntil: number }).stopUntil);
-}
-function rowOp(row: OpRow): IntakeOp {
-  // 期限の記録が無い停止は、どの停止とも同じとみなさない（違う結果になり得る側に倒す）。
-  return row.action === 'intake_stop' ? { action: 'intake_stop', stopUntil: row.sent_stop_until ?? Number.NaN } : { action: 'intake_resume' };
+
+/**
+ * 「確かめて」の理由。強い順に並べ、いちばん強い1つを出す（停止が届いたか分からない時は注文が入り続け得るので先頭）。
+ * stop_unconfirmed・resume_unconfirmed＝その操作が届いたか分からない、overlap＝別の操作と重なりどちらが後に届いたか分からない、
+ * connection＝つながりの鍵が無効・未設定か、外へ出す前に止めた（送信を止める設定など）ので自動の再開を送れない、auto_refused＝自動の再開が断られ続けている（期限から2時間までは15分おきに送る）、
+ * auto_stopped＝停止の期限から2時間たっても再開が通らず、自動の再開をやめた、
+ * auto_blocked＝同じ接続をほかの店も使うので自動で再開しない、legacy_stop＝入れ替えの途中に受けた停止なので自動で再開しない。
+ */
+export type IntakeCheckReason = 'stop_unconfirmed' | 'overlap' | 'resume_unconfirmed' | 'connection' | 'auto_refused' | 'auto_stopped' | 'auto_blocked' | 'legacy_stop';
+const REASON_ORDER: readonly IntakeCheckReason[] = ['stop_unconfirmed', 'overlap', 'resume_unconfirmed', 'connection', 'auto_refused', 'auto_stopped', 'auto_blocked', 'legacy_stop'];
+export const INTAKE_CHECK_MESSAGES: Record<IntakeCheckReason, string> = {
+  stop_unconfirmed: '受付の停止が配達サービスに届いたか分かりません。注文が入り続けているかもしれません。配達サービスの画面で受付が止まっているか確かめてください',
+  overlap: '受付の停止と再開が同時に送られ、どちらが後に届いたか分かりません。配達サービスの画面で受付の状態を確かめてください',
+  resume_unconfirmed: '受付の再開が配達サービスに届いたか分かりません。配達サービスの画面で受付が開いているか確かめてください',
+  connection: '停止の期限が過ぎた後の受付の再開を、配達サービスへ送れませんでした。つながりと送信の設定を確かめ、配達サービスの画面で確かめてから［再開］を押してください',
+  auto_refused: '停止の期限が過ぎた後の受付の再開が、配達サービスに何度も断られています（期限から2時間までは自動で送り直します）。配達サービスの画面で確かめ、［再開］を押してください',
+  auto_stopped: '停止の期限から2時間たっても受付の再開が通らなかったため、自動の再開をやめました。配達サービスの画面で確かめ、［再開］を押してください',
+  auto_blocked: 'この配達サービスはほかの店と同じつながりを使うため、期限が過ぎても自動では再開しません。配達サービスの画面で確かめ、［再開］を押してください',
+  legacy_stop: 'この停止は仕組みの入れ替えの途中に受けたため、期限が過ぎても自動では再開しません。配達サービスの画面で確かめ、［再開］を押してください',
+};
+/** 期限の違う停止どうしが重なった時の文（再開は送っていない）。 */
+const OVERLAP_STOPS_MESSAGE = '受付の停止が続けて送られ、どちらの期限が配達サービスに残ったか分かりません。配達サービスの画面で受付の状態と期限を確かめてください';
+
+/** 1回の読み取り（同じ時点）で数えた事実。 */
+interface IntakeFacts {
+  state: StateRow;
+  /** 店×サービスの台帳の行の数（［確かめました］で送り返す印 checkMark と、送る権利の照合に使う）。 */
+  attempts: number;
+  shared: boolean;
+  busy: boolean;
+  unknownStop: boolean;
+  unknownResume: boolean;
+  overlap: boolean;
+  /** 重なった2行に停止と再開の両方がある（無ければ期限の違う停止どうし）。 */
+  overlapMixed: boolean;
+  /** 今の停止が、版つきの停止の行で送られた物か（前の版の Worker が書いた停止でないか）。 */
+  versionedStop: boolean;
+  /** 今の停止への自動の再開の試み。 */
+  auto: { refused: number; deliveredVersion: number | null; unsure: boolean; connectionFailed: boolean; lastAt: number | null };
 }
 
 export interface IntakeView {
-  desired: IntakeOp;
   sync: IntakeSync;
-  settled: boolean;
   busy: boolean;
   needsCheck: boolean;
-  /** 次に送ってよい時刻（秒）。 */
+  /** 「確かめて」の理由（要確認でなければ null）と、お店の人へ出す文。 */
+  checkReason: IntakeCheckReason | null;
+  checkMessage: string | null;
+  /** 停止の期限が過ぎている（直すのは［再開］。［確かめました］では変わらない）。 */
+  expired: boolean;
+  /** 自動の再開を今送ってよい。 */
+  autoDue: boolean;
+  /** 届いた自動の再開の受付中がまだ書けていない（同じ条件で書き直す）。 */
+  saveDue: boolean;
+  /** 次に自動の再開を送ってよい時刻（秒）。 */
   nextAttemptAt: number;
-  /** 自動で送るならこの版の試みとして記録する（今の版の次。状態を書けばこの版になる）。 */
-  targetVersion: number;
+  /** 断られたので、この時刻（秒）まで自動の再開を送らずに待っている。送っている途中・待っていない時は null。 */
+  autoRetryAt: number | null;
 }
 
-export function analyzeIntake(state: StateRow, ops: readonly OpRow[], now: number): IntakeView {
-  const desired = desiredOp(state, now);
-  const pending = ops.filter((op) => op.status === 'pending');
-  const busy = pending.some((op) => op.created_at > now - INTAKE_SENDING_SECONDS);
-  const lost = pending.some((op) => op.created_at <= now - INTAKE_SENDING_SECONDS);
-  // 相手で効いたかもしれない操作。届いた・結果が分からない・送っている途中。
-  const mayHaveApplied = (op: OpRow) => op.reach === 'delivered' || op.reach === 'unknown' || op.status === 'pending';
-  const conflicts = ops.filter((op) => mayHaveApplied(op) && !sameOp(rowOp(op), desired));
-  const finishedBefore = (earlier: OpRow, later: OpRow) =>
-    earlier.completed_at_ms !== null && later.started_at_ms !== null && earlier.completed_at_ms < later.started_at_ms;
-  const lastsAfterConflicts = ops.some((op) => op.reach === 'delivered' && sameOp(rowOp(op), desired)
-    && conflicts.every((conflict) => finishedBefore(conflict, op)));
-  // 違う結果の操作が無くても、望む操作が結果の分からないまま（後で届いた試みが無い）なら、相手は前の状態のままかもしれない。
-  const lastDeliveredDesired = ops.reduce((index, op, at) => (op.reach === 'delivered' && sameOp(rowOp(op), desired) ? at : index), -1);
-  const unsureDesired = ops.some((op, at) => at > lastDeliveredDesired && op.reach === 'unknown' && sameOp(rowOp(op), desired));
-  const settled = sameOp(desired, literalOp(state)) && !busy && !lost
-    && (lastsAfterConflicts || (conflicts.length === 0 && !unsureDesired));
-  // 要確認は、保存した状態（押した結果・自動の再開を書いた結果）と比べる。時間がたって期限が過ぎただけでは消えない。
-  const checkedThrough = state.checked_through_version;
-  const needsCheck = ops.some((op) => (op.reach === 'unknown' || (op.status === 'pending' && op.created_at <= now - INTAKE_SENDING_SECONDS))
-    && !sameOp(rowOp(op), literalOp(state)) && (checkedThrough === null || op.target_version > checkedThrough));
-  // 間隔：今の版の後に始めた（自動の）同じ操作の届かなかった試みの数。手で押すと状態の版が進むので数え直しになる。
-  const failed = ops.filter((op) => op.status !== 'pending' && op.reach !== 'delivered'
-    && op.target_version > state.version && sameOp(rowOp(op), desired));
-  const lastFailedAt = failed.reduce((latest, op) => Math.max(latest, op.completed_at ?? op.created_at), 0);
-  const nextAttemptAt = failed.length === 0 ? 0 : lastFailedAt + intakeRetrySeconds(failed.length);
+export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
+  const { state, auto } = facts;
+  const expired = expiredStop(state, now);
+  const reasons = new Set<IntakeCheckReason>();
+  if (facts.unknownStop) reasons.add('stop_unconfirmed');
+  if (facts.overlap) reasons.add('overlap');
+  if (facts.unknownResume) reasons.add('resume_unconfirmed');
+  let waiting = false;
+  let nextAttemptAt = 0;
+  const saveDue = expired && auto.deliveredVersion !== null && auto.deliveredVersion - 1 === state.version;
+  if (expired && auto.deliveredVersion === null) {
+    if (!facts.versionedStop) reasons.add('legacy_stop');
+    else if (facts.shared) reasons.add('auto_blocked');
+    else if (auto.connectionFailed) reasons.add('connection');
+    else if (auto.unsure) {
+      if (!facts.busy) reasons.add('resume_unconfirmed');
+    } else if (state.stop_until !== null && now >= state.stop_until + INTAKE_AUTO_GIVE_UP_SECONDS) {
+      reasons.add('auto_stopped');
+    } else {
+      waiting = true;
+      nextAttemptAt = auto.refused > 0 ? (auto.lastAt ?? 0) + intakeRetrySeconds(auto.refused) : 0;
+      if (auto.refused >= INTAKE_REFUSED_CHECK_FAILURES) reasons.add('auto_refused');
+    }
+  }
+  const checkReason = REASON_ORDER.find((reason) => reasons.has(reason)) ?? null;
   return {
-    desired,
-    settled,
-    busy,
-    needsCheck,
-    sync: needsCheck ? 'needs_check' : settled ? 'confirmed' : 'sending',
+    sync: checkReason ? 'needs_check' : facts.busy || waiting || saveDue ? 'sending' : 'confirmed',
+    busy: facts.busy,
+    needsCheck: checkReason !== null,
+    checkReason,
+    checkMessage: checkReason === 'overlap' && !facts.overlapMixed ? OVERLAP_STOPS_MESSAGE : checkReason ? INTAKE_CHECK_MESSAGES[checkReason] : null,
+    expired,
+    autoDue: waiting && !facts.busy && now >= nextAttemptAt,
+    saveDue,
     nextAttemptAt,
-    targetVersion: state.version + 1,
+    autoRetryAt: waiting && !facts.busy && auto.refused > 0 && now < nextAttemptAt ? nextAttemptAt : null,
+  };
+}
+
+/** 同じ操作か（SQL）。再開どうしは同じ、停止は期限まで同じ時だけ同じ（期限を相手へ送っているため）。 */
+function sameOpSql(a: string, b: string): string {
+  return `(${a}.action = ${b}.action AND (${a}.action = 'intake_resume' OR IFNULL(${a}.sent_stop_until = ${b}.sent_stop_until, 0)))`;
+}
+/** 相手で効いたかもしれない行（届いた・分からない・送信中）。 */
+function mayApplySql(a: string): string {
+  return `(${a}.reach IN ('delivered', 'unknown') OR ${a}.status = 'pending')`;
+}
+/**
+ * 同じ接続（環境×サービスで1つ。要求に店の識別子が無い）を、ほかの店も使い得るか。統括・店の状態を問わず、
+ * そのサービスの受付の状態の行か受付の操作の行を持つ店は全部数える（止めている店・つながりが切れた店も、受付を変えたことがある）。
+ */
+function otherStoreOnConnectionSql(store: string, service: string): string {
+  return `(EXISTS (SELECT 1 FROM rt_delivery_service_states o WHERE o.service = ${service} AND o.store_id <> ${store})
+      OR EXISTS (SELECT 1 FROM rt_delivery_dispatches o WHERE o.target_kind = 'service' AND o.target_id = ${service}
+        AND o.action IN ('intake_stop', 'intake_resume') AND o.store_id <> ${store}))`;
+}
+
+/**
+ * 状態と事実を1つの文（同じ時点）で読む。読むのは版つきの受付の行だけ。
+ * 分からない行は、確認済みの版より後で、後から同じ操作が届いていない物（届いた送り始めが、その行の終わりより後）。
+ * 重なりは、違う操作の効いたかもしれない2行の送り始めと終わりが重なり、その後に届いた行が無い物。相手の行は同じ接続のほかの店の行も見る。
+ */
+async function readFacts(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<IntakeFacts> {
+  const checked = `COALESCE((SELECT checked_through_version FROM st), -1)`;
+  const unknownRow = (u: string) => `${u}.target_version > ${checked}
+      AND (${u}.reach = 'unknown' OR (${u}.status = 'pending' AND ${u}.created_at <= k.now - ${INTAKE_SENDING_SECONDS}))
+      AND NOT EXISTS (SELECT 1 FROM r b WHERE b.reach = 'delivered' AND ${sameOpSql(u, 'b')} AND b.started_at_ms > COALESCE(${u}.completed_at_ms, ${OPEN_END}))`;
+  const overlapSql = (extra: string) => `EXISTS (SELECT 1 FROM r a, rt_delivery_dispatches b WHERE a.target_version > ${checked} AND ${mayApplySql('a')}
+        AND b.target_kind = 'service' AND b.target_id = k.service AND b.action IN ('intake_stop', 'intake_resume')
+        AND b.target_version IS NOT NULL AND b.id <> a.id AND ${mayApplySql('b')} AND NOT ${sameOpSql('a', 'b')} ${extra}
+        AND COALESCE(a.completed_at_ms, ${OPEN_END}) >= b.started_at_ms AND COALESCE(b.completed_at_ms, ${OPEN_END}) >= a.started_at_ms
+        AND NOT EXISTS (SELECT 1 FROM r c WHERE c.reach = 'delivered' AND c.started_at_ms > COALESCE(a.completed_at_ms, ${OPEN_END})
+          AND c.started_at_ms > COALESCE(b.completed_at_ms, ${OPEN_END})))`;
+  const autoRow = (a: string) => `${a}.action = 'intake_resume' AND ${a}.sent_stop_until = (SELECT stop_until FROM st WHERE intake_status = 'stopped')`;
+  const row = await db.prepare(`WITH k(store_id, service, now) AS (SELECT ?, ?, ?),
+      st AS (SELECT s.* FROM rt_delivery_service_states s, k WHERE s.store_id = k.store_id AND s.service = k.service),
+      r AS (SELECT a.* FROM rt_delivery_dispatches a, k WHERE a.store_id = k.store_id AND a.target_kind = 'service' AND a.target_id = k.service
+        AND a.action IN ('intake_stop', 'intake_resume') AND a.target_version IS NOT NULL)
+    SELECT st.intake_status, st.stop_until, st.version, st.needs_check_since, st.checked_through_version,
+      (SELECT COUNT(*) FROM rt_delivery_dispatches a WHERE a.store_id = k.store_id AND a.target_kind = 'service' AND a.target_id = k.service) AS attempts,
+      ${otherStoreOnConnectionSql('k.store_id', 'k.service')} AS shared,
+      EXISTS (SELECT 1 FROM r WHERE r.status = 'pending' AND r.created_at > k.now - ${INTAKE_SENDING_SECONDS}) AS busy,
+      EXISTS (SELECT 1 FROM r u WHERE u.action = 'intake_stop' AND ${unknownRow('u')}) AS unknown_stop,
+      EXISTS (SELECT 1 FROM r u WHERE u.action = 'intake_resume' AND ${unknownRow('u')}) AS unknown_resume,
+      ${overlapSql('')} AS overlap,
+      ${overlapSql('AND a.action <> b.action')} AS overlap_mixed,
+      EXISTS (SELECT 1 FROM r WHERE r.action = 'intake_stop' AND r.sent_stop_until = st.stop_until) AS versioned_stop,
+      (SELECT COUNT(*) FROM r a WHERE ${autoRow('a')} AND a.reach = 'rejected') AS auto_refused,
+      (SELECT MAX(a.target_version) FROM r a WHERE ${autoRow('a')} AND a.reach = 'delivered') AS auto_delivered_version,
+      EXISTS (SELECT 1 FROM r a WHERE ${autoRow('a')} AND (a.reach = 'unknown' OR a.status = 'pending')) AS auto_unsure,
+      EXISTS (SELECT 1 FROM r a WHERE ${autoRow('a')} AND (a.error_code IN ${CONNECTION_ERRORS} OR a.reach = 'not_sent')) AS auto_connection_failed,
+      (SELECT MAX(COALESCE(a.completed_at, a.created_at)) FROM r a WHERE ${autoRow('a')}) AS auto_last_at
+    FROM k LEFT JOIN st ON 1 = 1`).bind(storeId, service, now).first<Record<string, number | string | null>>();
+  if (!row) throw new Error('intake facts unavailable');
+  const flag = (name: string) => Number(row[name] ?? 0) !== 0;
+  const state: StateRow = row.version === null || row.version === undefined ? NO_STATE : {
+    intake_status: row.intake_status === 'stopped' ? 'stopped' : 'open',
+    stop_until: row.stop_until === null ? null : Number(row.stop_until),
+    version: Number(row.version),
+    needs_check_since: row.needs_check_since === null ? null : Number(row.needs_check_since),
+    checked_through_version: row.checked_through_version === null ? null : Number(row.checked_through_version),
+  };
+  return {
+    state,
+    attempts: Number(row.attempts ?? 0),
+    shared: flag('shared'),
+    busy: flag('busy'),
+    unknownStop: flag('unknown_stop'),
+    unknownResume: flag('unknown_resume'),
+    overlap: flag('overlap'),
+    overlapMixed: flag('overlap_mixed'),
+    versionedStop: flag('versioned_stop'),
+    auto: {
+      refused: Number(row.auto_refused ?? 0),
+      deliveredVersion: row.auto_delivered_version === null ? null : Number(row.auto_delivered_version),
+      unsure: flag('auto_unsure'),
+      connectionFailed: flag('auto_connection_failed'),
+      lastAt: row.auto_last_at === null ? null : Number(row.auto_last_at),
+    },
   };
 }
 
 async function readState(db: D1Database, storeId: string, service: DeliveryService): Promise<StateRow> {
-  return await db.prepare(`SELECT intake_status, stop_until, version, needs_check_since, needs_check_version, checked_through_version
+  return await db.prepare(`SELECT intake_status, stop_until, version, needs_check_since, checked_through_version
       FROM rt_delivery_service_states WHERE store_id = ? AND service = ?`)
     .bind(storeId, service).first<StateRow>() ?? NO_STATE;
 }
-async function readOps(db: D1Database, storeId: string, service?: DeliveryService): Promise<OpRow[]> {
-  const rows = await db.prepare(`SELECT id, target_id, action, status, reach, target_version, sent_stop_until,
-        started_at_ms, completed_at_ms, created_at, completed_at
-      FROM rt_delivery_dispatches
-     WHERE store_id = ? AND target_kind = 'service' AND target_version IS NOT NULL
-       AND action IN ('intake_stop', 'intake_resume') ${service ? 'AND target_id = ?' : ''}
-     ORDER BY rowid DESC LIMIT ${HISTORY_LIMIT}`)
-    .bind(...(service ? [storeId, service] : [storeId])).all<OpRow>();
-  return (rows.results ?? []).reverse();
-}
-/**
- * 受付の試みの数（送る権利の照合に使う。読んだ後にほかの試みが始まっていたら書けない）。
- * 配備の途中で前の版の Worker が書く行（版なし）も数える。
- */
-async function opCount(db: D1Database, storeId: string, service: DeliveryService): Promise<number> {
-  const row = await db.prepare(`SELECT COUNT(*) AS count FROM rt_delivery_dispatches
-      WHERE store_id = ? AND target_kind = 'service' AND target_id = ?`)
-    .bind(storeId, service).first<{ count: number }>();
-  return Number(row?.count ?? 0);
-}
 
-/**
- * 送信者が落ちて残った送信中の行を、結果が分からない試みとして閉じる（版つきの行だけ）。
- * 終わりの時刻は送り始めの時刻にする（送り直しの間隔は送り始めから数え、落ちたと分かった時にはもう1分たっている）。
- */
+/** 送信者が落ちて残った送信中の行を、結果が分からない試みとして閉じる（送り直さない）。 */
 async function closeLostSends(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<void> {
-  await db.prepare(`UPDATE rt_delivery_dispatches
+  await closeLostSendsStatement(db, storeId, service, now).run();
+}
+function closeLostSendsStatement(db: D1Database, storeId: string, service: DeliveryService, now: number): D1PreparedStatement {
+  return db.prepare(`UPDATE rt_delivery_dispatches
       SET status = 'failed', reach = 'unknown', error_code = 'delivery_sender_lost',
           completed_at = created_at, completed_at_ms = ${ROW_ORDERED_NOW_MS}, version = version + 1, updated_at = ?
-    WHERE store_id = ? AND target_kind = 'service' AND target_id = ? AND target_version IS NOT NULL
-      AND status = 'pending' AND created_at <= ?`)
-    .bind(now, storeId, service, now - INTAKE_SENDING_SECONDS).run();
+    WHERE store_id = ? AND target_kind = 'service' AND target_id = ? AND action IN ('intake_stop', 'intake_resume')
+      AND target_version IS NOT NULL AND status = 'pending' AND created_at <= ?`)
+    .bind(now, storeId, service, now - INTAKE_SENDING_SECONDS);
 }
 
 /**
- * 送り始めの行を、外へ送る前に書き終える。guard を渡すと、読んだ時から状態の版と試みの数が変わっていない時だけ書ける
- * （同じ版への送り直しの権利は1つだけ）。
+ * 手動の送り始めの行を、外へ送る前に書き終える。落ちた送信を閉じるのと同じ batch で、自動の再開が送信中でない
+ * （送信中の自動の行が無く、届いた自動の再開の受付中も書き終えている）時だけ書ける。書けなければ null（何も送らない）。
  */
-async function startOp(
-  db: D1Database,
-  store: IntakeStore,
-  service: DeliveryService,
-  op: IntakeOp,
-  targetVersion: number,
-  now: number,
-  guard?: { stateVersion: number; opCount: number },
-): Promise<string | null> {
+async function startManualOp(db: D1Database, store: IntakeStore, service: DeliveryService, op: IntakeOp, targetVersion: number, now: number): Promise<string | null> {
   const id = crypto.randomUUID();
-  // 送信中の行：版つきは閉じるまで、版なし（前の版の Worker）は送り始めから60秒まで止める。
-  const guardSql = guard ? `WHERE COALESCE((SELECT version FROM rt_delivery_service_states WHERE store_id = ? AND service = ?), 0) = ?
-      AND (SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
-      AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?
-        AND status = 'pending' AND (target_version IS NOT NULL OR created_at > ?))` : '';
   // 操作の名前は決まった2つだけなので、SQL の文の中に書く（台帳の行の種類が文から読める）。
   const action = op.action === 'intake_stop' ? 'intake_stop' : 'intake_resume';
+  const insert = db.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at,
+       target_version, sent_stop_until, started_at_ms)
+    SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')}
+    WHERE NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches a WHERE a.store_id = ? AND a.target_kind = 'service' AND a.target_id = ?
+        AND a.action = 'intake_resume' AND a.sent_stop_until IS NOT NULL AND a.target_version IS NOT NULL AND a.status = 'pending')
+      AND NOT EXISTS (SELECT 1 FROM rt_delivery_service_states s JOIN rt_delivery_dispatches a
+          ON a.store_id = s.store_id AND a.target_kind = 'service' AND a.target_id = s.service
+        WHERE s.store_id = ? AND s.service = ? AND s.intake_status = 'stopped' AND a.action = 'intake_resume' AND a.reach = 'delivered'
+          AND a.sent_stop_until = s.stop_until AND a.target_version = s.version + 1)`)
+    .bind(id, store.lineAccountId, store.id, service, service, now, now, now, targetVersion,
+      op.action === 'intake_stop' ? op.stopUntil : null, store.id, service, store.id, service, store.id, service);
+  const results = await db.batch([closeLostSendsStatement(db, store.id, service, now), insert]);
+  return Number(results[1]?.meta?.changes ?? 0) === 1 ? id : null;
+}
+
+/**
+ * 自動の再開の送る権利を取る。状態の版と店×サービスの台帳の行の数が読んだ時のままで、停止の期限が過ぎていて、
+ * 手動の送信中の行が無く、同じ接続をほかの店が使っていない時だけ、送信中の行を書ける（読んだ後に誰かが送り始めた・押した・断られた行が増えていれば書けない）。
+ * 行の版は今の版＋1、停止で送った期限の列には「どの停止への再開か」として今の停止の期限を入れる。
+ */
+async function claimAutoResume(db: D1Database, store: IntakeStore, service: DeliveryService, facts: IntakeFacts, now: number): Promise<string | null> {
+  const id = crypto.randomUUID();
   const result = await db.prepare(`INSERT INTO rt_delivery_dispatches
       (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at,
        target_version, sent_stop_until, started_at_ms)
-    SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')} ${guardSql}`)
-    .bind(id, store.lineAccountId, store.id, service, service, now, now, now, targetVersion,
-      op.action === 'intake_stop' ? op.stopUntil : null, store.id, service,
-      ...(guard ? [store.id, service, guard.stateVersion, store.id, service, guard.opCount, store.id, service, now - INTAKE_SENDING_SECONDS] : []))
+    SELECT ?, ?, s.store_id, s.service, 'intake_resume', 'service', s.service, 'pending', 0, ?, ?, ?, s.version + 1, s.stop_until,
+      ${orderedNowMs('s.store_id', 's.service')}
+    FROM rt_delivery_service_states s
+    WHERE s.store_id = ? AND s.service = ? AND s.version = ? AND s.intake_status = 'stopped' AND s.stop_until <= ?
+      AND (SELECT COUNT(*) FROM rt_delivery_dispatches d WHERE d.store_id = s.store_id AND d.target_kind = 'service' AND d.target_id = s.service) = ?
+      AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches p WHERE p.store_id = s.store_id AND p.target_kind = 'service' AND p.target_id = s.service
+        AND p.target_version IS NOT NULL AND p.status = 'pending' AND p.created_at > ?)
+      AND NOT ${otherStoreOnConnectionSql('s.store_id', 's.service')}`)
+    .bind(id, store.lineAccountId, now, now, now, store.id, service, facts.state.version, now, facts.attempts, now - INTAKE_SENDING_SECONDS)
     .run();
   return Number(result.meta?.changes ?? 0) === 1 ? id : null;
 }
 
 function reachOf(result: DeliveryDispatchResult): Reach {
-  return result.ok ? 'delivered' : result.reach ?? 'not_sent';
+  if (result.ok) return 'delivered';
+  const reach = result.reach ?? 'not_sent';
+  return reach === 'rejected' && !REFUSED_CODES.has(result.error.code) ? 'unknown' : reach;
 }
 
-/** 返事を受けた後に記録する。書けなかった行は送信中のまま残り、後で結果が分からない試みとして閉じる。 */
+/** 返事を受けた後に自分の行だけを記録する。書けなかった行は送信中のまま残り、送る権利の期限を過ぎたら結果が分からない試みとして閉じる。 */
 async function finishOp(db: D1Database, id: string, result: DeliveryDispatchResult, now: number): Promise<void> {
   await db.prepare(`UPDATE rt_delivery_dispatches
       SET status = ?, error_code = ?, attempts = attempts + 1, next_attempt_at = NULL, reach = ?,
@@ -220,53 +342,58 @@ async function finishOp(db: D1Database, id: string, result: DeliveryDispatchResu
     .run();
 }
 
-async function send(env: Env['Bindings'], db: D1Database, id: string, service: DeliveryService, op: IntakeOp, now: number): Promise<Reach> {
-  let result: DeliveryDispatchResult;
+async function dispatchIntake(env: Env['Bindings'], service: DeliveryService, op: IntakeOp, now: number): Promise<DeliveryDispatchResult> {
   try {
-    result = await dispatchToDeliveryService(
+    return await dispatchToDeliveryService(
       env,
       { service, action: op.action, externalId: null, body: op.action === 'intake_stop' ? { stop_until: op.stopUntil } : undefined },
       { completedAttempts: 0, now: new Date(now * 1000) },
     );
   } catch {
-    return 'unknown';
+    return { ok: false, error: { code: 'delivery_temporary_failure', message: '', retryable: true }, nextAttemptAt: null, reach: 'unknown' };
   }
-  try {
-    await finishOp(db, id, result, now);
-  } catch {
-    return 'unknown';
-  }
-  return reachOf(result);
 }
 
-/** 望む状態を書く（版 expectedVersion の時だけ）。op を渡さなければ版だけ進める。 */
+/**
+ * 届いた自動の再開の受付中を書く。権利を取った時の版（行の版−1）のままで、同じ停止が残っている時だけ書き、版を1つ進める。
+ * 送った処理も、後で読んだ処理も同じ文で書くので、2回書いても1回しか効かない。押された操作で版が進んでいれば書かない。
+ */
+async function saveAutoResume(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<void> {
+  await db.prepare(`UPDATE rt_delivery_service_states
+      SET intake_status = 'open', stop_until = NULL, resumed_at = ?, version = version + 1, updated_at = ?
+    WHERE store_id = ? AND service = ? AND intake_status = 'stopped' AND stop_until <= ?
+      AND EXISTS (SELECT 1 FROM rt_delivery_dispatches a WHERE a.store_id = rt_delivery_service_states.store_id
+        AND a.target_kind = 'service' AND a.target_id = rt_delivery_service_states.service AND a.action = 'intake_resume'
+        AND a.reach = 'delivered' AND a.sent_stop_until = rt_delivery_service_states.stop_until
+        AND a.target_version = rt_delivery_service_states.version + 1)`)
+    .bind(now, now, storeId, service, now).run();
+}
+
+/** 手で押した操作の結果を状態に書く（版 expectedVersion の時だけ）。 */
 async function writeState(
   db: D1Database,
   store: IntakeStore,
   service: DeliveryService,
   expectedVersion: number,
   now: number,
-  op: IntakeOp | null,
+  op: IntakeOp,
   requestedBy: string | null,
 ): Promise<boolean> {
-  const stopUntil = op?.action === 'intake_stop' ? op.stopUntil : null;
+  const stopUntil = op.action === 'intake_stop' ? op.stopUntil : null;
   if (expectedVersion === 0) {
-    // まだ状態の行が無い時に断られた操作は、行を作らない（状態は変えない）。
-    if (op === null) return true;
     const inserted = await db.prepare(`INSERT OR IGNORE INTO rt_delivery_service_states
         (account_id, store_id, service, intake_status, stop_until, stop_requested_at, stop_requested_by, resumed_at, version, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-      .bind(store.lineAccountId, store.id, service, op?.action === 'intake_stop' ? 'stopped' : 'open', stopUntil,
-        op?.action === 'intake_stop' ? now : null, op?.action === 'intake_stop' ? requestedBy : null,
-        op?.action === 'intake_resume' ? now : null, now, now)
+      .bind(store.lineAccountId, store.id, service, op.action === 'intake_stop' ? 'stopped' : 'open', stopUntil,
+        op.action === 'intake_stop' ? now : null, op.action === 'intake_stop' ? requestedBy : null,
+        op.action === 'intake_resume' ? now : null, now, now)
       .run();
     return Number(inserted.meta?.changes ?? 0) === 1;
   }
-  const set = op === null ? ''
-    : op.action === 'intake_stop'
-      ? `intake_status = 'stopped', stop_until = ?, stop_requested_at = ?, stop_requested_by = ?,`
-      : `intake_status = 'open', stop_until = NULL, resumed_at = ?,`;
-  const binds = op === null ? [] : op.action === 'intake_stop' ? [op.stopUntil, now, requestedBy] : [now];
+  const set = op.action === 'intake_stop'
+    ? `intake_status = 'stopped', stop_until = ?, stop_requested_at = ?, stop_requested_by = ?,`
+    : `intake_status = 'open', stop_until = NULL, resumed_at = ?,`;
+  const binds = op.action === 'intake_stop' ? [op.stopUntil, now, requestedBy] : [now];
   const updated = await db.prepare(`UPDATE rt_delivery_service_states
       SET ${set} version = version + 1, updated_at = ?
     WHERE store_id = ? AND service = ? AND version = ?`)
@@ -286,43 +413,49 @@ async function saveNeedsCheck(db: D1Database, storeId: string, service: Delivery
 }
 
 /**
- * そろえる処理。送った処理自身が返事の後に呼ぶのが主で、一覧の読み込み・毎分の定期処理は落ちた物を拾う。
- * 1回に送るのは INTAKE_SYNC_ROUNDS 回まで。
+ * 自動の再開。一覧の読み込みと毎分の定期処理から呼ぶ。1回の呼び出しで送るのは1回まで。
+ * attempts は実際に送り始めた数。
  */
-export async function syncIntake(env: Env['Bindings'], store: IntakeStore, service: DeliveryService, now: number): Promise<IntakeView> {
+export async function syncIntake(env: Env['Bindings'], store: IntakeStore, service: DeliveryService, now: number): Promise<{ view: IntakeView; attempts: number }> {
   const db = dbFor(env, store.id);
-  let view: IntakeView | null = null;
-  for (let round = 0; round < INTAKE_SYNC_ROUNDS; round += 1) {
-    await closeLostSends(db, store.id, service, now);
-    const [state, ops, count] = await Promise.all([readState(db, store.id, service), readOps(db, store.id, service), opCount(db, store.id, service)]);
-    view = analyzeIntake(state, ops, now);
-    if (view.settled || view.busy || now < view.nextAttemptAt) break;
-    const op = view.desired;
-    const id = await startOp(db, store, service, op, view.targetVersion, now, { stateVersion: state.version, opCount: count });
-    if (!id) break;
-    const reach = await send(env, db, id, service, op, now);
-    // 自動の再開（期限の過ぎた停止）が届いた時だけ、状態を受付中にする。結果が分からない時は停止のまま送り直す。
-    if (!sameOp(op, literalOp(state)) && reach === 'delivered') {
-      await writeState(db, store, service, state.version, now, op, null);
+  // 送信に時間がかかっても、次の書き込みは今の時刻で（前の時刻のままだと、送信中の行を落ちた送信と取り違える）。
+  const clock = () => Math.max(now, Math.floor(Date.now() / 1000));
+  let attempts = 0;
+  await closeLostSends(db, store.id, service, clock());
+  const facts = await readFacts(db, store.id, service, clock());
+  const view = analyzeIntake(facts, clock());
+  if (view.saveDue) {
+    await saveAutoResume(db, store.id, service, clock());
+  } else if (view.autoDue) {
+    const id = await claimAutoResume(db, store, service, facts, clock());
+    if (id) {
+      attempts = 1;
+      const result = await dispatchIntake(env, service, { action: 'intake_resume' }, clock());
+      try {
+        await finishOp(db, id, result, clock());
+      } catch {
+        // 送信中のまま残り、送る権利の期限を過ぎたら結果が分からない試みとして閉じる（送り直さない）。
+      }
+      if (result.ok) await saveAutoResume(db, store.id, service, clock());
     }
-    if (reach !== 'delivered') break;
   }
-  const [state, ops] = await Promise.all([readState(db, store.id, service), readOps(db, store.id, service)]);
-  const final = analyzeIntake(state, ops, now);
-  if ((state.needs_check_since !== null) !== final.needsCheck) await saveNeedsCheck(db, store.id, service, final.needsCheck, now);
-  return final;
+  const after = await readFacts(db, store.id, service, clock());
+  const finalView = analyzeIntake(after, clock());
+  if ((after.state.needs_check_since !== null) !== finalView.needsCheck) await saveNeedsCheck(db, store.id, service, finalView.needsCheck, clock());
+  return { view: finalView, attempts };
 }
 
 export type ManualIntakeResult =
   | { kind: 'applied'; reach: 'delivered' | 'unknown' }
+  /** 自動の再開を送っているところなので、何も送らずに断った。 */
+  | { kind: 'auto_sending' }
   | { kind: 'refused'; code: string; retryable: boolean }
-  /** 画面が見ていた版から変わっていた。sent は相手へ送った後だったか（送った後なら、そろえる処理に任せる）。 */
+  /** 画面が見ていた版から変わっていた。sent は相手へ送った後だったか。 */
   | { kind: 'conflict'; sent: Reach | null };
 
 /**
- * 手で押した停止・再開。待たせず、その場で1回送る（送る権利の照合はしない）。
- * 届いた・結果が分からない時は望む状態をこの操作にする。断られた・送れなかった時は版だけ進める（自動の間隔の数え直し）。
- * 送っている間にほかの操作が状態を書いていたら、上書きしない（後から書かれた方を望む状態とし、そろえる処理が相手へ送り直す）。
+ * 手で押した停止・再開。待たせず、その場で1回送る。届いた・結果が分からない時は状態をこの操作にする。
+ * はっきり断られた・送れなかった時は状態を変えない。送っている間にほかの操作が状態を書いていたら上書きしない。
  */
 export async function sendManualIntake(
   env: Env['Bindings'],
@@ -333,110 +466,149 @@ export async function sendManualIntake(
   options: { expectedVersion?: number; requestedBy: string | null },
 ): Promise<ManualIntakeResult> {
   const db = dbFor(env, store.id);
+  // 前のサービスへの送信に時間がかかっても、行を書く・記録する時刻は今の時刻で（syncIntake と同じ）。
+  const clock = () => Math.max(now, Math.floor(Date.now() / 1000));
+  // 届いた自動の再開の受付中がまだ書けていなければ先に書く（書けないままだと、手動の操作は送らずに断る）。
+  await saveAutoResume(db, store.id, service, clock());
   const state = await readState(db, store.id, service);
   if (options.expectedVersion !== undefined && state.version !== options.expectedVersion) return { kind: 'conflict', sent: null };
-  const id = await startOp(db, store, service, op, state.version + 1, now);
-  if (!id) return { kind: 'refused', code: 'delivery_temporary_failure', retryable: true };
-  let result: DeliveryDispatchResult;
-  try {
-    result = await dispatchToDeliveryService(
-      env,
-      { service, action: op.action, externalId: null, body: op.action === 'intake_stop' ? { stop_until: op.stopUntil } : undefined },
-      { completedAttempts: 0, now: new Date(now * 1000) },
-    );
-  } catch {
-    result = { ok: false, error: { code: 'delivery_temporary_failure', message: '', retryable: true }, nextAttemptAt: null, reach: 'unknown' };
-  }
+  const id = await startManualOp(db, store, service, op, state.version + 1, clock());
+  if (!id) return { kind: 'auto_sending' };
+  const result = await dispatchIntake(env, service, op, clock());
   let reach = reachOf(result);
-  try { await finishOp(db, id, result, now); } catch { reach = 'unknown'; }
-  const applied = reach === 'delivered' || reach === 'unknown';
-  const written = await writeState(db, store, service, state.version, now, applied ? op : null, applied ? options.requestedBy : null);
-  if (!applied) return refusal(result);
-  return written ? { kind: 'applied', reach: reach as 'delivered' | 'unknown' } : { kind: 'conflict', sent: reach };
+  try { await finishOp(db, id, result, clock()); } catch { reach = 'unknown'; }
+  if (reach !== 'delivered' && reach !== 'unknown') {
+    return { kind: 'refused', code: result.ok ? 'delivery_temporary_failure' : result.error.code, retryable: result.ok ? true : result.error.retryable };
+  }
+  const written = await writeState(db, store, service, state.version, clock(), op, options.requestedBy);
+  return written ? { kind: 'applied', reach } : { kind: 'conflict', sent: reach };
 }
 
-function refusal(result: DeliveryDispatchResult): ManualIntakeResult {
-  return { kind: 'refused', code: result.ok ? 'delivery_temporary_failure' : result.error.code, retryable: result.ok ? true : result.error.retryable };
-}
+/** 画面へ出すそろい具合。version は状態の版、checkMark は見た時の台帳の行の数（［確かめました］で送り返す）。 */
+export type IntakeServiceView = IntakeView & { version: number; checkMark: number };
 
 /** 一覧などで見せる、サービスごとのそろい具合（読むだけ。送らない）。 */
-export async function intakeViews(env: Env['Bindings'], storeId: string, services: readonly DeliveryService[], now: number): Promise<Map<DeliveryService, IntakeView>> {
+export async function intakeViews(env: Env['Bindings'], storeId: string, services: readonly DeliveryService[], now: number): Promise<Map<DeliveryService, IntakeServiceView>> {
   const db = dbFor(env, storeId);
-  const ops = await readOps(db, storeId);
-  const views = new Map<DeliveryService, IntakeView>();
+  const views = new Map<DeliveryService, IntakeServiceView>();
   await Promise.all(services.map(async (service) => {
-    views.set(service, analyzeIntake(await readState(db, storeId, service), ops.filter((op) => op.target_id === service), now));
+    const facts = await readFacts(db, storeId, service, now);
+    views.set(service, { ...analyzeIntake(facts, now), version: facts.state.version, checkMark: facts.attempts });
   }));
   return views;
 }
 
-/** そろえる処理が要るか（読むだけ）。送信中・間隔待ちは要らない側。 */
-export function intakeNeedsWork(view: IntakeView, now: number): boolean {
-  return !view.settled && !view.busy && now >= view.nextAttemptAt;
+/** 自動の処理が要るか（読むだけ）。自動の再開を送る時と、届いた再開の受付中を書き直す時。 */
+export function intakeNeedsWork(view: IntakeView): boolean {
+  return view.autoDue || view.saveDue;
 }
 
-export type CheckConfirmResult = { kind: 'confirmed'; version: number } | { kind: 'stale' } | { kind: 'sending' } | { kind: 'nothing' };
+export type CheckConfirmResult = { kind: 'confirmed'; version: number } | { kind: 'stale' } | { kind: 'sending' } | { kind: 'nothing' } | { kind: 'blocked' };
 
 /**
- * ［確かめました］。画面が見ていた版のまま、送信中の操作が無い時だけ、ここまでの結果が分からない操作を確認済みにする。
- * 状態の版を1つ進め、確認済みの版をその版にする（これより前に始めた試みは全部その版以下になる）。
+ * ［確かめました］。画面が見た状態の版と台帳の行の数（checkMark）のまま、送信中の操作が無い時だけ、ここまでの試みを確認済みにする。
+ * 状態の版を1つ進め、確認済みの版をその版にする（ここまでの試みは全部その版以下、これから始まる試みはその次の版以上になる）。
+ * 状態の行がまだ無い店では、受付中の行を作る。停止の期限が過ぎている時は［再開］で直す（確かめても変わらない）。
  */
-export async function confirmIntakeChecked(env: Env['Bindings'], store: IntakeStore, service: DeliveryService, expectedVersion: number, now: number): Promise<CheckConfirmResult> {
+export async function confirmIntakeChecked(
+  env: Env['Bindings'],
+  store: IntakeStore,
+  service: DeliveryService,
+  seen: { version: number; checkMark: number },
+  now: number,
+): Promise<CheckConfirmResult> {
   const db = dbFor(env, store.id);
   await closeLostSends(db, store.id, service, now);
-  const [state, ops] = await Promise.all([readState(db, store.id, service), readOps(db, store.id, service)]);
-  if (state.version !== expectedVersion) return { kind: 'stale' };
-  const view = analyzeIntake(state, ops, now);
-  if (view.busy || ops.some((op) => op.status === 'pending')) return { kind: 'sending' };
+  const facts = await readFacts(db, store.id, service, now);
+  const view = analyzeIntake(facts, now);
+  if (view.busy) return { kind: 'sending' };
+  if (facts.state.version !== seen.version || facts.attempts !== seen.checkMark) return { kind: 'stale' };
   if (!view.needsCheck) return { kind: 'nothing' };
-  const updated = await db.prepare(`UPDATE rt_delivery_service_states
-      SET version = version + 1, checked_through_version = version + 1, needs_check_since = NULL, needs_check_version = NULL, updated_at = ?
-    WHERE store_id = ? AND service = ? AND version = ?
+  if (view.expired) return { kind: 'blocked' };
+  const unchanged = `(SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?
-        AND target_version IS NOT NULL AND status = 'pending')`)
-    .bind(now, store.id, service, expectedVersion, store.id, service)
-    .run();
-  return Number(updated.meta?.changes ?? 0) === 1 ? { kind: 'confirmed', version: expectedVersion + 1 } : { kind: 'stale' };
+        AND target_version IS NOT NULL AND status = 'pending')`;
+  const guardBinds = [store.id, service, seen.checkMark, store.id, service];
+  const result = seen.version === 0
+    ? await db.prepare(`INSERT INTO rt_delivery_service_states
+          (account_id, store_id, service, intake_status, version, checked_through_version, created_at, updated_at)
+        SELECT ?, ?, ?, 'open', 1, 1, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM rt_delivery_service_states WHERE store_id = ? AND service = ?) AND ${unchanged}`)
+      .bind(store.lineAccountId, store.id, service, now, now, store.id, service, ...guardBinds).run()
+    : await db.prepare(`UPDATE rt_delivery_service_states
+          SET version = version + 1, checked_through_version = version + 1, needs_check_since = NULL, needs_check_version = NULL, updated_at = ?
+        WHERE store_id = ? AND service = ? AND version = ? AND ${unchanged}`)
+      .bind(now, store.id, service, seen.version, ...guardBinds).run();
+  return Number(result.meta?.changes ?? 0) === 1 ? { kind: 'confirmed', version: seen.version + 1 } : { kind: 'stale' };
 }
 
 /**
- * 毎分の定期処理から、落ちた物を拾う（新しい cron は足さない）。拾うのは
- * 期限の過ぎた停止・落ちた送信中の行・最後の試みが届かなかったサービス（直近1日）。
- * 1回の件数に上限を付け、対象が無い時は索引だけで終わる。長く待っている物から順に見る。1店の失敗はほかの店へ広げない。
- * allowed で、配達を使っていない店・機能を切っている店を外す。
+ * 毎分の定期処理から、自動の処理が要るかもしれないサービスを拾う（新しい cron は足さない）。拾うのは
+ * 期限の過ぎた停止（自動をやめた後の1時間まで。やめた印を付けるため）・落ちた送信中の行・確認していない分からない行があるのに要確認の印をまだ付けていない物。
+ * 最終の判断（送るか）は syncIntake がする。候補は待ちの長い順に CANDIDATE_PAGE 件ずつ、続きから読み進める。
+ * 対象外の店・送る必要の無かった物は上限に数えない。時刻は店ごとに取り直し、新しい店を始める前に処理全体の時間の上限を見る。
  */
+const CANDIDATE_PAGE = 500;
 export async function sweepIntakeSync(
   env: Env['Bindings'],
-  now: number,
   allowed: (accountId: string) => Promise<boolean>,
-  limit = 20,
-): Promise<{ checked: number; failed: number }> {
+  options: { limit?: number; budgetMs?: number; clock?: () => number; pageSize?: number } = {},
+): Promise<{ checked: number; attempted: number; failed: number }> {
   const db = dbFor(env);
+  const clock = options.clock ?? (() => Math.floor(Date.now() / 1000));
+  const limit = options.limit ?? 20;
+  const pageSize = options.pageSize ?? CANDIDATE_PAGE;
+  // 処理全体の時間は本物の経過時間で測る（Date は試験で止められるので使わない）。
+  const startedAt = performance.now();
+  const budgetMs = options.budgetMs ?? 25_000;
+  const now = clock();
   const lastTry = `(SELECT MAX(d.created_at) FROM rt_delivery_dispatches d WHERE d.store_id = due.store_id
       AND d.target_kind = 'service' AND d.target_id = due.service AND d.target_version IS NOT NULL)`;
-  const rows = await db.prepare(`SELECT due.store_id, due.service, due.account_id FROM (
-      SELECT store_id, service, account_id FROM rt_delivery_service_states
-        WHERE intake_status = 'stopped' AND stop_until <= ?
-      UNION
-      SELECT store_id, target_id AS service, account_id FROM rt_delivery_dispatches
-        WHERE status = 'pending' AND target_kind = 'service' AND target_version IS NOT NULL AND created_at <= ?
-      UNION
-      SELECT last.store_id, last.target_id AS service, last.account_id FROM rt_delivery_dispatches last
-        WHERE last.status IN ('failed', 'retryable_failed') AND last.target_kind = 'service' AND last.target_version IS NOT NULL AND last.completed_at >= ?
-          AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches later WHERE later.store_id = last.store_id
-            AND later.target_kind = 'service' AND later.target_id = last.target_id AND later.target_version IS NOT NULL
-            AND later.rowid > last.rowid)
-    ) due ORDER BY ${lastTry} ASC LIMIT ?`)
-    .bind(now, now - INTAKE_SENDING_SECONDS, now - 24 * 60 * 60, limit)
-    .all<{ store_id: string; service: DeliveryService; account_id: string }>();
+  const candidates = `SELECT store_id, service, account_id, last_try FROM (
+      SELECT due.store_id, due.service, due.account_id, COALESCE(${lastTry}, -1) AS last_try FROM (
+        SELECT store_id, service, account_id FROM rt_delivery_service_states
+          WHERE intake_status = 'stopped' AND stop_until <= ? AND stop_until > ?
+        UNION
+        SELECT p.store_id, p.target_id AS service, p.account_id FROM rt_delivery_dispatches p
+          WHERE p.target_kind = 'service' AND p.action IN ('intake_stop', 'intake_resume') AND p.target_version IS NOT NULL
+            AND p.status = 'pending' AND p.created_at <= ?
+        UNION
+        SELECT d.store_id, d.target_id AS service, d.account_id FROM rt_delivery_dispatches d
+          JOIN rt_delivery_service_states s ON s.store_id = d.store_id AND s.service = d.target_id
+          WHERE d.target_kind = 'service' AND d.action IN ('intake_stop', 'intake_resume') AND d.requested_at >= ?
+            AND s.needs_check_since IS NULL AND d.reach = 'unknown' AND d.target_version > COALESCE(s.checked_through_version, -1)
+      ) due
+    ) WHERE (last_try, store_id, service) > (?, ?, ?) ORDER BY last_try, store_id, service LIMIT ${pageSize}`;
+  const allowedByAccount = new Map<string, boolean>();
+  const visited = new Set<string>();
+  let checked = 0;
+  let attempted = 0;
   let failed = 0;
-  for (const row of rows.results ?? []) {
-    try {
-      if (!await allowed(row.account_id)) continue;
-      await syncIntake(env, { id: row.store_id, lineAccountId: row.account_id }, row.service, now);
-    } catch {
-      failed += 1;
+  let cursor: [number, string, string] = [-2, '', ''];
+  for (;;) {
+    const page = await db.prepare(candidates)
+      .bind(now, now - INTAKE_AUTO_GIVE_UP_SECONDS - 60 * 60, now - INTAKE_SENDING_SECONDS, now - 24 * 60 * 60, ...cursor)
+      .all<{ store_id: string; service: DeliveryService; account_id: string; last_try: number }>();
+    const rows = page.results ?? [];
+    for (const row of rows) {
+      if (attempted >= limit || performance.now() - startedAt >= budgetMs) return { checked, attempted, failed };
+      // 送った店は待ちの時刻が進んで後ろのページにまた出るので、1回の処理で同じ店×サービスは1度だけ見る。
+      const key = `${row.store_id}\u0000${row.service}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      checked += 1;
+      try {
+        if (!allowedByAccount.has(row.account_id)) allowedByAccount.set(row.account_id, await allowed(row.account_id));
+        if (!allowedByAccount.get(row.account_id)) continue;
+        const result = await syncIntake(env, { id: row.store_id, lineAccountId: row.account_id }, row.service, clock());
+        if (result.attempts > 0) attempted += 1;
+      } catch {
+        failed += 1;
+      }
     }
+    if (rows.length < pageSize) break;
+    const last = rows[rows.length - 1]!;
+    cursor = [Number(last.last_try), last.store_id, last.service];
   }
-  return { checked: rows.results?.length ?? 0, failed };
+  return { checked, attempted, failed };
 }
