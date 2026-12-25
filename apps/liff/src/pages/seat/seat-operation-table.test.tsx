@@ -802,6 +802,29 @@ describe('今の操作 × 途中の行動 × 返事（離れた後の返事は�
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.getAttribute('aria-busy')).not.toBe('true');
   });
+  it('確認の段への URL の並行更新が途中で譲っている間に［予約を確定する］を押しても確定が完了する', async () => {
+    prime();
+    const holdD = deferred<{ success: true; data: RestaurantCustomerBooking }>();
+    vi.mocked(seat.hold).mockReturnValueOnce(holdD.promise);
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    click('この時刻で進む');
+    await waitCalls(seat.hold, 1);
+    let fakeNow = performance.now();
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => {
+      fakeNow += 10;
+      return fakeNow;
+    });
+    try {
+      holdD.resolve({ success: true, data: booking() });
+      await waitFor(() => expect(screen.getByRole('button', { name: '予約を確定する' }).hasAttribute('disabled')).toBe(false));
+      vi.mocked(seat.confirm).mockResolvedValueOnce({ success: true, data: rowFor('confirmed') });
+      click('予約を確定する');
+    } finally {
+      perfSpy.mockRestore();
+    }
+    expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
+  });
 
   it.each(Object.keys(OPS).flatMap((op) => REPLIES.map((reply) => [op, reply] as [string, Reply])).filter(([op, reply]) => !(op === '開いた時の照合（日時）' && reply === 'unknown')))('対照：離れなければ返事が画面か控えか呼び出しを変える（%s・%s）', async (op, reply) => {
     const { left, after } = await run(op, 'なし', reply);

@@ -202,14 +202,19 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   // 端末の戻る・進み（POP）で履歴の項目が変わるたびに番号を進める（別の段を経由して元の履歴キーへ直接戻った時も進む）。
   // ボタンで段を変えた時は段が先に変わり、自分で書いた URL は後から追いつくので、PUSH・REPLACE では進めない。
+  // 並行描画が途中で中断しても確定済みの履歴キーを汚さないよう、履歴キーの記録は描画確定時（useLayoutEffect）だけに行う。
   const historyEntry = useLocation();
-  const lastLocationKey = useRef(historyEntry.key);
-  const popGeneration = useRef(0);
-  if (historyEntry.key !== lastLocationKey.current) {
-    lastLocationKey.current = historyEntry.key;
-    if (navigationType === 'POP') popGeneration.current += 1;
-  }
-  const requestContext = JSON.stringify([token, popGeneration.current, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
+  const committedLocationKey = useRef(historyEntry.key);
+  const committedPopGeneration = useRef(0);
+  const popGeneration =
+    navigationType === 'POP' && historyEntry.key !== committedLocationKey.current
+      ? committedPopGeneration.current + 1
+      : committedPopGeneration.current;
+  useLayoutEffect(() => {
+    committedLocationKey.current = historyEntry.key;
+    committedPopGeneration.current = popGeneration;
+  }, [historyEntry.key, popGeneration]);
+  const requestContext = JSON.stringify([token, popGeneration, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
   const onMineOperationEnd = useRef<() => void>(() => {});
   // 段・URL・入力が変わったら（どの道でも）今の操作を終わらせ、その操作の busy を下ろす（use-seat-operation.ts）。
   const ops = useSeatOperation<SubmittingKind>(requestContext, () => {
@@ -258,7 +263,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     loadState,
     view,
     setView,
-    popGeneration: popGeneration.current,
+    popGeneration,
     requestContext,
     ops,
     setError,
@@ -511,7 +516,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   }
 
   const { controlRef, unconfirmedId, settle, holdGate, recheck, verify, afterConfirmCheck, rememberBeforeSend } = useSeatUnconfirmed({
-    store, ready: loadState === 'ready', view, popGeneration: popGeneration.current, ops, requestId, setError, setHold, setExpired,
+    store, ready: loadState === 'ready', view, popGeneration, ops, requestId, setError, setHold, setExpired,
     setDoneNotice, setResult, showDone: () => setView('done'), queueRelease,
   });
 
