@@ -1,5 +1,5 @@
 import { formatYen } from '@line-crm/shared';
-import { useCustomerWords } from './customer-style-scope.js';
+import { useCustomerStyle, useCustomerWords } from './customer-style-scope.js';
 import { bookingPriceText, staffNominationFee } from '../lib/booking-price.js';
 import Button from './ui/button/index.js';
 import { useEffect, useState } from 'react';
@@ -33,6 +33,7 @@ export default function StaffList({
   /** 読み込み中・失敗・選ぶものが無い間は、下の帯を出さないための合図。 */
   onLoadState?: (ready: boolean) => void;
 }) {
+  const style = useCustomerStyle();
   const words = useCustomerWords();
   const [loaded, setLoaded] = useState<{ menuId: string; list: StaffItem[] } | null>(null);
   const list = loaded?.menuId === menu.id ? loaded.list : null;
@@ -63,7 +64,7 @@ export default function StaffList({
   if (failed) return <LoadErrorView onRetry={() => setReloadKey((k) => k + 1)} />;
   if (!list) return <LoadingView />;
   if (list.length === 0) {
-    return <p className="text-[13px] leading-6 text-liff-sub">この予約内容を担当できるスタッフがいません。</p>;
+    return <p className="text-[13px] leading-6 text-liff-sub">{words.noStaff}</p>;
   }
 
   return (
@@ -82,8 +83,8 @@ export default function StaffList({
           const optional = s.is_designation_optional === 1;
           /* 指名料：お客さまが指名したときだけ。指名なし（おまかせ）は掛からない。指名料は担当別料金と別に設定される。 */
           const fee = nominationFee(menu, s);
-          const name = optional ? '指名なし（指名料なし）' : s.display_name;
-          const sub = optional ? 'いちばん早く空いている人' : s.role ?? '';
+          const name = optional ? words.anyStaffOption : s.display_name;
+          const sub = optional ? words.anyStaffHint : s.role ?? '';
           return (
             <li key={s.id}>
               <Button variant="option" selected={selected}
@@ -97,7 +98,7 @@ export default function StaffList({
                     alt=""
                     className="h-12 w-12 shrink-0 rounded-full object-cover"
                   />
-                ) : optional ? (
+                ) : style === 'hotel' ? null : optional ? (
                   <span
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-liff-chip text-liff-sub"
                     aria-hidden="true"

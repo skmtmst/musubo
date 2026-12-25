@@ -88,8 +88,8 @@ async function loadOtherStyleSetupProgress(accountId: string, style: Exclude<Acc
     return { style, steps: {
       hours: googleHoursResponse,
       attributes: evidence(style === 'consult' ? slots : hasMenus, style === 'hotel' ? menus === null ? 'プランを読み込めていません' : '有効なプランを登録してください' : style === 'salon' ? menus === null ? 'メニューを読み込めていません' : '有効なメニューを登録してください' : slots === null ? '面談枠の設定を読み込めていません' : '担当者と面談できる時間を設定してください'),
-      friendAdd: evidence(style === 'consult' ? bookingUrl : hasStaff, style === 'hotel' ? staff === null ? 'フロントの担当を読み込めていません' : 'フロントの担当枠を登録してください' : style === 'salon' ? staff === null ? '担当者を読み込めていません' : '有効な担当者を登録してください' : bookingUrl === null ? '予約ページを確認できていません' : 'LINEの予約ページを設定してください'),
-      scenario: evidence(both(slots, bookingUrl), slots === null || bookingUrl === null ? '予約受付の設定を確認できていません' : style === 'hotel' ? '担当するプラン・営業時間・予約ページを確認してください' : '担当するメニュー・営業時間・予約ページを確認してください'),
+      friendAdd: evidence(style === 'consult' ? bookingUrl : hasStaff, style === 'hotel' ? staff === null ? 'お部屋・施設の受付枠を読み込めていません' : 'お部屋・施設の受付枠を登録してください' : style === 'salon' ? staff === null ? '担当者を読み込めていません' : '有効な担当者を登録してください' : bookingUrl === null ? '予約ページを確認できていません' : 'LINEの予約ページを設定してください'),
+      scenario: evidence(both(slots, bookingUrl), slots === null || bookingUrl === null ? '予約受付の設定を確認できていません' : style === 'hotel' ? '受け付けるプラン・営業時間・予約ページを確認してください' : '担当するメニュー・営業時間・予約ページを確認してください'),
     } }
   }
   if (style === 'lesson') {

@@ -140,7 +140,7 @@ export default function Booking() {
   const partyActive = party.size > 1 || party.members[0]?.addonIds.length > 0;
   const partyMode = step === 'menu' && !changingMenu && partyCapable(menu);
   /* 受け付けましたの札の担当。指名なしの枠（店の仮の担当）は名前でなく「指名なし」。2人以上の同伴は人ごとに違うので出さない。 */
-  const doneStaffName = !staff || party.size > 1 ? null : staff.is_designation_optional === 1 ? '指名なし' : staff.display_name;
+  const doneStaffName = !staff || party.size > 1 ? null : staff.is_designation_optional === 1 ? words.anyStaff : staff.display_name;
   const STEPS = [words.bookingContent, words.staff, '日時', '確認'];
   const steps = paymentDue || cardStep ? [...STEPS, 'お支払い'] : STEPS;
   const stepIndex =
@@ -290,7 +290,7 @@ export default function Booking() {
               <span className="text-[17px] font-bold text-ink">{formatYen(staffBookingPrice(staff))}</span>
               <span className="text-xs">{nominationFee(menu, staff) > 0
                 ? `（料金 ${formatYen(staff.price)}・指名料 ${formatYen(nominationFee(menu, staff))}）`
-                : `（料金 ${formatYen(staff.price)}・指名料なし）`}</span>
+                : `（料金 ${formatYen(staff.price)}${words.noFeeNote}）`}</span>
             </p>
           ) : null}
           {partyActive && menu ? <PartySummary party={party} first={menu} withFee /> : null}

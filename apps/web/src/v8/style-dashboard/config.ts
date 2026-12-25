@@ -107,7 +107,7 @@ export const STYLE_CONFIG: Record<IndustryStyle, StyleConfig> = {
     help: 'ホテルの予約と、今日やることをまとめて見る画面です。数える日はご利用日です。予約が入った日で数えるのは「新着予約」だけです。',
     tabs: { main: styleTerm('hotel', 'V03'), bookings: styleTerm('hotel', 'V06'), people: styleTerm('hotel', 'V11'), analytics: '分析' },
     views: [
-      { value: 'board', label: '盤（時間×フロント）' },
+      { value: 'board', label: '盤（時間×お部屋・施設）' },
       { value: 'list', label: '一覧' },
       { value: 'calendar', label: 'カレンダー' },
     ],

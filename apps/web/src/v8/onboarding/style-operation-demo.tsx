@@ -337,14 +337,14 @@ export function EcAfterDemo() {
 
 const HOTEL_BOARD_SAMPLE: SalonColumn[] = [
   {
-    staff: '見本 あおい', next: '次の空き 14:00',
+    staff: 'デイユース 101', next: '次の空き 14:00',
     entries: [
-      { time: displayRange('11:00', '12:00'), name: '見本 ゆい', menu: '日帰りプラン', state: 'done', stateLabel: 'ご利用済み' },
-      { time: displayRange('13:00', '14:00'), name: '見本 みお', menu: 'ラウンジプラン', state: 'booked', stateLabel: '承認待ち' },
+      { time: displayRange('11:00', '12:00'), name: '見本 ゆい', menu: '日帰りプラン', state: 'done', stateLabel: '利用済み' },
+      { time: displayRange('13:00', '14:00'), name: '見本 みお', menu: '日帰りプラン', state: 'booked', stateLabel: '承認待ち' },
     ],
   },
   {
-    staff: '見本 かい', next: '次の空き 11:00',
+    staff: '貸切スパ', next: '次の空き 11:00',
     entries: [
       { time: displayRange('15:00', '16:00'), name: '見本 そら', menu: '貸切スパプラン', state: 'booked', stateLabel: '予約' },
     ],
@@ -352,16 +352,16 @@ const HOTEL_BOARD_SAMPLE: SalonColumn[] = [
 ]
 
 const HOTEL_AFTER_SAMPLE = {
-  visit: { time: displayRange('11:00', '12:00'), name: '見本 ゆい', menu: '日帰りプラン', staff: '見本 あおい' },
+  visit: { time: displayRange('11:00', '12:00'), name: '見本 ゆい', menu: '日帰りプラン', staff: 'デイユース 101' },
   thanks: { when: '翌日 12:00', text: '昨日はご利用ありがとうございました。またのお越しをお待ちしています。' },
 }
 
-/** ホテル3ページ目「フロントで予約を確認する」の静止見本。保存・送信はしない。 */
+/** ホテル3ページ目「お部屋・施設ごとに予約を確認する」の静止見本。保存・送信はしない。 */
 export function HotelOperationDemo() {
-  return <section aria-label="フロントの予定の見本">
+  return <section aria-label="お部屋・施設の予定の見本">
     <p className={styles.note}>画面の見本です。実際の設定は変わりません。</p>
-    <Card layout="vertical" padding="default" gap="normal" aria-label="フロントの予定">
-      <strong>フロントの予定（見本）</strong>
+    <Card layout="vertical" padding="default" gap="normal" aria-label="お部屋・施設の予定">
+      <strong>お部屋・施設の予定（見本）</strong>
       {HOTEL_BOARD_SAMPLE.map(column => (
         <section key={column.staff} aria-label={`${column.staff}の予定`}>
           <p className={styles.description}>{column.staff}・{column.next}</p>
@@ -390,8 +390,8 @@ export function HotelAfterDemo() {
         <p className={styles.description}>予約台帳のご利用記録</p>
         <ul className={styles.can}>
           <li>
-            <StatusBadge tone="success">ご利用済み</StatusBadge>
-            <span>{HOTEL_AFTER_SAMPLE.visit.time} {HOTEL_AFTER_SAMPLE.visit.name} さま・{HOTEL_AFTER_SAMPLE.visit.menu}・フロント {HOTEL_AFTER_SAMPLE.visit.staff}</span>
+            <StatusBadge tone="success">利用済み</StatusBadge>
+            <span>{HOTEL_AFTER_SAMPLE.visit.time} {HOTEL_AFTER_SAMPLE.visit.name} さま・{HOTEL_AFTER_SAMPLE.visit.menu}・お部屋・施設 {HOTEL_AFTER_SAMPLE.visit.staff}</span>
           </li>
         </ul>
       </section>

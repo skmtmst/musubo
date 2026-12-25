@@ -181,7 +181,7 @@ export function templateSamples(style: AccountStyle): StyleTemplateSample[] {
     let text = originalText;
     if (style === 'consult') text = text.replaceAll('ご来店', '面談へのご参加').replaceAll('ご予約', '面談のご予約').replaceAll('お気をつけてお越しください。', '会い方・場所は予約の内容をご確認ください。').replaceAll('またご都合のよいときにお越しください。', 'またご都合のよい日時にお申し込みください。');
     if (style === 'lesson') text = text.replaceAll('ご予約', 'クラスのお申し込み').replaceAll('お気をつけてお越しください。', '参加方法は申込内容をご確認ください。');
-    if (style === 'hotel') text = text.replaceAll('ご来店', 'ご利用').replaceAll('新しいメニュー・商品', '新しいプラン').replaceAll('担当者', 'フロント');
+    if (style === 'hotel') text = text.replaceAll('ご来店', 'ご利用').replaceAll('新しいメニュー・商品', '新しいプラン');
     return ({
     key,
     name,

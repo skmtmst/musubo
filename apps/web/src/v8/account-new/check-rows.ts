@@ -156,7 +156,7 @@ export function templateOptions(): TemplateOption[] {
     { key: 'consult', node: 'U74H4', label: styleTerm('consult', 'V01'), note: '今日の面談を先頭に出します。オンラインは［面談を開く］、対面は場所が出ます', enabled: true },
     { key: 'ec', node: 'Y0ldyt', label: styleTerm('ec', 'V01'), note: '未発送の注文を先頭に出します。注文と発送の連絡が始めから使えます', enabled: true },
     { key: 'lesson', node: 'd0vdd', label: styleTerm('lesson', 'V01'), note: '今日のクラスと残り枠を先頭に出します。教室とオンラインの枠は別々に数えます', enabled: true },
-    { key: 'hotel', node: 'hotel', label: styleTerm('hotel', 'V01'), note: 'フロントごとの今日の予約を先頭に出します。プランと日時を選ぶ予約が始めから使えます', enabled: true },
+    { key: 'hotel', node: 'hotel', label: styleTerm('hotel', 'V01'), note: 'お部屋・施設ごとの今日の予約を先頭に出します。プランと日時を選ぶ予約が始めから使えます', enabled: true },
     { key: 'standard', node: 'H2d2y', label: styleTerm('standard', 'V01'), note: '今のダッシュボードのままです。カードは、あとから自分で足し引きできます', enabled: true },
   ]
 }

@@ -17,6 +17,7 @@ import {
 } from '../services/style-setup.js';
 import { buildMessage } from '../services/line-message.js';
 import { templateSamples } from '../services/style-template-samples.js';
+import { notificationWords } from '../services/notification-words.js';
 import {
   openSeatTables,
   openSeatTablePeriods,
@@ -564,5 +565,26 @@ describe('range and schedule', () => {
         )
       ).status,
     ).toBe(404);
+  });
+
+  test('hotel notification and template words separate front desk contact from room/facility slot and inbox staff', () => {
+    expect(notificationWords('hotel')).toEqual({
+      contact: 'フロント',
+      menu: 'プラン',
+      staff: 'お部屋・施設',
+      event: 'イベント',
+    });
+    expect(notificationWords('salon')).toEqual({ contact: 'お店', menu: 'メニュー', staff: '担当', event: 'イベント' });
+    expect(notificationWords('restaurant')).toEqual({ contact: 'お店', menu: 'コース', staff: '担当', event: 'イベント' });
+    expect(notificationWords('consult')).toEqual({ contact: '担当', menu: '面談の種類', staff: '担当', event: 'イベント' });
+    expect(notificationWords('lesson')).toEqual({ contact: '教室', menu: 'クラス', staff: '講師', event: 'クラス' });
+    expect(notificationWords('standard')).toEqual({ contact: 'お店', menu: 'メニュー', staff: '担当', event: 'イベント' });
+    expect(notificationWords('ec')).toEqual({ contact: 'お店', menu: 'メニュー', staff: '担当', event: 'イベント' });
+
+    const hotelTemplates = templateSamples('hotel');
+    const inquiry = hotelTemplates.find(item => item.key === 'inquiry-received');
+    expect(inquiry?.text).toContain('担当者からお返事いたします。');
+    const arrival = hotelTemplates.find(item => item.key === 'arrival-guide');
+    expect(arrival?.text).toContain('フロントまでお声がけください。');
   });
 });

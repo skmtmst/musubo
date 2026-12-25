@@ -323,6 +323,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       }
     } else if (view === 'board' && today.board) {
       main = <StaffBoard empty={search && !today.board.entries.some(e => e.name.includes(search) || e.menu.includes(search)) ? filteredEmpty : emptyBookings} board={today.board} search={search} onSearch={setSearch} canWrite={canWrite} onSlot={(staffId, time) => addNew({ staffId, time })}
+        showAvatar={style !== 'hotel'} legendLabels={style === 'hotel' ? { active: '利用中・進行中', completed: '終了・利用済み' } : undefined}
         entryItems={(e) => menuFor(today.rows.find((r) => r.id === e.id) ?? { id: e.id, time: e.start, name: e.name })} />
     } else {
       main = (

@@ -94,7 +94,7 @@ export function rowMenuItems(style: IndustryStyle, row: StyleRow, canWrite: bool
     detail,
     { id: 'visit', label: style === 'hotel' ? 'ご利用にする' : '来店にする', icon: <Check size={16} />, onSelect: () => h.visit(row) },
     { id: 'time', label: '時間を変更する', icon: <Timer size={16} />, onSelect: () => h.open(row) },
-    { id: 'staff', label: style === 'hotel' ? 'フロントを移す' : '担当を移す', icon: <UserRoundCog size={16} />, onSelect: () => h.open(row) },
+    { id: 'staff', label: style === 'hotel' ? 'お部屋・施設を移す' : '担当を移す', icon: <UserRoundCog size={16} />, onSelect: () => h.open(row) },
     payLink, { ...line, dividerBefore: false }, ...noShowItems, ...cancel,
   ]
   if (style === 'consult') return [

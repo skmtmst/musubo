@@ -254,7 +254,7 @@ const LESSON = {
 
 const HOTEL = {
   style: 'hotel', asOf: '2026-10-15T05:05:00.000Z', hoursLabel: '09:00〜21:00',
-  staff: [{ id: 'h1', name: '見本 あおい' }, { id: 'h2', name: '見本 かい' }],
+  staff: [{ id: 'h1', name: 'デイユース 101' }, { id: 'h2', name: 'ラウンジ' }, { id: 'h3', name: '貸切スパ' }],
   kpis: [
     kpi('today', '今日の予約', 6, '件', up('+1件'), 'ご利用 2', link('一覧', '/booking/bookings'), '取消を除く予約です。ご利用日で数えます。'),
     kpi('waiting', '対応待ち', 1, '件', null, '承認待ち・ご利用未記録', link('内訳', '/booking/bookings'), '承認待ち・ご利用の印が付いていない予約など、フロントが確認する必要がある数です。'),
@@ -264,31 +264,32 @@ const HOTEL = {
   ],
   alert: null,
   rows: [
-    { id: 'h-1', time: '11:00', name: '見本 ゆい', sub: 'LINE', course: '日帰りプラン', courseNote: '¥8,800', staff: '見本 あおい', pay: PAY.store, state: b('ご利用済み', 'neutral'), action: 'done' },
-    { id: 'h-2', time: '13:00', name: '見本 みお', sub: 'LINE', course: '日帰りプラン', courseNote: '¥8,800', staff: '見本 あおい', pay: PAY.store, state: b('承認待ち', 'warning'), action: 'approve', highlight: true },
-    { id: 'h-3', time: '14:30', name: '見本 りく', sub: '電話', course: 'ラウンジプラン', courseNote: '¥4,400', staff: '見本 かい', pay: PAY.store, state: b('確定', 'info'), action: 'visit' },
-    { id: 'h-4', time: '16:00', name: '見本 そら', sub: 'LINE', course: '貸切スパプラン', courseNote: '¥11,000', staff: '見本 かい', pay: PAY.store, state: b('確定', 'info'), action: 'visit' },
+    { id: 'h-1', time: '11:00', name: '見本 ゆい', sub: 'LINE', course: '日帰りプラン', courseNote: '¥8,800', staff: 'デイユース 101', pay: PAY.store, state: b('利用済み', 'neutral'), action: 'done' },
+    { id: 'h-2', time: '13:00', name: '見本 みお', sub: 'LINE', course: '日帰りプラン', courseNote: '¥8,800', staff: 'デイユース 101', pay: PAY.store, state: b('承認待ち', 'warning'), action: 'approve', highlight: true },
+    { id: 'h-3', time: '14:30', name: '見本 りく', sub: '電話', course: 'ラウンジプラン', courseNote: '¥4,400', staff: 'ラウンジ', pay: PAY.store, state: b('確定', 'info'), action: 'visit' },
+    { id: 'h-4', time: '16:00', name: '見本 そら', sub: 'LINE', course: '貸切スパプラン', courseNote: '¥11,000', staff: '貸切スパ', pay: PAY.store, state: b('確定', 'info'), action: 'visit' },
   ],
   rowsNote: '4件中 1〜4件',
   board: {
-    from: '10:00', to: '18:00', now: '12:30', next: '14:00 見本 あおい',
+    from: '10:00', to: '18:00', now: '12:30', next: '13:00 ラウンジ',
     columns: [
-      { id: 'h1', name: '見本 あおい', initial: 'あ', tone: 'blue', count: 2, next: '次の空き 14:00' },
-      { id: 'h2', name: '見本 かい', initial: 'か', tone: 'green', count: 2, next: '次の空き 13:00' },
+      { id: 'h1', name: 'デイユース 101', initial: '1', tone: 'blue', count: 2, next: '次の空き 15:00' },
+      { id: 'h2', name: 'ラウンジ', initial: 'ラ', tone: 'purple', count: 1, next: '次の空き 13:00' },
+      { id: 'h3', name: '貸切スパ', initial: '貸', tone: 'green', count: 1, next: '次の空き 13:00' },
     ],
     entries: [
-      { id: 'h-1', columnId: 'h1', start: '11:00', end: '12:00', name: '見本 ゆい', menu: '日帰りプラン', state: 'done', stateLabel: 'ご利用済み' },
-      { id: 'h-2', columnId: 'h1', start: '13:00', end: '14:00', name: '見本 みお', menu: '日帰りプラン', state: 'pending', stateLabel: '承認待ち', selected: true },
-      { id: 'h-3', columnId: 'h2', start: '14:30', end: '15:30', name: '見本 りく', menu: 'ラウンジプラン', state: 'booked', stateLabel: '確定' },
-      { id: 'h-4', columnId: 'h2', start: '16:00', end: '17:00', name: '見本 そら', menu: '貸切スパプラン', state: 'booked', stateLabel: '確定' },
+      { id: 'h-1', columnId: 'h1', start: '11:00', end: '12:30', name: '見本 ゆい', menu: '日帰りプラン', state: 'done', stateLabel: '利用済み' },
+      { id: 'h-2', columnId: 'h1', start: '13:00', end: '15:00', name: '見本 みお', menu: '日帰りプラン', state: 'pending', stateLabel: '承認待ち', selected: true },
+      { id: 'h-3', columnId: 'h2', start: '14:30', end: '16:00', name: '見本 りく', menu: 'ラウンジプラン', state: 'booked', stateLabel: '確定' },
+      { id: 'h-4', columnId: 'h3', start: '16:00', end: '17:30', name: '見本 そら', menu: '貸切スパプラン', state: 'booked', stateLabel: '確定' },
     ],
-    free: [{ columnId: 'h1', start: '14:00' }, { columnId: 'h2', start: '13:00' }],
+    free: [{ columnId: 'h1', start: '15:00' }, { columnId: 'h2', start: '13:00' }, { columnId: 'h3', start: '13:00' }],
   },
   week: null, month: null,
   side: [
     side('new', '新着予約（今日入った）', [['10/15（木）13:00', '見本 みおさま 日帰りプラン'], ['10/16（金）11:00', '見本 はなさま ラウンジプラン']], { help: NEW_HELP, link: link('一覧', '/booking/bookings') }),
     side('pay', 'お支払い（今日）', [['今日の入金・未払い・返金', '—']], { help: PAY_HELP, link: link('一覧', '/booking/bookings') }),
-    side('free', '今日の空き', [['見本 あおい', '14:00〜18:00'], ['見本 かい', '13:00〜14:30']]),
+    side('free', '今日の空き', [['デイユース 101', '15:00〜18:00'], ['ラウンジ', '13:00〜14:30'], ['貸切スパ', '13:00〜16:00']]),
   ],
 }
 
@@ -300,7 +301,7 @@ const TZ = 'Asia/Tokyo'
 const iso = (date, hm) => `${date}T${hm}:00+09:00`
 const metric = (value, unit = '件', formula = '見本') => ({ value, status: 'available', formula, unit })
 const rate = (value, numerator, denominator, formula = '見本') => ({ value, numerator, denominator, status: 'available', formula, unit: '' })
-const STATUS = { 来店済み: 'visited', ご利用済み: 'visited', 着席中: 'seated', ご利用中: 'seated', 予約中: 'confirmed', 承認待ち: 'requested', 取消: 'cancelled', 施術中: 'seated', 確定: 'confirmed', 実施: 'completed', 済み: 'completed', '': 'confirmed' }
+const STATUS = { 来店済み: 'visited', ご利用済み: 'visited', 利用済み: 'visited', 着席中: 'seated', ご利用中: 'seated', 利用中: 'seated', 予約中: 'confirmed', 承認待ち: 'requested', 取消: 'cancelled', 施術中: 'seated', 確定: 'confirmed', 実施: 'completed', 済み: 'completed', '': 'confirmed' }
 const booking = (o) => ({ id: o.id, version: 1, updatedAt: '2026-10-15T00:00:00.000Z', kind: o.kind ?? 'booking', friendId: null, personKey: o.id, name: o.name, startsAt: o.startsAt, endsAt: o.endsAt, requestedAt: o.requestedAt ?? o.startsAt, status: o.status, staffId: o.staffId ?? null, menuId: null, storeId: o.storeId ?? null, slotId: null, partySize: o.partySize ?? 1, price: o.price ?? 0, visited: Boolean(o.visited), attendance: o.attendance ?? null, held: false, meetingMode: o.meetingMode ?? null, meetingUrl: o.meetingUrl ?? null, location: o.location ?? null, outcome: null, source: o.source ?? 'line', entryPoint: null, refCode: null, designation: o.designated ? 'designated' : null, cancelledAt: null, confirmedResponse: null, participationMode: null })
 const yenOf = (t) => Number(String(t ?? '').replace(/[^0-9]/g, '')) || 0
 
@@ -366,7 +367,7 @@ function snapshotFor(style, query) {
     const [, month, dayOfMonth, hm] = /^(\d{2})\/(\d{2}).*?(\d{2}:\d{2})?$/.exec(r.label) ?? []
     const day = `2026-${month}-${dayOfMonth}`
     const [name, extra] = r.value.split('さま')
-    return booking({ id: `new-${i}`, name: name.trim(), startsAt: iso(day, hm ?? '10:00'), endsAt: iso(day, hm ?? '10:00'), requestedAt: iso(date, NEW_REQUESTED[i % NEW_REQUESTED.length]), source: NEW_SOURCES[i % NEW_SOURCES.length], status: 'confirmed', partySize: Number((extra ?? '').replace(/[^0-9]/g, '')) || 1, storeId: style === 'restaurant' ? 'qa-store' : null })
+    return booking({ id: `new-${i}`, name: name.trim(), startsAt: iso(day, hm ?? '10:00'), endsAt: iso(day, hm ?? '10:00'), requestedAt: iso(date, NEW_REQUESTED[i % NEW_REQUESTED.length]), source: style === 'hotel' ? (i % 2 === 0 ? 'line' : 'manual') : NEW_SOURCES[i % NEW_SOURCES.length], status: 'confirmed', partySize: Number((extra ?? '').replace(/[^0-9]/g, '')) || 1, storeId: style === 'restaurant' ? 'qa-store' : null })
   })
   return { style, asOf: new Date().toISOString(), timeZone: TZ, from: iso(date, '00:00'), to: iso(date, '23:59'), dateBasis: 'visit', range: query.get('range') || 'today', metrics: m.now, previous: m.prev, items: [], newBookings, resultId: 'qa-result' }
 }

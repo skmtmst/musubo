@@ -7,6 +7,7 @@ import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import TruncatedText from '@/components/shared/truncated-text'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
+import { styleStaffShort } from '@/lib/terms'
 import type { IndustryStyle, StyleRow } from './model'
 import { StatusOrDash } from './parts'
 import styles from './style-dashboard.module.css'
@@ -58,7 +59,7 @@ const COLUMNS: Record<IndustryStyle, Column[]> = {
     { key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' },
     { key: 'name', label: '名前' },
     { key: 'course', label: 'プラン', width: 'var(--tpl-sd-col-course)' },
-    { key: 'staff', label: 'フロント', width: 'var(--tpl-sd-col-staff)' },
+    { key: 'staff', label: styleStaffShort('hotel'), width: 'var(--tpl-sd-col-meet)' },
     { key: 'pay', label: 'お支払い', width: 'var(--tpl-sd-col-pay)' },
     { key: 'state', label: '状態', width: 'var(--tpl-sd-col-state)' },
     { key: 'action', label: 'ご利用', width: 'var(--tpl-sd-col-action)' },
