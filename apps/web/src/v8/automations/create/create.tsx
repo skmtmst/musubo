@@ -34,6 +34,7 @@ import { friendNamesOf, normalizeFriendIds, normalizeWeekdays, weekdayNames } fr
 import { AutomationDialogs } from './automation-dialogs'
 import { AutomationFields } from './automation-fields'
 import { AutomationReview } from './automation-review'
+import { actionRowTitle, isKnownAutomationActionType } from './draft-view-parts'
 import { useAutomationAudience } from './use-automation-audience'
 import { useAutomationDraftResume } from './use-automation-draft-resume'
 import { useAutomationSave } from './use-automation-save'
@@ -271,7 +272,13 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
     }
     if (row.type === 'wait') return automationWaitLabel(row.kept ?? {})
     if (row.type === 'notify_staff') return '担当へ知らせる'
-    return row.message.trim() ? '入力したメッセージを送る' : 'メッセージを送る'
+    if (row.type === 'send_message') return row.message.trim() ? '入力したメッセージを送る' : 'メッセージを送る'
+    if (row.type === 'remove_tag') {
+      const tagName = tags.find((tag) => tag.id === String(row.kept?.tagId ?? row.tagId))?.name
+      return tagName ? `タグ「${tagName}」を外す` : 'タグを外す'
+    }
+    if (isKnownAutomationActionType(row.type)) return actionRowTitle(row.type)
+    return 'この手順の種類は表示できません'
   }).join('、')
 
   /** 保存で送る「すること」。確認画面とのずれを見るときも同じ形を使う。 */
@@ -323,7 +330,8 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
         return `共通アクション「${version.name}」第${version.versionNumber}版（${describeCommonActionSteps(version.actions, versions, depth + 1, unresolved)}）`
       }
       if (step.type === 'branch') return '条件で分かれる'
-      return '設定した処理を実行'
+      unresolved.flag = true
+      return 'この手順の種類は表示できません'
     })
     return parts.length > 0 ? parts.join('、') : '処理なし'
   }
@@ -361,7 +369,19 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
         }
         return `共通アクション「${version.name}」第${version.versionNumber}版：${describeCommonActionSteps(version.actions, versions, 1, unresolved)}`
       }
-      return `シナリオ「${String(step.params.scenarioId ?? '')}」を始める`
+      if (step.type === 'start_scenario') {
+        const scenarioId = String(step.params.scenarioId ?? '')
+        return `シナリオ「${scenarios.find((item) => item.id === scenarioId)?.name ?? scenarioId}」を始める`
+      }
+      if (step.type === 'wait') return automationWaitLabel(step.params ?? {})
+      if (step.type === 'notify_staff') return '担当へ知らせる'
+      if (step.type === 'remove_tag') {
+        const tagId = String(step.params.tagId ?? '')
+        return `タグ「${tags.find((tag) => tag.id === tagId)?.name ?? tagId}」を外す`
+      }
+      if (isKnownAutomationActionType(step.type)) return actionRowTitle(step.type)
+      unresolved.flag = true
+      return 'この手順の種類は表示できません'
     })
     return {
       contents,
@@ -648,7 +668,15 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
       const note = String(row.kept?.message ?? '').trim().replace(/\s+/g, ' ')
       return note || '知らせのルールのとおりに知らせます'
     }
-    return row.message.trim() ? row.message.trim().replace(/\s+/g, ' ') : '送る文面を入れてください'
+    if (row.type === 'send_message') {
+      return row.message.trim() ? row.message.trim().replace(/\s+/g, ' ') : '送る文面を入れてください'
+    }
+    if (row.type === 'remove_tag') {
+      const tagName = tags.find((tag) => tag.id === String(row.kept?.tagId ?? row.tagId))?.name
+      return tagName ? `タグ「${tagName}」（保存した設定を保ちます）` : '保存した設定をそのまま保ちます'
+    }
+    if (isKnownAutomationActionType(row.type)) return '保存した設定をそのまま保ちます'
+    return 'この手順の種類は表示できません'
   }
   const representativeIcon: Record<string, ReactNode> = {
     friend_add: <UserPlus size={16} />,
@@ -682,7 +710,13 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
     if (row.type === 'common_action') return `${row.commonActionId === '' ? '共通アクション（未選択）' : commonName ? `共通アクション「${commonName}」` : '共通アクション'}を実行し${last ? 'ます' : 'て'}`
     if (row.type === 'wait') return automationWaitLabel(row.kept ?? {}).replace(/待つ$/, last ? '待ちます' : '待って')
     if (row.type === 'notify_staff') return `担当へ知らせ${last ? 'ます' : 'て'}`
-    return `メッセージを送${last ? 'ります' : 'り'}`
+    if (row.type === 'send_message') return `メッセージを送${last ? 'ります' : 'り'}`
+    if (row.type === 'remove_tag') {
+      const removedTagName = tags.find((tag) => tag.id === String(row.kept?.tagId ?? row.tagId))?.name
+      return `${removedTagName ? `タグ「${removedTagName}」` : 'タグ'}を外し${last ? 'ます' : 'て'}`
+    }
+    if (isKnownAutomationActionType(row.type)) return `「${actionRowTitle(row.type)}」を実行し${last ? 'ます' : 'て'}`
+    return `保存済みの手順を実行し${last ? 'ます' : 'て'}`
   })
   const ruleSentence = conditionUnreadable
     ? `${triggerPhrase}、${actionPhrases.join('、')}（以前保存した条件は読めませんでした）。`

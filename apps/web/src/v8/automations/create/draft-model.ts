@@ -177,24 +177,32 @@ export const actionDraftToPayload = (row: ActionDraft, index: number, rows?: Act
       used.add(id)
     }
   }
+  const onFailure = row.onFailure === 'continue' ? 'continue' as const : 'stop' as const
   return (
   row.type === 'wait'
-    ? { id, type: 'wait', params: { ...(row.kept ?? { durationMinutes: 5 }) }, onFailure: 'stop' }
+    ? { id, type: 'wait', params: { ...(row.kept ?? { durationMinutes: 5 }) }, onFailure }
     : row.type === 'notify_staff'
     /* 担当へ知らせる：読んだときの知らせのルール・文面をそのまま戻す（口は F-14 で受け付ける）。 */
-    ? ({ id, type: 'notify_staff', params: { ...(row.kept ?? {}) }, onFailure: 'stop' } as unknown as AutomationDraftAction)
+    ? ({ id, type: 'notify_staff', params: { ...(row.kept ?? {}) }, onFailure } as unknown as AutomationDraftAction)
     : row.type === 'add_tag'
-    ? { id, type: 'add_tag' as const, params: { tagId: row.tagId }, onFailure: 'stop' as const }
+    ? { id, type: 'add_tag' as const, params: { tagId: row.tagId }, onFailure }
     : row.type === 'start_scenario'
-      ? { id, type: 'start_scenario' as const, params: { scenarioId: row.scenarioId }, onFailure: 'stop' as const }
+      ? { id, type: 'start_scenario' as const, params: { scenarioId: row.scenarioId }, onFailure }
       : row.type === 'common_action'
-        ? { id, type: 'common_action' as const, params: { commonActionId: row.commonActionId }, onFailure: 'stop' as const }
-        : {
-            id,
-            type: 'send_message' as const,
-            params: { messageType: 'text', content: row.message.trim() },
-            onFailure: 'stop' as const,
-          }
+        ? { id, type: 'common_action' as const, params: { commonActionId: row.commonActionId }, onFailure }
+        : row.type === 'send_message'
+          ? {
+              id,
+              type: 'send_message' as const,
+              params: { messageType: 'text', content: row.message.trim() },
+              onFailure,
+            }
+          : ({
+              id,
+              type: row.type,
+              params: { ...(row.kept ?? {}) },
+              onFailure,
+            } as unknown as AutomationDraftAction)
   )
 }
 
@@ -334,16 +342,20 @@ export const draftDetailToForm = (detail: AutomationDraftDetail): {
   })()
   const actions: ActionDraft[] = detail.actions.length === 0
     ? [newActionDraft()]
-    : detail.actions.map((step) => ({
-        key: ++actionKeySeed,
-        sourceId: step.id,
-        type: step.type,
-        tagId: String(step.params.tagId ?? ''),
-        message: String(step.params.content ?? ''),
-        scenarioId: String(step.params.scenarioId ?? ''),
-        commonActionId: String(step.params.commonActionId ?? ''),
-        kept: step.type === 'notify_staff' || step.type === 'wait' ? { ...step.params } : undefined,
-      }))
+    : detail.actions.map((step) => {
+        const keepRawParams = !['add_tag', 'start_scenario', 'common_action', 'send_message'].includes(step.type)
+        return {
+          key: ++actionKeySeed,
+          sourceId: step.id,
+          type: step.type,
+          tagId: String(step.params.tagId ?? ''),
+          message: String(step.params.content ?? ''),
+          scenarioId: String(step.params.scenarioId ?? ''),
+          commonActionId: String(step.params.commonActionId ?? ''),
+          onFailure: step.onFailure === 'continue' ? 'continue' : 'stop',
+          kept: keepRawParams ? { ...step.params } : undefined,
+        }
+      })
   return {
     name: typeof detail.name === 'string' ? detail.name : '',
     eventType: detail.eventType,
