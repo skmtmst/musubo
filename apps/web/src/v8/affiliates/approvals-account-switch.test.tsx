@@ -52,6 +52,7 @@ const state = vi.hoisted(() => {
     truncatedA: false,
     send: vi.fn(),
     approveOne: vi.fn(),
+    resendNotice: vi.fn(),
     item,
   }
 })
@@ -85,6 +86,7 @@ vi.mock('@/lib/api', async (original) => {
         ...actual.api.conversionApprovals,
         bulkDecide: state.send,
         approve: state.approveOne,
+        resendNotice: state.resendNotice,
       },
       affiliates: {
         ...actual.api.affiliates,
@@ -979,6 +981,17 @@ it('まとめて認めて後の処理だけが残った成果は、失敗に数�
   state.approveOne.mockResolvedValueOnce({ success: true, data: { id: 'ev-c1', approvalStatus: 'approved' } })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' })) })
   expect(state.approveOne).toHaveBeenCalledWith('ev-c1', 'approved')
+  await waitFor(() => expect(screen.queryByText(leftNote)).toBeNull())
+})
+
+it('まとめて認めて知らせだけが残った成果は、返された承認の版を添えて、知らせだけを送り直す', async () => {
+  await bulkApproveAC({ succeeded: ['ev-a1'], failed: [{ id: 'ev-c1', error: '承認は保存しました。LINEの知らせは、まだ送れていません。', decision: 'saved', left: 'notice', approvedAt: 'T1' }] })
+  await screen.findByText(leftNote)
+  state.approveOne.mockClear()
+  state.resendNotice.mockResolvedValueOnce({ success: true, data: { id: 'ev-c1', approvalStatus: 'approved' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' })) })
+  expect(state.resendNotice).toHaveBeenCalledWith('ev-c1', 'T1')
+  expect(state.approveOne).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.queryByText(leftNote)).toBeNull())
 })
 

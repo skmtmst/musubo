@@ -581,6 +581,23 @@ export async function getApprovalNotificationState(
 export const approvalNoticeResource = (eventId: string, approvedAt: string): string =>
   `${APPROVAL_NOTICE_PREFIX}${eventId}:${approvedAt}`;
 export const APPROVAL_NOTICE_PREFIX = 'affiliate-approval:';
+
+/**
+ * その承認の版で、知らせの段まで進んだ記録。marked は送信権の印が今の版に付いている、status はその版の送信の記録。
+ * 承認の後の処理は、報酬の記録・マイル・案件の動作が済んでから知らせへ進むので、どちらかがあれば、その版の後の処理は一度済んでいる。
+ */
+export async function readApprovalNoticeRecord(
+  db: D1Database,
+  eventId: string,
+  approvedAt: string,
+): Promise<{ marked: boolean; status: string | null }> {
+  const row = await db.prepare(
+    `SELECT ce.approval_notified_generation IS ? AS marked,
+            (SELECT o.status FROM outbound_send_requests o WHERE o.resource_id = ?) AS status
+       FROM conversion_events ce WHERE ce.id = ?`,
+  ).bind(approvedAt, approvalNoticeResource(eventId, approvedAt), eventId).first<{ marked: number; status: string | null }>();
+  return { marked: Number(row?.marked ?? 0) === 1, status: row?.status ?? null };
+}
 export interface ApprovalNoticeClaim { key: string; payloadHash: string; leaseToken: string; leaseExpiresAt: string; now: string }
 
 /**

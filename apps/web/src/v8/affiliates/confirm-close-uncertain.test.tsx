@@ -1140,7 +1140,9 @@ it.each([['締める前', false], ['締めた後', true]])('LINEの知らせだ�
 it('届いたか分からない知らせだけの時は、警告にせず知らせるだけにし、一覧と確かめ方は残す。締めは止めない', async () => {
   Object.assign(server, { unsyncedItems: [], notices: [{ eventId: 'ev-1', affiliateName: '山田太郎', amount: 1200, occurredAt: '2026-10-05T03:00:00.000Z', kind: 'unknown', friendName: null, place: 'other' }] })
   renderPayment('acc-1')
-  await screen.findByText('届いたか分からない承認の知らせがあります。')
+  const heading = await screen.findByText('届いたか分からない承認の知らせがあります。')
+  expect(heading.closest('[data-tone]')?.getAttribute('data-tone')).toBe('info')
+  expect(document.querySelector('[data-tone="warn"]')).toBeNull()
   expect(screen.queryByText('承認の知らせが、LINEで届いていないかもしれません。')).toBeNull()
   await screen.findByText('届いたか分からない知らせは、紹介者に届いたかを直接聞いて確かめてください。')
   expect(screen.getByText('届いたか確かめてください')).toBeTruthy()
