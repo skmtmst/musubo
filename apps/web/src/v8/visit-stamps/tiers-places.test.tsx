@@ -264,10 +264,11 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     expect(fx.save).not.toHaveBeenCalled()
   })
 
-  it('公開準備がまだで次の種類を足せない時は、競合の帯を出さず、その理由をそのまま知らせる', async () => {
+  it('公開準備がまだで次の種類を足せない時は、競合の帯を出さず、特典の小窓の「ゴールしたら」の下に理由を出す', async () => {
     fx.nextTier.mockRejectedValueOnce(Object.assign(new Error('今は次の種類を足せません。新しいスタンプカードの公開準備ができるまでお待ちください'), { status: 409, code: 'milestone_not_ready' }))
     await chooseSilverAndSave()
-    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('今は次の種類を足せません。新しいスタンプカードの公開準備ができるまでお待ちください', expect.objectContaining({ tone: 'error' })))
+    const rewards = await screen.findByRole('dialog', { name: '特典' })
+    expect(await within(rewards).findByText('今は次の種類を足せません。新しいスタンプカードの公開準備ができるまでお待ちください')).toBeTruthy()
     expect(screen.queryByText('ほかの人が来店スタンプを先に保存しました')).toBeNull()
     expect(screen.getByText(/回ゴールしたら、シルバーに上がります/)).toBeTruthy()
     expect(fx.nextTier).toHaveBeenCalledTimes(1)

@@ -362,7 +362,12 @@ function VisitStampsScreen() {
         const fieldFailure = saveErrors.capture(caught)
         const notReady = (caught as { code?: unknown })?.code === 'milestone_not_ready'
         const conflict = !notReady && (caught as { status?: number })?.status === 409
-        if (notReady) notifyToast(message(caught, '今は保存できません。'), { tone: 'error' })
+        if (notReady) {
+          // 小窓の上に出る知らせは小窓に隠れるので、「ゴールしたら」の欄の下に理由を出す。
+          const target = partOfField('nextCardId')
+          if (part !== target) openPart(target)
+          setIssue({ field: 'nextCardId', message: message(caught, '今は次の種類を足せません。') })
+        }
         else if (conflict) { setPart(null); saveConflict.mark() }
         else if (!fieldFailure) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
       })
