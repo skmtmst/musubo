@@ -386,8 +386,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       if (action === 'confirm' && b.allergies !== undefined && b.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
       // 入力の形は、確定済みかどうかより先に確かめる（形が違えば保存せずに 400）。
       if (action === 'confirm' && b.allergies !== undefined && !restaurantReservationAllergyShapeOk(b.allergies)) return allergyRejection(c, { reason:'invalid', message:'アレルギーを確認してください' });
-      // 確定済みの予約へ送り直した時は、追加する前に「お店に入っている答え」と「今送った答え」を比べる。
-      // 減った・増えた・全部外した（空の配列）のどれでも、違えば上書きせずに受付済みと前の内容を返す。
+      // 確定済みの予約へ再送された時は、追加する前に「お店に入っている答え」と「今送った答え」を比べる。
+      // 減った・増えた・すべて未選択（空の配列）のどれでも、違えば上書きせずに受付済みと前の内容を返す。
       if (action === 'confirm' && row.status === 'confirmed' && b.allergies !== undefined) {
         // 形は上で確かめ済み。送った側の「なし」と品目の混在は、確定済みでも比べる前に断る。
         const mixed = restaurantReservationAllergiesNoneWithOthers(b.allergies as RestaurantReservationAllergy[]);

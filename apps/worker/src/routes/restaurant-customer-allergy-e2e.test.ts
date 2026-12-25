@@ -136,7 +136,7 @@ describe('お客さまが選んだアレルギーがお店の画面に届く（�
     expect(testDb.raw.prepare("SELECT COUNT(*) n FROM friend_field_values WHERE friend_id='friend-one' AND field_id='fixed-allergy'").get()).toEqual({ n: 0 });
   });
 
-  it('候補が変わって「そのほか」で送り直した時も、候補で選んだ時と同じに重なりが見つかる', async () => {
+  it('候補が変わって「そのほか」で再送した時も、候補で選んだ時と同じに重なりが見つかる', async () => {
     const asOption = await book([{ kind: 'option', value: 'えび' }], 'one');
     const asOther = await book([{ kind: 'other', value: 'えび' }], 'two', '2027-10-01T05:00:00.000Z');
     const asVariant = await (async () => {

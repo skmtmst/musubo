@@ -140,8 +140,8 @@ export function restaurantReservationAllergyLabels(values: readonly RestaurantRe
 const allergyKey = (item: RestaurantReservationAllergy) => JSON.stringify([item.kind, item.value]);
 
 /**
- * 選び直した後の形。管理画面とお客さまの画面で同じ決まりにする。
- * 「なし」を新しく選んだら「なし」だけ、ほかを選んだら「なし」を外す。同じ物は1つにする。
+ * 再選択した後の形。管理画面とお客さまの画面で同じ決まりにする。
+ * 「なし」を新しく選んだら「なし」だけ、ほかを選んだら「なし」を除く。同じ物は1つにする。
  */
 export function pickRestaurantReservationAllergies(previous: readonly RestaurantReservationAllergy[], next: readonly RestaurantReservationAllergy[]): RestaurantReservationAllergy[] {
   const addedNone = next.some(isNone) && !previous.some(isNone);
