@@ -192,3 +192,109 @@ describe('スタッフが手で取消をしたマイルと、却下→再承認'
     expect([milesOf('fr-3'), milesOf('fr-4')]).toEqual([0, 70]);
   });
 });
+
+describe('本人の統合と、手で取消をした決めごとの分', () => {
+  const user = (id: string) => sqlite.raw.prepare(`INSERT INTO users (id, display_name) VALUES (?, ?)`).run(id, `本人-${id}`);
+  const link = (friendId: string, userId: string | null) => sqlite.raw.prepare(`UPDATE friends SET user_id = ? WHERE id = ?`).run(userId, friendId);
+  const ruleGrants = (rule = 'rule') => n(`SELECT COUNT(*) AS n FROM mileage_ledger WHERE entry_type = 'grant' AND mileage_rule_id = ?`, rule);
+  const addFriend = (id: string) => sqlite.raw.prepare(
+    `INSERT INTO friends (id, line_user_id, display_name, line_account_id, created_at) VALUES (?, ?, ?, 'acc-1', '2026-07-01T00:00:00.000Z')`,
+  ).run(id, `U-${id}`, `見本-${id}`);
+  /** 紹介者を紹介した人を、別の友だちへ付け替える。 */
+  const moveUpper = (friendId: string) => sqlite.raw.exec(`
+    INSERT INTO affiliates (id, name, code, friend_id, tenant_id, line_account_id, notify_on_conversion) VALUES ('aff-${friendId}', '別の紹介', 'CODE-${friendId}', '${friendId}', 'tenant-1', 'acc-1', 0);
+    INSERT INTO affiliate_links (id, affiliate_id, ref_code, line_account_id, offer_id, created_at) VALUES ('link-${friendId}', 'aff-${friendId}', 'ref-${friendId}', 'acc-1', NULL, '2026-07-01');
+    UPDATE ref_tracking SET ref_code = 'ref-${friendId}' WHERE id = 'rt-1';`);
+
+  it('統合の前に手で取消をした決めごとの分は、統合の後の却下→再承認でも付け直さない', async () => {
+    rules();
+    user('user-2');
+    await rejectAndApproveAgain(async () => {
+      await revoke(RULE);
+      link('fr-2', 'user-2');
+    });
+    expect(ruleGrants()).toBe(1);
+    expect(milesOf('fr-2')).toBe(50);
+  });
+
+  it('統合の後に手で取消をして、統合を解いてから却下→再承認しても、同じ友だちの分は付け直さない', async () => {
+    rules();
+    user('user-2');
+    link('fr-2', 'user-2');
+    await rejectAndApproveAgain(async () => {
+      await revoke(RULE);
+      link('fr-2', null);
+    });
+    expect(ruleGrants()).toBe(1);
+    expect(milesOf('fr-2')).toBe(50);
+  });
+
+  it('紹介者を紹介した人が、別の本人に統合された別の人へ変わったら、その人には付く', async () => {
+    rules('available', true);
+    user('user-4');
+    addFriend('fr-4');
+    link('fr-4', 'user-4');
+    await rejectAndApproveAgain(async () => {
+      await revoke(UPPER);
+      moveUpper('fr-4');
+    });
+    expect([milesOf('fr-3'), milesOf('fr-4')]).toEqual([0, 70]);
+  });
+
+  it('同じ本人の別の友だちで手で取消をした分も、統合を解いた後は別の人として付く', async () => {
+    rules('available', true);
+    user('user-3');
+    addFriend('fr-4');
+    link('fr-3', 'user-3');
+    link('fr-4', 'user-3');
+    await rejectAndApproveAgain(async () => {
+      await revoke(UPPER);
+      link('fr-4', null);
+      moveUpper('fr-4');
+    });
+    expect([milesOf('fr-3'), milesOf('fr-4')]).toEqual([0, 70]);
+  });
+
+  it('統合の前に手で取消をした友だちと、後で同じ本人に統合した別の友だちへ変わっても、付け直さない', async () => {
+    rules('available', true);
+    user('user-3');
+    addFriend('fr-4');
+    await rejectAndApproveAgain(async () => {
+      await revoke(UPPER);
+      link('fr-3', 'user-3');
+      link('fr-4', 'user-3');
+      moveUpper('fr-4');
+    });
+    expect([milesOf('fr-3'), milesOf('fr-4')]).toEqual([0, 0]);
+    expect(ruleGrants('rule-up')).toBe(1);
+  });
+
+  it('本人に付けて手で取消をした分は、取消をした友だちの統合を解いても、同じ本人の別の友だちへは付け直さない', async () => {
+    rules('available', true);
+    user('user-3');
+    addFriend('fr-4');
+    link('fr-3', 'user-3');
+    await rejectAndApproveAgain(async () => {
+      await revoke(UPPER);
+      link('fr-3', null);
+      link('fr-4', 'user-3');
+      moveUpper('fr-4');
+    });
+    expect([milesOf('fr-3'), milesOf('fr-4')]).toEqual([0, 0]);
+    expect(ruleGrants('rule-up')).toBe(1);
+  });
+
+  it('統合されている同じ本人の別の友だちへ変わっただけなら、手で取消をした分は付け直さない', async () => {
+    rules('available', true);
+    user('user-3');
+    addFriend('fr-4');
+    link('fr-3', 'user-3');
+    link('fr-4', 'user-3');
+    await rejectAndApproveAgain(async () => {
+      await revoke(UPPER);
+      moveUpper('fr-4');
+    });
+    expect([milesOf('fr-3'), milesOf('fr-4')]).toEqual([0, 0]);
+    expect(ruleGrants('rule-up')).toBe(1);
+  });
+});

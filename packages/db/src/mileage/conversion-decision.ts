@@ -65,6 +65,8 @@ export async function conversionGrantManuallyRevoked(db: D1Database, programId: 
 /**
  * その成果の承認で、同じ決めごとから同じ人へ付けた分を、前の承認の時にスタッフが手で取消をしたか。
  * 付けたきっかけが musubo の承認の出来事で、同じ成果の物だけを数える（外から同じ形で届いた出来事は数えない）。
+ * 同じ人は、同じ友だちか、今の本人（統合先）に付けた分か、今その本人に統合されている友だちに付けた分。
+ * 統合の前に友だちへ付けて取り消した分も、統合の後に同じ人として数える。統合を解いた友だちは、別の人として数えない。
  */
 export async function conversionRuleGrantManuallyRevoked(db: D1Database, input: {
   programId: string;
@@ -79,10 +81,11 @@ export async function conversionRuleGrantManuallyRevoked(db: D1Database, input: 
         AND g.mileage_rule_id = ?
         AND substr(g.source_event_id, 1, length(?)) = ?
         AND g.engagement_event_id IS NOT NULL
-        AND ((? IS NOT NULL AND g.beneficiary_user_id = ?)
-             OR (? IS NULL AND g.beneficiary_friend_id = ?))`,
+        AND (g.beneficiary_friend_id = ?
+             OR (? IS NOT NULL AND (g.beneficiary_user_id = ?
+                  OR g.beneficiary_friend_id IN (SELECT id FROM friends WHERE user_id = ?))))`,
   ).bind(input.programId, input.ruleId, head, head,
-    input.beneficiaryUserId, input.beneficiaryUserId, input.beneficiaryUserId, input.beneficiaryFriendId)
+    input.beneficiaryFriendId, input.beneficiaryUserId, input.beneficiaryUserId, input.beneficiaryUserId)
     .all<{ engagement_event_id: string }>();
   for (const row of rows.results) {
     if ((await ownApprovalOf(db, row.engagement_event_id))?.eventId === input.conversionEventId) return true;
