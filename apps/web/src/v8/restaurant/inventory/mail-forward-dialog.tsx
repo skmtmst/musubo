@@ -5,6 +5,7 @@ import Button from '@/components/shared/button'
 import CopyTextButton, { copyText } from '@/components/shared/copy-text-button'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import SegmentedControl from '@/components/shared/segmented'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
@@ -55,32 +56,39 @@ function CopyRow({ value, label }: { value: string; label: string }) {
 }
 
 /** この番号の予約だけを取り込む。最初の予約で自動で入り、違う店の番号だった時はここで直す。 */
-function StoreCode({ code, onSave }: { code: string | null; onSave: (code: string) => Promise<unknown> }) {
+function StoreCode({ code, onSave, onEditingChange }: { code: string | null; onSave: (code: string) => Promise<unknown>; onEditingChange?: (editing: boolean) => void }) {
+  const saveErrors = useSaveFormErrors()
   const [draft, setDraft] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<'saved' | 'failed' | null>(null)
   const value = draft ?? code ?? ''
   const valid = /^\d{1,12}$/.test(value)
+  const editing = draft !== null && draft !== (code ?? '')
+  /* 入れかけの番号を、画面側の離脱の確認へ伝える。 */
+  useEffect(() => {
+    onEditingChange?.(editing)
+    return () => onEditingChange?.(false)
+  }, [editing, onEditingChange])
   const save = () => {
     setBusy(true)
     setResult(null)
-    void onSave(value).then(() => { setDraft(null); setResult('saved') }).catch(() => setResult('failed')).finally(() => setBusy(false))
+    void onSave(value).then(() => { setDraft(null); setResult('saved') }).catch((error) => { saveErrors.capture(error); setResult('failed') }).finally(() => setBusy(false))
   }
   return (
-    <div className={styles.group}>
+    <SaveErrorScope errors={saveErrors}><div className={styles.group}>
       <Field label="一休の店舗番号" htmlFor="ikyu-store-code" optional={false}>
         <div className={styles.copyRow}>
-          <TextField id="ikyu-store-code" className={styles.code} inputMode="numeric" maxLength={12} value={value} invalid={value !== '' && !valid} aria-describedby="ikyu-store-code-help" onChange={(event) => { setDraft(event.target.value.normalize('NFKC').trim()); setResult(null) }} />
+          <SaveErrorField names={["storeCode"]}><TextField id="ikyu-store-code" className={styles.code} inputMode="numeric" maxLength={12} value={value} invalid={value !== '' && !valid} aria-describedby="ikyu-store-code-help" onChange={(event) => { setDraft(event.target.value.normalize('NFKC').trim()); setResult(null) }} /></SaveErrorField>
           <Button onClick={save} disabled={!valid || value === code} busy={busy} busyLabel="処理中…">保存</Button>
         </div>
       </Field>
       <p id="ikyu-store-code-help" className={styles.text}>{code ? 'この番号の予約だけを取り込みます。違う店の番号の時は直してください。' : '最初の予約が届くと、自動で入ります。'}番号は、一休の予約メールの件名の「店舗ID」です。</p>
       {result === 'saved' ? <Notice tone="success">店舗番号を保存しました。</Notice> : result === 'failed' ? <Notice tone="danger">店舗番号を保存できませんでした。もう一度押してください。</Notice> : null}
-    </div>
+    </div></SaveErrorScope>
   )
 }
 
-export default function MailForwardDialog({ open, intake, verification, connected, lastReceived, storeCode, onSaveStoreCode, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
+export default function MailForwardDialog({ open, intake, verification, connected, lastReceived, storeCode, onSaveStoreCode, onEditingChange, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
   open: boolean
   intake: IntakeAddressState
   verification?: MediaVerification | null
@@ -89,6 +97,8 @@ export default function MailForwardDialog({ open, intake, verification, connecte
   lastReceived?: string | null
   storeCode?: string | null
   onSaveStoreCode: (code: string) => Promise<unknown>
+  /** 店舗番号を入れかけの間は true。 */
+  onEditingChange?: (editing: boolean) => void
   issuing: boolean
   onIssue: () => void
   onRetry: () => void
@@ -168,7 +178,7 @@ export default function MailForwardDialog({ open, intake, verification, connecte
         {connected ? <>
           <Notice tone="success">一休とつながりました。届いた予約は、予約台帳に自動で入ります。</Notice>
           {lastReceived ? <p className={styles.text}>最後に届いた：{lastReceived}</p> : null}
-          <StoreCode code={storeCode ?? null} onSave={onSaveStoreCode} />
+          <StoreCode code={storeCode ?? null} onSave={onSaveStoreCode} onEditingChange={onEditingChange} />
           <div className={styles.group}><p className={styles.label}>転送先のアドレス</p>{addressRow}</div>
           {confirmUrl ? <div className={styles.group}><p className={styles.text}>別の Gmail から、転送の申請が届いています。お店の Gmail の時だけ、開いた先で［確認］を押してください。</p>{confirmForwarding(false)}</div> : null}
         </> : <>

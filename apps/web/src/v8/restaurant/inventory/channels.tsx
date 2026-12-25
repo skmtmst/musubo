@@ -34,6 +34,8 @@ import StatusBadge from '@/components/shared/status-badge'
 import DateTimeField from '@/components/shared/date-time-field'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
 import { fetchApi } from '@/lib/api'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { restaurantTestApi, type RestaurantIntakeAddress } from '@/lib/restaurant-test-api'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { DialogNote, RowMore, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
@@ -126,6 +128,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const [stopping, setStopping] = useState<RestaurantChannel | null>(null)
   const [toggling, setToggling] = useState(false)
   /* 窓は開いた店のものだけを出す。店が切り替わったら閉じ、前の店のアドレスを見せない。 */
+  const [storeCodeEditing, setStoreCodeEditing] = useState(false)
+  const leave = useUnsavedGuard({ dirty: storeCodeEditing, busy })
   const [forwardingScope, setForwardingScope] = useState<string | null>(null)
   const forwarding = forwardingScope === scope
   const setForwarding = (next: boolean) => setForwardingScope(next ? scope : null)
@@ -401,6 +405,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         onIssue={issue}
         onStart={startVerification}
         storeCode={ikyu?.storeCode}
+        onEditingChange={setStoreCodeEditing}
         onSaveStoreCode={(storeCode) => restaurantTestApi.saveMediaStoreCode(accountId, 'ikyu', { storeId, storeCode }).then(refreshChannels)}
         onClose={() => setForwarding(false)}
       />
@@ -486,6 +491,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         </div>
         <DialogNote>取り込むと、空いている卓から自動で選んで予約台帳に入れます。</DialogNote>
       </RsDialog>
+      <UnsavedLeaveDialog open={leave.leaveTarget !== null} subject="一休の店舗番号" onConfirm={leave.confirmLeave} onCancel={leave.cancelLeave} />
     </div>
   )
 }

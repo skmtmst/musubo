@@ -120,3 +120,18 @@ it('つながった後は店舗番号を直せる。数字以外と同じ番号�
   expect(await screen.findByText(/保存できませんでした/)).toBeTruthy()
   expect(field.value).toBe('100003')
 })
+
+it('店舗番号を入れかけの間だけ、画面側へ伝える（保存・元に戻す・閉じるで消える）', async () => {
+  vi.useRealTimers()
+  const onEditingChange = vi.fn()
+  const { update } = view({ connected: true, storeCode: '100001', onEditingChange })
+  const field = screen.getByRole('textbox', { name: '一休の店舗番号' })
+  expect(onEditingChange).toHaveBeenLastCalledWith(false)
+  fireEvent.change(field, { target: { value: '100002' } })
+  expect(onEditingChange).toHaveBeenLastCalledWith(true)
+  fireEvent.change(field, { target: { value: '100001' } })
+  expect(onEditingChange).toHaveBeenLastCalledWith(false)
+  fireEvent.change(field, { target: { value: '100002' } })
+  update({ open: false, connected: true, storeCode: '100001', onEditingChange })
+  expect(onEditingChange).toHaveBeenLastCalledWith(false)
+})
