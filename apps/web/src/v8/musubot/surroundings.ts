@@ -92,12 +92,19 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
   const notify = useRef(onChange)
   useEffect(() => { notify.current = onChange })
   const safeArea = useRef(0)
+  const shown = useRef(state)
   const update = useCallback(() => {
     // 隠れている間は読めないので、最後に読めた値を使う。
     if (host.current) safeArea.current = Number.parseFloat(getComputedStyle(host.current).paddingBottom) || 0
     const next = measure(shape, floor + safeArea.current, phone)
-    setState((current) => current.lift === next.lift && current.tucked === next.tucked && current.hidden === next.hidden ? current : next)
+    const last = shown.current
+    const moved = last.lift !== next.lift || last.tucked !== next.tucked || last.hidden !== next.hidden
+    if (moved) {
+      shown.current = next
+      setState(next)
+    }
     notify.current()
+    return moved
   }, [shape, floor, phone, host])
   // 隠れていた物が出てきたら、安全域を読んで測り直す。
   useEffect(() => { if (active && !state.hidden) update() }, [active, state.hidden, update])
@@ -107,15 +114,16 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
     let arriving = 0
     let passing = 0
     let pressing = false
+    // むすぼんを押している間に付けると、離した時に押したことにならない。
+    const mark = () => { if (!pressing) host.current?.setAttribute('data-moving', '') }
+    const move = () => { if (update()) mark() }
     const later = () => {
-      // むすぼんを押している間に付けると、離した時に押したことにならない。
-      if (!pressing) host.current?.setAttribute('data-moving', '')
       window.clearTimeout(timer)
       window.clearTimeout(arriving)
       // 送っている間も一定の間隔でよけ、重なって見える時間を短くする。
-      if (!passing) passing = window.setTimeout(() => { passing = 0; update() }, PASSING_MS)
+      if (!passing) passing = window.setTimeout(() => { passing = 0; move() }, PASSING_MS)
       timer = window.setTimeout(() => {
-        update()
+        move()
         arriving = window.setTimeout(() => host.current?.removeAttribute('data-moving'), MOVE_MS)
       }, SETTLE_MS)
     }
@@ -123,7 +131,10 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
     const observer = new MutationObserver((records) => {
       if (records.some((record) => !(record.target instanceof Element && record.target.closest(OWN)))) {
         // 居場所は落ち着いてから測るが、隠れるのは待たない。
-        if (shouldHide()) setState((current) => current.hidden ? current : { ...current, hidden: true })
+        if (shouldHide() && !shown.current.hidden) {
+          shown.current = { ...shown.current, hidden: true }
+          setState(shown.current)
+        }
         later()
       }
     })
@@ -138,7 +149,9 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
     window.addEventListener('pointerup', onRelease, { capture: true })
     window.addEventListener('pointercancel', onRelease, { capture: true })
     window.addEventListener('transitionend', onMoved)
-    window.addEventListener('scroll', later, { capture: true, passive: true })
+    // 送ると、下の物が次々に替わる。中身が変わっただけの時は、場所が変わる時まで付けない（読み込み中も押せるように）。
+    const onScroll = () => { mark(); later() }
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true })
     window.addEventListener('resize', later)
     const element = host.current
     return () => {
@@ -147,7 +160,7 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
       window.clearTimeout(passing)
       element?.removeAttribute('data-moving')
       observer.disconnect()
-      window.removeEventListener('scroll', later, { capture: true })
+      window.removeEventListener('scroll', onScroll, { capture: true })
       window.removeEventListener('resize', later)
       window.removeEventListener('transitionend', onMoved)
       window.removeEventListener('pointerdown', onPress, { capture: true })

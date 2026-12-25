@@ -94,6 +94,17 @@ describe('むすぼんの居場所', () => {
     expect(isMoving()).toBe(true)
   })
 
+  it('中身が変わっても、よけなくてよい時は、むすぼんをそのまま押せる', async () => {
+    render(<Probe />)
+    await act(async () => { putButton({ left: 10, top: 10, right: 60, bottom: 40 }) })
+    act(() => { vi.advanceTimersByTime(100) })
+    expect(isMoving()).toBe(false)
+    await act(async () => { putButton({ left: 280, top: 995, right: 1100, bottom: 1031 }) })
+    act(() => { vi.advanceTimersByTime(170) })
+    expect(place()).toMatch(/^上へ[1-9]/)
+    expect(isMoving()).toBe(true)
+  })
+
   it('画面を送ると、よけ終わるまで下の物を押せる印を付け、終わったら外す', () => {
     render(<Probe />)
     putButton({ left: 280, top: 995, right: 1100, bottom: 1031 })
