@@ -38,7 +38,8 @@
     "quality:test": "tsx --test scripts/structure/quality.test.mjs",
     "new:screen": "tsx scripts/scaffold/new.ts screen",
     "new:route": "tsx scripts/scaffold/new.ts route",
-    "quality:typecheck": "tsc --noEmit --allowJs --checkJs --skipLibCheck --module nodenext --target es2022 --allowImportingTsExtensions scripts/structure/quality-inventory.mjs scripts/structure/repository-files.mjs scripts/structure/quality-check.mjs"
+    "quality:typecheck": "tsc --noEmit --allowJs --checkJs --skipLibCheck --module nodenext --target es2022 --allowImportingTsExtensions scripts/structure/quality-inventory.mjs scripts/structure/repository-files.mjs scripts/structure/quality-check.mjs",
+    "musubot:check": "tsx scripts/musubot/button-answers.ts"
   },
   "packageManager": "pnpm@9.15.4",
   "engines": {
