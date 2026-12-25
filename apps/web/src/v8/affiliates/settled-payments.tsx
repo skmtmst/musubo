@@ -9,6 +9,7 @@ import Drawer from '@/components/shared/drawer'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
+import { extendedStatementExpiresAt, extendedStatementUntilText } from '@line-crm/shared'
 import { api, type AffiliateSettlementRecord } from '@/lib/api'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatNumber } from '@/lib/format'
@@ -47,14 +48,6 @@ const EXTEND_BLOCKED = { store_unready: 'この店はLINEの設定が終わっ�
 
 /** 文の中の日付。「1/23」。今年でない時は年も付ける。 */
 const dayText = (iso: string | null) => formatMonthDay(iso).split('/').map(Number).join('/')
-const OPEN_MS = 30 * 24 * 60 * 60_000
-/** 延ばした後の期限。延ばした日と年が違う時は、LINEの知らせと同じく年も付ける。 */
-const untilText = (iso: string) => {
-  const day = (ms: number) => new Date(ms).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric' })
-  const end = Date.parse(iso)
-  const [year, ...monthDay] = day(end).split('/')
-  return day(end - OPEN_MS).startsWith(`${year}/`) ? monthDay.join('/') : [year, ...monthDay].join('/')
-}
 
 /** 確定1件の、明細と知らせの状態。色だけに頼らず文で伝える。 */
 function recordState(record: AffiliateSettlementRecord): { text: string; action: Action | 'reload' | null; locked?: string } {
@@ -74,7 +67,7 @@ function recordState(record: AffiliateSettlementRecord): { text: string; action:
     return { text: `リンクの期限が${dayText(record.statement.expiresAt)}に切れました${locked ? `。${locked}` : ''}`, action: 'extend', locked }
   }
   if (record.statementExtendedAt && record.statement.expiresAt) {
-    const extended = `${dayText(record.statementExtendedAt)} に期限を ${untilText(record.statement.expiresAt)} まで延ばし`
+    const extended = `${dayText(record.statementExtendedAt)} に期限を ${extendedStatementUntilText(record.statement.expiresAt)} まで延ばし`
     if (record.notificationStatus === 'sent') return { text: `${extended}、LINEで知らせました`, action: null }
     if (record.statementLinkState) return { text: `${extended}ました。${linkProblemText(record.statementLinkState)}。LINEの知らせは送れません`, action: null }
     if (record.notificationStatus === 'failed') return { text: `${extended}ました。LINEの知らせは送れませんでした`, action: record.notificationRetryable ? 'resend' : null }
@@ -259,7 +252,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
                       setRefused('')
                       setTarget({
                         record, action: state.action as Action, key: crypto.randomUUID(),
-                        until: untilText(new Date(Date.now() + OPEN_MS).toISOString()),
+                        until: extendedStatementUntilText(extendedStatementExpiresAt()),
                       })
                     }}>
                       {ACTION_LABEL[state.action]}

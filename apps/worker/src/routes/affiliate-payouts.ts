@@ -1,4 +1,4 @@
-import { formatYen } from '@line-crm/shared';
+import { extendedStatementExpiresAt, extendedStatementUntilText, formatYen } from '@line-crm/shared';
 import { simplePdf } from '../services/affiliate-statement-pdf.js';
 import { customerDownloadEntry } from '../services/download-entrypoints.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -384,20 +384,12 @@ affiliatePayouts.get(
   },
 );
 
-/** 明細のリンクを開ける長さ。発行の時も、延ばす時も同じ。 */
+/** 明細を作った時に、リンクを開ける長さ。延ばす時は日本時間のその日の終わりにそろえる（extendedStatementExpiresAt）。 */
 const STATEMENT_OPEN_MS = 30 * 24 * 60 * 60_000;
-
-/** 知らせに書く新しい期限。延ばした日と年が違う時は、年も付ける。期限だけから決まるので、送り直しても同じ文になる。 */
-function extendedUntilText(until: string): string {
-  const day = (ms: number) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric' }).format(ms);
-  const end = Date.parse(until);
-  const [year, ...monthDay] = day(end).split('/');
-  return day(end - STATEMENT_OPEN_MS).startsWith(`${year}/`) ? monthDay.join('/') : [year, ...monthDay].join('/');
-}
 
 function statementNoticeMessage(c: Context<Env>, totalAmount: number, statementId: string, extendedUntil: string | null = null): string {
   const origin = c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin;
-  const lead = extendedUntil ? `前にお知らせした支払明細を、${extendedUntilText(extendedUntil)}まで開けるようにしました。` : '支払明細を発行しました。';
+  const lead = extendedUntil ? `前にお知らせした支払明細を、${extendedStatementUntilText(extendedUntil)}まで開けるようにしました。` : '支払明細を発行しました。';
   return `${lead}確定額: ${formatYen(totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(origin, 'statements', statementId)}`;
 }
 
@@ -711,7 +703,7 @@ const STATEMENT_EXTENSION_REFUSAL = {
   unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: '明細のリンクを開けない状態です。期限は延ばしていません。この方が今もこの店の友だちか確かめてください' },
 } as const;
 
-/** 期限が切れた明細の期限を30日延ばし、もう一度だけ知らせる。番号・金額・ファイルは変えない。 */
+/** 期限が切れた明細の期限を、30日後の日本時間のその日の終わりまで延ばし、もう一度だけ知らせる。番号・金額・ファイルは変えない。 */
 affiliatePayouts.post(
   '/api/affiliate-statements/:id/extend',
   requireRole('owner', 'admin'),
@@ -745,7 +737,7 @@ affiliatePayouts.post(
     if (problem) return refuse(409, STATEMENT_EXTENSION_REFUSAL[problem].code, STATEMENT_EXTENSION_REFUSAL[problem].error);
 
     const now = new Date(nowMs).toISOString();
-    const expiresAt = new Date(nowMs + STATEMENT_OPEN_MS).toISOString();
+    const expiresAt = extendedStatementExpiresAt(new Date(nowMs));
     const text = (until: string | null) => statementNoticeMessage(c, statement.totalAmount, id, until);
     const before = await currentStatementNotice(c.env.DB, id);
     const noticeRow = async (until: string | null) => {

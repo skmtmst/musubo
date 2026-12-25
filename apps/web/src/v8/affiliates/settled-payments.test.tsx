@@ -22,7 +22,8 @@ const record = (over: Partial<AffiliateSettlementRecord> = {}): AffiliateSettlem
 })
 const STATEMENT = { id: 'st-1', createdAt: '2026-12-24T03:00:00Z', expiresAt: null }
 const issued = (notificationStatus: AffiliateSettlementRecord['notificationStatus'], notificationRetryable = false, over: Partial<AffiliateSettlementRecord> = {}) => record({ statement: STATEMENT, statementState: 'ready', notificationStatus, notificationRetryable, notificationRecorded: true, ...over })
-const [EXPIRED, UNTIL] = ['2026-11-30T03:00:00.000Z', '2027-01-23T03:00:00.000Z']
+/* 延ばした期限は、30日後の日本時間のその日の終わり。 */
+const [EXPIRED, UNTIL] = ['2026-11-30T03:00:00.000Z', '2027-01-23T14:59:59.999Z']
 const expired = (over: Partial<AffiliateSettlementRecord> = {}) => issued('sent', false, { statement: { ...STATEMENT, expiresAt: EXPIRED }, statementExpired: true, ...over })
 const extended = (status: AffiliateSettlementRecord['notificationStatus'] = 'sent', retryable = false, over: Partial<AffiliateSettlementRecord> = {}) =>
   issued(status, retryable, { statement: { ...STATEMENT, expiresAt: UNTIL }, statementExtendedAt: '2026-12-24T03:00:00.000Z', ...over })
@@ -492,6 +493,7 @@ it.each([
   ['新しい期限が大みそか', '2026-12-01T14:59:59Z', '12/31'],
   ['新しい期限が日本時間の元日', '2026-12-01T15:00:00Z', '2027/1/1'],
   ['日本時間の元日に延ばす', '2026-12-31T15:00:00Z', '1/31'],
+  ['月末の31日に延ばす', '2027-01-31T03:00:00Z', '3/2'],
 ])('延ばす前の窓の日付は、日本時間で年をまたぐ時だけ年を付ける（%s）', async (_name, now, until) => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
   try {

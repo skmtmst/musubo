@@ -15,7 +15,8 @@ const PERIOD = { periodFrom: '2026-10-01T00:00:00.000Z', periodTo: '2026-10-31T0
 const ISSUED = '2026-10-31T03:00:00.000Z';
 const EXPIRED = '2026-11-30T03:00:00.000Z';
 const NOW = '2026-12-24T03:00:00.000Z';
-const UNTIL = '2027-01-23T03:00:00.000Z';
+/** 12/24 12:00（日本時間）に延ばした時の新しい期限。30日後の 1/23 の日本時間の終わり。 */
+const UNTIL = '2027-01-23T14:59:59.999Z';
 
 describe('期限が切れた明細を30日延ばす', () => {
   const originalPush = LineClient.prototype.pushMessage;
@@ -100,7 +101,7 @@ describe('期限が切れた明細を30日延ばす', () => {
   const temporary = () => Object.assign(new Error('LINE API error: 503'), { status: 503 });
   const opens = async () => (await getAffiliateStatementDownload(db, { tenantId: TENANT, lineAccountId: 'account-1', affiliateId: 'affiliate-1', statementId: id }))?.statement.id === id;
 
-  it('期限だけが今から30日後になり、番号・金額・ファイルは変わらず、前のリンクも開け、1回だけ知らせる', async () => {
+  it('期限だけが30日後の日本時間のその日の終わりになり、番号・金額・ファイルは変わらず、前のリンクも開け、1回だけ知らせる', async () => {
     expect(await record()).toMatchObject({ statementExpired: true, notificationStatus: 'sent' });
     expect(await opens()).toBe(false);
     const [before] = statement();
@@ -125,15 +126,17 @@ describe('期限が切れた明細を30日延ばす', () => {
   });
 
   it.each([
-    ['同じ年', '2026-12-01T03:00:00.000Z', '12/31'],
-    ['新しい期限が大みそかの最後', '2026-12-01T14:59:59.000Z', '12/31'],
-    ['新しい期限が日本時間の元日', '2026-12-01T15:00:00.000Z', '2027/1/1'],
-    ['大みそかに延ばし、年が明けてから送り直す', '2026-12-31T14:30:00.000Z', '2027/1/30'],
-    ['日本時間の元日に延ばす', '2026-12-31T15:00:00.000Z', '1/31'],
-  ])('知らせの日付は、日本時間で年をまたぐ時だけ年を付け、後で送り直しても同じ文になる（%s）', async (_name, now, until) => {
+    ['同じ年', '2026-12-01T03:00:00.000Z', '2026-12-31T14:59:59.999Z', '12/31'],
+    ['日本時間0時の直前に延ばす', '2026-12-01T14:59:59.000Z', '2026-12-31T14:59:59.999Z', '12/31'],
+    ['日本時間0時ちょうどに延ばすと、次の日から数える', '2026-12-01T15:00:00.000Z', '2027-01-01T14:59:59.999Z', '2027/1/1'],
+    ['大みそかに延ばし、年が明けてから送り直す', '2026-12-31T14:30:00.000Z', '2027-01-30T14:59:59.999Z', '2027/1/30'],
+    ['日本時間の元日に延ばす', '2026-12-31T15:00:00.000Z', '2027-01-31T14:59:59.999Z', '1/31'],
+    ['月末の31日に延ばす', '2027-01-31T03:00:00.000Z', '2027-03-02T14:59:59.999Z', '3/2'],
+  ])('期限は30日後の日本時間のその日の終わりで、知らせの日付は年をまたぐ時だけ年を付け、後で送り直しても同じ文になる（%s）', async (_name, now, expiresAt, until) => {
     vi.setSystemTime(new Date(now));
     onPush = async () => { onPush = async () => {}; throw temporary(); };
-    await extend();
+    expect((await extend()).body.data.expiresAt).toBe(expiresAt);
+    expect(expiry()).toBe(expiresAt);
     vi.setSystemTime(new Date(Date.parse(now) + 60 * 60_000));
     expect((await resend()).status).toBe(200);
     expect(pushes.slice(1).map((item) => item.text.split('\n')[0])).toEqual([`前にお知らせした支払明細を、${until}まで開けるようにしました。確定額: ¥30,000。LINEで本人確認して確認できます。`]);
@@ -275,11 +278,21 @@ describe('期限が切れた明細を30日延ばす', () => {
     expect([expiry(), pushes.length]).toEqual([EXPIRED, 1]);
   });
 
+  it('延ばした期限の日のうちは夜でも開け、次の日の日本時間0時に切れる', async () => {
+    await extend();
+    vi.setSystemTime(new Date('2027-01-23T23:59:59.000+09:00'));
+    expect(await opens()).toBe(true);
+    expect(await record()).not.toHaveProperty('statementExpired');
+    vi.setSystemTime(new Date('2027-01-24T00:00:00.000+09:00'));
+    expect(await opens()).toBe(false);
+    expect(await record()).toMatchObject({ statementExpired: true });
+  });
+
   it('また切れたら、もう一度だけ延ばせて、その時も1回知らせる', async () => {
     await extend();
     vi.setSystemTime(new Date('2027-02-01T03:00:00.000Z'));
     expect(await record()).toMatchObject({ statementExpired: true });
-    expect((await extend({ expectedExpiresAt: UNTIL })).body.data.expiresAt).toBe('2027-03-03T03:00:00.000Z');
+    expect((await extend({ expectedExpiresAt: UNTIL })).body.data.expiresAt).toBe('2027-03-03T14:59:59.999Z');
     expect([logs().length, pushes.length, new Set(pushes.map((item) => item.key)).size]).toEqual([2, 3, 3]);
     expect(await record()).toMatchObject({ statementExtendedAt: '2027-02-01T03:00:00.000Z', notificationStatus: 'sent' });
   });
