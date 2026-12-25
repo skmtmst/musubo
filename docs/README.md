@@ -2358,3 +2358,4 @@
 - [絞り込みの中の選ぶ欄から窓を開いても絞り込みを閉じない修正履歴](release-log/unreleased/0000-kenta-filter-popover-nested.md) — 反映履歴、確認 2026-12-24。
 - [席の予約のアレルギーを選ぶ形にした反映履歴](release-log/unreleased/0000-kenta-liff-allergy-select.md) — 反映履歴、確認 2026-12-25。
 - [フォームからの予約でアレルギーを選べるようにした反映履歴](release-log/unreleased/0000-kenta-form-booking-allergy.md) — 反映履歴、確認 2026-12-25。
+- [アレルギーを選ぶ言葉と3画面の注意表示をそろえた反映履歴](release-log/unreleased/0000-kenta-allergy-words-and-notices.md) — 反映履歴、確認 2026-12-26。

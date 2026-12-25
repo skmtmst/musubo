@@ -1,7 +1,7 @@
 'use client'
 import { compareInstant } from '@/lib/instant-order'
-import { classifyAllergy } from '@line-crm/shared';
 import { DetailFields, DetailSection } from './detail-content'
+import ReservationAllergyNotice, { resolveBoardEntryAllergyNotice } from './reservation-allergy-notice'
 
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 import { jstDate as japanDate } from '@/lib/jst-datetime'
@@ -56,31 +56,35 @@ export function ReservationFacts({items,presentation}:{items:Array<{label:string
  if(presentation==='detail')return <DetailFields>{items.map(item=><div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</DetailFields>
  return <dl className={styles.facts}>{items.map(item=><div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>
 }
-function allergyDisplay(value:unknown, truncate=false){
- const state=classifyAllergy(value);
- if(state.state==='unset')return '—';
- if(state.state==='none')return 'なし（確認済み）';
- const label=typeof value==='string'?value.trim():state.values.join('・');
- return truncate?<TruncatedText value={label}/>:<StatusBadge size="dining" tone="info" surface="white">{label}</StatusBadge>;
+function paperAllergySummary(e: ReservationBoardEntry): string {
+ const notice = resolveBoardEntryAllergyNotice(e)
+ const allergyPart =
+  notice.kind === 'danger'
+   ? `アレルギー：${notice.combinedValues.join('・')}${notice.hasCourseOverlap ? '（コースと重なり）' : ''}${notice.unreadableText ? `（${notice.unreadableText}）` : ''}`
+   : notice.kind === 'friend_caution'
+    ? `アレルギー：なし（${notice.friendCautionText}${notice.hasCourseOverlap ? '・コースと重なり' : ''}）`
+    : notice.kind === 'unreadable'
+     ? `アレルギー：${notice.reservationState === 'none' ? 'なし・' : ''}${notice.unreadableText}`
+     : notice.kind === 'none'
+      ? 'アレルギー：なし'
+      : ''
+ return [
+  allergyPart,
+  e.dining?.anniversary ? `記念日：${e.dining.anniversary}` : '',
+  e.dining?.seatPreference ? `席の好み：${e.dining.seatPreference}` : '',
+ ].filter(Boolean).join(' ／ ') || '—'
 }
-/** 見落とすと危ないので、アレルギーがある時だけ赤で出す。 */
-function AllergyText({value}:{value:string|null}){
- const state=classifyAllergy(value).state
- return state==='present'?<span className={styles.allergyText}>{value}</span>:<>{state==='none'?'なし（確認済み）':emptyValue('unconfigured')}</>
-}
-export function ReservationDining({entry,dense=false,presentation,title='飲食'}:{entry:ReservationBoardEntry;dense?:boolean;presentation?:'detail';title?:string}) {
+export function ReservationDining({entry,dense=false,presentation,title='飲食',omitAllergy=false}:{entry:ReservationBoardEntry;dense?:boolean;presentation?:'detail';title?:string;omitAllergy?:boolean}) {
+ const notice = resolveBoardEntryAllergyNotice(entry)
  if(dense){
- const facts=<ReservationFacts presentation={presentation} items={[{label:'アレルギー',value:allergyDisplay(entry.dining?.allergy??entry.currentAllergy)},{label:'記念日',value:entry.dining?.anniversary||'—'},...(entry.dining?.seatPreference?[{label:'席の好み',value:entry.dining.seatPreference}]:[]),...(entry.dining?.courseAllergens?.length?[{label:'コースの注意',value:entry.dining.courseAllergens.join('・')}]:[]),...(entry.currentAllergy&&entry.dining?.allergy&&entry.currentAllergy!==entry.dining.allergy?[{label:'今回の注意',value:entry.currentAllergy}]:[])]}/>
+ const facts=<ReservationFacts presentation={presentation} items={[...(omitAllergy?[]:[{label:'アレルギー',value:<ReservationAllergyNotice notice={notice} variant="detail-value"/>}]),{label:'記念日',value:entry.dining?.anniversary?.trim()||emptyValue('unknown')},...(entry.dining?.seatPreference?.trim()?[{label:'席の好み',value:entry.dining.seatPreference}]:[]),...(entry.dining?.courseAllergens?.length||entry.courseAllergens?.length?[{label:'コースの注意',value:(entry.courseAllergens?.length?entry.courseAllergens:entry.dining?.courseAllergens??[]).join('・')}]:[])]}/>
  return presentation==='detail'?<DetailSection title={title}>{facts}</DetailSection>:<div className={styles.denseDining}><strong>飲食（顧客情報と同じ段）</strong>{facts}</div>
  }
- const recorded=entry.dining?.allergy?.trim()||null,current=entry.currentAllergy?.trim()||null
- const same=(a:string|null,b:string|null)=>JSON.stringify([...classifyAllergy(a).values].sort())===JSON.stringify([...classifyAllergy(b).values].sort())&&classifyAllergy(a).state===classifyAllergy(b).state
  return <div className={styles.dining}><strong>{title}</strong><dl>
- <div><dt>アレルギー</dt><dd><AllergyText value={current&&same(recorded,current)?current:recorded??current}/></dd></div>
- {recorded&&current&&!same(recorded,current)?<div><dt>今回の注意</dt><dd><AllergyText value={current}/></dd></div>:null}
- <div><dt>記念日</dt><dd>{entry.dining?.anniversary?.trim()?entry.dining?.anniversary:'—'}</dd></div>
- <div><dt>席の好み</dt><dd>{entry.dining?.seatPreference?.trim()?entry.dining?.seatPreference:'—'}</dd></div>
- <div><dt>コースの注意</dt><dd>{entry.dining?.courseAllergens?.join('・')||'—'}</dd></div>
+ {omitAllergy?null:<div><dt>アレルギー</dt><dd><ReservationAllergyNotice notice={notice} variant="detail-value"/></dd></div>}
+ <div><dt>記念日</dt><dd>{entry.dining?.anniversary?.trim()?entry.dining.anniversary:emptyValue('unknown')}</dd></div>
+ <div><dt>席の好み</dt><dd>{entry.dining?.seatPreference?.trim()?entry.dining.seatPreference:emptyValue('unknown')}</dd></div>
+ <div><dt>コースの注意</dt><dd>{(entry.courseAllergens?.length?entry.courseAllergens:entry.dining?.courseAllergens)?.join('・')||emptyValue('unknown')}</dd></div>
  </dl><p className="text-body">予約時点の注意情報（店舗で確認してください）</p></div>
 }
 export type ReservationBoardSlot={resourceId:string;startsAt:string;href?:string}
@@ -199,7 +203,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
    {dining?<Td><ReservationSource value={e.source} entryPoint={e.entryPoint} note={e.note}/></Td>:null}
    <Td grow={diningContentColumns&&dining}>{paper?e.customerName:<><>{diningContentColumns&&dining?<RowNameButton title={e.customerName} onClick={()=>onOpen(e.id)}>{e.customerName}</RowNameButton>:<Button presentation="restaurant" variant="text" textTone="ink" size="inline" onClick={()=>onOpen(e.id)}>{e.customerName}</Button>}</>{dining&&e.contactLabel?<span className={styles.contact}>{e.contactLabel}</span>:null}</>}</Td>
    <Td>{e.guestCount}</Td><Td>{e.resourceIds.length?(paper?e.resourceIds.map(id=>resources.find(r=>r.id===id)?.label??e.resourceLabel??id).join('＋'):<TruncatedText value={e.resourceIds.length>1?e.resourceIds.map(id=>resources.find(r=>r.id===id)?.label??id).join('＋'):e.resourceLabel??resources.find(r=>r.id===e.resourceIds[0])?.label??'—'}/>):<StatusBadge tone="warning">未配席</StatusBadge>}</Td>
-   {dining?<><Td>{paper?`${e.courseName??'席のみ'}${e.dining?.courseAllergens?.length?'（含む：'+e.dining.courseAllergens.join('・')+'）':''}`:<TruncatedText value={e.courseName??'席のみ'}/>}</Td><Td>{paper?[(e.dining?.original ?? e.dining)?.allergy?'予約時：'+(e.dining?.original ?? e.dining)?.allergy:'',e.dining?.currentCapturedAt?'今回：'+(e.currentAllergy??'未設定'):e.currentAllergy?'今回：'+e.currentAllergy:'',e.dining?.anniversary?'記念日：'+e.dining.anniversary:'',e.dining?.seatPreference?'席の好み：'+e.dining.seatPreference:''].filter(Boolean).join(' ／ ')||'—':allergyDisplay(e.currentAllergy??e.dining?.allergy,diningContentColumns)}</Td></>:<Td><ReservationSource value={e.source} entryPoint={e.entryPoint} note={e.note}/></Td>}
+   {dining?<><Td>{paper?`${e.courseName??'席のみ'}${(e.courseAllergens?.length?e.courseAllergens:e.dining?.courseAllergens)?.length?'（含む：'+(e.courseAllergens?.length?e.courseAllergens:e.dining?.courseAllergens)!.join('・')+'）':''}`:<TruncatedText value={e.courseName??'席のみ'}/>}</Td><Td>{paper?paperAllergySummary(e):<ReservationAllergyNotice notice={resolveBoardEntryAllergyNotice(e)} variant="list" truncateHeadline={diningContentColumns}/>}</Td></>:<Td><ReservationSource value={e.source} entryPoint={e.entryPoint} note={e.note}/></Td>}
    <Td>{paper?(e.holdExpiresAt?'押さえ':e.status==='confirmed'?'予約確定':(e.departedAt?'退店済み':state(e.status))):<BookingStatus state={reservationBookingState(e)}>{e.holdExpiresAt?'押さえ':e.status==='confirmed'?(dining?'予約確定':'予約中'):(e.departedAt?'退店済み':state(e.status))}</BookingStatus>}</Td>{actions&&canWrite&&!paper?<Td>{actions(e)}</Td>:null}{menus&&canWrite&&!paper?<Td>{menus(e)}</Td>:null}
   </Tr>)}</tbody></DataTable>
  }
@@ -225,7 +229,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
    <tbody>{resources.filter(r=>r.active||rows.some(e=>e.resourceIds.includes(r.id))).map(resource=><tr key={resource.id}>
     <th scope="row" className={styles.paperResource}><span>{resourceNames?.[resource.id]||resource.label}</span>{kind==='seats'?<small>{`${resource.capacity}名`}</small>:null}{resource.groupLabel?<small>{resource.groupLabel}</small>:null}</th>
     <td className={styles.paperCell}><div className={styles.paperTrack}>{lines.map(m=><i key={m} aria-hidden="true" className={styles.paperGrid} data-grid={(m-from)%60===0?'hour':'half'} style={{left:x(m)}}/>)}
-     {rows.filter(e=>e.resourceIds.includes(resource.id)).map(e=>{const start=Math.max(from,at(e.startsAt)),length=(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000,state=overBooked(e,rows,resource)?'attention':reservationBookingState(e),warning=classifyAllergy(e.currentAllergy??e.dining?.allergy).values.join('、'),mark=state==='confirmed'||state==='active'?'':reservationStatusLabel(e,state)
+     {rows.filter(e=>e.resourceIds.includes(resource.id)).map(e=>{const start=Math.max(from,at(e.startsAt)),length=(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000,state=overBooked(e,rows,resource)?'attention':reservationBookingState(e),warning=resolveBoardEntryAllergyNotice(e).boardValues.join('・'),mark=state==='confirmed'||state==='active'?'':reservationStatusLabel(e,state)
       return <div key={e.id} className={styles.paperBooking} data-state={state} style={{left:x(start),width:`${Math.max(1,Math.min(length,to-start))/span*100}%`}}>
        <strong>{e.customerName}<span>{` ${e.guestCount}名`}</span></strong>
        <span>{`${dayTime(date,e.startsAt)}〜${dayTime(date,e.endsAt)}`}{mark?`・${mark}`:''}</span>
@@ -248,7 +252,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
   <div className={styles.timeHead} role="group" aria-label="時間の目盛り">{hours.map((m,i)=><span key={m}>{i%labelStep===0&&to-m>=labelStep*60?hourLabel(m):null}</span>)}{kind==='seats'?<span className={styles.timeEnd}>{hourLabel(to)}</span>:null}</div>
   {resources.filter(r=>r.active||rows.some(e=>e.resourceIds.includes(r.id))).map(resource=><div className={styles.resource} key={resource.id}><strong title={[resourceNames?.[resource.id]||resource.label,kind==='seats'?`${resource.capacity}名`:null,resource.groupLabel].filter(Boolean).join("・")}>{resourceNames?.[resource.id]||resource.label}{kind==='seats'?<><span className="sr-only">・</span><small className={styles.resourceCapacity}>{`${resource.capacity}名`}</small></>:null}{resource.groupLabel?<small className={styles.resourceGroup}>{resource.groupLabel}</small>:null}</strong><div className={styles.track} data-resource-id={resource.id} style={{backgroundSize:`${100/hours.length}% 100%`}} onDragOver={e=>{if(canWrite&&onMove)e.preventDefault()}} onDrop={e=>void drop(resource.id,date,e)}>
   {canWrite&&!busy?(slots??(onSlot?hours.map(m=>({resourceId:resource.id,startsAt:new Date(Date.parse(date+'T00:00:00+09:00')+m*60000).toISOString(),href:undefined})):[])).filter(s=>s.resourceId===resource.id&&dayKey(s.startsAt)===date).map(s=><div className={styles.emptySlot} key={s.startsAt} style={{left:`${(minutes(s.startsAt)-from)/(to-from)*100}%`,width:`${(slots?30:60)/(to-from)*100}%`}}>{s.href?<Button presentation="restaurant" href={s.href} aria-label={`${resource.label}${kind === 'seats' ? ` ${resource.capacity}名` : ''} ${hm(s.startsAt)}に予約を入れる`}>あき ＋</Button>:<BookingSlot placement="timeline" onClick={()=>onSlot?.(resource.id,s.startsAt)} aria-label={`${resource.label}${kind === 'seats' ? ` ${resource.capacity}名` : ''} ${hm(s.startsAt)}に予約を入れる`}>{slots ? '＋ 空き' : '＋ 予約追加'}</BookingSlot>}</div>):null}
-  {rows.filter(e=>e.resourceIds.includes(resource.id)).map(e=>{const left=(at(e.startsAt)-from)/(to-from)*100,width=Math.max(2,(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000/(to-from)*100);const over=overBooked(e,rows,resource),actualState=reservationBookingState(e);const warning=classifyAllergy(e.currentAllergy??e.dining?.allergy).values.join('、');const detail=[e.customerName,`${clock(e.startsAt)}〜${clock(e.endsAt)}`,e.courseName??'予約',`${e.guestCount}名`,reservationStatusLabel(e,actualState),e.source==='phone'?'電話':null,over?bookingStateLabels.attention:null,warning?`注意：${warning}`:null].filter(Boolean).join(' ');return <div key={e.id} className={styles.booking} data-compact={width<=4||undefined} style={{left:`${left}%`,width:`${Math.min(width,100-left)}%`}}>
+  {rows.filter(e=>e.resourceIds.includes(resource.id)).map(e=>{const left=(at(e.startsAt)-from)/(to-from)*100,width=Math.max(2,(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000/(to-from)*100);const over=overBooked(e,rows,resource),actualState=reservationBookingState(e);const warning=resolveBoardEntryAllergyNotice(e).boardValues.join('・');const detail=[e.customerName,`${clock(e.startsAt)}〜${clock(e.endsAt)}`,e.courseName??'予約',`${e.guestCount}名`,reservationStatusLabel(e,actualState),e.source==='phone'?'電話':null,over?bookingStateLabels.attention:null,warning?`注意：${warning}`:null].filter(Boolean).join(' ');return <div key={e.id} className={styles.booking} data-compact={width<=4||undefined} style={{left:`${left}%`,width:`${Math.min(width,100-left)}%`}}>
   <BookingBlock placement="timeline" state={over?'attention':reservationBookingState(e)} source={e.source} title={detail} aria-description={[reservationStatusLabel(e,actualState),`${spoken(e.startsAt)}〜${clock(e.endsAt)} ${e.courseName??'予約'} ${e.guestCount}名`,over?bookingStateLabels.attention:null,warning?`注意：${warning}`:null].filter(Boolean).join('。')} draggable={canWrite&&!!onMove&&!busy} onDragStart={()=>{drag.current=e}} onDragEnd={()=>{drag.current=null}} onClick={()=>onOpen(e.id)} aria-label={kind==='people'?`${e.customerName} ${hm(e.startsAt)} ${e.courseName??'予約'}の詳細`:`${e.customerName} ${e.guestCount}名 ${spoken(e.startsAt)} ${(e.departedAt?'退店済み':state(e.status))}`}><BookingCardContent name={e.customerName} time={`${clock(e.startsAt)}〜${clock(e.endsAt)}`} compactStart={kind==='seats'?clock(e.startsAt):undefined} menu={e.courseName??'予約'} source={e.source} sourceNote={e.note} state={actualState} statusLabel={reservationStatusLabel(e,actualState)} attention={over}>{kind==='seats'?<BookingDetail data-booking-guests title={`${e.guestCount}名`}><span data-booking-count data-many={e.guestCount>=10||undefined}>{e.guestCount}</span>{e.guestCount>=10?<Ellipsis data-booking-count-overflow size={8} aria-hidden="true"/>:null}<span data-booking-count-unit>名</span></BookingDetail>:null}{warning?<BookingDetail data-booking-warning title={`⚠ ${warning}`} aria-hidden="true"><span data-booking-warning-text>{`⚠ ${warning}`}</span><TriangleAlert data-booking-warning-mark size={8} aria-hidden="true"/></BookingDetail>:null}</BookingCardContent></BookingBlock></div>})}
   {rows.filter(e=>e.resourceIds.includes(resource.id)&&!['completed','attention','no_show'].includes(reservationBookingState(e))).sort((a,b)=>compareInstant(a.startsAt, b.startsAt)).map((e,i,ordered)=>{const next=ordered[i+1];if(!next)return null;const gap=reservationGapMinutes(e,next);if(gap<15||ordered.some(other=>other.id!==e.id&&other.id!==next.id&&Date.parse(other.startsAt)<Date.parse(next.startsAt)&&Date.parse(other.endsAt)>Date.parse(e.endsAt)))return null;return <BookingGap key={`gap-${e.id}`} minutes={gap} style={{left:`${(at(e.endsAt)-from)/(to-from)*100}%`,width:`${gap/(to-from)*100}%`}}/>})}
   </div></div>)}{nowAt>=from&&nowAt<to&&(date===japanDate(now)||nowAt>=24*60)?<div className={styles.nowTrack}><BookingNowLine labelPosition="above" time={hm(now.toISOString())} style={{left:`${(nowAt-from)/(to-from)*100}%`}}/></div>:null}{kind==='seats'?null:unassigned(rows)}</div>

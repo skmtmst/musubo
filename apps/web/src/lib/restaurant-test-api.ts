@@ -1,4 +1,4 @@
-import type { ReservationBoardEntry, RestaurantReservationAllergy } from '@line-crm/shared';
+import type { FriendAllergyReadStatus, ReservationBoardEntry, RestaurantReservationAllergy, RestaurantReservationAllergyNoticeKind } from '@line-crm/shared';
 import { compareRestaurantTables } from './restaurant-table-order'
 export { compareRestaurantTables } from './restaurant-table-order'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePreview, RestaurantClosureSaveResult, RestaurantSeatAvailability } from '@line-crm/shared'
@@ -33,7 +33,8 @@ export type ReservationQuery = {
   from?: string; to?: string; status?: string; search?: string; limit?: number; offset?: number
 }
 export type RestaurantReservation = {
-  allergyState?: 'unset'|'none'|'present'; allergenOverlap?: string[];
+  allergyState?: 'unset'|'none'|'present'; allergyNoticeKind?: RestaurantReservationAllergyNoticeKind; allergenOverlap?: string[];
+  friend_allergy?: string | null; friend_allergy_status?: FriendAllergyReadStatus | null; course_allergens_json?: string | null;
   arrived_at?:string|null; checkout_amount?: number | null;
   departed_at?:string|null;
   id: string; store_id: string; store_name: string; source: string; entry_point?: string | null; external_id: string | null;

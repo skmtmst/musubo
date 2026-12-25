@@ -1,5 +1,6 @@
 import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { authenticatedTenantId } from './restaurant-test-definition.js';
+import { attachReservationFriendAllergies } from '../services/restaurant-reservation-allergies.js';
 import { buildOffsetListResponse } from '../lib/list-paging.js';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
 import { restaurantRotation } from '../services/restaurant-rotation.js';
@@ -381,13 +382,14 @@ export const get__api_restaurant_test_board_18 = async (c: Context<Env, "/api/re
  const filter=parseReservationFilter(c,org.id,org.scopedStoreId,allowedStoreIds);if(!filter.ok)return c.json({success:false,error:filter.error},400);
  if(storeId){filter.where+=' AND r.store_id=?';filter.params.push(storeId)}
  const db=dbFor(c.env);
- const rows=await db.prepare(`SELECT r.*,s.timezone store_timezone, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at,t.label table_label,m.name course_name,
+ const rows=await db.prepare(`SELECT r.*,s.timezone store_timezone, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at,t.label table_label,m.name course_name,m.allergens_json course_allergens_json,
  (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) table_ids_json
  FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN rt_tables t ON t.id=r.table_id LEFT JOIN rt_menu_items m ON m.id=r.course_id
  WHERE ${filter.where} ORDER BY julianday(r.starts_at),r.id LIMIT ? OFFSET ?`).bind(...filter.params,filter.limit,filter.offset).all<Record<string,unknown>>();
  const total=await db.prepare(`SELECT COUNT(*) total FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE ${filter.where}`).bind(...filter.params).first<{total:number}>();
+ const rowsWithFriends = await attachReservationFriendAllergies(db, org.tenant_id ?? authenticatedTenantId(c), rows.results);
  const now=new Date();
- const items = rows.results.map(row => ({...seatBoardEntry(sanitizeRestaurantReservationRow(c, row)),attendanceWarning:restaurantAttendanceWarning(row,now)}));
+ const items = rowsWithFriends.map(row => ({...seatBoardEntry(sanitizeRestaurantReservationRow(c, row)),attendanceWarning:restaurantAttendanceWarning(row,now)}));
  return c.json({success:true,data:buildOffsetListResponse({ entries:items,items,total:total!.total,limit:filter.limit,offset:filter.offset,paging:filter,sort:[{field:'starts_at',direction:'asc'},{field:'id',direction:'asc'}] })});
 };
 
@@ -492,13 +494,14 @@ export const get__api_restaurant_test_reservations_id_23 = async (c: Context<Env
  if(!hasOrganizationSelector(c))return requiredAccount(c);
  const org=await organizationFor(c);if(!org)return c.json({success:false,error:'not_found'},404);
  const scopedAccountId=c.get('restaurantScopedAccountId')??null;
- const row=await dbFor(c.env).prepare(`SELECT r.*,s.timezone store_timezone,m.name course_name,(SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
+ const row=await dbFor(c.env).prepare(`SELECT r.*,s.timezone store_timezone,m.name course_name,m.allergens_json course_allergens_json,(SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
   LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id
   WHERE r.id=? AND s.organization_id=? AND (? IS NULL OR s.line_account_id=?)`)
   .bind(c.req.param('id'),org.id,scopedAccountId,scopedAccountId).first<Record<string,unknown>>();
  if(!row)return c.json({success:false,error:'not_found'},404);
  if((org.scopedStoreId && row.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,String(row.store_id)))return c.json({success:false,error:'forbidden'},403);
- const entry={...seatBoardEntry(sanitizeRestaurantReservationRow(c,row)),attendanceWarning:restaurantAttendanceWarning(row)};
+ const [rowWithFriend]=await attachReservationFriendAllergies(dbFor(c.env),org.tenant_id??authenticatedTenantId(c),[row]);
+ const entry={...seatBoardEntry(sanitizeRestaurantReservationRow(c,rowWithFriend)),attendanceWarning:restaurantAttendanceWarning(rowWithFriend)};
  return c.json({success:true,data:{reservation:entry,courseAllergens:entry.dining?.courseAllergens??null,allergensSource:'registered_at_booking'}});
 };
 

@@ -8,8 +8,9 @@ import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { useLedgerFloor } from './use-ledger-floor'
 import LedgerEmpty from './ledger-empty'
 import ListState from '@/components/shared/list-state'
+import ReservationAllergyNotice, { ReservationAllergyTodayList, resolveRowAllergyNotice } from '@/components/shared/reservation-allergy-notice'
 import ReservationBoard,{ReservationSource} from '@/components/shared/reservation-board'
-import {classifyAllergy, seatBoardEntry, withHonorific } from '@line-crm/shared'
+import { seatBoardEntry, withHonorific } from '@line-crm/shared'
 import {reservationBoardApi,allBoardPages} from '@/lib/api/helpers/reservation-board'
 import {useAccount} from '@/contexts/account-context'
 
@@ -38,7 +39,7 @@ import Select from '@/components/shared/select'
 import { RowNameButton } from '@/components/shared/table'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 
-import { restaurantTestApi, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
+import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import KpiBand from '@/components/shared/kpi-band'
 import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, minutesOf, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, stoppedTablesText, toYmd } from './format'
 import styles from './reservations.module.css'
@@ -120,7 +121,7 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
 
 const NO_NIGHT: RestaurantReservation[] = []
 
-export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry, tables, courses = [], day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -135,6 +136,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
   /** 翌日の予約を読めなかった時だけ渡す、読み直しの操作。 */
   onNightRetry?: () => void
   tables: RestaurantTable[]
+  courses?: RestaurantMenuItem[]
   day: Date
   isToday: boolean
   busy: boolean
@@ -270,8 +272,16 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
   const nextOtherDay = next ? !sameDay(new Date(next.starts_at), day) : false
 
   const pending = countedBookings.filter((item) => item.status === 'pending')
-  // 「なし」と書いた予約はアレルギーありに数えない（詳細の窓と同じ見分け方）。
-  const allergies = bookings.filter((item) => classifyAllergy(item.allergy_note).state === 'present').sort((a, b) => compareInstant(a.starts_at, b.starts_at))
+  const allergyNotices = useMemo(
+    () =>
+      bookings
+        .flatMap((item) => {
+          const notice = resolveRowAllergyNotice(item, courses)
+          return notice.needsTodayNotice ? [{ item, notice }] : []
+        })
+        .sort((a, b) => compareInstant(a.item.starts_at, b.item.starts_at)),
+    [bookings, courses],
+  )
   const tableById = new Map(tables.map((table) => [table.id, table]))
 
   /* 選んだ日の、これからの混む時間に空いている卓。 */
@@ -300,8 +310,8 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
   const sideRail = useSideRail(sideRef) && sideFolded
   const { isOpen: sideOpen, setOpen: setSideOpen } = useTodayCheckOpen(selectedAccountId, 'restaurant', [], `reservations:${storeId}`, ['next', 'care', 'breakdown', 'links'])
   const nextSummary = next ? `${withHonorific(next.customer_name)}・${next.guest_count}名・${hm(next.starts_at)}` : 'この日の残りの予約はありません。'
-  const careCount = pending.length + allergies.length
-  const careSummary = careCount ? `承認待ち ${pending.length}件・アレルギー ${allergies.length}件` : '承認待ち・アレルギーはありません'
+  const careCount = pending.length + allergyNotices.length
+  const careSummary = careCount ? `承認待ち ${pending.length}件・アレルギー ${allergyNotices.length}件` : '承認待ち・アレルギーはありません'
   const breakdown = `予約 ${formatNumber(countedBookings.length)}件・${guests}名 ／ LINE ${lineCount}・媒体 ${mediaCount}・電話 ${phoneCount} ／ 仮押さえ ${holds.length}枠`
 
 
@@ -482,7 +492,13 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
               </DisclosureItem>
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
                 <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>
-                {allergies.length > 0 ? <p className={`${styles.sideText} ${styles.sideAlert}`}>{`・アレルギー ${formatNumber(allergies.length)} 件（${allergies.map((item) => (item.allergy_note ?? '').replace(/・/g, '')).join('・')}）`}</p> : null}
+                <ReservationAllergyTodayList
+                  items={allergyNotices.map(({ item, notice }) => ({
+                    id: item.id,
+                    heading: `${hm(item.starts_at)} ${withHonorific(item.customer_name, 'さま')}・${formatNumber(item.guest_count)}名`,
+                    notice,
+                  }))}
+                />
                 {peak >= 0 ? <p className={styles.sideText}>{freeAtPeak.length === 0 ? `・${slotLabel(peak)} に空いている卓はありません` : freeTablesLine(slotLabel(peak), freeAtPeak)}</p> : null}
               </DisclosureItem>
               <DisclosureItem title={`${dayShort(day)}の内訳`} summary={breakdown} empty={!countedBookings.length && !holds.length} open={sideOpen('breakdown')} onOpenChange={value => setSideOpen('breakdown', value)}><p className={styles.sideText}>{breakdown}</p></DisclosureItem>

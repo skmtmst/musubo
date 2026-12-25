@@ -1,5 +1,10 @@
-import { classifyAllergy, allergenOverlap } from './allergy-state.js';
-import type { RestaurantReservationAllergy } from './restaurant-reservation-allergies.js';
+import { canonicalAllergyOptions } from './allergy-state.js';
+import {
+ resolveRestaurantReservationAllergyNotice,
+ type FriendAllergyReadStatus,
+ type RestaurantReservationAllergy,
+ type RestaurantReservationAllergyNoticeKind,
+} from './restaurant-reservation-allergies.js';
 import { allergyValues } from './fixed-friend-fields.js';
 import { maskPhone } from './phone.js';
 /** 共通盤。保存先・状態・版は種類ごとの既存契約を保つ。 */
@@ -9,7 +14,7 @@ export interface ReservationBoardEntry {
  id: string; kind: 'people' | 'seats'; version: number; scopeId: string;
  startsAt: string; endsAt: string; status: string; customerName: string;
  guestCount: number; resourceIds: string[]; resourceLabel: string | null;
- allergyState?:'unset'|'none'|'present'; allergenOverlap?:string[]; contactLabel?:string|null; currentAllergy?:string|null; allergies?: RestaurantReservationAllergy[] | null; source: string; entryPoint?: string | null; courseName: string | null; note: string | null; dining: DiningSnapshot | null;
+ allergyState?:'unset'|'none'|'present'; allergyNoticeKind?: RestaurantReservationAllergyNoticeKind; allergenOverlap?:string[]; contactLabel?:string|null; currentAllergy?:string|null; allergies?: RestaurantReservationAllergy[] | null; friendAllergy?: unknown; friendAllergyStatus?: FriendAllergyReadStatus | null; courseAllergens?: string[] | null; source: string; entryPoint?: string | null; courseName: string | null; note: string | null; dining: DiningSnapshot | null;
  holdExpiresAt: string | null; arrivedAt?: string | null; departedAt?: string | null;
  attendanceWarning?: {code:'future_reservation';requiresConfirmation:true;reservationDate:string;today:string;timezone:string;startsAt:string} | null;
 }
@@ -38,16 +43,51 @@ export function diningSnapshot(value:unknown):DiningSnapshot|null {
  if(typeof value!=='string')return null;
  try {const snapshot = JSON.parse(value) as DiningSnapshot; return { ...snapshot, allergy: allergyValues(snapshot.allergy).join('・') || null, allergyValues:allergyValues(snapshot.allergy) };}catch{return null;}
 }
+function parseStructuredAllergies(raw: unknown): RestaurantReservationAllergy[] | null {
+ if (Array.isArray(raw) && raw.every(item => item && typeof item === 'object' && (item.kind === 'option' || item.kind === 'other') && typeof item.value === 'string')) {
+  return raw as RestaurantReservationAllergy[];
+ }
+ if (typeof raw === 'string') {
+  try { return parseStructuredAllergies(JSON.parse(raw)); } catch { return null; }
+ }
+ return null;
+}
+function parseCourseAllergens(raw: unknown): string[] {
+ if (Array.isArray(raw)) return raw.filter((item): item is string => typeof item === 'string');
+ if (typeof raw === 'string') {
+  try { return parseCourseAllergens(JSON.parse(raw)); } catch { return []; }
+ }
+ return [];
+}
 export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
  let links:string[]=[];try{links=JSON.parse(String(r.table_ids_json??'[]'));}catch{/* old rows */}
- let allergies: RestaurantReservationAllergy[] | null = null; try { const parsed: unknown = JSON.parse(String(r.allergies_json ?? 'null')); if (Array.isArray(parsed) && parsed.every(item => item && typeof item === 'object' && (item.kind === 'option' || item.kind === 'other') && typeof item.value === 'string')) allergies = parsed; } catch { /* 旧予約 */ }
+ const allergies = parseStructuredAllergies(r.allergies) ?? parseStructuredAllergies(r.allergies_json);
  const dining=diningSnapshot(r.dining_snapshot_json);
- const allergyValue=allergies?.length?allergies:classifyAllergy(r.allergy_note).state!=='unset'?r.allergy_note:dining?.allergyValues??dining?.allergy;
+ const courseAllergens = canonicalAllergyOptions([
+  ...parseCourseAllergens(r.course_allergens_json ?? r.courseAllergens),
+  ...(dining?.courseAllergens ?? []),
+ ]);
+ const friendAllergyStatus: FriendAllergyReadStatus =
+  r.friend_allergy_status === 'unreadable' || r.friendAllergyStatus === 'unreadable' ? 'unreadable' : 'ready';
+ const friendAllergy =
+  r.friend_allergy !== undefined ? r.friend_allergy : r.friendAllergy !== undefined ? r.friendAllergy : null;
+ const allergyNote = typeof r.allergy_note === 'string' ? r.allergy_note : typeof r.currentAllergy === 'string' ? r.currentAllergy : null;
+ const courseName = r.course_name ? String(r.course_name) : null;
+ const notice = resolveRestaurantReservationAllergyNotice({
+  allergies,
+  allergyNote,
+  friendAllergy,
+  friendAllergyStatus,
+  courseAllergens,
+  courseName,
+ });
+ const allergyState: 'unset' | 'none' | 'present' =
+  notice.kind === 'danger' ? 'present' : notice.kind === 'none' || notice.kind === 'friend_caution' ? 'none' : 'unset';
  const entryPoint=typeof r.entry_point==='string'&&r.entry_point?r.entry_point:typeof r.entryPoint==='string'&&r.entryPoint?r.entryPoint:null;
  return {id:String(r.id),kind:'seats',version:Number(r.customer_version??1),scopeId:String(r.store_id),
- startsAt:reservationInstant(r.starts_at),endsAt:reservationInstant(r.ends_at),status:String(r.status),customerName:String(r.customer_name),
- guestCount:Number(r.guest_count),resourceIds:links.length?links:r.table_id?[String(r.table_id)]:[],resourceLabel:r.table_label?String(r.table_label):null,
- allergyState:classifyAllergy(allergyValue).state,allergenOverlap:allergenOverlap(allergyValue,dining?.courseAllergens),allergies, contactLabel:r.line_uid?'LINE UID':r.customer_phone?maskPhone(String(r.customer_phone)):'電話未登録',currentAllergy:r.allergy_note?String(r.allergy_note):null,source:String(r.source),entryPoint,courseName:r.course_name?String(r.course_name):null,note:r.note?String(r.note):null,
+ startsAt:reservationInstant(r.startsAt ?? r.starts_at),endsAt:reservationInstant(r.endsAt ?? r.ends_at),status:String(r.status),customerName:String(r.customerName ?? r.customer_name),
+ guestCount:Number(r.guestCount ?? r.guest_count),resourceIds:links.length?links:r.table_id?[String(r.table_id)]:[],resourceLabel:r.table_label?String(r.table_label):null,
+ allergyState,allergyNoticeKind:notice.kind,allergenOverlap:notice.courseOverlap,allergies,friendAllergy,friendAllergyStatus,courseAllergens,contactLabel:r.line_uid?'LINE UID':r.customer_phone?maskPhone(String(r.customer_phone)):'電話未登録',currentAllergy:allergyNote,source:String(r.source),entryPoint,courseName,note:r.note?String(r.note):null,
  arrivedAt:r.arrived_at?reservationInstant(r.arrived_at):null,departedAt:r.departed_at?reservationInstant(r.departed_at):null,dining,holdExpiresAt:r.hold_expires_at?reservationInstant(r.hold_expires_at):null};
 }
 export function peopleBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {

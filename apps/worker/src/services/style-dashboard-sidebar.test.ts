@@ -3,7 +3,7 @@ import { createStyleScheduleFixture } from '../test-utils/style-schedule-fixture
 import { styleRows } from './style-booking-rows.js';
 import { styleDashboardSidebar } from './style-dashboard-sidebar.js';
 import { eligible, instant, civilDate } from './style-analytics-core.js';
-import type { StyleBooking } from '@line-crm/shared';
+import { resolveRestaurantReservationAllergyNotice, type StyleBooking } from '@line-crm/shared';
 
 /** 1件ずつの読み方で、テナント境界と注意理由を比較する。 */
 async function reference(db: D1Database, rows: StyleBooking[], now: number) {
@@ -12,7 +12,13 @@ async function reference(db: D1Database, rows: StyleBooking[], now: number) {
  for (const r of rows.filter(x => eligible(x) && x.status !== 'no_show' && x.kind === 'restaurant' && civilDate(instant(x.startsAt), 'Asia/Tokyo') === today)) {
   const d = await db.prepare('SELECT allergy_note allergy FROM rt_reservations WHERE id=? AND store_id IN(SELECT id FROM rt_stores WHERE line_account_id=?)').bind(r.id, 'a').first<{allergy: string | null}>();
   const fields = r.friendId ? (await db.prepare("SELECT k.fixed_key,COALESCE(v.value,v.value_text,v.value_date) value FROM friend_field_values v JOIN friend_fixed_fields k ON k.field_id=v.field_id JOIN friends f ON f.id=v.friend_id WHERE f.line_account_id=? AND f.id=? AND k.fixed_key IN('allergy','anniversary')").bind('a',r.friendId).all<{fixed_key: string; value: string | null}>()).results : [];
-  const allergy = d?.allergy || fields.find(f => f.fixed_key === 'allergy')?.value || null;
+  if (!d) continue;
+  const notice = resolveRestaurantReservationAllergyNotice({
+   allergyNote: d.allergy,
+   friendAllergy: fields.find(f => f.fixed_key === 'allergy')?.value ?? null,
+   friendAllergyStatus: 'ready',
+  });
+  const allergy = notice.kind === 'danger' ? notice.combinedValues.join('、') : notice.kind === 'friend_caution' ? notice.friendCautionText : null;
   const anniversary = fields.find(f => f.fixed_key === 'anniversary')?.value;
   const noShowHistory = rows.some(p => p.personKey === r.personKey && p.status === 'no_show' && instant(p.startsAt) < instant(r.startsAt));
   const isAnniversary = !!anniversary && anniversary.slice(5,10) === today.slice(5);
@@ -45,7 +51,7 @@ it('予約と友だちの情報を分割取得しても注意理由と権限境�
   } });
   const actual = await styleDashboardSidebar(db,'a','restaurant',rows,'Asia/Tokyo',now,{});
   expect(actual.attention).toEqual(expected);
-  expect(actual.attention).toEqual(expect.arrayContaining([expect.objectContaining({id:'r1',noShowHistory:true}),expect.objectContaining({id:'r0',allergy:'予約側',anniversary:true})]));
+  expect(actual.attention).toEqual(expect.arrayContaining([expect.objectContaining({id:'r1',noShowHistory:true}),expect.objectContaining({id:'r0',allergy:'予約側、友だち側',anniversary:true})]));
   expect(detailQueries).toBe(3);
   expect(fieldQueries).toBe(3);
   expect(batchCalls).toBe(1);

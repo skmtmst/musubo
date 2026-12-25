@@ -536,6 +536,7 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
           night={night.rows}
           onNightRetry={night.failed ? night.retry : undefined}
           tables={tables}
+          courses={menuItems}
           day={day}
           closed={regularClosed !== null}
           isToday={sameDay(day, new Date())}
@@ -557,6 +558,7 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
           rows={rows}
           total={total}
           tables={tables}
+          courses={menuItems}
           page={page}
           period={period}
           status={status}

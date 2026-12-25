@@ -1,5 +1,5 @@
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
-import { classifyAllergy, allergenOverlap, diningSnapshot } from '@line-crm/shared';
+import { diningSnapshot, resolveRestaurantReservationAllergyNotice, type RestaurantReservationAllergy } from '@line-crm/shared';
 import type { IndustryStyle, StyleBooking } from '@line-crm/shared';
 import { eligible, instant, civilDate } from './style-analytics-core.js';
 import { personMetrics } from './style-person-metrics.js';
@@ -67,9 +67,20 @@ export async function styleDashboardSidebar(
     }
     for (const r of reservations) {
       const fields = r.friendId ? fieldsByFriend.get(r.friendId) ?? [] : [];
-      const own=classifyAllergy(allergyByReservation.get(r.id));
-      const state=own.state==='unset'?classifyAllergy(fields.find(f=>f.fixed_key==='allergy')?.value):own;
-      const allergy=state.state==='present'?state.values.join('、'):null;
+      const ownRaw = allergyByReservation.get(r.id);
+      const notice = resolveRestaurantReservationAllergyNotice({
+        allergies: Array.isArray(ownRaw) ? (ownRaw as RestaurantReservationAllergy[]) : null,
+        allergyNote: typeof ownRaw === 'string' ? ownRaw : null,
+        friendAllergy: fields.find(f => f.fixed_key === 'allergy')?.value ?? null,
+        friendAllergyStatus: 'ready',
+        courseAllergens: courseByReservation.get(r.id),
+      });
+      const allergy =
+        notice.kind === 'danger'
+          ? notice.combinedValues.join('、')
+          : notice.kind === 'friend_caution'
+            ? notice.friendCautionText
+            : null;
       const anniversary = fields.find(f => f.fixed_key === 'anniversary')?.value;
       const noShowAt = firstNoShow.get(r.personKey);
       const noShowHistory = noShowAt !== undefined && noShowAt < instant(r.startsAt);
@@ -82,7 +93,7 @@ export async function styleDashboardSidebar(
           friendId: r.friendId,
           startsAt: r.startsAt,
           allergy,
-          allergenOverlap: allergenOverlap(state.values,courseByReservation.get(r.id)),
+          allergenOverlap: notice.courseOverlap,
           anniversary: isAnniversary,
           noShowHistory,
         });
