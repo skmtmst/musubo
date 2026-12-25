@@ -181,6 +181,7 @@ const GUARDED = [
    */
   'v8/scenario-detail/detail.tsx',
   'v8/accounts-detail/handover.tsx',
+  'v8/restaurant/inventory/channels.tsx',
   'v8/restaurant/inventory/stock.tsx',
   'v8/restaurant/inventory/rules.tsx',
   'v8/hq/support.tsx',

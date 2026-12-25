@@ -1,3 +1,4 @@
+import { compareInstant } from '@/lib/instant-order'
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 /*
  * 「今日のお店」（E-1）と「枠を閉じる知らせ」（E-5）の数え方。画面から切り離して試験する。
@@ -155,7 +156,7 @@ export function groupCloseTasks(tasks: RestaurantChannelCloseTask[], media: Stor
   /* 同じ枠の媒体は、媒体の一覧（予約サイト・グルメ媒体）と同じ並び。一覧に無い媒体は後ろ。 */
   const orderOf = (code: string) => { const index = media.findIndex((m) => m.code === code); return index < 0 ? media.length : index }
   const groups = new Map<string, CloseGroup>()
-  for (const task of [...tasks].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || orderOf(a.channel) - orderOf(b.channel) || a.channel.localeCompare(b.channel))) {
+  for (const task of [...tasks].sort((a, b) => compareInstant(a.startsAt, b.startsAt) || orderOf(a.channel) - orderOf(b.channel) || a.channel.localeCompare(b.channel))) {
     const key = closeGroupKey(task)
     const group: CloseGroup = groups.get(key) ?? {
       slotId: key, startsAt: task.startsAt, ...(task.allDay ? {allDay:true,endsAt:task.endsAt}:{}), ...(windowEnd(task) ? { endsAt: windowEnd(task) } : {}), reason: task.reason, remainingSeats: task.remainingSeats, state: 'open', items: [],

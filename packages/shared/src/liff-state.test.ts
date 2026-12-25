@@ -37,3 +37,11 @@ test('明示した入口とOAuth値は道より優先し、既存のhashを保�
   const url = new URL(mergeLiffStateLocation('/', `?page=form&code=oauth&liff.state=${encodeURIComponent('/booking?code=wrong&waitlist=w')}`, '#anchor'), 'https://fixture.test');
   expect(url.pathname).toBe('/'); expect(url.searchParams.get('page')).toBe('form'); expect(url.searchParams.get('code')).toBe('oauth'); expect(url.hash).toBe('#anchor');
 });
+
+test('来店スタンプのQRの道を戻し、合言葉と店を残す', () => {
+  const state = encodeURIComponent('/visit-stamps/qr?accountId=account&token=qr-token');
+  const restored = new URL(mergeLiffStateLocation('/', `?liffId=liff&liff.state=${state}`), 'https://example.com');
+  expect(restored.pathname).toBe('/visit-stamps/qr');
+  expect(restored.searchParams.get('token')).toBe('qr-token');
+  expect(restored.searchParams.get('accountId')).toBe('account');
+});

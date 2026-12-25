@@ -878,7 +878,7 @@ describe('飲食店向けテストAPI', () => {
     const second = await request('/api/restaurant-test/reservations/manual?account_id=account-1', {
       ...body, customerName: '見本 23', tableId: 'table-2seat',
     });
-    expect(second.status).toBe(409);
+    expect({ status: second.status, body: await second.json() }).toMatchObject({ status: 409, body: { code: 'table_conflict' } });
     const count = testDb.raw.prepare(
       'SELECT COUNT(*) AS count FROM rt_reservations WHERE store_id = ? AND starts_at = ?',
     ).get(store.id, '2026-09-10T10:00:00.000Z') as { count: number };

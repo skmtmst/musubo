@@ -1,40 +1,27 @@
 'use client'
 
-import Card from '@/components/shared/card'
-
 import { PageContent } from '@/components/templates/page-frame'
 
 /*
- * ★V8 統括の請求（Pencil ）。
+ * ★V8 統括の請求。
  *
- * 管理画面 の画面（app/hq/billing/page.tsx）と読み書きの口・権限・失敗時の扱いは同じ。
- * 見た目だけを絵どおりに一から組んだ：頭（型 ListPage）・左の「統括の設定」の列
- * （型のフォルダの列）・契約の帯・周期の切り替えと「支払い方法を管理」・プラン3枚・
- * 支払い履歴の表。
- *
- * 契約中のプランには「利用中」と押せない［いまのプラン］を表示し、
- * ほかのカードには［このプランに変える］（未契約時は［このプランにする］）をオーナーのみに出す。
- * 課金の対象外の統括でも、API がプラン（planKey）を返すならそのプランを「利用中」にする。
- * お金が動く操作は新しく作らない：変えるときは確認の窓から、今ある口（支払いの管理＝Stripe の画面）
- * へ渡す。課金の対象外・支払いの管理画面が無いときは、運営へのお問い合わせへ渡す。
+ * 新料金の契約がある統括は MusuboBilling が中身を出す。契約の記録が無い統括（課金の対象外・昔の契約）には、
+ * 契約の帯・いまの料金の単価表（PriceGuide）・支払い履歴を出す。昔の3プランと、その申込・変更の口は出さない。
  */
-import { PRODUCT_SCOPE, planFeatureLabel } from '@/lib/product-scope'
 import HelpTip from '@/components/shared/help-tip'
-import { Check, CreditCard, Download } from 'lucide-react'
+import { CreditCard, Download } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { ListPage } from '@/components/templates'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import Button from '@/components/shared/button'
 import TruncatedText from '@/components/shared/truncated-text'
 import StatusBadge from '@/components/shared/status-badge'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
-import SegmentedControl from '@/components/shared/segmented'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { api, ApiError } from '@/lib/api'
 import { fetchHqBillingMetrics } from '@/lib/api/helpers/hq-billing'
@@ -43,42 +30,26 @@ import {
   INVOICE_STATUS_LABELS,
   billingBanner,
   billingPlanPrice,
-  billingPriceNote,
   yen,
   type BillingInvoice,
-  type BillingInterval,
-  type BillingPlanView,
   type BillingSummary,
 } from '@/lib/hq-billing'
-import { BILLING_CHECKOUT_FORBIDDEN, BILLING_PORTAL_FORBIDDEN, billingFailureMessage } from './billing-failure'
+import { BILLING_PORTAL_FORBIDDEN, billingFailureMessage } from './billing-failure'
 import HqSettingsNavV8, { useHqSettingsFolderNav } from './settings-nav'
 import styles from './billing.module.css'
 import MusuboBilling from './musubo-billing'
+import PriceGuide from './price-guide'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 type BillingMetrics = Awaited<ReturnType<typeof fetchHqBillingMetrics>>['data']
 
-/** プランを変える確認の窓の渡し先。portal＝支払いの管理（Stripe の画面）、contact＝運営へのお問い合わせ。 */
-type ChangeRoute = 'portal' | 'contact'
-
-/**
- * いま使っているプラン。契約中（active・past_due）は API の `current`、
- * 課金の対象外は API が返す `planKey`（返さなければ無し）。
- */
-export function currentPlanKey(summary: BillingSummary): BillingSummary['planKey'] {
-  const current = summary.plans.find((plan) => plan.current)
-  if (current) return current.key
-  if (summary.state === 'exempt' && summary.planKey && summary.plans.some((plan) => plan.key === summary.planKey)) return summary.planKey
-  return null
-}
-
 /** 絵の言葉。まだ払われていない請求は「請求中」。 */
 const INVOICE_WORDS: Record<string, string> = { ...INVOICE_STATUS_LABELS, open: '請求中' }
 
 const TITLE = '請求'
-const DESCRIPTION = `プランと支払いの記録です。プランの申込はオーナーだけ、支払い方法の管理はオーナーか管理者ができます。${PRODUCT_SCOPE.estimates} ${PRODUCT_SCOPE.boundaries}`
+const DESCRIPTION = '料金と支払いの記録です。支払い方法の管理はオーナーか管理者ができます。'
 
 export default function HqBillingV8() {
   return (
@@ -118,10 +89,6 @@ function BillingInner() {
   const [invoiceError, setInvoiceError] = useState<unknown>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [interval, setInterval] = useState<BillingInterval>('month')
-  /* 最初に読めたときだけ、周期の切り替えを契約中の周期に合わせる（あとは人が選んだまま）。 */
-  const intervalSynced = useRef(false)
-  const [change, setChange] = useState<{ plan: BillingPlanView; route: ChangeRoute } | null>(null)
 
   const load = useCallback(async (reload = false) => {
     setStatus('loading')
@@ -137,10 +104,6 @@ function BillingInner() {
       ])
       if (!summaryRes.success) throw new Error(summaryRes.error)
       setSummary(summaryRes.data)
-      if (!intervalSynced.current) {
-        intervalSynced.current = true
-        if (summaryRes.data.planInterval) setInterval(summaryRes.data.planInterval)
-      }
       setInvoices(invoiceRes?.success ? invoiceRes.data : null)
       setInvoiceFailed(!invoiceRes?.success)
       setStatus('ready')
@@ -180,20 +143,6 @@ function BillingInner() {
     const timer = setTimeout(() => void load(true), 4000)
     return () => clearTimeout(timer)
   }, [checkoutResult, load])
-
-  const checkout = async (plan: BillingPlanView, selectedInterval: BillingInterval) => {
-    setBusy(plan.key)
-    setError('')
-    try {
-      const res = await api.hqBilling.checkout(plan.key, selectedInterval)
-      if (!res.success) throw new Error(res.error)
-      window.location.href = res.data.url
-    } catch (caught) {
-      // M023/M024：原文のまま出さず、共通の案内へ渡す（502 は決済サービスの案内）。
-      setError(billingFailureMessage(caught, '申込画面の表示', BILLING_CHECKOUT_FORBIDDEN, { role, tenantWide, scope: 'hq' }))
-      setBusy(null)
-    }
-  }
 
   const portal = async () => {
     setBusy('portal')
@@ -248,26 +197,9 @@ function BillingInner() {
   }
 
   const banner = billingBanner(summary)
-  const isOwner = role === 'owner'
   const canManagePayment = canAdministerRole(role)
-  const canChoose = isOwner && summary.state !== 'exempt' && summary.state !== 'active' && summary.state !== 'past_due' && summary.state !== 'payment_suspended'
-  const currentKey = currentPlanKey(summary)
-  /* 契約中の変更は支払いの管理（Stripe の画面）で。管理画面が無い・課金の対象外は運営へ頼む。 */
-  const changeRoute: ChangeRoute | null = summary.state === 'exempt'
-    ? 'contact'
-    : summary.state === 'active' || summary.state === 'past_due' || summary.state === 'payment_suspended'
-      ? (summary.portalAvailable ? 'portal' : 'contact')
-      : null
-  const yearlyMins = summary.plans
-    .map((plan) => billingPlanPrice(plan, 'year').yearlyYen)
-    .filter((yenValue): yenValue is number => yenValue !== null)
-  const yearlyMin = yearlyMins.length > 0 ? Math.min(...yearlyMins) : null
-  /* 申込の口が押せない理由（決済の設定がまだ・オーナー以外）は、押せないときだけ出す。 */
-  const blockedNote = !summary.stripeReady
-    ? `決済の接続設定がまだのため、申込ボタンは押せません。${billingPriceNote(summary.plans, interval)}`
-    : !isOwner && role !== ''
-      ? `プランの申込と変更はオーナーだけができます。${billingPriceNote(summary.plans, interval)}`
-      : ''
+  /* 契約が無い（無料期間・終了後）統括は、運営に続け方を聞く。課金の対象外と契約中には出さない。 */
+  const needsContact = summary.state === 'trialing' || summary.state === 'trial_expired' || summary.state === 'canceled'
 
   return frame(
     <>
@@ -275,7 +207,7 @@ function BillingInner() {
         <Notice tone="info" message="お申し込みを受け付けました。決済の確認が済むと「契約中」に変わります（数秒〜1分ほどかかります）。" />
       ) : null}
       {checkoutResult === 'cancel' ? (
-        <Notice tone="info" message="お申し込みを中止しました。プランはいつでも選び直せます。" />
+        <Notice tone="info" message="お申し込みを中止しました。" />
       ) : null}
 
       {banner.tone === 'info' ? (
@@ -291,108 +223,19 @@ function BillingInner() {
         </div>
       ) : null}
 
-      <div className={styles.intervalRow} data-design="Interval">
-        <SegmentedControl<BillingInterval>
-          aria-label="支払いの周期"
-          size="small"
-          value={interval}
-          onChange={setInterval}
-          options={[
-            { value: 'month', label: '月払い' },
-            { value: 'year', label: yearlyMin !== null ? `年払い（年 ${yen(yearlyMin)}〜）` : '年払い' },
-          ]}
-        />
-        {summary.portalAvailable && canManagePayment ? (
-          <Button onClick={() => void portal()} disabled={busy !== null} busy={busy === 'portal'} busyLabel="開いています…">
-            <CreditCard aria-hidden="true" className={styles.buttonIcon} />支払い方法を管理
-          </Button>
-        ) : null}
-      </div>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
 
-      {error ? <Notice tone="danger" >{error}</Notice> : null}
-
-      <div className={styles.plans} data-design="Plans">
-        {summary.plans.map((plan) => {
-          const price = billingPlanPrice(plan, interval)
-          const isCurrent = plan.key === currentKey
-          return (
-            <Card as="section" layout="vertical" padding="default" gap="normal" key={plan.key} aria-current={isCurrent ? 'true' : undefined}>
-              <div className={styles.planHead}>
-                <h2 className={styles.planName}>{plan.name}</h2>
-                {plan.recommended ? <span className={styles.badge}>おすすめ</span> : null}
-                {interval === 'year' ? <span className={styles.badge}>約15% OFF</span> : null}
-                {isCurrent ? <StatusBadge tone="success">利用中</StatusBadge> : null}
-              </div>
-              <p className={styles.planDesc}>{plan.description}</p>
-              <p className={styles.price} data-price-source={price.fromStripe ? 'stripe' : 'fallback'}>
-                <span className={styles.priceValue}>{yen(price.monthlyYen)}</span>
-                <span className={styles.priceUnit}>/月（税込）</span>
-                {price.yearlyYen !== null ? <span className={styles.priceUnit}>年額 {yen(price.yearlyYen)}（税込）</span> : null}
-                {!price.fromStripe ? <span className={styles.priceUnit}>仮の料金です</span> : null}
-              </p>
-              <ul className={styles.features}>
-                {plan.features.map((feature) => (
-                  <li key={feature} className={styles.feature}>
-                    <Check aria-hidden="true" className={styles.check} />
-                    {planFeatureLabel(feature)}
-                  </li>
-                ))}
-              </ul>
-              <div className={styles.planFoot}>
-                {isCurrent ? (
-                  <Button disabled title="現在利用中のプランです" className={styles.planButton}>
-                    <Check aria-hidden="true" className={styles.buttonIcon} />いまのプラン
-                  </Button>
-                ) : isOwner && changeRoute ? (
-                  <Button
-                    onClick={() => { setError(''); setChange({ plan, route: changeRoute }) }}
-                    disabled={busy !== null}
-                    className={styles.planButton}
-                  >
-                    {currentKey ? 'このプランに変更する' : 'このプランにする'}
-                  </Button>
-                ) : isOwner ? (
-                  <Button
-                    onClick={() => void checkout(plan, interval)}
-                    disabled={busy !== null || !canChoose || !price.available}
-                    className={styles.planButton}
-                    busy={busy === plan.key}
-                    busyLabel="申込画面へ移動中…"
-                  >
-                    このプランにする
-                  </Button>
-                ) : null}
-                {!price.available && !isCurrent && !changeRoute ? <p className={styles.planNote}>価格がまだ設定されていません</p> : null}
-              </div>
-            </Card>
-          )
-        })}
-      </div>
-
-      <p className={styles.note}>数は目安です</p>
-      {blockedNote ? <p className={styles.note} data-design="Note">{blockedNote}</p> : null}
-
-      <ConfirmDialog
-        open={change !== null}
-        title={change ? `${change.plan.name}に${currentKey ? '変えます' : 'します'}か` : ''}
-        description={change?.route === 'portal'
-          ? `プランの変更は Stripe の支払いの画面で確定します。開いた画面で「${change?.plan.name ?? ''}」を選び、差額と適用日を確かめてから確定してください。ここではまだプランは変わりません。`
-          : `この統括は課金の対象外のため、プランの変更は運営が行います。お問い合わせから、変えたいプラン（${change?.plan.name ?? ''}・${interval === 'year' ? '年払い' : '月払い'}）を運営に伝えてください。差額と適用日は運営からの返事で確かめられます。`}
-        confirmLabel={change?.route === 'portal' ? 'Stripe の画面を開く' : 'お問い合わせへ'}
-        busy={busy === 'portal'}
-        onCancel={() => setChange(null)}
-        onConfirm={() => {
-          if (!change) return
-          if (change.route === 'portal') {
-            return portal()
-          }
-          setChange(null)
-          router.push('/hq/support')
-          return true
-        }}
-        error={error || undefined}
-        onSuccess={() => setChange(null)}
-      />
+      <PriceGuide />
+      {(summary.portalAvailable && canManagePayment) || needsContact ? (
+        <div className={styles.recoveryAction}>
+          {summary.portalAvailable && canManagePayment ? (
+            <Button onClick={() => void portal()} disabled={busy !== null} busy={busy === 'portal'} busyLabel="開いています…">
+              <CreditCard aria-hidden="true" className={styles.buttonIcon} />支払い方法を管理
+            </Button>
+          ) : null}
+          {needsContact ? <Button onClick={() => router.push('/hq/support')}>お問い合わせ</Button> : null}
+        </div>
+      ) : null}
 
       <section className={styles.history} data-design="History">
         <h2 className={styles.historyTitle}>支払い履歴</h2>
@@ -405,7 +248,7 @@ function BillingInner() {
             onRetry={() => void load(true)}
           />
         ) : invoices === null || invoices.length === 0 ? (
-          <p className={styles.empty}>まだ支払いはありません。プランを選ぶと、ここに請求と支払いの記録が並びます。</p>
+          <p className={styles.empty}>まだ支払いはありません。請求があると、ここに記録が並びます。</p>
         ) : (
           <DataTable label="支払い履歴" columnSizing="content" grid={{
             columns: 'var(--tpl-hq-col-date) minmax(0, 1fr) var(--tpl-hq-col-amount) var(--tpl-rt-col-130) max(var(--tpl-hq-col-receipt), var(--row-action-width, 0px))',
@@ -463,16 +306,7 @@ function ContractText({ summary }: { summary: BillingSummary }) {
     return (
       <>
         <span>いまのプラン：{summary.planName}（{[basis, amount].filter(Boolean).join('')}）{summary.currentPeriodEndsLabel ? `・次回の更新日 ${summary.currentPeriodEndsLabel}` : ''}</span>
-        <HelpTip label="プラン変更の説明">プランを変えるときは、「支払い方法を管理」から開く Stripe の画面で、差額と適用日を確かめてから確定します。</HelpTip>
-      </>
-    )
-  }
-  const exemptPlan = summary.state === 'exempt' ? summary.plans.find((plan) => plan.key === currentPlanKey(summary)) : undefined
-  if (exemptPlan) {
-    return (
-      <>
-        <span>いまのプラン：{exemptPlan.name}（課金の対象外）</span>
-        <HelpTip label="プラン変更の説明">この統括は運営用のため、料金はかかりません。プランを変えるときは、お問い合わせから運営に伝えます。</HelpTip>
+        <HelpTip label="お支払いの説明">支払い方法の変更と解約は、「支払い方法を管理」から開く Stripe の画面で行います。</HelpTip>
       </>
     )
   }

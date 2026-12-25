@@ -600,8 +600,8 @@ export async function instagramPublish(
   let container: { id?: string };
   if (imageUrls.length > 1) {
     // 複数枚：1枚ずつ子のコンテナを作り、全部の準備ができてから、まとめる親のコンテナを作る。文章は親に付ける。
-    const children: string[] = [];
-    for (const imageUrl of imageUrls) {
+    // 1枚ずつ待つと10枚で待ち時間を使い切るので、子はまとめて作る（並びは imageUrls の順のまま）。
+    const children = await Promise.all(imageUrls.map(async (imageUrl) => {
       const child = await instagramGraph<{ id?: string }>(
         config,
         `${instagramId}/media`,
@@ -610,8 +610,8 @@ export async function instagramPublish(
         'POST',
       );
       if (!child.id) throw new InstagramError('meta_request_failed');
-      children.push(child.id);
-    }
+      return child.id;
+    }));
     await waitInstagramContainersReady(config, children, pageToken, budget);
     container = await instagramGraph<{ id?: string }>(
       config,

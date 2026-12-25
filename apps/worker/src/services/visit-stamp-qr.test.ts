@@ -33,6 +33,13 @@ it('固定QRの取得は同じURL、作り直しでだけ失効、再送は同�
  expect((await fixed('rotate',a.id)).id).toBe(b.id);
  await expect(fixed('stale',a.id)).rejects.toMatchObject({status:409});
 });
+it('店頭に貼ったQRは、カードの設定を保存しても使え、新しい設定で押す。店員QRは古い設定のままでは押さない',async()=>{
+ const posted=await fixed(),shown=await issue('shown');
+ await configure({...base,firstVisitBonus:2});
+ expect(await storefrontQr(f.db,card,'shop')).toMatchObject({url:posted.url,status:'active'});
+ expect(await use(shown.url)).toEqual({status:'invalid',reason:'revoked'});
+ expect(await use(posted.url)).toMatchObject({status:'success',awarded:3});
+});
 it('店員QRを2人が同時に読むと1人だけ成功し、同じ本人の再送・取消で復活しない',async()=>{
  const q=await issue('issue');const r=await Promise.all([use(q.url,'alice','a'),use(q.url,'bob','b')]);
  expect(r.filter(x=>x.status==='success')).toHaveLength(1);expect(r.filter(x=>x.status==='invalid')).toEqual([{status:'invalid',reason:'used'}]);
@@ -84,14 +91,16 @@ it('固定QRの初回同時読取と3時間の境目（同日も越える）を�
  vi.setSystemTime(new Date('2027-01-01T17:59:00Z'));expect((await use(q.url,'alice','boundary')).status).toBe('success');
  vi.setSystemTime(new Date('2027-01-01T20:59:00Z'));expect((await use(q.url,'alice','same-day')).status).toBe('limited');
 });
-it('会計はサーバで切捨て、倍率・初回来店を適用。改ざん・他店・版変更を拒む',async()=>{
+it('会計はサーバで切捨て、倍率・初回来店を適用。改ざん・他店を拒み、店頭のQRは変わった後の設定で押す',async()=>{
  await configure({...base,mode:'amount',firstVisitBonus:1,multipliers:[{multiplier:2}]});
  const q=await issueStampQr(f.db,card,'shop','staff','staff',{requestId:'amount',sessionId:'session',amount:3500,count:999});
  expect(q.count).toBe(3);expect(await use(q.url)).toMatchObject({status:'success',awarded:8});
  expect(await redeemStampQr(f.db,'other','alice',token(q.url),'other')).toEqual({status:'invalid',reason:'invalid'});
  const s=await issue('next',q.id,1,'session',true);expect(s.count).toBe(1); // カードが金額式でも個数を直接指定できる
  const fixedQr=await fixed();await saveStampCard(f.db,tenant,{name:'変更',active:true,accountIds:['shop'],settings:base,expectedVersion:2},card);
- expect(await use(fixedQr.url,'alice','updated')).toEqual({status:'invalid',reason:'revoked'});
+ // 店頭のQRは変わった後の設定で押す。改ざん・他店は今までどおり拒む。
+ vi.setSystemTime(new Date('2027-01-03T03:00:00Z'));
+ expect(await use(fixedQr.url,'alice','updated')).toMatchObject({status:'success',awarded:1});
 });
 it('押印後の使用済み更新が失敗したら両方ロールバックし、再送で成功する',async()=>{
  const q=await issue('a');f.raw.exec("CREATE TRIGGER fail_qr BEFORE UPDATE OF status ON visit_stamp_qr_codes WHEN NEW.status='used' BEGIN SELECT RAISE(ABORT,'test'); END");
@@ -106,6 +115,13 @@ it('処理の途中で30秒を越えたQRはトランザクション時のサー
  Object.assign(f.db,{batch:(async (statements:D1PreparedStatement[])=>{if(statements.some(s=>String((s as unknown as {sql:string}).sql).includes('q.expires_at')))vi.setSystemTime(new Date('2027-01-01T14:59:31Z'));return batch(statements)}) as D1Database['batch']});
  expect(await use(q.url)).toEqual({status:'invalid',reason:'expired'});
  expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE kind='visit'").get()).toEqual({n:0});
+});
+
+it('店頭のQRを読んでいる間に設定が変わったら、新しい設定で1回だけ押す',async()=>{
+ const q=await fixed();const batch=f.db.batch.bind(f.db);let changed=false;
+ Object.assign(f.db,{batch:(async (statements:D1PreparedStatement[])=>{if(!changed&&statements.some(s=>String((s as unknown as {sql:string}).sql).includes('q.expires_at'))){changed=true;f.raw.prepare('UPDATE visit_stamp_cards SET settings_json=?,version=version+1 WHERE id=?').run(JSON.stringify({...base,firstVisitBonus:4}),card);}return batch(statements)}) as D1Database['batch']});
+ expect(await use(q.url)).toMatchObject({status:'success',awarded:5});
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE kind='visit'").get()).toEqual({n:1});
 });
 
 it('カード停止と読取中のブロックでは押さず、QRを使用済みにしない',async()=>{

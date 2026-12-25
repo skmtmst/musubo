@@ -8,6 +8,7 @@ import { instagramInboxList, instagramInboxCounts, instagramIncomingPreviewSql }
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { decryptInstagramCredential, InstagramError, instagramCanMessage, instagramConfig } from '../services/instagram.js';
+import { removeInstagramAppReply } from '../services/instagram-app-replies.js';
 import { pullInstagramDmsForAccount } from '../services/instagram-dm-pull.js';
 import { formatInstagramSenderName, normalizeInstagramSenderPictureUrl } from '../services/instagram-sender-profile.js';
 
@@ -175,7 +176,7 @@ async function verifyAbsentInMetaConversation(
     return { ok: false, status: 502, error: 'Instagramの認証情報を確認できないため未送信と確定できません。' };
   }
   const knownRows = await c.env.DB.prepare(
-    'SELECT idempotency_key,meta_message_id FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND meta_message_id IS NOT NULL',
+    'SELECT idempotency_key,meta_message_id FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND meta_message_id IS NOT NULL AND staff_id<>\'instagram_app\'',
   ).bind(lineAccount, business, sender).all<{ idempotency_key: string; meta_message_id: string }>();
   const otherKnownMetaIds = new Set(
     knownRows.results
@@ -363,7 +364,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND resolution_evidence LIKE '%[echo_after_not_sent]%'
       ORDER BY resolved_at DESC LIMIT 1`).bind(id, business, sender).first<{created_at: string; resolved_at: string; content: string}>();
     const resent = lateEcho ? await c.env.DB.prepare(`SELECT 1 FROM instagram_outbound_messages
-      WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND created_at>=? AND created_at>? AND status IN ('pending','unknown','sent') LIMIT 1`)
+      WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND created_at>=? AND created_at>? AND status IN ('pending','unknown','sent') AND staff_id<>'instagram_app' LIMIT 1`)
       .bind(id, business, sender, lateEcho.resolved_at, lateEcho.created_at).first() : null;
     const ambiguous = await c.env.DB.prepare("SELECT 1 FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed') AND resolution_evidence LIKE '%[echo_ambiguous]%' LIMIT 1").bind(id, business, sender).first();
     const senderProfile = await c.env.DB.prepare(
@@ -416,6 +417,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
         `UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=COALESCE(sent_at,created_at),resolved_by_staff_id=?,resolved_at=?,resolution_kind=NULL,resolution_evidence=? ${target}`,
       ).bind(verified.matchedId, staff.id, resolvedAt, JSON.stringify({ type: 'meta_message_found', messageId: verified.matchedId, reason }), id, business, sender, body.key, staleCutoff).run();
       if (!updated.meta.changes) return c.json({ success: false, error: '会話を読み直してください。' }, 409);
+      await removeInstagramAppReply(c.env.DB, business, verified.matchedId);
       return c.json({ success: true, data: { outcome: 'sent', message: 'Instagram で届いていたので送信済みにしました。' } });
     }
     if (!verified.ok) {
@@ -586,6 +588,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
         "UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=? WHERE idempotency_key=? AND status='pending' AND EXISTS (SELECT 1 FROM line_accounts WHERE id=? AND archived_at IS NULL)",
       )
         .bind(sent.message_id, new Date().toISOString(), key, id).run();
+      await removeInstagramAppReply(c.env.DB, row.instagram_id, sent.message_id);
       return c.json({ success: true, data: { messageId: sent.message_id, replayed: false } });
     } catch (err) {
       if (!dispatchStarted) {
