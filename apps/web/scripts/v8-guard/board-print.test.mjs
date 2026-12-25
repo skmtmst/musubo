@@ -18,7 +18,7 @@ const compiled = await build({
 import React from 'react';import {createRoot} from 'react-dom/client';
 import ReservationBoard from './src/components/shared/reservation-board';
 function Fixture(){const f=globalThis.fixture;
- return <main><ReservationBoard kind={f.kind??'seats'} axis={f.axis??'resource'} entries={f.entries} resources={f.resources} resourceNames={f.names} dates={f.dates??['2026-12-23']} onOpen={()=>{}} title='12月23日（水）の予約' printContext='見本の店 ／ 有効な予約・押さえ'/></main>}
+ return <main><ReservationBoard kind={f.kind??'seats'} axis={f.axis??'resource'} entries={f.entries} nextDayEntries={f.nextDayEntries} closures={f.closures} openingHours={f.openingHours} resources={f.resources} resourceNames={f.names} dates={f.dates??['2026-12-23']} onOpen={()=>{}} title='12月23日（水）の予約' printContext='見本の店 ／ 有効な予約・押さえ'/></main>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: `${webRoot}/tsconfig.json`,
   define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -211,5 +211,82 @@ test('未配席の囲みは紙でも線で囲み、盤と離れる。日付の�
     assert.deepEqual(facts.dates, ['avoid', 'avoid', 'avoid'])
     assert.ok(facts.rows.length > 0 && facts.rows.every(v => v === 'avoid'), JSON.stringify(facts.rows))
     await pdf(page, 'board-unassigned-multiday')
+  } finally { await browser.close() }
+})
+
+test('営業時間の外で予約・押さえ・休みが無い時間帯は斜線の帯にまとめ、重なり・休み・取消・無断取消・長い名前・アレルギーが切れず重ならない', async () => {
+  const browser = await connectGuardBrowser(), page = await browser.newPage()
+  try {
+    const prev = hm => new Date(`2026-12-22T${hm}:00+09:00`).toISOString()
+    const next = hm => new Date(`2026-12-24T${hm}:00+09:00`).toISOString()
+    const base = { kind: 'seats', version: 1, scopeId: 's', source: 'line', dining: null, holdExpiresAt: null }
+    const resources = [
+      { id: 't1', label: 'T1', active: true, capacity: 2 },
+      { id: 't2', label: 'T2', active: true, capacity: 4 },
+      { id: 't3', label: 'T3', active: true, capacity: 4 },
+      { id: 't4', label: 'T4', active: true, capacity: 6 },
+    ]
+    const names = { t1: 'T1 カウンター', t2: 'T2 窓側卓', t3: 'T3 テラス', t4: 'T4 個室' }
+    const openingHours = Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '24:00' }] }))
+    const closures = [{
+      id: 'cl-1', storeId: 's', name: '点検', startDate: '2026-12-23', endDate: '2026-12-23', allDay: false,
+      startTime: '17:00', endTime: '19:00', kind: 'maintenance', memo: '空調点検', tableIds: ['t3'],
+      notifyMedia: false, createdBy: null, createdByName: null, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1,
+    }]
+    const entries = [
+      { ...base, id: 'c0', startsAt: prev('23:00'), endsAt: at('01:00'), status: 'confirmed', customerName: '前夜からの予約', guestCount: 2, resourceIds: ['t1'], courseName: 'おまかせコース' },
+      { ...base, id: 'c1', startsAt: at('18:00'), endsAt: at('20:30'), status: 'confirmed', customerName: '株式会社見本商事営業第一部長谷川まりあ', guestCount: 4, resourceIds: ['t2'], courseName: '季節のコース', currentAllergy: 'えび・かに' },
+      { ...base, id: 'c2', startsAt: at('17:30'), endsAt: at('19:00'), status: 'cancelled', customerName: '取消 見本', guestCount: 2, resourceIds: ['t1'], courseName: '席のみ' },
+      { ...base, id: 'c3', startsAt: at('20:00'), endsAt: at('21:30'), status: 'no_show', customerName: '無断取消 見本', guestCount: 2, resourceIds: ['t1'], courseName: 'おまかせコース' },
+      { ...base, id: 'c4', startsAt: at('19:30'), endsAt: at('21:30'), status: 'pending', holdExpiresAt: '2099-01-01T00:00:00Z', customerName: '押さえ', guestCount: 4, resourceIds: ['t3'], courseName: '席のみ' },
+      { ...base, id: 'c5', startsAt: at('19:00'), endsAt: at('21:00'), status: 'confirmed', customerName: '重なり 一組目', guestCount: 4, resourceIds: ['t4'], courseName: 'おまかせコース', currentAllergy: 'そば' },
+      { ...base, id: 'c6', startsAt: at('19:30'), endsAt: at('21:30'), status: 'confirmed', customerName: '重なり 二組目', guestCount: 6, resourceIds: ['t4'], courseName: 'おまかせコース', currentAllergy: '落花生' },
+    ]
+    const nextDayEntries = [
+      { ...base, id: 'c7', startsAt: next('01:00'), endsAt: next('03:00'), status: 'confirmed', customerName: '明け方 見本', guestCount: 2, resourceIds: ['t2'], courseName: 'おまかせコース' },
+      { ...base, id: 'c8', startsAt: at('22:00'), endsAt: next('01:30'), status: 'confirmed', customerName: '夜通し 見本', guestCount: 2, resourceIds: ['t1'], courseName: 'おまかせコース' },
+    ]
+    await openPrint(page, 'empty', false, { resources, names, entries, nextDayEntries, closures, openingHours })
+    const check = await page.evaluate(() => {
+      const root = document.querySelector('[data-reservation-print]')
+      const board = root.querySelector('[data-board-paper]')
+      const context = root.querySelector('p.text-body')?.textContent ?? ''
+      const legend = root.querySelector('[data-paper-legend]')?.innerText.replace(/\s+/g, ' ').trim() ?? ''
+      const cutLabel = board.querySelector('[data-paper-cut-label]')?.innerText.replace(/\s+/g, ' ').trim() ?? ''
+      const times = [...board.querySelectorAll('thead [style]')].map(el => ({ text: el.textContent, r: el.getBoundingClientRect() }))
+      const timeCollisions = []
+      for (let i = 0; i < times.length; i++) {
+        for (let j = i + 1; j < times.length; j++) {
+          if (times[i].r.right > times[j].r.left + 0.5 && times[j].r.right > times[i].r.left + 0.5) timeCollisions.push([times[i].text, times[j].text])
+        }
+      }
+      const boxes = [...board.querySelectorAll('tbody [data-state]')].map(el => {
+        const r = el.getBoundingClientRect(), last = el.lastElementChild?.getBoundingClientRect()
+        return { state: el.dataset.state, style: getComputedStyle(el).borderTopStyle, text: el.innerText.replace(/\s+/g, ' '), r, clipped: last ? last.bottom > r.bottom + 0.5 : false }
+      })
+      const boxCollisions = []
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          if (boxes[i].r.right > boxes[j].r.left + 1 && boxes[j].r.right > boxes[i].r.left + 1 && boxes[i].r.bottom > boxes[j].r.top + 1 && boxes[j].r.bottom > boxes[i].r.top + 1) {
+            boxCollisions.push([boxes[i].text, boxes[j].text])
+          }
+        }
+      }
+      return { context, legend, cutLabel, timeTexts: times.map(t => t.text), timeCollisions, boxCollisions, boxes: boxes.map(({ r: _r, ...rest }) => rest) }
+    })
+    assert.match(check.context, /1:00〜17:00 は予約がないため省略/)
+    assert.equal(check.cutLabel, '1:00〜17:00 予約なし・省略')
+    assert.equal(check.legend, '確定 押さえ・承認待ち 取消・休み 重なり・無断取消 太い縦線＝1時間・細い縦線＝30分')
+    assert.ok(check.timeTexts.includes('前日23:00') && check.timeTexts.includes('1:00') && check.timeTexts.includes('17:00') && check.timeTexts.includes('翌3:00'))
+    assert.ok(!check.timeTexts.includes('9:00'), '省いた時刻の目盛りは出さない')
+    assert.deepEqual(check.timeCollisions, [])
+    assert.deepEqual(check.boxCollisions, [])
+    assert.ok(check.boxes.every(b => !b.clipped), `縦切れなし：${JSON.stringify(check.boxes)}`)
+    const byState = s => check.boxes.find(b => b.state === s)
+    assert.equal(byState('closed')?.style, 'dotted', '休みは取消と同じ点線')
+    assert.equal(byState('cancelled')?.style, 'dotted', '取消は点線')
+    assert.equal(byState('no_show')?.style, 'double', '無断取消は重なりと同じ二重線')
+    assert.equal(byState('attention')?.style, 'double', '重なりは二重線')
+    await pdf(page, 'board-compressed-all-states-a4-landscape')
   } finally { await browser.close() }
 })
