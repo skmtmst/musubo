@@ -2346,3 +2346,4 @@
 - [対応マークと対応状況の札・選ぶ欄をそろえた反映履歴](release-log/unreleased/673-kenta-status-pill-1223.md) — 反映履歴、確認 2026-12-23。
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
 - [画像の削除と種類の多い条件が失敗するのを直した反映履歴](release-log/unreleased/684-kenta-d1-compound-limit.md) — 反映履歴、確認 2026-12-24。
+- [ログインのお知らせのすき間を直した反映履歴](release-log/unreleased/0000-kenta-login-notice-gap.md) — 反映履歴、確認 2026-12-25。
