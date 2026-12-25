@@ -13,8 +13,8 @@ export type HarnessErrorReport = {
 };
 
 const SAFE_HTTP_METHODS = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
-// 固定の機械エラーコード（UPPER_SNAKE_CASE または lower_snake_case）のみを許可し、自由文・UUID・秘密値は除外する。
-const SAFE_ERROR_DETAIL_CODE = /^(?:[A-Z][A-Z0-9_]{1,63}|[a-z][a-z0-9_.]{1,63})$/;
+// 区切りの _ を必ず含み、1区切りは20文字以内・点不可の機械エラーコードだけを許可し、人名・16進文字列・メール断片・秘密値を除外する。
+const SAFE_ERROR_DETAIL_CODE = /^(?=.{3,64}$)(?:[A-Z][A-Z0-9]{0,19}(?:_[A-Z0-9]{1,20})+|[a-z][a-z0-9]{0,19}(?:_[a-z0-9]{1,20})+)$/;
 
 export function normalizedHarnessErrorMethod(value: string | undefined, fallbackPath?: string): string | undefined {
   const direct = (value || '').trim().toUpperCase();

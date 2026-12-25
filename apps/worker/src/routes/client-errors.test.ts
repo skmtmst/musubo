@@ -136,5 +136,33 @@ describe('client error reporting', () => {
     expect(getKey).not.toBe(postKey);
     expect(untrustedKey).toBe('admin:/api/friends:HTTP 500');
     expect(untrustedKey).not.toMatch(/private|secret|INVALID/);
+
+    // 区切りの _ を持たない単語、40字の16進文字列、メールの前半（点つき）、20字超の断片は通さない
+    const lowerAllowed = harnessErrorIncidentKey({
+      source: 'admin',
+      method: 'POST',
+      code: 'invalid_saved_form',
+      path: 'https://admin.example.test/api/forms',
+      message: 'API 503: /api/forms',
+    });
+    expect(lowerAllowed).toBe('admin:POST:/api/forms:HTTP 503:invalid_saved_form');
+
+    for (const unsafeCode of [
+      'tanaka',
+      'TANAKA',
+      'a9f4c2e81b03d74f9e2a1c8b7d6e5f4a3b2c1d0e',
+      'taro.yamada',
+      'tanaka.taro_01',
+      'sk_live_abcdefghijklmnopqrstu',
+    ]) {
+      const key = harnessErrorIncidentKey({
+        source: 'admin',
+        method: 'POST',
+        code: unsafeCode,
+        path: 'https://admin.example.test/api/friends',
+        message: 'API 500: /api/friends',
+      });
+      expect(key, unsafeCode).toBe('admin:POST:/api/friends:HTTP 500');
+    }
   });
 });
