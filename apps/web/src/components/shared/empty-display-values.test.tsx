@@ -31,7 +31,22 @@ test.each(cases)('予約の飲食詳細は空値を既存の欠値表示にし�
  const entry = { currentAllergy: value, dining: { allergy: value, anniversary: value, seatPreference: value } } as ReservationBoardEntry
  const { container } = render(<ReservationDining entry={entry} />)
  const shown = value?.trim() ? value : '—'
- expect([...container.querySelectorAll('dd')].slice(0, 4).map(e => e.textContent)).toEqual([shown, shown, shown, shown])
+ /* アレルギーは確認の有無が大事なので「未設定」と書く。前後の空白は落とす。 */
+ expect([...container.querySelectorAll('dd')].slice(0, 3).map(e => e.textContent)).toEqual([value?.trim() || '未設定', shown, shown])
+})
+
+const diningRows = (currentAllergy: string | null, allergy: string | null) => {
+ const { container } = render(<ReservationDining entry={{ currentAllergy, dining: { allergy } } as ReservationBoardEntry} />)
+ return [...container.querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling?.textContent]).slice(0, 2)
+}
+test.each([['えび', 'えび'], ['海老', 'えび'], ['その他：マンゴー', 'マンゴー'], ['えび', null], ['えび・かに', 'えび・かに']] as const)('同じ内容のアレルギーは1行だけ出す: %s / %s', (current, recorded) => {
+ expect(diningRows(current, recorded)).toEqual([['アレルギー', current], ['記念日', '—']])
+})
+test('控えだけにアレルギーがある時も、アレルギーの行に出す', () => {
+ expect(diningRows(null, '小麦')[0]).toEqual(['アレルギー', '小麦'])
+})
+test.each([['えび', '小麦'], ['なし', '小麦']] as const)('内容が違うアレルギーは両方出す: %s / %s', (current, recorded) => {
+ expect(diningRows(current, recorded)).toEqual([['アレルギー', recorded], ['今回の注意', current === 'なし' ? 'なし（確認済み）' : current]])
 })
 
 test.each(cases)('選んだ候補のフォルダ名は空値を欠値表示にし、実値を保つ: %j', value => {

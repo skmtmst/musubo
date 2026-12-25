@@ -382,7 +382,7 @@ export default function Sidebar({
          */
 
         if (isHq) return true
-        // デリバリー受注は準備中。左メニューには出さない（機能設定には「準備中」で残す）。
+        // デリバリー受注はまだ使わない。左メニューにも機能設定にも出さない。
         if (item.id === PREPARING_MENU_ITEM_ID) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
         const savedSettings = explicitSettings?.accountId === selectedAccountId ? explicitSettings.value : canManageRole(staffRole) ? false : null

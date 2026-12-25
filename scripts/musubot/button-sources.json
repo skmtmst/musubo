@@ -1,0 +1,1193 @@
+{
+  "app-accounts": [
+    "app/accounts/migration-dialogs.tsx",
+    "app/accounts/uid-migration.tsx"
+  ],
+  "app-analytics": [
+    "app/analytics/page.tsx",
+    "app/analytics/reports/new/page.tsx"
+  ],
+  "app-automations": [
+    "app/automations/page.tsx"
+  ],
+  "app-booking": [
+    "app/booking/bookings/booking-detail.tsx",
+    "app/booking/bookings/detail/detail-screen.tsx",
+    "app/booking/bookings/ledger-screen.tsx",
+    "app/booking/bookings/new/page-gap-parts.tsx",
+    "app/booking/bookings/new/page.tsx",
+    "app/booking/bookings/use-booking-ledger.ts",
+    "app/booking/sales/page.tsx",
+    "app/booking/staff/page.tsx",
+    "app/booking/staff/staff-edit-dialog.tsx"
+  ],
+  "app-broadcasts": [
+    "app/broadcasts/detail/broadcast-recipients.tsx",
+    "app/broadcasts/detail/page.tsx",
+    "app/broadcasts/new/page.tsx",
+    "app/broadcasts/reserved/page.tsx"
+  ],
+  "app-duplicates": [
+    "app/duplicates/list-screen.tsx"
+  ],
+  "app-ec-commerce": [
+    "app/ec-commerce/ec-tabs.ts"
+  ],
+  "app-friends": [
+    "app/friends/friends-nav.tsx"
+  ],
+  "app-health": [
+    "app/health/page.tsx"
+  ],
+  "app-hq": [
+    "app/hq/billing/payment-recovery/page.tsx",
+    "app/hq/open/page.tsx",
+    "app/hq/templates/template-definition-editor.tsx"
+  ],
+  "app-inflow-links": [
+    "app/inflow-links/page.tsx"
+  ],
+  "app-login": [
+    "app/login/page.tsx"
+  ],
+  "app-mileage": [
+    "app/mileage/earning-rules/edit/v8-earning-rule-edit.tsx"
+  ],
+  "app-nen-campaigns": [
+    "app/nen-campaigns/page.tsx"
+  ],
+  "app-password": [
+    "app/password/forgot/page.tsx",
+    "app/password/reset/page.tsx"
+  ],
+  "app-recipes": [
+    "app/recipes/clone/page.tsx",
+    "app/recipes/page.tsx"
+  ],
+  "app-register": [
+    "app/register/complete/page.tsx",
+    "app/register/page.tsx"
+  ],
+  "app-settings": [
+    "app/settings/page.tsx"
+  ],
+  "app-staff": [
+    "app/staff/email-change/page.tsx",
+    "app/staff/invite/page.tsx"
+  ],
+  "app-updates": [
+    "app/updates/page.tsx"
+  ],
+  "app-users": [
+    "app/users/users-screen.tsx"
+  ],
+  "app-webinars": [
+    "app/webinars/published/page.tsx"
+  ],
+  "components": [
+    "components/app-shell.tsx",
+    "components/feature-disabled-gate.tsx",
+    "components/flex-preview.tsx",
+    "components/session-lost-notice.tsx",
+    "components/store-selection-gate.tsx",
+    "components/tenant-suspended.tsx",
+    "components/trust-current-login.tsx",
+    "components/unfamiliar-login-notice.tsx"
+  ],
+  "components-accounts": [
+    "components/accounts/account-edit-modal.tsx",
+    "components/accounts/account-ordering.tsx",
+    "components/accounts/account-setup-urls.tsx",
+    "components/accounts/test-recipients-setting.tsx"
+  ],
+  "components-auth": [
+    "components/auth/auth-card.tsx",
+    "components/auth/password-field.tsx"
+  ],
+  "components-broadcasts": [
+    "components/broadcasts/broadcast-approval.tsx",
+    "components/broadcasts/broadcast-asset-manager.tsx",
+    "components/broadcasts/broadcast-audience-step.tsx",
+    "components/broadcasts/broadcast-basic-step.tsx",
+    "components/broadcasts/broadcast-confirm-dialogs.tsx",
+    "components/broadcasts/broadcast-editor-dialogs.tsx",
+    "components/broadcasts/broadcast-form-lazy.tsx",
+    "components/broadcasts/broadcast-form-model.tsx",
+    "components/broadcasts/broadcast-form.tsx",
+    "components/broadcasts/broadcast-preview-rail.tsx",
+    "components/broadcasts/broadcast-schedule-step.tsx",
+    "components/broadcasts/segment-preset-controls.tsx"
+  ],
+  "components-chats": [
+    "components/chats/friend-info-model.tsx",
+    "components/chats/friend-info-sections.tsx",
+    "components/chats/friend-info-sidebar.tsx",
+    "components/chats/inbox-filter-panel.tsx",
+    "components/chats/saved-view-dialog.tsx"
+  ],
+  "components-dashboard": [
+    "components/dashboard/qr-dialog.tsx",
+    "components/dashboard/shipment-panel.tsx"
+  ],
+  "components-events": [
+    "components/events/event-questions-editor.tsx"
+  ],
+  "components-forms": [
+    "components/forms/block-editor.tsx",
+    "components/forms/choice-table.tsx"
+  ],
+  "components-friend-fields": [
+    "components/friend-fields/attribute-kind-guide.tsx",
+    "components/friend-fields/edit-tag-page-v4.tsx",
+    "components/friend-fields/linked-action-list.tsx",
+    "components/friend-fields/mark-list.tsx",
+    "components/friend-fields/support-mark-rules-panel.tsx",
+    "components/friend-fields/tag-csv-import-dialog.tsx",
+    "components/friend-fields/tag-editor-v4.tsx",
+    "components/friend-fields/tags-page-v4.tsx"
+  ],
+  "components-friends": [
+    "components/friends/advanced-search-dialog.tsx",
+    "components/friends/bulk-run-dialog.tsx",
+    "components/friends/friend-rich-menu-picker.tsx",
+    "components/friends/friend-row-menu.tsx",
+    "components/friends/notice-dialog.tsx",
+    "components/friends/saved-search-dialog.tsx",
+    "components/friends/schedule-dialog.tsx",
+    "components/friends/single-friend-actions.tsx"
+  ],
+  "components-hq": [
+    "components/hq/account-list.tsx",
+    "components/hq/account-menu.tsx",
+    "components/hq/banners/generation-panel.tsx",
+    "components/hq/banners/limit-state.tsx",
+    "components/hq/banners/reference-picker-dialog.tsx",
+    "components/hq/platform-notices.tsx"
+  ],
+  "components-identity": [
+    "components/identity/identity-decision-dialog.tsx"
+  ],
+  "components-layout": [
+    "components/layout/scrollable-tabs.tsx",
+    "components/layout/settings-inner-nav.tsx",
+    "components/layout/sidebar-version.tsx",
+    "components/layout/sidebar.tsx",
+    "components/layout/suspended-sidebar.tsx"
+  ],
+  "components-merged-person": [
+    "components/merged-person/merged-delivery-dialog.tsx",
+    "components/merged-person/merged-person-detail-v8.tsx",
+    "components/merged-person/merged-profile-dialog.tsx"
+  ],
+  "components-mobile": [
+    "components/mobile/mobile-shell.tsx"
+  ],
+  "components-ops": [
+    "components/ops/impersonation-bar.tsx"
+  ],
+  "components-reminders": [
+    "components/reminders/test-recipient-guidance.tsx"
+  ],
+  "components-rich-menus": [
+    "components/rich-menus/apply-to-tag-modal.tsx",
+    "components/rich-menus/restaurant-menu-action.tsx"
+  ],
+  "components-scenarios": [
+    "components/scenarios/action-editor.tsx",
+    "components/scenarios/bulk-preview-modal.tsx",
+    "components/scenarios/carousel-picker.tsx",
+    "components/scenarios/message-kind-fields.tsx",
+    "components/scenarios/question-editor.tsx",
+    "components/scenarios/scenario-dialogs.tsx",
+    "components/scenarios/trigger-editor.tsx"
+  ],
+  "components-shared": [
+    "components/shared/account-switch-menu.tsx",
+    "components/shared/action-list.tsx",
+    "components/shared/action-rows.tsx",
+    "components/shared/aggregation-status.tsx",
+    "components/shared/allergy-field.tsx",
+    "components/shared/attention-count.tsx",
+    "components/shared/bar-chart.tsx",
+    "components/shared/bell-popover.tsx",
+    "components/shared/booking-confirm-dialogs.tsx",
+    "components/shared/booking-controls.tsx",
+    "components/shared/breadcrumb.tsx",
+    "components/shared/bulk-bar.tsx",
+    "components/shared/bulk-run-dialog.tsx",
+    "components/shared/calendar-parts.tsx",
+    "components/shared/category-panel.tsx",
+    "components/shared/charts.tsx",
+    "components/shared/color-well.tsx",
+    "components/shared/combobox.tsx",
+    "components/shared/command-palette.tsx",
+    "components/shared/composer-stickers.tsx",
+    "components/shared/condition-builder-gap-parts.tsx",
+    "components/shared/condition-builder.tsx",
+    "components/shared/confirm-dialog.tsx",
+    "components/shared/coupon-preview.tsx",
+    "components/shared/create-page.tsx",
+    "components/shared/csv-template-download.tsx",
+    "components/shared/customer-info-mileage.tsx",
+    "components/shared/customer-info-panel.tsx",
+    "components/shared/customer-look-preview.tsx",
+    "components/shared/customer-look-stamp.tsx",
+    "components/shared/date-field.tsx",
+    "components/shared/date-time-field.tsx",
+    "components/shared/detail-panel.tsx",
+    "components/shared/dialog-choice-cards.tsx",
+    "components/shared/dialog-usage-table.tsx",
+    "components/shared/dialog.tsx",
+    "components/shared/differences-filter.tsx",
+    "components/shared/disclosure.tsx",
+    "components/shared/display-items-dialog.tsx",
+    "components/shared/drawer.tsx",
+    "components/shared/email-chip-field.tsx",
+    "components/shared/empty-list.tsx",
+    "components/shared/entity-picker.tsx",
+    "components/shared/favorite-filters-menu.tsx",
+    "components/shared/file-drop.tsx",
+    "components/shared/filter-link.tsx",
+    "components/shared/folder-add-dialog.tsx",
+    "components/shared/folder-color-button.tsx",
+    "components/shared/folder-editor-dialog.tsx",
+    "components/shared/folder-panel.tsx",
+    "components/shared/folder-row-actions.tsx",
+    "components/shared/folder-select.tsx",
+    "components/shared/form-file-attachments.tsx",
+    "components/shared/friend-filter-band.tsx",
+    "components/shared/friend-match-row.tsx",
+    "components/shared/friend-picker-field.tsx",
+    "components/shared/heatmap-table.tsx",
+    "components/shared/help-tip.tsx",
+    "components/shared/hours-date-calendar.tsx",
+    "components/shared/hq-account-picker.tsx",
+    "components/shared/hq-interpolation-issues.tsx",
+    "components/shared/hq-interpolation.tsx",
+    "components/shared/hq-media-picker-dialog.tsx",
+    "components/shared/hq-message-inserts.tsx",
+    "components/shared/icon-row.tsx",
+    "components/shared/image-multi-select.tsx",
+    "components/shared/inbox-composer.tsx",
+    "components/shared/inbox-conversation-head.tsx",
+    "components/shared/inbox-head-menus.tsx",
+    "components/shared/inbox-list-states.tsx",
+    "components/shared/inbox-list.tsx",
+    "components/shared/inbox-panel-grip.tsx",
+    "components/shared/inbox-thread.tsx",
+    "components/shared/inline-edit.tsx",
+    "components/shared/inline-settings.tsx",
+    "components/shared/interpolation-picker.tsx",
+    "components/shared/kpi-card.tsx",
+    "components/shared/list-lead.tsx",
+    "components/shared/list-state.tsx",
+    "components/shared/list-toolbar.tsx",
+    "components/shared/load-failure-contact.tsx",
+    "components/shared/log-entry-details.tsx",
+    "components/shared/media-pick-tile.tsx",
+    "components/shared/media-picker-dialog.tsx",
+    "components/shared/media-slot.tsx",
+    "components/shared/message-composer-media.tsx",
+    "components/shared/message-composer.tsx",
+    "components/shared/message-insert-row.tsx",
+    "components/shared/month-calendar.tsx",
+    "components/shared/multi-select.tsx",
+    "components/shared/notice.tsx",
+    "components/shared/numbered-action-row.tsx",
+    "components/shared/pagination.tsx",
+    "components/shared/preparing-dialog.tsx",
+    "components/shared/registered-image-select.tsx",
+    "components/shared/reorder-handle.tsx",
+    "components/shared/reorder-list.tsx",
+    "components/shared/reservation-allergy-select.tsx",
+    "components/shared/reservation-board.tsx",
+    "components/shared/reservation-month-day.tsx",
+    "components/shared/reservation-month.tsx",
+    "components/shared/reservation-people-grid.tsx",
+    "components/shared/reservation-unassigned.tsx",
+    "components/shared/restaurant-floor-editor.tsx",
+    "components/shared/restaurant-floor-map.tsx",
+    "components/shared/restaurant-floor-viewer.tsx",
+    "components/shared/restaurant-table-pen-editor.tsx",
+    "components/shared/row-actions.tsx",
+    "components/shared/save-conflict-bar.tsx",
+    "components/shared/save-conflict.tsx",
+    "components/shared/save-feedback.tsx",
+    "components/shared/search-field.tsx",
+    "components/shared/section-header.tsx",
+    "components/shared/selection-button.tsx",
+    "components/shared/send-confirm-dialog.tsx",
+    "components/shared/setting-rows.tsx",
+    "components/shared/source-picker-dialog.tsx",
+    "components/shared/stale-style-notice.tsx",
+    "components/shared/status-badge.tsx",
+    "components/shared/step-up-dialog.tsx",
+    "components/shared/style-gate.tsx",
+    "components/shared/table.tsx",
+    "components/shared/tag-overflow.tsx",
+    "components/shared/tag-picker-field.tsx",
+    "components/shared/tag-pill.tsx",
+    "components/shared/tap-action-field.tsx",
+    "components/shared/tap-area-editor.tsx",
+    "components/shared/tap-extras-field.tsx",
+    "components/shared/time-field-v8.tsx",
+    "components/shared/toast.tsx",
+    "components/shared/toggle.tsx",
+    "components/shared/top-bar.tsx",
+    "components/shared/use-folder-move.tsx",
+    "components/shared/validation-summary.tsx",
+    "components/shared/version-history.tsx"
+  ],
+  "components-shell": [
+    "components/shell/app-top-bar.tsx",
+    "components/shell/new-version-notice.tsx",
+    "components/shell/setup-chip.tsx"
+  ],
+  "components-staff": [
+    "components/staff/login-audit.tsx"
+  ],
+  "components-support": [
+    "components/support/email-thread.tsx",
+    "components/support/pending-inbox-card.tsx",
+    "components/support/support-inbox.tsx"
+  ],
+  "components-templates": [
+    "components/templates/booking-page.tsx",
+    "components/templates/create-parts.tsx",
+    "components/templates/list-page.tsx",
+    "components/templates/message-template-editor.tsx",
+    "components/templates/mobile-frame.tsx",
+    "components/templates/preview-launcher.tsx",
+    "components/templates/settings-navigation.tsx",
+    "components/templates/settings-page.tsx",
+    "components/templates/steps.tsx"
+  ],
+  "components-ui": [
+    "components/ui/notification-switch.tsx"
+  ],
+  "lib": [
+    "lib/menu.ts",
+    "lib/mobile-shell.ts",
+    "lib/unsaved-leave-dialog.tsx"
+  ],
+  "v8-account-new": [
+    "v8/account-new/connection-result.tsx",
+    "v8/account-new/line-registration-resume.tsx",
+    "v8/account-new/precheck-footer.tsx",
+    "v8/account-new/precheck.ts",
+    "v8/account-new/register.tsx",
+    "v8/account-new/registration-notice-line.tsx",
+    "v8/account-new/registration-style-dialog.tsx",
+    "v8/account-new/resume-handover.tsx",
+    "v8/account-new/step-receipt.tsx",
+    "v8/account-new/step1-precheck.tsx",
+    "v8/account-new/step2-connect.tsx",
+    "v8/account-new/step4-template.tsx",
+    "v8/account-new/step5-completion.tsx"
+  ],
+  "v8-accounts-detail": [
+    "v8/accounts-detail/detail.tsx",
+    "v8/accounts-detail/dialogs.tsx",
+    "v8/accounts-detail/handover.tsx",
+    "v8/accounts-detail/senders-card.tsx"
+  ],
+  "v8-affiliate-offer-new": [
+    "v8/affiliate-offer-new/create.tsx"
+  ],
+  "v8-affiliates": [
+    "v8/affiliates/affiliates.tsx",
+    "v8/affiliates/affiliators.tsx",
+    "v8/affiliates/approvals.tsx",
+    "v8/affiliates/bulk-op.tsx",
+    "v8/affiliates/create.tsx",
+    "v8/affiliates/dialogs.tsx",
+    "v8/affiliates/drawer.tsx",
+    "v8/affiliates/monthly-flow.tsx",
+    "v8/affiliates/offer-form.tsx",
+    "v8/affiliates/offers.tsx",
+    "v8/affiliates/parts.tsx",
+    "v8/affiliates/payment-dialogs.tsx",
+    "v8/affiliates/payment.tsx",
+    "v8/affiliates/report.tsx"
+  ],
+  "v8-ai-reply": [
+    "v8/ai-reply/ai-mode-band.tsx",
+    "v8/ai-reply/answer-log.tsx",
+    "v8/ai-reply/auto-reply-tabs.tsx",
+    "v8/ai-reply/inbox-ai.tsx",
+    "v8/ai-reply/qa-edit-dialog.tsx",
+    "v8/ai-reply/qa-list.tsx"
+  ],
+  "v8-analytics": [
+    "v8/analytics/analytics.tsx",
+    "v8/analytics/conversion-report.tsx",
+    "v8/analytics/cross.tsx",
+    "v8/analytics/friends.tsx",
+    "v8/analytics/funnel-form.tsx",
+    "v8/analytics/funnel.tsx",
+    "v8/analytics/inbox-response.tsx",
+    "v8/analytics/routes.tsx",
+    "v8/analytics/saved.tsx",
+    "v8/analytics/search-console.tsx",
+    "v8/analytics/segments.tsx",
+    "v8/analytics/usage.tsx"
+  ],
+  "v8-auto-replies": [
+    "v8/auto-replies/edit/insert-chips.tsx",
+    "v8/auto-replies/edit/wizard-basic-step.tsx",
+    "v8/auto-replies/edit/wizard-confirm-step.tsx",
+    "v8/auto-replies/edit/wizard-model.tsx",
+    "v8/auto-replies/edit/wizard-priority-step.tsx",
+    "v8/auto-replies/edit/wizard-response-step.tsx",
+    "v8/auto-replies/edit/wizard-trigger-step.tsx",
+    "v8/auto-replies/edit/wizard.tsx",
+    "v8/auto-replies/list-row-menu.tsx",
+    "v8/auto-replies/list-table.tsx",
+    "v8/auto-replies/list.tsx",
+    "v8/auto-replies/quick-create.tsx",
+    "v8/auto-replies/runs.tsx"
+  ],
+  "v8-automations": [
+    "v8/automations/branch-editor.tsx",
+    "v8/automations/common-action-edit.tsx",
+    "v8/automations/common-action-new.tsx",
+    "v8/automations/common-action-sequence.tsx",
+    "v8/automations/common-actions.tsx",
+    "v8/automations/create/automation-dialogs.tsx",
+    "v8/automations/create/automation-fields.tsx",
+    "v8/automations/create/automation-review.tsx",
+    "v8/automations/create/create.tsx",
+    "v8/automations/create/trigger-overlap-notice.tsx",
+    "v8/automations/list.tsx",
+    "v8/automations/runs.tsx",
+    "v8/automations/templates.tsx",
+    "v8/automations/versions.tsx"
+  ],
+  "v8-autosave": [
+    "v8/autosave/browser-draft-notice.tsx",
+    "v8/autosave/public/scenario-draft-load-notice/index.tsx"
+  ],
+  "v8-booking": [
+    "v8/booking/prepay-badge.tsx"
+  ],
+  "v8-booking-bookings": [
+    "v8/booking-bookings/day-frame.tsx",
+    "v8/booking-bookings/day-list.tsx",
+    "v8/booking-bookings/month-bar.tsx",
+    "v8/booking-bookings/visit-actions.tsx"
+  ],
+  "v8-booking-gap": [
+    "v8/booking-gap/booking-gap-sections.tsx",
+    "v8/booking-gap/party-section.tsx",
+    "v8/booking-gap/series-drawer.tsx",
+    "v8/booking-gap/series-panel-section.tsx",
+    "v8/booking-gap/series-scope-dialog.tsx"
+  ],
+  "v8-booking-menus": [
+    "v8/booking-menus/assign.tsx",
+    "v8/booking-menus/channels-tab.tsx",
+    "v8/booking-menus/channels-tables.tsx",
+    "v8/booking-menus/customer-booking.tsx",
+    "v8/booking-menus/meeting-mode.tsx",
+    "v8/booking-menus/menu-form.tsx",
+    "v8/booking-menus/menu-version-history.tsx",
+    "v8/booking-menus/photos.tsx",
+    "v8/booking-menus/settings-view.tsx",
+    "v8/booking-menus/setup-guide.tsx",
+    "v8/booking-menus/staff-calendar.tsx",
+    "v8/booking-menus/staff-edit-dialog.tsx",
+    "v8/booking-menus/tabs/holiday-bookings.tsx",
+    "v8/booking-menus/tabs/holidays-tab.tsx",
+    "v8/booking-menus/tabs/hours-copy-dialog.tsx",
+    "v8/booking-menus/tabs/hours-tab.tsx",
+    "v8/booking-menus/tabs/menus-tab.tsx",
+    "v8/booking-menus/tabs/notice-templates.tsx",
+    "v8/booking-menus/tabs/rules-tab.tsx",
+    "v8/booking-menus/tabs/staff-tab.tsx"
+  ],
+  "v8-booking-passes": [
+    "v8/booking-passes/create.tsx",
+    "v8/booking-passes/passes-tab.tsx"
+  ],
+  "v8-booking-payments": [
+    "v8/booking-payments/assignment.tsx",
+    "v8/booking-payments/booking-charges.tsx",
+    "v8/booking-payments/cancellation.tsx",
+    "v8/booking-payments/events.tsx",
+    "v8/booking-payments/menu-deposit.tsx",
+    "v8/booking-payments/menu-payment.tsx",
+    "v8/booking-payments/payments-side.tsx",
+    "v8/booking-payments/payments-tab.tsx",
+    "v8/booking-payments/records.tsx"
+  ],
+  "v8-booking-staff": [
+    "v8/booking-staff/phone.tsx",
+    "v8/booking-staff/shifts.tsx",
+    "v8/booking-staff/staff-new.tsx"
+  ],
+  "v8-broadcast-ab": [
+    "v8/broadcast-ab/result.tsx",
+    "v8/broadcast-ab/settings.tsx",
+    "v8/broadcast-ab/tabs.tsx"
+  ],
+  "v8-broadcast-detail": [
+    "v8/broadcast-detail/detail.tsx",
+    "v8/broadcast-detail/reserved.tsx"
+  ],
+  "v8-broadcasts": [
+    "v8/broadcasts/list.tsx",
+    "v8/broadcasts/quick-send.tsx"
+  ],
+  "v8-common-vars": [
+    "v8/common-vars/export-panel.tsx",
+    "v8/common-vars/list-dialogs.tsx",
+    "v8/common-vars/list-table.tsx",
+    "v8/common-vars/list.tsx"
+  ],
+  "v8-common-vars-edit": [
+    "v8/common-vars-edit/choose-target.tsx",
+    "v8/common-vars-edit/edit-impact.tsx",
+    "v8/common-vars-edit/edit-schedule-card.tsx",
+    "v8/common-vars-edit/edit-value-fields.tsx",
+    "v8/common-vars-edit/edit.tsx",
+    "v8/common-vars-edit/new.tsx"
+  ],
+  "v8-contents": [
+    "v8/contents/list-media-card.tsx",
+    "v8/contents/list.tsx",
+    "v8/contents/media-detail-dialog.tsx",
+    "v8/contents/media-preview-overlay.tsx",
+    "v8/contents/media-quota-guidance.tsx",
+    "v8/contents/media-upload-dialog.tsx"
+  ],
+  "v8-conversions": [
+    "v8/conversions/create.tsx",
+    "v8/conversions/dialogs.tsx",
+    "v8/conversions/list.tsx"
+  ],
+  "v8-coupons": [
+    "v8/coupons/history-drawer.tsx",
+    "v8/coupons/list.tsx"
+  ],
+  "v8-dashboard": [
+    "v8/dashboard/dashboard-editor.tsx",
+    "v8/dashboard/dashboard.tsx",
+    "v8/dashboard/ec-period.tsx",
+    "v8/dashboard/ec-summary.tsx",
+    "v8/dashboard/first-run-done.tsx",
+    "v8/dashboard/first-run-popup.tsx",
+    "v8/dashboard/first-steps.tsx",
+    "v8/dashboard/friend-add.tsx",
+    "v8/dashboard/inbox.tsx",
+    "v8/dashboard/kpi-fill.tsx",
+    "v8/dashboard/more-guide-card.tsx",
+    "v8/dashboard/sections.tsx",
+    "v8/dashboard/starter-retry.tsx",
+    "v8/dashboard/trend.tsx"
+  ],
+  "v8-duplicates": [
+    "v8/duplicates/duplicates-stats-notice.tsx"
+  ],
+  "v8-ec-auto-line": [
+    "v8/ec-auto-line/auto-line.tsx",
+    "v8/ec-auto-line/edit-drawer.tsx"
+  ],
+  "v8-emergency": [
+    "v8/emergency/control-feedback.tsx",
+    "v8/emergency/control.tsx",
+    "v8/emergency/send-path-coverage-panel.tsx"
+  ],
+  "v8-events": [
+    "v8/events/application-preview.tsx",
+    "v8/events/booking-records.tsx",
+    "v8/events/bookings.tsx",
+    "v8/events/change-review.tsx",
+    "v8/events/create.tsx",
+    "v8/events/edit-form-gap-parts.tsx",
+    "v8/events/edit-form.tsx",
+    "v8/events/edit.tsx",
+    "v8/events/event-drawer.tsx",
+    "v8/events/list.tsx",
+    "v8/events/makeup-rule-section.tsx",
+    "v8/events/preview.tsx",
+    "v8/events/use-event-absence.tsx"
+  ],
+  "v8-form-edit": [
+    "v8/form-edit/after-tab.tsx",
+    "v8/form-edit/appearance-tab.tsx",
+    "v8/form-edit/content-tab.tsx",
+    "v8/form-edit/edit.tsx",
+    "v8/form-edit/references-panel.tsx",
+    "v8/form-edit/routing-section.tsx"
+  ],
+  "v8-form-responses": [
+    "v8/form-responses/responses.tsx"
+  ],
+  "v8-forms": [
+    "v8/forms/list-bulk.tsx",
+    "v8/forms/list-dialogs.tsx",
+    "v8/forms/list.tsx"
+  ],
+  "v8-friend-add": [
+    "v8/friend-add/editor-actions-preview.tsx",
+    "v8/friend-add/editor-basic-routes.tsx",
+    "v8/friend-add/editor-message.tsx",
+    "v8/friend-add/editor.tsx",
+    "v8/friend-add/list.tsx"
+  ],
+  "v8-friend-add-publish": [
+    "v8/friend-add-publish/done.tsx",
+    "v8/friend-add-publish/publish.tsx"
+  ],
+  "v8-friend-add-runs": [
+    "v8/friend-add-runs/detail.tsx",
+    "v8/friend-add-runs/runs.tsx"
+  ],
+  "v8-friend-detail": [
+    "v8/friend-detail/actions-tab.tsx",
+    "v8/friend-detail/bookings-tab.tsx",
+    "v8/friend-detail/delivery-consent.tsx",
+    "v8/friend-detail/detail.tsx",
+    "v8/friend-detail/dialogs.tsx",
+    "v8/friend-detail/entitlements.tsx",
+    "v8/friend-detail/forms-tab.tsx",
+    "v8/friend-detail/history-tab.tsx",
+    "v8/friend-detail/info-tab.tsx",
+    "v8/friend-detail/miles-tab.tsx",
+    "v8/friend-detail/overview-tab.tsx",
+    "v8/friend-detail/reminders-tab.tsx",
+    "v8/friend-detail/rich-menu-tab.tsx",
+    "v8/friend-detail/scenario-tab.tsx",
+    "v8/friend-detail/timeline.ts"
+  ],
+  "v8-friends": [
+    "v8/friends/compare/compare.tsx",
+    "v8/friends/duplicates/list.tsx",
+    "v8/friends/friends-tabs.ts",
+    "v8/friends/list/list.tsx",
+    "v8/friends/merged/merged.tsx",
+    "v8/friends/merged/person.tsx",
+    "v8/friends/migrations/csv.tsx",
+    "v8/friends/migrations/uid-dialogs.tsx",
+    "v8/friends/migrations/uid.tsx",
+    "v8/friends/shared/head.tsx",
+    "v8/friends/shared/nav.ts"
+  ],
+  "v8-hq": [
+    "v8/hq/account-dialogs.tsx",
+    "v8/hq/additional-line-payment.tsx",
+    "v8/hq/billing.tsx",
+    "v8/hq/company-contact.tsx",
+    "v8/hq/home.tsx",
+    "v8/hq/last-line-end.tsx",
+    "v8/hq/line-resumption.tsx",
+    "v8/hq/member-dialog.tsx",
+    "v8/hq/members.tsx",
+    "v8/hq/musubo-billing.tsx",
+    "v8/hq/musubo-final-line-end-page.tsx",
+    "v8/hq/musubo-line-addition.tsx",
+    "v8/hq/musubo-line-removal-dialog.tsx",
+    "v8/hq/musubo-line-resumption-page.tsx",
+    "v8/hq/musubo-payment-recovery.tsx",
+    "v8/hq/notice-line-dialog.tsx",
+    "v8/hq/settings-nav.tsx",
+    "v8/hq/settings.tsx",
+    "v8/hq/support-detail.tsx",
+    "v8/hq/support.tsx"
+  ],
+  "v8-hq-attention": [
+    "v8/hq-attention/attention.tsx"
+  ],
+  "v8-hq-banners": [
+    "v8/hq-banners/dialogs.tsx",
+    "v8/hq-banners/distribution.tsx",
+    "v8/hq-banners/image-detail.tsx",
+    "v8/hq-banners/limit-notice.tsx",
+    "v8/hq-banners/list.tsx",
+    "v8/hq-banners/project.tsx"
+  ],
+  "v8-hq-broadcasts": [
+    "v8/hq-broadcasts/approval.tsx",
+    "v8/hq-broadcasts/create.tsx",
+    "v8/hq-broadcasts/detail.tsx",
+    "v8/hq-broadcasts/list.tsx",
+    "v8/hq-broadcasts/source-picker.tsx",
+    "v8/hq-broadcasts/template-picker.tsx"
+  ],
+  "v8-hq-deliveries": [
+    "v8/hq-deliveries/action-resource-picker.tsx",
+    "v8/hq-deliveries/auto-reply-actions.tsx",
+    "v8/hq-deliveries/auto-reply-editor.tsx",
+    "v8/hq-deliveries/console.tsx"
+  ],
+  "v8-hq-media": [
+    "v8/hq-media/list.tsx"
+  ],
+  "v8-hq-starter-sets": [
+    "v8/hq-starter-sets/catalog-details.tsx",
+    "v8/hq-starter-sets/catalog-editor.tsx",
+    "v8/hq-starter-sets/distribution-dialog.tsx",
+    "v8/hq-starter-sets/legacy-details.tsx"
+  ],
+  "v8-hq-store-compare": [
+    "v8/hq-store-compare/list.tsx"
+  ],
+  "v8-hq-templates": [
+    "v8/hq-templates/account-picker.tsx",
+    "v8/hq-templates/attribute-distribution.tsx",
+    "v8/hq-templates/attribute-tabs.tsx",
+    "v8/hq-templates/attributes.tsx",
+    "v8/hq-templates/console.tsx",
+    "v8/hq-templates/detail.tsx",
+    "v8/hq-templates/distribution-result-dialog.tsx",
+    "v8/hq-templates/distribution-window-flow.tsx",
+    "v8/hq-templates/distribution-window-steps.tsx",
+    "v8/hq-templates/folder-distribution-dialog.tsx",
+    "v8/hq-templates/folder-distribution-result.tsx",
+    "v8/hq-templates/message-form.tsx",
+    "v8/hq-templates/row-preview.tsx",
+    "v8/hq-templates/saved-distribution-dialog.tsx",
+    "v8/hq-templates/store-list-options.ts",
+    "v8/hq-templates/store-list.tsx",
+    "v8/hq-templates/tag-editor.tsx"
+  ],
+  "v8-inbox-chat": [
+    "v8/inbox-chat/attach-menu.tsx",
+    "v8/inbox-chat/attachment-chip.tsx",
+    "v8/inbox-chat/attachment-message.tsx",
+    "v8/inbox-chat/inbox-channel-tabs.tsx",
+    "v8/inbox-chat/inbox-conversation-view.tsx",
+    "v8/inbox-chat/inbox-customer-panel.tsx",
+    "v8/inbox-chat/inbox-empty-guide.tsx",
+    "v8/inbox-chat/inbox-list-view.tsx",
+    "v8/inbox-chat/inbox-reply-composer.tsx",
+    "v8/inbox-chat/instagram-conversation.tsx",
+    "v8/inbox-chat/mobile-talk-screen.tsx",
+    "v8/inbox-chat/routing-drawer.tsx",
+    "v8/inbox-chat/rules-popover.tsx",
+    "v8/inbox-chat/schedule-dialog.tsx",
+    "v8/inbox-chat/screen-gap-parts.tsx",
+    "v8/inbox-chat/screen.tsx",
+    "v8/inbox-chat/send-preview.tsx",
+    "v8/inbox-chat/shared-email-inbox.tsx",
+    "v8/inbox-chat/store-email-thread.tsx",
+    "v8/inbox-chat/template-picker-view.tsx"
+  ],
+  "v8-inbox-search": [
+    "v8/inbox-search/chat-search-bar.tsx"
+  ],
+  "v8-inflow-links": [
+    "v8/inflow-links/ad-connection-dialog.tsx",
+    "v8/inflow-links/ad-connections.tsx",
+    "v8/inflow-links/ad-history.tsx",
+    "v8/inflow-links/ad-mapping-dialog.tsx",
+    "v8/inflow-links/ads.tsx",
+    "v8/inflow-links/bulk-dialog.tsx",
+    "v8/inflow-links/coupon-settings.tsx",
+    "v8/inflow-links/detail-form.tsx",
+    "v8/inflow-links/detail-friends-table.tsx",
+    "v8/inflow-links/detail-redirect.tsx",
+    "v8/inflow-links/detail-share.tsx",
+    "v8/inflow-links/detail.tsx",
+    "v8/inflow-links/genre-dialog.tsx",
+    "v8/inflow-links/list.tsx",
+    "v8/inflow-links/new/create.tsx",
+    "v8/inflow-links/poster-dialog.tsx",
+    "v8/inflow-links/ref-orders.tsx",
+    "v8/inflow-links/register-route-dialog.tsx",
+    "v8/inflow-links/site-script.tsx"
+  ],
+  "v8-line-notifications": [
+    "v8/line-notifications/operator-edit.tsx"
+  ],
+  "v8-log-record": [
+    "v8/log-record/log-record-json.tsx"
+  ],
+  "v8-login": [
+    "v8/login/two-factor-ops.tsx",
+    "v8/login/two-factor-setup.tsx"
+  ],
+  "v8-mcp-connect": [
+    "v8/mcp-connect/log.tsx",
+    "v8/mcp-connect/section.tsx"
+  ],
+  "v8-mileage": [
+    "v8/mileage/adjust-dialog.tsx",
+    "v8/mileage/balance-row-menu.tsx",
+    "v8/mileage/balances.tsx",
+    "v8/mileage/earning-rule-new/create.tsx",
+    "v8/mileage/earning-rules.tsx",
+    "v8/mileage/friend-detail.tsx",
+    "v8/mileage/history-table.tsx",
+    "v8/mileage/history.tsx",
+    "v8/mileage/mileage.tsx",
+    "v8/mileage/parts.tsx",
+    "v8/mileage/ranks.tsx",
+    "v8/mileage/reward-edit.tsx",
+    "v8/mileage/rewards.tsx",
+    "v8/mileage/score-rules.tsx",
+    "v8/mileage/score.tsx"
+  ],
+  "v8-mobile-more": [
+    "v8/mobile-more/more-screen.tsx"
+  ],
+  "v8-mobile-today": [
+    "v8/mobile-today/today-screen.tsx"
+  ],
+  "v8-mobile-todo": [
+    "v8/mobile-todo/todo-screen.tsx"
+  ],
+  "v8-musubot": [
+    "v8/musubot/chat-panel.tsx",
+    "v8/musubot/conversation.ts",
+    "v8/musubot/corner-home.tsx",
+    "v8/musubot/folded-bar.tsx",
+    "v8/musubot/point-overlay.tsx",
+    "v8/musubot/use-musubot-chat.ts",
+    "v8/musubot/widget.tsx"
+  ],
+  "v8-nen-campaigns": [
+    "v8/nen-campaigns/column-edit-dialog.tsx",
+    "v8/nen-campaigns/column-intros.tsx",
+    "v8/nen-campaigns/column-new.tsx",
+    "v8/nen-campaigns/edit.tsx",
+    "v8/nen-campaigns/list.tsx"
+  ],
+  "v8-nen-health": [
+    "v8/nen-health/health.tsx",
+    "v8/nen-health/summary.tsx"
+  ],
+  "v8-nen-members": [
+    "v8/nen-members/lifetime.tsx",
+    "v8/nen-members/list.tsx",
+    "v8/nen-members/members.tsx",
+    "v8/nen-members/ranks.tsx"
+  ],
+  "v8-nen-pets": [
+    "v8/nen-pets/editor.tsx",
+    "v8/nen-pets/feeding.tsx",
+    "v8/nen-pets/list.tsx",
+    "v8/nen-pets/pets.tsx"
+  ],
+  "v8-nen-posts": [
+    "v8/nen-posts/detail.tsx",
+    "v8/nen-posts/policy-history.tsx",
+    "v8/nen-posts/review-list.tsx",
+    "v8/nen-posts/review-summary.tsx",
+    "v8/nen-posts/review.tsx",
+    "v8/nen-posts/safety-drawer.tsx",
+    "v8/nen-posts/safety-queue.tsx"
+  ],
+  "v8-no-permission": [
+    "v8/no-permission/no-permission.tsx"
+  ],
+  "v8-not-found": [
+    "v8/not-found/frequent-destinations.ts",
+    "v8/not-found/not-found.tsx"
+  ],
+  "v8-notifications": [
+    "v8/notifications/list.tsx"
+  ],
+  "v8-onboarding": [
+    "v8/onboarding/guide-booking-trial.tsx",
+    "v8/onboarding/guide-first-message.tsx",
+    "v8/onboarding/guide-last-step.tsx",
+    "v8/onboarding/guide-menu-picker.tsx",
+    "v8/onboarding/guide-overlay.tsx",
+    "v8/onboarding/guide-precheck.tsx",
+    "v8/onboarding/guide-publish-menu.tsx",
+    "v8/onboarding/individual-quote-inquiry.tsx",
+    "v8/onboarding/individual-quote-review.tsx",
+    "v8/onboarding/initial-menu-page.tsx",
+    "v8/onboarding/pricing-load-failure.tsx",
+    "v8/onboarding/pricing.tsx",
+    "v8/onboarding/sample-menu.tsx",
+    "v8/onboarding/setup-card.tsx",
+    "v8/onboarding/style-choice-step.tsx",
+    "v8/onboarding/style-choice-video.tsx",
+    "v8/onboarding/style-choose-action.tsx",
+    "v8/onboarding/style-demo-pages.tsx",
+    "v8/onboarding/style-entry.tsx",
+    "v8/onboarding/style-setting-demo.tsx",
+    "v8/onboarding/wizard.tsx"
+  ],
+  "v8-reminders": [
+    "v8/reminders/basics-form.tsx",
+    "v8/reminders/detail.tsx",
+    "v8/reminders/edit-basics.tsx",
+    "v8/reminders/edit-confirm.tsx",
+    "v8/reminders/edit-messages.tsx",
+    "v8/reminders/edit-schedule.tsx",
+    "v8/reminders/edit.tsx",
+    "v8/reminders/list.tsx",
+    "v8/reminders/new/new.tsx",
+    "v8/reminders/ui.tsx",
+    "v8/reminders/wizard-ui.tsx"
+  ],
+  "v8-restaurant": [
+    "v8/restaurant/approvals/approvals.tsx",
+    "v8/restaurant/booking-kit/shell.tsx",
+    "v8/restaurant/close-tasks/close-tasks.tsx",
+    "v8/restaurant/closures/closure-dialog.tsx",
+    "v8/restaurant/closures/closures.tsx",
+    "v8/restaurant/common-a/frame.tsx",
+    "v8/restaurant/dashboard/stores.tsx",
+    "v8/restaurant/delivery/bulk.tsx",
+    "v8/restaurant/delivery/delivery.tsx",
+    "v8/restaurant/delivery/history.tsx",
+    "v8/restaurant/delivery/order-detail.tsx",
+    "v8/restaurant/delivery/orders.tsx",
+    "v8/restaurant/front-desk/available-tables.tsx",
+    "v8/restaurant/front-desk/reservation-create-dialog.tsx",
+    "v8/restaurant/front-desk/walk-in-dialog.tsx",
+    "v8/restaurant/google/google.tsx",
+    "v8/restaurant/google/hours-calendar-page.tsx",
+    "v8/restaurant/google/hours-confirm.tsx",
+    "v8/restaurant/google/hours-controls.tsx",
+    "v8/restaurant/google/hours-date-editor.tsx",
+    "v8/restaurant/google/hours-edit-panel.tsx",
+    "v8/restaurant/google/hours-text-proposal.tsx",
+    "v8/restaurant/google/hours.tsx",
+    "v8/restaurant/google/manual-hours-connect-confirm.tsx",
+    "v8/restaurant/google/performance.tsx",
+    "v8/restaurant/google/post-extra-images.tsx",
+    "v8/restaurant/google/post-image-crop.tsx",
+    "v8/restaurant/google/post-media-picker-dialog.tsx",
+    "v8/restaurant/google/post-preview.tsx",
+    "v8/restaurant/google/posts.tsx",
+    "v8/restaurant/google/profile-confirm.tsx",
+    "v8/restaurant/google/profile-edit.tsx",
+    "v8/restaurant/google/profile-history.tsx",
+    "v8/restaurant/google/profile.tsx",
+    "v8/restaurant/google/reviews.tsx",
+    "v8/restaurant/google/settings.tsx",
+    "v8/restaurant/inventory/allocation-controls.tsx",
+    "v8/restaurant/inventory/channels.tsx",
+    "v8/restaurant/inventory/inventory.tsx",
+    "v8/restaurant/inventory/mail-forward-dialog.tsx",
+    "v8/restaurant/inventory/media-verification-card.tsx",
+    "v8/restaurant/inventory/rules.tsx",
+    "v8/restaurant/inventory/stock.tsx",
+    "v8/restaurant/line-followup/followup-board.tsx",
+    "v8/restaurant/line-followup/followup-editor.tsx",
+    "v8/restaurant/line-followup/followup-template-picker.tsx",
+    "v8/restaurant/line-followup/message-editor.tsx",
+    "v8/restaurant/line-followup/reservation-form-editor.tsx",
+    "v8/restaurant/line-followup/test-start-dialog.tsx",
+    "v8/restaurant/menu/course-photos.tsx",
+    "v8/restaurant/menu/edit.tsx",
+    "v8/restaurant/menu/menu.tsx",
+    "v8/restaurant/organization/organization-forms.tsx",
+    "v8/restaurant/organization/organization.tsx",
+    "v8/restaurant/organization/store-groups.tsx",
+    "v8/restaurant/reservations/dialogs.tsx",
+    "v8/restaurant/reservations/ledger-empty.tsx",
+    "v8/restaurant/reservations/list-detail-drawer.tsx",
+    "v8/restaurant/reservations/list.tsx",
+    "v8/restaurant/reservations/phone.tsx",
+    "v8/restaurant/reservations/reservations.tsx",
+    "v8/restaurant/reservations/table-conflict.tsx",
+    "v8/restaurant/reservations/today.tsx",
+    "v8/restaurant/seat-waitlist/cancel-dialog.tsx",
+    "v8/restaurant/seat-waitlist/entry-menu.tsx",
+    "v8/restaurant/seat-waitlist/seat-waitlist-page.tsx",
+    "v8/restaurant/seat-waitlist/today-rows.tsx",
+    "v8/restaurant/store-new/store-new.tsx",
+    "v8/restaurant/store-new/terms-body.tsx",
+    "v8/restaurant/tables/auto-assignment-dialog.tsx",
+    "v8/restaurant/tables/table-row-actions.tsx",
+    "v8/restaurant/tables/tables.tsx",
+    "v8/restaurant/terms/terms.tsx"
+  ],
+  "v8-restaurant-reservations": [
+    "v8/restaurant-reservations/checkout-dialog.tsx",
+    "v8/restaurant-reservations/detail-dialog.tsx",
+    "v8/restaurant-reservations/future-visit-confirm.tsx"
+  ],
+  "v8-rich-menu-edit": [
+    "v8/rich-menu-edit/compatibility-form.tsx",
+    "v8/rich-menu-edit/detail.tsx",
+    "v8/rich-menu-edit/schedules.tsx",
+    "v8/rich-menu-edit/test-apply.tsx"
+  ],
+  "v8-rich-menu-sample": [
+    "v8/rich-menu-sample/sample.tsx"
+  ],
+  "v8-rich-menus": [
+    "v8/rich-menus/blocked-dialog.tsx",
+    "v8/rich-menus/connections.tsx",
+    "v8/rich-menus/external-import.tsx",
+    "v8/rich-menus/list-bulk.tsx",
+    "v8/rich-menus/list.tsx",
+    "v8/rich-menus/new/create-audience-step.tsx",
+    "v8/rich-menus/new/create-buttons-step.tsx",
+    "v8/rich-menus/new/create-host-footer.tsx",
+    "v8/rich-menus/new/create-image-slots.tsx",
+    "v8/rich-menus/new/create-notices.tsx",
+    "v8/rich-menus/new/create-publish-step.tsx",
+    "v8/rich-menus/new/create-tab-count-confirm.tsx",
+    "v8/rich-menus/new/create.tsx",
+    "v8/rich-menus/new/image-crop.tsx"
+  ],
+  "v8-scenario-detail": [
+    "v8/scenario-detail/detail.tsx",
+    "v8/scenario-detail/scenario-detail-body.tsx",
+    "v8/scenario-detail/scenario-detail-dialogs.tsx",
+    "v8/scenario-detail/scenario-step-form.tsx"
+  ],
+  "v8-scenario-first-step": [
+    "v8/scenario-first-step/first-step.tsx"
+  ],
+  "v8-scenarios": [
+    "v8/scenarios/create.tsx",
+    "v8/scenarios/delete-dialog.tsx",
+    "v8/scenarios/list.tsx",
+    "v8/scenarios/move-dialog.tsx",
+    "v8/scenarios/results.tsx"
+  ],
+  "v8-settings": [
+    "v8/settings/accounts/accounts.tsx",
+    "v8/settings/booking-media/screen.tsx",
+    "v8/settings/customer-look/screen.tsx",
+    "v8/settings/delivery/delivery.tsx",
+    "v8/settings/ec-commerce/connector.tsx",
+    "v8/settings/ec-commerce/identity.tsx",
+    "v8/settings/ec-commerce/order-drawer.tsx",
+    "v8/settings/ec-commerce/screen.tsx",
+    "v8/settings/ec-commerce/subscriptions.tsx",
+    "v8/settings/emergency/health.tsx",
+    "v8/settings/emergency/history-details.tsx",
+    "v8/settings/emergency/history.tsx",
+    "v8/settings/emergency/payment-notice-review.tsx",
+    "v8/settings/emergency/screen.tsx",
+    "v8/settings/emergency/security-monitor.tsx",
+    "v8/settings/features/ai-features.tsx",
+    "v8/settings/features/reorder-dialog.tsx",
+    "v8/settings/features/screen.tsx",
+    "v8/settings/features/setup-precheck-answers.tsx",
+    "v8/settings/file-scan/screen.tsx",
+    "v8/settings/getting-started/getting-started.tsx",
+    "v8/settings/getting-started/steps.ts",
+    "v8/settings/line-notifications/operator-tab.tsx",
+    "v8/settings/line-notifications/runs-tab.tsx",
+    "v8/settings/line-notifications/screen.tsx",
+    "v8/settings/manual-links/screen.tsx",
+    "v8/settings/pools/create.tsx",
+    "v8/settings/pools/pools.tsx",
+    "v8/settings/push/settings.tsx",
+    "v8/settings/sns/connection-list.tsx",
+    "v8/settings/sns/email-card.tsx",
+    "v8/settings/sns/slot-dialogs.tsx",
+    "v8/settings/sns/sns.tsx",
+    "v8/settings/staff/create.tsx",
+    "v8/settings/staff/mfa-policy.tsx",
+    "v8/settings/staff/self-mfa.tsx",
+    "v8/settings/staff/self-passkeys.tsx",
+    "v8/settings/staff/staff.tsx",
+    "v8/settings/staff/trusted-logins.tsx"
+  ],
+  "v8-style-dashboard": [
+    "v8/style-dashboard/adapter.ts",
+    "v8/style-dashboard/analytics.tsx",
+    "v8/style-dashboard/calendar.tsx",
+    "v8/style-dashboard/empty-bookings.tsx",
+    "v8/style-dashboard/lesson-roster.tsx",
+    "v8/style-dashboard/parts.tsx",
+    "v8/style-dashboard/restaurant-board.tsx",
+    "v8/style-dashboard/restaurant-today.ts",
+    "v8/style-dashboard/seat-waitlist-card.ts",
+    "v8/style-dashboard/settings-panels.tsx",
+    "v8/style-dashboard/staff-board.tsx",
+    "v8/style-dashboard/style-dashboard.tsx",
+    "v8/style-dashboard/today-check.tsx",
+    "v8/style-dashboard/today-list.tsx",
+    "v8/style-dashboard/use-style-dashboard.ts"
+  ],
+  "v8-tag-edit": [
+    "v8/tag-edit/edit-form.tsx",
+    "v8/tag-edit/edit.tsx",
+    "v8/tag-edit/search-edit.tsx"
+  ],
+  "v8-tags": [
+    "v8/tags/create.tsx",
+    "v8/tags/field-editor.tsx",
+    "v8/tags/field-migrate.tsx",
+    "v8/tags/fields-table.tsx",
+    "v8/tags/fields-view.tsx",
+    "v8/tags/folder-page.tsx",
+    "v8/tags/list.tsx",
+    "v8/tags/mark-basic-fields.tsx",
+    "v8/tags/mark-editor.tsx",
+    "v8/tags/marks-tab.tsx",
+    "v8/tags/searches-tab.tsx",
+    "v8/tags/tags-tab.tsx",
+    "v8/tags/use-fields-tab.tsx"
+  ],
+  "v8-template-detail": [
+    "v8/template-detail/detail.tsx"
+  ],
+  "v8-template-edit": [
+    "v8/template-edit/asset.tsx",
+    "v8/template-edit/carousel-image.tsx",
+    "v8/template-edit/core.ts",
+    "v8/template-edit/coupon-settings.tsx",
+    "v8/template-edit/frame.tsx",
+    "v8/template-edit/insert-row.tsx",
+    "v8/template-edit/message.tsx",
+    "v8/template-edit/rich-video.tsx",
+    "v8/template-edit/rich.tsx",
+    "v8/template-edit/stored-asset-editor.tsx"
+  ],
+  "v8-templates": [
+    "v8/templates/asset-list.tsx",
+    "v8/templates/carousel-buttons.tsx",
+    "v8/templates/carousel-order-chip.tsx",
+    "v8/templates/carousel.tsx",
+    "v8/templates/delete-dialog.tsx",
+    "v8/templates/example-picker.tsx",
+    "v8/templates/list-dialogs.tsx",
+    "v8/templates/list-table.tsx",
+    "v8/templates/list.tsx",
+    "v8/templates/question-new.tsx"
+  ],
+  "v8-visit-stamps": [
+    "v8/visit-stamps/current-card.tsx",
+    "v8/visit-stamps/dialogs.tsx",
+    "v8/visit-stamps/history-table.tsx",
+    "v8/visit-stamps/qr.tsx",
+    "v8/visit-stamps/stamp-places.tsx",
+    "v8/visit-stamps/visit-stamps.tsx"
+  ],
+  "v8-webhooks": [
+    "v8/webhooks/api-tokens.tsx",
+    "v8/webhooks/create.tsx",
+    "v8/webhooks/edit.tsx",
+    "v8/webhooks/incoming-actions.tsx",
+    "v8/webhooks/incoming.tsx",
+    "v8/webhooks/interactions.tsx",
+    "v8/webhooks/outgoing.tsx",
+    "v8/webhooks/samples.tsx",
+    "v8/webhooks/sheets.tsx",
+    "v8/webhooks/shell.tsx",
+    "v8/webhooks/use-api-tokens.tsx",
+    "v8/webhooks/use-sheets.tsx"
+  ],
+  "v8-webinar-edit": [
+    "v8/webinar-edit/analytics.tsx",
+    "v8/webinar-edit/basic-form.tsx",
+    "v8/webinar-edit/basic.tsx",
+    "v8/webinar-edit/comment-stats.tsx",
+    "v8/webinar-edit/comments.tsx",
+    "v8/webinar-edit/cta.tsx",
+    "v8/webinar-edit/edit.tsx",
+    "v8/webinar-edit/new.tsx",
+    "v8/webinar-edit/notifications.tsx",
+    "v8/webinar-edit/participants.tsx",
+    "v8/webinar-edit/review.tsx",
+    "v8/webinar-edit/video-metadata.tsx",
+    "v8/webinar-edit/video.tsx"
+  ],
+  "v8-webinars": [
+    "v8/webinars/list.tsx"
+  ]
+}

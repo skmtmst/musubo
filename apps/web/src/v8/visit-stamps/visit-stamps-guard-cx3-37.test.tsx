@@ -85,6 +85,6 @@ describe('不正なカード一覧', () => {
     fx.cards.mockResolvedValueOnce({ success: true, data: null }).mockResolvedValueOnce({ success: true, data: [card] })
     render(<VisitStampsV8 />)
     fireEvent.click(await screen.findByRole('button', { name: 'もう一度読み込む' }))
-    expect(await screen.findByDisplayValue('然 来店スタンプカード')).toBeTruthy()
+    expect(await screen.findByText(/^然 来店スタンプカード・/)).toBeTruthy()
   })
 })

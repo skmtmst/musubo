@@ -1114,8 +1114,8 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     const items: ActionMenuItem[] = []
     if (editable && member) items.push({ id: 'edit', label: '役割を変更する', qaOpen: 'EOTS4-edit', onSelect: () => { close(); router.push(`/staff/edit?id=${encodeURIComponent(member.id)}`) } })
     items.push({ id: 'scope', label: administrator ? '見える画面' : '見える画面を見る', onSelect: () => { close(); openPermissions(user) } })
-    /* 自分の二段階認証は、組織を作った本人（役割は変えられない人）でも自分で設定・解除できる。本人確認は確認画面で求める。 */
-    if (isSelf && member && canEdit(member)) items.push({ id: 'two-factor', label: member.twoFactorEnabled ? '二段階認証を解除する' : '二段階認証を設定する', onSelect: () => { close(); openTwoFactor(member) } })
+    /* 自分の二段階認証は、閲覧のみの人を除き、本人が自分で設定・解除できる。組織を作った本人と統括全体の担当者は、アカウント側で役割を変えられない（canManageInAccount が false）だけなので、ここでは見ない。本人確認は確認画面で求める。 */
+    if (isSelf && member && (administrator || staffRole === 'staff')) items.push({ id: 'two-factor', label: member.twoFactorEnabled ? '二段階認証を解除する' : '二段階認証を設定する', onSelect: () => { close(); openTwoFactor(member) } })
     if (resendable && member) items.push({ id: 'resend', label: 'もう一度送る', disabled: resendingId !== null, disabledReason: resendingId === member.id ? '送信中…' : undefined, onSelect: () => { close(); void runResend(member) } })
     if (administrator && member && !isSelf && !member.isAccountCreator && member.canManageInAccount !== false) {
       const policy = staffActionPolicy({ member, currentUserId: me?.id ?? null, administrator: true, activeAdministratorCount })
@@ -1143,7 +1143,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
           </div>
         </div>
       </div>
-      <GridTable className={`${styles.table} ${viewer ? styles.readOnlyTable : ''}`} framed={false} label={`${sectionTitle}の一覧`} design={{ columns: 'var(--sett-staff-columns)', gap: 'var(--tpl-sa-staff-col-gap)', rowPadding: 'var(--tpl-sa-staff-row-pad)', rowGap: '0', rowHeight: 'var(--tpl-sa-staff-row-h)', headHeight: 'var(--tpl-sa-staff-head-h)', fontSize: 'var(--text-caption)', lineHeight: 'var(--tpl-sa-staff-sub-lh)' }}>
+      <GridTable className={styles.table} framed={false} label={`${sectionTitle}の一覧`} design={{ columns: 'minmax(0, 1fr) var(--tpl-sa-staff-role-w) var(--tpl-sa-staff-last-w) var(--tpl-sa-staff-menu-w)', gap: 'var(--tpl-sa-staff-col-gap)', rowPadding: 'var(--tpl-sa-staff-row-pad)', rowGap: '0', rowHeight: 'var(--tpl-sa-staff-row-h)', headHeight: 'var(--tpl-sa-staff-head-h)', fontSize: 'var(--text-caption)', lineHeight: 'var(--tpl-sa-staff-sub-lh)' }}>
         <GridHeadRow>
           <GridCell className={styles.colPerson} role="columnheader">ユーザー情報</GridCell>
           <GridCell className={styles.colRole} role="columnheader">権限</GridCell>

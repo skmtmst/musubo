@@ -3,7 +3,7 @@ import { reservationRemark } from '@/v8/restaurant/reservations/public/note/inde
 import { CheckoutDialog } from './checkout-dialog'
 import { DetailPreview, DetailField } from '@/components/shared/detail-content'
 import {ReservationDining,ReservationSource} from '@/components/shared/reservation-board'
-import {classifyAllergy, seatBoardEntry, withHonorific } from '@line-crm/shared'
+import { seatBoardEntry, withHonorific } from '@line-crm/shared'
 
 /*
  * ★V8-B 予約台帳「予約の詳細」の窓（板 `AjZhH`）。
@@ -168,11 +168,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const table = reservation.table_id ? tables.find((t) => t.id === reservation.table_id) ?? null : null
   const course = reservation.course_id ? courses.find((c) => c.id === reservation.course_id) ?? null : null
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
-  const allergy = reservation.allergy_note?.trim() || ''
   const remark = reservationRemark(reservation.source, reservation.note)
   const memo = reservation.staff_memo?.trim() || ''
-  const allergyState = classifyAllergy(allergy).state
-  const hasAllergy = allergyState === 'present'
 
   const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
   const knownStatus = ['confirmed', 'requested', 'pending', 'no_show', 'completed', 'done', 'cancelled', 'rejected', 'expired', 'visited', 'seated', 'active', 'in_progress', 'late', 'expiring'].includes(reservation.status) || !!entry.arrivedAt || !!entry.departedAt || !!entry.holdExpiresAt
@@ -244,7 +241,6 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
         <p className={styles.fact}>{detailWhen(reservation, table)}</p>
         <p className={styles.fact}>{detailCourse(reservation, course)}</p>
         <p className={styles.fact}>{`電話：${maskPhone(reservation.customer_phone) || '電話未登録'}`}</p>
-        <p className={[styles.fact, hasAllergy && styles.allergy].filter(Boolean).join(' ')}>{`アレルギー：${hasAllergy ? allergy : emptyValue(allergyState === 'none' ? 'none' : 'unconfigured')}`}</p>
         <p className={styles.fact}>{historyText(history)}</p>
         {remark ? <p className={`${styles.fact} ${styles.factText}`}>{`${remark.label}：${remark.text}`}</p> : null}
         {memo ? <p className={`${styles.fact} ${styles.factText}`}>{`店内メモ：${memo}`}</p> : null}

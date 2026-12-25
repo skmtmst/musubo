@@ -1,0 +1,10 @@
+{"sources":[
+{"screens":["/scenarios/detail","/scenarios/first-step","/scenarios/mode","/scenarios/new"],"buttons":[
+{"id":"bf6c1a65251","revision":"a87feda1","label":"前の入力を戻す","place":"シナリオを作る・直す画面の上の知らせ","what":"前に保存せずに閉じた時の入力を、画面に戻します。","after":"今の入力が前の入力に替わります。保存はまだされません。"},
+{"id":"be58f2dc221","revision":"6b89f5d7","label":"最新の下書きを読み込む","place":"シナリオを作る・直す画面の上の知らせ（ほかの画面で先に保存された時）","what":"ほかの画面で先に保存された、新しい下書きを読み込みます。","after":"今の入力が、読み込んだ下書きに置き換わります。","undo":"戻せない","warning":"この画面で入力した内容は、読み込んだ下書きに替わって消えます。"},
+{"id":"bed0047e322","revision":"fff28509","label":"自動保存できなかった時の詳細","place":"シナリオの作成・編集（自動保存できなかった時の「詳細」）","what":"下書きを自動で保存できなかった時の、入力の残り方と次にすることを見ます。","after":"説明の窓が開くだけです。入力は画面に残っています。"}
+]},
+{"screens":["/scenarios/detail","/scenarios/first-step","/scenarios/mode","/scenarios/new"],"buttons":[
+{"id":"b3794b5c58c","revision":"46e11e10","label":"もう一度読み込む","place":"シナリオの作成・編集の上の帯","what":"読み込めなかった下書きを、もう一度読み込みます。","after":"読めるまで自動保存は止まっています。"}
+]}
+]}

@@ -121,7 +121,12 @@ describe('操作が1行の台帳の［印の見方］',()=>{
   const {helps,inRow}=helpPlacement([entry])
   expect(helps).toHaveLength(1)
   expect(inRow).toBe(true)
-  expect(screen.getByRole('list',{name:'予約の状態'})).toBeTruthy()
+  /* 確定だけの日は、見分ける相手が無いので印を並べない。 */
+  expect(screen.queryByRole('list',{name:'予約の状態'})).toBeNull()
+ })
+ it('確定以外の状態がある日は、その日にある印を並べる',()=>{
+  helpPlacement([entry,{...entry,id:'r2',status:'cancelled'}])
+  expect(screen.getByRole('list',{name:'予約の状態'}).textContent).toContain('確定')
  })
  it('「？」を押すと、文字の［印の見方］と同じ状態の説明がすべて出る',async()=>{
   const itemsOf=async(trigger:HTMLElement)=>{

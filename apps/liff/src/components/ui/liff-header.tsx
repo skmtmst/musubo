@@ -11,7 +11,7 @@ const cachedShopNames = new Map<string, string>();
 function accountKey() { try { return getLiffId(); } catch { return ''; } }
 
 /**
- * ★V8 の上の帯。×・題・店名・… の1行 (高さ48)。全画面で同じ形。
+ * ★V8 の上の帯。×・題・店名の1行 (高さ48)。全画面で同じ形。
  * 店名は /api/liff/config の accountName。読めないときは空のままにする
  * (帯の形は変えず、店名のところだけ空ける)。
  */
@@ -84,12 +84,8 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
           )}
           {failedKey === key && !shopName && <Button variant="link" type="button" aria-label="店名を確認し直す" onClick={() => { setFailedKey(null); setAttempt(n => n + 1); }}>店名を再読込</Button>}
         </div>
-        <span
-          className="flex h-10 w-8 shrink-0 items-center justify-center text-ink"
-          aria-hidden="true"
-        >
-          <Icon name="ellipsis" className="h-5 w-5" />
-        </span>
+        {/* 題を真ん中に置くための空き。押せない「…」は出さない。 */}
+        <span className="h-10 w-8 shrink-0" aria-hidden="true" />
       </div>
     </header>
   );

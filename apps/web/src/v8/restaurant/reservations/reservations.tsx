@@ -1,5 +1,6 @@
 'use client'
 
+import { useOvernightRows } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { useRegularClosedDay } from './use-regular-closed-day'
 import { withHonorific } from '@line-crm/shared'
 import { knownValue } from '@/lib/known-value'
@@ -287,6 +288,13 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
     }
     return scoped
   }, [data.reservations, store, view, day, todayRows])
+  /* 営業が0時をまたぐ日の、翌日の予約。月末でも翌月1日の明け方まで続けて出し、押した時も当日と同じに扱う。 */
+  const night = useOvernightRows({ accountId, storeId: view === 'today' ? storeId : '', date: toYmd(day), rows, refreshKey: todayRows })
+  /* 翌日の予約は当日と同じ間隔で新しくなる。画面全体の控えより新しい版があれば、そちらで詳細と操作を行う。 */
+  const otherRow = (id: string) => {
+    const kept = data.reservations.find((r) => r.id === id), fresh = night.rows.find((r) => r.id === id)
+    return kept && fresh ? ((fresh.customer_version ?? 0) > (kept.customer_version ?? 0) ? fresh : kept) : kept ?? fresh
+  }
 
   /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形）。 */
   const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean, background = false) => {
@@ -298,11 +306,11 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
   }, [mutate, reload])
 
   const restoreReservation=(id:string)=>{
-    const target=rows.find(r=>r.id===id)??data.reservations.find(r=>r.id===id);
+    const target=rows.find((r) => r.id === id) ?? otherRow(id);
     return restaurantTestApi.updateReservation(accountId,id,{status:'confirmed',expectedVersion:target?.customer_version??1});
   }
   const dayOpened = rows.find((r) => r.id === openId)
-  const snapshotOpened = data.reservations.find((r) => r.id === openId)
+  const snapshotOpened = otherRow(openId)
   const currentOpened = dayOpened && snapshotOpened
     ? (dayOpened.customer_version ?? 1) >= (snapshotOpened.customer_version ?? 1) ? dayOpened : snapshotOpened
     : dayOpened ?? snapshotOpened ?? null
@@ -316,8 +324,8 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
   const missing = !!previousOpened && (view === 'today'
     ? todayRows !== null && previousOpened.seenInDay && !todayRows.some((r) => r.id === openId)
     : !currentOpened)
-  const detailed = rows.find((r) => r.id === detailId) ?? data.reservations.find((r) => r.id === detailId) ?? null
-  const cancelling = rows.find((r) => r.id === cancelId) ?? data.reservations.find((r) => r.id === cancelId) ?? null
+  const detailed = rows.find((r) => r.id === detailId) ?? otherRow(detailId) ?? null
+  const cancelling = rows.find((r) => r.id === cancelId) ?? otherRow(cancelId) ?? null
   const detailReservation = detailed
   const attendanceKey = JSON.stringify([accountId, storeId, view, detailId, detailReservation?.id, page, period, status, search, source, canWrite, !!phone])
   const attendanceScope = useRef({ key: attendanceKey })
@@ -359,7 +367,7 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
     const current = () => attendanceActive.current && attendanceScope.current === scope
     const location = attendanceLocation.current
     const closed = () => attendanceActive.current && attendanceLocation.current.token === location.token && attendanceLocation.current.key === locationKey && attendanceLocation.current.detailId === closedDetailId
-    const row = rows.find(r => r.id === id) ?? data.reservations.find(r => r.id === id)
+    const row = rows.find((r) => r.id === id) ?? otherRow(id)
     if (!canWrite || busy || attendanceWorking.current || !current() || detailReservation?.id !== id || !row) return
     if (action === 'visited' && row.attendanceWarning) {
       attendanceWorking.current = true
@@ -394,7 +402,7 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
     } finally { attendanceWorking.current = false }
   }
   const rowAttendance = async (id: string, action: 'visited' | 'depart', checkout?: { checkoutAmount?: number; requestId: string }) => {
-    const row = rows.find((r) => r.id === id) ?? data.reservations.find((r) => r.id === id)
+    const row = rows.find((r) => r.id === id) ?? otherRow(id)
     if (!canWrite || busy || attendanceWorking.current || !row || attendanceScope.current !== scope) return
     if (action === 'depart' && !checkout) { setRowCheckout({ row, scope }); return }
     if (action === 'visited' && row.attendanceWarning) {
@@ -525,6 +533,8 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
           onView={onView} onReload={()=>reload()} storeId={storeId} storeName={store?.name}
           rows={rows}
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
+          night={night.rows}
+          onNightRetry={night.failed ? night.retry : undefined}
           tables={tables}
           day={day}
           closed={regularClosed !== null}
@@ -538,7 +548,7 @@ function LedgerBody({ ctx, closureEntry = null, onClosure, view, day, period, st
           onDay={onDay}
           onAdd={(preset) => onCreate({ date: toYmd(preset.date ?? day), time: preset.time, tableId: preset.tableId })}
           onOpen={setOpenId}
-          onDetail={id=>{const r=rows.find(r=>r.id===id);if(r?.hold_expires_at)setOpenId(id);else setDetailId(id)}}
+          onDetail={id=>{const r=rows.find(r=>r.id===id)??otherRow(id);if(r?.hold_expires_at)setOpenId(id);else setDetailId(id)}}
           onStopTable={setStopTableId}
         />
       ) : (

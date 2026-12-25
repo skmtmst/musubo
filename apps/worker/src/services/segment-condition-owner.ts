@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import { selectCompoundParts, type CompoundPart } from '@line-crm/db/src/compound-select.js';
 import { DEFAULT_TENANT_ID, type SegmentCondition, type SegmentRule } from '@line-crm/shared';
 
 /**
@@ -9,7 +10,7 @@ import { DEFAULT_TENANT_ID, type SegmentCondition, type SegmentRule } from '@lin
  * ID や削除済みの ID が入ると、全員に一致して誤配信へ広がる。
  *
  * 保存口・公開口・予約口・確認口・送信口からこの 1 か所を呼び、
- * 条件の数が増えても SQL 問い合わせは 1 回（UNION ALL）で済ませる。
+ * 条件の数が増えても SQL の往復は 1 回で済ませる（D1 の上限に合わせて文は分ける）。
  */
 
 export type ConditionReferenceKind =
@@ -247,11 +248,11 @@ async function collectExistingRefSet(
 }
 
 /**
- * 条件木（およびステップ分岐条件）に含まれる全参照 ID が、指定アカウントで使えるか 1 回の問い合わせで検証する。
+ * 条件木（およびステップ分岐条件）に含まれる全参照 ID が、指定アカウントで使えるか 1 回の往復で検証する。
  *
  * - 空の会員ランク ID は常に日本語の案内文で拒否する。
  * - accountId が null（共通設定・アカウント未設定）のときはアカウント固有の会員ランク ID だけを拒否し、既存の共通設定は保つ。
- * - accountId があるときは全 7 種別を UNION ALL 1 文でまとめて照合し、別アカウント・存在しない ID・新規追加の保管済み ID を拒否する。
+ * - accountId があるときは全 7 種別を 1 回の往復でまとめて照合し、別アカウント・存在しない ID・新規追加の保管済み ID を拒否する。
  */
 export async function validateConditionReferences(
   db: D1Database,
@@ -289,32 +290,31 @@ export async function validateConditionReferences(
   }
 
   const tenantExpr = `COALESCE((SELECT tenant_id FROM line_accounts WHERE id = ?), '${DEFAULT_TENANT_ID}')`;
-  const branches: string[] = [];
-  const binds: unknown[] = [];
+  const branches: CompoundPart[] = [];
 
   if (collected.tag.length > 0) {
-    branches.push(
-      `SELECT 'tag' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'tag' AS kind, t.id AS id,
               CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable,
               0 AS archived
          FROM tags t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, JSON.stringify(collected.tag));
+      binds: [accountId, JSON.stringify(collected.tag)],
+    });
   }
   if (collected.member_tier.length > 0) {
-    branches.push(
-      `SELECT 'member_tier' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'member_tier' AS kind, t.id AS id,
               CASE WHEN t.account_id = ? THEN 1 ELSE 0 END AS usable,
               0 AS archived
          FROM member_rank_tiers t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, JSON.stringify(collected.member_tier));
+      binds: [accountId, JSON.stringify(collected.member_tier)],
+    });
   }
   if (collected.support_mark.length > 0) {
-    branches.push(
-      `SELECT 'support_mark' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'support_mark' AS kind, t.id AS id,
               CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
                     AND (s.line_account_id IS NULL OR s.line_account_id = ?)
                    THEN 1 ELSE 0 END AS usable,
@@ -322,12 +322,12 @@ export async function validateConditionReferences(
          FROM support_marks t
          LEFT JOIN support_mark_scopes s ON s.mark_id = t.id
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, accountId, JSON.stringify(collected.support_mark));
+      binds: [accountId, accountId, JSON.stringify(collected.support_mark)],
+    });
   }
   if (collected.friend_field.length > 0) {
-    branches.push(
-      `SELECT 'friend_field' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'friend_field' AS kind, t.id AS id,
               CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
                     AND (s.line_account_id IS NULL OR s.line_account_id = ?)
                    THEN 1 ELSE 0 END AS usable,
@@ -335,34 +335,34 @@ export async function validateConditionReferences(
          FROM friend_fields t
          LEFT JOIN friend_field_scopes s ON s.field_id = t.id
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, accountId, JSON.stringify(collected.friend_field));
+      binds: [accountId, accountId, JSON.stringify(collected.friend_field)],
+    });
   }
   if (collected.scenario.length > 0) {
-    branches.push(
-      `SELECT 'scenario' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'scenario' AS kind, t.id AS id,
               CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable,
               0 AS archived
          FROM scenarios t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, JSON.stringify(collected.scenario));
+      binds: [accountId, JSON.stringify(collected.scenario)],
+    });
   }
   if (collected.form.length > 0) {
-    branches.push(
-      `SELECT 'form' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'form' AS kind, t.id AS id,
               CASE WHEN (NOT EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id)
                          OR EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id AND fa.line_account_id = ?))
                    THEN 1 ELSE 0 END AS usable,
               CASE WHEN t.archived_at IS NOT NULL OR COALESCE(t.status, 'active') = 'archived' THEN 1 ELSE 0 END AS archived
          FROM forms t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, JSON.stringify(collected.form));
+      binds: [accountId, JSON.stringify(collected.form)],
+    });
   }
   if (collected.broadcast.length > 0) {
-    branches.push(
-      `SELECT 'broadcast' AS kind, t.id AS id,
+    branches.push({
+      sql: `SELECT 'broadcast' AS kind, t.id AS id,
               CASE WHEN t.line_account_id IS NULL
                     OR t.line_account_id = ?
                     OR (t.account_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(t.account_ids) a WHERE a.value = ?))
@@ -370,18 +370,15 @@ export async function validateConditionReferences(
               0 AS archived
          FROM broadcasts t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
-    );
-    binds.push(accountId, accountId, JSON.stringify(collected.broadcast));
+      binds: [accountId, accountId, JSON.stringify(collected.broadcast)],
+    });
   }
 
-  const rows = await db
-    .prepare(branches.join(' UNION ALL '))
-    .bind(...binds)
-    .all<{ kind: ConditionReferenceKind; id: string; usable: number; archived?: number }>();
+  const rows = await selectCompoundParts<{ kind: ConditionReferenceKind; id: string; usable: number; archived?: number }>(db, branches);
 
   const found = new Map<string, { usable: number; archived: number }>();
   let hasUsableArchived = false;
-  for (const row of rows.results) {
+  for (const row of rows) {
     const key = `${row.kind}:${row.id}`;
     const prev = found.get(key);
     const usable = (prev?.usable ?? 0) === 1 || Number(row.usable) === 1 ? 1 : 0;

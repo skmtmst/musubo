@@ -5,7 +5,7 @@ import Button from '@/components/shared/button'
 
 import { Check, Circle, CircleCheck, CircleDot } from 'lucide-react'
 import type { StepperStep } from '@/components/shared/stepper'
-import { useImperativeHandle, useLayoutEffect, useRef, type HTMLAttributes, type Ref } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import { motionEasing, motionMs, prefersReducedMotion, shouldAnimateLeave } from '@/components/shared/overlay-utils'
 import styles from './steps.module.css'
 
@@ -31,6 +31,8 @@ export function Steps({
   unavailableReason,
   layout = 'horizontal',
   summaries,
+  contents,
+  marks,
   summaryLayout = 'default',
   hideSummaryChangeKeys = [],
   readOnly = false,
@@ -48,6 +50,10 @@ export function Steps({
   layout?: 'horizontal' | 'sidebar' | 'guidance'
   /** 済んだ入力の要約。値を持つ画面だけが渡す。 */
   summaries?: Readonly<Record<string, string>>
+  /** `guidance` の段の中に置く操作や説明。渡した段だけを開いた形にする。 */
+  contents?: Readonly<Record<string, ReactNode>>
+  /** `guidance` の段の名前の横に出す状態の札。 */
+  marks?: Readonly<Record<string, ReactNode>>
   summaryLayout?: 'default' | 'aligned'
   hideSummaryChangeKeys?: readonly string[]
   readOnly?: boolean
@@ -117,9 +123,9 @@ export function Steps({
 
   if (layout === 'guidance') return <nav aria-label={label} data-part="steps" data-layout="guidance" className={styles.root}>
     <ol className={styles.guidanceList}>
-      {items.map((step) => <li key={step.key} className={styles.guidanceItem}>
+      {items.map((step) => <li key={step.key} className={styles.guidanceItem} aria-current={contents?.[step.key] ? 'step' : undefined}>
         <span className={styles.guidanceNumber} aria-hidden="true">{step.order}</span>
-        <span className={styles.guidanceCopy}><strong>{step.label}</strong>{step.description && <small>{step.description}</small>}</span>
+        <div className={styles.guidanceCopy}>{contents ? <span className={styles.guidanceTitle}><strong>{step.label}</strong>{marks?.[step.key]}</span> : <strong>{step.label}</strong>}{step.description && <small>{step.description}</small>}{contents?.[step.key] ? <div className={styles.guidanceContent}>{contents[step.key]}</div> : null}</div>
       </li>)}
     </ol>
   </nav>

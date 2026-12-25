@@ -102,3 +102,17 @@ it('接続済みは別の店や媒体に広がらない', async () => {
   await markMediaConnected(env(), 's', 'm-g');
   expect(row('m-r')).toMatchObject({ status: 'waiting' });
 });
+
+it('つながった日時と開いた日時は、世界標準時の印を付けて返す', async () => {
+  currentMail = mail('reserve@retty.me', '通知先設定の確認', [RETTY_URL]);
+  await ingest('retty', 'in-verify-time');
+  const { id } = (await listMediaVerifications(env(), 's')).get('m-r')!;
+  expect(await startMediaVerification(env(), 's', id)).toBe(true);
+  await markMediaConnected(env(), 's', 'm-r');
+  const view = (await listMediaVerifications(env(), 's')).get('m-r')!;
+  for (const value of [view.startedAt, view.connectedAt]) {
+    expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    // 9時間ずれていないこと。
+    expect(Math.abs(Date.parse(value!) - Date.now())).toBeLessThan(60_000);
+  }
+});

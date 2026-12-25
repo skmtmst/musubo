@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { openStampPart } from '@/test-utils/visit-stamp-part'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -96,17 +97,17 @@ describe('カードの種類のつなぎ方', () => {
   })
 })
 
-describe('来店スタンプの設定（種類・店で押すとき）', () => {
+describe('来店スタンプの設定（種類・暗証番号）', () => {
   it('「次の種類にする」を選ぶと回数の欄と種類の切り替えが出て、保存は次の種類の口へ元カードの版と一緒に1回で送る', async () => {
     render(<VisitStampsV8 />)
-    await screen.findByDisplayValue('来店カード')
+    const rewards = await openStampPart('特典')
     expect(screen.queryByRole('radiogroup', { name: 'カードの種類' }) ?? screen.queryByRole('group', { name: 'カードの種類' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'ゴールしたら' }))
     fireEvent.click(await screen.findByRole('radio', { name: '次の種類（シルバー）にする' }))
     fireEvent.click(screen.getByRole('button', { name: '選択する' }))
     expect(await screen.findByText(/回ゴールしたら、シルバーに上がります/)).toBeTruthy()
     fireEvent.change(screen.getByRole('spinbutton', { name: '上がるまでのゴールの回数' }), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    fireEvent.click(within(rewards).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fx.nextTier).toHaveBeenCalledTimes(1))
     expect(fx.nextTier).toHaveBeenCalledWith('card-1', {
       card: expect.objectContaining({ expectedVersion: 2, accountIds: ['acc-1', 'acc-2'], settings: expect.objectContaining({ tier: 'normal', completion: 'next_card', nextCardId: null, upgradeAfterGoals: 2 }) }),
@@ -116,17 +117,30 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
     expect(fx.save).not.toHaveBeenCalled()
   })
 
-  it('「…」の奥ではなく ③ 店で押すときに、押せる店のチェックと店員の暗証番号の状態を出す（番号は出さない）', async () => {
+  it('店員の暗証番号の窓に、店員ごとの状態を出す（番号は出さない）', async () => {
     render(<VisitStampsV8 />)
-    const places = await screen.findByRole('region', { name: '③ 店で押すとき' })
+    const pins = await openStampPart('店員の暗証番号')
     expect(screen.queryByRole('button', { name: 'カードの設定の操作' })).toBeNull()
-    expect(within(places).getByRole('checkbox', { name: '銀座店' })).toBeTruthy()
-    await waitFor(() => expect(within(places).getByText('設定済み')).toBeTruthy())
-    expect(within(places).getByText('未設定')).toBeTruthy()
-    expect(within(places).getByRole('button', { name: '変える' })).toBeTruthy()
-    fireEvent.click(within(places).getByRole('checkbox', { name: '渋谷店' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
-    await waitFor(() => expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ accountIds: ['acc-1'] })))
+    await waitFor(() => expect(within(pins).getByText('設定済み')).toBeTruthy())
+    expect(within(pins).getByText('未設定')).toBeTruthy()
+    expect(within(pins).getByRole('button', { name: '変える' })).toBeTruthy()
+  })
+
+  it('店の設定に押せる店のチェックは出さず、ほかの店でも使うカードは保存しても店の範囲を変えない', async () => {
+    render(<VisitStampsV8 />)
+    const look = await openStampPart('カードの見た目')
+    expect(screen.queryByRole('checkbox', { name: '渋谷店' })).toBeNull()
+    fireEvent.change(within(look).getByDisplayValue('来店カード'), { target: { value: '新しい来店カード' } })
+    fireEvent.click(within(look).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ name: '新しい来店カード', accountIds: ['acc-1', 'acc-2'] })))
+  })
+
+  it.each(['staff', 'viewer'])('役割%sには店頭のQRと暗証番号の行を出さない', async role => {
+    fx.role = role === 'staff' ? verifiedStaffRole('staff', ['/visit-stamps']) : verifiedStaffRole('viewer')
+    render(<VisitStampsV8 />)
+    const rows = await screen.findByRole('region', { name: '来店スタンプの設定' })
+    expect(within(rows).getAllByRole('button')).toHaveLength(5)
+    expect(within(rows).queryByRole('button', { name: /店頭のQR|店員の暗証番号/ })).toBeNull()
   })
 
   it('店で手入力で友だちを選ぶと今のカードを出し、管理者は確かめてから失効させられる', async () => {
@@ -153,7 +167,7 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
     fx.current.mockResolvedValue({ success: true, data: { items: [] } } as never)
     window.history.replaceState(null, '', '/visit-stamps')
     const view = render(<VisitStampsV8 />)
-    const places = await screen.findByRole('region', { name: '③ 店で押すとき' })
+    const places = await openStampPart('店員の暗証番号')
     await waitFor(() => expect(fx.pins).toHaveBeenCalled())
     expect(within(places).getAllByText('確認中').length).toBeGreaterThan(0)
     view.unmount()
@@ -173,16 +187,17 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
   }
   const saveButton = () => screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
   const chooseSilver = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'ゴールしたら' }))
+    const rewards = await openStampPart('特典')
+    fireEvent.click(within(rewards).getByRole('button', { name: 'ゴールしたら' }))
     fireEvent.click(await screen.findByRole('radio', { name: '次の種類（シルバー）にする' }))
     fireEvent.click(screen.getByRole('button', { name: '選択する' }))
-    await screen.findByText(/回ゴールしたら、シルバーに上がります/)
+    await within(rewards).findByText(/回ゴールしたら、シルバーに上がります/)
+    return rewards
   }
   const chooseSilverAndSave = async () => {
     const view = render(<VisitStampsV8 />)
-    await screen.findByDisplayValue('来店カード')
-    await chooseSilver()
-    fireEvent.click(saveButton())
+    const rewards = await chooseSilver()
+    fireEvent.click(within(rewards).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fx.nextTier).toHaveBeenCalledTimes(1))
     return view
   }
@@ -222,7 +237,9 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     expect(busy.disabled || busy.getAttribute('aria-disabled') === 'true').toBe(true)
     expect(screen.queryByText(/保存の結果/)).toBeNull()
     await act(async () => { reread.resolve({ success: true, data: [{ ...normal, version: 3 }] }) })
-    fireEvent.change(await screen.findByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '特典' })).toBeNull())
+    const look = await openStampPart('カードの見た目')
+    fireEvent.change(within(look).getByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
     await waitFor(() => expect(saveButton().disabled).toBe(false))
   })
 
@@ -261,9 +278,8 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     const view = await chooseSilverAndSave()
     fx.accountId = 'acc-2'; view.rerender(<VisitStampsV8 />); await act(async () => {})
     fx.accountId = 'acc-1'; view.rerender(<VisitStampsV8 />); await act(async () => {})
-    await screen.findByDisplayValue('来店カード')
-    await chooseSilver()
-    fireEvent.click(saveButton())
+    const rewards = await chooseSilver()
+    fireEvent.click(within(rewards).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fx.nextTier).toHaveBeenCalledTimes(2))
     for (const [id, body] of fx.nextTier.mock.calls) { expect(id).toBe('card-1'); expect(body.card.expectedVersion).toBe(2) }
     await act(async () => { reply.resolve(ok) })
@@ -272,8 +288,9 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
   it('作成の無い保存も、成功の印の無い返事なら結果が分からない扱い', async () => {
     fx.save.mockResolvedValueOnce({ success: false, data: normal })
     render(<VisitStampsV8 />)
-    fireEvent.change(await screen.findByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
-    fireEvent.click(saveButton())
+    const look = await openStampPart('カードの見た目')
+    fireEvent.change(within(look).getByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
+    fireEvent.click(within(look).getByRole('button', { name: '保存する' }))
     expect(await screen.findByText('保存の結果が分かりません')).toBeTruthy()
     expect(notifyToast).not.toHaveBeenCalledWith('来店スタンプの設定を保存しました。')
   })
@@ -282,9 +299,10 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     fx.cards.mockResolvedValue({ success: true, data: [] })
     fx.create.mockResolvedValueOnce({ success: true, data: { ...normal, id: 'card-new' }, nextCard: { ...normal, id: 'card-silver' } })
     render(<VisitStampsV8 />)
-    await screen.findByDisplayValue('来店スタンプカード')
-    await chooseSilver()
-    fireEvent.click(saveButton())
+    const rewards = await chooseSilver()
+    fireEvent.click(within(rewards).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '特典' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'このカードを始める' }))
     await waitFor(() => expect(fx.create).toHaveBeenCalledTimes(1))
     expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 0, requestId: expect.stringMatching(/.+/),
       settings: expect.objectContaining({ tier: 'normal', completion: 'next_card' }), next: expect.objectContaining({ expectedVersion: 0, settings: expect.objectContaining({ tier: 'silver' }) }) }))

@@ -1,0 +1,9 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* 「今日の確認」を畳んだ時の細い帯。開くボタン・件数・縦書きの題だけを残し、盤へ幅を渡す。 */
+.rail { inline-size: var(--tpl-sd-rail-w); min-block-size: var(--tpl-sd-rail-min-h); }
+.head { display: flex; min-inline-size: 0; flex-direction: column; flex-wrap: nowrap; align-items: center; gap: var(--polish-space-row); }
+.head > button { order: 1; margin: 0; }
+.count { order: 2; padding-inline-end: var(--tpl-error-badge-gap); }
+.head > h3 { order: 3; margin: 0; font-size: var(--text-callout); font-weight: var(--font-weight-bold); writing-mode: vertical-rl; white-space: nowrap; }
+}

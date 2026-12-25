@@ -33,7 +33,7 @@ export function bannerLimitWords(usage: BannerUsage | null): { kind: BannerLimit
       : kind === 'paused' ? '失敗が続いたため一時停止しています' : `今月の生成上限（${usage.month.limit} 枚）に達しました`
   const body =
     kind === 'blocked'
-      ? usage.blockedReason ?? '課金プランからプランを選ぶと再開します。'
+      ? usage.blockedReason ?? '再開するときは、請求の画面からお問い合わせください。'
       : kind === 'paused'
         ? usage.pausedReason ?? '15分ほど待ってから、もう一度お試しください。何度も続く場合はお問い合わせから知らせてください。'
         : `来月1日（${nextMonthResetLabel()}）に戻ります。${monthLimitRule(usage)}`

@@ -200,3 +200,9 @@
   /* 列の間を詰めて、名前の列に幅を回す（数の列は中身の幅のまま）。 */
   .chartCard { --sd-analytics-table-gap: 6px; }
 }
+
+/* 盤のすぐ上の、その日の組数と検索。段そのものは共通の ListToolbar が持つ。 */
+.boardCount { display: inline-flex; align-items: center; gap: var(--space-4); min-block-size: var(--control-h); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
+.boardCount strong { color: var(--color-ink); font-variant-numeric: var(--font-numeric); }
+.boardSearch { inline-size: clamp(var(--tpl-sd-board-search-min), calc(100cqi - var(--tpl-sd-board-tools-w)), var(--tpl-sd-search-w)); flex: none; }
+.boardWrap { container-type: inline-size; min-inline-size: 0; }

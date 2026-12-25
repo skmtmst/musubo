@@ -239,9 +239,8 @@ function FlexBubble({ bubble, maxWidth }: { bubble: FlexNode; maxWidth?: number 
       fontSize: '14px',
       position: 'relative',
     }}>
-      {bubble.hero && <FlexNodeRenderer node={bubble.hero} />}
-      {/* header/body/footer も LINE の box。同じ spacing・margin の規則を適用する。 */}
-      {(['header', 'body', 'footer'] as const).map(block => bubble[block] ? (
+      {/* LINE と同じ並び（header → hero → body → footer）。header/body/footer には同じ spacing・margin の規則を適用する。 */}
+      {(['header', 'hero', 'body', 'footer'] as const).map(block => block === 'hero' ? (bubble.hero ? <FlexNodeRenderer key={block} node={bubble.hero} /> : null) : bubble[block] ? (
         <FlexBox key={block} node={{ ...bubble[block], paddingAll: bubble[block].paddingAll || '16px' }} />
       ) : null)}
     </div>

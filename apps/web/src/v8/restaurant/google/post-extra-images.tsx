@@ -1,10 +1,8 @@
 'use client'
 
-import { useState } from 'react'
 import Button from '@/components/shared/button'
 import MediaPickTile, { MediaAddTile } from '@/components/shared/media-pick-tile'
 import ReorderHandle, { useReorder } from '@/components/shared/reorder-handle'
-import type { CropTarget } from './post-image-crop'
 import styles from './google.module.css'
 
 /** 2枚目からの画像（Instagram にだけ出す）。mediaId は切り取った後、originalMediaId は切り取る前の画像。 */
@@ -17,25 +15,28 @@ export type PostRowImage = { id: string; url: string; filename: string | null }
 export const POST_IMAGE_MAX = 10
 
 /**
- * 投稿の画像の並び（横1列）。番号つきの小さい画像を並べ、選んだ1枚に［切り取りを調整］［外す］を出す。
+ * 投稿の画像の並び（横1列）。番号つきの小さい画像を並べ、選んだ1枚に［外す］を出す。切り取りは「見え方」の［画像を調整する］から。
  * Instagram にも投稿するときだけ、＋で足せて、つまみで並べ替えられる。
  * 端末の画像を選ぶ窓は画像の欄が持ち、ここからは開くだけ。
  */
-export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile, onMediaPick, onAdjust, onRemove, onReorder }: {
+export function PostImageRow({ images, instagram, adding, busy, lockedReason, onAddFile, onMediaPick, selected: selectedId, onSelect, onRemove, onReorder }: {
   images: PostRowImage[]
   /** Instagram にも投稿する。オフのときは1枚だけ（足す・並べ替えは出さない）。 */
   instagram: boolean
+  /** まとめて足している途中の進み具合。 */
+  adding?: { done: number; total: number } | null
   busy: boolean
   lockedReason?: string
   onAddFile: () => void
   onMediaPick: () => void
-  /** 1枚目は Google と Instagram の切り取りを別々に直せる。2枚目からは target を渡さない。 */
-  onAdjust: (index: number, target?: CropTarget) => void
+  /** 選んでいる画像の番号（無ければ1枚目）。「見え方」と同じ物を指すよう、親が持つ。 */
+  selected: string | null
+  /** 選んだ画像に「見え方」を合わせる。 */
+  onSelect: (index: number) => void
   onRemove: (index: number) => void
   onReorder: (ids: string[]) => void
 }) {
-  const [picked, setPicked] = useState<string | null>(null)
-  const selected = images.find((image) => image.id === picked) ?? images[0]
+  const selected = images.find((image) => image.id === selectedId) ?? images[0]
   const selectedIndex = images.indexOf(selected)
   const canReorder = instagram && images.length > 1
   const reorder = useReorder({ items: images, idOf: (image) => image.id, disabledReason: !canReorder ? '並べ替える画像がありません' : busy ? '処理が終わるまでお待ちください' : lockedReason ?? null, onReorder: ({ ids }) => onReorder(ids) })
@@ -49,7 +50,7 @@ export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile,
         return <li key={image.id} className={styles.postImageRowItem} {...reorder.rowProps(image.id)}>
           <MediaPickTile size="thumb" src={image.url} note={target(index)} badge={index + 1} pressed={image.id === selected.id}
             aria-label={`${label(index)}（${target(index)}）を選ぶ`} title={image.filename ?? undefined}
-            onClick={() => setPicked(image.id)} disabled={busy} {...reorder.handleProps(image.id)} />
+            onClick={() => onSelect(index)} disabled={busy} {...reorder.handleProps(image.id)} />
         </li>
       })}
       {instagram && !full ? <li className={styles.postImageRowItem}>
@@ -57,15 +58,11 @@ export function PostImageRow({ images, instagram, busy, lockedReason, onAddFile,
       </li> : null}
     </ul>
     <div className={styles.postImageRowFoot}>
-      <span className={styles.postExtraCount}>{`${images.length} / ${instagram ? POST_IMAGE_MAX : 1}枚`}</span>
+      <span className={styles.postExtraCount} role="status">{adding ? `${adding.total}枚を追加しています（${adding.done + 1} / ${adding.total}）` : `${images.length} / ${instagram ? POST_IMAGE_MAX : 1}枚`}</span>
       {instagram && !full ? <span className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={onMediaPick} disabled={busy}>登録メディアから追加する</Button></span> : null}
     </div>
     <div className={styles.postImageRowActions} role="group" aria-label={`${label(selectedIndex)}の操作`}>
       <span className={styles.platformImageLinks}>
-        {selectedIndex === 0 && instagram ? <>
-          <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(0, 'google')} disabled={busy} aria-label="Googleの切り取りを調整">切り取りを調整（Google）</Button>
-          <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(0, 'instagram')} disabled={busy} aria-label="Instagramの切り取りを調整">切り取りを調整（Instagram）</Button>
-        </> : <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(selectedIndex, selectedIndex === 0 ? 'google' : undefined)} disabled={busy} aria-label={`${label(selectedIndex)}の切り取りを調整`}>切り取りを調整</Button>}
         <Button variant="text" lockedReason={lockedReason} onClick={() => onRemove(selectedIndex)} disabled={busy} aria-label={`${label(selectedIndex)}を外す`}>外す</Button>
       </span>
       {canReorder ? <span className={styles.postImageRowReorder}><ReorderHandle label={label(selectedIndex)} {...reorder.handleProps(selected.id)} {...reorder.handle(selected.id)} />つまみで並べ替え</span> : null}

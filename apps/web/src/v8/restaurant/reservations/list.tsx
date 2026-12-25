@@ -1,5 +1,6 @@
 'use client'
 
+import { compareInstant } from '@/lib/instant-order'
 import { useStaffRole } from '@/lib/staff-role'
 import { emptyValue } from '@/components/shared/empty-value'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
@@ -192,7 +193,7 @@ export default function ListView({
   const cancelledGuests = shownRows.filter((item) => INACTIVE_STATUSES.includes(item.status)).reduce((sum, item) => sum + item.guest_count, 0)
   const lineCount = live.filter((item) => item.source === 'line').length
   const mediaCount = live.filter((item) => sourceKind(item.source) === 'media' || item.source === 'restaurant_board').length
-  const unseatedRows = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const unseatedRows = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).sort((a, b) => compareInstant(a.starts_at, b.starts_at))
   const unseated = unseatedRows.length
   /* 未配席のいちばん早い日の時間×卓へ移る。 */
   const openFirstUnseated = () => {

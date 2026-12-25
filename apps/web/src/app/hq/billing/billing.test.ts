@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BillingPlanView, BillingSummary } from '@/lib/hq-billing'
 import HqBillingPage from './page'
@@ -64,14 +64,7 @@ afterEach(cleanup)
 
 async function openPage() {
   render(createElement(HqBillingPage))
-  return screen.findByRole('button', { name: /年払い/ })
-}
-
-async function openInterval() {
-  render(createElement(HqBillingPage))
-  const year = await screen.findByRole('button', { name: /年払い/ })
-  const month = await screen.findByRole('button', { name: '月払い' })
-  return { year, month }
+  return screen.findByRole('heading', { name: '料金' })
 }
 
 /** 課金プランの構造と実際の切り替え。 */
@@ -97,106 +90,12 @@ describe('課金プランの実動作', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('既定は月払い。年払いで3つの札・月あたり・年額に切り替わり、戻すと月額になる', async () => {
-    const { year, month } = await openInterval()
-    expect(year.getAttribute('aria-pressed')).toBe('false')
-    for (const amount of ['¥9,800', '¥29,800', '¥59,800']) expect(screen.getByText(amount)).toBeTruthy()
-    expect(screen.queryAllByText('約15% OFF')).toHaveLength(0)
-    fireEvent.click(year)
-    expect(year.getAttribute('aria-pressed')).toBe('true')
-    expect(screen.queryAllByText('約15% OFF')).toHaveLength(3)
-    for (const amount of ['¥8,250', '¥25,250', '¥50,750']) expect(screen.getByText(amount)).toBeTruthy()
-    for (const amount of ['¥99,000', '¥303,000', '¥609,000']) expect(screen.getByText(`年額 ${amount}（税込）`)).toBeTruthy()
-    fireEvent.click(month)
-    expect(screen.getByText('¥9,800')).toBeTruthy()
-    expect(screen.queryByText('年額 ¥99,000（税込）')).toBeNull()
-    fireEvent.click(year)
-    cleanup()
-    expect((await openPage()).getAttribute('aria-pressed')).toBe('false')
-  })
-
-  it.each([['light', 0], ['standard', 1], ['pro', 2]] as const)('%s の年払いボタンはyearで申込み、月払いに戻すとmonthで申し込む', async (key, index) => {
-    const { year, month } = await openInterval()
-    fireEvent.click(year)
-    fireEvent.click(screen.getAllByRole('button', { name: 'このプランにする' })[index])
-    await waitFor(() => expect(calls.checkout).toHaveBeenLastCalledWith(key, 'year'))
-    await screen.findByRole('alert')
-    fireEvent.click(month)
-    fireEvent.click(screen.getAllByRole('button', { name: 'このプランにする' })[index])
-    await waitFor(() => expect(calls.checkout).toHaveBeenLastCalledWith(key, 'month'))
-  })
-
-  it('年のPrice未設定は該当ボタンだけ無効にし、月払いは止めない', async () => {
-    calls.summary.mockResolvedValue({ success: true, data: { ...summary, plans: plans.map((p) => ({ ...p, yearlyAvailable: p.key !== 'light' })) } })
-    const { year, month } = await openInterval()
-    fireEvent.click(year)
-    const buttons = screen.getAllByRole('button', { name: 'このプランにする' }) as HTMLButtonElement[]
-    expect(buttons.map((b) => b.disabled)).toEqual([true, false, false])
-    expect(screen.getByText('価格がまだ設定されていません')).toBeTruthy()
-    fireEvent.click(buttons[0])
+  it('APIが昔の3プランを返しても、名前・金額・申込の口を出さず、いまの単価を出す', async () => {
+    await openPage()
+    for (const old of ['ライト', 'スタンダード', 'プロ', '¥9,800', '¥29,800', '¥59,800', '仮の料金です']) expect(screen.queryByText(old)).toBeNull()
+    expect(screen.queryByRole('button', { name: /年払い|このプラン/ })).toBeNull()
+    for (const amount of ['¥5,900', '¥7,900', '¥6,900', '¥5,500', '¥1,100', '¥3,300']) expect(screen.getByText(amount)).toBeTruthy()
     expect(calls.checkout).not.toHaveBeenCalled()
-    fireEvent.click(month)
-    expect(buttons[0].disabled).toBe(false)
-  })
-
-  it('Stripe由来の年額を12で割り、端数を切り捨てる', async () => {
-    calls.summary.mockResolvedValue({ success: true, data: { ...summary, plans: [{ ...plans[0], yearlyYen: 100001, yearlyPriceFromStripe: true }] } })
-    const { year } = await openInterval()
-    fireEvent.click(year)
-    expect(screen.getByText('¥8,333')).toBeTruthy()
-    expect(screen.getByText('年額 ¥100,001（税込）')).toBeTruthy()
-    expect(document.querySelector('[data-price-source="stripe"]')).toBeTruthy()
-  })
-})
-
-/** R607: Stripe取得済み価格と代替価格の案内を分ける。金額とプラン内容の確定度も分ける。 */
-describe('Stripe価格の出所と仮表示の区別（R607）', () => {
-  const plansWith = (flags: { month: boolean; year: boolean }) =>
-    plans.map((p) => ({ ...p, priceFromStripe: flags.month, yearlyPriceFromStripe: flags.year }))
-  const summaryWith = (list: BillingPlanView[]) => ({ ...summary, plans: list })
-
-  it('月3プランともStripe取得済みなら「料金と内容は仮置き」と一律に出さない', async () => {
-    calls.summary.mockResolvedValue({ success: true, data: summaryWith(plansWith({ month: true, year: true })) })
-    await openPage()
-    expect(screen.queryByText(/料金と内容は仮置きです/)).toBeNull()
-    expect(document.querySelectorAll('[data-price-source="stripe"]')).toHaveLength(3)
-    expect(screen.queryByText('仮の料金です')).toBeNull()
-  })
-
-  it('代替価格だけに「仮の料金です」と出し、注記も仮置きにする', async () => {
-    calls.summary.mockResolvedValue({ success: true, data: summaryWith(plansWith({ month: false, year: false })) })
-    await openPage()
-    expect(screen.getAllByText('仮の料金です')).toHaveLength(3)
-    expect(document.querySelectorAll('[data-price-source="fallback"]')).toHaveLength(3)
-  })
-
-  it('プランごとに出所が違う場合は一律注記にせず、代替の分だけ仮表示する', async () => {
-    const mixed = plansWith({ month: true, year: true })
-    mixed[1] = { ...mixed[1], priceFromStripe: false }
-    calls.summary.mockResolvedValue({ success: true, data: summaryWith(mixed) })
-    await openPage()
-    expect(screen.getAllByText('仮の料金です')).toHaveLength(1)
-    expect(screen.queryByText(/料金と内容は仮置きです/)).toBeNull()
-    expect(document.querySelectorAll('[data-price-source="fallback"]')).toHaveLength(1)
-  })
-
-  it('注記は選んだ周期に追随する（月はStripe取得・年は代替）', async () => {
-    calls.summary.mockResolvedValue({ success: true, data: summaryWith(plansWith({ month: true, year: false })) })
-    const { year } = await openInterval()
-    expect(screen.queryByText('仮の料金です')).toBeNull()
-    expect(document.querySelectorAll('[data-price-source="stripe"]')).toHaveLength(3)
-    fireEvent.click(year)
-    expect(screen.getAllByText('仮の料金です')).toHaveLength(3)
-    expect(document.querySelectorAll('[data-price-source="fallback"]')).toHaveLength(3)
-  })
-
-  it('注記は選んだ周期に追随する（月は代替・年はStripe取得）', async () => {
-    calls.summary.mockResolvedValue({ success: true, data: summaryWith(plansWith({ month: false, year: true })) })
-    const { year } = await openInterval()
-    expect(screen.getAllByText('仮の料金です')).toHaveLength(3)
-    fireEvent.click(year)
-    expect(screen.queryByText('仮の料金です')).toBeNull()
-    expect(document.querySelectorAll('[data-price-source="stripe"]')).toHaveLength(3)
   })
 })
 
@@ -207,8 +106,8 @@ describe('請求履歴の取得失敗（R118）', () => {
     await openPage()
     expect(screen.getByText('支払い履歴を読み込めませんでした')).toBeTruthy()
     expect(screen.queryByText(/まだ支払いはありません/)).toBeNull()
-    // 概要（プラン）は出たまま。履歴の失敗で画面全体が失敗にならない。
-    expect(screen.getByText('ライト')).toBeTruthy()
+    // 料金は出たまま。履歴の失敗で画面全体が失敗にならない。
+    expect(screen.getByText('¥5,900')).toBeTruthy()
   })
 
   it('履歴の失敗応答（success: false）も0件にしない', async () => {

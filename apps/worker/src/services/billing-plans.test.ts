@@ -25,12 +25,12 @@ describe('プランと権利の判定', () => {
     expect(e.trialDaysLeft).toBe(10);
   });
 
-  it('トライアルが過ぎたら配信と生成を止め、理由に「課金プラン」の案内が入る', () => {
+  it('トライアルが過ぎたら配信と生成を止め、理由にお問い合わせの案内が入る', () => {
     const e = resolveEntitlements({ plan_key: null, plan_status: 'trialing', trial_ends_at: '2026-09-01T09:00:00.000' }, { now });
     expect(e.state).toBe('trial_expired');
     expect(e.canSend).toBe(false);
     expect(e.canGenerate).toBe(false);
-    expect(e.blockedReason).toContain('課金プラン');
+    expect(e.blockedReason).toContain('お問い合わせ');
   });
 
   it('契約中はどのプランもLINEアカウント1個ぶん 30枚。支払い遅れは止めない。解約は止める', () => {
