@@ -384,7 +384,8 @@ describe('知らせだけの送り直しは、今の記録で後の処理が済�
     sqlite.raw.exec("UPDATE affiliate_offers SET tag_id = 'tag-a'");
     stopTags();
     expect((await single('approved', 'pending')).body.code).toBe('offer_actions_incomplete');
-    expect([push.mock.calls.length, event().mark, sendRecord()]).toEqual([0, null, undefined]);
+    // 送ってはいないが、知らせがまだだと分かる「待っている」記録は残る。
+    expect([push.mock.calls.length, event().mark, sendRecord()]).toEqual([0, null, { status: 'failed', failure_code: 'APPROVAL_NOTICE_WAITING' }]);
     sqlite.raw.exec('DROP TRIGGER stop_tag');
     expect((await single('approved', 'approved')).status).toBe(200);
     expect([tagged(), push.mock.calls.length, sendRecord()?.status]).toEqual([1, 1, 'succeeded']);

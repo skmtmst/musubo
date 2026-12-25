@@ -1,4 +1,4 @@
-import { APPROVAL_NOTICE_PREFIX } from './affiliate-offers.js';
+import { APPROVAL_NOTICE_PREFIX, APPROVAL_NOTICE_WAITING_CODE } from './affiliate-offers.js';
 import { UNSYNCED_REWARD_OF_EVENT_SQL, UNSYNCED_REWARDS_SQL } from './affiliate-settlements.js';
 
 /** 判断と報酬の記録が食い違う成果の1行。別の店の物は、店・案件・友だちの名前を持たない。 */
@@ -91,14 +91,15 @@ export interface ApprovalNoticeItem extends Pick<UnsyncedRewardItem, 'eventId' |
 }
 
 const NOTICE_REST = `substr(o.resource_id, ${APPROVAL_NOTICE_PREFIX.length + 1})`;
-/** 今の承認の、済んでいない知らせだけ。 */
+/** 今の承認の、済んでいない知らせだけ。後の処理が済むのを待っている物は、まだ送ろうとしていないので入れない。 */
 const OPEN_NOTICES_SQL = `FROM outbound_send_requests o
         JOIN conversion_events ce ON ce.id = substr(${NOTICE_REST}, 1, instr(${NOTICE_REST}, ':') - 1)
          AND ce.approval_status = 'approved' AND o.resource_id = '${APPROVAL_NOTICE_PREFIX}' || ce.id || ':' || ce.approved_at
         JOIN affiliates a ON a.id = ce.affiliate_id AND a.tenant_id = ? AND a.line_account_id = o.line_account_id
        WHERE o.line_account_id = ? AND o.status IN ('failed', 'unknown', 'in_progress')
          AND substr(o.resource_id, 1, ${APPROVAL_NOTICE_PREFIX.length}) = '${APPROVAL_NOTICE_PREFIX}'
-         AND (o.status <> 'failed' OR a.notify_on_conversion = 1)`;
+         AND (o.status <> 'failed' OR a.notify_on_conversion = 1)
+         AND (o.failure_code IS NULL OR o.failure_code <> '${APPROVAL_NOTICE_WAITING_CODE}')`;
 /** 送っている最中の物は除く。途中で止まって時間が過ぎた記録は、届いたか分からない物として並べる。 */
 const NOTICES_SQL = `${OPEN_NOTICES_SQL}
          AND (o.status <> 'in_progress' OR o.lease_expires_at <= ?)`;

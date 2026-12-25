@@ -596,16 +596,22 @@ async function runApprovedConversionOfferActions(
   return failures;
 }
 
-export /** 未完の動作を運用者向けの短い文言にする。応答と一括結果で共用。 */
-function offerActionFailureMessage(failures: OfferActionFailure[]): string {
+export /**
+ * 未完の動作を運用者向けの短い文言にする。応答と一括結果で共用。
+ * noticeHeld は、LINE の知らせも動作が済むまで送らずに待っている。やり直して動作が済めば知らせも届くと伝える。
+ */
+function offerActionFailureMessage(failures: OfferActionFailure[], noticeHeld = false): string {
   const labels = failures.map((f) => (f.action === 'tag' ? 'タグ付与' : 'シナリオ開始'));
   const hasPermanent = failures.some((f) => !f.retryable);
-  return (
-    `成果は承認されましたが、案件の動作（${[...new Set(labels)].join('・')}）を完了できませんでした。` +
-    (hasPermanent
-      ? '再送しても直らない項目があります。案件の設定と通知センターの詳細を確認してください。'
-      : 'もう一度送ると完了していない分だけやり直します。')
-  );
+  const head = `成果は承認されましたが、案件の動作（${[...new Set(labels)].join('・')}）を完了できませんでした。`;
+  if (noticeHeld) {
+    return head + (hasPermanent
+      ? '再送しても直らない項目があります（詳しくは通知センター）。LINEの知らせもまだ送っていません。案件の設定を直してから［残りの処理をやり直す］を押すと、知らせも届きます。'
+      : 'LINEの知らせもまだ送っていません。［残りの処理をやり直す］を押すと、完了していない分をやり直してから、知らせも届きます。');
+  }
+  return head + (hasPermanent
+    ? '再送しても直らない項目があります。案件の設定と通知センターの詳細を確認してください。'
+    : 'もう一度送ると完了していない分だけやり直します。');
 }
 
 export /**

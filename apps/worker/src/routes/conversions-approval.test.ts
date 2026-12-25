@@ -26,6 +26,9 @@ const dbMocks = {
   decideConversionApproval: vi.fn(),
   getApprovalNotificationState: vi.fn(),
   markApprovalNotified: vi.fn(),
+  // 知らせを待たせる記録はここでは見ない。紹介者は知らせを受け取らない扱いにする。
+  holdApprovalNotice: vi.fn().mockResolvedValue(false),
+  dropHeldApprovalNotice: vi.fn().mockResolvedValue(undefined),
   releaseApprovalNotification: vi.fn(),
   getConversionApprovalNotifyInfo: vi.fn(),
   //  の案件動作はここでは対象外 — 案件なしとして通す。
