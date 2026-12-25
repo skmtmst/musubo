@@ -91,7 +91,7 @@ describe('送っている途中とみなす長さ（20秒）', () => {
 });
 
 describe('断られた後の待ちの印', () => {
-  it('429 で断られた後は、次に送る時刻を一覧で返し、送り直した後は消える', async () => {
+  it('429 で断られた後は次に送る時刻を一覧で返し、送り直して受付中になれば返さない', async () => {
     seedStop({ until: EXPIRES });
     io.replies = [refused];
     at(EXPIRES);
