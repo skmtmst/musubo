@@ -3044,9 +3044,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     return { success: true, data: RESTAURANT_CLOSURES.filter((c) => !month || (c.startDate.slice(0, 7) <= month && c.endDate.slice(0, 7) >= month)) }
   }
   const restaurantSettings = method === 'GET' ? {
-    '/api/restaurant-test/opening-hours': RESTAURANT_OPENING_HOURS,
+    '/api/restaurant-test/opening-hours': RESTAURANT_OPENING_HOURS, '/api/restaurant-test/table-auto-assignment-settings': { enabled: true, version: 0 },
+    '/api/restaurant-test/service-period-boundary': { storeId: query.get('storeId') || 'store-sby', dinnerFromMinute: null, defaultDinnerFromMinute: 900, revision: 0 },
     '/api/restaurant-test/close-notification-settings': { ...RESTAURANT_CLOSE_NOTIFICATION, storeId: query.get('storeId') || 'store-sby' },
-    '/api/restaurant-test/table-auto-assignment-settings': { enabled: true, version: 0 },
   } : null
   if (restaurantSettings && Object.hasOwn(restaurantSettings, pathname)) return { success: true, data: restaurantSettings[pathname] }
   {

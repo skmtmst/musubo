@@ -41,6 +41,11 @@ test("list placeholders remain readable at both widths; fixed-width regression i
         await page.evaluate(() => document.fonts.ready)
         assert.ok((await page.evaluate(scanListSkeleton)).failures.includes('B-191 探す欄の見本文字切れ'))
         await page.locator('input').evaluate(fitListSearchPlaceholder)
+        const searchShot = await page.locator('input').screenshot()
+        await page.locator('input').evaluate(el => { el.type = 'text' })
+        const textShot = await page.locator('input').screenshot()
+        await page.locator('input').evaluate(el => { el.type = 'search' })
+        assert.equal(Buffer.compare(searchShot, textShot), 0, 'type="search" must render the full placeholder identically to type="text" without cancel-button clipping')
         assert.deepEqual((await page.evaluate(scanListSkeleton)).failures, [])
         await page.locator('.toolbar').evaluate(el => { const optional = document.createElement('details'); optional.className = 'optional'; el.append(optional) })
         assert.equal(await page.locator('[data-toolbar-search]').evaluate(el => getComputedStyle(el).flexShrink), '1', 'optional tools must not restore the old flex:none search')
@@ -428,5 +433,53 @@ test('expanded optional controls keep their width while the readable search yiel
     assert.equal(await fits(), false, '操作群だけ縮める故障を検出する')
     await page.locator('.slotsEnd').evaluate(el => { el.style.removeProperty('flex-shrink') })
     assert.equal(await fits(), true, '共通の幅配分へ戻すと収まる')
+  } finally { await browser.close() }
+})
+
+test('narrow listBody inside a wide v8-page folds folder rail into visible toolbar leading controls', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const templateCss = read('../../src/components/templates/page-templates.module.css').replace(/:global\(([^)]+)\)/g, '$1').replaceAll('.toolbar', '.regionToolbar')
+    await page.setContent(`<html data-theme="v8"><style>${read('../../src/app/globals.css')}\n${templateCss}\n${css('list-toolbar')}\n*{box-sizing:border-box}button,input{height:36px}</style>
+      <div class="frame" style="width:1176px;margin:0">
+        <div style="display:flex;width:1176px">
+          <div class="listBody" style="width:796px">
+            <div class="split">
+              <aside class="folders">フォルダ列</aside>
+              <div class="main">
+                <div class="regionToolbar" data-template-region="toolbar">
+                  <div class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots">
+                    <span class="leading" data-toolbar-leading><button type="button">予約メニューを作る</button><button type="button">フォルダ：すべて</button></span>
+                    <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+                    <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+                      <span class="slotTool" data-toolbar-role="search"><input type="search" aria-label="メニュー名で探す" /></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <aside style="width:380px;flex:none">見本</aside>
+        </div>
+      </div></html>`)
+    const state = () => page.evaluate(() => {
+      const folders = document.querySelector('.folders')
+      const leading = document.querySelector('[data-toolbar-leading]')
+      const search = document.querySelector('[data-toolbar-role="search"]')
+      const lr = leading.getBoundingClientRect()
+      const sr = search.getBoundingClientRect()
+      return {
+        foldersDisplay: getComputedStyle(folders).display,
+        leadingDisplay: getComputedStyle(leading).display,
+        leadingWidth: lr.width,
+        sameRow: Math.abs(lr.top - sr.top) <= 2 && sr.left >= lr.right,
+      }
+    })
+    const actual = await state()
+    assert.equal(actual.foldersDisplay, 'none')
+    assert.equal(actual.leadingDisplay, 'flex')
+    assert.ok(actual.leadingWidth > 120)
+    assert.equal(actual.sameRow, true)
   } finally { await browser.close() }
 })

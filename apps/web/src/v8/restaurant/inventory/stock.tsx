@@ -47,16 +47,26 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
 import { Field } from '@/components/shared/form-controls'
-import { RESTAURANT_DINNER_FROM_CHOICES_MINUTE } from '@line-crm/shared'
+import { RESTAURANT_DINNER_FROM_CHOICES_MINUTE, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared'
 
 
 const emptyAllocation: Alloc = { ota: 0, line: 0, walkin: 0 }
 const hm = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+const validMinuteOfDay = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 24 * 60
+function validBoundaryState(data: unknown, expectedStoreId: string): data is RestaurantServicePeriodBoundaryState {
+  if (!data || typeof data !== 'object') return false
+  const candidate = data as Partial<RestaurantServicePeriodBoundaryState>
+  return candidate.storeId === expectedStoreId
+    && typeof candidate.revision === 'number' && Number.isInteger(candidate.revision) && candidate.revision >= 0
+    && (candidate.dinnerFromMinute === null || validRestaurantDinnerFromMinute(candidate.dinnerFromMinute))
+}
 /** 「ディナーの始まり」の選択肢。空は保存しない（既定の時刻を使い、通し営業は分けない）。 */
-function dinnerFromOptions(defaultMinute: number) {
+function dinnerFromOptions(defaultMinute: number | null | undefined) {
   const { min, max, step } = RESTAURANT_DINNER_FROM_CHOICES_MINUTE
+  const resolvedDefault = validMinuteOfDay(defaultMinute) ? defaultMinute : RESTAURANT_DINNER_FROM_MINUTE
   const times = Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step)
-  return [{ value: '', label: `決めない（${hm(defaultMinute)}）` }, ...times.map(minute => ({ value: String(minute), label: hm(minute) }))]
+  return [{ value: '', label: `決めない（${hm(resolvedDefault)}）` }, ...times.map(minute => ({ value: String(minute), label: hm(minute) }))]
 }
 const boundaryValue = (state: RestaurantServicePeriodBoundaryState | null) => state?.dinnerFromMinute == null ? '' : String(state.dinnerFromMinute)
 const allocationOf = (allocation: RestaurantInventoryAllocation | undefined | null): Alloc => allocation
@@ -449,7 +459,11 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
     if (!selectedAccountId || !storeId) return
     let live = true
     Promise.resolve().then(() => restaurantTestApi.servicePeriodBoundary(selectedAccountId, storeId))
-      .then(res => { if (live) { setBoundary(res.data); setBoundaryDraft(boundaryValue(res.data)) } })
+      .then(res => {
+        if (!live) return
+        if (!validBoundaryState(res?.data, storeId)) { setBoundary(null); return }
+        setBoundary(res.data); setBoundaryDraft(boundaryValue(res.data))
+      })
       .catch(() => { if (live) setBoundary(null) })
     return () => { live = false }
   }, [selectedAccountId, storeId, boundaryReload])
@@ -460,13 +474,14 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
     return mutate(async () => {
       try {
         const result = await restaurantTestApi.saveServicePeriodBoundary(selectedAccountId, { storeId: store.id, dinnerFromMinute: attempted, expectedRevision: boundary.revision })
+        if (!validBoundaryState(result?.data, store.id)) throw new Error('invalid_service_period_boundary')
         setBoundary(result.data); setBoundaryDraft(boundaryValue(result.data))
       } catch (error) {
         saveErrors.capture(error)
         /* ほかの人が先に変えたときは最新の版を読み、入力は残す（もう一度押すと今の入力で保存する）。 */
         if (error instanceof ApiError && error.status === 409) {
           const latest = (await restaurantTestApi.servicePeriodBoundary(selectedAccountId, store.id)).data
-          setBoundary(latest)
+          if (validBoundaryState(latest, store.id)) setBoundary(latest)
         }
         throw error
       }

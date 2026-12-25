@@ -24,7 +24,7 @@ export default function scanFormRules() {
   for (const control of root.querySelectorAll('[data-page-template="create"] button:disabled,[data-page-template="create"] input:disabled,[data-page-template="create"] select:disabled,[data-page-template="create"] textarea:disabled,[data-page-template="create"] [aria-disabled="true"]')) {
     if (!visible(control) || control.closest('[role="dialog"],[role="menu"],[role="listbox"],[role="tooltip"],.sr-only')) continue
     const described = (control.getAttribute('aria-describedby') || '').split(/\s+/).map(id => document.getElementById(id))
-    const reason = control.title.trim() || control.getAttribute('aria-description')?.trim() || described.some(el => visible(el) && el.textContent.trim())
+    const reason = control.title.trim() || control.getAttribute('aria-description')?.trim() || described.some(el => el && (visible(el) || control.hasAttribute('data-permission-locked')) && el.textContent.trim())
     const lead = control.closest('[data-sticky-lead]')
     const leadReason = lead && [...lead.querySelectorAll('[role="note"]')].some(el => visible(el) && el.textContent.trim())
     const busy = control.closest('[aria-busy="true"]') || /読み込|保存中|送信中|処理中/.test(control.textContent)

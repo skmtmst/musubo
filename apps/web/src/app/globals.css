@@ -1287,7 +1287,7 @@
   --tpl-am-tab-h: 28.5px; --tpl-am-band-top-line: inset 0 1px 0 var(--color-hairline); --tpl-am-ro-row-pad: 12px 24px;
   --tpl-am-create-after: 14px; --tpl-am-create-w: 135px; --tpl-am-add-space: 32px; --tpl-am-note-lh: 17px; --tpl-am-notice-after: 5px;
   --tpl-am-col-gap: 16px; --tpl-am-head-h: var(--polish-table-head); --tpl-am-head-pad: 12px 20px; --tpl-am-row-h: var(--polish-table-row); --tpl-am-narrow-row-h: var(--polish-table-row); --tpl-am-row-pad: 8px 20px; --tpl-am-cell-gap: 2px; --tpl-am-num-pad-end: 8px;
-  --tpl-am-col-trigger: 130px; --tpl-am-col-who: 110px; --tpl-am-col-do: 140px; --tpl-am-col-runs: 80px; --tpl-am-col-state: calc(6 * var(--text-caption) + var(--tpl-badge-dot) + var(--polish-status-gap) + 2 * var(--space-8)); --tpl-am-col-ops: 110px;
+  --tpl-am-col-trigger: 164px; --tpl-am-col-who: 88px; --tpl-am-col-do: 132px; --tpl-am-col-runs: 98px; --tpl-am-col-state: calc(6 * var(--text-caption) + var(--tpl-badge-dot) + var(--polish-status-gap) + 2 * var(--space-8)); --tpl-am-col-ops: 110px;
   --tpl-am-pill-gap: 4px; --tpl-am-pill-pad: 2px 8px; --tpl-am-pill-lh: 18px; --tpl-am-ops-gap: 6px; --tpl-am-edit-w: 81px; --tpl-am-foot-pad: 12px 24px;
   --tpl-am-run-row-h: var(--polish-table-row); --tpl-am-run-col-rule: 170px; --tpl-am-run-col-result: 110px; --tpl-am-run-col-done: 150px; --tpl-am-run-col-time: 84px; --tpl-am-run-col-ops: 120px; --tpl-am-pager-h: 32px; --tpl-am-pager-pad: 12px 20px; --tpl-am-run-foot-pad: 32px 0 0;
   --tpl-am-ca-row-h: var(--polish-table-row); --tpl-am-ca-col-steps: 200px; --tpl-am-ca-col-used: 96px; --tpl-am-ca-col-version: 90px;
@@ -1412,7 +1412,7 @@
   --tpl-mb-life-col-threshold: 130px; --tpl-mb-life-col-title: 120px; --tpl-mb-life-col-reached: 90px; --tpl-mb-life-col-notify: 140px;
   --tpl-mb-tabs-h: 28.5px; --tpl-mb-text-action-pull: -7.5px; --tpl-mb-dialog-tail: -10px; --tpl-mb-dialog-pull: -14px; --tpl-mb-chip-h: 22px; --tpl-mb-chip-pad: 0 8px; --tpl-mb-search-w: 260px; --tpl-mb-avatar: 36px;
   /* リッチメニューの一覧（・・・）。 */
-  --tpl-rml-col-thumb: 80px; --tpl-rml-col-audience: 146px; --tpl-rml-col-state: 96px; --tpl-rml-col-count: 106px; --tpl-rml-col-menu: 60px; --tpl-rml-row-h: var(--polish-table-row); --tpl-rml-alone-shift: 11px;
+  --tpl-rml-col-thumb: 80px; --tpl-rml-col-audience: 200px; --tpl-rml-col-state: 96px; --tpl-rml-col-count: 106px; --tpl-rml-col-menu: 60px; --tpl-rml-row-h: var(--polish-table-row); --tpl-rml-alone-shift: 11px;
   --tpl-rml-thumb-w: 64px; --tpl-rml-thumb-h: 43px; --tpl-rml-thumb-radius: var(--polish-radius-small); --tpl-rml-main-lh: 17px;
   --tpl-rml-pill-pad: 2px 8px; --tpl-rml-pill-gap: 4px; --tpl-rml-pill-dot: 6px; --tpl-rml-pill-lh: 18px;
   --tpl-rml-search-w: 200px; --tpl-rml-folder-w: 150px; --tpl-rml-sort-w: 40px; --tpl-rml-narrow-row2-pad: 12px; --tpl-rml-pager-pad: 10px 20px;
