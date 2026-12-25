@@ -1978,6 +1978,13 @@
     "value_json"
    ]
   },
+  "visit_stamp_award_operations": {
+   "notMedia": [
+    "allocation_plan_json",
+    "payload_hash",
+    "payload_json"
+   ]
+  },
   "visit_stamp_paper_photos": {
    "otherStore": [
     "content_type"
@@ -1986,6 +1993,11 @@
   "visit_stamp_paper_requests": {
    "otherStore": [
     "photo_url"
+   ]
+  },
+  "visit_stamp_series_members": {
+   "notMedia": [
+    "erased_friend_ids_json"
    ]
   },
   "webhook_interaction_logs": {
