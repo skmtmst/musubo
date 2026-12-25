@@ -314,6 +314,8 @@ function VisitStampsScreen() {
 
   /* カードの設定の保存の後の帯。unknown・unread＝［画面を読み直す］だけ（保存を止める）、created＝同じ鍵のカードがすでにあった。 */
   const [cardSave, setCardSave] = useState<CardSaveState | null>(null)
+  /* 次の種類を足す操作でない保存が「今は足せない」で断られた理由。押した場所（開いている窓、無ければ設定の上）に出す。 */
+  const [saveRefusal, setSaveRefusal] = useState('')
   /* 戻す先は、カードがある店では保存してある内容、まだ無い店では今の下書き。 */
   const openPart = (id: StampPart) => { setPartStart(editCard ? { name: editCard.name, settings: editCard.settings } : { name, settings }); setPart(id) }
   const save = async (): Promise<boolean> => {
@@ -328,6 +330,7 @@ function VisitStampsScreen() {
     setIssue(null)
     if (!accountIds.length || !selectedAccountId) { notifyToast('店を選び直してから、もう一度保存してください。', { tone: 'error' }); return false }
     setCardSave(null)
+    setSaveRefusal('')
     /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して作り、つなぐ（サーバーが1回で両方を書く。元カードがあればその版を条件にする）。 */
     const ruleField = effectiveRewardRule ? { rewardRule: effectiveRewardRule } : {}
     const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
@@ -362,12 +365,13 @@ function VisitStampsScreen() {
         const fieldFailure = saveErrors.capture(caught)
         const notReady = (caught as { code?: unknown })?.code === 'milestone_not_ready'
         const conflict = !notReady && (caught as { status?: number })?.status === 409
-        if (notReady) {
+        if (notReady && nextTier) {
           // 小窓の上に出る知らせは小窓に隠れるので、「ゴールしたら」の欄の下に理由を出す。
           const target = partOfField('nextCardId')
           if (part !== target) openPart(target)
           setIssue({ field: 'nextCardId', message: message(caught, '今は次の種類を足せません。') })
         }
+        else if (notReady) setSaveRefusal(message(caught, '新しいスタンプカードの公開準備ができていません。'))
         else if (conflict) { setPart(null); saveConflict.mark() }
         else if (!fieldFailure) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
       })
@@ -770,7 +774,7 @@ function VisitStampsScreen() {
     if (saving) return
     if (partStart) { setName(partStart.name); setSettings(partStart.settings) }
     imageTurn.current++; setImageBusy(false)
-    setIssue(null); setPart(null)
+    setIssue(null); setSaveRefusal(''); setPart(null)
   }
   const partDirty = partStart !== null && JSON.stringify(partStart) !== JSON.stringify({ name, settings })
   /* カードがある店は、窓の［保存する］ですぐ反映する。まだ無い店は下書きに入れ、［このカードを始める］でまとめて作る。 */
@@ -785,7 +789,8 @@ function VisitStampsScreen() {
     if (await save()) setPart(null)
   }
   const saveBlocked = cardSave === 'unknown' || cardSave === 'unread'
-  const cardSaveNotice = cardSave ? <CardSaveNotice state={cardSave} canAct={canManage} onReload={reloadPage} /> : null
+  const cardSaveNotice = cardSave ? <CardSaveNotice state={cardSave} canAct={canManage} onReload={reloadPage} />
+    : saveRefusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={saveRefusal} /> : null
   const partWindow = { surface: 'dialog' as const, footerAlign: 'center' as const, busy: saving, busyLabel: '処理中…', dirty: partDirty, onCancel: closePart, cancelLabel: canManage ? undefined : '閉じる', onConfirm: canManage ? () => void savePart() : undefined, confirmLabel: '保存する', confirmDisabled: imageBusy || saveBlocked, confirmDisabledReason: saveBlocked ? '画面を読み直してください' : imageBusy ? '画像を登録しています' : undefined }
   return (
     <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" boardId={STAMP_TABS.find(t => t.key === tab)?.board} hasFooter={canManage && tab === 'settings' && !card}>

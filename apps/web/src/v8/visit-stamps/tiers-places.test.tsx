@@ -274,6 +274,19 @@ describe('次の種類の保存（サーバーが元カードの版を見て1回
     expect(fx.nextTier).toHaveBeenCalledTimes(1)
   })
 
+  it('次の種類を足す操作でない保存が「公開準備がまだ」で断られた時は、特典の小窓を開かず、押した窓の中に理由を出す', async () => {
+    fx.save.mockRejectedValueOnce(Object.assign(new Error('新しいスタンプカードの公開準備ができていません'), { status: 409, code: 'milestone_not_ready' }))
+    render(<VisitStampsV8 />)
+    const look = await openStampPart('カードの見た目')
+    fireEvent.change(within(look).getByDisplayValue('来店カード'), { target: { value: '来店カード2' } })
+    fireEvent.click(within(look).getByRole('button', { name: '保存する' }))
+    expect(await within(look).findByText('新しいスタンプカードの公開準備ができていません')).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: '特典' })).toBeNull()
+    expect(screen.queryByText('ほかの人が来店スタンプを先に保存しました')).toBeNull()
+    expect(fx.save).toHaveBeenCalledTimes(1)
+    expect(fx.nextTier).not.toHaveBeenCalled()
+  })
+
   it('はっきり断られた（422）時は下書きのまま知らせる', async () => {
     fx.nextTier.mockRejectedValueOnce(Object.assign(new Error('名前が長すぎます（見本）'), { status: 422 }))
     await chooseSilverAndSave()
