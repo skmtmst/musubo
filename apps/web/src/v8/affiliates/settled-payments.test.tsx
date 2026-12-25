@@ -90,6 +90,7 @@ it.each([
   ['知らせの記録が無いまま期限が切れた明細', expired({ notificationStatus: 'unknown', notificationRecorded: false }), 'リンクの期限が11/30に切れました', EXTEND],
   ['期限を延ばした明細', extended(), '12/24 に期限を 2027/1/23 まで延ばし、LINEで知らせました', null],
   ['延ばしたが知らせは送れない明細', extended('failed', true), '12/24 に期限を 2027/1/23 まで延ばしました。LINEの知らせは送れませんでした', '知らせだけ送り直す'],
+  ['延ばしたがLINEにつながっていないので知らせていない明細', extended('skipped'), '12/24 に期限を 2027/1/23 まで延ばしました。LINEにつながっていないため知らせていません', null],
   ['延ばしたが知らせが届いたか不明の明細', extended('unknown'), '12/24 に期限を 2027/1/23 まで延ばしました。知らせが届いたか確認できません。本人に確かめてください', null],
   ['明細を作れない確定', record({ statementIssuable: false }), 'この確定からは明細を作れません', null],
 ])('%sの確定は、状態と今できる操作だけを出す', async (_name, item, text, action) => {
@@ -515,6 +516,16 @@ it('延ばせたが知らせは送れなかった時は、延ばしたと伝え�
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '送り直す' }))
   await waitFor(() => expect(server.resent).toHaveLength(1))
   expect(server.extended).toHaveLength(1)
+})
+
+it('延ばせたがLINEにつながっていなかった時は、知らせていないと伝え、送り直しは出さない', async () => {
+  server.items = [expired()]
+  server.extend = () => { server.items = [extended('skipped')]; return json({ success: true, data: { statementId: 'st-1', expiresAt: UNTIL }, notificationAttempted: false, notificationStatus: 'skipped', notificationRetryable: false, notificationRecorded: true }) }
+  show()
+  fireEvent.click(within(await open(EXTEND)).getByRole('button', { name: '延ばして知らせる' }))
+  expect(await screen.findByText('12/24 に期限を 2027/1/23 まで延ばしました。LINEにつながっていないため知らせていません')).toBeTruthy()
+  expect(toastSpy.mock.calls).toEqual([['山田太郎 の明細の期限は延ばしました。LINEにつながっていないため知らせていません。']])
+  expect(screen.queryByRole('button', { name: '知らせだけ送り直す' })).toBeNull()
 })
 
 it.each([

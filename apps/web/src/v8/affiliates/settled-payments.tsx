@@ -71,6 +71,7 @@ function recordState(record: AffiliateSettlementRecord): { text: string; action:
     if (record.notificationStatus === 'sent') return { text: `${extended}、LINEで知らせました`, action: null }
     if (record.statementLinkState) return { text: `${extended}ました。${linkProblemText(record.statementLinkState)}。LINEの知らせは送れません`, action: null }
     if (record.notificationStatus === 'failed') return { text: `${extended}ました。LINEの知らせは送れませんでした`, action: record.notificationRetryable ? 'resend' : null }
+    if (record.notificationStatus === 'skipped') return { text: `${extended}ました。LINEにつながっていないため知らせていません`, action: null }
     return { text: `${extended}ました。知らせが届いたか確認できません。本人に確かめてください`, action: null }
   }
   if (record.notificationRecorded === false) return { text: '明細は作りました。知らせたかは記録がありません', action: null }
@@ -162,7 +163,9 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
       if (action === 'extend') {
         notifyToast(response.notificationStatus === 'sent'
           ? `${person.name} の明細の期限を延ばし、LINEで知らせました。`
-          : `${person.name} の明細の期限は延ばしました。LINEの知らせを確かめてください。`)
+          : response.notificationStatus === 'skipped'
+            ? `${person.name} の明細の期限は延ばしました。LINEにつながっていないため知らせていません。`
+            : `${person.name} の明細の期限は延ばしました。LINEの知らせを確かめてください。`)
       } else if (response.notificationStatus === 'sent') {
         notifyToast(action !== 'resend' ? `${person.name} の支払明細を作り、LINEで知らせました。`
           : response.notificationAttempted === false ? `${person.name} へのLINEの知らせは、すでに送れていました。`
