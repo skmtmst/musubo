@@ -639,7 +639,7 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   const both=[{kind:'option',value:'なし'},{kind:'option',value:'えび'}];
   const held=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_both_hold',allergies:both});
   expect(held.status).toBe(400);
-  expect(await held.json()).toMatchObject({code:'allergy_none_with_others',message:'「なし」とほかのアレルギーは一緒に選べません'});
+  expect(await held.json()).toMatchObject({code:'allergy_none_with_others',message:'「アレルギーなし」とほかのアレルギーは一緒に選べません'});
   const {data:h}=await read(await hold('allergy_both_confirm'));
   const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,allergies:both});
   expect(response.status).toBe(400);
@@ -652,7 +652,7 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
   const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,allergies:[{kind:'option',value:'なし'}]});
   expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({code:'allergy_none_with_others',message:'お店に「えび」の記録があるため、「なし」は選べません'});
+  expect(await response.json()).toMatchObject({code:'allergy_none_with_others',message:'お店に「えび」の記録があるため、「アレルギーなし」は選べません'});
  });
  it('「そのほか」の空・長さは整えた後の文字で数え、候補の変更とは別の code で断る',async()=>{
   const {data:h}=await read(await hold('allergy_other_text'));

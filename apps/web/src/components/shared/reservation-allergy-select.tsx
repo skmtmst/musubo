@@ -186,7 +186,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
       if (epoch.current === ticket) { creating.current = false; setSaving(false) }
     }
   }
-  if (viewing) return <TextField aria-label="アレルギー" readOnly value={classifyAllergy(values).state === 'none' ? 'なし（確認済み）' : restaurantReservationAllergyLabels(values).join('、') || '未設定'} />
+  if (viewing) return <TextField aria-label="アレルギー" readOnly value={classifyAllergy(values).state === 'none' ? 'アレルギーなし（確認済み）' : restaurantReservationAllergyLabels(values).join('、') || '未設定'} />
   const unlinkedAdmin = !accountId && canAdministerRole(role)
   const trimmedQuery = query.trim()
   const pendingNormalized = editable && options && !saving && !filterPicked && trimmedQuery ? normalizeAllergen(trimmedQuery, options) : ''
@@ -197,12 +197,12 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
   const pendingSavedLabel = !pendingNormalized || pendingAlreadySelected || pendingNormalized.length > 100
     ? null
     : pendingNormalized === 'なし'
-      ? 'なし（確認済み）'
+      ? 'アレルギーなし（確認済み）'
       : options?.includes(pendingNormalized)
         ? pendingNormalized
         : `その他：${pendingNormalized}`
   return <>
-    <MultiSelect rootElementRef={rootRef} aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:normalizeAllergen(item.value) === 'なし' ? 'なし（確認済み）' : restaurantReservationAllergyLabels([item])[0] }))}
+    <MultiSelect rootElementRef={rootRef} aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:normalizeAllergen(item.value) === 'なし' ? 'アレルギーなし（確認済み）' : restaurantReservationAllergyLabels([item])[0] }))}
       values={values.map(key)} query={query} onQueryChange={next => { queryRef.current = next; filterPickedRef.current = false; setFilterPicked(false); setQuery(next) }}
       onChange={keys => {
         if (keys.length > values.length && queryRef.current.trim() !== '') {

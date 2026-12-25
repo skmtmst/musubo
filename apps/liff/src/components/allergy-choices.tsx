@@ -2,9 +2,9 @@ import { allergyTextLength } from '@line-crm/shared';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChoiceInput, FieldCount, FormChoiceRow, FormPickerButton, TextInput } from './forms/controls.js';
 import ConfirmDialog from './ui/confirm-dialog.js';
-import { ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyDraftItems, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
+import { ALLERGY_NONE, ALLERGY_NONE_LABEL, ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyDraftItems, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
 
-const HINT = '複数選べます。ない方は「なし」を選んでください';
+const HINT = '複数選べます。ない方は「アレルギーなし」を選んでください';
 
 /**
  * アレルギーの欄（お客さまの画面）。フォームには押す欄だけを置き、押すと下の窓で選ぶ。
@@ -112,7 +112,7 @@ function AllergySheet({ options, initial, onClose, onDecide }: {
             return (
               <FormChoiceRow key={option} selected={checked}>
                 <ChoiceInput type="checkbox" checked={checked} onChange={() => change(toggleAllergyChoice(draft, option))} />
-                <span className="whitespace-nowrap">{option}</span>
+                <span className="whitespace-nowrap">{option === ALLERGY_NONE ? ALLERGY_NONE_LABEL : option}</span>
               </FormChoiceRow>
             );
           })}

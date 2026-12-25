@@ -77,7 +77,7 @@ describe('必須のアレルギーの確かめ（画面とサーバーで同じ�
 
 describe('「なし」はほかと一緒に入れられない（全部の入口が通る関数）', () => {
   it('「なし」と品目を一緒に送ると、理由を分けて断る', () => {
-    expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }, { kind: 'option', value: 'えび' }], ['えび'])).toEqual({ ok: false, reason: 'none_with_others', message: '「なし」とほかのアレルギーは一緒に選べません' });
+    expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }, { kind: 'option', value: 'えび' }], ['えび'])).toEqual({ ok: false, reason: 'none_with_others', message: '「アレルギーなし」とほかのアレルギーは一緒に選べません' });
     expect(validateRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }, { kind: 'other', value: 'キウイ' }], ['えび'])).toMatchObject({ ok: false, reason: 'none_with_others' });
   });
   it('自由に書いた「なし」の言い方は「なし」に整え、ほかと一緒なら同じ排他で断る', () => {
@@ -113,7 +113,7 @@ describe('「なし」はほかと一緒に入れられない（全部の入口�
     expect(validateRestaurantReservationAllergies([{ kind: 'other', value: 'その他：' }], ['卵'])).toMatchObject({ ok: false, reason: 'other_text', message: 'そのほかのアレルギーを書いてください' });
   });
   it('お店の記録に「なし」を足すと止め、お店の「なし」に品目を足すと、お店の記録も品目も残す（品目ありとして見せる）', () => {
-    expect(mergeRestaurantReservationAllergies([{ kind: 'option', value: 'えび' }], [{ kind: 'option', value: 'なし' }])).toEqual({ ok: false, reason: 'none_with_others', message: 'お店に「えび」の記録があるため、「なし」は選べません' });
+    expect(mergeRestaurantReservationAllergies([{ kind: 'option', value: 'えび' }], [{ kind: 'option', value: 'なし' }])).toEqual({ ok: false, reason: 'none_with_others', message: 'お店に「えび」の記録があるため、「アレルギーなし」は選べません' });
     expect(mergeRestaurantReservationAllergies([{ kind: 'option', value: 'なし' }], [{ kind: 'option', value: '卵' }])).toEqual({ ok: true, values: [{ kind: 'option', value: 'なし' }, { kind: 'option', value: '卵' }] });
     expect(restaurantReservationAllergyLabels([{ kind: 'option', value: 'なし' }, { kind: 'option', value: '卵' }])).toEqual(['卵']);
     expect(mergeRestaurantReservationAllergies([], [{ kind: 'option', value: 'なし' }])).toEqual({ ok: true, values: [{ kind: 'option', value: 'なし' }] });

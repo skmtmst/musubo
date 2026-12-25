@@ -47,7 +47,7 @@ export const RESTAURANT_RESERVATION_ALLERGY_CODES = {
   other_text: 'invalid_allergy_text',
   none_with_others: 'allergy_none_with_others',
 } as const;
-const NONE_WITH_OTHERS = '「なし」とほかのアレルギーは一緒に選べません';
+const NONE_WITH_OTHERS = '「アレルギーなし」とほかのアレルギーは一緒に選べません';
 
 /**
  * 予約のアレルギーを整えて確かめる（お客さまの確定・仮押さえ・管理画面の手入力・電話・ウォークイン・詳細の編集・前の画面の文字の全部が通る）。
@@ -97,7 +97,7 @@ export function mergeRestaurantReservationAllergies(existing: readonly Restauran
   const merged = [...existing];
   for (const item of requested) if (!merged.some(current => sameAllergen(current.value, item.value))) merged.push(item);
   const items = merged.filter(item => !isNone(item));
-  if (items.length && requested.some(isNone)) return { ok: false, reason: 'none_with_others', message: `お店に「${restaurantReservationAllergyLabels(items).join('、')}」の記録があるため、「なし」は選べません` };
+  if (items.length && requested.some(isNone)) return { ok: false, reason: 'none_with_others', message: `お店に「${restaurantReservationAllergyLabels(items).join('、')}」の記録があるため、「アレルギーなし」は選べません` };
   if (merged.length > 32) return { ok: false, reason: 'invalid', message: 'アレルギーは32個まで選べます' };
   // お店の「なし」に品目が足された時は、お店の記録も品目も残す（見せ方・注意は品目ありとして扱う）。
   return { ok: true, values: merged };

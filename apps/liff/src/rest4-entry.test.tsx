@@ -253,7 +253,7 @@ it('終わりの画面で選んだ物が断られたら、書き方・「なし�
   formBookingFailure = () => {
     calls += 1;
     if (calls === 1) return reply({ success: false, code: 'allergy_required', message: 'アレルギーを選んでください', allergyLabel: 'アレルギー', allergyOptions: ['卵', 'そば'] }, 400);
-    if (calls === 2) return reply({ success: false, error: 'allergy_none_with_others', code: 'allergy_none_with_others', message: 'お店に「えび」の記録があるため、「なし」は選べません' }, 400);
+    if (calls === 2) return reply({ success: false, error: 'allergy_none_with_others', code: 'allergy_none_with_others', message: 'お店に「えび」の記録があるため、「アレルギーなし」は選べません' }, 400);
     if (calls === 3) return reply({ success: false, error: 'allergy_option_unavailable', code: 'allergy_option_unavailable', message: 'お店のアレルギーの選択肢が変わりました' }, 400);
     return reply({ success: true, data: booking('confirmed') });
   };
@@ -268,10 +268,11 @@ it('終わりの画面で選んだ物が断られたら、書き方・「なし�
     fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   };
-  await pick('なし');
+  await pick('アレルギーなし');
+  expect(screen.getByRole('button', { name: /アレルギー/ }).textContent).toContain('アレルギーなし');
   fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
   // 矛盾の理由は欄の下に1回だけ。見出しはそのまま、候補の変更とは言わない
-  expect(await screen.findAllByText('お店に「えび」の記録があるため、「なし」は選べません')).toHaveLength(1);
+  expect(await screen.findAllByText('お店に「えび」の記録があるため、「アレルギーなし」は選べません')).toHaveLength(1);
   expect(screen.getByText('ご予約にはアレルギーの回答が必要です。選んでから予約してください。')).toBeTruthy();
   expect(screen.queryByText(/選択肢が変わりました/)).toBeNull();
   await pick('卵');
