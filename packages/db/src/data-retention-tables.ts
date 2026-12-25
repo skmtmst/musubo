@@ -265,11 +265,22 @@ function keepingReferences(table: string): RetentionForeignKey[] {
  * `?` は使わない。
  */
 export function purgeKeepReferencedCondition(table: string): string {
-  return keepingReferences(table).map((edge) => {
+  const terms = keepingReferences(table).map((edge) => {
     const match = edge.columns.map((column, index) => `purge_ref.${column} = ${table}.${edge.parentColumns[index]}`);
     if (edge.child === table) match.push(`purge_ref.rowid <> ${table}.rowid`);
-    return ` AND NOT EXISTS (SELECT 1 FROM ${edge.child} AS purge_ref WHERE ${match.join(' AND ')})`;
-  }).join('');
+    return `NOT EXISTS (SELECT 1 FROM ${edge.child} AS purge_ref WHERE ${match.join(' AND ')})`;
+  });
+  return terms.length ? ` AND ${allOf(terms)}` : '';
+}
+
+/**
+ * 条件を AND で二分木に組む。D1 は式の深さを100段までに制限していて、
+ * `a AND b AND c ...` と横に並べると40本ほどで上限に当たる（指される表の多い line_accounts は170本を超える）。
+ */
+function allOf(terms: string[]): string {
+  if (terms.length === 1) return terms[0];
+  const half = Math.ceil(terms.length / 2);
+  return `(${allOf(terms.slice(0, half))} AND ${allOf(terms.slice(half))})`;
 }
 
 /** 同じ表の別の行が指していて、指す側から順に消す必要がある表か。 */
