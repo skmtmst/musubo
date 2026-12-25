@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import IconButton from '@/components/shared/icon-button'
 import { createCornerCharacter } from './character'
 import styles from './musubot.module.css'
 import { hasRoomToStroll } from './surroundings'
@@ -27,9 +28,14 @@ export function CornerHome({ onOpen, recheckRef }: { onOpen: () => void; recheck
   return (
     <div className={styles.home}>
       <svg ref={svg} viewBox="0 0 230 210" aria-hidden="true" className={styles.corner} />
-      <button type="button" className={styles.call} aria-label="むすぼんに聞く" title="むすぼんに聞く" onClick={onOpen}>
-        <span aria-hidden="true" className={styles.mark}>?</span>
-      </button>
+      {/* キャラのどこを押しても開く。読み上げとキーボードは、中の「?」のボタンを使う。 */}
+      <div className={styles.call} onClick={onOpen}>
+        <div className={styles.callButton}>
+          <IconButton variant="plain" aria-label="むすぼんに聞く" title="むすぼんに聞く">
+            <span aria-hidden="true" className={styles.mark}>?</span>
+          </IconButton>
+        </div>
+      </div>
     </div>
   )
 }

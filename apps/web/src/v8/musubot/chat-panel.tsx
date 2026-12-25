@@ -128,8 +128,8 @@ export function ChatPanel({ chat, standRef, onFold, onClose, onPoint, onRest }: 
         <Button type="submit" variant="primary">聞く</Button>
       </form>
       <footer className={styles.footer}>
-        <button type="button" onClick={onPoint}>画面のボタンを聞く</button>
-        <button type="button" onClick={onRest}>しまう</button>
+        <Button variant="text" textTone="quiet" onClick={onPoint}>画面のボタンを聞く</Button>
+        <Button variant="text" textTone="quiet" onClick={onRest}>しまう</Button>
       </footer>
     </section>
   )

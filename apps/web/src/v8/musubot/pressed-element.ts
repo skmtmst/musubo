@@ -30,7 +30,7 @@ function headingsAround(element: Element): string[] {
     const heading = box.getAttribute('aria-label') || box.querySelector('h1, h2, h3')?.textContent?.trim()
     if (heading) headings.push(heading)
   }
-  const tab = document.querySelector('main [role="tab"][aria-selected="true"]')?.textContent?.trim()
+  const tab = document.querySelector('main [aria-selected="true"]')?.textContent?.trim()
   return tab ? [...headings, tab] : headings
 }
 

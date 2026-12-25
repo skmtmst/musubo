@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { findFreeLift, type Box } from './placement'
 
 /** 押せる物・書き込む物。むすぼんが上に乗ってはいけない相手。 */
-export const PRESSABLE = 'button, a[href], input, select, textarea, summary, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"], [role="link"]'
+export const PRESSABLE = [
+  'button', 'a[href]', 'input', 'select', 'textarea', 'summary',
+  ...['button', 'tab', 'switch', 'checkbox', 'menuitem', 'link'].map((role) => `[role="${role}"]`),
+].join(', ')
 const GUIDE = '[role="region"][aria-label="はじめの設定ガイド"]'
 const TOAST = '[data-toast]:not([data-closing])'
 const OWN = '[data-musubot]'
@@ -115,7 +118,7 @@ function hasOwnText(element: Element): boolean {
 /** 丸窓の外へ出て歩いてよいか。足元に文字・画像・押す物が1つも無い時だけ。 */
 export function hasRoomToStroll(wide: boolean): boolean {
   if (window.innerWidth < STROLL_MIN_WIDTH || typeof document.elementFromPoint !== 'function') return false
-  if (document.querySelector(`${TOAST}, ${GUIDE}, [aria-modal="true"]`)) return false
+  if (document.querySelector(`${TOAST}, ${GUIDE}`) || document.querySelector('[aria-modal="true"]')) return false
   const right = window.innerWidth - 1
   const bottom = window.innerHeight - 1
   for (let x = right; x > right - (wide ? STROLL.wideWidth : STROLL.width); x -= STROLL.step) {
