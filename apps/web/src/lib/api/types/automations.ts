@@ -122,9 +122,9 @@ export type AutomationTemplateSummary = {
 
 export type AutomationDraftAction = {
   id: string
-  type: 'add_tag' | 'start_scenario' | 'send_message' | 'common_action' | 'notify_staff' | 'wait'
+  type: 'add_tag' | 'start_scenario' | 'send_message' | 'common_action' | 'notify_staff' | 'wait' | (string & {})
   params: Record<string, unknown>
-  onFailure: 'stop'
+  onFailure: 'stop' | 'continue'
 }
 
 export type AutomationDraftDetail = {
