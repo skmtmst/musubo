@@ -3045,6 +3045,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   }
   const restaurantSettings = method === 'GET' ? {
     '/api/restaurant-test/opening-hours': RESTAURANT_OPENING_HOURS,
+    '/api/restaurant-test/service-period-boundary': { storeId: query.get('storeId') || 'store-sby', dinnerFromMinute: null, defaultDinnerFromMinute: 900, revision: 0 },
     '/api/restaurant-test/close-notification-settings': { ...RESTAURANT_CLOSE_NOTIFICATION, storeId: query.get('storeId') || 'store-sby' },
     '/api/restaurant-test/table-auto-assignment-settings': { enabled: true, version: 0 },
   } : null

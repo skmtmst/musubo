@@ -123,6 +123,7 @@
 /* 道具を渡さない画面で、広い板に空の段を出さない。 */
 :global(:root) .toolbar[data-collapsed-only] { display: none; }
 :global(:root) .listBody { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+:global(:root) .listBody:not([data-dialog-layout]) { container: v8-list-body / inline-size; }
 :global(:root) [data-page-template='dashboard'] .heading { padding-bottom: var(--tpl-head-pad-bottom); }
 :global(:root) .dashboardRow { display: flex; min-width: 0; border-bottom: 1px solid var(--color-hairline); }
 :global(:root) .dashboardContent { display: contents; }
@@ -380,6 +381,12 @@
   :global(:root) .inboxList { width: 348px; }
   :global(:root) .settings { flex-direction: column; gap: var(--polish-space-card); }
   :global(:root) .settingsNav { width: 100%; flex-direction: row; flex-wrap: wrap; }
+}
+/* 右の見本と横に並ぶ一覧の本文など、一覧の領域自体が 1100 未満のときもフォルダ列を選択欄へ畳む。 */
+@container v8-list-body (max-width: 1099px) {
+  :global(:root) .listBody:not([data-dialog-layout]) .folders { display: none; }
+  :global(:root) .listBody:not([data-dialog-layout]) .collapsedFolders { display: flex; align-items: center; gap: var(--polish-space-row); }
+  :global(:root) .listBody:not([data-dialog-layout]) .toolbar[data-collapsed-only] { display: flex; }
 }
 @media (max-width: 1023px) {
   :global(:root) .frame:not([data-standalone]) { margin: 0; width: 100%; min-height: 0; }
