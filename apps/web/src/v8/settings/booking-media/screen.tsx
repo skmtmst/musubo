@@ -45,7 +45,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { formatNumber } from '@/lib/format'
 import { useBookingMediaStoreSelection } from './use-store-selection'
-import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from '@/v8/restaurant/inventory/public/channels/index'
+import { channelStatus, MailForwardDialog, MEDIA_ORDER, type IntakeAddressState, type RestaurantChannel } from '@/v8/restaurant/inventory/public/channels/index'
 import { formatAt } from '@/v8/restaurant/inventory/public/format/index'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 
@@ -75,6 +75,7 @@ export type ChannelState = {
   code: string
   status?: RestaurantChannel['status']
   verification?: RestaurantChannel['verification']
+  storeCode?: string | null
   todayCount?: number | null
   lastReceivedAt?: string | null
   daysWithoutReceipt?: number | null
@@ -102,12 +103,15 @@ type ResumingTarget = {
   alreadyEnabled: boolean
 }
 
+/** Google の予約は専用の画面で扱う。 */
+const isGoogleMedium = (code: string) => code === 'google' || code === 'google_reservation'
+
 /** 予約メールの取り込みを店舗×媒体ごとに止める・再開できる媒体か。 */
 export function isEmailImportTarget(
   row: Pick<MediaRow, 'acceptsReservations' | 'code' | 'emailImportSupported'>,
   channel: ChannelState | undefined,
 ): boolean {
-  if (!row.acceptsReservations || row.code === 'google' || row.code === 'google_reservation') return false
+  if (!row.acceptsReservations || isGoogleMedium(row.code)) return false
   if (typeof row.emailImportSupported === 'boolean') return row.emailImportSupported
   if (typeof channel?.emailImportSupported === 'boolean') return channel.emailImportSupported
   return false
@@ -131,6 +135,10 @@ export function checkHttpsUrl(value: string): { ok: true; value: string | null }
 export function shortUrl(url: string): string {
   return url.replace(/^https:\/\//, '')
 }
+
+/** 候補に無い媒体を、名前を入れて足す時の値。 */
+const OTHER_MEDIUM = 'other-medium'
+const NEW_MEDIUM_NOTE = '予約を受けないグルメ媒体（口コミ・紹介のサイトなど）を足します。予約メールは取り込みません。予約サイトは、予約メールを取り込むと自動で現れます。足したら行の「…」から URL を入れます。'
 
 /** グルメ媒体のコード（gourmet_ で始まる英小文字・数字）。名前からは作れないので時刻から作る。 */
 export function gourmetCode(now = Date.now()): string {
@@ -241,6 +249,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const [editErrors, setEditErrors] = useState<{ page?: string; login?: string }>({})
   const [adding, setAdding] = useState(false)
   const [addName, setAddName] = useState('')
+  const [addCode, setAddCode] = useState('')
   const [addError, setAddError] = useState('')
   const [addNameError, setAddNameError] = useState('')
   const [addBusy, setAddBusy] = useState(false)
@@ -257,20 +266,27 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const [resumeHeldAction, setResumeHeldAction] = useState<'import' | 'archive'>('import')
   const [resumeError, setResumeError] = useState('')
   const [togglingCode, setTogglingCode] = useState<string | null>(null)
+  /* 一休をつなぐ窓（店のメールからの自動転送）。 */
+  const [forwarding, setForwarding] = useState(false)
+  const [intake, setIntake] = useState<IntakeAddressState>({ status: 'loading' })
+  const [issuing, setIssuing] = useState(false)
 
   /*
    * WEB005：読み直し（媒体を足したあとなど）は、まだ保存していない行の入力を消さない。
    * 入力中の行は自分の入力と版を残し、ほかの行だけサーバーの値にする。
+   * 窓を開いている間の読み直し（background）は、失敗や競合の表示に触れない。遅れて届いた古い答えは捨てる。
    */
-  const load = useCallback(async (options?: { keepEdits?: boolean }) => {
+  const loadSeq = useRef(0)
+  const load = useCallback(async (options?: { keepEdits?: boolean; background?: boolean }) => {
     if (!selectedAccountId || !storeId) return
+    const seq = ++loadSeq.current
     try {
       const [links, channelRows] = await Promise.all([
         restaurantTestApi.mediaLinks(selectedAccountId, storeId),
         fetchApi<{ success: true; data: ChannelState[] }>(`/api/restaurant-test/channels?account_id=${encodeURIComponent(selectedAccountId)}&storeId=${encodeURIComponent(storeId)}`)
           .then((res) => res.data),
       ])
-      if (!mounted.current) return
+      if (!mounted.current || seq !== loadSeq.current) return
       const next = links.data.map((row) => ({
         code: row.code,
         name: row.name,
@@ -287,9 +303,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         setRows(next)
       }
       loadedMedia.current = true
-      setSaved(next); setChannels(channelRows); setLoadError(null); setConflict(false)
+      setSaved(next); setChannels(channelRows); setLoadError(null)
+      if (!options?.background) setConflict(false)
     } catch (caught) {
-      if (!mounted.current) return
+      if (!mounted.current || options?.background || seq !== loadSeq.current) return
       if (isStoreMismatch(caught)) await storeSelection.recheckContext()
       if (!mounted.current) return
       const fieldFailure = saveErrors.capture(caught)
@@ -357,8 +374,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   /* 保存していない変更があるまま離れるときは確かめる。 */
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: changes > 0, busy: saving })
 
+  const ikyu = channels.find((item) => item.code === 'ikyu')
+  const ikyuConnected = ikyu?.verification?.status === 'connected' || Boolean(ikyu?.lastReceivedAt)
   /* お知らせの対象は、この画面に出ている予約サイトだけ（使っていないサイトの分まで知らせない）。止める時は、出ていない分もまとめて止める。 */
-  const listed = rows.filter((row) => row.acceptsReservations && (isEmailImportTarget(row, channels.find((item) => item.code === row.code)) || row.pageUrl || row.loginUrl))
+  const listed = rows.filter((row) => row.acceptsReservations && ((isEmailImportTarget(row, channels.find((item) => item.code === row.code)) && (row.code !== 'ikyu' || ikyuConnected)) || row.pageUrl || row.loginUrl))
   const bookable = listed.length ? listed : rows.filter((row) => row.acceptsReservations)
   const closeOn = rows.some((row) => row.acceptsReservations && row.closeOnBooking)
   const setRow = (code: string, patch: Partial<MediaRow>) => setRows((list) => list.map((row) => (row.code === code ? { ...row, ...patch } : row)))
@@ -371,10 +390,12 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     if (!editing) return
     const page = checkHttpsUrl(editPage)
     const login = checkHttpsUrl(editLogin)
-    const errors = { page: !page.ok ? page.message : undefined, login: !login.ok ? login.message : undefined }
+    /* 候補から選んだ媒体は、どちらかの URL が入って初めて一覧に並ぶ。空のまま閉じて何も起きないのを防ぐ。 */
+    const nothingToAdd = page.ok && login.ok && !page.value && !login.value && addableRows.some((row) => row.code === editing.code)
+    const errors = { page: !page.ok ? page.message : nothingToAdd ? 'どちらかの URL を入れてください' : undefined, login: !login.ok ? login.message : undefined }
     setEditErrors(errors)
-    if (!page.ok || !login.ok) {
-      const field = document.getElementById(!page.ok ? 'media-page-url' : 'media-login-url')
+    if (!page.ok || !login.ok || nothingToAdd) {
+      const field = document.getElementById(!page.ok || nothingToAdd ? 'media-page-url' : 'media-login-url')
       field?.focus(); field?.scrollIntoView({ block: 'center' })
       return
     }
@@ -411,6 +432,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const save = async () => {
     if (!selectedAccountId || !storeId || changes === 0) return
     setSaving(true); setSaveError('')
+    loadSeq.current += 1
     try {
       for (const row of dirty) {
         const res = await restaurantTestApi.saveMediaLink(selectedAccountId, row.code, {
@@ -458,6 +480,13 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     } finally {
       setSaving(false)
     }
+  }
+
+  const refreshForward = useCallback(() => { void load({ keepEdits: true, background: true }) }, [load])
+  const startForward = (verificationId: string) => {
+    if (!canManage || !selectedAccountId || !storeId) return
+    void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'POST', body: JSON.stringify({ storeId }) })
+      .finally(() => { if (mounted.current) void load({ keepEdits: true, background: true }) }).catch(() => undefined)
   }
 
   const askLink = () => setLinkAsked(true)
@@ -632,6 +661,33 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     .sort((a, b) => mediaOrder(a.code) - mediaOrder(b.code))
   const otherRows = rows.filter((row) => !connectedRows.includes(row) && (row.code.startsWith('gourmet_') || row.pageUrl || row.loginUrl || dirty.some((item) => item.code === row.code)))
 
+  /* まだリンクが無い媒体は「媒体を足す」の候補にする。Google は専用の画面があるので出さない。 */
+  const addableRows = rows.filter((row) => !isGoogleMedium(row.code) && !connectedRows.includes(row) && !otherRows.includes(row))
+  const addingRow = addableRows.find((row) => row.code === addCode)
+  const addsOther = !addingRow
+  const confirmAdd = () => {
+    if (!addingRow) return addMedium()
+    setAdding(false)
+    openEdit(addingRow)
+  }
+
+  const openForward = () => {
+    if (!canManage || !selectedAccountId || !storeId) return
+    setForwarding(true)
+    setIntake({ status: 'loading' })
+    void restaurantTestApi.listIntakeAddresses(selectedAccountId, storeId)
+      .then((res) => { if (mounted.current) setIntake(res.data?.[0] ? { status: 'ready', address: res.data[0].address } : { status: 'none' }) })
+      .catch(() => { if (mounted.current) setIntake({ status: 'error' }) })
+  }
+  const issueAddress = () => {
+    if (!canManage || !selectedAccountId || !storeId || issuing) return
+    setIssuing(true)
+    void restaurantTestApi.issueIntakeAddress(selectedAccountId, storeId)
+      .then((res) => { if (mounted.current && res.data?.address) setIntake({ status: 'ready', address: res.data.address }) })
+      .catch((caught: unknown) => { if (mounted.current) { setForwarding(false); setSaveError(withPermissionFailure(caught, '取り込みアドレスを発行できませんでした。', 'store')) } })
+      .finally(() => { if (mounted.current) setIssuing(false) })
+  }
+
   let table
   if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
   else if (!saved) table = <ListState kind="loading" />
@@ -658,10 +714,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   : state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />
             const preparing = !channel || (channel.status === 'preparing' && channel.verification?.status !== 'connected')
             const changed = dirty.some((d) => d.code === row.code)
+            const connect = row.code === 'ikyu' && preparing && enabled ? <PermissionGatedButton size="compact" allowed={canManage} onClick={openForward}>{channel?.verification ? 'つづける' : 'つなぐ'}</PermissionGatedButton> : null
             return (
               <Tr key={row.code} data-dirty={changed || undefined}>
-                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{connection}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
-                <Td className={styles.stateCell}>{connection}</Td>
+                <Td><MediaName name={row.name} /><span className={styles.mobileState}>{connection}{connect ? <span>{connect}</span> : null}<span className={styles.text}>{preparing ? null : `最後 ${channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}・今日 ${channel?.todayCount == null ? '—' : `${formatNumber(channel.todayCount)}件`}`}</span></span></Td>
+                <Td className={styles.stateCell}>{connect ? <span className={styles.connectState}>{connection}{connect}</span> : connection}</Td>
                 <Td className={styles.stateCell}>{preparing ? <EmptyCell /> : channel?.lastReceivedAt ? formatAt(channel.lastReceivedAt) : 'まだ'}</Td>
                 <Td className={styles.stateCell}>{preparing || channel?.todayCount == null ? <EmptyCell /> : `${formatNumber(channel.todayCount)}件`}</Td>
                 <Td className={styles.colMenu}>
@@ -671,6 +728,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                     menuButtonProps={togglingCode !== null || (!canManage && !lockReason) ? { disabled: true } : undefined}
                     menuItems={canManage ? [
                       { id: 'edit', label: 'リンクを変更する', onSelect: () => openEdit(row) },
+                      ...(row.code === 'ikyu' && enabled ? [{ id: 'forward', label: 'つなぎ方を見る', onSelect: openForward }] : []),
                       ...(enabled && heldCount > 0 ? [{ id: 'held', label: `保留の ${formatNumber(heldCount)} 通を取り込む`, onSelect: () => openResumeDialog(row, channel) }] : []),
                       enabled
                         ? { id: 'disconnect', group: 'destructive' as const, label: '接続解除', onSelect: () => setStopping(row) }
@@ -757,7 +815,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               title="ほかの媒体のリンク"
               help="予約は取り込まず、リンクだけを持つ媒体です。ダッシュボードの「予約サイト・グルメ媒体」から開けます。"
               helpLabel="ほかの媒体のリンクの説明"
-              actions={<PermissionGatedButton size="compact" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
+              actions={<PermissionGatedButton size="compact" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddCode(addableRows[0]?.code ?? ''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
             />
             {otherRows.length === 0 ? <p className={styles.text}>まだありません。</p> : <ul className={styles.linkList}>
               {otherRows.map((row) => <li key={row.code} className={styles.linkRow} data-dirty={dirty.some((item) => item.code === row.code) || undefined}>
@@ -868,6 +926,22 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       {navigationLeaveDialog}
       {storeLeaveDialog}
 
+      <MailForwardDialog
+        open={forwarding}
+        intake={intake}
+        lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt) : null}
+        onRetry={openForward}
+        onRefresh={refreshForward}
+        verification={ikyu?.verification}
+        connected={ikyuConnected}
+        issuing={issuing}
+        onIssue={issueAddress}
+        onStart={startForward}
+        storeCode={ikyu?.storeCode}
+        onSaveStoreCode={(storeCode) => restaurantTestApi.saveMediaStoreCode(selectedAccountId ?? '', 'ikyu', { storeId: storeId ?? '', storeCode }).then(refreshForward)}
+        onClose={() => setForwarding(false)}
+      />
+
       <Dialog
         open={!!editing}
         title={editing ? `${editing.name}の URL` : 'URL'}
@@ -975,18 +1049,21 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       <Dialog
         open={adding}
         title="媒体を足す"
-        description="予約を受けないグルメ媒体（口コミ・紹介のサイトなど）を足します。予約メールは取り込みません。予約サイトは、予約メールを取り込むと自動で現れます。足したら行の「…」から URL を入れます。"
-        confirmLabel="足す"
+        description={addableRows.length === 0 ? NEW_MEDIUM_NOTE : 'リンクだけを持つ媒体を足します。予約メールは取り込みません。'}
+        confirmLabel={addsOther ? '足す' : '次へ'}
         busy={addBusy}
-        confirmDisabled={!addName.trim()}
+        confirmDisabled={addsOther && !addName.trim()}
         confirmDisabledReason="媒体の名前を入れてください"
-        onConfirm={() => addMedium()}
+        onConfirm={() => confirmAdd()}
         onCancel={() => setAdding(false)}
         error={addError || undefined}
       >
-        <Field label="媒体の名前" htmlFor="media-name" required error={addNameError}>
+        {addableRows.length ? <Field label="媒体" required>
+          <Select aria-label="媒体" value={addCode} onChange={(value) => { setAddCode(value); setAddError(''); setAddNameError('') }} options={[...addableRows.map((row) => ({ value: row.code, label: row.name })), { value: OTHER_MEDIUM, label: 'そのほか' }]} />
+        </Field> : null}
+        {addsOther ? <Field label="媒体の名前" htmlFor="media-name" required error={addNameError}>
           <SaveErrorField names={["addName","add_name"]}><TextField id="media-name" value={addName} onChange={(event) => { setAddName(event.target.value); setAddNameError('') }} placeholder="例：OZmall" maxLength={100} /></SaveErrorField>
-        </Field>
+        </Field> : null}
       </Dialog>
     </></SaveErrorScope>
   )

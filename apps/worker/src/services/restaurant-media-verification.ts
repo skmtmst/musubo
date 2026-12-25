@@ -114,11 +114,15 @@ export async function recordMediaVerification(input: {
   return { id };
 }
 
-/** その媒体から確認メール以外のメールが届いたら、取り込みアドレスにつながったとみなす。 */
+/**
+ * その媒体から確認メール以外のメールが届いたら、取り込みアドレスにつながったとみなす。
+ * 接続済みの店でも、確認ページを開いた後に届いたら、残っている確認リンクを片付ける。
+ */
 export async function markMediaConnected(env: Env['Bindings'], storeId: string, mediaId: string): Promise<void> {
   await dbFor(env, storeId).prepare(`UPDATE rt_media_verifications
     SET status = 'connected', pin = NULL, url = NULL, connected_at = datetime('now'), updated_at = datetime('now')
-    WHERE store_id = ? AND media_id = ? AND status <> 'connected'`).bind(storeId, mediaId).run();
+    WHERE store_id = ? AND media_id = ?
+      AND (status <> 'connected' OR (url IS NOT NULL AND started_at IS NOT NULL))`).bind(storeId, mediaId).run();
 }
 
 const AUTO_OPEN_TIMEOUT_MS = 10_000;
@@ -167,6 +171,8 @@ export type MediaVerificationView = {
   expiresAt: string | null;
   startedAt: string | null;
   connectedAt: string | null;
+  /** Gmail の自動転送を申請したアドレス。 */
+  requester: string | null;
 };
 
 /**
@@ -184,31 +190,32 @@ export async function listMediaVerifications(
       WHERE store_id = ? AND status IN ('waiting', 'auto_failed') AND expires_at IS NOT NULL
         AND julianday(expires_at) <= julianday(?)`).bind(storeId, now),
     db.prepare(`UPDATE rt_media_verifications SET pin = NULL, url = NULL, updated_at = datetime('now')
-      WHERE store_id = ? AND status = 'checking' AND expires_at IS NOT NULL
+      WHERE store_id = ? AND status IN ('checking', 'connected') AND expires_at IS NOT NULL
         AND julianday(expires_at) <= julianday(?) AND (pin IS NOT NULL OR url IS NOT NULL)`).bind(storeId, now),
   ]);
   const { results } = await db.prepare(`SELECT id, media_id, method, status, pin, url, received_at, expires_at,
-      started_at, connected_at
+      started_at, connected_at, requester
     FROM rt_media_verifications WHERE store_id = ?`).bind(storeId).all<{
       id: string; media_id: string; method: MediaVerificationMethod; status: MediaVerificationStatus;
       pin: string | null; url: string | null; received_at: string; expires_at: string | null;
-      started_at: string | null; connected_at: string | null;
+      started_at: string | null; connected_at: string | null; requester: string | null;
     }>();
   return new Map(results.map((row) => [row.media_id, {
     id: row.id, method: row.method, status: row.status, pin: row.pin, url: row.url,
     receivedAt: row.received_at, expiresAt: row.expires_at, startedAt: row.started_at, connectedAt: row.connected_at,
+    requester: row.requester,
   }]));
 }
 
-/** 店が［コピー］［確認ページを開く］を押したら「確認中」にする。 */
+/** 店が［コピー］［確認ページを開く］を押したら「確認中」にする。接続済みの店は、開いた日時だけを残す。 */
 export async function startMediaVerification(
   env: Env['Bindings'],
   storeId: string,
   verificationId: string,
 ): Promise<boolean> {
   const result = await dbFor(env, storeId).prepare(`UPDATE rt_media_verifications
-    SET status = 'checking', started_at = COALESCE(started_at, datetime('now')), updated_at = datetime('now')
-    WHERE id = ? AND store_id = ? AND status IN ('waiting', 'checking', 'auto_failed')
+    SET status = CASE WHEN status = 'connected' THEN 'connected' ELSE 'checking' END, started_at = COALESCE(started_at, datetime('now')), updated_at = datetime('now')
+    WHERE id = ? AND store_id = ? AND (status IN ('waiting', 'checking', 'auto_failed') OR (status = 'connected' AND url IS NOT NULL))
       AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))`).bind(verificationId, storeId, new Date().toISOString()).run();
   return Boolean(result.meta.changes);
 }

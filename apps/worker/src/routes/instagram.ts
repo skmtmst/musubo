@@ -19,6 +19,7 @@ import {
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { removeInstagramAppReply, saveInstagramAppReplies } from '../services/instagram-app-replies.js';
+import { INSTAGRAM_ACCOUNT_ID_FIELDS, instagramAccountId, moveInstagramAccountId } from '../services/instagram-account-id.js';
 import { instagramDmPulledAtKey } from '../services/instagram-dm-pull.js';
 import {
   createSenderProfileExecutionBudget,
@@ -484,15 +485,16 @@ instagram.get(
         long.token,
         {
           fields:
-            'id,account_type,username,name,biography,profile_picture_url,followers_count,media_count',
+            `${INSTAGRAM_ACCOUNT_ID_FIELDS},account_type,username,name,biography,profile_picture_url,followers_count,media_count`,
         },
       );
-      // /me の文字列IDを優先する。認可応答の user_id は大きな JSON 数値で
+      // /me の文字列の番号を優先する。認可応答の user_id は大きな JSON 数値で
       // 返る場合があり、JavaScript で丸められると投稿先が存在しないIDになる。
       if (profile.account_type && !['BUSINESS','MEDIA_CREATOR','CREATOR'].includes(profile.account_type.toUpperCase()))
         throw new InstagramError('instagram_business_account_required', 403);
-      const profileId = typeof profile.id === 'string' ? profile.id : '';
-      const instagramId = /^\d{1,24}$/.test(profileId) ? profileId : short.userId;
+      const instagramId = instagramAccountId(profile) || short.userId;
+      // 前にアプリごとの番号で保存した接続とも、同じ相手として照合する。
+      const appScopedId = typeof profile.id === 'string' ? profile.id : instagramId;
       if (!/^\d{1,24}$/.test(instagramId))
         throw new InstagramError('instagram_business_account_required', 403);
       // 同じ統括なら複数のLINEアカウントで共有できる。別統括への接続は
@@ -501,11 +503,11 @@ instagram.get(
         `SELECT 1 FROM instagram_connections existing
          JOIN line_accounts old_account ON old_account.id=existing.line_account_id
          JOIN line_accounts new_account ON new_account.id=?
-         WHERE existing.instagram_id=? AND existing.line_account_id<>?
+         WHERE existing.instagram_id IN (?,?) AND existing.line_account_id<>?
            AND COALESCE(old_account.tenant_id,?)<>COALESCE(new_account.tenant_id,?)
          LIMIT 1`,
       )
-        .bind(id, instagramId, id, DEFAULT_TENANT_ID, DEFAULT_TENANT_ID)
+        .bind(id, instagramId, appScopedId, id, DEFAULT_TENANT_ID, DEFAULT_TENANT_ID)
         .first();
       if (otherConnection)
         throw new InstagramError('instagram_account_other_organization', 409);
@@ -530,16 +532,16 @@ instagram.get(
       // 同じLINEアカウントの別の接続が既にこのInstagramを持っているときは、
       // 772の一意索引に当たる前に理由の分かる形で止める。
       const duplicate = await c.env.DB.prepare(
-        'SELECT 1 FROM instagram_connections WHERE line_account_id=? AND instagram_id=? AND id<>? LIMIT 1',
+        'SELECT 1 FROM instagram_connections WHERE line_account_id=? AND instagram_id IN (?,?) AND id<>? LIMIT 1',
       )
-        .bind(id, instagramId, targetId)
+        .bind(id, instagramId, appScopedId, targetId)
         .first();
       if (duplicate)
         throw new InstagramError('instagram_account_already_connected', 409);
       const subscription = instagramCanMessage(grantedScopes) ? await subscribeInstagramMessages(cfg, long.token, c.env.META_APP_ID) : null;
       const now = new Date().toISOString();
       // 新規接続は末尾に追加し、先頭を使う既存の処理の宛先を変えない。並び順は保存と同じSQLで決める。
-      const result = await c.env.DB.prepare(
+      const save = c.env.DB.prepare(
         `INSERT INTO instagram_connections(id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,expires_at,data_access_expires_at,scopes,profile_json,refreshed_at,connected_by,sort_order) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM instagram_connections WHERE line_account_id=?) WHERE ?=0 OR EXISTS(SELECT 1 FROM instagram_connections WHERE id=?) ON CONFLICT(id) DO UPDATE SET page_id=excluded.page_id,instagram_id=excluded.instagram_id,page_name=excluded.page_name,username=excluded.username,page_token_encrypted=excluded.page_token_encrypted,user_token_encrypted=excluded.user_token_encrypted,expires_at=excluded.expires_at,data_access_expires_at=excluded.data_access_expires_at,scopes=excluded.scopes,profile_json=excluded.profile_json,posts_json=NULL,synced_at=NULL,refreshed_at=excluded.refreshed_at,connected_by=excluded.connected_by,version=version+1 WHERE version=?`,
       )
         .bind(
@@ -561,9 +563,10 @@ instagram.get(
           expectedVersion,
           targetId,
           expectedVersion,
-        )
-        .run();
-      if (!result.meta.changes)
+        );
+      const [result] = await c.env.DB.batch([save, ...(target && target.instagram_id === appScopedId
+        ? moveInstagramAccountId(c.env.DB, { connectionId: targetId, lineAccountId: id, from: target.instagram_id, to: instagramId }) : [])]);
+      if (!result!.meta.changes)
         throw new InstagramError('version_conflict', 409);
       if (subscription) await saveEchoSubscription(c, id, targetId, subscription.echoSubscribed);
       await c.env.DB.prepare(
@@ -612,10 +615,10 @@ instagram.post(
     );
     // 既に保存された丸め済みIDも、接続確認時に同じ合鍵の /me から修復する。
     const profile = await instagramGraph<InstagramProfile>(cfg, 'me', long.token, {
-      fields: 'id,username',
+      fields: `${INSTAGRAM_ACCOUNT_ID_FIELDS},username`,
     });
-    const exactId = typeof profile.id === 'string' ? profile.id : '';
-    if (!/^\d{1,24}$/.test(exactId))
+    const exactId = instagramAccountId(profile, r.instagram_id);
+    if (!exactId)
       throw new InstagramError('instagram_business_account_required', 403);
     const subscription = instagramCanMessage(r.scopes) ? await subscribeInstagramMessages(cfg, long.token, c.env.META_APP_ID) : null;
     // 合鍵は1本だけなので、2つの列へ同じものを入れ直す。
@@ -625,7 +628,7 @@ instagram.post(
       ),
       user = token;
     // 延長したのはこの接続の合鍵だけ。同じLINEアカウントの別の接続は触らない。
-    const saved = await c.env.DB.prepare(
+    const save = c.env.DB.prepare(
       'UPDATE instagram_connections SET page_id=?,instagram_id=?,page_token_encrypted=?,user_token_encrypted=?,expires_at=?,data_access_expires_at=?,scopes=?,refreshed_at=?,version=version+1 WHERE id=? AND version=?',
     )
       .bind(
@@ -640,9 +643,10 @@ instagram.post(
         new Date().toISOString(),
         r.id,
         r.version,
-      )
-      .run();
-    if (!saved.meta.changes) throw new InstagramError('version_conflict', 409);
+      );
+    const [saved] = await c.env.DB.batch([save,
+      ...moveInstagramAccountId(c.env.DB, { connectionId: r.id, lineAccountId: id, from: r.instagram_id, to: exactId })]);
+    if (!saved!.meta.changes) throw new InstagramError('version_conflict', 409);
     if (subscription) await saveEchoSubscription(c, id, r.id, subscription.echoSubscribed);
     return c.json({
       success: true,
