@@ -15,6 +15,7 @@ import {reverseMilestoneEntry} from './visit-stamp-corrections.js';
 import {latestStampCard,rawStampCard,stampSeriesId,stampProgramCards} from './visit-stamp-definition-read.js';
 import {emptyMilestoneRewardGroups,projectLegacyMilestoneState} from './visit-stamp-legacy-projection.js';
 import {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms} from './visit-stamp-program-upgrade.js';
+import {stampQueryBudgetLeft,withStampQueryBudget} from './visit-stamp-query-budget.js';
 export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms,upstreamLegacySwitchStatements} from './visit-stamp-program-upgrade.js';
 import {stampIssueContext} from './visit-stamp-issues.js';
 import {milestoneStampWallet,grantMilestoneStamps} from './visit-stamp-awards.js';
@@ -565,17 +566,23 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   }
 
 }
+/**
+ * 1回の起動で使う問い合わせ回数の区切り。ふつうの自動の来店は1件約200回、旧カードの残りが多い人の最初の来店は約400回。
+ * 区切りに届いたら残りの来店は待ち行列に残し、次の回に回す（記録は消さず、同じ来店は世代と依頼の鍵で1回だけ付ける）。
+ */
+const PROGRAM_UPGRADE_QUERY_LIMIT=600,VISIT_QUEUE_QUERY_LIMIT=2000,VISIT_QUERY_RESERVE=450;
 export async function processVisitStampQueue(env:Env['Bindings'],scope?:{storeId?:string;visitId?:string}) {
   if(!scope){
-    try{await upgradeLegacyStampPrograms(env);}catch{logger.error('visit_stamps.program_upgrade_failed');}
+    try{await upgradeLegacyStampPrograms({...env,DB:withStampQueryBudget(env.DB,PROGRAM_UPGRADE_QUERY_LIMIT).db});}catch{logger.error('visit_stamps.program_upgrade_failed');}
   }
-  const db=dbFor(env);let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;
+  const db=withStampQueryBudget(dbFor(env),VISIT_QUEUE_QUERY_LIMIT).db;let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;
   try {queue=(await db.prepare(`SELECT kind,visit_id,generation FROM visit_stamp_visit_queue q
     WHERE (? IS NULL OR (q.kind='restaurant' AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=q.visit_id AND r.store_id=?)))
     AND (? IS NULL OR (q.kind='restaurant' AND q.visit_id=?)) ORDER BY updated_at LIMIT 100`)
     .bind(scope?.storeId??null,scope?.storeId??null,scope?.visitId??null,scope?.visitId??null).all<{kind:StampVisitKind;visit_id:string;generation:number}>()).results;}
   catch {logger.error("visit_stamps.read_queue_failed");return;}
   for(const q of queue) {
+    if(stampQueryBudgetLeft(db)<VISIT_QUERY_RESERVE)break;
     try {await reconcileStampVisit(db,q.kind,q.visit_id,q.generation);await db.prepare('DELETE FROM visit_stamp_visit_queue WHERE kind=? AND visit_id=? AND generation=?').bind(q.kind,q.visit_id,q.generation).run();}
     catch {
       // 失敗を先頭に固定しない。並走して積まれた新しい世代は触らない。

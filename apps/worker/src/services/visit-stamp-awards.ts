@@ -4,6 +4,7 @@ import {stampAwardDefinitions} from './visit-stamp-award-definitions.js';
 import {applyStampAwardPlan as applyAwardChunk} from './visit-stamp-award-plan.js';
 import type {StampAwardInput,StampWriteGuard,AwardPlan,AwardOperation,LegacyStampSource,StampLegacyExtra} from './visit-stamp-operation-types.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
+import {stampQueryBudgetLeft} from './visit-stamp-query-budget.js';
 import type {VisitStampSettings,VisitStampWallet,VisitStampOperationStatus} from '@line-crm/shared';
 import {StampError,pendingOperationError,stampId,stampExpiryExpression,stampIntervalCondition} from './visit-stamp-rules.js';
 import {latestStampCard} from './visit-stamp-definition-read.js';
@@ -12,6 +13,8 @@ import {currentStampIssueContext,peekStampIssueContext,pendingStampOperationId,s
 export type {StampAwardInput,StampWriteGuard,StampRestorePart,AwardPlan,AwardOperation} from './visit-stamp-operation-types.js';
 /** 1回の接触で引継・受け取りを進める書き込みの回数。1回は76文未満なので、接触1回の読み書きは約300回に収まる。 */
 export const LEGACY_TRANSFER_PAGES_PER_TOUCH=4;
+/** 自動処理の回数の区切りの中で、引継を1回進めて来店を書き終えるのに残しておく問い合わせ回数。 */
+const TRANSFER_PAGE_QUERY_RESERVE=250;
 export const stampOperationView=(o:AwardOperation):VisitStampOperationStatus=>{
  const info=JSON.parse(o.allocation_plan_json??'{}') as AwardPlan,unavailable=Object.entries(info.unavailable??{}).filter(([,quantity])=>quantity!>0).map(([code,quantity])=>({code:code as 'source_card_expired'|'source_card_revoked',quantity:quantity!}));
  return {id:o.id,status:o.status,total:o.total_delta,applied:o.applied_delta,...unavailable.length?{unavailable}:{},...info.blockedNextSeriesId?{blockedReason:'next_card_stopped' as const}:{}};
@@ -89,7 +92,7 @@ async function advanceTransferWork(db:D1Database,ctx:StampIssueContext,budget:{p
  for(;;){
   const next=await db.prepare(`SELECT * FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND ${transferWorkSql} ORDER BY rowid LIMIT 1`).bind(ctx.member.program_id,ctx.member.holder_key).first<AwardOperation>();
   if(!next)return null;
-  if(budget.pages<=0)return stampTransferWorkTail(db,ctx);
+  if(budget.pages<=0||stampQueryBudgetLeft(db)<TRANSFER_PAGE_QUERY_RESERVE)return stampTransferWorkTail(db,ctx);
   budget.pages-=1;
   const after=await applyAwardChunk(db,next);
   if(after.status==='pending'&&after.applied_delta===next.applied_delta)return stampTransferWorkTail(db,ctx);

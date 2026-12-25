@@ -5,9 +5,12 @@ import { dbFor } from './db-router.js';
 import { latestStampCard, readStampCard, stampCard, stampProgramCards, stampSeriesId, type CardRow } from './visit-stamp-definition-read.js';
 import { checkStampWrite, lengthOf, linkOf, saveStampCard } from './visit-stamp-definition-save.js';
 import { freezeLegacyStampMembers, stampCasGuard } from './visit-stamp-members.js';
+import { stampQueryBudgetLeft } from './visit-stamp-query-budget.js';
 import { StampError, stampId, validateStampSettings } from './visit-stamp-rules.js';
 
 const PROGRAM_UPGRADE_CURSOR_KEY = 'visit_stamps.program_upgrade_cursor';
+/** 1つの組を切り替えるのに残しておく問い合わせ回数（前検査は1枚あたり数回、書き込みは1回）。 */
+const PROGRAM_SWITCH_QUERY_RESERVE = 60;
 
 export function ensureMilestoneSlotCount(settings: VisitStampSettings): VisitStampSettings {
   if (!settings || !Array.isArray(settings.rewards) || settings.rewards.length === 0) return settings;
@@ -265,7 +268,7 @@ export async function upgradeLegacyStampPrograms(
   let upgradedCards = 0;
   let skippedPrograms = 0;
 
-  while (upgradedPrograms < limit && scanned < 100) {
+  while (upgradedPrograms < limit && scanned < 100 && stampQueryBudgetLeft(db) >= PROGRAM_SWITCH_QUERY_RESERVE) {
     const candidates = (
       await db
         .prepare("SELECT id FROM visit_stamp_cards WHERE is_current=1 AND reward_rule='balance' AND id>? ORDER BY id LIMIT 20")
@@ -280,7 +283,7 @@ export async function upgradeLegacyStampPrograms(
     }
 
     for (const candidate of candidates) {
-      if (upgradedPrograms >= limit || scanned >= 100) break;
+      if (upgradedPrograms >= limit || scanned >= 100 || stampQueryBudgetLeft(db) < PROGRAM_SWITCH_QUERY_RESERVE) break;
       cursor = candidate.id;
       scanned += 1;
 
