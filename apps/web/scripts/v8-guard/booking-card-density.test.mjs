@@ -130,6 +130,14 @@ for(const width of [1440,1152,1024])test(`サロン共通盤の省略全文と�
     assert.equal(await rest.evaluate(el=>!!el.closest('button,a,[role="button"]')),false)
     const isolation=await board.locator('button[data-placement="board"]').evaluateAll(cards=>cards.map(el=>({type:getComputedStyle(el).containerType,name:getComputedStyle(el).containerName,timeShrink:getComputedStyle(el.querySelector('[class*="cardHeading"]>span')).flexShrink})))
     assert.ok(isolation.every(s=>s.type==='normal'&&s.name==='none'&&s.timeShrink==='0'),'StaffBoardへ新しいtimeline縮退を広げない')
+    if(width===1440){
+      await page.locator('main').evaluate(el=>{el.style.width='780px'})
+      await paint(page)
+      const firstCardClips=await board.locator('button[data-placement="board"]').first().evaluate(card=>[...card.querySelectorAll('strong,span')].filter(el=>getComputedStyle(el).textOverflow==='ellipsis'&&el.scrollWidth>el.clientWidth+1).map(el=>el.textContent))
+      assert.deepEqual(firstCardClips,[],'右欄と4担当列が並ぶ幅でもお客さま名とメニュー名を切らない')
+      await page.locator('main').evaluate(el=>{el.style.removeProperty('width')})
+      await paint(page)
+    }
     await record(page,`salon-${width}`,{missing,hidden,reading:await rest.ariaSnapshot()})
     const target=board.getByText('カット＋カラー',{exact:true}).first();await target.evaluate(el=>{el.style.maxWidth='8px';el.removeAttribute('title')});await paint(page)
     const broken=await target.evaluate(el=>el.scrollWidth>el.clientWidth+1&&!el.title);assert.ok(broken,'狭いメニューのtitle不足を検知する')
