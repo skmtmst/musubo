@@ -3,7 +3,7 @@ import type { MileageLedgerEntry, MileageRuleRow } from './types.js';
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { dbTableExists, jstNow } from '../utils.js';
 import { MileageV6Error, type MileageEarningRuleDraft } from './admin-operations.js';
-import { settleReversedGrantLot } from './reversal-lots.js';
+import { LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart } from './reversal-lots.js';
 
 /**
  * R: 確定待ちマイルの確定・取消と、高額調整の二者承認、
@@ -347,7 +347,9 @@ export async function voidMileageLedgerEntry(
 
   if (entry.status === 'available' && entry.amount > 0) {
     // 利用可能分の取消: 元の行は残し、逆向き行を残高を守りながら足す。
-    const write = await db
+    // 付与の山を閉じて使われていた分を引き直す書き換えも同じ batch に入れ、読んだ後に山が動いていたら
+    // 逆向きの行も山も書かずに読み直す。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
+    const insert = (lots: SqlPart | null) => db
       .prepare(
         `WITH identity AS (
            SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?
@@ -376,7 +378,8 @@ export async function voidMileageLedgerEntry(
                 ?, ?
            FROM identity CROSS JOIN wallet
           WHERE wallet.available - ? >= 0
-            AND NOT EXISTS (SELECT 1 FROM mileage_ledger WHERE idempotency_key = ?)`,
+            AND NOT EXISTS (SELECT 1 FROM mileage_ledger WHERE idempotency_key = ?)
+            ${lots ? `AND ${lots.sql}` : ''}`,
       )
       .bind(
         entry.beneficiary_friend_id,
@@ -396,9 +399,16 @@ export async function voidMileageLedgerEntry(
         now,
         entry.amount,
         idempotencyKey,
-      )
-      .run();
-    if (write.meta.changes === 0) {
+        ...(lots?.binds ?? []),
+      );
+    for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+      const lots = await reversedGrantLotWrite(db, entry.id, { sql: 'idempotency_key = ?', binds: [idempotencyKey] });
+      const results = lots
+        ? await db.batch([insert(lots.guard), ...lots.statements])
+        : [await insert(null).run()];
+      if (Number(results[0]?.meta?.changes ?? 0) === 1) {
+        return { entry, reversalEntryId: reversalId, replayed: false };
+      }
       const raced = await db
         .prepare(`SELECT id FROM mileage_ledger WHERE idempotency_key = ?`)
         .bind(idempotencyKey)
@@ -407,15 +417,19 @@ export async function voidMileageLedgerEntry(
         await voidGrantLotForEntry(db, entry.id);
         return { entry, reversalEntryId: raced.id, replayed: true };
       }
-      throw new MileageV6Error(
-        'insufficient_balance',
-        '利用可能な残高が足りないため取消できません',
-        409,
-      );
+      if (!lots || await lotGuardHolds(db, lots.guard)) {
+        throw new MileageV6Error(
+          'insufficient_balance',
+          '利用可能な残高が足りないため取消できません',
+          409,
+        );
+      }
     }
-    // 台帳の取消と同時に内訳も使用不可にする（同じ処理で整合）。
-    await voidGrantLotForEntry(db, entry.id);
-    return { entry, reversalEntryId: reversalId, replayed: false };
+    throw new MileageV6Error(
+      'mileage_lots_busy',
+      'マイルの残りが同時に動いたため取り消せませんでした。もう一度お試しください',
+      409,
+    );
   }
 
   if (entry.status === 'void') {

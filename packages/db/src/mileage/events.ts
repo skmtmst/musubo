@@ -3,7 +3,7 @@ import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMile
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
 import { guardedValues } from './conversion-decision.js';
-import { reversedGrantLotStatements } from './reversal-lots.js';
+import { LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, type SqlPart } from './reversal-lots.js';
 
 
 /**
@@ -130,8 +130,9 @@ export async function postMileageEntry(
   const now = jstNow();
   const programId = input.programId ?? DEFAULT_MILEAGE_PROGRAM_ID;
   await ensureBuiltInProgram(db, programId);
-  const values = guardedValues(17, input.onlyWhile);
-  const statement = db.prepare(
+  const insert = (also?: SqlPart) => {
+    const values = guardedValues(17, input.onlyWhile, also);
+    return db.prepare(
       `INSERT OR IGNORE INTO mileage_ledger
          (id, program_id, beneficiary_user_id, beneficiary_friend_id,
           engagement_event_id, mileage_rule_id, entry_type, status, amount, reason, source,
@@ -159,18 +160,12 @@ export async function postMileageEntry(
       now,
       ...values.binds,
     );
-  if (input.voidReversedGrantLot && input.reversesEntryId && input.entryType === 'reversal' && input.amount < 0
-    && await dbTableExists(db, 'mileage_grant_lots')) {
-    // 逆向きの行と山の書き換えを1つの batch にする（どちらかが落ちれば両方残らない）。
-    // 同じ付与に別の逆向きの行が先にあれば、この行は書かれず、山も動かない。
-    await db.batch([statement, ...await reversedGrantLotStatements(db, input.reversesEntryId, {
-      sql: 'program_id = ? AND idempotency_key = ? AND reverses_entry_id = ?',
-      binds: [programId, input.idempotencyKey, input.reversesEntryId],
-    })]);
+  };
+  if (input.voidReversedGrantLot && input.reversesEntryId && input.entryType === 'reversal' && input.amount < 0) {
+    await postReversalWithLots(db, input.reversesEntryId, programId, input.idempotencyKey, insert);
   } else {
-    await statement.run();
+    await insert().run();
   }
-
 
   const entry = await db
     .prepare(
@@ -181,4 +176,32 @@ export async function postMileageEntry(
     .first<MileageLedgerEntry>();
   if (!entry) throw new Error('Failed to post mileage entry');
   return entry;
+}
+
+/**
+ * 付与を取り消す逆向きの行を、その付与の山を閉じて引き直す書き換えと1つの batch で書く。
+ * 読んだ後に山が動いていたら、逆向きの行も山も1件も書かれないので、読み直して組み直す。
+ * 上限まで組み直しても書けなければ、何も書かずに失敗を返す。
+ */
+async function postReversalWithLots(
+  db: D1Database,
+  grantEntryId: string,
+  programId: string,
+  idempotencyKey: string,
+  insert: (also?: SqlPart) => D1PreparedStatement,
+): Promise<void> {
+  const reversal = { sql: 'program_id = ? AND idempotency_key = ? AND reverses_entry_id = ?', binds: [programId, idempotencyKey, grantEntryId] };
+  for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+    const lots = await reversedGrantLotWrite(db, grantEntryId, reversal);
+    if (!lots) {
+      await insert().run();
+      return;
+    }
+    await db.batch([insert(lots.guard), ...lots.statements]);
+    const written = await db.prepare(`SELECT 1 AS found FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
+      .bind(programId, idempotencyKey).first();
+    // 書けた、またはほかの条件（成果の判断が変わった等）で止まった時は、ここで終える。
+    if (written || await lotGuardHolds(db, lots.guard)) return;
+  }
+  throw new Error('MILEAGE_LOTS_BUSY');
 }

@@ -11,11 +11,19 @@ const CONVERSION_DECISION_SQL =
   "NOT EXISTS (SELECT 1 FROM conversion_events WHERE id = ? AND NOT (approval_status IS 'approved' AND approved_at IS ?))";
 const decisionBinds = (guard: ConversionDecisionGuard) => [guard.eventId, guard.decidedAt];
 
-/** 値の並びを、承認が版のままの時だけ入る形にする。条件が無い時は、いつもの VALUES。 */
-export function guardedValues(count: number, guard: ConversionDecisionGuard | null | undefined): { sql: string; binds: Array<string | null> } {
+/** 値の並びを、承認が版のままの時だけ入る形にする。also はほかに足す条件。条件が無い時は、いつもの VALUES。 */
+export function guardedValues(
+  count: number,
+  guard: ConversionDecisionGuard | null | undefined,
+  also?: { sql: string; binds: unknown[] },
+): { sql: string; binds: unknown[] } {
   const marks = Array.from({ length: count }, () => '?').join(', ');
-  if (!guard) return { sql: `VALUES (${marks})`, binds: [] };
-  return { sql: `SELECT ${marks} WHERE ${CONVERSION_DECISION_SQL}`, binds: decisionBinds(guard) };
+  const conditions = [...(guard ? [CONVERSION_DECISION_SQL] : []), ...(also ? [also.sql] : [])];
+  if (!conditions.length) return { sql: `VALUES (${marks})`, binds: [] };
+  return {
+    sql: `SELECT ${marks} WHERE ${conditions.join(' AND ')}`,
+    binds: [...(guard ? decisionBinds(guard) : []), ...(also?.binds ?? [])],
+  };
 }
 
 export async function conversionDecisionHolds(db: D1Database, guard: ConversionDecisionGuard): Promise<boolean> {
