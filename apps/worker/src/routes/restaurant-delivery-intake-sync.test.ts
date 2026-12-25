@@ -627,8 +627,9 @@ describe('前後の判断（DB の時刻）', () => {
     expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'confirmed' });
     testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET started_at_ms = 2000 WHERE id = 'resume'`).run();
     expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'needs_check', checkReason: 'overlap' });
-    // 両方の後に送り始めて届いた行があれば、重なりは片づいている。
+    // 両方の後に送り始めて届いた行があれば（状態もその版まで書けていれば）、重なりは片づいている。
     insertOp({ id: 'after', action: 'intake_resume', status: 'succeeded', reach: 'delivered', target: 3, startedMs: 3001, completedMs: 3100 });
+    testDb.raw.prepare(`UPDATE rt_delivery_service_states SET version = 3 WHERE service = 'demaecan'`).run();
     expect(await viewAt(NOW_SEC)).toMatchObject({ sync: 'confirmed' });
   });
 

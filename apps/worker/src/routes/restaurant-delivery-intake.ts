@@ -46,6 +46,8 @@ export interface IntakeOpsOutcome {
   /** 自動の再開を送っているところなので、送らずに断ったサービス。 */
   autoSending: DeliveryService[];
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>;
+  /** 送る途中で記録（DB）に失敗し、相手へ届いたか・画面の状態がそろっているか分からないサービス。 */
+  unsure: DeliveryService[];
   /** 届いたか分からないサービスがある（202 で返す）。 */
   unconfirmed: boolean;
   /** 画面が見ていた版から変わっていた。after_send は相手へ送った後に分かった。 */
@@ -65,12 +67,18 @@ export async function sendIntakeOps(
   now: number,
   expected: Array<{ service: DeliveryService; version: number }> | null,
 ): Promise<IntakeOpsOutcome> {
-  const outcome: IntakeOpsOutcome = { applied: [], autoSending: [], failed: [], unconfirmed: false, conflict: null, sync: {} };
+  const outcome: IntakeOpsOutcome = { applied: [], autoSending: [], failed: [], unsure: [], unconfirmed: false, conflict: null, sync: {} };
   for (const service of services) {
+    // 1つのサービスの記録に失敗しても、残りのサービスと監査の記録は続ける。そのサービスは「確かめて」で返す。
     const result = await sendManualIntake(c.env, store, service, op, now, {
       expectedVersion: expected?.find((entry) => entry.service === service)?.version,
       requestedBy: c.get('staff')?.id ?? 'unknown',
-    });
+    }).catch(() => null);
+    if (!result) {
+      outcome.unsure.push(service);
+      outcome.unconfirmed = true;
+      continue;
+    }
     if (result.kind === 'conflict') {
       if (outcome.conflict !== 'after_send') outcome.conflict = result.sent ? 'after_send' : 'before_send';
       // 画面が見ていた版で送る時は、残りを送らずに読み直してもらう。
@@ -89,7 +97,10 @@ export async function sendIntakeOps(
     if (result.reach !== 'delivered') outcome.unconfirmed = true;
   }
   // サービスを順に送った後なので、そろい具合は今の時刻で読む。
-  outcome.sync = syncMap(await intakeViews(c.env, store.id, services, Math.max(now, Math.floor(Date.now() / 1000))));
+  const views = await intakeViews(c.env, store.id, services, Math.max(now, Math.floor(Date.now() / 1000))).catch(() => null);
+  outcome.sync = views ? syncMap(views) : {};
+  // 記録に失敗したサービスは、読めた時の値によらず「確かめて」にする（送ったかどうかも分からない）。
+  for (const service of outcome.unsure) outcome.sync[service] = 'needs_check';
   return outcome;
 }
 
@@ -161,6 +172,7 @@ export function registerIntakeCheck(restaurantDelivery: Hono<Env>): void {
       if (result.kind === 'sending') return fail(c, 409, 'まだ送っている途中です。少し待ってから確かめてください', { code: 'INTAKE_SENDING' });
       if (result.kind === 'nothing') return fail(c, 409, '確かめる必要のある操作はありません。画面を読み直してください', { code: 'NOTHING_TO_CHECK' });
       if (result.kind === 'blocked') return fail(c, 409, '停止の期限が過ぎています。配達サービスの画面で確かめ、［再開］を押してください', { code: 'INTAKE_AUTO_BLOCKED' });
+      if (result.kind === 'redo') return fail(c, 409, '送った操作がこの画面に記録できていません。配達サービスの画面で確かめ、もう一度［止める］か［再開］を押してください', { code: 'INTAKE_REDO' });
       auditLog(c, 'restaurant.delivery.intake.check_confirmed', { id: store.id, kind: 'rt_store' }, {
         result: 'success',
         lineAccountId: store.lineAccountId,

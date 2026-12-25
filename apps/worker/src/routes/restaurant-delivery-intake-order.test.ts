@@ -212,7 +212,8 @@ describe('自動の再開をやめる時', () => {
     expect(sent).toHaveLength(before);
     const view = await viewAt(EXPIRES + INTAKE_AUTO_GIVE_UP_SECONDS);
     expect(view).toMatchObject({ sync: 'needs_check', checkReason: 'auto_stopped', autoDue: false });
-    expect(view.checkMessage).toContain('［再開］を押してください');
+    expect(view.checkMessage).toContain('自動の再開をやめました');
+    expect(view.checkMessage).not.toContain('［再開］');
     expect(state('demaecan')?.needs_check_since).not.toBeNull();
   }, 30_000);
 

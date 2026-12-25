@@ -162,20 +162,26 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     });
   }
 
-  it('ubereats：外へは出さず（今の送り方では受付の操作を送れない）、記録は1回だけで送り直さず「つながりと送信の設定を確かめて」', async () => {
+  it('ubereats：再開を送れないので自動では試さず、Uber Eatsの画面で開けてもらい、［確かめました］で受付中と記録する', async () => {
     seedStopped('ubereats', EXPIRES);
-    at(EXPIRES);
-    await readList();
-    await readList();
-    at(EXPIRES + 59);
-    await readList();
-    expect(resumeRows('ubereats')).toEqual([expect.objectContaining({ status: 'failed', error_code: 'delivery_action_unsupported' })]);
-    at(EXPIRES + 15 * 60);
-    await readList();
-    expect(resumeRows('ubereats')).toHaveLength(1);
+    for (const later of [0, 59, 15 * 60, 3 * 3600]) {
+      at(EXPIRES + later);
+      await readList();
+    }
+    expect(resumeRows('ubereats')).toEqual([]);
     expect(resumeCalls).toHaveLength(0);
     expect(state('ubereats')).toMatchObject({ intake_status: 'stopped' });
-    expect(await readEntry('ubereats')).toMatchObject({ sync: 'needs_check', checkReason: 'connection' });
+    const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env);
+    const body = await response.json() as { services: Array<{ service: string; version: number; checkMark: number; sync: string; checkReason: string; checkMessage: string }> };
+    const entry = body.services.find((item) => item.service === 'ubereats')!;
+    expect(entry).toMatchObject({ sync: 'needs_check', checkReason: 'open_on_service' });
+    expect(entry.checkMessage).toContain('Uber Eatsの画面で受付を開けてください');
+    expect(entry.checkMessage).not.toContain('［再開］');
+    const confirmed = await post('/intake/check-confirmed', { service: 'ubereats', expectedVersion: entry.version, checkMark: entry.checkMark });
+    expect(confirmed.status).toBe(200);
+    expect(state('ubereats')).toMatchObject({ intake_status: 'open', stop_until: null });
+    expect(await readEntry('ubereats')).toMatchObject({ intakeStatus: 'open', sync: 'confirmed', checkReason: null });
+    expect(resumeCalls).toHaveLength(0);
   });
 
   it('3回断られた間は「確認中」、4回目に断られた時に「何度も断られています」を出す', async () => {
@@ -192,7 +198,9 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     expect(resumeCalls).toHaveLength(4);
     const entry = await readEntry('demaecan');
     expect(entry).toMatchObject({ sync: 'needs_check', checkReason: 'auto_refused' });
-    expect(entry.checkMessage).toContain('［再開］を押してください');
+    expect(entry.checkMessage).toContain('確かめてください');
+    // 押すボタンは画面が権限を見て足す（押せない人に押す案内を出さないため）。
+    expect(entry.checkMessage).not.toContain('［再開］');
   });
 
   it.each([
@@ -254,16 +262,28 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     expect(entry.checkMessage).toContain('つながりと送信の設定を確かめ');
   });
 
-  it('つながりが設定されていない時も、自動では送り直さず「つながりを確かめて」', async () => {
+  it('つながりが設定されていない時は外へ出していないので、15分おきに送り直し（断られた回数に数えない）、設定が戻れば受付中になる', async () => {
     await stop('rocketnow');
+    const configured = env;
     env = { ...env, RT_DELIVERY_ROCKETNOW_API_TOKEN: undefined } as unknown as Env['Bindings'];
     at(EXPIRES);
     await readList();
-    at(EXPIRES + 3600);
+    at(EXPIRES + 15 * 60 - 1);
     await readList();
-    expect(resumeCalls).toHaveLength(0);
     expect(resumeRows('rocketnow')).toEqual([expect.objectContaining({ error_code: 'delivery_not_configured' })]);
-    expect(await readEntry('rocketnow')).toMatchObject({ sync: 'needs_check', checkReason: 'connection' });
+    const waiting = await readEntry('rocketnow');
+    expect(waiting).toMatchObject({ sync: 'needs_check', checkReason: 'connection' });
+    expect(waiting.checkMessage).toContain('つながりと送信の設定を確かめてください');
+    expect(waiting.checkMessage).not.toContain('断られ');
+    at(EXPIRES + 15 * 60);
+    await readList();
+    expect(resumeRows('rocketnow')).toHaveLength(2);
+    expect(resumeCalls).toHaveLength(0);
+    env = configured;
+    at(EXPIRES + 30 * 60);
+    await readList();
+    expect(resumeCalls).toHaveLength(1);
+    expect(state('rocketnow')).toMatchObject({ intake_status: 'open', stop_until: null });
   });
 });
 

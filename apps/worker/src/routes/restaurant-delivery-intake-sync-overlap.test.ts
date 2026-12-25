@@ -27,7 +27,8 @@ describe('店を区別できない接続（環境×サービスで1つ）', () =
     expect(sent).toHaveLength(0);
     const listed = (await list()).demaecan!;
     expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'auto_blocked' });
-    expect(listed.checkMessage).toContain('［再開］を押してください');
+    expect(listed.checkMessage).toContain('確かめてください');
+    expect(listed.checkMessage).not.toContain('［再開］');
     expect(JSON.stringify(listed)).not.toMatch(/store-z|account-z|別の/);
     const since = state('demaecan')?.needs_check_since;
     expect(since).not.toBeNull();
@@ -144,7 +145,8 @@ describe('版なしの行（前の版の Worker が書いた行）は読まな�
     expect(sent).toHaveLength(0);
     const listed = (await list()).demaecan!;
     expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'legacy_stop' });
-    expect(listed.checkMessage).toContain('［再開］を押してください');
+    expect(listed.checkMessage).toContain('確かめてください');
+    expect(listed.checkMessage).not.toContain('［再開］');
     expect((await ackSeen('demaecan')).status).toBe(409);
     expect((await resume(['demaecan'])).status).toBe(200);
     expect((await list()).demaecan).toMatchObject({ intakeStatus: 'open', sync: 'confirmed' });
