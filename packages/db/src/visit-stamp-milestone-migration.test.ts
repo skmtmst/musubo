@@ -2,7 +2,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import Database from 'better-sqlite3';
 import {beforeAll,it,expect} from 'vitest';
-const root=join(import.meta.dirname,'..'),migration=readFileSync(join(root,'migrations/840_visit_stamp_milestone_cards.sql'),'utf8');
+const root=join(import.meta.dirname,'..'),migration=readFileSync(join(root,'migrations/843_visit_stamp_milestone_cards.sql'),'utf8');
 function buildBeforeMigration(){
  const db=new Database(':memory:');db.exec(readFileSync(join(root,'schema.sql'),'utf8'));
  const names=readdirSync(join(root,'migrations')).filter(n=>n.endsWith('.sql')&&Number(n.split('_')[0])<840).sort((a,b)=>Number(a.split('_')[0])-Number(b.split('_')[0])||a.localeCompare(b));
