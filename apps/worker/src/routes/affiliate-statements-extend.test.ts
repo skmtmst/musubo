@@ -162,6 +162,104 @@ describe('期限が切れた明細を30日延ばす', () => {
     expect([logs().length, pushes.length]).toEqual([1, 2]);
   });
 
+  describe('同じ日に2人が延ばし、負けた人が勝った人の書いた後に知らせを選ぶ', () => {
+    /** 勝った人（A）が書き終えた後に、負けた人（B）が前の知らせを選び、まとめて書く順にする。 */
+    function race(options: { holdWinnerUntilLoserDone: boolean }) {
+      let winnerWrote!: () => void;
+      const wrote = new Promise<void>((resolve) => { winnerWrote = resolve; });
+      let loserDone!: () => void;
+      const done = new Promise<void>((resolve) => { loserDone = resolve; });
+      let winner: Promise<Awaited<ReturnType<typeof extend>>> | null = null;
+      const winnerDb = new Proxy(db, {
+        get(target, name) {
+          const value = Reflect.get(target, name);
+          if (name !== 'batch') return typeof value === 'function' ? value.bind(target) : value;
+          return async (statements: D1PreparedStatement[]) => {
+            const results = await target.batch(statements);
+            winnerWrote();
+            if (options.holdWinnerUntilLoserDone) await done;
+            return results;
+          };
+        },
+      });
+      let started = false;
+      const loserDb = new Proxy(db, {
+        get(target, name) {
+          const value = Reflect.get(target, name);
+          if (name !== 'prepare') return typeof value === 'function' ? value.bind(target) : value;
+          return (text: string) => {
+            const prepared = target.prepare(text);
+            const picksNotice = text.includes('SELECT expires_at FROM affiliate_statements WHERE id = ?') || text.includes('SELECT 1 AS found FROM outbound_send_requests WHERE idempotency_key = ?');
+            if (started || !picksNotice) return prepared;
+            started = true;
+            return { bind: (...values: unknown[]) => ({ first: async () => {
+              winner = extend({}, { db: winnerDb });
+              if (options.holdWinnerUntilLoserDone) await wrote; else await winner;
+              return prepared.bind(...values).first();
+            } }) };
+          };
+        },
+      });
+      const loser = extend({}, { db: loserDb }).finally(loserDone);
+      return { loser, winner: async () => { await loser; return winner!; } };
+    }
+
+    it('勝った人がまだ送っていなくても、負けた人は勝った人の知らせを閉じない（勝った人が送る）', async () => {
+      const { loser, winner } = race({ holdWinnerUntilLoserDone: true });
+      expect((await loser).body.code).toBe('STATEMENT_EXPIRY_CHANGED');
+      const won = await winner();
+      expect([won.status, won.body.notificationStatus]).toEqual([200, 'sent']);
+      expect([expiry(), logs().length]).toEqual([UNTIL, 1]);
+      expect(pushes.map((item) => item.text.split('\n')[0])).toEqual([expect.any(String), expect.stringContaining('2027/1/23まで')]);
+    });
+
+    it('負けた人が先に知らせを選び、勝った人が書いて送る前に負けた人が書いても、勝った人の知らせは閉じない', async () => {
+      let reachedPush!: () => void;
+      const pushing = new Promise<void>((resolve) => { reachedPush = resolve; });
+      let releasePush!: () => void;
+      const released = new Promise<void>((resolve) => { releasePush = resolve; });
+      onPush = async () => { onPush = async () => {}; reachedPush(); await released; };
+      let winner: ReturnType<typeof extend> | null = null;
+      const loserDb = new Proxy(db, {
+        get(target, name) {
+          const value = Reflect.get(target, name);
+          if (name !== 'batch') return typeof value === 'function' ? value.bind(target) : value;
+          return async (statements: D1PreparedStatement[]) => {
+            winner = extend();
+            await pushing;
+            return target.batch(statements);
+          };
+        },
+      });
+      const lost = await extend({}, { db: loserDb });
+      expect(lost.body.code).toBe('STATEMENT_EXPIRY_CHANGED');
+      releasePush();
+      const won = await winner!;
+      expect([won.status, won.body.notificationStatus]).toEqual([200, 'sent']);
+      expect([expiry(), logs().length]).toEqual([UNTIL, 1]);
+      expect(pushes.map((item) => item.text.split('\n')[0])).toEqual([expect.any(String), expect.stringContaining('2027/1/23まで')]);
+    });
+
+    it('同じ人が古い画面のままもう一度押しても、送れなかった知らせは閉じず、知らせだけ送り直せる', async () => {
+      onPush = async () => { onPush = async () => {}; throw temporary(); };
+      expect((await extend()).body).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
+      expect((await extend()).body.code).toBe('STATEMENT_EXPIRY_CHANGED');
+      expect(await record()).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
+      expect((await resend()).status).toBe(200);
+      expect([logs().length, pushes.length]).toEqual([1, 2]);
+    });
+
+    it('勝った人の知らせが一時的に送れなかった後でも、負けた人は閉じず、知らせだけ送り直せる', async () => {
+      onPush = async () => { onPush = async () => {}; throw temporary(); };
+      const { loser, winner } = race({ holdWinnerUntilLoserDone: false });
+      expect((await loser).body.code).toBe('STATEMENT_EXPIRY_CHANGED');
+      expect((await winner()).body).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
+      expect(await record()).toMatchObject({ notificationStatus: 'failed', notificationRetryable: true });
+      expect((await resend()).status).toBe(200);
+      expect(pushes.map((item) => item.text.split('\n')[0])).toEqual([expect.any(String), expect.stringContaining('2027/1/23まで')]);
+    });
+  });
+
   it.each([
     ['操作の記録', "CREATE TRIGGER stop_log BEFORE INSERT ON audit_events WHEN NEW.action = 'affiliate.statement.extend' BEGIN SELECT RAISE(ABORT, 'log down'); END"],
     ['知らせの用意', "CREATE TRIGGER stop_notice BEFORE INSERT ON outbound_send_requests BEGIN SELECT RAISE(ABORT, 'notice down'); END"],

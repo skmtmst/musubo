@@ -27,6 +27,7 @@ const notifier = {
   buildAffiliateStatementOutboundMeta: vi.fn(),
   affiliateStatementNoticeKey: vi.fn(async () => 'notice-key'),
   currentStatementNotice: vi.fn(async () => ({ key: 'notice-key', extendedUntil: null })),
+  statementNoticeFor: vi.fn(async () => ({ key: 'notice-key', extendedUntil: null })),
   deliverAffiliateStatementNotice: vi.fn(),
 };
 

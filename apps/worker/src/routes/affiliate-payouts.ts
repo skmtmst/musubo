@@ -40,6 +40,7 @@ import {
   affiliateStatementNoticeKey,
   buildAffiliateStatementOutboundMeta,
   currentStatementNotice,
+  statementNoticeFor,
   deliverAffiliateStatementNotice,
   statementExtensionProblem,
 } from '../services/affiliate-notifier.js';
@@ -739,7 +740,8 @@ affiliatePayouts.post(
     const now = new Date(nowMs).toISOString();
     const expiresAt = extendedStatementExpiresAt(new Date(nowMs));
     const text = (until: string | null) => statementNoticeMessage(c, statement.totalAmount, id, until);
-    const before = await currentStatementNotice(c.env.DB, id);
+    // 前の知らせは、画面で見た期限（書き換える条件と同じ値）から選ぶ。今の期限を読み直すと、同じ日に延ばした別の人の知らせを選んでしまう。
+    const before = await statementNoticeFor(c.env.DB, id, expectedExpiresAt);
     const noticeRow = async (until: string | null) => {
       const { idempotencyKey, ...row } = await buildAffiliateStatementOutboundMeta(id, text(until), until);
       return { key: idempotencyKey, ...row };

@@ -100,7 +100,11 @@ export function affiliateStatementNoticeKey(statementId: string, extendedUntil: 
 
 /** 今の知らせ。延ばした時に一緒に作った知らせがあればそれ、無ければ発行の時の知らせ。 */
 export async function currentStatementNotice(db: D1Database, statementId: string): Promise<{ key: string; extendedUntil: string | null }> {
-  const expiresAt = await getStatementExpiry(db, statementId);
+  return statementNoticeFor(db, statementId, await getStatementExpiry(db, statementId));
+}
+
+/** 期限 expiresAt の時に使う知らせ。延ばした期限なら、その期限の知らせの記録がある。無ければ発行の時の知らせ。 */
+export async function statementNoticeFor(db: D1Database, statementId: string, expiresAt: string | null): Promise<{ key: string; extendedUntil: string | null }> {
   if (expiresAt) {
     const key = await affiliateStatementNoticeKey(statementId, expiresAt);
     if (await hasStatementNotice(db, key)) return { key, extendedUntil: expiresAt };
