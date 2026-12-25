@@ -45,7 +45,7 @@ import { SettledPayments, usePaymentLockedReason } from './settled-payments'
 import { hasTransfer } from './transfer'
 import { isUncertainFailure } from './uncertain-failure'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
-import { FollowupLeftNote, followupLeftOf, noticeOnlyOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
+import { FollowupLeftNote, followupLeftOf, noticeVersionOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
 import { unconfirmedApproval } from './approvals'
 import styles from './affiliate-drawer.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -287,7 +287,7 @@ export default function AffiliateDrawer({
       const left = followupLeftOf(cause)
       if (left) {
         const { id, label } = unconfirmedApproval(item)
-        rememberFollowupLeft(accountId ?? null, [{ id, label, action: status, message: left, affiliateId: item.affiliateId, noticeOnly: noticeOnlyOf(cause) }])
+        rememberFollowupLeft(accountId ?? null, [{ id, label, action: status, message: left, affiliateId: item.affiliateId, noticeVersion: noticeVersionOf(cause) }])
         notifyToast(status === 'approved' ? '成果を認めました。後の処理が残っています。' : '成果を断りました。後の処理が残っています。', { tone: 'error' })
         onChanged()
       } else if (isUncertainFailure(cause)) {

@@ -106,7 +106,7 @@ it('引き出しで認めた結果が分からず承認待ちのままなら、�
   expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull()
 })
 
-const noticeLeftBody = { success: false, code: 'approval_notice_incomplete', error: '承認は保存しました。LINEの知らせは、まだ送れていません。［残りの処理をやり直す］を押すと、知らせだけを送り直します。', data: { id: 'ev-1', approvalStatus: 'approved' } }
+const noticeLeftBody = { success: false, code: 'approval_notice_incomplete', error: '承認は保存しました。LINEの知らせは、まだ送れていません。［残りの処理をやり直す］を押すと、知らせだけを送り直します。', data: { id: 'ev-1', approvalStatus: 'approved', approvedAt: 'T1' } }
 const noticeNote = /お客様 ?\S* の成果：承認は保存しました。LINEの知らせは、まだ送れていません/
 
 it.each([
@@ -129,9 +129,47 @@ it.each([
   const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)))
   expect(sent).toEqual([
     { status: 'approved', expectedStatus: 'pending' },
-    { status: 'approved', expectedStatus: 'approved', only: 'notice' },
-    { status: 'approved', expectedStatus: 'approved', only: 'notice' },
+    { status: 'approved', expectedStatus: 'approved', only: 'notice', approvedAt: 'T1' },
+    { status: 'approved', expectedStatus: 'approved', only: 'notice', approvedAt: 'T1' },
   ])
+})
+
+const patches = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)))
+const leaveNoticeNote = async () => {
+  render(<ApprovalsTab />)
+  server.send = async () => { server.status = 'approved'; return json(noticeLeftBody, 422) }
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(noticeNote)
+}
+
+it('知らせだけのやり直しで、ほかにも残りがあると返されたら、次はいつもの送り直しで残りをやり直す', async () => {
+  await leaveNoticeNote()
+  server.send = async () => json({ success: false, code: 'approval_followup_incomplete', error: '承認は保存しました。報酬の記録が承認と食い違っているため、知らせは送っていません。', data: { id: 'ev-1', approvalStatus: 'approved' } }, 422)
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await screen.findByText(/お客様 ?\S* の成果：承認は保存しました。報酬の記録が承認と食い違っている/)
+  server.send = async () => json({ success: true, data: { id: 'ev-1', approvalStatus: 'approved', alreadySet: true } })
+  await waitFor(() => expect(screen.getByRole('button', { name: '残りの処理をやり直す' }).hasAttribute('disabled')).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(patches()).toHaveLength(3))
+  expect(patches()[2]).toEqual({ status: 'approved', expectedStatus: 'approved' })
+})
+
+it('知らせを送る相手か設定が無いと返されたら、控えから外して理由を出す', async () => {
+  await leaveNoticeNote()
+  server.send = async () => json({ success: false, code: 'approval_notice_none', error: '知らせを送る相手か設定が無いため、LINEの知らせは送っていません。', data: { id: 'ev-1', approvalStatus: 'approved' } }, 422)
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(/お客様 ?\S* の成果：知らせを送る相手か設定が無いため、LINEの知らせは送っていません。/), { tone: 'error' }))
+  expect(screen.queryByText(noticeNote)).toBeNull()
+})
+
+it('知らせだけのやり直しで承認の版が変わっていたら、控えから外して一覧を読み直す', async () => {
+  await leaveNoticeNote()
+  const reads = server.pendingReads
+  server.send = async () => json({ success: false, code: 'approval_conflict', error: '状態が変わりました。読み直してください。', data: { id: 'ev-1', currentStatus: 'approved' } }, 409)
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining('状態が変わったので、やり直しを止めました'), { tone: 'error' }))
+  expect(screen.queryByText(noticeNote)).toBeNull()
+  await waitFor(() => expect(server.pendingReads).toBeGreaterThan(reads))
 })
 
 const leftBody = { success: false, code: 'approval_followup_incomplete', error: '承認は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。もう一度送ると、残った処理だけをやり直します。', data: { id: 'ev-1', approvalStatus: 'approved' } }

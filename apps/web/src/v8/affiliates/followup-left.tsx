@@ -18,8 +18,11 @@ export type FollowupLeft = {
   /** サーバーが返した、残っている処理と次にすること。 */
   message: string
   affiliateId?: string
-  /** 残りが知らせだけ。やり直しは知らせだけを送り、マイル・タグ・シナリオは動かさない。 */
-  noticeOnly?: boolean
+  /**
+   * 残りが知らせだけと返された時の、その承認の版。あればやり直しは知らせだけを送り、マイル・タグ・シナリオは動かさない。
+   * 送ってよいかはサーバーが今の記録で決め、版が変わっていれば断られる。
+   */
+  noticeVersion?: string
 }
 
 const EMPTY: readonly FollowupLeft[] = []
@@ -65,9 +68,11 @@ export function followupLeftOf(cause: unknown): string | null {
   return cause.message
 }
 
-/** 残りが知らせだけ、という返事か。 */
-export function noticeOnlyOf(cause: unknown): boolean {
-  return isApiErrorInstance(cause) && cause.code === 'approval_notice_incomplete'
+/** 残りが知らせだけ、という返事なら、その承認の版を返す。 */
+export function noticeVersionOf(cause: unknown): string | undefined {
+  if (!isApiErrorInstance(cause) || cause.code !== 'approval_notice_incomplete') return undefined
+  const approvedAt = (cause.data as { approvedAt?: unknown } | null | undefined)?.approvedAt
+  return typeof approvedAt === 'string' && approvedAt ? approvedAt : undefined
 }
 
 /**
@@ -113,7 +118,7 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
         if (!shown.current) break
         try {
           /* 期待する状態も同じ判断にする。判断は書き換わらず、残った処理だけが走る。 */
-          const res = item.noticeOnly ? await api.conversionApprovals.resendNotice(item.id)
+          const res = item.noticeVersion ? await api.conversionApprovals.resendNotice(item.id, item.noticeVersion)
             : item.action === 'approved' ? await api.conversionApprovals.approve(item.id, item.action)
             : await api.conversionApprovals.reject(item.id, item.action)
           if (!res.success) throw new Error(res.error)
@@ -122,10 +127,16 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
         } catch (cause) {
           const message = followupLeftOf(cause)
           if (message) {
-            rememberFollowupLeft(accountId, [{ ...item, message, noticeOnly: noticeOnlyOf(cause) }])
+            rememberFollowupLeft(accountId, [{ ...item, message, noticeVersion: noticeVersionOf(cause) }])
+          } else if (isApiErrorInstance(cause) && cause.code === 'approval_notice_none') {
+            /* 送る相手か設定が無く、送っていない。やり直しても同じなので控えから外し、理由を出す。 */
+            forgetFollowupLeft(accountId, [item.id])
+            notifyToast(`${item.label} の成果：${cause.message}`, { tone: 'error' })
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
             forgetFollowupLeft(accountId, [item.id])
             setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)
+            /* 最後の1件なら知らせの欄ごと消えるので、止めた理由は通知でも出す。 */
+            notifyToast(`${item.label} の成果は、状態が変わったので、やり直しを止めました。一覧を読み直しました。`, { tone: 'error' })
           } else if (isUncertainFailure(cause)) {
             setProblem('やり直せたか確認できません。もう一度押しても、二重にはなりません。')
             break
