@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { countD1Calls } from '../test-utils/d1-call-counter.js';
 import { createSwitchFixture, slotSettings, type SwitchFixture } from '../test-utils/visit-stamp-switch-fixture.js';
 import type { Env } from '../worker-env.js';
-import { grantStamps, processVisitStampQueue, stampWallet } from './visit-stamps.js';
+import { grantStamps, processVisitStampQueue, reconcileStampVisit, stampWallet } from './visit-stamps.js';
+import { withStampQueryBudget } from './visit-stamp-query-budget.js';
 import { issueStampQr, redeemStampQr } from './visit-stamp-qr.js';
 
 let fx: SwitchFixture;
@@ -55,6 +56,35 @@ describe('自動の来店が続いた時の1回の起動の問い合わせ回数
       expect(issuedTotal(h.friendId)).toBe(h.balance + entries[0].delta);
     });
   }, 120_000);
+});
+
+describe('組の切り替えの問い合わせ回数', () => {
+  it('切り替えに失敗し続ける組が多くても、組の切り替えに使う回数は区切りの中で止まり、続きは次の回に回す', async () => {
+    for (let i = 0; i < 105; i++) {
+      const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+      await fx.legacyCard(`止まる組${i}`, slotSettings(5), id);
+      fx.f.raw.prepare("INSERT INTO friends(id,line_user_id,line_account_id,user_id) VALUES(?,?,'shop',?),(?,?,'shop',?)").run(`a${i}`, `U-a${i}`, `user-${i}`, `b${i}`, `U-b${i}`, `user-${i}`);
+      fx.f.raw.prepare('INSERT INTO visit_stamp_wallets(card_id,friend_id,balance) VALUES(?,?,1),(?,?,1)').run(id, `a${i}`, id, `b${i}`);
+    }
+    const counter = countD1Calls(fx.f.db);
+    await processVisitStampQueue({ DB: counter.db, VISIT_STAMP_MILESTONE_ENABLED: 'true' } as Env['Bindings']);
+    expect(counter.count).toBeLessThanOrEqual(700);
+    expect((fx.f.raw.prepare("SELECT value FROM platform_settings WHERE key='visit_stamps.program_upgrade_cursor'").get() as { value: string }).value).not.toBe('');
+  });
+});
+
+describe('区切りの残りが少ない時の旧カードの引継', () => {
+  it('残りの回数が足りなければ引継を進めずに止め、来店は付けずに次の回に回す', async () => {
+    const card = await fx.legacyCard('小さなカード', slotSettings(5));
+    fx.friend('huge');
+    await fx.grant(card, 'huge', 2000);
+    await fx.upgrade();
+    visit('v-huge', 'huge');
+    const { db, budget } = withStampQueryBudget(fx.f.db, 300);
+    await expect(reconcileStampVisit(db, 'restaurant', 'v-huge')).rejects.toMatchObject({ status: 409 });
+    expect(budget.used).toBeLessThanOrEqual(300);
+    expect(autoEntries('v-huge')).toHaveLength(0);
+  });
 });
 
 describe('ふつうの1人の操作で使う問い合わせ回数', () => {
