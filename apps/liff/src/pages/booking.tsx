@@ -268,7 +268,7 @@ export default function Booking() {
       {!addonsBlocked && step === 'menu' && !partyMode && stepReady && (
         <BottomBar>
           <Button variant="primary" disabled={!menu} onClick={() => setStep('staff')}>
-            {`${words.staff}を選ぶ`}
+            {`${words.staffChoice}を選ぶ`}
           </Button>
           {historyEntry}
         </BottomBar>
@@ -277,7 +277,7 @@ export default function Booking() {
         <BottomBar>
           <PartySummary party={party} first={menu} />
           <Button variant="primary" onClick={() => setStep('staff')}>
-            {`${words.staff}を選ぶ`}
+            {`${words.staffChoice}を選ぶ`}
           </Button>
           {historyEntry}
         </BottomBar>

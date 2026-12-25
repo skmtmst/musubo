@@ -749,7 +749,7 @@ export default function DateTimePicker({
             <p className="text-lg font-bold text-ink">この週は空きがありません</p>
             <p className="text-[13px] leading-[21px] text-liff-sub">{weekDays.length > 1 ? `${formatJpLong(winStart)}〜${formatJpLong(weekDays[weekDays.length - 1])}` : formatJpLong(winStart)}</p>
             <p className="text-[13px] leading-[21px] text-pretty text-liff-sub">
-              {staff.is_designation_optional === 0 ? `次の週を見るか、${words.staff}を「${words.anyStaff}」にすると見つかることがあります。` : `次の週を見るか、${words.staff}を選び直してください。`}
+              {staff.is_designation_optional === 0 ? `次の週を見るか、${words.staffChoice}を「${words.anyStaff}」にすると見つかることがあります。` : `次の週を見るか、${words.staffChoice}を選び直してください。`}
             </p>
             <div className="flex w-full max-w-55 flex-col gap-2">
               <Button variant="secondary" disabled={!canPrevWeek} onClick={() => moveWeek(-1)}>前の週を見る</Button>
@@ -761,7 +761,7 @@ export default function DateTimePicker({
                 次の週を見る
               </Button>
               <Button variant="secondary" onClick={onBackToStaff}>
-                {`${words.staff}を選び直す`}
+                {`${words.staffChoice}を選び直す`}
               </Button>
             </div>
           </div>

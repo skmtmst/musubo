@@ -321,7 +321,7 @@ export const STYLE_EXPERIENCE_SCRIPT: StyleExperienceScript = {
       can: [
         { text: 'プランとお部屋・施設、日時を選んで、LINE から予約の申し込みを受けられます', basis: 'apps/liff/src/components/menu-list・staff-list・date-time-picker' },
         { text: 'お部屋・施設ごとの盤と一覧で予約を見て、フロントで承認やご利用を記録できます', basis: 'STYLE_DEFAULT_METRIC_IDS.hotel.attention・StaffBoard・TodayList' },
-        { text: '前日の案内とご利用のお礼の文を用意できます（お礼を自動で送る機能の有無と条件は確認中です）', basis: "standardStarter('hotel').reminder-day-before・reminder-thanks" },
+        { text: '前日の案内と、予約の翌日12:00に送るお礼が止めた状態で入っています（有効にすると送れます）', basis: "standardStarter('hotel').reminder-day-before・reminder-thanks" },
       ],
       steps: [{ key: 'reserve', label: '予約' }, { key: 'accept', label: '承認' }, { key: 'remind', label: 'リマインド' }, { key: 'visit', label: 'ご利用' }, { key: 'thanks', label: 'お礼' }],
       scenes: [
@@ -350,7 +350,7 @@ export const STYLE_EXPERIENCE_SCRIPT: StyleExperienceScript = {
           board: { kind: 'staff-board', data: hotelBoard('active', true) },
         },
         {
-          step: 'thanks', ms: 4000, line: 'お礼の文と時刻の見本です（自動で送る機能の有無と条件は確認中です）',
+          step: 'thanks', ms: 4000, line: '予約の翌日12:00に送るお礼が止めた状態で入っています（有効にすると送れます）',
           phone: { part: 'line-talk', data: { caption: '翌日 12:00', messages: [{ from: 'shop', starter: 'reminder-thanks', text: '昨日はご利用ありがとうございました。またのお越しをお待ちしています。', time: '12:00' }], richMenu: true } },
           dashboard: { kpis: hotelKpis(6, 0, 15, 2), rows: [hotelRow({ label: '利用済み', tone: 'success' })] },
           board: { kind: 'staff-board', data: hotelBoard('done', true) },

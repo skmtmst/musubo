@@ -396,10 +396,10 @@ export function HotelAfterDemo() {
         </ul>
       </section>
       <section aria-label="お礼の見本">
-        <p className={styles.description}>LINEのお礼の見本（{HOTEL_AFTER_SAMPLE.thanks.when}・停止中）</p>
+        <p className={styles.description}>LINEのお礼の見本（予約の{HOTEL_AFTER_SAMPLE.thanks.when}・停止中）</p>
         <p className={styles.description}>{HOTEL_AFTER_SAMPLE.thanks.text}</p>
       </section>
-      <p className={styles.note}>名前・数は架空です。お礼を自動で送る機能の有無と条件は確認中のため、「翌日 12:00」や「停止中」を含め、この見本では送り始める手順を示しません。実際の設定は変わりません。</p>
+      <p className={styles.note}>名前・数は架空です。初期セットでは予約の翌日12:00に送るお礼が止めた状態で入っており、有効にすると送れます。見本のため実際の設定は変わりません。</p>
     </Card>
   </section>
 }

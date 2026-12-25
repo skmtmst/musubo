@@ -70,7 +70,7 @@ export default function StaffList({
   return (
     <div className="space-y-3.5">
       <div>
-        <h2 className="text-xl font-bold text-ink">{`${words.staff}を選んでください`}</h2>
+        <h2 className="text-xl font-bold text-ink">{`${words.staffChoice}を選んでください`}</h2>
         <p className="mt-3.5 text-xs leading-[18px] text-liff-sub">
           {`${menu.name}・${menu.duration_minutes}分・${
             bookingPriceText(menu.base_price, menu.price_mode)

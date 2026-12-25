@@ -23,6 +23,7 @@ export function customerWords(style: CustomerStyle | null) {
     event: lesson ? 'クラス' : 'イベント',
     myEvents: lesson ? '自分のクラス' : '自分のイベント',
     staff: lesson ? '講師' : hotel ? 'お部屋・施設' : '担当',
+    staffChoice: hotel ? 'お部屋・施設' : '担当',
     anyStaff: hotel ? 'おまかせ' : '指名なし',
     anyStaffOption: hotel ? 'おまかせ' : '指名なし（指名料なし）',
     anyStaffHint: hotel ? 'いちばん早く空いている所' : 'いちばん早く空いている人',
