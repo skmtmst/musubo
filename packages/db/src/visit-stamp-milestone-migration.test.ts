@@ -45,3 +45,11 @@ it('発行・操作・特典の一意制約とマス数の上限をDBでも守�
  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
  }finally{db.close();}
 });
+it('表と索引のCREATE文は適用済みの状態でも再実行できる',()=>{
+ const db=beforeMigration();try{
+ db.exec(migration);
+ const creates=migration.split(/;\s*(?:\r?\n|$)/).map(s=>s.trim()).filter(s=>/^CREATE\b/i.test(s));
+ expect(creates.length).toBeGreaterThan(0);
+ for(const sql of creates)expect(()=>db.exec(sql)).not.toThrow();
+ }finally{db.close();}
+});
