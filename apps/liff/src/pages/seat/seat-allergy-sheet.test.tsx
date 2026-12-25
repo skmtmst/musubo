@@ -154,8 +154,8 @@ describe('アレルギーの押す欄と窓', () => {
     expect(picker().textContent).toContain('選んでください');
     expect(picker().getAttribute('aria-haspopup')).toBe('dialog');
     const sheet = await openSheet();
-    expect(within(sheet).getByText('複数選べます。ない方は「なし」を選んでください')).toBeTruthy();
-    expect(within(sheet).getAllByRole('checkbox').map(box => box.closest('label')?.textContent)).toEqual(['なし', '卵', 'そば', 'そのほか（自由に書く）']);
+    expect(within(sheet).getByText('複数選べます。ない方は「アレルギーなし」を選んでください')).toBeTruthy();
+    expect(within(sheet).getAllByRole('checkbox').map(box => box.closest('label')?.textContent)).toEqual(['アレルギーなし', '卵', 'そば', 'そのほか（自由に書く）']);
   });
 
   it('お店の候補を読めなかった時は既定の候補を並べる', async () => {
@@ -179,7 +179,7 @@ describe('アレルギーの押す欄と窓', () => {
     expect(picker().textContent).toBe('卵、えび');
     sheet = await openSheet();
     expect(within(sheet).getByRole('checkbox', { name: '乳' })).toHaveProperty('checked', false);
-    check(sheet, 'なし');
+    check(sheet, 'アレルギーなし');
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(picker().textContent).toBe('卵、えび');
@@ -195,10 +195,10 @@ describe('アレルギーの押す欄と窓', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(picker().textContent).toContain('選んでください');
     sheet = await openSheet();
-    check(sheet, '卵'); check(sheet, 'なし');
+    check(sheet, '卵'); check(sheet, 'アレルギーなし');
     expect(within(sheet).getByRole('checkbox', { name: '卵' })).toHaveProperty('checked', false);
     check(sheet, '乳');
-    expect(within(sheet).getByRole('checkbox', { name: 'なし' })).toHaveProperty('checked', false);
+    expect(within(sheet).getByRole('checkbox', { name: 'アレルギーなし' })).toHaveProperty('checked', false);
     decide(sheet);
     await waitFor(() => expect(picker().textContent).toBe('乳'));
     sheet = await openSheet();
@@ -230,6 +230,27 @@ describe('アレルギーの押す欄と窓', () => {
     expect(vi.mocked(seat.confirm).mock.calls[0]![2]).toMatchObject({ allergies: [{ kind: 'other', value: 'キウイ' }] });
   });
 
+  it.each([
+    ['ちょうど100', 'あ'.repeat(100), 100], ['101', 'あ'.repeat(101), 101], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, 100],
+    ['98文字＋「…」', `${'あ'.repeat(98)}…`, 101], ['97文字＋「㈱」', `${'あ'.repeat(97)}㈱`, 100], ['99文字＋「℃」', `${'あ'.repeat(99)}℃`, 101],
+    ['絵文字（あ＋99）', `あ${'😀'.repeat(99)}`, 100], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), 100], ['「ｶﾞ」×101', 'ｶﾞ'.repeat(101), 101],
+  ] as const)('そのほかの文字数：%s は、出す数字と決める時の確かめが同じ', async (_name, value, length) => {
+    await toConfirm();
+    const sheet = await openSheet();
+    check(sheet, 'そのほか（自由に書く）');
+    const input = within(sheet).getByRole('textbox', { name: 'そのほかのアレルギー' });
+    fireEvent.change(input, { target: { value } });
+    // 打てる長さは縛らない（送る時の確かめと同じ数え方で、画面の数字に出す）
+    expect((input as HTMLInputElement).value).toBe(value);
+    expect(within(sheet).getByText(`${length}/100文字`)).toBeTruthy();
+    decide(sheet);
+    if (length <= 100) await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    else {
+      expect(await within(sheet).findByText('そのほかのアレルギーは100文字以内で書いてください')).toBeTruthy();
+      expect(screen.getByRole('dialog', { name: 'アレルギー' })).toBeTruthy();
+    }
+  });
+
   it('必須で未回答の時は欄の下だけに知らせ、窓は開かない。選べば消える', async () => {
     vi.mocked(seat.link).mockResolvedValue(linkWith(OPTIONS, true));
     await toConfirm();
@@ -238,12 +259,15 @@ describe('アレルギーの押す欄と窓', () => {
     expect(picker().getAttribute('aria-invalid')).toBe('true');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(seat.confirm).not.toHaveBeenCalled();
+    vi.mocked(seat.confirm).mockResolvedValueOnce({ success: true, data: held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: [{ kind: 'option', value: 'なし' }] }) });
     const sheet = await openSheet();
-    check(sheet, 'なし'); decide(sheet);
+    check(sheet, 'アレルギーなし'); decide(sheet);
     await waitFor(() => expect(screen.queryByText('アレルギーを選んでください')).toBeNull());
+    expect(picker().textContent).toBe('アレルギーなし');
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
     expect(vi.mocked(seat.confirm).mock.calls[0]![2]).toMatchObject({ allergies: [{ kind: 'option', value: 'なし' }] });
+    expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe('なし');
   });
 
   it('お店の候補が変わって断られたら読み直し、候補から外れた物は「そのほか」で送り直す', async () => {
@@ -294,7 +318,7 @@ describe('アレルギーの押す欄と窓', () => {
     expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe('卵');
   });
 
-  it('確定済みの予約へ違うアレルギーを再送したら、前の内容のままであることを入っている内容で伝える（減った・すべて未選択）', async () => {
+  it('確定済みの予約へ違うアレルギーをもう一度送ったら、保存済みの内容のままであることを入っている内容で伝える（少ない・全部なし）', async () => {
     for (const [pick, saved, shown] of [[['卵'], [{ kind: 'option', value: 'えび' }, { kind: 'option', value: '卵' }], 'えび、卵'], [[], [{ kind: 'option', value: 'えび' }], 'えび']] as const) {
       cleanup();
       vi.mocked(seat.confirm).mockReset().mockRejectedValueOnce(Object.assign(new Error('API 409'), { status: 409, body: { success: false, error: 'request_conflict', savedAllergies: saved, savedAllergyNote: shown } }));
@@ -333,7 +357,7 @@ describe('アレルギーの押す欄と窓', () => {
   });
 
   it('書き方・「なし」の矛盾で断られたら欄の下に理由を出し、候補は読み直さない', async () => {
-    for (const [code, message] of [['invalid_allergy_text', 'そのほかのアレルギーは100文字以内で書いてください'], ['allergy_none_with_others', '「なし」とほかのアレルギーは一緒に選べません']] as const) {
+    for (const [code, message] of [['invalid_allergy_text', 'そのほかのアレルギーは100文字以内で書いてください'], ['allergy_none_with_others', '「アレルギーなし」とほかのアレルギーは一緒に選べません']] as const) {
       cleanup();
       vi.mocked(seat.link).mockClear();
       vi.mocked(seat.confirm).mockReset().mockRejectedValueOnce(allergyErr(code, message));

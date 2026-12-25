@@ -35,11 +35,13 @@ import ConditionBuilder, {
 import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { scenarioReferenceData } from './scenario-reference-data'
+import { isListResult } from '@/components/shared/list-result'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { supportMarkPill } from '@/components/shared/status-pill'
 import InlineSettings from '@/components/shared/inline-settings'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 import { ToggleField } from '@/components/shared/toggle'
+import { actionChoiceAvailability, actionTargetHeading, actionTargetState, type CandidateStatus } from '@/components/shared/action-target-heading'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
@@ -198,6 +200,8 @@ interface Option {
   color?: string | null
   folderId?: string | null
   groupId?: string | null
+  /** 'archived' は保管中。 */
+  status?: 'active' | 'archived'
 }
 
 export interface ActionTargetOption extends Option {
@@ -212,11 +216,19 @@ export interface ActionLookups {
   fields: Option[]
   marks: Option[]
   scenarios: Option[]
-  vars: { varKey: string; name: string; folderId?: string | null }[]
+  vars: { varKey: string; name: string; folderId?: string | null; status?: 'active' | 'archived' }[]
   templates: ActionTargetOption[]
   reminders: ActionTargetOption[]
   events: ActionTargetOption[]
+  /** 種類ごとの候補の読み込みの状態。読み込み中・失敗・機能を使っていない間は、見つからない対象を消えたと言わない。 */
+  statuses?: ActionLookupStatuses
 }
+
+/** 対応マークの「外す」を選ぶ欄の値。保存する値は null のまま。 */
+const REMOVE_MARK = '__remove_mark__'
+
+export type ActionLookupKind = 'tags' | 'fields' | 'marks' | 'scenarios' | 'vars' | 'templates' | 'reminders' | 'events'
+export type ActionLookupStatuses = Partial<Record<ActionLookupKind, CandidateStatus>>
 
 /** 長い本文を見出し用に切る。途中で切ったことが分かるよう「…」を付ける。 */
 function truncateSummary(text: string, length = 24): string {
@@ -230,67 +242,55 @@ function truncateSummary(text: string, length = 24): string {
  */
 export function describeAction(action: ScenarioAction, lookups: ActionLookups): string {
   const c = (action.config ?? {}) as Record<string, unknown>
-  const tagNames = (ids: unknown) =>
-    (Array.isArray(ids) ? ids : [])
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
-      .map((id) => lookups.tags.find((t) => t.id === id)?.name ?? '名称不明のタグ')
+  const status = (kind: ActionLookupKind) => lookups.statuses?.[kind]
+  const one = (kind: ActionLookupKind, id: unknown, list: readonly { id: string; name: string; status?: string | null }[]) =>
+    [actionTargetState(id, typeof id === 'string' ? list.find((item) => item.id === id) : undefined, status(kind))]
   switch (action.actionType) {
     case 'tag': {
-      const names = tagNames(c.tagIds)
-      return `${c.op === 'remove' ? 'タグをはずす' : 'タグを追加'}${names.length > 0 ? `「${names.join('・')}」` : '（タグ未選択）'}`
+      const ids = Array.isArray(c.tagIds) ? c.tagIds : []
+      return actionTargetHeading({ verb: c.op === 'remove' ? 'タグをはずす' : 'タグを追加', noun: 'タグ',
+        entries: ids.map((id) => one('tags', id, lookups.tags)[0]) })
     }
     case 'friend_field': {
-      const field = typeof c.fieldId === 'string' ? lookups.fields.find((f) => f.id === c.fieldId)?.name : undefined
-      if (!field) return '項目未選択'
       const value = String(c.value ?? '')
-      if (c.op === 'clear') return `「${field}」を消去`
-      if (c.op === 'add') return `「${field}」に「${value}」を足す`
-      if (c.op === 'sub') return `「${field}」から「${value}」を引く`
-      return `「${field}」に「${value}」を入れる`
+      return actionTargetHeading({ verb: '友だち情報を変える', noun: '項目', entries: one('fields', c.fieldId, lookups.fields),
+        describe: (field) => c.op === 'clear' ? `${field}を消去`
+          : c.op === 'add' ? `${field}に「${value}」を足す`
+          : c.op === 'sub' ? `${field}から「${value}」を引く`
+          : `${field}に「${value}」を入れる` })
     }
-    case 'support_mark': {
-      const mark = typeof c.markId === 'string' && c.markId
-        ? lookups.marks.find((m) => m.id === c.markId)?.name
-        : undefined
-      return mark ? `対応マークを「${mark}」に変更` : 'マークを外す'
-    }
+    case 'support_mark':
+      /* 外すのは markId が null の時だけ。空文字・未設定は選ばれていない。 */
+      if (c.markId === null) return 'マークを外す'
+      return actionTargetHeading({ verb: '対応マークを変更', noun: '対応マーク', entries: one('marks', c.markId, lookups.marks),
+        describe: (mark) => `対応マークを${mark}に変更` })
     case 'scenario': {
       if (c.op === 'resume_previous') return '1つ前のシナリオを再開'
-      const name = typeof c.scenarioId === 'string' && c.scenarioId
-        ? lookups.scenarios.find((s) => s.id === c.scenarioId)?.name
-        : undefined
-      if (c.op === 'stop') return name ? `「${name}」の購読を止める` : 'このシナリオの購読を止める'
-      return name ? `「${name}」の購読を始める` : '（シナリオ未選択）'
+      const stop = c.op === 'stop'
+      if (stop && (typeof c.scenarioId !== 'string' || c.scenarioId.length === 0)) return 'このシナリオの購読を止める'
+      return actionTargetHeading({ verb: stop ? 'シナリオの購読を止める' : 'シナリオの購読を始める', noun: 'シナリオ',
+        entries: one('scenarios', c.scenarioId, lookups.scenarios),
+        describe: (name) => `${name}の購読を${stop ? '止める' : '始める'}` })
     }
     case 'common_var': {
-      const target = typeof c.varKey === 'string' ? lookups.vars.find((v) => v.varKey === c.varKey)?.name : undefined
-      if (!target) return '共通情報未選択'
-      return `「${target}」に「${String(c.value ?? '')}」を${c.op === 'sub' ? '引く' : '足す'}`
+      const item = typeof c.varKey === 'string' ? lookups.vars.find((v) => v.varKey === c.varKey) : undefined
+      return actionTargetHeading({ verb: '共通情報を変える', noun: '共通情報', entries: [actionTargetState(c.varKey, item, status('vars'))],
+        describe: (target) => `${target}に「${String(c.value ?? '')}」を${c.op === 'sub' ? '引く' : '足す'}` })
     }
     case 'send_message': {
       const content = typeof c.content === 'string' ? c.content.trim() : ''
       return content ? `「${truncateSummary(content)}」を送信` : '本文未入力'
     }
-    case 'send_template': {
-      const target = typeof c.templateId === 'string' && c.templateId
-        ? lookups.templates.find((t) => t.id === c.templateId)?.name
-        : undefined
-      return target ? `テンプレート「${target}」を送信` : 'テンプレート未選択'
-    }
-    case 'reminder': {
-      const target = typeof c.reminderId === 'string' && c.reminderId
-        ? lookups.reminders.find((t) => t.id === c.reminderId)?.name
-        : undefined
-      return target ? `リマインダ「${target}」` : 'リマインダ未選択'
-    }
+    case 'send_template':
+      return actionTargetHeading({ verb: 'テンプレートを送信', noun: 'テンプレート', entries: one('templates', c.templateId, lookups.templates),
+        describe: (target) => `テンプレート${target}を送信` })
+    case 'reminder':
+      return actionTargetHeading({ verb: 'リマインダ', noun: 'リマインダ', entries: one('reminders', c.reminderId, lookups.reminders) })
     case 'event_booking': {
-      const target = typeof c.eventId === 'string' && c.eventId
-        ? lookups.events.find((t) => t.id === c.eventId)?.name
-        : undefined
-      if (! target) return 'イベント予約未選択'
       const operation = c.op === 'cancel' ? '申し込みを取り消す' : 'イベントに申し込む'
       const slot = typeof c.slotId === 'string' && c.slotId ? '（選んだ回）' : ''
-      return `${operation}「${target}」${slot}`
+      return actionTargetHeading({ verb: operation, noun: 'イベント', entries: one('events', c.eventId, lookups.events),
+        describe: (target) => `${operation}${target}${slot}` })
     }
     default:
       return '設定した内容を実行'
@@ -388,13 +388,13 @@ export default function ActionEditor({
   const [fields, setFields] = useState<Option[]>([])
   const [marks, setMarks] = useState<Option[]>([])
   const [scenarioOpts, setScenarioOpts] = useState<Option[]>([])
-  const [vars, setVars] = useState<{ varKey: string; name: string; folderId?: string | null }[]>([])
+  const [vars, setVars] = useState<{ varKey: string; name: string; folderId?: string | null; status?: 'active' | 'archived' }[]>([])
   /* R245: テンプレート・リマインダ・イベント予約は名前で選ぶための候補。 */
   const [templates, setTemplates] = useState<ActionTargetOption[]>([])
   const [reminders, setReminders] = useState<ActionTargetOption[]>([])
   const [events, setEvents] = useState<ActionTargetOption[]>([])
-  const [targetsLoading, setTargetsLoading] = useState(true)
-  const [targetsFailed, setTargetsFailed] = useState(false)
+  const [statuses, setStatuses] = useState<ActionLookupStatuses>({ tags: 'loading', fields: 'loading', marks: 'loading', scenarios: 'loading', vars: 'loading', templates: 'loading', reminders: 'loading', events: 'loading' })
+  const targetsLoading = Object.values(statuses).some((value) => value === 'loading')
 
   const lookups: ActionLookups = {
     tags,
@@ -405,6 +405,7 @@ export default function ActionEditor({
     templates,
     reminders,
     events,
+    statuses,
   }
 
   /* 一覧の取得。表示の作り直しは呼び出し側が決める。 */
@@ -549,70 +550,51 @@ export default function ActionEditor({
     let cancelled = false
     setTags([]); setFields([]); setMarks([]); setScenarioOpts([]); setVars([]); setTemplates([]); setReminders([]); setEvents([])
     if (!selectedAccountId) {
-      setMarks([])
-      setTargetsLoading(false)
-      setTargetsFailed(false)
+      setStatuses({})
       return
     }
-    void (async () => {
-      setTargetsLoading(true)
-      setTargetsFailed(false)
-      try {
-      const toOption = (row: unknown): Option => {
-        const record = (row ?? {}) as Record<string, unknown>
-        return {
-          id: String(record.id ?? ''),
-          name: String(record.name ?? '名称未設定'),
-          ...entityOptionMetadata(record),
-        }
+    setStatuses({ tags: 'loading', fields: 'loading', marks: 'loading', scenarios: 'loading', vars: 'loading', templates: 'loading', reminders: 'loading', events: 'loading' })
+    const toOption = (row: unknown): Option => {
+      const record = (row ?? {}) as Record<string, unknown>
+      return {
+        id: String(record.id ?? ''),
+        name: String(record.name ?? '名称未設定'),
+        ...entityOptionMetadata(record),
       }
-      const [tagRes, fieldRes, markRes, scenarioRes, varRes, templateRes, reminderRes, eventRes] =
-        await Promise.all([
-          scenarioReferenceData.tags(selectedAccountId),
-          scenarioReferenceData.friendFields(selectedAccountId),
-          scenarioReferenceData.supportMarks(selectedAccountId),
-          scenarioReferenceData.scenarios(selectedAccountId),
-          scenarioReferenceData.commonVars(selectedAccountId),
-          scenarioReferenceData.templates(selectedAccountId),
-          scenarioReferenceData.reminders(selectedAccountId),
-          scenarioReferenceData.events(selectedAccountId),
-        ])
-      if (cancelled) return
-      if ([tagRes, fieldRes, markRes, scenarioRes, varRes, templateRes, reminderRes, eventRes].some(response => !response.success)) throw new Error('Reference data failed')
-      if (tagRes.success) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
-      if (fieldRes.success) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name, folderId: f.folderId })))
-      if (markRes.success) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name, color: m.color })))
-      if (scenarioRes.success)
-        setScenarioOpts(
-          scenarioRes.data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId })),
-        )
-      if (varRes.success) setVars(varRes.data.map((v) => ({ varKey: v.varKey, name: v.name, folderId: v.folderId })))
-      /* R245: 対象はアカウントで絞った候補から名前で選ぶ。 */
-      if (templateRes.success) {
-        setTemplates(
-          templateRes.data.map((t) => {
-            const record = (t ?? {}) as Record<string, unknown>
-            const content = typeof record.messageContent === 'string' ? record.messageContent : ''
-            const excerpt = content.trim().replace(/\s+/g, ' ').slice(0, 80)
-            return { ...toOption(t), excerpt: excerpt || undefined }
-          }),
-        )
-      }
-      if (reminderRes.success) setReminders(reminderRes.data.map(toOption))
-      if (eventRes.success) {
-        setEvents(
-          eventRes.data.map((e) => {
-            const record = (e ?? {}) as unknown as Record<string, unknown>
-            return {
-              ...toOption(e),
-              hint: record.is_published ? '公開中' : '下書き',
-            }
-          }),
-        )
-      }
-      } catch { if (!cancelled) { setTargetsFailed(true); setError('候補を読み込めませんでした。もう一度お試しください。') } }
-      finally { if (!cancelled) setTargetsLoading(false) }
-    })()
+    }
+    /* 種類ごとに届いた順で出す。1つの失敗・機能を使っていない種類が、ほかの種類を巻き込まない。 */
+    const settle = <T,>(kind: ActionLookupKind, request: () => Promise<{ success: true; data: T } | { success: false; error: string }>, apply: (data: T) => void) => {
+      void Promise.resolve().then(request).then((response) => {
+        if (cancelled) return
+        /* 成功の印があっても一覧の形でない返事は、読めなかった時と同じく失敗と出して読み直せるようにする。 */
+        if (isListResult(response)) { apply(response.data as T); setStatuses((now) => ({ ...now, [kind]: 'ready' })); return }
+        const disabled = !response.success && response.error === 'feature_disabled'
+        setStatuses((now) => ({ ...now, [kind]: disabled ? 'off' : 'error' }))
+        if (!disabled) setError('候補を読み込めませんでした。もう一度お試しください。')
+      }).catch(() => {
+        if (cancelled) return
+        setStatuses((now) => ({ ...now, [kind]: 'error' }))
+        setError('候補を読み込めませんでした。もう一度お試しください。')
+      })
+    }
+    settle('tags', () => scenarioReferenceData.tags(selectedAccountId), (data) => setTags(data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId, status: t.status }))))
+    settle('fields', () => scenarioReferenceData.friendFields(selectedAccountId), (data) => setFields(data.map((f) => ({ id: f.id, name: f.name, folderId: f.folderId }))))
+    settle('marks', () => scenarioReferenceData.supportMarks(selectedAccountId), (data) => setMarks(data.map((m) => ({ id: m.id, name: m.name, color: m.color, status: m.archivedAt ? 'archived' : 'active' }))))
+    settle('scenarios', () => scenarioReferenceData.scenarios(selectedAccountId), (data) =>
+      setScenarioOpts(data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId }))))
+    settle('vars', () => scenarioReferenceData.commonVars(selectedAccountId), (data) => setVars(data.map((v) => ({ varKey: v.varKey, name: v.name, folderId: v.folderId }))))
+    /* 対象はアカウントで絞った候補から名前で選ぶ。 */
+    settle('templates', () => scenarioReferenceData.templates(selectedAccountId), (data) => setTemplates(data.map((t) => {
+      const record = (t ?? {}) as Record<string, unknown>
+      const content = typeof record.messageContent === 'string' ? record.messageContent : ''
+      const excerpt = content.trim().replace(/\s+/g, ' ').slice(0, 80)
+      return { ...toOption(t), excerpt: excerpt || undefined }
+    })))
+    settle('reminders', () => scenarioReferenceData.reminders(selectedAccountId), (data) => setReminders(data.map(toOption)))
+    settle('events', () => scenarioReferenceData.events(selectedAccountId), (data) => setEvents(data.map((e) => {
+      const record = (e ?? {}) as unknown as Record<string, unknown>
+      return { ...toOption(e), hint: record.is_published ? '公開中' : '下書き' }
+    })))
     return () => { cancelled = true }
   }, [scenarioId, selectedAccountId, reload])
 
@@ -784,14 +766,15 @@ export default function ActionEditor({
   const actionChoices: ActionChoice<{ kind: (typeof ACTION_KINDS)[number]; config: unknown }>[] = ACTION_KINDS
     .filter(kind => kind.type !== 'common_var' && (!kind.feature || actionFeatureVisibility.enabled(kind.feature)))
     .map(kind => {
-      const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true }
-        : kind.type === 'support_mark' ? { items: marks.map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', title: '対応マーク', kind: undefined }
-        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind }
-        : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind }
-        : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind }
-        : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ', kind: 'reminder' as EntityKind }
-        : kind.type === 'event_booking' ? { items: events, key: 'eventId', title: 'イベント', kind: 'event' as EntityKind } : null
+      const target = kind.type === 'tag' ? { items: tags.filter(row => row.status !== 'archived'), key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true, lookup: 'tags' as const }
+        : kind.type === 'support_mark' ? { items: marks.filter(row => row.status !== 'archived').map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', title: '対応マーク', kind: undefined, lookup: 'marks' as const }
+        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind, lookup: 'fields' as const }
+        : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind, lookup: 'scenarios' as const }
+        : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind, lookup: 'templates' as const }
+        : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ', kind: 'reminder' as EntityKind, lookup: 'reminders' as const }
+        : kind.type === 'event_booking' ? { items: events, key: 'eventId', title: 'イベント', kind: 'event' as EntityKind, lookup: 'events' as const } : null
       return { id: kind.type, label: kind.label, icon: kind.icon, make: () => ({ kind, config: kind.make() }),
+        ...(target ? actionChoiceAvailability(target.title, statuses[target.lookup]) : {}),
         picker: target ? { title: `${target.title}を選ぶ`, kind: target.kind, accountId: selectedAccountId, items: target.items, multiple: target.multiple,
           apply: (item, ids) => ({ ...item, config: { ...(item.config as object), [target.key]: target.multiple ? ids : ids[0] } }) } : undefined }
     })
@@ -827,7 +810,7 @@ export default function ActionEditor({
         </div>
 
         {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
-        {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else setReload(value => value + 1) }}>もう一度試す</Button>}
+        {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else { scenarioReferenceData.forgetLookups(selectedAccountId); setReload(value => value + 1) } }}>もう一度試す</Button>}
         {editing ? (
           <div className="flex-1 px-6 pb-5 pt-0">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -899,7 +882,7 @@ export default function ActionEditor({
                     選ぶと、下の「実行する動作」の最後に足します。中身はあとから決められます。
                   </p>
                   {/* 設計は4×2。実装が持つ種別は5つなので、押せない札は並べない。 */}
-                  <ActionAddButton choices={actionChoices} disabled={pendingCount > 0 || targetsLoading} onAdd={item => add(item.kind, item.config)} />
+                  <ActionAddButton choices={actionChoices} disabled={pendingCount > 0} onAdd={item => add(item.kind, item.config)} />
                   <p className="sr-only">
                     {draftSaving
                       ? 'V6下書きへ保存しています…'
@@ -922,7 +905,7 @@ export default function ActionEditor({
                         {action.complete === false ? <span className="text-warning text-xs">未完成</span> : null}
                         <Button onClick={() => openCondition(action)}>{action.condition ? '条件ON' : '条件OFF'}</Button>
                       </>}>
-                      <ActionConfigEditor action={action} accountId={selectedAccountId} tags={tags} fields={fields} marks={marks} scenarios={scenarioOpts} vars={vars} templates={templates} reminders={reminders} events={events} targetsLoading={targetsLoading} targetsFailed={targetsFailed} onChange={config => save(action, { config })} />
+                      <ActionConfigEditor action={action} accountId={selectedAccountId} tags={tags} fields={fields} marks={marks} scenarios={scenarioOpts} vars={vars} templates={templates} reminders={reminders} events={events} targetsLoading={targetsLoading} statuses={statuses} onChange={config => save(action, { config })} />
                       <SaveErrorField names={[`actions.${index}.repeatOnRefire`,`actions.${index}.repeat_on_refire`,"repeatOnRefire","action.repeatOnRefire","repeat_on_refire","action.repeat_on_refire"]}><ToggleField checked={action.repeatOnRefire} onChange={checked => save(action, { repeatOnRefire: checked })}>発動2回目以降も実行する</ToggleField></SaveErrorField>
                     </ActionRow>)}
                     {actions.length === 0 && (
@@ -958,8 +941,6 @@ const inputClass = 'border-hairline rounded-control text-ink h-9 border px-3 tex
  * R245: テンプレート・リマインダ・イベント予約の対象は、アカウントで絞った
  * 候補から名前で選ぶ。IDの直入力では運用者が選べず、内容も確かめられない。
  */
-type CandidatesStatus = 'loading' | 'ready' | 'error'
-
 /** 作ってあるものを選ぶ欄（共通の選ぶ窓・dJZ7Q）。保存する値は今と同じ ID。 */
 function TargetSelector({
   label,
@@ -977,14 +958,17 @@ function TargetSelector({
   kindName: string
   value: string
   options: ActionTargetOption[]
-  status: CandidatesStatus
+  /** 候補の読み込みの状態。読み終えた時だけ、候補に無い対象を消えた可能性があると言う。 */
+  status?: CandidateStatus
   onChange: (value: string) => void
 }) {
-  const missing = status === 'ready' && value !== '' && !options.some((o) => o.id === value)
+  if (status === 'off') return <p className="text-ink-secondary min-w-0 flex-1 text-xs">{kindName}の機能を使っていないため、選んだ{kindName}の名前を出せません。設定はそのまま残ります。</p>
+  const settled = status === undefined || status === 'ready'
+  const missing = settled && value !== '' && !options.some((o) => o.id === value)
   return (
     <div className="min-w-0 flex-1">
-      <SaveErrorField names={["value"]}><EntityKindField kind={kind} label={label} options={options} meta={(row) => (row as ActionTargetOption).hint ?? undefined} value={value} onChange={onChange} candidatesStatus={status} /></SaveErrorField>
-      {status === 'ready' && options.length === 0 && !missing && (
+      <SaveErrorField names={["value"]}><EntityKindField kind={kind} label={label} options={options} meta={(row) => (row as ActionTargetOption).hint ?? undefined} value={value} candidatesStatus={status} onChange={onChange} /></SaveErrorField>
+      {settled && options.length === 0 && !missing && (
         <p className="text-ink-secondary mt-1.5 text-xs">選べる{kindName}がありません。</p>
       )}
       {missing && (
@@ -1008,7 +992,7 @@ export function ActionConfigEditor({
   reminders = [],
   events = [],
   targetsLoading = false,
-  targetsFailed,
+  statuses,
   onChange,
 }: {
   action: ScenarioAction
@@ -1017,13 +1001,13 @@ export function ActionConfigEditor({
   fields: Option[]
   marks: Option[]
   scenarios: Option[]
-  vars: { varKey: string; name: string; folderId?: string | null }[]
+  vars: { varKey: string; name: string; folderId?: string | null; status?: 'active' | 'archived' }[]
   templates?: ActionTargetOption[]
   reminders?: ActionTargetOption[]
   events?: ActionTargetOption[]
   targetsLoading?: boolean
-  /** 候補の読み込みに失敗したか。一部だけ失敗した時も true。 */
-  targetsFailed: boolean
+  /** 種類ごとの候補を読む状態。渡した時だけ、選んだ対象の言い方を読み込み中・失敗・機能を使っていないに合わせる。 */
+  statuses?: ActionLookupStatuses
   onChange: (config: unknown) => void
 }) {
   const c = (action.config ?? {}) as Record<string, unknown>
@@ -1031,10 +1015,15 @@ export function ActionConfigEditor({
   const [eventSlots, setEventSlots] = useState<Array<{ id: string; starts_at: string }>>([])
   const [eventSlotsLoading, setEventSlotsLoading] = useState(() => Boolean(accountId && eventId))
   const [eventSlotsFailed, setEventSlotsFailed] = useState(false)
-  /* 失敗した種類の候補は空で届く。候補が1件でもあれば読めた種類として選ばせ、空で失敗がある時だけ読めなかったと出す。 */
-  const pickStatus = (ids: string[]): CandidatesStatus =>
-    targetsLoading ? 'loading' : targetsFailed && ids.length === 0 ? 'error' : 'ready'
-  const slotStatus: CandidatesStatus = eventSlotsLoading ? 'loading' : eventSlotsFailed ? 'error' : 'ready'
+  /* 欄の部品へ渡す状態。機能を使っていない種類は欄の代わりに offNotice を出す。 */
+  const pickerStatus = (kind: ActionLookupKind) => {
+    const value = statuses?.[kind]
+    return value === 'off' ? undefined : value
+  }
+  const offNotice = (kind: ActionLookupKind, noun: string) => statuses?.[kind] === 'off'
+    ? <p className="text-ink-secondary text-xs">{noun}の機能を使っていないため、選んだ{noun}の名前を出せません。設定はそのまま残ります。</p>
+    : null
+  const slotStatus: CandidateStatus = eventSlotsLoading ? 'loading' : eventSlotsFailed ? 'error' : 'ready'
 
   useEffect(() => {
     let cancelled = false
@@ -1069,7 +1058,7 @@ export function ActionConfigEditor({
               />
             ))}
           </RadioCardGroup>
-          <EntityKindField kind="tag" label="タグ" multiple value={selected} options={tags} onChange={tagIds => onChange({ ...c, tagIds })} />
+          <EntityKindField kind="tag" label="タグ" multiple value={selected} options={tags} candidatesStatus={pickerStatus('tags')} onChange={tagIds => onChange({ ...c, tagIds })} />
         </>
       )
     }
@@ -1077,7 +1066,7 @@ export function ActionConfigEditor({
     case 'friend_field':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} candidatesStatus={pickStatus(fields.map((f) => f.id))} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
+          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}>{offNotice('fields', '友だち情報欄') ?? <EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} value={String(c.fieldId ?? '')} candidatesStatus={pickerStatus('fields')} onChange={fieldId => onChange({ ...c, fieldId })} />}</SaveErrorField>
           <span className="text-ink-secondary text-sm">に</span>
           {c.op !== 'clear' && (
             <SaveErrorField names={["value","c.value"]}><SharedTextField
@@ -1106,16 +1095,16 @@ export function ActionConfigEditor({
       return (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-ink text-sm font-semibold">対応マーク</span>
-          <SaveErrorField names={["markId","c.markId","mark_id","c.mark_id"]}><EntitySelect
-            aria-label="対応マーク"
-            value={String(c.markId ?? '')}
-            candidatesStatus={pickStatus(marks.map((m) => m.id))}
-            onChange={(value) => onChange({ ...c, markId: value || null })}
+          <SaveErrorField names={["markId","c.markId","mark_id","c.mark_id"]}>{offNotice('marks', '対応マーク') ?? <EntitySelect
+            aria-label="対応マーク" noun="対応マーク"
+            value={c.markId === null ? REMOVE_MARK : String(c.markId ?? '')}
+            onChange={(value) => onChange({ ...c, markId: value === REMOVE_MARK ? null : value })}
+            candidatesStatus={pickerStatus('marks')} candidatesFixed={[REMOVE_MARK]}
             options={[
-              { value: '', label: 'マークを外す' },
-              ...marks.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.name, pill: supportMarkPill(m) })),
+              { value: REMOVE_MARK, label: 'マークを外す' },
+              ...marks.filter((m) => m.status !== 'archived' || m.id === c.markId).map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.status === 'archived' ? `${m.name}（保管中）` : m.name, pill: supportMarkPill(m) })),
             ]}
-          /></SaveErrorField>
+          />}</SaveErrorField>
         </div>
       )
 
@@ -1135,7 +1124,7 @@ export function ActionConfigEditor({
             /></SaveErrorField>
             {c.op !== 'resume_previous' && (
               <div className="min-w-0 flex-1">
-                <SaveErrorField names={["scenarioId","c.scenarioId"]}><EntityKindField kind="scenario" label="対象のシナリオ" options={scenarios} value={String(c.scenarioId ?? '')} candidatesStatus={pickStatus(scenarios.map((s) => s.id))}
+                <SaveErrorField names={["scenarioId","c.scenarioId"]}><EntityKindField kind="scenario" label="対象のシナリオ" options={scenarios} value={String(c.scenarioId ?? '')} candidatesStatus={pickerStatus('scenarios')}
                   placeholder={c.op === 'stop' ? '（このシナリオ）' : undefined} clearable={c.op === 'stop'}
                   onChange={(value) => onChange({ ...c, scenarioId: value })} /></SaveErrorField>
               </div>
@@ -1175,16 +1164,16 @@ export function ActionConfigEditor({
     case 'common_var':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <SaveErrorField names={["varKey","c.varKey","var_key","c.var_key"]}><EntitySelect
+          <SaveErrorField names={["varKey","c.varKey","var_key","c.var_key"]}>{offNotice('vars', '共通情報') ?? <EntitySelect
             kind="common_var" aria-label="共通情報"
             value={String(c.varKey ?? '')}
-            candidatesStatus={pickStatus(vars.map((v) => v.varKey))}
             onChange={(value) => onChange({ ...c, varKey: value })}
+            candidatesStatus={pickerStatus('vars')} candidatesFixed={['']}
             options={[
               { value: '', label: '共通情報を選ぶ' },
               ...vars.map((v) => ({ ...entityOptionMetadata(v), value: v.varKey, label: v.name })),
             ]}
-          /></SaveErrorField>
+          />}</SaveErrorField>
           <span className="text-ink-secondary text-sm">に</span>
           <SaveErrorField names={["value","c.value"]}><SharedTextField
             value={String(c.value ?? '')}
@@ -1220,7 +1209,7 @@ export function ActionConfigEditor({
               kindName="テンプレート"
               value={templateId}
               options={templates}
-              status={pickStatus(templates.map((t) => t.id))}
+              status={statuses?.templates}
               onChange={(value) => onChange({ ...c, templateId: value })}
             />
           </div>
@@ -1240,7 +1229,7 @@ export function ActionConfigEditor({
             kindName="リマインダ"
             value={typeof c.reminderId === 'string' ? c.reminderId : ''}
             options={reminders}
-            status={pickStatus(reminders.map((r) => r.id))}
+            status={statuses?.reminders}
             onChange={(value) => onChange({ ...c, reminderId: value })}
           />
         </div>
@@ -1259,7 +1248,7 @@ export function ActionConfigEditor({
             kindName="イベント予約"
             value={typeof c.eventId === 'string' ? c.eventId : ''}
             options={events}
-            status={pickStatus(events.map((e) => e.id))}
+            status={statuses?.events}
             onChange={(value) => onChange({ ...c, eventId: value, slotId: null })}
           />
           {eventId && (

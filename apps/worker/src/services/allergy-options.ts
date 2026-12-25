@@ -4,7 +4,8 @@ import { canonicalAllergyOptions, DEFAULT_ALLERGY_OPTIONS, validateAllergyValues
 export const ALLERGY_OPTIONS_KEY = 'friend.allergy_options_v1';
 export async function accountAllergyOptions(db: D1Database, accountId: string) {
   const setting = await getVersionedAccountSetting<string[]>(db, accountId, ALLERGY_OPTIONS_KEY);
-  const checked = validateAllergyValues(setting?.data);
+  // 読む時は長さで断らない（保存済みの候補を消さない）。形の壊れだけ既定に戻す。
+  const checked = validateAllergyValues(setting?.data, { keep: setting?.data });
   return { version: setting?.version ?? 0, options: setting && checked.ok ? canonicalAllergyOptions(checked.values) : [...DEFAULT_ALLERGY_OPTIONS] };
 }
 /** 統括が配った型も、公開するときに配布先の選択肢を読む。 */

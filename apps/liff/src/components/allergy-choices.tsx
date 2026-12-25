@@ -1,9 +1,10 @@
+import { allergyTextLength } from '@line-crm/shared';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChoiceInput, FieldCount, FormChoiceRow, FormPickerButton, TextInput } from './forms/controls.js';
 import ConfirmDialog from './ui/confirm-dialog.js';
-import { ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyDraftItems, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
+import { ALLERGY_NONE, ALLERGY_NONE_LABEL, ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyDraftItems, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
 
-const HINT = '複数選べます。ない方は「なし」を選んでください';
+const HINT = '複数選べます。ない方は「アレルギーなし」を選んでください';
 
 /**
  * アレルギーの欄（お客さまの画面）。フォームには押す欄だけを置き、押すと下の窓で選ぶ。
@@ -111,7 +112,7 @@ function AllergySheet({ options, initial, onClose, onDecide }: {
             return (
               <FormChoiceRow key={option} selected={checked}>
                 <ChoiceInput type="checkbox" checked={checked} onChange={() => change(toggleAllergyChoice(draft, option))} />
-                <span className="whitespace-nowrap">{option}</span>
+                <span className="whitespace-nowrap">{option === ALLERGY_NONE ? ALLERGY_NONE_LABEL : option}</span>
               </FormChoiceRow>
             );
           })}
@@ -128,12 +129,12 @@ function AllergySheet({ options, initial, onClose, onDecide }: {
               aria-label="そのほかのアレルギー"
               aria-invalid={error && !draft.otherText.trim() ? true : undefined}
               value={draft.otherText}
-              maxLength={ALLERGY_OTHER_MAX}
               onChange={event => change({ ...draft, otherText: event.target.value })}
               onFocus={event => { const input = event.currentTarget; window.setTimeout(() => input.scrollIntoView?.({ block: 'nearest' }), 300); }}
               placeholder="例：キウイ"
             />
-            <FieldCount value={draft.otherText} max={ALLERGY_OTHER_MAX} />
+            {/* 数え方は送る時の確かめと同じ（「…」は3文字・「ｶﾞ」は1文字）。打てる長さは縛らず、超えたら決める時に断る。 */}
+            <FieldCount value={draft.otherText} length={allergyTextLength(draft.otherText)} max={ALLERGY_OTHER_MAX} />
           </div>
         )}
       </fieldset>

@@ -14,6 +14,18 @@ export const OVERLAY_MENU_BASE = 120
 /** A newly opened modal closes existing non-modal portal panels such as the notification popover. */
 export const OVERLAY_MODAL_OPEN_EVENT = 'overlay:modal-open'
 /**
+ * 浮かせた面（MenuPortal）の中に描いた部品が受け取る、外側から順の面の印。
+ * 窓・引き出しはこれを開いた合図に添え、自分を中に描いている面は閉じずに残る。
+ */
+export const OverlayPanelChainContext = createContext<readonly object[]>([])
+/** 窓を開いた合図に付ける、その窓を中に描いている面の印。押した場所や時間では決めない。 */
+export type OverlayModalOpenDetail = { owners: readonly object[] }
+
+/** 窓・引き出しが開いたことを知らせる。owners に入っている面は閉じずに残る。 */
+export function announceModalOpen(owners: readonly object[] = []) {
+  document.dispatchEvent(new CustomEvent<OverlayModalOpenDetail>(OVERLAY_MODAL_OPEN_EVENT, { detail: { owners } }))
+}
+/**
  * 後から開いた窓・引き出しを前に出す。窓の上に引き出しを、引き出しの上に窓を開いても、
  * 新しい方が手前になる（画面ごとの z-index は書かない）。開いている間だけ番号を持つ。
  */

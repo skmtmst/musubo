@@ -3,14 +3,15 @@
  * 決まりは管理画面の選び方と同じ：「なし」と、ほかは同時に選べない。候補に無い物は「そのほか」に書く。
  * 書いた文字を勝手に区切ったり、別の候補へ置き換えたりしない（表記ゆれの既存の正規化だけ使う）。
  */
-import { isAllergyNoneWord, sameAllergen, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { restaurantReservationAllergyAnswer, isAllergyNoneWord, sameAllergen, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 export const ALLERGY_NONE = 'なし';
+export const ALLERGY_NONE_LABEL = 'アレルギーなし';
 export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
 export const ALLERGY_OTHER_MAX = RESTAURANT_RESERVATION_OTHER_MAX;
 export const ALLERGY_MAX_ITEMS = 32;
 
-/** 選んだ候補（「なし」を含む）と「そのほか」。選択を解除した「そのほか」の文字は、再選択したときのために残す。 */
+/** 選んだ候補（「なし」を含む）と「そのほか」。選択をやめた「そのほか」の文字は、もう一度選ぶ時のために残す。 */
 export interface AllergyDraft {
   picked: string[];
   otherOn: boolean;
@@ -48,7 +49,7 @@ export function allergyDraftItems(draft: AllergyDraft): string[] {
   const list: RestaurantReservationAllergy[] = draft.picked.map(value => ({ kind: 'option', value }));
   const other = draft.otherText.trim();
   if (draft.otherOn && other) list.push({ kind: 'other', value: other });
-  return restaurantReservationAllergyLabels(list);
+  return restaurantReservationAllergyLabels(list).map(label => label === ALLERGY_NONE ? ALLERGY_NONE_LABEL : label);
 }
 
 /** 並べる候補：「なし」、店の候補、前の候補で選んだままの物（店の候補から外れても消さない）。 */
@@ -75,8 +76,8 @@ export function allergyPayload(draft: AllergyDraft, options: readonly string[] |
     // 空（「その他：」だけも）・長さ・読み取れない文字は、サーバーと同じ関数・同じ数え方（整えた後の文字）で見る。
     const problem = restaurantReservationOtherProblem(text);
     if (problem) return { ok: false, problem };
-    // 「なし」の言い方（無し・特になし など、決めた一覧に完全一致）を書いた時は、「なし」を選んでもらう（窓の中で直せる）。
-    if (isAllergyNoneWord(text)) return { ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' };
+    // 「なし」の言い方（無し・特になし など、決めた一覧に完全一致）を書いた時は、「アレルギーなし」を選んでもらう（窓の中で直せる）。
+    if (isAllergyNoneWord(text)) return { ok: false, problem: 'アレルギーがない場合は「アレルギーなし」を選んでください' };
     const normalized = normalizeAllergen(text, options ?? []);
     list.push(!asOther && options?.includes(normalized) ? { kind: 'option', value: normalized } : { kind: 'other', value: text });
   }
@@ -103,4 +104,13 @@ function allergyRejectionCode(error: unknown): string | null {
   if (e?.status !== 400) return null;
   const code = e.code ?? e.body?.code ?? e.body?.error;
   return typeof code === 'string' ? code : null;
+}
+
+/**
+ * 確定済みの予約へ違うアレルギーを送り直して断られた時（409）の案内。席の予約・フォームからの予約で同じ文。
+ * 保存済みの内容が返っていれば、それを見せて前の内容のままと伝える。無ければ、あとの変更が届いていないことだけを伝える。
+ */
+export function allergyKeptNotice(label: string, saved: { allergies?: readonly RestaurantReservationAllergy[] | null; allergyNote?: string | null } | null): string {
+  if (!saved) return 'ご予約はすでに受け付けています。あとから変えた内容はお店に届いていません。変える場合はお店へご連絡ください。';
+  return `ご予約はすでに受け付けています。${label}は前の内容（${restaurantReservationAllergyAnswer({ allergies: saved.allergies ?? null, allergyNote: saved.allergyNote ?? null }).text ?? '未回答'}）のままです。変えたい時はお店へご連絡ください。`;
 }

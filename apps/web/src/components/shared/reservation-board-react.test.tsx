@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach,describe,expect,it,vi} from 'vitest'
 import {cleanup,createEvent,fireEvent,render,screen,waitFor} from '@testing-library/react'
-import type {ReservationBoardEntry} from '@line-crm/shared'
+import {normalizeAllergen, type ReservationBoardEntry} from '@line-crm/shared'
 import ReservationBoard, { ReservationDining } from './reservation-board'
 import RestaurantFloorMap from './restaurant-floor-map'
 import { BookingVisibleLegend } from './booking-presentation'
@@ -38,18 +38,18 @@ describe('共通盤の操作',()=>{
   expect(screen.getByText('2027/02/01')).toBeTruthy()
  })
  it('飲食の一覧で名前から同じ予約を開き、注意事項は全文を読めて印刷にも残る',async()=>{
-  const open=vi.fn(),allergy='そば・小麦・えび（予約時に確認した内容）'
+  const open=vi.fn(),allergy='そば・小麦・えび（予約時に確認した内容）',normalized=normalizeAllergen(allergy)
   vi.spyOn(HTMLElement.prototype,'scrollWidth','get').mockReturnValue(300)
   vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(80)
   render(<ReservationBoard axis="list" columns="dining" diningContentColumns entries={[{...entry,currentAllergy:allergy}]} resources={resources} onOpen={open}/>)
   fireEvent.click(screen.getByRole('button',{name:entry.customerName}))
   expect(open).toHaveBeenCalledWith(entry.id)
-  const note=screen.getByText(allergy)
-  await waitFor(()=>expect(note.getAttribute('aria-label')).toBe(allergy))
+  const note=screen.getByTitle(normalized)
+  await waitFor(()=>expect(note.getAttribute('aria-label')).toBe(normalized))
   fireEvent.focus(note)
-  expect((await screen.findByRole('tooltip')).textContent).toBe(allergy)
+  expect((await screen.findByRole('tooltip')).textContent).toBe(normalized)
   vi.spyOn(window,'requestAnimationFrame').mockImplementation(cb=>setTimeout(()=>cb(0),0) as unknown as number)
-  const print=vi.spyOn(window,'print').mockImplementation(()=>{expect(document.querySelector('[data-reservation-print]')?.textContent).toContain(allergy)})
+  const print=vi.spyOn(window,'print').mockImplementation(()=>{expect(document.querySelector('[data-reservation-print]')?.textContent).toContain(normalized)})
   fireEvent.click(screen.getByRole('button',{name:'印刷'}))
   await waitFor(()=>expect(print).toHaveBeenCalledTimes(1))
  })
@@ -91,7 +91,7 @@ describe('共通盤の操作',()=>{
 })
 
 it('飲食の項目の任意指定は右欄だけに作用し、既定の内容は保つ', () => {
- const row={...entry,currentAllergy:'小麦',dining:{allergy:'えび',anniversary:'誕生日',seatPreference:'窓側',courseAllergens:['乳']}}
+ const row={...entry,currentAllergy:'小麦',friendAllergy:'["えび"]',dining:{allergy:'えび',anniversary:'誕生日',seatPreference:'窓側',courseAllergens:['乳'],capturedAt:'2027-02-01T00:00:00Z'}}
  const view=render(<ReservationDining dense entry={row}/>)
  const original=view.container.innerHTML
  const originalText=view.container.textContent
@@ -100,8 +100,8 @@ it('飲食の項目の任意指定は右欄だけに作用し、既定の内容�
  expect(view.container.innerHTML).toBe(original)
  view.rerender(<ReservationDining dense presentation="detail" entry={row}/>)
  expect(view.container.querySelector('[data-detail-fields]')).toBeTruthy()
- for(const text of ['小麦','えび','誕生日','窓側','乳','今回の注意']) expect(view.container.textContent).toContain(text)
- expect(originalText).toContain('今回の注意')
+ for(const text of ['小麦・えび','予約で答えた','友だち情報','誕生日','窓側','乳']) expect(view.container.textContent).toContain(text)
+ expect(originalText).toContain('小麦・えび')
  expect(screen.getByRole('region',{name:'飲食'})).toBeTruthy()
 })
 
@@ -207,8 +207,8 @@ it('同じ画面で時間の盤に切り替えて戻っても座席表の倍率�
  expect(screen.getByRole('region',{name:'座席表の表示範囲'}).getAttribute('data-floor-scale')).toBe(scale)
 })
 
-it('詳細と一覧の確認済みなしを食材の青い注意にしない',()=>{
+it('詳細と一覧の確認済みなしを食材の青い注意にせず、結果表示はなしで出す',()=>{
  const none={...entry,currentAllergy:'なし'};
- const view=render(<ReservationDining dense entry={none}/>);expect(screen.getByText('なし（確認済み）')).toBeTruthy();expect(view.container.querySelector('[data-size="dining"][data-tone="info"]')).toBeNull();view.unmount();
- const list=render(<ReservationBoard axis="list" columns="dining" entries={[none]} resources={resources} onOpen={()=>{}}/>);expect(screen.getByText('なし（確認済み）')).toBeTruthy();expect(list.container.querySelector('[data-size="dining"][data-tone="info"]')).toBeNull();
+ const view=render(<ReservationDining dense entry={none}/>);expect(screen.getByText('なし')).toBeTruthy();expect(view.container.querySelector('[data-size="dining"][data-tone="info"]')).toBeNull();view.unmount();
+ const list=render(<ReservationBoard axis="list" columns="dining" entries={[none]} resources={resources} onOpen={()=>{}}/>);expect(screen.getByText('なし')).toBeTruthy();expect(list.container.querySelector('[data-size="dining"][data-tone="info"]')).toBeNull();
 });

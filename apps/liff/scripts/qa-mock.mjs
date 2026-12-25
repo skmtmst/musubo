@@ -226,7 +226,7 @@ function seatMock(method, pathname, url, body) {
     const next = { ...old, version: old.version + 1, holdExpiresAt: null, status: m[2] === 'cancel' ? 'cancelled' : 'confirmed' };
     // seat-allergy-none-with-others：お店が「なし」とほかを一緒に送ったと断る（欄の下の理由の見本）。
     if (m[2] === 'confirm' && state.features.includes('seat-allergy-none-with-others')) {
-      const message = '「なし」とほかのアレルギーは一緒に選べません';
+      const message = '「アレルギーなし」とほかのアレルギーは一緒に選べません';
       return [400, { success: false, error: message, code: 'allergy_none_with_others', message, fields: { allergies: [message] } }];
     }
     // seat-allergy-confirmed-earlier：前の確定（えび・卵）が先に届いていた（前の内容のままの知らせの見本）。

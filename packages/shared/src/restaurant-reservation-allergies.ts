@@ -1,10 +1,10 @@
-import { normalizeAllergen, sameAllergen, classifyAllergy, allergenIdentity } from './allergy-state.js';
+import { normalizeAllergen, sameAllergen, classifyAllergy, allergenIdentity, allergenOverlap, canonicalAllergyOptions, allergyTextLength, ALLERGY_TEXT_MAX } from './allergy-state.js';
 export type RestaurantReservationAllergy =
   | { kind: 'option'; value: string }
   | { kind: 'other'; value: string };
 
 /** 「そのほか」に書ける長さ。整えた後の文字（絵文字なども1文字）で数える。 */
-export const RESTAURANT_RESERVATION_OTHER_MAX = 100;
+export const RESTAURANT_RESERVATION_OTHER_MAX = ALLERGY_TEXT_MAX;
 /**
  * 「そのほか」に書いた文字の直す所。画面とサーバーで同じ関数・同じ数え方（表記を整えた後の文字）にする。
  * 空（「その他：」だけも含む）・100文字超・読み取れない（文字も数字も無い）時に、お客さま向けの1文を返す。問題が無ければ null。
@@ -13,7 +13,7 @@ export const RESTAURANT_RESERVATION_OTHER_MAX = 100;
 export function restaurantReservationOtherProblem(value: string, max: number = RESTAURANT_RESERVATION_OTHER_MAX): string | null {
   const clean = normalizeAllergen(value);
   if (!clean) return 'そのほかのアレルギーを書いてください';
-  if ([...clean].length > max) return `そのほかのアレルギーは${max}文字以内で書いてください`;
+  if (allergyTextLength(value) > max) return `そのほかのアレルギーは${max}文字以内で書いてください`;
   if (!/[\p{L}\p{N}]/u.test(clean)) return 'そのほかのアレルギーは文字で書いてください';
   return null;
 }
@@ -47,7 +47,7 @@ export const RESTAURANT_RESERVATION_ALLERGY_CODES = {
   other_text: 'invalid_allergy_text',
   none_with_others: 'allergy_none_with_others',
 } as const;
-const NONE_WITH_OTHERS = '「なし」とほかのアレルギーは一緒に選べません';
+const NONE_WITH_OTHERS = '「アレルギーなし」とほかのアレルギーは一緒に選べません';
 
 /**
  * 予約のアレルギーを整えて確かめる（お客さまの確定・仮押さえ・管理画面の手入力・電話・ウォークイン・詳細の編集・前の画面の文字の全部が通る）。
@@ -97,7 +97,7 @@ export function mergeRestaurantReservationAllergies(existing: readonly Restauran
   const merged = [...existing];
   for (const item of requested) if (!merged.some(current => sameAllergen(current.value, item.value))) merged.push(item);
   const items = merged.filter(item => !isNone(item));
-  if (items.length && requested.some(isNone)) return { ok: false, reason: 'none_with_others', message: `お店に「${restaurantReservationAllergyLabels(items).join('、')}」の記録があるため、「なし」は選べません` };
+  if (items.length && requested.some(isNone)) return { ok: false, reason: 'none_with_others', message: `お店に「${restaurantReservationAllergyLabels(items).join('、')}」の記録があるため、「アレルギーなし」は選べません` };
   if (merged.length > 32) return { ok: false, reason: 'invalid', message: 'アレルギーは32個まで選べます' };
   // お店の「なし」に品目が足された時は、お店の記録も品目も残す（見せ方・注意は品目ありとして扱う）。
   return { ok: true, values: merged };
@@ -140,8 +140,8 @@ export function restaurantReservationAllergyLabels(values: readonly RestaurantRe
 const allergyKey = (item: RestaurantReservationAllergy) => JSON.stringify([item.kind, item.value]);
 
 /**
- * 再選択した後の形。管理画面とお客さまの画面で同じ決まりにする。
- * 「なし」を新しく選んだら「なし」だけ、ほかを選んだら「なし」を除く。同じ物は1つにする。
+ * もう一度選んだ後の形。管理画面とお客さまの画面で同じ決まりにする。
+ * 「なし」を新しく選んだら「なし」だけ、ほかを選んだら「なし」を外す。同じ物は1つにする。
  */
 export function pickRestaurantReservationAllergies(previous: readonly RestaurantReservationAllergy[], next: readonly RestaurantReservationAllergy[]): RestaurantReservationAllergy[] {
   const addedNone = next.some(isNone) && !previous.some(isNone);
@@ -164,4 +164,257 @@ export function restaurantReservationAllergyAnswer(booking: { allergies?: readon
   if (!note) return { state: 'unset', text: null };
   const state = classifyAllergy(note).state;
   return { state: state === 'unset' ? 'present' : state, text: state === 'none' ? 'なし' : note };
+}
+
+export type FriendAllergyReadStatus = 'ready' | 'unreadable';
+export type AllergyNoticeSourceKind = 'reservation' | 'friend' | 'snapshot';
+export interface AllergyNoticeSource {
+  source: AllergyNoticeSourceKind;
+  shortLabel: '予約' | '友だち' | '控え';
+  longLabel: '予約で答えた' | '友だち情報' | '予約時の控え';
+  values: string[];
+  text: string;
+}
+export type RestaurantReservationAllergyNoticeKind =
+  | 'danger'
+  | 'friend_caution'
+  | 'unreadable'
+  | 'none'
+  | 'unset';
+
+export interface RestaurantReservationAllergyNoticeInput {
+  allergies?: readonly RestaurantReservationAllergy[] | null;
+  allergyNote?: string | null;
+  friendAllergy?: unknown;
+  friendAllergyStatus?: FriendAllergyReadStatus | null;
+  snapshotAllergy?: unknown;
+  courseAllergens?: unknown;
+  courseName?: string | null;
+}
+
+export interface RestaurantReservationAllergyNotice {
+  kind: RestaurantReservationAllergyNoticeKind;
+  reservationState: 'unset' | 'none' | 'present';
+  friendState: 'empty' | 'none' | 'present' | 'unreadable';
+  snapshotState: 'empty' | 'none' | 'present';
+  reservationValues: string[];
+  friendValues: string[];
+  snapshotValues: string[];
+  combinedValues: string[];
+  boardValues: string[];
+  courseOverlap: string[];
+  hasCourseOverlap: boolean;
+  needsTodayNotice: boolean;
+  sources: AllergyNoticeSource[];
+  friendCautionText: string | null;
+  unreadableText: string | null;
+  courseOverlapText: string | null;
+}
+
+const FRIEND_UNREADABLE_TEXT = '友だち情報を確認できません';
+
+/** 予約時の控え（dining_snapshot_json）からアレルギーの値を取り出す。複数品目の配列があればそちらを使う。 */
+export function snapshotAllergyOf(
+  dining: { allergy?: string | null; allergyValues?: readonly string[] | null } | null | undefined,
+): readonly string[] | string | null {
+  if (!dining) return null;
+  return dining.allergyValues?.length ? dining.allergyValues : dining.allergy ?? null;
+}
+
+/**
+ * お店の3画面（今日の予約の右の段・予約台帳の一覧・予約の詳細の窓）と時間の盤で使うアレルギー注意の共通判定。
+ * 注意の対象は「予約の答え ∪ 今の友だち情報」とし、予約が未回答で今の友だち情報が空または読めない時に控えに品目があれば控えも注意に出す。
+ * コースとの重なりも出した品目で照合する。予約が「なし」で友だち情報に品目がある時は予約の「なし」を残したまま琥珀の一文を返す。
+ * 友だち情報を読めなかった時は「未回答」や「なし」へ倒さず、読めないことが分かる文を返す。
+ */
+export function resolveRestaurantReservationAllergyNotice(
+  input: RestaurantReservationAllergyNoticeInput,
+): RestaurantReservationAllergyNotice {
+  const reservation = classifyAllergy(input.allergies?.length ? input.allergies : input.allergyNote);
+  const friendUnreadable = input.friendAllergyStatus === 'unreadable';
+  const classifiedFriend = friendUnreadable ? { state: 'unset' as const, values: [] as string[] } : classifyAllergy(input.friendAllergy);
+  const friendState: RestaurantReservationAllergyNotice['friendState'] = friendUnreadable
+    ? 'unreadable'
+    : classifiedFriend.state === 'unset'
+      ? 'empty'
+      : classifiedFriend.state;
+  const classifiedSnapshot = classifyAllergy(input.snapshotAllergy);
+  const snapshotState: RestaurantReservationAllergyNotice['snapshotState'] =
+    classifiedSnapshot.state === 'unset' ? 'empty' : classifiedSnapshot.state;
+  const useSnapshot =
+    reservation.state === 'unset'
+    && (friendState === 'empty' || friendState === 'unreadable')
+    && snapshotState === 'present';
+  const activeSnapshotValues = useSnapshot ? classifiedSnapshot.values : [];
+
+  const combinedValues = canonicalAllergyOptions([
+    ...reservation.values,
+    ...classifiedFriend.values,
+    ...activeSnapshotValues,
+  ]);
+  const courseOverlap = allergenOverlap(combinedValues, input.courseAllergens);
+  const hasCourseOverlap = courseOverlap.length > 0;
+  const cleanCourse = input.courseName?.trim() ?? '';
+  const courseSuffix = cleanCourse && cleanCourse !== '席のみ' ? `（${cleanCourse}）` : '';
+  const courseOverlapText = hasCourseOverlap ? `コースと重なり：${courseOverlap.join('・')}${courseSuffix}` : null;
+  const unreadableText = friendUnreadable ? FRIEND_UNREADABLE_TEXT : null;
+
+  if (reservation.state === 'present' || (reservation.state === 'unset' && friendState === 'present') || useSnapshot) {
+    const sources: AllergyNoticeSource[] = [];
+    if (reservation.state === 'present') {
+      sources.push({
+        source: 'reservation',
+        shortLabel: '予約',
+        longLabel: '予約で答えた',
+        values: reservation.values,
+        text: reservation.values.join('・'),
+      });
+    }
+    if (friendState === 'present') {
+      sources.push({
+        source: 'friend',
+        shortLabel: '友だち',
+        longLabel: '友だち情報',
+        values: classifiedFriend.values,
+        text: classifiedFriend.values.join('・'),
+      });
+    }
+    if (useSnapshot) {
+      sources.push({
+        source: 'snapshot',
+        shortLabel: '控え',
+        longLabel: '予約時の控え',
+        values: classifiedSnapshot.values,
+        text: classifiedSnapshot.values.join('・'),
+      });
+    }
+    return {
+      kind: 'danger',
+      reservationState: reservation.state,
+      friendState,
+      snapshotState,
+      reservationValues: reservation.values,
+      friendValues: classifiedFriend.values,
+      snapshotValues: classifiedSnapshot.values,
+      combinedValues,
+      boardValues: combinedValues,
+      courseOverlap,
+      hasCourseOverlap,
+      needsTodayNotice: true,
+      sources,
+      friendCautionText: null,
+      unreadableText,
+      courseOverlapText,
+    };
+  }
+
+  if (reservation.state === 'none' && friendState === 'present') {
+    return {
+      kind: 'friend_caution',
+      reservationState: 'none',
+      friendState: 'present',
+      snapshotState,
+      reservationValues: [],
+      friendValues: classifiedFriend.values,
+      snapshotValues: classifiedSnapshot.values,
+      combinedValues,
+      boardValues: combinedValues,
+      courseOverlap,
+      hasCourseOverlap,
+      needsTodayNotice: true,
+      sources: [
+        {
+          source: 'reservation',
+          shortLabel: '予約',
+          longLabel: '予約で答えた',
+          values: [],
+          text: 'なし',
+        },
+      ],
+      friendCautionText: `友だち情報には ${classifiedFriend.values.join('・')} の登録があります`,
+      unreadableText: null,
+      courseOverlapText,
+    };
+  }
+
+  if (friendState === 'unreadable') {
+    return {
+      kind: 'unreadable',
+      reservationState: reservation.state,
+      friendState: 'unreadable',
+      snapshotState,
+      reservationValues: [],
+      friendValues: [],
+      snapshotValues: classifiedSnapshot.values,
+      combinedValues: [],
+      boardValues: [],
+      courseOverlap: [],
+      hasCourseOverlap: false,
+      needsTodayNotice: true,
+      sources:
+        reservation.state === 'none'
+          ? [
+              {
+                source: 'reservation',
+                shortLabel: '予約',
+                longLabel: '予約で答えた',
+                values: [],
+                text: 'なし',
+              },
+            ]
+          : [],
+      friendCautionText: null,
+      unreadableText: FRIEND_UNREADABLE_TEXT,
+      courseOverlapText: null,
+    };
+  }
+
+  if (reservation.state === 'none' || friendState === 'none') {
+    const fromReservation = reservation.state === 'none';
+    return {
+      kind: 'none',
+      reservationState: reservation.state,
+      friendState,
+      snapshotState,
+      reservationValues: [],
+      friendValues: [],
+      snapshotValues: classifiedSnapshot.values,
+      combinedValues: [],
+      boardValues: [],
+      courseOverlap: [],
+      hasCourseOverlap: false,
+      needsTodayNotice: false,
+      sources: [
+        {
+          source: fromReservation ? 'reservation' : 'friend',
+          shortLabel: fromReservation ? '予約' : '友だち',
+          longLabel: fromReservation ? '予約で答えた' : '友だち情報',
+          values: [],
+          text: 'なし',
+        },
+      ],
+      friendCautionText: null,
+      unreadableText: null,
+      courseOverlapText: null,
+    };
+  }
+
+  return {
+    kind: 'unset',
+    reservationState: 'unset',
+    friendState: 'empty',
+    snapshotState,
+    reservationValues: [],
+    friendValues: [],
+    snapshotValues: classifiedSnapshot.values,
+    combinedValues: [],
+    boardValues: [],
+    courseOverlap: [],
+    hasCourseOverlap: false,
+    needsTodayNotice: false,
+    sources: [],
+    friendCautionText: null,
+    unreadableText: null,
+    courseOverlapText: null,
+  };
 }

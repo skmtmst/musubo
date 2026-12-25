@@ -51,7 +51,7 @@ function FloatingPanel({
   children: React.ReactNode
 }) {
   return (
-    <MenuPortal open={open} align={align} matchWidth={matchWidth} getAnchor={getAnchor} onClose={onClose}>
+    <MenuPortal open={open} align={align} matchWidth={matchWidth} radius="control" getAnchor={getAnchor} onClose={onClose}>
       <div
         role="listbox"
         aria-label={label}

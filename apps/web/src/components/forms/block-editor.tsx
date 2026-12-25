@@ -95,11 +95,20 @@ export default function BlockEditor({
   selected,
   onSelect,
   onChange,
+  bookingMenusStatus,
+  onRetryBookingMenus,
+  bookingStaffErrors,
+  onRetryBookingStaff,
 }: {
   block: FormBlock
   index: number
   sections: FormSection[]
   refs: FormRefs
+  /** 予約メニュー・担当の候補の読み込みの状態。渡した時だけ、読み込み中・失敗を欄に出す。 */
+  bookingMenusStatus?: 'loading' | 'ready' | 'error'
+  onRetryBookingMenus?: () => void
+  bookingStaffErrors?: Record<string, boolean>
+  onRetryBookingStaff?: (menuId: string) => void
   /** 共通ヘッダ内のブロックか。共通ヘッダは全ページに出るため分岐の起点にできない */
   inHeader?: boolean
   selected: boolean
@@ -338,6 +347,9 @@ export default function BlockEditor({
                       </span>
                       <SaveErrorField names={["menuId","block.booking?.menuId","booking?.menuId","menu_id","block.booking?.menu_id","booking?.menu_id"]}><EntitySelect kind="booking_menu"
                         aria-label="予約メニュー"
+                        noun="予約メニュー"
+                        candidatesStatus={bookingMenusStatus}
+                        onRetryCandidates={onRetryBookingMenus}
                         value={block.booking?.menuId ?? ''}
                         onChange={(value) =>
                           patchInput({
@@ -363,6 +375,9 @@ export default function BlockEditor({
                       </span>
                       <SaveErrorField names={["staffId","block.booking?.staffId","booking?.staffId","staff_id","block.booking?.staff_id","booking?.staff_id"]}><EntitySelect
                         aria-label="担当"
+                        noun="担当"
+                        candidatesStatus={bookingMenusStatus === undefined || !block.booking?.menuId ? undefined : refs.bookingMenuStaff?.[block.booking.menuId] !== undefined ? 'ready' : bookingStaffErrors?.[block.booking.menuId] ? 'error' : 'loading'} candidatesFixed={['']}
+                        onRetryCandidates={block.booking?.menuId && onRetryBookingStaff ? () => onRetryBookingStaff(block.booking!.menuId) : undefined}
                         value={block.booking?.staffId ?? ''}
                         disabled={!block.booking?.menuId}
                         onChange={(value) =>

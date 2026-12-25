@@ -14,8 +14,9 @@ export function FieldLabel({ required = false, children, size, ...props }: Label
   return <div className={`${styles.label} ${size === 'form' ? styles.formLabel : ''}`}><label {...props}>{children}</label><FieldMark required={required} /></div>
 }
 
-export function FieldCount({ value, max, night = false }: { value: string; max: number; night?: boolean }) {
-  return <p className={`${styles.count} ${night ? styles.nightCount : ''}`}>{value.length}/{max}文字</p>
+/** 文字数の表示。数え方が決まっている欄（アレルギーなど）は length に数えた値を渡す（送る時の確かめと同じ数字にする）。 */
+export function FieldCount({ value, max, night = false, length }: { value: string; max: number; night?: boolean; length?: number }) {
+  return <p className={`${styles.count} ${night ? styles.nightCount : ''}`}>{length ?? value.length}/{max}文字</p>
 }
 
 function examplePlaceholder(value?: string) {

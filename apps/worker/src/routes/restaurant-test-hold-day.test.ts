@@ -213,7 +213,7 @@ describe('V8 仮押さえ・日付・来店履歴', () => {
     const both = [{ kind:'option', value:'なし' }, { kind:'option', value:'えび' }];
     const expectRejected = async (response: Response) => {
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ code:'allergy_none_with_others', error:'「なし」とほかのアレルギーは一緒に選べません' });
+      expect(await response.json()).toMatchObject({ code:'allergy_none_with_others', error:'「アレルギーなし」とほかのアレルギーは一緒に選べません' });
     };
     await expectRejected(await request('/api/restaurant-test/reservations/holds?account_id=account-1', { ...hold, allergies: both }));
     await expectRejected(await request('/api/restaurant-test/reservations/manual?account_id=account-1', { storeId:'store-ginza', customerName:'見本', guestCount:2, startsAt:'2099-10-10T10:00:00Z', endsAt:'2099-10-10T12:00:00Z', source:'phone', allergies: both }));

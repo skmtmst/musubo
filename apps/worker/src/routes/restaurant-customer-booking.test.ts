@@ -1107,7 +1107,6 @@ it('LINEの候補は昼休み・閉店を越える入店を出さず、短いコ
  expect(overnight.find(s=>s.startsAt===at('15:00'))?.available).toBeUndefined() // 当日リストに翌日開始は含めない
 })
 
-
 describe('予約確定の最低限のLINE確認',()=>{
  const confirm=async()=>{const h=(await read(await hold())).data;const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:1});expect(response.status).toBe(200);return (await read(response)).data}
  const notices=()=>db.raw.prepare("SELECT * FROM workflow_steps WHERE process_kind='booking_line_delivery' AND subject_id LIKE 'restaurant-confirmation:%'").all() as Array<{input_json:string;status:string;attempt_count:number}>

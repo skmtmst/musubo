@@ -258,7 +258,7 @@ export default function HealthPage() {
 
       {/* Error */}
       {error && (
-        <Notice tone="danger" message={error} onClose={() => setError('')} className="mb-4" />
+        <Notice tone="danger" message={error} onClose={() => setError('')} />
       )}
 
       {/* Loading */}

@@ -17,7 +17,7 @@ const open = () => fireEvent.click(document.querySelector<HTMLButtonElement>('bu
 const markField = () => [...document.querySelectorAll<HTMLElement>('[data-entity-picker-field]')].find((el) => el.querySelector('[aria-label="対応マーク"]') || el.textContent?.includes('対応マーク'))
 
 it('候補の一部を読み込めなかった時は、選んである対応マークを赤くせず、読み込めなかったと出す', () => {
-  render(<InlineActionRowsV8 actions={[action]} onChange={() => {}} {...base} targetsError="選ぶ候補の一部を読み込めませんでした。" />)
+  render(<InlineActionRowsV8 actions={[action]} onChange={() => {}} {...base} targetsError="選ぶ候補の一部を読み込めませんでした。" statuses={{ marks: 'error' }} />)
   open()
   expect(markField()?.textContent).toContain('対応マークを読み込めませんでした')
   expect(markField()?.querySelector('[aria-invalid="true"]')).toBeNull()
@@ -25,7 +25,7 @@ it('候補の一部を読み込めなかった時は、選んである対応マ�
 })
 
 it('候補を読み込んで見つからない時は、選び直しを求める', () => {
-  render(<InlineActionRowsV8 actions={[action]} onChange={() => {}} {...base} />)
+  render(<InlineActionRowsV8 actions={[action]} onChange={() => {}} {...base} statuses={{ marks: 'ready' }} />)
   open()
   expect(markField()?.textContent).toContain('対応マークは今は選べません')
 })
@@ -55,14 +55,14 @@ it('通知先：候補を読み込み中は、赤くせず読み込み中と出�
 })
 
 it('通知先：候補を読み込めなかった時はそう出し、赤くしない', () => {
-  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading={false} targetsError="選ぶ候補の一部を読み込めませんでした。" notificationRules={[]} />)
+  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading={false} targetsError="選ぶ候補の一部を読み込めませんでした。" notificationRules={[]} statuses={{ notificationRules: 'error' }} />)
   open()
   expect(notifyField()?.textContent).toContain('担当者通知を読み込めませんでした')
   expect(notifyField()?.querySelector('[aria-invalid="true"]')).toBeNull()
 })
 
 it('通知先：読み込んだ候補に無い時は、選び直しを求める', () => {
-  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading={false} notificationRules={[{ id: 'r-2', name: '店長へ', version: 1 }]} />)
+  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading={false} notificationRules={[{ id: 'r-2', name: '店長へ', version: 1 }]} statuses={{ notificationRules: 'ready' }} />)
   open()
   expect(notifyField()?.textContent).toContain('担当者通知は今は選べません')
   expect(notifyField()?.querySelector('[aria-invalid="true"]')).not.toBeNull()

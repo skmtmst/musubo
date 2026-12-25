@@ -93,6 +93,7 @@ export default function OffersTab() {
   const [offers, setOffers] = useState<AffiliateOffer[]>([])
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [accounts, setAccounts] = useState<LineAccount[]>([])
+  const [accountsStatus, setAccountsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [tags, setTags] = useState<Tag[]>([])
   const [scenarios, setScenarios] = useState<(Scenario & { stepCount?: number })[]>([])
   const [approvals, setApprovals] = useState<ConversionApprovalItem[]>([])
@@ -145,15 +146,23 @@ export default function OffersTab() {
   }, [saveErrors]);
 
 
-  const loadOptions = useCallback(async () => {
-    try {
-      const [accountsRes, tagsRes, scenariosRes] = await Promise.all([api.lineAccounts.list(), api.tags.list(), api.scenarios.list()])
-      if (!mounted.current) return
-      if (accountsRes.success && Array.isArray(accountsRes.data)) setAccounts(accountsRes.data as unknown as LineAccount[])
-      if (tagsRes.success && Array.isArray(tagsRes.data)) setTags(tagsRes.data as unknown as Tag[])
-      if (scenariosRes.success && Array.isArray(scenariosRes.data)) setScenarios(scenariosRes.data as unknown as (Scenario & { stepCount?: number })[])
-    } catch (saveFailure) {
-      saveErrors.capture(saveFailure) /* 名前が引けなくても一覧は出せる */ }
+  /* アカウント・タグ・シナリオは別々に受け取り、届いたものから選べるようにする。古い読み込みの返事は捨てる。 */
+  const optionsRequest = useRef(0)
+  const loadOptions = useCallback(() => {
+    const request = ++optionsRequest.current
+    const current = () => mounted.current && request === optionsRequest.current
+    const failed = (failure: unknown) => { if (current()) saveErrors.capture(failure) } /* 名前が引けなくても一覧は出せる */
+    setAccountsStatus('loading')
+    void api.lineAccounts.list().then((res) => {
+      if (!current()) return
+      if (res.success && Array.isArray(res.data)) { setAccounts(res.data as unknown as LineAccount[]); setAccountsStatus('ready') } else setAccountsStatus('error')
+    }, (failure) => { if (current()) setAccountsStatus('error'); failed(failure) })
+    void api.tags.list().then((res) => {
+      if (current() && res.success && Array.isArray(res.data)) setTags(res.data as unknown as Tag[])
+    }, failed)
+    void api.scenarios.list().then((res) => {
+      if (current() && res.success && Array.isArray(res.data)) setScenarios(res.data as unknown as (Scenario & { stepCount?: number })[])
+    }, failed)
   }, [saveErrors]);
 
 
@@ -582,6 +591,8 @@ export default function OffersTab() {
           <OfferFormModal
             initial={editTarget}
             accounts={accounts}
+            accountsStatus={accountsStatus}
+            onRetryAccounts={loadOptions}
             tags={tags}
             scenarios={scenarios}
             onClose={() => setFormOpen(false)}
