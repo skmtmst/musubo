@@ -150,8 +150,8 @@ export function norenPaths(swing: readonly number[]) {
   const markY = round1(DOOR_TOP + NOREN_HEIGHT * 0.66 * (1 - 0.4 * Math.max(0, swing[1])))
   const side = round1(MARK_SIZE * 0.9)
   const hump =
-    `v${round1(-MARK_SIZE * 0.9)}a${round1(MARK_SIZE * 0.75)} ${round1(MARK_SIZE * 0.85)} 0 0 1 ` +
-    `${round1(MARK_SIZE * 1.5)} 0v${side}`
+    `l0 ${round1(-MARK_SIZE * 0.9)}a${round1(MARK_SIZE * 0.75)} ${round1(MARK_SIZE * 0.85)} 0 0 1 ` +
+    `${round1(MARK_SIZE * 1.5)} 0l0 ${side}`
   const mark = `M${round1(markX - MARK_SIZE * 1.5)} ${markY}${hump}M${round1(markX)} ${markY}${hump}`
   return [...sheets, mark]
 }
