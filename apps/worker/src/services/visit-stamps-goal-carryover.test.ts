@@ -160,6 +160,7 @@ describe('版切替時のゴール回数引き継ぎとランク昇格', () => {
       atTwenty.issuedCardId!,
     );
     const afterThirdGoalUse = await useStampReward(f.db, thirdGoalOffer.id, 'f-goal-use', 'shop', 'staff', '1234');
+    if (!('wallet' in afterThirdGoalUse)) throw new Error('wallet expected');
     expect(afterThirdGoalUse.wallet.cardId).toBe(silver.id);
     expect(afterThirdGoalUse.wallet.progress).toBe(0);
     expect((await currentStampTier(f.db, normal.id, 'f-goal-use')).tier).toBe('silver');

@@ -194,7 +194,7 @@ describe('スタンプカードの現行版だけを見る各読み口', () => {
           },
         },
       },
-      bucket,
+      bucket as unknown as Pick<R2Bucket, 'head'>,
     );
     const stampRef = preview.references.find(r => r.kind === 'visit_stamp');
     expect(stampRef?.name).toBe('現行スタンプ');
