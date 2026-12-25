@@ -37,6 +37,132 @@ async function assertNoDuplicateUserWallets(db: D1Database, card: CardRow): Prom
   if (duplicate) throw new StampError('同じお客さまに別々の発行済みカードがあります。管理者が確認してください', 409);
 }
 
+interface PreparedCard {
+  row: CardRow;
+  series: string;
+  stage: number;
+  shouldWrite: boolean;
+  expectedVersion: number;
+  name: string;
+  active: boolean;
+  accountIds: string[];
+  storedAccountsJson: string;
+  settings: VisitStampSettings;
+}
+
+/** 1枚分の前検査。上書きの入力が無いカードは、今の設定を新ルールの形にそろえるだけ。 */
+async function prepareProgramCard(
+  db: D1Database,
+  row: CardRow,
+  stage: number,
+  override?: { cardId: string; tenantId: string; input: VisitStampCardInput },
+): Promise<PreparedCard> {
+  const series = stampSeriesId(row);
+  const storedAccounts = (
+    await db
+      .prepare('SELECT line_account_id FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY line_account_id')
+      .bind(row.id)
+      .all<{ line_account_id: string }>()
+  ).results.map(r => r.line_account_id);
+  const storedAccountsJson = JSON.stringify(storedAccounts);
+
+  const shouldWrite = !!override || row.reward_rule === 'balance';
+  const accountIds = override ? override.input.accountIds : storedAccounts;
+  if (!accountIds.length) throw new StampError('押せる店舗を選んでください', 400, ['accountIds']);
+
+  let settings: VisitStampSettings;
+  if (override) {
+    settings = { ...override.input.settings };
+    if (settings.completion === 'next_card') {
+      settings.nextCardId = stampSeriesId(await latestStampCard(db, settings.nextCardId!, row.tenant_id));
+    }
+  } else {
+    const raw = JSON.parse(row.settings_json) as VisitStampSettings;
+    const nextSeries = raw.completion === 'next_card' && raw.nextCardId
+      ? stampSeriesId(await latestStampCard(db, raw.nextCardId, row.tenant_id))
+      : undefined;
+    settings = normalizeExistingCardSettings(raw, nextSeries);
+    validateStampSettings(settings);
+  }
+
+  if (shouldWrite) {
+    await checkStampWrite(db, row.tenant_id, [{
+      own: { id: row.id, version: override ? override.input.expectedVersion : row.version },
+      series,
+      accountIds,
+      link: linkOf(settings, [series], true),
+      length: lengthOf(settings),
+    }]);
+  }
+  if (row.reward_rule === 'balance') await assertNoDuplicateUserWallets(db, row);
+
+  return {
+    row,
+    series,
+    stage,
+    shouldWrite,
+    expectedVersion: override ? override.input.expectedVersion : row.version,
+    name: override ? override.input.name.trim() : row.name,
+    active: override ? override.input.active : row.active === 1,
+    accountIds,
+    storedAccountsJson,
+    settings,
+  };
+}
+
+/** 前検査の後に版・方式・店舗の割り当てが変わっていたら、batch 全体を止める。 */
+function programCardGuards(db: D1Database, item: PreparedCard): D1PreparedStatement[] {
+  return [
+    stampCasGuard(
+      db,
+      'EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1 AND reward_rule=?)',
+      [item.row.id, item.row.tenant_id, item.expectedVersion, item.row.reward_rule],
+    ),
+    stampCasGuard(
+      db,
+      '(SELECT json_group_array(line_account_id) FROM (SELECT line_account_id FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY line_account_id)) IS ?',
+      [item.row.id, item.storedAccountsJson],
+    ),
+  ];
+}
+
+/** 今の版を外し、新ルールの版と店舗の割り当てを書く。旧ルールのカードは持っている人の固定も同じ batch で書く。 */
+function programCardEdition(db: D1Database, item: PreparedCard, definition: string, programId: string, freeze: boolean): D1PreparedStatement[] {
+  const token = crypto.randomUUID();
+  return [
+    db.prepare('UPDATE visit_stamp_cards SET is_current=0,write_token=? WHERE id=? AND tenant_id=? AND version=? AND is_current=1')
+      .bind(token, item.row.id, item.row.tenant_id, item.expectedVersion),
+    stampCasGuard(db, 'changes()=1'),
+    db.prepare(
+      `INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token,version,reward_rule,series_id,is_current)
+       VALUES(?,?,?,?,?,?,?,'milestone',?,1)`,
+    ).bind(definition, item.row.tenant_id, item.name, JSON.stringify(item.settings), item.active ? 1 : 0, token, item.row.version + 1, item.series),
+    db.prepare(
+      `INSERT INTO visit_stamp_card_accounts(card_id,line_account_id)
+       SELECT ?,value FROM json_each(?) WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?)`,
+    ).bind(definition, JSON.stringify(item.accountIds), definition, token),
+    ...(freeze && item.row.reward_rule === 'balance' ? freezeLegacyStampMembers(db, item.row, programId, definition, token, item.stage) : []),
+  ];
+}
+
+/**
+ * 次の種類を足す保存で、元カードより上流にある旧ルールのカードも同じ batch で新ルールへ替える文。
+ * 持っている人の固定は保存側が組全体に書くので、ここでは版の切り替えだけを返す。
+ */
+export async function upstreamLegacySwitchStatements(db: D1Database, cardId: string, tenantId: string): Promise<D1PreparedStatement[]> {
+  const target = await latestStampCard(db, stampId(cardId), tenantId);
+  if (target.reward_rule !== 'balance') return [];
+  const programCards = await stampProgramCards(db, target.id);
+  const index = programCards.findIndex(c => stampSeriesId(c) === stampSeriesId(target));
+  const statements: D1PreparedStatement[] = [];
+  for (const [stage, row] of programCards.slice(0, index).entries()) {
+    if (row.reward_rule !== 'balance') continue;
+    const item = await prepareProgramCard(db, row, stage);
+    statements.push(...programCardGuards(db, item), ...programCardEdition(db, item, crypto.randomUUID(), stampSeriesId(programCards[0]), false));
+  }
+  return statements;
+}
+
 /**
  * つながる種類の組（ノーマル・シルバー・ゴールドなど）を1つの取引でまとめて新ルールへ切り替える。
  * D1 の複合 SELECT 上限（5）と束縛上限（100）を超えないよう、前検査は1枚ずつ、batch 内は版・所属の CAS で確定する。
@@ -79,127 +205,23 @@ export async function switchStampProgramToMilestone(
     if (target.version !== inp.expectedVersion) throw new StampError('カードが更新されました。読み直してください', 409);
   }
 
-  interface PreparedCard {
-    row: CardRow;
-    series: string;
-    stage: number;
-    shouldWrite: boolean;
-    expectedVersion: number;
-    name: string;
-    active: boolean;
-    accountIds: string[];
-    storedAccountsJson: string;
-    settings: VisitStampSettings;
-  }
-
   const prepared: PreparedCard[] = [];
   for (const [stage, row] of programCards.entries()) {
-    const series = stampSeriesId(row);
-    const storedAccounts = (
-      await db
-        .prepare('SELECT line_account_id FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY line_account_id')
-        .bind(row.id)
-        .all<{ line_account_id: string }>()
-    ).results.map(r => r.line_account_id);
-    const storedAccountsJson = JSON.stringify(storedAccounts);
-
-    const isOverride = !!override && series === targetSeries;
-    const shouldWrite = isOverride || row.reward_rule === 'balance';
-    const accountIds = isOverride ? override!.input.accountIds : storedAccounts;
-    if (!accountIds.length) throw new StampError('押せる店舗を選んでください', 400, ['accountIds']);
-
-    let settings: VisitStampSettings;
-    if (isOverride) {
-      settings = { ...override!.input.settings };
-      if (settings.completion === 'next_card') {
-        settings.nextCardId = stampSeriesId(await latestStampCard(db, settings.nextCardId!, row.tenant_id));
-      }
-    } else {
-      const raw = JSON.parse(row.settings_json) as VisitStampSettings;
-      const nextSeries = raw.completion === 'next_card' && raw.nextCardId
-        ? stampSeriesId(await latestStampCard(db, raw.nextCardId, row.tenant_id))
-        : undefined;
-      settings = normalizeExistingCardSettings(raw, nextSeries);
-      validateStampSettings(settings);
-    }
-
-    if (shouldWrite) {
-      await checkStampWrite(db, row.tenant_id, [{
-        own: { id: row.id, version: isOverride ? override!.input.expectedVersion : row.version },
-        series,
-        accountIds,
-        link: linkOf(settings, [series], true),
-        length: lengthOf(settings),
-      }]);
-    }
-    if (row.reward_rule === 'balance') await assertNoDuplicateUserWallets(db, row);
-
-    prepared.push({
-      row,
-      series,
-      stage,
-      shouldWrite,
-      expectedVersion: isOverride ? override!.input.expectedVersion : row.version,
-      name: isOverride ? override!.input.name.trim() : row.name,
-      active: isOverride ? override!.input.active : row.active === 1,
-      accountIds,
-      storedAccountsJson,
-      settings,
-    });
+    prepared.push(await prepareProgramCard(db, row, stage, override && stampSeriesId(row) === targetSeries ? override : undefined));
   }
 
   const programId = prepared[0].series;
   const statements: D1PreparedStatement[] = [];
-  for (const item of prepared) {
-    statements.push(
-      stampCasGuard(
-        db,
-        'EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1 AND reward_rule=?)',
-        [item.row.id, item.row.tenant_id, item.expectedVersion, item.row.reward_rule],
-      ),
-      stampCasGuard(
-        db,
-        '(SELECT json_group_array(line_account_id) FROM (SELECT line_account_id FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY line_account_id)) IS ?',
-        [item.row.id, item.storedAccountsJson],
-      ),
-    );
-  }
+  for (const item of prepared) statements.push(...programCardGuards(db, item));
 
   let switched = 0;
   let editedDefinitionId: string | undefined;
   for (const item of prepared) {
     if (!item.shouldWrite) continue;
     const definition = crypto.randomUUID();
-    const token = crypto.randomUUID();
     if (override && item.series === targetSeries) editedDefinitionId = definition;
     if (item.row.reward_rule === 'balance') switched += 1;
-
-    statements.push(
-      db.prepare('UPDATE visit_stamp_cards SET is_current=0,write_token=? WHERE id=? AND tenant_id=? AND version=? AND is_current=1')
-        .bind(token, item.row.id, item.row.tenant_id, item.expectedVersion),
-      stampCasGuard(db, 'changes()=1'),
-      db.prepare(
-        `INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,write_token,version,reward_rule,series_id,is_current)
-         VALUES(?,?,?,?,?,?,?,'milestone',?,1)`,
-      ).bind(
-        definition,
-        item.row.tenant_id,
-        item.name,
-        JSON.stringify(item.settings),
-        item.active ? 1 : 0,
-        token,
-        item.row.version + 1,
-        item.series,
-      ),
-      db.prepare(
-        `INSERT INTO visit_stamp_card_accounts(card_id,line_account_id)
-         SELECT ?,value FROM json_each(?) WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND write_token=?)`,
-      ).bind(definition, JSON.stringify(item.accountIds), definition, token),
-    );
-
-    if (item.row.reward_rule === 'balance') {
-      statements.push(...freezeLegacyStampMembers(db, item.row, programId, definition, token, item.stage));
-    }
+    statements.push(...programCardEdition(db, item, definition, programId, true));
   }
 
   try {

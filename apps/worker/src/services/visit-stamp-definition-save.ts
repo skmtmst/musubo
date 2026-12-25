@@ -246,7 +246,8 @@ function checkMilestoneCardInput(input:VisitStampCardInput):void {
  for(const account of input.accountIds)stampId(account);
 }
 
-export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,parent:{id:string}|{newId:string},parentInput:VisitStampCardInput,nextInput:VisitStampCardInput):Promise<{card:VisitStampCard;nextCard:VisitStampCard}> {
+/** programSwitch は、元カードより上流の旧ルールのカードを同じ batch で新ルールへ替える文（新ルールの保存の時だけ使う）。 */
+export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,parent:{id:string}|{newId:string},parentInput:VisitStampCardInput,nextInput:VisitStampCardInput,programSwitch:D1PreparedStatement[]=[]):Promise<{card:VisitStampCard;nextCard:VisitStampCard}> {
  // 元カードの「次のカード」はサーバーが決める（送られた nextCardId は使わない）。決めた id を入れてから同じ確かめをかける。
  if(parentInput?.settings?.completion!=='next_card')throw new StampError('カードと店舗の設定を確認してください',400,['settings']);
  const old='id' in parent?await latestStampCard(db,stampId(parent.id),tenantId):null;
@@ -301,6 +302,8 @@ export async function saveStampCardWithNextTier(db:D1Database,tenantId:string,pa
      ...freezeLegacyStampMembers(db,legacy,program,parentDefinition,token,stage));
    }
   }
+  // 固定の照合（今の版であること）の後に、上流のカードの版を替える。
+  statements.push(...programSwitch);
   try{
    const result=await db.batch(statements);if(!result[0].meta.changes)throw new StampError(STAMP_CHANGED_ELSEWHERE,409);
   }catch(error){if(error instanceof StampError)throw error;if(/UNIQUE constraint failed.*visit_stamp_cards|STAMP_STATE_CHANGED|malformed JSON/.test(String(error)))throw new StampError(STAMP_CHANGED_ELSEWHERE,409);throw error;}

@@ -15,7 +15,7 @@ import {reverseMilestoneEntry} from './visit-stamp-corrections.js';
 import {latestStampCard,rawStampCard,stampSeriesId,stampProgramCards} from './visit-stamp-definition-read.js';
 import {emptyMilestoneRewardGroups,projectLegacyMilestoneState} from './visit-stamp-legacy-projection.js';
 import {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms} from './visit-stamp-program-upgrade.js';
-export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms} from './visit-stamp-program-upgrade.js';
+export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms,upstreamLegacySwitchStatements} from './visit-stamp-program-upgrade.js';
 import {stampIssueContext} from './visit-stamp-issues.js';
 import {milestoneStampWallet,grantMilestoneStamps} from './visit-stamp-awards.js';
 import {offerMilestoneReward,useMilestoneReward} from './visit-stamp-rewards.js';

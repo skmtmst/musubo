@@ -2,7 +2,7 @@ import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
 import {withLegacyRefunds} from '../services/visit-stamp-legacy-refunds.js';
 import {requireStampPublication,requireStampClient,stampClientCompatible,STAMP_MILESTONE_CONTRACT} from '../services/visit-stamp-api-contract.js';
-import {latestStampCard,rawStampCard,readStampCardState} from '../services/visit-stamp-definition-read.js';
+import {latestStampCard,rawStampCard,readStampCardState,stampProgramCards} from '../services/visit-stamp-definition-read.js';
 import {stampIssueHistory,stampOwnedOperation,stampEntryAllocations} from '../services/visit-stamp-history.js';
 import { verifyLineIdToken } from '../services/line-id-token-verify.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
@@ -20,7 +20,7 @@ import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getStaffById } from '@line-crm/db';
 import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, inspectStampWallet, stampEntries, grantStamps, reverseStampEntry,
-  setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked, ensureMilestoneSlotCount, switchStampProgramToMilestone } from '../services/visit-stamps.js';
+  setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked, ensureMilestoneSlotCount, switchStampProgramToMilestone, upstreamLegacySwitchStatements } from '../services/visit-stamps.js';
 
 export const visitStamps=new Hono<Env>();
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{c.header('Cache-Control','private, no-store');await next();});
@@ -94,13 +94,17 @@ visitStamps.post('/api/visit-stamps/cards/:id/next-tier',requireRole('owner','ad
   if(!parent||typeof parent!=='object'||!next||typeof next!=='object'||!Array.isArray(parent.accountIds)||!Array.isArray(next.accountIds))throw new StampError('押せる店舗を選んでください');
   await backgroundImage(c,parent);await backgroundImage(c,next);
   for(const a of new Set([...old.accountIds,...parent.accountIds,...next.accountIds]))await account(c,a);
-  const saved=await saveStampCardWithNextTier(db,tenant(c),{id:c.req.param('id')},parent,next);
-  if(parent.rewardRule==='milestone')await switchStampProgramToMilestone(db,saved.card.id);
+  // 元カードが旧ルールなら、上流の旧ルールのカードも同じ書き込みで新ルールへ替え、組が混ざった状態を作らない。
+  const programSwitch=parent.rewardRule==='milestone'?await upstreamLegacySwitchStatements(db,c.req.param('id'),tenant(c)):[];
+  const saved=await saveStampCardWithNextTier(db,tenant(c),{id:c.req.param('id')},parent,next,programSwitch);
   return c.json({success:true,data:saved},201);
 });
 visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const db=dbFor(c.env),old=await readStampCard(db,await stampCard(db,c.req.param('id'),tenant(c))),input=await body(c) as unknown as VisitStampCardInput;
-  if(input.rewardRule==='milestone')requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'));
+  if(input.rewardRule==='milestone'){
+    const alreadySwitched=(await stampProgramCards(db,c.req.param('id'))).every(card=>card.reward_rule==='milestone');
+    requireStampPublication(c.env.VISIT_STAMP_MILESTONE_ENABLED,c.req.header('X-Visit-Stamp-Contract'),alreadySwitched);
+  }
   await backgroundImage(c,input);
   if(!Array.isArray(input.accountIds))throw new StampError('押せる店舗を選んでください');for(const a of [...old.accountIds,...input.accountIds])await account(c,a);
   if(input.rewardRule==='milestone'){
