@@ -3,6 +3,7 @@ import type { MileageLedgerEntry, MileageRuleRow } from './types.js';
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { dbTableExists, jstNow } from '../utils.js';
 import { MileageV6Error, type MileageEarningRuleDraft } from './admin-operations.js';
+import { settleReversedGrantLot } from './reversal-lots.js';
 
 /**
  * R: 確定待ちマイルの確定・取消と、高額調整の二者承認、
@@ -233,21 +234,11 @@ export async function confirmPendingMileageEntry(
  * - void: 再送とみなして既存の逆向き行を返す。
  */
 /**
- * 取り消した付与の未使用分を交換対象から外す。
- * 交換の内訳はロットから選ぶため、台帳の取消だけでは取消済みロットが
- * 使われてしまう。使い切った分は交換側の予約が残り、未使用分だけを
- * 無効化する（紹介成果の却下と同じ考え方）。条件付きなので冪等。
+ * 取消済みの付与の山を閉じ、使われていた分はほかの山から引き直す（紹介成果の却下と同じ）。
+ * 交換の内訳は山から選ぶため、台帳の取消だけでは取消済みの山が使われてしまう。済んでいれば何もしない。
  */
 async function voidGrantLotForEntry(db: D1Database, entryId: string): Promise<void> {
-  if (!(await dbTableExists(db, 'mileage_grant_lots'))) return;
-  await db
-    .prepare(
-      `UPDATE mileage_grant_lots
-          SET remaining_amount = 0, status = 'void'
-        WHERE ledger_entry_id = ? AND status = 'available'`,
-    )
-    .bind(entryId)
-    .run();
+  await settleReversedGrantLot(db, entryId);
 }
 
 export async function voidMileageLedgerEntry(

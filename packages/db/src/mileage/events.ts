@@ -3,6 +3,7 @@ import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMile
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
 import { guardedValues } from './conversion-decision.js';
+import { reversedGrantLotStatements } from './reversal-lots.js';
 
 
 /**
@@ -160,12 +161,12 @@ export async function postMileageEntry(
     );
   if (input.voidReversedGrantLot && input.reversesEntryId && input.entryType === 'reversal' && input.amount < 0
     && await dbTableExists(db, 'mileage_grant_lots')) {
-    await db.batch([statement, db.prepare(
-      `UPDATE mileage_grant_lots SET remaining_amount = 0, status = 'void'
-        WHERE ledger_entry_id = ? AND status = 'available'
-          AND EXISTS (SELECT 1 FROM mileage_ledger
-            WHERE program_id = ? AND idempotency_key = ? AND reverses_entry_id = ?)`
-    ).bind(input.reversesEntryId, programId, input.idempotencyKey, input.reversesEntryId)]);
+    // 逆向きの行と山の書き換えを1つの batch にする（どちらかが落ちれば両方残らない）。
+    // 同じ付与に別の逆向きの行が先にあれば、この行は書かれず、山も動かない。
+    await db.batch([statement, ...await reversedGrantLotStatements(db, input.reversesEntryId, {
+      sql: 'program_id = ? AND idempotency_key = ? AND reverses_entry_id = ?',
+      binds: [programId, input.idempotencyKey, input.reversesEntryId],
+    })]);
   } else {
     await statement.run();
   }

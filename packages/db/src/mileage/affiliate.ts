@@ -170,17 +170,9 @@ export async function syncAffiliateConversionMileage(
       reversesEntryId: grant.id,
       metadata: { originalEntryId: grant.id },
       occurredAt,
+      // 逆向きの行と同じ batch で付与の山を閉じ、交換や手の調整で使われていた分はほかの山から引き直す。
+      // 交換の内訳は山から選ぶため、台帳の取消だけでは取消済みの山が使われてしまう。
+      voidReversedGrantLot: true,
     });
-    // 取り消した付与の未使用分を交換対象から外す。交換の内訳は
-    // ロットから選ぶため、台帳の取消だけでは取消済みロットが使われてしまう。
-    // 使い切った分は交換側の予約が残り、未使用分だけを無効化する。
-    // 再送では取消済みのため grants に載らず、ここも再実行されない。
-    if (await dbTableExists(db, 'mileage_grant_lots')) {
-      await db.prepare(
-        `UPDATE mileage_grant_lots
-            SET remaining_amount = 0, status = 'void'
-          WHERE ledger_entry_id = ? AND status = 'available'`,
-      ).bind(grant.id).run();
-    }
   }
 }

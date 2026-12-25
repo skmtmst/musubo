@@ -3,6 +3,7 @@ import { sqlIdSet } from '../id-queries.js';
 import { type MileageRewardRedemption, type RedemptionRow } from './rewards-types.js';
 import { getMileageRedemption, mapRedemption } from './rewards-redemptions.js';
 import { MileageRewardError, requiredText } from './rewards-validation.js';
+import { refundToChargedLotsStatements } from './reversal-lots.js';
 
 
 /**
@@ -82,6 +83,7 @@ export async function completeRefundWrites(
   const now = jstNow();
   const existing = await selectRefundReversal(db, current);
   if (!existing) {
+    const toChargedLots = await refundToChargedLotsStatements(db, allocations, current.beneficiaryKey);
     try {
       await db.batch([
         db.prepare(
@@ -106,6 +108,8 @@ export async function completeRefundWrites(
             WHERE ledger_entry_id = ? AND beneficiary_key = ?
               AND status IN ('available', 'exhausted')`,
         ).bind(allocation.amount, allocation.grant_lot_id, current.beneficiaryKey)),
+        // 閉じた山へ割り当てていた分は、閉じた時の引き直し先の山へ戻す。
+        ...toChargedLots,
         ...(current.rewardCodeId
           ? [db.prepare(
             `UPDATE mileage_reward_codes

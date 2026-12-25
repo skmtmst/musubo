@@ -112,12 +112,11 @@ describe('スタッフが手で取消をしたマイルと、却下→再承認'
     ['手の調整で一部だけ減らした（どの付与か記録が無いので付け直す）', () => adjust('fr-2', -30, 'part'), 220],
     ['案件の分を取消をした後に、手の調整でまた付けた', async () => { await revoke(OFFER()); await adjust('fr-2', 50, 'back'); }, 250],
     ['別の成果の案件の分を取消をした（その成果の決めごとの100は付く）', async () => { await single('approved', 'pending', 'ev:2'); await revoke(OFFER('ev:2')); }, 350, 3],
-  ])('%s', async (name, manual, expected, notices = 2) => {
+  ])('%s', async (_name, manual, expected, notices = 2) => {
     rules();
     await rejectAndApproveAgain(manual);
     expect(milesOf('fr-2')).toBe(expected);
-    // 手の調整で減らす山は選ばれ方で変わるので、使える分の山はほかの場面で照らす。
-    if (!name.startsWith('手の調整で一部')) expect(usableOf('fr-2')).toBe(expected);
+    expect(usableOf('fr-2')).toBe(expected);
     expect(push).toHaveBeenCalledTimes(notices);
   });
 
