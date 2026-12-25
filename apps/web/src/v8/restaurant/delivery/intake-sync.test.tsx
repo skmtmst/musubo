@@ -434,7 +434,7 @@ describe('停止・再開を送った後', () => {
     fixture.stopIntake.mockResolvedValue({ success: true, stopped: ['demaecan'], failed: [{ service: 'rocketnow', code: 'x', retryable: true }], sync: { demaecan: 'confirmed', rocketnow: 'confirmed' } })
     fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, sync: 'confirmed' }, rocketnow: { sync: 'confirmed' } }))
     await stopDemaecan()
-    expect(screen.getByText('1件のサービスの受付を停止しました。ロケットナウの受付は停止できませんでした。もう一度お試しください。')).toBeTruthy()
+    expect(screen.getByText('出前館の受付を停止しました。ロケットナウの受付は停止できませんでした。もう一度お試しください。')).toBeTruthy()
   })
 
   it.each(['stop', 'resume'] as const)('%s：先に状態が変わっていたら（409）、いまの状態を読んで伝える', async (kind) => {
@@ -691,7 +691,7 @@ describe('自動の再開を送っている間に押した時（409 INTAKE_AUTO_
     await stopDemaecan()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(fixture.orders.mock.calls.length).toBeGreaterThan(reads)
-    expect(screen.getByText('出前館は、停止の時間が過ぎたので自動で受付の再開を送っているところです。まだ止めていません。少し待ってから、もう一度［停止］を押してください。')).toBeTruthy()
+    expect(screen.getByText('出前館は、停止の時間が過ぎたので自動で受付の再開を送っているところです。まだ止めていません。少し待ってから、もう一度［止める］を押してください。')).toBeTruthy()
     expect(screen.queryByText(/変わっていました|停止できませんでした/)).toBeNull()
   })
 
@@ -700,7 +700,7 @@ describe('自動の再開を送っている間に押した時（409 INTAKE_AUTO_
     fixture.stopIntake.mockRejectedValue(autoSending({ autoSending: ['demaecan'], stopped: ['rocketnow'], failed: [], sync: { rocketnow: 'confirmed', demaecan: 'sending' } }))
     fixture.orders.mockResolvedValue(listed({ demaecan: { ...EXPIRED, sync: 'sending' }, rocketnow: { ...STOPPED, sync: 'confirmed' } }))
     await stopDemaecan()
-    expect(screen.getByText(/^1件のサービスの受付を停止しました。出前館は、停止の時間が過ぎたので自動で受付の再開を送っているところです。まだ止めていません。/)).toBeTruthy()
+    expect(screen.getByText(/^ロケットナウの受付を停止しました。出前館は、停止の時間が過ぎたので自動で受付の再開を送っているところです。まだ止めていません。/)).toBeTruthy()
   })
 
   it('再開：失敗とは言わず、押し直さなくてよいことを注意で伝える', async () => {
@@ -714,28 +714,80 @@ describe('自動の再開を送っている間に押した時（409 INTAKE_AUTO_
 
 describe('押せない人への案内', () => {
   const EXPIRED = { intakeStatus: 'stopped' as const, stopUntil: '2020-01-01T00:00:00.000Z' }
-  const MESSAGE = '停止の期限から2時間たっても受付の再開が通らなかったため、自動の再開をやめました。配達サービスの画面で確かめ、［再開］を押してください'
+  const MESSAGE = '停止の期限から2時間たっても受付の再開が通らなかったため、自動の再開をやめました。配達サービスの画面で受付の状態を確かめてください'
+  const LOCKED = 'この権限では操作できません。権限のある人に知らせてください。'
 
-  it('時間が過ぎた停止：閲覧のみの人には［再開］を押させず、権限のある人へ頼む文にする', async () => {
+  it('時間が過ぎた停止：閲覧のみの人には押す物を1つも案内せず、権限のある人へ知らせてもらう', async () => {
     fixture.role.value = verifiedStaffRole('viewer')
     await open(listed({ demaecan: { ...EXPIRED, version: 7, checkMark: 4, sync: 'needs_check', checkReason: 'auto_stopped', checkMessage: MESSAGE } }))
-    expect(screen.getByText('［再開］はこの権限では押せません。権限のある人に、出前館の［再開］を頼んでください。')).toBeTruthy()
-    expect(screen.queryByText(/確かめたら、出前館の［再開］を押してください|注文を受け始めます/)).toBeNull()
+    expect(screen.getByText(LOCKED)).toBeTruthy()
+    expect(screen.queryByText(/［再開］|［確かめました］|注文を受け始めます/)).toBeNull()
   })
 
-  it('時間内の要確認：閲覧のみの人には［確かめました］を押させず、権限のある人へ頼む文にする', async () => {
+  it('時間内の要確認：閲覧のみの人には押す物を1つも案内せず、権限のある人へ知らせてもらう', async () => {
     fixture.role.value = verifiedStaffRole('viewer')
     await open(listed({ demaecan: { ...STOPPED, version: 7, checkMark: 4, sync: 'needs_check', checkReason: 'stop_unconfirmed' } }))
-    expect(screen.getByText('［確かめました］はこの権限では押せません。確かめたら、権限のある人に押してもらってください。')).toBeTruthy()
-    expect(screen.queryByText(/から［確かめました］を押してください/)).toBeNull()
+    expect(screen.getByText(LOCKED)).toBeTruthy()
+    expect(screen.queryByText(/［確かめました］|［再開］/)).toBeNull()
   })
 })
 
 describe('断られて次に送るまで待っている間', () => {
+  it('端末の時計で期限がまだ過ぎていなくても、サーバーが返した次の時刻を出す', async () => {
+    await open(listed({ demaecan: { ...STOPPED, sync: 'sending', autoRetryAt: '2026-10-09T05:15:00.000Z' } }))
+    expect(card('出前館').getByText('14:15に再開を送り直します')).toBeTruthy()
+    expect(screen.queryByText(/停止を送りました/)).toBeNull()
+  })
+
+  it('次の送り直しが2時間の上限を過ぎる時は、その時刻を出さず、上限でやめることを出す', async () => {
+    await open(listed({ demaecan: { intakeStatus: 'stopped', stopUntil: '2020-01-01T00:00:00.000Z', sync: 'sending', autoRetryAt: null, autoGiveUpAt: '2026-10-09T05:00:00.000Z' } }))
+    expect(card('出前館').getByText('14:00で自動の再開をやめます')).toBeTruthy()
+    expect(screen.queryByText(/送り直します/)).toBeNull()
+  })
+
   it('送ったとは言わず、次に送る時刻を出す', async () => {
     await open(listed({ demaecan: { intakeStatus: 'stopped', stopUntil: '2020-01-01T00:00:00.000Z', sync: 'sending', autoRetryAt: '2026-10-09T05:15:00.000Z' } }))
     const line = card('出前館').getByText('14:15に再開を送り直します')
     expect(line.getAttribute('title')).toBe('配達サービスが混み合っているため、14:15に受付の再開を送り直します')
     expect(screen.queryByText('再開を送りました。確認中です')).toBeNull()
+  })
+})
+
+describe('再開をこの画面から送れないサービスと、記録できなかった操作', () => {
+  const EXPIRED = { intakeStatus: 'stopped' as const, stopUntil: '2020-01-01T00:00:00.000Z' }
+  it('Uber Eats：［再開］へ案内せず、Uber Eatsの画面で開けてから［確かめました］を押してもらう', async () => {
+    const data = listed()
+    data.services = data.services.map((state) => state.service === 'ubereats'
+      ? { ...state, ...EXPIRED, version: 3, checkMark: 1, sync: 'needs_check' as const, checkReason: 'open_on_service' as const,
+        checkMessage: '停止の期限が過ぎました。このサービスの受付の再開はこの画面からは送れないため、Uber Eatsの画面で受付を開けてください' }
+      : state)
+    await open(data)
+    expect(screen.getByText('Uber Eatsの画面で受付を開けたら、［確かめました］を押してください。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Uber Eatsの受付を確かめました' })).toBeTruthy()
+    expect(screen.queryByText(/Uber Eatsの［再開］|Uber Eatsで注文を受け始めます/)).toBeNull()
+  })
+
+  it('届いた操作を記録できていない時は［確かめました］を出さず、押し直してもらう', async () => {
+    await open(listed({ demaecan: { ...EXPIRED, version: 3, checkMark: 2, sync: 'needs_check', checkReason: 'unsaved',
+      checkMessage: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください' } }))
+    expect(screen.getByText('確かめたら、もう一度［止める］か［再開］を押してください。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '出前館の受付を確かめました' })).toBeNull()
+  })
+
+  it('記録に失敗したサービスは、止めたとは言わずに確かめてもらう', async () => {
+    await open(listed({ demaecan: { sync: 'confirmed' }, rocketnow: { sync: 'confirmed' } }))
+    fixture.stopIntake.mockResolvedValue({ success: true, stopped: ['demaecan'], failed: [], unsure: ['rocketnow'], sync: { demaecan: 'confirmed', rocketnow: 'needs_check' } })
+    fixture.orders.mockResolvedValue(listed({ demaecan: { ...STOPPED, sync: 'confirmed' }, rocketnow: { sync: 'needs_check' } }))
+    await stopDemaecan()
+    expect(screen.getByText('出前館の受付を停止しました。ロケットナウは、停止を送った結果を記録できませんでした。配達サービスの画面で受付の状態を確かめてください。')).toBeTruthy()
+  })
+
+  it('自動の再開の409の後、読み直した時にもう受付中にそろっていれば、送っているところとは言わない', async () => {
+    await open(listed({ demaecan: { ...EXPIRED, sync: 'sending' } }))
+    fixture.resumeIntake.mockRejectedValue(new ApiError(409, 'x', 'INTAKE_AUTO_SENDING', { autoSending: ['demaecan'], resumed: [], failed: [], sync: { demaecan: 'sending' } }))
+    fixture.orders.mockResolvedValue(listed({ demaecan: { sync: 'confirmed' } }))
+    await resumeDemaecan()
+    expect(screen.getByText('出前館は、停止の時間が過ぎたので自動で受付を再開しました。')).toBeTruthy()
+    expect(screen.queryByText(/送っているところです/)).toBeNull()
   })
 })

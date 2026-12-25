@@ -49,6 +49,7 @@ export type DeliveryIntakeStatus = 'open' | 'stopped'
 export type DeliveryIntakeSync = 'confirmed' | 'sending' | 'needs_check'
 /** 要確認の理由。画面は文（checkMessage）を出し、理由では出し分けない。知らない値が来ても、要確認のまま扱う。 */
 export type DeliveryIntakeCheckReason =
+  | 'unsaved'
   | 'stop_unconfirmed'
   | 'overlap'
   | 'resume_unconfirmed'
@@ -57,6 +58,7 @@ export type DeliveryIntakeCheckReason =
   | 'auto_stopped'
   | 'auto_blocked'
   | 'legacy_stop'
+  | 'open_on_service'
 export type DeliveryCancelReasonCode =
   | 'out_of_stock'
   | 'store_busy'
@@ -84,6 +86,8 @@ export interface DeliveryServiceState {
   checkMessage?: string | null
   /** 期限の過ぎた停止への自動の再開が断られ、次に送るまで待っている時の次の時刻。待っていなければ null。 */
   autoRetryAt?: string | null
+  /** 次の送り直しが2時間の上限を過ぎるので、自動の再開をやめる時刻。そうでなければ null。 */
+  autoGiveUpAt?: string | null
   todayCount: number
   todayAmount: number
 }
@@ -268,6 +272,8 @@ export interface DeliveryIntakeStopData {
   stopUntil: string | null
   stopped: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  /** 送る途中で記録に失敗し、届いたか分からないサービス。 */
+  unsure?: DeliveryService[]
   sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
 }
 
@@ -275,6 +281,8 @@ export interface DeliveryIntakeResumeData {
   success: true
   resumed: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  /** 送る途中で記録に失敗し、届いたか分からないサービス。 */
+  unsure?: DeliveryService[]
   sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
 }
 
@@ -284,6 +292,8 @@ export interface DeliveryIntakeAutoSendingData {
   stopped?: DeliveryService[]
   resumed?: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  /** 送る途中で記録に失敗し、届いたか分からないサービス。 */
+  unsure?: DeliveryService[]
   sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
 }
 

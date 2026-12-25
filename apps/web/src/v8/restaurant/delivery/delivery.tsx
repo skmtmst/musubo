@@ -59,7 +59,7 @@ import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
 import styles from './delivery.module.css'
-import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice } from './intake-sync'
+import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
 import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
 import { intakeActionReason, intakeContextReason, intakeOperationReason, type IntakeAccess } from './intake-access'
 import {
@@ -343,6 +343,8 @@ function DeliveryInner() {
         setDataAccountId(requestedAccountId)
         setStores(snapshot?.data.stores ?? [])
         setLoadedAt(Date.now())
+        /* 読み直した時の時刻で期限を見る（30秒ごとの更新を待つと、過ぎた期限を見落とす）。 */
+        setNowMs(Date.now())
         setError('')
         return orders
       } catch (err) {
@@ -726,10 +728,8 @@ function DeliveryInner() {
   const syncData = dataAccountId === selectedAccountId ? data : null
   const waitForSync = useIntakeSync({ data: syncData, enabled: view === 'orders', reload: loadOrders, notice: localNotice, setNotice })
   const recordIntakeCheck = useIntakeCheck({ reload: loadOrders, setNotice })
-  const showIntakeResult = useCallback((direction: 'stop' | 'resume', applied: DeliveryService[], failed: DeliveryService[], sync: Partial<Record<DeliveryService, DeliveryIntakeSync>> | undefined, latest: DeliveryOrdersData | null) => {
-    const merged = { ...sync }
-    for (const state of latest?.services ?? []) if (state.sync) merged[state.service] = state.sync
-    const result = intakeResultNotice({ direction, applied, failed, sync: merged })
+  const showIntakeResult = useCallback((direction: 'stop' | 'resume', applied: DeliveryService[], failed: DeliveryService[], sync: Partial<Record<DeliveryService, DeliveryIntakeSync>> | undefined, latest: DeliveryOrdersData | null, unsure: DeliveryService[] = []) => {
+    const result = intakeResultNotice({ direction, applied, failed, unsure, sync: latestSync(sync, latest?.services ?? null) })
     waitForSync(result.notice, result.awaiting, direction, latest ? null : latestLoadedRef.current?.data ?? null)
   }, [waitForSync])
   const openStop = useCallback((service?: DeliveryService) => {
@@ -781,7 +781,7 @@ function DeliveryInner() {
       setStopOpen(false)
       const latest = await reload(true)
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      showIntakeResult('stop', result.stopped, result.failed.map((entry) => entry.service), result.sync, latest)
+      showIntakeResult('stop', result.stopped, result.failed.map((entry) => entry.service), result.sync, latest, result.unsure)
     } catch (err) {
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
       const autoSending = intakeAutoSendingOf(err)
@@ -789,9 +789,9 @@ function DeliveryInner() {
         /* 一部のサービスは止めていることがあるので、窓を閉じて読み直し、止めた分とまだ止めていない分を分けて伝える。 */
         stopTicket.current = null
         setStopOpen(false)
-        await reload(true)
+        const latest = await reload(true)
         if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-        setNotice(intakeAutoSendingNotice({ direction: 'stop', applied: autoSending.stopped ?? [], autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), sync: autoSending.sync ?? {} }))
+        setNotice(intakeAutoSendingNotice({ direction: 'stop', applied: autoSending.stopped ?? [], autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
         return
       }
       if (!isIntakeConflict(err)) { setStopError(errorMessage(err, '受付を停止できませんでした。')); return }
@@ -820,14 +820,14 @@ function DeliveryInner() {
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
       const latest = await loadOrders(true)
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      showIntakeResult('resume', result.resumed, result.failed.map((entry) => entry.service), result.sync, latest)
+      showIntakeResult('resume', result.resumed, result.failed.map((entry) => entry.service), result.sync, latest, result.unsure)
     } catch (err) {
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
       const autoSending = intakeAutoSendingOf(err)
       if (autoSending) {
-        await loadOrders(true)
+        const latest = await loadOrders(true)
         if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-        setNotice(intakeAutoSendingNotice({ direction: 'resume', applied: autoSending.resumed ?? [], autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), sync: autoSending.sync ?? {} }))
+        setNotice(intakeAutoSendingNotice({ direction: 'resume', applied: autoSending.resumed ?? [], autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
         return
       }
       if (!isIntakeConflict(err)) { setNotice({ tone: 'danger', text: errorMessage(err, '受付を再開できませんでした。') }); return }
