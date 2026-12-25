@@ -62,7 +62,7 @@ export default function RankSaveDialog({ accountId, ranks, onConfirm, onCancel }
       onCancel={onCancel}
     >
       <div className={styles.body}>
-        <p className={styles.lead}>
+        <p className={styles.effects}>
           <span className={styles.sentence}>新しい条件は、ECが次に会員のランクを計算し直した時から反映されます。</span>
           <span className={styles.sentence}>ランクが変わった人は、タグが付け替わります。</span>
           <span className={styles.sentence}>タグをきっかけにしたLINEが届くことがあります。</span>
@@ -86,7 +86,7 @@ export default function RankSaveDialog({ accountId, ranks, onConfirm, onCancel }
                   {item.name === null ? null : <span className={styles.name} title={item.name}>{item.name}</span>}
                 </li>
               ))}
-              {rest > 0 ? <li className={styles.note}>{`ほか ${formatNumber(rest)}件`}</li> : null}
+              {rest > 0 ? <li className={styles.note}><span className={styles.rest}>{`ほか ${formatNumber(rest)}件`}</span></li> : null}
             </ul>
           ) : null}
         </section>
