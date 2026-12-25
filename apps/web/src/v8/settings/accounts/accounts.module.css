@@ -86,6 +86,7 @@
 }
 
 .name {
+  display: block;
   max-width: 100%;
   overflow: hidden;
   font-weight: 600;
@@ -94,6 +95,7 @@
 }
 
 .sub {
+  display: block;
   max-width: 100%;
   overflow: hidden;
   color: var(--color-ink-faint);
