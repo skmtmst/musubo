@@ -49,7 +49,7 @@ import { useRegistrationStyle } from './use-registration-style'
 import { useLineAdditionGate } from './use-line-addition-gate'
 import styles from './register.module.css'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { isForbidden } from '@/components/shared/api-error-message'
+import { classifyApiFailure, isForbidden } from '@/components/shared/api-error-message'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { describeActionFailure } from '@/lib/use-action-error'
 
@@ -617,6 +617,15 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       }
       if (isDuplicateChannelResponse(caught)) {
         await recoverDuplicate(revision)
+        return
+      }
+      const failureKind = classifyApiFailure(caught)
+      if (failureKind === 'forbidden' || failureKind === 'invalid' || failureKind === 'rateLimited') {
+        if (!fieldFailure && connectionRequestIsCurrent(revision)) {
+          setError(isForbidden(caught)
+            ? forbiddenMessageForRole(role, 'store', { error: caught })
+            : describeActionFailure(caught, '登録'))
+        }
         return
       }
       // 応答のない保存も、本人の途中登録を照合して続ける。

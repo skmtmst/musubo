@@ -8,6 +8,22 @@ export const ACCOUNT_STYLES = [
 ] as const;
 export type AccountStyle = (typeof ACCOUNT_STYLES)[number];
 export const AVAILABLE_ACCOUNT_STYLES: readonly AccountStyle[] = ['standard', 'restaurant'];
+export function isAvailableAccountStyle(style: unknown): style is AccountStyle {
+  return AVAILABLE_ACCOUNT_STYLES.includes(style as AccountStyle);
+}
+export function checkSelectableAccountStyle(
+  style: unknown,
+  currentStyle?: AccountStyle | null,
+): { ok: true; style: AccountStyle } | { ok: false; code: 'invalid_style' | 'style_not_available' } {
+  if (!ACCOUNT_STYLES.includes(style as AccountStyle)) {
+    return { ok: false, code: 'invalid_style' };
+  }
+  const candidate = style as AccountStyle;
+  if (candidate !== currentStyle && !isAvailableAccountStyle(candidate)) {
+    return { ok: false, code: 'style_not_available' };
+  }
+  return { ok: true, style: candidate };
+}
 export type IndustryStyle = Exclude<AccountStyle, 'standard' | 'ec'>;
 export type StyleRange = 'today' | 'week' | 'month';
 export type StyleDisplay = 'board' | 'list' | 'calendar';
