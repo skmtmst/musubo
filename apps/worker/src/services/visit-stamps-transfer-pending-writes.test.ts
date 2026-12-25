@@ -95,6 +95,25 @@ describe('分けて移している途中の自動の来店の取消・再確認'
     await reconcileStampVisit(fx.f.db, 'restaurant', 'visit-1');
     expect(issuedTotal()).toBe(1001);
   });
+  it('お客さまが画面を開かなくても、自動処理が来るたびに引継が進み、移し終わった後に取消が1回だけ反映される', async () => {
+    card = await oneSlotCard();
+    await fx.grant(card, 'friend', 1000);
+    await reconcileStampVisit(fx.f.db, 'restaurant', 'visit-1');
+    await switchedMidTransfer();
+    fx.f.raw.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=customer_version+1 WHERE id='visit-1'").run();
+    const applied = () => (fx.f.raw.prepare("SELECT applied_delta FROM visit_stamp_award_operations WHERE operation_key LIKE '@legacy-transfer:%'").get() as { applied_delta: number }).applied_delta;
+    let runs = 0;
+    while (pendingTransfers() && runs < 20) {
+      const before = applied();
+      expect(await pendingCode(reconcileStampVisit(fx.f.db, 'restaurant', 'visit-1'))).toBe('pending');
+      expect(applied()).toBeGreaterThan(before);
+      runs += 1;
+    }
+    expect(pendingTransfers()).toBe(0);
+    await reconcileStampVisit(fx.f.db, 'restaurant', 'visit-1');
+    await reconcileStampVisit(fx.f.db, 'restaurant', 'visit-1');
+    expect(issuedTotal()).toBe(1000);
+  });
 });
 
 describe('引継の後ろに並んだ普通の押印で上の種類へ上がる', () => {

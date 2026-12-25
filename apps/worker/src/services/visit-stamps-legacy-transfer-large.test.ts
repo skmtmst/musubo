@@ -55,6 +55,16 @@ describe('旧カードの残りが多い人の最初の接触', () => {
     expect(issuedTotal('huge')).toBeLessThan(20000);
   });
 
+  it('20マスで5,000個（250枚分）の人は、最初の1回の表示で移し終わる', async () => {
+    fx.friend('many');
+    const card = await fx.legacyCard('大きなカード', slotSettings(20));
+    await fx.grant(card, 'many', 5000);
+    await fx.upgrade();
+    await stampWallet(fx.f.db, card, 'many', 'shop');
+    expect(pendingCount()).toBe(0);
+    expect(issuedTotal('many')).toBe(5000);
+  });
+
   it('上限を超える極端な残りでも押印は受けて引継の後ろに並べ、次の接触で続きから進み、二重に移さない', async () => {
     fx.friend('huge');
     const card = await fx.legacyCard('小さなカード', slotSettings(2));
