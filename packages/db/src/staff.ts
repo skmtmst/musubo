@@ -533,14 +533,14 @@ export async function createAdminSession(
   tokenHash: string,
   staffId: string,
   expiresAt: string,
-  device: { userAgent?: string | null; ipPrefix?: string | null; deviceHash?: string | null; unfamiliarAt?: string | null } = {},
+  device: { userAgent?: string | null; ipPrefix?: string | null; deviceHash?: string | null; unfamiliarAt?: string | null; createdAt?: string | null } = {},
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO admin_sessions (token_hash, staff_id, expires_at, user_agent, ip_prefix, device_hash, unfamiliar_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO admin_sessions (token_hash, staff_id, created_at, expires_at, user_agent, ip_prefix, device_hash, unfamiliar_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(tokenHash, staffId, expiresAt, device.userAgent ?? null, device.ipPrefix ?? null, device.deviceHash ?? null, device.unfamiliarAt ?? null)
+    .bind(tokenHash, staffId, device.createdAt ?? new Date().toISOString(), expiresAt, device.userAgent ?? null, device.ipPrefix ?? null, device.deviceHash ?? null, device.unfamiliarAt ?? null)
     .run();
 }
 

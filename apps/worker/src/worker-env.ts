@@ -24,6 +24,8 @@ export type Env = {
     restaurantMutationStore?: string;
     /** 基のD1。独立したお客さま通知と連携処理で要求内cacheを共有しない。 */
     restaurantBaseDb?: WorkerBindings['DB'];
+    /** 店舗共用端末でサーバー検証を通過した操作担当者（権限昇格には使わず監査記録のみに使用）。 */
+    storeDeviceOperator?: { id: string; name: string };
     /** 段ごとの経過時間。lib/server-timing.ts が入れる。 */
     serverTiming?: ServerTiming;
   };

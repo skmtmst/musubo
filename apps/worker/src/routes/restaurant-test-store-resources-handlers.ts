@@ -33,6 +33,7 @@ import { primaryGoogleConnection } from '../services/google-connection-primary.j
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { authenticatedTenantId, hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
 import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
+import { requireStoreDeviceOperatorIfDevice } from '../services/store-device-operator.js';
 import { filterRowsByStoreIds, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
@@ -647,6 +648,8 @@ export const post__api_restaurant_test_reservations_holds_23 = async (c: Context
   const body = validateRestaurantHold(raw);
   if (!body) return inputError(c, { success: false, error: '日時・人数・仮押さえの期限（1〜120分）を確認してください' }, 400, []);
   if (!await storeBelongsTo(c, organization.id, body.storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const opCheck = await requireStoreDeviceOperatorIfDevice(c, body.storeId);
+  if (!opCheck.ok) return opCheck.response;
   if (raw?.allergies !== undefined && raw?.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = raw?.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), body.storeId, raw.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);

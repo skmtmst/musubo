@@ -64,13 +64,25 @@ function omitMoneyKeysFromRecord(record: Record<string, unknown>): { changed: bo
   return { changed, next };
 }
 
-/** 店舗端末アカウントの応答から会計額・価格の項目を取り除く。通常スタッフの応答は一切変更しない。 */
+/** 店舗端末アカウントの応答から会計額・価格を除去し、電話番号も伏せ字にする（生番号は監査付きの10秒表示口でのみ返す）。通常スタッフの応答は一切変更しない。 */
 export function stripStoreDeviceReservationMoney<T extends Record<string, unknown>>(
   c: Pick<Context<Env>, 'get'>,
   row: T,
 ): T {
   if (!isStoreDeviceRequest(c)) return row;
   const { next } = omitMoneyKeysFromRecord(row);
+  if ('customer_phone' in next) {
+    next.customer_phone =
+      typeof next.customer_phone === 'string' && next.customer_phone.trim()
+        ? maskPhone(next.customer_phone)
+        : null;
+  }
+  if ('customerPhone' in next) {
+    next.customerPhone =
+      typeof next.customerPhone === 'string' && next.customerPhone.trim()
+        ? maskPhone(next.customerPhone)
+        : null;
+  }
   if (next.dining && typeof next.dining === 'object' && !Array.isArray(next.dining)) {
     const cleanedDining = omitMoneyKeysFromRecord(next.dining as Record<string, unknown>);
     if (cleanedDining.changed) next.dining = cleanedDining.next;

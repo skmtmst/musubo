@@ -26,6 +26,7 @@ import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
 import { sanitizeClosurePreview, sanitizeRestaurantReservationRow, stripStoreDeviceReservationMoney, visibleRestaurantStoreIds } from './restaurant-privacy.js';
+import { requireStoreDeviceOperatorIfDevice } from '../services/store-device-operator.js';
 import type { Context } from 'hono';
 import { readScopedInventoryDay } from './restaurant-test-inventory-allocation.js';
 
@@ -191,6 +192,8 @@ export const post__api_restaurant_test_channel_close_tasks_id_opened_7 = async (
  UNION ALL SELECT store_id,generation,status,'rt_closure_close_tasks' FROM rt_closure_close_tasks WHERE id=? UNION ALL SELECT store_id,generation,status,'rt_inventory_window_tasks' FROM rt_inventory_window_tasks WHERE id=?`).bind(id,id,id,id)
  .first<{store_id:string;generation:number;status:string;task_table:'rt_channel_close_tasks'|'rt_reservation_close_tasks'|'rt_closure_close_tasks'|'rt_inventory_window_tasks'}>();
  if(!task||!await storeBelongsTo(c,org.id,task.store_id))return c.json({success:false,error:'知らせがありません'},404);
+ const opCheckOpen=await requireStoreDeviceOperatorIfDevice(c,task.store_id);
+ if(!opCheckOpen.ok)return opCheckOpen.response;
  const generation=Number(body.expectedGeneration);
  const saved=await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value)
  SELECT ?,s.line_account_id,?,? FROM ${task.task_table} t JOIN rt_stores s ON s.id=t.store_id
@@ -206,6 +209,8 @@ export const post__api_restaurant_test_channel_close_tasks_id_done_8 = async (c:
  const org=await organizationFor(c);if(!org)return c.json({success:false,error:'組織がありません'},404);
  const db=dbFor(c.env);const task=await db.prepare(`SELECT store_id,status,'rt_channel_close_tasks' AS task_table FROM rt_channel_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_reservation_close_tasks' AS task_table FROM rt_reservation_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_closure_close_tasks' AS task_table FROM rt_closure_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_inventory_window_tasks' FROM rt_inventory_window_tasks WHERE id=?`).bind(c.req.param('id'),c.req.param('id'),c.req.param('id'),c.req.param('id')).first<{store_id:string;status:string;task_table:'rt_channel_close_tasks'|'rt_reservation_close_tasks'|'rt_closure_close_tasks'|'rt_inventory_window_tasks'}>();
  if(!task||!await storeBelongsTo(c,org.id,task.store_id))return c.json({success:false,error:'知らせがありません'},404);
+ const opCheckDone=await requireStoreDeviceOperatorIfDevice(c,task.store_id);
+ if(!opCheckDone.ok)return opCheckDone.response;
  if(task.status==='reopen')return c.json({success:false,error:'席が戻りました。もう開けてよい状態です'},409);
  const changed=await db.prepare(`UPDATE ${task.task_table} SET status='done',updated_at=datetime('now') WHERE id=? AND status='close'`).bind(c.req.param('id')).run();
  if(!changed.meta.changes&&task.status!=='done')return c.json({success:false,error:'知らせが更新されました。読み直してください'},409);

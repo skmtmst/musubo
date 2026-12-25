@@ -1,8 +1,11 @@
+import { computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { parseCookieHeader } from '../middleware/auth-http.js';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { adminSessionCookie, csrfCookie, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, sha256Hex } from '../middleware/auth/credentials/auth.js';
+import { toAuthenticatedStaff } from '../middleware/auth/principal/auth.js';
+import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
 import {
   adminSessionFamiliarity,
   createAdminSession,
@@ -153,8 +156,22 @@ async function notifyUnfamiliarLogin(
 
 export async function issueSession(c: Context<Env>, staffId: string, sameSite: 'Strict' | 'Lax' | 'None', remember = false, mfaVerified = false) {
   const sessionToken = randomToken();
-  const maxAge = remember ? SESSION_REMEMBER_MAX_AGE : SESSION_DEFAULT_MAX_AGE;
-  const expiresAt = new Date(Date.now() + maxAge * 1000).toISOString();
+  const nowMs = Date.now();
+  const staffRecord = await getStaffById(c.env.DB, staffId).catch(() => null);
+  const storeDeviceExpiryMs =
+    staffRecord && isStoreDeviceStaff(toAuthenticatedStaff(staffRecord))
+      ? computeStoreDeviceSessionExpiryMs(nowMs)
+      : null;
+  const maxAge =
+    storeDeviceExpiryMs !== null
+      ? Math.max(1, Math.floor((storeDeviceExpiryMs - nowMs) / 1000))
+      : remember
+        ? SESSION_REMEMBER_MAX_AGE
+        : SESSION_DEFAULT_MAX_AGE;
+  const expiresAt =
+    storeDeviceExpiryMs !== null
+      ? new Date(storeDeviceExpiryMs).toISOString()
+      : new Date(nowMs + maxAge * 1000).toISOString();
   const userAgent = c.req.header('user-agent')?.slice(0, 300) ?? null;
   const ipPrefix = maskIpPrefix(clientIp(c));
   const deviceHash = await deviceHashFromUserAgent(userAgent);

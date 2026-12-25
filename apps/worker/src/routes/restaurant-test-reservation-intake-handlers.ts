@@ -25,6 +25,8 @@ import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { isRestaurantReservationSource, validateInboundReservation } from '../services/restaurant-test.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
 import { shouldRestrictRestaurantReservationPii, stripStoreDeviceReservationMoney } from './restaurant-privacy.js';
+import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
+import { requireStoreDeviceOperatorIfDevice } from '../services/store-device-operator.js';
 import type { Context } from 'hono';
 
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
@@ -140,6 +142,8 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const opCheckManual = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheckManual.ok) return opCheckManual.response;
   const staffMemo = staffMemoInput(body.staffMemo);
   if (staffMemo === false) return inputError(c, { success: false, error: '店内メモは500文字以内で入れてください' }, 400, ['staffMemo']);
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
@@ -236,6 +240,8 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const opCheckWalkIn = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheckWalkIn.ok) return opCheckWalkIn.response;
   if (!Number.isSafeInteger(body.guestCount) || Number(body.guestCount) < 1 || Number(body.guestCount) > 100
     || typeof body.tableId !== 'string' || !body.tableId) return inputError(c, { success: false, error: '人数と卓を指定してください' }, 400, ["guestCount","tableId"]);
   for (const key of ['customerName', 'customerPhone', 'lineUid']) {
@@ -288,7 +294,14 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
           ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : [])),
       db.prepare(`INSERT INTO rt_seat_visit_marks
         (id,reservation_id,store_id,kind,marked_by_staff_id,marked_by_name,marked_at) VALUES(?,?,?,'visited',?,?,?)`)
-        .bind(crypto.randomUUID(),id,storeId,c.get('staff')?.id??null,c.get('staff')?.name??null,startsAt),
+        .bind(
+          crypto.randomUUID(),
+          id,
+          storeId,
+          opCheckWalkIn.operator?.id ?? c.get('staff')?.id ?? null,
+          opCheckWalkIn.operator?.name ?? c.get('staff')?.name ?? null,
+          startsAt,
+        ),
     ]);
     saved = { id, tableId };
   } finally {
@@ -315,6 +328,8 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     }>();
   if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
   if (!await storeBelongsTo(c, organization.id, current.store_id)) return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
+  const opCheckPatch = await requireStoreDeviceOperatorIfDevice(c, current.store_id);
+  if (!opCheckPatch.ok) return opCheckPatch.response;
   if (current.hold_expires_at && current.status === 'pending' && Date.parse(current.hold_expires_at) <= Date.now()) {
     await expireRestaurantHolds(dbFor(c.env, current.store_id), undefined, current.store_id);
     return c.json({ success: false, error: '仮押さえの期限が切れました。読み直してください' }, 409);
@@ -475,7 +490,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {
     statements.push(db.prepare(`UPDATE rt_seat_visit_marks SET undone_at=?, undone_by=?, undone_request_id=?, result_version=?
       WHERE reservation_id=? AND kind=? AND undone_at IS NULL AND changes()=1`).bind(
-      new Date().toISOString(), c.get('staff')?.id ?? null, crypto.randomUUID(), current.customer_version + 1, current.id, current.status === 'no_show' ? 'no_show' : 'visited',
+      new Date().toISOString(), opCheckPatch.operator?.id ?? c.get('staff')?.id ?? null, crypto.randomUUID(), current.customer_version + 1, current.id, current.status === 'no_show' ? 'no_show' : 'visited',
     ));
   }
   const results = await (capacity?.commit ?? db.batch.bind(db))(statements);
@@ -508,6 +523,8 @@ export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, 
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) {
     return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
   }
+  const opCheckWaitlist = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheckWaitlist.ok) return opCheckWaitlist.response;
   if (body.customerPhone != null && (typeof body.customerPhone !== 'string' || phoneProblem(body.customerPhone))) return inputError(c, { success: false, error: '電話番号は0から始まる10〜11桁の数字で入れてください。' }, 400, ['customerPhone']);
   const result = await insertSeatWaitlistEntry(dbFor(c.env, storeId), {
     storeId,
@@ -555,7 +572,7 @@ export const get__api_restaurant_test_seat_waitlist_7 = async (c: Context<Env, "
     )
     .bind(...values)
     .all();
-  const restrictPii = shouldRestrictRestaurantReservationPii(c);
+  const restrictPii = shouldRestrictRestaurantReservationPii(c) || isStoreDeviceContext(c);
   const waitlist = (rows.results as Array<Record<string, unknown>>).map((row) =>
     restrictPii
       ? {
@@ -594,6 +611,8 @@ export const delete__api_restaurant_test_seat_waitlist_id_8 = async (c: Context<
   if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
     return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
   }
+  const opCheckDel = await requireStoreDeviceOperatorIfDevice(c, entry.store_id);
+  if (!opCheckDel.ok) return opCheckDel.response;
   if (expectedRevision !== null && entry.confirmation_revision !== expectedRevision) return c.json({ success: false, error: '状態が変わりました。読み直してください', current: entry }, 409);
   if (entry.status !== 'waiting' && entry.status !== 'invited') {
     return c.json({ success: false, error: 'すでに終わっています', current: entry }, 409);
@@ -642,6 +661,8 @@ export const post__api_restaurant_test_seat_waitlist_id_convert_9 = async (c: Co
   if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
     return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
   }
+  const opCheckConv = await requireStoreDeviceOperatorIfDevice(c, entry.store_id);
+  if (!opCheckConv.ok) return opCheckConv.response;
   if (entry.status !== 'invited'||!entry.hold_expires_at||Date.parse(entry.hold_expires_at)<=Date.now()) {
     return c.json({ success: false, error: 'すでに終わっています' }, 409);
   }

@@ -20,6 +20,7 @@ import { dbFor } from '../services/db-router.js';
 import { type LineTokenIssueFailure } from '../services/token-refresh.js';
 import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { requireStoreDeviceOperatorIfDevice } from '../services/store-device-operator.js';
 import { isStoreDeviceRequest, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow } from './restaurant-privacy.js';
 
 export const RESTAURANT_TERMS_DOCUMENT_KEY = 'musubo-terms';
@@ -418,11 +419,13 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
  const r=await dbFor(c.env).prepare(`SELECT r.store_id FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=?`).bind(id,org.id).first<{store_id:string}>();
  if(!r)return c.json({success:false,error:'予約が見つかりません'},404);
  if((org.scopedStoreId && r.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,r.store_id))return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
+ const opCheck=await requireStoreDeviceOperatorIfDevice(c,r.store_id);
+ if(!opCheck.ok)return opCheck.response;
  const body=legacy==='undo_visit'?{action:'undo_visit',expectedVersion:Number(c.req.query('expectedVersion')),requestId:c.req.query('requestId')}:await c.req.json<Record<string,unknown>>();
  if(isStoreDeviceRequest(c)&&body&&typeof body==='object'&&body.checkoutAmount!==undefined&&body.checkoutAmount!==null)return c.json({success:false,error:'この端末では会計金額を入力できません'},403);
  const input={...body,action:legacy==='visit'?body.kind:body.action} as unknown as AttendanceInput;
  try {
-  const data=await setRestaurantAttendance(dbFor(c.env,r.store_id),id,r.store_id,input,c.get('staff')?.id??null,c.get('staff')?.name??null);
+  const data=await setRestaurantAttendance(dbFor(c.env,r.store_id),id,r.store_id,input,opCheck.operator?.id??c.get('staff')?.id??null,opCheck.operator?.name??c.get('staff')?.name??null);
   // この予約の押印・取消だけは応答前に確定し、画面へ実際の結果を返す。
   await processVisitStampQueue(c.env,{visitId:id});
   const [marks,stamped]=await dbFor(c.env,r.store_id).batch<Record<string,unknown>>([

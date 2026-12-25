@@ -5,8 +5,9 @@ import { logger } from '@line-crm/shared/server';
 import { bearerToken } from './auth-http.js';
 import { isPublicApiBoundary, isPublicFormDefinition } from './public-api-boundary.js';
 import { mfaEncryptionConfigured } from '../lib/mfa-config.js';
+import { computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import type { Context, Next } from 'hono';
-import { deleteAdminSession, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey } from '@line-crm/db';
+import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
 import { isOutputRequest } from './output-request.js';
@@ -24,6 +25,17 @@ export { isPublicApiBoundary } from './public-api-boundary.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+function parseSqliteUtcTimestampMs(raw: string | null | undefined): number {
+  if (!raw || typeof raw !== 'string') return Number.NaN;
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  const normalized =
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed) && !/Z$|[+-]\d{2}:?\d{2}$/i.test(trimmed)
+      ? `${trimmed.replace(' ', 'T')}Z`
+      : trimmed;
+  return Date.parse(normalized);
+}
+
 export async function authenticateAdminSession(
   c: Context<Env>,
   token: string | null,
@@ -31,8 +43,18 @@ export async function authenticateAdminSession(
   return timingSpan(c, 'session', async () => {
     if (!token) return null;
     const tokenHash = await sha256Hex(token);
-    const staff = await timingSpan(c, 'staff', () => getStaffByAdminSession(c.env.DB, tokenHash, new Date().toISOString()));
+    const nowMs = Date.now();
+    const staff = await timingSpan(c, 'staff', () => getStaffByAdminSession(c.env.DB, tokenHash, new Date(nowMs).toISOString()));
     if (!staff) return null;
+    const authenticated = toAuthenticatedStaff(staff);
+    if (isStoreDeviceStaff(authenticated)) {
+      const sessionRow = await getAdminSessionByTokenHash(c.env.DB, tokenHash);
+      const createdMs = parseSqliteUtcTimestampMs(sessionRow?.created_at);
+      if (!Number.isFinite(createdMs) || nowMs >= computeStoreDeviceSessionExpiryMs(createdMs)) {
+        await deleteAdminSession(c.env.DB, tokenHash);
+        return null;
+      }
+    }
     const configured = mfaEncryptionConfigured(c.env.TOTP_ENCRYPTION_KEY);
     const registered = Boolean(staff.totp_enabled_at && staff.totp_secret_enc);
     // 方針と確認済みの印は独立。未登録者の印は読んでも許可できないので取らない。
