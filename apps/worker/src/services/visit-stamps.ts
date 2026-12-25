@@ -408,15 +408,15 @@ function stampVisitWriteGuard(kind:StampVisitKind,visit:StampVisit):{sql:string;
 }
 /** 来店1件のカードで共通に使う名寄せ、段階制限、既存押印を同じスナップショットから読む。 */
 async function readStampVisitCardState(db:D1Database,cardId:string,friendId:string,accountId:string,key:string) {
-  return db.prepare(`WITH subject AS (SELECT ${stampSubjectSql('?2','?1')} AS friend_id
-  ) SELECT subject.friend_id,
-    NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=?2 AND w.friend_id=subject.friend_id)
+  return db.prepare(`WITH owner AS (SELECT ${stampSubjectSql('?2','?1')} AS friend_id
+  ) SELECT owner.friend_id,
+    NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=?2 AND w.friend_id=owner.friend_id)
     AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
       WHERE a.line_account_id=?3 AND c.active=1 AND json_extract(c.settings_json,'$.completion')='next_card'
         AND json_extract(c.settings_json,'$.nextCardId')=?2) AS locked,
     (SELECT settings_json FROM visit_stamp_cards WHERE id=?2) AS settings_json,
     e.id AS original_id
-  FROM subject LEFT JOIN visit_stamp_entries e ON e.card_id=?2 AND e.friend_id=subject.friend_id
+  FROM owner LEFT JOIN visit_stamp_entries e ON e.card_id=?2 AND e.friend_id=owner.friend_id
     AND e.visit_key=?4 AND e.kind='visit' LIMIT 1`)
     .bind(friendId,cardId,accountId,key).first<{friend_id:string;locked:number;settings_json:string|null;original_id:string|null}>();
 }
