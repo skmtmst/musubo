@@ -15,7 +15,7 @@ export default function HistoryTable({ rows, friendName, canViewFriends, canMana
   onOpenFriend: (id: string) => void
   onReverse: (id: string) => void
 }) {
-  return <DataTable className={styles.historyTable} columnSizing="controls" data-design="visit-stamp-history" label="押した・使った記録">
+  return <DataTable className={styles.historyTable} columnSizing="controls" data-design="visit-stamp-history" label="スタンプ履歴">
     <thead><TableHeadRow>
       <Th className={styles.colWhen}>いつ</Th>
       <Th className={styles.colFriend} grow>誰に</Th>

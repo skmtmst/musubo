@@ -211,7 +211,7 @@ describe('NEXT-17: クーポンの設定が保存値へ入る', () => {
     await setDateTime('使える期間の開始', '2026-10-01T09:00')
     await setDateTime('使える期間の終了', '2026-10-31T23:59')
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '期間中なら何回でも' }))
+      fireEvent.click(screen.getByRole('button', { name: '何回でも' }))
       expect(screen.queryByRole('button', { name: 'リンクを知っている人' })).toBeNull()
     })
     expect(screen.queryByRole('spinbutton', { name: /当たる確率/ })).toBeNull()
