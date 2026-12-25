@@ -18,15 +18,15 @@ const source = { url: 'https://example.test/photo.jpg', name: 'photo.jpg' }
 describe('投稿画像の切り取り確認窓', () => {
   it.each(['google', 'instagram'] as const)('%s 用の題と取り消し・確定を出す', (target) => {
     render(<PostImageCrop target={target} source={source} onClose={vi.fn()} onConfirm={vi.fn()} />)
-    expect(screen.getByRole('dialog', { name: `${target === 'google' ? 'Google' : 'Instagram'}用画像の切り取り位置を確認` })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: `${target === 'google' ? 'Google' : 'Instagram'} に出す画像` })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'キャンセル' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '閉じる' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'この位置で確定' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'この画像で決める' })).toBeTruthy()
   })
 
   it('画像を読み込むまでは確定できない', () => {
     render(<PostImageCrop target="google" source={source} onClose={vi.fn()} onConfirm={vi.fn()} />)
-    expect((screen.getByRole('button', { name: 'この位置で確定' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'この画像で決める' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('キャンセル・閉じる・Escape・背景で取り消す', () => {

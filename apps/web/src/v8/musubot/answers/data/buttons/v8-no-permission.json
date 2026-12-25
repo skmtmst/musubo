@@ -1,0 +1,6 @@
+{"sources":[
+{"screens":["/scenarios","/scenarios/detail","/scenarios/first-step"],"buttons":[
+{"id":"bd02eb9d4c4","revision":"95bb353c","label":"役割でできることを見る","place":"シナリオ配信（見る権限がない時の画面）","what":"スタッフの画面を開き、役割ごとにできることを確かめられます。","after":"スタッフの画面へ移ります。権限は変わりません。"},
+{"id":"b4b90335fbf","revision":"5cd3cdf8","label":"ダッシュボードへ戻る","place":"シナリオ配信の「開く権限がありません」の画面","what":"ダッシュボードへ戻ります。","after":"ダッシュボードが開きます。見るには管理者に頼みます。"}
+]}
+]}

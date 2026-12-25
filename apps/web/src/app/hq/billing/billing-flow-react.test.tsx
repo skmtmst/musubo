@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * 統括の請求（/hq/billing → src/v8/hq/billing.tsx）の申込・支払い方法の管理と、その失敗の案内（M023/M024）。
- * 申込は Stripe Checkout、支払い方法と解約は Stripe のポータルへ任せ、返った住所へ移る。
+ * 統括の請求（/hq/billing → src/v8/hq/billing.tsx）の支払い方法の管理と、その失敗の案内（M023/M024）。
+ * 支払い方法と解約は Stripe のポータルへ任せ、返った住所へ移る。
  * 決済サービスへ届かない 502 は内部文を出さず決済サービスの案内にし、ほかは再試行の言葉つきにする。
  */
 import React from 'react'
@@ -71,14 +71,15 @@ const open = async () => {
   render(<HqBillingPage />)
   await screen.findByRole('button', { name: '支払い方法を管理' })
 }
-const planButton = (index: number) => screen.getAllByRole('button', { name: 'このプランにする' })[index]
+
+const portalButton = () => screen.getByRole('button', { name: '支払い方法を管理' }) as HTMLButtonElement
 
 describe('請求：並びと画面名', () => {
-  it('帯 → 周期 → プラン → 支払い履歴の順に並べ、画面名はトップバーへ渡して、型の見出しのほかに h1 を足さない', async () => {
+  it('帯 → 料金 → 支払い履歴の順に並べ、画面名はトップバーへ渡して、型の見出しのほかに h1 を足さない', async () => {
     await open()
     const order = [...document.querySelectorAll('[data-design]')].map((node) => node.getAttribute('data-design'))
-      .filter((name) => ['Status', 'Interval', 'Plans', 'History'].includes(name!))
-    expect([...new Set(order)]).toEqual(['Status', 'Interval', 'Plans', 'History'])
+      .filter((name) => ['Status', 'PriceGuide', 'History'].includes(name!))
+    expect([...new Set(order)]).toEqual(['Status', 'PriceGuide', 'History'])
     expect(mocks.title).toHaveBeenCalledWith('請求')
     expect(document.querySelectorAll('h1')).toHaveLength(1)
     expect(document.querySelector('input[autocomplete^="cc-"], input[name*="card" i]')).toBeNull()
@@ -86,14 +87,6 @@ describe('請求：並びと画面名', () => {
 })
 
 describe('請求：Stripe へ渡す', () => {
-  it('プランを選ぶと選んだ周期で申込を作り、返った Checkout の住所へ移る', async () => {
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: /年払い/ }))
-    await act(async () => { fireEvent.click(planButton(2)) })
-    expect(mocks.checkout).toHaveBeenCalledWith('pro', 'year')
-    expect(location.href).toBe('https://checkout.stripe.test/session')
-  })
-
   it('「支払い方法を管理」はポータルを作り、返った住所へ移る', async () => {
     await open()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '支払い方法を管理' })) })
@@ -103,14 +96,14 @@ describe('請求：Stripe へ渡す', () => {
 })
 
 describe('M023/M024 課金の失敗表示', () => {
-  it('申込で決済サービスへ届かない（502）ときは内部文を出さず、決済サービスの案内にして移らない', async () => {
-    mocks.checkout.mockRejectedValueOnce(new ApiError(502, 'API error: 502'))
+  it('支払い方法の管理で決済サービスへ届かない（502）ときは内部文を出さず、決済サービスの案内にして移らない', async () => {
+    mocks.portal.mockRejectedValueOnce(new ApiError(502, 'API error: 502'))
     await open()
-    await act(async () => { fireEvent.click(planButton(0)) })
+    await act(async () => { fireEvent.click(portalButton()) })
     await screen.findByText(BILLING_UNREACHABLE)
     expect(document.body.textContent).not.toContain('API error')
     expect(location.href).toBe('http://localhost/hq/billing')
-    expect((planButton(0) as HTMLButtonElement).disabled).toBe(false)
+    expect(portalButton().disabled).toBe(false)
   })
 
   it('ポータルの通信断は、再試行の言葉つきの案内にする', async () => {
@@ -134,16 +127,16 @@ describe('M023/M024 課金の失敗表示', () => {
     expect(within(history).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
   })
 
-  it('申込で 403 が返ったとき、サーバーの code を優先し、一般 403 は Worker と同じ権限範囲（オーナーか管理者）で案内する', async () => {
-    mocks.checkout
+  it('支払い方法の管理で 403 が返ったとき、サーバーの code を優先し、一般 403 は Worker と同じ権限範囲（オーナーか管理者）で案内する', async () => {
+    mocks.portal
       .mockRejectedValueOnce(new ApiError(403, 'API error: 403', 'TENANT_SUSPENDED'))
       .mockRejectedValueOnce(new ApiError(403, 'API error: 403'))
     await open()
 
-    await act(async () => { fireEvent.click(planButton(0)) })
+    await act(async () => { fireEvent.click(portalButton()) })
     await screen.findByText('契約先の利用が停止されています。運営にお問い合わせください。')
 
-    await act(async () => { fireEvent.click(planButton(0)) })
+    await act(async () => { fireEvent.click(portalButton()) })
     await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')
     expect(screen.queryByText(/オーナーだけができます/)).toBeNull()
   })

@@ -11,7 +11,7 @@ const entry: HistoryRow = { id: 'redeem-1', friendId: 'friend&1', at: '2026-10-1
 it('記録の全文を省略部品のtitleに保ち、再読込の値で更新する', () => {
   const props = { rows: [entry], friendName: () => 'お客さまの名前', canManage: true, canViewFriends: true, onOpenFriend: vi.fn(), onReverse: vi.fn() }
   const view = render(<HistoryTable {...props} />)
-  const table = screen.getByRole('table', { name: '押した・使った記録' })
+  const table = screen.getByRole('table', { name: 'スタンプ履歴' })
   expect([...table.querySelectorAll('thead th')].map(cell => cell.textContent)).toEqual(['いつ', '誰に', '何個', '何で', '誰が', '操作'])
   for (const value of [entry.actor, entry.why, entry.count, 'お客さまの名前']) expect(screen.getByText(value).title).toBe(value)
   const actor = 'とても長い担当者の名前（承認）'

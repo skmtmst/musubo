@@ -217,9 +217,9 @@ for (const width of [1152, 1440]) for (const route of titleNoticeRoutes) test(`�
  */
 function stampBoxes() {
   const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden' ? { left: r.left, right: r.right, width: r.width } : null }
-  // 読み込み中は骨組みを包むカード（無ければ骨組みそのもの）、読み込み後は「① カードの設定」のカード。
+  // 読み込み中は骨組みを包むカード（無ければ骨組みそのもの）、読み込み後は設定の一覧のカード。
   const state = document.querySelector('[data-template-region="body"] [data-list-state="loading"], [data-template-region="body"] [data-list-state="error"]')
-  const main = state ? state.parentElement.closest('[data-template-region="body"] [class*="visit-stamps_card"]') ?? state : document.querySelector('section[aria-label="① カードの設定"]')
+  const main = state ? state.parentElement.closest('[data-template-region="body"] [class*="visit-stamps_card"]') ?? state : document.querySelector('section[aria-label="来店スタンプの設定"]')
   return { main: box(main), preview: box(document.querySelector('[data-template-region="body"] [data-template-region="preview"]')) }
 }
 for (const width of [1152, 1440]) for (const tab of ['settings', 'history']) test(`来店スタンプの読み込み中を本文と同じ入れ物に幅いっぱいで出す ${width} ${tab}`, async () => {
@@ -241,7 +241,7 @@ for (const width of [1152, 1440]) for (const tab of ['settings', 'history']) tes
     release()
     await page.waitForSelector('[data-template-region="body"] [data-list-state="loading"]', { state: 'detached' })
     if (tab === 'settings') {
-      await page.waitForSelector('section[aria-label="① カードの設定"]')
+      await page.waitForSelector('section[aria-label="来店スタンプの設定"]')
       const loaded = await page.evaluate(stampBoxes)
       await save(page, `loading-visit-stamps-${tab}-${width}-loaded`, { loaded })
       // 出来上がりのカードと同じ左右の端・右の見本も同じ位置（入れ替わっても動かない）。

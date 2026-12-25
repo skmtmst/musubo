@@ -36,7 +36,7 @@ const RESTAURANT_FEATURES: Record<string, string> = {
   delivery: 'デリバリー受注',
   'line-followup': 'LINE来店フォロー',
   approvals: 'メニューの承認',
-  'close-tasks': '他のサイトの枠を閉じる知らせ',
+  'close-tasks': 'ほかの予約サイトの空きを閉じるお知らせ',
 }
 
 /**

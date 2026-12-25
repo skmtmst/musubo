@@ -6,10 +6,10 @@ import styles from './error-count-badge.module.css'
  *
  * 数は `useFormErrors.countIn(束)` から渡す（保存を押すまでは 0）。
  */
-export function ErrorCountBadge({ count, label }: { count: number; label?: string }) {
+export function ErrorCountBadge({ count, label, name }: { count: number; label?: string; /** 欄の誤りではない件数に使う時の読み上げ名。 */ name?: string }) {
   if (count <= 0) return null
   return (
-    <span className={styles.badge} data-design-part="error-count-badge" aria-label={`${label ? `${label}に` : ''}直す欄が${count}か所`} role="img">
+    <span className={styles.badge} data-design-part="error-count-badge" aria-label={name ?? `${label ? `${label}に` : ''}直す欄が${count}か所`} role="img">
       {count}
     </span>
   )

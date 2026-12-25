@@ -250,206 +250,137 @@ afterEach(cleanup)
 function rowFor(name: string): HTMLElement {
   return screen.getByText(name, { exact: true }).closest('tr')!
 }
+/** 行の「…」を開いて、選んだ操作を押す。 */
+async function rowAction(name: string, action: string) {
+  fireEvent.click(within(rowFor(name)).getByRole('button', { name: `${name}のその他操作` }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: action, exact: true }))
+}
+const stateOf = (name: string) => rowFor(name).querySelectorAll('td')[1]!.textContent
+const importCalls = () => net.fetchApi.mock.calls.filter(([url, init]) => String(url).includes('/media-email-import/') && init?.method === 'PUT').map(([url, init]) => ({ url: String(url), body: JSON.parse(init.body) }))
 
-it('対象媒体だけに設定状態と受信状況を分けて出し、非対象媒体には停止ボタンを出さない', async () => {
+it('つなげる予約サイトだけを決まった順に出し、状態は「予約経路の連携」と同じ言葉。ほかの媒体はリンクだけを下に出す', async () => {
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
-
-  const hpRow = rowFor('ホットペッパー')
-  expect(within(hpRow).getByText('有効')).toBeTruthy()
-  expect(within(hpRow).getByText('受信：届いています')).toBeTruthy()
-  expect(within(hpRow).getByRole('button', { name: '止める', exact: true })).toBeTruthy()
-
-  const tbRow = rowFor('食べログ')
-  expect(within(tbRow).getByText('有効')).toBeTruthy()
-  expect(within(tbRow).getByText('受信：7日届いていません')).toBeTruthy()
-  expect(within(tbRow).getByRole('button', { name: '止める', exact: true })).toBeTruthy()
-
-  const rettyRow = rowFor('Retty')
-  expect(within(rettyRow).getByText('取り込まない')).toBeTruthy()
-  expect(within(rettyRow).queryByRole('button', { name: '止める' })).toBeNull()
-  expect(within(rettyRow).queryByRole('button', { name: '再開する' })).toBeNull()
-
-  const googleRow = rowFor('Google')
-  expect(within(googleRow).getByText('Google ビジネスと連携')).toBeTruthy()
-  expect(within(googleRow).queryByRole('button', { name: '止める' })).toBeNull()
-
-  const ikyuRow = rowFor('一休')
-  expect(within(ikyuRow).getByText('未設定')).toBeTruthy()
-  expect(within(ikyuRow).queryByRole('button', { name: '止める' })).toBeNull()
+  expect([...document.querySelectorAll('[data-design="booking-media"] tbody tr')].map((tr) => tr.querySelector('td')!.textContent)).toEqual([expect.stringContaining('ホットペッパー'), expect.stringContaining('食べログ')])
+  expect(stateOf('ホットペッパー')).toBe('接続済み')
+  expect(stateOf('食べログ')).toBe('7日届いていない')
+  const others = within(screen.getByRole('region', { name: 'ほかの媒体のリンク' }))
+  for (const name of ['Retty', 'Google', '一休']) expect(others.getByText(name)).toBeTruthy()
+  expect(others.queryByText('接続解除')).toBeNull()
 })
 
-it('有効な媒体で残った保留を件数付きで示し、停止せず再試行できる', async () => {
+it('つないでいる媒体に残った保留は、「…」から件数付きで取り込める', async () => {
   channelFixtures[0]!.heldCount = 2
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
-  const row = rowFor('ホットペッパー')
-  expect(within(row).getByText('保留 2 通')).toBeTruthy()
-  fireEvent.click(within(row).getByRole('button', { name: '保留分を再試行' }))
+  await rowAction('ホットペッパー', '保留の 2 通を取り込む')
   const dialog = await screen.findByRole('dialog', { name: 'ホットペッパーの保留メールを再試行' })
-  fireEvent.click(within(dialog).getByRole('button', { name: '実行する' }))
-  await waitFor(() => expect(net.fetchApi.mock.calls.some(([url, init]) => String(url).includes('/media-email-import/hotpepper') && JSON.parse(init?.body ?? '{}').heldAction === 'import')).toBe(true))
-  await waitFor(() => expect(within(rowFor('ホットペッパー')).queryByRole('button', { name: '保留分を再試行' })).toBeNull())
+  fireEvent.click(within(dialog).getByRole('button', { name: '取り込む' }))
+  await waitFor(() => expect(importCalls().at(-1)?.body).toMatchObject({ enabled: true, heldAction: 'import' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  fireEvent.click(within(rowFor('ホットペッパー')).getByRole('button', { name: 'ホットペッパーのその他操作' }))
+  await screen.findByRole('menuitem', { name: '接続解除' })
+  expect(screen.queryByRole('menuitem', { name: /保留の/ })).toBeNull()
 })
 
-it('再開後も保管された原文の期限を警告し、再開操作を求めない', async () => {
-  channelFixtures[0]!.emailImportEnabled = true
-  channelFixtures[0]!.heldCount = 0
-  channelFixtures[0]!.expiringHeldCount = 1
-  channelFixtures[0]!.daysUntilNearestHeldExpiry = 5
+it('つないでいても、保管中の原文の期限は警告し、つなぎ直す操作は求めない', async () => {
+  Object.assign(channelFixtures[0]!, { emailImportEnabled: true, heldCount: 0, expiringHeldCount: 1, daysUntilNearestHeldExpiry: 5 })
   render(<BookingMedia />)
-  const warning = await screen.findByText(/停止中に受け取った予約メール 1 通が、あと 5 日で保管期限/)
-  expect(warning.textContent).not.toContain('［再開する］')
-  expect(within(rowFor('ホットペッパー')).queryByRole('button', { name: '保留分を再試行' })).toBeNull()
+  const warning = await screen.findByText(/解除中に受け取った予約メール 1 通が、あと 5 日で保管期限/)
+  expect(warning.textContent).not.toContain('［もう一度つなぐ］')
 })
 
 it('期限を過ぎて削除待ちの原文は、あと0日ではなく超過を知らせる', async () => {
-  channelFixtures[0]!.emailImportEnabled = false
-  channelFixtures[0]!.heldCount = 0
-  channelFixtures[0]!.expiringHeldCount = 1
-  channelFixtures[0]!.daysUntilNearestHeldExpiry = 0
+  Object.assign(channelFixtures[0]!, { emailImportEnabled: false, heldCount: 0, expiringHeldCount: 1, daysUntilNearestHeldExpiry: 0 })
   render(<BookingMedia />)
-  const warning = await screen.findByText(/保管期限を過ぎています/)
-  expect(warning.textContent).toContain('原文の削除を再試行しています')
+  const warning = await screen.findByText(/保管期限を過ぎました/)
+  expect(warning.textContent).toContain('自動で削除します')
   expect(warning.textContent).not.toContain('あと 0 日')
-  expect(screen.queryByRole('button', { name: '再開・保管を選ぶ' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'つなぎ直す・保管を選ぶ' })).toBeNull()
 })
 
 it('期限超過と7日以内のメールが混在しても、それぞれを警告し期限前の保留を選べる', async () => {
   Object.assign(channelFixtures[0]!, { emailImportEnabled: false, heldCount: 1, expiringHeldCount: 2,
     daysUntilNearestHeldExpiry: 0, overdueCount: 1, upcomingExpiringCount: 1, daysUntilNearestUpcomingHeldExpiry: 4 })
   render(<BookingMedia />)
-  expect(await screen.findByText(/保管期限を過ぎています/)).toBeTruthy()
+  expect(await screen.findByText(/保管期限を過ぎました/)).toBeTruthy()
   expect(screen.getByText(/あと 4 日で保管期限（最長30日）を迎えます/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '再開・保管を選ぶ' }))
-  const dialog = await screen.findByRole('dialog', { name: 'ホットペッパーの予約メールの取り込みを再開' })
-  expect(within(dialog).getByText(/保管期限を過ぎています/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'つなぎ直す・保管を選ぶ' }))
+  const dialog = await screen.findByRole('dialog', { name: 'ホットペッパーをもう一度つなぐ' })
+  expect(within(dialog).getByText(/保管期限を過ぎました/)).toBeTruthy()
   expect(within(dialog).getByText(/あと 4 日で保管期限/)).toBeTruthy()
 })
 
-it('取り込みを止めると他行の未保存URL編集を残したまま保留件数と期限警告を表示し、再開の窓から取り込みまたは保管だけを選べる', async () => {
+it('接続解除は確認してから送り、他行の未保存のリンクと期限の警告を残す。つなぎ直す窓で取り込みまたは保管だけを選べる', async () => {
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
 
-  fireEvent.click(within(rowFor('食べログ')).getByRole('button', { name: '食べログのその他操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'URL を変更する', exact: true }))
+  await rowAction('食べログ', 'リンクを変更する')
   const editDialog = await screen.findByRole('dialog', { name: '食べログの URL', exact: true })
-  fireEvent.change(within(editDialog).getByRole('textbox', { name: '店舗ページの URL' }), {
-    target: { value: 'https://tabelog.com/unsaved-edit/' },
-  })
+  fireEvent.change(within(editDialog).getByRole('textbox', { name: '店舗ページの URL' }), { target: { value: 'https://tabelog.com/unsaved-edit/' } })
   fireEvent.click(within(editDialog).getByRole('button', { name: '変更する', exact: true }))
 
-  fireEvent.click(within(rowFor('ホットペッパー')).getByRole('button', { name: '止める', exact: true }))
+  await rowAction('ホットペッパー', '接続解除')
+  const stopDialog = await screen.findByRole('dialog', { name: 'ホットペッパーの接続を解除しますか？' })
+  expect(stopDialog.textContent).toContain('解除中に届いた予約メールは最長30日保管します')
+  fireEvent.click(within(stopDialog).getByRole('button', { name: 'キャンセル' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(importCalls()).toHaveLength(0)
+  await rowAction('ホットペッパー', '接続解除')
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'ホットペッパーの接続を解除しますか？' })).getByRole('button', { name: '接続解除' }))
+  await waitFor(() => expect(importCalls()).toEqual([{ url: expect.stringContaining('/media-email-import/hotpepper'), body: expect.objectContaining({ enabled: false, expectedVersion: 1 }) }]))
 
-  await waitFor(() =>
-    expect(
-      net.fetchApi.mock.calls.some(
-        ([url, init]) =>
-          String(url).includes('/media-email-import/hotpepper') &&
-          init?.method === 'PUT' &&
-          JSON.parse(init.body).enabled === false &&
-          JSON.parse(init.body).expectedVersion === 1,
-      ),
-    ).toBe(true),
-  )
-
-  const hpAfterStop = rowFor('ホットペッパー')
-  await within(hpAfterStop).findByText('止めています（保留 2 通）')
-  expect(within(hpAfterStop).getByText(/受信：届いています・保管期限まであと5日/)).toBeTruthy()
+  await waitFor(() => expect(stateOf('ホットペッパー')).toBe('接続解除中（保留 2 通）'))
   expect(screen.getByText(/あと 5 日で保管期限（最長30日）を迎えます/)).toBeTruthy()
-  const editedLink = within(rowFor('食べログ')).getByRole('link', { name: '店舗ページ', exact: true })
-  expect(editedLink.getAttribute('href')).toBe('https://tabelog.com/unsaved-edit/')
-  expect(editedLink.getAttribute('title')).toBe('https://tabelog.com/unsaved-edit/')
 
-  fireEvent.click(within(hpAfterStop).getByRole('button', { name: '再開する', exact: true }))
-  const resumeDialog = await screen.findByRole('dialog', {
-    name: 'ホットペッパーの予約メールの取り込みを再開',
-    exact: true,
-  })
+  await rowAction('ホットペッパー', 'もう一度つなぐ')
+  const resumeDialog = await screen.findByRole('dialog', { name: 'ホットペッパーをもう一度つなぐ', exact: true })
   await within(resumeDialog).findByText('対象LINE-A')
   expect(within(resumeDialog).getByText('現在の店')).toBeTruthy()
-  expect(within(resumeDialog).getByText(/停止中に受け取ったメールのうち 1 通が、あと 5 日で保管期限（最長30日）を迎えます/)).toBeTruthy()
+  expect(within(resumeDialog).getByText(/解除中に受け取ったメールのうち 1 通が、あと 5 日で保管期限（最長30日）を迎えます/)).toBeTruthy()
+  fireEvent.click(within(resumeDialog).getByRole('radio', { name: /取り込まない（保管だけにする/ }))
+  fireEvent.click(within(resumeDialog).getByRole('button', { name: 'つなぐ', exact: true }))
+  await waitFor(() => expect(importCalls().at(-1)?.body).toMatchObject({ enabled: true, expectedVersion: 2, heldAction: 'archive' }))
+  await waitFor(() => expect(stateOf('ホットペッパー')).toBe('接続済み'))
 
-  const archiveRadio = within(resumeDialog).getByRole('radio', { name: /取り込まない（保管だけにする/ })
-  fireEvent.click(archiveRadio)
-  fireEvent.click(within(resumeDialog).getByRole('button', { name: '再開する', exact: true }))
-
-  await waitFor(() =>
-    expect(
-      net.fetchApi.mock.calls.some(
-        ([url, init]) =>
-          String(url).includes('/media-email-import/hotpepper') &&
-          init?.method === 'PUT' &&
-          JSON.parse(init.body).enabled === true &&
-          JSON.parse(init.body).expectedVersion === 2 &&
-          JSON.parse(init.body).heldAction === 'archive',
-      ),
-    ).toBe(true),
-  )
-
-  await within(rowFor('ホットペッパー')).findByText('有効')
+  fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(net.save).toHaveBeenCalledWith('a', 'tabelog', expect.objectContaining({ pageUrl: 'https://tabelog.com/unsaved-edit/' })))
 })
 
-it('閲覧のみの利用者にも「止める」「再開する」「保留分を再試行」を灰色無効＋理由で出し、押しても送信や窓を開かない', async () => {
-  net.role = 'viewer'
-  channelFixtures[0]!.emailImportEnabled = false
-  channelFixtures[0]!.heldCount = 3
-  channelFixtures[0]!.expiringHeldCount = 1
-  channelFixtures[0]!.daysUntilNearestHeldExpiry = 5
-  channelFixtures[1]!.emailImportEnabled = true
-  channelFixtures[1]!.heldCount = 2
+it('前に一部だけ外していた店には「だけ知らせます」と出し、［全部の媒体にする］で画面に出ている予約サイトだけをそろえる', async () => {
+  const media = baseMediaRows().map((row) => row.code === 'tabelog' ? { ...row, closeOnBooking: 0 as const } : row.code === 'ikyu' ? { ...row, pageUrl: null } : row)
+  net.media.mockResolvedValue({ data: media })
+  render(<BookingMedia />)
+  expect(await screen.findByText(/いまはホットペッパーだけ知らせます/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '全部の媒体にする' }))
+  expect(screen.queryByText(/だけ知らせます/)).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(net.save).toHaveBeenCalledTimes(2))
+  expect(net.save.mock.calls.map((call) => call[1]).sort()).toEqual(['google', 'tabelog'])
+})
 
+it.each([
+  ['viewer', '閲覧のみのため変更できません'],
+  ['staff', 'この操作はオーナーか管理者だけができます。'],
+])('%s には行の「…」を灰色と理由で出し、押しても窓を開かず何も送らない', async (role, reason) => {
+  net.role = role
+  Object.assign(channelFixtures[0]!, { emailImportEnabled: false, heldCount: 3 })
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
-
-  const hpRow = rowFor('ホットペッパー')
-  const tbRow = rowFor('食べログ')
-  const resumeBtn = within(hpRow).getByRole('button', { name: '再開する', exact: true })
-  const stopBtn = within(tbRow).getByRole('button', { name: '止める', exact: true })
-  const retryBtn = within(tbRow).getByRole('button', { name: '保留分を再試行', exact: true })
-
-  for (const btn of [resumeBtn, stopBtn, retryBtn]) {
-    expect(btn.getAttribute('aria-disabled')).toBe('true')
-    expect(btn.hasAttribute('data-permission-locked')).toBe(true)
-    const describedBy = btn.getAttribute('aria-describedby')
-    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe('閲覧のみのため変更できません')
-    fireEvent.focus(btn)
-    expect(screen.getByRole('tooltip').textContent).toBe('閲覧のみのため変更できません')
-    fireEvent.blur(btn)
-    fireEvent.click(btn)
-    fireEvent.keyDown(btn, { key: 'Enter' })
+  for (const name of ['ホットペッパー', '食べログ', 'Retty']) {
+    const more = screen.getByRole('button', { name: `${name}のその他操作` })
+    expect(more.getAttribute('aria-disabled')).toBe('true')
+    const describedBy = more.getAttribute('aria-describedby')
+    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe(reason)
+    fireEvent.click(more)
+    fireEvent.keyDown(more, { key: 'Enter' })
   }
-
+  expect(screen.queryByRole('menu')).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(net.fetchApi.mock.calls.some(([url]) => String(url).includes('/media-email-import/'))).toBe(false)
+  expect(importCalls()).toHaveLength(0)
 })
 
-it('担当者（staff）にも「止める」「再開する」「保留分を再試行」を管理者権限の理由で灰色無効表示し、動作させない', async () => {
-  net.role = 'staff'
-  channelFixtures[0]!.emailImportEnabled = false
-  channelFixtures[0]!.heldCount = 1
-  channelFixtures[1]!.emailImportEnabled = true
-  channelFixtures[1]!.heldCount = 1
-
-  render(<BookingMedia />)
-  await screen.findByText('ホットペッパー')
-
-  const buttons = [
-    within(rowFor('ホットペッパー')).getByRole('button', { name: '再開する', exact: true }),
-    within(rowFor('食べログ')).getByRole('button', { name: '止める', exact: true }),
-    within(rowFor('食べログ')).getByRole('button', { name: '保留分を再試行', exact: true }),
-  ]
-  for (const btn of buttons) {
-    expect(btn.getAttribute('aria-disabled')).toBe('true')
-    const describedBy = btn.getAttribute('aria-describedby')
-    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe('この操作はオーナーか管理者だけができます。')
-    fireEvent.click(btn)
-  }
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(net.fetchApi.mock.calls.some(([url]) => String(url).includes('/media-email-import/'))).toBe(false)
-})
-
-it('再開の通信失敗では窓と選択を残して再試行でき、409競合では再読込の帯を出す', async () => {
+it('つなぎ直しの通信失敗では窓と選択を残して再試行でき、409競合では再読込の帯を出す', async () => {
   channelFixtures[0]!.emailImportEnabled = false
   channelFixtures[0]!.emailImportVersion = 2
   channelFixtures[0]!.heldCount = 1
@@ -467,22 +398,22 @@ it('再開の通信失敗では窓と選択を残して再試行でき、409競�
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
 
-  fireEvent.click(within(rowFor('ホットペッパー')).getByRole('button', { name: '再開する', exact: true }))
+  await rowAction('ホットペッパー', 'もう一度つなぐ')
   const dialog = await screen.findByRole('dialog', {
-    name: 'ホットペッパーの予約メールの取り込みを再開',
+    name: 'ホットペッパーをもう一度つなぐ',
     exact: true,
   })
   const archiveRadio = within(dialog).getByRole('radio', { name: /取り込まない（保管だけにする/ }) as HTMLInputElement
   fireEvent.click(archiveRadio)
-  fireEvent.click(within(dialog).getByRole('button', { name: '再開する', exact: true }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'つなぐ', exact: true }))
 
   await within(dialog).findByRole('alert')
   expect(archiveRadio.checked).toBe(true)
 
   failMode = '409'
-  fireEvent.click(within(dialog).getByRole('button', { name: '再開する', exact: true }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'つなぐ', exact: true }))
   await screen.findByText(/ほかの人が先にこの店の媒体の設定を変えました/)
-  expect(screen.queryByRole('dialog', { name: 'ホットペッパーの予約メールの取り込みを再開' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'ホットペッパーをもう一度つなぐ' })).toBeNull()
 
   failMode = null
   fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む', exact: true }))
