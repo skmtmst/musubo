@@ -1,4 +1,4 @@
-import { dbTableExists, jstNow, toJstString } from '../utils.js';
+import { jstNow, toJstString } from '../utils.js';
 import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMileageEventInput, type PostMileageEntryInput, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
