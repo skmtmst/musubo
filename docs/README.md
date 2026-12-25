@@ -2351,3 +2351,4 @@
 - [取り消し・認め直し・もう一度の取り消しの差し引きの反映履歴](release-log/unreleased/0000-kenta-payout-rereject.md) — 反映履歴、確認 2026-12-24。
 - [確定した支払いの一覧と明細・知らせの送り直しの反映履歴](release-log/unreleased/0000-kenta-payout-settled-list.md) — 反映履歴、確認 2026-12-24。
 - [知らせだけを送り直す道と、届いたか分からない知らせの見せ方の反映履歴](release-log/unreleased/0000-kenta-payout-notice-only.md) — 反映履歴、確認 2026-12-26。
+- [手で取り消したマイルを認め直しで付け直さない反映履歴](release-log/unreleased/0000-kenta-manual-revoke-keep.md) — 反映履歴、確認 2026-12-26。
