@@ -167,11 +167,11 @@ export function restaurantReservationAllergyAnswer(booking: { allergies?: readon
 }
 
 export type FriendAllergyReadStatus = 'ready' | 'unreadable';
-export type AllergyNoticeSourceKind = 'reservation' | 'friend';
+export type AllergyNoticeSourceKind = 'reservation' | 'friend' | 'snapshot';
 export interface AllergyNoticeSource {
   source: AllergyNoticeSourceKind;
-  shortLabel: '予約' | '友だち';
-  longLabel: '予約で答えた' | '友だち情報';
+  shortLabel: '予約' | '友だち' | '控え';
+  longLabel: '予約で答えた' | '友だち情報' | '予約時の控え';
   values: string[];
   text: string;
 }
@@ -187,6 +187,7 @@ export interface RestaurantReservationAllergyNoticeInput {
   allergyNote?: string | null;
   friendAllergy?: unknown;
   friendAllergyStatus?: FriendAllergyReadStatus | null;
+  snapshotAllergy?: unknown;
   courseAllergens?: unknown;
   courseName?: string | null;
 }
@@ -195,8 +196,10 @@ export interface RestaurantReservationAllergyNotice {
   kind: RestaurantReservationAllergyNoticeKind;
   reservationState: 'unset' | 'none' | 'present';
   friendState: 'empty' | 'none' | 'present' | 'unreadable';
+  snapshotState: 'empty' | 'none' | 'present';
   reservationValues: string[];
   friendValues: string[];
+  snapshotValues: string[];
   combinedValues: string[];
   boardValues: string[];
   courseOverlap: string[];
@@ -210,10 +213,18 @@ export interface RestaurantReservationAllergyNotice {
 
 const FRIEND_UNREADABLE_TEXT = '友だち情報を確認できません';
 
+/** 予約時の控え（dining_snapshot_json）からアレルギーの値を取り出す。複数品目の配列があればそちらを使う。 */
+export function snapshotAllergyOf(
+  dining: { allergy?: string | null; allergyValues?: readonly string[] | null } | null | undefined,
+): readonly string[] | string | null {
+  if (!dining) return null;
+  return dining.allergyValues?.length ? dining.allergyValues : dining.allergy ?? null;
+}
+
 /**
  * お店の3画面（今日の予約の右の段・予約台帳の一覧・予約の詳細の窓）と時間の盤で使うアレルギー注意の共通判定。
- * 注意の対象は「予約の答え ∪ 今の友だち情報」とし、コースとの重なりも合わせた品目で照合する。
- * 予約が「なし」で友だち情報に品目がある時は予約の「なし」を残したまま琥珀の一文を返す。
+ * 注意の対象は「予約の答え ∪ 今の友だち情報」とし、予約が未回答で今の友だち情報が空または読めない時に控えに品目があれば控えも注意に出す。
+ * コースとの重なりも出した品目で照合する。予約が「なし」で友だち情報に品目がある時は予約の「なし」を残したまま琥珀の一文を返す。
  * 友だち情報を読めなかった時は「未回答」や「なし」へ倒さず、読めないことが分かる文を返す。
  */
 export function resolveRestaurantReservationAllergyNotice(
@@ -227,8 +238,20 @@ export function resolveRestaurantReservationAllergyNotice(
     : classifiedFriend.state === 'unset'
       ? 'empty'
       : classifiedFriend.state;
+  const classifiedSnapshot = classifyAllergy(input.snapshotAllergy);
+  const snapshotState: RestaurantReservationAllergyNotice['snapshotState'] =
+    classifiedSnapshot.state === 'unset' ? 'empty' : classifiedSnapshot.state;
+  const useSnapshot =
+    reservation.state === 'unset'
+    && (friendState === 'empty' || friendState === 'unreadable')
+    && snapshotState === 'present';
+  const activeSnapshotValues = useSnapshot ? classifiedSnapshot.values : [];
 
-  const combinedValues = canonicalAllergyOptions([...reservation.values, ...classifiedFriend.values]);
+  const combinedValues = canonicalAllergyOptions([
+    ...reservation.values,
+    ...classifiedFriend.values,
+    ...activeSnapshotValues,
+  ]);
   const courseOverlap = allergenOverlap(combinedValues, input.courseAllergens);
   const hasCourseOverlap = courseOverlap.length > 0;
   const cleanCourse = input.courseName?.trim() ?? '';
@@ -236,7 +259,7 @@ export function resolveRestaurantReservationAllergyNotice(
   const courseOverlapText = hasCourseOverlap ? `コースと重なり：${courseOverlap.join('・')}${courseSuffix}` : null;
   const unreadableText = friendUnreadable ? FRIEND_UNREADABLE_TEXT : null;
 
-  if (reservation.state === 'present' || (reservation.state === 'unset' && friendState === 'present')) {
+  if (reservation.state === 'present' || (reservation.state === 'unset' && friendState === 'present') || useSnapshot) {
     const sources: AllergyNoticeSource[] = [];
     if (reservation.state === 'present') {
       sources.push({
@@ -256,12 +279,23 @@ export function resolveRestaurantReservationAllergyNotice(
         text: classifiedFriend.values.join('・'),
       });
     }
+    if (useSnapshot) {
+      sources.push({
+        source: 'snapshot',
+        shortLabel: '控え',
+        longLabel: '予約時の控え',
+        values: classifiedSnapshot.values,
+        text: classifiedSnapshot.values.join('・'),
+      });
+    }
     return {
       kind: 'danger',
       reservationState: reservation.state,
       friendState,
+      snapshotState,
       reservationValues: reservation.values,
       friendValues: classifiedFriend.values,
+      snapshotValues: classifiedSnapshot.values,
       combinedValues,
       boardValues: combinedValues,
       courseOverlap,
@@ -279,8 +313,10 @@ export function resolveRestaurantReservationAllergyNotice(
       kind: 'friend_caution',
       reservationState: 'none',
       friendState: 'present',
+      snapshotState,
       reservationValues: [],
       friendValues: classifiedFriend.values,
+      snapshotValues: classifiedSnapshot.values,
       combinedValues,
       boardValues: combinedValues,
       courseOverlap,
@@ -306,8 +342,10 @@ export function resolveRestaurantReservationAllergyNotice(
       kind: 'unreadable',
       reservationState: reservation.state,
       friendState: 'unreadable',
+      snapshotState,
       reservationValues: [],
       friendValues: [],
+      snapshotValues: classifiedSnapshot.values,
       combinedValues: [],
       boardValues: [],
       courseOverlap: [],
@@ -337,8 +375,10 @@ export function resolveRestaurantReservationAllergyNotice(
       kind: 'none',
       reservationState: reservation.state,
       friendState,
+      snapshotState,
       reservationValues: [],
       friendValues: [],
+      snapshotValues: classifiedSnapshot.values,
       combinedValues: [],
       boardValues: [],
       courseOverlap: [],
@@ -363,8 +403,10 @@ export function resolveRestaurantReservationAllergyNotice(
     kind: 'unset',
     reservationState: 'unset',
     friendState: 'empty',
+    snapshotState,
     reservationValues: [],
     friendValues: [],
+    snapshotValues: classifiedSnapshot.values,
     combinedValues: [],
     boardValues: [],
     courseOverlap: [],

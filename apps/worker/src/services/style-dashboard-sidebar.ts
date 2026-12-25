@@ -1,5 +1,5 @@
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
-import { diningSnapshot, resolveRestaurantReservationAllergyNotice, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { diningSnapshot, resolveRestaurantReservationAllergyNotice, snapshotAllergyOf, type RestaurantReservationAllergy } from '@line-crm/shared';
 import type { IndustryStyle, StyleBooking } from '@line-crm/shared';
 import { eligible, instant, civilDate } from './style-analytics-core.js';
 import { personMetrics } from './style-person-metrics.js';
@@ -27,6 +27,7 @@ export async function styleDashboardSidebar(
   if (style === 'restaurant') {
     const reservations = todayRows.filter((r) => r.kind === 'restaurant');
     const allergyByReservation = new Map<string, unknown>();
+    const snapshotByReservation = new Map<string, unknown>();
     const courseByReservation = new Map<string, string[]>();
     const fieldsByFriend = new Map<string, Array<{ fixed_key: string; value: string | null }>>();
     const chunks = (values: string[]) => {
@@ -49,7 +50,12 @@ export async function styleDashboardSidebar(
       results.push(...await db.batch(statements.slice(offset, offset + 80)));
     }
     for (const result of results.slice(0, detailIds.length)) {
-      for (const detail of result.results as Array<{ id: string; allergy: string | null; allergies_json?:string; dining_snapshot_json?:string }>) { allergyByReservation.set(detail.id, reservationAllergyProjection({...detail,allergy_note:detail.allergy}).allergies ?? detail.allergy); courseByReservation.set(detail.id,diningSnapshot(detail.dining_snapshot_json)?.courseAllergens??[]); }
+      for (const detail of result.results as Array<{ id: string; allergy: string | null; allergies_json?:string; dining_snapshot_json?:string }>) {
+        const dining = diningSnapshot(detail.dining_snapshot_json);
+        allergyByReservation.set(detail.id, reservationAllergyProjection({...detail,allergy_note:detail.allergy}).allergies ?? detail.allergy);
+        snapshotByReservation.set(detail.id, snapshotAllergyOf(dining));
+        courseByReservation.set(detail.id, dining?.courseAllergens ?? []);
+      }
     }
     for (const result of results.slice(detailIds.length)) {
       for (const field of result.results as Array<{ friend_id: string; fixed_key: string; value: string | null }>) {
@@ -73,6 +79,7 @@ export async function styleDashboardSidebar(
         allergyNote: typeof ownRaw === 'string' ? ownRaw : null,
         friendAllergy: fields.find(f => f.fixed_key === 'allergy')?.value ?? null,
         friendAllergyStatus: 'ready',
+        snapshotAllergy: snapshotByReservation.get(r.id),
         courseAllergens: courseByReservation.get(r.id),
       });
       const allergy =

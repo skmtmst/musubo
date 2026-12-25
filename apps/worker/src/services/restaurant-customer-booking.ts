@@ -4,7 +4,7 @@ import { processRestaurantConfirmationDeliveries } from './restaurant-confirmati
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
 import { restaurantSeatCapacity, type CapacityExtraGuard } from './restaurant-seat-capacity.js';
 import { getBookingAdminSettings } from '@line-crm/db';
-import { normalizePhone, phoneProblem, restaurantServicePeriodOfPart } from '@line-crm/shared';
+import { classifyAllergy, diningSnapshot, normalizePhone, phoneProblem, restaurantServicePeriodOfPart, snapshotAllergyOf } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import type {
   RestaurantCustomerAvailability,
@@ -46,9 +46,12 @@ export type CustomerReservationRow = {
   course_name?: string | null;
 };
 export function customerBooking(r: CustomerReservationRow): RestaurantCustomerBooking {
+  const projected = reservationAllergyProjection(r);
+  const snapshotState = classifyAllergy(snapshotAllergyOf(diningSnapshot(r.dining_snapshot_json))).state;
+  const allergyState = projected.allergyState === 'unset' && snapshotState === 'none' ? 'none' : projected.allergyState;
   return { id:r.id, storeId:r.store_id, startsAt:r.starts_at, endsAt:r.ends_at, guestCount:r.guest_count,
     status:r.status, version:r.customer_version, holdExpiresAt:r.hold_expires_at,
-    note:r.note, customerPhone:r.customer_phone ? normalizePhone(r.customer_phone) : null, customerName:r.customer_name,allergyNote:r.allergy_note,allergyState:reservationAllergyProjection(r).allergyState,allergenOverlap:reservationAllergyProjection(r).allergenOverlap,...(typeof r.allergies_json === 'string' ? { allergies: reservationAllergyProjection(r).allergies } : {}),seatType:r.seat_type, courseId:r.course_id ?? null, courseName:r.course_name ?? null };
+    note:r.note, customerPhone:r.customer_phone ? normalizePhone(r.customer_phone) : null, customerName:r.customer_name,allergyNote:r.allergy_note,allergyState,allergenOverlap:projected.allergenOverlap,...(typeof r.allergies_json === 'string' ? { allergies: projected.allergies } : {}),seatType:r.seat_type, courseId:r.course_id ?? null, courseName:r.course_name ?? null };
 }
 type CustomerDetails = {note?: unknown; customerPhone?: unknown;customerName?:unknown;customerBirthday?:unknown;allergyNote?:unknown};
 /** 任意欄はUnicodeの文字数で検査。空欄・nullは保存済みの値を消す。最初に見つけた欄と、お客さまが直せる言葉を返す。 */

@@ -239,6 +239,102 @@ describe('お客さまが選んだアレルギーがお店の画面に届く（�
     }
   });
 
+  it('友だち情報が空や読めない時でも予約時の控えに品目があれば全口で注意と重なりを残し、今の友だち情報や予約のなしがある時は控えを混ぜない', async () => {
+    testDb.raw.exec(`INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('friend-one','fixed-allergy','["えび","くるみ"]')`);
+    const id = await book([]);
+    // 予約時は友だち情報から控え（dining_snapshot_json）にえび・くるみが記録される
+    expect(await storeViews(id)).toMatchObject({
+      entry: { allergyState: 'present', allergyNoticeKind: 'danger', allergenOverlap: ['えび'] },
+      detail: { reservation: { allergyState: 'present', allergyNoticeKind: 'danger', allergenOverlap: ['えび'] } },
+      today: { allergy: 'えび、くるみ', allergenOverlap: ['えび'] },
+    });
+
+    // 今の友だち情報が別の品目（卵）に更新されたら、今の友だち情報だけを使い控え（えび・くるみ）は混ぜない
+    testDb.raw.exec(`UPDATE friend_field_values SET value='["卵"]' WHERE friend_id='friend-one' AND field_id='fixed-allergy'`);
+    expect(await storeViews(id)).toMatchObject({
+      entry: { allergyState: 'present', allergyNoticeKind: 'danger', allergenOverlap: ['卵'] },
+      detail: { reservation: { allergyState: 'present', allergyNoticeKind: 'danger', allergenOverlap: ['卵'] } },
+      today: { allergy: '卵', allergenOverlap: ['卵'] },
+    });
+
+    // 友だち情報のアレルギーが空になった時は、控え（えび・くるみ）で注意と重なりを残す
+    testDb.raw.exec(`DELETE FROM friend_field_values WHERE friend_id='friend-one' AND field_id='fixed-allergy'`);
+    const deletedViews = await storeViews(id);
+    expect(deletedViews.entry).toMatchObject({ allergyState: 'present', allergyNoticeKind: 'danger', friendAllergy: null, allergenOverlap: ['えび'] });
+    expect(deletedViews.detail.reservation).toMatchObject({ allergyState: 'present', allergyNoticeKind: 'danger', friendAllergy: null, allergenOverlap: ['えび'] });
+    expect(deletedViews.today).toMatchObject({ allergy: 'えび、くるみ', allergenOverlap: ['えび'] });
+    const diningDetails = await (await import('../services/restaurant-reservation-allergies.js')).reservationDiningDetails(testDb.db, id);
+    expect(diningDetails).toMatchObject({ allergyState: 'present', allergyNoticeKind: 'danger', allergenOverlap: ['えび'] });
+
+    // 友だち情報の読み取りに失敗した時も、控え（えび・くるみ）があれば danger と unreadable を両方保つ
+    const origPrepare = testDb.db.prepare.bind(testDb.db);
+    const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (sql.includes('friend_field_values') && sql.includes('json_each')) {
+        throw new Error('friend read failed');
+      }
+      return origPrepare(sql);
+    });
+    try {
+      const snapshotRes = await admin('/api/restaurant-test/snapshot?account_id=account-1&storeId=store-ginza');
+      expect(snapshotRes.status).toBe(200);
+      const row = (await snapshotRes.json() as { data: { reservations: Array<Record<string, unknown>> } }).data.reservations.find(r => r.id === id)!;
+      expect(row).toMatchObject({
+        friend_allergy: null,
+        friend_allergy_status: 'unreadable',
+        allergyState: 'present',
+        allergyNoticeKind: 'danger',
+        allergenOverlap: ['えび'],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('お客さま向けの customerBooking は予約の答え・文字・控えの順で allergyState と重なりを返す', async () => {
+    const { customerBooking } = await import('../services/restaurant-customer-booking.js');
+    const baseRow = {
+      id: 'cb-1',
+      store_id: 'store-ginza',
+      starts_at: '2027-10-01T03:00:00.000Z',
+      ends_at: '2027-10-01T05:00:00.000Z',
+      guest_count: 2,
+      status: 'confirmed',
+      customer_version: 1,
+      hold_expires_at: null,
+      table_id: 'table-1',
+      line_uid: 'Uone',
+      customer_request_id: null,
+      note: null,
+      customer_phone: null,
+      customer_name: '見本',
+      seat_type: 'table',
+      course_id: 'course-1',
+      course_name: '季節のコース',
+    };
+    const snap = (allergy: string | null) =>
+      JSON.stringify({ allergy, courseAllergens: ['えび', '卵'], capturedAt: '2027-09-01T00:00:00Z' });
+
+    // 予約未回答 × 控え（空／なし／品目）
+    expect(customerBooking({ ...baseRow, allergy_note: null, allergies_json: '[]', dining_snapshot_json: snap(null) }))
+      .toMatchObject({ allergyState: 'unset', allergenOverlap: [] });
+    expect(customerBooking({ ...baseRow, allergy_note: null, allergies_json: '[]', dining_snapshot_json: snap('["なし"]') }))
+      .toMatchObject({ allergyState: 'none', allergenOverlap: [] });
+    expect(customerBooking({ ...baseRow, allergy_note: null, allergies_json: '[]', dining_snapshot_json: snap('["海老","そば"]') }))
+      .toMatchObject({ allergyState: 'present', allergenOverlap: ['えび'] });
+
+    // 予約「なし」 × 控え（空／なし／品目）
+    for (const s of [null, '["なし"]', '["えび"]']) {
+      expect(customerBooking({ ...baseRow, allergy_note: 'なし', allergies_json: JSON.stringify([{ kind: 'option', value: 'なし' }]), dining_snapshot_json: snap(s) }))
+        .toMatchObject({ allergyState: 'none', allergenOverlap: [] });
+    }
+
+    // 予約に品目 × 控え（空／なし／別品目）
+    for (const s of [null, '["なし"]', '["えび"]']) {
+      expect(customerBooking({ ...baseRow, allergy_note: '卵', allergies_json: JSON.stringify([{ kind: 'option', value: '卵' }]), dining_snapshot_json: snap(s) }))
+        .toMatchObject({ allergyState: 'present', allergenOverlap: ['卵'] });
+    }
+  });
+
   it('お店の候補を変えた後でも、前に選んだ候補はそのまま重なりの照合に使われる', async () => {
     const id = await book([{ kind: 'option', value: 'えび' }]);
     await saveVersionedAccountSetting(testDb.db, { accountId: 'account-2', key: 'friend.allergy_options_v1', data: ['卵'], expectedVersion: 0 });

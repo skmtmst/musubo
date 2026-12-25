@@ -5,6 +5,7 @@ import {
   canonicalAllergyOptions,
   diningSnapshot,
   resolveRestaurantReservationAllergyNotice,
+  snapshotAllergyOf,
   type AllergyNoticeSource,
   type FriendAllergyReadStatus,
   type ReservationBoardEntry,
@@ -32,6 +33,7 @@ export interface ReservationAllergyRowLike {
   course_name?: string | null
   course_allergens_json?: string | null
   dining_snapshot_json?: string | null
+  dining?: { allergy?: string | null; allergyValues?: readonly string[] | null; courseAllergens?: string[] } | null
 }
 
 function parseJsonArray(raw: unknown): string[] {
@@ -80,9 +82,15 @@ export function resolveBoardEntryAllergyNotice(entry: ReservationBoardEntry): Re
     allergyNote: entry.currentAllergy ?? null,
     friendAllergy: entry.friendAllergy ?? null,
     friendAllergyStatus: entry.friendAllergyStatus ?? 'ready',
+    snapshotAllergy: snapshotAllergyOf(entry.dining),
     courseAllergens,
     courseName: entry.courseName,
   })
+}
+
+export function resolveBoardEntryWarningText(entry: ReservationBoardEntry): string {
+  const notice = resolveBoardEntryAllergyNotice(entry)
+  return [notice.boardValues.join('・'), notice.unreadableText].filter(Boolean).join('・')
 }
 
 export function resolveRowAllergyNotice(
@@ -90,7 +98,7 @@ export function resolveRowAllergyNotice(
   courses: readonly ReservationCourseRef[] = [],
 ): RestaurantReservationAllergyNotice {
   const matchedCourse = row.course_id ? courses.find((c) => c.id === row.course_id) ?? null : null
-  const dining = diningSnapshot(row.dining_snapshot_json)
+  const dining = diningSnapshot(row.dining_snapshot_json) ?? row.dining ?? null
   const courseAllergens = canonicalAllergyOptions([
     ...parseJsonArray(row.course_allergens_json),
     ...parseJsonArray(matchedCourse?.allergens_json),
@@ -102,6 +110,7 @@ export function resolveRowAllergyNotice(
     allergyNote: row.allergy_note ?? null,
     friendAllergy: row.friend_allergy ?? null,
     friendAllergyStatus: row.friend_allergy_status ?? 'ready',
+    snapshotAllergy: snapshotAllergyOf(dining),
     courseAllergens,
     courseName,
   })

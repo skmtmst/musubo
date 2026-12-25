@@ -18,6 +18,14 @@
   list-style: none;
 }
 
+.todayList:not(:first-child) {
+  margin-block-start: var(--space-8);
+}
+
+.todayList:not(:last-child) {
+  margin-block-end: var(--space-8);
+}
+
 .todayCard {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,7 @@
 import { canonicalAllergyOptions } from './allergy-state.js';
 import {
  resolveRestaurantReservationAllergyNotice,
+ snapshotAllergyOf,
  type FriendAllergyReadStatus,
  type RestaurantReservationAllergy,
  type RestaurantReservationAllergyNoticeKind,
@@ -62,7 +63,9 @@ function parseCourseAllergens(raw: unknown): string[] {
 export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
  let links:string[]=[];try{links=JSON.parse(String(r.table_ids_json??'[]'));}catch{/* old rows */}
  const allergies = parseStructuredAllergies(r.allergies) ?? parseStructuredAllergies(r.allergies_json);
- const dining=diningSnapshot(r.dining_snapshot_json);
+ const dining =
+  diningSnapshot(r.dining_snapshot_json)
+  ?? (r.dining && typeof r.dining === 'object' ? (r.dining as DiningSnapshot) : null);
  const courseAllergens = canonicalAllergyOptions([
   ...parseCourseAllergens(r.course_allergens_json ?? r.courseAllergens),
   ...(dining?.courseAllergens ?? []),
@@ -78,6 +81,7 @@ export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
   allergyNote,
   friendAllergy,
   friendAllergyStatus,
+  snapshotAllergy: snapshotAllergyOf(dining),
   courseAllergens,
   courseName,
  });

@@ -3,26 +3,29 @@ import { createStyleScheduleFixture } from '../test-utils/style-schedule-fixture
 import { styleRows } from './style-booking-rows.js';
 import { styleDashboardSidebar } from './style-dashboard-sidebar.js';
 import { eligible, instant, civilDate } from './style-analytics-core.js';
-import { resolveRestaurantReservationAllergyNotice, type StyleBooking } from '@line-crm/shared';
+import { diningSnapshot, resolveRestaurantReservationAllergyNotice, snapshotAllergyOf, type StyleBooking } from '@line-crm/shared';
 
 /** 1件ずつの読み方で、テナント境界と注意理由を比較する。 */
 async function reference(db: D1Database, rows: StyleBooking[], now: number) {
  const today = civilDate(now, 'Asia/Tokyo');
  const out = [];
  for (const r of rows.filter(x => eligible(x) && x.status !== 'no_show' && x.kind === 'restaurant' && civilDate(instant(x.startsAt), 'Asia/Tokyo') === today)) {
-  const d = await db.prepare('SELECT allergy_note allergy FROM rt_reservations WHERE id=? AND store_id IN(SELECT id FROM rt_stores WHERE line_account_id=?)').bind(r.id, 'a').first<{allergy: string | null}>();
+  const d = await db.prepare('SELECT allergy_note allergy, dining_snapshot_json FROM rt_reservations WHERE id=? AND store_id IN(SELECT id FROM rt_stores WHERE line_account_id=?)').bind(r.id, 'a').first<{allergy: string | null; dining_snapshot_json: string | null}>();
   const fields = r.friendId ? (await db.prepare("SELECT k.fixed_key,COALESCE(v.value,v.value_text,v.value_date) value FROM friend_field_values v JOIN friend_fixed_fields k ON k.field_id=v.field_id JOIN friends f ON f.id=v.friend_id WHERE f.line_account_id=? AND f.id=? AND k.fixed_key IN('allergy','anniversary')").bind('a',r.friendId).all<{fixed_key: string; value: string | null}>()).results : [];
   if (!d) continue;
+  const dining = diningSnapshot(d.dining_snapshot_json);
   const notice = resolveRestaurantReservationAllergyNotice({
    allergyNote: d.allergy,
    friendAllergy: fields.find(f => f.fixed_key === 'allergy')?.value ?? null,
    friendAllergyStatus: 'ready',
+   snapshotAllergy: snapshotAllergyOf(dining),
+   courseAllergens: dining?.courseAllergens ?? [],
   });
   const allergy = notice.kind === 'danger' ? notice.combinedValues.join('、') : notice.kind === 'friend_caution' ? notice.friendCautionText : null;
   const anniversary = fields.find(f => f.fixed_key === 'anniversary')?.value;
   const noShowHistory = rows.some(p => p.personKey === r.personKey && p.status === 'no_show' && instant(p.startsAt) < instant(r.startsAt));
   const isAnniversary = !!anniversary && anniversary.slice(5,10) === today.slice(5);
-  if (allergy || isAnniversary || noShowHistory) out.push({id:r.id,name:r.name,friendId:r.friendId,startsAt:r.startsAt,allergy,allergenOverlap:[],anniversary:isAnniversary,noShowHistory});
+  if (allergy || isAnniversary || noShowHistory) out.push({id:r.id,name:r.name,friendId:r.friendId,startsAt:r.startsAt,allergy,allergenOverlap:notice.courseOverlap,anniversary:isAnniversary,noShowHistory});
  }
  return out;
 }
@@ -113,5 +116,9 @@ it('今日の確認に表記ゆれの重なりを載せ、確認済みなしは�
  expect((await read()).attention).toEqual(expect.arrayContaining([expect.objectContaining({id:'r',allergenOverlap:['えび']})]));
  f.raw.exec("UPDATE rt_reservations SET allergies_json=NULL,allergy_note='その他：なし' WHERE id='r'");
  expect((await read()).attention.find(row=>row.id==='r')?.allergy??null).toBeNull();
+ // 予約が未回答で友だち情報も空の時、予約時の控えに品目があれば注意とコース重なりを残す
+ f.raw.exec(`DELETE FROM friend_field_values WHERE field_id='fixed-allergy';
+  UPDATE rt_reservations SET allergies_json='[]',allergy_note=NULL,dining_snapshot_json='{"allergy":"[\\"海老\\"]","courseAllergens":["えび"]}' WHERE id='r'`);
+ expect((await read()).attention).toEqual(expect.arrayContaining([expect.objectContaining({id:'r',allergy:'えび',allergenOverlap:['えび']})]));
  }finally{f.raw.close()}
 });

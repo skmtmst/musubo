@@ -1,4 +1,4 @@
-import { canonicalAllergyOptions, diningSnapshot, DEFAULT_ALLERGY_OPTIONS, resolveRestaurantReservationAllergyNotice, restaurantReservationAllergyLabels, restaurantReservationAllergiesNeedOptions, validateRestaurantReservationAllergies, type FriendAllergyReadStatus, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
+import { canonicalAllergyOptions, diningSnapshot, DEFAULT_ALLERGY_OPTIONS, resolveRestaurantReservationAllergyNotice, restaurantReservationAllergyLabels, restaurantReservationAllergiesNeedOptions, snapshotAllergyOf, validateRestaurantReservationAllergies, type FriendAllergyReadStatus, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { accountAllergyOptions } from './allergy-options.js';
@@ -120,6 +120,7 @@ export function reservationAllergyProjection(row:{allergies_json?:unknown;allerg
   allergyNote: projected.allergy_note,
   friendAllergy,
   friendAllergyStatus,
+  snapshotAllergy: snapshotAllergyOf(dining),
   courseAllergens,
   courseName: typeof row.course_name === 'string' ? row.course_name : null,
  });

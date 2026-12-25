@@ -166,10 +166,18 @@ describe('アレルギーの注意を3画面と時間の盤でそろえる', () 
     expect(cards[3].getAttribute('data-allergy-notice-kind')).toBe('unreadable')
     expect(cards[3].textContent).toContain('友だち情報を確認できません')
 
-    // 時間の盤の小さな注意は合わせた品目だけ（「⚠ えび・卵・そば」）で、出どころ名は出さない
+    // 時間の盤の小さな注意は合わせた品目と読取不能だけを出し、出どころ名は出さない
     const boardWarnings = [...container.querySelectorAll('[data-booking-warning-text]')].map((el) => el.textContent)
     expect(boardWarnings).toContain('⚠ えび・卵・そば')
-    expect(boardWarnings.some((text) => text?.includes('予約で答えた') || text?.includes('友だち情報'))).toBe(false)
+    expect(boardWarnings).toContain('⚠ 友だち情報を確認できません')
+    expect(
+      boardWarnings.some(
+        (text) =>
+          text?.includes('予約で答えた')
+          || text?.includes('予約時の控え')
+          || text?.includes('友だち情報 '),
+      ),
+    ).toBe(false)
   })
 
   it('予約台帳の一覧で、短い出どころ（予約・友だち）・コースと重なり・予約なし＋琥珀注意・未回答・読み取り不能を出す', () => {
@@ -270,5 +278,148 @@ describe('アレルギーの注意を3画面と時間の盤でそろえる', () 
     view.rerender(<ReservationDetailDialog {...baseProps} reservation={rows[4] as never} />)
     detailNotice = document.querySelector('[data-allergy-notice="detail"]')!
     expect(detailNotice.textContent).toBe('アレルギー：友だち情報を確認できません')
+  })
+
+  it('予約が未回答で友だち情報が空または読めない時、3画面と時間の盤で予約時の控えの品目と重なりを出す', () => {
+    const snapshotEmptyFriend = reservation('r-snap-empty', {
+      customer_name: '見本 渡辺',
+      guest_count: 2,
+      table_id: 't1',
+      course_id: 'course-deer',
+      course_name: '秋の鹿肉コース',
+      starts_at: '2026-10-02T18:00:00+09:00',
+      ends_at: '2026-10-02T20:00:00+09:00',
+      allergies: [],
+      allergy_note: null,
+      friend_allergy: null,
+      friend_allergy_status: 'ready',
+      dining_snapshot_json: JSON.stringify({
+        allergy: '["海老","くるみ"]',
+        courseAllergens: ['えび'],
+        capturedAt: '2026-10-01T00:00:00Z',
+      }),
+    })
+    const snapshotUnreadableFriend = reservation('r-snap-unreadable', {
+      customer_name: '見本 中村',
+      guest_count: 2,
+      table_id: 't2',
+      starts_at: '2026-10-02T18:30:00+09:00',
+      ends_at: '2026-10-02T20:30:00+09:00',
+      allergies: [],
+      allergy_note: null,
+      friend_allergy: null,
+      friend_allergy_status: 'unreadable',
+      dining_snapshot_json: JSON.stringify({
+        allergy: '["そば"]',
+        courseAllergens: [],
+        capturedAt: '2026-10-01T00:00:00Z',
+      }),
+    })
+
+    // 1. 今日の予約（右の段＋時間の盤）
+    const todayRender = render(
+      <TodayView
+        rows={[snapshotEmptyFriend, snapshotUnreadableFriend] as never}
+        later={[]}
+        tables={tables}
+        courses={COURSES as never}
+        day={DAY}
+        isToday
+        busy={false}
+        canWrite
+        source="all"
+        onSource={vi.fn()}
+        onDay={vi.fn()}
+        onAdd={vi.fn()}
+        onOpen={vi.fn()}
+        onDetail={vi.fn()}
+        onReload={vi.fn()}
+        storeId="store-1"
+        onView={vi.fn()}
+      />,
+    )
+    const side = screen.getByRole('region', { name: '今日の確認' })
+    const careButton = within(side).getByRole('button', { name: '今日 気をつけること' })
+    if (careButton.getAttribute('aria-expanded') === 'false') fireEvent.click(careButton)
+    const cards = within(within(side).getByRole('list', { name: 'アレルギーの注意' })).getAllByRole('listitem')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].textContent).toContain('コースと重なり：えび（秋の鹿肉コース）')
+    expect(cards[0].textContent).toContain('アレルギー：えび・くるみ')
+    expect(within(cards[0]).getByText('予約時の控え')).toBeTruthy()
+    expect(cards[1].textContent).toContain('アレルギー：そば')
+    expect(within(cards[1]).getByText('予約時の控え')).toBeTruthy()
+    expect(cards[1].textContent).toContain('友だち情報を確認できません')
+    const boardWarnings = [...todayRender.container.querySelectorAll('[data-booking-warning-text]')].map((el) => el.textContent)
+    expect(boardWarnings).toContain('⚠ えび・くるみ')
+    expect(boardWarnings).toContain('⚠ そば・友だち情報を確認できません')
+    todayRender.unmount()
+
+    // 2. 予約台帳の一覧（短い出どころ「控え」）
+    const listRender = render(
+      <ListView
+        view="list"
+        rows={[snapshotEmptyFriend, snapshotUnreadableFriend] as never}
+        total={2}
+        tables={tables}
+        courses={COURSES as never}
+        page={1}
+        period="all"
+        status="all"
+        busy={false}
+        canWrite
+        canImport
+        onPeriod={vi.fn()}
+        onStatus={vi.fn()}
+        onPage={vi.fn()}
+        onImport={vi.fn()}
+        onCreate={vi.fn()}
+        onOpen={vi.fn()}
+        onEdit={vi.fn()}
+        onCancel={vi.fn()}
+        onRestore={vi.fn()}
+        day={DAY}
+        onDay={vi.fn()}
+        storeId="store-1"
+        onView={vi.fn()}
+      />,
+    )
+    const table = screen.getByRole('table', { name: '予約の一覧' })
+    const cellOf = (name: string) =>
+      within(within(table).getByRole('button', { name }).closest('tr')!).getAllByRole('cell')[2]
+    const emptyFriendCell = cellOf('見本 渡辺')
+    expect(within(emptyFriendCell).getAllByText('えび・くるみ').length).toBeGreaterThan(0)
+    expect(within(emptyFriendCell).getByText('コースと重なり')).toBeTruthy()
+    expect(within(emptyFriendCell).getByText('控え')).toBeTruthy()
+    expect(emptyFriendCell.textContent).toContain('控え えび・くるみ')
+    const unreadableFriendCell = cellOf('見本 中村')
+    expect(within(unreadableFriendCell).getAllByText('そば').length).toBeGreaterThan(0)
+    expect(within(unreadableFriendCell).getByText('控え')).toBeTruthy()
+    expect(unreadableFriendCell.textContent).toContain('控え そば')
+    expect(unreadableFriendCell.textContent).toContain('友だち情報を確認できません')
+    listRender.unmount()
+
+    // 3. 予約の詳細の窓（「予約時の控え」＋読取不能）
+    const baseProps = {
+      accountId: 'account-1',
+      tables,
+      courses: COURSES as never,
+      busy: false,
+      canWrite: true,
+      onClose: vi.fn(),
+      onCancel: vi.fn(),
+      onRestore: vi.fn(),
+      onEdit: vi.fn(),
+    }
+    const detailRender = render(<ReservationDetailDialog {...baseProps} reservation={snapshotEmptyFriend as never} />)
+    let detailNotice = document.querySelector('[data-allergy-notice="detail"]')!
+    expect(detailNotice.textContent).toContain('アレルギー：えび・くるみ')
+    expect(detailNotice.textContent).toContain('コースと重なり')
+    expect(detailNotice.textContent).toContain('予約時の控え えび・くるみ')
+
+    detailRender.rerender(<ReservationDetailDialog {...baseProps} reservation={snapshotUnreadableFriend as never} />)
+    detailNotice = document.querySelector('[data-allergy-notice="detail"]')!
+    expect(detailNotice.textContent).toContain('アレルギー：そば')
+    expect(detailNotice.textContent).toContain('予約時の控え そば')
+    expect(detailNotice.textContent).toContain('友だち情報を確認できません')
   })
 })

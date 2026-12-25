@@ -262,9 +262,10 @@ describe('アレルギーの文字数の決まり', () => {
   });
 });
 
-describe('3画面と盤の注意判定（予約×友だち情報×コース重なりの全24通り＋表記ゆれ統合）', () => {
+describe('3画面と盤の注意判定（予約×友だち情報×控え×コース重なりの全72通り＋表記ゆれ統合）', () => {
   type ReservationCase = 'unset' | 'none' | 'present';
   type FriendCase = 'empty' | 'none' | 'present' | 'unreadable';
+  type SnapshotCase = 'empty' | 'none' | 'present';
   const RESERVATION_INPUT: Record<ReservationCase, RestaurantReservationAllergy[]> = {
     unset: [],
     none: [{ kind: 'option', value: 'なし' }],
@@ -276,12 +277,17 @@ describe('3画面と盤の注意判定（予約×友だち情報×コース重�
     present: { status: 'ready', value: '["海老","そば"]' },
     unreadable: { status: 'unreadable', value: null },
   };
+  const SNAPSHOT_INPUT: Record<SnapshotCase, unknown> = {
+    empty: null,
+    none: ['なし'],
+    present: ['海老', 'くるみ'],
+  };
   const COURSES = {
-    noOverlap: ['かに', 'くるみ'],
+    noOverlap: ['かに', '落花生'],
     overlap: ['海老'],
   } as const;
 
-  const MATRIX: Array<{
+  const BASE_MATRIX: Array<{
     reservation: ReservationCase;
     friend: FriendCase;
     overlap: boolean;
@@ -322,24 +328,50 @@ describe('3画面と盤の注意判定（予約×友だち情報×コース重�
     { reservation: 'present', friend: 'unreadable', overlap: true, expectedKind: 'danger', expectedCombined: ['えび', '卵'], expectedOverlap: ['えび'], expectedSources: [['予約', '予約で答えた', 'えび・卵']], expectedCaution: null, expectedUnreadable: '友だち情報を確認できません', expectedToday: true },
   ];
 
-  it('24通りすべて漏れなく揃っている', () => {
-    expect(MATRIX).toHaveLength(24);
-    const keys = new Set(MATRIX.map(c => `${c.reservation}:${c.friend}:${c.overlap}`));
-    expect(keys.size).toBe(24);
+  const MATRIX = (['empty', 'none', 'present'] as const).flatMap((snapshot) =>
+    BASE_MATRIX.map((base) => {
+      // 予約が未回答で今の友だち情報が空または読めない時に、控えに品目がある時だけ控えを注意に出す
+      if (
+        snapshot === 'present'
+        && base.reservation === 'unset'
+        && (base.friend === 'empty' || base.friend === 'unreadable')
+      ) {
+        return {
+          ...base,
+          snapshot,
+          expectedKind: 'danger' as const,
+          expectedCombined: ['えび', 'くるみ'],
+          expectedOverlap: base.overlap ? ['えび'] : [],
+          expectedSources: [['控え', '予約時の控え', 'えび・くるみ']] as Array<[string, string, string]>,
+          expectedCaution: null,
+          expectedUnreadable: base.friend === 'unreadable' ? '友だち情報を確認できません' : null,
+          expectedToday: true,
+        };
+      }
+      return { ...base, snapshot };
+    }),
+  );
+
+  it('72通りすべて漏れなく揃っている', () => {
+    expect(MATRIX).toHaveLength(72);
+    const keys = new Set(MATRIX.map(c => `${c.reservation}:${c.friend}:${c.snapshot}:${c.overlap}`));
+    expect(keys.size).toBe(72);
   });
 
   it.each(MATRIX)(
-    '予約=$reservation・友だち=$friend・重なり=$overlap → $expectedKind',
-    ({ reservation, friend, overlap, expectedKind, expectedCombined, expectedOverlap, expectedSources, expectedCaution, expectedUnreadable, expectedToday }) => {
+    '予約=$reservation・友だち=$friend・控え=$snapshot・重なり=$overlap → $expectedKind',
+    ({ reservation, friend, snapshot, overlap, expectedKind, expectedCombined, expectedOverlap, expectedSources, expectedCaution, expectedUnreadable, expectedToday }) => {
       const friendInput = FRIEND_INPUT[friend];
       const result = resolveRestaurantReservationAllergyNotice({
         allergies: RESERVATION_INPUT[reservation],
         friendAllergy: friendInput.value,
         friendAllergyStatus: friendInput.status,
+        snapshotAllergy: SNAPSHOT_INPUT[snapshot],
         courseAllergens: overlap ? COURSES.overlap : COURSES.noOverlap,
         courseName: '秋の鹿肉コース',
       });
       expect(result.kind).toBe(expectedKind);
+      expect(result.snapshotState).toBe(snapshot);
       expect(result.combinedValues).toEqual(expectedCombined);
       expect(result.boardValues).toEqual(expectedCombined);
       expect(result.courseOverlap).toEqual(expectedOverlap);
