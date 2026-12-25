@@ -315,7 +315,7 @@ describe('アレルギーの押す欄と窓', () => {
     expect(screen.getByText('アレルギー').nextElementSibling?.textContent).toBe('卵');
   });
 
-  it('確定済みの予約へ違うアレルギーを送り直したら、前の内容のままであることを入っている内容で伝える（減った・全部外した）', async () => {
+  it('確定済みの予約へ違うアレルギーをもう一度送ったら、保存済みの内容のままであることを入っている内容で伝える（少ない・全部なし）', async () => {
     for (const [pick, saved, shown] of [[['卵'], [{ kind: 'option', value: 'えび' }, { kind: 'option', value: '卵' }], 'えび、卵'], [[], [{ kind: 'option', value: 'えび' }], 'えび']] as const) {
       cleanup();
       vi.mocked(seat.confirm).mockReset().mockRejectedValueOnce(Object.assign(new Error('API 409'), { status: 409, body: { success: false, error: 'request_conflict', savedAllergies: saved, savedAllergyNote: shown } }));

@@ -583,7 +583,7 @@ export default function ActionEditor({
     settle('scenarios', () => scenarioReferenceData.scenarios(selectedAccountId), (data) =>
       setScenarioOpts(data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId }))))
     settle('vars', () => scenarioReferenceData.commonVars(selectedAccountId), (data) => setVars(data.map((v) => ({ varKey: v.varKey, name: v.name, folderId: v.folderId }))))
-    /* R245: 対象はアカウントで絞った候補から名前で選ぶ。 */
+    /* 対象はアカウントで絞った候補から名前で選ぶ。 */
     settle('templates', () => scenarioReferenceData.templates(selectedAccountId), (data) => setTemplates(data.map((t) => {
       const record = (t ?? {}) as Record<string, unknown>
       const content = typeof record.messageContent === 'string' ? record.messageContent : ''

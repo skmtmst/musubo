@@ -73,7 +73,7 @@ function allergyRejection(c: Context<Env>, result: { reason: keyof typeof RESTAU
   return liffBookingInputError(c, { success:false, error:RESTAURANT_RESERVATION_ALLERGY_CODES[result.reason], message:result.message }, 400, ['allergies']);
 }
 /**
- * 確定済みの予約へアレルギーを送り直した時の確かめ（席の予約・フォームからの予約で同じ）。形は呼ぶ前に確かめる。
+ * 確定済みの予約へアレルギーをもう一度送った時の確かめ（席の予約・フォームからの予約で同じ）。形は呼ぶ前に確かめる。
  * 送った側の「なし」と品目の混在は 400。保存済みと違えば 409 で、上書きせず保存済みの内容を返す。同じなら null（受付済みとして通す）。
  */
 function confirmedAllergyResend(c: Context<Env>, row: CustomerReservationRow, requested: RestaurantReservationAllergy[]): Response | Promise<Response> | null {
@@ -395,8 +395,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       if (action === 'confirm' && b.allergies !== undefined && b.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
       // 入力の形は、確定済みかどうかより先に確かめる（形が違えば保存せずに 400）。
       if (action === 'confirm' && b.allergies !== undefined && !restaurantReservationAllergyShapeOk(b.allergies)) return allergyRejection(c, { reason:'invalid', message:'アレルギーを確認してください' });
-      // 確定済みの予約へ送り直した時は、追加する前に「お店に入っている答え」と「今送った答え」を比べる。
-      // 減った・増えた・全部外した（空の配列）のどれでも、違えば上書きせずに受付済みと前の内容を返す。
+      // 確定済みの予約へもう一度送った時は、追加する時点で「お店に入っている答え」と「今送った答え」を比べる。
+      // 少ない・多い・全部なし（空の配列）のどれでも、違えば上書きせずに受付済みと保存済みの内容を返す。
       if (action === 'confirm' && row.status === 'confirmed' && b.allergies !== undefined) {
         // 形は上で確かめ済み。混在は 400、保存済みと違えば 409（フォームからの予約と同じ関数）。
         const resend = confirmedAllergyResend(c, row, b.allergies as RestaurantReservationAllergy[]);

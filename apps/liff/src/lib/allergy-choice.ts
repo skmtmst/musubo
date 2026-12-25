@@ -10,7 +10,7 @@ export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
 export const ALLERGY_OTHER_MAX = RESTAURANT_RESERVATION_OTHER_MAX;
 export const ALLERGY_MAX_ITEMS = 32;
 
-/** 選んだ候補（「なし」を含む）と「そのほか」。外した「そのほか」の文字は、選び直したときのために残す。 */
+/** 選んだ候補（「なし」を含む）と「そのほか」。選択をやめた「そのほか」の文字は、もう一度選ぶ時のために残す。 */
 export interface AllergyDraft {
   picked: string[];
   otherOn: boolean;

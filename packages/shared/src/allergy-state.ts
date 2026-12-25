@@ -18,7 +18,7 @@ function text(value:string){return value.normalize('NFKC').trim().replace(/^そ�
 /** アレルギーの文字の上限。そのほかの答え・友だち情報・お店の候補で同じ。 */
 export const ALLERGY_TEXT_MAX=100;
 /**
- * アレルギーの文字数の数え方（全部の口で同じ）。全角・半角をそろえ（NFKC）、前後の空白と「その他：」を外した本文を1文字ずつ数える。
+ * アレルギーの文字数の数え方（全部の口で同じ）。全角・半角をそろえ（NFKC）、両端の空白と「その他：」を除く本文を1文字ずつ数える。
  * 「…」は「...」の3文字、「ｶﾞ」は「ガ」の1文字、絵文字は1文字。画面の残り文字数もこれで数える。
  */
 export function allergyTextLength(value:string):number{return [...text(value)].length;}
