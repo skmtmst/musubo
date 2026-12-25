@@ -47,6 +47,7 @@
 - [むすぼん（右下の案内役）のコード案内](../apps/web/src/v8/musubot/README.md)
 - [むすぼん（右下の案内役）の反映履歴](release-log/unreleased/691-claude-musubot.md)
 - [むすぼん（右下の案内役）の反映履歴](release-log/unreleased/694-claude-musubot-fixes.md)
+- [初回案内窓・予約枠在庫・予約設定・共有メール・検索欄などの表示修正履歴](release-log/unreleased/0000-kenta-screen-readability-fixes.md)
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
 - [座席・卓管理の表示修正](release-log/unreleased/630-kenta-restaurant-tables.md)
 - [飲食店の案内文と設定の道順の修正](release-log/unreleased/631-kenta-restaurant-wording.md)
