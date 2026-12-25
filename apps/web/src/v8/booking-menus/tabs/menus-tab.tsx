@@ -336,8 +336,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
       }), activeId: folderFilter, onSelect: id => { setFolderFilter(id); setPage(1) }, createAction }}>
     <div className={styles.tabStack} data-design="Table">
       <ConfirmDialog open={deleteTarget !== null && deleteTarget.generation === scope.current.generation} title={`「${deleteTarget?.menu.name ?? ''}」を削除しますか？`} description="予約が付いているメニューは削除できません。" confirmLabel="削除する" destructive busy={deleting} error={deleteError} onConfirm={() => deleteMenu()} onCancel={() => { if (!deleting) setDeleteTarget(null) }}>{deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.accountId }]} /> : null}</ConfirmDialog>
-      {reorderError ? <Notice tone="danger" className="mt-2" >{reorderError}</Notice> : null}
-      {visibilityError ? <Notice tone="danger" className="mt-2" >{visibilityError}</Notice> : null}
+      {reorderError ? <Notice tone="danger">{reorderError}</Notice> : null}
+      {visibilityError ? <Notice tone="danger">{visibilityError}</Notice> : null}
 
       {shown.length === 0 ? (
         /* 修正案 D-2：空の一覧。 */

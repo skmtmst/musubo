@@ -680,6 +680,14 @@
 :global(:root) .toolbar + .content > .listSection:first-child { padding-top: 0; }
 :global(:root) .content > .listSection:last-child { padding-bottom: 0; }
 /*
+ * 縦のすき間を持たない段では、お知らせの下を12あける。表や入力欄の側の余白の決まりに負けないよう、お知らせの下で持つ。
+ * 一覧の本文と返信欄は次の中身とも、ほかの段は続くお知らせとだけあける。上の余白を持つ段（listSection）が続くときは足さない。
+ */
+:global(:root) :is(.content, .inboxComposer) > :global([data-design-part='notice']):not(:last-child),
+:global(:root) :is(.explanation, .conversation, .bookingContent) > :global([data-design-part='notice']:has(+ [data-design-part='notice'])) { margin-bottom: var(--polish-space-field); }
+:global(:root) .content > :global([data-design-part='notice']):not(:last-child):has(+ .listSection) { margin-bottom: 0; }
+
+/*
  * お知らせの前後は12（続くお知らせ同士・お知らせと表・帯・道具の段）。
  * 段の中のお知らせは自分の上下12を持たず、段の間（12）と段の上下の余白に任せる（二重に足さない）。
  * お知らせだけの段は下の余白を持たず、上12で前とあける。次の段も上12。
