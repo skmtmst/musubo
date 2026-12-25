@@ -181,7 +181,7 @@ export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, H
 export type { BookingDayUnavailableReason } from './booking-availability.js';
 export type { HqMediaStorageQuota, HqMediaLibraryItem } from './hq-media-library.js';
 
-export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOptions, allergenIdentity, sameAllergen, isAllergyNoneWord, ALLERGY_NONE_WORDS } from './allergy-state.js';
+export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOptions, allergenIdentity, sameAllergen, isAllergyNoneWord, ALLERGY_NONE_WORDS, ALLERGY_TEXT_MAX, allergyTextLength } from './allergy-state.js';
 export type { AllergyState, AllergenIdentity } from './allergy-state.js';
 
 export {

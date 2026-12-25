@@ -1,3 +1,4 @@
+import { allergyTextLength } from '@line-crm/shared';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChoiceInput, FieldCount, FormChoiceRow, FormPickerButton, TextInput } from './forms/controls.js';
 import ConfirmDialog from './ui/confirm-dialog.js';
@@ -128,12 +129,12 @@ function AllergySheet({ options, initial, onClose, onDecide }: {
               aria-label="そのほかのアレルギー"
               aria-invalid={error && !draft.otherText.trim() ? true : undefined}
               value={draft.otherText}
-              maxLength={ALLERGY_OTHER_MAX}
               onChange={event => change({ ...draft, otherText: event.target.value })}
               onFocus={event => { const input = event.currentTarget; window.setTimeout(() => input.scrollIntoView?.({ block: 'nearest' }), 300); }}
               placeholder="例：キウイ"
             />
-            <FieldCount value={draft.otherText} max={ALLERGY_OTHER_MAX} />
+            {/* 数え方は送る時の確かめと同じ（「…」は3文字・「ｶﾞ」は1文字）。打てる長さは縛らず、超えたら決める時に断る。 */}
+            <FieldCount value={draft.otherText} length={allergyTextLength(draft.otherText)} max={ALLERGY_OTHER_MAX} />
           </div>
         )}
       </fieldset>

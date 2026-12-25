@@ -230,6 +230,27 @@ describe('アレルギーの押す欄と窓', () => {
     expect(vi.mocked(seat.confirm).mock.calls[0]![2]).toMatchObject({ allergies: [{ kind: 'other', value: 'キウイ' }] });
   });
 
+  it.each([
+    ['ちょうど100', 'あ'.repeat(100), 100], ['101', 'あ'.repeat(101), 101], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, 100],
+    ['98文字＋「…」', `${'あ'.repeat(98)}…`, 101], ['97文字＋「㈱」', `${'あ'.repeat(97)}㈱`, 100], ['99文字＋「℃」', `${'あ'.repeat(99)}℃`, 101],
+    ['絵文字（あ＋99）', `あ${'😀'.repeat(99)}`, 100], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), 100], ['「ｶﾞ」×101', 'ｶﾞ'.repeat(101), 101],
+  ] as const)('そのほかの文字数：%s は、出す数字と決める時の確かめが同じ', async (_name, value, length) => {
+    await toConfirm();
+    const sheet = await openSheet();
+    check(sheet, 'そのほか（自由に書く）');
+    const input = within(sheet).getByRole('textbox', { name: 'そのほかのアレルギー' });
+    fireEvent.change(input, { target: { value } });
+    // 打てる長さは縛らない（送る時の確かめと同じ数え方で、画面の数字に出す）
+    expect((input as HTMLInputElement).value).toBe(value);
+    expect(within(sheet).getByText(`${length}/100文字`)).toBeTruthy();
+    decide(sheet);
+    if (length <= 100) await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    else {
+      expect(await within(sheet).findByText('そのほかのアレルギーは100文字以内で書いてください')).toBeTruthy();
+      expect(screen.getByRole('dialog', { name: 'アレルギー' })).toBeTruthy();
+    }
+  });
+
   it('必須で未回答の時は欄の下だけに知らせ、窓は開かない。選べば消える', async () => {
     vi.mocked(seat.link).mockResolvedValue(linkWith(OPTIONS, true));
     await toConfirm();
