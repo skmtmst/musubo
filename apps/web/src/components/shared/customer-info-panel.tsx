@@ -15,6 +15,7 @@ import { fixedFieldValue, FIXED_FRIEND_FIELDS } from './fixed-friend-field-value
 import styles from './customer-info-panel.module.css'
 import AllergyField from './allergy-field'
 import { TextField } from './text-field'
+import DateField from './date-field'
 import { api } from '@/lib/api'
 import { notifyToast } from './toast'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -123,6 +124,7 @@ export default function CustomerInfoPanel({
             return <div className={styles.row} key={spec.key} data-layout={spec.key === 'allergy' && editing ? 'stack' : undefined}>
               <dt>{spec.label}</dt>
               <dd>{spec.key === 'allergy' ? <AllergyField allowNone accountId={accountId} value={editing ? draft[field.id] : field.value ?? null} options={field.options ?? undefined} readOnly={!editing || saving} onChange={next => setDraft(current => ({ ...current, [field.id]: next }))} />
+                : editing && !derived && spec.type === 'date' ? <DateField birthday={spec.key === 'birthday'} displayFormat="date" clearable={false} disabled={saving} aria-label={spec.label} placeholder="未設定" value={draft[field.id] ?? ''} onChange={next => setDraft(current => ({ ...current, [field.id]: next }))} />
                 : editing && !derived ? <TextField aria-label={spec.label} readOnly={saving} value={draft[field.id] ?? ''} onChange={event => setDraft(current => ({ ...current, [field.id]: event.target.value }))} />
                 : <span className={value?.trim() ? styles.value : styles.emptyValue} data-empty-value={value?.trim() ? undefined : ''} title={display?.trim() ? display : undefined}>{display?.trim() ? display : '未設定'}</span>}{source && !editing ? <HelpTip hover label={`${spec.label}の出どころ`} icon={<FileText aria-hidden="true" />}>{source}</HelpTip> : null}</dd>
             </div>

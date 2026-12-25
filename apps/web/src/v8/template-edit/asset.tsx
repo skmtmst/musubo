@@ -267,6 +267,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const [tapExtras, setTapExtras] = useState<TapExtras | undefined>(draftState?.tapExtras ?? (init?.tapExtras))
   const [pickedMedia, setPickedMedia] = useState<MediaItem | null>(draftState?.pickedMedia ?? (null))
   const [pickerOpen, setPickerOpen] = useState(false)
+  /* だれに出すか。open はお客さまのクーポン画面に最初から出す（受け取りの記録は、開いた時に作る）。 */
+  const [couponOpen, setCouponOpen] = useState<boolean>(initialPayload?.openToAll === true)
   const [couponOnce, setCouponOnce] = useState<'once' | 'unlimited' | 'limited'>(draftState?.couponOnce ?? (typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? 'limited' : init ? init.couponOnce : 'once'))
   const [countTouched, setCountTouched] = useState(draftState?.countTouched ?? (false))
   const [couponVisibility, setCouponVisibility] = useState<'friends' | 'link'>(draftState?.couponVisibility ?? (init ? init.couponVisibility : 'friends'))
@@ -402,9 +404,9 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   }
 
   const snapshot = useMemo(() => JSON.stringify({
-    tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponVisibility, lottery, lotteryRate, winnerLimit,
+    tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit,
     couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions,
-  }), [tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
+  }), [tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && (!saved || standalone)
   const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || draftPending || publishPending })
@@ -493,6 +495,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
           oncePerFriend: couponOnce === 'limited' ? initialPayload?.oncePerFriend !== false : couponOnce === 'once',
           ...(countTouched ? { maxUsesPerFriend: couponOnce === 'unlimited' ? null : couponOnce === 'limited' ? initialPayload?.maxUsesPerFriend : 1 } : {}),
           visibility: couponVisibility,
+          ...(couponOpen || initialPayload?.openToAll !== undefined ? { openToAll: couponOpen && !lottery } : {}),
           lottery,
           ...(lottery ? { lotteryRate: Number(lotteryRate), winnerLimit: Number(winnerLimit) } : {}),
           tapExtras,
@@ -785,7 +788,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const phone = (inDialog: boolean) => kind === 'research' ? (
     <FormPhone layout={researchLayout} pageIndex={0} accountName={sendName} bookingMenus={[]} caption={null} title={name || 'リサーチ'} fixedNext progressHead />
   ) : (
-    <CouponPreview payload={{ ...initialPayload, ...couponExtras, title: couponTitle || name, description, imageUrl,
+    <CouponPreview payload={{ ...initialPayload, ...couponExtras, title: couponTitle || name, description: couponDraft.instructions.trim() || description, imageUrl,
       startsAt: couponStartsAt, endsAt: couponEndsAt,
       oncePerFriend: couponOnce === 'limited' ? initialPayload?.oncePerFriend !== false : couponOnce === 'once',
       ...(countTouched ? { maxUsesPerFriend: couponOnce === 'unlimited' ? null : couponOnce === 'limited' ? initialPayload?.maxUsesPerFriend : 1 } : {}),
@@ -923,15 +926,27 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
               <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>1人が使える回数</span>
                 <SaveErrorField names={["couponOnce"]}><SegmentedControl
+                  className={styles.typeChoice}
                   aria-label="1人が使える回数"
-                  options={[{ value: 'once' as const, label: '1人1回だけ' }, { value: 'unlimited' as const, label: '期間中なら何回でも' }, ...(typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? [{ value: 'limited' as const, label: `1人${initialPayload.maxUsesPerFriend}回` }] : [])]}
+                  options={[{ value: 'once' as const, label: '1人1回だけ' }, { value: 'unlimited' as const, label: '何回でも' }, ...(typeof initialPayload?.maxUsesPerFriend === 'number' && initialPayload.maxUsesPerFriend > 1 ? [{ value: 'limited' as const, label: `1人${initialPayload.maxUsesPerFriend}回` }] : [])]}
                   value={couponOnce}
                   onChange={value => { setCountTouched(true); setCouponOnce(value); setCouponDraft(current => current.instructions === defaultCouponInstructions(couponOnce !== 'unlimited') ? { ...current, instructions: defaultCouponInstructions(value !== 'unlimited') } : current) }}
                 /></SaveErrorField>
               </div>
+              {host || lottery ? null : <div className={styles.typeRow}>
+                <span className={styles.labelSmall}>クーポン画面に出す相手</span>
+                <SaveErrorField names={["openToAll"]}><SegmentedControl
+                  className={styles.typeChoice}
+                  aria-label="クーポン画面に出す相手"
+                  options={[{ value: 'given' as const, label: '配った人だけ' }, { value: 'open' as const, label: '友だち全員' }]}
+                  value={couponOpen ? 'open' : 'given'}
+                  onChange={value => setCouponOpen(value === 'open')}
+                /></SaveErrorField>
+              </div>}
               <div className={styles.typeRow}>
                 <span className={styles.labelSmall}>受け取れる人</span>
                 <SaveErrorField names={["couponVisibility"]}>{initialPayload?.visibility === 'link' ? <SegmentedControl
+                  className={styles.typeChoice}
                   aria-label="受け取れる人"
                   options={[{ value: 'friends' as const, label: '友だちだけ' }, ...(initialPayload?.visibility === 'link' ? [{ value: 'link' as const, label: 'リンクを知っている人（保存済み）' }] : [])]}
                   value={couponVisibility}

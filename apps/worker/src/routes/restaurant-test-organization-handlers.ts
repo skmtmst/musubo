@@ -10,6 +10,7 @@ import type { RestaurantStoreRow, SelectedRestaurantStore } from './restaurant-c
 import { processScenarioSourceJobs } from '../features/scenarios/scenario-source-jobs/index.js';
 import { processRestaurantEvents } from '../services/restaurant-events.js';
 import { inputError } from '../lib/input-errors.js';
+import { mediaStoreCode, saveMediaStoreCode, STORE_CODE_MEDIA, STORE_CODE_PATTERN } from '../services/restaurant-media-store-code.js';
 import { processVisitStampQueue } from '../services/visit-stamps.js';
 import { reconcileRestaurantInventory } from '../services/restaurant-inventory-rules.js';
 
@@ -315,7 +316,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       LEFT JOIN rt_tables t ON t.id = r.table_id
       LEFT JOIN rt_menu_items m ON m.id = r.course_id
       WHERE ${reservationFilter.where}
-      ORDER BY r.starts_at ASC LIMIT ? OFFSET ?`).bind(...reservationFilter.params, reservationFilter.limit, reservationFilter.offset).all(),
+      ORDER BY julianday(r.starts_at) ASC, r.id LIMIT ? OFFSET ?`).bind(...reservationFilter.params, reservationFilter.limit, reservationFilter.offset).all(),
     dbFor(c.env).prepare(`SELECT t.*, (SELECT version FROM rt_floors f WHERE f.id=t.floor_id) floor_version FROM rt_tables t JOIN rt_stores s ON s.id = t.store_id
       WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
       ORDER BY t.store_id, t.code`).bind(orgId, scopedStoreId, scopedStoreId).all(),
@@ -688,7 +689,8 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
   const [from, to] = restaurantDayBounds(store!.timezone);
   const media = await db.prepare(`SELECT m.id, m.code, m.name, m.is_active,
     (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
-    (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0) AS lastReceivedAt,
+    (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0
+      AND COALESCE(e.quarantine_reason, '') <> 'unprocessed:media_store_mismatch') AS lastReceivedAt,
     (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND e.status = 'quarantined') AS unreadableCount
     FROM rt_media m WHERE (m.tenant_id IS NULL OR m.tenant_id=?) ORDER BY m.code`).bind(storeId, from, to, storeId, storeId, authenticatedTenantId(c))
     .all<{ id: string; code: string; name: string; is_active: number; todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
@@ -711,13 +713,16 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
     upcomingExpiringCount: 0,
     daysUntilNearestUpcomingHeldExpiry: null as number | null,
   };
+  const storeCodeMedia = media.results.find((row) => row.code === STORE_CODE_MEDIA);
+  const storeCode = storeCodeMedia ? await mediaStoreCode(c.env, storeId, storeCodeMedia.id) : null;
   const data = media.results.map(({ is_active, ...row }) => {
     const found = verifications.get(row.id);
-    const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null } : null;
+    const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null, requester: canSeeSecrets ? found.requester : null } : null;
     return {
       ...row,
       receiveMethod: 'email_forward',
       verification,
+      ...(row.code === STORE_CODE_MEDIA ? { storeCode } : {}),
       ...restaurantChannelState(row.lastReceivedAt, is_active === 1),
       ...(importStates.get(row.id) ?? unsupportedImportState),
     };
@@ -747,6 +752,25 @@ export const post__api_restaurant_test_media_verifications_id_start_21 = async (
   const started = await startMediaVerification(c.env, body.storeId, c.req.param('id'));
   if (!started) return c.json({ success: false, error: '確認の期限が切れたか、すでに終わっています。画面を読み直してください。' }, 409);
   return c.json({ success: true });
+};
+
+export const put__api_restaurant_test_media_links_code_store_code = async (c: Context<Env, "/api/restaurant-test/media-links/:code/store-code">) => {
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const organization = await organizationFor(c);
+  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const body: { storeId?: string; storeCode?: string } = await c.req.json<{ storeId?: string; storeCode?: string }>().catch(() => ({}));
+  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) {
+    return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  }
+  const storeCode = typeof body.storeCode === 'string' ? body.storeCode.trim() : '';
+  if (c.req.param('code') !== STORE_CODE_MEDIA || !STORE_CODE_PATTERN.test(storeCode)) {
+    return inputError(c, { success: false, error: '店舗番号は数字だけで入れてください' }, 400, ["storeCode"]);
+  }
+  const media = await dbFor(c.env, body.storeId).prepare('SELECT id FROM rt_media WHERE code = ? AND tenant_id IS NULL AND is_active = 1')
+    .bind(STORE_CODE_MEDIA).first<{ id: string }>();
+  if (!media) return c.json({ success: false, error: 'この予約サイトはまだ使えません' }, 404);
+  await saveMediaStoreCode(c.env, body.storeId, media.id, storeCode);
+  return c.json({ success: true, data: { storeId: body.storeId, code: STORE_CODE_MEDIA, storeCode } });
 };
 
 export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env, "/api/restaurant-test/inbound-emails">) => {

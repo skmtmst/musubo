@@ -109,7 +109,10 @@ describe('統括からのお問い合わせ', () => {
     expect(data.status).toBe('open');
 
     expect(mail.send).toHaveBeenCalledTimes(2);
-    const [operator, copy] = mail.send.mock.calls.map((c) => c[1] as { to: string; subject: string; body: string });
+    const [operator, copy] = mail.send.mock.calls.map((c) => c[1] as { to: string; subject: string; body: string; html?: string });
+    expect(operator.html).toContain('運営への通知');
+    expect(operator.html).toContain('関係する店舗');
+    expect(copy.html).toContain('2枚に1枚は誤字になります。');
     expect(operator.to).toBe('ops@example.com');
     expect(operator.subject).toContain('不具合の報告');
     expect(operator.body).toContain('関係する店舗: 然-NEN- TEST');

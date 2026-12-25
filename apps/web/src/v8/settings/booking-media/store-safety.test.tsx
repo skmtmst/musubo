@@ -105,7 +105,7 @@ it('ログイン中が別店なら全体の店舗も変わると示し、明示�
 it('保存中に別画面で店舗が変わっても入力と版を残し、明示切替後に同じ変更を保存できる', async () => {
   render(<BookingMedia />)
   await screen.findByText('人工媒体')
-  const label = 'LINE・電話で予約が入ったら、他のサイトの枠を閉じる知らせを出す'
+  const label = 'LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる'
   fireEvent.click(screen.getByRole('switch', { name: label }))
   net.save.mockImplementationOnce(async () => { net.contextId = 'other'; throw new ApiError(400, 'API error: 400', 'restaurant_store_mismatch') })
   fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
@@ -124,7 +124,7 @@ it('保存中に別画面で店舗が変わっても入力と版を残し、明�
 it('お知らせだけの保存の404も店の不一致として回復し、お知らせの入力と版を残す', async () => {
   render(<BookingMedia />)
   await screen.findByText('人工媒体')
-  const label = 'キャンセルで席が空いたら「もう開けてよい」を知らせる'
+  const label = 'キャンセルで席が空いたら、また開けてよいと知らせる'
   fireEvent.click(await screen.findByRole('switch', { name: label }))
   net.saveNotice.mockImplementationOnce(async () => { net.contextId = 'other'; throw new ApiError(404, 'API error: 404', 'restaurant_store_mismatch') })
   fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
@@ -185,7 +185,7 @@ it('閲覧のみでは表示店舗を切り替える操作を出さない', asyn
 it('同じ案内文でも別の種類の404は店舗の不一致として扱わない', async () => {
   render(<BookingMedia />)
   await screen.findByText('人工媒体')
-  const label = 'キャンセルで席が空いたら「もう開けてよい」を知らせる'
+  const label = 'キャンセルで席が空いたら、また開けてよいと知らせる'
   fireEvent.click(await screen.findByRole('switch', { name: label }))
   net.saveNotice.mockImplementationOnce(async () => { net.contextId = 'other'; throw new ApiError(404, '店舗が正しくありません', 'resource_not_found') })
   fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
@@ -202,8 +202,8 @@ vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: async () => ({ s
 it('媒体の確認で実際の店とLINEを表示し、アカウント切替で古い確認を残さない', async () => {
   const view = render(<BookingMedia />)
   await screen.findByText('人工媒体')
-  fireEvent.click(within(screen.getByText('人工媒体').closest('tr')!).getByRole('button'))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'URL を変更する', exact: true }))
+  fireEvent.click(within(screen.getByText('人工媒体').closest('li')!).getByRole('button'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'リンクを変更する', exact: true }))
   const dialog = await screen.findByRole('dialog', { name: '人工媒体の URL', exact: true })
   const target = within(within(dialog).getByRole('region', { name: '操作の対象' }))
   await target.findByText('対象LINE-A')
@@ -214,8 +214,8 @@ it('媒体の確認で実際の店とLINEを表示し、アカウント切替で
   view.rerender(<BookingMedia />)
   await screen.findByText('人工媒体')
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '人工媒体の URL', exact: true })).toBeNull())
-  fireEvent.click(within(screen.getByText('人工媒体').closest('tr')!).getByRole('button'))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'URL を変更する', exact: true }))
+  fireEvent.click(within(screen.getByText('人工媒体').closest('li')!).getByRole('button'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'リンクを変更する', exact: true }))
   const next = within(await screen.findByRole('dialog', { name: '人工媒体の URL', exact: true }))
   await next.findByText('対象LINE-B')
   expect(next.getByText('切替先の店')).toBeTruthy()

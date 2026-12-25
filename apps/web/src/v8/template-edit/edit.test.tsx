@@ -661,6 +661,17 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect(document.getElementById('te-coupon-start')?.contains(document.activeElement) || document.activeElement?.id === 'te-coupon-start').toBe(true)
   })
 
+  it('クーポン：［友だち全員］を選んだ時だけ openToAll を送る。最初は［配った人だけ］', async () => {
+    assetsCreate.mockResolvedValue({ success: true, data: { id: 'asset-1', publishedVersion: 0, draftRevision: 1 } })
+    await mount('kind=coupon&visual=1')
+    const choice = (name: string) => screen.getByRole('button', { name })
+    expect([choice('配った人だけ').getAttribute('aria-pressed'), choice('友だち全員').getAttribute('aria-pressed')]).toEqual(['true', 'false'])
+    fireEvent.click(choice('友だち全員'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
+    await flush()
+    expect(assetsCreate.mock.calls[0][0].payload.openToAll).toBe(true)
+  })
+
   it('クーポン：見本の中身を保存した版で実際に公開する', async () => {
     assetsCreate.mockResolvedValue({ success: true, data: { id: 'asset-1', publishedVersion: 0, draftRevision: 1 } })
     await mount('kind=coupon&visual=1')
@@ -674,6 +685,7 @@ describe('V8 クーポン・リサーチを作る', () => {
       payload: expect.objectContaining({ title: '夏の20%オフ', startsAt: '2026-08-01T00:00', endsAt: '2026-08-31T23:59', oncePerFriend: true, folder: '', description: expect.any(String), instructions: expect.any(String), couponType: 'discount', discount: { mode: 'percent', percent: 20 } }),
     }))
     expect(assetsCreate.mock.calls[0][0].payload.description).toBe(assetsCreate.mock.calls[0][0].payload.instructions)
+    expect(assetsCreate.mock.calls[0][0].payload).not.toHaveProperty('openToAll')
     expect(assetsPublish).toHaveBeenCalledWith('asset-1', { expectedVersion: 0, expectedDraftRevision: 1 }, expect.any(String))
     /* 初めて公開した直後は、渡し方を選ぶ案内を出す。あとで決めると一覧へ戻る。 */
     expect(push).not.toHaveBeenCalled()
@@ -1080,7 +1092,7 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     expect((screen.getByLabelText('クーポン名').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true)
     expect((screen.getByLabelText('割引前の金額').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true)
     expect(screen.queryByLabelText('クーポン画像のURL')).toBeNull()
-    expect(screen.getByAltText('クーポンの画像').getAttribute('src')).toBe('https://example.com/old.png')
+    expect(screen.getAllByAltText('クーポンの画像').map(image => image.getAttribute('src'))).toEqual(['https://example.com/old.png', 'https://example.com/old.png'])
     expect(assetsUpdate).not.toHaveBeenCalled();expect(assetsCreate).not.toHaveBeenCalled();expect(assetsPublish).not.toHaveBeenCalled()
   })
   it('統括の親へ保存する時も旧payloadを保ち、店の保存口やフォルダを呼ばない', async () => {

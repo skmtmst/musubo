@@ -1,4 +1,5 @@
 'use client'
+import { compareInstant } from '@/lib/instant-order'
 import { DetailPreview, DetailSection } from '@/components/shared/detail-content'
 import { HOURS_STATUS_MESSAGE, openingHoursStatus } from '@/lib/restaurant-hours-status'
 import type { Alloc, Hours, SlotInfo, Conflict } from './stock-types'
@@ -202,7 +203,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
     return () => { current = false }
   }, [selectedAccountId, storeId,channelsRetry])
 
-  const rows = useMemo(() => (dayRows ?? []).slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at)), [dayRows])
+  const rows = useMemo(() => (dayRows ?? []).slice().sort((a, b) => compareInstant(a.starts_at, b.starts_at)), [dayRows])
   const reservations = useMemo(
     () => (store ? data.reservations.filter((item) => item.store_id === store.id) : data.reservations)
       .filter((item) => !['cancelled', 'no_show'].includes(item.status)),
