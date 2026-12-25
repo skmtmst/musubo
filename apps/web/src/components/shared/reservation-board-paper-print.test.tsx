@@ -207,4 +207,94 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
     expect(headerText).toBe('見本 渋谷店 ／ 有効な予約・押さえ')
     expect(headerText).not.toContain('省略')
   })
+
+  it('画面の盤と紙の盤で予約・友だち情報・控え・読取不能の注意が一致し、予約なしの時は控えを出さない', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+    const entries: ReservationBoardEntry[] = [
+      entry('両方のお客さま', at(DAY, '17:00'), at(DAY, '19:00'), {
+        resourceIds: ['t1'],
+        allergies: [{ kind: 'option', value: 'えび' }, { kind: 'option', value: '卵' }],
+        currentAllergy: 'えび、卵',
+        friendAllergy: '["海老","そば"]',
+        friendAllergyStatus: 'ready',
+      }),
+      entry('予約なし友だちあり', at(DAY, '19:30'), at(DAY, '21:30'), {
+        resourceIds: ['t1'],
+        allergies: [{ kind: 'option', value: 'なし' }],
+        currentAllergy: 'なし',
+        friendAllergy: '["くるみ"]',
+        friendAllergyStatus: 'ready',
+      }),
+      entry('控えのみのお客さま', at(DAY, '17:00'), at(DAY, '19:00'), {
+        resourceIds: ['t2'],
+        allergies: [],
+        currentAllergy: null,
+        friendAllergy: null,
+        friendAllergyStatus: 'ready',
+        dining: { allergy: 'かに', allergyValues: ['かに'], anniversary: null, seatPreference: null, courseId: null, capturedAt: '2026-09-01T00:00:00Z' },
+      }),
+      entry('読取不能のお客さま', at(DAY, '19:30'), at(DAY, '21:30'), {
+        resourceIds: ['t2'],
+        allergies: [],
+        currentAllergy: null,
+        friendAllergy: null,
+        friendAllergyStatus: 'unreadable',
+      }),
+      entry('控え＋読取不能のお客さま', at(DAY, '18:00'), at(DAY, '20:00'), {
+        resourceIds: ['t3'],
+        allergies: [],
+        currentAllergy: null,
+        friendAllergy: null,
+        friendAllergyStatus: 'unreadable',
+        dining: { allergy: 'そば', allergyValues: ['そば'], anniversary: null, seatPreference: null, courseId: null, capturedAt: '2026-09-01T00:00:00Z' },
+      }),
+      entry('予約なし控えあり', at(DAY, '18:00'), at(DAY, '20:00'), {
+        resourceIds: ['t4'],
+        allergies: [{ kind: 'option', value: 'なし' }],
+        currentAllergy: 'なし',
+        friendAllergy: null,
+        friendAllergyStatus: 'ready',
+        dining: { allergy: '落花生', allergyValues: ['落花生'], anniversary: null, seatPreference: null, courseId: null, capturedAt: '2026-09-01T00:00:00Z' },
+      }),
+    ]
+
+    let paperWarnings: string[] = []
+    let paperListText = ''
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const sheet = document.querySelector('[data-reservation-print]')!
+      paperWarnings = [...sheet.querySelectorAll('[data-board-paper] [data-paper-warning]')].map(
+        (el) => el.textContent ?? '',
+      )
+      paperListText = sheet.querySelector('table:not([data-board-paper])')?.textContent ?? ''
+    })
+
+    const view = render(
+      <ReservationBoard
+        entries={entries}
+        openingHours={weekHours([{ opensAt: '17:00', closesAt: '22:00' }])}
+        resources={resources}
+        dates={[DAY]}
+        onOpen={() => {}}
+      />,
+    )
+    const screenWarnings = [...view.container.querySelectorAll('[data-booking-warning-text]')].map(
+      (el) => el.textContent ?? '',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '印刷' }))
+    await waitFor(() => expect(paperWarnings.length).toBeGreaterThan(0))
+
+    const expected = [
+      '⚠ えび・卵・そば',
+      '⚠ くるみ',
+      '⚠ かに',
+      '⚠ 友だち情報を確認できません',
+      '⚠ そば・友だち情報を確認できません',
+    ]
+    expect(screenWarnings).toEqual(expected)
+    expect(paperWarnings).toEqual(expected)
+    expect(paperWarnings.some((w) => w.includes('落花生'))).toBe(false)
+    expect(paperListText).toContain('アレルギー：友だち情報を確認できません')
+    expect(paperListText).toContain('アレルギー：そば（友だち情報を確認できません）')
+  })
 })

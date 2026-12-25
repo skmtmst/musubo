@@ -10,7 +10,7 @@ import { jstDate } from '@/lib/jst-datetime'
 import {Fragment,isValidElement,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type DragEvent} from 'react'
 import {ChevronLeft,ChevronRight,Printer,TriangleAlert,Ellipsis} from 'lucide-react'
 import {createPortal} from 'react-dom'
-import {classifyAllergy,reservationOccupies} from '@line-crm/shared'
+import {reservationOccupies} from '@line-crm/shared'
 import type {ReservationAxis,ReservationBoardEntry,ReservationBoardMove,ReservationBoardResource,RestaurantClosure,RestaurantFloor} from '@line-crm/shared'
 import IconButton from './icon-button'
 import ActionMenu from './action-menu'
@@ -244,7 +244,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
      {plan.axisMarks.map(mark=><span key={mark.key} className={styles.paperTime} data-edge={mark.align==='start'?'start':mark.align==='end'?'end':undefined} data-long-edge={(mark.align==='start'||mark.align==='end')&&mark.label.length>=6?mark.align:undefined} data-cut-align={mark.align==='before-cut'||mark.align==='after-cut'?mark.align:undefined} style={{left:`${mark.leftPct}%`}}>{mark.label}</span>)}
     </div></th></tr></thead>
     <tbody>{visibleResources.map((resource,rowIndex)=>{
-     const {items,laneCount}=collectResourcePaperBoxes({date,kind,resource,allResourceIds,rows,closures:dayClosures,breaks,plan,nowMs:now.getTime(),warningOf:e=>classifyAllergy(e.currentAllergy??e.dining?.allergy).values.join('、')})
+     const {items,laneCount}=collectResourcePaperBoxes({date,kind,resource,allResourceIds,rows,closures:dayClosures,breaks,plan,nowMs:now.getTime(),warningOf:resolveBoardEntryWarningText})
      const cellHeightPt=laneCount>1?6+laneCount*47:laneHeightPt
      const showCutLabel=rowIndex===labelRowIndex
      return <tr key={resource.id}>
