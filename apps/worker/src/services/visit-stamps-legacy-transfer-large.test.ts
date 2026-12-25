@@ -41,15 +41,18 @@ describe('旧カードの残りが多い人の最初の接触', () => {
   it('1回の接触で進める引継は決めた回数で止まり、読み書きの回数と1回の書き込みの文の数が上限に収まる', async () => {
     fx.friend('huge');
     const card = await fx.legacyCard('大きなカード', slotSettings(20));
-    await fx.grant(card, 'huge', 5000);
+    await fx.grant(card, 'huge', 10000);
+    await fx.grant(card, 'huge', 10000);
     await fx.upgrade();
     const counter = countD1Calls(fx.f.db);
     await expect(stampWallet(counter.db, card, 'huge', 'shop')).rejects.toMatchObject({ status: 409, code: 'operation_pending' });
     const statementsPerBatch = counter.queries.filter(q => q.includes(' | ')).map(q => q.split(' | ').length);
     expect(Math.max(...statementsPerBatch)).toBeLessThanOrEqual(76);
     expect(counter.count).toBeLessThanOrEqual(80 * LEGACY_TRANSFER_PAGES_PER_TOUCH);
+    // Workers Free の1回の起動の上限 1,000 回の内側に、画面の読み込みの分を残す。
+    expect(counter.count).toBeLessThanOrEqual(800);
     expect(pendingCount()).toBe(1);
-    expect(issuedTotal('huge')).toBeLessThan(5000);
+    expect(issuedTotal('huge')).toBeLessThan(20000);
   });
 
   it('上限を超える極端な残りでも押印は受けて引継の後ろに並べ、次の接触で続きから進み、二重に移さない', async () => {
@@ -58,11 +61,12 @@ describe('旧カードの残りが多い人の最初の接触', () => {
     await fx.grant(card, 'huge', 3000);
     await fx.upgrade();
     const projected = walletShape(await inspectStampWallet(fx.f.db, card, 'huge', 'shop'));
-    const granted = await fx.grant(card, 'huge', 1, 'visit-during-transfer');
-    expect(granted.cardId).toBe(card);
+    // 押印は受けて引継の後ろに並べるが、途中の数を本当の数として返さず「処理中」で返す。
+    await expect(fx.grant(card, 'huge', 1, 'visit-during-transfer')).rejects.toMatchObject({ status: 409, code: 'operation_pending' });
     expect(fx.f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='visit-during-transfer'").get()).toEqual({ n: 1 });
     expect(pendingCount()).toBeGreaterThan(0);
-    await expect(fx.grant(card, 'huge', 1, 'visit-during-transfer')).resolves.toBeTruthy();
+    await expect(fx.grant(card, 'huge', 1, 'visit-during-transfer')).rejects.toMatchObject({ status: 409, code: 'operation_pending' });
+    expect(fx.f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='visit-during-transfer'").get()).toEqual({ n: 1 });
     for (let touch = 0; touch < 200 && pendingCount() > 0; touch++) {
       await stampWallet(fx.f.db, card, 'huge', 'shop').catch(error => expect(error).toMatchObject({ status: 409, code: 'operation_pending' }));
     }

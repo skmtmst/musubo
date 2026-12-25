@@ -46,6 +46,8 @@ export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:
  const target=await stampCorrectionContext(db,e),ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id),key='restore:'+id;
  const existing=await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?').bind(ctx.member.program_id,ctx.member.holder_key,key).first<AwardOperation>();
  if(existing){const result=await applyAwardChunk(db,existing);if(result.status==='pending')throw pendingOperationError('復元を処理中です。同じ来店をもう一度確認してください',result.parent_operation_id??result.id);return result;}
+ // 移している途中や別の押印の途中は、旧カードにも新カードにも書かずに止める（同じ来店の確認で後から1回だけ戻す）。
+ await assertNoStampOperation(db,ctx);
  const original=await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE source_entry_id=?').bind(id).first<AwardOperation>();
  const legacy=await legacyTransferRestoration(db,e,-e.delta);
  // 引継の記録が無い取消は旧カードの台帳へ戻す。戻し先を確かめられない時は書かずに止め、来店の未処理を残す。
@@ -53,7 +55,6 @@ export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:
   if(await restoreLegacyVisit(db,id,guard??{sql:'1=1',args:[]}))return null;
   throw new StampError('来店の戻し先のカードを確かめられません。同じ来店をもう一度確認してください',409,[],'restore_source_unknown');
  }
- await assertNoStampOperation(db,ctx);
 
  const first=await db.prepare('SELECT occurred_at FROM visit_stamp_entries WHERE id=?').bind(e.original_id).first<{occurred_at:string}>();
  const ledgerAt=first?.occurred_at??e.occurred_at;

@@ -148,14 +148,17 @@ it('同じ来店の戻しを同時に2つ処理しても、戻すのは1回だ�
  expect(count('restore')).toBe(1);expect(await progress()).toBe(start+3);
 });
 
-it('旧カードが閉じたが最初の引継が終わっていない時は、旧カードの台帳へ戻す',async()=>{
+it('旧カードが閉じたが最初の引継が終わっていない時は、旧カードへ書かずに待ち、移し終わった後に1回だけ戻す',async()=>{
  await cancelledThenPublished();
  await stampWallet(f.db,card,'friend','shop');
  f.raw.prepare("UPDATE visit_stamp_award_operations SET status='pending' WHERE operation_key=?").run('@legacy-transfer:'+card);
  const balance=legacyBalance();
- // 取消の側（引継の調整なしで旧カードへ書く）と対になり、旧カードの台帳へ1回だけ戻す。
- await setVisit('visited');await reconcileStampVisit(f.db,'restaurant','visit-1');
- expect(count('restore')).toBe(1);expect(legacyBalance()).toBe(balance+3);
+ await expect(setVisit('visited')).rejects.toMatchObject({status:409,code:'operation_pending'});
+ expect(count('restore')).toBe(0);expect(legacyBalance()).toBe(balance);
+ for(let touch=0;touch<10&&f.raw.prepare("SELECT 1 FROM visit_stamp_award_operations WHERE status='pending'").get();touch++)
+  await stampWallet(f.db,card,'friend','shop',undefined,true).catch(error=>expect(error).toMatchObject({code:'operation_pending'}));
+ await reconcileStampVisit(f.db,'restaurant','visit-1');await reconcileStampVisit(f.db,'restaurant','visit-1');
+ expect(count('restore')).toBe(1);expect(await progress()).toBe(3);
 });
 
 it('別のお客さま・別の店の来店には混ざらない',async()=>{

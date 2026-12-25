@@ -18,7 +18,7 @@ import {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStam
 import {stampQueryBudgetLeft,withStampQueryBudget} from './visit-stamp-query-budget.js';
 export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStampPrograms,upstreamLegacySwitchStatements} from './visit-stamp-program-upgrade.js';
 import {stampIssueContext} from './visit-stamp-issues.js';
-import {milestoneStampWallet,grantMilestoneStamps} from './visit-stamp-awards.js';
+import {milestoneStampWallet,grantMilestoneStamps,stampTransferBusy,advanceStampTransfer} from './visit-stamp-awards.js';
 import {offerMilestoneReward,useMilestoneReward} from './visit-stamp-rewards.js';
 import {safeRestaurantHttpsUrl} from './restaurant-media-links.js';
 import {stampCard,readStampCard,type CardRow} from './visit-stamp-definition-read.js';
@@ -192,6 +192,9 @@ export async function inspectStampWallet(db:D1Database,cardId:string,friendId:st
     if(ctx){
       const projected=await projectLegacyMilestoneState(db,ctx);
       if(projected)return projected.wallet;
+      // 移している途中の数は本当の数ではないので見せず、［続ける］へ案内する（読むだけの口は進めない）。
+      const busy=await stampTransferBusy(db,ctx);
+      if(busy)throw pendingOperationError('前のカードからの引継を処理中です。［続ける］で進めてください',busy);
       if(ctx.issue||ctx.card.reward_rule==='balance')return readIssueWallet(db,ctx,true);
     }
     const live=await latestStampCard(db,cardId),settings=JSON.parse(live.settings_json) as VisitStampSettings;
@@ -499,7 +502,14 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       if(!existing&&(!program.active||!await db.prepare('SELECT 1 FROM visit_stamp_card_accounts WHERE card_id=? AND line_account_id=?').bind(program.id,visit.account_id).first()))continue;
       const ctx=await currentStampIssueContext(db,existing?.member.series_id??programId,visit.friend_id,visit.account_id);
       if(handled.has(ctx.member.program_id))continue;handled.add(ctx.member.program_id);
-      if(!visit.visited||await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await reconcileMilestoneVisit(db,ctx.member.series_id,kind,visit,guard);
+      if(!visit.visited||await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'})){
+        try{await reconcileMilestoneVisit(db,ctx.member.series_id,kind,visit,guard);}
+        catch(error){
+          // 旧カードの余りを移している途中で待たされた時は、ここで続きを進めてから列に残す（次の回にまた進め、移し終わった後に1回だけ反映する）。
+          if(error instanceof StampError&&error.code==='operation_pending')await advanceStampTransfer(db,ctx.member.series_id,visit.friend_id,visit.account_id);
+          throw error;
+        }
+      }
       continue;
     }
     if(!cardState)continue;
@@ -571,15 +581,20 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
  * 区切りに届いたら残りの来店は待ち行列に残し、次の回に回す（記録は消さず、同じ来店は世代と依頼の鍵で1回だけ付ける）。
  */
 const PROGRAM_UPGRADE_QUERY_LIMIT=600,VISIT_QUEUE_QUERY_LIMIT=2000,VISIT_QUERY_RESERVE=450;
-export async function processVisitStampQueue(env:Env['Bindings'],scope?:{storeId?:string;visitId?:string}) {
+/**
+ * 予約を更新した返事の後ろで流す時の区切り。来店1件分（ふつう約200回）だけ進め、残りと組の切り替えは定期処理に回す。
+ * 区切りの残りが来店1件分を下回ると次の来店に入らないので、1回の返事で処理する来店は多くても1件。
+ */
+export const VISIT_STAMP_REPLY_QUERY_LIMIT=500;
+export async function processVisitStampQueue(env:Env['Bindings'],scope?:{storeId?:string;visitId?:string;kind?:StampVisitKind;queryLimit?:number}) {
   if(!scope){
     try{await upgradeLegacyStampPrograms({...env,DB:withStampQueryBudget(env.DB,PROGRAM_UPGRADE_QUERY_LIMIT).db});}catch{logger.error('visit_stamps.program_upgrade_failed');}
   }
-  const db=withStampQueryBudget(dbFor(env),VISIT_QUEUE_QUERY_LIMIT).db;let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;
+  const db=withStampQueryBudget(dbFor(env),scope?.queryLimit??VISIT_QUEUE_QUERY_LIMIT).db;let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;
   try {queue=(await db.prepare(`SELECT kind,visit_id,generation FROM visit_stamp_visit_queue q
     WHERE (? IS NULL OR (q.kind='restaurant' AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=q.visit_id AND r.store_id=?)))
-    AND (? IS NULL OR (q.kind='restaurant' AND q.visit_id=?)) ORDER BY updated_at LIMIT 100`)
-    .bind(scope?.storeId??null,scope?.storeId??null,scope?.visitId??null,scope?.visitId??null).all<{kind:StampVisitKind;visit_id:string;generation:number}>()).results;}
+    AND (? IS NULL OR (q.kind='restaurant' AND q.visit_id=?)) AND (? IS NULL OR q.kind=?) ORDER BY updated_at LIMIT 100`)
+    .bind(scope?.storeId??null,scope?.storeId??null,scope?.visitId??null,scope?.visitId??null,scope?.kind??null,scope?.kind??null).all<{kind:StampVisitKind;visit_id:string;generation:number}>()).results;}
   catch {logger.error("visit_stamps.read_queue_failed");return;}
   for(const q of queue) {
     if(stampQueryBudgetLeft(db)<VISIT_QUERY_RESERVE)break;

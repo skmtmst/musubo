@@ -106,8 +106,10 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
   if(member.receipt_initialized)return;
   member.receipt_initialized=1;
   if(plan.receipt&&member.id===plan.receiptMemberId)return;
-  // 旧カードの余りを移して上の種類へ上がる時は、来店ではないので受け取りボーナスを付けない。
-  if(plan.legacyTransfer)return;
+  // 上の種類のカードに最初に載る1つで決める。旧カードの余りを移す分なら来店ではないので付けず、
+  // 引継の後ろに並んだ普通の押印なら、分けずに押した時と同じく付ける。
+  const current=plan.units!.slice(plan.cursor!).find(u=>u.remaining>0);
+  if(plan.legacyTransfer&&current?.kind!=='award')return;
   const bonus=(JSON.parse(card.settings_json) as VisitStampSettings).receiptBonus??0,id=crypto.randomUUID(),entry=crypto.randomUUID();
   wallet(card,member);
   prelude.push(db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES(?,?,?,?,'manual',?,'受け取りボーナス','@receipt-bonus',?)`).bind(entry,card.id,member.friend_id,plan.accountId,bonus,plan.at),

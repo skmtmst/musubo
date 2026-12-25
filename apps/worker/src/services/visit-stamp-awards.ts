@@ -12,7 +12,8 @@ import {stampCasGuard,type StampMember} from './visit-stamp-members.js';
 import {currentStampIssueContext,peekStampIssueContext,pendingStampOperationId,stampProgramEntryScope,stampValidSourcesSql,memberGuard,readIssueWallet,newStampIssue,insertStampIssue,type StampIssueContext} from './visit-stamp-issues.js';
 export type {StampAwardInput,StampWriteGuard,StampRestorePart,AwardPlan,AwardOperation} from './visit-stamp-operation-types.js';
 /** 1回の接触で引継・受け取りを進める書き込みの回数。1回は76文未満なので、接触1回の読み書きは約300回に収まる。 */
-export const LEGACY_TRANSFER_PAGES_PER_TOUCH=4;
+export const LEGACY_TRANSFER_PAGES_PER_TOUCH=16;
+const QUEUED_GRANT_MESSAGE='押印を受け付けました。前のカードからの引継を処理中です。［続ける］で進めてください';
 /** 自動処理の回数の区切りの中で、引継を1回進めて来店を書き終えるのに残しておく問い合わせ回数。 */
 const TRANSFER_PAGE_QUERY_RESERVE=250;
 export const stampOperationView=(o:AwardOperation):VisitStampOperationStatus=>{
@@ -44,7 +45,7 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
  const interval=stampIntervalCondition(JSON.parse(ctx.card.settings_json),at,input.kind==='paper'||receipt||legacyTransfer);
  const expiry=ctx.card.reward_rule==='balance'&&!receipt?stampExpiryExpression(JSON.parse(ctx.card.settings_json),at):{sql:'NULL',args:[] as unknown[]};
  const validSources=stampValidSourcesSql(ctx);
- const statements=[memberGuard(db,ctx,`EXISTS(SELECT 1 FROM visit_stamp_cards live JOIN visit_stamp_card_accounts a ON a.card_id=live.id WHERE live.id=? AND live.is_current=1 AND live.active=1 AND live.version=? AND a.line_account_id=?) AND (${guard?.sql??'1=1'}) AND (${validSources.sql})`,[live.id,live.version,input.accountId,...guard?.args??[],...validSources.args]),
+ const statements=[memberGuard(db,ctx,`EXISTS(SELECT 1 FROM visit_stamp_cards live JOIN visit_stamp_card_accounts a ON a.card_id=live.id WHERE live.id=? AND live.is_current=1 AND live.active=1 AND live.version=? AND a.line_account_id=?) AND (${guard?.sql??'1=1'}) AND (${validSources.sql})`,[live.id,live.version,input.accountId,...guard?.args??[],...validSources.args],!!queueAfter),
  db.prepare('INSERT OR IGNORE INTO visit_stamp_wallets(card_id,friend_id) VALUES(?,?)').bind(ctx.card.id,ctx.member.friend_id),
  stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND ${interval.sql})`,[ctx.card.id,ctx.member.friend_id,...interval.args]),
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,occurred_at,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,${expiry.sql} FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=?`)
@@ -105,8 +106,9 @@ async function initMilestoneStampWallet(db:D1Database,cardId:string,friendId:str
  let ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
  const budget={pages:LEGACY_TRANSFER_PAGES_PER_TOUCH};
  // 押印の口は引継の後ろに並べて受けられる。読むだけの口は、途中の権利を見せずに続きを次の接触へ回す。
+ // 途中の数は本当の数として見せない。読む口（お客さまの画面を含む）は進めた上で「処理中」を返し、開き直すたびに続きを進める。
  const inProgress=async(tail:string)=>{
-  if(!allowPending&&!queueable){
+  if(!queueable){
    const receipt=(await operationRead(db,tail))?.operation_key.startsWith('@receipt-bonus:');
    throw pendingOperationError(receipt?'受け取りを処理中です。同じカードをもう一度確認してください':'引継を処理中です。同じカードをもう一度確認してください',tail);
   }
@@ -162,12 +164,24 @@ async function milestoneStampState(db:D1Database,cardId:string,friendId:string,a
     if(e.message.startsWith('押印を処理中です')&&attempt<1)continue;
     if(allowPending){
      const ctx=await peekStampIssueContext(db,cardId,friendId,accountId);
-     if(ctx&&(e.code==='operation_pending'||await pendingStampOperationId(db,ctx)))return {wallet:await readIssueWallet(db,ctx,true),transferTail:null};
+     if(ctx&&!await stampTransferBusy(db,ctx)&&(e.code==='operation_pending'||await pendingStampOperationId(db,ctx)))return {wallet:await readIssueWallet(db,ctx,true),transferTail:null};
     }
    }
    throw e;
   }
  }
+}
+/** 旧カードの余りを移している途中なら、その親の操作の ID。 */
+export async function stampTransferBusy(db:D1Database,ctx:Pick<StampIssueContext,'member'>){
+ return (await db.prepare(`SELECT id FROM visit_stamp_award_operations busy WHERE busy.program_id=? AND busy.holder_key=? AND busy.status='pending' AND busy.parent_operation_id IS NULL
+  AND (substr(busy.operation_key,1,17)='@legacy-transfer:' OR substr(busy.operation_key,1,15)='@receipt-bonus:') ORDER BY rowid LIMIT 1`).bind(ctx.member.program_id,ctx.member.holder_key).first<{id:string}>())?.id??null;
+}
+/** 1回の接触と同じ量だけ、移している途中の続きを進める。まだ残れば親の操作の ID を返す。 */
+export async function advanceStampTransfer(db:D1Database,cardId:string,friendId:string,accountId:string){
+ // 区切りの残りで1段も進められない時は、読み直しだけで回数を使わずに次の回へ回す。
+ if(stampQueryBudgetLeft(db)<TRANSFER_PAGE_QUERY_RESERVE)return null;
+ try{return (await milestoneStampState(db,cardId,friendId,accountId,false,true)).transferTail;}
+ catch(e){if(e instanceof StampError&&e.status===409)return null;throw e;}
 }
 export async function milestoneStampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,allowPending=false):Promise<VisitStampWallet>{
  return (await milestoneStampState(db,cardId,friendId,accountId,allowPending)).wallet;
@@ -188,11 +202,12 @@ export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,g
     ctx=await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId);
    }
    // 引継が1回の接触で終わらない時は、押印を受けて引継の後ろに並べ、次の接触で続きから進める。
+   // 受けた押印は消えないが、途中の数は返さない。［続ける］か次の接触で引継を進め、終わった時に並べた押印が1回だけ載る。
    if(queued){
-    if((await operationRead(db,samePending!.id))!.status==='pending')return readIssueWallet(db,ctx,true);
+    if((await operationRead(db,samePending!.id))!.status==='pending')throw pendingOperationError(QUEUED_GRANT_MESSAGE,samePending!.parent_operation_id!);
    }
    const operation=await acceptStampAward(db,ctx,input,guard,false,false,undefined,undefined,tail??undefined);
-   if(tail)return readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId),true);
+   if(tail)throw pendingOperationError(QUEUED_GRANT_MESSAGE,tail);
    if(operation.status==='pending')throw pendingOperationError('押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
    return readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId));
   }catch(e){

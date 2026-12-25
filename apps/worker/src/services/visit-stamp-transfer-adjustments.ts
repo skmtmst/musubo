@@ -2,9 +2,9 @@ import {erasedStampFriendMatches,stampCorrectionAllowed} from './visit-stamp-era
 import {stampPlanJson} from './visit-stamp-plan-codec.js';
 import {completeStampInverseEntry} from './visit-stamp-inverse-plan.js';
 import {stampCasGuard,stampWriteBatch} from './visit-stamp-members.js';
-import {stampCorrectionContext,currentStampIssueContext,stampEntryCaller,memberGuard} from './visit-stamp-issues.js';
+import {stampCorrectionContext,currentStampIssueContext,stampEntryCaller,memberGuard,assertNoStampOperation} from './visit-stamp-issues.js';
 import {stampSeriesId,rawStampCard} from './visit-stamp-definition-read.js';
-import {StampError} from './visit-stamp-rules.js';
+import {StampError,pendingOperationError} from './visit-stamp-rules.js';
 interface LegacySource {card_id:string;friend_id:string;line_account_id:string;kind:string;delta:number}
 async function legacyTransferState(db:D1Database,source:LegacySource,ledgerDelta:number,capDelta=0){
  if(source.kind==='redeem')return null;
@@ -13,7 +13,9 @@ async function legacyTransferState(db:D1Database,source:LegacySource,ledgerDelta
  const targetContext=await stampCorrectionContext(db,source),ctx=targetContext?.ctx??await currentStampIssueContext(db,source.card_id,await stampEntryCaller(db,source.friend_id,source.line_account_id),source.line_account_id);
  const old=await db.prepare(`SELECT id,legacy_transfer_balance,legacy_adjustment_delta,legacy_closed_at FROM visit_stamp_series_members WHERE series_id=? AND holder_key=?`).bind(stampSeriesId(card),ctx.member.holder_key).first<{id:string;legacy_transfer_balance:number;legacy_adjustment_delta:number;legacy_closed_at:string|null}>();
  if(!old?.legacy_closed_at)return null;
- const root=await db.prepare(`SELECT id FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=? AND status='completed'`).bind(ctx.member.program_id,ctx.member.holder_key,'@legacy-transfer:'+stampSeriesId(card)).first<{id:string}>();
+ const root=await db.prepare(`SELECT id,status FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=? AND status IN('pending','completed')`).bind(ctx.member.program_id,ctx.member.holder_key,'@legacy-transfer:'+stampSeriesId(card)).first<{id:string;status:string}>();
+ // 移している途中は、移す数がまだ決まっていない。旧カードにも書かず、移し終わった後の同じ依頼で調整する。
+ if(root?.status==='pending')throw pendingOperationError('引継を処理中です。移し終わった後にもう一度確認してください',root.id);
  if(!root)return null;
  const net=await db.prepare(`SELECT COALESCE(SUM(COALESCE(a.source_delta,a.delta)),0) n FROM visit_stamp_issue_allocations a WHERE operation_id IN
  (SELECT id FROM visit_stamp_award_operations WHERE id=? UNION ALL SELECT id FROM visit_stamp_award_operations WHERE legacy_transfer_operation_id=?)`).bind(root.id,root.id).first<{n:number}>();
@@ -71,6 +73,7 @@ export async function reverseLegacyVisit(db:D1Database,id:string,guard:{sql:stri
  if(await db.prepare('SELECT 1 FROM visit_stamp_entries WHERE original_id=?').bind(id).first())return true;
  const target=await stampCorrectionContext(db,e);
  const inverse=crypto.randomUUID(),ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id);
+ await assertNoStampOperation(db,ctx);
  const adjustments=await legacyTransferAdjustment(db,e,inverse,-e.delta,'auto','来店記録の取消');
  const allowed=stampCorrectionAllowed(e);
  const statements=[stampCasGuard(db,guard.sql,guard.args),stampCasGuard(db,allowed.sql,allowed.args),
@@ -92,6 +95,7 @@ export async function restoreLegacyVisit(db:D1Database,id:string,guard:{sql:stri
  if(await db.prepare('SELECT 1 FROM visit_stamp_entries WHERE original_id=?').bind(id).first())return true;
  const target=await stampCorrectionContext(db,e);
  const ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id);
+ await assertNoStampOperation(db,ctx);
  const allowed=stampCorrectionAllowed(e);
  await stampWriteBatch(db,[stampCasGuard(db,guard.sql,guard.args),stampCasGuard(db,allowed.sql,allowed.args),
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now'))`).bind(crypto.randomUUID(),e.card_id,target?.friendId??e.friend_id,e.line_account_id,-e.delta,'restore:'+id,id,e.visit_key),

@@ -55,12 +55,23 @@ export async function currentStampIssueContext(db:D1Database,cardId:string,frien
  const ctx=await stampIssueContext(db,cardId,friendId,accountId);
  return acquiredStampContext(db,ctx,false);
 }
-export function memberGuard(db:D1Database,ctx:StampIssueContext,extra='1=1',args:unknown[]=[]){
+/** 旧カードの余りを分けて移している途中（引継・受け取りの親の操作が pending）の時に真になる条件。 */
+export function stampTransferBusySql(programColumn:string,holderColumn:string){
+ return `EXISTS(SELECT 1 FROM visit_stamp_award_operations busy WHERE busy.program_id=${programColumn} AND busy.holder_key=${holderColumn} AND busy.status='pending' AND busy.parent_operation_id IS NULL
+ AND (substr(busy.operation_key,1,17)='@legacy-transfer:' OR substr(busy.operation_key,1,15)='@receipt-bonus:'))`;
+}
+/**
+ * 同じ本人の書き込みを順番に確定する照合。旧カード・新カードへ書くまとまりは必ずこれを通す。
+ * 移している途中は、移し終わるまで書かない（取消・訂正・特典・期限・削除の待ちは、移し終わった後に同じ依頼で反映する）。
+ * 引継の後ろに押印を並べる時だけ duringTransfer を真にする。
+ */
+export function memberGuard(db:D1Database,ctx:StampIssueContext,extra='1=1',args:unknown[]=[],duringTransfer=false){
  // 種類が違う元カードの訂正と、新しいカードへの押印も同じ本人の順番で確定する。
+ const idle=duringTransfer?'1=1':`NOT ${stampTransferBusySql('?','?')}`,idleArgs=duringTransfer?[]:[ctx.member.program_id,ctx.member.holder_key];
  return db.prepare(`UPDATE visit_stamp_series_members SET program_revision=CASE WHEN program_revision=? AND
  EXISTS(SELECT 1 FROM visit_stamp_series_members current WHERE current.id=? AND current.revision=?)
- AND EXISTS(SELECT 1 FROM friends f JOIN line_accounts a ON a.id=f.line_account_id WHERE f.id=? AND f.line_account_id=? AND f.user_id IS ? AND a.tenant_id=?) AND (${extra})
- THEN program_revision+1 ELSE -1 END WHERE id=?`).bind(ctx.programMember.program_revision,ctx.member.id,ctx.member.revision,ctx.holder.friendId,ctx.holder.accountId,ctx.holder.userId,ctx.member.tenant_id,...args,ctx.programMember.id);
+ AND EXISTS(SELECT 1 FROM friends f JOIN line_accounts a ON a.id=f.line_account_id WHERE f.id=? AND f.line_account_id=? AND f.user_id IS ? AND a.tenant_id=?) AND (${extra}) AND ${idle}
+ THEN program_revision+1 ELSE -1 END WHERE id=?`).bind(ctx.programMember.program_revision,ctx.member.id,ctx.member.revision,ctx.holder.friendId,ctx.holder.accountId,ctx.holder.userId,ctx.member.tenant_id,...args,...idleArgs,ctx.programMember.id);
 }
 export function newStampIssue(memberId:string,card:CardRow,ordinal:number,at:string,predecessor:string|null):StampIssue{
  const settings=JSON.parse(card.settings_json) as VisitStampSettings;
