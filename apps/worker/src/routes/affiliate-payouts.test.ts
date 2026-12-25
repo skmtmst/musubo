@@ -26,6 +26,7 @@ const notifier = {
   notifyAffiliate: vi.fn(),
   buildAffiliateStatementOutboundMeta: vi.fn(),
   affiliateStatementNoticeKey: vi.fn(async () => 'notice-key'),
+  currentStatementNotice: vi.fn(async () => ({ key: 'notice-key', extendedUntil: null })),
   deliverAffiliateStatementNotice: vi.fn(),
 };
 
@@ -294,9 +295,13 @@ describe('affiliate payout and statement API', () => {
       env,
       affiliateId: 'affiliate-1',
       mode: 'initial',
-      text: expect.stringContaining('¥5,000'),
+      text: expect.any(Function),
     }));
-    const notice = notifier.deliverAffiliateStatementNotice.mock.calls[0][0].text as string;
+    // 知らせの文は、延ばした期限から作る関数で渡る。作った時（期限を延ばしていない時）の文を確かめる。
+    const notice = (notifier.deliverAffiliateStatementNotice.mock.calls[0][0].text as (until: string | null) => string)(null);
+    expect(notice).toContain('支払明細を発行しました。');
+    expect(notice).toContain('¥5,000');
+    expect(notice).not.toContain('開けるようにしました');
     expect(notice).toContain('/liff/statements/statement-1');
     expect(notice).not.toMatch(/signature=|lineAccessToken=/);
 

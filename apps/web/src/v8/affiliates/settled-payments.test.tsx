@@ -519,7 +519,7 @@ it.each([
   ['返事が途切れ、延びていた', lost, extended(), /期限を延ばせたか、確認できませんでした/, 0],
   ['返事が途切れ、延びていなかった', lost, expired(), /期限を延ばせたか、確認できませんでした/, 1],
   ['ほかの人が先に延ばしていた', () => json({ success: false, code: 'STATEMENT_EXPIRY_CHANGED', error: '明細の期限が、画面で見た時から変わっています。期限は延ばしていません。読み直してください' }, 409), extended(), /期限は延ばしていません/, 0],
-])('%s時は、読み直した今の状態を出し、勝手に送り直さない', async (_name, answer, after, notice, buttons) => {
+])('%s時は、読み込んだ今の状態を出し、勝手に送り直さない', async (_name, answer, after, notice, buttons) => {
   server.items = [expired()]
   server.extend = () => { server.items = [after]; return answer() }
   show()
