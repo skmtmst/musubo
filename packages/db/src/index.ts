@@ -1157,16 +1157,17 @@ export type {
 } from './tenant-billing';
 export {
   getTenantRetention, listTenantsDueForPurge, markExpiredTrialRetentionAnchors, markTenantDataPurged, recordTenantDataPurgeAudit, requestTenantDataPurge,
-  retentionCutoff,
+  retentionCutoff, tenantDueForPurgeCondition,
 } from './tenant-data-retention';
 export type {
   TenantDataPurgeAuditInput, TenantRetention,
 } from './tenant-data-retention';
 export {
-  RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, purgeTablesChildFirst, retentionTableNames, tenantScopeCondition,
+  PURGE_CYCLE_BREAKS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, orderPurgeTables, purgeKeepReferencedCondition,
+  purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, tenantScopeCondition,
 } from './data-retention-tables';
 export type {
-  RetentionCategory, RetentionScope, RetentionTable,
+  PurgeCycleBreak, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,
 } from './data-retention-tables';
 export {
   BILLING_INVOICES_LAST_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,

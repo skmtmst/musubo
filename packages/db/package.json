@@ -20,7 +20,9 @@
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm run generate:bootstrap",
     "generate:bootstrap": "node ./scripts/generate-bootstrap.mjs",
-    "check:bootstrap": "node ./scripts/generate-bootstrap.mjs --check"
+    "check:bootstrap": "node ./scripts/generate-bootstrap.mjs --check",
+    "generate:retention-fk": "node ./scripts/generate-retention-foreign-keys.mjs",
+    "check:retention-fk": "node ./scripts/generate-retention-foreign-keys.mjs --check"
   },
   "dependencies": {
     "@line-crm/shared": "workspace:*"

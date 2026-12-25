@@ -1,4 +1,5 @@
 import manifest from './data-retention-tables.json';
+import foreignKeyManifest from './data-retention-foreign-keys.json';
 
 /**
  * 退会後の顧客データ削除（★36-2）で、bootstrap.sql の表を1つずつ分類した表。
@@ -50,18 +51,125 @@ export function retentionTableNames(): string[] {
   return Object.keys(RETENTION_TABLES);
 }
 
+/** bootstrap.sql の外部キー1本。子の列が親の列を指す。 */
+export interface RetentionForeignKey {
+  child: string;
+  parent: string;
+  columns: string[];
+  parentColumns: string[];
+  onDelete: string;
+}
+
+/** 外部キーの一覧。scripts/generate-retention-foreign-keys.mjs が bootstrap.sql から作る。 */
+export const RETENTION_FOREIGN_KEYS: ReadonlyArray<RetentionForeignKey> = Object.entries(
+  foreignKeyManifest as Record<string, string[][]>,
+).flatMap(([child, edges]) => edges.map(([parent, columns, parentColumns, onDelete]) => ({
+  child, parent, columns: columns.split(','), parentColumns: parentColumns.split(','), onDelete,
+})));
+
+/**
+ * 表どうしが互いを指し合う所の切り方。ここに書いた外部キーだけ、順番の決まりから外す。
+ *
+ * table … 先に消す表。referrer … その表を指している表。columns … referrer の指す列。
+ * clear が有る物は、table の行を消すのと同じ batch で referrer の列を空にする（`?` は統括ID）。
+ * clear が無い物は、削除時に SQLite が列を空にする（ON DELETE SET NULL）か、
+ * 指している行ごと消す（ON DELETE CASCADE。行を選ぶ条件が table 側をたどる紐づけの表だけ）。
+ *
+ * ここに無い輪が外部キーに現れたら purgeTablesChildFirst が投げる（試験が落ちる）。
+ */
+export interface PurgeCycleBreak {
+  table: string;
+  referrer: string;
+  columns: string[];
+  clear?: string;
+}
+
+const LINE_ACCOUNT_OF_TENANT = 'line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = ?)';
+
+export const PURGE_CYCLE_BREAKS: ReadonlyArray<PurgeCycleBreak> = [
+  { table: 'hq_template_versions', referrer: 'hq_templates', columns: ['current_version_id'], clear: 'tenant_id = ?' },
+  { table: 'action_score_rule_versions', referrer: 'action_score_rule_sets', columns: ['current_draft_version_id', 'current_published_version_id'], clear: LINE_ACCOUNT_OF_TENANT },
+  { table: 'automation_versions', referrer: 'automation_definitions', columns: ['current_draft_version_id', 'current_published_version_id'], clear: LINE_ACCOUNT_OF_TENANT },
+  { table: 'common_action_versions', referrer: 'common_actions', columns: ['current_draft_version_id', 'current_published_version_id'], clear: LINE_ACCOUNT_OF_TENANT },
+  { table: 'mileage_reward_versions', referrer: 'mileage_rewards', columns: ['current_draft_version_id', 'current_published_version_id'], clear: LINE_ACCOUNT_OF_TENANT },
+  { table: 'banner_images', referrer: 'banner_generations', columns: ['reference_image_id'], clear: 'tenant_id = ?' },
+  { table: 'staff_members', referrer: 'line_accounts', columns: ['created_by_staff_id'] },
+  { table: 'webinar_video_assets', referrer: 'webinars', columns: ['video_asset_id'] },
+  // 回答フォームは利用アカウントの紐づけをたどって選ぶので、紐づけより先に消し、紐づけは連鎖で消える。
+  { table: 'forms', referrer: 'form_accounts', columns: ['form_id'] },
+  // 原本と版の画像を消し終えるまで統括台帳を残し、台帳は原本の行と一緒に連鎖で消える。
+  { table: 'media', referrer: 'hq_media', columns: ['media_id'] },
+];
+
+/** 親の表ごとの、その表を指す外部キー。一覧は固定なので1回だけ作る。 */
+let edgesByParent: Map<string, RetentionForeignKey[]> | null = null;
+function edgesPointingAt(table: string): RetentionForeignKey[] {
+  if (!edgesByParent) {
+    edgesByParent = new Map();
+    for (const edge of RETENTION_FOREIGN_KEYS) {
+      const list = edgesByParent.get(edge.parent) ?? [];
+      list.push(edge);
+      edgesByParent.set(edge.parent, list);
+    }
+  }
+  return edgesByParent.get(table) ?? [];
+}
+
+function isCycleBreak(edge: RetentionForeignKey): boolean {
+  return PURGE_CYCLE_BREAKS.some((cut) => cut.table === edge.parent && cut.referrer === edge.child
+    && cut.columns.some((column) => edge.columns.includes(column)));
+}
+
+/**
+ * 表を「先に消す物から」並べる。edges は [先に消す表, 後に消す表]。
+ * 同時に消せる表どうしは名前の順にする。輪が残ったら、関わる表の名前を付けて投げる。
+ */
+export function orderPurgeTables(tables: readonly string[], edges: ReadonlyArray<readonly [string, string]>): string[] {
+  const known = new Set(tables);
+  const later = new Map<string, Set<string>>(tables.map((name) => [name, new Set<string>()]));
+  const waiting = new Map<string, number>(tables.map((name) => [name, 0]));
+  for (const [first, second] of edges) {
+    if (first === second || !known.has(first) || !known.has(second)) continue;
+    const set = later.get(first)!;
+    if (set.has(second)) continue;
+    set.add(second);
+    waiting.set(second, waiting.get(second)! + 1);
+  }
+  const ready = tables.filter((name) => waiting.get(name) === 0).sort();
+  const order: string[] = [];
+  while (ready.length) {
+    const name = ready.shift()!;
+    order.push(name);
+    for (const next of later.get(name)!) {
+      const left = waiting.get(next)! - 1;
+      waiting.set(next, left);
+      if (left === 0) {
+        const at = ready.findIndex((other) => other > next);
+        ready.splice(at < 0 ? ready.length : at, 0, next);
+      }
+    }
+  }
+  if (order.length < tables.length) {
+    const stuck = tables.filter((name) => waiting.get(name)! > 0).sort();
+    throw new Error(`消す順番に輪があります。PURGE_CYCLE_BREAKS に切り方を足してください: ${stuck.join(', ')}`);
+  }
+  return order;
+}
+
 /**
  * 削除対象の表を「子が先、親が後」の順に並べる。
  *
- * 親を先に消すと、子の行が親をたどれなくなって消し残る。
- * たどる先を数えて、深い表から順に返す。
+ * 親を先に消すと、子の外部キーに拒まれて止まるか、親の連鎖で子がまとめて消える
+ * （1回の行数の上限が効かず、子の画像の鍵も読まれずに消える）。
+ * だから bootstrap.sql の外部キーの向き（子 → 親）を全部守って並べる。
+ * そのうえで、行を選ぶ条件が親をたどる表（所属の道すじ）と、版を指す表を、
+ * たどる先より先に消す。
  *
  * parent の親だけでなく、lineAccount で紐づく表も line_accounts より
  * 先に消す。line_accounts 自身も削除対象なので、先に消してしまうと
  * 「そのアカウントの行」を選ぶ条件が何も選べなくなって消し残る。
  */
 export function purgeTablesChildFirst(): string[] {
-  const depth = new Map<string, number>();
   /** その表の行を選ぶために、まだ残っていないといけない表。 */
   const scopeDependencies = (name: string): string[] => {
     // 第2弾の参照を残したまま親の組・申込を先に消さない。
@@ -127,27 +235,46 @@ export function purgeTablesChildFirst(): string[] {
   const dependsOn = (name: string): string[] => [
     ...scopeDependencies(name), ...(versionDependencies[name] ?? []),
   ];
-  const measure = (name: string, seen: Set<string>): number => {
-    const cached = depth.get(name);
-    if (cached !== undefined) return cached;
-    // 親子の輪があっても止まるようにする。実際の schema には無いが、将来の追加で壊さない。
-    if (seen.has(name)) return 0;
-    const parents = dependsOn(name);
-    if (!parents.length) {
-      depth.set(name, 0);
-      return 0;
-    }
-    seen.add(name);
-    const value = Math.max(...parents.map(parent => measure(parent, new Set(seen)))) + 1;
-    seen.delete(name);
-    depth.set(name, value);
-    return value;
-  };
-  return Object.keys(RETENTION_TABLES)
-    .filter((name) => RETENTION_TABLES[name].category === 'purge')
-    .map((name) => ({ name, depth: measure(name, new Set()) }))
-    .sort((a, b) => b.depth - a.depth || a.name.localeCompare(b.name))
-    .map((entry) => entry.name);
+  const tables = Object.keys(RETENTION_TABLES).filter((name) => RETENTION_TABLES[name].category === 'purge');
+  const edges: Array<readonly [string, string]> = [];
+  for (const name of tables) for (const parent of dependsOn(name)) edges.push([name, parent]);
+  for (const edge of RETENTION_FOREIGN_KEYS) {
+    if (!isCycleBreak(edge)) edges.push([edge.child, edge.parent]);
+  }
+  return orderPurgeTables(tables, edges);
+}
+
+/** その表の行を、別の行がまだ指していて消すと拒まれる/残す記録が消える外部キー。 */
+function keepingReferences(table: string): RetentionForeignKey[] {
+  return edgesPointingAt(table).filter((edge) => {
+    if (isCycleBreak(edge)) return false;
+    if (edge.onDelete === 'NO ACTION' || edge.onDelete === 'RESTRICT' || edge.onDelete === 'SET DEFAULT') return true;
+    // 残す記録（監査・支払・審査）を親の連鎖で消さない。
+    return edge.onDelete === 'CASCADE' && edge.child !== table && RETENTION_TABLES[edge.child]?.category === 'retain';
+  });
+}
+
+/**
+ * 消す行の条件に足す「まだ指されている行は残す」条件。先頭に ` AND ` が付く（無ければ空）。
+ *
+ * 子の表は先に消し終えているので、ここで残るのは
+ *   - 残す記録（retain）や基盤の表（global）が指している行
+ *   - 別の統括の行が指している行
+ *   - 同じ表の別の行が指している行（訂正・取り消しの元）。指す側が消えれば、次の文で消える
+ * のどれか。指されたまま消すと外部キーに拒まれて削除全体が止まるか、残すべき記録が消える。
+ * `?` は使わない。
+ */
+export function purgeKeepReferencedCondition(table: string): string {
+  return keepingReferences(table).map((edge) => {
+    const match = edge.columns.map((column, index) => `purge_ref.${column} = ${table}.${edge.parentColumns[index]}`);
+    if (edge.child === table) match.push(`purge_ref.rowid <> ${table}.rowid`);
+    return ` AND NOT EXISTS (SELECT 1 FROM ${edge.child} AS purge_ref WHERE ${match.join(' AND ')})`;
+  }).join('');
+}
+
+/** 同じ表の別の行が指していて、指す側から順に消す必要がある表か。 */
+export function purgeTableReferencesItself(table: string): boolean {
+  return keepingReferences(table).some((edge) => edge.child === table);
 }
 
 /**

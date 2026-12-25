@@ -93,6 +93,20 @@ export function retentionCutoff(now: string | Date = new Date()): string {
 }
 
 /**
+ * 今この統括の顧客データを消してよいか、を表す条件。
+ *
+ * 削除対象の取り出しと、削除の1文ごとの確かめで同じ物を使う。
+ * 削除の途中で契約に戻った統括を、その後の文が消さないようにするため。
+ * `?` は2つで、順に「今の時刻」「保存期限の境目（retentionCutoff）」を入れる。
+ */
+export function tenantDueForPurgeCondition(alias = 'tenants'): string {
+  return `${alias}.data_purged_at IS NULL
+          AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND ${alias}.trial_ends_at IS NOT NULL AND ${alias}.trial_ends_at < ?))
+          AND (${alias}.purge_requested_at IS NOT NULL
+               OR (${alias}.retention_anchor_at IS NOT NULL AND ${alias}.retention_anchor_at < ?))`;
+}
+
+/**
  * 顧客データを消すべき統括を取り出す。
  *
  * 対象は2通り。
@@ -114,10 +128,7 @@ export async function listTenantsDueForPurge(
     .prepare(
       `SELECT ${RETENTION_COLUMNS}
          FROM tenants
-        WHERE data_purged_at IS NULL
-          AND (plan_status = 'canceled' OR (plan_status = 'trialing' AND trial_ends_at IS NOT NULL AND trial_ends_at < ?))
-          AND (purge_requested_at IS NOT NULL
-               OR (retention_anchor_at IS NOT NULL AND retention_anchor_at < ?))
+        WHERE ${tenantDueForPurgeCondition()}
         ORDER BY CASE WHEN EXISTS (
           SELECT 1 FROM audit_events ae WHERE ae.tenant_id = tenants.id
             AND ae.action = 'tenant_data.purge_failed' AND ae.created_at >= ?
@@ -129,16 +140,20 @@ export async function listTenantsDueForPurge(
   return result.results ?? [];
 }
 
-/** 全ての表を消し終えた統括に印を付ける。次の回からは対象にならない。 */
+/**
+ * 全ての表を消し終えた統括に印を付ける。次の回からは対象にならない。
+ * 削除の途中で契約に戻った統括には付けない。付けたかどうかを返す。
+ */
 export async function markTenantDataPurged(
   db: D1Database,
   tenantId: string,
   now: string = jstNow(),
-): Promise<void> {
-  await db
-    .prepare('UPDATE tenants SET data_purged_at = ?, updated_at = ? WHERE id = ?')
-    .bind(now, now, tenantId)
+): Promise<boolean> {
+  const result = await db
+    .prepare(`UPDATE tenants SET data_purged_at = ?, updated_at = ? WHERE id = ? AND ${tenantDueForPurgeCondition()}`)
+    .bind(now, now, tenantId, now, retentionCutoff(now))
     .run();
+  return (result.meta?.changes ?? 0) > 0;
 }
 
 export interface TenantDataPurgeAuditInput {
