@@ -2323,6 +2323,7 @@
 - [共通入力・選択部品の見た目の上書き整理（第4弾）の反映履歴](release-log/unreleased/611-kenta-field-classname-4.md) — 反映履歴、確認 2026-12-21。
 - [分析・NEN配信・マイル・統括などの状態ラベルを共通形式にそろえた反映履歴](release-log/unreleased/623-kenta-status-badge-2-1221.md) — 反映履歴、確認 2026-12-21。
 - [各画面の状態ラベルを共通形式にそろえた反映履歴](release-log/unreleased/601-kenta-status-badge-1220.md) — 反映履歴、確認 2026-12-20。
+- [オートメーションの保存済み手順保持・自動エラー報告・リマインダ自動確認の修正履歴](release-log/unreleased/0000-kenta-later-small-1226.md) — 反映履歴、確認 2026-12-26。
 - [監査ログ・アカウント引き継ぎ・受信箱の修正履歴](release-log/unreleased/613-kenta-d17-d13-rest.md)
 - [マイルのたまる決めごとの編集で読み込み失敗と案内表示を整えた反映履歴](release-log/unreleased/598-kenta-mileage-edit-ready.md) — 反映履歴、確認 2026-12-20。
 - [統括画像の保存途中の残りと予約容量の回収履歴](release-log/unreleased/606-kenta-hq-media-deferred.md) — 反映履歴、確認 2026-12-21。
