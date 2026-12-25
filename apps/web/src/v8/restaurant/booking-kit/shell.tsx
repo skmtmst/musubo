@@ -301,7 +301,12 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
 
   if (bare) {
     return (
-      <div data-design-node={boardId} className={styles.page} data-list-skeleton={layout === 'ledger' ? 'templates' : undefined}>
+      <div
+        data-design-node={boardId}
+        data-restaurant-fusion={templateHeading || undefined}
+        data-list-skeleton={layout === 'ledger' && !templateHeading ? 'templates' : undefined}
+        className={styles.page}
+      >
         {noticeBand}
         {content}
       </div>

@@ -407,6 +407,11 @@
   color: var(--color-accent-deep);
 }
 
+.friendPhone {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 .friendAllergyDanger {
   color: var(--color-danger);
   font-weight: 700;

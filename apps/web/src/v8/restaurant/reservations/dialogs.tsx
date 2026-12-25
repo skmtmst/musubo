@@ -251,8 +251,8 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             <Field label="お名前" htmlFor="rs-edit-name" error={fields.error('name')} requirement={fields.requirement('name')}>
               <SaveErrorField names={["customerName","draft.customerName","customer_name","draft.customer_name"]}><TextField id="rs-edit-name" invalid={fields.invalid('name')} required readOnly={!canWrite} value={draft.customerName} onChange={(event) => setDraft({ ...draft, customerName: event.target.value })} /></SaveErrorField>
             </Field>
-            <Field label="電話番号" htmlFor="rs-edit-phone" error={fields.error('phone')}>
-              <SaveErrorField names={["customerPhone","draft.customerPhone","customer_phone","draft.customer_phone"]}><TextField id="rs-edit-phone" invalid={fields.invalid('phone')} readOnly={!canWrite} placeholder={storeDevice ? (reservation.customer_phone ? `現在 ${maskPhone(reservation.customer_phone)}（変更時のみ）` : '変更するときだけ入力') : undefined} value={draft.customerPhone} onChange={(event) => setDraft({ ...draft, customerPhone: event.target.value })} /></SaveErrorField>
+            <Field label="電話番号" htmlFor="rs-edit-phone" error={fields.error('phone')} note={storeDevice && canWrite ? '変える時だけ入力してください' : undefined}>
+              <SaveErrorField names={["customerPhone","draft.customerPhone","customer_phone","draft.customer_phone"]}><TextField id="rs-edit-phone" invalid={fields.invalid('phone')} readOnly={!canWrite} placeholder={storeDevice ? (reservation.customer_phone ? `現在 ${maskPhone(reservation.customer_phone)}` : '未登録') : undefined} value={draft.customerPhone} onChange={(event) => setDraft({ ...draft, customerPhone: event.target.value })} /></SaveErrorField>
             </Field>
           </div>
           <div className={styles.pair}>

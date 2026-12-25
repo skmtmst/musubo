@@ -479,6 +479,7 @@ describe('今日の予約・右端56px帯・座席表とPC画面の不変性', (
     expect(within(axisGroup).queryByRole('button', { name: '月' })).toBeNull()
     expect(screen.queryByRole('button', { name: '印刷' })).toBeNull()
     expect(screen.queryByText('つながる先')).toBeNull()
+    expect(screen.getByText('・承認待ちが 1 件（見本 鈴木さん・LINE）')).toBeTruthy()
 
     // 1080幅相当（useSideRail=false）でも店舗端末では右端の data-today-rail に畳める
     const side = screen.getByRole('region', { name: '今日の確認' })
@@ -630,7 +631,7 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     const allergyApiSpy = vi.spyOn(api.accountSettings, 'getAllergyOptions')
     vi.spyOn(restaurantTestApi, 'customerSearch').mockResolvedValue({
       success: true,
-      data: [{ name: '見本 木村', phone: '09000009012', lineUid: 'U-kimura' }],
+      data: [{ name: '見本 木村', phone: '***-****-9012', lineUid: 'U-kimura' }],
     })
     vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
       success: true,
@@ -671,6 +672,7 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
       target: { value: '09000009012' },
     })
     const friendBtn = await screen.findByRole('button', { name: /見本 木村 さま/ })
+    expect(within(friendBtn).getByText('***-****-9012').tagName).toBe('SPAN')
     fireEvent.click(friendBtn)
     expect(screen.getByText('現在：未選択（未回答）')).toBeTruthy()
 
@@ -1170,7 +1172,8 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
 
     const phoneField = screen.getByLabelText('電話番号') as HTMLInputElement
     expect(phoneField.value).toBe('')
-    expect(phoneField.placeholder).toContain('***-****-5678')
+    expect(phoneField.placeholder).toBe('現在 ***-****-5678')
+    expect(screen.getByText('変える時だけ入力してください')).toBeTruthy()
 
     // 番号欄を触らず名前だけ直して保存すると customerPhone 鍵を送らない（D1の既存番号を上書きしない）
     fireEvent.change(screen.getByLabelText(/お名前/), { target: { value: '見本 山田太郎' } })

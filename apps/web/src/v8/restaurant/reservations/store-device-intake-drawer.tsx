@@ -873,7 +873,10 @@ export default function StoreDeviceIntakeDrawer({
                           >
                             {allergyInfo.text}
                           </span>
-                          <span>{` ／ ${maskPhone(friend.phone) || 'LINE連携済み'}`}</span>
+                          <span>{' ／ '}</span>
+                          <span className={styles.friendPhone}>
+                            {maskPhone(friend.phone) || 'LINE連携済み'}
+                          </span>
                         </div>
                       </div>
                       {picked ? <StatusBadge tone="success">選択中</StatusBadge> : null}

@@ -433,8 +433,12 @@ html:root[data-store-device='true'] .panel {
   --text-callout: 15px;
   --polish-text-support: 14px;
   --tpl-badge-h: 24px;
+  border-radius: 16px 0 0 16px;
 }
-html:root[data-store-device='true'] .panel.panel .header {
+html:root[data-store-device='true'] .panel[data-width='editor'] {
+  width: min(520px, 100%);
+}
+html:root[data-store-device='true'] .panel.panel:not(.inline) .header {
   padding: 14px 20px;
 }
 html:root[data-store-device='true'] .panel.panel .title {
@@ -442,10 +446,10 @@ html:root[data-store-device='true'] .panel.panel .title {
   font-weight: 700;
   line-height: 1.35;
 }
-html:root[data-store-device='true'] .panel.panel .body {
+html:root[data-store-device='true'] .panel.panel:not(.inline) .body {
   padding: 14px 20px;
 }
-html:root[data-store-device='true'] .panel.panel .footer {
+html:root[data-store-device='true'] .panel.panel:not(.inline) .footer {
   padding: 12px 20px;
 }
 html:root[data-store-device='true'] .panel .close {
