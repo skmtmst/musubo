@@ -18,8 +18,8 @@ export async function existingRankTagNames(
 }
 
 export type RankTagTarget<T extends { name: string; tag_id: string | null }> =
-  | { rank: T; tagId: string; globalTagName: null }
-  | { rank: T; tagId: null; globalTagName: string };
+  | { kind: 'existing'; rank: T; tagId: string }
+  | { kind: 'global'; rank: T; tagName: string };
 
 /**
  * 保存後の各ランクがどのタグを使うかを決める。
@@ -32,8 +32,8 @@ export async function decideRankTagTargets<T extends { name: string; tag_id: str
   const existing = await existingRankTagNames(db, ranks.map((rank) => rank.tag_id));
   return ranks.map((rank) => {
     if (rank.tag_id && existing.has(rank.tag_id)) {
-      return { rank, tagId: rank.tag_id, globalTagName: null };
+      return { kind: 'existing', rank, tagId: rank.tag_id };
     }
-    return { rank, tagId: null, globalTagName: rankTagName(rank.name.trim()) };
+    return { kind: 'global', rank, tagName: rankTagName(rank.name.trim()) };
   });
 }

@@ -65,8 +65,8 @@ async function attachableTagIds(
   const ids = new Set<string>();
   const globalNames = new Set<string>();
   for (const target of targets) {
-    if (target.tagId) ids.add(target.tagId);
-    else globalNames.add(target.globalTagName);
+    if (target.kind === 'existing') ids.add(target.tagId);
+    else globalNames.add(target.tagName);
   }
   for (const globalName of globalNames) {
     const tag = await findTagByNormalizedName(db, globalName, null);

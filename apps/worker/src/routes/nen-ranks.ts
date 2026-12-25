@@ -105,11 +105,11 @@ async function ensureRankTags(db: D1Database, ranks: NenRankSetting[], now: stri
   const targets = await decideRankTagTargets(db, ranks);
   const result: NenRankSetting[] = [];
   for (const target of targets) {
-    if (target.tagId) {
+    if (target.kind === 'existing') {
       result.push(target.rank);
       continue;
     }
-    const tag = await findOrCreateGlobalTag(db, { name: target.globalTagName, color: '#10B981' });
+    const tag = await findOrCreateGlobalTag(db, { name: target.tagName, color: '#10B981' });
     await setNenRankTagId(db, target.rank.id, tag.id, now);
     result.push({ ...target.rank, tag_id: tag.id });
   }
