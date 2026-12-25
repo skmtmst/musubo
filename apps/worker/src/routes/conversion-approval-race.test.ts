@@ -313,6 +313,30 @@ describe('LINE の知らせだけが済まない時', () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
+  it('送信の記録が済んでいない間に送信の印だけが外れても、知らせを送り直さない', async () => {
+    push.mockRejectedValueOnce(lineError(500));
+    await single('approved', 'pending');
+    expect(sendRecord()).toMatchObject({ status: 'unknown' });
+    sqlite.raw.exec('UPDATE conversion_events SET approval_notified_generation = NULL');
+    await single('approved', 'approved');
+    await noticeOnly();
+    expect([push.mock.calls.length, sendRecord()?.status]).toEqual([1, 'unknown']);
+  });
+
+  it('同じ店の番号でも、別の組織の紹介者の知らせは、一覧に出さず、送り直さない', async () => {
+    sqlite.raw.exec(`
+      INSERT INTO tenants (id, name) VALUES ('tenant-2', '別の組織');
+      INSERT INTO affiliates (id, name, code, friend_id, tenant_id, line_account_id, notify_on_conversion) VALUES ('aff-t2', '別組織の紹介者', 'CODE2', 'fr-1', 'tenant-2', 'acc-1', 1);
+      INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, created_at)
+        VALUES ('ev-t2', 'cp-1', 'fr-1', 'aff-t2', 'ref', 'approved', '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z');
+      INSERT INTO outbound_send_requests (idempotency_key, channel, resource_id, payload_hash, line_account_id, status, attempt_count, retryable, failure_code, last_failed_at, created_at, updated_at)
+        VALUES ('k-t2', 'line', 'affiliate-approval:ev-t2:2026-09-01T00:00:00.000Z', 'h', 'acc-1', 'failed', 1, 1, 'LINE_REFUSED', '2026-09-01', '2026-09-01', '2026-09-01')`);
+    const shown = await list();
+    expect([shown.notices.count, JSON.stringify(shown)]).toEqual([0, expect.not.stringContaining('別組織')]);
+    expect((await send(`${BASE}/ev-t2/retry`, 'POST', { lineAccountId: 'acc-1' })).status).toBe(404);
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('まとめて承認：届いたか分からない成果を、済んだ物と分けて知らせる', async () => {
     push.mockRejectedValueOnce(lineError(500));
     expect((await bulk('approved', 'pending')).body.data).toMatchObject({ succeeded: ['ev'], failed: [], noticeUnknown: ['ev'] });
