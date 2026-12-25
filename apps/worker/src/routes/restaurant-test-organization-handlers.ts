@@ -31,7 +31,7 @@ import { listMediaVerifications, startMediaVerification } from '../services/rest
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
-import { filterRowsByStoreIds, sanitizeRestaurantMembershipRow, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
+import { filterRowsByStoreIds, sanitizeRestaurantApprovalRows, sanitizeRestaurantMembershipRow, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context, Next } from 'hono';
 
 export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
@@ -366,14 +366,14 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       organization: publicOrganization(organization),
       stores: storesWithLineStatus,
       memberships: sanitizedMemberships,
-      approvals: filterRowsByStoreIds(approvals.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null)),
+      approvals: sanitizeRestaurantApprovalRows(c, filterRowsByStoreIds(approvals.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null))),
       reservations: sanitizedReservations,
       reservationTotal: reservationTotal?.total ?? 0,
       tables: filteredTables,
       inventory: filterRowsByStoreIds(inventory.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')).map((slot) => ({ ...slot, total_capacity: filteredTables
         .filter((table) => table.store_id === slot.store_id && table.is_active === 1)
         .reduce((total, table) => total + Number(table.max_capacity), 0) })),
-      menuItems: filterRowsByStoreIds(menuItems.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
+      menuItems: filterRowsByStoreIds(menuItems.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')).map((row) => sanitizeRestaurantMenuItemRow(c, row)),
       connectors: filterRowsByStoreIds(connectors.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
       reviews: filterRowsByStoreIds(reviews.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
       posts: filterRowsByStoreIds(posts.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),

@@ -32,7 +32,7 @@ import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { authenticatedTenantId, hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
-import { filterRowsByStoreIds, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
+import { filterRowsByStoreIds, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
 function duplicateTableCode(c: Context<Env>) {
@@ -425,7 +425,7 @@ export const get__api_restaurant_test_menus_11 = async (c: Context<Env, "/api/re
     ORDER BY m.kind, m.name`).bind(organization.id, organization.scopedStoreId, organization.scopedStoreId, storeId, storeId).all<Record<string, unknown>>(),
     visibleRestaurantStoreIds(c, organization.id, organization.scopedStoreId),
   ]);
-  return c.json({ success: true, data: filterRowsByStoreIds(rows.results, allowedStoreIds, (row) => String(row.store_id ?? '')) });
+  return c.json({ success: true, data: filterRowsByStoreIds(rows.results, allowedStoreIds, (row) => String(row.store_id ?? '')).map((row) => sanitizeRestaurantMenuItemRow(c, row)) });
 };
 
 export const delete__api_restaurant_test_menus_id_12 = async (c: Context<Env, "/api/restaurant-test/menus/:id">) => {
@@ -471,9 +471,9 @@ export const delete__api_restaurant_test_menus_id_12 = async (c: Context<Env, "/
       AND NOT EXISTS (SELECT 1 FROM style_starter_sets f, json_tree(f.definition_json) j WHERE j.key='courseId' AND j.value=rt_menu_items.id)` )
       .bind(menu.id,menu.store_id,body.expectedVersion ?? null,body.expectedVersion ?? null).run();
     if (!result.meta.changes) {
-      const latest = await db.prepare('SELECT * FROM rt_menu_items WHERE id = ? AND store_id = ?').bind(menu.id, menu.store_id).first<{ confirmation_revision: number }>();
+      const latest = await db.prepare('SELECT * FROM rt_menu_items WHERE id = ? AND store_id = ?').bind(menu.id, menu.store_id).first<Record<string, unknown> & { confirmation_revision: number }>();
       if (!latest) return c.json({ success: false, error: 'すでに削除されています' }, 404);
-      if (body.expectedVersion !== undefined && latest.confirmation_revision !== body.expectedVersion) return c.json({ success: false, code: 'menu_confirmation_conflict', error: 'メニューが変更されました。最新の内容を確認してください', data: latest }, 409);
+      if (body.expectedVersion !== undefined && latest.confirmation_revision !== body.expectedVersion) return c.json({ success: false, code: 'menu_confirmation_conflict', error: 'メニューが変更されました。最新の内容を確認してください', data: sanitizeRestaurantMenuItemRow(c, latest) }, 409);
     }
     if (!result.meta.changes) return c.json({ success: false, code:'resource_in_use', error: '予約やフォーム、設定などで使われているメニューは削除できません。停止してください' }, 409);
     auditLog(c,'restaurant.menu.delete',{id:menu.id,kind:'rt_menu_item'});

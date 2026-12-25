@@ -24,7 +24,7 @@ import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.j
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { isRestaurantReservationSource, validateInboundReservation } from '../services/restaurant-test.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
-import { shouldRestrictRestaurantReservationPii } from './restaurant-privacy.js';
+import { shouldRestrictRestaurantReservationPii, stripStoreDeviceReservationMoney } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
@@ -206,14 +206,14 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
     : { sent: false, reason: 'not_requested' };
   return c.json({
     success: true,
-    data: {
+    data: stripStoreDeviceReservationMoney(c, {
       ...saved,
       ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id),
       source: body.source === 'phone' ? 'phone' : 'manual',
       entryPoint: body.entryPoint === 'other' ? 'other' : null,
       syncDirection: 'inbound_only',
       lineNotice,
-    },
+    }),
   }, 201);
 };
 
@@ -295,7 +295,7 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
   const lineNotice = body.notifyLine === true ? await sendRestaurantLineConfirmation(c,{reservationId:saved.id,storeId,tenantId:organization.tenant_id??DEFAULT_TENANT_ID,lineUid:checked.value.lineUid??null,startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,courseId:checked.value.courseId??null,status:'visited'}) : {sent:false,reason:'not_requested'};
-  return c.json({ success: true, data: { ...saved, ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id), status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice } }, 201);
+  return c.json({ success: true, data: stripStoreDeviceReservationMoney(c, { ...saved, ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id), status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice }) }, 201);
 };
 
 export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<Env, "/api/restaurant-test/reservations/:id">) => {
@@ -439,7 +439,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
       WHERE id = ? AND customer_version = ? AND staff_memo IS ?`)
       .bind(staffMemo, current.id, Number(body.expectedVersion), expectedStaffMemo).run();
     if (!saved.meta.changes) return c.json({ success: false, error: 'ほかの人が変更しました。最新を読み込んでください', code: 'version_conflict' }, 409);
-    return c.json({ success: true, data: { id: current.id, version: current.customer_version, ...await reservationDiningDetails(dbFor(c.env, current.store_id), current.id) } });
+    return c.json({ success: true, data: stripStoreDeviceReservationMoney(c, { id: current.id, version: current.customer_version, ...await reservationDiningDetails(dbFor(c.env, current.store_id), current.id) }) });
   }
 
   if(await restaurantPaymentReservationConflict(dbFor(c.env,current.store_id),current,next))return c.json({success:false,code:'restaurant_payment_operation_required',error:'この予約の状態や、終了した予約の卓・人数などは戻せません。新しい予約を作り直してください。'},409);
@@ -495,7 +495,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     }
   }
   c.set('restaurantMutationStore',current.store_id);
-  return c.json({ success: true, data: { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) } });
+  return c.json({ success: true, data: stripStoreDeviceReservationMoney(c, { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) }) });
 };
 
 export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, "/api/restaurant-test/seat-waitlist">) => {

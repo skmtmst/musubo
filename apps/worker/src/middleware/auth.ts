@@ -15,6 +15,7 @@ import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, 
 import { toAuthenticatedStaff, isTenantUnavailable, isTenantSuspensionExemptPath, TENANT_SUSPENDED_CODE, TENANT_SUSPENDED_ERROR, type AuthenticatedStaff } from './auth/principal/auth.js';
 import { gap2ReadOperation, gap2SelfPreference, readOperationPermissions, restaurantChannelTaskPermissions, permissionForApiPath, isStaffSelfEndpoint, isStaffExplicitAllow } from './auth/permissions/auth.js';
 import { isHqBusinessOperation } from './hq-role-policy.js';
+import { isForbiddenForStoreDevice, isStoreDeviceStaff } from './store-device-guard.js';
 
 export { ADMIN_AUTH_COOKIE, ADMIN_SESSION_BEARER_PREFIX, CSRF_COOKIE, CSRF_HEADER, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, SESSION_MAX_AGE, adminSessionTokenHashFromRequest, adminSessionTokenFromCookie, csrfTokenFromCookie, adminSessionCookie, csrfCookie, expiredCookie, sha256Hex } from './auth/credentials/auth.js';
 export { toAuthenticatedStaff, isTenantUnavailable, isTenantSuspensionExemptPath, TENANT_SUSPENDED_CODE, TENANT_SUSPENDED_ERROR, type AuthenticatedStaff, type StaffRole, type TenantStatus } from './auth/principal/auth.js';
@@ -174,6 +175,10 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   const outputRequest = isOutputRequest(path, c.req.query('format'), method);
   if (staff.readOnly && outputRequest && !(path==='/api/hq/store-comparison/export'||/^\/api\/hq\/store-comparison\/exports\/[^/]+\/download$/.test(path))) {
     return c.json({ success: false, error: '閲覧のみの権限では書き出しを実行できません' }, 403);
+  }
+
+  if (isStoreDeviceStaff(staff) && isForbiddenForStoreDevice(method, path, c.req.query('format'))) {
+    return c.json({ success: false, error: 'この端末ではこの機能を操作する権限がありません' }, 403);
   }
 
   //  staff は deny-by-default。権限表に無い管理 API は

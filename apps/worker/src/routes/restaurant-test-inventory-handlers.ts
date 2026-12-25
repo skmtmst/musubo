@@ -25,7 +25,7 @@ import { validRestaurantDate, restaurantCivilTime } from '../services/restaurant
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
-import { sanitizeClosurePreview, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
+import { sanitizeClosurePreview, sanitizeRestaurantReservationRow, stripStoreDeviceReservationMoney, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 import { readScopedInventoryDay } from './restaurant-test-inventory-allocation.js';
 
@@ -501,7 +501,7 @@ export const get__api_restaurant_test_reservations_id_23 = async (c: Context<Env
  if(!row)return c.json({success:false,error:'not_found'},404);
  if((org.scopedStoreId && row.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,String(row.store_id)))return c.json({success:false,error:'forbidden'},403);
  const [rowWithFriend]=await attachReservationFriendAllergies(dbFor(c.env),org.tenant_id??authenticatedTenantId(c),[row]);
- const entry={...seatBoardEntry(sanitizeRestaurantReservationRow(c,rowWithFriend)),attendanceWarning:restaurantAttendanceWarning(rowWithFriend)};
+ const entry=stripStoreDeviceReservationMoney(c,{...seatBoardEntry(sanitizeRestaurantReservationRow(c,rowWithFriend)),attendanceWarning:restaurantAttendanceWarning(rowWithFriend)});
  return c.json({success:true,data:{reservation:entry,courseAllergens:entry.dining?.courseAllergens??null,allergensSource:'registered_at_booking'}});
 };
 

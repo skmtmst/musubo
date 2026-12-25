@@ -50,6 +50,12 @@ export const ACCESS_USER_VIEW_KEY = 'access.user.view';
 export const ACCESS_AUDIT_VIEW_KEY = 'access.audit.view';
 
 /**
+ * 店舗の共用端末アカウントを見分ける印。
+ * 機能の許可を増やす鍵ではなく、会計額・価格の非返却と対象外APIの403遮断を有効にする。
+ */
+export const STORE_DEVICE_PERMISSION_KEY = 'store.device';
+
+/**
  * 一斉配信の操作キー（-06 §6 が正本）。
  * 下書き作成・編集／テスト送信／予約・即時送信／緊急停止／失敗再送／CSV。
  */
@@ -110,6 +116,14 @@ export function deliveryPermissionKey(feature: DeliveryFeature, operation: Staff
   const policy: { key: string; edit: string; test?: string; export?: string; publish?: string; archive?: string } = DELIVERY_FEATURE_POLICIES[feature];
   if (operation === 'view') return policy.key;
   return operation === 'edit' ? policy.edit : policy[operation] ?? policy.edit;
+}
+
+export function isStoreDeviceAccess(
+  subject: Pick<StaffAccessSubject, 'permissionKeys' | 'viewPermissionKeys'> | null | undefined,
+): boolean {
+  if (!subject) return false;
+  return subject.permissionKeys?.includes(STORE_DEVICE_PERMISSION_KEY) === true
+    || subject.viewPermissionKeys?.includes(STORE_DEVICE_PERMISSION_KEY) === true;
 }
 
 export function hasStaffAccess(subject: StaffAccessSubject | null | undefined, key: string, read = false): boolean {
