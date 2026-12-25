@@ -141,7 +141,7 @@ describe('付与の取消をした時の山と台帳', () => {
     expect(await books()).toMatchObject({ ledger: -20, lots: 0 });
   });
 
-  it('引き直しが足りなかった付与の交換を2件返しても、引き直した分より多くは山へ戻さない', async () => {
+  it('引き直しが足りなかった付与の交換を2件返しても、引き直しの分より多くは山へ戻さない', async () => {
     const first = await grant(50, 1);
     const second = await grant(10, 2);
     const a = await redeem(30);
