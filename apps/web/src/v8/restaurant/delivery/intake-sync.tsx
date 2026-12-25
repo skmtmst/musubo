@@ -50,7 +50,7 @@ export function intakeDirection(state: DeliveryServiceState, nowMs: number): Int
 export function IntakeSyncLine({ state, nowMs, showConfirmed }: { state: DeliveryServiceState; nowMs: number; showConfirmed: boolean }) {
   /* 期限の過ぎた停止への自動の再開が断られ、次に送るまで待っている間は、送ったとは言わず次の時刻を出す。 */
   const retryAt = state.sync === 'sending' && isStopExpired(state, nowMs) && state.autoRetryAt ? formatTime(state.autoRetryAt, '') : ''
-  if (retryAt) return <span className={styles.syncLine}>{`混み合いのため、${retryAt}に再開を送り直します`}</span>
+  if (retryAt) return <span className={styles.syncLine} title={`配達サービスが混み合っているため、${retryAt}に受付の再開を送り直します`}>{`${retryAt}に再開を送り直します`}</span>
   if (state.sync === 'sending') return <span className={styles.syncLine}>{`${WORDS[intakeDirection(state, nowMs)].sent}。確認中です`}</span>
   if (state.sync === 'needs_check') return <span className={styles.syncLine} data-sync="needs-check">配達サービスの画面で要確認</span>
   if (state.sync === 'confirmed' && showConfirmed) return <span className={styles.syncLine}>確認済み</span>
@@ -81,7 +81,7 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
   const opposite: DeliveryIntakeCheckReason = direction === 'stop' ? 'resume_unconfirmed' : 'stop_unconfirmed'
   /* 押せないと分かった人（閲覧のみ・権限なし・閲覧の代理ログイン）には、押せる人へ頼んでもらう。役割の確認中は何も足さない。 */
   if (!canManage) {
-    if (lockedReason) sentences.push(expired ? `［再開］はこの権限では押せません。受付を変える権限のある人に、${label}の［再開］を頼んでください。` : `［確かめました］はこの権限では押せません。${label}の画面で確かめたら、受付を変える権限のある人に押してもらってください。`)
+    if (lockedReason) sentences.push(expired ? `［再開］はこの権限では押せません。権限のある人に、${label}の［再開］を頼んでください。` : `［確かめました］はこの権限では押せません。確かめたら、権限のある人に押してもらってください。`)
   } else if (!expired) sentences.push(state.checkReason === opposite ? '確かめたら［確かめました］を押してください。' : `${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`)
   else {
     if (!message?.includes('［再開］')) sentences.push(`確かめたら、${label}の［再開］を押してください。`)

@@ -719,14 +719,14 @@ describe('押せない人への案内', () => {
   it('時間が過ぎた停止：閲覧のみの人には［再開］を押させず、権限のある人へ頼む文にする', async () => {
     fixture.role.value = verifiedStaffRole('viewer')
     await open(listed({ demaecan: { ...EXPIRED, version: 7, checkMark: 4, sync: 'needs_check', checkReason: 'auto_stopped', checkMessage: MESSAGE } }))
-    expect(screen.getByText('［再開］はこの権限では押せません。受付を変える権限のある人に、出前館の［再開］を頼んでください。')).toBeTruthy()
+    expect(screen.getByText('［再開］はこの権限では押せません。権限のある人に、出前館の［再開］を頼んでください。')).toBeTruthy()
     expect(screen.queryByText(/確かめたら、出前館の［再開］を押してください|注文を受け始めます/)).toBeNull()
   })
 
   it('時間内の要確認：閲覧のみの人には［確かめました］を押させず、権限のある人へ頼む文にする', async () => {
     fixture.role.value = verifiedStaffRole('viewer')
     await open(listed({ demaecan: { ...STOPPED, version: 7, checkMark: 4, sync: 'needs_check', checkReason: 'stop_unconfirmed' } }))
-    expect(screen.getByText('［確かめました］はこの権限では押せません。出前館の画面で確かめたら、受付を変える権限のある人に押してもらってください。')).toBeTruthy()
+    expect(screen.getByText('［確かめました］はこの権限では押せません。確かめたら、権限のある人に押してもらってください。')).toBeTruthy()
     expect(screen.queryByText(/から［確かめました］を押してください/)).toBeNull()
   })
 })
@@ -734,7 +734,8 @@ describe('押せない人への案内', () => {
 describe('断られて次に送るまで待っている間', () => {
   it('送ったとは言わず、次に送る時刻を出す', async () => {
     await open(listed({ demaecan: { intakeStatus: 'stopped', stopUntil: '2020-01-01T00:00:00.000Z', sync: 'sending', autoRetryAt: '2026-10-09T05:15:00.000Z' } }))
-    expect(card('出前館').getByText('混み合いのため、14:15に再開を送り直します')).toBeTruthy()
+    const line = card('出前館').getByText('14:15に再開を送り直します')
+    expect(line.getAttribute('title')).toBe('配達サービスが混み合っているため、14:15に受付の再開を送り直します')
     expect(screen.queryByText('再開を送りました。確認中です')).toBeNull()
   })
 })
