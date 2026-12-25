@@ -1143,7 +1143,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
           </div>
         </div>
       </div>
-      <GridTable className={`${styles.table} ${viewer ? styles.readOnlyTable : ''}`} framed={false} label={`${sectionTitle}の一覧`} design={{ columns: 'var(--sett-staff-columns)', gap: 'var(--tpl-sa-staff-col-gap)', rowPadding: 'var(--tpl-sa-staff-row-pad)', rowGap: '0', rowHeight: 'var(--tpl-sa-staff-row-h)', headHeight: 'var(--tpl-sa-staff-head-h)', fontSize: 'var(--text-caption)', lineHeight: 'var(--tpl-sa-staff-sub-lh)' }}>
+      <GridTable className={styles.table} framed={false} label={`${sectionTitle}の一覧`} design={{ columns: 'minmax(0, 1fr) var(--tpl-sa-staff-role-w) var(--tpl-sa-staff-last-w) var(--tpl-sa-staff-menu-w)', gap: 'var(--tpl-sa-staff-col-gap)', rowPadding: 'var(--tpl-sa-staff-row-pad)', rowGap: '0', rowHeight: 'var(--tpl-sa-staff-row-h)', headHeight: 'var(--tpl-sa-staff-head-h)', fontSize: 'var(--text-caption)', lineHeight: 'var(--tpl-sa-staff-sub-lh)' }}>
         <GridHeadRow>
           <GridCell className={styles.colPerson} role="columnheader">ユーザー情報</GridCell>
           <GridCell className={styles.colRole} role="columnheader">権限</GridCell>

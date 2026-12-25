@@ -23,6 +23,8 @@ export type MediaVerification = {
   status: 'waiting' | 'checking' | 'connected' | 'expired' | 'auto_failed'
   pin: string | null
   url: string | null
+  /** Gmail の転送を申請したアドレス（一休をつなぐ窓だけで使う）。 */
+  requester?: string | null
   receivedAt: string
   expiresAt: string | null
   startedAt: string | null

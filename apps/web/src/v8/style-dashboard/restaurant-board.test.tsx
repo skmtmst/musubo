@@ -599,7 +599,7 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
 
     const detail = await screen.findByRole('dialog', { name: /山田 太郎.*2名/ })
     expect(within(detail).getByText(/季節のコース/)).toBeTruthy()
-    expect(within(detail).getByText(/アレルギー：海老/)).toBeTruthy()
+    expect(within(detail).getByText('アレルギー').parentElement?.textContent).toContain('海老')
 
     fireEvent.click(within(detail).getByRole('button', { name: '内容を変更する' }))
     expect(state.push).toHaveBeenCalledWith(

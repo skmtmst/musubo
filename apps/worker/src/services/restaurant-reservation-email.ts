@@ -21,6 +21,7 @@ import {
   recordMediaVerification,
   type DetectedMediaVerification,
 } from './restaurant-media-verification.js';
+import { mediaStoreCode, STORE_CODE_MEDIA } from './restaurant-media-store-code.js';
 
 export { DEFAULT_STAY_MINUTES, nextBusinessDayHoldExpiry, type RestaurantMediaRow };
 
@@ -87,6 +88,17 @@ export function validateParsedReservationEmail(
     return { valid: false, reason: 'source_updated_at_missing' };
   }
   return { valid: true };
+}
+
+/**
+ * 店舗番号が違う予約を、この店へ入れない。同じ Gmail に別の店のメールも届くことがある。
+ * 番号が読めない予約は、どの店のものか確かめられないので取り込まない。
+ */
+async function storeCodeProblem(input: ProcessInput, parsed: ParsedReservationEmail): Promise<string | null> {
+  if (input.media.code !== STORE_CODE_MEDIA || parsed.kind === 'notice') return null;
+  if (!parsed.mediaStoreCode) return 'media_store_missing';
+  const known = await mediaStoreCode(input.env, input.storeId, input.media.id);
+  return known && known !== parsed.mediaStoreCode ? 'media_store_mismatch' : null;
 }
 
 function htmlToText(html: string): string {
@@ -300,15 +312,17 @@ export async function processStoredRestaurantEmail(
       }
       return { outcome: 'processed' };
     }
-    // 確認メール以外がその媒体から届いた＝通知先に取り込みアドレスが入っている。
-    await markMediaConnected(input.env, input.storeId, input.media.id);
     const parsed = parser.parse({
       subject,
       body,
       dateHeader: mail.date || input.fallbackDate,
     });
     const sourceText = `${subject}\n${body}`;
-    const validation = validateParsedReservationEmail(parsed, sourceText);
+    const checked = validateParsedReservationEmail(parsed, sourceText);
+    const storeProblem = checked.valid ? await storeCodeProblem(input, parsed) : null;
+    const validation: ValidationResult = storeProblem ? { valid: false, reason: storeProblem } : checked;
+    // 確認メール以外がその媒体から届いた＝通知先に取り込みアドレスが入っている。別の店のメールは数えない。
+    if (!storeProblem) await markMediaConnected(input.env, input.storeId, input.media.id);
     if (!validation.valid) {
       return settleFailedParse(
         input,

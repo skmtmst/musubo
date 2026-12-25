@@ -134,9 +134,10 @@ async function pullConversationMessages(
         if (customerId && reply) replies.push({ ...reply, customerId });
         continue;
       }
+      // Meta の応答を待つ間に接続の番号が直った時は、前の番号では入れない。次の読み込みで正しい番号で入る。
       const result = await db.prepare(
-        'INSERT OR IGNORE INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      ).bind(inbound.id, row.line_account_id, row.id, row.instagram_id, inbound.sender, row.instagram_id, inbound.text, '[]', inbound.receivedAt, createdAt).run();
+        'INSERT OR IGNORE INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND instagram_id=?)',
+      ).bind(inbound.id, row.line_account_id, row.id, row.instagram_id, inbound.sender, row.instagram_id, inbound.text, '[]', inbound.receivedAt, createdAt, row.id, row.instagram_id).run();
       saved += result.meta.changes ?? 0;
     }
   }
