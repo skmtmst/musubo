@@ -7,6 +7,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { RowActions } from '@/components/shared/row-actions'
 import TruncatedText from '@/components/shared/truncated-text'
+import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, issuedCardLine, previousCardsText, rewardGroupText } from './milestone'
 import styles from './visit-stamps.module.css'
 
@@ -29,6 +30,30 @@ export type MilestoneSummaryRow = {
 export function MilestoneSummaryTable({ rows, canManage, onRevoke }: {
   rows: readonly MilestoneSummaryRow[]; canManage: boolean; onRevoke: (friendId: string) => void
 }) {
+  const mobile = useNarrowViewport(640)
+  if (mobile) {
+    return <div className={styles.mobileCards} data-design="visit-stamp-milestone" role="region" aria-label="今のカード">
+      {rows.map((row) => {
+        const name = withHonorific(row.friendName)
+        const progress = row.wallet.progress ?? 0
+        const cardLine = issuedCardLine({ ordinal: row.wallet.ordinal, progress: row.wallet.progress, slotCount: row.wallet.slotCount }) ?? '今のカード'
+        return <div key={row.friendId} className={styles.mobileCard} data-row-id={row.friendId}>
+          <div className={styles.mobileCardHead}>
+            <span className={styles.name}>{name}</span>
+            <span className={styles.grow} aria-hidden="true" />
+            <RowActions subjectName={`${name}のカード`}
+              destructiveItem={canManage ? { id: 'revoke', label: 'カードを失効させる', onSelect: () => onRevoke(row.friendId) } : undefined} />
+          </div>
+          <span className={styles.strong}>{cardLine}</span>
+          <div className={styles.mobileRewards}>{(row.wallet.rewardGroups ?? []).map((group) => {
+            const text = rewardGroupText(group, progress)
+            return <StatusBadge key={group.stamps} size="compact" tone={GROUP_TONE[group.status]} title={`${text.title}：${text.note}`}>{`${group.stamps}個　${group.status === 'available' ? '使えます' : text.note}`}</StatusBadge>
+          })}</div>
+          <span className={styles.muted}>{`前のカード：${previousCardsText(row.previousCards)}`}</span>
+        </div>
+      })}
+    </div>
+  }
   return <DataTable className={styles.historyTable} columnSizing="controls" data-design="visit-stamp-milestone" label="今のカード">
     <thead><TableHeadRow>
       <Th className={styles.colFriend}>誰に</Th>

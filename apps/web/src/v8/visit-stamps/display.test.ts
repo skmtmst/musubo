@@ -21,9 +21,11 @@ describe('来店スタンプの見せ方', () => {
     expect(stackedCap({ ...settings, maxStackedStamps: 8 })).toBe(8)
   })
 
-  it('特典の下の1行は、サーバの減らし方どおり（途中の特典は減る数・最後は新しいカード）', () => {
-    expect(rewardNote(settings.rewards[0], settings)).toBe('使うとスタンプが 5 個へる')
-    expect(rewardNote(settings.rewards[1], settings)).toBe('使ったら新しいカードへ')
+  it('特典の下の1行：途中の特典はスタンプが減らず、ゴールの特典は使うか次のスタンプで次へ進む', () => {
+    expect(rewardNote(settings.rewards[0], settings)).toBe('使ってもスタンプは減らない')
+    expect(rewardNote(settings.rewards[1], settings)).toBe('使うか次のスタンプで新カード')
+    expect(rewardNote(settings.rewards[1], { ...settings, completion: 'next_card', nextCardId: 'card-2' })).toBe('使うか次のスタンプで次のカード')
+    expect(rewardNote(settings.rewards[1], { ...settings, slotCount: 12 })).toBe('使ってもスタンプは減らない')
   })
 
   it('お客さまの見え方：済み・特典・空きのマス', () => {
@@ -41,7 +43,7 @@ describe('来店スタンプの見せ方', () => {
     expect(multiplierDetail({ multiplier: 3 })).toBe('いつでも')
   })
 
-  it('記録：取り消しは元の行にまとめ、理由と誰が は取り消しのもの。新しい順', () => {
+  it('記録：取り消しは元の行にまとめ、特典（0個）と旧特典（マイナス）を区別して新しい順に並べる', () => {
     const names = (id: string) => ({ s1: '田村', s2: 'Kenta' } as Record<string, string>)[id]
     const rows = historyRows([
       entry('e1', 'manual', 1, 's1', '押し忘れ', '2026-01-11T10:02:00Z'),
@@ -49,12 +51,23 @@ describe('来店スタンプの見せ方', () => {
       entry('e3', 'redeem', -10, 's1', 'デザート 1品', '2026-01-13T09:10:00Z'),
       entry('e4', 'visit', 1, null, '', '2026-01-12T03:05:00Z'),
       entry('e5', 'paper', 7, 's2', '写真を確認', '2026-01-12T11:30:00Z'),
+      entry('e6', 'redeem', 0, 's1', 'ドリンク 1杯', '2026-01-14T02:00:00Z'),
+      entry('e7', 'redeem', 0, 's1', 'ソフトクリーム', '2026-01-13T12:00:00Z'),
+      entry('e8', 'reverse', 0, 's2', '使用の誤り', '2026-01-13T12:05:00Z', 'e7'),
     ], names)
-    expect(rows.map((r) => r.id)).toEqual(['e3', 'e5', 'e4', 'e1'])
-    expect(rows[0]).toMatchObject({ count: '−10 個（特典）', why: 'デザート 1品を使った', actor: '店員：田村（暗証番号）', reversible: true })
-    expect(rows[1]).toMatchObject({ count: '+7 個', why: '紙のカードから移行', actor: 'Kenta（承認）' })
-    expect(rows[2]).toMatchObject({ count: '+1 個', why: '来店', actor: '自動' })
-    expect(rows[3]).toMatchObject({ count: '+1 個 → 取り消し', why: 'まちがい', actor: 'Kenta', reversed: true, reversible: false })
+    expect(rows.map((r) => r.id)).toEqual(['e6', 'e7', 'e3', 'e5', 'e4', 'e1'])
+    expect(rows[0]).toMatchObject({ count: '特典', why: 'ドリンク 1杯を使った', actor: '店員：田村（暗証番号）', reversible: true, reversed: false })
+    expect(rows[1]).toMatchObject({ count: '特典 → 取り消し', why: '使用の誤り', actor: 'Kenta', reversible: false, reversed: true })
+    expect(rows[2]).toMatchObject({ count: '−10 個（特典）', why: 'デザート 1品を使った', actor: '店員：田村（暗証番号）', reversible: true })
+    expect(rows[3]).toMatchObject({ count: '+7 個', why: '紙のカードから移行', actor: 'Kenta（承認）' })
+    expect(rows[4]).toMatchObject({ count: '+1 個', why: '来店', actor: '自動' })
+    expect(rows[5]).toMatchObject({ count: '+1 個 → 取り消し', why: 'まちがい', actor: 'Kenta', reversed: true, reversible: false })
+  })
+
+  it('元の行が別ページにある特典の取り消し（0個）も、+0 個にせず「特典 → 取り消し」と出す', () => {
+    const rows = historyRows([entry('r0', 'reverse', 0, 's1', '使用の誤り', '2026-01-14T03:00:00Z', 'other-page')], () => '田村')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: 'r0', count: '特典 → 取り消し', countTitle: undefined, why: '使用の誤り', actor: '田村', reversible: false, reversed: false })
   })
 
   it('日時は日本時間（D1 の「YYYY-MM-DD HH:MM:SS」も UTC として読む）', () => {

@@ -156,6 +156,36 @@ describe('店の今のカード', () => {
     fireEvent.click(screen.getByRole('button', { name: '続ける' }))
     expect(onResume).toHaveBeenCalledWith('f1', 'op1')
   })
+
+  it('スマホ幅では横長の表にせず縦に並べて個数と特典の状態と失効の操作を出す', async () => {
+    const original = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 640px)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia
+    try {
+      const onRevoke = vi.fn()
+      render(<MilestoneSummaryTable rows={rows.slice(0, 1)} canManage onRevoke={onRevoke} />)
+      expect(screen.queryByRole('table')).toBeNull()
+      const region = screen.getByRole('region', { name: '今のカード' })
+      expect(within(region).getByText('山田さん')).toBeTruthy()
+      expect(within(region).getByText('2枚目　3 / 20', { collapseWhitespace: false })).toBeTruthy()
+      expect(within(region).getByText('5個　あと2個', { collapseWhitespace: false })).toBeTruthy()
+      expect(within(region).getByText('前のカード：使える特典 1件')).toBeTruthy()
+      fireEvent.click(within(region).getByRole('button', { name: /操作/ }))
+      await frame()
+      fireEvent.click(screen.getByRole('menuitem', { name: 'カードを失効させる' }))
+      expect(onRevoke).toHaveBeenCalledWith('f1')
+    } finally {
+      window.matchMedia = original
+    }
+  })
 })
 
 describe('確定した見本との形合わせ', () => {

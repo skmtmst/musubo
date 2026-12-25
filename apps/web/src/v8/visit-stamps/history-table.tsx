@@ -20,7 +20,7 @@ export default function HistoryTable({ rows, friendName, canViewFriends, canMana
   /** 旧ルールの返却分の扱いを決める。サーバーの印がある行だけに出す。 */
   onLegacy?: (row: HistoryRow) => void
 }) {
-  return <DataTable className={styles.historyTable} columnSizing="controls" data-design="visit-stamp-history" label="スタンプ履歴">
+  return <DataTable className={styles.historyTable} columnSizing="controls" mobileMinWidth="42rem" data-design="visit-stamp-history" label="スタンプ履歴">
     <thead><TableHeadRow>
       <Th className={styles.colWhen}>いつ</Th>
       <Th className={styles.colFriend} grow>誰に</Th>

@@ -33,7 +33,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('来店スタンプ（紙のカードと同じ決まり）', () => {
   it('案Aのカードはマスごとの特典を出し、選ぶまで［見せる］は押せない形で理由を添える', async () => {
     render(<VisitStamps />);
-    expect(await screen.findByText('スタンプ 12 / 20')).toBeTruthy();
+    expect(await screen.findByText('12 / 20')).toBeTruthy();
     expect(screen.getByText(MILESTONE_PICK_FIRST)).toBeTruthy();
     expect((screen.getByRole('button', { name: MILESTONE_SHOW }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('radio', { name: 'ソフトドリンク2杯' }));
@@ -50,7 +50,7 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     fireEvent.change(await screen.findByLabelText('店員の暗証番号（4桁）'), { target: { value: '1234' } });
     fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
     expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
-    expect(screen.getByText('スタンプ 12 / 20')).toBeTruthy();
+    expect(screen.getByText('12 / 20')).toBeTruthy();
   });
 
   it('前のカードが21枚目より後まで続くときは最後まで読み、今のカードは前のカードに入れない', async () => {
@@ -77,7 +77,7 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     fireEvent.click(screen.getByRole('button', { name: MILESTONE_SHOW }));
     expect(await screen.findByText(wholeText(MILESTONE_PENDING))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'もう一度開く' }));
-    expect(await screen.findByText('スタンプ 12 / 20')).toBeTruthy();
+    expect(await screen.findByText('12 / 20')).toBeTruthy();
     expect(fx.cards).toHaveBeenCalledTimes(2);
   });
 

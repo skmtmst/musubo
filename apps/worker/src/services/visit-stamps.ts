@@ -128,7 +128,7 @@ export async function currentStampTier(db:D1Database,cardId:string,friendId:stri
   const person=await db.prepare('SELECT line_account_id FROM friends WHERE id=?').bind(friendId).first<{line_account_id:string}>();
   if(person&&await usesManagedStamp(db,cardId,friendId)){
     const ctx=await peekStampIssueContext(db,cardId,friendId,person.line_account_id);
-    if(ctx){const s=JSON.parse(ctx.card.settings_json) as VisitStampSettings,w=await inspectStampWallet(db,ctx.card.id,friendId,person.line_account_id);return {cardId:ctx.member.series_id,cardName:ctx.card.name,tier:s.tier??null,balance:w.balance,slots:s.slotCount??null,hasWallet:!!ctx.issue||ctx.member.receipt_initialized===1};}
+    if(ctx){const s=JSON.parse(ctx.card.settings_json) as VisitStampSettings,latest=ctx.card.is_current?ctx.card:await latestStampCard(db,ctx.card.id,ctx.card.tenant_id),w=await inspectStampWallet(db,ctx.card.id,friendId,person.line_account_id);return {cardId:ctx.member.series_id,cardName:latest.name,tier:s.tier??null,balance:w.balance,slots:w.slotCount??s.slotCount??null,hasWallet:!!ctx.issue||ctx.member.receipt_initialized===1};}
   }
   const id=await currentStampTierCardId(db,cardId,friendId),card=await stampCard(db,id),s=JSON.parse(card.settings_json) as VisitStampSettings;
   const subject=await canonicalStampFriend(db,id,friendId);

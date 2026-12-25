@@ -45,9 +45,9 @@ export function ordinalText(ordinal: number | undefined): string | null {
   return Number.isSafeInteger(ordinal) && (ordinal as number) > 0 ? `${ordinal}枚目のカード` : null;
 }
 
-/** 「スタンプ 10 / 20」。 */
+/** 「10 / 20」。 */
 export function progressText(progress: number, slotCount: number): string {
-  return `スタンプ ${progress} / ${slotCount}`;
+  return `${progress} / ${slotCount}`;
 }
 
 /** 「有効期限 2027年3月1日」「有効期限なし」（日本時間）。 */

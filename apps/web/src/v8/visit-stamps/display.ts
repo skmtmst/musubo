@@ -52,13 +52,12 @@ export function sortedRewards(rewards: VisitStampReward[]): VisitStampReward[] {
 }
 
 /**
- * 特典の下の1行。サーバは使うと特典の個数だけスタンプを減らす。
- * いちばん大きい特典はカードが空になる＝「新しいカードへ」。途中の特典は減る数をそのまま書く。
+ * 特典の下の1行。途中の特典は使ってもスタンプが減らず、ゴールの特典は使うか次のスタンプで次へ進む。
  */
 export function rewardNote(reward: VisitStampReward, settings: VisitStampSettings): string {
-  return reward.stamps >= Math.max(...settings.rewards.map(r => r.stamps))
-    ? settings.completion === 'next_card' ? '使ったら次のカードへ' : '使ったら新しいカードへ'
-    : `使うとスタンプが ${reward.stamps} 個へる`
+  return reward.stamps >= slotCount(settings)
+    ? settings.completion === 'next_card' ? '使うか次のスタンプで次のカード' : '使うか次のスタンプで新カード'
+    : '使ってもスタンプは減らない'
 }
 
 export function expiryLabel(months: number | null, basis: VisitStampSettings['expiryBasis'] = 'last_visit'): string {
@@ -171,8 +170,8 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
     .filter((e) => e.kind === 'reverse' && !(e.originalId && onPage.has(e.originalId)))
     .map((e) => ({
       id: e.id, friendId: e.friendId, at: e.createdAt,
-      count: e.delta >= 0 ? `+${Math.abs(e.delta)} 個（返却）` : `−${Math.abs(e.delta)} 個（取り消し）`,
-      countTitle: e.delta >= 0 ? `+${Math.abs(e.delta)} 個（取り消しで戻った分）` : `−${Math.abs(e.delta)} 個（取り消しで減った分）`,
+      count: e.delta === 0 ? '特典 → 取り消し' : e.delta > 0 ? `+${Math.abs(e.delta)} 個（返却）` : `−${Math.abs(e.delta)} 個（取り消し）`,
+      countTitle: e.delta === 0 ? undefined : e.delta > 0 ? `+${Math.abs(e.delta)} 個（取り消しで戻った分）` : `−${Math.abs(e.delta)} 個（取り消しで減った分）`,
       why: e.reason || KIND_LABEL[e.kind] || e.kind, actor: who(e.actorId),
       reversed: false, reversible: false, legacyRefund: legacyRefundOf(e),
     }))
@@ -180,9 +179,12 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
     .filter((e) => e.kind !== 'reverse')
     .map((e): HistoryRow => {
       const reverse = reversedBy.get(e.id)
+      const milestoneRedeem = e.kind === 'redeem' && e.delta === 0
       const sign = e.delta >= 0 ? '+' : '−'
       const amount = `${sign}${Math.abs(e.delta)} 個`
-      const count = reverse ? `${amount} → 取り消し` : e.kind === 'redeem' ? `${amount}（特典）` : amount
+      const count = milestoneRedeem
+        ? (reverse ? '特典 → 取り消し' : '特典')
+        : reverse ? `${amount} → 取り消し` : e.kind === 'redeem' ? `${amount}（特典）` : amount
       let why = e.reason || KIND_LABEL[e.kind] || e.kind
       if (e.kind === 'redeem') why = `${e.reason}を使った`
       if (e.kind === 'paper') why = '紙のカードから移行'
@@ -196,7 +198,7 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
         id: e.id, friendId: e.friendId, at: e.createdAt, count, why, actor,
         reversed: !!reverse,
         legacyRefund: reverse ? legacyRefundOf(reverse) : null,
-        reversible: !reverse && e.delta !== 0 && ['visit', 'manual', 'paper', 'redeem'].includes(e.kind),
+        reversible: !reverse && (e.delta !== 0 || e.kind === 'redeem') && ['visit', 'manual', 'paper', 'redeem'].includes(e.kind),
       }
     })
     .concat(alone)

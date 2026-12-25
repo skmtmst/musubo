@@ -25,7 +25,7 @@ it('たまった：案Aのカードを progress で描き、次のマスまで�
   fx.redeemQr.mockResolvedValueOnce(success(qrAddedWallet, 1));
   open();
   expect(await screen.findByRole('heading', { name: '1 個たまりました' })).toBeTruthy();
-  expect(screen.getByText('スタンプ 7 / 20')).toBeTruthy();
+  expect(screen.getByText('7 / 20')).toBeTruthy();
   expect(screen.getByText('あと3個で10個の特典')).toBeTruthy();
   expect(screen.getByText(MILESTONE_KEEPS_STAMPS)).toBeTruthy();
   expect(screen.queryByLabelText('届いた特典')).toBeNull();
@@ -63,7 +63,7 @@ it('同じ QR をもう一度：押印済みと出し、届いた・新しいカ
   open();
   expect(await screen.findByRole('heading', { name: 'この来店は押印済みです' })).toBeTruthy();
   expect(screen.queryByLabelText('届いた特典')).toBeNull();
-  expect(screen.getByText('スタンプ 10 / 20')).toBeTruthy();
+  expect(screen.getByText('10 / 20')).toBeTruthy();
 });
 
 it('期限切れ・使用済みは理由ごとの説明を出す', async () => {
@@ -80,7 +80,7 @@ it('1日1回の待ち：案Aのカードは progress で描く', async () => {
   fx.redeemQr.mockResolvedValueOnce({ data: { status: 'limited', retryAt: '2099-10-20T01:00:00Z', dailyLimit: true, card: sampleMilestoneCard, wallet: qrAddedWallet } });
   open();
   expect(await screen.findByText('今日はもう押しました')).toBeTruthy();
-  expect(screen.getByText('スタンプ 7 / 20')).toBeTruthy();
+  expect(screen.getByText('7 / 20')).toBeTruthy();
 });
 
 it('処理中：失敗の表示にせず、同じ読み取り依頼でもう一度確かめる。長く続けば店の人への案内を足す', async () => {

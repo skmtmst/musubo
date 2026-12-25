@@ -578,7 +578,7 @@ function VisitStampsScreen() {
   const heldElsewhere = heldHere.filter(h => h !== heldOnCard)
   /* ── 履歴の行（取り消しは元の行にまとめる） ── */
   const rows = useMemo(() => historyRows(log?.items ?? [], staffName), [log, staffName])
-  const [reversing, setReversing] = useState<{ id: string; accountId: string | null; friendName: string | null } | null>(null)
+  const [reversing, setReversing] = useState<{ id: string; kind: string; delta: number; accountId: string | null; friendName: string | null } | null>(null)
   const reverse = async (entryId: string, why: string) => {
     if (busy || busyLock.current) return
     busyLock.current = true
@@ -858,7 +858,7 @@ function VisitStampsScreen() {
                 {ro || settings.rewards.length >= 20 ? null : (
                   <span className={styles.addLine}><Button variant="text" disabled={saving} onClick={() => { if (!allowDraftEdit()) return; setRewardEdit('new') }}><Plus size={16} aria-hidden="true" />特典を足す</Button></span>
                 )}<div className={styles.field}>
-                    <span className={styles.label}>ゴールしたら <HelpTip label="ゴールしたらの説明">ゴールの特典を使うと、次のカードを受け取れます。選んだカードの名前が欄に出ます（絵 fpPlW）。</HelpTip></span>
+                    <span className={styles.label}>ゴールしたら <HelpTip label="ゴールしたらの説明">ゴールの特典を使うか、次にスタンプが付くと、次のカードになります。使っていない特典は、前のカードの期限まで使えます。</HelpTip></span>
                     <SaveErrorField names={["nextCardId","settings.nextCardId","next_card_id","settings.next_card_id"]}><EntitySelect id="stamp-nextCardId" error={issue?.field === 'nextCardId' ? issue.message : undefined} aria-label="ゴールしたら" size="full" disabled={draftLocked} value={choosesNextTier(settings, nextTierId) ? 'next_tier' : settings.completion === 'next_card' ? settings.nextCardId ?? 'repeat' : 'repeat'}
                       onChange={v => v === 'next_tier' ? set({ tier: VISIT_STAMP_TIERS[tierAt], completion: 'next_card', nextCardId: nextTierId, upgradeAfterGoals: settings.upgradeAfterGoals ?? 1 }) : set({ completion: v === 'repeat' ? 'repeat' : 'next_card', nextCardId: v === 'repeat' ? null : v })}
                       options={[{ value: 'repeat', label: '同じカードをもう一度' }, ...(upcomingTier ? [{ value: 'next_tier', label: `次の種類（${VISIT_STAMP_TIER_LABELS[upcomingTier]}）にする` }] : []), ...nextCards.map(c => ({ ...entityOptionMetadata(c), value: c.id, label: c.name })), ...(settings.completion === 'next_card' && settings.nextCardId && !nextCards.some(c => c.id === settings.nextCardId) ? [{ value: settings.nextCardId, label: '次のカードを選び直してください', disabled: true }] : [])]} /></SaveErrorField>
@@ -1084,7 +1084,7 @@ function VisitStampsScreen() {
                           <HistoryTable rows={rows} canManage={canManage} canLegacy={canStamp} onLegacy={openLegacy} canViewFriends={canViewFeature('/friends', role)}
                             friendName={id => { const friend = friendById(id); return friend ? friendNames(friend).name : undefined }}
                             onOpenFriend={id => router.push(`/friends/detail?id=${encodeURIComponent(id)}`)}
-                            onReverse={id => { const entry = log?.items.find(item => item.id === id); if (!entry) return; const friend = friendById(entry.friendId); setDialogError(''); setReversing({ id: entry.id, accountId: entry.accountId ?? null, friendName: friend ? friendLabel(friend) : null }) }} />
+                            onReverse={id => { const entry = log?.items.find(item => item.id === id); if (!entry) return; const friend = friendById(entry.friendId); setDialogError(''); setReversing({ id: entry.id, kind: entry.kind, delta: entry.delta, accountId: entry.accountId ?? null, friendName: friend ? friendLabel(friend) : null }) }} />
                         )}
                 {log ? (
                   <Pagination page={logPage} pageCount={logPages} onPageChange={setLogPage} ariaLabel="記録のページ送り"
@@ -1162,12 +1162,12 @@ function VisitStampsScreen() {
         onCancel={() => setLegacy(null)}
         onTransfer={({ count, reason }) => void decideLegacy({ kind: 'transfer', count, reason })}
         onUse={({ rewardId, reason, pin }) => void decideLegacy({ kind: 'use', rewardId, reason, pin })} />
-      <ReasonDialog open={!!reversing && canManage} target={reversing ? { accountId: reversing.accountId, accountName: accounts.find(a => a.id === reversing.accountId)?.name, friendName: reversing.friendName } : undefined} title="記録を取り消す" description="スタンプの数を元に戻します。取り消したことも記録に残ります。" confirmLabel="取り消す" busy={Boolean(reversing && busy?.kind === 'reverse' && busy.id === reversing.id)} error={dialogError || undefined}
+      <ReasonDialog open={!!reversing && canManage} target={reversing ? { accountId: reversing.accountId, accountName: accounts.find(a => a.id === reversing.accountId)?.name, friendName: reversing.friendName } : undefined} title="記録を取り消す" description={reversing?.kind === 'redeem' && reversing.delta === 0 ? 'この特典を、また使えるように戻します。スタンプの数は変わりません。取り消したことも記録に残ります。' : reversing?.kind === 'redeem' ? 'スタンプの数を元に戻します。取り消したことも記録に残ります。' : 'スタンプの数を元に戻します。使った特典は、使用済みのままです。取り消したことも記録に残ります。'} confirmLabel="取り消す" busy={Boolean(reversing && busy?.kind === 'reverse' && busy.id === reversing.id)} error={dialogError || undefined}
         onClose={() => setReversing(null)} onConfirm={(why) => { if (reversing && canManage) void reverse(reversing.id, why) }} />
       {saveConflict.conflict ? <SaveConflictBand title="ほかの人が来店スタンプを先に保存しました" compareBusy={saveConflict.compareBusy} onCompare={saveConflict.compare} onReload={saveConflict.reloadLatest} /> : null}
       <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} onCancel={saveConflict.closeCompare} onReload={saveConflict.reloadLatest} lines={saveConflict.latest ? [{ text: `名前：入力 ${name} ／ 最新 ${saveConflict.latest.name}` }, { text: `設定：入力 ${JSON.stringify(settings)} ／ 最新 ${JSON.stringify(saveConflict.latest.settings)}` }, { text: `店舗：入力 ${accountIds.join('・')} ／ 最新 ${saveConflict.latest.accountIds.join('・')}` }] : null} />
       <UnsavedLeaveDialog busy={saving} open={leaveTarget !== null} subject="保存していないカードの設定" onConfirm={confirmLeave} onCancel={cancelLeave} />
-      <ConfirmDialog open={slotConfirmation !== null && !!card && card.active && slotConfirmation === JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])} title="マスの数を変更しますか？" description="お客さまのカードのマス表示が変わります。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。" warning confirmLabel="変更して保存する" busy={saving} busyLabel="保存しています…" confirmDisabled={!canManage || saving || imageBusy} onCancel={() => { if (!saving) setSlotConfirmation(null) }} onConfirm={() => {
+      <ConfirmDialog open={slotConfirmation !== null && !!card && card.active && slotConfirmation === JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])} title="マスの数を変更しますか？" description="次に発行するカードから変わります。お客さまが今持っているカードは、そのままです。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。" warning confirmLabel="変更して保存する" busy={saving} busyLabel="保存しています…" confirmDisabled={!canManage || saving || imageBusy} onCancel={() => { if (!saving) setSlotConfirmation(null) }} onConfirm={() => {
         if (!canManage || saving || imageBusy || !card || slotConfirmation !== JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])) return
         setSlotConfirmation(null)
         return save().then(saved => { if (saved) setPart(null) })

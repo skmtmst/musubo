@@ -65,7 +65,7 @@ function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UP
   parts.push({ok:{sql:'NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM line_accounts a WHERE a.id=j.value AND a.tenant_id=? AND a.archived_at IS NULL))',binds:[JSON.stringify(card.accountIds),tenantId]},
    fail:()=>new StampError('指定した店舗は使えません',403)});
   // このカードを次のカードにしている有効なカード（別の系列）の店が、このカードの店に全部入っているか。
-  // 停止は認める（停止中の次の種類は押印を止め、有効に戻した時に押す。visit-stamp-issues の blockedNextSeriesId）ので、有効かは見ない。
+  // 停止は認める（停止中の次の種類は押印を止め、再開した時に押す。visit-stamp-issues の blockedNextSeriesId）ので、有効かは見ない。
   const fitsBack=linkFits({sql:'1',binds:[]},cardStores('p.id'),inputStores(card.accountIds));
   parts.push({ok:{sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_cards p JOIN visit_stamp_cards n ON n.id=json_extract(p.settings_json,'$.nextCardId') AND n.tenant_id=p.tenant_id
    WHERE p.tenant_id=? AND p.is_current=1 AND p.active=1 AND json_extract(p.settings_json,'$.completion')='next_card' AND COALESCE(n.series_id,n.id)=? AND COALESCE(p.series_id,p.id)<>? AND NOT (${fitsBack.sql}))`,

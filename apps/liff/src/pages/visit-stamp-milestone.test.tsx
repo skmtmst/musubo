@@ -13,9 +13,25 @@ const wholeText = (text: string) => (_: string, el: Element | null) => el?.tagNa
 afterEach(cleanup);
 
 describe('案Aのカード（お客さま）', () => {
-  it('スタンプはサーバーの progress をそのまま出し、特典を使っても減らない案内を出す', () => {
-    render(<MilestoneCard card={sampleMilestoneCard} wallet={choiceWallet} pick={null} onPick={() => {}} />);
-    expect(screen.getByText('スタンプ 12 / 20')).toBeTruthy();
+  it('スタンプはサーバーの progress を「12 / 20」で出し、説明・種類札・減らない案内を出す', () => {
+    const goldCard = {
+      ...sampleMilestoneCard,
+      name: '最新のカード名',
+      settings: {
+        ...sampleMilestoneCard.settings,
+        tier: 'gold' as const,
+        backgroundColor: '#1a5c38',
+        backgroundImageUrl: 'https://example.test/images/bg.png',
+        instructions: 'ご来店ごとに1個たまります',
+      },
+    };
+    const { container } = render(<MilestoneCard card={goldCard} wallet={choiceWallet} pick={null} onPick={() => {}} />);
+    expect(screen.getByRole('heading', { name: '最新のカード名' })).toBeTruthy();
+    expect(screen.getByText('ゴールド')).toBeTruthy();
+    expect(screen.getByText('12 / 20')).toBeTruthy();
+    expect(screen.queryByText('スタンプ 12 / 20')).toBeNull();
+    expect(screen.getByText('ご来店ごとに1個たまります')).toBeTruthy();
+    expect(container.querySelector('img[src="https://example.test/images/bg.png"]')).not.toBeNull();
     expect(screen.getByText(MILESTONE_KEEPS_STAMPS)).toBeTruthy();
     expect(screen.getByRole('list', { name: '20個中 12個 たまっています' })).toBeTruthy();
     expect(screen.getByText(/2枚目のカード/)).toBeTruthy();

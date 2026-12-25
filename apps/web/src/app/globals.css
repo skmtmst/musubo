@@ -1063,8 +1063,7 @@
   /* 隠れた所の誤りの数の丸（・ErrorCountBadge）。 */
   --tpl-error-badge-size: 18px;
   --tpl-error-badge-gap: 6px;
-  /* 日時は右の欄が出て表が狭い時も全部見せる（表 590px でも「12/20 12:34」が入る）。縮めるのは「何で」「誰が」。 */
-  --tpl-stamp-history-date-w: 18%;
+  --tpl-stamp-history-date-w: 18%; /* 日時は右の欄が出て表が狭い時も全部見せる。縮めるのは「何で」「誰が」。 */
   --tpl-stamp-history-friend-w: 20%;
   --tpl-stamp-history-count-w: 18%;
   --tpl-stamp-history-reason-w: 20%;

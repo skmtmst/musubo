@@ -80,7 +80,7 @@ const progressOf=(wallet:{progress?:number}):number=>{expect(wallet.progress).to
 const progress=async()=>progressOf(await stampWallet(f.db,card,'friend','shop'));
 const redemptions=()=>(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_redemptions').get() as {n:number}).n;
 
-it('閉じる前に取り消した来店を引継の後に戻すと、取り消していなければ引き継いでいた3個を案Aへ1回だけ届ける',async()=>{
+it('閉じる前に取消になった来店を引継の後に戻すと、取消がなければ引き継いでいた3個を案Aへ1回だけ届ける',async()=>{
  await cancelledThenPublished();
  const before=await closeAndTransfer(),used=redemptions();
  await setVisit('visited');await reconcileStampVisit(f.db,'restaurant','visit-1');

@@ -1153,3 +1153,42 @@ describe('店を替えた後に届いた読み込みの返事は、今の店の�
     expect(screen.getByRole('table', { name: 'スタンプ履歴' })).toBeTruthy()
   })
 })
+
+describe('使っても残る決まりの特典表示と取り消し確認', () => {
+  it('特典の下の1行と「ゴールしたら」の説明を、使っても残る決まりの文で出す', async () => {
+    render(<VisitStampsV8 />)
+    const rewards = await openStampPart('特典')
+    expect(within(rewards).getByText('使ってもスタンプは減らない')).toBeTruthy()
+    expect(within(rewards).getByText('使うか次のスタンプで新カード')).toBeTruthy()
+    fireEvent.click(within(rewards).getByRole('button', { name: 'ゴールしたらの説明' }))
+    expect(await screen.findByText('ゴールの特典を使うか、次にスタンプが付くと、次のカードになります。使っていない特典は、前のカードの期限まで使えます。')).toBeTruthy()
+  })
+
+  it('0個の特典記録は「特典」と出して取り消せ、取り消す窓は特典用と来店用で説明を分ける', async () => {
+    fx.entries.mockResolvedValue({ success: true, data: { items: [
+      { id: 'm-redeem', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: 0, actorId: 's1', reason: 'ドリンク 1杯', createdAt: '2026-01-15T09:10:00.000Z', originalId: null },
+      { id: 'm-reversed', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: 0, actorId: 's1', reason: 'デザート 1品', createdAt: '2026-01-14T09:10:00.000Z', originalId: null },
+      { id: 'm-rev', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'reverse', delta: 0, actorId: 's1', reason: '使用の誤り', createdAt: '2026-01-14T09:12:00.000Z', originalId: 'm-reversed' },
+      { id: 'm-visit', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'visit', delta: 1, actorId: null, reason: '', createdAt: '2026-01-13T03:05:00.000Z', originalId: null },
+    ], total: 4, page: 1, pageSize: 20 } })
+    fx.reverse.mockResolvedValue({ success: true, data: {} })
+    window.history.replaceState(null, '', '/visit-stamps?tab=history')
+    render(<VisitStampsV8 />)
+    const table = await screen.findByRole('table', { name: 'スタンプ履歴' })
+    expect(within(table).getByText('特典')).toBeTruthy()
+    expect(within(table).getByText('特典 → 取り消し')).toBeTruthy()
+    expect(table.textContent).not.toContain('+0 個')
+
+    const menus = within(table).getAllByRole('button', { name: /記録のその他操作/ })
+    fireEvent.click(menus[0]!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'この記録を取り消す' }))
+    const redeemDialog = await screen.findByRole('alertdialog', { name: '記録を取り消す' })
+    expect(within(redeemDialog).getByText('この特典を、また使えるように戻します。スタンプの数は変わりません。取り消したことも記録に残ります。')).toBeTruthy()
+    fireEvent.click(within(redeemDialog).getByRole('button', { name: 'キャンセル' }))
+
+    fireEvent.click(menus[2]!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'この記録を取り消す' }))
+    const visitDialog = await screen.findByRole('alertdialog', { name: '記録を取り消す' })
+    expect(within(visitDialog).getByText('スタンプの数を元に戻します。使った特典は、使用済みのままです。取り消したことも記録に残ります。')).toBeTruthy()
+  })
+})

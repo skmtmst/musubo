@@ -108,6 +108,7 @@ export function MilestoneCardFace({ card, wallet }: { card: VisitStampCard; wall
           <span className={`${stampStyles.balance} liff-num text-sm leading-[21px] font-bold`} style={tint ? { color: 'inherit' } : undefined}>{progressText(progress, slotCount)}</span>
         </div>
         <MilestoneSlots progress={progress} slotCount={slotCount} groups={groups} />
+        {card.settings.instructions ? <p className={stampStyles.instructions} style={sub}>{card.settings.instructions}</p> : null}
         <p className={stampStyles.expiry} style={sub}>{[ordinal, expiryText(wallet.expiresAt)].filter(Boolean).join('・')}</p>
       </div>
     </section>

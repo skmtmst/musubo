@@ -243,10 +243,10 @@ it('切替前後の押印と使用履歴を本人の詳細・管理財布で読�
 
 describe('LIFFの種類の公開中ルール（latestRule）',()=>{
  const baseSettings={mode:'visit' as const,amountUnit:1000,maxPerVisit:5,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'reward',name:'特典',stamps:1}]};
- it('旧カード所持中に今が案AならlatestRuleだけmilestoneを返し、新版の中身は混ぜず問い合わせも増やさない',async()=>{
+ it('旧カード所持中に今が案AならlatestRuleはmilestone、見た目は最新、特典とマス数は旧版のままで問い合わせも増やさない',async()=>{
   await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,reason:'旧',actorId:'staff',requestId:'legacy-hold',kind:'manual'});
   const row=f.raw.prepare('SELECT settings_json,version FROM visit_stamp_cards WHERE id=?').get(card) as {settings_json:string;version:number};
-  await saveStampCard(f.db,tenant,{name:'非公開の新版名',accountIds:['shop'],active:true,expectedVersion:row.version,rewardRule:'milestone',settings:{...JSON.parse(row.settings_json),slotCount:20,receiptBonus:4,instructions:'新版の案内文',rewards:[{id:'secret-reward',name:'新版の特典名',stamps:10}]}},card);
+  await saveStampCard(f.db,tenant,{name:'新版のカード名',accountIds:['shop'],active:true,expectedVersion:row.version,rewardRule:'milestone',settings:{...JSON.parse(row.settings_json),slotCount:20,receiptBonus:4,instructions:'新版の案内文',rewards:[{id:'secret-reward',name:'新版の特典名',stamps:10}]}},card);
 
   const prepare=f.db.prepare.bind(f.db);let count=0;
   f.db.prepare=((sql:string)=>{count++;return prepare(sql);}) as typeof f.db.prepare;
@@ -258,13 +258,15 @@ describe('LIFFの種類の公開中ルール（latestRule）',()=>{
   const detailText=await contractDetailRes.text(),detail=JSON.parse(detailText).data;
   expect(Object.keys(detail).sort()).toEqual(['card','entries','latestRule','wallet']);
   expect(detail.wallet.rewardRule).toBe('balance');expect(detail.card.rewardRule).toBe('balance');expect(detail.latestRule).toBe('milestone');
-  expect(detailText).not.toMatch(/非公開の新版名|新版の案内文|secret-reward|新版の特典名/);
+  expect(detail.card.name).toBe('新版のカード名');expect(detail.card.settings.instructions).toBe('新版の案内文');expect(detail.card.settings.slotCount).toBe(1);
+  expect(detailText).not.toMatch(/secret-reward|新版の特典名|receiptBonus/);
 
   const listRes=await contractCall('/api/liff/visit-stamps/cards?accountId=shop');expect(listRes.status).toBe(200);
   const listText=await listRes.text(),list=JSON.parse(listText).data;
   expect(list).toHaveLength(1);expect(Object.keys(list[0]).sort()).toEqual(['card','latestRule','wallet']);
   expect(list[0].wallet.rewardRule).toBe('balance');expect(list[0].latestRule).toBe('milestone');
-  expect(listText).not.toMatch(/非公開の新版名|新版の案内文|secret-reward|新版の特典名/);
+  expect(list[0].card.name).toBe('新版のカード名');expect(list[0].card.settings.instructions).toBe('新版の案内文');expect(list[0].card.settings.slotCount).toBe(1);
+  expect(listText).not.toMatch(/secret-reward|新版の特典名|receiptBonus/);
  });
 
  it('旧カードで今も旧ならbalance、案Aのカードならmilestoneを返す',async()=>{
