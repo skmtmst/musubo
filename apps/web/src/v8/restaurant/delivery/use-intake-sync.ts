@@ -9,7 +9,9 @@ import { useCallback, useEffect, useRef } from 'react'
 import { ApiError } from '@/lib/api'
 import {
   DELIVERY_SERVICE_LABELS,
+  DELIVERY_SERVICES,
   restaurantDeliveryApi,
+  type DeliveryIntakeAutoSendingData,
   type DeliveryOrdersData,
   type DeliveryService,
 } from '@/lib/restaurant-delivery-api'
@@ -25,6 +27,20 @@ export const SYNC_POLL_LIMIT = 12
 
 export function isIntakeConflict(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409 && err.code === 'STALE_INTAKE'
+}
+
+/** 自動の再開を送っている間に押した時（409 INTAKE_AUTO_SENDING）。押したサービスの一部は送っていることがある。 */
+export function intakeAutoSendingOf(err: unknown): DeliveryIntakeAutoSendingData | null {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.code !== 'INTAKE_AUTO_SENDING') return null
+  const data = (err.data && typeof err.data === 'object' ? err.data : {}) as Partial<DeliveryIntakeAutoSendingData>
+  const services = (value: unknown): DeliveryService[] => Array.isArray(value) ? value.filter((entry): entry is DeliveryService => DELIVERY_SERVICES.includes(entry as DeliveryService)) : []
+  return {
+    autoSending: services(data.autoSending),
+    stopped: services(data.stopped),
+    resumed: services(data.resumed),
+    failed: Array.isArray(data.failed) ? data.failed.filter((entry) => DELIVERY_SERVICES.includes(entry?.service as DeliveryService)) : [],
+    sync: data.sync && typeof data.sync === 'object' ? data.sync : {},
+  }
 }
 
 /** data は、いま選んでいる店の物だけを渡す（切り替え中は null）。 */

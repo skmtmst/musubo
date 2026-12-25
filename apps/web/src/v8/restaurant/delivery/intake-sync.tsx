@@ -19,7 +19,7 @@ import {
   type DeliveryService,
   type DeliveryServiceState,
 } from '@/lib/restaurant-delivery-api'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime } from '@/lib/format'
 import type { DeliveryNoticeState } from './bulk-accept'
 import type { IntakeAction } from './intake-access'
 import styles from './delivery.module.css'
@@ -48,6 +48,9 @@ export function intakeDirection(state: DeliveryServiceState, nowMs: number): Int
 
 /** サービスの札の下に出す短い1行。 */
 export function IntakeSyncLine({ state, nowMs, showConfirmed }: { state: DeliveryServiceState; nowMs: number; showConfirmed: boolean }) {
+  /* 期限の過ぎた停止への自動の再開が断られ、次に送るまで待っている間は、送ったとは言わず次の時刻を出す。 */
+  const retryAt = state.sync === 'sending' && isStopExpired(state, nowMs) && state.autoRetryAt ? formatTime(state.autoRetryAt, '') : ''
+  if (retryAt) return <span className={styles.syncLine}>{`混み合いのため、${retryAt}に再開を送り直します`}</span>
   if (state.sync === 'sending') return <span className={styles.syncLine}>{`${WORDS[intakeDirection(state, nowMs)].sent}。確認中です`}</span>
   if (state.sync === 'needs_check') return <span className={styles.syncLine} data-sync="needs-check">配達サービスの画面で要確認</span>
   if (state.sync === 'confirmed' && showConfirmed) return <span className={styles.syncLine}>確認済み</span>
@@ -76,7 +79,10 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
   const sentences = message ? `${label}：${message}。`.split(/(?<=。)/) : [`${label}へ${words.sent}。${label}の画面でも、${words.asking}確かめてください。`]
   /* 違っていた時の直し方は、理由が今そろえたい向きと合う時だけ書く（逆の向きへ直させないため）。 */
   const opposite: DeliveryIntakeCheckReason = direction === 'stop' ? 'resume_unconfirmed' : 'stop_unconfirmed'
-  if (!expired) sentences.push(state.checkReason === opposite ? '確かめたら［確かめました］を押してください。' : `${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`)
+  /* 押せないと分かった人（閲覧のみ・権限なし・閲覧の代理ログイン）には、押せる人へ頼んでもらう。役割の確認中は何も足さない。 */
+  if (!canManage) {
+    if (lockedReason) sentences.push(expired ? `［再開］はこの権限では押せません。受付を変える権限のある人に、${label}の［再開］を頼んでください。` : `［確かめました］はこの権限では押せません。${label}の画面で確かめたら、受付を変える権限のある人に押してもらってください。`)
+  } else if (!expired) sentences.push(state.checkReason === opposite ? '確かめたら［確かめました］を押してください。' : `${words.otherwise}${label}の画面で${words.fix}から［確かめました］を押してください。`)
   else {
     if (!message?.includes('［再開］')) sentences.push(`確かめたら、${label}の［再開］を押してください。`)
     /* ［再開］は確かめる窓なしで送るので、押すと何が起きるかを先に書く。 */
@@ -130,6 +136,25 @@ export function intakeResultNotice({ direction, applied, failed, sync }: {
     notice: { tone: failed.length > 0 || unclear.length > 0 ? 'warn' : awaiting.length > 0 ? 'info' : 'success', text },
     awaiting,
   }
+}
+
+/**
+ * 自動の再開を送っている間に押した時（409）の知らせ。押したサービスのうち送れた分はふだんの文で伝え、
+ * 自動の再開を送っているサービスには何も送っていないことと、次にすることを書く。
+ */
+export function intakeAutoSendingNotice({ direction, applied, autoSending, failed, sync }: {
+  direction: IntakeAction
+  applied: DeliveryService[]
+  autoSending: DeliveryService[]
+  failed: DeliveryService[]
+  sync: SyncMap
+}): DeliveryNoticeState {
+  const sent = applied.length > 0 || failed.length > 0 ? intakeResultNotice({ direction, applied, failed, sync }).notice.text : ''
+  const names = autoSending.map(labelOf).join('・') || '配達サービス'
+  const next = direction === 'stop'
+    ? `${names}は、停止の時間が過ぎたので自動で受付の再開を送っているところです。まだ止めていません。少し待ってから、もう一度［停止］を押してください。`
+    : `${names}は、停止の時間が過ぎたので自動で受付の再開を送っているところです。もう一度押さなくても、少し待つと結果が出ます。`
+  return { tone: 'warn', text: `${sent}${next}` }
 }
 
 /** 確認中だったサービスがそろった時の知らせ。 */

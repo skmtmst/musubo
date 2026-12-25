@@ -54,6 +54,7 @@ export type DeliveryIntakeCheckReason =
   | 'resume_unconfirmed'
   | 'connection'
   | 'auto_refused'
+  | 'auto_stopped'
   | 'auto_blocked'
   | 'legacy_stop'
 export type DeliveryCancelReasonCode =
@@ -81,6 +82,8 @@ export interface DeliveryServiceState {
   checkReason?: DeliveryIntakeCheckReason | null
   /** 要確認の時に、お店の人へ出す文。 */
   checkMessage?: string | null
+  /** 期限の過ぎた停止への自動の再開が断られ、次に送るまで待っている時の次の時刻。待っていなければ null。 */
+  autoRetryAt?: string | null
   todayCount: number
   todayAmount: number
 }
@@ -271,6 +274,15 @@ export interface DeliveryIntakeStopData {
 export interface DeliveryIntakeResumeData {
   success: true
   resumed: DeliveryService[]
+  failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
+}
+
+/** 自動の再開を送っている間に押した時（409 INTAKE_AUTO_SENDING）の data。autoSending のサービスには何も送っていない。 */
+export interface DeliveryIntakeAutoSendingData {
+  autoSending: DeliveryService[]
+  stopped?: DeliveryService[]
+  resumed?: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
   sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
 }
