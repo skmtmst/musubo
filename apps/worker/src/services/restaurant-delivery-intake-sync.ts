@@ -134,8 +134,10 @@ interface IntakeFacts {
   versionedStop: boolean;
   /** 再開をこの仕組みから送れないサービス。 */
   resumeUnsupported: boolean;
-  /** 手動の操作が届いたのに状態の行を書けていない。fresh は書いている途中かもしれない（送信中とみなす長さの内）。 */
-  unsaved: { any: boolean; fresh: boolean };
+  /** 手動の操作が届いたのに状態の行を書けていない。fresh は書いている途中かもしれない（送信中とみなす長さの内）。unknown は結果が分からない手動の操作が未記録。 */
+  unsaved: { any: boolean; fresh: boolean; unknown: boolean };
+  /** 送信中または記録途中の操作の向き。画面の「確認中です」が逆向きにならないようサーバーから渡す。 */
+  sendingAction: 'stop' | 'resume' | null;
   /** 今の停止への自動の再開の試み。lastNotSent は最後の試みが外へ出す前に止めた物だったか。 */
   auto: { refused: number; lastNotSent: boolean; deliveredVersion: number | null; unsure: boolean; connectionFailed: boolean; lastAt: number | null };
 }
@@ -159,6 +161,8 @@ export interface IntakeView {
   autoRetryAt: number | null;
   /** 次の送り直しが2時間の上限を過ぎるので、この時刻（秒）で自動の再開をやめる。そうでない時は null。 */
   autoGiveUpAt: number | null;
+  /** 確認中（sync = 'sending'）の操作の向き。確認中でない時は null。 */
+  syncDirection: 'stop' | 'resume' | null;
 }
 
 export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
@@ -174,8 +178,8 @@ export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
   let nextAttemptAt = 0;
   const giveUpAt = state.stop_until === null ? Number.POSITIVE_INFINITY : state.stop_until + INTAKE_AUTO_GIVE_UP_SECONDS;
   const saveDue = expired && auto.deliveredVersion !== null && auto.deliveredVersion - 1 === state.version;
-  // 届いた手動の操作を記録できていない間は、古い停止の期限で自動の再開を送らない。
-  if (expired && auto.deliveredVersion === null && !facts.unsaved.any) {
+  // 届いた・結果が分からない手動の操作を記録できていない間は、古い停止の期限で自動の再開を送らない。
+  if (expired && auto.deliveredVersion === null && !facts.unsaved.any && !facts.unsaved.unknown) {
     if (facts.resumeUnsupported) reasons.add('open_on_service');
     else if (!facts.versionedStop) reasons.add('legacy_stop');
     else if (facts.shared) reasons.add('auto_blocked');
@@ -198,8 +202,9 @@ export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
   }
   const checkReason = REASON_ORDER.find((reason) => reasons.has(reason)) ?? null;
   const pausing = waiting && !busy && nextAttemptAt > 0 && now < nextAttemptAt;
+  const sync: IntakeSync = checkReason ? 'needs_check' : busy || waiting || saveDue ? 'sending' : 'confirmed';
   return {
-    sync: checkReason ? 'needs_check' : busy || waiting || saveDue ? 'sending' : 'confirmed',
+    sync,
     busy,
     needsCheck: checkReason !== null,
     checkReason,
@@ -210,6 +215,7 @@ export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
     nextAttemptAt,
     autoRetryAt: pausing && nextAttemptAt < giveUpAt ? nextAttemptAt : null,
     autoGiveUpAt: pausing && nextAttemptAt >= giveUpAt ? giveUpAt : null,
+    syncDirection: sync === 'sending' ? (facts.sendingAction ?? 'resume') : null,
   };
 }
 
@@ -257,9 +263,10 @@ async function readFacts(db: D1Database, storeId: string, service: DeliveryServi
   // 今の停止への自動の再開。期限が同じ値の停止を後から受けても（「本日中」を23:59:59にもう一度押した時など）、版が進むので前の停止の行は数えない。
   const autoRow = (a: string) => `${a}.action = 'intake_resume' AND ${a}.sent_stop_until = (SELECT stop_until FROM st WHERE intake_status = 'stopped')
       AND ${a}.target_version = (SELECT version FROM st) + 1`;
-  // 手動の操作（停止と、停止の期限を持たない再開）が届いたのに、状態の行がその版まで進んでいない（書く前に落ちた）。
-  const unsavedRow = (m: string) => `(${m}.action = 'intake_stop' OR ${m}.sent_stop_until IS NULL) AND ${m}.reach = 'delivered'
+  // 手動の操作（停止と、停止の期限を持たない再開）が届いたか結果が分からないのに、状態の行がその版まで進んでいない（書く前に落ちた）。
+  const unsavedManualRow = (m: string, reachSql: string) => `(${m}.action = 'intake_stop' OR ${m}.sent_stop_until IS NULL) AND ${reachSql}
       AND ${m}.target_version > COALESCE((SELECT version FROM st), 0) AND ${m}.target_version > ${checked}`;
+  const unsavedRow = (m: string) => unsavedManualRow(m, `${m}.reach = 'delivered'`);
   const row = await db.prepare(`WITH k(store_id, service, now) AS (SELECT ?, ?, ?),
       st AS (SELECT s.* FROM rt_delivery_service_states s, k WHERE s.store_id = k.store_id AND s.service = k.service),
       r AS (SELECT a.* FROM rt_delivery_dispatches a, k WHERE a.store_id = k.store_id AND a.target_kind = 'service' AND a.target_id = k.service
@@ -275,6 +282,10 @@ async function readFacts(db: D1Database, storeId: string, service: DeliveryServi
       EXISTS (SELECT 1 FROM r WHERE r.action = 'intake_stop' AND r.sent_stop_until = st.stop_until) AS versioned_stop,
       EXISTS (SELECT 1 FROM r m WHERE ${unsavedRow('m')}) AS unsaved,
       EXISTS (SELECT 1 FROM r m WHERE ${unsavedRow('m')} AND m.completed_at > k.now - ${INTAKE_SENDING_SECONDS}) AS unsaved_fresh,
+      EXISTS (SELECT 1 FROM r m WHERE ${unsavedManualRow('m', `m.reach = 'unknown'`)}) AS unsaved_unknown,
+      (SELECT a.action FROM r a WHERE (a.status = 'pending' AND a.created_at > k.now - ${INTAKE_SENDING_SECONDS})
+        OR (${unsavedRow('a')} AND a.completed_at > k.now - ${INTAKE_SENDING_SECONDS})
+        ORDER BY a.started_at_ms DESC LIMIT 1) AS sending_action,
       (SELECT COUNT(*) FROM r a WHERE ${autoRow('a')} AND a.reach = 'rejected') AS auto_refused,
       (SELECT a.reach = 'not_sent' FROM r a WHERE ${autoRow('a')} ORDER BY COALESCE(a.completed_at, a.created_at) DESC, a.started_at_ms DESC LIMIT 1) AS auto_last_not_sent,
       (SELECT MAX(a.target_version) FROM r a WHERE ${autoRow('a')} AND a.reach = 'delivered') AS auto_delivered_version,
@@ -302,7 +313,8 @@ async function readFacts(db: D1Database, storeId: string, service: DeliveryServi
     overlapMixed: flag('overlap_mixed'),
     versionedStop: flag('versioned_stop'),
     resumeUnsupported: RESUME_UNSUPPORTED.has(service),
-    unsaved: { any: flag('unsaved'), fresh: flag('unsaved_fresh') },
+    unsaved: { any: flag('unsaved'), fresh: flag('unsaved_fresh'), unknown: flag('unsaved_unknown') },
+    sendingAction: row.sending_action === 'intake_stop' ? 'stop' : row.sending_action === 'intake_resume' ? 'resume' : null,
     auto: {
       refused: Number(row.auto_refused ?? 0),
       lastNotSent: flag('auto_last_not_sent'),
@@ -583,8 +595,8 @@ export async function confirmIntakeChecked(
   if (view.busy) return { kind: 'sending' };
   if (facts.state.version !== seen.version || facts.attempts !== seen.checkMark) return { kind: 'stale' };
   if (!view.needsCheck) return { kind: 'nothing' };
-  if (facts.unsaved.any) return { kind: 'redo' };
-  const openedOnService = view.checkReason === 'open_on_service';
+  const openedOnService = facts.resumeUnsupported && view.expired;
+  if (facts.unsaved.any && !facts.resumeUnsupported) return { kind: 'redo' };
   if (view.expired && !openedOnService) return { kind: 'blocked' };
   const unchanged = `(SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?

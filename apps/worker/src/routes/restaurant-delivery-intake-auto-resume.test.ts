@@ -184,6 +184,25 @@ describe('自動の再開の間隔（はっきり断られた時だけ 1分→5�
     expect(resumeCalls).toHaveLength(0);
   });
 
+  it('ubereats：期限が過ぎた停止に結果不明や未記録の行が残っていても、自動で送らず［確かめました］で受付中へ戻せる', async () => {
+    seedStopped('ubereats', EXPIRES);
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, reach, attempts, requested_at, created_at, updated_at, completed_at,
+       target_version, sent_stop_until, started_at_ms, completed_at_ms)
+      VALUES ('uber-unknown', 'account-2', 'store-shibuya', 'ubereats', 'intake_resume', 'service', 'ubereats', 'failed', 'unknown', 1, ?, ?, ?, ?, 3, NULL, 10, 11)`)
+      .run(EXPIRES + 5, EXPIRES + 5, EXPIRES + 5, EXPIRES + 5);
+    at(EXPIRES + 30);
+    const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env);
+    const body = await response.json() as { services: Array<{ service: string; version: number; checkMark: number; sync: string; checkReason: string }> };
+    const entry = body.services.find((item) => item.service === 'ubereats')!;
+    expect(entry).toMatchObject({ sync: 'needs_check' });
+    const confirmed = await post('/intake/check-confirmed', { service: 'ubereats', expectedVersion: entry.version, checkMark: entry.checkMark });
+    expect(confirmed.status).toBe(200);
+    expect(state('ubereats')).toMatchObject({ intake_status: 'open', stop_until: null });
+    expect(await readEntry('ubereats')).toMatchObject({ intakeStatus: 'open', sync: 'confirmed', checkReason: null });
+    expect(resumeCalls).toHaveLength(0);
+  });
+
   it('3回断られた間は「確認中」、4回目に断られた時に「何度も断られています」を出す', async () => {
     await stop('demaecan');
     respond = refused;

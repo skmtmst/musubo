@@ -263,7 +263,7 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           // autoRetryAt は、期限の過ぎた停止への自動の再開が断られて、次に送るまで待っている時の次の時刻（待っていなければ null）。
           // autoGiveUpAt は、次の送り直しが2時間の上限を過ぎるので自動の再開をやめる時刻（そうでなければ null）。
           ...(sync.has(state.service)
-            ? { sync: sync.get(state.service)!.sync, checkMark: sync.get(state.service)!.checkMark, checkReason: sync.get(state.service)!.checkReason,
+            ? { sync: sync.get(state.service)!.sync, syncDirection: sync.get(state.service)!.syncDirection, checkMark: sync.get(state.service)!.checkMark, checkReason: sync.get(state.service)!.checkReason,
               checkMessage: sync.get(state.service)!.checkMessage, autoRetryAt: isoOrNull(sync.get(state.service)!.autoRetryAt),
               autoGiveUpAt: isoOrNull(sync.get(state.service)!.autoGiveUpAt) }
             : {}),

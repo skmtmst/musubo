@@ -155,7 +155,7 @@ describe('待ちの印と2時間の上限（判断だけ）', () => {
   const facts = (over: { refused?: number; lastAt?: number; busy?: boolean }) => ({
     state: { intake_status: 'stopped' as const, stop_until: stopUntil, version: 1, needs_check_since: null, checked_through_version: null },
     attempts: 2, shared: false, busy: over.busy ?? false, unknownStop: false, unknownResume: false, overlap: false, overlapMixed: false,
-    versionedStop: true, resumeUnsupported: false, unsaved: { any: false, fresh: false },
+    versionedStop: true, resumeUnsupported: false, unsaved: { any: false, fresh: false, unknown: false }, sendingAction: null,
     auto: { refused: over.refused ?? 1, lastNotSent: false, deliveredVersion: null, unsure: false, connectionFailed: false, lastAt: over.lastAt ?? stopUntil },
   });
   it('次の送り直しが上限を過ぎる時は送り直す時刻を返さず、上限でやめる時刻を返す', () => {

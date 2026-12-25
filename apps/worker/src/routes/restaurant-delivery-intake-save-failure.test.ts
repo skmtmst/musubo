@@ -4,7 +4,7 @@
  * 古い状態のまま自動の再開を送らない。断られた・外へ出していないと分かった操作は、記録に失敗しても状態に書かない。
  */
 import { describe, expect, it, vi } from 'vitest';
-import { at, ackSeen, env, EXPIRES, io, list, refused, remote, seedStop, sent, state, stop, sweep, testDb, installIntakeHarness } from './restaurant-delivery-intake-sync.harness.js';
+import { ackSeen, at, env, EXPIRES, io, list, NOW_SEC, ok, refused, remote, resume, seedStop, sent, state, stop, sweep, testDb, timeout, installIntakeHarness } from './restaurant-delivery-intake-sync.harness.js';
 
 installIntakeHarness();
 
@@ -32,6 +32,8 @@ function failOnce(match: (sql: string, values: unknown[]) => boolean) {
   return () => spy.mockRestore();
 }
 const isStopStateWrite = (sql: string, values: unknown[]) => sql.includes('UPDATE rt_delivery_service_states') && sql.includes('stop_requested_by = ?') && values.includes('rocketnow');
+const isStateWrite = (sql: string, values: unknown[]) => sql.includes('WHERE store_id = ? AND service = ? AND version = ?') && values.includes('rocketnow');
+const isInsertState = (sql: string) => sql.includes('INSERT OR IGNORE INTO rt_delivery_service_states');
 const isFinish = (sql: string) => sql.includes('UPDATE rt_delivery_dispatches') && sql.includes('attempts = attempts + 1');
 const auditRows = () => testDb.raw.prepare(`SELECT action FROM audit_events WHERE action = 'restaurant.delivery.intake.stop'`).all();
 
@@ -73,6 +75,53 @@ describe('届いた後に状態を書けなかった時', () => {
     at(EXPIRES + 30);
     await sweep();
     expect(state('rocketnow')?.needs_check_since).toBe(EXPIRES + 30);
+  });
+
+  it('手動の停止が時間切れ（結果が分からない）かつ状態を書けなかった時も、古い期限で自動の再開を送らない', async () => {
+    seedStop({ service: 'rocketnow', until: EXPIRES });
+    at(EXPIRES - 5);
+    io.replies = [timeout];
+    const restore = failOnce(isStateWrite);
+    const response = await stop(['rocketnow'], '30m');
+    restore();
+    expect(response.status).toBe(202);
+    expect(state('rocketnow')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES, version: 1 });
+    io.replies = [ok];
+    at(EXPIRES + 60);
+    expect((await sweep()).attempted).toBe(0);
+    expect(sent.filter((entry) => entry.action === 'resume')).toEqual([]);
+    expect((await list()).rocketnow).toMatchObject({ sync: 'needs_check', checkReason: 'stop_unconfirmed' });
+  });
+
+  it('期限の過ぎた停止への手動の再開が時間切れ（結果が分からない）かつ状態を書けなかった時も、自動の再開を重ねて送らない', async () => {
+    seedStop({ service: 'rocketnow', until: EXPIRES });
+    at(EXPIRES + 10);
+    io.replies = [timeout];
+    const restore = failOnce(isStateWrite);
+    const response = await resume(['rocketnow']);
+    restore();
+    expect(response.status).toBe(202);
+    expect(state('rocketnow')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES, version: 1 });
+    io.replies = [ok];
+    at(EXPIRES + 60);
+    expect((await sweep()).attempted).toBe(0);
+    expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(1);
+    expect((await list()).rocketnow).toMatchObject({ sync: 'needs_check', checkReason: 'resume_unconfirmed' });
+  });
+
+  it('受付中への停止で状態を書けなかった直後は確認中として停止の向きを返し、停止中への再開では再開の向きを返す', async () => {
+    at(NOW_SEC);
+    const restoreStop = failOnce(isInsertState);
+    expect((await stop(['demaecan'], '30m')).status).toBe(202);
+    restoreStop();
+    expect((await list()).demaecan).toMatchObject({ intakeStatus: 'open', sync: 'sending', syncDirection: 'stop' });
+
+    seedStop({ service: 'rocketnow', until: EXPIRES });
+    at(NOW_SEC + 5);
+    const restoreResume = failOnce(isStateWrite);
+    expect((await resume(['rocketnow'])).status).toBe(202);
+    restoreResume();
+    expect((await list()).rocketnow).toMatchObject({ intakeStatus: 'stopped', sync: 'sending', syncDirection: 'resume' });
   });
 });
 
