@@ -248,5 +248,5 @@ export default function InboxFilterPanel({
     const list = anchorRef.current?.closest('[data-inbox-v4="conversation-list"]')?.getBoundingClientRect()
     const left = Math.max(anchor.left, list?.right ?? anchor.left)
     return { top: anchor.top, bottom: anchor.bottom, left, right: left, width: 0 }
-  }} onClose={onClose} keepOpenOnModal>{panel}</MenuPortal> : panel
+  }} onClose={onClose}>{panel}</MenuPortal> : panel
 }
