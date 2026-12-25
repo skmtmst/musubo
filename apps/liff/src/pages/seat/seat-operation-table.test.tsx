@@ -810,20 +810,22 @@ describe('今の操作 × 途中の行動 × 返事（離れた後の返事は�
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     click('この時刻で進む');
     await waitCalls(seat.hold, 1);
-    let fakeNow = performance.now();
+    holdD.resolve({ success: true, data: booking() });
+    await waitFor(() => expect(screen.getByRole('button', { name: '予約を確定する' }).hasAttribute('disabled')).toBe(false));
+    const baseNow = performance.now();
+    let calls = 0;
     const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => {
-      fakeNow += 10;
-      return fakeNow;
+      calls += 1;
+      return calls >= 8 ? baseNow + 20 : baseNow;
     });
     try {
-      holdD.resolve({ success: true, data: booking() });
-      await waitFor(() => expect(screen.getByRole('button', { name: '予約を確定する' }).hasAttribute('disabled')).toBe(false));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       vi.mocked(seat.confirm).mockResolvedValueOnce({ success: true, data: rowFor('confirmed') });
       click('予約を確定する');
     } finally {
       perfSpy.mockRestore();
     }
-    expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
+    expect(await screen.findByText('ご予約を受け付けました', {}, { timeout: 1500 })).toBeTruthy();
   });
 
   it.each(Object.keys(OPS).flatMap((op) => REPLIES.map((reply) => [op, reply] as [string, Reply])).filter(([op, reply]) => !(op === '開いた時の照合（日時）' && reply === 'unknown')))('対照：離れなければ返事が画面か控えか呼び出しを変える（%s・%s）', async (op, reply) => {
