@@ -126,7 +126,7 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
   )
 }
 
-/** 返事のそろい具合に、読み直した一覧のそろい具合を重ねる（読み直した方が新しい）。 */
+/** 返事のそろい具合に、あとで読んだ一覧のそろい具合を重ねる（あとで読んだ方が新しい）。 */
 export function latestSync(sync: SyncMap | undefined, latest: DeliveryServiceState[] | null): SyncMap {
   const merged: SyncMap = { ...sync }
   for (const state of latest ?? []) if (state.sync) merged[state.service] = state.sync
@@ -163,7 +163,7 @@ export function intakeResultNotice({ direction, applied, failed, unsure = [], sy
 /**
  * 自動の再開を送っている間に押した時（409）の知らせ。押したサービスのうち送れた分はふだんの文で伝え、
  * 自動の再開を送っているサービスには何も送っていないことと、次にすることを書く。
- * 読み直した一覧（latest）で自動の再開がもう受付中にそろっていたら、送っているところとは言わず、そろったことを書く。
+ * もう一度読んだ一覧（latest）で自動の再開がもう受付中にそろっていたら、送っているところとは言わず、そろったことを書く。
  */
 export function intakeAutoSendingNotice({ direction, applied, autoSending, failed, unsure = [], sync, latest = null }: {
   direction: IntakeAction

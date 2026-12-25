@@ -254,7 +254,7 @@ async function readFacts(db: D1Database, storeId: string, service: DeliveryServi
         AND COALESCE(a.completed_at_ms, ${OPEN_END}) >= b.started_at_ms AND COALESCE(b.completed_at_ms, ${OPEN_END}) >= a.started_at_ms
         AND NOT EXISTS (SELECT 1 FROM r c WHERE c.reach = 'delivered' AND c.started_at_ms > COALESCE(a.completed_at_ms, ${OPEN_END})
           AND c.started_at_ms > COALESCE(b.completed_at_ms, ${OPEN_END})))`;
-  // 今の停止への自動の再開。期限が同じ値の停止を後から受けても（「本日中」を23:59:59に押し直した時など）、版が進むので前の停止の行は数えない。
+  // 今の停止への自動の再開。期限が同じ値の停止を後から受けても（「本日中」を23:59:59にもう一度押した時など）、版が進むので前の停止の行は数えない。
   const autoRow = (a: string) => `${a}.action = 'intake_resume' AND ${a}.sent_stop_until = (SELECT stop_until FROM st WHERE intake_status = 'stopped')
       AND ${a}.target_version = (SELECT version FROM st) + 1`;
   // 手動の操作（停止と、停止の期限を持たない再開）が届いたのに、状態の行がその版まで進んでいない（書く前に落ちた）。

@@ -175,7 +175,7 @@ describe('待ちの印と2時間の上限（判断だけ）', () => {
   });
 });
 
-describe('期限が同じ値の停止を押し直した時', () => {
+describe('期限が同じ値の停止をもう一度受けた時', () => {
   it('前の停止への自動の再開の行を、今の停止の試みに数えない', async () => {
     seedStop({ until: EXPIRES });
     io.replies = [refused, refused, refused, refused];
@@ -184,7 +184,7 @@ describe('期限が同じ値の停止を押し直した時', () => {
       await sweep();
     }
     expect((await list()).demaecan).toMatchObject({ checkReason: 'auto_refused' });
-    // 同じ期限のまま版が進んだ停止（押し直した停止）。
+    // 同じ期限のまま版が進んだ停止（もう一度押した停止）。
     testDb.raw.prepare(`UPDATE rt_delivery_service_states SET version = 6 WHERE service = 'demaecan'`).run();
     insertOp({ id: 'stop-again', action: 'intake_stop', status: 'succeeded', reach: 'delivered', target: 6, until: EXPIRES, startedMs: 9_000_000, completedMs: 9_000_001 });
     const view = (await intakeViews(env, 'store-shibuya', ['demaecan'], EXPIRES + 1261)).get('demaecan')!;

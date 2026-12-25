@@ -343,7 +343,7 @@ function DeliveryInner() {
         setDataAccountId(requestedAccountId)
         setStores(snapshot?.data.stores ?? [])
         setLoadedAt(Date.now())
-        /* 読み直した時の時刻で期限を見る（30秒ごとの更新を待つと、過ぎた期限を見落とす）。 */
+        /* 一覧を読んだ時の時刻で期限を見る（30秒ごとの更新を待つと、過ぎた期限を見落とす）。 */
         setNowMs(Date.now())
         setError('')
         return orders

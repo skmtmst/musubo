@@ -782,7 +782,7 @@ describe('再開をこの画面から送れないサービスと、記録でき�
     expect(screen.getByText('出前館の受付を停止しました。ロケットナウは、停止を送った結果を記録できませんでした。配達サービスの画面で受付の状態を確かめてください。')).toBeTruthy()
   })
 
-  it('自動の再開の409の後、読み直した時にもう受付中にそろっていれば、送っているところとは言わない', async () => {
+  it('自動の再開の409の後、もう一度読んだ一覧で受付中にそろっていれば、送っているところとは言わない', async () => {
     await open(listed({ demaecan: { ...EXPIRED, sync: 'sending' } }))
     fixture.resumeIntake.mockRejectedValue(new ApiError(409, 'x', 'INTAKE_AUTO_SENDING', { autoSending: ['demaecan'], resumed: [], failed: [], sync: { demaecan: 'sending' } }))
     fixture.orders.mockResolvedValue(listed({ demaecan: { sync: 'confirmed' } }))
