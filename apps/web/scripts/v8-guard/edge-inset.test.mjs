@@ -257,3 +257,133 @@ test('型の枠が main を包む時も止まり、見える main か枠の端�
     }
   } finally { await browser.close() }
 })
+
+test('読み込み失敗の1枚（PageLoadFrame 内の ListState）は権限なしの1枚と同じ左右24の内側に収まる', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const baseUrl = process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310'
+  const browser = await connectGuardBrowser()
+  try {
+    for (const width of [1152, 1440]) {
+      const measureState = async (status) => {
+        const apiFetch = async (method, path) => {
+          if (method === 'GET' && path.startsWith('/api/hq/billing/musubo/resumption')) {
+            return {
+              status,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ success: false, error: status === 403 ? 'forbidden' : 'server error' }),
+            }
+          }
+          return mockFetch(method, path)
+        }
+        const page = await openPage(browser, { baseUrl, route: '/hq/billing/resume/complete', width, settleMs: 1200, apiFetch })
+        try {
+          await page.waitForSelector('[data-target-missing]')
+          const box = await page.evaluate(() => {
+            const frame = document.querySelector('[data-page-template]')
+            const heading = frame.querySelector('[data-template-region="heading"]')
+            const card = frame.querySelector('[data-target-missing]')
+            const f = frame.getBoundingClientRect()
+            const h = heading.getBoundingClientRect()
+            const c = card.getBoundingClientRect()
+            const headPadLeft = parseFloat(getComputedStyle(heading).paddingLeft)
+            const headPadRight = parseFloat(getComputedStyle(heading).paddingRight)
+            return {
+              left: Math.round(c.left - f.left),
+              right: Math.round(f.right - c.right),
+              headingInnerLeft: Math.round(h.left + headPadLeft - f.left),
+              headingInnerRight: Math.round(f.right - (h.right - headPadRight)),
+            }
+          })
+          const findings = await page.evaluate(scan)
+          return { box, findings }
+        } finally {
+          await page.close()
+        }
+      }
+      const forbidden = await measureState(403)
+      const serverError = await measureState(500)
+      assert.deepEqual(forbidden.findings, [], `403 ${width}`)
+      assert.deepEqual(serverError.findings, [], `500 ${width}`)
+      assert.equal(serverError.box.left, 24, `500 left ${width}`)
+      assert.equal(serverError.box.right, 24, `500 right ${width}`)
+      assert.deepEqual(serverError.box, forbidden.box, `500 と 403 の左右余白一致 ${width}`)
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('列型の表・平らにした表包みのお知らせ・狭い設定の隣本文も板の端にくっつかない', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const baseUrl = process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310'
+  const browser = await connectGuardBrowser()
+  try {
+    for (const route of ['/webhooks?tab=interactions', '/webinars', '/nen-campaigns?tab=columns', '/line-notifications/operator/new']) {
+      for (const width of [1024, 1152, 1440]) {
+        const page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+        try {
+          assert.deepEqual(await page.evaluate(scan), [], `${width} ${route}`)
+        } finally {
+          await page.close()
+        }
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('数の帯と同じ段に置いた閲覧のみの帯は左右24を二重に足さず帯と端がそろう', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const baseUrl = process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310'
+  const viewerApiFetch = async (method, path) => {
+    const res = await mockFetch(method, path)
+    if (method === 'GET' && path.startsWith('/api/staff/me') && res.status === 200) {
+      const j = JSON.parse(res.body)
+      j.data = {
+        ...j.data,
+        role: 'staff',
+        readOnly: true,
+        permissions: [],
+        permissionViewKeys: ['/conversions?tab=affiliates', '/conversions'],
+      }
+      return { ...res, body: JSON.stringify(j) }
+    }
+    return res
+  }
+  const browser = await connectGuardBrowser()
+  try {
+    for (const width of [1152, 1440]) {
+      const page = await openPage(browser, { baseUrl, route: '/affiliates?tab=payment', width, stable: true, requireSuccess: true, apiFetch: viewerApiFetch })
+      try {
+        await page.evaluate(() => {
+          localStorage.setItem('lh_staff_role', 'staff')
+          localStorage.setItem('lh_staff_permissions', '[]')
+          localStorage.setItem('lh_staff_view_permissions', JSON.stringify(['affiliates']))
+        })
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('[data-kpi-strip]')
+        const box = await page.evaluate(() => {
+          const frame = document.querySelector('[data-page-template]')
+          const band = frame.querySelector('[data-kpi-strip]')
+          const ro = [...frame.querySelectorAll('[data-design-part="notice"]')].find((n) => n.textContent?.includes('閲覧のみで見ています'))
+          const f = frame.getBoundingClientRect()
+          const b = band.getBoundingClientRect()
+          const r = ro.getBoundingClientRect()
+          return {
+            bandLeft: Math.round(b.left - f.left),
+            bandRight: Math.round(f.right - b.right),
+            noticeLeft: Math.round(r.left - f.left),
+            noticeRight: Math.round(f.right - r.right),
+          }
+        })
+        assert.deepEqual(box, { bandLeft: 24, bandRight: 24, noticeLeft: 24, noticeRight: 24 }, `${width}`)
+        assert.deepEqual(await page.evaluate(scan), [], `findings ${width}`)
+      } finally {
+        await page.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})

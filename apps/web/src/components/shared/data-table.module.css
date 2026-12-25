@@ -555,6 +555,9 @@ html:root .frame:not([data-table-presentation='calendar']) { overflow-x: clip; }
 html:root .frame[data-table-presentation='account-list'] { position: relative; overflow-x: auto; }
 html:root .table.table[data-table-presentation='account-list'] :is(th, td):first-child { min-width: var(--tpl-list-name-min); }
 html:root .frame .row[data-table-layout='columns'] { padding-inline: var(--tpl-list-inset); }
+/* 一覧の本文に全幅で置く列型の表も、見出しと行の両端を同じ内側余白にそろえる。 */
+html:root :global([data-list-skeleton]) :global([data-list-folders]:not([data-table-inset]):not([data-dialog-layout])) :global([data-template-region='content']):not([data-content-inset]) > .frame:not([data-list-density-scope='general']) .table.table > :is(thead, tbody) > tr[data-table-layout='columns'],
+html:root :global([data-list-skeleton]) :global([data-list-folders]:not([data-table-inset]):not([data-dialog-layout])) :global([data-template-region='content']) > :global(div:not([data-design-part='card']):has(> [data-shared-part='list-table'])) > .frame:not([data-list-density-scope='general']) .table.table > :is(thead, tbody) > tr[data-table-layout='columns'] { padding-inline: var(--tpl-list-inset); }
 /* 選択列のあるreviewsも、見出しと行の左右を同じ余白にそろえる。 */
 html:root .frame[data-density='reviews'] thead tr[data-table-layout='columns']:has(input[type='checkbox']) { padding-inline: var(--tpl-list-inset); }
 html:root .name { color: var(--color-ink); font-weight: 700; white-space: nowrap; }
