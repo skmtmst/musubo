@@ -2354,3 +2354,5 @@
 - [ログインのお知らせのすき間を直した反映履歴](release-log/unreleased/0000-kenta-login-notice-gap.md) — 反映履歴、確認 2026-12-25。
 - [お知らせ同士のくっつきを直した反映履歴](release-log/unreleased/0000-kenta-notice-stack-gap.md) — 反映履歴、確認 2026-12-25。
 - [絞り込みの中の選ぶ欄から窓を開いても絞り込みを閉じない修正履歴](release-log/unreleased/0000-kenta-filter-popover-nested.md) — 反映履歴、確認 2026-12-24。
+- [席の予約のアレルギーを選ぶ形にした反映履歴](release-log/unreleased/0000-kenta-liff-allergy-select.md) — 反映履歴、確認 2026-12-25。
+- [フォームからの予約でアレルギーを選べるようにした反映履歴](release-log/unreleased/0000-kenta-form-booking-allergy.md) — 反映履歴、確認 2026-12-25。
