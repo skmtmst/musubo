@@ -57,7 +57,7 @@ import { CurrentCard } from './current-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import EditorSurface from '@/components/shared/editor-surface'
-import { SettingRows, type SettingRow } from './setting-rows'
+import { SettingRows, type SettingRow } from '@/components/shared/setting-rows'
 import styles from './visit-stamps.module.css'
 import { formatNumber as polishFormatNumber } from '@/lib/format';
 import TruncatedText from '@/components/shared/truncated-text'
@@ -564,12 +564,11 @@ function VisitStampsScreen() {
   const stampable = canStamp && !!card
 
   const firstReward = sortedRewards(settings.rewards)
-  const colorDot = <span className={styles.settingDot} style={{ backgroundColor: cardColor }} />
   const expiryText = expiryBasis === 'none' ? '期限なし' : `${expiryBasis === 'last_visit' ? '最後の来店' : '最初の来店'}から${settings.expiryMonths}か月`
   const intervalText = interval.mode === 'same_day' ? '同じ日は1回まで' : interval.mode === 'hours' ? `${interval.hours}時間あける` : '間隔の制限なし'
   const bonusText = [...settings.multipliers.filter(m => m.active !== false).map(multiplierName), ...(settings.firstVisitBonus > 0 ? [`初回 +${settings.firstVisitBonus}個`] : []), ...(settings.receiptBonus ? [`受け取り +${settings.receiptBonus}個`] : [])].join('・') || 'なし'
   const stampRows: SettingRow<StampPart>[] = [
-    { id: 'look', icon: <Palette size={20} />, label: 'カードの見た目', value: <>{colorDot}{`${name}・${slotCount(settings)}マス`}</> },
+    { id: 'look', icon: <Palette size={20} />, label: 'カードの見た目', color: cardColor, value: `${name}・${slotCount(settings)}マス` },
     { id: 'rewards', icon: <Gift size={20} />, label: '特典', value: firstReward.map(r => `${r.stamps}個で${r.name}`).join('・') || '未設定' },
     { id: 'expiry', icon: <CalendarClock size={20} />, label: '有効期限', value: expiryText },
     { id: 'earn', icon: <Coins size={20} />, label: 'たまり方', value: `${settings.mode === 'visit' ? '来店1回で1個' : `${polishFormatNumber(settings.amountUnit)}円で1個・1回${settings.maxPerVisit}個まで`}・${intervalText}` },

@@ -547,16 +547,6 @@
   .expiryLength { width: 100%; }
 }
 
-/* 設定の一覧：1行に「何の設定か」と「今の内容」を出し、押すとその分だけの窓が開く。 */
-.settingRows { gap: 0; padding-block: var(--space-4); }
-.settingRow { display: flex; align-items: center; gap: var(--space-12); width: 100%; min-height: 64px; padding: var(--space-8) 0; border: 0; border-bottom: 1px solid var(--color-hairline); background: none; color: var(--color-ink); text-align: left; cursor: pointer; }
-.settingRow:last-child { border-bottom: 0; }
-.settingRow > svg { flex: 0 0 auto; color: var(--color-ink-secondary); }
-.settingIcon { display: inline-flex; flex: 0 0 auto; color: var(--color-ink-secondary); }
-.settingText { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
-.settingLabel { font-size: var(--tpl-e78-name-size); line-height: var(--tpl-e78-name-lh); font-weight: 600; }
-.settingValue { display: flex; align-items: center; gap: var(--space-8); color: var(--color-ink-secondary); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); font-weight: 500; }
-.settingDot { flex: 0 0 auto; width: 16px; height: 16px; border-radius: var(--tpl-e78-pill); }
 /* マスが増えてもカードを縮めない（トークの中が縦に送れる）。 */
 .customerCard { flex-shrink: 0; }
 .dialogBody { min-width: 0; width: 100%; }
