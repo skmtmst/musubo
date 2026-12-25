@@ -41,3 +41,51 @@ export async function ownApprovalOf(db: D1Database, engagementEventId: string): 
   ).bind(engagementEventId).first<{ event_id: string; version: string }>();
   return own && { eventId: own.event_id, decidedAt: own.version === 'legacy-approved' ? null : own.version };
 }
+
+/** 手で取消をした付与（台帳の［取り消す］が残す逆向きの行）。却下・取消条件・返却の逆向きの行とは出どころで分かれる。 */
+const MANUALLY_REVOKED_SQL = `FROM mileage_ledger g
+  JOIN mileage_ledger r ON r.reverses_entry_id = g.id AND r.source = 'admin_void'
+ WHERE g.program_id = ? AND g.entry_type = 'grant' AND g.source = 'affiliate_conversion'`;
+
+/**
+ * その成果の「案件のマイル」を、前の承認の時にスタッフが手で取消をしたか。
+ * 案件のマイルの行は、成果の番号そのものと「affiliate-conversion-grant:<成果>:<版>」の鍵を持ち、決めごとの番号を持たない。
+ */
+export async function conversionGrantManuallyRevoked(db: D1Database, programId: string, conversionEventId: string): Promise<boolean> {
+  const keyHead = `affiliate-conversion-grant:${conversionEventId}:`;
+  const found = await db.prepare(
+    `SELECT 1 AS found ${MANUALLY_REVOKED_SQL}
+        AND g.source_event_id = ? AND g.mileage_rule_id IS NULL
+        AND substr(g.idempotency_key, 1, length(?)) = ?
+      LIMIT 1`,
+  ).bind(programId, conversionEventId, keyHead, keyHead).first();
+  return found !== null;
+}
+
+/**
+ * その成果の承認で、同じ決めごとから同じ人へ付けた分を、前の承認の時にスタッフが手で取消をしたか。
+ * 付けたきっかけが musubo の承認の出来事で、同じ成果の物だけを数える（外から同じ形で届いた出来事は数えない）。
+ */
+export async function conversionRuleGrantManuallyRevoked(db: D1Database, input: {
+  programId: string;
+  ruleId: string;
+  conversionEventId: string;
+  beneficiaryUserId: string | null;
+  beneficiaryFriendId: string;
+}): Promise<boolean> {
+  const head = `${input.conversionEventId}:`;
+  const rows = await db.prepare(
+    `SELECT g.engagement_event_id AS engagement_event_id ${MANUALLY_REVOKED_SQL}
+        AND g.mileage_rule_id = ?
+        AND substr(g.source_event_id, 1, length(?)) = ?
+        AND g.engagement_event_id IS NOT NULL
+        AND ((? IS NOT NULL AND g.beneficiary_user_id = ?)
+             OR (? IS NULL AND g.beneficiary_friend_id = ?))`,
+  ).bind(input.programId, input.ruleId, head, head,
+    input.beneficiaryUserId, input.beneficiaryUserId, input.beneficiaryUserId, input.beneficiaryFriendId)
+    .all<{ engagement_event_id: string }>();
+  for (const row of rows.results) {
+    if ((await ownApprovalOf(db, row.engagement_event_id))?.eventId === input.conversionEventId) return true;
+  }
+  return false;
+}

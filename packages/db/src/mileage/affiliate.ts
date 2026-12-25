@@ -3,6 +3,7 @@ import { type AffiliateConversionMileageContext, type MileageLedgerEntry } from 
 import { DEFAULT_MILEAGE_PROGRAM_ID } from './program.js';
 import { recordEngagementEvent, enqueueMileageEvent, postMileageEntry } from './events.js';
 import { resolveMileageSource } from './source.js';
+import { conversionGrantManuallyRevoked } from './conversion-decision.js';
 
 
 /**
@@ -115,6 +116,8 @@ export async function syncAffiliateConversionMileage(
     // 凍結値を使う。0 の凍結も有効（0 のまま完了し、後日の再送で増えない）。
     const rewardMiles = context.frozen_miles ?? context.reward_miles ?? 0;
     if (rewardMiles <= 0) return;
+    // 前の承認の時にスタッフが手で取消をした案件のマイルは、却下→再承認でも付け直さない（オーナーの決まり）。
+    if (await conversionGrantManuallyRevoked(db, programId, eventId)) return;
     await postMileageEntry(db, {
       onlyWhile,
       programId,
