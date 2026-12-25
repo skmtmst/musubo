@@ -8,6 +8,8 @@ import { tenantOfAccountSql } from './scenarios/index.js';
  * 読み取りは scenario_triggers に統一し、互換用の古い列では判断しない。
  * 複数の保存先を見比べると、片方だけ変更したときに結果がずれる。
  */
+import { sqlIdSet } from './id-queries.js';
+
 export type ScenarioTriggerKind = 'friend_add' | 'tag_added' | 'form_answer' | 'booking_confirmed';
 
 export interface ScenarioTrigger {
@@ -82,6 +84,31 @@ export async function getTagAddedScenarioIdsForAccount(
     .bind(tagId, lineAccountId)
     .all<{ scenario_id: string }>();
   return (rows.results ?? []).map((r) => r.scenario_id);
+}
+
+/**
+ * タグのどれかが付いたら、この店の友だちが実際に始まるシナリオ。
+ * 店の範囲は getTagAddedScenarioIdsForAccount と同じ。公開した版が無いものは登録されないので含めない。
+ */
+export async function listTagStartedScenarios(
+  db: D1Database,
+  tagIds: readonly string[],
+  lineAccountId: string,
+): Promise<Array<{ id: string; name: string; line_account_id: string | null }>> {
+  const tags = sqlIdSet(tagIds);
+  const rows = await db
+    .prepare(
+      `SELECT s.id, s.name, s.line_account_id
+         FROM scenarios s
+         JOIN scenario_versions sv ON sv.id = s.current_published_version_id AND sv.status = 'published'
+        WHERE s.is_active = 1 AND (s.line_account_id = ? OR s.line_account_id IS NULL)
+          AND EXISTS (SELECT 1 FROM scenario_triggers st
+            WHERE st.scenario_id = s.id AND st.kind = 'tag_added' AND st.tag_id IN (${tags.sql}))
+        ORDER BY s.name, s.id`,
+    )
+    .bind(lineAccountId, ...tags.binds)
+    .all<{ id: string; name: string; line_account_id: string | null }>();
+  return rows.results;
 }
 
 /** 1本のシナリオに付いているきっかけを全部返す。画面用。 */

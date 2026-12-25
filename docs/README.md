@@ -2356,3 +2356,5 @@
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
 - [保管済みの項目が条件に入ったシナリオ・リマインダの複製の修正履歴](release-log/unreleased/0000-kenta-duplicate-archived-1224.md) — 反映履歴、確認 2026-12-24。
 - [画像の削除と種類の多い条件が失敗するのを直した反映履歴](release-log/unreleased/684-kenta-d1-compound-limit.md) — 反映履歴、確認 2026-12-24。
+- [NEN のタグの付け直しを静かにそろえる反映履歴](release-log/unreleased/pending-kenta-nen-tag-refresh.md) — 反映履歴、確認 2026-12-24。
+- [ランク設定を保存する前の確かめの窓の反映履歴](release-log/unreleased/pending-kenta-nen-rank-save-preview.md) — 反映履歴、確認 2026-12-25。

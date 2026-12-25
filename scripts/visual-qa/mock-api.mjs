@@ -60,6 +60,7 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'
@@ -153,7 +154,7 @@ import {
   TEST_RECIPIENT_LOGIN_USERS,
   HQ_BANNER_PRESETS, HQ_BANNER_USAGE, HQ_BANNER_STATS, HQ_BANNER_PROJECTS, HQ_BANNER_IMAGES,
   HQ_BANNER_ARCHIVED_PROJECTS, HQ_BANNER_IMAGE_COUNTS,
-  NEN_RANK_SETTINGS, NEN_MEMBER_LIST, NEN_PET_LIST, NEN_HEALTH_LIST, NEN_FEEDING_PRODUCTS, NEN_HEALTH_SUMMARY_KOMUGI,
+  NEN_MEMBER_LIST, NEN_PET_LIST, NEN_HEALTH_LIST, NEN_FEEDING_PRODUCTS, NEN_HEALTH_SUMMARY_KOMUGI,
   FRIEND_ADD_RUN_DETAIL, FRIEND_ADD_RUN_DETAIL_FAILED, OPERATION_SEND_PATHS, REMINDER_REGISTRANTS,
 } from './fixtures.mjs'
 
@@ -5485,14 +5486,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     if (!rule) return { success: false, error: 'ルールが見つかりません' }
     return { success: true, data: rule }
   }
-  if (pathname === '/api/nen/rank-settings') {
-    /*
-     * 無いと既定の器が返り、`settings.kpis.members` で
-     * 「画面を表示できませんでした」になっていた。
-     * 本物は `settingsResponse` の形（`nen-ranks.ts`）。
-     */
-    return { success: true, data: NEN_RANK_SETTINGS }
-  }
+  const nenRankSettings = nenRankSettingsRead(pathname)
+  if (nenRankSettings) return nenRankSettings
   if (pathname === '/api/nen/members') {
     return { success: true, data: NEN_MEMBER_LIST }
   }

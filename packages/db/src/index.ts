@@ -70,7 +70,7 @@ export type {
   ScenarioDeliveryTimestampDryRun, ScenarioDeliveryTimestampRow,
 } from './scenario-delivery-timestamps';
 export {
-  addScenarioTrigger, getFriendAddScenarioIds, getScenarioTriggers, getTagAddedScenarioIds, getTagAddedScenarioIdsForAccount, removeScenarioTrigger,
+  addScenarioTrigger, getFriendAddScenarioIds, getScenarioTriggers, getTagAddedScenarioIds, getTagAddedScenarioIdsForAccount, listTagStartedScenarios, removeScenarioTrigger,
 } from './scenario-triggers';
 export type {
   ScenarioTrigger, ScenarioTriggerKind,
@@ -165,7 +165,7 @@ export type {
   PreviewConversionDefinitionInput, ReviseConversionDefinitionInput,
 } from './conversion-definitions/index';
 export {
-  CONVERSION_SOURCE_TYPES, recordConversionSourceEvent, reverseSourceConversions,
+  CONVERSION_SOURCE_TYPES, listConversionPointsForSource, recordConversionSourceEvent, reverseSourceConversions,
 } from './conversion-event-sources';
 export type {
   ConversionSourceEvent, ConversionSourceResult, ConversionSourceType,
@@ -324,7 +324,7 @@ export type {
 } from './scoring';
 export {
   ActionScoreRuleValidationError, actionScoreBand, applyPublishedActionScoreRules, defaultActionScoreRuleBundle, getActionScoreBands, getActionScoreDraftReplayIfSameContent,
-  getActionScoreReconciliationIssues, getActionScoreRuleConfiguration, postActionScoreManualAdjustment, previewActionScoreBandDistribution, processActionScoreInactivity, publishActionScoreRuleDraft,
+  getActionScoreReconciliationIssues, getActionScoreRuleConfiguration, listActionScoreRulesForEvent, postActionScoreManualAdjustment, previewActionScoreBandDistribution, processActionScoreInactivity, publishActionScoreRuleDraft,
   saveActionScoreRuleDraft, stopActionScoreRules, testActionScoreRuleBundle, validateActionScoreRuleBundle,
 } from './action-score-rules';
 export type {
@@ -625,7 +625,7 @@ export {
   DEFAULT_MILEAGE_PROGRAM_ID, MileageAdjustmentError, applyMileageRulesForEvent, createMileageRule, deleteMileageRule, enqueueFollowingMileageMilestones,
   enqueueMileageEvent, ensureDefaultMileageProgram, findCommittedMileageAdjustment, getAccountRuleVersionMap, getMileageAdminHistory, getMileageAdminOverview,
   getMileageConnectedAccountsForFriend, getMileageEarningOpportunitiesForFriend, getMileageHistoryForFriend, getMileageRuleById, getMileageRules, getMileageSelfInsights,
-  getMileageSummaryForFriend, getPublishedVersionContent, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
+  getMileageSummaryForFriend, getPublishedVersionContent, listTagMileageGrants, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
   publishedRuleContentFromDraft, recordEngagementEvent, resolvePinnedRuleRow, syncAffiliateConversionMileage, updateMileageRule,
 } from './mileage/index';
 export type {
