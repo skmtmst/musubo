@@ -32,7 +32,7 @@ export async function processVisitStampReminders(db:D1Database,options:{now:Date
     WHERE i.status IN('open','full','closed') AND i.progress>0 AND (i.status<>'closed' OR EXISTS(
       SELECT 1 FROM json_each(c.settings_json,'$.rewards') reward WHERE json_extract(reward.value,'$.stamps')<=i.progress
       AND NOT EXISTS(SELECT 1 FROM visit_stamp_redemptions used WHERE used.issued_card_id=i.id AND used.stamps=json_extract(reward.value,'$.stamps') AND used.status='used')))
-  ) SELECT s.*,c.tenant_id,c.settings_json,c.name,f.line_account_id,f.line_platform_user_id AS line_user_id,
+  ) SELECT s.*,c.tenant_id,c.settings_json,live.name,f.line_account_id,f.line_platform_user_id AS line_user_id,
     a.channel_access_token,a.channel_access_token_encrypted FROM sources s
     JOIN visit_stamp_cards c ON c.id=s.card_id JOIN visit_stamp_cards live ON COALESCE(live.series_id,live.id)=COALESCE(c.series_id,c.id) AND live.is_current=1
     JOIN friends f ON f.id=s.friend_id JOIN line_accounts a ON a.id=f.line_account_id
