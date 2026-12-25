@@ -49,12 +49,13 @@ async function backgroundImage(c:Context<Env>,input:VisitStampCardInput) {
 visitStamps.use('/api/visit-stamps/*',requireRole('owner','admin','staff'));
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{tenant(c);if(!['GET','HEAD','OPTIONS'].includes(c.req.method)){if(c.get('staff')?.readOnly)throw new StampError('閲覧のみの権限です',403);}await next();});
 visitStamps.get('/api/visit-stamps/cards',async c=>{
+  const milestoneEnabled=c.env.VISIT_STAMP_MILESTONE_ENABLED==='true';
   const scope=await getVisibleLineAccountScope(dbFor(c.env),c.get('staff'));
-  if(!scope.ids.length)return c.json({success:true,data:[]});
+  if(!scope.ids.length)return c.json({success:true,data:[],milestoneEnabled});
   const rows=(await dbFor(c.env).prepare(`SELECT DISTINCT c.id FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
     WHERE c.is_current=1 AND c.tenant_id=? AND a.line_account_id IN (${sqlIdSet(scope.ids).sql})`).bind(tenant(c),...sqlIdSet(scope.ids).binds).all<{id:string}>()).results;
   const data=[];for(const r of rows)data.push(await readStampCard(dbFor(c.env),await stampCard(dbFor(c.env),r.id,tenant(c))));
-  return c.json({success:true,data});
+  return c.json({success:true,data,milestoneEnabled});
 });
 visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const rawInput=await body(c) as unknown as VisitStampCardInput;

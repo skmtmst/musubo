@@ -198,6 +198,7 @@ function VisitStampsScreen() {
   const ifAlive = (apply: () => void) => { if (alive()) apply() }
 
   const [cards, setCards] = useState<VisitStampCard[] | null>(null)
+  const [milestoneEnabled, setMilestoneEnabled] = useState(false)
   const [loadError, setLoadError] = useState<unknown>(null)
     /* この店が「押せる店」に入っているカードだけを、この店のカードとして出す（お客さまの画面と同じ。無ければ未作成）。 */
   const card = useMemo(() => storeStampCard(cards ?? [], selectedAccountId), [cards, selectedAccountId])
@@ -206,6 +207,7 @@ function VisitStampsScreen() {
   const [tierIndex, setTierIndex] = useState(0)
   const tierAt = Math.min(tierIndex, Math.max(chain.length - 1, 0))
   const editCard = chain[tierAt] ?? card
+  const effectiveRewardRule = editCard ? editCard.rewardRule : (milestoneEnabled ? 'milestone' : undefined)
 
   const [name, setName] = useState('')
   const [settings, setSettings] = useState<VisitStampSettings>(defaultSettings)
@@ -268,7 +270,7 @@ function VisitStampsScreen() {
       if (!Array.isArray(res.data)) throw new Error('カード一覧を読み込めませんでした。')
       if (!fresh()) return true
       cardsShown.current = request
-      setCards(res.data); setLoadError(null)
+      setCards(res.data); setMilestoneEnabled(res.milestoneEnabled === true); setLoadError(null)
       // この画面が自分で始めた読み込みの一覧を出した時だけ、新しいカードの鍵の id が載っていれば鍵を捨てる（作れたと分かった）。
       if (selectedAccountId) settleCardCreateKey(selectedAccountId, res.data.map(c => c.id))
       return true
@@ -303,6 +305,7 @@ function VisitStampsScreen() {
     reload: async () => {
       const response = await visitStampsApi.cards()
       setCards(response.data)
+      setMilestoneEnabled(response.milestoneEnabled === true)
       resetDraft(response.data.find(next => next.id === editCard?.id) ?? null)
       saveConflict.clear()
     },
@@ -325,13 +328,14 @@ function VisitStampsScreen() {
     if (!accountIds.length || !selectedAccountId) { notifyToast('店を選び直してから、もう一度保存してください。', { tone: 'error' }); return false }
     setCardSave(null)
     /* 「次の種類にする」で次の種類のカードがまだ無ければ、今の設定を写して作り、つなぐ（サーバーが1回で両方を書く。元カードがあればその版を条件にする）。 */
+    const ruleField = effectiveRewardRule ? { rewardRule: effectiveRewardRule } : {}
     const upcoming = VISIT_STAMP_TIERS[tierAt + 1]
     const nextTier = upcoming && settings.tier && settings.completion === 'next_card' && !settings.nextCardId
-      ? { ...nextTierInput(name, settings, upcoming), accountIds, active: true, expectedVersion: 0 } : null
+      ? { ...nextTierInput(name, settings, upcoming), accountIds, active: true, expectedVersion: 0, ...ruleField } : null
     draftAccess.current.saving = true
     setSaving(true)
     try {
-      const body = { name: name.trim(), accountIds, settings, active: editCard?.active ?? true, expectedVersion: editCard?.version ?? 0 }
+      const body = { name: name.trim(), accountIds, settings, active: editCard?.active ?? true, expectedVersion: editCard?.version ?? 0, ...ruleField }
       let alreadyThere = false
       if (editCard && nextTier) {
         savedNextTier(await visitStampsApi.nextTier(editCard.id, { card: body, next: nextTier }), editCard.id)
