@@ -81,7 +81,7 @@ for (const width of [1152,1440]) test(`予約と窓の文字が切れず、状�
       const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}}
       const cards=[...document.querySelectorAll('button[data-placement="timeline"]')].map(e=>{
         const b=box(e),s=getComputedStyle(e),texts=[e.firstElementChild,e.lastElementChild.firstElementChild,...e.lastElementChild.lastElementChild.children].map(t=>({text:t.textContent,box:box(t),scroll:t.scrollHeight,client:t.clientHeight,title:t.title,warning:t.hasAttribute('data-booking-warning'),source:t.hasAttribute('data-booking-source'),display:getComputedStyle(t).display}))
-        return {state:e.dataset.bookingState,box:b,border:parseFloat(s.borderTopWidth),menu:box(e.lastElementChild.firstElementChild),meta:box(e.lastElementChild.lastElementChild),description:e.getAttribute('aria-description'),texts}
+        return {state:e.dataset.bookingState,box:b,inner:e.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),border:parseFloat(s.borderTopWidth),menu:box(e.lastElementChild.firstElementChild),meta:box(e.lastElementChild.lastElementChild),description:e.getAttribute('aria-description'),texts}
       })
       const now=document.querySelector('[data-booking-now]'),label=box(now.firstElementChild)
       const ticks=[...document.querySelectorAll('[class*="timeHead"]>span')].map(e=>{const r=document.createRange();r.selectNodeContents(e);return box(r)})
@@ -101,7 +101,8 @@ for (const width of [1152,1440]) test(`予約と窓の文字が切れず、状�
       assert.equal((card.description.match(/電話/g) || []).length, 1, '予約元は読み上げで1回伝える')
       for (const t of card.texts) {
         if (t.source && t.display === 'none') {
-          assert.ok(card.box.w <= 14 * 16, '狭い予約枠だけ予約元を畳む')
+          // 畳む境目は CSS の @container と同じく、余白と枠線を除いた内側の幅で測る。
+          assert.ok(card.inner <= 14 * 16, `狭い予約枠だけ予約元を畳む: 内側 ${card.inner}px`)
           continue
         }
         assert.ok(t.box.h>=16 && t.client>=t.scroll,JSON.stringify(t))

@@ -1,5 +1,9 @@
 'use client'
 import { compareInstant } from '@/lib/instant-order'
+import ErrorCountBadge from '@/components/shared/error-count-badge'
+import { useSideRail } from '@/components/shared/use-side-rail'
+import rail from '@/components/shared/today-check-rail.module.css'
+import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { useLedgerFloor } from './use-ledger-floor'
 import LedgerEmpty from './ledger-empty'
@@ -114,7 +118,9 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
   return visibleBottom > 0 && rect.bottom > visibleBottom
 }
 
-export default function TodayView({ rows, later, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+const NO_NIGHT: RestaurantReservation[] = []
+
+export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -124,6 +130,10 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
   rows: RestaurantReservation[]
   /** 次の予約を探すための、その月の予約（その日の残りが無いとき、次の日以降から出す）。 */
   later: RestaurantReservation[]
+  /** 営業が0時をまたぐ日だけ渡す、翌日の予約。 */
+  night?: RestaurantReservation[]
+  /** 翌日の予約を読めなかった時だけ渡す、読み直しの操作。 */
+  onNightRetry?: () => void
   tables: RestaurantTable[]
   day: Date
   isToday: boolean
@@ -186,11 +196,15 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
 
   const entries = useMemo(() => shown.map(row => seatBoardEntry(row as unknown as Record<string,unknown>)), [shown])
 
+  /* 日をまたいで営業する日だけ、翌日の明け方までの予約を盤の24時より後ろに続ける。 */
+  const nextDayEntries = useMemo(() => overnightEntries(night.filter((item) => source === 'all' || reservationSourceKey(item) === source), toYmd(day)), [night, source, day])
+
   /* 結合予約の全卓を残し、時間の盤では卓番で並べる。 */
   const columns = useMemo(() => {
-    const used = new Set(entries.flatMap(item => item.resourceIds))
+    // 翌日の明け方だけに使う停止中の卓も、時間の盤では行を残す。
+    const used = new Set([...entries, ...(axis === 'resource' ? nextDayEntries : [])].flatMap(item => item.resourceIds))
     return tables.filter((table) => table.is_active || used.has(table.id)).sort(compareRestaurantTables)
-  }, [tables, entries])
+  }, [tables, entries, nextDayEntries, axis])
   const visibleFloors = useMemo(
     () => rawFloors ? rawFloors.map(f => ({ ...f, tables: f.tables.filter(table => columns.some(column => column.id === table.id)) })) : undefined,
     [rawFloors, columns],
@@ -283,6 +297,7 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
   const pendingSources = [...new Set(pending.map((item) => sourceName(item.source, item.entry_point)))].join('・')
   const sideId = useId()
   const { folded: sideFolded, toggle: toggleSide } = useTodayCheckFolded(selectedAccountId, 'restaurant', `reservations:${storeId}`)
+  const sideRail = useSideRail(sideRef) && sideFolded
   const { isOpen: sideOpen, setOpen: setSideOpen } = useTodayCheckOpen(selectedAccountId, 'restaurant', [], `reservations:${storeId}`, ['next', 'care', 'breakdown', 'links'])
   const nextSummary = next ? `${withHonorific(next.customer_name)}・${next.guest_count}名・${hm(next.starts_at)}` : 'この日の残りの予約はありません。'
   const careCount = pending.length + allergies.length
@@ -341,8 +356,8 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span></>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
-          onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
+            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
+          nextDayEntries={nextDayEntries} onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
           canWrite={canWrite} busy={busy} onOpen={onDetail}
@@ -447,12 +462,15 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
               </Card>
             )
           })() : (
-          <Card layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
-            <div className={styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
-              {sideFolded && next ? <StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge> : null}
-              {sideFolded && careCount > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge> : null}
-              {sideFolded && countedBookings.length > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge> : null}
-              <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />
+          <Card className={sideRail ? rail.rail : undefined} data-today-rail={sideRail || undefined} layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
+            <div className={sideRail ? rail.head : styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
+              {sideFolded && !sideRail && next ? <StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge> : null}
+              {sideFolded && !sideRail && careCount > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge> : null}
+              {sideFolded && !sideRail && countedBookings.length > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge> : null}
+              {sideRail ? <>
+                <IconButton aria-label="今日の確認を開く" aria-expanded={false} aria-controls={sideId} onClick={toggleSide}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
+                {careCount > 0 ? <span className={rail.count}><ErrorCountBadge count={careCount} name={`確認が要るもの ${careCount}件`} /></span> : null}
+              </> : <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />}
             </div>
             <div id={sideId} hidden={sideFolded}>
               <DisclosureItem title="次の予約" summary={nextSummary} empty={!next} open={sideOpen('next')} onOpenChange={value => setSideOpen('next', value)}>
