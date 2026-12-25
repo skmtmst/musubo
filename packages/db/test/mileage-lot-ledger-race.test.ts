@@ -52,6 +52,13 @@ describe('取消が続いた付与の交換を返す', () => {
     await w.refund(redemption);
     expect(w.brokenLots()).toEqual([]);
   });
+  it('戻す先の山がすでに元の量まである時（ずれた記録）は、返却でも元の量を超えて増やさない', async () => {
+    const a = await w.grant(50, 1);
+    const redemption = await w.redeem(20);
+    w.sqlite.prepare(`UPDATE mileage_grant_lots SET remaining_amount = 50 WHERE ledger_entry_id = ?`).run(a.id);
+    await w.refund(redemption);
+    expect(w.lot(a.id)).toEqual({ remaining: 50, status: 'available' });
+  });
 });
 
 describe('取消の読み取りと書き込みの間に山が動いた時', () => {
