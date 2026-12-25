@@ -49,7 +49,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
   const screenName = defaultTitleForPath(screen) || documentTitleForPath(screen, '')
   const host = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
-  const { lift, tucked, guided } = useSurroundings({
+  const { lift, tucked, hidden } = useSurroundings({
     active: !away && view !== 'pointing',
     shape: view === 'pointing' ? 'home' : view,
     floor: surface === 'phone' && view !== 'chat' ? PHONE_TAB_HEIGHT : 0,
@@ -98,7 +98,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [away, close, view])
 
-  if (away || guided) return null
+  if (away || hidden) return null
   return (
     <div
       ref={host}

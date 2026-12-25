@@ -68,6 +68,12 @@ describe('画面のボタンの説明', () => {
     expect(findPressedButton(list, '作成する数を増やす').buttons[0].place).toBe('席の数')
   })
 
+  it('業種などで文字が替わるボタンは、並べたどの文字でも見つける', () => {
+    const swapped = [button('予約を入れる／面談を入れる', '右上'), button('特典〇／有効期限〇（〇は今の内容）', '設定の一覧')]
+    expect(findPressedButton(swapped, '面談を入れる')).toMatchObject({ sure: true, buttons: [{ place: '右上' }] })
+    expect(findPressedButton(swapped, '有効期限期限なし').buttons).toMatchObject([{ place: '設定の一覧' }])
+  })
+
   it('名前が入る所ばかりで一致した時は、言い切らない', () => {
     const loose = [button('〇を開く', '友だちの一覧')]
     expect(findPressedButton(loose, '年末年始の営業のお知らせを開く')).toMatchObject({ sure: false, buttons: [{ place: '友だちの一覧' }] })

@@ -13,6 +13,7 @@ vi.mock('@/lib/staff-identity-state', async (importOriginal) => ({
   subscribeStaffIdentity: () => () => {},
 }))
 
+import { Tabs } from '@/components/shared/tabs'
 import { UNSAVED_ACTION_EVENT } from '@/lib/unsaved-action'
 import { takeInquiry } from './inquiry'
 import { MusubotWidget } from './widget'
@@ -165,6 +166,42 @@ describe('むすぼんに聞く', () => {
     await waitFor(() => expect(document.querySelector('[data-musubot]')).toBeNull())
     await act(async () => { guide.remove() })
     await waitFor(() => expect(document.querySelector('[data-musubot]')).not.toBeNull())
+  })
+})
+
+describe.each(['desktop', 'phone'] as const)('リッチメッセージの画面には出さない（%s）', (surface) => {
+  const isShown = () => document.querySelector('[data-musubot]') !== null
+  const tabs = (current: string) => <Tabs label="種類" items={['メッセージ', 'リッチメッセージ', 'リッチビデオ'].map((label) => ({ label, count: 3, current: label === current, onClick: () => {} }))} />
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('一覧のタブを開いている間だけ隠れ、ほかのタブに戻すとまた出る', async () => {
+    show({ surface, screen: '/templates' })
+    const list = render(tabs('メッセージ'))
+    expect(isShown()).toBe(true)
+    list.rerender(tabs('リッチメッセージ'))
+    await waitFor(() => expect(isShown()).toBe(false))
+    list.rerender(tabs('リッチビデオ'))
+    await waitFor(() => expect(isShown()).toBe(true))
+  })
+
+  it.each([
+    ['作る・直す窓', '<div role="dialog"><input id="te-rich-name"></div>'],
+    ['統括の詳細', '<dl><dt>種類</dt><dd>リッチメッセージ</dd></dl>'],
+  ])('%sが出ている間は隠れる', async (_name, content) => {
+    show({ surface, screen: '/broadcasts/new' })
+    expect(isShown()).toBe(true)
+    const part = document.createElement('div')
+    part.innerHTML = content
+    await act(async () => { document.body.append(part) })
+    await waitFor(() => expect(isShown()).toBe(false))
+    await act(async () => { part.remove() })
+    await waitFor(() => expect(isShown()).toBe(true))
+  })
+
+  it.each(['/templates?tab=rich_message', '/templates/edit?kind=rich_message', '/hq/templates?kind=rich_message'])('%s は、中身が出る前から出さない', (address) => {
+    window.history.replaceState(null, '', address)
+    show({ surface, screen: address.split('?')[0] })
+    expect(isShown()).toBe(false)
   })
 })
 

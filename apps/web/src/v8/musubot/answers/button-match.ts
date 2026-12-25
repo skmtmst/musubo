@@ -14,7 +14,11 @@ function labelPattern(label: string): RegExp {
   return new RegExp(`^${parts.join('.*')}$`)
 }
 
-const labelsOf = (button: ButtonAnswer) => (button.alias ? [button.label, button.alias] : [button.label])
+/** 業種や選んだ物で文字が替わるボタンは「予約を入れる／面談を入れる」のように並べてある。どれでも同じボタンとみなす。 */
+function labelsOf(button: ButtonAnswer): string[] {
+  const choices = button.label.split('／')
+  return [button.label, ...(choices.length > 1 ? choices : []), ...(button.alias ? [button.alias] : [])]
+}
 
 /** 名前や件数を除いた、いつも同じ文字。 */
 function fixedWords(label: string): string {

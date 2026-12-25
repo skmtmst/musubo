@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { findFreeLift, type Box } from './placement'
+import { isRichMessageOpen } from './screens'
 
 /** 押せる物・書き込む物。むすぼんが上に乗ってはいけない相手。 */
 export const PRESSABLE = [
@@ -24,7 +25,7 @@ const HIGHEST_LIFT = 320
 const GAP = 8
 const SETTLE_MS = 160
 /** 中身を増やさずに、欄や窓が開いた・閉じたことを表す印。 */
-const OPENING_MARKS = ['hidden', 'open', 'aria-expanded', 'aria-hidden', 'data-open', 'data-state']
+const OPENING_MARKS = ['hidden', 'open', 'aria-expanded', 'aria-selected', 'aria-hidden', 'data-open', 'data-state']
 const MOVING = new Set(['transform', 'translate', 'width', 'height', 'max-height', 'bottom', 'top', 'right', 'left', 'visibility', 'opacity'])
 
 export interface Surroundings {
@@ -32,8 +33,12 @@ export interface Surroundings {
   lift: number
   /** どの高さにも場所が無いので、右はしへ引っこむ。 */
   tucked: boolean
-  /** はじめの設定ガイドが出ている。同じ場所を使うので、むすぼんは隠れる。 */
-  guided: boolean
+  /** はじめの設定ガイドか、リッチメッセージの画面が出ている。むすぼんは隠れる。 */
+  hidden: boolean
+}
+
+function shouldHide(): boolean {
+  return document.querySelector(GUIDE) !== null || isRichMessageOpen()
 }
 
 function boxOf(element: Element): Box | null {
@@ -49,33 +54,33 @@ function boxesOf(selector: string): Box[] {
 }
 
 function measure(shape: Shape, floor: number): Surroundings {
-  const guided = document.querySelector(GUIDE) !== null
+  const hidden = shouldHide()
   const height = window.innerHeight
   // 右の送り棒の幅を除く。
   const width = document.documentElement.clientWidth || window.innerWidth
   const toasts = boxesOf(TOAST)
   if (shape === 'chat') {
     const top = Math.min(height, ...toasts.map((box) => box.top))
-    return { lift: toasts.length > 0 ? height - top - GAP : 0, tucked: false, guided }
+    return { lift: toasts.length > 0 ? height - top - GAP : 0, tucked: false, hidden }
   }
   const size = SHAPES[shape]
   const home: Box = { left: width - size.right - size.width, right: width - size.right, bottom: height - floor - size.bottom, top: height - floor - size.bottom - size.height }
   const near = boxesOf(PRESSABLE).filter((box) => box.right > home.left && box.bottom > home.top - HIGHEST_LIFT)
   const search = { highest: Math.min(HIGHEST_LIFT, height / 2), step: LIFT_STEP }
   const lift = findFreeLift(home, [...near, ...toasts], search)
-  if (lift !== null) return { lift, tucked: false, guided }
+  if (lift !== null) return { lift, tucked: false, hidden }
   const edge: Box = { ...home, left: width - size.tucked, right: width }
-  return { lift: findFreeLift(edge, [...near, ...toasts], search) ?? 0, tucked: true, guided }
+  return { lift: findFreeLift(edge, [...near, ...toasts], search) ?? 0, tucked: true, hidden }
 }
 
 /** 画面が動いた・中身が変わった後に、居場所を測り直す。`floor` は、下のタブなどが使う高さ。 */
 export function useSurroundings({ active, shape, floor, onChange }: { active: boolean; shape: Shape; floor: number; onChange: () => void }): Surroundings {
-  const [state, setState] = useState<Surroundings>({ lift: 0, tucked: false, guided: false })
+  const [state, setState] = useState<Surroundings>(() => ({ lift: 0, tucked: false, hidden: shouldHide() }))
   const notify = useRef(onChange)
   useEffect(() => { notify.current = onChange })
   const update = useCallback(() => {
     const next = measure(shape, floor)
-    setState((current) => current.lift === next.lift && current.tucked === next.tucked && current.guided === next.guided ? current : next)
+    setState((current) => current.lift === next.lift && current.tucked === next.tucked && current.hidden === next.hidden ? current : next)
     notify.current()
   }, [shape, floor])
   useEffect(() => {
@@ -87,7 +92,12 @@ export function useSurroundings({ active, shape, floor, onChange }: { active: bo
     }
     update()
     const observer = new MutationObserver((records) => {
-      if (records.some((record) => !(record.target instanceof Element && record.target.closest(OWN)))) later()
+      if (records.some((record) => !(record.target instanceof Element && record.target.closest(OWN)))) {
+        // 居場所は落ち着いてから測るが、隠れるのは待たない。
+        const hidden = shouldHide()
+        setState((current) => current.hidden === hidden ? current : { ...current, hidden })
+        later()
+      }
     })
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: OPENING_MARKS })
     // 開く動きの途中で測ると場所がずれるので、動き終わりにも測り直す。

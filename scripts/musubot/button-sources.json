@@ -317,6 +317,7 @@
     "components/shared/section-header.tsx",
     "components/shared/selection-button.tsx",
     "components/shared/send-confirm-dialog.tsx",
+    "components/shared/setting-rows.tsx",
     "components/shared/source-picker-dialog.tsx",
     "components/shared/stale-style-notice.tsx",
     "components/shared/status-badge.tsx",

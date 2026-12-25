@@ -11,7 +11,7 @@ import { MusubotHost } from './host'
 afterEach(cleanup)
 
 describe('むすぼんを出す画面', () => {
-  it.each([['/friends', '出す'], ['/hq/support', '出す'], ['/rich-menus', '出さない'], ['/rich-menus/edit', '出さない'], ['/hq/rich-menus', '出さない']])('%s では%s', async (pathname, expected) => {
+  it.each([['/friends', '出す'], ['/hq/support', '出す'], ['/rich-menus', '出さない'], ['/rich-menus/edit', '出さない'], ['/hq/rich-menus', '出さない'], ['/getting-started/rich-menu', '出さない']])('%s では%s', async (pathname, expected) => {
     place.pathname = pathname
     render(<MusubotHost surface="desktop" />)
     expect(await screen.findByText(`${expected}：${pathname}`, undefined, { timeout: 5000 })).toBeTruthy()
