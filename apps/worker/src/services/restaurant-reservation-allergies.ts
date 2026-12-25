@@ -1,4 +1,4 @@
-import { canonicalAllergyOptions, diningSnapshot, DEFAULT_ALLERGY_OPTIONS, resolveRestaurantReservationAllergyNotice, restaurantReservationAllergyLabels, restaurantReservationAllergiesNeedOptions, snapshotAllergyOf, validateRestaurantReservationAllergies, type FriendAllergyReadStatus, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
+import { canonicalAllergyOptions, classifyAllergy, diningSnapshot, DEFAULT_ALLERGY_OPTIONS, resolveRestaurantReservationAllergyNotice, restaurantReservationAllergyLabels, restaurantReservationAllergiesNeedOptions, snapshotAllergyOf, validateRestaurantReservationAllergies, type FriendAllergyReadStatus, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection, type StoreDeviceFriendAllergyState } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { accountAllergyOptions } from './allergy-options.js';
@@ -107,6 +107,88 @@ export async function attachReservationFriendAllergies<T extends Record<string, 
         friend_allergy_status: storeId && lineUid ? ('unreadable' as const) : ('ready' as const),
       };
     });
+  }
+}
+
+/**
+ * 店舗共用端末の電話番号検索候補に対して、友だち情報のアレルギー状態（登録なし・未回答・なし・内容あり・読取不能）をまとめて付ける。
+ */
+export async function attachStoreDeviceCustomerAllergies(
+  db: D1Database,
+  tenantId: string | null | undefined,
+  storeId: string,
+  rows: ReadonlyArray<{ name: string; phone: string | null; lineUid: string | null }>,
+): Promise<Array<{
+  name: string;
+  phone: string | null;
+  lineUid: string | null;
+  friendAllergyState: StoreDeviceFriendAllergyState;
+  friendAllergyValues: string[];
+}>> {
+  const lineUids = [...new Set(rows.map((row) => row.lineUid?.trim() || '').filter(Boolean))];
+  if (lineUids.length === 0) {
+    return rows.map((row) => ({
+      ...row,
+      friendAllergyState: 'not_registered' as const,
+      friendAllergyValues: [],
+    }));
+  }
+  const effectiveTenant = tenantId || DEFAULT_TENANT_ID;
+  try {
+    const queried = await db
+      .prepare(
+        `SELECT
+           f.line_platform_user_id AS line_uid,
+           COALESCE(v.value, v.value_text, v.value_date) AS allergy_value
+         FROM json_each(?) p
+         JOIN rt_stores s ON s.id = ?
+         JOIN rt_organizations o ON o.id = s.organization_id
+         JOIN line_accounts la ON la.id = s.line_account_id
+         JOIN friends f ON f.line_account_id = la.id
+           AND f.line_platform_user_id = p.value
+         LEFT JOIN friend_fixed_fields k ON k.fixed_key = 'allergy'
+         LEFT JOIN friend_field_values v ON v.friend_id = f.id AND v.field_id = k.field_id
+         WHERE COALESCE(o.tenant_id, ?) = ?
+           AND COALESCE(la.tenant_id, ?) = COALESCE(o.tenant_id, ?)`,
+      )
+      .bind(
+        JSON.stringify(lineUids),
+        storeId,
+        DEFAULT_TENANT_ID,
+        effectiveTenant,
+        DEFAULT_TENANT_ID,
+        DEFAULT_TENANT_ID,
+      )
+      .all<{ line_uid: string; allergy_value: string | null }>();
+
+    const byUid = new Map<string, { state: StoreDeviceFriendAllergyState; values: string[] }>();
+    for (const item of queried.results) {
+      const classified = classifyAllergy(item.allergy_value);
+      if (classified.state === 'present') {
+        byUid.set(item.line_uid, { state: 'present', values: classified.values });
+      } else if (classified.state === 'none') {
+        byUid.set(item.line_uid, { state: 'none', values: [] });
+      } else {
+        byUid.set(item.line_uid, { state: 'unanswered', values: [] });
+      }
+    }
+
+    return rows.map((row) => {
+      const uid = row.lineUid?.trim() || '';
+      const resolved = uid ? byUid.get(uid) : undefined;
+      return {
+        ...row,
+        friendAllergyState: resolved ? resolved.state : ('not_registered' as const),
+        friendAllergyValues: resolved ? resolved.values : [],
+      };
+    });
+  } catch {
+    logger.warn('restaurant_customer_search.friend_allergy_unavailable');
+    return rows.map((row) => ({
+      ...row,
+      friendAllergyState: row.lineUid?.trim() ? ('unreadable' as const) : ('not_registered' as const),
+      friendAllergyValues: [],
+    }));
   }
 }
 

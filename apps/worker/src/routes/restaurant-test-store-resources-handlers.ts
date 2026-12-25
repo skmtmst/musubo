@@ -3,7 +3,7 @@ import { inventoryReviewStatement } from '../services/restaurant-inventory-revie
 import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
 import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
 import { restaurantReservationAllergyLabels, RESTAURANT_RESERVATION_ALLERGY_CODES } from '@line-crm/shared';
-import { attachReservationFriendAllergies, validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { attachReservationFriendAllergies, attachStoreDeviceCustomerAllergies, validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
@@ -32,6 +32,7 @@ import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { authenticatedTenantId, hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
+import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
 import { filterRowsByStoreIds, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
@@ -759,7 +760,9 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
   const q = c.req.query('q')?.trim() || '';
   if (q.length < 2 || q.length > 100 || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と検索文字を確認してください' }, 400);
   const restrictPii = shouldRestrictRestaurantReservationPii(c);
-  const rows = await dbFor(c.env, storeId).prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
+  const storeDevice = isStoreDeviceContext(c);
+  const db = dbFor(c.env, storeId);
+  const rows = await db.prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
     FROM rt_reservations WHERE store_id = ? AND hold_expires_at IS NULL
       AND (INSTR(customer_name, ?) > 0 OR (? = 0 AND INSTR(${customerPhoneSql}, ?) > 0))
       AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
@@ -768,7 +771,15 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
     FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
     WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0 LIMIT 20`)
     .bind(storeId, q, restrictPii ? 1 : 0, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
-  return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? (restrictPii ? maskPhone(row.phone) : normalizePhone(row.phone)) : null })) });
+  if (!storeDevice) {
+    return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? (restrictPii ? maskPhone(row.phone) : normalizePhone(row.phone)) : null })) });
+  }
+  const maskedRows = rows.results.map(row => ({
+    ...row,
+    phone: row.phone ? maskPhone(row.phone) : null,
+  }));
+  const withAllergies = await attachStoreDeviceCustomerAllergies(db, organization.tenant_id, storeId, maskedRows);
+  return c.json({ success: true, data: withAllergies });
 };
 
 export const get__api_restaurant_test_inventory_day_27 = async (c: Context<Env, "/api/restaurant-test/inventory/day">) => {

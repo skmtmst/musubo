@@ -1021,4 +1021,145 @@ describe('店舗端末アカウントのスタッフ一覧最小化とログア�
     );
     expect(cookieMeAfter.status).toBe(401);
   });
+
+  it('GET /api/restaurant-test/customers/search は店舗端末に友だち情報アレルギー4状態＋読取不能を返し、印のないスタッフ応答は一切変えない', async () => {
+    const allergyField = fixture.raw
+      .prepare("SELECT field_id FROM friend_fixed_fields WHERE fixed_key = 'allergy'")
+      .get() as { field_id: string } | undefined;
+    const allergyFieldId = allergyField?.field_id ?? 'fixed-allergy';
+    if (!allergyField) {
+      fixture.raw
+        .prepare("INSERT INTO friend_fields (id, name, field_type, sort_order) VALUES (?, 'アレルギー', 'text', 0)")
+        .run(allergyFieldId);
+      fixture.raw
+        .prepare("INSERT INTO friend_fixed_fields (fixed_key, field_id) VALUES ('allergy', ?)")
+        .run(allergyFieldId);
+    }
+
+    // 1. 内容あり（えび・そば） 2. なし 3. 未回答（友だち登録あり・値なし） 4. 登録なし（予約にline_uidだけありfriends行なし）
+    fixture.raw
+      .prepare(
+        `INSERT INTO friends (id, line_account_id, line_user_id, display_name, is_following)
+         VALUES
+         ('friend-present', 'account-shibuya', 'U-allergy-present', '見本 海老原', 1),
+         ('friend-none', 'account-shibuya', 'U-allergy-none', '見本 木村', 1),
+         ('friend-unanswered', 'account-shibuya', 'U-allergy-empty', '見本 斎藤', 1)`,
+      )
+      .run();
+    fixture.raw
+      .prepare(
+        `INSERT INTO friend_field_values (friend_id, field_id, value)
+         VALUES
+         ('friend-present', ?, '["えび","そば"]'),
+         ('friend-none', ?, 'なし')`,
+      )
+      .run(allergyFieldId, allergyFieldId);
+    fixture.raw
+      .prepare(
+        `INSERT INTO rt_reservations
+         (id, store_id, source, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, status)
+         VALUES
+         ('res-c-present', 'store-shibuya', 'phone', '見本 海老原', '09011119012', 'U-allergy-present', 2, '2026-10-02T09:00:00.000Z', '2026-10-02T11:00:00.000Z', 'confirmed'),
+         ('res-c-none', 'store-shibuya', 'phone', '見本 木村', '09022229012', 'U-allergy-none', 2, '2026-10-02T09:00:00.000Z', '2026-10-02T11:00:00.000Z', 'confirmed'),
+         ('res-c-empty', 'store-shibuya', 'phone', '見本 斎藤', '09033339012', 'U-allergy-empty', 2, '2026-10-02T09:00:00.000Z', '2026-10-02T11:00:00.000Z', 'confirmed'),
+         ('res-c-unreg', 'store-shibuya', 'phone', '見本 未登録', '09044449012', 'U-not-in-friends', 2, '2026-10-02T09:00:00.000Z', '2026-10-02T11:00:00.000Z', 'confirmed')`,
+      )
+      .run();
+
+    // 店舗端末での検索：友だちアレルギー状態が正確に分類され、電話番号は伏せ字になる
+    const deviceRes = await callApi(
+      '/api/restaurant-test/customers/search?account_id=account-shibuya&storeId=store-shibuya&q=9012',
+      { bearer: 'lh_store_device' },
+    );
+    expect(deviceRes.status).toBe(200);
+    const deviceJson = (await deviceRes.json()) as {
+      success: boolean;
+      data: Array<{
+        name: string;
+        phone: string | null;
+        lineUid: string | null;
+        friendAllergyState?: string;
+        friendAllergyValues?: string[];
+      }>;
+    };
+    expect(deviceJson.success).toBe(true);
+    const byUid = new Map(deviceJson.data.map((item) => [item.lineUid, item]));
+    expect(byUid.get('U-allergy-present')).toMatchObject({
+      friendAllergyState: 'present',
+      friendAllergyValues: ['えび', 'そば'],
+      phone: '090-****-9012',
+    });
+    expect(byUid.get('U-allergy-none')).toMatchObject({
+      friendAllergyState: 'none',
+      friendAllergyValues: [],
+      phone: '090-****-9012',
+    });
+    expect(byUid.get('U-allergy-empty')).toMatchObject({
+      friendAllergyState: 'unanswered',
+      friendAllergyValues: [],
+      phone: '090-****-9012',
+    });
+    expect(byUid.get('U-not-in-friends')).toMatchObject({
+      friendAllergyState: 'not_registered',
+      friendAllergyValues: [],
+      phone: '090-****-9012',
+    });
+
+    // 印のない通常スタッフの応答には friendAllergyState / friendAllergyValues を一切足さない
+    const normalRes = await callApi(
+      '/api/restaurant-test/customers/search?account_id=account-shibuya&storeId=store-shibuya&q=9012',
+      { bearer: 'lh_staff_normal' },
+    );
+    expect(normalRes.status).toBe(200);
+    const normalJson = (await normalRes.json()) as {
+      data: Array<Record<string, unknown>>;
+    };
+    for (const row of normalJson.data) {
+      expect(Object.keys(row).sort()).toEqual(['lineUid', 'name', 'phone']);
+    }
+
+    // 結合卓（join_group）も POST /api/restaurant-test/reservations/manual が受け付けることを確かめる
+    fixture.raw
+      .prepare("UPDATE rt_tables SET max_capacity = 2, join_group = 'A' WHERE id = 'table-t2'")
+      .run();
+    fixture.raw
+      .prepare("UPDATE rt_tables SET max_capacity = 4, join_group = 'A' WHERE id = 'table-t3'")
+      .run();
+    const joinedCreate = await callApi(
+      '/api/restaurant-test/reservations/manual?account_id=account-shibuya',
+      {
+        method: 'POST',
+        bearer: 'lh_store_device',
+        body: {
+          storeId: 'store-shibuya',
+          source: 'phone',
+          customerName: '見本 結合予約',
+          customerPhone: '09055556666',
+          guestCount: 6,
+          startsAt: '2026-10-03T09:00:00.000Z',
+          endsAt: '2026-10-03T11:00:00.000Z',
+          tableId: 'table-t2',
+        },
+      },
+    );
+    expect(joinedCreate.status).toBe(201);
+    const joinedConflict = await callApi(
+      '/api/restaurant-test/reservations/manual?account_id=account-shibuya',
+      {
+        method: 'POST',
+        bearer: 'lh_store_device',
+        body: {
+          storeId: 'store-shibuya',
+          source: 'phone',
+          customerName: '見本 競合予約',
+          customerPhone: '09077778888',
+          guestCount: 6,
+          startsAt: '2026-10-03T09:00:00.000Z',
+          endsAt: '2026-10-03T11:00:00.000Z',
+          tableId: 'table-t2',
+        },
+      },
+    );
+    expect(joinedConflict.status).toBe(409);
+  });
 });
