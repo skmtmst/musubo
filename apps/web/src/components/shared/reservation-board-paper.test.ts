@@ -242,15 +242,27 @@ describe('予約の盤の紙で省略する時間帯の計算', () => {
     ])
     expect(byBreak.omitted.map((o) => o.label)).toEqual(['14:00〜17:00'])
 
+    const closedRow = booking('closed-slot', at(DAY, '12:00'), at(DAY, '13:00'), { status: 'closed' })
     const byClosedEntry = computePaperTimelinePlan({
       date: DAY,
       openingHours: weekHours([{ opensAt: '17:00', closesAt: '23:00' }]),
-      entries: [booking('closed-slot', at(DAY, '12:00'), at(DAY, '13:00'), { status: 'closed' })],
+      entries: [closedRow],
     })
     expect(byClosedEntry.segments.map((s) => [paperHourLabel(s.from), paperHourLabel(s.to)])).toEqual([
       ['12:00', '13:00'],
       ['17:00', '23:00'],
     ])
+    const closedBoxes = collectResourcePaperBoxes({
+      date: DAY,
+      kind: 'seats',
+      resource: { id: 't1', label: 'T1', active: true, capacity: 4 },
+      allResourceIds: ['t1'],
+      rows: [closedRow],
+      plan: byClosedEntry,
+      nowMs: Date.parse(`${DAY}T12:00:00+09:00`),
+      warningOf: () => '',
+    })
+    expect(closedBoxes.items.map((b) => [b.state, b.statusLabel])).toEqual([['closed', '休み']])
   })
 
   it('予約が0件の日でも営業時間は省かず、連続営業なら省略なし・二部営業なら中休みだけを省略する', () => {
