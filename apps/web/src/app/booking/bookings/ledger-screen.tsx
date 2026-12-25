@@ -342,7 +342,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
           />
         </>}
         folders={<FolderPanel
-            heading="メニュー"
+            heading={usageStyle === 'hotel' ? words.menu : 'メニュー'}
             rows={[
               { id: 'all', label: 'すべて', count: summary.total },
               ...menus.map((menu) => ({
