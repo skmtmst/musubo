@@ -37,7 +37,8 @@ type Tenant = keyof typeof TENANTS;
 const ENDED: Tenant[] = ['endedA', 'endedB'];
 const ALL = Object.keys(TENANTS) as Tenant[];
 
-interface Seeded { table: string; rowid: number; tenant: Tenant }
+/** shared は、統括をまたいだフォームの子として作った行（行が消えた後も、どちらのフォームの子かを覚えておく）。 */
+interface Seeded { table: string; rowid: number; tenant: Tenant; shared?: 'sf-active' | 'sf-ended' }
 interface ColumnInfo { name: string; type: string; notnull: number; dflt_value: unknown; pk: number }
 
 const KEYS_BY_TABLE = R2_KEY_REFERENCE_COLUMNS.reduce<Record<string, Array<R2KeyColumn & { index: number }>>>((acc, entry, index) => {
@@ -256,7 +257,10 @@ function buildWorld(): World {
     raw.prepare(`INSERT INTO forms (id, name, og_image_url) VALUES (?, '作り物のフォーム', ?)`)
       .run(form, form === 'sf-active' ? 'https://w.example/images/url/form.png' : null);
     for (const tenant of tenants) raw.prepare('INSERT INTO form_accounts (form_id, line_account_id) VALUES (?, ?)').run(form, `acc-${tenant}`);
-    for (const table of SHARED_FORM_TABLES) seeder.row(table, tenants[0], { form_id: form });
+    for (const table of SHARED_FORM_TABLES) {
+      seeder.row(table, tenants[0], { form_id: form });
+      seeder.rows[seeder.rows.length - 1].shared = form;
+    }
   }
   // 退会した統括の画像を、全体の設定と共有フォームが住所で使う。
   for (const [id, key] of [['url-global', 'url/global.png'], ['url-form', 'url/form.png']]) {
@@ -306,19 +310,19 @@ function tally(world: World, runs: number): Tally {
   const leftRows: string[] = [];
   const keepEdges = (table: string) => RETENTION_FOREIGN_KEYS.filter((edge) => edge.parent === table
     && (['NO ACTION', 'RESTRICT', 'SET DEFAULT'].includes(edge.onDelete) || (edge.onDelete === 'CASCADE' && edge.child !== table)));
-  const sharedSurvivor = (row: Seeded) => {
-    if (row.table === 'forms') return raw.prepare(`SELECT 1 FROM forms WHERE rowid = ? AND id = 'sf-active'`).get(row.rowid);
-    if (!SHARED_FORM_TABLES.includes(row.table)) return false;
-    return raw.prepare(`SELECT 1 FROM "${row.table}" WHERE rowid = ? AND form_id = 'sf-active'`).get(row.rowid);
-  };
   for (const row of world.seeder.rows) {
     const category = RETENTION_TABLES[row.table]?.category;
     const present = exists(row);
-    if (!ENDED.includes(row.tenant) || category === 'retain' || category === 'global' || sharedSurvivor(row)) {
-      if (!present) overRows.push(`${row.tenant}:${row.table}`);
+    if (!ENDED.includes(row.tenant) || category === 'retain' || category === 'global' || row.shared === 'sf-active') {
+      if (!present) overRows.push(`${row.tenant}:${row.table}${row.shared ? `:${row.shared}` : ''}`);
       continue;
     }
     if (!present) continue;
+    // 退会した2つの統括だけで共有するフォームの子は、両方を消し終えたら残る理由が無い。
+    if (row.shared === 'sf-ended') {
+      leftRows.push(`${row.tenant}:${row.table}:sf-ended`);
+      continue;
+    }
     const values = raw.prepare(`SELECT * FROM "${row.table}" WHERE rowid = ?`).get(row.rowid) as Record<string, unknown>;
     const referenced = keepEdges(row.table).some((edge) => {
       const match = edge.columns.map((column) => `"${column}" = ?`).join(' AND ');
