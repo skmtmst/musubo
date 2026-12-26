@@ -10,6 +10,7 @@ beforeEach(async()=>{
 afterEach(()=>f.raw.close());
 function guard(tenant='t',table='booking_monthly_contracts'){
   if(tenant!=='t')f.raw.prepare("INSERT OR IGNORE INTO tenants(id,name,plan_status,retention_anchor_at) VALUES(?,'other','canceled','2026-01-01')").run(tenant);
+  if(tenant!=='t')f.raw.prepare("UPDATE tenants SET plan_status='canceled',retention_anchor_at='2026-01-01' WHERE id=?").run(tenant);
   f.raw.prepare('INSERT INTO tenant_purge_guard(tenant_id,table_name) VALUES(?,?)').run(tenant,table);
 }
 const clear=()=>f.raw.exec(`UPDATE booking_monthly_contracts SET ${personalAssignments('booking_monthly_contracts')} WHERE id='contract'`);
