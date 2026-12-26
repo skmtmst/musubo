@@ -1,5 +1,4 @@
 import type { ConversionDecisionGuard } from './types.js';
-import { walletRowScope } from './wallet.js';
 
 /** 待ち行列に残す、付けずに終えた理由。 */
 export const CONVERSION_DECISION_CHANGED = '成果が却下されたか、判断が変わったため、付けませんでした';
@@ -85,15 +84,16 @@ export async function conversionRuleGrantManuallyRevoked(db: D1Database, input: 
   beneficiaryFriendId: string;
 }): Promise<boolean> {
   const head = `${input.conversionEventId}:`;
-  // 同じ友だちの分は、結び付きが変わっても同じ友だちの分として見る。ほかは、その人の財布に入る分（財布の数え方と同じ式）。
-  const scope = walletRowScope('g', input.beneficiaryUserId, input.beneficiaryFriendId);
   const rows = await db.prepare(
     `SELECT g.engagement_event_id AS engagement_event_id ${MANUALLY_REVOKED_SQL}
         AND g.mileage_rule_id = ?
         AND substr(g.source_event_id, 1, length(?)) = ?
         AND g.engagement_event_id IS NOT NULL
-        AND (g.beneficiary_friend_id = ? OR ${scope.sql})`,
-  ).bind(input.programId, input.ruleId, head, head, input.beneficiaryFriendId, ...scope.binds)
+        AND (g.beneficiary_friend_id = ?
+             OR (? IS NOT NULL AND (g.beneficiary_user_id = ?
+                  OR g.beneficiary_friend_id IN (SELECT id FROM friends WHERE user_id = ?))))`,
+  ).bind(input.programId, input.ruleId, head, head,
+    input.beneficiaryFriendId, input.beneficiaryUserId, input.beneficiaryUserId, input.beneficiaryUserId)
     .all<{ engagement_event_id: string }>();
   for (const row of rows.results) {
     if ((await ownApprovalOf(db, row.engagement_event_id))?.eventId === input.conversionEventId) return true;

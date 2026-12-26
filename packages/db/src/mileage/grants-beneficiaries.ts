@@ -181,8 +181,6 @@ export async function reverseMileageGrantsForCancellation(
     if (row.line_account_id !== input.lineAccountId) continue;
     const cancellations = row.cancellation_event_types ?? [];
     if (!cancellations.includes(input.eventType)) continue;
-    // 取り消す付与は、その人の財布に入る付与だけ（財布の数え方と同じ式）。
-    const targetScope = walletRowScope('original', input.friendUserId, input.friendId);
     const targets = await db
       .prepare(
         `SELECT original.*
@@ -193,11 +191,12 @@ export async function reverseMileageGrantsForCancellation(
             AND original.entry_type = 'grant'
             AND original.status = 'available'
             AND original.source_event_id = ?
-            AND ${targetScope.sql}
+            AND ((? IS NOT NULL AND original.beneficiary_user_id = ?)
+                 OR (? IS NULL AND original.beneficiary_friend_id = ?))
             AND (reversal.id IS NULL OR reversal.idempotency_key = 'mileage-rule-reversal:' || original.id)
 `,
       )
-      .bind(ruleId, input.sourceEventId, ...targetScope.binds)
+      .bind(ruleId, input.sourceEventId, input.friendUserId, input.friendUserId, input.friendUserId, input.friendId)
       .all<MileageLedgerEntry>();
     for (const grant of targets.results) {
       await postMileageEntry(db, {

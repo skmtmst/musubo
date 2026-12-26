@@ -38,6 +38,29 @@ describe('財布の数え方は1か所の式だけ', () => {
       /GROUP BY \w+\.beneficiary_friend_id/,
       /WHERE \w+\.beneficiary_friend_id = \? AND \w+\.status/,
     ];
+    // 財布ではない数え方と、自動で動く判定で本線のまま据え置く所。ここに理由を書いた所だけを外す。
+    const kept: Array<{ file: string; copy: RegExp; reason: string }> = [
+      {
+        file: join('apps', 'worker', 'src', 'services', 'member-ranks.ts'),
+        copy: /GROUP BY \w+\.beneficiary_friend_id/,
+        reason: '会員ランクの点は財布ではなく、友だちごとに得たマイルで数える（数え方を変えるかはオーナーと別に決める）',
+      },
+      {
+        file: join('packages', 'db', 'src', 'mileage', 'grants-apply.ts'),
+        copy: /\?\s+IS\s+NULL\s+AND\s+(\w+\.)?beneficiary_friend_id\s*=/,
+        reason: '1日の付与の上限の数え方は自動で付けるかを決めるので、本線のまま据え置く（変えるかはオーナーと別に決める）',
+      },
+      {
+        file: join('packages', 'db', 'src', 'mileage', 'grants-beneficiaries.ts'),
+        copy: /\?\s+IS\s+NULL\s+AND\s+(\w+\.)?beneficiary_friend_id\s*=/,
+        reason: '取消の出来事で自動で取り消す付与の選び方は、本線のまま据え置く（変えるかはオーナーと別に決める）',
+      },
+      {
+        file: join('packages', 'db', 'src', 'mileage', 'conversion-decision.ts'),
+        copy: /beneficiary_friend_id\s+IN\s*\(/,
+        reason: 'スタッフが手で取り消した分を自動で付け直さないかの見分けは、本線のまま据え置く（変えるかはオーナーと別に決める）',
+      },
+    ];
     const found: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -45,12 +68,21 @@ describe('財布の数え方は1か所の式だけ', () => {
         if (statSync(path).isDirectory()) { walk(path); continue; }
         if (!name.endsWith('.ts') || name.endsWith('.test.ts') || path.endsWith(join('mileage', 'wallet.ts'))) continue;
         const text = readFileSync(path, 'utf8');
-        for (const copy of copies) if (copy.test(text)) found.push(`${relative(ROOT, path)}: ${copy}`);
+        const file = relative(ROOT, path);
+        for (const copy of copies) {
+          if (!copy.test(text)) continue;
+          if (kept.some((item) => item.file === file && String(item.copy) === String(copy))) continue;
+          found.push(`${file}: ${copy}`);
+        }
       }
     };
     walk(join(ROOT, 'packages', 'db', 'src'));
     walk(join(ROOT, 'apps', 'worker', 'src'));
     expect(found).toEqual([]);
+    for (const item of kept) {
+      expect(item.reason.length).toBeGreaterThan(0);
+      expect(item.copy.test(readFileSync(join(ROOT, item.file), 'utf8'))).toBe(true);
+    }
   });
 });
 
