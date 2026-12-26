@@ -1,3 +1,5 @@
+import { format } from 'node:util';
+import { unattributedEmailContent } from './unattributed.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../../test-utils/d1-sqlite.js';
@@ -234,4 +236,99 @@ test('最新の成功ログインは表記に依存せず選ぶ',async()=>{
  login('legacy','2020-01-01T10:00:00','login','ok');login('offset','2020-01-01T11:00:00+09:00','login','ok');
  await runDailyRetention(env(true),{now});
  expect(fixture.raw.prepare('SELECT id,ip FROM login_audit').all()).toEqual([{id:'offset',ip:null}]);
+});
+
+function store() {
+ fixture.raw.exec("INSERT INTO rt_organizations(id,account_id,name) VALUES('org','account','見本の組織'); INSERT INTO rt_stores(id,organization_id,name,code) VALUES('store','org','見本のお店','store')");
+}
+test('お店のあるメールは件数にも原文削除にも識別子の置換にも含めない',async()=>{
+ store();email('assigned');fixture.raw.exec("UPDATE rt_inbound_emails SET store_id='store'");
+ expect((await dailyRetentionCounts(fixture.db,now)).emails).toEqual({count:0,oldestAt:null});
+ const result=await runDailyRetention(env(true),{now});
+ expect(result.changed.emails).toBe(0);expect(deletion).not.toHaveBeenCalled();
+ expect(fixture.raw.prepare('SELECT message_id,r2_key FROM rt_inbound_emails').get()).toEqual({message_id:'<assigned@private.example>',r2_key:'key'});
+});
+test.each([
+ ["store_id='store'"],["status='received'"],["received_at='2030-06-01T00:00:00Z'"],
+ ["r2_key='replacement-key'"],["message_id='<replacement@private.example>'"],
+])('選択後に%sとなった行はR2を消す直前に見送り、原文と行を残す',async assignment=>{
+ store();email('race');
+ const prepare=fixture.db.prepare.bind(fixture.db);let changed=false;
+ const db={...fixture.db,prepare:(sql:string)=>{
+  if(sql.startsWith('SELECT id FROM rt_inbound_emails WHERE id=')&&!changed){
+   changed=true;fixture.raw.exec("UPDATE rt_inbound_emails SET "+assignment);
+  }
+  return prepare(sql);
+ }} as D1Database;
+ expect((await runDailyRetention({...env(true),DB:db},{now})).changed.emails).toBe(0);
+ expect(changed).toBe(true);expect(deletion).not.toHaveBeenCalled();
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM rt_inbound_emails').get()).toEqual({n:1});
+ expect(fixture.raw.prepare("SELECT COUNT(*) n FROM operation_audit WHERE target_kind='unattributed_email_anonymized'").get()).toEqual({n:0});
+});
+test('90日ちょうどは件数にも削除にも含めず、境界を1ミリ秒越したら対象になる',async()=>{
+ const boundary=new Date(now.getTime()-90*86_400_000).toISOString();
+ email('boundary','boundary-key',boundary);
+ expect((await dailyRetentionCounts(fixture.db,now)).emails).toEqual({count:0,oldestAt:null});
+ expect((await runDailyRetention(env(true),{now})).changed.emails).toBe(0);
+ expect(deletion).not.toHaveBeenCalled();
+ const later=new Date(now.getTime()+1);
+ expect((await dailyRetentionCounts(fixture.db,later)).emails).toMatchObject({count:1});
+ expect((await runDailyRetention(env(true),{now:later})).changed.emails).toBe(1);
+ expect(deletion).toHaveBeenCalledWith('boundary-key');
+});
+test('読めないログイン時刻は集計・削除・匿名化のすべてで見送り個人情報を残す',async()=>{
+ login('invalid-event','not-a-date','export');login('invalid-success','not-a-date');
+ expect((await dailyRetentionCounts(fixture.db,now)).login).toEqual({count:0,oldestAt:null});
+ const result=await runDailyRetention(env(true),{now});
+ expect(result.changed.loginDeleted).toBe(0);expect(result.changed.loginScrubbed).toBe(0);
+ expect(fixture.raw.prepare('SELECT id,ip,user_agent,screen FROM login_audit ORDER BY id').all()).toEqual([
+  {id:'invalid-event',ip:'192.0.2.1',user_agent:'private device',screen:'private screen'},
+  {id:'invalid-success',ip:'192.0.2.1',user_agent:'private device',screen:'private screen'},
+ ]);
+});
+test.each([0,-1,1.5,NaN,Infinity])('1回の件数が不正な%sなら集計やR2呼出の前に停止する',async maxPerRun=>{
+ const prepare=vi.fn(fixture.db.prepare.bind(fixture.db));
+ const db=new Proxy(fixture.db,{get:(target,key)=>key==='prepare'?prepare:Reflect.get(target,key)});
+ await expect(runDailyRetention({...env(true),DB:db},{now,maxPerRun})).rejects.toThrow('invalid_retention_limit');
+ expect(prepare).not.toHaveBeenCalled();expect(deletion).not.toHaveBeenCalled();
+});
+test('全5区分が満杯でも各20件・D1とR2合計90回に収まり次の回に続ける',async()=>{
+ for(let i=0;i<21;i++){
+  support('support-'+i);email('email-'+i);
+  login('event-'+i,'2020-01-01T00:00:00','export');
+  login('success-'+i,'2020-01-01T00:00:00','login','ok','actor-'+i);
+  fixture.raw.prepare("INSERT INTO audit_events(id,source_kind,source_id,tenant_id,category,action,result,ip_prefix,created_at) VALUES(?,'login_audit',?,'tenant','auth','auth.login','success','private','2020-01-01')").run('audit-'+i,'source-'+i);
+ }
+ const calls={db:0,r2:0},original=new WeakMap<D1PreparedStatement,D1PreparedStatement>();
+ function wrap(statement:D1PreparedStatement):D1PreparedStatement{
+  const proxy=new Proxy(statement,{get(target,key){
+   if(key==='bind')return (...args:unknown[])=>wrap(target.bind(...args));
+   if(['first','all','run'].includes(String(key)))return (...args:unknown[])=>{
+    calls.db++;return (Reflect.get(target,key) as (...args:unknown[])=>unknown).apply(target,args);
+   };
+   return Reflect.get(target,key);
+  }});
+  original.set(proxy,statement);return proxy;
+ }
+ const db={...fixture.db,prepare:(sql:string)=>wrap(fixture.db.prepare(sql)),
+  batch:(statements:D1PreparedStatement[])=>{calls.db++;return fixture.db.batch(statements.map(s=>original.get(s)??s));}} as D1Database;
+ const full={...env(true),DB:db,RAW_MAIL:{delete:async(key:string)=>{calls.r2++;await deletion(key);}}} as unknown as Env['Bindings'];
+ const result=await runDailyRetention(full,{now,maxPerRun:1000});
+ expect(result.limit).toBe(20);
+ expect(result.changed).toEqual({support:20,emails:20,loginDeleted:20,loginScrubbed:20,auditScrubbed:20});
+ expect(calls).toEqual({db:70,r2:20});expect(calls.db+calls.r2).toBe(90);
+ const resumed=await runDailyRetention(env(true),{now});
+ expect(resumed.limit).toBe(20);expect(resumed.changed.support).toBe(1);expect(resumed.changed.emails).toBe(1);
+});
+test('原文を読む例外はErrorオブジェクトを含めどのconsoleにも監査にも複写しない',async()=>{
+ const spies=['log','info','debug','warn','error','trace'].map(method=>
+  vi.spyOn(console,method as 'log').mockImplementation(()=>{}));
+ const secret='BODY_NAME_STORE_BOOKING_MUST_STAY_PRIVATE';
+ try {
+  const get=vi.fn(async()=>{throw new Error(secret);});
+  expect(await unattributedEmailContent({...env(),RAW_MAIL:{get}} as unknown as Env['Bindings'],'key')).toEqual({kind:'unreadable'});
+  const logs=spies.flatMap(spy=>spy.mock.calls.map(args=>format(...args))).join('\n');
+  expect(logs).not.toContain(secret);
+  expect(JSON.stringify(fixture.raw.prepare('SELECT * FROM platform_audit_logs').all())).not.toContain(secret);
+ }finally{spies.forEach(spy=>spy.mockRestore());}
 });
