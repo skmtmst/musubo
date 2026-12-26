@@ -3,8 +3,9 @@ import { jstCalendar } from '@line-crm/shared';
 import type { Env } from '../../worker-env.js';
 
 const DAY = 86_400_000;
-// 同じcron内の他の掃除へ呼出枠を残す。5区分で最大100件（会話の子行は別）、D1/R2合計90回。
+// 行ごとの処理は20件。単文のログイン/監査処理は1000件でも呼出数を増やさず、D1/R2合計90回。
 const MAX_RETENTION_PER_CATEGORY = 20;
+const MAX_RETENTION_PER_STATEMENT = 1000;
 const JST_OFFSET = 9 * 3_600_000;
 
 function subtractCalendarYears(calendar:Date,years:number):Date {
@@ -77,9 +78,10 @@ async function changeAndRecord(db: D1Database, statement: D1PreparedStatement, k
 export async function runDailyRetention(env: Env['Bindings'], options: { now?: Date; maxPerRun?: number } = {}) {
   const db = env.DB;
   const cut = retentionCutoffs(options.now);
-  const maximum = options.maxPerRun ?? MAX_RETENTION_PER_CATEGORY;
+  const maximum = options.maxPerRun ?? MAX_RETENTION_PER_STATEMENT;
   if (!Number.isSafeInteger(maximum) || maximum < 1) throw new Error('invalid_retention_limit');
   const limit = Math.min(MAX_RETENTION_PER_CATEGORY, maximum);
+  const statementLimit = Math.min(MAX_RETENTION_PER_STATEMENT, maximum);
   const counts = await dailyRetentionCounts(db, options.now);
   const changed = { support: 0, emails: 0, loginDeleted: 0, loginScrubbed: 0, auditScrubbed: 0 };
   if (env.DAILY_SUPPORT_RETENTION_APPROVED === 'true') {
@@ -102,17 +104,17 @@ export async function runDailyRetention(env: Env['Bindings'], options: { now?: D
     changed.loginDeleted = await changeAndRecord(db, db.prepare(`DELETE FROM login_audit WHERE id IN
       (SELECT l.id FROM login_audit l WHERE ${followTimeSql('l.created_at')} < julianday(?) AND NOT (${latestLogin})
         ORDER BY ${followTimeSql('l.created_at')},l.id LIMIT ?)`)
-      .bind(cut.login, limit), 'login_retention_deleted');
+      .bind(cut.login, statementLimit), 'login_retention_deleted');
     changed.loginScrubbed = await changeAndRecord(db, db.prepare(`UPDATE login_audit SET ip=NULL,user_agent=NULL,screen=NULL
       WHERE id IN (SELECT l.id FROM login_audit l WHERE ${followTimeSql('l.created_at')} < julianday(?)
         AND (l.ip IS NOT NULL OR l.user_agent IS NOT NULL OR l.screen IS NOT NULL)
         ORDER BY ${followTimeSql('l.created_at')},l.id LIMIT ?)`)
-      .bind(cut.login, limit), 'login_retention_anonymized');
+      .bind(cut.login, statementLimit), 'login_retention_anonymized');
     changed.auditScrubbed = await changeAndRecord(db, db.prepare(`UPDATE audit_events
       SET ip_prefix=NULL,device_family=NULL,target_id=NULL,target_kind=NULL,before_json=NULL,after_json=NULL,reason=NULL,request_trace_id=NULL
       WHERE id IN (SELECT id FROM audit_events WHERE source_kind='login_audit'
         AND ${followTimeSql('created_at')} < julianday(?) AND ${auditPrivate} ORDER BY ${followTimeSql('created_at')},id LIMIT ?)`)
-      .bind(cut.login, limit), 'login_audit_copy_anonymized');
+      .bind(cut.login, statementLimit), 'login_audit_copy_anonymized');
   }
   if (env.DAILY_UNATTRIBUTED_RETENTION_APPROVED === 'true') {
     const { results } = await db.prepare(`SELECT e.id,e.message_id,e.r2_key FROM rt_inbound_emails e

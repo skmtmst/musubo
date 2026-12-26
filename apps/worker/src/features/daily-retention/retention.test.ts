@@ -292,13 +292,19 @@ test.each([0,-1,1.5,NaN,Infinity])('1回の件数が不正な%sなら集計やR2
  await expect(runDailyRetention({...env(true),DB:db},{now,maxPerRun})).rejects.toThrow('invalid_retention_limit');
  expect(prepare).not.toHaveBeenCalled();expect(deletion).not.toHaveBeenCalled();
 });
-test('全5区分が満杯でも各20件・D1とR2合計90回に収まり次の回に続ける',async()=>{
- for(let i=0;i<21;i++){
-  support('support-'+i);email('email-'+i);
-  login('event-'+i,'2020-01-01T00:00:00','export');
-  login('success-'+i,'2020-01-01T00:00:00','login','ok','actor-'+i);
-  fixture.raw.prepare("INSERT INTO audit_events(id,source_kind,source_id,tenant_id,category,action,result,ip_prefix,created_at) VALUES(?,'login_audit',?,'tenant','auth','auth.login','success','private','2020-01-01')").run('audit-'+i,'source-'+i);
- }
+function bulkLoginRecords(count:number) {
+ fixture.raw.transaction(()=>{
+  for(let i=0;i<count;i++){
+   const id=String(i).padStart(4,'0');
+   login('event-'+id,'2020-01-01T00:00:00','export');
+   login('success-'+id,'2020-01-01T00:00:00','login','ok','actor-'+id);
+   fixture.raw.prepare("INSERT INTO audit_events(id,source_kind,source_id,tenant_id,category,action,result,ip_prefix,created_at) VALUES(?,'login_audit',?,'tenant','auth','auth.login','success','private','2020-01-01')").run('audit-'+id,'source-'+id);
+  }
+ })();
+}
+test('単文3区分は各1000件、行ごとの2区分は各20件でもD1とR2合計90回で次回に続ける',async()=>{
+ bulkLoginRecords(1001);
+ for(let i=0;i<21;i++){support('support-'+i);email('email-'+i);}
  const calls={db:0,r2:0},original=new WeakMap<D1PreparedStatement,D1PreparedStatement>();
  function wrap(statement:D1PreparedStatement):D1PreparedStatement{
   const proxy=new Proxy(statement,{get(target,key){
@@ -315,10 +321,13 @@ test('全5区分が満杯でも各20件・D1とR2合計90回に収まり次の�
  const full={...env(true),DB:db,RAW_MAIL:{delete:async(key:string)=>{calls.r2++;await deletion(key);}}} as unknown as Env['Bindings'];
  const result=await runDailyRetention(full,{now,maxPerRun:1000});
  expect(result.limit).toBe(20);
- expect(result.changed).toEqual({support:20,emails:20,loginDeleted:20,loginScrubbed:20,auditScrubbed:20});
+ expect(result.changed).toEqual({support:20,emails:20,loginDeleted:1000,loginScrubbed:1000,auditScrubbed:1000});
  expect(calls).toEqual({db:70,r2:20});expect(calls.db+calls.r2).toBe(90);
  const resumed=await runDailyRetention(env(true),{now});
- expect(resumed.limit).toBe(20);expect(resumed.changed.support).toBe(1);expect(resumed.changed.emails).toBe(1);
+ expect(resumed.limit).toBe(20);
+ expect(resumed.changed).toEqual({support:1,emails:1,loginDeleted:1,loginScrubbed:2,auditScrubbed:1});
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM login_audit').get()).toEqual({n:1001});
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM login_audit WHERE ip IS NOT NULL OR user_agent IS NOT NULL OR screen IS NOT NULL').get()).toEqual({n:0});
 });
 test('原文を読む例外はErrorオブジェクトを含めどのconsoleにも監査にも複写しない',async()=>{
  const spies=['log','info','debug','warn','error','trace'].map(method=>
@@ -331,4 +340,36 @@ test('原文を読む例外はErrorオブジェクトを含めどのconsoleに�
   expect(logs).not.toContain(secret);
   expect(JSON.stringify(fixture.raw.prepare('SELECT * FROM platform_audit_logs').all())).not.toContain(secret);
  }finally{spies.forEach(spy=>spy.mockRestore());}
+});
+
+
+test('1000件の境目でも同時刻の最新成功1行を残し、次回も最終ログイン表示を変えない',async()=>{
+ fixture.raw.transaction(()=>{
+  for(let i=0;i<1001;i++)login('event-'+String(i).padStart(4,'0'),'2020-01-01T00:00:00','view_personal');
+  login('tie-a','2021-01-01T00:00:00');login('tie-z','2021-01-01T00:00:00');
+ })();
+ const before=await getLastLoginByStaff(fixture.db,['staff']);
+ const first=await runDailyRetention(env(true),{now});
+ expect(first.changed.loginDeleted).toBe(1000);expect(first.changed.loginScrubbed).toBe(3);
+ expect(fixture.raw.prepare("SELECT id FROM login_audit WHERE id='tie-z'").get()).toEqual({id:'tie-z'});
+ expect(await getLastLoginByStaff(fixture.db,['staff'])).toEqual(before);
+ const second=await runDailyRetention(env(true),{now});
+ expect(second.changed.loginDeleted).toBe(2);
+ expect(fixture.raw.prepare('SELECT id,ip,user_agent,screen FROM login_audit').all()).toEqual([{id:'tie-z',ip:null,user_agent:null,screen:null}]);
+ expect(await getLastLoginByStaff(fixture.db,['staff'])).toEqual(before);
+});
+test('ログイン削除の後で中断しても確定分を繰返さず残りの匿名化を次回へ持ち越す',async()=>{
+ bulkLoginRecords(1001);
+ fixture.raw.exec("CREATE TRIGGER interrupt_login_scrub BEFORE UPDATE OF ip ON login_audit BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+ await expect(runDailyRetention(env(true),{now})).rejects.toThrow('interrupted');
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM login_audit').get()).toEqual({n:1002});
+ expect(fixture.raw.prepare("SELECT COUNT(*) n FROM operation_audit WHERE target_kind='login_retention_anonymized'").get()).toEqual({n:0});
+ fixture.raw.exec('DROP TRIGGER interrupt_login_scrub');
+ const resumed=await runDailyRetention(env(true),{now});
+ expect(resumed.changed).toMatchObject({loginDeleted:1,loginScrubbed:1000,auditScrubbed:1000});
+ const tail=await runDailyRetention(env(true),{now});
+ expect(tail.changed).toMatchObject({loginDeleted:0,loginScrubbed:1,auditScrubbed:1});
+ for(const kind of ['login_retention_deleted','login_retention_anonymized','login_audit_copy_anonymized'])
+  expect(fixture.raw.prepare("SELECT SUM(json_extract(detail_json,'$.count')) n FROM operation_audit WHERE target_kind=?").get(kind)).toEqual({n:1001});
+ expect(fixture.raw.prepare("SELECT COUNT(*) n FROM login_audit WHERE action='login' AND ip IS NULL").get()).toEqual({n:1001});
 });
