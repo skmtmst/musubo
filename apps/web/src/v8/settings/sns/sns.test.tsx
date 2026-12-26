@@ -1094,24 +1094,13 @@ describe('Instagram のログインから戻ったときの帯', () => {
 })
 
 describe('メール・SNS連携の題名とメールの枠', () => {
-  it('題を「メール・SNS連携」にし、メールの枠から転送用アドレス発行へ進める', async () => {
+  it('題を「メール・SNS連携」にし、メールは連携の画面への案内だけを出す', () => {
     fixture.role.value = 'owner'
     setup('disconnected')
     expect(screen.getByRole('heading', { name: 'メール・SNS連携' })).toBeTruthy()
-    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
-    await emailCard.findByText('未接続')
-    fireEvent.click(emailCard.getByRole('button', { name: 'メールをつなぐ' }))
-    expect(await screen.findByRole('dialog', { name: 'メールをつなぐ' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '転送用アドレスを発行する' })).toBeTruthy()
-  })
-
-  it('閲覧のみの人はメールをつなぐボタンを隠さず理由を添えて押せない形で出す', async () => {
-    fixture.role.value = 'viewer'
-    setup('disconnected')
-    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
-    const connect = await emailCard.findByRole('button', { name: 'メールをつなぐ' })
-    expect(connect.getAttribute('aria-disabled')).toBe('true')
-    expect(emailCard.getByText(LOCKED_REASON)).toBeTruthy()
+    const heading = screen.getByRole('heading', { name: 'メール' })
+    expect(screen.getByText('お店のメールは「連携」の画面でつなぎます。')).toBeTruthy()
+    expect(within(heading.closest('#email') as HTMLElement).getByRole('link').getAttribute('href')).toBe('/settings/connections?open=mail')
   })
 })
 

@@ -1,11 +1,13 @@
-import type { AccountEmailConnection } from '@line-crm/shared';
+import type { AccountEmailConnection, AccountEmailProvider } from '@line-crm/shared';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { requirePermission, requireRole, denyReadOnly } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { inputJsonBoundary, validatedInputBody } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { hashMail, verificationSubject, accountEmailPrefix } from '../services/account-email-inbound.js';
+import { verificationSubject } from '../services/account-email-inbound.js';
+import { accountEmailPrefix, adoptConversations, hashMail, readLoginInput, saveStoreLogin, verifyStoreLogin, type LoginFailure } from '../features/store-mail/index.js';
+import { bumpAuthThrottle } from '@line-crm/db';
 import { sendPlainMail } from '../services/plain-mail.js';
 import { accountEmailInbox } from './account-email-inbox.js';
 
@@ -20,11 +22,15 @@ type Connection = {
   challenge_sent: number | null;
   awaiting: number;
   automated_at: number | null;
+  provider: AccountEmailProvider | null;
+  failed_at: string | null;
+  account_name: string;
 };
 async function connectionResponse(c: Context<Env>, accountId: string) {
   const row = await c.env.DB.prepare(
-    `SELECT id,address,mailbox,status,forwarding_confirmation,checked_at,challenge_sent,challenge_hash IS NOT NULL AS awaiting,automated_at
-    FROM account_email_connections WHERE account_id=? ORDER BY status='revoked', created_at DESC LIMIT 1`,
+    `SELECT c.id,c.address,c.mailbox,c.status,c.forwarding_confirmation,c.checked_at,c.challenge_sent,c.challenge_hash IS NOT NULL AS awaiting,c.automated_at,
+      l.provider,l.failed_at,(SELECT name FROM line_accounts WHERE id=c.account_id) AS account_name
+    FROM account_email_connections c LEFT JOIN account_email_logins l ON l.connection_id=c.id WHERE c.account_id=? ORDER BY c.status='revoked', c.created_at DESC LIMIT 1`,
   )
     .bind(accountId)
     .first<Connection>();
@@ -32,7 +38,9 @@ async function connectionResponse(c: Context<Env>, accountId: string) {
   const manage =
     (staff.role === 'admin' || staff.role === 'owner' || staff.hqRole === 'operator') && !staff.readOnly && row?.status !== 'revoked';
   let issue: AccountEmailConnection['issue'] = null;
-  if (row && row.status !== 'revoked') {
+  const login = row?.status !== 'revoked' && !!row?.provider;
+  if (login) issue = row?.failed_at ? 'login_failed' : null;
+  else if (row && row.status !== 'revoked') {
     const elapsed = Date.now() - (row.challenge_sent ?? Date.now());
     if (row.awaiting && elapsed >= 3600_000) issue = 'verification_expired';
     else if (row.awaiting && elapsed >= 300_000) issue = 'confirmation_delayed';
@@ -40,9 +48,11 @@ async function connectionResponse(c: Context<Env>, accountId: string) {
   }
   const response: AccountEmailConnection = {
       issue, checkedAt: row?.checked_at ?? null, connectionId: row && row.status !== 'revoked' ? row.id : null,
-      status: row?.status ?? 'disconnected', address: manage ? (row?.address ?? null) : null,
+      status: row?.status ?? 'disconnected', address: manage && !login ? (row?.address ?? null) : null,
+      method: !row || row.status === 'revoked' ? null : login ? 'login' : 'forward', provider: login ? row!.provider : null,
+      replyFromName: login ? row!.account_name : null,
       mailbox: manage ? (row?.mailbox ?? null) : null,
-      forwardingConfirmation: manage ? (row?.forwarding_confirmation ?? null) : null, canReply: false,
+      forwardingConfirmation: manage ? (row?.forwarding_confirmation ?? null) : null, canReply: login && !row?.failed_at,
   };
   c.header('Cache-Control', 'private, no-store');
   return c.json({
@@ -81,28 +91,52 @@ accountEmail.post(
       (!!c.env.RESTAURANT_INTAKE_DOMAIN && mailbox.endsWith('@' + c.env.RESTAURANT_INTAKE_DOMAIN.trim().toLowerCase()))
     )
       return fail(c, 400, 'お店のメールアドレスを確認してください');
-    const result = await c.env.DB.prepare(
-      `INSERT INTO account_email_connections(id,account_id,address,mailbox,status,created_at)
+    const address = accountEmailPrefix + crypto.randomUUID().replaceAll('-', '') + '@' + domain;
+    const id = crypto.randomUUID();
+    const [result] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO account_email_connections(id,account_id,address,mailbox,status,created_at)
     VALUES(?,?,?,?,'setup',?) ON CONFLICT(account_id) WHERE status <> 'revoked' DO NOTHING`,
-    )
-      .bind(
-        crypto.randomUUID(),
-        account,
-        accountEmailPrefix + crypto.randomUUID().replaceAll('-', '') + '@' + domain,
-        mailbox,
-        new Date().toISOString(),
-      )
-      .run();
-    if (!result.meta.changes) return fail(c, 409, '接続を解除してから再発行してください');
+      ).bind(id, account, address, mailbox, new Date().toISOString()),
+      ...adoptConversations(c.env.DB, account, id, mailbox),
+    ]);
+    if (!result?.meta.changes) return fail(c, 409, '接続を解除してから再発行してください');
     return connectionResponse(c, account);
   },
 );
+const LOGIN_FAILURES: Record<LoginFailure, string> = {
+  LOGIN_REFUSED: 'お店のメールに入れませんでした。アドレスとパスワードを確認してください',
+  SERVER_UNKNOWN: 'メールのサーバーが見つかりませんでした。サーバー名を入れてください',
+  SEND_REFUSED: '送信の設定を断られました。送信サーバーの名前を確認してください',
+  GOOGLE_HOSTED: 'Google のメールです。Gmail を選んでください',
+  MICROSOFT_HOSTED: 'Microsoft のメールです。Outlook を選んでください',
+};
+accountEmail.post('/connection/login', requireRole('owner', 'admin'), denyReadOnly(),
+  inputJsonBoundary({ provider: ['string'], address: ['string'], password: ['string'], imapHost: ['string'], smtpHost: ['string'] }, { maxBytes: 4096 }),
+  async (c) => {
+    if (c.get('impersonation')) return c.json({ success: false, error: '代理ログイン中はつなげません' }, 403);
+    const account = c.req.param('accountId')!;
+    if (!c.env.LINE_CREDENTIAL_ENCRYPTION_KEY) return fail(c, 503, 'メールをつなぐ準備がまだできていません');
+    const input = readLoginInput(validatedInputBody(c) as Record<string, string | undefined>);
+    if (typeof input === 'string') return fail(c, 400, input);
+    // 他人のメールのパスワードを当てる道具にさせない。お店・人・相手のアドレスごとに回数を限る。
+    for (const [scope, id, max] of [['account', account, 20], ['staff', c.get('staff').id, 20], ['mailbox', await hashMail(input.address), 10]] as const) {
+      if (await bumpAuthThrottle(c.env.DB, `sensitive:store-mail-${scope}:${id}`, 3600_000) > max) {
+        return c.json({ success: false, code: 'rate_limited', error: '何度も試したため、しばらくつなげません。時間をおいてお試しください' }, 429);
+      }
+    }
+    const verified = await verifyStoreLogin(input);
+    if (typeof verified === 'string') return c.json({ success: false, code: verified, error: LOGIN_FAILURES[verified] }, 422);
+    const saved = await saveStoreLogin(c.env.DB, account, input, verified, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY);
+    if (saved === 'changed') return fail(c, 409, 'つないでいるメールが変わりました。読み直してください');
+    return connectionResponse(c, account);
+  });
 accountEmail.delete('/connection', requireRole('owner', 'admin'), denyReadOnly(), async (c) => {
   const account = c.req.param('accountId')!;
   const expected = c.req.header('If-Match')?.replace(/^"|"$/g, '');
   if (!expected) return fail(c, 428, '解除する接続を読み直してください');
   const result = await c.env.DB.prepare(
-    `UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
+    `UPDATE account_email_connections SET status='revoked',restorable=1,challenge_hash=NULL,forwarding_confirmation=NULL
     WHERE account_id=? AND id=? AND status <> 'revoked'`,
   )
     .bind(account, expected)

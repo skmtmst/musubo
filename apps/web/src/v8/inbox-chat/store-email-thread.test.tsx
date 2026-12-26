@@ -6,18 +6,42 @@ import { api } from '@/lib/api'
 import StoreEmailThread from './store-email-thread'
 import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
+vi.mock('@/lib/staff-role', async (original) => ({ ...await original<object>(), useStaffRole: () => 'owner' }))
+vi.mock('@/components/chats/template-picker', () => ({ default: () => null }))
 const fixture = accountEmailFixtures('A')
 afterEach(() => { cleanup(); forgetSessionSnapshot(); vi.restoreAllMocks() })
-it('店の本文を開いた後だけ既読にし、受信専用で返信欄を作らない', async () => {
+it('店の本文を開いた後だけ既読にし、転送で受け取る店には返信欄の代わりに理由とつなぎ方を出す', async () => {
   vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: fixture.thread })
   const read = vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
   render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
   expect(await screen.findByText(fixture.thread.messages[0].body_text)).toBeTruthy()
   await waitFor(() => expect(read).toHaveBeenCalledWith('A', fixture.thread.thread.id))
   expect(screen.queryByRole('textbox')).toBeNull()
-  expect(screen.queryByRole('button', { name: '送る' })).toBeNull()
-  expect(screen.getByText(/店のメールは受信専用/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'メールを送る' })).toBeNull()
+  expect(screen.getByText('転送で受け取っているため、ここからは返信できません。')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '返信もできるようにする' }).getAttribute('href')).toBe('/settings/connections?open=mail')
+})
+it('返信を受け付けない相手には理由だけを出し、入れなくなった店にはつなぎ直しを出す', async () => {
+  vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const thread = vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, replyBlocked: 'no_reply' } })
+  const view = render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  expect(await screen.findByText('このメールは、返信を受け付けていないアドレスから届いています。')).toBeTruthy()
+  expect(screen.queryByRole('link')).toBeNull()
+  view.unmount()
+  thread.mockResolvedValue({ success: true, data: { ...fixture.thread, replyBlocked: 'login_failed' } })
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  expect(await screen.findByText('お店のメールに入れなくなったため、いまは返信できません。')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'つなぎ直す' })).toBeTruthy()
+})
+it('返信できる店では返信欄を出し、送った返信に担当者と送れたかを出す', async () => {
+  vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const sent = { ...fixture.thread.messages[0], id: 'reply-1', direction: 'outgoing' as const, body_text: 'お返事の本文', attachments: [], sent_by_staff_name: '見本の担当', send_status: 'unknown' as const }
+  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, canReply: true, reply: { to: 'customer@example.org', from: 'shop@example.org', fromName: '見本のお店', differsFromSender: false }, messages: [...fixture.thread.messages, sent] } })
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  expect(await screen.findByRole('textbox', { name: 'メールの返信を入力' })).toBeTruthy()
+  expect(screen.getByText('お返事の本文')).toBeTruthy()
+  expect(screen.getByText(/見本の担当/)).toBeTruthy()
+  expect(screen.getByText(/届いたか不明/)).toBeTruthy()
 })
 it('直接IDで他店や古い接続の本文が返っても表示も既読保存もしない', async () => {
   vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, connectionId: 'old' } })

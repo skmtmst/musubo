@@ -11,7 +11,6 @@ import { isSaveConflict } from '@/components/shared/save-conflict'
 import { notifyToast } from '@/components/shared/toast'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { startVisiblePoll, type VisiblePollHandle } from '@/lib/visible-polling'
-import { ACCOUNT_EMAIL_CONNECTION_STATUS } from '@/lib/status-labels'
 import { emailConnectionFailureMessage, emailIssueCopy, forwardingConfirmationView, isWaitingEmailConnection, mailboxInputError } from './email-connection-model'
 const RECHECK_WATCH_MS = 10 * 60 * 1000
  type Busy = 'login' | 'issue' | 'verify' | 'disconnect' | null
@@ -25,7 +24,6 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
   const [busy, setBusy] = useState<Busy>(null)
   const busyRef = useRef(false)
   const [actionError, setActionError] = useState('')
-  const [issueOpen, setIssueOpen] = useState(false)
   const [mailboxDraft, setMailboxDraft] = useState('')
   const [mailboxError, setMailboxError] = useState('')
   const [disconnectOpen, setDisconnectOpen] = useState(false)
@@ -41,18 +39,16 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
   /** 解除の確かめの窓で見ている接続。窓を開いた時の接続の id だけを解除する。 */
   const disconnectTicket = useRef<{ accountId: string; connectionId: string | null } | null>(null)
   const pollRef = useRef<VisiblePollHandle | null>(null)
-  const inboxReceiving = Boolean(visible?.checkedAt)
   /*
    * 入力は「メールをつなぐ」窓のお店のメールアドレスだけ。窓の閉じる操作は共通 Dialog の破棄確認が守り、
    * 窓を開いたままの戻る・再読込・アカウントの切り替えなどは、ここで離れる前に確かめる。
    */
-  const mailboxDirty = issueOpen && mailboxDraft.trim() !== (visible?.mailbox ?? '')
+  const mailboxDirty = mailboxDraft.trim() !== ''
   const leaveGuard = useUnsavedGuard({
-    dirty: mailboxDirty || busy === 'issue',
-    busy: busy === 'issue',
+    dirty: mailboxDirty || busy === 'issue' || busy === 'login',
+    busy: busy === 'issue' || busy === 'login',
     subject: '入力したお店のメールアドレス',
     onDiscard: () => {
-      setIssueOpen(false)
       setMailboxDraft('')
       setMailboxError('')
       setActionError('')
@@ -91,7 +87,6 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
     busyRef.current = false
     setBusy(null)
     setActionError('')
-    setIssueOpen(false)
     setDisconnectOpen(false)
     setMailboxDraft('')
     setMailboxError('')
@@ -141,14 +136,6 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
     setLoadedFor(target)
   }
 
-  const openIssue = () => {
-    if (!canManage || busy) return
-    setMailboxDraft(visible?.mailbox ?? '')
-    setMailboxError('')
-    setActionError('')
-    setIssueOpen(true)
-  }
-
   const issue = async () => {
     const target = accountId
     if (!target || !canManage || busyRef.current || readPermissionSessionSnapshot()?.impersonation) return
@@ -162,7 +149,6 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
       if (accountRef.current !== target) return
       if (!res.success) throw new Error(res.error)
       apply(target, res.data)
-      setIssueOpen(false)
       setMailboxDraft('')
       notifyToast('転送用アドレスを発行しました。続けて、お店のメールで転送を設定してください。', { tone: 'success' })
       pollRef.current?.wake()
@@ -186,6 +172,7 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
       if (accountRef.current !== target) return null
       if (!res.success) throw new Error(res.error)
       apply(target, res.data)
+      setMailboxDraft('')
       return null
     } catch (error) {
       return error
@@ -272,13 +259,9 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
     }
   }
 
-  const status = visible?.status ?? null
-  const badge = status ? ACCOUNT_EMAIL_CONNECTION_STATUS[status] : null
   const locked = impersonating ? PERMISSION_LOCK_REASON.impersonation : canManage ? undefined : lockedReason
   const confirmation = forwardingConfirmationView(visible?.forwardingConfirmation)
-  const issueCopy = emailIssueCopy(visible?.issue, { wasConnected: status === 'connected' || Boolean(visible?.checkedAt) })
-  /* 窓が開いている間の失敗は窓の中、閉じているときは枠の中に出す。 */
-  const cardError = actionError && !issueOpen && !disconnectOpen ? actionError : ''
+  const issueCopy = emailIssueCopy(visible?.issue, { wasConnected: visible?.status === 'connected' || Boolean(visible?.checkedAt) })
 
-  return { visible, busy, loadError, issueOpen, setIssueOpen, mailboxDraft, setMailboxDraft, mailboxError, setMailboxError, disconnectOpen, actionError, setActionError, pollStalled, inboxReceiving, mailboxDirty, leaveGuard, retry, openIssue, issue, login, verify, openDisconnect, closeDisconnect, disconnect, badge, locked, confirmation, issueCopy, cardError }
+  return { visible, busy, loadError, mailboxDraft, setMailboxDraft, mailboxError, setMailboxError, disconnectOpen, actionError, pollStalled, mailboxDirty, leaveGuard, retry, issue, login, verify, openDisconnect, closeDisconnect, disconnect, locked, confirmation, issueCopy }
 }

@@ -8,6 +8,7 @@ import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import type { AccountEmailLoginInput } from '@/lib/api'
 import { formatDate } from '@/lib/format'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import { isActiveEmailConnection } from '../sns/email-connection-model'
 import { useEmailConnection } from '../sns/use-email-connection'
@@ -101,7 +102,7 @@ export default function MailConnect({ accountId, canManage, lockedReason, onChan
       title={connected && !entering ? 'メール' : 'メールをつなぐ'}
       width={600}
       top={80}
-      dirty={entering && mail.mailboxDraft.trim() !== ''}
+      dirty={mail.mailboxDirty}
       busy={busy !== null}
       onCancel={onClose}
       actions={<>
@@ -111,6 +112,7 @@ export default function MailConnect({ accountId, canManage, lockedReason, onChan
       </>}
     >
       {mail.loadError && !visible ? <ListState kind="error" error={mail.loadError} onRetry={mail.retry} /> : !visible ? <ListState kind="loading" /> : <div className={styles.body}>{body}{actionError ? <Notice tone="danger" role="alert">{actionError}</Notice> : null}</div>}
+      <UnsavedLeaveDialog open={mail.leaveGuard.leaveTarget !== null} subject="入力したお店のメールアドレス" busy={busy === 'issue' || busy === 'login'} onConfirm={mail.leaveGuard.confirmLeave} onCancel={mail.leaveGuard.cancelLeave} />
     </RsDialog>
   )
 }
