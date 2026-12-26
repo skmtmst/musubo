@@ -197,9 +197,7 @@ export function AffiliateArchiveDialog({
                 autoComplete="off"
               /></SaveErrorField></div></Field>
         </div>
-      ) : (
-        <ListState kind="empty" title="確認できる情報がありません" />
-      )}
+      ) : null}
     </Dialog>
   )
 }
