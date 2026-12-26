@@ -1,7 +1,7 @@
 import { dbTableExists, jstNow } from '../utils.js';
 import { type MileageLedgerEntry, type MileageAdjustmentResult, type PostMileageAdjustmentInput, type AdjustmentLotConsumption } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram } from './program.js';
-import { FRIEND_WALLET_SCOPE_SQL, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from './wallet.js';
+import { FRIEND_WALLET_SCOPE_SQL, friendWalletScopeBinds, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from './wallet.js';
 import { grantLotWrite, LOT_PLAN_TRIES, writeWithLotPlan, type SqlPart } from './reversal-lots.js';
 import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortfall, MileageAdjustmentError, adjustmentLotSpendOrderSql } from './adjustments-lots.js';
 
@@ -62,7 +62,6 @@ export async function postMileageAdjustment(
        ), wallet AS (
          SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) AS available
            FROM mileage_ledger ml
-           LEFT JOIN identity ON 1 = 1
           WHERE ml.program_id = ?
             AND ${FRIEND_WALLET_SCOPE_SQL}
        ), shown AS (
@@ -85,7 +84,7 @@ export async function postMileageAdjustment(
       input.friendId,
       input.lineAccountId,
       programId,
-      input.friendId,
+      ...friendWalletScopeBinds(input.friendId),
       ...shownBinds,
       id,
       programId,

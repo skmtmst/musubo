@@ -29,8 +29,18 @@ export function walletRowScope(row: string, userId: string | null, friendId: str
   return { sql: walletRowScopeSql(row, '?', '?'), binds: [userId, userId, friendId, userId] };
 }
 
-/** 友だち1人の財布（identity に友だちの行を置き、? に友だちの id を渡す）。 */
-export const FRIEND_WALLET_SCOPE_SQL = walletRowScopeSql('ml', 'identity.user_id', '?');
+/**
+ * 友だち1人の財布（台帳の別名は ml）。値は friendWalletScopeBinds(友だちの id) を渡す。
+ * 本人は先に1つの値として読む形にし、台帳の索引（本人ごと・友だちごと）で行を探せるようにする。
+ */
+export const FRIEND_WALLET_SCOPE_SQL = walletRowScopeSql(
+  'ml', '(SELECT wallet_friend.user_id FROM friends wallet_friend WHERE wallet_friend.id = ?)', '?',
+);
+
+/** FRIEND_WALLET_SCOPE_SQL の値。本人を読む友だち・本人・友だち・本人の順に、どれも同じ友だちの id。 */
+export function friendWalletScopeBinds(friendId: string): unknown[] {
+  return [friendId, friendId, friendId, friendId];
+}
 
 
 /**
@@ -43,11 +53,12 @@ export const FRIEND_WALLET_SCOPE_SQL = walletRowScopeSql('ml', 'identity.user_id
  * 期限切れロットの残数は、台帳に残っていても使えない。残高からも外す。
  * 期限が読めないロット（日時として読めない値）も、交換の内訳に選ばれないので同じく外す。
  * 比較は交換予約と同じ now で行い、基準のずれを作らない。
+ * 値はプログラム・今・友だち・友だちの順に渡す。
  */
 export function expiredLotHoldbackSql(): string {
   return `COALESCE((
            SELECT SUM(l.remaining_amount) FROM mileage_grant_lots l
-            WHERE l.program_id = mp.id
+            WHERE l.program_id = ?
               AND l.status = 'available'
               AND l.remaining_amount > 0
               AND l.expires_at IS NOT NULL AND (julianday(l.expires_at) IS NULL OR julianday(l.expires_at) <= julianday(?))
@@ -61,18 +72,16 @@ export function expiredLotHoldbackSql(): string {
  * 値は mileageDisplayAvailableBinds の順に渡す。
  */
 export function mileageDisplayAvailableSql(): string {
-  return `(SELECT COALESCE((
+  return `(COALESCE((
              SELECT SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END)
                FROM mileage_ledger ml
-               LEFT JOIN (SELECT user_id FROM friends WHERE id = ?) AS identity ON 1 = 1
-              WHERE ml.program_id = mp.id
+              WHERE ml.program_id = ?
                 AND ${FRIEND_WALLET_SCOPE_SQL}
-           ), 0) - ${expiredLotHoldbackSql()}
-      FROM (SELECT ? AS id) AS mp)`;
+           ), 0) - ${expiredLotHoldbackSql()})`;
 }
 
 export function mileageDisplayAvailableBinds(friendId: string, programId: string, now: string): unknown[] {
-  return [friendId, friendId, now, friendId, friendId, programId];
+  return [programId, ...friendWalletScopeBinds(friendId), programId, now, friendId, friendId];
 }
 
 export async function getMileageSummaryForFriend(
@@ -84,10 +93,7 @@ export async function getMileageSummaryForFriend(
   await ensureBuiltInProgram(db, programId);
   const row = await db
     .prepare(
-      `WITH identity AS (
-         SELECT user_id FROM friends WHERE id = ?
-       )
-       SELECT mp.name AS program_name,
+      `SELECT mp.name AS program_name,
               ${mileageDisplayAvailableSql()} AS available,
               COALESCE(SUM(CASE WHEN ml.status = 'pending' THEN ml.amount ELSE 0 END), 0) AS pending,
               COALESCE(SUM(CASE WHEN ml.entry_type = 'grant' AND ml.amount > 0
@@ -95,14 +101,13 @@ export async function getMileageSummaryForFriend(
               COALESCE(-SUM(CASE WHEN ml.entry_type = 'spend' AND ml.amount < 0
                                  THEN ml.amount ELSE 0 END), 0) AS spent
          FROM mileage_programs mp
-         LEFT JOIN identity ON 1 = 1
          LEFT JOIN mileage_ledger ml
-           ON ml.program_id = mp.id
+           ON ml.program_id = ?
           AND ${FRIEND_WALLET_SCOPE_SQL}
         WHERE mp.id = ?
         GROUP BY mp.id, mp.name`,
     )
-    .bind(friendId, ...mileageDisplayAvailableBinds(friendId, programId, now), friendId, programId)
+    .bind(...mileageDisplayAvailableBinds(friendId, programId, now), programId, ...friendWalletScopeBinds(friendId), programId)
     .first<{
       program_name: string;
       available: number;
@@ -133,10 +138,7 @@ export async function getMileageHistoryForFriend(
   const visible = options.visibleAccountIds ? new Set(options.visibleAccountIds) : null;
   const result = await db
     .prepare(
-      `WITH identity AS (
-         SELECT user_id FROM friends WHERE id = ?
-       )
-       SELECT ml.id, ml.entry_type, ml.status, ml.amount, ml.reason,
+      `SELECT ml.id, ml.entry_type, ml.status, ml.amount, ml.reason,
               ml.source, ml.source_event_id, mr.name AS rule_name,
               json_extract(ml.metadata, '$.sourceReferenceId') AS source_reference_id,
               json_extract(ml.metadata, '$.executedByStaffName') AS executed_by_staff_name,
@@ -146,7 +148,6 @@ export async function getMileageHistoryForFriend(
               man.error_code AS notification_error_code,
               ml.occurred_at
          FROM mileage_ledger ml
-         LEFT JOIN identity ON 1 = 1
          LEFT JOIN mileage_rules mr ON mr.id = ml.mileage_rule_id
          LEFT JOIN friends bf ON bf.id = ml.beneficiary_friend_id
          LEFT JOIN mileage_adjustment_notifications man ON man.ledger_entry_id = ml.id
@@ -155,7 +156,7 @@ export async function getMileageHistoryForFriend(
         ORDER BY julianday(ml.occurred_at) DESC, julianday(ml.created_at) DESC, ml.id DESC
         LIMIT ?`,
     )
-    .bind(friendId, programId, friendId, limit)
+    .bind(programId, ...friendWalletScopeBinds(friendId), limit)
     .all<{
       id: string;
       entry_type: MileageEntryType;
@@ -252,11 +253,10 @@ export async function getMileageSelfInsights(
                 WHEN ml.entry_type = 'grant' AND ml.status != 'void'
                 THEN julianday(ml.occurred_at) ELSE NULL END), '+9 hours') AS last_earned_at
          FROM mileage_ledger ml
-         LEFT JOIN identity ON 1 = 1
         WHERE ml.program_id = ?
           AND ${FRIEND_WALLET_SCOPE_SQL}`,
     )
-    .bind(friendId, friendId, programId, friendId)
+    .bind(friendId, friendId, programId, ...friendWalletScopeBinds(friendId))
     .first<{
       account_count: number;
       rewarded_actions: number;
