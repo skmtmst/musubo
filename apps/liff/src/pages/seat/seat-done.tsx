@@ -37,14 +37,14 @@ export default function SeatDone({
   }
   const p = zonedParts(booking.startsAt, timeZone);
   const total = booking.courseName ? courseTotalText(coursePrice, booking.guestCount) : null;
-  const rows: Array<[string, string]> = [
-    ['日時', `${longDate(p.date)}${p.hm}〜`],
-    ['人数', `${booking.guestCount}名`],
-    ...(booking.courseName ? [['コース', booking.courseName] as [string, string]] : []),
-    ...(total ? [['合計', total] as [string, string]] : []),
-    ...(allergyLabel ? [[allergyLabel, restaurantReservationAllergyAnswer(booking).text ?? '未回答'] as [string, string]] : []),
-    ['お店', storeName],
-    ['状態', booking.status === 'confirmed' ? '確定' : STATUS_LABEL[booking.status] ?? booking.status],
+  const rows: Array<{ label: string; value: string; wrap?: boolean }> = [
+    { label: '日時', value: `${longDate(p.date)}${p.hm}〜` },
+    { label: '人数', value: `${booking.guestCount}名` },
+    ...(booking.courseName ? [{ label: 'コース', value: booking.courseName }] : []),
+    ...(total ? [{ label: '合計', value: total }] : []),
+    ...(allergyLabel ? [{ label: allergyLabel, value: restaurantReservationAllergyAnswer(booking).text ?? '未回答', wrap: true }] : []),
+    { label: 'お店', value: storeName },
+    { label: '状態', value: booking.status === 'confirmed' ? '確定' : STATUS_LABEL[booking.status] ?? booking.status },
   ];
   return (
     <CompletionPanel designNode="kxmnZ">
@@ -58,11 +58,11 @@ export default function SeatDone({
       {notice ? <p role="status" className="text-[13px] leading-6 text-liff-wait-ink">{notice}</p> : null}
       <Card className="px-3.5 py-1">
       <dl>
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex items-start gap-2 py-2.5">
-            <dt className="w-18 shrink-0 text-xs leading-[17px] text-liff-sub">{k}</dt>
-            <dd className={`min-w-0 flex-1 text-[15px] leading-[22px] font-bold text-ink ${allergyLabel && k === allergyLabel ? 'break-words' : 'truncate'}`} title={v}>
-              {v}
+        {rows.map(({ label, value, wrap }) => (
+          <div key={label} className="flex items-start gap-2 py-2.5">
+            <dt className="w-18 shrink-0 text-xs leading-[17px] text-liff-sub">{label}</dt>
+            <dd className={`min-w-0 flex-1 ${wrap ? 'break-words [word-break:auto-phrase]' : 'truncate'} text-[15px] leading-[22px] font-bold text-ink`} title={value}>
+              {value}
             </dd>
           </div>
         ))}

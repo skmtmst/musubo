@@ -645,6 +645,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/booking/admin/availability-check',
   'GET /api/booking/admin/bookings.csv',
   'GET /api/booking/admin/bookings/{id}/audit-logs',
+  'GET /api/booking/admin/bookings/{id}/store',
   'GET /api/booking/admin/friends/{friendId}/noshow',
   'GET /api/booking/admin/last-booking',
   'GET /api/booking/admin/noshow-settings',

@@ -139,5 +139,16 @@
     .colAction {
       width: var(--tpl-fr-mig-col-state);
     }
+
+    .evidenceRow {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-4);
+    }
+
+    .evidenceText {
+      flex: none;
+      width: 100%;
+    }
   }
 }

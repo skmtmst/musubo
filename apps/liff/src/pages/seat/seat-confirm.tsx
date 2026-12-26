@@ -35,6 +35,7 @@ export default function SeatConfirm({
   onPhone,
   holdExpiresAt,
   holdMinutes,
+  timerHidden = false,
   reschedule,
   error,
   onBack,
@@ -56,7 +57,7 @@ export default function SeatConfirm({
   onAllergy?:(value:AllergyDraft)=>void;
   /** アレルギーの欄の直す所。 */
   allergyError?:string|null;
-  /** 送っている間は選び直せない。 */
+  /** 送っている間・受け付けたか確かめるまでは、どの欄も書き換えられない。 */
   busy?:boolean;
   startsAt: string;
   endsAt: string;
@@ -74,6 +75,8 @@ export default function SeatConfirm({
   holdExpiresAt: string | null;
   /** お取りしている長さ (分)。 */
   holdMinutes: number;
+  /** 残り時間の表示だけを隠す（受け付けたか分からない間。時間切れの知らせ onExpired は続ける）。 */
+  timerHidden?: boolean;
   reschedule: boolean;
   error: string | null;
   /** 「← 時刻を選び直す」。下の帯は確定のボタンだけにする (板どおり)。 */
@@ -124,7 +127,7 @@ export default function SeatConfirm({
             </dd>
           </div>
         ))}
-        {!reschedule&&<div className="contents"><dt className="shrink-0 text-[13px] leading-5 text-liff-sub"><FieldLabel htmlFor="seat-name" required>{field('name').label}</FieldLabel></dt><dd className="min-w-0 flex-1"><TextInput id="seat-name" value={customerName} maxLength={100} required onChange={e=>onName?.(e.target.value)} autoComplete="name" /></dd></div>}
+        {!reschedule&&<div className="contents"><dt className="shrink-0 text-[13px] leading-5 text-liff-sub"><FieldLabel htmlFor="seat-name" required>{field('name').label}</FieldLabel></dt><dd className="min-w-0 flex-1"><TextInput id="seat-name" value={customerName} maxLength={100} required disabled={busy} onChange={e=>onName?.(e.target.value)} autoComplete="name" /></dd></div>}
         {field('phone').enabled&&<div className="contents">
           <dt className="shrink-0 text-[13px] leading-5 text-liff-sub">
             <FieldLabel htmlFor="seat-phone" required={field('phone').required}>{field('phone').label}</FieldLabel>
@@ -141,6 +144,7 @@ export default function SeatConfirm({
                 autoComplete="tel"
                 maxLength={50}
                 value={phone}
+                disabled={busy}
                 onChange={(e) => onPhone(e.target.value)}
                 placeholder="お店からの連絡用"
               />
@@ -160,6 +164,7 @@ export default function SeatConfirm({
               max={jstDate()}
               autoComplete="bday"
               value={birthday}
+              disabled={busy}
               onChange={(value) => onBirthday?.(value)}
             />
           </dd>
@@ -181,6 +186,7 @@ export default function SeatConfirm({
             type="text"
             maxLength={200}
             value={note}
+            disabled={busy}
             onChange={(e) => onNote(e.target.value)}
             placeholder="例：記念日です・ベビーカーで行きます"
           />
@@ -192,7 +198,7 @@ export default function SeatConfirm({
         <li>{`・${late}`}</li>
       </ul>
       </details>
-      {left !== null && (
+      {left !== null && !timerHidden && (
         <p className="text-xs leading-[18px] text-liff-wait-ink" role="timer" aria-live="off">
           {left > 0
             ? `この時刻を ${holdMinutes}分 お取りしています（残り ${remainingText(left)}）`

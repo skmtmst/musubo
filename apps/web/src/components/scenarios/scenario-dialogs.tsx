@@ -328,7 +328,7 @@ export function MoveReferrersNotice({ scenarioId }: { scenarioId: string }) {
     api.scenarios.moveReferrers(scenarioId).then(
       (res) => {
         if (stale) return
-        if (res.success) {
+        if (res.success && Array.isArray(res.data?.items)) {
           setItems(res.data.items)
           setState('ready')
         } else {

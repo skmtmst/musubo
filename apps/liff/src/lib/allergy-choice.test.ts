@@ -19,6 +19,8 @@ describe('お客さまのアレルギーの選び方', () => {
     const value = draft({ picked: ['卵', 'えび'], otherOn: true, otherText: ' キウイ ' });
     expect(allergyDraftItems(value)).toEqual(['卵', 'えび', 'その他：キウイ']);
     expect(allergyDraftText(value)).toBe('卵、えび、その他：キウイ');
+    expect(allergyDraftItems(draft({ picked: ['なし'] }))).toEqual(['アレルギーなし']);
+    expect(allergyDraftText(draft({ picked: ['なし'] }))).toBe('アレルギーなし');
     expect(allergyDraftText(draft({ otherOn: true }))).toBe('');
   });
   it('お店の候補から外れた選択済みの物も消さずに並べる', () => {
@@ -42,8 +44,8 @@ describe('送る形', () => {
     expect(allergyPayload(draft({ otherOn: true, otherText: '  ' }), OPTIONS)).toEqual({ ok: false, problem: 'そのほかのアレルギーを書いてください' });
     expect(allergyPayload(draft({ otherOn: true, otherText: 'あ'.repeat(101) }), OPTIONS)).toEqual({ ok: false, problem: 'そのほかのアレルギーは100文字以内で書いてください' });
     expect(allergyPayload(draft({ otherOn: true, otherText: 'あ'.repeat(100) }), OPTIONS).ok).toBe(true);
-    expect(allergyPayload(draft({ otherOn: true, otherText: 'なし' }), OPTIONS)).toEqual({ ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' });
-    for (const text of ['無し', '特になし', 'アレルギーはありません。']) expect(allergyPayload(draft({ otherOn: true, otherText: text }), OPTIONS)).toEqual({ ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' });
+    expect(allergyPayload(draft({ otherOn: true, otherText: 'なし' }), OPTIONS)).toEqual({ ok: false, problem: 'アレルギーがない場合は「アレルギーなし」を選んでください' });
+    for (const text of ['無し', '特になし', 'アレルギーはありません。']) expect(allergyPayload(draft({ otherOn: true, otherText: text }), OPTIONS)).toEqual({ ok: false, problem: 'アレルギーがない場合は「アレルギーなし」を選んでください' });
     // 文の中の「なし」は品目として送る
     expect(allergyPayload(draft({ otherOn: true, otherText: '卵なし' }), OPTIONS)).toEqual({ ok: true, allergies: [{ kind: 'other', value: '卵なし' }] });
   });
@@ -77,7 +79,7 @@ describe('候補の変更で断られたか', () => {
 describe('書き方・「なし」の矛盾で断られた時の理由', () => {
   it('invalid_allergy_text と allergy_none_with_others はお店の言葉を欄の下へ。ほかは null', () => {
     expect(allergyInputProblem({ status: 400, code: 'invalid_allergy_text', body: { message: 'そのほかのアレルギーは100文字以内で書いてください' } })).toBe('そのほかのアレルギーは100文字以内で書いてください');
-    expect(allergyInputProblem({ status: 400, body: { error: 'allergy_none_with_others', message: '「なし」とほかのアレルギーは一緒に選べません' } })).toBe('「なし」とほかのアレルギーは一緒に選べません');
+    expect(allergyInputProblem({ status: 400, body: { error: 'allergy_none_with_others', message: '「アレルギーなし」とほかのアレルギーは一緒に選べません' } })).toBe('「アレルギーなし」とほかのアレルギーは一緒に選べません');
     expect(allergyInputProblem({ status: 400, code: 'invalid_allergy_text', body: {} })).toBe('アレルギーの内容を確かめてください');
     expect(allergyInputProblem({ status: 400, code: 'invalid_allergy_text', body: { message: 'あ'.repeat(121) } })).toBe('アレルギーの内容を確かめてください');
     expect(allergyInputProblem({ status: 400, code: 'allergy_option_unavailable', body: { message: 'x' } })).toBeNull();
