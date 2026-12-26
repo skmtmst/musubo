@@ -63,7 +63,7 @@ import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
-import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'
+import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -4782,9 +4782,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     return { success: true, data: BROADCAST_APPROVAL_STATE }
   }
   const broadcastInsight = pathname.match(/^\/api\/broadcasts\/([^/]+)\/insight$/)
-  if (broadcastInsight) {
-    return { success: true, data: BROADCAST_INSIGHTS[broadcastInsight[1]] ?? null }
-  }
+  if (broadcastInsight) return { success: true, data: BROADCAST_INSIGHTS[broadcastInsight[1]] ?? null }
+  const broadcastRetry = broadcastRetryScopeMock(pathname, BROADCAST_RECIPIENTS.summary.retryableCount)
+  if (broadcastRetry) return broadcastRetry
   const broadcastRecipients = pathname.match(/^\/api\/broadcasts\/([^/]+)\/recipients$/)
   if (broadcastRecipients) {
     const wanted = query.get('result') ?? 'all'

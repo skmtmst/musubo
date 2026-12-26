@@ -1904,9 +1904,9 @@
   --tpl-fr-mu-col-friends: 152px; --tpl-fr-mu-col-state: 192px; --tpl-fr-mu-col-date: 122px; --tpl-fr-mu-col-menu: 36px;
   --tpl-fr-mu-thead-h: var(--polish-table-head); --tpl-fr-mu-row-h: var(--polish-table-row);
   --tpl-fr-dup-card-pad: var(--polish-space-card); --tpl-fr-dup-num-lh: 27px; --tpl-fr-dup-thead-h: var(--polish-table-head); --tpl-fr-dup-thead-pad: 10px 12px 0 0;
-  --tpl-fr-dup-col-confidence: 92px; --tpl-fr-dup-col-evidence: 212px; --tpl-fr-dup-col-account: 162px; --tpl-fr-dup-col-status: 102px;
+  --tpl-fr-dup-col-confidence: 92px; --tpl-fr-dup-col-evidence: 288px; --tpl-fr-dup-col-account: 220px; --tpl-fr-dup-col-status: 102px;
   --tpl-fr-dup-col-action: 144px; --tpl-fr-dup-col-num: 102px; --tpl-fr-dup-col-num-last: 98px; --tpl-fr-dup-row-compact-h: 51px; --tpl-fr-chip-pad: 10px;
-  --tpl-fr-search-xs: 200px; --tpl-fr-dup-n-col-account: 152px; --tpl-fr-dup-n-col-evidence: 176px; --tpl-fr-dup-pager-h: 42px;
+  --tpl-fr-search-xs: 200px; --tpl-fr-dup-n-col-confidence: 78px; --tpl-fr-dup-n-col-account: 168px; --tpl-fr-dup-n-col-evidence: 176px; --tpl-fr-dup-n-col-evidence-sm: 162px; --tpl-fr-dup-n-col-action: 104px; --tpl-fr-dup-pager-h: 42px;
   --tpl-fr-cmp-subject-pad: 16px; --tpl-fr-cmp-name-gap: 6px; --tpl-fr-cmp-name-size: var(--polish-text-body); --tpl-fr-cmp-name-lh: 25px; --tpl-fr-cmp-sub-gap: 6px;
   --tpl-fr-cmp-attrs-gap: 2px; --tpl-fr-cmp-attr-h: 34px; --tpl-fr-cmp-attr-label: 86px; --tpl-fr-cmp-card-gap: var(--polish-space-row); --tpl-fr-cmp-line-h: 47px;
   --tpl-fr-cmp-panel-pad: var(--polish-space-section); --tpl-fr-cmp-panel-lh: 20px; --tpl-fr-cmp-radio-gap: 16px; --tpl-fr-cmp-check-gap: 6px;

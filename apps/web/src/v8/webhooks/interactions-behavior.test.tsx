@@ -237,6 +237,20 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
     expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
   })
 
+  it('まとめてやり直すの範囲の形が欠けた成功応答では失敗案内を出し、送らない', async () => {
+    await render()
+    route = (url, method) => method === 'GET' && url.includes('/api/webhooks/interactions?')
+      ? json({ success: true, data: { items: [], total: 0, retryScope: { items: [] } } })
+      : undefined
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => {})
+    const confirm = buttonByText('古い順に5件を送り直す')!
+    expect(confirm.disabled || confirm.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(confirmBox()?.textContent ?? document.body.textContent).toContain('失敗の数を確かめられませんでした')
+    await act(async () => { confirm.click() })
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
+  })
+
   it('押した時に失敗の数が変わっていたら、新しい数を見せ、もう一度押すまで送らない', async () => {
     let posts = 0
     route = (url, method) => {

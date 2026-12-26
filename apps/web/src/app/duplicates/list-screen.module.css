@@ -124,20 +124,24 @@
   }
 
   @container v8-page (max-width: 1000px) {
+    .colConfidence {
+      width: var(--tpl-fr-dup-n-col-confidence);
+    }
+
     .colEvidence {
-      width: var(--tpl-fr-col-support);
+      width: var(--tpl-fr-dup-n-col-evidence-sm);
     }
 
     .colAccount {
-      width: var(--tpl-fr-mu-col-date);
+      width: var(--tpl-fr-dup-n-col-account);
     }
 
     .colDate {
-      width: var(--tpl-fr-mig-col-action);
+      width: var(--tpl-fr-mig-col-state);
     }
 
     .colAction {
-      width: var(--tpl-fr-mig-col-state);
+      width: var(--tpl-fr-dup-n-col-action);
     }
   }
 }

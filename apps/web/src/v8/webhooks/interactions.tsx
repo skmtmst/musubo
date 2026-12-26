@@ -307,13 +307,24 @@ export default function WebhooksInteractionsV8() {
   }
 
   /* 窓の範囲を読む。読み終わった時に同じ窓のままなら入れる（店や世代が変わった窓には入れない）。 */
+  const isWebhookRetryScope = (value: unknown): value is NonNullable<Extract<BulkRetryTarget['range'], { state: 'ready' }>['value']> => {
+    if (!value || typeof value !== 'object') return false
+    const scope = value as Record<string, unknown>
+    return (
+      typeof scope.since === 'string' && scope.since.length > 0 &&
+      typeof scope.before === 'string' && scope.before.length > 0 &&
+      typeof scope.token === 'string' && scope.token.length > 0 &&
+      typeof scope.maxRowId === 'number' && Number.isInteger(scope.maxRowId) && scope.maxRowId >= 0 &&
+      typeof scope.expectedCount === 'number' && Number.isInteger(scope.expectedCount) && scope.expectedCount >= 0
+    )
+  }
   const readBulkRetryRange = async (target: BulkRetryTarget, changed: boolean) => {
     const read = ++bulkRetryReadSeq.current
     const same = (current: BulkRetryTarget | null) => current !== null && current.openId === target.openId && read === bulkRetryReadSeq.current
     setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'loading' }, changed } : current)
     try {
       const response = await api.webhooks.interactions.list(target.accountId, { periodDays: target.periodDays, page: 1, limit: 1 })
-      if (!response.success || !response.data.retryScope) throw new Error('range unavailable')
+      if (!response.success || !isWebhookRetryScope(response.data?.retryScope)) throw new Error('range unavailable')
       const value = response.data.retryScope
       setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'ready', value } } : current)
     } catch {
