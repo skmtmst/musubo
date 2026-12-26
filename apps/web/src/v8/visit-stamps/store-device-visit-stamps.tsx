@@ -742,9 +742,9 @@ export default function StoreDeviceVisitStamps() {
                           busy={granting}
                           busyLabel="押印中…"
                           disabled={Boolean(writeLockedReason) || Boolean(grantWrite)}
-                          lockedReason={writeLockedReason}
-                          disabledReason={
-                            grantWrite ? '直前の押印結果を確かめてから操作してください' : undefined
+                          lockedReason={
+                            writeLockedReason
+                            ?? (grantWrite ? '直前の押印結果を確かめてから操作してください' : undefined)
                           }
                           onClick={handlePressStamp}
                         >

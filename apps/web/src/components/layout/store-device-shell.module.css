@@ -809,6 +809,7 @@
   --tpl-badge-h: 24px;
 }
 
-:global(html:root[data-store-device='true']):has(.root) :global(:is([role='dialog'], [role='alertdialog']) p) {
+:global(html:root[data-store-device='true']):has(.root) :global(:is([role='dialog'], [role='alertdialog']) p),
+:global(html:root[data-store-device='true']):has(.root) :global([role='tooltip']) {
   font-size: 14px;
 }
