@@ -1,9 +1,10 @@
 /*
  * 承認の知らせを送る道を全部、本物の表と本物のルートで通し、同じ組み合わせなら同じ答えになるかを確かめる。偽物は LINE へ送る所だけ。
  *
- * 道：初回の承認／［残りの処理をやり直す］（知らせだけ）／設定を直した後のやり直し／却下からの再承認／支払いの画面の一覧とやり直し。
+ * 道：初回の承認（単体・まとめて）／同じ承認の送り直し／［残りの処理をやり直す］（知らせだけ）／設定を直した後のやり直し／却下からの再承認／
+ *     支払いの画面の一覧とやり直し／支払いの画面の、判断と報酬の記録の食い違いを直す入口。どれも最後は同じ送り先の決め方を通る。
  * 答え：送った・やり直せる（まだ送れていない）・分からない（送り先を確かめられない）・送らない（店が止まっている）。
- * 店の無い古い紹介者の知らせは、店ごとの一覧に出ない（前からある抜けで、後回しの一覧に書いた）ので、一覧は店のある紹介者だけで確かめる。
+ * 店の無い古い紹介者は、支払いの画面（一覧・食い違いを直す入口）に出ない（前からある抜けで、後回しの一覧に書いた）ので、支払いの画面は店のある紹介者だけで確かめる。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -123,6 +124,9 @@ beforeEach(() => {
   sqlite = createTestD1();
 });
 
+/** 支払いの画面は店ごとで、紹介者の店で探す。承認する人の組織の店だけが見える。 */
+const ownStore = (combo: Combo) => combo.shops.find((shop) => shop.id === combo.affiliate.account)?.tenant === combo.org;
+
 describe('承認の知らせの道ごとの答え', () => {
   it.each(COMBOS)('$name：初回・やり直し・直した後・再承認で同じ答え', async (combo) => {
     seed(combo);
@@ -143,8 +147,39 @@ describe('承認の知らせの道ごとの答え', () => {
     expect(await step(() => decide('approved', 'rejected'))).toBe(first(combo.answer));
   });
 
-  /** 一覧は店ごとで、承認する人の組織の店だけが見える。 */
-  const ownStore = (combo: Combo) => combo.shops.find((shop) => shop.id === combo.affiliate.account)?.tenant === combo.org;
+  it.each(COMBOS)('$name：まとめての承認も、初回と同じ答え', async (combo) => {
+    seed(combo);
+    const before = pushMessage.mock.calls.length;
+    const reply = await call('/api/conversions/approvals/bulk', 'POST', { items: [{ id: 'ev', status: 'approved', expectedStatus: 'pending' }] });
+    const data = (reply.body as { data?: { succeeded: string[]; noticeUnknown?: string[]; failed: { left?: string; error?: string }[] } }).data!;
+    const pushed = pushMessage.mock.calls.length - before;
+    const answer = data.noticeUnknown?.length ? 'unknown'
+      : data.succeeded.length ? (pushed === 1 ? 'sent' : 'not_sent_or_done')
+      : data.failed[0]?.left === 'notice' ? 'retryable' : `failed:${data.failed[0]?.error}`;
+    expect(answer).toBe(first(combo.answer));
+  });
+
+  it.each(COMBOS)('$name：同じ承認をそのまま送り直しても、答えは変わらず、2通目は送らない', async (combo) => {
+    seed(combo);
+    await decide('approved', 'pending');
+    const resent = await step(() => decide('approved', 'approved'));
+    expect(resent).toBe(combo.answer === 'sent' || combo.answer === 'not_sent' ? 'not_sent_or_done' : combo.answer);
+  });
+
+  it.each(COMBOS.filter((combo) => ownStore(combo)))('$name：支払いの画面の、報酬の記録の食い違いを直す入口も、初回と同じ答え', async (combo) => {
+    seed(combo);
+    // 承認済みで、報酬の確定が取り消されたまま。締めを止めている成果にする。
+    sqlite.raw.prepare(`UPDATE conversion_events SET approval_status = 'approved', approved_at = '2026-09-02T00:00:00.000Z' WHERE id = 'ev'`).run();
+    sqlite.raw.prepare(`INSERT INTO affiliate_reward_entries (id, organization_id, line_account_id, affiliate_id, conversion_event_id, entry_type, amount_minor, status, idempotency_key)
+      VALUES ('c', ?, ?, 'aff', 'ev', 'credit', 300, 'reversed', 'c'), ('d', ?, ?, 'aff', 'ev', 'debit', 300, 'reversed', 'd')`).run(combo.org, combo.affiliate.account, combo.org, combo.affiliate.account);
+    const before = pushMessage.mock.calls.length;
+    const reply = await call('/api/affiliate-settlements/unsynced-rewards/ev/retry', 'POST', { lineAccountId: combo.affiliate.account });
+    const pushed = pushMessage.mock.calls.length - before;
+    const answer = reply.status === 200 ? (pushed === 1 ? 'sent' : 'not_sent_or_done')
+      : reply.body.code === 'REWARD_NOTICE_REFUSED' ? 'retryable'
+      : reply.body.code === 'REWARD_NOTICE_UNKNOWN' ? 'unknown' : `${reply.status}:${reply.body.code}`;
+    expect(answer).toBe(first(combo.answer));
+  });
 
   it('紹介者の店がほかの組織の物なら、支払いの画面の一覧からは見えない', async () => {
     const combo = COMBOS.find((item) => item.affiliate.account && !ownStore(item))!;
