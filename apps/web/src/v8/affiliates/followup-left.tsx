@@ -61,14 +61,11 @@ export function resetFollowupLeft() {
   for (const listener of listeners) listener()
 }
 
-/** 送る相手か設定が無い時の文が読めなかった時の案内（サーバーの文と同じ）。 */
-const NOTICE_NONE_FALLBACK = '知らせを送る相手か設定が無いため、LINEの知らせは送っていません。'
-
 /** 判断は保存済みで後の処理だけが残った、という返事か。そうならサーバーの案内を返す。 */
 export function followupLeftOf(cause: unknown): string | null {
   if (!isApiErrorInstance(cause)) return null
   if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete' && cause.code !== 'approval_notice_incomplete') return null
-  return cause.message
+  return japaneseDetailOf(cause) || '判断は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。「残りの処理をやり直す」を押してください。'
 }
 
 /** 残りが知らせだけ、という返事なら、その承認の版を返す。 */
@@ -134,7 +131,7 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_notice_none') {
             /* 送る相手か設定が無く、送っていない。やり直しても同じなので控えから外し、理由を出す。 */
             forgetFollowupLeft(accountId, [item.id])
-            notifyToast(`${item.label} の成果：${japaneseDetailOf(cause) || NOTICE_NONE_FALLBACK}`, { tone: 'error' })
+            notifyToast(`${item.label} の成果：${describeApiFailure(cause, 'LINEの知らせ')}`, { tone: 'error' })
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
             forgetFollowupLeft(accountId, [item.id])
             setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)
