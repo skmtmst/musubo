@@ -88,4 +88,28 @@ describe('M009 実行結果の一覧の読み込み失敗（本物のReact）', 
     expect(text).not.toContain('D1_ERROR')
     expect(text).not.toContain('SQLITE_BUSY')
   })
+
+  it('絞り込みも検索も無い0件は「実行結果はまだありません」、絞り込みや検索がある0件は「条件に合う実行結果はありません」と出し分ける', async () => {
+    const emptyPayload = {
+      success: true,
+      data: {
+        items: [],
+        total: 0,
+        nextCursor: null,
+        summary: { recentFriends: 0, recentEvents: 0, cumulativeDeliveries: 0, failed: 0, scenarioStarts: 0, lastDeliveryAt: null },
+      },
+    }
+    apiMocks.runs.mockResolvedValue(emptyPayload)
+    state.params = ''
+    await render()
+    expect(host.textContent ?? '').toContain('実行結果はまだありません')
+    expect(host.textContent ?? '').not.toContain('条件に合う実行結果はありません')
+
+    await act(async () => { root.unmount() })
+    root = createRoot(host)
+    state.params = 'status=failed'
+    await render()
+    expect(host.textContent ?? '').toContain('条件に合う実行結果はありません')
+    expect(host.textContent ?? '').not.toContain('実行結果はまだありません')
+  })
 })

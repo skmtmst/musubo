@@ -290,8 +290,8 @@ export default function UsersV8() {
                 <ListState
                   kind="empty"
                   emptyPreset={hasFilters ? 'filtered' : 'readonly'}
-                  title="条件に合う人はいません"
-                  description="検索や絞り込みを外すと、すべて出ます。"
+                  title={hasFilters ? '条件に合う統合ユーザーはありません' : '統合ユーザーはまだありません'}
+                  description={hasFilters ? '検索や絞り込みを外すと、すべて出ます。' : 'LINEで友だちになった人や結び付けた人がここに並びます。'}
                   action={hasFilters ? (
                     <Button
                       type="button"
