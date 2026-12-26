@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /*
  * 本物の AccountProvider と同じく、戻り先の見張り（ListReturnAccountGuard）を店舗未選択の門と同居させる。
- * 店を見た後に未選択へ戻り、別の店の一覧から開いた詳細で「〇〇 を選ぶ」を押しても、
- * 選んだ店が URL の元の一覧の店（returnAccount）なら、戻り先（returnTo・returnAccount）を残す。
+ * 予約詳細（/booking/bookings/detail?id=bk-1）ではサーバーで所属店を確かめて「この店に切り替えて開く」を出し、
+ * 選んだ店が URL の元の一覧の店（returnAccount）と同じなら、戻り先（returnTo・returnAccount）を残す。
  * 元の一覧とちがう店へ替えた時は、今までどおり古い戻り先を捨てる。
  */
 import React, { useState } from 'react'
@@ -13,6 +13,7 @@ const fx = vi.hoisted(() => ({
   pathname: '/booking/bookings',
   selected: null as string | null,
   select: (() => {}) as (id: string | null) => void,
+  getBookingStore: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -40,6 +41,11 @@ vi.mock('@/contexts/account-context', () => ({
   }),
 }))
 vi.mock('./line-account-entry-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('@/lib/api', () => ({
+  bookingApi: {
+    getBookingStore: fx.getBookingStore,
+  },
+}))
 
 import { ListReturnAccountGuard } from '@/components/shared/list-navigation'
 import StoreSelectionGate from './store-selection-gate'
@@ -71,6 +77,11 @@ function openDetailAfterUnselect(returnAccount: string) {
 beforeEach(() => {
   fx.pathname = '/booking/bookings'
   fx.selected = null
+  fx.getBookingStore.mockReset()
+  fx.getBookingStore.mockResolvedValue({
+    success: true,
+    data: { lineAccountId: 'acc-2', displayName: '見本 本店' },
+  })
 })
 afterEach(() => {
   cleanup()
@@ -78,11 +89,11 @@ afterEach(() => {
 })
 
 describe('店舗未選択の門と戻り先の見張りが同居する時', () => {
-  it('店→未選択→元の一覧の店を「〇〇 を選ぶ」で選ぶと、戻り先を残して詳細を開く', () => {
+  it('店→未選択→所属店の案内で「この店に切り替えて開く」を押すと、戻り先を残して詳細を開く', async () => {
     openDetailAfterUnselect('acc-2')
-    expect(screen.getByRole('heading', { name: 'LINE公式アカウントを選んでください' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '「見本 本店」の予約です' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '見本 本店 を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'この店に切り替えて開く' }))
     expect(screen.getByText('予約の詳細の本文')).toBeTruthy()
     expect(current()).toBe(detailUrl('acc-2'))
   })

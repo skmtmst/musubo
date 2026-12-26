@@ -278,7 +278,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     classification: { kind: 'feature', featureId: 'photo_review' },
     enforcement: {
       mode: 'gated',
-      sources: ['apps/worker/src/services/nen-tag-sync.ts'],
+      sources: ['apps/worker/src/services/nen-tag-refresh-shops.ts'],
       markers: ["'photo_review', 'NEN tag refresh'"],
     },
   },

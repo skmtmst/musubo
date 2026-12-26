@@ -123,6 +123,36 @@ export interface NenRankDeleteResult {
   message?: string
 }
 
+export const RANK_TAG_USE_KINDS = ['scenario', 'automation', 'webhook', 'score', 'mileage', 'conversion'] as const
+
+/** ランクのタグで動くもの。店の指定が無く、見せてよいか決まらないものは name が null。 */
+export interface NenRankTagUse {
+  kind: (typeof RANK_TAG_USE_KINDS)[number]
+  id: string | null
+  name: string | null
+}
+
+export interface NenRankTagUses {
+  /** 先頭5件。 */
+  items: NenRankTagUse[]
+  total: number
+}
+
+export interface NenRankDraftName {
+  id: string | null
+  name: string
+}
+
+/** 形の違う応答を「動くものは無い」と読まないための確かめ。 */
+export function isNenRankTagUses(value: unknown): value is NenRankTagUses {
+  if (typeof value !== 'object' || value === null) return false
+  const { items, total } = value as { items?: unknown; total?: unknown }
+  return Array.isArray(items) && typeof total === 'number' && Number.isInteger(total)
+    && total >= items.length && (items.length > 0 || total === 0)
+    && items.every((item: Partial<NenRankTagUse> | null) => item !== null && typeof item === 'object'
+      && RANK_TAG_USE_KINDS.some((kind) => kind === item.kind) && (item.name === null || typeof item.name === 'string'))
+}
+
 export const nenRanksApi = {
   feeding: (accountId: string) =>
     fetchApi<ApiResponse<NenFeedingData>>(`/api/nen/feeding-products?accountId=${encodeURIComponent(accountId)}`),
@@ -132,6 +162,19 @@ export const nenRanksApi = {
     }),
   settings: (accountId: string) =>
     fetchApi<ApiResponse<NenRankSettingsData>>(`/api/nen/rank-settings?accountId=${encodeURIComponent(accountId)}`),
+  /** ランクのタグで動くもの。画面にある各ランクのIDと入力中の名前を渡す。 */
+  tagUses: (accountId: string, ranks: ReadonlyArray<NenRankDraftName | string>) => {
+    const search = new URLSearchParams({ accountId })
+    for (const rank of ranks) {
+      if (typeof rank === 'string') {
+        search.append('rankName', rank)
+      } else {
+        search.append('rankId', rank.id ?? '')
+        search.append('rankName', rank.name)
+      }
+    }
+    return fetchApi<ApiResponse<NenRankTagUses>>(`/api/nen/rank-settings/tag-uses?${search}`)
+  },
   initialize: (accountId: string) =>
     fetchApi<ApiResponse<NenRankSettingsData>>('/api/nen/rank-settings/initialize', {
       method: 'POST', body: JSON.stringify({ accountId }),

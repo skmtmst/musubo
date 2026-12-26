@@ -221,10 +221,10 @@ Object.assign(api9Paths, {
   },
   '/api/liff/restaurant/reservations': {
     get: liff(
-      '本人の席予約の履歴。id・日時・人数・状態・versionを返す',
+      '本人の席予約の履歴。id・日時・人数・状態・versionを返す。idを付けると本人のその店の1件だけ（他人・別の店・無いIDは空の配列）',
       [],
       undefined,
-      { storeId: string },
+      { storeId: string, id: string },
     ),
   },
   '/api/liff/restaurant/reservations/{id}/confirm': {
@@ -528,6 +528,7 @@ export const api9Schemas: Record<string, Schema> = {
       status: string,
       version: { type: 'integer', minimum: 1 },
       holdExpiresAt: { type: ['string', 'null'] },
+      holdState: { type: 'string', enum: ['held', 'expired'], description: '仮押さえの時だけ。サーバーの今の時刻で決めた、席を押さえているか・期限切れか' },
       ...customerDetails,
       seatType: {type:['string','null']},
       courseId:{type:['string','null']},

@@ -23,6 +23,7 @@
   ],
   "app-broadcasts": [
     "app/broadcasts/detail/broadcast-recipients.tsx",
+    "app/broadcasts/detail/broadcast-retry-dialog.tsx",
     "app/broadcasts/detail/page.tsx",
     "app/broadcasts/new/page.tsx",
     "app/broadcasts/reserved/page.tsx"
@@ -92,7 +93,8 @@
     "components/store-selection-gate.tsx",
     "components/tenant-suspended.tsx",
     "components/trust-current-login.tsx",
-    "components/unfamiliar-login-notice.tsx"
+    "components/unfamiliar-login-notice.tsx",
+    "components/unselected-booking-detail-gate.tsx"
   ],
   "components-accounts": [
     "components/accounts/account-edit-modal.tsx",
@@ -867,6 +869,7 @@
     "v8/nen-members/lifetime.tsx",
     "v8/nen-members/list.tsx",
     "v8/nen-members/members.tsx",
+    "v8/nen-members/rank-save-dialog.tsx",
     "v8/nen-members/ranks.tsx"
   ],
   "v8-nen-pets": [

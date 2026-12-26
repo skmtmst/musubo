@@ -274,6 +274,12 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
 /** 同じ prefix 内で公開経路と管理経路が分かれる例外。 */
 export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadata[] = [
   {
+    pattern: /^\/api\/booking\/admin\/bookings\/[^/]+\/store$/,
+    methods: ['GET'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: '店舗未選択時の予約の所属店確認。予約の中身は返さず、route内で認証・予約閲覧権限・可視店の境界を検証し、範囲外と不存在は同一の404を返す' },
+  },
+  {
     pattern: /^\/api\/instagram\/(?:inbox|inbox-status|conversations\/[^/]+)$/,
     methods: ['GET'],
     accountResolver: 'none',

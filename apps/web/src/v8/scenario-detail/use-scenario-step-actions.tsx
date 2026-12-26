@@ -6,7 +6,10 @@ import { emptyMessageKindState, parseMessageKind, type MessageKind, type Message
 import { emptyQuestion, planChoiceActionRemap, withChoiceKeys, type ScenarioQuestion } from '@/components/scenarios/question-editor'
 import { buildSchedulePayload, uiFromOffsetMinutes } from '@/components/scenarios/schedule-input'
 import { type SegmentCondition } from '@/components/shared/condition-builder'
+import { isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeDuplicateFailure, isDuplicateUnconfirmed, requestDuplicate } from '@/components/shared/duplicate-request'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { notifyToast } from '@/components/shared/toast'
 import { api, ApiError } from '@/lib/api'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
@@ -15,7 +18,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { useAccount } from '@/contexts/account-context'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { captureScenarioWriteAccess } from '@/v8/scenarios'
-import { emptyStepForm, isStructuredKind, nextStepOrder, ScenarioWithSteps, StepFormState, stepScheduleForClone, TemplateOpt } from './detail-model'
+import { emptyStepForm, isStructuredKind, nextStepOrder, ScenarioWithSteps, StepFormState, TemplateOpt } from './detail-model'
 
 export function useScenarioStepActions({
   scenario, setStepForm, setEditingStepId, setShowStepForm,
@@ -368,61 +371,28 @@ export function useScenarioStepActions({
   /**
    * この通を複製する（設計の行の操作）。
    *
-   * 同じ中身の通を、すぐ下（stepOrder + 1）に作る。あいだに入れるので、
-   * 後ろの通は「ここに挿入」と同じ経路で押し出される。
+   * 同じ中身の通を、すぐ下（stepOrder + 1）に作る。後ろの番号をずらすところまで
+   * サーバーが1回で行うので、途中の並びは残らない。
+   * 通の編集欄が閉じていても読めるように、理由は画面の知らせに出す。
    */
   const handleDuplicateStep = async (step: ScenarioStep) => {
-    if (duplicatingStepId || !checkWrite()) return
+    const report = (message: string) => { notifyToast(message, { tone: 'error' }) }
+    if (duplicatingStepId || !checkWrite(report)) return
     setDuplicatingStepId(step.id)
-    setStepError('')
     try {
-      /*
-       * あいだに差し込むので、後ろの通を先に1つずつ送る。
-       * 送らずに同じ番号で足すと、並び順が重なってどちらが先か決まらない。
-       * 後ろから順に動かすのは、途中で番号がぶつからないようにするため。
-       * （handleSaveStep の insertAfter 経路と同じ）
-       */
-      const moving = sortedSteps
-        .filter((st) => st.stepOrder > step.stepOrder)
-        .sort((a, b) => b.stepOrder - a.stepOrder)
-      if (moving.length > 0) {
-        if (!checkWrite()) return
-        const moved = await api.scenarios.reorderSteps(
-          id,
-          moving.map((st) => ({ stepId: st.id, stepOrder: st.stepOrder + 1 })),
-        )
-        if (!moved.success) {
-          setStepError('あいだに入れるための並べ替えに失敗しました。通信を確かめて、もう一度お試しください。')
-          return
-        }
-      }
-      if (!checkWrite()) return
-      const res = await api.scenarios.addStep(id, {
-        stepOrder: step.stepOrder + 1,
-        messageType: step.messageType,
-        messageContent: step.messageContent,
-        // 方式に合う時刻の欄だけ送る。余分な欄があると口が 400 で止める。
-        ...stepScheduleForClone(deliveryMode, step),
-        templateId: step.templateId ?? null,
-        onReachTagId: step.onReachTagId ?? null,
-        afterSend: step.afterSend,
-        targetCondition: (step.targetCondition as SegmentCondition | null) ?? null,
-        question: (step.question as ScenarioQuestion | null) ?? null,
-        isDraft: step.isDraft === true,
-      })
-      if (!checkWrite()) return
-      if (!res.success) {
-        setStepError(res.error)
-        return
-      }
-      loadScenario(true)
+      await requestDuplicate(`scenario-step:${id}:${step.id}`, (key) =>
+        api.scenarios.duplicateStep(id, step.id, scenario?.contentRevision, key))
+      if (!checkWrite(report)) return
+      void loadScenario(true)
       reloadStats()
     } catch (saveFailure) {
-      if (!checkWrite()) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setStepError('この通を複製できませんでした。時間をおいて、もう一度お試しください。') }
+      if (!checkWrite(report)) return
+      report(describeDuplicateFailure(saveFailure, 'この通のコピー', '通の並び'))
+      // 作れたか分からない時と、見ていた並びが古い時は、今の並びを見せる。
+      if (isDuplicateUnconfirmed(saveFailure) || (isApiErrorInstance(saveFailure) && [404, 409, 410].includes(saveFailure.status))) {
+        void loadScenario(true)
+        reloadStats()
+      }
     } finally {
       if (currentScope()) setDuplicatingStepId(null)
     }

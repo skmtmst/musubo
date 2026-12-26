@@ -31,8 +31,8 @@ export function overnightEntries(rows: readonly RestaurantReservation[], date: s
 
 const NONE: RestaurantReservation[] = []
 
-/** 翌日の予約と、最後の読み込みに失敗したか。失敗した時も、先に読めた分は残す。 */
-export type OvernightRows = { rows: RestaurantReservation[]; failed: boolean; retry: () => void }
+/** 翌日の予約、取得できた営業時間、最後の読み込みに失敗したか。失敗した時も、先に読めた分は残す。 */
+export type OvernightRows = { rows: RestaurantReservation[]; openingHours: RestaurantOpeningHours | null; failed: boolean; retry: () => void }
 
 /**
  * 営業が0時をまたぐ日だけ、翌日の予約を読む。またがない店・分からない店は読まず、空を返す。
@@ -42,7 +42,7 @@ export function useOvernightRows({ accountId, storeId, date, rows, refreshKey }:
   accountId: string; storeId: string; date: string; rows: readonly RestaurantReservation[]; refreshKey: unknown
 }): OvernightRows {
   const scope = JSON.stringify([accountId, storeId, date])
-  const [hours, setHours] = useState<{ scope: string; past: boolean } | null>(null)
+  const [hours, setHours] = useState<{ scope: string; past: boolean; data: RestaurantOpeningHours | null } | null>(null)
   const [failure, setFailure] = useState('')
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt((count) => count + 1), [])
@@ -52,7 +52,7 @@ export function useOvernightRows({ accountId, storeId, date, rows, refreshKey }:
     if (!accountId || !storeId || !date || hours?.scope === scope) return
     let current = true
     restaurantTestApi.openingHours(accountId, storeId, date)
-      .then((res) => { if (current) setHours({ scope, past: opensPastMidnight(res?.data?.hours, date) }) })
+      .then((res) => { if (current) setHours({ scope, past: opensPastMidnight(res?.data?.hours, date), data: res?.data ?? null }) })
       .catch(() => { /* 営業時間が読めない時は、0時をまたぐ予約の有無だけで決める */ })
     return () => { current = false }
   }, [accountId, storeId, date, scope, hours, refreshKey])
@@ -69,5 +69,10 @@ export function useOvernightRows({ accountId, storeId, date, rows, refreshKey }:
       .catch(() => { if (current) setFailure(scope) /* 当日の盤は出したまま、呼び出し側が知らせる */ })
     return () => { current = false }
   }, [past, accountId, storeId, date, scope, refreshKey, attempt])
-  return { rows: past && next?.scope === scope ? next.rows : NONE, failed: past && failure === scope, retry }
+  return {
+    rows: past && next?.scope === scope ? next.rows : NONE,
+    openingHours: hours?.scope === scope ? hours.data : null,
+    failed: past && failure === scope,
+    retry,
+  }
 }

@@ -16,6 +16,7 @@ import type { ScenarioStep } from '@line-crm/db'
 import { LineClient } from '@line-crm/line-sdk'
 import type { Message } from '@line-crm/line-sdk'
 import { expandVariables, resolveMetadata, buildMessage } from '../../services/step-delivery.js'
+import { sendScenarioMessages } from '../../services/scenario-send.js'
 import { resolveSendInterpolationExtra } from '../../services/interpolation-context.js'
 import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from './scenario-question.js'
 
@@ -177,7 +178,11 @@ export async function testSendSteps(
   let sent = 0, couponBlocked = false
   for (const step of steps) {
     const messages = await buildStepMessages(db, step, friendId, accountId, workerUrl)
-    try { await client.pushMessage(friend.line_user_id, messages) }
+    try {
+      const delivered = await sendScenarioMessages(db, { scenarioId: step.scenario_id, friendId, test: true }, messages,
+        { via: 'push', client, to: friend.line_user_id })
+      if (!delivered) return { ok: false, error: 'この友だちのLINEアカウントでは、このシナリオを使えません。', sent }
+    }
     catch (error) { if(error instanceof CouponDeliveryBlockedError){couponBlocked=true;continue;} throw error }
     sent += messages.length
 

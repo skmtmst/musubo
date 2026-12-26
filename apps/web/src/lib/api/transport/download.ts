@@ -22,10 +22,10 @@ export async function fetchApiBlob(
     headers: { ...adminSessionHeaders(), ...(token ? { 'X-CSRF-Token': token } : {}), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
     body: init?.body,
   })
-  if (res.status >= 500) reportServerFailure(path, res.status)
   if (!res.ok) {
     const raw = await res.text()
     const code = extractApiErrorCode(raw)
+    if (res.status >= 500) reportServerFailure(path, res.status, { method, code })
     // fetchApi と同じく、業務コード付き401（再認証など）では合図を出さない。
     if (res.status === 401 && typeof window !== 'undefined' && !isSessionLostExempt(code)) {
       window.dispatchEvent(new CustomEvent<ApiAccountEventDetail>(SESSION_LOST_EVENT, { detail: context }))
@@ -61,10 +61,10 @@ export async function downloadApiFile(path: string, fallbackFilename: string, op
     credentials: 'include',
     headers: { ...adminSessionHeaders(), ...(options?.stepUpToken ? { 'X-Step-Up-Token': options.stepUpToken } : {}) },
   })
-  if (res.status >= 500) reportServerFailure(path, res.status)
   if (!res.ok) {
     const raw = await res.text()
     const code = extractApiErrorCode(raw)
+    if (res.status >= 500) reportServerFailure(path, res.status, { method: 'GET', code })
     // fetchApi と同じく、業務コード付き401（再認証など）では合図を出さない。
     if (res.status === 401 && typeof window !== 'undefined' && !isSessionLostExempt(code)) {
       window.dispatchEvent(new CustomEvent<ApiAccountEventDetail>(SESSION_LOST_EVENT, { detail: context }))

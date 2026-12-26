@@ -99,7 +99,7 @@ describe('重複検出の共通指標カードと未取得表示の実動作', (
     rerender(React.createElement(DuplicatesPage))
     expect(container.textContent).toContain('読み込めませんでした')
     expect(container.textContent).not.toContain('集計の取得に失敗しました')
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度試す' }))
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     expect(fx.loadCandidates).toHaveBeenCalledTimes(1)
   })
 })

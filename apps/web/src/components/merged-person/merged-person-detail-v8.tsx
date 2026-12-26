@@ -18,6 +18,9 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import { useAccount } from '@/contexts/account-context'
 import { RequiredBadge } from '@/components/shared/form-controls'
 import ListState from '@/components/shared/list-state'
+import ReadOnlyNotice from '@/components/shared/read-only-notice'
+import Toggle from '@/components/shared/toggle'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
 import { formatDateTime } from '@/lib/format'
 import MergedDeliveryDialog from './merged-delivery-dialog'
@@ -44,6 +47,8 @@ export default function MergedPersonDetailViewV8({
 }) {
   const staffRole = useStaffRole()
   const canManage = canManageRole(staffRole)
+  const isReadOnly = staffRole !== null && !canManage
+  const manageLockedReason = usePermissionLockReason(canManage, 'manager')
   const { selectedAccountId } = useAccount()
   const m = useMergedPerson(personId, selectedAccountId, canManage)
 
@@ -99,6 +104,8 @@ export default function MergedPersonDetailViewV8({
         </div>
       </div>
 
+      {isReadOnly ? <ReadOnlyNotice need="manager" /> : null}
+
       {/* 版競合や保存失敗は面の上に残す（窓を閉じても消えない）。 */}
       {m.saveError ? (
         <Notice tone="danger" className={styles.errorBandNoticePlacement}
@@ -133,38 +140,37 @@ export default function MergedPersonDetailViewV8({
                         </span>
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={active}
-                          aria-label={`${friend.lineAccountName} の配信に使う`}
-                          className={`${styles.switch} ${active ? styles.switchOn : ''}`}
-                          disabled={!canManage || m.saving}
-                          title={!canManage ? '変更できるのはオーナーか管理者です' : undefined}
-                          onClick={() => m.setDeliveryActive(friend.friendId, !active)}
-                        >
-                          <span className={styles.switchKnob} aria-hidden="true" />
-                        </button>
+                        <SaveErrorField names={['active', 'deliveryActive', 'delivery_active']}>
+                          <Toggle
+                            checked={active}
+                            disabled={!canManage || m.saving}
+                            lockedReason={manageLockedReason}
+                            label={`${friend.lineAccountName} の配信に使う`}
+                            onChange={!canManage || m.saving ? undefined : (next) => m.setDeliveryActive(friend.friendId, next)}
+                          />
+                        </SaveErrorField>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {canManage ? (
-              <div className={styles.cardFoot}>
-                <button
-                  type="button"
-                  className={styles.linkAction}
-                  onClick={() => {
-                    m.setSaveError('')
-                    m.setEditing(true)
-                  }}
-                >
-                  目的ごとの順位を編集 →
-                </button>
-              </div>
-            ) : null}
+            <div className={styles.cardFoot}>
+              <Button
+                type="button"
+                variant="text"
+                size="inline"
+                disabled={!canManage || m.saving}
+                lockedReason={manageLockedReason}
+                onClick={() => {
+                  if (!canManage || m.saving) return
+                  m.setSaveError('')
+                  m.setEditing(true)
+                }}
+              >
+                目的ごとの順位を編集 →
+              </Button>
+            </div>
           </section>
 
           <section className={styles.section}>
@@ -188,15 +194,16 @@ export default function MergedPersonDetailViewV8({
                       <td><RowNameLink href={`/friends/detail?id=${encodeURIComponent(friend.friendId)}`}>{friend.displayName}</RowNameLink></td>
                       <td title={linkedFriendDetails(friend)}>{shortDate(friend.linkedAt)}</td>
                       <td>
-                        <button
+                        <Button
                           type="button"
-                          className={styles.linkAction}
+                          variant="text"
+                          size="inline"
                           disabled={!canManage || m.saving}
-                          title={!canManage ? '解除できるのはオーナーか管理者です' : undefined}
-                          onClick={() => m.setUnlinkTarget(friend)}
+                          lockedReason={manageLockedReason}
+                          onClick={() => { if (canManage && !m.saving) m.setUnlinkTarget(friend) }}
                         >
-                          <Unlink size={16} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> 解除する
-                        </button>
+                          <Unlink size={16} aria-hidden="true" /> 解除する
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -230,8 +237,8 @@ export default function MergedPersonDetailViewV8({
             variant="secondary"
             className="w-full justify-center"
             disabled={!canManage}
-            title={!canManage ? '変更できるのはオーナーか管理者です' : undefined}
-            onClick={m.openProfileEditor}
+            lockedReason={manageLockedReason}
+            onClick={() => { if (canManage) m.openProfileEditor() }}
             data-qa-open="Hn9eE-profile"
           >
             <PencilLine size={16} aria-hidden="true" /> 使う値を直す

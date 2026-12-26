@@ -69,7 +69,7 @@ it.each([
   ['/api/hq/style-attention', 6],
   ['/api/inbox/unanswered/count', 4],
   ['/api/accounts/health-summary', 4],
-  ['/api/notifications/center?lineAccountId=store&limit=1', 5],
+  ['/api/notifications/center?lineAccountId=store&limit=1', 4],
   ['/api/settings/features/visibility?account_id=store', 7],
   ['/api/settings/features?account_id=store', 8],
   ['/api/hq/billing/summary', 4],
@@ -112,7 +112,7 @@ it.each([
   ['/api/staff/me', 4], ['/api/tenants/me', 5], ['/api/auth/session', 7],
   ['/api/line-accounts', 10], ['/api/hq/style-attention', 8],
   ['/api/inbox/unanswered/count', 6], ['/api/accounts/health-summary', 6],
-  ['/api/notifications/center?lineAccountId=store&limit=1', 7],
+  ['/api/notifications/center?lineAccountId=store&limit=1', 6],
   ['/api/settings/features/visibility?account_id=store', 9],
   ['/api/settings/features?account_id=store', 10], ['/api/hq/billing/summary', 6],
 ])('MFA登録済み %s のD1往復数を守る', async (path, expected) => {

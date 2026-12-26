@@ -194,6 +194,9 @@ export function inputErrorMessage(code: string, fallback = '入力内容を確�
     dst_gap: '夏時間への切り替えで存在しない時刻です。別の時刻を選んでください',
     missing_required_answers: '未回答の必須項目があります。入力してからもう一度お試しください。',
     invalid_answers: '質問への回答を確認してください。',
+    style_not_available: 'このスタイルは準備中です。利用できるスタイルを選んでください。',
+    invalid_style: '利用できる使い方のスタイルを選んでください。',
+    invalid_style_mode: '使い方の設定方法を確認してください。',
   };
   return Object.hasOwn(messages, code) ? messages[code]! : fallback;
 }

@@ -1,3 +1,5 @@
+import type { WebhookRetryScope } from '@line-crm/shared';
+import { bulkScopeMatches, bulkScopeToken } from './bulk-operation-scope.js';
 import { toJstString } from './utils.js';
 import { type WebhookInteractionRow, type OutgoingWebhookDeliverySummaryRow } from './webhooks-types.js';
 
@@ -33,6 +35,42 @@ export const RETRYABLE_FAILURE_CORE = `
 
 export const RETRYABLE_FAILURE_FILTER =
   `l.direction='outgoing' AND l.status='failed' AND ${RETRYABLE_FAILURE_CORE}`;
+
+type WebhookRetryCandidate = {id:string;confirmation_revision:number};
+const webhookCandidateKey = (row:WebhookRetryCandidate) => JSON.stringify([row.id,row.confirmation_revision]);
+
+export function webhookRetryCandidateStatement(db:D1Database,lineAccountId:string,since:string,before:string,maxRowId?:number) {
+  const boundary=maxRowId===undefined ? '' : ' AND l.rowid<=?';
+  return db.prepare(`SELECT l.id,l.confirmation_revision FROM webhook_interaction_logs l
+    WHERE l.line_account_id=? AND l.created_at>=? AND l.created_at<=?${boundary}
+      AND ${RETRYABLE_FAILURE_FILTER} ORDER BY l.created_at,l.id`)
+    .bind(lineAccountId,since,before,...(maxRowId===undefined?[]:[maxRowId]));
+}
+
+export async function createWebhookRetryScope(candidates:WebhookRetryCandidate[],since:string,before:string,maxRowId:number):Promise<WebhookRetryScope> {
+  return {since,before,maxRowId,expectedCount:candidates.length,token:await bulkScopeToken(candidates.map(webhookCandidateKey))};
+}
+
+/** 一覧と同じ期間・読取位置の候補を確認し、同じ読取batchで最大5件を確定する。 */
+export async function readScopedWebhookRetries(db:D1Database,lineAccountId:string,scope:WebhookRetryScope) {
+  const values=[lineAccountId,scope.since,scope.before,scope.maxRowId];
+  const where='l.line_account_id=? AND l.created_at>=? AND l.created_at<=? AND l.rowid<=?';
+  const [candidates,failed,counts,currentPeriod]=await db.batch([
+    webhookRetryCandidateStatement(db,...values as [string,string,string,number]),
+    db.prepare(`SELECT l.* FROM webhook_interaction_logs l WHERE ${where} AND ${RETRYABLE_FAILURE_FILTER} ORDER BY l.created_at,l.id LIMIT 5`).bind(...values),
+    db.prepare(`SELECT
+      SUM(CASE WHEN l.failure_reason='unknown' THEN 1 ELSE 0 END) AS needs_review,
+      SUM(CASE WHEN (l.failure_reason IS NULL OR l.failure_reason<>'unknown') AND NOT (${RETRYABLE_FAILURE_CORE}) THEN 1 ELSE 0 END) AS excluded
+      FROM webhook_interaction_logs l WHERE ${where} AND l.direction='outgoing' AND l.status='failed'`).bind(...values),
+    db.prepare(`SELECT COUNT(*) AS count FROM webhook_interaction_logs l WHERE l.line_account_id=? AND l.created_at>=? AND ${RETRYABLE_FAILURE_FILTER}`).bind(lineAccountId,scope.since),
+  ]);
+  const keys=(candidates.results as WebhookRetryCandidate[]).map(webhookCandidateKey);
+  const matched=await bulkScopeMatches(scope,keys);
+  const count=counts.results[0] as {needs_review:number|null;excluded:number|null};
+  const currentPeriodCount=Number((currentPeriod.results[0] as {count:number}|undefined)?.count??keys.length);
+  return {matched,totalFailed:matched?keys.length:currentPeriodCount,failed:failed.results as WebhookInteractionRow[],
+    needsReview:Number(count?.needs_review??0),excluded:Number(count?.excluded??0)};
+}
 
 export async function listFailedWebhookInteractionsForRetry(
   db: D1Database,

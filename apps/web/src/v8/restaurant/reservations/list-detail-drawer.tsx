@@ -203,7 +203,10 @@ export default function ReservationListDetailDrawer({
     ? `${courseName}${course?.price ? ` ${formatYen(course.price)}` : ''}`
     : '席のみ'
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
-  const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
+  const entry = seatBoardEntry({
+    ...(reservation as unknown as Record<string, unknown>),
+    ...(reservation.course_allergens_json == null && course?.allergens_json ? { course_allergens_json: course.allergens_json } : {}),
+  })
   const remark = reservationRemark(reservation.source, reservation.note)
 
   const conflict = failure?.scope === scope && isSaveConflict(failure.error)

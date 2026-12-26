@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 
 import { requireRole } from '../middleware/role-guard.js';
+import { inputErrorMessage } from '../lib/input-errors.js';
 import { StyleError } from '../services/style-setup.js';
 
 
@@ -30,14 +31,19 @@ styles.onError((e, c) => {
     String(e).includes('malformed JSON')
   )
     return c.json({ success: false, code: 'version_conflict' }, 409);
+  const styleFields =
+    e instanceof StyleError && (e.code === 'style_not_available' || e.code === 'invalid_style')
+      ? { fields: { style: inputErrorMessage(e.code) } }
+      : {};
   return c.json(
     {
       success: false,
       code: e instanceof StyleError ? e.code : 'style_unavailable',
       error:
         e instanceof StyleError
-          ? e.code
+          ? inputErrorMessage(e.code, e.code)
           : '情報を確認できません。再読み込みしてください',
+      ...styleFields,
     },
     e instanceof StyleError ? e.status : 503,
   );

@@ -5,7 +5,7 @@ import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw, Download
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
-import { MISSING_INPUT_PRESSED, useMissingInputHostContext } from './missing-input-host'
+import { MISSING_INPUT_PRESSED, useHeadingSecondaryVariant, useMissingInputHostContext } from './missing-input-host'
 import { usePermissionLockTip } from './permission-lock-tip'
 
 type CommonProps = {
@@ -470,7 +470,8 @@ export function ButtonRow({ align = 'start', children }: { align?: 'start' | 'ce
   return <div className={styles.buttonRow} data-button-row="" data-align={align === 'center' ? 'center' : undefined}>{children}</div>
 }
 
-/** CSVの書き出しは、同じ印・白い副ボタンで示す。対象と取得処理は呼び出す画面が持つ。 */
-export function CsvActionButton({ children = 'CSVで書き出す', variant = 'secondary', ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode; variant?: 'secondary' | 'text' }) {
-  return <Button {...props as ButtonProps} variant={variant} icon={<Download aria-hidden="true" />}>{children}</Button>
+/** CSVの書き出しは、本文では白い副ボタン、見出しの副操作領域では文字ボタンで示す。対象と取得処理は呼び出す画面が持つ。 */
+export function CsvActionButton({ children = 'CSVで書き出す', variant, ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode; variant?: 'secondary' | 'text' }) {
+  const headingText = useHeadingSecondaryVariant()
+  return <Button {...props as ButtonProps} variant={variant ?? (headingText ? 'text' : 'secondary')} icon={<Download aria-hidden="true" />}>{children}</Button>
 }

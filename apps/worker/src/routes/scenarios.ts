@@ -12,6 +12,8 @@ import { put__api_scenarios_id_steps_stepId_1, delete__api_scenarios_id_steps_st
 
 import { post__api_scenarios_id_publish_1, get__api_scenarios_id_actions_2, post__api_scenarios_id_actions_3, put__api_scenarios_id_actions_actionId_4, delete__api_scenarios_id_actions_actionId_5, post__api_scenarios_id_test_send_6, post__api_scenarios_id_steps_stepId_test_send_7, get__api_scenarios_id_triggers_8, post__api_scenarios_id_triggers_9, get__api_scenarios_id_draft_10, delete__api_scenarios_id_triggers_triggerId_11, post__api_scenario_subscriptions_subscriptionId_pause_12, post__api_scenario_subscriptions_subscriptionId_resume_13, post__api_scenario_subscriptions_subscriptionId_retry_14, post__api_scenario_subscriptions_subscriptionId_move_15 } from './scenarios-publication-handlers.js';
 
+import { postScenarioDuplicate, postScenarioStepDuplicate } from './duplicate-handlers.js';
+
 const scenarios = new Hono<Env>();
 
 scenarios.post('/api/scenarios/bulk-stop', requireDeliveryAccess('scenarios', 'publish'), inputJsonBoundary(), bulkStopScenarios);
@@ -72,6 +74,10 @@ scenarios.get('/api/scenarios/:id/move-referrers', scenarioPermission('view'), g
 
 // 移動先のない遷移を残さないよう、参照されていたシナリオの終了後処理は削除と同じ batch で一時停止へ戻す。
 scenarios.delete('/api/scenarios/:id', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, delete__api_scenarios_id_9);
+
+// 複製は1つの口で全部を写す。途中までのコピーを残さず、保管済みの項目は元の行を根拠に引き継ぐ。
+scenarios.post('/api/scenarios/:id/duplicate', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"name":["string"]}), postScenarioDuplicate);
+scenarios.post('/api/scenarios/:id/steps/:stepId/duplicate', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"expectedContentRevision":["number"]}), postScenarioStepDuplicate);
 
 // POST /api/scenarios/:id/steps - add step
 scenarios.post('/api/scenarios/:id/steps', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"stepOrder":["number"],"delayMinutes":["number"],"offsetDays":["number"],"offsetMinutes":["number"],"deliveryTime":["string"],"messageType":["string"],"messageContent":["string"],"conditionType":["null","string"],"conditionValue":["null","string"],"nextStepOnFalse":["null","number"],"templateId":["null","string"],"onReachTagId":["null","string"],"afterSend":["string"],"isDraft":["boolean"]}), post__api_scenarios_id_steps_10);

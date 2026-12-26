@@ -5,7 +5,7 @@ import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { verifyLineMessagingIdentity } from '../services/line-messaging-identity.js';
 import { expectedWebhookUrl as accountWebhookUrl } from '../lib/webhook-endpoint.js';
 import { readOfficialProfileUrl } from './line-account-profile-url.js';
-import { ACCOUNT_STYLES, type AccountStyle } from '@line-crm/shared';
+import { checkSelectableAccountStyle, type AccountStyle } from '@line-crm/shared';
 import { fail } from '../lib/fail.js';
 import { initializeAccountStyle } from '../services/style-setup.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -768,7 +768,7 @@ function publicConnectData(
 lineAccounts.post('/api/line-accounts/connect/check', requireRole('owner', 'admin'), denyReadOnly(), inputJsonBoundary(), async (c) => {
   if (!await hasTenantWideLineAccountScope(c)) return c.json({ success: false, error: '統括の権限が必要です' }, 403);
   const parsed = await readConnectRequest(c);
-  if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, 'status' in parsed ? parsed.status : 422, ["name","channelId","channelSecret"]);
+  if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, 'status' in parsed ? parsed.status : 422, 'fields' in parsed && parsed.fields ? parsed.fields : ["name","channelId","channelSecret"]);
   let registration;
   try { registration=await validateRegistrationOptions(c.env.DB,c.get('staff').tenantId ?? DEFAULT_TENANT_ID,parsed.value,c.get('staff').id); }
   catch(error) { if(error instanceof RegistrationOptionsError) return inputError(c, {success:false,error:'タグ・親・担当者の指定を確認してください',code:error.code}, error.status, []); throw error; }
@@ -814,7 +814,7 @@ lineAccounts.post('/api/line-accounts/connect', requireRole('owner', 'admin'), d
     return stepUpRequiredResponse(c, 'LINEの接続には本人確認が必要です');
   }
   const parsed = await readConnectRequest(c);
-  if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, 'status' in parsed ? parsed.status : 422, ["name","channelId","channelSecret"]);
+  if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, 'status' in parsed ? parsed.status : 422, 'fields' in parsed && parsed.fields ? parsed.fields : ["name","channelId","channelSecret"]);
   let registration;
   try { registration=await validateRegistrationOptions(c.env.DB,c.get('staff').tenantId ?? DEFAULT_TENANT_ID,parsed.value,c.get('staff').id); }
   catch(error) { if(error instanceof RegistrationOptionsError) return inputError(c, {success:false,error:'タグ・親・担当者の指定を確認してください',code:error.code}, error.status, []); throw error; }
@@ -995,7 +995,7 @@ lineAccounts.post('/api/line-accounts', requireRole('owner', 'admin'), denyReadO
       return inputError(c, { success: false, error: 'request body must be valid JSON' }, 422, []);
     }
 
-    if (body.style !== undefined && !ACCOUNT_STYLES.includes(body.style)) return inputError(c, { success: false, error: 'invalid_style' }, 422, ['style']);
+    if (body.style !== undefined) { const r = checkSelectableAccountStyle(body.style); if (!r.ok) return inputError(c, { success: false, error: r.code }, 422, ['style']); }
     if (!body.channelId || !body.name || !body.channelAccessToken || !body.channelSecret) {
       return inputError(c, { success: false, error: 'channelId, name, channelAccessToken, and channelSecret are required' }, 400, ["channelId","name","channelAccessToken","channelSecret"]);
     }

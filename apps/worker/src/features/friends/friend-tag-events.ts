@@ -1,5 +1,5 @@
 import { fireEvent } from '../../services/event-bus.js';
-import { jstNow } from '@line-crm/db';
+import { conditionHolds, jstNow, type WriteCondition } from '@line-crm/db';
 
 
 /** 処理の再実行を含むすべての送信元で、同じ変更の識別子を引き継ぐ。 */
@@ -14,7 +14,7 @@ export async function emitTagChange(db: D1Database, friendId: string, tagId: str
 
 
 /** フォーム工程の再開では、解除済みとイベントの結果不明を区別する。 */
-export async function detachTagWithReceipt(db: D1Database, friendId: string, tagId: string, sourceEventId: string): Promise<{ removed: boolean }> {
+export async function detachTagWithReceipt(db: D1Database, friendId: string, tagId: string, sourceEventId: string, onlyIf?: WriteCondition): Promise<{ removed: boolean; refused?: boolean }> {
   const sourceId = JSON.stringify([friendId,tagId,sourceEventId]);
   const read = () => db.prepare(`SELECT id,line_account_id,json_extract(after_json,'$.status') AS status
     FROM audit_events WHERE source_kind='friend_tag_detach' AND source_id=?`)
@@ -23,7 +23,7 @@ export async function detachTagWithReceipt(db: D1Database, friendId: string, tag
   let removed = false;
   if (!receipt) {
     const result = await db.batch([
-      db.prepare('DELETE FROM friend_tags WHERE friend_id=? AND tag_id=?').bind(friendId,tagId),
+      db.prepare(`DELETE FROM friend_tags WHERE friend_id=? AND tag_id=?${onlyIf ? ` AND ${onlyIf.sql}` : ''}`).bind(friendId,tagId,...(onlyIf?.binds ?? [])),
       db.prepare(`INSERT INTO audit_events(id,source_kind,source_id,tenant_id,line_account_id,category,actor_role,action,target_kind,target_id,result,after_json)
         SELECT ?,'friend_tag_detach',?,COALESCE(a.tenant_id,'00000000-0000-4000-8000-000000000001'),f.line_account_id,
           'business','system','tag.detach','friend',f.id,'success','{"status":"pending"}'
@@ -32,7 +32,7 @@ export async function detachTagWithReceipt(db: D1Database, friendId: string, tag
     ]);
     removed = (result[0].meta?.changes ?? 0) > 0;
     receipt = await read();
-    if (!receipt) return {removed:false};
+    if (!receipt) return {removed:false,refused:Boolean(onlyIf && !await conditionHolds(db,onlyIf))};
   }
   if (receipt.status === 'completed') return {removed};
   const hold = async () => {

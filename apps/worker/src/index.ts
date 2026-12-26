@@ -986,7 +986,7 @@ ${longPressBlock}
 // attribution を汚染する、という 2 つの問題があるため別ルートに分けている。
 // 仕様:
 // - クエリ: liffId (必須, `<digits>-<id>` 形式) / page / id
-// - page は `/r/:ref` と同じ allowlist (salon-book / event / event-me / webinar / visit-stamps)
+// - page は allowlist (salon-book / restaurant / event / event-me / webinar / research / visit-stamps / coupons)
 // - mobile UA は「LINEで開く」ボタン、desktop は QR を返す (`/r/:ref` 同等)
 app.get('/o', async (c) => {
   if (isLinkPreviewBot(c.req.header('user-agent') || '')) {
@@ -1000,17 +1000,23 @@ app.get('/o', async (c) => {
 
   const liffParams = new URLSearchParams();
   liffParams.set('liffId', liffId);
-  const PAGE_PASSTHROUGH_ALLOWED = new Set(['salon-book', 'event', 'event-me', 'webinar', 'research', 'visit-stamps', 'coupons']);
+  const PAGE_PASSTHROUGH_ALLOWED = new Set(['salon-book', 'restaurant', 'event', 'event-me', 'webinar', 'research', 'visit-stamps', 'coupons']);
   const page = c.req.query('page');
   if (page && PAGE_PASSTHROUGH_ALLOWED.has(page)) liffParams.set('page', page);
   if (page === 'research' && c.req.query('researchId')) liffParams.set('researchId', c.req.query('researchId')!);
-  const id = c.req.query('id');
-  if (id) liffParams.set('id', id);
-  const slug = c.req.query('slug');
-  if (slug) liffParams.set('slug', slug);
+  if (page !== 'restaurant') {
+    const id = c.req.query('id');
+    if (id) liffParams.set('id', id);
+    const slug = c.req.query('slug');
+    if (slug) liffParams.set('slug', slug);
+  }
   if (page === 'salon-book') {
     const menuId = c.req.query('menu_id');
     if (menuId && /^[A-Za-z0-9_-]{1,128}$/.test(menuId)) liffParams.set('menu_id', menuId);
+  }
+  if (page === 'restaurant') {
+    const token = c.req.query('token');
+    if (token && /^[A-Za-z0-9_-]{1,128}$/.test(token)) liffParams.set('token', token);
   }
   if (page === 'visit-stamps') {
     const card = c.req.query('card');
@@ -1020,10 +1026,11 @@ app.get('/o', async (c) => {
     const couponId = c.req.query('couponId');
     if (couponId && /^[A-Za-z0-9_-]{1,128}$/.test(couponId)) liffParams.set('couponId', couponId);
   }
-  // 管理画面が発行する「予約履歴URL」は salon-book の view=history を
-  // 指す。任意の view を通すと未定義画面へ誘導できてしまうので、履歴だけを通す。
+  // 予約履歴の入口は salon-book の view=history と restaurant の view=mine だけを通す。
   const view = c.req.query('view');
-  if (page === 'salon-book' && view === 'history') liffParams.set('view', view);
+  if ((page === 'salon-book' && view === 'history') || (page === 'restaurant' && view === 'mine')) {
+    liffParams.set('view', view);
+  }
   const liffTarget = `https://liff.line.me/${liffId}?${liffParams.toString()}`;
 
   const ua = (c.req.header('user-agent') || '').toLowerCase();

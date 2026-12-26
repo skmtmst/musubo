@@ -74,7 +74,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.params,
   usePathname: () => '/accounts',
 }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined, useHideSettingsNav: () => undefined }))
 
 const ACCOUNTS = [
   { id: 'acc-a', name: '移行元アカウント' },

@@ -93,7 +93,7 @@ export function isSessionLostExempt(code: string | undefined): boolean {
   return code !== undefined && SESSION_LOST_EXEMPT_CODES.has(code)
 }
 
-export function reportServerFailure(path: string, status: number): void {
+export function reportServerFailure(path: string, status: number, detail?: { method?: string; code?: string }): void {
   if (typeof window === 'undefined' || path === '/api/client-errors') return
   const token = getCsrfToken()
   void (async () => {
@@ -108,6 +108,8 @@ export function reportServerFailure(path: string, status: number): void {
         },
         body: JSON.stringify({
           message: `API ${status}: ${path}`,
+          method: detail?.method,
+          code: detail?.code,
           path: `${window.location.origin}${window.location.pathname}`,
           occurredAt: new Date().toISOString(),
         }),
@@ -199,10 +201,10 @@ async function sendRequest<T>(path: string, options: FetchApiOptions | undefined
     credentials: 'include',
     headers,
   })
-  if (res.status >= 500) reportServerFailure(path, res.status)
   if (!res.ok) {
     const raw = await res.text()
     const code = extractApiErrorCode(raw)
+    if (res.status >= 500) reportServerFailure(path, res.status, { method, code })
     /*
      * 401 は「セッションがサーバーに届いていない」。
      *

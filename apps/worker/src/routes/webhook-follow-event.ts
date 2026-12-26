@@ -27,6 +27,13 @@ import { issueFriendAddCoupon } from '../features/friends/friend-add-coupon/inde
 
 import { claimUnassignedFriend, isFriendScopeConflict, type FollowSendOutcome, stableRetryKey, classifyFollowSendFailure } from './webhook-definition-is-friend-scope-conflict.js';
 
+/** 時差の印が無い古い記録は日本時間として読む。 */
+function isAfterEvent(value: string | null | undefined, timestamp: number): boolean {
+  if (!value) return false;
+  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  return Date.parse(zoned ? value : `${value}${value.length === 10 ? 'T00:00:00' : ''}+09:00`) > timestamp;
+}
+
 /** イベント順に1回だけ呼び、follow の台帳・振分・通知を進める。 */
 export async function handleFollowEvent(
   db: D1Database,
@@ -85,7 +92,8 @@ export async function handleFollowEvent(
     }
     if (friend.is_following === 0) return;
     // メッセージや LIFF が先に作った行にも最後のフォロー日時が入る。本当に新しいフォローやブロックが無いかを確かめる。
-    if (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp) {
+    // ブロックと同じ時刻のフォローは行に反映されないので、新しいフォローとして扱わない。
+    if (isAfterEvent(friend.last_followed_at, event.timestamp) || isAfterEvent(friend.last_unfollowed_at, event.timestamp - 1)) {
       // 店が決まらない行には、確かめる台帳が無い。
       if (!lineAccountId || friend.line_account_id !== lineAccountId) return;
       // 答えは工程に残す。やり直しで答えが変わると、残った工程を終えられない。送ってよいかは送る直前に別に確かめる。

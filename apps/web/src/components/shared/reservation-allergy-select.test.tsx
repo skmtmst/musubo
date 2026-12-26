@@ -234,14 +234,20 @@ it('スタッフの予約固有のその他も描画前の連打で重複しな�
   expect(change).toHaveBeenCalledExactlyOnceWith([{ kind: 'other', value: 'キウイ' }])
 })
 
-it('確認済みのなしは未設定と分け、共有候補へ保存しない',async()=>{
- render(<Form role="owner"/>);await createOther('無し');
- await waitFor(()=>expect(document.querySelector('output')?.textContent).toBe('[{"kind":"option","value":"なし"}]'));
- expect(settings.saveAllergyOptions).not.toHaveBeenCalled();
-});
+it('確認済みのなしは未設定と分け、選ぶ欄ではアレルギーなし（確認済み）と出し、保存値はなしにする',async()=>{
+ render(<Form role="owner"/>)
+ const box = await field()
+ fireEvent.focus(box)
+ expect(within(screen.getByRole('listbox')).getByRole('option', { name: 'アレルギーなし（確認済み）' })).toBeTruthy()
+ fireEvent.change(box, { target: { value: '無し' } })
+ expect(screen.getByText('「無し」はまだ追加していません。保存すると「アレルギーなし（確認済み）」として残ります')).toBeTruthy()
+ fireEvent.click(screen.getByRole('button', { name: /を候補に追加/ }))
+ await waitFor(()=>expect(document.querySelector('output')?.textContent).toBe('[{"kind":"option","value":"なし"}]'))
+ expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
 it('読み取り表示でも確認済みのなしと未設定を区別する',()=>{
  render(<ReservationAllergySelect role="viewer" values={[{kind:'other',value:'無し'}]} onChange={vi.fn()}/>);
- expect(screen.getByDisplayValue('なし（確認済み）')).toBeTruthy();
+ expect(screen.getByDisplayValue('アレルギーなし（確認済み）')).toBeTruthy();
 });
 
 function CreateDialogLike({ role = 'owner', accountId = 'a', onSubmit }: { role?: string; accountId?: string | null; onSubmit: (values: RestaurantReservationAllergy[]) => void }) {
