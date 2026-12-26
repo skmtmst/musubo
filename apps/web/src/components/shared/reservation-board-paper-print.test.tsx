@@ -297,4 +297,33 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
     expect(paperListText).toContain('アレルギー：友だち情報を確認できません')
     expect(paperListText).toContain('アレルギー：そば（友だち情報を確認できません）')
   })
+
+  it('ブラウザ標準の印刷（beforeprint）でも紙の盤を出し、狭い幅の印刷ボタンにも読み上げ名とtitleを付ける', () => {
+    const view = render(
+      <ReservationBoard
+        entries={[entry('標準印刷のお客さま', at(DAY, '18:00'), at(DAY, '20:00'), { currentAllergy: 'えび' })]}
+        openingHours={weekHours([{ opensAt: '17:00', closesAt: '23:00' }])}
+        resources={resources}
+        dates={[DAY]}
+        title="10月1日（木）の予約"
+        onOpen={() => {}}
+      />,
+    )
+
+    const printButton = screen.getByRole('button', { name: '印刷' })
+    expect(printButton.getAttribute('aria-label')).toBe('印刷')
+    expect(printButton.getAttribute('title')).toBe('印刷')
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+    window.dispatchEvent(new Event('beforeprint'))
+    const sheet = document.querySelector('[data-reservation-print]')
+    expect(sheet).not.toBeNull()
+    expect(sheet?.querySelector('[data-board-paper]')?.textContent).toContain('標準印刷のお客さま')
+    expect(sheet?.querySelector('[data-board-paper]')?.textContent).toContain('⚠ えび')
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBe('true')
+
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
+  })
 })
