@@ -1252,3 +1252,30 @@ it('閲覧のみの担当者が統括配信の詳細を開いたとき、閲覧�
   fetchSpy.mockRestore()
  }
 })
+
+it('統括の再送の窓で人数を確認できない時は見出し左を失敗の印にし、確認できた時は通常の確認印にする', async () => {
+ params.value = new URLSearchParams('id=run-retry-icon')
+ const failedStore = { ...check('a3', '名古屋店', 460), status: 'failed', totalCount: 460, successCount: 0, version: 5, retryableCount: 460, stopped: false, broadcastId: 'b-a3' }
+ const sentStore = { ...check('a1', '銀座店', 6120), status: 'sent', totalCount: 6120, successCount: 6120, version: 3, retryableCount: 0, stopped: false, broadcastId: 'b-a1' }
+ hq.get.mockResolvedValue({ data: { id: 'run-retry-icon', title: '結果の確認', status: 'scheduled', version: 4, scheduledAt: '2026-01-15T02:00:00.000Z', targets: [sentStore, failedStore] } })
+ hq.retryPreview.mockRejectedValueOnce(new Error('preview_failed'))
+
+ render(<HqBroadcastDetail />)
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ const failedDialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ const failedHeading = within(failedDialog).getByRole('heading', { name: '失敗した店にやり直します' })
+ expect(failedHeading.querySelector('[data-icon-tone="danger"] svg.lucide-triangle-alert')).not.toBeNull()
+ expect(failedHeading.querySelector('svg.lucide-circle-check')).toBeNull()
+ const disabledConfirm = within(failedDialog).getByRole('button', { name: 'やり直す' })
+ expect((disabledConfirm as HTMLButtonElement).disabled || disabledConfirm.getAttribute('aria-disabled') === 'true').toBe(true)
+
+ fireEvent.click(within(failedDialog).getByRole('button', { name: 'キャンセル' }))
+ hq.retryPreview.mockResolvedValueOnce({ success: true, data: { count: 12, token: 'token-a3' } })
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ const readyDialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ const readyHeading = within(readyDialog).getByRole('heading', { name: '失敗した店にやり直します' })
+ expect(readyHeading.querySelector('svg.lucide-circle-check')).not.toBeNull()
+ expect(readyHeading.querySelector('[data-icon-tone="danger"]')).toBeNull()
+ const enabledConfirm = within(readyDialog).getByRole('button', { name: 'やり直す' })
+ expect((enabledConfirm as HTMLButtonElement).disabled).toBe(false)
+})
