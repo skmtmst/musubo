@@ -227,13 +227,33 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
     expect(calls.filter(call => call.method === 'GET' && call.url.includes('/api/webhooks/interactions?')).length).toBe(readsBefore + 1)
     const confirm = buttonByText('古い順に5件を送り直す')!
     expect(confirm.disabled || confirm.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(retryBox()?.textContent ?? '').not.toContain('送り直します。')
+    expect((retryBox()?.textContent ?? '').match(/確かめています/g)).toHaveLength(1)
     await act(async () => { confirm.click() })
     expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
     await act(async () => { answer(json({ success: false, error: 'down' }, 500)) })
     const after = buttonByText('古い順に5件を送り直す')!
     expect(after.disabled || after.getAttribute('aria-disabled') === 'true').toBe(true)
-    expect(confirmBox()?.textContent ?? document.body.textContent).toContain('失敗の数を確かめられませんでした')
+    const errorText = retryBox()?.textContent ?? ''
+    expect(errorText).toContain('失敗の数を確かめられませんでした')
+    expect(errorText).not.toContain('送り直します。')
+    expect(errorText.match(/確かめられませんでした/g)).toHaveLength(1)
     await act(async () => { after.click() })
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
+  })
+
+  it('まとめてやり直すの範囲が0件なら「送り直します」と言わず、ボタンを押せなくする', async () => {
+    await render()
+    scopeCount = 0
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => {})
+    const confirm = buttonByText('古い順に5件を送り直す')!
+    expect(confirm.disabled || confirm.getAttribute('aria-disabled') === 'true').toBe(true)
+    const boxText = retryBox()?.textContent ?? ''
+    expect(boxText).toContain('この期間（過去30日）に、送り直せる失敗はありません。')
+    expect(boxText).toContain('閉じて一覧の状態を確認してください。')
+    expect(boxText).not.toContain('送り直します。')
+    await act(async () => { confirm.click() })
     expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
   })
 

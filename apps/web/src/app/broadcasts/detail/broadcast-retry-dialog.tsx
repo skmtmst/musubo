@@ -126,9 +126,15 @@ export default function BroadcastRetryDialog({ open, broadcastId, onDone, onCanc
   const snapshot = range.state === 'ready' ? range.value : null
   const count = retryDialogCount(range, includeStopped)
   const breakdown = snapshot?.retryBreakdown
-  const description = range.state === 'ready' && count !== null && count > 0
-    ? `失敗した人のうち、送り直せる ${formatNumber(count)}人へLINEを送ります。送信後は取り消せません。`
-    : '失敗した人へLINEを送り直します。送信後は取り消せません。'
+  const hasStoppedOption = (breakdown?.stopped ?? 0) > 0 && !includeStopped
+  const description = range.state === 'loading' ? '送り直せる人数を確かめています。'
+    : range.state === 'error' ? '送り直せる人数を確かめられませんでした。'
+    : count === 0 ? (hasStoppedOption ? '止めた人を除くと、送り直せる人はいません。' : '送り直せる人はいません。')
+    : `失敗した人のうち、送り直せる ${formatNumber(count ?? 0)}人へLINEを送ります。送信後は取り消せません。`
+  const disabledReason = range.state === 'loading' ? '確かめ終えるまでお待ちください。'
+    : range.state === 'error' ? '閉じて、もう一度開いてください。'
+    : hasStoppedOption ? '止めた人にも送る場合は、上の項目を選んでください。'
+    : '閉じて宛先の状態を確認してください。'
   return (
     <ConfirmDialog
       open={open}
@@ -136,9 +142,7 @@ export default function BroadcastRetryDialog({ open, broadcastId, onDone, onCanc
       description={description}
       confirmLabel="再送する"
       confirmDisabled={range.state !== 'ready' || count === 0}
-      confirmDisabledReason={range.state === 'loading' ? '送り直せる人数を確かめています。'
-        : range.state === 'error' ? '送り直せる人数を確かめられませんでした。閉じて、もう一度開いてください。'
-        : '送り直せる人はいません。'}
+      confirmDisabledReason={disabledReason}
       busy={busy}
       error={failure ?? (changed && range.state === 'ready' ? RETRY_CHANGED_NOTICE : undefined)}
       onConfirm={confirm}
