@@ -24,17 +24,20 @@ clientErrors.post('/api/client-errors', requireRole('owner', 'admin', 'staff'), 
   }
 
   try {
-    await reportHarnessErrorToSlack(c.env, {
+    const delivered = await reportHarnessErrorToSlack(c.env, {
       source: 'admin',
       message: value.message.slice(0, 2_000),
+      method: typeof value.method === 'string' ? value.method.slice(0, 16) : undefined,
+      code: typeof value.code === 'string' ? value.code.slice(0, 64) : undefined,
       path: typeof value.path === 'string' ? value.path.slice(0, 500) : undefined,
       stack: typeof value.stack === 'string' ? value.stack.slice(0, 8_000) : undefined,
       occurredAt: typeof value.occurredAt === 'string' && Number.isFinite(Date.parse(value.occurredAt))
         ? value.occurredAt
         : undefined,
     });
-  } catch (error) {
+    return c.json({ success: true, delivered }, 202);
+  } catch {
     logger.error("client_errors.report_to_slack_failed");
+    return c.json({ success: false, delivered: false, error: 'Slack relay failed' }, 502);
   }
-  return c.json({ success: true }, 202);
 });

@@ -23,13 +23,8 @@ export type HoldCheck =
   | { kind: 'expired'; row: RestaurantCustomerBooking }
   | { kind: 'unknown' };
 
-export const SEAT_UNCONFIRMED_TEXT = {
-  unknown: 'ご予約を受け付けたか確認できませんでした。「もう一度確かめる」を押してください。',
-  blocked: '前のご予約が入っている可能性があります。予約の一覧で確かめてください。',
-  cancelled: 'このご予約は取り消されています。時刻を選び直してください。',
-  expired: 'お取りしていた時間が過ぎました。時刻を選び直してください。',
-  mineNotCompleted: '前のご予約は受け付けが完了していませんでした。「新しく予約する」からもう一度ご予約いただけます。',
-} as const;
+// 文言は、後から読む予約の一覧でも使うので、最初の画面と一覧が共に読む lib/seat-reserve.ts に置く。
+export { SEAT_UNCONFIRMED_TEXT } from './seat-reserve.js';
 
 /** お店の返事（読めなかった時は null）から、その店のその仮押さえの予約の状態を読む。 */
 export function classifyHold(rows: readonly RestaurantCustomerBooking[] | null, storeId: string, holdId: string): HoldCheck {

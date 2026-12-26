@@ -4,15 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScenarioWithSteps } from './detail-model'
 
 const mocks = vi.hoisted(() => ({
-  create: vi.fn(),
-  update: vi.fn(),
-  get: vi.fn(),
-  addStep: vi.fn(),
+  duplicate: vi.fn(),
   del: vi.fn(),
-  triggersList: vi.fn(),
-  triggersAdd: vi.fn(),
-  actionsList: vi.fn(),
-  actionsCreate: vi.fn(),
   notifyToast: vi.fn(),
 }))
 
@@ -24,13 +17,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
       ...actual.api,
       scenarios: {
         ...actual.api.scenarios,
-        create: mocks.create,
-        update: mocks.update,
-        get: mocks.get,
-        addStep: mocks.addStep,
+        duplicate: mocks.duplicate,
         delete: mocks.del,
-        triggers: { list: mocks.triggersList, add: mocks.triggersAdd },
-        actions: { list: mocks.actionsList, create: mocks.actionsCreate },
       },
     },
   }
@@ -60,18 +48,10 @@ function buildProps(id: string) {
     scenario: makeScenario(id, `シナリオ-${id}`),
     duplicating: false,
     setDuplicating: vi.fn(),
-    setError: vi.fn(),
-    duplicateRemainder: null,
+    setDuplicateError: vi.fn(),
     saveErrors: { capture: vi.fn(() => false), clear: vi.fn() } as never,
-    sortedSteps: [],
-    deliveryMode: 'relative' as const,
     id,
-    setDuplicateRemainder: vi.fn(),
     setDuplicateOpen: vi.fn(),
-    discardingDuplicate: false,
-    setDiscardingDuplicate: vi.fn(),
-    setDiscardDuplicateError: vi.fn(),
-    setDiscardDuplicateOpen: vi.fn(),
     deletingScenario: false,
     setDeletingScenario: vi.fn(),
     setDeleteScenarioError: vi.fn(),
@@ -117,9 +97,12 @@ describe('シナリオ複製・削除の切替時ガード', () => {
     expect((propsA.router as unknown as { push: ReturnType<typeof vi.fn> }).push).not.toHaveBeenCalled()
   })
 
-  it('複製通信中に別シナリオへ切り替えると後続の更新を止め、前の複製結果やエラーを新しい画面へ出さない', async () => {
-    let resolveCreate!: (value: unknown) => void
-    mocks.create.mockReturnValueOnce(new Promise((resolve) => { resolveCreate = resolve }))
+  it.each([
+    ['成功', (settle: { resolve: (value: unknown) => void; reject: (cause: unknown) => void }) => settle.resolve({ success: true, data: { id: 'copy-a' } })],
+    ['失敗', (settle: { resolve: (value: unknown) => void; reject: (cause: unknown) => void }) => settle.reject(new Error('通信できませんでした。'))],
+  ])('複製通信中に別シナリオへ切り替えると、前の複製の%sを新しい画面へ出さない', async (_label, finish) => {
+    let settle!: { resolve: (value: unknown) => void; reject: (cause: unknown) => void }
+    mocks.duplicate.mockReturnValueOnce(new Promise((resolve, reject) => { settle = { resolve, reject } }))
 
     const propsA = buildProps('sc-a')
     const { result, rerender } = renderHook((props) => useScenarioCopy(props), { initialProps: propsA })
@@ -134,14 +117,12 @@ describe('シナリオ複製・削除の切替時ガード', () => {
     expect(propsA.setDuplicating).toHaveBeenLastCalledWith(false)
 
     await act(async () => {
-      resolveCreate({ success: true, data: { id: 'copy-a' } })
+      finish(settle)
       await pending
     })
 
-    expect(mocks.update).not.toHaveBeenCalled()
     expect(propsA.setDuplicateOpen).not.toHaveBeenCalled()
-    expect(propsA.setDuplicateRemainder).not.toHaveBeenCalled()
-    expect(propsA.setError).not.toHaveBeenCalledWith(expect.stringContaining('失敗'))
+    expect(propsA.setDuplicateError.mock.calls).toEqual([['']])
     expect(mocks.notifyToast).not.toHaveBeenCalled()
   })
 })

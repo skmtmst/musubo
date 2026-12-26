@@ -1,3 +1,4 @@
+import { BLOCKED_FRIEND_MESSAGE } from '../services/blocked-friend-send-stop.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -143,6 +144,9 @@ function detail(row: AutoReplyRunListRow, status: AutoReplyEvaluationStatus): st
   if (row.status === 'reply_failed') return 'LINEへの返信を受け付けてもらえませんでした';
   if (row.status === 'partial_failed') return '返信または一部の処理だけ完了しました';
   if (row.status === 'failed') return '自動応答を完了できませんでした';
+  if (row.status === 'completed' && parseActionSummary(row.action_summary).notSent) {
+    return `設定した処理を終えました。一部の処理は${BLOCKED_FRIEND_MESSAGE}`;
+  }
   if (row.status === 'completed') return '返信と設定した処理が完了しました';
   return '処理中です';
 }

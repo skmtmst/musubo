@@ -111,6 +111,18 @@ describe('V8 の型へ渡す操作', () => {
     expect(document.activeElement).toBe(help)
     expect(help.getAttribute('aria-expanded')).toBe('true')
   })
+  it('説明だけを型へ渡す一覧は説明専用の印を持ち、見出しの「？」から全文を開ける', () => {
+    const { container, rerender } = render(<ListPage title="会員" help="会員と友だちを結びます。" explanation="ランクは通年の購入額で決まります。">一覧</ListPage>)
+    const region = container.querySelector('[data-template-region="toolbar"]')
+    expect(region?.hasAttribute('data-explanation-only')).toBe(true)
+    expect(region?.querySelector('[data-screen-explanation-body]')?.hasAttribute('hidden')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'この画面の説明' }))
+    expect(screen.getByText('会員と友だちを結びます。')).toBeTruthy()
+    expect(screen.getByText('ランクは通年の購入額で決まります。')).toBeTruthy()
+
+    rerender(<ListPage title="会員" explanation="ランクは通年の購入額で決まります。" toolbar={<div>検索</div>}>一覧</ListPage>)
+    expect(container.querySelector('[data-template-region="toolbar"]')?.hasAttribute('data-explanation-only')).toBe(false)
+  })
   it('作る型の手順は題と説明の下の行だけ（同行の置き方は無い）', () => {
     render(<CreatePage title="作成" help="説明" steps={<ol><li>手順</li></ol>} footerActions={<button>保存</button>}>入力</CreatePage>)
     const heading = screen.getByText('作成').closest('header')!

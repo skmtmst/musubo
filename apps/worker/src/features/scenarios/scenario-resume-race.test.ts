@@ -24,15 +24,17 @@ for (const changed of ['completed', 'unpublished'] as const) {
   test(`D-03 仲間 ${restart}/${changed}: 読み取り後に先を開始できなくなっても元を止めない`, async () => {
     if (restart === 'from_start') f.raw.exec("DELETE FROM friend_scenarios WHERE scenario_id='new'");
     const batch = f.db.batch.bind(f.db);
+    // 最初から始める時は、先への登録が1つ目、元を止めるのが2つ目の batch。
+    let remaining = restart === 'from_start' ? 2 : 1;
     f.db.batch = async <T = unknown>(statements: D1PreparedStatement[]) => {
-      f.raw.exec(changed === 'completed'
+      if (--remaining === 0) f.raw.exec(changed === 'completed'
         ? "UPDATE friend_scenarios SET status='completed' WHERE scenario_id='new'"
         : "UPDATE scenarios SET current_published_version_id=NULL WHERE id='new'");
       return batch<T>(statements);
     };
     await expect(runScenarioOp(f.db, 'f', 'old', {
       op: 'start', scenarioId: 'new', restart, rememberPrevious: true,
-    }, 'answer')).rejects.toThrow();
+    }, null, 'answer')).rejects.toThrow();
     expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({ status: 'active' });
     expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='new'").get()).toEqual({ status: changed === 'completed' ? 'completed' : restart === 'from_read' ? 'paused' : 'active' });
   });

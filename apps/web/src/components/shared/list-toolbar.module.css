@@ -239,6 +239,8 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
   :root .slotTool[data-toolbar-role='search'] { order: 0; flex: 1 1 var(--tpl-list-search-min); }
   /* 操作を持たない文字（選択中の件数など）は、隣の操作の高さの真ん中にそろえる。 */
   :root .slotTool:not(:has(button, input, select, a, [role='combobox'])) { align-self: center; }
+  /* チェックだけの道具はボタンより低いので、2段に折り返した時も隣の高さの真ん中にそろえる。 */
+  :root .slotTool:has(input[type='checkbox']):not(:has(button, input:not([type='checkbox']), select, a, [role='combobox'])) { align-self: center; }
   :root .slotTool[data-toolbar-role='sort'] { order: 3; margin-left: auto; align-self: flex-start; }
   :root .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: flex-start; }
   :root .slotsEnd { margin-left: auto; }
@@ -367,6 +369,80 @@ html:root :is(.toolbar, .slots) :is([data-sort-select], [data-per-page-select]) 
   html:root .leading { flex: none; flex-wrap: nowrap; }
   html:root .leading > :is(button, a),
   html:root .leading :global(.v8-folder-create) { width: max-content; flex: none; }
+  /* 狭い板の2段で1段目が検索だけの時は、入れ子の検索枠も横いっぱいに伸ばす。 */
+  html:root .toolbar:not([data-toolbar-single-row]):not([data-toolbar-single-row] *):not(:has([data-toolbar-leading])):has(.row2) .row1 > .search[data-toolbar-search],
+  html:root .slots:not([data-toolbar-single-row]):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) .slotTool[data-toolbar-role='search'] > *,
+  html:root .slotsRow:not(.slots *):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) > .slotTool[data-toolbar-role='search'] > * {
+    flex-grow: 1;
+  }
+}
+/* 右の見本と横に並ぶ一覧など、一覧本文自体が 1100 未満のときも畳んだ先頭操作を出す。 */
+@container v8-list-body (max-width: 1099px) {
+  :root .toolbar:is([data-toolbar-layout='band'], [data-toolbar-layout='stacked']) {
+    display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap);
+  }
+  :root .toolbar .row1,
+  :root .toolbar .row2 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-toolbar-gap); min-width: 0; }
+  :root .toolbar .row1 > *,
+  :root .toolbar .filters > *,
+  :root .toolbar .trailing { order: 0; }
+  :root .toolbar .filters { display: flex; flex: 1 1 auto; min-width: 0; }
+  :root .toolbar .row2 .trailing { margin-left: auto; }
+  :root .toolbar .leading { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-toolbar-gap); }
+  :root .toolbar .row1 > .search { flex: 1 1 var(--tpl-list-search-min); min-width: 0; }
+  :root .slots > .slotsRow { display: contents; }
+  :root .slots .leading,
+  :root .slotsRow > .leading { display: inline-flex; gap: var(--tpl-toolbar-gap); order: 0; }
+  :root .rowBreak { display: block; flex-basis: 100%; height: 0; order: 1; }
+  :root .slotTool { display: flex; align-items: center; align-self: flex-start; min-width: 0; order: 2; gap: var(--tpl-toolbar-gap); }
+  :root .slotTool[data-toolbar-role='search'] { order: 0; flex: 1 1 var(--tpl-list-search-min); }
+  :root .slotTool:not(:has(button, input, select, a, [role='combobox'])) { align-self: center; }
+  :root .slotTool[data-toolbar-role='sort'] { order: 3; margin-left: auto; align-self: flex-start; }
+  :root .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: flex-start; }
+  :root .slotsEnd { margin-left: auto; }
+  :root .actions > * { order: 0; }
+  html:root .slots[data-toolbar-layout='slots-stacked'] { flex-direction: row; flex-wrap: wrap; }
+  html:root .slots[data-toolbar-layout='slots-stacked'] > .slotsRow { display: contents; }
+  html:root .slots:has([data-toolbar-role='search']) > .rowBreak { display: none; }
+  html:root .slots .slotTool[data-toolbar-role='search'] { flex-basis: calc(100% - var(--toolbar-leading-width, 0px) - var(--tpl-toolbar-gap)); }
+  html:root .slots:has([data-toolbar-leading]) .slotTool[data-toolbar-role='search'] {
+    flex: 0 1 var(--list-search-width, var(--tpl-list-search-w));
+    min-width: min(var(--tpl-list-search-min), 100%);
+  }
+  html:root .slots:has([data-toolbar-leading]) { row-gap: 0; }
+  html:root .slots:has([data-toolbar-leading]) > .rowBreak { display: block; margin-block: 0; }
+  html:root .slots:has([data-toolbar-leading]) .slotTool:not([data-toolbar-role='search']) { margin-top: var(--space-12); }
+  html:root .leading { flex: none; flex-wrap: nowrap; }
+  html:root .leading > :is(button, a),
+  html:root .leading :global(.v8-folder-create) { width: max-content; flex: none; }
+  html:root .toolbar:not([data-toolbar-single-row]):not([data-toolbar-single-row] *):not(:has([data-toolbar-leading])):has(.row2) .row1 > .search[data-toolbar-search],
+  html:root .slots:not([data-toolbar-single-row]):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) .slotTool[data-toolbar-role='search'] > *,
+  html:root .slotsRow:not(.slots *):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) > .slotTool[data-toolbar-role='search'] > * {
+    flex-grow: 1;
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] {
+    flex-direction: row; flex-wrap: nowrap; align-items: center;
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row1,
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row2,
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .filters { display: contents; }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .leading {
+    display: inline-flex; flex: none; flex-wrap: nowrap; align-items: center; gap: var(--tpl-toolbar-gap); order: 0;
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row1 > .search {
+    order: 1; flex: 1 1 var(--list-search-width, var(--tpl-list-search-w)); min-width: min(var(--tpl-list-search-min), 100%);
+  }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .filters > * { order: 2; }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .actions > * { order: 3; }
+  :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .trailing {
+    order: 4; margin-left: auto; flex: none; flex-wrap: nowrap;
+  }
+  :root .slots[data-toolbar-single-row] { flex-wrap: nowrap; }
+  :root .slots[data-toolbar-single-row] .rowBreak { display: none; }
+  :root .slots[data-toolbar-single-row] .slotTool[data-toolbar-role='search'] { flex: 0 1 240px; min-width: 120px; }
+  :root .slots[data-toolbar-single-row] .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: center; }
+  :root .slots[data-toolbar-single-row] .slotTool:last-child:has(> [data-toolbar-end]) { margin-left: auto; }
+  :root .slots[data-toolbar-single-row] .slotsRow { display: contents; }
 }
 /* A named overflow group preserves the original controls and handlers. */
 .optional > summary { display: none; }

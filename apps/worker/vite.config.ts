@@ -22,13 +22,19 @@ function embeddedLiffSdk(): Plugin {
 // Workerと通信する回数を減らす。フォーム・メニュー等の画面は遅延読み込みのまま。
 function liffClientChunk(id: string): string | undefined {
   if (/\/liff\/src\/lib\/(?:user-message|api|liff-auth|liff-runtime|liff-embedded-sdk)\.ts$/.test(id)) return 'liff-booking-ui';
+  // 席予約の最初の画面と、後から読む確認・予約の一覧の両方で使う物は一つにまとめる（後から読む側が最初の画面の本体を指さない）。
+  if (/\/liff\/src\/(?:lib\/(?:seat-reserve|allergy-choice|deferred-load)\.ts|components\/deferred-sheet\.tsx)$/.test(id) || /\/packages\/shared\/dist\/(?:phone|restaurant-reservation-form|restaurant-reservation-allergies|restaurant-customer-booking)\.js$/.test(id)) return 'seat-shared';
   if (/\/liff\/src\/components\/(?:ui\/(?:FieldError|field-error|card|badge|bottom-bar|confirm-dialog|privacy-note|liff-header|status-view|segmented-control|Stepper|action-group|Button|button(?:\/index)?|icon|spinner)|forms\/controls|loading-view|load-error-view|liff-look-scope|menu-choice-card)(?:\.module\.css|\.tsx)$/.test(id)) return 'liff-booking-ui';
 }
+
+// 共通パッケージの管理画面向けの表（機能・権限・メニュー・料金など）は、一番上の行で表を組み立てるため、
+// 使わない画面にも残る。お客さまの画面では使わないので、使う所が無ければ読み込まない。
+const adminOnlySharedTables = /\/packages\/shared\/dist\/(?:staff-permissions|feature-catalog|menu-catalog|restaurant-guide-menu|analytics-report-reasons|musubo-condition|musubo-pricing)\.js$/;
 
 // React + Tailwind は salon-booking ページ (?page=salon-book) でのみ使う。
 // main.ts から動的 import するので React チャンクは別ファイルに分離され、
 // 既存の form / Google Calendar booking 利用者には load されない。
 export default defineConfig({
   plugins: [cloudflare(), react(), tailwindcss(), embeddedLiffSdk(), restaurantOpenBudget()],
-  environments: { client: { build: { rollupOptions: { output: { manualChunks: liffClientChunk, onlyExplicitManualChunks: true } } } } },
+  environments: { client: { build: { rollupOptions: { treeshake: { moduleSideEffects: (id) => !adminOnlySharedTables.test(id) }, output: { manualChunks: liffClientChunk, onlyExplicitManualChunks: true } } } } },
 });

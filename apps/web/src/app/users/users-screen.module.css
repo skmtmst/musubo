@@ -1,0 +1,133 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+  .colPerson {
+    width: var(--tpl-fr-search-sm);
+  }
+
+  .colState {
+    width: var(--tpl-fr-mu-col-state);
+  }
+
+  .colDate {
+    width: var(--tpl-fr-mu-col-date);
+  }
+
+  .colAction {
+    width: var(--tpl-fr-mig-col-action);
+  }
+
+  .person {
+    display: flex;
+    align-items: center;
+    gap: var(--polish-space-row);
+    min-width: 0;
+  }
+
+  .personText {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .personName {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-ink);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .personSub {
+    max-width: 100%;
+    color: var(--color-ink-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-micro);
+  }
+
+  .badges {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    white-space: nowrap;
+  }
+
+  .countText {
+    color: var(--color-ink-secondary);
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .stateCell {
+    padding: var(--tpl-fr-state-pad);
+  }
+
+  .detailGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--polish-space-card);
+    padding: var(--polish-space-field);
+    border-radius: var(--radius-control);
+    background: var(--color-canvas-sunken);
+    color: var(--color-ink-secondary);
+    font-size: var(--text-body);
+  }
+
+  .detailHeading {
+    margin: 0 0 var(--space-6);
+    color: var(--color-ink-faint);
+    font-size: var(--text-caption);
+  }
+
+  .accountList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .accountItem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--polish-space-row);
+  }
+
+  .accountName {
+    color: var(--color-ink);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .contactLines {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .contactLines p {
+    margin: 0;
+  }
+
+  @container v8-page (max-width: 1000px) {
+    .colPerson {
+      width: var(--tpl-fr-search-xs);
+    }
+
+    .colState {
+      width: var(--tpl-fr-dup-n-col-evidence);
+    }
+
+    .colDate {
+      width: var(--tpl-fr-mig-col-action);
+    }
+
+    .colAction {
+      width: var(--tpl-fr-mig-col-state);
+    }
+  }
+}

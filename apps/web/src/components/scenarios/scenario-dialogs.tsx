@@ -328,7 +328,7 @@ export function MoveReferrersNotice({ scenarioId }: { scenarioId: string }) {
     api.scenarios.moveReferrers(scenarioId).then(
       (res) => {
         if (stale) return
-        if (res.success) {
+        if (res.success && Array.isArray(res.data?.items)) {
           setItems(res.data.items)
           setState('ready')
         } else {
@@ -593,7 +593,7 @@ export function OnCompleteDialog({
             </p>
           ) : (
             <>
-              <SaveErrorField names={["draftTarget","draft_target"]}><EntitySelect kind="scenario"
+              <SaveErrorField names={["draftTarget","draft_target","onCompleteScenarioId"]}><EntitySelect kind="scenario"
                 aria-label="移動先のシナリオ"
                 id="on-complete-move-target"
                 value={draftTarget ?? ''}
@@ -620,7 +620,7 @@ export function OnCompleteDialog({
               /></SaveErrorField>
               {savedTargetMissing ? (
                 <p className="text-warning mt-1.5 text-xs">
-                  保存されている移動先はこのアカウントの候補にありません（別アカウント・削除済み・権限外の可能性）。そのまま保存すると現在の値が維持されます。
+                  保存されている移動先はこのアカウントの候補にありません（別アカウント・削除済み・権限外の可能性）。使えない移動先のままでは保存できません。移動先を選び直してください。
                 </p>
               ) : null}
               {/*

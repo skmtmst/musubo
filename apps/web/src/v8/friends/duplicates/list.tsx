@@ -6,6 +6,8 @@ import { jstDate } from '@/lib/jst-datetime';
 import { Inbox, Download, RotateCw } from 'lucide-react';
 
 import { formatNumber } from '@/lib/format';
+import { canManageRole, useStaffRole } from '@/lib/staff-role';
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
 import { ListPage, ListPageSection, ListPagePagination } from '@/components/templates/list-page';
@@ -43,6 +45,10 @@ function validNonNegInt(value: unknown): value is number {
 export default function DuplicatesListV8() {
   usePageTitle('友だち')
   const d = useDuplicatesData()
+  const staffRole = useStaffRole()
+  const canManage = canManageRole(staffRole)
+  const isReadOnly = staffRole !== null && !canManage
+  const manageLockedReason = usePermissionLockReason(canManage, 'manager')
   /* 1152 の板は探す欄が狭いので、案内の文を短くする（メールでも探せるのは同じ）。 */
   const narrow = useNarrowViewport()
 
@@ -116,6 +122,8 @@ export default function DuplicatesListV8() {
       help="同じ人が別のアカウント・別の友だちとして登録されていないかを見ます"
       explanation={<>{FRIENDS_TAB_NOTES.duplicates}自動では結び付けません。確定済みID・連携UID・メール／電話の一致は強い根拠、名前やプロフィール画像だけの一致は参考です。結び付けても元の友だちと履歴は残ります。</>} explanationKey="friends:duplicates"
       actionsPresentation="buttons"
+      readOnly={isReadOnly}
+      readOnlyNeed="manager"
       actions={<Button type="button" variant="secondary" onClick={exportVisible} disabled={d.candidates.length === 0} disabledReason={d.candidates.length === 0 ? '書き出す候補がありません' : undefined}>
         <Download size={16} aria-hidden="true" />表示中をCSVで書き出す
       </Button>}
@@ -130,8 +138,8 @@ export default function DuplicatesListV8() {
               value={null}
               valueText={kpi.valueText}
               unit={kpi.unit}
-              /* 絵 ：数のあとに単位（18 組）。 */
-              valueTextWithUnit={Boolean(kpi.unit)}
+              /* 絵 ：数のあとに単位（18 組）。未取得「—」には単位を付けない。 */
+              valueTextWithUnit={Boolean(kpi.unit) && kpi.valueText !== emptyValue('unknown')}
               detail={kpi.detail}
               help={kpi.help}
             />
@@ -154,7 +162,7 @@ export default function DuplicatesListV8() {
           search={{ label: '名前・メール・電話で探す', value: d.query, onChange: d.setQuery, placeholder: narrow ? '名前・電話で探す' : '名前・メール・電話で探す', width: 220 }}
           favoriteFilters={{ groups: [favoriteFilterChoices({ id: "list-state", label: "状態で絞り込む", defaultValue: "", value: d.status, options: STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label })), onChange: (next) => d.setStatus(next) })] }}
           trailing={<>{d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
-          <Button type="button" variant="secondary" onClick={() => void d.detect()} disabled={d.refreshing} busy={d.refreshing} busyLabel="見直し中…">
+          <Button type="button" variant="secondary" onClick={() => { if (!isReadOnly) void d.detect() }} disabled={d.refreshing} lockedReason={manageLockedReason} busy={d.refreshing} busyLabel="見直し中…">
             <RotateCw size={16} aria-hidden="true" />
             もう一度見直す
           </Button></>}

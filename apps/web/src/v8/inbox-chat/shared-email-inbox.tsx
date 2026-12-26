@@ -17,11 +17,13 @@ import EmailThread from '@/components/support/email-thread'
 import { InboxChannelRow, InboxChannelRows, InboxListHeader, InboxListHeadline, InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxPage, InboxListPane, InboxConversationPane } from '@/components/templates/inbox-page'
 import { PageTitle } from '@/components/templates/page-frame'
+import { usePageTitle } from '@/components/shell/page-chrome'
 import { useInboxPanel } from './use-inbox-panel'
 import type { EmailInboxItem } from './inbox-model'
 
 /** 統括専用。店の選択ゲートを変更せず、既存の共有メール口と権限を使う。 */
 export default function SharedEmailInbox() {
+  usePageTitle('共有メール')
   const identity = useStaffIdentity()
   const canView = identity?.accountScope === 'all' && canViewFeature('/chats', effectiveStaffRole(identity))
   if (!identity) return <ListState kind="loading" />

@@ -157,6 +157,8 @@ export function runOptimistic(options: {
   retry?: () => void
   /** 保存が通ったあとに呼ぶ（一覧の読み直しなど）。 */
   onSuccess?: () => void
+  /** 成功・失敗の扱い（戻す・知らせ）がすべて済んだあとに必ず呼ぶ。 */
+  onSettled?: () => void
 }): void {
   void Promise.resolve()
     .then(() => options.request())
@@ -174,6 +176,7 @@ export function runOptimistic(options: {
         onAction: options.retry ? () => { if (options.isCurrent?.() !== false) options.retry?.() } : undefined,
       })
     })
+    .finally(() => options.onSettled?.())
 }
 
 /** 失敗の理由（口が返した日本語）。機械の文（API error: 500 など）・空は出さない。 */

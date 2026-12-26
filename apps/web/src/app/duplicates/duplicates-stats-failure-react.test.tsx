@@ -222,7 +222,7 @@ describe('集計失敗でも候補一覧を残す（R598）', () => {
 
     fixture.stats.mockResolvedValue({ success: true, data: statsData() })
     fixture.list.mockResolvedValue({ success: true, data: listData([candidate()]) })
-    await act(async () => { retryButton('もう一度試す').click() })
+    await act(async () => { retryButton('もう一度読み込む').click() })
     for (let i = 0; i < 5; i += 1) {
       await act(async () => {})
     }

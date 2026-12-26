@@ -430,6 +430,14 @@ export interface BroadcastStatusView {
   };
 }
 
+export async function countRetryableUnsent(db: D1Database, id: string): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM broadcast_send_claims c WHERE c.broadcast_id = ? AND ${RETRYABLE_UNSENT_CLAIM_SQL}`)
+    .bind(id)
+    .first<{ cnt: number }>();
+  return Number(row?.cnt ?? 0);
+}
+
 export async function failedBreakdown(db: D1Database, id: string): Promise<{ temporary: number; permanent: number }> {
   const rows = await db
     .prepare(
@@ -452,10 +460,11 @@ export async function broadcastStatusView(
   row: Record<string, unknown>,
 ): Promise<BroadcastStatusView> {
   const id = String(row.id);
-  const [counts, breakdown, retryableCount] = await Promise.all([
+  const [counts, breakdown, retryableCount, retryableUnsent] = await Promise.all([
     countBroadcastLedger(db, id),
     failedBreakdown(db, id),
     countRetryableRecipients(db, id),
+    countRetryableUnsent(db, id),
   ]);
   const ledgerRows = counts.sent + counts.failed + counts.unknown + counts.claimed;
   const displayStatus = deriveBroadcastDisplayStatus({
@@ -477,7 +486,7 @@ export async function broadcastStatusView(
       failedTemporary: breakdown.temporary,
       failedPermanent: breakdown.permanent,
       unknown: counts.unknown,
-      inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+      inFlight: Math.max(0, counts.claimed - retryableUnsent),
       retryableCount,
     },
   };
@@ -669,10 +678,11 @@ async function recordBroadcastControlAudit(
 
 export /** 台帳の数え上げと再送対象数。画面と応答で同じ数を使う。 */
 async function broadcastLedgerSummary(db: D1Database, id: string) {
-  const [counts, breakdown, retryableCount] = await Promise.all([
+  const [counts, breakdown, retryableCount, retryableUnsent] = await Promise.all([
     countBroadcastLedger(db, id),
     failedBreakdown(db, id),
     countRetryableRecipients(db, id),
+    countRetryableUnsent(db, id),
   ]);
   return {
     sent: counts.sent,
@@ -680,7 +690,7 @@ async function broadcastLedgerSummary(db: D1Database, id: string) {
     failedTemporary: breakdown.temporary,
     failedPermanent: breakdown.permanent,
     unknown: counts.unknown,
-    inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+    inFlight: Math.max(0, counts.claimed - retryableUnsent),
     // 再送できる未送信の宛先も含む。
     retryableCount,
   };

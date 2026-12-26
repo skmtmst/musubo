@@ -47,9 +47,7 @@ export function ScenarioDetailDialogs({
   id, setPreviewOpen, deleteStepTarget, deletingStepId,
   deleteStepError, handleDeleteStep, setDeleteStepTarget, setDeleteStepError,
   deleteScenarioOpen, deletingScenario, deleteScenarioError, handleDeleteScenario,
-  setDeleteScenarioOpen, setDeleteScenarioError, discardDuplicateOpen, duplicateRemainder,
-  discardingDuplicate, discardDuplicateError, handleDiscardDuplicate, setDiscardDuplicateOpen,
-  setDiscardDuplicateError, audienceOpen, loadScenario, setAudienceOpen,
+  setDeleteScenarioOpen, setDeleteScenarioError, duplicateError, setDuplicateError, audienceOpen, loadScenario, setAudienceOpen,
   onCompleteOpen, setOnCompleteOpen, actionCounts, setActionTarget,
   stepTargetOpen, stepForm, setStepForm, setStepTargetOpen,
   canTestSend, testSend, deliveryMode, templates,
@@ -126,13 +124,8 @@ export function ScenarioDetailDialogs({
   handleDeleteScenario: () => Promise<void>
   setDeleteScenarioOpen: Dispatch<SetStateAction<boolean>>
   setDeleteScenarioError: Dispatch<SetStateAction<string>>
-  discardDuplicateOpen: boolean
-  duplicateRemainder: { copyId: string; copyName: string; stage: string; detail: string; } | null
-  discardingDuplicate: boolean
-  discardDuplicateError: string
-  handleDiscardDuplicate: () => Promise<void>
-  setDiscardDuplicateOpen: Dispatch<SetStateAction<boolean>>
-  setDiscardDuplicateError: Dispatch<SetStateAction<string>>
+  duplicateError: string
+  setDuplicateError: Dispatch<SetStateAction<string>>
   audienceOpen: boolean
   loadScenario: (fresh?: boolean) => Promise<void>
   setAudienceOpen: Dispatch<SetStateAction<boolean>>
@@ -157,6 +150,7 @@ export function ScenarioDetailDialogs({
   reloadActionCounts: () => void
 }) {
   const inputErrors = useSaveFormErrors()
+  const closeDuplicate = () => { setDuplicateOpen(false); setDuplicateError('') }
   const revealName = useCallback(() => setRenameOpen(true), [setRenameOpen])
   useSaveErrorReveal(['name'], revealName)
   useEffect(() => { inputErrors.reset() }, [renameOpen, duplicateOpen, inputErrors])
@@ -443,7 +437,7 @@ export function ScenarioDetailDialogs({
         busy={duplicating}
         onCancel={() => {
           if (duplicating) return
-          setDuplicateOpen(false)
+          closeDuplicate()
         }}
       >
         <div className={styles.dupBody}>
@@ -467,9 +461,10 @@ export function ScenarioDetailDialogs({
         <Notice tone="info">
           <span>複製は「停止中」で作られます。開始のきっかけも写しますが、配信を始めるまで誰にも届きません。</span>
         </Notice>
+          {duplicateError ? <Notice tone="danger" message={duplicateError} /> : null}
           {/* 絵（Al4Ek）は操作が真ん中。共通の窓の右寄せの操作の段は使わず、本文の続きに置く。 */}
           <div className={styles.dupActions}>
-            <Button variant="secondary" onClick={() => setDuplicateOpen(false)} disabled={duplicating}>
+            <Button variant="secondary" onClick={closeDuplicate} disabled={duplicating}>
               キャンセル
             </Button>
             <Button
@@ -541,23 +536,6 @@ export function ScenarioDetailDialogs({
           <MoveReferrersNotice scenarioId={id} />
         </div>
       </ConfirmDialog>
-
-      {/* SCENARIO-09: 複製が途中で止まったときの、作りかけコピーの削除確認 */}
-      <ConfirmDialog
-        open={discardDuplicateOpen && duplicateRemainder !== null}
-        title={duplicateRemainder ? `作りかけのコピー「${duplicateRemainder.copyName}」を削除しますか？` : ''}
-        description={`複製が「${duplicateRemainder?.stage ?? ''}」の途中で止まったため、内容が欠けた状態で残っています。削除しても元のシナリオは変わりません。この操作は取り消せません。`}
-        confirmLabel="作りかけのコピーを削除する"
-        destructive
-        busy={discardingDuplicate}
-        error={discardDuplicateError}
-        onConfirm={() => handleDiscardDuplicate()}
-        onCancel={() => {
-          if (discardingDuplicate) return
-          setDiscardDuplicateOpen(false)
-          setDiscardDuplicateError('')
-        }}
-      />
 
       {/* シナリオ全体の配信対象 */}
       {audienceOpen && scenario && (

@@ -395,3 +395,39 @@ it('下部操作帯が無いときは見出しの入力不足ボタンを未描�
   )
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+it('クラス名だけの包みに収めた単一の副操作と主操作も、文字の副操作と主操作にそろえる', () => {
+  const reorder = vi.fn()
+  render(
+    <PageHeading
+      title="アカウント"
+      actions={
+        <div className="head-actions-wrap">
+          <Button variant="secondary" onClick={reorder}>並び順と親子を変更する</Button>
+          <Button variant="primary" href="/accounts/new">LINEアカウントを登録</Button>
+        </div>
+      }
+    />,
+  )
+  const secondary = screen.getByRole('button', { name: '並び順と親子を変更する' })
+  expect(secondary.getAttribute('data-variant')).toBe('text')
+  expect(screen.getByRole('link', { name: 'LINEアカウントを登録' }).getAttribute('data-variant')).toBe('primary')
+  expect(screen.queryByRole('button', { name: 'その他の操作' })).toBeNull()
+  fireEvent.click(secondary)
+  expect(reorder).toHaveBeenCalledOnce()
+})
+
+it('子コンポーネント内のCSV操作も、見出しでは文字の副操作になりボタン並び指定では副ボタンを保つ', () => {
+  function NestedCsvAction() {
+    return (
+      <span className="csv-wrap">
+        <CsvActionButton onClick={() => undefined}>CSVで書き出す</CsvActionButton>
+      </span>
+    )
+  }
+  const { rerender } = render(<PageHeading title="会員一覧" actions={<NestedCsvAction />} />)
+  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).getAttribute('data-variant')).toBe('text')
+
+  rerender(<PageHeading title="友だち" actionsPresentation="buttons" actions={<NestedCsvAction />} />)
+  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).getAttribute('data-variant')).toBe('secondary')
+})
