@@ -272,12 +272,13 @@ function BroadcastDetailInner() {
    */
   useEffect(() => {
     if (!id || loadState !== 'ready') return
+    let active = true
     const recheck = () => {
       if (document.visibilityState !== 'visible') return
       void (async () => {
         try {
           const detail = await api.broadcasts.get(id)
-          if (!detail.success) return
+          if (!active || !detail.success || detail.data.id !== id) return
           const shown = shownVersionRef.current
           const latest = detail.data.version ?? null
           if (shown !== null && latest !== null && latest !== shown) {
@@ -292,6 +293,7 @@ function BroadcastDetailInner() {
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', recheck)
     return () => {
+      active = false
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', recheck)
     }
@@ -380,10 +382,18 @@ function BroadcastDetailInner() {
     if (approvalRes.status === 'fulfilled' && approvalRes.value.success) {
       setApprovalState(approvalRes.value.data)
     }
-    if (detailRes.status === 'fulfilled' && detailRes.value.success) {
+    if (
+      detailRes.status === 'fulfilled'
+      && detailRes.value.success
+      && detailRes.value.data.id === id
+      && broadcastBelongsToSelectedAccount(detailRes.value.data, selectedAccountId)
+    ) {
       const latest = detailRes.value.data
-      setBroadcast((prev) => (prev && prev.id === id ? latest : prev))
-      shownVersionRef.current = latest.version ?? shownVersionRef.current
+      setBroadcast((prev) => {
+        if (!prev || prev.id !== id) return prev
+        shownVersionRef.current = latest.version ?? shownVersionRef.current
+        return latest
+      })
     }
   }
   const runApprovalAction = async (
