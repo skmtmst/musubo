@@ -5,9 +5,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   GLOBAL_CASCADE_DECISIONS,
   PURGE_CYCLE_BREAKS,
+  R2_KEY_REFERENCE_COLUMNS,
   RETENTION_FOREIGN_KEYS,
   RETENTION_TABLES,
   orderPurgeTables,
+  ownerTraceLinks,
   purgeKeepReferencedCondition,
   purgeTableReferencesItself,
   purgeTablesChildFirst,
@@ -27,6 +29,8 @@ import {
  */
 
 const packageRoot = join(import.meta.dirname, '..');
+// 画像の鍵を持つ削除対象の表（台帳）。鍵の列の一覧から、ここで組み立て直す。
+const ledgerTables = new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'));
 let sqlite: Database.Database;
 
 interface Edge { child: string; parent: string; columns: string[]; onDelete: string }
@@ -120,7 +124,9 @@ describe('まだ指されている行を残す条件', () => {
         && ((scope.by === 'parent' && scope.parent === edge.parent) || (scope.by === 'lineAccount' && edge.parent === 'line_accounts'));
       const childMayRemain = category === 'retain'
         || (category === 'global' && (GLOBAL_CASCADE_DECISIONS[edge.child]?.keep ?? true))
-        || (category === 'purge' && (scopePassesSharingRoot(edge.child) || purgeKeepReferencedCondition(edge.child) !== '' || !tiedToParent));
+        || (category === 'purge' && (scopePassesSharingRoot(edge.child) || purgeKeepReferencedCondition(edge.child) !== '' || !tiedToParent
+          // 画像の台帳として残す表と、台帳の持ち主をたどる表も、行を残すことがある。
+          || ledgerTables.has(edge.child) || ownerTraceLinks().has(edge.child)));
       const keeps = ['NO ACTION', 'RESTRICT', 'SET DEFAULT'].includes(edge.onDelete)
         || (edge.onDelete === 'CASCADE' && childMayRemain);
       const condition = purgeKeepReferencedCondition(edge.parent);

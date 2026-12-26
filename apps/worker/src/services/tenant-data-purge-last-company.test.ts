@@ -142,3 +142,44 @@ describe('複数の会社にまたがる物を、退会の順の総当たりで�
     for (const company of order.slice(1)) expect(world.objects.has(`media/${company}/form.png`), `media/${company}/form.png`).toBe(false);
   }, 120_000);
 });
+
+/** 最初の会社を、消し終えた印を残したまま契約に戻す（印を空にし忘れた口を真似る）。 */
+const MARK_LEFT_COMEBACKS: Record<string, (world: World, company: string) => void> = {
+  '運営の免除に切り替え': (world, company) => {
+    world.sqlite.raw.prepare(`UPDATE tenants SET plan_status = 'exempt' WHERE id = ?`).run(company);
+  },
+  '無料体験をもう一度始める': (world, company) => {
+    world.sqlite.raw.prepare(`UPDATE tenants SET plan_status = 'trialing', trial_ends_at = ? WHERE id = ?`).run(at(400), company);
+  },
+  'musubo の契約が無料期間中': (world, company) => {
+    world.sqlite.raw.prepare(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, created_at, updated_at)
+      VALUES (?, '{}', 'month', 'trialing', ?, ?)`).run(company, at(5), at(5));
+  },
+};
+
+describe('消し終えた印が残ったまま契約に戻った会社は、生きている会社として扱う', () => {
+  test.each(Object.keys(MARK_LEFT_COMEBACKS).flatMap((how) => [['a', 'b'], ['b', 'a']].map((order) => ({ how, order }))))(
+    '$how・退会の順 $order', async ({ how, order }) => {
+      const world = seedWorld(order, null);
+      const [first, second] = order;
+      world.sqlite.raw.prepare(`UPDATE tenants SET retention_anchor_at = ? WHERE id = ?`).run(at(-91), first);
+      for (let run = 0; run < 2; run += 1) await processTenantDataPurge({ DB: world.sqlite.db, IMAGES: bucket(world.objects) }, { now: at(0) });
+      expect(world.sqlite.raw.prepare('SELECT data_purged_at AS v FROM tenants WHERE id = ?').get(first)).not.toEqual({ v: null });
+
+      MARK_LEFT_COMEBACKS[how](world, first);
+      world.sqlite.raw.prepare(`UPDATE tenants SET retention_anchor_at = ? WHERE id = ?`).run(at(-81), second);
+      for (let run = 0; run < 3; run += 1) await processTenantDataPurge({ DB: world.sqlite.db, IMAGES: bucket(world.objects) }, { now: at(10) });
+      expect(world.sqlite.raw.prepare('SELECT data_purged_at AS v FROM tenants WHERE id = ?').get(second)).not.toEqual({ v: null });
+
+      // 共有のイベントとその版・支払いの設定・配信は、戻った会社のために全部残り、使う画像も残る。
+      for (const company of order) {
+        expect(count(world, 'events', `id = 'ev-${company}'`), `ev-${company}`).toBe(1);
+        expect(count(world, 'event_versions', `event_id = 'ev-${company}'`), `evv-${company}`).toBe(1);
+        expect(count(world, 'event_payment_settings', `event_id = 'ev-${company}'`), `pay-${company}`).toBe(1);
+        expect(count(world, 'broadcasts', `id = 'bc-${company}'`), `bc-${company}`).toBe(1);
+        for (const kind of ['ev', 'bc', 'null']) expect(world.objects.has(`media/${company}/${kind}.png`), `media/${company}/${kind}.png`).toBe(true);
+      }
+      expect(count(world, 'broadcasts', "id = 'bc-null'")).toBe(1);
+      expect(world.sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+    }, 120_000);
+});

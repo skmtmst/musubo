@@ -11,7 +11,10 @@ import {
   RETENTION_R2_KEY_COLUMNS,
   RETENTION_TABLES,
   SHARED_PARENT_SCOPES,
+  ownerTraceKeepCondition,
+  ownerTraceLinks,
   purgeKeepReferencedCondition,
+  purgeLedgerTables,
   purgeTablesChildFirst,
   scopePassesSharedParent,
   scopePassesSharingRoot,
@@ -328,6 +331,45 @@ describe('画像(R2)の鍵を持つ列', () => {
 });
 
 
+describe('画像の台帳の持ち主をたどる行', () => {
+  it('台帳の種類ごとに、所属をたどる途中の表（親・店・本部の台帳）を全部、残す条件に入れる', () => {
+    const ledgers = new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'));
+    expect([...purgeLedgerTables()].sort()).toEqual([...ledgers].sort());
+    const missing: string[] = [];
+    for (const ledger of ledgers) {
+      for (let current = ledger, depth = 0; depth < 10; depth += 1) {
+        const scope = RETENTION_TABLES[current]?.scope;
+        const through = scope?.by === 'parent' ? [scope.parent] : scope?.by === 'lineAccount' ? ['line_accounts']
+          : scope?.by === 'hqMedia' ? ['line_accounts', 'hq_media'] : [];
+        for (const table of through) if (!ownerTraceLinks().has(table)) missing.push(`${ledger}: ${table}`);
+        if (scope?.by !== 'parent') break;
+        current = scope.parent;
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('店に属さないメディアの行が残る間は本部の台帳を、店のメディアの行が残る間は店を消さず、無くなれば消せる', () => {
+    sqlite.exec('SAVEPOINT owner_trace_test');
+    try {
+      sqlite.exec(`INSERT INTO tenants(id,name) VALUES('trace-a','A');
+        INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('trace-acc','tr','A','t','s','trace-a');
+        INSERT INTO media(id,line_account_id,kind,filename,mime_type,size_bytes,r2_key) VALUES
+          ('trace-m-hq',NULL,'image','a.png','image/png',1,'private/hq-media/trace-a/a.png'),
+          ('trace-m-store','trace-acc','image','b.png','image/png',1,'media/trace-a/b.png');
+        INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES('trace-h-hq','trace-a','trace-m-hq','upload');`);
+      const hq = () => sqlite.prepare(`SELECT id FROM hq_media WHERE id = 'trace-h-hq'${ownerTraceKeepCondition('hq_media')}`).all();
+      const lines = () => sqlite.prepare(`SELECT id FROM line_accounts WHERE id = 'trace-acc'${ownerTraceKeepCondition('line_accounts')}`).all();
+      expect(hq()).toEqual([]);
+      expect(lines()).toEqual([]);
+      sqlite.exec(`DELETE FROM media WHERE id = 'trace-m-store'`);
+      expect(lines()).toEqual([{ id: 'trace-acc' }]);
+    } finally {
+      sqlite.exec('ROLLBACK TO owner_trace_test; RELEASE owner_trace_test');
+    }
+  });
+});
+
 describe('統括をまたいで使い回す行', () => {
   /** 親の列が一意か（主キー1列・一意の索引1列）。 */
   function uniqueColumn(table: string, column: string): boolean {
@@ -405,7 +447,7 @@ describe('複数の店を並べて持つ行', () => {
   it('契約中のほかの会社の店が1つでも入った行は選ばず、残る行の条件に入る', () => {
     sqlite.exec('SAVEPOINT multi_account_test');
     try {
-      sqlite.exec(`INSERT INTO tenants(id,name,data_purged_at) VALUES('multi-a','A',NULL),('multi-b','B',NULL),('multi-c','C','2026-01-01');
+      sqlite.exec(`INSERT INTO tenants(id,name,plan_status,data_purged_at) VALUES('multi-a','A','canceled',NULL),('multi-b','B','canceled',NULL),('multi-c','C','canceled','2026-01-01');
         INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES
           ('multi-acc-a','m-a','A','t','s','multi-a'),('multi-acc-b','m-b','B','t','s','multi-b'),('multi-acc-c','m-c','C','t','s','multi-c');
         INSERT INTO events(id,name,line_account_id,account_ids) VALUES
@@ -434,7 +476,7 @@ describe('複数の店を並べて持つ行', () => {
   it('主の店が消し終えた会社の行は、一覧に自分の店が入っていて、ほかに消し終えていない会社が無い時だけ拾う', () => {
     sqlite.exec('SAVEPOINT last_company_test');
     try {
-      sqlite.exec(`INSERT INTO tenants(id,name,data_purged_at) VALUES('last-b','B',NULL),('last-c','C','2026-01-01'),('last-d','D',NULL);
+      sqlite.exec(`INSERT INTO tenants(id,name,plan_status,data_purged_at) VALUES('last-b','B','canceled',NULL),('last-c','C','canceled','2026-01-01'),('last-d','D','canceled',NULL);
         INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES
           ('last-acc-b','l-b','B','t','s','last-b'),('last-acc-c','l-c','C','t','s','last-c'),('last-acc-d','l-d','D','t','s','last-d');
         INSERT INTO events(id,name,line_account_id,account_ids) VALUES

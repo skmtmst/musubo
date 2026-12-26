@@ -6,6 +6,7 @@ import {
   getTenantRetention,
   markExpiredTrialRetentionAnchors,
   requestTenantDataPurge,
+  tenantPurgeFinishedCondition,
 } from './tenant-data-retention.js';
 import { updateTenantBilling } from './tenant-billing.js';
 
@@ -120,5 +121,37 @@ describe('顧客データの保存起点', () => {
 
     expect(anchored).toBe(0);
     expect((await getTenantRetention(db, 't1'))?.retention_anchor_at).toBeNull();
+  });
+});
+
+describe('消し終えて契約にも戻っていない統括か（共有の行を残すか・残りの片付けで使う式）', () => {
+  const MARK = '2026-06-01T09:00:00.000+09:00';
+  // [名前, plan_status, trial_ends_at, data_purged_at, musubo の契約の状態, 消し終えた扱いか]
+  const rows: Array<[string, string, string | null, string | null, string | null, boolean]> = [
+    ['解約して消し終えた', 'canceled', null, MARK, null, true],
+    ['無料体験が終わって消し終えた', 'trialing', '2026-03-01T09:00:00.000+09:00', MARK, null, true],
+    ['解約したがまだ消していない', 'canceled', null, null, null, false],
+    ['印が残ったまま契約中', 'active', null, MARK, null, false],
+    ['印が残ったまま支払い待ち', 'past_due', null, MARK, null, false],
+    ['印が残ったまま免除', 'exempt', null, MARK, null, false],
+    ['印が残ったまま、印の後に無料体験を始めた', 'trialing', '2026-09-01T09:00:00.000+09:00', MARK, null, false],
+    ['印が残ったまま、体験の終わりが読めない', 'trialing', 'not-a-date', MARK, null, false],
+    ['印が残ったまま musubo の契約が無料期間中', 'canceled', null, MARK, 'trialing', false],
+    ['印が残ったまま musubo の契約が最初の店を待つ', 'canceled', null, MARK, 'awaiting_first_line', false],
+    ['印が残ったまま musubo の契約が支払い中', 'canceled', null, MARK, 'active', false],
+    ['musubo の契約が終わって消し終えた', 'canceled', null, MARK, 'ended', true],
+  ];
+
+  it.each(rows)('%s', (_name, planStatus, trialEndsAt, purgedAt, contract, finished) => {
+    const sqlite = new Database(':memory:');
+    sqlite.exec(readFileSync(join(packageRoot, 'bootstrap.sql'), 'utf8'));
+    sqlite.prepare(`INSERT INTO tenants (id, name, plan_status, trial_ends_at, data_purged_at) VALUES ('t', '統括', ?, ?, ?)`)
+      .run(planStatus, trialEndsAt, purgedAt);
+    if (contract) {
+      sqlite.prepare(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, created_at, updated_at)
+        VALUES ('t', '{}', 'month', ?, ?, ?)`).run(contract, MARK, MARK);
+    }
+    const hit = sqlite.prepare(`SELECT id FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')}`).all();
+    expect(hit.length).toBe(finished ? 1 : 0);
   });
 });
