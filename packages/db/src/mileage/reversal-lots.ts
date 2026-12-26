@@ -375,7 +375,7 @@ export async function reversedGrantLotWrite(db: D1Database, grantEntryId: string
   };
 }
 
-/** guard がいま真か。書けなかった理由が、山が動いたせいか、ほかの条件のせいかを見分ける。 */
+/** 条件がいま真か。書けた呼び出しだけに付く印（won）を確かめる時に使う。山の計画の guard は、書いた batch の中で guardProbe で確かめる。 */
 export async function lotGuardHolds(db: D1Database, guard: SqlPart): Promise<boolean> {
   return await db.prepare(`SELECT 1 AS found WHERE ${guard.sql}`).bind(...guard.binds).first() !== null;
 }
@@ -584,8 +584,23 @@ export async function settleOpenShortfalls(db: D1Database, beneficiaryKey: strin
 }
 
 /**
+ * guard を、書く文と同じ batch の先頭で読む文。batch はまとめて一度に書かれるので、後の文が書いた時と同じ状態で guard を確かめられる。
+ * 書けなかった後に別に読み直すと、その間に山が元へ戻った時に「ほかの条件で止まった」と見誤り、やり直さずに誤った理由で終える。
+ */
+export function guardProbe(db: D1Database, guard: SqlPart): D1PreparedStatement {
+  return db.prepare(`SELECT CASE WHEN ${guard.sql} THEN 1 ELSE 0 END AS held`).bind(...guard.binds);
+}
+
+/** guardProbe の結果から、書いた時に guard が真だったか。 */
+export function guardHeld(result: unknown): boolean {
+  const rows = (result as { results?: Array<{ held?: unknown }> } | null | undefined)?.results;
+  return Number(rows?.[0]?.held ?? 0) === 1;
+}
+
+/**
  * 計画を組んで1つの batch で書き、書けたか確かめる。読んだ後に山や記録が動いて書けなかった時は、読み直して組み直す。
- * guard が真のまま書けなかった時は、ほかの条件（残高・成果の判断など）で止まったので、ここで終える。
+ * 書いた時に guard が真のまま書けなかった時は、ほかの条件（成果の判断・友だちの結び付きなど）で止まったので、ここで終える。
+ * その理由は呼び出し側が読み直して返す。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
  */
 export async function writeWithLotPlan(
   db: D1Database,
@@ -594,8 +609,8 @@ export async function writeWithLotPlan(
 ): Promise<void> {
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
     const plan = await build();
-    await db.batch(plan.statements);
-    if (await written() || await lotGuardHolds(db, plan.guard)) return;
+    const results = await db.batch([guardProbe(db, plan.guard), ...plan.statements]);
+    if (await written() || guardHeld(results[0])) return;
   }
   throw new Error('MILEAGE_LOTS_BUSY');
 }

@@ -2,7 +2,7 @@ import { jstNow } from '../utils.js';
 import { type MileageRewardRedemption, type RedemptionRow } from './rewards-types.js';
 import { getMileageRedemption, mapRedemption } from './rewards-redemptions.js';
 import { MileageRewardError, requiredText } from './rewards-validation.js';
-import { LOT_PLAN_TRIES, lotGuardHolds, refundLotWrite, type LotOwner } from './reversal-lots.js';
+import { LOT_PLAN_TRIES, refundLotWrite, type LotOwner } from './reversal-lots.js';
 
 const METADATA_SQL = `CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END`;
 const ownerOf = (current: MileageRewardRedemption): LotOwner => ({
@@ -209,7 +209,7 @@ export async function verifyRefundWrites(
       binds: [refund.id, repairId],
     };
     const lots = await refundLotWrite(db, allocations, ownerOf(current), won);
-    await db.batch([
+    const results = await db.batch([
       db.prepare(
         `UPDATE mileage_ledger
             SET metadata = json_set(${METADATA_SQL}, '$.lotRepairAttempt', ?, '$.lotReturnUnverified', ?)
@@ -222,7 +222,8 @@ export async function verifyRefundWrites(
           WHERE id = ? AND redemption_id = ? AND status = 'reserved' AND ${won.sql}`,
       ).bind(current.rewardCodeId, current.id, ...won.binds),
     ]);
-    if (await lotGuardHolds(db, lots.guard)) return;
+    // 書けたら終える。書けなかった時は、コードがもう放されていれば次の読み直しで終え、山が動いていれば組み直す。
+    if (Number(results[0]?.meta?.changes ?? 0) === 1) return;
   }
   throw new MileageRewardError('mileage_lots_busy', 'マイルの残りが同時に動いたため戻せませんでした。もう一度お試しください', 409);
 }

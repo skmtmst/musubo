@@ -4,7 +4,7 @@ import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { dbTableExists, jstNow } from '../utils.js';
 import { MileageV6Error, type MileageEarningRuleDraft } from './admin-operations.js';
 import {
-  grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart,
+  grantLotCreated, grantLotWrite, guardHeld, guardProbe, LOT_PLAN_TRIES, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart,
 } from './reversal-lots.js';
 
 /**
@@ -85,22 +85,24 @@ export async function confirmPendingMileageEntry(
 ): Promise<{ entry: MileageLedgerEntry; alreadyConfirmed: boolean }> {
   const reason = requireReason(input.reason);
   const now = input.occurredAt ?? jstNow();
-  const pending = await getScopedLedgerEntry(db, input.entryId, input.lineAccountId);
-  if (!pending) {
-    throw new MileageV6Error('mileage_entry_not_found', 'マイルの記録が見つかりません', 404);
-  }
-  if (pending.status !== 'pending') {
-    if (pending.status === 'available') return { entry: pending, alreadyConfirmed: true };
-    throw new MileageV6Error(
-      'mileage_entry_invalid_transition',
-      '取り消された記録は確定できません',
-      409,
-    );
-  }
-
   const lotsTable = await dbTableExists(db, 'mileage_grant_lots');
-  const makesLot = lotsTable && grantLotCreated(pending.entry_type, 'available', pending.amount);
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+    // 確定待ちの行は、やり直すたびに読み直す。読んだ後に本人統合で台帳の持ち主が変わっていたら、
+    // 台帳の確定は書かれず（持ち主が読んだ時と同じことを条件にする）、次の回で新しく読んだ持ち主で山を作る。
+    // 書けなかった理由が取消済み・確定済みかは、この読み直しで確かめてから返す。
+    const pending = await getScopedLedgerEntry(db, input.entryId, input.lineAccountId);
+    if (!pending) {
+      throw new MileageV6Error('mileage_entry_not_found', 'マイルの記録が見つかりません', 404);
+    }
+    if (pending.status !== 'pending') {
+      if (pending.status === 'available') return { entry: pending, alreadyConfirmed: true };
+      throw new MileageV6Error(
+        'mileage_entry_invalid_transition',
+        '取り消された記録は確定できません',
+        409,
+      );
+    }
+    const makesLot = lotsTable && grantLotCreated(pending.entry_type, 'available', pending.amount);
     // 今回だけの確定印。呼び出しごとに違う合言葉（attemptId）を台帳へ刻み、
     // 財布・内訳の書き込みはその合言葉に合うときだけ通る（原子性は batch が守る）。
     // 同じ担当・同じ時刻の同時確定でも合言葉が違うため、負け分の batch は
@@ -136,8 +138,8 @@ export async function confirmPendingMileageEntry(
                   '$.confirmedReason', ?,
                   '$.confirmedAt', ?,
                   '$.confirmedAttemptId', ?)
-          WHERE id = ? AND status = 'pending' AND ${lots.guard.sql}`,
-      ).bind(input.staffId, input.staffName, reason, now, attemptId, input.entryId, ...lots.guard.binds),
+          WHERE id = ? AND status = 'pending' AND beneficiary_user_id IS ? AND ${lots.guard.sql}`,
+      ).bind(input.staffId, input.staffName, reason, now, attemptId, input.entryId, pending.beneficiary_user_id, ...lots.guard.binds),
     ];
     if (await dbTableExists(db, 'mileage_wallets')) {
       statements.push(
@@ -222,19 +224,14 @@ export async function confirmPendingMileageEntry(
       meta?: { changes?: unknown };
     }>;
     const ledgerChanges = Number(batchResults[0]?.meta?.changes ?? 0);
-
-    const entry = await getScopedLedgerEntry(db, input.entryId, input.lineAccountId);
-    if (!entry) {
-      throw new MileageV6Error('mileage_entry_not_found', 'マイルの記録が見つかりません', 404);
+    if (ledgerChanges > 0) {
+      const entry = await getScopedLedgerEntry(db, input.entryId, input.lineAccountId);
+      if (!entry) {
+        throw new MileageV6Error('mileage_entry_not_found', 'マイルの記録が見つかりません', 404);
+      }
+      return { entry, alreadyConfirmed: false };
     }
-    if (ledgerChanges > 0) return { entry, alreadyConfirmed: false };
-    if (entry.status === 'available') return { entry, alreadyConfirmed: true };
-    if (entry.status === 'pending' && !(await lotGuardHolds(db, lots.guard))) continue;
-    throw new MileageV6Error(
-      'mileage_entry_invalid_transition',
-      '取り消された記録は確定できません',
-      409,
-    );
+    // 書けなかった。取消済み・確定済みなら次の読み直しでその理由で返し、確定待ちのままならやり直す。
   }
   throw new MileageV6Error(
     'mileage_lots_busy',
@@ -422,10 +419,11 @@ export async function voidMileageLedgerEntry(
       );
     for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
       const lots = await reversedGrantLotWrite(db, entry.id, { sql: 'idempotency_key = ?', binds: [idempotencyKey] });
+      // 山の計画の guard は同じ batch の先頭で読み、書いた時に合っていたかを見分ける。
       const results = lots
-        ? await db.batch([insert(lots.guard), ...lots.statements])
-        : [await insert(null).run()];
-      if (Number(results[0]?.meta?.changes ?? 0) === 1) {
+        ? await db.batch([guardProbe(db, lots.guard), insert(lots.guard), ...lots.statements])
+        : [null, await insert(null).run()];
+      if (Number(results[1]?.meta?.changes ?? 0) === 1) {
         return { entry, reversalEntryId: reversalId, replayed: false };
       }
       const raced = await db
@@ -436,7 +434,8 @@ export async function voidMileageLedgerEntry(
         await voidGrantLotForEntry(db, entry.id);
         return { entry, reversalEntryId: raced.id, replayed: true };
       }
-      if (!lots || await lotGuardHolds(db, lots.guard)) {
+      // 書いた時に山の計画が合っていたのに書けなかった時だけ、残高が足りなかったと決める。合っていなければやり直す。
+      if (!lots || guardHeld(results[0])) {
         throw new MileageV6Error(
           'insufficient_balance',
           '利用可能な残高が足りないため取消できません',

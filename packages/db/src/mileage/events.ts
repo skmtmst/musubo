@@ -4,7 +4,7 @@ import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersion
 import { resolveMileageSource } from './source.js';
 import { guardedValues } from './conversion-decision.js';
 import {
-  grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, writeWithLotPlan, type SqlPart,
+  grantLotCreated, grantLotWrite, guardHeld, guardProbe, LOT_PLAN_TRIES, reversedGrantLotWrite, writeWithLotPlan, type SqlPart,
 } from './reversal-lots.js';
 
 
@@ -212,11 +212,11 @@ async function postReversalWithLots(
       await insert().run();
       return;
     }
-    await db.batch([insert(lots.guard), ...lots.statements]);
+    const results = await db.batch([guardProbe(db, lots.guard), insert(lots.guard), ...lots.statements]);
     const written = await db.prepare(`SELECT 1 AS found FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
       .bind(programId, idempotencyKey).first();
-    // 書けた、またはほかの条件（成果の判断が変わった等）で止まった時は、ここで終える。
-    if (written || await lotGuardHolds(db, lots.guard)) return;
+    // 書けた、または書いた時に山の計画が合っていたのに、ほかの条件（成果の判断が変わった等）で止まった時は、ここで終える。
+    if (written || guardHeld(results[0])) return;
   }
   throw new Error('MILEAGE_LOTS_BUSY');
 }
