@@ -48,7 +48,7 @@ import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api';
-import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, previewExpiry, friendLabel, friendNames, historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName, previewSlots, rankDetail, rewardNote, settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap, withSlotCount } from './display';
+import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, previewExpiry, friendLabel, friendNames, grantPlacementNote, historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName, previewSlots, rankDetail, rewardNote, settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap, withSlotCount } from './display';
 import { BonusDialog, MultiplierDialog, PhotoDialog, RankDialog, ReasonDialog, RewardDialog } from './dialogs';
 import { storeStampCard } from './store-card'
 import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput, tierChain } from './tiers'
@@ -559,10 +559,10 @@ function VisitStampsScreen() {
     busyLock.current = true
     setBusy({ kind: 'grant' })
     try {
-      await visitStampsApi.grant(payload.cardId, { accountId, friendId: payload.friendId, count: payload.count, reason: payload.reason, requestId: write.requestId, source: payload.source })
+      const granted = await visitStampsApi.grant(payload.cardId, { accountId, friendId: payload.friendId, count: payload.count, reason: payload.reason, requestId: write.requestId, source: payload.source })
       replyUnsettledWrite(write, null)
       if (!alive()) return
-      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。`)
+      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`)
       setCount(1); setMemo('')
       await loadLog()
     } catch (caught) {

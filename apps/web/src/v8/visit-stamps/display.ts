@@ -265,3 +265,12 @@ export function settingsIssue(name: string, s: VisitStampSettings): { field: Sta
 export function settingsProblem(name: string, s: VisitStampSettings): string | null {
   return settingsIssue(name, s)?.message ?? null
 }
+
+/**
+ * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
+ * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
+ */
+export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean }> | undefined): string {
+  if (!grantedTo?.some(p => !p.current)) return ''
+  return grantedTo.map(p => p.current ? `今のカード（${p.ordinal}枚目）に${p.count}個` : `${p.ordinal}枚目のカードに${p.count}個`).join('、') + '付きました。'
+}
