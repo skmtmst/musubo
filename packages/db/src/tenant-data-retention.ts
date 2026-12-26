@@ -105,9 +105,30 @@ export function retentionCutoff(now: string | Date = new Date()): string {
  */
 export function tenantDueForPurgeCondition(alias = 'tenants'): string {
   return `${alias}.data_purged_at IS NULL
-          AND ${tenantContractEndedCondition(alias, '<', '?')}
+          AND ${tenantRetentionExpiredCondition(alias)}`;
+}
+
+function tenantRetentionExpiredCondition(alias: string): string {
+  return `${tenantContractEndedCondition(alias, '<', '?')}
           AND (julianday(${alias}.purge_requested_at) <= julianday(?)
                OR julianday(${alias}.retention_anchor_at) < julianday(?))`;
+}
+
+/** 完了済みの印がある会社は、通常のcronの対象と分けて個別承認を求める。 */
+export function tenantPersonalReprocessCondition(alias = 'tenants'): string {
+  return `${tenantPurgeFinishedCondition(alias)} AND ${tenantRetentionExpiredCondition(alias)}`;
+}
+
+/** 呼出元で個別承認を確認した時だけ使う。会社と前回完了印の両方を照合し、同じ承認の再利用を拒む。 */
+export async function reopenApprovedTenantPersonalPurge(
+  db: D1Database, approval: { tenantId: string; previousPurgedAt: string }, now: string,
+): Promise<boolean> {
+  if (!approval.tenantId || !Number.isFinite(Date.parse(approval.previousPurgedAt))) return false;
+  const result = await db.prepare(`UPDATE tenants SET data_purged_at=NULL,updated_at=?
+    WHERE id=? AND data_purged_at=? AND julianday(data_purged_at)<julianday(?)
+      AND ${tenantPersonalReprocessCondition()}`)
+    .bind(now, approval.tenantId, approval.previousPurgedAt, now, ...tenantDueForPurgeParams(now)).run();
+  return result.meta.changes === 1;
 }
 
 /**

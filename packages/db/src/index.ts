@@ -1366,3 +1366,4 @@ export { PERSONAL_DATA_COLUMNS, personalEmptyValue, personalColumnIsEmpty, perso
 export type { PersonalColumn, PersonalEmpty } from './personal-data-columns.js';
 
 export { inspectTenantPersonalData, inspectPersonalDataMarkers } from './personal-data-inspection.js';
+export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } from './tenant-data-retention.js';

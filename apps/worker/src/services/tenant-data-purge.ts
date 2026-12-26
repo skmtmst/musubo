@@ -5,6 +5,7 @@ import {
   expireBillingInvoiceArchives,
   personalStaffProtection,
   protectedPersonalStaffCondition,
+  reopenApprovedTenantPersonalPurge,
   listTenantsDueForPurge,
   markExpiredTrialRetentionAnchors,
   markTenantDataPurged,
@@ -141,6 +142,7 @@ export interface TenantDataPurgeEnv {
 }
 
 export interface TenantDataPurgeResult {
+  reprocessAccepted?: boolean;
   /** 無料体験が切れていて保存起点を入れた統括の数。 */
   personalDataDisabled: boolean;
   clearedRows: number;
@@ -329,7 +331,7 @@ function deleteFailureCode(error: unknown): string {
 
 export async function processTenantDataPurge(
   env: TenantDataPurgeEnv,
-  options: { now?: string } = {},
+  options: { now?: string; reprocessApproval?: { tenantId: string; previousPurgedAt: string } } = {},
 ): Promise<TenantDataPurgeResult> {
   const now = options.now ? toJstString(new Date(options.now)) : toJstString(new Date());
 
@@ -347,8 +349,14 @@ export async function processTenantDataPurge(
   // 無料体験の終了はStripeから通知が来ないので、ここで拾って起点を入れる。
   const anchoredTrials = await markExpiredTrialRetentionAnchors(env.DB, now);
 
+  const reprocessAccepted = options.reprocessApproval
+    ? env.TENANT_PERSONAL_DATA_PURGE_ENABLED === 'true'
+      && await reopenApprovedTenantPersonalPurge(env.DB, options.reprocessApproval, now)
+    : undefined;
+
   const tenants = await listTenantsDueForPurge(env.DB, { now, limit: TENANTS_PER_RUN });
   const result: TenantDataPurgeResult = {
+    ...(reprocessAccepted === undefined ? {} : {reprocessAccepted}),
     personalDataDisabled: env.TENANT_PERSONAL_DATA_PURGE_ENABLED !== 'true',
     clearedRows: 0, protectedStaff: 0, missingArchiveItems: 0,
     anchoredTrials,

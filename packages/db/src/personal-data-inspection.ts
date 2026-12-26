@@ -1,13 +1,15 @@
 import textColumns from './personal-data-text-columns.json';
 import { PERSONAL_DATA_COLUMNS, personalTenantScope, personalDirtyCondition, protectedPersonalStaffCondition } from './personal-data-columns.js';
 import { RETENTION_TABLES, purgeKeepReferencedCondition, ownerTraceKeepCondition } from './data-retention-tables.js';
-import { tenantDueForPurgeCondition, tenantDueForPurgeParams } from './tenant-data-retention.js';
+import { tenantDueForPurgeCondition, tenantDueForPurgeParams, tenantPersonalReprocessCondition } from './tenant-data-retention.js';
 
 /** 値を返さない読み取り専用の点検。現在の参照関係での件数であり、前段の削除で変わり得る。 */
 export async function inspectTenantPersonalData(db:D1Database,tenantId:string,now=new Date().toISOString(),offset=0) {
   const tables=Object.keys(PERSONAL_DATA_COLUMNS).sort();
-  const due=await db.prepare(`SELECT id,CASE WHEN ${tenantDueForPurgeCondition()} THEN 1 ELSE 0 END AS due FROM tenants WHERE id=?`)
-    .bind(...tenantDueForPurgeParams(now),tenantId).first<{id:string;due:number}>();
+  const due=await db.prepare(`SELECT id,data_purged_at,CASE WHEN ${tenantDueForPurgeCondition()} THEN 1 ELSE 0 END AS due,
+    CASE WHEN ${tenantPersonalReprocessCondition()} THEN 1 ELSE 0 END AS reprocess FROM tenants WHERE id=?`)
+    .bind(...tenantDueForPurgeParams(now),...tenantDueForPurgeParams(now),tenantId)
+    .first<{id:string;due:number;reprocess:number;data_purged_at:string|null}>();
   if(!due)return null;
   const protectedStaff=await db.prepare(`SELECT count(*) AS n FROM staff_members WHERE tenant_id=? AND ${protectedPersonalStaffCondition('staff_members.id')}`)
     .bind(tenantId).first<{n:number}>();
@@ -24,7 +26,8 @@ export async function inspectTenantPersonalData(db:D1Database,tenantId:string,no
   }
   const archives=await db.prepare(`SELECT count(*) AS count,SUM(CASE WHEN line_items_json IS NULL THEN 1 ELSE 0 END) AS missing_items
     FROM billing_invoice_archives WHERE tenant_id=?`).bind(tenantId).first<{count:number;missing_items:number|null}>();
-  return {tenantId,due:due.due===1,protectedStaff:protectedStaff?.n??0,archives:archives?.count??0,
+  return {tenantId,due:due.due===1,targetKind:due.reprocess===1?'reapproval_required':due.due===1?'first_purge':'not_due',
+    previousPurgedAt:due.data_purged_at,protectedStaff:protectedStaff?.n??0,archives:archives?.count??0,
     missingArchiveItems:archives?.missing_items??0,rows,nextOffset:offset+20<tables.length?offset+20:null};
 }
 
