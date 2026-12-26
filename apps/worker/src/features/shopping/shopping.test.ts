@@ -25,7 +25,7 @@ const product = () => ({ id: 'gid://shopify/Product/1', title: '見本の商品'
 const cart = () => ({ id: 'gid://shopify/Cart/x', checkoutUrl: `https://${SHOP}/checkouts/x`, cost: { subtotalAmount: { amount: '1600.0' }, totalAmount: { amount: String(world.total) } },
   lines: { nodes: [{ quantity: 2, merchandise: { id: VARIANT } }] }, deliveryGroups: { nodes: world.shipping ? [{ selectedDeliveryOption: null, deliveryOptions: [{ title: '通常配送', estimatedCost: { amount: '870.0' } }] }] : [] } });
 const order = () => ({ id: ORDER, name: '#1001', createdAt: '2026-12-26T10:00:00Z', cancelledAt: null, displayFinancialStatus: world.financial, displayFulfillmentStatus: 'UNFULFILLED', statusPageUrl: `https://${SHOP}/orders/1`,
-  currentTotalPriceSet: { shopMoney: { amount: '2470.0' } }, currentSubtotalPriceSet: { shopMoney: { amount: '1600.0' } }, lineItems: { nodes: [{ name: '見本の商品', quantity: 2, image: null }] },
+  currentTotalPriceSet: { shopMoney: { amount: '2470.0' } }, currentSubtotalPriceSet: { shopMoney: { amount: '1600.0' } }, totalShippingPriceSet: { shopMoney: { amount: '870.0' } }, shippingLine: { title: '通常配送' }, lineItems: { nodes: [{ name: '見本の商品', quantity: 2, image: null, discountedTotalSet: { shopMoney: { amount: '1600.0' } } }] },
   fulfillments: [{ id: 'gid://shopify/Fulfillment/5', trackingInfo: [{ company: 'Yamato (JA)', number: '0000-0000', url: 'https://track.example/0' }] }] });
 const installation = () => ({ activeSubscriptions: world.fee ? [{ status: 'ACTIVE', lineItems: [{ id: 'gid://shopify/AppSubscriptionLineItem/1', plan: { pricingDetails: { __typename: 'AppUsagePricing' } } }] }] : [] });
 
@@ -260,7 +260,7 @@ describe('注文の知らせ', () => {
     expect(world.pushes[0]).toMatchObject({ to: 'Uf' });
     expect(world.pushes[0]!.text).toContain('ご注文ありがとうございます');
     expect((await data(await liff('cart'))).lines).toEqual([]);
-    expect(await data(await liff(`result?attempt=${attempt}`))).toMatchObject({ number: '#1001', state: 'preparing' });
+    expect(await data(await liff(`result?attempt=${attempt}`))).toMatchObject({ number: '#1001', waiting: false, subtotal: 1600, shipping: 870, shippingName: '通常配送', total: 2470, lines: [{ name: '見本の商品', quantity: 2, amount: 1600 }] });
     expect((await data(await liff('orders'))).orders).toMatchObject([{ number: '#1001', total: 2470, items: [{ name: '見本の商品', quantity: 2 }] }]);
     expect((await data(await liff('orders', { user: 'Uf2' }))).orders).toEqual([]);
     expect(await data(await liff(`result?attempt=${attempt}`, { user: 'Uf2' }))).toBeNull();

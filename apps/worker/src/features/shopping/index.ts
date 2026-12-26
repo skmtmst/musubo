@@ -7,5 +7,5 @@ export {
 } from './connection.js';
 export { cartOf, keepDelivery, MAX_QUANTITY, openCustomer, readDelivery, savedDelivery, setCartItem, type ShoppingCustomer } from './customers.js';
 export { acceptShopifyEvent, runShoppingEvents } from './events.js';
-export { readOrders, toPastOrder } from './orders.js';
+export { readOrders, toPastOrder, toPlacedOrder } from './orders.js';
 export { validShopifyQuery, validShopifyWebhook } from './signature.js';

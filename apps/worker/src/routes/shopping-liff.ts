@@ -3,7 +3,7 @@ import type { Env } from '../worker-env.js';
 import { logger } from '@line-crm/shared/server';
 import {
   accountConnection, cartOf, keepDelivery, MAX_QUANTITY, openCheckout, openCustomer, quoteOrder, readCartLines, readCatalog, readDelivery, readOrders, readShopStatus, savedDelivery, setCartItem,
-  shoppingConfig, ShoppingError, toPastOrder, type ShoppingConfig, type ShoppingConnectionRow, type ShoppingCustomer,
+  shoppingConfig, ShoppingError, toPastOrder, toPlacedOrder, type ShoppingConfig, type ShoppingConnectionRow, type ShoppingCustomer,
 } from '../features/shopping/index.js';
 import { resolveAccountIdFromLiff, verifyCallerLineUserId } from './booking/identity.js';
 import { shoppingAllowed } from './shopping.js';
@@ -46,7 +46,11 @@ shoppingLiff.get('/api/liff/shopping/catalog', async (c) => {
 
 shoppingLiff.get('/api/liff/shopping/cart', async (c) => {
   const { config, row, customer } = await shopper(c);
-  const [lines, delivery] = await Promise.all([readCartLines(c.env, config, row, cartOf(customer)), savedDelivery(c.env, customer)]);
+  const items = cartOf(customer);
+  const [lines, delivery] = await Promise.all([readCartLines(c.env, config, row, items), savedDelivery(c.env, customer)]);
+  // お店が消した商品は、カートからも外す。残すと、いつまでも支払いへ進めない。
+  const gone = items.find((item) => !lines.some((line) => line.variant.id === item.v));
+  if (gone) await setCartItem(c.env.DB, customer, gone.v, 0, false, Date.now()).catch(() => undefined);
   return c.json({ success: true, data: { lines, delivery } });
 });
 
@@ -81,7 +85,7 @@ shoppingLiff.get('/api/liff/shopping/result', async (c) => {
   const attempt = c.req.query('attempt') ?? '';
   const known = await c.env.DB.prepare('SELECT order_id FROM shopping_orders WHERE connection_id=? AND customer_ref=? AND attempt=?').bind(row.id, customer.ref, attempt).first<{ order_id: string }>();
   const [order] = known ? await readOrders(c.env, config, row, [known.order_id]) : [];
-  return c.json({ success: true, data: order ? toPastOrder(order) : null });
+  return c.json({ success: true, data: order ? toPlacedOrder(order) : null });
 });
 
 shoppingLiff.get('/api/liff/shopping/orders', async (c) => {

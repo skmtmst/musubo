@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { AddressControls, ChoiceInput, FieldError, LiffFieldLabel, TextInput } from '../../components/forms/controls.js';
+import { AddressFields } from '../../components/form-address-fields.js';
+import { ChoiceInput, FieldError, LiffFieldLabel, TextInput } from '../../components/forms/controls.js';
 import ActionGroup from '../../components/ui/action-group.js';
 import Badge from '../../components/ui/badge.js';
 import BottomBar from '../../components/ui/bottom-bar.js';
@@ -11,7 +12,7 @@ import LiffHeader from '../../components/ui/liff-header.js';
 import PrivacyNote from '../../components/ui/privacy-note.js';
 import StatusView from '../../components/ui/status-view.js';
 import styles from './shopping.module.css';
-import { cartCount, cartTotal, yen, type CartLine, type Delivery, type OrderState, type OrderSummary, type PastOrder, type ShopProduct, type ShopVariant } from './types.js';
+import { cartCount, cartTotal, yen, type CartLine, type Delivery, type OrderQuote, type OrderState, type PastOrder, type PlacedOrder, type ShopProduct, type ShopVariant } from './types.js';
 
 function Frame({ title, storeName, onBack, action, children, bar }: { title: string; storeName: string; onBack?: () => void; action?: { label: string; onClick: () => void }; children: ReactNode; bar?: ReactNode }) {
   return (
@@ -83,17 +84,17 @@ export function OrderHistory({ storeName, orders, failed = false, onBack, onOpen
 
 /** 商品の一覧。売り切れも並べ、詳細で確かめられるようにする。 */
 export function ProductList({ storeName, collections, selected, products, cart, onCollection, onOpen, onCart, onOrders }: {
-  storeName: string; onOrders: () => void; collections: string[]; selected: string; products: ShopProduct[]; cart: CartLine[];
-  onCollection: (name: string) => void; onOpen: (product: ShopProduct) => void; onCart: () => void;
+  storeName: string; onOrders: () => void; collections: Array<{ id: string; name: string }>; /** 空は「すべて」。 */ selected: string; products: ShopProduct[]; cart: CartLine[];
+  onCollection: (id: string) => void; onOpen: (product: ShopProduct) => void; onCart: () => void;
 }) {
   const count = cartCount(cart);
   return (
     <Frame title="ショッピング" storeName={storeName} action={{ label: '注文履歴', onClick: onOrders }} bar={count > 0 && (
       <Button onClick={onCart}>カートを見る（{count}点・{yen(cartTotal(cart))}）</Button>
     )}>
-      {collections.length > 1 && (
+      {collections.length > 0 && (
         <div className={styles.chips} role="radiogroup" aria-label="商品の種類">
-          {collections.map((name) => <Button key={name} variant="chip" role="radio" aria-checked={name === selected} onClick={() => onCollection(name)}>{name}</Button>)}
+          {[{ id: '', name: 'すべて' }, ...collections].map(({ id, name }) => <Button key={id} variant="chip" role="radio" aria-checked={id === selected} onClick={() => onCollection(id)}>{name}</Button>)}
         </div>
       )}
       {products.length === 0 ? <StatusView icon="info" title="商品は準備中です" /> : (
@@ -135,8 +136,8 @@ function Counter({ value, max, onChange, label }: { value: number; max: number |
 }
 
 /** 商品の詳細。種類と数を選び、カートへ入れる。 */
-export function ProductDetail({ storeName, product, variant, quantity, busy = false, onVariant, onQuantity, onAdd, onBack }: {
-  storeName: string; product: ShopProduct; variant: ShopVariant; quantity: number; busy?: boolean;
+export function ProductDetail({ storeName, product, variant, quantity, taxesIncluded = true, busy = false, error, onVariant, onQuantity, onAdd, onBack }: {
+  storeName: string; product: ShopProduct; variant: ShopVariant; quantity: number; taxesIncluded?: boolean; busy?: boolean; error?: string;
   onVariant: (variant: ShopVariant) => void; onQuantity: (value: number) => void; onAdd: () => void; onBack: () => void;
 }) {
   const photos = useRef<HTMLDivElement>(null);
@@ -145,13 +146,14 @@ export function ProductDetail({ storeName, product, variant, quantity, busy = fa
     <Frame title="商品" storeName={storeName} onBack={onBack} bar={variant.available
       ? <Button busy={busy} onClick={onAdd}>カートに入れる（{yen(variant.price * quantity)}）</Button>
       : <Button disabled>売り切れです</Button>}>
+      {error && <FieldError>{error}</FieldError>}
       <div ref={photos} className={styles.heroPhotos} onScroll={(event) => setPhoto(Math.round(event.currentTarget.scrollLeft / event.currentTarget.clientWidth))}>
         {product.images.length ? product.images.map((src, index) => <div key={src + index} className={styles.heroPhoto}><img src={src} alt={index === 0 ? product.name : ''} /></div>) : <div className={styles.heroPhoto}><NoPhoto /></div>}
       </div>
       {product.images.length > 1 && <div className={styles.dots} aria-hidden="true">{product.images.map((src, index) => <span key={src + index} className={`${styles.dot} ${index === photo ? styles.dotOn : ''}`} />)}</div>}
       <div>
         <h1 className="text-lg leading-7 font-bold text-ink">{product.name}</h1>
-        <p className="mt-1 flex flex-wrap items-baseline gap-x-2"><Price variant={variant} large /><span className="text-xs text-liff-sub">税込</span></p>
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2"><Price variant={variant} large /><span className="text-xs text-liff-sub">{taxesIncluded ? '税込' : '税別'}</span></p>
       </div>
       {product.variants.length > 1 && (
         <section aria-label="種類">
@@ -182,20 +184,20 @@ function Sums({ rows, total }: { rows: Array<[string, string]>; total?: number }
 }
 
 /** カート。支払いの直前に在庫を確かめ直し、足りない物はここで知らせる。 */
-export function Cart({ storeName, lines, notice, savedDelivery = false, onQuantity, onRemove, onNext, onBack }: {
-  storeName: string; lines: CartLine[]; notice?: string; /** 保存したお届け先があり、入力の段を飛ばせる。 */ savedDelivery?: boolean; onQuantity: (index: number, value: number) => void; onRemove: (index: number) => void; onNext: () => void; onBack: () => void;
+export function Cart({ storeName, lines, notice, savedDelivery = false, busy = false, onQuantity, onRemove, onNext, onBack }: {
+  storeName: string; lines: CartLine[]; notice?: string; busy?: boolean; /** 保存したお届け先があり、入力の段を飛ばせる。 */ savedDelivery?: boolean; onQuantity: (index: number, value: number) => void; onRemove: (index: number) => void; onNext: () => void; onBack: () => void;
 }) {
   if (lines.length === 0) {
     return <Frame title="カート" storeName={storeName} onBack={onBack}><StatusView icon="info" title="カートは空です" body="商品を選んで、カートに入れてください。" action={{ label: '商品を見る', onClick: onBack }} /></Frame>;
   }
   return (
-    <Frame title="カート" storeName={storeName} onBack={onBack} bar={<Button onClick={onNext}>{savedDelivery ? 'ご注文の確認へ進む' : 'お届け先へ進む'}</Button>}>
+    <Frame title="カート" storeName={storeName} onBack={onBack} bar={<Button busy={busy} onClick={onNext}>{savedDelivery ? 'ご注文の確認へ進む' : 'お届け先へ進む'}</Button>}>
       {notice && <FieldError>{notice}</FieldError>}
       <Card>
         <div className={styles.lines}>
           {lines.map((line, index) => (
             <div key={line.variant.id} className={styles.line}>
-              <div className={styles.thumb}><img src={line.product.images[0]} alt="" /></div>
+              <div className={styles.thumb}>{line.product.images[0] ? <img src={line.product.images[0]} alt="" /> : <NoPhoto />}</div>
               <div className="min-w-0">
                 <p className="text-[13px] leading-5 font-semibold text-ink">{line.product.name}</p>
                 {variantName(line) && <p className="text-xs text-liff-sub">{variantName(line)}</p>}
@@ -215,8 +217,8 @@ export function Cart({ storeName, lines, notice, savedDelivery = false, onQuanti
 }
 
 /** お名前と住所。入れた内容は Shopify の支払い画面へ渡し、もう一度入れずに済むようにする。 */
-export function DeliveryForm({ storeName, value, errors = {}, busy = false, remember, saved = false, onRemember, onChange, onLookup, onNext, onBack }: {
-  storeName: string; value: Delivery; errors?: Partial<Record<keyof Delivery, string>>; busy?: boolean; /** 次回のために保存することへの同意。 */ remember: boolean; /** すでに保存したお届け先を直している。 */ saved?: boolean; onRemember: (value: boolean) => void; onChange: (value: Delivery) => void; onLookup: () => void; onNext: () => void; onBack: () => void;
+export function DeliveryForm({ storeName, value, errors = {}, error, busy = false, remember, saved = false, onRemember, onChange, onNext, onBack }: {
+  storeName: string; value: Delivery; errors?: Partial<Record<keyof Delivery, string>>; error?: string; busy?: boolean; /** 次回のために保存することへの同意。 */ remember: boolean; /** すでに保存したお届け先を直している。 */ saved?: boolean; onRemember: (value: boolean) => void; onChange: (value: Delivery) => void; onNext: () => void; onBack: () => void;
 }) {
   const text = (key: keyof Delivery, label: string, props: { type?: string; autoComplete?: string; inputMode?: 'tel' | 'email' } = {}) => (
     <div>
@@ -227,10 +229,11 @@ export function DeliveryForm({ storeName, value, errors = {}, busy = false, reme
   );
   return (
     <Frame title="お届け先" storeName={storeName} onBack={onBack} bar={<Button busy={busy} onClick={onNext}>内容を確かめる</Button>}>
+      {error && <FieldError>{error}</FieldError>}
       <Card>
         <div className={styles.fields}>
           <div className={styles.two}>{text('lastName', '姓', { autoComplete: 'family-name' })}{text('firstName', '名', { autoComplete: 'given-name' })}</div>
-          <AddressControls errors={errors} draft={value} onChange={(next) => onChange({ ...value, ...next })} onLookup={onLookup} />
+          <AddressFields name="address" errors={errors} draft={value} onChange={(_, next) => onChange({ ...value, ...(next as Partial<Delivery>) })} />
           {text('phone', '電話番号', { type: 'tel', inputMode: 'tel', autoComplete: 'tel' })}
           {text('email', 'メールアドレス', { type: 'email', inputMode: 'email', autoComplete: 'email' })}
         </div>
@@ -247,13 +250,13 @@ export function DeliveryForm({ storeName, value, errors = {}, busy = false, reme
   );
 }
 
-function OrderLines({ lines }: { lines: CartLine[] }) {
+function OrderLines({ lines }: { lines: PlacedOrder['lines'] }) {
   return (
     <div className="px-3.5 py-2">
-      {lines.map((line) => (
-        <p key={line.variant.id} className="flex justify-between gap-3 py-1 text-[13px] leading-5 text-ink">
-          <span className="min-w-0">{line.product.name}{variantName(line) ? `（${variantName(line)}）` : ''} × {line.quantity}</span>
-          <span className="liff-num shrink-0">{yen(line.variant.price * line.quantity)}</span>
+      {lines.map((line, index) => (
+        <p key={line.name + index} className="flex justify-between gap-3 py-1 text-[13px] leading-5 text-ink">
+          <span className="min-w-0">{line.name} × {line.quantity}</span>
+          <span className="liff-num shrink-0">{yen(line.amount)}</span>
         </p>
       ))}
     </div>
@@ -262,12 +265,12 @@ function OrderLines({ lines }: { lines: CartLine[] }) {
 
 /** 支払いの前の確認。ここから同じ LINE の画面のまま、Shopify の支払い画面へ移る。 */
 export function Confirm({ storeName, order, delivery, saved = false, busy = false, blocked = false, error, legalUrl, onContact, onPay, onEdit, onBack }: {
-  storeName: string; order: Omit<OrderSummary, 'number'>; delivery: Delivery; saved?: boolean; busy?: boolean; /** このお届け先へは送れない。 */ blocked?: boolean; error?: string; /** Shopify に登録した特定商取引法の表示。 */ legalUrl: string; onContact: () => void; onPay: () => void; onEdit: () => void; onBack: () => void;
+  storeName: string; order: Omit<OrderQuote, 'legalUrl'>; delivery: Delivery; saved?: boolean; busy?: boolean; /** このお届け先へは送れない。 */ blocked?: boolean; error?: string; /** Shopify に登録した特定商取引法の表示。 */ legalUrl: string | null; onContact: () => void; onPay: () => void; onEdit: () => void; onBack: () => void;
 }) {
   return (
     <Frame title="ご注文の確認" storeName={storeName} onBack={onBack} bar={blocked ? <Button onClick={onEdit}>お届け先を変える</Button> : <Button busy={busy} onClick={onPay}>お支払いへ進む（{yen(order.total)}）</Button>}>
       {error && <FieldError>{error}</FieldError>}
-      <Card><OrderLines lines={order.lines} /><Sums rows={[['小計', yen(order.subtotal)], [blocked ? '送料' : `送料（${order.shippingName}）`, blocked ? '—' : yen(order.shipping)]]} total={blocked ? undefined : order.total} /></Card>
+      <Card><OrderLines lines={order.lines.map((line) => ({ name: `${line.product.name}${variantName(line) ? `（${variantName(line)}）` : ''}`, quantity: line.quantity, amount: line.variant.price * line.quantity }))} /><Sums rows={[['小計', yen(order.subtotal)], [blocked ? '送料' : `送料（${order.shippingName}）`, blocked ? '—' : yen(order.shipping)]]} total={blocked ? undefined : order.total} /></Card>
       <Card>
         <div className="flex items-start justify-between gap-3 p-3.5">
           <div className="min-w-0 text-[13px] leading-6 text-ink">
@@ -280,17 +283,18 @@ export function Confirm({ storeName, order, delivery, saved = false, busy = fals
         </div>
       </Card>
       {!blocked && <p className="text-xs leading-5 text-liff-sub">次の画面で、お支払い方法を選びます。カードの番号は、お店にも musubo にも残りません。</p>}
-      <div className="flex flex-wrap justify-center gap-x-5 gap-y-2"><Button variant="link" href={legalUrl}>特定商取引法に基づく表示</Button><Button variant="link" onClick={onContact}>お店に問い合わせる</Button></div>
+      <div className="flex flex-wrap justify-center gap-x-5 gap-y-2">{legalUrl && <Button variant="link" href={legalUrl}>特定商取引法に基づく表示</Button>}<Button variant="link" onClick={onContact}>お店に問い合わせる</Button></div>
     </Frame>
   );
 }
 
 /** 注文を受け付けた後。Shopify からの知らせを受けて出す。 */
-export function Done({ storeName, order, waiting = false, onShop, onClose }: { storeName: string; order: OrderSummary; /** 振込・コンビニなど、入金がこれからの注文。 */ waiting?: boolean; onShop: () => void; onClose: () => void }) {
+export function Done({ storeName, order, onShop, onClose }: { storeName: string; order: PlacedOrder; onShop: () => void; onClose: () => void }) {
+  const { waiting } = order;
   return (
     <Frame title="ご注文の完了" storeName={storeName} bar={<ActionGroup equalWidth><Button variant="secondary" onClick={onShop}>買い物を続ける</Button><Button onClick={onClose}>トークへ戻る</Button></ActionGroup>}>
       <StatusView large icon={waiting ? 'clock' : 'check'} tone={waiting ? 'wait' : 'success'} title={waiting ? 'ご注文を受け付けました' : 'ご注文ありがとうございます'} body={`注文番号 ${order.number}\n${waiting ? 'お支払いがまだです。\nお支払いの方法は、お店からのメールをご確認ください。' : 'ご注文の内容は、トークでもお知らせします。'}`} />
-      <Card><OrderLines lines={order.lines} /><Sums rows={[['小計', yen(order.subtotal)], [`送料（${order.shippingName}）`, yen(order.shipping)]]} total={order.total} /></Card>
+      <Card><OrderLines lines={order.lines} /><Sums rows={[['小計', yen(order.subtotal)], [order.shippingName ? `送料（${order.shippingName}）` : '送料', yen(order.shipping)]]} total={order.total} /></Card>
     </Frame>
   );
 }
@@ -301,7 +305,7 @@ export function Loading({ storeName }: { storeName: string }) {
 }
 
 /** 支払いの結果を待つ・やめた・読めない時。 */
-export function Notice({ storeName, kind, onAction, onCart, onOrders }: { storeName: string; kind: 'checking' | 'slow' | 'left' | 'failed' | 'closed'; /** 公開を止めている間も、これまでの注文は見られるようにする。 */ onOrders?: () => void; /** 支払わずに戻った時だけ渡す。 */ onCart?: () => void; onAction: () => void }) {
+export function Notice({ storeName, kind, busy = false, error, onAction, onCart, onOrders }: { storeName: string; busy?: boolean; error?: string; kind: 'checking' | 'slow' | 'left' | 'failed' | 'closed'; /** 公開を止めている間も、これまでの注文は見られるようにする。 */ onOrders?: () => void; /** 支払わずに戻った時だけ渡す。 */ onCart?: () => void; onAction: () => void }) {
   const view = {
     checking: { icon: 'clock', tone: 'wait', title: 'お支払いを確かめています', body: 'このまま少しお待ちください。', action: undefined },
     slow: { icon: 'clock', tone: 'wait', title: 'お支払いの確認に時間がかかっています', body: 'もう一度お支払いをしないでください。\n確認できたら、トークでお知らせします。', action: 'トークへ戻る' },
@@ -309,5 +313,5 @@ export function Notice({ storeName, kind, onAction, onCart, onOrders }: { storeN
     failed: { icon: 'wifi-off', tone: 'neutral', title: '商品を読み込めませんでした', body: '通信状況を確認して、もう一度お試しください。', action: 'もう一度読み込む' },
     closed: { icon: 'info', tone: 'muted', title: 'ただいま準備中です', body: 'お店の準備ができるまで、少しお待ちください。', action: undefined },
   }[kind] as { icon: 'clock' | 'info' | 'wifi-off'; tone: 'wait' | 'muted' | 'neutral'; title: string; body: string; action?: string };
-  return <Frame title="ショッピング" storeName={storeName} onBack={onCart} action={onOrders && { label: '注文履歴', onClick: onOrders }}><StatusView icon={view.icon} tone={view.tone} title={view.title} body={view.body} action={view.action ? { label: view.action, onClick: onAction } : undefined} />{onCart && <div className="flex justify-center"><Button variant="text-action" onClick={onCart}>カートを見る</Button></div>}</Frame>;
+  return <Frame title="ショッピング" storeName={storeName} onBack={onCart} action={onOrders && { label: '注文履歴', onClick: onOrders }}>{error && <FieldError>{error}</FieldError>}<StatusView icon={view.icon} tone={view.tone} title={view.title} body={view.body} action={view.action ? { label: view.action, onClick: onAction, busy } : undefined} />{onCart && <div className="flex justify-center"><Button variant="text-action" onClick={onCart}>カートを見る</Button></div>}</Frame>;
 }

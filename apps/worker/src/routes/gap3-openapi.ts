@@ -8,6 +8,21 @@ const entries:readonly (readonly [string,string,string,string])[]=[
  ["GET", "/api/ai-connect/request", "つなぐ前の確認", "申し込みの形を確かめ、アプリの名前・戻り先・断る時のURLを返す。"],
  ["POST", "/api/ai-connect/approve", "AIとの接続の許可", "ownerのみ。mcp.connectionの本人再確認。申し込みの値とexpiryDays。1分だけ使える合言葉を付けた戻り先を返す。"],
  ["POST", "/api/ai-connect/connections/{id}/stop", "AIとの接続を止める", "owner/admin/統括運用担当。expectedVersion必須。代理は理由必須。"],
+ ["GET", "/api/shopping/connection", "Shopifyとのつながり", "owner/admin/統括運用担当。account_id必須。お店の名前・利用料の承認・特定商取引法の表示・公開・見せる商品。鍵は返さない。"],
+ ["POST", "/api/shopping/connection/install", "Shopifyをつなぎ始める", "owner/adminのみ。30分だけ使える入口のURLを返す。代理は不可。"],
+ ["PUT", "/api/shopping/connection", "ショッピングの公開と見せる商品", "owner/adminのみ。body:{published,collectionId}。利用料の承認と特定商取引法の表示がそろうまで公開は409。"],
+ ["DELETE", "/api/shopping/connection", "Shopifyの連携を解除", "owner/adminのみ。鍵・カート・保存した住所を消し、Shopifyからもアプリを外す。"],
+ ["GET", "/api/shopping/start", "Shopifyのインストールの画面へ", "公開。つなぎ始めの札を確かめ、同じブラウザに持たせてからShopifyへ送る。"],
+ ["GET", "/api/shopping/open", "Shopifyから開く入口", "公開。Shopifyの署名と札を確かめ、許可の画面へ送る。"],
+ ["GET", "/api/shopping/callback", "Shopifyで許可された後", "公開。Shopifyの署名・札・印を確かめ、利用料の承認か管理画面へ送る。"],
+ ["POST", "/api/shopping/webhooks", "Shopifyからの合図", "公開。Shopifyの署名で確かめる。注文の中身は残さない。"],
+ ["GET", "/api/liff/shopping/catalog", "ショッピングの商品", "LINEの本人確認。liffId必須。query:collection,after。Shopifyから読んだ商品を返す。"],
+ ["GET", "/api/liff/shopping/cart", "ショッピングのカート", "LINEの本人確認。本人のカートと、保存したお届け先を返す。"],
+ ["POST", "/api/liff/shopping/cart", "カートの数を決める", "LINEの本人確認。body:{variantId,quantity,add}。0で外す。同時の変更は409。"],
+ ["POST", "/api/liff/shopping/quote", "注文の見積もり", "LINEの本人確認。body:{delivery,remember}。送料まで入った合計を返す。rememberの時だけお届け先を暗号で残す。"],
+ ["POST", "/api/liff/shopping/checkout", "支払いの画面を開く", "LINEの本人確認。body:{delivery,total}。合計が変わっていたら409。"],
+ ["GET", "/api/liff/shopping/result", "支払いの結果", "LINEの本人確認。query:attempt。注文が届くまではnull。"],
+ ["GET", "/api/liff/shopping/orders", "注文履歴", "LINEの本人確認。本人の注文だけを、開くたびにShopifyから読む。"],
  ["POST", "/api/ai-inputs/open", "AIが用意した入力を開く", "店に入れて画面の権限がある人だけ。24時間・未保存のみ。body:{id}。"],
  ["POST", "/api/ai-inputs/claim", "AIの入力の保存を始める", "同時に保存できるのは1人だけ。body:{id,index}。"],
  ["POST", "/api/ai-inputs/settle", "AIの入力の保存を終える", "保存できたか・やめたかを記録する。body:{id,claim,saved}。"],
@@ -98,7 +113,7 @@ const entries:readonly (readonly [string,string,string,string])[]=[
 export const gap3Paths:Record<string,Record<string,unknown>>={};
 for(const [method,path,summary,description]of entries){
  const parameters:Array<Record<string,unknown>>=[...path.matchAll(/\{([^}]+)\}/g)].map(m=>({name:m[1],in:'path',required:true,schema:{type:'string'}}));
- const liff=path.startsWith('/api/liff/'),signed=path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook';
+ const liff=path.startsWith('/api/liff/'),signed=path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||/^\/api\/shopping\/(?:start|open|callback|webhooks)$/.test(path);
  if(liff)parameters.push({name:'liffId',in:'query',required:true,schema:{type:'string'}});
  else if(!signed&&!path.startsWith('/api/hq/')&&!path.startsWith('/api/me/')&&!path.startsWith('/api/line-accounts/')&&!path.startsWith('/api/ai-inputs/')&&path!=='/api/ai-connect/request')parameters.push({name:'account_id',in:'query',required:true,schema:{type:'string'}});
  (gap3Paths[path]??={})[method.toLowerCase()]={tags:['Gap3'],summary,description,parameters,responses,...(liff?{security:[{liffIdToken:[]}]}:signed?{security:[]}:{}),...(['POST','PUT'].includes(method)?{requestBody:{description:'入力・必須ヘッダはdescriptionを参照',content:{'application/json':{schema:{type:'object'}}}}}:{})};

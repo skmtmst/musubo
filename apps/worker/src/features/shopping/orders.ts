@@ -10,10 +10,11 @@ interface Tracking { company: string | null; number: string | null; url: string 
 export interface ShopOrder {
   id: string; name: string; createdAt: string; cancelledAt: string | null; displayFinancialStatus: string | null; displayFulfillmentStatus: string; statusPageUrl: string | null;
   currentTotalPriceSet: { shopMoney: { amount: string } }; currentSubtotalPriceSet: { shopMoney: { amount: string } };
-  lineItems: { nodes: Array<{ name: string; quantity: number; image: { url: string } | null }> };
+  totalShippingPriceSet: { shopMoney: { amount: string } }; shippingLine: { title: string } | null;
+  lineItems: { nodes: Array<{ name: string; quantity: number; image: { url: string } | null; discountedTotalSet: { shopMoney: { amount: string } } }> };
   fulfillments: Array<{ id: string; trackingInfo: Tracking[] }>;
 }
-const ORDER = 'id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus statusPageUrl currentTotalPriceSet{shopMoney{amount}} currentSubtotalPriceSet{shopMoney{amount}} lineItems(first:20){nodes{name quantity image{url(transform:{maxWidth:200})}}} fulfillments(first:20){id trackingInfo(first:1){company number url}}';
+const ORDER = 'id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus statusPageUrl currentTotalPriceSet{shopMoney{amount}} currentSubtotalPriceSet{shopMoney{amount}} totalShippingPriceSet{shopMoney{amount}} shippingLine{title} lineItems(first:20){nodes{name quantity image{url(transform:{maxWidth:200})} discountedTotalSet{shopMoney{amount}}}} fulfillments(first:20){id trackingInfo(first:1){company number url}}';
 const yen = (value: { shopMoney: { amount: string } }): number => Math.round(Number(value.shopMoney.amount));
 const PAID = ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'];
 export const isAwaiting = (order: ShopOrder): boolean => !PAID.includes(order.displayFinancialStatus ?? '');
@@ -53,6 +54,13 @@ export function toPastOrder(order: ShopOrder): PastOrder {
     trackingUrl: state === 'shipped' ? httpsUrl(order.fulfillments.flatMap((item) => item.trackingInfo).find((info) => info.url)?.url) : null,
   };
 }
+
+export interface PlacedOrder { number: string; waiting: boolean; lines: Array<{ name: string; quantity: number; amount: number }>; subtotal: number; shipping: number; shippingName: string; total: number }
+/** 支払いから戻った画面に出す、受け付けた注文。 */
+export const toPlacedOrder = (order: ShopOrder): PlacedOrder => ({
+  number: order.name, waiting: isAwaiting(order), subtotal: goodsTotal(order), shipping: yen(order.totalShippingPriceSet), shippingName: order.shippingLine?.title ?? '', total: yen(order.currentTotalPriceSet),
+  lines: order.lineItems.nodes.map((item) => ({ name: item.name, quantity: item.quantity, amount: yen(item.discountedTotalSet) })),
+});
 
 /** トークへ送るカードの元。発送は、その1回分の番号だけを見る。 */
 export function toOrderEvent(order: ShopOrder, kind: 'confirmed' | 'paid' | 'shipped' | 'cancelled', fulfillmentId: string): EcEvent {
