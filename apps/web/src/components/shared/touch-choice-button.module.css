@@ -1,0 +1,97 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-height: 44px;
+  min-width: var(--space-48);
+  padding: 0 var(--space-10);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-board);
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: var(--space-48);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.grow {
+  flex: 1 1 0;
+}
+
+@media (hover: hover) {
+  .chip:hover:not(:disabled):not([aria-disabled='true']):not(.chipSelected) {
+    background: var(--color-canvas-sunken);
+  }
+  .card:hover:not(:disabled):not([aria-disabled='true']):not(.cardSelected) {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.chip:focus-visible,
+.card:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.chipSelected {
+  font-weight: 700;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  border-color: var(--color-accent-deep);
+  box-shadow: inset 0 0 0 1px var(--color-accent-deep);
+}
+
+.cardSelected {
+  background: var(--color-accent-soft);
+  border: 1.5px solid var(--color-accent-border);
+}
+
+.unavailable {
+  cursor: not-allowed;
+  background: var(--color-shell);
+  color: var(--color-ink-secondary);
+  box-shadow: none;
+}
+}
+
+/* globals.css の素の button[aria-pressed='true'] 指定より部品自身の選択色・枠を優先する。 */
+html:root .chip.chipSelected:not([data-permission-locked]):not(:disabled):not([aria-disabled='true']) {
+  font-weight: 700;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  border-color: var(--color-accent-deep);
+  box-shadow: inset 0 0 0 1px var(--color-accent-deep);
+}
+
+html:root .card.cardSelected:not([data-permission-locked]):not(:disabled):not([aria-disabled='true']) {
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-accent-border);
+  box-shadow: none;
+}
+
+html:root :is(.chip, .card).unavailable:is(:disabled, [aria-disabled='true']) {
+  background: var(--color-shell);
+  color: var(--color-ink-secondary);
+}

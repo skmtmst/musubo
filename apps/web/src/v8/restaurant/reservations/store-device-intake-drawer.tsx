@@ -15,10 +15,13 @@ import {
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import Drawer from '@/components/shared/drawer'
+import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
+import { ToggleField } from '@/components/shared/toggle'
+import TouchChoiceButton from '@/components/shared/touch-choice-button'
 import { describeApiFailure, isSaveConflict, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { isStoreDeviceNetworkError } from '@/lib/store-device-network'
 import {
@@ -628,26 +631,21 @@ export default function StoreDeviceIntakeDrawer({
             </Button>
           </div>
           <div className={styles.footerRight}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={canToggleLine && notifyLine}
+            <ToggleField
+              size="touch"
+              checked={canToggleLine && notifyLine}
               disabled={!canToggleLine || saving || busy}
-              className={styles.lineSwitch}
-              title={
+              disabledReason={
                 !canToggleLine
                   ? '電話予約でLINE連携済みの友だちを選んだときだけ送れます'
                   : undefined
               }
-              onClick={() => {
-                if (canToggleLine) setNotifyLine((prev) => !prev)
+              onChange={(next) => {
+                if (canToggleLine) setNotifyLine(next)
               }}
             >
-              <span className={styles.switchTrack} aria-hidden="true">
-                <span className={styles.switchThumb} />
-              </span>
-              <span>LINEで確認を送る</span>
-            </button>
+              LINEで確認を送る
+            </ToggleField>
             <Button
               type="button"
               presentation="restaurant"
@@ -671,9 +669,9 @@ export default function StoreDeviceIntakeDrawer({
           <div className={styles.fieldGroup}>
             <span className={styles.fieldLabel}>受付の種類</span>
             <div className={styles.choices}>
-              <button
-                type="button"
-                className={`${styles.choice} ${styles.choiceGrow} ${kind === 'phone' ? styles.choicePicked : ''}`}
+              <TouchChoiceButton
+                grow
+                selected={kind === 'phone'}
                 onClick={() => {
                   setKind('phone')
                   setNotifyLine(false)
@@ -681,10 +679,10 @@ export default function StoreDeviceIntakeDrawer({
               >
                 <Phone size={16} aria-hidden="true" />
                 <span>電話予約</span>
-              </button>
-              <button
-                type="button"
-                className={`${styles.choice} ${styles.choiceGrow} ${kind === 'walk_in' ? styles.choicePicked : ''}`}
+              </TouchChoiceButton>
+              <TouchChoiceButton
+                grow
+                selected={kind === 'walk_in'}
                 onClick={() => {
                   setKind('walk_in')
                   setDateYmd(todayYmd)
@@ -694,7 +692,7 @@ export default function StoreDeviceIntakeDrawer({
               >
                 <UserRoundPlus size={16} aria-hidden="true" />
                 <span>いま来店（飛び込み）</span>
-              </button>
+              </TouchChoiceButton>
             </div>
           </div>
 
@@ -704,37 +702,36 @@ export default function StoreDeviceIntakeDrawer({
               <span className={styles.badgeRequired}>必須</span>
             </span>
             <div className={styles.choices}>
-              <button
-                type="button"
-                className={`${styles.choice} ${dateYmd === todayYmd ? styles.choicePicked : ''}`}
+              <TouchChoiceButton
+                selected={dateYmd === todayYmd}
                 onClick={() => {
                   setDateYmd(todayYmd)
                   setShowCustomDate(false)
                 }}
               >
                 {`今日 ${mdWeek(todayDate)}`}
-              </button>
-              <button
-                type="button"
+              </TouchChoiceButton>
+              <TouchChoiceButton
+                selected={dateYmd === tomorrowYmd}
                 disabled={kind === 'walk_in'}
-                className={`${styles.choice} ${dateYmd === tomorrowYmd ? styles.choicePicked : ''} ${kind === 'walk_in' ? styles.choiceFull : ''}`}
+                disabledReason={kind === 'walk_in' ? '飛び込み来店は今日のみ選べます' : undefined}
                 onClick={() => {
                   setDateYmd(tomorrowYmd)
                   setShowCustomDate(false)
                 }}
               >
                 {`明日 ${mdWeek(tomorrowDate)}`}
-              </button>
-              <button
-                type="button"
+              </TouchChoiceButton>
+              <TouchChoiceButton
+                selected={showCustomDate || (dateYmd !== todayYmd && dateYmd !== tomorrowYmd)}
                 disabled={kind === 'walk_in'}
-                className={`${styles.choice} ${showCustomDate || (dateYmd !== todayYmd && dateYmd !== tomorrowYmd) ? styles.choicePicked : ''} ${kind === 'walk_in' ? styles.choiceFull : ''}`}
+                disabledReason={kind === 'walk_in' ? '飛び込み来店は今日のみ選べます' : undefined}
                 onClick={() => setShowCustomDate((prev) => !prev)}
               >
                 {dateYmd !== todayYmd && dateYmd !== tomorrowYmd
                   ? mdWeek(new Date(`${dateYmd}T00:00:00+09:00`))
                   : '別の日を選ぶ'}
-              </button>
+              </TouchChoiceButton>
             </div>
             {showCustomDate && kind === 'phone' ? (
               <div className={styles.inlineDatePicker}>
@@ -759,47 +756,41 @@ export default function StoreDeviceIntakeDrawer({
             </span>
             <div className={styles.choices}>
               {[1, 2, 3, 4, 5].map((n) => (
-                <button
+                <TouchChoiceButton
                   key={n}
-                  type="button"
-                  className={`${styles.choice} ${guestCount === n && !showGuestStepper ? styles.choicePicked : ''}`}
+                  selected={guestCount === n && !showGuestStepper}
                   onClick={() => {
                     setGuestCount(n)
                     setShowGuestStepper(false)
                   }}
                 >
                   {`${n}名`}
-                </button>
+                </TouchChoiceButton>
               ))}
-              <button
-                type="button"
-                className={`${styles.choice} ${guestCount >= 6 || showGuestStepper ? styles.choicePicked : ''}`}
+              <TouchChoiceButton
+                selected={guestCount >= 6 || showGuestStepper}
                 onClick={() => {
                   if (guestCount < 6) setGuestCount(6)
                   setShowGuestStepper(true)
                 }}
               >
                 {guestCount >= 6 ? `${guestCount}名` : '6名〜'}
-              </button>
+              </TouchChoiceButton>
               {showGuestStepper || guestCount >= 6 ? (
                 <span className={styles.stepperRow}>
-                  <button
-                    type="button"
-                    className={styles.choice}
+                  <TouchChoiceButton
                     aria-label="人数を1名減らす"
                     onClick={() => setGuestCount((prev) => Math.max(1, prev - 1))}
                   >
                     <Minus size={16} aria-hidden="true" />
-                  </button>
+                  </TouchChoiceButton>
                   <span className={styles.stepperCount}>{`${guestCount}名`}</span>
-                  <button
-                    type="button"
-                    className={styles.choice}
+                  <TouchChoiceButton
                     aria-label="人数を1名増やす"
                     onClick={() => setGuestCount((prev) => Math.min(100, prev + 1))}
                   >
                     <Plus size={16} aria-hidden="true" />
-                  </button>
+                  </TouchChoiceButton>
                 </span>
               ) : null}
             </div>
@@ -812,9 +803,9 @@ export default function StoreDeviceIntakeDrawer({
             </span>
             <div className={styles.choices}>
               {kind === 'walk_in' ? (
-                <button type="button" className={`${styles.choice} ${styles.choicePicked}`}>
+                <TouchChoiceButton selected>
                   {`いま ${nowHm}（すぐ案内）`}
-                </button>
+                </TouchChoiceButton>
               ) : dayLoadError ? (
                 <Notice
                   tone="danger"
@@ -837,17 +828,16 @@ export default function StoreDeviceIntakeDrawer({
                 <span className={styles.badgeOptional}>この日に受付できる時間枠がありません</span>
               ) : (
                 timeSlots.map((slot) => (
-                  <button
+                  <TouchChoiceButton
                     key={slot.time}
-                    type="button"
-                    aria-disabled={!slot.available || undefined}
-                    className={`${styles.choice} ${!slot.available ? styles.choiceFull : selectedTime === slot.time ? styles.choicePicked : ''}`}
+                    selected={slot.available && selectedTime === slot.time}
+                    disabledReason={!slot.available ? 'この時間帯は満席のため選べません' : undefined}
                     onClick={() => {
                       if (slot.available) setSelectedTime(slot.time)
                     }}
                   >
                     {slot.available ? slot.time : `${slot.time} 満席`}
-                  </button>
+                  </TouchChoiceButton>
                 ))
               )}
             </div>
@@ -859,38 +849,38 @@ export default function StoreDeviceIntakeDrawer({
               <span className={styles.badgeOptional}>{kind === 'walk_in' ? '自動または空席を選択' : '任意'}</span>
             </span>
             <div className={styles.choices}>
-              <button
-                type="button"
-                className={`${styles.choice} ${tableChoice === 'auto' ? styles.choicePicked : ''}`}
+              <TouchChoiceButton
+                selected={tableChoice === 'auto'}
                 onClick={() => setTableChoice('auto')}
               >
                 {recommendedCandidate ? recommendedCandidate.autoLabel : '自動で選ぶ'}
-              </button>
+              </TouchChoiceButton>
               {seatCandidates.slice(0, 6).map((candidate) => (
-                <button
+                <TouchChoiceButton
                   key={candidate.key}
-                  type="button"
-                  className={`${styles.choice} ${tableChoice === candidate.tableId ? styles.choicePicked : ''}`}
+                  selected={tableChoice === candidate.tableId}
                   onClick={() => setTableChoice(candidate.tableId)}
                 >
                   {candidate.chipLabel}
-                </button>
+                </TouchChoiceButton>
               ))}
             </div>
           </div>
         </div>
 
         <div className={styles.intakeColumn}>
-          <div className={styles.fieldGroup}>
-            <label className={styles.fieldLabel} htmlFor="store-device-intake-phone">
-              <span>電話番号でLINE友だちを探す</span>
-              <span className={styles.badgeOptional}>任意・下4桁でも検索</span>
-            </label>
+          <Field
+            label="電話番号でLINE友だちを探す"
+            labelSize="touch"
+            contentGap={6}
+            htmlFor="store-device-intake-phone"
+            optionalText="任意・下4桁でも検索"
+          >
             <SaveErrorField names={['customerPhone', 'customer_phone']}>
               <TextField
                 id="store-device-intake-phone"
                 type="tel"
-                className={styles.textInput}
+                presentation="touch"
                 placeholder="例：090-0000-1234 または 下4桁"
                 value={phoneInput}
                 onChange={(event) => {
@@ -916,10 +906,10 @@ export default function StoreDeviceIntakeDrawer({
                     friend.friendAllergyValues,
                   )
                   return (
-                    <button
+                    <TouchChoiceButton
                       key={friend.lineUid}
-                      type="button"
-                      className={`${styles.friendCard} ${picked ? styles.friendCardPicked : ''}`}
+                      variant="card"
+                      selected={picked}
                       onClick={() => {
                         if (picked) {
                           setSelectedFriend(null)
@@ -965,30 +955,29 @@ export default function StoreDeviceIntakeDrawer({
                         </div>
                       </div>
                       {picked ? <StatusBadge tone="success">選択中</StatusBadge> : null}
-                    </button>
+                    </TouchChoiceButton>
                   )
                 })}
               </div>
             ) : null}
-          </div>
+          </Field>
 
-          <div className={styles.fieldGroup}>
-            <label className={styles.fieldLabel} htmlFor="store-device-intake-name">
-              <span>お名前</span>
-              {kind === 'phone' ? (
-                <span className={styles.badgeRequired}>必須</span>
-              ) : (
-                <span className={styles.badgeOptional}>任意（空欄時はウォークイン）</span>
-              )}
-            </label>
+          <Field
+            label="お名前"
+            labelSize="touch"
+            contentGap={6}
+            htmlFor="store-device-intake-name"
+            required={kind === 'phone'}
+            optionalText={kind === 'phone' ? undefined : '任意（空欄時はウォークイン）'}
+            error={nameMissingError ? 'お名前を入力してください。' : undefined}
+          >
             <SaveErrorField names={['customerName', 'customer_name']}>
               <TextField
                 ref={nameInputRef}
                 id="store-device-intake-name"
                 type="text"
+                presentation="touch"
                 invalid={nameMissingError}
-                className={`${styles.textInput} ${nameMissingError ? styles.textInputInvalid : ''}`}
-                aria-invalid={nameMissingError || undefined}
                 placeholder={kind === 'walk_in' ? 'お名前（省略時はウォークイン）' : 'お名前を入力'}
                 value={customerName}
                 onChange={(event) => {
@@ -998,10 +987,7 @@ export default function StoreDeviceIntakeDrawer({
                 }}
               />
             </SaveErrorField>
-            {nameMissingError ? (
-              <p className={styles.fieldErrorText}>お名前を入力してください。</p>
-            ) : null}
-          </div>
+          </Field>
 
           {kind === 'phone' ? (
             <div className={styles.fieldGroup}>
@@ -1010,22 +996,20 @@ export default function StoreDeviceIntakeDrawer({
                 <span className={styles.badgeOptional}>任意</span>
               </span>
               <div className={styles.choices}>
-                <button
-                  type="button"
-                  className={`${styles.choice} ${courseId === '' ? styles.choicePicked : ''}`}
+                <TouchChoiceButton
+                  selected={courseId === ''}
                   onClick={() => setCourseId('')}
                 >
                   席のみ
-                </button>
+                </TouchChoiceButton>
                 {activeCourses.map((course) => (
-                  <button
+                  <TouchChoiceButton
                     key={course.id}
-                    type="button"
-                    className={`${styles.choice} ${courseId === course.id ? styles.choicePicked : ''}`}
+                    selected={courseId === course.id}
                     onClick={() => setCourseId(course.id)}
                   >
                     {course.name}
-                  </button>
+                  </TouchChoiceButton>
                 ))}
               </div>
             </div>
@@ -1039,34 +1023,31 @@ export default function StoreDeviceIntakeDrawer({
               </StatusBadge>
             </span>
             <div className={styles.choices}>
-              <button
-                type="button"
-                className={`${styles.choice} ${isNoneSelected ? styles.choicePicked : ''}`}
+              <TouchChoiceButton
+                selected={isNoneSelected}
                 onClick={() => toggleAllergyOption('なし')}
               >
                 アレルギーなし（確認済み）
-              </button>
+              </TouchChoiceButton>
               {PRIMARY_ALLERGY_CHIPS.map((item) => {
                 const picked = allergies.some((entry) => normalizeAllergen(entry.value) === normalizeAllergen(item))
                 return (
-                  <button
+                  <TouchChoiceButton
                     key={item}
-                    type="button"
-                    className={`${styles.choice} ${picked ? styles.choicePicked : ''}`}
+                    selected={picked}
                     onClick={() => toggleAllergyOption(item)}
                   >
                     {item}
-                  </button>
+                  </TouchChoiceButton>
                 )
               })}
-              <button
-                type="button"
-                className={`${styles.choice} ${showOtherAllergy ? styles.choicePicked : ''}`}
+              <TouchChoiceButton
+                selected={showOtherAllergy}
                 onClick={() => setShowOtherAllergy((prev) => !prev)}
               >
                 <Plus size={15} aria-hidden="true" />
                 <span>その他</span>
-              </button>
+              </TouchChoiceButton>
             </div>
             {showOtherAllergy ? (
               <>
@@ -1076,14 +1057,13 @@ export default function StoreDeviceIntakeDrawer({
                       (entry) => normalizeAllergen(entry.value) === normalizeAllergen(item),
                     )
                     return (
-                      <button
+                      <TouchChoiceButton
                         key={item}
-                        type="button"
-                        className={`${styles.choice} ${picked ? styles.choicePicked : ''}`}
+                        selected={picked}
                         onClick={() => toggleAllergyOption(item)}
                       >
                         {item}
-                      </button>
+                      </TouchChoiceButton>
                     )
                   })}
                 </div>
@@ -1091,7 +1071,7 @@ export default function StoreDeviceIntakeDrawer({
                   <SaveErrorField names={['allergies']}>
                     <TextField
                       type="text"
-                      className={styles.textInput}
+                      presentation="touch"
                       aria-label="その他のアレルギー品目"
                       placeholder="その他の品目を入力"
                       value={otherAllergyInput}

@@ -64,6 +64,7 @@ export function Field({
   readOnly = false,
   optional,
   optionalAppearance,
+  optionalText,
   labelHidden = false,
   labelWrap,
   labelSize = 'standard',
@@ -100,10 +101,12 @@ export function Field({
   /** 任意の入力欄。既存の OptionalBadge をラベルの横に置く。 */
   optional?: boolean
   optionalAppearance?: 'parentheses'
+  /** ラベル横に任意の補足語を添える欄（例：「任意・下4桁でも検索」）。渡したときは既定の任意札に代えて表示する。 */
+  optionalText?: ReactNode
   /** 探す欄など自身に読み上げ名がある欄では、視覚上のラベル行を省く。 */
   labelHidden?: boolean
   labelWrap?: boolean
-  labelSize?: 'standard' | 'compact' | 'section'
+  labelSize?: 'standard' | 'compact' | 'section' | 'touch'
   note?: ReactNode
   error?: ReactNode
   /** 既存の欄が使っている理由のIDを保つ。省略すると部品が作る。 */
@@ -266,7 +269,11 @@ export function Field({
               何も伝わらない。 */}
         </label>
         {!readOnly && actualRequired && <RequiredBadge />}
-        {!readOnly && optional !== false && !actualRequired && <OptionalBadge appearance={optionalAppearance} />}
+        {!readOnly && !actualRequired && optionalText !== undefined ? (
+          <span aria-hidden="true" className={styles.optionalText}>{optionalText}</span>
+        ) : !readOnly && optional !== false && !actualRequired ? (
+          <OptionalBadge appearance={optionalAppearance} />
+        ) : null}
         {readOnly ? <span className={styles.optional}>変更できません</span> : null}
         {hasHelp ? (
           <HelpTip label={`${helpLabel ?? (typeof shownLabel === 'string' ? shownLabel : 'この欄')}の説明`}>

@@ -64,8 +64,8 @@ function useControlA11y(props: {
  */
 export const TextField = forwardRef<
   HTMLInputElement,
-  ControlOwnProps & { controlHeight?: 'tall' | 'xl'; bordered?: boolean; padding?: 'none' | 'xs' | 'sm' | 'compact' | 'md' | 'lg' } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
->(function TextField({ textSize, monospace, tone, radius, lineHeight, controlHeight, bordered, padding, derived, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
+  ControlOwnProps & { controlHeight?: 'tall' | 'xl'; presentation?: 'touch'; bordered?: boolean; padding?: 'none' | 'xs' | 'sm' | 'compact' | 'md' | 'lg' } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
+>(function TextField({ textSize, monospace, tone, radius, lineHeight, controlHeight, presentation, bordered, padding, derived, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
   const a11y = useControlA11y({ id, invalid, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired })
   const access = useTextControlAccess<HTMLInputElement>({ disabled: rest.disabled, lockedReason, canChangeNow }, ref, a11y['aria-describedby'])
   return (
@@ -79,6 +79,7 @@ export const TextField = forwardRef<
       data-radius={radius}
       data-leading={lineHeight}
       data-control-height={controlHeight}
+      data-presentation={presentation}
       data-bordered={bordered || undefined}
       data-padding={padding}
       data-input-field

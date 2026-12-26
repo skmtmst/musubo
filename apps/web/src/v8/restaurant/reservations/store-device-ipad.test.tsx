@@ -1214,4 +1214,58 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
     const secondPatch = onSave.mock.calls[1]![0]
     expect(secondPatch.customerPhone).toBe('08099991111')
   })
+
+  it('予約を入れるDrawerは選択状態の aria-pressed、6名以上の増減、名前未入力の理由表示、飛び込み時の翌日無効理由を保つ', async () => {
+    const createSpy = vi.spyOn(restaurantTestApi, 'createReservation')
+    render(
+      <StoreDeviceIntakeDrawer
+        open
+        accountId="account-shibuya"
+        storeId="store-shibuya"
+        tables={sampleTables}
+        courses={[priceStrippedCourse]}
+        currentDayYmd="2026-10-01"
+        currentDayReservations={[]}
+        currentOpeningHours={[{ weekday: 4, periods: [{ opensAt: '18:00', closesAt: '23:00' }] }]}
+        preset={{ date: '2026-10-01', time: '19:30' }}
+        busy={false}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    )
+
+    // 選択中状態は aria-pressed で伝わる
+    expect(screen.getByRole('button', { name: '電話予約' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '2名' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '4名' }))
+    expect(screen.getByRole('button', { name: '4名' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '2名' }).getAttribute('aria-pressed')).toBe('false')
+
+    // 6名〜で増減ステッパーが開き、人数を増減できる
+    fireEvent.click(screen.getByRole('button', { name: '6名〜' }))
+    fireEvent.click(screen.getByRole('button', { name: '人数を1名増やす' }))
+    expect(screen.getAllByText('7名').length).toBeGreaterThanOrEqual(1)
+    fireEvent.click(screen.getByRole('button', { name: '人数を1名減らす' }))
+    expect(screen.getAllByText('6名').length).toBeGreaterThanOrEqual(1)
+
+    // 電話予約で名前が空のまま確定すると欄が赤くなり理由が出る
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }))
+    expect(createSpy).not.toHaveBeenCalled()
+    const nameInput = screen.getByLabelText('お名前')
+    expect(nameInput.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('お名前を入力してください。')).toBeTruthy()
+
+    // 名前を入力すると赤表示が消える
+    fireEvent.change(nameInput, { target: { value: '見本 鈴木' } })
+    expect(screen.queryByText('お名前を入力してください。')).toBeNull()
+
+    // 飛び込み来店に切り替えると翌日は選べず、焦点で理由の吹き出しが出る
+    fireEvent.click(screen.getByRole('button', { name: /いま来店（飛び込み）/ }))
+    const tomorrowBtn = screen.getByRole('button', { name: /^明日/ })
+    expect(tomorrowBtn.getAttribute('aria-disabled')).toBe('true')
+    act(() => {
+      fireEvent.focus(tomorrowBtn)
+    })
+    expect(screen.getByRole('tooltip').textContent).toBe('飛び込み来店は今日のみ選べます')
+  })
 })
