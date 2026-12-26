@@ -90,6 +90,14 @@ describe('統合ユーザーの失敗と0件（WEB322）', () => {
     expect(kpis).not.toContain('0人')
   })
 
+  it('一覧の200応答の形が欠けていても画面ごと落ちず読み込み失敗を出す', async () => {
+    fixture.list.mockResolvedValue({ success: true, data: [] as never })
+    render(<UsersV8 />)
+    expect(await screen.findByText('統合ユーザーを読み込めませんでした')).toBeTruthy()
+    expect(screen.queryByText('条件に合う人はいません')).toBeNull()
+    expect(screen.getByText('—人')).toBeTruthy()
+  })
+
   it('集計の失敗を表示し、画面の再試行で実値0と紐付く友だちを取得する', async () => {
     fixture.list.mockResolvedValue({ success: true, data: { rows: [], total: 0 } })
     fixture.stats.mockRejectedValueOnce(new Error('down')).mockResolvedValue({
@@ -170,5 +178,19 @@ describe('統合ユーザーのCSV（WEB323）', () => {
     expect(created).toHaveBeenCalledTimes(1)
     const blob = (created.mock.calls[0] as unknown as [Blob])[0]
     expect(await blob.text()).toContain('人1')
+  })
+
+  it('CSV書き出しの200応答の形が欠けていても落ちず書き出し失敗を案内する', async () => {
+    const created = vi.fn(() => 'blob:x')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: created, revokeObjectURL: () => undefined }))
+    fixture.list
+      .mockResolvedValueOnce({ success: true, data: { rows: [person('1')], total: 1 } })
+      .mockResolvedValueOnce({ success: true, data: { rows: [person('1')] } as never })
+    const { result } = renderHook(() => useMergedUsers())
+    await waitFor(() => expect(result.current.total).toBe(1))
+    await act(async () => { await result.current.exportCsv() })
+    expect(fixture.list).toHaveBeenCalledTimes(2)
+    expect(created).not.toHaveBeenCalled()
+    expect(result.current.exportError).toBe('CSVを書き出せませんでした。時間をおいてやり直してください。')
   })
 })
