@@ -5543,6 +5543,20 @@
       "column": "line_account_id"
     }
   },
+  "visit_stamp_group_stores": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "visit_stamp_transfers": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "visit_stamp_holder_aliases": {
     "category": "purge",
     "scope": {

@@ -6,7 +6,11 @@ export function visitStampDarkInk(color: string): boolean {
 export type VisitStampTier = 'normal' | 'silver' | 'gold';
 export const VISIT_STAMP_TIERS: readonly VisitStampTier[] = ['normal', 'silver', 'gold'];
 export const VISIT_STAMP_TIER_LABELS: Record<VisitStampTier, string> = { normal: 'ノーマル', silver: 'シルバー', gold: 'ゴールド' };
-export interface VisitStampReward { id: string; name: string; stamps: number }
+export interface VisitStampReward {
+  id: string; name: string; stamps: number;
+  /** 共通カードの特典を使える店。無しは全部の店。店だけの特典は、その店だけが入る。 */
+  accountIds?: string[];
+}
 export interface VisitStampMultiplier {
   name?: string; active?: boolean; multiplier: number; from?: string; to?: string; weekdays?: number[];
   startMinute?: number; endMinute?: number;
@@ -100,3 +104,29 @@ export type VisitStampFailureCode='legacy_correction_expired'|'legacy_correction
 export interface VisitStampAllocation {id:string;issuedCardId:string|null;legacyMemberId:string|null;delta:number;sourceDelta:number;unavailableReason:'source_card_expired'|'source_card_revoked'|null;kind:'award'|'receipt'|'reverse'|'restore'|'legacy_transfer';originalAllocationId:string|null;operationId:string;occurredAt:string}
 
 export interface VisitStampAllocationPage {items:VisitStampAllocation[];nextCursor:string|null}
+
+/** 共通カードで、統括が決める「店が変えてよい範囲」。 */
+export interface VisitStampGroupPolicy {
+  /** 1個にする金額の下と上（円）。 */
+  minAmountUnit: number; maxAmountUnit: number;
+  /** 来店1回で1個を許すか。 */
+  allowVisitMode: boolean;
+  /** 店だけの特典を許すか。 */
+  allowStoreRewards: boolean;
+  /** 倍率とボーナスを入れて1回に押せる上限。 */
+  maxStampsPerVisit: number;
+}
+/** 共通カードを使う店が独自に決めるたまり方・ボーナス・店だけの特典。見た目・期限・ランクは統括のカードに従う。 */
+export type VisitStampStoreRules = Pick<VisitStampSettings, 'mode' | 'amountUnit' | 'maxPerVisit' | 'maxStackedStamps' | 'stackingOrder' | 'stampInterval' | 'firstVisitBonus' | 'receiptBonus' | 'multipliers' | 'rankMultipliers'> & { rewards: VisitStampReward[] };
+export type VisitStampTransferMode = 'move' | 'zero';
+export interface VisitStampGroupStore { accountId: string; rules: VisitStampStoreRules; transferMode: VisitStampTransferMode; version: number; joinedAt: string }
+/** 店ごとの月の数。押したスタンプの個数と、使った特典の件数。 */
+export interface VisitStampGroupStat { accountId: string; given: number; used: number }
+/** 統括が作る・変える共通カード。 */
+export interface VisitStampGroupCardInput {
+  name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; expectedVersion: number;
+  stores: Array<{ accountId: string; transferMode: VisitStampTransferMode }>;
+}
+export interface VisitStampGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; stores: VisitStampGroupStore[] }
+/** 店の画面に出す共通カード。ほかの店の名前や決まりは入れない。 */
+export interface VisitStampStoreGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; store: VisitStampGroupStore }

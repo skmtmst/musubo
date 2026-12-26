@@ -9925,7 +9925,7 @@ CREATE TABLE visit_stamp_cards (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
  settings_json TEXT NOT NULL CHECK(json_valid(settings_json)), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
  write_token TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now'))
-, reward_rule TEXT NOT NULL DEFAULT 'balance' CHECK(reward_rule IN('balance','milestone')), series_id TEXT REFERENCES visit_stamp_cards(id) CHECK(series_id IS NULL OR series_id<>id), is_current INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN(0,1)));
+, reward_rule TEXT NOT NULL DEFAULT 'balance' CHECK(reward_rule IN('balance','milestone')), series_id TEXT REFERENCES visit_stamp_cards(id) CHECK(series_id IS NULL OR series_id<>id), is_current INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN(0,1)), group_policy_json TEXT CHECK(group_policy_json IS NULL OR json_valid(group_policy_json)));
 
 CREATE TABLE visit_stamp_checkouts (
  kind TEXT NOT NULL CHECK(kind IN ('restaurant','booking')), visit_id TEXT NOT NULL, line_account_id TEXT NOT NULL,
@@ -9938,6 +9938,19 @@ CREATE TABLE visit_stamp_entries (
  actor_id TEXT, reason TEXT NOT NULL, idempotency_key TEXT NOT NULL, original_id TEXT UNIQUE REFERENCES visit_stamp_entries(id),
  visit_key TEXT, expires_at TEXT, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now')),
  UNIQUE(card_id,friend_id,idempotency_key)
+);
+
+CREATE TABLE visit_stamp_group_stores (
+  line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+  card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  rules_json TEXT NOT NULL CHECK(json_valid(rules_json)),
+  previous_card_id TEXT REFERENCES visit_stamp_cards(id),
+  -- links＝外した時に元へ戻す店のカードのつながり、chain＝数を移す元の種類のカード（ノーマルから順）。
+  previous_links_json TEXT NOT NULL DEFAULT '{"links":[],"chain":[]}' CHECK(json_valid(previous_links_json)),
+  transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('move','zero')),
+  version INTEGER NOT NULL DEFAULT 1,
+  joined_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT(datetime('now'))
 );
 
 CREATE TABLE visit_stamp_holder_aliases (
@@ -10038,6 +10051,20 @@ CREATE TABLE visit_stamp_staff_pins (
  line_account_id TEXT NOT NULL REFERENCES line_accounts(id), staff_id TEXT NOT NULL REFERENCES staff_members(id),
  salt TEXT NOT NULL, hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, locked_until TEXT,
  updated_at TEXT NOT NULL DEFAULT(datetime('now')), PRIMARY KEY(line_account_id,staff_id)
+);
+
+CREATE TABLE visit_stamp_transfers (
+  id TEXT PRIMARY KEY,
+  reason TEXT NOT NULL CHECK(reason IN ('store_card','same_person')),
+  from_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  from_friend_id TEXT NOT NULL,
+  to_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  to_friend_id TEXT NOT NULL,
+  line_account_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(amount>=0),
+  occasion TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(from_card_id,from_friend_id,occasion)
 );
 
 CREATE TABLE visit_stamp_visit_queue (
@@ -12999,6 +13026,8 @@ CREATE INDEX visit_stamp_editions ON visit_stamp_cards(series_id,version);
 
 CREATE INDEX visit_stamp_entry_allocations ON visit_stamp_issue_allocations(entry_id);
 
+CREATE INDEX visit_stamp_group_stores_card ON visit_stamp_group_stores(card_id);
+
 CREATE INDEX visit_stamp_holder_alias_lookup ON visit_stamp_holder_aliases(program_id,holder_key);
 
 CREATE INDEX visit_stamp_holder_alias_tenant ON visit_stamp_holder_aliases(tenant_id);
@@ -13043,6 +13072,8 @@ CREATE UNIQUE INDEX visit_stamp_qr_one_active
 CREATE INDEX visit_stamp_reverse_allocation ON visit_stamp_issue_allocations(original_allocation_id,delta) WHERE kind='reverse';
 
 CREATE INDEX visit_stamp_transfer_adjustments ON visit_stamp_award_operations(legacy_transfer_operation_id) WHERE legacy_transfer_operation_id IS NOT NULL;
+
+CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id,to_friend_id);
 
 CREATE INDEX workflow_customer_deletion_digest ON operation_audit(target_kind, json_extract(CASE WHEN json_valid(detail_json) THEN detail_json ELSE '{}' END,'$.recipientDigest'));
 
