@@ -212,3 +212,22 @@ export function interruptReadOnce(db: D1Database, match: RegExp, before: () => P
     },
   });
 }
+
+/** batch を呼ぶ直前と、batch が終わった直後（呼び出し側が次に読むより前）に1回ずつ割り込む DB。 */
+export function interruptAroundBatchOnce(db: D1Database, before: () => Promise<unknown>, after: () => Promise<unknown>): D1Database {
+  let done = false;
+  return new Proxy(db, {
+    get(target, name) {
+      const value = Reflect.get(target, name);
+      if (name !== 'batch') return typeof value === 'function' ? value.bind(target) : value;
+      return async (statements: D1PreparedStatement[]) => {
+        if (done) return target.batch(statements);
+        done = true;
+        await before();
+        const results = await target.batch(statements);
+        await after();
+        return results;
+      };
+    },
+  });
+}
