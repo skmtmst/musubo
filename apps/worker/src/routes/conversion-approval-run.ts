@@ -185,7 +185,11 @@ export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string, se
       .prepare(`SELECT a.line_account_id FROM conversion_events ce JOIN affiliates a ON a.id = ce.affiliate_id WHERE ce.id = ?`)
       .bind(eventId)
       .first<{ line_account_id: string | null }>();
-    if (!owner?.line_account_id) return record.status === 'succeeded' ? done() : { kind: 'notice_none' };
+    // 店の無い古い紹介者の知らせは店ごとの一覧に無いので、今の記録から決める。送ってよいか・どこへ送るかは承認の時と同じ。
+    if (!owner?.line_account_id) {
+      if (record.status !== 'failed') return recordedNoticeRun(db, eventId, approvedAt);
+      return noticeRun(await notifyApprovalOnce(db, c.env, eventId, approvedAt), approvedAt);
+    }
     const tenantId = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
     const resent = await resendApprovalNotice(db, c.env, { tenantId, lineAccountId: owner.line_account_id, eventId });
     if (resent.kind === 'sent') return done();
@@ -194,21 +198,29 @@ export async function runApprovalNoticeOnly(c: Context<Env>, eventId: string, se
       return { kind: 'refused', outcome: 'conflict', currentStatus: now?.status ?? 'pending' };
     }
     // この店に済んでいない知らせが無い。送ってあるか、送る相手か設定が無くて送らなかった。
-    if (resent.kind === 'missing') {
-      const now = await readApprovalNoticeRecord(db, eventId, approvedAt);
-      if (now.status === 'succeeded') return done();
-      if (now.status === 'in_progress' && (now.leaseExpiresAt ?? '') > new Date().toISOString()) {
-        return { kind: 'notice_left', notice: 'sending', approvedAt };
-      }
-      if (now.status === 'in_progress' || now.status === 'unknown') return done(true);
-      return { kind: 'notice_none' };
-    }
-    if (resent.notice === 'none') return { kind: 'notice_none' };
-    if (resent.notice === 'refused' || resent.notice === 'sending') return { kind: 'notice_left', notice: resent.notice, approvedAt };
-    return done(resent.notice === 'unknown');
+    if (resent.kind === 'missing') return recordedNoticeRun(db, eventId, approvedAt);
+    return noticeRun(resent.notice, approvedAt);
   } catch (cause) {
     return { kind: 'unverified', cause };
   }
+}
+
+/** 知らせを送ろうとした結果を、画面への返事にする。 */
+function noticeRun(notice: ApprovalNotice, approvedAt: string): ApprovalRun {
+  if (notice === 'none') return { kind: 'notice_none' };
+  if (notice === 'refused' || notice === 'sending') return { kind: 'notice_left', notice, approvedAt };
+  return done(notice === 'unknown');
+}
+
+/** 送り直す知らせが無い時に、今の記録から返事を決める。 */
+async function recordedNoticeRun(db: D1Database, eventId: string, approvedAt: string): Promise<ApprovalRun> {
+  const now = await readApprovalNoticeRecord(db, eventId, approvedAt);
+  if (now.status === 'succeeded') return done();
+  if (now.status === 'in_progress' && (now.leaseExpiresAt ?? '') > new Date().toISOString()) {
+    return { kind: 'notice_left', notice: 'sending', approvedAt };
+  }
+  if (now.status === 'in_progress' || now.status === 'unknown') return done(true);
+  return { kind: 'notice_none' };
 }
 
 const done = (noticeUnknown = false): ApprovalRun => ({ kind: 'done', alreadySet: true, noticeUnknown });

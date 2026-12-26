@@ -435,7 +435,7 @@ describe('知らせだけの送り直しは、今の記録で後の処理が済�
 
   it.each([
     ['送り直す時に送る相手がいない', () => { push.mockResolvedValueOnce('skipped'); }],
-    ['紹介者の店が外れている', () => { sqlite.raw.exec('UPDATE affiliates SET line_account_id = NULL'); }],
+    ['紹介者の店が外れていて、承認の時と同じ決め方で送る相手がいない', () => { sqlite.raw.exec('UPDATE affiliates SET line_account_id = NULL'); push.mockResolvedValueOnce('skipped'); }],
     ['紹介者が知らせを切った', () => { sqlite.raw.exec('UPDATE affiliates SET notify_on_conversion = 0'); }],
   ])('%s時は、送っていないと 422 で返し、支払いの画面と同じ文にする', async (_name, arrange) => {
     push.mockRejectedValueOnce(lineError(400));
@@ -444,6 +444,17 @@ describe('知らせだけの送り直しは、今の記録で後の処理が済�
     const again = await noticeOnly();
     expect([again.status, again.body.code, again.body.error]).toEqual([422, 'approval_notice_none', NONE_TEXT]);
     expect(push.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it('紹介者の店が外れていても、承認の時と同じ決め方で送れる時は、知らせだけを1通送る', async () => {
+    push.mockRejectedValueOnce(lineError(400));
+    await single('approved', 'pending');
+    sqlite.raw.exec('UPDATE affiliates SET line_account_id = NULL');
+    expect((await noticeOnly()).status).toBe(200);
+    expect(push.mock.calls.length).toBe(2);
+    expect(sendRecord()).toMatchObject({ status: 'succeeded' });
+    expect((await noticeOnly()).status).toBe(200);
+    expect(push.mock.calls.length).toBe(2);
   });
 
   it('支払いの画面の直す入口でも、送る相手がいない時は同じ文を返す', async () => {

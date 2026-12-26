@@ -105,10 +105,19 @@ function notStartedError(reason: string, cause?: unknown): Error {
   return Object.assign(new Error(reason, cause === undefined ? undefined : { cause }), { notStarted: true });
 }
 
-/** 店そのもののトークンで送る。店が止まっているか保管済みなら null。店が無い・トークンが空なら、ほかの店のトークンへは落とさず止める。 */
-async function ownAccountTarget(db: D1Database, friend: Recipient['friend'], accountId: string): Promise<PushTarget | null> {
+/**
+ * 店そのもののトークンで送る。店が紹介者の組織の物でなければ 'recipient_unknown'。店が止まっているか保管済みなら null。
+ * 店が無い・トークンが空なら、ほかの店のトークンへは落とさず止める。店の組織が空の古い行は既定の組織の物と読む。
+ */
+async function ownAccountTarget(
+  db: D1Database,
+  friend: Recipient['friend'],
+  accountId: string,
+  organization: string | null,
+): Promise<PushTarget | null | 'recipient_unknown'> {
   const account = await getLineAccountById(db, accountId);
   if (!account) throw notStartedError('affiliate_account_missing');
+  if (organization && (account.tenant_id ?? DEFAULT_TENANT_ID) !== organization) return 'recipient_unknown';
   if (!account.is_active || account.archived_at) return null;
   const accessToken = account.channel_access_token?.trim();
   if (!accessToken) throw notStartedError('affiliate_account_token_missing');
@@ -137,13 +146,13 @@ async function approvalPushTarget(
   if (affiliateAccount && friendAccount) {
     // 店が違えば、友だちの前の店の状態やトークンを読まずに決める。
     if (affiliateAccount !== friendAccount) return 'recipient_unknown';
-    return ownAccountTarget(db, recipient.friend, friendAccount);
+    return ownAccountTarget(db, recipient.friend, friendAccount, recipient.affiliateTenantId);
   }
   const organization = await organizationOf(db, recipient);
   if (!organization) return 'recipient_unknown';
   if (friendAccount) {
     if (await defaultAccountIdOf(db, organization) !== friendAccount) return 'recipient_unknown';
-    return ownAccountTarget(db, recipient.friend, friendAccount);
+    return ownAccountTarget(db, recipient.friend, friendAccount, organization);
   }
   if (organization !== DEFAULT_TENANT_ID) return 'recipient_unknown';
   if (affiliateAccount && await defaultAccountIdOf(db, DEFAULT_TENANT_ID) !== affiliateAccount) return 'recipient_unknown';
