@@ -183,3 +183,25 @@ describe('消し終えた印が残ったまま契約に戻った会社は、生�
       expect(world.sqlite.raw.pragma('foreign_key_check')).toEqual([]);
     }, 120_000);
 });
+
+describe('旧プランの状態は解約でも、musubo の契約が続く会社', () => {
+  test.each(['awaiting_first_line', 'trialing', 'active', 'past_due'])('musubo の契約が %s なら、保存期限を過ぎても自分のデータを消さず、無料体験切れの起点も入れない', async (status) => {
+    const sqlite = createTestD1({ foreignKeys: true });
+    const run = (sql: string, ...args: unknown[]) => sqlite.raw.prepare(sql).run(...(args as never[]));
+    run(`INSERT INTO tenants (id, name, plan_key, plan_status, retention_anchor_at) VALUES ('live', '作り物の会社', 'standard', 'canceled', ?)`, at(-200));
+    run(`INSERT INTO tenants (id, name, plan_status, trial_ends_at) VALUES ('trial', '作り物の会社', 'trialing', ?)`, at(-200));
+    for (const tenant of ['live', 'trial']) {
+      run(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, created_at, updated_at)
+        VALUES (?, '{}', 'month', ?, '2026-01-01', '2026-01-01')`, tenant, status);
+      run(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id) VALUES (?, ?, '作り物の店', 'token', 'secret', ?)`,
+        `acc-${tenant}`, `channel-${tenant}`, tenant);
+      run(`INSERT INTO friends (id, line_user_id, line_account_id) VALUES (?, ?, ?)`, `f-${tenant}`, `line-${tenant}`, `acc-${tenant}`);
+    }
+    const result = await processTenantDataPurge({ DB: sqlite.db, IMAGES: bucket(new Set()) }, { now: at(0) });
+    expect(result).toMatchObject({ anchoredTrials: 0, tenants: 0, completed: 0 });
+    expect(sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM friends`).get()).toEqual({ n: 2 });
+    expect(sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM line_accounts WHERE tenant_id IN ('live', 'trial')`).get()).toEqual({ n: 2 });
+    expect(sqlite.raw.prepare(`SELECT id, retention_anchor_at, data_purged_at FROM tenants WHERE id IN ('live', 'trial') ORDER BY id`).all())
+      .toEqual([{ id: 'live', retention_anchor_at: at(-200), data_purged_at: null }, { id: 'trial', retention_anchor_at: null, data_purged_at: null }]);
+  });
+});
