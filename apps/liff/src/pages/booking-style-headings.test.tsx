@@ -205,7 +205,7 @@ it.each(CASES)('スタイル $style の予約・担当選択・日時選択の�
 
   expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe(expected.menuHeading);
   expect(within(screen.getByRole('banner')).getByText(expected.title)).toBeTruthy();
-  const stepperItems = within(screen.getByRole('list', { name: '予約の手順' }))
+  const stepperItems = within(await screen.findByRole('list', { name: '予約の手順' }))
     .getAllByRole('listitem')
     .map(item => item.textContent?.trim());
   expect(stepperItems).toEqual(expected.steps);
