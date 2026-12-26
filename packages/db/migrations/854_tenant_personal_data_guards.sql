@@ -321,6 +321,39 @@ WHEN (NEW.entitlement_id IS NOT OLD.entitlement_id AND EXISTS(SELECT 1 FROM book
                OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM event_booking_entitlement_uses WHERE event_booking_entitlement_uses.rowid=OLD.rowid AND (event_booking_entitlement_uses.entitlement_id IN (SELECT booking_entitlements.id FROM booking_entitlements WHERE booking_entitlements.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = g.tenant_id))))) AND NEW.event_booking_id IS OLD.event_booking_id AND NEW.event_booking_id_history IS OLD.event_booking_id_history AND NEW.line_account_id IS OLD.line_account_id AND NEW.event_id IS OLD.event_id AND NEW.slot_id IS OLD.slot_id AND NEW.starts_at IS OLD.starts_at AND NEW.entitlement_id IS OLD.entitlement_id AND NEW.period_start IS OLD.period_start AND NEW.period_end IS OLD.period_end AND NEW.consumed_at IS OLD.consumed_at AND NEW.returned_at IS OLD.returned_at AND NEW.makeup_credit_id IS OLD.makeup_credit_id AND (NEW.operation_key IS OLD.operation_key OR (NEW.operation_key GLOB 'purged:*' AND length(NEW.operation_key)=39 AND substr(NEW.operation_key,8) NOT GLOB '*[^0-9a-f]*')) AND NEW.version IS OLD.version AND NEW.created_at IS OLD.created_at AND NEW.updated_at IS OLD.updated_at),0)
 BEGIN SELECT RAISE(ABORT,'entitlement_unavailable'); END;
 
+DROP TRIGGER IF EXISTS booking_monthly_slot_reschedule;
+
+CREATE TRIGGER booking_monthly_slot_reschedule BEFORE UPDATE OF starts_at,event_id ON event_slots
+WHEN (EXISTS(SELECT 1 FROM event_booking_entitlement_uses u JOIN booking_monthly_rights r ON r.entitlement_id=u.entitlement_id WHERE u.slot_id=NEW.id AND u.returned_at IS NULL)) AND NOT COALESCE((EXISTS (SELECT 1 FROM tenant_purge_guard g JOIN tenants t ON t.id=g.tenant_id WHERE g.table_name='event_slots' AND t.data_purged_at IS NULL
+          AND (t.plan_status = 'canceled'
+      OR (t.plan_status = 'trialing' AND julianday(t.trial_ends_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing t_contract
+      WHERE t_contract.tenant_id = t.id AND t_contract.status IS NOT 'ended')
+          AND (julianday(t.purge_requested_at) <= julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+               OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM event_slots WHERE event_slots.rowid=OLD.rowid AND (event_slots.event_id IN (SELECT events.id FROM events WHERE events.rowid IN (
+      WITH target(id) AS (SELECT g.tenant_id)
+      SELECT purge_own_events.rowid FROM events purge_own_events
+      WHERE (purge_own_events.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = (SELECT id FROM target))
+          OR ((purge_own_events.line_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM line_accounts purge_main
+      WHERE purge_main.id = purge_own_events.line_account_id
+        AND (purge_main.tenant_id IS (SELECT id FROM target) OR NOT EXISTS (SELECT 1 FROM (SELECT purge_main_owner_t.id FROM tenants purge_main_owner_t WHERE (purge_main_owner_t.data_purged_at IS NOT NULL
+    AND (purge_main_owner_t.plan_status = 'canceled'
+      OR (purge_main_owner_t.plan_status = 'trialing' AND julianday(purge_main_owner_t.trial_ends_at) <= julianday(purge_main_owner_t.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing purge_main_owner_t_contract
+      WHERE purge_main_owner_t_contract.tenant_id = purge_main_owner_t.id AND purge_main_owner_t_contract.status IS NOT 'ended'))) purge_main_owner
+          WHERE purge_main_owner.id = purge_main.tenant_id)))) AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(purge_own_events.account_ids) THEN purge_own_events.account_ids ELSE '[]' END) purge_listed
+      JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+      WHERE purge_listed_store.tenant_id = (SELECT id FROM target))))
+        AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(purge_own_events.account_ids) THEN purge_own_events.account_ids ELSE '[]' END) purge_listed
+    JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+    WHERE purge_listed_store.tenant_id IS NOT (SELECT id FROM target)
+      AND NOT EXISTS (SELECT 1 FROM (SELECT purge_listed_owner_t.id FROM tenants purge_listed_owner_t WHERE (purge_listed_owner_t.data_purged_at IS NOT NULL
+    AND (purge_listed_owner_t.plan_status = 'canceled'
+      OR (purge_listed_owner_t.plan_status = 'trialing' AND julianday(purge_listed_owner_t.trial_ends_at) <= julianday(purge_listed_owner_t.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing purge_listed_owner_t_contract
+      WHERE purge_listed_owner_t_contract.tenant_id = purge_listed_owner_t.id AND purge_listed_owner_t_contract.status IS NOT 'ended'))) purge_listed_owner WHERE purge_listed_owner.id = purge_listed_store.tenant_id))))))) AND NEW.id IS OLD.id AND NEW.event_id IS OLD.event_id AND NEW.starts_at IS OLD.starts_at AND NEW.ends_at IS OLD.ends_at AND NEW.capacity IS OLD.capacity AND NEW.is_active IS OLD.is_active AND NEW.sort_order IS OLD.sort_order AND NEW.deleted_at IS OLD.deleted_at AND NEW.created_at IS OLD.created_at AND NEW.updated_at IS OLD.updated_at AND NEW.version IS OLD.version AND (NEW.client_key IS OLD.client_key OR NEW.client_key IS NULL) AND NEW.instructor_id IS OLD.instructor_id AND NEW.classroom_capacity IS OLD.classroom_capacity AND NEW.online_capacity IS OLD.online_capacity),0)
+BEGIN SELECT CASE WHEN EXISTS(SELECT 1 FROM event_booking_entitlement_uses u  WHERE u.slot_id=NEW.id AND u.returned_at IS NULL AND EXISTS(SELECT 1 FROM booking_monthly_rights WHERE entitlement_id=u.entitlement_id)  AND NOT EXISTS(SELECT 1 FROM booking_monthly_bound_rights v WHERE v.entitlement_id=u.entitlement_id  AND v.class_kind='event' AND v.class_id=NEW.event_id AND julianday(NEW.starts_at)>=julianday(v.service_start)  AND julianday(NEW.starts_at)<julianday(v.service_end)))  THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
 DROP TRIGGER IF EXISTS booking_monthly_use_reschedule;
 
 CREATE TRIGGER booking_monthly_use_reschedule BEFORE UPDATE OF starts_at,menu_id,friend_id,line_account_id ON bookings
@@ -461,6 +494,39 @@ WHEN ((NEW.makeup_credit_id IS NOT NULL AND (NEW.consumed_at IS NULL OR NEW.retu
           AND (julianday(t.purge_requested_at) <= julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM event_booking_entitlement_uses WHERE event_booking_entitlement_uses.rowid=OLD.rowid AND (event_booking_entitlement_uses.entitlement_id IN (SELECT booking_entitlements.id FROM booking_entitlements WHERE booking_entitlements.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = g.tenant_id))))) AND NEW.event_booking_id IS OLD.event_booking_id AND NEW.event_booking_id_history IS OLD.event_booking_id_history AND NEW.line_account_id IS OLD.line_account_id AND NEW.event_id IS OLD.event_id AND NEW.slot_id IS OLD.slot_id AND NEW.starts_at IS OLD.starts_at AND NEW.entitlement_id IS OLD.entitlement_id AND NEW.period_start IS OLD.period_start AND NEW.period_end IS OLD.period_end AND NEW.consumed_at IS OLD.consumed_at AND NEW.returned_at IS OLD.returned_at AND NEW.makeup_credit_id IS OLD.makeup_credit_id AND (NEW.operation_key IS OLD.operation_key OR (NEW.operation_key GLOB 'purged:*' AND length(NEW.operation_key)=39 AND substr(NEW.operation_key,8) NOT GLOB '*[^0-9a-f]*')) AND NEW.version IS OLD.version AND NEW.created_at IS OLD.created_at AND NEW.updated_at IS OLD.updated_at),0)
 BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
+
+DROP TRIGGER IF EXISTS event_entitlement_month_change;
+
+CREATE TRIGGER event_entitlement_month_change BEFORE UPDATE OF starts_at ON event_slots
+WHEN (EXISTS(SELECT 1 FROM event_booking_entitlement_uses u JOIN booking_entitlements e ON e.id=u.entitlement_id WHERE u.slot_id=NEW.id AND u.returned_at IS NULL AND (julianday(NEW.starts_at)<julianday(e.valid_from) OR julianday(NEW.starts_at)>=julianday(e.expires_at) OR e.kind='monthly' AND (julianday(NEW.starts_at)<julianday(u.period_start) OR julianday(NEW.starts_at)>=julianday(u.period_end))))) AND NOT COALESCE((EXISTS (SELECT 1 FROM tenant_purge_guard g JOIN tenants t ON t.id=g.tenant_id WHERE g.table_name='event_slots' AND t.data_purged_at IS NULL
+          AND (t.plan_status = 'canceled'
+      OR (t.plan_status = 'trialing' AND julianday(t.trial_ends_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing t_contract
+      WHERE t_contract.tenant_id = t.id AND t_contract.status IS NOT 'ended')
+          AND (julianday(t.purge_requested_at) <= julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+               OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM event_slots WHERE event_slots.rowid=OLD.rowid AND (event_slots.event_id IN (SELECT events.id FROM events WHERE events.rowid IN (
+      WITH target(id) AS (SELECT g.tenant_id)
+      SELECT purge_own_events.rowid FROM events purge_own_events
+      WHERE (purge_own_events.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = (SELECT id FROM target))
+          OR ((purge_own_events.line_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM line_accounts purge_main
+      WHERE purge_main.id = purge_own_events.line_account_id
+        AND (purge_main.tenant_id IS (SELECT id FROM target) OR NOT EXISTS (SELECT 1 FROM (SELECT purge_main_owner_t.id FROM tenants purge_main_owner_t WHERE (purge_main_owner_t.data_purged_at IS NOT NULL
+    AND (purge_main_owner_t.plan_status = 'canceled'
+      OR (purge_main_owner_t.plan_status = 'trialing' AND julianday(purge_main_owner_t.trial_ends_at) <= julianday(purge_main_owner_t.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing purge_main_owner_t_contract
+      WHERE purge_main_owner_t_contract.tenant_id = purge_main_owner_t.id AND purge_main_owner_t_contract.status IS NOT 'ended'))) purge_main_owner
+          WHERE purge_main_owner.id = purge_main.tenant_id)))) AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(purge_own_events.account_ids) THEN purge_own_events.account_ids ELSE '[]' END) purge_listed
+      JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+      WHERE purge_listed_store.tenant_id = (SELECT id FROM target))))
+        AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(purge_own_events.account_ids) THEN purge_own_events.account_ids ELSE '[]' END) purge_listed
+    JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+    WHERE purge_listed_store.tenant_id IS NOT (SELECT id FROM target)
+      AND NOT EXISTS (SELECT 1 FROM (SELECT purge_listed_owner_t.id FROM tenants purge_listed_owner_t WHERE (purge_listed_owner_t.data_purged_at IS NOT NULL
+    AND (purge_listed_owner_t.plan_status = 'canceled'
+      OR (purge_listed_owner_t.plan_status = 'trialing' AND julianday(purge_listed_owner_t.trial_ends_at) <= julianday(purge_listed_owner_t.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing purge_listed_owner_t_contract
+      WHERE purge_listed_owner_t_contract.tenant_id = purge_listed_owner_t.id AND purge_listed_owner_t_contract.status IS NOT 'ended'))) purge_listed_owner WHERE purge_listed_owner.id = purge_listed_store.tenant_id))))))) AND NEW.id IS OLD.id AND NEW.event_id IS OLD.event_id AND NEW.starts_at IS OLD.starts_at AND NEW.ends_at IS OLD.ends_at AND NEW.capacity IS OLD.capacity AND NEW.is_active IS OLD.is_active AND NEW.sort_order IS OLD.sort_order AND NEW.deleted_at IS OLD.deleted_at AND NEW.created_at IS OLD.created_at AND NEW.updated_at IS OLD.updated_at AND NEW.version IS OLD.version AND (NEW.client_key IS OLD.client_key OR NEW.client_key IS NULL) AND NEW.instructor_id IS OLD.instructor_id AND NEW.classroom_capacity IS OLD.classroom_capacity AND NEW.online_capacity IS OLD.online_capacity),0)
+BEGIN SELECT RAISE(ABORT,'entitlement_month_change'); END;
 
 DROP TRIGGER IF EXISTS event_entitlement_transfer;
 
@@ -1343,6 +1409,41 @@ WHEN (NEW.status IN('requested','confirmed') AND EXISTS(SELECT 1 FROM event_slot
                OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM event_bookings WHERE event_bookings.rowid=OLD.rowid AND (event_bookings.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = g.tenant_id)))) AND NEW.id IS OLD.id AND NEW.line_account_id IS OLD.line_account_id AND NEW.event_id IS OLD.event_id AND NEW.slot_id IS OLD.slot_id AND NEW.friend_id IS OLD.friend_id AND NEW.status IS OLD.status AND (NEW.customer_note IS OLD.customer_note OR NEW.customer_note IS NULL) AND (NEW.internal_note IS OLD.internal_note OR NEW.internal_note IS NULL) AND NEW.requested_at IS OLD.requested_at AND NEW.decided_at IS OLD.decided_at AND (NEW.decided_by_staff_id IS OLD.decided_by_staff_id OR NEW.decided_by_staff_id IS NULL) AND NEW.cancelled_at IS OLD.cancelled_at AND NEW.cancelled_by IS OLD.cancelled_by AND NEW.created_at IS OLD.created_at AND NEW.updated_at IS OLD.updated_at AND (NEW.identity_key IS OLD.identity_key OR NEW.identity_key IS NULL) AND NEW.party_size IS OLD.party_size AND (NEW.answer_snapshot_json IS OLD.answer_snapshot_json OR NEW.answer_snapshot_json IS NULL) AND NEW.first_participation IS OLD.first_participation AND NEW.first_participation_attended_count IS OLD.first_participation_attended_count AND NEW.first_participation_checked_at IS OLD.first_participation_checked_at AND NEW.event_version_id IS OLD.event_version_id AND (NEW.event_snapshot_json IS OLD.event_snapshot_json OR NEW.event_snapshot_json IS NULL) AND NEW.approval_expires_at IS OLD.approval_expires_at AND NEW.participation_mode IS OLD.participation_mode AND NEW.absence_reported_at IS OLD.absence_reported_at AND NEW.lock_version IS OLD.lock_version AND NEW.confirmation_revision IS OLD.confirmation_revision),0)
 BEGIN SELECT RAISE(ABORT,'style_mode_capacity_full'); END;
 
+DROP TRIGGER IF EXISTS style_slot_capacity_update;
+
+CREATE TRIGGER style_slot_capacity_update BEFORE UPDATE OF classroom_capacity,online_capacity ON event_slots
+WHEN (EXISTS(SELECT 1 FROM (SELECT 'classroom' mode,NEW.classroom_capacity capacity UNION ALL SELECT 'online',NEW.online_capacity) c WHERE c.capacity IS NOT NULL
+ AND COALESCE((SELECT SUM(party_size) FROM event_bookings b WHERE b.slot_id=NEW.id AND b.participation_mode=c.mode AND b.status IN('requested','confirmed')),0)
+ +COALESCE((SELECT SUM(party_size) FROM event_waitlist w WHERE w.slot_id=NEW.id AND w.participation_mode=c.mode AND w.status IN('offered','accepted')),0)>c.capacity)) AND NOT COALESCE((EXISTS (SELECT 1 FROM tenant_purge_guard g JOIN tenants t ON t.id=g.tenant_id WHERE g.table_name='event_slots' AND t.data_purged_at IS NULL
+          AND (t.plan_status = 'canceled'
+      OR (t.plan_status = 'trialing' AND julianday(t.trial_ends_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing t_contract
+      WHERE t_contract.tenant_id = t.id AND t_contract.status IS NOT 'ended')
+          AND (julianday(t.purge_requested_at) <= julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+               OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM event_slots WHERE event_slots.rowid=OLD.rowid AND (event_slots.event_id IN (SELECT events.id FROM events WHERE events.rowid IN (
+      WITH target(id) AS (SELECT g.tenant_id)
+      SELECT purge_own_events.rowid FROM events purge_own_events
+      WHERE (purge_own_events.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = (SELECT id FROM target))
+          OR ((purge_own_events.line_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM line_accounts purge_main
+      WHERE purge_main.id = purge_own_events.line_account_id
+        AND (purge_main.tenant_id IS (SELECT id FROM target) OR NOT EXISTS (SELECT 1 FROM (SELECT purge_main_owner_t.id FROM tenants purge_main_owner_t WHERE (purge_main_owner_t.data_purged_at IS NOT NULL
+    AND (purge_main_owner_t.plan_status = 'canceled'
+      OR (purge_main_owner_t.plan_status = 'trialing' AND julianday(purge_main_owner_t.trial_ends_at) <= julianday(purge_main_owner_t.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing purge_main_owner_t_contract
+      WHERE purge_main_owner_t_contract.tenant_id = purge_main_owner_t.id AND purge_main_owner_t_contract.status IS NOT 'ended'))) purge_main_owner
+          WHERE purge_main_owner.id = purge_main.tenant_id)))) AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(purge_own_events.account_ids) THEN purge_own_events.account_ids ELSE '[]' END) purge_listed
+      JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+      WHERE purge_listed_store.tenant_id = (SELECT id FROM target))))
+        AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(purge_own_events.account_ids) THEN purge_own_events.account_ids ELSE '[]' END) purge_listed
+    JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+    WHERE purge_listed_store.tenant_id IS NOT (SELECT id FROM target)
+      AND NOT EXISTS (SELECT 1 FROM (SELECT purge_listed_owner_t.id FROM tenants purge_listed_owner_t WHERE (purge_listed_owner_t.data_purged_at IS NOT NULL
+    AND (purge_listed_owner_t.plan_status = 'canceled'
+      OR (purge_listed_owner_t.plan_status = 'trialing' AND julianday(purge_listed_owner_t.trial_ends_at) <= julianday(purge_listed_owner_t.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing purge_listed_owner_t_contract
+      WHERE purge_listed_owner_t_contract.tenant_id = purge_listed_owner_t.id AND purge_listed_owner_t_contract.status IS NOT 'ended'))) purge_listed_owner WHERE purge_listed_owner.id = purge_listed_store.tenant_id))))))) AND NEW.id IS OLD.id AND NEW.event_id IS OLD.event_id AND NEW.starts_at IS OLD.starts_at AND NEW.ends_at IS OLD.ends_at AND NEW.capacity IS OLD.capacity AND NEW.is_active IS OLD.is_active AND NEW.sort_order IS OLD.sort_order AND NEW.deleted_at IS OLD.deleted_at AND NEW.created_at IS OLD.created_at AND NEW.updated_at IS OLD.updated_at AND NEW.version IS OLD.version AND (NEW.client_key IS OLD.client_key OR NEW.client_key IS NULL) AND NEW.instructor_id IS OLD.instructor_id AND NEW.classroom_capacity IS OLD.classroom_capacity AND NEW.online_capacity IS OLD.online_capacity),0)
+BEGIN SELECT RAISE(ABORT,'style_mode_capacity_full'); END;
+
 DROP TRIGGER IF EXISTS trg_action_score_published_version_immutable;
 
 CREATE TRIGGER trg_action_score_published_version_immutable
@@ -1379,7 +1480,7 @@ WHEN (OLD.state IN ('available','partial','unavailable','failed')) AND NOT COALE
     AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing t_contract
       WHERE t_contract.tenant_id = t.id AND t_contract.status IS NOT 'ended')
           AND (julianday(t.purge_requested_at) <= julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-               OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM analytics_cross_runs WHERE analytics_cross_runs.rowid=OLD.rowid AND (analytics_cross_runs.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = g.tenant_id)))) AND NEW.id IS OLD.id AND NEW.line_account_id IS OLD.line_account_id AND (NEW.query_json IS OLD.query_json OR NEW.query_json IS '{}') AND NEW.state IS OLD.state AND (NEW.result_json IS OLD.result_json OR NEW.result_json IS '{}') AND NEW.error_code IS OLD.error_code AND NEW.period_from IS OLD.period_from AND NEW.period_to IS OLD.period_to AND (NEW.time_zone IS OLD.time_zone OR NEW.time_zone IS '') AND NEW.data_cutoff_at IS OLD.data_cutoff_at AND (NEW.created_by IS OLD.created_by OR NEW.created_by IS NULL) AND NEW.created_at IS OLD.created_at AND NEW.started_at IS OLD.started_at AND NEW.completed_at IS OLD.completed_at AND NEW.lease_generation IS OLD.lease_generation AND NEW.result_generation IS OLD.result_generation),0)
+               OR julianday(t.retention_anchor_at) < julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days'))) AND EXISTS (SELECT 1 FROM analytics_cross_runs WHERE analytics_cross_runs.rowid=OLD.rowid AND (analytics_cross_runs.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id = g.tenant_id)))) AND NEW.id IS OLD.id AND NEW.line_account_id IS OLD.line_account_id AND (NEW.query_json IS OLD.query_json OR NEW.query_json IS '{}') AND NEW.state IS OLD.state AND (NEW.result_json IS OLD.result_json OR NEW.result_json IS '{}') AND (NEW.error_code IS OLD.error_code OR NEW.error_code IS NULL) AND NEW.period_from IS OLD.period_from AND NEW.period_to IS OLD.period_to AND (NEW.time_zone IS OLD.time_zone OR NEW.time_zone IS '') AND NEW.data_cutoff_at IS OLD.data_cutoff_at AND (NEW.created_by IS OLD.created_by OR NEW.created_by IS NULL) AND NEW.created_at IS OLD.created_at AND NEW.started_at IS OLD.started_at AND NEW.completed_at IS OLD.completed_at AND NEW.lease_generation IS OLD.lease_generation AND NEW.result_generation IS OLD.result_generation),0)
 BEGIN SELECT RAISE(ABORT, 'analytics_cross_run_immutable'); END;
 
 DROP TRIGGER IF EXISTS trg_analytics_funnel_runs_completed_immutable;
