@@ -3,7 +3,7 @@
  * SPEC-7 更新履歴の画面：1回の更新＝1枚を描いたときの形。
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import UpdateHistoryV8 from './history'
 
 vi.mock('@/generated/release-log.json', () => ({ default: { releases: [
@@ -30,6 +30,8 @@ vi.mock('@/generated/release-log-summary.json', () => ({ default: {
   updates: [{ version: '0.25.0', source: 'archive' }],
   pending: { entryCount: 4, counts: { added: 2, changed: 1, fixed: 1 } },
 } }))
+// 本文の読み込みが2つの試験で重なると、差し替えた本文ではなく本物が渡る。先に1回読み終えておく。
+beforeAll(async () => { await import('@/generated/release-log.json') })
 afterEach(() => { cleanup(); history.mockReset() })
 
 function cards() {
