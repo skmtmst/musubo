@@ -1,0 +1,75 @@
+import type { Env } from '../../worker-env.js';
+import { money, readCartLines, type CartLine } from './catalog.js';
+import { ShoppingError, type ShoppingConfig } from './config.js';
+import { iso, type ShoppingConnectionRow } from './connection.js';
+import { cartOf, prefectureCode, type Delivery, type ShoppingCustomer } from './customers.js';
+import { shopifyStorefront } from './shopify-client.js';
+
+/** 注文に付く目印の名前。値は「お客さまの目印.支払いの回」。 */
+export const MARK = '_musubo';
+
+export interface OrderQuote { lines: CartLine[]; subtotal: number; shipping: number; shippingName: string; total: number }
+interface Option { title: string; estimatedCost: { amount: string } }
+interface RawCart {
+  id: string; checkoutUrl: string;
+  cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } };
+  lines: { nodes: Array<{ quantity: number; merchandise: { id: string } }> };
+  deliveryGroups: { nodes: Array<{ selectedDeliveryOption: Option | null; deliveryOptions: Option[] }> };
+}
+const CART = 'id checkoutUrl cost{subtotalAmount{amount} totalAmount{amount}} lines(first:50){nodes{quantity merchandise{...on ProductVariant{id}}}} deliveryGroups(first:5,withCarrierRates:true){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}';
+/** 送料の計算が少し遅れて付くお店があるので、付くまで短く待つ。 */
+const WAITS = [0, 600, 1200];
+
+/**
+ * 今のカートと届け先で、Shopify に注文の見積もりを作る。支払いの画面もこの見積もりから開く。
+ * 毎回作り直すので、値段・在庫・送料はいつも今の物になる。
+ */
+export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, row: ShoppingConnectionRow, customer: ShoppingCustomer, delivery: Delivery, attempt: string): Promise<{ quote: OrderQuote; checkoutUrl: string }> {
+  const wanted = cartOf(customer);
+  const lines = await readCartLines(env, config, row, wanted);
+  if (!lines.length) throw new ShoppingError('cart_empty', 409);
+  if (lines.length !== wanted.length || lines.some((line) => !line.variant.available || (line.variant.left !== null && line.variant.left < line.quantity))) throw new ShoppingError('cart_changed', 409);
+  const created = await shopifyStorefront<{ cartCreate: { cart: RawCart | null; userErrors: Array<{ code: string | null; field: string[] | null }> } }>(row.shop_domain,
+    `mutation($input:CartInput!)@inContext(country:JP,language:JA){cartCreate(input:$input){cart{${CART}} userErrors{code field}}}`, {
+      input: {
+        lines: wanted.map((item) => ({ merchandiseId: item.v, quantity: item.q })),
+        attributes: [{ key: MARK, value: `${customer.ref}.${attempt}` }],
+        buyerIdentity: { email: delivery.email, phone: `+81${delivery.phone.slice(1)}`, countryCode: 'JP' },
+        delivery: { addresses: [{ selected: true, oneTimeUse: true, address: { deliveryAddress: {
+          lastName: delivery.lastName, firstName: delivery.firstName, phone: `+81${delivery.phone.slice(1)}`, countryCode: 'JP', provinceCode: prefectureCode(delivery.prefecture),
+          zip: `${delivery.postalCode.slice(0, 3)}-${delivery.postalCode.slice(3)}`, city: delivery.city, address1: delivery.addressLine1, address2: delivery.addressLine2 || null,
+        } } }] },
+      },
+    });
+  let cart = created.cartCreate.cart;
+  const failed = created.cartCreate.userErrors;
+  if (failed.some((error) => error.field?.some((name) => /address|phone|email|buyerIdentity|delivery/i.test(name)))) throw new ShoppingError('invalid_delivery', 400);
+  if (!cart || failed.length) throw new ShoppingError('cart_changed', 409);
+  for (const wait of WAITS) {
+    if (cart.deliveryGroups.nodes.length && cart.deliveryGroups.nodes.every((group) => group.deliveryOptions.length)) break;
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    const again: { cart: RawCart | null } = await shopifyStorefront<{ cart: RawCart | null }>(row.shop_domain, `query($id:ID!)@inContext(country:JP,language:JA){cart(id:$id){${CART}}}`, { id: cart.id });
+    if (again.cart) cart = again.cart;
+  }
+  // 頼んだ数より少なく入った時は、在庫が足りない。
+  if (wanted.some((item) => cart.lines.nodes.filter((line) => line.merchandise.id === item.v).reduce((sum, line) => sum + line.quantity, 0) < item.q)) throw new ShoppingError('cart_changed', 409);
+  const groups = cart.deliveryGroups.nodes;
+  if (!groups.length || groups.some((group) => !group.deliveryOptions.length)) throw new ShoppingError('no_shipping', 409);
+  const chosen = groups.map((group) => group.selectedDeliveryOption ?? group.deliveryOptions[0]!);
+  const subtotal = money(cart.cost.subtotalAmount);
+  const shipping = chosen.reduce((sum, option) => sum + money(option.estimatedCost), 0);
+  return {
+    checkoutUrl: cart.checkoutUrl,
+    quote: { lines, subtotal, shipping, shippingName: chosen[0]!.title, total: Math.max(subtotal + shipping, money(cart.cost.totalAmount)) },
+  };
+}
+
+/** 支払いの画面を開く。お客さまが見た合計から変わっていたら、開かずに知らせる。 */
+export async function openCheckout(env: Env['Bindings'], config: ShoppingConfig, row: ShoppingConnectionRow, customer: ShoppingCustomer, delivery: Delivery, expectedTotal: number, now: number): Promise<{ checkoutUrl: string; attempt: string }> {
+  const attempt = crypto.randomUUID().replace(/-/g, '');
+  const { quote, checkoutUrl } = await quoteOrder(env, config, row, customer, delivery, attempt);
+  if (quote.total !== expectedTotal) throw new ShoppingError('price_changed', 409);
+  if (new URL(checkoutUrl).protocol !== 'https:') throw new ShoppingError('shopify_failed');
+  await env.DB.prepare('UPDATE shopping_customers SET attempt=?,updated_at=? WHERE ref=?').bind(attempt, iso(now), customer.ref).run();
+  return { checkoutUrl, attempt };
+}

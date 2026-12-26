@@ -14,7 +14,9 @@ export function isPublicLiffOperation(method: string, path: string): boolean {
 
 export function isPublicApiBoundary(method: string, path: string): boolean {
   const normalizedMethod = method.toUpperCase();
-  if(normalizedMethod==='POST' && (path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||path==='/api/booking/stripe-test/webhook'||path==='/mcp'||path==='/oauth/ai/register'||path==='/oauth/ai/token'))return true;
+  if(normalizedMethod==='POST' && (path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||path==='/api/booking/stripe-test/webhook'||path==='/mcp'||path==='/oauth/ai/register'||path==='/oauth/ai/token'||path==='/api/shopping/webhooks'))return true;
+  // Shopify がお店の人のブラウザで開く入口。札と Shopify の署名を route 内で確かめる。
+  if (normalizedMethod === 'GET' && (path === '/api/shopping/start' || path === '/api/shopping/open' || path === '/api/shopping/callback')) return true;
   // 外の AI がログインでつなぐ入口。許可は管理画面で人が出す。
   if (normalizedMethod === 'GET' && (path === '/oauth/ai/authorize' || /^\/\.well-known\/oauth-(?:protected-resource|authorization-server)(?:\/mcp)?$/.test(path))) return true;
   // フォーム定義の GET は LIFF が認証なしで読む。PUT/DELETE は管理 API。

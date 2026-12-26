@@ -5360,6 +5360,47 @@
       "column": "account_id"
     }
   },
+  "shopping_connect_tickets": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "shopping_connections": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "organization_id"
+    }
+  },
+  "shopping_customers": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "shopping_connections",
+      "parentColumn": "id"
+    }
+  },
+  "shopping_events": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "shopping_connections",
+      "parentColumn": "id"
+    }
+  },
+  "shopping_orders": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "shopping_connections",
+      "parentColumn": "id"
+    }
+  },
   "ai_connect_codes": {
     "category": "purge",
     "scope": {

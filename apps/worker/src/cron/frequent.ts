@@ -104,6 +104,15 @@ export async function runFrequentHeavyJobs(
       },
     },
     {
+      // Shopify の注文の知らせと利用料。受けた直後に送れなかった物だけを回収する。
+      name: 'shopping events',
+      run: async () => {
+        const { runShoppingEvents } = await import('../features/shopping/index.js');
+        const result = await runShoppingEvents(env, event.scheduledTime);
+        if (result.done + result.failed > 0) logger.log('shopping_events');
+      },
+    },
+    {
       name: 'calendar busy cache and switch jobs',
       run: async () => {const {refreshCalendarBusyCaches,processCalendarSwitchJobs}=await import('../features/booking/booking-calendar-settings/index.js');const credentials={email:env.GOOGLE_SERVICE_ACCOUNT_EMAIL,privateKey:env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY};await refreshCalendarBusyCaches(env.DB,credentials,new Date(event.scheduledTime));await processCalendarSwitchJobs(env.DB,credentials,new Date(event.scheduledTime));},
     },

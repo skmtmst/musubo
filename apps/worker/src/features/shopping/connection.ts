@@ -1,0 +1,184 @@
+import { decryptCredential, encryptCredential } from '@line-crm/db';
+import type { Env } from '../../worker-env.js';
+import { newSecret, sha256Hex } from '../ai-connect/secrets.js';
+import { SHOPIFY_SCOPES, ShoppingError, type ShoppingConfig } from './config.js';
+import { requestShopifyTokens, shopifyAdmin, type ShopifyTokens } from './shopify-client.js';
+
+type Bindings = Env['Bindings'];
+const TICKET_MS = 30 * 60_000;
+const LEASE_MS = 20_000;
+export const iso = (time: number): string => new Date(time).toISOString();
+
+export interface ShoppingConnectionRow {
+  id: string; organization_id: string; account_id: string; shop_domain: string; shop_name: string; status: 'active' | 'stopped';
+  access_token_encrypted: string | null; access_expires_at: string | null; refresh_token_encrypted: string | null;
+  taxes_included: number; fee_line_id: string | null; published: number; collection_id: string | null; version: number;
+}
+
+/** 店も契約も生きている接続だけを使わせる。 */
+const LIVE = `SELECT c.* FROM shopping_connections c
+  JOIN tenants t ON t.id=c.organization_id AND t.status='active'
+  JOIN line_accounts a ON a.id=c.account_id AND a.tenant_id=c.organization_id AND a.is_active=1 AND a.archived_at IS NULL
+  WHERE c.status='active'`;
+export const accountConnection = (db: D1Database, accountId: string): Promise<ShoppingConnectionRow | null> =>
+  db.prepare(`${LIVE} AND c.account_id=?`).bind(accountId).first<ShoppingConnectionRow>();
+export const shopConnection = (db: D1Database, shop: string): Promise<ShoppingConnectionRow | null> =>
+  db.prepare(`${LIVE} AND c.shop_domain=?`).bind(shop).first<ShoppingConnectionRow>();
+export const connectionById = (db: D1Database, id: string): Promise<ShoppingConnectionRow | null> =>
+  db.prepare(`${LIVE} AND c.id=?`).bind(id).first<ShoppingConnectionRow>();
+
+/** つなぎ始めた人のブラウザだけが続きをできる、30分の札。 */
+export async function openTicket(db: D1Database, accountId: string, staffId: string, now: number): Promise<string> {
+  const ticket = newSecret('msh_');
+  await db.batch([
+    db.prepare('DELETE FROM shopping_connect_tickets WHERE expires_at<=?').bind(iso(now)),
+    db.prepare('INSERT INTO shopping_connect_tickets(ticket_hash,account_id,staff_id,expires_at) VALUES(?,?,?,?)').bind(await sha256Hex(ticket), accountId, staffId, iso(now + TICKET_MS)),
+  ]);
+  return ticket;
+}
+
+/** お店が決まった時に、札へお店を結び付ける。返した値を、許可の画面への印（state）に使う。 */
+export async function bindTicket(db: D1Database, ticket: string, shop: string, now: number): Promise<boolean> {
+  const result = await db.prepare('UPDATE shopping_connect_tickets SET shop_domain=? WHERE ticket_hash=? AND used_at IS NULL AND expires_at>?').bind(shop, await sha256Hex(ticket), iso(now)).run();
+  return result.meta.changes === 1;
+}
+export const stateOf = (ticket: string): Promise<string> => sha256Hex(`state:${ticket}`);
+
+async function takeTicket(db: D1Database, ticket: string, shop: string, now: number): Promise<{ account_id: string; staff_id: string } | null> {
+  return db.prepare('UPDATE shopping_connect_tickets SET used_at=? WHERE ticket_hash=? AND shop_domain=? AND used_at IS NULL AND expires_at>? RETURNING account_id,staff_id')
+    .bind(iso(now), await sha256Hex(ticket), shop, iso(now)).first<{ account_id: string; staff_id: string }>();
+}
+
+async function sealed(tokens: ShopifyTokens, key: string | undefined, now: number): Promise<[string, string, string]> {
+  return [await encryptCredential(tokens.accessToken, key), iso(now + tokens.expiresIn * 1000), await encryptCredential(tokens.refreshToken, key)];
+}
+
+/** 期限の1分前からは新しくする。同時に来た時は片方だけが新しくし、もう片方は今の鍵が生きている間はそれを使う。 */
+export async function shopToken(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, now = Date.now()): Promise<string> {
+  const key = env.LINE_CREDENTIAL_ENCRYPTION_KEY;
+  const usable = async (current: ShoppingConnectionRow | null, spare: number) =>
+    current?.access_token_encrypted && Date.parse(current.access_expires_at ?? '') > now + spare ? decryptCredential(current.access_token_encrypted, key) : null;
+  const token = await usable(row, 60_000);
+  if (token) return token;
+  const claimed = await env.DB.prepare("UPDATE shopping_connections SET refresh_lease_until=? WHERE id=? AND status='active' AND (refresh_lease_until IS NULL OR refresh_lease_until<=?) RETURNING *")
+    .bind(iso(now + LEASE_MS), row.id, iso(now)).first<ShoppingConnectionRow>();
+  if (!claimed) {
+    const other = await usable(await connectionById(env.DB, row.id), 0);
+    if (other) return other;
+    throw new ShoppingError('shopify_busy');
+  }
+  const fresh = await usable(claimed, 60_000);
+  if (fresh) {
+    await env.DB.prepare('UPDATE shopping_connections SET refresh_lease_until=NULL WHERE id=?').bind(row.id).run();
+    return fresh;
+  }
+  if (!claimed.refresh_token_encrypted) throw new ShoppingError('shopify_denied');
+  const tokens = await requestShopifyTokens(row.shop_domain, {
+    client_id: config.clientId, client_secret: config.clientSecret, grant_type: 'refresh_token', refresh_token: await decryptCredential(claimed.refresh_token_encrypted, key),
+  });
+  await env.DB.prepare("UPDATE shopping_connections SET access_token_encrypted=?,access_expires_at=?,refresh_token_encrypted=?,refresh_lease_until=NULL WHERE id=? AND status='active'")
+    .bind(...await sealed(tokens, key, now), row.id).run();
+  return tokens.accessToken;
+}
+
+export const adminFor = async <T>(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, query: string, variables: Record<string, unknown> = {}): Promise<T> =>
+  shopifyAdmin<T>(row.shop_domain, await shopToken(env, config, row), query, variables);
+
+const TOPICS: ReadonlyArray<[topic: string, fields: string[]]> = [
+  ['ORDERS_CREATE', ['id', 'name', 'note_attributes', 'financial_status']],
+  ['ORDERS_PAID', ['id', 'note_attributes']],
+  ['ORDERS_CANCELLED', ['id', 'note_attributes']],
+  ['FULFILLMENTS_CREATE', ['id', 'order_id']],
+  ['APP_UNINSTALLED', ['id']],
+];
+export const WEBHOOK_PATH = '/api/shopping/webhooks';
+
+async function subscribeWebhooks(shop: string, token: string, config: ShoppingConfig): Promise<void> {
+  const uri = new URL(WEBHOOK_PATH, config.callbackUrl).href;
+  for (const [topic, includeFields] of TOPICS) {
+    const data = await shopifyAdmin<{ webhookSubscriptionCreate: { userErrors: Array<{ message: string }> } }>(shop, token,
+      'mutation($topic:WebhookSubscriptionTopic!,$input:WebhookSubscriptionInput!){webhookSubscriptionCreate(topic:$topic,webhookSubscription:$input){userErrors{message}}}',
+      { topic, input: { uri, format: 'JSON', includeFields } });
+    // つなぎ直した時は、同じ合図がもう登録されている。それは成功とみなす。
+    if (data.webhookSubscriptionCreate.userErrors.some((error) => !/already been taken/i.test(error.message))) throw new ShoppingError('webhook_failed');
+  }
+}
+
+/** 利用料を承認する画面の URL。もう承認されていれば null。 */
+export async function feeApprovalUrl(shop: string, token: string, config: ShoppingConfig): Promise<string | null> {
+  const active = await activeFeeLine(shop, token);
+  if (active) return null;
+  const data = await shopifyAdmin<{ appSubscriptionCreate: { confirmationUrl: string | null; userErrors: unknown[] } }>(shop, token,
+    'mutation($name:String!,$url:URL!,$test:Boolean,$lines:[AppSubscriptionLineItemInput!]!){appSubscriptionCreate(name:$name,returnUrl:$url,test:$test,lineItems:$lines){confirmationUrl userErrors{message}}}', {
+      name: 'musubo ショッピング', url: `${config.adminUrl}/settings/connections?shopify=done`, test: config.feeTest,
+      lines: [{ plan: { appUsagePricingDetails: { terms: `LINE のショッピングで売れた商品の代金の ${config.feePercent}%`, cappedAmount: { amount: config.feeCap, currencyCode: 'JPY' } } } }],
+    });
+  if (!data.appSubscriptionCreate.confirmationUrl || data.appSubscriptionCreate.userErrors.length) throw new ShoppingError('billing_failed');
+  return data.appSubscriptionCreate.confirmationUrl;
+}
+
+interface Installation { currentAppInstallation: { activeSubscriptions: Array<{ status: string; lineItems: Array<{ id: string; plan: { pricingDetails: { __typename: string } } }> }> } }
+const INSTALLATION = 'currentAppInstallation{activeSubscriptions{status lineItems{id plan{pricingDetails{__typename}}}}}';
+const feeLine = (data: Installation): string | null => data.currentAppInstallation.activeSubscriptions
+  .filter((item) => item.status === 'ACTIVE').flatMap((item) => item.lineItems).find((line) => line.plan.pricingDetails.__typename === 'AppUsagePricing')?.id ?? null;
+const activeFeeLine = async (shop: string, token: string): Promise<string | null> => feeLine(await shopifyAdmin<Installation>(shop, token, `{${INSTALLATION}}`));
+
+export type ConnectResult = { kind: 'approve'; url: string } | { kind: 'done' } | { kind: 'in_use' } | { kind: 'currency' };
+
+/** Shopify で許可された後の仕上げ。鍵を受け取り、合図を登録し、利用料の承認へ進める。 */
+export async function finishConnect(env: Bindings, config: ShoppingConfig, input: { ticket: string; shop: string; code: string; now: number }): Promise<ConnectResult> {
+  const { shop, now } = input;
+  const ticket = await takeTicket(env.DB, input.ticket, shop, now);
+  if (!ticket) throw new ShoppingError('ticket_expired', 410);
+  const tokens = await requestShopifyTokens(shop, { client_id: config.clientId, client_secret: config.clientSecret, code: input.code, expiring: '1' });
+  const { shop: info } = await shopifyAdmin<{ shop: { name: string; currencyCode: string; taxesIncluded: boolean } }>(shop, tokens.accessToken, '{shop{name currencyCode taxesIncluded}}');
+  if (info.currencyCode !== 'JPY') return { kind: 'currency' };
+  const [access, expires, refresh] = await sealed(tokens, env.LINE_CREDENTIAL_ENCRYPTION_KEY, now);
+  const at = iso(now);
+  const current = await env.DB.prepare("SELECT id,account_id FROM shopping_connections WHERE shop_domain=? AND status='active'").bind(shop).first<{ id: string; account_id: string }>();
+  if (current && current.account_id !== ticket.account_id) return { kind: 'in_use' };
+  const written = current
+    ? await env.DB.prepare("UPDATE shopping_connections SET shop_name=?,taxes_included=?,access_token_encrypted=?,access_expires_at=?,refresh_token_encrypted=?,refresh_lease_until=NULL,version=version+1,updated_at=? WHERE id=? AND status='active'")
+      .bind(info.name, info.taxesIncluded ? 1 : 0, access, expires, refresh, at, current.id).run()
+    : await env.DB.prepare(`INSERT INTO shopping_connections(id,organization_id,account_id,shop_domain,shop_name,taxes_included,access_token_encrypted,access_expires_at,refresh_token_encrypted,created_by,created_at,updated_at)
+        SELECT ?,a.tenant_id,a.id,?,?,?,?,?,?,?,?,? FROM line_accounts a WHERE a.id=? AND a.is_active=1 AND a.archived_at IS NULL
+          AND NOT EXISTS(SELECT 1 FROM shopping_connections c WHERE c.status='active' AND (c.account_id=a.id OR c.shop_domain=?))`)
+      .bind(crypto.randomUUID(), shop, info.name, info.taxesIncluded ? 1 : 0, access, expires, refresh, ticket.staff_id, at, at, ticket.account_id, shop).run();
+  if (written.meta.changes !== 1) return { kind: 'in_use' };
+  await subscribeWebhooks(shop, tokens.accessToken, config);
+  const url = await feeApprovalUrl(shop, tokens.accessToken, config);
+  return url ? { kind: 'approve', url } : { kind: 'done' };
+}
+
+/** つなぎを止める。鍵と、お客さまの保存した住所・カートをすぐに消す。 */
+export async function stopConnection(db: D1Database, id: string, now: number): Promise<void> {
+  await db.batch([
+    db.prepare("UPDATE shopping_connections SET status='stopped',published=0,access_token_encrypted=NULL,access_expires_at=NULL,refresh_token_encrypted=NULL,refresh_lease_until=NULL,version=version+1,updated_at=? WHERE id=? AND status='active'").bind(iso(now), id),
+    db.prepare("UPDATE shopping_customers SET cart_json='[]',delivery_encrypted=NULL,attempt=NULL,updated_at=? WHERE connection_id=?").bind(iso(now), id),
+    db.prepare("UPDATE shopping_events SET status='skipped',error_code='disconnected' WHERE connection_id=? AND status='queued'").bind(id),
+  ]);
+}
+
+/** お店の Shopify からもアプリを外す。失敗しても、musubo 側はもう止まっている。 */
+export async function uninstallApp(shop: string, token: string): Promise<void> {
+  await shopifyAdmin(shop, token, 'mutation{appUninstall{userErrors{message}}}');
+}
+
+export interface ShopStatus {
+  feeLineId: string | null;
+  legalUrl: string | null;
+  collections: Array<{ id: string; name: string; productCount: number }>;
+}
+interface StatusData extends Installation {
+  shop: { shopPolicies: Array<{ type: string; url: string; body: string }> };
+  collections: { nodes: Array<{ id: string; title: string; productsCount: { count: number } | null }> };
+}
+
+/** 公開してよいかを決める、今の Shopify の状態。 */
+export async function readShopStatus(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow): Promise<ShopStatus> {
+  const data = await adminFor<StatusData>(env, config, row, `{${INSTALLATION} shop{shopPolicies{type url body}} collections(first:100,sortKey:TITLE){nodes{id title productsCount{count}}}}`);
+  const legal = data.shop.shopPolicies.find((policy) => policy.type === 'LEGAL_NOTICE' && policy.body.trim());
+  const fee = feeLine(data);
+  if (fee !== row.fee_line_id) await env.DB.prepare('UPDATE shopping_connections SET fee_line_id=? WHERE id=?').bind(fee, row.id).run();
+  return { feeLineId: fee, legalUrl: legal?.url ?? null, collections: data.collections.nodes.map((item) => ({ id: item.id, name: item.title, productCount: item.productsCount?.count ?? 0 })) };
+}

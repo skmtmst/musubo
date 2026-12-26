@@ -128,6 +128,13 @@ export type WorkerBindings = {
     SUPPORT_NOTIFY_EMAIL?: string;
     /** 統括の課金（Stripe サブスクリプション）。値は secret／var で持ち、ここには書かない。 */
     STRIPE_SECRET_KEY?: string;
+    // Shopify のショッピング。そろうまで、画面に Shopify の行を出さない。
+    SHOPIFY_CLIENT_ID?: string;
+    SHOPIFY_CLIENT_SECRET?: string;
+    SHOPIFY_INSTALL_URL?: string;
+    SHOPIFY_FEE_PERCENT?: string;
+    SHOPIFY_FEE_CAP_JPY?: string;
+    SHOPIFY_FEE_TEST?: string;
     STRIPE_BILLING_WEBHOOK_SECRET?: string;
     STRIPE_PRICE_LIGHT?: string;
     STRIPE_PRICE_STANDARD?: string;
