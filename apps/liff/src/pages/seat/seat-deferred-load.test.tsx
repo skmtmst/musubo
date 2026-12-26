@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-crm/shared';
 
@@ -9,14 +9,15 @@ import type { RestaurantCustomerBooking, RestaurantCustomerSlot } from '@line-cr
  * - 確認の欄が読めない：その場で読み直せ、時刻を選び直す道がある。読めるまで「予約する」は押せない
  * - 一度読めた欄は、その後に電波が切れても消えない（受け付けたか分からない時の文と［もう一度確かめる］も残る）
  * - 予約の一覧が読めない：受け付けたか分からない予約の文と［もう一度確かめる］は出し続け、下の帯も使える
- * 同じ画面の中では一度読めた物を覚えているので、試験は上から順に読めない → 読めるの順で進む。
+ * 同じ画面の中では一度読めた物を覚えているので、試験は上から順に読めない → 読めるの順で進む（一覧 → 確認の段）。
  */
 
 configure({ asyncUtilTimeout: 15000 });
 vi.setConfig({ testTimeout: 60000 });
 
-const chunk = vi.hoisted(() => ({ confirmFails: true, mineFails: true }));
+const chunk = vi.hoisted(() => ({ confirmFails: true, mineFails: true, confirmGate: null as Promise<void> | null }));
 vi.mock('./seat-confirm.js', async (importOriginal) => {
+  if (chunk.confirmGate) await chunk.confirmGate;
   if (chunk.confirmFails) throw new Error('chunk load failed');
   return importOriginal();
 });
@@ -113,7 +114,88 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+describe('予約の一覧を後から読む', () => {
+  it('読めない間も、受け付けたか分からない文と［もう一度確かめる］・下の帯が使え、読み直すと一覧が出る', async () => {
+    await rememberUnconfirmedHold('st', 'h-1');
+    let checkCalls = 0;
+    let reachable = false;
+    vi.mocked(seat.mine).mockImplementation(async (_store: string, id?: string) => {
+      if (id === 'h-1') {
+        checkCalls += 1;
+        if (!reachable) throw err(500);
+        return { success: true as const, data: [booking({ status: 'cancelled', version: 2, holdExpiresAt: null })] };
+      }
+      return { success: true as const, data: reachable ? [] : [booking({ version: 2, holdState: 'held' })] };
+    });
+    open('/restaurant/reserve/tok?view=mine');
+    expect(await screen.findByRole('button', { name: RETRY_LABEL })).toBeTruthy();
+    expect(await screen.findByText(SEAT_UNCONFIRMED_TEXT.unknown)).toBeTruthy();
+    expect(logFailure).toHaveBeenCalledWith('seat-mine', expect.any(Error));
+    expect(button('新しく予約する')).toHaveProperty('disabled', false);
+    expect(button('LINEに戻る')).toBeTruthy();
+
+    // 読めない間も［もう一度確かめる］でその予約を照合する。
+    const before = checkCalls;
+    fireEvent.click(button('もう一度確かめる'));
+    await waitFor(() => expect(checkCalls).toBe(before + 1));
+    expect(await screen.findByText(SEAT_UNCONFIRMED_TEXT.unknown)).toBeTruthy();
+
+    // 予約に届くようになって確かめると、一覧はまだ読めなくても、取れていなかった案内が出る。
+    reachable = true;
+    fireEvent.click(button('もう一度確かめる'));
+    expect(await screen.findByText(SEAT_UNCONFIRMED_TEXT.mineNotCompleted)).toBeTruthy();
+    expect(screen.queryByText(SEAT_UNCONFIRMED_TEXT.unknown)).toBeNull();
+    expect(screen.getByRole('button', { name: RETRY_LABEL })).toBeTruthy();
+
+    // 電波が戻って読み直すと一覧が出て、同じ案内は一覧の中に1つだけ出る。
+    chunk.mineFails = false;
+    fireEvent.click(button(RETRY_LABEL));
+    expect(await screen.findByRole('heading', { name: 'ご予約の変更・取り消し' })).toBeTruthy();
+    expect(screen.getAllByText(SEAT_UNCONFIRMED_TEXT.mineNotCompleted)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'もう一度確かめる' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RETRY_LABEL })).toBeNull();
+  });
+});
+
+describe('日時・人数を変える時の確認の段', () => {
+  it('欄を読み終えるまでは確認の段を開かず、読めずに終わったら読み直しを出して「この内容に変える」は押せない', async () => {
+    let finish!: () => void;
+    chunk.confirmGate = new Promise<void>((resolve) => { finish = resolve; });
+    const original = booking({ id: 'booking-1', status: 'confirmed', version: 9, holdExpiresAt: null });
+    vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
+    open('/restaurant/reserve/tok?view=mine');
+    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '18:00 空きあり' }));
+    fireEvent.click(button('この時刻で進む'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
+    chunk.confirmGate = null;
+    finish();
+    expect(await screen.findByRole('button', { name: RETRY_LABEL })).toBeTruthy();
+    expect(button('この内容に変える')).toHaveProperty('disabled', true);
+    expect(seat.reschedule).not.toHaveBeenCalled();
+  });
+});
+
 describe('確認の段（お名前などの欄）を後から読む', () => {
+  it('仮押さえが先に返っても、欄を読み終えるまでは確認の段を開かない（「読み込み中」だけの確認を見せない）', async () => {
+    let fail!: () => void;
+    chunk.confirmGate = new Promise<void>((resolve) => { fail = resolve; });
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(button('この時刻で進む'));
+    await waitFor(() => expect(seat.hold).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByRole('button', { name: '予約を確定する' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
+    // 読めずに終わったら、確認の段を開いてその場で読み直せるようにする。
+    chunk.confirmGate = null;
+    fail();
+    expect(await screen.findByRole('button', { name: RETRY_LABEL })).toBeTruthy();
+    expect(button('予約を確定する')).toHaveProperty('disabled', true);
+  });
+
   it('読めない時は読み直しと時刻を選び直す道が出て「予約する」は押せない。読み直せたら欄が出て押せる', async () => {
     open();
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
@@ -169,39 +251,5 @@ describe('確認の段（お名前などの欄）を後から読む', () => {
     fireEvent.click(button('もう一度確かめる'));
     expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
     chunk.confirmFails = false;
-  });
-});
-
-describe('予約の一覧を後から読む', () => {
-  it('読めない間も、受け付けたか分からない文と［もう一度確かめる］・下の帯が使え、読み直すと一覧が出る', async () => {
-    await rememberUnconfirmedHold('st', 'h-1');
-    let checkCalls = 0;
-    vi.mocked(seat.mine).mockImplementation(async (_store: string, id?: string) => {
-      if (id === 'h-1') {
-        checkCalls += 1;
-        throw err(500);
-      }
-      return { success: true as const, data: [booking({ version: 2, holdState: 'held' })] };
-    });
-    open('/restaurant/reserve/tok?view=mine');
-    expect(await screen.findByRole('button', { name: RETRY_LABEL })).toBeTruthy();
-    expect(await screen.findByText(SEAT_UNCONFIRMED_TEXT.unknown)).toBeTruthy();
-    expect(logFailure).toHaveBeenCalledWith('seat-mine', expect.any(Error));
-    expect(button('新しく予約する')).toHaveProperty('disabled', false);
-    expect(button('LINEに戻る')).toBeTruthy();
-
-    // 読めない間も［もう一度確かめる］でその予約を照合する。
-    const before = checkCalls;
-    fireEvent.click(button('もう一度確かめる'));
-    await waitFor(() => expect(checkCalls).toBe(before + 1));
-    expect(await screen.findByText(SEAT_UNCONFIRMED_TEXT.unknown)).toBeTruthy();
-
-    // 電波が戻って読み直すと一覧が出て、同じ文と［もう一度確かめる］は一覧の中に出る。
-    chunk.mineFails = false;
-    fireEvent.click(button(RETRY_LABEL));
-    expect(await screen.findByRole('heading', { name: 'ご予約の変更・取り消し' })).toBeTruthy();
-    expect(screen.getAllByText(SEAT_UNCONFIRMED_TEXT.unknown)).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'もう一度確かめる' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: RETRY_LABEL })).toBeNull();
   });
 });
