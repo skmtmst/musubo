@@ -79,4 +79,13 @@ describe('M009 実行結果の一覧の読み込み失敗（本物のReact）', 
     await render()
     expect(host.textContent ?? '').toContain('通信を確認して')
   })
+
+  it('success:falseの応答に含まれる内部エラー文字列をそのまま画面に出さない', async () => {
+    apiMocks.runs.mockResolvedValue({ success: false, error: 'D1_ERROR: SQLITE_BUSY' })
+    await render()
+    const text = host.textContent ?? ''
+    expect(text).toContain('実行結果を表示できませんでした')
+    expect(text).not.toContain('D1_ERROR')
+    expect(text).not.toContain('SQLITE_BUSY')
+  })
 })

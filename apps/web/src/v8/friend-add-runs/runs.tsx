@@ -193,8 +193,13 @@ function FriendAddRunsInner() {
       })
       if (requestId !== requestSequence.current) return
       if (!response.success || !Array.isArray(response.data?.items)) {
+        const failure = describeFriendAddFailure(
+          { status: 500, message: !response.success ? (response.error ?? '') : '' },
+          '実行結果',
+          'load',
+        )
         setData(null)
-        setError((!response.success && response.error) || '実行結果を表示できませんでした。もう一度お試しください。')
+        setError(failure.message)
         return
       }
       setData(response.data)
@@ -462,7 +467,7 @@ function FriendAddRunsInner() {
           attribution: attribution === 'all' ? undefined : attribution,
           ruleId: ruleIdFilter ?? undefined,
         })
-        if (!response.success) {
+        if (!response.success || !Array.isArray(response.data?.items)) {
           setMessage('書き出す記録を読み込めませんでした。通信を確認して、もう一度お試しください。')
           return
         }
