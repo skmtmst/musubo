@@ -7,6 +7,7 @@ import RankSettingsTab from '@/v8/nen-members/ranks'
 const m = vi.hoisted(() => ({ deleteRank: vi.fn(), rankDeletePreview: vi.fn(), retry: vi.fn() }))
 vi.mock('@/lib/nen-ranks-api', () => ({ nenRanksApi: { deleteRank: m.deleteRank, rankDeletePreview: m.rankDeletePreview } }))
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+const SHOP = { current: { id: 'acc-1' } }
 const SETTINGS: NenRankSettingsData = {
  ranks: [
  { id:'r1', key:'gold', name:'ゴールド', annualThresholdYen:10000, mileRatePercent:3, tagId:null, tagName:null, memberCount:2 },
@@ -17,7 +18,7 @@ const SETTINGS: NenRankSettingsData = {
  kpis:{ members:12,annualTotalYen:0,lifetimeTotalYen:0,balanceTotal:0,usedThisMonth:0,byRank:{} },
 }
 function renderTab(settings = SETTINGS) {
- return render(<RankSettingsTab accountId="acc-1" status="ready" settings={settings} readonly={false} onTopBand={vi.fn()} onSaved={vi.fn()} onRetry={m.retry}/>)
+ return render(<RankSettingsTab activeShop={SHOP} accountId="acc-1" status="ready" settings={settings} readonly={false} onTopBand={vi.fn()} onSaved={vi.fn()} onRetry={m.retry}/>)
 }
 afterEach(cleanup)
 beforeEach(() => { vi.clearAllMocks(); m.deleteRank.mockResolvedValue({ success:true, data:{ ecSync:'synced' } }); m.rankDeletePreview.mockResolvedValue({ success: true, data: { count: 2, version: 4, members: [{ friendId: 'f1', customerId: 'c1' }, { friendId: 'f2', customerId: 'c2' }] } }) })
@@ -54,7 +55,7 @@ describe('V8 ランクの幅と行の操作', () => {
  fireEvent.click(screen.getByRole('button', { name:'削除する' }))
  await waitFor(() => expect(m.retry).toHaveBeenCalledTimes(1))
  expect(m.deleteRank).toHaveBeenCalledWith('acc-1','r1',{replacementRankId:'r0',expectedVersion:4,confirmedMembers:[{friendId:'f1',customerId:'c1'},{friendId:'f2',customerId:'c2'}]})
- view.rerender(<RankSettingsTab accountId="acc-1" status="ready" settings={{...SETTINGS,ranks:SETTINGS.ranks.slice(1)}} readonly={false} onTopBand={vi.fn()} onSaved={vi.fn()} onRetry={m.retry}/>)
+ view.rerender(<RankSettingsTab activeShop={SHOP} accountId="acc-1" status="ready" settings={{...SETTINGS,ranks:SETTINGS.ranks.slice(1)}} readonly={false} onTopBand={vi.fn()} onSaved={vi.fn()} onRetry={m.retry}/>)
  await waitFor(() => expect(screen.getByLabelText('ランク名 1')).toHaveProperty('value','レギュラー'))
  expect(screen.queryByRole('button',{name:'ランク「ゴールド」のその他操作'})).toBeNull()
  })

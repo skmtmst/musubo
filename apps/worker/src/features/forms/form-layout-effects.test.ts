@@ -29,6 +29,8 @@ vi.mock('@line-crm/db', async (importOriginal) => {
     getMessageTemplateById: mocks.getMessageTemplateById,
     setFriendFieldValue: mocks.setFriendFieldValue,
     validateFriendFieldValue: actual.validateFriendFieldValue,
+    allConditions: actual.allConditions,
+    friendCanReadScenario: actual.friendCanReadScenario,
     jstNow: () => '2026-08-19T12:00:00+09:00',
   };
 });
@@ -399,7 +401,7 @@ describe('回答を配る', () => {
     });
 
     expect(sent).toEqual(['資料をお送りします']);
-    expect(mocks.enrollFriendInScenario).toHaveBeenCalledWith(db, 'f1', 'sc-1', undefined, { replacingScenarioId: null });
+    expect(mocks.enrollFriendInScenario).toHaveBeenCalledWith(db, 'f1', 'sc-1', undefined, expect.objectContaining({ replacingScenarioId: null, restart: true }));
     expect(result.failedEffects).toEqual([]);
     expect(mocks.attachTag).not.toHaveBeenCalled();
   });

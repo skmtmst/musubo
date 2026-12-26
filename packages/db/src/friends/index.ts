@@ -3,7 +3,10 @@ import type { Friend } from './types.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { encodeScopedFriendLineUserId, findFriendAccountIdentity, getFriendByLineUserIdForAccount, normalizeFriendLineUserId, withFriendIdentityColumn, type FriendIdentityColumn, type StoredFriend } from '../friend-account-identity.js';
 import { sqlIdSet } from '../id-queries.js';
+import { WORKFLOW_WHERE, workflowBindings, workflowJson, type WorkflowStepRef } from '../workflow-steps.js';
 import { boundedListLimit, followTimeSql, jstNow, nonNegativeListOffset } from '../utils.js';
+
+export { BEFORE_RESTORE_CODE, beforeRestoreSql, wasBeforeRestore } from './restored-follow-gap.js';
 
 export interface GetFriendsOptions {
   limit?: number;
@@ -402,11 +405,51 @@ export async function updateFriendFollowStatus(
               unfollow_count = unfollow_count + CASE WHEN is_following = 1 THEN 1 ELSE 0 END,
               updated_at = ?
         WHERE id = ? AND ${FRIEND_ACCOUNT_WRITE_SCOPE} AND (? IS NULL OR julianday(?) > MAX(
-            COALESCE(${followTimeSql('last_followed_at')},0),COALESCE(${followTimeSql('last_unfollowed_at')},0)))`,
+            COALESCE(${followTimeSql('last_followed_at')},0),COALESCE(${followTimeSql('last_unfollowed_at')},0)))
+          -- 受信でフォロー中へ戻した人は、その受信より古いブロックが遅れて届いても変えない。
+          AND NOT EXISTS (SELECT 1 FROM workflow_steps restored WHERE ? IS NOT NULL AND ${WORKFLOW_WHERE}
+            AND julianday(json_extract(restored.result_json,'$.contactAt')) > julianday(?))`,
     )
-    .bind(occurredAt ?? null, now, now, existing.id, lineAccountId, includeUnassigned, occurredAt ?? null, now)
+    .bind(occurredAt ?? null, now, now, existing.id, lineAccountId, includeUnassigned, occurredAt ?? null, now,
+      occurredAt ?? null, ...workflowBindings(followRestoreRef(existing.id)), now)
     .run();
   return Number(applied.meta?.changes ?? 0) >= 1;
+}
+
+/** 1対1の受信でフォロー中へ戻した時刻（updated_at）と、根拠の受信の時刻・その時点の最後のフォロー日時（result_json の contactAt・followedAt）の置き場所。 */
+export function followRestoreRef(friendId: string): WorkflowStepRef {
+  return { scopeId: 'friend_follow', processKind: 'follow_restore', subjectId: friendId, stepKey: 'restored' };
+}
+
+/**
+ * 本人から1対1の受信があった人を、フォロー中へ戻す。
+ *
+ * 最後のブロックより後の受信だけを使い、遅れて届いた古い受信や、
+ * ブロックの時刻を読めない人は戻さない。
+ * ブロックの時刻が空の人は前後を比べられないので、いま初めて届いた受信（firstDelivery）の時だけ戻す。
+ * 直すのは今の状態だけ。フォローの日時と回数は本物の友だち追加が書くもので、
+ * ここで書くと継続フォローの特典や友だち追加の集計が動いてしまう。
+ */
+export async function restoreFollowFromContact(
+  db: D1Database,
+  input: { lineUserId: string; lineAccountId: string | null; occurredAt: string; firstDelivery: boolean },
+): Promise<boolean> {
+  const friend = await getFriendByLineUserIdForAccount(db, input.lineUserId, input.lineAccountId);
+  if (!friend || friend.is_following !== 0) return false;
+  const now = Date.now();
+  const [restored] = await db.batch([db.prepare(
+    `UPDATE friends SET is_following = 1, updated_at = ?
+      WHERE id = ? AND ${FRIEND_ACCOUNT_WRITE_SCOPE} AND is_following = 0
+        AND CASE WHEN last_unfollowed_at IS NULL THEN ? ELSE COALESCE(julianday(?) > ${followTimeSql('last_unfollowed_at')}, 0) END`,
+  ).bind(jstNow(), friend.id, input.lineAccountId, friend.line_account_id === null ? 1 : 0, input.firstDelivery ? 1 : 0, input.occurredAt),
+  // 戻した時刻は1人1行で残す。ブロック中に予定時刻が来た送信と、遅れて届いた古いブロックを見分けるために使う。
+  db.prepare(
+    `INSERT INTO workflow_steps
+       (scope_id,process_kind,subject_id,step_key,retry_key,result_json,status,attempt_count,created_at,updated_at)
+     SELECT ?,?,?,?,id,json_object('contactAt',?,'followedAt',last_followed_at),'succeeded',1,?,? FROM friends WHERE id = ? AND changes() = 1
+     ON CONFLICT(scope_id,process_kind,subject_id,step_key) DO UPDATE SET result_json = excluded.result_json, updated_at = excluded.updated_at`,
+  ).bind(...workflowBindings(followRestoreRef(friend.id)), input.occurredAt, now, now, friend.id)]);
+  return Number(restored?.meta?.changes ?? 0) >= 1;
 }
 
 /** Get merged metadata across all friend records sharing the same user_id (UUID). */

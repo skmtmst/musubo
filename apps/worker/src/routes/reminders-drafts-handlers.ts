@@ -19,7 +19,7 @@ import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../service
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { countReminderAudience, previewReminderDraft, resolveReminderTestRecipient, sampleReminderAudience, testReminderDraft, validateReminderDraft } from '../services/reminder-draft.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
-import { REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
+import { REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, reminderConditions, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import type { Context } from 'hono';
@@ -350,7 +350,7 @@ export const put__api_reminders_id_draft_6 = async (c: Context<Env, "/api/remind
         if (!current) return [];
         const currentSettings = parseReminderVersionSettings(current);
         return currentSettings.lineAccountId === parsed.value.lineAccountId
-          ? [currentSettings.targetCondition as SegmentCondition]
+          ? reminderConditions(currentSettings)
           : [];
       },
     });
@@ -399,7 +399,7 @@ export const post__api_reminders_id_validate_7 = async (c: Context<Env, "/api/re
     if (!draft) return c.json({ success: false, error: '下書きが見つかりません' }, 404);
     const settings = parseReminderVersionSettings(draft);
     const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
-      existingConditions: [settings.targetCondition as SegmentCondition],
+      existingConditions: reminderConditions(settings),
     });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     return c.json({ success: true, data: await validateReminderDraft(c.env.DB, settings, draft) });
@@ -435,7 +435,7 @@ export const post__api_reminders_id_audience_8 = async (c: Context<Env, "/api/re
         settings.lineAccountId,
         checked.value as SegmentCondition,
         undefined,
-        { existingConditions: [settings.targetCondition as SegmentCondition] },
+        { existingConditions: reminderConditions(settings) },
       );
       if (!condRef.ok) {
         return inputError(
@@ -547,7 +547,7 @@ export const post__api_reminders_id_test_send_12 = async (c: Context<Env, "/api/
       return fail(c, 404, 'REMINDER_NOT_FOUND');
     }
     const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
-      existingConditions: [settings.targetCondition as SegmentCondition],
+      existingConditions: reminderConditions(settings),
     });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     const result = await testReminderDraft(c.env.DB, draft, settings, requestKey, {
@@ -598,7 +598,7 @@ export const post__api_reminders_id_publish_13 = async (c: Context<Env, "/api/re
     if (!draft) return c.json({ success: false, error: '下書きが見つかりません' }, 404);
     const settings = parseReminderVersionSettings(draft);
     const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
-      existingConditions: [settings.targetCondition as SegmentCondition],
+      existingConditions: reminderConditions(settings),
     });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     const validation = await validateReminderDraft(c.env.DB, settings, draft);

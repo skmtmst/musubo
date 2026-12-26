@@ -39,6 +39,7 @@ import {
   getVisibleLineAccountScope,
   type VisibleLineAccountScope,
 } from '../../services/account-access.js';
+import type { NotSentResult } from '../../services/blocked-friend-send-stop.js';
 import { createAutomationActionExecutors, type AutomationActionExecutorDependencies } from '../automations/automation-action-executors/index.js';
 import { AutomationActionError, type ActionDefinition, type AutomationActionExecutor } from '../automations/automation-engine/index.js';
 import { compileSavedSearch } from '../../services/saved-search-filter.js';
@@ -620,11 +621,11 @@ async function runExecutor(
   item: ItemRow,
   action: ActionDefinition,
   attemptNumber: number,
-): Promise<void> {
+): Promise<NotSentResult | null> {
   if (!executor) throw new ItemExecutionError('action_not_supported', 'この処理は一括操作で実行できません', false);
   if (!item.line_account_id) throw new ItemExecutionError('line_account_missing', 'LINE公式アカウントが未設定です', false);
   try {
-    await executor({
+    const result = await executor({
       db,
       runId: run.id,
       lineAccountId: item.line_account_id,
@@ -640,6 +641,7 @@ async function runExecutor(
       commonActionVersionId: action.commonActionVersionId ?? null,
       isTest: false,
     });
+    return result?.notSent ?? null;
   } catch (error) {
     if (error instanceof AutomationActionError) {
       throw new ItemExecutionError(error.code, error.message, error.retryable);
@@ -656,7 +658,7 @@ async function executeOperation(
   executionPlan: ActionDefinition[] | null,
   executors: Record<string, AutomationActionExecutor>,
   now: string,
-): Promise<{ status: 'success' | 'skipped' | 'waiting'; before?: unknown; after?: unknown; retryAt?: string }> {
+): Promise<{ status: 'success' | 'skipped' | 'waiting'; before?: unknown; after?: unknown; retryAt?: string; notSent?: NotSentResult | null }> {
   const friend = await requireFriend(db, item);
   const attempt = Number((item as unknown as { attempt_count?: number }).attempt_count ?? 1);
   switch (operation.kind) {
@@ -758,25 +760,32 @@ async function executeOperation(
       return { status: 'success', before: rows.results, after: rows.results.map((row) => ({ ...row, status: 'cancelled' })) };
     }
     case 'send_message': {
-      await runExecutor(db, executors.send_message, run, { ...item, line_account_id: friend.line_account_id }, {
+      const notSent = await runExecutor(db, executors.send_message, run, { ...item, line_account_id: friend.line_account_id }, {
         id: 'send_message', type: 'send_message', params: operation, onFailure: 'stop',
       }, attempt);
+      if (notSent) return { status: 'skipped', after: { sent: false }, notSent };
       return { status: 'success', after: { sent: true } };
     }
     case 'run_common_action': {
       const plan = executionPlan ?? [];
-      const state = item.after_json ? JSON.parse(item.after_json) as { cursor?: number } : {};
+      const state = item.after_json ? JSON.parse(item.after_json) as { cursor?: number; done?: boolean; notSent?: NotSentResult } : {};
+      let notSent = state.notSent ?? null;
       let cursor = Number(state.cursor ?? 0);
+      // 見送りが無いまま待った行は、待つ前の処理がすべて済んでいる。
+      let done = notSent ? state.done === true : plan.slice(0, cursor).some((action) => action.type !== 'wait');
       for (; cursor < plan.length; cursor += 1) {
         const action = plan[cursor];
         if (action.type === 'wait') {
           const minutes = Number(action.params.durationMinutes ?? action.params.minutes ?? 0);
           if (!Number.isFinite(minutes) || minutes < 0) throw new ItemExecutionError('wait_invalid', '待ち時間が正しくありません', false);
-          return { status: 'waiting', after: { cursor: cursor + 1 }, retryAt: addMinutes(now, minutes) };
+          return { status: 'waiting', after: { cursor: cursor + 1, ...(notSent ? { notSent, done } : {}) }, retryAt: addMinutes(now, minutes) };
         }
-        await runExecutor(db, executors[action.type], run, { ...item, line_account_id: friend.line_account_id }, action, attempt);
+        const stopped = await runExecutor(db, executors[action.type], run, { ...item, line_account_id: friend.line_account_id }, action, attempt);
+        if (stopped) notSent = stopped;
+        else done = true;
       }
-      return { status: 'success', after: { cursor, commonActionVersionId: operation.commonActionVersionId } };
+      // 送る処理だけの共通アクションを1つも実行できなかった人は、成功に数えない。
+      return { status: notSent && !done ? 'skipped' : 'success', after: { cursor, commonActionVersionId: operation.commonActionVersionId }, notSent };
     }
     case 'set_friend_fields': {
       const ids = Object.keys(operation.values);
@@ -1098,6 +1107,8 @@ export async function processFriendBulkRun(
         before: result.before,
         after: result.after,
         retryAt: 'retryAt' in result ? result.retryAt : null,
+        errorCode: 'notSent' in result ? result.notSent?.code : null,
+        errorMessage: 'notSent' in result ? result.notSent?.message : null,
         now,
       });
     } catch (error) {

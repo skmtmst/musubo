@@ -37,6 +37,13 @@ test('タグを付けるは今の店の使用中で手で付けられるタグ�
   expect(tagNames()).toEqual(['来店'])
 })
 
+test('タグを付けるは所属なしの手動可共通タグも候補に含め、自動専用の共通タグは含めない', () => {
+  const sharedManual = { id: 'shared-manual', name: '全店共通フォロー', lineAccountId: null, manualAssignmentAllowed: true, status: 'active' as const }
+  const sharedAuto = { id: 'shared-auto', name: '全店共通自動', lineAccountId: null, manualAssignmentAllowed: false, status: 'active' as const }
+  render(<BulkRunDialog {...props} tags={[...tags, sharedManual, sharedAuto]} />)
+  expect(tagNames()).toEqual(['来店', '全店共通フォロー'])
+})
+
 test('タグを外すは今までどおり全部のタグから選べる', () => {
   render(<BulkRunDialog {...props} />)
   fireEvent.click(dialog().getByRole('button', { name: 'タグを外す' }))

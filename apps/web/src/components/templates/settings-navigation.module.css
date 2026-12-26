@@ -21,3 +21,12 @@
 /* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
 .main > :global([data-design-part='notice']):not(:first-child),
 .main > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-settings-content-gap)); }
+
+/* 狭い板で目次が上に畳まれた時は、隣に続く本文の左端も見出しと同じ内側余白を保つ。 */
+@container v8-page (max-width: 1099px) {
+  .navigation[data-settings-collapsed] + :global(*:not([data-template-region]):not([data-settings-columns])) {
+    width: 100%;
+    padding-inline-start: var(--tpl-head-pad-side);
+    box-sizing: border-box;
+  }
+}

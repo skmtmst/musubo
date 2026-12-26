@@ -57,6 +57,7 @@ export {
   createMileageRule,
   parsePublishedSnapshot,
   getPublishedVersionContent,
+  listTagMileageGrants,
   publishedRuleContentFromDraft,
   resolvePinnedRuleRow,
   updateMileageRule,

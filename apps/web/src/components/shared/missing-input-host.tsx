@@ -25,6 +25,13 @@ export function useMissingInputHostContext(): MissingInputHost | null {
   return useContext(MissingInputHostContext)
 }
 
+/** ページの頭（副操作を文字ボタンにする領域）の内側かどうかを伝える。 */
+export const HeadingSecondaryVariantContext = createContext(false)
+
+export function useHeadingSecondaryVariant(): boolean {
+  return useContext(HeadingSecondaryVariantContext)
+}
+
 /** 窓のフッターやページの操作帯で、入力不足の1行を全幅の共通段へ出す受け口。 */
 export function useMissingInputHost(): MissingInputHost {
   const [entry, setEntry] = useState<MissingInputEntry | null>(null)

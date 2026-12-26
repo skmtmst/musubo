@@ -20,7 +20,7 @@ export { readTriggerInput } from './reminders-definition-is-reminder-row-scoped-
 export { REMINDER_MESSAGE_TYPES } from './reminders-definition-is-reminder-row-scoped-path.js';
 export { readTargetCondition } from './reminders-definition-is-reminder-row-scoped-path.js';
 export { readDraftSettings } from './reminders-definition-read-draft-settings.js';
-export { validateReminderDraftReferences } from './reminders-definition-read-draft-settings.js';
+export { reminderConditions, validateReminderDraftReferences } from './reminders-definition-read-draft-settings.js';
 export { versionResponse } from './reminders-definition-read-draft-settings.js';
 export { publicRegistrant } from './reminders-definition-read-draft-settings.js';
 export { mutationResponse } from './reminders-definition-read-draft-settings.js';

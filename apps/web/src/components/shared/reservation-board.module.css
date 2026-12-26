@@ -49,6 +49,7 @@
 
 /* 予約盤の道具は表と同じ左端に置き、収まらない場合は段を折り返す。押せるもの同士の間は道具の段の共通の値。 */
 .board[data-kind='people'] > .toolbar { padding-inline: 0; gap: var(--tpl-toolbar-gap); }
+.board[data-axis='list'] > :global([data-shared-part='list-toolbar']):not(:has(+ .stateLegend)) { padding-bottom: var(--tpl-toolbar-pad-block); }
 .toolbar > strong { flex-shrink: 0; white-space: nowrap; }
 
 .booking[data-compact] { padding-inline: 0; }

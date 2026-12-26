@@ -236,6 +236,51 @@ export const scenariosPaths = {
       responses: { '200': { description: 'Deleted' } },
     },
   },
+  '/api/scenarios/{id}/duplicate': {
+    post: {
+      tags: ['Scenarios'],
+      summary: 'シナリオを停止中の別のシナリオとして複製',
+      description: '配信対象・通・開始のきっかけ・アクションを1回で写す。途中で失敗したら何も残らない。購読・公開版は写さない。',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', format: 'uuid' }, description: '操作の確認キー（UUID）。同じキーの再送は作った物を返し、もう1つ作らない。別の内容への使い回しは409。' },
+      ],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } } } } },
+      responses: {
+        '200': { description: '同じキーで作り終えていた物' },
+        '201': { description: '複製したシナリオ（停止中）。元のフォルダが使えず未分類にした時は folderCleared が true' },
+        '400': { description: '確認キー・入力の不足' },
+        '403': { description: '権限不足' },
+        '404': { description: '元が無い・権限範囲外' },
+        '409': { description: '元の版・権限が変わった、または確認キーの使い回し' },
+        '410': { description: '同じキーで作った物は削除済み' },
+        '422': { description: '削除済み・別アカウントの項目など、写せない内容' },
+      },
+    },
+  },
+  '/api/scenarios/{id}/steps/{stepId}/duplicate': {
+    post: {
+      tags: ['Scenarios'],
+      summary: '1通をすぐ下へ複製',
+      description: '後ろの通の番号と分岐先も同じ処理でずらす。',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'stepId', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', format: 'uuid' }, description: '操作の確認キー（UUID）。同じキーの再送は作った物を返し、もう1つ作らない。別の内容への使い回しは409。' },
+      ],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['expectedContentRevision'], properties: { expectedContentRevision: { type: 'integer', minimum: 1 } } } } } },
+      responses: {
+        '200': { description: '同じキーで作り終えていた物' },
+        '201': { description: '複製した通' },
+        '400': { description: '確認キー・入力の不足' },
+        '403': { description: '権限不足' },
+        '404': { description: '元が無い・権限範囲外' },
+        '409': { description: '元の版・権限が変わった、または確認キーの使い回し' },
+        '410': { description: '同じキーで作った物は削除済み' },
+        '422': { description: '削除済み・別アカウントの項目など、写せない内容' },
+      },
+    },
+  },
   '/api/scenarios/{id}/enroll/{friendId}': {
     post: {
       tags: ['Scenarios'],

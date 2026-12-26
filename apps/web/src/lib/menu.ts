@@ -334,6 +334,30 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
 }
 
 /**
+ * 画面の門（ViewPermissionGate）では未所属の管理者限定入口（MANAGER_PATHS）として判定しつつ、
+ * 左メニューの現在地表示と組の展開だけ所属項目へ合わせる画面。
+ */
+export const SIDEBAR_ACTIVE_MENU_OWNER: Readonly<Record<string, string | readonly string[]>> = {
+  '/users': 'friends',
+}
+
+function matchScreenMenuOwner(
+  table: Readonly<Record<string, string | readonly string[]>>,
+  pathname: string,
+  search: string,
+): readonly string[] | undefined {
+  const current = new URLSearchParams(search)
+  for (const [screen, owner] of Object.entries(table)) {
+    const [path, query = ''] = screen.split('?')
+    if (path !== pathname) continue
+    const required = new URLSearchParams(query)
+    const satisfied = Array.from(required.entries()).every(([key, value]) => current.get(key) === value)
+    if (satisfied) return typeof owner === 'string' ? [owner] : owner
+  }
+  return undefined
+}
+
+/**
  * いまの画面が宣言済みの所属を持つなら、所属先候補の MenuItem.id を
  * 優先順で返す。宣言が無ければ undefined。
  *
@@ -345,15 +369,12 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
  * 最初の項目」を選ぶ（Issue #708）。
  */
 export function menuOwnerForScreen(pathname: string, search: string): readonly string[] | undefined {
-  const current = new URLSearchParams(search)
-  for (const [screen, owner] of Object.entries(SCREEN_MENU_OWNER)) {
-    const [path, query = ''] = screen.split('?')
-    if (path !== pathname) continue
-    const required = new URLSearchParams(query)
-    const satisfied = Array.from(required.entries()).every(([key, value]) => current.get(key) === value)
-    if (satisfied) return typeof owner === 'string' ? [owner] : owner
-  }
-  return undefined
+  return matchScreenMenuOwner(SCREEN_MENU_OWNER, pathname, search)
+}
+
+/** 左メニューの現在地強調と組の自動展開に使う所属先候補を返す（門の権限継承には使わない）。 */
+export function sidebarMenuOwnerForScreen(pathname: string, search: string): readonly string[] | undefined {
+  return menuOwnerForScreen(pathname, search) ?? matchScreenMenuOwner(SIDEBAR_ACTIVE_MENU_OWNER, pathname, search)
 }
 
 /**
