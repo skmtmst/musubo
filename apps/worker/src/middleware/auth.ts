@@ -5,14 +5,14 @@ import { logger } from '@line-crm/shared/server';
 import { bearerToken } from './auth-http.js';
 import { isPublicApiBoundary, isPublicFormDefinition } from './public-api-boundary.js';
 import { mfaEncryptionConfigured } from '../lib/mfa-config.js';
-import { computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
+import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import type { Context, Next } from 'hono';
-import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey } from '@line-crm/db';
+import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, setPlatformSetting } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
 import { isOutputRequest } from './output-request.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, csrfTokenFromCookie, sha256Hex } from './auth/credentials/auth.js';
+import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, adminSessionTokenHashFromRequest, csrfTokenFromCookie, sha256Hex } from './auth/credentials/auth.js';
 import { toAuthenticatedStaff, isTenantUnavailable, isTenantSuspensionExemptPath, TENANT_SUSPENDED_CODE, TENANT_SUSPENDED_ERROR, type AuthenticatedStaff } from './auth/principal/auth.js';
 import { gap2ReadOperation, gap2SelfPreference, readOperationPermissions, restaurantChannelTaskPermissions, permissionForApiPath, isStaffSelfEndpoint, isStaffExplicitAllow } from './auth/permissions/auth.js';
 import { isHqBusinessOperation } from './hq-role-policy.js';
@@ -24,16 +24,42 @@ export { gap2ReadOperation, permissionForApiPath, isStaffSelfRouteTemplate, isSt
 export { isPublicApiBoundary } from './public-api-boundary.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const STORE_DEVICE_LAST_ACTION_PREFIX = 'auth.store_device.last_action:';
 
-function parseSqliteUtcTimestampMs(raw: string | null | undefined): number {
+function parseAdminSessionCreatedAtMs(raw: string | null | undefined): number {
   if (!raw || typeof raw !== 'string') return Number.NaN;
   const trimmed = raw.trim();
   if (!trimmed) return Number.NaN;
-  const normalized =
-    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed) && !/Z$|[+-]\d{2}:?\d{2}$/i.test(trimmed)
-      ? `${trimmed.replace(' ', 'T')}Z`
-      : trimmed;
-  return Date.parse(normalized);
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+    return Date.parse(trimmed);
+  }
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed)) {
+    return Date.parse(`${trimmed.replace(' ', 'T')}Z`);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(trimmed)) {
+    return Date.parse(`${trimmed}+09:00`);
+  }
+  return Date.parse(trimmed);
+}
+
+/**
+ * 店舗端末の無操作30分判定で「人の操作」として数える通信。
+ * 自動の読み直し（reservations/day・ledger・opening-hours・floors・auth/session 等）は含めない。
+ */
+function isStoreDeviceHumanActionRequest(method: string, path: string): boolean {
+  const upper = method.toUpperCase();
+  if (!SAFE_METHODS.has(upper)) {
+    return path !== '/api/auth/logout' && path !== '/api/client-errors' && path !== '/api/me/presence';
+  }
+  if (upper !== 'GET') return false;
+  return (
+    path === '/api/staff'
+    || path === '/api/restaurant-test/reservations/operator-verify'
+    || path === '/api/restaurant-test/availability'
+    || path === '/api/restaurant-test/customers/search'
+    || path === '/api/restaurant-test/customers/history'
+    || /^\/api\/restaurant-test\/reservations\/(?!day$|ledger$|operator-verify$)[^/]+$/.test(path)
+  );
 }
 
 export async function authenticateAdminSession(
@@ -48,9 +74,21 @@ export async function authenticateAdminSession(
     if (!staff) return null;
     const authenticated = toAuthenticatedStaff(staff);
     if (isStoreDeviceStaff(authenticated)) {
-      const sessionRow = await getAdminSessionByTokenHash(c.env.DB, tokenHash);
-      const createdMs = parseSqliteUtcTimestampMs(sessionRow?.created_at);
+      const [sessionRow, lastActionRaw] = await Promise.all([
+        getAdminSessionByTokenHash(c.env.DB, tokenHash),
+        getPlatformSetting(c.env.DB, `${STORE_DEVICE_LAST_ACTION_PREFIX}${tokenHash}`),
+      ]);
+      const createdMs = parseAdminSessionCreatedAtMs(sessionRow?.created_at);
       if (!Number.isFinite(createdMs) || nowMs >= computeStoreDeviceSessionExpiryMs(createdMs)) {
+        await deleteAdminSession(c.env.DB, tokenHash);
+        return null;
+      }
+      const parsedLastActionMs = lastActionRaw ? Number(lastActionRaw) : Number.NaN;
+      const lastActionMs =
+        Number.isFinite(parsedLastActionMs) && parsedLastActionMs > 0
+          ? parsedLastActionMs
+          : createdMs;
+      if (nowMs - lastActionMs >= STORE_DEVICE_IDLE_LOCK_MS) {
         await deleteAdminSession(c.env.DB, tokenHash);
         return null;
       }
@@ -236,6 +274,21 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   }
 
   c.set('staff', staff);
+  if (
+    isStoreDeviceStaff(staff)
+    && staff.credential === 'session'
+    && isStoreDeviceHumanActionRequest(method, path)
+  ) {
+    const sessionTokenHash = await adminSessionTokenHashFromRequest(c);
+    if (sessionTokenHash) {
+      await setPlatformSetting(
+        c.env.DB,
+        `${STORE_DEVICE_LAST_ACTION_PREFIX}${sessionTokenHash}`,
+        String(Date.now()),
+        staff.id,
+      );
+    }
+  }
   return next();
 }
 

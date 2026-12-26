@@ -1,5 +1,5 @@
 import { sqlIdSet } from './id-queries.js';
-import { jstNow } from './utils.js';
+import { jstNow, toJstString } from './utils.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 
 export type TenantStatus = 'active' | 'suspended' | 'archived';
@@ -528,6 +528,20 @@ export async function countActiveStaffByRole(db: D1Database, role: string): Prom
   return result?.count ?? 0;
 }
 
+function toAdminSessionCreatedAtText(raw?: string | null): string {
+  if (typeof raw === 'string' && raw.trim()) {
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
+      return trimmed;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed)) {
+      return toJstString(new Date(parsed)).slice(0, 23);
+    }
+  }
+  return toJstString(new Date()).slice(0, 23);
+}
+
 export async function createAdminSession(
   db: D1Database,
   tokenHash: string,
@@ -540,7 +554,7 @@ export async function createAdminSession(
       `INSERT INTO admin_sessions (token_hash, staff_id, created_at, expires_at, user_agent, ip_prefix, device_hash, unfamiliar_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(tokenHash, staffId, device.createdAt ?? new Date().toISOString(), expiresAt, device.userAgent ?? null, device.ipPrefix ?? null, device.deviceHash ?? null, device.unfamiliarAt ?? null)
+    .bind(tokenHash, staffId, toAdminSessionCreatedAtText(device.createdAt), expiresAt, device.userAgent ?? null, device.ipPrefix ?? null, device.deviceHash ?? null, device.unfamiliarAt ?? null)
     .run();
 }
 
@@ -656,7 +670,7 @@ export async function deleteAdminSessionForStaff(
     .bind(staffId, tokenHash)
     .run();
   if ((result.meta.changes ?? 0) > 0) {
-    await db.prepare("DELETE FROM platform_settings WHERE key='auth.mfa.session:'||?").bind(tokenHash).run();
+    await db.prepare("DELETE FROM platform_settings WHERE key IN ('auth.mfa.session:'||?, 'auth.store_device.last_action:'||?)").bind(tokenHash, tokenHash).run();
     await db.prepare('UPDATE impersonation_sessions SET ended_at=? WHERE staff_id=? AND ended_at IS NULL').bind(jstNow(), staffId).run();
   }
   return (result.meta.changes ?? 0) > 0;
@@ -671,8 +685,9 @@ export async function deleteOtherAdminSessions(
 ): Promise<number> {
   const result = await db.batch([
     db.prepare(`DELETE FROM platform_settings WHERE key IN
-    (SELECT 'auth.mfa.session:'||token_hash FROM admin_sessions WHERE staff_id=? AND token_hash<>?)`)
-    .bind(staffId, keepTokenHash),
+    (SELECT 'auth.mfa.session:'||token_hash FROM admin_sessions WHERE staff_id=? AND token_hash<>?
+     UNION ALL SELECT 'auth.store_device.last_action:'||token_hash FROM admin_sessions WHERE staff_id=? AND token_hash<>?)`)
+    .bind(staffId, keepTokenHash, staffId, keepTokenHash),
     db.prepare('DELETE FROM admin_sessions WHERE staff_id = ? AND token_hash <> ?').bind(staffId, keepTokenHash),
     db.prepare('DELETE FROM auth_trusted_logins WHERE staff_id = ? AND NOT (marker_hash = ? AND ip_prefix = ?)').bind(staffId, keepTrust?.markerHash ?? '', keepTrust?.ipPrefix ?? ''),
   ]);
@@ -705,13 +720,13 @@ export async function deleteAdminSession(db: D1Database, tokenHash: string): Pro
   await db.batch([
     db.prepare(`UPDATE impersonation_sessions SET ended_at=? WHERE ended_at IS NULL
       AND staff_id IN (SELECT staff_id FROM admin_sessions WHERE token_hash=?)`).bind(jstNow(), tokenHash),
-    db.prepare("DELETE FROM platform_settings WHERE key='auth.mfa.session:'||?").bind(tokenHash),
+    db.prepare("DELETE FROM platform_settings WHERE key IN ('auth.mfa.session:'||?, 'auth.store_device.last_action:'||?)").bind(tokenHash, tokenHash),
     db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').bind(tokenHash),
   ]);
 }
 
 export async function deleteExpiredAdminSessions(db: D1Database, now: string): Promise<void> {
-  await db.batch([db.prepare("DELETE FROM platform_settings WHERE key IN (SELECT 'auth.mfa.session:'||token_hash FROM admin_sessions WHERE expires_at<=?)").bind(now),
+  await db.batch([db.prepare("DELETE FROM platform_settings WHERE key IN (SELECT 'auth.mfa.session:'||token_hash FROM admin_sessions WHERE expires_at<=? UNION ALL SELECT 'auth.store_device.last_action:'||token_hash FROM admin_sessions WHERE expires_at<=?)").bind(now, now),
     db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(now)]);
 }
 
@@ -725,7 +740,7 @@ export async function deleteExpiredAdminSessions(db: D1Database, now: string): P
 export async function revokeStaffAuthentication(db: D1Database, staffId: string): Promise<void> {
   await db.batch([
     db.prepare('UPDATE impersonation_sessions SET ended_at=? WHERE staff_id=? AND ended_at IS NULL').bind(jstNow(), staffId),
-    db.prepare("DELETE FROM platform_settings WHERE key IN (SELECT 'auth.mfa.session:'||token_hash FROM admin_sessions WHERE staff_id=?)").bind(staffId),
+    db.prepare("DELETE FROM platform_settings WHERE key IN (SELECT 'auth.mfa.session:'||token_hash FROM admin_sessions WHERE staff_id=? UNION ALL SELECT 'auth.store_device.last_action:'||token_hash FROM admin_sessions WHERE staff_id=?)").bind(staffId, staffId),
     db.prepare('DELETE FROM admin_sessions WHERE staff_id = ?').bind(staffId),
     db.prepare('DELETE FROM admin_two_factor_challenges WHERE staff_id = ?').bind(staffId),
     db.prepare('DELETE FROM auth_trusted_logins WHERE staff_id = ?').bind(staffId),

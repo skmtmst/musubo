@@ -380,19 +380,31 @@ describe('店舗端末アカウントの権限JSON識別（DB変更なし）', (
 });
 
 describe('店舗端末アカウントの会計額・価格の除去と退店金額の入力拒否', () => {
-  it('snapshot・reservations/day・board・詳細から checkout_amount と価格情報をすべて落とす', async () => {
-    const snapshotRes = await callApi('/api/restaurant-test/snapshot?account_id=account-shibuya', {
+  it('reservations/ledger・reservations/day・詳細から checkout_amount と価格情報をすべて落とし、snapshot・board は 403 にする', async () => {
+    expect(
+      (await callApi('/api/restaurant-test/snapshot?account_id=account-shibuya', { bearer: 'lh_store_device' })).status,
+    ).toBe(403);
+    expect(
+      (
+        await callApi(
+          '/api/restaurant-test/board?account_id=account-shibuya&storeId=store-shibuya&from=2026-10-01T00:00:00.000Z&to=2026-10-01T23:59:59.000Z',
+          { bearer: 'lh_store_device' },
+        )
+      ).status,
+    ).toBe(403);
+
+    const ledgerRes = await callApi('/api/restaurant-test/reservations/ledger?account_id=account-shibuya', {
       bearer: 'lh_store_device',
     });
-    expect(snapshotRes.status).toBe(200);
-    const snapshotText = await snapshotRes.text();
-    expect(snapshotText).not.toContain('checkout_amount');
-    expect(snapshotText).not.toContain('checkoutAmount');
-    expect(snapshotText).not.toContain('17600');
-    expect(snapshotText).not.toContain('8800');
-    expect(snapshotText).not.toContain('9900');
-    expect(snapshotText).not.toContain('pendingPrice');
-    const snapshotBody = JSON.parse(snapshotText) as {
+    expect(ledgerRes.status).toBe(200);
+    const ledgerText = await ledgerRes.text();
+    expect(ledgerText).not.toContain('checkout_amount');
+    expect(ledgerText).not.toContain('checkoutAmount');
+    expect(ledgerText).not.toContain('17600');
+    expect(ledgerText).not.toContain('8800');
+    expect(ledgerText).not.toContain('9900');
+    expect(ledgerText).not.toContain('pendingPrice');
+    const ledgerBody = JSON.parse(ledgerText) as {
       data: {
         reservations: Array<Record<string, unknown>>;
         items: Array<Record<string, unknown>>;
@@ -400,24 +412,24 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
         approvals: Array<Record<string, unknown>>;
       };
     };
-    expect(snapshotBody.data.reservations).toHaveLength(2);
-    for (const row of [...snapshotBody.data.reservations, ...snapshotBody.data.items]) {
+    expect(ledgerBody.data.reservations).toHaveLength(2);
+    for (const row of [...ledgerBody.data.reservations, ...ledgerBody.data.items]) {
       expect('checkout_amount' in row).toBe(false);
       expect('checkoutAmount' in row).toBe(false);
     }
-    expect(snapshotBody.data.menuItems).toHaveLength(1);
-    expect(snapshotBody.data.menuItems[0]).toMatchObject({
+    expect(ledgerBody.data.menuItems).toHaveLength(1);
+    expect(ledgerBody.data.menuItems[0]).toMatchObject({
       id: 'course-deer',
       name: '見本 季節コース',
       kind: 'course',
       duration_minutes: 120,
     });
-    expect('price' in snapshotBody.data.menuItems[0]!).toBe(false);
-    expect('tax_mode' in snapshotBody.data.menuItems[0]!).toBe(false);
-    expect('pendingPrice' in snapshotBody.data.menuItems[0]!).toBe(false);
-    expect('pendingEffectiveAt' in snapshotBody.data.menuItems[0]!).toBe(false);
-    expect('priceChangeStatus' in snapshotBody.data.menuItems[0]!).toBe(false);
-    expect(snapshotBody.data.approvals.map((item) => item.id)).toEqual(['approval-post']);
+    expect('price' in ledgerBody.data.menuItems[0]!).toBe(false);
+    expect('tax_mode' in ledgerBody.data.menuItems[0]!).toBe(false);
+    expect('pendingPrice' in ledgerBody.data.menuItems[0]!).toBe(false);
+    expect('pendingEffectiveAt' in ledgerBody.data.menuItems[0]!).toBe(false);
+    expect('priceChangeStatus' in ledgerBody.data.menuItems[0]!).toBe(false);
+    expect(ledgerBody.data.approvals).toEqual([]);
 
     const dayRes = await callApi(
       '/api/restaurant-test/reservations/day?account_id=account-shibuya&storeId=store-shibuya&date=2026-10-01',
@@ -433,16 +445,6 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     for (const row of dayBody.data.reservations) {
       expect('checkout_amount' in row).toBe(false);
     }
-
-    const boardRes = await callApi(
-      '/api/restaurant-test/board?account_id=account-shibuya&storeId=store-shibuya&from=2026-10-01T00:00:00.000Z&to=2026-10-01T23:59:59.000Z',
-      { bearer: 'lh_store_device' },
-    );
-    expect(boardRes.status).toBe(200);
-    const boardText = await boardRes.text();
-    expect(boardText).not.toContain('checkout_amount');
-    expect(boardText).not.toContain('17600');
-    expect(boardText).not.toContain('8800');
 
     const detailRes = await callApi(
       '/api/restaurant-test/reservations/res-departed?account_id=account-shibuya',
@@ -867,16 +869,19 @@ describe('印のない既存スタッフの応答完全一致（1文字も変え
       })
     ).text();
 
-    // 同じスタッフに store.device を付けた時だけ金額・価格が消え、外すと1文字単位で元の応答へ完全一致する
+    // 同じスタッフに store.device を付けた時だけ金額・価格が落ち（snapshot 自体は 403、ledger は金額なし）、外すと1文字単位で元の応答へ完全一致する
     fixture.raw
       .prepare('UPDATE staff_members SET permission_keys = ? WHERE id = ?')
       .run(JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]), 'staff-before-after');
-    const markedSnapshot = await (
-      await callApi('/api/restaurant-test/snapshot?account_id=account-shibuya', { bearer: 'lh_before_after' })
+    expect(
+      (await callApi('/api/restaurant-test/snapshot?account_id=account-shibuya', { bearer: 'lh_before_after' })).status,
+    ).toBe(403);
+    const markedLedger = await (
+      await callApi('/api/restaurant-test/reservations/ledger?account_id=account-shibuya', { bearer: 'lh_before_after' })
     ).text();
-    expect(markedSnapshot).not.toBe(beforeSnapshot);
-    expect(markedSnapshot).not.toContain('17600');
-    expect(markedSnapshot).not.toContain('8800');
+    expect(markedLedger).not.toBe(beforeSnapshot);
+    expect(markedLedger).not.toContain('17600');
+    expect(markedLedger).not.toContain('8800');
 
     fixture.raw
       .prepare('UPDATE staff_members SET permission_keys = ? WHERE id = ?')
@@ -937,18 +942,11 @@ describe('店舗端末アカウントのスタッフ一覧最小化とログア�
       data: Array<Record<string, unknown>>;
     };
     expect(deviceStaffJson.success).toBe(true);
-    expect(deviceStaffJson.data.length).toBeGreaterThanOrEqual(3);
+    expect(deviceStaffJson.data.map((row) => row.id).sort()).toEqual(['owner-sample', 'staff-normal']);
     for (const row of deviceStaffJson.data) {
       expect(Object.keys(row).sort()).toEqual(['id', 'isActive', 'isStoreDevice', 'name']);
     }
-    const selfRow = deviceStaffJson.data.find((row) => row.id === 'staff-store-device');
     const normalRow = deviceStaffJson.data.find((row) => row.id === 'staff-normal');
-    expect(selfRow).toEqual({
-      id: 'staff-store-device',
-      name: '見本 staff-store-device',
-      isActive: true,
-      isStoreDevice: true,
-    });
     expect(normalRow).toEqual({
       id: 'staff-normal',
       name: '見本 staff-normal',

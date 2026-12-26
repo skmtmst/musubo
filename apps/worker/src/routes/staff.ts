@@ -21,6 +21,7 @@ import type { StaffMember } from '@line-crm/db';
 import { requireRole } from '../middleware/role-guard.js';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
 import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
+import { canStaffOperateStoreDeviceReservations } from '../services/store-device-operator.js';
 import {
   sendStaffInviteEmail, sendStaffLineLinkEmail,
   sendStaffEmailChangeConfirmEmail, sendStaffEmailChangeNoticeEmail, sendStaffEmailChangeCompletedEmail,
@@ -409,18 +410,23 @@ staff.get('/api/staff', async (c) => {
         || (member.account_scope === 'accounts' && (scopedIds.get(member.id) ?? []).includes(accountId)))
       : allMembers.filter((member) => member.account_scope === 'all');
     if (storeDevice) {
+      const actorTenantId = currentTenantId(c);
+      const eligibleMembers = members.filter((member) =>
+        canStaffOperateStoreDeviceReservations(member, {
+          actorTenantId,
+          lineAccountId: accountId!,
+          scopedLineAccountIds: scopedIds.get(member.id) ?? [],
+          accountCreatorStaffId: creator?.created_by_staff_id ?? null,
+        }),
+      );
       return c.json({
         success: true,
-        data: members.map((member) => {
-          const editKeys = safeJson<string[]>(member.permission_keys, []);
-          const viewKeys = safeJson<string[]>(member.view_permission_keys, []);
-          return {
-            id: member.id,
-            name: member.name,
-            isActive: Boolean(member.is_active) && (member.invite_status || 'active') === 'active',
-            isStoreDevice: isStoreDeviceAccess({ permissionKeys: editKeys, viewPermissionKeys: viewKeys }),
-          };
-        }),
+        data: eligibleMembers.map((member) => ({
+          id: member.id,
+          name: member.name,
+          isActive: true,
+          isStoreDevice: false,
+        })),
       });
     }
     // 担当範囲を1人ずつ読むと人数分の往復になるので一括取得する( 中1)。

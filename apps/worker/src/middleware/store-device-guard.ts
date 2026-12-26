@@ -8,8 +8,9 @@ import { isOutputRequest } from './output-request.js';
  * 店舗の共用端末アカウントに対する API 上限境界。
  *
  * 通常の authMiddleware・role-guard・店舗スコープ検査は一切緩めず、
- * `store.device` の印を持つアカウントに対してのみ、端末で扱う操作以外
- * （デリバリー・API鍵発行・設定・配信・名簿・売上・CSV書き出し等）を 403 で遮断する。
+ * `store.device` の印を持つアカウントに対してのみ、現在の店舗用 iPad 画面が実際に呼ぶ最小限の口だけを許可し、
+ * それ以外（snapshot・スタンプ・クーポン・既読・デリバリー・API鍵・設定・配信・名簿・売上・CSV書き出し等）は 403 で遮断する。
+ * 許可された業務更新口はすべて担当者の検証（requireStoreDeviceOperatorIfDevice）を必須とする。
  */
 export function isStoreDeviceStaff(staff: AuthenticatedStaff | null | undefined): boolean {
   return isStoreDeviceAccess(staff);
@@ -27,60 +28,26 @@ const STORE_DEVICE_ALLOWED_EXACT: ReadonlyArray<readonly [method: string, path: 
   ['GET', '/api/tenants/me'],
   ['GET', '/api/capabilities'],
   ['GET', '/api/error-messages'],
-  ['POST', '/api/client-errors'],
-  ['GET', '/api/me/presence'],
-  ['PUT', '/api/me/presence'],
   ['GET', '/api/line-accounts'],
-  ['GET', '/api/line-accounts/profile-pictures'],
-  ['GET', '/api/line-accounts/summary'],
-  ['GET', '/api/line-account-folders'],
   ['GET', '/api/settings/features/visibility'],
-  ['GET', '/api/settings/company'],
   ['GET', '/api/restaurant-test/stores'],
   ['GET', '/api/restaurant-test/store-context'],
-  ['GET', '/api/restaurant-test/terms-agreement'],
-  ['POST', '/api/restaurant-test/stores/selection/clear'],
-  ['GET', '/api/restaurant-test/snapshot'],
-  ['GET', '/api/restaurant-test/board'],
+  ['GET', '/api/restaurant-test/reservations/ledger'],
   ['GET', '/api/restaurant-test/reservations/day'],
   ['GET', '/api/restaurant-test/reservations/operator-verify'],
   ['POST', '/api/restaurant-test/reservations/manual'],
   ['POST', '/api/restaurant-test/reservations/walk-in'],
-  ['POST', '/api/restaurant-test/reservations/holds'],
-  ['GET', '/api/restaurant-test/seat-waitlist'],
-  ['POST', '/api/restaurant-test/seat-waitlist'],
-  ['GET', '/api/restaurant-test/external-links'],
   ['GET', '/api/restaurant-test/opening-hours'],
   ['GET', '/api/restaurant-test/availability'],
-  ['GET', '/api/restaurant-test/channel-close-tasks'],
   ['GET', '/api/restaurant-test/customers/search'],
   ['GET', '/api/restaurant-test/customers/history'],
   ['GET', '/api/restaurant-test/floors'],
-  ['POST', '/api/dashboard/style/new-bookings/acknowledgements'],
-  ['GET', '/api/visit-stamps/cards'],
-  ['GET', '/api/coupons/stats'],
 ];
 
 const STORE_DEVICE_ALLOWED_PATTERNS: ReadonlyArray<readonly [method: string, pattern: RegExp]> = [
-  ['GET', /^\/api\/line-accounts\/[^/]+\/follower-import$/],
-  ['POST', /^\/api\/restaurant-test\/stores\/[^/]+\/select$/],
-  ['GET', /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/],
+  ['GET', /^\/api\/restaurant-test\/reservations\/[^/]+$/],
   ['PATCH', /^\/api\/restaurant-test\/reservations\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/reservations\/[^/]+\/(?:attendance|visit|reveal-phone)$/],
-  ['DELETE', /^\/api\/restaurant-test\/reservations\/[^/]+\/visit$/],
-  ['DELETE', /^\/api\/restaurant-test\/seat-waitlist\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/seat-waitlist\/[^/]+\/convert$/],
-  ['GET', /^\/api\/restaurant-test\/external-links\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/channel-close-tasks\/[^/]+\/(?:opened|done)$/],
-  ['POST', /^\/api\/dashboard\/style\/new-bookings\/acknowledgements\/[^/]+\/undo$/],
-  ['DELETE', /^\/api\/dashboard\/style\/new-bookings\/acknowledgements\/[^/]+\/undo$/],
-  ['GET', /^\/api\/visit-stamps\/cards\/[^/]+\/(?:wallet|current)$/],
-  ['POST', /^\/api\/visit-stamps\/cards\/[^/]+\/(?:grants|staff-qr)$/],
-  ['POST', /^\/api\/visit-stamps\/entries\/[^/]+\/reverse$/],
-  ['GET', /^\/api\/visit-stamps\/staff-qr\/[^/]+$/],
-  ['DELETE', /^\/api\/visit-stamps\/staff-qr\/[^/]+$/],
-  ['GET', /^\/api\/coupons\/[^/]+\/redemptions$/],
-  ['POST', /^\/api\/coupons\/[^/]+\/redemptions\/[^/]+\/revoke$/],
+  ['POST', /^\/api\/restaurant-test\/reservations\/[^/]+\/(?:attendance|reveal-phone)$/],
 ];
 
 export function isAllowedForStoreDevice(method: string, path: string, format?: string): boolean {

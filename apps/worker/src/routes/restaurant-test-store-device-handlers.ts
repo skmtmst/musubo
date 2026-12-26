@@ -5,6 +5,7 @@ import {
 } from '@line-crm/shared';
 import {
   auditDeviceFamily,
+  bumpAuthThrottle,
   maskAuditIp,
   recordAuditEvent,
 } from '@line-crm/db';
@@ -23,6 +24,30 @@ import {
   requiredAccount,
   storeBelongsTo,
 } from './restaurant-test-definition.js';
+
+const PHONE_REVEAL_WINDOW_MS = 10 * 60 * 1000;
+const PHONE_REVEAL_LIMIT = 20;
+
+async function throttleWaitSeconds(
+  db: D1Database,
+  key: string,
+  windowMs: number,
+  now: Date,
+): Promise<number> {
+  const row = await db
+    .prepare('SELECT window_start FROM auth_throttles WHERE key = ? LIMIT 1')
+    .bind(key)
+    .first<{ window_start: string }>();
+  const startedMs = row?.window_start ? Date.parse(row.window_start) : Number.NaN;
+  const remainingMs = Number.isFinite(startedMs)
+    ? Math.max(1_000, startedMs + windowMs - now.getTime())
+    : windowMs;
+  return Math.max(1, Math.ceil(remainingMs / 1_000));
+}
+
+function formatJapaneseWaitTime(seconds: number): string {
+  return seconds >= 60 ? `${Math.ceil(seconds / 60)}分` : `${seconds}秒`;
+}
 
 /** 担当者の切替タップ時にサーバーでその店の有効なスタッフかを検証し、監査に切替記録を残す。 */
 export const get__api_restaurant_test_reservations_operator_verify = async (c: Context<Env>) => {
@@ -61,7 +86,11 @@ export const get__api_restaurant_test_reservations_operator_verify = async (c: C
       },
     });
   } catch {
-    logger.warn('store_device.operator_switch_audit_failed');
+    logger.error('store_device.operator_switch_audit_failed');
+    return c.json(
+      { success: false, error: '担当者の切り替え記録を保存できなかったため切り替えられません' },
+      503,
+    );
   }
 
   return c.json({
@@ -78,7 +107,7 @@ export const get__api_restaurant_test_reservations_operator_verify = async (c: C
 
 /**
  * 電話番号の10秒一時表示専用口。一覧・詳細応答では伏せ字だけを返し、
- * 明示的に押された時だけ担当者を検証して監査ログ（端末アカウント＋担当者）を確定保存した上で生番号を返す。
+ * 明示的に押された時だけ担当者と回数上限（10分に20回）を検証し、監査ログ確定後に生番号を返す。
  */
 export const post__api_restaurant_test_reservations_id_reveal_phone = async (c: Context<Env>) => {
   c.header('Cache-Control', 'private, no-store');
@@ -105,12 +134,29 @@ export const post__api_restaurant_test_reservations_id_reveal_phone = async (c: 
   const opCheck = await requireStoreDeviceOperatorIfDevice(c, row.store_id);
   if (!opCheck.ok) return opCheck.response;
 
+  const staff = c.get('staff');
+  const now = new Date();
+  const throttleKey = `store_device:reveal_phone:${staff.id}`;
+  const count = await bumpAuthThrottle(c.env.DB, throttleKey, PHONE_REVEAL_WINDOW_MS, now);
+  if (count > PHONE_REVEAL_LIMIT) {
+    const waitSec = await throttleWaitSeconds(c.env.DB, throttleKey, PHONE_REVEAL_WINDOW_MS, now);
+    const waitLabel = formatJapaneseWaitTime(waitSec);
+    c.header('Retry-After', String(waitSec));
+    return c.json(
+      {
+        success: false,
+        code: 'RATE_LIMITED',
+        error: `電話番号の表示回数が上限（10分間に20回）を超えました。お客さま情報を守るため、あと約${waitLabel}待ってからもう一度お試しください。`,
+      },
+      429,
+    );
+  }
+
   const rawPhone = typeof row.customer_phone === 'string' ? row.customer_phone.trim() : '';
   if (!rawPhone) {
     return c.json({ success: false, error: '電話番号は登録されていません' }, 404);
   }
 
-  const staff = c.get('staff');
   try {
     await recordAuditEvent(c.env.DB, {
       tenantId: staff.tenantId ?? org.tenant_id ?? DEFAULT_TENANT_ID,

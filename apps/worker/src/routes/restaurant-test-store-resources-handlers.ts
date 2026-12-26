@@ -10,7 +10,7 @@ import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
 import { maskPhone, normalizePhone } from '@line-crm/shared';
 import { normalizedPhoneSql as customerPhoneSql } from '../lib/phone-sql.js';
 import { validFloorCoordinate, validJoinGroup } from './restaurant-store-status.js';
-import { extractBroadcastTemplateIds, refreshScenarioReferences } from '@line-crm/db';
+import { bumpAuthThrottle, extractBroadcastTemplateIds, refreshScenarioReferences } from '@line-crm/db';
 import { parseBroadcastMessageParts, buildMessages } from '../features/broadcasts/broadcast-message-set/index.js';
 import { validateTemplateMessage } from '../services/template-message-validation.js';
 import { requestRestaurantFollowupApproval } from '../services/restaurant-followup.js';
@@ -716,6 +716,12 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   const db = dbFor(c.env, storeId);
   const restrictPii = shouldRestrictRestaurantReservationPii(c);
   const reservationId = c.req.query('reservationId')?.trim() || '';
+  if (isStoreDeviceContext(c)) {
+    const hasRawSelector = Boolean(c.req.query('phone')?.trim() || c.req.query('lineUid')?.trim());
+    if (!reservationId || hasRawSelector) {
+      return c.json({ success: false, error: 'この端末では予約番号からのみ来店履歴を確認できます' }, 400);
+    }
+  }
   let lineUid = '';
   let phone = '';
   const unavailable = () => c.json({ success: true, data: { visitCount: null, visits: [], unavailable: true } });
@@ -765,24 +771,111 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
   const restrictPii = shouldRestrictRestaurantReservationPii(c);
   const storeDevice = isStoreDeviceContext(c);
   const db = dbFor(c.env, storeId);
-  const rows = await db.prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
-    FROM rt_reservations WHERE store_id = ? AND hold_expires_at IS NULL
-      AND (INSTR(customer_name, ?) > 0 OR (? = 0 AND INSTR(${customerPhoneSql}, ?) > 0))
-      AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
-    GROUP BY COALESCE(line_uid, customer_phone) UNION
-    SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
-    FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
-    WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0 LIMIT 20`)
-    .bind(storeId, q, restrictPii ? 1 : 0, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
   if (!storeDevice) {
+    const rows = await db.prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
+      FROM rt_reservations WHERE store_id = ? AND hold_expires_at IS NULL
+        AND (INSTR(customer_name, ?) > 0 OR (? = 0 AND INSTR(${customerPhoneSql}, ?) > 0))
+        AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+      GROUP BY COALESCE(line_uid, customer_phone) UNION
+      SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
+      FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
+      WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0 LIMIT 20`)
+      .bind(storeId, q, restrictPii ? 1 : 0, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
     return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? (restrictPii ? maskPhone(row.phone) : normalizePhone(row.phone)) : null })) });
   }
-  const maskedRows = rows.results.map(row => ({
-    ...row,
+
+  const staff = c.get('staff');
+  const now = new Date();
+  const searchWindowMs = 10 * 60_000;
+  const searchThrottleKey = `store_device:customer_search:${staff.id}`;
+  const searchCount = await bumpAuthThrottle(c.env.DB, searchThrottleKey, searchWindowMs, now);
+  if (searchCount > 60) {
+    const throttleRow = await c.env.DB
+      .prepare('SELECT window_start FROM auth_throttles WHERE key = ? LIMIT 1')
+      .bind(searchThrottleKey)
+      .first<{ window_start: string }>();
+    const startedMs = throttleRow?.window_start ? Date.parse(throttleRow.window_start) : Number.NaN;
+    const waitSec = Math.max(
+      1,
+      Math.ceil(
+        (Number.isFinite(startedMs) ? Math.max(1_000, startedMs + searchWindowMs - now.getTime()) : searchWindowMs) / 1_000,
+      ),
+    );
+    const waitLabel = waitSec >= 60 ? `${Math.ceil(waitSec / 60)}分` : `${waitSec}秒`;
+    c.header('Retry-After', String(waitSec));
+    return c.json(
+      {
+        success: false,
+        code: 'RATE_LIMITED',
+        error: `お客さま検索の回数が上限に達しました。あと約${waitLabel}待ってからもう一度お試しください。`,
+      },
+      429,
+    );
+  }
+
+  const normalizedHyphenQuery = q.replace(/[ー－‐−]/g, '-');
+  const looksLikePhoneQuery = /^[\d\s()+-]+$/.test(normalizedHyphenQuery);
+  const digits = normalizePhone(q);
+  const isFullPhone = /^0\d{9,10}$/.test(digits);
+  const isLastFour = /^\d{4}$/.test(digits);
+  if (looksLikePhoneQuery && !isFullPhone && !isLastFour) {
+    return c.json({ success: true, data: [] });
+  }
+
+  const deviceRows = looksLikePhoneQuery
+    ? await db
+        .prepare(
+          `SELECT
+             customer_name AS name,
+             customer_phone AS phone,
+             line_uid AS lineUid,
+             SUM(CASE WHEN status IN ('visited', 'seated') THEN 1 ELSE 0 END) AS visitCount
+           FROM rt_reservations
+           WHERE store_id = ? AND hold_expires_at IS NULL
+             AND (? = 0 AND (${isFullPhone ? `${customerPhoneSql} = ?` : `LENGTH(${customerPhoneSql}) >= 4 AND substr(${customerPhoneSql}, -4) = ?`}))
+             AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+           GROUP BY COALESCE(line_uid, customer_phone)
+           LIMIT 20`,
+        )
+        .bind(storeId, restrictPii ? 1 : 0, digits)
+        .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>()
+    : await db
+        .prepare(
+          `SELECT name, phone, lineUid,
+                  (SELECT COUNT(*) FROM rt_reservations vr
+                   WHERE vr.store_id = ? AND vr.status IN ('visited', 'seated')
+                     AND ((cand.lineUid IS NOT NULL AND vr.line_uid = cand.lineUid)
+                       OR (cand.lineUid IS NULL AND cand.phone IS NOT NULL AND ${customerPhoneSql.replaceAll('customer_phone', 'vr.customer_phone')} = ${customerPhoneSql.replaceAll('customer_phone', 'cand.phone')}))) AS visitCount
+           FROM (
+             SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
+             FROM rt_reservations
+             WHERE store_id = ? AND hold_expires_at IS NULL
+               AND INSTR(customer_name, ?) > 0
+               AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+             GROUP BY COALESCE(line_uid, customer_phone)
+             UNION
+             SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
+             FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
+             WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0
+             LIMIT 20
+           ) cand`,
+        )
+        .bind(storeId, storeId, q, storeId, q)
+        .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>();
+
+  const maskedRows = deviceRows.results.map((row) => ({
+    name: row.name,
     phone: row.phone ? maskPhone(row.phone) : null,
+    lineUid: row.lineUid,
   }));
   const withAllergies = await attachStoreDeviceCustomerAllergies(db, organization.tenant_id, storeId, maskedRows);
-  return c.json({ success: true, data: withAllergies });
+  return c.json({
+    success: true,
+    data: withAllergies.map((item, index) => ({
+      ...item,
+      visitCount: Number(deviceRows.results[index]?.visitCount ?? 0),
+    })),
+  });
 };
 
 export const get__api_restaurant_test_inventory_day_27 = async (c: Context<Env, "/api/restaurant-test/inventory/day">) => {

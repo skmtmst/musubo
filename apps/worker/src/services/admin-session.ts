@@ -200,13 +200,22 @@ export async function issueSession(c: Context<Env>, staffId: string, sameSite: '
   }
   await c.env.DB.prepare(`INSERT INTO auth_known_devices(staff_id, device_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(staff_id, device_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at`).bind(staffId, knownDeviceHash, new Date().toISOString(), new Date().toISOString()).run();
-  await createAdminSession(c.env.DB, await sha256Hex(sessionToken), staffId, expiresAt, {
+  const sessionTokenHash = await sha256Hex(sessionToken);
+  await createAdminSession(c.env.DB, sessionTokenHash, staffId, expiresAt, {
     userAgent,
     ipPrefix,
     deviceHash,
     unfamiliarAt,
   });
-  if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${await sha256Hex(sessionToken)}`, staffId, staffId);
+  if (storeDeviceExpiryMs !== null) {
+    await setPlatformSetting(
+      c.env.DB,
+      `auth.store_device.last_action:${sessionTokenHash}`,
+      String(nowMs),
+      staffId,
+    );
+  }
+  if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${sessionTokenHash}`, staffId, staffId);
   if (unfamiliarAt) {
     await notifyUnfamiliarLogin(c, staffId, { ipPrefix, userAgent });
   }

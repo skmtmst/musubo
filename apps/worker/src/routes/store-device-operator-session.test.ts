@@ -381,9 +381,8 @@ describe('店舗端末の担当切替検証・16時間および翌朝4時JST期�
 
   it('生の電話番号は一覧・日別・詳細・更新応答に一切出さず、PATCHで未指定なら既存番号を保ち、10秒表示口は監査確定後だけ生番号を返す', async () => {
     for (const path of [
-      '/api/restaurant-test/snapshot?account_id=account-shibuya',
+      '/api/restaurant-test/reservations/ledger?account_id=account-shibuya',
       '/api/restaurant-test/reservations/day?account_id=account-shibuya&storeId=store-shibuya&date=2026-10-01',
-      '/api/restaurant-test/board?account_id=account-shibuya&storeId=store-shibuya&from=2026-10-01T00:00:00.000Z&to=2026-10-02T00:00:00.000Z',
       '/api/restaurant-test/reservations/res-active?account_id=account-shibuya',
     ]) {
       const res = await callApi(path, { bearer: 'lh_store_device' });
@@ -513,7 +512,7 @@ describe('店舗端末の担当切替検証・16時間および翌朝4時JST期�
     });
     expect(skewedClientRes.status).toBe(401);
 
-    // 夜のログインで日付をまたいでも 00:30・03:59 JST は有効、翌朝 04:00 JST で失効する
+    // 夜のログインで操作を続けて日付をまたいでも 00:30・03:59 JST は有効、翌朝 04:00 JST で必ず失効する
     const nightLogin = new Date('2026-10-01T21:00:00+09:00');
     vi.setSystemTime(nightLogin);
     await createAdminSession(
@@ -522,14 +521,40 @@ describe('店舗端末の担当切替検証・16時間および翌朝4時JST期�
       'staff-store-device',
       new Date(nightLogin.getTime() + 16 * 3600_000).toISOString(),
     );
+    for (let elapsedMin = 25; elapsedMin <= 210; elapsedMin += 25) {
+      vi.setSystemTime(new Date(nightLogin.getTime() + elapsedMin * 60_000));
+      expect(
+        (
+          await callApi('/api/restaurant-test/reservations/res-active?account_id=account-shibuya', {
+            bearer: 'lh_session:tok-cross-midnight',
+          })
+        ).status,
+      ).toBe(200);
+    }
     vi.setSystemTime(new Date('2026-10-02T00:30:00+09:00'));
     expect((await callApi('/api/staff/me', { bearer: 'lh_session:tok-cross-midnight' })).status).toBe(200);
+    for (let t = Date.parse('2026-10-02T00:45:00+09:00'); t < Date.parse('2026-10-02T03:59:59+09:00'); t += 25 * 60_000) {
+      vi.setSystemTime(new Date(t));
+      expect(
+        (
+          await callApi('/api/restaurant-test/reservations/res-active?account_id=account-shibuya', {
+            bearer: 'lh_session:tok-cross-midnight',
+          })
+        ).status,
+      ).toBe(200);
+    }
     vi.setSystemTime(new Date('2026-10-02T03:59:59+09:00'));
-    expect((await callApi('/api/staff/me', { bearer: 'lh_session:tok-cross-midnight' })).status).toBe(200);
+    expect(
+      (
+        await callApi('/api/restaurant-test/reservations/res-active?account_id=account-shibuya', {
+          bearer: 'lh_session:tok-cross-midnight',
+        })
+      ).status,
+    ).toBe(200);
     vi.setSystemTime(new Date('2026-10-02T04:00:00+09:00'));
     expect((await callApi('/api/staff/me', { bearer: 'lh_session:tok-cross-midnight' })).status).toBe(401);
 
-    // 朝8時のログインは翌朝4時より先に到達する16時間後（深夜0時 JST）で失効する
+    // 朝8時のログインは操作を続けても翌朝4時より先に到達する16時間後（深夜0時 JST）で失効する
     const morningLogin = new Date('2026-10-02T08:00:00+09:00');
     vi.setSystemTime(morningLogin);
     await createAdminSession(
@@ -538,8 +563,24 @@ describe('店舗端末の担当切替検証・16時間および翌朝4時JST期�
       'staff-store-device',
       new Date(morningLogin.getTime() + 24 * 3600_000).toISOString(),
     );
+    for (let elapsedMin = 25; elapsedMin < 16 * 60; elapsedMin += 25) {
+      vi.setSystemTime(new Date(morningLogin.getTime() + elapsedMin * 60_000));
+      expect(
+        (
+          await callApi('/api/restaurant-test/reservations/res-active?account_id=account-shibuya', {
+            bearer: 'lh_session:tok-16h-cap',
+          })
+        ).status,
+      ).toBe(200);
+    }
     vi.setSystemTime(new Date('2026-10-02T23:59:59+09:00'));
-    expect((await callApi('/api/staff/me', { bearer: 'lh_session:tok-16h-cap' })).status).toBe(200);
+    expect(
+      (
+        await callApi('/api/restaurant-test/reservations/res-active?account_id=account-shibuya', {
+          bearer: 'lh_session:tok-16h-cap',
+        })
+      ).status,
+    ).toBe(200);
     vi.setSystemTime(new Date('2026-10-03T00:00:00+09:00'));
     expect((await callApi('/api/staff/me', { bearer: 'lh_session:tok-16h-cap' })).status).toBe(401);
 

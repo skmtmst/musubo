@@ -17,6 +17,7 @@ export type RestaurantCustomer = {
   lineUid: string | null;
   friendAllergyState?: StoreDeviceFriendAllergyState;
   friendAllergyValues?: string[];
+  visitCount?: number;
 };
 export type RestaurantVisit = {
   id: string; starts_at: string; guest_count: number; table_label: string | null;
