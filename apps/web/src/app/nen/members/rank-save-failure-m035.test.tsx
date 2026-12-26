@@ -15,7 +15,8 @@ import type { NenRankSettingsData } from '@/lib/nen-ranks-api'
 const m = vi.hoisted(() => ({ saveRanks: vi.fn(), saveMilestones: vi.fn() }))
 
 vi.mock('@/lib/nen-ranks-api', () => ({
-  nenRanksApi: { saveRanks: m.saveRanks, saveMilestones: m.saveMilestones },
+  isNenRankTagUses: () => true,
+  nenRanksApi: { saveRanks: m.saveRanks, saveMilestones: m.saveMilestones, tagUses: async () => ({ success: true, data: { items: [], total: 0 } }) },
 }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
@@ -27,6 +28,7 @@ import LifetimeTab from '@/v8/nen-members/lifetime'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+const SHOP = { current: { id: 'acc-1' } }
 const SETTINGS: NenRankSettingsData = {
   ranks: [
     { id: 'r0', key: 'base', name: 'レギュラー', annualThresholdYen: 0, mileRatePercent: 1, tagId: null, tagName: null, memberCount: 10 },
@@ -49,10 +51,12 @@ beforeEach(() => {
 describe('M035 ランク設定・ライフタイムの保存失敗', () => {
   it('ランク設定の保存の403は権限の案内になり、生文は出ない', async () => {
     m.saveRanks.mockRejectedValueOnce(new ApiError(403, 'API error: 403'))
-    render(<RankSettingsTab readonly={false} onTopBand={vi.fn()} accountId="acc-1" status="ready" settings={SETTINGS} onSaved={() => {}} onRetry={() => {}} />)
+    render(<RankSettingsTab activeShop={SHOP} readonly={false} onTopBand={vi.fn()} accountId="acc-1" status="ready" settings={SETTINGS} onSaved={() => {}} onRetry={() => {}} />)
     await flush()
     fireEvent.change(screen.getByLabelText('ランク名 2'), { target: { value: 'プラチナ' } })
     fireEvent.click(screen.getByRole('button', { name: '保存して EC へ同期' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await flush()
 
     const alert = screen.getByRole('alert')

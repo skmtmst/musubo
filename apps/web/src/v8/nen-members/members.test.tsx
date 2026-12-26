@@ -116,6 +116,7 @@ describe('V8 会員（src/v8/nen-members）', () => {
     expect(host.textContent).toContain('ランク設定を保存')
     expect(byText('保存して EC へ同期')?.disabled).toBe(false)
     await click(byText('保存して EC へ同期'))
+    await click(byText('保存する'))
     expect(fetchApi.mock.calls.some(([path, options]) => path === '/api/nen/rank-settings' && options?.method === 'PUT')).toBe(true)
     expect(onSaved).toHaveBeenCalled()
   })

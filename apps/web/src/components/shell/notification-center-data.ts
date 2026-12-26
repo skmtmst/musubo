@@ -1,4 +1,4 @@
-import type { NotificationCenterData, NotificationCenterItem } from '@line-crm/shared'
+import type { BulkSnapshotScope, NotificationCenterData, NotificationCenterItem } from '@line-crm/shared'
 import type { api } from '@/lib/api'
 import { isDashboardNotificationData } from '@/components/dashboard/notification-summary'
 
@@ -10,6 +10,8 @@ export type ScopedCenterData = Omit<NotificationCenterData, 'items' | 'unreadCou
   unreadCount: number | null
   failedAccountLabels: string[]
   loadedAccountIds: string[]
+  /** 読めた店ごとの、まとめて既読（全部）の範囲。口が返さなかった店は入らない。 */
+  markAllScopes: Record<string, BulkSnapshotScope>
 }
 
 /** ベルの札と小窓は、同じ対象・同じ未読の数を使う。取得失敗は0件にしない。 */
@@ -51,5 +53,6 @@ export async function loadNotificationCenter(
     unreadCount: failedAccountLabels.length === 0 ? counts.unread : null,
     failedAccountLabels: [...new Set(failedAccountLabels)],
     loadedAccountIds: responses.map(({ account }) => account.id),
+    markAllScopes: Object.fromEntries(responses.flatMap(({ account, data }) => data.readScopes?.all ? [[account.id, data.readScopes.all]] : [])),
   }
 }

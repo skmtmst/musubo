@@ -1,3 +1,4 @@
+import { checkScenarioMoveTarget, ScenarioMoveTargetError } from './move-target.js';
 import type { ScenarioStep } from '../scenario-step-types.js';
 import { sqlIdSet } from '../id-queries.js';
 import { removeConsumerReferences } from '../template-versions.js';
@@ -152,6 +153,10 @@ export async function updateScenario(
     values.push(updates.on_complete_mode);
   }
   if (updates.on_complete_scenario_id !== undefined) {
+    if (updates.on_complete_scenario_id !== null) {
+      const target = await checkScenarioMoveTarget(db, id, updates.on_complete_scenario_id);
+      if (!target.ok) throw new ScenarioMoveTargetError(target);
+    }
     fields.push('on_complete_scenario_id = ?');
     values.push(updates.on_complete_scenario_id);
   }

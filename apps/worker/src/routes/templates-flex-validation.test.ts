@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   hasTemplateDraft: vi.fn().mockReturnValue(false),
   deleteTemplate: vi.fn(),
   getCarouselTapTotals: vi.fn(),
+  collectQuestionResources: vi.fn(() => []),
+  findOtherTenantResource: vi.fn(async () => null),
 }));
 
 vi.mock('@line-crm/db', () => mocks);

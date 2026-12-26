@@ -1,6 +1,6 @@
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
-import { safeFolderWriteDiagnostic, safeCleanupDiagnostic, safeWorkerIncidentId, normalizedHarnessErrorPath, harnessErrorCode, harnessErrorIncidentKey, type HarnessErrorReport } from './slack-error-summary.js';
+import { safeFolderWriteDiagnostic, safeCleanupDiagnostic, safeWorkerIncidentId, normalizedHarnessErrorPath, normalizedHarnessErrorMethod, normalizedHarnessErrorDetailCode, harnessErrorCode, harnessErrorIncidentKey, type HarnessErrorReport } from './slack-error-summary.js';
 export type CodexSlackCategory = 'error' | 'idea' | 'fix' | 'decision';
 export type SlackTaskStatus = 'working' | 'review' | 'done';
 
@@ -1205,14 +1205,17 @@ export async function reportHarnessErrorToSlack(
   // 正規表現だけでは任意の個人名や秘密値を伏せ切れないため、タスク metadata も含め固定コードと領域だけを Slack へ渡す。
   const message = harnessErrorCode(report);
   const path = normalizedHarnessErrorPath(report.path);
+  const method = normalizedHarnessErrorMethod(report.method, report.path);
+  const detailCode = normalizedHarnessErrorDetailCode(report.code);
   const fingerprint = taskIdForKey(harnessErrorIncidentKey(report)).slice(5);
   const runtimeSessionId = `runtime-${fingerprint}`;
   const taskId = taskIdForKey(`session:${runtimeSessionId}`);
   const content = [
     `LINE Harnessがエラーを自動検知しました。`,
     `発生元：${report.source === 'worker' ? 'Worker' : '管理画面'}`,
-    path ? `場所：${path}` : '',
+    path ? `場所：${method ? `${method} ` : ''}${path}` : '',
     `内容：${message}`,
+    detailCode ? `コード：${detailCode}` : '',
     `エラーID：ERR-${fingerprint}`,
     safeWorkerIncidentId(report) ? `追跡番号：${safeWorkerIncidentId(report)}` : '',
     safeCleanupDiagnostic(report),

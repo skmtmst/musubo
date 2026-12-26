@@ -6,7 +6,7 @@
  *   - タブは「すべて・未読・システム」。未読は口の unread=1、システムは category=error で読む
  *   - Esc で閉じ、焦点はベルへ戻る。小窓の外を押しても閉じる。小窓の中を押しても閉じない
  *   - 一覧は最大5件・未読が先。行を押すと既読にして行き先へ移る
- *   - すべて既読は押した瞬間に反映し、失敗したら戻す
+ *   - すべて既読は、一覧と一緒に読んだ店ごとの範囲を送る。押した瞬間に反映し、失敗したら戻す
  *   - 店を選んでいないときは読まずに案内だけ
  *   - 小窓を渡さない帯（管理画面 など）は、今までどおり通知の一覧へのリンク
  */
@@ -15,6 +15,7 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotificationCenterItem } from '@line-crm/shared'
 import { formatDateTime } from '@/lib/format'
+import { ApiError } from '@/lib/api/transport/errors'
 
 const fixture = vi.hoisted(() => ({
   role: 'owner' as string | null,
@@ -73,8 +74,17 @@ function centerData(items: NotificationCenterItem[]) {
       items,
       counts: { all: items.length, error: items.filter((row) => row.category === 'error').length, update: items.filter((row) => row.category === 'update').length, unread },
       unreadCount: unread,
+      readScopes: {
+        all: scopeOf(unread),
+        error: scopeOf(items.filter((row) => !row.isRead && row.category === 'error').length),
+        update: scopeOf(items.filter((row) => !row.isRead && row.category === 'update').length),
+      },
     },
   }
+}
+
+function scopeOf(expectedCount: number) {
+  return { before: '2026-10-07T00:00:00.000Z', maxRowId: 10, expectedCount, token: `token-${expectedCount}` }
 }
 
 function Harness({ accountId = 'account-1', accounts = [], withPopover = true, hqOrigin = false }: { accountId?: string | null; accounts?: Array<{ id: string; label: string }>; withPopover?: boolean; hqOrigin?: boolean }) {
@@ -383,6 +393,8 @@ describe('★V8 ベルの小窓', () => {
     render(<Harness />)
     const dialog = await openPopover()
     await within(dialog).findByText('未読 3')
+    /* 既読を送り終えた後の読み直しでは、サーバーの未読は2件。 */
+    fixture.list.mockResolvedValue(centerData([item('u1'), item('u2')]))
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /EC連携が止まった/ })) })
     expect(fixture.markRead).toHaveBeenCalledWith('u3', 'account-1')
     expect(fixture.push).toHaveBeenCalledWith('/ec-commerce')
@@ -398,14 +410,113 @@ describe('★V8 ベルの小窓', () => {
     await within(dialog).findByText('未読 3')
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
     expect(within(dialog).getByText('未読 0')).toBeTruthy()
-    expect(fixture.markAllRead).toHaveBeenCalledWith('account-1', 'all')
+    expect(fixture.markAllRead).toHaveBeenCalledWith('account-1', 'all', scopeOf(3))
     expect(bell().getAttribute('aria-label')).toBe('通知')
     await act(async () => { fail({ success: false, error: 'boom' }) })
     await within(dialog).findByText('未読 3')
     expect(fixture.toast).toHaveBeenCalled()
   })
 
-  it('統括で一部の既読処理が失敗したら読み直し、成功した店を未読に戻さない', async () => {
+  it('すべて既読は一覧と一緒に読んだ範囲をそのまま送り、窓は出さない。押した後に届いた知らせは未読のまま残す', async () => {
+    render(<Harness />)
+    const dialog = await openPopover()
+    await within(dialog).findByText('未読 3')
+    fixture.list.mockResolvedValue(centerData([item('u1', { isRead: true }), item('new', { title: '押した後に届いた知らせ' })]))
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
+    expect(fixture.markAllRead).toHaveBeenCalledExactlyOnceWith('account-1', 'all', scopeOf(3))
+    expect(screen.queryByRole('dialog', { name: /すべて既読にしますか/ })).toBeNull()
+    await within(dialog).findByText('未読 1')
+    expect(within(dialog).getByRole('button', { name: /押した後に届いた知らせ/ })).toBeTruthy()
+    expect(bell().getAttribute('aria-label')).toBe('通知（未読 1 件）')
+  })
+
+  it('範囲を読めていない間は押せず、理由を出す', async () => {
+    const data = centerData([item('u1')])
+    fixture.list.mockResolvedValue({ ...data, data: { ...data.data, readScopes: undefined } })
+    render(<Harness />)
+    const dialog = await openPopover()
+    await within(dialog).findByText('未読 1')
+    const markAll = within(dialog).getByRole('button', { name: 'すべて既読にする' })
+    fireEvent.focus(markAll)
+    expect(screen.getByRole('tooltip').textContent).toContain('未読の数を確かめられませんでした。')
+    await act(async () => { fireEvent.click(markAll) })
+    expect(fixture.markAllRead).not.toHaveBeenCalled()
+  })
+
+  it('1件の既読を送っている間は押せず、送り終えてから一覧・数・範囲を読み直す', async () => {
+    let finishMark!: (value: unknown) => void
+    fixture.markRead.mockReturnValue(new Promise((resolve) => { finishMark = resolve }))
+    render(<Harness />)
+    let dialog = await openPopover()
+    await within(dialog).findByText('未読 3')
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /EC連携が止まった/ })) })
+    dialog = await openPopover()
+    await within(dialog).findByText('未読 3')
+    const markAll = within(dialog).getByRole('button', { name: 'すべて既読にする' })
+    fireEvent.focus(markAll)
+    expect(screen.getByRole('tooltip').textContent).toContain('未読の数を確かめています。')
+    await act(async () => { fireEvent.click(markAll) })
+    expect(fixture.markAllRead).not.toHaveBeenCalled()
+    expect(fixture.list).not.toHaveBeenCalledWith('account-1', { limit: 1 })
+    fixture.list.mockResolvedValue(centerData([item('u1'), item('u2')]))
+    await act(async () => { finishMark({ success: true, data: null }) })
+    await within(dialog).findByText('未読 2')
+    expect(fixture.list).not.toHaveBeenCalledWith('account-1', { limit: 1 })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
+    expect(fixture.markAllRead).toHaveBeenCalledExactlyOnceWith('account-1', 'all', scopeOf(2))
+  })
+
+  it('店を切り替えて読み込んでいる間は、前の店をまとめて既読にしない', async () => {
+    const view=render(<Harness accountId="account-1" />)
+    let dialog=await openPopover()
+    await within(dialog).findByText('未読 3')
+    let finish!: (value:unknown)=>void
+    fixture.list.mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+    view.rerender(<Harness accountId="account-2" />)
+    dialog=screen.getByRole('dialog',{name:'通知'})
+    try {
+      await waitFor(()=>expect(fixture.list).toHaveBeenCalledWith('account-2',expect.anything()))
+      await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:'すべて既読にする'}))})
+      expect(fixture.markAllRead).not.toHaveBeenCalled()
+    } finally { await act(async()=>{finish(centerData([item('new')]))}) }
+  })
+
+  it('1件の既読の後は一覧・数・範囲を1回の読み取りでそろえ、見えていない新着を含む範囲を古い数のまま送らない', async () => {
+    let finishMark!: (value: unknown) => void
+    fixture.markRead.mockReturnValue(new Promise(resolve=>{finishMark=resolve}))
+    render(<Harness />)
+    let dialog=await openPopover()
+    await within(dialog).findByText('未読 3')
+    await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:/EC連携が止まった/}))})
+    dialog=await openPopover()
+    await within(dialog).findByText('未読 3')
+    const newer={...scopeOf(4),before:'2026-10-08T00:00:00Z',maxRowId:12,token:'new-ids'}
+    const response=centerData([item('new1'),item('new2'),item('u1'),item('u2')])
+    fixture.list.mockResolvedValue({...response,data:{...response.data,readScopes:{...response.data.readScopes,all:newer}}})
+    await act(async()=>{finishMark({success:true,data:null})})
+    await within(dialog).findByText('未読 4')
+    expect(fixture.list).not.toHaveBeenCalledWith('account-1',{limit:1})
+    await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:'すべて既読にする'}))})
+    expect(fixture.markAllRead).toHaveBeenCalledExactlyOnceWith('account-1','all',newer)
+  })
+
+  it('押した時に数が変わっていたら、自動で押し直さず戻して読み直し、小窓に知らせる', async () => {
+    fixture.markAllRead.mockRejectedValueOnce(new ApiError(409, 'changed', 'BULK_SCOPE_CHANGED', { currentCount: 4 }))
+    render(<Harness />)
+    const dialog = await openPopover()
+    await within(dialog).findByText('未読 3')
+    fixture.list.mockResolvedValue(centerData([item('u1'), item('u2'), item('u3'), item('u4')]))
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
+    expect(await within(dialog).findByText('内容が変わりました。もう一度押してください。')).toBeTruthy()
+    await within(dialog).findByText('未読 4')
+    expect(fixture.markAllRead).toHaveBeenCalledTimes(1)
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
+    expect(fixture.markAllRead).toHaveBeenCalledTimes(2)
+    expect(fixture.markAllRead).toHaveBeenLastCalledWith('account-1', 'all', scopeOf(4))
+    await waitFor(() => expect(within(dialog).queryByText('内容が変わりました。もう一度押してください。')).toBeNull())
+  })
+
+  it('統括で一部の店の既読が失敗したら、その店の分だけ戻して店の名前を出し、読み直す。成功した店を未読に戻さない', async () => {
     let saved = false
     fixture.list.mockImplementation(async (accountId: string) => centerData([item('same', { isRead: saved && accountId === 'account-1' })]))
     fixture.markAllRead.mockImplementation(async (accountId: string) => accountId === 'account-2'
@@ -418,7 +529,8 @@ describe('★V8 ベルの小窓', () => {
     await within(dialog).findByText('未読 1')
     expect(fixture.list).toHaveBeenCalledTimes(4)
     expect(fixture.markAllRead.mock.calls.map(([id]) => id)).toEqual(['account-1', 'account-2'])
-    expect(fixture.toast).toHaveBeenCalledWith('通知をまとめて既読にできませんでした。', expect.objectContaining({ tone: 'error' }))
+    expect(fixture.markAllRead.mock.calls).toEqual([['account-1', 'all', scopeOf(1)], ['account-2', 'all', scopeOf(1)]])
+    expect(fixture.toast).toHaveBeenCalledWith('渋谷店 の通知を既読にできませんでした。', expect.objectContaining({ tone: 'error' }))
   })
 
   it('通知を押して閉じた後の既読失敗も知らせ、札をサーバーの未読へ戻す', async () => {
@@ -491,10 +603,11 @@ describe('★V8 ベルの小窓', () => {
     else await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '未読' })) })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'システム' })) })
     await within(dialog).findByText('現在のシステム行')
-    const beforeRecovery = fixture.list.mock.calls.length
+    const listReads = () => fixture.list.mock.calls.filter(([, query]) => query?.limit !== 1)
+    const beforeRecovery = listReads().length
     await act(async () => { finishMutation({ success: false, error: 'failed' }) })
-    await waitFor(() => expect(fixture.list).toHaveBeenCalledTimes(beforeRecovery + 1))
-    expect(fixture.list).toHaveBeenLastCalledWith('account-1', { category: 'error', limit: 50 })
+    await waitFor(() => expect(listReads()).toHaveLength(beforeRecovery + 1))
+    expect(listReads().at(-1)).toEqual(['account-1', { category: 'error', limit: 50 }])
     await act(async () => { finishOld(centerData([item('old', { title: '遅れた旧タブの行' })])) })
     expect(await within(dialog).findByText('現在のシステム行')).toBeTruthy()
     expect(within(dialog).queryByText('遅れた旧タブの行')).toBeNull()

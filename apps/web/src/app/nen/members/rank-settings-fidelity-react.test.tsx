@@ -124,6 +124,9 @@ describe('ランク設定の絵合わせ（板 `fb9NJ`・`e5yBLx`）', () => {
     await act(async () => {
       fireEvent.click(saveButton)
     })
+    const confirm = [...document.querySelectorAll('button')].find((element) => element.textContent === '保存する')
+    if (!confirm) throw new Error('確かめの窓がありません')
+    await act(async () => { fireEvent.click(confirm) })
     for (let i = 0; i < 60; i += 1) {
       await act(async () => { await Promise.resolve() })
       if ((host.textContent ?? '').includes('にランク設定が保存されました')) break

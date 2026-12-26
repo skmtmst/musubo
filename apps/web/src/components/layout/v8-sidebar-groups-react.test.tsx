@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { act, useInsertionEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MENU_SECTIONS, SCREEN_MENU_OWNER } from '@/lib/menu'
+import { MENU_SECTIONS, SCREEN_MENU_OWNER, SIDEBAR_ACTIVE_MENU_OWNER } from '@/lib/menu'
 import { PREPARING_MENU_ITEM_ID } from '@/lib/feature-settings'
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 
@@ -304,7 +304,7 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     expect(view.getAllByRole('link', { name: '分析' }).length).toBeGreaterThan(0)
   })
 
-  it.each([...new Set([...MENU_SECTIONS.flatMap(section => section.items).filter(item => !item.staffOnly && item.id !== PREPARING_MENU_ITEM_ID).map(item => item.href), ...Object.keys(SCREEN_MENU_OWNER), '/nen-members/detail'])])('%s を開くと選択が1つで、その組が開く', async (href) => {
+  it.each([...new Set([...MENU_SECTIONS.flatMap(section => section.items).filter(item => !item.staffOnly && item.id !== PREPARING_MENU_ITEM_ID).map(item => item.href), ...Object.keys(SCREEN_MENU_OWNER), ...Object.keys(SIDEBAR_ACTIVE_MENU_OWNER), '/nen-members/detail'])])('%s を開くと選択が1つで、その組が開く', async (href) => {
     vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true')
     vi.stubEnv('NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED', 'true')
     fixture.get.mockResolvedValue({ success: true, data: { features: ALL_FEATURES_ON, sidebarOrder: null, sidebarItemOrder: null, specializedFeatureKeys: Object.keys(ALL_FEATURES_ON) } })

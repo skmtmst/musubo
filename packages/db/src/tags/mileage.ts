@@ -1,6 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import { jstNow } from '../utils.js';
 import { enqueueMileageEvent } from '../mileage/index.js';
+import type { WriteCondition } from '../scenarios/index.js';
 import { recordConversionSourceEvent } from '../conversion-event-sources.js';
 import { type Tag, type TagRetroactiveMileagePreview } from './types.js';
 
@@ -41,15 +42,18 @@ export async function addTagToFriend(
      * 復旧できる。手動付与など単発の呼び出しは従来どおり false。
      */
     strictSideEffects?: boolean;
+    /** 成り立つ時だけ付ける条件。確かめるのは、付ける文そのものの中。 */
+    onlyIf?: WriteCondition;
   },
 ): Promise<boolean> {
   const now = jstNow();
+  const condition = options?.onlyIf;
   const result = await db
     .prepare(
       `INSERT OR IGNORE INTO friend_tags (friend_id, tag_id, assigned_at)
-       VALUES (?, ?, ?)`,
+       ${condition ? `SELECT ?, ?, ? WHERE ${condition.sql}` : 'VALUES (?, ?, ?)'}`,
     )
-    .bind(friendId, tagId, now)
+    .bind(friendId, tagId, now, ...(condition?.binds ?? []))
     .run();
   const added = (result.meta?.changes ?? 0) > 0;
   const sideEffectKey = options?.sourceEventId ?? `${friendId}:${tagId}:${now}`;

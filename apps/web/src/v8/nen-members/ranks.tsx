@@ -10,6 +10,7 @@ import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import { RowActions } from '@/components/shared/row-actions';
 import Dialog from '@/components/shared/dialog'
+import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
 import Select from '@/components/shared/select'
@@ -23,7 +24,8 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { ApiError } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
 import { nenRanksApi, type NenRankSettingsData } from '@/lib/nen-ranks-api';
-import { RULE_LABELS, parsePercent, parseYen, shortDateTime, shortTime, yen, type LoadStatus, type SavedHandler } from './parts';
+import RankSaveDialog from './rank-save-dialog';
+import { RULE_LABELS, parsePercent, parseYen, shortDateTime, shortTime, yen, type LoadStatus, type SavedHandler, type ActiveShop } from './parts';
 import styles from './members.module.css'
 import { emptyValue } from '@/components/shared/empty-value';
 import NumberInput from '@/components/shared/number-field'
@@ -58,6 +60,7 @@ export default function RankSettingsV8({
   onRetry,
   readonly,
   onTopBand,
+  activeShop,
 }: {
   accountId: string
   status: LoadStatus
@@ -67,13 +70,17 @@ export default function RankSettingsV8({
   readonly: boolean
   /** 競合の帯を外枠（タブの下）へ置く。null で外す。 */
   onTopBand: (band: ReactNode) => void
+  /** 応答や保存が、いま見ている店のものかを決める唯一の目印。 */
+  activeShop: ActiveShop
 }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [drafts, setDrafts] = useState<RankDraft[]>([])
   const [asideExpanded, setAsideExpanded] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busyShop, setBusyShop] = useState<ActiveShop['current'] | null>(null)
+  const busy = busyShop === activeShop.current
+  const savingShop = useRef<ActiveShop['current'] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */
@@ -84,10 +91,9 @@ export default function RankSettingsV8({
   const [removePreview,setRemovePreview]=useState<{rankId:string;count:number;version:number;members:Array<{friendId:string;customerId:string|null}>}|null>(null)
   const [removePreviewError,setRemovePreviewError]=useState(false)
   const removeGeneration=useRef(0)
-  const [draftAccountId, setDraftAccountId] = useState(accountId)
-  const activeAccount = useRef({ id: accountId })
-  if (activeAccount.current.id !== accountId) activeAccount.current = { id: accountId }
-  const removeAccount = useRef<typeof activeAccount.current | null>(null)
+  /** 保存の前の確かめの窓。 */
+  const [asking, setAsking] = useState(false)
+  const removeAccount = useRef<typeof activeShop.current | null>(null)
   const removeContext = useRef<{ key: string; ticket: object; rowId: string; version: number } | null>(null)
   const currentRemoveKey = JSON.stringify([accountId, readonly, settings?.rules?.version, drafts])
   if (removeContext.current && removeContext.current.key !== currentRemoveKey) removeContext.current = null
@@ -102,23 +108,6 @@ export default function RankSettingsV8({
   ]))
 
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy })
-
-  if (draftAccountId !== accountId) {
-    const hadUnsaved = dirty
-    setDraftAccountId(accountId)
-    setDrafts([])
-    setDirty(false)
-    setBusy(false)
-    setError('')
-    setConflict(null)
-    setComparing(false)
-    setRemoveTarget(null)
-    removeGeneration.current += 1
-    setRemovePreview(null)
-    setReplacement('')
-    cancelLeave()
-    setNotice(hadUnsaved ? 'LINEアカウントを切り替えたため、保存していない変更は破棄しました。' : '')
-  }
 
   useEffect(() => {
     if (!settings || dirty) return
@@ -149,18 +138,18 @@ export default function RankSettingsV8({
 
   /** 競合を見つけたとき、最新を取り直して帯を出す。 */
   const showConflict = async () => {
-    const target = activeAccount.current
+    const target = activeShop.current
     const res = await nenRanksApi.settings(accountId).catch(() => null)
-    if (activeAccount.current !== target) return
+    if (activeShop.current !== target) return
     setConflict({ latest: res?.success ? res.data : (settings as NenRankSettingsData) })
   }
 
   /** 保存の前に最新を取り直し、読み込んだ版から進んでいたら競合の帯へ。 */
   const checkConflict = async (): Promise<boolean> => {
-    const target = activeAccount.current
+    const target = activeShop.current
     if (!settings?.rules) return false
     const res = await nenRanksApi.settings(accountId)
-    if (activeAccount.current !== target) return true
+    if (activeShop.current !== target) return true
     if (!res.success) return false
     const latest = res.data
     if (latest.rules && latest.rules.version !== settings.rules.version) {
@@ -170,25 +159,34 @@ export default function RankSettingsV8({
     return false
   }
 
-  const save = async (force = false) => {
-    const target = activeAccount.current
-    if (busy || draftAccountId !== accountId) return
-    const rows = drafts.map((row) => ({
-      id: row.id,
-      name: row.name.trim(),
-      annualThresholdYen: parseYen(row.threshold),
-      mileRatePercent: parsePercent(row.rate),
-    }))
+  /** 入力の誤りは窓を出す前に知らせる。 */
+  const askSave = () => {
     setError('')
-    if (!fields.submit()) return
-    setBusy(true)
-    setError('')
+    if (busy || savingShop.current === activeShop.current || !fields.submit()) return
     setNotice('')
+    setAsking(true)
+  }
+
+  const save = async (force = false) => {
+    const target = activeShop.current
+    if (busy || savingShop.current === target) return
+    savingShop.current = target
     try {
+      const rows = drafts.map((row) => ({
+        id: row.id,
+        name: row.name.trim(),
+        annualThresholdYen: parseYen(row.threshold),
+        mileRatePercent: parsePercent(row.rate),
+      }))
+      setError('')
+      if (!fields.submit()) return
+      setBusyShop(target)
+      setError('')
+      setNotice('')
       if (!force && await checkConflict()) return
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       const res = await nenRanksApi.saveRanks(accountId, rows)
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       if (!res.success) throw new Error(res.error)
       setDirty(false)
       setConflict(null)
@@ -198,19 +196,19 @@ export default function RankSettingsV8({
         ? 'ランク設定を保存し、ECへ同期しました。タグも付け替えています。'
         : 'ランク設定を保存しました。ECへの同期は失敗したので、右の「もう一度同期」で送り直せます。')
     } catch (caught) {
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       const fieldFailure = saveErrors.capture(caught)
       /* 保存の口が版の違いを 409 で返したときも、競合の帯へ。 */
       if (caught instanceof ApiError && caught.status === 409) {
         await showConflict()
-      } else {
-        { if (!fieldFailure)
+      } else if (!fieldFailure) {
         setError(describeApiFailure(caught, 'ランク設定の保存', {
           scope: 'store',
-        })) }
+        }))
       }
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      if (savingShop.current === target) savingShop.current = null
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
@@ -227,7 +225,7 @@ export default function RankSettingsV8({
     const below = drafts.slice(index + 1).find((candidate) => candidate.id)
       ?? [...drafts.slice(0, index)].reverse().find((candidate) => candidate.id)
     if (!settings?.rules || readonly) return
-    removeAccount.current = activeAccount.current
+    removeAccount.current = activeShop.current
     removeContext.current = { key: currentRemoveKey, ticket: {}, rowId: row.id, version: settings.rules.version }
     setReplacement(below?.id ?? '')
     setRemoveTarget(index)
@@ -235,19 +233,19 @@ export default function RankSettingsV8({
     setRemovePreviewError(false)
     const scope=removeAccount.current,generation=++removeGeneration.current,rankId=row.id
     void nenRanksApi.rankDeletePreview(accountId,rankId).then(result=>{
-      if(removeAccount.current===scope&&activeAccount.current===scope&&removeGeneration.current===generation&&result.success)setRemovePreview({rankId,...result.data})
+      if(removeAccount.current===scope&&activeShop.current===scope&&removeGeneration.current===generation&&result.success)setRemovePreview({rankId,...result.data})
       else if(removeAccount.current===scope&&removeGeneration.current===generation)setRemovePreviewError(true)
     }).catch(()=>{if(removeAccount.current===scope&&removeGeneration.current===generation)setRemovePreviewError(true)})
   }
 
   /** ランクの削除は版つきの DELETE（移す先を選んで会員を反映する）。 */
   const removeRank = async (ticket: object | null) => {
-    const target = activeAccount.current
+    const target = activeShop.current
     const context = removeContext.current
-    if (!ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeAccount.current || draftAccountId !== accountId || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
+    if (!ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeShop.current || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
     const row = drafts[removeTarget]
     if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId) return
-    setBusy(true)
+    setBusyShop(target)
     setError('')
     try {
       const res = await nenRanksApi.deleteRank(accountId, row.id, {
@@ -255,7 +253,7 @@ export default function RankSettingsV8({
         expectedVersion: context.version,
         confirmedMembers: removePreview.members,
       })
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       if (!res.success) throw new Error(res.error)
       removeContext.current = null
       setRemoveTarget(null)
@@ -263,7 +261,7 @@ export default function RankSettingsV8({
       setNotice(res.data.ecSync === 'synced' ? 'ランクを削除し、会員を移し先へ反映しました。' : `ランクを削除しました。${res.data.message ?? ''}`)
       onRetry()
     } catch (caught) {
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       const fieldFailure = saveErrors.capture(caught);
 
       if (caught instanceof ApiError && caught.status === 409) {
@@ -277,7 +275,7 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
@@ -293,17 +291,17 @@ export default function RankSettingsV8({
   }
 
   const resync = async () => {
-    const target = activeAccount.current
-    setBusy(true)
+    const target = activeShop.current
+    setBusyShop(target)
     setError('')
     try {
       const res = await nenRanksApi.resync(accountId)
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       if (!res.success) throw new Error(res.error)
       onSaved(accountId, res.data)
       setNotice(res.data.sync?.status === 'synced' ? 'ECへ同期しました。' : `ECへの同期に失敗しました：${res.data.sync?.error ?? ''}`)
     } catch (caught) {
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -312,24 +310,24 @@ export default function RankSettingsV8({
         scope: 'store',
       })) }
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
   const initialize = async () => {
-    const target = activeAccount.current
+    const target = activeShop.current
     if (readonly || busy) return
-    setBusy(true)
+    setBusyShop(target)
     setError('')
     try {
       const res = await nenRanksApi.initialize(accountId)
-      if (activeAccount.current !== target) return
+      if (activeShop.current !== target) return
       if (!res.success) throw new Error(res.error)
       onSaved(accountId, res.data)
     } catch (caught) {
-      if (activeAccount.current === target) setError(describeApiFailure(caught, '初期ランクの作成', { scope: 'store' }))
+      if (activeShop.current === target) setError(describeApiFailure(caught, '初期ランクの作成', { scope: 'store' }))
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      setBusyShop((current) => (current === target ? null : current))
     }
   }
 
@@ -473,16 +471,18 @@ export default function RankSettingsV8({
 
       <div className={styles.saveRow}>
           <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="secondary" onClick={cancel} disabled={busy || !dirty} title={busy ? '処理しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
-          <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="primary" onClick={() => (conflict ? setComparing(true) : void save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="primary" onClick={() => (conflict ? setComparing(true) : askSave())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
             <Check size={16} aria-hidden="true" />{conflict ? '比べてから保存' : '保存して EC へ同期'}
           </Button>
         </div>
 
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="ランク設定への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <OverlayDepthContext.Provider value={1}>
+        <UnsavedLeaveDialog open={leaveTarget !== null} subject="ランク設定への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      </OverlayDepthContext.Provider>
 
       {/* dEv6G：会員がいるランクは移す先が必須（API の決まりと同じ）。 */}
       <Dialog
-        open={removeTicket !== null && removeTarget !== null && removeAccount.current === activeAccount.current && removeRow !== null && removeRow.id !== null}
+        open={removeTicket !== null && removeTarget !== null && removeAccount.current === activeShop.current && removeRow !== null && removeRow.id !== null}
         designNode="dEv6G"
         size="medium"
         designTop={300}
@@ -524,6 +524,15 @@ export default function RankSettingsV8({
           </>) : null}
         </div>
       </Dialog>
+
+      {asking && !readonly ? (
+        <RankSaveDialog
+          accountId={accountId}
+          ranks={drafts.map((row) => ({ id: row.id, name: row.name.trim() }))}
+          onConfirm={() => { setAsking(false); void save() }}
+          onCancel={() => setAsking(false)}
+        />
+      ) : null}
 
       {/* 違いを比べる：最新の保存といまの下書きを並べて見せる。 */}
       <Dialog

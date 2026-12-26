@@ -266,6 +266,9 @@ export interface ScenarioActionReferenceIssue {
   message: string;
 }
 
+/** 引き継ぎの根拠になるアクション。複製元、または保存ずみの自分自身から DB で読んだもの。 */
+export type InheritedAction = { actionType: string; config: unknown };
+
 export type ActionReferenceCheck =
   | { ok: true }
   | { ok: false; issue: ScenarioActionReferenceIssue };
