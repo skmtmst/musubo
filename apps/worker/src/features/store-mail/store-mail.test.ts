@@ -5,9 +5,11 @@ import { createTestD1 } from '../../test-utils/d1-sqlite.js';
 import { FakeMailServer } from '../../test-utils/fake-mail-server.js';
 import { accountEmail } from '../../routes/account-email.js';
 import { storeEmailInboxList } from '../../services/inbox-channel-list.js';
+import { maskPiiDeep } from '../../middleware/impersonation.js';
 import type { Env } from '../../worker-env.js';
 import { publicMailHost } from './hosts.js';
 import { quoteImap } from './imap.js';
+import { mailText, parseStoreMail } from './mail-text.js';
 import { pullStoreMail } from './index.js';
 
 const net = vi.hoisted(() => ({ connect: null as unknown }));
@@ -118,7 +120,7 @@ describe('読む', () => {
     server.mails = [mail(1, 'form@example.com', '1人目', ['Reply-To: a@example.net']), mail(2, 'form@example.com', '2人目', ['Reply-To: b@example.net'])];
     await pull();
     expect(threads().map((row) => [row.customer_email, row.sender_email])).toEqual([['a@example.net', 'form@example.com'], ['b@example.net', 'form@example.com']]);
-    expect((await detail(threads()[0]!.id)).reply).toEqual({ to: 'a@example.net', from: 'shop@example.com', fromName: '見本 店舗A', differsFromSender: true });
+    expect((await detail(threads()[0]!.id)).reply).toEqual({ recipientEmail: 'a@example.net', senderEmail: 'shop@example.com', fromName: '見本 店舗A', differsFromSender: true });
   });
   it('自動返信は入れず、大きすぎるメールと出せない添付は、その事を書いて先へ進む', async () => {
     await call('/connection/login', 'POST', LOGIN);
@@ -132,6 +134,38 @@ describe('読む', () => {
     expect(file.body_text).toContain('ここに出せない添付');
     expect(file.attachments).toEqual([]);
     expect(data.raw.prepare('SELECT last_uid FROM account_email_logins').get()).toEqual({ last_uid: 3 });
+  });
+  it('読むたびに落ちる1通は、くり返した後で飛ばして知らせ、後ろのメールを入れる', async () => {
+    await call('/connection/login', 'POST', LOGIN);
+    server.mails = [mail(1, 'broken@example.net', '読めない'), mail(2, 'next@example.net', '次のメール')];
+    data.raw.exec("CREATE TRIGGER broken BEFORE INSERT ON account_email_threads WHEN NEW.customer_email='broken@example.net' BEGIN SELECT RAISE(ABORT,'broken'); END");
+    await pull(); await pull(); await pull();
+    expect(threads()).toEqual([]);
+    await pull(); await pull();
+    expect(threads().map((row) => row.customer_email)).toEqual(['next@example.net']);
+    expect(data.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE event_type='account_email_unreadable'").get()).toEqual({ n: 1 });
+  });
+  it.each([['<', ''], ['<a ', 'text/plain'], ['<style ', ''], ['<!--', ''], ['&lt;', 'text/plain'], ['\n ', 'text/plain'], ['<p>a</p>', '']])('わざと重くした HTML（%s の連続）でも、すぐ終わる', async (piece, plain) => {
+    const html = piece.repeat(Math.ceil(400_000 / piece.length));
+    const raw = ['From: a@example.net', 'Content-Type: multipart/mixed; boundary=X', '', ...(plain ? ['--X', `Content-Type: ${plain}`, '', 'はじめ'] : []), '--X', 'Content-Type: text/html; charset=UTF-8', '', html, '--X--', ''].join('\r\n');
+    const started = performance.now();
+    mailText(await parseStoreMail(new TextEncoder().encode(raw).buffer as ArrayBuffer));
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+  it('HTML から文字だけを取り出し、書かれた記号はそのまま残す', async () => {
+    const html = '<html><head><style>p{color:red}</style></head><body><!-- 内緒 --><p>1 < 2 &amp; &lt;b&gt;</p><p>次<br>行</p><SCRIPT>alert(1)</SCRIPT></body></html>';
+    expect(mailText({ html })).toBe('1 < 2 & <b>\n次\n行');
+    const raw = `From: a@example.net\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${html}\r\n`;
+    expect(mailText(await parseStoreMail(new TextEncoder().encode(raw).buffer as ArrayBuffer))).toBe('1 < 2 & <b>\n次\n行');
+  });
+  it('@の前を引用符で囲んだ古い携帯のアドレスも受け取り、返信できる', async () => {
+    await call('/connection/login', 'POST', LOGIN);
+    server.mails = [mail(1, '<"abc..def."@docomo.example.jp>', '携帯から')];
+    await pull();
+    const [row] = threads();
+    expect(row!.customer_email).toBe('"abc..def."@docomo.example.jp');
+    await reply(row!.id);
+    expect(server.sent[0]!.to).toBe('RCPT TO:<"abc..def."@docomo.example.jp>');
   });
   it('続けて3回断られた時だけ止めて1回知らせ、つなぎ直すと、その間のメールも入る', async () => {
     await call('/connection/login', 'POST', LOGIN);
@@ -151,6 +185,8 @@ describe('読む', () => {
     server.hosts.clear();
     for (let index = 0; index < 4; index += 1) await pull();
     expect((await call('/connection')).body.data).toMatchObject({ issue: null });
+    data.raw.prepare('UPDATE account_email_connections SET checked_at=?').run(new Date(Date.now() - 2 * 3600_000).toISOString());
+    expect((await call('/connection')).body.data).toMatchObject({ status: 'connected', issue: 'unreachable' });
   });
 });
 
@@ -192,6 +228,22 @@ describe('返信する', () => {
     expect((await reply(id, cut)).body.data.sendStatus).toBe('unknown');
     expect(server.sent).toHaveLength(2);
     expect((await detail(id)).messages.map((row) => row.send_status)).toEqual([null, 'sent', 'unknown']);
+  });
+  it('送っている途中の押し直しは「送れた」と返さず、後で同じ印のまま送れる', async () => {
+    const id = await ready();
+    const same = crypto.randomUUID();
+    server.smtp = 'refuse_recipient';
+    const [first, second] = await Promise.all([reply(id, same), reply(id, same)]);
+    expect([first.body.code, second.body.code].sort()).toEqual(['NOT_SENT', 'SENDING']);
+    server.smtp = 'ok';
+    expect((await reply(id, same)).body.data.sendStatus).toBe('sent');
+    expect(server.sent).toHaveLength(1);
+  });
+  it('代理ログインで名前と連絡先を伏せる時は、宛先と差出人も伏せる', async () => {
+    const id = await ready();
+    await reply(id);
+    const masked = JSON.stringify(maskPiiDeep(await detail(id)));
+    expect(masked).not.toMatch(/hanako@|shop@|見本 担当/);
   });
   it('送っていないと分かる失敗は控えも残さず、状態も変えない', async () => {
     const id = await ready();
@@ -245,6 +297,14 @@ describe('解除とつなぎ直し', () => {
     await call('/connection/login', 'POST', LOGIN);
     expect((await call('/connection')).body.data.connectionId).not.toBe(id);
     expect((await call('/inbox')).body.data.items).toHaveLength(1);
+  });
+  it('代理ログインでは、つなぐ・解除・転送の操作ができない', async () => {
+    const id = await connected();
+    const as = { impersonating: '1' };
+    expect((await call('/connection', 'DELETE', undefined, { ...as, 'If-Match': `"${id}"` })).status).toBe(403);
+    expect((await call('/connection', 'POST', { mailbox: 'shop@example.com' }, as)).status).toBe(403);
+    expect((await call('/connection/verify', 'POST', {}, as)).status).toBe(403);
+    expect((await call('/connection')).body.data).toMatchObject({ status: 'connected', canReply: true });
   });
   it('持ち主が変わった店と、別のアドレスでは、前の会話を戻さない', async () => {
     const id = await connected();

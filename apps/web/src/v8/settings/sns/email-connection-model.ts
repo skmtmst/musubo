@@ -58,6 +58,9 @@ export function emailIssueCopy(
   if (issue === 'login_failed') {
     return { title: 'お店のメールに入れなくなりました', fix: 'パスワードを変えた時などに起きます。新しいパスワードを入れて、つなぎ直してください。つなぎ直すまでに届いたメールも、あとから受信箱に入ります。' }
   }
+  if (issue === 'unreachable') {
+    return { title: 'しばらくお店のメールを読めていません', fix: 'メールのサーバーが止まっているか、変わったのかもしれません。続く時は、［パスワードを入れ直す］からつなぎ直してください。' }
+  }
   if (issue === 'confirmation_delayed') {
     return {
       title: '確認メールが届いていません',

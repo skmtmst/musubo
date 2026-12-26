@@ -73,7 +73,7 @@ export default function MailConnect({ accountId, canManage, lockedReason, onChan
     </>
   ) : connected ? (
     <>
-      {(byLogin ? null : issue) ?? <Notice tone="success">{byLogin ? 'メールとつながりました。これから届くメールが5分ほどで受信箱に入り、そのまま返信できます。' : 'メールとつながりました。届いたメールは受信箱に入ります。'}</Notice>}
+      {issue ?? <Notice tone="success">{byLogin ? 'メールとつながりました。これから届くメールが5分ほどで受信箱に入り、そのまま返信できます。' : 'メールとつながりました。届いたメールは受信箱に入ります。'}</Notice>}
       {stalled}
       <p className={styles.text}>お店のメールアドレス：{visible.mailbox ?? HIDDEN_REASON}</p>
       {byLogin && visible.replyFromName ? <p className={styles.text}>返信の差出人：{visible.replyFromName}</p> : null}

@@ -1,21 +1,14 @@
 import type { Email } from 'postal-mime';
+import { mailText } from './mail-text.js';
 
 const CHUNK_BYTES = 256 * 1024;
-const ADDRESS = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+// 古い携帯のアドレスには、@の前を引用符で囲んだ物がある。
+const ADDRESS = /^(?:"[^"\\<>\u0000-\u001f\u007f]+"|[^\s@<>"]+)@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 export async function hashMail(value: string | ArrayBuffer): Promise<string> {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** 文字だけを取り出す。HTML はそのまま画面に出さない。 */
-export function mailText(mail: Pick<Email, 'text' | 'html'>): string {
-  return (mail.text || (mail.html ?? '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, '&')
-    .replace(/\n{3,}/g, '\n\n').trim()).slice(0, 200_000);
 }
 
 type Mailbox = { address: string; name: string | null };

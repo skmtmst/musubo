@@ -1,17 +1,25 @@
-import PostalMime, { type Email } from 'postal-mime';
+import type { Email } from 'postal-mime';
 import { decryptCredential } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import { validateAccountEmailAttachment } from '../../services/account-email-attachments.js';
 import { ImapInbox } from './imap.js';
 import { StoreMailError } from './mail-socket.js';
-import { hashMail, mailText, storeIncomingMail, type StoredAttachment } from './store.js';
+import { mailText, parseStoreMail } from './mail-text.js';
+import { hashMail, storeIncomingMail, type StoredAttachment } from './store.js';
 
 const INTERVAL_MS = 4 * 60_000;
 const OPEN_INBOX_INTERVAL_MS = 60_000;
 const MAX_MAILS = 25;
 const MAX_MAIL_BYTES = 10 * 1024 * 1024;
 const REFUSED_LIMIT = 3;
-const PARSE = { attachmentEncoding: 'arraybuffer', maxNestingDepth: 20, maxHeadersSize: 256 * 1024 } as const;
+/** これより大きいメールは、メモリを使い切らないように、1通ずつ順番に読む。 */
+const HEAVY_BYTES = 1024 * 1024;
+const READ_LIMIT = 3;
+type InTurn = <T>(work: () => Promise<T>) => Promise<T>;
+function oneByOne(): InTurn {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (work) => { const next = tail.then(work); tail = next.catch(() => undefined); return next; };
+}
 
 type Bindings = { DB: D1Database; LINE_CREDENTIAL_ENCRYPTION_KEY?: string };
 type Row = { id: string; account_id: string; mailbox: string; imap_host: string; password_encrypted: string; uid_validity: string; last_uid: number; updated_at: string };
@@ -40,21 +48,30 @@ function readable(mail: Email): { body: string; attachments: StoredAttachment[] 
   return { body: mailText(mail) + (left ? '\n\n（ここに出せない添付があります。お店のメールで見てください。）' : ''), attachments };
 }
 
-async function takeIn(db: D1Database, inbox: ImapInbox, row: Row, uid: number): Promise<void> {
+/** 1通を受信箱に入れる。入れられないメールは unreadable を返す。 */
+async function takeIn(db: D1Database, inbox: ImapInbox, row: Row, uid: number, heavy: InTurn): Promise<'done' | 'unreadable'> {
   const size = await inbox.size(uid);
-  if (size === null) return;
+  if (size === null) return 'done';
   const large = size > MAX_MAIL_BYTES;
-  const raw = await inbox.fetch(uid, large ? 'headers' : 'whole');
-  if (!raw) return;
-  const bytes = raw.slice().buffer;
-  // 読み解けない1通で、後ろのメールを止めない。
-  const mail = await PostalMime.parse(bytes, PARSE).catch(() => null);
-  if (!mail || isAutomatic(mail)) return;
-  const content = large ? { body: '（大きいメールのため、中身を取り込めませんでした。お店のメールで見てください。）', attachments: [] } : readable(mail);
-  await storeIncomingMail(db, { connectionId: row.id, mailbox: row.mailbox, mail, key: await hashMail(mail.messageId?.trim() || bytes), ...content });
+  const read = async (): Promise<'done' | 'unreadable'> => {
+    const raw = await inbox.fetch(uid, large ? 'headers' : 'whole');
+    if (!raw) return 'done';
+    const bytes = raw.buffer as ArrayBuffer;
+    const mail = await parseStoreMail(bytes).catch(() => null);
+    if (!mail) return 'unreadable';
+    if (isAutomatic(mail)) return 'done';
+    const content = large ? { body: '（大きいメールのため、中身を取り込めませんでした。お店のメールで見てください。）', attachments: [] } : readable(mail);
+    const stored = await storeIncomingMail(db, { connectionId: row.id, mailbox: row.mailbox, mail, key: await hashMail(mail.messageId?.trim() || bytes), ...content });
+    return stored === 'no_sender' ? 'unreadable' : 'done';
+  };
+  return !large && size > HEAVY_BYTES ? heavy(read) : read();
 }
 
-async function pullOne(env: Bindings, row: Row): Promise<void> {
+/** 取り込めないメールがあった事を知らせる。中身はお店のメールに残っている。 */
+const tellUnreadable = (db: D1Database, row: Row, uid: number) => db.prepare(`INSERT INTO notifications(id,event_type,title,body,channel,status,line_account_id,category)
+  VALUES(?,'account_email_unreadable','取り込めないメールが1通ありました','お店のメールの受信トレイで見てください。','dashboard','sent',?,'error') ON CONFLICT(id) DO NOTHING`).bind(`mail:${row.id}:${row.uid_validity}:${uid}`, row.account_id).run();
+
+async function pullOne(env: Bindings, row: Row, heavy: InTurn): Promise<void> {
   const db = env.DB;
   const password = await decryptCredential(row.password_encrypted, env.LINE_CREDENTIAL_ENCRYPTION_KEY);
   // 読んでいる間につなぎ直されたら、古い結果で書き換えない。
@@ -70,7 +87,12 @@ async function pullOne(env: Bindings, row: Row): Promise<void> {
     await update('uid_validity=?,last_uid=?,refused_count=0', state.uidValidity, last).run();
     if (state.uidNext > last + 1) {
       for (const uid of (await inbox.uidsAfter(last)).slice(0, MAX_MAILS)) {
-        await takeIn(db, inbox, row, uid);
+        // 読む前に回数を残す。途中で処理ごと落ちる1通があっても、くり返した後は飛ばして、後ろのメールを止めない。
+        const tried = await update('reading_count=CASE WHEN reading_uid=? THEN reading_count+1 ELSE 1 END,reading_uid=?', uid, uid).run();
+        if (!tried.meta.changes) return;
+        const attempt = await db.prepare('SELECT reading_count AS n FROM account_email_logins WHERE connection_id=?').bind(row.id).first<{ n: number }>();
+        if (!attempt) return;
+        if (attempt.n > READ_LIMIT || await takeIn(db, inbox, row, uid, heavy) === 'unreadable') await tellUnreadable(db, row, uid);
         await update('last_uid=MAX(last_uid,?)', uid).run();
       }
     }
@@ -103,10 +125,11 @@ async function pullDue(env: Bindings, now: number, interval: number, accountIds:
     FROM account_email_logins l JOIN account_email_connections c ON c.id=l.connection_id WHERE l.connection_id IN (SELECT value FROM json_each(?))`)
     .bind(JSON.stringify(due.results.map((row) => row.connection_id))).all<Row>();
   const queue = [...rows.results];
+  const heavy = oneByOne();
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let row = queue.shift(); row; row = queue.shift()) {
       // つながらない店があっても、ほかの店は読む。
-      try { await pullOne(env, row); } catch { logger.warn('store_mail_pull_failed'); }
+      try { await pullOne(env, row, heavy); } catch { logger.warn('store_mail_pull_failed'); }
     }
   }));
 }

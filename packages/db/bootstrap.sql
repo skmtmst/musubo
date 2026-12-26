@@ -157,6 +157,9 @@ CREATE TABLE account_email_logins (
   -- 受信トレイの世代と、読み終わった番号。つなぐ前に届いていたメールは取り込まない。
   uid_validity TEXT NOT NULL,
   last_uid INTEGER NOT NULL,
+  -- いま読んでいる番号と、読もうとした回数。読むたびに落ちる1通で、後ろのメールを止めない。
+  reading_uid INTEGER,
+  reading_count INTEGER NOT NULL DEFAULT 0,
   polled_at INTEGER NOT NULL DEFAULT 0,
   refused_count INTEGER NOT NULL DEFAULT 0,
   failed_at TEXT,

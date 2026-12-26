@@ -120,6 +120,15 @@ it('入れなくなったら理由を出し、アドレスは変えずにパス�
   expect(screen.queryByRole('button', { name: /転送で/ })).toBeNull()
 })
 
+it('しばらく読めていない時は「つながりました」と見せず、入れ直しへ進める', async () => {
+  h.connection.mockResolvedValue(data('connected', { ...byLogin, issue: 'unreachable' }))
+  open()
+  expect(await screen.findByText('しばらくお店のメールを読めていません')).toBeTruthy()
+  expect(screen.queryByText(/メールとつながりました/)).toBeNull()
+  fireEvent.click(await button('パスワードを入れ直す'))
+  expect(input('connect-mail-password')).toBeTruthy()
+})
+
 it('解除は確かめてから、見ていた接続だけを解除する', async () => {
   h.connection.mockResolvedValue(data('connected', byLogin))
   h.disconnect.mockResolvedValue(data('revoked'))

@@ -9,9 +9,11 @@ import { verificationSubject } from '../services/account-email-inbound.js';
 import { accountEmailPrefix, adoptConversations, hashMail, readLoginInput, saveStoreLogin, verifyStoreLogin, type LoginFailure } from '../features/store-mail/index.js';
 import { bumpAuthThrottle } from '@line-crm/db';
 import { sendPlainMail } from '../services/plain-mail.js';
-import { accountEmailInbox } from './account-email-inbox.js';
+import { accountEmailInbox, denyImpersonation } from './account-email-inbox.js';
 
 export const accountEmail = new Hono<Env>();
+/** 5分ごとに読みに行くので、これだけ読めていなければ、相手の都合で止まっている。 */
+const UNREACHABLE_MS = 3600_000;
 type Connection = {
   id: string;
   address: string;
@@ -39,7 +41,7 @@ async function connectionResponse(c: Context<Env>, accountId: string) {
     (staff.role === 'admin' || staff.role === 'owner' || staff.hqRole === 'operator') && !staff.readOnly && row?.status !== 'revoked';
   let issue: AccountEmailConnection['issue'] = null;
   const login = row?.status !== 'revoked' && !!row?.provider;
-  if (login) issue = row?.failed_at ? 'login_failed' : null;
+  if (login) issue = row?.failed_at ? 'login_failed' : row?.checked_at && Date.now() - Date.parse(row.checked_at) > UNREACHABLE_MS ? 'unreachable' : null;
   else if (row && row.status !== 'revoked') {
     const elapsed = Date.now() - (row.challenge_sent ?? Date.now());
     if (row.awaiting && elapsed >= 3600_000) issue = 'verification_expired';
@@ -72,6 +74,7 @@ accountEmail.post(
   '/connection',
   requireRole('owner', 'admin'),
   denyReadOnly(),
+  denyImpersonation,
   inputJsonBoundary({ mailbox: ['string'] }, { maxBytes: 2048 }),
   async (c) => {
     const account = c.req.param('accountId')!;
@@ -111,10 +114,9 @@ const LOGIN_FAILURES: Record<LoginFailure, string> = {
   GOOGLE_HOSTED: 'Google のメールです。Gmail を選んでください',
   MICROSOFT_HOSTED: 'Microsoft のメールです。Outlook を選んでください',
 };
-accountEmail.post('/connection/login', requireRole('owner', 'admin'), denyReadOnly(),
+accountEmail.post('/connection/login', requireRole('owner', 'admin'), denyReadOnly(), denyImpersonation,
   inputJsonBoundary({ provider: ['string'], address: ['string'], password: ['string'], imapHost: ['string'], smtpHost: ['string'] }, { maxBytes: 4096 }),
   async (c) => {
-    if (c.get('impersonation')) return c.json({ success: false, error: '代理ログイン中はつなげません' }, 403);
     const account = c.req.param('accountId')!;
     if (!c.env.LINE_CREDENTIAL_ENCRYPTION_KEY) return fail(c, 503, 'メールをつなぐ準備がまだできていません');
     const input = readLoginInput(validatedInputBody(c) as Record<string, string | undefined>);
@@ -131,7 +133,7 @@ accountEmail.post('/connection/login', requireRole('owner', 'admin'), denyReadOn
     if (saved === 'changed') return fail(c, 409, 'つないでいるメールが変わりました。読み直してください');
     return connectionResponse(c, account);
   });
-accountEmail.delete('/connection', requireRole('owner', 'admin'), denyReadOnly(), async (c) => {
+accountEmail.delete('/connection', requireRole('owner', 'admin'), denyReadOnly(), denyImpersonation, async (c) => {
   const account = c.req.param('accountId')!;
   const expected = c.req.header('If-Match')?.replace(/^"|"$/g, '');
   if (!expected) return fail(c, 428, '解除する接続を読み直してください');
@@ -148,6 +150,7 @@ accountEmail.post(
   '/connection/verify',
   requireRole('owner', 'admin'),
   denyReadOnly(),
+  denyImpersonation,
   inputJsonBoundary(),
   async (c) => {
     const account = c.req.param('accountId')!;

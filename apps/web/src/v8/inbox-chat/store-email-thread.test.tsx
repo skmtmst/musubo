@@ -36,7 +36,7 @@ it('返信を受け付けない相手には理由だけを出し、入れなく�
 it('返信できる店では返信欄を出し、送った返信に担当者と送れたかを出す', async () => {
   vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
   const sent = { ...fixture.thread.messages[0], id: 'reply-1', direction: 'outgoing' as const, body_text: 'お返事の本文', attachments: [], sent_by_staff_name: '見本の担当', send_status: 'unknown' as const }
-  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, canReply: true, reply: { to: 'customer@example.org', from: 'shop@example.org', fromName: '見本のお店', differsFromSender: false }, messages: [...fixture.thread.messages, sent] } })
+  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, canReply: true, reply: { recipientEmail: 'customer@example.org', senderEmail: 'shop@example.org', fromName: '見本のお店', differsFromSender: false }, messages: [...fixture.thread.messages, sent] } })
   render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
   expect(await screen.findByRole('textbox', { name: 'メールの返信を入力' })).toBeTruthy()
   expect(screen.getByText('お返事の本文')).toBeTruthy()

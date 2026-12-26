@@ -39,8 +39,8 @@ export type AccountEmailConnection = {
 export type AccountEmailProvider = 'gmail' | 'domain' | 'yahoo' | 'outlook'
 export type AccountEmailMethod = 'login' | 'forward'
 
-/** login_failed は、パスワードの変更などでお店のメールに入れなくなった時。 */
-export type AccountEmailIssue = 'login_failed' | 'confirmation_delayed' | 'verification_expired' | 'automated_mail'
+/** login_failed は、パスワードの変更などでお店のメールに入れなくなった時。unreachable は、しばらく読みに行けていない時。 */
+export type AccountEmailIssue = 'login_failed' | 'unreachable' | 'confirmation_delayed' | 'verification_expired' | 'automated_mail'
 
 /** 会話の対応状況。既存のメール・LINE と同じ4つ。 */
 export type AccountEmailThreadStatus = 'unread' | 'in_progress' | 'on_hold' | 'resolved'
@@ -99,7 +99,7 @@ export type AccountEmailMessage = {
 }
 
 /** 返信の宛先と差出人。differsFromSender は、メールが差出人と別の返信先を指している時。 */
-export type AccountEmailReplyTarget = { to: string; from: string; fromName: string; differsFromSender: boolean }
+export type AccountEmailReplyTarget = { recipientEmail: string; senderEmail: string; fromName: string; differsFromSender: boolean }
 
 /** 会話の詳細。既存のメールの会話と同じ形で、続きの位置も同じ。 */
 export type AccountEmailThreadDetail = {

@@ -10,7 +10,7 @@ import {
 } from '../services/account-email-filter.js';
 import { DAILY_LIMIT_TEXT, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
 import { denyReadOnly } from '../middleware/role-guard.js';
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { fail } from '../lib/fail.js';
@@ -18,6 +18,9 @@ import { inputJsonBoundary, validatedInputBody } from '../lib/input-errors.js';
 import { parseOffsetPaging, buildCursorListResponse, buildOffsetListResponse } from '../lib/list-paging.js';
 
 export const accountEmailInbox = new Hono<Env>();
+/** 運営の代理ログインでは、お店のメールのつながりと返信に触らせない。 */
+export const denyImpersonation: MiddlewareHandler<Env> = async (c, next) =>
+  c.get('impersonation') ? c.json({ success: false, error: '代理ログイン中は、お店のメールの設定と返信はできません' }, 403) : next();
 accountEmailInbox.get('/inbox', async (c) => {
   const q = c.req.query();
   const latestFirst = q.sort === 'latest';
@@ -202,16 +205,19 @@ const REPLY_FAILURES = {
   blocked: [409, 'REPLY_BLOCKED', 'この会話には、ここから返信できません。読み直してください'],
   daily_limit: [429, 'DAILY_LIMIT', DAILY_LIMIT_TEXT],
   login_failed: [409, 'LOGIN_FAILED', 'お店のメールに入れませんでした。設定の「連携」でつなぎ直してください'],
+  sending: [409, 'SENDING', 'まだ送っています。1分ほど待ってから、もう一度押してください'],
   not_sent: [503, 'NOT_SENT', '返信を送れませんでした。時間をおいて、もう一度お試しください'],
 } as const;
-accountEmailInbox.post('/threads/:id/replies', denyReadOnly(), inputJsonBoundary({ text: ['string'], requestId: ['string'] }, { maxBytes: 64 * 1024 }), async (c) => {
-  if (c.get('impersonation')) return c.json({ success: false, error: '代理ログイン中は送れません' }, 403);
+accountEmailInbox.post('/threads/:id/replies', denyReadOnly(), denyImpersonation, inputJsonBoundary({ text: ['string'], requestId: ['string'] }, { maxBytes: 64 * 1024 }), async (c) => {
   const { text, requestId } = validatedInputBody(c) as { text?: string; requestId?: string };
   const body = text?.trim() ?? '';
   if (!body || body.length > 10_000 || !/^[0-9a-f-]{36}$/.test(requestId ?? '')) return fail(c, 400, '返信の文を確認してください');
   const staff = c.get('staff');
   const later = (work: Promise<unknown>) => { try { c.executionCtx.waitUntil(work); } catch { void work; } };
-  const result = await sendStoreReply(c.env, { accountId: c.req.param('accountId')!, threadId: c.req.param('id'), requestId: requestId!, text: body, staff: { id: staff.id, name: staff.name } }, later);
+  const work = sendStoreReply(c.env, { accountId: c.req.param('accountId')!, threadId: c.req.param('id'), requestId: requestId!, text: body, staff: { id: staff.id, name: staff.name } }, later);
+  // 画面を閉じても、送り終わって結果を残すまで続ける。
+  later(work.catch(() => undefined));
+  const result = await work;
   if (typeof result === 'object') return c.json({ success: true, data: { messageId: result.messageId, sendStatus: result.status } });
   const [status, code, error] = REPLY_FAILURES[result];
   return c.json({ success: false, code, error }, status);

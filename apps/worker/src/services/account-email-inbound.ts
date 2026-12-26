@@ -110,8 +110,9 @@ export async function receiveAccountEmail(message: ForwardableEmailMessage, env:
     for (const file of mail.attachments) validateAccountEmailAttachment(file);
   } catch { return message.setReject('安全に扱えない形式の添付が含まれています'); }
   const key = await hashMail(mail.messageId?.trim() || raw);
-  await storeIncomingMail(db, {
+  const stored = await storeIncomingMail(db, {
     connectionId: connection.id, mailbox: connection.mailbox, mail, key,
     attachments: mail.attachments.map((file) => ({ filename: file.filename || 'attachment', mimeType: file.mimeType, content: file.content as ArrayBuffer })),
   });
+  if (stored === 'no_sender') message.setReject('送信元を確認できません');
 }
