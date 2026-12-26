@@ -1,3 +1,4 @@
+import { compareInstant } from '@/lib/instant-order'
 import { formatDate, formatNumber, formatYen } from '@/lib/format'
 import type { StyleAlert, StyleKpi, StyleRow, StyleToday } from './model'
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
@@ -56,7 +57,7 @@ export function restaurantAlert(d: Pick<StoreToday, 'closeTasks' | 'media'>): St
 export function restaurantToday(d: StoreToday, tables: RestaurantTable[], now: number): StyleToday | null {
   if (!d.today) return null
   const summary = summarizeToday(d.today, tables, now)
-  const rows = d.today.filter((r) => r.status !== 'cancelled').sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(restaurantRow)
+  const rows = d.today.filter((r) => r.status !== 'cancelled').sort((a, b) => compareInstant(a.starts_at, b.starts_at)).map(restaurantRow)
   const waiting = d.today.filter((r) => r.status === 'pending').length
   const breakdown = [['LINE', summary.line], ['電話', summary.phone], ['他', summary.walkIn + summary.media]] as const
   const reservationDetail = breakdown.filter(([, n]) => n > 0).map(([l, n]) => `${l} ${n}`).join('・') || 'まだ予約はありません'

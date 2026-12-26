@@ -13,8 +13,9 @@ export {
   getCompanySettings, isCompanyLogo, saveCompanySettings,
 } from './company-settings';
 export {
+  BEFORE_RESTORE_CODE, beforeRestoreSql, wasBeforeRestore,
   getFollowingLineUserIdsByTag, getFriendAddBreakdown, getFriendById, getFriendByLineUserId, getFriendByLineUserIdForAccount, getFriendWithFirstTrackedLinkName,
-  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
+  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, restoreFollowFromContact, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
 } from './friends/index';
 export type {
   Friend, FriendWithFirstTrackedLinkName, GetFriendsOptions, UpsertFriendInput,
@@ -40,17 +41,19 @@ export type {
   UpdateTagDefinitionInput, UpdateTagDefinitionOptions, UpdateTagDefinitionResult,
 } from './tag-definitions';
 export {
-  ScenarioPublishCycleError, advanceFriendScenario, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
-  deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findScenarioReferenceMismatches,
+  ScenarioMoveTargetError, ScenarioPublishCycleError, advanceFriendScenario, checkScenarioMoveTarget, collectActionResources, collectQuestionResources, findOtherTenantResource, scenarioResourceMissingMessage, tenantOfAccountSql, claimFriendScenarioForDelivery, completeFriendScenario, createScenario, createScenarioStep,
+  deleteScenario, deleteScenarioStep, enrollFriendInScenario, findBranchCycle, findCrossScenarioCycle, findForeignScenarioDelivery, findScenarioMoveBlock, friendMoveCondition,
+  scenarioTagCondition, friendOfOwnerCondition, ownedResourceCondition, sameTenantResourceCondition, allConditions, conditionHolds, abortFieldWriteUnless, canResumePreviousScenario, friendCanReadScenario, stopFriendScenario, findScenarioReferenceMismatches,
   getFriendScenarioById, getFriendScenariosDueForDelivery, getPinnedScenarioStep, getScenarioById, getScenarioPublishedVersion, getScenarioSteps,
   getScenarioVersionById, getScenarios, getStepsForDelivery, isResourceInScenarioAccount, listMoveReferrers, moveFriendScenarioTo,
   parseScenarioVersionActions, parseScenarioVersionSteps, parseVersionStepId, pauseFriendScenario, pauseFriendScenarioDelivery, pauseFriendScenarioManual,
   publishScenarioVersion, recoverStuckDeliveries, reorderScenarios, resumeFriendScenario, resumeFriendScenarioById, retryFailedFriendScenario,
   scenarioStepExists, updateScenario, updateScenarioStep, validateScenarioActionReferences,
 } from './scenarios/index';
+export type { ScenarioReferenceOwner, WriteCondition } from './scenarios/index';
 export type {
   AccountScopedResource, CreateScenarioInput, CreateScenarioStepInput, DeliveryMode, FriendScenario, FriendScenarioStatus,
-  MessageType, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue,
+  MessageType, InheritedAction, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue, ScenarioMoveBlock,
   ScenarioDeliverySource, ScenarioPublishKey, ScenarioReferenceMismatch, ScenarioStep, ScenarioTriggerType, ScenarioVersion,
   ScenarioWithStepCount, ScenarioWithSteps, UpdateScenarioInput, UpdateScenarioStepInput,
 } from './scenarios/index';
@@ -67,7 +70,7 @@ export type {
   ScenarioDeliveryTimestampDryRun, ScenarioDeliveryTimestampRow,
 } from './scenario-delivery-timestamps';
 export {
-  addScenarioTrigger, getFriendAddScenarioIds, getScenarioTriggers, getTagAddedScenarioIds, getTagAddedScenarioIdsForAccount, removeScenarioTrigger,
+  addScenarioTrigger, getFriendAddScenarioIds, getScenarioTriggers, getTagAddedScenarioIds, getTagAddedScenarioIdsForAccount, listTagStartedScenarios, removeScenarioTrigger,
 } from './scenario-triggers';
 export type {
   ScenarioTrigger, ScenarioTriggerKind,
@@ -79,18 +82,18 @@ export type {
   ResolvedContent, StepLike,
 } from './scenario-resolve';
 export {
-  beginBroadcastRetryAttempt, createBroadcast, createBroadcastInsight, deleteBroadcast, getBroadcastById, getBroadcastListPage,
+  beginBroadcastRetryAttempt, beginScopedBroadcastRetryAttempt, beginUnscopedBroadcastRetryAttempt, createBroadcast, createBroadcastInsight, deleteBroadcast, getBroadcastById, getBroadcastListPage,
   getBroadcasts, getPendingInsights, getQueuedBroadcasts, isBroadcastStopped, markInsightFailed, recoverStalledBroadcasts,
   requestBroadcastStop, resumeBroadcastSending, updateBroadcast, updateBroadcastBatchProgress, updateBroadcastFailedAccountIds, updateBroadcastLineRequestId,
   updateBroadcastStatus, updateInsightResult,
 } from './broadcasts/index';
 export type {
   Broadcast, BroadcastCommonVarPin, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
-  BroadcastTargetType, CreateBroadcastInput, UpdateBroadcastInput,
+  BroadcastTargetType, CreateBroadcastInput, ScopedBroadcastRetryAttemptResult, UnscopedBroadcastRetryAttemptResult, UpdateBroadcastInput,
 } from './broadcasts/index';
 export {
-  RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countRetryableRecipients, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
-  reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
+  ACTIVE_CLAIM_ACCOUNT_SQL, RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countOutOfScopeUnsentClaims, countRetryableRecipients, getBroadcastRetryScopes, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
+  readUnclaimedDedupRecipients, reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
 } from './broadcast-send-claims';
 export type {
   BroadcastLedgerCounts, BroadcastSendClaimState, MarkDispatchedInput, SettleInput,
@@ -162,7 +165,7 @@ export type {
   PreviewConversionDefinitionInput, ReviseConversionDefinitionInput,
 } from './conversion-definitions/index';
 export {
-  CONVERSION_SOURCE_TYPES, recordConversionSourceEvent, reverseSourceConversions,
+  CONVERSION_SOURCE_TYPES, listConversionPointsForSource, recordConversionSourceEvent, reverseSourceConversions,
 } from './conversion-event-sources';
 export type {
   ConversionSourceEvent, ConversionSourceResult, ConversionSourceType,
@@ -193,7 +196,7 @@ export {
   createWebhookInteraction, deleteIncomingWebhook, deleteOutgoingWebhook, deletePendingWebhookInteraction, encryptWebhookSecret, finishWebhookInteraction,
   getActiveOutgoingWebhooksByEvent, getIncomingWebhookById, getIncomingWebhookUnmatchedById, getIncomingWebhooks, getOutgoingWebhookById, getOutgoingWebhookDeliverySummaries,
   getOutgoingWebhooks, getWebhookInteractionById, getWebhookSecretKeyStats, hasSucceededInteractionForKey, hasWebhookSecret, isKnownOutgoingEventType,
-  listFailedWebhookInteractionsForRetry, listIncomingWebhookUnmatched, listWebhookInteractions, markFailedInteractionsRetried, markStalePendingWebhookInteractions, recordIncomingWebhookUnmatched,
+  listFailedWebhookInteractionsForRetry, readScopedWebhookRetries, listIncomingWebhookUnmatched, listWebhookInteractions, markFailedInteractionsRetried, markStalePendingWebhookInteractions, recordIncomingWebhookUnmatched,
   resolveIncomingWebhookUnmatched, resolvePreviousWebhookSecret, resolveWebhookSecret, restoreIncomingWebhook, restoreOutgoingWebhook, restoreWebhookInteractionFailure,
   updateIncomingWebhook, updateIncomingWebhookConfig, updateIncomingWebhookMaskedSample, updateOutgoingWebhook, webhookKeyId,
 } from './webhooks';
@@ -263,7 +266,7 @@ export type {
   IncomingLineMessageRecord,
 } from './line-message-unsends';
 export {
-  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
+  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, isFriendAddScenarioBlocked, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
   claimInitialFriendAddActionRun, finishFriendAddActionRun, finishFriendAddEventActionRetry, listFriendAddEvents, markFriendAddEventRouting, recordFriendAddAttributionCandidate,
   recordFriendAddDelivery, recordFriendAddEvent, releaseFriendAddSendRight, touchFriendAddSendClaim,
 } from './friend-add-events';
@@ -321,7 +324,7 @@ export type {
 } from './scoring';
 export {
   ActionScoreRuleValidationError, actionScoreBand, applyPublishedActionScoreRules, defaultActionScoreRuleBundle, getActionScoreBands, getActionScoreDraftReplayIfSameContent,
-  getActionScoreReconciliationIssues, getActionScoreRuleConfiguration, postActionScoreManualAdjustment, previewActionScoreBandDistribution, processActionScoreInactivity, publishActionScoreRuleDraft,
+  getActionScoreReconciliationIssues, getActionScoreRuleConfiguration, listActionScoreRulesForEvent, postActionScoreManualAdjustment, previewActionScoreBandDistribution, processActionScoreInactivity, publishActionScoreRuleDraft,
   saveActionScoreRuleDraft, stopActionScoreRules, testActionScoreRuleBundle, validateActionScoreRuleBundle,
 } from './action-score-rules';
 export type {
@@ -367,7 +370,7 @@ export type {
   InboxChannel,
 } from './inbox-reads';
 export {
-  createNotification, createNotificationOnce, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts,
+  createNotification, createNotificationOnce, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts, getNotificationCenterSnapshot, markScopedNotificationsRead,
   getNotificationRuleById, getNotificationRules, getNotifications, markAllNotificationsRead, markNotificationRead, updateNotificationRule,
   updateNotificationStatus,
 } from './notifications';
@@ -622,7 +625,7 @@ export {
   DEFAULT_MILEAGE_PROGRAM_ID, MileageAdjustmentError, applyMileageRulesForEvent, createMileageRule, deleteMileageRule, enqueueFollowingMileageMilestones,
   enqueueMileageEvent, ensureDefaultMileageProgram, findCommittedMileageAdjustment, getAccountRuleVersionMap, getMileageAdminHistory, getMileageAdminOverview,
   getMileageConnectedAccountsForFriend, getMileageEarningOpportunitiesForFriend, getMileageHistoryForFriend, getMileageRuleById, getMileageRules, getMileageSelfInsights,
-  getMileageSummaryForFriend, getPublishedVersionContent, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
+  getMileageSummaryForFriend, getPublishedVersionContent, listTagMileageGrants, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
   publishedRuleContentFromDraft, recordEngagementEvent, resolvePinnedRuleRow, syncAffiliateConversionMileage, updateMileageRule,
 } from './mileage/index';
 export type {

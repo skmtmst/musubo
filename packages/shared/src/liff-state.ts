@@ -31,10 +31,13 @@ export function mergeLiffStateSearch(search: string): string {
   return merged ? `?${merged}` : '';
 }
 
-/** 予約の案内の道もSDKのstateから戻す。外部URLや未知の道へは移動しない。 */
+/** `?page=` を持たず、道だけで画面を決める入口。予約と、来店スタンプのQR。 */
+const RESTORED_PATHS = new Set(['/booking', '/booking/history', '/visit-stamps/qr']);
+
+/** 予約の案内・来店スタンプのQRの道もSDKのstateから戻す。外部URLや未知の道へは移動しない。 */
 export function mergeLiffStateLocation(pathname: string, search: string, hash = ''): string {
   const params = new URLSearchParams(search);
   const statePath = (params.get('liff.state') ?? '').split(/[?#]/)[0];
-  const restoreBookingPath = pathname === '/' && !params.has('page') && (statePath === '/booking' || statePath === '/booking/history');
-  return `${restoreBookingPath ? statePath : pathname}${mergeLiffStateSearch(search)}${hash}`;
+  const restorePath = pathname === '/' && !params.has('page') && RESTORED_PATHS.has(statePath);
+  return `${restorePath ? statePath : pathname}${mergeLiffStateSearch(search)}${hash}`;
 }

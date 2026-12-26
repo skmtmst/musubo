@@ -382,7 +382,7 @@ async function countReservationImpact(c: Context<Env>, storeId: string, timeZone
   const from = `${addDays(dates[0], -1)}T00:00:00.000Z`;
   const to = `${addDays(dates[dates.length - 1], 2)}T00:00:00.000Z`;
   const rows = await dbFor(c.env, storeId)
-    .prepare(`SELECT starts_at FROM rt_reservations WHERE store_id = ? AND status IN ('pending', 'confirmed') AND starts_at >= ? AND starts_at < ? LIMIT 2000`)
+    .prepare(`SELECT starts_at FROM rt_reservations WHERE store_id = ? AND status IN ('pending', 'confirmed') AND julianday(starts_at) >= julianday(?) AND julianday(starts_at) < julianday(?) LIMIT 2000`)
     .bind(storeId, from, to)
     .all<{ starts_at: string }>();
   let count = 0;

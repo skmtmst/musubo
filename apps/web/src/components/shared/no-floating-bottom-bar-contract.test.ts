@@ -9,7 +9,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
  * 画面の下に浮く配置（position: sticky/fixed + bottom / inset / inset-block-end）を許可する例外一覧。
  * 例外は「窓（Dialog）・右の欄（Drawer）」「受信箱の入力欄（composer）」
  * 「まとめて選んだときの一括バー」「はじめの設定ガイドの重ね表示の帯」
- * 「スマホ専用画面（/m）」「通知トースト」に限る。
+ * 「スマホ専用画面（/m）」「通知トースト」「右下の案内役（むすぼん）」に限る。
  *
  * セレクタは前方一致や部分一致ではなく完全一致で照合し、
  * 例外ファイルの中に別の浮く帯を足しても必ず検出する。
@@ -59,6 +59,11 @@ const ALLOWED_CSS_BOTTOM_FLOAT: Record<string, { selectors: readonly string[]; r
   'components/shared/toast.module.css': {
     selectors: ['.host', 'html:root .host'],
     reason: '保存完了などを知らせる右下の自動消去トースト通知',
+  },
+  // 右下の案内役（むすぼん）。押す物の上には乗らず、場所が無い時は右はしへ引っこむ
+  'v8/musubot/musubot.module.css': {
+    selectors: ['.host'],
+    reason: '使い方を聞く右下の案内役（むすぼん）の置き場所',
   },
 }
 

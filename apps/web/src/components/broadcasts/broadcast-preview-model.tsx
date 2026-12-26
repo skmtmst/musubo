@@ -8,6 +8,7 @@ import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
 import { ComposerCarouselPreview } from '@/components/shared/message-composer'
 import { type BroadcastBubble,type BroadcastMessageButton } from '@/lib/api'
+import LinePreviewCoupon from '@/components/shared/line-preview-coupon'
 import { TYPE_LABELS } from './broadcast-form-model'
 import BroadcastTextBubble from './broadcast-text-bubble'
 
@@ -49,6 +50,7 @@ export function BubblePreview({ bubble, buttons = [], senderIconUrl, accountName
   }
   if (bubble.type === 'image') return imageUrl ? <img width={320} height={240} src={imageUrl} alt="写真プレビュー" className="max-h-52 w-[82%] rounded-card object-cover" /> : <div className="flex h-36 w-[82%] items-center justify-center rounded-card bg-canvas-sunken text-sm text-ink-faint">写真</div>
   if (bubble.type === 'flex') return <LinePreviewFlex content={typeof bubble.content.flexJson === 'string' ? bubble.content.flexJson : JSON.stringify(bubble.content)} tokenNames={tokenNames} />
+  if (bubble.type === 'coupon' && bubble.content.assetId) return <LinePreviewCoupon payload={bubble.content} name={String(bubble.content.assetName ?? '')} accountName={accountName} iconUrl={senderIconUrl} time={time} tokenNames={tokenNames} />
   if (bubble.type === 'video' || bubble.type === 'rich_video') return <div className="relative flex h-40 w-[82%] items-center justify-center overflow-hidden rounded-card bg-ink text-canvas"><span className="text-4xl">▶</span><span className="absolute bottom-2 left-3 text-xs">{bubble.type === 'rich_video' ? 'リッチビデオ' : '動画'}</span></div>
   if (bubble.type === 'card_message') {
     const cards = Array.isArray(bubble.content.cards) ? bubble.content.cards as Array<Record<string, unknown>> : [{ title: bubble.content.assetName ?? 'カード' }]

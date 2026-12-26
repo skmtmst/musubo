@@ -107,6 +107,19 @@ export const broadcastsPaths = {
       },
     },
   },
+  '/api/broadcasts/{id}/retry-scope': {
+    get: {
+      tags: ['Broadcasts'],
+      summary: '失敗分再送の対象範囲・内訳・停止中店舗除外数を取得',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: {
+        '200': { description: '再送範囲のスナップショット' },
+        '403': { description: '再送権限がない／閲覧のみ／統括配信' },
+        '404': { description: '配信が存在しない／担当外' },
+        '409': { description: '全員配信または送信前・送信中で再送対象外' },
+      },
+    },
+  },
   '/api/broadcasts/{id}/retry-failed': {
     post: {
       tags: ['Broadcasts'],

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { NotificationCenterItem } from '@line-crm/shared'
-import { BellPanel, isSystemNotification, notificationQueryForTab, type BellPanelItem, type BellPanelState, type NotificationTab } from '@/v8/notifications/public/bell/index'
+import { BellPanel, MARK_ALL_CHANGED_NOTICE, isSystemNotification, markAllRangeReason, notificationQueryForTab, sendMarkAllRead, type BellPanelItem, type BellPanelState, type MarkAllRangeState, type NotificationTab } from '@/v8/notifications/public/bell/index'
 import type { TopBarNotificationsPopover } from '@/components/shared/top-bar'
 import { notificationDestination, notificationLinkLabel } from '@/v8/notifications/public/destination/index'
 import { loadFailureCopy, loadFailureNotice } from '@/components/shared/api-error-message'
@@ -35,6 +35,7 @@ const NO_ACCOUNTS: NotificationAccount[] = []
  *   タブ「すべて・未読・システム」（未読は口の unread=1、システムは category=error）
  *   行き先 `notificationDestination`（ダッシュボードの通知パネルと同じ判定＋EC連携）。
  * 既読は押した瞬間に反映し、失敗したら知らせて実際の既読状態を読み直す。
+ * すべて既読は、一覧と一緒に読んだ店ごとの範囲をそのまま送る（開いた後に届いた知らせは未読のまま）。
  * 未読の数が変わったら onUnreadChange でベルの赤い札へ返す。
  */
 export default function BellNotifications({
@@ -77,25 +78,45 @@ export default function BellNotifications({
   }, [])
   const [tab, setTab] = useState<NotificationTab>('all')
   const [data, setData] = useState<ScopedCenterData | null>(null)
+  /* data を読んだ時の店の印。店を切り替えた直後は前の店の data が残るので、印が違う間は押させない。 */
+  const [dataKey, setDataKey] = useState('')
   const [state, setState] = useState<BellPanelState>('loading')
   const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null)
+  /* すべて既読の範囲。1件の既読を送っている間と、その後に読み直している間は loading。 */
+  const [rangeState, setRangeState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const rangeRequest = useRef(0)
+  const pendingMarks = useRef(new Set<Promise<unknown>>())
+  const markingAll = useRef(false)
+  const [rangeChanged, setRangeChanged] = useState(false)
+  const rangeStatus: MarkAllRangeState = rangeState === 'loading' || state !== 'ready' || dataKey !== scopeKey ? 'loading'
+    : rangeState === 'error' || !data || !data.loadedAccountIds.every((id) => data.markAllScopes[id]) ? 'error'
+    : 'ready'
   const markAllReadDisabledReason = role === null || markAllReadLockedReason || data?.unreadCount === 0
     ? undefined
     : data?.unreadCount === null || !data
       ? '未読件数を確認できないため、すべて既読にできません。'
-      : undefined
+      : markAllRangeReason(rangeStatus)
   const requestId = useRef(0)
+  const dataRef = useRef(data)
+  dataRef.current = data
   const unreadRef = useRef(onUnreadChange)
   unreadRef.current = onUnreadChange
 
-  const load = useCallback(async () => {
+  /* quiet は、まとめて既読の後の読み直し（中身を出したまま入れ替える）。 */
+  const load = useCallback(async (quiet = false) => {
     const id = ++requestId.current
-    setState('loading')
+    const key = mutationScope.current.key
+    /* 1件の既読を送っている間に読んだ範囲は使わず、送り終えてから読み直す。 */
+    const rangeId = pendingMarks.current.size === 0 ? ++rangeRequest.current : null
+    if (!quiet) setState('loading')
     setError(null)
     try {
       const result = await loadNotificationCenter(loadTarget, notificationAccounts, { ...notificationQueryForTab(tab), limit: FETCH_LIMIT })
       if (id !== requestId.current) return
       setData(result)
+      setDataKey(key)
+      if (rangeId !== null && rangeId === rangeRequest.current && pendingMarks.current.size === 0) setRangeState('idle')
+      else void refreshRangesRef.current()
       setState(result ? 'ready' : 'no-account')
       unreadRef.current(result?.unreadCount ?? (loadTarget.kind === 'none' ? 0 : null))
     } catch (caught) {
@@ -108,6 +129,25 @@ export default function BellNotifications({
   }, [loadTarget, notificationAccounts, tab])
   const loadRef = useRef(load)
   loadRef.current = load
+
+  /*
+   * 1件の既読がすべて終わってから、一覧・数・範囲を1回の読み取りで読み直す。
+   * 範囲だけを読み直すと、その間に届いた通知が範囲には入るのに小窓の数と一覧には出ず、見えない通知まで既読にしてしまう。
+   */
+  const refreshRanges = async () => {
+    const id = ++rangeRequest.current
+    const at = scope
+    const isCurrent = () => mounted.current && at === mutationScope.current && id === rangeRequest.current
+    setRangeState('loading')
+    while (pendingMarks.current.size > 0) await Promise.allSettled([...pendingMarks.current])
+    if (isCurrent()) void loadRef.current(true)
+  }
+  const refreshRangesRef = useRef(refreshRanges)
+  refreshRangesRef.current = refreshRanges
+
+  // 店が変わったら範囲の状態と知らせを捨てる。小窓を閉じたら知らせを消す。
+  useEffect(() => { setRangeState('idle'); setRangeChanged(false) }, [scope])
+  useEffect(() => { if (!open) setRangeChanged(false) }, [open])
 
   // 開くたび・タブを変えるたびに読み直す（閉じている間は読まない）。
   useEffect(() => {
@@ -128,39 +168,67 @@ export default function BellNotifications({
       counts: { ...data.counts, unread: Math.max(0, data.counts.unread - 1) },
       unreadCount: data.unreadCount === null ? null : Math.max(0, data.unreadCount - 1),
     })
-    void (async () => {
+    const sending = (async () => {
       try {
         const response = await (await import('@/lib/api')).api.notifications.center.markRead(item.id, item.sourceAccountId)
         if (!response.success) throw new Error(response.error)
       } catch {
+        /* 実際の既読の状態は、送り終えた後の読み直し（refreshRanges）で一覧・数・範囲ごと入れ直す。 */
         if (!mounted.current || scope !== mutationScope.current) return
         notifyToast('通知を既読にできませんでした。', { tone: 'error' })
-        void loadRef.current()
       }
     })()
-  }, [apply, canMarkRead, data, load, scope])
+    pendingMarks.current.add(sending)
+    void sending.finally(() => { pendingMarks.current.delete(sending) })
+    void refreshRangesRef.current()
+  }, [apply, canMarkRead, data, scope])
 
-  const markAllRead = useCallback(() => {
-    if (!canMarkRead || !data || data.unreadCount === null || data.unreadCount === 0 || data.loadedAccountIds.length === 0) return
+  /*
+   * すべて既読：読めた店ごとの範囲を送る。押した瞬間に反映し、送れた店はそのまま、送れなかった店の分だけ戻す。
+   * 数が変わっていた店があれば、自動では押し直さず読み直して小窓に知らせる。
+   */
+  const markAllRead = useCallback(async () => {
+    if (!canMarkRead || !data || data.unreadCount === null || data.unreadCount === 0 || data.loadedAccountIds.length === 0 || markingAll.current || rangeStatus !== 'ready') return
+    const ranges = data.loadedAccountIds.map((accountId) => ({ accountId, scope: data.markAllScopes[accountId]! }))
+    const expected = (rows: typeof ranges) => rows.reduce((sum, { scope: range }) => sum + range.expectedCount, 0)
+    const before = data
+    const request = requestId.current
+    const at = scope
+    markingAll.current = true
+    setRangeChanged(false)
     apply({
       ...data,
       items: data.items.map((row) => ({ ...row, isRead: true })),
-      counts: { ...data.counts, unread: 0 },
-      unreadCount: 0,
+      counts: { ...data.counts, unread: Math.max(0, data.counts.unread - expected(ranges)) },
+      unreadCount: Math.max(0, data.unreadCount - expected(ranges)),
     })
-    void (async () => {
-      try {
-        const { api } = await import('@/lib/api')
-        const results = await Promise.allSettled(data.loadedAccountIds
-          .map((id) => api.notifications.center.markAllRead(id, 'all')))
-        if (results.some((result) => result.status === 'rejected' || !result.value.success)) throw new Error('notification read failed')
-      } catch {
-        if (!mounted.current || scope !== mutationScope.current) return
-        notifyToast('通知をまとめて既読にできませんでした。', { tone: 'error' })
-        void loadRef.current()
+    try {
+      const outcomes = await sendMarkAllRead(ranges, 'all')
+      if (!mounted.current || at !== mutationScope.current) return
+      const undone = ranges.filter(({ accountId }) => outcomes.get(accountId) !== 'done')
+      const current = dataRef.current
+      if (undone.length > 0 && current && requestId.current === request) {
+        const back = new Set(undone.map(({ accountId }) => accountId))
+        const wasRead = new Map(before.items.map((row) => [`${row.sourceAccountId}:${row.id}`, row.isRead]))
+        apply({
+          ...current,
+          items: current.items.map((row) => back.has(row.sourceAccountId) ? { ...row, isRead: wasRead.get(`${row.sourceAccountId}:${row.id}`) ?? row.isRead } : row),
+          counts: { ...current.counts, unread: current.counts.unread + expected(undone) },
+          unreadCount: current.unreadCount === null ? null : current.unreadCount + expected(undone),
+        })
       }
-    })()
-  }, [apply, canMarkRead, data, load, scope])
+      const failed = undone.filter(({ accountId }) => outcomes.get(accountId) === 'failed')
+      if (failed.length > 0) {
+        const labels = new Map(notificationAccounts.map(({ id, label }) => [id, label.trim()]))
+        const names = loadTarget.kind === 'all' ? [...new Set(failed.map(({ accountId }) => labels.get(accountId) || '一部の店舗'))].join('、') : ''
+        notifyToast(names ? `${names} の通知を既読にできませんでした。` : '通知をまとめて既読にできませんでした。', { tone: 'error' })
+      }
+      if (undone.some(({ accountId }) => outcomes.get(accountId) === 'changed')) setRangeChanged(true)
+      void loadRef.current(true)
+    } finally {
+      markingAll.current = false
+    }
+  }, [apply, canMarkRead, data, loadTarget.kind, notificationAccounts, rangeStatus, scope])
 
   const shown = useMemo(() => (data ? bellOrder(data.items).slice(0, BELL_POPOVER_LIMIT) : []), [data])
   const today = formatYmd(new Date())
@@ -210,10 +278,11 @@ export default function BellNotifications({
       tab={tab}
       onTabChange={setTab}
       errorMessage={error?.message}
+      notice={rangeChanged ? <Notice tone="warn" compact role="status" message={MARK_ALL_CHANGED_NOTICE} /> : undefined}
       onRetry={error?.retryable ? () => { void load() } : undefined}
       onSelect={select}
-      onMarkAllRead={loadTarget.kind === 'none' ? undefined : markAllRead}
-      markAllReadDisabled={role === null || Boolean(markAllReadLockedReason) || !data || data.unreadCount === null || data.unreadCount === 0}
+      onMarkAllRead={loadTarget.kind === 'none' ? undefined : () => { void markAllRead() }}
+      markAllReadDisabled={role === null || Boolean(markAllReadLockedReason) || !data || data.unreadCount === null || data.unreadCount === 0 || rangeStatus !== 'ready'}
       markAllReadDisabledReason={markAllReadDisabledReason}
       markAllReadLockedReason={markAllReadLockedReason}
       onViewAll={() => { onClose(); router.push(hqOrigin ? '/notifications?from=hq' : '/notifications') }}

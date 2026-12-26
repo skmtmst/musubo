@@ -162,3 +162,36 @@ it('暦の確定は主ボタン、キャンセルは副ボタン、今日と消�
   expect(screen.getByRole('button', { name: '今日' }).getAttribute('data-variant')).toBe('text')
   expect(screen.getByRole('button', { name: '消す' }).getAttribute('data-variant')).toBe('text')
 })
+
+describe('生年月日の欄', () => {
+  function Birthday({ initial = '' }: { initial?: string }) {
+    const [value, setValue] = useState(initial)
+    return <><DateField birthday clearable value={value} onChange={setValue} displayFormat="date" aria-label="生年月日" /><output data-testid="birthday">{value}</output></>
+  }
+  const open = (initial?: string) => { render(<Birthday initial={initial} />); fireEvent.click(screen.getByRole('button', { name: '生年月日' })) }
+  const confirm = () => screen.getByRole('button', { name: '確定' }) as HTMLButtonElement
+
+  it('空なら1990年1月から開き、年→月→日の順に選べる。年・月だけでは確定できない', () => {
+    open()
+    expect(screen.queryByRole('button', { name: '今日' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '1990年。年を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '1988年' }))
+    fireEvent.click(screen.getByRole('button', { name: '4月' }))
+    expect(screen.getByText('日を選んでください')).toBeTruthy()
+    expect(confirm().disabled).toBe(true)
+    fireEvent.click([...screen.getByRole('grid').querySelectorAll('button')].find((day) => day.textContent === '12')!)
+    expect(screen.queryByText('日を選んでください')).toBeNull()
+    fireEvent.click(confirm())
+    expect(screen.getByTestId('birthday').textContent).toBe('1988-04-12')
+    expect(screen.getByRole('button', { name: '生年月日' }).textContent).toContain('1988年4月12日')
+  })
+
+  it('入っている人はその年月から開き、今日より後の月は選べない', () => {
+    open('1975-08-03')
+    fireEvent.click(screen.getByRole('button', { name: '1975年。年を選ぶ' }))
+    const now = new Date()
+    expect(screen.queryByRole('button', { name: `${now.getFullYear() + 1}年` })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: `${now.getFullYear()}年` }))
+    for (let month = 1; month <= 12; month++) expect((screen.getByRole('button', { name: `${month}月` }) as HTMLButtonElement).disabled).toBe(month > now.getMonth() + 1)
+  })
+})

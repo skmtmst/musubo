@@ -42,6 +42,7 @@ vi.mock('@line-crm/db', async () => {
 
 const { authMiddleware, sha256Hex } = await import('../middleware/auth.js');
 const { restaurantTest } = await import('./restaurant-test.js');
+const { getTodaySeatReservations } = await import('./booking/today-data.js');
 type Env = import('../index.js').Env;
 
 const DEFAULT_TENANT = '00000000-0000-4000-8000-000000000001';
@@ -207,6 +208,24 @@ describe('予約台帳の名前・電話番号検索フィルタ', () => {
     // 100文字を超える検索語は400で拒否する
     const tooLong = await request(`/api/restaurant-test/snapshot?account_id=${accountParam}&reservationSearch=${'あ'.repeat(101)}`);
     expect(tooLong.status).toBe(400);
+  });
+
+  it('予約サイトの「+09:00」の日時が混ざっても、一覧・今日の予約は本当の時刻の順に全部出る', async () => {
+    const store = testDb.raw.prepare("SELECT id, line_account_id FROM rt_stores WHERE line_account_id='account-2' LIMIT 1").get() as { id: string; line_account_id: string };
+    testDb.raw.prepare('DELETE FROM rt_reservations').run();
+    const insert = testDb.raw.prepare(`INSERT INTO rt_reservations
+      (id, store_id, source, customer_name, customer_phone, guest_count, starts_at, ends_at, status, sync_direction)
+      VALUES (?, ?, 'phone', '見本', NULL, 2, ?, ?, 'confirmed', 'inbound_only')`);
+    insert.run('r-20', store.id, '2026-12-28T11:00:00.000Z', '2026-12-28T13:00:00.000Z');
+    insert.run('r-11', store.id, '2026-12-28T11:00:00+09:00', '2026-12-28T13:00:00+09:00');
+    insert.run('r-21', store.id, '2026-12-28T21:00:00+09:00', '2026-12-28T23:00:00+09:00');
+    insert.run('r-19', store.id, '2026-12-28T10:00:00.000Z', '2026-12-28T12:00:00.000Z');
+    const expected = ['r-11', 'r-19', 'r-20', 'r-21'];
+
+    const list = await request('/api/restaurant-test/snapshot?account_id=account-2');
+    expect((await list.json() as { data: { reservations: Array<{ id: string }> } }).data.reservations.map((r) => r.id)).toEqual(expected);
+    const today = await getTodaySeatReservations(testDb.db, 'account-2', '2026-12-27T15:00:00.000Z', '2026-12-28T15:00:00.000Z', null);
+    expect(today.map((r) => r.id)).toEqual(expected);
   });
 
   it('同じ名前・同じ電話番号の予約が別店舗・別LINEアカウント・別統括にあっても自店舗の予約だけを返し他店分を出さない', async () => {

@@ -27,12 +27,15 @@ type MediaLoadState =
   | { accountId: string; status: 'ready'; items: MediaItem[]; total: number }
   | { accountId: string; status: 'error'; error: string }
 
-export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: {
+export function PostMediaPickerDialog({ target, accountId, onClose, onSelect, many }: {
   target: CropTarget
   accountId: string
   onClose: () => void
   onSelect: (item: MediaItem) => Promise<void>
+  /** 何枚もまとめて選ぶ（2枚目からの画像）。押した順に番号が付き、下のボタンで足す。 */
+  many?: { max: number; onAdd: (items: MediaItem[]) => Promise<void> }
 }) {
+  const [chosen, setChosen] = useState<MediaItem[]>([])
   const [searchState, setSearchState] = useState({ accountId, input: '', query: '', page: 1 })
   const [picking, setPicking] = useState<{ accountId: string; id: string } | null>(null)
   const [loadState, setLoadState] = useState<MediaLoadState>({ accountId, status: 'loading' })
@@ -66,6 +69,7 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
     confirmingRef.current = false
     setConfirming(false)
     setPicking(null)
+    setChosen([])
     setSelectError('')
   }, [accountId])
 
@@ -109,16 +113,21 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
       page: next,
     }))
   }
-  const pick = async (item: MediaItem) => {
+  const toggle = (item: MediaItem) => {
+    setChosen((current) => current.some((one) => one.id === item.id) ? current.filter((one) => one.id !== item.id)
+      : many && current.length < many.max ? [...current, item] : current)
+  }
+  const full = Boolean(many) && chosen.length >= (many?.max ?? 0)
+  const run = async (item: MediaItem | null, action: () => Promise<void>) => {
     if (confirmingRef.current || confirming || effectiveLoading) return
     const requestAccount = accountId
     const seq = ++applySeq.current
     confirmingRef.current = true
     setConfirming(true)
-    setPicking({ accountId, id: item.id })
+    if (item) setPicking({ accountId, id: item.id })
     setSelectError('')
     try {
-      await onSelect(item)
+      await action()
     } catch (cause) {
       if (aliveRef.current && applySeq.current === seq && accountRef.current === requestAccount) {
         setSelectError(errorMessage(cause, '画像を読み込めませんでした。もう一度お試しください。'))
@@ -143,8 +152,9 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
     designContentPadding="22px 24px 24px"
     busy={confirming} busyLabel="画像を読み込み中…"
     onCancel={onClose}
-    footer={<DialogActions leadingAction="画像を押すと、切り取りの窓へ進みます。">
+    footer={<DialogActions leadingAction={many ? `${chosen.length} / ${many.max}枚を選択中` : '画像を押すと、切り取りの窓へ進みます。'}>
       <Button onClick={onClose} disabled={confirming}>キャンセル</Button>
+      {many ? <Button variant="primary" onClick={() => void run(null, () => many.onAdd(chosen))} disabled={!chosen.length || confirming} busy={confirming}>{chosen.length ? `${chosen.length}枚を追加する` : '追加する'}</Button> : null}
     </DialogActions>}
   >
     <div className={styles.body}>
@@ -164,13 +174,17 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
       {!effectiveLoading && !error && visibleItems.length === 0 ? <ListState kind="empty" title={query ? `「${query}」に合う画像がありません` : '選べる画像がありません'} description={query ? '別の名前で検索してください。' : '先に登録メディアへ画像を追加してください。'} /> : null}
       {!effectiveLoading && visibleItems.length > 0 ? <>
         <MediaPickTiles label="登録メディアの画像">
-          {visibleItems.map((item) => <li key={item.id}>
+          {visibleItems.map((item) => {
+            const order = chosen.findIndex((one) => one.id === item.id)
+            return <li key={item.id}>
             <MediaPickTile
               src={api.media.contentUrl(item.id, accountId)} name={item.filename} note={registeredAt(item.createdAt)}
-              aria-label={`${item.filename} を選ぶ`} picking={pickingId === item.id}
-              onClick={() => void pick(item)} disabled={confirming}
+              aria-label={order >= 0 ? `${item.filename} を選ぶのをやめる（${order + 1}番目）` : `${item.filename} を選ぶ`} picking={pickingId === item.id}
+              badge={order >= 0 ? order + 1 : undefined} pressed={many ? order >= 0 : undefined}
+              onClick={() => many ? toggle(item) : void run(item, () => onSelect(item))} disabled={confirming || (full && order < 0)}
             />
-          </li>)}
+          </li>
+          })}
         </MediaPickTiles>
         <div className={styles.pagination}>
           <span>{first}–{last} / {visibleTotal}件</span>

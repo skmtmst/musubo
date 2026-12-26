@@ -35,10 +35,13 @@ beforeEach(() => {
     success: true,
     data: {
       affiliateId: 'aff-1',
-      activeLinkCount: 2,
-      pendingApprovalCount: 3,
-      pendingPayoutAmount: 0,
-      hasOpenSettlement: false,
+      affiliateName: '紹介太郎',
+      lifecycle: 'active',
+      activeLinks: 2,
+      unsettledConversions: 0,
+      unsettledReward: 0,
+      pendingConversions: 3,
+      checkedAt: '2026-12-26T00:00:00.000Z',
     },
   })
 })

@@ -1,4 +1,5 @@
 'use client'
+import { compareInstant } from '@/lib/instant-order'
 import {useEffect,useRef,useState} from 'react'
 import {ChevronDown} from 'lucide-react'
 import {withHonorific,type ReservationBoardEntry} from '@line-crm/shared'
@@ -19,7 +20,9 @@ export type ReservationFreeTable={id:string;label:string;maxCapacity:number;tabl
 type Load={state:'failed'}|{state:'ready';tables:ReservationFreeTable[]}
 const SHOWN=3
 const hm=(iso:string)=>formatDate(iso,{style:'time'})
-const range=(entry:ReservationBoardEntry)=>`${hm(entry.startsAt)}〜${hm(entry.endsAt)}`
+/** 盤の日付の翌日の時刻は「翌0:30」と書く（盤の目盛りと同じ）。 */
+const clock=(iso:string,day?:string)=>{const time=hm(iso);return day&&Date.parse(iso)>=Date.parse(`${day}T00:00:00+09:00`)+86_400_000?`翌${Number(time.slice(0,2))}${time.slice(2)}`:time}
+const rangeOf=(entry:ReservationBoardEntry,day?:string)=>`${clock(entry.startsAt,day)}〜${clock(entry.endsAt,day)}`
 const settled=(entry:ReservationBoardEntry)=>Boolean(entry.departedAt||entry.holdExpiresAt||['no_show','cancelled'].includes(entry.status))
 /** 決められなかった理由。結果が分からないときは「元のまま」と言い切らない。 */
 function unassignedFailure(error:unknown):string{
@@ -30,10 +33,11 @@ function unassignedFailure(error:unknown):string{
  return '卓が決まったか確認できませんでした。最新の予約を確かめてください。'
 }
 
-function UnassignedRow({entry,canWrite,busy,tableName,onOpen,loadFreeTables,onAssign}:{
- entry:ReservationBoardEntry;canWrite:boolean;busy:boolean;tableName:(id:string)=>string|undefined;onOpen:(id:string)=>void
+function UnassignedRow({entry,day,canWrite,busy,tableName,onOpen,loadFreeTables,onAssign}:{
+ day?:string;entry:ReservationBoardEntry;canWrite:boolean;busy:boolean;tableName:(id:string)=>string|undefined;onOpen:(id:string)=>void
  loadFreeTables?:(entry:ReservationBoardEntry)=>Promise<ReservationFreeTable[]>;onAssign?:(entry:ReservationBoardEntry,tableId:string)=>Promise<void>
 }){
+ const range=(value:ReservationBoardEntry)=>rangeOf(value,day)
  const [open,setOpen]=useState(false),[load,setLoad]=useState<Load>({state:'failed'}),[reading,setReading]=useState(false),[saving,setSaving]=useState(false),[failure,setFailure]=useState('')
  const anchor=useRef<HTMLButtonElement>(null),request=useRef(0)
  const locked=usePermissionLockReason(canWrite,'feature')
@@ -76,13 +80,15 @@ function UnassignedRow({entry,canWrite,busy,tableName,onOpen,loadFreeTables,onAs
 export default function ReservationUnassigned({entries,resources,resourceNames,paper=false,...row}:{
  /** 紙では全件を出し、押すものを出さない。 */
  paper?:boolean
+ /** 盤の日付。翌日の予約の時刻に「翌」を付ける。 */
+ day?:string
  entries:ReservationBoardEntry[];resources:Array<{id:string;label:string}>;resourceNames?:Record<string,string>
  canWrite:boolean;busy:boolean;onOpen:(id:string)=>void
  loadFreeTables?:(entry:ReservationBoardEntry)=>Promise<ReservationFreeTable[]>;onAssign?:(entry:ReservationBoardEntry,tableId:string)=>Promise<void>
 }){
  const [all,setAll]=useState(false)
  if(!entries.length)return null
- const sorted=[...entries].sort((a,b)=>Number(settled(a))-Number(settled(b))||a.startsAt.localeCompare(b.startsAt)),waiting=sorted.filter(entry=>!settled(entry)).length
+ const sorted=[...entries].sort((a,b)=>Number(settled(a))-Number(settled(b))||compareInstant(a.startsAt, b.startsAt)),waiting=sorted.filter(entry=>!settled(entry)).length
  const shown=all||paper?sorted:sorted.slice(0,SHOWN)
  return <section className={styles.panel} aria-label="未配席の予約">
   <h3 className={styles.heading}>卓が決まっていない予約（未配席）{' '}{waiting?<><span className={styles.total}>{`${waiting}件`}</span>{' '}<StatusBadge size="compact" tone="caution">要確認</StatusBadge></>:null}</h3>

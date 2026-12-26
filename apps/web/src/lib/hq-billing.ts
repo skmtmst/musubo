@@ -1,5 +1,4 @@
 import { formatYen as yen } from '@line-crm/shared';
-import { PRODUCT_SCOPE } from '@/lib/product-scope'
 /**
  * 統括の課金（★管理画面 36-2）の型と小さな計算。API の形は `apps/worker/src/routes/hq-billing.ts` が正本。
  */
@@ -137,18 +136,18 @@ export function billingBanner(summary: BillingSummary): { tone: 'info' | 'warn' 
   const renewal = [interval, summary.currentPeriodEndsLabel ? `次回の更新 ${summary.currentPeriodEndsLabel}` : null].filter(Boolean).join('・')
   switch (summary.state) {
     case 'exempt':
-      return { tone: 'info', title: '課金の対象外です', body: 'この統括は運営用のため、料金はかかりません。プランの内容はここで確認できます。' }
+      return { tone: 'info', title: '課金の対象外です', body: 'この統括は運営用のため、料金はかかりません。いまの料金はここで確認できます。' }
     case 'trialing':
       return {
         tone: 'warn',
         title: `無料トライアル中（${summary.trialEndsLabel ?? '—'} まで・残り${summary.trialDaysLeft ?? '—'}日）`,
-        body: `${PRODUCT_SCOPE.trial} ${PRODUCT_SCOPE.boundaries} 期限までにプランを選ぶと、そのまま使い続けられます。選ばなかった場合は配信と生成が止まり、${keep}`,
+        body: `期限を過ぎると配信とバナー生成が止まり、${keep}続けて使うときは、お問い合わせください。`,
       }
     case 'active':
       return {
         tone: 'info',
         title: `${summary.planName ?? 'プラン'}を契約中${renewal ? `（${renewal}）` : ''}`,
-        body: 'プランの変更・支払い方法・解約は「支払い方法を管理」から行えます。',
+        body: '支払い方法と解約は「支払い方法を管理」から行えます。',
       }
     case 'past_due':
       return {
@@ -163,9 +162,9 @@ export function billingBanner(summary: BillingSummary): { tone: 'info' | 'warn' 
         body: '配信とバナー生成を一時停止しています。未払いのお支払いを完了すると再開します。保存済みの設定や請求履歴は確認できます。',
       }
     case 'trial_expired':
-      return { tone: 'danger', title: '無料トライアルが終了しました', body: `配信とバナー生成が止まっています。プランを選ぶとすぐ再開します。${keep}` }
+      return { tone: 'danger', title: '無料トライアルが終了しました', body: `配信とバナー生成が止まっています。再開するときは、お問い合わせください。${keep}` }
     case 'canceled':
-      return { tone: 'danger', title: '契約が終了しています', body: `配信とバナー生成が止まっています。プランを選ぶとすぐ再開します。${keep}` }
+      return { tone: 'danger', title: '契約が終了しています', body: `配信とバナー生成が止まっています。再開するときは、お問い合わせください。${keep}` }
   }
 }
 
@@ -176,35 +175,6 @@ export function billingPlanPrice(plan: BillingPlanView, interval: BillingInterva
   return interval === 'year'
     ? { monthlyYen: Math.floor(plan.yearlyYen / 12), yearlyYen: plan.yearlyYen, fromStripe: plan.yearlyPriceFromStripe, available: plan.yearlyAvailable }
     : { monthlyYen: plan.monthlyYen, yearlyYen: null, fromStripe: plan.priceFromStripe, available: plan.available }
-}
-
-/**
- * R607：選んだ周期の料金の出所。Stripe取得済みだけ・混在・代替だけの3つ。
- * 月と年は別々に取得するため、必ず `interval` で選んだ側だけを見る。
- */
-export type BillingPriceSource = 'stripe' | 'mixed' | 'fallback'
-
-export function billingPriceSource(plans: BillingPlanView[], interval: BillingInterval): BillingPriceSource {
-  if (plans.length === 0) return 'fallback'
-  const fromStripe = plans.map((plan) => billingPlanPrice(plan, interval).fromStripe)
-  if (fromStripe.every(Boolean)) return 'stripe'
-  if (fromStripe.some(Boolean)) return 'mixed'
-  return 'fallback'
-}
-
-/**
- * R607：料金とプラン内容の確定度を分けた注記のうち、料金と内容の部分。
- * Stripe取得済みの料金まで「仮置き」にしない。代替の料金だけ仮表示にする。
- */
-export function billingPriceNote(plans: BillingPlanView[], interval: BillingInterval): string {
-  switch (billingPriceSource(plans, interval)) {
-    case 'stripe':
-      return '料金は Stripe の価格です。プランの内容は仮置きです。'
-    case 'mixed':
-      return 'Stripe から取得できた料金はそのまま表示し、取得できなかった料金には「仮の料金」と表示しています。プランの内容は仮置きです。'
-    case 'fallback':
-      return '料金と内容は仮置きです。'
-  }
 }
 
 export const INVOICE_STATUS_LABELS: Record<string, string> = {

@@ -294,7 +294,7 @@ export default function FeatureSettingsScreen() {
   const showEcCommerce = accountStyle.status === 'ready' && accountStyle.data?.style === 'ec' && accountStyle.data.styleSelected === true
   const styleGroups = useMemo(() => groups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => item.id !== 'ec-commerce' || showEcCommerce),
+    items: group.items.filter((item) => !item.preparing && (item.id !== 'ec-commerce' || showEcCommerce)),
   })).filter((group) => group.items.length > 0), [groups, showEcCommerce])
 
   /* 本人未確認は通常disabled。確認後の権限拒否は共通の灰色と理由で示す。 */

@@ -6,7 +6,9 @@ import type { StaffMember } from '@line-crm/shared'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 const account = vi.hoisted(() => ({ selectedAccountId: 'account-a', loading: false }))
-const calls = vi.hoisted(() => ({ update: vi.fn(), add: vi.fn(), reorder: vi.fn(), remove: vi.fn(), listActions: vi.fn(), removeAction: vi.fn(), createAction: vi.fn() }))
+const calls = vi.hoisted(() => ({ update: vi.fn(), add: vi.fn(), reorder: vi.fn(), duplicate: vi.fn(), remove: vi.fn(), listActions: vi.fn(), removeAction: vi.fn(), createAction: vi.fn() }))
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/toast', () => ({ notifyToast: notify }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => account }))
 // The hook under test uses the production access lease; screen imports are irrelevant here.
 vi.mock('@/v8/scenarios', async () => await import('@/v8/scenarios/write-access'))
@@ -15,7 +17,7 @@ vi.mock('./step-validation', () => ({ validateScenarioStep: () => validation.pro
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, scenarios: { ...actual.api.scenarios,
-    updateStep: calls.update, addStep: calls.add, reorderSteps: calls.reorder, deleteStep: calls.remove,
+    updateStep: calls.update, addStep: calls.add, reorderSteps: calls.reorder, duplicateStep: calls.duplicate, deleteStep: calls.remove,
     actions: { ...actual.api.scenarios.actions, list: calls.listActions, remove: calls.removeAction, create: calls.createAction },
   } } }
 })
@@ -43,7 +45,7 @@ function props() {
 const writes = () => Object.entries(calls).filter(([name]) => name !== 'listActions').map(([,fn]) => fn)
 const invoke = async (fn: () => unknown) => { await act(async () => { await fn() }) }
 beforeEach(() => {
-  validation.problem = null
+  validation.problem = null; notify.mockReset()
   forgetSessionSnapshot(); person('owner'); account.selectedAccountId = 'account-a'; account.loading = false
   Object.values(calls).forEach(fn => fn.mockReset())
   writes().forEach(fn => fn.mockResolvedValue({ success: true, data: step }))
@@ -61,8 +63,8 @@ it.each(['owner','admin','staff'] as const)('%sの編集権限で更新・追加
     const view = renderHook(() => useScenarioStepActions(p))
     await invoke(() => runAction(view.result.current, kind)); view.unmount()
   }
-  expect(calls.update).toHaveBeenCalledTimes(1); expect(calls.add).toHaveBeenCalledTimes(2)
-  expect(calls.remove).toHaveBeenCalledTimes(1); expect(calls.reorder).toHaveBeenCalledTimes(2)
+  expect(calls.update).toHaveBeenCalledTimes(1); expect(calls.add).toHaveBeenCalledTimes(1); expect(calls.duplicate).toHaveBeenCalledTimes(1)
+  expect(calls.remove).toHaveBeenCalledTimes(1); expect(calls.reorder).toHaveBeenCalledTimes(1)
 })
 it.each(['viewer','staff','readOnly','view_only','proxy','unknown'] as const)('%sへ替わると保持された全writeは0で、読む編集は残る', async kind => {
   const p = props(); const view = renderHook(() => useScenarioStepActions(p)); const held = view.result.current
@@ -89,14 +91,22 @@ it.each(['person','session','id','account','loading','unmount'] as const)('%sが
   for (const action of actions) await invoke(() => runAction(held, action))
   writes().forEach(fn => expect(fn).not.toHaveBeenCalled()); expect(p.stepDraft.clear).not.toHaveBeenCalled()
 })
-it.each(['add','duplicate'] as const)('挿入%sの並べ替え後に権限が外れると、後続追加は0・入力と窓を残す', async kind => {
+it('挿入addの並べ替え後に権限が外れると、後続追加は0・入力と窓を残す', async () => {
   const pending=deferred<unknown>(); calls.reorder.mockReturnValue(pending.promise)
   const p=props(); p.editingStepId=null; p.insertAfter=1
   const view=renderHook(() => useScenarioStepActions(p)); let task!: Promise<unknown>
-  act(() => { task=runAction(view.result.current,kind) }); expect(calls.reorder).toHaveBeenCalledTimes(1)
+  act(() => { task=runAction(view.result.current,'add') }); expect(calls.reorder).toHaveBeenCalledTimes(1)
   act(() => readProxy()); await act(async () => { pending.resolve({success:true}); await task })
   expect(calls.add).not.toHaveBeenCalled(); expect(p.stepDraft.clear).not.toHaveBeenCalled(); expect(p.setShowStepForm).not.toHaveBeenCalledWith(false)
   expect(p.setStepError).toHaveBeenCalledWith(expect.stringMatching(/権限が変わった/))
+})
+it('複製の応答後に権限が外れると、読み直しも成功の扱いもせず、理由を知らせる', async () => {
+  const pending=deferred<unknown>(); calls.duplicate.mockReturnValue(pending.promise)
+  const p=props(); const view=renderHook(() => useScenarioStepActions(p)); let task!: Promise<unknown>
+  act(() => { task=runAction(view.result.current,'duplicate') }); expect(calls.duplicate).toHaveBeenCalledTimes(1)
+  act(() => readProxy()); await act(async () => { pending.resolve({success:true,data:{id:'copied'}}); await task })
+  expect(p.loadScenario).not.toHaveBeenCalled(); expect(p.reloadStats).not.toHaveBeenCalled()
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/権限が変わった/), { tone: 'error' })
 })
 it('更新応答後に権限が外れると動作の付け替えと下書き削除をしない', async () => {
   const pending=deferred<unknown>(); calls.update.mockReturnValue(pending.promise)

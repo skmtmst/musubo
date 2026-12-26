@@ -12,6 +12,7 @@ import LinePreview, {
   LinePreviewSampleNote,
 } from './line-preview'
 import type { InsertTokenNames } from './insert-tokens'
+import LinePreviewCoupon from './line-preview-coupon'
 import MusuboMark from './musubo-mark'
 import { fillPreviewSample, previewSampleNote, type PreviewSampleKind } from './preview-sample'
 import styles from './message-phone-preview.module.css'
@@ -228,6 +229,8 @@ function renderSingleMessage({
       ),
     }
   }
+
+  if (messageType === 'coupon' && obj) return { body: <LinePreviewCoupon payload={obj} name={typeof obj.assetName === 'string' ? obj.assetName : ''} accountName={accountName} time={time} tokenNames={tokenNames} /> }
 
   if (messageType === 'sticker') {
     return {

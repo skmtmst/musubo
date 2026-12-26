@@ -79,3 +79,5 @@ export {
   getIncomingWebhookUnmatchedById,
   resolveIncomingWebhookUnmatched,
 } from './webhooks-unmatched.js';
+
+export { readScopedWebhookRetries } from './webhooks-interactions-retry-reads.js';

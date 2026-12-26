@@ -42,6 +42,20 @@ export function shapeAllowed(shape: CropShape, imageRatio: number, instagram: bo
   return imageRatio >= INSTAGRAM_RATIO.min && imageRatio <= INSTAGRAM_RATIO.max
 }
 
+/** 投稿先ごとに選べる形。Google の投稿は横長 4:3 で表示されるので、ほかの形は選ばせない（端が切れて出るため）。 */
+export function shapesFor(google: boolean): readonly CropShape[] {
+  return google ? ['landscape'] : CROP_SHAPES
+}
+
+/** 画像の入れ方。cut＝枠で切り取る、pad＝余白を付けて画像の全体を入れる（ロゴや縦長の写真向け）。 */
+export type CropFit = 'cut' | 'pad'
+
+/** 余白を付けて入れるときの、書き出す画像の中での位置。 */
+export function padRect(imageRatio: number, output: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  const size = containSize(imageRatio, output)
+  return { x: (output.width - size.width) / 2, y: (output.height - size.height) / 2, ...size }
+}
+
 /** 開いたときの形。元のままが出せないときは、出せる形のうち近いもの。 */
 export function defaultShape(imageRatio: number, instagram: boolean): CropShape {
   if (shapeAllowed('original', imageRatio, instagram)) return 'original'

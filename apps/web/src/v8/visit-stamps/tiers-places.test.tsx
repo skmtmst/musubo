@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { openStampPart } from '@/test-utils/visit-stamp-part'
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -92,34 +93,47 @@ describe('カードの種類のつなぎ方', () => {
   })
 })
 
-describe('来店スタンプの設定（種類・店で押すとき）', () => {
+describe('来店スタンプの設定（種類・暗証番号）', () => {
   it('「次の種類にする」を選ぶと回数の欄と種類の切り替えが出て、保存でシルバーを作ってからつなぐ', async () => {
     render(<VisitStampsV8 />)
-    await screen.findByDisplayValue('来店カード')
+    const rewards = await openStampPart('特典')
     expect(screen.queryByRole('radiogroup', { name: 'カードの種類' }) ?? screen.queryByRole('group', { name: 'カードの種類' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'ゴールしたら' }))
     fireEvent.click(await screen.findByRole('radio', { name: '次の種類（シルバー）にする' }))
     fireEvent.click(screen.getByRole('button', { name: '選択する' }))
     expect(await screen.findByText(/回ゴールしたら、シルバーに上がります/)).toBeTruthy()
     fireEvent.change(screen.getByRole('spinbutton', { name: '上がるまでのゴールの回数' }), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    fireEvent.click(within(rewards).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fx.save).toHaveBeenCalled())
     expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ name: '来店カード（シルバー）', accountIds: ['acc-1', 'acc-2'], expectedVersion: 0,
       settings: expect.objectContaining({ tier: 'silver', completion: 'repeat' }) }))
     expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ settings: expect.objectContaining({ tier: 'normal', completion: 'next_card', nextCardId: 'card-silver', upgradeAfterGoals: 2 }) }))
   })
 
-  it('「…」の奥ではなく ③ 店で押すときに、押せる店のチェックと店員の暗証番号の状態を出す（番号は出さない）', async () => {
+  it('店員の暗証番号の窓に、店員ごとの状態を出す（番号は出さない）', async () => {
     render(<VisitStampsV8 />)
-    const places = await screen.findByRole('region', { name: '③ 店で押すとき' })
+    const pins = await openStampPart('店員の暗証番号')
     expect(screen.queryByRole('button', { name: 'カードの設定の操作' })).toBeNull()
-    expect(within(places).getByRole('checkbox', { name: '銀座店' })).toBeTruthy()
-    await waitFor(() => expect(within(places).getByText('設定済み')).toBeTruthy())
-    expect(within(places).getByText('未設定')).toBeTruthy()
-    expect(within(places).getByRole('button', { name: '変える' })).toBeTruthy()
-    fireEvent.click(within(places).getByRole('checkbox', { name: '渋谷店' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
-    await waitFor(() => expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ accountIds: ['acc-1'] })))
+    await waitFor(() => expect(within(pins).getByText('設定済み')).toBeTruthy())
+    expect(within(pins).getByText('未設定')).toBeTruthy()
+    expect(within(pins).getByRole('button', { name: '変える' })).toBeTruthy()
+  })
+
+  it('店の設定に押せる店のチェックは出さず、ほかの店でも使うカードは保存しても店の範囲を変えない', async () => {
+    render(<VisitStampsV8 />)
+    const look = await openStampPart('カードの見た目')
+    expect(screen.queryByRole('checkbox', { name: '渋谷店' })).toBeNull()
+    fireEvent.change(within(look).getByDisplayValue('来店カード'), { target: { value: '新しい来店カード' } })
+    fireEvent.click(within(look).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ name: '新しい来店カード', accountIds: ['acc-1', 'acc-2'] })))
+  })
+
+  it.each(['staff', 'viewer'])('役割%sには店頭のQRと暗証番号の行を出さない', async role => {
+    fx.role = role === 'staff' ? verifiedStaffRole('staff', ['/visit-stamps']) : verifiedStaffRole('viewer')
+    render(<VisitStampsV8 />)
+    const rows = await screen.findByRole('region', { name: '来店スタンプの設定' })
+    expect(within(rows).getAllByRole('button')).toHaveLength(5)
+    expect(within(rows).queryByRole('button', { name: /店頭のQR|店員の暗証番号/ })).toBeNull()
   })
 
   it('店で手入力で友だちを選ぶと今のカードを出し、管理者は確かめてから失効させられる', async () => {
@@ -146,7 +160,7 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
     fx.current.mockResolvedValue({ success: true, data: { items: [] } } as never)
     window.history.replaceState(null, '', '/visit-stamps')
     const view = render(<VisitStampsV8 />)
-    const places = await screen.findByRole('region', { name: '③ 店で押すとき' })
+    const places = await openStampPart('店員の暗証番号')
     await waitFor(() => expect(fx.pins).toHaveBeenCalled())
     expect(within(places).getAllByText('確認中').length).toBeGreaterThan(0)
     view.unmount()

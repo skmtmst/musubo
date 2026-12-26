@@ -2,18 +2,20 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const calls = vi.hoisted(() => ({ archive: vi.fn(), list: vi.fn(), toast: vi.fn(), lifecycle: 'active', get: vi.fn(async () => ({ success: true, data: { lineAccountId: null as string | null } })) }))
+const calls = vi.hoisted(() => ({ archive: vi.fn(), list: vi.fn(), toast: vi.fn(), lifecycle: 'active', impact: vi.fn(), get: vi.fn(async () => ({ success: true, data: { lineAccountId: null as string | null } })) }))
 vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: async () => ({ success: true, data: [{ id: 'other', name: '店B' }] }) }))
 vi.mock('@/components/shared/toast', async original => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: (...args: unknown[]) => calls.toast(...args) }))
 vi.mock('@/lib/api', async original => {
  const actual = await original<typeof import('@/lib/api')>()
  return { ...actual, api: { ...actual.api, affiliates: { ...actual.api.affiliates,
-  archiveImpact: async () => ({ success: true, data: { activeLinks: 1, unsettledReward: 0, pendingConversions: 0, lifecycle: calls.lifecycle } }), get: calls.get, archive: calls.archive, list: calls.list,
+  archiveImpact: () => calls.impact(), get: calls.get, archive: calls.archive, list: calls.list,
  } } }
 })
 import { AffiliateArchiveDialog } from './dialogs'
 import { resetReferralMarks } from './referral-marks'
 import { ApiError } from '@/lib/api'
+const impact = async () => ({ success: true, data: { activeLinks: 1, unsettledReward: 0, pendingConversions: 0, lifecycle: calls.lifecycle } })
+beforeEach(() => { calls.impact.mockReset().mockImplementation(impact) })
 beforeEach(() => { calls.list.mockRejectedValue(new TypeError('Failed to fetch')) })
 afterEach(() => { resetReferralMarks() })
 afterEach(() => { cleanup(); calls.archive.mockReset(); calls.toast.mockReset(); calls.lifecycle = 'active'; calls.list.mockReset().mockRejectedValue(new TypeError('Failed to fetch')); calls.get.mockReset().mockResolvedValue({ success: true, data: { lineAccountId: null } }) })
@@ -219,4 +221,14 @@ it('独立: 確認中の窓を開き直し、前の読み取りが失敗して�
  await act(async()=>{reject(new TypeError('Failed to fetch'));await Promise.resolve()})
  const retry=await screen.findByRole('button',{name:'一覧を読み直す'})
  expect(retry).toHaveProperty('disabled',false)
+})
+
+it('影響確認の応答の形が欠けた成功応答では、0件と見せずに確認失敗を案内して操作させない', async () => {
+ calls.impact.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
+ render(<AffiliateArchiveDialog target={{ id: 'p1', name: '紹介者' }} accountId="a" onClose={vi.fn()} onChanged={vi.fn()} />)
+ expect(await screen.findByText('使われている場所を確認できませんでした')).toBeTruthy()
+ const button = screen.getByRole('button', { name: '紹介を止める' }) as HTMLButtonElement
+ expect(button.disabled).toBe(true)
+ fireEvent.click(button)
+ expect(calls.archive).not.toHaveBeenCalled()
 })

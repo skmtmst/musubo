@@ -1,3 +1,4 @@
+import type { WebhookRetryScope } from './bulk-operation-scope.js';
 // -----------------------------------------------------------------------------
 // 受信Webhook (IncomingWebhook)
 // -----------------------------------------------------------------------------
@@ -137,6 +138,7 @@ export interface WebhookInteractionList {
   page: number;
   limit: number;
   summary: WebhookInteractionSummary;
+  retryScope?: WebhookRetryScope;
 }
 
 /** 送り先の409応答のdata。ApiError.dataから読み取る。 */

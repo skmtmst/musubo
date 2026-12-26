@@ -25,6 +25,7 @@ import LifetimeTab from '@/v8/nen-members/lifetime'
 let host: HTMLDivElement
 let root: Root
 
+const SHOP = { current: { id: 'acc-1' } }
 const SETTINGS: NenRankSettingsData = {
   ranks: [
     { id: 'r0', key: 'base', name: 'レギュラー', annualThresholdYen: 0, mileRatePercent: 1, tagId: null, tagName: null, memberCount: 10 },
@@ -68,7 +69,7 @@ describe('m18s 追加は表の外に置き表の中に結合を作らない', ()
   it('ランク表：「ランクを追加」は表の外にある', async () => {
     await act(async () => {
       root.render(
-        <RankSettingsTab readonly={false} onTopBand={vi.fn()} accountId="acc-1" status="ready" settings={SETTINGS} onSaved={() => {}} onRetry={() => {}} />,
+        <RankSettingsTab activeShop={SHOP} readonly={false} onTopBand={vi.fn()} accountId="acc-1" status="ready" settings={SETTINGS} onSaved={() => {}} onRetry={() => {}} />,
       )
     })
     await settle(50)

@@ -3,6 +3,7 @@ import {
   getTemplateById,
   recordCarouselTap,
   hasCarouselTap,
+  jstNow,
 } from '@line-crm/db';
 import type { LineClient } from '@line-crm/line-sdk';
 import { runActionRows, type ScenarioActionRow } from '../features/scenarios/scenario-actions/index.js';
@@ -63,7 +64,7 @@ export async function handleCarouselTap(
   lineClient: LineClient,
   friend: { id: string; line_user_id: string },
   tap: CarouselTapPostback,
-  options: { lineAccountId?: string | null; replyToken?: string; sourceEventId?: string },
+  options: { lineAccountId?: string | null; replyToken?: string; sourceEventId?: string; occurredAt?: string },
 ): Promise<CarouselTapResult> {
   const template = await getTemplateById(db, tap.templateId);
   if (!template) return { kind: 'not_found' };
@@ -132,7 +133,7 @@ export async function handleCarouselTap(
   if (rows.length === 0) return { kind: 'ran', executed: 0 };
 
   try {
-    const result = await runActionRows(db, rows, friend.id, {accountId:lineAccountId,sourceEventId:options.sourceEventId,executorDependencies:{resolveLineAccessToken:async()=> 'existing-client',createLineClient:()=>lineClient}});
+    const result = await runActionRows(db, rows, friend.id, {accountId:lineAccountId,sourceEventId:options.sourceEventId,customerReceivedAt:options.occurredAt ?? jstNow(),executorDependencies:{resolveLineAccessToken:async()=> 'existing-client',createLineClient:()=>lineClient}});
     return { kind: 'ran', executed: result.executed };
   } catch (err) {
     logger.error("carousel_tap.run_actions_failed");

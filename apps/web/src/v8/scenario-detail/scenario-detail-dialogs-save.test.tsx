@@ -151,13 +151,8 @@ function DialogFixture(patch: Partial<React.ComponentProps<typeof ScenarioDetail
         handleDeleteScenario={async () => {}}
         setDeleteScenarioOpen={() => {}}
         setDeleteScenarioError={() => {}}
-        discardDuplicateOpen={false}
-        duplicateRemainder={null}
-        discardingDuplicate={false}
-        discardDuplicateError=""
-        handleDiscardDuplicate={async () => {}}
-        setDiscardDuplicateOpen={() => {}}
-        setDiscardDuplicateError={() => {}}
+        duplicateError=""
+        setDuplicateError={() => {}}
         audienceOpen={true}
         loadScenario={mocks.loadScenario}
         setAudienceOpen={mocks.setAudienceOpen}

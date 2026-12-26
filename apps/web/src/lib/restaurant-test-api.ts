@@ -1,4 +1,4 @@
-import type { ReservationBoardEntry, RestaurantReservationAllergy } from '@line-crm/shared';
+import type { FriendAllergyReadStatus, ReservationBoardEntry, RestaurantReservationAllergy, RestaurantReservationAllergyNoticeKind } from '@line-crm/shared';
 import { compareRestaurantTables } from './restaurant-table-order'
 export { compareRestaurantTables } from './restaurant-table-order'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePreview, RestaurantClosureSaveResult, RestaurantSeatAvailability } from '@line-crm/shared'
@@ -33,7 +33,8 @@ export type ReservationQuery = {
   from?: string; to?: string; status?: string; search?: string; limit?: number; offset?: number
 }
 export type RestaurantReservation = {
-  allergyState?: 'unset'|'none'|'present'; allergenOverlap?: string[];
+  allergyState?: 'unset'|'none'|'present'; allergyNoticeKind?: RestaurantReservationAllergyNoticeKind; allergenOverlap?: string[];
+  friend_allergy?: string | null; friend_allergy_status?: FriendAllergyReadStatus | null; course_allergens_json?: string | null;
   arrived_at?:string|null; checkout_amount?: number | null;
   departed_at?:string|null;
   id: string; store_id: string; store_name: string; source: string; entry_point?: string | null; external_id: string | null;
@@ -169,12 +170,15 @@ export const restaurantTestApi = {
   saveScopedInventoryAllocation: (accountId: string, body: RestaurantInventoryAllocationWrite) => fetchApi<{ success: true; data: { version: number } }>(withAccount('/api/restaurant-test/inventory/allocation', accountId), { method: 'PUT', body: JSON.stringify(body) }),
   holdReservation: (accountId: string, body: RestaurantHoldInput) => fetchApi<{ success: true; data: RestaurantHoldResult }>(withAccount('/api/restaurant-test/reservations/holds', accountId), { method: 'POST', body: JSON.stringify(body) }),
   reservationsDay: (accountId: string, storeId: string, date: string) => fetchApi<{ success: true; data: { date: string; reservations: RestaurantReservation[]; closures: RestaurantClosure[] } }>(withAccount(`/api/restaurant-test/reservations/day?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`, accountId)),
+  verifyStoreDeviceOperator: (accountId: string, storeId: string, operatorStaffId: string) => fetchApi<{ success: true; data: { operator: { id: string; name: string; storeId: string } } }>(withAccount(`/api/restaurant-test/reservations/operator-verify?${new URLSearchParams({ storeId, operatorStaffId })}`, accountId), { cache: 'no-store' }),
+  revealReservationPhone: (accountId: string, reservationId: string) => fetchApi<{ success: true; data: { customerPhone: string; expiresInSeconds: number } }>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(reservationId)}/reveal-phone`, accountId), { method: 'POST', body: '{}' }),
   customerSearch: (accountId: string, storeId: string, q: string) => fetchApi<{ success: true; data: RestaurantCustomer[] }>(withAccount(`/api/restaurant-test/customers/search?storeId=${encodeURIComponent(storeId)}&q=${encodeURIComponent(q)}`, accountId)),
   walkIn: (accountId: string, input: { storeId: string; guestCount: number; tableId: string; customerName?: string; customerPhone?: string; lineUid?: string; allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string; status: 'visited'; source: 'walk_in'; startsAt: string; endsAt: string } }>(withAccount('/api/restaurant-test/reservations/walk-in', accountId), { method: 'POST', body: JSON.stringify(input) }),
   media: (accountId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1}>}>(withAccount('/api/restaurant-test/media',accountId)),
   addGourmetMedia: (accountId:string,body:{code:string;name:string})=>fetchApi<{success:true;data:{code:string;name:string;acceptsReservations:false}}>(withAccount('/api/restaurant-test/media',accountId),{method:'POST',body:JSON.stringify(body)}),
   mediaLinks: (accountId:string,storeId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1;emailImportSupported?:0|1;pageUrl:string|null;loginUrl:string|null;closeOnBooking:0|1;version:number}>}>(withAccount(`/api/restaurant-test/media-links?storeId=${encodeURIComponent(storeId)}`,accountId)),
   saveMediaLink: (accountId:string,code:string,body:{storeId:string;pageUrl:string|null;loginUrl:string|null;closeOnBooking:boolean;expectedVersion:number})=>fetchApi<{success:true;data:{storeId:string;code:string;pageUrl:string|null;loginUrl:string|null;closeOnBooking:boolean;version:number}}>(withAccount(`/api/restaurant-test/media-links/${encodeURIComponent(code)}`,accountId),{method:'PUT',body:JSON.stringify(body)}),
+  saveMediaStoreCode: (accountId:string,code:string,body:{storeId:string;storeCode:string})=>fetchApi<{success:true;data:{storeId:string;code:string;storeCode:string}}>(withAccount(`/api/restaurant-test/media-links/${encodeURIComponent(code)}/store-code`,accountId),{method:'PUT',body:JSON.stringify(body)}),
   saveMediaEmailImport: (accountId:string,code:string,body:{storeId:string;enabled:boolean;expectedVersion:number;heldAction?:'import'|'archive'})=>fetchApi<{success:true;data:{storeId:string;code:string;emailImportSupported:boolean;emailImportEnabled:boolean;emailImportVersion:number;heldCount:number;expiringHeldCount:number;nearestHeldExpiresAt:string|null;daysUntilNearestHeldExpiry:number|null;importedCount:number;archivedCount:number;failedHeldCount:number}}>(withAccount(`/api/restaurant-test/media-email-import/${encodeURIComponent(code)}`,accountId),{method:'PUT',body:JSON.stringify(body)}),
   reservationLink: (accountId:string,storeId:string)=>fetchApi<{success:true;data:{url:string;html:string;available:true}}>(withAccount('/api/restaurant-test/reservation-link',accountId),{method:'POST',body:JSON.stringify({storeId})}),
   /** 来店の回数。予約から開いた時は予約IDだけを送り、電話番号を URL に載せない。 */
@@ -197,6 +201,17 @@ export const restaurantTestApi = {
     if (query?.offset) params.set('reservationOffset', String(query.offset));
     const suffix = params.size ? `&${params.toString()}` : '';
     return fetchApi<{ success: true; data: RestaurantSnapshot }>(`${withAccount('/api/restaurant-test/snapshot', accountId)}${suffix}`).then(result => ({ ...result, data: { ...result.data, tables: [...result.data.tables].sort(compareRestaurantTables) } }));
+  },
+  reservationsLedger: (accountId: string, query?: ReservationQuery) => {
+    const params = new URLSearchParams();
+    if (query?.from) params.set('reservationFrom', query.from);
+    if (query?.to) params.set('reservationTo', query.to);
+    if (query?.status) params.set('reservationStatus', query.status);
+    if (query?.search?.trim()) params.set('reservationSearch', query.search.trim());
+    if (query?.limit) params.set('reservationLimit', String(query.limit));
+    if (query?.offset) params.set('reservationOffset', String(query.offset));
+    const suffix = params.size ? `&${params.toString()}` : '';
+    return fetchApi<{ success: true; data: RestaurantSnapshot }>(`${withAccount('/api/restaurant-test/reservations/ledger', accountId)}${suffix}`).then(result => ({ ...result, data: { ...result.data, tables: [...result.data.tables].sort(compareRestaurantTables) } }));
   },
   createStore: (accountId: string, body: { name: string; code: string; area: string; capacity: number; timezone: string; lineAccountId: string }) => fetchApi<{ success: true; data: { id: string } }>(withAccount('/api/restaurant-test/stores', accountId), { method: 'POST', body: JSON.stringify(body) }),
   updateStore: (accountId: string, id: string, body: { name: string; code: string; area: string; capacity: number; status: RestaurantStore['status']; lineAccountId: string }) => fetchApi<{ success: true; data: { id: string } }>(withAccount(`/api/restaurant-test/stores/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),

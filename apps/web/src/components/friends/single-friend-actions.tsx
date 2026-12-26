@@ -12,6 +12,7 @@ import Button from '@/components/shared/button'
 import ScheduleDialog from './schedule-dialog'
 import { TextArea } from '@/components/shared/text-field'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
+import { canAssignTag } from '@/components/shared/tag-picker-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
@@ -177,9 +178,9 @@ function Row({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-wrap items-center gap-2">{children}</div>
 }
 
-function Go({ busy, onClick, label = '実行' }: { busy: boolean; onClick: () => void; label?: string }) {
+function Go({ busy, disabled = false, onClick, label = '実行' }: { busy: boolean; disabled?: boolean; onClick: () => void; label?: string }) {
   return (
-    <Button variant="primary" className="px-3 py-1.5 text-xs font-medium disabled:opacity-50 border-0 h-auto whitespace-normal" type="button" onClick={onClick} disabled={busy}>
+    <Button variant="primary" className="px-3 py-1.5 text-xs font-medium disabled:opacity-50 border-0 h-auto whitespace-normal" type="button" onClick={onClick} disabled={busy || disabled}>
       {busy ? '実行中…' : label}
     </Button>
   )
@@ -307,8 +308,13 @@ function TagPanel({
 }) {
   const [id, setId] = useState('')
   const picked = tags.find((t) => t.id === id)
+  useEffect(() => { setId('') }, [accountId])
+  useEffect(() => {
+    if (id && picked && !canAssignTag(picked, accountId)) setId('')
+  }, [accountId, id, picked])
 
   const attach = () => {
+    if (!id || (picked && !canAssignTag(picked, accountId))) return
     if (!picked || !onTagsChange) {
       void run(() => api.friends.addTag(friendId, id), 'タグを付けました')
       return
@@ -356,7 +362,7 @@ function TagPanel({
   return (
     <Row>
       <div className="min-w-0 flex-1"><SaveErrorField names={["id"]}><EntityKindField kind="tag" tagUsage="manual-assignment" accountId={accountId} label="タグ" options={tags} value={id} onChange={setId} /></SaveErrorField></div>
-      <Go busy={busy || !id} onClick={attach} label="付ける" />
+      <Go busy={busy} disabled={!id} onClick={attach} label="付ける" />
       <Button variant="secondary" className="text-ink-secondary px-3 py-1.5 text-xs disabled:opacity-50 h-auto whitespace-normal" type="button" disabled={busy || !id} onClick={detach}>
         外す
       </Button>

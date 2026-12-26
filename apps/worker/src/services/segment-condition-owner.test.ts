@@ -711,15 +711,23 @@ describe('条件木と分岐条件の参照所有者・空ID検査（保存・�
     ).toBe(422);
   });
 
-  it('20個のルール（全7種別混在）を検査しても DB 問い合わせは1回だけで済む', async () => {
+  it('20個のルール（全7種別混在）を検査しても DB との往復は1回だけで済む', async () => {
     let queryCount = 0;
+    let inBatch = false;
     const baseDb = testDb.db;
     const countingDb = {
       prepare: (sql: string) => {
-        queryCount += 1;
-        return baseDb.prepare(sql);
+        const statement = baseDb.prepare(sql);
+        return { ...statement, bind: (...args: unknown[]) => {
+          const bound = statement.bind(...args);
+          return { ...bound, all: () => { if (!inBatch) queryCount += 1; return bound.all(); } };
+        } };
       },
-      batch: baseDb.batch.bind(baseDb),
+      batch: async (statements: D1PreparedStatement[]) => {
+        queryCount += 1;
+        inBatch = true;
+        try { return await baseDb.batch(statements); } finally { inBatch = false; }
+      },
     } as unknown as D1Database;
 
     const manyRules = {

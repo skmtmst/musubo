@@ -60,6 +60,8 @@ const SEND_PATHS: Array<{ file: string; mustCall: string; label: string }> = [
  */
 const NON_TEMPLATE_PATHS: Array<{ file: string; label: string }> = [
   {file:'features/auto-replies/auto-reply-delivery.ts',label:'遅延返信（auto-reply.tsで厳格に差し込み済みのJSONを固定して送る）'},
+  { file: 'services/scenario-send.ts', label: 'シナリオから送る共通の口（呼ぶ側が厳格に差し込んだ本文を受け取る）' },
+  { file: 'features/scenarios/scenario-actions.ts', label: 'シナリオのアクション（automation-action-handlers.ts で厳格に差し込み済みの本文を送る）' },
   { file: 'services/affiliate-notifier.ts', label: 'アフィリエイト通知（固定文）' },
   { file: 'services/analytics-reports.ts', label: '集計レポート通知（固定文）' },
   { file: 'features/booking/booking-notifier.ts', label: '予約通知（固定文）' },
@@ -76,9 +78,10 @@ const NON_TEMPLATE_PATHS: Array<{ file: string; label: string }> = [
 ];
 
 // LINE API への実送信を示す呼出しパターン。
+// シナリオは共通の口を通して送るので、その呼出しも数える。
 // WithRequestId 形も含める（含めないとその経路だけ分類を強制できない）。
 const LINE_SEND_PATTERN =
-  /\.(pushMessage|replyMessage|multicast|broadcast|narrowcast)(WithRequestId)?\s*\(/;
+  /\.(pushMessage|replyMessage|multicast|broadcast|narrowcast)(WithRequestId)?\s*\(|\bsendScenarioMessages\s*\(/;
 
 // これらの送信口は、未解決の値を実際に送らない動作試験で守る。
 // routes/auto-reply-unmatched.test.ts / features/forms/form-layout-effects.test.ts /

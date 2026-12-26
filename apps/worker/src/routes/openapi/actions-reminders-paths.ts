@@ -233,6 +233,28 @@ export const actionsRemindersPaths = {
       },
     },
   },
+  '/api/reminders/{id}/duplicate': {
+    post: {
+      tags: ['Reminders'],
+      summary: '今の下書きを別のリマインダの下書きとして複製',
+      description: '公開版・登録者・配信予定は写さない。',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', format: 'uuid' }, description: '操作の確認キー（UUID）。同じキーの再送は作った物を返し、もう1つ作らない。別の内容への使い回しは409。' },
+      ],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } } } } },
+      responses: {
+        '200': { description: '同じキーで作り終えていた物' },
+        '201': { description: '複製した下書き' },
+        '400': { description: '確認キー・入力の不足' },
+        '403': { description: '権限不足' },
+        '404': { description: '元が無い・権限範囲外' },
+        '409': { description: '元の版・権限が変わった、または確認キーの使い回し' },
+        '410': { description: '同じキーで作った物は削除済み' },
+        '422': { description: '削除済み・別アカウントの項目など、写せない内容' },
+      },
+    },
+  },
   '/api/reminders/{id}/restore': {
     post: {
       tags: ['Reminders'], summary: '削除したリマインダの定義を元に戻す（戻した直後は停止のまま。登録・配信予定は戻さない）',

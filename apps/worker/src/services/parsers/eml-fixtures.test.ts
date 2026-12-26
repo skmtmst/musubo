@@ -13,7 +13,7 @@ const fixtureRecipient = 'r-a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6@rs.musubo.jp';
 
 type FixtureExpectation = {
   file: string;
-  parserKey: 'retty' | 'gurunavi' | 'tabelog' | 'hotpepper';
+  parserKey: 'retty' | 'gurunavi' | 'tabelog' | 'hotpepper' | 'ikyu';
   kind: ReservationEmailKind;
   expected: Partial<ParsedReservationEmail>;
 };
@@ -57,6 +57,18 @@ const fixtures: FixtureExpectation[] = [
     parserKey: 'tabelog',
     kind: 'cancelled',
     expected: { externalId: 'net:19281591', cancelReason: '【予約内容の変更のため】' },
+  },
+  {
+    file: 'ikyu-01-confirmed.eml', parserKey: 'ikyu', kind: 'confirmed',
+    expected: { externalId: 'IR0000000001', startsAt: '2027-01-05T11:00:00+09:00', customerName: '試験 太郎', customerPhone: '09000000000', guestCount: 2, courseName: '(ランチ)お席のみのご予約', tableLabel: 'テーブル席(禁煙)（×1卓）', stayMinutes: 120, mediaStoreCode: '100001' },
+  },
+  {
+    file: 'ikyu-02-changed.eml', parserKey: 'ikyu', kind: 'confirmed',
+    expected: { externalId: 'IR0000000001', startsAt: '2027-01-05T13:00:00+09:00', customerName: '試験 太郎', customerPhone: '09000000000', guestCount: 2, courseName: '(ランチ)お席のみのご予約', tableLabel: 'テーブル席(禁煙)（×1卓）', stayMinutes: 120, mediaStoreCode: '100001' },
+  },
+  {
+    file: 'ikyu-03-cancelled.eml', parserKey: 'ikyu', kind: 'cancelled',
+    expected: { externalId: 'IR0000000001', startsAt: '2027-01-05T13:00:00+09:00', customerName: '試験 太郎', customerPhone: '09000000000', guestCount: 2, courseName: '(ランチ)お席のみのご予約', tableLabel: 'テーブル席(禁煙)（×1卓）', stayMinutes: 120, mediaStoreCode: '100001', cancelReason: 'お店を変更' },
   },
 ];
 

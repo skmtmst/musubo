@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  assertD1CompoundLimit,
   D1_MAX_COMPOUND_SELECT,
   maxCompoundTerms,
   splitSqlIntoStatements,
@@ -52,6 +53,29 @@ describe('数える道具そのものの確かめ', () => {
     expect(maxCompoundTerms(`SELECT 'UNION ALL UNION ALL' AS s`)).toBe(1);
     expect(splitSqlIntoStatements('-- UNION ALL UNION ALL\nSELECT 1;').length).toBe(1);
     expect(maxCompoundTerms(splitSqlIntoStatements('-- UNION ALL\nSELECT 1;')[0])).toBe(1);
+  });
+
+  it('引用した名前の中の語は数えない（二重引用符・バッククォート・角括弧）', () => {
+    const words = ['UNION', 'EXCEPT', 'INTERSECT', 'UNION', 'EXCEPT'];
+    for (const [open, close] of [['"', '"'], ['`', '`'], ['[', ']']]) {
+      const sql = `SELECT ${words.map((word, at) => `${at} AS ${open}${word}${close}`).join(', ')}`;
+      expect(maxCompoundTerms(sql)).toBe(1);
+      expect(() => assertD1CompoundLimit(sql)).not.toThrow();
+    }
+    // 引用の中のかっこ・引用符の重ね書きで、外側の数え方がずれない。
+    const five = Array.from({ length: 5 }, (_, at) => `SELECT ${at} AS [a(b], 'it''s (' AS "c""("`);
+    expect(maxCompoundTerms(five.join(' UNION '))).toBe(5);
+    expect(maxCompoundTerms([...five, 'SELECT 5, 6'].join(' UNION '))).toBe(6);
+  });
+
+  it.each([
+    ['ブロックコメント', ' UNION/*valid gap*/ALL '], ['前後のブロックコメント', '/*a*/UNION/*b*/'], ['行コメント', '--a\nUNION--b\nALL '],
+  ])('語のすき間が%sだけでも見逃さない', (_name, operator) => {
+    const join = (count: number) => Array.from({ length: count }, (_, at) => `SELECT ${at}`).join(operator);
+    expect(maxCompoundTerms(join(6))).toBe(6);
+    expect(maxCompoundTerms(splitSqlIntoStatements(join(6))[0])).toBe(6);
+    expect(() => assertD1CompoundLimit(join(6))).toThrow('too many terms in compound SELECT');
+    expect(() => assertD1CompoundLimit(join(5))).not.toThrow();
   });
 
   it('トリガー本体の `;` では文を割らない', () => {

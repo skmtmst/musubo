@@ -45,3 +45,14 @@ it('空き待ちは予約成功やコース合計を表示せず状態確認へ�
   expect(screen.getByText('予約の状態を確認してください')).toBeTruthy();
   expect(screen.queryByText('合計')).toBeNull();
 });
+
+it('アレルギーの答えは、長くても省略せずに全部見せる', () => {
+  const allergies = ['卵', '乳', '小麦', 'えび', 'かに'].map((value) => ({ kind: 'option' as const, value }));
+  render(<SeatDone booking={{ ...booking, allergies: [...allergies, { kind: 'other', value: 'キウイフルーツ' }] } as RestaurantCustomerBooking} allergyLabel="アレルギー" storeName="お店" timeZone="Asia/Tokyo" cancelDeadlineMinutesBefore={60} changed={false} />);
+  const answer = screen.getByText('アレルギー').nextElementSibling as HTMLElement;
+  expect(answer.textContent).toContain('卵');
+  expect(answer.textContent).toContain('キウイフルーツ');
+  expect(answer.className).toContain('break-words');
+  expect(answer.className).not.toContain('truncate');
+  expect((screen.getByText('お店', { selector: 'dt' }).nextElementSibling as HTMLElement).className).toContain('truncate');
+});

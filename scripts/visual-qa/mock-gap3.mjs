@@ -98,6 +98,16 @@ export function gap3Respond(method, pathname, body = {}, query = new URLSearchPa
     if (!account || (!FRIEND_DETAILS[friendId] && !friendId.startsWith('friend-'))) return [404, { success: false, error: '友だちが見つかりません', code: 'FRIEND_NOT_FOUND' }]
     return ok({ lineAccountId: account.id, displayName: account.displayName || account.name })
   }
+  // 予約の中身を返さず所属店だけを返す口。存在しない・範囲外の予約は本物と同じ 404 BOOKING_NOT_FOUND。
+  const bookingStore = /^\/api\/booking\/admin\/bookings\/([^/]+)\/store$/.exec(pathname)
+  if (method === 'GET' && bookingStore) {
+    const bookingId = decodeURIComponent(bookingStore[1])
+    const account = LINE_ACCOUNTS.find((item) => item.id === 'visual-qa-account')
+    if (!account || bookingId.includes('missing') || bookingId.includes('other')) {
+      return [404, { success: false, error: '予約が見つかりません。一覧から開き直してください。', code: 'BOOKING_NOT_FOUND' }]
+    }
+    return ok({ lineAccountId: account.id, displayName: account.displayName || account.name })
+  }
   if (method === 'GET' && pathname === '/api/dashboard/comparisons') return ok(DASHBOARD_COMPARISONS)
   if (method === 'GET' && pathname === '/api/analytics/customer-segments') {
     const cells = []

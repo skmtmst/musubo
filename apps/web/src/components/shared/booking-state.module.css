@@ -109,6 +109,11 @@
   .cardMeta:has([data-booking-guests]) > [data-booking-source], .cardMeta [data-booking-warning-text] { display: none; }
   :root [data-placement='timeline'] .cardMeta svg[data-booking-warning-mark] { display: block; width: var(--space-16); height: var(--space-16); flex: none; }
 }
+/* 補足の文まで出せる幅では、状態の札を縮めず、長い注意の文を先に省略する。 */
+@container booking-card (min-width: 14.001rem) {
+  .cardMeta > .label { flex-shrink: 0; }
+  .cardMeta > [data-booking-warning] { flex-shrink: 1; min-width: 0; overflow: hidden; }
+}
 /* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さ、状態は枠の線と説明で分かる）。90分の帯（最小の表示幅で内側159px）は名前と札がどちらも入るので、畳まない。 */
 @container booking-card (max-width: 9.75rem) {
   .cardHeading:has(+ .cardDetails > [data-booking-start]) > .time { display: none; }
@@ -149,6 +154,14 @@
 /* 名前の1文字も読めない幅では、人数と注意だけにする。 */
 @container booking-card (max-width: 2.25rem) {
   .cardHeading:has(+ .cardDetails [data-booking-guests]) { display: none; }
+}
+
+/* 縦の担当盤（時間×担当）：4列と右欄が並ぶ幅では、箱の外と内の余白・札の内側を詰め、字の幅が広い書体でも2行のまま名前とメニュー名を残す。 */
+@container booking-board (max-width: 12.5rem) {
+  .surface[data-placement='board'] { width: calc(100% + var(--space-8)); margin-inline: calc(var(--space-4) * -1); padding-inline: var(--space-4); }
+  .rest { margin-inline: calc(var(--space-4) * -1); }
+  .surface[data-placement='board'] > .cardHeading { gap: var(--space-4); }
+  .surface[data-placement='board'] > .cardDetails > .cardMeta > .label { padding-inline: var(--space-4); }
 }
 
 .visibleLegend:has(> .legend:empty) { width: auto; }

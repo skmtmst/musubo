@@ -4,7 +4,7 @@ const CHECKOUT_STAMP_CONFLICT = `SELECT 1 FROM visit_stamp_checkouts x WHERE x.k
 export type AttendanceAction = 'visited'|'late'|'no_show'|'undo_visit'|'depart'|'undo_departure';
 export interface AttendanceInput { action:AttendanceAction; expectedVersion:number; requestId:string; lateMinutes?:number; checkoutAmount?:number; }
 /** 実来店・退店の唯一の保存口。CAS・監査・占有変更をD1 batchで確定する。 */
-export async function setRestaurantAttendance(db:D1Database,id:string,storeId:string,input:AttendanceInput,actorId:string|null,actorName:string|null) {
+export async function setRestaurantAttendance(db:D1Database,id:string,storeId:string,input:AttendanceInput,actorId:string|null,actorName:string|null,auditStatement?:D1PreparedStatement) {
  if(!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<1)throw new StampError('最新の予約を読み込んでください',400,['expectedVersion']);
  if(typeof input.requestId!=='string'||!/^[\w:-]{1,160}$/.test(input.requestId))throw new StampError('操作の識別番号を確認してください',400,['requestId']);
  if(input.checkoutAmount!==undefined&&(input.action!=='depart'||!Number.isSafeInteger(input.checkoutAmount)||input.checkoutAmount<0||input.checkoutAmount>100000000))throw new StampError('会計金額は0〜100,000,000円の整数で入れてください',400,['checkoutAmount']);
@@ -60,6 +60,9 @@ export async function setRestaurantAttendance(db:D1Database,id:string,storeId:st
    ON CONFLICT(kind,visit_id) DO UPDATE SET amount=excluded.amount,recorded_by=excluded.recorded_by`).bind(actorId??'system',op,input.expectedVersion+1));
   sql.push(db.prepare(`INSERT INTO visit_stamp_visit_queue(kind,visit_id) SELECT 'restaurant',? WHERE EXISTS(SELECT 1 FROM rt_reservation_departures WHERE id=?)
    ON CONFLICT(kind,visit_id) DO UPDATE SET generation=generation+1`).bind(id,op));
+ }
+ if(auditStatement) {
+  sql.push(auditStatement);
  }
  // トリガー実行後の保存済みの版も同じbatchで読み返す。
  sql.push(db.prepare(`SELECT r.status,r.customer_version,r.departed_at,(SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at FROM rt_reservations r WHERE r.id=?`).bind(id));

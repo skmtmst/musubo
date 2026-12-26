@@ -1,4 +1,5 @@
 import type { Env } from '../worker-env.js';
+import { emailChangeCompletedMailHtml, emailChangeConfirmMailHtml, emailChangeNoticeMailHtml } from './musubo-notice-mails.js';
 import { sendPlainMail as send } from './plain-mail.js';
 
 type Invite = { name: string; email: string; verifyUrl?: string; lineUrl?: string; roleLabel?: '管理者' | '担当者' | '閲覧のみ' };
@@ -75,6 +76,7 @@ export async function sendStaffEmailChangeConfirmEmail(
     to: input.email,
     subject: '【musubo】メールアドレス変更の確認',
     body: `${input.name} 様\n\n管理画面のメールアドレスの変更が申し込まれました。このアドレスへ変更するには、次のURLを開いて確認してください。\n${input.confirmUrl}\n\nこのURLの有効期限は24時間です。覚えのない申し込みのときは、このメールを破棄してください。`,
+    html: emailChangeConfirmMailHtml(input),
   });
 }
 
@@ -87,6 +89,7 @@ export async function sendStaffEmailChangeNoticeEmail(
     to: input.email,
     subject: '【musubo】メールアドレス変更のお知らせ',
     body: `${input.name} 様\n\n管理画面のメールアドレスを ${input.next} へ変更する申し込みがありました。\n\n覚えのない申し込みのときは、管理者へ連絡してください。`,
+    html: emailChangeNoticeMailHtml(input),
   });
 }
 
@@ -99,5 +102,6 @@ export async function sendStaffEmailChangeCompletedEmail(
     to: input.email,
     subject: '【musubo】メールアドレスを変更しました',
     body: `${input.name} 様\n\n管理画面のメールアドレスを ${input.next} へ変更しました。\n\n覚えのない変更のときは、管理者へ連絡してください。`,
+    html: emailChangeCompletedMailHtml(input),
   });
 }

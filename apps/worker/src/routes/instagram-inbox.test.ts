@@ -654,6 +654,26 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
   });
 
+  it('送信記録に無いechoは、Instagramのアプリからの返信として1回だけ会話に出し、取り消されたら消す', async () => {
+    await seedConnectedDmInbox();
+    const time = Date.now(), outgoing = async () => (await (await app().request('/api/instagram/conversations/customer?lineAccountId=a1&instagramId=20')).json() as {
+      data: { messages: Array<{ content: string; direction: string }> } }).data.messages.filter(message => message.direction === 'outgoing').map(message => message.content);
+    await postEcho({ time, text: 'アプリから', mid: 'app-1' });
+    await postEcho({ time, text: 'アプリから', mid: 'app-1' });
+    expect(await outgoing()).toEqual(['アプリから']);
+    await postEcho({ time, mid: 'app-1', deleted: true });
+    expect(await outgoing()).toEqual([]);
+  });
+
+  it('未送信とした返信が届いていた時、アプリからの返信を再送と数えない', async () => {
+    await seedConnectedDmInbox();
+    const at = new Date(Date.now() - 600000).toISOString();
+    db.raw.prepare("UPDATE instagram_outbound_messages SET status='sent',sent_at=created_at,resolution_evidence='[echo_after_not_sent]' WHERE idempotency_key=?").run(seedOutbound('not_sent_confirmed', at));
+    await postEcho({ time: Date.now(), text: 'アプリから', mid: 'app-2' });
+    const body = await (await app().request('/api/instagram/conversations/customer?lineAccountId=a1&instagramId=20')).json() as { data: { lateEchoNotice: string | null } };
+    expect(body.data.lateEchoNotice).toBe('未送信とした返信が実際には届いていました。');
+  });
+
   it('echoは同文だけでは送信済みにしない', async () => {
     await seedConnectedDmInbox();
     const now = Date.now(), key = seedOutbound('unknown', new Date(now - 1000).toISOString(), '返信\nです');

@@ -6,7 +6,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 
 import { useGooglePermission } from './use-google-permission'
 import { notifySaved } from '@/components/shared/toast'
-import ListToolbar, { ListToolbarSort } from '@/components/shared/list-toolbar'
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort } from '@/components/shared/list-toolbar'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { isConflictResponse, SaveConflictBand } from '@/components/shared/save-conflict'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -70,7 +70,7 @@ const RATING_OPTIONS: Array<{ value: string; label: string }> = [
 ]
 
 const REVIEW_TABLE_DESIGN: GridTableDesign = {
-  columns: 'var(--tpl-rt-col-150) minmax(0, 1fr) var(--tpl-rt-col-130) var(--tpl-rt-col-130) var(--tpl-rt-col-130)',
+  columns: 'var(--tpl-rt-col-100) minmax(0, 1fr) var(--tpl-rt-col-90) var(--tpl-rt-col-130) var(--tpl-rt-col-110)',
   gap: 'var(--tpl-rt-col-gap)',
   rowPadding: 'var(--space-12) var(--tpl-list-inset)',
   headPadding: '0 var(--tpl-list-inset)',
@@ -149,24 +149,24 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
         {/* Google経由の予約：結ぶ口がまだ無いので「—」（数を推測しない）。 */}
         <KpiCard density="compact" title="Google経由の予約" valueText="—" detail="過去30日" help="予約の連携サービスと結ぶと数えます。いまは取れないので「—」です。" icon={<Inbox size={16} />} presentation="band" value={null} unit="" />
       </StatRow>
-      <ListToolbar
-        search={{ placeholder: '口コミを探す', label: '口コミを探す', value: search, onChange: setSearch }}
-        filters={<>
+      <ListToolbarFrame>
+        <ListToolbarRow>
+          <ListToolbarSearchSlot search={{ placeholder: '口コミを探す', label: '口コミを探す', value: search, onChange: setSearch }} />
           <Select label="評価" aria-label="評価で絞り込み" value={rating} onChange={(value) => { setRating(value); setPage(1) }} options={RATING_OPTIONS} />
-
-        </>}
-        trailing={<><>
-          <Button
-            onClick={() => void sync()}
-            disabled={!canEdit || syncing || connection.status !== 'connected'} lockedReason={lockedReason}
-            busy={syncing} busyLabel="取り込み中…"
-          >
-            <RefreshCw aria-hidden className={styles.icon16} />今すぐ取り込む
-          </Button>
-          <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
-          <ListToolbarSort aria-label="並び順" value={order} onChange={(value) => { setOrder(value as GoogleReviewOrder); setPage(1) }} options={ORDER_OPTIONS} />
-        </><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "reviews-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: STATE_OPTIONS, onChange: (value) => { setFilter(value as GoogleReviewFilter); setPage(1) } })]} /></>}
-      />
+          <ListToolbarEnd>
+            <Button
+              onClick={() => void sync()}
+              disabled={!canEdit || syncing || connection.status !== 'connected'} lockedReason={lockedReason}
+              busy={syncing} busyLabel="取り込み中…"
+            >
+              <RefreshCw aria-hidden className={styles.icon16} />今すぐ取り込む
+            </Button>
+            <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "reviews-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: STATE_OPTIONS, onChange: (value) => { setFilter(value as GoogleReviewFilter); setPage(1) } })]} />
+            <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
+            <ListToolbarSort aria-label="並び順" value={order} onChange={(value) => { setOrder(value as GoogleReviewOrder); setPage(1) }} options={ORDER_OPTIONS} />
+          </ListToolbarEnd>
+        </ListToolbarRow>
+      </ListToolbarFrame>
       <LastChecked at={connection.lastSyncedAt ?? null} label="最後に取り込んだ時刻" />
       {connection.status === 'expired' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で再接続</TextLink>}>Googleとの接続を確認してください（認可切れ）。前回取得した口コミを表示しています。</Notice> : null}
       {connection.status === 'no_permission' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>}>この店舗を操作する権限がありません。</Notice> : null}

@@ -56,10 +56,35 @@ const WALLET_SQL = `SELECT r.*,
   JOIN broadcast_message_assets a ON a.id = r.asset_id AND a.kind = 'coupon' AND a.line_account_id = r.line_account_id AND a.published_version >= 1
   WHERE r.line_account_id = ? AND r.friend_id = ?`;
 
-/** 本人確認済みの友だちの分だけ。削除したクーポンは出さない。止めたクーポンは期限まで出す。 */
+type WalletRow = CouponReceipt & { used_count: number; last_used_at: string | null };
+
+/** 「友だち全員」に出すクーポンのうち、この人の受け取りがまだ無いもの。止めたもの・期限切れは除く。 */
+async function openCouponsWithoutReceipt(db: D1Database, friendId: string, accountId: string, now: Date): Promise<WalletRow[]> {
+  const rows = await db.prepare(`SELECT a.id AS asset_id, a.line_account_id, a.name AS asset_name, a.payload_json AS payload_snapshot,
+      (SELECT COUNT(*) FROM coupon_redemptions u WHERE u.asset_id = a.id AND u.friend_id = ? AND u.revoked_at IS NULL) AS used_count
+    FROM broadcast_message_assets a
+    WHERE a.line_account_id = ? AND a.kind = 'coupon' AND a.published_version >= 1 AND a.coupon_stopped_at IS NULL
+      AND CASE WHEN json_valid(a.payload_json) THEN json_extract(a.payload_json, '$.openToAll') END = 1
+      AND NOT EXISTS (SELECT 1 FROM coupon_receipts r WHERE r.asset_id = a.id AND r.friend_id = ?)`)
+    .bind(friendId, accountId, friendId).all<Pick<WalletRow, 'asset_id' | 'line_account_id' | 'asset_name' | 'payload_snapshot' | 'used_count'>>();
+  return rows.results.map(row => ({ ...row, id: '', friend_id: friendId, source: 'open', received_at: toJstString(now), last_used_at: null }))
+    .filter(row => { const value = item(row, now); return value !== null && value.state !== 'expired'; });
+}
+
+/**
+ * 本人確認済みの友だちの分だけ。削除したクーポンは出さない。止めたクーポンは期限まで出す。
+ * 「友だち全員」に出すクーポンは、画面を開いた時に受け取りを作る（以後は配ったクーポンと同じ扱い）。
+ */
 export async function listFriendCoupons(db: D1Database, friend: Pick<Friend, 'id' | 'line_account_id'>, accountId: string, now = new Date()) {
   if (friend.line_account_id !== accountId) return { usable: [], past: [] };
-  const rows = await db.prepare(WALLET_SQL).bind(accountId, friend.id).all<CouponReceipt & { used_count: number; last_used_at: string | null }>();
+  for (const open of await openCouponsWithoutReceipt(db, friend.id, accountId, now)) {
+    await ensureCouponReceipt(db, { accountId, friendId: friend.id, assetId: open.asset_id, source: 'open' }, now);
+  }
+  return readFriendCoupons(db, friend.id, accountId, now);
+}
+
+async function readFriendCoupons(db: D1Database, friendId: string, accountId: string, now: Date) {
+  const rows = await db.prepare(WALLET_SQL).bind(accountId, friendId).all<WalletRow>();
   const items = rows.results.map(row => item(row, now)).filter((value): value is CouponWalletItem => value !== null);
   const end = (value: CouponWalletItem) => value.daysLeft;
   const usable = items.filter(value => value.state === 'usable' || value.state === 'upcoming')
@@ -95,14 +120,17 @@ export async function ensureCouponReceipt(db: D1Database, input: { accountId: st
 export async function getFriendCoupon(db: D1Database, friend: Pick<Friend, 'id' | 'line_account_id'>, accountId: string, assetId: string, now = new Date()): Promise<CouponWalletItem | null> {
   if (friend.line_account_id !== accountId) return null;
   const read = () => db.prepare(`${WALLET_SQL} AND r.asset_id = ?`).bind(accountId, friend.id, assetId)
-    .first<CouponReceipt & { used_count: number; last_used_at: string | null }>();
+    .first<WalletRow>();
   let row = await read();
   if (!row && await ensureCouponReceipt(db, { accountId, friendId: friend.id, assetId, source: 'card' }, now)) row = await read();
   return row ? item(row, now) : null;
 }
 
+/** マイページの数字。「友だち全員」のクーポンは、まだ画面を開いていない人の分も数える（受け取りは作らない）。 */
 export async function countUsableCoupons(db: D1Database, friend: Pick<Friend, 'id' | 'line_account_id'>, accountId: string, now = new Date()): Promise<number> {
-  return (await listFriendCoupons(db, friend, accountId, now)).usable.filter(value => value.state === 'usable').length;
+  if (friend.line_account_id !== accountId) return 0;
+  const [received, open] = await Promise.all([readFriendCoupons(db, friend.id, accountId, now), openCouponsWithoutReceipt(db, friend.id, accountId, now)]);
+  return [...received.usable, ...open.map(row => item(row, now))].filter(value => value?.state === 'usable').length;
 }
 
 export async function couponReceiptFor(db: D1Database, accountId: string, friendId: string, assetId: string): Promise<CouponReceipt | null> {

@@ -1,8 +1,11 @@
+import { computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { parseCookieHeader } from '../middleware/auth-http.js';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { adminSessionCookie, csrfCookie, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, sha256Hex } from '../middleware/auth/credentials/auth.js';
+import { toAuthenticatedStaff } from '../middleware/auth/principal/auth.js';
+import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
 import {
   adminSessionFamiliarity,
   createAdminSession,
@@ -17,6 +20,7 @@ import {
 } from '@line-crm/db';
 
 import { sendPlainMail } from './plain-mail.js';
+import { unfamiliarLoginMailHtml } from './musubo-notice-mails.js';
 import { securityEmailEnabled } from './staff-security-notice.js';
 
 /**
@@ -129,6 +133,7 @@ async function notifyUnfamiliarLogin(
             : /Mac OS|Macintosh/.test(device.userAgent) ? 'Mac'
               : /Linux/.test(device.userAgent) ? 'Linux' : '不明な端末')
       : '不明な端末';
+    const at = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
     await sendPlainMail(c.env, {
       to: staff.email,
       subject: '【musubo】いつもと違う端末・場所からのログインがありました',
@@ -136,12 +141,13 @@ async function notifyUnfamiliarLogin(
         `${staff.name} 様`,
         '',
         'musubo の管理画面に、いつもと違う端末または場所からのログインがありました。',
-        `日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`,
+        `日時: ${at}`,
         `端末: ${deviceLabel}`,
         `接続元: ${device.ipPrefix ?? '不明'}`,
         '',
         'このログインに心当たりがない場合は、パスワードの変更と他の端末のログイン解除を行い、管理者へ連絡してください。',
       ].join('\n'),
+      html: unfamiliarLoginMailHtml({ name: staff.name, at, device: deviceLabel, origin: device.ipPrefix ?? '不明' }),
     });
   } catch (error) {
     logger.error("admin_session.notify_unfamiliar_login_failed");
@@ -150,8 +156,22 @@ async function notifyUnfamiliarLogin(
 
 export async function issueSession(c: Context<Env>, staffId: string, sameSite: 'Strict' | 'Lax' | 'None', remember = false, mfaVerified = false) {
   const sessionToken = randomToken();
-  const maxAge = remember ? SESSION_REMEMBER_MAX_AGE : SESSION_DEFAULT_MAX_AGE;
-  const expiresAt = new Date(Date.now() + maxAge * 1000).toISOString();
+  const nowMs = Date.now();
+  const staffRecord = await getStaffById(c.env.DB, staffId).catch(() => null);
+  const storeDeviceExpiryMs =
+    staffRecord && isStoreDeviceStaff(toAuthenticatedStaff(staffRecord))
+      ? computeStoreDeviceSessionExpiryMs(nowMs)
+      : null;
+  const maxAge =
+    storeDeviceExpiryMs !== null
+      ? Math.max(1, Math.floor((storeDeviceExpiryMs - nowMs) / 1000))
+      : remember
+        ? SESSION_REMEMBER_MAX_AGE
+        : SESSION_DEFAULT_MAX_AGE;
+  const expiresAt =
+    storeDeviceExpiryMs !== null
+      ? new Date(storeDeviceExpiryMs).toISOString()
+      : new Date(nowMs + maxAge * 1000).toISOString();
   const userAgent = c.req.header('user-agent')?.slice(0, 300) ?? null;
   const ipPrefix = maskIpPrefix(clientIp(c));
   const deviceHash = await deviceHashFromUserAgent(userAgent);
@@ -180,13 +200,22 @@ export async function issueSession(c: Context<Env>, staffId: string, sameSite: '
   }
   await c.env.DB.prepare(`INSERT INTO auth_known_devices(staff_id, device_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(staff_id, device_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at`).bind(staffId, knownDeviceHash, new Date().toISOString(), new Date().toISOString()).run();
-  await createAdminSession(c.env.DB, await sha256Hex(sessionToken), staffId, expiresAt, {
+  const sessionTokenHash = await sha256Hex(sessionToken);
+  await createAdminSession(c.env.DB, sessionTokenHash, staffId, expiresAt, {
     userAgent,
     ipPrefix,
     deviceHash,
     unfamiliarAt,
   });
-  if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${await sha256Hex(sessionToken)}`, staffId, staffId);
+  if (storeDeviceExpiryMs !== null) {
+    await setPlatformSetting(
+      c.env.DB,
+      `auth.store_device.last_action:${sessionTokenHash}`,
+      String(nowMs),
+      staffId,
+    );
+  }
+  if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${sessionTokenHash}`, staffId, staffId);
   if (unfamiliarAt) {
     await notifyUnfamiliarLogin(c, staffId, { ipPrefix, userAgent });
   }

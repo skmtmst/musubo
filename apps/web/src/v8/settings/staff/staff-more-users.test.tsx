@@ -223,3 +223,15 @@ test('自分の権限が分からない間の「招待する」は押せない',
   expect((inviteButton() as HTMLButtonElement).disabled).toBe(true)
   expect(inviteLink()).toBeNull()
 })
+
+test('スマホ幅で横に送れるよう、名前より右の列の幅を表に渡す', async () => {
+  net.users.mockResolvedValue({ success: true, data: {
+    items: [user(1)], pagination: { total: 1, limit: 200, offset: 0 },
+    summary: { active: 1, suspended: 0, mfaEnabled: 0, invited: 0 },
+  } })
+  render(<StaffV8 />)
+  await screen.findByText('利用者1')
+  // 列を1つの変数にまとめると、共通の表が右の列を取り出せず空になり、行が重なる。
+  const rest = screen.getByRole('table').style.getPropertyValue('--grid-table-rest-columns')
+  expect(rest.split(' ')).toHaveLength(3)
+})

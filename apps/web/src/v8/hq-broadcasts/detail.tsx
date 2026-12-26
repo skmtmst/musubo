@@ -638,19 +638,23 @@ function HqBroadcastDetailBody() {
   const live = !!run && run.status !== 'cancelled' && run.targets.some((t) => !t.excluded && (t.status === 'scheduled' || t.status === 'sending'))
   const totals = run ? sendTotals(run.targets) : null
 
-  const confirmText: Record<Ask['kind'], { title: string; description: string; label: string }> = {
-    send: { title: `${n(totals?.sendStores ?? 0)}店に送ります`, description: confirmedAudiences && sendPreview ? `${n(sendPreview.data.recipients)} 人に送ります。送った LINE は取り消せません。` : sendPreviewIssue ? '送る相手を確認できませんでした。閉じてもう一度お試しください。' : '送る相手の人数を確認しています。', label: '送る' },
-    stop: { title: '一括配信を止めます', description: 'まだ送っていない店・人には送りません。送った LINE は取り消せません。止めたあと、店ごとにやり直せます。', label: '止める' },
-    cancel: { title: '一括配信を取り消します', description: '取り消すと、どの店にも送らず、やり直しもできません。送った LINE は取り消せません。', label: '取り消す' },
-    retry: { title: 'この店にやり直します', description: '一時的に失敗した人と、止める前に送れなかった人にだけ送ります。', label: 'やり直す' },
-    'retry-all': { title: '失敗した店にやり直します', description: '一時的に失敗した人と、止める前に送れなかった人にだけ送ります。', label: 'やり直す' },
-  }
   const retryTargets = ask?.kind === 'retry' ? [ask.target] : ask?.kind === 'retry-all' ? ask.targets : []
   const remainingRetryTargets = retryAcknowledged.current.ask === ask ? retryTargets.filter(t => !retryAcknowledged.current.targets.has(t.accountId)) : retryTargets
   const retryTotal = remainingRetryTargets.reduce((sum, t) => sum + (t.confirmedCount ?? 0), 0)
   const retryCount = remainingRetryTargets.length > 0 && remainingRetryTargets.every(t => t.confirmedCount !== null && !!t.confirmedToken) && Number.isSafeInteger(retryTotal)
     ? retryTotal : null
-  const retryCountText = retryCount === null ? '人数は送る時に決まります' : `約${n(retryCount)}人に送ります`
+  const retryCountText = retryCount === null ? '人数は送る時に決まります' : retryCount === 0 ? '対象 0人' : `約${n(retryCount)}人に送ります`
+  const retryDescription = retryCount === null ? '送る相手の人数を確認できませんでした。'
+    : retryCount === 0 ? '送り直せる人はいません。'
+    : '一時的に失敗した人と、止める前に送れなかった人にだけ送ります。'
+
+  const confirmText: Record<Ask['kind'], { title: string; description: string; label: string }> = {
+    send: { title: `${n(totals?.sendStores ?? 0)}店に送ります`, description: confirmedAudiences && sendPreview ? `${n(sendPreview.data.recipients)} 人に送ります。送った LINE は取り消せません。` : sendPreviewIssue ? '送る相手を確認できませんでした。閉じてもう一度お試しください。' : '送る相手の人数を確認しています。', label: '送る' },
+    stop: { title: '一括配信を止めます', description: 'まだ送っていない店・人には送りません。送った LINE は取り消せません。止めたあと、店ごとにやり直せます。', label: '止める' },
+    cancel: { title: '一括配信を取り消します', description: '取り消すと、どの店にも送らず、やり直しもできません。送った LINE は取り消せません。', label: '取り消す' },
+    retry: { title: 'この店にやり直します', description: retryDescription, label: 'やり直す' },
+    'retry-all': { title: '失敗した店にやり直します', description: retryDescription, label: 'やり直す' },
+  }
 
   /* 店の配信の詳細と同じ頭・数の帯・右の「配信した設定」とスマホ。統括だけの口はアカウント別の内訳（表）とやり直し。 */
   const sentTo = run ? run.targets.filter((t) => !t.excluded) : []
@@ -828,8 +832,8 @@ function HqBroadcastDetailBody() {
           busy={busy}
           onConfirm={ask.kind !== 'send' || (confirmedAudiences && sendPreview && (gate !== 'single' || (confirmCount.trim() !== '' && Number(confirmCount) === sendPreview.data.recipients))) ? () => act() : undefined}
           error={error || undefined}
-          confirmDisabled={actConflict || Boolean(loadError) || (ask.kind === 'send' && !confirmedAudiences) || ((ask.kind === 'retry' || ask.kind === 'retry-all') && retryCount === null)}
-          confirmDisabledReason={retryCount === null && (ask.kind === 'retry' || ask.kind === 'retry-all') ? '送る相手を確認できません。閉じてもう一度お試しください。' : '閉じて最新の状態を確認してください。'}
+          confirmDisabled={actConflict || Boolean(loadError) || (ask.kind === 'send' && !confirmedAudiences) || ((ask.kind === 'retry' || ask.kind === 'retry-all') && (retryCount === null || retryCount === 0))}
+          confirmDisabledReason={retryCount === null && (ask.kind === 'retry' || ask.kind === 'retry-all') ? '閉じてもう一度お試しください。' : '閉じて最新の状態を確認してください。'}
           onSuccess={() => setAsk(null)}
           onCancel={() => { setAsk(null); setError(''); if (actConflict || sendPreviewIssue) void load() }}
         >

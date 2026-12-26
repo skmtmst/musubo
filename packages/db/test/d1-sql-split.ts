@@ -17,8 +17,22 @@
  * だからここで数えて見張る。
  */
 
+import { D1_MAX_COMPOUND_SELECT_TERMS } from '../src/compound-select.js';
+
 /** D1(workerd)の SQLITE_MAX_COMPOUND_SELECT。実測値。 */
-export const D1_MAX_COMPOUND_SELECT = 5;
+export const D1_MAX_COMPOUND_SELECT = D1_MAX_COMPOUND_SELECT_TERMS;
+
+/**
+ * 試験用の D1 が、本物の D1 と同じ所で落ちるようにする。
+ * 語の数を先に見て、上限を超え得る文だけを数えるので、ほとんどの文では何もしない。
+ */
+export function assertD1CompoundLimit(sql: string): void {
+  const words = sql.match(/\b(?:UNION|INTERSECT|EXCEPT)\b/gi);
+  if (!words || words.length < D1_MAX_COMPOUND_SELECT) return;
+  if (maxCompoundTerms(sql) > D1_MAX_COMPOUND_SELECT) {
+    throw new Error('D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR');
+  }
+}
 
 // --- ここから下は wrangler 4.77.0 の src/d1/splitter.ts と同じ切り方 ---
 // wrangler がファイルを文に割ってから D1 へ送るので、数える単位を合わせる。
@@ -86,6 +100,8 @@ export function splitSqlIntoStatements(sql: string): string[] {
         next = iterator.next();
         if (!next.done && next.value === '*') {
           consumeUntilMarker(iterator, '*/');
+          // wrangler は跡を残さないが、ここでは空白にする。前後の語がくっついて `UNIONALL` になると数え損ねる。
+          append(' ');
           break;
         }
         append(char);
@@ -110,22 +126,12 @@ export function splitSqlIntoStatements(sql: string): string[] {
   return statements.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
-/** 文字列リテラルを外す。中の UNION を数えないため。 */
-function stripStringLiterals(sql: string): string {
-  let out = '';
-  const iterator = sql[Symbol.iterator]();
-  let next = iterator.next();
-  while (!next.done) {
-    const char = next.value;
-    if (char === `'` || char === `"` || char === '`') {
-      consumeUntilMarker(iterator, char);
-      out += ' ';
-    } else {
-      out += char;
-    }
-    next = iterator.next();
-  }
-  return out;
+/**
+ * 文字列・引用した名前（"…"・`…`・[…]）・コメントを空白に置き換える。中の UNION やかっこを数えないため。
+ * 引用符の重ね書き（''）は、続けて2つの文字列があるのと同じ読み方で消える。
+ */
+function stripQuotedAndComments(sql: string): string {
+  return sql.replace(/'[^']*'|"[^"]*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, ' ');
 }
 
 /**
@@ -135,10 +141,10 @@ function stripStringLiterals(sql: string): string {
  * 4 項ではなく 2 項。D1 の上限も入れ子ごとに見るので、この数え方で合う。
  */
 export function maxCompoundTerms(statement: string): number {
-  const sql = stripStringLiterals(statement);
+  const sql = stripQuotedAndComments(statement);
   const stack: number[] = [0];
   let max = 1;
-  const token = /\(|\)|\bUNION\b|\bINTERSECT\b|\bEXCEPT\b/gi;
+  const token = /[();]|\bUNION\b|\bINTERSECT\b|\bEXCEPT\b/gi;
   let match: RegExpExecArray | null;
   while ((match = token.exec(sql)) !== null) {
     const text = match[0];
@@ -148,6 +154,10 @@ export function maxCompoundTerms(statement: string): number {
       const closed = stack.pop() ?? 0;
       if (closed + 1 > max) max = closed + 1;
       if (stack.length === 0) stack.push(0);
+    } else if (text === ';') {
+      // 文の切れ目。続きは別の文として数える。
+      if (stack[0] + 1 > max) max = stack[0] + 1;
+      stack[0] = 0;
     } else {
       stack[stack.length - 1] += 1;
     }

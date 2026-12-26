@@ -336,8 +336,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
       }), activeId: folderFilter, onSelect: id => { setFolderFilter(id); setPage(1) }, createAction }}>
     <div className={styles.tabStack} data-design="Table">
       <ConfirmDialog open={deleteTarget !== null && deleteTarget.generation === scope.current.generation} title={`「${deleteTarget?.menu.name ?? ''}」を削除しますか？`} description="予約が付いているメニューは削除できません。" confirmLabel="削除する" destructive busy={deleting} error={deleteError} onConfirm={() => deleteMenu()} onCancel={() => { if (!deleting) setDeleteTarget(null) }}>{deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.accountId }]} /> : null}</ConfirmDialog>
-      {reorderError ? <Notice tone="danger" className="mt-2" >{reorderError}</Notice> : null}
-      {visibilityError ? <Notice tone="danger" className="mt-2" >{visibilityError}</Notice> : null}
+      {reorderError ? <Notice tone="danger">{reorderError}</Notice> : null}
+      {visibilityError ? <Notice tone="danger">{visibilityError}</Notice> : null}
 
       {shown.length === 0 ? (
         /* 修正案 D-2：空の一覧。 */
@@ -412,7 +412,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                 />
                 <Td className={styles.colName} grow>
                   <span className={styles.nameLine}>
-                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton lockedReason={lockReason(canEdit)} title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
+                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton lockedReason={lockReason(canEdit)} title={canEdit ? menu.name : undefined} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
                     {/* 分類には色の項目が無い。絵 owaS3・P6EdLW どおり、色の一覧の先頭（青）の丸で出す。 */}
                     {menu.category_label ? <TagPill name={menu.category_label} color={FOLDER_SELECT_COLORS[0].value} size="sm" aria-label={`分類「${menu.category_label}」`} /> : null}
                   </span>

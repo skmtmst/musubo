@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { assertD1CompoundLimit } from './d1-sql-split.js';
 
 // apps/worker/src/services/unanswered-inbox.ts records the production incident:
 // D1 rejects statements over 100 binds, while better-sqlite3 would let tests pass.
@@ -6,6 +7,7 @@ export const D1_TEST_BIND_LIMIT = 100;
 
 export function asD1(sqlite: Database.Database): D1Database {
   function prepare(query: string): D1PreparedStatement {
+    assertD1CompoundLimit(query);
     const statement = sqlite.prepare(query);
     const make = (params: unknown[]): D1PreparedStatement => {
       function runSync<T>() {

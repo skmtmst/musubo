@@ -32,11 +32,13 @@ export function phonePreviewHeight(minimum: number, natural: number, available: 
 
 /** 同じ描画フレーム内で下限高を測り、元へ戻す。既存の内側スクロール・余白・配置を保つ。 */
 export function phonePreviewNaturalHeight(phone: HTMLElement, content: HTMLElement, minimum: number): number {
-  const previous = phone.style.height
+  const previous = phone.style.height, transition = phone.style.getPropertyValue('transition'), priority = phone.style.getPropertyPriority('transition')
   const positions: [HTMLElement, number][] = []
   for (let parent = phone.parentElement; parent; parent = parent.parentElement) if (parent.scrollTop > 0) positions.push([parent, parent.scrollTop])
   const page = document.scrollingElement
   if (page instanceof HTMLElement && page.scrollTop > 0 && !positions.some(([el]) => el === page)) positions.push([page, page.scrollTop])
+  // 「動きを減らす」の設定では全要素に一瞬の transition が付き、置いた直後は前の高さが返る。測る間だけ止める。
+  phone.style.setProperty('transition', 'none', 'important')
   phone.style.height = `${minimum}px`
   try {
     // 入れ子のフォームも、その内側で隠れている量を足す。装飾のoverflow:hiddenは展開しない。
@@ -44,6 +46,9 @@ export function phonePreviewNaturalHeight(phone: HTMLElement, content: HTMLEleme
     return minimum + scrollAreas.reduce((extra, el) => extra + Math.max(0, el.scrollHeight - el.clientHeight), 0)
   } finally {
     phone.style.height = previous
+    void phone.offsetHeight
+    if (transition) phone.style.setProperty('transition', transition, priority)
+    else phone.style.removeProperty('transition')
     // 下限での同期レイアウトにより親のスクロール位置が丸められても、元の高さで復元する。
     for (const [el, top] of positions) if (el.scrollTop !== top) el.scrollTop = top
   }

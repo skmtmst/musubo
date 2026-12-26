@@ -182,7 +182,7 @@ describe('契約状況（summary）', () => {
     const expired = (await (await call('GET', '/api/hq/billing/summary')).json<{ data: { state: string; canSend: boolean; blockedReason: string } }>()).data;
     expect(expired.state).toBe('trial_expired');
     expect(expired.canSend).toBe(false);
-    expect(expired.blockedReason).toContain('課金プラン');
+    expect(expired.blockedReason).toContain('お問い合わせ');
   });
 });
 

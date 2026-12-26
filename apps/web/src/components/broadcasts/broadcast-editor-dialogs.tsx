@@ -164,7 +164,7 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
           読み合わせるときに見落とす。
         */}
         {concurrentBroadcasts.length > 0 && (
-          <Notice tone="warn" className="mt-3">
+          <Notice tone="warn">
             <p className="text-label font-semibold">同じ時刻の前後1時間に別の予約配信があります</p>
             <ul className="mt-1 list-disc pl-4">
               {concurrentBroadcasts.map((item) => (
@@ -190,12 +190,12 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
 
         {/* 人数が無いなら送らせない。上で確認のボタン自体を出していない。 */}
         {audienceCount === null ? (
-          <Notice tone="danger" className="mt-3">
+          <Notice tone="danger">
             対象の人数を数えられていないため、送信・予約できません。
             宛先と本文を確かめてから、もう一度お試しください。
           </Notice>
         ) : audienceCount === 0 ? (
-          <Notice tone="warn" role="alert" className="mt-3">
+          <Notice tone="warn" role="alert">
             いま届く人が0人です。宛先の条件を見直してください。
           </Notice>
         ) : null}

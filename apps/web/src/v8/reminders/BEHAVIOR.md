@@ -28,7 +28,7 @@
 - 差し込みの友だち情報：`friendFields.list(accountId)`、確認のフォルダ名：`folders.list('reminder')`
 - 一覧のフォルダ件数：`useManagedFolders('reminder', accountId)` で一覧と同じ店舗から読む。店舗切替時に前の件数を捨て、古い応答では上書きしない。
 - 詳細：`reminders.runs(id, { limit: 5 })`・`reminders.get(id)`・配信予定 `runs(id, { status: 'planned' })`・
-  一時停止／再開 `reminders.update(id, { isActive })`・複製 `getDraft`→`createDraft`・削除 `reminders.delete(id)`・
+  一時停止／再開 `reminders.update(id, { isActive })`・複製 `reminders.duplicate`（下書きがあれば下書き、無ければ公開した内容から下書きを作る）・削除 `reminders.delete(id)`・
   再試行 `retryRun(runId, 冪等キー)`・CSV（100件ずつ、5,000件まで）・
   登録者 `registrants.list / updateTargetDate / cancel / resume`（版番号で競合を止める）
 - 保存先（localStorage）は使わない。

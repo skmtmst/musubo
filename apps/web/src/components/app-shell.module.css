@@ -62,13 +62,14 @@
 
 /* Page templates cancel the content wrapper's padding with negative margins.
    Keep the account-wide notice outside that wrapper so the page cannot cover it. */
-.securityNotice {
-  /* 下は 0。下の画面が自分の上の余白（見出しの 24px など）を持っているので、足すと 40px 空く。 */
-  margin: var(--polish-space-card) var(--polish-space-section) 0;
+/* 共通のお知らせ（:root .notice）が前後の余白を0にするので、それより強く書く。 */
+:root .main > .securityNotice {
+  /* 下の画面は見出しの上に16pxを持つ。8pxを足して24pxにし、カードの影も画面の地に隠れないようにする。 */
+  margin: var(--polish-space-card) var(--polish-space-section) var(--space-8);
 }
 
 /* 受信箱は上の余白を持たずに枠から始まるので、お知らせとのあいだを空ける。 */
-.securityNotice:has(+ .content [data-page-template='inbox']) {
+:root .main > .securityNotice:has(+ .content [data-page-template='inbox']) {
   margin-bottom: var(--polish-space-card);
 }
 

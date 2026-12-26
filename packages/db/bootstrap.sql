@@ -8508,7 +8508,7 @@ CREATE TABLE rt_media_verifications (
   expires_at TEXT,
   started_at TEXT,
   connected_at TEXT,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')), requester TEXT,
   UNIQUE (store_id, media_id)
 );
 
@@ -8853,7 +8853,7 @@ CREATE TABLE rt_store_media_email_settings (
 CREATE TABLE rt_store_media_links (
  store_id TEXT NOT NULL REFERENCES rt_stores(id), media_id TEXT NOT NULL REFERENCES rt_media(id),
  page_url TEXT, login_url TEXT, close_on_booking INTEGER NOT NULL DEFAULT 0 CHECK(close_on_booking IN (0,1)),
- version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT(datetime('now')),
+ version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT(datetime('now')), store_code TEXT,
  PRIMARY KEY(store_id,media_id)
 );
 
@@ -8964,8 +8964,8 @@ CREATE TABLE saved_searches (
   CHECK (condition_format IN ('search_v1','segment_v1')), revision INTEGER NOT NULL DEFAULT 1
   CHECK (revision >= 1), updated_by TEXT, updated_at TEXT);
 
-CREATE TABLE scenario_action_fires (
-  action_id TEXT NOT NULL REFERENCES scenario_actions (id) ON DELETE CASCADE,
+CREATE TABLE "scenario_action_fires" (
+  action_id TEXT NOT NULL REFERENCES "scenario_actions" (id) ON DELETE CASCADE,
   friend_id TEXT NOT NULL REFERENCES friends (id) ON DELETE CASCADE,
   fired_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   PRIMARY KEY (action_id, friend_id)

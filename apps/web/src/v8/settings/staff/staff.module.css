@@ -550,12 +550,6 @@
   height: var(--tpl-sa-qr);
 }
 
-.table { --sett-staff-columns: minmax(0, 1fr) var(--tpl-sa-staff-role-w) var(--tpl-sa-staff-last-w) var(--tpl-sa-staff-menu-w); }
-@media (max-width: 1279px) { .table { --sett-staff-columns: minmax(0, 1fr) var(--tpl-sa-staff-role-w) var(--tpl-sa-staff-last-w-narrow) var(--tpl-sa-staff-menu-w); } }
-@media (max-width: 1279px) {
-  .readOnlyTable { --sett-staff-columns: minmax(0, 1fr) var(--tpl-sa-staff-role-w) var(--tpl-sa-staff-last-w-narrow) var(--tpl-sa-staff-menu-w); }
-}
-
 /* ユーザー一覧はカードの余白を起点に列をそろえ、見本の区切りを最後まで通す。 */
 html:root .table.table :global([data-shared-part='list-head']),
 html:root .table.table :global([data-shared-part='list-row']) {
