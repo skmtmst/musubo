@@ -1,4 +1,4 @@
-/** 登録0人と登録ありの行を、列の先頭へそろえる実ブラウザの回帰試験。 */
+/** 登録0人の文字と、登録者がいる行の棒の左端を実ブラウザで確認する。 */
 import assert from 'node:assert/strict'
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
