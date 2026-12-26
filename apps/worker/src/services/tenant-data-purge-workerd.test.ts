@@ -1,10 +1,8 @@
+import { inspectPersonalDataMarkers } from '@line-crm/db/test/personal-data-markers.js';
 import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { inspectPersonalDataMarkers } from '@line-crm/db';
-import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
-const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
-  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
+import { processTenantDataPurge } from './tenant-data-purge.js';
 
 /*
  * 退会後の削除を、手元の workerd の D1 でも最後まで流す。
@@ -232,7 +230,7 @@ it('workerdの実DDLで個人項目を消し、全文字列点検で期限前の
     db.prepare(`INSERT INTO hq_support_requests(id,tenant_id,staff_name,staff_email,kind,subject,body)
       VALUES('personal-support','personal-ended','workerd-marker-contact','workerd-marker-support-email','other','workerd-marker-subject','workerd-marker-body')`),
   ]);
-  expect((await processTenantDataPurge({DB:db},{now:NOW})).completed).toBe(1);
+  expect((await processTenantDataPurge({DB:db,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW})).completed).toBe(1);
   expect(await db.prepare("SELECT amount_due,amount_paid,amount_refunded,hosted_invoice_url FROM billing_invoices WHERE id='personal-invoice'").first())
     .toEqual({amount_due:200,amount_paid:200,amount_refunded:10,hosted_invoice_url:null});
   expect(await db.prepare("SELECT action,result,before_json,after_json,reason,created_at FROM audit_events WHERE id='personal-audit'").first())

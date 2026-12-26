@@ -1,7 +1,8 @@
+import { inspectPersonalDataMarkers } from '@line-crm/db/test/personal-data-markers.js';
 import { describe, expect, it } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
-import { prepareBillingInvoiceArchive, expireBillingInvoiceArchives, billingInvoiceRetentionDeadline, inspectTenantPersonalData, inspectPersonalDataMarkers } from '@line-crm/db';
+import { prepareBillingInvoiceArchive, expireBillingInvoiceArchives, billingInvoiceRetentionDeadline, inspectTenantPersonalData } from '@line-crm/db';
 import { invoiceArchiveInput } from './billing-invoice-archive.js';
 const NOW='2026-12-01T00:00:00.000Z';
 function setup(){
@@ -16,11 +17,12 @@ function setup(){
   return sqlite;
 }
 describe('退会した会社の個人の項目',()=>{
-  it('明示許可が無ければ変更せず、完了の印も付けない',async()=>{
-    const s=setup();const before=s.raw.prepare('SELECT * FROM tenants ORDER BY id').all();
+  it('明示許可が無くても従来の消去を完了し、個人項目は再承認の対象に残す',async()=>{
+    const s=setup();
     const result=await processTenantDataPurge({DB:s.db},{now:NOW});
-    expect(result.personalDataDisabled).toBe(true);expect(result.completed).toBe(0);
-    expect(s.raw.prepare('SELECT * FROM tenants ORDER BY id').all()).toEqual(before);
+    expect(result.personalDataDisabled).toBe(true);expect(result.completed).toBe(1);
+    expect(s.raw.prepare("SELECT name,contact_email FROM tenants WHERE id='ended'").get()).toEqual({name:'marker-name',contact_email:'marker-mail'});
+    expect((await inspectTenantPersonalData(s.db,'ended',NOW))?.targetKind).toBe('reapproval_required');
     expect((await inspectTenantPersonalData(s.db,'ended',NOW))?.rows).toBeDefined();
     s.raw.close();
   });

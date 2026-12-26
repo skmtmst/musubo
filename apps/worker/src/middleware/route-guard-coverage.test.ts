@@ -593,6 +593,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/ops/support/tickets/:id',
     'GET /api/ops/tenants',
     'GET /api/ops/tenants/:id',
+    'GET /api/ops/tenants/:tenantId/personal-data-preview',
     'GET /api/postal-code/search',
     'GET /api/recipes',
     'GET /api/recipes/:id',

@@ -1173,3 +1173,41 @@ describe('統括の請求の数の帯（保存済み請求のみ）',()=>{
     testDb.raw.exec("UPDATE staff_members SET account_scope='accounts' WHERE id='staff-1'");expect((await call('GET','/api/hq/billing/metrics')).status).toBe(403);
   });
 });
+
+describe('請求控えの通知順序',()=>{
+ it.each([[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]])('同秒の支払・失敗・返金をどの順に受けても金額が揃う %j',async(...order)=>{
+   setTenant({stripe_customer_id:'cus_archive',stripe_subscription_id:'sub_archive',plan_key:'light',plan_status:'active'});
+   const stamp=1767225600;
+   const invoice={id:'in_archive',customer:'cus_archive',subscription:'sub_archive',created:stamp,currency:'jpy',amount_due:100};
+   const events=[
+     {id:'evt_archive_failure',type:'invoice.payment_failed',created:stamp,data:{object:{...invoice,status:'open',amount_paid:0}}},
+     {id:'evt_archive_paid',type:'invoice.paid',created:stamp,data:{object:{...invoice,status:'paid',amount_paid:100,status_transitions:{paid_at:stamp}}}},
+     {id:'evt_archive_refund',type:'charge.refunded',created:stamp,data:{object:{id:'ch_archive',invoice:'in_archive',customer:'cus_archive',amount_refunded:30}}},
+   ];
+   for(const index of [...order,...order])expect((await webhook(events[index])).status).toBe(200);
+   expect(testDb.raw.prepare("SELECT amount_paid,amount_refunded,paid_at FROM billing_invoice_archives WHERE invoice_id='in_archive'").get()).toEqual({amount_paid:100,amount_refunded:30,paid_at:'2026-01-01T00:00:00.000Z'});
+ });
+ it('控えの表が無いと未完了のまま再送を待ち、復旧後に完了する',async()=>{
+   setTenant({stripe_customer_id:'cus_archive',stripe_subscription_id:'sub_archive',plan_key:'light',plan_status:'active'});
+   const event={id:'evt_archive_missing',type:'invoice.paid',created:1767225600,data:{object:{id:'in_archive',customer:'cus_archive',subscription:'sub_archive',status:'paid',amount_due:100,amount_paid:100}}};
+   testDb.raw.exec('ALTER TABLE billing_invoice_archives RENAME TO unavailable_archives');
+   expect((await webhook(event)).status).toBe(500);
+   expect(testDb.raw.prepare("SELECT summary FROM billing_events WHERE id='evt_archive_missing'").get()).toEqual({summary:'pending'});
+   testDb.raw.exec('ALTER TABLE unavailable_archives RENAME TO billing_invoice_archives');
+   expect((await webhook(event)).status).toBe(200);
+ });
+});
+
+it('日付未定の請求控えを返金通知の受信日時で確定しない',async()=>{
+ setTenant({stripe_customer_id:'cus_unknown',stripe_subscription_id:'sub_unknown',plan_key:'light',plan_status:'active'});
+ expect((await webhook({id:'evt_unknown_invoice',type:'invoice.paid',data:{object:{id:'in_unknown',customer:'cus_unknown',subscription:'sub_unknown',status:'paid',amount_paid:100,amount_due:100}}})).status).toBe(200);
+ expect((await webhook({id:'evt_unknown_refund',type:'charge.refunded',data:{object:{id:'ch_unknown',invoice:'in_unknown',customer:'cus_unknown',amount_refunded:10}}})).status).toBe(200);
+ expect(testDb.raw.prepare("SELECT invoiced_at,retain_until,amount_refunded FROM billing_invoice_archives WHERE invoice_id='in_unknown'").get()).toEqual({invoiced_at:null,retain_until:null,amount_refunded:10});
+});
+
+it('日付と通知時刻が無い請求より先に返金が届いても、正式な金額と宛名へ補完する',async()=>{
+ setTenant({stripe_customer_id:'cus_undated',stripe_subscription_id:'sub_undated',plan_key:'light',plan_status:'active'});
+ expect((await webhook({id:'evt_undated_refund',type:'charge.refunded',data:{object:{id:'ch_undated',invoice:'in_undated',customer:'cus_undated',amount_refunded:30}}})).status).toBe(200);
+ expect((await webhook({id:'evt_undated_paid',type:'invoice.paid',data:{object:{id:'in_undated',customer:'cus_undated',subscription:'sub_undated',customer_name:'正式な宛名',status:'paid',amount_due:100,amount_paid:100}}})).status).toBe(200);
+ expect(testDb.raw.prepare("SELECT amount_due,amount_paid,amount_refunded,company_name,retain_until FROM billing_invoice_archives WHERE invoice_id='in_undated'").get()).toEqual({amount_due:100,amount_paid:100,amount_refunded:30,company_name:'正式な宛名',retain_until:null});
+});

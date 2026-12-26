@@ -3,9 +3,7 @@ import { join, relative } from 'node:path';
 import { R2_KEY_REFERENCE_COLUMNS, RETENTION_TABLES } from '@line-crm/db';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { keyTextForms, processTenantDataPurge as runTenantDataPurge, PURGE_URL_REFERENCES } from './tenant-data-purge.js';
-const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
-  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
+import { keyTextForms, processTenantDataPurge, PURGE_URL_REFERENCES } from './tenant-data-purge.js';
 
 /*
  * 退会後の削除が、統括をまたいで共有している物・止まった統括の後ろの統括・
@@ -170,7 +168,7 @@ describe('退会後の削除が、共有している物と後ろの統括を守�
 
     for (const tenant of ['t1', 't2', 't3']) {
       expect(failures(tenant).length, tenant).toBeGreaterThan(0);
-      expect(failures(tenant).filter(Boolean).at(-1)).toMatchObject({ table: 'imagemap_images', failureCode: 'row_pick_mismatch' });
+      expect(failures(tenant)[0]).toMatchObject({ table: 'imagemap_images', failureCode: 'row_pick_mismatch' });
     }
     expect(purgedAt('t4')).not.toBeNull();
     expect(count('friends', "id = 'fr-t4'")).toBe(0);

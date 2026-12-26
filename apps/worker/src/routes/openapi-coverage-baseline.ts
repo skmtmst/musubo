@@ -796,6 +796,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/ops/tenants',
   'GET /api/ops/tenants/{id}',
   'GET /api/ops/tenants/{tenantId}/musubo-pricing-switch',
+  'GET /api/ops/tenants/{tenantId}/personal-data-preview',
   'GET /api/reminders',
   'GET /api/reminders/{id}',
   'GET /api/reminders/{id}/registrants',

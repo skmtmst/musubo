@@ -2,6 +2,8 @@ import {
   PERSONAL_DATA_COLUMNS, RETENTION_TABLES, PURGE_KEPT_ROWS,
   personalAssignments, personalDirtyCondition, personalTenantScope,
   tenantDueForPurgeCondition, tenantDueForPurgeParams,
+  purgeTablesChildFirst, scopePassesSharingRoot, tenantScopeCondition,
+  purgeKeepReferencedCondition, ownerTraceKeepCondition,
 } from '@line-crm/db';
 
 export interface PersonalPurgeChunk {
@@ -12,6 +14,26 @@ export interface PersonalPurgeChunk {
   deletedObjects?:number;
 }
 export type PersonalPurgePrepare=(table:string,condition:string,params:unknown[],limit:number)=>Promise<PersonalPurgeChunk|null>;
+
+/** 共有を解く途中でも、フォームを次回たどれる最後の会社との紐づけを残す。 */
+export function personalSharedLinkCondition(table:string):string {
+  if(table==='line_accounts')return ` AND NOT EXISTS (SELECT 1 FROM form_accounts link JOIN forms f ON f.id=link.form_id WHERE link.line_account_id=line_accounts.id)`;
+  if(table!=='form_accounts')return '';
+  return ` AND (NOT EXISTS (SELECT 1 FROM forms f WHERE f.id=form_accounts.form_id)
+    OR EXISTS (SELECT 1 FROM form_accounts other JOIN line_accounts other_store ON other_store.id=other.line_account_id
+      WHERE other.form_id=form_accounts.form_id AND other_store.tenant_id IS NOT
+        (SELECT tenant_id FROM line_accounts own_store WHERE own_store.id=form_accounts.line_account_id)))`;
+}
+
+const sharedPurgeTables=purgeTablesChildFirst().filter(scopePassesSharingRoot);
+/** 別実行が共有を解いた結果、先に通り過ぎた子が消せるようになったら、完了印を次回へ回す。 */
+export async function hasPendingPersonalSharedRows(db:D1Database,tenantId:string):Promise<boolean> {
+  for(const table of sharedPurgeTables){
+    const condition=tenantScopeCondition(table)+purgeKeepReferencedCondition(table)+ownerTraceKeepCondition(table);
+    if(await db.prepare(`SELECT 1 FROM ${table} WHERE ${condition} LIMIT 1`).bind(tenantId).first())return true;
+  }
+  return false;
+}
 
 export function personalPurgeTables(phase:'before'|'after'|'tenant'):string[] {
   return Object.keys(PERSONAL_DATA_COLUMNS).filter(table=>{

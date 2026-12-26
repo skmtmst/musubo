@@ -21,7 +21,7 @@ const WRITERS: Record<string, { tenants?: number; musubo_tenant_billing?: number
   'packages/db/src/musubo-tenant-billing.ts': { tenants: 1, musubo_tenant_billing: 4, note: '申し込みで新しい統括と契約の行を作り、その行を進める' },
   'packages/db/src/tenant-billing.ts': { tenants: 1, note: '契約の状態の更新。解約以外へ変える時は削除の予定と印を空にする（文は組み立て）' },
   'packages/db/src/tenant-company-contact.ts': { tenants: 1, note: '会社の連絡先だけ' },
-  'packages/db/src/tenant-data-retention.ts': { tenants: 3, note: '削除の起点・要請・消し終えた印を書く（契約の状態は書かない）' },
+  'packages/db/src/tenant-data-retention.ts': { tenants: 4, note: '削除の起点・要請・完了印と、会社ID・旧完了印一致の再処理を書く（契約の状態は書かない）' },
   'apps/worker/src/features/restaurant-payment/review-fixture.ts': { tenants: 1, note: '試験用の見本（機能の段だけ）' },
   'apps/worker/src/routes/ops.ts': { tenants: 2, note: '利用の停止・機能の段だけ' },
   'apps/worker/src/routes/staging-qa.ts': { tenants: 2, note: '検証用の統括を作る・しまう' },
