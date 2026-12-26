@@ -1290,12 +1290,6 @@
     "reason": "utility text-sm"
   },
   {
-    "file": "apps/web/src/v8/scenario-detail/scenario-detail-body.tsx",
-    "fingerprint": "836fd7dbcf847229f9e274f2a41513ba83fb4f91aaac9bc7b4fd8ce4d1621c11",
-    "count": 1,
-    "reason": "notice.module.css: .notice font-size: var(--text-label)"
-  },
-  {
     "file": "apps/web/src/v8/scenarios/delete-dialog.tsx",
     "fingerprint": "44275ca6a287e9f2cc19062099db80da77a81121dbf44a743cfb9522b4a5b7af",
     "count": 1,
