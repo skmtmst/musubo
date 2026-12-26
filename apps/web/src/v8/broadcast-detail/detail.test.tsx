@@ -385,6 +385,54 @@ describe('V8 一斉配信の詳細', () => {
     cancel.mockRestore()
   })
 
+  it('承認状態の読み直し失敗時は案内と「読み直す」を出し、送信・取消・削除を灰色＋理由で止め、閲覧のみには編集操作を出さない', async () => {
+    const onApprovalReload = vi.fn()
+    const pendingState: BroadcastApprovalState = {
+      approval: {
+        status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
+        note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: null,
+      },
+      gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+      viewer: { isApprover: false, canApprove: false, isRequester: true },
+    }
+    const approval = {
+      ...approvalProps(pendingState),
+      reloadFailed: true,
+      reloading: false,
+      onReload: onApprovalReload,
+    }
+    await render(<BroadcastDetail {...detailProps({
+      broadcast: broadcast({ status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+      approval,
+    })} />)
+
+    expect(host.textContent).toContain('承認の状態を読み直せませんでした')
+    const cancelReq = buttonText('依頼を取り消す')!
+    const remindReq = buttonText('もう一度知らせる')!
+    expect(cancelReq.getAttribute('aria-disabled')).toBe('true')
+    expect(cancelReq.hasAttribute('data-permission-locked')).toBe(true)
+    expect(remindReq.getAttribute('aria-disabled')).toBe('true')
+    expect(remindReq.hasAttribute('data-permission-locked')).toBe(true)
+    await act(async () => { cancelReq.click(); remindReq.click() })
+    expect(approval.onCancel).not.toHaveBeenCalled()
+    expect(approval.onRemind).not.toHaveBeenCalled()
+
+    await act(async () => { buttonText('読み直す')!.click() })
+    expect(onApprovalReload).toHaveBeenCalledTimes(1)
+
+    // 閲覧のみでは従来どおり変える操作を置かず、disabled ボタンも増やさない
+    access.role = 'staff'
+    rememberStaffIdentity({ role: 'staff', permissionViewKeys: ['/broadcasts', 'broadcast.result.export'] } as StaffMember)
+    await render(<BroadcastDetail {...detailProps({
+      canEdit: false,
+      broadcast: broadcast({ status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+      approval,
+    })} />)
+    expect(buttonText('依頼を取り消す')).toBeUndefined()
+    expect(document.querySelector('[aria-label="配信「未購入者フォロー」の操作"]')).toBeNull()
+    expect(buttons().filter((b) => b.disabled)).toEqual([])
+  })
+
   it('閲覧のみには変える操作を置かない（押せないボタンも残さない）。CSV は出す', async () => {
     access.role = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionViewKeys: ['/broadcasts', 'broadcast.result.export'] } as StaffMember)
