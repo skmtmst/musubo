@@ -3155,7 +3155,7 @@ html:root button:not([data-permission-locked]):not([data-part='calendar-day']):n
 
 :root { --tpl-list-state-w: 104px; }
 
-:root { --tpl-band-detail-h: 18px; --tpl-list-band-no-detail-h: 88px; --tpl-insert-icon: 16px; --tpl-insert-footer-pad: 8px 12px; }
+:root { --tpl-band-detail-h: 18px; --tpl-insert-icon: 16px; --tpl-insert-footer-pad: 8px 12px; }
 
 /* 固定V8 登録メディアの縮小見本。 */
 :root { --tpl-media-file-surface: #e9ecef; --tpl-media-video-surface: #5a6577; --tpl-media-thumbnail-icon: 40px; }
