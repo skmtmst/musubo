@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReservationBoardEntry, RestaurantClosure } from '@line-crm/shared'
 import ReservationBoard from './reservation-board'
 
@@ -430,5 +430,97 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
     expect(printedText).not.toContain(RELOAD_GUIDE)
     // 卓4行（時間×卓の紙）＋一覧25行
     expect(printedRowCount).toBe(4 + 25)
+  })
+
+  it('window.printがすぐ戻るブラウザでもafterprintまで印刷用の紙を保ち、押せないまま固まらず、afterprint不発時も次の印刷・操作・離脱で片づく', async () => {
+    const RELOAD_GUIDE =
+      'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+    // iPad Safari 等のように window.print() が afterprint を待たず即座に戻る環境を再現
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+
+    let nextRows: ReservationBoardEntry[] = [entry('古い予約A', at(DAY, '18:00'), at(DAY, '20:00'), { id: 'old-a', currentAllergy: 'えび' })]
+    let pendingResolve: ((rows: ReservationBoardEntry[]) => void) | null = null
+    const loadPrintEntries = vi.fn(() => {
+      if (pendingResolve === null && nextRows[0]?.id === 'new-b') {
+        return new Promise<ReservationBoardEntry[]>((resolve) => {
+          pendingResolve = resolve
+        })
+      }
+      return Promise.resolve(nextRows)
+    })
+
+    const view = render(
+      <ReservationBoard
+        entries={[entry('画面の予約', at(DAY, '17:00'), at(DAY, '19:00'), { id: 'screen-1' })]}
+        resources={resources}
+        dates={[DAY]}
+        loadPrintEntries={loadPrintEntries}
+        title="10月1日（木）の予約"
+        onOpen={() => {}}
+      />,
+    )
+
+    const screenPrintButton = () => within(view.container).getByRole('button', { name: '印刷' }) as HTMLButtonElement
+
+    // 1. ［印刷］を押して window.print() が即座に戻った直後も、afterprint までは紙が残り、ボタンは押せないまま固まらない
+    fireEvent.click(screenPrintButton())
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1))
+    const printButton = screenPrintButton()
+    expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('古い予約A')
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBe('true')
+    expect(printButton.disabled).toBe(false)
+    expect(printButton.getAttribute('aria-busy')).not.toBe('true')
+
+    // 2. afterprint が来たら基本どおり紙を片づける
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
+
+    // 3. afterprint が来ないまま次の［印刷］を押した時：読み込み中は古い紙を即座に消し、新しい予約だけを紙に出す
+    fireEvent.click(screenPrintButton())
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(2))
+    expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('古い予約A')
+
+    nextRows = [entry('新しい予約B', at(DAY, '19:00'), at(DAY, '21:00'), { id: 'new-b', currentAllergy: 'そば' })]
+    fireEvent.click(screenPrintButton())
+    // 読み込み開始と同時に前の紙は消える（古い予約Aが残らない）
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+    expect(pendingResolve).not.toBeNull()
+    pendingResolve!(nextRows)
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(3))
+    const nextSheet = document.querySelector('[data-reservation-print]')
+    expect(nextSheet?.textContent).toContain('新しい予約B')
+    expect(nextSheet?.textContent).not.toContain('古い予約A')
+
+    // 4. afterprint が来ないまま画面を操作（pointerdown）したら片づき、その後の Cmd+P に古い紙を出さない
+    fireEvent.pointerDown(document.body)
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
+    window.dispatchEvent(new Event('beforeprint'))
+    expect(document.querySelector('[data-reservation-print]')?.textContent?.trim()).toBe(RELOAD_GUIDE)
+    window.dispatchEvent(new Event('afterprint'))
+
+    // 5. afterprint が来ないまま keydown でも片づく
+    pendingResolve = () => {}
+    nextRows = [entry('操作確認の予約C', at(DAY, '20:00'), at(DAY, '22:00'), { id: 'new-c' })]
+    fireEvent.click(screenPrintButton())
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(4))
+    expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('操作確認の予約C')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+    // 6. afterprint が来ないまま画面を離れた時（pagehide / unmount）も紙を残さない
+    fireEvent.click(screenPrintButton())
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(5))
+    expect(document.querySelector('[data-reservation-print]')).not.toBeNull()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+    fireEvent.click(screenPrintButton())
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(6))
+    expect(document.querySelector('[data-reservation-print]')).not.toBeNull()
+    view.unmount()
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
   })
 })

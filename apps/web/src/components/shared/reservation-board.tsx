@@ -128,22 +128,45 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const [now,setNow]=useState(()=>new Date())
  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(timer)},[])
  const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printLoading,setPrintLoading]=useState(false),[printSheet,setPrintSheet]=useState<{kind:'rows';rows:ReservationBoardEntry[]}|{kind:'reload-required'}|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
- const printing=printLoading||printSheet!==null
+ const printing=printLoading
  const printRows=printSheet?.kind==='rows'?printSheet.rows:null
  const axisAnchor=useRef<HTMLButtonElement|null>(null),[axisMenu,setAxisMenu]=useState(false)
  const drag=useRef<ReservationBoardEntry|null>(null)
  const axis=onAxis?controlledAxis:localAxis
  useEffect(()=>{setLocalAxis(controlledAxis)},[controlledAxis])
- const entriesRef=useRef(entries),hasPrintLoaderRef=useRef(Boolean(loadPrintEntries)),printRunRef=useRef(0)
+ const entriesRef=useRef(entries),hasPrintLoaderRef=useRef(Boolean(loadPrintEntries)),printRunRef=useRef(0),printFrameRef=useRef(0),printStageRef=useRef<'idle'|'preparing'|'invoked'|'seen-beforeprint'>('idle')
  entriesRef.current=entries
  hasPrintLoaderRef.current=Boolean(loadPrintEntries)
+ const clearPrintSheet=useCallback(()=>{
+  cancelAnimationFrame(printFrameRef.current)
+  printStageRef.current='idle'
+  setPrintSheet(null)
+ },[])
  useEffect(()=>{
   if(paper)return
-  const start=()=>flushSync(()=>{setPrintSheet(prev=>prev??(hasPrintLoaderRef.current?{kind:'reload-required'}:{kind:'rows',rows:entriesRef.current}))})
-  const end=()=>flushSync(()=>{setPrintSheet(null)})
+  const start=()=>flushSync(()=>{
+   const stage=printStageRef.current
+   if(stage==='preparing'||stage==='invoked'){printStageRef.current='seen-beforeprint';return}
+   printStageRef.current='seen-beforeprint'
+   setPrintSheet(hasPrintLoaderRef.current?{kind:'reload-required'}:{kind:'rows',rows:entriesRef.current})
+  })
+  const end=()=>flushSync(()=>{cancelAnimationFrame(printFrameRef.current);printStageRef.current='idle';setPrintSheet(null)})
+  // afterprint が来ないブラウザでも古い紙を残さないよう、次の操作・離脱で片づける。
+  const onInteract=()=>{if(printStageRef.current==='invoked'||printStageRef.current==='seen-beforeprint')clearPrintSheet()}
+  const onPageHide=()=>{if(printStageRef.current!=='idle')flushSync(clearPrintSheet)}
   window.addEventListener('beforeprint',start);window.addEventListener('afterprint',end)
-  return ()=>{window.removeEventListener('beforeprint',start);window.removeEventListener('afterprint',end)}
- },[paper])
+  window.addEventListener('pointerdown',onInteract,true);window.addEventListener('keydown',onInteract,true)
+  window.addEventListener('pagehide',onPageHide)
+  return ()=>{
+   printRunRef.current+=1;cancelAnimationFrame(printFrameRef.current);printStageRef.current='idle'
+   window.removeEventListener('beforeprint',start);window.removeEventListener('afterprint',end)
+   window.removeEventListener('pointerdown',onInteract,true);window.removeEventListener('keydown',onInteract,true)
+   window.removeEventListener('pagehide',onPageHide)
+  }
+ },[paper,clearPrintSheet])
+ useEffect(()=>{
+  if(printStageRef.current==='invoked'||printStageRef.current==='seen-beforeprint')clearPrintSheet()
+ },[entries,axis,printContext,clearPrintSheet])
  const change=(value:ReservationAxis)=>{setLocalAxis(value);onAxis?.(value)}
  const kind=requestedKind??entries[0]?.kind??'seats'
  /* 前の日の夜から続いている予約は、日にちが変わっても盤に残す（1日だけを見る飲食の盤）。 */
@@ -199,24 +222,33 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const printBase=printRows??entries
  const printAround=axis==='resource'?(printAroundEntries??[...entries.filter(carried),...(nextDayEntries??[])]).filter(e=>!printBase.some(row=>row.id===e.id)):[]
  const printNext=printAround.filter(e=>!carried(e)),printBoard=[...printAround.filter(carried),...printBase],printList=[...printBoard,...printNext]
+ const launchPrint=(runId:number,rows:ReservationBoardEntry[])=>{
+  cancelAnimationFrame(printFrameRef.current)
+  printStageRef.current='preparing'
+  setPrintSheet({kind:'rows',rows})
+  printFrameRef.current=requestAnimationFrame(()=>{
+   printFrameRef.current=requestAnimationFrame(()=>{
+    if(printRunRef.current!==runId)return
+    printStageRef.current='invoked'
+    try{window.print()}
+    catch{if(printRunRef.current===runId)clearPrintSheet()}
+   })
+  })
+ }
  const print=async()=>{
   if(printLoading)return
   const runId=++printRunRef.current
+  cancelAnimationFrame(printFrameRef.current)
   setError('')
-  if(!loadPrintEntries){
-   setPrintSheet({kind:'rows',rows:entries})
-   requestAnimationFrame(()=>requestAnimationFrame(()=>{try{window.print()}finally{if(printRunRef.current===runId)setPrintSheet(null)}}))
-   return
-  }
-  setPrintLoading(true);setPrintSheet(null)
+  if(!loadPrintEntries){launchPrint(runId,entries);return}
+  printStageRef.current='idle';setPrintLoading(true);setPrintSheet(null)
   try{
    const loaded=await loadPrintEntries()
    if(printRunRef.current!==runId)return
-   setPrintLoading(false);setPrintSheet({kind:'rows',rows:loaded})
-   requestAnimationFrame(()=>requestAnimationFrame(()=>{try{window.print()}finally{if(printRunRef.current===runId)setPrintSheet(null)}}))
+   setPrintLoading(false);launchPrint(runId,loaded)
   }catch{
    if(printRunRef.current!==runId)return
-   setError('印刷する予約を読み込めませんでした。もう一度試してください。');setPrintLoading(false);setPrintSheet(null)
+   setError('印刷する予約を読み込めませんでした。もう一度試してください。');setPrintLoading(false);clearPrintSheet()
   }
  }
  const drop=async(resourceId:string,date:string,event:DragEvent<HTMLDivElement>)=>{

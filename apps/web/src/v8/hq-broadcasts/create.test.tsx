@@ -841,7 +841,7 @@ it('店別の再送確認は選んだ店と環境を示す', async () => {
  expect(hq.retry).not.toHaveBeenCalled()
 })
 
-it.each([true, false])('送信前に止まった店は理由の有無が%sでも人数がまだ決まらないと示す', async hasReason => {
+it.each([true, false])('送信前に止まった店で人数を確認できない時は似た文を並べず理由の文だけにする（理由有無=%s）', async hasReason => {
  params.value = new URLSearchParams('id=run-retry-unknown')
  hq.retryPreview.mockRejectedValue(new Error('通信に失敗しました'))
  const target = { ...check('a3', '名古屋店', 10), status: 'failed', totalCount: 0, successCount: 0, version: 5, retryableCount: 5, stopped: false, broadcastId: 'b-a3', failureReasons: hasReason ? [{ code: 'before_send_failed', label: '送信前に止まりました', count: 0, retryable: true }] : [] }
@@ -849,8 +849,8 @@ it.each([true, false])('送信前に止まった店は理由の有無が%sでも
  render(<HqBroadcastDetail />)
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
- expect(within(dialog).getByText('1店・人数は送る時に決まります')).toBeTruthy()
  expect(await within(dialog).findByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('人数は送る時に決まります')
  expect(dialog.textContent).not.toContain('にだけ送ります。')
  expect((dialog.textContent ?? '').match(/人数を確認できません/g)).toHaveLength(1)
  expect(within(dialog).getByRole('button',{name:'やり直す'}).hasAttribute('disabled')).toBe(true)
@@ -870,7 +870,7 @@ it('再送の確認APIが0人を返したときは「送ります」と言わず
  expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
 })
 
-it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '2店・人数は送る時に決まります']] as const)('一括再送で人数が%sの店を含むときは全店の人数を示す', async (_label, secondCount, expected) => {
+it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '送る相手の人数を確認できませんでした。']] as const)('一括再送で人数が%sの店を含むときは適切な案内を示す', async (_label, secondCount, expected) => {
  params.value = new URLSearchParams('id=run-retry-multiple')
  hq.retryPreview.mockImplementation(async (_id:string,accountId:string)=>{if(accountId==='a3'&&secondCount===0)throw new Error('確認できません');return {success:true,data:{count:accountId==='a3'?secondCount:10,token:'token-'+accountId}}})
  const target = (id: string, name: string, count: number) => ({ ...check(id, name, 10), status: count > 0 ? 'sent' : 'failed', totalCount: 10, successCount: 0, version: 5, retryableCount: count, stopped: false, broadcastId: 'b-' + id })
@@ -879,6 +879,10 @@ it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '2店
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
  expect(within(dialog).getByText(expected)).toBeTruthy()
+ if (secondCount === 0) {
+  expect(dialog.textContent).not.toContain('人数は送る時に決まります')
+  expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
+ }
 })
 
 it('停止していない配信中の店は再送の候補にしない', async () => {
@@ -891,7 +895,7 @@ it('停止していない配信中の店は再送の候補にしない', async (
  expect(screen.queryByRole('button', { name: '名古屋店のその他操作' })).toBeNull()
 })
 
-it('停止した配信の再送人数は確定前として表示する', async () => {
+it('停止した配信で人数を確認できない時は似た文を並べず理由の文だけにする', async () => {
  params.value = new URLSearchParams('id=run-retry-stopped')
  hq.retryPreview.mockRejectedValue(new Error('確認できません'))
  const target = { ...check('a3', '名古屋店', 10), status: 'sending', totalCount: 10, successCount: 0, version: 5, retryableCount: 5, stopped: true, broadcastId: 'b-a3' }
@@ -899,7 +903,9 @@ it('停止した配信の再送人数は確定前として表示する', async (
  render(<HqBroadcastDetail />)
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
- expect(within(dialog).getByText('1店・人数は送る時に決まります')).toBeTruthy()
+ expect(within(dialog).getByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('人数は送る時に決まります')
+ expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
 })
 
 it('送信済みの一時失敗は再送人数を表示する', async () => {
@@ -948,16 +954,45 @@ it('一覧と人数が違う時は確認APIの人数と対象をそのまま送�
  await waitFor(()=>expect(hq.retry).toHaveBeenCalledExactlyOnceWith('run-preview-current','a3',5,{count:13,token:'confirmed-token'}))
 })
 
-it('1店でも確認できなければ他の店も送り始めない', async () => {
+it('1店でも確認できなければ他の店も送り始めず理由の文だけにする', async () => {
  params.value=new URLSearchParams('id=run-preview-partial');retryConfirmation.current=undefined;hq.retry.mockReset()
  const target=(id:string)=>({...check(id,id==='a1'?'銀座店':'名古屋店',10),status:'failed',totalCount:0,successCount:0,version:5,retryableCount:5,stopped:false,broadcastId:'b-'+id})
  hq.get.mockResolvedValue({data:{id:'run-preview-partial',title:'結果の確認',status:'completed',version:4,scheduledAt:null,targets:[target('a1'),target('a3')]}})
  hq.retryPreview.mockImplementation(async (_id:string,accountId:string)=>{if(accountId==='a3')throw new Error('通信断');return {success:true,data:{count:10,token:'token-a1'}}})
  render(<HqBroadcastDetail />);fireEvent.click(await screen.findByRole('button',{name:/失敗した店にやり直す/}))
  const dialog=await screen.findByRole('dialog',{name:'失敗した店にやり直します'})
- expect(within(dialog).getByText('2店・人数は送る時に決まります')).toBeTruthy()
+ expect(within(dialog).getByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('人数は送る時に決まります')
  expect(within(dialog).getByRole('button',{name:'やり直す'}).hasAttribute('disabled')).toBe(true)
  await act(async()=>{await retryConfirmation.current?.()});expect(hq.retry).not.toHaveBeenCalled()
+})
+
+it('統括の再送確定を素早く二度押ししても1回しか送らない', async () => {
+ params.value = new URLSearchParams('id=run-retry-double-click')
+ retryConfirmation.current = undefined
+ const target = { ...check('a1', '銀座店', 10), status: 'failed', totalCount: 10, successCount: 0, version: 5, retryableCount: 10, stopped: false, broadcastId: 'b-a1' }
+ hq.get.mockResolvedValue({ data: { id: 'run-retry-double-click', title: '結果の確認', status: 'completed', version: 4, scheduledAt: null, targets: [target] } })
+ hq.retryPreview.mockResolvedValue({ success: true, data: { count: 10, token: 'token-a1' } })
+ let release: (value: unknown) => void = () => {}
+ hq.retry.mockReset().mockImplementation(() => new Promise(resolve => { release = resolve }))
+ render(<HqBroadcastDetail />)
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ const confirm = retryConfirmation.current!
+ expect(confirm).toBeTypeOf('function')
+ let first!: unknown
+ let second!: unknown
+ await act(async () => {
+  first = confirm()
+  second = confirm()
+  await Promise.resolve()
+ })
+ expect(hq.retry).toHaveBeenCalledTimes(1)
+ await act(async () => {
+  release({ data: {} })
+  await Promise.all([first, second])
+ })
+ expect(hq.retry).toHaveBeenCalledTimes(1)
 })
 
 it('再送確認中に人数が変わったら同じ版でも送信しない', async () => {
