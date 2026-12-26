@@ -172,7 +172,8 @@ it('workerd の D1 でも、共有のフォームとその子・住所で使う�
   expect(await count('forms', 'id = ?', 'f-shared3')).toBe(1);
   expect(await count('form_versions', 'form_id = ?', 'f-shared3')).toBe(1);
   expect(await count('form_opens', 'form_id = ?', 'f-shared3')).toBe(1);
-  expect(await count('media', 'id = ?', 'm-url3')).toBe(0);
+  // 残る共有のフォームだけが住所で使う画像は、鍵の台帳として行も残す（フォームが消える時に画像も消す）。
+  expect(await count('media', 'id = ?', 'm-url3')).toBe(1);
   expect([...objects].sort()).toEqual(['imagemaps/active3.png', 'media/url3.png']);
   expect(longest).toBeLessThan(100_000);
   expect(mostBinds).toBeLessThanOrEqual(100);

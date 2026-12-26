@@ -11,6 +11,7 @@ import {
   purgeTablesChildFirst,
   recordTenantDataPurgeAudit,
   sharedRowsKeptCondition,
+  tenantScopeConditionFor,
   recordAuditEvent,
   tenantDueForPurgeCondition,
   tenantDueForPurgeParams,
@@ -80,7 +81,10 @@ const R2_KEY_COLUMNS_BY_TABLE = R2_KEY_REFERENCE_COLUMNS.reduce<Record<string, R
 export interface UrlReferenceCheck {
   table: string;
   columns: string[];
-  /** 削除の後も残る行だけに絞る条件（行は表の名前で指す）。無ければ全ての行が残る。`purge_target` が消す統括。 */
+  /**
+   * 複数の統括にまたがって残り得る表（共有の根とその子孫）なら、消す統括の削除で選ばれない行（残る行）の条件。
+   * 行は表の名前で指し、`purge_target` が消す統括。無ければ残す記録・基盤の表で、全ての行が残る。
+   */
   rows?: string;
 }
 
@@ -103,7 +107,11 @@ function urlReferenceChecks(): { checked: UrlReferenceCheck[]; unchecked: string
   const unchecked: string[] = [];
   for (const [table, set] of columns) {
     const category = RETENTION_TABLES[table]?.category;
-    const shared = sharedRowsKeptCondition(table, '(SELECT id FROM purge_target)');
+    // 共有の根の子孫は、消す統括に紐づいた行が先に消えても残る行があるので、選ばれない行を全て確かめる
+    // （紐づきの行で絞ると、紐づきが先に消えた後に、残る共有の行の画像を消してしまう）。
+    const shared = sharedRowsKeptCondition(table, '(SELECT id FROM purge_target)')
+      ? `NOT (${tenantScopeConditionFor(table, '(SELECT id FROM purge_target)')})`
+      : null;
     if (category === 'retain' || category === 'global') checked.push({ table, columns: [...set] });
     else if (shared) checked.push({ table, columns: [...set], rows: shared });
     else unchecked.push(table);
@@ -130,6 +138,9 @@ export interface TenantDataPurgeResult {
   /** R2の削除に失敗した画像の数。メディアの鍵は次回の再試行まで保持する。 */
   failedObjects: number;
   failedTenants: number;
+  /** 消し終えた統括の残りを片付けた行と画像の数。 */
+  leftoverRows: number;
+  leftoverObjects: number;
 }
 
 // DBの生エラーには顧客情報が混ざり得るため、既知のトリガーだけ固定コードに変換する。
@@ -160,6 +171,47 @@ const DELETE_GUARD_CODES: ReadonlyArray<[string, string]> = [
 /** 文を流すその時点で、統括がまだ削除の対象か。`?` は統括IDと tenantDueForPurgeParams の3つ。 */
 const STILL_DUE = ` AND EXISTS (SELECT 1 FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')})`;
 
+/**
+ * 消し終えた統括の残り（STILL_PURGED）。消し終えた後に契約に戻ると data_purged_at は空に戻るので、
+ * 印が付いたままの統括の行は、全て消し終えた時に残した物。`?` は統括IDと今の時刻。
+ */
+const PURGED_LEFTOVER = (alias: string) => `${alias}.data_purged_at IS NOT NULL
+  AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) < julianday(?)))`;
+const STILL_PURGED = ` AND EXISTS (SELECT 1 FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${PURGED_LEFTOVER('purge_tenant')})`;
+
+/** 1回のcronで残りを片付ける、消し終えた統括の数。 */
+const LEFTOVER_TENANTS_PER_RUN = 2;
+
+/**
+ * 消し終えた統括の残りを片付ける表。複数の統括にまたがって残した行が、後から一覧の最後の統括の削除で消えると、
+ * 先に消し終えた統括の画像の台帳（鍵を持つ行）と店の行が、もう誰にも使われずに残る。それを子から順に消す。
+ * 消す時の保護（統括の印が付く表）が要る表は、消し終えた統括では印を付けられないので入れない。
+ */
+const LEFTOVER_TABLES = (() => {
+  const wanted = new Set([
+    ...R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'),
+    'line_accounts',
+  ]);
+  return purgeTablesChildFirst().filter((table) => wanted.has(table) && !GUARDED_PURGE_TABLES.has(table));
+})();
+
+/** 統括を消す回の決まり。due は保存期限の過ぎた統括を全部の表で、leftover は消し終えた統括の残りを片付ける。 */
+interface PurgePass {
+  kind: 'due' | 'leftover';
+  tables: string[];
+  /** 文を流す時点でもその統括が対象のままかを確かめる条件（先頭に AND）と、その `?` の値。 */
+  still: string;
+  stillParams: unknown[];
+}
+
+function duePass(tenantId: string, now: string): PurgePass {
+  return { kind: 'due', tables: purgeTablesChildFirst(), still: STILL_DUE, stillParams: [tenantId, ...tenantDueForPurgeParams(now)] };
+}
+
+function leftoverPass(tenantId: string, now: string): PurgePass {
+  return { kind: 'leftover', tables: LEFTOVER_TABLES, still: STILL_PURGED, stillParams: [tenantId, now] };
+}
+
 /** 条件を OR で二分木に組む。D1 の式の深さの上限に当てない。 */
 function anyOf(terms: string[]): string {
   if (terms.length === 1) return terms[0];
@@ -179,7 +231,7 @@ function jsonArrayOf(expression: string): string {
  * 鍵の列は、残す記録（retain）・ほかの統括の行も含めて全ての表を見る。
  * 住所の列は PURGE_URL_REFERENCES.checked の行（削除の後も残る行）を見る。
  */
-function keysStillUsedSql(table: string): string {
+function keysStillUsedSql(table: string, kind: PurgePass['kind']): string {
   const columnTerms = R2_KEY_REFERENCE_COLUMNS.map((entry) => {
     const self = entry.table === table ? ` AND purge_other.rowid NOT IN (SELECT r FROM purge_picked)` : '';
     const when = entry.when ? ` AND ${entry.when('purge_other')}` : '';
@@ -191,16 +243,22 @@ function keysStillUsedSql(table: string): string {
       WHERE purge_other.${entry.column} IN (SELECT k FROM purge_key_use)${when}${self})`;
   });
   // 残る行の条件は行を表の名前で指すので、別名を付けずに読む。
-  const urlTerms = PURGE_URL_REFERENCES.checked.map(({ table: other, columns, rows }) => {
+  const urlTerm = ({ table: other, columns, rows }: UrlReferenceCheck) => {
     const match = anyOf(columns.map((column) => `instr(${other}.${column}, purge_key_text.v) > 0`));
-    return `EXISTS (SELECT 1 FROM ${other} WHERE ${match}${rows ? ` AND ${rows}` : ''})`;
-  });
+    // 消し終えた統括の残りを片付ける時は、その統括の削除はもう済んでいるので、今ある行を全て確かめる。
+    return `EXISTS (SELECT 1 FROM ${other} WHERE ${match}${rows && kind === 'due' ? ` AND ${rows}` : ''})`;
+  };
+  const lasting = PURGE_URL_REFERENCES.checked.filter((entry) => !entry.rows).map(urlTerm);
+  const shared = PURGE_URL_REFERENCES.checked.filter((entry) => entry.rows).map(urlTerm);
+  // shared が 1 の鍵は、複数の統括にまたがって残る行だけが住所で使っている。その行が後で消える時に画像も消せるよう、
+  // 鍵を持つ行（台帳）を消さずに残す。
   return `WITH purge_key_use(k) AS (SELECT DISTINCT value FROM json_each(?)),
     purge_picked(r) AS (SELECT json_extract(value, '$.r') FROM json_each(?)),
     purge_key_text(k, v) AS (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)),
     purge_target(id) AS (SELECT ?)
-    SELECT k FROM purge_key_use WHERE ${anyOf(columnTerms)}
-    UNION SELECT purge_key_text.k FROM purge_key_text WHERE ${anyOf(urlTerms)}`;
+    SELECT k, 0 AS shared FROM purge_key_use WHERE ${anyOf(columnTerms)}
+    UNION SELECT purge_key_text.k, 0 FROM purge_key_text WHERE ${anyOf(lasting)}
+    UNION SELECT purge_key_text.k, 1 FROM purge_key_text WHERE ${anyOf(shared)}`;
 }
 
 /**
@@ -273,6 +331,8 @@ export async function processTenantDataPurge(
     deletedObjects: 0,
     failedObjects: 0,
     failedTenants: 0,
+    leftoverRows: 0,
+    leftoverObjects: 0,
   };
 
   // 行数の上限は統括をまたいで共有する。1回のcronの仕事量を一定に保つ。
@@ -281,7 +341,7 @@ export async function processTenantDataPurge(
     if (budget <= 0) break;
     const progress: OneTenantResult = { deletedRows: 0, deletedObjects: 0, failedObjects: 0, finished: true };
     let purged: OneTenantResult;
-    try { purged = await purgeOneTenant(env, tenant, now, budget, progress); }
+    try { purged = await purgeOneTenant(env, tenant, now, budget, progress, duePass(tenant.id, now)); }
     catch {
       progress.finished = false;
       progress.failure = { table: 'unknown', failureCode: 'unexpected_failure', r2DeletedBeforeFailure: 0 };
@@ -304,6 +364,30 @@ export async function processTenantDataPurge(
     if (purged.failure) result.failedTenants += 1;
   }
 
+  // 消し終えた統括の残りは、今回の削除で手放された物があれば片付ける。行数の上限の残りの中で行う。
+  if (budget > 0) {
+    let leftovers: TenantRetention[] = [];
+    try {
+      const found = await env.DB.prepare(`SELECT ${'id, name, plan_status, trial_ends_at, retention_anchor_at, purge_requested_at, data_purged_at'}
+        FROM tenants t WHERE ${PURGED_LEFTOVER('t')}
+          AND (EXISTS (SELECT 1 FROM line_accounts la WHERE la.tenant_id = t.id) OR EXISTS (SELECT 1 FROM hq_media h WHERE h.tenant_id = t.id))
+        ORDER BY random() LIMIT ?`).bind(now, LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
+      leftovers = found.results ?? [];
+    } catch {
+      logger.error('tenant_data_purge.leftover_list_failed');
+    }
+    for (const tenant of leftovers) {
+      if (budget <= 0) break;
+      const progress: OneTenantResult = { deletedRows: 0, deletedObjects: 0, failedObjects: 0, finished: true };
+      try { await purgeOneTenant(env, tenant, now, budget, progress, leftoverPass(tenant.id, now)); }
+      catch { logger.error('tenant_data_purge.leftover_failed'); }
+      budget -= progress.deletedRows;
+      result.leftoverRows += progress.deletedRows;
+      result.leftoverObjects += progress.deletedObjects;
+      result.failedObjects += progress.failedObjects;
+    }
+  }
+
   return result;
 }
 
@@ -321,9 +405,10 @@ async function purgeOneTenant(
   now: string,
   budget: number,
   out: OneTenantResult,
+  pass: PurgePass,
 ): Promise<OneTenantResult> {
   const startedAt = now;
-  const dueParams = [tenant.id, ...tenantDueForPurgeParams(now)];
+  const dueParams = pass.stillParams;
   const byTable: Record<string, number> = {};
   let remaining = budget;
   // 816の実行者がR2を操作中なら、台帳も参照も残して次回へ回す。
@@ -344,7 +429,7 @@ async function purgeOneTenant(
   }
 
   // 子が先、親が後。親を先に消すと子が親をたどれなくなって消し残る。
-  if (!out.failure) tables: for (const table of purgeTablesChildFirst()) {
+  if (!out.failure) tables: for (const table of pass.tables) {
     if (remaining <= 0) {
       out.finished = false;
       break;
@@ -352,13 +437,15 @@ async function purgeOneTenant(
     // 統括をまたいで使い回す行（回答フォームとその子）は、tenantScopeCondition が選ばない。
     // まだ指されている行は残す。指されたまま消すと外部キーに拒まれて止まるか、残す記録が消える。
     // 最後に、文を流すその時点でも統括が削除の対象のままかを確かめる。途中で契約に戻ったら何も消さない。
-    const condition = tenantScopeCondition(table) + purgeKeepReferencedCondition(table) + STILL_DUE;
+    const condition = tenantScopeCondition(table) + purgeKeepReferencedCondition(table) + pass.still;
     const tenantParams = [tenant.id, ...dueParams];
     const keyColumns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
     // 訂正・取り消しのように同じ表の行を指す表は、指す側から順に消すので、1文で上限に届かなくても続ける。
     const peelsInLayers = purgeTableReferencesItself(table);
     // 読んだ行を1行も消せなかった時に、読み直す回数。
     let rereads = 1;
+    // 画像の台帳として残す行。同じ回で読み直さない。
+    const ledger: number[] = [];
 
     for (;;) {
       const chunk = Math.min(ROWS_PER_STATEMENT, remaining);
@@ -374,10 +461,11 @@ async function purgeOneTenant(
         params: [...tenantParams, chunk],
       };
       let picked = 0;
+      let read = 0;
       let r2DeletedBeforeFailure = 0;
       let keptKeys: string[] = [];
       if (keyColumns.length > 0) {
-        const step = await removeImagesFirst(env, table, condition, keyColumns, tenantParams, dueParams, chunk);
+        const step = await removeImagesFirst(env, table, condition, keyColumns, tenantParams, pass, chunk, ledger);
         out.deletedObjects += step.deleted;
         r2DeletedBeforeFailure = step.deleted;
         if (step.kind === 'empty') break;
@@ -399,7 +487,16 @@ async function purgeOneTenant(
         }
         pick = step.pick;
         picked = step.rows;
+        read = step.read;
         keptKeys = step.kept;
+        if (step.ledger.length > 0) {
+          ledger.push(...step.ledger);
+          // 読んだ行が全て台帳なら消す物は無い。読んだ数が上限に届いていれば、続きを読む。
+          if (picked === 0) {
+            if (step.read < chunk) break;
+            continue;
+          }
+        }
       }
 
       let deleted: D1Result;
@@ -468,13 +565,29 @@ async function purgeOneTenant(
         }
         // ほかの行が使うので残した画像は、行の削除の後にもう一度確かめる。
         // 並んで走る別の削除がその行を先に消していれば、最後の使い手はこちらなので、ここで消す。
-        if (keptKeys.length > 0) out.deletedObjects += await removeImagesLeftBehind(env, table, keptKeys, tenant.id);
-        if (changes < picked || picked === chunk || peelsInLayers) continue;
+        if (keptKeys.length > 0) out.deletedObjects += await removeImagesLeftBehind(env, table, keptKeys, tenant.id, pass.kind);
+        if (changes < picked || read === chunk || peelsInLayers) continue;
         break;
       }
       // 上限ちょうどで切れた場合も、次の回が同じ表をもう一度見る。
       if (changes === 0 || (changes < chunk && !peelsInLayers)) break;
     }
+  }
+
+  if (pass.kind === 'leftover') {
+    // 残りの片付けは、消えた件数と止まった理由だけを監査に残す。消し終えた印はもう付いている。
+    if (out.deletedRows > 0 || out.deletedObjects > 0 || out.failure) {
+      try {
+        await recordAuditEvent(env.DB, {
+          category: 'business', action: out.failure ? 'tenant_data.purge_leftover_failed' : 'tenant_data.purge_leftover', tenantId: tenant.id,
+          actorPrincipalId: 'system:retention', targetKind: 'tenant', targetId: tenant.id,
+          result: out.failure ? 'failed' : 'success',
+          after: { ...(out.failure ?? {}), deletedRows: out.deletedRows, deletedRowsByTable: byTable, deletedObjects: out.deletedObjects },
+          retentionClass: 'security', createdAt: now,
+        });
+      } catch { logger.error('tenant_data_purge.audit_failed'); }
+    }
+    return out;
   }
 
   if (out.finished) {
@@ -531,8 +644,11 @@ interface RowPick {
 
 type ImageStep =
   | { kind: 'empty'; deleted: 0 }
-  /** kept は、ほかの行が使うので残した鍵。 */
-  | { kind: 'ready'; rows: number; pick: RowPick; deleted: number; kept: string[] }
+  /**
+   * rows は消す行の数、read は読んだ行の数。kept は、ほかの行が使うので残した鍵。
+   * ledger は、複数の統括にまたがって残る行だけが住所で使う鍵を持つので、鍵の台帳として残す行（rowid）。
+   */
+  | { kind: 'ready'; rows: number; read: number; pick: RowPick; deleted: number; kept: string[]; ledger: number[] }
   | { kind: 'stop'; failureCode?: string; failedObjects: number; deleted: 0 };
 
 /**
@@ -550,8 +666,9 @@ async function removeImagesFirst(
   condition: string,
   columns: R2KeyColumn[],
   params: unknown[],
-  dueParams: unknown[],
+  pass: PurgePass,
   chunk: number,
+  ledgerRows: number[],
 ): Promise<ImageStep> {
   // 列そのままの値（行を指し直す照合に使う）と、条件付きの列は条件に合うか、を読む。
   const reads = columns.flatMap((entry, index) => [
@@ -561,12 +678,13 @@ async function removeImagesFirst(
   const selected = await env.DB
     .prepare(
       `SELECT ${table}.rowid AS purge_rowid, ${reads.join(', ')}
-         FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?`,
+         FROM ${table} WHERE ${condition} AND ${table}.rowid NOT IN (SELECT value FROM json_each(?)) ORDER BY ${table}.rowid LIMIT ?`,
     )
-    .bind(...params, chunk)
+    .bind(...params, JSON.stringify(ledgerRows), chunk)
     .all<Record<string, string | number | null>>();
-  const rows = selected.results ?? [];
-  if (rows.length === 0) return { kind: 'empty', deleted: 0 };
+  const read = selected.results ?? [];
+  if (read.length === 0) return { kind: 'empty', deleted: 0 };
+  let rows = read;
 
   // 変数の数を増やさないよう、読んだ行は1つの JSON にまとめて渡す（1文の ? は鍵の数によらず一定）。
   const pickedJson = JSON.stringify(rows.map((row) => {
@@ -581,29 +699,42 @@ async function removeImagesFirst(
     params: [pickedJson, ...params],
   };
 
-  const keys = [...new Set(rows.flatMap((row) => columns.flatMap((entry, index) =>
-    keysOf(entry, row[`purge_c${index}`], row[`purge_w${index}`]))))];
-  if (keys.length === 0) return { kind: 'ready', rows: rows.length, pick, deleted: 0, kept: [] };
+  const keysOfRow = (row: Record<string, string | number | null>) => columns.flatMap((entry, index) =>
+    keysOf(entry, row[`purge_c${index}`], row[`purge_w${index}`]));
+  const keys = [...new Set(rows.flatMap(keysOfRow))];
+  const ready = (deleted: number, kept: string[], ledger: number[]): ImageStep =>
+    ({ kind: 'ready', rows: rows.length, read: read.length, pick: pickOf(rows), deleted, kept, ledger });
+  const pickOf = (chosen: typeof rows): RowPick => (chosen === read ? pick : {
+    sql: pick.sql,
+    params: [JSON.stringify(JSON.parse(pickedJson).filter((entry: { r: unknown }) => chosen.some((row) => row.purge_rowid === entry.r))), ...params],
+  });
+  if (keys.length === 0) return ready(0, [], []);
   if (!env.IMAGES) return { kind: 'stop', failureCode: 'r2_unavailable', failedObjects: keys.length, deleted: 0 };
 
   let inUse: Set<string>;
+  let heldByShared: Set<string>;
   try {
-    const used = await env.DB.prepare(keysStillUsedSql(table))
-      .bind(...keysStillUsedParams(keys, pickedJson, String(dueParams[0])))
-      .all<{ k: string }>();
+    const used = await env.DB.prepare(keysStillUsedSql(table, pass.kind))
+      .bind(...keysStillUsedParams(keys, pickedJson, String(pass.stillParams[0])))
+      .all<{ k: string; shared: number }>();
     inUse = new Set((used.results ?? []).map((row) => row.k));
+    heldByShared = new Set((used.results ?? []).filter((row) => row.shared === 1).map((row) => row.k));
   } catch {
     logger.error('tenant_data_purge.r2_key_check_failed');
     return { kind: 'stop', failureCode: 'r2_check_failed', failedObjects: 0, deleted: 0 };
   }
+  // 複数の統括にまたがって残る行だけが住所で使う鍵を持つ行は、鍵の台帳として残す。
+  const ledger = rows.filter((row) => keysOfRow(row).some((key) => heldByShared.has(key)));
+  if (ledger.length > 0) rows = rows.filter((row) => !ledger.includes(row));
+  const ledgerIds = ledger.map((row) => Number(row.purge_rowid));
   const unused = keys.filter((key) => !inUse.has(key));
   const kept = keys.filter((key) => inUse.has(key));
-  if (unused.length === 0) return { kind: 'ready', rows: rows.length, pick, deleted: 0, kept };
+  if (unused.length === 0) return ready(0, kept, ledgerIds);
 
-  // R2 と DB は一緒に確定できない。消す直前に、統括がまだ削除の対象かをもう一度確かめる。
+  // R2 と DB は一緒に確定できない。消す直前に、統括がまだ対象かをもう一度確かめる。
   const due = await env.DB
-    .prepare(`SELECT 1 AS due FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')}`)
-    .bind(...dueParams)
+    .prepare(`SELECT 1 AS due WHERE 1 = 1${pass.still}`)
+    .bind(...pass.stillParams)
     .first();
   if (!due) return { kind: 'stop', failedObjects: 0, deleted: 0 };
 
@@ -614,7 +745,7 @@ async function removeImagesFirst(
     logger.error('tenant_data_purge.delete_r2_objects_failed');
     return { kind: 'stop', failureCode: 'r2_delete_failed', failedObjects: unused.length, deleted: 0 };
   }
-  return { kind: 'ready', rows: rows.length, pick, deleted: unused.length, kept };
+  return ready(unused.length, kept, ledgerIds);
 }
 
 /**
@@ -622,10 +753,16 @@ async function removeImagesFirst(
  * 同じ鍵を持つ2つの削除が並んで走ると、どちらも「相手がまだ使う」と読んで残し、行だけが両方消えることがある。
  * 後から行を片付けた側がここで拾う。確かめや削除に失敗しても、行はもう消えているので止めずに記録だけ残す。
  */
-async function removeImagesLeftBehind(env: TenantDataPurgeEnv, table: string, keys: string[], tenantId: string): Promise<number> {
+async function removeImagesLeftBehind(
+  env: TenantDataPurgeEnv,
+  table: string,
+  keys: string[],
+  tenantId: string,
+  kind: PurgePass['kind'],
+): Promise<number> {
   if (!env.IMAGES) return 0;
   try {
-    const used = await env.DB.prepare(keysStillUsedSql(table))
+    const used = await env.DB.prepare(keysStillUsedSql(table, kind))
       .bind(...keysStillUsedParams(keys, '[]', tenantId))
       .all<{ k: string }>();
     const inUse = new Set((used.results ?? []).map((row) => row.k));

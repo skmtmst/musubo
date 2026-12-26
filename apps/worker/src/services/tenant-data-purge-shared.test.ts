@@ -278,7 +278,8 @@ describe('退会後の削除が、共有している物と後ろの統括を守�
     await purgeRuns({ IMAGES: bucket(objects) }, 3);
 
     expect(failures('ended')).toEqual([]);
-    expect(count('media')).toBe(0);
+    // 残る共有のフォームだけが住所で使う画像は、鍵の台帳として行も残す。全体の設定が使う画像の行は消える。
+    expect(sqlite.raw.prepare('SELECT id FROM media ORDER BY id').all()).toEqual([{ id: 'm-form' }]);
     expect([...objects].sort()).toEqual(['media/campaign.png', 'media/shared-url.png']);
   });
 
