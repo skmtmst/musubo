@@ -4,6 +4,7 @@ import { adminSessionHeaders, clearAdminSession } from './admin-session'
 import { resetAuthSelectionCleared } from './hq-navigation'
 import { clearCommonCaches } from './common-caches'
 import { forgetAuthCheck } from './auth-check-marker'
+import { clearStoreDeviceOperatorAndLock } from './store-device-operator-state'
 
 /**
  * ログアウト。共通トップバーと、統括の左下アカウントメニューが同じものを呼ぶ。
@@ -39,6 +40,7 @@ export async function logoutAndGoToLogin(loginPath: string = '/login'): Promise<
   }
   forgetStaffIdentity()
   clearAdminSession()
+  clearStoreDeviceOperatorAndLock()
   // 読み直しで中身を先に出す印も捨てる（ログアウト後に画面を出さない）。
   forgetAuthCheck()
   // 使い回していた共通の答えを捨てる（次のログインで古い権限を見せない）。

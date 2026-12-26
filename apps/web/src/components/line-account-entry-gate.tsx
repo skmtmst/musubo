@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import TargetMissing from '@/components/shared/target-missing'
 import PagePending from '@/components/templates/page-pending'
 import { markLineAccountEntryReady, resolveLineAccountEntry } from '@/lib/line-account-entry'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 
 export default function LineAccountEntryGate({ accountId, allowHandover = false, children }: {
   accountId: string
@@ -12,10 +13,11 @@ export default function LineAccountEntryGate({ accountId, allowHandover = false,
   children: ReactNode
 }) {
   const { replace } = useRouter()
+  const storeDevice = useIsStoreDevice()
   const [status, setStatus] = useState<'pending' | 'dashboard' | 'unavailable' | 'error'>('pending')
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!accountId) return
+    if (!accountId || storeDevice) return
     let active = true
     void resolveLineAccountEntry(accountId).then((result) => {
       if (!active) return
@@ -25,12 +27,15 @@ export default function LineAccountEntryGate({ accountId, allowHandover = false,
       } else setStatus(result.destination)
     }).catch(() => { if (active) setStatus('error') })
     return () => { active = false }
-  }, [accountId, allowHandover, replace, retry])
+  }, [accountId, allowHandover, replace, retry, storeDevice])
 
   useLayoutEffect(() => {
-    if (status === 'dashboard' && !allowHandover) return markLineAccountEntryReady(accountId)
-  }, [accountId, allowHandover, status])
+    if ((storeDevice || status === 'dashboard') && !allowHandover && accountId) {
+      return markLineAccountEntryReady(accountId)
+    }
+  }, [accountId, allowHandover, status, storeDevice])
 
+  if (storeDevice && accountId) return <>{children}</>
   if (status === 'dashboard') return <>{children}</>
   if (!accountId || status === 'unavailable') return <TargetMissing pageHeading={allowHandover} kind="not-found" title="登録を再開できませんでした"
     description="アカウントの状態が変わったため、LINEアカウントの一覧で確認してください。"
