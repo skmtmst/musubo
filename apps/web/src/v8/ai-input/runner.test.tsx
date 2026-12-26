@@ -21,7 +21,8 @@ const press = (trusted = true) => {
   if (trusted) Object.defineProperty(event, 'isTrusted', { value: true })
   document.querySelector('button')!.dispatchEvent(event)
 }
-const save = () => passMutationGate('POST', '/api/x')
+const pass = async (method: string, path: string) => (await passMutationGate(method, path)) ?? (() => {})
+const save = () => pass('POST', '/api/x')
 const wait = (ms = 1500) => vi.advanceTimersByTimeAsync(ms)
 let stop: () => void
 let open = true
@@ -50,7 +51,7 @@ describe('AI の入力と保存', () => {
   it('人が押した保存は1回だけ印を取り、続けて送る更新はそのまま通す', async () => {
     press()
     const done = await save()
-    ;(await passMutationGate('PUT', '/api/x/1'))('saved')
+    ;(await pass('PUT', '/api/x/1'))('saved')
     done('saved')
     await save()
     expect(api.claim).toHaveBeenCalledTimes(1)
@@ -83,9 +84,9 @@ describe('AI の入力と保存', () => {
     press()
     ;(await save())('saved')
     expect(api.settle).not.toHaveBeenCalled()
-    ;(await passMutationGate('PUT', '/api/x/1'))('failed')
+    ;(await pass('PUT', '/api/x/1'))('failed')
     expect(api.settle).toHaveBeenLastCalledWith('i', 'c', false)
-    ;(await passMutationGate('PUT', '/api/x/1'))('saved')
+    ;(await pass('PUT', '/api/x/1'))('saved')
     expect(api.settle).toHaveBeenLastCalledWith('i', 'c', true)
     expect(api.claim).toHaveBeenCalledTimes(2)
   })
@@ -110,7 +111,7 @@ describe('AI の入力と保存', () => {
   it('保存に続く更新が断られたら、知らせを残して次へ移らない', async () => {
     press()
     ;(await save())('saved')
-    ;(await passMutationGate('PUT', '/api/x/menus'))('failed')
+    ;(await pass('PUT', '/api/x/menus'))('failed')
     await wait(5000)
     expect(openNext).not.toHaveBeenCalled()
   })
@@ -175,7 +176,7 @@ describe('AI の入力と保存', () => {
     expect(fill).toHaveBeenCalledTimes(3)
     expect(openNext).not.toHaveBeenCalled()
     expect(isAutosaveHeld()).toBe(true)
-    ;(await passMutationGate('POST', '/api/x/steps'))('saved')
+    ;(await pass('POST', '/api/x/steps'))('saved')
     await wait(3000)
     expect(openNext).toHaveBeenCalledTimes(1)
   })
