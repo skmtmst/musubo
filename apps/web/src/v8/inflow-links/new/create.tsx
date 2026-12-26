@@ -195,28 +195,39 @@ function InflowCreate() {
     )
     /* 候補は今のアカウントだけ（別アカウントの同名タグを混ぜない）。 */
     const accountParams = selectedAccountId ? { accountId: selectedAccountId } : undefined
+    const statusOf = (result: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus =>
+      result.status === 'fulfilled' && result.value.success ? 'ready' : result.status === 'rejected' && isForbidden(result.reason) ? 'forbidden' : 'error'
+    /* タグ・シナリオ・テンプレートの欄は、届いた種類から選べるようにする（ほかの口の返事を待たせない）。発行は全部そろうまで止めたまま。 */
+    const arrive = <T extends { success: boolean }>(request: Promise<T>, kind: 'tag' | 'scenario' | 'template', apply: (value: T) => void) => {
+      void Promise.allSettled([request]).then(([result]) => {
+        if (cancelled) return
+        if (result.status === 'fulfilled' && result.value.success) apply(result.value)
+        setKindStatus((now) => ({ ...now, [kind]: statusOf(result) }))
+      })
+      return request
+    }
+    const tagsRequest = arrive(api.tags.list(accountParams), 'tag', (value) => { if (value.success) setTags(value.data) })
+    const scenariosRequest = arrive(api.scenarios.list(accountParams), 'scenario', (value) => { if (value.success) setScenarios(value.data) })
+    const templatesRequest = arrive(api.templates.list(undefined, selectedAccountId ?? undefined), 'template', (value) => { if (value.success) setTemplates(value.data as unknown as Template[]) })
+    /* 追加先のグループ・タグのまとまり・フォルダも、届いたものから並べる。 */
+    const receive = <T extends { success: boolean }>(request: Promise<T>, apply: (value: T) => void) => {
+      void Promise.allSettled([request]).then(([result]) => {
+        if (!cancelled && result.status === 'fulfilled' && result.value.success) apply(result.value)
+      })
+      return request
+    }
     void Promise.allSettled([
-      api.tags.list(accountParams),
-      api.scenarios.list(accountParams),
-      poolsRequest,
-      api.templates.list(undefined, selectedAccountId ?? undefined),
-      api.tagGroups.list(selectedAccountId),
-      api.entryRouteGenres.list(),
+      tagsRequest,
+      scenariosRequest,
+      receive(poolsRequest, (value) => { if (value.success) setPools(value.data) }),
+      templatesRequest,
+      receive(api.tagGroups.list(selectedAccountId), (value) => { if (value.success) setTagGroups(value.data) }),
+      receive(api.entryRouteGenres.list(), (value) => { if (value.success) setGenres(value.data) }),
     ]).then(([t, s, p, tp, tg, g]) => {
       if (cancelled) return
       setCandidatesLoading(false)
-      const statusOf = (result: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus =>
-        result.status === 'fulfilled' && result.value.success ? 'ready' : result.status === 'rejected' && isForbidden(result.reason) ? 'forbidden' : 'error'
-      setKindStatus({ tag: statusOf(t), template: statusOf(tp), scenario: statusOf(s) })
-      // 「使える」と知らせた種類は、ほかの口が失敗しても候補を入れる（使えるのに空で「今は選べません」と出さない）。
-      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
-      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
-      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       const required=[t,s,tp,tg,g]
       if(required.some(result=>result.status==='rejected'||!result.value.success)||p.status==='rejected'||(!p.value.success&&p.value.error!=='feature_disabled')){setCandidatesError(true);return}
-      if (tg.status === 'fulfilled' && tg.value.success) setTagGroups(tg.value.data)
-      if (p.status === 'fulfilled' && p.value.success) setPools(p.value.data)
-      if (g.status === 'fulfilled' && g.value.success) setGenres(g.value.data)
     })
     return () => { cancelled = true }
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。

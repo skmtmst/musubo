@@ -217,6 +217,10 @@ describe('画面のボタンを指して聞く', () => {
     document.body.append(main)
     return button
   }
+  /** 本物のブラウザと同じ順で返す。むすぼんの覆いも、その外側の枠も、下のボタンより上にある。 */
+  const putUnder = (element: Element) => {
+    document.elementsFromPoint = () => [...[...document.querySelectorAll('[data-musubot], [data-musubot] *')].reverse(), element]
+  }
   const startPointing = async () => {
     show()
     await open()
@@ -227,7 +231,7 @@ describe('画面のボタンを指して聞く', () => {
     const send = pageButton('かんたんに送る')
     const pressed = vi.fn()
     send.addEventListener('click', pressed)
-    document.elementFromPoint = () => send
+    putUnder(send)
     await startPointing()
     fireEvent.click(screen.getByTestId('musubot-cover'), { clientX: 10, clientY: 10 })
     const log = await screen.findByRole('log')
@@ -240,7 +244,7 @@ describe('画面のボタンを指して聞く', () => {
     const send = pageButton('かんたんに送る')
     const pressed = vi.fn()
     send.addEventListener('click', pressed)
-    document.elementFromPoint = () => send
+    putUnder(send)
     await startPointing()
     fireEvent.click(screen.getByTestId('musubot-cover'), { clientX: 10, clientY: 10 })
     expect(screen.queryByTestId('musubot-cover')).toBeNull()
@@ -254,7 +258,7 @@ describe('画面のボタンを指して聞く', () => {
 
   it('行に出ているお客さまの名前や言葉は、問い合わせに書かない', async () => {
     const row = pageButton('見本花子 昨日の施術のことで')
-    document.elementFromPoint = () => row
+    putUnder(row)
     await startPointing()
     fireEvent.click(screen.getByTestId('musubot-cover'), { clientX: 10, clientY: 10 })
     const go = await screen.findByRole('button', { name: 'お問い合わせページを開く' })
@@ -276,7 +280,7 @@ describe('画面のボタンを指して聞く', () => {
 
   it('説明の無いボタンは、無いと言って問い合わせへ案内する', async () => {
     const unknown = pageButton('まだ説明の無い新しいボタン')
-    document.elementFromPoint = () => unknown
+    putUnder(unknown)
     await startPointing()
     fireEvent.click(screen.getByTestId('musubot-cover'), { clientX: 10, clientY: 10 })
     expect(await screen.findByText(/このボタンの説明は、まだ用意できていません/)).toBeTruthy()

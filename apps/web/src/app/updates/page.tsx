@@ -88,7 +88,7 @@ export default function UpdatesPage() {
         </>
       )}
       {state.kind === 'error' && (
-        <Notice tone="warn" className="mb-4">
+        <Notice tone="warn">
           {state.message}
         </Notice>
       )}

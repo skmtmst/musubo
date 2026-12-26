@@ -36,7 +36,7 @@ beforeEach(async()=>{
  rows.length=0;
 });
 afterEach(async()=>{db.raw.close();vi.unstubAllGlobals();await runtime?.dispose();runtime=undefined;});
-const budgets:Record<string,number>={initial:10,initialMine:10,week:7,courseWeek:8,link:8,day:8,courses:8,hold:10,confirm:11,courseHold:10,courseConfirm:12,mine:7,reschedule:9,cancel:8,waitlist:12};
+const budgets:Record<string,number>={initial:10,initialMine:10,week:7,courseWeek:8,link:8,day:8,courses:8,hold:10,confirm:11,courseHold:10,courseConfirm:12,mine:7,mineOne:7,reschedule:9,cancel:8,waitlist:12};
 it('keeps every customer operation within its D1 round-trip budget',async()=>{
  const request=async(operation:string,path:string,body?:unknown)=>{
   counter.reset();const before=performance.now();
@@ -62,6 +62,7 @@ it('keeps every customer operation within its D1 round-trip budget',async()=>{
  const held=await request('hold','/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'speed-request'});
  const confirmed=await request('confirm',`/api/liff/restaurant/reservations/${held.id}/confirm`,{expectedVersion:held.version});
  await request('mine','/api/liff/restaurant/reservations?storeId=store');
+ await request('mineOne',`/api/liff/restaurant/reservations?storeId=store&id=${held.id}`);
  const moved=await request('reschedule',`/api/liff/restaurant/reservations/${held.id}/reschedule`,{expectedVersion:confirmed.version,startsAt:date+'T04:00:00Z',guestCount:2});
  await request('cancel',`/api/liff/restaurant/reservations/${held.id}/cancel`,{expectedVersion:moved.version});
  const courseHeld=await request('courseHold','/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,courseId:'course',requestId:'course-speed-request'});

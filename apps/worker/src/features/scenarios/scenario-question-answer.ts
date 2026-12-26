@@ -18,7 +18,10 @@ import {
   parseScenarioVersionActions,
   parseScenarioVersionSteps,
   jstNow,
-  setFriendFieldValue,
+  abortFieldWriteUnless,
+  friendFieldValueStatements,
+  ownedResourceCondition,
+  sameTenantResourceCondition,
   validateFriendFieldValue,
   type PinnedScenarioAction,
   type ScenarioVersion,
@@ -34,6 +37,7 @@ import {
   type QuestionStepRef,
   type ScenarioQuestionChoice,
 } from './scenario-question.js'
+import { sendScenarioMessages } from '../../services/scenario-send.js'
 import { acquireWorkflow, type WorkflowExecution } from '../../services/workflow-execution.js'
 import { stableWebhookStepId } from '../../services/incoming-webhook-receipts.js'
 import { runActionRows, pinnedActionsToRows, runScenarioOp } from './scenario-actions.js'
@@ -142,7 +146,7 @@ export async function handleQuestionAnswer(
       const {expandSendCommonVars}=await import('../../services/interpolation-context.js')
       const expanded=await expandSendCommonVars(db,text,{kind:'scenario',id:target.versionStepId ?? input.stepId},
         {lineAccountId:accountId,friendId:friend.id})
-      result.replyTokenConsumed=await sendReply(lineClient,friend,replyToken,expanded)
+      result.replyTokenConsumed=await sendRepeatReply(db,target.scenarioId,lineClient,friend,replyToken,expanded)
     } catch { /* The accepted first choice and its remaining work stay intact. */ }
     return result
   }
@@ -161,6 +165,8 @@ export async function executeQuestionAnswer(
   db:D1Database,execution:WorkflowExecution,lineClient:LineClient,
   friend:{id:string;line_user_id:string},target:ResolvedAnswerTarget,choiceIndex:number,
   replyToken:string|undefined,resuming:boolean,operatorMailEnv?:Env['Bindings'],
+  /** お客さまが押した時刻。やり直しでも元の時刻を使う。 */
+  answeredAt=execution.occurredAt,
 ):Promise<boolean> {
   const question=parseQuestion(target.questionJson)
   if(!question || !question.choices[choiceIndex]) { await execution.fail();throw new Error('answer_snapshot_invalid') }
@@ -168,14 +174,15 @@ export async function executeQuestionAnswer(
   const executorDependencies = resuming && operatorMailEnv
     ? { credentialEncryptionKey: operatorMailEnv.LINE_CREDENTIAL_ENCRYPTION_KEY, operatorMailEnv }
     : { resolveLineAccessToken: async () => 'existing-client', createLineClient: () => lineClient }
+  const owner={scenarioId:target.scenarioId}
   let failed=false,consumed=false
   const stage=async(key:string,work:(owned:D1Database)=>Promise<unknown>)=>{
     try { await execution.step(key,()=>work(execution.mutationDb(key)),{maxAttempts:50}) }
     catch { failed=true }
   }
   for(const id of choice.addTagIds ?? []) await stage(`tag:add:${id}`,async owned=>{
-    if(!await isResourceInScenarioAccount(db,'tag',id,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await attachTagAndFireSideEffects(owned,friend.id,id)
+    const tag=await attachTagAndFireSideEffects(owned,friend.id,id,undefined,ownedResourceCondition('tag',id,owner,friend.id))
+    if(tag.refused) throw new Error('answer_resource_unavailable')
   })
   if(choice.scoreChange) await stage('tap-extra-score',async owned=>{
     const accountId=execution.ref.scopeId === 'line:default' ? null : execution.ref.scopeId.slice('line:'.length)
@@ -183,8 +190,8 @@ export async function executeQuestionAnswer(
     await applyTapExtras(owned,friend.id,accountId,{scoreChange:choice.scoreChange},execution.ref.subjectId)
   })
   for(const id of choice.removeTagIds ?? []) await stage(`tag:remove:${id}`,async owned=>{
-    if(!await isResourceInScenarioAccount(db,'tag',id,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await detachTagAndFireSideEffects(owned,friend.id,id,`${execution.sourceEventId}:remove:${id}`)
+    const tag=await detachTagAndFireSideEffects(owned,friend.id,id,`${execution.sourceEventId}:remove:${id}`,ownedResourceCondition('tag',id,owner,friend.id))
+    if(tag.refused) throw new Error('answer_resource_unavailable')
   })
   if(choice.field?.fieldId) await stage('field',async owned=>{
     if(!(await validateScenarioActionReferences(db,target.scenarioAccountId,'friend_field',{fieldId:choice.field!.fieldId})).ok) throw new Error('answer_resource_unavailable')
@@ -192,11 +199,12 @@ export async function executeQuestionAnswer(
     if(!field) throw new Error('answer_resource_unavailable')
     const checked=validateFriendFieldValue(field,choice.field!.value ?? '')
     if(!checked.ok) throw new Error('answer_value_invalid')
-    await setFriendFieldValue(owned,{friendId:friend.id,fieldId:field.id,value:checked.value,updatedBy:'scenario',field})
+    await owned.batch([abortFieldWriteUnless(owned,field.id,sameTenantResourceCondition('friend_field',field.id,owner,friend.id)),
+      ...friendFieldValueStatements(owned,{friendId:friend.id,fieldId:field.id,value:checked.value,updatedBy:'scenario',field})])
   })
   if(choice.behavior==='scenario' && choice.scenario) await stage('scenario',async owned=>{
     if(choice.scenario!.scenarioId && !await isResourceInScenarioAccount(db,'scenario',choice.scenario!.scenarioId,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
-    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!)
+    await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!,(id)=>ownedResourceCondition('scenario',id,owner,friend.id))
   })
   if (choice.behavior === 'action') {
     for (const [index, action] of (choice.actions ?? []).entries()) {
@@ -210,8 +218,8 @@ export async function executeQuestionAnswer(
           const outcome = row.action_type === 'notify_staff'
             ? await runAutoReplyAction(owned, row, friend.id, { lineAccountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`, env: operatorMailEnv })
             : await runActionRows(owned, [row as import('./scenario-actions.js').ScenarioActionRow], friend.id, {
-                fires: 'pinned', accountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`,
-                executorDependencies,
+                fires: 'pinned', accountId: target.scenarioAccountId, referenceOwner: { ...owner, ownerAccountId: target.scenarioAccountId }, sourceEventId: `${execution.sourceEventId}:${key}`,
+                customerReceivedAt: answeredAt, executorDependencies,
               })
           if (outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
           return outcome
@@ -234,7 +242,7 @@ export async function executeQuestionAnswer(
     && (a.choice_index ?? null)===choiceIndex)) await stage(`action:${action.id}`,async owned=>{
       const references=await validateScenarioActionReferences(db,target.scenarioAccountId,action.action_type,JSON.parse(action.config_json))
       if(!references.ok)throw new Error('answer_resource_unavailable')
-      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,sourceEventId:execution.sourceEventId,executorDependencies})
+      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,referenceOwner:{...owner,ownerAccountId:target.scenarioAccountId},sourceEventId:execution.sourceEventId,customerReceivedAt:answeredAt,executorDependencies})
       if(outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
       return outcome
     })
@@ -245,8 +253,11 @@ export async function executeQuestionAnswer(
       const text=await expandSendCommonVars(db,choice.reply,{kind:'scenario',id:target.versionStepId ?? target.logLiveStepId ?? target.scenarioId},
         {lineAccountId:target.scenarioAccountId,friendId:friend.id})
       await execution.step('reply_attempt',async()=>({attempted:true}))
-      if(replyToken) { consumed=true;await lineClient.replyMessage(replyToken,[{type:'text',text}]) }
-      else await lineClient.pushMessage(friend.line_user_id,[{type:'text',text}],await stableWebhookStepId(execution.sourceEventId,'reply'))
+      consumed=Boolean(replyToken)
+      const sent=await sendScenarioMessages(db,{scenarioId:target.scenarioId,friendId:friend.id},[{type:'text',text}],replyToken
+        ? {via:'reply',client:lineClient,replyToken}
+        : {via:'push',client:lineClient,to:friend.line_user_id,retryKey:await stableWebhookStepId(execution.sourceEventId,'reply')})
+      if(!sent) { consumed=false;throw new Error('answer_recipient_unavailable') }
       await execution.step('reply_confirmed',async()=>({accepted:true}))
     }catch { failed=true }
   }
@@ -262,7 +273,7 @@ export async function resumeQuestionAnswer(db:D1Database,input:{
   const ref={scopeId:input.scopeId,processKind:'question_answer',subjectId:input.executionId,stepKey:'__run'}
   const root=await getWorkflowStep(db,ref)
   if(!root?.input_json) throw new Error('answer_not_found')
-  const snapshot=JSON.parse(root.input_json) as {friendId:string;target:ResolvedAnswerTarget;choiceIndex:number}
+  const snapshot=JSON.parse(root.input_json) as {friendId:string;target:ResolvedAnswerTarget;choiceIndex:number;answeredAt?:string}
   const friend=await db.prepare('SELECT id,line_platform_user_id AS line_user_id,line_account_id FROM friends WHERE id=?').bind(snapshot.friendId)
     .first<{id:string;line_user_id:string;line_account_id:string|null}>()
   if(!friend || `line:${friend.line_account_id ?? 'default'}`!==input.scopeId || (snapshot.target.scenarioAccountId!==null && snapshot.target.scenarioAccountId!==friend.line_account_id))
@@ -306,19 +317,19 @@ export async function resumeQuestionAnswer(db:D1Database,input:{
   await execution.db.prepare(`UPDATE workflow_steps SET status='pending',attempt_count=0,next_attempt_at=NULL,error_code=NULL
     WHERE scope_id=? AND process_kind=? AND subject_id=? AND step_key!='__run' AND status IN ('failed','exhausted')`)
     .bind(ref.scopeId,ref.processKind,ref.subjectId).run()
-  await executeQuestionAnswer(db,execution,input.lineClient,friend,snapshot.target,snapshot.choiceIndex,undefined,true,input.operatorMailEnv)
+  await executeQuestionAnswer(db,execution,input.lineClient,friend,snapshot.target,snapshot.choiceIndex,undefined,true,input.operatorMailEnv,snapshot.answeredAt)
   return true
   }catch(error){await execution.fail();throw error}
 }
 
 /** 工程の受領記録がない押下は、人が照合するまで送達不明として扱う。 */
 export async function registerLegacyQuestionAnswers(db:D1Database,scenarioId:string,canSee:(accountId:string|null)=>Promise<boolean>):Promise<void>{
-  const logs=await db.prepare(`SELECT m.friend_id,m.content,f.line_account_id FROM messages_log m
+  const logs=await db.prepare(`SELECT m.friend_id,m.content,COALESCE(m.line_event_at,m.created_at) AS answered_at,f.line_account_id FROM messages_log m
     JOIN friends f ON f.id=m.friend_id WHERE m.source='postback' AND m.direction='incoming' AND m.content LIKE 'sq:%'
       AND (EXISTS(SELECT 1 FROM scenario_steps st WHERE st.id=m.scenario_step_id AND st.scenario_id=?)
         OR EXISTS(SELECT 1 FROM scenario_versions sv WHERE sv.scenario_id=? AND m.scenario_version_step_id LIKE sv.id || ':%'))
     ORDER BY m.created_at,m.id LIMIT 100`).bind(scenarioId,scenarioId)
-    .all<{friend_id:string;content:string;line_account_id:string|null}>()
+    .all<{friend_id:string;content:string;answered_at:string;line_account_id:string|null}>()
   for(const log of logs.results){
     if(!await canSee(log.line_account_id))continue
     const parsed=parseQuestionPostback(log.content)
@@ -331,7 +342,7 @@ export async function registerLegacyQuestionAnswers(db:D1Database,scenarioId:str
     const subjectId=await stableWebhookStepId(`question:${accountId}:${log.friend_id}:${target.versionStepId ?? target.logLiveStepId}`,
       String(question.tapMode==='single'?'single':parsed.choiceIndex))
     await ensureWorkflowStep(db,{scopeId:`line:${accountId ?? 'default'}`,processKind:'question_answer',subjectId,stepKey:'__run'},
-      {status:'unknown',maxAttempts:50,input:{friendId:log.friend_id,target,choiceIndex:parsed.choiceIndex}})
+      {status:'unknown',maxAttempts:50,input:{friendId:log.friend_id,target,choiceIndex:parsed.choiceIndex,answeredAt:log.answered_at}})
   }
 }
 
@@ -476,19 +487,19 @@ async function logPostback(
   }
 }
 
-async function sendReply(
+async function sendRepeatReply(
+  db: D1Database,
+  scenarioId: string,
   lineClient: LineClient,
-  friend: { line_user_id: string },
+  friend: { id: string; line_user_id: string },
   replyToken: string | undefined,
   text: string,
 ): Promise<boolean> {
   try {
-    if (replyToken) {
-      await lineClient.replyMessage(replyToken, [{ type: 'text', text }])
-      return true
-    }
-    await lineClient.pushMessage(friend.line_user_id, [{ type: 'text', text }])
-    return false
+    const sent = await sendScenarioMessages(db, { scenarioId, friendId: friend.id }, [{ type: 'text', text }], replyToken
+      ? { via: 'reply', client: lineClient, replyToken }
+      : { via: 'push', client: lineClient, to: friend.line_user_id })
+    return Boolean(sent && replyToken)
   } catch (err) {
     logger.error("services_scenario_question_answer_failed")
     return false

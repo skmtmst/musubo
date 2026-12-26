@@ -165,6 +165,11 @@ export function readDraftSettings(
   };
 }
 
+/** リマインダ全体と各通の、絞り込みの条件を全部。 */
+export const reminderConditions = (settings: ReminderDraftSettings): SegmentCondition[] =>
+  [settings.targetCondition, ...settings.steps.map((step) => step.targetCondition)]
+    .filter((condition) => !isEmptySegmentCondition(condition as never)) as SegmentCondition[];
+
 export async function validateReminderDraftReferences(
   db: D1Database,
   settings: ReminderDraftSettings,
@@ -178,18 +183,20 @@ export async function validateReminderDraftReferences(
   }
   // 保存時に形は見ているが、公開・検証・送信の口でも組み立て直す。
   // 壊れた条件のまま数えると「誰もいない」と見え、公開へ進めてしまう。
-  if (!isEmptySegmentCondition(settings.targetCondition as never)) {
-    const emptyTier = findEmptyMemberTierIssue(settings.targetCondition as SegmentCondition);
+  const conditions = reminderConditions(settings);
+  if (conditions.length > 0) {
+    const emptyTier = conditions.map((condition) => findEmptyMemberTierIssue(condition)).find((issue) => issue !== null);
     if (emptyTier) return emptyTier.error;
     try {
-      buildPublicSegmentQuery(settings.targetCondition as never);
+      for (const condition of conditions) buildPublicSegmentQuery(condition as never);
     } catch {
       return '対象の条件を読めません';
     }
     const condRef = await validateConditionReferences(
       db,
       settings.lineAccountId,
-      settings.targetCondition as SegmentCondition,
+      // 通の数だけ問い合わせを増やさないよう、1つの条件にまとめて調べる。
+      { operator: 'AND', rules: [], groups: conditions },
       undefined,
       options,
     );

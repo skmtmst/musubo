@@ -44,6 +44,7 @@ vi.mock('@/components/shared/select', () => ({
   ),
 }))
 vi.mock('@/lib/api', () => ({
+  ApiError: class extends Error { status = 0 },
   api: {
     folders: { list: emptyList },
     broadcastMessageAssets: {

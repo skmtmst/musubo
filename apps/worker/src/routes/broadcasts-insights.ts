@@ -20,7 +20,7 @@ import { scopeSegmentQuery } from '../services/segment-query-scope.js';
 import { ACCOUNT_KEYS } from '../middleware/feature-body-accounts.js';
 import { ACCOUNT_QUERY_KEYS } from '../middleware/tenant-scope.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
-import { canAccessBroadcast, failedBreakdown, ACCOUNT_ACCESS_ERROR } from './broadcasts-definition.js';
+import { canAccessBroadcast, countRetryableUnsent, failedBreakdown, ACCOUNT_ACCESS_ERROR } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_broadcasts_id_insight_1 = async (c: Context<Env, "/api/broadcasts/:id/insight">) => {
@@ -465,10 +465,11 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
    * `successCount` だけだと「残りは失敗」と読めてしまい、送達不明の相手を
    * 再送してよいものと誤解させる。
    */
-  const [ledger, breakdown, retryableCount] = await Promise.all([
+  const [ledger, breakdown, retryableCount, retryableUnsent] = await Promise.all([
     countBroadcastLedger(c.env.DB, id),
     failedBreakdown(c.env.DB, id),
     countRetryableRecipients(c.env.DB, id),
+    countRetryableUnsent(c.env.DB, id),
   ]);
   const ledgerRows = ledger.sent + ledger.failed + ledger.unknown + ledger.claimed;
   const displayStatus = deriveBroadcastDisplayStatus({
@@ -499,7 +500,7 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
         failedTemporary: breakdown.temporary,
         failedPermanent: breakdown.permanent,
         unknown: ledger.unknown,
-        inFlight: Math.max(0, ledger.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+        inFlight: Math.max(0, ledger.claimed - retryableUnsent),
         retryableCount,
       },
       perAccountStats,

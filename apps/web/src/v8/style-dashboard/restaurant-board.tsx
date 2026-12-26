@@ -20,6 +20,7 @@ import { jstDayStartIso } from '@/lib/jst-datetime'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import {
   restaurantTestApi,
+  type RestaurantClosure,
   type RestaurantMenuItem,
   type RestaurantReservation,
   type RestaurantTable,
@@ -101,7 +102,7 @@ export function RestaurantTimeTableBoard({
   const [retryCount, setRetryCount] = useState(0)
   const baseScope = JSON.stringify([accountId, storeId, date])
   const fetchScope = JSON.stringify([accountId, storeId, date, revision, retryCount])
-  const [dayState, setDayState] = useState<{ baseScope: string; rows: RestaurantReservation[] } | null>(null)
+  const [dayState, setDayState] = useState<{ baseScope: string; rows: RestaurantReservation[]; closures: RestaurantClosure[] } | null>(null)
   const [dayError, setDayError] = useState<{ baseScope: string; error: unknown } | null>(null)
   const [detailTarget, setDetailTarget] = useState<{ baseScope: string; id: string } | null>(null)
   const [working, setWorking] = useState(false)
@@ -123,7 +124,11 @@ export function RestaurantTimeTableBoard({
           if (!current) return
           if (!Array.isArray(res.data?.reservations)) throw new Error('予約を読み込めませんでした')
           setDayError(null)
-          setDayState({ baseScope, rows: res.data.reservations })
+          setDayState({
+            baseScope,
+            rows: res.data.reservations,
+            closures: Array.isArray(res.data?.closures) ? res.data.closures : [],
+          })
         })
         .catch((error) => {
           if (current) setDayError({ baseScope, error })
@@ -329,6 +334,8 @@ export function RestaurantTimeTableBoard({
           entries={entries}
           nextDayEntries={nextDayEntries}
           printAroundEntries={printAroundEntries}
+          openingHours={night.openingHours}
+          closures={hasFreshRows ? dayState?.closures : undefined}
           resourceNames={Object.fromEntries(
             columns.map((t) => [t.id, t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]),
           )}

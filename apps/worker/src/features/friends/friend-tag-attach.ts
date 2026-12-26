@@ -1,6 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import { detachTagWithReceipt, emitTagChange } from './friend-tag-events.js';
 import {
+  conditionHolds,
   enrollFriendInScenario,
   jstNow,
   enqueueMileageEvent,
@@ -17,6 +18,7 @@ import {
   friendTagSideEffectOpenStatements,
   FRIEND_TAG_SIDE_EFFECT_STEPS,
   type FriendTagSideEffectStep,
+  type WriteCondition,
 } from '@line-crm/db';
 import { recordConversionSourceEvent } from '@line-crm/db';
 
@@ -279,17 +281,19 @@ export async function attachTagAndFireSideEffects(
   friendId: string,
   tagId: string,
   push?: ImmediatePushContext,
-): Promise<{ added: boolean }> {
+  onlyIf?: WriteCondition,
+): Promise<{ added: boolean; refused?: boolean }> {
   const assignedAt = jstNow();
   // 付与と工程宣言を1つのbatchへ入れる。中断・保存失敗で台帳なしの新規タグを残さない。
   const results = await db.batch([
-    db.prepare(`INSERT OR IGNORE INTO friend_tags(friend_id,tag_id,assigned_at) VALUES (?,?,?)`)
-      .bind(friendId,tagId,assignedAt),
+    db.prepare(`INSERT OR IGNORE INTO friend_tags(friend_id,tag_id,assigned_at) ${onlyIf ? `SELECT ?,?,? WHERE ${onlyIf.sql}` : 'VALUES (?,?,?)'}`)
+      .bind(friendId,tagId,assignedAt,...(onlyIf?.binds ?? [])),
     ...friendTagSideEffectOpenStatements(db,{friendId,tagId,assignedAt},true),
   ]);
   const result = results[0];
   const added = (result.meta?.changes ?? 0) > 0;
 
+  if (!added && onlyIf && !await conditionHolds(db, onlyIf)) return { added: false, refused: true };
   if (!added) {
     // 付与は前に済んでいる。前回落ちたままの工程があれば、それだけ走り直す。
     // 台帳に未了が無ければ何も走らないので、従来どおり静かに戻る。
@@ -338,14 +342,15 @@ export async function detachTagAndFireSideEffects(
   friendId: string,
   tagId: string,
   sourceEventId?: string,
-): Promise<{ removed: boolean }> {
-  if (sourceEventId) return detachTagWithReceipt(db, friendId, tagId, sourceEventId);
+  onlyIf?: WriteCondition,
+): Promise<{ removed: boolean; refused?: boolean }> {
+  if (sourceEventId) return detachTagWithReceipt(db, friendId, tagId, sourceEventId, onlyIf);
   const result = await db
-    .prepare(`DELETE FROM friend_tags WHERE friend_id = ? AND tag_id = ?`)
-    .bind(friendId, tagId)
+    .prepare(`DELETE FROM friend_tags WHERE friend_id = ? AND tag_id = ?${onlyIf ? ` AND ${onlyIf.sql}` : ''}`)
+    .bind(friendId, tagId, ...(onlyIf?.binds ?? []))
     .run();
   const removed = (result.meta?.changes ?? 0) > 0;
-  if (!removed) return { removed: false };
+  if (!removed) return { removed: false, refused: Boolean(onlyIf && !await conditionHolds(db, onlyIf)) };
 
   await emitTagChange(db, friendId, tagId, 'remove', crypto.randomUUID());
   return { removed: true };

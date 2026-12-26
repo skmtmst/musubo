@@ -145,11 +145,11 @@ export function LinePreviewMessage({ accountName, avatar, time, children, direct
   const sample = typeof children === 'string' ? fillPreviewSample(children, tokenNames) : null
   const body = sample ? sample.text : children
   const sampleNote = sample ? previewSampleNote(sample.kinds) : null
-  if (direction === 'outgoing') return <div className={styles.outgoingRow}>
+  if (direction === 'outgoing') return <div className={styles.outgoingRow} data-line-preview-part="message">
     {time ? <span className={styles.messageTime}>{time}</span> : null}
     <div className={styles.outgoingBubble}>{body}</div>
   </div>
-  return <div className={styles.messageRow} data-density={density}>
+  return <div className={styles.messageRow} data-density={density} data-line-preview-part="message">
     <span className={styles.senderAvatar}>{avatar}</span>
     <div className={styles.senderBody}>
       <TruncatedText value={accountName} className={styles.senderName} />
@@ -178,7 +178,7 @@ export function LinePreviewCard({ imageUrl, title, description, price, time, act
 }) {
   const sampleTitle = fillPreviewSample(title, tokenNames).text
   const sampleDescription = fillPreviewSample(description, tokenNames).text
-  return <div className={styles.cardRow}>
+  return <div className={styles.cardRow} data-line-preview-part="card">
     <div className={styles.productCard}>
       <div className={styles.productImage} role="img" aria-label={sampleTitle} style={{ backgroundImage: `url(${JSON.stringify(imageUrl)})` }} />
       <div className={styles.productCopy}>
@@ -199,7 +199,7 @@ export function LinePreviewCard({ imageUrl, title, description, price, time, act
 export function LinePreviewCarousel({ columns, time, tokenNames }: {
   columns: Array<{ title: string; text: string; imageUrl?: string | null; actions: string[] }>; time?: string; tokenNames?: InsertTokenNames
 }) {
-  return <div className={styles.cardRow}>
+  return <div className={styles.cardRow} data-line-preview-part="carousel">
     <div className={styles.carouselTrack}>
       {columns.map((column, index) => <div key={index} className={`${styles.productCard} ${styles.carouselCard}`}>
         {column.imageUrl ? <div className={styles.productImage} role="img" aria-label={fillPreviewSample(column.title || 'カードの写真', tokenNames).text} style={{ backgroundImage: `url(${JSON.stringify(column.imageUrl)})` }} /> : null}
@@ -255,5 +255,5 @@ export function LinePreviewFlex({ content, maxWidth, tokenNames }: { content: st
 /** 別の Flex として送る追加ボタンを、同じ送信データから表示する。 */
 export function LinePreviewButtons({ buttons, time, tokenNames }: { buttons: Array<{ label: string; value: string; type?: string }>; time?: string; tokenNames?: InsertTokenNames }) {
   if (!buttons.length) return null
-  return <div style={{ paddingLeft: 40, display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)' }}><LinePreviewFlex maxWidth={210} content={JSON.stringify(broadcastButtonsFlex(buttons))} tokenNames={tokenNames} />{time ? <span className={styles.messageTime}>{time}</span> : null}</div>
+  return <div data-line-preview-part="buttons" style={{ paddingLeft: 40, display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)' }}><LinePreviewFlex maxWidth={210} content={JSON.stringify(broadcastButtonsFlex(buttons))} tokenNames={tokenNames} />{time ? <span className={styles.messageTime}>{time}</span> : null}</div>
 }

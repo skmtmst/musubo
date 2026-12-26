@@ -5,6 +5,7 @@ import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite';
 import { authMiddleware } from '../middleware/auth';
 import { accountSettings } from './account-settings';
 import { applyAccountAllergyOptions } from '../services/allergy-options';
+import { saveVersionedAccountSetting } from '@line-crm/db';
 import type { Env } from '../worker-env';
 let f: SqliteD1, app: Hono<Env>;
 beforeEach(()=>{
@@ -32,4 +33,17 @@ test('配布先の選択肢を読む。統括の選択肢を写さず、元の�
   expect(a.sections[0].blocks[0]).toMatchObject({choices:[{label:'キウイ'},{isOther:true}]});
   expect(b.sections[0].blocks[0]).toMatchObject({choices:expect.arrayContaining([{id:'allergy-0',label:'卵'}])});
   expect(layout.sections[0].blocks[0]).toMatchObject({choices:[{label:'統括の選択肢'}]});
+});
+test('前の決まりで保存できた長い候補は、読む時に消さず、変えずに保存し直しても断らない。新しい長い候補は断る',async()=>{
+  const savedLong=`${'あ'.repeat(98)}…`;
+  await saveVersionedAccountSetting(f.db,{accountId:'a',key:'friend.allergy_options_v1',expectedVersion:0,data:['卵',savedLong]});
+  // 読む時は表記を整えた形（「…」→「...」・前からの動き）で、切らず消さずに返す。
+  const shown=`${'あ'.repeat(98)}...`;
+  expect(await (await request('a')).json()).toMatchObject({data:{version:1,options:['卵',shown]}});
+  // 画面に出た形のまま、候補を1つ足して保存し直しても、変えていない長い候補が理由で断らない。
+  const kept=await request('a','PUT',{accountId:'a',expectedVersion:1,options:['卵',shown,'キウイ']});
+  expect(kept.status,await kept.clone().text()).toBe(200);
+  expect((await request('a','PUT',{accountId:'a',expectedVersion:2,options:['卵',savedLong,`${'い'.repeat(98)}…`]})).status).toBe(422);
+  expect((await request('a','PUT',{accountId:'a',expectedVersion:2,options:['卵','あ'.repeat(100)]})).status).toBe(200);
+  expect((await request('a','PUT',{accountId:'a',expectedVersion:3,options:['あ'.repeat(101)]})).status).toBe(422);
 });

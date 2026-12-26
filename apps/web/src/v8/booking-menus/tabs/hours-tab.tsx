@@ -306,7 +306,7 @@ export function HoursTabV8({ accountId, settings, settingsStatus, settingsError,
             )
           })}
         </div>
-        {saveError ? <Notice tone="danger" className="mt-3" >{saveError}{saveConflict ? <Button onClick={onReload}>最新の内容を読み直す</Button> : null}</Notice> : null}
+        {saveError ? <Notice tone="danger">{saveError}{saveConflict ? <Button onClick={onReload}>最新の内容を読み直す</Button> : null}</Notice> : null}
         </> : null}
 
         {/* 絵 yRPxl：設備と空きの確かめは、開ける時間の白い板の中の入れ子の箱（枠・角12・内側16）。 */}
@@ -722,7 +722,7 @@ export function SlotCheckV8({ accountId, menus }: { accountId: string; menus: Bo
           </div>
         ) : null}
       </div>
-      {checkError ? <Notice tone="danger" className="mt-2" >{checkError}</Notice> : null}
+      {checkError ? <Notice tone="danger">{checkError}</Notice> : null}
     </section>
   )
 }

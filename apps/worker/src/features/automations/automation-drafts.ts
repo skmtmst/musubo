@@ -38,9 +38,9 @@ export type AutomationDraftTriggerType =
 
 export interface AutomationDraftAction {
   id: string;
-  type: AutomationDraftActionType;
+  type: AutomationDraftActionType | (string & {});
   params: Record<string, unknown>;
-  onFailure: 'stop';
+  onFailure: 'stop' | 'continue';
 }
 
 export interface AutomationTemplateSummary {
@@ -318,6 +318,18 @@ function parseActions(raw: string): AutomationDraftAction[] {
     // 下で保存データの不整合として扱う。
   }
   throw new AutomationDraftError('stored_data_invalid', '下書きの処理を読み込めませんでした');
+}
+
+function canonicalActionJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalActionJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalActionJson(item)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value === undefined ? null : value);
 }
 
 /**
@@ -843,6 +855,24 @@ export async function updateAutomationDraft(
   }
   const actions: AutomationDraftAction[] = [];
   const ids = new Set<string>();
+  const currentActionsById = new Map<string, { id: string; type: string; params: Record<string, unknown>; onFailure: 'stop' | 'continue' }>();
+  try {
+    for (const stored of parseActions(current.action_config)) {
+      if (!stored || typeof stored !== 'object' || Array.isArray(stored)) continue;
+      const storedId = typeof stored.id === 'string' ? stored.id.trim() : '';
+      const storedType = typeof stored.type === 'string' ? stored.type.trim() : '';
+      if (!storedId || !storedType || !stored.params || typeof stored.params !== 'object' || Array.isArray(stored.params)) continue;
+      currentActionsById.set(storedId, {
+        id: storedId,
+        type: storedType,
+        params: stored.params,
+        onFailure: stored.onFailure === 'continue' ? 'continue' : 'stop',
+      });
+    }
+  } catch {
+    // 保存済みの処理配列が読めない場合は既存の一覧なしで検証する。
+  }
+  const editableActionTypes = new Set(['add_tag', 'start_scenario', 'send_message', 'common_action', 'notify_staff', 'wait']);
   /*
    * 共通アクションの呼び出し束。
    *
@@ -854,9 +884,30 @@ export async function updateAutomationDraft(
    */
   const commonActionBindings: Array<{ path: string; commonActionId: string; versionId: string }> = [];
   for (const [index, candidate] of input.actions.entries()) {
-    const raw = candidate as Partial<AutomationDraftAction>;
-    if (!raw || !new Set(['add_tag', 'start_scenario', 'send_message', 'common_action', 'notify_staff', 'wait']).has(String(raw.type))) {
-      throw new AutomationDraftError('action_unsupported', 'この処理はまだ実行まで接続されていません', `actions.${index}`);
+    const raw = candidate as Partial<AutomationDraftAction> | null;
+    const rawId = typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
+    const saved = rawId ? currentActionsById.get(rawId) : undefined;
+    if (!raw || !editableActionTypes.has(String(raw.type))) {
+      const hasPlainParams = Boolean(raw?.params && typeof raw.params === 'object' && !Array.isArray(raw.params));
+      const unchangedSaved = Boolean(
+        saved
+        && !ids.has(saved.id)
+        && saved.type === raw?.type
+        && hasPlainParams
+        && canonicalActionJson(raw?.params) === canonicalActionJson(saved.params)
+        && (raw?.onFailure ?? 'stop') === saved.onFailure,
+      );
+      if (!unchangedSaved || !saved) {
+        throw new AutomationDraftError('action_unsupported', 'この処理はまだ実行まで接続されていません', `actions.${index}`);
+      }
+      ids.add(saved.id);
+      actions.push({
+        id: saved.id,
+        type: saved.type,
+        params: structuredClone(saved.params),
+        onFailure: saved.onFailure,
+      });
+      continue;
     }
     const params = raw.params && typeof raw.params === 'object' && !Array.isArray(raw.params)
       ? { ...raw.params }
@@ -914,16 +965,27 @@ export async function updateAutomationDraft(
       params.notificationRuleId = notificationRuleId;
       params.message = requiredString(params.message, `actions.${index}.message`, '通知文');
     } else {
-      params.messageType = typeof params.messageType==='string'?params.messageType:'text';
-      params.content = requiredString(params.content, `actions.${index}.content`, '送る文面');
-      const checked=validateTemplateMessage(params.messageType as string,params.content as string);
-      if(!checked.ok)throw new AutomationDraftError('message_invalid',checked.error,`actions.${index}.content`);
-      try{buildMessage(params.messageType as string,params.content as string);}catch{throw new AutomationDraftError('message_invalid','送る内容を確認してください',`actions.${index}.content`);}
+      const unchangedSavedSend = Boolean(
+        saved
+        && saved.type === 'send_message'
+        && canonicalActionJson(params) === canonicalActionJson(saved.params)
+        && (raw.onFailure ?? 'stop') === saved.onFailure,
+      );
+      if (!unchangedSavedSend) {
+        params.messageType = typeof params.messageType==='string'?params.messageType:'text';
+        params.content = requiredString(params.content, `actions.${index}.content`, '送る文面');
+        const checked=validateTemplateMessage(params.messageType as string,params.content as string);
+        if(!checked.ok)throw new AutomationDraftError('message_invalid',checked.error,`actions.${index}.content`);
+        try{buildMessage(params.messageType as string,params.content as string);}catch{throw new AutomationDraftError('message_invalid','送る内容を確認してください',`actions.${index}.content`);}
+      }
     }
-    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `step-${index + 1}`;
+    const id = rawId || `step-${index + 1}`;
     if (ids.has(id)) throw new AutomationDraftError('action_id_duplicate', '処理の番号が重複しています', `actions.${index}.id`);
     ids.add(id);
-    actions.push({ id, type: raw.type as AutomationDraftActionType, params, onFailure: 'stop' });
+    const onFailure: 'stop' | 'continue' = raw.onFailure === 'continue' && saved?.onFailure === 'continue'
+      ? 'continue'
+      : 'stop';
+    actions.push({ id, type: raw.type as AutomationDraftActionType, params, onFailure });
   }
   const now = new Date().toISOString();
   const nextContent: AutomationVersionContent = {

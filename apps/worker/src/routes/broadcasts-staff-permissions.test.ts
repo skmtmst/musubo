@@ -32,9 +32,13 @@ vi.mock('@line-crm/db', () => ({
   requestBroadcastStop: vi.fn(),
   resumeBroadcastSending: vi.fn(),
   beginBroadcastRetryAttempt: vi.fn(),
+  beginScopedBroadcastRetryAttempt: vi.fn(),
+  beginUnscopedBroadcastRetryAttempt: vi.fn(),
+  getBroadcastRetryScopes: vi.fn(),
   closeClaimsForStop: vi.fn(),
   reopenFailedClaims: vi.fn(),
   getRetryableRecipientIds: vi.fn(),
+  RETRYABLE_UNSENT_CLAIM_SQL: '1=0',
   countBroadcastLedger: mocks.countBroadcastLedger,
   countRetryableRecipients: vi.fn(async () => 0),
   recordAuditEvent: vi.fn(),
@@ -330,5 +334,16 @@ describe('一斉配信の staff 個別権限キー', () => {
     const deleted = await app(owner)
       .request('/api/broadcasts/broadcast-1', { method: 'DELETE' });
     expect(deleted.status).toBe(200);
+  });
+
+  it('再送範囲の取得口も失敗再送の鍵を持つ担当者だけ通す', async () => {
+    mocks.getBroadcastById.mockResolvedValue(row({ status: 'sent' }));
+    const denied = await app(staffWith('/broadcasts'))
+      .request('/api/broadcasts/broadcast-1/retry-scope');
+    expect(denied.status).toBe(403);
+
+    const allowed = await app(staffWith('/broadcasts', 'broadcast.job.retry'))
+      .request('/api/broadcasts/broadcast-1/retry-scope');
+    expect(allowed.status).toBe(200);
   });
 });

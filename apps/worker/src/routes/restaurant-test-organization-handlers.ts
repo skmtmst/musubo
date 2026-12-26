@@ -1,6 +1,6 @@
 import { restaurantBackground } from '../services/restaurant-background.js';
 import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
-import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { attachReservationFriendAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { restaurantAttendanceWarning } from '../services/restaurant-attendance-warning.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
@@ -310,7 +310,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
     dbFor(c.env).prepare(`SELECT COUNT(*) AS total FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       WHERE ${reservationFilter.where}`).bind(...reservationFilter.params).first<{ total: number }>(),
-    dbFor(c.env).prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, s.timezone AS store_timezone, t.label AS table_label, m.name AS course_name
+    dbFor(c.env).prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, s.timezone AS store_timezone, t.label AS table_label, m.name AS course_name, m.allergens_json AS course_allergens_json
       FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       LEFT JOIN rt_tables t ON t.id = r.table_id
@@ -343,7 +343,12 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
   const filteredTables = filterRowsByStoreIds(tables.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? ''));
   const storesWithLineStatus = await deriveStoreLineStatuses(c, filteredStores);
   const now = new Date();
-  const sanitizedReservations = (reservations.results as Array<Record<string, unknown>>).map((row) => ({
+  const reservationsWithFriends = await attachReservationFriendAllergies(
+    dbFor(c.env),
+    organization.tenant_id ?? authenticatedTenantId(c),
+    reservations.results as Array<Record<string, unknown>>,
+  );
+  const sanitizedReservations = reservationsWithFriends.map((row) => ({
     ...sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }),
     attendanceWarning: restaurantAttendanceWarning(row, now),
   }));

@@ -33,6 +33,17 @@ describe('用意した回答', () => {
     expect(selectReply(`${row.question}けど、やり方を忘れた`, { finder, buttons: [], feature: row.feature }).type).toBe('choose')
   })
 
+  it('別の画面にも通じる言葉では言い切らず、関係のある画面の質問を先に見せる', () => {
+    const ask = (question: string, feature: string | null) => selectReply(question, { finder, buttons: [], feature })
+    const reply = ask('予約を取り消したい', 'ダッシュボード')
+    if (reply.type !== 'choose') throw new Error('言い切っています')
+    expect(reply.candidates.slice(0, 2).map((candidate) => candidate.kind === 'question' && candidate.item.feature).sort()).toEqual(['予約台帳', '予約管理'].sort())
+    const onLedger = ask('予約を取り消したい', '予約台帳')
+    expect(onLedger.type === 'answer' && onLedger.answer.kind === 'question' && onLedger.answer.item.id).toBe('restaurant-reservations-03')
+    expect(ask('クーポンを作りたい', 'ダッシュボード').type).toBe('answer')
+    expect(ask('出てこない', 'タグ').type).toBe('choose')
+  })
+
   it('管理画面と関係の無い質問には、答えを作らない', () => {
     for (const question of ['あしたの天気', 'おすすめの映画', 'ぬぬぬ']) {
       expect(selectReply(question, { finder, buttons: [], feature: null }).type, question).not.toBe('answer')

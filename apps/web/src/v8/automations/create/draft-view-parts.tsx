@@ -7,8 +7,22 @@ import styles from './create.module.css'
 
 /* することの行の見出し（行の種類が変わっても番号は動かない）。 */
 /* 行の印：タグ＝札・メッセージ＝紙・知らせ＝ベル・シナリオ＝再生・共通アクション＝稲妻。 */
+const INLINE_ACTION_TYPES = new Set([
+  'add_tag',
+  'start_scenario',
+  'common_action',
+  'notify_staff',
+  'wait',
+  'send_message',
+])
+
+export function isKnownAutomationActionType(type: string): boolean {
+  return INLINE_ACTION_TYPES.has(type)
+    || (typeof type === 'string' && Object.prototype.hasOwnProperty.call(AUTOMATION_ACTION_LABELS, type))
+}
+
 export function actionRowIcon(type: string): LucideIcon {
-  if (type === 'add_tag') return TagIcon
+  if (type === 'add_tag' || type === 'remove_tag') return TagIcon
   if (type === 'start_scenario') return Play
   if (type === 'common_action') return Zap
   if (type === 'notify_staff') return Bell

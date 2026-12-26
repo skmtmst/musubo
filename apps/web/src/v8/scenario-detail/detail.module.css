@@ -206,19 +206,6 @@
   min-width: 0;
 }
 
-.remainderDetail {
-  color: var(--color-ink-secondary);
-  font-size: var(--tpl-sd-band-size);
-}
-
-.remainderActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--tpl-sd-oc-gap);
-  color: var(--color-action);
-  font-weight: 600;
-}
-
 .dangerLink {
   color: var(--color-danger);
 }

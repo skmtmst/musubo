@@ -454,7 +454,7 @@ export default function BalancesTab({ inFlightApprovals: externalApprovals }: { 
   /* 承認待ちは共通の白い注意帯と、箱を重ねない表で示す。 */
   const approval = approvalRequests && approvalRequests.length > 0 ? (
     <>
-      {approvalError ? <Notice tone="danger" message={approvalError} /> : null}
+      {approvalError ? <Notice tone="danger" className="mb-3" message={approvalError} /> : null}
       <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading={`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}>
         <DataTable label="承認待ちの変更一覧" columnWeights={[1, 0.9, 1.1, 2]}>
           <thead><TableHeadRow><Th>友だち</Th><Th align="right">変更</Th><Th>理由・申請</Th><Th>操作</Th></TableHeadRow></thead>

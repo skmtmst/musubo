@@ -454,12 +454,14 @@ describe('席の予約の待ち表示と体感速度', () => {
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(document.activeElement).toBe(confirmOverlay);
 
+    // 確定の 500 は届いたか分からない。予約の一覧も読めない時は「送信できませんでした」と言い切らない。
+    vi.mocked(seat.mine).mockRejectedValueOnce(Object.assign(new Error('API 500'), { status: 500 }));
     await act(async () => {
       confirmFail.reject(Object.assign(new Error('API 500'), { status: 500 }));
       await confirmFail.promise.catch(() => undefined);
     });
-    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
-    expect(screen.getByRole('alert').textContent).toContain('送信できませんでした');
+    await waitFor(() => expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull());
+    expect(screen.getByRole('alert').textContent).toContain('ご予約を受け付けたか確認できませんでした');
 
     cleanup();
     const existing = booking({ id: 'bk-err', version: 4 });
