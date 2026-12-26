@@ -380,6 +380,7 @@ async function processClaimedEcEvent(db:D1Database,input:Parameters<typeof proce
       buttonLabel: setting?.button_label,
       buttonUrl: setting?.button_url,
       imageUrl: setting?.image_url,
+      shopName: account.line_display_name || account.name,
     });
     // 通知は購読先別の台帳で管理する。照合契約:
     // - sent → 送らない(再試行・並行とも)

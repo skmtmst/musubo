@@ -8,3 +8,7 @@ export interface OrderSummary { number: string; lines: CartLine[]; subtotal: num
 export const yen = (value: number): string => `${value.toLocaleString('ja-JP')}円`
 export const cartCount = (lines: readonly CartLine[]): number => lines.reduce((sum, line) => sum + line.quantity, 0)
 export const cartTotal = (lines: readonly CartLine[]): number => lines.reduce((sum, line) => sum + line.quantity * line.variant.price, 0)
+
+export type OrderState = 'awaiting_payment' | 'preparing' | 'partly_shipped' | 'shipped' | 'cancelled' | 'refunded'
+/** 注文履歴の1件。状態は開くたびに Shopify から読む。 */
+export interface PastOrder { id: string; number: string; date: string; state: OrderState; items: Array<{ name: string; quantity: number; image: string | null }>; total: number; statusUrl: string; trackingUrl: string | null }

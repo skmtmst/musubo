@@ -12,24 +12,30 @@ describe('EC LINE通知カード', () => {
     expect(message.type).toBe('flex');
   });
 
-  it('銀行振込の注文受付に必須の振込先情報を含める', () => {
-    const message = ecFlexMessage({
-      event_id: 'test-order-bank-1',
-      event_type: 'ec.order.confirmed',
-      occurred_at: '2026-08-20T12:00:00+09:00',
-      line_user_id: 'U00000000000000000000000000000000',
-      order: {
-        number: 'NEN-001', total: 2430, payment_method: '銀行振込',
-        items: [{ name: '鹿肉ミンチ', quantity: 1 }],
-      },
-    }, { title: 'ご注文ありがとうございます' });
+  const bankOrder = {
+    event_id: 'test-order-bank-1', event_type: 'ec.order.confirmed' as const,
+    occurred_at: '2026-08-20T12:00:00+09:00',
+    line_user_id: 'U00000000000000000000000000000000',
+    order: { number: 'NEN-001', total: 2430, payment_method: '銀行振込', items: [{ name: '鹿肉ミンチ', quantity: 1 }], detail_url: 'https://shop.example/orders/1' },
+  };
 
-    expect(message.type).toBe('flex');
-    const json = JSON.stringify(message);
-    expect(json).toContain('GMOあおぞらネット銀行（0310）');
-    expect(json).toContain('法人第二営業部（102）');
-    expect(json).toContain('普通 1664636');
-    expect(json).toContain('シェッドプロダクツ（カ');
+  it('お支払い待ちの注文には、口座を書かず、この注文のページへ案内する。設定のボタンの行き先は使わない', () => {
+    const json = JSON.stringify(ecFlexMessage(bankOrder, { title: 'ご注文ありがとうございます', buttonLabel: '注文内容を確認する', buttonUrl: 'https://other-shop.example/mypage' }));
+    expect(json).toContain('お支払い待ち');
+    expect(json).toContain('"label":"注文のページを見る","uri":"https://shop.example/orders/1"');
+    expect(json).not.toContain('other-shop.example');
+    expect(json).not.toMatch(/金融機関|支店|名義|(普通|当座) ?\d/);
+  });
+
+  it('注文のページが無い時は、押せないボタンも、ほかの行き先も出さない', () => {
+    const message = ecFlexMessage({ ...bankOrder, order: { ...bankOrder.order, detail_url: null } }, { buttonLabel: '見る', buttonUrl: 'https://other-shop.example/mypage' });
+    expect(JSON.stringify(message)).toContain('お店からのメールをご確認ください');
+    expect((message as { contents: { footer?: unknown } }).contents.footer).toBeUndefined();
+  });
+
+  it.each([[true, 'コンビニ決済', 'お支払い待ち'], [false, '銀行振込', 'ご注文']])('支払いの状態が分かる時は、支払い方法の名前より先に使う: %s %s', (awaiting, method, badge) => {
+    const json = JSON.stringify(ecFlexMessage({ ...bankOrder, order: { ...bankOrder.order, payment_method: method, awaiting_payment: awaiting } }));
+    expect(json).toContain(`"text":"${badge}"`);
   });
 
   it('LINE Flex に無い項目（letterSpacing）を含めない。検証の Outbox 再送で 2 件が拒否された（2026-09-17）', () => {
@@ -41,30 +47,33 @@ describe('EC LINE通知カード', () => {
     }, { title: 'ご注文ありがとうございます', introText: 'いつもありがとうございます', test: true });
     const json = JSON.stringify(message);
     expect(json).not.toContain('letterSpacing');
-    expect(json).toContain('"text":"musubo"');
+    expect(json).not.toContain('"text":"musubo"');
     expect(json).not.toContain('"text":"然"');
   });
 
-  it('銀行振込以外の注文には口座情報を付けない', () => {
+  it('銀行振込以外の注文には、お支払い待ちの案内を付けない', () => {
     const message = ecFlexMessage({
       event_id: 'test-order-card-1', event_type: 'ec.order.confirmed',
       occurred_at: '2026-08-20T12:00:00+09:00',
       line_user_id: 'U00000000000000000000000000000000',
       order: { number: 'NEN-002', total: 2430, payment_method: 'クレジットカード' },
     });
-    expect(JSON.stringify(message)).not.toContain('1664636');
+    expect(JSON.stringify(message)).not.toContain('お支払い待ち');
   });
 
-  it('銀行振込期限リマインドには振込先と期限を必ず表示する', () => {
-    const message = ecFlexMessage({
-      event_id: 'test-bank-reminder-1', event_type: 'ec.order.bank_transfer_reminder',
-      occurred_at: '2026-08-20T12:00:00+09:00',
-      line_user_id: 'U00000000000000000000000000000000',
-      order: { number: 'NEN-003', payment_deadline: '2026-08-25' },
-    });
-    const json = JSON.stringify(message);
+  it('銀行振込の期限のお知らせには、期限と、注文のページを見るボタンを出す', () => {
+    const json = JSON.stringify(ecFlexMessage({
+      ...bankOrder, event_id: 'test-bank-reminder-1', event_type: 'ec.order.bank_transfer_reminder',
+      order: { number: 'NEN-003', payment_deadline: '2026-08-25', detail_url: 'https://shop.example/orders/3' },
+    }));
+    expect(json).toContain('お支払い期限');
     expect(json).toContain('2026-08-25');
-    expect(json).toContain('GMOあおぞらネット銀行（0310）');
-    expect(json).toContain('普通 1664636');
+    expect(json).toContain('注文のページを見る');
+  });
+
+  it('お店の名前を出し、前の茶色と生成りの色を使わない', () => {
+    const json = JSON.stringify(ecFlexMessage(bankOrder, { shopName: '見本ショップ' }));
+    expect(json).toContain('見本ショップ');
+    expect(json).not.toMatch(/#(FBF8F1|1B3A31|9A8060|E6DED0|D8C7A8)/i);
   });
 });

@@ -31,4 +31,9 @@
 .barRow { display: flex; align-items: center; gap: var(--liff-space-3); }
 .barSum { flex: none; }
 .lines { padding: 4px 0; }
-.remember { display: flex; gap: var(--liff-space-3); align-items: flex-start; padding: 14px; }
+.remember { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--liff-space-3); align-items: center; padding: 14px; }
+.rememberNote { grid-column: 2; }
+.order { display: grid; gap: var(--liff-space-3); padding: 14px; }
+.orderItem { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--liff-space-3); align-items: center; }
+.orderThumb { width: 56px; height: 56px; overflow: hidden; border-radius: var(--liff-radius); background: var(--color-liff-chip); }
+.orderThumb img { width: 100%; height: 100%; object-fit: cover; }

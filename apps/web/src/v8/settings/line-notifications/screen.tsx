@@ -17,6 +17,8 @@ import { useMergedTab } from '@/components/layout/merged-tabs'
 import KpiBand from '@/components/shared/kpi-band'
 import { ListFolderContext } from '@/components/shared/list-folder-context'
 import Toggle from '@/components/shared/toggle'
+import FlexPreview from '@/components/flex-preview'
+import { orderCardBadge, orderCardBubble } from '@line-crm/shared'
 import { Inbox, Plus } from 'lucide-react'
 import { formatNumber } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
@@ -563,26 +565,23 @@ function NotificationToggle({ setting, busy, allowed, lockedReason, onToggle }: 
   return <SaveErrorField names={["isEnabled","setting.isEnabled","is_enabled","enabled","setting.is_enabled"]}><Toggle checked={setting.isEnabled} label={`${setting.label}のお知らせを出す・止める`} disabled={busy || !allowed} lockedReason={lockedReason} onChange={() => { if (allowed && !busy) onToggle() }} /></SaveErrorField>
 }
 
+const SAMPLE_ROWS: Record<string, readonly [string, string]> = {
+  注文番号: ['注文番号', '#1001'], '商品名・数量': ['商品', '見本の商品 × 2'], 合計金額: ['合計', '3,200円'], 金額: ['合計', '3,200円'], 入金額: ['入金額', '3,200円'], 返金額: ['返金額', '3,200円'],
+  配送会社: ['配送会社', 'ヤマト運輸'], 送り状番号: ['送り状番号', '0000-0000-0000'],
+}
+
+/** 届くカードと同じ部品で描く。行の中身は、注文が入った時に自動で入る。 */
 function CardPreview({ setting }: { setting: EcNotificationSetting }) {
-  return <div className="border-nen-border bg-nen-ivory overflow-hidden rounded-card border shadow-float">
-    {setting.imageUrl && <img width={400} height={180} src={setting.imageUrl} alt="" className={styles.previewImage} />}
-    <div className="p-5">
-      <div className="border-nen-gold-soft flex items-center gap-2 border-b pb-3">
-        <span className={`text-nen-green text-xl font-bold ${styles.previewBrand}`}>musubo</span>
-        <span className="text-nen-label ml-auto text-nano font-semibold">LINE NOTIFICATION</span>
-      </div>
-      <h3 className="text-nen-green mt-4 text-xl font-bold leading-7">{setting.title}</h3>
-      {setting.introText && <p className="text-nen-copy mt-3 whitespace-pre-wrap text-sm leading-6">{setting.introText}</p>}
-      <div className="border-nen-gold-soft mt-4 space-y-3 border-t pt-4">
-        {setting.fixedFields.slice(0, 5).map((field, index) => <div key={field}>
-          <p className="text-nen-label text-nano font-bold">{field}</p>
-          <p className="text-nen-ink mt-0.5 text-sm">{index === 0 ? 'ORDER-TEST-001' : index === 1 ? '商品 × 2' : '注文情報から自動表示'}</p>
-        </div>)}
-      </div>
-      {setting.outroText && <p className="text-nen-muted mt-4 whitespace-pre-wrap text-xs leading-5">{setting.outroText}</p>}
-      {setting.buttonLabel && <div className="bg-nen-green text-on-accent mt-5 rounded-card px-4 py-3 text-center text-sm font-semibold">{setting.buttonLabel}</div>}
-    </div>
-  </div>
+  const { selectedAccount } = useAccount()
+  const bubble = orderCardBubble({
+    shopName: selectedAccount?.displayName || selectedAccount?.name || 'お店の名前',
+    badge: orderCardBadge(setting.eventType),
+    title: setting.title?.trim() || setting.label,
+    introText: setting.introText, outroText: setting.outroText, imageUrl: setting.imageUrl,
+    rows: setting.fixedFields.filter((field) => !/(URL|案内)$/.test(field)).map((field) => SAMPLE_ROWS[field] ?? [field, '自動で入ります']),
+    button: setting.buttonLabel ? { label: setting.buttonLabel, url: 'https://example.com' } : null,
+  })
+  return <FlexPreview content={JSON.stringify(bubble)} />
 }
 
 function CustomerNotificationEditor({
@@ -650,9 +649,9 @@ function CustomerNotificationEditor({
           <div className="mt-3 space-y-4">
             <Field htmlFor="customer-notification-title" label="通知の見出し" requirement={notificationTitleRequirement} error={titleError}><SaveErrorField names={["title","setting.title","titleError","name","title_error"]}><TextField id="customer-notification-title" value={setting.title ?? ''} maxLength={80} ref={titleRef} onChange={(event) => { setTitleError(''); onChange({ title: event.target.value }) }} /></SaveErrorField></Field>
             <Field htmlFor="customer-notification-intro" label="ご案内文"><SaveErrorField names={["introText","setting.introText","intro_text","setting.intro_text"]}><TextArea id="customer-notification-intro" value={setting.introText} maxLength={800} rows={5} onChange={(event) => onChange({ introText: event.target.value })} /></SaveErrorField></Field>
-            <div className="rounded-control border border-nen-border bg-nen-ivory p-4">
-              <p className="text-sm font-bold text-nen-green">このお知らせで差し込める項目（EC連携から来ます）</p>
-              <div className="mt-2 flex flex-wrap gap-2">{setting.fixedFields.map((field) => <span key={field} className="rounded-pill bg-canvas px-2.5 py-1 text-xs text-nen-chip ring-1 ring-nen-gold-soft">{field}</span>)}</div>
+            <div className="rounded-control border border-hairline bg-canvas-sunken p-4">
+              <p className="text-sm font-bold text-ink">このお知らせで差し込める項目（EC連携から来ます）</p>
+              <div className="mt-2 flex flex-wrap gap-2">{setting.fixedFields.map((field) => <span key={field} className="rounded-pill bg-canvas px-2.5 py-1 text-xs text-ink-secondary ring-1 ring-hairline">{field}</span>)}</div>
             </div>
             <Field htmlFor="customer-notification-outro" label="結びの文章"><SaveErrorField names={["outroText","setting.outroText","outro_text","setting.outro_text"]}><TextArea id="customer-notification-outro" value={setting.outroText} maxLength={800} rows={3} onChange={(event) => onChange({ outroText: event.target.value })} /></SaveErrorField></Field>
           </div>
