@@ -2,6 +2,7 @@ import {assertStampCorrectionAllowed,erasedStampFriendIdSql,erasedStampFriendMat
 import {stampLegacyFunds} from './visit-stamp-legacy-funds.js';
 import {acquiredStampContext} from './visit-stamp-acquired-types.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
+import {stampCardAtStore,stampRewardsAt} from './visit-stamp-group-read.js';
 import type {VisitStampIssuedCard,VisitStampRewardGroup,VisitStampSettings,VisitStampWallet} from '@line-crm/shared';
 import {latestStampCard,rawStampCard,stampSeriesId,type CardRow} from './visit-stamp-definition-read.js';
 import {resolveStampHolder,type StampHolderIdentity,stampCasGuard,stampMemberId,canonicalStampFriend,type StampMember} from './visit-stamp-members.js';
@@ -35,7 +36,7 @@ export async function stampIssueContext(db:D1Database,cardId:string,friendId:str
   member=await db.prepare('SELECT * FROM visit_stamp_series_members WHERE id=?').bind(id).first<StampMember>();
  }
  if(!member)throw new StampError('カードが見つかりません',404);
- const card=await rawStampCard(db,member.current_card_id),issue=member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(member.current_issue_id).first<StampIssue>():null;
+ const card=await stampCardAtStore(db,await rawStampCard(db,member.current_card_id),accountId),issue=member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(member.current_issue_id).first<StampIssue>():null;
  let programMember=member.series_id===member.program_id?{id:member.id,program_revision:member.program_revision}:await db.prepare('SELECT id,program_revision FROM visit_stamp_series_members WHERE series_id=? AND holder_key=?').bind(member.program_id,member.holder_key).first<{id:string;program_revision:number}>();
  if(!programMember&&create){
   // 上位の既存カードの公開が先だった場合も、下位の受取をやり直さず本人CASの行だけを補う。
@@ -131,13 +132,13 @@ export function stampRightsGuard(db:D1Database,ctx:StampIssueContext,issueId?:st
  const source=stampValidSourcesSql(ctx),condition=stampRewardPendingCondition(ctx,issueId);
  return memberGuard(db,ctx,`${condition.sql} AND ${source.sql}`,[...condition.args,...source.args]);
 }
-export async function issueView(db:D1Database,i:StampIssue,rightsSettled=true):Promise<VisitStampIssuedCard>{
- const card=await rawStampCard(db,i.card_id),s=JSON.parse(card.settings_json) as VisitStampSettings;
+export async function issueView(db:D1Database,i:StampIssue,accountId:string,rightsSettled=true):Promise<VisitStampIssuedCard>{
+ const card=await rawStampCard(db,i.card_id),rewards=await stampRewardsAt(db,card,accountId);
  const redemptions=(await db.prepare("SELECT id,reward_id,stamps,status FROM visit_stamp_redemptions WHERE issued_card_id=? AND status IN('offered','used')").bind(i.id).all<{id:string;reward_id:string;stamps:number;status:'offered'|'used'}>()).results;
  const expired=i.status==='expired'||i.status==='revoked'||!!(i.expires_at&&Date.parse(i.expires_at)<=Date.now());
- const rewardGroups:VisitStampRewardGroup[]=[...new Set(s.rewards.map(r=>r.stamps))].sort((a,b)=>a-b).map(stamps=>{
+ const rewardGroups:VisitStampRewardGroup[]=[...new Set(rewards.map(r=>r.stamps))].sort((a,b)=>a-b).map(stamps=>{
   const selected=redemptions.find(r=>r.stamps===stamps),used=selected?.status==='used',status=used?'used':expired?'expired':!rightsSettled||i.progress<stamps?'unreached':selected?'selected':'available';
-  return {stamps,rewards:s.rewards.filter(r=>r.stamps===stamps),status,selectedRewardId:rightsSettled||used?(selected?.reward_id??null):null,redemptionId:rightsSettled||used?(selected?.id??null):null};
+  return {stamps,rewards:rewards.filter(r=>r.stamps===stamps),status,selectedRewardId:rightsSettled||used?(selected?.reward_id??null):null,redemptionId:rightsSettled||used?(selected?.id??null):null};
  });
  return {cardId:stampSeriesId(card),editionId:card.id,issuedCardId:i.id,ordinal:i.ordinal,progress:i.progress,slotCount:i.slot_count,balance:i.progress,expiresAt:i.expires_at,issuedAt:i.issued_at,status:expired&&i.status!=='revoked'?'expired':i.status,revision:i.revision,rewardGroups};
 }
@@ -160,16 +161,16 @@ export async function readIssueWallet(db:D1Database,ctx:StampIssueContext,allowP
  const current=ctx.member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(ctx.member.current_issue_id).first<StampIssue>():null;
  if(!current){
   if(!allowPending)throw new StampError('カードを読み直してください',409);
-  const s=JSON.parse(ctx.card.settings_json) as VisitStampSettings;
-  const rewardGroups:VisitStampRewardGroup[]=[...new Set(s.rewards.map(r=>r.stamps))].sort((a,b)=>a-b).map(stamps=>({stamps,rewards:s.rewards.filter(r=>r.stamps===stamps),status:'unreached',selectedRewardId:null,redemptionId:null}));
+  const s=JSON.parse(ctx.card.settings_json) as VisitStampSettings,rewards=await stampRewardsAt(db,ctx.card,ctx.holder.accountId);
+  const rewardGroups:VisitStampRewardGroup[]=[...new Set(rewards.map(r=>r.stamps))].sort((a,b)=>a-b).map(stamps=>({stamps,rewards:rewards.filter(r=>r.stamps===stamps),status:'unreached',selectedRewardId:null,redemptionId:null}));
   return {cardId:stampSeriesId(ctx.card),friendId:ctx.member.friend_id??ctx.holder.friendId,balance:0,earnedTotal:(earned?.n??0)+(legacyEarned?.n??0),expiresAt:null,legacyCorrectionBalance,rewardRule:'milestone',editionId:ctx.card.id,progress:0,slotCount:s.slotCount,memberRevision:ctx.member.revision,rewardGroups,previousCards:[],hasMorePreviousCards:false};
  }
- const view=await issueView(db,current,settled(current.id));
+ const view=await issueView(db,current,ctx.holder.accountId,settled(current.id));
  const previous=(await db.prepare(`SELECT i.* FROM visit_stamp_issued_cards i JOIN visit_stamp_series_members m ON m.id=i.member_id WHERE m.program_id=? AND m.holder_key=? AND i.id<>? ORDER BY i.rowid DESC LIMIT 21`).bind(ctx.member.program_id,ctx.member.holder_key,current.id).all<StampIssue>()).results;
  return {cardId:view.cardId,friendId:ctx.member.friend_id??ctx.holder.friendId,balance:view.progress,earnedTotal:(earned?.n??0)+(legacyEarned?.n??0),expiresAt:view.expiresAt,
  legacyCorrectionBalance,rewardRule:'milestone',editionId:view.editionId,issuedCardId:view.issuedCardId,progress:view.progress,slotCount:view.slotCount,ordinal:view.ordinal,
  issuedStatus:view.status,memberRevision:ctx.member.revision,issueRevision:view.revision,rewardGroups:view.rewardGroups,
- previousCards:await Promise.all(previous.slice(0,20).map(i=>issueView(db,i,settled(i.id)))),hasMorePreviousCards:previous.length>20};
+ previousCards:await Promise.all(previous.slice(0,20).map(i=>issueView(db,i,ctx.holder.accountId,settled(i.id)))),hasMorePreviousCards:previous.length>20};
 }
 
 /** 版と種類を跨いで同じ本人の来店を探す。表示名や電話番号は本人照合に使わない。 */

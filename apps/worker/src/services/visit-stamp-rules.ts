@@ -92,14 +92,20 @@ export function storefrontStampIntervalCondition(s:VisitStampSettings,at:string,
  AND (date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:hours?[at,at,hours]:[at]};
 }
 
+/** 共通カードの間隔は、その店で押した分だけを見る。店のカードは今までどおり全部を見る。 */
+export function stampIntervalStore(s:VisitStampSettings,alias:string):{sql:string;args:unknown[]} {
+ const accountId=(s.stampInterval as {accountId?:string}|undefined)?.accountId;
+ return accountId?{sql:`${alias}.line_account_id=?`,args:[accountId]}:{sql:'1=1',args:[]};
+}
 export function stampIntervalCondition(s:VisitStampSettings,at:string,exempt=false):{sql:string;args:unknown[]} {
   const interval=s.stampInterval;
   if(exempt||!interval||interval.mode==='none')return {sql:'1=1',args:[]};
+  const store=stampIntervalStore(s,'e');
   const condition=interval.mode==='same_day'?`date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')`:`julianday(e.occurred_at)>julianday(?)-?/24.0`;
-  return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.card_id=w.card_id AND e.friend_id=w.friend_id
+  return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.card_id=w.card_id AND e.friend_id=w.friend_id AND ${store.sql}
     AND e.kind IN ('visit','manual') AND e.delta>0 AND e.idempotency_key<>'@receipt-bonus'
     AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse') AND ${condition})`,
-    args:interval.mode==='same_day'?[at]:[at,interval.hours!]};
+    args:[...store.args,...interval.mode==='same_day'?[at]:[at,interval.hours!]]};
 }
 export function storedStampExpiry(s:VisitStampSettings):{sql:string;args:unknown[]} {
   if(s.expiryBasis==='none'||s.expiryMonths===null)return {sql:'NULL',args:[]};

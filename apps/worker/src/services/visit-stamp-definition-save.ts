@@ -49,6 +49,8 @@ export type StampWriteCard={
  link?:{nextId:string;forbidden:string[];exclusive?:boolean};
  /** 鎖の長さを見る時だけ。このカード（series）の上流を数え、added＝この保存で鎖に入る枚数、down＝その下に続くカード（無ければ null）。 */
  length?:{added:number;down:string|null};
+ /** 共通カードだけ。種類どうしの店を同じ取引でそろえるので、前後のカードとの店の照合をしない。 */
+ alignsStores?:boolean;
 };
 type Part={ok:Sql;fail:()=>StampError};
 const STAMP_UPDATED='カードが更新されました。読み直してください';
@@ -67,7 +69,7 @@ function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UP
   // このカードを次のカードにしている有効なカード（別の系列）の店が、このカードの店に全部入っているか。
   // 停止は認める（停止中の次の種類は押印を止め、再開した時に押す。visit-stamp-issues の blockedNextSeriesId）ので、有効かは見ない。
   const fitsBack=linkFits({sql:'1',binds:[]},cardStores('p.id'),inputStores(card.accountIds));
-  parts.push({ok:{sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_cards p JOIN visit_stamp_cards n ON n.id=json_extract(p.settings_json,'$.nextCardId') AND n.tenant_id=p.tenant_id
+  if(!card.alignsStores)parts.push({ok:{sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_cards p JOIN visit_stamp_cards n ON n.id=json_extract(p.settings_json,'$.nextCardId') AND n.tenant_id=p.tenant_id
    WHERE p.tenant_id=? AND p.is_current=1 AND p.active=1 AND json_extract(p.settings_json,'$.completion')='next_card' AND COALESCE(n.series_id,n.id)=? AND COALESCE(p.series_id,p.id)<>? AND NOT (${fitsBack.sql}))`,
    binds:[tenantId,card.series,card.series,...fitsBack.binds]},
    fail:()=>new StampError('このカードはほかのカードの次のカードです。そのカードの店舗をすべて含めてください',400,['accountIds'])});
@@ -81,7 +83,7 @@ function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UP
     fail:()=>new StampError(`続くカードが多すぎます。${STAMP_CHAIN_LIMIT}種類までにしてください`)});
   }
   const link=card.link;if(!link)continue;
-  const fits=linkFits({sql:'c.active',binds:[]},inputStores(card.accountIds),cardStores('c.id'));
+  const fits=card.alignsStores?{sql:'c.active=1',binds:[]}:linkFits({sql:'c.active',binds:[]},inputStores(card.accountIds),cardStores('c.id'));
   parts.push({ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards o JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=COALESCE(o.series_id,o.id) AND c.tenant_id=o.tenant_id AND c.is_current=1
    WHERE o.id=? AND o.tenant_id=? AND ${fits.sql})`,binds:[link.nextId,tenantId,...fits.binds]},
    fail:()=>new StampError('次のカードには、同じ店舗で使える有効なカードを選んでください',400,['accountIds'])});

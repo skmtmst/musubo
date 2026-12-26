@@ -9945,8 +9945,8 @@ CREATE TABLE visit_stamp_group_stores (
   card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
   rules_json TEXT NOT NULL CHECK(json_valid(rules_json)),
   previous_card_id TEXT REFERENCES visit_stamp_cards(id),
-  -- links＝外した時に元へ戻す店のカードのつながり、chain＝数を移す元の種類のカード（ノーマルから順）。
-  previous_links_json TEXT NOT NULL DEFAULT '{"links":[],"chain":[]}' CHECK(json_valid(previous_links_json)),
+  -- 数を移す元の、店のカードの種類（ノーマルから順）。
+  previous_chain_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(previous_chain_json)),
   transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('move','zero')),
   version INTEGER NOT NULL DEFAULT 1,
   joined_at TEXT NOT NULL,
@@ -10063,6 +10063,13 @@ CREATE TABLE visit_stamp_transfers (
   line_account_id TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK(amount>=0),
   occasion TEXT NOT NULL,
+  -- 使い終わった特典の個数・ゴール回数・ランク（ノーマル=0）。carried は上のランクへ移る時に一緒に運ぶ、共通カードの今の個数。
+  used_stamps_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(used_stamps_json)),
+  completed_goals INTEGER NOT NULL DEFAULT 0 CHECK(completed_goals>=0),
+  stage INTEGER NOT NULL DEFAULT 0 CHECK(stage>=0),
+  carried INTEGER NOT NULL DEFAULT 0 CHECK(carried>=0),
+  prepared_at TEXT,
+  applied_at TEXT,
   created_at TEXT NOT NULL,
   UNIQUE(from_card_id,from_friend_id,occasion)
 );

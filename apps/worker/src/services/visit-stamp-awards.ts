@@ -3,6 +3,7 @@ import {stampPlanJson,readStampPlan} from './visit-stamp-plan-codec.js';
 import {stampAwardDefinitions} from './visit-stamp-award-definitions.js';
 import {applyStampAwardPlan as applyAwardChunk} from './visit-stamp-award-plan.js';
 import type {StampAwardInput,StampWriteGuard,AwardPlan,AwardOperation,LegacyStampSource,StampLegacyExtra} from './visit-stamp-operation-types.js';
+import {replacedByGroupCard} from './visit-stamp-group-read.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
 import {stampQueryBudgetLeft} from './visit-stamp-query-budget.js';
 import type {VisitStampSettings,VisitStampWallet,VisitStampOperationStatus} from '@line-crm/shared';
@@ -40,6 +41,7 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
  }
  const blocking=queueAfter?null:await pendingStampOperationId(db,ctx);if(blocking)throw pendingOperationError('前の押印を処理中です。同じ依頼で確認してください',blocking);
  const live=await latestStampCard(db,ctx.card.id);if(!live.active)throw new StampError('カードは停止中です',409);
+ if(!receipt&&!legacyTransfer&&!extra&&await replacedByGroupCard(db,live,input.accountId))throw new StampError('この店は共通カードに替わりました。画面を読み直してください',409);
  const cards=await stampAwardDefinitions(db,ctx);
  const at=input.at??new Date().toISOString(),id=crypto.randomUUID(),entry=crypto.randomUUID(),plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:input.accountId,receipt,legacyTransfer,part:0};
  const interval=stampIntervalCondition(JSON.parse(ctx.card.settings_json),at,input.kind==='paper'||receipt||legacyTransfer);
