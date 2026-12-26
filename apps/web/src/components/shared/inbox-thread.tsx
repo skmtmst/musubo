@@ -9,6 +9,10 @@ export function InboxMessageDay({ first, children }: { first: boolean; children:
 export function InboxQuotedMessage({ children }: { children: ReactNode }) {
   return <div data-inbox-v6="quoted-message" className={styles.quoted}>{children}</div>
 }
+/** 吹き出しの本文の下に、本文と分けて置く操作。 */
+export function InboxMessageActions({ children }: { children: ReactNode }) {
+  return <div className={styles.bubbleActions}>{children}</div>
+}
 /** 媒体の取得・検索・引用の動きは画面が渡し、左右の会話の形は共通で持つ。 */
 export function InboxMessage({ outgoing, last, time, onQuote, onCorrect, searchHit, senderName, autoLabel, sendStatus, children }: {
   outgoing: boolean; last: boolean; time: string; onQuote?: () => void

@@ -47,8 +47,8 @@ async function deliver({ scope, accountId, threadId }: StoreEmailTarget, request
       const refused = known && !sending && (failure.status < 500 || failure.code === 'NOT_SENT')
       if (!sending) lost += 1
       if (refused || left <= 0 || lost > 1) {
-        update(scope, requestId, { status: 'failed', uncertain: !refused })
         write(scope, { error: refused ? REASONS[failure.code ?? ''] ?? describeApiFailure(failure, '返信の送信') : UNCERTAIN })
+        update(scope, requestId, { status: 'failed', uncertain: !refused })
         return
       }
       await new Promise((resolve) => { setTimeout(resolve, CHECK_MS) })

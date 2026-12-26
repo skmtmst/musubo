@@ -20,7 +20,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import { SUPPORT_STATUS_LABELS, SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
 import { formatDayJa, sameYmd } from './inbox-model'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
-import { InboxMessage, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
+import { InboxMessage, InboxMessageActions, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
 import { InboxComposer, InboxConversationPane, InboxMessages } from '@/components/templates/inbox-page'
 import StoreEmailComposer from './store-email-composer'
 import { editStoreEmailReply, removeStoreEmailReply, resendStoreEmailReply, useStoreEmailDraft } from './use-store-email-draft'
@@ -128,7 +128,8 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   const waiting = shown ? replies.filter((reply) => !shown.some((message) => message.id === reply.messageId)) : []
   /** 長い会話でも、いま送った返信が見える所まで動かす。 */
   const end = useRef<HTMLSpanElement>(null)
-  useEffect(() => { if (waiting.length) end.current?.scrollIntoView?.({ block: 'nearest' }) }, [waiting.length])
+  const waitingState = waiting.map((reply) => reply.status).join()
+  useEffect(() => { if (waitingState) end.current?.scrollIntoView?.({ block: 'nearest' }) }, [waitingState])
   const sentButNotShown = waiting.find((reply) => reply.status === 'sent')?.requestId ?? null
   useEffect(() => {
     if (!sentButNotShown) return
@@ -194,8 +195,10 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       {waiting.map((reply, index) => <Fragment key={reply.requestId}>
         {index === 0 && !sameYmd(shown?.[shown.length - 1]?.created_at ?? '', reply.at) ? <InboxMessageDay first={false}>{formatDayJa(reply.at)}</InboxMessageDay> : null}
         <InboxMessage outgoing last={index === waiting.length - 1} time={formatTime(reply.at)} senderName="自分" sendStatus={reply.status}>{reply.text}
-          {reply.status === 'failed' ? <Button variant="text" onClick={() => resendStoreEmailReply({ scope, accountId, threadId }, reply)}>もう一度送る</Button> : null}
-          {reply.status === 'failed' && !reply.uncertain ? <Button variant="text" onClick={() => editStoreEmailReply(scope, reply)}>文を直す</Button> : null}
+          {reply.status === 'failed' ? <InboxMessageActions>
+            <Button variant="text" size="inline" onClick={() => resendStoreEmailReply({ scope, accountId, threadId }, reply)}>もう一度送る</Button>
+            {!reply.uncertain ? <Button variant="text" size="inline" onClick={() => editStoreEmailReply(scope, reply)}>文を直す</Button> : null}
+          </InboxMessageActions> : null}
         </InboxMessage>
       </Fragment>)}</InboxThreadLoading>
       <span ref={end} />
