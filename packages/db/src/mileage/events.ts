@@ -4,7 +4,7 @@ import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersion
 import { resolveMileageSource } from './source.js';
 import { guardedValues } from './conversion-decision.js';
 import {
-  grantLotBeneficiaryKey, grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, writeWithLotPlan, type SqlPart,
+  grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, writeWithLotPlan, type SqlPart,
 } from './reversal-lots.js';
 
 
@@ -169,9 +169,13 @@ export async function postMileageEntry(
     await postReversalWithLots(db, input.reversesEntryId, programId, input.idempotencyKey, insert);
   } else if (grantLotCreated(input.entryType, input.status, input.amount) && !(await written())) {
     // 付与の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする。
-    const beneficiaryKey = await grantLotBeneficiaryKey(db, input.beneficiaryUserId, input.beneficiaryFriendId);
+    // 持ち主（友だちのいまの結び付き）の読み取りも、やり直しのたびに読み直す。
     await writeWithLotPlan(db, async () => {
-      const lots = await grantLotWrite(db, { lotId: id, programId, beneficiaryKey, amount: input.amount });
+      const lots = await grantLotWrite(db, {
+        lotId: id, programId, amount: input.amount,
+        beneficiaryUserId: input.beneficiaryUserId, beneficiaryFriendId: input.beneficiaryFriendId,
+        won: { sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`, binds: [id] },
+      });
       return { guard: lots.guard, statements: [insert(lots.guard), ...lots.statements] };
     }, written);
   } else {

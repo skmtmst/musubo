@@ -490,15 +490,6 @@ export function grantLotCreated(entryType: string, status: string | null | undef
   return amount > 0 && (status ?? 'available') === 'available' && (entryType === 'grant' || entryType === 'adjustment');
 }
 
-/** 付与の山の持ち主の印。台帳へ書いた時に山を作る trigger と同じ決め方。 */
-export async function grantLotBeneficiaryKey(db: D1Database, userId: string | null | undefined, friendId: string | null | undefined): Promise<string> {
-  const row = await db.prepare(
-    `SELECT CASE WHEN COALESCE(?, f.user_id) IS NOT NULL THEN 'user:' || COALESCE(?, f.user_id) ELSE 'friend:' || ? END AS beneficiary_key
-       FROM (SELECT 1) AS seed LEFT JOIN friends AS f ON f.id = ?`,
-  ).bind(userId ?? null, userId ?? null, friendId ?? null, friendId ?? null).first<{ beneficiary_key: string | null }>();
-  return row?.beneficiary_key ?? '';
-}
-
 /**
  * 新しい付与の山を作る時の書き換え。付与の入口はすべてここを通す。
  *
@@ -509,29 +500,48 @@ export async function grantLotBeneficiaryKey(db: D1Database, userId: string | nu
  * 台帳へ書くと trigger が付与の全額で山を作るが、その人に引けなかった分が残っていれば、台帳はその分だけ少ない。
  * 作った山からその分を先に引き、逆向きの行に埋めた量を残す。guard は付与の台帳の書き込みにも足し、
  * 読んだ後に引けなかった分の行が増えたり動いたりしていたら、付与も書かずに読み直す。
- * statements は台帳の書き込みの後に置く。その山がこの batch で作られた時だけ動く。
+ *
+ * 山の持ち主は、台帳へ書く時に trigger が決めるのと同じく、友だちのいまの結び付きから決める。
+ * 読んだ後に本人統合で結び付きが変わると、読んでいない人の山ができるので、書く時にも結び付きが読んだ時と同じことを guard に入れる。
+ * 呼び出し側は、この関数をやり直しの中で毎回呼ぶ（持ち主の読み取りもやり直す）。
+ *
+ * statements は台帳の書き込みの後に置く。won はこの呼び出しが台帳を書けた（勝った）時だけ真になる条件で、
+ * 山の書き換えも引けなかった分の印も won が真の時だけ動く。行の状態だけで決めると、同じ山を共有する
+ * 同時の確定で負けた側が、勝った側の山の状態を見て印だけを書いてしまう。
  */
 export async function grantLotWrite(
   db: D1Database,
-  input: { lotId: string; programId: string; beneficiaryKey: string; amount: number },
+  input: {
+    lotId: string; programId: string; amount: number;
+    beneficiaryUserId: string | null | undefined; beneficiaryFriendId: string | null | undefined;
+    won: SqlPart;
+  },
 ): Promise<ReversalLotWrite> {
   if (!(await dbTableExists(db, 'mileage_grant_lots'))) return { guard: { sql: '1 = 1', binds: [] }, statements: [] };
   const plan = new LotPlan(db);
-  const absorbed = await plan.absorb(input.programId, input.beneficiaryKey, input.amount, input.lotId);
+  let userId = input.beneficiaryUserId ?? null;
+  const friendId = input.beneficiaryFriendId ?? null;
+  if (!userId && friendId) {
+    const row = await db.prepare(`SELECT user_id FROM friends WHERE id = ?`).bind(friendId).first<{ user_id: string | null }>();
+    userId = row?.user_id ?? null;
+    plan.require({ sql: `(SELECT user_id FROM friends WHERE id = ?) IS ?`, binds: [friendId, userId] });
+  }
+  const beneficiaryKey = userId ? `user:${userId}` : `friend:${friendId ?? ''}`;
+  const absorbed = await plan.absorb(input.programId, beneficiaryKey, input.amount, input.lotId);
   const where = `ledger_entry_id = ? AND program_id = ? AND beneficiary_key = ?`;
-  const lotBinds = [input.lotId, input.programId, input.beneficiaryKey];
+  const lotBinds = [input.lotId, input.programId, beneficiaryKey];
   const statements: D1PreparedStatement[] = [];
   if (absorbed > 0) {
     statements.push(db.prepare(
       `UPDATE mileage_grant_lots
           SET remaining_amount = remaining_amount - ?,
               status = CASE WHEN remaining_amount - ? = 0 THEN 'exhausted' ELSE status END
-        WHERE ${where} AND remaining_amount = original_amount AND original_amount >= ?`,
-    ).bind(absorbed, absorbed, ...lotBinds, absorbed));
+        WHERE ${where} AND remaining_amount = original_amount AND original_amount >= ? AND ${input.won.sql}`,
+    ).bind(absorbed, absorbed, ...lotBinds, absorbed, ...input.won.binds));
   }
   statements.push(...plan.statements({
-    sql: `EXISTS (SELECT 1 FROM mileage_grant_lots WHERE ${where} AND original_amount - remaining_amount = ?)`,
-    binds: [...lotBinds, absorbed],
+    sql: `${input.won.sql} AND EXISTS (SELECT 1 FROM mileage_grant_lots WHERE ${where} AND original_amount - remaining_amount = ?)`,
+    binds: [...input.won.binds, ...lotBinds, absorbed],
   }));
   return { guard: plan.guard(), statements };
 }

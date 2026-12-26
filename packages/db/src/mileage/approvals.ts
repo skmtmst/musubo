@@ -4,7 +4,7 @@ import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { dbTableExists, jstNow } from '../utils.js';
 import { MileageV6Error, type MileageEarningRuleDraft } from './admin-operations.js';
 import {
-  grantLotBeneficiaryKey, grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart,
+  grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart,
 } from './reversal-lots.js';
 
 /**
@@ -100,13 +100,7 @@ export async function confirmPendingMileageEntry(
 
   const lotsTable = await dbTableExists(db, 'mileage_grant_lots');
   const makesLot = lotsTable && grantLotCreated(pending.entry_type, 'available', pending.amount);
-  const beneficiaryKey = makesLot ? await grantLotBeneficiaryKey(db, pending.beneficiary_user_id, pending.beneficiary_friend_id) : '';
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
-    // 確定で作る付与の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
-    // 読んだ後に引けなかった分の行が動いていたら、確定も書かずに読み直す。
-    const lots = makesLot
-      ? await grantLotWrite(db, { lotId: pending.id, programId: pending.program_id, beneficiaryKey, amount: pending.amount })
-      : { guard: { sql: '1 = 1', binds: [] as unknown[] }, statements: [] as D1PreparedStatement[] };
     // 今回だけの確定印。呼び出しごとに違う合言葉（attemptId）を台帳へ刻み、
     // 財布・内訳の書き込みはその合言葉に合うときだけ通る（原子性は batch が守る）。
     // 同じ担当・同じ時刻の同時確定でも合言葉が違うため、負け分の batch は
@@ -122,6 +116,16 @@ export async function confirmPendingMileageEntry(
          AND json_extract(metadata, '$.confirmedAt') = ?
          AND json_extract(metadata, '$.confirmedAttemptId') = ?
     )`;
+    // 確定で作る付与の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
+    // 読んだ後に引けなかった分の行や友だちの結び付きが動いていたら、確定も書かずに読み直す。
+    // 同じ確定待ちを同時に確定した時は山を共有するので、山と印の書き換えはこの呼び出しの確定印がある時だけ動かす。
+    const lots = makesLot
+      ? await grantLotWrite(db, {
+        lotId: pending.id, programId: pending.program_id, amount: pending.amount,
+        beneficiaryUserId: pending.beneficiary_user_id, beneficiaryFriendId: pending.beneficiary_friend_id,
+        won: { sql: confirmMarkerSql, binds: [input.entryId, input.staffId, now, attemptId] },
+      })
+      : { guard: { sql: '1 = 1', binds: [] as unknown[] }, statements: [] as D1PreparedStatement[] };
     const statements: D1PreparedStatement[] = [
       db.prepare(
         `UPDATE mileage_ledger
