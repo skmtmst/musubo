@@ -369,12 +369,13 @@ describe('画像の鍵の行き先の台帳', () => {
 
   test('住所で画像を使う列は、残る記録・基盤・共有して残る行を確かめ、残りは統括ごとに消える表だけ', () => {
     expect(PURGE_URL_REFERENCES.checked.map((entry) => entry.table).sort()).toEqual([
-      'broadcasts', 'ec_notification_settings', 'form_versions', 'forms', 'message_templates', 'nen_campaign_settings', 'visit_stamp_cards',
+      'broadcast_variants', 'broadcasts', 'ec_notification_settings', 'events', 'form_versions', 'forms', 'message_templates',
+      'nen_campaign_settings', 'visit_stamp_cards',
     ]);
     for (const table of PURGE_URL_REFERENCES.unchecked) expect(RETENTION_TABLES[table]?.category, table).toBe('purge');
     const checkedColumns = PURGE_URL_REFERENCES.checked.reduce((sum, entry) => sum + entry.columns.length, 0);
     expect({ tables: PURGE_URL_REFERENCES.checked.length + PURGE_URL_REFERENCES.unchecked.length, checkedColumns })
-      .toEqual({ tables: 71, checkedColumns: 23 });
+      .toEqual({ tables: 71, checkedColumns: 29 });
   });
 
   test('住所の中の鍵は、書き換えられた形と private/ を除いた形でも探す', () => {

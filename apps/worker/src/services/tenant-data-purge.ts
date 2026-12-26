@@ -10,6 +10,7 @@ import {
   purgeTableReferencesItself,
   purgeTablesChildFirst,
   recordTenantDataPurgeAudit,
+  sharedRowsKeptCondition,
   recordAuditEvent,
   tenantDueForPurgeCondition,
   tenantDueForPurgeParams,
@@ -79,33 +80,15 @@ const R2_KEY_COLUMNS_BY_TABLE = R2_KEY_REFERENCE_COLUMNS.reduce<Record<string, R
 export interface UrlReferenceCheck {
   table: string;
   columns: string[];
-  /** 削除の後も残る行だけに絞る条件（引数は行の別名）。無ければ全ての行が残る。`purge_target` が消す統括。 */
-  rows?: (alias: string) => string;
+  /** 削除の後も残る行だけに絞る条件（行は表の名前で指す）。無ければ全ての行が残る。`purge_target` が消す統括。 */
+  rows?: string;
 }
-
-/** 消す統括と別の統括の両方に紐づく回答フォーム（どちらの削除でも消さない）。 */
-const sharedFormIds = `SELECT fa.form_id FROM form_accounts fa JOIN line_accounts la ON la.id = fa.line_account_id
-  WHERE la.tenant_id = (SELECT id FROM purge_target)
-    AND EXISTS (SELECT 1 FROM form_accounts fo LEFT JOIN line_accounts lo ON lo.id = fo.line_account_id
-      WHERE fo.form_id = fa.form_id AND (lo.id IS NULL OR lo.tenant_id IS NOT (SELECT id FROM purge_target)))`;
-const accountIdsOf = (alias: string) => `json_each(CASE WHEN json_valid(${alias}.account_ids) THEN ${alias}.account_ids ELSE '[]' END)`;
-
-/**
- * 削除対象の表のうち、消す統括に紐づいていても別の統括と共有していて残る行。
- * それ以外の削除対象の表の行は、消す統括の物なら消え、別の統括の物は確かめない（REPORT に残る隙として書く）。
- */
-const SHARED_URL_ROWS: Readonly<Record<string, (alias: string) => string>> = {
-  forms: (alias) => `${alias}.id IN (${sharedFormIds})`,
-  form_versions: (alias) => `${alias}.form_id IN (${sharedFormIds})`,
-  broadcasts: (alias) => `${alias}.line_account_id IS NULL
-    AND EXISTS (SELECT 1 FROM ${accountIdsOf(alias)} x JOIN line_accounts l ON l.id = x.value WHERE l.tenant_id = (SELECT id FROM purge_target))
-    AND EXISTS (SELECT 1 FROM ${accountIdsOf(alias)} x LEFT JOIN line_accounts l ON l.id = x.value
-      WHERE l.id IS NULL OR l.tenant_id IS NOT (SELECT id FROM purge_target))`,
-};
 
 /**
  * 画像の住所を持つ列（media-reference-sources の一覧）を、退会後の削除で確かめる物と確かめない物に分ける。
- * 残す記録（retain）と基盤（global）の表は全ての行、共有して残る行は SHARED_URL_ROWS の行を確かめる。
+ * 残す記録（retain）と基盤（global）の表は全ての行を確かめる。
+ * 削除対象の表は、複数の統括にまたがって残る行（共有の根とその子孫。sharedRowsKeptCondition が分類表の親子から求める）を確かめる。
+ * それ以外の削除対象の表の行は、消す統括の物なら消え、別の統括の物は確かめない（REPORT に残る隙として書く）。
  */
 function urlReferenceChecks(): { checked: UrlReferenceCheck[]; unchecked: string[] } {
   const columns = new Map<string, Set<string>>();
@@ -120,7 +103,7 @@ function urlReferenceChecks(): { checked: UrlReferenceCheck[]; unchecked: string
   const unchecked: string[] = [];
   for (const [table, set] of columns) {
     const category = RETENTION_TABLES[table]?.category;
-    const shared = SHARED_URL_ROWS[table];
+    const shared = sharedRowsKeptCondition(table, '(SELECT id FROM purge_target)');
     if (category === 'retain' || category === 'global') checked.push({ table, columns: [...set] });
     else if (shared) checked.push({ table, columns: [...set], rows: shared });
     else unchecked.push(table);
@@ -207,9 +190,10 @@ function keysStillUsedSql(table: string): string {
     return `k IN (SELECT purge_other.${entry.column} FROM ${entry.table} purge_other
       WHERE purge_other.${entry.column} IN (SELECT k FROM purge_key_use)${when}${self})`;
   });
+  // 残る行の条件は行を表の名前で指すので、別名を付けずに読む。
   const urlTerms = PURGE_URL_REFERENCES.checked.map(({ table: other, columns, rows }) => {
-    const match = anyOf(columns.map((column) => `instr(purge_url.${column}, purge_key_text.v) > 0`));
-    return `EXISTS (SELECT 1 FROM ${other} purge_url WHERE ${match}${rows ? ` AND ${rows('purge_url')}` : ''})`;
+    const match = anyOf(columns.map((column) => `instr(${other}.${column}, purge_key_text.v) > 0`));
+    return `EXISTS (SELECT 1 FROM ${other} WHERE ${match}${rows ? ` AND ${rows}` : ''})`;
   });
   return `WITH purge_key_use(k) AS (SELECT DISTINCT value FROM json_each(?)),
     purge_picked(r) AS (SELECT json_extract(value, '$.r') FROM json_each(?)),
@@ -501,12 +485,16 @@ async function purgeOneTenant(
   }
   const finishedAt = out.finished ? now : null;
   try {
+    // 早期削除の要請は、消す時の判定（tenantDueForPurgeCondition）と同じ比べ方で、今より前の時刻の時だけ理由にする。
+    // 未来・読めない・空の要請のまま保存期限で消した時は、期限切れとして残す。
+    const asked = await env.DB.prepare(`SELECT 1 AS asked WHERE julianday(?) <= julianday(?)`)
+      .bind(tenant.purge_requested_at, now).first();
     await recordTenantDataPurgeAudit(
       env.DB,
       {
         id: crypto.randomUUID(),
         tenantId: tenant.id,
-        reason: tenant.purge_requested_at ? 'immediate' : 'expired',
+        reason: asked ? 'immediate' : 'expired',
         retentionAnchorAt: tenant.retention_anchor_at,
         startedAt,
         finishedAt,
