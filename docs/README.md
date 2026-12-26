@@ -2362,9 +2362,9 @@
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
 
-- [来店スタンプを紙のカードと同じ決まりで扱う変更の反映履歴](release-log/unreleased/0000-kenta-visit-stamp-a.md) — 反映履歴、確認 2026-12-23。
-- [来店スタンプの今のカード表示と結果不明時の控えの反映履歴](release-log/unreleased/pending-kenta-visit-stamp-a-1224.md) — 反映履歴、確認 2026-12-24。
-- [来店スタンプの特典履歴・案内文・見た目反映・スマホ表示を整えた反映履歴](release-log/unreleased/0000-kenta-stamp-milestone-polish.md) — 反映履歴、確認 2026-12-26。
+- [来店スタンプを紙のカードと同じ決まりで扱う変更の反映履歴](release-log/unreleased/703-kenta-visit-stamp-a.md) — 反映履歴、確認 2026-12-23。
+- [来店スタンプの今のカード表示と結果不明時の控えの反映履歴](release-log/unreleased/703-kenta-visit-stamp-a-1224.md) — 反映履歴、確認 2026-12-24。
+- [来店スタンプの特典履歴・案内文・見た目反映・スマホ表示を整えた反映履歴](release-log/unreleased/703-kenta-stamp-milestone-polish.md) — 反映履歴、確認 2026-12-26。
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
 - [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/673-kenta-usability-api-2.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/673-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
