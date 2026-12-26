@@ -55,6 +55,7 @@
 - [むすぼん（右下の案内役）の反映履歴](release-log/unreleased/694-claude-musubot-fixes.md)
 - [むすぼん（ボタンの説明の追加）の反映履歴](release-log/unreleased/696-claude-musubot-notes.md)
 - [むすぼん（質問の読み取りと聞き返し）の反映履歴](release-log/unreleased/698-claude-musubot-reading.md)
+- [AI連携と「連携」の画面の反映履歴](release-log/unreleased/698-claude-ai-connect.md)
 - [初回案内窓・予約枠在庫・予約設定・共有メール・検索欄などの表示修正履歴](release-log/unreleased/699-kenta-screen-readability-fixes.md)
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
 - [座席・卓管理の表示修正](release-log/unreleased/630-kenta-restaurant-tables.md)
