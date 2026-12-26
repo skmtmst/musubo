@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const bootstrapSql = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
-const migrationSql = readFileSync(new URL('../migrations/847_hotel_style.sql', import.meta.url), 'utf8');
+const migrationSql = readFileSync(new URL('../migrations/851_hotel_style.sql', import.meta.url), 'utf8');
 
 function preHotelBootstrapSql(): string {
   return bootstrapSql
