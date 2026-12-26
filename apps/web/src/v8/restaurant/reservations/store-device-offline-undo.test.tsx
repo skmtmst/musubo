@@ -262,6 +262,10 @@ function setupDefaultApis(initialRows: RestaurantReservation[]) {
     success: true,
     data: makeSnapshot(serverRows),
   }))
+  vi.spyOn(restaurantTestApi, 'reservationsLedger').mockImplementation(async () => ({
+    success: true,
+    data: makeSnapshot(serverRows),
+  }))
   const daySpy = vi
     .spyOn(restaurantTestApi, 'reservationsDay')
     .mockImplementation(async (_accountId, _storeId, ymd) => ({

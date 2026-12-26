@@ -187,7 +187,9 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
     if (!selectedAccountId) { setSnapshot(null); setLoadError(null); setLoading(false); return false }
     setLoading(true)
     try {
-      const res = await restaurantTestApi.snapshot(selectedAccountId, query)
+      const res = storeDevice
+        ? await restaurantTestApi.reservationsLedger(selectedAccountId, query)
+        : await restaurantTestApi.snapshot(selectedAccountId, query)
       if (ticket !== latest.current) return false
       setSnapshot(res.data)
       accept(definitionRequest, res.data)

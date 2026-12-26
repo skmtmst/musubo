@@ -629,7 +629,7 @@ describe('店舗共用端末のサーバー側安全検査', () => {
       )
       .run();
 
-    // NOW = 2026-10-01T09:15:00.000Z = 2026-10-01T18:15:00.000 (JST)
+    // 基準時刻（UTC 09:15）は日本時間の 18:15 として保存される
     await createAdminSession(
       fixture.db,
       'hash-later',

@@ -49,6 +49,7 @@ type FriendCandidate = {
   lineUid: string
   friendAllergyState?: StoreDeviceFriendAllergyState
   friendAllergyValues?: string[]
+  visitCount?: number | null
 }
 
 export function formatFriendAllergyStatus(
@@ -315,6 +316,7 @@ export default function StoreDeviceIntakeDrawer({
               lineUid: item.lineUid ?? '',
               friendAllergyState: item.friendAllergyState,
               friendAllergyValues: item.friendAllergyValues,
+              visitCount: typeof item.visitCount === 'number' ? item.visitCount : null,
             }))
           setFriends(matched)
         })
@@ -329,25 +331,14 @@ export default function StoreDeviceIntakeDrawer({
   }, [open, accountId, storeId, phoneInput])
 
   useEffect(() => {
-    if (!open || !selectedFriend?.lineUid || !accountId || !storeId) {
+    if (!open || !selectedFriend) {
       setSelectedFriendVisits(null)
       return
     }
-    let active = true
-    void restaurantTestApi
-      .customerHistory(accountId, storeId, { lineUid: selectedFriend.lineUid })
-      .then((res) => {
-        if (active && typeof res.data?.visitCount === 'number') {
-          setSelectedFriendVisits(res.data.visitCount)
-        }
-      })
-      .catch(() => {
-        if (active) setSelectedFriendVisits(null)
-      })
-    return () => {
-      active = false
-    }
-  }, [open, accountId, storeId, selectedFriend])
+    setSelectedFriendVisits(
+      typeof selectedFriend.visitCount === 'number' ? selectedFriend.visitCount : null,
+    )
+  }, [open, selectedFriend])
 
   const activeCourses = useMemo(
     () => courses.filter((course) => course.status === 'active' && course.kind === 'course'),

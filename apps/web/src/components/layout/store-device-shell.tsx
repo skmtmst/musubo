@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@line-crm/shared'
+import {
+  STORE_DEVICE_IDLE_LOCK_MS,
+  STORE_DEVICE_PERMISSION_KEY,
+  computeStoreDeviceSessionExpiryMs,
+} from '@line-crm/shared'
 import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, TriangleAlert, User, X } from 'lucide-react'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -16,15 +20,24 @@ import { useAccount } from '@/contexts/account-context'
 import { api } from '@/lib/api'
 import { logoutAndGoToLogin } from '@/lib/logout'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import { revokeStoreDeviceServerSession } from '@/lib/store-device-session-revoke'
 import {
   STORE_DEVICE_OPERATOR_PROMPT_EVENT,
   clearStoreDeviceOperator,
+  ensureStoreDeviceLastActiveAt,
   ensureStoreDeviceOperator,
   ensureStoreDeviceSessionStartedAt,
+  getStoreDeviceLastActiveAt,
+  getStoreDeviceLockReason,
+  getStoreDevicePendingLogout,
   setStoreDeviceLockReason,
   setStoreDeviceOperator,
+  setStoreDevicePendingLogout,
+  syncStoreDeviceStateFromStorage,
+  touchStoreDeviceLastActiveAt,
   useStoreDeviceLockReason,
   useStoreDeviceOperator,
+  useStoreDevicePendingLogout,
   type StoreDeviceOperatorPromptRequest,
 } from '@/lib/store-device-operator-state'
 import styles from './store-device-shell.module.css'
@@ -34,6 +47,23 @@ type OperatorCandidate = {
   name: string
   isActive: boolean
   isStoreDevice: boolean
+}
+
+function hasStoredStoreDeviceMarker(): boolean {
+  if (typeof window === 'undefined') return true
+  try {
+    for (const key of ['lh_staff_permissions', 'lh_staff_view_permissions'] as const) {
+      const raw = window.localStorage.getItem(key)
+      if (!raw) continue
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed) && parsed.includes(STORE_DEVICE_PERMISSION_KEY)) {
+        return true
+      }
+    }
+  } catch {
+    return false
+  }
+  return false
 }
 
 export default function StoreDeviceShell({
@@ -52,10 +82,13 @@ export default function StoreDeviceShell({
   const effectiveStoreId = chrome.selectedStoreId || ''
   const activeOperator = useStoreDeviceOperator(effectiveStoreId || undefined)
   const lockReason = useStoreDeviceLockReason()
-  const locked = lockReason !== null
+  const pendingLogout = useStoreDevicePendingLogout()
 
+  const [bfcacheBlocked, setBfcacheBlocked] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [reloginWaitingOnline, setReloginWaitingOnline] = useState(false)
+  const awaitingReloginRef = useRef(false)
   const [sessionExpired, setSessionExpired] = useState(false)
   const sessionCutoffTriggeredRef = useRef(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -69,16 +102,16 @@ export default function StoreDeviceShell({
   const openButtonRef = useRef<HTMLButtonElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
 
-  useLayoutEffect(() => {
-    document.documentElement.dataset.storeDevice = 'true'
-    return () => {
-      delete document.documentElement.dataset.storeDevice
-    }
-  }, [])
-
-  useEffect(() => {
-    setMenuOpen(false)
-  }, [pathname])
+  // 開いた瞬間に30分を超えている場合は初回描画から中身をマウントしない
+  const storedLastActive = getStoreDeviceLastActiveAt()
+  const expiredOnOpen =
+    lockReason === null
+    && idleTimeoutMs > 0
+    && storedLastActive !== null
+    && Date.now() - storedLastActive >= idleTimeoutMs
+  const locked = lockReason !== null || expiredOnOpen || bfcacheBlocked
+  const effectiveLockReason: 'manual' | 'idle' =
+    lockReason ?? (expiredOnOpen ? 'idle' : 'manual')
 
   const lockScreen = useCallback((reason: 'manual' | 'idle') => {
     pendingActionRef.current = null
@@ -87,8 +120,98 @@ export default function StoreDeviceShell({
     setPickerReason(null)
     dismissAllToasts()
     clearStoreDeviceOperator()
+    setStoreDevicePendingLogout(true)
     setStoreDeviceLockReason(reason)
+    void revokeStoreDeviceServerSession()
   }, [])
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.storeDevice = 'true'
+    syncStoreDeviceStateFromStorage()
+    const currentLock = getStoreDeviceLockReason()
+    const currentLastActive = getStoreDeviceLastActiveAt()
+    if (
+      currentLock === null
+      && idleTimeoutMs > 0
+      && currentLastActive !== null
+      && Date.now() - currentLastActive >= idleTimeoutMs
+    ) {
+      lockScreen('idle')
+    } else if (currentLock === null) {
+      ensureStoreDeviceLastActiveAt()
+    } else if (getStoreDevicePendingLogout()) {
+      void revokeStoreDeviceServerSession()
+    }
+    return () => {
+      delete document.documentElement.dataset.storeDevice
+    }
+  }, [idleTimeoutMs, lockScreen])
+
+  // 戻るボタン（bfcache）での復元やタブ復帰時に、ロック済み・ログアウト済み・30分超過なら即座に画面を隠す
+  useEffect(() => {
+    const checkResumeState = (event?: Event) => {
+      syncStoreDeviceStateFromStorage()
+      const persisted = Boolean(event && 'persisted' in event && (event as PageTransitionEvent).persisted)
+      if (!hasStoredStoreDeviceMarker()) {
+        setBfcacheBlocked(true)
+        if (persisted) {
+          void revokeStoreDeviceServerSession()
+        }
+        return
+      }
+      if (getStoreDeviceLockReason() !== null) {
+        if (getStoreDevicePendingLogout()) {
+          void revokeStoreDeviceServerSession()
+        }
+        return
+      }
+      const lastActive = getStoreDeviceLastActiveAt()
+      if (idleTimeoutMs > 0 && lastActive !== null && Date.now() - lastActive >= idleTimeoutMs) {
+        lockScreen('idle')
+      }
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkResumeState()
+      }
+    }
+    window.addEventListener('pageshow', checkResumeState)
+    window.addEventListener('popstate', checkResumeState)
+    window.addEventListener('focus', checkResumeState)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pageshow', checkResumeState)
+      window.removeEventListener('popstate', checkResumeState)
+      window.removeEventListener('focus', checkResumeState)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [idleTimeoutMs, lockScreen])
+
+  // オフライン中にロックしてログアウト通信が未完了だった場合、通信が戻った時点で先にサーバーセッションを消去する
+  useEffect(() => {
+    if (!locked || !pendingLogout) return
+    const flushPendingLogout = async () => {
+      const revoked = await revokeStoreDeviceServerSession()
+      if (revoked) {
+        setReloginWaitingOnline(false)
+        if (awaitingReloginRef.current) {
+          awaitingReloginRef.current = false
+          setLoggingOut(true)
+          await logoutAndGoToLogin('/login')
+        }
+      }
+    }
+    const onOnline = () => {
+      void flushPendingLogout()
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [locked, pendingLogout])
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [pathname])
 
   // 通信断の間でも朝4時（日本時間）と16時間のログイン期限で予約内容を隠して自動ログアウトする
   useEffect(() => {
@@ -138,28 +261,45 @@ export default function StoreDeviceShell({
     }
   }, [])
 
-  // 30分無操作でロック（ロック中は予約の中身をDOMから外し、裏の読み直しも止める）
+  // 30分無操作で全タブ同時にロック（最終操作時刻は localStorage で全タブ共有し、ロック中は予約の中身をDOMから外す）
   useEffect(() => {
     if (locked || idleTimeoutMs <= 0) return
-    let timerId = window.setTimeout(() => {
-      lockScreen('idle')
-    }, idleTimeoutMs)
+    let timerId = 0
 
-    const resetIdleTimer = () => {
+    const scheduleFromLatestActive = () => {
       window.clearTimeout(timerId)
-      timerId = window.setTimeout(() => {
+      const now = Date.now()
+      const lastActive = getStoreDeviceLastActiveAt() ?? ensureStoreDeviceLastActiveAt(now)
+      const remaining = idleTimeoutMs - (now - lastActive)
+      if (remaining <= 0) {
         lockScreen('idle')
-      }, idleTimeoutMs)
+        return
+      }
+      timerId = window.setTimeout(() => {
+        const latest = getStoreDeviceLastActiveAt() ?? lastActive
+        if (Date.now() - latest >= idleTimeoutMs) {
+          lockScreen('idle')
+        } else {
+          scheduleFromLatestActive()
+        }
+      }, remaining)
+    }
+
+    scheduleFromLatestActive()
+
+    const onHumanActivity = () => {
+      touchStoreDeviceLastActiveAt(Date.now())
+      scheduleFromLatestActive()
     }
 
     const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input', 'focusin'] as const
     for (const eventName of events) {
-      window.addEventListener(eventName, resetIdleTimer, { passive: true })
+      window.addEventListener(eventName, onHumanActivity, { passive: true })
     }
     return () => {
       window.clearTimeout(timerId)
       for (const eventName of events) {
-        window.removeEventListener(eventName, resetIdleTimer)
+        window.removeEventListener(eventName, onHumanActivity)
       }
     }
   }, [locked, idleTimeoutMs, lockScreen])
@@ -260,6 +400,22 @@ export default function StoreDeviceShell({
     await logoutAndGoToLogin('/login')
   }
 
+  const handleUnlockRelogin = async () => {
+    if (loggingOut) return
+    if (getStoreDevicePendingLogout()) {
+      awaitingReloginRef.current = true
+      const revoked = await revokeStoreDeviceServerSession()
+      if (!revoked) {
+        setReloginWaitingOnline(true)
+        return
+      }
+      setReloginWaitingOnline(false)
+      awaitingReloginRef.current = false
+    }
+    setLoggingOut(true)
+    await logoutAndGoToLogin('/login')
+  }
+
   const handleSelectCandidate = async (candidate: OperatorCandidate) => {
     if (verifyingId) return
     if (!effectiveAccountId || !effectiveStoreId) {
@@ -343,13 +499,20 @@ export default function StoreDeviceShell({
               <Lock size={28} />
             </span>
             <h2 className={styles.lockTitle}>
-              {lockReason === 'idle'
+              {effectiveLockReason === 'idle'
                 ? '30分間操作がなかったため画面をロックしました'
                 : '画面をロックしています'}
             </h2>
             <p className={styles.lockDescription}>
               お客さまの予約内容と個人情報を守るため、予約台帳の表示と自動更新を止めています。入力途中の未保存データは破棄されました。続けるには再ログインしてください。
             </p>
+            {reloginWaitingOnline ? (
+              <Notice
+                tone="warn"
+                role="alert"
+                message="通信が切れているため、サーバーのログイン消去を待っています。通信が戻り次第、先にログインを消去してからログイン画面へ移動します。"
+              />
+            ) : null}
             <div className={styles.lockActions}>
               <Button
                 type="button"
@@ -357,7 +520,7 @@ export default function StoreDeviceShell({
                 variant="primary"
                 disabled={loggingOut}
                 onClick={() => {
-                  void handleLogout()
+                  void handleUnlockRelogin()
                 }}
               >
                 <LogOut size={16} aria-hidden="true" />

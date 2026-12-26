@@ -21,11 +21,16 @@ export type StoreDeviceOperatorPromptRequest = {
 const OPERATOR_STORAGE_KEY = 'lh_store_device_operator'
 const LOCK_STORAGE_KEY = 'lh_store_device_locked'
 const SESSION_STARTED_STORAGE_KEY = 'lh_store_device_session_started_at'
+const LAST_ACTIVE_STORAGE_KEY = 'lh_store_device_last_active_at'
+const PENDING_LOGOUT_STORAGE_KEY = 'lh_store_device_pending_logout'
 export const STORE_DEVICE_OPERATOR_PROMPT_EVENT = 'lh:store-device-operator-prompt'
 
 let cachedOperator: StoreDeviceSelectedOperator | null | undefined = undefined
 let cachedLockReason: 'manual' | 'idle' | null | undefined = undefined
 let cachedSessionStartedAtMs: number | null | undefined = undefined
+let cachedLastActiveAtMs: number | null | undefined = undefined
+let cachedPendingLogout: boolean | undefined = undefined
+let storageListenerAttached = false
 const listeners = new Set<() => void>()
 
 function emitChange(): void {
@@ -35,7 +40,9 @@ function emitChange(): void {
 function readStoredOperator(): StoreDeviceSelectedOperator | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.sessionStorage.getItem(OPERATOR_STORAGE_KEY)
+    const raw =
+      window.localStorage.getItem(OPERATOR_STORAGE_KEY)
+      ?? window.sessionStorage.getItem(OPERATOR_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<StoreDeviceSelectedOperator> | null
     if (
@@ -54,7 +61,7 @@ function readStoredOperator(): StoreDeviceSelectedOperator | null {
       }
     }
   } catch {
-    // sessionStorage が使えない環境ではメモリ状態だけを使う
+    // ストレージが使えない環境ではメモリ状態だけを使う
   }
   return null
 }
@@ -62,12 +69,61 @@ function readStoredOperator(): StoreDeviceSelectedOperator | null {
 function readStoredLockReason(): 'manual' | 'idle' | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.sessionStorage.getItem(LOCK_STORAGE_KEY)
+    const raw =
+      window.localStorage.getItem(LOCK_STORAGE_KEY)
+      ?? window.sessionStorage.getItem(LOCK_STORAGE_KEY)
     if (raw === 'manual' || raw === 'idle') return raw
   } catch {
     // ignore
   }
   return null
+}
+
+function readStoredLastActiveAt(): number | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(LAST_ACTIVE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  } catch {
+    // ignore
+  }
+  return null
+}
+
+function readStoredPendingLogout(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(PENDING_LOGOUT_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function syncStoreDeviceStateFromStorage(): void {
+  cachedOperator = readStoredOperator()
+  cachedLockReason = readStoredLockReason()
+  cachedLastActiveAtMs = readStoredLastActiveAt()
+  cachedPendingLogout = readStoredPendingLogout()
+  emitChange()
+}
+
+function ensureStorageListener(): void {
+  if (storageListenerAttached || typeof window === 'undefined') return
+  storageListenerAttached = true
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (
+      event.key === null
+      || event.key === OPERATOR_STORAGE_KEY
+      || event.key === LOCK_STORAGE_KEY
+      || event.key === SESSION_STARTED_STORAGE_KEY
+      || event.key === LAST_ACTIVE_STORAGE_KEY
+      || event.key === PENDING_LOGOUT_STORAGE_KEY
+    ) {
+      syncStoreDeviceStateFromStorage()
+    }
+  })
 }
 
 export function getStoreDeviceOperator(storeId?: string | null): StoreDeviceSelectedOperator | null {
@@ -84,10 +140,11 @@ export function setStoreDeviceOperator(next: StoreDeviceSelectedOperator | null)
   if (typeof window !== 'undefined') {
     try {
       if (next) {
-        window.sessionStorage.setItem(OPERATOR_STORAGE_KEY, JSON.stringify(next))
+        window.localStorage.setItem(OPERATOR_STORAGE_KEY, JSON.stringify(next))
       } else {
-        window.sessionStorage.removeItem(OPERATOR_STORAGE_KEY)
+        window.localStorage.removeItem(OPERATOR_STORAGE_KEY)
       }
+      window.sessionStorage.removeItem(OPERATOR_STORAGE_KEY)
     } catch {
       // ignore
     }
@@ -111,9 +168,75 @@ export function setStoreDeviceLockReason(next: 'manual' | 'idle' | null): void {
   if (typeof window !== 'undefined') {
     try {
       if (next) {
-        window.sessionStorage.setItem(LOCK_STORAGE_KEY, next)
+        window.localStorage.setItem(LOCK_STORAGE_KEY, next)
       } else {
-        window.sessionStorage.removeItem(LOCK_STORAGE_KEY)
+        window.localStorage.removeItem(LOCK_STORAGE_KEY)
+      }
+      window.sessionStorage.removeItem(LOCK_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+  }
+  emitChange()
+}
+
+export function getStoreDeviceLastActiveAt(): number | null {
+  if (cachedLastActiveAtMs === undefined) {
+    cachedLastActiveAtMs = readStoredLastActiveAt()
+  }
+  return cachedLastActiveAtMs ?? null
+}
+
+export function ensureStoreDeviceLastActiveAt(nowMs: number = Date.now()): number {
+  const existing = readStoredLastActiveAt()
+  if (existing !== null) {
+    cachedLastActiveAtMs = existing
+    return existing
+  }
+  cachedLastActiveAtMs = nowMs
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(nowMs))
+    } catch {
+      // ignore
+    }
+  }
+  return nowMs
+}
+
+export function touchStoreDeviceLastActiveAt(
+  nowMs: number = Date.now(),
+  minIntervalMs: number = 1_000,
+): void {
+  const prev = cachedLastActiveAtMs ?? readStoredLastActiveAt()
+  if (prev !== null && nowMs >= prev && nowMs - prev < minIntervalMs) {
+    return
+  }
+  cachedLastActiveAtMs = nowMs
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(nowMs))
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function getStoreDevicePendingLogout(): boolean {
+  if (cachedPendingLogout === undefined) {
+    cachedPendingLogout = readStoredPendingLogout()
+  }
+  return cachedPendingLogout
+}
+
+export function setStoreDevicePendingLogout(pending: boolean): void {
+  cachedPendingLogout = pending
+  if (typeof window !== 'undefined') {
+    try {
+      if (pending) {
+        window.localStorage.setItem(PENDING_LOGOUT_STORAGE_KEY, '1')
+      } else {
+        window.localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
       }
     } catch {
       // ignore
@@ -126,13 +249,19 @@ export function clearStoreDeviceOperatorAndLock(): void {
   cachedOperator = null
   cachedLockReason = null
   cachedSessionStartedAtMs = null
+  cachedLastActiveAtMs = null
+  cachedPendingLogout = false
   if (typeof window !== 'undefined') {
-    try {
-      window.sessionStorage.removeItem(OPERATOR_STORAGE_KEY)
-      window.sessionStorage.removeItem(LOCK_STORAGE_KEY)
-      window.sessionStorage.removeItem(SESSION_STARTED_STORAGE_KEY)
-    } catch {
-      // ignore
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      try {
+        storage.removeItem(OPERATOR_STORAGE_KEY)
+        storage.removeItem(LOCK_STORAGE_KEY)
+        storage.removeItem(SESSION_STARTED_STORAGE_KEY)
+        storage.removeItem(LAST_ACTIVE_STORAGE_KEY)
+        storage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
+      } catch {
+        // ignore
+      }
     }
   }
   emitChange()
@@ -148,15 +277,18 @@ export function ensureStoreDeviceSessionStartedAt(nowMs: number = Date.now()): n
   }
   if (typeof window !== 'undefined') {
     try {
-      const raw = window.sessionStorage.getItem(SESSION_STARTED_STORAGE_KEY)
+      const raw =
+        window.localStorage.getItem(SESSION_STARTED_STORAGE_KEY)
+        ?? window.sessionStorage.getItem(SESSION_STARTED_STORAGE_KEY)
       if (raw) {
         const parsed = Number(raw)
         if (Number.isFinite(parsed) && parsed > 0 && parsed <= nowMs + 60_000) {
           cachedSessionStartedAtMs = parsed
+          window.localStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(parsed))
           return parsed
         }
       }
-      window.sessionStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(nowMs))
+      window.localStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(nowMs))
     } catch {
       // ignore
     }
@@ -170,9 +302,10 @@ export function setStoreDeviceSessionStartedAtForTest(startedAtMs: number | null
   if (typeof window !== 'undefined') {
     try {
       if (startedAtMs === null) {
+        window.localStorage.removeItem(SESSION_STARTED_STORAGE_KEY)
         window.sessionStorage.removeItem(SESSION_STARTED_STORAGE_KEY)
       } else {
-        window.sessionStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(startedAtMs))
+        window.localStorage.setItem(SESSION_STARTED_STORAGE_KEY, String(startedAtMs))
       }
     } catch {
       // ignore
@@ -188,6 +321,7 @@ export function storeDeviceOperatorHeaders(): Record<string, string> {
 }
 
 export function subscribeStoreDeviceState(listener: () => void): () => void {
+  ensureStorageListener()
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -195,12 +329,11 @@ export function subscribeStoreDeviceState(listener: () => void): () => void {
 }
 
 export function useStoreDeviceOperator(storeId?: string | null): StoreDeviceSelectedOperator | null {
-  const current = useSyncExternalStore(
+  return useSyncExternalStore(
     subscribeStoreDeviceState,
     () => getStoreDeviceOperator(storeId),
     () => null,
   )
-  return current
 }
 
 export function useStoreDeviceLockReason(): 'manual' | 'idle' | null {
@@ -208,6 +341,14 @@ export function useStoreDeviceLockReason(): 'manual' | 'idle' | null {
     subscribeStoreDeviceState,
     getStoreDeviceLockReason,
     () => null,
+  )
+}
+
+export function useStoreDevicePendingLogout(): boolean {
+  return useSyncExternalStore(
+    subscribeStoreDeviceState,
+    getStoreDevicePendingLogout,
+    () => false,
   )
 }
 

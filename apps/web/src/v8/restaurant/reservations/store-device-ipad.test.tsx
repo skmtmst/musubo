@@ -282,6 +282,15 @@ beforeEach(() => {
   clearStoreDeviceOperatorAndLock()
   setStoreDeviceOperator({ id: 'staff-takahashi', name: '高橋', storeId: 'store-shibuya' })
   forgetStaffIdentity()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      new Response(JSON.stringify({ success: true, data: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ),
+  )
   const staffApi = api.staff
   vi.spyOn(staffApi, 'me').mockResolvedValue({ success: true, data: makeStaffIdentity() })
 })
@@ -291,6 +300,7 @@ afterEach(() => {
   clearStoreDeviceOperatorAndLock()
   forgetStaffIdentity()
   delete document.documentElement.dataset.storeDevice
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -1027,7 +1037,7 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
     expect(storeDeviceOperatorHeaders()).toEqual({ 'X-Store-Device-Operator-Id': 'staff-sato' })
   })
 
-  it('30分無操作（および手動ロック）で予約の中身をDOMから完全に外し、自動読み直しと書きかけ下書きを止めて再ログイン導線だけを出す', () => {
+  it('30分無操作（および手動ロック）で予約の中身をDOMから完全に外し、自動読み直しと書きかけ下書きを止めて再ログイン導線だけを出す', async () => {
     vi.useFakeTimers()
     rememberStaffIdentity(makeStaffIdentity())
     const pollSpy = vi.fn()
@@ -1075,7 +1085,7 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
     expect(screen.getByText(/機密の予約一覧：見本 山田さま/)).toBeTruthy()
 
     // 最後の操作から30分経過するとロックし、予約DOMが完全に外れ、裏のポーリングも止まる
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(10 * 60_000 + 100)
     })
     expect(screen.getByText('30分間操作がなかったため画面をロックしました')).toBeTruthy()
@@ -1090,7 +1100,9 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
     })
     expect(pollSpy.mock.calls.length).toBe(callsAtLock)
 
-    fireEvent.click(screen.getByRole('button', { name: '再ログインして解除' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '再ログインして解除' }))
+    })
     expect(mockLogout).toHaveBeenCalledWith('/login')
   })
 

@@ -118,6 +118,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const attempt = useRef(0)
   const currentInput = useRef({ draft, allergies, canWrite, writeLockedReason, busy, changedElsewhere, onSave, tableConflict })
   currentInput.current = { draft, allergies, canWrite, writeLockedReason, busy, changedElsewhere, onSave, tableConflict }
+  const saveRef = useRef<() => void>(() => undefined)
   useEffect(() => () => { attempt.current += 1 }, [])
   fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
@@ -127,7 +128,6 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   if (!reservation) return null
   const hold = isHold(reservation)
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
-  const saveRef = useRef<() => void>(() => undefined)
   const save = async () => {
     const { draft: input, allergies: selectedAllergies, canWrite: allowed, writeLockedReason: locked, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
     if (saving.current || working || !allowed || locked || stale) return
