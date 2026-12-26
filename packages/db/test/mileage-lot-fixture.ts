@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getMileageSummaryForFriend, postMileageAdjustment, postMileageEntry } from '../src/mileage/index.js';
 import { linkFriendToUser } from '../src/users.js';
-import { voidMileageLedgerEntry } from '../src/mileage/approvals.js';
+import { confirmPendingMileageEntry, voidMileageLedgerEntry } from '../src/mileage/approvals.js';
 import {
   createMileageRewardDraft, importMileageRewardCodes, publishMileageReward,
   refundMileageRewardRedemption, reserveMileageRewardRedemption,
@@ -98,7 +98,20 @@ export function createLotWorld() {
       lineAccountId: 'acc-a', friendId, rewardId, idempotencyKey: `r${++seq}`, requestFingerprint: `fp${seq}`,
     })).redemption.id;
   };
-  const link = (friendId: string, userId: string) => linkFriendToUser(db, friendId, userId);
+  const link = (friendId: string, userId: string, on: D1Database = db) => linkFriendToUser(on, friendId, userId);
+  /** 友だちを決めて手の調整をする。 */
+  const adjustAs = (friendId: string, amount: number, on: D1Database = db) => postMileageAdjustment(on, {
+    friendId, amount, reason: '手の調整', reasonCategory: 'grant_correction', idempotencyKey: `adj${++seq}`,
+    executedByStaffId: 'staff-1', executedByStaffName: '担当者', lineAccountId: 'acc-a',
+  });
+  /** 確定待ちの付与を作る（本人は友だちの今の結び付きから決まる）。 */
+  const pendingFor = (friendId: string, amount: number) => postMileageEntry(db, {
+    beneficiaryFriendId: friendId, entryType: 'grant', status: 'pending', amount,
+    reason: '確定待ちの付与', source: 'test', sourceEventId: `p${++seq}`, idempotencyKey: `test:p${seq}`,
+  });
+  const confirm = (entryId: string, on: D1Database = db) => confirmPendingMileageEntry(on, {
+    entryId, lineAccountId: 'acc-a', staffId: 'staff-1', staffName: '担当者', reason: '確定',
+  });
 
   const n = (sql: string, ...binds: unknown[]) => Number((sqlite.prepare(sql).get(...binds) as { n: number | null }).n ?? 0);
   /** 台帳の使える合計と、閉じていない山の残りの合計（期限切れも含む）。 */
@@ -126,7 +139,7 @@ export function createLotWorld() {
   };
 
   return {
-    sqlite, db, grant, grantTo, adjust, revoke, cancelByRule, redeem, redeemAs, refund, link,
+    sqlite, db, grant, grantTo, adjust, adjustAs, pendingFor, confirm, revoke, cancelByRule, redeem, redeemAs, refund, link,
     ledger, lots, uncovered, lot, brokenLots, n, display, usable, usableWithinDisplay,
   };
 }
@@ -170,6 +183,32 @@ export function interruptBatchAt(db: D1Database, index: number, before: () => Pr
         if (count++ === index) await before();
         return target.batch(statements);
       };
+    },
+  });
+}
+
+/** 指定した SQL を初めて読む直前に1回だけ割り込む DB（読み取りの前に別の操作を済ませる）。 */
+export function interruptReadOnce(db: D1Database, match: RegExp, before: () => Promise<unknown>): D1Database {
+  let done = false;
+  const wrap = (sql: string, statement: D1PreparedStatement): D1PreparedStatement => new Proxy(statement, {
+    get(target, name) {
+      const value = Reflect.get(target, name);
+      if (name === 'bind') return (...args: unknown[]) => wrap(sql, target.bind(...args));
+      if ((name === 'first' || name === 'all') && !done && match.test(sql)) {
+        return async (...args: unknown[]) => {
+          done = true;
+          await before();
+          return (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return new Proxy(db, {
+    get(target, name) {
+      const value = Reflect.get(target, name);
+      if (name === 'prepare') return (sql: string) => wrap(sql, target.prepare(sql));
+      return typeof value === 'function' ? value.bind(target) : value;
     },
   });
 }
