@@ -7,7 +7,8 @@ import { processTenantDataPurge } from './tenant-data-purge.js';
  * 消し過ぎず・残り過ぎないかを確かめる。
  * 台帳の種類は、持ち主の統括をたどる道の全部：店のメディア（店）・本部のメディア（本部の台帳）・メディアの版（親→本部の台帳）・
  * 問い合わせの添付（統括の列）・問い合わせの返信の添付（親→統括の列）・リッチメニューの画像（親→親→店）。
- * - 契約中の会社がいなくなれば、最後に台帳の行・店・本部の台帳・画像（R2）が全部0になる。
+ * メディアの行は配信の口が読むので残し、ほかの台帳の行は消して、まだ使われる鍵だけを統括と鍵の残置台帳へ移す。
+ * - 契約中の会社がいなくなれば、最後に台帳の行・残置台帳・店・本部の台帳・画像（R2）が全部0になる。
  * - 途中で契約に戻った会社がいる間は、共有の配信も、そこで使う画像も残る。消し終えた印が残ったまま戻っても同じ。
  * 外部キーを有効にした本物の SQLite に当てる。
  */
@@ -39,7 +40,7 @@ const KINDS = {
   richMenu: { key: (c: string) => `richmenu/${c}/p.png`, url: (c: string) => `https://w.example/images/richmenu/${c}/p.png` },
 } as const;
 const SHARED_KINDS = Object.keys(KINDS) as Array<keyof typeof KINDS>;
-const LEDGERS = ['media', 'media_versions', 'hq_media', 'hq_support_requests', 'hq_support_messages', 'rich_menu_pages', 'rich_menu_groups', 'line_accounts'];
+const LEDGERS = ['media', 'media_versions', 'hq_media', 'hq_support_requests', 'hq_support_messages', 'rich_menu_pages', 'rich_menu_groups', 'line_accounts', 'hq_media_cleanup_jobs'];
 
 interface World {
   sqlite: SqliteD1;
@@ -141,11 +142,15 @@ describe('画像の持ち方 × 退会の順 × 途中の復帰', () => {
     const [first, ...rest] = order;
     expect(world.sqlite.raw.prepare('SELECT data_purged_at AS v FROM tenants WHERE id = ?').get(first)).not.toEqual({ v: null });
     expect(world.objects.has(`media/${first}/own.png`)).toBe(false);
-    // 最初の会社の台帳は、共有の配信が住所で使うので残り、持ち主をたどる店・本部の台帳・親の行も残る。
+    // 最初の会社のメディアの行は、共有の配信が住所で使い、配信の口が読むので残り、持ち主をたどる店・本部の台帳も残る。
+    // 問い合わせ・リッチメニューの行は消え、まだ使われる鍵だけが統括と鍵の残置台帳へ移る。
     expectSharedKept(world, order);
     expect(count(world, 'hq_media', `id = 'hm-${first}'`)).toBe(1);
-    expect(count(world, 'hq_support_requests', `id = 'req-${first}'`)).toBe(1);
-    expect(count(world, 'rich_menu_groups', `id = 'rmg-${first}'`)).toBe(1);
+    expect(count(world, 'hq_support_requests', `id = 'req-${first}'`)).toBe(0);
+    expect(count(world, 'rich_menu_groups', `id = 'rmg-${first}'`)).toBe(0);
+    const parked = (world.sqlite.raw.prepare(`SELECT keys_json FROM hq_media_cleanup_jobs WHERE tenant_id = ?`).all(first) as Array<{ keys_json: string }>)
+      .flatMap((row) => JSON.parse(row.keys_json) as string[]);
+    expect(parked.sort()).toEqual([KINDS.message.key(first), KINDS.request.key(first), KINDS.richMenu.key(first)].sort());
 
     if (comeback !== 'none') comeBack(world, first, comeback);
     for (let step = 1; step < order.length; step += 1) await purgeAt(world, step);
@@ -169,7 +174,7 @@ describe('画像の持ち方 × 退会の順 × 途中の復帰', () => {
   });
 });
 
-describe('店も本部のメディアも残らず、統括の列だけで持ち主の分かる台帳が残る会社', () => {
+describe('店も本部のメディアも残らず、問い合わせの添付の鍵だけが残置台帳に残る会社', () => {
   test.each([['a', 'b'], ['b', 'a']])('問い合わせの添付だけを共有の配信で使う・退会の順 %s→%s', async (first, second) => {
     const sqlite = createTestD1({ foreignKeys: true });
     const objects = new Set<string>();
@@ -194,12 +199,13 @@ describe('店も本部のメディアも残らず、統括の列だけで持ち�
     cancel(world, first, 0);
     cancel(world, second, 1);
     await purgeAt(world, 0);
-    // 最初の会社の店は消え、問い合わせの添付だけが台帳として残る。
+    // 最初の会社の店と問い合わせは消え、問い合わせの添付の鍵だけが統括と鍵の残置台帳に残る。
     expect(count(world, 'line_accounts', `tenant_id = '${first}'`)).toBe(0);
-    expect(count(world, 'hq_support_requests', `id = 'req-${first}'`)).toBe(1);
+    expect(count(world, 'hq_support_requests', `id = 'req-${first}'`)).toBe(0);
+    expect(count(world, 'hq_media_cleanup_jobs', `tenant_id = '${first}'`)).toBe(1);
     await purgeAt(world, 1);
     await purgeAt(world, 2);
-    for (const table of ['hq_support_requests', 'line_accounts', 'broadcasts', 'broadcast_variants']) expect(count(world, table), table).toBe(0);
+    for (const table of ['hq_support_requests', 'hq_media_cleanup_jobs', 'line_accounts', 'broadcasts', 'broadcast_variants']) expect(count(world, table), table).toBe(0);
     expect([...objects]).toEqual([]);
   });
 });

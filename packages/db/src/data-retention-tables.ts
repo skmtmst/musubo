@@ -279,7 +279,7 @@ const keepingInProgress = new Set<string>();
 /** 削除対象の表が、消す時にも行を残すことがあるか（残す条件がある・統括をまたいで使い回す・画像の台帳として残す・台帳の持ち主をたどる）。 */
 function purgeTableMayKeepRows(table: string): boolean {
   if (scopePassesSharingRoot(table)) return true;
-  if (purgeLedgerTables().has(table) || ownerTraceLinks().has(table)) return true;
+  if (purgeKeptLedgerTables().has(table) || ownerTraceLinks().has(table)) return true;
   // 読みかけの表（輪）は残すことがある扱いにする（残しすぎの側へ倒す）。
   if (keepingInProgress.has(table)) return true;
   return keepingReferences(table).length > 0;
@@ -343,14 +343,81 @@ function allOf(terms: string[]): string {
 }
 
 /**
- * 画像の鍵を持つ削除対象の表（台帳）。鍵がほかの行にまだ使われていれば、消さずに台帳として残し、
- * 使い手が消えた後に消し終えた統括の残りとして片付ける。
+ * 画像の鍵を持つ削除対象の表（台帳）。鍵が、複数の統括にまたがって残る行の住所でまだ使われていれば、
+ * 画像は消さずに残す。行の扱いは2通り。
+ *   - PURGE_KEPT_ROWS にある表（purgeKeptLedgerTables）… 行を残し、残してよい列のほかを空にする。
+ *   - それ以外（個人情報を持つ添付・写真・問い合わせなど）… 鍵を残置台帳（PURGE_KEY_LEDGER）へ移し、行は消す。
+ * どちらも、使い手が消えた後に消し終えた統括の残りとして画像と行を片付ける。
  */
 export function purgeLedgerTables(): ReadonlySet<string> {
   ledgerCache ??= new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'));
   return ledgerCache;
 }
 let ledgerCache: Set<string> | undefined;
+
+/** 削除の後も残してよい行の決まり。keep は残す列、clear は削除の時に空にする列とその値（SQL の式）。 */
+export interface PurgeKeptRowRule {
+  reason: string;
+  keep: readonly string[];
+  clear: Readonly<Record<string, string>>;
+}
+
+/**
+ * 退会した統括の削除の後も、行を残してよい表。残すのは、
+ *   - 相手の統括の配信がまだ住所で使う画像を出すのに、画像の配信の口が読む行（メディア・その版・本部の公開の控え）
+ *   - 鍵と統括だけを持つ残置台帳（PURGE_KEY_LEDGER）
+ *   - その持ち主の統括をたどる行（ownerTraceLinks）
+ * だけ。keep と clear で表の列を全部分ける（data-retention-tables.test.ts が bootstrap.sql の列と突き合わせる）。
+ * 氏名・電話・本文・回答のような中身を持つ行はここに入れない。
+ */
+export const PURGE_KEPT_ROWS: Readonly<Record<string, PurgeKeptRowRule>> = {
+  media: {
+    reason: '店・本部のメディア。画像の配信の口が鍵で行を引き、種類・大きさ・名前で安全確認をし直す',
+    keep: ['id', 'kind', 'filename', 'mime_type', 'size_bytes', 'width', 'height', 'duration_ms', 'r2_key', 'created_at', 'line_account_id', 'archived_at', 'revision'],
+    clear: { folder_id: 'NULL', public_url: 'NULL', uploaded_by: 'NULL', archived_by: 'NULL', archive_reason: 'NULL', usage_expires_at: 'NULL', usage_consent_note: 'NULL' },
+  },
+  media_versions: {
+    reason: 'メディアの版。画像の配信の口が公開した版を鍵で引く',
+    keep: ['id', 'media_id', 'version_no', 'r2_key', 'mime_type', 'size_bytes', 'width', 'height', 'duration_ms', 'page_count', 'codec', 'content_hash', 'etag', 'scan_status', 'scanned_at', 'created_at', 'published_at'],
+    clear: { scan_result: 'NULL', change_reason: 'NULL', uploaded_by: 'NULL' },
+  },
+  hq_media_publications: {
+    reason: '本部のメディアの公開の控え。画像の配信の口が公開の鍵で引く。列は鍵・統括・メディア・大きさ・状態だけ',
+    keep: ['id', 'tenant_id', 'media_id', 'r2_key', 'source_key', 'size_bytes', 'created_at', 'state'],
+    clear: {},
+  },
+  hq_media_cleanup_jobs: {
+    reason: '鍵と統括の台帳（本部の画像の片付け待ちと、個人情報を持つ台帳から移した鍵の残置）。列は鍵・統括・片付けの進み具合だけ',
+    keep: ['id', 'tenant_id', 'media_id', 'kind', 'subject_id', 'keys_json', 'state', 'destructive_started', 'scan_json', 'tokens_json', 'hold_count', 'failure_count', 'alert_count', 'finished_at', 'attempts', 'lease_token', 'lease_expires_at', 'next_attempt_at', 'last_error', 'created_at'],
+    clear: {},
+  },
+  hq_media: {
+    reason: '店に属さないメディアの持ち主の統括を示す本部の台帳',
+    keep: ['id', 'tenant_id', 'media_id', 'source', 'archived_at', 'created_at'],
+    clear: { folder_id: 'NULL', created_by: 'NULL' },
+  },
+  line_accounts: {
+    reason: '店のメディアの持ち主の統括を示す店。LINE の鍵と接続の列は、退会した会社の個人情報の扱いと一緒にオーナーの返事を待つ',
+    keep: ['id', 'channel_id', 'name', 'channel_access_token', 'channel_secret', 'channel_access_token_encrypted', 'channel_secret_encrypted',
+      'channel_access_token_updated_at', 'channel_secret_updated_at', 'login_channel_secret_updated_at', 'is_active', 'is_default', 'archived_at',
+      'archived_by', 'archived_reason', 'country', 'role', 'display_order', 'og_site_name', 'og_default_image_url', 'og_default_description',
+      'official_profile_url', 'created_at', 'updated_at', 'login_channel_id', 'login_channel_secret', 'liff_id', 'token_expires_at', 'friend_capacity',
+      'capacity_warn_at', 'icon_url', 'parent_line_account_id', 'tenant_id', 'timezone', 'provider_id', 'revision', 'line_display_name',
+      'line_picture_url', 'line_basic_id', 'line_profile_synced_at', 'inactive_reason', 'inactive_reason_detail', 'inactivated_at',
+      'login_channel_secret_encrypted', 'last_webhook_received_at', 'webhook_silence_exempt', 'folder_id', 'created_by_staff_id'],
+    clear: {},
+  },
+};
+
+/** 鍵と統括だけを持つ残置台帳。個人情報を持つ台帳の行を消す時に、まだ使われる鍵をここへ移す。 */
+export const PURGE_KEY_LEDGER = 'hq_media_cleanup_jobs';
+
+/** 行を残す台帳（PURGE_KEPT_ROWS にある台帳）。 */
+export function purgeKeptLedgerTables(): ReadonlySet<string> {
+  keptLedgerCache ??= new Set([...purgeLedgerTables()].filter((table) => PURGE_KEPT_ROWS[table]));
+  return keptLedgerCache;
+}
+let keptLedgerCache: Set<string> | undefined;
 
 /** 行（ref で指す）から台帳の行へたどれるかを表す条件。 */
 type TraceTerm = (ref: string) => string;
@@ -369,7 +436,8 @@ export function ownerTraceLinks(): ReadonlyMap<string, readonly TraceTerm[]> {
   if (traceCache) return traceCache;
   const links = new Map<string, TraceTerm[]>();
   const add = (table: string, term: TraceTerm) => links.set(table, [...(links.get(table) ?? []), term]);
-  for (const ledger of purgeLedgerTables()) {
+  // 行を残す台帳だけをたどる。鍵を残置台帳へ移す台帳は行を消すので、持ち主をたどる行も要らない。
+  for (const ledger of purgeKeptLedgerTables()) {
     let current = ledger;
     let below: TraceTerm | null = null;
     const seen = new Set<string>();

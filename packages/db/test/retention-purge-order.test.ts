@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   GLOBAL_CASCADE_DECISIONS,
   PURGE_CYCLE_BREAKS,
+  PURGE_KEPT_ROWS,
   R2_KEY_REFERENCE_COLUMNS,
   RETENTION_FOREIGN_KEYS,
   RETENTION_TABLES,
@@ -30,7 +31,9 @@ import {
 
 const packageRoot = join(import.meta.dirname, '..');
 // 画像の鍵を持つ削除対象の表（台帳）。鍵の列の一覧から、ここで組み立て直す。
-const ledgerTables = new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'));
+// 行を残す台帳（PURGE_KEPT_ROWS にある台帳）。ほかの台帳は鍵を残置台帳へ移して行を消す。
+const ledgerTables = new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table)
+  .filter((table) => RETENTION_TABLES[table]?.category === 'purge' && PURGE_KEPT_ROWS[table]));
 let sqlite: Database.Database;
 
 interface Edge { child: string; parent: string; columns: string[]; onDelete: string }

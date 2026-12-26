@@ -178,3 +178,40 @@ it('workerd の D1 でも、共有のフォームとその子・住所で使う�
   expect(longest).toBeLessThan(100_000);
   expect(mostBinds).toBeLessThanOrEqual(100);
 }, 180_000);
+
+it('workerd の D1 でも、共有の配信が使う個人情報の添付は行を消して鍵だけ残置台帳へ移し、残すメディアの行は中身を空にする', async () => {
+  await seed('ended4', 'canceled', '2026-01-01T00:00:00+09:00');
+  await seed('active4', 'active', null);
+  const urls = ['media/url4.png', 'private/form-files/ended4/passport.png'].map((key) => ({ type: 'image', originalContentUrl: `https://w.example/images/${key}` }));
+  await db.batch([
+    db.prepare(`INSERT INTO media (id, line_account_id, kind, filename, mime_type, size_bytes, r2_key, uploaded_by, usage_consent_note)
+      VALUES ('m-url4', 'acc-ended4', 'image', 'a.png', 'image/png', 10, 'media/url4.png', '作り物の担当', '作り物の同意のメモ')`),
+    db.prepare(`INSERT INTO forms (id, name) VALUES ('form-4', '作り物のフォーム')`),
+    db.prepare(`INSERT INTO form_accounts (form_id, line_account_id) VALUES ('form-4', 'acc-ended4')`),
+    db.prepare(`INSERT INTO form_submissions (id, form_id, friend_id, data) VALUES ('sub-4', 'form-4', 'f-ended4', '{"name":"作り物の名前","phone":"000-0000-0000"}')`),
+    db.prepare(`INSERT INTO form_submission_files (id, line_account_id, form_id, block_id, friend_id, submission_id, file_kind, side, r2_key, filename, mime_type, size_bytes, scan_id, created_at)
+      VALUES ('file-4', 'acc-ended4', 'form-4', 'b', 'f-ended4', 'sub-4', 'identity', 'front', 'private/form-files/ended4/passport.png', 'p.png', 'image/png', 10, 'scan-4', ?)`).bind(NOW),
+    db.prepare(`INSERT INTO broadcasts (id, title, message_type, message_content, target_type, line_account_id, account_ids)
+      VALUES ('bc-4', '作り物の配信', 'text', 'test', 'multi-account-dedup', 'acc-active4', '["acc-ended4","acc-active4"]')`),
+    db.prepare(`INSERT INTO broadcast_variants (id, broadcast_id, variant_key, messages_json, created_at) VALUES ('v-4', 'bc-4', 'A', ?, '2026-05-01')`)
+      .bind(JSON.stringify(urls)),
+  ]);
+  const objects = new Set(['imagemaps/ended4.png', 'imagemaps/active4.png', 'media/url4.png', 'private/form-files/ended4/passport.png']);
+  const images = { delete: vi.fn(async (keys: string | string[]) => {
+    for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
+  }) } as unknown as R2Bucket;
+
+  const result = await processTenantDataPurge({ DB: db, IMAGES: images }, { now: NOW });
+  const failure = await db.prepare(`SELECT after_json FROM audit_events WHERE action = 'tenant_data.purge_failed' AND tenant_id = 'ended4'`).first<{ after_json: string }>();
+  expect(failure).toBeNull();
+  expect(result.completed).toBe(1);
+  expect(await count('form_submission_files', 'id = ?', 'file-4')).toBe(0);
+  expect(await count('form_submissions', 'id = ?', 'sub-4')).toBe(0);
+  expect(await count('friends', 'id = ?', 'f-ended4')).toBe(0);
+  expect(await db.prepare(`SELECT keys_json FROM hq_media_cleanup_jobs WHERE tenant_id = 'ended4'`).all()).toMatchObject({
+    results: [{ keys_json: '["private/form-files/ended4/passport.png"]' }],
+  });
+  expect(await db.prepare(`SELECT uploaded_by, usage_consent_note, r2_key FROM media WHERE id = 'm-url4'`).first())
+    .toEqual({ uploaded_by: null, usage_consent_note: null, r2_key: 'media/url4.png' });
+  expect([...objects].sort()).toEqual(['imagemaps/active4.png', 'media/url4.png', 'private/form-files/ended4/passport.png']);
+}, 180_000);

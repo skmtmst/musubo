@@ -6,6 +6,8 @@ import {
   GLOBAL_CASCADE_DECISIONS,
   MULTI_ACCOUNT_SCOPES,
   NOT_R2_KEY_COLUMNS,
+  PURGE_KEPT_ROWS,
+  PURGE_KEY_LEDGER,
   R2_KEY_REFERENCE_COLUMNS,
   RETENTION_FOREIGN_KEYS,
   RETENTION_R2_KEY_COLUMNS,
@@ -14,6 +16,7 @@ import {
   ownerTraceKeepCondition,
   ownerTraceLinks,
   purgeKeepReferencedCondition,
+  purgeKeptLedgerTables,
   purgeLedgerTables,
   purgeTablesChildFirst,
   scopePassesSharedParent,
@@ -332,11 +335,13 @@ describe('画像(R2)の鍵を持つ列', () => {
 
 
 describe('画像の台帳の持ち主をたどる行', () => {
-  it('台帳の種類ごとに、所属をたどる途中の表（親・店・本部の台帳）を全部、残す条件に入れる', () => {
+  it('行を残す台帳の種類ごとに、所属をたどる途中の表（親・店・本部の台帳）を全部、残す条件に入れる', () => {
     const ledgers = new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'));
     expect([...purgeLedgerTables()].sort()).toEqual([...ledgers].sort());
+    const kept = [...ledgers].filter((table) => PURGE_KEPT_ROWS[table]);
+    expect([...purgeKeptLedgerTables()].sort()).toEqual(kept.sort());
     const missing: string[] = [];
-    for (const ledger of ledgers) {
+    for (const ledger of kept) {
       for (let current = ledger, depth = 0; depth < 10; depth += 1) {
         const scope = RETENTION_TABLES[current]?.scope;
         const through = scope?.by === 'parent' ? [scope.parent] : scope?.by === 'lineAccount' ? ['line_accounts']
@@ -367,6 +372,55 @@ describe('画像の台帳の持ち主をたどる行', () => {
     } finally {
       sqlite.exec('ROLLBACK TO owner_trace_test; RELEASE owner_trace_test');
     }
+  });
+});
+
+describe('削除の後も行を残してよい表と列', () => {
+  const columnsOf = (table: string) => sqlite.prepare<[], { name: string; notnull: number }>(`PRAGMA table_info(${table})`).all();
+
+  it('残してよい表は、行を残す台帳と、その持ち主をたどる表だけ。鍵の残置台帳は統括の列で持ち主が分かる台帳', () => {
+    const expected = new Set([...purgeKeptLedgerTables(), ...ownerTraceLinks().keys()]);
+    expect(Object.keys(PURGE_KEPT_ROWS).sort()).toEqual([...expected].sort());
+    expect(purgeKeptLedgerTables().has(PURGE_KEY_LEDGER)).toBe(true);
+    expect(RETENTION_TABLES[PURGE_KEY_LEDGER].scope).toEqual({ by: 'tenant', column: 'tenant_id' });
+    // 行を残さない台帳（個人情報を持つ添付・写真・問い合わせなど）の持ち主をたどる表は、残す条件に入らない。
+    for (const table of ['form_submissions', 'friends', 'forms', 'hq_support_requests', 'rich_menu_groups', 'rt_stores', 'rt_media', 'hq_template_distribution_results']) {
+      expect(ownerTraceLinks().has(table), table).toBe(false);
+    }
+  });
+
+  it('残してよい表ごとに、bootstrap.sql の列を全部「残す列」と「空にする列」に分ける（列を足したら赤）', () => {
+    const problems: string[] = [];
+    for (const [table, rule] of Object.entries(PURGE_KEPT_ROWS)) {
+      const columns = columnsOf(table);
+      const names = columns.map((column) => column.name);
+      const listed = [...rule.keep, ...Object.keys(rule.clear)];
+      for (const name of names) if (!listed.includes(name)) problems.push(`${table}.${name} がどちらにも無い`);
+      for (const name of listed) if (!names.includes(name)) problems.push(`${table}.${name} は表に無い`);
+      for (const name of rule.keep) if (name in rule.clear) problems.push(`${table}.${name} が両方にある`);
+      for (const [name, value] of Object.entries(rule.clear)) {
+        if (value === 'NULL' && columns.find((column) => column.name === name)?.notnull) problems.push(`${table}.${name} は空（NULL）にできない`);
+      }
+      if (!rule.reason) problems.push(`${table} の理由が無い`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('空にする列は、残す行の画像の配信の口が読む列（鍵・種類・大きさ）に入らない', () => {
+    for (const table of ['media', 'media_versions']) {
+      for (const name of ['r2_key', 'mime_type', 'size_bytes', 'width', 'height']) expect(PURGE_KEPT_ROWS[table].keep, `${table}.${name}`).toContain(name);
+    }
+    expect(PURGE_KEPT_ROWS.media.keep).toEqual(expect.arrayContaining(['id', 'line_account_id', 'filename']));
+    expect(PURGE_KEPT_ROWS.hq_media_publications.keep).toEqual(expect.arrayContaining(['r2_key', 'source_key', 'media_id', 'tenant_id']));
+  });
+
+  it('保持の記録・運営の記録が指していて残る削除対象の表は、この一覧だけ（増えたら赤。中身の扱いはオーナーの判断を待つ）', () => {
+    const kept = Object.keys(RETENTION_TABLES).filter((table) => RETENTION_TABLES[table].category === 'purge').filter((table) =>
+      [...purgeKeepReferencedCondition(table).matchAll(/FROM (\w+) AS purge_ref/g)].some(([, child]) => RETENTION_TABLES[child]?.category !== 'purge'));
+    expect(kept.sort()).toEqual([
+      'booking_makeup_credits', 'friend_bulk_runs', 'friend_fields', 'friends', 'hq_support_requests', 'impersonation_sessions',
+      'line_accounts', 'menus', 'rt_organizations', 'rt_stores', 'staff_members',
+    ]);
   });
 });
 
