@@ -132,3 +132,48 @@ it('workerd の D1 でも、共有の画像・残す監査記録・運営マス�
   expect(longest).toBeLessThan(100_000);
   expect(mostBinds).toBeLessThanOrEqual(100);
 }, 180_000);
+
+it('workerd の D1 でも、共有のフォームとその子・住所で使う画像を残し、問い合わせの添付の画像は消す', async () => {
+  await seed('ended3', 'canceled', '2026-01-01T00:00:00+09:00');
+  await seed('active3', 'active', null);
+  await db.batch([
+    db.prepare(`INSERT INTO media (id, line_account_id, kind, filename, mime_type, size_bytes, r2_key)
+      VALUES ('m-url3', 'acc-ended3', 'image', 'a.png', 'image/png', 10, 'media/url3.png')`),
+    db.prepare(`INSERT INTO forms (id, name, og_image_url) VALUES ('f-shared3', '作り物のフォーム', 'https://w.example/images/media/url3.png')`),
+    db.prepare(`INSERT INTO form_accounts (form_id, line_account_id) VALUES ('f-shared3', 'acc-ended3'), ('f-shared3', 'acc-active3')`),
+    db.prepare(`INSERT INTO form_opens (id, form_id) VALUES ('open-shared3', 'f-shared3')`),
+    db.prepare(`INSERT INTO hq_support_requests (id, tenant_id, kind, subject, body, attachment_keys)
+      VALUES ('req-ended3', 'ended3', 'usage', '作り物の件名', '作り物の本文', '["support/ended3.png"]')`),
+  ]);
+  const objects = new Set(['imagemaps/ended3.png', 'imagemaps/active3.png', 'media/url3.png', 'support/ended3.png']);
+  const images = { delete: vi.fn(async (keys: string | string[]) => {
+    for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
+  }) } as unknown as R2Bucket;
+  let longest = 0;
+  let mostBinds = 0;
+  const measured = new Proxy(db, {
+    get(target, prop, receiver) {
+      if (prop === 'prepare') {
+        return (sql: string) => {
+          longest = Math.max(longest, new TextEncoder().encode(sql).length);
+          mostBinds = Math.max(mostBinds, (sql.match(/\?/g) ?? []).length);
+          return target.prepare(sql);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+
+  const result = await processTenantDataPurge({ DB: measured, IMAGES: images }, { now: NOW });
+  const failure = await db.prepare(`SELECT after_json FROM audit_events WHERE action = 'tenant_data.purge_failed' AND tenant_id = 'ended3'`).first<{ after_json: string }>();
+  expect(failure).toBeNull();
+  expect(result.completed).toBe(1);
+  expect(await count('forms', 'id = ?', 'f-shared3')).toBe(1);
+  expect(await count('form_versions', 'form_id = ?', 'f-shared3')).toBe(1);
+  expect(await count('form_opens', 'form_id = ?', 'f-shared3')).toBe(1);
+  expect(await count('media', 'id = ?', 'm-url3')).toBe(0);
+  expect([...objects].sort()).toEqual(['imagemaps/active3.png', 'media/url3.png']);
+  expect(longest).toBeLessThan(100_000);
+  expect(mostBinds).toBeLessThanOrEqual(100);
+}, 180_000);
