@@ -40,7 +40,7 @@ export default function AiInputOpen() {
 
   return (
     <div className={styles.page}>
-      <h1 className="sr-only">AI が用意した入力を開く</h1>
+      <h2 className="sr-only">AI が用意した入力を開く</h2>
       {closed ? null : <ListState kind="loading" />}
       <Dialog open={closed} title="この入力は開けません" onCancel={() => router.replace('/')}>
         <p className={styles.text}>時間がたったか、もう保存した入力です。AI にもう一度頼んでください。</p>
