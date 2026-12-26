@@ -381,8 +381,9 @@ function BroadcastDetailInner() {
       setApprovalState(approvalRes.value.data)
     }
     if (detailRes.status === 'fulfilled' && detailRes.value.success) {
-      setBroadcast((prev) => (prev && prev.id === id ? detailRes.value.data : prev))
-      shownVersionRef.current = detailRes.value.data.version ?? shownVersionRef.current
+      const latest = detailRes.value.data
+      setBroadcast((prev) => (prev && prev.id === id ? latest : prev))
+      shownVersionRef.current = latest.version ?? shownVersionRef.current
     }
   }
   const runApprovalAction = async (

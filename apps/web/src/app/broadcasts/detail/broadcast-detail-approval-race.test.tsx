@@ -146,7 +146,7 @@ it('承認の本人確認と送信の本人確認を分け、送信のやり直�
   expect(net.stepUp.mock.calls[1][0].purpose).toBe('broadcast.send')
 })
 
-it('承認の依頼を取り消した直後に配信本体も背景で読み直し、見出しの状態札と進みの帯を更新する', async () => {
+it('依頼取消のあとに配信本体も並行して再取得し、見出しの状態札と進みの帯を更新する', async () => {
   net.broadcastStatus = 'scheduled'
   await view.render(<BroadcastDetailPage />)
   await settle()
