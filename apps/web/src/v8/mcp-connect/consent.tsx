@@ -117,5 +117,5 @@ export default function AiConnectConsent() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className={styles.page} aria-label="AI とつなぐ">{children}</main>
+  return <div className={styles.page}>{children}</div>
 }

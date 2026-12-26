@@ -62,7 +62,7 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
 
   // AI のアプリから開く画面。つなぐ前の確認と、入力を開く途中だけなので、メニューは出さない。
   if (isAiEntryPath(pathname)) {
-    return <AuthGuard><AccountProvider>{children}</AccountProvider></AuthGuard>
+    return <AuthGuard><AccountProvider><main id="main-content">{children}</main></AccountProvider></AuthGuard>
   }
 
   // 運営コンソール（★管理画面 37）。統括・店舗の共通メニューとは別の外枠を使う。
