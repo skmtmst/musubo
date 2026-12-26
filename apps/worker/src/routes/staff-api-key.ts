@@ -4,11 +4,15 @@ import { getStaffById, getPlatformSetting, getActiveImpersonation, auditEventSta
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
 import { consumeStepUpToken, stepUpRequiredResponse } from '../lib/step-up.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
 
 export const staffApiKey = new Hono<Env>();
 const metadataKey = (kind: string, id: string) => `auth.staff_api_key.${kind}:${id}`;
 staffApiKey.use('/api/auth/api-key', async (c, next) => {
   const staff = c.get('staff');
+  if (isStoreDeviceStaff(staff)) {
+    return c.json({ success: false, code: 'STORE_DEVICE_FORBIDDEN', error: 'この端末ではAPIキーを操作できません' }, 403);
+  }
   const member = await getStaffById(c.env.DB, staff.id);
   if (staff.credential !== 'session' || !member?.is_active || member.tenant_status !== 'active'
     || (member.tenant_id ?? DEFAULT_TENANT_ID) !== (staff.tenantId ?? DEFAULT_TENANT_ID)

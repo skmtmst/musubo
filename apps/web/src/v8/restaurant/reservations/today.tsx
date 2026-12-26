@@ -3,6 +3,9 @@ import { compareInstant } from '@/lib/instant-order'
 import ErrorCountBadge from '@/components/shared/error-count-badge'
 import { useSideRail } from '@/components/shared/use-side-rail'
 import rail from '@/components/shared/today-check-rail.module.css'
+import type { FloorTableLiveState } from '@/components/shared/restaurant-floor-map'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import { computeStoreDeviceFreeTables } from './store-device-detail-drawer'
 import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { useLedgerFloor } from './use-ledger-floor'
@@ -119,9 +122,18 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
   return visibleBottom > 0 && rect.bottom > visibleBottom
 }
 
+function shortFloorCustomerLabel(item: RestaurantReservation, wide: boolean): string {
+  const raw = item.customer_name?.trim() ?? ''
+  if (isHold(item)) return '仮押さえ'
+  if (!raw) return `${item.guest_count}名`
+  if (wide) return `${raw} ${item.guest_count}名`
+  const parts = raw.split(/[\s　]+/).filter(Boolean)
+  return parts[0] ?? raw
+}
+
 const NO_NIGHT: RestaurantReservation[] = []
 
-export default function TodayView({ rows, later, night = NO_NIGHT, openingHours, closures, onNightRetry, tables, courses = [], day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+export default function TodayView({ rows, later, night = NO_NIGHT, openingHours, closures, onNightRetry, tables, courses = [], day, isToday, closed = false, writeLockedReason = null, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -146,6 +158,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
   busy: boolean
   /** 定休日。空きマスから予約を入れさせない。 */
   closed?: boolean
+  writeLockedReason?: string | null
   canWrite: boolean
   canManage?: boolean
   snapshotReady?: boolean
@@ -161,6 +174,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
   onStopTable?: (tableId: string) => void
 }) {
   const {selectedAccountId}=useAccount()
+  const storeDevice = useIsStoreDevice()
   /* 前に飲食店だった店として開いた時は、空き枠から新しい予約を入れる口を出さない。 */
   const newLock=useNewBookingLockReason()
   const writeLockReason = usePermissionLockReason(canWrite, 'feature')
@@ -311,7 +325,66 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
   const pendingSources = [...new Set(pending.map((item) => sourceName(item.source, item.entry_point)))].join('・')
   const sideId = useId()
   const { folded: sideFolded, toggle: toggleSide } = useTodayCheckFolded(selectedAccountId, 'restaurant', `reservations:${storeId}`)
-  const sideRail = useSideRail(sideRef) && sideFolded
+  const canSideRail = useSideRail(sideRef)
+  const sideRail = (storeDevice || canSideRail) && sideFolded
+  const floorTableStates = useMemo<Record<string, FloorTableLiveState> | undefined>(() => {
+    if (!storeDevice) return undefined
+    const states: Record<string, FloorTableLiveState> = {}
+    const sameDayShown = shown
+      .filter((item) => sameDay(new Date(item.starts_at), day) && !item.departed_at && item.status !== 'completed')
+      .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
+    for (const table of columns) {
+      const tableItems = sameDayShown.filter((item) =>
+        seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(table.id),
+      )
+      if (tableItems.length === 0) continue
+      const wide = (table.width ?? 80) >= 110
+      const activeItem = tableItems.find(
+        (item) => item.status === 'visited' || item.status === 'seated' || Boolean(item.arrived_at),
+      )
+      const pendingItem = tableItems.find((item) => item.status === 'pending' && !isHold(item))
+      const confirmedItem = tableItems.find((item) => !isHold(item) && item.status !== 'pending')
+      const holdItem = tableItems.find((item) => isHold(item))
+      const chosen = activeItem ?? pendingItem ?? confirmedItem ?? holdItem
+      if (!chosen) continue
+      const allergy = resolveRowAllergyNotice(chosen, courses)
+      const warningTone: FloorTableLiveState['warningTone'] =
+        allergy.kind === 'danger'
+          ? 'danger'
+          : allergy.kind === 'friend_caution' || allergy.kind === 'unreadable'
+            ? 'caution'
+            : undefined
+      if (activeItem) {
+        states[table.id] = {
+          status: 'active',
+          timeLabel: wide ? `来店中 ${hm(activeItem.starts_at)}` : '来店中',
+          customerLabel: shortFloorCustomerLabel(activeItem, wide),
+          warningTone,
+        }
+      } else if (pendingItem) {
+        states[table.id] = {
+          status: 'attention',
+          timeLabel: hm(pendingItem.starts_at),
+          customerLabel: shortFloorCustomerLabel(pendingItem, wide),
+          warningTone: 'danger',
+        }
+      } else if (confirmedItem) {
+        states[table.id] = {
+          status: 'reserved',
+          timeLabel: hm(confirmedItem.starts_at),
+          customerLabel: shortFloorCustomerLabel(confirmedItem, wide),
+          warningTone,
+        }
+      } else if (holdItem) {
+        states[table.id] = {
+          status: 'hold',
+          timeLabel: hm(holdItem.starts_at),
+          customerLabel: '仮押さえ',
+        }
+      }
+    }
+    return states
+  }, [storeDevice, shown, day, columns, courses])
   const { isOpen: sideOpen, setOpen: setSideOpen } = useTodayCheckOpen(selectedAccountId, 'restaurant', [], `reservations:${storeId}`, ['next', 'care', 'breakdown', 'links'])
   const nextSummary = next ? `${withHonorific(next.customer_name)}・${next.guest_count}名・${hm(next.starts_at)}` : 'この日の残りの予約はありません。'
   const careCount = pending.length + allergyNotices.length
@@ -356,13 +429,13 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
       <div className={styles.todayColumns}>
         {/* 幅が狭いと「今日の確認」が盤の下へ回る。そこへ移るボタンは盤の日付の行の右（trailingToolbar）に出す。 */}
         <div className={styles.calendarWrap} role="region" aria-label={`${dayTitle(day)}の時間×卓`}>
-        <ReservationBoard singleRowToolbar renderBody={axis==='floor'&&floorError ? ()=>null : columns.length===0 ? body=><>{shown.length===0 ? <LedgerEmpty noTables={tables.length===0} inactiveTables={tables.length>0&&columns.length===0} filtered={source!=='all'} canWrite={canWrite} busy={busy} onCreate={()=>onAdd({date:day})}/> : null}{columns.length===0&&shown.length===0 ? null : body}{columns.length===0&&shown.length>0 ? <Button presentation="restaurant" onClick={()=>onView('list')}>一覧で予約を見る</Button> : null}</> : undefined} axis={axis} onAxis={v=>{setAxis(v);if(v==='list')onView('list');else if(v==='month')onView('month')}} toolbar={<>
+        <ReservationBoard singleRowToolbar renderBody={axis==='floor'&&floorError ? ()=>null : columns.length===0 ? body=><>{shown.length===0 ? <LedgerEmpty noTables={tables.length===0} inactiveTables={tables.length>0&&columns.length===0} filtered={source!=='all'} canWrite={canWrite && !writeLockedReason} busy={busy} onCreate={()=>onAdd({date:day})}/> : null}{columns.length===0&&shown.length===0 ? null : body}{columns.length===0&&shown.length>0 ? <Button presentation="restaurant" onClick={()=>onView('list')}>一覧で予約を見る</Button> : null}</> : undefined} axis={axis} onAxis={v=>{setAxis(v);if(v==='list')onView('list');else if(v==='month')onView('month')}} toolbar={<>
         <IconButton aria-label="前の日" onClick={() => onDay(addDays(day, -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
         <div className={styles.datePicker}><DateField aria-label="予約日" value={toYmd(day)} displayFormat="day" clearable={false} onChange={value => { if (value) onDay(new Date(`${value}T00:00:00+09:00`)) }} /></div>
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
 
-      </>} trailingToolbar={<><span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></span><span className={styles.sourcePicker}>
+      </>} trailingToolbar={<>{!storeDevice ? <span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></span> : null}<span className={styles.sourcePicker}>
           <SaveErrorField names={["source"]}><Select
             aria-label="予約元"
             size="full"
@@ -370,13 +443,13 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
-          nextDayEntries={nextDayEntries} openingHours={openingHours} closures={closures} onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
+            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} defaultFitFloor={storeDevice} floorStatusLegend={storeDevice} floorTableStates={floorTableStates} hideMonthAxis={storeDevice} hidePrint={storeDevice} dates={[toYmd(day)]}
+          nextDayEntries={nextDayEntries} openingHours={openingHours} closures={closures} onSlot={newLock || closed || writeLockedReason ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
           canWrite={canWrite} busy={busy} onOpen={onDetail}
-          loadFreeTables={async(entry)=>{if(!selectedAccountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(selectedAccountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
-          onMove={async(id,move)=>{if(!selectedAccountId)throw new Error('アカウント未取得');try{await reservationBoardApi.move(selectedAccountId,id,move)}finally{onReload()}}}
+          loadFreeTables={writeLockedReason ? undefined : async(entry)=>{if(storeDevice){return computeStoreDeviceFreeTables(columns,live,{startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id}).map(t=>({id:t.id,code:t.code,label:t.label,minCapacity:t.min_capacity,maxCapacity:t.max_capacity,joinGroup:t.join_group}))}if(!selectedAccountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(selectedAccountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
+          onMove={writeLockedReason ? undefined : async(id,move)=>{if(!selectedAccountId)throw new Error('アカウント未取得');try{await reservationBoardApi.move(selectedAccountId,id,move)}finally{onReload()}}}
           printContext={`${storeName??storeId} ／ ${source==='all'?'予約元：すべて':SOURCE_LABEL[source]??source} ／ 有効な予約・押さえ`} title={`${dayTitle(day)}の予約`}
           loadPrintEntries={selectedAccountId?()=>allBoardPages('seats',selectedAccountId,dayRange(day).from,dayRange(day).to,storeId).then(es=>es.filter(e=>!INACTIVE_STATUSES.includes(e.status)&&(source==='all'||reservationSourceKey(e)===source))):undefined}
         />
@@ -386,13 +459,15 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
             const heading = formatSelectedTableHeading(selectedTable)
             const addLockedReason = !canWrite
               ? writeLockReason
-              : newLock
-                ? newLock
-                : !selectedTable.is_active
-                  ? '停止中の卓には予約を入れられません。'
-                  : closed
-                    ? 'お休みの日です。新しい予約は入れられません。'
-                    : undefined
+              : writeLockedReason
+                ? writeLockedReason
+                : newLock
+                  ? newLock
+                  : !selectedTable.is_active
+                    ? '停止中の卓には予約を入れられません。'
+                    : closed
+                      ? 'お休みの日です。新しい予約は入れられません。'
+                      : undefined
             const addDisabled = busy || (!canWrite && !writeLockReason)
             const stopLockedReason = !canManage
               ? manageLockReason
@@ -414,8 +489,18 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                     {selectedTableBookings.map((item) => {
                       const customer = tableBookingCustomerLabel(item)
                       const stay = formatStayDuration(item.starts_at, item.ends_at)
-                      const meta = `${item.guest_count}名${stay ? `・${stay}` : ''}`
+                      const courseSuffix = storeDevice && item.course_name?.trim() ? `・${item.course_name.trim()}` : ''
+                      const meta = `${item.guest_count}名${stay ? `・${stay}` : ''}${courseSuffix}`
                       const bookingStatus = resolveTableBookingStatus(item)
+                      const bookingAllergy = storeDevice ? resolveRowAllergyNotice(item, courses) : null
+                      const seatAllergyText =
+                        bookingAllergy?.kind === 'danger'
+                          ? `アレルギー：${bookingAllergy.combinedValues.join('・')}`
+                          : bookingAllergy?.kind === 'friend_caution'
+                            ? bookingAllergy.friendCautionText
+                            : bookingAllergy?.kind === 'unreadable'
+                              ? bookingAllergy.unreadableText
+                              : ''
                       return (
                         <li
                           key={item.id}
@@ -434,6 +519,11 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                               {customer}
                             </RowNameButton>
                             <span className={styles.seatBookingMeta} title={meta}>{meta}</span>
+                            {seatAllergyText ? (
+                              <span data-seat-allergy={bookingAllergy?.kind === 'danger' ? 'danger' : 'caution'}>
+                                {seatAllergyText}
+                              </span>
+                            ) : null}
                           </div>
                           <StatusBadge tone={bookingStatus.tone}>{bookingStatus.label}</StatusBadge>
                         </li>
@@ -446,33 +536,37 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                     <div className={styles.seatSideDivider} />
                   </>
                 )}
-                <div className={styles.seatSideActions}>
-                  <Button
-                    fullWidth
-                    disabled={addDisabled}
-                    lockedReason={addLockedReason}
-                    onClick={() => {
-                      if (!canWrite || busy || newLock || closed || !selectedTable.is_active) return
-                      onAdd({ date: day, tableId: selectedTable.id })
-                    }}
-                  >
-                    この卓に予約を入れる
-                  </Button>
-                  <div className={styles.seatStopWrap}>
+                {!storeDevice || canWrite ? (
+                  <div className={styles.seatSideActions}>
                     <Button
-                      variant="text"
-                      textTone="quiet"
-                      disabled={stopDisabled}
-                      lockedReason={stopLockedReason}
+                      fullWidth
+                      disabled={addDisabled}
+                      lockedReason={addLockedReason}
                       onClick={() => {
-                        if (!canManage || busy || !selectedTable.is_active || !snapshotReady) return
-                        onStopTable?.(selectedTable.id)
+                        if (!canWrite || busy || writeLockedReason || newLock || closed || !selectedTable.is_active) return
+                        onAdd({ date: day, tableId: selectedTable.id })
                       }}
                     >
-                      この卓を止める
+                      この卓に予約を入れる
                     </Button>
+                    {!storeDevice ? (
+                      <div className={styles.seatStopWrap}>
+                        <Button
+                          variant="text"
+                          textTone="quiet"
+                          disabled={stopDisabled}
+                          lockedReason={stopLockedReason}
+                          onClick={() => {
+                            if (!canManage || busy || !selectedTable.is_active || !snapshotReady) return
+                            onStopTable?.(selectedTable.id)
+                          }}
+                        >
+                          この卓を止める
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
-                </div>
+                ) : null}
               </Card>
             )
           })() : (
@@ -484,7 +578,9 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
               {sideRail ? <>
                 <IconButton aria-label="今日の確認を開く" aria-expanded={false} aria-controls={sideId} onClick={toggleSide}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
                 {careCount > 0 ? <span className={rail.count}><ErrorCountBadge count={careCount} name={`確認が要るもの ${careCount}件`} /></span> : null}
-              </> : <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />}
+              </> : storeDevice ? (
+                <IconButton variant="plain" aria-label="今日の確認を畳む" aria-expanded={!sideFolded} aria-controls={sideId} onClick={toggleSide}><ChevronRight size={18} aria-hidden="true" /></IconButton>
+              ) : <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />}
             </div>
             <div id={sideId} hidden={sideFolded}>
               <DisclosureItem title="次の予約" summary={nextSummary} empty={!next} open={sideOpen('next')} onOpenChange={value => setSideOpen('next', value)}>
@@ -492,7 +588,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                 {next ? <><div className={styles.nextBox}>
                   <p className={styles.nextName}>{`${withHonorific(next.customer_name)}・${next.guest_count}名`}</p>
                   <p className={styles.nextMeta}>{`${nextOtherDay ? `${mdWeek(new Date(next.starts_at))} ` : ''}${hm(next.starts_at)}〜${hm(next.ends_at)}・${next.table_id ? tableById.get(next.table_id)?.code ?? next.table_label : '未配席'}・${shortCourse(next.course_name)}`}</p>
-                </div><div className={styles.nextActions}><ReservationSource value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
+                </div><div className={styles.nextActions} data-next-actions=""><ReservationSource value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
               </DisclosureItem>
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
                 <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>
@@ -506,11 +602,13 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                 {peak >= 0 ? <p className={styles.sideText}>{freeAtPeak.length === 0 ? `・${slotLabel(peak)} に空いている卓はありません` : freeTablesLine(slotLabel(peak), freeAtPeak)}</p> : null}
               </DisclosureItem>
               <DisclosureItem title={`${dayShort(day)}の内訳`} summary={breakdown} empty={!countedBookings.length && !holds.length} open={sideOpen('breakdown')} onOpenChange={value => setSideOpen('breakdown', value)}><p className={styles.sideText}>{breakdown}</p></DisclosureItem>
-              <DisclosureItem title="つながる先" summary="関連する画面を開く" open={sideOpen('links')} onOpenChange={value => setSideOpen('links', value)}>
-                <div className={styles.sideLinks}><Link className={styles.sideLink} href="/restaurant-test/inventory">予約枠・在庫 → 時間帯ごとの空き</Link>
-                <Link className={styles.sideLink} href="/restaurant-test/tables">座席・卓管理 → 卓の結合・停止</Link>
-                <Link className={styles.sideLink} href="/restaurant-test/line-followup">LINE来店フォロー → 前日・当日のご案内</Link></div>
-              </DisclosureItem>
+              {!storeDevice ? (
+                <DisclosureItem title="つながる先" summary="関連する画面を開く" open={sideOpen('links')} onOpenChange={value => setSideOpen('links', value)}>
+                  <div className={styles.sideLinks}><Link className={styles.sideLink} href="/restaurant-test/inventory">予約枠・在庫 → 時間帯ごとの空き</Link>
+                  <Link className={styles.sideLink} href="/restaurant-test/tables">座席・卓管理 → 卓の結合・停止</Link>
+                  <Link className={styles.sideLink} href="/restaurant-test/line-followup">LINE来店フォロー → 前日・当日のご案内</Link></div>
+                </DisclosureItem>
+              ) : null}
             </div>
           </Card>
           )}

@@ -626,7 +626,7 @@ export default function ReservationCreateDialog({
             <SaveErrorField names={['courseId', 'course_id']}>
               <EntitySelect aria-label="コース" size="full" value={courseId} disabled={busy || !canWrite} onChange={setCourseId} options={[
                 { value: '', label: '席のみ' },
-                ...activeCourses.map(course => ({ value: course.id, label: `${course.name} ${course.price.toLocaleString('ja-JP')}円` })),
+                ...activeCourses.map(course => ({ value: course.id, label: typeof course.price === 'number' ? `${course.name} ${course.price.toLocaleString('ja-JP')}円` : course.name })),
               ]} />
             </SaveErrorField>
             <FieldError id="rc-course-error">{fields.error('course')}</FieldError>

@@ -39,7 +39,7 @@ export async function previewRichMenu(db: D1Database, authority: HqTemplateAutho
         AND NOT EXISTS(SELECT 1 FROM form_accounts fa LEFT JOIN line_accounts a ON a.id=fa.line_account_id WHERE fa.form_id=f.id AND (a.tenant_id IS NULL OR a.tenant_id<>?))`;
       bindings = [accountId,accountId,authority.tenantId,...(accountId ? [accountId] : []),authority.tenantId];
     } else if (kind === 'visit_stamp') {
-      sql = `SELECT c.id,c.name,1 available FROM visit_stamp_cards c WHERE c.tenant_id=? AND c.active=1 ${accountId ? 'AND EXISTS(SELECT 1 FROM visit_stamp_card_accounts ca WHERE ca.card_id=c.id AND ca.line_account_id=?)' : ''}`;
+      sql = `SELECT COALESCE(c.series_id,c.id) AS id,c.name,1 available FROM visit_stamp_cards c WHERE c.is_current=1 AND c.tenant_id=? AND c.active=1 ${accountId ? 'AND EXISTS(SELECT 1 FROM visit_stamp_card_accounts ca WHERE ca.card_id=c.id AND ca.line_account_id=?)' : ''}`;
       bindings = [authority.tenantId,...(accountId ? [accountId] : [])];
     } else {
       const table = {tag:'tags',audience_tag:'tags',template:'templates',scenario:'scenarios',booking:'menus',common_var:'common_vars'}[kind];
@@ -53,7 +53,10 @@ export async function previewRichMenu(db: D1Database, authority: HqTemplateAutho
   };
   const references = [];
   for (const ref of new Map(refs.map(ref => [`${ref.kind}:${ref.sourceId}`,ref])).values()) {
-    const source = ref.name ? {name:ref.name} : (await load(ref.kind,'')).find(row => row.id === ref.sourceId && row.available === 1);
+    const resolvedSourceId = ref.kind === 'visit_stamp' && !ref.name
+      ? ((await db.prepare('SELECT COALESCE(series_id,id) AS id FROM visit_stamp_cards WHERE id=? AND tenant_id=?').bind(ref.sourceId, authority.tenantId).first<{id:string}>())?.id ?? ref.sourceId)
+      : ref.sourceId;
+    const source = ref.name ? {name:ref.name} : (await load(ref.kind,'')).find(row => row.id === resolvedSourceId && row.available === 1);
     // 共有フォームを配布元にできても、配布先は受取アカウントだけの所有にする。
     const sourceName = source?.name ?? null;
     const matches = [];

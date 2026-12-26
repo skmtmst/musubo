@@ -11,6 +11,17 @@ export async function bodyAccountIds(c: Context<Env>): Promise<string[]> {
       const value = body[key];
       if (typeof value === 'string' && value.trim()) return [value.trim()];
     }
+    if (c.req.path.startsWith('/api/visit-stamps/cards')) {
+      const nested = [
+        body.accountIds,
+        (body.card as Record<string, unknown> | null)?.accountIds,
+        (body.next as Record<string, unknown> | null)?.accountIds,
+      ]
+        .flatMap((values) => (Array.isArray(values) ? values : []))
+        .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+        .map((value) => value.trim());
+      if (nested.length > 0) return [...new Set(nested)];
+    }
     for (const key of ['accountIds', 'lineAccountIds'] as const) {
       const values = body[key];
       if (Array.isArray(values)) {

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { openStampPart } from '@/test-utils/visit-stamp-part'
@@ -11,7 +12,7 @@ const fx = vi.hoisted(() => ({
   role: 'owner' as string | null,
   cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(), pins: vi.fn(async () => ({ success: true, data: [] })), current: vi.fn(async () => ({ success: true, data: { cardId: 'c', cardName: 'c', tier: null, balance: 0, slots: null, hasWallet: false } })), revoke: vi.fn(),
   friendsList: vi.fn(), friendsGet: vi.fn(), staffList: vi.fn(), entries: vi.fn(), paperPhoto: vi.fn(),
-  uploadImage: vi.fn(), replace: vi.fn(),
+  uploadImage: vi.fn(), replace: vi.fn(), transferLegacy: vi.fn(), useLegacy: vi.fn(), operation: vi.fn(), resume: vi.fn(),
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fx.accountId, accounts: [{ id: 'acc-1', name: '銀座店' }, { id: 'acc-2', name: '渋谷店' }] }) }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fx.role, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
@@ -37,6 +38,7 @@ vi.mock('@/lib/visit-stamps-api', () => ({
     cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
     wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
   },
+  visitStampMilestoneApi: { wallet: fx.wallet, transferLegacy: fx.transferLegacy, useLegacy: fx.useLegacy, operation: fx.operation, resume: fx.resume },
 }))
 vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
@@ -45,6 +47,8 @@ vi.mock('@/lib/api', () => ({
 }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
+import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOperations } from './held-operation-memory'
+import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
 
 const card = {
@@ -57,6 +61,10 @@ const card = {
 
 beforeEach(() => {
   fx.accountId = 'acc-1'
+  sessionStorage.clear()
+  forgetHeldStampOperationsInMemory()
+  forgetUnsettledWrites()
+  forgetAllCardCreateKeys()
   flushListUrlState()
   window.history.replaceState(null, '', '/visit-stamps')
   fx.replace.mockImplementation((href: string) => {
@@ -416,6 +424,17 @@ describe('来店スタンプ（管理画面）', () => {
     await waitFor(() => expect(fx.grant).toHaveBeenCalledWith('card-1', expect.objectContaining({ friendId: 'f1', count: 2, reason: '紙のカードから移す：レシートあり', source: 'paper' })))
   })
 
+  it('店の手入力が取り消しで空いた前のカードに入った時は、知らせにどのカードに付いたかを出す', async () => {
+    fx.grant.mockResolvedValueOnce({ success: true, data: { grantedTo: [{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 1, current: true }] } })
+    window.history.replaceState(null, '', '/visit-stamps?friend=f1')
+    render(<VisitStampsV8 />)
+    await screen.findByRole('heading', { name: '店で手入力' })
+    fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: '押し直し' } })
+    fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
+    fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
+    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('2 個 押しました。1枚目のカードに1個、今のカード（2枚目）に1個付きました。'))
+  })
+
   it('いまの店が「押せる店」に入っていないカードは、この店のカードとして出さず、押印も送らない', async () => {
     // 渋谷店（acc-2）はカードの押せる店に入っていない。お客さまの画面（LIFF）も準備中になるので、管理画面も未作成として扱う。
     fx.accountId = 'acc-2'
@@ -679,4 +698,510 @@ it('設定の保存が失敗したら入力を再開でき、書きかけは残�
   expect(name.value).toBe('見本の残す下書き')
   fireEvent.change(name, { target: { value: '見本のやり直す下書き' } })
   expect(name.value).toBe('見本のやり直す下書き')
+})
+
+describe('旧ルールの返却分の入口', () => {
+  const refund = (extra: Record<string, unknown> = {}) => ({ cardId: 'legacy-card-1', available: 10, transferable: 10, expiresAt: '2027-01-31T15:00:00.000Z', rewards: [{ id: 'old-r1', name: '旧デザート', stamps: 10 }], ...extra })
+  const withRefund = (legacyRefund: unknown) => fx.entries.mockResolvedValue({ success: true, data: { items: [
+    { id: 'e1', cardId: 'legacy-card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: -10, actorId: 's1', reason: '旧デザート', createdAt: '2026-01-13T09:10:00.000Z', originalId: null },
+    { id: 'r1', cardId: 'legacy-card-1', friendId: 'f1', accountId: 'acc-1', kind: 'reverse', delta: 10, actorId: 's1', reason: '取り消し', createdAt: '2026-01-14T09:10:00.000Z', originalId: 'e1', ...(legacyRefund ? { legacyRefund } : {}) },
+  ], total: 2, page: 1, pageSize: 5 } })
+  const openMenu = async (friendId?: string) => {
+    window.history.replaceState(null, '', friendId ? `/visit-stamps?tab=history&friend=${friendId}` : '/visit-stamps?tab=history')
+    render(<VisitStampsV8 />)
+    await screen.findByRole('table', { name: 'スタンプ履歴' })
+    fireEvent.click(screen.getAllByRole('button', { name: /記録のその他操作/ })[0])
+  }
+  const openDialog = async (friendId?: string) => {
+    await openMenu(friendId)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '返った分の扱いを決める' }))
+    return screen.findByRole('dialog', { name: '旧ルールの返却分' })
+  }
+
+  it('来店スタンプを任されていない店員には、入口を灰色＋理由で残す', async () => {
+    fx.role = verifiedStaffRole('staff')
+    withRefund(refund())
+    await openMenu()
+    const item = await screen.findByRole('menuitem', { name: /返った分の扱いを決める/ })
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(item)
+    expect(screen.queryByRole('dialog', { name: '旧ルールの返却分' })).toBeNull()
+  })
+
+  it('元の使用の行が別のページにある返却の行でも、入口を出して返却の行の id で開く', async () => {
+    fx.entries.mockResolvedValue({ success: true, data: { items: [
+      { id: 'r1', cardId: 'legacy-card-1', friendId: 'f1', accountId: 'acc-1', kind: 'reverse', delta: 10, actorId: 's1', reason: '旧特典の使用取消', createdAt: '2026-01-14T09:10:00.000Z', originalId: 'e1', legacyRefund: refund({ transferable: 4 }) },
+    ], total: 6, page: 2, pageSize: 5 } })
+    fx.transferLegacy.mockResolvedValue({ success: true, data: {} })
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    await waitFor(() => expect(fx.transferLegacy).toHaveBeenCalledWith('legacy-card-1', { accountId: 'acc-1', friendId: 'f1', refundEntryId: 'r1', count: 4, reason: '取り消した分を移す' }))
+  })
+
+  it('期限切れの印の返却は入口を出し、開くと移す・使うとも灰色＋理由（返った個数で書く）', async () => {
+    // 端末の時計に頼らず、サーバーの期限切れの印で両方を灰色にする（期限の日付は先にしておく）。
+    withRefund(refund({ available: 0, transferable: 0, expiresAt: '2999-01-01T00:00:00.000Z', expired: true }))
+    const dialog = await openDialog()
+    expect((within(dialog).getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)
+    expect(within(dialog).getByText('期限が切れているため移せません。')).toBeTruthy()
+    expect(within(dialog).getByText('期限が切れているため使えません。')).toBeTruthy()
+    expect(within(dialog).getByText(/返った10個の扱いを選びます/)).toBeTruthy()
+  })
+
+  it('印の無い行には入口を出さない', async () => {
+    withRefund(null)
+    await openMenu()
+    await screen.findByRole('menuitem', { name: 'この記録を取り消す' }).catch(() => null)
+    expect(screen.queryByRole('menuitem', { name: '返った分の扱いを決める' })).toBeNull()
+  })
+
+  it('移す：旧カードの版の id と返却の行の id・移せる上限で送り、記録を読む', async () => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockResolvedValue({ success: true, data: {} })
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    const before = fx.entries.mock.calls.length
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    await waitFor(() => expect(fx.transferLegacy).toHaveBeenCalledOnce())
+    expect(fx.transferLegacy).toHaveBeenCalledWith('legacy-card-1', { accountId: 'acc-1', friendId: 'f1', refundEntryId: 'r1', count: 4, reason: '取り消した分を移す' })
+    await waitFor(() => expect(fx.entries.mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it('移せる分が0・使える旧特典が無い時は、どちらも理由を出して選べない', async () => {
+    withRefund(refund({ transferable: 0, rewards: [] }))
+    const dialog = await openDialog()
+    expect((within(dialog).getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)
+    expect(within(dialog).getByText('今のカードへ移せる分が残っていません。')).toBeTruthy()
+    expect(within(dialog).getByText('返った分で使える旧特典がありません。')).toBeTruthy()
+  })
+
+  it('来店スタンプを任された店員は移すを選べず、使うは旧カードの版の id で送る', async () => {
+    fx.role = verifiedStaffRole('staff', ['/visit-stamps'])
+    withRefund(refund())
+    fx.useLegacy.mockResolvedValue({ success: true, data: { id: 'u1', status: 'used', staffId: 's1', staffName: '田村', wallet: {} } })
+    const dialog = await openDialog()
+    const transfer = within(dialog).getByRole('radio', { name: /今のカードへ移す/ }) as HTMLInputElement
+    fireEvent.click(transfer)
+    expect(transfer.checked).toBe(false)
+    fireEvent.click(within(dialog).getByRole('radio', { name: /旧特典として使う/ }))
+    await pickEntity('使う旧特典', /旧デザート/)
+    fireEvent.change(dialog.querySelector('#vs-legacy-pin') as HTMLInputElement, { target: { value: '1234' } })
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '旧特典を使う' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    await waitFor(() => expect(fx.useLegacy).toHaveBeenCalledOnce())
+    expect(fx.useLegacy.mock.calls[0][0]).toBe('legacy-card-1')
+    expect(fx.useLegacy.mock.calls[0][1]).toMatchObject({ accountId: 'acc-1', friendId: 'f1', rewardId: 'old-r1', reason: '旧特典を使う', pin: '1234' })
+    expect(fx.transferLegacy).not.toHaveBeenCalled()
+  })
+
+  it.each(['連打', '再読み込み'] as const)('受け付け中の帯は%sでも安全に扱う（連打は送信1回・再読み込みでも帯が残る）', async (mode) => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-resume' } }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-resume', status: 'pending', total: 4, applied: 1 } })
+    fx.resume.mockImplementation(() => new Promise(() => {}))
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '返却分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    const button = await screen.findByRole('button', { name: '続ける' })
+    if (mode === '連打') {
+      act(() => { button.click(); button.click() })
+      expect(fx.resume).toHaveBeenCalledTimes(1)
+      return
+    }
+    cleanup()
+    forgetHeldStampOperationsInMemory()
+    render(<VisitStampsV8 />)
+    await screen.findByRole('table', { name: 'スタンプ履歴' })
+    expect(await screen.findByRole('button', { name: '続ける' })).toBeTruthy()
+    expect(screen.getByText(/見本 183さんの旧特典の移動（1 \/ 4）/)).toBeTruthy()
+  })
+
+  it('別の端末・保存の無い画面でも、サーバーの記録で受け付け中の移動を帯に出し、旧カードの組で続ける', async () => {
+    withRefund(refund({ available: 0, transferable: 0, pendingOperationId: 'op-srv' }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-srv', status: 'pending', total: 3, applied: 1 } })
+    fx.resume.mockResolvedValue({ success: true, data: { id: 'op-srv', status: 'completed', total: 3, applied: 3 } })
+    window.history.replaceState(null, '', '/visit-stamps?tab=history&friend=f1')
+    render(<VisitStampsV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+    await waitFor(() => expect(fx.resume).toHaveBeenCalledTimes(1))
+    expect(fx.resume.mock.calls[0]).toEqual(['legacy-card-1', 'acc-1', 'f1', 'op-srv'])
+    expect(fx.operation.mock.calls.every((call) => call[0] === 'legacy-card-1')).toBe(true)
+  })
+
+  it('状態を読めない時も、帯と［続ける］を残す（数は出さない）', async () => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-x' } }))
+    fx.operation.mockRejectedValue(new Error('通信できません'))
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '返却分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    expect(await screen.findByText('処理中：見本 183さんの旧特典の移動。［続ける］で進めます')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '続ける' })).toBeTruthy()
+  })
+
+  it('本人を選んでいても、旧カードの操作は今のカードの ID を混ぜず旧カードの組で続ける', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' }] })
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-same-friend' } }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-same-friend', status: 'pending', total: 4, applied: 1 } })
+    fx.resume.mockResolvedValue({ success: true, data: { id: 'op-same-friend', status: 'completed', total: 4, applied: 4 } })
+    const dialog = await openDialog('f1')
+    await screen.findByRole('region', { name: '今のカード' })
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+    await waitFor(() => expect(fx.resume).toHaveBeenCalled())
+    expect(fx.resume.mock.calls[0]).toEqual(['legacy-card-1', 'acc-1', 'f1', 'op-same-friend'])
+  })
+
+  it('移すが受け付け中で返ったら、選んでいる人に関係なく「誰の・何の処理か」の帯を出し、同じ店・お客さま・旧カードの組で続ける', async () => {
+    withRefund(refund({ transferable: 4 }))
+    fx.transferLegacy.mockRejectedValue(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-9' } }))
+    fx.operation.mockResolvedValue({ success: true, data: { id: 'op-9', status: 'pending', total: 4, applied: 1 } })
+    fx.resume.mockResolvedValue({ success: true, data: { id: 'op-9', status: 'completed', total: 4, applied: 4 } })
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+    fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '取り消した分を移す' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+    expect(await screen.findByText(/旧特典の移動（1 \/ 4）/)).toBeTruthy()
+    expect(fx.operation).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-9')
+    const before = fx.entries.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '続ける' }))
+    await waitFor(() => expect(fx.resume).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-9'))
+    await waitFor(() => expect(screen.queryByText(/旧特典の移動（/)).toBeNull())
+    await waitFor(() => expect(fx.entries.mock.calls.length).toBeGreaterThan(before))
+    for (const call of [...fx.operation.mock.calls, ...fx.resume.mock.calls]) expect(call.slice(0, 3)).toEqual(['legacy-card-1', 'acc-1', 'f1'])
+  })
+
+  describe('店を替えた後に届いた返事は、今の店の画面に出さない（控えは送った店の分として書く・消す）', () => {
+    type Outcome = '受け付け中' | '完了' | '失敗' | '時間切れ'
+    type Route = 'A→Bの後' | 'A→B→Aの後' | 'Bも処理中'
+    const outcomes: Outcome[] = ['受け付け中', '完了', '失敗', '時間切れ']
+    const routes: Route[] = ['A→Bの後', 'A→B→Aの後', 'Bも処理中']
+    const heldIds = (account: string) => readHeldStampOperations(account).map((h) => h.key.operationId)
+    const switchTo = (view: ReturnType<typeof render>, account: string) => { fx.accountId = account; view.rerender(<VisitStampsV8 />) }
+    const heldB = { key: { operationId: 'op-b', cardId: 'legacy-card-1', accountId: 'acc-2', friendId: 'f2' }, friendName: '佐藤', what: '旧特典の移動' }
+
+    it.each(outcomes.flatMap((o) => routes.map((r) => [o, r] as const)))('A の返事が「%s」で %s に届く', async (outcome, route) => {
+      withRefund(refund({ transferable: 4 }))
+      if (route === 'Bも処理中') holdStampOperation(heldB)
+      fx.operation.mockImplementation(async (_c: string, _a: string, _f: string, id: string) => ({ success: true, data: { id, status: 'pending', total: 4, applied: 1 } }))
+      let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
+      fx.transferLegacy.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject } }))
+      window.history.replaceState(null, '', '/visit-stamps?tab=history')
+      const view = render(<VisitStampsV8 />)
+      await screen.findByRole('table', { name: 'スタンプ履歴' })
+      fireEvent.click(screen.getAllByRole('button', { name: /記録のその他操作/ })[0])
+      fireEvent.click(await screen.findByRole('menuitem', { name: '返った分の扱いを決める' }))
+      const dialog = await screen.findByRole('dialog', { name: '旧ルールの返却分' })
+      fireEvent.click(within(dialog).getByRole('radio', { name: /今のカードへ移す/ }))
+      fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '返却分を移す' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
+      await waitFor(() => expect(fx.transferLegacy).toHaveBeenCalledTimes(1))
+      switchTo(view, 'acc-2')
+      await screen.findByRole('table', { name: 'スタンプ履歴' })
+      if (route === 'A→B→Aの後') { switchTo(view, 'acc-1'); await screen.findByRole('table', { name: 'スタンプ履歴' }) }
+      if (route === 'Bも処理中') expect(await screen.findByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '旧ルールの返却分' })).toBeNull())
+      const entriesBefore = fx.entries.mock.calls.length
+      vi.mocked(notifyToast).mockClear()
+      await act(async () => {
+        if (outcome === '受け付け中') settle.reject(Object.assign(new Error('処理中'), { code: 'operation_pending', data: { operationId: 'op-a' } }))
+        else if (outcome === '完了') settle.resolve({ success: true, data: { id: 'op-a', status: 'completed', total: 4, applied: 4 } })
+        else if (outcome === '失敗') settle.reject(new Error('移せませんでした（見本の誤り）'))
+        else settle.reject(Object.assign(new Error('時間切れ（見本）'), { name: 'TimeoutError' }))
+      })
+      // 控え：A は送った店の分として書く（受け付け中だけ残る）。B の控えには触らない。
+      expect(heldIds('acc-1')).toEqual(outcome === '受け付け中' ? ['op-a'] : [])
+      expect(heldIds('acc-2')).toEqual(route === 'Bも処理中' ? ['op-b'] : [])
+      // 画面：古い返事の知らせ・窓・誤り・記録の読み込みは出さない。
+      expect(notifyToast).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog', { name: '旧ルールの返却分' })).toBeNull()
+      expect(screen.queryByText(/見本の誤り|時間切れ/)).toBeNull()
+      expect(fx.entries.mock.calls.length).toBe(entriesBefore)
+      const bandA = screen.queryByText(/見本 183さんの旧特典の移動（/)
+      if (route === 'A→B→Aの後' && outcome === '受け付け中') expect(await screen.findByText(/見本 183さんの旧特典の移動（/)).toBeTruthy()
+      else expect(bandA).toBeNull()
+      if (route === 'Bも処理中') expect(screen.getByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      // 誤りの文は窓どうしで共有する。後から開いた A の窓（暗証番号）にも古い返事の誤りを持ち込まない。
+      if (route === 'A→B→Aの後') {
+        fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
+        const pins = await openStampPart('店員の暗証番号')
+        fireEvent.click(await within(pins).findByRole('button', { name: '設定する' }))
+        const pinInput = await screen.findByLabelText('暗証番号（4桁）')
+        const pinDialog = pinInput.closest('[role="dialog"]') as HTMLElement
+        expect(within(pinDialog).queryByText(/見本の誤り|時間切れ/)).toBeNull()
+      }
+    })
+
+    it('同じ店で［続ける］が完了したら、帯の控えを消し、タブを替えて戻っても帯を作らない', async () => {
+      withRefund(refund({ transferable: 4 }))
+      holdStampOperation({ key: { operationId: 'op-a', cardId: 'legacy-card-1', accountId: 'acc-1', friendId: 'f1' }, friendName: '見本 183', what: '旧特典の移動' })
+      fx.operation.mockResolvedValue({ success: true, data: { id: 'op-a', status: 'pending', total: 4, applied: 1 } })
+      fx.resume.mockResolvedValue({ success: true, data: { id: 'op-a', status: 'completed', total: 4, applied: 4 } })
+      window.history.replaceState(null, '', '/visit-stamps?tab=history')
+      render(<VisitStampsV8 />)
+      fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+      await waitFor(() => expect(screen.queryByText(/見本 183さんの旧特典の移動（/)).toBeNull())
+      expect(heldIds('acc-1')).toEqual([])
+      // 消えた控えから帯を作り直さない（終わった操作の状態を読みに行かない）。
+      fx.operation.mockImplementation(() => new Promise(() => {}))
+      const reads = fx.operation.mock.calls.length
+      fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
+      await screen.findByText(/^然 来店スタンプカード・/)
+      fireEvent.click(screen.getByRole('tab', { name: 'スタンプ履歴' }))
+      await screen.findByRole('table', { name: 'スタンプ履歴' })
+      await act(async () => {})
+      expect(screen.queryByText(/見本 183さんの旧特典の移動/)).toBeNull()
+      expect(fx.operation.mock.calls.length).toBe(reads)
+    })
+
+    it('A の遅い［続ける］の完了は、B へ替えた後に届いても A の控えだけを消し、B の帯は残す', async () => {
+      withRefund(refund({ transferable: 4 }))
+      holdStampOperation({ key: { operationId: 'op-a', cardId: 'legacy-card-1', accountId: 'acc-1', friendId: 'f1' }, friendName: '見本 183', what: '旧特典の移動' })
+      holdStampOperation(heldB)
+      fx.operation.mockImplementation(async (_c: string, _a: string, _f: string, id: string) => ({ success: true, data: { id, status: 'pending', total: 4, applied: 1 } }))
+      let done: (v: unknown) => void = () => {}
+      fx.resume.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+      window.history.replaceState(null, '', '/visit-stamps?tab=history')
+      const view = render(<VisitStampsV8 />)
+      fireEvent.click(await screen.findByRole('button', { name: '続ける' }))
+      await waitFor(() => expect(fx.resume).toHaveBeenCalledWith('legacy-card-1', 'acc-1', 'f1', 'op-a'))
+      switchTo(view, 'acc-2')
+      expect(await screen.findByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      const entriesBefore = fx.entries.mock.calls.length
+      await act(async () => { done({ success: true, data: { id: 'op-a', status: 'completed', total: 4, applied: 4 } }) })
+      expect(heldIds('acc-1')).toEqual([])
+      expect(heldIds('acc-2')).toEqual(['op-b'])
+      expect(screen.getByText(/佐藤さんの旧特典の移動（/)).toBeTruthy()
+      expect(screen.queryByText(/見本 183さんの旧特典の移動（/)).toBeNull()
+      expect(fx.entries.mock.calls.length).toBe(entriesBefore)
+    })
+  })
+})
+
+describe('店を替えた後に届いたほかの操作の返事も、今の店の画面に出さない', () => {
+  type Op = '紙の承認' | '紙の却下' | '手入力' | '記録の取り消し' | '暗証番号の保存' | '設定の保存' | '背景画像'
+  const ops: Op[] = ['紙の承認', '紙の却下', '手入力', '記録の取り消し', '暗証番号の保存', '設定の保存', '背景画像']
+  const later = () => {
+    let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
+    const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
+    return { promise, settle: () => settle }
+  }
+  const tabOf: Record<Op, string> = { 紙の承認: 'paper', 紙の却下: 'paper', 手入力: 'history', 記録の取り消し: 'history', 暗証番号の保存: 'settings', 設定の保存: 'settings', 背景画像: 'settings' }
+  const sent: Record<Op, () => unknown[]> = {
+    紙の承認: () => fx.reviewPaper.mock.calls, 紙の却下: () => fx.reviewPaper.mock.calls, 手入力: () => fx.grant.mock.calls, 記録の取り消し: () => fx.reverse.mock.calls,
+    暗証番号の保存: () => fx.setPin.mock.calls, 設定の保存: () => fx.save.mock.calls, 背景画像: () => fx.uploadImage.mock.calls,
+  }
+  const send = async (op: Op) => {
+    if (op === '紙の承認') fireEvent.click(await screen.findByRole('button', { name: '見本 183さんの 7個を承認' }))
+    else if (op === '紙の却下') {
+      fireEvent.click(await screen.findByRole('button', { name: '却下' }))
+      const dialog = await screen.findByRole('alertdialog', { name: '申請を却下する' })
+      fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '写真が読めない' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '却下する' }))
+    } else if (op === '手入力') {
+      await screen.findByRole('heading', { name: '店で手入力' })
+      fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: 'レシートあり' } })
+      fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
+    } else if (op === '記録の取り消し') {
+      fireEvent.click((await screen.findAllByRole('button', { name: /記録のその他操作/ }))[0])
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'この記録を取り消す' }))
+      const dialog = await screen.findByRole('alertdialog', { name: '記録を取り消す' })
+      fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '記録の誤り' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' }))
+    } else if (op === '暗証番号の保存') {
+      const pins = await openStampPart('店員の暗証番号')
+      fireEvent.click(await within(pins).findByRole('button', { name: '設定する' }))
+      const pinInput = await screen.findByLabelText('暗証番号（4桁）')
+      const dialog = pinInput.closest('[role="dialog"]') as HTMLElement
+      fireEvent.change(pinInput, { target: { value: '1234' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    } else if (op === '設定の保存') {
+      const look = await openStampPart('カードの見た目')
+      fireEvent.change(within(look).getByDisplayValue('然 来店スタンプカード'), { target: { value: '新しいカード' } })
+      fireEvent.click(within(look).getByRole('button', { name: '保存する' }))
+    } else {
+      const look = await openStampPart('カードの見た目')
+      fireEvent.change(within(look).getByLabelText('背景画像を追加（ファイル）'), { target: { files: [new File(['image'], 'card.png', { type: 'image/png' })] } })
+    }
+    await waitFor(() => expect(sent[op]()).toHaveLength(1))
+  }
+  const loads = () => [fx.paperRequests.mock.calls.length, fx.entries.mock.calls.length, fx.cards.mock.calls.length, fx.pins.mock.calls.length]
+
+  it.each(ops.flatMap((op) => (['成功', '失敗'] as const).flatMap((outcome) => (['A→Bの後', 'A→B→Aの後'] as const).map((route) => [op, outcome, route] as const))))(
+    '%s の返事が「%s」で %s に届く', async (op, outcome, route) => {
+      fx.cards.mockResolvedValue({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })
+      const reply = later()
+      for (const mock of [fx.reviewPaper, fx.grant, fx.reverse, fx.setPin, fx.save, fx.uploadImage]) mock.mockImplementation(() => reply.promise)
+      window.history.replaceState(null, '', `/visit-stamps?tab=${tabOf[op]}&friend=f1`)
+      const view = render(<VisitStampsV8 />)
+      await send(op)
+      fx.accountId = 'acc-2'; view.rerender(<VisitStampsV8 />)
+      if (route === 'A→B→Aの後') { await act(async () => {}); fx.accountId = 'acc-1'; view.rerender(<VisitStampsV8 />) }
+      await act(async () => {})
+      const before = loads()
+      vi.mocked(notifyToast).mockClear()
+      await act(async () => {
+        if (outcome === '成功') reply.settle().resolve(op === '背景画像' ? { success: true, data: { url: 'https://example.test/images/late.png' } } : { success: true, data: card })
+        else reply.settle().reject(new Error('見本の誤り（遅い返事）'))
+      })
+      await act(async () => {})
+      expect(notifyToast).not.toHaveBeenCalled()
+      expect(screen.queryByText(/見本の誤り/)).toBeNull()
+      expect(loads()).toEqual(before)
+      expect(screen.queryByAltText('背景画像')).toBeNull()
+      // 誤りの文は窓どうしで共有する。後から開いた窓（暗証番号）にも古い返事の誤りを持ち込まない。
+      if (outcome === '失敗' && op !== '暗証番号の保存') {
+        if (tabOf[op] !== 'settings') fireEvent.click(screen.getByRole('tab', { name: 'カードの設定' }))
+        const pins = await openStampPart('店員の暗証番号')
+        fireEvent.click(await within(pins).findByRole('button', { name: '設定する' }))
+        const pinInput = await screen.findByLabelText('暗証番号（4桁）')
+        const pinDialog = pinInput.closest('[role="dialog"]') as HTMLElement
+        expect(within(pinDialog).queryByText(/見本の誤り/)).toBeNull()
+      }
+    })
+})
+
+describe('店を替えた後に届いた読み込みの返事は、今の店の画面に書かない（画面は店ごとに新しく作る）', () => {
+  const routes = ['A→Bの後', 'A→B→Aの後'] as const
+  const deferred = () => {
+    let settle: { resolve: (v: unknown) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} }
+    const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
+    return { promise, resolve: (v: unknown) => settle.resolve(v), reject: (e: unknown) => settle.reject(e) }
+  }
+  const entriesOf = (accountId: string, why: string) => ({ success: true, data: { items: [
+    { id: `e-${accountId}`, cardId: 'card-1', friendId: 'f1', accountId, kind: 'visit', delta: 1, actorId: null, reason: why, createdAt: '2026-01-12T03:05:00.000Z', originalId: null },
+  ], total: 1, page: 1, pageSize: 20 } })
+  const switchTo = async (view: ReturnType<typeof render>, account: string) => { fx.accountId = account; view.rerender(<VisitStampsV8 />); await act(async () => {}) }
+  const go = async (view: ReturnType<typeof render>, route: typeof routes[number]) => {
+    await switchTo(view, 'acc-2')
+    if (route === 'A→B→Aの後') await switchTo(view, 'acc-1')
+  }
+  beforeEach(() => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })
+    fx.entries.mockImplementation(async ({ accountId }: { accountId: string }) => entriesOf(accountId, accountId === 'acc-1' ? 'A店の記録' : 'B店の記録'))
+  })
+
+  it.each(routes)('紙の承認の後の一覧の読み込みが %s に届いても、一覧と記録を前の店で書き換えない', async (route) => {
+    const late = deferred()
+    let aReads = 0
+    fx.paperRequests.mockImplementation((accountId: string) => {
+      if (accountId === 'acc-1' && ++aReads === 2) return late.promise
+      return Promise.resolve({ success: true, data: [{ id: accountId === 'acc-1' ? 'p1' : 'p2', friend_id: 'f1', photo_url: '', stamps: accountId === 'acc-1' ? 7 : 3, status: 'pending', created_at: '2026-01-12 11:14:00' }] })
+    })
+    window.history.replaceState(null, '', '/visit-stamps?tab=paper')
+    const view = render(<VisitStampsV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '見本 183さんの 7個を承認' }))
+    await waitFor(() => expect(aReads).toBe(2))
+    await go(view, route)
+    const here = route === 'A→Bの後' ? '3個を承認' : '7個を承認'
+    expect(await screen.findByRole('button', { name: new RegExp(here) })).toBeTruthy()
+    const entriesBefore = fx.entries.mock.calls.length
+    vi.mocked(notifyToast).mockClear()
+    await act(async () => { late.resolve({ success: true, data: [] }) })
+    await act(async () => {})
+    // 前の店の画面の続き（一覧の後の記録の読み込み）は走らず、今の店の一覧はそのまま。
+    expect(fx.entries.mock.calls.length).toBe(entriesBefore)
+    expect(screen.getByRole('button', { name: new RegExp(here) })).toBeTruthy()
+    expect(notifyToast).not.toHaveBeenCalled()
+  })
+
+  it.each(routes)('設定の保存の後のカードの読み込みが %s に届いても、今の店の入力を書き換えない', async (route) => {
+    const late = deferred()
+    let reads = 0
+    fx.cards.mockImplementation(() => (++reads === 2 ? late.promise : Promise.resolve({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] })))
+    window.history.replaceState(null, '', '/visit-stamps?tab=settings')
+    const view = render(<VisitStampsV8 />)
+    const lookA = await openStampPart('カードの見た目')
+    fireEvent.change(within(lookA).getByDisplayValue('然 来店スタンプカード'), { target: { value: 'A店で保存' } })
+    fireEvent.click(within(lookA).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(reads).toBe(2))
+    await go(view, route)
+    // 今の店の画面のカードの読み込みが終わってから入力する（A→B は3回目、A→B→A は4回目）。
+    await waitFor(() => expect(reads).toBe(route === 'A→Bの後' ? 3 : 4))
+    await act(async () => {})
+    const lookHere = await openStampPart('カードの見た目')
+    fireEvent.change(within(lookHere).getByDisplayValue('然 来店スタンプカード'), { target: { value: '今の店で入力中' } })
+    vi.mocked(notifyToast).mockClear()
+    await act(async () => { late.resolve({ success: true, data: [{ ...card, name: '前の店の返事', accountIds: ['acc-1', 'acc-2'] }] }) })
+    await act(async () => {})
+    expect(within(lookHere).getByDisplayValue('今の店で入力中')).toBeTruthy()
+    expect(screen.queryByDisplayValue('前の店の返事')).toBeNull()
+    expect(notifyToast).not.toHaveBeenCalled()
+  })
+
+  it.each(routes)('前の店のカード・申請・記録の読み込みの失敗が %s に届いても、誤りを出さない', async (route) => {
+    const cardsA = deferred(), paperA = deferred(), logA = deferred()
+    // 今の店の画面の読み込みは、前の店の失敗が届くまで待たせる（読み込み中は誤りの表示が出る形）。
+    const hereLoads = deferred()
+    let cardsReads = 0, paperReads = 0, logReads = 0
+    fx.cards.mockImplementation(() => (++cardsReads === 1 ? cardsA.promise : hereLoads.promise.then(() => ({ success: true, data: [{ ...card, accountIds: ['acc-1', 'acc-2'] }] }))))
+    fx.paperRequests.mockImplementation(() => (++paperReads === 1 ? paperA.promise : hereLoads.promise.then(() => ({ success: true, data: [] }))))
+    fx.entries.mockImplementation(({ accountId }: { accountId: string }) => (++logReads === 1 ? logA.promise : hereLoads.promise.then(() => entriesOf(accountId, accountId === 'acc-1' ? 'A店の記録' : 'B店の記録'))))
+    window.history.replaceState(null, '', '/visit-stamps?tab=history')
+    const view = render(<VisitStampsV8 />)
+    await waitFor(() => { expect(cardsReads).toBe(1); expect(paperReads).toBe(1); expect(logReads).toBe(1) })
+    await go(view, route)
+    await act(async () => {
+      const failure = new Error('見本の誤り（前の店の読み込み）')
+      cardsA.reject(failure); paperA.reject(failure); logA.reject(failure)
+    })
+    await act(async () => {})
+    expect(screen.queryByText(/見本の誤り/)).toBeNull()
+    await act(async () => { hereLoads.resolve(undefined) })
+    const here = route === 'A→Bの後' ? 'B店の記録' : 'A店の記録'
+    expect(await screen.findByText(here)).toBeTruthy()
+    expect(screen.queryByText(/見本の誤り/)).toBeNull()
+    expect(screen.getByRole('table', { name: 'スタンプ履歴' })).toBeTruthy()
+  })
+})
+
+describe('使っても残る決まりの特典表示と取り消し確認', () => {
+  it('特典の下の1行と「ゴールしたら」の説明を、使っても残る決まりの文で出す', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' as const }], milestoneEnabled: true })
+    render(<VisitStampsV8 />)
+    const rewards = await openStampPart('特典')
+    expect(within(rewards).getByText('使ってもスタンプは減らない')).toBeTruthy()
+    expect(within(rewards).getByText('使うか次のスタンプで新カード')).toBeTruthy()
+    fireEvent.click(within(rewards).getByRole('button', { name: 'ゴールしたらの説明' }))
+    expect(await screen.findByText('ゴールの特典を使うか、次にスタンプが付くと、次のカードになります。使っていない特典は、前のカードの期限まで使えます。')).toBeTruthy()
+  })
+
+  it('0個の特典記録は「特典」と出して取り消せ、取り消す窓は特典用と来店用で説明を分ける', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' as const }], milestoneEnabled: true })
+    fx.entries.mockResolvedValue({ success: true, data: { items: [
+      { id: 'm-redeem', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: 0, actorId: 's1', reason: 'ドリンク 1杯', createdAt: '2026-01-15T09:10:00.000Z', originalId: null },
+      { id: 'm-reversed', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'redeem', delta: 0, actorId: 's1', reason: 'デザート 1品', createdAt: '2026-01-14T09:10:00.000Z', originalId: null },
+      { id: 'm-rev', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'reverse', delta: 0, actorId: 's1', reason: '使用の誤り', createdAt: '2026-01-14T09:12:00.000Z', originalId: 'm-reversed' },
+      { id: 'm-visit', cardId: 'card-1', friendId: 'f1', accountId: 'acc-1', kind: 'visit', delta: 1, actorId: null, reason: '', createdAt: '2026-01-13T03:05:00.000Z', originalId: null },
+    ], total: 4, page: 1, pageSize: 20 } })
+    fx.reverse.mockResolvedValue({ success: true, data: {} })
+    window.history.replaceState(null, '', '/visit-stamps?tab=history')
+    render(<VisitStampsV8 />)
+    const table = await screen.findByRole('table', { name: 'スタンプ履歴' })
+    expect(within(table).getByText('特典')).toBeTruthy()
+    expect(within(table).getByText('特典 → 取り消し')).toBeTruthy()
+    expect(table.textContent).not.toContain('+0 個')
+
+    const menus = within(table).getAllByRole('button', { name: /記録のその他操作/ })
+    fireEvent.click(menus[0]!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'この記録を取り消す' }))
+    const redeemDialog = await screen.findByRole('alertdialog', { name: '記録を取り消す' })
+    expect(within(redeemDialog).getByText('この特典を、また使えるように戻します。スタンプの数は変わりません。取り消したことも記録に残ります。')).toBeTruthy()
+    fireEvent.click(within(redeemDialog).getByRole('button', { name: 'キャンセル' }))
+
+    fireEvent.click(menus[2]!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'この記録を取り消す' }))
+    const visitDialog = await screen.findByRole('alertdialog', { name: '記録を取り消す' })
+    expect(within(visitDialog).getByText('スタンプの数を元に戻します。使った特典は、使用済みのままです。取り消したことも記録に残ります。')).toBeTruthy()
+  })
 })
