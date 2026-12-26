@@ -337,7 +337,9 @@ export function upcomingBookings(
     .filter(
       (r) =>
         r.status === 'confirmed' ||
-        (r.status === 'pending' && r.holdExpiresAt != null && Date.parse(r.holdExpiresAt) > now),
+        (r.status === 'pending' &&
+          r.holdState !== 'expired' &&
+          (r.holdState === 'held' || (r.holdExpiresAt != null && Date.parse(r.holdExpiresAt) > now))),
     )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }

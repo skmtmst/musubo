@@ -12,6 +12,7 @@ import {
   pastDeadline,
   zonedParts,
 } from '../../lib/seat-reserve.js';
+import { SEAT_UNCONFIRMED_TEXT } from '../../lib/seat-unconfirmed.js';
 
 export function activeStoreWaitlists(
   waitlists: readonly CustomerSeatWaitlist[] | undefined,
@@ -46,6 +47,9 @@ export default function SeatMine({
   cancelDeadlineMinutesBefore,
   loading = false,
   refreshFailed = false,
+  notice = null,
+  recheckingUnconfirmed = false,
+  onRecheckUnconfirmed,
   error,
   onRetry,
   onChange,
@@ -70,6 +74,9 @@ export default function SeatMine({
   cancelDeadlineMinutesBefore: number;
   loading?: boolean;
   refreshFailed?: boolean;
+  notice?: string | null;
+  recheckingUnconfirmed?: boolean;
+  onRecheckUnconfirmed?: () => void;
   error: string | null;
   onRetry?: () => void;
   onChange: (b: RestaurantCustomerBooking) => void;
@@ -100,6 +107,24 @@ export default function SeatMine({
   return (
     <div className="space-y-3.5">
       <h2 className="text-xl font-bold text-ink">ご予約の変更・取り消し</h2>
+      {!initialPageSkeleton && notice ? (
+        <FieldError tone="notice">
+          <p className="text-xs leading-[18px] text-ink [word-break:auto-phrase]">{notice}</p>
+        </FieldError>
+      ) : null}
+      {!initialPageSkeleton && onRecheckUnconfirmed ? (
+        <FieldError tone="notice">
+          <p className="text-xs leading-[18px] text-ink [word-break:auto-phrase]">{SEAT_UNCONFIRMED_TEXT.unknown}</p>
+          <Button
+            variant="compact-secondary"
+            busy={recheckingUnconfirmed}
+            disabled={loading || recheckingUnconfirmed}
+            onClick={onRecheckUnconfirmed}
+          >
+            {recheckingUnconfirmed ? '確かめています…' : 'もう一度確かめる'}
+          </Button>
+        </FieldError>
+      ) : null}
       {initialPageSkeleton ? (
         <LoadingView label="ご予約を読み込んでいます" />
       ) : !loading && !error && rows.length === 0 ? (

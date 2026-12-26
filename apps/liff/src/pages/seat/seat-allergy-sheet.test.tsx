@@ -416,4 +416,36 @@ describe('アレルギーの押す欄と窓', () => {
     expect(screen.getAllByText(/^アレルギー：/)).toHaveLength(3);
     expect(screen.getByText('アレルギー：未回答').className).not.toContain('truncate');
   });
+
+  it('受け付けましたの画面でも、長いアレルギーの答えを省略せず折り返して出す', async () => {
+    const longAllergies = [
+      { kind: 'option' as const, value: '卵' },
+      { kind: 'option' as const, value: '乳' },
+      { kind: 'option' as const, value: 'えび' },
+      { kind: 'other' as const, value: 'キウイ、くるみ、カシューナッツ、ごま' },
+    ];
+    vi.mocked(seat.confirm).mockResolvedValueOnce({
+      success: true,
+      data: held({ status: 'confirmed', version: 4, holdExpiresAt: null, allergies: longAllergies }),
+    });
+    await toConfirm();
+    const sheet = await openSheet();
+    check(sheet, '卵');
+    check(sheet, '乳');
+    check(sheet, 'えび');
+    check(sheet, 'そのほか（自由に書く）');
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'そのほかのアレルギー' }), {
+      target: { value: 'キウイ、くるみ、カシューナッツ、ごま' },
+    });
+    decide(sheet);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await screen.findByText('ご予約を受け付けました');
+    const allergyValue = screen.getByText('アレルギー').nextElementSibling as HTMLElement;
+    expect(allergyValue.textContent).toBe('卵、乳、えび、その他：キウイ、くるみ、カシューナッツ、ごま');
+    expect(allergyValue.className).not.toContain('truncate');
+    expect(allergyValue.className).toContain('break-words');
+    const storeValue = screen.getByText('お店').nextElementSibling as HTMLElement;
+    expect(storeValue.className).toContain('truncate');
+  });
 });

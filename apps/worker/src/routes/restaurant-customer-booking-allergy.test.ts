@@ -66,6 +66,7 @@ const hold = (requestId = 'request_123', token = 'one') =>
 
 beforeEach(() => {
   vi.clearAllMocks();resetVerifiedTokensForTest();
+  if (mocks.readOptions) vi.mocked(allergyOptions.accountAllergyOptions).mockImplementation(mocks.readOptions);
   db = createTestD1();
   db.raw.exec(`
  INSERT INTO tenants(id,name) VALUES('t1','1'),('t2','2');

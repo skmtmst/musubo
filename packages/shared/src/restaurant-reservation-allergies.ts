@@ -59,7 +59,6 @@ export function validateRestaurantReservationAllergies(raw: unknown, options: re
   const invalid = { ok: false as const, reason: 'invalid' as const, message: 'アレルギーを確認してください' };
   if (!Array.isArray(raw) || raw.length > 32) return invalid;
   const values: RestaurantReservationAllergy[] = [];
-  const seen = new Set<string>();
   const optionKeys = options.map(option => normalizeAllergen(option));
   for (const item of raw) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return invalid;
