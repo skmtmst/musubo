@@ -33,8 +33,8 @@ export type ListStateKind = 'loading' | 'empty' | 'error' | 'forbidden'
 export const LOADING_MESSAGE = '読み込んでいます'
 
 /** 詳細の節だけが空のときは、一覧全体の絵や操作を増やさず1行で知らせる。 */
-export function ListEmptyMessage({ children, as: Tag = 'p', ...props }: HTMLAttributes<HTMLElement> & { as?: 'p' | 'span'; children: ReactNode }) {
-  return <Tag {...props} className={styles.inlineEmpty}>{children}</Tag>
+export function ListEmptyMessage({ children, as: Tag = 'p', appearance = 'default', ...props }: HTMLAttributes<HTMLElement> & { as?: 'p' | 'span'; appearance?: 'default' | 'caption'; children: ReactNode }) {
+  return <Tag {...props} className={appearance === 'caption' ? styles.captionEmpty : styles.inlineEmpty}>{children}</Tag>
 }
 /**
  * 空の内訳。`createable` はまだ1件も無い（作る口を出す）、`readonly` は
@@ -102,7 +102,7 @@ function LoadingListState({ title, className, dataDesign, designNode, shape }: {
       <div data-list-state="loading" data-design={dataDesign} data-design-node={designNode} className={className} aria-busy="true" aria-label={title}>
         <DelayedSkeleton loading skeleton={<ListSkeleton shape={shape} />} />
       </div>
-      {elapsedScope === scope ? <p role="status" className={styles.inlineEmpty}>時間がかかっています</p> : null}
+      {elapsedScope === scope ? <p role="status" className={appearance === 'caption' ? styles.captionEmpty : styles.inlineEmpty}>時間がかかっています</p> : null}
     </>
   )
 }

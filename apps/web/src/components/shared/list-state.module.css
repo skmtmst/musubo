@@ -148,3 +148,5 @@ html:root [data-list-state='empty'] .iconWrap svg:global(.lucide) {
 }
 
 .compactError { container-type: inline-size; min-width: 0; width: 100%; }
+
+.captionEmpty { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: normal; }
