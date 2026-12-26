@@ -2168,6 +2168,9 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
   if (method === 'PUT' && /^\/api\/hq\/broadcasts\/[^/]+\/exclusions$/.test(pathname)) return { ...HQ_RUN_DRAFT, id: pathname.split('/')[4], version: 3 }
   if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/(send|stop|cancel)$/.test(pathname)) return { ...HQ_RUN_SENT, id: pathname.split('/')[4] }
   if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/retry$/.test(pathname)) return HQ_RUN_SENT
+  if (method === 'POST' && pathname === '/api/webhooks/interactions/retry-failed') {
+    return { requested: 2, succeeded: 2, failed: 0, skipped: 0, remaining: 0, needsReview: 0, excluded: 0 }
+  }
   /* 来店スタンプ（w4SBbv）：保存・押印・承認・取り消し・暗証番号は、本物と同じ形の返事だけ返す（中身は変えない）。 */
   if (pathname.startsWith('/api/visit-stamps/')) {
     if (/^\/api\/visit-stamps\/cards(\/[^/]+)?$/.test(pathname)) return { ...VISIT_STAMP_CARD, version: VISIT_STAMP_CARD.version + 1 }
@@ -2925,6 +2928,15 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/approval$/.test(pathname)) return { success: true, data: HQ_APPROVAL_NONE }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/activity$/.test(pathname)) return { success: true, data: { rows: [{ id: 'act-2', accountId: '', actorId: 'stf-1', action: 'scheduled', createdAt: '2026-01-14T09:00:00.000Z' }, { id: 'act-1', accountId: '', actorId: 'stf-1', action: 'target_fixed', createdAt: '2026-01-14T08:40:00.000Z' }], nextCursor: null } }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/recipients$/.test(pathname)) return { success: true, data: { rows: [{ friendId: 'f-1', displayName: '見本 143', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:10.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }, { friendId: 'f-2', displayName: '見本 115', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:11.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }], total: 2, nextCursor: null } }
+  const hqRetryPreview = method === 'GET' ? /^\/api\/hq\/broadcasts\/([^/]+)\/targets\/([^/]+)\/retry-preview$/.exec(pathname) : null
+  if (hqRetryPreview) {
+    const runId = decodeURIComponent(hqRetryPreview[1])
+    const accountId = decodeURIComponent(hqRetryPreview[2])
+    const runSource = runId === 'hq-visual-sent' ? HQ_VISUAL_SENT : HQ_RUN_SENT
+    const target = runSource.targets.find((item) => item.accountId === accountId)
+    const count = target?.retryableCount ?? 0
+    return { success: true, data: { count, token: `mock-hq-retry-${accountId}-${count}` } }
+  }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+$/.test(pathname)) return { success: true, data: pathname.endsWith('/hq-visual-compose') ? HQ_VISUAL_COMPOSE_DRAFT : pathname.endsWith('/hq-visual-sent') ? HQ_VISUAL_SENT : pathname.endsWith('/hq-run-sent') ? HQ_RUN_SENT : HQ_RUN_DRAFT }
   /*
     友だちのマイル詳細（V8 R6kIG・手で増やす・減らす M8zhjL）は1人に絞って読む。
@@ -4972,7 +4984,13 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       data: { ...REMINDER_RUNS, items, pagination: { ...REMINDER_RUNS.pagination, total: items.length } },
     }
   }
-  if (pathname === '/api/tags') return { success: true, data: TAGS }
+  if (pathname === '/api/tags') {
+    const accountId = query.get('account_id') || query.get('accountId')
+    return {
+      success: true,
+      data: accountId ? TAGS.map((tag) => ({ ...tag, lineAccountId: accountId })) : TAGS,
+    }
+  }
   const tagDependencies = /^\/api\/tags\/([^/]+)\/dependencies$/.exec(pathname)
   if (tagDependencies) {
     if (tagDependencies[1] === 'tag-ec-customer') {
@@ -6207,6 +6225,13 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
         summary: {
           total: 2_146, outgoing: 1_734, incoming: 412, succeeded: 2_144, failed: 2,
           resultUnknown: 0, outgoingFailed: 2, retryable: 2, averageDurationMs: 400,
+        },
+        retryScope: {
+          since: '2026-08-31T15:00:00.000Z',
+          before: '2026-09-30T01:15:00.000Z',
+          token: 'mock-webhook-retry-scope',
+          maxRowId: 2,
+          expectedCount: 2,
         },
         items: [
           {
