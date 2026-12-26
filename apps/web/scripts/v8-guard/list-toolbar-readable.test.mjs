@@ -576,3 +576,136 @@ test('狭い板の2段で1段目が検索だけの時は検索欄を1段目い�
     assert.equal(fault.bandOptional.searchWidth, 240)
   } finally { await browser.close() }
 })
+
+function stripCssGlobals(source) {
+  let out = ''
+  for (let i = 0; i < source.length;) {
+    if (source.startsWith(':global(', i)) {
+      let depth = 1
+      let j = i + 8
+      while (j < source.length && depth > 0) {
+        if (source[j] === '(') depth++
+        else if (source[j] === ')') depth--
+        j++
+      }
+      out += stripCssGlobals(source.slice(i + 8, j - 1))
+      i = j
+    } else {
+      out += source[i++]
+    }
+  }
+  return out
+}
+
+function measureToolbarToTableGap(selector) {
+  const root = selector ? document.querySelector(selector) : document.querySelector('main') || document.body
+  const bar = root?.querySelector('[data-shared-part="list-toolbar"], [data-template-region="toolbar"]')
+  if (!bar) return { missing: 'toolbar' }
+  const visible = el => {
+    for (let p = el; p; p = p.parentElement) {
+      const c = getComputedStyle(p)
+      if (c.display === 'none' || c.visibility === 'hidden' || +c.opacity === 0 || p.hasAttribute('hidden') || p.hasAttribute('inert')) return false
+    }
+    const r = el.getBoundingClientRect()
+    return r.width > 1 && r.height > 1
+  }
+  const controls = [...bar.querySelectorAll('input:not([type="hidden"]), button, a[href], select, [data-choice-field], [data-appearance], summary')].filter(el => {
+    if (el.closest('[data-design-part="notice"], [role="status"], [role="alert"]')) return false
+    if (el.parentElement?.closest('button, a[href], [data-choice-field], [data-appearance], summary')) return false
+    return visible(el)
+  })
+  const controlsBottom = Math.max(...controls.map(el => (el.matches('input[type="search"]') && el.parentElement ? el.parentElement : el).getBoundingClientRect().bottom))
+  const tables = [...root.querySelectorAll('[data-shared-part="list-table"], table')].filter(el => visible(el) && !bar.contains(el) && el.getBoundingClientRect().top >= controlsBottom - 4)
+  tables.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+  const table = tables[0]
+  if (!table) return { missing: 'table' }
+  const gap = Math.round(table.getBoundingClientRect().top - controlsBottom)
+  return { gap, passes: gap >= 8 }
+}
+
+test('道具の段の下端と表の上端のすき間は決まりの間隔を保ち、0〜7pxは赤になる', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const { openPage } = await import('./browser-env.mjs')
+  const { trackPendingApiRequests, waitForNavigationContent } = await import('./navigation-content-ready.mjs')
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1152, height: 900 } })
+    const templateCss = stripCssGlobals(read('../../src/components/templates/page-templates.module.css'))
+    const boardCss = stripCssGlobals(read('../../src/components/shared/reservation-board.module.css'))
+    await page.setContent(`<html data-theme="v8"><style>
+      ${read('../../src/app/globals.css')}
+      ${css('list-toolbar')}
+      ${templateCss}
+      ${boardCss}
+      *{box-sizing:border-box}
+      .probeBtn{height:36px;padding:0 12px}
+      .probeTable{height:80px;background:#fff;border-top:1px solid #ddd}
+    </style>
+    <main style="width:900px;container:v8-page / inline-size">
+      <section id="runs-section" class="listTableSection" data-list-table-section>
+        <div class="slots" data-shared-part="list-toolbar" data-toolbar-layout="slots">
+          <div class="slotsRow" data-toolbar-tools>
+            <div class="slotTool" data-toolbar-role="search"><div class="searchSlot"><input type="search" style="height:36px;width:100%" placeholder="友だちで探す"></div></div>
+            <div class="slotTool"><button type="button" class="probeBtn">よく使う絞り込み</button></div>
+          </div>
+        </div>
+        <div class="probeTable" data-shared-part="list-table"></div>
+      </section>
+      <section id="ledger-section" class="board" data-axis="list" data-reservation-board>
+        <div class="slots" data-shared-part="list-toolbar" data-toolbar-layout="slots" data-toolbar-single-row>
+          <div class="slotsRow" data-toolbar-tools>
+            <div class="slotTool" data-toolbar-role="search"><div class="searchSlot"><input type="search" style="height:36px;width:100%" placeholder="名前で探す"></div></div>
+            <div class="slotTool"><button type="button" class="probeBtn">ほかの操作</button></div>
+          </div>
+        </div>
+        <div class="screen"><div class="probeTable" data-shared-part="list-table"></div></div>
+      </section>
+    </main></html>`)
+
+    for (const selector of ['#runs-section', '#ledger-section']) {
+      const clean = await page.evaluate(measureToolbarToTableGap, selector)
+      assert.equal(clean.passes, true, `${selector} gap=${clean.gap}`)
+      assert.equal(clean.gap, 14, `${selector} uses --tpl-toolbar-pad-block`)
+
+      for (const badGap of [0, 1, 4, 7]) {
+        const tag = await page.addStyleTag({ content: `${selector} > [data-shared-part="list-toolbar"] { padding-bottom: ${badGap}px !important; }` })
+        const broken = await page.evaluate(measureToolbarToTableGap, selector)
+        assert.equal(broken.gap, badGap)
+        assert.equal(broken.passes, false, `${selector} ${badGap}px must fail`)
+        await tag.evaluate(el => el.remove())
+      }
+
+      const boundaryTag = await page.addStyleTag({ content: `${selector} > [data-shared-part="list-toolbar"] { padding-bottom: 8px !important; }` })
+      const atEight = await page.evaluate(measureToolbarToTableGap, selector)
+      assert.equal(atEight.gap, 8)
+      assert.equal(atEight.passes, true, `${selector} 8px passes`)
+      await boundaryTag.evaluate(el => el.remove())
+    }
+    await page.close()
+
+    if (process.env.V8_GUARD_BASE) {
+      for (const route of ['/auto-replies/runs', '/friend-add-settings/runs', '/restaurant-test/reservations?view=list']) {
+        for (const width of [1024, 1152, 1440]) {
+          let pending
+          const livePage = await openPage(browser, {
+            baseUrl: process.env.V8_GUARD_BASE,
+            route,
+            width,
+            stable: true,
+            requireSuccess: true,
+            apiFetch: mockFetch,
+            onPageCreated: p => { pending = trackPendingApiRequests(p) },
+          })
+          try {
+            await waitForNavigationContent(livePage, pending)
+            const live = await livePage.evaluate(measureToolbarToTableGap, null)
+            assert.equal(live.passes, true, `${width} ${route} gap=${live.gap}`)
+            assert.equal(live.gap, 14, `${width} ${route} gap=${live.gap}`)
+          } finally {
+            await livePage.close()
+          }
+        }
+      }
+    }
+  } finally { await browser.close() }
+})

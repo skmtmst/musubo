@@ -830,6 +830,8 @@
 .heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }
 
 .listTableSection { min-width: 0; width: 100%; }
+/* 履歴のまとめに道具の段と表を並べたときも、表との間を型の道具段と同じ余白にする。 */
+.listTableSection > :global([data-shared-part='list-toolbar']) { padding-bottom: var(--tpl-toolbar-pad-block); }
 
 /* すべての設定の型で同じ幅・同じ移動口へ畳む。 */
 @container v8-page (max-width: 1099px) {
