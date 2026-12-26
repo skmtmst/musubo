@@ -142,3 +142,72 @@ test('最初に配るJSは修正前の上限を超えない', async () => {
     await new Promise(resolve => server.close(resolve))
   }
 })
+
+for (const mode of ['abort', 'hang']) test(`通常の部品はCSSの${mode}でも復帰し、画面全体を落とさない`, async () => {
+  const { server, base } = await serveBuild()
+  const browser = await connectGuardBrowser()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  let armed = false, target, release
+  const held = new Promise(resolve => { release = resolve })
+  let notify
+  const requested = new Promise(resolve => { notify = resolve })
+  try {
+    await page.addInitScript(holdIdle)
+    await page.addInitScript(init => { for (const [key, value] of Object.entries(init)) localStorage.setItem(key, value) }, PARITY_INIT)
+    await stubApi(page, fixture)
+    await page.route('**/*.css', async route => {
+      if (!armed) { await route.continue(); return }
+      const url = route.request().url()
+      if (target && target !== url) { await route.continue(); return }
+      if (!target) {
+        const response = await route.fetch()
+        const body = await response.body()
+        if (!body.toString().includes('dashboard-editor')) { await route.fulfill({ response, body }); return }
+      }
+      target = url
+      notify()
+      if (mode === 'abort') { await held; await route.abort().catch(() => {}); return }
+      await held
+      await route.abort().catch(() => {})
+    })
+    await page.goto(base + '/')
+    const edit = page.getByRole('button', { name: '表示を変更する', exact: true })
+    await edit.waitFor()
+    await page.waitForTimeout(3000)
+    armed = true
+    await edit.click()
+    await Promise.race([requested, new Promise((_, reject) => setTimeout(() => reject(new Error('編集窓のCSS要求がない')), 5000))])
+    for (const tags of await page.locator('a[href="/tags"]').all()) {
+      const section = tags.locator('xpath=ancestor::div[button[@aria-expanded]][1]/button')
+      if (await section.isVisible() && await section.getAttribute('aria-expanded') === 'false') await section.click()
+    }
+    await page.locator('a[href="/tags"]:visible').first().click()
+    await page.getByRole('link', { name: /タグを作る/ }).first().click()
+    const input = page.getByRole('textbox', { name: 'タグ名', exact: true })
+    await input.fill('書きかけ')
+    const value = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123'
+    const typing = page.keyboard.type(value, { delay: 75 })
+    if (mode === 'abort') { await page.waitForTimeout(200); release() }
+    await typing
+    const expected = '書きかけ' + value
+    if (mode === 'abort') assert.equal(await input.inputValue(), expected)
+    if (mode === 'hang') {
+      await page.waitForTimeout(12000)
+      await page.keyboard.type(value, { delay: 75 })
+      console.log(JSON.stringify({ cssTimeoutInput: { expected: expected + value, actual: await input.inputValue() } }))
+      assert.equal(await input.inputValue(), expected + value, '時間切れ後も追加入力を保持する')
+    }
+    assert.equal(await page.getByText('画面を表示できませんでした', { exact: true }).count(), 0)
+    // 保存しない確認を通って戻り、同じコードの永久待ちが残っていないことも確かめる。
+    await page.locator('a[href="/"]:visible').first().click()
+    const discard = page.getByRole('button', { name: '保存せずに移る', exact: true })
+    await discard.waitFor({ state: 'visible', timeout: 3000 }).then(() => discard.click(), () => {})
+    await page.getByRole('button', { name: '表示を変更する', exact: true }).click()
+    await page.getByRole('dialog', { name: 'ダッシュボード編集', exact: true }).waitFor({ timeout: 15000 })
+  } finally {
+    release()
+    await page.close()
+    await browser.close()
+    await new Promise(resolve => server.close(resolve))
+  }
+})

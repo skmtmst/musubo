@@ -7,7 +7,7 @@ import { QuietBoundary } from './quiet-boundary'
 import { showsMusubot } from './screens'
 
 /** 読み込めない時は、何も出さない。案内役のために、開いている画面を止めない。 */
-const MusubotWidget = deferredComponent(() => import('./widget').then((module) => module.MusubotWidget, () => () => null))
+const MusubotWidget = deferredComponent(() => import('./widget').then((module) => module.MusubotWidget, () => () => null), { cssFailure: 'reject' })
 
 export type MusubotSurface = 'desktop' | 'phone'
 
