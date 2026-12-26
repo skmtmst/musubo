@@ -3,14 +3,14 @@ import { inventoryReviewStatement } from '../services/restaurant-inventory-revie
 import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
 import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
 import { restaurantReservationAllergyLabels, RESTAURANT_RESERVATION_ALLERGY_CODES } from '@line-crm/shared';
-import { attachReservationFriendAllergies, validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { attachReservationFriendAllergies, attachStoreDeviceCustomerAllergies, validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
 import { maskPhone, normalizePhone } from '@line-crm/shared';
 import { normalizedPhoneSql as customerPhoneSql } from '../lib/phone-sql.js';
 import { validFloorCoordinate, validJoinGroup } from './restaurant-store-status.js';
-import { extractBroadcastTemplateIds, refreshScenarioReferences } from '@line-crm/db';
+import { bumpAuthThrottle, extractBroadcastTemplateIds, refreshScenarioReferences } from '@line-crm/db';
 import { parseBroadcastMessageParts, buildMessages } from '../features/broadcasts/broadcast-message-set/index.js';
 import { validateTemplateMessage } from '../services/template-message-validation.js';
 import { requestRestaurantFollowupApproval } from '../services/restaurant-followup.js';
@@ -32,7 +32,9 @@ import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { authenticatedTenantId, hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
-import { filterRowsByStoreIds, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
+import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
+import { requireStoreDeviceOperatorIfDevice } from '../services/store-device-operator.js';
+import { filterRowsByStoreIds, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
 function duplicateTableCode(c: Context<Env>) {
@@ -425,7 +427,7 @@ export const get__api_restaurant_test_menus_11 = async (c: Context<Env, "/api/re
     ORDER BY m.kind, m.name`).bind(organization.id, organization.scopedStoreId, organization.scopedStoreId, storeId, storeId).all<Record<string, unknown>>(),
     visibleRestaurantStoreIds(c, organization.id, organization.scopedStoreId),
   ]);
-  return c.json({ success: true, data: filterRowsByStoreIds(rows.results, allowedStoreIds, (row) => String(row.store_id ?? '')) });
+  return c.json({ success: true, data: filterRowsByStoreIds(rows.results, allowedStoreIds, (row) => String(row.store_id ?? '')).map((row) => sanitizeRestaurantMenuItemRow(c, row)) });
 };
 
 export const delete__api_restaurant_test_menus_id_12 = async (c: Context<Env, "/api/restaurant-test/menus/:id">) => {
@@ -471,9 +473,9 @@ export const delete__api_restaurant_test_menus_id_12 = async (c: Context<Env, "/
       AND NOT EXISTS (SELECT 1 FROM style_starter_sets f, json_tree(f.definition_json) j WHERE j.key='courseId' AND j.value=rt_menu_items.id)` )
       .bind(menu.id,menu.store_id,body.expectedVersion ?? null,body.expectedVersion ?? null).run();
     if (!result.meta.changes) {
-      const latest = await db.prepare('SELECT * FROM rt_menu_items WHERE id = ? AND store_id = ?').bind(menu.id, menu.store_id).first<{ confirmation_revision: number }>();
+      const latest = await db.prepare('SELECT * FROM rt_menu_items WHERE id = ? AND store_id = ?').bind(menu.id, menu.store_id).first<Record<string, unknown> & { confirmation_revision: number }>();
       if (!latest) return c.json({ success: false, error: 'すでに削除されています' }, 404);
-      if (body.expectedVersion !== undefined && latest.confirmation_revision !== body.expectedVersion) return c.json({ success: false, code: 'menu_confirmation_conflict', error: 'メニューが変更されました。最新の内容を確認してください', data: latest }, 409);
+      if (body.expectedVersion !== undefined && latest.confirmation_revision !== body.expectedVersion) return c.json({ success: false, code: 'menu_confirmation_conflict', error: 'メニューが変更されました。最新の内容を確認してください', data: sanitizeRestaurantMenuItemRow(c, latest) }, 409);
     }
     if (!result.meta.changes) return c.json({ success: false, code:'resource_in_use', error: '予約やフォーム、設定などで使われているメニューは削除できません。停止してください' }, 409);
     auditLog(c,'restaurant.menu.delete',{id:menu.id,kind:'rt_menu_item'});
@@ -646,6 +648,8 @@ export const post__api_restaurant_test_reservations_holds_23 = async (c: Context
   const body = validateRestaurantHold(raw);
   if (!body) return inputError(c, { success: false, error: '日時・人数・仮押さえの期限（1〜120分）を確認してください' }, 400, []);
   if (!await storeBelongsTo(c, organization.id, body.storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const opCheck = await requireStoreDeviceOperatorIfDevice(c, body.storeId);
+  if (!opCheck.ok) return opCheck.response;
   if (raw?.allergies !== undefined && raw?.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = raw?.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), body.storeId, raw.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);
@@ -712,6 +716,12 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   const db = dbFor(c.env, storeId);
   const restrictPii = shouldRestrictRestaurantReservationPii(c);
   const reservationId = c.req.query('reservationId')?.trim() || '';
+  if (isStoreDeviceContext(c)) {
+    const hasRawSelector = Boolean(c.req.query('phone')?.trim() || c.req.query('lineUid')?.trim());
+    if (!reservationId || hasRawSelector) {
+      return c.json({ success: false, error: 'この端末では予約番号からのみ来店履歴を確認できます' }, 400);
+    }
+  }
   let lineUid = '';
   let phone = '';
   const unavailable = () => c.json({ success: true, data: { visitCount: null, visits: [], unavailable: true } });
@@ -751,6 +761,18 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   return c.json({ success: true, data: { visitCount: count!.total, visits: rows.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })) } });
 };
 
+function buildStoreDevicePhoneSearchPredicate(
+  digits: string,
+): { sql: string; bind: string } | null {
+  if (/^0\d{9,10}$/.test(digits)) {
+    return { sql: `${customerPhoneSql} = ?`, bind: digits };
+  }
+  if (/^\d{4}$/.test(digits)) {
+    return { sql: `LENGTH(${customerPhoneSql}) >= 4 AND substr(${customerPhoneSql}, -4) = ?`, bind: digits };
+  }
+  return null;
+}
+
 export const get__api_restaurant_test_customers_search_26 = async (c: Context<Env, "/api/restaurant-test/customers/search">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
   const organization = await organizationFor(c);
@@ -759,16 +781,121 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
   const q = c.req.query('q')?.trim() || '';
   if (q.length < 2 || q.length > 100 || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と検索文字を確認してください' }, 400);
   const restrictPii = shouldRestrictRestaurantReservationPii(c);
-  const rows = await dbFor(c.env, storeId).prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
-    FROM rt_reservations WHERE store_id = ? AND hold_expires_at IS NULL
-      AND (INSTR(customer_name, ?) > 0 OR (? = 0 AND INSTR(${customerPhoneSql}, ?) > 0))
-      AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
-    GROUP BY COALESCE(line_uid, customer_phone) UNION
-    SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
-    FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
-    WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0 LIMIT 20`)
-    .bind(storeId, q, restrictPii ? 1 : 0, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
-  return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? (restrictPii ? maskPhone(row.phone) : normalizePhone(row.phone)) : null })) });
+  const storeDevice = isStoreDeviceContext(c);
+  const db = dbFor(c.env, storeId);
+  if (!storeDevice) {
+    const rows = await db.prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
+      FROM rt_reservations WHERE store_id = ? AND hold_expires_at IS NULL
+        AND (INSTR(customer_name, ?) > 0 OR (? = 0 AND INSTR(${customerPhoneSql}, ?) > 0))
+        AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+      GROUP BY COALESCE(line_uid, customer_phone) UNION
+      SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
+      FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
+      WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0 LIMIT 20`)
+      .bind(storeId, q, restrictPii ? 1 : 0, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
+    return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? (restrictPii ? maskPhone(row.phone) : normalizePhone(row.phone)) : null })) });
+  }
+
+  const staff = c.get('staff');
+  const now = new Date();
+  const searchWindowMs = 10 * 60_000;
+  const searchThrottleKey = `store_device:customer_search:${staff.id}`;
+  const searchCount = await bumpAuthThrottle(c.env.DB, searchThrottleKey, searchWindowMs, now);
+  if (searchCount > 60) {
+    const throttleRow = await c.env.DB
+      .prepare('SELECT window_start FROM auth_throttles WHERE key = ? LIMIT 1')
+      .bind(searchThrottleKey)
+      .first<{ window_start: string }>();
+    const startedMs = throttleRow?.window_start ? Date.parse(throttleRow.window_start) : Number.NaN;
+    const waitSec = Math.max(
+      1,
+      Math.ceil(
+        (Number.isFinite(startedMs) ? Math.max(1_000, startedMs + searchWindowMs - now.getTime()) : searchWindowMs) / 1_000,
+      ),
+    );
+    const waitLabel = waitSec >= 60 ? `${Math.ceil(waitSec / 60)}分` : `${waitSec}秒`;
+    c.header('Retry-After', String(waitSec));
+    return c.json(
+      {
+        success: false,
+        code: 'RATE_LIMITED',
+        error: `お客さま検索の回数が上限に達しました。あと約${waitLabel}待ってからもう一度お試しください。`,
+      },
+      429,
+    );
+  }
+
+  const asciiQuery = q
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[ー－‐−]/g, '-')
+    .replace(/[（]/g, '(')
+    .replace(/[）]/g, ')')
+    .replace(/[＋]/g, '+')
+    .replace(/　/g, ' ');
+  const looksLikePhoneQuery = /^[\d\s()+-]+$/.test(asciiQuery);
+  const digits = normalizePhone(asciiQuery);
+  const phonePredicate = buildStoreDevicePhoneSearchPredicate(digits);
+
+  let deviceRows: D1Result<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>;
+  if (looksLikePhoneQuery) {
+    if (!phonePredicate) {
+      return c.json({ success: true, data: [] });
+    }
+    deviceRows = await db
+      .prepare(
+        `SELECT
+           customer_name AS name,
+           customer_phone AS phone,
+           line_uid AS lineUid,
+           SUM(CASE WHEN status IN ('visited', 'seated') THEN 1 ELSE 0 END) AS visitCount
+         FROM rt_reservations
+         WHERE store_id = ? AND hold_expires_at IS NULL
+           AND (? = 0 AND (${phonePredicate.sql}))
+           AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+         GROUP BY COALESCE(line_uid, customer_phone)
+         LIMIT 20`,
+      )
+      .bind(storeId, restrictPii ? 1 : 0, phonePredicate.bind)
+      .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>();
+  } else {
+    deviceRows = await db
+      .prepare(
+        `SELECT name, phone, lineUid,
+                (SELECT COUNT(*) FROM rt_reservations vr
+                 WHERE vr.store_id = ? AND vr.status IN ('visited', 'seated')
+                   AND ((cand.lineUid IS NOT NULL AND vr.line_uid = cand.lineUid)
+                     OR (cand.lineUid IS NULL AND cand.phone IS NOT NULL AND ${customerPhoneSql.replaceAll('customer_phone', 'vr.customer_phone')} = ${customerPhoneSql.replaceAll('customer_phone', 'cand.phone')}))) AS visitCount
+         FROM (
+           SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
+           FROM rt_reservations
+           WHERE store_id = ? AND hold_expires_at IS NULL
+             AND INSTR(customer_name, ?) > 0
+             AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+           GROUP BY COALESCE(line_uid, customer_phone)
+           UNION
+           SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
+           FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
+           WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0
+           LIMIT 20
+         ) cand`,
+      )
+      .bind(storeId, storeId, q, storeId, q)
+      .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>();
+  }
+
+  const maskedRows = deviceRows.results.map((row) => ({
+    name: row.name,
+    phone: row.phone ? maskPhone(row.phone) : null,
+    lineUid: row.lineUid,
+  }));
+  const withAllergies = await attachStoreDeviceCustomerAllergies(db, organization.tenant_id, storeId, maskedRows);
+  return c.json({
+    success: true,
+    data: withAllergies.map((item, index) => ({
+      ...item,
+      visitCount: Number(deviceRows.results[index]?.visitCount ?? 0),
+    })),
+  });
 };
 
 export const get__api_restaurant_test_inventory_day_27 = async (c: Context<Env, "/api/restaurant-test/inventory/day">) => {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useSyncExternalStore, useState, type CSSProperties } from 'react'
-import { CircleAlert, CircleCheck, Info, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, Info, Undo2, X } from 'lucide-react'
 import { humanizeErrorText } from './human-error-text'
 import { useV8LeaveList } from './overlay-utils'
 import styles from './toast.module.css'
@@ -66,6 +66,18 @@ type Countdown = {
 const countdowns = new Map<number, Countdown>()
 /** 期限を共有する処理（R623）。止める・動かすの切り替わりで呼ぶ。 */
 const lifecycles = new Map<number, ToastLifecycle>()
+/** 同じ知らせの操作（元に戻す等）が二重タップや⌘Zとの競合で2回走らないようにする。 */
+const firedActionIds = new Set<number>()
+
+function triggerToastAction(id: number | undefined, onAction?: () => void): boolean {
+  if (!onAction) return false
+  if (id !== undefined) {
+    if (firedActionIds.has(id)) return false
+    firedActionIds.add(id)
+  }
+  onAction()
+  return true
+}
 
 function emit() {
   for (const listener of listeners) listener()
@@ -111,6 +123,7 @@ export function dismissToast(id: number): void {
   const entry = countdowns.get(id)
   if (entry?.timer) clearTimeout(entry.timer)
   countdowns.delete(id)
+  firedActionIds.delete(id)
   releaseLifecycle(id)
   const before = items.length
   items = items.filter((item) => item.id !== id)
@@ -176,6 +189,7 @@ export function notifyToast(message: string, options?: NotifyToastOptions): () =
     const entry = countdowns.get(dropped.id)
     if (entry?.timer) clearTimeout(entry.timer)
     countdowns.delete(dropped.id)
+    firedActionIds.delete(dropped.id)
     releaseLifecycle(dropped.id)
   }
   items = next.slice(-MAX_ITEMS)
@@ -191,6 +205,22 @@ export function notifySaved(message = '保存しました', options?: Omit<Notif
   return notifyToast(message, { ...options, tone: 'success' })
 }
 
+/** 画面ロック・自動ログアウト時に表示中の知らせをすべて閉じる（onAction は実行しない）。 */
+export function dismissAllToasts(): void {
+  for (const id of countdowns.keys()) {
+    const entry = countdowns.get(id)
+    if (entry?.timer) clearTimeout(entry.timer)
+  }
+  countdowns.clear()
+  firedActionIds.clear()
+  resumeAllLifecycles()
+  lifecycles.clear()
+  if (items.length > 0) {
+    items = []
+    emit()
+  }
+}
+
 /** テスト用。溜まった知らせを全部消す。 */
 export function clearToastsForTest(): void {
   for (const id of countdowns.keys()) {
@@ -198,6 +228,7 @@ export function clearToastsForTest(): void {
     if (entry?.timer) clearTimeout(entry.timer)
   }
   countdowns.clear()
+  firedActionIds.clear()
   // 消えた分の未取消の保存は残り時間で送る（取り消し済みは settled が無視）。
   resumeAllLifecycles()
   lifecycles.clear()
@@ -213,7 +244,7 @@ export function undoLatestToast(): boolean {
    */
   const target = [...items].reverse().find((item) => item.actionLabel === '元に戻す' && item.onAction)
   if (!target) return false
-  target.onAction?.()
+  if (!triggerToastAction(target.id, target.onAction)) return false
   dismissToast(target.id)
   return true
 }
@@ -278,11 +309,14 @@ export function Toast({
           type="button"
           className={styles.undo}
           onClick={() => {
-            item.onAction?.()
+            if (!triggerToastAction(item.id, item.onAction)) return
             dismiss?.()
           }}
         >
-          {item.actionLabel}
+          {item.actionLabel === '元に戻す' ? (
+            <Undo2 className={styles.undoIcon} size={16} aria-hidden="true" />
+          ) : null}
+          <span>{item.actionLabel}</span>
         </button>
       ) : null}
       {dismiss ? <button data-close-control="" type="button" className={styles.close} onClick={dismiss} aria-label="知らせを閉じる"><X aria-hidden="true" size={16} /></button> : null}

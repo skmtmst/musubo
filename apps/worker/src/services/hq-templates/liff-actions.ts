@@ -49,17 +49,17 @@ export async function resolveHqLiffActions(db: D1Database, authority: HqTemplate
       const table = booking ? 'menus' : 'visit_stamp_cards';
       const sourceSql = booking
         ? 'SELECT m.* FROM menus m JOIN line_accounts a ON a.id=m.line_account_id WHERE m.id=? AND m.is_active=1 AND m.deleted_at IS NULL AND a.tenant_id=? AND a.is_active=1 AND a.archived_at IS NULL ORDER BY m.id'
-        : 'SELECT c.* FROM visit_stamp_cards c WHERE c.id=? AND c.tenant_id=? AND c.active=1 ORDER BY c.id';
-      const sources = await read(sourceSql, [sourceId, authority.tenantId]);
+        : 'SELECT c.* FROM visit_stamp_cards c WHERE c.is_current=1 AND c.tenant_id=? AND c.active=1 AND COALESCE(c.series_id,c.id)=COALESCE((SELECT COALESCE(s.series_id,s.id) FROM visit_stamp_cards s WHERE s.id=? AND s.tenant_id=?),?) ORDER BY c.id';
+      const sources = await read(sourceSql, booking ? [sourceId, authority.tenantId] : [authority.tenantId, sourceId, authority.tenantId, sourceId]);
       if (sources.length !== 1) unavailable();
       const inventorySql = booking
         ? `SELECT * FROM ${table} WHERE line_account_id=? AND is_active=1 AND deleted_at IS NULL ORDER BY id`
-        : 'SELECT c.* FROM visit_stamp_cards c WHERE c.active=1 AND c.tenant_id=? AND EXISTS(SELECT 1 FROM visit_stamp_card_accounts ca WHERE ca.card_id=c.id AND ca.line_account_id=?) ORDER BY c.id';
+        : 'SELECT c.* FROM visit_stamp_cards c WHERE c.is_current=1 AND c.active=1 AND c.tenant_id=? AND EXISTS(SELECT 1 FROM visit_stamp_card_accounts ca WHERE ca.card_id=c.id AND ca.line_account_id=?) ORDER BY c.id';
       const bindings = booking ? [accountId] : [authority.tenantId, accountId];
       const rows = await read(inventorySql, bindings);
       const matches = rows.filter(row => normalizeScopedTagName(String(row.name)) === normalizeScopedTagName(String(sources[0].name)));
       if (matches.length !== 1) unavailable();
-      target = booking ? { kind: 'booking', menuId: String(matches[0].id) } : { kind: 'visit_stamp', cardId: String(matches[0].id) };
+      target = booking ? { kind: 'booking', menuId: String(matches[0].id) } : { kind: 'visit_stamp', cardId: String(matches[0].series_id ?? matches[0].id) };
     }
     targets[key] = liffActionUrl({ liffId, ...target });
   }

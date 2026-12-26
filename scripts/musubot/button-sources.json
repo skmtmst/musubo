@@ -1166,8 +1166,11 @@
     "v8/visit-stamps/current-card.tsx",
     "v8/visit-stamps/dialogs.tsx",
     "v8/visit-stamps/history-table.tsx",
+    "v8/visit-stamps/milestone-dialogs.tsx",
+    "v8/visit-stamps/milestone-summary.tsx",
     "v8/visit-stamps/qr.tsx",
     "v8/visit-stamps/stamp-places.tsx",
+    "v8/visit-stamps/unsettled-notice.tsx",
     "v8/visit-stamps/visit-stamps.tsx"
   ],
   "v8-webhooks": [
