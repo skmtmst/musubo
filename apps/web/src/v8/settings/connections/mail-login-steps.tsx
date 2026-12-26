@@ -140,7 +140,7 @@ export default function MailLoginSteps({ notice, known, fixedAddress, address: t
           <>
             <span><Button href={prepare.url} external>{prepare.open}</Button></span>
             <ol className={styles.presses}>{prepare.presses.map((press) => <li key={press}>{press}</li>)}</ol>
-            {provider === 'gmail' ? <p className={styles.text}>作れない時は、Google の2段階認証を先にオンにします。</p> : null}
+            {provider === 'gmail' ? <p className={styles.text}>作れない時は、Google の二段階認証を先にオンにします。</p> : null}
           </>
         ) } : {}),
         login,
