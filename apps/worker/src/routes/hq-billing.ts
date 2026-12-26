@@ -1,3 +1,4 @@
+import { prepareInvoiceArchiveForEvent } from '../services/billing-invoice-archive.js';
 import { logger } from '@line-crm/shared/server';
 import { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
 export { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
@@ -922,6 +923,13 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
       }
       default:
         break;
+    }
+    if (subjectId && ['invoice.paid','invoice.payment_failed','invoice.voided','invoice.marked_uncollectible'].includes(event.type)) {
+      statements.push(prepareInvoiceArchiveForEvent(c.env.DB, object, tenant.id, event.created, pending));
+    }
+    if (isRefund && refundedInvoiceId) {
+      statements.push(c.env.DB.prepare(`UPDATE billing_invoice_archives SET amount_refunded=MAX(amount_refunded,?) WHERE invoice_id=? AND tenant_id=? AND ${pending.sql}`)
+        .bind(Math.max(0,Math.floor(typeof object.amount_refunded==='number'?object.amount_refunded:0)),refundedInvoiceId,tenant.id,...pending.values));
     }
     stage = 'commit';
     if (!await finish()) return c.json({ success: true, data: { received: true, duplicate: true } });
