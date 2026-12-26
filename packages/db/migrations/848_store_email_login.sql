@@ -19,7 +19,7 @@ CREATE TABLE account_email_logins (
 );
 CREATE INDEX account_email_logins_due ON account_email_logins(polled_at) WHERE failed_at IS NULL;
 
--- お店が自分で解除した接続だけを、同じアドレスでつなぎ直した時に戻す。持ち主が変わった店では戻さない。
+-- お店が自分で解除した接続だけを、もう一度同じアドレスでつないだ時に戻す。持ち主が変わった店では戻さない。
 ALTER TABLE account_email_connections ADD COLUMN restorable INTEGER NOT NULL DEFAULT 0;
 -- 返信先（Reply-To）を相手とした時に、メールの差出人が別だった場合だけ残す。
 ALTER TABLE account_email_threads ADD COLUMN sender_email TEXT;

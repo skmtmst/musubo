@@ -1,5 +1,5 @@
 import { decryptCredential } from '@line-crm/db';
-import type { AccountEmailReplyTarget, AccountEmailThreadDetail } from '@line-crm/shared';
+import { jstDayStartIso, type AccountEmailReplyTarget, type AccountEmailThreadDetail } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { ImapInbox } from './imap.js';
 import { StoreMailError } from './mail-socket.js';
@@ -26,11 +26,6 @@ export function replyState(row: ReplyRow): Pick<AccountEmailThreadDetail, 'canRe
 type Target = ReplyRow & { thread_id: string; connection_id: string; account_id: string; subject: string; provider: string; imap_host: string; smtp_host: string; smtp_port: 465 | 587; password_encrypted: string; login_version: string };
 export type ReplyResult = { status: 'sent' | 'unknown'; messageId: string } | 'not_found' | 'blocked' | 'daily_limit' | 'login_failed' | 'not_sent' | 'sending';
 
-const today = (now: Date): string => {
-  const day = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
-  return new Date(`${day}T00:00:00+09:00`).toISOString();
-};
-
 /** 返信を1通送る。同じ印の返信は、押し直しても1通だけ送る。 */
 export async function sendStoreReply(env: Bindings, input: { accountId: string; threadId: string; requestId: string; text: string; staff: { id: string; name: string } }, later: (work: Promise<unknown>) => void): Promise<ReplyResult> {
   const db = env.DB;
@@ -53,7 +48,7 @@ export async function sendStoreReply(env: Bindings, input: { accountId: string; 
     WHERE (SELECT COUNT(*) FROM account_email_messages m JOIN account_email_threads t ON t.id=m.thread_id JOIN account_email_connections c ON c.id=t.connection_id
       WHERE c.account_id=?10 AND m.direction='outgoing' AND m.created_at>=?11)<?12 AND EXISTS(SELECT 1 FROM account_email_connections c JOIN account_email_logins l ON l.connection_id=c.id WHERE c.status='connected' AND c.id=?13 AND l.updated_at=?14)
     ON CONFLICT(thread_id,dedup_key) DO NOTHING`)
-    .bind(id, target.thread_id, key, subject, input.text, now.toISOString(), messageId, input.staff.id, input.staff.name, input.accountId, today(now), DAILY_REPLY_LIMIT, target.connection_id, target.login_version).run();
+    .bind(id, target.thread_id, key, subject, input.text, now.toISOString(), messageId, input.staff.id, input.staff.name, input.accountId, new Date(jstDayStartIso(now)).toISOString(), DAILY_REPLY_LIMIT, target.connection_id, target.login_version).run();
   if (!reserved.meta.changes) {
     const before = await db.prepare(`SELECT id,send_status,created_at FROM account_email_messages WHERE thread_id=? AND dedup_key=?`).bind(target.thread_id, key).first<{ id: string; send_status: string; created_at: string }>();
     if (before?.send_status === 'sending' && Date.parse(before.created_at) > now.getTime() - SENDING_MS) return 'sending';

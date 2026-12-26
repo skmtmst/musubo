@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
-/** 1つの会話の返信。requestId は同じ文を押し直した時に1通だけ送るための印。 */
+/** 1つの会話の返信。requestId は同じ文を何度押しても1通だけ送るための印。 */
 export interface StoreEmailDraft { text: string; sending: boolean; error: string; attempt: { text: string; requestId: string } | null }
 const EMPTY: StoreEmailDraft = { text: '', sending: false, error: '', attempt: null }
 const drafts = new Map<string, StoreEmailDraft>()

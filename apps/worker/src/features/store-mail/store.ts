@@ -32,8 +32,8 @@ export function mailCustomer(mail: Pick<Email, 'from' | 'replyTo'>, shopMailbox:
 }
 
 /**
- * 自分で解除した店が同じアドレスでつなぎ直した時、これまでの会話を新しい接続へ移す。
- * 接続の番号は毎回新しくするので、前の画面に残った［解除］が、つなぎ直した接続を消すことはない。
+ * 自分で解除した店が、もう一度同じアドレスでつないだ時、これまでの会話を新しい接続へ移す。
+ * 接続の番号は毎回新しくするので、開いたままの画面の［解除］が、新しい接続を消すことはない。
  */
 export function adoptConversations(db: D1Database, accountId: string, connectionId: string, mailbox: string): D1PreparedStatement[] {
   const previous = `SELECT id FROM account_email_connections WHERE account_id=? AND mailbox=? AND status='revoked' AND restorable=1 AND id<>? ORDER BY created_at DESC LIMIT 1`;
