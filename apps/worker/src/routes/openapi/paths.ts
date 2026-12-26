@@ -1,3 +1,4 @@
+import { personalDataInspectionPaths } from './personal-data-inspection-paths.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
@@ -143,6 +144,7 @@ export const paths = {
   ...musuboOnboardingPaths,
   ...gettingStartedGuidePaths,
   ...opsSupportPaths,
+  ...personalDataInspectionPaths,
   ...hqTemplateUploadPaths,
   ...stylePaths,
   ...hqDistributionPaths,
