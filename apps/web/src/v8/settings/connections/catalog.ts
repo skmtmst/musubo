@@ -6,7 +6,7 @@ export interface ConnectionService {
   note: string
   /** `public/service-icons` の公式アイコン。無ければ共通の線のアイコンを出す。 */
   icon?: string
-  generic?: 'mail' | 'plug'
+  generic?: 'mail'
   /** つなぐ画面。 */
   href?: string
   /** 別の画面へ行かず、この画面の窓でつなぐ物。 */
@@ -20,8 +20,8 @@ const RESTAURANT_SITES: ConnectionGenre = { title: '予約サイト', services: 
   { key: 'tabelog', name: '食べログ', note: RESERVATION_NOTE, icon: 'tabelog', site: 'tabelog' },
   { key: 'hotpepper', name: 'ホットペッパーグルメ', note: RESERVATION_NOTE, icon: 'hotpepper', site: 'hotpepper' },
   { key: 'gurunavi', name: '楽天ぐるなび', note: RESERVATION_NOTE, icon: 'gurunavi', site: 'gurunavi' },
-  { key: 'ikyu', name: '一休.com レストラン', note: RESERVATION_NOTE, icon: 'ikyu', site: 'ikyu' },
   { key: 'retty', name: 'Retty', note: RESERVATION_NOTE, icon: 'retty', site: 'retty' },
+  { key: 'ikyu', name: '一休.com レストラン', note: RESERVATION_NOTE, icon: 'ikyu', site: 'ikyu' },
 ] }
 
 const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', services: [
@@ -48,9 +48,8 @@ const COMMON: ConnectionGenre[] = [
   { title: 'ネットショップ', services: [
     { key: 'shopify', name: 'Shopify', note: '注文と会員の情報を取り込みます', icon: 'shopify', href: '/ec-commerce' },
   ] },
-  { title: 'データ・ほかのサービス', services: [
+  { title: 'データ', services: [
     { key: 'sheets', name: 'Google スプレッドシート', note: '友だちとフォームの回答を書き出します', icon: 'google-sheets', href: '/webhooks?tab=sheets' },
-    { key: 'other', name: 'ほかのサービス', note: 'Webhook や API でつなぎます', generic: 'plug', href: '/webhooks' },
   ] },
 ]
 

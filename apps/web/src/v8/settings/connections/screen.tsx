@@ -48,7 +48,7 @@ export default function ConnectionsScreen() {
   const [open, setOpen] = useState<string | null>(returned ? 'stripe' : null)
   const target = sites?.find((site) => site.code === open)
   const states: Record<string, ConnectionState> = {
-    google: 'on', sheets: 'on', other: 'on',
+    google: 'on', sheets: 'on',
     stripe: stripe === null ? 'unknown' : stripe.connected ? 'on' : 'off',
     ...(failed && !sites ? Object.fromEntries(SITE_CODES.map((code) => [code, 'unknown' as const])) : {}),
     ...Object.fromEntries((sites ?? []).map((site) => [site.code, siteState(site)])),
