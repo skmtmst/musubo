@@ -11,7 +11,7 @@ async function memo(value: unknown): Promise<void> {
 }
 
 const broadcast: AiInputRecipe = {
-  area: /^\/broadcasts\/new/, save: ['POST', /^\/api\/broadcasts$/],
+  area: /^\/broadcasts\/new/, stays: true, save: [['POST', /^\/api\/broadcasts$/]],
   stages: [{ ready: () => field('配信名'), fill: async (values) => {
     await type('配信名', values.title)
     await memo(values.memo)
@@ -41,7 +41,7 @@ async function tag(name: string): Promise<void> {
 }
 
 const scenario: AiInputRecipe = {
-  area: /^\/scenarios\/(?:new|first-step)/, save: ['POST', /^\/api\/scenarios$/], finish: ['POST', /^\/api\/scenarios\/[^/]+\/steps$/],
+  area: /^\/scenarios\/(?:new|first-step)/, save: [['POST', /^\/api\/scenarios$/]], finish: ['POST', /^\/api\/scenarios\/[^/]+\/steps$/],
   stages: [
     { ready: () => window.location.pathname.startsWith('/scenarios/new') && field('シナリオ名'), fill: async (values) => {
       await type('シナリオ名', values.name)
@@ -55,7 +55,7 @@ const scenario: AiInputRecipe = {
 }
 
 const reminder: AiInputRecipe = {
-  area: /^\/reminders\/(?:new|edit)/, save: ['POST', /^\/api\/reminders\/drafts$/], finish: ['PUT', /^\/api\/reminders\/[^/]+\/draft$/],
+  area: /^\/reminders\/(?:new|edit)/, stays: true, save: [['POST', /^\/api\/reminders\/drafts$/]], finish: ['PUT', /^\/api\/reminders\/[^/]+\/draft$/],
   stages: [
     { ready: () => field('#v8-reminder-name'), fill: async (values) => {
       await type('#v8-reminder-name', values.name)
@@ -71,7 +71,7 @@ const reminder: AiInputRecipe = {
 }
 
 const autoReply: AiInputRecipe = {
-  area: /^\/auto-replies\/edit/, save: ['POST', /^\/api\/auto-replies\/drafts$/],
+  area: /^\/auto-replies\/edit/, stays: true, save: [['POST', /^\/api\/auto-replies\/drafts$/]],
   stages: [{ ready: () => field('#wiz-name'), fill: async (values) => {
     await type('#wiz-name', values.name)
     await type('#wiz-memo', values.memo)
@@ -86,7 +86,7 @@ const autoReply: AiInputRecipe = {
 }
 
 const friendAdd: AiInputRecipe = {
-  area: /^\/friend-add-settings\?(?:.*&)?view=(?:new|edit)/, save: ['POST', /^\/api\/friend-add-rules\/drafts$/], finish: ['PUT', /^\/api\/friend-add-rules\/[^/]+\/draft$/],
+  area: /^\/friend-add-settings\?(?:.*&)?view=(?:new|edit)/, stays: true, save: [['POST', /^\/api\/friend-add-rules\/drafts$/]], finish: ['PUT', /^\/api\/friend-add-rules\/[^/]+\/draft$/],
   stages: [
     { ready: () => field('#fa-name'), fill: async (values) => {
       await type('#fa-name', values.name)
@@ -112,7 +112,7 @@ async function openFollowup(which: string): Promise<void> {
   await pause(200)
 }
 const followup: AiInputRecipe = {
-  area: /^\/restaurant-test\/line-followup/, isOpen: () => find('[role=\"dialog\"]', undefined, document) ?? find('button', (element) => element.textContent?.trim() === '保存して作る' && !(element as HTMLButtonElement).disabled), save: ['POST', /^\/api\/restaurant-test\/followups\/[^/]+\/engines\/(?:initialize|[^/]+\/draft)$/],
+  area: /^\/restaurant-test\/line-followup/, isOpen: () => find('[role=\"dialog\"]', undefined, document) ?? find('button', (element) => element.textContent?.trim() === '保存して作る' && !(element as HTMLButtonElement).disabled), save: [['POST', /^\/api\/restaurant-test\/followups\/[^/]+\/engines\/(?:initialize|[^/]+\/draft)$/]],
   stages: [{ ready: () => button('変更する'), fill: async (values: AiValues) => {
     await openFollowup(String(values.which))
     await waitFor(editor)
@@ -121,7 +121,7 @@ const followup: AiInputRecipe = {
 }
 
 const coupon: AiInputRecipe = {
-  area: /^\/coupons\/edit/, save: ['POST', /^\/api\/broadcast-message-assets$/],
+  area: /^\/coupons\/edit/, save: [['POST', /^\/api\/broadcast-message-assets$/]],
   stages: [{ ready: () => field('#te-coupon-title'), fill: async (values) => {
     await type('#te-coupon-title', values.name)
     await choose(values.type)

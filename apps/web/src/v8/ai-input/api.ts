@@ -2,7 +2,7 @@ import type { AiValues } from '@line-crm/shared'
 import { fetchApi } from '@/lib/api'
 
 type Result<T> = { success: true; data: T }
-const post = <T,>(path: string, body: unknown) => fetchApi<Result<T>>(`/api/ai-inputs/${path}`, { method: 'POST', body: JSON.stringify(body) }).then((res) => res.data)
+const post = <T,>(path: string, body: unknown) => fetchApi<Result<T>>(`/api/ai-inputs/${path}`, { method: 'POST', body: JSON.stringify(body), keepalive: true }).then((res) => res.data)
 
 /** 権限が無い時は、画面の名前だけが返る。中身は返らない。 */
 export type AiInputOpened =

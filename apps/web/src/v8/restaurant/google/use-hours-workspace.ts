@@ -82,6 +82,8 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
  },[accountId])
  useEffect(()=>{if(!editedHere.current||!config||JSON.stringify(workspace)===saved||blocked.current||held)return;const timer=setTimeout(()=>{void persist(workspace).catch(()=>undefined)},600);return()=>clearTimeout(timer)},[workspace,config,saved,persist,held])
  const flush=useCallback(async()=>{await queue.current;await persist(current.current)},[persist])
+ /** 残していない変更を捨てて、残してある案に戻す。 */
+ const revert=useCallback(()=>{if(savedRef.current)update(JSON.parse(savedRef.current) as HoursWorkspace)},[update])
  const restoreReview=useCallback(async()=>{
   const myScope=scopeGen.current
   const ids=current.current.draft.reviewIds
@@ -106,5 +108,5 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
   if(scopeGen.current!==myScope)return
   const profile=await restaurantGoogleApi.profile(accountId);if(scopeGen.current===myScope)setData(profile)
  },[accountId,persist,update])
- return {data,config,workspace,update,loading,error,saveError,saving,saved:JSON.stringify(workspace)===saved,load,flush,review,restoreReview,changes,setChanges,complete}
+ return {data,config,workspace,update,loading,error,saveError,saving,saved:JSON.stringify(workspace)===saved,load,flush,revert,held,review,restoreReview,changes,setChanges,complete}
 }

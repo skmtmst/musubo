@@ -3,7 +3,7 @@ import { button, choose, date, days, field, find, pick, press, scope, time, type
 import type { AiInputRecipe } from '../recipe'
 
 const tables: AiInputRecipe = {
-  area: /^\/restaurant-test\/tables\?|^\/restaurant-test\/tables$/, isOpen: () => field('卓番'), save: ['PUT', /^\/api\/restaurant-test\/floors\/[^/]+$/],
+  area: /^\/restaurant-test\/tables\?|^\/restaurant-test\/tables$/, isOpen: () => field('卓番', document), batch: true, save: [['PUT', /^\/api\/restaurant-test\/floors\/[^/]+$/], ['POST', /^\/api\/restaurant-test\/tables$/]],
   stages: [{ ready: () => button('卓を作る'), fill: async (values) => {
     await press('卓を作る')
     await waitFor(() => field('卓番'))
@@ -19,8 +19,15 @@ const tables: AiInputRecipe = {
   } }],
 }
 
+/** 変更内容の確認の画面か、送れなかった知らせが出ている間。 */
+function reviewingHours(): unknown {
+  return button('編集に戻る', document) ?? find('span', (element) => element.textContent === 'Googleに送信できませんでした', document)
+}
+
 const hours: AiInputRecipe = {
-  area: /^\/settings\/google-hours/, isOpen: () => find('[role=\"dialog\"]', undefined, document), save: ['PUT', /^\/api\/restaurant-test\/google\/hours\/workspace$/], finish: ['POST', /^\/api\/restaurant-test\/google\/changes\/[^/]+\/send$/],
+  area: /^\/settings\/google-hours/, isOpen: () => find('[role="dialog"]', undefined, document) ?? reviewingHours(),
+  // 途中の案も同じ口で残るので、確認の画面で反映した時だけを保存と見る。
+  save: [['POST', /^\/api\/restaurant-test\/google\/changes\/[^/]+\/send$/], ['PUT', /^\/api\/restaurant-test\/google\/hours\/workspace$/, reviewingHours]],
   stages: [{ ready: () => button('日付を指定'), fill: async (values) => {
     await press('日付を指定')
     await days(values.dates as readonly string[])
@@ -33,7 +40,7 @@ const hours: AiInputRecipe = {
 }
 
 const inventory: AiInputRecipe = {
-  area: /^\/restaurant-test\/inventory/, isOpen: () => field('LINEで受ける席数'), save: ['PUT', /^\/api\/restaurant-test\/inventory\/allocation$/],
+  area: /^\/restaurant-test\/inventory/, isOpen: () => field('LINEで受ける席数', document), save: [['PUT', /^\/api\/restaurant-test\/inventory\/allocation$/]],
   stages: [{ ready: () => button('この日の配分を変更'), fill: async (values) => {
     await date('在庫の日付', values.date)
     await waitFor(() => button('この日の配分を変更'))
@@ -45,7 +52,7 @@ const inventory: AiInputRecipe = {
 }
 
 const restaurantMenu: AiInputRecipe = {
-  area: /^\/restaurant-test\/menu\/edit/, save: ['POST', /^\/api\/restaurant-test\/menu$/],
+  area: /^\/restaurant-test\/menu\/edit/, save: [['POST', /^\/api\/restaurant-test\/menu$/]],
   stages: [{ ready: () => field('#rs-menu-name'), fill: async (values) => {
     await type('#rs-menu-name', values.name)
     await type('#rs-menu-price', values.price)
@@ -54,7 +61,7 @@ const restaurantMenu: AiInputRecipe = {
 }
 
 const bookingMenu: AiInputRecipe = {
-  area: /^\/booking\/menus\/new/, save: ['POST', /^\/api\/booking\/admin\/menus$/],
+  area: /^\/booking\/menus\/new/, save: [['POST', /^\/api\/booking\/admin\/menus$/]],
   stages: [{ ready: () => field('メニュー名'), fill: async (values) => {
     await type('メニュー名', values.name)
     await type('説明', values.description)
@@ -64,7 +71,7 @@ const bookingMenu: AiInputRecipe = {
 }
 
 const bookingStaff: AiInputRecipe = {
-  area: /^\/booking\/staff\/new/, save: ['POST', /^\/api\/booking\/admin\/staff$/],
+  area: /^\/booking\/staff\/new/, save: [['POST', /^\/api\/booking\/admin\/staff$/]],
   stages: [{ ready: () => field('#bs-name'), fill: async (values) => {
     await type('#bs-name', values.name)
     await type('#bs-display', values.display)
@@ -103,7 +110,7 @@ function labelled(element: HTMLElement, name: string): boolean {
 }
 
 const bookingHours: AiInputRecipe = {
-  area: /^\/booking\/staff\/shifts|^\/booking\/menus\?(?:.*&)?tab=hours/, save: ['PUT', /^\/api\/booking\/admin\/settings$/],
+  area: /^\/booking\/staff\/shifts|^\/booking\/menus\?(?:.*&)?tab=hours/, save: [['PUT', /^\/api\/booking\/admin\/settings$/]],
   stages: [{ ready: () => button('開ける時間を保存') ?? button('受付枠を作る'), fill: async (values) => {
     const rows = values.days as readonly AiValues[]
     for (const day of new Set(rows.map((row) => String(row.weekday)))) await weekday(day, rows.filter((row) => row.weekday === day))

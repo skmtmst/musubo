@@ -22,6 +22,8 @@ const POLL_MS = 200
 const AWAY_MS = 1500
 /** 保存に続く更新が終わるのを待ってから、次の入力を開く。 */
 const QUIET_MS = 1200
+/** 続けて送る保存の、次の1件までの間。 */
+const BATCH_GAP_MS = 600
 /** ボタンを押してから、確認の窓を経て送られるまでに待つ長さ。 */
 const PRESS_LIFE_MS = 5 * 60_000
 
@@ -32,7 +34,7 @@ const WORDS = {
   ai_input_other_account: 'ほかの店に切り替わっています。この入力の店に戻してから保存してください。',
 } as const
 const refuse = (code: keyof typeof WORDS) => new ApiError(400, WORDS[code], code)
-const isCall = ([method, path]: SaveCall, sentMethod: string, sentPath: string) => method === sentMethod && path.test(sentPath)
+const isCall = ([method, path, when]: SaveCall, sentMethod: string, sentPath: string) => method === sentMethod && path.test(sentPath) && (!when || Boolean(when()))
 const selectedAccount = () => { try { return localStorage.getItem(ACCOUNT_SELECTION_KEY) } catch { return null } }
 
 /** 保存できた印は、必ずサーバーに残す。残せないまま先へ進むと、同じ入力をもう一度保存できてしまう。 */
@@ -54,17 +56,19 @@ export function runAiInput(run: AiInputRun): () => void {
   stopCurrent?.()
   const { recipe } = run
   const stages = recipe.stages.filter((stage) => stage.needed?.(run.values) ?? true)
-  const finish = (stages.length === recipe.stages.length && recipe.finish) || recipe.save
+  /** 段を最後まで入れた時だけ、最後の段の保存を待つ。 */
+  const finish = stages.length === recipe.stages.length ? recipe.finish : undefined
   let alive = true
   let filling = true
   let filled = 0
   let pressedAt = 0
-  let settled = false
+  /** 印の状態。open＝まだ、taking＝取っている・持っている、saved＝保存ずみ。 */
+  let phase = 'open' as 'open' | 'taking' | 'saved'
+  let claiming: Promise<string> | null = null
   let done = false
   let recorded = true
-  /** 印を取って、保存の結果をサーバーへ伝え終わるまで。1回の保存で続けて送る更新は、そのまま通す。 */
-  let claiming: Promise<unknown> | null = null
   let closing: Promise<unknown> | null = null
+  let batchTimer: ReturnType<typeof setTimeout> | undefined
   let sending = 0
   let lastSentAt = 0
 
@@ -76,6 +80,7 @@ export function runAiInput(run: AiInputRun): () => void {
   const stop = () => {
     if (!alive) return
     alive = false
+    clearTimeout(batchTimer)
     document.removeEventListener('click', onPress, true)
     setDriverGuard(null)
     setMutationGate(null)
@@ -87,44 +92,63 @@ export function runAiInput(run: AiInputRun): () => void {
   setDriverGuard(() => alive && inArea())
   holdAutosave(true)
 
-  const track = (after?: (outcome: SaveOutcome) => void) => {
-    sending += 1
-    return (outcome: SaveOutcome) => { sending -= 1; lastSentAt = Date.now(); after?.(outcome) }
+  const complete = () => { done = true; holdAutosave(false) }
+  const close = (claim: string, saved: boolean) => {
+    claiming = null
+    phase = saved ? 'saved' : 'open'
+    if (!saved) { closing = aiInputApi.settle(run.id, claim, false).catch(() => {}); return }
+    recorded = false
+    closing = settleSaved(run.id, claim).then((ok) => { recorded = ok })
+    // 後の段が残っている間は、入れた文が人の確認の前に自動で残らないよう、休ませたままにする。
+    if (!finish && filled >= stages.length) complete()
   }
-  const finished = (outcome: SaveOutcome) => {
-    if (outcome !== 'saved' || filled < stages.length) return
-    done = true
-    holdAutosave(false)
+  /** 送った更新の結果。印を持っている間は、保存の口の結果だけで決める。 */
+  const settle = (call: number, isFinish: boolean, claim: string | null, outcome: SaveOutcome) => {
+    if (phase === 'saved') {
+      // 保存に続く更新が断られたら、知らせを見られるよう次へ移らない。もう一度通れば移る。
+      if (outcome !== 'saved') done = false
+      else if (isFinish ? filled >= stages.length : !finish && filled >= stages.length) complete()
+      return
+    }
+    if (call < 0 || !claim) return
+    clearTimeout(batchTimer)
+    if (outcome === 'failed') close(claim, false)
+    // 結果が分からない時は、印を手放さない。サーバーで切れるまで、もう一度の保存を止める。
+    else if (outcome === 'unknown') { claiming = null; phase = 'open' }
+    else if (recipe.anyOf || call === recipe.save.length - 1) {
+      if (recipe.batch) batchTimer = setTimeout(() => { if (phase === 'taking') close(claim, true) }, BATCH_GAP_MS)
+      else close(claim, true)
+    }
+  }
+  const take = async (): Promise<string> => {
+    await closing
+    try { return (await aiInputApi.claim(run.id, run.index)).claim } catch (error) {
+      claiming = null
+      phase = 'open'
+      throw error instanceof ApiError && (error.code === 'ai_input_saved' || error.code === 'ai_input_busy') ? refuse(error.code) : error
+    }
   }
 
   setMutationGate(async (method, path) => {
     const sentPath = new URL(path, 'https://localhost').pathname
-    const isFinish = isCall(finish, method, sentPath)
-    if (settled) return track(isFinish ? finished : undefined)
-    if (!isCall(recipe.save, method, sentPath)) return
-    // 人がまだ押していない更新は、この画面が自分で送った物。何も残さない。
-    if (Date.now() - pressedAt > PRESS_LIFE_MS) throw refuse('ai_input_unsaved')
-    if (selectedAccount() !== run.accountId) throw refuse('ai_input_other_account')
-    if (claiming) { await claiming; return track() }
-    await closing
-    const taking = aiInputApi.claim(run.id, run.index)
-    claiming = taking
-    const { claim } = await taking.catch((error: unknown) => {
-      claiming = null
-      throw error instanceof ApiError && (error.code === 'ai_input_saved' || error.code === 'ai_input_busy') ? refuse(error.code) : error
-    })
-    return track((outcome) => {
-      claiming = null
-      if (outcome === 'saved') {
-        settled = true
-        recorded = false
-        if (isFinish) finished(outcome)
-        // 後の段が残っている間は、入れた文が人の確認の前に自動で残らないよう、休ませたままにする。
-        else if (filled >= stages.length) holdAutosave(false)
-        closing = settleSaved(run.id, claim).then((ok) => { recorded = ok })
-      } else if (outcome === 'failed') closing = aiInputApi.settle(run.id, claim, false).catch(() => {})
-      // 結果が分からない時は、印を手放さない。サーバーで切れるまで、もう一度の保存を止める。
-    })
+    const call = recipe.save.findIndex((item) => isCall(item, method, sentPath))
+    const isFinish = Boolean(finish && isCall(finish, method, sentPath))
+    let claim: string | null = null
+    if (phase !== 'saved' && call >= 0) {
+      // 人がまだ押していない更新は、この画面が自分で送った物。何も残さない。
+      if (Date.now() - pressedAt > PRESS_LIFE_MS) throw refuse('ai_input_unsaved')
+      if (selectedAccount() !== run.accountId) throw refuse('ai_input_other_account')
+      phase = 'taking'
+      clearTimeout(batchTimer)
+      claiming ??= take()
+      claim = await claiming
+    }
+    sending += 1
+    return (outcome) => {
+      sending -= 1
+      lastSentAt = Date.now()
+      settle(call, isFinish, claim, outcome)
+    }
   })
 
   void (async () => {
@@ -141,7 +165,7 @@ export function runAiInput(run: AiInputRun): () => void {
       let goneSince = 0
       while (alive) {
         const away = !inArea()
-        if (done && sending === 0 && Date.now() - lastSentAt > QUIET_MS) {
+        if (done && sending === 0 && Date.now() - lastSentAt > QUIET_MS && (!recipe.stays || away)) {
           await closing
           stop()
           if (recorded && run.index + 1 < run.total) run.openNext()
@@ -149,7 +173,8 @@ export function runAiInput(run: AiInputRun): () => void {
         }
         const closed = filled >= stages.length && !done && recipe.isOpen && !recipe.isOpen()
         goneSince = away || closed ? goneSince || Date.now() : 0
-        if (goneSince && sending === 0 && Date.now() - goneSince > AWAY_MS) return
+        // 保存の途中なら、結果をサーバーへ残すまで少し長く待つ。
+        if (goneSince && sending === 0 && Date.now() - goneSince > (phase === 'taking' ? AWAY_MS * 3 : AWAY_MS)) return
         const next = stages[filled]
         if (!away && next?.ready()) {
           filling = true

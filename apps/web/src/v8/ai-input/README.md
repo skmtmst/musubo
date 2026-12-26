@@ -10,4 +10,4 @@ AI のアプリが渡したリンク（`/ai-input`） を開くと、いつも�
 
 画面の欄の名前や id を変えたら、screens の入れ方も直す。
 
-試験：[runner.test.tsx](runner.test.tsx)
+試験：[runner.test.tsx](runner.test.tsx)、保存の口は [save-calls.test.ts](save-calls.test.ts)

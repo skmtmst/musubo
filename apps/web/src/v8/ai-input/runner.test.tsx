@@ -11,7 +11,7 @@ import { AI_INPUT_RECIPES } from './recipes'
 import { runAiInput } from './runner'
 
 const fill = vi.fn().mockResolvedValue(undefined)
-const recipe: AiInputRecipe = { area: /^\/x/, save: ['POST', /^\/api\/x$/], stages: [{ ready: () => true, fill }] }
+const recipe: AiInputRecipe = { area: /^\/x/, save: [['POST', /^\/api\/x$/]], stages: [{ ready: () => true, fill }] }
 const openNext = vi.fn()
 const run = (over = {}) => runAiInput({ id: 'i', accountId: 'a', index: 0, total: 2, values: {}, recipe, openNext, ...over })
 /** 人の押下だけが isTrusted になる。 */
@@ -74,6 +74,58 @@ describe('AI の入力と保存', () => {
     expect(openNext).not.toHaveBeenCalled()
     api.claim.mockRejectedValue(new ApiError(409, 'x', 'ai_input_busy'))
     await expect(save()).rejects.toMatchObject({ code: 'ai_input_busy' })
+  })
+
+  it('2つに分けて送る画面は、最後の1つが通ってから保存ずみにする', async () => {
+    stop()
+    stop = run({ recipe: { ...recipe, save: [['POST', /^\/api\/x$/], ['PUT', /^\/api\/x\/1$/]] } })
+    await wait()
+    press()
+    ;(await save())('saved')
+    expect(api.settle).not.toHaveBeenCalled()
+    ;(await passMutationGate('PUT', '/api/x/1'))('failed')
+    expect(api.settle).toHaveBeenLastCalledWith('i', 'c', false)
+    ;(await passMutationGate('PUT', '/api/x/1'))('saved')
+    expect(api.settle).toHaveBeenLastCalledWith('i', 'c', true)
+    expect(api.claim).toHaveBeenCalledTimes(2)
+  })
+
+  it('続けて何件も送る画面は、途中で断られたら保存ずみにしない', async () => {
+    stop()
+    stop = run({ recipe: { ...recipe, batch: true } })
+    await wait()
+    press()
+    ;(await save())('saved')
+    ;(await save())('failed')
+    await wait(3000)
+    expect(api.settle).toHaveBeenCalledTimes(1)
+    expect(api.settle).toHaveBeenCalledWith('i', 'c', false)
+    ;(await save())('saved')
+    ;(await save())('saved')
+    await wait(3000)
+    expect(api.claim).toHaveBeenCalledTimes(2)
+    expect(openNext).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存に続く更新が断られたら、知らせを残して次へ移らない', async () => {
+    press()
+    ;(await save())('saved')
+    ;(await passMutationGate('PUT', '/api/x/menus'))('failed')
+    await wait(5000)
+    expect(openNext).not.toHaveBeenCalled()
+  })
+
+  it('同じ画面で続きを確かめる物は、人が離れてから次を開く', async () => {
+    stop()
+    stop = run({ recipe: { ...recipe, stays: true } })
+    await wait()
+    press()
+    ;(await save())('saved')
+    await wait(5000)
+    expect(openNext).not.toHaveBeenCalled()
+    window.history.replaceState(null, '', '/list')
+    await wait(1000)
+    expect(openNext).toHaveBeenCalledTimes(1)
   })
 
   it('ほかの人が先に保存していたら、送らない', async () => {

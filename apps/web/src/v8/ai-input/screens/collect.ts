@@ -5,7 +5,7 @@ import type { AiInputRecipe } from '../recipe'
 const KINDS: Record<string, string> = { '1行の文字': '1行で書く', '長い文字': '自由に書く', '1つ選ぶ': 'ラジオボタン', 'いくつでも選ぶ': 'チェックボックス' }
 
 const form: AiInputRecipe = {
-  area: /^\/form-submissions\/edit/, save: ['POST', /^\/api\/forms\/drafts$/],
+  area: /^\/form-submissions\/edit/, save: [['POST', /^\/api\/forms\/drafts$/], ['PUT', /^\/api\/forms\/(?!drafts$)[^/]+$/]],
   stages: [{ ready: () => field('#fe-name'), fill: async (values) => {
     await type('#fe-name', values.name)
     for (const row of values.questions as readonly AiValues[]) await question(row)
@@ -25,7 +25,7 @@ async function question(row: AiValues): Promise<void> {
 }
 
 const visitStampReward: AiInputRecipe = {
-  area: /^\/visit-stamps/, isOpen: () => field('#vs-reward-name') ?? button('特典を足す'), save: ['PUT', /^\/api\/visit-stamps\/cards\/[^/]+$/],
+  area: /^\/visit-stamps/, isOpen: () => field('#vs-reward-name', document) ?? button('特典を足す', document) ?? button('このカードを始める', document), anyOf: true, save: [['PUT', /^\/api\/visit-stamps\/cards\/[^/]+$/], ['POST', /^\/api\/visit-stamps\/cards$/]],
   stages: [{ ready: () => button('特典'), fill: async (values) => {
     await press('特典')
     await press('特典を足す')
@@ -36,7 +36,7 @@ const visitStampReward: AiInputRecipe = {
 }
 
 const mileage: AiInputRecipe = {
-  area: /^\/mileage\/earning-rules\/new/, save: ['POST', /^\/api\/mileage\/rules$/],
+  area: /^\/mileage\/earning-rules\/new/, save: [['POST', /^\/api\/mileage\/rules$/], ['PATCH', /^\/api\/mileage\/earning-rules\/[^/]+\/draft$/]],
   stages: [{ ready: () => field('#er-name'), fill: async (values) => {
     await type('#er-name', values.name)
     await pick('きっかけ', values.trigger)
@@ -45,7 +45,7 @@ const mileage: AiInputRecipe = {
 }
 
 const event: AiInputRecipe = {
-  area: /^\/events\/new/, save: ['POST', /^\/api\/events\/admin\/events$/],
+  area: /^\/events\/new/, save: [['POST', /^\/api\/events\/admin\/events$/]],
   stages: [{ ready: () => field('#ev-new-name'), fill: async (values) => {
     await type('#ev-new-name', values.name)
     await type('#ev-new-desc', values.description)
