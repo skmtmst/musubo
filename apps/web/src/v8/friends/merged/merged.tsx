@@ -11,6 +11,7 @@ import { Inbox, ChevronUp, Download, RotateCw } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context';
 import { formatDay, formatNumber, formatYmd } from '@/lib/format';
 import { useStaffRole, canManageRole } from '@/lib/staff-role';
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { ListPage, ListPager } from '@/components/templates/list-page';
 import Button from '@/components/shared/button'
@@ -92,6 +93,8 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
   const u = useMergedUsers(selectedAccountId)
   const staffRole = useStaffRole()
   const canManage = canManageRole(staffRole)
+  const isReadOnly = staffRole !== null && !canManage
+  const manageLockedReason = usePermissionLockReason(canManage, 'manager')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
 
@@ -119,6 +122,8 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
       help="結び付けて、同じ人として扱っている人の一覧です"
       explanation={FRIENDS_TAB_NOTES.merged}
       explanationKey="friends:merged"
+      readOnly={isReadOnly}
+      readOnlyNeed="manager"
       actionsPresentation="buttons"
       actions={<>
           <Button
@@ -133,17 +138,25 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
             <RotateCw size={16} aria-hidden="true" />
             再計算
           </Button>
-          {canManage ? (
-            <Button type="button" variant="secondary" onClick={() => void u.exportCsv()} disabled={u.exporting} busy={u.exporting} busyLabel="書き出し中…">
-              <Download size={16} aria-hidden="true" />
-              CSVで書き出す
-            </Button>
-          ) : null}
-          {canManage ? (
-            <Button variant="primary" href="/friends/identity-candidates">
-              統合ユーザーを作る
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => { if (!isReadOnly) void u.exportCsv() }}
+            disabled={u.exporting}
+            lockedReason={manageLockedReason}
+            busy={u.exporting}
+            busyLabel="書き出し中…"
+          >
+            <Download size={16} aria-hidden="true" />
+            CSVで書き出す
+          </Button>
+          <Button
+            variant="primary"
+            href={!isReadOnly ? '/friends/identity-candidates' : undefined}
+            lockedReason={manageLockedReason}
+          >
+            統合ユーザーを作る
+          </Button>
         </>}
       tabs={<FriendsTabs current="merged" />}
       stats={<KpiBand gridClassName="grid grid-cols-3">

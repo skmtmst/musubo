@@ -405,7 +405,7 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
         )
       ) : (
         <>
-          <DataTable columnWeights={[1.8, 1.1, 1.1, 0.7, 0.6, 0.8, 0.4]}>
+          <DataTable columnWeights={[1.45, 1.35, 1.4, 0.65, 0.45, 0.75, 0.4]}>
             <thead>
               <TableHeadRow>
                 <Th>配信</Th>

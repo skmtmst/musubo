@@ -1,4 +1,5 @@
 import { apiContractMiddleware } from '../middleware/api-contract.js';
+import { AVAILABLE_ACCOUNT_STYLES } from '@line-crm/shared';
 vi.mock('../services/line-messaging-identity.js', () => ({ verifyLineMessagingIdentity: vi.fn().mockResolvedValue(true) }));
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 import { Hono, type ErrorHandler } from 'hono';
@@ -1894,9 +1895,8 @@ test('登録に選んだタグを保存し、秘密と分けてLINE取得項目�
  expect(await response.json()).toMatchObject({data:{basicId:'@line',pictureUrl:'https://example.com/icon.png'}});
 });
 
-
 describe('selected registration style', () => {
-  test.each(['standard','ec','restaurant','salon','consult','lesson'])('%s reaches the same account initializer',async style=>{
+  test.each(AVAILABLE_ACCOUNT_STYLES)('%s reaches the same account initializer',async style=>{
     installAutoConnectFetch();
     let followerSetting:string|null=null;
     dbMocks.getAccountSetting.mockImplementation(async()=>followerSetting);
@@ -1908,17 +1908,17 @@ describe('selected registration style', () => {
     expect(res.status).toBe(201);
     expect(styleMocks.initializeAccountStyle).toHaveBeenCalledWith(expect.anything(),'created-account','tenant-1','test-staff',style,{bucket:undefined,publicBaseUrl:undefined,reportError:expect.any(Function)});
   });
-  test.each(['meeting','',null,{},42])('rejects invalid style %j before external calls and creation',async style=>{
+  test.each(['ec','salon','consult','lesson','hotel','meeting','',null,{},42])('rejects unavailable or invalid style %j before external calls and creation',async style=>{
     const external=vi.fn();vi.stubGlobal('fetch',external);
-    for(const path of ['/api/line-accounts','/api/line-accounts/connect']){
+    for(const path of ['/api/line-accounts/connect/check','/api/line-accounts/connect','/api/line-accounts']){
       const res=await setupApp('owner').request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...autoConnectBody,style})});
       expect(res.status).toBeGreaterThanOrEqual(400);expect(res.status).toBeLessThan(500);
     }
     expect(external).not.toHaveBeenCalled();expect(dbMocks.createLineAccount).not.toHaveBeenCalled();
   });
   test.each([
-    ['/api/line-accounts/connect',{...autoConnectBody,style:'consult'}],
-    ['/api/line-accounts',{channelId:'123456789',name:'メイン',channelAccessToken:'token',channelSecret:'secret',loginChannelId:'2009624792',loginChannelSecret:'login-secret',liffId:'2009624792-XXXX',style:'consult'}],
+    ['/api/line-accounts/connect',{...autoConnectBody,style:'restaurant'}],
+    ['/api/line-accounts',{channelId:'123456789',name:'メイン',channelAccessToken:'token',channelSecret:'secret',loginChannelId:'2009624792',loginChannelSecret:'login-secret',liffId:'2009624792-XXXX',style:'restaurant'}],
   ])('returns the created account for style retry without deleting it or creating a second account: %s',async(path,body)=>{
     installAutoConnectFetch();let followerSetting:string|null=null;
     dbMocks.getAccountSetting.mockImplementation(async()=>followerSetting);dbMocks.setAccountSetting.mockImplementation(async(_db,_id,_key,value)=>{followerSetting=value;});
@@ -1926,7 +1926,7 @@ describe('selected registration style', () => {
     dbMocks.updateLineAccountFields.mockResolvedValue(fakeAccount);lineClientMocks.getFollowerIds.mockResolvedValue({userIds:[]});styleMocks.initializeAccountStyle.mockRejectedValueOnce(new Error('db failure'));
     const app=new Hono<TestEnv>();app.use('*',apiContractMiddleware);app.route('/',setupApp('owner'));
     const res=await app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({success:false,error:{code:'style_save_failed',requestId:res.headers.get('X-Request-ID'),fieldErrors:[]},data:{accountId:'created-account',style:'consult',styleSaved:false,retryAt:'/api/dashboard/style?account_id=created-account',starterRetryAt:'/api/dashboard/style/starter-items/ensure?account_id=created-account'}});
+    expect(await res.json()).toMatchObject({success:false,error:{code:'style_save_failed',requestId:res.headers.get('X-Request-ID'),fieldErrors:[]},data:{accountId:'created-account',style:'restaurant',styleSaved:false,retryAt:'/api/dashboard/style?account_id=created-account',starterRetryAt:'/api/dashboard/style/starter-items/ensure?account_id=created-account'}});
     expect(dbMocks.createLineAccount).toHaveBeenCalledOnce();expect(dbMocks.deleteUncommittedLineAccount).not.toHaveBeenCalled();
   });
 });

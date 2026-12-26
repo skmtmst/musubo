@@ -13,6 +13,7 @@ export {
   type ScenarioWithStepCount,
   type CreateScenarioInput,
   type UpdateScenarioInput,
+  type InheritedAction,
   type MoveReferrer,
   type CreateScenarioStepInput,
   type UpdateScenarioStepInput,
@@ -50,6 +51,30 @@ export {
   validateScenarioActionReferences,
   findScenarioReferenceMismatches,
 } from './references.js';
+export {
+  collectActionResources,
+  collectQuestionResources,
+  findOtherTenantResource,
+  tenantOfAccountSql,
+  scenarioTagCondition,
+  friendOfOwnerCondition,
+  ownedResourceCondition,
+  sameTenantResourceCondition,
+  allConditions,
+  conditionHolds,
+  abortFieldWriteUnless,
+  type ScenarioReferenceOwner,
+  type WriteCondition,
+  scenarioResourceMissingMessage,
+} from './reference-tenant.js';
+export {
+  checkScenarioMoveTarget,
+  findScenarioMoveBlock,
+  friendMoveCondition,
+  ScenarioMoveTargetError,
+  type ScenarioMoveBlock,
+} from './move-target.js';
+export { findForeignScenarioDelivery, canResumePreviousScenario, friendCanReadScenario, stopFriendScenario, type ForeignScenarioDelivery } from './foreign-delivery.js';
 export {
   findBranchCycle,
   ScenarioPublishCycleError,

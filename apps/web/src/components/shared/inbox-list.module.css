@@ -32,4 +32,5 @@ html:root .olderMessages { padding: var(--space-4) var(--polish-space-field); ba
 .channelRow { display: flex; align-items: flex-start; gap: var(--space-12); }
 .channelDivider { border-bottom: 1px solid var(--color-hairline); }
 .channelRows { flex: 1; min-height: 0; overflow-y: auto; }
+:global(:root) .channelRows > :global([data-design-part='notice'] + [data-design-part='notice']) { margin-top: var(--polish-space-field); }
 }

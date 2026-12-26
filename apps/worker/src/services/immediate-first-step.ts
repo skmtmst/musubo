@@ -17,12 +17,14 @@ import {
   getLineAccountByChannelId,
   getLineAccountById,
   addTagToFriend,
+  scenarioTagCondition,
   jstNow,
   toJstString,
 } from '@line-crm/db';
 import type { PinnedScenarioStep, ScenarioDeliverySource } from '@line-crm/db';
 import { LineClient, type Message } from '@line-crm/line-sdk';
 
+import { sendScenarioMessages, stopForeignScenarioDelivery, type ScenarioSend } from './scenario-send.js';
 import { buildMessage } from './line-message.js';
 import { expandVariables } from './message-interpolation.js';
 import { resolveMetadata } from './step-metadata.js';
@@ -148,6 +150,9 @@ export async function pushImmediateFirstStep(
       return false;
     }
 
+    // 使えないシナリオなら、登録も送信もしない。始まっている購読は止めて店へ知らせる。
+    if (await stopForeignScenarioDelivery(db, { scenarioId, friendId })) return false;
+
     // 送る1通目は、購読開始時に固定した公開版だけから読む（351）。live の
     // 下書き表は読まない。版が無い・欠損しているときは送らない。
     const loadPinnedFirstStep = async (
@@ -224,7 +229,7 @@ export async function pushImmediateFirstStep(
     const attachReachTag = async (firstStep: PinnedScenarioStep) => {
       if (!firstStep.on_reach_tag_id) return;
       try {
-        await addTagToFriend(db, friendId, firstStep.on_reach_tag_id);
+        await addTagToFriend(db, friendId, firstStep.on_reach_tag_id, { onlyIf: scenarioTagCondition(scenarioId, firstStep.on_reach_tag_id, friendId) });
       } catch (err) {
         logger.error("immediate_first_step.attach_reach_tag_failed");
       }
@@ -489,8 +494,9 @@ export async function pushImmediateFirstStep(
       return false;
     }
     try {
+      let send: ScenarioSend;
       if (options?.reply) {
-        await options.reply.client.replyMessage(options.reply.replyToken, messages);
+        send = { via: 'reply', ...options.reply };
       } else {
         const pushTarget = options?.targetLineUserId ?? friend.line_user_id;
         if (!pushTarget) {
@@ -506,8 +512,11 @@ export async function pushImmediateFirstStep(
           const acct = await getLineAccountById(db, friend.line_account_id);
           if (acct?.channel_access_token) accessToken = acct.channel_access_token;
         }
-        const lineClient = new LineClient(accessToken);
-        await lineClient.pushMessage(pushTarget, messages, options?.retryKey);
+        send = { via: 'push', client: new LineClient(accessToken), to: pushTarget, retryKey: options?.retryKey };
+      }
+      if (!await sendScenarioMessages(db, { scenarioId, friendId }, messages, send)) {
+        claimedEnrollmentId = null; // 購読を止めたので、実行権も残っていない。
+        return false;
       }
     } catch (err) {
       // 4xx は LINE が断ったので届いていない。それ以外は結末が分からない。

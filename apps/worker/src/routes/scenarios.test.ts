@@ -23,6 +23,8 @@ const dbMocks = {
   getFriendById: vi.fn(),
   computeNextDeliveryAt: vi.fn(),
   resolveStepContent: vi.fn(),
+  collectQuestionResources: vi.fn(() => []),
+  findOtherTenantResource: vi.fn(async () => null),
 };
 vi.mock('@line-crm/db', () => dbMocks);
 

@@ -4,7 +4,7 @@ import { api, ApiError } from '@/lib/api'
 import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 import HelpTip from './help-tip'
 import { ChevronDown } from 'lucide-react'
-import { classifyAllergy, normalizeAllergen, canonicalAllergyOptions, allergyValues, DEFAULT_ALLERGY_OPTIONS } from '@line-crm/shared'
+import { classifyAllergy, normalizeAllergen, canonicalAllergyOptions, allergyValues, allergyTextLength, ALLERGY_TEXT_MAX, DEFAULT_ALLERGY_OPTIONS } from '@line-crm/shared'
 import { EntityMultiPickerDialog } from './entity-picker'
 import TagPill from './tag-pill'
 import TagOverflow from './tag-overflow'
@@ -42,6 +42,8 @@ export default function AllergyField({ accountId = null, value, options = [...DE
   async function addOption() {
     const name = normalizeAllergen(other, accountOptions ?? options)
     if (!name || loading) return
+    // 数え方は友だち情報の保存・フォーム・予約と同じ（「…」は3文字）。送る前に画面で知らせる。
+    if (allergyTextLength(other) > ALLERGY_TEXT_MAX) { setError(`アレルギーは1つ${ALLERGY_TEXT_MAX}文字以内で入力してください（今${allergyTextLength(other)}文字）`); return }
     if (name === 'なし') { if(allowNone) setAdded(current => [...current, name]); setOther(''); return }
     if (!canAdministerRole(role)) { setAdded(current => [...current, name]); setOther(''); return }
     if (!accountId || version === null || !accountOptions) { setError('候補を読み込めませんでした。画面を開き直してください。'); return }
@@ -76,7 +78,7 @@ export default function AllergyField({ accountId = null, value, options = [...DE
     {/* 絵 e5uuD0：札の下に全幅の「選んで足す」（押すと選ぶ窓）。 */}
     {!readOnly ? <Button className={styles.allergyAdd} onClick={() => { setAdded([]); setOther(''); setOpen(true) }}><span>選んで足す</span><ChevronDown size={16} aria-hidden="true" /></Button> : null}
     {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name: name === 'なし' ? 'なし（確認済み）' : name }))} initialIds={selected} maxSelected={32}
-      listFooter={<><div className={styles.other}><TextField aria-label="そのほか（自由に書く）" placeholder="例：キウイ" maxLength={100} value={other} onChange={event => setOther(event.target.value)} /><Button disabled={!other.trim() || loading} onClick={() => void addOption()}>{canAdministerRole(role) ? '候補に足す' : 'この項目にだけ足す'}</Button>{!canAdministerRole(role) ? <HelpTip label="候補への追加について">管理者以外が追加したものは、この項目だけに保存され、共通の候補には入りません。</HelpTip> : null}</div>{canAdministerRole(role) ? <p className={styles.allergyNote}>追加した候補は、友だち情報や回答フォームにもすぐに表示されます。</p> : null}{error ? <p className={styles.allergyError} role="alert">{error}</p> : null}</>}
+      listFooter={<><div className={styles.other}><TextField aria-label="そのほか（自由に書く）" placeholder="例：キウイ" value={other} onChange={event => { setOther(event.target.value); setError('') }} /><Button disabled={!other.trim() || loading} onClick={() => void addOption()}>{canAdministerRole(role) ? '候補に足す' : 'この項目にだけ足す'}</Button>{!canAdministerRole(role) ? <HelpTip label="候補への追加について">管理者以外が追加したものは、この項目だけに保存され、共通の候補には入りません。</HelpTip> : null}</div>{canAdministerRole(role) ? <p className={styles.allergyNote}>追加した候補は、友だち情報や回答フォームにもすぐに表示されます。</p> : null}{error ? <p className={styles.allergyError} role="alert">{error}</p> : null}</>}
       onCancel={() => setOpen(false)} onConfirm={values => {
         const pending = normalizeAllergen(other, accountOptions ?? options)
         let nextValues: string[]

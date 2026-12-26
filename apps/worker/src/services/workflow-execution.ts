@@ -13,6 +13,8 @@ export interface WorkflowExecution extends IncomingWebhookExecution {
   ref: WorkflowStepRef;
   owner: string;
   activeStep?:string;
+  /** この入力を初めて処理しているか。やり直しと再開では false。 */
+  firstAttempt:boolean;
   step<T>(key: string, work: () => Promise<T>, options?: { input?: unknown; maxAttempts?: number; leaseMs?: number }): Promise<T>;
   mutationDb(key: string): D1Database;
   release(): Promise<void>;
@@ -56,7 +58,7 @@ export async function acquireWorkflow(db: D1Database,
   const owner=row.lease_owner!;
   const domainDbs=new Map<string,D1Database>();
   const execution: WorkflowExecution={
-    db:workflowFencedDb(db,{...root,owner}),ref: root,owner,sourceEventId:ref.subjectId,occurredAt:new Date(row.created_at).toISOString(),
+    db:workflowFencedDb(db,{...root,owner}),ref: root,owner,firstAttempt:!options.resume&&row.attempt_count===1,sourceEventId:ref.subjectId,occurredAt:new Date(row.created_at).toISOString(),
     async step<T>(key: string,work:()=>Promise<T>,stepOptions={}) {
       await renewWorkflowStep(db,root,owner,options.leaseMs);
       return runWorkflowStep(db,{...root,stepKey:key},async()=>{

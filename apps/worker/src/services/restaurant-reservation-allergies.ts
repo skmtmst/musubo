@@ -1,9 +1,21 @@
-import { classifyAllergy, allergenOverlap, diningSnapshot, DEFAULT_ALLERGY_OPTIONS, restaurantReservationAllergyLabels, validateRestaurantReservationAllergies, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { classifyAllergy, allergenOverlap, diningSnapshot, DEFAULT_ALLERGY_OPTIONS, restaurantReservationAllergyLabels, restaurantReservationAllergiesNeedOptions, validateRestaurantReservationAllergies, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
+import { logger } from '@line-crm/shared/server';
 import { accountAllergyOptions } from './allergy-options.js';
 
-export async function validateReservationAllergies(db: D1Database, storeId: string, input: unknown, existingOptions: readonly string[] = [], legacyOther?: string, existingOthers: readonly string[] = []) {
-  const store = await db.prepare('SELECT line_account_id FROM rt_stores WHERE id = ?').bind(storeId).first<{line_account_id: string | null}>();
-  const options = store?.line_account_id ? (await accountAllergyOptions(db, store.line_account_id)).options : store ? [...DEFAULT_ALLERGY_OPTIONS] : [];
+/**
+ * 予約のアレルギーを確かめる（全部の入口が通る）。候補として選んだ物が無い時（全部「そのほか」・単独の「なし」）は、
+ * 候補の設定を読まずに確かめる。候補の設定が読めない時は「候補を確かめられない」で断り、読めないことを記録に残す。
+ */
+export async function validateReservationAllergies(db: D1Database, storeId: string, input: unknown, existingOptions: readonly string[] = [], legacyOther?: string, existingOthers: readonly string[] = []): Promise<{ ok: true; values: RestaurantReservationAllergy[] } | RestaurantReservationAllergyRejection> {
+  if (!restaurantReservationAllergiesNeedOptions(input)) return validateRestaurantReservationAllergies(input, existingOptions, legacyOther, existingOthers);
+  let options: string[];
+  try {
+    const store = await db.prepare('SELECT line_account_id FROM rt_stores WHERE id = ?').bind(storeId).first<{line_account_id: string | null}>();
+    options = store?.line_account_id ? (await accountAllergyOptions(db, store.line_account_id)).options : store ? [...DEFAULT_ALLERGY_OPTIONS] : [];
+  } catch {
+    logger.warn('restaurant_reservation.allergy_options_unavailable');
+    return { ok: false, reason: 'option_unavailable', message: 'お店のアレルギーの選択肢を確かめられませんでした' };
+  }
   return validateRestaurantReservationAllergies(input, [...options, ...existingOptions], legacyOther, existingOthers);
 }
 

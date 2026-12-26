@@ -9,7 +9,7 @@ import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 
 const fixture = vi.hoisted(() => ({ runs: [] as object[], me: vi.fn(), write: vi.fn(), get: vi.fn(), download: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/friends/migrations' }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, useHideSettingsNav: () => {} }))
 vi.mock('@/lib/api', async load => {
   const actual = await load<typeof import('@/lib/api')>()
   return { ...actual, fetchApi: fixture.get, api: { ...actual.api,

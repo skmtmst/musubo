@@ -28,6 +28,12 @@ const markAllRead = vi.fn(() => Promise.resolve({ success: true }))
 let items: NotificationCenterItem[] = []
 let totalOverride: number | null = null
 let listImpl: ((...args: unknown[]) => Promise<unknown>) | null = null
+/* まとめて既読の範囲（店の今の未読の数と印）。種類ごとに今の未読を数える。 */
+const scopeOf = (kind: string, expectedCount: number) => ({ before: '2026-10-07T00:00:00.000Z', maxRowId: 9, expectedCount, token: `${kind}-${expectedCount}` })
+function readScopesOf(rows: Array<{ isRead: boolean; category: string }>) {
+  const unread = rows.filter((x) => !x.isRead)
+  return { all: scopeOf('all', unread.length), error: scopeOf('error', unread.filter((x) => x.category === 'error').length), update: scopeOf('update', unread.filter((x) => x.category === 'update').length) }
+}
 const list = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', () => ({
   api: {
@@ -48,6 +54,7 @@ vi.mock('@/lib/api', () => ({
                 unread: items.filter((x) => !x.isRead).length,
               },
               unreadCount: items.filter((x) => !x.isRead).length,
+              readScopes: readScopesOf(items),
             },
           })
         },
@@ -150,7 +157,7 @@ describe('V8 通知', () => {
     await screen.findByText('Webhook の遅れ')
     expect(list).toHaveBeenLastCalledWith('account-a', { ...sent, limit: 50, offset: 0 })
     fireEvent.click(screen.getByRole('button', { name: label }))
-    await waitFor(() => expect(markAllRead).toHaveBeenCalledWith('account-a', scope))
+    await waitFor(() => expect(markAllRead).toHaveBeenCalledWith('account-a', scope, readScopesOf(items)[scope as 'all' | 'error']))
   })
 
   test.each(['viewer', null])('権限が %s の間は既読の操作を出さず、押しても既読にしない', async (role) => {
@@ -231,6 +238,7 @@ describe('取得失敗時の役割別案内と再読み込み復旧', () => {
           items,
           counts: { all: items.length, error: 2, update: 2, unread: 2 },
           unreadCount: 2,
+          readScopes: readScopesOf(items),
         },
       }
     }

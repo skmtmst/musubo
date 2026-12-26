@@ -60,11 +60,11 @@ export async function getFriendUpcomingItems(
   }>();
   const bookingReminders = await getBookingReminderUpcomingItems(db,friendId,accountId,evaluatedAt);
   const runs = await db.prepare(`
-    SELECT ar.id, ad.name, ar.resume_at AS scheduledAt
+    SELECT ar.id, ad.name, CASE WHEN ar.status = 'waiting' THEN ar.resume_at END AS scheduledAt
     FROM automation_runs ar JOIN automation_definitions ad ON ad.id = ar.automation_id
     WHERE ar.friend_id = ? AND ar.line_account_id = ? AND ad.line_account_id = ?
       AND ar.is_test = 0 AND ar.status IN ('queued', 'running', 'waiting')
-    ORDER BY ar.resume_at IS NULL, julianday(ar.resume_at), ar.id LIMIT 20
+    ORDER BY scheduledAt IS NULL, julianday(scheduledAt), ar.id LIMIT 20
   `).bind(friendId, accountId, accountId).all<{ id: string; name: string; scheduledAt: string | null }>();
   const items: FriendUpcomingItem[] = [
     ...scenarios.results.map(row => ({ ...row, kind: 'scenario' as const,

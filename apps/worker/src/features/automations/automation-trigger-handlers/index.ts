@@ -1,1 +1,1 @@
-export { dispatchAutomationEventWithLogging } from '../automation-trigger-handlers.js';
+export { dispatchAutomationEventWithLogging, listAutomationsForEvents } from '../automation-trigger-handlers.js';
