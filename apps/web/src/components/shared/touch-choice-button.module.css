@@ -69,8 +69,6 @@
 
 .unavailable {
   cursor: not-allowed;
-  background: var(--color-shell);
-  color: var(--color-ink-secondary);
   box-shadow: none;
 }
 }
@@ -89,9 +87,4 @@ html:root .card.cardSelected:not([data-permission-locked]):not(:disabled):not([a
   color: var(--color-ink);
   border: 1.5px solid var(--color-accent-border);
   box-shadow: none;
-}
-
-html:root :is(.chip, .card).unavailable:is(:disabled, [aria-disabled='true']) {
-  background: var(--color-shell);
-  color: var(--color-ink-secondary);
 }
