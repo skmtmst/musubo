@@ -780,7 +780,7 @@
   }
 }
 
-:global(html:root[data-store-device='true'] :is([role='dialog'], [role='alertdialog'], [data-design-part='drawer'])) {
+:global(html:root[data-store-device='true']):has(.root) :global(:is([role='dialog'], [role='alertdialog'], [data-design-part='drawer'])) {
   --control-h: 44px;
   --tpl-field-h: 44px;
   --text-nano: 14px;
@@ -792,7 +792,7 @@
   --polish-text-support: 14px;
 }
 
-:global(html:root[data-store-device='true'] [data-design-part='drawer']) {
+:global(html:root[data-store-device='true']):has(.root) :global([data-design-part='drawer']) {
   --detail-title-size: 20px;
   --tpl-badge-h: 24px;
 }

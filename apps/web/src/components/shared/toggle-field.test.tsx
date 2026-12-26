@@ -64,3 +64,32 @@ test('道具の段のスイッチは共通スイッチの役割と切り替え�
   fireEvent.click(sw)
   expect(change).toHaveBeenCalledWith(true)
 })
+
+test('タッチ向けラベル付きスイッチはオン・オフ切り替えと押せない理由の吹き出しを保つ', () => {
+  const change = vi.fn()
+  const { rerender } = render(<ToggleField size="touch" checked={false} onChange={change}>LINEで確認を送る</ToggleField>)
+  const sw = screen.getByRole('switch', { name: 'LINEで確認を送る' })
+  expect(sw.getAttribute('data-size')).toBe('touch')
+  expect(sw.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(sw)
+  expect(change).toHaveBeenCalledWith(true)
+
+  change.mockClear()
+  rerender(
+    <ToggleField
+      size="touch"
+      checked={false}
+      disabled
+      disabledReason="電話予約でLINE連携済みの友だちを選んだときだけ送れます"
+      onChange={change}
+    >
+      LINEで確認を送る
+    </ToggleField>,
+  )
+  const lockedSw = screen.getByRole('switch', { name: 'LINEで確認を送る' })
+  expect(lockedSw.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.focus(lockedSw)
+  expect(screen.getByRole('tooltip').textContent).toBe('電話予約でLINE連携済みの友だちを選んだときだけ送れます')
+  fireEvent.click(lockedSw)
+  expect(change).not.toHaveBeenCalled()
+})

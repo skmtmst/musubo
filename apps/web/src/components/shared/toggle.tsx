@@ -30,7 +30,7 @@ export default function Toggle({
   id?: string
   invalid?: boolean
   checked: boolean
-  size?: 'large' | 'restaurant' | 'toolbar'
+  size?: 'large' | 'restaurant' | 'toolbar' | 'touch'
   /** 消せない項目。オンのまま押せない。 */
   locked?: boolean
   /** 一時的に押せない（保存中など）。見た目のオン・オフはそのまま。 */
@@ -75,8 +75,8 @@ export default function Toggle({
   </>)
 }
 
-/** 道具の段のラベル付きスイッチ。見た目の軌道は共通スイッチのまま、全体の高さを操作高さへそろえる。 */
-function ToolbarToggleField({ id: controlId, children, 'aria-label': label, title, singleLine, className, invalid, checked, locked, disabled, lockedReason, describedBy, onChange }: {
+/** 道具の段・引き出し下部のラベル付きスイッチ。見た目の軌道は共通スイッチのまま、全体の高さを操作高さへそろえる。 */
+function ToolbarToggleField({ id: controlId, children, 'aria-label': label, title, singleLine, className, invalid, checked, locked, disabled, disabledReason, lockedReason, describedBy, onChange, size = 'toolbar' }: {
   id?: string
   children: ReactNode
   'aria-label'?: string
@@ -84,7 +84,9 @@ function ToolbarToggleField({ id: controlId, children, 'aria-label': label, titl
   singleLine?: boolean
   className?: string
   checked: boolean
+  size?: 'toolbar' | 'touch'
   disabled?: boolean
+  disabledReason?: string
   locked?: boolean
   lockedReason?: string
   invalid?: boolean
@@ -94,27 +96,28 @@ function ToolbarToggleField({ id: controlId, children, 'aria-label': label, titl
   const field = useFieldContext()
   const bad = invalid || field?.invalid
   const on = Boolean(locked || checked)
-  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, joinDescribedBy(describedBy, field?.describedBy))
-  const resolvedTitle = title ?? (singleLine && typeof children === 'string' ? children : undefined)
+  const reason = lockedReason || (disabled ? disabledReason : undefined)
+  const lock = usePermissionLockTip<HTMLButtonElement>(reason, joinDescribedBy(describedBy, field?.describedBy))
+  const resolvedTitle = reason ? undefined : (title ?? (singleLine && typeof children === 'string' ? children : undefined))
   return (<>
     <button
       ref={lock.ref}
       id={controlId ?? field?.controlId}
       type="button"
       role="switch"
-      data-size="toolbar"
+      data-size={size}
       aria-invalid={bad || undefined}
-      aria-describedby={joinDescribedBy(describedBy, field?.describedBy)}
+      aria-describedby={lock.handlers?.['aria-describedby'] ?? joinDescribedBy(describedBy, field?.describedBy)}
       aria-checked={on}
       aria-label={label}
       aria-description={locked ? 'この設定はいつもオンで変更できません' : undefined}
-      disabled={locked || disabled}
+      disabled={reason ? false : locked || disabled}
       title={resolvedTitle}
       onClick={onChange ? () => onChange(!checked) : undefined}
       {...lock.handlers}
       className={[styles.toolbarSwitch, singleLine && styles.singleLine, className].filter(Boolean).join(' ')}
     >
-      <span className={[styles.toggle, on && !locked && styles.on, locked && styles.locked].filter(Boolean).join(' ')} data-size="toolbar" aria-hidden="true" />
+      <span className={[styles.toggle, on && !locked && styles.on, locked && styles.locked].filter(Boolean).join(' ')} data-size={size} aria-hidden="true" />
       <span className={styles.toolbarLabel}>{children}</span>
     </button>
     {lock.node}
@@ -132,8 +135,9 @@ export function ToggleField({ id: controlId, children, description, 'aria-label'
   singleLine?: boolean
   className?: string
   checked: boolean
-  size?: 'large' | 'restaurant' | 'toolbar'
+  size?: 'large' | 'restaurant' | 'toolbar' | 'touch'
   disabled?: boolean
+  disabledReason?: string
   locked?: boolean
   lockedReason?: string
   invalid?: boolean
@@ -141,8 +145,8 @@ export function ToggleField({ id: controlId, children, description, 'aria-label'
 }) {
   const id = useId()
   const field = useFieldContext()
-  if (props.size === 'toolbar' && !description) {
-    return <ToolbarToggleField id={controlId} aria-label={label} title={title} singleLine={singleLine} className={className} {...props}>{children}</ToolbarToggleField>
+  if ((props.size === 'toolbar' || props.size === 'touch') && !description) {
+    return <ToolbarToggleField id={controlId} aria-label={label} title={title} singleLine={singleLine} className={className} {...props} size={props.size}>{children}</ToolbarToggleField>
   }
   const switchId = controlId ?? field?.controlId ?? `${id}-switch`
   const descriptionId = `${id}-description`

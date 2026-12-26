@@ -170,3 +170,34 @@ html:root .toggle[data-size='toolbar'] { --toggle-hit-size: var(--control-h); }
 .toolbarSwitch:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
 .toolbarSwitch .toggle { pointer-events: none; }
 .toolbarLabel { white-space: nowrap; }
+
+html:root .toolbarSwitch[data-size='touch'] {
+  gap: var(--space-10);
+  min-height: 46px;
+  height: 46px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-control);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: inherit;
+}
+html:root .toggle[data-size='touch'] {
+  --toggle-width: 46px;
+  --toggle-height: 26px;
+  padding: 0;
+  box-shadow: none;
+}
+html:root .toggle.on[data-size='touch']:not([data-permission-locked]) {
+  background: var(--color-accent-deep);
+  box-shadow: none;
+}
+html:root .toggle[data-size='touch']::after {
+  width: 20px;
+  height: 20px;
+  top: 3px;
+  left: 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+html:root .toggle.on[data-size='touch']::after {
+  transform: translateX(20px);
+}

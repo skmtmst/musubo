@@ -245,6 +245,19 @@ html:root .field[data-leading='body'] { line-height:var(--tpl-inbox-search-text-
 html:root .field[data-leading='field'] { line-height:var(--tpl-field-lh); }
 html:root .single[data-control-height='tall'] { height:calc(var(--tpl-field-h) + var(--space-4)); }
 html:root .single[data-control-height='xl'] { height:calc(var(--tpl-field-h) + var(--space-8)); }
+html:root .single[data-presentation='touch'] {
+  min-height: 46px;
+  height: 46px;
+  padding: 0 var(--space-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: 16px;
+  font-weight: 600;
+}
+html:root .single[data-presentation='touch'][aria-invalid='true'] {
+  border-color: var(--color-danger);
+  box-shadow: inset 0 0 0 1px var(--color-danger);
+}
 html:root .single[data-padding='xs'] { padding:var(--space-6) var(--space-8); }
 html:root .single[data-padding='sm'] { padding:var(--space-6) var(--space-12); }
 html:root .single[data-padding='compact'] { padding:var(--space-8) var(--space-10); }

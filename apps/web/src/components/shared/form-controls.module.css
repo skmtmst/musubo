@@ -216,3 +216,53 @@ html:root .field[data-density='input'][data-field-content-gap] { gap: var(--fiel
 html:root .optional[data-appearance='parentheses'] { padding: 0; margin-left: 0; background: transparent; color: inherit; font-size: inherit; border-radius: 0; }
 
 html:root .field[data-label-size='section'] .label { font-size:13px; font-weight:600; }
+
+.optionalText {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-left: 6px;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+html:root .field[data-label-size='touch'][data-field-content-gap] {
+  gap: var(--field-content-gap);
+}
+html:root .field[data-label-size='touch'] > .labelRow {
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+html:root .field[data-label-size='touch'] > .labelRow > .label {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: inherit;
+  overflow: visible;
+  white-space: normal;
+}
+html:root .field[data-label-size='touch'] > .labelRow > .required {
+  margin-left: 0;
+  padding: 1px var(--space-6);
+  border-radius: var(--space-4);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+}
+html:root .field[data-label-size='touch'] > .labelRow > .optionalText {
+  margin-left: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  color: var(--color-ink-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: inherit;
+}
+html:root .field[data-label-size='touch'] > .error {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--color-danger);
+}
