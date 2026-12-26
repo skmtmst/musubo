@@ -4,7 +4,7 @@ import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { readStoreGroupCard, saveGroupCard, saveStoreRules } from './visit-stamp-group.js';
 import { hasLeftoverRewards } from './visit-stamp-group-leftover.js';
 import { prepareGroupStamp, processGroupStampTransfers } from './visit-stamp-group-transfer.js';
-import { grantStamps, offerStampReward, reconcileStampVisit, saveStampCard, setStampPin, stampWallet, useStampReward } from './visit-stamps.js';
+import { grantStamps, offerStampReward, reconcileStampVisit, reverseStampEntry, saveStampCard, setStampPin, stampWallet, useStampReward } from './visit-stamps.js';
 
 const base: VisitStampSettings = { mode: 'visit', amountUnit: 1000, maxPerVisit: 10, firstVisitBonus: 0, expiryBasis: 'none', expiryMonths: null, timezone: 'Asia/Tokyo', slotCount: 10, multipliers: [], rankMultipliers: [],
   stampInterval: { mode: 'none' }, rewards: [{ id: 'five', name: '5個の特典', stamps: 5 }, { id: 'goal', name: 'ゴール', stamps: 10 }] };
@@ -103,6 +103,17 @@ describe('同じ人', () => {
     expect(await open(id, 'm1', 'main')).toMatchObject({ progress: 8, issuedCardId: both.issuedCardId });
     expect((await open(id, 'c2', 'cafe')).progress).toBe(1);
   });
+});
+
+it('ほかの店で押した分も、その店の記録から取り消せて、残りの数は変わらない', async () => {
+  const { id } = await group(); await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe');
+  await push(id, 'm1', 'main', 3); await push(id, 'c1', 'cafe', 2); await use(id, 'c1', 'cafe', 'five');
+  const entry = (kind: string) => (f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE line_account_id='cafe' AND kind=?").get(kind) as { id: string }).id;
+  await reverseStampEntry(f.db, entry('redeem'), 'a', 'hq', '間違い');
+  expect(status(await open(id, 'm1', 'main'), 5)).toBe('available');
+  await reverseStampEntry(f.db, entry('manual'), 'a', 'hq', '間違い');
+  expect((await open(id, 'm1', 'main')).progress).toBe(3);
+  expect((await open(id, 'c1', 'cafe')).progress).toBe(3);
 });
 
 describe('店ごとの決まり', () => {
