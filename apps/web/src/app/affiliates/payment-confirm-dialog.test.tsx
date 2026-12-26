@@ -214,4 +214,13 @@ describe('NEXT-23: 精算確認の内訳と振込先', () => {
     expect(screen.queryByRole('link', { name: /依頼する/ })).toBeNull()
     expect(screen.getByText(/連絡先がありません/)).toBeTruthy()
   })
+
+  test('精算内訳の形が欠けた成功応答でも落ちずに表示失敗を案内し、確定ボタンを出さない', async () => {
+    fixture.previewImpl = async () => ({ success: true, data: { items: [], total: 0 } })
+    renderDialog({ bankProfileRegistered: true })
+    expect(await screen.findByText('確定する内容を読み込めませんでした')).toBeTruthy()
+    expect(screen.getByText('金額を0とは扱いません。読み直してから確定してください。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+    expect(fixture.confirmCalls).toBe(0)
+  })
 })

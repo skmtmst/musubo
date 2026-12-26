@@ -9,7 +9,7 @@ import { fireEvent, render, screen, cleanup } from '@testing-library/react'
  * 直しを戻す（手書きの div に戻す）と、この試験は赤くなる。
  */
 vi.mock('@/lib/api', () => ({
-  api: { scenarios: { preview: vi.fn(() => new Promise(() => {})) } },
+  api: { scenarios: { preview: vi.fn(() => new Promise(() => {})), moveReferrers: vi.fn(() => new Promise(() => {})) } },
 }))
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) => (
@@ -20,6 +20,7 @@ vi.mock('next/link', () => ({
 }))
 
 import BulkPreviewModal from './bulk-preview-modal'
+import { MoveReferrersNotice } from './scenario-dialogs'
 import { api } from '@/lib/api'
 
 afterEach(() => {
@@ -142,5 +143,28 @@ describe('R237: 一括プレビューは対象版と未反映理由を出す', (
     expect(await screen.findByText('テンプレートの公開版を表示')).toBeTruthy()
     expect(screen.getByText('通の控えを表示（テンプレートが未公開のため）')).toBeTruthy()
     expect(screen.queryByText('通の控えを表示（テンプレートが削除されているため）')).toBeNull()
+  })
+})
+
+describe('応答の形が欠けた成功応答の扱い', () => {
+  it('一括プレビューで steps が欠けた成功応答なら、空扱いにせず失敗案内を出す', async () => {
+    vi.mocked(api.scenarios.preview).mockResolvedValueOnce({
+      success: true,
+      data: { items: [], total: 0 } as never,
+    })
+    render(<BulkPreviewModal open scenarioId="sc-1" onClose={vi.fn()} />)
+    expect(await screen.findByText('プレビューの読み込みに失敗しました。もう一度読み込んでください。')).toBeTruthy()
+    expect(screen.queryByText('ステップがありません')).toBeNull()
+  })
+
+  it('削除確認の移動先参照で items が欠けた成功応答でも落ちずに確認失敗を案内する', async () => {
+    vi.mocked(api.scenarios.moveReferrers).mockResolvedValueOnce({
+      success: true,
+      data: {} as never,
+    })
+    render(<MoveReferrersNotice scenarioId="sc-1" />)
+    expect(
+      await screen.findByText(/終了後の移動先としての利用を確認できませんでした/),
+    ).toBeTruthy()
   })
 })

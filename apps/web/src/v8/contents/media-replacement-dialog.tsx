@@ -108,7 +108,23 @@ export default function MediaReplacementDialog({
     try {
       const response = await api.media.replacementImpact(source.id, id, accountId)
       if (requestRef.current !== request) return
-      if (!response.success) throw new Error(response.error)
+      if (
+        !response.success ||
+        !response.data ||
+        typeof response.data.replacement?.id !== 'string' ||
+        typeof response.data.replacement?.filename !== 'string' ||
+        typeof response.data.revision !== 'string' ||
+        typeof response.data.canReplace !== 'boolean' ||
+        typeof response.data.canPartiallyReplace !== 'boolean' ||
+        typeof response.data.replaceableCount !== 'number' ||
+        !Number.isFinite(response.data.replaceableCount) ||
+        typeof response.data.blockedCount !== 'number' ||
+        !Number.isFinite(response.data.blockedCount) ||
+        !Array.isArray(response.data.references) ||
+        (response.data.blockedCount > 0 && (!response.data.blockedByKind || typeof response.data.blockedByKind !== 'object'))
+      ) {
+        throw new Error(response.success ? 'invalid impact' : response.error)
+      }
       setImpact(response.data)
       setPhase('ready')
     } catch (caught) {

@@ -23,6 +23,35 @@ export const RETRY_OUT_OF_SCOPE_NOTICE = '送った記録の中に食い違い�
 /** 押した時の断りのうち、範囲を読み直して押し直してもらう物。 */
 const isRangeChanged = (caught: unknown) => caught instanceof ApiError && (caught.code === 'BULK_SCOPE_CHANGED' || caught.code === 'VERSION_MISMATCH' || caught.code === 'INVALID_BULK_SCOPE')
 
+const isNonNegativeInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0
+
+function isRetryScope(value: unknown, includeStopped: boolean): boolean {
+  if (!value || typeof value !== 'object') return false
+  const scope = value as Record<string, unknown>
+  return (
+    isNonNegativeInt(scope.expectedCount) &&
+    typeof scope.token === 'string' &&
+    scope.token.length > 0 &&
+    typeof scope.before === 'string' &&
+    scope.before.length > 0 &&
+    scope.includeStopped === includeStopped
+  )
+}
+
+export function isRetryScopeSnapshot(value: unknown): value is BroadcastRetryScopeSnapshot {
+  if (!value || typeof value !== 'object') return false
+  const data = value as Record<string, unknown>
+  if (typeof data.version !== 'number' || !Number.isInteger(data.version) || data.version < 1) return false
+  if (!isNonNegativeInt(data.retryableCount) || !isNonNegativeInt(data.inactiveAccountCount) || !isNonNegativeInt(data.outOfScopeUnsentCount)) return false
+  const breakdown = data.retryBreakdown as Record<string, unknown> | null | undefined
+  if (!breakdown || typeof breakdown !== 'object') return false
+  if (!(['rateLimited', 'stopped', 'interpolation', 'coupon', 'unsent'] as const).every((key) => isNonNegativeInt(breakdown[key]))) return false
+  const scopes = data.retryScopes as Record<string, unknown> | null | undefined
+  if (!scopes || typeof scopes !== 'object') return false
+  return isRetryScope(scopes.all, true) && isRetryScope(scopes.withoutStopped, false)
+}
+
 export function retryDialogCount(range: Range, includeStopped: boolean): number | null {
   if (range.state !== 'ready') return null
   return (includeStopped ? range.value.retryScopes.all : range.value.retryScopes.withoutStopped).expectedCount
@@ -51,7 +80,7 @@ export default function BroadcastRetryDialog({ open, broadcastId, onDone, onCanc
     try {
       const response = await api.broadcasts.retryScope(broadcastId)
       if (id !== readId.current) return
-      setRange(response.success && response.data ? { state: 'ready', value: response.data } : { state: 'error' })
+      setRange(response.success && isRetryScopeSnapshot(response.data) ? { state: 'ready', value: response.data } : { state: 'error' })
     } catch {
       if (id === readId.current) setRange({ state: 'error' })
     }
@@ -97,10 +126,15 @@ export default function BroadcastRetryDialog({ open, broadcastId, onDone, onCanc
   const snapshot = range.state === 'ready' ? range.value : null
   const count = retryDialogCount(range, includeStopped)
   const breakdown = snapshot?.retryBreakdown
+  const hasStoppedOption = (breakdown?.stopped ?? 0) > 0 && !includeStopped
   const description = range.state === 'loading' ? '送り直せる人数を確かめています。'
-    : range.state === 'error' ? '送り直せる人数を確かめられませんでした。閉じて、もう一度開いてください。'
-    : count === 0 ? '送り直せる人はいません。'
+    : range.state === 'error' ? '送り直せる人数を確かめられませんでした。'
+    : count === 0 ? (hasStoppedOption ? '止めた人を除くと、送り直せる人はいません。' : '送り直せる人はいません。')
     : `失敗した人のうち、送り直せる ${formatNumber(count ?? 0)}人へLINEを送ります。送信後は取り消せません。`
+  const disabledReason = range.state === 'loading' ? '確かめ終えるまでお待ちください。'
+    : range.state === 'error' ? '閉じて、もう一度開いてください。'
+    : hasStoppedOption ? '止めた人にも送る場合は、上の項目を選んでください。'
+    : '閉じて宛先の状態を確認してください。'
   return (
     <ConfirmDialog
       open={open}
@@ -108,9 +142,7 @@ export default function BroadcastRetryDialog({ open, broadcastId, onDone, onCanc
       description={description}
       confirmLabel="再送する"
       confirmDisabled={range.state !== 'ready' || count === 0}
-      confirmDisabledReason={range.state === 'loading' ? '送り直せる人数を確かめています。'
-        : range.state === 'error' ? '送り直せる人数を確かめられませんでした。閉じて、もう一度開いてください。'
-        : '送り直せる人はいません。'}
+      confirmDisabledReason={disabledReason}
       busy={busy}
       error={failure ?? (changed && range.state === 'ready' ? RETRY_CHANGED_NOTICE : undefined)}
       onConfirm={confirm}

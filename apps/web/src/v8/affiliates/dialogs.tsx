@@ -76,7 +76,18 @@ export function AffiliateArchiveDialog({
         api.affiliates.get(target.id).catch(() => null),
       ])
       if (scopeRef.current !== scope || scope?.stale) return
-      if (!response.success) throw new Error(response.error)
+      if (
+        !response.success ||
+        !response.data ||
+        typeof response.data.activeLinks !== 'number' ||
+        !Number.isFinite(response.data.activeLinks) ||
+        typeof response.data.unsettledReward !== 'number' ||
+        !Number.isFinite(response.data.unsettledReward) ||
+        typeof response.data.pendingConversions !== 'number' ||
+        !Number.isFinite(response.data.pendingConversions)
+      ) {
+        throw new Error(response.success ? 'invalid impact' : response.error)
+      }
       loadedScopeRef.current = scope
       setTargetAccountId(detail?.success ? detail.data.lineAccountId ?? null : null)
       setImpact(response.data)
@@ -250,7 +261,17 @@ export function AffiliatePaymentConfirmDialog({
     try {
       const response = await api.affiliates.paymentPreview(targetId, accountId)
       if (session.current !== opened || opened.invalid) return
-      if (!response.success) throw new Error(response.error)
+      if (
+        !response.success ||
+        !response.data ||
+        typeof response.data.amount !== 'number' ||
+        !Number.isFinite(response.data.amount) ||
+        typeof response.data.conversionCount !== 'number' ||
+        !Number.isFinite(response.data.conversionCount) ||
+        !Array.isArray(response.data.breakdown)
+      ) {
+        throw new Error(response.success ? 'invalid preview' : response.error)
+      }
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
     } catch (saveFailure) {

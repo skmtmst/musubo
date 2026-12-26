@@ -49,7 +49,9 @@ describe('再送の窓の範囲', () => {
     renderDialog()
     expect(fixture.retryScope).toHaveBeenCalledTimes(1)
     expect(fixture.retryScope).toHaveBeenCalledWith('b1')
-    expect(screen.getAllByText('送り直せる人数を確かめています。').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('送り直せる人数を確かめています。')).toHaveLength(1)
+    expect(screen.getByText('確かめ終えるまでお待ちください。')).toBeTruthy()
+    expect(screen.getByRole('dialog').textContent).not.toContain('送り直します')
     await press()
     expect(fixture.retryFailed).not.toHaveBeenCalled()
     await act(async () => { resolve(ok(snapshot())) })
@@ -80,10 +82,29 @@ describe('再送の窓の範囲', () => {
     expect(dialogText()).not.toContain('要確認：')
   })
 
-  it('範囲を読めなかった時は送らず、理由を出す', async () => {
+  it('範囲を読めなかった時は「送り直します」と言い切らず、状態と操作案内を重複なく出す', async () => {
     fixture.retryScope.mockRejectedValue(new Error('network'))
     renderDialog()
-    await screen.findAllByText('送り直せる人数を確かめられませんでした。閉じて、もう一度開いてください。')
+    expect(await screen.findAllByText('送り直せる人数を確かめられませんでした。')).toHaveLength(1)
+    expect(screen.getByText('閉じて、もう一度開いてください。')).toBeTruthy()
+    const text = screen.getByRole('dialog').textContent ?? ''
+    expect(text).not.toContain('送り直します')
+    expect(text.match(/確かめられませんでした/g)).toHaveLength(1)
+    await press()
+    expect(fixture.retryFailed).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['一覧の既定形', { items: [], total: 0 }],
+    ['withoutStopped 欠落', { ...snapshot(), retryScopes: { all: snapshot().retryScopes.all } }],
+    ['人数が数値でない', { ...snapshot(), retryScopes: { ...snapshot().retryScopes, withoutStopped: { ...snapshot().retryScopes.withoutStopped, expectedCount: Number.NaN } } }],
+    ['合言葉が空', { ...snapshot(), retryScopes: { ...snapshot().retryScopes, withoutStopped: { ...snapshot().retryScopes.withoutStopped, token: '' } } }],
+  ])('応答の形が欠けた成功応答（%s）でも落ちずに理由を出し、送らない', async (_label, broken) => {
+    fixture.retryScope.mockResolvedValue({ success: true, data: broken as never })
+    renderDialog()
+    expect(await screen.findAllByText('送り直せる人数を確かめられませんでした。')).toHaveLength(1)
+    expect(screen.getByText('閉じて、もう一度開いてください。')).toBeTruthy()
+    expect(screen.getByRole('dialog').textContent).not.toContain('送り直します')
     await press()
     expect(fixture.retryFailed).not.toHaveBeenCalled()
   })
@@ -120,12 +141,27 @@ describe('再送の窓の範囲', () => {
     expect(onDone).toHaveBeenCalledWith('3人に送り直しを始めました。停止中の店の2人には送っていません。')
   })
 
-  it('送り直せる人が0人なら押せない', async () => {
+  it('送り直せる人が0人なら「送り直します」と言わず、0人の説明と閉じる案内を重複なく出す', async () => {
     fixture.retryScope.mockResolvedValue(ok(snapshot({ withoutStopped: 0, all: 0, rateLimited: 0 })))
     renderDialog()
-    await screen.findAllByText('送り直せる人はいません。')
+    expect(await screen.findAllByText('送り直せる人はいません。')).toHaveLength(1)
+    expect(screen.getByText('閉じて宛先の状態を確認してください。')).toBeTruthy()
+    const text = screen.getByRole('dialog').textContent ?? ''
+    expect(text).not.toContain('送り直します')
+    expect(text.match(/送り直せる人はいません/g)).toHaveLength(1)
     await press()
     expect(fixture.retryFailed).not.toHaveBeenCalled()
+  })
+
+  it('止めた人だけが残っている時は0人の内訳と選択案内を出し、選ぶと送れる説明に変わる', async () => {
+    fixture.retryScope.mockResolvedValue(ok(snapshot({ withoutStopped: 0, all: 2, stopped: 2, rateLimited: 0 })))
+    renderDialog()
+    expect(await screen.findByText('止めた人を除くと、送り直せる人はいません。')).toBeTruthy()
+    expect(screen.getByText('止めた人にも送る場合は、上の項目を選んでください。')).toBeTruthy()
+    expect(screen.getByRole('dialog').textContent).not.toContain('送り直します')
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: /止めたので送らなかった 2人にも送る/ })) })
+    expect(screen.getByText(/送り直せる 2人へLINEを送ります/)).toBeTruthy()
+    expect(confirmButton().disabled).toBe(false)
   })
 })
 
