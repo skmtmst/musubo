@@ -860,6 +860,7 @@ function HqBroadcastDetailBody() {
           confirmLabel={confirmText[ask.kind].label}
           destructive={ask.kind === 'cancel' || ask.kind === 'stop'}
           warning={ask.kind === 'send'}
+          headerIconTone={(ask.kind === 'retry' || ask.kind === 'retry-all') && retryCount === null ? 'danger' : undefined}
           busy={busy}
           onConfirm={ask.kind !== 'send' || (confirmedAudiences && sendPreview && (gate !== 'single' || (confirmCount.trim() !== '' && Number(confirmCount) === sendPreview.data.recipients))) ? () => act() : undefined}
           error={error || undefined}

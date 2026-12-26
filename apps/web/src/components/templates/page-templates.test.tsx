@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CreatePage, DetailColumns, ListPage, SettingsPage } from '.'
 import { useState } from 'react'
 import { PageFrame } from './page-frame'
+import PageLoadFrame from './page-load-frame'
+import ListState from '@/components/shared/list-state'
+import TargetMissing from '@/components/shared/target-missing'
 
 afterEach(cleanup)
 describe('V8 の型へ渡す操作', () => {
@@ -136,5 +139,25 @@ describe('V8 の型へ渡す操作', () => {
     fireEvent.click(saveButton)
     expect(save).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '削除する' }).parentElement).not.toBe(saveButton.parentElement)
+  })
+  it('PageLoadFrame は見出しの下に専用の内側余白領域を置き、失敗や読込中の1枚を収める', () => {
+    const { container, rerender } = render(
+      <PageLoadFrame title="定期レポートを直す">
+        <ListState kind="error" title="表示できませんでした" onRetry={vi.fn()} />
+      </PageLoadFrame>,
+    )
+    const frame = () => container.querySelector('[data-page-template="detail"]')!
+    const body = () => frame().querySelector('[data-template-region="load-body"]')!
+    expect(frame().getAttribute('data-frame-height')).toBe('content')
+    expect(frame().querySelector('[data-template-region="heading"]')?.textContent).toContain('定期レポートを直す')
+    expect(body()).toBeTruthy()
+    expect(body().querySelector('[data-list-state="error"] [data-target-missing="error"]')).toBeTruthy()
+
+    rerender(
+      <PageLoadFrame title="定期レポートを直す">
+        <TargetMissing kind="forbidden" title="この画面を見る権限がありません" description="管理者に頼んでください。" />
+      </PageLoadFrame>,
+    )
+    expect(body().querySelector('[data-target-missing="forbidden"]')).toBeTruthy()
   })
 })

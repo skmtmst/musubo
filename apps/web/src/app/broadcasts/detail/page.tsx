@@ -79,9 +79,9 @@ function BroadcastDetailInner() {
   const [approvalState, setApprovalState] = useState<BroadcastApprovalState | null>(null)
   const [approvalCandidates, setApprovalCandidates] = useState<BroadcastApprovalCandidate[]>([])
   const [approvalBusy, setApprovalBusy] = useState(false)
+  const [approvalMessage, setApprovalMessage] = useState<string | null>(null)
   const [approvalReloadFailed, setApprovalReloadFailed] = useState(false)
   const [approvalReloading, setApprovalReloading] = useState(false)
-  const [approvalMessage, setApprovalMessage] = useState<string | null>(null)
   const approvalStepUp = useBroadcastStepUp()
   useEffect(() => approvalStepUp.cancel, [id, selectedAccountId, approvalStepUp.cancel])
   // 承認の依頼を出し直すときの入力（差し戻し・期限切れのあと）。
@@ -289,12 +289,13 @@ function BroadcastDetailInner() {
    */
   useEffect(() => {
     if (!id || loadState !== 'ready') return
+    let active = true
     const recheck = () => {
       if (document.visibilityState !== 'visible') return
       void (async () => {
         try {
           const detail = await api.broadcasts.get(id)
-          if (!detail.success) return
+          if (!active || !detail.success || detail.data.id !== id) return
           const shown = shownVersionRef.current
           const latest = detail.data.version ?? null
           if (shown !== null && latest !== null && latest !== shown) {
@@ -309,6 +310,7 @@ function BroadcastDetailInner() {
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', recheck)
     return () => {
+      active = false
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', recheck)
     }
@@ -578,10 +580,10 @@ function BroadcastDetailInner() {
           approval={{
             state: approvalState,
             busy: approvalBusy,
+            message: approvalMessage,
             reloadFailed: approvalReloadFailed,
             reloading: approvalReloading,
             onReload: handleApprovalReload,
-            message: approvalMessage,
             requesterName: approvalRequesterName,
             approverName: approvalApproverName,
             candidates: approvalCandidates,

@@ -141,10 +141,10 @@ export interface BroadcastDetailProps {
   approval: {
     state: BroadcastApprovalState | null
     busy: boolean
+    message: string | null
     reloadFailed?: boolean
     reloading?: boolean
     onReload?: () => void | Promise<unknown>
-    message: string | null
     requesterName: string | null
     approverName: string | null
     candidates: BroadcastApprovalCandidate[]

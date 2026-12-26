@@ -307,6 +307,63 @@ test('読み込み失敗の1枚（PageLoadFrame 内の ListState）は権限な�
       assert.equal(serverError.box.left, 24, `500 left ${width}`)
       assert.equal(serverError.box.right, 24, `500 right ${width}`)
       assert.deepEqual(serverError.box, forbidden.box, `500 と 403 の左右余白一致 ${width}`)
+
+      const wrappedPage = await openPage(browser, {
+        baseUrl,
+        route: '/webhooks/edit?id=wh-1',
+        width,
+        settleMs: 600,
+        apiFetch: async (method, path) => {
+          if (method === 'GET' && path.startsWith('/api/staff/me')) {
+            return {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                success: true,
+                data: {
+                  id: 'staff-view',
+                  name: '閲覧担当',
+                  role: 'staff',
+                  accountScope: 'all',
+                  permissions: ['webhooks', '/webhooks'],
+                  permissionViewKeys: ['webhooks', '/webhooks'],
+                },
+              }),
+            }
+          }
+          if (method === 'GET' && path.includes('/webhooks') && path.includes('wh-1')) {
+            return {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                success: true,
+                data: { id: 'wh-1', name: 'Slack通知', url: 'https://hooks.example.com', eventTypes: ['friend.added'], maxRetries: 3, isActive: true },
+              }),
+            }
+          }
+          return mockFetch(method, path)
+        },
+      })
+      try {
+        await wrappedPage.evaluate(() => {
+          localStorage.setItem('lh_staff_role', 'staff')
+          localStorage.setItem('lh_staff_permissions', JSON.stringify(['webhooks', '/webhooks']))
+          localStorage.setItem('lh_staff_view_permissions', JSON.stringify(['webhooks', '/webhooks']))
+        })
+        await wrappedPage.reload({ waitUntil: 'domcontentloaded' })
+        await wrappedPage.waitForSelector('[data-page-template] [data-design-part="notice"]')
+        const noticeBox = await wrappedPage.evaluate(() => {
+          const frame = document.querySelector('[data-page-template]')
+          const notice = frame.querySelector('[data-design-part="notice"]')
+          const f = frame.getBoundingClientRect()
+          const n = notice.getBoundingClientRect()
+          return { left: Math.round(n.left - f.left), right: Math.round(f.right - n.right) }
+        })
+        assert.deepEqual(noticeBox, { left: 24, right: 24 }, `PageLoadFrame wrapped notice ${width}`)
+        assert.deepEqual(await wrappedPage.evaluate(scan), [], `PageLoadFrame wrapped findings ${width}`)
+      } finally {
+        await wrappedPage.close()
+      }
     }
   } finally {
     await browser.close()

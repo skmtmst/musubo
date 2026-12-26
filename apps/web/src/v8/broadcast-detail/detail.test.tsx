@@ -738,3 +738,25 @@ describe('訂正の下書きへの導線',()=>{
   expect(buttonText('訂正を送る')).toBeUndefined();
  });
 });
+
+it('承認状態の読み直し失敗時に失敗の知らせと「読み直す」を出し、押すと再読み込みを呼ぶ', async () => {
+  const onApprovalReload = vi.fn()
+  await render(
+    <BroadcastDetail
+      {...detailProps({
+        broadcast: broadcast({ status: 'scheduled', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+        approval: {
+          ...approvalProps(),
+          reloadFailed: true,
+          onReload: onApprovalReload,
+        } as BroadcastDetailProps['approval'],
+      })}
+    />,
+  )
+  const notice = host.querySelector('[data-design-part="notice"][data-tone="danger"]')
+  expect(notice?.textContent).toContain('承認の状態を読み直せませんでした')
+  const retry = buttonText('読み直す')
+  expect(retry).toBeTruthy()
+  await act(async () => { retry!.click() })
+  expect(onApprovalReload).toHaveBeenCalledTimes(1)
+})
