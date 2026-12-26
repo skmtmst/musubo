@@ -25,9 +25,9 @@ const RESTAURANT_SITES: ConnectionGenre = { title: '予約サイト', services: 
 ] }
 
 const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', services: [
-  { key: 'hotpepper-beauty', name: 'ホットペッパービューティー', note: '予約の重なりを防ぎます', icon: 'hotpepper-beauty', href: '/booking/menus/settings?tab=channels' },
-  { key: 'epark', name: 'EPARK', note: '予約のお知らせメールを読みます', icon: 'epark', href: '/booking/menus/settings?tab=channels' },
-  { key: 'google-calendar', name: 'Google カレンダー', note: 'スタッフの予定と重ならないようにします', icon: 'google-calendar', href: '/booking/menus/settings?tab=channels' },
+  { key: 'hotpepper-beauty', name: 'ホットペッパービューティー', note: '予約の重なりを防ぎます', icon: 'hotpepper-beauty', href: '/booking/menus?tab=channels' },
+  { key: 'epark', name: 'EPARK', note: '予約のお知らせメールを読みます', icon: 'epark', href: '/booking/menus?tab=channels' },
+  { key: 'google-calendar', name: 'Google カレンダー', note: 'スタッフの予定と重ならないようにします', icon: 'google-calendar', href: '/booking/menus?tab=channels' },
 ] }
 
 const COMMON: ConnectionGenre[] = [
