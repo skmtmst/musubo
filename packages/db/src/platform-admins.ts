@@ -216,6 +216,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'tenant.status.change',
   'retention.counts.view',
   'retention.email.review',
+  'retention.email.unreview',
   'retention.email.view',
   'tenant.feature_packs.change',
   'tenant.musubo_pricing.switch',

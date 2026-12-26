@@ -128,11 +128,11 @@ test('一般のownerと閲覧のみは件数・原文・確認印を操作でき
 test('一覧は個人情報を出さず、未確認と14日以内の件数を返し、確認印を再読込できる',async()=>{
  seedOperator();email('soon','key','2030-03-10');email('later','key2','2030-05-20');
  const {unattributedEmailSummary}=await import('./unattributed.js');
- expect(await unattributedEmailSummary(fixture.db,now)).toEqual({unreviewed:2,expiringSoon:1});
+ expect(await unattributedEmailSummary(fixture.db,now)).toEqual({unreviewed:2,expiringSoon:1,reviewed:0,total:2});
  const response=await app().request('/api/ops/retention/unattributed',{},env());
  expect(response.status).toBe(200);const body=await response.text();expect(body).not.toContain('private');expect(body).not.toContain('key2');expect(JSON.parse(body).data.items.every((item:{subject:string})=>item.subject==='●●')).toBe(true);
  expect((await app().request('/api/ops/retention/unattributed/soon/review',{method:'POST'},env())).status).toBe(200);
- expect(await unattributedEmailSummary(fixture.db,now)).toEqual({unreviewed:1,expiringSoon:1});
+ expect(await unattributedEmailSummary(fixture.db,now)).toEqual({unreviewed:1,expiringSoon:0,reviewed:1,total:2});
  fixture.raw.exec("DELETE FROM rt_inbound_emails WHERE id='soon'");
  expect(fixture.raw.prepare('SELECT COUNT(*) n FROM rt_unattributed_email_reviews').get()).toEqual({n:0});
 });
@@ -153,7 +153,7 @@ test('本人確認済みの原文閲覧は理由なしで監査し、件名と�
  const request={headers:{Cookie:'lh_admin_session=session'}};
  const response=await app().request('/api/ops/retention/unattributed/x/headers',request,{...env(),RAW_MAIL:{get}} as unknown as Env['Bindings']);
  expect(response.status).toBe(200);expect(response.headers.get('Cache-Control')).toBe('no-store');
- expect(await response.json()).toEqual({success:true,data:{subject:'private subject',sender:'private@example.test',bodyText:'private body',bodyTruncated:false,bodyUnavailableReason:null}});
+ expect(await response.json()).toEqual({success:true,data:{subject:'private subject',sender:'private@example.test',recipient:null,bodyText:'private body',bodyTruncated:false,bodyUnavailableReason:null}});
  expect(fixture.raw.prepare("SELECT reason,detail FROM platform_audit_logs WHERE action='retention.email.view'").get()).toEqual({reason:null,detail:'{"emailId":"x"}'});
  fixture.raw.exec("CREATE TRIGGER deny_view BEFORE INSERT ON platform_audit_logs BEGIN SELECT RAISE(ABORT,'audit failed'); END");
  get.mockClear();
