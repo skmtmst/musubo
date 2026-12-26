@@ -94,13 +94,13 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`文書の題
     }, ({ '/conversions': '/affiliates', '/m': '/m/chats', '/booking/staff/shifts': '/booking/menus' })[new URL(route, base).pathname] ?? new URL(route, base).pathname)
     if (!process.env.TITLE_ROUTES || process.env.TITLE_SPA === '1') {
       await observe('再表示 テンプレート', () => page.goto(base + '/templates', { waitUntil: 'domcontentloaded' }), '/templates')
-      for (const path of ['/settings/customer-look', '/ec-commerce']) await observe(`SPA ${path}`, async () => {
+      for (const path of ['/settings/customer-look', '/settings/connections']) await observe(`SPA ${path}`, async () => {
         // 白い板が狭いと設定の目次は畳まれる。実際の入口から開いて移動する。
-        if (path === '/ec-commerce') {
+        if (path === '/settings/connections') {
           const toggle = page.getByRole('button', { name: '設定内の移動', exact: true })
           if (await toggle.isVisible()) await toggle.click()
         }
-        const link = path.startsWith('/settings/')
+        const link = path === '/settings/customer-look'
           ? page.locator('aside:has(nav[data-sidebar-scroll]):visible').locator(`a[href="${path}"]`).first()
           : page.getByRole('navigation', { name: '設定の中のメニュー', exact: true }).locator(`a[href="${path}"]`).first()
         await link.waitFor({ state: 'visible' })

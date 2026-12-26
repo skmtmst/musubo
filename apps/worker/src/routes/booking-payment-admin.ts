@@ -8,6 +8,7 @@ import { paymentCsv, paymentRecordFilter, paymentRecords, paymentSummary, staffT
 import { startBookingPayment } from './booking-payments.js';
 import { paymentSettingResponse } from './booking-payment-settings.js';
 import { paymentEvent, paymentEventFilter, paymentEventList, processPaymentEvent } from '../features/booking/booking-payment-events/index.js';
+import { stripeConnectReady } from '../features/booking/booking-stripe-connect/index.js';
 import { registerStripeConnectRoutes } from './booking-stripe-connect.js';
 
 export const bookingPaymentAdmin = new Hono<Env>();
@@ -55,7 +56,7 @@ bookingPaymentAdmin.get('/api/booking/admin/payment-connection',guard(),async c 
     FROM booking_payment_connections WHERE line_account_id=? AND provider='stripe'`)
     .bind(c.req.query('account_id')!.trim()).first<{provider_account_id:string;test_mode:number;connected_at:string;disconnected_at:string|null}>();
   const connected=Boolean(row && !row.disconnected_at);
-  return c.json({success:true,data:{connected,testMode:row?Boolean(row.test_mode):true,
+  return c.json({success:true,data:{ready:stripeConnectReady(c.env),connected,testMode:row?Boolean(row.test_mode):true,
     accountIdTail:connected?row!.provider_account_id.slice(-4):null,connectedAt:connected?row!.connected_at:null,dashboardUrl:null}});
 });
 bookingPaymentAdmin.get('/api/booking/admin/menu-payments',guard(),async c => {

@@ -1,0 +1,71 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { SettingsPage } from '@/components/templates'
+import SettingsInnerNav from '@/components/layout/settings-inner-nav'
+import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { useAccount } from '@/contexts/account-context'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { useBookingMediaStoreSelection } from '../booking-media/use-store-selection'
+import BookingSiteConnect from './booking-site-connect'
+import { connectionGenres } from './catalog'
+import ConnectionList, { type ConnectionState } from './list'
+import { useServiceStates } from './use-service-states'
+import { useBookingSites, type BookingSite } from './use-booking-sites'
+import StoreChoice from './store-choice'
+import StripeConnect from './stripe-connect'
+import styles from './connections.module.css'
+
+const siteState = (site: BookingSite): ConnectionState => site.paused ? 'paused' : site.connected ? 'on' : site.started ? 'started' : 'off'
+const SITE_CODES = ['tabelog', 'hotpepper', 'gurunavi', 'ikyu', 'retty']
+
+/** 使える店だけに出す行。使えると分かるまで出さない。 */
+const WAIT_CODES = ['stripe', 'hotpepper-beauty', 'epark', 'google-calendar']
+
+/** 設定 › 連携。つなげるサービスを1つずつ並べ、［連携］からつなぎ始める。 */
+export default function ConnectionsScreen() {
+  usePageTitle('連携')
+  usePageCrumbs([{ label: '設定', href: '/settings/customer-look' }])
+  const { selectedAccountId } = useAccount()
+  const style = useAccountStyle(selectedAccountId)
+  const restaurant = style.data?.style === 'restaurant'
+  const store = useBookingMediaStoreSelection(restaurant ? selectedAccountId : null)
+  const router = useRouter()
+  const canManage = canManageRole(useStaffRole())
+  const lockedReason = usePermissionLockReason(canManage, 'manager')
+  const { sites, failed, refresh } = useBookingSites(selectedAccountId, store.id)
+  const services = useServiceStates(selectedAccountId, canManage, style.data?.styleSelected === true ? style.data.style : null)
+  const { stripe } = services
+  const returned = useSearchParams().get('stripe')
+  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : null)
+  const target = sites?.find((site) => site.code === open)
+  const siteStates = sites ? Object.fromEntries(sites.map((site) => [site.code, siteState(site)]))
+    : Object.fromEntries(SITE_CODES.map((code) => [code, failed || store.status === 'error' ? 'unknown' as const : store.status === 'ready' && !store.id ? 'off' as const : 'loading' as const]))
+  const hidden = (key: string) => services.states[key] === 'hidden' || (WAIT_CODES.includes(key) && !services.states[key])
+  const states: Record<string, ConnectionState> = {
+    ...(canManage ? {} : { claude: 'off', chatgpt: 'off' }),
+    ...Object.fromEntries(Object.entries(services.states).filter((entry): entry is [string, ConnectionState] => entry[1] !== 'hidden')),
+    ...siteStates,
+  }
+  const choosingStore = open !== null && SITE_CODES.includes(open) && store.status === 'ready' && !store.id
+  const openService = (key: string) => {
+    if (!canManage && states[key] !== 'on') return
+    if (states[key] === 'paused') router.push('/settings/booking-media')
+    else setOpen(key)
+  }
+  const closeStripe = () => {
+    setOpen(null)
+    if (returned) router.replace('/settings/connections', { scroll: false })
+  }
+  return (
+    <SettingsPage layout="narrow-nav" title="連携" help="ほかのサービスとつなぎます。［連携］を押すと、つなぎ方を順に案内します。" navigation={<SettingsInnerNav inline />}>
+      <div className={styles.body}><ConnectionList genres={connectionGenres({ restaurant, ecShop: services.ecShop, hidden })} states={states} onOpen={openService} onReload={() => { refresh(); services.refresh() }} lockedReason={lockedReason} /></div>
+      {choosingStore ? <StoreChoice stores={store.stores} onChoose={store.choose} onClose={() => setOpen(null)} /> : null}
+      {target && selectedAccountId ? <BookingSiteConnect key={target.code} accountId={selectedAccountId} storeId={store.id} site={target} onRefresh={refresh} onClose={() => setOpen(null)} /> : null}
+      {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
+    </SettingsPage>
+  )
+}

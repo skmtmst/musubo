@@ -46,7 +46,7 @@ function Message({ message, onAct }: { message: ChatMessage; onAct: PanelChat['a
       {message.options ? (
         <div className={styles.options} data-pair={message.pair || undefined}>
           {message.options.map((option) => (
-            <Button key={option.label} variant={option.primary ? 'primary' : 'secondary'} align={option.primary || message.pair ? undefined : 'start'} className={styles.option} onClick={() => onAct(option.action, option.label)}>
+            <Button key={option.label} variant={option.primary ? 'primary' : 'secondary'} align={option.primary || message.pair ? undefined : 'start'} presentation="talk-choice" className={styles.option} onClick={() => onAct(option.action, option.label)}>
               {option.label}
             </Button>
           ))}
