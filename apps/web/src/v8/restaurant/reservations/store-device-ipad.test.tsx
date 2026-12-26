@@ -372,8 +372,9 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     expect(within(nav).queryByText(/準備中/)).toBeNull()
     expect(within(nav).getByRole('button', { name: /担当を切り替える/ })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: '画面をロック' })).toBeTruthy()
-    expect(within(nav).queryByRole('button', { name: /来店スタンプ/ })).toBeNull()
-    expect(within(nav).queryByRole('button', { name: /クーポン/ })).toBeNull()
+    expect(within(nav).getByRole('button', { name: '来店スタンプ' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: 'クーポン' })).toBeTruthy()
+    expect(within(nav).queryByText(/設定|配信|売上/)).toBeNull()
 
     fireEvent.click(within(nav).getByRole('button', { name: 'ログアウト' }))
     expect(mockLogout).toHaveBeenCalledWith('/login')

@@ -7,7 +7,7 @@ import {
   STORE_DEVICE_PERMISSION_KEY,
   computeStoreDeviceSessionExpiryMs,
 } from '@line-crm/shared'
-import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, TriangleAlert, User, X } from 'lucide-react'
+import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, Stamp, Ticket, TriangleAlert, User, X } from 'lucide-react'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import EntitySelect from '@/components/shared/entity-select'
@@ -403,6 +403,9 @@ export default function StoreDeviceShell({
   const displayStoreName = chrome.storeName || selectedAccount?.name || '店舗端末'
   const onReservationsPage =
     pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/')
+  const onVisitStampsPage = pathname === '/visit-stamps' || pathname.startsWith('/visit-stamps/')
+  const onCouponsPage = pathname === '/coupons' || pathname.startsWith('/coupons/')
+  const mainLabel = onVisitStampsPage ? '来店スタンプの内容' : onCouponsPage ? 'クーポンの内容' : '予約台帳の内容'
 
   const handleLogout = async () => {
     if (loggingOut) return
@@ -658,7 +661,7 @@ export default function StoreDeviceShell({
         </Notice>
       ) : null}
 
-      <main id="main-content" tabIndex={-1} aria-label="予約台帳の内容" className={styles.main}>
+      <main id="main-content" tabIndex={-1} aria-label={mainLabel} className={styles.main}>
         {children}
       </main>
 
@@ -702,6 +705,34 @@ export default function StoreDeviceShell({
               >
                 <Calendar size={20} aria-hidden="true" />
                 <span>予約台帳</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                aria-current={onVisitStampsPage ? 'page' : undefined}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (!onVisitStampsPage) {
+                    router.push('/visit-stamps')
+                  }
+                }}
+              >
+                <Stamp size={20} aria-hidden="true" />
+                <span>来店スタンプ</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                aria-current={onCouponsPage ? 'page' : undefined}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (!onCouponsPage) {
+                    router.push('/coupons')
+                  }
+                }}
+              >
+                <Ticket size={20} aria-hidden="true" />
+                <span>クーポン</span>
               </button>
             </div>
             <div className={styles.menuFoot}>

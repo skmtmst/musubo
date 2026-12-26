@@ -79,6 +79,8 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { cardCreateKey, classifyReply, forgetCardCreateKey, readUnsettledWrite, settleCardCreateKey, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 import { CardSaveNotice, UnsettledNotice, reloadPage, type CardSaveState } from './unsettled-notice'
 import Toggle from '@/components/shared/toggle'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import StoreDeviceVisitStamps from './store-device-visit-stamps'
 
 /*
  * ★V8 来店スタンプ（G-8a〜a3）。マイル（オンライン・特定の動き）とは別のスタンプカード。
@@ -1245,5 +1247,7 @@ function VisitStampsForStore() {
 }
 
 export default function VisitStampsV8() {
+  const isStoreDevice = useIsStoreDevice()
+  if (isStoreDevice) return <StoreDeviceVisitStamps />
   return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><StampsWaiting settings preview><ListState kind="loading" /></StampsWaiting></PageFrame>}><VisitStampsForStore /></Suspense>
 }
