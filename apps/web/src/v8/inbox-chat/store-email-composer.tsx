@@ -53,7 +53,7 @@ export default function StoreEmailComposer({ accountId, threadId, scope, custome
   return (
     <InboxComposer>
       {reply.differsFromSender ? <Notice tone="warn" compact message={`差出人とは別のアドレス（${reply.recipientEmail}）に返信します。心当たりのないメールの時は、返信しないでください。`} /> : null}
-      {error ? <Notice tone="danger" role="alert" message={error} /> : null}
+      {error ? <Notice tone={error === FAILURES.SENDING ? 'warn' : 'danger'} role="alert" message={error} /> : null}
       <InboxComposerTools>
         <InboxToolButton type="button" disabled={sending} lockedReason={lockedReason} onClick={() => setPicking(true)}><FileText size={16} aria-hidden="true" />テンプレートを選択</InboxToolButton>
       </InboxComposerTools>
