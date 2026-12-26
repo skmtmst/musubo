@@ -2,6 +2,7 @@ import { dbTableExists, jstNow } from '../utils.js';
 import { type MileageLedgerEntry, type MileageAdjustmentResult, type PostMileageAdjustmentInput, type AdjustmentLotConsumption } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram } from './program.js';
 import { FRIEND_WALLET_SCOPE_SQL } from './wallet.js';
+import { grantLotWrite, writeWithLotPlan, type SqlPart } from './reversal-lots.js';
 import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortfall, MileageAdjustmentError, adjustmentLotSpendOrderSql, lotRepairLiveExcessGateSql, recordLotConsumed } from './adjustments-lots.js';
 
 
@@ -78,8 +79,7 @@ export async function postMileageAdjustment(
     }
   }
 
-  const statements: D1PreparedStatement[] = [
-    db.prepare(
+  const insertAdjustment = (also?: SqlPart) => db.prepare(
       `WITH identity AS (
          SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?
        ), wallet AS (
@@ -101,7 +101,7 @@ export async function postMileageAdjustment(
                           '$.balanceAfter', wallet.available + ?),
               ?, ?
          FROM identity CROSS JOIN wallet
-        WHERE ? > 0 OR wallet.available + ? >= 0`,
+        WHERE (? > 0 OR wallet.available + ? >= 0)${also ? ` AND ${also.sql}` : ''}`,
     ).bind(
       input.friendId,
       input.lineAccountId,
@@ -118,8 +118,25 @@ export async function postMileageAdjustment(
       now,
       input.amount,
       input.amount,
-    ),
-  ];
+      ...(also?.binds ?? []),
+    );
+  if (input.amount > 0) {
+    // 足す調整の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
+    const beneficiaryKey = friend.user_id ? `user:${friend.user_id}` : `friend:${friend.id}`;
+    const findOwn = () => db.prepare(`SELECT id FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
+      .bind(programId, input.idempotencyKey).first<{ id: string }>();
+    await writeWithLotPlan(db, async () => {
+      const lots = await grantLotWrite(db, { lotId: id, programId, beneficiaryKey, amount: input.amount });
+      return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements] };
+    }, async () => (await findOwn()) !== null);
+    const own = await findOwn();
+    if (own) {
+      const inserted = await db.prepare(`SELECT * FROM mileage_ledger WHERE id = ?`).bind(own.id).first<MileageLedgerEntry>();
+      if (inserted) return adjustmentResult(inserted, fingerprint, own.id !== id);
+    }
+    throw new MileageAdjustmentError('insufficient_balance');
+  }
+  const statements: D1PreparedStatement[] = [insertAdjustment()];
   for (const spend of lotSpends) {
     statements.push(
       db.prepare(

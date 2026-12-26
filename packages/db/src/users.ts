@@ -1,4 +1,5 @@
 import { jstNow } from './utils.js';
+import { settleOpenShortfalls } from './mileage/index.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 // =============================================================================
 // Users — Internal UUID Cross-Account System
@@ -331,6 +332,8 @@ export async function linkFriendToUser(
       ).bind(userKey, userId, now, friendKey),
       db.prepare(`DELETE FROM mileage_wallets WHERE beneficiary_key = ?`).bind(friendKey),
     ]);
+    // 別々だった2人の山と引けなかった分がまとまるので、まとまった山で引けなかった分を先に埋める。
+    await settleOpenShortfalls(db, userKey);
   };
   const current = await db
     .prepare(`SELECT user_id FROM friends WHERE id = ?`)

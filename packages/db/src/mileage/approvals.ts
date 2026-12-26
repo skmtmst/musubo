@@ -3,7 +3,9 @@ import type { MileageLedgerEntry, MileageRuleRow } from './types.js';
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { dbTableExists, jstNow } from '../utils.js';
 import { MileageV6Error, type MileageEarningRuleDraft } from './admin-operations.js';
-import { LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart } from './reversal-lots.js';
+import {
+  grantLotBeneficiaryKey, grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart,
+} from './reversal-lots.js';
 
 /**
  * R: 確定待ちマイルの確定・取消と、高額調整の二者承認、
@@ -96,130 +98,143 @@ export async function confirmPendingMileageEntry(
     );
   }
 
-  // 今回だけの確定印。呼び出しごとに違う合言葉（attemptId）を台帳へ刻み、
-  // 財布・内訳の書き込みはその合言葉に合うときだけ通る（原子性は batch が守る）。
-  // 同じ担当・同じ時刻の同時確定でも合言葉が違うため、負け分の batch は
-  // 台帳の更新（0件）と財布・内訳の書き込み（合言葉不一致）を両方落とす。
-  // 同じ印（担当・時刻）だけでは勝者と負け分を見分けられず、
-  // 負け分も財布を動かして残高と内訳がずれていた。
-  const attemptId = crypto.randomUUID();
-  const confirmMarkerSql = `EXISTS (
-    SELECT 1 FROM mileage_ledger
-     WHERE id = ?
-       AND status = 'available'
-       AND json_extract(metadata, '$.confirmedByStaffId') = ?
-       AND json_extract(metadata, '$.confirmedAt') = ?
-       AND json_extract(metadata, '$.confirmedAttemptId') = ?
-  )`;
-  const statements: D1PreparedStatement[] = [
-    db.prepare(
-      `UPDATE mileage_ledger
-          SET status = 'available',
-              metadata = json_set(COALESCE(metadata, '{}'),
-                '$.confirmedByStaffId', ?,
-                '$.confirmedByStaffName', ?,
-                '$.confirmedReason', ?,
-                '$.confirmedAt', ?,
-                '$.confirmedAttemptId', ?)
-        WHERE id = ? AND status = 'pending'`,
-    ).bind(input.staffId, input.staffName, reason, now, attemptId, input.entryId),
-  ];
-  if (await dbTableExists(db, 'mileage_wallets')) {
-    statements.push(
+  const lotsTable = await dbTableExists(db, 'mileage_grant_lots');
+  const makesLot = lotsTable && grantLotCreated(pending.entry_type, 'available', pending.amount);
+  const beneficiaryKey = makesLot ? await grantLotBeneficiaryKey(db, pending.beneficiary_user_id, pending.beneficiary_friend_id) : '';
+  for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+    // 確定で作る付与の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
+    // 読んだ後に引けなかった分の行が動いていたら、確定も書かずに読み直す。
+    const lots = makesLot
+      ? await grantLotWrite(db, { lotId: pending.id, programId: pending.program_id, beneficiaryKey, amount: pending.amount })
+      : { guard: { sql: '1 = 1', binds: [] as unknown[] }, statements: [] as D1PreparedStatement[] };
+    // 今回だけの確定印。呼び出しごとに違う合言葉（attemptId）を台帳へ刻み、
+    // 財布・内訳の書き込みはその合言葉に合うときだけ通る（原子性は batch が守る）。
+    // 同じ担当・同じ時刻の同時確定でも合言葉が違うため、負け分の batch は
+    // 台帳の更新（0件）と財布・内訳の書き込み（合言葉不一致）を両方落とす。
+    // 同じ印（担当・時刻）だけでは勝者と負け分を見分けられず、
+    // 負け分も財布を動かして残高と内訳がずれていた。
+    const attemptId = crypto.randomUUID();
+    const confirmMarkerSql = `EXISTS (
+      SELECT 1 FROM mileage_ledger
+       WHERE id = ?
+         AND status = 'available'
+         AND json_extract(metadata, '$.confirmedByStaffId') = ?
+         AND json_extract(metadata, '$.confirmedAt') = ?
+         AND json_extract(metadata, '$.confirmedAttemptId') = ?
+    )`;
+    const statements: D1PreparedStatement[] = [
       db.prepare(
-        `INSERT INTO mileage_wallets
-           (program_id, beneficiary_key, beneficiary_user_id, beneficiary_friend_id,
-            available, pending, version, updated_at)
-         SELECT ?, CASE
-              WHEN COALESCE(?, f.user_id) IS NOT NULL
-              THEN 'user:' || COALESCE(?, f.user_id)
-              ELSE 'friend:' || ?
-            END,
-            COALESCE(?, f.user_id),
-            CASE WHEN COALESCE(?, f.user_id) IS NULL THEN ? ELSE NULL END,
-            ?, ?, 1, ?
-           FROM (SELECT 1) seed
-           LEFT JOIN friends f ON f.id = ?
-          WHERE ${confirmMarkerSql}
-         ON CONFLICT(program_id, beneficiary_key) DO UPDATE SET
-           available = mileage_wallets.available + excluded.available,
-           pending = mileage_wallets.pending + excluded.pending,
-           version = mileage_wallets.version + 1,
-           updated_at = excluded.updated_at`,
-      ).bind(
-        pending.program_id,
-        pending.beneficiary_user_id,
-        pending.beneficiary_user_id,
-        pending.beneficiary_friend_id,
-        pending.beneficiary_user_id,
-        pending.beneficiary_user_id,
-        pending.beneficiary_friend_id,
-        pending.amount,
-        -pending.amount,
-        now,
-        pending.beneficiary_friend_id,
-        input.entryId,
-        input.staffId,
-        now,
-        attemptId,
-      ),
-    );
-  }
-  if (
-    pending.amount > 0 &&
-    (pending.entry_type === 'grant' || pending.entry_type === 'adjustment') &&
-    (await dbTableExists(db, 'mileage_grant_lots'))
-  ) {
-    statements.push(
-      db.prepare(
-        `INSERT OR IGNORE INTO mileage_grant_lots
-           (ledger_entry_id, program_id, beneficiary_key, original_amount, remaining_amount,
-            available_at, expires_at, status, created_at)
-         SELECT ?, ?,
-                CASE
-                  WHEN COALESCE(?, f.user_id) IS NOT NULL
-                  THEN 'user:' || COALESCE(?, f.user_id)
-                  ELSE 'friend:' || ?
-                END,
-                ?, ?, ?,
-                json_extract(?, '$.expiresAt'),
-                'available', ?
-           FROM (SELECT 1) seed
-           LEFT JOIN friends f ON f.id = ?
-          WHERE ${confirmMarkerSql}`,
-      ).bind(
-        pending.id,
-        pending.program_id,
-        pending.beneficiary_user_id,
-        pending.beneficiary_user_id,
-        pending.beneficiary_friend_id,
-        pending.amount,
-        pending.amount,
-        pending.occurred_at,
-        pending.metadata,
-        pending.created_at,
-        pending.beneficiary_friend_id,
-        input.entryId,
-        input.staffId,
-        now,
-        attemptId,
-      ),
-    );
-  }
-  const batchResults = (await db.batch(statements)) as Array<{
-    meta?: { changes?: unknown };
-  }>;
-  const ledgerChanges = Number(batchResults[0]?.meta?.changes ?? 0);
+        `UPDATE mileage_ledger
+            SET status = 'available',
+                metadata = json_set(COALESCE(metadata, '{}'),
+                  '$.confirmedByStaffId', ?,
+                  '$.confirmedByStaffName', ?,
+                  '$.confirmedReason', ?,
+                  '$.confirmedAt', ?,
+                  '$.confirmedAttemptId', ?)
+          WHERE id = ? AND status = 'pending' AND ${lots.guard.sql}`,
+      ).bind(input.staffId, input.staffName, reason, now, attemptId, input.entryId, ...lots.guard.binds),
+    ];
+    if (await dbTableExists(db, 'mileage_wallets')) {
+      statements.push(
+        db.prepare(
+          `INSERT INTO mileage_wallets
+             (program_id, beneficiary_key, beneficiary_user_id, beneficiary_friend_id,
+              available, pending, version, updated_at)
+           SELECT ?, CASE
+                WHEN COALESCE(?, f.user_id) IS NOT NULL
+                THEN 'user:' || COALESCE(?, f.user_id)
+                ELSE 'friend:' || ?
+              END,
+              COALESCE(?, f.user_id),
+              CASE WHEN COALESCE(?, f.user_id) IS NULL THEN ? ELSE NULL END,
+              ?, ?, 1, ?
+             FROM (SELECT 1) seed
+             LEFT JOIN friends f ON f.id = ?
+            WHERE ${confirmMarkerSql}
+           ON CONFLICT(program_id, beneficiary_key) DO UPDATE SET
+             available = mileage_wallets.available + excluded.available,
+             pending = mileage_wallets.pending + excluded.pending,
+             version = mileage_wallets.version + 1,
+             updated_at = excluded.updated_at`,
+        ).bind(
+          pending.program_id,
+          pending.beneficiary_user_id,
+          pending.beneficiary_user_id,
+          pending.beneficiary_friend_id,
+          pending.beneficiary_user_id,
+          pending.beneficiary_user_id,
+          pending.beneficiary_friend_id,
+          pending.amount,
+          -pending.amount,
+          now,
+          pending.beneficiary_friend_id,
+          input.entryId,
+          input.staffId,
+          now,
+          attemptId,
+        ),
+      );
+    }
+    if (makesLot) {
+      statements.push(
+        db.prepare(
+          `INSERT OR IGNORE INTO mileage_grant_lots
+             (ledger_entry_id, program_id, beneficiary_key, original_amount, remaining_amount,
+              available_at, expires_at, status, created_at)
+           SELECT ?, ?,
+                  CASE
+                    WHEN COALESCE(?, f.user_id) IS NOT NULL
+                    THEN 'user:' || COALESCE(?, f.user_id)
+                    ELSE 'friend:' || ?
+                  END,
+                  ?, ?, ?,
+                  json_extract(?, '$.expiresAt'),
+                  'available', ?
+             FROM (SELECT 1) seed
+             LEFT JOIN friends f ON f.id = ?
+            WHERE ${confirmMarkerSql}`,
+        ).bind(
+          pending.id,
+          pending.program_id,
+          pending.beneficiary_user_id,
+          pending.beneficiary_user_id,
+          pending.beneficiary_friend_id,
+          pending.amount,
+          pending.amount,
+          pending.occurred_at,
+          pending.metadata,
+          pending.created_at,
+          pending.beneficiary_friend_id,
+          input.entryId,
+          input.staffId,
+          now,
+          attemptId,
+        ),
+      );
+    }
+    statements.push(...lots.statements);
+    const batchResults = (await db.batch(statements)) as Array<{
+      meta?: { changes?: unknown };
+    }>;
+    const ledgerChanges = Number(batchResults[0]?.meta?.changes ?? 0);
 
-  const entry = await getScopedLedgerEntry(db, input.entryId, input.lineAccountId);
-  if (!entry) {
-    throw new MileageV6Error('mileage_entry_not_found', 'マイルの記録が見つかりません', 404);
+    const entry = await getScopedLedgerEntry(db, input.entryId, input.lineAccountId);
+    if (!entry) {
+      throw new MileageV6Error('mileage_entry_not_found', 'マイルの記録が見つかりません', 404);
+    }
+    if (ledgerChanges > 0) return { entry, alreadyConfirmed: false };
+    if (entry.status === 'available') return { entry, alreadyConfirmed: true };
+    if (entry.status === 'pending' && !(await lotGuardHolds(db, lots.guard))) continue;
+    throw new MileageV6Error(
+      'mileage_entry_invalid_transition',
+      '取り消された記録は確定できません',
+      409,
+    );
   }
-  if (ledgerChanges > 0) return { entry, alreadyConfirmed: false };
-  if (entry.status === 'available') return { entry, alreadyConfirmed: true };
   throw new MileageV6Error(
-    'mileage_entry_invalid_transition',
-    '取り消された記録は確定できません',
+    'mileage_lots_busy',
+    'マイルの残りが同時に動いたため確定できませんでした。もう一度お試しください',
     409,
   );
 }

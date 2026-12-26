@@ -3,7 +3,9 @@ import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMile
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
 import { guardedValues } from './conversion-decision.js';
-import { LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, type SqlPart } from './reversal-lots.js';
+import {
+  grantLotBeneficiaryKey, grantLotCreated, grantLotWrite, LOT_PLAN_TRIES, lotGuardHolds, reversedGrantLotWrite, writeWithLotPlan, type SqlPart,
+} from './reversal-lots.js';
 
 
 /**
@@ -161,8 +163,17 @@ export async function postMileageEntry(
       ...values.binds,
     );
   };
+  const written = async () => await db.prepare(`SELECT 1 AS found FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
+    .bind(programId, input.idempotencyKey).first() !== null;
   if (input.voidReversedGrantLot && input.reversesEntryId && input.entryType === 'reversal' && input.amount < 0) {
     await postReversalWithLots(db, input.reversesEntryId, programId, input.idempotencyKey, insert);
+  } else if (grantLotCreated(input.entryType, input.status, input.amount) && !(await written())) {
+    // 付与の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする。
+    const beneficiaryKey = await grantLotBeneficiaryKey(db, input.beneficiaryUserId, input.beneficiaryFriendId);
+    await writeWithLotPlan(db, async () => {
+      const lots = await grantLotWrite(db, { lotId: id, programId, beneficiaryKey, amount: input.amount });
+      return { guard: lots.guard, statements: [insert(lots.guard), ...lots.statements] };
+    }, written);
   } else {
     await insert().run();
   }

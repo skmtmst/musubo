@@ -38,6 +38,25 @@ export function expiredLotHoldbackSql(): string {
          ), 0)`;
 }
 
+/**
+ * 画面に出す使えるマイル（台帳の使える合計 − 期限切れの山の残り）。画面の残高と交換の予約の守りは、どちらもこの式を使う。
+ * 値は mileageDisplayAvailableBinds の順に渡す。
+ */
+export function mileageDisplayAvailableSql(): string {
+  return `(SELECT COALESCE((
+             SELECT SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END)
+               FROM mileage_ledger ml
+               LEFT JOIN (SELECT user_id FROM friends WHERE id = ?) AS identity ON 1 = 1
+              WHERE ml.program_id = mp.id
+                AND ${FRIEND_WALLET_SCOPE_SQL}
+           ), 0) - ${expiredLotHoldbackSql()}
+      FROM (SELECT ? AS id) AS mp)`;
+}
+
+export function mileageDisplayAvailableBinds(friendId: string, programId: string, now: string): unknown[] {
+  return [friendId, friendId, now, friendId, friendId, programId];
+}
+
 export async function getMileageSummaryForFriend(
   db: D1Database,
   friendId: string,
@@ -51,8 +70,7 @@ export async function getMileageSummaryForFriend(
          SELECT user_id FROM friends WHERE id = ?
        )
        SELECT mp.name AS program_name,
-              COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0)
-                - ${expiredLotHoldbackSql()} AS available,
+              ${mileageDisplayAvailableSql()} AS available,
               COALESCE(SUM(CASE WHEN ml.status = 'pending' THEN ml.amount ELSE 0 END), 0) AS pending,
               COALESCE(SUM(CASE WHEN ml.entry_type = 'grant' AND ml.amount > 0
                                 THEN ml.amount ELSE 0 END), 0) AS lifetime_earned,
@@ -66,7 +84,7 @@ export async function getMileageSummaryForFriend(
         WHERE mp.id = ?
         GROUP BY mp.id, mp.name`,
     )
-    .bind(friendId, now, friendId, friendId, friendId, programId)
+    .bind(friendId, ...mileageDisplayAvailableBinds(friendId, programId, now), friendId, programId)
     .first<{
       program_name: string;
       available: number;

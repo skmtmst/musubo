@@ -1329,20 +1329,22 @@ describe('R362 返却中断後の回復(実D1)', () => {
       ...db,
       prepare(sql: string) {
         const stmt = db.prepare(sql);
-        if (!sql.includes('SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots')) {
+        // 修復が内訳の山を読むところで待たせる。
+        if (!sql.includes('FROM mileage_grant_lots WHERE ledger_entry_id = ?')) {
           return stmt;
         }
+        const hold = async () => {
+          if (!paused) {
+            paused = true;
+            hit();
+            await pause;
+          }
+        };
         const wrap = (st: any): any => ({
           ...st,
           bind: (...args: unknown[]) => wrap(st.bind(...args)),
-          all: async () => {
-            if (!paused) {
-              paused = true;
-              hit();
-              await pause;
-            }
-            return st.all();
-          },
+          all: async () => { await hold(); return st.all(); },
+          first: async () => { await hold(); return st.first(); },
         });
         return wrap(stmt);
       },
