@@ -423,6 +423,17 @@ describe('来店スタンプ（管理画面）', () => {
     await waitFor(() => expect(fx.grant).toHaveBeenCalledWith('card-1', expect.objectContaining({ friendId: 'f1', count: 2, reason: '紙のカードから移す：レシートあり', source: 'paper' })))
   })
 
+  it('店の手入力が取り消しで空いた前のカードに入った時は、知らせにどのカードに付いたかを出す', async () => {
+    fx.grant.mockResolvedValueOnce({ success: true, data: { grantedTo: [{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 1, current: true }] } })
+    window.history.replaceState(null, '', '/visit-stamps?friend=f1')
+    render(<VisitStampsV8 />)
+    await screen.findByRole('heading', { name: '店で手入力' })
+    fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: '押し直し' } })
+    fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
+    fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
+    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('2 個 押しました。1枚目のカードに1個、今のカード（2枚目）に1個付きました。'))
+  })
+
   it('いまの店が「押せる店」に入っていないカードは、この店のカードとして出さず、押印も送らない', async () => {
     // 渋谷店（acc-2）はカードの押せる店に入っていない。お客さまの画面（LIFF）も準備中になるので、管理画面も未作成として扱う。
     fx.accountId = 'acc-2'

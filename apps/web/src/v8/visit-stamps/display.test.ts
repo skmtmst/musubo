@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VisitStampEntry } from '@line-crm/shared'
-import { defaultSettings, friendLabel, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
+import { defaultSettings, friendLabel, grantPlacementNote, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
 
 const settings = { ...defaultSettings(), rewards: [{ id: 'a', name: 'ドリンク 1杯', stamps: 5 }, { id: 'b', name: 'デザート 1品', stamps: 10 }] }
 const entry = (id: string, kind: string, delta: number, actorId: string | null, reason: string, createdAt: string, originalId: string | null = null): VisitStampEntry =>
@@ -143,5 +143,11 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
       { ...base, legacyRefund: ok } as never,
     ], () => undefined)
     expect(rows.map((row) => row.id)).toEqual(['e1'])
+  })
+  it('押した数が今のカード以外に付いた時だけ、何枚目に何個付いたかの文を返す', () => {
+    expect(grantPlacementNote(undefined)).toBe('')
+    expect(grantPlacementNote([{ ordinal: 2, count: 3, current: true }])).toBe('')
+    expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }])).toBe('1枚目のカードに1個付きました。')
+    expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 3, current: true }])).toBe('1枚目のカードに1個、今のカード（2枚目）に3個付きました。')
   })
 })
