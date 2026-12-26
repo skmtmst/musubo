@@ -8,8 +8,9 @@ import { jstNow, toJstString } from './utils.js';
  * ここは「誰をいつ消すか」を決める部分で、実際に表を消す処理は
  * apps/worker 側（tenant-data-purge）が持つ。
  *
- * 時刻は全てJST表記（`jstNow` の `+09:00` 付き）で揃っているので、
- * 期限の判定は文字列の大小比較で正しく動く。
+ * 時刻はJST表記（`jstNow` の `+09:00` 付き）で書くが、UTC の `Z` 表記が混ざっても
+ * 早く消さないよう、期限の判定は julianday() で時刻として比べる。読めない時刻は
+ * julianday() が NULL になり、期限切れとは見なさない（消さない側に倒す）。
  */
 
 export interface TenantRetention {
@@ -57,7 +58,7 @@ export async function markExpiredTrialRetentionAnchors(
               updated_at = ?
         WHERE plan_status = 'trialing'
           AND trial_ends_at IS NOT NULL
-          AND trial_ends_at < ?
+          AND julianday(trial_ends_at) < julianday(?)
           AND retention_anchor_at IS NULL
           AND data_purged_at IS NULL`,
     )
@@ -101,9 +102,9 @@ export function retentionCutoff(now: string | Date = new Date()): string {
  */
 export function tenantDueForPurgeCondition(alias = 'tenants'): string {
   return `${alias}.data_purged_at IS NULL
-          AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND ${alias}.trial_ends_at IS NOT NULL AND ${alias}.trial_ends_at < ?))
+          AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) < julianday(?)))
           AND (${alias}.purge_requested_at IS NOT NULL
-               OR (${alias}.retention_anchor_at IS NOT NULL AND ${alias}.retention_anchor_at < ?))`;
+               OR julianday(${alias}.retention_anchor_at) < julianday(?))`;
 }
 
 /**
