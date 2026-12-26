@@ -316,6 +316,11 @@
   white-space: normal;
 }
 
+/* 2行になる質問も、左から読めるようにそろえる。 */
+.host .options .option[data-align='start'] {
+  text-align: start;
+}
+
 .thinking {
   display: flex;
   gap: var(--space-4);
