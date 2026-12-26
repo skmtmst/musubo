@@ -387,7 +387,7 @@
 {"screens":"*","buttons":[
 {"id":"b4057a4d575","revision":"bf20439f","label":"お問い合わせ","place":"いろいろな画面（読み込めなかった時の案内）","what":"お問い合わせのページを開いて、直らないことを知らせます。","after":"開くだけでは、まだ送られません。"}
 ]},
-{"screens":["/auto-replies/runs","/automations/runs","/emergency","/friend-add-settings/runs/detail","/line-notifications","/settings/ai-connect","/webhooks","/webhooks/ai-log"],"buttons":[
+{"screens":["/auto-replies/runs","/automations/runs","/emergency","/friend-add-settings/runs/detail","/line-notifications","/webhooks","/webhooks/ai-log"],"buttons":[
 {"id":"bbe57816427","revision":"28478714","label":"〇をコピー","place":"実行の記録（行の右）","what":"この記録の時刻、相手、結果、理由を文字でコピーします。","after":"コピーするだけです。どこにも送られません。"},
 {"id":"bb1eef42f98","revision":"28478714","label":"この記録をコピー","place":"実行の記録の中身の窓","what":"この記録の時刻、相手、結果、理由を文字でコピーします。","after":"コピーするだけです。どこにも送られません。"},
 {"id":"bec9d239583","revision":"dcfa734f","label":"閉じる","place":"実行の記録の中身の窓","what":"記録の中身の窓を閉じます。","after":"記録は消えません。もう一度開けます。"}

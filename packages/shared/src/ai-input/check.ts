@@ -15,8 +15,10 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 function isDate(value: unknown): value is string {
   if (typeof value !== 'string' || !DATE.test(value)) return false
-  const day = new Date(`${value}T00:00:00Z`)
-  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value
+  // 2月30日のような、暦に無い日を断る。
+  const [year, month, date] = value.split('-').map(Number) as [number, number, number]
+  const day = new Date(Date.UTC(year, month - 1, date))
+  return day.getUTCMonth() === month - 1 && day.getUTCDate() === date
 }
 
 function readText(field: Extract<AiField, { kind: 'text' }>, raw: unknown): Read {

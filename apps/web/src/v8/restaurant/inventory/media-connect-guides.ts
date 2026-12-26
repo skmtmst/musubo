@@ -1,4 +1,4 @@
-/** 予約サイトごとの、通知先を足す場所と確認のしかた。メニューの名前は各サイトの管理画面に合わせる。 */
+/** 予約サイトごとの、通知先を足す手順と、確認のしかた。 */
 export type MediaConnectCode = 'tabelog' | 'hotpepper' | 'gurunavi' | 'retty'
 
 export interface MediaConnectGuide {

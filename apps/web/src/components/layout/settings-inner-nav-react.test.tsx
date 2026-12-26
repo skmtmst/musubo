@@ -89,7 +89,7 @@ describe('★V8 設定の中のメニュー', () => {
     await waitFor(() => expect(view.queryByText('プール管理')).toBeTruthy())
   })
 
-  // 12/26 Masato 承認（連携 v04）：EC連携・メール・SNS連携・予約サイト・グルメ媒体は「連携」1つにまとめた。
+  // つなぐ物の入口は「連携」1つ。サービスごとの画面は、その一覧から開く。
   it.each(['ec', 'restaurant', 'standard', 'salon', null])('%s の店でも、つなぐ物の入口は「連携」1つだけ', async (style) => {
     fixture.style = style
     const view = render(<SettingsInnerNav />)

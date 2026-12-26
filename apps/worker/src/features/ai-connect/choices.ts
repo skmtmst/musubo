@@ -12,7 +12,7 @@ function sourcesOf(fields: readonly AiField[]): AiChoiceSource[] {
   return fields.flatMap((field) => field.kind === 'source' ? [field.source] : field.kind === 'list' ? sourcesOf(field.fields) : []);
 }
 
-/** その画面で選べる物だけを読む。関係の無い名前は AI へ渡さない。 */
+/** AI へ渡すのは、その画面で選べる物の名前だけ。 */
 export async function choicesFor(db: D1Database, accountId: string, screen: AiScreen): Promise<AiChoices> {
   const sources = [...new Set(sourcesOf(screen.fields))];
   const lists = await Promise.all(sources.map((source) => db.prepare(NAMES[source]).bind(accountId).all<{ name: string }>()));

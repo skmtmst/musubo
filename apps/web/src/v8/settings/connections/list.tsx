@@ -36,7 +36,7 @@ interface RowActions {
 
 function Row({ service, state, onOpen, onReload, lockedReason }: { service: ConnectionService; state: ConnectionState } & RowActions) {
   const { site, href = '', name } = service
-  const connected = { size: 'compact', variant: 'text', textTone: 'accent', 'aria-label': `${name}：連携中` } as const
+  const connected = { size: 'inline', variant: 'text', textTone: 'accent', 'aria-label': `${name}：連携中` } as const
   const label = <><Check size={16} aria-hidden="true" />連携中<ChevronRight size={16} aria-hidden="true" /></>
   const action = state === 'loading' ? <Skeleton width={64} height={32} />
     : state === 'unknown' ? <Button size="compact" aria-label={`${name}：${LABEL.unknown}`} onClick={onReload}>{LABEL.unknown}</Button>

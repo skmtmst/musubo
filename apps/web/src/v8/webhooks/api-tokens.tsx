@@ -324,7 +324,7 @@ export default function WebhooksApiTokensV8() {
             </ContextMenu>
           </>
         ) : null}
-        {/* AI とのつなぎは「設定 › 連携」に1つだけ置く。前からここへ来ていた人のための道案内。 */}
+        {/* AI とのつなぎは「設定 › 連携」に1つだけ置く。ここには、その画面への案内だけを出す。 */}
         <p><TextLink href="/settings/ai-connect">Claude や ChatGPT とのつなぎは、設定 › 連携へ移りました</TextLink></p>
       </div>
     </ListPage></SaveErrorScope>

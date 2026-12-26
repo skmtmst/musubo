@@ -4,7 +4,7 @@
 {"id":"b1cc1b629b9","revision":"96c0ad6b","label":"閉じる","place":"「AI とつなぐ」の窓","what":"つなぎ方の案内を閉じます。","after":"閉じるだけです。つながりは変わりません。"},
 {"id":"be0b7fa8d80","revision":"226e1a5e","label":"つなぐ URL をコピー","place":"「AI とつなぐ」の窓","what":"AIのアプリに貼る、musuboのURLをコピーします。","after":"コピーするだけです。AIのアプリの画面に貼って使います。"}
 ]},
-{"screens":["/settings/ai-connect","/webhooks/ai-log"],"buttons":[
+{"screens":["/webhooks/ai-log"],"buttons":[
 {"id":"bab58be9521","revision":"612b1a46","label":"外部連携","place":"AI の操作の記録（上の道しるべ）","what":"AIなど、ほかのサービスとのつながりを設定する画面へ移ります。","after":"移るだけです。"},
 {"id":"bc8c8afb10e","revision":"d91b71ee","label":"この接続を止める","place":"AIの操作の記録","what":"AIとの接続を止める窓を開きます。","after":"確認の窓が出ます。「止める」を押すまで使えます。","undo":"戻せない","warning":"止めた接続は戻せません。また使うには、接続を作り直して鍵を入れ直します。"},
 {"id":"bfbeaed7fbe","revision":"4a026e90","label":"止める","place":"AIの操作の記録","what":"AIとの接続を止めます。","after":"確認の窓のボタンです。押すとすぐに使えなくなります。","undo":"戻せない","warning":"止めた接続は戻せません。また使うには、接続を作り直して鍵を入れ直します。"},

@@ -147,7 +147,7 @@ type DisconnectTicket = {
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
   const searchParams = useSearchParams()
-  // 「連携」の一覧から来た時は、選んだサービスだけを出す。付いていない昔のリンクは、今までどおり全部を出す。
+  // 「連携」の一覧から来た時は、選んだサービスだけを出す。付いていないリンクでは、全部を出す。
   const chosen = SERVICE_PAGES[searchParams.get('service') ?? '']
   const title = chosen?.title ?? 'メール・SNS連携'
   const shows = (key: string) => !chosen || chosen.key === key

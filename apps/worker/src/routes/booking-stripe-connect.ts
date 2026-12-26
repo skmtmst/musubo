@@ -118,7 +118,7 @@ export function registerStripeConnectRoutes(app: Hono<Env>, guard: (write?: bool
     const outcome = await complete(c);
     return 'code' in outcome ? fail(c, outcome.status, outcome.code) : c.json({ success: true, data: outcome.data });
   };
-  // ブラウザの戻りは、結果を付けて設定の「連携」へ戻す。戻り先が未設定の環境では、今までどおり JSON を返す。
+  // ブラウザの戻りは、結果を付けて設定の「連携」へ戻す。戻り先が未設定の環境では、JSON を返す。
   app.get(STRIPE_CONNECT_CALLBACK, async (c) => {
     const admin = c.env.ADMIN_PUBLIC_URL?.trim().replace(/\/+$/, '');
     if (!admin) return respond(c);
