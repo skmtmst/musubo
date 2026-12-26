@@ -26,7 +26,7 @@
 | 会話からほかの画面・問い合わせへ進む | [use-destinations.ts](use-destinations.ts) |
 | ボタンを指して聞く | [point-overlay.tsx](point-overlay.tsx)・[pressed-element.ts](pressed-element.ts) |
 | 居場所 | [surroundings.ts](surroundings.ts)・[placement.ts](placement.ts) |
-| 回答を選ぶ | `answers/`（言葉の近さと意味で探す。AIや外部のサービスは使わない）。意味の辞書は [meanings.ts](answers/meanings.ts)、ひらがなや変換まちがいは [words.ts](answers/words.ts)、「何の話ですか？」のまとまりは [topics.ts](answers/topics.ts)、店の型は [current-style.ts](current-style.ts) |
+| 回答を選ぶ | `answers/`（言葉の近さと意味で探す。AIや外部のサービスは使わない）。意味の辞書は [meanings.ts](answers/meanings.ts)、ひらがなや変換まちがいは [words.ts](answers/words.ts)、お店の人が打つ言葉の一覧は [spoken-words.json](answers/data/spoken-words.json)（画面には出ない）、「何の話ですか？」のまとまりは [topics.ts](answers/topics.ts)、店の型は [current-style.ts](current-style.ts) |
 | 回答と説明の文 | `answers/data/questions.json`・`answers/data/buttons/*.json`・`answers/data/unexplained-buttons.json`（まだ説明の無いボタン。`musubot:check --sync` が作る） |
 | キャラの形と動き | `character/`（目と歯の値は `character/design.ts` の1か所） |
 
