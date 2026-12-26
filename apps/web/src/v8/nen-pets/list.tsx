@@ -112,6 +112,9 @@ export default function PetsListV8({
         <SaveErrorField names={["product","query.product"]}><EntitySelect
           aria-label="主食で絞り込む"
           noun="主食"
+          candidatesStatus={data ? 'ready' : status === 'error' ? 'error' : status === 'forbidden' ? 'forbidden' : 'loading'}
+          candidatesFixed={['', 'none']}
+          onRetryCandidates={() => void load()}
           valuePrefix="主食"
           width={140}
           value={query.product}

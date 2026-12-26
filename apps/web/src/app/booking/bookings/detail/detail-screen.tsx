@@ -164,7 +164,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
       {/* カード同士の縦の間隔はこの親の gap-4（16px）だけで作る。子ごとの mb/mt は付けない。 */}
 
       {error && detail && (
-        <Notice tone="danger" message={error} onClose={() => setError('')} className="mb-4" />
+        <Notice tone="danger" message={error} onClose={() => setError('')} />
       )}
 
       {loading || !detail ? (

@@ -222,7 +222,7 @@ function Detail() {
 
   return <PageFrame kind="detail" boardId="g6NuH" standalone>
     <article className={styles.panel}>
-      {error ? <Notice tone="danger" message={error} /> : null}
+      {error ? <Notice tone="danger" className="mb-3" message={error} /> : null}
       {message ? <Notice tone={message.includes('失敗') ? 'warn' : 'success'} message={message} /> : null}
       <>
         <header className={styles.heading}>

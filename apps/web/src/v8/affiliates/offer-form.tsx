@@ -35,13 +35,15 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 interface OfferFormProps {
   initial?: AffiliateOffer | null
   accounts: LineAccount[]
+  accountsStatus?: 'loading' | 'ready' | 'error'
+  onRetryAccounts?: () => void
   tags: Tag[]
   scenarios: (Scenario & { stepCount?: number })[]
   onClose: () => void
   onSaved: () => void
 }
 
-export default function OfferFormModal({ initial, accounts, tags, scenarios, onClose, onSaved }: OfferFormProps) {
+export default function OfferFormModal({ initial, accounts, accountsStatus, onRetryAccounts, tags, scenarios, onClose, onSaved }: OfferFormProps) {
   const saveErrors = useSaveFormErrors()
   const isEdit = Boolean(initial)
   // スクリーンリーダー向けに、見えている項目名と入力欄を htmlFor・id で結び付ける。
@@ -322,6 +324,9 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
         <DialogFormRow>
           <div><Field label="誘導 LINE アカウント" required error={fieldErrors.lineAccountId}><SaveErrorField names={["lineAccountId", "line_account_id"]}><EntitySelect
             kind="line_account" aria-label="誘導 LINE アカウント"
+            noun="LINE アカウント"
+            candidatesStatus={accountsStatus}
+            onRetryCandidates={onRetryAccounts}
             value={lineAccountId}
             onChange={(value) => { setLineAccountId(value); if (value) setFieldErrors((current) => (current.lineAccountId ? { ...current, lineAccountId: undefined } : current)) }}
             options={[{ value: '', label: 'LINE アカウントを選ぶ' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}

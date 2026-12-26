@@ -1,7 +1,7 @@
 import { restaurantPaymentReservationConflict } from '../features/restaurant-payment/index.js';
 import { completeReservationDuration } from '../services/restaurant-reservation-duration.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
-import { restaurantReservationAllergyLabels } from '@line-crm/shared';
+import { restaurantReservationAllergyLabels, RESTAURANT_RESERVATION_ALLERGY_CODES } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
 import { noTableFailure } from '../services/restaurant-no-table-failure.js';
 import { phoneIntakeFailure, PHONE_INTAKE_MESSAGES } from '../services/restaurant-phone-intake.js';
@@ -144,7 +144,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (staffMemo === false) return inputError(c, { success: false, error: '店内メモは500文字以内で入れてください' }, 400, ['staffMemo']);
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
-  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);
   await completeReservationDuration(dbFor(c.env, storeId), storeId, body);
   const checked = validateInboundReservation({ ...body, externalId: `manual-${crypto.randomUUID()}` });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
@@ -243,7 +243,7 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   }
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
-  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);
   const startsAt = new Date().toISOString();
   await completeReservationDuration(dbFor(c.env, storeId), storeId, Object.assign(body, { startsAt }));
   const checked = validateInboundReservation({ ...body, customerName: body.customerName || '予約なしの来店', startsAt, status: 'visited', externalId: `walk-in-${crypto.randomUUID()}` });
@@ -408,7 +408,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const existingOptions = existingAllergies.filter(item => item.kind === 'option').map(item => item.value);
   const existingOthers = existingAllergies.filter(item => item.kind === 'other').map(item => item.value);
   const allergyResult = has('allergies') ? await validateReservationAllergies(dbFor(c.env), current.store_id, body.allergies, existingOptions, current.allergies_json == null ? current.allergy_note?.trim() : undefined, existingOthers) : null;
-  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: allergyResult.message, code: RESTAURANT_RESERVATION_ALLERGY_CODES[allergyResult.reason] }, 400, ['allergies']);
   if (allergyResult?.ok && has('allergyNote')) return inputError(c, { success: false, error: 'アレルギーの指定が重複しています' }, 400, ['allergies']);
   if (allergyResult?.ok) next.allergy_note = restaurantReservationAllergyLabels(allergyResult.values).join('、') || null;
   if (has('allergyNote')) {

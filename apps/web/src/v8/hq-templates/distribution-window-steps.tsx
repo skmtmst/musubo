@@ -81,7 +81,7 @@ export function ConfirmStep({ count, bulk, duplicateCount, rows, expired, childr
       <thead><TableHeadRow><Th>アカウント</Th><Th>項目</Th><Th>配布先の版</Th><Th>配布方法</Th></TableHeadRow></thead>
       <tbody>{rows.map((row) => [
         <Tr key={row.account.id}>
-          <Td><AccountName account={row.account} />{row.warnings?.map((warning) => <Notice key={warning} tone="warn">{warning}</Notice>)}</Td>
+          <Td><AccountName account={row.account} />{row.warnings?.map((warning) => <Notice key={warning} tone="warn" className="mt-2">{warning}</Notice>)}</Td>
           <Td>{row.item}</Td><Td><span className={styles.secondary}>{row.version}</span></Td><Td>{row.mode}</Td>
         </Tr>,
         ...(row.extras ?? []).map((extra) => <Tr key={`${row.account.id}-${extra.key}`}>

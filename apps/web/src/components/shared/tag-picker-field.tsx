@@ -65,6 +65,8 @@ export default function TagPickerField({ label = 'タグを付ける', usage = '
   const hasProvidedOptions = options !== undefined
   const hasSelection = value.length > 0
   const createdItems = useRef<TagPickerOption[]>([])
+  const valueRef = useRef(value)
+  valueRef.current = value
   useEffect(() => { if (options) setItems([...options, ...createdItems.current.filter(item => !options.some(option => option.id === item.id))]) }, [options])
   useEffect(() => { request.current += 1; createdItems.current = []; if (!hasProvidedOptions) { setItems([]); setStatus('loading') } setFolders([]); setOpen(false); return () => { request.current += 1 } }, [id, hasProvidedOptions, usage])
   const load = useCallback(async () => {
@@ -74,7 +76,7 @@ export default function TagPickerField({ label = 'タグを付ける', usage = '
     await Promise.allSettled([
       Promise.resolve().then(() => api.tags.list({ accountId: id })).then(res => {
         if (current !== request.current) return
-        if (res.success) { setItems(res.data.filter(tag => (tag.status ?? 'active') === 'active')); setStatus('ready') } else setStatus('error')
+        if (res.success) { setItems(res.data.filter(tag => (tag.status ?? 'active') === 'active' || valueRef.current.includes(tag.id))); setStatus('ready') } else setStatus('error')
       }, () => { if (current === request.current) setStatus('error') }),
       Promise.resolve().then(() => api.tagGroups.list(id ?? undefined)).then(res => {
         if (current !== request.current) return

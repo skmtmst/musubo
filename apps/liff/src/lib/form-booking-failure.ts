@@ -24,3 +24,15 @@ export function formBookingAnswerFailure(err: unknown): FormBookingFailure | nul
   }
   return null;
 }
+
+/** 店がアレルギーを必須にしていて、フォームに答えが無かった。席は押さえたまま、終わりの画面で選んでもらう。 */
+export type FormBookingAllergyNeed = { message: string; label: string; options: string[] };
+export function formBookingAllergyNeed(err: unknown): FormBookingAllergyNeed | null {
+  const { status, body } = (err ?? {}) as { status?: number; body?: { code?: unknown; error?: unknown; message?: unknown; allergyLabel?: unknown; allergyOptions?: unknown } };
+  if (status !== 400 || !body) return null;
+  const code = typeof body.code === 'string' ? body.code : typeof body.error === 'string' ? body.error : '';
+  if (code !== 'allergy_required') return null;
+  const label = typeof body.allergyLabel === 'string' && body.allergyLabel.trim() ? body.allergyLabel.trim() : 'アレルギー';
+  const options = Array.isArray(body.allergyOptions) ? body.allergyOptions.filter((value): value is string => typeof value === 'string') : [];
+  return { message: `ご予約には${label}の回答が必要です。選んでから予約してください。`, label, options };
+}
