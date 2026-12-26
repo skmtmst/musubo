@@ -10,9 +10,9 @@ let gate: MutationGate | null = null
 
 export function setMutationGate(next: MutationGate | null): void { gate = next }
 
-/** 関所が断る時は、ここで投げる。更新は送られない。 */
-export async function passMutationGate(method: string, path: string): Promise<(outcome: SaveOutcome) => void> {
-  return (gate ? await gate(method, path) : undefined) ?? (() => {})
+/** 置いていない時は null。ふだんの更新は待たずにすぐ送る。関所が断る時は投げ、更新は送られない。 */
+export function passMutationGate(method: string, path: string): ReturnType<MutationGate> | null {
+  return gate ? gate(method, path) : null
 }
 
 let held = false

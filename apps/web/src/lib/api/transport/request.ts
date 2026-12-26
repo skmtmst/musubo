@@ -156,7 +156,9 @@ function announceRequestFailure(detail: ResponseEvent, context: ApiAccountEventD
 async function requestApi<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
   const method = (options?.method ?? 'GET').toUpperCase()
   if (!MUTATING_METHODS.has(method)) return sendRequest<T>(path, options, context)
-  const settle = await passMutationGate(method, path)
+  const pass = passMutationGate(method, path)
+  if (!pass) return sendRequest<T>(path, options, context)
+  const settle = await pass ?? (() => {})
   try {
     const body = await sendRequest<T>(path, options, context)
     settle(body && typeof body === 'object' && 'success' in body && body.success === false ? 'failed' : 'saved')
