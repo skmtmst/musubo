@@ -182,3 +182,6 @@ html:root .personName { flex: 1; min-width: 0; overflow: hidden; white-space: no
 .truncated { min-width: 0; }
 
 .headingContent[data-has-folders] { gap: calc(var(--space-8) * 3); }
+
+.nameEmphasis { font-weight: 500; }
+.amountEmphasis { font-weight: 600; }

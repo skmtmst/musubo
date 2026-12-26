@@ -664,7 +664,7 @@ export function AffiliatePaymentConfirmDialog({
               <thead><TableHeadRow><Th>案件</Th><Th align="right">認めた</Th><Th align="right">1件の報酬</Th><Th align="right">小計</Th></TableHeadRow></thead>
               <tbody className="divide-hairline divide-y">
                 {preview.breakdown.map((line) => (
-                  <tr key={line.offerName}><Td className="font-medium">{line.offerName}</Td><Td align="right">{formatNumber(line.conversions)}件</Td><Td align="right">{line.unitReward == null ? emptyValue('unknown') : yen(line.unitReward)}</Td><Td align="right" className="font-semibold">{yen(line.subtotal)}</Td></tr>
+                  <tr key={line.offerName}><Td emphasis="name">{line.offerName}</Td><Td align="right">{formatNumber(line.conversions)}件</Td><Td align="right">{line.unitReward == null ? emptyValue('unknown') : yen(line.unitReward)}</Td><Td align="right" emphasis="amount">{yen(line.subtotal)}</Td></tr>
                 ))}
               </tbody>
             </table>
