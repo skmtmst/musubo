@@ -1,13 +1,16 @@
+import unproven from '../test/fixtures/personal-data-unproven-tables.json';
+import staffReferences from '../test/fixtures/personal-data-staff-references.json';
+import reviewedClearColumns from '../test/fixtures/personal-data-reviewed-clear-columns.json';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { PERSONAL_DATA_COLUMNS, personalAssignments } from './personal-data-columns.js';
+import { PERSONAL_DATA_COLUMNS, personalAssignments, personalTenantScope } from './personal-data-columns.js';
 import { RETENTION_TABLES, PURGE_KEPT_ROWS, purgeKeepReferencedCondition, ownerTraceKeepCondition, scopePassesSharingRoot } from './data-retention-tables.js';
 import textColumns from './personal-data-text-columns.json';
 import constraints from '../test/fixtures/personal-data-marker-constraints.json';
 import kept from '../test/fixtures/personal-data-retained-text.json';
-import { assertMarkerConstraints, checkExpressions, personalDataMarkerMatrix, retainedMarkerColumns } from '../test/personal-data-matrix.js';
+import { assertMarkerConstraints, checkExpressions, personalDataMarkerMatrix, retainedMarkerColumns } from './personal-data-matrix.js';
 
 const root = join(import.meta.dirname, '..');
 let db: Database.Database;
@@ -28,7 +31,7 @@ it('残り得る全表・全列が分類済みで、削除された列も台帳�
     for (const column of actual) {
       const entry = columns[column.name];
       expect(entry.type, `${table}.${column.name}`).toBe(column.type);
-      expect(['keep', 'clear', 'invoice', 'definition']).toContain(entry.action);
+      expect(['keep', 'clear', 'invoice', 'definition', 'shared']).toContain(entry.action);
       expect(entry.reason.length).toBeGreaterThan(0);
       if (entry.action === 'clear' || entry.action === 'invoice') expect(entry.empty).toBeDefined();
     }
@@ -45,7 +48,7 @@ it('読むだけの残存検査は、保持対象以外も含めた実DBの全TE
   expect(textColumns).toEqual(actual);
 });
 
-it('制約一覧は台帳から自動決定され、手で足した除外・消した除外・理由の変更を拒む', () => {
+it('制約一覧の余分・不足・理由の差を拒む', () => {
   const matrix = personalDataMarkerMatrix(db);
   expect(matrix).toHaveLength(Object.values(PERSONAL_DATA_COLUMNS).flatMap(c => Object.values(c)).filter(c => c.type === 'TEXT').length);
   assertMarkerConstraints(matrix, constraints);
@@ -90,4 +93,20 @@ it('全TEXTの変換投影で、保持一覧の増減と個人項目の消し残
     expect(invoiceExceptions.sort()).toEqual(['billing_invoice_archives.address', 'billing_invoice_archives.company_name', 'billing_invoice_archives.contact_name', 'billing_invoice_archives.line_items_json']);
     expect(surviving.sort()).toEqual([...kept, ...invoiceExceptions].sort());
   } finally { projection.close(); }
+});
+
+it('所属を証明できない表と担当者参照の増減を検出する', () => {
+  expect(Object.keys(PERSONAL_DATA_COLUMNS).filter(t=>!personalTenantScope(t,'?')).sort()).toEqual(unproven);
+  const refs=new Set<string>(['staff_members.assigned_line_account_id']);
+  for(const {name} of db.prepare<[],{name:string}>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()){
+    for(const fk of db.prepare<[],{table:string;from:string}>(`PRAGMA foreign_key_list(${quote(name)})`).all())if(fk.table==='staff_members')refs.add(`${name}.${fk.from}`);
+    for(const c of db.prepare<[],{name:string}>(`PRAGMA table_info(${quote(name)})`).all())if(/(^|_)staff(_member)?_id$/.test(c.name))refs.add(`${name}.${c.name}`);
+  }
+  expect([...refs].sort()).toEqual(staffReferences);
+});
+
+it('分類の再生成だけでは、個人列を残す側へ変更できない', () => {
+  const actual=Object.entries(PERSONAL_DATA_COLUMNS).flatMap(([t,cs])=>Object.entries(cs).filter(([,c])=>c.action==='clear').map(([c])=>`${t}.${c}`)).sort();
+  // 生成スクリプトの出力とは独立した、人が確認した個人列の一覧。
+  expect(actual).toEqual(reviewedClearColumns);
 });

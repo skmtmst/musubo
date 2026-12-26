@@ -1,4 +1,3 @@
-import textColumns from './personal-data-text-columns.json';
 import { PERSONAL_DATA_COLUMNS, personalTenantScope, personalDirtyCondition, protectedPersonalStaffCondition } from './personal-data-columns.js';
 import { RETENTION_TABLES, purgeKeepReferencedCondition, ownerTraceKeepCondition } from './data-retention-tables.js';
 import { tenantDueForPurgeCondition, tenantDueForPurgeParams, tenantPersonalReprocessCondition } from './tenant-data-retention.js';
@@ -24,23 +23,9 @@ export async function inspectTenantPersonalData(db:D1Database,tenantId:string,no
       .bind(tenantId).first<{delete_now:number|null;clear_candidates:number|null}>();
     rows.push({table,scope:'proven',deleteNow:row?.delete_now??0,clearCandidates:row?.clear_candidates??0});
   }
-  const archives=await db.prepare(`SELECT count(*) AS count,SUM(CASE WHEN line_items_json IS NULL THEN 1 ELSE 0 END) AS missing_items
-    FROM billing_invoice_archives WHERE tenant_id=?`).bind(tenantId).first<{count:number;missing_items:number|null}>();
+  const archives=await db.prepare(`SELECT count(*) AS count,SUM(CASE WHEN line_items_json IS NULL THEN 1 ELSE 0 END) AS missing_items,SUM(CASE WHEN retain_until IS NULL THEN 1 ELSE 0 END) AS unknown_dates
+    FROM billing_invoice_archives WHERE tenant_id=?`).bind(tenantId).first<{count:number;missing_items:number|null;unknown_dates:number|null}>();
   return {tenantId,due:due.due===1,targetKind:due.reprocess===1?'reapproval_required':due.due===1?'first_purge':'not_due',
     previousPurgedAt:due.data_purged_at,protectedStaff:protectedStaff?.n??0,archives:archives?.count??0,
-    missingArchiveItems:archives?.missing_items??0,rows,nextOffset:offset+20<tables.length?offset+20:null};
-}
-
-/** 全表の文字列列を調べる。入力値・一致した本文は返さず、列名と件数だけを返す。 */
-export async function inspectPersonalDataMarkers(db:D1Database,markers:string[],offset=0) {
-  if(!markers.length||markers.length>10||markers.some(m=>!m||m.length>200))throw new Error('invalid_markers');
-  const columns=Object.entries(textColumns).flatMap(([table,cols])=>cols.map(column=>({table,column})));
-  const matches=[];
-  for(const {table,column} of columns.slice(offset,offset+40)){
-    const row=await db.prepare(`SELECT count(*) AS n FROM "${table}" WHERE EXISTS
-      (SELECT 1 FROM json_each(?) marker WHERE instr(CAST("${column}" AS TEXT),marker.value)>0)`)
-      .bind(JSON.stringify(markers)).first<{n:number}>();
-    if(row?.n)matches.push({table,column,count:row.n});
-  }
-  return {matches,checked:Math.min(40,columns.length-offset),nextOffset:offset+40<columns.length?offset+40:null};
+    missingArchiveItems:archives?.missing_items??0,unknownArchiveDates:archives?.unknown_dates??0,rows,nextOffset:offset+20<tables.length?offset+20:null};
 }

@@ -1452,14 +1452,14 @@ CREATE TABLE IF NOT EXISTS billing_invoice_archives (
   company_name TEXT,
   contact_name TEXT,
   address TEXT,
-  invoiced_at TEXT NOT NULL,
+  invoiced_at TEXT,
   paid_at TEXT,
   currency TEXT NOT NULL,
   amount_due INTEGER NOT NULL,
   amount_paid INTEGER NOT NULL,
   amount_refunded INTEGER NOT NULL DEFAULT 0,
   line_items_json TEXT CHECK(line_items_json IS NULL OR json_valid(line_items_json)),
-  retain_until TEXT NOT NULL,
+  retain_until TEXT,
   source_event_created INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );

@@ -203,6 +203,7 @@ export async function setPlatformAdminActive(
 // ---------------------------------------------------------------------------
 
 export const PLATFORM_AUDIT_ACTIONS = [
+  'tenant.personal-data.preview',
   'application.contact',
   'application.approve',
   'application.invite',

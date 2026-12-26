@@ -48,7 +48,7 @@ describe('契約終了時の削除トリガー', () => {
       create('conversion_events'); create('conversion_definition_usages');
       db.prepare("INSERT INTO conversion_events (conversion_point_id) VALUES ('conversion_points-id')").run();
     }
-    const trigger = schema.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name = ? AND sql LIKE '%tenant_purge_guard%'").get(table) as { sql: string };
+    const trigger = schema.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name = ? AND sql LIKE '%tenant_purge_guard%' AND sql LIKE '%BEFORE DELETE%'").get(table) as { sql: string };
     expect(trigger).toBeDefined();
     db.exec(trigger.sql);
     const remove = () => db.prepare(`DELETE FROM ${table}`).run();

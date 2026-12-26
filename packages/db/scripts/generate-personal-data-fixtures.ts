@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { personalDataMarkerMatrix, retainedMarkerColumns } from '../test/personal-data-matrix.js';
+import { personalDataMarkerMatrix, retainedMarkerColumns } from '../src/personal-data-matrix.js';
 
 const root = join(import.meta.dirname, '..');
 const db = new Database(':memory:');

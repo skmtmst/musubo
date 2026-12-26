@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { PERSONAL_DATA_COLUMNS } from '../src/personal-data-columns.js';
+import { PERSONAL_DATA_COLUMNS } from './personal-data-columns.js';
 
 export interface MarkerColumn { table: string; column: string; reasons: string[] }
 interface SchemaColumn { name: string; type: string; pk: number }
@@ -72,6 +72,6 @@ export function assertMarkerConstraints(matrix: MarkerColumn[], recorded: Marker
 
 export function retainedMarkerColumns(): string[] {
   return Object.entries(PERSONAL_DATA_COLUMNS).flatMap(([table, columns]) =>
-    Object.entries(columns).filter(([, c]) => c.type === 'TEXT' && (c.action === 'keep' || c.action === 'definition'))
+    Object.entries(columns).filter(([, c]) => c.type === 'TEXT' && (c.action === 'keep' || c.action === 'definition' || c.action === 'shared'))
       .map(([column]) => `${table}.${column}`)).sort();
 }

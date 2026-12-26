@@ -3,7 +3,7 @@ import { RETENTION_TABLES, tenantScopeConditionFor } from './data-retention-tabl
 import { tenantPurgeFinishedCondition } from './tenant-data-retention.js';
 
 export type PersonalEmpty = 'null'|'text'|'object'|'array'|'opaque'|'digest'|'zero'|'redacted';
-export interface PersonalColumn { action:'keep'|'clear'|'invoice'|'definition'; reason:string; type:string; empty?:PersonalEmpty }
+export interface PersonalColumn { action:'keep'|'clear'|'invoice'|'definition'|'shared'; reason:string; type:string; empty?:PersonalEmpty }
 /** bootstrapの列を1つずつ判断した台帳。未知の列を名前から推測しない。 */
 export const PERSONAL_DATA_COLUMNS = manifest as Record<string,Record<string,PersonalColumn>>;
 
@@ -29,6 +29,11 @@ export function protectedPersonalStaffCondition(staffId:string):string {
       JOIN tenants ot ON ot.id=la.tenant_id WHERE sa.staff_id=ps.id AND ot.id<>ps.tenant_id AND NOT ${tenantPurgeFinishedCondition('ot')})
     OR EXISTS (SELECT 1 FROM line_account_hq_admin_memberships hm JOIN line_accounts la ON la.id=hm.line_account_id
       JOIN tenants ot ON ot.id=la.tenant_id WHERE hm.staff_id=ps.id AND ot.id<>ps.tenant_id AND NOT ${tenantPurgeFinishedCondition('ot')})
+    OR EXISTS (SELECT 1 FROM line_accounts la JOIN tenants ot ON ot.id=la.tenant_id
+      WHERE la.id=ps.assigned_line_account_id AND ot.id<>ps.tenant_id AND NOT ${tenantPurgeFinishedCondition('ot')})
+    OR EXISTS (SELECT 1 FROM staff bs JOIN line_accounts la ON la.id=bs.line_account_id
+      JOIN tenants ot ON ot.id=la.tenant_id WHERE bs.staff_member_id=ps.id AND bs.deleted_at IS NULL
+      AND ot.id<>ps.tenant_id AND NOT ${tenantPurgeFinishedCondition('ot')})
     OR EXISTS (SELECT 1 FROM rt_memberships rm JOIN rt_organizations ro ON ro.id=rm.organization_id
       JOIN tenants ot ON ot.id=ro.tenant_id WHERE rm.staff_id=ps.id AND rm.status='active'
       AND ot.id<>ps.tenant_id AND NOT ${tenantPurgeFinishedCondition('ot')})
@@ -45,6 +50,16 @@ export function personalStaffProtection(table:string):string {
 
 /** 所属を証明できない基盤行はnull。推測で他社・運営の行を消さない。 */
 export function personalTenantScope(table:string,target:string):string|null {
+  if(table==='visit_stamp_cards'||table==='hq_broadcast_runs') return `${table}.tenant_id=${target}`;
+  if(['visit_stamp_entries','visit_stamp_redemptions','visit_stamp_checkouts','hq_broadcast_audit'].includes(table)) return `${table}.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id=${target})`;
+  if(table==='line_message_unsends') return `${table}.line_message_account_key IN (SELECT 'account:'||id FROM line_accounts WHERE tenant_id=${target})`;
+  if(table==='booking_assignment_settings') return `EXISTS (SELECT 1 FROM tenants owner WHERE owner.id=${target} AND (
+    (scope_kind='staff' AND scope_id IN (SELECT id FROM line_accounts WHERE tenant_id=owner.id)) OR
+    (scope_kind='table' AND scope_id IN (SELECT st.id FROM rt_stores st JOIN rt_organizations org ON org.id=st.organization_id WHERE org.tenant_id=owner.id))))`;
+  // 専用条件だけを対象とし、他社・未所属の申込みでも使う共通条件は維持する。
+  if(table==='musubo_pricing_conditions') return `company_name_key IS NOT NULL AND EXISTS (SELECT 1 FROM registration_applications app
+    WHERE app.pricing_condition_id=musubo_pricing_conditions.id AND app.tenant_id=${target}
+    AND NOT EXISTS (SELECT 1 FROM registration_applications other WHERE other.pricing_condition_id=app.pricing_condition_id AND other.tenant_id IS NOT app.tenant_id))`;
   if(table==='tenants') return `tenants.id=${target}`;
   if(RETENTION_TABLES[table]?.scope) return `(${tenantScopeConditionFor(table,target)})${personalStaffProtection(table)}`;
   const staff= `SELECT ps.id FROM staff_members ps WHERE ps.tenant_id=${target} AND NOT ${protectedPersonalStaffCondition('ps.id')}`;
