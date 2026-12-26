@@ -36,7 +36,7 @@ export default function AiConnectSettings({ chosen }: { chosen?: string | null }
           <CardHeader title="いつもの AI に、こう頼めます" />
           <ul className={styles.examples}>
             {EXAMPLES.map(([words, screen]) => (
-              <li key={words}><span className={styles.exampleWords}>「{words}」</span><ArrowRight size={16} aria-hidden="true" className={styles.exampleArrow} /><span>{screen}の画面が、入力された形で開きます</span></li>
+              <li key={words} className={styles.example}><span className={styles.exampleWords}>「{words}」</span><ArrowRight size={16} aria-hidden="true" className={styles.exampleArrow} /><span>{screen}の画面が、入力された形で開きます</span></li>
             ))}
           </ul>
         </Card>

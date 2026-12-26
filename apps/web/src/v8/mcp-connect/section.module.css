@@ -103,32 +103,6 @@
 }
 
 /* つなぎ方の手順。番号と文を1行に並べ、URL は文の下に置く。 */
-.steps {
-  display: grid;
-  gap: var(--space-12);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-caption);
-}
-
-.step {
-  display: flex;
-  gap: var(--space-10);
-}
-
-.stepNumber {
-  flex: none;
-  width: var(--space-24);
-  color: var(--color-accent-deep);
-  font-weight: var(--font-weight-bold);
-}
-
-.stepBody {
-  flex: 1;
-  min-width: 0;
-}
-
 .stepUrl {
   display: flex;
   flex-wrap: wrap;
@@ -153,7 +127,7 @@
   list-style: none;
 }
 
-.examples li {
+.example {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

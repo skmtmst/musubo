@@ -154,7 +154,7 @@ describe('R32/C33 外部連携の権限連動と受け取りURL', () => {
       await settle()
       await expectPermissionLocked([...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'API 接続の鍵を発行する'))
       // AI とのつなぎは設定 › 連携へ移した（12/26 承認）。権限の決まりは、移った先の画面で守る。
-      expect(host.querySelector('a[href="/settings/connections"]')).not.toBeNull()
+      expect(host.querySelector('a[href="/settings/ai-connect"]')).not.toBeNull()
       await act(async () => { root.render(<AiConnectSettings />) })
       await settle()
       const mcp = host.querySelector('[data-design-node="Xb0yc"]')

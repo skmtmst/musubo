@@ -1,8 +1,8 @@
-import Link from 'next/link'
 import { Check, ChevronRight, Mail } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
 import type { ConnectionGenre, ConnectionService } from './catalog'
+import { Skeleton } from '@/components/shared/skeleton'
 import styles from './connections.module.css'
 
 /** on=つながっている、started=途中、paused=解除している、off=まだ、unknown=読めなかった、loading=読み込み中。 */
@@ -35,23 +35,15 @@ interface RowActions {
 }
 
 function Row({ service, state, onOpen, onReload, lockedReason }: { service: ConnectionService; state: ConnectionState } & RowActions) {
-  const { site, href = '' } = service
-  if (state === 'on') {
-    const body = <><ServiceIcon service={service} /><Words service={service} /><span className={styles.on}><Check size={16} aria-hidden="true" />連携中</span><ChevronRight size={16} aria-hidden="true" className={styles.go} /></>
-    return site
-      ? <button type="button" className={styles.row} onClick={() => onOpen(site)}>{body}</button>
-      : <Link prefetch={false} href={href} className={styles.row}>{body}</Link>
-  }
-  return (
-    <div className={styles.row}>
-      <ServiceIcon service={service} />
-      <Words service={service} />
-      {state === 'loading' ? <span className={styles.loading} role="status" aria-label={`${service.name}：読み込み中`} />
-        : state === 'unknown' ? <Button size="compact" aria-label={`${service.name}：${LABEL.unknown}`} onClick={onReload}>{LABEL.unknown}</Button>
-          : site ? <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} lockedReason={lockedReason} onClick={() => onOpen(site)}>{LABEL[state]}</Button>
-            : <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} href={href}>{LABEL[state]}</Button>}
-    </div>
-  )
+  const { site, href = '', name } = service
+  const connected = { size: 'compact', variant: 'text', textTone: 'accent', 'aria-label': `${name}：連携中` } as const
+  const label = <><Check size={16} aria-hidden="true" />連携中<ChevronRight size={16} aria-hidden="true" /></>
+  const action = state === 'loading' ? <Skeleton width={64} height={32} />
+    : state === 'unknown' ? <Button size="compact" aria-label={`${name}：${LABEL.unknown}`} onClick={onReload}>{LABEL.unknown}</Button>
+      : state === 'on' ? site ? <Button {...connected} onClick={() => onOpen(site)}>{label}</Button> : <Button {...connected} href={href}>{label}</Button>
+        : site ? <Button size="compact" aria-label={`${name}：${LABEL[state]}`} lockedReason={lockedReason} onClick={() => onOpen(site)}>{LABEL[state]}</Button>
+          : <Button size="compact" aria-label={`${name}：${LABEL[state]}`} href={href}>{LABEL[state]}</Button>
+  return <div className={styles.row} aria-busy={state === 'loading' || undefined}><ServiceIcon service={service} /><Words service={service} />{action}</div>
 }
 
 /** つなげるサービスを、ジャンルごとに1つずつ並べる。 */
@@ -61,7 +53,7 @@ export default function ConnectionList({ genres, states, ...actions }: { genres:
       <CardHeader title={genre.title} />
       <ul className={styles.rows}>
         {genre.services.map((service) => (
-          <li key={service.key}><Row service={service} state={states[service.key] ?? 'loading'} {...actions} /></li>
+          <li key={service.key} className={styles.item}><Row service={service} state={states[service.key] ?? 'loading'} {...actions} /></li>
         ))}
       </ul>
     </Card>

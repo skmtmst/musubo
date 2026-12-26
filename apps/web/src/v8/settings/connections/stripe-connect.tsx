@@ -6,6 +6,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
+import { Steps } from '@/components/templates'
 import { bookingPaymentAdminApi, isNotReadyError, type StripeConnection } from '@/lib/api/helpers/booking-payment-admin'
 import { formatDate } from '@/lib/format'
 import styles from './connect-dialog.module.css'
@@ -98,7 +99,7 @@ export default function StripeConnect({ accountId, connection, returned, onChang
         </div>
       ) : (
         <div className={styles.body}>
-          <ol className={styles.steps}>{STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
+          <Steps label="Stripe をつなぐ手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
           <p className={styles.text}>Stripe をまだ契約していない時は、開いた画面で新しく作れます。</p>
         </div>
       )}

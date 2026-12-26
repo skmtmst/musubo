@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { AiConnectSettings } from '@/v8/mcp-connect'
+import AiConnectSettings from '@/v8/mcp-connect/settings-page'
 
 function Settings() {
   return <AiConnectSettings chosen={useSearchParams().get('app')} />

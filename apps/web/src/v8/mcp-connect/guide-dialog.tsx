@@ -5,6 +5,7 @@ import { Copy } from 'lucide-react'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import Dialog from '@/components/shared/dialog'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
+import { Steps } from '@/components/templates'
 import { AI_APPS, CONNECT_STEPS, KEY_STEPS, type AiApp } from './words'
 import styles from './section.module.css'
 
@@ -38,22 +39,17 @@ export default function AiConnectGuideDialog({ open, url, initialApp = 'claude',
             <RadioCard key={item.value} name="ai-app" value={item.value} checked={app === item.value} onChange={(next: string) => setApp(next as AiApp)} title={item.title} note={item.note} variant="form" />
           ))}
         </RadioCardGroup>
-        <ol className={styles.steps}>
-          {steps.map((step, index) => (
-            <li key={step} className={styles.step}>
-              <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
-              <div className={styles.stepBody}>
-                {step}
-                {index === 1 && app !== 'other' ? (
-                  <span className={styles.stepUrl}>
-                    <code className={styles.code}>{url}</code>
-                    <CopyTextButton value={url} variant="secondary" icon={<Copy size={16} aria-hidden="true" />} aria-label="つなぐ URL をコピー" />
-                  </span>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <Steps
+          label="つなぐ手順"
+          layout="guidance"
+          steps={steps.map((label) => ({ label, state: 'todo' }))}
+          contents={app === 'other' ? undefined : { [steps[1]]: (
+            <span className={styles.stepUrl}>
+              <code className={styles.code}>{url}</code>
+              <CopyTextButton value={url} variant="secondary" icon={<Copy size={16} aria-hidden="true" />} aria-label="つなぐ URL をコピー" />
+            </span>
+          ) }}
+        />
       </div>
     </Dialog>
   )
