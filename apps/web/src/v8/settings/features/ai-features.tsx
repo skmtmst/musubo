@@ -116,10 +116,10 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
     </div>
     {open ? <>
       <div className={styles.row}><p className={styles.rowNote}>{allAlwaysOn ? 'AI の機能は常にオンです。' : '切り替えるとすぐ保存されます。オンには同意と本人確認が必要です。'}</p></div>
-      {reason ? <Notice tone="info">{reason}</Notice> : null}
+      {reason ? <Notice tone="info" className="mb-3">{reason}</Notice> : null}
       {loading && canManage ? <ListState kind="loading" /> : null}
-      {info ? <Notice tone="info" role="status">{info}</Notice> : null}
-      {error && !pending ? <Notice tone="danger" action={!error.includes('権限がありません') && error !== IMPERSONATION_REASON ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
+      {info ? <Notice tone="info" role="status" className="mb-3">{info}</Notice> : null}
+      {error && !pending ? <Notice tone="danger" className="mb-3" action={!error.includes('権限がありません') && error !== IMPERSONATION_REASON ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
       <ul className={styles.rows}>{FEATURES.map(feature => {
         const item = settings?.items.find(row => row.feature === feature.id)
         const alwaysOn = item?.alwaysOn === true

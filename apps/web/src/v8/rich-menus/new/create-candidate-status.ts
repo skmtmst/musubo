@@ -7,6 +7,12 @@ export type CandidateKindStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 
 export const LOADING_KIND_STATUS: Record<CandidateKind, CandidateKindStatus> = { tags: 'loading', templates: 'loading', forms: 'loading', trackedLinks: 'loading' }
 
+/** 1つの読み込みが終わった時に、ほかの読み込みを待たずに結果を渡す。元の約束はそのまま返す。 */
+export function onSettled<T>(request: Promise<T>, apply: (res: PromiseSettledResult<T>) => void): Promise<T> {
+  void Promise.allSettled([request]).then(([res]) => apply(res))
+  return request
+}
+
 /** 候補の読み込み結果を、選ぶ欄へ渡す状態に変える。 */
 export function candidateStatusOf(res: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus {
   return res.status === 'fulfilled' && res.value.success ? 'ready' : res.status === 'rejected' && isForbidden(res.reason) ? 'forbidden' : 'error'

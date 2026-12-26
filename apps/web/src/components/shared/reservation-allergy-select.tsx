@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { allergenOverlap, classifyAllergy, normalizeAllergen, DEFAULT_ALLERGY_OPTIONS, restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared'
+import { allergenOverlap, allergyTextLength, ALLERGY_TEXT_MAX, classifyAllergy, normalizeAllergen, DEFAULT_ALLERGY_OPTIONS, restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared'
 import { api } from '@/lib/api'
 import { canAdministerRole } from '@/lib/staff-role'
 import Button from './button'
@@ -109,9 +109,9 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
       return 'committed'
     }
     const nextCount = value === 'なし' ? 1 : live.values.filter(item => normalizeAllergen(item.value) !== 'なし').length + 1
-    if (value.length > 100 || nextCount > 32) {
+    if (allergyTextLength(value) > ALLERGY_TEXT_MAX || nextCount > 32) {
       setRetryable(false)
-      setError('候補は100文字以内、選択は32件以内にしてください。')
+      setError(`候補は${ALLERGY_TEXT_MAX}文字以内、選択は32件以内にしてください。`)
       return 'invalid'
     }
     const item: RestaurantReservationAllergy = value === 'なし' || currentOptions.includes(value)
@@ -163,7 +163,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
   const create = async (rawQuery: string) => {
     const value = normalizeAllergen(rawQuery, options ?? [])
     if (!editable || !options || creating.current || !value) return
-    if (value.length > 100 || values.length >= 32) { setRetryable(false); setError('候補は100文字以内、選択は32件以内にしてください。'); return }
+    if (allergyTextLength(value) > ALLERGY_TEXT_MAX || values.length >= 32) { setRetryable(false); setError(`候補は${ALLERGY_TEXT_MAX}文字以内、選択は32件以内にしてください。`); return }
     if (value === 'なし' || options.includes(value)) { change([...latest.current.values, {kind:'option',value}]); return }
     const admin = canAdministerRole(role) && Boolean(accountId)
     if (admin && (!accountId || !loaded)) return

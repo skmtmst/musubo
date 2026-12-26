@@ -896,6 +896,7 @@ export default function NewProxyBookingPage() {
                   <MenuPortal
                     open={friendSuggestOpen && friends.length > 0}
                     align="start"
+                    radius="control"
                     matchWidth
                     getAnchor={() => friendInputRef.current}
                     onClose={() => setFriendSuggestOpen(false)}

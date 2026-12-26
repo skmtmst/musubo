@@ -23,6 +23,14 @@
   :root .motion.motion { animation: none; }
 }
 
+/* 浮きの影は器が持つ。器は中でスクロールする箱なので、子に付けた影は四角く切られ、角に影の三角だけが残る。
+   器の角丸を中の面と同じ値にし、面の角と影を一緒に丸く切る。下に続きがある間は続きの影を重ねる。 */
+.floatSurface { border-radius: var(--radius-card); box-shadow: var(--shadow-float); }
+.floatSurface[data-radius='panel'] { border-radius: var(--radius-panel); }
+.floatSurface[data-radius='control'] { border-radius: var(--radius-control); }
+.floatSurface[data-radius='menu-item'] { border-radius: var(--select-menu-item-radius); }
+.floatSurface[data-has-more='true'] { box-shadow: var(--menu-portal-more), var(--shadow-float); }
+
 .savedSearchSurface { width: min(320px, calc(100vw - 16px)); max-height: min(600px, calc(100vh - 100px)); overflow-y: auto; padding: var(--space-16); background: var(--color-canvas); border: 1px solid var(--surface-edge); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); }
 
 .filterSurface { width: var(--tpl-bc-popover-w); }

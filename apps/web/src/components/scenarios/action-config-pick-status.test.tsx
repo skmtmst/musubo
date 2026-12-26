@@ -14,9 +14,17 @@ import { ActionConfigEditor } from './action-editor'
 afterEach(cleanup)
 
 type State = 'loading' | 'error' | 'ready'
-const flags = (state: State) => ({ targetsLoading: state === 'loading', targetsFailed: state === 'error' })
+/* 種類ごとの候補の状態。'error' は、その種類の候補が届いていれば別の種類だけが読めなかった時として渡す。 */
+const KINDS = ['tags', 'fields', 'marks', 'scenarios', 'vars', 'templates', 'reminders', 'events'] as const
+const LOOKUP: Record<string, (typeof KINDS)[number]> = { support_mark: 'marks', common_var: 'vars', scenario: 'scenarios', friend_field: 'fields', send_template: 'templates', reminder: 'reminders', event_booking: 'events' }
+const flags = (state: State, actionType: string, extra: Record<string, unknown>) => {
+  if (state !== 'error') return { statuses: Object.fromEntries(KINDS.map((kind) => [kind, state])) }
+  const kind = LOOKUP[actionType]
+  const loaded = Array.isArray(extra[kind]) && (extra[kind] as unknown[]).length > 0
+  return { statuses: Object.fromEntries(KINDS.map((other) => [other, other === kind ? (loaded ? 'ready' : 'error') : 'error'])) }
+}
 function show(actionType: string, config: Record<string, unknown>, state: State, extra: Record<string, unknown> = {}) {
-  const props = { action: { id: 'a1', scenarioId: 's1', hook: 'step_sent', stepId: null, choiceIndex: null, sortOrder: 0, actionType, config, condition: null, repeatOnRefire: true }, accountId: 'acc-1', tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], onChange: () => {}, ...flags(state), ...extra }
+  const props = { action: { id: 'a1', scenarioId: 's1', hook: 'step_sent', stepId: null, choiceIndex: null, sortOrder: 0, actionType, config, condition: null, repeatOnRefire: true }, accountId: 'acc-1', tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], onChange: () => {}, ...flags(state, actionType, extra), ...extra }
   render(<ActionConfigEditor {...(props as never)} />)
 }
 const fields = () => [...document.querySelectorAll<HTMLElement>('[data-entity-picker-field]')]

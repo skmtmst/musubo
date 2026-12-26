@@ -10,6 +10,7 @@ const FIELD_REQUIREMENTS = {
 import { jstDateOffset } from '@/lib/jst-datetime'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
+import ListState from '@/components/shared/list-state'
 import { ApiError, api } from '@/lib/api'
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict'
 import { notifySaved } from '@/components/shared/toast'
@@ -105,13 +106,21 @@ type Target = { kind: 'conversion' | 'tag' | 'form'; id: string; name: string }
 type Step = { label: string; kind: string; value: string; matchBase?: Record<string, string>; other: boolean }
 
 /** 選ぶ欄の値。種類だけの段は kind、相手のある段は kind:id、それ以外は「ほかの条件」。 */
-export function choiceOf(step: Pick<Step, 'kind' | 'value' | 'other'>, targets: Target[]): string {
+export function choiceOf(step: Pick<Step, 'kind' | 'value' | 'other'>, targets: Target[], status: TargetsStatus = READY_TARGETS): string {
   if (step.other) return OTHER
   if (!kindNeedsValue(step.kind)) return step.kind
   if (targets.some((t) => t.kind === step.kind && t.id === step.value)) return `${step.kind}:${step.value}`
   if (!step.value) return `${step.kind}:`
+  // 相手の一覧を読み終えるまでは「ほかの条件」と決めつけず、選んだ相手のまま待つ。
+  if (step.kind in status && status[step.kind as Target['kind']] !== 'ready') return `${step.kind}:${step.value}`
   return OTHER
 }
+
+/** 相手の種類ごとの読み込みの状態。 */
+export type TargetsStatus = Record<Target['kind'], 'loading' | 'ready' | 'error'>
+const READY_TARGETS: TargetsStatus = { conversion: 'ready', tag: 'ready', form: 'ready' }
+const TARGET_NOUN: Record<Target['kind'], string> = { conversion: '成果地点', tag: 'タグ', form: 'フォーム' }
+const LOADING_TARGETS: TargetsStatus = { conversion: 'loading', tag: 'loading', form: 'loading' }
 
 const EMPTY_LABEL: Record<Target['kind'], string> = Object.assign(Object.create(null), { conversion: '成果（成果地点を選ぶ）', tag: 'タグ（タグを選ぶ）', form: 'フォーム（フォームを選ぶ）' })
 
@@ -136,7 +145,9 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
       { label: presetConversion?.name ?? '', kind: 'conversion', value: presetConversion?.id ?? '', other: false },
     ],
   )
-  const [targets, setTargets] = useState<Target[]>([])
+  const [targetsByKind, setTargetsByKind] = useState<Record<Target['kind'], Target[]>>({ conversion: [], tag: [], form: [] })
+  const [targetsStatus, setTargetsStatus] = useState<TargetsStatus>(LOADING_TARGETS)
+  const [targetsRetry, setTargetsRetry] = useState(0)
   const [expectedVersion, setExpectedVersion] = useState(edit?.expectedVersionNumber ?? 0)
   const [versionContext, setVersionContext] = useState({ segment: edit?.segment, comparisonGroups: edit?.comparisonGroups })
   const [saving, setSaving] = useState(false)
@@ -175,46 +186,45 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
     return next
   })
 
-  // 何をしたらの相手（成果地点・タグ・フォーム）。読めなかったものは並べないだけ（IDで決める道は残る）。
+  // 何をしたらの相手（成果地点・タグ・フォーム）。種類ごとに別々に受け取り、届いた種類から並べる。
+  // 読めなかったものは並べないだけ（IDで決める道は残る）。
   useEffect(() => {
     let active = true
-    void Promise.allSettled([
-      api.conversions.definitions({ from: isoDay(-365), to: isoDay(0), lineAccountId: accountId, sort: 'name_asc', limit: 100 }),
-      api.tags.list({ accountId }),
-      api.forms.list(accountId),
-    ]).then(([conversions, tags, forms]) => {
-      if (!active) return
-      const next: Target[] = []
-      if (conversions.status === 'fulfilled' && conversions.value.success) {
-        const items = (conversions.value.data as { items?: Array<{ id: string; name: string; status?: string }> }).items ?? []
-        for (const item of items) if (item.status !== 'stopped') next.push({ kind: 'conversion', id: item.id, name: item.name })
-      }
-      if (tags.status === 'fulfilled' && tags.value.success) {
-        for (const tag of tags.value.data as Array<{ id: string; name: string }>) next.push({ kind: 'tag', id: tag.id, name: tag.name })
-      }
-      if (forms.status === 'fulfilled' && forms.value.success) {
-        for (const form of forms.value.data) if (form.isActive) next.push({ kind: 'form', id: form.id, name: form.name })
-      }
-      // 成果地点の一覧から来たときは、その地点が一覧に無くても選べるようにする。
-      if (presetConversion?.id && !next.some((t) => t.kind === 'conversion' && t.id === presetConversion.id)) {
-        next.unshift({ kind: 'conversion', id: presetConversion.id, name: presetConversion.name })
-      }
-      setTargets(next)
-    })
+    setTargetsStatus(LOADING_TARGETS)
+    const arrive = <T extends { success: boolean }>(kind: Target['kind'], request: Promise<T>, read: (value: Extract<T, { success: true }>) => Target[]) => {
+      void Promise.allSettled([request]).then(([result]) => {
+        if (!active) return
+        const value = result.status === 'fulfilled' && result.value.success ? result.value as Extract<T, { success: true }> : null
+        setTargetsByKind((now) => ({ ...now, [kind]: value ? read(value) : [] }))
+        setTargetsStatus((now) => ({ ...now, [kind]: value ? 'ready' : 'error' }))
+      })
+    }
+    arrive('conversion', api.conversions.definitions({ from: isoDay(-365), to: isoDay(0), lineAccountId: accountId, sort: 'name_asc', limit: 100 }), (value) =>
+      ((value.data as { items?: Array<{ id: string; name: string; status?: string }> }).items ?? []).filter((item) => item.status !== 'stopped').map((item) => ({ kind: 'conversion' as const, id: item.id, name: item.name })))
+    arrive('tag', api.tags.list({ accountId }), (value) => (value.data as Array<{ id: string; name: string }>).map((tag) => ({ kind: 'tag' as const, id: tag.id, name: tag.name })))
+    arrive('form', api.forms.list(accountId), (value) => value.data.filter((form) => form.isActive).map((form) => ({ kind: 'form' as const, id: form.id, name: form.name })))
     return () => { active = false }
-  }, [accountId, presetConversion?.id, presetConversion?.name])
+  }, [accountId, targetsRetry])
+  const targets = useMemo(() => {
+    const conversions = targetsByKind.conversion
+    // 成果地点の一覧から来たときは、その地点が一覧に無くても選べるようにする。
+    const preset = presetConversion?.id && !conversions.some((t) => t.id === presetConversion.id) ? [{ kind: 'conversion' as const, id: presetConversion.id, name: presetConversion.name }] : []
+    return [...preset, ...conversions, ...targetsByKind.tag, ...targetsByKind.form]
+  }, [targetsByKind, presetConversion?.id, presetConversion?.name])
 
   const options = useMemo(() => {
     const list: Array<{ value: string; label: string }> = [
       { value: 'friend_add', label: '友だち追加' },
     ]
-    for (const t of targets.filter((x) => x.kind === 'conversion')) list.push({ value: `conversion:${t.id}`, label: `成果「${t.name}」` })
+    // 読み終えた種類の相手だけを並べる（読み込み中・失敗の種類は、前のアカウントの残りを選ばせない）。
+    const settled = targets.filter((x) => targetsStatus[x.kind] === 'ready' || (x.kind === 'conversion' && x.id === presetConversion?.id))
+    for (const t of settled.filter((x) => x.kind === 'conversion')) list.push({ value: `conversion:${t.id}`, label: `成果「${t.name}」` })
     list.push({ value: 'booking', label: '予約が確定した' }, { value: 'purchase', label: '購入が確定した' }, { value: 'message', label: 'メッセージを受信した' })
-    for (const t of targets.filter((x) => x.kind === 'form')) list.push({ value: `form:${t.id}`, label: `フォーム「${t.name}」` })
-    for (const t of targets.filter((x) => x.kind === 'tag')) list.push({ value: `tag:${t.id}`, label: `タグ「${t.name}」` })
+    for (const t of settled.filter((x) => x.kind === 'form')) list.push({ value: `form:${t.id}`, label: `フォーム「${t.name}」` })
+    for (const t of settled.filter((x) => x.kind === 'tag')) list.push({ value: `tag:${t.id}`, label: `タグ「${t.name}」` })
     list.push({ value: OTHER, label: 'ほかの条件' })
     return list
-  }, [targets])
+  }, [targets, targetsStatus, presetConversion?.id])
 
   const optionsFor = (step: Step) => {
     const choice = choiceOf(step, targets)
@@ -225,6 +235,16 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
       return [{ value: choice, label }, ...options]
     }
     return options
+  }
+
+  /* 今の段と別の種類（友だち追加の段から見たタグなど）も、読み込み中・失敗を窓に出して読み直せるようにする。 */
+  const otherTargetsNotice = (step: Step) => {
+    const others = (Object.keys(TARGET_NOUN) as Target['kind'][]).filter((kind) => kind !== step.kind && targetsStatus[kind] !== 'ready')
+    if (!others.length) return undefined
+    const failed = others.filter((kind) => targetsStatus[kind] === 'error')
+    return failed.length
+      ? <ListState kind="error" title={`${failed.map((kind) => TARGET_NOUN[kind]).join('・')}を読み込めませんでした`} onRetry={() => setTargetsRetry((n) => n + 1)} />
+      : <ListState kind="loading" />
   }
 
   const update = (index: number, patch: Partial<Step>) => {
@@ -407,7 +427,12 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
                       error={fieldErrors[`fn-v8-choice-${i}`]}
                       aria-label={`${i + 1}段目で何をしたら進むか`}
                       size="full"
-                      value={choiceOf(step, targets)}
+                      value={choiceOf(step, targets, targetsStatus)}
+                      noun={step.kind === 'conversion' ? '成果地点' : step.kind === 'tag' ? 'タグ' : step.kind === 'form' ? 'フォーム' : undefined}
+                      candidatesStatus={step.kind in targetsStatus ? targetsStatus[step.kind as Target['kind']] : undefined}
+                      onRetryCandidates={() => setTargetsRetry((n) => n + 1)}
+                      candidatesFixed={optionsFor(step).map((option) => option.value)}
+                      listNotice={otherTargetsNotice(step)}
                       onChange={(value) => choose(i, value)}
                       options={optionsFor(step)}
                     /></SaveErrorField>

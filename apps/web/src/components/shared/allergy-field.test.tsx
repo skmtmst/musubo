@@ -97,3 +97,21 @@ it('自由入力の打ちかけ確定でもお客さま欄とメニュー欄で�
   fireEvent.click(screen.getByRole('button', { name: /選択する/ }))
   expect(JSON.parse(menuChange.mock.calls[0][0])).toEqual(['卵'])
 })
+
+it.each([
+  ['ちょうど100', 'あ'.repeat(100), true], ['101', 'あ'.repeat(101), false], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, true],
+  ['98文字＋「…」', `${'あ'.repeat(98)}…`, false], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), true],
+] as const)('候補に足す文字数：%s は、友だち情報・フォーム・予約と同じ数え方で、断る時は送る前に知らせる', async (_name, value, ok) => {
+  render(<AllergyField accountId="account-1" value={null} onChange={() => {}} />)
+  await waitFor(() => expect(state.get).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: '選んで足す' }))
+  const input = screen.getByLabelText('そのほか（自由に書く）') as HTMLInputElement
+  fireEvent.change(input, { target: { value } })
+  expect(input.value).toBe(value)
+  fireEvent.click(screen.getByRole('button', { name: '候補に足す' }))
+  if (ok) await waitFor(() => expect(state.save).toHaveBeenCalled())
+  else {
+    expect(screen.getByRole('alert').textContent).toContain('アレルギーは1つ100文字以内で入力してください（今101文字）')
+    expect(state.save).not.toHaveBeenCalled()
+  }
+})

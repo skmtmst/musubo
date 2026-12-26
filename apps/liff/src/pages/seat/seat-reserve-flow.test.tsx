@@ -150,7 +150,7 @@ describe('席の予約の流れ', () => {
     expect(screen.getByRole('timer').textContent).toContain('10分 お取りしています');
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
-    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',allergyNote:null,expectedFormVersion:0 });
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0, allergies: [] });
     expect(screen.getByText('確定')).toBeTruthy();
     expect(screen.getByText('2名')).toBeTruthy();
     expect(screen.getByText('然 - NEN - 本店')).toBeTruthy();
@@ -184,7 +184,7 @@ describe('席の予約の流れ', () => {
     expect(screen.getByText('13/50文字')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
-    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: '記念日です', customerPhone: '09000002222',customerName:'見本 143',allergyNote:null,expectedFormVersion:0 });
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: '記念日です', customerPhone: '09000002222',customerName:'見本 143',expectedFormVersion:0, allergies: [] });
     expect(screen.getByText('記念日のコース')).toBeTruthy();
     expect(screen.queryByText('お席')).toBeNull();
   });
@@ -225,8 +225,8 @@ describe('席の予約の流れ', () => {
       customerPhone: null,
       customerName: '見本 143',
       customerBirthday: '1990-04-12',
-      allergyNote: null,
       expectedFormVersion: 0,
+      allergies: [],
     });
   });
 
@@ -302,7 +302,7 @@ describe('席の予約の流れ', () => {
     expect(screen.getAllByText(/19:00/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     await screen.findByText('ご予約を受け付けました');
-    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',allergyNote:null,expectedFormVersion:0 });
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0, allergies: [] });
   });
 });
 
@@ -376,10 +376,16 @@ it('店の必須項目と完了文を使い、入力した名前とアレルギ�
  vi.mocked(seat.hold).mockResolvedValue({success:true,data:held()});vi.mocked(seat.confirm).mockResolvedValue({success:true,data:held({status:'confirmed',version:4})});
  open();fireEvent.click(await screen.findByRole('radio',{name:'19:00 空きあり'}));fireEvent.click(screen.getByRole('button',{name:'この時刻で進む'}));await screen.findByText('ご予約の内容');
  expect(screen.queryByLabelText(/電話番号/)).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'予約を確定する'}));expect(await screen.findByText('食べられない物を入れてください')).toBeTruthy();expect(seat.confirm).not.toHaveBeenCalled();
- fireEvent.change(screen.getByRole('textbox',{name:/お名前/}),{target:{value:'予約する方'}});fireEvent.change(screen.getByRole('textbox',{name:/食べられない物/}),{target:{value:'乳製品'}});
+ fireEvent.click(screen.getByRole('button',{name:'予約を確定する'}));expect(await screen.findAllByText('食べられない物を選んでください')).toHaveLength(1);expect(seat.confirm).not.toHaveBeenCalled();
+ // 必須で未回答：押す欄を赤い枠にするだけで、窓は勝手に開かない。
+ const picker=screen.getByRole('button',{name:/食べられない物/});expect(picker.getAttribute('aria-invalid')).toBe('true');expect(screen.queryByRole('dialog',{name:'アレルギー'})).toBeNull();
+ fireEvent.change(screen.getByRole('textbox',{name:/お名前/}),{target:{value:'予約する方'}});
+ fireEvent.click(picker);await screen.findByRole('group',{name:'アレルギー'});const sheet=screen.getByRole('dialog',{name:'アレルギー'});
+ fireEvent.click(within(sheet).getByRole('checkbox',{name:'乳'}));fireEvent.click(within(sheet).getByRole('button',{name:'決定'}));
+ expect(screen.getByRole('button',{name:/食べられない物/}).textContent).toContain('乳');
  fireEvent.click(screen.getByRole('button',{name:'予約を確定する'}));await screen.findByText('ご来店をお待ちしています');
- expect(seat.confirm).toHaveBeenCalledWith('r1',3,expect.objectContaining({expectedFormVersion:8,customerName:'予約する方',allergyNote:'乳製品'}));
+ expect(seat.confirm).toHaveBeenCalledWith('r1',3,expect.objectContaining({expectedFormVersion:8,customerName:'予約する方',allergies:[{kind:'option',value:'乳'}]}));
+ expect(vi.mocked(seat.confirm).mock.calls[0]![2]).not.toHaveProperty('allergyNote');
 });
 it('フォームが途中で変わったら読み直し、仮押さえと入力を保って新しい版でやり直す',async()=>{
  const definition=defaultRestaurantReservationForm();
@@ -417,7 +423,7 @@ it.each([
   expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ storeId: store.id, startsAt: '2026-10-07T10:00:00.000Z', guestCount: 2 }));
   fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
   await screen.findByText('ご予約を受け付けました');
-  expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null, customerName: '見本 143', allergyNote: null, expectedFormVersion: 7, ...(store.referralId ? { referralId: store.referralId } : {}) });
+  expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null, customerName: '見本 143', expectedFormVersion: 7, allergies: [], ...(store.referralId ? { referralId: store.referralId } : {}) });
 });
 
 it('変更予約もリンクの店名を折り畳み外に出し、仮押さえなしで同じ予約と版を送る', async () => {
