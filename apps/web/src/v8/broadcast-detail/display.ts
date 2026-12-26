@@ -9,10 +9,28 @@ import { formatDate as polishFormatDate } from '@/lib/format'
  * から写した。src/v8 は古い画面ファイルを import できないので写しで持つ。
  */
 
-/** displayStatus を返さない古い応答向けのフォールバック変換。 */
-function fallbackDisplayStatus(broadcast: ApiBroadcast): BroadcastDisplayStatus {
-  if (broadcast.approvalStatus === 'pending') return 'pending_approval'
-  if (broadcast.approvalStatus === 'expired') return 'expired'
+const DISPLAY_STATUS_LABELS: Record<BroadcastDisplayStatus, string> = {
+  draft: '下書き',
+  pending_approval: '承認待ち',
+  scheduled: '予約済み',
+  preparing: '送信準備',
+  sending: '送信中',
+  sent: '送信済み',
+  needs_confirmation: '確認が必要',
+  partial_failed: '一部失敗',
+  failed: '失敗',
+  stopped: '停止',
+  expired: '期限切れ',
+}
+
+/** displayStatus を返さない古い応答や、承認操作直後の再判定向けの変換。 */
+function fallbackDisplayStatus(
+  broadcast: ApiBroadcast,
+  approvalOverride?: ApiBroadcast['approvalStatus'],
+): BroadcastDisplayStatus {
+  const approval = approvalOverride ?? broadcast.approvalStatus
+  if (approval === 'pending') return 'pending_approval'
+  if (approval === 'expired') return 'expired'
   if (broadcast.stopped) return 'stopped'
   if (broadcast.status === 'sending') return 'sending'
   if (broadcast.status === 'scheduled') return 'scheduled'
@@ -20,10 +38,40 @@ function fallbackDisplayStatus(broadcast: ApiBroadcast): BroadcastDisplayStatus 
   return 'draft'
 }
 
-/** 表示に使う状態と言葉。口の displayStatus が無いときは読み替える。 */
-export function displayStatusOf(broadcast: ApiBroadcast): { status: BroadcastDisplayStatus; label: string } {
+/** 表示に使う状態と言葉。承認APIから最新の状態が届いているときは送信前の承認表示へ即座に反映する。 */
+export function displayStatusOf(
+  broadcast: ApiBroadcast,
+  latestApprovalStatus?: ApiBroadcast['approvalStatus'],
+): { status: BroadcastDisplayStatus; label: string } {
+  const beforeDelivery = !broadcast.stopped && (broadcast.status === 'draft' || broadcast.status === 'scheduled')
+  if (beforeDelivery && latestApprovalStatus !== undefined) {
+    if (latestApprovalStatus === 'pending') {
+      const scheduledMs = broadcast.scheduledAt ? Date.parse(broadcast.scheduledAt) : Number.NaN
+      const expired = (broadcast.displayStatus === 'expired' && broadcast.approvalStatus === 'pending')
+        || (Number.isFinite(scheduledMs) && scheduledMs <= Date.now())
+      const status: BroadcastDisplayStatus = expired ? 'expired' : 'pending_approval'
+      const label = status === broadcast.displayStatus && broadcast.displayStatusLabel
+        ? broadcast.displayStatusLabel
+        : DISPLAY_STATUS_LABELS[status]
+      return { status, label }
+    }
+    if (latestApprovalStatus === 'expired') {
+      const label = broadcast.displayStatus === 'expired' && broadcast.displayStatusLabel
+        ? broadcast.displayStatusLabel
+        : DISPLAY_STATUS_LABELS.expired
+      return { status: 'expired', label }
+    }
+    const hadPendingOrExpired = broadcast.displayStatus === 'pending_approval'
+      || broadcast.displayStatus === 'expired'
+      || broadcast.approvalStatus === 'pending'
+      || broadcast.approvalStatus === 'expired'
+    if (hadPendingOrExpired) {
+      const status = fallbackDisplayStatus(broadcast, latestApprovalStatus)
+      return { status, label: DISPLAY_STATUS_LABELS[status] }
+    }
+  }
   const status = broadcast.displayStatus ?? fallbackDisplayStatus(broadcast)
-  return { status, label: broadcast.displayStatusLabel ?? status }
+  return { status, label: broadcast.displayStatusLabel ?? DISPLAY_STATUS_LABELS[status] ?? status }
 }
 
 /** 「この配信のリンクを押していない人」を宛先にした作成画面のURL。宛先は condition 引継ぎ。 */

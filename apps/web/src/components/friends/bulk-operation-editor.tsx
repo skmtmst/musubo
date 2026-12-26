@@ -24,6 +24,9 @@ const LABELS: Partial<Record<FriendBulkOperation['kind'], string>> = {
   start_scenario: 'シナリオ', stop_scenario: 'シナリオ', set_support: '対応マーク',
   set_reminder: 'リマインダ', run_common_action: 'アクション',
 }
+const EMPTY_NOUNS: Partial<Record<FriendBulkOperation['kind'], string>> = {
+  add_tag: 'タグ', remove_tag: 'タグ',
+}
 
 /** 候補取得は読み取りだけ。アカウント・操作が変わったら遅い応答を捨てる。 */
 export default function BulkOperationEditor({ kind, accountId, tags, input, onChange, disabled }: {
@@ -101,6 +104,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
   if (!local && state !== 'ready') return <ListState kind={state} title={state === 'loading' ? '候補を読み込んでいます' : state === 'forbidden' ? '候補を見る権限がありません' : '候補を読み込めませんでした'} onRetry={state === 'error' ? () => setReload((value) => value + 1) : undefined} />
   const items = local ? tagChoices : choices
   const label = LABELS[kind] ?? '実行内容'
+  const emptyNoun = EMPTY_NOUNS[kind] ?? label
   return (
     <>
       <Field label={label} required>
@@ -111,7 +115,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
             onChange({ ...input, resourceId: choice?.id ?? '', resourceName: choice?.name ?? '', versionId: choice?.versionId ?? '' })
           }} />
       </Field>
-      {items.length === 0 ? <p className="text-xs text-ink-secondary">選べる{label}がありません。登録してから、もう一度開いてください。</p> : null}
+      {items.length === 0 ? <p className="text-xs text-ink-secondary">選べる{emptyNoun}がありません。登録してから、もう一度開いてください。</p> : null}
       {kind === 'set_reminder' ? <Field label="予定日時" required help="日本時間で指定します。リマインダはこの日時を基準に通知します。">
         <DateTimeField aria-label="予定日時" required value={input.targetDate} disabled={disabled} onChange={(targetDate) => onChange({ ...input, targetDate })} />
       </Field> : null}

@@ -297,4 +297,138 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
     expect(paperListText).toContain('アレルギー：友だち情報を確認できません')
     expect(paperListText).toContain('アレルギー：そば（友だち情報を確認できません）')
   })
+
+  it('loadPrintEntriesが無い画面ではブラウザ標準の印刷（beforeprint）でも紙の盤を出し、狭い幅の印刷ボタンにも読み上げ名とtitleを付ける', () => {
+    const view = render(
+      <ReservationBoard
+        entries={[entry('標準印刷のお客さま', at(DAY, '18:00'), at(DAY, '20:00'), { currentAllergy: 'えび' })]}
+        openingHours={weekHours([{ opensAt: '17:00', closesAt: '23:00' }])}
+        resources={resources}
+        dates={[DAY]}
+        title="10月1日（木）の予約"
+        onOpen={() => {}}
+      />,
+    )
+
+    const printButton = screen.getByRole('button', { name: '印刷' })
+    expect(printButton.getAttribute('aria-label')).toBe('印刷')
+    expect(printButton.getAttribute('title')).toBe('印刷')
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+    window.dispatchEvent(new Event('beforeprint'))
+    const sheet = document.querySelector('[data-reservation-print]')
+    expect(sheet).not.toBeNull()
+    expect(sheet?.querySelector('[data-board-paper]')?.textContent).toContain('標準印刷のお客さま')
+    expect(sheet?.querySelector('[data-board-paper]')?.textContent).toContain('⚠ えび')
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBe('true')
+
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
+  })
+
+  it('loadPrintEntriesがある20件超の一覧・絞り込み中・読込中のCmd+Pでは予約表を出さず案内文だけにし、印刷ボタンでは再取得した全件と最新アレルギーを出す', async () => {
+    const RELOAD_GUIDE =
+      'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+
+    const allTwentyFive = Array.from({ length: 25 }, (_, index) =>
+      entry(`一覧予約${index + 1}番`, at(DAY, '18:00'), at(DAY, '20:00'), {
+        id: `row-${index + 1}`,
+        resourceIds: [`t${(index % 4) + 1}`],
+        currentAllergy: index === 24 ? 'くるみ・落花生' : index === 0 ? '旧アレルギー' : null,
+      }),
+    )
+    const firstPageTwenty = allTwentyFive.slice(0, 20)
+    const refreshedTwentyFive = allTwentyFive.map((item, index) =>
+      index === 0 ? { ...item, currentAllergy: 'えび・そば' } : item,
+    )
+
+    let resolveReload!: (rows: ReservationBoardEntry[]) => void
+    const loadPrintEntries = vi.fn(
+      () =>
+        new Promise<ReservationBoardEntry[]>((resolve) => {
+          resolveReload = resolve
+        }),
+    )
+
+    let printedText = ''
+    let printedRowCount = 0
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      window.dispatchEvent(new Event('beforeprint'))
+      const sheet = document.querySelector('[data-reservation-print]')!
+      printedText = sheet.textContent ?? ''
+      printedRowCount = sheet.querySelectorAll('tbody tr').length
+      window.dispatchEvent(new Event('afterprint'))
+    })
+
+    // 1. 20件を超える一覧（画面には1ページ目の20件だけ）で Cmd+P
+    const view = render(
+      <ReservationBoard
+        axis="list"
+        columns="dining"
+        entries={firstPageTwenty}
+        resources={resources}
+        dates={[DAY]}
+        loadPrintEntries={loadPrintEntries}
+        title="予約一覧"
+        printContext="見本 渋谷店 ／ 有効な予約"
+        onOpen={() => {}}
+      />,
+    )
+
+    window.dispatchEvent(new Event('beforeprint'))
+    let sheet = document.querySelector('[data-reservation-print]')
+    expect(sheet).not.toBeNull()
+    expect(sheet?.textContent?.trim()).toBe(RELOAD_GUIDE)
+    expect(sheet?.querySelector('table')).toBeNull()
+    expect(sheet?.querySelector('[data-board-paper]')).toBeNull()
+    expect(sheet?.textContent).not.toContain('一覧予約1番')
+    expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBe('true')
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+    // 2. 絞り込み中（画面には1件だけ表示中）の時間×卓で Cmd+P
+    view.rerender(
+      <ReservationBoard
+        axis="resource"
+        columns="dining"
+        entries={[firstPageTwenty[0]!]}
+        resources={resources}
+        dates={[DAY]}
+        loadPrintEntries={loadPrintEntries}
+        title="10月1日（木）の予約"
+        printContext="見本 渋谷店 ／ 予約元：LINE"
+        onOpen={() => {}}
+      />,
+    )
+    window.dispatchEvent(new Event('beforeprint'))
+    sheet = document.querySelector('[data-reservation-print]')
+    expect(sheet?.textContent?.trim()).toBe(RELOAD_GUIDE)
+    expect(sheet?.querySelector('table')).toBeNull()
+    expect(sheet?.textContent).not.toContain('一覧予約1番')
+    window.dispatchEvent(new Event('afterprint'))
+
+    // 3. ［印刷］ボタンを押して loadPrintEntries 読み込み中に Cmd+P を押した時も途中の行を出さない
+    fireEvent.click(screen.getByRole('button', { name: '印刷' }))
+    expect(loadPrintEntries).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+    window.dispatchEvent(new Event('beforeprint'))
+    sheet = document.querySelector('[data-reservation-print]')
+    expect(sheet?.textContent?.trim()).toBe(RELOAD_GUIDE)
+    expect(sheet?.querySelector('table')).toBeNull()
+    expect(sheet?.textContent).not.toContain('旧アレルギー')
+    window.dispatchEvent(new Event('afterprint'))
+
+    // 4. 読み込み完了後の［印刷］ボタンからの印刷では、全25件と最新のアレルギーが出る
+    resolveReload(refreshedTwentyFive)
+    await waitFor(() => expect(printedText).toContain('一覧予約25番'))
+    expect(printedText).toContain('くるみ・落花生')
+    expect(printedText).toContain('えび・そば')
+    expect(printedText).not.toContain('旧アレルギー')
+    expect(printedText).not.toContain(RELOAD_GUIDE)
+    // 卓4行（時間×卓の紙）＋一覧25行
+    expect(printedRowCount).toBe(4 + 25)
+  })
 })

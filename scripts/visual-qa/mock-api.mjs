@@ -63,7 +63,7 @@ import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
-import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
+import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock, hqBroadcastRetryPreviewMock, scopedTagsMock, WEBHOOK_BULK_RETRY_RESULT, WEBHOOK_INTERACTIONS_RETRY_SCOPE } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -2167,7 +2167,7 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
   if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/preflight$/.test(pathname)) return HQ_PREFLIGHT.map((c) => ({ ...c, excluded: false }))
   if (method === 'PUT' && /^\/api\/hq\/broadcasts\/[^/]+\/exclusions$/.test(pathname)) return { ...HQ_RUN_DRAFT, id: pathname.split('/')[4], version: 3 }
   if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/(send|stop|cancel)$/.test(pathname)) return { ...HQ_RUN_SENT, id: pathname.split('/')[4] }
-  if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/retry$/.test(pathname)) return HQ_RUN_SENT
+  if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/retry$/.test(pathname)) return HQ_RUN_SENT; if (method === 'POST' && pathname === '/api/webhooks/interactions/retry-failed') return WEBHOOK_BULK_RETRY_RESULT
   /* 来店スタンプ（w4SBbv）：保存・押印・承認・取り消し・暗証番号は、本物と同じ形の返事だけ返す（中身は変えない）。 */
   if (pathname.startsWith('/api/visit-stamps/')) {
     if (/^\/api\/visit-stamps\/cards(\/[^/]+)?$/.test(pathname)) return { ...VISIT_STAMP_CARD, version: VISIT_STAMP_CARD.version + 1 }
@@ -2924,7 +2924,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/hq/broadcasts/approvals/candidates') return { success: true, data: [{ id: 'stf-1', name: 'Demo Person', role: 'owner', canApprove: true }, { id: 'stf-2', name: '見本 110', role: 'admin', canApprove: true }] }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/approval$/.test(pathname)) return { success: true, data: HQ_APPROVAL_NONE }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/activity$/.test(pathname)) return { success: true, data: { rows: [{ id: 'act-2', accountId: '', actorId: 'stf-1', action: 'scheduled', createdAt: '2026-01-14T09:00:00.000Z' }, { id: 'act-1', accountId: '', actorId: 'stf-1', action: 'target_fixed', createdAt: '2026-01-14T08:40:00.000Z' }], nextCursor: null } }
-  if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/recipients$/.test(pathname)) return { success: true, data: { rows: [{ friendId: 'f-1', displayName: '見本 143', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:10.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }, { friendId: 'f-2', displayName: '見本 115', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:11.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }], total: 2, nextCursor: null } }
+  if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/recipients$/.test(pathname)) return { success: true, data: { rows: [{ friendId: 'f-1', displayName: '見本 143', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:10.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }, { friendId: 'f-2', displayName: '見本 115', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:11.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }], total: 2, nextCursor: null } }; { const hqRetry = hqBroadcastRetryPreviewMock(method, pathname, HQ_RUN_SENT, HQ_VISUAL_SENT); if (hqRetry) return hqRetry }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+$/.test(pathname)) return { success: true, data: pathname.endsWith('/hq-visual-compose') ? HQ_VISUAL_COMPOSE_DRAFT : pathname.endsWith('/hq-visual-sent') ? HQ_VISUAL_SENT : pathname.endsWith('/hq-run-sent') ? HQ_RUN_SENT : HQ_RUN_DRAFT }
   /*
     友だちのマイル詳細（V8 R6kIG・手で増やす・減らす M8zhjL）は1人に絞って読む。
@@ -4972,7 +4972,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       data: { ...REMINDER_RUNS, items, pagination: { ...REMINDER_RUNS.pagination, total: items.length } },
     }
   }
-  if (pathname === '/api/tags') return { success: true, data: TAGS }
+  if (pathname === '/api/tags') return scopedTagsMock(TAGS, query)
   const tagDependencies = /^\/api\/tags\/([^/]+)\/dependencies$/.exec(pathname)
   if (tagDependencies) {
     if (tagDependencies[1] === 'tag-ec-customer') {
@@ -6207,7 +6207,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
         summary: {
           total: 2_146, outgoing: 1_734, incoming: 412, succeeded: 2_144, failed: 2,
           resultUnknown: 0, outgoingFailed: 2, retryable: 2, averageDurationMs: 400,
-        },
+        }, retryScope: WEBHOOK_INTERACTIONS_RETRY_SCOPE,
         items: [
           {
             id: 'wi-1', direction: 'outgoing', webhookName: '顧客台帳（CRM）',

@@ -3,9 +3,11 @@
 import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { PreviewFirst } from '@/components/templates/preview-first'
 import { canManageRole, useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock'
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 
 import { useSamePageUrl } from '@/lib/use-same-page-url'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Ban, Check, CirclePause, Copy, Download, PencilLine, RotateCcw, Send } from 'lucide-react'
 import Select from '@/components/shared/select'
@@ -87,6 +89,14 @@ function confirmedSendAudiences(run: HqBroadcastRun, preview: SendConfirmationPr
   return preview.perAccount.map(item => ({ accountId: item.accountId, recipientCount: item.recipients, recipientToken: item.recipientToken! }))
 }
 
+function isCountUndeterminedTarget(t: ResultTarget): boolean {
+  return Boolean(
+    t.stopped
+    || (t.failureReasons ?? []).some((f) => f.code === 'before_send_failed')
+    || (t.status === 'failed' && ((t.totalCount ?? 0) === 0 || (t.retryableCount ?? 0) === 0)),
+  )
+}
+
 function errorText(caught: unknown, fallback: string): string {
   if (caught instanceof ApiError) {
     if (caught.status === 409) return japaneseDetailOf(caught) || 'ほかの人が先に操作しました。読み直してください。'
@@ -98,9 +108,10 @@ function errorText(caught: unknown, fallback: string): string {
 }
 
 /** ⑤ 送った結果（店ごと）。 */
-export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
+export function ResultCard({ run, canManage, lockedReason, onRetry, onRetryAll }: {
   run: HqBroadcastRun
   canManage: boolean
+  lockedReason?: string
   onRetry: (t: ResultTarget) => void
   onRetryAll: () => void
 }) {
@@ -118,8 +129,14 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
             {`${jpDateTime(run.scheduledAt)}・${n(sentTo.length)}店に送信・成功 ${n(success)} 人・失敗 ${n(failed)} 人${unknown > 0 ? `・確認が必要 ${n(unknown)} 人` : ''}`}
           </p>
         </div>
-        {canManage && retryable.length > 0 ? (
-          <Button onClick={onRetryAll}><RotateCcw size={16} aria-hidden="true" />失敗した店にやり直す</Button>
+        {retryable.length > 0 ? (
+          <Button
+            onClick={() => { if (!canManage) return; onRetryAll() }}
+            lockedReason={lockedReason}
+            disabled={!canManage && !lockedReason}
+          >
+            <RotateCcw size={16} aria-hidden="true" />失敗した店にやり直す
+          </Button>
         ) : null}
       </div>
       {unknown > 0 ? (
@@ -155,8 +172,13 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
                 <Td align="right" className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.reactionCount)}</span></Td>
                 <Td className={styles.colState}><StatusBadge tone={badge.tone} title={t.blockedReasons.join('・') || undefined}>{badge.label}</StatusBadge></Td>
                 <Td className={styles.colMenu}>
-                  {canManage && canRetry(run, t) ? (
-                    <RowMenu subjectName={t.accountName} items={[{ id: 'retry', label: 'この店にやり直す', onSelect: () => onRetry(t) }]} />
+                  {canRetry(run, t) ? (
+                    <RowMenu
+                      subjectName={t.accountName}
+                      lockedReason={lockedReason}
+                      disabled={!canManage && !lockedReason}
+                      items={[{ id: 'retry', label: 'この店にやり直す', lockedReason, disabled: !canManage && !lockedReason, onSelect: () => { if (!canManage) return; onRetry(t) } }]}
+                    />
                   ) : null}
                 </Td>
               </Tr>
@@ -422,6 +444,20 @@ function HqBroadcastDetailBody() {
   }
   const role = useStaffRole()
   const canManage = useTenantWideAccess()
+  const session = useSyncExternalStore(
+    useCallback((listener: () => void) => {
+      window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+      return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+    }, []),
+    readPermissionSessionSnapshot,
+    () => null,
+  )
+  const manageLockReason = role === null
+    ? undefined
+    : session?.impersonation?.mode === 'read'
+      ? PERMISSION_LOCK_REASON.impersonation
+      : permissionLockReason(role, canManage, 'tenantWide')
+  const isReadOnly = role !== null && !canManage
   const [run, setRun] = useState<HqBroadcastRun | null>(null)
   const [testOpen, setTestOpen] = useState(false)
   const [requestOpen, setRequestOpen] = useState(false)
@@ -503,7 +539,7 @@ function HqBroadcastDetailBody() {
   useEffect(() => { retryState.current.active = true; return () => { retryState.current.active = false } }, [])
   useEffect(() => { if (ask) setError(''); setActConflict(false) }, [ask])
   const openRetry = async (targets: ResultTarget[], all: boolean) => {
-    if (!run || busy) return
+    if (!canManage || !run || busy) return
     setBusy(true); setError('')
     try {
       const checked = await Promise.all(targets.map(async target => {
@@ -631,9 +667,10 @@ function HqBroadcastDetailBody() {
   else if (!run) body = <DetailLoading />
   else body = run.status === 'prepared'
     ? <PreparedCard run={run} />
-    : <ResultCard run={run} canManage={canManage} onRetry={(t) => void openRetry([t],false)} onRetryAll={() => void openRetry(run.targets.filter(t=>canRetry(run,t)),true)} />
+    : <ResultCard run={run} canManage={canManage} lockedReason={manageLockReason} onRetry={(t) => void openRetry([t],false)} onRetryAll={() => void openRetry(run.targets.filter(t=>canRetry(run,t)),true)} />
 
-  const badge = run ? runStatusView(run) : null
+  const approvalPending = run?.status === 'prepared' && approval.state?.approval.status === 'pending'
+  const badge = run ? (approvalPending ? { label: '承認待ち', tone: 'caution' as const } : runStatusView(run)) : null
   /* 全体の状態は送ったあとも scheduled のまま（口の作り）。止める・取り消すは、まだ送っている・予約中の店があるときだけ。 */
   const live = !!run && run.status !== 'cancelled' && run.targets.some((t) => !t.excluded && (t.status === 'scheduled' || t.status === 'sending'))
   const totals = run ? sendTotals(run.targets) : null
@@ -643,7 +680,8 @@ function HqBroadcastDetailBody() {
   const retryTotal = remainingRetryTargets.reduce((sum, t) => sum + (t.confirmedCount ?? 0), 0)
   const retryCount = remainingRetryTargets.length > 0 && remainingRetryTargets.every(t => t.confirmedCount !== null && !!t.confirmedToken) && Number.isSafeInteger(retryTotal)
     ? retryTotal : null
-  const retryCountText = retryCount === null ? '人数は送る時に決まります' : retryCount === 0 ? '対象 0人' : `約${n(retryCount)}人に送ります`
+  const hasUndeterminedCountTarget = remainingRetryTargets.some(isCountUndeterminedTarget)
+  const retryCountText = retryCount === null ? (hasUndeterminedCountTarget ? '人数は送る時に決まります' : null) : retryCount === 0 ? '対象 0人' : `約${n(retryCount)}人に送ります`
   const retryDescription = retryCount === null ? '送る相手の人数を確認できませんでした。'
     : retryCount === 0 ? '送り直せる人はいません。'
     : '一時的に失敗した人と、止める前に送れなかった人にだけ送ります。'
@@ -680,7 +718,7 @@ function HqBroadcastDetailBody() {
     ? `吹き出し ${polishFormatNumber(bubbles.length)} 通`
     : bubbles?.length ? (bubbles[0].type === 'coupon' ? 'クーポン 1通' : bubbles[0].type === 'text' ? 'テキスト 1通' : 'リッチメッセージ 1通') : 'テキスト 1通'
   const exampleStore = sentTo[0]?.accountName ?? '店の名前'
-  const tone = badge?.tone === 'success' ? 'success' : badge?.tone === 'danger' ? 'danger' : badge?.tone === 'warning' ? 'warning' : 'neutral'
+  const tone = badge?.tone === 'success' ? 'success' : badge?.tone === 'danger' ? 'danger' : badge?.tone === 'caution' ? 'caution' : badge?.tone === 'warning' ? 'warning' : 'neutral'
 
   if (!id) return <TargetMissing kind="unspecified" title="開く一括配信が指定されていません" description="一覧から開く一括配信を選び直してください。" backHref="/hq/broadcasts" backLabel="一括配信の一覧へ戻る" />
 
@@ -700,6 +738,8 @@ function HqBroadcastDetailBody() {
     <>
       <PageFrame kind="detail" boardId="M2tJM xOXuY">
         <PageHeading title={run?.title ?? '一括配信'}
+        readOnlyBand={isReadOnly ? 'hq' : false}
+        readOnlyNeed="tenantWide"
         steps={<>{run ? <HqDeliveryRail run={run} approvalPending={approval.state?.approval.status === 'pending'} /> : null}</>}
         /* 店の詳細と同じ形：題の右に状態の札、題の下に1行の要約。 */
         titleAccessory={badge ? <StatusBadge tone={tone}>{badge.label}</StatusBadge> : undefined}
@@ -708,29 +748,29 @@ function HqBroadcastDetailBody() {
             <div className={detailStyles.actions}>
               {/* CSV は見るだけの操作。閲覧のみにも出す。 */}
               <Button size="field" onClick={() => void exportCsv()} busy={exporting} busyLabel="書き出しています…"><Download size={16} aria-hidden="true" />CSVで書き出す</Button>
-              {canManage && run.status !== 'prepared' ? (
-                <Button size="field" variant="primary" href={`/hq/broadcasts/new?copy=${encodeURIComponent(run.id)}`}><Copy size={16} aria-hidden="true" />複製して作る</Button>
+              {run.status !== 'prepared' ? (
+                <Button size="field" variant="primary" lockedReason={manageLockReason} {...(canManage ? { href: `/hq/broadcasts/new?copy=${encodeURIComponent(run.id)}` } : { disabled: !manageLockReason })}><Copy size={16} aria-hidden="true" />複製して作る</Button>
               ) : null}
             </div>
-          ) : null}{canManage && run ? (
+          ) : null}{run && (run.status === 'prepared' || (live && run.status !== 'stopped')) ? (
             <div className={detailStyles.actions}>
               {run.status === 'prepared' || (live && run.status !== 'stopped') ? (
-                <Button size="field" variant="danger" onClick={() => setAsk({ kind: 'cancel' })}><Ban size={16} aria-hidden="true" />取り消す</Button>
+                <Button size="field" variant="danger" onClick={() => { if (!canManage) return; setAsk({ kind: 'cancel' }) }} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><Ban size={16} aria-hidden="true" />取り消す</Button>
               ) : null}
               {live && run.status !== 'stopped' ? (
-                <Button size="field" onClick={() => setAsk({ kind: 'stop' })}><CirclePause size={16} aria-hidden="true" />止める</Button>
+                <Button size="field" onClick={() => { if (!canManage) return; setAsk({ kind: 'stop' }) }} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><CirclePause size={16} aria-hidden="true" />止める</Button>
               ) : null}
               {run.status === 'prepared' ? (
-                <Button size="field" href={`/hq/broadcasts/new?id=${encodeURIComponent(run.id)}`}><PencilLine size={16} aria-hidden="true" />下書きを直す</Button>
+                <Button size="field" lockedReason={manageLockReason} {...(canManage ? { href: `/hq/broadcasts/new?id=${encodeURIComponent(run.id)}` } : { disabled: !manageLockReason })}><PencilLine size={16} aria-hidden="true" />下書きを直す</Button>
               ) : null}
               {run.status === 'prepared' ? (
-                <Button size="field" onClick={() => setTestOpen(true)}><Send size={16} aria-hidden="true" />テストを送る</Button>
+                <Button size="field" onClick={() => { if (!canManage) return; setTestOpen(true) }} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><Send size={16} aria-hidden="true" />テストを送る</Button>
               ) : null}
               {run.status === 'prepared' ? (
                 gate === 'needsRequest' ? (
-                  <Button size="field" variant="primary" onClick={() => setRequestOpen(true)}>承認を依頼する</Button>
+                  <Button size="field" variant="primary" onClick={() => { if (!canManage) return; setRequestOpen(true) }} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}>承認を依頼する</Button>
                 ) : (
-                  <Button size="field" variant="primary" onClick={() => { setConfirmCount(''); setAsk({ kind: 'send', runId: run.id, version: run.version }) }} disabled={(totals?.sendStores ?? 0) === 0 || gate === 'pending'} title={(totals?.sendStores ?? 0) === 0 ? '送れる店がありません' : gate === 'pending' ? '承認を待っています' : undefined} >
+                  <Button size="field" variant="primary" onClick={() => { if (!canManage) return; setConfirmCount(''); setAsk({ kind: 'send', runId: run.id, version: run.version }) }} lockedReason={manageLockReason} disabled={!manageLockReason && (!canManage || (totals?.sendStores ?? 0) === 0 || gate === 'pending')} title={!manageLockReason ? ((totals?.sendStores ?? 0) === 0 ? '送れる店がありません' : gate === 'pending' ? '承認を待っています' : undefined) : undefined} >
                     <Send size={16} aria-hidden="true" />{`${n(totals?.sendStores ?? 0)}店に送る`}
                   </Button>
                 )
@@ -838,7 +878,7 @@ function HqBroadcastDetailBody() {
           onCancel={() => { setAsk(null); setError(''); if (actConflict || sendPreviewIssue) void load() }}
         >
           {ask.kind === 'send' && run ? <OperationTargetSummary accounts={run.targets.filter((target) => !target.excluded && target.blockedReasons.length === 0).map((target) => ({ id: target.accountId, name: target.accountName }))} showAccountCount /> : null}
-          {ask.kind === 'retry' || ask.kind === 'retry-all' ? <><OperationTargetSummary accounts={remainingRetryTargets.map(target => ({ id: target.accountId, name: target.accountName }))} compactAccounts /><p className="text-body">{ask.kind === 'retry-all' ? `${n(remainingRetryTargets.length)}店・${retryCountText}` : retryCountText}</p></> : null}
+          {ask.kind === 'retry' || ask.kind === 'retry-all' ? <><OperationTargetSummary accounts={remainingRetryTargets.map(target => ({ id: target.accountId, name: target.accountName }))} compactAccounts />{retryCountText ? <p className="text-body">{ask.kind === 'retry-all' ? `${n(remainingRetryTargets.length)}店・${retryCountText}` : retryCountText}</p> : null}</> : null}
           {ask.kind === 'send' && gate === 'single' && confirmedAudiences && sendPreview ? <SingleOperatorFields recipientCount={sendPreview.data.recipients} value={confirmCount} onChange={setConfirmCount} /> : null}
         </ConfirmDialog>
       ) : null}
