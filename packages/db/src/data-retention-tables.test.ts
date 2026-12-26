@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   GLOBAL_CASCADE_DECISIONS,
+  MULTI_ACCOUNT_SCOPES,
   NOT_R2_KEY_COLUMNS,
   R2_KEY_REFERENCE_COLUMNS,
   RETENTION_FOREIGN_KEYS,
@@ -12,6 +13,7 @@ import {
   SHARED_PARENT_SCOPES,
   purgeTablesChildFirst,
   scopePassesSharedParent,
+  sharedRowsKeptCondition,
   tenantScopeCondition,
 } from './data-retention-tables.js';
 
@@ -383,6 +385,54 @@ describe('統括をまたいで使い回す行', () => {
     } finally {
       sqlite.exec('ROLLBACK TO shared_form_test; RELEASE shared_form_test');
     }
+  });
+});
+
+describe('複数の店を並べて持つ行', () => {
+  it('店の一覧（account_ids）を持つ削除対象の表は、全て複数の店の一覧に入っている', () => {
+    const listed = Object.keys(RETENTION_TABLES)
+      .filter((table) => RETENTION_TABLES[table].category === 'purge' && columnsOf(table).has('account_ids'))
+      .sort();
+    expect(Object.keys(MULTI_ACCOUNT_SCOPES).sort()).toEqual(listed);
+    for (const [table, column] of Object.entries(MULTI_ACCOUNT_SCOPES)) {
+      expect(columnsOf(table).has(column), `${table}.${column}`).toBe(true);
+      expect(tenantScopeCondition(table).split('?').length - 1, `${table} の ? の数`).toBe(1);
+    }
+  });
+
+  it('契約中のほかの会社の店が1つでも入った行は選ばず、残る行の条件に入る', () => {
+    sqlite.exec('SAVEPOINT multi_account_test');
+    try {
+      sqlite.exec(`INSERT INTO tenants(id,name,data_purged_at) VALUES('multi-a','A',NULL),('multi-b','B',NULL),('multi-c','C','2026-01-01');
+        INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES
+          ('multi-acc-a','m-a','A','t','s','multi-a'),('multi-acc-b','m-b','B','t','s','multi-b'),('multi-acc-c','m-c','C','t','s','multi-c');
+        INSERT INTO events(id,name,line_account_id,account_ids) VALUES
+          ('multi-e-ab','共有','multi-acc-a','["multi-acc-a","multi-acc-b"]'),
+          ('multi-e-a','A だけ','multi-acc-a','["multi-acc-a"]'),
+          ('multi-e-ac','消し終えた会社と','multi-acc-a','["multi-acc-a","multi-acc-c","multi-acc-gone"]'),
+          ('multi-e-none','一覧が空','multi-acc-a',NULL),
+          ('multi-e-ba','B が主','multi-acc-b','["multi-acc-b","multi-acc-a"]');
+        INSERT INTO event_slots(id,event_id,starts_at,ends_at) VALUES('multi-s-ab','multi-e-ab','x','y'),('multi-s-a','multi-e-a','x','y');`);
+      const pick = (table: string, column: string) => sqlite
+        .prepare(`SELECT ${column} AS id FROM ${table} WHERE ${tenantScopeCondition(table)} ORDER BY 1`)
+        .all('multi-a').map((row) => (row as { id: string }).id);
+      expect(pick('events', 'id')).toEqual(['multi-e-a', 'multi-e-ac', 'multi-e-none']);
+      expect(pick('event_slots', 'event_id')).toEqual(['multi-e-a']);
+      const kept = (table: string, column: string) => sqlite
+        .prepare(`SELECT ${column} AS id FROM ${table} WHERE ${sharedRowsKeptCondition(table, "'multi-a'")} ORDER BY 1`)
+        .all().map((row) => (row as { id: string }).id);
+      // ほかの会社が主の行も、一覧に消える統括の店が入っていれば、残る行として画像を確かめる対象になる。
+      expect(kept('events', 'id')).toEqual(['multi-e-ab', 'multi-e-ba']);
+      expect(kept('event_slots', 'event_id')).toEqual(['multi-e-ab']);
+    } finally {
+      sqlite.exec('ROLLBACK TO multi_account_test; RELEASE multi_account_test');
+    }
+  });
+
+  it('共有の根をたどらない表には、残る行の条件が無い', () => {
+    expect(sharedRowsKeptCondition('friends', "'x'")).toBeNull();
+    expect(sharedRowsKeptCondition('broadcast_variants', "'x'")).toContain('broadcasts');
+    expect(sharedRowsKeptCondition('form_versions', "'x'")).toContain('form_accounts');
   });
 });
 

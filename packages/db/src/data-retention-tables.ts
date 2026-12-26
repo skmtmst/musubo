@@ -376,6 +376,35 @@ export const SHARED_PARENT_SCOPES: ReadonlySet<string> = new Set([
   '_807_backup_folder_memberships',
 ]);
 
+/**
+ * 店の一覧（JSON 配列の列）を持ち、1行が複数の統括の店に属し得る表と、その列。
+ * 一覧に、まだ消し終えていないほかの統括の店が1つでも入っている行は、どの統括の削除でも消さない
+ * （主の店が消える統括の店でも残す）。子の表は親の条件をたどって同じ守りを受け継ぐ。
+ * もう無い店・消し終えた統括の店は数えない（数えると、先に消し終えた統括の店のせいで行がいつまでも残る）。
+ * 一覧は data-retention-tables.test.ts が bootstrap.sql の account_ids の列と突き合わせる。
+ */
+export const MULTI_ACCOUNT_SCOPES: Readonly<Record<string, string>> = {
+  broadcasts: 'account_ids',
+  events: 'account_ids',
+};
+
+/** 行（別名 alias）の店の一覧に、target 以外のまだ消し終えていない統括の店が入っているか。 */
+function listsLiveOtherStore(alias: string, column: string, target: string): string {
+  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${alias}.${column}) THEN ${alias}.${column} ELSE '[]' END) purge_listed
+    JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+    WHERE purge_listed_store.tenant_id IS NOT ${target}
+      AND NOT EXISTS (SELECT 1 FROM tenants purge_listed_owner
+        WHERE purge_listed_owner.id = purge_listed_store.tenant_id AND purge_listed_owner.data_purged_at IS NOT NULL))`;
+}
+
+/** 行（別名 alias）の主の店か店の一覧に、target の統括の店が入っているか。 */
+function listsTargetStore(alias: string, scopeColumn: string, column: string, target: string): string {
+  return `(${alias}.${scopeColumn} IN (SELECT id FROM line_accounts WHERE tenant_id = ${target})
+    OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${alias}.${column}) THEN ${alias}.${column} ELSE '[]' END) purge_listed
+      JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+      WHERE purge_listed_store.tenant_id = ${target}))`;
+}
+
 /** 表自身か、所属をたどる親のどれかが SHARED_PARENT_SCOPES に入っているか。 */
 export function scopePassesSharedParent(table: string): boolean {
   const seen = new Set<string>();
@@ -396,29 +425,59 @@ export function scopePassesSharedParent(table: string): boolean {
 export function tenantScopeCondition(table: string): string {
   const entry = RETENTION_TABLES[table];
   if (!entry?.scope) throw new Error(`統括に紐づかない表です: ${table}`);
-  return buildCondition(table, entry.scope, new Set([table]));
+  return buildCondition(table, entry.scope, new Set([table]), '?');
 }
 
-function buildCondition(table: string, scope: RetentionScope, seen: Set<string>): string {
+/**
+ * 1つの表から、指定した統括に紐づくのに、複数の統括にまたがるので削除の後も残る行を選ぶ WHERE 句を作る。
+ * 共有の根（SHARED_PARENT_SCOPES・MULTI_ACCOUNT_SCOPES）とその子孫だけが持ち、ほかの表は null を返す。
+ * target は統括IDを返す SQL の式（`?` ではなく、何度書いてもよい式を渡す）。行は表の名前で指す。
+ */
+export function sharedRowsKeptCondition(table: string, target: string): string | null {
+  const scope = RETENTION_TABLES[table]?.scope;
+  if (!scope) return null;
+  const listColumn = MULTI_ACCOUNT_SCOPES[table];
+  if (listColumn) {
+    return `(${listsTargetStore(table, scope.column, listColumn, target)}
+      AND NOT (${buildCondition(table, scope, new Set([table]), target)}))`;
+  }
+  if (scope.by !== 'parent') return null;
+  if (SHARED_PARENT_SCOPES.has(table)) {
+    const parent = RETENTION_TABLES[scope.parent]?.scope;
+    if (!parent) return null;
+    const linked = buildCondition(scope.parent, parent, new Set([table, scope.parent]), target);
+    return `(${table}.${scope.column} IN (SELECT ${scope.parent}.${scope.parentColumn} FROM ${scope.parent} WHERE ${linked})
+      AND NOT (${buildCondition(table, scope, new Set([table]), target)}))`;
+  }
+  const inner = sharedRowsKeptCondition(scope.parent, target);
+  if (!inner) return null;
+  return `${table}.${scope.column} IN (SELECT ${scope.parent}.${scope.parentColumn} FROM ${scope.parent} WHERE ${inner})`;
+}
+
+/** target は統括IDを入れる `?`、または統括IDを返す SQL の式。どちらでも、文の中に1度だけ書く。 */
+function buildCondition(table: string, scope: RetentionScope, seen: Set<string>, target: string): string {
   if (scope.by === 'broadcast') {
     if (table !== 'broadcasts') throw new Error(`配信の削除条件は未定義です: ${table}`);
+    const listColumn = MULTI_ACCOUNT_SCOPES[table];
+    // 主の店が統括の店の行と、主の店が無く一覧の店が全て統括の店の行。どちらも、ほかの統括の店が一覧に入っていれば選ばない。
     return `${table}.id IN (
-      WITH target(tenant_id) AS (SELECT ?)
+      WITH target(tenant_id) AS (SELECT ${target})
       SELECT b.id FROM broadcasts b WHERE b.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id=(SELECT tenant_id FROM target))
+        AND NOT ${listsLiveOtherStore('b', listColumn, '(SELECT tenant_id FROM target)')}
       UNION ALL
       SELECT b.id FROM broadcasts b WHERE b.target_type='multi-account-dedup' AND b.line_account_id IS NULL
         AND json_type(b.account_ids)='array'
         AND EXISTS (SELECT 1 FROM json_each(b.account_ids) a JOIN line_accounts l ON l.id=a.value WHERE l.tenant_id=(SELECT tenant_id FROM target))
-        AND NOT EXISTS (SELECT 1 FROM json_each(b.account_ids) a LEFT JOIN line_accounts l ON l.id=a.value WHERE l.id IS NULL OR l.tenant_id IS NOT (SELECT tenant_id FROM target)))`;
+        AND NOT ${listsLiveOtherStore('b', listColumn, '(SELECT tenant_id FROM target)')})`;
   }
   if (scope.by === 'publicIngress') return `(${table}.kind, ${table}.${scope.column}) IN (
-    WITH target(tenant_id) AS (SELECT ?)
+    WITH target(tenant_id) AS (SELECT ${target})
     SELECT 'conversion_nonce', id FROM conversion_points WHERE tenant_id=(SELECT tenant_id FROM target)
     UNION ALL SELECT 'site_event', id FROM measurement_sites WHERE line_account_id IN
       (SELECT id FROM line_accounts WHERE tenant_id=(SELECT tenant_id FROM target)))`;
   if (scope.by === 'workflow' && table !== 'workflow_steps') throw new Error(`共有工程の削除条件は未定義です: ${table}`);
   if (scope.by === 'workflow') return `${table}.rowid IN (
-    WITH target(id) AS (SELECT ?)
+    WITH target(id) AS (SELECT ${target})
     SELECT w.rowid FROM workflow_steps w WHERE w.scope_id IN (
       SELECT 'tenant:' || id FROM target UNION ALL SELECT 'line:' || id FROM line_accounts WHERE tenant_id=(SELECT id FROM target))
     UNION ALL
@@ -428,19 +487,26 @@ function buildCondition(table: string, scope: RetentionScope, seen: Set<string>)
        OR COALESCE(json_extract(w.input_json,'$.retentionAccountId'),json_extract(w.input_json,'$.accountId')) IN
          (SELECT id FROM line_accounts WHERE tenant_id=(SELECT id FROM target))))`;
   if (scope.by === 'hqMedia') return `${table}.rowid IN (
-    WITH target(id) AS (SELECT ?)
+    WITH target(id) AS (SELECT ${target})
     SELECT m.rowid FROM media m WHERE m.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id=(SELECT id FROM target))
     UNION SELECT m.rowid FROM hq_media h CROSS JOIN media m ON m.id=h.media_id
       WHERE h.tenant_id=(SELECT id FROM target) AND m.line_account_id IS NULL)`;
-  if (scope.by === 'tenant') return `${table}.${scope.column} = ?`;
+  if (scope.by === 'tenant') return `${table}.${scope.column} = ${target}`;
   if (scope.by === 'lineAccount') {
-    return `${table}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = ?)`;
+    const listColumn = MULTI_ACCOUNT_SCOPES[table];
+    if (!listColumn) return `${table}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = ${target})`;
+    const own = `purge_own_${table}`;
+    return `${table}.rowid IN (
+      WITH target(id) AS (SELECT ${target})
+      SELECT ${own}.rowid FROM ${table} ${own}
+      WHERE ${own}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = (SELECT id FROM target))
+        AND NOT ${listsLiveOtherStore(own, listColumn, '(SELECT id FROM target)')})`;
   }
   const parent = RETENTION_TABLES[scope.parent];
   if (!parent?.scope) throw new Error(`親が統括に紐づきません: ${table} -> ${scope.parent}`);
   if (seen.has(scope.parent)) throw new Error(`親子の輪があります: ${table} -> ${scope.parent}`);
   seen.add(scope.parent);
-  const inner = buildCondition(scope.parent, parent.scope, seen);
+  const inner = buildCondition(scope.parent, parent.scope, seen, target);
   if (!SHARED_PARENT_SCOPES.has(table)) {
     return `${table}.${scope.column} IN (SELECT ${scope.parent}.${scope.parentColumn} FROM ${scope.parent} WHERE ${inner})`;
   }
