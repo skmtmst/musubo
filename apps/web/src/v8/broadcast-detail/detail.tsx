@@ -759,7 +759,7 @@ function Overview({
     ? `${formatNumber(unknownCount)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`
     : '届いたか確かめられなかった宛先があります。LINE の側で確かめてください。'
   const insightReady = insightState === 'ready'
-  const waiting = insightState === 'loading' ? '読み込んでいます' : insightState === 'error' ? '読み込めませんでした' : null
+  const waiting = insightState === 'loading' ? null : insightState === 'error' ? '読み込めませんでした' : null
   const unclicked = insight?.uniqueClick != null ? Math.max(0, delivered - insight.uniqueClick) : null
   const state = approval.state
 
@@ -835,8 +835,8 @@ function Overview({
         {isSent ? (
           <>
             <KpiCard title="届いた" value={delivered} unit="人" detail={`送信成功 ${rateText(total !== null && total > 0 ? delivered / total : null)}`} presentation="band" />
-            <KpiCard title="開いた" value={insightReady ? opened : null} unit="人" detail={waiting ?? `開封 ${rateText(openRate)}`} presentation="band" />
-            <KpiCard title="押した" value={insightReady ? insight?.uniqueClick ?? null : null} unit="人" detail={waiting ?? `クリック ${rateText(insight?.clickRate)}`} presentation="band" />
+            <KpiCard loading={insightState === 'loading'} title="開いた" value={insightReady ? opened : null} unit="人" detail={waiting ?? `開封 ${rateText(openRate)}`} presentation="band" />
+            <KpiCard loading={insightState === 'loading'} title="押した" value={insightReady ? insight?.uniqueClick ?? null : null} unit="人" detail={waiting ?? `クリック ${rateText(insight?.clickRate)}`} presentation="band" />
             {/* ブロックは単独では取れない。届かなかった数（送信失敗を含む）を出し、内訳は下の「エラー」に書く。 */}
             <KpiCard title="ブロック" value={failedCount} unit="人" detail={rateText(total !== null && total > 0 && failedCount !== null ? failedCount / total : null)} presentation="band" />
           </>

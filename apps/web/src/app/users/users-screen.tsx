@@ -134,7 +134,7 @@ export default function UsersV8() {
             unit="人"
             detail={(
               <span title={summary.stats ? `紐付く友だち：${formatNumber(summary.stats.totalFollowing)}件（各アカウントの友だち登録）` : undefined}>
-                {summary.status === 'loading' ? '読み込んでいます' : summary.status === 'error' ? (u.error ? '' : '読み込めませんでした') : '重複を1人にまとめた数'}
+                {summary.status === 'loading' ? null : summary.status === 'error' ? (u.error ? '' : '読み込めませんでした') : '重複を1人にまとめた数'}
               </span>
             )}
             onRetry={summary.status === 'error' && !u.error ? () => void summary.load() : undefined}

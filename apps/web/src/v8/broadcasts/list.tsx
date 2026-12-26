@@ -743,7 +743,7 @@ export default function BroadcastListV8() {
       value: quotaUnlimited ? quota?.used ?? null : quotaRemaining,
       unit: quotaUnlimited ? '通 使用' : '通 残り',
       detail: quotaLoading
-        ? '読み込んでいます'
+        ? null
         : quotaUnlimited
           ? '上限なし'
           : quotaReadable

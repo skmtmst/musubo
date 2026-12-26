@@ -356,33 +356,32 @@ export default function ApprovalsTab() {
     ])
   }
 
-  const loadingWord = '読み込んでいます'
   const errorWord = '読み込めませんでした'
   const stats = (
     <KpiBand>
-      <KpiCard
+      <KpiCard loading={loadState === 'loading'}
         presentation="band"
         title="承認待ち"
         icon={<CircleHelp size={16} aria-hidden="true" />}
         value={ready ? counts.pending : null}
         unit="件"
-        detail={ready ? (oldestPendingDays == null ? 'いまはありません' : `いちばん古いもの ${formatNumber(oldestPendingDays)}日前`) : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready ? (oldestPendingDays == null ? 'いまはありません' : `いちばん古いもの ${formatNumber(oldestPendingDays)}日前`) : loadState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={loadState === 'loading'}
         presentation="band"
         title="今月 認めた"
         icon={<Check size={16} aria-hidden="true" />}
         value={ready ? approvedThisMonth.length : null}
         unit="件"
-        detail={ready ? formatYen(approvedMonthYen) : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready ? formatYen(approvedMonthYen) : loadState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={loadState === 'loading'}
         presentation="band"
         title="今月 認めなかった"
         icon={<X size={16} aria-hidden="true" />}
         value={ready ? rejectedThisMonth.length : null}
         unit="件"
-        detail={ready ? 'テスト注文・取り消し' : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready || loadState === 'loading' ? 'テスト注文・取り消し' : errorWord}
       />
       <KpiCard
         presentation="band"

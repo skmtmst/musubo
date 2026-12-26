@@ -416,7 +416,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   /* 帯は4つ。マークの数は一覧そのものから、人数は受信箱の集計から。 */
   const listReady = host ? host.status === 'ready' && status === 'ready' && items === host.items : loaded && (status === 'ready' || status === 'loading')
   const inUseCount = items.filter(isUsed).length
-  const statsReason = statsStatus === 'loading' ? STATE_TEXT.loading
+  const statsReason = statsStatus === 'loading' ? null
     : statsStatus === 'forbidden' ? STATE_TEXT.forbiddenView
       : statsStatus === 'error' ? STATE_TEXT.error
         : null
@@ -427,7 +427,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       icon: Flag,
       value: listReady ? items.length : null,
       unit: '種類',
-      detail: listReady ? `使っている ${inUseCount}` : (status === 'forbidden' ? STATE_TEXT.forbiddenView : status === 'loading' ? STATE_TEXT.loading : STATE_TEXT.error),
+      detail: listReady ? `使っている ${inUseCount}` : (status === 'forbidden' ? STATE_TEXT.forbiddenView : status === 'loading' ? null : STATE_TEXT.error),
       loading: status === 'loading' && !loaded,
     },
     {
@@ -435,7 +435,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       icon: CircleDot,
       value: stats?.marks.unanswered ?? null,
       unit: '人',
-      detail: statsReason ?? (inboxTotal > 0 ? `受信箱の ${Math.round((stats!.marks.unanswered / inboxTotal) * 1000) / 10}%` : '受信箱の —'),
+      detail: statsStatus === 'loading' ? null : statsReason ?? (inboxTotal > 0 ? `受信箱の ${Math.round((stats!.marks.unanswered / inboxTotal) * 1000) / 10}%` : '受信箱の —'),
       loading: statsStatus === 'loading',
     },
     { title: '対応中', icon: Loader, value: stats?.marks.inProgress ?? null, unit: '人', detail: statsReason ?? '担当が付いている', loading: statsStatus === 'loading' },
