@@ -38,9 +38,11 @@ export async function waitFor<T>(read: () => T | null | undefined | false, ms = 
 
 /** ボタンや選ぶ欄の名前。札と補足が続く時は、頭が合えばよい。 */
 const nameOf = (element: Element): string => squash(element.getAttribute('aria-label') ?? element.textContent ?? '')
+const PRESSED = new Set(['button', 'radio'])
+const pressable = (match: (name: string) => boolean, root?: ParentNode) =>
+  find('button,[role]', (element) => (element instanceof HTMLButtonElement || PRESSED.has(element.getAttribute('role') ?? '')) && match(nameOf(element)), root)
 export const button = (name: string, root?: ParentNode): HTMLElement | null =>
-  find('button,a[role="button"],[role="radio"]', (element) => nameOf(element) === squash(name), root)
-  ?? find('button,a[role="button"],[role="radio"]', (element) => nameOf(element).startsWith(squash(name)), root)
+  pressable((label) => label === squash(name), root) ?? pressable((label) => label.startsWith(squash(name)), root)
 
 export async function press(name: string): Promise<void> {
   const target = await waitFor(() => button(name))
@@ -53,12 +55,14 @@ const labelText = (element: HTMLElement): string => {
   const labels = 'labels' in element ? [...((element as HTMLInputElement).labels ?? [])] : []
   return squash([element.getAttribute('aria-label') ?? '', ...ids.map((id) => document.getElementById(id)?.textContent ?? ''), ...labels.map((label) => label.textContent ?? '')].join(' '))
 }
-const TYPED = 'input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea'
+const NOT_TYPED = new Set(['radio', 'checkbox', 'hidden', 'file'])
+const typed = (name: (label: string) => boolean, root?: ParentNode) =>
+  find('input,textarea', (element) => !NOT_TYPED.has((element as HTMLInputElement).type) && name(labelText(element)), root)
 
 /** 名前か id で、打ち込む欄を探す。 */
 export const field = (name: string, root?: ParentNode): HTMLElement | null => name.startsWith('#')
   ? find(name, undefined, root)
-  : find(TYPED, (element) => labelText(element).startsWith(squash(name)), root) ?? find(TYPED, (element) => labelText(element).includes(squash(name)), root)
+  : typed((label) => label.startsWith(squash(name)), root) ?? typed((label) => label.includes(squash(name)), root)
 
 function setNative(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
@@ -113,7 +117,7 @@ async function writeInto(value: unknown, how: 'replace' | 'append' = 'replace', 
   editor.blur()
 }
 
-/** 丸や四角の選択。名前は、選択肢の頭と合わせる。 */
+/** 丸や四角の選択。選択肢の頭が同じ物を選ぶ。 */
 async function chooseInto(name: unknown): Promise<void> {
   if (typeof name !== 'string') return
   const wanted = squash(name)

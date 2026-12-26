@@ -9,6 +9,8 @@
 "/affiliate-offers/new":["v8-affiliate-offer-new"],
 "/affiliates":["v8-affiliates","v8-conversions"],
 "/affiliates/new":["v8-affiliates"],
+"/ai-connect":["v8-mcp-connect"],
+"/ai-input":["v8-ai-input"],
 "/analytics":["app-analytics","v8-analytics"],
 "/analytics/reports/new":["app-analytics"],
 "/auto-replies":["v8-ai-reply","v8-auto-replies"],

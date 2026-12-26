@@ -76,7 +76,7 @@ const bookingStaff: AiInputRecipe = {
 
 /** 渡した曜日だけを、渡した時間帯の数にそろえて入れ直す。ほかの曜日には触らない。 */
 async function weekday(day: string, rows: readonly AiValues[]): Promise<void> {
-  const open = await waitFor(() => find('[role="switch"]', (element) => (element.getAttribute('aria-label') ?? element.id) !== '' && labelled(element, `${day}を開ける`)))
+  const open = await waitFor(() => find('button', (element) => element.hasAttribute('aria-checked') && labelled(element, `${day}を開ける`)))
   if (open.getAttribute('aria-checked') !== 'true') { open.click(); await waitFor(() => field(`${day}の開始時刻（1区間目）`)) }
   const count = () => [...Array(4)].filter((_, index) => field(`${day}の開始時刻（${index + 1}区間目）`)).length
   while (count() > rows.length) { const before = count(); await press(`${day}の${before}区間目を削除する`); await waitFor(() => count() < before) }

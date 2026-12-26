@@ -411,6 +411,9 @@
     "v8/affiliates/payment.tsx",
     "v8/affiliates/report.tsx"
   ],
+  "v8-ai-input": [
+    "v8/ai-input/open.tsx"
+  ],
   "v8-ai-reply": [
     "v8/ai-reply/ai-mode-band.tsx",
     "v8/ai-reply/answer-log.tsx",
@@ -809,6 +812,7 @@
     "v8/login/two-factor-setup.tsx"
   ],
   "v8-mcp-connect": [
+    "v8/mcp-connect/consent.tsx",
     "v8/mcp-connect/guide-dialog.tsx",
     "v8/mcp-connect/log.tsx",
     "v8/mcp-connect/section.tsx"
