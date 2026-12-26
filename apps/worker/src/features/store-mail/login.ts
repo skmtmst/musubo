@@ -77,7 +77,7 @@ export async function saveStoreLogin(db: D1Database, accountId: string, input: A
       // 転送では受け取らない接続なので、メールが届かない形の印だけを入れる。
       .bind(id, accountId, `login:${accountEmailPrefix}${id}`, input.address, now.toISOString(), now.toISOString(), accountId);
   const results = await db.batch([
-    db.prepare(`UPDATE account_email_connections SET status='revoked' WHERE account_id=? AND id<>? AND status IN ('setup','pending')`).bind(accountId, id),
+    db.prepare(`UPDATE account_email_connections SET status='revoked',restorable=1 WHERE account_id=? AND id<>? AND status IN ('setup','pending')`).bind(accountId, id),
     connection,
     ...adoptConversations(db, accountId, id, input.address),
     db.prepare(`INSERT INTO account_email_logins(connection_id,provider,imap_host,smtp_host,smtp_port,password_encrypted,uid_validity,last_uid,polled_at,updated_at)
