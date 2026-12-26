@@ -213,6 +213,8 @@ export const post__api_restaurant_test_reservations_id_reveal_phone = async (c: 
 const CHECKOUT_ID_PATTERN = /^[A-Za-z0-9_:-]{1,128}$/;
 const CUSTOMER_SEARCH_WINDOW_MS = 10 * 60_000;
 const CUSTOMER_SEARCH_LIMIT = 60;
+// 10分間で自動読み直し（30秒間隔で20回）＋会計時の画面切替・検索解除（30回）＋1か月分の日付めくり（30回）が重なっても約80回に収まる上限。
+const CHECKOUT_DATE_LIST_LIMIT = 120;
 
 function buildCheckoutPhoneSearchPredicate(
   digits: string,
@@ -378,6 +380,22 @@ export const get__api_restaurant_test_reservations_checkout_customers = async (c
   const date = (c.req.query('date') ?? '').trim();
   if (!validRestaurantDate(date)) {
     return c.json({ success: false, error: '日付または検索文字を指定してください' }, 400);
+  }
+  const staff = c.get('staff');
+  const now = new Date();
+  const dateThrottleKey = `store_device:checkout_customers_date:${staff.id}`;
+  const dateListCount = await bumpAuthThrottle(c.env.DB, dateThrottleKey, CUSTOMER_SEARCH_WINDOW_MS, now);
+  if (dateListCount > CHECKOUT_DATE_LIST_LIMIT) {
+    const waitSec = await throttleWaitSeconds(c.env.DB, dateThrottleKey, CUSTOMER_SEARCH_WINDOW_MS, now);
+    c.header('Retry-After', String(waitSec));
+    return c.json(
+      {
+        success: false,
+        code: 'RATE_LIMITED',
+        error: `お客さま一覧の読み込み回数が上限に達しました。あと約${formatJapaneseWaitTime(waitSec)}待ってからもう一度お試しください。`,
+      },
+      429,
+    );
   }
   const from = restaurantCivilTime(date, 0, store.timezone);
   const to = restaurantCivilTime(date, 1440, store.timezone);

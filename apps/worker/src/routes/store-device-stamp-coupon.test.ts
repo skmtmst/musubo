@@ -810,4 +810,89 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込API'
       ((await satoCoupons.json()) as { data: { usable: Array<{ id: string }> } }).data.usable.map((c) => c.id),
     ).toEqual([COUPON_ONCE]);
   });
+
+  it('会計対象のお客さま検索(10分60回)・日付一覧(10分120回)の回数制限と、発行カード履歴(/issues)の本人店舗確認(stampFriend)を強制する', async () => {
+    // 1. 発行カード履歴 (/issues) は cursor 検査等の奥の処理に入る前に入口の stampFriend で即座に 403 拒否する
+    for (const query of [
+      'accountId=account-shibuya&friendId=friend-yamada-ebisu',
+      'accountId=account-shibuya&friendId=friend-ebisu-only',
+      'accountId=account-shibuya&friendId=friend-yamada-ebisu&cursor=invalid',
+    ] as const) {
+      const issuesRes = await callApi(`/api/visit-stamps/cards/${shibuyaCardId}/issues?${query}`, {
+        bearer: 'lh_store_device',
+        headers: { 'X-Visit-Stamp-Contract': STAMP_MILESTONE_CONTRACT },
+      });
+      expect(issuesRes.status, query).toBe(403);
+      const errBody = (await issuesRes.json()) as { error?: string | { message?: string } };
+      const errMsg = typeof errBody.error === 'string' ? errBody.error : errBody.error?.message;
+      expect(errMsg, query).toBe('カードとお客さまの店舗が一致しません');
+    }
+
+    // 2. 会計対象の検索 (q=...) は10分60回まで許可し、61回目で 429 になり既存の customers/search と同じ鍵を共有する
+    for (let i = 1; i <= 60; i++) {
+      const res = await callApi(
+        '/api/restaurant-test/reservations/checkout-customers?account_id=account-shibuya&storeId=store-shibuya&q=山田',
+        { bearer: 'lh_store_device' },
+      );
+      expect(res.status, `q search #${i}`).toBe(200);
+    }
+    const qBlocked = await callApi(
+      '/api/restaurant-test/reservations/checkout-customers?account_id=account-shibuya&storeId=store-shibuya&q=山田',
+      { bearer: 'lh_store_device' },
+    );
+    expect(qBlocked.status).toBe(429);
+    expect(Number(qBlocked.headers.get('Retry-After'))).toBeGreaterThan(0);
+    const qBlockedBody = (await qBlocked.json()) as {
+      code?: string;
+      error?: string | { code?: string; message?: string };
+    };
+    const qBlockedCode =
+      qBlockedBody.code ?? (typeof qBlockedBody.error === 'object' ? qBlockedBody.error?.code : undefined);
+    const qBlockedMsg =
+      typeof qBlockedBody.error === 'string' ? qBlockedBody.error : qBlockedBody.error?.message ?? '';
+    expect(qBlockedCode).toBe('RATE_LIMITED');
+    expect(qBlockedMsg).toContain('上限');
+
+    const sharedCustomerSearchBlocked = await callApi(
+      '/api/restaurant-test/customers/search?account_id=account-shibuya&storeId=store-shibuya&q=山田',
+      { bearer: 'lh_store_device' },
+    );
+    expect(sharedCustomerSearchBlocked.status).toBe(429);
+
+    // 3. 日付指定の一覧 (date=...) も同じ数え方（10分120回）で制限し、日付を次々変える吸い出しを 121 回目で 429 遮断する
+    for (let i = 1; i <= 120; i++) {
+      const day = String(((i - 1) % 28) + 1).padStart(2, '0');
+      const res = await callApi(
+        `/api/restaurant-test/reservations/checkout-customers?account_id=account-shibuya&storeId=store-shibuya&date=2026-10-${day}`,
+        { bearer: 'lh_store_device' },
+      );
+      expect(res.status, `date list #${i}`).toBe(200);
+    }
+    const dateBlocked = await callApi(
+      '/api/restaurant-test/reservations/checkout-customers?account_id=account-shibuya&storeId=store-shibuya&date=2026-11-01',
+      { bearer: 'lh_store_device' },
+    );
+    expect(dateBlocked.status).toBe(429);
+    expect(Number(dateBlocked.headers.get('Retry-After'))).toBeGreaterThan(0);
+    const dateBlockedBody = (await dateBlocked.json()) as {
+      code?: string;
+      error?: string | { code?: string; message?: string };
+    };
+    const dateBlockedMsg =
+      typeof dateBlockedBody.error === 'string' ? dateBlockedBody.error : dateBlockedBody.error?.message ?? '';
+    expect(dateBlockedMsg).toContain('上限');
+
+    // 10分経過後は検索・日付一覧ともに回復する
+    vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000 + 1_000));
+    const dateRecovered = await callApi(
+      '/api/restaurant-test/reservations/checkout-customers?account_id=account-shibuya&storeId=store-shibuya&date=2026-10-01',
+      { bearer: 'lh_store_device' },
+    );
+    expect(dateRecovered.status).toBe(200);
+    const qRecovered = await callApi(
+      '/api/restaurant-test/reservations/checkout-customers?account_id=account-shibuya&storeId=store-shibuya&q=山田',
+      { bearer: 'lh_store_device' },
+    );
+    expect(qRecovered.status).toBe(200);
+  });
 });
