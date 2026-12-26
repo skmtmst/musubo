@@ -6,6 +6,10 @@ export interface FoundAnswer {
   score: number
   /** 用意した質問や言いかえと、同じ言葉で聞かれた。 */
   same: boolean
+  /** いま開いている画面の回答。 */
+  here: boolean
+  /** その言葉だけで、どの画面の話かが決まる。いまの画面の話か、質問の題そのものか、画面の名前が入っている時。 */
+  clear: boolean
 }
 
 /** これより低い点は、候補にも出さず「分からない」と言う。 */
@@ -99,9 +103,12 @@ export class AnswerFinder {
         if (words.length > 1 && plain.includes(words)) score += 0.1
         if (answer.feature.startsWith('統括') && !asksHeadOffice) score -= 0.06
         if (feature && answer.feature === feature) score += 0.1
-        return { answer, score, same: this.askedWords[position].has(plain) }
+        const same = this.askedWords[position].has(plain)
+        const here = feature !== null && answer.feature === feature
+        const clear = same && (here || plain === plainWords(answer.question) || (words.length > 1 && plain.includes(words)))
+        return { answer, score, same, here, clear }
       })
-      .sort((a, b) => Number(b.same) - Number(a.same) || b.score - a.score)
+      .sort((a, b) => Number(b.same) - Number(a.same) || Number(b.here) - Number(a.here) || Number(b.clear) - Number(a.clear) || b.score - a.score)
       .slice(0, limit)
   }
 }
@@ -111,9 +118,10 @@ export type FinderDecision = 'answer' | 'choose' | 'none'
 /**
  * 答える・候補を見せて選んでもらう・分からないと言う、のどれにするか。
  * 言葉の近さだけでは取り違えるので、用意した質問と同じ言葉の時しか言い切らない。
+ * 同じ言葉でも、どの画面の話か決まらない時は、選んでもらう。
  */
 export function decideFrom(found: readonly FoundAnswer[]): FinderDecision {
   const [first, second] = found
   if (!first || (!first.same && first.score < LOWEST_SCORE)) return 'none'
-  return first.same && !second?.same ? 'answer' : 'choose'
+  return first.clear && (!second?.same || (first.here && !second.here)) ? 'answer' : 'choose'
 }

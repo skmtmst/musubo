@@ -45,7 +45,7 @@ type PublishPlanInput,
 } from '@/v8/rich-menus/edit/publish-plan-draft'
 import { useScheduleSubmit } from '@/v8/rich-menus/edit/schedule-submit'
 import { isAreaActionConfigured } from '@/components/rich-menus/action-drafts'
-import { candidateStatusOf, LOADING_KIND_STATUS, staleCandidateReasonOf, type CandidateKind, type CandidateKindStatus } from './create-candidate-status'
+import { candidateStatusOf, LOADING_KIND_STATUS, onSettled, staleCandidateReasonOf, type CandidateKind, type CandidateKindStatus } from './create-candidate-status'
 import { intentLabelOf,intentOf } from '@/components/rich-menus/area-properties'
 import { areaDisplayName } from '@/components/rich-menus/canvas-editor'
 import { type Area } from '../../../components/rich-menus/area-types'
@@ -207,6 +207,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [forms, setForms] = useState<Array<{ id: string; name: string; folderId?: string | null; updatedAt?: string | null }>>([])
   const [trackedLinks, setTrackedLinks] = useState<Array<{ id: string; name: string }>>([])
   const [otherMenus, setOtherMenus] = useState<RichMenuGroupListItem[]>([])
+  const [menusStatus, setMenusStatus] = useState<CandidateKindStatus>('loading')
   const staffRole = useStaffRole()
   const [loadError, setLoadError] = useState<unknown>(null)
   const [loadFailedKinds, setLoadFailedKinds] = useState<string[]>([])
@@ -412,24 +413,33 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       return
     }
     // 前のアカウントの候補を、次の一覧が届く前や読めなかった時に残さない。
-    setTags([]); setTemplates([]); setForms([]); setTrackedLinks([])
-    setKindStatus(LOADING_KIND_STATUS)
+    setTags([]); setTemplates([]); setForms([]); setTrackedLinks([]); setOtherMenus([])
+    setKindStatus(LOADING_KIND_STATUS); setMenusStatus('loading')
+    // 欄ごとの候補は届いた種類から選べるようにする（ほかの口の返事を待たせない）。知らせはそろってから出す。
+    const live = () => generation === candidateLoadGeneration.current && candidateAccountRef.current === accountId
+    const arrive = <T extends { success: boolean }>(request: Promise<T>, kind: CandidateKind | 'menus', apply: (value: T) => void) => onSettled(request, (res) => {
+      if (!live()) return
+      if (res.status === 'fulfilled' && res.value.success) apply(res.value)
+      if (kind === 'menus') setMenusStatus(candidateStatusOf(res)); else setKindStatus((now) => ({ ...now, [kind]: candidateStatusOf(res) }))
+    })
     const [folderRes, tagRes, templateRes, formRes, linkRes, menuRes] =
       await Promise.allSettled([
-        api.folders.list('rich_menu'),
-        api.tags.list(accountId ? { accountId } : undefined),
-        api.templates.list(undefined, accountId ?? undefined),
-        accountId ? api.forms.list(accountId) : Promise.resolve({ success: true as const, data: [] }),
-        api.trackedLinks.list(),
-        accountId ? api.richMenuGroups.list(accountId) : Promise.resolve({ success: true as const, data: [] }),
+        onSettled(api.folders.list('rich_menu'), (res) => { if (live() && res.status === 'fulfilled' && res.value.success) setFolders(res.value.data) }),
+        arrive(api.tags.list(accountId ? { accountId } : undefined), 'tags', (value) => { if (value.success) setTags(value.data.map(({ id, name, groupId }) => ({ id, name, groupId: groupId ?? null }))) }),
+        arrive(api.templates.list(undefined, accountId ?? undefined), 'templates', (value) => { if (value.success) setTemplates(value.data.map(({ id, name, folderId, messageType, updatedAt }) => ({ id, name, folderId: folderId ?? null, messageType, updatedAt }))) }),
+        arrive(accountId ? api.forms.list(accountId) : Promise.resolve({ success: true as const, data: [] }), 'forms', (value) => {
+          // 選ぶ窓（Pen dJZ7Q）の左のフォルダ列と行の更新日に使う。一覧と同じ応答の項目。
+          if (value.success) setForms(value.data.map((row) => { const extra = row as { folderId?: string | null; updatedAt?: string | null }; return { id: row.id, name: row.name, folderId: extra.folderId, updatedAt: extra.updatedAt } }))
+        }),
+        arrive(api.trackedLinks.list(), 'trackedLinks', (value) => { if (value.success) setTrackedLinks(value.data.map(({ id, name }) => ({ id, name }))) }),
+        arrive(accountId ? api.richMenuGroups.list(accountId) : Promise.resolve({ success: true as const, data: [] }), 'menus', (value) => { if (value.success) setOtherMenus(value.data) }),
       ])
-    if (generation !== candidateLoadGeneration.current || candidateAccountRef.current !== accountId) return
+    if (!live()) return
     setCandidateScope({
       accountId,
       tags: tagRes.status === 'fulfilled' && tagRes.value.success ? new Set(tagRes.value.data.map(({ id }) => id)) : null,
       templates: templateRes.status === 'fulfilled' && templateRes.value.success ? new Set(templateRes.value.data.map(({ id }) => id)) : null,
     })
-    setKindStatus({ tags: candidateStatusOf(tagRes), templates: candidateStatusOf(templateRes), forms: candidateStatusOf(formRes), trackedLinks: candidateStatusOf(linkRes) })
     const failed: string[] = []
     let firstError: unknown = null
     const noteFailure = (label: string, res: unknown) => {
@@ -441,26 +451,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
             : new Error(`${label}の読み込みに失敗しました`)
       }
     }
-    if (folderRes.status === 'fulfilled' && folderRes.value.success) setFolders(folderRes.value.data)
-    else noteFailure('フォルダ', folderRes)
-    if (tagRes.status === 'fulfilled' && tagRes.value.success)
-      setTags(tagRes.value.data.map(({ id, name, groupId }) => ({ id, name, groupId: groupId ?? null })))
-    else noteFailure('タグ', tagRes)
-    if (templateRes.status === 'fulfilled' && templateRes.value.success)
-      setTemplates(templateRes.value.data.map(({ id, name, folderId, messageType, updatedAt }) => ({ id, name, folderId: folderId ?? null, messageType, updatedAt })))
-    else noteFailure('テンプレート', templateRes)
-    if (formRes.status === 'fulfilled' && formRes.value.success)
-      setForms(formRes.value.data.map((row) => {
-        // 選ぶ窓（Pen dJZ7Q）の左のフォルダ列と行の更新日に使う。一覧と同じ応答の項目。
-        const extra = row as { folderId?: string | null; updatedAt?: string | null }
-        return { id: row.id, name: row.name, folderId: extra.folderId, updatedAt: extra.updatedAt }
-      }))
-    else noteFailure('フォーム', formRes)
-    if (linkRes.status === 'fulfilled' && linkRes.value.success)
-      setTrackedLinks(linkRes.value.data.map(({ id, name }) => ({ id, name })))
-    else noteFailure('計測リンク', linkRes)
-    if (menuRes.status === 'fulfilled' && menuRes.value.success) setOtherMenus(menuRes.value.data)
-    else noteFailure('メニュー一覧', menuRes)
+    if (!(folderRes.status === 'fulfilled' && folderRes.value.success)) noteFailure('フォルダ', folderRes)
+    const settled = (res: PromiseSettledResult<{ success: boolean }>) => res.status === 'fulfilled' && res.value.success
+    for (const [label, res] of [['タグ', tagRes], ['テンプレート', templateRes], ['フォーム', formRes], ['計測リンク', linkRes], ['メニュー一覧', menuRes]] as const) if (!settled(res)) noteFailure(label, res)
     if (failed.length > 0) {
       const caught = firstError
       setLoadError(caught)
@@ -1485,7 +1478,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderHqPublish() { return renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }) }
 
   /* ======== 手順④：公開 ======== */
-  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
+  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus: host ? undefined : menusStatus, onRetryRestoreMenus: () => void load(), setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }

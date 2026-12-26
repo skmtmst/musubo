@@ -42,6 +42,7 @@ vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/tes
 const emptyList = () => Promise.resolve({ success: true, data: [] })
 
 vi.mock('@/lib/api', () => ({
+  ApiError: class extends Error { status = 0 },
   api: {
     folders: { list: emptyList },
     broadcastMessageAssets: {

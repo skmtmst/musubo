@@ -18,6 +18,18 @@ function outlineOf(element: Element): Outline {
   return { left: left - SPREAD, top: top - SPREAD, width: width + SPREAD * 2, height: height + SPREAD * 2 }
 }
 
+/** その場所にある、下の画面の一番上の物。むすぼん自身（覆いと、その外側の枠）は飛ばす。 */
+function screenElementAt(x: number, y: number): Element | null {
+  return document.elementsFromPoint(x, y).find((element) => !element.closest('[data-musubot]')) ?? null
+}
+
+/** 送った先や、ほかの物の下に隠れていないか。 */
+function isShown(element: Element): boolean {
+  const { left, top, right, bottom } = element.getBoundingClientRect()
+  const shown = screenElementAt((left + right) / 2, (top + bottom) / 2)
+  return shown !== null && (element.contains(shown) || shown.contains(element))
+}
+
 /** いま見えている押せる物の囲み。外側の囲みと重なる中の物は省く。 */
 function visibleOutlines(): Outline[] {
   return [...document.querySelectorAll(PRESSABLE)]
@@ -26,6 +38,7 @@ function visibleOutlines(): Outline[] {
       const { left, top, right, bottom } = element.getBoundingClientRect()
       return right > left && bottom > top && bottom > 0 && right > 0 && top < window.innerHeight && left < window.innerWidth
     })
+    .filter(isShown)
     .map(outlineOf)
 }
 
@@ -66,19 +79,9 @@ export function PointOverlay({ onPressed, onCancel }: { onPressed: (pressed: Pre
     swallowPresses()
     onCancel()
   }, [onCancel])
-  const cover = useRef<HTMLDivElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const [outlines, setOutlines] = useState<Outline[]>([])
   const [aimed, setAimed] = useState<Outline | null>(null)
-
-  const elementUnder = useCallback((x: number, y: number): Element | null => {
-    const shield = cover.current
-    if (!shield) return null
-    shield.style.pointerEvents = 'none'
-    const element = document.elementFromPoint(x, y)
-    shield.style.pointerEvents = ''
-    return element
-  }, [])
 
   useEffect(() => {
     const redraw = () => {
@@ -118,23 +121,22 @@ export function PointOverlay({ onPressed, onCancel }: { onPressed: (pressed: Pre
   }, [choose, onCancel])
 
   const aim = (event: PointerEvent) => {
-    const element = pressableOf(elementUnder(event.clientX, event.clientY))
+    const element = pressableOf(screenElementAt(event.clientX, event.clientY))
     setAimed(element ? outlineOf(element) : null)
   }
   return (
     <div className={styles.pointing}>
       <div
-        ref={cover}
         className={styles.cover}
         data-testid="musubot-cover"
         onPointerMove={aim}
         onClick={(event) => {
-          const element = pressableOf(elementUnder(event.clientX, event.clientY))
+          const element = pressableOf(screenElementAt(event.clientX, event.clientY))
           if (element) choose(element)
         }}
         onWheel={(event) => {
           // 覆いの上でも、下の画面を送れるようにする。
-          scrollerOf(elementUnder(event.clientX, event.clientY))?.scrollBy({ top: event.deltaY })
+          scrollerOf(screenElementAt(event.clientX, event.clientY))?.scrollBy({ top: event.deltaY })
         }}
       >
         {outlines.map((outline) => <span key={`${outline.left}:${outline.top}`} className={styles.outline} style={outline} />)}

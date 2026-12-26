@@ -39,7 +39,7 @@ export function ScenarioStepForm({
   stepForm, setStepForm, stepFields, deliveryMode,
   scenario, setActionTarget, templates, folderAccountId,
   kindState, setKindState, stepBodyRef, setStepTargetOpen,
-  tags, stepError, handleSaveStep, stepSaving,
+  tags, tagsStatus, onRetryTags, stepError, handleSaveStep, stepSaving,
   closeStepForm, stepFormPreview, accountName,
 }: {
   editingStepId: string | null
@@ -59,6 +59,8 @@ export function ScenarioStepForm({
   stepBodyRef: RefObject<HTMLTextAreaElement | InsertTextFieldHandle | null>
   setStepTargetOpen: Dispatch<SetStateAction<boolean>>
   tags: TagOpt[]
+  tagsStatus?: 'loading' | 'ready' | 'error'
+  onRetryTags?: () => void
   stepError: string
   handleSaveStep: () => Promise<void>
   stepSaving: boolean
@@ -379,6 +381,9 @@ export function ScenarioStepForm({
                 このステップが配信完了したら、選んだタグを友だちに付与します
               </>} label="到達したらタグ付与"><SaveErrorField names={["onReachTagId","stepForm.onReachTagId","on_reach_tag_id","step_form.on_reach_tag_id","step_form"]}><EntitySelect kind="tag"
                 aria-label="到達したらタグ付与"
+                noun="タグ"
+                candidatesStatus={tagsStatus} candidatesFixed={['']}
+                onRetryCandidates={onRetryTags}
                 value={stepForm.onReachTagId ?? ''}
                 onChange={(value) => setStepForm({ ...stepForm, onReachTagId: value || null })}
                 options={[

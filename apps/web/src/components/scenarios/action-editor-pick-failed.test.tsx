@@ -11,7 +11,7 @@ const { ref, ok } = vi.hoisted(() => ({ ref: { marks: vi.fn() }, ok: async () =>
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [] }) }))
 vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({ status: 'ready' as const, features: {}, enabled: () => true }) }))
 vi.mock('./scenario-reference-data', () => ({
-  scenarioReferenceData: { tags: ok, friendFields: ok, supportMarks: ref.marks, scenarios: ok, commonVars: ok, templates: ok, reminders: ok, events: ok },
+  scenarioReferenceData: { forgetLookups: () => {}, tags: ok, friendFields: ok, supportMarks: ref.marks, scenarios: ok, commonVars: ok, templates: ok, reminders: ok, events: ok },
 }))
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()

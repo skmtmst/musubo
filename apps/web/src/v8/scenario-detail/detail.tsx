@@ -305,6 +305,8 @@ export default function ScenarioDetailV8({
   }
   const [templates, setTemplates] = useState<TemplateOpt[]>([])
   const [tags, setTags] = useState<TagOpt[]>([])
+  const [tagsStatus, setTagsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [tagsRetry, setTagsRetry] = useState(0)
 
   const sortedSteps = [...(scenario?.steps ?? [])].sort((a, b) => a.stepOrder - b.stepOrder)
   const deliveryMode: DeliveryMode = (scenario?.deliveryMode ?? 'relative') as DeliveryMode
@@ -313,7 +315,7 @@ const { loadScenario, reloadStats, simulationRefreshing, simulation, reloadActio
     id, setScenario, shownUpdatedAtRef,
     setConflict, setEditForm, saveErrors,
     loading, scenario, readAccountId, setConflictLatest,
-    setStats, setTemplates, setTags,
+    setStats, setTemplates, setTags, setTagsStatus, tagsRetry,
     setActionCounts, triggerCount, triggerRevision,
     simulationResult, setSimulationResult, setRuns,
     simRetry, setTriggerCount, setTriggerItems,
@@ -456,6 +458,8 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario } = us
         stepBodyRef={stepBodyRef}
         setStepTargetOpen={setStepTargetOpen}
         tags={tags}
+        tagsStatus={tagsStatus}
+        onRetryTags={() => setTagsRetry((n) => n + 1)}
         stepError={stepError}
         handleSaveStep={handleSaveStep}
         stepSaving={stepSaving}

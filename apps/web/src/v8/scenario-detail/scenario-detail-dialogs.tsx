@@ -368,7 +368,7 @@ export function ScenarioDetailDialogs({
           ))}
         </ul>
 
-        <Notice tone="warn" className="mt-3">
+        <Notice tone="warn">
           始めると取り消せません。止めた人には、再開すると続きから届きます。
         </Notice>
         <div className="mt-3">
