@@ -1160,6 +1160,11 @@
     "url"
    ]
   },
+  "ai_inputs": {
+   "notMedia": [
+    "items_json"
+   ]
+  },
   "mcp_connections": {
    "notMedia": [
     "account_ids_json"
