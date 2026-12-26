@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createLotWorld, EXPIRED } from './mileage-lot-fixture.js';
 import { getMileageFriendsV6 } from '../src/mileage/admin-operations.js';
 import { getMileageAvailableBalance } from '../src/mileage/grants-beneficiaries.js';
-import { getMileageHistoryForFriend } from '../src/mileage/index.js';
+import { getMileageHistoryForFriend, postMileageAdjustment } from '../src/mileage/index.js';
 import { MileageV6Error } from '../src/mileage/admin-operations.js';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -147,5 +147,27 @@ describe('結び替えの後の利用可能分の取消', () => {
     expect(w.sqlite.prepare(`SELECT beneficiary_user_id AS u FROM mileage_ledger WHERE reverses_entry_id = ?`).get(grant.id)).toEqual({ u: 'user-1' });
     expect([await w.display('fa-1'), w.usable('fa-1')]).toEqual([0, 0]);
     expect([await w.display('fa-3'), w.usable('fa-3')]).toEqual([30, 30]);
+  });
+});
+
+describe('手の減算の再送で、使える内訳の減らし忘れを取り直す時', () => {
+  it('同じ友だちに付いたほかの本人の行を残高に足さず、画面の残高と使える山をそろえる', async () => {
+    const w = await world();
+    const grant = await w.grantTo('fa-1', 100, 1);
+    const input = {
+      friendId: 'fa-1', amount: -50, reason: '手の調整', reasonCategory: 'grant_correction', idempotencyKey: 'adj-resend',
+      executedByStaffId: 'staff-1', executedByStaffName: '担当者', lineAccountId: 'acc-a',
+    };
+    await postMileageAdjustment(w.db, input);
+    // 減算の台帳は書けたが、内訳の減らしが残っていない形（途中で止まった時）にする。
+    w.sqlite.prepare(`UPDATE mileage_grant_lots SET remaining_amount = 100, status = 'available' WHERE ledger_entry_id = ?`).run(grant.id);
+    w.sqlite.prepare(`UPDATE mileage_ledger SET metadata = json_remove(metadata, '$.lotConsumed') WHERE idempotency_key = 'adj-resend'`).run();
+    // 同じ友だちに付いた、ほかの本人（本人2）の行。本人1の残高ではない。
+    w.sqlite.prepare(`INSERT INTO mileage_ledger (id, program_id, beneficiary_user_id, beneficiary_friend_id, entry_type, amount, status,
+        source, reason, idempotency_key, occurred_at, created_at)
+      VALUES ('other-person', 'default', 'user-2', 'fa-1', 'adjustment', 50, 'available', 'test', 'ほかの本人', 'test:other-person',
+        '2026-09-10T00:00:00.000+09:00', '2026-09-10T00:00:00.000+09:00')`).run();
+    await postMileageAdjustment(w.db, input);
+    expect([await w.display('fa-1'), w.usable('fa-1')]).toEqual([50, 50]);
   });
 });
