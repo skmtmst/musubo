@@ -1210,3 +1210,45 @@ it('失敗した店へまとめてやり直す途中で権限が無くなった�
  expect(hq.retry).toHaveBeenCalledTimes(1)
  expect(hq.retry).not.toHaveBeenCalledWith('run-retry-role-lost','a3',5,expect.anything())
 })
+
+it('閲覧のみの担当者が統括配信の詳細を開いたとき、閲覧のみの帯を出し、再送・複製・下書き変更ボタンを隠さず灰色＋理由で拒否する', async () => {
+ const { rememberStaffIdentity, forgetStaffIdentity } = await import('@/lib/staff-identity-state')
+ const { expectPermissionLocked } = await import('@/test-utils/permission-locked-control')
+ const fetchSpy = vi.spyOn(globalThis, 'fetch')
+ role.value = 'viewer'
+ rememberStaffIdentity({ id: 'viewer-hq', name: '閲覧担当', role: 'viewer', readOnly: true } as never)
+ try {
+  params.value = new URLSearchParams('id=run-viewer-sent')
+  const failedStore = { ...check('a3', '名古屋店', 460), status: 'failed', totalCount: 460, successCount: 0, version: 5, retryableCount: 460, stopped: false, broadcastId: 'b-a3' }
+  const sentStore = { ...check('a1', '銀座店', 6120), status: 'sent', totalCount: 6120, successCount: 6120, version: 3, retryableCount: 0, stopped: false, broadcastId: 'b-a1' }
+  hq.get.mockResolvedValue({ data: { id: 'run-viewer-sent', title: '結果の確認', status: 'scheduled', version: 4, scheduledAt: '2026-01-15T02:00:00.000Z', targets: [sentStore, failedStore] } })
+  hq.retryPreview.mockClear()
+  hq.retry.mockClear()
+
+  const view = render(<HqBroadcastDetail />)
+  await screen.findByText('アカウントごとの送った結果')
+  expect(view.container.querySelector('[data-read-only-notice]')?.textContent).toContain('閲覧のみで見ています')
+  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).getAttribute('aria-disabled')).toBeNull()
+
+  for (const label of ['複製して作る', '失敗した店にやり直す', '名古屋店のその他操作']) {
+   await expectPermissionLocked(screen.getByRole('button', { name: label }))
+  }
+  expect(screen.queryByRole('button', { name: '銀座店のその他操作' })).toBeNull()
+  expect(hq.retryPreview).not.toHaveBeenCalled()
+  expect(hq.retry).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  cleanup()
+  params.value = new URLSearchParams('id=run-viewer-draft')
+  hq.get.mockResolvedValue({ data: { id: 'run-viewer-draft', title: '下書き配信', status: 'prepared', version: 1, scheduledAt: null, targets: [check('a1', '銀座店', 100)], input: { messageContent: '本文' } } })
+  const draftView = render(<HqBroadcastDetail />)
+  await screen.findByText('送る前の確かめ')
+  expect(draftView.container.querySelector('[data-read-only-notice]')?.textContent).toContain('閲覧のみで見ています')
+  for (const label of ['取り消す', '下書きを直す', 'テストを送る', '1店に送る']) {
+   await expectPermissionLocked(screen.getByRole('button', { name: label }))
+  }
+ } finally {
+  forgetStaffIdentity()
+  fetchSpy.mockRestore()
+ }
+})

@@ -10,6 +10,8 @@ import { api, ApiError } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
+import { permissionLockReason } from '@/components/shared/permission-lock'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { formatNumber } from '@/lib/format'
 import { ListPage, ListPagePagination } from '@/components/templates'
 import ListToolbar from '@/components/shared/list-toolbar'
@@ -190,8 +192,10 @@ export default function WebhooksInteractionsV8() {
   if (accountScopeRef.current.accountId !== selectedAccountId) accountScopeRef.current = { accountId: selectedAccountId }
   const generationRef = useRef(0)
   const staffRole = useStaffRole()
-  /* 送り直しは統括と管理者（管理画面 と同じ）。確認が終わるまでは出す。 */
+  /* 送り直しは統括と管理者（管理画面 と同じ）。権限が無い人には灰色＋理由で残す。 */
   const canRetry = canManageRole(staffRole)
+  const hookRetryLockReason = usePermissionLockReason(canRetry, 'manager')
+  const retryLockReason = hookRetryLockReason ?? (staffRole !== null ? permissionLockReason(staffRole, canRetry, 'manager') : undefined)
   const isOwner = staffRole === 'owner'
   const overview = useWebhookOverview()
 
@@ -274,6 +278,7 @@ export default function WebhooksInteractionsV8() {
 
   const [retryCheckRequired, setRetryCheckRequired] = useState(false)
   const retry = async (item: WebhookInteraction, confirmed = false, target?: { accountId: string; scope: object }) => {
+    if (!canRetry) return false
     const accountId = target?.accountId ?? selectedAccountId
     const scope = target?.scope ?? accountScopeRef.current
     if (!accountId || accountRef.current !== accountId || loadedAccountId !== accountId || accountScopeRef.current !== scope) return
@@ -332,7 +337,7 @@ export default function WebhooksInteractionsV8() {
     }
   }
   const openBulkRetry = () => {
-    if (!selectedAccountId || loadedAccountId !== selectedAccountId) return
+    if (!canRetry || !selectedAccountId || loadedAccountId !== selectedAccountId) return
     const target: BulkRetryTarget = { openId: ++bulkRetryOpenSeq.current, accountId: selectedAccountId, scope: accountScopeRef.current, periodDays, range: { state: 'loading' }, changed: false }
     bulkRetryRef.current = target
     setBulkRetryConfirm(target)
@@ -440,19 +445,18 @@ export default function WebhooksInteractionsV8() {
         /></SaveErrorField>
       </div>
       <SaveErrorField names={["limit"]}><PageSizeSelect value={limit} onChange={(value) => { setLimit(value); setPage(1) }} label={null} /></SaveErrorField>
-      {/* 閲覧のみには押せない「まとめてやり直す」を置かない。 */}
-      {canRetry ? (
-        <Button
-          variant="primary"
-          onClick={openBulkRetry}
-          disabled={loading || bulkRetrying || summary.retryable === 0}
-          title={summary.retryable === 0 ? '今ここから送り直せる失敗はありません' : undefined}
-          busy={bulkRetrying}
-          busyLabel="失敗したものを確認中"
-        >
-          <RefreshCw size={16} aria-hidden="true" />失敗したものをまとめてやり直す
-        </Button>
-      ) : null}
+      {/* 権限が無い人にも隠さず灰色＋理由で出す。役割の確認中は理由を出さず押せない形にする。 */}
+      <Button
+        variant="primary"
+        onClick={() => { if (!canRetry) return; openBulkRetry() }}
+        lockedReason={retryLockReason}
+        disabled={!retryLockReason && (!canRetry || loading || bulkRetrying || summary.retryable === 0)}
+        title={!retryLockReason && summary.retryable === 0 ? '今ここから送り直せる失敗はありません' : undefined}
+        busy={bulkRetrying}
+        busyLabel="失敗したものを確認中"
+      >
+        <RefreshCw size={16} aria-hidden="true" />失敗したものをまとめてやり直す
+      </Button>
     </>
   )
 
@@ -577,10 +581,12 @@ export default function WebhooksInteractionsV8() {
             techOpen={techOpen}
             setTechOpen={setTechOpen}
             canRetry={canRetry}
+            retryLockReason={retryLockReason}
             retrying={retrying === selected.id}
             busy={retrying !== null}
             onClose={() => setSelected(null)}
             onRetry={() => {
+              if (!canRetry) return
               if (selected.failureReasonCode === 'unknown' && selectedAccountId && loadedAccountId === selectedAccountId) { setNotice(''); setRetryCheckRequired(false); setConfirmingRetry({ item: selected, accountId: selectedAccountId, scope: accountScopeRef.current }) }
               else void retry(selected)
             }}
@@ -640,16 +646,18 @@ function dialogTrigger(item: WebhookInteraction): string {
  * 8行の項目・送った・届いた中身・伏せている旨・下の段 技術的な記録／閉じる／送り直す）。
  * 送受信本文・URL・鍵は取得せず、表示用の記録だけを出す。
  */
-function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, busy, onClose, onRetry }: {
+function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retryLockReason, retrying, busy, onClose, onRetry }: {
   item: WebhookInteraction
   techOpen: boolean
   setTechOpen: (open: boolean) => void
   canRetry: boolean
+  retryLockReason?: string
   retrying: boolean
   busy: boolean
   onClose: () => void
   onRetry: () => void
 }) {
+  const itemCanRetry = item.canRetry && item.direction === 'outgoing' && item.status === 'failed'
   const retryable = canRetryNow(item, canRetry)
   const state = interactionState(item)
   const why = retryabilityText(item, canRetry)
@@ -667,10 +675,17 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
       designHeaderPadding="24px 24px 0"
       busy={busy}
       onCancel={onClose}
-      footer={retryable ? (
+      footer={itemCanRetry ? (
         <DialogActions>
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
-          <Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
+          <Button
+            variant="primary"
+            onClick={() => { if (!canRetry) return; onRetry() }}
+            lockedReason={retryLockReason}
+            disabled={!retryLockReason && !canRetry}
+            busy={retrying}
+            busyLabel="やり直し中"
+          >
             <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
           </Button>
         </DialogActions>
