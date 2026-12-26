@@ -791,7 +791,7 @@ function DeliveryInner() {
         setStopOpen(false)
         const latest = await reload(true)
         if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-        setNotice(intakeAutoSendingNotice({ direction: 'stop', applied: autoSending.stopped ?? [], autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
+        setNotice(intakeAutoSendingNotice({ direction: 'stop', applied: autoSending.stopped, autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
         return
       }
       if (!isIntakeConflict(err)) { setStopError(errorMessage(err, '受付を停止できませんでした。')); return }
@@ -827,7 +827,7 @@ function DeliveryInner() {
       if (autoSending) {
         const latest = await loadOrders(true)
         if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-        setNotice(intakeAutoSendingNotice({ direction: 'resume', applied: autoSending.resumed ?? [], autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
+        setNotice(intakeAutoSendingNotice({ direction: 'resume', applied: autoSending.resumed, autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
         return
       }
       if (!isIntakeConflict(err)) { setNotice({ tone: 'danger', text: errorMessage(err, '受付を再開できませんでした。') }); return }

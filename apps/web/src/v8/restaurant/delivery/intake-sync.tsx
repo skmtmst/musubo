@@ -167,9 +167,9 @@ export function intakeResultNotice({ direction, applied, failed, unsure = [], sy
  * 自動の再開を送っているサービスには何も送っていないことと、次にすることを書く。
  * もう一度読んだ一覧（latest）で自動の再開がもう受付中にそろっていたら、送っているところとは言わず、そろったことを書く。
  */
-export function intakeAutoSendingNotice({ direction, applied, autoSending, failed, unsure = [], sync, latest = null }: {
+export function intakeAutoSendingNotice({ direction, applied = [], autoSending, failed, unsure = [], sync, latest = null }: {
   direction: IntakeAction
-  applied: DeliveryService[]
+  applied?: DeliveryService[]
   autoSending: DeliveryService[]
   failed: DeliveryService[]
   unsure?: DeliveryService[]
