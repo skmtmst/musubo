@@ -67,7 +67,7 @@ export function IntakeSyncLine({ state, nowMs, showConfirmed }: { state: Deliver
  * 人が確かめる必要のあるサービスの案内。何が起きたかはサーバーの文（checkMessage）を出し、押せる人にだけ次に押す物を添える。
  * 停止の時間が過ぎた後は、確かめた記録だけではそろわずサーバーも断るので、［確かめました］を出さずに［再開］へ案内する。
  * ただし再開をこの画面から送れないサービス（open_on_service）は、そのサービスの画面で開けてから［確かめました］を押す。
- * 届いた操作を記録できていない時（unsaved）は、確かめただけでは直らないので、もう一度［止める］か［再開］を押してもらう。
+ * 届いた操作を記録できていない時（unrecorded）は、確かめただけでは直らないので、もう一度［止める］か［再開］を押してもらう。
  */
 export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, checking, onCheck }: {
   state: DeliveryServiceState
@@ -82,7 +82,7 @@ export function IntakeCheckNotice({ state, nowMs, canManage, disabledReason, che
   const label = state.label || labelOf(state.service)
   const unsupported = state.service === 'ubereats' || state.checkReason === 'open_on_service'
   const openOnService = unsupported && (state.checkReason === 'open_on_service' || isStopExpired(state, nowMs))
-  const redo = state.checkReason === 'unsaved' && !unsupported
+  const redo = state.checkReason === 'unrecorded' && !unsupported
   /* ［再開］で直す時（期限が過ぎ、この画面から再開を送れる）。 */
   const expired = isStopExpired(state, nowMs) && !unsupported
   const direction = intakeDirection(state, nowMs)

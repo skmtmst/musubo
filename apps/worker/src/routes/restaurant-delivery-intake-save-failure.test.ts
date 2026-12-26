@@ -56,7 +56,7 @@ describe('届いた後に状態を書けなかった時', () => {
     expect((await sweep()).attempted).toBe(0);
     expect(sent.filter((entry) => entry.action === 'resume')).toEqual([]);
     const listed = (await list()).rocketnow!;
-    expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'unsaved' });
+    expect(listed).toMatchObject({ sync: 'needs_check', checkReason: 'unrecorded' });
     expect(listed.checkMessage).not.toContain('［');
     // 確かめただけでは記録が古いままなので断り、押し直してもらう。
     const ack = await ackSeen('rocketnow');

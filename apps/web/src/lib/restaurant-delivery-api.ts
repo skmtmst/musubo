@@ -49,7 +49,7 @@ export type DeliveryIntakeStatus = 'open' | 'stopped'
 export type DeliveryIntakeSync = 'confirmed' | 'sending' | 'needs_check'
 /** 要確認の理由。画面は文（checkMessage）を出し、理由では出し分けない。知らない値が来ても、要確認のまま扱う。 */
 export type DeliveryIntakeCheckReason =
-  | 'unsaved'
+  | 'unrecorded'
   | 'stop_unconfirmed'
   | 'overlap'
   | 'resume_unconfirmed'

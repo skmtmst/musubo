@@ -779,7 +779,7 @@ describe('再開をこの画面から送れないサービスと、記録でき�
 
   it('届いた操作を記録できていない時は［確かめました］を出さず、押し直してもらう', async () => {
     // 期限の過ぎていない停止でも出さない（期限が過ぎた時はもともと出さない）。
-    await open(listed({ demaecan: { ...STOPPED, version: 3, checkMark: 2, sync: 'needs_check', checkReason: 'unsaved',
+    await open(listed({ demaecan: { ...STOPPED, version: 3, checkMark: 2, sync: 'needs_check', checkReason: 'unrecorded',
       checkMessage: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください' } }))
     expect(screen.getByText('確かめたら、もう一度［止める］か［再開］を押してください。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '出前館の受付を確かめました' })).toBeNull()
@@ -838,7 +838,7 @@ describe('再開をこの画面から送れないサービスと、記録でき�
     expect(screen.queryByText(/送っているところです|少し待つと結果が出ます/)).toBeNull()
   })
 
-  it.each(['resume_unconfirmed', 'stop_unconfirmed', 'unsaved'] as const)('Uber Eats：期限が過ぎた停止に %s が残っていても、押せない［再開］を出さず［確かめました］へ案内する', async (checkReason) => {
+  it.each(['resume_unconfirmed', 'stop_unconfirmed', 'unrecorded'] as const)('Uber Eats：期限が過ぎた停止に %s が残っていても、押せない［再開］を出さず［確かめました］へ案内する', async (checkReason) => {
     const data = listed()
     data.services = data.services.map((state) => state.service === 'ubereats'
       ? { ...state, ...EXPIRED, version: 3, checkMark: 1, sync: 'needs_check' as const, checkReason,
@@ -850,10 +850,10 @@ describe('再開をこの画面から送れないサービスと、記録でき�
     expect(screen.queryByText(/Uber Eatsの［再開］|［止める］か［再開］|注文を受け始めます/)).toBeNull()
   })
 
-  it('Uber Eats：期限内の停止に未記録（unsaved）が残っていても、押せないボタンを案内せず［確かめました］を出す', async () => {
+  it('Uber Eats：期限内の停止に未記録（unrecorded）が残っていても、押せないボタンを案内せず［確かめました］を出す', async () => {
     const data = listed()
     data.services = data.services.map((state) => state.service === 'ubereats'
-      ? { ...state, ...STOPPED, version: 3, checkMark: 1, sync: 'needs_check' as const, checkReason: 'unsaved' as const,
+      ? { ...state, ...STOPPED, version: 3, checkMark: 1, sync: 'needs_check' as const, checkReason: 'unrecorded' as const,
         checkMessage: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください' }
       : state)
     await open(data)

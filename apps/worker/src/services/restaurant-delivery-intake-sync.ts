@@ -89,15 +89,15 @@ function expiredStop(state: StateRow, now: number): boolean {
 
 /**
  * 「確かめて」の理由。強い順に並べ、いちばん強い1つを出す。
- * unsaved＝手動の操作が届いたのに記録できず、画面の状態が古い（もう一度押して記録し直すまで自動で送らない）、
+ * unrecorded＝手動の操作が届いたのに記録できず、画面の状態が古い（もう一度押して記録し直すまで自動で送らない）、
  * stop_unconfirmed・resume_unconfirmed＝その操作が届いたか分からない（停止は注文が入り続け得るので先に出す）、overlap＝別の操作と重なりどちらが後に届いたか分からない、
  * connection＝つながりの鍵が無効か、外へ出す前に止めた（送信を止める設定など）ので自動の再開を送れない（外へ出す前に止めた時は期限から2時間まで15分おきに送り直す）、
  * auto_refused＝自動の再開が断られ続けている（期限から2時間までは15分おきに送る）、open_on_service＝再開をこの仕組みから送れないサービスなので、そのサービスの画面で開けてもらう、
  * auto_stopped＝停止の期限から2時間たっても再開が通らず、自動の再開をやめた、
  * auto_blocked＝同じ接続をほかの店も使うので自動で再開しない、legacy_stop＝入れ替えの途中に受けた停止なので自動で再開しない。
  */
-export type IntakeCheckReason = 'unsaved' | 'stop_unconfirmed' | 'overlap' | 'resume_unconfirmed' | 'connection' | 'auto_refused' | 'auto_stopped' | 'auto_blocked' | 'legacy_stop' | 'open_on_service';
-const REASON_ORDER: readonly IntakeCheckReason[] = ['unsaved', 'stop_unconfirmed', 'overlap', 'resume_unconfirmed', 'connection', 'auto_refused', 'auto_stopped', 'auto_blocked', 'legacy_stop', 'open_on_service'];
+export type IntakeCheckReason = 'unrecorded' | 'stop_unconfirmed' | 'overlap' | 'resume_unconfirmed' | 'connection' | 'auto_refused' | 'auto_stopped' | 'auto_blocked' | 'legacy_stop' | 'open_on_service';
+const REASON_ORDER: readonly IntakeCheckReason[] = ['unrecorded', 'stop_unconfirmed', 'overlap', 'resume_unconfirmed', 'connection', 'auto_refused', 'auto_stopped', 'auto_blocked', 'legacy_stop', 'open_on_service'];
 /**
  * 文は「何が起きたか」と「何を確かめるか」まで。押すボタンは画面が権限を見て足す（押せない人に押す案内を出さないため）。
  */
@@ -105,7 +105,7 @@ export const INTAKE_CHECK_MESSAGES: Record<IntakeCheckReason, string> = {
   stop_unconfirmed: '受付の停止が配達サービスに届いたか分かりません。注文が入り続けているかもしれません。配達サービスの画面で受付が止まっているか確かめてください',
   overlap: '受付の停止と再開が同時に送られ、どちらが後に届いたか分かりません。配達サービスの画面で受付の状態を確かめてください',
   resume_unconfirmed: '受付の再開が配達サービスに届いたか分かりません。配達サービスの画面で受付が開いているか確かめてください',
-  unsaved: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください',
+  unrecorded: '受付の停止・再開は配達サービスへ送りましたが、この画面への記録に失敗しました。配達サービスの画面で受付の状態を確かめてください',
   connection: '停止の期限が過ぎた後の受付の再開を、配達サービスへ送れませんでした。つながりと送信の設定を確かめ、配達サービスの画面で受付の状態を確かめてください',
   auto_refused: '停止の期限が過ぎた後の受付の再開が、配達サービスに何度も断られています（期限から2時間までは自動で送り直します）。配達サービスの画面で受付の状態を確かめてください',
   auto_stopped: '停止の期限から2時間たっても受付の再開が通らなかったため、自動の再開をやめました。配達サービスの画面で受付の状態を確かめてください',
@@ -170,7 +170,7 @@ export function analyzeIntake(facts: IntakeFacts, now: number): IntakeView {
   const expired = expiredStop(state, now);
   const reasons = new Set<IntakeCheckReason>();
   const busy = facts.busy || facts.unsaved.fresh;
-  if (facts.unsaved.any && !facts.unsaved.fresh) reasons.add('unsaved');
+  if (facts.unsaved.any && !facts.unsaved.fresh) reasons.add('unrecorded');
   if (facts.unknownStop) reasons.add('stop_unconfirmed');
   if (facts.overlap) reasons.add('overlap');
   if (facts.unknownResume) reasons.add('resume_unconfirmed');
