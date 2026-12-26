@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AI_SCREENS } from '@line-crm/shared'
-import Button from '@/components/shared/button'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import Dialog from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import { useAccount } from '@/contexts/account-context'
 import { aiInputApi } from './api'
@@ -42,7 +41,7 @@ export default function AiInputOpen() {
   return (
     <main className={styles.page} aria-label="AI の入力を開く">
       {closed ? null : <ListState kind="loading" />}
-      <Dialog open={closed} title="この入力は開けません" footerAlign="center" footer={<DialogActions><Button onClick={() => router.replace('/')}>閉じる</Button></DialogActions>} onCancel={() => router.replace('/')}>
+      <Dialog open={closed} title="この入力は開けません" onCancel={() => router.replace('/')}>
         <p className={styles.text}>時間がたったか、もう保存した入力です。AI にもう一度頼んでください。</p>
       </Dialog>
     </main>
