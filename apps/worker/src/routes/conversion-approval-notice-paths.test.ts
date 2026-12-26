@@ -1,7 +1,7 @@
 /*
  * 承認の知らせを送る道を全部、本物の表と本物のルートで通し、同じ組み合わせなら同じ答えになるかを確かめる。偽物は LINE へ送る所だけ。
  *
- * 道：初回の承認（単体・まとめて）／同じ承認の送り直し／［残りの処理をやり直す］（知らせだけ）／設定を直した後のやり直し／却下からの再承認／
+ * 道：初回の承認（単体・まとめて）／同じ承認の送り直し／［残りの処理をやり直す］（知らせだけ）／設定を入れた後のやり直し／却下からの再承認／
  *     支払いの画面の一覧とやり直し／支払いの画面の、判断と報酬の記録の食い違いを直す入口。どれも最後は同じ送り先の決め方を通る。
  * 答え：送った・やり直せる（まだ送れていない）・分からない（送り先を確かめられない）・送らない（店が止まっている）。
  * 店の無い古い紹介者は、支払いの画面（一覧・食い違いを直す入口）に出ない（前からある抜けで、後回しの一覧に書いた）ので、支払いの画面は店のある紹介者だけで確かめる。
@@ -128,7 +128,7 @@ beforeEach(() => {
 const ownStore = (combo: Combo) => combo.shops.find((shop) => shop.id === combo.affiliate.account)?.tenant === combo.org;
 
 describe('承認の知らせの道ごとの答え', () => {
-  it.each(COMBOS)('$name：初回・やり直し・直した後・再承認で同じ答え', async (combo) => {
+  it.each(COMBOS)('$name：初回・やり直し・設定を入れた後・再承認で同じ答え', async (combo) => {
     seed(combo);
     expect(await step(() => decide('approved', 'pending'))).toBe(first(combo.answer));
     expect(await step(noticeOnly)).toBe(again(combo.answer));
