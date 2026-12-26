@@ -128,7 +128,7 @@ async function chooseInto(name: unknown): Promise<void> {
   if (typeof name !== 'string') return
   const wanted = squash(name)
   const target = await waitFor(() => {
-    const radio = find('input[type="radio"]', (element) => labelText(element).startsWith(wanted)) ?? [...scope().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((element) => labelText(element).startsWith(wanted))
+    const radio = find('input[type=radio]', (element) => labelText(element).startsWith(wanted)) ?? [...scope().querySelectorAll<HTMLInputElement>('input[type=radio]')].find((element) => labelText(element).startsWith(wanted))
     return radio ?? button(name)
   })
   target.click()
