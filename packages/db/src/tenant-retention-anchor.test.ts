@@ -6,9 +6,11 @@ import {
   getTenantRetention,
   markExpiredTrialRetentionAnchors,
   requestTenantDataPurge,
+  tenantDueForPurgeCondition,
+  tenantDueForPurgeParams,
   tenantPurgeFinishedCondition,
 } from './tenant-data-retention.js';
-import { updateTenantBilling } from './tenant-billing.js';
+import { prepareTenantBillingUpdate, updateTenantBilling } from './tenant-billing.js';
 
 /*
  * ★36-2 退会後の顧客データ削除の「起点」。
@@ -112,6 +114,34 @@ describe('顧客データの保存起点', () => {
     );
   });
 
+  it('musubo の契約（終了を除く）がある統括には、旧プランの無料体験が終わっていても起点を入れない', async () => {
+    sqlite
+      .prepare(`UPDATE tenants SET plan_status = 'trialing', trial_ends_at = ? WHERE id = ?`)
+      .run('2026-03-01T09:00:00.000+09:00', 't1');
+    sqlite.prepare(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, created_at, updated_at)
+      VALUES ('t1', '{}', 'month', 'trialing', '2026-02-01', '2026-02-01')`).run();
+
+    expect(await markExpiredTrialRetentionAnchors(db, '2026-06-01T09:00:00.000+09:00')).toBe(0);
+    sqlite.prepare(`UPDATE musubo_tenant_billing SET status = 'ended' WHERE tenant_id = 't1'`).run();
+    expect(await markExpiredTrialRetentionAnchors(db, '2026-06-01T09:00:00.000+09:00')).toBe(1);
+  });
+
+  it('旧プランの契約の書き込みは、musubo へ移った統括（新料金の印か musubo の契約の行がある）には効かない', async () => {
+    sqlite.prepare(`INSERT INTO tenants (id, name, plan_key, plan_status) VALUES ('t2', '統括 t2', 'musubo', 'exempt')`).run();
+    sqlite.prepare(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, created_at, updated_at)
+      VALUES ('t1', '{}', 'month', 'ended', '2026-02-01', '2026-02-01')`).run();
+    for (const id of ['t1', 't2']) {
+      await updateTenantBilling(db, id, { plan_key: 'standard', plan_status: 'canceled' });
+      await updateTenantBilling(db, id, { stripe_subscription_id: 'sub_legacy', current_period_ends_at: '2026-07-01' });
+      const row = sqlite.prepare(`SELECT plan_status, retention_anchor_at, stripe_subscription_id FROM tenants WHERE id = ?`).get(id);
+      expect(row, id).toEqual({ plan_status: id === 't1' ? 'active' : 'exempt', retention_anchor_at: null, stripe_subscription_id: null });
+    }
+    // 顧客番号だけの書き込み（申込の顧客の紐づけ）は、musubo の統括にも効く。
+    const claim = prepareTenantBillingUpdate(db, 't2', { stripe_customer_id: 'cus_1' });
+    await claim?.run();
+    expect(sqlite.prepare(`SELECT stripe_customer_id FROM tenants WHERE id = 't2'`).get()).toEqual({ stripe_customer_id: 'cus_1' });
+  });
+
   it('無料体験の途中では起点を入れない', async () => {
     sqlite
       .prepare(`UPDATE tenants SET plan_status = 'trialing', trial_ends_at = ? WHERE id = ?`)
@@ -121,6 +151,37 @@ describe('顧客データの保存起点', () => {
 
     expect(anchored).toBe(0);
     expect((await getTenantRetention(db, 't1'))?.retention_anchor_at).toBeNull();
+  });
+});
+
+describe('今消してよい統括か（消す対象の取り出しと、削除の1文ごとの確かめで使う式）', () => {
+  const NOW = '2026-06-01T09:00:00.000+09:00';
+  const OLD = '2026-01-01T09:00:00.000+09:00';
+  // [名前, plan_status, trial_ends_at, musubo の契約の状態, 消してよいか]。どれも保存期限は過ぎている。
+  const rows: Array<[string, string, string | null, string | null, boolean]> = [
+    ['解約して期限切れ', 'canceled', null, null, true],
+    ['無料体験が終わって期限切れ', 'trialing', OLD, null, true],
+    ['契約中', 'active', null, null, false],
+    ['免除', 'exempt', null, null, false],
+    ['旧プランは解約だが musubo の契約が無料期間中', 'canceled', null, 'trialing', false],
+    ['旧プランは解約だが musubo の契約が最初の店を待つ', 'canceled', null, 'awaiting_first_line', false],
+    ['旧プランは解約だが musubo の契約が支払い中', 'canceled', null, 'active', false],
+    ['旧プランは解約だが musubo の契約が支払い待ち', 'canceled', null, 'past_due', false],
+    ['旧プランの無料体験は終わったが musubo の契約が無料期間中', 'trialing', OLD, 'trialing', false],
+    ['musubo の契約も終わって期限切れ', 'canceled', null, 'ended', true],
+  ];
+
+  it.each(rows)('%s', (_name, planStatus, trialEndsAt, contract, due) => {
+    const sqlite = new Database(':memory:');
+    sqlite.exec(readFileSync(join(packageRoot, 'bootstrap.sql'), 'utf8'));
+    sqlite.prepare(`INSERT INTO tenants (id, name, plan_status, trial_ends_at, retention_anchor_at) VALUES ('t', '統括', ?, ?, ?)`)
+      .run(planStatus, trialEndsAt, OLD);
+    if (contract) {
+      sqlite.prepare(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, created_at, updated_at)
+        VALUES ('t', '{}', 'month', ?, ?, ?)`).run(contract, OLD, OLD);
+    }
+    const hit = sqlite.prepare(`SELECT id FROM tenants t WHERE ${tenantDueForPurgeCondition('t')}`).all(...tenantDueForPurgeParams(NOW));
+    expect(hit.length).toBe(due ? 1 : 0);
   });
 });
 

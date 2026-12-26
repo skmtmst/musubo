@@ -620,6 +620,29 @@ describe('課金 Webhook', () => {
     expect(tenantRow().plan_status).toBe('active');
   });
 
+  it('旧プランの解約の通知を確かめる通信の間に musubo へ切り替わっても、状態と削除の起点を書き換えない', async () => {
+    setTenant({ plan_key: 'standard', plan_status: 'trialing', stripe_customer_id: 'cus_legacy_1', stripe_subscription_id: null });
+    const object = { id: 'sub_legacy', customer: 'cus_legacy_1', status: 'canceled', items: { data: [{ price: { id: 'price_standard' } }] } };
+    stripe.retrieveSubscription.mockImplementationOnce(async () => {
+      // 通信の間に、運営が新しい料金へ切り替える（切り替えが書く物と同じ）。
+      testDb.raw.prepare(`UPDATE tenants SET plan_key='musubo', plan_status='exempt', trial_ends_at=NULL, retention_anchor_at=NULL WHERE id=?`).run(DEFAULT_TENANT_ID);
+      testDb.raw.prepare(`INSERT INTO musubo_tenant_billing (tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+        VALUES (?,'{}','month','trialing','2026-12-26','2026-12-26')`).run(DEFAULT_TENANT_ID);
+      return object;
+    });
+    expect((await webhook({ id: 'evt_legacy_cancel_race', type: 'customer.subscription.updated', data: { object } })).status).toBe(200);
+    expect(tenantRow()).toMatchObject({ plan_key: 'musubo', plan_status: 'exempt' });
+    expect(testDb.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(DEFAULT_TENANT_ID)).toEqual({ retention_anchor_at: null });
+    expect(testDb.raw.prepare("SELECT json_extract(summary,'$.applied') AS applied FROM billing_events WHERE id='evt_legacy_cancel_race'").get())
+      .toEqual({ applied: 0 });
+    // 新しい料金の印だけが残る（契約の行が無い）統括に後から届いた旧プランの解約も、状態を書き換えない（契約の確認待ちで再送になる）。
+    testDb.raw.prepare('DELETE FROM musubo_tenant_billing WHERE tenant_id=?').run(DEFAULT_TENANT_ID);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect((await webhook({ id: 'evt_legacy_cancel_after', type: 'customer.subscription.deleted', data: { object } })).status).toBe(503);
+    warn.mockRestore();
+    expect(tenantRow()).toMatchObject({ plan_key: 'musubo', plan_status: 'exempt' });
+  });
+
   it('新契約の後に旧契約の取消が来ても契約と削除期限を変えない', async () => {
     setTenant({ stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_new', plan_status: 'active' });
     const before = testDb.raw.prepare('SELECT * FROM tenants WHERE id=?').get(DEFAULT_TENANT_ID);

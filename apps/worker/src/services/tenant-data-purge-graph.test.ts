@@ -84,6 +84,8 @@ class Seeder {
         values[scope.column] = this.row(scope.parent, tenant)[scope.parentColumn];
       }
     }
+    // musubo の契約は、終了のほかは契約中として統括を消さない。作り物の契約は終了にして、統括の種類（退会・契約中など）を変えない。
+    if (table === 'musubo_tenant_billing' && !('status' in values)) values.status = 'ended';
     const columns = this.columns(table);
     const integerKey = columns.filter((info) => info.pk > 0).length === 1
       && columns.some((info) => info.pk > 0 && /^INTEGER$/i.test(info.type));

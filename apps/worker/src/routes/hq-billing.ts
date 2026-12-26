@@ -37,6 +37,7 @@ import {
 import { billingInvoiceInput } from '../services/billing-invoices-sync.js';
 import { getBillingPaymentFailure, getRecentBillingPaymentRecovery } from '../services/billing-payment-failure.js';
 import { musuboBillingOverview } from '../services/musubo-billing-overview.js';
+import { hasDatabaseTable } from '../services/schema-presence.js';
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from '../services/musubo-core-subscription.js';
 import { acceptedMusuboLineResumption } from '../services/musubo-line-resumption-review.js';
 import { processMusuboBillingEvent } from '../services/musubo-billing-webhook.js';
@@ -747,6 +748,8 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     // 請求失敗の猶予は「請求書作成日」ではなく、この請求書の最初の失敗通知から数える。
     const subjectId = event.type.startsWith('invoice.') ? stripeExpandableId(object.id) : null;
     const created = typeof event.created === 'number' && Number.isSafeInteger(event.created) && event.created > 0 ? event.created : 0;
+    // 旧プランの書き込みは musubo の契約がある統括に効かせない。契約の表を入れる途中の環境では表の有無を見て確かめを省く。
+    const musuboContracts = tenant ? await hasDatabaseTable(c.env.DB, 'musubo_tenant_billing') : true;
     const writeTenant = (patch: Parameters<typeof updateTenantBilling>[2], subscription = false) => {
       const sql = [pending.sql]; const values = [...pending.values];
       if (subscription) {
@@ -799,7 +802,7 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
           values.push(subjectId);
         }
       }
-      const statement=prepareTenantBillingUpdate(c.env.DB,tenant!.id,patch,{sql:sql.join(' AND '),values});
+      const statement=prepareTenantBillingUpdate(c.env.DB,tenant!.id,patch,{sql:sql.join(' AND '),values},{musuboContracts});
       if(statement){statements.push(statement);hasTenantWrite=true;}
     };
     const finish = async () => {

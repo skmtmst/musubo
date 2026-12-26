@@ -60,7 +60,8 @@ export async function markExpiredTrialRetentionAnchors(
           AND trial_ends_at IS NOT NULL
           AND julianday(trial_ends_at) < julianday(?)
           AND retention_anchor_at IS NULL
-          AND data_purged_at IS NULL`,
+          AND data_purged_at IS NULL
+          AND NOT ${musuboContractLiveCondition('tenants')}`,
     )
     .bind(now, now)
     .run();
@@ -100,12 +101,35 @@ export function retentionCutoff(now: string | Date = new Date()): string {
  * 削除の途中で契約に戻った統括を、その後の文が消さないようにするため。
  * `?` は3つで、順に「今の時刻」「今の時刻」「保存期限の境目（retentionCutoff）」を入れる
  * （tenantDueForPurgeParams が並べる）。早期削除の要請も時刻として比べ、未来・読めない・空の時刻では消さない。
+ * 契約が終わっているかは tenantContractEndedCondition で決める（musubo の契約が残っていれば、旧プランの状態が解約でも消さない）。
  */
 export function tenantDueForPurgeCondition(alias = 'tenants'): string {
   return `${alias}.data_purged_at IS NULL
-          AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) < julianday(?)))
+          AND ${tenantContractEndedCondition(alias, '<', '?')}
           AND (julianday(${alias}.purge_requested_at) <= julianday(?)
                OR julianday(${alias}.retention_anchor_at) < julianday(?))`;
+}
+
+/**
+ * musubo の契約（終了を除く）が残っている統括か。`?` は使わない。
+ * 旧プランの状態（plan_status）が解約でも、musubo の契約が生きていれば契約中として扱う。
+ */
+export function musuboContractLiveCondition(alias: string): string {
+  return `EXISTS (SELECT 1 FROM musubo_tenant_billing ${alias}_contract
+      WHERE ${alias}_contract.tenant_id = ${alias}.id AND ${alias}_contract.status IS NOT 'ended')`;
+}
+
+/**
+ * 契約が終わっている統括か。消す対象の判定（tenantDueForPurgeCondition）と、消し終えた統括の判定
+ * （tenantPurgeFinishedCondition）で同じ考え方を使う。
+ *   - 解約、または無料体験が trialEndedBy より前に終わっている
+ *   - musubo の契約（終了を除く）が残っていない
+ * compare は無料体験の終わりと trialEndedBy の比べ方（'<' か '<='）。
+ */
+function tenantContractEndedCondition(alias: string, compare: '<' | '<=', trialEndedBy: string): string {
+  return `(${alias}.plan_status = 'canceled'
+      OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) ${compare} julianday(${trialEndedBy})))
+    AND NOT ${musuboContractLiveCondition(alias)}`;
 }
 
 /**
@@ -118,10 +142,7 @@ export function tenantDueForPurgeCondition(alias = 'tenants'): string {
  */
 export function tenantPurgeFinishedCondition(alias: string): string {
   return `(${alias}.data_purged_at IS NOT NULL
-    AND (${alias}.plan_status = 'canceled'
-      OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) <= julianday(${alias}.data_purged_at)))
-    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing ${alias}_contract
-      WHERE ${alias}_contract.tenant_id = ${alias}.id AND ${alias}_contract.status IS NOT 'ended'))`;
+    AND ${tenantContractEndedCondition(alias, '<=', `${alias}.data_purged_at`)})`;
 }
 
 /** tenantDueForPurgeCondition の `?` に入れる値。 */
