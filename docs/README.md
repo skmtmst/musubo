@@ -504,6 +504,8 @@
 - [マニュアルの正本表の動き（BEHAVIOR.md）](../apps/web/src/v8/settings/manual-links/BEHAVIOR.md)
 - [プール管理の動き（BEHAVIOR.md）](../apps/web/src/v8/settings/pools/BEHAVIOR.md)
 - [SNS 連携（V8）の動き](../apps/web/src/v8/settings/sns/BEHAVIOR.md)
+- [設定 › 連携](../apps/web/src/v8/settings/connections/README.md)
+- [設定 › 連携の動き](../apps/web/src/v8/settings/connections/BEHAVIOR.md)
 - [ログインユーザーの動き（BEHAVIOR.md）](../apps/web/src/v8/settings/staff/BEHAVIOR.md)
 - [業種ダッシュボード（飲食・サロン・面談・教室）の動き](../apps/web/src/v8/style-dashboard/BEHAVIOR.md)
 - [タグ：タグの編集・保存した検索の編集の動き（BEHAVIOR.md）](../apps/web/src/v8/tag-edit/BEHAVIOR.md)
