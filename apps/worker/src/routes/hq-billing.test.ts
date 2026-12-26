@@ -5,6 +5,7 @@ import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { createRegistrationApplication } from '@line-crm/db';
+import { processTenantDataPurge } from '../services/tenant-data-purge.js';
 
 const stripe = vi.hoisted(() => ({
   createInvoicePreview: vi.fn(),
@@ -1175,6 +1176,26 @@ describe('統括の請求の数の帯（保存済み請求のみ）',()=>{
 });
 
 describe('請求控えの通知順序',()=>{
+ it.each(['purged', 'missing'] as const)('控えの4項目を遅れた通知や欠落で消さない: %s', async kind => {
+   setTenant({stripe_customer_id:'cus_keep',stripe_subscription_id:'sub_keep',plan_key:'light',plan_status:'active',
+     legal_company_name:'Tenant fallback',contact_name:'Retained contact',company_address:null});
+   const invoice = {id:'in_keep',customer:'cus_keep',subscription:'sub_keep',created:1767225600,currency:'jpy',
+     customer_name:'Retained company',customer_address:{line1:'Retained address'},
+     lines:{data:[{description:'Retained item',quantity:1,amount:100}]},amount_due:100,amount_paid:0,status:'open'};
+   expect((await webhook({id:'evt_keep_first',type:'invoice.payment_failed',created:1000,data:{object:invoice}})).status).toBe(200);
+   const read = () => testDb.raw.prepare("SELECT company_name,contact_name,address,line_items_json FROM billing_invoice_archives WHERE invoice_id='in_keep'").get();
+   const before = read();
+   expect(before).toMatchObject({company_name:'Retained company',contact_name:'Retained contact',address:'Retained address',line_items_json:expect.stringContaining('Retained item')});
+   if (kind === 'purged') {
+     setTenant({plan_status:'canceled',retention_anchor_at:'2025-01-01'});
+     expect(await processTenantDataPurge({DB:testDb.db},{now:'2026-12-26T00:00:00Z'})).toMatchObject({completed:1,failedTenants:0});
+   }
+   const late = kind === 'purged' ? {...invoice,customer_name:'New forbidden company',customer_address:{line1:'New forbidden address'}}
+     : {...invoice,customer_name:null,customer_address:null,lines:null};
+   expect((await webhook({id:'evt_keep_late',type:'invoice.voided',created:2000,data:{object:{...late,status:'void'}}})).status).toBe(200);
+   expect(read()).toEqual(before);
+   expect(testDb.raw.prepare("SELECT status FROM billing_invoices WHERE id='in_keep'").get()).toEqual({status:'void'});
+ });
  it.each([[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]])('同秒の支払・失敗・返金をどの順に受けても金額が揃う %j',async(...order)=>{
    setTenant({stripe_customer_id:'cus_archive',stripe_subscription_id:'sub_archive',plan_key:'light',plan_status:'active'});
    const stamp=1767225600;

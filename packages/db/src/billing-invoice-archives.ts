@@ -32,13 +32,31 @@ export interface BillingInvoiceArchiveInput {
   now?: string;
 }
 
-/** 宛名と内訳の訂正は新しい正式な通知だけ。金額は通知順で減らさない。 */
+function archivePersonalValue(value: string | null | undefined): string | null {
+  if (!value?.trim() || /^(?:\[\s*\]|\{\s*\})$/.test(value.trim())) return null;
+  return value;
+}
+
+function personalArchiveUpdate(column: 'company_name' | 'contact_name' | 'address' | 'line_items_json'): string {
+  const current = `billing_invoice_archives.${column}`;
+  // 欠けた通知を会社情報の代用値で上書きしない。同秒は空欄だけ補う。
+  // 消去済みの会社ではSELECT側がexcludedをNULLにするため、既存値だけが残る。
+  return `CASE WHEN ? AND (billing_invoice_archives.retain_until IS NULL
+      OR julianday(billing_invoice_archives.retain_until)>julianday(?)) AND ? THEN
+    CASE WHEN excluded.source_event_created>billing_invoice_archives.source_event_created THEN COALESCE(excluded.${column},${current})
+      WHEN excluded.source_event_created=billing_invoice_archives.source_event_created THEN COALESCE(${current},excluded.${column})
+      ELSE ${current} END
+    ELSE ${current} END`;
+}
+
+/** 宛名と内訳の訂正は新しい正式な通知だけ。同秒は補完だけ。金額は通知順で減らさない。 */
 export function prepareBillingInvoiceArchive(db: D1Database, input: BillingInvoiceArchiveInput, condition?: BillingWriteCondition): D1PreparedStatement {
   const now = input.now ?? new Date().toISOString();
   let invoicedAt = input.invoicedAt;
   let until: string | null = null;
   try { if(invoicedAt) until = billingInvoiceRetentionDeadline(invoicedAt); }
   catch { invoicedAt = null; }
+  const personal = [input.companyName,input.contactName,input.address,input.lineItemsJson].map(archivePersonalValue);
   return db.prepare(`INSERT INTO billing_invoice_archives (
     invoice_id,tenant_id,company_name,contact_name,address,invoiced_at,paid_at,currency,
     amount_due,amount_paid,amount_refunded,line_items_json,retain_until,source_event_created,created_at
@@ -49,22 +67,30 @@ export function prepareBillingInvoiceArchive(db: D1Database, input: BillingInvoi
       ?,?,?, ?,?,MAX(?,COALESCE((SELECT amount_refunded FROM billing_invoices bi WHERE bi.id=? AND bi.tenant_id=t.id),0)),CASE WHEN t.data_purged_at IS NULL AND COALESCE(julianday(?)>julianday(?),1) THEN ? END,?,?,?
     FROM tenants t WHERE t.id=? AND (${condition?.sql ?? '1'})
     ON CONFLICT(invoice_id) DO UPDATE SET
-      company_name=CASE WHEN ? AND (billing_invoice_archives.retain_until IS NULL OR julianday(billing_invoice_archives.retain_until)>julianday(?)) AND excluded.source_event_created>billing_invoice_archives.source_event_created THEN excluded.company_name ELSE billing_invoice_archives.company_name END,
-      contact_name=CASE WHEN ? AND (billing_invoice_archives.retain_until IS NULL OR julianday(billing_invoice_archives.retain_until)>julianday(?)) AND excluded.source_event_created>billing_invoice_archives.source_event_created THEN excluded.contact_name ELSE billing_invoice_archives.contact_name END,
-      address=CASE WHEN ? AND (billing_invoice_archives.retain_until IS NULL OR julianday(billing_invoice_archives.retain_until)>julianday(?)) AND excluded.source_event_created>billing_invoice_archives.source_event_created THEN excluded.address ELSE billing_invoice_archives.address END,
-      line_items_json=CASE WHEN ? AND (billing_invoice_archives.retain_until IS NULL OR julianday(billing_invoice_archives.retain_until)>julianday(?)) AND excluded.source_event_created>billing_invoice_archives.source_event_created THEN excluded.line_items_json ELSE billing_invoice_archives.line_items_json END,
+      company_name=${personalArchiveUpdate('company_name')},
+      contact_name=${personalArchiveUpdate('contact_name')},
+      address=${personalArchiveUpdate('address')},
+      line_items_json=${personalArchiveUpdate('line_items_json')},
       invoiced_at=COALESCE(billing_invoice_archives.invoiced_at,excluded.invoiced_at),
       paid_at=COALESCE(billing_invoice_archives.paid_at,excluded.paid_at),
       amount_due=CASE WHEN excluded.source_event_created>billing_invoice_archives.source_event_created THEN excluded.amount_due ELSE billing_invoice_archives.amount_due END,
       amount_paid=MAX(billing_invoice_archives.amount_paid,excluded.amount_paid),
       amount_refunded=MAX(billing_invoice_archives.amount_refunded,excluded.amount_refunded),
-      retain_until=CASE WHEN billing_invoice_archives.retain_until IS NULL OR julianday(excluded.retain_until)>julianday(billing_invoice_archives.retain_until) THEN excluded.retain_until ELSE billing_invoice_archives.retain_until END,
+      retain_until=CASE
+        -- 期限後に空にした控えを、訂正日付による期限延長と次の通知で復元しない。
+        WHEN julianday(billing_invoice_archives.retain_until)<=julianday(?)
+          AND billing_invoice_archives.company_name IS NULL AND billing_invoice_archives.contact_name IS NULL
+          AND billing_invoice_archives.address IS NULL AND billing_invoice_archives.line_items_json IS NULL
+          THEN billing_invoice_archives.retain_until
+        WHEN billing_invoice_archives.retain_until IS NULL OR julianday(excluded.retain_until)>julianday(billing_invoice_archives.retain_until)
+          THEN excluded.retain_until ELSE billing_invoice_archives.retain_until END,
       source_event_created=MAX(excluded.source_event_created,billing_invoice_archives.source_event_created)
     WHERE billing_invoice_archives.tenant_id=excluded.tenant_id`)
-    .bind(input.invoiceId, until,now,input.companyName??null, until,now,input.contactName??null,
-      until,now,input.address??null, invoicedAt,input.paidAt??null,input.currency,
-      input.amountDue,input.amountPaid,input.amountRefunded??0,input.invoiceId, until,now,input.lineItemsJson??null,
-      until,input.sourceEventCreated??0,now,input.tenantId,...(condition?.values??[]),...Array.from({length:4},()=>[input.formalInvoice?1:0,now]).flat());
+    .bind(input.invoiceId, until,now,personal[0], until,now,personal[1],
+      until,now,personal[2], invoicedAt,input.paidAt??null,input.currency,
+      input.amountDue,input.amountPaid,input.amountRefunded??0,input.invoiceId, until,now,personal[3],
+      until,input.sourceEventCreated??0,now,input.tenantId,...(condition?.values??[]),
+      ...personal.flatMap(value=>[input.formalInvoice?1:0,now,value===null?0:1]),now);
 }
 
 /** 既存請求の控えを全件作ってから宛名を消す。内訳は元の表に無いので空のまま記録する。 */
