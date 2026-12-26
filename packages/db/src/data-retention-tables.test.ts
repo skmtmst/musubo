@@ -11,8 +11,10 @@ import {
   RETENTION_R2_KEY_COLUMNS,
   RETENTION_TABLES,
   SHARED_PARENT_SCOPES,
+  purgeKeepReferencedCondition,
   purgeTablesChildFirst,
   scopePassesSharedParent,
+  scopePassesSharingRoot,
   sharedRowsKeptCondition,
   tenantScopeCondition,
 } from './data-retention-tables.js';
@@ -433,6 +435,79 @@ describe('複数の店を並べて持つ行', () => {
     expect(sharedRowsKeptCondition('friends', "'x'")).toBeNull();
     expect(sharedRowsKeptCondition('broadcast_variants', "'x'")).toContain('broadcasts');
     expect(sharedRowsKeptCondition('form_versions', "'x'")).toContain('form_accounts');
+  });
+});
+
+/**
+ * 複数の統括にまたがって残り得る行（共有の根とその子孫）を指すのに、所属を親からたどらない表。
+ * 親の行が残っても、これらの行は自分の持ち主（店・お客さま・ウェビナー・リッチメニュー）の統括と一緒に消える。
+ * per-store … 店・お客さまごとの記録（予約・待ち・送信の控え・提出・変更の記録など）。退会した会社のお客さまの記録なので、親が残っても消す。
+ * retain … 残す記録。other … 列の名前は同じでも、別の表を指す。
+ */
+const SHARED_PARENT_REFERRERS: Record<string, 'per-store' | 'retain' | 'other'> = {
+  booking_makeup_credits: 'per-store',
+  booking_pass_billing_events: 'other',
+  booking_payment_event_replays: 'other',
+  bookings: 'per-store',
+  broadcast_execution_contexts: 'per-store',
+  broadcast_send_claims: 'per-store',
+  calendar_bookings: 'other',
+  ec_action_executions: 'other',
+  ec_v6_dispatches: 'other',
+  event_booking_entitlement_uses: 'retain',
+  event_booking_transition_runs: 'per-store',
+  event_bookings: 'per-store',
+  event_change_logs: 'per-store',
+  event_occurrence_applicant_snapshots: 'per-store',
+  event_waitlist: 'per-store',
+  event_waitlist_promotion_jobs: 'per-store',
+  form_accounts: 'per-store',
+  form_submission_files: 'per-store',
+  form_submissions: 'per-store',
+  form_submit_claims: 'per-store',
+  form_submit_outbox: 'per-store',
+  friend_add_action_runs: 'other',
+  friend_add_send_claims: 'other',
+  hq_broadcast_targets: 'retain',
+  messages_log: 'per-store',
+  operation_alert_notification_outbox: 'other',
+  rich_menu_areas: 'per-store',
+  rt_reservation_event_receipts: 'other',
+  webinar_ctas: 'per-store',
+  webinar_editor_settings: 'per-store',
+  webinar_funnel_events: 'per-store',
+};
+
+describe('複数の統括にまたがって残り得る親を指す表', () => {
+  const descendants = () => new Set(Object.keys(RETENTION_TABLES).filter((table) => RETENTION_TABLES[table].scope && scopePassesSharingRoot(table)));
+  const pointingColumns = new Set(['event_id', 'broadcast_id', 'form_id', 'event_version_id', 'form_version_id']);
+
+  it('外部キーか親を指す名前の列で残り得る親を指す表は、親から所属をたどるか、理由の一覧に入っている', () => {
+    const shared = descendants();
+    const found = new Set<string>();
+    for (const table of schemaTables) {
+      if (shared.has(table) || table.startsWith('_')) continue;
+      const fks = sqlite.prepare<[], { table: string }>(`PRAGMA foreign_key_list("${table}")`).all();
+      const byKey = fks.some((fk) => shared.has(fk.table) && RETENTION_TABLES[fk.table]?.category === 'purge');
+      const byName = [...columnsOf(table)].some((column) => pointingColumns.has(column));
+      if (byKey || byName) found.add(table);
+    }
+    expect([...found].sort()).toEqual(Object.keys(SHARED_PARENT_REFERRERS).sort());
+    for (const [table, reason] of Object.entries(SHARED_PARENT_REFERRERS)) {
+      if (reason === 'retain') expect(RETENTION_TABLES[table].category, table).toBe('retain');
+      if (reason === 'per-store') expect(RETENTION_TABLES[table].scope?.by, table).toMatch(/^(lineAccount|tenant|parent)$/);
+    }
+  });
+
+  it('共有のイベントの公開版と決済の設定は、イベントから所属をたどる', () => {
+    for (const table of ['event_versions', 'event_payment_settings']) {
+      expect(RETENTION_TABLES[table].scope, table).toEqual({ by: 'parent', column: 'event_id', parent: 'events', parentColumn: 'id' });
+    }
+  });
+
+  it('共有の根の子孫が、連鎖で消える外部キーで指す店の行は、残すことがある扱いにする', () => {
+    // 決済の設定は店を ON DELETE CASCADE で指す。店を消す時に連鎖で消すと、残した共有のイベントの設定が消える。
+    expect(purgeKeepReferencedCondition('line_accounts')).toContain('FROM event_payment_settings AS purge_ref');
   });
 });
 

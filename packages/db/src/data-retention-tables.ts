@@ -277,7 +277,7 @@ const keepingInProgress = new Set<string>();
 
 /** 削除対象の表が、消す時にも行を残すことがあるか（残す条件がある・統括をまたいで使い回す）。 */
 function purgeTableMayKeepRows(table: string): boolean {
-  if (scopePassesSharedParent(table)) return true;
+  if (scopePassesSharingRoot(table)) return true;
   // 読みかけの表（輪）は残すことがある扱いにする（残しすぎの側へ倒す）。
   if (keepingInProgress.has(table)) return true;
   return keepingReferences(table).length > 0;
@@ -397,12 +397,28 @@ function listsLiveOtherStore(alias: string, column: string, target: string): str
         WHERE purge_listed_owner.id = purge_listed_store.tenant_id AND purge_listed_owner.data_purged_at IS NOT NULL))`;
 }
 
+/** 行（別名 alias）の店の一覧に、target の統括の店が入っているか。 */
+function listsStoreOf(alias: string, column: string, target: string): string {
+  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${alias}.${column}) THEN ${alias}.${column} ELSE '[]' END) purge_listed
+      JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
+      WHERE purge_listed_store.tenant_id = ${target})`;
+}
+
+/**
+ * 行（別名 alias）の主の店が、target のでもまだ消し終えていない統括のでもなく、消し終えた統括の店か、もう無い店か。
+ * 先に消し終えた統括は、一覧に残るほかの統括のために行を残して終わる。その行は、一覧に入っている最後の統括が拾って消す。
+ */
+function mainStoreGone(alias: string, column: string, target: string): string {
+  return `(${alias}.${column} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM line_accounts purge_main
+      WHERE purge_main.id = ${alias}.${column}
+        AND (purge_main.tenant_id IS ${target} OR NOT EXISTS (SELECT 1 FROM tenants purge_main_owner
+          WHERE purge_main_owner.id = purge_main.tenant_id AND purge_main_owner.data_purged_at IS NOT NULL))))`;
+}
+
 /** 行（別名 alias）の主の店か店の一覧に、target の統括の店が入っているか。 */
 function listsTargetStore(alias: string, scopeColumn: string, column: string, target: string): string {
   return `(${alias}.${scopeColumn} IN (SELECT id FROM line_accounts WHERE tenant_id = ${target})
-    OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${alias}.${column}) THEN ${alias}.${column} ELSE '[]' END) purge_listed
-      JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
-      WHERE purge_listed_store.tenant_id = ${target}))`;
+    OR ${listsStoreOf(alias, column, target)})`;
 }
 
 /** 表自身か、所属をたどる親のどれかが SHARED_PARENT_SCOPES に入っているか。 */
@@ -411,6 +427,19 @@ export function scopePassesSharedParent(table: string): boolean {
   let current: string | undefined = table;
   while (current && !seen.has(current)) {
     if (SHARED_PARENT_SCOPES.has(current)) return true;
+    seen.add(current);
+    const scope: RetentionScope | undefined = RETENTION_TABLES[current]?.scope;
+    current = scope?.by === 'parent' ? scope.parent : undefined;
+  }
+  return false;
+}
+
+/** 表自身か、所属をたどる親のどれかが、複数の統括にまたがって残り得る根（SHARED_PARENT_SCOPES・MULTI_ACCOUNT_SCOPES）か。 */
+export function scopePassesSharingRoot(table: string): boolean {
+  const seen = new Set<string>();
+  let current: string | undefined = table;
+  while (current && !seen.has(current)) {
+    if (SHARED_PARENT_SCOPES.has(current) || MULTI_ACCOUNT_SCOPES[current]) return true;
     seen.add(current);
     const scope: RetentionScope | undefined = RETENTION_TABLES[current]?.scope;
     current = scope?.by === 'parent' ? scope.parent : undefined;
@@ -454,6 +483,13 @@ export function sharedRowsKeptCondition(table: string, target: string): string |
   return `${table}.${scope.column} IN (SELECT ${scope.parent}.${scope.parentColumn} FROM ${scope.parent} WHERE ${inner})`;
 }
 
+/** tenantScopeCondition と同じ行を選ぶ。target は統括IDを返す SQL の式（何度書いてもよい式を渡す）。 */
+export function tenantScopeConditionFor(table: string, target: string): string {
+  const entry = RETENTION_TABLES[table];
+  if (!entry?.scope) throw new Error(`統括に紐づかない表です: ${table}`);
+  return buildCondition(table, entry.scope, new Set([table]), target);
+}
+
 /** target は統括IDを入れる `?`、または統括IDを返す SQL の式。どちらでも、文の中に1度だけ書く。 */
 function buildCondition(table: string, scope: RetentionScope, seen: Set<string>, target: string): string {
   if (scope.by === 'broadcast') {
@@ -468,6 +504,10 @@ function buildCondition(table: string, scope: RetentionScope, seen: Set<string>,
       SELECT b.id FROM broadcasts b WHERE b.target_type='multi-account-dedup' AND b.line_account_id IS NULL
         AND json_type(b.account_ids)='array'
         AND EXISTS (SELECT 1 FROM json_each(b.account_ids) a JOIN line_accounts l ON l.id=a.value WHERE l.tenant_id=(SELECT tenant_id FROM target))
+        AND NOT ${listsLiveOtherStore('b', listColumn, '(SELECT tenant_id FROM target)')}
+      UNION ALL
+      SELECT b.id FROM broadcasts b WHERE ${mainStoreGone('b', scope.column, '(SELECT tenant_id FROM target)')}
+        AND ${listsStoreOf('b', listColumn, '(SELECT tenant_id FROM target)')}
         AND NOT ${listsLiveOtherStore('b', listColumn, '(SELECT tenant_id FROM target)')})`;
   }
   if (scope.by === 'publicIngress') return `(${table}.kind, ${table}.${scope.column}) IN (
@@ -499,7 +539,8 @@ function buildCondition(table: string, scope: RetentionScope, seen: Set<string>,
     return `${table}.rowid IN (
       WITH target(id) AS (SELECT ${target})
       SELECT ${own}.rowid FROM ${table} ${own}
-      WHERE ${own}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = (SELECT id FROM target))
+      WHERE (${own}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = (SELECT id FROM target))
+          OR (${mainStoreGone(own, scope.column, '(SELECT id FROM target)')} AND ${listsStoreOf(own, listColumn, '(SELECT id FROM target)')}))
         AND NOT ${listsLiveOtherStore(own, listColumn, '(SELECT id FROM target)')})`;
   }
   const parent = RETENTION_TABLES[scope.parent];

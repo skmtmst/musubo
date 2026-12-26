@@ -1163,9 +1163,9 @@ export type {
   TenantDataPurgeAuditInput, TenantRetention,
 } from './tenant-data-retention';
 export {
-  GLOBAL_CASCADE_DECISIONS, MULTI_ACCOUNT_SCOPES, NOT_R2_KEY_COLUMNS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, SHARED_PARENT_SCOPES, scopePassesSharedParent,
+  GLOBAL_CASCADE_DECISIONS, MULTI_ACCOUNT_SCOPES, NOT_R2_KEY_COLUMNS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, SHARED_PARENT_SCOPES, scopePassesSharedParent, scopePassesSharingRoot,
   orderPurgeTables, purgeKeepReferencedCondition,
-  purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, sharedRowsKeptCondition, tenantScopeCondition,
+  purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, sharedRowsKeptCondition, tenantScopeCondition, tenantScopeConditionFor,
 } from './data-retention-tables';
 export type {
   PurgeCycleBreak, R2KeyColumn, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,

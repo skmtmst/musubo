@@ -11,7 +11,7 @@ import {
   purgeKeepReferencedCondition,
   purgeTableReferencesItself,
   purgeTablesChildFirst,
-  scopePassesSharedParent,
+  scopePassesSharingRoot,
 } from '../src/data-retention-tables.js';
 import {
   RETENTION_FOREIGN_KEYS_PATH,
@@ -120,7 +120,7 @@ describe('まだ指されている行を残す条件', () => {
         && ((scope.by === 'parent' && scope.parent === edge.parent) || (scope.by === 'lineAccount' && edge.parent === 'line_accounts'));
       const childMayRemain = category === 'retain'
         || (category === 'global' && (GLOBAL_CASCADE_DECISIONS[edge.child]?.keep ?? true))
-        || (category === 'purge' && (scopePassesSharedParent(edge.child) || purgeKeepReferencedCondition(edge.child) !== '' || !tiedToParent));
+        || (category === 'purge' && (scopePassesSharingRoot(edge.child) || purgeKeepReferencedCondition(edge.child) !== '' || !tiedToParent));
       const keeps = ['NO ACTION', 'RESTRICT', 'SET DEFAULT'].includes(edge.onDelete)
         || (edge.onDelete === 'CASCADE' && childMayRemain);
       const condition = purgeKeepReferencedCondition(edge.parent);

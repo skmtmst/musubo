@@ -1464,8 +1464,10 @@
   "event_versions": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "event_waitlist": {
@@ -4916,8 +4918,10 @@
   "event_payment_settings": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "booking_stripe_connect_states": {
