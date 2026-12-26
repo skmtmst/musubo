@@ -43,6 +43,7 @@ import type { Env } from '../worker-env.js';
 import { requirePlatformAdmin, requirePlatformAdminWrite } from '../middleware/platform-admin.js';
 import { clientIp } from '../services/admin-session.js';
 import { dbFor } from '../services/db-router.js';
+import { supportReplyMailHtml } from '../services/musubo-notice-mails.js';
 import { sendPlainMail } from '../services/plain-mail.js';
 import { HQ_SUPPORT_KIND_LABELS } from './hq-support.js';
 
@@ -329,11 +330,13 @@ opsSupport.post('/api/ops/support/tickets/:id/reply', requirePlatformAdminWrite(
   const deliveredVia: string[] = ['screen'];
   const adminUrl = (c.env.ADMIN_PUBLIC_URL ?? '').replace(/\/+$/, '');
   if (ticket.staff_email) {
+    const mail = { staffName: ticket.staff_name, ticketLabel: formatTicketNo(ticket.ticket_no), subject: ticket.subject, reply: text, opsName: staff.name, adminUrl };
     try {
       await sendPlainMail(c.env, {
         to: ticket.staff_email,
         subject: `【musubo】お問い合わせへの返信 ${formatTicketNo(ticket.ticket_no)}: ${ticket.subject}`,
-        body: replyMailBody({ staffName: ticket.staff_name, ticketLabel: formatTicketNo(ticket.ticket_no), subject: ticket.subject, reply: text, opsName: staff.name, adminUrl }),
+        body: replyMailBody(mail),
+        html: supportReplyMailHtml(mail),
       });
       deliveredVia.push('email');
     } catch (error) {

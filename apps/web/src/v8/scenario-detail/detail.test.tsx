@@ -21,7 +21,7 @@ vi.hoisted(() => {
 
 const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
 const updateScenario = vi.hoisted(() => vi.fn())
-const createScenario = vi.hoisted(() => vi.fn())
+const duplicateScenario = vi.hoisted(() => vi.fn())
 const triggerList = vi.hoisted(() => vi.fn(async () => ({ success: true, data: [{ id: 't1', kind: 'friend_add', tagId: null }] })))
 const getScenario = vi.hoisted(() => vi.fn())
 const pageTitle = vi.hoisted(() => vi.fn())
@@ -67,7 +67,7 @@ vi.mock('@/lib/api', async importOriginal => ({
   },
   api: {
     scenarios: {
-      create: createScenario,
+      duplicate: duplicateScenario,
       get: getScenario,
       update: updateScenario,
       confirmation: vi.fn(async () => ({ success: true, data: { contentRevision: 1, activeCount: 116, rowIdSum: 0, rowIdSquareSum: 0, totalCount: 116, totalRowIdSum: 0, totalRowIdSquareSum: 0, referrers: [] } })),
@@ -169,7 +169,7 @@ beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   role.value = 'owner'
   updateScenario.mockReset()
-  createScenario.mockReset()
+  duplicateScenario.mockReset()
   updateScenario.mockResolvedValue({ success: true, data: { id: 'sc-1' } })
   getScenario.mockReset()
   getScenario.mockResolvedValue({ success: true, data: { ...scenario, updatedAt: '2026-10-01T05:10:00.000Z' } })
@@ -342,28 +342,19 @@ it('WEB229：開始のきっかけを保存したら、見出しのきっかけ�
 })
 
 describe('整理後も保存・開始・停止と通の状態を保つ', () => {
-  it('複製の開始に失敗したら英語の番号を出さず、名前と再試行を残す', async () => {
+  it('複製が500で終わったら英語の番号を出さず、名前と再試行を残す', async () => {
     const { ApiError } = await import('@/lib/api')
-    createScenario.mockRejectedValueOnce(new ApiError(500, 'API error: 500'))
+    duplicateScenario.mockRejectedValueOnce(new ApiError(500, 'API error: 500'))
     await render()
     fireEvent.click(screen.getByRole('button', { name: '複製する', exact: true }))
     const dialog = screen.getByRole('dialog', { name: 'このシナリオを複製する' })
     fireEvent.change(within(dialog).getByLabelText('新しい名前'), { target: { value: '入力したコピー名' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '複製する', exact: true }))
-    await waitFor(() => expect(createScenario).toHaveBeenCalledOnce())
-    await waitFor(() => expect(screen.getByText('複製に失敗しました。通信を確かめて、もう一度お試しください。')).toBeTruthy())
+    await waitFor(() => expect(duplicateScenario).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.getByText('「入力したコピー名」を作れたか確認できませんでした。一覧を確かめて、無ければもう一度複製してください。')).toBeTruthy())
     expect(screen.queryByText('API error: 500')).toBeNull()
     expect((within(dialog).getByLabelText('新しい名前') as HTMLInputElement).value).toBe('入力したコピー名')
     expect(within(dialog).getByRole('button', { name: '複製する', exact: true }).hasAttribute('disabled')).toBe(false)
-  })
-
-  it('複製失敗の番号をそのまま出さず、途中のコピーと段階を保持する', async () => {
-    const { ApiError } = await import('@/lib/api')
-    const { DuplicateAborted } = await import('./detail-model')
-    const failure = new DuplicateAborted('copy-1', '2通目', new ApiError(500, 'API error: 500'))
-    expect(failure.message).toBe('複製できませんでした')
-    expect([failure.copyId, failure.stage]).toEqual(['copy-1', '2通目'])
-    expect(new DuplicateAborted('copy-1', '名前', new ApiError(422, '名前が重複しています')).message).toBe('名前が重複しています')
   })
 
   it('名前の保存で欄の検査に失敗したら、入力と窓を残して理由と焦点を欄へ返す', async () => {

@@ -155,16 +155,17 @@ describe('★V8 設定の中のメニュー', () => {
     const view = render(<SettingsInnerNav />)
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
     expect(view.getByRole('link', { name: '予約サイト・グルメ媒体' }).getAttribute('href')).toBe('/settings/booking-media')
-    const delivery = view.getByRole('link', { name: 'デリバリー連携' })
-    expect(delivery.getAttribute('href')).toBe('/settings/delivery')
-    expect(view.getAllByRole('link').slice(-1)).toEqual([delivery])
+    // デリバリー連携はまだ使わないので、どの画面を開いていても一覧に出さない。
+    expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
+    expect(view.getAllByRole('link').slice(-1)).toEqual([view.getByRole('link', { name: '予約サイト・グルメ媒体' })])
   })
 
   it('本番でも飲食店の設定の入口を残す', async () => {
     fixture.style = 'restaurant'
     const view = render(<SettingsInnerNav />)
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
-    expect(view.getByRole('link', { name: 'デリバリー連携' }).getAttribute('href')).toBe('/settings/delivery')
+    expect(view.getByRole('link', { name: '予約サイト・グルメ媒体' }).getAttribute('href')).toBe('/settings/booking-media')
+    expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
   })
 
   it('飲食店以外とスタイル未取得では予約サイト・グルメ媒体とデリバリー連携を表示しない', async () => {

@@ -43,7 +43,7 @@ import { hasStaffPermission, requireRole } from '../middleware/role-guard.js';
 import { requireVisibleFriend } from './friends.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { accountAllergyOptions } from '../services/allergy-options.js';
-import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { DEFAULT_TENANT_ID, allergyValues, validateAllergyValues } from '@line-crm/shared';
 
 const friendFields = new Hono<Env>();
 
@@ -872,6 +872,16 @@ friendFields.get(
   },
 );
 
+/** 送られたアレルギーが、今の保存値と同じ品目の集まりか（整えた後の文字で比べる。並び順は見ない）。 */
+async function allergyUnchanged(db: D1Database, friendId: string, fieldId: string, raw: unknown): Promise<boolean> {
+  const current = ((await getFriendFieldsWithValues(db, friendId)) ?? []).find(field => field.id === fieldId);
+  // 形の壊れた値は「同じ」にしない（ふだんの確かめで断る）。今の保存値の文字だけは長さで断らない。
+  const checked = validateAllergyValues(raw, { keep: current?.value ?? null });
+  if (!checked.ok) return false;
+  const before = allergyValues(current?.value ?? null);
+  return before.length === checked.values.length && checked.values.every(value => before.includes(value));
+}
+
 // PUT /api/friends/:id/fields
 //
 // まとめて更新する。EC を正としている項目は書き換えず、理由を warnings で返す。
@@ -920,6 +930,8 @@ friendFields.put('/api/friends/:id/fields', requireRole('owner', 'admin', 'staff
         warnings.push(`「${field.name}」はEC側が正のため、管理画面からは変更できません`);
         continue;
       }
+      // アレルギーが今の保存値と同じなら書かない（前の決まりで保存できた長い値を、ほかの項目の保存で断らない）。
+      if (field.field_key === 'fixed_allergy' && await allergyUnchanged(c.env.DB, friendId, fieldId, raw)) continue;
       const checked = validateFriendFieldValue(field, raw);
       if (!checked.ok) {
         errors.push({ fieldId, name: field.name, message: checked.error });

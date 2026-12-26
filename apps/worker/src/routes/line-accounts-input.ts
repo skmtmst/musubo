@@ -1,4 +1,4 @@
-import { ACCOUNT_STYLES, type AccountStyle } from '@line-crm/shared';
+import { checkSelectableAccountStyle, type AccountStyle } from '@line-crm/shared';
 
 /**
  * 友だち数の上限と警告値を検証する。
@@ -89,9 +89,12 @@ export type ConnectBody = {
 
 export function readConnectBody(body: ConnectBody):
   | { ok: true; value: { importFriends: boolean; style?: AccountStyle; name: string; channelId: string; channelSecret: string; loginChannelId: string; loginChannelSecret: string; tagIds: string[]; staffIds?: string[]; parentLineAccountId?: string | null; liffId?: string } }
-  | { ok: false; error: string } {
+  | { ok: false; error: string; fields?: readonly string[] } {
   if (body.importFriends !== undefined && typeof body.importFriends !== 'boolean') return { ok: false, error: '友だちの引き継ぎはtrueまたはfalseで指定してください' };
-  if (body.style !== undefined && !ACCOUNT_STYLES.includes(body.style as AccountStyle)) return { ok: false, error: 'invalid_style' };
+  if (body.style !== undefined) {
+    const styleCheck = checkSelectableAccountStyle(body.style);
+    if (!styleCheck.ok) return { ok: false, error: styleCheck.code, fields: ['style'] };
+  }
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : '';
   const channelSecret = typeof body.channelSecret === 'string' ? body.channelSecret.trim() : '';

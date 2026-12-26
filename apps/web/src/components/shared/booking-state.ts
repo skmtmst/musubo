@@ -9,6 +9,7 @@ export const bookingStateLabels: Record<BookingState, string> = {
 
 /** 経路や現在時刻から来店を推測せず、記録された状態を表示する。 */
 export function reservationBookingState(entry: Pick<ReservationBoardEntry, 'status' | 'holdExpiresAt' | 'arrivedAt' | 'departedAt'>): BookingState {
+  if (entry.status === 'closed') return 'closed'
   if (entry.status === 'no_show') return 'no_show'
   // 取消の予約は、退店済み（終了）と見た目を分ける。
   if (['cancelled', 'rejected', 'expired'].includes(entry.status)) return 'cancelled'

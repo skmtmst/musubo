@@ -1,5 +1,5 @@
 import { fetchApi } from '../transport/request'
-import type { ApiResponse, NotificationRule, NotificationCenterData, Notification } from '@line-crm/shared'
+import type { ApiResponse, NotificationRule, NotificationCenterData, Notification, BulkSnapshotScope } from '@line-crm/shared'
 import type {
   LineNotificationDefinition,
   LineNotificationMetrics,
@@ -173,10 +173,10 @@ export const notificationsMethods = {
           method: 'POST',
           body: JSON.stringify({ lineAccountId }),
         }),
-      markAllRead: (lineAccountId: string, category?: 'all' | 'error' | 'update') =>
+      markAllRead: (lineAccountId: string, category?: 'all' | 'error' | 'update', scope?: BulkSnapshotScope) =>
         fetchApi<ApiResponse<{ updated: number }>>('/api/notifications/center/read-all', {
           method: 'POST',
-          body: JSON.stringify({ lineAccountId, category }),
+          body: JSON.stringify({ lineAccountId, category, scope }),
         }),
     },
     rules: {

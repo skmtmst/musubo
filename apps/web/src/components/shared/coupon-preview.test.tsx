@@ -6,8 +6,17 @@ import CouponPreview from './coupon-preview'
 const payload = { title: 'お食事の券', description: '案内', couponType: 'discount', discount: { mode: 'price', beforeYen: 1000, afterYen: 500 }, conditions: 'お会計で提示', code: { text: 'SALE500' }, instructions: 'スタッフに提示してください', imageUrl: 'https://example.com/coupon.png', startsAt: '2026-10-01T00:00', endsAt: '2026-11-30T23:59', oncePerFriend: true }
 afterEach(cleanup)
 describe('受け取った人のクーポン見本', () => {
+  it('最初は「届いた時」。送るカードと同じ中身（画像・内容・期限・条件・ボタン）を出し、帯は付けない', () => {
+    render(<CouponPreview payload={payload} name="管理用" />)
+    const card = document.querySelector('[data-line-preview-coupon]') as HTMLElement
+    expect(screen.getByRole('button', { name: '届いた時' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByAltText('クーポンの画像').getAttribute('src')).toBe('https://example.com/coupon.png')
+    for (const text of ['お食事の券', '500 円', 'お会計で提示', 'クーポンを見る']) expect(card.textContent).toContain(text)
+    expect(card.textContent).not.toContain('COUPON')
+  })
   it('共通モデルの割引前・割引後・条件・コード・ガイドを表示する', () => {
     render(<CouponPreview payload={payload} name="管理用" />)
+    fireEvent.click(screen.getByRole('button', { name: '使用前' }))
     expect(screen.getByText('1,000 円').tagName).toBe('DEL')
     for (const text of ['500 円', 'お会計で提示', 'クーポンコード：SALE500', 'スタッフに提示してください', '1回のみ使用可能']) expect(screen.getByText(text)).toBeTruthy()
     expect(screen.getByAltText('クーポンの写真')).toBeTruthy()
@@ -52,6 +61,7 @@ describe('受け取った人のクーポン見本', () => {
   })
   it('旧3回券と説明を保持し、不正な編集中の数をNaNにしない', () => {
     const { rerender } = render(<CouponPreview payload={{ description: '昔の説明', maxUsesPerFriend: 3 }} name="昔の券" />)
+    fireEvent.click(screen.getByRole('button', { name: '使用前' }))
     expect(screen.getByText('昔の説明')).toBeTruthy(); expect(screen.getByText('3回のみ使用可能')).toBeTruthy()
     rerender(<CouponPreview payload={{ ...payload, discount: { mode: 'amount', amountYen: NaN } }} name="券" />)
     expect(document.body.textContent).not.toContain('NaN')

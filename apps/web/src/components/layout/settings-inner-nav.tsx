@@ -11,7 +11,7 @@ import { styleMenuItemVisible } from './style-menu'
 import { SIDEBAR_FEATURE_BY_HREF } from '@/lib/feature-settings'
 import { FEATURE_SETTINGS_UPDATED_EVENT } from '@/lib/feature-settings-event'
 import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
-import { Activity, Layers, Palette, Rocket, Share2, ShoppingCart, SlidersHorizontal, Store, Truck, Users, type LucideIcon } from 'lucide-react'
+import { Activity, Layers, Palette, Rocket, Share2, ShoppingCart, SlidersHorizontal, Store, Users, type LucideIcon } from 'lucide-react'
 import { useSettingsNavInline } from '@/components/shell/page-chrome'
 import styles from './settings-inner-nav.module.css'
 
@@ -43,7 +43,6 @@ const SETTINGS_ORDER = [
   '/ec-commerce', // EC連携
   '/settings/sns', // SNS 連携（提案 E-6）。今ある絵の並びを動かさないよう末尾に足す
   '/settings/booking-media', // 予約サイト・グルメ媒体（提案 E-4）。飲食店向け（テスト）が使える環境だけ出す
-  '/settings/delivery', // デリバリー連携（承認案 DL-1 `dF4Ov`）。飲食店向け（テスト）が使える環境だけ出す
 ] as const
 
 /** 絵の印（lucide）。 */
@@ -57,7 +56,6 @@ const SETTINGS_ICONS: Record<(typeof SETTINGS_ORDER)[number], LucideIcon> = {
   '/ec-commerce': ShoppingCart,
   '/settings/sns': Share2,
   '/settings/booking-media': Store,
-  '/settings/delivery': Truck,
 }
 
 /** 左のメニュー（lib/menu）に無く、設定の中のメニューにだけ出す項目。 */
@@ -65,13 +63,13 @@ const SETTINGS_ONLY_ITEMS: MenuItem[] = [
   { id: 'settings-customer-look', href: '/settings/customer-look', label: 'お客さまのデザイン', icon: '', note: '予約・回答フォームなど、お客さまに見える画面のデザイン', required: true },
   { id: 'settings-sns', href: '/settings/sns', label: 'メール・SNS連携', icon: '', note: 'メール・Googleビジネス・Instagram をつなぎます', required: true },
   { id: 'settings-booking-media', href: '/settings/booking-media', label: '予約サイト・グルメ媒体', icon: '', note: '店ごとの予約サイト・グルメ媒体の URL と、他のサイトの枠を閉じる知らせ', required: true },
-  { id: 'settings-delivery', href: '/settings/delivery', label: 'デリバリー連携', icon: '', note: 'Uber Eats・出前館・ロケットナウの注文をまとめて受け取ります', required: true },
 ]
 
 /** この中のメニューを出す画面（左のメニューの「設定」が光る画面と同じ範囲）。 */
 // 統括から開いた旧一覧でも設定の板を保つが、項目には出さない。
-const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, '/accounts']
-const RESTAURANT_ONLY_SETTINGS = new Set<string>(['/settings/booking-media', '/settings/delivery'])
+// デリバリー連携はまだ使わないため、設定の一覧に出さない（画面は残し、使い始める時に並びへ戻す）。
+const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, '/accounts', '/settings/delivery']
+const RESTAURANT_ONLY_SETTINGS = new Set<string>(['/settings/booking-media'])
 /** いまのパスが設定の中のメニューを出す画面か。 */
 export function isSettingsAreaPath(pathname: string): boolean {
   return SETTINGS_AREA_PATHS.some(

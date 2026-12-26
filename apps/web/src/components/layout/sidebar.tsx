@@ -25,7 +25,7 @@ PREPARING_MENU_ITEM_ID,
 SIDEBAR_FEATURE_BY_HREF,
 SPECIALIZED_FEATURE_KEYS,
 } from '@/lib/feature-settings'
-import { HQ_MENU_SECTIONS,generalMenuSections,isHqShellPath,menuOwnerForScreen,orderedMenuSections,restaurantMenuSections,type MenuItem,type MenuSection } from '@/lib/menu'
+import { HQ_MENU_SECTIONS,generalMenuSections,isHqShellPath,orderedMenuSections,restaurantMenuSections,sidebarMenuOwnerForScreen,type MenuItem,type MenuSection } from '@/lib/menu'
 import { useStaffRole, canManageRole, canAdministerRole } from '@/lib/staff-role'
 import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
@@ -382,7 +382,7 @@ export default function Sidebar({
          */
 
         if (isHq) return true
-        // デリバリー受注は準備中。左メニューには出さない（機能設定には「準備中」で残す）。
+        // デリバリー受注はまだ使わない。左メニューにも機能設定にも出さない。
         if (item.id === PREPARING_MENU_ITEM_ID) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
         const savedSettings = explicitSettings?.accountId === selectedAccountId ? explicitSettings.value : canManageRole(staffRole) ? false : null
@@ -670,7 +670,7 @@ export default function Sidebar({
    * 項目だけを対象にするのは、担当者専用項目（自分の勤務）が
    * 管理者のメニューには無いため。
    */
-  const ownerItemId = menuOwnerForScreen(activePathname, currentSearch)
+  const ownerItemId = sidebarMenuOwnerForScreen(activePathname, currentSearch)
     ?.find((id) => visibleSections.some((section) => section.items.some((item) => item.id === id)))
   const hasOwnerItem = Boolean(ownerItemId)
 

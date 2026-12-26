@@ -36,9 +36,7 @@ import { describeAfterSend, describeStepAudience } from './scenario-step-audienc
 export function ScenarioDetailBody({
   FlexPreview,
   canEdit, justStarted, stats, simulation, simulationRefreshing, readScopeControl,
-  id, startedAt, error, duplicateRemainder,
-  duplicating, handleDuplicate, discardingDuplicate, setDiscardDuplicateError,
-  setDiscardDuplicateOpen, editDirty, scenario, triggerHeadline,
+  id, startedAt, error, editDirty, scenario, triggerHeadline,
   audienceConditionLabel, setTriggerOpen, setStopError, setStopOpen,
   setStartError, setStartConfirmed, setStartOpen, sortedSteps,
   biggestDrop, setOnCompleteOpen, templates, shownStepId,
@@ -60,12 +58,6 @@ export function ScenarioDetailBody({
   id: string
   startedAt: string
   error: string
-  duplicateRemainder: { copyId: string; copyName: string; stage: string; detail: string; } | null
-  duplicating: boolean
-  handleDuplicate: (name?: string) => Promise<void>
-  discardingDuplicate: boolean
-  setDiscardDuplicateError: Dispatch<SetStateAction<string>>
-  setDiscardDuplicateOpen: Dispatch<SetStateAction<boolean>>
   editDirty: boolean
   scenario: ScenarioWithSteps
   triggerHeadline: string
@@ -184,34 +176,6 @@ export function ScenarioDetailBody({
           )}
 
           {error ? <Notice tone="danger" message={error} /> : null}
-
-          {/* 複製が途中で止まって残った作りかけの知らせ（SCENARIO-09）。 */}
-          {duplicateRemainder && (
-        <Notice tone="warn" action={<>
-          <div className={styles.remainderActions}>
-            <Button type="button" disabled={duplicating} onClick={() => void handleDuplicate()} variant="text" size="inline" busy={duplicating} busyLabel="複製中…">
-              続きからやり直す
-            </Button>
-            <TextLink inline href={`/scenarios/detail?id=${duplicateRemainder.copyId}`}>コピーを確認する</TextLink>
-            <Button variant="text" size="inline" data-notice-inline-action textTone="danger"
-              type="button"
-              disabled={discardingDuplicate}
-              onClick={() => {
-                setDiscardDuplicateError('')
-                setDiscardDuplicateOpen(true)
-              }}
-            >
-              作りかけのコピーを削除する
-            </Button>
-          </div>
-        </>}>
-          <p>前回の複製が途中で止まり、作りかけのコピーが残っています</p>
-          <p className={styles.remainderDetail}>
-            「{duplicateRemainder.copyName}」は{duplicateRemainder.stage}の途中で止まりました。
-            続きからやり直すか、作りかけのコピーを削除してください。
-          </p>
-        </Notice>
-          )}
 
           {/* 上の3つの箱：保存・開始のきっかけ・配信。ボタンは箱の下にそろう。 */}
           <div className={styles.stageCards}>

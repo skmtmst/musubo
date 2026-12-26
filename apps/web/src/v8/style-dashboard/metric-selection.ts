@@ -9,7 +9,7 @@ const LABELS: Record<(typeof STYLE_METRIC_IDS)[number], string> = {
   conversionRate: '成約率', capacity: '定員', freeTables: '空席（いま）', classes: 'クラス', inactiveMembers: '最近来ていない人',
   trialConversion: '体験→入会', attendancePending: '出欠待ち', unseated: '未配席', firstTime: '初めての人', regular: '常連',
   paidAmount: '入金額', pendingCount: '支払い待ち', newBookings: '新着予約', classroomOccupancy: '教室の埋まり',
-  onlineOccupancy: 'オンラインの埋まり', unlimitedClasses: '上限なしのクラス', mediaCloseTasks: '媒体の枠を閉じる知らせ', tableUtilization: '卓の稼働率',
+  onlineOccupancy: 'オンラインの埋まり', unlimitedClasses: '上限なしのクラス', mediaCloseTasks: '媒体の空きを閉じるお知らせ', tableUtilization: '卓の稼働率',
 }
 
 /** 指標の画面の名前。スタイル体験の見本も同じ名前を使う。 */

@@ -27,11 +27,32 @@ test.each(cases)('共通空値表示は指定された未設定を使い、実�
  expect(container.textContent).toBe(value?.trim() ? value : '未設定')
 })
 
-test.each(cases)('予約の飲食詳細は空値を既存の欠値表示にし、実値を保つ: %j', value => {
+test.each(cases)('予約の飲食詳細は空値を未回答・欠値表示にし、実値を保つ: %j', value => {
  const entry = { currentAllergy: value, dining: { allergy: value, anniversary: value, seatPreference: value } } as ReservationBoardEntry
  const { container } = render(<ReservationDining entry={entry} />)
  const shown = value?.trim() ? value : '—'
- expect([...container.querySelectorAll('dd')].slice(0, 4).map(e => e.textContent)).toEqual([shown, shown, shown, shown])
+ const allergyExpected = value?.trim() ? `${value.trim()}予約で答えた ${value.trim()}` : '未回答'
+ expect([...container.querySelectorAll('dd')].slice(0, 3).map(e => e.textContent)).toEqual([allergyExpected, shown, shown])
+})
+
+const diningAllergyText = (currentAllergy: string | null, friendAllergy: string | null, friendAllergyStatus: 'ready' | 'unreadable' = 'ready') => {
+ const { container } = render(<ReservationDining entry={{ currentAllergy, friendAllergy, friendAllergyStatus, dining: null } as ReservationBoardEntry} />)
+ const firstDt = container.querySelector('dt')!
+ return [firstDt.textContent, firstDt.nextElementSibling?.textContent]
+}
+test.each([
+ ['えび', '["えび"]', 'えび予約で答えた えび友だち情報 えび'],
+ ['海老', '["えび"]', 'えび予約で答えた えび友だち情報 えび'],
+ ['その他：マンゴー', null, 'マンゴー予約で答えた マンゴー'],
+ [null, '["小麦"]', '小麦友だち情報 小麦'],
+] as const)('予約と友だち情報の品目は整えた文字で合わせて出す: %s / %s', (current, friend, expected) => {
+ expect(diningAllergyText(current, friend)).toEqual(['アレルギー', expected])
+})
+test('予約がなしで友だち情報に品目があるときは予約のなしと琥珀注意の両方を出す', () => {
+ expect(diningAllergyText('なし', '["小麦"]')).toEqual(['アレルギー', 'なし予約で答えた友だち情報には 小麦 の登録があります'])
+})
+test('友だち情報を読めなかったときは未回答に倒さず読めない旨を出す', () => {
+ expect(diningAllergyText(null, null, 'unreadable')).toEqual(['アレルギー', '友だち情報を確認できません'])
 })
 
 test.each(cases)('選んだ候補のフォルダ名は空値を欠値表示にし、実値を保つ: %j', value => {

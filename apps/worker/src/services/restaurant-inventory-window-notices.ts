@@ -47,7 +47,7 @@ export async function reconcileInventoryWindowNotices(db:D1Database,storeId:stri
   const pending=(await db.prepare(`SELECT starts_at,ends_at FROM rt_inventory_window_tasks WHERE store_id=? AND status IN('close','done','reopen') AND starts_at>=?`).bind(storeId,new Date(Date.parse(today)-86400000).toISOString()).all<{starts_at:string;ends_at:string}>()).results;
   for(const r of pending)addRange(r.starts_at,r.ends_at);
   // 未処理の古い設定キューも、遠い日の予約1件を落とさない。
-  const booked=(await db.prepare(`SELECT starts_at,ends_at FROM rt_reservations WHERE store_id=? AND starts_at>=? AND starts_at<? AND status NOT IN('cancelled','no_show','rejected')`).bind(storeId,new Date(Date.parse(today)-86400000).toISOString(),new Date(Date.parse(today)+91*86400000).toISOString()).all<{starts_at:string;ends_at:string}>()).results;
+  const booked=(await db.prepare(`SELECT starts_at,ends_at FROM rt_reservations WHERE store_id=? AND julianday(starts_at)>=julianday(?) AND julianday(starts_at)<julianday(?) AND status NOT IN('cancelled','no_show','rejected')`).bind(storeId,new Date(Date.parse(today)-86400000).toISOString(),new Date(Date.parse(today)+91*86400000).toISOString()).all<{starts_at:string;ends_at:string}>()).results;
   for(const r of booked)addRange(r.starts_at,r.ends_at);
  }
  const scheduleSnapshot=(await db.prepare(scheduleSnapshotSql).bind(storeId).first<{snapshot:string}>())!.snapshot;

@@ -22,3 +22,10 @@ it.each([
   expect(await screen.findByText('正しいお店')).toBeTruthy();
   expect(api.liffConfig).toHaveBeenCalledTimes(2);
 });
+it('右上に押せない「…」を出さず、押せるのは［閉じる］だけ', async () => {
+  vi.mocked(api.liffConfig).mockResolvedValue({ success: true, data: { accountId: 'a', accountName: 'お店', botBasicId: '' } });
+  const { container } = render(<LiffHeader title="予約" />);
+  await screen.findByText('お店');
+  expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['閉じる']);
+  expect(container.textContent).toBe('予約お店');
+});

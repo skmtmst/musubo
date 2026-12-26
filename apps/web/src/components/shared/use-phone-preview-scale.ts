@@ -121,6 +121,8 @@ export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixe
       if (!context || !canGrow || !content) { setHeight(undefined); return }
       const natural = growOnly && naturalHeight !== undefined ? naturalHeight : phonePreviewNaturalHeight(phone, content, minimum)
       naturalHeight = natural
+      // クーポンのように縦に長いカードは、いつも全体を見せる（下の説明は列を送って読む）。残りの高さを見ないので、伸び縮みを繰り返さない。
+      if (content.querySelector('[data-preview-full]')) { setHeight(current => current !== undefined && Math.abs(current - natural) < 1 ? current : natural); return }
       const trailing = previewTrailingHeight(node, trailingBoundary ?? context)
       const shadow = style.boxShadow.split(/,(?![^()]*\))/).reduce((maximum, value) => {
         if (value.includes('inset')) return maximum

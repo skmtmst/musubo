@@ -1,4 +1,4 @@
-import type { ReservationBoardEntry, RestaurantReservationAllergy } from '@line-crm/shared';
+import type { FriendAllergyReadStatus, ReservationBoardEntry, RestaurantReservationAllergy, RestaurantReservationAllergyNoticeKind } from '@line-crm/shared';
 import { compareRestaurantTables } from './restaurant-table-order'
 export { compareRestaurantTables } from './restaurant-table-order'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePreview, RestaurantClosureSaveResult, RestaurantSeatAvailability } from '@line-crm/shared'
@@ -33,7 +33,8 @@ export type ReservationQuery = {
   from?: string; to?: string; status?: string; search?: string; limit?: number; offset?: number
 }
 export type RestaurantReservation = {
-  allergyState?: 'unset'|'none'|'present'; allergenOverlap?: string[];
+  allergyState?: 'unset'|'none'|'present'; allergyNoticeKind?: RestaurantReservationAllergyNoticeKind; allergenOverlap?: string[];
+  friend_allergy?: string | null; friend_allergy_status?: FriendAllergyReadStatus | null; course_allergens_json?: string | null;
   arrived_at?:string|null; checkout_amount?: number | null;
   departed_at?:string|null;
   id: string; store_id: string; store_name: string; source: string; entry_point?: string | null; external_id: string | null;
@@ -175,6 +176,7 @@ export const restaurantTestApi = {
   addGourmetMedia: (accountId:string,body:{code:string;name:string})=>fetchApi<{success:true;data:{code:string;name:string;acceptsReservations:false}}>(withAccount('/api/restaurant-test/media',accountId),{method:'POST',body:JSON.stringify(body)}),
   mediaLinks: (accountId:string,storeId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1;emailImportSupported?:0|1;pageUrl:string|null;loginUrl:string|null;closeOnBooking:0|1;version:number}>}>(withAccount(`/api/restaurant-test/media-links?storeId=${encodeURIComponent(storeId)}`,accountId)),
   saveMediaLink: (accountId:string,code:string,body:{storeId:string;pageUrl:string|null;loginUrl:string|null;closeOnBooking:boolean;expectedVersion:number})=>fetchApi<{success:true;data:{storeId:string;code:string;pageUrl:string|null;loginUrl:string|null;closeOnBooking:boolean;version:number}}>(withAccount(`/api/restaurant-test/media-links/${encodeURIComponent(code)}`,accountId),{method:'PUT',body:JSON.stringify(body)}),
+  saveMediaStoreCode: (accountId:string,code:string,body:{storeId:string;storeCode:string})=>fetchApi<{success:true;data:{storeId:string;code:string;storeCode:string}}>(withAccount(`/api/restaurant-test/media-links/${encodeURIComponent(code)}/store-code`,accountId),{method:'PUT',body:JSON.stringify(body)}),
   saveMediaEmailImport: (accountId:string,code:string,body:{storeId:string;enabled:boolean;expectedVersion:number;heldAction?:'import'|'archive'})=>fetchApi<{success:true;data:{storeId:string;code:string;emailImportSupported:boolean;emailImportEnabled:boolean;emailImportVersion:number;heldCount:number;expiringHeldCount:number;nearestHeldExpiresAt:string|null;daysUntilNearestHeldExpiry:number|null;importedCount:number;archivedCount:number;failedHeldCount:number}}>(withAccount(`/api/restaurant-test/media-email-import/${encodeURIComponent(code)}`,accountId),{method:'PUT',body:JSON.stringify(body)}),
   reservationLink: (accountId:string,storeId:string)=>fetchApi<{success:true;data:{url:string;html:string;available:true}}>(withAccount('/api/restaurant-test/reservation-link',accountId),{method:'POST',body:JSON.stringify({storeId})}),
   /** 来店の回数。予約から開いた時は予約IDだけを送り、電話番号を URL に載せない。 */

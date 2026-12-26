@@ -108,6 +108,8 @@ export function couponPeriodLabels(payload: Pick<CouponPresentationInput, 'start
   const from = dateParts(payload.startsAt), until = dateParts(payload.endsAt);
   const long = (p: { y: number; m: number; d: number; time: string }) => `${p.y}年${p.m}月${p.d}日 ${p.time}`;
   return {
+    /** 配信のカード用。曜日を付けて、期限を読み間違えないようにする。 */
+    card: until ? `${until.m}/${until.d}（${'日月火水木金土'[new Date(Date.UTC(until.y, until.m - 1, until.d)).getUTCDay()]}）${until.time} まで` : text(payload.endsAt),
     short: until ? `${until.m}/${until.d} ${until.time} まで` : text(payload.endsAt),
     long: from && until ? `${long(from)} 〜 ${long(until)}` : `${text(payload.startsAt)} 〜 ${text(payload.endsAt)}`,
     startShort: from ? `${from.m}/${from.d}` : text(payload.startsAt),
@@ -138,7 +140,7 @@ export function couponPresentation(payload: CouponPresentationInput, fallbackNam
   return {
     title: text(payload.title) || fallbackName || 'クーポン',
     kindLabel: isCouponType(payload.couponType) ? COUPON_TYPE_LABELS[payload.couponType] : '',
-    periodShort: period.short, periodLong: period.long,
+    periodShort: period.short, periodCard: period.card, periodLong: period.long,
     countLabel: payload.oncePerFriend === false && payload.maxUsesPerFriend == null ? '期間中は何回でも' : `${Number(payload.maxUsesPerFriend ?? 1)}回のみ使用可能`,
     timezoneNote: '日本時間（UTC+09:00）',
     benefit, beforePrice,

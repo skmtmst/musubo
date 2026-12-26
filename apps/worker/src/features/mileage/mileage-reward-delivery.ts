@@ -315,7 +315,7 @@ export async function deliverMileageReward(
         };
         const runStep = async (recovery: boolean): Promise<void> => {
           try {
-            await executor({
+            const result = await executor({
               db,
               runId: redemptionId,
               lineAccountId: plan.redemption.lineAccountId,
@@ -331,6 +331,8 @@ export async function deliverMileageReward(
               commonActionVersionId: plan.commonActionVersionId,
               isTest: false,
             });
+            // 特典は届いていないので完了にせず、失敗時の設定（返却・やり直し）へ流す。
+            if (result?.notSent) throw new AutomationActionError(result.notSent.code, result.notSent.message, true);
           } catch (error) {
             if (error instanceof AutomationActionError && error.code === 'delivery_unconfirmed') {
               // 外部送信は終わっている。証言は送る前に残してあるので、

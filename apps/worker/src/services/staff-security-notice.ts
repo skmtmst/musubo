@@ -2,6 +2,7 @@ import { recordAuditEvent, type StaffMember } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
 import { sendPlainMail } from './plain-mail.js';
+import { permissionChangedMailHtml } from './musubo-notice-mails.js';
 
 /**
  * ユーザー管理のメール通知「ログイン・権限変更」（security）がオンか。
@@ -48,6 +49,7 @@ export async function notifyStaffAccessChanged(
       return 'simulated';
     }
     if (!staff.email) return 'skipped';
+    const at = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
     await sendPlainMail(env, {
       to: staff.email,
       subject: '【musubo】あなたの権限が変わりました',
@@ -55,10 +57,11 @@ export async function notifyStaffAccessChanged(
         `${staff.name} 様`,
         '',
         'musubo の管理画面で、あなたの役割または見せる範囲が変わりました。',
-        `日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`,
+        `日時: ${at}`,
         '',
         '心当たりがない場合は、管理者へ連絡してください。',
       ].join('\n'),
+      html: permissionChangedMailHtml({ name: staff.name, at }),
     });
     return 'sent';
   } catch (error) {

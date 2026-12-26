@@ -24,6 +24,7 @@ import { readFileAsBase64 } from '@/lib/hq-banners'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { EMPTY_SUPPORT_INPUT, SUPPORT_ATTACHMENT_MAX, SUPPORT_BODY_MAX, SUPPORT_SUBJECT_MAX, validateSupportAttachment, validateSupportInput, type HqSupportContext, type HqSupportInput, type HqSupportKind, type HqSupportRequest } from '@/lib/hq-support'
+import { useInquiryDraft } from '@/v8/musubot/inquiry'
 import HqSettingsNavV8, { useHqSettingsFolderNav } from './settings-nav'
 import NoticeLineDialogV8 from './notice-line-dialog'
 import { supportStatusWord, supportStatusTone, supportKindWord, supportTime } from './support-words'
@@ -126,6 +127,15 @@ export default function HqSupportV8() {
     setSent(null)
     setInput((v) => ({ ...v, [key]: next }))
   }
+
+  // 案内役（むすぼん）で解決しなかった時に、聞いた内容を持って開く。書きかけがあれば消さずに後ろへ足す。
+  useInquiryDraft((draft) => {
+    setChosenTab('send')
+    setSent(null)
+    setInput((current) => current.body.includes(draft.body) ? current : current.subject.trim() || current.body.trim()
+      ? { ...current, body: `${current.body.trimEnd()}\n\n${draft.body}`.trimStart().slice(0, SUPPORT_BODY_MAX) }
+      : { ...current, kind: 'usage', subject: draft.subject.slice(0, SUPPORT_SUBJECT_MAX), body: draft.body.slice(0, SUPPORT_BODY_MAX) })
+  })
 
   /** 書き方のひな形（起きたこと／期待したこと／起きた日時）を本文へ入れる。書いた文章は残す。 */
   const insertTemplate = () => {

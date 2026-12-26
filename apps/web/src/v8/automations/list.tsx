@@ -576,7 +576,7 @@ export default function AutomationListV8() {
       <>
         {actionError ? <div className={styles.errorRow}><Notice tone="danger">{actionError}</Notice></div> : null}
         <div className={styles.tableWrap}>
-          <DataTable columnLayout={AUTOMATION_TABLE_LAYOUT}>
+          <DataTable columnSizing="content" columnLayout={AUTOMATION_TABLE_LAYOUT}>
             <TableHead selection={folderMove.pageLeadSelection} />
             <tbody>
               {paged.map((item) => {

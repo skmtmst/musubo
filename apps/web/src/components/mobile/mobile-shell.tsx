@@ -19,6 +19,7 @@ import { useAccountStyle } from '@/hooks/use-account-style'
 import { canViewFeature } from '@/lib/staff-capability'
 import { useStaffRole } from '@/lib/staff-role'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
+import { MusubotHost } from '@/v8/musubot'
 
 /*
  * 電話の専用の画面（/m）の外枠。ログインの確認・アカウント・代理ログインの帯・セッション切れは
@@ -165,5 +166,11 @@ function MobileShellState({ children }: { children: ReactNode }) {
     needsAccount: !loading && !selectedAccountId,
     hasAccounts: accounts.length > 0,
   }
-  return <MobileShellContext.Provider value={parts}>{children}</MobileShellContext.Provider>
+  return (
+    <MobileShellContext.Provider value={parts}>
+      {children}
+      {/* 会話の画面は下が返信欄なので出さない。 */}
+      <MusubotHost surface="phone" away={!parts.ready || current?.id === 'talk'} />
+    </MobileShellContext.Provider>
+  )
 }

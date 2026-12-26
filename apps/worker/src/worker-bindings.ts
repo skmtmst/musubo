@@ -4,6 +4,8 @@ import type { CodexMentionQueueMessage } from './services/codex-cloud-types.js';
 export type BannerGenerationRequest = { generationId: string; tenantId: string };
 
 export type WorkerBindings = {
+    /** 案Aの画面とAPIの通し確認後だけ、新規の版保存を許可する。未設定は停止。 */
+    VISIT_STAMP_MILESTONE_ENABLED?:string;
     OPERATOR_PUSH_VAPID_PUBLIC_KEY?:string;
     OPERATOR_PUSH_VAPID_PRIVATE_KEY?:string;
     OPERATOR_PUSH_VAPID_SUBJECT?:string;
@@ -16,7 +18,7 @@ export type WorkerBindings = {
     /** 写真の受付・自動処理・公開・画像配信を一括制御する暫定スイッチ。既定（未設定・空・"true" 以外）は停止。"true" を明示した時だけ解除する。 */
     NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string;
     IMAGES: R2Bucket;
-    /** 飲食店向けの受信メール原本。本番 wrangler.toml には束縛が無いので任意 */
+    /** 飲食店向けの受信メール原本。手元では束縛しないことがあるので任意 */
     RAW_MAIL?: R2Bucket;
     ASSETS: Fetcher;
     AI?: Ai;

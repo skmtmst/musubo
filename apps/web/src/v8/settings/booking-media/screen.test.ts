@@ -2,7 +2,7 @@
  * 予約サイト・グルメ媒体（提案 E-4）の入力の確かめと札の試験。URL は https だけ・ID とパスワードの入った URL は断る。
  */
 import { describe, expect, it } from 'vitest'
-import { checkHttpsUrl, gourmetCode, importBadge, mergeReloadedRows, recipientText, shortUrl, withSavedVersion } from './screen'
+import { checkHttpsUrl, gourmetCode, mergeReloadedRows, recipientText, shortUrl, withSavedVersion } from './screen'
 
 describe('予約サイト・グルメ媒体', () => {
   it('URL は https だけ。空は消す。ID・パスワード入りは断る', () => {
@@ -15,14 +15,6 @@ describe('予約サイト・グルメ媒体', () => {
 
   it('表の URL は https:// を省く', () => {
     expect(shortUrl('https://g.page/nen-ginza')).toBe('g.page/nen-ginza')
-  })
-
-  it('予約メールの取り込みの札：グルメ媒体は取り込まない・Google は連携・届いていない日数', () => {
-    expect(importBadge({ code: 'retty', acceptsReservations: false }, undefined).label).toBe('取り込まない')
-    expect(importBadge({ code: 'google', acceptsReservations: true }, undefined).label).toBe('Google ビジネスと連携')
-    expect(importBadge({ code: 'hotpepper', acceptsReservations: true }, { code: 'hotpepper', status: 'receiving' }).label).toBe('取り込み中')
-    expect(importBadge({ code: 'gurunavi', acceptsReservations: true }, { code: 'gurunavi', status: 'not_receiving', daysWithoutReceipt: 7 }).label).toBe('7日届いていません')
-    expect(importBadge({ code: 'ikyu', acceptsReservations: true }, { code: 'ikyu', status: 'preparing' }).label).toBe('未設定')
   })
 
   it('グルメ媒体のコードは口の形（gourmet_ と英小文字・数字）', () => {

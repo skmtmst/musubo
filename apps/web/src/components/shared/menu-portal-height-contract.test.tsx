@@ -143,7 +143,8 @@ describe('器は使える高さまで使う（1440×900 の撮影条件）', () 
     expect(panel?.getAttribute('data-placement')).toBe('down')
     expect(panel?.style.maxHeight).toBe('656px')
     expect(panel?.getAttribute('data-has-more')).toBe('true')
-    expect(panel?.style.boxShadow).toContain('inset')
+    /* 続きの影は器の class が浮きの影と重ねる（値は変数で渡す）。 */
+    expect(panel?.style.getPropertyValue('--menu-portal-more')).toContain('inset')
   })
 
   it('下に場所が無ければ上へ開き、上の使える高さまで使う', async () => {

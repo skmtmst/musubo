@@ -256,5 +256,8 @@ button.step:focus-visible {
 .guidanceItem { display: flex; align-items: flex-start; gap: var(--mp-px-12); }
 .guidanceNumber { display: grid; place-items: center; flex: none; width: var(--mp-px-30); height: var(--mp-px-30); border-radius: 50%; background: var(--mp-color-e1f5e8); color: var(--mp-color-087c43); font-size: var(--mp-px-14); font-weight: 700; }
 .guidanceCopy { display: grid; gap: var(--mp-px-3); min-width: 0; }
+.guidanceTitle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--mp-px-30); }
+.guidanceItem:not([aria-current]):has(~ [aria-current]) strong, [aria-current] ~ .guidanceItem:not([aria-current]) strong { color: var(--color-ink-secondary); }
+.guidanceContent { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 .guidanceCopy strong { color: var(--mp-color-202428); font-size: var(--mp-px-14); line-height: 1.4; }
 .guidanceCopy small { color: var(--mp-color-637285); font-size: var(--mp-px-12); line-height: 1.5; }

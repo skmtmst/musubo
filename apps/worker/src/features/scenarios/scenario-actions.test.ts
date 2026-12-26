@@ -713,7 +713,7 @@ function serializedDb(): D1Database {
 
 describe('シナリオ操作', () => {
   it('購読を始める', async () => {
-    await runScenarioOp(db, 'f1', SCENARIO, { op: 'start', scenarioId: 's2' })
+    await runScenarioOp(db, 'f1', SCENARIO, { op: 'start', scenarioId: 's2' }, null)
     const row = raw
       .prepare(`SELECT status FROM friend_scenarios WHERE friend_id = 'f1' AND scenario_id = 's2'`)
       .get() as { status: string } | undefined
@@ -729,7 +729,7 @@ describe('シナリオ操作', () => {
       )
       .run()
 
-    await runScenarioOp(db, 'f1', 's1', { op: 'start', scenarioId: 's2', rememberPrevious: true })
+    await runScenarioOp(db, 'f1', 's1', { op: 'start', scenarioId: 's2', rememberPrevious: true }, null)
 
     const paused = raw
       .prepare(`SELECT status FROM friend_scenarios WHERE friend_id = 'f1' AND scenario_id = 's1'`)

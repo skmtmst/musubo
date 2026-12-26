@@ -1,4 +1,5 @@
 import type { Env } from '../worker-env.js';
+import { opsInviteMailHtml } from './musubo-notice-mails.js';
 import { sendPlainMail } from './plain-mail.js';
 
 /** 運営メンバーの招待メール（★37-10）。URL と有効期限だけを書く。 */
@@ -22,5 +23,6 @@ export async function sendOpsInviteMail(
       'この URL の有効期限は 24 時間です。期限が過ぎたときは、招待した運営メンバーに送り直しを依頼してください。',
       'お心当たりが無い場合は、このメールを破棄してください。登録は行われません。',
     ].join('\n'),
+    html: opsInviteMailHtml(input),
   });
 }

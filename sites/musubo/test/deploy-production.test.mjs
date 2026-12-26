@@ -95,7 +95,7 @@ test("only the audited apex inventory is accepted", () => {
 });
 
 test("production markers are required and staging markers fail closed", () => {
-  const legal = "<p>施行日：2026-12-23</p><p>28日後に削除</p>";
+  const legal = "<p>施行日：2026-12-25</p><p>28日後に削除</p>";
   assert.doesNotThrow(() =>
     validateProductionHtml("privacy/index.html", legal, {
       effectiveDate: true,
@@ -111,7 +111,7 @@ test("production markers are required and staging markers fail closed", () => {
   );
   assert.throws(
     () =>
-      validateProductionHtml("privacy/index.html", "施行日：2026-12-23", {
+      validateProductionHtml("privacy/index.html", "施行日：2026-12-25", {
         retention: true,
       }),
     /新しい削除期限/,

@@ -1,12 +1,13 @@
 'use client'
 
+import { compareInstant } from '@/lib/instant-order'
 import { useStaffRole } from '@/lib/staff-role'
-import { emptyValue } from '@/components/shared/empty-value'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { useState, type ReactNode } from 'react'
 import { Inbox } from 'lucide-react'
-import { classifyAllergy, seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
+import { seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
+import ReservationAllergyNotice, { resolveRowAllergyNotice } from '@/components/shared/reservation-allergy-notice'
 import Button from '@/components/shared/button'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -27,7 +28,7 @@ import { ListPagePagination } from '@/components/templates/list-page'
 import { useAccount } from '@/contexts/account-context'
 import { allBoardPages } from '@/lib/api/helpers/reservation-board'
 import { formatListDateTime, formatNumber } from '@/lib/format'
-import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
+import type { RestaurantMenuItem, RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
 import { StatRow } from '@/v8/restaurant/booking-kit/public/shell/index'
 import {
   INACTIVE_STATUSES,
@@ -82,6 +83,7 @@ export default function ListView({
   rows,
   total,
   tables,
+  courses = [],
   page,
   period,
   status,
@@ -125,6 +127,7 @@ export default function ListView({
   /** 一覧は口の総数（ページ送りの母数）。今週・今月は表示中の数。 */
   total: number
   tables: RestaurantTable[]
+  courses?: RestaurantMenuItem[]
   page: number
   period: string
   status: string
@@ -192,7 +195,7 @@ export default function ListView({
   const cancelledGuests = shownRows.filter((item) => INACTIVE_STATUSES.includes(item.status)).reduce((sum, item) => sum + item.guest_count, 0)
   const lineCount = live.filter((item) => item.source === 'line').length
   const mediaCount = live.filter((item) => sourceKind(item.source) === 'media' || item.source === 'restaurant_board').length
-  const unseatedRows = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const unseatedRows = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).sort((a, b) => compareInstant(a.starts_at, b.starts_at))
   const unseated = unseatedRows.length
   /* 未配席のいちばん早い日の時間×卓へ移る。 */
   const openFirstUnseated = () => {
@@ -334,7 +337,7 @@ export default function ListView({
           const tableInfo = reservationTableSummary(row, tableById)
           const statusInfo = ledgerReservationStatus(row, tableInfo.assigned)
           const sourceText = reservationSourceLabel(row)
-          const allergy = classifyAllergy(row.allergy_note)
+          const allergyNotice = resolveRowAllergyNotice(row, courses)
           return (
             <Tr key={row.id} data-row-id={row.id} selected={selectedId ? row.id === selectedId : undefined} onOpen={() => onOpen(row.id)}>
               <Td>
@@ -348,7 +351,9 @@ export default function ListView({
                 </RowNameButton>
                 <TruncatedText value={row.course_name || '席のみ'} />
               </Td>
-              <Td>{allergy.state === 'present' ? <StatusBadge tone="danger">{allergy.values.join('・')}</StatusBadge> : emptyValue(allergy.state === 'none' ? 'none' : 'unconfigured')}</Td>
+              <Td>
+                <ReservationAllergyNotice notice={allergyNotice} variant="list" />
+              </Td>
               <Td>{`${formatNumber(row.guest_count)}名`}</Td>
               <Td>{tableInfo.assigned ? <TruncatedText value={tableInfo.label} /> : tableInfo.label}</Td>
               <Td>{sourceText === '—' ? sourceText : <TruncatedText value={sourceText} />}</Td>
@@ -410,7 +415,11 @@ export default function ListView({
         monthNamePresentation="readable"
         onMonthDay={view === 'month' ? date => { onDay(new Date(date + 'T00:00:00+09:00')); onView('today') } : undefined}
         entries={view === 'month' ? monthBoard.entries : shownRows.map((r) => {
-          const entry = seatBoardEntry(r as unknown as Record<string, unknown>)
+          const matchedCourse = r.course_id ? courses.find((c) => c.id === r.course_id) : undefined
+          const entry = seatBoardEntry({
+            ...(r as unknown as Record<string, unknown>),
+            ...(r.course_allergens_json == null && matchedCourse?.allergens_json ? { course_allergens_json: matchedCourse.allergens_json } : {}),
+          })
           return r.line_uid ? { ...entry, contactLabel: LINE_CONTACT_LABEL } : entry
         })}
         resources={tables.map((t) => ({ id: t.id, label: t.code, active: !!t.is_active, capacity: t.max_capacity }))}

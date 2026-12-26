@@ -150,7 +150,7 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
 
     const unseatedRow = screen.getByRole('button', { name: '鈴木 一郎' }).closest('tr')!
     const cells = within(unseatedRow).getAllByRole('cell')
-    expect(cells[2].textContent).toBe('未設定')
+    expect(cells[2].textContent).toBe('未回答')
     expect(cells[3].textContent).toBe('3名')
     expect(cells[4].textContent).toBe('—')
     expect(cells[5].textContent).toBe('ウォークイン')

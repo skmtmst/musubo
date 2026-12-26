@@ -1,3 +1,7 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { sqlIdSet } from './id-queries.js';
+import { tenantOfAccountSql } from './scenarios/index.js';
+
 /*
  * シナリオの開始のきっかけ。
  *
@@ -58,6 +62,7 @@ export async function getTagAddedScenarioIds(
  * 友だちと同じアカウントのシナリオと、全体共通（所属なし）のシナリオだけ。
  * 別組織のシナリオが同じ共通タグをきっかけにしていても、ここで混ぜない。
  * 全体共通は友だち追加のきっかけと同じく「どの組織にも流れる」設計なので保つ。
+ * ただし共通のシナリオは既定統括の物なので、別の統括のタグでは始めない。
  * 停止中は従来どおり外す。
  */
 export async function getTagAddedScenarioIdsForAccount(
@@ -71,11 +76,40 @@ export async function getTagAddedScenarioIdsForAccount(
          FROM scenario_triggers st
          JOIN scenarios s ON s.id = st.scenario_id
         WHERE st.kind = 'tag_added' AND st.tag_id = ?
-          AND s.is_active = 1 AND (s.line_account_id = ? OR s.line_account_id IS NULL)`,
+          AND s.is_active = 1
+          AND (s.line_account_id = ? OR (s.line_account_id IS NULL
+            AND EXISTS (SELECT 1 FROM tags t WHERE t.id = st.tag_id AND ${tenantOfAccountSql('t.line_account_id')} = '${DEFAULT_TENANT_ID}')))`,
     )
     .bind(tagId, lineAccountId)
     .all<{ scenario_id: string }>();
   return (rows.results ?? []).map((r) => r.scenario_id);
+}
+
+/**
+ * タグのどれかが付いたら、この店の友だちが実際に始まるシナリオ。
+ * 店の範囲は getTagAddedScenarioIdsForAccount と同じ。公開した版が無いものは登録されないので含めない。
+ */
+export async function listTagStartedScenarios(
+  db: D1Database,
+  tagIds: readonly string[],
+  lineAccountId: string,
+): Promise<Array<{ id: string; name: string; line_account_id: string | null }>> {
+  const tags = sqlIdSet(tagIds);
+  const rows = await db
+    .prepare(
+      `SELECT s.id, s.name, s.line_account_id
+         FROM scenarios s
+         JOIN scenario_versions sv ON sv.id = s.current_published_version_id AND sv.status = 'published'
+        WHERE s.is_active = 1
+          AND EXISTS (SELECT 1 FROM scenario_triggers st
+            WHERE st.scenario_id = s.id AND st.kind = 'tag_added' AND st.tag_id IN (${tags.sql})
+              AND (s.line_account_id = ? OR (s.line_account_id IS NULL
+                AND EXISTS (SELECT 1 FROM tags t WHERE t.id = st.tag_id AND ${tenantOfAccountSql('t.line_account_id')} = '${DEFAULT_TENANT_ID}'))))
+        ORDER BY s.name, s.id`,
+    )
+    .bind(...tags.binds, lineAccountId)
+    .all<{ id: string; name: string; line_account_id: string | null }>();
+  return rows.results;
 }
 
 /** 1本のシナリオに付いているきっかけを全部返す。画面用。 */

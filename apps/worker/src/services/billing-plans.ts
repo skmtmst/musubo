@@ -209,7 +209,7 @@ export function resolveEntitlements(
     ? blocked('payment_suspended', '未払いのお支払いから7日が経過したため、配信とバナー生成を一時停止しています。請求画面からお支払いを完了すると再開します')
     : allowed('past_due');
   if (billing.plan_status === 'canceled') {
-    return blocked('canceled', '契約が終了しているため、配信とバナー生成は止まっています。課金プランからプランを選ぶと再開します');
+    return blocked('canceled', '契約が終了しているため、配信とバナー生成は止まっています。再開するときは、請求の画面からお問い合わせください');
   }
   // trialing
   const ends = parseDate(billing.trial_ends_at);
@@ -217,7 +217,7 @@ export function resolveEntitlements(
     const daysLeft = Math.max(Math.ceil((ends.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)), 0);
     return allowed('trialing', daysLeft);
   }
-  return blocked('trial_expired', '無料トライアルが終了したため、配信とバナー生成は止まっています。課金プランからプランを選ぶと再開します');
+  return blocked('trial_expired', '無料トライアルが終了したため、配信とバナー生成は止まっています。再開するときは、請求の画面からお問い合わせください');
 }
 
 /** 請求書IDを伴う失敗通知がある場合だけ7日後の停止を適用する。 */

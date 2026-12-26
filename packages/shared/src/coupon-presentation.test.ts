@@ -12,6 +12,11 @@ function flex(payload: typeof legacy & Record<string, unknown>) {
   return JSON.parse(result.message.messageContent);
 }
 
+type Node = { type?: string; text?: string; contents?: Node[] };
+/** カードの札の文字。札は色の箱に入っている。 */
+const badgesOf = (card: { body: { contents: Node[] } }) => card.body.contents[0].contents?.map(item => item.contents?.[0]?.text) ?? [];
+const textsOf = (nodes: Node[]) => nodes.filter(item => item.type === 'text').map(item => item.text);
+
 describe('クーポンの追加情報', () => {
   const open = { type: 'uri', label: 'クーポンを見る', uri: 'https://liff.line.me/{{liff_id}}/?page=coupons&couponId=coupon-1' };
 
@@ -20,19 +25,20 @@ describe('クーポンの追加情報', () => {
     expect(card).toEqual({ type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
       { type: 'text', text: '以前の券', weight: 'bold', wrap: true },
       { type: 'text', text: 'お店で見せてください', wrap: true },
-      { type: 'text', text: '11/30 23:59 まで', size: 'sm', wrap: true },
-    ], action: open }, footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: open }] } });
+      { type: 'separator' },
+      { type: 'text', text: '期限　11/30（月）23:59 まで', size: 'sm', weight: 'bold', wrap: true },
+    ], action: open }, footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', color: '#2E7A45', action: open }] } });
     expect(JSON.stringify(card)).not.toContain('postback');
     expect(JSON.stringify(legacy)).toBe(snapshot);
     expect(validateAssetPayload('coupon', { ...legacy, title: 'あ'.repeat(61), instructions: 'あ'.repeat(501) })).toBeNull();
   });
 
-  it('カードは札・名前・金額・期限だけ。条件・コード・ガイドは詳細で見せる', () => {
+  it('カードは札・名前・金額・期限・条件。コード・ガイドは詳細で見せる', () => {
     expect(validateAssetPayload('coupon', extended)).toBeNull();
     const card = flex(extended), texts = JSON.stringify(card.body.contents);
-    expect(card.body.contents[0].contents.map((item: { text: string }) => item.text)).toEqual(['割引', '1回のみ使用可能']);
-    expect(card.body.contents.slice(1).map((item: { text: string }) => item.text)).toEqual(['以前の券', '500 円引き', '11/30 23:59 まで']);
-    for (const hidden of [extended.conditions, 'AUTUMN500', 'お会計の際', 'お店で見せてください']) expect(texts).not.toContain(hidden);
+    expect(badgesOf(card)).toEqual(['割引', '1回のみ使用可能']);
+    expect(textsOf(card.body.contents)).toEqual(['以前の券', '500 円引き', '期限　11/30（月）23:59 まで', '条件　3,000円以上のお支払いで利用可能']);
+    for (const hidden of ['AUTUMN500', 'お会計の際', 'お店で見せてください']) expect(texts).not.toContain(hidden);
     expect(card.footer.contents[0].action).toEqual(open);
     expect(couponPresentation(extended, '名前')).toMatchObject({ conditions: extended.conditions, code: 'AUTUMN500', instructions: extended.instructions, periodLong: '2026年10月1日 0:00 〜 2026年11月30日 23:59' });
   });
@@ -54,7 +60,7 @@ describe('クーポンの追加情報', () => {
     const payload = { ...extended, couponType, discount: { mode: 'none' }, ...(cashback ? { cashback } : {}) };
     expect(validateAssetPayload('coupon', payload)).toBeNull();
     expect(couponPresentation(payload, '名前')).toMatchObject({ kindLabel, benefit, beforePrice: '' });
-    expect(flex(payload).body.contents[0].contents[0].text).toBe(kindLabel);
+    expect(badgesOf(flex(payload))[0]).toBe(kindLabel);
   });
 
   it.each([
@@ -97,7 +103,7 @@ describe('クーポンの追加情報', () => {
     const payload = { ...extended, couponType: 'none', discount: { mode: 'none' }, code: null, oncePerFriend: false };
     expect(validateAssetPayload('coupon', payload)).toBeNull();
     const card = flex(payload), text = JSON.stringify(card);
-    expect(card.body.contents[0].contents.map((item: { text: string }) => item.text)).toEqual(['期間中は何回でも']);
+    expect(badgesOf(card)).toEqual(['期間中は何回でも']);
     expect(text).not.toContain('AUTUMN500');
     expect(text).not.toContain('円引き');
     expect(defaultCouponInstructions(false)).toContain('何回でも');

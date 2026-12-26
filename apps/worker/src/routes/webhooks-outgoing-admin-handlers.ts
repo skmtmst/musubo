@@ -1,3 +1,4 @@
+import { webhookRetryScope, bulkScopeConflict } from '../lib/bulk-operation-scope.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { fail } from '../lib/fail.js';
 import { logger } from '@line-crm/shared/server';
@@ -6,7 +7,7 @@ import { exportWebhookInteractions } from './webhook-interactions-export.js';
 import { inputError } from '../lib/input-errors.js';
 import { FolderAssignmentError } from '@line-crm/db';
 
-import { getOutgoingWebhookById, createOutgoingWebhook, updateOutgoingWebhook, deleteOutgoingWebhook, restoreOutgoingWebhook, createWebhookInteraction, finishWebhookInteraction, getWebhookInteractionById, listFailedWebhookInteractionsForRetry, countFailedWebhookInteractionsForRetry, countExcludedFailedWebhookInteractions, countUnverifiedWebhookInteractions, listWebhookInteractions, backfillWebhookSecrets, hasWebhookSecret, resolveWebhookSecret, WEBHOOK_SECRET_MIN_LENGTH as MIN_SECRET_LENGTH, isOperationCapabilityStopped } from '@line-crm/db';
+import { getOutgoingWebhookById, createOutgoingWebhook, updateOutgoingWebhook, deleteOutgoingWebhook, restoreOutgoingWebhook, createWebhookInteraction, finishWebhookInteraction, getWebhookInteractionById, listFailedWebhookInteractionsForRetry, readScopedWebhookRetries, countFailedWebhookInteractionsForRetry, countExcludedFailedWebhookInteractions, countUnverifiedWebhookInteractions, listWebhookInteractions, backfillWebhookSecrets, hasWebhookSecret, resolveWebhookSecret, WEBHOOK_SECRET_MIN_LENGTH as MIN_SECRET_LENGTH, isOperationCapabilityStopped } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
@@ -463,7 +464,7 @@ export const get__api_webhooks_interactions_8 = async (c: Context<Env, "/api/web
         total: result.total,
         page: result.page,
         limit: result.limit,
-        summary: result.summary, paging: { limit: result.limit, offset: (result.page - 1) * result.limit }, sort: [{ field: 'createdAt', direction: 'desc' }, { field: 'id', direction: 'desc' }] }),
+        summary: result.summary, retryScope:result.retryScope, paging: { limit: result.limit, offset: (result.page - 1) * result.limit }, sort: [{ field: 'createdAt', direction: 'desc' }, { field: 'id', direction: 'desc' }] }),
     });
   } catch (err) {
     throw err;
@@ -570,17 +571,17 @@ export const post__api_webhooks_interactions_retry_failed_11 = async (c: Context
     // d23b : 選ぶ段階で、送り先が消えた・止まった・内容が残っていない
     // 記録と、自動の送り直しが動いている記録は外す。先頭に固まった対象外の
     // 記録で、後ろの送れる記録へ届かなくなることはなくなった。
-    const failed = await listFailedWebhookInteractionsForRetry(c.env.DB, access.lineAccountId, 5);
-    // 対象外に残る件数を先に数えて返す。まとめて操作で黙って残さない。
-    const totalFailed = await countFailedWebhookInteractionsForRetry(c.env.DB, access.lineAccountId);
-    const remaining = Math.max(0, totalFailed - failed.length);
-    // 結果不明の失敗は無条件に再送しない代わりに、件数を返して
-    // 「相手先で確かめてから1件ずつやり直す」ことを画面へ伝える。
-    const needsReview = await countUnverifiedWebhookInteractions(c.env.DB, access.lineAccountId);
-    // d23b : 対象外に残った件数（消えた・止まった送り先、内容が無い
-    // 記録、自動の送り直しが動いている記録）も返す。画面が「何件が今回の
-    // 対象外だったか」を説明できるようにする。
-    const excluded = await countExcludedFailedWebhookInteractions(c.env.DB, access.lineAccountId);
+    const body=await c.req.json<{scope?:unknown}>().catch(()=>({scope:undefined}));
+    if (body.scope !== undefined && !webhookRetryScope(body.scope)) {
+      return inputError(c,{success:false,error:'確認範囲が正しくありません',code:'INVALID_BULK_SCOPE'},400,['scope']);
+    }
+    const scoped=body.scope===undefined?null:await readScopedWebhookRetries(c.env.DB,access.lineAccountId,body.scope);
+    if (scoped&&!scoped.matched) return c.json(bulkScopeConflict(scoped.totalFailed),409);
+    const failed=scoped?.failed??await listFailedWebhookInteractionsForRetry(c.env.DB,access.lineAccountId,5);
+    const totalFailed=scoped?.totalFailed??await countFailedWebhookInteractionsForRetry(c.env.DB,access.lineAccountId);
+    const remaining=Math.max(0,totalFailed-failed.length);
+    const needsReview=scoped?.needsReview??await countUnverifiedWebhookInteractions(c.env.DB,access.lineAccountId);
+    const excluded=scoped?.excluded??await countExcludedFailedWebhookInteractions(c.env.DB,access.lineAccountId);
     let succeeded = 0;
     let failedAgain = 0;
     let skipped = 0;

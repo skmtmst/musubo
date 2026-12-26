@@ -214,6 +214,9 @@ it('Instagramログイン→暗号化保存→更新→新着同期→切断を�
 it('接続確認で保存済みの誤った投稿先IDを正確なプロフィールIDへ戻す', async () => {
   await connect();
   db.raw.prepare("UPDATE instagram_connections SET page_id='21',instagram_id='21'").run();
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal('fetch', vi.fn(async (url: URL | string, init?: RequestInit) =>
+    new URL(String(url)).pathname.endsWith('/me') ? Response.json({ id: '9', user_id: '20', username: 'test_ig' }) : original(url, init)));
   expect((await req('/api/instagram/refresh', {})).status).toBe(200);
   expect(db.raw.prepare('SELECT page_id,instagram_id FROM instagram_connections').get()).toEqual({
     page_id: '20', instagram_id: '20',

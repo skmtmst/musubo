@@ -18,6 +18,7 @@ import {
 
 import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { announcementMailHtml } from './musubo-notice-mails.js';
 import { sendPlainMail } from './plain-mail.js';
 
 /**
@@ -118,7 +119,8 @@ export async function deliverAnnouncement(env: Env['Bindings'], a: PlatformAnnou
     }
     if (channels.includes('email') && r.staff_email) {
       try {
-        await sendPlainMail(env, { to: r.staff_email, subject: `【musubo お知らせ】${a.subject}`, body: mailBody(a, r.staff_name, adminUrl) });
+        await sendPlainMail(env, { to: r.staff_email, subject: `【musubo お知らせ】${a.subject}`, body: mailBody(a, r.staff_name, adminUrl),
+          html: announcementMailHtml({ staffName: r.staff_name, subject: a.subject, body: a.body, adminUrl }) });
         mailSent += 1;
         await markRecipientDelivery(env.DB, a.id, r.staff_id, { mailSentAt: nowJst() });
       } catch (error) {

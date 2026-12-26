@@ -1,6 +1,6 @@
 'use client'
 
-import type { AccountStyle } from '@line-crm/shared'
+import { AVAILABLE_ACCOUNT_STYLES, type AccountStyle } from '@line-crm/shared'
 import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
@@ -30,7 +30,7 @@ export const STYLE_SWITCHER_ID = 'style-choice-switcher'
 export const STYLE_CHOICE_ORDER: readonly AccountStyle[] = STYLE_EXPERIENCE_SCRIPT.order
 
 /** 詳しい設定まで作り込んであり、選べるスタイル。ほかのスタイルは見られるが選べない。 */
-export const STYLE_READY: readonly AccountStyle[] = ['standard', 'restaurant']
+export const STYLE_READY: readonly AccountStyle[] = AVAILABLE_ACCOUNT_STYLES
 
 /** 選べないスタイルの［このスタイルにする］に添える理由。 */
 export const STYLE_NOT_READY_REASON = `このスタイルは${PREPARING_WORD}です`

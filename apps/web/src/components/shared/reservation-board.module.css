@@ -4,7 +4,6 @@
 .board:has(>[class] [data-detail-columns])>.toolbar{padding:0 0 12px;}.toolbar{display:flex;align-items:center;gap:var(--space-6);padding:12px 16px;flex-wrap:wrap;}
 .timeHead{display:flex;padding-left:var(--tpl-board-resource-w);border-block:1px solid var(--color-hairline);font-size:var(--text-micro);}
 .timeHead>span{flex:1;padding:4px;}
-.board[data-kind='seats'] .timeHead,.board[data-kind='seats'] .resource{max-width:820px;}
 .resource{display:flex;min-height:max(var(--tpl-board-row-h),calc(3 * var(--tpl-rs-lh-11) + 2 * var(--polish-space-row) + 2 * var(--tpl-board-block-top) + 1px));border-bottom:1px solid var(--color-hairline);}
 .resource>strong{width:var(--tpl-board-resource-w);flex-shrink:0;padding:20px 10px 12px;font-size:var(--text-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .track{flex:1;position:relative;min-width:0;background-image:linear-gradient(to right,var(--color-hairline) 1px,transparent 1px);}
@@ -12,6 +11,7 @@
 .booking button{height:100%;width:100%;min-width:0;text-align:left;overflow:hidden;}
 .booking button>strong,.booking button>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.booking strong{font-size:var(--text-micro);}.booking span{font-size:var(--text-micro);}
 .weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-size:var(--text-caption);padding-block:var(--polish-space-row);}.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}.month>div{display:flex;flex-direction:column;gap:var(--polish-space-row);padding:var(--polish-space-row);min-height:var(--tpl-board-row-h);border:1px solid var(--color-hairline);}.month>div[data-today]>strong{color:var(--color-ink);}.month button{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
+.allergyText{color:var(--tpl-rsv-allergy);font-weight:var(--polish-weight-label);}
 .dining{padding-block:var(--polish-space-field);font-size:var(--text-body);}.dining>strong{font-size:var(--text-lead);}.dining dt{font-size:var(--text-caption);}.dining dl>div{display:flex;justify-content:space-between;gap:var(--polish-space-field);padding-block:var(--polish-space-row);border-bottom:1px solid var(--color-hairline);}.dining dd{margin:0;max-width:60%;overflow-wrap:anywhere;}
 .print{display:none;}
 @media print{.toolbar,.screen{display:none;}.print{display:block;}.print button{border:0;box-shadow:none;padding:0;}.board{border:0;}.print tr{break-inside:avoid;}}
@@ -43,12 +43,13 @@
 .stateLegend{align-items:center;gap:var(--polish-space-field);flex-wrap:wrap;}
 .sourceLegend{flex:0 0 auto;min-width:0;}
 .timeline{position:relative;isolation:isolate;margin-block-start:var(--polish-space-section);}
-.nowTrack{position:absolute;z-index:1;inset-block:var(--tpl-board-block-top) 0;inset-inline:var(--tpl-board-resource-w) 0;pointer-events:none;max-width:calc(820px - var(--tpl-board-resource-w));}
+.nowTrack{position:absolute;z-index:1;inset-block:var(--tpl-board-block-top) 0;inset-inline:var(--tpl-board-resource-w) 0;pointer-events:none;}
 .contentCols :is(th,td):not(:last-child){padding-inline-end:12px;}
 .contentCols :is(th,td):first-child{white-space:nowrap;}
 
 /* 予約盤の道具は表と同じ左端に置き、収まらない場合は段を折り返す。押せるもの同士の間は道具の段の共通の値。 */
 .board[data-kind='people'] > .toolbar { padding-inline: 0; gap: var(--tpl-toolbar-gap); }
+.board[data-axis='list'] > :global([data-shared-part='list-toolbar']):not(:has(+ .stateLegend)) { padding-bottom: var(--tpl-toolbar-pad-block); }
 .toolbar > strong { flex-shrink: 0; white-space: nowrap; }
 
 .booking[data-compact] { padding-inline: 0; }
@@ -65,6 +66,7 @@
 .board[data-kind='seats'] .timeHead > span { min-width: 0; }
 .board[data-kind='seats'] .nowTrack { inset-inline-end: var(--space-24); }
 
+.noticeBelowToolbar{padding-top:var(--polish-space-row)}
 .noticeWithLegend{display:flex;align-items:center;gap:var(--space-8)}
 .noticeWithLegend>:first-child{flex:1;min-width:0}
 
@@ -90,9 +92,10 @@
  * 印刷の盤（印刷の写しの中だけに出る）。ブラウザの「背景のグラフィック」が切れていても消えないよう、
  * 格子・行・予約の形はすべて罫線で描く。白黒でも見える濃さにし、30分の線は細く、1時間の線ははっきり。
  */
-.paperDay{break-inside:auto;}
+.paperDay{break-inside:auto;position:relative;}
+.paperDefs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
 .paperDate{break-after:avoid;margin:6pt 0 2pt;font-size:10pt;font-weight:600;}
-.paperBoard{width:100%;border-collapse:collapse;table-layout:fixed;font-size:7.5pt;line-height:1.3;color:#111;border:0.75pt solid #555;}
+.paperBoard{width:100%;border-collapse:collapse;table-layout:fixed;font-size:7.5pt;line-height:1.25;color:#111;border:0.75pt solid #555;}
 .paperBoard thead{display:table-header-group;}
 .paperBoard tr{break-inside:avoid;}
 .paperCorner,.paperResource{width:24mm;padding:3pt 4pt;text-align:left;vertical-align:top;font-weight:600;border-right:0.75pt solid #555;}
@@ -101,21 +104,35 @@
 .paperResource>span{display:block;overflow-wrap:anywhere;}
 .paperResource>small{display:block;font-size:7pt;font-weight:400;color:#333;}
 .paperAxis{padding:0;height:16pt;border-bottom:0.75pt solid #555;}
-.paperCell{padding:0;height:46pt;border-bottom:0.5pt solid #777;}
+.paperCell{padding:0;height:51pt;border-bottom:0.5pt solid #777;overflow:visible;}
 /* 時刻の目盛りと予約の位置は、左右の端に半目盛りの余白を取った同じ帯の上で測る。 */
-.paperTrack{position:relative;height:100%;margin-inline:5mm;}
-.paperTime{position:absolute;top:3pt;transform:translateX(-50%);white-space:nowrap;font-size:7pt;font-weight:600;font-variant-numeric:tabular-nums;}
+.paperTrack{position:relative;height:100%;margin-inline:5mm;overflow:visible;}
+.paperCutAxisSvg{position:absolute;inset-inline:0;top:0;height:calc(100% + 0.8pt);width:100%;display:block;overflow:visible;pointer-events:none;}
+.paperTime{position:absolute;top:3pt;z-index:2;transform:translateX(-50%);white-space:nowrap;font-size:7pt;font-weight:600;font-variant-numeric:tabular-nums;}
+.paperTime[data-long-edge='start']{transform:translateX(-11pt);}
+.paperTime[data-long-edge='end']{transform:translateX(calc(-100% + 11pt));}
+.paperTime[data-cut-align='before-cut']{transform:translateX(calc(-100% - 2.5pt));}
+.paperTime[data-cut-align='after-cut']{transform:translateX(2.5pt);}
 .paperGrid{position:absolute;inset-block:0;width:0;border-left:0.75pt solid #9a9a9a;}
 .paperGrid[data-grid='hour']{border-left:1.5pt solid #4a4a4a;}
-.paperBooking{position:absolute;inset-block:3pt;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:0.5pt;min-width:0;overflow:hidden;padding:2pt 3pt 2pt 4pt;color:#111;background:#fff;border:0.75pt solid #222;border-left:3pt solid #111;}
-.paperBooking>strong,.paperBooking>span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.paperBooking>strong{font-weight:700;}
-.paperBooking>strong>span{font-weight:600;}
+.paperCut{position:absolute;top:0;bottom:-0.6pt;z-index:2;box-sizing:border-box;border-left:1.5pt dashed #444;border-right:1.5pt dashed #444;overflow:visible;}
+.paperCut[data-has-label]{z-index:4;}
+.paperCut[data-last-row]{bottom:0;}
+.paperCutSvg{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;}
+.paperCutLabel{position:absolute;left:50%;top:50%;z-index:5;transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;padding:5pt 1.5pt;pointer-events:none;}
+.paperCutLabel[data-anchor='bottom']{top:100%;}
+.paperCutLabelBg{position:absolute;inset:0;width:100%;height:100%;display:block;}
+.paperCutText{position:relative;z-index:1;writing-mode:vertical-rl;font-size:7.5pt;line-height:10.5pt;font-weight:600;color:#111;white-space:nowrap;}
+.paperBooking{position:absolute;inset-block:2.5pt;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:0.4pt;min-width:0;overflow:hidden;padding:1.5pt 2.5pt 1.5pt 3.5pt;color:#111;background:#fff;border:0.75pt solid #222;border-left:3pt solid #111;}
+.paperBooking>strong{display:flex;align-items:baseline;gap:3pt;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;}
+.paperCustomer{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.paperGuests{flex:0 0 auto;white-space:nowrap;font-weight:600;}
+.paperBooking>span{display:block;min-width:0;font-size:7pt;line-height:1.28;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .paperBooking>[data-paper-warning]{font-weight:700;}
 /* 状態の違いは線の種類で分ける（押さえ＝破線、取消・休み＝点線で薄く、重なり・無断取消＝二重線）。 */
 .paperBooking[data-state='hold'],.paperBooking[data-state='pending']{border-style:dashed;border-left-style:solid;}
 .paperBooking[data-state='cancelled'],.paperBooking[data-state='closed'],.paperBooking[data-state='completed']{border-style:dotted;border-left:1.5pt dotted #555;color:#444;}
-.paperBooking[data-state='cancelled']>strong{text-decoration:line-through;}
+.paperBooking[data-state='cancelled'] .paperCustomer{text-decoration:line-through;}
 .paperBooking[data-state='attention'],.paperBooking[data-state='no_show']{border:2.25pt double #111;border-left:3pt solid #111;}
 .paperLegend{display:flex;flex-wrap:wrap;align-items:center;gap:3pt 10pt;margin:0 0 4pt;font-size:7.5pt;color:#111;}
 .paperLegend>span{display:inline-flex;align-items:center;gap:3pt;}
@@ -130,3 +147,21 @@
  .print .month>div{border-color:#8c8c8c;}
  .print table:not([data-board-paper]) :is(th,td){border-bottom:0.5pt solid #8c8c8c;}
 }
+/* 夜通しの店やスマホ幅で1時間が狭くなる時だけ、盤の中を横に動かす。卓の名前の列は左に留める。 */
+.scroller { min-inline-size: 0; }
+.scroller[data-wide] { overflow-x: auto; overscroll-behavior-x: contain; padding-block-start: var(--space-24); scrollbar-width: thin; }
+.scroller[data-wide]:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: calc(var(--polish-focus-width) * -1); }
+.scroller[data-wide] .timeline { margin-block-start: 0; }
+.scroller[data-wide] .resource > strong { position: sticky; inset-inline-start: 0; z-index: 4; background: var(--color-canvas); border-inline-end: 1px solid var(--color-hairline); white-space: normal; }
+.scroller[data-wide] .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); background: var(--color-canvas); }
+.timeNav { display: flex; align-items: center; gap: var(--polish-space-row); margin-inline-start: auto; }
+@container (min-width: 600px) {
+  .stateLegend:has(> .timeNav) { flex-wrap: nowrap; }
+  .stateLegend:has(> .timeNav) > :first-child:not(.timeNav) { flex: 1 1 0; inline-size: auto; }
+}
+.timeNav { flex: none; }
+@container (max-width: 480px) { .timeNavWord { display: none; } }
+.board[data-kind='seats'] .timeHead > span { white-space: nowrap; }
+/* 左に隠れかけた予約も、名前と時刻を見えている左端に留める。 */
+.scroller[data-wide] .booking button { overflow: clip; }
+.scroller[data-wide] .booking button > span { position: sticky; inset-inline-start: calc(var(--tpl-board-resource-w) + var(--space-8)); width: auto; max-inline-size: 100%; align-self: flex-start; }

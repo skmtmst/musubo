@@ -539,8 +539,8 @@ describe('関連機能の閲覧専用副作用・秘密値・代理ログイン�
   it('閲覧のみの管理者・オーナーには予約経路の認証暗証番号PINと確認URLを返さない', async () => {
     fixture.raw.exec(`
       INSERT OR IGNORE INTO rt_media(id,code,name,parser_key,is_active) VALUES('m-hp-test','test_media_hp','テスト媒体','test_media_hp',1);
-      INSERT INTO rt_media_verifications(id,store_id,media_id,method,status,pin,url,received_at,expires_at)
-      VALUES('ver-1','store','m-hp-test','pin','waiting','987654','https://secret-verify.example/token','2026-11-01T00:00:00Z','2099-01-01T00:00:00Z');
+      INSERT INTO rt_media_verifications(id,store_id,media_id,method,status,pin,url,requester,received_at,expires_at)
+      VALUES('ver-1','store','m-hp-test','pin','waiting','987654','https://secret-verify.example/token','requester@secret.example','2026-11-01T00:00:00Z','2099-01-01T00:00:00Z');
       UPDATE staff_members SET role='admin', access_level='read_only' WHERE id='permissions-staff';
     `);
     const res = await request('channels?account_id=a&storeId=store');
@@ -548,13 +548,30 @@ describe('関連機能の閲覧専用副作用・秘密値・代理ログイン�
     const text = await res.text();
     expect(text).not.toContain('987654');
     expect(text).not.toContain('https://secret-verify.example/token');
+    expect(text).not.toContain('requester@secret.example');
     const body = JSON.parse(text) as { data: Array<{ id: string; verification: { pin: string | null; url: string | null } | null }> };
     expect(body.data.find((item) => item.id === 'm-hp-test')?.verification).toMatchObject({ pin: null, url: null });
 
     fixture.raw.prepare("UPDATE staff_members SET access_level='full' WHERE id='permissions-staff'").run();
     const writableBody = await (await request('channels?account_id=a&storeId=store')).json() as typeof body;
     expect(writableBody.data.find((item) => item.id === 'm-hp-test')?.verification)
-      .toMatchObject({ pin: '987654', url: 'https://secret-verify.example/token' });
+      .toMatchObject({ pin: '987654', url: 'https://secret-verify.example/token', requester: 'requester@secret.example' });
+  });
+
+  it('一休の店舗番号は書込可の管理者だけが、見える店の分を数字で直せる', async () => {
+    fixture.raw.exec("INSERT OR IGNORE INTO rt_media(id,code,name,parser_key,is_active) VALUES('media-ikyu','ikyu','一休','ikyu',1); UPDATE rt_media SET is_active=1 WHERE code='ikyu'");
+    const save = (storeId: string, storeCode: string, code = 'ikyu') => request(`media-links/${code}/store-code?account_id=a`, 'PUT', { storeId, storeCode });
+    fixture.raw.exec("UPDATE staff_members SET role='admin', access_level='read_only' WHERE id='permissions-staff'");
+    expect((await save('store', '100001')).status).toBe(403);
+    fixture.raw.exec("UPDATE staff_members SET role='staff', access_level='full' WHERE id='permissions-staff'");
+    expect((await save('store', '100001')).status).toBe(403);
+    fixture.raw.exec("UPDATE staff_members SET role='admin', account_scope='accounts' WHERE id='permissions-staff'; INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('permissions-staff','a',datetime('now'))");
+    expect((await save('foreign-store', '100001')).status).toBe(400);
+    expect((await save('store', '10a')).status).toBe(400);
+    expect((await save('store', '100001', 'tabelog')).status).toBe(400);
+    expect((await save('store', '100001')).status).toBe(200);
+    const channels = await (await request('channels?account_id=a&storeId=store')).json() as { data: Array<{ code: string; storeCode?: string }> };
+    expect(channels.data.find((item) => item.code === 'ikyu')?.storeCode).toBe('100001');
   });
 
   it('店頭掲示用押印QRは閲覧のみおよび閲覧権限のみの担当者に403を返し、書込可の管理者にだけ返す', async () => {

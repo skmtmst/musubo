@@ -539,4 +539,135 @@ describe('オートメーション下書きAPI', () => {
     ).get(versionRowId(savedBody.data.draftVersionId)) as { config: string };
     expect(JSON.parse(stored.config)).toEqual({ time: '09:00', weekdays: [1, 3], friendIds: ['friend-1'] });
   });
+
+  it('保存済みの未編集手順と文章以外のメッセージは未変更のまま保持し、新規追加や改変は断る', async () => {
+    testDb.raw.prepare(
+      `INSERT INTO tags (id, name, line_account_id) VALUES ('tag-1', '会員', 'account-1'), ('tag-2', '別タグ', 'account-1')`,
+    ).run();
+    const initialActions = [
+      { id: 'step-1', type: 'add_tag', params: { tagId: 'tag-1' }, onFailure: 'stop' },
+      { id: 'step-2', type: 'remove_tag', params: { tagId: 'tag-1' }, onFailure: 'continue' },
+      { id: 'step-3', type: 'future_step', params: { futureKey: 'keep-value' }, onFailure: 'continue' },
+      {
+        id: 'step-4',
+        type: 'send_message',
+        params: {
+          messageType: 'image',
+          content: JSON.stringify({
+            originalContentUrl: 'https://example.com/guide.jpg',
+            previewImageUrl: 'https://example.com/guide-preview.jpg',
+          }),
+          altText: '写真のご案内',
+        },
+        onFailure: 'stop',
+      },
+      {
+        id: 'step-5',
+        type: 'send_message',
+        params: {
+          messageType: 'text',
+          content: 'ご来店ありがとうございます',
+          altText: 'お礼の通知文',
+        },
+        onFailure: 'continue',
+      },
+    ];
+    testDb.raw.prepare(
+      `INSERT INTO automation_definitions
+         (id, line_account_id, name, status, current_published_version_id, created_at, updated_at)
+       VALUES ('def-saved-steps', 'account-1', '保存済み手順ルール', 'active', 'ver-pub-1', datetime('now'), datetime('now'))`,
+    ).run();
+    testDb.raw.prepare(
+      `INSERT INTO automation_versions
+         (id, automation_id, version_number, status, trigger_type, trigger_config, condition_config, action_config, created_at)
+       VALUES ('ver-pub-1', 'def-saved-steps', 1, 'published', 'friend_add', '{}', '{}', ?, datetime('now'))`,
+    ).run(JSON.stringify(initialActions));
+
+    const adminApp = app(testDb.db, admin);
+    const opened = await adminApp.request(
+      '/api/automations/def-saved-steps/draft?account_id=account-1',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+    );
+    expect(opened.status).toBe(201);
+
+    const fetched = await adminApp.request('/api/automation-drafts/def-saved-steps?account_id=account-1');
+    expect(fetched.status).toBe(200);
+    const fetchedBody = await fetched.json() as {
+      data: { draftVersionId: string; actions: typeof initialActions };
+    };
+    expect(fetchedBody.data.actions).toEqual(initialActions);
+
+    // 1. 新規下書きへ対象外の手順を新しく送った場合は 422 で断る
+    const fresh = await adminApp.request(
+      '/api/automation-templates/received-message-tag/drafts?account_id=account-1',
+      {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operationKey: 'op-reject-new-unsupported' }),
+      },
+    );
+    const freshBody = await fresh.json() as { data: { id: string; draftVersionId: string } };
+    const freshRejected = await adminApp.request(
+      `/api/automation-drafts/${freshBody.data.id}?account_id=account-1`,
+      {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expectedDraftVersionId: freshBody.data.draftVersionId,
+          name: '新規対象外',
+          eventType: 'friend_add',
+          triggerConfig: {},
+          conditions: {},
+          actions: [{ id: 'step-2', type: 'remove_tag', params: { tagId: 'tag-1' }, onFailure: 'stop' }],
+        }),
+      },
+    );
+    expect(freshRejected.status).toBe(422);
+    await expect(freshRejected.json()).resolves.toMatchObject({ code: 'action_unsupported' });
+
+    // 2. 保存済みの対象外手順でも params や onFailure を書き換えた場合は 422 で断る
+    const tampered = await adminApp.request(
+      '/api/automation-drafts/def-saved-steps?account_id=account-1',
+      {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expectedDraftVersionId: fetchedBody.data.draftVersionId,
+          name: '改変の拒否確認',
+          eventType: 'friend_add',
+          triggerConfig: {},
+          conditions: {},
+          actions: initialActions.map((step) =>
+            step.id === 'step-2' ? { ...step, params: { tagId: 'tag-2' } } : step,
+          ),
+        }),
+      },
+    );
+    expect(tampered.status).toBe(422);
+    await expect(tampered.json()).resolves.toMatchObject({ code: 'action_unsupported' });
+
+    // 3. 保存済みの対象外手順を変えずにルール名や通常手順を更新した場合は保存でき、全項目が保たれる
+    const updatedActions = initialActions.map((step) =>
+      step.id === 'step-5'
+        ? { ...step, params: { ...step.params, content: 'いつもご来店ありがとうございます' } }
+        : step,
+    );
+    const saved = await adminApp.request(
+      '/api/automation-drafts/def-saved-steps?account_id=account-1',
+      {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expectedDraftVersionId: fetchedBody.data.draftVersionId,
+          name: '保存済み手順ルール（更新）',
+          eventType: 'friend_add',
+          triggerConfig: {},
+          conditions: {},
+          actions: updatedActions,
+        }),
+      },
+    );
+    expect(saved.status).toBe(200);
+    const savedBody = await saved.json() as { data: { draftVersionId: string } };
+    const stored = testDb.raw.prepare(
+      `SELECT action_config AS config FROM automation_versions WHERE id = ?`,
+    ).get(versionRowId(savedBody.data.draftVersionId)) as { config: string };
+    expect(JSON.parse(stored.config)).toEqual(updatedActions);
+  });
 });

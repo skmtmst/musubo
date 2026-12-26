@@ -1,4 +1,5 @@
 import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
+import { BLOCKED_FRIEND_CODE } from '../../services/blocked-friend-send-stop.js';
 import { logger } from '@line-crm/shared/server';
 import type { KeywordRule } from './auto-reply-keyword-types.js';
 export type { KeywordRule } from './auto-reply-keyword-types.js';
@@ -322,6 +323,7 @@ function addActionResult(total: RunActionsResult, current: RunActionsResult): vo
   total.skippedByOnce += current.skippedByOnce;
   total.failed += current.failed;
   total.skippedIncomplete += current.skippedIncomplete;
+  if (current.notSent) total.notSent = (total.notSent ?? 0) + current.notSent;
   total.scenarioTouched ||= current.scenarioTouched;
 }
 
@@ -342,6 +344,12 @@ function actionResultStatus(result: RunActionsResult): 'succeeded' | 'skipped' |
   return 'skipped';
 }
 
+/** 失敗か、ブロック中で送らなかった理由。 */
+function actionErrorCode(result: RunActionsResult): string | null {
+  if (result.failed > 0) return 'action_failed';
+  return result.notSent ? BLOCKED_FRIEND_CODE : null;
+}
+
 function actionCounts(result: RunActionsResult): Record<string, number> {
   return {
     executed: result.executed,
@@ -349,6 +357,7 @@ function actionCounts(result: RunActionsResult): Record<string, number> {
     skippedByOnce: result.skippedByOnce,
     failed: result.failed,
     skippedIncomplete: result.skippedIncomplete,
+    ...(result.notSent ? { notSent: result.notSent } : {}),
   };
 }
 
@@ -664,7 +673,7 @@ export async function matchAndReply(
       let actionFailed = false;
       let continueAfterEventBookingStop = false;
       try {
-        const result = await runAutoReplyAction(db, action, friend.id, {lineAccountId,sourceEventId:`auto-reply:${evaluationId}:${action.id}`,env:opts.operatorMailEnv});
+        const result = await runAutoReplyAction(db, action, friend.id, {lineAccountId,sourceEventId:`auto-reply:${evaluationId}:${action.id}`,customerReceivedAt:occurredAt,env:opts.operatorMailEnv});
         addActionResult(actionSummary, result);
         actionFailed = result.failed > 0;
         continueAfterEventBookingStop = Boolean(result.eventBookingFailure);
@@ -672,7 +681,7 @@ export async function matchAndReply(
           await finishAutoReplyActionRun(db, {
             id: reserved.id,
             status: actionResultStatus(result),
-            errorCode: result.eventBookingFailure?.code ?? (result.failed > 0 ? 'action_failed' : null),
+            errorCode: result.eventBookingFailure?.code ?? actionErrorCode(result),
             result: { ...result },
           });
         } catch (finishError) {
@@ -943,7 +952,7 @@ export async function retryAutoReplyActionRuns(
     }
     let result: RunActionsResult;
     try {
-      result = await runAutoReplyAction(db, action, evaluation.friend_id, {lineAccountId:evaluation.line_account_id,sourceEventId:`auto-reply:${evaluation.id}:${action.id}`,env:input.operatorMailEnv});
+      result = await runAutoReplyAction(db, action, evaluation.friend_id, {lineAccountId:evaluation.line_account_id,sourceEventId:`auto-reply:${evaluation.id}:${action.id}`,customerReceivedAt:evaluation.evaluated_at,env:input.operatorMailEnv});
     } catch (error) {
       // 動作そのものが失敗した。失敗のまま戻し、また直せる状態にする。
       try {
@@ -961,7 +970,7 @@ export async function retryAutoReplyActionRuns(
       await finishAutoReplyActionRun(db, {
         id: run.id,
         status: actionResultStatus(result),
-        errorCode: result.failed > 0 ? 'action_failed' : null,
+        errorCode: actionErrorCode(result),
         result: { ...result },
       });
     } catch (finishError) {

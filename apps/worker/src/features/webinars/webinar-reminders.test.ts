@@ -1,6 +1,7 @@
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 
 const dbMocks = {
+  wasBeforeRestore: vi.fn(async () => false),
   getDueWebinarRegistrations: vi.fn(),
   isOperationCapabilityStopped: vi.fn(async () => false),
   markWebinarRegistrationNotified: vi.fn(),

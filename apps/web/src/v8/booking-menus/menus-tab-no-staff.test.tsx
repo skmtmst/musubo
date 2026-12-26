@@ -1,12 +1,18 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BookingMenu } from '@/lib/api'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
 }))
+vi.mock('@/lib/api', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return { ...actual, api: { ...actual.api, folders: { ...actual.api.folders, list: vi.fn(async () => ({ success: true, data: [] })) } } }
+})
 vi.mock('../menu-version-history', () => ({ default: () => null }))
 
 import { MenusTabV8 } from './tabs/menus-tab'
@@ -16,7 +22,8 @@ const menu = (id: string, name: string, staff: string[], active = 1) => ({
   assigned_staff: staff.map((display_name, index) => ({ id: `${id}-${index}`, display_name })), booking_count_30_days: 0,
 }) as unknown as BookingMenu
 
-afterEach(cleanup)
+beforeEach(() => { verifiedStaffRole('owner') })
+afterEach(() => { cleanup(); forgetStaffIdentity() })
 
 it('担当がいない公開中のメニューは黄の札で理由を言い、押すと担当スタッフのタブへ。担当の列は薄い灰の — だけ', () => {
   const onOpenStaff = vi.fn()
@@ -35,7 +42,14 @@ it('担当がいない公開中のメニューは黄の札で理由を言い、�
   expect(within(rowOf('お休み中')).getByText('停止中').textContent).toBe('停止中')
 })
 
+const describedText = (element: Element) =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ')
+
 it('閲覧のみではフォルダ列・折り畳み欄・空の一覧の作成入口を止める', () => {
+  verifiedStaffRole('viewer')
   const { container } = render(<MenusTabV8 accountId="a" status="ready" error={null} menuCount={0} canEdit={false} onReload={() => {}} onOpenStaff={() => {}} menus={[]} />)
   const regions = [...container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-toolbar-leading]')]
   expect(regions).toHaveLength(2)
@@ -43,5 +57,24 @@ it('閲覧のみではフォルダ列・折り畳み欄・空の一覧の作成�
   for (const b of controls as HTMLButtonElement[]) {
     expect(b.disabled || b.getAttribute('aria-disabled') === 'true').toBe(true)
     expect(b.getAttribute('href')).toBeNull()
+    expect(describedText(b)).toMatch(/閲覧|権限|オーナー|管理者/)
   }
+})
+
+it('閲覧のみの行では選択欄とメニュー名ボタンに押せない理由を結び付け、メニュー名に重複する title を付けない', () => {
+  verifiedStaffRole('viewer')
+  render(<MenusTabV8 accountId="a" status="ready" error={null} menuCount={2} canEdit={false} onReload={() => {}} onOpenStaff={() => {}}
+    menus={[menu('m1', 'トリミング（小型犬）', ['佐藤']), menu('m2', 'トリミング（中型犬）', ['佐藤'])]} />)
+  const checkboxes = screen.getAllByRole('checkbox')
+  expect(checkboxes.length).toBeGreaterThanOrEqual(3)
+  for (const box of checkboxes) {
+    expect(box.getAttribute('aria-disabled')).toBe('true')
+    expect(box.hasAttribute('data-permission-locked')).toBe(true)
+    expect(describedText(box)).toContain('閲覧のみのため選べません')
+  }
+  const smallDogButton = screen.getByRole('button', { name: 'トリミング（小型犬）' })
+  expect(smallDogButton.getAttribute('aria-disabled')).toBe('true')
+  expect(smallDogButton.hasAttribute('data-permission-locked')).toBe(true)
+  expect(describedText(smallDogButton)).toMatch(/閲覧|権限|オーナー|管理者/)
+  expect(smallDogButton.hasAttribute('title')).toBe(false)
 })
