@@ -19,7 +19,7 @@ import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { countRetryableRecipients, RETRYABLE_UNSENT_CLAIM_SQL } from '@line-crm/db';
-import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, storedBroadcastAudienceCount, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
+import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, storedBroadcastAudienceCount, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, countRetryableUnsent, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
 import type { Context, Next } from 'hono';
 
 export const use__api_broadcasts_id__1 = async (c: Context<Env, "/api/broadcasts/:id/*">, next: Next) => {if(c.req.method!=='GET'&&/\/(test-send|send-segment|resume|retry-failed)$/.test(c.req.path)&&await simulationContext(c.env.DB,c.req.param('id')!))return c.json({success:false,error:'simulation_transport_only'},409);await next();};
@@ -296,10 +296,11 @@ export const get__api_broadcasts_id_recipients_9 = async (c: Context<Env, "/api/
     ).bind(...visibleAccounts.binds,...visibleAccounts.binds,...visibleAccounts.binds,id,...visible.bindings,limit + 1,cursor).all<RecipientRow>();
   const allRows = queryResult.results ?? [];
   const page = allRows.slice(0, limit);
-  const [counts, breakdown, retryableCount] = await Promise.all([
+  const [counts, breakdown, retryableCount, retryableUnsent] = await Promise.all([
     countBroadcastLedger(c.env.DB, id),
     failedBreakdown(c.env.DB, id),
     countRetryableRecipients(c.env.DB, id),
+    countRetryableUnsent(c.env.DB, id),
   ]);
   const ledgerRows = counts.sent + counts.failed + counts.unknown + counts.claimed;
   const totalCount = raw.total_count as number | null | undefined;
@@ -308,8 +309,8 @@ export const get__api_broadcasts_id_recipients_9 = async (c: Context<Env, "/api/
     failedTemporary: breakdown.temporary,
     failedPermanent: breakdown.permanent,
     unknown: counts.unknown,
-    inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
-    pending: totalCount == null ? null : Math.max(0, Number(totalCount) - ledgerRows) + Math.max(0, retryableCount - breakdown.temporary),
+    inFlight: Math.max(0, counts.claimed - retryableUnsent),
+    pending: totalCount == null ? null : Math.max(0, Number(totalCount) - ledgerRows) + retryableUnsent,
     total: totalCount == null ? ledgerRows : Number(totalCount),
     retryableCount,
   };

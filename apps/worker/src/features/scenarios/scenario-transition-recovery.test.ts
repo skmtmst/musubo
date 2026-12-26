@@ -39,7 +39,7 @@ test('D-03 通常フォームからの開始も、未公開なら完了と偽ら
 });
 test('D-03 成功した先へ登録してから元を止め、戻り先を保つ', async () => {
   await publishScenarioVersion(f.db, 'new', { staffId: null, idempotencyKey: 'new' });
-  await runScenarioOp(f.db, 'f', 'old', { op: 'start', scenarioId: 'new', rememberPrevious: true });
+  await runScenarioOp(f.db, 'f', 'old', { op: 'start', scenarioId: 'new', rememberPrevious: true }, null);
   expect(f.raw.prepare('SELECT scenario_id,status,previous_scenario_id FROM friend_scenarios ORDER BY scenario_id').all()).toEqual([
     { scenario_id: 'new', status: 'active', previous_scenario_id: 'old' }, { scenario_id: 'old', status: 'paused', previous_scenario_id: null },
   ]);
@@ -47,10 +47,10 @@ test('D-03 成功した先へ登録してから元を止め、戻り先を保つ
 test('D-03 元の停止に失敗しても、同じ回答の再開で先を増やさず収束する', async () => {
   await publishScenarioVersion(f.db, 'new', { staffId: null, idempotencyKey: 'new' });
   f.raw.exec(`CREATE TRIGGER pause_outage BEFORE UPDATE OF status ON friend_scenarios WHEN NEW.status='paused' BEGIN SELECT RAISE(ABORT,'pause outage'); END;`);
-  await expect(runScenarioOp(f.db, 'f', 'old', { op:'start', scenarioId:'new',rememberPrevious:true }, 'answer')).rejects.toThrow('pause outage');
+  await expect(runScenarioOp(f.db, 'f', 'old', { op:'start', scenarioId:'new',rememberPrevious:true }, null, 'answer')).rejects.toThrow('pause outage');
   expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({status:'active'});
   f.raw.exec('DROP TRIGGER pause_outage');
-  await runScenarioOp(f.db, 'f', 'old', { op:'start', scenarioId:'new',rememberPrevious:true }, 'answer');
+  await runScenarioOp(f.db, 'f', 'old', { op:'start', scenarioId:'new',rememberPrevious:true }, null, 'answer');
   expect(f.raw.prepare("SELECT COUNT(*) n FROM friend_scenarios WHERE scenario_id='new'").get()).toEqual({n:1});
   expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({status:'paused'});
 });

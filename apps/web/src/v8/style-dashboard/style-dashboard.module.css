@@ -101,7 +101,7 @@
 .boardDivider { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--tpl-sd-line); }
 .boardDivider[data-closed] { display: flex; align-items: center; justify-content: center; background: var(--color-canvas-sunken); }
 .closedLabel { color: var(--color-ink-secondary); font-size: var(--text-label); font-weight: 600; }
-.entryWrap { position: absolute; z-index: 2; padding-inline: var(--polish-space-row); }
+.entryWrap { container: booking-board / inline-size; position: absolute; z-index: 2; padding-inline: var(--polish-space-row); }
 .star { color: inherit; flex: 0 0 auto; }
 .boardLegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-field); padding: var(--polish-space-field) var(--polish-space-card); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
 

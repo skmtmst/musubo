@@ -318,12 +318,19 @@ try {
     await settle();
     const confirmText = await page.getByRole('timer').textContent();
     if (shots) await shoot('3-confirm');
+    // アレルギーの窓：この入口は全体のCSSの初期化を読まないので、選択肢のまとまりに標準の線・余白が残らないかを測る。
+    await page.getByRole('button', { name: /アレルギー/ }).click();
+    const allergyGroup = page.getByRole('group', { name: 'アレルギー' });
+    await allergyGroup.waitFor();
+    const allergyEdge = await allergyGroup.evaluate((el) => { const c = getComputedStyle(el); return ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginLeft', 'marginRight'].filter((k) => parseFloat(c[k]) !== 0).map((k) => `${k}=${c[k]}`); });
+    if (shots) await shoot('4-allergy');
     const faults = [...pick.faults, ...cardFaults(seatOnly, photoCourse)];
     if (pick.count !== 21) faults.push(`時刻の札の数が21でない ${pick.count}`);
     if (seatOnly.length !== 4 || photoCourse.length !== 4) faults.push(`コースのカードの数が4でない ${seatOnly.length}/${photoCourse.length}`);
     if (pickBottom.covered) faults.push(`日時の段の最後の行が下の帯に隠れる ${pickBottom.last}>${pickBottom.barTop}`);
     if (courseBottom.covered) faults.push(`コースの段の最後の行が下の帯に隠れる ${courseBottom.last}>${courseBottom.barTop}`);
     if (pickBottom.pageWidth > viewport.width || courseBottom.pageWidth > viewport.width) faults.push('横はみ出し');
+    if (allergyEdge.length) faults.push(`アレルギーの選択肢のまわりに標準の線・余白が残る ${allergyEdge.join(' ')}`);
     if (dropdown) faults.push('コースのプルダウンが残っている');
     if (!/お取りしています/.test(confirmText ?? '')) faults.push(`確認の段の残り時間が出ない ${confirmText}`);
     if (errors.length || unexpected.length) faults.push(`画面のエラー・想定外の通信 ${JSON.stringify({ errors, unexpected })}`);

@@ -1,0 +1,14 @@
+{"sources":[
+{"screens":["/ec-commerce","/ec-commerce/identity-candidates"],"buttons":[
+{"id":"b22f1c2d33b","revision":"72d7e984","label":"入れ方を見る","place":"ECの「自動の LINE」の上の知らせ","what":"お店のサイトの計測の入れ方が、準備中だと知らせる窓を開きます。","after":"入れ方の説明は、まだ見られません。何も変わりません。"},
+{"id":"bd0c1c30254","revision":"917868d7","label":"件数を読み直す","place":"ECの「自動の LINE」（件数を読み込めなかった時）","what":"試験運転で「送る予定」と記録した件数を、種類ごとに読み込み直します。","after":"数を読み直すだけで、LINEは送られません。"},
+{"id":"bd680cce254","revision":"c717135e","label":"〇の自動の LINE","place":"ネットショップ連携の「自動の LINE」","what":"自動のLINEを入れたり切ったりします。今は試験運転で、LINEへは送りません。","after":"入れる時は確認の窓が出ます。切る時はすぐ切れます。","undo":"戻せる"},
+{"id":"bc4d00e2b61","revision":"06c8810c","label":"編集する","place":"ネットショップ連携の「自動の LINE」（行の「…」）","what":"送るまで待つ時間と、本文を直す枠を右側に開きます。","after":"開くだけです。「保存する」を押すまで変わりません。"},
+{"id":"b64cf03bf12","revision":"e4ea4538","label":"テストを見る","place":"ECの「自動の LINE」（行の「…」の中）","what":"その自動のLINEの見本を作り、作れたかどうかを知らせます。","after":"LINEへは送りません。見本の中身は画面に出ません。"},
+{"id":"b3ed137e0c1","revision":"c39ad5fe","label":"オンにする","place":"ネットショップ連携の「自動の LINE」をオンにする確認の窓","what":"その自動のLINEをオンにします。","after":"今は試験運転で、LINEへは送らず予定だけを記録します。","undo":"戻せる"}
+]},
+{"screens":["/ec-commerce","/ec-commerce/identity-candidates"],"buttons":[
+{"id":"b0af6c2a2a7","revision":"25a48c6a","label":"キャンセル","place":"ECの「自動の LINE」を編集する欄","what":"自動のLINEの編集をやめて、欄を閉じます。","after":"直した内容は保存されません。変更がある時は先に確かめます。"},
+{"id":"be6dfcc9812","revision":"eb8e5247","label":"保存する","place":"ネットショップ連携の「自動の LINE」を編集する枠","what":"待つ時間と本文を保存します。","after":"すぐ保存されて枠が閉じます。オンとオフは変わりません。","undo":"戻せる"}
+]}
+]}

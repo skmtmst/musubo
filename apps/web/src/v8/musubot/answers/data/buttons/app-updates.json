@@ -1,0 +1,5 @@
+{"sources":[
+{"screens":["/updates"],"buttons":[
+{"id":"b0221e0fa5c","revision":"0144f497","label":"統括","place":"更新履歴（上の帯の道順）","what":"統括のアカウントの一覧を開きます。","after":"画面が移ります。統括から開いた時だけ出ます。"}
+]}
+]}

@@ -234,14 +234,20 @@ it('スタッフの予約固有のその他も描画前の連打で重複しな�
   expect(change).toHaveBeenCalledExactlyOnceWith([{ kind: 'other', value: 'キウイ' }])
 })
 
-it('確認済みのなしは未設定と分け、共有候補へ保存しない',async()=>{
- render(<Form role="owner"/>);await createOther('無し');
- await waitFor(()=>expect(document.querySelector('output')?.textContent).toBe('[{"kind":"option","value":"なし"}]'));
- expect(settings.saveAllergyOptions).not.toHaveBeenCalled();
-});
+it('確認済みのなしは未設定と分け、選ぶ欄ではアレルギーなし（確認済み）と出し、保存値はなしにする',async()=>{
+ render(<Form role="owner"/>)
+ const box = await field()
+ fireEvent.focus(box)
+ expect(within(screen.getByRole('listbox')).getByRole('option', { name: 'アレルギーなし（確認済み）' })).toBeTruthy()
+ fireEvent.change(box, { target: { value: '無し' } })
+ expect(screen.getByText('「無し」はまだ追加していません。保存すると「アレルギーなし（確認済み）」として残ります')).toBeTruthy()
+ fireEvent.click(screen.getByRole('button', { name: /を候補に追加/ }))
+ await waitFor(()=>expect(document.querySelector('output')?.textContent).toBe('[{"kind":"option","value":"なし"}]'))
+ expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
 it('読み取り表示でも確認済みのなしと未設定を区別する',()=>{
  render(<ReservationAllergySelect role="viewer" values={[{kind:'other',value:'無し'}]} onChange={vi.fn()}/>);
- expect(screen.getByDisplayValue('なし（確認済み）')).toBeTruthy();
+ expect(screen.getByDisplayValue('アレルギーなし（確認済み）')).toBeTruthy();
 });
 
 function CreateDialogLike({ role = 'owner', accountId = 'a', onSubmit }: { role?: string; accountId?: string | null; onSubmit: (values: RestaurantReservationAllergy[]) => void }) {
@@ -358,6 +364,20 @@ it('表記ゆれの候補名を打ったまま保存すると既存候補に正�
   fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
   expect(submitted).not.toHaveBeenCalled()
   expect(screen.getByRole('alert').textContent).toContain('候補は100文字以内、選択は32件以内にしてください。')
+})
+
+it.each([['98文字＋「…」', `${'あ'.repeat(98)}…`, false], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, true], ['絵文字（あ＋99）', `あ${'😀'.repeat(99)}`, true], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), true]] as const)('打ちかけの文字数：%s は、予約の確かめと同じ数え方で止める', async (_name, value, ok) => {
+  const submitted = vi.fn()
+  render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  if (ok) expect(submitted).toHaveBeenCalledTimes(1)
+  else {
+    expect(submitted).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('候補は100文字以内、選択は32件以内にしてください。')
+  }
 })
 
 function PhonePageLike({ onSubmit }: { onSubmit: (values: RestaurantReservationAllergy[]) => void }) {

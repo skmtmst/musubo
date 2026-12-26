@@ -14,5 +14,9 @@ test('disabled actions require a visible reason and colour choices have one sele
     await page.locator('button:disabled').evaluate(el=>{el.title='必須の項目を入れてください'})
     await page.getByRole('radio',{name:'赤'}).evaluate(el=>el.setAttribute('aria-checked','false'))
     assert.deepEqual(await page.evaluate(scan),[])
+    await page.setContent('<main data-page-template="create"><input type="checkbox" aria-disabled="true" data-permission-locked="" aria-describedby="r1"><span id="r1" hidden>閲覧のみのため選べません</span></main>')
+    assert.deepEqual(await page.evaluate(scan),[])
+    await page.locator('#r1').evaluate(el=>{el.textContent=''})
+    assert.ok((await page.evaluate(scan)).some(f=>f.kind==='form-action-reason'))
   } finally { await browser.close() }
 })

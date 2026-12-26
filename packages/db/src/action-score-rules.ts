@@ -588,6 +588,36 @@ function frequencyKey(
   return `period:${input.subjectKey}`;
 }
 
+function ruleAppliesTo(rule: ActionScoreRule, input: { eventType: string; source: string }, occurredAt: Date): boolean {
+  if (!rule.enabled || rule.eventType !== input.eventType || (rule.source && rule.source !== input.source)) return false;
+  if (rule.validFrom && occurredAt < new Date(rule.validFrom)) return false;
+  return !(rule.validUntil && occurredAt > new Date(rule.validUntil));
+}
+
+/**
+ * 対象IDの無い出来事が起きたとき、この店で実際に点が動く公開中のルール。
+ * configured が false なら、この店はまだ全店共通の古いルールで動く。
+ */
+export async function listActionScoreRulesForEvent(
+  db: D1Database,
+  input: { lineAccountId: string; eventType: string; source: string; occurredAt: string },
+): Promise<{ configured: boolean; rules: Array<{ id: string; name: string }> }> {
+  const owner = await getRuleSet(db, input.lineAccountId);
+  if (!owner?.current_published_version_id) return { configured: false, rules: [] };
+  if (owner.status !== 'published') return { configured: true, rules: [] };
+  const version = await getVersion(db, owner.current_published_version_id);
+  if (!version || version.status !== 'published') return { configured: true, rules: [] };
+  const occurredAt = new Date(input.occurredAt);
+  const rules: Array<{ id: string; name: string }> = [];
+  for (const rule of version.rules) {
+    if (!ruleAppliesTo(rule, input, occurredAt)) continue;
+    // 対象IDが要る回数制限のルールに当たると、適用はそこで止まり、後ろのルールも動かない。
+    if (rule.frequency.kind !== 'unlimited' && rule.frequency.kind !== 'per_day') break;
+    rules.push({ id: rule.id, name: rule.name });
+  }
+  return { configured: true, rules };
+}
+
 export interface ActionScoreApplication {
   historyId: string;
   ruleId: string;
@@ -637,9 +667,7 @@ export async function applyPublishedActionScoreRules(
   }
   const applications: ActionScoreApplication[] = [];
   for (const rule of version.rules) {
-    if (!rule.enabled || rule.eventType !== input.eventType || (rule.source && rule.source !== input.source)) continue;
-    if (rule.validFrom && occurredAt < new Date(rule.validFrom)) continue;
-    if (rule.validUntil && occurredAt > new Date(rule.validUntil)) continue;
+    if (!ruleAppliesTo(rule, input, occurredAt)) continue;
     const ruleFrequencyKey = frequencyKey(rule, input, friend.timezone);
     const idempotencyKey = `action-score:${rule.id}:${input.source}:${input.sourceEventId}`;
     const historyId = crypto.randomUUID();

@@ -2,14 +2,15 @@ import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.j
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 import {
-  getNotificationCenter,
-  getNotificationCenterCounts,
+  getNotificationCenterSnapshot,
+  markScopedNotificationsRead,
   markAllNotificationsRead,
   markNotificationRead,
 } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
+import { snapshotScope, bulkScopeConflict } from '../lib/bulk-operation-scope.js';
 import { lineTokenNoticeDisplay } from '../services/line-token-notices.js';
 
 const notificationCenter = new Hono<Env>();
@@ -65,14 +66,7 @@ notificationCenter.get('/api/notifications/center', async (c) => {
       return c.json({ success: false, error: '開始位置が正しくありません' }, 400);
     }
     const staffId = c.get('staff').id;
-    const [items, counts, categoryCounts] = await Promise.all([
-      getNotificationCenter(c.env.DB, { lineAccountId, staffId, category, ...(unreadOnly ? { unreadOnly } : {}), limit: rawLimit, offset: rawOffset }),
-      getNotificationCenterCounts(c.env.DB, { lineAccountId, staffId }),
-      // 一覧の総件数だけ同じ絞り込みで数える。ベルやタブの全体件数は保つ。
-      unreadOnly && category
-        ? getNotificationCenterCounts(c.env.DB, { lineAccountId, staffId, category })
-        : Promise.resolve(null),
-    ]);
+    const {items,counts,readScopes}=await getNotificationCenterSnapshot(c.env.DB, {lineAccountId,staffId,category, ...(unreadOnly ? { unreadOnly } : {}),limit:rawLimit,offset:rawOffset});
     return c.json({
       success: true,
       data: buildOffsetListResponse({
@@ -90,7 +84,8 @@ notificationCenter.get('/api/notifications/center', async (c) => {
         }),
         counts,
         unreadCount: counts.unread,
-        total: unreadOnly ? (categoryCounts ?? counts).unread : category ? counts[category] : counts.all,
+        readScopes,
+        total: unreadOnly ? readScopes[category??'all'].expectedCount : category ? counts[category] : counts.all,
         paging: { limit: rawLimit, offset: rawOffset },
         sort: [{ field: 'createdAt', direction: 'desc' }, { field: 'id', direction: 'desc' }],
       }),
@@ -105,13 +100,19 @@ notificationCenter.post(
   requireRole('owner', 'admin', 'staff'),
   inputJsonBoundary({"lineAccountId":["string"],"category":["string"]}), async (c) => {
   try {
-    const body = await c.req.json<{ lineAccountId?: string; category?: string }>();
+    const body = await c.req.json<{ lineAccountId?: string; category?: string; scope?: unknown }>();
     if (!body.lineAccountId) return inputError(c, { success: false, error: 'LINEアカウントを選択してください' }, 400, ["lineAccountId"]);
     if (!await canReadAccount(c.env.DB, c.get('staff'), body.lineAccountId)) {
       return c.json({ success: false, error: 'このLINEアカウントの通知は変更できません' }, 403);
     }
     const category = categoryFrom(body.category);
     if (category === null) return inputError(c, { success: false, error: '通知の種類が正しくありません' }, 400, ["category"]);
+    if (body.scope !== undefined) {
+      if (!snapshotScope(body.scope)) return inputError(c,{success:false,error:'確認範囲が正しくありません',code:'INVALID_BULK_SCOPE'},400,['scope']);
+      const result=await markScopedNotificationsRead(c.env.DB,{lineAccountId:body.lineAccountId,staffId:c.get('staff').id,category},body.scope);
+      if (!result.matched) return c.json(bulkScopeConflict(result.currentCount),409);
+      return c.json({success:true,data:{updated:result.updated}});
+    }
     const updated = await markAllNotificationsRead(c.env.DB, {
       lineAccountId: body.lineAccountId,
       staffId: c.get('staff').id,

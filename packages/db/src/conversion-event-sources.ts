@@ -183,6 +183,27 @@ export async function recordConversionSourceEvent(
 }
 
 
+/** この店の友だちの出来事で数える成果地点。店と統括の合わせ方は recordConversionSourceEvent と同じ。 */
+export async function listConversionPointsForSource(
+  db: D1Database,
+  sourceType: ConversionSourceType,
+  lineAccountId: string,
+): Promise<Array<{ id: string; name: string; line_account_id: string | null }>> {
+  const rows = await db
+    .prepare(
+      `SELECT cp.id, cp.name, cp.line_account_id
+         FROM conversion_points cp
+         JOIN line_accounts a ON a.id = ?
+        WHERE cp.event_type = ? AND cp.status = 'active'
+          AND (cp.line_account_id IS NULL OR cp.line_account_id = a.id)
+          AND COALESCE(cp.tenant_id, ?) = COALESCE(a.tenant_id, ?)
+        ORDER BY cp.name, cp.id`,
+    )
+    .bind(lineAccountId, sourceType, DEFAULT_TENANT_ID, DEFAULT_TENANT_ID)
+    .all<{ id: string; name: string; line_account_id: string | null }>();
+  return rows.results;
+}
+
 /** 元業務の取消を追記する。成果本体・金額・承認済み報酬は書き換えない。 */
 export async function reverseSourceConversions(db: D1Database, input: {
   lineAccountId: string; sourceType: 'reservation_confirmed' | 'ec_order_confirmed';

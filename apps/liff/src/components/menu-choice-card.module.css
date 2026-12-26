@@ -1,7 +1,7 @@
 /* 飲食のコースのカード（appearance="course"）。角丸・地・線・丸は共通の値と見た目の型の色から取る。 */
 
 /* 同じ一覧の行は一番高い行にそろえる（写真の有無・名前の行数・選択で形を変えない）。 */
-.list { display: grid; grid-auto-rows: 1fr; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.list { display: grid; grid-auto-rows: 1fr; gap: 10px; padding: 0; list-style: none; }
 
 /* 左の写真の箱。写真が無い・読めないときは同じ大きさの「写真なし」。 */
 .media { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 64px; height: 64px; overflow: hidden; border-radius: var(--liff-radius); background: var(--color-liff-chip); color: var(--color-liff-sub); font-size: 11px; line-height: 1; }

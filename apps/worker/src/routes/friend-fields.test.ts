@@ -977,6 +977,31 @@ const DATE_FIELD = {
   type: 'date',
 };
 
+describe('アレルギーの文字数の決まりと、保存済みの長い値', () => {
+  const ALLERGY_FIELD = { ...FIELD, id: 'ff-allergy', name: 'アレルギー', field_key: 'fixed_allergy', type: 'checkbox' };
+  const savedLong = `${'あ'.repeat(98)}…`;
+  it('アレルギーが今の保存値と同じなら、決まりを超える長さでも断らず書かない（ほかの項目だけ保存する）', async () => {
+    mocks.getFriendFields.mockResolvedValue([FIELD, ALLERGY_FIELD]);
+    mocks.getFriendFieldsWithValues.mockResolvedValue([{ ...ALLERGY_FIELD, value: JSON.stringify([savedLong, '卵']), updated_by: null }]);
+    const res = await req(makeApp(), '/api/friends/f-1/fields', 'PUT', { values: { 'ff-1': 'ポチ', 'ff-allergy': ['卵', savedLong] } });
+    expect(res.status).toBe(200);
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ entries: [{ fieldId: 'ff-1', value: 'ポチ' }] }));
+  });
+  it('変えたアレルギーは新しい決まりで確かめる（長い値に品目を足すと断る）', async () => {
+    mocks.getFriendFields.mockResolvedValue([ALLERGY_FIELD]);
+    mocks.getFriendFieldsWithValues.mockResolvedValue([{ ...ALLERGY_FIELD, value: JSON.stringify([savedLong]), updated_by: null }]);
+    const res = await req(makeApp(), '/api/friends/f-1/fields', 'PUT', { values: { 'ff-allergy': [savedLong, 'そば'] } });
+    expect(res.status).toBe(422);
+    expect(mocks.setFriendFieldValuesForFriend).not.toHaveBeenCalled();
+  });
+  it.each([['ちょうど100', 'あ'.repeat(100), 200], ['101', 'あ'.repeat(101), 422], ['「その他：」＋100', `その他：${'あ'.repeat(100)}`, 200], ['98文字＋「…」', `${'あ'.repeat(98)}…`, 422], ['「ｶﾞ」×100', 'ｶﾞ'.repeat(100), 200]] as const)('新しく入れる値：%s', async (_name, value, status) => {
+    mocks.getFriendFields.mockResolvedValue([ALLERGY_FIELD]);
+    mocks.getFriendFieldsWithValues.mockResolvedValue([]);
+    const res = await req(makeApp(), '/api/friends/f-1/fields', 'PUT', { values: { 'ff-allergy': [value] } });
+    expect(res.status).toBe(status);
+  });
+});
+
 describe('友だち情報の個別更新は値の型を検証して保存する', () => {
   it('数値項目に文字列は422で何も保存しない', async () => {
     mocks.getFriendFields.mockResolvedValue([NUMBER_FIELD]);

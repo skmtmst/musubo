@@ -45,6 +45,9 @@ export interface Props {
   revision?: number
   /** 担当の選択肢。無いときは担当の変更欄を出さない。 */
   operators?: Array<{ id: string; name: string }>
+  /** 担当者の一覧の読み込みの状態。渡した時だけ、読み込み中・失敗を欄に出す。 */
+  operatorsStatus?: 'loading' | 'ready' | 'error'
+  onRetryOperators?: () => void
   /** 現在の担当 ID。無いときは未割り当て扱い。 */
   operatorId?: string | null
   /** 開いているLINEアカウントの ID。前払いのみの印に使う。無いときは印を出さない。 */

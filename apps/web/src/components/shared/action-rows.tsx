@@ -13,7 +13,8 @@ import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { actionIncompleteReason } from '@/components/auto-replies/action-completeness'
 import { newActionKey, type InlineAction } from '@/components/auto-replies/draft-fields'
-import type { ActionOptions } from '../auto-replies/action-options'
+import type { ActionOptions, ActionOptionStatuses } from '../auto-replies/action-options'
+import { actionChoiceAvailability, actionTargetHeading, actionTargetState } from './action-target-heading'
 import styles from './action-rows.module.css'
 
 /*
@@ -29,27 +30,29 @@ const cfg = (a: InlineAction) => (a.config ?? {}) as Record<string, unknown>
 
 export function actionRowTitle(a: InlineAction, o: ActionOptions): string {
   const c = cfg(a)
-  const nameOf = (list: { id: string; name: string }[] | undefined, id: unknown) => (typeof id === 'string' ? list?.find((x) => x.id === id)?.name : undefined)
-  const q = (s?: string) => (s ? `「${s}」` : '')
+  const one = (kind: keyof ActionOptionStatuses, id: unknown, list: readonly { id: string; name: string; status?: string }[] | undefined) =>
+    [actionTargetState(id, typeof id === 'string' ? list?.find((x) => x.id === id) : undefined, o.statuses?.[kind])]
+  const heading = (verb: string, noun: string, kind: keyof ActionOptionStatuses, id: unknown, list: readonly { id: string; name: string; status?: string }[] | undefined) =>
+    actionTargetHeading({ verb, noun, entries: one(kind, id, list) })
   switch (a.actionType) {
     case 'notify_staff':
-      return `担当者へ知らせる${q(nameOf(o.notificationRules, c.notificationRuleId))}`
+      return heading('担当者へ知らせる', '担当者通知', 'notificationRules', c.notificationRuleId, o.notificationRules)
     case 'support_mark':
-      return c.markId ? `対応マークを付ける${q(nameOf(o.marks, c.markId))}` : '対応マークを外す'
+      /* 外すのは markId が null の時だけ。空文字・未設定は選ばれていない。 */
+      return c.markId === null ? '対応マークを外す' : heading('対応マークを付ける', '対応マーク', 'marks', c.markId, o.marks)
     case 'tag': {
-      const ids = Array.isArray(c.tagIds) ? (c.tagIds as string[]) : []
-      const names = ids.map((id) => nameOf(o.tags, id)).filter(Boolean).join('・')
-      return `${c.op === 'remove' ? 'タグを外す' : 'タグを付ける'}${q(names)}`
+      const ids = Array.isArray(c.tagIds) ? c.tagIds : []
+      return actionTargetHeading({ verb: c.op === 'remove' ? 'タグを外す' : 'タグを付ける', noun: 'タグ', entries: ids.map((id) => one('tags', id, o.tags)[0]) })
     }
     case 'scenario':
-      return `${c.op === 'stop' ? 'シナリオを止める' : 'シナリオを始める'}${q(nameOf(o.scenarios, c.scenarioId))}`
+      return heading(c.op === 'stop' ? 'シナリオを止める' : 'シナリオを始める', 'シナリオ', 'scenarios', c.scenarioId, o.scenarios)
     case 'friend_field':
-      return `友だち情報を変える${q(nameOf(o.fields, c.fieldId))}`
+      return heading('友だち情報を変える', '友だち情報欄', 'fields', c.fieldId, o.fields)
     case 'common_var':
-      return `共通情報を変える${q(o.vars.find((v) => v.varKey === c.varKey)?.name)}`
-    case 'send_template': return `テンプレートを送る${q(nameOf(o.templates, c.templateId))}`
-    case 'reminder': return `リマインダを始める${q(nameOf(o.reminders, c.reminderId))}`
-    case 'event_booking': return `イベントに予約する${q(nameOf(o.events, c.eventId))}`
+      return heading('共通情報を変える', '共通情報', 'vars', c.varKey, o.vars.map((v) => ({ id: v.varKey, name: v.name, status: v.status })))
+    case 'send_template': return heading('テンプレートを送る', 'テンプレート', 'templates', c.templateId, o.templates)
+    case 'reminder': return heading('リマインダを始める', 'リマインダ', 'reminders', c.reminderId, o.reminders)
+    case 'event_booking': return heading('イベントに予約する', 'イベント', 'events', c.eventId, o.events)
     case 'send_message': return String(c.content || 'テキストを送る')
     default:
       return ACTION_KINDS.find((k) => k.type === a.actionType)?.label ?? a.actionType
@@ -60,18 +63,18 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const choices: ActionChoice<InlineAction>[] = [
-    { id: 'notify_staff', label: '担当者へ知らせる', disabled: options.targetsLoading, disabledReason: '候補を読み込んでいます', make: () => ({ key: newActionKey(), actionType: 'notify_staff', config: {}, onFailure: 'continue' }),
+    { id: 'notify_staff', label: '担当者へ知らせる', ...actionChoiceAvailability('担当者通知', options.statuses?.notificationRules), make: () => ({ key: newActionKey(), actionType: 'notify_staff', config: {}, onFailure: 'continue' }),
       picker: { title: '担当者通知を選ぶ', items: options.notificationRules ?? [], apply: (action, ids) => ({ ...action, config: { notificationRuleId: ids[0], notificationRuleVersion: options.notificationRules?.find(r => r.id === ids[0])?.version ?? 0 } }) } },
     ...ACTION_KINDS.filter(kind => !kind.feature || visibility.enabled(kind.feature)).map(kind => {
-      const target = kind.type === 'tag' ? { items: options.tags, key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true }
-        : kind.type === 'support_mark' ? { items: options.marks.map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', label: '対応マーク', kind: undefined }
-        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: 'common_var' as EntityKind }
-        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: 'friend_field' as EntityKind }
-        : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind }
-        : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート', kind: 'template' as EntityKind }
-        : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ', kind: 'reminder' as EntityKind }
-        : kind.type === 'event_booking' ? { items: options.events ?? [], key: 'eventId', label: 'イベント', kind: 'event' as EntityKind } : null
-      return { id: kind.type, label: kind.label, icon: kind.icon, disabled: Boolean(target && options.targetsLoading), disabledReason: '候補を読み込んでいます',
+      const target = kind.type === 'tag' ? { items: options.tags.filter(row => row.status !== 'archived'), key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true, lookup: 'tags' as const }
+        : kind.type === 'support_mark' ? { items: options.marks.filter(row => row.status !== 'archived').map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', label: '対応マーク', kind: undefined, lookup: 'marks' as const }
+        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: 'common_var' as EntityKind, lookup: 'vars' as const }
+        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: 'friend_field' as EntityKind, lookup: 'fields' as const }
+        : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind, lookup: 'scenarios' as const }
+        : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート', kind: 'template' as EntityKind, lookup: 'templates' as const }
+        : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ', kind: 'reminder' as EntityKind, lookup: 'reminders' as const }
+        : kind.type === 'event_booking' ? { items: options.events ?? [], key: 'eventId', label: 'イベント', kind: 'event' as EntityKind, lookup: 'events' as const } : null
+      return { id: kind.type, label: kind.label, icon: kind.icon, ...(target ? actionChoiceAvailability(target.label, options.statuses?.[target.lookup]) : {}),
         make: (): InlineAction => ({ key: newActionKey(), actionType: kind.type, config: kind.make(), onFailure: 'continue' }),
         picker: target ? { title: `${target.label}を選ぶ`, kind: target.kind, accountId: selectedAccountId, items: target.items, multiple: target.multiple,
           apply: (action: InlineAction, ids: string[]) => ({ ...action, config: { ...cfg(action), [target.key]: target.multiple ? ids : ids[0] } }) } : undefined,
@@ -92,15 +95,14 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
             options={[{ value: 'continue', label: '次へ進む' }, { value: 'stop', label: 'ここで止める' }]} />
         </div>
         {action.actionType === 'notify_staff' ? <div className={styles.notify}>
-        <EntityPickerField label="通知先" noun="担当者通知" value={String(cfg(action).notificationRuleId ?? '')} items={options.notificationRules ?? []}
-          candidatesStatus={options.targetsLoading ? 'loading' : options.targetsError && !options.notificationRules?.length ? 'error' : 'ready'}
+        <EntityPickerField label="通知先" noun="担当者通知" value={String(cfg(action).notificationRuleId ?? '')} items={options.notificationRules ?? []} candidatesStatus={options.statuses?.notificationRules === 'off' ? undefined : options.statuses?.notificationRules}
           onChange={id => update({ ...action, config: { ...cfg(action), notificationRuleId: id, notificationRuleVersion: options.notificationRules?.find(r => r.id === id)?.version ?? 0 } })} />
         <textarea aria-label="通知の本文" maxLength={2000} className={styles.notifyText} value={String(cfg(action).message ?? '')}
           onChange={event => update({ ...action, config: { ...cfg(action), message: event.target.value } })} />
       </div> : <ActionConfigEditor
         action={{ id: action.key, scenarioId: '', hook: 'step_sent', stepId: null, choiceIndex: null, sortOrder: index, actionType: action.actionType, config: action.config, condition: null, repeatOnRefire: true }}
         tags={options.tags} fields={options.fields} marks={options.marks} scenarios={options.scenarios} vars={options.vars}
-        templates={options.templates} reminders={options.reminders} events={options.events} targetsLoading={options.targetsLoading} targetsFailed={Boolean(options.targetsError)}
+        templates={options.templates} reminders={options.reminders} events={options.events} targetsLoading={options.targetsLoading} statuses={options.statuses}
         onChange={config => update({ ...action, config })} />}</>} />
   </>
 }

@@ -13,6 +13,7 @@ export const FAILURE_MESSAGES: Readonly<Record<string, readonly [code: string, m
   "Auto-reply not found": ["AUTO_REPLY_NOT_FOUND", "自動応答が見つかりません。一覧から開き直してください。"],
   "Automation not found": ["AUTOMATION_NOT_FOUND", "自動化が見つかりません。一覧から開き直してください。"],
   "Bearer token is required": ["BEARER_TOKEN_IS_REQUIRED", "認証情報がありません。ログインし直してください。"],
+  "Booking not found": ["BOOKING_NOT_FOUND", "予約が見つかりません。一覧から開き直してください。"],
   "Broadcast has no line_account_id": ["BROADCAST_HAS_NO_LINE_ACCOUNT_ID", "この配信のLINE公式アカウントが未設定です。設定を確認してください。"],
   "Broadcast has not been sent yet": ["BROADCAST_HAS_NOT_BEEN_SENT_YET", "この配信はまだ送信されていません。配信の状態を確認してください。"],
   "Broadcast is already sent or sending": ["BROADCAST_IS_ALREADY_SENT_OR_SENDING", "この配信は送信中または送信済みです。配信の状態を確認してください。"],

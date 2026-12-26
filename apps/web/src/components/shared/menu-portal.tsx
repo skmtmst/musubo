@@ -1,17 +1,17 @@
 'use client'
 
 import { createPortal } from 'react-dom'
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type HTMLAttributes } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type HTMLAttributes } from 'react'
 import { isImeComposing } from './ime'
-import { OVERLAY_MODAL_OPEN_EVENT, OVERLAY_DEPTH_STEP, OVERLAY_MENU_BASE, OverlayDepthContext, useV8Leave } from './overlay-utils'
+import { OVERLAY_MODAL_OPEN_EVENT, type OverlayModalOpenDetail, OVERLAY_DEPTH_STEP, OVERLAY_MENU_BASE, OverlayDepthContext, OverlayPanelChainContext, useV8Leave } from './overlay-utils'
 import styles from './menu-portal.module.css'
 
 const openPanels: HTMLDivElement[] = []
 const panelAnchors = new WeakMap<HTMLElement, HTMLElement>()
 
 /** bodyへ移した選択欄も、その押し元をたどって現在の窓の内側か確かめる。 */
-function belongsToModal(anchor: HTMLElement | null, modal: Element): boolean {
-  const seen = new Set<HTMLElement>()
+function belongsToModal(anchor: Element | null, modal: Element): boolean {
+  const seen = new Set<Element>()
   while (anchor && !seen.has(anchor)) {
     if (modal.contains(anchor)) return true
     seen.add(anchor)
@@ -20,14 +20,20 @@ function belongsToModal(anchor: HTMLElement | null, modal: Element): boolean {
   }
   return false
 }
+/** 開いた窓が、この面より上に重なっているか（面の押し元がその窓の中に無い）。 */
+function modalAbove(anchor: HTMLElement | null): boolean {
+  const modal = topModal()
+  return Boolean(modal && !belongsToModal(anchor, modal))
+}
 function topModal(): Element | undefined {
   const layer = (el: Element) => {
     let highest = 0
     for (let parent: Element | null = el; parent; parent = parent.parentElement) highest = Math.max(highest, Number(getComputedStyle(parent).zIndex) || 0)
     return highest
   }
+  // 浮かせた面の中の aria-modal の面（受信箱の絞り込みなど）は、面の一部で、上に重なった窓ではない。
   return [...document.querySelectorAll('[aria-modal="true"]')]
-    .filter(el => !el.closest('[hidden],[inert],[aria-hidden="true"],[data-closing]'))
+    .filter(el => !el.closest('[hidden],[inert],[aria-hidden="true"],[data-closing],[data-menu-portal]'))
     .sort((a, b) => layer(a) - layer(b)).at(-1)
 }
 
@@ -41,7 +47,6 @@ export type MenuPortalPlacement = 'down' | 'up'
 export type MenuPortalProps = {
   /** 絞り込みの窓など、開いた面の最初の操作へ焦点を移して戻す。 */
   focusPanel?: boolean
-  keepOpenOnModal?: boolean
   /** 操作メニューの閉じる時間（提案Fは80ms）。候補欄の既定は変えない。 */
   exitDuration?: number
   /** 開いているネイティブ窓の中、またはbodyへ出す。閉じたら何も描かない。 */
@@ -79,12 +84,20 @@ export type MenuPortalProps = {
    */
   className?: string
   /**
+   * className を渡さない時に器が持つ角丸。中の面の角丸と同じ値を選ぶ（器の丸い箱が面の角と影をそろえて切る）。
+   * 既定は card。
+   */
+  radius?: MenuPortalRadius
+  /**
    * Esc で閉じずに別のことをするとき（フォルダを選ぶ欄の「名前を入れる」板から一覧へ戻る）。
    * 渡さなければ Esc は onClose。
    */
   onEscape?: () => void
   children: ReactNode
 }
+
+/** 器の角丸。中の面が使う角丸の値と同じ名前。 */
+export type MenuPortalRadius = 'card' | 'panel' | 'control' | 'menu-item'
 
 export type MenuPortalRect = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width'>
 
@@ -151,12 +164,12 @@ export default function MenuPortal({
   onClose,
   getPositionRect,
   className,
+  radius = 'card',
   onEscape,
   onReady,
   children,
   exitDuration,
   focusPanel = false,
-  keepOpenOnModal = false,
   placement: forcedPlacement,
 }: MenuPortalProps) {
   const leaving = useV8Leave(open, exitDuration)
@@ -167,6 +180,10 @@ export default function MenuPortal({
   const readyRef = useRef(false)
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
+  /* この面の印。中に描いた窓は、この印を添えて開いたことを知らせる。 */
+  const [panelKey] = useState<object>(() => ({}))
+  const outerPanels = useContext(OverlayPanelChainContext)
+  const panelChain = useMemo(() => [...outerPanels, panelKey], [outerPanels, panelKey])
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const escapeRef = useRef(onEscape)
@@ -178,16 +195,20 @@ export default function MenuPortal({
     if (!open) return
     const modal = topModal()
     if (modal && !belongsToModal(anchorRef.current(), modal)) { closeRef.current(); return }
-    const closeForModal = () => { if (!keepOpenOnModal) closeRef.current() }
+    // 面の中に描いた窓（面から開いた別の器の中も含む）では閉じない。閉じると中の欄ごと窓が消える。
+    const closeForModal = (event: Event) => {
+      if ((event as CustomEvent<OverlayModalOpenDetail>).detail?.owners?.includes(panelKey)) return
+      closeRef.current()
+    }
     document.addEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
     return () => document.removeEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
-  }, [open, keepOpenOnModal])
+  }, [open, panelKey])
   const positionRef = useRef(getPositionRect)
   positionRef.current = getPositionRect
 
   const dismissOnEscape = (event: globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)
-      || openPanels.at(-1) !== panelRef.current) return
+      || openPanels.at(-1) !== panelRef.current || modalAbove(anchorRef.current())) return
     event.preventDefault()
     if (escapeRef.current) escapeRef.current()
     else {
@@ -372,7 +393,13 @@ export default function MenuPortal({
        * 重なった器同士は、それぞれ自分の外への押下だけで閉じる。
        */
       const element = target as Partial<HTMLElement>
-      if (typeof element.closest === 'function' && element.closest('[data-menu-portal]')) return
+      const otherPanel = typeof element.closest === 'function' ? element.closest('[data-menu-portal]') : null
+      /* 下にある面（この面を開いた親の面など）の中を押した時は、この面の外側として閉じる。 */
+      if (otherPanel && !(openPanels.indexOf(otherPanel as HTMLDivElement) >= 0 && openPanels.indexOf(otherPanel as HTMLDivElement) < openPanels.indexOf(panel))) return
+      // 面より上に窓が重なっている間の押下は、その窓のもの（面の外側を押したことにしない）。
+      if (modalAbove(anchorRef.current())) return
+      /* 外側の1回の押下で閉じるのは、いちばん上の面だけ（Escape と同じ順）。上の面が閉じた後の押下で次の面が閉じる。 */
+      if (openPanels.at(-1) !== panel) return
       closeRef.current()
     }
     const onKeyDown = dismissOnEscape
@@ -393,14 +420,16 @@ export default function MenuPortal({
     <div
       ref={panelRef}
       // 静的に読める形にする（直書き借金の見張り）。重なりの数字と
-      // 画面端の上限は style へ。見た目（白地・角丸・浮きの影）は子が持つ。
+      // 画面端の上限は style へ。白地と枠は子、浮きの影と角丸は器が持つ（子の影は器の箱に切られるため）。
       // 高さの上限と続きの影だけは器が持つ（子は自分の上限を外す）。
-      className={`fixed min-w-0 ${styles.motion}${className ? ` ${className}` : ''}`}
+      className={`fixed min-w-0 ${styles.motion} ${className ?? styles.floatSurface}`}
       data-menu-portal=""
       data-ready={Boolean(geometry)}
       data-origin={geometry?.origin}
       onKeyDown={event => {
         if (event.key !== 'Escape') return
+        // 面の中から開いた窓（別の場所へ出した窓）の Escape は、その窓に任せる（止めると窓が閉じられない）。
+        if (!panelRef.current?.contains(event.target as Node) || modalAbove(anchorRef.current())) return
         // PortalのReactイベントは元の道具の段へも届く。外のdetails等を一緒に閉じない。
         event.stopPropagation()
         dismissOnEscape(event.nativeEvent)
@@ -412,8 +441,9 @@ export default function MenuPortal({
       // 開く動きの起点（押した角）を部品の CSS が決めるための印。
       data-align={align}
       data-has-more={hasMore ? 'true' : 'false'}
+      data-radius={className ? undefined : radius}
       style={{
-        ...(className && hasMore ? ({ '--menu-portal-more': MORE_SHADOW } as CSSProperties) : null),
+        ...(hasMore ? ({ '--menu-portal-more': MORE_SHADOW } as CSSProperties) : null),
         top: geometry?.top ?? 0,
         left: geometry?.left ?? 0,
         width: geometry?.width,
@@ -424,14 +454,12 @@ export default function MenuPortal({
         maxHeight: geometry?.maxHeight,
         overflowY: 'auto',
         overscrollBehavior: 'contain',
-        // 下に続きがある間だけ下端の影（続きの目印）。
-        // 見た目を器に持たせたとき（className）は、class が --menu-portal-more を重ねる。
-        boxShadow: className ? undefined : hasMore ? MORE_SHADOW : undefined,
+        // 下に続きがある間だけの下端の影（続きの目印）は、class が --menu-portal-more を浮きの影と重ねる。
         // 測る前の一瞬だけ隠す（左上へのちらつき防止）。
         visibility: geometry ? undefined : 'hidden',
       }}
     >
-      <OverlayDepthContext.Provider value={overlayDepth + 1}>{children}</OverlayDepthContext.Provider>
+      <OverlayDepthContext.Provider value={overlayDepth + 1}><OverlayPanelChainContext.Provider value={panelChain}>{children}</OverlayPanelChainContext.Provider></OverlayDepthContext.Provider>
     </div>,
     anchorRef.current()?.closest('dialog[open]') ?? document.body,
   )

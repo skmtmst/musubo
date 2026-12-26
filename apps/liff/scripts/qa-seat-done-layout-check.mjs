@@ -34,7 +34,7 @@ function measure(width) {
 function defects(m, course) {
   const faults = [];
   if (m.overflow) faults.push('横はみ出し');
-  const labels = ['日時', '人数', ...(course ? ['コース'] : []), 'お店', '状態'];
+  const labels = ['日時', '人数', ...(course ? ['コース'] : []), 'アレルギー', 'お店', '状態'];
   if (JSON.stringify(m.rows.map(row => row.label)) !== JSON.stringify(labels)) faults.push('予約内容の行');
   if (m.rows.some(row => row.valueBox.x < row.box.x || row.valueBox.right > row.box.right + 1)) faults.push('値が枠外');
   if (m.rows.some(row => row.lines !== 1)) faults.push('短い値の途中改行');

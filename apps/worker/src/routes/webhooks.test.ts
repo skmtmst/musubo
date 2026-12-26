@@ -238,7 +238,7 @@ beforeEach(() => {
   });
   vi.mocked(finishWebhookInteraction).mockResolvedValue(undefined);
   vi.mocked(listWebhookInteractions).mockResolvedValue({
-    items: [], total: 0, page: 1, limit: 20,
+    items: [], total: 0, page: 1, limit: 20, retryScope: { since: '', before: '', maxRowId: 0, expectedCount: 0, token: '0'.repeat(64) },
     summary: {
       total: 0, outgoing: 0, incoming: 0, succeeded: 0, failed: 0,
       resultUnknown: 0, outgoingFailed: 0, retryable: 0, averageDurationMs: null,
@@ -1429,7 +1429,7 @@ describe('Webhookやり取り記録', () => {
   };
   test('一覧はアカウントを検査し、本文・配送ID・Webhook IDを返さない', async () => {
     vi.mocked(listWebhookInteractions).mockResolvedValue({
-      items: [failedRow], total: 1, page: 1, limit: 20,
+      items: [failedRow], total: 1, page: 1, limit: 20, retryScope: { since: '', before: '', maxRowId: 1, expectedCount: 1, token: '0'.repeat(64) },
       summary: {
         total: 1, outgoing: 1, incoming: 0, succeeded: 0, failed: 1,
         resultUnknown: 0, outgoingFailed: 1, retryable: 1, averageDurationMs: 820,

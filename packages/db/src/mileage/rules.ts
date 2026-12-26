@@ -1,6 +1,8 @@
 import { type SegmentCondition } from '@line-crm/shared';
 import { jstNow } from '../utils.js';
-import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, ensureDefaultMileageProgram } from './program.js';
+import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, ensureDefaultMileageProgram, getAccountRuleVersionMap } from './program.js';
+import { resolveMileageSource } from './source.js';
+import { sqlIdSet } from '../id-queries.js';
 import { type MileageRuleRow, type MileageRuleConditions, type PublishedEarningRuleContent } from './types.js';
 
 
@@ -297,4 +299,77 @@ export async function deleteMileageRule(db: D1Database, id: string): Promise<num
     ).bind(id, id),
   ]);
   return deleted.meta?.changes ?? 0;
+}
+
+/** 固定した版のうち、この出来事で付くルール。全店共通は版を持たないので live を読む。 */
+export async function listPinnedMileageRules(
+  db: D1Database,
+  input: {
+    eventType: string;
+    source: string;
+    lineAccountId: string | null;
+    occurredAt: string;
+    pinned: Record<string, number>;
+  },
+): Promise<MileageRuleRow[]> {
+  const { occurredAt } = input;
+  const resolved: MileageRuleRow[] = [];
+  for (const [ruleId, versionNumber] of Object.entries(input.pinned)) {
+    const row = await resolvePinnedRuleRow(db, { ruleId, versionNumber });
+    if (!row) continue;
+    if (row.program_id !== 'default') continue;
+    if (row.event_type !== input.eventType) continue;
+    if (row.source !== null && row.source !== input.source) continue;
+    if (row.is_active !== 1) continue;
+    // 固定したのは所属ルールだけ。全店共通は下の live 読みで拾う。
+    if (row.line_account_id === null) continue;
+    if (row.line_account_id !== input.lineAccountId) continue;
+    if (row.valid_from !== null && row.valid_from > occurredAt) continue;
+    if (row.valid_until !== null && row.valid_until < occurredAt) continue;
+    resolved.push(row);
+  }
+  const globalsResult = await db
+    .prepare(
+      `SELECT * FROM mileage_rules
+        WHERE program_id = 'default'
+          AND event_type = ?
+          AND (source IS NULL OR source = ?)
+          AND is_active = 1
+          AND line_account_id IS NULL
+          AND (valid_from IS NULL OR valid_from <= ?)
+          AND (valid_until IS NULL OR valid_until >= ?)
+        ORDER BY created_at ASC, id ASC`,
+    )
+    .bind(input.eventType, input.source, occurredAt, occurredAt)
+    .all<MileageRuleRow>();
+  return [...resolved, ...globalsResult.results].sort((a, b) =>
+    a.created_at < b.created_at ? -1
+    : a.created_at > b.created_at ? 1
+    : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+}
+
+/** タグが付いたとき、この店の友だちにマイルを付けるもの（タグ自身の設定とルール）。ECがマイルを持つ店では何も付かない。 */
+export async function listTagMileageGrants(
+  db: D1Database,
+  input: { tagIds: readonly string[]; lineAccountId: string; occurredAt: string },
+): Promise<Array<{ id: string; name: string; line_account_id: string | null }>> {
+  if (await resolveMileageSource(db, input.lineAccountId) === 'ec') return [];
+  const tags = sqlIdSet(input.tagIds);
+  const [rewards, pinned] = await Promise.all([
+    db.prepare(
+      `SELECT id, name FROM tags
+        WHERE id IN (${tags.sql}) AND (mileage_reward > 0 OR referral_mileage_reward > 0)
+        ORDER BY name, id`,
+    ).bind(...tags.binds).all<{ id: string; name: string }>(),
+    getAccountRuleVersionMap(db, input.lineAccountId),
+  ]);
+  const rules = await listPinnedMileageRules(db, {
+    eventType: 'tag_added', source: 'tag', lineAccountId: input.lineAccountId, occurredAt: input.occurredAt, pinned,
+  });
+  return [
+    // タグはこの店のランク設定が使うものなので、この店のものとして返す。
+    ...rewards.results.map((tag) => ({ ...tag, line_account_id: input.lineAccountId })),
+    ...rules.map((rule) => ({ id: rule.id, name: rule.name, line_account_id: rule.line_account_id ?? null })),
+  ];
 }

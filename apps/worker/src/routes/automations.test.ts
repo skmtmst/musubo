@@ -188,6 +188,32 @@ describe('GET /api/automation-runs', () => {
     });
   });
 
+  test.each([
+    ['success', 'add_tag', 'send_message', 'タグを追加。メッセージを送信は送らなかった（ブロック中）'],
+    ['partial', 'add_tag', 'send_message / remove_tag', 'タグを追加。タグを外すは見送り。メッセージを送信は送らなかった（ブロック中）'],
+  ])('ブロック中で送らなかった処理を、送れた物と分けて出す（%s）', async (status, successful, skipped, detail) => {
+    dbMocks.getAutomationExecutionRuns.mockResolvedValue({
+      rows: [runRow({ status, successful_actions: successful, skipped_actions: skipped, blocked_actions: 'send_message' })],
+      total: 1,
+      summary: { total: 1, executed: 1, skipped: 0, failed: 0, most_run_name: null, most_run_count: null },
+    });
+    const res = await setupApp(fakeD1()).request('/api/automation-runs?lineAccountId=acc-1');
+    const body = await res.json() as { data: { items: Array<Record<string, unknown>> } };
+    expect(body.data.items[0]).toMatchObject({ detail, failureReason: null });
+  });
+
+  test('実行の詳細に、送らなかった理由を出す', async () => {
+    dbMocks.getAutomationExecutionRun.mockResolvedValue(runRow({ skipped_actions: 'send_message', blocked_actions: 'send_message' }));
+    dbMocks.getAutomationExecutionRunSteps.mockResolvedValue([{
+      step_key: 's1', action_type: 'send_message', status: 'skipped', attempt_number: 1,
+      error_code: 'friend_not_following', error_message: '内部の文', retry_at: null, started_at: null, completed_at: null,
+    }]);
+    const res = await setupApp(fakeD1()).request('/api/automation-runs/run-1');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: { steps: Array<Record<string, unknown>> } };
+    expect(body.data.steps[0]).toMatchObject({ status: 'skipped', errorMessage: '送らなかった（ブロック中）' });
+  });
+
   /*
    * 「待っています」と「止まっています」を区別する。
    * 運用停止・機能無効で claim できない実行は queued のまま残るが、

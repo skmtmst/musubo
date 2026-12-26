@@ -192,3 +192,16 @@ test.each(['付ける', '外す'])('行操作で共通タグを%sことができ
   fireEvent.click(screen.getByRole('button', { name: action, exact: true }))
   await waitFor(() => expect(action === '付ける' ? mocks.addTag : mocks.removeTag).toHaveBeenCalledWith('friend', 'common'))
 })
+
+test('行操作で選択後に候補が手動不可へ更新されたら選択を解除して付与を止める', async () => {
+  const view = render(<SingleFriendActions friendId="friend" friendName="確認用" accountId="shop" tags={tags} initialAction="tag" onDone={() => {}} />)
+  const dialog = await open()
+  fireEvent.click(dialog.getByRole('checkbox', { name: '来店', exact: true }))
+  fireEvent.click(dialog.getByRole('button', { name: '選択する（1件）' }))
+  expect((screen.getByRole('button', { name: '付ける', exact: true }) as HTMLButtonElement).disabled).toBe(false)
+
+  view.rerender(<SingleFriendActions friendId="friend" friendName="確認用" accountId="shop" tags={tags.map(tag => tag.id === 'manual' ? { ...tag, manualAssignmentAllowed: false } : tag)} initialAction="tag" onDone={() => {}} />)
+  await waitFor(() => expect((screen.getByRole('button', { name: '付ける', exact: true }) as HTMLButtonElement).disabled).toBe(true))
+  fireEvent.click(screen.getByRole('button', { name: '付ける', exact: true }))
+  expect(mocks.addTag).not.toHaveBeenCalled()
+})

@@ -34,12 +34,7 @@
 }
 
 .sortBox {
-  width: var(--tpl-sb-sort-w);
   flex-shrink: 0;
-}
-
-.sortBox :global(*) {
-  max-width: 100%;
 }
 
 .stack {
