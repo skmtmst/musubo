@@ -674,8 +674,12 @@ export default function StoreDeviceIntakeDrawer({
                 grow
                 selected={kind === 'phone'}
                 onClick={() => {
+                  if (kind === 'phone') return
                   setKind('phone')
                   setNotifyLine(false)
+                  setNameMissingError(false)
+                  setSubmitError('')
+                  saveErrors.reset()
                 }}
               >
                 <Phone size={16} aria-hidden="true" />
@@ -685,10 +689,14 @@ export default function StoreDeviceIntakeDrawer({
                 grow
                 selected={kind === 'walk_in'}
                 onClick={() => {
+                  if (kind === 'walk_in') return
                   setKind('walk_in')
                   setDateYmd(todayYmd)
                   setShowCustomDate(false)
                   setNotifyLine(false)
+                  setNameMissingError(false)
+                  setSubmitError('')
+                  saveErrors.reset()
                 }}
               >
                 <UserRoundPlus size={16} aria-hidden="true" />
@@ -970,7 +978,7 @@ export default function StoreDeviceIntakeDrawer({
             htmlFor="store-device-intake-name"
             required={kind === 'phone'}
             optionalText={kind === 'phone' ? undefined : '任意（空欄時はウォークイン）'}
-            error={nameMissingError ? 'お名前を入力してください。' : undefined}
+            error={kind === 'phone' && nameMissingError ? 'お名前を入力してください。' : undefined}
           >
             <SaveErrorField names={['customerName', 'customer_name']}>
               <TextField
@@ -978,7 +986,7 @@ export default function StoreDeviceIntakeDrawer({
                 id="store-device-intake-name"
                 type="text"
                 presentation="touch"
-                invalid={nameMissingError}
+                invalid={kind === 'phone' && nameMissingError}
                 placeholder={kind === 'walk_in' ? 'お名前（省略時はウォークイン）' : 'お名前を入力'}
                 value={customerName}
                 onChange={(event) => {
