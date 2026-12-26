@@ -1163,7 +1163,8 @@ export type {
   TenantDataPurgeAuditInput, TenantRetention,
 } from './tenant-data-retention';
 export {
-  PURGE_CYCLE_BREAKS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, orderPurgeTables, purgeKeepReferencedCondition,
+  GLOBAL_CASCADE_DECISIONS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES,
+  orderPurgeTables, purgeKeepReferencedCondition,
   purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, tenantScopeCondition,
 } from './data-retention-tables';
 export type {

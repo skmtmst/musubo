@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  GLOBAL_CASCADE_DECISIONS,
+  R2_KEY_REFERENCE_COLUMNS,
+  RETENTION_FOREIGN_KEYS,
   RETENTION_R2_KEY_COLUMNS,
   RETENTION_TABLES,
   purgeTablesChildFirst,
@@ -257,6 +260,27 @@ describe('画像(R2)の鍵を持つ列', () => {
       expect(schemaTables.has(table), `${table} が bootstrap.sql に無い`).toBe(true);
       expect(columnsOf(table).has(column), `${table}.${column} が無い`).toBe(true);
       expect(RETENTION_TABLES[table]).toBeDefined();
+    }
+  });
+
+  it('同じ鍵を使う行を確かめる列が bootstrap.sql に実在する', () => {
+    for (const { table, column } of R2_KEY_REFERENCE_COLUMNS) {
+      expect(columnsOf(table).has(column), `${table}.${column} が無い`).toBe(true);
+    }
+  });
+
+  it('削除対象の表を連鎖削除で指す基盤の表は、残すか消すかを1表ずつ決めてある', () => {
+    // 決めていない基盤の表が増えたら、ここで落とす。残すか消すかを書いてから足す。
+    const cascading = new Set(RETENTION_FOREIGN_KEYS
+      .filter((edge) => edge.onDelete === 'CASCADE'
+        && RETENTION_TABLES[edge.child]?.category === 'global'
+        && RETENTION_TABLES[edge.parent]?.category === 'purge')
+      .map((edge) => edge.child));
+    expect([...cascading].sort()).toEqual(Object.keys(GLOBAL_CASCADE_DECISIONS).sort());
+    expect(GLOBAL_CASCADE_DECISIONS.platform_admins.keep).toBe(true);
+    expect(GLOBAL_CASCADE_DECISIONS.platform_admin_invites.keep).toBe(true);
+    for (const [table, decision] of Object.entries(GLOBAL_CASCADE_DECISIONS)) {
+      expect(decision.reason.length, `${table} の理由`).toBeGreaterThan(0);
     }
   });
 

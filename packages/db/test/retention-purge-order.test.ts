@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  GLOBAL_CASCADE_DECISIONS,
   PURGE_CYCLE_BREAKS,
   RETENTION_FOREIGN_KEYS,
   RETENTION_TABLES,
@@ -106,18 +107,35 @@ describe('削除の順番を外部キーから作る', () => {
 });
 
 describe('まだ指されている行を残す条件', () => {
-  it('残す記録が指す行は、拒む外部キーでも連鎖で消す外部キーでも残す', () => {
+  it('残す記録・残すと決めた基盤の表・行を残し得る子が指す行は、拒む外部キーでも連鎖で消す外部キーでも残す', () => {
+    // 子は親より先に消し終えている。親を消す時にまだ残っている子は、子が残すと決めた行か別の統括の行なので、
+    // 連鎖で消すと残す記録が2段先で消えたり、別の統括の行が消えたりする。
     const missing: string[] = [];
     for (const edge of schemaEdges) {
       if (!isPurge(edge.parent) || edge.child === edge.parent || isBreak(edge)) continue;
       const category = RETENTION_TABLES[edge.child]?.category;
+      const scope = RETENTION_TABLES[edge.child]?.scope;
+      const tiedToParent = !!scope && edge.columns.length === 1 && scope.column === edge.columns[0]
+        && ((scope.by === 'parent' && scope.parent === edge.parent) || (scope.by === 'lineAccount' && edge.parent === 'line_accounts'));
+      const childMayRemain = category === 'retain'
+        || (category === 'global' && (GLOBAL_CASCADE_DECISIONS[edge.child]?.keep ?? true))
+        || (category === 'purge' && (edge.child === 'forms' || purgeKeepReferencedCondition(edge.child) !== '' || !tiedToParent));
       const keeps = ['NO ACTION', 'RESTRICT', 'SET DEFAULT'].includes(edge.onDelete)
-        || (edge.onDelete === 'CASCADE' && category === 'retain');
+        || (edge.onDelete === 'CASCADE' && childMayRemain);
       const condition = purgeKeepReferencedCondition(edge.parent);
       const present = condition.includes(`FROM ${edge.child} AS purge_ref WHERE ${edge.columns.map((column) => `purge_ref.${column} =`)[0]}`);
       if (keeps !== present) missing.push(`${edge.child}.${edge.columns.join(',')} -> ${edge.parent} (${edge.onDelete}, ${category})`);
     }
     expect(missing).toEqual([]);
+  });
+
+  it('担当者は、代理ログインの記録・運営マスター・その招待が指す間は残し、ログイン中の印では残さない', () => {
+    const condition = purgeKeepReferencedCondition('staff_members');
+    expect(condition).toContain('FROM impersonation_sessions AS purge_ref');
+    expect(condition).toContain('FROM platform_admins AS purge_ref');
+    expect(condition).toContain('FROM platform_admin_invites AS purge_ref');
+    expect(condition).not.toContain('FROM admin_sessions AS purge_ref');
+    expect(purgeKeepReferencedCondition('line_accounts')).not.toContain('FROM booking_payment_connections AS purge_ref');
   });
 
   it('全ての消す表で、条件を足しても SQLite が受け付け、統括IDの ? は増えない', () => {

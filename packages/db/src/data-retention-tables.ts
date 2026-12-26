@@ -244,14 +244,71 @@ export function purgeTablesChildFirst(): string[] {
   return orderPurgeTables(tables, edges);
 }
 
-/** その表の行を、別の行がまだ指していて消すと拒まれる/残す記録が消える外部キー。 */
+/**
+ * 基盤の表（global）のうち、削除対象の表を ON DELETE CASCADE で指している物の扱い。
+ * keep: true  … 親を消すと基盤の記録が連鎖で消えるので、指されている親の行を残す。
+ * keep: false … 退会した統括の担当者・店だけの物（ログインの記録・外部接続の情報）なので、親と一緒に消えてよい。
+ * ここに無い基盤の表は残す扱いにする。新しく増えたら data-retention-tables.test.ts が落ちるので、決めてから足す。
+ */
+export const GLOBAL_CASCADE_DECISIONS: Readonly<Record<string, { keep: boolean; reason: string }>> = {
+  platform_admins: { keep: true, reason: '運営マスターの記録。統括を退会しても運営の権限と履歴は残す' },
+  platform_admin_invites: { keep: true, reason: '運営マスターの招待の記録。運営の記録なので残す' },
+  admin_sessions: { keep: false, reason: '担当者のログイン中の印。担当者を消すなら一緒に消えてよい' },
+  admin_two_factor_challenges: { keep: false, reason: '担当者の2段階確認の途中の印。短い間だけ使う' },
+  auth_step_up_attempts: { keep: false, reason: '担当者の再確認の試行回数。短い間だけ使う' },
+  booking_payment_connections: { keep: false, reason: '退会した店の Stripe 接続の情報。店を消すなら接続も消す' },
+  booking_stripe_connect_states: { keep: false, reason: '退会した店の Stripe 接続の手続き中の印' },
+};
+
+/**
+ * 子の行が親と同じ統括の物だと、紐づけの列から決まる外部キーか。
+ * そうでない子（統括の列で別に決まる物など）は、別の統括の行が親を指していることがある。
+ */
+function childBoundToParent(edge: RetentionForeignKey): boolean {
+  const scope = RETENTION_TABLES[edge.child]?.scope;
+  if (!scope || edge.columns.length !== 1 || scope.column !== edge.columns[0]) return false;
+  if (scope.by === 'parent') return scope.parent === edge.parent && scope.parentColumn === edge.parentColumns[0];
+  if (scope.by === 'lineAccount') return edge.parent === 'line_accounts' && edge.parentColumns[0] === 'id';
+  return false;
+}
+
+const keepingCache = new Map<string, RetentionForeignKey[]>();
+const keepingInProgress = new Set<string>();
+
+/** 削除対象の表が、消す時にも行を残すことがあるか（残す条件がある・統括をまたいで使い回す）。 */
+function purgeTableMayKeepRows(table: string): boolean {
+  if (table === 'forms') return true;
+  // 読みかけの表（輪）は残すことがある扱いにする（残しすぎの側へ倒す）。
+  if (keepingInProgress.has(table)) return true;
+  return keepingReferences(table).length > 0;
+}
+
+/**
+ * 親を ON DELETE CASCADE で指す子の行が、親を消す時にまだ残っているかもしれないか。
+ * 子は先に消し終えているので、残っているのは子が残すと決めた行か、別の統括の行。
+ * それを親の連鎖で消すと、残すはずの記録（2段先の監査など）や別の統括の行が消える。
+ */
+function cascadeChildMayRemain(edge: RetentionForeignKey): boolean {
+  const category = RETENTION_TABLES[edge.child]?.category;
+  if (category === 'retain') return true;
+  if (category === 'global') return GLOBAL_CASCADE_DECISIONS[edge.child]?.keep ?? true;
+  if (category !== 'purge') return true;
+  return purgeTableMayKeepRows(edge.child) || !childBoundToParent(edge);
+}
+
+/** その表の行を、別の行がまだ指していて消すと拒まれる/残す記録や別の統括の行が連鎖で消える外部キー。 */
 function keepingReferences(table: string): RetentionForeignKey[] {
-  return edgesPointingAt(table).filter((edge) => {
+  const known = keepingCache.get(table);
+  if (known) return known;
+  keepingInProgress.add(table);
+  const found = edgesPointingAt(table).filter((edge) => {
     if (isCycleBreak(edge)) return false;
     if (edge.onDelete === 'NO ACTION' || edge.onDelete === 'RESTRICT' || edge.onDelete === 'SET DEFAULT') return true;
-    // 残す記録（監査・支払・審査）を親の連鎖で消さない。
-    return edge.onDelete === 'CASCADE' && edge.child !== table && RETENTION_TABLES[edge.child]?.category === 'retain';
+    return edge.onDelete === 'CASCADE' && edge.child !== table && cascadeChildMayRemain(edge);
   });
+  keepingInProgress.delete(table);
+  keepingCache.set(table, found);
+  return found;
 }
 
 /**
@@ -368,4 +425,18 @@ export const RETENTION_R2_KEY_COLUMNS: ReadonlyArray<{ table: string; column: st
   { table: 'nen_photo_submissions', column: 'public_r2_key' },
   { table: 'rich_menu_pages', column: 'image_r2_key' },
   { table: 'rt_inbound_emails', column: 'r2_key' },
+];
+
+/**
+ * 画像の実体（R2）の鍵が入る列の全部。退会後の削除は、行を消す前にこの列を読み、
+ * 消す行のほかに同じ鍵を使う行が残っていない鍵だけを R2 から消す。
+ * RETENTION_R2_KEY_COLUMNS に加えて、鍵を写して持つ列（写真の確認の控え・公開の元）も入れる。
+ * 写した側の行が最後の使い手になった時も、その行を消す時に画像を消すため。
+ */
+export const R2_KEY_REFERENCE_COLUMNS: ReadonlyArray<{ table: string; column: string }> = [
+  ...RETENTION_R2_KEY_COLUMNS,
+  { table: 'photo_safety_rechecks', column: 'original_key' },
+  { table: 'photo_safety_rechecks', column: 'review_key' },
+  { table: 'photo_safety_rechecks', column: 'public_key' },
+  { table: 'hq_media_publications', column: 'source_key' },
 ];
