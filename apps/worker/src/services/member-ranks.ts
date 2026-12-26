@@ -1,6 +1,7 @@
 import { jstDate as japanDate } from '@line-crm/shared';
 import {assertChanged,clearAssertions} from '../features/booking/booking-series/index.js';
 import {GapError} from './gap-common.js';
+import {walletRowScopeSql} from '@line-crm/db';
 export type RankTier={id:string;name:string;threshold:number;mileMultiplier:number;tagId?:string;benefitDescriptions?:string[];couponCode?:string|null;upgradeMessages?:Array<{type:"text";text:string}>;downgradeMessages?:Array<{type:"text";text:string}>};
 export async function rankProgram(db:D1Database,a:string){
  const p=await db.prepare('SELECT * FROM member_rank_programs WHERE account_id=?').bind(a).first<Record<string,unknown>>();
@@ -12,7 +13,7 @@ export async function rankPreview(db:D1Database,a:string,program?:Awaited<Return
  const since=new Date(now);since.setUTCMonth(since.getUTCMonth()-p.windowMonths);
  const sql=p.metric==='visits'?`SELECT b.friend_id,COUNT(*) score FROM bookings b WHERE b.line_account_id=? AND julianday(b.starts_at)>=julianday(?) AND julianday(b.starts_at)<=julianday(?) AND b.status NOT IN('cancelled','rejected','no_show') AND (SELECT kind FROM booking_visit_marks v WHERE v.booking_id=b.id ORDER BY julianday(marked_at) DESC,v.id DESC LIMIT 1)='visited' GROUP BY b.friend_id`:
  p.metric==='amount'?`SELECT friend_id,SUM(MAX(0,total_amount_minor-COALESCE(refunded_amount_minor,0))) score FROM ec_orders WHERE line_account_id=? AND normalized_status='current' AND currency='JPY' AND julianday(ordered_at)>=julianday(?) AND julianday(ordered_at)<=julianday(?) GROUP BY friend_id`:
- `SELECT l.beneficiary_friend_id friend_id,SUM(l.amount) score FROM mileage_ledger l JOIN friends f ON f.id=l.beneficiary_friend_id WHERE f.line_account_id=? AND l.status='available' AND l.entry_type IN('grant','reversal') AND julianday(l.occurred_at)>=julianday(?) AND julianday(l.occurred_at)<=julianday(?) GROUP BY l.beneficiary_friend_id`;
+ `SELECT f.id friend_id,SUM(l.amount) score FROM friends f JOIN mileage_ledger l ON ${walletRowScopeSql('l','f.user_id','f.id')} JOIN friends bf ON bf.id=l.beneficiary_friend_id AND bf.line_account_id=f.line_account_id WHERE f.line_account_id=? AND l.status='available' AND l.entry_type IN('grant','reversal') AND julianday(l.occurred_at)>=julianday(?) AND julianday(l.occurred_at)<=julianday(?) GROUP BY f.id`;
  const scores=(await db.prepare(sql).bind(a,since.toISOString(),now.toISOString()).all<{friend_id:string;score:number}>()).results;
  const scoreMap=new Map(scores.map(s=>[s.friend_id,s.score]));
  const friends=(await db.prepare('SELECT f.id,r.tier_id,r.downgrade_due_at,t.threshold current_threshold FROM friends f LEFT JOIN member_ranks r ON r.friend_id=f.id AND r.account_id=f.line_account_id LEFT JOIN member_rank_tiers t ON t.id=r.tier_id AND t.account_id=r.account_id WHERE f.line_account_id=? ORDER BY f.id').bind(a).all<{id:string;tier_id:string|null;downgrade_due_at:string|null;current_threshold:number|null}>()).results;
