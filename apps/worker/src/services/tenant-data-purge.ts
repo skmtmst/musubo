@@ -4,13 +4,13 @@ import {
   markExpiredTrialRetentionAnchors,
   markTenantDataPurged,
   PURGE_CYCLE_BREAKS,
+  R2_KEY_REFERENCE_COLUMNS,
   purgeKeepReferencedCondition,
   purgeTableReferencesItself,
   purgeTablesChildFirst,
   recordTenantDataPurgeAudit,
   recordAuditEvent,
   retentionCutoff,
-  RETENTION_R2_KEY_COLUMNS,
   tenantDueForPurgeCondition,
   tenantScopeCondition,
   toJstString,
@@ -64,7 +64,7 @@ const GUARDED_PURGE_TABLES = new Set([
 ]);
 
 /** 表ごとのR2鍵の列。1つの表に複数列ある場合もまとめて扱う。 */
-const R2_KEY_COLUMNS_BY_TABLE = RETENTION_R2_KEY_COLUMNS.reduce<Record<string, string[]>>(
+const R2_KEY_COLUMNS_BY_TABLE = R2_KEY_REFERENCE_COLUMNS.reduce<Record<string, string[]>>(
   (acc, entry) => {
     (acc[entry.table] ??= []).push(entry.column);
     return acc;
@@ -118,6 +118,29 @@ const DELETE_GUARD_CODES: ReadonlyArray<[string, string]> = [
 
 /** 文を流すその時点で、統括がまだ削除の対象か。`?` は統括ID・今の時刻・保存期限の境目。 */
 const STILL_DUE = ` AND EXISTS (SELECT 1 FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')})`;
+
+/** 条件を OR で二分木に組む。D1 の式の深さの上限に当てない。 */
+function anyOf(terms: string[]): string {
+  if (terms.length === 1) return terms[0];
+  const half = Math.ceil(terms.length / 2);
+  return `(${anyOf(terms.slice(0, half))} OR ${anyOf(terms.slice(half))})`;
+}
+
+/**
+ * 渡した鍵のうち、今回消す行（同じ表の rowid）のほかに、まだどこかの行が使っている物を返す文。
+ * `?` は2つで、鍵の JSON 配列と、今回消す行の JSON（[{r: rowid, ...}]）。
+ * 残す記録（retain）・ほかの統括の行も含めて、鍵の列を持つ全ての表を見る。
+ */
+function keysStillUsedSql(table: string): string {
+  const terms = R2_KEY_REFERENCE_COLUMNS.map(({ table: other, column }) => {
+    const self = other === table ? ` AND purge_other.rowid NOT IN (SELECT r FROM purge_picked)` : '';
+    return `k IN (SELECT purge_other.${column} FROM ${other} purge_other
+      WHERE purge_other.${column} IN (SELECT k FROM purge_key_use)${self})`;
+  });
+  return `WITH purge_key_use(k) AS (SELECT DISTINCT value FROM json_each(?)),
+    purge_picked(r) AS (SELECT json_extract(value, '$.r') FROM json_each(?))
+    SELECT k FROM purge_key_use WHERE ${anyOf(terms)}`;
+}
 
 function deleteFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
@@ -260,63 +283,65 @@ async function purgeOneTenant(
         break;
       }
 
-      // 行を消す前に、同じ行のR2鍵を読んで画像の実体を消す。
-      // 読む順と消す順を rowid で揃えるので、両者は必ず同じ行を指す。
+      // 消す行の選び方。画像の鍵を持つ表は、先に読んで画像を片付けた行だけを rowid と鍵で指して消す。
+      // 同時に走った別の削除が先に行を消していても、画像を消していない別の行には届かない。
+      let pick: RowPick = {
+        sql: `SELECT ${table}.rowid FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?`,
+        params: [...tenantParams, chunk],
+      };
+      let picked = 0;
       let r2DeletedBeforeFailure = 0;
       if (keyColumns.length > 0) {
-        const objects = await deleteR2Objects(env, table, condition, keyColumns, tenantParams, chunk);
-        out.deletedObjects += objects.deleted;
-        r2DeletedBeforeFailure = objects.deleted;
-        out.failedObjects += objects.failed;
-        if (objects.failed > 0) {
+        const step = await removeImagesFirst(env, table, condition, keyColumns, tenantParams, [tenant.id, now, cutoff], chunk);
+        out.deletedObjects += step.deleted;
+        r2DeletedBeforeFailure = step.deleted;
+        if (step.kind === 'empty') break;
+        if (step.kind === 'stop') {
           // 画像を消せないまま行を消すと、鍵の記録が無くなって二度と消せない。
           // 行と親への参照を残して止め、次の回に同じ所からやり直す。止めたことは件数と理由だけ監査に残す。
+          // 途中で契約に戻った時は失敗ではないので、理由を付けずに止めるだけにする。
           out.finished = false;
-          out.failure = {
-            table,
-            failureCode: env.IMAGES ? 'r2_delete_failed' : 'r2_unavailable',
-            r2DeletedBeforeFailure: 0,
-            failedObjects: objects.failed,
-          };
+          out.failedObjects += step.failedObjects;
+          if (step.failureCode) {
+            out.failure = {
+              table,
+              failureCode: step.failureCode,
+              r2DeletedBeforeFailure: 0,
+              ...(step.failedObjects > 0 ? { failedObjects: step.failedObjects } : {}),
+            };
+          }
           break tables;
         }
+        pick = step.pick;
+        picked = step.rows;
       }
 
       let deleted: D1Result;
       try {
-        const statement = env.DB.prepare(
-          `DELETE FROM ${table}
-            WHERE rowid IN (
-              SELECT ${table}.rowid FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?
-            )`,
-        ).bind(...tenantParams, chunk);
+        const statement = env.DB.prepare(`DELETE FROM ${table} WHERE rowid IN (${pick.sql})`).bind(...pick.params);
         const cycleClears = PURGE_CYCLE_BREAKS.filter((cut) => cut.table === table && cut.clear);
         const batch: D1PreparedStatement[] = [];
         if (GUARDED_PURGE_TABLES.has(table)) {
           batch.push(env.DB.prepare(`INSERT INTO tenant_purge_guard (tenant_id, table_name)
-            VALUES ((SELECT id FROM tenants WHERE id = ? AND data_purged_at IS NULL
-              AND (plan_status = 'canceled' OR (plan_status = 'trialing' AND trial_ends_at IS NOT NULL AND trial_ends_at < ?))
-              AND (purge_requested_at IS NOT NULL OR (retention_anchor_at IS NOT NULL AND retention_anchor_at < ?))), ?)`)
-            .bind(tenant.id, now, retentionCutoff(now), table));
+            VALUES ((SELECT id FROM tenants WHERE id = ? AND ${tenantDueForPurgeCondition()}), ?)`)
+            .bind(tenant.id, now, cutoff, table));
         }
         if (table === 'media') {
           // media の CASCADE は画像を先に消すため、参照も同時に外す。
           batch.push(env.DB.prepare(`UPDATE banner_generations SET reference_image_id = NULL
             WHERE tenant_id = ? AND reference_image_id IN (
               SELECT id FROM banner_images WHERE tenant_id = ? AND media_id IN (
-                SELECT media.id FROM media WHERE ${condition} ORDER BY media.rowid LIMIT ?
+                SELECT media.id FROM media WHERE media.rowid IN (${pick.sql})
               )
-            )`).bind(tenant.id, tenant.id, ...tenantParams, chunk));
+            )`).bind(tenant.id, tenant.id, ...pick.params));
         }
         for (const cut of cycleClears) {
           // 対象の版だけ参照を外し、削除と同じ batch で確定する。
           for (const column of cut.columns) {
             batch.push(env.DB.prepare(`UPDATE ${cut.referrer} SET ${column} = NULL
               WHERE ${cut.clear} AND ${column} IN (
-                SELECT ${table}.id FROM ${table} WHERE ${table}.rowid IN (
-                  SELECT ${table}.rowid FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?
-                )
-              )`).bind(tenant.id, ...tenantParams, chunk));
+                SELECT ${table}.id FROM ${table} WHERE ${table}.rowid IN (${pick.sql})
+              )`).bind(tenant.id, ...pick.params));
           }
         }
         batch.push(statement);
@@ -341,6 +366,16 @@ async function purgeOneTenant(
         byTable[table] = (byTable[table] ?? 0) + changes;
         out.deletedRows += changes;
         remaining -= changes;
+      }
+      if (keyColumns.length > 0) {
+        // 読んだ行が残っている＝読んだ後に別の削除が先に片付けた・鍵が変わった・指されるようになった。
+        // 1行も消せなければ、この回はここで止めて次の回に読み直す（同じ所を回り続けない）。
+        if (changes === 0) {
+          out.finished = false;
+          break tables;
+        }
+        if (changes < picked || picked === chunk || peelsInLayers) continue;
+        break;
       }
       // 上限ちょうどで切れた場合も、次の回が同じ表をもう一度見る。
       if (changes === 0 || (changes < chunk && !peelsInLayers)) break;
@@ -389,34 +424,88 @@ async function purgeOneTenant(
   return out;
 }
 
-async function deleteR2Objects(
+interface RowPick {
+  /** 消す行の rowid を返す SELECT。 */
+  sql: string;
+  params: unknown[];
+}
+
+type ImageStep =
+  | { kind: 'empty'; deleted: 0 }
+  | { kind: 'ready'; rows: number; pick: RowPick; deleted: number }
+  | { kind: 'stop'; failureCode?: string; failedObjects: number; deleted: 0 };
+
+/**
+ * 消す行を読み、その行だけが使っている画像を R2 から消す。行はまだ消さない。
+ *
+ * - 同じ鍵をほかの行（残す記録・ほかの統括の行・同じ表の残る行）が使っていれば、その鍵は消さない。
+ *   行は消してよい。最後に使う行を消す時に、その行の削除が画像を消す。
+ * - 使われているかを確かめる問い合わせが失敗したら、何も消さずに止める。
+ * - 消す直前に、統括がまだ削除の対象かをもう一度確かめる。
+ * 返す pick は、読んだ行を rowid と鍵の値で指す。鍵が変わった行・別の削除が先に片付けた行は選ばれない。
+ */
+async function removeImagesFirst(
   env: TenantDataPurgeEnv,
   table: string,
   condition: string,
   columns: string[],
   params: unknown[],
+  dueParams: unknown[],
   chunk: number,
-): Promise<{ deleted: number; failed: number }> {
+): Promise<ImageStep> {
   const selected = await env.DB
     .prepare(
-      `SELECT ${columns.map((column) => `${table}.${column}`).join(', ')}
+      `SELECT ${table}.rowid AS purge_rowid, ${columns.map((column) => `${table}.${column}`).join(', ')}
          FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?`,
     )
     .bind(...params, chunk)
-    .all<Record<string, string | null>>();
+    .all<Record<string, string | number | null>>();
+  const rows = selected.results ?? [];
+  if (rows.length === 0) return { kind: 'empty', deleted: 0 };
 
-  const keys = [...new Set((selected.results ?? [])
+  // 変数の数を増やさないよう、読んだ行は1つの JSON にまとめて渡す（1文の ? は鍵の数によらず一定）。
+  const pickedJson = JSON.stringify(rows.map((row) => {
+    const entry: Record<string, unknown> = { r: row.purge_rowid };
+    columns.forEach((column, index) => { entry[`k${index}`] = row[column] ?? null; });
+    return entry;
+  }));
+  const keyMatch = columns.map((column, index) => `${table}.${column} IS json_extract(purge_pick.value, '$.k${index}')`);
+  const pick: RowPick = {
+    sql: `SELECT ${table}.rowid FROM ${table} JOIN json_each(?) AS purge_pick ON ${table}.rowid = json_extract(purge_pick.value, '$.r')
+      WHERE ${keyMatch.join(' AND ')} AND ${condition}`,
+    params: [pickedJson, ...params],
+  };
+
+  const keys = [...new Set(rows
     .flatMap((row) => columns.map((column) => row[column]))
     .filter((key): key is string => typeof key === 'string' && key.length > 0))];
-  if (keys.length === 0) return { deleted: 0, failed: 0 };
-  if (!env.IMAGES) return { deleted: 0, failed: keys.length };
+  if (keys.length === 0) return { kind: 'ready', rows: rows.length, pick, deleted: 0 };
+  if (!env.IMAGES) return { kind: 'stop', failureCode: 'r2_unavailable', failedObjects: keys.length, deleted: 0 };
+
+  let inUse: Set<string>;
+  try {
+    const used = await env.DB.prepare(keysStillUsedSql(table)).bind(JSON.stringify(keys), pickedJson).all<{ k: string }>();
+    inUse = new Set((used.results ?? []).map((row) => row.k));
+  } catch {
+    logger.error('tenant_data_purge.r2_key_check_failed');
+    return { kind: 'stop', failureCode: 'r2_check_failed', failedObjects: 0, deleted: 0 };
+  }
+  const unused = keys.filter((key) => !inUse.has(key));
+  if (unused.length === 0) return { kind: 'ready', rows: rows.length, pick, deleted: 0 };
+
+  // R2 と DB は一緒に確定できない。消す直前に、統括がまだ削除の対象かをもう一度確かめる。
+  const due = await env.DB
+    .prepare(`SELECT 1 AS due FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')}`)
+    .bind(...dueParams)
+    .first();
+  if (!due) return { kind: 'stop', failedObjects: 0, deleted: 0 };
 
   try {
-    await env.IMAGES.delete(keys);
-    return { deleted: keys.length, failed: 0 };
-  } catch (error) {
+    await env.IMAGES.delete(unused);
+  } catch {
     // 呼び出し側が媒体・添付の行と鍵を保持し、次回の削除へ回す。
-    logger.error("tenant_data_purge.delete_r2_objects_failed");
-    return { deleted: 0, failed: keys.length };
+    logger.error('tenant_data_purge.delete_r2_objects_failed');
+    return { kind: 'stop', failureCode: 'r2_delete_failed', failedObjects: unused.length, deleted: 0 };
   }
+  return { kind: 'ready', rows: rows.length, pick, deleted: unused.length };
 }

@@ -219,9 +219,10 @@ describe('外部キー1本ずつの親子を、退会した統括から最後ま
     expect(otherKeysLost).toEqual([]);
 
     // 退会した統括: 残す記録は全部残る。消す表の行は、残す理由（まだ指されている）が無ければ全部消える。
+    // 連鎖で消す外部キーでも、指している子の行が残っていれば親を残す理由になる（子の行も同じ確かめを受ける）。
     const keepEdges = (table: string) => RETENTION_FOREIGN_KEYS.filter((edge) => edge.parent === table
       && (['NO ACTION', 'RESTRICT', 'SET DEFAULT'].includes(edge.onDelete)
-        || (edge.onDelete === 'CASCADE' && edge.child !== table && RETENTION_TABLES[edge.child]?.category === 'retain')));
+        || (edge.onDelete === 'CASCADE' && edge.child !== table)));
     const leftovers: string[] = [];
     const kept: Record<string, number> = {};
     for (const row of seeder.rows.filter((entry) => entry.tenant.startsWith('ended-'))) {

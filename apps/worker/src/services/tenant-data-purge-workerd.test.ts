@@ -81,3 +81,54 @@ it('workerd の D1 でも、分析・レッスン会員・紹介者・訂正の�
   expect(await count('line_accounts', 'tenant_id = ?', 'ended')).toBe(0);
   expect([...objects]).toEqual(['imagemaps/active.png']);
 }, 180_000);
+
+it('workerd の D1 でも、共有の画像・残す監査記録・運営マスターを残し、1文の長さと変数の数は上限の内に収まる', async () => {
+  await seed('ended2', 'canceled', '2026-01-01T00:00:00+09:00');
+  await seed('active2', 'active', null);
+  await db.batch([
+    db.prepare(`INSERT INTO staff_members (id, name, role, api_key, tenant_id) VALUES ('s-ended2', '作り物の担当', 'admin', 'key-s-ended2', 'ended2')`),
+    db.prepare(`INSERT INTO staff_members (id, name, role, api_key, tenant_id) VALUES ('s-pa2', '作り物の担当', 'admin', 'key-s-pa2', 'ended2')`),
+    db.prepare(`INSERT INTO platform_admins (staff_id) VALUES ('s-pa2')`),
+    db.prepare(`INSERT INTO impersonation_sessions (id, staff_id, tenant_id) VALUES ('imp-active2', 's-ended2', 'active2')`),
+    db.prepare(`INSERT INTO pii_reveal_logs (id, impersonation_session_id, staff_id, tenant_id, reason) VALUES ('pii-active2', 'imp-active2', 's-ended2', 'active2', '作り物の理由')`),
+    ...['ended2', 'active2'].flatMap((tenant) => [
+      db.prepare(`INSERT INTO rich_menu_groups (id, account_id, name, chat_bar_text, size) VALUES (?, ?, '作り物', 'メニュー', 'large')`).bind(`g-${tenant}`, `acc-${tenant}`),
+      db.prepare(`INSERT INTO rich_menu_pages (id, group_id, order_index, name, alias_id, image_r2_key) VALUES (?, ?, 0, '作り物', ?, 'shared/richmenu2.png')`)
+        .bind(`p-${tenant}`, `g-${tenant}`, `alias-${tenant}`),
+    ]),
+  ]);
+  const objects = new Set(['imagemaps/ended2.png', 'imagemaps/active2.png', 'shared/richmenu2.png']);
+  const images = { delete: vi.fn(async (keys: string | string[]) => {
+    for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
+  }) } as unknown as R2Bucket;
+  // 流した文の長さと ? の数を測る（D1 は1文 100KB・変数 100 個まで）。
+  let longest = 0;
+  let mostBinds = 0;
+  const measured = new Proxy(db, {
+    get(target, prop, receiver) {
+      if (prop === 'prepare') {
+        return (sql: string) => {
+          longest = Math.max(longest, new TextEncoder().encode(sql).length);
+          mostBinds = Math.max(mostBinds, (sql.match(/\?/g) ?? []).length);
+          return target.prepare(sql);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+
+  const result = await processTenantDataPurge({ DB: measured, IMAGES: images }, { now: NOW });
+  const failure = await db.prepare(`SELECT after_json FROM audit_events WHERE action = 'tenant_data.purge_failed' AND tenant_id = 'ended2'`).first<{ after_json: string }>();
+  expect(failure).toBeNull();
+  expect(result.completed).toBe(1);
+  expect(await count('rich_menu_pages', 'id = ?', 'p-ended2')).toBe(0);
+  expect(await count('rich_menu_pages', 'id = ?', 'p-active2')).toBe(1);
+  expect(await count('pii_reveal_logs', 'id = ?', 'pii-active2')).toBe(1);
+  expect(await count('impersonation_sessions', 'id = ?', 'imp-active2')).toBe(1);
+  expect(await count('platform_admins', 'staff_id = ?', 's-pa2')).toBe(1);
+  expect([...objects].sort()).toEqual(['imagemaps/active2.png', 'shared/richmenu2.png']);
+  expect(longest).toBeGreaterThan(0);
+  expect(longest).toBeLessThan(100_000);
+  expect(mostBinds).toBeLessThanOrEqual(100);
+}, 180_000);
