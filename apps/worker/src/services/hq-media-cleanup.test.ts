@@ -188,3 +188,18 @@ it.each([['job',0],['job',1],['discovery',0],['discovery',1]] as const)('終了�
   if(mode==='job') expect(t.raw.prepare("SELECT attempts FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").get()).toMatchObject({attempts:0});
   else expect(t.raw.prepare("SELECT id FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").get()).toBeUndefined();
 });
+
+it('消し終えた印が残ったまま契約に戻った統括では片付けを止めず、消し終えた統括では止める（全消去と同じ式）',async()=>{
+  // 運営の免除に切り替えて印だけ残った統括。全消去はもう走らないので、本部のメディアの片付けを進める。
+  t.raw.exec("UPDATE tenants SET plan_status='exempt',data_purged_at='2030-01-01T09:00:00.000+09:00' WHERE id='purge-a'");
+  const key=seed();
+  expect(await runHqMediaCleanupJob(t.db,bucket,await enqueue(),now)).toBe('done');
+  expect(objects.has(key)).toBe(false);
+  // 解約して消し終えた統括。残りは全消去の片付けに任せ、片付けの予定も作らない。
+  t.raw.exec("UPDATE tenants SET plan_status='canceled' WHERE id='purge-a'");
+  const kept=seed('second');
+  const id=await enqueue('second');
+  expect(t.raw.prepare('SELECT COUNT(*) AS n FROM hq_media_cleanup_jobs WHERE id=?').get(id)).toEqual({n:0});
+  expect(await runHqMediaCleanupJob(t.db,bucket,id,now)).toBe('held');
+  expect(objects.has(kept)).toBe(true);
+});

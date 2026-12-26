@@ -1,6 +1,5 @@
-import {toJstString,retentionCutoff} from '@line-crm/db';
 import type {Env} from '../worker-env.js';
-import {enqueueHqMediaCleanup,runHqMediaCleanupJob,tenantPurgeDue} from './hq-media-cleanup.js';
+import {enqueueHqMediaCleanup,runHqMediaCleanupJob,tenantPurgeDue,purgeDueParams} from './hq-media-cleanup.js';
 import {purgeInvocationBudget,type HqMediaInvocation} from './hq-media-invocation.js';
 
 /** 専用tickで1件だけ進める。新規発見と再試行を交互に優先する。 */
@@ -11,7 +10,7 @@ export async function runHqMediaMaintenance(env:Pick<Env['Bindings'],'DB'|'IMAGE
   const due=()=>db.prepare(`SELECT id FROM hq_media_cleanup_jobs WHERE state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?)
     AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?))
     AND NOT(${tenantPurgeDue.replace('t.id=?','t.id=hq_media_cleanup_jobs.tenant_id')})
-    ORDER BY CASE WHEN state='deleting' THEN 0 WHEN state='scanning' THEN 1 ELSE 2 END,next_attempt_at,created_at,id LIMIT 1`).bind(iso,new Date().toISOString(),toJstString(now),retentionCutoff(now)).first<{id:string}>();
+    ORDER BY CASE WHEN state='deleting' THEN 0 WHEN state='scanning' THEN 1 ELSE 2 END,next_attempt_at,created_at,id LIMIT 1`).bind(iso,new Date().toISOString(),...purgeDueParams(now)).first<{id:string}>();
   const missing=(kind:string,subject:string)=>`NOT EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.kind='${kind}' AND j.subject_id=${subject} AND j.state<>'canceled')`;
   const discover=async()=>{
     const row=await db.prepare(`SELECT * FROM(
@@ -23,7 +22,7 @@ export async function runHqMediaMaintenance(env:Pick<Env['Bindings'],'DB'|'IMAGE
       WHERE julianday(r.expires_at)<=julianday(?)-1 AND instr(r.r2_key,'private/hq-media/'||r.tenant_id||'/')=1
         AND (r.last_error IS NULL OR r.last_error='PURGE_DEFERRED') AND ${missing('reservation','r.id')}
     ) candidates WHERE NOT(${tenantPurgeDue.replace('t.id=?','t.id=candidates.tenant_id')})
-    ORDER BY due,id LIMIT 1`).bind(iso,iso,iso,toJstString(now),retentionCutoff(now)).first<{id:string;media_id:string;tenant_id:string;kind:'media'|'version'|'reservation';r2_key:string}>();
+    ORDER BY due,id LIMIT 1`).bind(iso,iso,iso,...purgeDueParams(now)).first<{id:string;media_id:string;tenant_id:string;kind:'media'|'version'|'reservation';r2_key:string}>();
     if(!row)return null;
     const id=await enqueueHqMediaCleanup(db,{tenantId:row.tenant_id,mediaId:row.media_id,kind:row.kind,subjectId:row.id,keys:[row.r2_key]});
     // 新しい予約ジョブは24h待つ。今回の実行枠は期限済みの仕事へ渡す。
