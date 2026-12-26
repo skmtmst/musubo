@@ -442,7 +442,7 @@ describe('複数の店を並べて持つ行', () => {
  * 複数の統括にまたがって残り得る行（共有の根とその子孫）を指すのに、所属を親からたどらない表。
  * 親の行が残っても、これらの行は自分の持ち主（店・お客さま・ウェビナー・リッチメニュー）の統括と一緒に消える。
  * per-store … 店・お客さまごとの記録（予約・待ち・送信の控え・提出・変更の記録など）。退会した会社のお客さまの記録なので、親が残っても消す。
- * retain … 残す記録。other … 列の名前は同じでも、別の表を指す。
+ * retain … 残す記録。other … 列名が同じでも、別の表を指す。
  */
 const SHARED_PARENT_REFERRERS: Record<string, 'per-store' | 'retain' | 'other'> = {
   booking_makeup_credits: 'per-store',
