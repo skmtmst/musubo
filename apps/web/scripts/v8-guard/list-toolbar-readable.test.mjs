@@ -483,3 +483,229 @@ test('narrow listBody inside a wide v8-page folds folder rail into visible toolb
     assert.equal(actual.sameRow, true)
   } finally { await browser.close() }
 })
+
+test('狭い板の2段で1段目が検索だけの時は検索欄を1段目いっぱいに伸ばし、広い1段・singleRow・先頭操作ありは保つ', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const searchCss = css('search-field').replaceAll('.searchIcon', '.controlIcon').replaceAll('.search', '.controlSearch').replaceAll('.input', '.controlInput')
+    await page.setContent(`<html data-theme="v8"><style>${read('../../src/app/globals.css')}\n${css('list-toolbar')}\n${searchCss}\n*{box-sizing:border-box}button{height:36px;flex:none}#host{container:v8-page/inline-size}</style>
+      <div id="host" style="width:900px;padding:24px">
+        <div id="slots-row-only" class="slotsRow" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row style="width:852px">
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="ペットを探す" /></div></div></span>
+          <span class="slotTool" data-toolbar-role="filter"><span class="slotsEnd" data-toolbar-trailing data-toolbar-end><button type="button" data-row2-probe style="width:168px">よく使う絞り込み</button><button type="button" style="width:152px">並び：気になる順</button><button type="button" style="width:104px">20件表示</button></span></span>
+        </div>
+        <div id="slots-frame" class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots" style="width:852px">
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+            <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="口コミを探す" /></div></div></span>
+            <span class="slotTool" data-toolbar-role="filter"><button type="button" style="width:168px">よく使う絞り込み</button></span>
+            <span class="slotTool" data-toolbar-role="count"><button type="button" data-row2-probe style="width:104px">20件表示</button></span>
+          </div>
+        </div>
+        <div id="band-optional" class="toolbar" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="band" style="width:852px;padding:0">
+          <div class="row1" data-toolbar-tools data-toolbar-row><div class="search" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="決めごとの名前で探す" /></div></div></div>
+          <div class="row2" data-toolbar-row><div class="filters" data-toolbar-tools><span class="optional" data-toolbar-tool data-toolbar-optional><span data-toolbar-optional-content><button type="button" style="width:150px">きっかけ</button></span></span></div><div class="trailing" data-toolbar-tools data-toolbar-trailing data-toolbar-end><button type="button" data-row2-probe style="width:168px">よく使う絞り込み</button></div></div>
+        </div>
+        <div id="slots-leading" class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots" style="width:852px">
+          <span class="leading" data-toolbar-leading><button type="button" style="width:140px">情報欄を作る</button><button type="button" style="width:151px">フォルダ：すべて</button></span>
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+            <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="項目名で探す" /></div></div></span>
+            <span class="slotTool" data-toolbar-role="count"><button type="button" data-row2-probe style="width:104px">20件表示</button></span>
+          </div>
+        </div>
+        <div id="slots-single" class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots" data-toolbar-single-row style="width:852px">
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+            <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="名前・メールで探す" /></div></div></span>
+            <span class="slotTool" data-toolbar-role="count"><button type="button" data-row2-probe style="width:104px">20件表示</button></span>
+          </div>
+        </div>
+      </div></html>`)
+    const measure = () => page.evaluate(() => {
+      const readBar = (id) => {
+        const bar = document.getElementById(id)
+        const box = bar.querySelector('.controlSearch')
+        const button = bar.querySelector('[data-row2-probe]')
+        const barRect = bar.getBoundingClientRect(), boxRect = box.getBoundingClientRect(), btnRect = button.getBoundingClientRect()
+        return {
+          barWidth: Math.round(barRect.width),
+          searchWidth: Math.round(boxRect.width),
+          twoRows: btnRect.top >= boxRect.bottom - 1,
+        }
+      }
+      return {
+        slotsRowOnly: readBar('slots-row-only'),
+        slotsFrame: readBar('slots-frame'),
+        bandOptional: readBar('band-optional'),
+        slotsLeading: readBar('slots-leading'),
+        slotsSingle: readBar('slots-single'),
+      }
+    })
+
+    const narrow = await measure()
+    assert.equal(narrow.slotsRowOnly.twoRows, true)
+    assert.equal(narrow.slotsRowOnly.searchWidth, narrow.slotsRowOnly.barWidth)
+    assert.equal(narrow.slotsFrame.twoRows, true)
+    assert.equal(narrow.slotsFrame.searchWidth, narrow.slotsFrame.barWidth)
+    assert.equal(narrow.bandOptional.twoRows, true)
+    assert.equal(narrow.bandOptional.searchWidth, narrow.bandOptional.barWidth)
+    assert.equal(narrow.slotsLeading.twoRows, true)
+    assert.equal(narrow.slotsLeading.searchWidth, 240)
+    assert.equal(narrow.slotsSingle.twoRows, false)
+    assert.equal(narrow.slotsSingle.searchWidth, 240)
+
+    // 広い板（1100px以上）では1段に戻り、検索欄は既定幅のまま広がらない。
+    await page.locator('#host').evaluate(el => { el.style.width = '1188px' })
+    const wide = await measure()
+    assert.equal(wide.slotsRowOnly.twoRows, false)
+    assert.equal(wide.slotsRowOnly.searchWidth, 240)
+    assert.equal(wide.slotsFrame.twoRows, false)
+    assert.equal(wide.slotsFrame.searchWidth, 240)
+    assert.equal(wide.bandOptional.twoRows, false)
+    assert.ok(wide.bandOptional.searchWidth <= 280)
+
+    // 故障対照：狭い板の伸び指定を外して flex-grow:0 に戻すと 240px で止まることを検出する。
+    await page.locator('#host').evaluate(el => { el.style.width = '900px' })
+    await page.addStyleTag({ content: '.searchSlot, #band-optional .search { flex-grow: 0 !important; }' })
+    const fault = await measure()
+    assert.equal(fault.slotsRowOnly.searchWidth, 240)
+    assert.equal(fault.slotsFrame.searchWidth, 240)
+    assert.equal(fault.bandOptional.searchWidth, 240)
+  } finally { await browser.close() }
+})
+
+function stripCssGlobals(source) {
+  let out = ''
+  for (let i = 0; i < source.length;) {
+    if (source.startsWith(':global(', i)) {
+      let depth = 1
+      let j = i + 8
+      while (j < source.length && depth > 0) {
+        if (source[j] === '(') depth++
+        else if (source[j] === ')') depth--
+        j++
+      }
+      out += stripCssGlobals(source.slice(i + 8, j - 1))
+      i = j
+    } else {
+      out += source[i++]
+    }
+  }
+  return out
+}
+
+function measureToolbarToTableGap(selector) {
+  const root = selector ? document.querySelector(selector) : document.querySelector('main') || document.body
+  const bar = root?.querySelector('[data-shared-part="list-toolbar"], [data-template-region="toolbar"]')
+  if (!bar) return { missing: 'toolbar' }
+  const visible = el => {
+    for (let p = el; p; p = p.parentElement) {
+      const c = getComputedStyle(p)
+      if (c.display === 'none' || c.visibility === 'hidden' || +c.opacity === 0 || p.hasAttribute('hidden') || p.hasAttribute('inert')) return false
+    }
+    const r = el.getBoundingClientRect()
+    return r.width > 1 && r.height > 1
+  }
+  const controls = [...bar.querySelectorAll('input:not([type="hidden"]), button, a[href], select, [data-choice-field], [data-appearance], summary')].filter(el => {
+    if (el.closest('[data-design-part="notice"], [role="status"], [role="alert"]')) return false
+    if (el.parentElement?.closest('button, a[href], [data-choice-field], [data-appearance], summary')) return false
+    return visible(el)
+  })
+  const controlsBottom = Math.max(...controls.map(el => (el.matches('input[type="search"]') && el.parentElement ? el.parentElement : el).getBoundingClientRect().bottom))
+  const tables = [...root.querySelectorAll('[data-shared-part="list-table"], table')].filter(el => visible(el) && !bar.contains(el) && el.getBoundingClientRect().top >= controlsBottom - 4)
+  tables.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+  const table = tables[0]
+  if (!table) return { missing: 'table' }
+  const gap = Math.round(table.getBoundingClientRect().top - controlsBottom)
+  return { gap, passes: gap >= 8 }
+}
+
+test('道具の段の下端と表の上端のすき間は決まりの間隔を保ち、0〜7pxは赤になる', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const { openPage } = await import('./browser-env.mjs')
+  const { trackPendingApiRequests, waitForNavigationContent } = await import('./navigation-content-ready.mjs')
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1152, height: 900 } })
+    const templateCss = stripCssGlobals(read('../../src/components/templates/page-templates.module.css'))
+    const boardCss = stripCssGlobals(read('../../src/components/shared/reservation-board.module.css'))
+    await page.setContent(`<html data-theme="v8"><style>
+      ${read('../../src/app/globals.css')}
+      ${css('list-toolbar')}
+      ${templateCss}
+      ${boardCss}
+      *{box-sizing:border-box}
+      .probeBtn{height:36px;padding:0 12px}
+      .probeTable{height:80px;background:#fff;border-top:1px solid #ddd}
+    </style>
+    <main style="width:900px;container:v8-page / inline-size">
+      <section id="runs-section" class="listTableSection" data-list-table-section>
+        <div class="slots" data-shared-part="list-toolbar" data-toolbar-layout="slots">
+          <div class="slotsRow" data-toolbar-tools>
+            <div class="slotTool" data-toolbar-role="search"><div class="searchSlot"><input type="search" style="height:36px;width:100%" placeholder="友だちで探す"></div></div>
+            <div class="slotTool"><button type="button" class="probeBtn">よく使う絞り込み</button></div>
+          </div>
+        </div>
+        <div class="probeTable" data-shared-part="list-table"></div>
+      </section>
+      <section id="ledger-section" class="board" data-axis="list" data-reservation-board>
+        <div class="slots" data-shared-part="list-toolbar" data-toolbar-layout="slots" data-toolbar-single-row>
+          <div class="slotsRow" data-toolbar-tools>
+            <div class="slotTool" data-toolbar-role="search"><div class="searchSlot"><input type="search" style="height:36px;width:100%" placeholder="名前で探す"></div></div>
+            <div class="slotTool"><button type="button" class="probeBtn">ほかの操作</button></div>
+          </div>
+        </div>
+        <div class="screen"><div class="probeTable" data-shared-part="list-table"></div></div>
+      </section>
+    </main></html>`)
+
+    for (const selector of ['#runs-section', '#ledger-section']) {
+      const clean = await page.evaluate(measureToolbarToTableGap, selector)
+      assert.equal(clean.passes, true, `${selector} gap=${clean.gap}`)
+      assert.equal(clean.gap, 14, `${selector} uses --tpl-toolbar-pad-block`)
+
+      for (const badGap of [0, 1, 4, 7]) {
+        const tag = await page.addStyleTag({ content: `${selector} > [data-shared-part="list-toolbar"] { padding-bottom: ${badGap}px !important; }` })
+        const broken = await page.evaluate(measureToolbarToTableGap, selector)
+        assert.equal(broken.gap, badGap)
+        assert.equal(broken.passes, false, `${selector} ${badGap}px must fail`)
+        await tag.evaluate(el => el.remove())
+      }
+
+      const boundaryTag = await page.addStyleTag({ content: `${selector} > [data-shared-part="list-toolbar"] { padding-bottom: 8px !important; }` })
+      const atEight = await page.evaluate(measureToolbarToTableGap, selector)
+      assert.equal(atEight.gap, 8)
+      assert.equal(atEight.passes, true, `${selector} 8px passes`)
+      await boundaryTag.evaluate(el => el.remove())
+    }
+    await page.close()
+
+    if (process.env.V8_GUARD_BASE) {
+      for (const route of ['/auto-replies/runs', '/friend-add-settings/runs', '/restaurant-test/reservations?view=list']) {
+        for (const width of [1024, 1152, 1440]) {
+          let pending
+          const livePage = await openPage(browser, {
+            baseUrl: process.env.V8_GUARD_BASE,
+            route,
+            width,
+            stable: true,
+            requireSuccess: true,
+            apiFetch: mockFetch,
+            onPageCreated: p => { pending = trackPendingApiRequests(p) },
+          })
+          try {
+            await waitForNavigationContent(livePage, pending)
+            const live = await livePage.evaluate(measureToolbarToTableGap, null)
+            assert.equal(live.passes, true, `${width} ${route} gap=${live.gap}`)
+            assert.equal(live.gap, 14, `${width} ${route} gap=${live.gap}`)
+          } finally {
+            await livePage.close()
+          }
+        }
+      }
+    }
+  } finally { await browser.close() }
+})

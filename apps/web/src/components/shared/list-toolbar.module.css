@@ -367,6 +367,12 @@ html:root :is(.toolbar, .slots) :is([data-sort-select], [data-per-page-select]) 
   html:root .leading { flex: none; flex-wrap: nowrap; }
   html:root .leading > :is(button, a),
   html:root .leading :global(.v8-folder-create) { width: max-content; flex: none; }
+  /* 狭い板の2段で1段目が検索だけの時は、入れ子の検索枠も横いっぱいに伸ばす。 */
+  html:root .toolbar:not([data-toolbar-single-row]):not([data-toolbar-single-row] *):not(:has([data-toolbar-leading])):has(.row2) .row1 > .search[data-toolbar-search],
+  html:root .slots:not([data-toolbar-single-row]):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) .slotTool[data-toolbar-role='search'] > *,
+  html:root .slotsRow:not(.slots *):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) > .slotTool[data-toolbar-role='search'] > * {
+    flex-grow: 1;
+  }
 }
 /* 右の見本と横に並ぶ一覧など、一覧本文自体が 1100 未満のときも畳んだ先頭操作を出す。 */
 @container v8-list-body (max-width: 1099px) {
@@ -407,6 +413,11 @@ html:root :is(.toolbar, .slots) :is([data-sort-select], [data-per-page-select]) 
   html:root .leading { flex: none; flex-wrap: nowrap; }
   html:root .leading > :is(button, a),
   html:root .leading :global(.v8-folder-create) { width: max-content; flex: none; }
+  html:root .toolbar:not([data-toolbar-single-row]):not([data-toolbar-single-row] *):not(:has([data-toolbar-leading])):has(.row2) .row1 > .search[data-toolbar-search],
+  html:root .slots:not([data-toolbar-single-row]):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) .slotTool[data-toolbar-role='search'] > *,
+  html:root .slotsRow:not(.slots *):not(:has([data-toolbar-leading])):has(.slotTool:not([data-toolbar-role='search'])) > .slotTool[data-toolbar-role='search'] > * {
+    flex-grow: 1;
+  }
   :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] {
     flex-direction: row; flex-wrap: nowrap; align-items: center;
   }
