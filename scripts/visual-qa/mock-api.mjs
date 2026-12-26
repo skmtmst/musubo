@@ -3,7 +3,7 @@ import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
 import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
-import { instagramInboxMock } from './instagram-inbox-mock.mjs'
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'; import { aiConnectMock } from './ai-connect-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
@@ -2830,12 +2830,6 @@ const GAPUI_C_LOGS = [
 const GAPUI_C_MCP = [
   { id: 'mcp-1', name: 'Claude（Kenta）', level: 'draft', accounts: [{ id: 'acc-1', name: '見本 アカウント' }], keyPrefix: 'mcp_', expiresAt: '2027-01-15T00:00:00.000Z', lastUsedAt: '2026-10-15T13:45:00.000Z', status: 'active', previousKeyExpiresAt: null, version: 1 },
 ]
-const GAPUI_C_AI_LOGIN = [
-  { id: 'aic-1', name: 'Claude', accounts: [{ id: 'acc-1', name: '見本 アカウント' }], expiresAt: '2027-01-15T00:00:00.000Z', lastUsedAt: '2026-10-15T13:45:00.000Z', status: 'active', version: 1 },
-]
-const GAPUI_C_AI_LOGIN_LOGS = [
-  { id: 'aio-1', at: '2026-10-15T13:41:00.000Z', connectionId: 'aic-1', connectionName: 'Claude', kind: 'prepare', result: 'ok', summary: '座席を6つ', savedAt: '2026-10-15T13:45:00.000Z' },
-]
 const GAPUI_C_MCP_LOGS = [
   { id: 'mcl-1', at: '2026-10-15T13:41:00.000Z', connectionId: 'mcp-1', connectionName: 'Claude（Kenta）', kind: 'read', result: 'ok', summary: '友だち 1,284 人の一覧', targetType: 'friends', targetId: null },
   { id: 'mcl-2', at: '2026-10-15T13:43:00.000Z', connectionId: 'mcp-1', connectionName: 'Claude（Kenta）', kind: 'draft', result: 'ok', summary: '一斉配信「秋の新メニュー」', targetType: 'broadcast', targetId: 'bc-ai-1' },
@@ -2877,9 +2871,6 @@ function gapuiCRead(method, pathname, query) {
     return { success: true, data: { ...row, answerText: qa ? qa.answerText : null, qa: qa ? { id: qa.id, title: qa.questions[0], status: qa.status, useCount: qa.useCount, updatedAt: qa.updatedAt, version: qa.version, currentAnswerText: qa.answerText } : null, afterNote: qa ? 'お客さまから「ありがとう」の返事（21:06）。聞き直しはありません。' : '担当の Kenta が 21:10 に返信しました。' } }
   }
   if (pathname === '/api/mcp-connections') return { success: true, data: GAPUI_C_MCP }
-  if (pathname === '/api/ai-connect/connections') return { success: true, data: GAPUI_C_AI_LOGIN }
-  if (pathname === '/api/ai-connect/request') return { success: true, data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/' } }
-  if (pathname === '/api/ai-connect/logs') return { success: true, data: { items: GAPUI_C_AI_LOGIN_LOGS, total: GAPUI_C_AI_LOGIN_LOGS.length } }
   if (pathname === '/api/mcp-connections/logs') {
     const kind = query.get('kind') ?? '', result = query.get('result') ?? ''
     const items = GAPUI_C_MCP_LOGS.filter((row) => (!kind || row.kind === kind) && (!result || row.result === result))
@@ -6546,7 +6537,7 @@ const server = createServer((req, res) => {
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
   if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
-  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams))) return
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
@@ -6598,11 +6589,6 @@ const server = createServer((req, res) => {
     }
   }
 
-  // 引数の無い依頼は、本物と同じく受け付けない。
-  if (url.pathname === '/api/ai-connect/request' && !url.searchParams.get('client_id')) {
-    res.writeHead(400).end(JSON.stringify({ success: false, error: 'つなぐ依頼を確かめられませんでした' }))
-    return
-  }
   if (method === 'GET' && url.pathname === '/api/reminders' && url.searchParams.has('sort')
     && !['order', 'next', 'created', 'updated', 'name'].includes(url.searchParams.get('sort'))) {
     res.writeHead(400).end(JSON.stringify({ success: false, error: 'invalid_sort' }))
