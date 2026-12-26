@@ -314,13 +314,13 @@ html:root .button.filterActive { outline: 1px solid var(--color-focus-ring); col
  * 白い副操作は線ではなく影で浮かせる。
  * 文字・アイコンだけの口と主操作（緑）はそれぞれ保つ。
  */
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']) {
+:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='talk-choice']) {
   border: 0;
   background: var(--color-canvas);
   box-shadow: var(--shadow-raised-control);
   font-size: var(--polish-control-text); font-weight: var(--polish-control-weight);
 }
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']):hover:not(:disabled) { background: var(--color-canvas-sunken); }
+:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='talk-choice']):hover:not(:disabled) { background: var(--color-canvas-sunken); }
 :root .button:is(.text, .inline.text)[data-presentation], :root .button.inline.text { color: var(--color-ink); font-weight: var(--polish-control-weight); }
 :root .button.text:hover:not(:disabled) { text-decoration: underline; }
 html:root .button.filterActive { outline-color: var(--color-control-border); color: var(--color-ink); }
@@ -413,7 +413,7 @@ html:root .button.primary { transition-property: border-color, outline-color, bo
 html:root .button:is(.standard, .field, .compact)[data-text-content]:is(:not([data-presentation]), [data-presentation='row-action']) { padding-block: 0; }
 
 /* 会話の中で選ぶボタン：文字と余白を吹き出しに合わせ、長い質問は折り返す。 */
-html:root .button[data-presentation='talk-choice'] {
+html:root .button.button[data-presentation='talk-choice'] {
   height: auto;
   min-height: var(--control-h);
   padding: var(--space-10) var(--space-12);
@@ -423,7 +423,7 @@ html:root .button[data-presentation='talk-choice'] {
   text-wrap: wrap;
   white-space: normal;
 }
-html:root .button[data-presentation='talk-choice'][data-align='start'] { text-align: start; }
+html:root .button.button[data-presentation='talk-choice'][data-align='start'] { text-align: start; }
 
 /* ［LINE でログイン］は LINE の決まりの明るい緑。画面の緑（--color-accent＝深い緑）をこのボタンの中だけ LINE の緑に読み替える。 */
 :root .line { --color-accent: var(--color-line-green); --color-accent-hover: var(--color-line-green-hover); }
