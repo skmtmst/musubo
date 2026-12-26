@@ -1207,4 +1207,9 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/hq/media/{id}/archive',
   'POST /api/hq/media/{id}/restore',
   'POST /api/hq/media/{id}/deliver',
+  'GET /api/ops/retention/counts',
+  'GET /api/ops/retention/unattributed',
+  'GET /api/ops/retention/unattributed/summary',
+  'GET /api/ops/retention/unattributed/{id}/headers',
+  'POST /api/ops/retention/unattributed/{id}/review',
 ]);

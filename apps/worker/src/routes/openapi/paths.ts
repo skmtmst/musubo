@@ -1,3 +1,4 @@
+import { dailyRetentionPaths } from '../daily-retention-openapi.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
@@ -120,6 +121,7 @@ export const paths = {
   ...mileageFolderPaths,
   ...broadcastUploadPaths,
   ...personalDataRetentionPaths,
+  ...dailyRetentionPaths,
   ...api5Paths,
   ...auditPaths,
   ...api18Paths,

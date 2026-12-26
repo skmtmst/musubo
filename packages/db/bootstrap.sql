@@ -8904,6 +8904,12 @@ CREATE TABLE rt_tables (
   UNIQUE(store_id, code)
 );
 
+CREATE TABLE rt_unattributed_email_reviews (
+  inbound_email_id TEXT PRIMARY KEY REFERENCES rt_inbound_emails(id) ON DELETE CASCADE,
+  reviewed_at TEXT NOT NULL,
+  reviewed_by_staff_id TEXT NOT NULL
+);
+
 CREATE TABLE saved_search_references (
   saved_search_id TEXT NOT NULL,
   line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,

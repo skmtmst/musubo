@@ -5560,5 +5560,14 @@
       "parent": "rt_inventory_window_tasks",
       "parentColumn": "id"
     }
+  },
+  "rt_unattributed_email_reviews": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "inbound_email_id",
+      "parent": "rt_inbound_emails",
+      "parentColumn": "id"
+    }
   }
 }
