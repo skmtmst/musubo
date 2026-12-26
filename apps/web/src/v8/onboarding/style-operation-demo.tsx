@@ -1,6 +1,7 @@
 'use client'
 
 import { displayRange } from '@/lib/display-range'
+import { withHonorific } from '@line-crm/shared'
 import Card from '@/components/shared/card'
 import StatusBadge from '@/components/shared/status-badge'
 import styles from './style-demo-pages.module.css'
@@ -369,7 +370,7 @@ export function HotelOperationDemo() {
             {column.entries.map(entry => (
               <li key={`${column.staff}-${entry.time}`}>
                 <StatusBadge tone={entry.state === 'done' ? 'success' : entry.stateLabel === '承認待ち' ? 'caution' : 'info'}>{entry.stateLabel}</StatusBadge>
-                <span>{entry.time} {entry.name} さま・{entry.menu}</span>
+                <span>{entry.time} {withHonorific(entry.name, 'さま', { space: true })}・{entry.menu}</span>
               </li>
             ))}
           </ul>
@@ -391,7 +392,7 @@ export function HotelAfterDemo() {
         <ul className={styles.can}>
           <li>
             <StatusBadge tone="success">利用済み</StatusBadge>
-            <span>{HOTEL_AFTER_SAMPLE.visit.time} {HOTEL_AFTER_SAMPLE.visit.name} さま・{HOTEL_AFTER_SAMPLE.visit.menu}・お部屋・施設 {HOTEL_AFTER_SAMPLE.visit.staff}</span>
+            <span>{HOTEL_AFTER_SAMPLE.visit.time} {withHonorific(HOTEL_AFTER_SAMPLE.visit.name, 'さま', { space: true })}・{HOTEL_AFTER_SAMPLE.visit.menu}・お部屋・施設 {HOTEL_AFTER_SAMPLE.visit.staff}</span>
           </li>
         </ul>
       </section>
