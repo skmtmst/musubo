@@ -121,10 +121,11 @@ describe('退会後の削除が、残す物を壊さない', () => {
   test('運営マスターとその招待は残し、退会した店の担当者のセッションと Stripe 接続は消す', async () => {
     seedTenant('ended');
     seedStaff('ended', 's-pa');
+    seedStaff('ended', 's-invited');
     seedStaff('ended', 's-plain');
     sqlite.raw.prepare(`INSERT INTO platform_admins (staff_id) VALUES ('s-pa')`).run();
     sqlite.raw.prepare(`INSERT INTO platform_admin_invites (id, staff_id, email, token_hash, expires_at, created_at)
-      VALUES ('inv-1', 's-pa', 'owner@example.invalid', 'hash-1', ?, ?)`).run(NOW, NOW);
+      VALUES ('inv-1', 's-invited', 'owner@example.invalid', 'hash-1', ?, ?)`).run(NOW, NOW);
     sqlite.raw.prepare(`INSERT INTO admin_sessions (token_hash, staff_id, expires_at) VALUES ('sess-1', 's-plain', ?)`).run(NOW);
     sqlite.raw.prepare(`INSERT INTO booking_payment_connections (line_account_id, provider, provider_account_id, connected_at)
       VALUES ('acc-ended', 'stripe', 'acct_fake01', ?)`).run(NOW);
