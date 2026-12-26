@@ -4,6 +4,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
 import { restaurantTestEnabled } from '../lib/environment-features.js';
+import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { dbFor } from '../services/db-router.js';
 import { restaurantDeliveryAllowed } from '../services/tenant-features.js';
@@ -71,6 +72,9 @@ export const deliveryAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   if (!restaurantTestEnabled(c.env)) return fail(c, 404, 'Not found');
   // 署名検証で守る外部受信は管理画面の認証を通さない。
   if (c.req.path.startsWith(WEBHOOK_PREFIX)) return next();
+  if (isStoreDeviceContext(c)) {
+    return fail(c, 403, 'この端末ではデリバリー機能を利用できません');
+  }
   // 統括ゲート。パック無しは環境無効と同じ404。
   if (!await restaurantDeliveryAllowed(c, accountId(c))) {
     return fail(c, 404, 'Not found');

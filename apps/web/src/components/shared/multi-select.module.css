@@ -385,3 +385,12 @@
 
 /* 箱ごと薄くした時は、中の押せない部品を重ねて薄くしない。 */
 html:root .disabled :is(button, input, textarea):is(:disabled, [aria-disabled='true']) { opacity: var(--polish-enabled-opacity); }
+
+/* 店舗共用端末（StoreDeviceShell が付与）では複数選択欄と候補も44pxにそろえる。PCには一切当たらない。 */
+html:root[data-store-device='true'] .field:not([data-choice-field]) {
+  min-height: 44px;
+}
+html:root[data-store-device='true'] :is(.option, .create) {
+  min-height: 44px;
+  height: auto;
+}

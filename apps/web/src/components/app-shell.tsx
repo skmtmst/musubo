@@ -1,6 +1,7 @@
 'use client'
 import { usePathname } from 'next/navigation'
 import Sidebar from './layout/sidebar'
+import StoreDeviceShell from './layout/store-device-shell'
 import SettingsInnerNav, { isSettingsAreaPath } from './layout/settings-inner-nav'
 import AuthGuard, { useOnboardingAccess } from './auth-guard'
 import HqAccessGate from './hq-access-gate'
@@ -12,6 +13,8 @@ import FeatureDisabledGate from './feature-disabled-gate'
 import AppTopBar from './shell/app-top-bar'
 import NewVersionNotice, { NewVersionProvider } from './shell/new-version-notice'
 import { PageChromeProvider, usePageChrome } from './shell/page-chrome'
+import { StoreDeviceChromeProvider } from './shell/store-device-chrome'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 import styles from './app-shell.module.css'
 import { isPublicAuthPath } from '@/lib/auth-email'
 import OpsShell from './ops/ops-shell'
@@ -104,10 +107,16 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
 function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNode; pathname: string }) {
   const onboarding = useOnboardingAccess() || pathname.startsWith('/hq/onboarding/')
   const refreshing = useAuthSessionRefreshing()
+  const storeDevice = useIsStoreDevice()
   return (
       <AccountProvider>
         <PageChromeProvider>
-          {(
+          <StoreDeviceChromeProvider>
+          {storeDevice && !onboarding ? (
+            <StoreDeviceShell>
+              {refreshing ? <PagePending stage="auth" /> : children}
+            </StoreDeviceShell>
+          ) : (
             /*
               はじめの設定ガイドの重ね表示。全画面で1つ。画面側は置かない。
               案内中・一時停止中でなければ何も読まず、何も出さない。
@@ -144,6 +153,7 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
             {!onboarding ? <MusubotHost surface="desktop" /> : null}
             </GuideHost>
           )}
+          </StoreDeviceChromeProvider>
         </PageChromeProvider>
       </AccountProvider>
   )
