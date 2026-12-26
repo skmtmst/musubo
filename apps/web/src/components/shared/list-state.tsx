@@ -102,7 +102,7 @@ function LoadingListState({ title, className, dataDesign, designNode, shape }: {
       <div data-list-state="loading" data-design={dataDesign} data-design-node={designNode} className={className} aria-busy="true" aria-label={title}>
         <DelayedSkeleton loading skeleton={<ListSkeleton shape={shape} />} />
       </div>
-      {elapsedScope === scope ? <p role="status" className={appearance === 'caption' ? styles.captionEmpty : styles.inlineEmpty}>時間がかかっています</p> : null}
+      {elapsedScope === scope ? <p role="status" className={styles.inlineEmpty}>時間がかかっています</p> : null}
     </>
   )
 }
