@@ -4,6 +4,7 @@ import type { FeatureDisabledEventDetail, FetchApiOptions, ApiAccountEventDetail
 import { getFeatureDisabledContext } from '../../feature-disabled-context'
 import { FEATURE_DISABLED_EVENT, getCsrfToken, API_URL, MUTATING_METHODS, apiReadScope } from './session'
 import { adminSessionHeaders } from '../../admin-session'
+import { storeDeviceOperatorHeaders } from '../../store-device-operator-state'
 import { fetchWithNetworkMessage, extractApiErrorCode, extractApiErrorData, extractUnresolvedVariableData } from './errors'
 import { SESSION_LOST_EVENT } from '../../session-events'
 import { canonicalApiPath, clearApiReadCache, shareApiRead, synchronizeApiReadScope } from './read-cache'
@@ -168,6 +169,7 @@ async function requestApi<T>(path: string, options: FetchApiOptions | undefined,
   const headers: Record<string, string> = {
     ...(!isBodylessMethod && (requestBody == null || typeof requestBody === 'string') ? { 'Content-Type': 'application/json' } : {}),
     ...adminSessionHeaders(),
+    ...(MUTATING_METHODS.has(method) ? storeDeviceOperatorHeaders() : {}),
     ...csrfHeaders,
   }
   const suppliedHeaders = options?.headers instanceof Headers || Array.isArray(options?.headers)

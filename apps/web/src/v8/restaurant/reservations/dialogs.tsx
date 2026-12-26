@@ -5,7 +5,7 @@ import { normalizePhone, phoneProblem, seatBoardEntry, withHonorific } from '@li
 import { datetimeLocalJstToUtcIso, jstDateTimeLocal, jstCalendar } from '@/lib/jst-datetime'
 
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Download } from 'lucide-react'
 import { Field } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
@@ -16,8 +16,15 @@ import DateTimeField from '@/components/shared/date-time-field'
 import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import { DialogField, DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import { QuietError, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
-import { INACTIVE_STATUSES, hm, isHold, pad2 } from './format'
+import { INACTIVE_STATUSES, hm, isHold, maskPhone, pad2 } from './format'
 import styles from './reservations.module.css'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import {
+  clearStoreDeviceOperator,
+  getStoreDeviceOperator,
+  isStoreDeviceOperatorError,
+  requestStoreDeviceOperatorSelection,
+} from '@/lib/store-device-operator-state'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
 import { formatYen as polishFormatYen } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -61,7 +68,7 @@ function ReadOnlyChoice({ label, value, options }: { label: string; value: strin
   return <SaveErrorField names={["shown"]}><TextField aria-label={label} value={shown} readOnly aria-readonly="true" title={shown} /></SaveErrorField>
 }
 
-export function EditReservationDialog({ accountId, allergyAccountId, staffRole, reservation, tables, courses, busy, canWrite, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
+export function EditReservationDialog({ accountId, allergyAccountId, staffRole, reservation, tables, courses, busy, canWrite, writeLockedReason, verifyingLabel, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
   accountId: string
   allergyAccountId?: string | null
   staffRole?: string | null
@@ -71,11 +78,15 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   courses: RestaurantMenuItem[]
   busy: boolean
   canWrite: boolean
+  writeLockedReason?: string | null
+  verifyingLabel?: string | null
   onClose: () => void
   onSave: (patch: ReservationPatch) => Promise<ReservationEditSaveResult> | void
   onCancelReservation: (id: string) => void
   onRestore: (id: string) => void | Promise<unknown>
 }) {
+  const storeDevice = useIsStoreDevice()
+  const editFormId = useId()
   const initialReservation = useRef<{ id: string; version: number } | null>(null)
   if (reservation && initialReservation.current?.id !== reservation.id) {
     initialReservation.current = { id: reservation.id, version: reservation.customer_version ?? 1 }
@@ -88,7 +99,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     setAllergies(reservationAllergies(reservation))
     setDraft({
       customerName: reservation.customer_name,
-      customerPhone: reservation.customer_phone || '',
+      customerPhone: storeDevice ? '' : (reservation.customer_phone || ''),
       guestCount: String(reservation.guest_count),
       startsAt: toLocalInput(reservation.starts_at),
       endsAt: toLocalInput(reservation.ends_at),
@@ -96,7 +107,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
       courseId: reservation.course_id || '',
       memo: reservation.staff_memo?.trim() || '',
     })
-  }, [reservation?.id])
+  }, [reservation?.id, storeDevice])
   const tableConflict = useTableConflict(accountId, reservation, draft, canWrite && !changedElsewhere)
   const fields = useSaveFormErrors()
   const [saveError, setSaveError] = useState<unknown>(null)
@@ -105,8 +116,9 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const saving = useRef(false)
   const restoringRef = useRef(false)
   const attempt = useRef(0)
-  const currentInput = useRef({ draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict })
-  currentInput.current = { draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict }
+  const currentInput = useRef({ draft, allergies, canWrite, writeLockedReason, busy, changedElsewhere, onSave, tableConflict })
+  currentInput.current = { draft, allergies, canWrite, writeLockedReason, busy, changedElsewhere, onSave, tableConflict }
+  const saveRef = useRef<() => void>(() => undefined)
   useEffect(() => () => { attempt.current += 1 }, [])
   fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
@@ -117,12 +129,19 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const hold = isHold(reservation)
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const save = async () => {
-    const { draft: input, allergies: selectedAllergies, canWrite: allowed, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
-    if (saving.current || working || !allowed || stale) return
+    const { draft: input, allergies: selectedAllergies, canWrite: allowed, writeLockedReason: locked, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
+    if (saving.current || working || !allowed || locked || stale) return
     if (fields.submit().length > 0) {
       requestAnimationFrame(() => {
         const target = document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid="true"]')
         target?.focus(); target?.scrollIntoView({ block: 'center' })
+      })
+      return
+    }
+    if (storeDevice && !getStoreDeviceOperator(reservation.store_id)) {
+      requestStoreDeviceOperatorSelection({
+        reason: '予約を変更する前に、操作する担当者を選んでください。',
+        onSelected: () => saveRef.current(),
       })
       return
     }
@@ -132,10 +151,13 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     setSaveError(null)
     const recoverConflict = currentInput.current.tableConflict.capture()
     try {
+      const phonePatch = storeDevice
+        ? (input.customerPhone.trim() ? { customerPhone: normalizePhone(input.customerPhone) || null } : {})
+        : { customerPhone: normalizePhone(input.customerPhone) || null }
       const result = await commit({
         expectedVersion: initialReservation.current?.version ?? 1,
         customerName: input.customerName,
-        customerPhone: normalizePhone(input.customerPhone) || null,
+        ...phonePatch,
         guestCount: Number(input.guestCount),
         startsAt: datetimeLocalJstToUtcIso(input.startsAt),
         endsAt: datetimeLocalJstToUtcIso(input.endsAt),
@@ -144,9 +166,29 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         ...(input.memo.trim() !== (reservation.staff_memo?.trim() || '') ? { staffMemo: input.memo.trim() || null, expectedStaffMemo: reservation.staff_memo ?? null } : {}),
         ...(JSON.stringify(selectedAllergies) !== JSON.stringify(reservationAllergies(reservation)) ? { allergies: selectedAllergies } : {}),
       })
-      if (ticket === attempt.current && result?.inputError !== undefined && !recoverConflict(result.inputError) && !fields.capture(result.inputError)) setSaveError(result.inputError)
+      if (ticket === attempt.current && result?.inputError !== undefined) {
+        if (storeDevice && isStoreDeviceOperatorError(result.inputError)) {
+          clearStoreDeviceOperator()
+          requestStoreDeviceOperatorSelection({
+            reason: describeApiFailure(result.inputError, '担当者の確認'),
+            onSelected: () => saveRef.current(),
+          })
+        } else if (!recoverConflict(result.inputError) && !fields.capture(result.inputError)) {
+          setSaveError(result.inputError)
+        }
+      }
     } catch (error) {
-      if (ticket === attempt.current && !recoverConflict(error) && !fields.capture(error)) setSaveError(error)
+      if (ticket === attempt.current && !(error instanceof QuietError)) {
+        if (storeDevice && isStoreDeviceOperatorError(error)) {
+          clearStoreDeviceOperator()
+          requestStoreDeviceOperatorSelection({
+            reason: describeApiFailure(error, '担当者の確認'),
+            onSelected: () => saveRef.current(),
+          })
+        } else if (!recoverConflict(error) && !fields.capture(error)) {
+          setSaveError(error)
+        }
+      }
     } finally {
       if (ticket === attempt.current) {
         saving.current = false
@@ -154,21 +196,25 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
       }
     }
   }
+  saveRef.current = () => { void save() }
   const tableOptions = [
     { value: '', label: '未配席' },
     ...tables.filter((table) => table.is_active || table.id === reservation.table_id).map((table) => ({ value: table.id, label: `${table.code}・${table.label}` })),
   ]
   const courseOptions = [
     { value: '', label: '席のみ' },
-    ...courses.filter((course) => course.status === 'active' || course.id === reservation.course_id).map((course) => ({ value: course.id, label: `${course.name} ${polishFormatYen(course.price)}` })),
+    ...courses.filter((course) => course.status === 'active' || course.id === reservation.course_id).map((course) => ({ value: course.id, label: typeof course.price === 'number' ? `${course.name} ${polishFormatYen(course.price)}` : course.name })),
   ]
   return (
     <SaveErrorScope errors={fields}><RsDialog
       noValidate
       open
+      formId={storeDevice ? editFormId : undefined}
+      actionsPlacement={storeDevice ? 'footer' : 'body'}
+      bodyOffset={storeDevice ? 0 : undefined}
       title={hold ? `押さえ（${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}）` : `${withHonorific(reservation.customer_name)}の予約${canWrite ? 'を変更' : ''}`}
       width={600}
-      top={120}
+      top={storeDevice ? 16 : 120}
       busy={busy}
       dirty={reservation && JSON.stringify(allergies) !== JSON.stringify(reservationAllergies(reservation)) ? true : undefined}
       onCancel={onClose}
@@ -177,10 +223,10 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         <>
           {canWrite ? (
             hold ? (
-              <Button type="button" variant="danger" className={styles.dialogLeft} disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>押さえを解除</Button>
+              <Button type="button" variant="danger" className={styles.dialogLeft} disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined} onClick={() => { if (!writeLockedReason) onCancelReservation(reservation.id) }}>押さえを解除</Button>
             ) : inactive ? (
-              <Button type="button" className={styles.dialogLeft} busy={restoringSelf} busyLabel="処理中…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => {
-                if (saving.current || restoringRef.current || busy || changedElsewhere) return
+              <Button type="button" className={styles.dialogLeft} busy={restoringSelf} busyLabel="処理中…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined} onClick={() => {
+                if (saving.current || restoringRef.current || busy || writeLockedReason || changedElsewhere) return
                 const res = onRestore(reservation.id)
                 if (res && typeof (res as Promise<unknown>).finally === 'function') {
                   restoringRef.current = true
@@ -193,14 +239,15 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
                 return res
               }}>予約を有効に戻す</Button>
             ) : (
-              <Button type="button" className={styles.dialogLeft} variant="danger-outline" disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>予約を取り消す</Button>
+              <Button type="button" className={styles.dialogLeft} variant="danger-outline" disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined} onClick={() => { if (!writeLockedReason) onCancelReservation(reservation.id) }}>予約を取り消す</Button>
             )
           ) : null}
           <Button type="button" onClick={onClose} disabled={busy || savingSelf || restoringSelf}>{canWrite && !hold ? 'キャンセル' : '閉じる'}</Button>
-          {canWrite && !hold ? <Button type="submit" variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere}><Check aria-hidden="true" />保存する</Button> : null}
+          {canWrite && !hold ? <Button type="submit" form={storeDevice ? editFormId : undefined} variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} lockedReason={writeLockedReason ?? undefined}><Check aria-hidden="true" />保存する</Button> : null}
         </>
       )}
     >
+      {verifyingLabel ? <Notice tone="warn" statusWord={false} role="status" message={`直前の操作（${verifyingLabel}）の結果を確かめています。通信が戻ると最新の予約表を読み込んでお知らせします。`} /> : null}
       {changedElsewhere ? <Notice tone="warn" role="alert" message={canWrite && !hold ? "別の操作で予約が変更されたか、一覧から移動しました。入力を控えてから閉じ、最新の予約を開き直してください。" : "別の操作で予約が変更されたか、一覧から移動しました。閉じて最新の予約を開き直してください。"} /> : null}
       {!changedElsewhere && saveError !== null ? <Notice tone="danger" role="alert" message={describeApiFailure(saveError, '保存')} /> : null}
       {hold ? (
@@ -211,8 +258,8 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             <Field label="お名前" htmlFor="rs-edit-name" error={fields.error('name')} requirement={fields.requirement('name')}>
               <SaveErrorField names={["customerName","draft.customerName","customer_name","draft.customer_name"]}><TextField id="rs-edit-name" invalid={fields.invalid('name')} required readOnly={!canWrite} value={draft.customerName} onChange={(event) => setDraft({ ...draft, customerName: event.target.value })} /></SaveErrorField>
             </Field>
-            <Field label="電話番号" htmlFor="rs-edit-phone" error={fields.error('phone')}>
-              <SaveErrorField names={["customerPhone","draft.customerPhone","customer_phone","draft.customer_phone"]}><TextField id="rs-edit-phone" invalid={fields.invalid('phone')} readOnly={!canWrite} value={draft.customerPhone} onChange={(event) => setDraft({ ...draft, customerPhone: event.target.value })} /></SaveErrorField>
+            <Field label="電話番号" htmlFor="rs-edit-phone" error={fields.error('phone')} note={storeDevice && canWrite ? '変える時だけ入力してください' : undefined}>
+              <SaveErrorField names={["customerPhone","draft.customerPhone","customer_phone","draft.customer_phone"]}><TextField id="rs-edit-phone" invalid={fields.invalid('phone')} readOnly={!canWrite} placeholder={storeDevice ? (reservation.customer_phone ? `現在 ${maskPhone(reservation.customer_phone)}` : '未登録') : undefined} value={draft.customerPhone} onChange={(event) => setDraft({ ...draft, customerPhone: event.target.value })} /></SaveErrorField>
             </Field>
           </div>
           <div className={styles.pair}>
@@ -250,10 +297,12 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   )
 }
 
-export function CancelReservationDialog({ reservation, accountId, busy, onClose, onConfirm }: {
+export function CancelReservationDialog({ reservation, accountId, busy, writeLockedReason, verifyingLabel, onClose, onConfirm }: {
   reservation: RestaurantReservation | null
   accountId: string
   busy: boolean
+  writeLockedReason?: string | null
+  verifyingLabel?: string | null
   onClose: () => void
   onConfirm: (id: string) => void | Promise<unknown>
 }) {
@@ -270,10 +319,11 @@ export function CancelReservationDialog({ reservation, accountId, busy, onClose,
       actions={(
         <>
           <Button onClick={onClose} disabled={busy}>キャンセル</Button>
-          <Button variant="danger" busy={busy} busyLabel="処理しています…" widthReserve="idle" disabled={busy} onClick={() => (reservation ? onConfirm(reservation.id) : undefined)}>{hold ? '解除する' : '取り消す'}</Button>
+          <Button variant="danger" busy={busy} busyLabel="処理しています…" widthReserve="idle" disabled={busy} lockedReason={writeLockedReason ?? undefined} onClick={() => (reservation && !writeLockedReason ? onConfirm(reservation.id) : undefined)}>{hold ? '解除する' : '取り消す'}</Button>
         </>
       )}
     >
+      {verifyingLabel ? <Notice tone="warn" statusWord={false} role="status" message={`直前の操作（${verifyingLabel}）の結果を確かめています。通信が戻ると最新の予約表を読み込んでお知らせします。`} /> : null}
       {reservation ? <OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: reservation.store_id, name: reservation.store_name }} /> : null}
       {reservation ? <p className={styles.dialogStrong}>{hold ? `押さえ ${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}` : `${monthDayWeek(reservation.starts_at)} ${hm(reservation.starts_at)} ${withHonorific(reservation.customer_name)} ${reservation.guest_count}名`}</p> : null}
       <DialogNote>{hold ? '押さえを解除すると、その時間の卓は空きに戻ります。台帳には履歴が残ります。' : '台帳には取消として残ります。その時間帯の卓は空きに戻ります。取り消した予約は「復活」で戻せます。'}</DialogNote>

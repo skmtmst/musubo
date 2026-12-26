@@ -13,7 +13,7 @@ const emptyAccounts: never[] = []
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId, accounts: emptyAccounts }) }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', useIsStoreDevice: () => false }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: { snapshot: fixture.snapshot } }))
 vi.mock('@/v8/restaurant/booking-kit/use-table-definition', () => ({
   useTableDefinition: () => stableTableDef,
