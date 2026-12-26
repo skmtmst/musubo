@@ -4,6 +4,7 @@
  * 手の調整で減らす時は、期限を時刻として比べて近い順に減らす。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { grantLotWrite } from '../src/mileage/reversal-lots.js';
 import { createLotWorld, interruptBatchOnce, interruptReadOnce, type LotWorld } from './mileage-lot-fixture.js';
 
 let w: LotWorld;
@@ -31,6 +32,29 @@ describe('確定待ちの付与を同時に確定する', () => {
     await w.grant(100, 3);
     expect({ ...books(), uncovered: w.uncovered() }).toEqual({ ledger: 0, lots: 0, broken: [], uncovered: 0 });
     expect((await w.usableWithinDisplay()).ok).toBe(true);
+  });
+});
+
+describe('付与の山の書き換えは、勝った呼び出しだけが動かす', () => {
+  it('台帳を書けなかった呼び出しの書き換えは、まだ減っていない山も、引けなかった分の印も動かさない', async () => {
+    const g = await w.grant(50, 1);
+    await w.redeem(50);
+    await w.cancelByRule(g);
+    // 同じ確定待ちの山を、別の呼び出しがもう作った形（まだ1マイルも減っていない）。
+    const pending = await w.pendingFor('fa-1', 100);
+    w.sqlite.prepare(`INSERT INTO mileage_grant_lots (ledger_entry_id, program_id, beneficiary_key, original_amount, remaining_amount, available_at)
+      VALUES (?, 'default', 'user:user-1', 100, 100, '2026-09-10T00:00:00.000+09:00')`).run(pending.id);
+    const before = { lot: w.lot(pending.id), uncovered: w.uncovered() };
+
+    const lots = await grantLotWrite(w.db, {
+      lotId: pending.id, programId: 'default', amount: 100, beneficiaryUserId: 'user-1', beneficiaryFriendId: 'fa-1',
+      won: { sql: '0 = 1', binds: [] },
+    });
+    expect(lots.statements.length).toBeGreaterThan(0);
+    await w.db.batch(lots.statements);
+
+    expect({ lot: w.lot(pending.id), uncovered: w.uncovered() }).toEqual(before);
+    expect(before.uncovered).toBe(50);
   });
 });
 
