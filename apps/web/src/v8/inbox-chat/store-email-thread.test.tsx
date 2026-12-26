@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { accountEmailFixtures } from '@line-crm/shared'
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import StoreEmailThread from './store-email-thread'
 import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
@@ -42,6 +42,25 @@ it('返信できる店では返信欄を出し、送った返信に担当者と�
   expect(screen.getByText('お返事の本文')).toBeTruthy()
   expect(screen.getByText(/見本の担当/)).toBeTruthy()
   expect(screen.getByText(/届いたか不明/)).toBeTruthy()
+})
+it('押した返信をすぐ会話に「送信中」で並べ、送れたら会話の1通に変わる。送れなければ、その吹き出しから送り直せる', async () => {
+  vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const open = { ...fixture.thread, canReply: true, reply: { recipientEmail: 'customer@example.org', senderEmail: 'shop@example.org', fromName: '見本のお店', differsFromSender: false } }
+  const thread = vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: open })
+  const send = vi.spyOn(api.accountEmail, 'reply').mockRejectedValueOnce(new ApiError(503, 'x', 'NOT_SENT'))
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'すぐ並ぶ返信' } })
+  fireEvent.click(screen.getByRole('button', { name: 'メールを送る' }))
+  expect(screen.getByText('すぐ並ぶ返信')).toBeTruthy()
+  expect(screen.getByText('送信中…')).toBeTruthy()
+  expect(await screen.findByText('送れませんでした')).toBeTruthy()
+  const sent = { ...fixture.thread.messages[0], id: 'reply-9', direction: 'outgoing' as const, body_text: 'すぐ並ぶ返信', attachments: [], sent_by_staff_name: '見本の担当', send_status: 'sent' as const }
+  thread.mockResolvedValue({ success: true, data: { ...open, messages: [...open.messages, sent] } })
+  send.mockResolvedValue({ success: true, data: { messageId: 'reply-9', sendStatus: 'sent' } })
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度送る' }))
+  expect(await screen.findByText('見本の担当 が送信')).toBeTruthy()
+  expect(screen.getAllByText('すぐ並ぶ返信')).toHaveLength(1)
+  expect(send.mock.calls[0][2]).toEqual(send.mock.calls[1][2])
 })
 it('直接IDで他店や古い接続の本文が返っても表示も既読保存もしない', async () => {
   vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, connectionId: 'old' } })

@@ -14,10 +14,10 @@ export function InboxMessage({ outgoing, last, time, onQuote, onCorrect, searchH
   outgoing: boolean; last: boolean; time: string; onQuote?: () => void
   /** 送ったあとは取り消せない。間違いは［訂正を送る］（入力欄に見本の文と元の文の引用が入る。送るのは人）。 */
   onCorrect?: () => void
-  sendStatus?: 'sending' | 'sent' | 'unknown'; searchHit?: string | null; senderName?: string | null; autoLabel?: string | null; children: ReactNode
+  sendStatus?: 'sending' | 'sent' | 'unknown' | 'failed'; searchHit?: string | null; senderName?: string | null; autoLabel?: string | null; children: ReactNode
 }) {
   const actions = onQuote || onCorrect ? <span className={styles.actions}>{onQuote ? <button type="button" data-inbox-v6="quote-reply" className={styles.quoteBtn} onClick={onQuote}>引用</button> : null}{onCorrect ? <button type="button" data-inbox-v6="correct-message" className={styles.quoteBtn} onClick={onCorrect}>訂正を送る</button> : null}</span> : null
-  const meta = <span className={styles.meta}>{outgoing ? actions : null}<span className={styles.delivery}><time>{time}</time>{outgoing && sendStatus ? <span role="status">{{ sending: '送信中…', sent: '送信済み', unknown: '届いたか不明' }[sendStatus]}</span> : null}</span>{!outgoing ? actions : null}</span>
+  const meta = <span className={styles.meta}>{outgoing ? actions : null}<span className={styles.delivery}><time>{time}</time>{outgoing && sendStatus ? <span role="status">{{ sending: '送信中…', sent: '送信済み', unknown: '届いたか不明', failed: '送れませんでした' }[sendStatus]}</span> : null}</span>{!outgoing ? actions : null}</span>
   const bubble = <div className={outgoing ? styles.bubbleOut : styles.bubbleIn} data-search-hit={searchHit ?? undefined}>{children}</div>
   return <div className={outgoing ? styles.rowOut : styles.rowIn} data-last={last || undefined}>
     {outgoing ? <div className={styles.outCol}><div className={styles.outLine}>{meta}{bubble}</div>

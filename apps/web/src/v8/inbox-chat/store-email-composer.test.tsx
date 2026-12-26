@@ -1,66 +1,81 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError, api } from '@/lib/api'
 import StoreEmailComposer, { fillCustomerName } from './store-email-composer'
+import { editStoreEmailReply, resendStoreEmailReply, useStoreEmailDraft } from './use-store-email-draft'
 
 vi.mock('@/components/chats/template-picker', () => ({ default: ({ open, onPick }: { open: boolean; onPick: (text: string) => void }) => open ? <button type="button" onClick={() => onPick('{{name}}さま、ありがとうございます。')}>見本のテンプレート</button> : null }))
 const reply = { recipientEmail: 'customer@example.org', senderEmail: 'shop@example.org', fromName: '見本のお店', differsFromSender: false }
 let scopes = 0
 const setup = (extra: Partial<Parameters<typeof StoreEmailComposer>[0]> = {}) => {
-  const onSent = vi.fn()
-  const props = { accountId: 'A', threadId: 'T', scope: `scope-${++scopes}`, customerName: '見本', reply, onSent, ...extra }
-  return { onSent, props, view: render(<StoreEmailComposer {...props} />) }
+  const props = { accountId: 'A', threadId: 'T', scope: `scope-${++scopes}`, customerName: '見本', reply, ...extra }
+  return { props, view: render(<StoreEmailComposer {...props} />), draft: renderHook(() => useStoreEmailDraft(props.scope)[0]).result }
 }
 const box = () => screen.getByRole('textbox', { name: 'メールの返信を入力' }) as HTMLTextAreaElement
-const sendButton = () => screen.getByRole('button', { name: /メールを送る|送信中/ })
+const sendButton = () => screen.getByRole('button', { name: 'メールを送る' })
 const type = (value: string) => fireEvent.change(box(), { target: { value } })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+const ok = (messageId = 'm1') => ({ success: true as const, data: { messageId, sendStatus: 'sent' as const } })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers() })
 
-it('宛先と差出人を見せ、文を入れてから1回だけ送り、送れたら欄を空にする', async () => {
-  let finish!: (value: { success: true; data: never }) => void
-  const send = vi.spyOn(api.accountEmail, 'reply').mockImplementation(() => new Promise((resolve) => { finish = resolve as typeof finish }))
-  const { onSent } = setup()
+it('宛先と差出人を見せ、押すとすぐ欄を空にして1回だけ送る', async () => {
+  const send = vi.spyOn(api.accountEmail, 'reply').mockResolvedValue(ok())
+  const { draft } = setup()
   expect(screen.getByText(/customer@example\.org/)).toBeTruthy()
   expect(screen.getByText(/shop@example\.org/)).toBeTruthy()
   fireEvent.click(sendButton())
   expect(send).not.toHaveBeenCalled()
   type(' お返事です ')
   fireEvent.click(sendButton()); fireEvent.click(sendButton())
+  expect(box().value).toBe('')
+  expect(draft.current.replies).toMatchObject([{ text: 'お返事です', status: 'sending' }])
   expect(send).toHaveBeenCalledTimes(1)
   expect(send).toHaveBeenCalledWith('A', 'T', { text: 'お返事です', requestId: expect.any(String) })
-  await act(async () => finish({ success: true, data: null as never }))
-  expect(box().value).toBe('')
-  expect(onSent).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(draft.current.replies).toMatchObject([{ status: 'sent', messageId: 'm1' }]))
 })
 
-it('届いたか分からない失敗では同じ印のまま押し直し、断られた時と文を変えた時は新しい印にする', async () => {
-  const send = vi.spyOn(api.accountEmail, 'reply').mockRejectedValue(new Error('network'))
-  setup()
+it('通信が切れた時と、まだ送っている時は、同じ印で確かめ直し、2通にしない', async () => {
+  vi.useFakeTimers()
+  const send = vi.spyOn(api.accountEmail, 'reply').mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new ApiError(409, 'x', 'SENDING')).mockResolvedValue(ok())
+  const { draft } = setup()
   type('同じ文')
   fireEvent.click(sendButton())
-  await screen.findByRole('alert')
-  expect(box().value).toBe('同じ文')
-  fireEvent.click(sendButton())
-  await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
-  const id = (index: number) => send.mock.calls[index][2].requestId
-  expect(id(1)).toBe(id(0))
-  await screen.findByRole('alert')
-  send.mockRejectedValueOnce(new ApiError(409, 'x', 'SENDING'))
-  fireEvent.click(sendButton())
-  expect(await screen.findByText(/まだ送っています/)).toBeTruthy()
-  expect(box().value).toBe('同じ文')
-  send.mockRejectedValue(new ApiError(409, 'refused'))
-  fireEvent.click(sendButton())
-  await waitFor(() => expect(send).toHaveBeenCalledTimes(4))
-  expect(id(3)).toBe(id(0))
-  await screen.findByRole('alert')
-  fireEvent.click(sendButton())
-  await waitFor(() => expect(send).toHaveBeenCalledTimes(5))
-  expect(id(4)).not.toBe(id(0))
+  await act(async () => { await vi.advanceTimersByTimeAsync(9_000) })
+  expect(draft.current.replies[0].status).toBe('sending')
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+  expect(draft.current.replies[0].status).toBe('sent')
+  expect(new Set(send.mock.calls.map((call) => call[2].requestId)).size).toBe(1)
+  expect(send).toHaveBeenCalledTimes(3)
 })
 
-it('ほかの会話へ移って戻っても、書きかけと印を残す', () => {
+it('結果が分からないままなら、書き直しをさせず、同じ印で送り直せる', async () => {
+  vi.useFakeTimers()
+  const send = vi.spyOn(api.accountEmail, 'reply').mockRejectedValue(new Error('network'))
+  const { draft, props } = setup()
+  type('同じ文')
+  fireEvent.click(sendButton())
+  await act(async () => { await vi.advanceTimersByTimeAsync(11_000) })
+  expect(draft.current.replies[0]).toMatchObject({ status: 'failed', uncertain: true })
+  expect(screen.getByRole('alert').textContent).toContain('同じ返信は2通届きません')
+  send.mockResolvedValue(ok())
+  await act(async () => { resendStoreEmailReply(props, draft.current.replies[0]); await vi.advanceTimersByTimeAsync(1) })
+  expect(draft.current.replies[0].status).toBe('sent')
+  expect(new Set(send.mock.calls.map((call) => call[2].requestId)).size).toBe(1)
+})
+
+it('断られた返信は理由を出し、文を入力欄に戻して直せる', async () => {
+  vi.spyOn(api.accountEmail, 'reply').mockRejectedValue(new ApiError(429, 'x', 'DAILY_LIMIT'))
+  const { draft, props } = setup()
+  type('お返事です')
+  fireEvent.click(sendButton())
+  expect((await screen.findByRole('alert')).textContent).toContain('200通送りました')
+  expect(draft.current.replies[0]).toMatchObject({ status: 'failed', uncertain: false })
+  act(() => editStoreEmailReply(props.scope, draft.current.replies[0]))
+  expect(box().value).toBe('お返事です')
+  expect(draft.current.replies).toEqual([])
+})
+
+it('ほかの会話へ移って戻っても、書きかけを残す', () => {
   const { props, view } = setup()
   type('書きかけ')
   view.unmount()
