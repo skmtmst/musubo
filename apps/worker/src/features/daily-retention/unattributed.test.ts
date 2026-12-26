@@ -3,6 +3,8 @@ import {Hono} from 'hono';
 import {createTestD1,type SqliteD1} from '../../test-utils/d1-sqlite.js';
 import type {Env} from '../../worker-env.js';
 import {dailyRetention} from '../../routes/daily-retention.js';
+import {runDailyRetention} from './retention.js';
+import {deleteExpiredRestaurantRawEmails} from '../../services/restaurant-email-intake.js';
 import {listUnattributedEmails,reviewUnattributedEmail,unattributedEmailSummary,unattributedEmailContent} from './unattributed.js';
 
 let fixture:SqliteD1;
@@ -89,16 +91,16 @@ test('全件から絞り込んだ件数と一覧・summaryが期限14日の境�
   email('gone','2020-01-01','','raw_deleted');
   email('outside','2030-01-01','key','received');
   const summary=await unattributedEmailSummary(fixture.db,now);
-  expect(summary).toEqual({total:4,unreviewed:3,expiringSoon:2,reviewed:1});
-  for(const [filter,count] of [['all',4],['unreviewed',3],['expiring',2],['reviewed',1]] as const) {
+  expect(summary).toEqual({total:4,unreviewed:2,expiringSoon:1,reviewed:1});
+  for(const [filter,count] of [['all',4],['unreviewed',2],['expiring',1],['reviewed',1]] as const) {
     const result=await listUnattributedEmails(fixture.db,1,0,now,{filter});
     expect(result.total).toBe(count);expect(result.items).toHaveLength(1);
   }
   const result=await listUnattributedEmails(fixture.db,50,0,now,{filter:'expiring'});
-  expect(result.items.map(row=>[row.id,row.remainingDays])).toEqual([['gone',0],['edge',14]]);
+  expect(result.items.map(row=>[row.id,row.remainingDays])).toEqual([['edge',14]]);
   vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(now);
   expect(await (await request('/summary')).json()).toMatchObject({data:summary});
-  expect(await (await request('?filter=expiring&limit=1&offset=1')).json()).toMatchObject({data:{items:[{id:'edge'}]}});
+  expect(await (await request('?filter=expiring&limit=1&offset=0')).json()).toMatchObject({data:{items:[{id:'edge'}]}});
 });
 test.each(['expiring','newest'] as const)('同じ瞬間の日時表記が違っても%sのページまたぎに重複・抜けがない',async sort=>{
   for(const id of ['e','b','d','a','c'])email(id,id==='e'?'2030-05-01T09:00:00+09:00':'2030-05-01 00:00:00');
@@ -153,4 +155,37 @@ test('配送先は受信時メタデータだけから中略し、Toヘッダ・
   expect(JSON.stringify(fixture.raw.prepare('SELECT detail FROM platform_audit_logs').all())).not.toContain(localPart);
   const missing={RAW_MAIL:{get:async()=>({size:20,arrayBuffer:async()=>new TextEncoder().encode('To: forged@example.test\r\nSubject: subject\r\n\r\nbody').buffer})}} as unknown as Env['Bindings'];
   expect(await unattributedEmailContent(missing,'key')).toMatchObject({kind:'available',recipient:null});
+});
+
+
+test.each(['legacy','anonymized'] as const)('原文削除済み30件を%s処理後も数と期限順から除き、ページを一意に分ける',async cleanup=>{
+  for(let i=0;i<30;i++)email('gone-'+String(i).padStart(2,'0'),'2020-01-01','key-'+i);
+  const deletion=vi.fn(async(_keys:unknown)=>{});
+  const bindings={DB:fixture.db,RAW_MAIL:{delete:deletion},DAILY_UNATTRIBUTED_RETENTION_APPROVED:'true'} as unknown as Env['Bindings'];
+  if(cleanup==='legacy')await deleteExpiredRestaurantRawEmails(bindings,{now});
+  else {
+    await runDailyRetention(bindings,{now});
+    await runDailyRetention(bindings,{now});
+  }
+  expect(fixture.raw.prepare("SELECT COUNT(*) n FROM rt_inbound_emails WHERE r2_key='' AND status='raw_deleted'").get()).toEqual({n:30});
+  const replaced=fixture.raw.prepare("SELECT COUNT(*) n FROM rt_inbound_emails WHERE message_id LIKE 'sha256:%'").get();
+  expect(replaced).toEqual({n:cleanup==='legacy'?0:30});
+  email('expiring','2030-03-10');email('fresh','2030-05-01');
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(now);
+  expect(await (await request('/summary')).json()).toMatchObject({data:{total:32,unreviewed:2,expiringSoon:1,reviewed:0}});
+  const urgent=await (await request('?filter=expiring&sort=expiring&limit=5')).json() as {data:{total:number;items:{id:string}[]}};
+  expect(urgent.data.total).toBe(1);expect(urgent.data.items.map(row=>row.id)).toEqual(['expiring']);
+  const pending=await listUnattributedEmails(fixture.db,5,0,now,{filter:'unreviewed'});
+  expect(pending.total).toBe(2);expect(pending.items.map(row=>row.id)).toEqual(['expiring','fresh']);
+  const ids:string[]=[];
+  for(let offset=0;offset<32;offset+=5){
+    const page=await listUnattributedEmails(fixture.db,5,offset,now,{filter:'all',sort:'expiring'});
+    expect(page.total).toBe(32);ids.push(...page.items.map(row=>row.id));
+    for(const row of page.items)expect(row.rawAvailable).toBe(!row.id.startsWith('gone-'));
+  }
+  expect(ids).toEqual(['expiring','fresh',...Array.from({length:30},(_,i)=>'gone-'+String(i).padStart(2,'0'))]);
+  expect(new Set(ids).size).toBe(32);
+  const first=await (await request('?filter=all&sort=expiring&limit=5')).json();
+  expect(first).toMatchObject({data:{items:[{id:'expiring',rawAvailable:true},{id:'fresh',rawAvailable:true},
+    {rawAvailable:false},{rawAvailable:false},{rawAvailable:false}]}});
 });

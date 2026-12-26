@@ -11,7 +11,8 @@ const reasons: Record<string,string> = {
 const reviewJoins = `LEFT JOIN rt_unattributed_email_reviews r ON r.inbound_email_id=e.id
   LEFT JOIN staff_members sm ON sm.id=r.reviewed_by_staff_id AND sm.is_active=1
     AND (sm.tenant_id IS NULL OR EXISTS(SELECT 1 FROM tenants t WHERE t.id=sm.tenant_id AND t.status='active'))`;
-const expiring = `r.inbound_email_id IS NULL AND julianday(e.received_at)+90 <= julianday(?)+14`;
+const unreviewed = `r.inbound_email_id IS NULL AND e.r2_key<>''`;
+const expiring = `${unreviewed} AND julianday(e.received_at)+90 <= julianday(?)+14`;
 export type UnattributedFilter = 'all'|'unreviewed'|'expiring'|'reviewed';
 export type UnattributedSort = 'expiring'|'newest';
 type ReviewRow = {r2_key:string;reviewed_at:string|null;reviewed_by_name:string|null};
@@ -19,7 +20,7 @@ const reviewData = (row:ReviewRow) => ({reviewedAt:row.reviewed_at,reviewedByNam
 
 export async function unattributedEmailSummary(db: D1Database, now = new Date()) {
   return db.prepare(`SELECT COUNT(*) AS total,
-    COALESCE(SUM(CASE WHEN r.inbound_email_id IS NULL THEN 1 ELSE 0 END),0) AS unreviewed,
+    COALESCE(SUM(CASE WHEN ${unreviewed} THEN 1 ELSE 0 END),0) AS unreviewed,
     COALESCE(SUM(CASE WHEN ${expiring} THEN 1 ELSE 0 END),0) AS expiringSoon,
     COALESCE(SUM(CASE WHEN r.inbound_email_id IS NOT NULL THEN 1 ELSE 0 END),0) AS reviewed
     FROM rt_inbound_emails e ${reviewJoins} WHERE ${unknown}`).bind(now.toISOString()).first();
@@ -27,14 +28,15 @@ export async function unattributedEmailSummary(db: D1Database, now = new Date())
 export async function listUnattributedEmails(db: D1Database, limit: number, offset: number, now = new Date(),
   options:{filter?:UnattributedFilter;sort?:UnattributedSort}={}) {
   const filter=options.filter??'all';
-  const condition={all:'1=1',unreviewed:'r.inbound_email_id IS NULL',expiring,reviewed:'r.inbound_email_id IS NOT NULL'}[filter];
+  const condition={all:'1=1',unreviewed,expiring,reviewed:'r.inbound_email_id IS NOT NULL'}[filter];
   const bindings=filter==='expiring'?[now.toISOString()]:[];
-  const order=options.sort==='newest'?'DESC':'ASC';
-  // 同じ時刻の行もIDで一意に並べ、絞り込み後の全件からページを切る。
+  const order=options.sort==='newest'?'julianday(e.received_at) DESC,e.id ASC'
+    :"CASE WHEN e.r2_key<>'' THEN 0 ELSE 1 END ASC,julianday(e.received_at) ASC,e.id ASC";
+  // 原文の残る行を先にし、同じ時刻はIDで一意に並べてからページを切る。
   const [rows,total]=await db.batch([
     db.prepare(`SELECT e.id,e.received_at,e.quarantine_reason,e.r2_key,r.reviewed_at,sm.name AS reviewed_by_name
       FROM rt_inbound_emails e ${reviewJoins} WHERE ${unknown} AND (${condition})
-      ORDER BY julianday(e.received_at) ${order},e.id ASC LIMIT ? OFFSET ?`).bind(...bindings,limit,offset),
+      ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...bindings,limit,offset),
     db.prepare(`SELECT COUNT(*) AS count FROM rt_inbound_emails e ${reviewJoins}
       WHERE ${unknown} AND (${condition})`).bind(...bindings),
   ]);
