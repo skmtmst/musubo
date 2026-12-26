@@ -232,7 +232,6 @@ export async function reserveMileageRewardRedemption(
                  AND person_limit.status != 'refunded'
             ) < ?)
             AND ${mileageDisplayAvailableSql()} >= ?
-            AND (SELECT user_id FROM friends WHERE id = ?) IS ?
             AND ${allocationsUsableSql}`,
       ).bind(
         redemptionId, reward.lineAccountId, reward.programId, beneficiaryKey,
@@ -246,8 +245,6 @@ export async function reserveMileageRewardRedemption(
         version.stockLimit, version.id, version.stockLimit,
         version.perFriendLimit, reward.id, ...sqlIdSet(limitKeys).binds, version.perFriendLimit,
         ...displayBinds, version.requiredMiles,
-        // 交換の台帳・山・残高の確かめは読んだ本人で行う。読んだ後に結び直されていたら書かずに読み直しを求める。
-        friend.id, friend.user_id,
         ...allocationsUsableBinds(allocations),
       ),
       db.prepare(
