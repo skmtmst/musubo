@@ -65,7 +65,7 @@ export async function postMileageAdjustment(
       .prepare(
         `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
           WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-            AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)
+            AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
           ORDER BY ${adjustmentLotSpendOrderSql()}`,
       )
       .bind(programId, beneficiaryKey, now)
@@ -122,11 +122,14 @@ export async function postMileageAdjustment(
     );
   if (input.amount > 0) {
     // 足す調整の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
-    const beneficiaryKey = friend.user_id ? `user:${friend.user_id}` : `friend:${friend.id}`;
     const findOwn = () => db.prepare(`SELECT id FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
       .bind(programId, input.idempotencyKey).first<{ id: string }>();
     await writeWithLotPlan(db, async () => {
-      const lots = await grantLotWrite(db, { lotId: id, programId, beneficiaryKey, amount: input.amount });
+      // 持ち主（友だちのいまの結び付き）は、やり直しのたびに読み直す。
+      const lots = await grantLotWrite(db, {
+        lotId: id, programId, amount: input.amount, beneficiaryUserId: null, beneficiaryFriendId: friend.id,
+        won: { sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`, binds: [id] },
+      });
       return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements] };
     }, async () => (await findOwn()) !== null);
     const own = await findOwn();
@@ -178,7 +181,7 @@ export async function postMileageAdjustment(
         .prepare(
           `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
             WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-              AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)
+              AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
             ORDER BY ${adjustmentLotSpendOrderSql()}`,
         )
         .bind(programId, friendKey, now)
