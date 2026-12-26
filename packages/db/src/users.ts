@@ -396,11 +396,35 @@ export async function linkFriendToUser(
     db.prepare(
       `UPDATE users SET revision = revision + 1, updated_at = ? WHERE id = ? AND ${movedGuard}`,
     ).bind(now, userId, friendId, userId),
+    /*
+     * 友だちの印の山と財布も、結び付き・台帳と同じ batch で今回の本人へ移す。
+     * 別の batch に分けると、その間の返却・交換が「本人の台帳」と「友だちの山・財布」に分かれて、
+     * 画面の残高と使える量が食い違う。台帳の行の持ち主は上で山の印から決めるので、山はその後に移す。
+     */
+    db.prepare(
+      `UPDATE mileage_grant_lots SET beneficiary_key = ? WHERE beneficiary_key = ? AND ${movedGuard}`,
+    ).bind(userKey, friendKey, friendId, userId),
+    db.prepare(
+      `INSERT INTO mileage_wallets
+         (program_id, beneficiary_key, beneficiary_user_id, beneficiary_friend_id,
+          available, pending, version, updated_at)
+       SELECT program_id, ?, ?, NULL, available, pending, 1, ?
+         FROM mileage_wallets WHERE beneficiary_key = ? AND ${movedGuard}
+       ON CONFLICT(program_id, beneficiary_key) DO UPDATE SET
+         available = mileage_wallets.available + excluded.available,
+         pending = mileage_wallets.pending + excluded.pending,
+         version = mileage_wallets.version + 1,
+         updated_at = excluded.updated_at`,
+    ).bind(userKey, userId, now, friendKey, friendId, userId),
+    db.prepare(
+      `DELETE FROM mileage_wallets WHERE beneficiary_key = ? AND ${movedGuard}`,
+    ).bind(friendKey, friendId, userId),
   ]);
   /*
    * 結び付きが変わるので両本人の版を進める。後に開いた保存は409になる。
    * friends の付け替えが0件＝別の人が先に動かした＝結び付き行も触っていない
-   *（同じ条件のため）ので false で知らせる。マイル移管は成功時だけ行う。
+   *（同じ条件のため）ので false で知らせる。成功時は、まとまった山で引けなかった分を埋める
+   *（移管の文は上で済んでいるので、もう一度流しても何も変わらない）。
    */
   const moved = Number(results[2]?.meta?.changes ?? 0) === 1;
   if (!moved) return false;
