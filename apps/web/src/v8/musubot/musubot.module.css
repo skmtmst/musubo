@@ -309,18 +309,6 @@
   grid-template-columns: 1fr 1fr;
 }
 
-.host .options .option {
-  height: auto;
-  min-height: var(--control-h);
-  padding-block: var(--space-6);
-  white-space: normal;
-}
-
-/* 2行になる質問も、左から読めるようにそろえる。 */
-.host .options .option[data-align='start'] {
-  text-align: start;
-}
-
 .thinking {
   display: flex;
   gap: var(--space-4);
