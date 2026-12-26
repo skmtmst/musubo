@@ -2382,3 +2382,5 @@
 - [準備中のスタイルをアカウント登録でも断る修正履歴](release-log/unreleased/699-kenta-style-api-guard.md) — 反映履歴、確認 2026-12-26。
 - [会員・NEN配信・健康日記・マイペット一覧の数の帯と検索欄の間隔をそろえた反映履歴](release-log/unreleased/699-kenta-nen-list-explanation-gap.md) — 反映履歴、確認 2026-12-26。
 - [狭い画面幅で一覧の1段目の検索欄を横幅いっぱいにそろえた反映履歴](release-log/unreleased/699-kenta-toolbar-search-fill-1226.md) — 反映履歴、確認 2026-12-26。
+
+- [退会後に残る個人項目の消去の反映履歴](release-log/unreleased/0000-kenta-tenant-purge-personal-1226.md) — 反映履歴の正本、確認 2026-12-26。
