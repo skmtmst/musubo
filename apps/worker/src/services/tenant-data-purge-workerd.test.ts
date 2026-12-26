@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { inspectPersonalDataMarkers } from '@line-crm/db';
 import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
 const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
   runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
@@ -216,4 +217,32 @@ it('workerd の D1 でも、共有の配信が使う個人情報の添付は行�
   expect(await db.prepare(`SELECT uploaded_by, usage_consent_note, r2_key FROM media WHERE id = 'm-url4'`).first())
     .toEqual({ uploaded_by: null, usage_consent_note: null, r2_key: 'media/url4.png' });
   expect([...objects].sort()).toEqual(['imagemaps/active4.png', 'media/url4.png', 'private/form-files/ended4/passport.png']);
+}, 180_000);
+
+it('workerdの実DDLで個人項目を消し、全文字列点検で期限前の請求控えだけが残る', async () => {
+  await db.batch([
+    db.prepare(`INSERT INTO tenants(id,name,contact_email,legal_company_name,company_address,plan_status,retention_anchor_at)
+      VALUES('personal-ended','workerd-marker-name','workerd-marker-email','workerd-marker-company','workerd-marker-address','canceled','2026-01-01')`),
+    db.prepare(`INSERT INTO line_accounts(id,tenant_id,name,channel_id,channel_access_token,channel_secret)
+      VALUES('personal-account','personal-ended','workerd-marker-store','workerd-marker-channel','workerd-marker-token','workerd-marker-secret')`),
+    db.prepare(`INSERT INTO billing_invoices(id,tenant_id,amount_due,amount_paid,amount_refunded,created_at,synced_at,hosted_invoice_url)
+      VALUES('personal-invoice','personal-ended',200,200,10,'2026-01-01','2026-01-01','workerd-marker-url')`),
+    db.prepare(`INSERT INTO audit_events(id,tenant_id,category,action,result,before_json,after_json,reason,created_at)
+      VALUES('personal-audit','personal-ended','business','fixture.updated','success','{"name":"workerd-marker-before"}','{"name":"workerd-marker-after"}','workerd-marker-reason','2026-01-01')`),
+    db.prepare(`INSERT INTO hq_support_requests(id,tenant_id,staff_name,staff_email,kind,subject,body)
+      VALUES('personal-support','personal-ended','workerd-marker-contact','workerd-marker-support-email','other','workerd-marker-subject','workerd-marker-body')`),
+  ]);
+  expect((await processTenantDataPurge({DB:db},{now:NOW})).completed).toBe(1);
+  expect(await db.prepare("SELECT amount_due,amount_paid,amount_refunded,hosted_invoice_url FROM billing_invoices WHERE id='personal-invoice'").first())
+    .toEqual({amount_due:200,amount_paid:200,amount_refunded:10,hosted_invoice_url:null});
+  expect(await db.prepare("SELECT action,result,before_json,after_json,reason,created_at FROM audit_events WHERE id='personal-audit'").first())
+    .toEqual({action:'fixture.updated',result:'success',before_json:null,after_json:null,reason:null,created_at:'2026-01-01'});
+  const matches: string[] = [];
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const page = await inspectPersonalDataMarkers(db, ['workerd-marker-'], offset);
+    matches.push(...page.matches.map(row => `${row.table}.${row.column}`));
+    offset = page.nextOffset;
+  }
+  expect(matches.sort()).toEqual(['billing_invoice_archives.address','billing_invoice_archives.company_name']);
 }, 180_000);

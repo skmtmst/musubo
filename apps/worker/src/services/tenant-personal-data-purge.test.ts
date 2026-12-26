@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
-import { prepareBillingInvoiceArchive, expireBillingInvoiceArchives, billingInvoiceRetentionDeadline, inspectTenantPersonalData } from '@line-crm/db';
+import { prepareBillingInvoiceArchive, expireBillingInvoiceArchives, billingInvoiceRetentionDeadline, inspectTenantPersonalData, inspectPersonalDataMarkers } from '@line-crm/db';
 import { invoiceArchiveInput } from './billing-invoice-archive.js';
 const NOW='2026-12-01T00:00:00.000Z';
 function setup(){
@@ -32,6 +32,15 @@ describe('退会した会社の個人の項目',()=>{
     expect(s.raw.prepare("SELECT amount_due,amount_paid,amount_refunded,hosted_invoice_url FROM billing_invoices WHERE id='invoice'").get()).toEqual({amount_due:100,amount_paid:100,amount_refunded:10,hosted_invoice_url:null});
     expect(s.raw.prepare("SELECT company_name,contact_name,address,line_items_json FROM billing_invoice_archives").get()).toEqual({company_name:'marker-company',contact_name:'marker-contact',address:'marker-address',line_items_json:null});
     expect(s.raw.prepare("SELECT * FROM tenants WHERE id='live'").get()).toEqual(live);
+    const matches: Array<{table:string;column:string;count:number}> = [];
+    let offset: number | null = 0;
+    while (offset !== null) {
+      const page = await inspectPersonalDataMarkers(s.db, ['marker-'], offset);
+      matches.push(...page.matches); offset = page.nextOffset;
+    }
+    expect(matches.map(row => `${row.table}.${row.column}`).sort()).toEqual([
+      'billing_invoice_archives.address','billing_invoice_archives.company_name','billing_invoice_archives.contact_name',
+    ]);
     const again=await processTenantDataPurge({DB:s.db,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW});expect(again.completed).toBe(0);
     s.raw.close();
   });
