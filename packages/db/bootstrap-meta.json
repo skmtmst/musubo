@@ -725,7 +725,9 @@
     "838_entry_route_slugs.sql",
     "839_folder_color_d1_compatibility.sql",
     "840_ikyu_reservation_email.sql",
-    "841_scenario_action_kinds_repair.sql"
+    "841_scenario_action_kinds_repair.sql",
+    "853_billing_invoice_archives.sql",
+    "854_tenant_personal_data_guards.sql"
   ],
-  "migrationCount": 726
+  "migrationCount": 728
 }

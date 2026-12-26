@@ -5565,4 +5565,6 @@
       "parentColumn": "id"
     }
   }
+,
+  "billing_invoice_archives": {"category": "retain", "financialRetention": "年度末6月から6か月の翌日から10年。既存期限を短くせず、宛名・内訳だけを消す", "scope": {"by": "tenant", "column": "tenant_id"}}
 }
