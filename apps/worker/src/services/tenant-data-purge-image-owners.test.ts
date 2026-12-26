@@ -168,3 +168,38 @@ describe('画像の持ち方 × 退会の順 × 途中の復帰', () => {
     expectAllGone(world);
   });
 });
+
+describe('店も本部のメディアも残らず、統括の列だけで持ち主の分かる台帳が残る会社', () => {
+  test.each([['a', 'b'], ['b', 'a']])('問い合わせの添付だけを共有の配信で使う・退会の順 %s→%s', async (first, second) => {
+    const sqlite = createTestD1({ foreignKeys: true });
+    const objects = new Set<string>();
+    const run = (sql: string, ...args: unknown[]) => sqlite.raw.prepare(sql).run(...(args as never[]));
+    const world = { sqlite, objects };
+    const companies = [first, second];
+    const all = JSON.stringify(companies.map((c) => `acc-${c}`));
+    for (const c of companies) {
+      run(`INSERT INTO tenants (id, name, plan_status) VALUES (?, ?, 'canceled')`, c, `作り物の会社 ${c}`);
+      run(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id) VALUES (?, ?, ?, 'token', 'secret', ?)`,
+        `acc-${c}`, `channel-${c}`, `作り物の店 ${c}`, c);
+      run(`INSERT INTO hq_support_requests (id, tenant_id, kind, subject, body, attachment_keys) VALUES (?, ?, 'usage', '作り物の件名', '作り物の本文', ?)`,
+        `req-${c}`, c, JSON.stringify([KINDS.request.key(c)]));
+      objects.add(KINDS.request.key(c));
+    }
+    for (const c of companies) {
+      run(`INSERT INTO broadcasts (id, title, message_type, message_content, target_type, line_account_id, account_ids)
+        VALUES (?, '作り物の配信', 'text', 'test', 'multi-account-dedup', ?, ?)`, `bc-${c}`, `acc-${c}`, all);
+      run(`INSERT INTO broadcast_variants (id, broadcast_id, variant_key, messages_json, created_at) VALUES (?, ?, 'A', ?, '2026-05-01')`,
+        `v-${c}`, `bc-${c}`, JSON.stringify([{ type: 'image', originalContentUrl: KINDS.request.url(c) }]));
+    }
+    cancel(world, first, 0);
+    cancel(world, second, 1);
+    await purgeAt(world, 0);
+    // 最初の会社の店は消え、問い合わせの添付だけが台帳として残る。
+    expect(count(world, 'line_accounts', `tenant_id = '${first}'`)).toBe(0);
+    expect(count(world, 'hq_support_requests', `id = 'req-${first}'`)).toBe(1);
+    await purgeAt(world, 1);
+    await purgeAt(world, 2);
+    for (const table of ['hq_support_requests', 'line_accounts', 'broadcasts', 'broadcast_variants']) expect(count(world, table), table).toBe(0);
+    expect([...objects]).toEqual([]);
+  });
+});

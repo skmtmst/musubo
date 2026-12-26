@@ -496,6 +496,27 @@ describe('複数の店を並べて持つ行', () => {
     }
   });
 
+  it('主の店の会社に消し終えた印が残っていても、契約に戻っていれば、その会社の行は拾わない', () => {
+    sqlite.exec('SAVEPOINT back_company_test');
+    try {
+      sqlite.exec(`INSERT INTO tenants(id,name,plan_status,data_purged_at) VALUES('back-b','B','canceled',NULL),('back-c','C','exempt','2026-01-01'),('back-d','D','canceled','2026-01-01');
+        INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES
+          ('back-acc-b','k-b','B','t','s','back-b'),('back-acc-c','k-c','C','t','s','back-c'),('back-acc-d','k-d','D','t','s','back-d');
+        INSERT INTO events(id,name,line_account_id,account_ids) VALUES
+          ('back-e-c','戻った C が主で、一覧は B だけ','back-acc-c','["back-acc-b"]'),
+          ('back-e-d','消し終えた D が主で、一覧は B だけ','back-acc-d','["back-acc-b"]');
+        INSERT INTO broadcasts(id,title,message_type,message_content,target_type,line_account_id,account_ids) VALUES
+          ('back-b-c','t','text','t','multi-account-dedup','back-acc-c','["back-acc-b"]'),
+          ('back-b-d','t','text','t','multi-account-dedup','back-acc-d','["back-acc-b"]');`);
+      const pick = (table: string) => sqlite.prepare(`SELECT id FROM ${table} WHERE ${tenantScopeCondition(table)} AND id LIKE 'back-%' ORDER BY 1`)
+        .all('back-b').map((row) => (row as { id: string }).id);
+      expect(pick('events')).toEqual(['back-e-d']);
+      expect(pick('broadcasts')).toEqual(['back-b-d']);
+    } finally {
+      sqlite.exec('ROLLBACK TO back_company_test; RELEASE back_company_test');
+    }
+  });
+
   it('共有の根をたどらない表には、残る行の条件が無い', () => {
     expect(sharedRowsKeptCondition('friends', "'x'")).toBeNull();
     expect(sharedRowsKeptCondition('broadcast_variants', "'x'")).toContain('broadcasts');
