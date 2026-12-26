@@ -46,12 +46,15 @@ function parseAdminSessionCreatedAtMs(raw: string | null | undefined): number {
  * 店舗端末の無操作30分判定で「人の操作」として数える通信。
  * 自動の読み直し（reservations/day・ledger・opening-hours・floors・auth/session 等）は含めない。
  */
-function isStoreDeviceHumanActionRequest(method: string, path: string): boolean {
+function isStoreDeviceHumanActionRequest(method: string, path: string, touch?: string): boolean {
   const upper = method.toUpperCase();
   if (!SAFE_METHODS.has(upper)) {
     return path !== '/api/auth/logout' && path !== '/api/client-errors' && path !== '/api/me/presence';
   }
   if (upper !== 'GET') return false;
+  if (path === '/api/auth/session') {
+    return touch === '1';
+  }
   return (
     path === '/api/staff'
     || path === '/api/restaurant-test/reservations/operator-verify'
@@ -274,22 +277,20 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   }
 
   c.set('staff', staff);
-  if (
+  const trackHumanAction =
     isStoreDeviceStaff(staff)
     && staff.credential === 'session'
-    && isStoreDeviceHumanActionRequest(method, path)
-  ) {
-    const sessionTokenHash = await adminSessionTokenHashFromRequest(c);
-    if (sessionTokenHash) {
-      await setPlatformSetting(
-        c.env.DB,
-        `${STORE_DEVICE_LAST_ACTION_PREFIX}${sessionTokenHash}`,
-        String(Date.now()),
-        staff.id,
-      );
-    }
+    && isStoreDeviceHumanActionRequest(method, path, c.req.query('touch'));
+  const sessionTokenHash = trackHumanAction ? await adminSessionTokenHashFromRequest(c) : null;
+  await next();
+  if (sessionTokenHash && c.res.status < 400) {
+    await setPlatformSetting(
+      c.env.DB,
+      `${STORE_DEVICE_LAST_ACTION_PREFIX}${sessionTokenHash}`,
+      String(Date.now()),
+      staff.id,
+    );
   }
-  return next();
 }
 
 const timedAuthentication = timingMiddleware('auth', authenticateRequest);

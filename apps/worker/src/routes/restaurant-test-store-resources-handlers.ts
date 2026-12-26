@@ -761,6 +761,18 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   return c.json({ success: true, data: { visitCount: count!.total, visits: rows.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })) } });
 };
 
+function buildStoreDevicePhoneSearchPredicate(
+  digits: string,
+): { sql: string; bind: string } | null {
+  if (/^0\d{9,10}$/.test(digits)) {
+    return { sql: `${customerPhoneSql} = ?`, bind: digits };
+  }
+  if (/^\d{4}$/.test(digits)) {
+    return { sql: `LENGTH(${customerPhoneSql}) >= 4 AND substr(${customerPhoneSql}, -4) = ?`, bind: digits };
+  }
+  return null;
+}
+
 export const get__api_restaurant_test_customers_search_26 = async (c: Context<Env, "/api/restaurant-test/customers/search">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
   const organization = await organizationFor(c);
@@ -813,55 +825,63 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
     );
   }
 
-  const normalizedHyphenQuery = q.replace(/[ー－‐−]/g, '-');
-  const looksLikePhoneQuery = /^[\d\s()+-]+$/.test(normalizedHyphenQuery);
-  const digits = normalizePhone(q);
-  const isFullPhone = /^0\d{9,10}$/.test(digits);
-  const isLastFour = /^\d{4}$/.test(digits);
-  if (looksLikePhoneQuery && !isFullPhone && !isLastFour) {
-    return c.json({ success: true, data: [] });
-  }
+  const asciiQuery = q
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[ー－‐−]/g, '-')
+    .replace(/[（]/g, '(')
+    .replace(/[）]/g, ')')
+    .replace(/[＋]/g, '+')
+    .replace(/　/g, ' ');
+  const looksLikePhoneQuery = /^[\d\s()+-]+$/.test(asciiQuery);
+  const digits = normalizePhone(asciiQuery);
+  const phonePredicate = buildStoreDevicePhoneSearchPredicate(digits);
 
-  const deviceRows = looksLikePhoneQuery
-    ? await db
-        .prepare(
-          `SELECT
-             customer_name AS name,
-             customer_phone AS phone,
-             line_uid AS lineUid,
-             SUM(CASE WHEN status IN ('visited', 'seated') THEN 1 ELSE 0 END) AS visitCount
+  let deviceRows: D1Result<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>;
+  if (looksLikePhoneQuery) {
+    if (!phonePredicate) {
+      return c.json({ success: true, data: [] });
+    }
+    deviceRows = await db
+      .prepare(
+        `SELECT
+           customer_name AS name,
+           customer_phone AS phone,
+           line_uid AS lineUid,
+           SUM(CASE WHEN status IN ('visited', 'seated') THEN 1 ELSE 0 END) AS visitCount
+         FROM rt_reservations
+         WHERE store_id = ? AND hold_expires_at IS NULL
+           AND (? = 0 AND (${phonePredicate.sql}))
+           AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
+         GROUP BY COALESCE(line_uid, customer_phone)
+         LIMIT 20`,
+      )
+      .bind(storeId, restrictPii ? 1 : 0, phonePredicate.bind)
+      .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>();
+  } else {
+    deviceRows = await db
+      .prepare(
+        `SELECT name, phone, lineUid,
+                (SELECT COUNT(*) FROM rt_reservations vr
+                 WHERE vr.store_id = ? AND vr.status IN ('visited', 'seated')
+                   AND ((cand.lineUid IS NOT NULL AND vr.line_uid = cand.lineUid)
+                     OR (cand.lineUid IS NULL AND cand.phone IS NOT NULL AND ${customerPhoneSql.replaceAll('customer_phone', 'vr.customer_phone')} = ${customerPhoneSql.replaceAll('customer_phone', 'cand.phone')}))) AS visitCount
+         FROM (
+           SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
            FROM rt_reservations
            WHERE store_id = ? AND hold_expires_at IS NULL
-             AND (? = 0 AND (${isFullPhone ? `${customerPhoneSql} = ?` : `LENGTH(${customerPhoneSql}) >= 4 AND substr(${customerPhoneSql}, -4) = ?`}))
+             AND INSTR(customer_name, ?) > 0
              AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
            GROUP BY COALESCE(line_uid, customer_phone)
-           LIMIT 20`,
-        )
-        .bind(storeId, restrictPii ? 1 : 0, digits)
-        .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>()
-    : await db
-        .prepare(
-          `SELECT name, phone, lineUid,
-                  (SELECT COUNT(*) FROM rt_reservations vr
-                   WHERE vr.store_id = ? AND vr.status IN ('visited', 'seated')
-                     AND ((cand.lineUid IS NOT NULL AND vr.line_uid = cand.lineUid)
-                       OR (cand.lineUid IS NULL AND cand.phone IS NOT NULL AND ${customerPhoneSql.replaceAll('customer_phone', 'vr.customer_phone')} = ${customerPhoneSql.replaceAll('customer_phone', 'cand.phone')}))) AS visitCount
-           FROM (
-             SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
-             FROM rt_reservations
-             WHERE store_id = ? AND hold_expires_at IS NULL
-               AND INSTR(customer_name, ?) > 0
-               AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
-             GROUP BY COALESCE(line_uid, customer_phone)
-             UNION
-             SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
-             FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
-             WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0
-             LIMIT 20
-           ) cand`,
-        )
-        .bind(storeId, storeId, q, storeId, q)
-        .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>();
+           UNION
+           SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
+           FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
+           WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0
+           LIMIT 20
+         ) cand`,
+      )
+      .bind(storeId, storeId, q, storeId, q)
+      .all<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>();
+  }
 
   const maskedRows = deviceRows.results.map((row) => ({
     name: row.name,

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORE_DEVICE_PERMISSION_KEY } from '@line-crm/shared';
-import { createAdminSession, listAdminSessionsByStaff } from '@line-crm/db';
+import {
+  createAdminSession,
+  deleteExpiredAdminSessions,
+  listAdminSessionsByStaff,
+  revokeStaffAuthentication,
+} from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { app } from '../index.js';
 import { sha256Hex } from '../middleware/auth.js';
@@ -384,8 +389,8 @@ describe('店舗共用端末のサーバー側安全検査', () => {
     expect(throttledMessage).toMatch(/上限/);
     expect(throttledMessage).toMatch(/分|秒/);
 
-    // 店舗端末での電話番号検索：途中桁（0908765 や 8765）ではヒットさせず、末尾4桁と完全一致だけ返す
-    for (const partial of ['0908765', '8765', '090-8765']) {
+    // 店舗端末での電話番号検索：先頭・途中・桁不足・全角途中桁（090・0908・0908765・8765・321・０９０８７６５）ではヒットさせず、末尾4桁と完全一致だけ返す
+    for (const partial of ['090', '0908', '0908765', '8765', '321', '090-8765', '０９０８７６５']) {
       const partialRes = await callApi(
         `/api/restaurant-test/customers/search?account_id=account-shibuya&storeId=store-shibuya&q=${encodeURIComponent(partial)}`,
         { bearer: 'lh_store_device' },
@@ -395,7 +400,7 @@ describe('店舗共用端末のサーバー側安全検査', () => {
       expect(partialJson.data, partial).toEqual([]);
     }
 
-    for (const allowedQuery of ['4321', '09087654321', '090-8765-4321']) {
+    for (const allowedQuery of ['4321', '４３２１', '09087654321', '090-8765-4321', '０９０-８７６５-４３２１']) {
       const okSearch = await callApi(
         `/api/restaurant-test/customers/search?account_id=account-shibuya&storeId=store-shibuya&q=${encodeURIComponent(allowedQuery)}`,
         { bearer: 'lh_store_device' },
@@ -648,5 +653,149 @@ describe('店舗共用端末のサーバー側安全検査', () => {
       '2026-10-01T09:15:00.000Z',
     );
     expect(sessions.map((item) => item.token_hash)).toEqual(['hash-later', 'hash-earlier']);
+  });
+
+  it('人が画面を触った時の GET /api/auth/session?touch=1 だけで30分無操作タイマーを延ばし、朝4時の上限や担当者必須の書き込み境界は緩めない', async () => {
+    const touchHash = await sha256Hex('tok-touch-device');
+    const plainHash = await sha256Hex('tok-plain-session-poll');
+    const expiresAt = new Date(NOW.getTime() + 12 * 3600_000).toISOString();
+    await createAdminSession(fixture.db, touchHash, 'staff-store-device', expiresAt);
+    await createAdminSession(fixture.db, plainHash, 'staff-store-device', expiresAt);
+
+    // 20分後：touch=1 付きは操作時刻を更新するが、通常の /api/auth/session や touch=0 は更新しない
+    vi.setSystemTime(new Date(NOW.getTime() + 20 * 60_000));
+    expect(
+      (await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-touch-device' })).status,
+    ).toBe(200);
+    expect(
+      (await callApi('/api/auth/session', { bearer: 'lh_session:tok-plain-session-poll' })).status,
+    ).toBe(200);
+    expect(
+      (await callApi('/api/auth/session?touch=0', { bearer: 'lh_session:tok-plain-session-poll' })).status,
+    ).toBe(200);
+
+    // 35分後：touch=1 無しは30分超過で失効し、touch=1 ありは日付切替・閲覧を継続できる
+    vi.setSystemTime(new Date(NOW.getTime() + 35 * 60_000));
+    expect(
+      (
+        await callApi(
+          '/api/restaurant-test/reservations/day?account_id=account-shibuya&storeId=store-shibuya&date=2026-10-02',
+          { bearer: 'lh_session:tok-plain-session-poll' },
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await callApi(
+          '/api/restaurant-test/reservations/day?account_id=account-shibuya&storeId=store-shibuya&date=2026-10-02',
+          { bearer: 'lh_session:tok-touch-device' },
+        )
+      ).status,
+    ).toBe(200);
+
+    // touch=1 を送った直後でも、担当者未選択の書き込みは抜け道にならず 400 で遮断される
+    const writeWithoutOperator = await callApi(
+      '/api/restaurant-test/reservations/res-active?account_id=account-shibuya',
+      {
+        method: 'PATCH',
+        bearer: 'lh_session:tok-touch-device',
+        body: { expectedVersion: 2, staffMemo: '担当者なし書き込み試行' },
+      },
+    );
+    expect(writeWithoutOperator.status).toBe(400);
+
+    // 最後の touch=1（20分時点）から30分経過した50分時点では失効する
+    vi.setSystemTime(new Date(NOW.getTime() + 50 * 60_000));
+    expect(
+      (await callApi('/api/auth/session', { bearer: 'lh_session:tok-touch-device' })).status,
+    ).toBe(401);
+
+    // 朝4時（日本時間＝UTC 19:00）の上限は、直前に touch=1 を送っていても必ず切れる
+    const preDawnUtc = new Date('2026-10-01T18:50:00.000Z');
+    vi.setSystemTime(preDawnUtc);
+    const dawnHash = await sha256Hex('tok-dawn-device');
+    await createAdminSession(
+      fixture.db,
+      dawnHash,
+      'staff-store-device',
+      new Date(preDawnUtc.getTime() + 8 * 3600_000).toISOString(),
+    );
+    vi.setSystemTime(new Date('2026-10-01T18:58:00.000Z'));
+    expect(
+      (await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-dawn-device' })).status,
+    ).toBe(200);
+    vi.setSystemTime(new Date('2026-10-01T19:00:01.000Z'));
+    expect(
+      (await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-dawn-device' })).status,
+    ).toBe(401);
+  });
+
+  it('ログアウト・30分失効・期限切れ掃除・認証剥奪のすべてで platform_settings の最終操作時刻の印を消去する', async () => {
+    const countLastActionRows = (hash?: string): number => {
+      if (hash) {
+        const row = fixture.raw
+          .prepare('SELECT COUNT(*) AS n FROM platform_settings WHERE key = ?')
+          .get(`auth.store_device.last_action:${hash}`) as { n: number };
+        return row.n;
+      }
+      const row = fixture.raw
+        .prepare("SELECT COUNT(*) AS n FROM platform_settings WHERE key LIKE 'auth.store_device.last_action:%'")
+        .get() as { n: number };
+      return row.n;
+    };
+
+    const expiresAt = new Date(NOW.getTime() + 8 * 3600_000).toISOString();
+
+    // 1. 明示ログアウト（POST /api/auth/logout）で印が消えること
+    const logoutHash = await sha256Hex('tok-logout-clean');
+    await createAdminSession(fixture.db, logoutHash, 'staff-store-device', expiresAt);
+    expect(
+      (await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-logout-clean' })).status,
+    ).toBe(200);
+    expect(countLastActionRows(logoutHash)).toBe(1);
+
+    const logoutRes = await callApi('/api/auth/logout', {
+      method: 'POST',
+      bearer: 'lh_session:tok-logout-clean',
+      body: {},
+    });
+    expect(logoutRes.status).toBe(200);
+    expect(countLastActionRows(logoutHash)).toBe(0);
+
+    // 2. 30分無操作による自動失効でも印が消えること
+    const idleHash = await sha256Hex('tok-idle-clean');
+    await createAdminSession(fixture.db, idleHash, 'staff-store-device', expiresAt);
+    expect(
+      (await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-idle-clean' })).status,
+    ).toBe(200);
+    expect(countLastActionRows(idleHash)).toBe(1);
+    vi.setSystemTime(new Date(NOW.getTime() + 31 * 60_000));
+    expect(
+      (await callApi('/api/auth/session', { bearer: 'lh_session:tok-idle-clean' })).status,
+    ).toBe(401);
+    expect(countLastActionRows(idleHash)).toBe(0);
+
+    // 3. 期限切れ一括掃除（deleteExpiredAdminSessions）とスタッフ認証剥奪（revokeStaffAuthentication）でも印が消えること
+    vi.setSystemTime(NOW);
+    const expiredHash = await sha256Hex('tok-expired-clean');
+    const revokeHash = await sha256Hex('tok-revoke-clean');
+    await createAdminSession(
+      fixture.db,
+      expiredHash,
+      'staff-store-device',
+      new Date(NOW.getTime() + 10 * 60_000).toISOString(),
+    );
+    await createAdminSession(fixture.db, revokeHash, 'staff-store-device', expiresAt);
+    await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-expired-clean' });
+    await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-revoke-clean' });
+    expect(countLastActionRows(expiredHash)).toBe(1);
+    expect(countLastActionRows(revokeHash)).toBe(1);
+
+    await deleteExpiredAdminSessions(fixture.db, new Date(NOW.getTime() + 15 * 60_000).toISOString());
+    expect(countLastActionRows(expiredHash)).toBe(0);
+    expect(countLastActionRows(revokeHash)).toBe(1);
+
+    await revokeStaffAuthentication(fixture.db, 'staff-store-device');
+    expect(countLastActionRows()).toBe(0);
   });
 });
