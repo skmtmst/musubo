@@ -89,6 +89,9 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   feature('/api/ai-answer-logs','auto_replies'),
   feature('/api/delivery-purposes','broadcasts'),
   feature('/api/mcp-connections','external_integrations'),
+  exempt('/api/ai-connect/request','core','つなぐ前の画面に出すアプリの名前と戻り先。店の内容は返さない'),
+  feature('/api/ai-connect','external_integrations'),
+  exempt('/api/ai-inputs','core','AIが用意した入力。店・画面の権限・機能の可否は入力ごとに検査する'),
   feature('/api/auto-reply-runs', 'auto_replies'),
   feature('/api/rich-menus', 'rich_menus'),
   feature('/api/rich-menu', 'rich_menus'),
@@ -245,6 +248,8 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/admin', 'system', '保守診断と復旧'),
   exempt('/api/meet-callback', 'system', '署名済み外部完了通知'),
 
+  exempt('/oauth/ai','public','外のAIのログイン接続。戻り先・PKCE・合言葉で検証する'),
+  exempt('/.well-known','public','外のAIがつなぎ方を知るための公開情報'),
   exempt('/mcp','system','接続ごとの鍵と店・操作の段を検証するMCP口'),
   exempt('/webhook', 'public', 'LINE署名で検証する受信経路'),
   exempt('/webhooks', 'public', '外部署名で検証する受信経路'),

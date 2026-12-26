@@ -285,6 +285,10 @@ export function isStaffSelfEndpoint(method: string, path: string, staffId?: stri
  */
 const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/staff'],
+  // AI が用意した入力。どの画面の物かは中身を読むまで分からないため、店と画面の権限は route が確かめる。
+  ['POST', '/api/ai-inputs/open'],
+  ['POST', '/api/ai-inputs/claim'],
+  ['POST', '/api/ai-inputs/settle'],
   ['GET', '/api/restaurant-test/stores'],
   ['GET', '/api/restaurant-test/store-groups'],
   ['GET', '/api/restaurant-test/store-context'],

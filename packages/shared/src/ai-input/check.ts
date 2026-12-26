@@ -35,6 +35,13 @@ function readNames(field: AiField, raw: unknown, allowed: readonly string[], man
   return ok(many ? names : names[0]!)
 }
 
+function readWords(field: Extract<AiField, { kind: 'words' }>, raw: unknown): Read {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > field.max) return fail(`「${field.label}」は1〜${field.max}個の文字の並びで渡してください`)
+  const words = raw.map((word) => readText({ key: field.key, label: field.label, kind: 'text', max: field.maxLength }, word))
+  const problems = words.flatMap((word) => 'problems' in word ? word.problems : word.value === '' ? [`「${field.label}」に空のものがあります`] : [])
+  return problems.length ? fail(...new Set(problems)) : ok([...new Set(words.flatMap((word) => 'value' in word ? [word.value as string] : []))])
+}
+
 function readList(field: Extract<AiField, { kind: 'list' }>, raw: unknown, choices: AiChoices): Read {
   const least = field.min ?? 1
   if (!Array.isArray(raw) || raw.length < least || raw.length > field.max) return fail(`「${field.label}」は${least}〜${field.max}個で渡してください`)
@@ -52,6 +59,7 @@ function readField(field: AiField, raw: unknown, choices: AiChoices): Read {
         ? ok(raw) : fail(`「${field.label}」は${field.min}〜${field.max}の数で渡してください`)
     case 'choice': return readNames(field, raw, field.options, false)
     case 'source': return readNames(field, raw, choices[field.source] ?? [], field.many === true)
+    case 'words': return readWords(field, raw)
     case 'date': return isDate(raw) ? ok(raw) : fail(`「${field.label}」は 2027-01-31 の形で渡してください`)
     case 'dates':
       return Array.isArray(raw) && raw.length > 0 && raw.length <= field.max && raw.every(isDate)
@@ -83,10 +91,20 @@ function readFields(fields: readonly AiField[], raw: unknown, choices: AiChoices
   return { values, problems }
 }
 
+/** これからの日だけを受ける欄に、過ぎた日が入っているか。`today` は日本の日付。 */
+export function aiInputIsPast(screen: AiScreen, values: AiValues, today: string): boolean {
+  return screen.fields.some((field) => {
+    if (!('future' in field) || !field.future) return false
+    const value = values[field.key]
+    return [value].flat().some((day) => typeof day === 'string' && day.slice(0, 10) < today)
+  })
+}
+
 /** AIが渡した1件を、画面の決まりで確かめる。 */
-export function checkAiInput(screen: AiScreen, raw: unknown, choices: AiChoices): AiCheckResult {
+export function checkAiInput(screen: AiScreen, raw: unknown, choices: AiChoices, today: string): AiCheckResult {
   const result = readFields(screen.fields, raw, choices)
   if (result.problems.length) return result
+  if (aiInputIsPast(screen, result.values, today)) return { ...result, problems: [`過ぎた日付は入れられません。今日は${today}です`] }
   const problem = screen.check?.(result.values)
   return problem ? { ...result, problems: [problem] } : result
 }

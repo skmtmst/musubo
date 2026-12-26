@@ -3,6 +3,14 @@ const responses={'200':{description:'成功。dataはdescriptionを参照'},'201
 const entries:readonly (readonly [string,string,string,string])[]=[
  ["GET", "/api/ec/auto-line/live/unknown", "結果不明の実送信予定", "店のowner/adminのみ。account_id必須。結果不明の予定と共通送信台帳の照合結果、版を表示。"],
  ["POST", "/api/ec/auto-line/live/unknown/{id}/resolve", "結果不明の確認", "店のowner/adminのみ。account_id、resolution=sent/not_sent、reason、一覧で取得したexpectedVersion必須。古い版は409。監査を記録し再送しない。"],
+ ["GET", "/api/ai-connect/connections", "ログインでつないだAI", "owner/admin/統括運用担当。account_id必須。合言葉は返さない。"],
+ ["GET", "/api/ai-connect/logs", "ログインでつないだAIの記録", "owner/admin/統括運用担当。query:connectionId,result,days,page,limit。入力した文は残さない。savedAtは人が保存した時刻。"],
+ ["GET", "/api/ai-connect/request", "つなぐ前の確認", "申し込みの形を確かめ、アプリの名前・戻り先・断る時のURLを返す。"],
+ ["POST", "/api/ai-connect/approve", "AIとの接続の許可", "ownerのみ。mcp.connectionの本人再確認。申し込みの値とexpiryDays。1分だけ使える合言葉を付けた戻り先を返す。"],
+ ["POST", "/api/ai-connect/connections/{id}/stop", "AIとの接続を止める", "owner/admin/統括運用担当。expectedVersion必須。代理は理由必須。"],
+ ["POST", "/api/ai-inputs/open", "AIが用意した入力を開く", "店に入れて画面の権限がある人だけ。24時間・未保存のみ。body:{id}。"],
+ ["POST", "/api/ai-inputs/claim", "AIの入力の保存を始める", "同時に保存できるのは1人だけ。body:{id,index}。"],
+ ["POST", "/api/ai-inputs/settle", "AIの入力の保存を終える", "保存できたか・やめたかを記録する。body:{id,claim,saved}。"],
  ["GET", "/api/ai-answer-logs", "自動応答の記録", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。query:action,offset。data:{items,total,summary}、詳細はqa/afterNoteを含む。会話の閲覧権限。"],
  ["GET", "/api/ai-answer-logs/{id}", "自動応答の記録", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。query:action,offset。data:{items,total,summary}、詳細はqa/afterNoteを含む。会話の閲覧権限。"],
  ["GET", "/api/ai-features", "店別のAI利用設定", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。GET:{items,disclosure,disclosureVersion}、未設定はoff。PUT:{enabled,expectedVersion,consent:true,disclosureVersion}。owner/admin、代理不可、ai.settingsの本人再確認と同意記録。"],
@@ -92,6 +100,6 @@ for(const [method,path,summary,description]of entries){
  const parameters:Array<Record<string,unknown>>=[...path.matchAll(/\{([^}]+)\}/g)].map(m=>({name:m[1],in:'path',required:true,schema:{type:'string'}}));
  const liff=path.startsWith('/api/liff/'),signed=path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook';
  if(liff)parameters.push({name:'liffId',in:'query',required:true,schema:{type:'string'}});
- else if(!signed&&!path.startsWith('/api/hq/')&&!path.startsWith('/api/me/')&&!path.startsWith('/api/line-accounts/'))parameters.push({name:'account_id',in:'query',required:true,schema:{type:'string'}});
+ else if(!signed&&!path.startsWith('/api/hq/')&&!path.startsWith('/api/me/')&&!path.startsWith('/api/line-accounts/')&&!path.startsWith('/api/ai-inputs/')&&path!=='/api/ai-connect/request')parameters.push({name:'account_id',in:'query',required:true,schema:{type:'string'}});
  (gap3Paths[path]??={})[method.toLowerCase()]={tags:['Gap3'],summary,description,parameters,responses,...(liff?{security:[{liffIdToken:[]}]}:signed?{security:[]}:{}),...(['POST','PUT'].includes(method)?{requestBody:{description:'入力・必須ヘッダはdescriptionを参照',content:{'application/json':{schema:{type:'object'}}}}}:{})};
 }

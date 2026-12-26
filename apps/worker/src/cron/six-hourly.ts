@@ -19,6 +19,7 @@ import { deleteExpiredRestaurantRawEmails } from '../services/restaurant-email-i
 import { runIsolatedScheduledJobs, type ScheduledJob } from '../services/scheduled-job-isolation.js';
 
 import { googleBusinessEnabled, restaurantTestEnabled } from '../lib/environment-features.js';
+import { purgeExpiredAiInputs } from '../features/ai-connect/index.js';
 import { purgeExpiredTrustedLogins } from '../services/trusted-login-retention.js';
 
 export async function runSixHourlyHeavyJobs(
@@ -29,6 +30,10 @@ export async function runSixHourlyHeavyJobs(
     {
       name: 'expired trusted logins',
       run: () => purgeExpiredTrustedLogins(env.DB, new Date(event.scheduledTime)),
+    },
+    {
+      name: 'expired AI inputs',
+      run: () => purgeExpiredAiInputs(env.DB, new Date(event.scheduledTime)),
     },
     {
       name: 'NEN tag refresh',
