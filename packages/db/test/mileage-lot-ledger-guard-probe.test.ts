@@ -283,16 +283,20 @@ describe('期限が読めない山', () => {
 
   it('減算が書く直前に台帳だけが減っても、画面の残高を超えて減らさない（読み直して足りなければ断る）', async () => {
     const w = createLotWorld();
-    await w.grant(50, 1);
+    // 期限切れ 50 と使える 50。台帳の合計は 100 でも、画面の残高（使える分）は 50。
+    await w.grant(50, 1, EXPIRED);
     await w.grant(50, 2);
+    expect(await w.display()).toBe(50);
     // 山には触らず台帳だけを減らす書き込み（この仕組みより前の減算と同じ形）が、書く直前に入る。
+    // 台帳の合計は 70 で 50 を減らせるが、画面の残高は 20 なので減らせない。
     const wrapped = interruptAroundBatchOnce(w.db, () => postMileageEntry(w.db, {
       beneficiaryUserId: 'user-1', beneficiaryFriendId: 'fa-1', entryType: 'adjustment', status: 'available', amount: -30,
       reason: '手の調整', source: 'admin_adjustment', idempotencyKey: 'ledger-only-race',
     }), async () => undefined);
-    expect((await errorOf(() => w.adjust(-100, wrapped)))?.code).toBe('insufficient_balance');
+    expect((await errorOf(() => w.adjust(-50, wrapped)))?.code).toBe('insufficient_balance');
     expect(w.ledger()).toBe(70);
     expect(w.lots()).toBe(100);
+    expect(await w.display()).toBe(20);
   });
 
   it('減算が何度やり直しても合わない時は「もう一度お試しください」の形で返し、台帳も山も動かさない', async () => {
