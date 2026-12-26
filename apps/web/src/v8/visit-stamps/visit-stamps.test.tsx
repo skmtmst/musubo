@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { openStampPart } from '@/test-utils/visit-stamp-part'
@@ -788,8 +789,7 @@ describe('旧ルールの返却分の入口', () => {
     fireEvent.click(transfer)
     expect(transfer.checked).toBe(false)
     fireEvent.click(within(dialog).getByRole('radio', { name: /旧特典として使う/ }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '使う旧特典' }))
-    fireEvent.click(within(await screen.findByRole('option', { name: /旧デザート/ })).getByRole('button'))
+    await pickEntity('使う旧特典', /旧デザート/)
     fireEvent.change(dialog.querySelector('#vs-legacy-pin') as HTMLInputElement, { target: { value: '1234' } })
     fireEvent.change(within(dialog).getByLabelText(/理由/), { target: { value: '旧特典を使う' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '決める' }))
