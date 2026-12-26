@@ -79,6 +79,8 @@ function BroadcastDetailInner() {
   const [approvalState, setApprovalState] = useState<BroadcastApprovalState | null>(null)
   const [approvalCandidates, setApprovalCandidates] = useState<BroadcastApprovalCandidate[]>([])
   const [approvalBusy, setApprovalBusy] = useState(false)
+  const [approvalReloadFailed, setApprovalReloadFailed] = useState(false)
+  const [approvalReloading, setApprovalReloading] = useState(false)
   const [approvalMessage, setApprovalMessage] = useState<string | null>(null)
   const approvalStepUp = useBroadcastStepUp()
   useEffect(() => approvalStepUp.cancel, [id, selectedAccountId, approvalStepUp.cancel])
@@ -129,7 +131,10 @@ function BroadcastDetailInner() {
     let active = true
     // WEB311：前の配信の承認操作の「処理中」を持ち越さない。
     setApprovalBusy(false)
+    setApprovalReloadFailed(false)
+    setApprovalReloading(false)
     setApprovalMessage(null)
+    setApprovalState(null)
     setBroadcast(null)
     setInsight(null)
     setInsightState('loading')
@@ -157,13 +162,21 @@ function BroadcastDetailInner() {
         setConflict(false)
         setLoadState('ready')
 
-        // 二者承認の今の状態。取れなくても詳細は出す。
+        // 二者承認の今の状態。取れなくても詳細は出す。承認が絡む送信前配信は読み直し案内を出す。
+        const beforeDelivery = !detail.data.stopped && (detail.data.status === 'draft' || detail.data.status === 'scheduled')
+        const approvalNeededOnLoad = beforeDelivery && (
+          (detail.data.approvalStatus != null && detail.data.approvalStatus !== 'none')
+          || detail.data.displayStatus === 'pending_approval'
+          || detail.data.displayStatus === 'expired'
+        )
         setApprovalState(null)
+        setApprovalReloadFailed(false)
         setApprovalMessage(null)
         void api.broadcasts.approval.get(id).then((approvalRes) => {
           if (!active) return
           if (approvalRes.success) {
             setApprovalState(approvalRes.data)
+            setApprovalReloadFailed(false)
             // 承認する人・頼み直す人の名前を出すため、候補も読む。
             if (selectedAccountId) {
               void api.broadcasts.approval.candidates(selectedAccountId).then((candidatesRes) => {
@@ -171,8 +184,12 @@ function BroadcastDetailInner() {
                 if (candidatesRes.success) setApprovalCandidates(candidatesRes.data)
               }).catch(() => undefined)
             }
+          } else if (approvalNeededOnLoad) {
+            setApprovalReloadFailed(true)
           }
-        }).catch(() => undefined)
+        }).catch(() => {
+          if (active && approvalNeededOnLoad) setApprovalReloadFailed(true)
+        })
 
         // 宛先が絞り込みのときだけ、条件に出すタグ名・シナリオ名を取る。
         // 取れなくても配信の詳細は出し続ける。
@@ -377,19 +394,52 @@ function BroadcastDetailInner() {
       api.broadcasts.get(id),
     ])
     if (approvalTargetRef.current !== target) return
-    if (approvalRes.status === 'fulfilled' && approvalRes.value.success) {
-      setApprovalState(approvalRes.value.data)
+    const nextApproval =
+      approvalRes.status === 'fulfilled' && approvalRes.value.success && approvalRes.value.data
+        ? approvalRes.value.data
+        : null
+    const latest =
+      detailRes.status === 'fulfilled' && detailRes.value.success && detailRes.value.data
+        ? detailRes.value.data
+        : null
+    const detailOk = Boolean(
+      latest
+      && latest.id === id
+      && (!selectedAccountId || broadcastBelongsToSelectedAccount(latest, selectedAccountId)),
+    )
+    if (!nextApproval || !detailOk || !latest) {
+      setApprovalReloadFailed(true)
+      return
     }
-    if (detailRes.status === 'fulfilled' && detailRes.value.success) {
-      const latest = detailRes.value.data
-      setBroadcast((prev) => (prev && prev.id === id ? latest : prev))
+    setApprovalState(nextApproval)
+    setApprovalReloadFailed(false)
+    setBroadcast((prev) => {
+      if (!prev || prev.id !== id) return prev
       shownVersionRef.current = latest.version ?? shownVersionRef.current
+      return latest
+    })
+    if (selectedAccountId && approvalCandidates.length === 0) {
+      void api.broadcasts.approval.candidates(selectedAccountId).then((candidatesRes) => {
+        if (approvalTargetRef.current !== target) return
+        if (candidatesRes.success) setApprovalCandidates(candidatesRes.data)
+      }).catch(() => undefined)
+    }
+  }
+  const handleApprovalReload = async () => {
+    if (approvalBusy || approvalReloading) return
+    const target = approvalTargetKey()
+    setApprovalReloading(true)
+    setApprovalMessage(null)
+    try {
+      await reloadApproval(target)
+    } finally {
+      if (approvalTargetRef.current === target) setApprovalReloading(false)
     }
   }
   const runApprovalAction = async (
     action: () => Promise<{ success: boolean; error?: string }>,
   ) => {
-    if (approvalBusy) return
+    if (approvalBusy || approvalReloading || approvalReloadFailed) return
     const target = approvalTargetKey()
     const moved = () => approvalTargetRef.current !== target
     setApprovalBusy(true)
@@ -414,7 +464,7 @@ function BroadcastDetailInner() {
   const handleApprovalReject = (reason: string) =>
     runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
   const handleApprovalApprove = async () => {
-      if (approvalBusy) return
+      if (approvalBusy || approvalReloading || approvalReloadFailed) return
       const target = approvalTargetKey()
       const moved = () => approvalTargetRef.current !== target
       setApprovalBusy(true)
@@ -448,7 +498,7 @@ function BroadcastDetailInner() {
       }
     }
   const handleApprovalRequest = async () => {
-      if (approvalBusy) return
+      if (approvalBusy || approvalReloading || approvalReloadFailed) return
       if (!reApproverId) {
         setApprovalMessage('承認をお願いする人を選んでください')
         return
@@ -528,6 +578,9 @@ function BroadcastDetailInner() {
           approval={{
             state: approvalState,
             busy: approvalBusy,
+            reloadFailed: approvalReloadFailed,
+            reloading: approvalReloading,
+            onReload: handleApprovalReload,
             message: approvalMessage,
             requesterName: approvalRequesterName,
             approverName: approvalApproverName,
