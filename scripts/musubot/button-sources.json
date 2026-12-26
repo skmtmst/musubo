@@ -1052,6 +1052,7 @@
     "v8/settings/accounts/accounts.tsx",
     "v8/settings/booking-media/screen.tsx",
     "v8/settings/connections/booking-site-connect.tsx",
+    "v8/settings/connections/list.tsx",
     "v8/settings/connections/screen.tsx",
     "v8/settings/connections/store-choice.tsx",
     "v8/settings/connections/stripe-connect.tsx",
