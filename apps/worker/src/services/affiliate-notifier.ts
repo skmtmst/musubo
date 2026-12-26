@@ -33,7 +33,13 @@ export interface AffiliateNotifierEnv {
   LINE_CHANNEL_ACCESS_TOKEN: string;
 }
 
-type Recipient = { affiliateAccountId: string | null; friend: NonNullable<Awaited<ReturnType<typeof getFriendById>>> & { line_user_id: string } };
+type Recipient = {
+  affiliateAccountId: string | null;
+  /** 紹介者の組織。列が空の古い行は NULL のまま渡し、決め方は organizationOf にまとめる。 */
+  affiliateTenantId: string | null;
+  friend: NonNullable<Awaited<ReturnType<typeof getFriendById>>> & { line_user_id: string };
+};
+type PushTarget = { lineUserId: string; accessToken: string; accountId: string | null };
 
 /** 紹介者と、結び付いた友だち。友だちか LINE ID が無ければ null。 */
 async function readAffiliateRecipient(db: D1Database, affiliateId: string): Promise<Recipient | null> {
@@ -41,7 +47,11 @@ async function readAffiliateRecipient(db: D1Database, affiliateId: string): Prom
   if (!affiliate?.friend_id) return null;
   const friend = await getFriendById(db, affiliate.friend_id);
   if (!friend?.line_user_id) return null;
-  return { affiliateAccountId: affiliate.line_account_id ?? null, friend: friend as Recipient['friend'] };
+  return {
+    affiliateAccountId: affiliate.line_account_id ?? null,
+    affiliateTenantId: affiliate.tenant_id ?? null,
+    friend: friend as Recipient['friend'],
+  };
 }
 
 /** 友だちの店のトークン。店が止まっているか、トークンが無ければ null。店の無い友だちは既定のトークンを使う。 */
@@ -49,7 +59,7 @@ async function pushTargetOf(
   db: D1Database,
   env: AffiliateNotifierEnv,
   friend: Recipient['friend'],
-): Promise<{ lineUserId: string; accessToken: string; accountId: string | null } | null> {
+): Promise<PushTarget | null> {
   let accountToken: string | null = null;
   let accountId: string | null = friend.line_account_id ?? null;
   if (friend.line_account_id) {
@@ -73,27 +83,71 @@ async function resolveAffiliatePushTarget(db: D1Database, env: AffiliateNotifier
   return recipient ? pushTargetOf(db, env, recipient.friend) : null;
 }
 
-/**
- * 店の無い古い記録を読む時の既定の店。1店だけで使っていた頃の記録は、組織の既定の店の物として読む。
- * 稼働中の既定の店が無ければ null。
- */
-async function legacyDefaultAccountId(db: D1Database): Promise<string | null> {
+/** 組織の既定の店。止まっている店と保管済みの店は数えない。無ければ null。店の組織が空の古い行は既定の組織の物と読む。 */
+async function defaultAccountIdOf(db: D1Database, tenantId: string): Promise<string | null> {
   const row = await db.prepare(`SELECT id FROM line_accounts WHERE is_default = 1
     AND COALESCE(tenant_id, ?) = ? AND is_active = 1 AND archived_at IS NULL LIMIT 1`)
-    .bind(DEFAULT_TENANT_ID, DEFAULT_TENANT_ID).first<{ id: string }>();
+    .bind(DEFAULT_TENANT_ID, tenantId).first<{ id: string }>();
   return row?.id ?? null;
 }
 
+/** 紹介者の組織。紹介者の列が空なら、紹介者の店の組織。どちらも空なら決まらないので null。 */
+async function organizationOf(db: D1Database, recipient: Recipient): Promise<string | null> {
+  if (recipient.affiliateTenantId) return recipient.affiliateTenantId;
+  if (!recipient.affiliateAccountId) return null;
+  const row = await db.prepare(`SELECT tenant_id FROM line_accounts WHERE id = ?`)
+    .bind(recipient.affiliateAccountId).first<{ tenant_id: string | null }>();
+  return row?.tenant_id ?? null;
+}
+
+/** 送る前に止める失敗。呼び出し元で LINE へ送っていない失敗として記録され、やり直せる。 */
+function notStartedError(reason: string, cause?: unknown): Error {
+  return Object.assign(new Error(reason, cause === undefined ? undefined : { cause }), { notStarted: true });
+}
+
+/** 店そのもののトークンで送る。店が止まっているか保管済みなら null。店が無い・トークンが空なら、ほかの店のトークンへは落とさず止める。 */
+async function ownAccountTarget(db: D1Database, friend: Recipient['friend'], accountId: string): Promise<PushTarget | null> {
+  const account = await getLineAccountById(db, accountId);
+  if (!account) throw notStartedError('affiliate_account_missing');
+  if (!account.is_active || account.archived_at) return null;
+  const accessToken = account.channel_access_token?.trim();
+  if (!accessToken) throw notStartedError('affiliate_account_token_missing');
+  return { lineUserId: friend.line_user_id, accessToken, accountId: account.id };
+}
+
+/** 既定のトークンで送る。既定の組織の既定の店に限って呼ぶ。 */
+function defaultTokenTarget(env: AffiliateNotifierEnv, friend: Recipient['friend'], accountId: string | null): PushTarget {
+  const accessToken = env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
+  if (!accessToken) throw notStartedError('affiliate_default_token_missing');
+  return { lineUserId: friend.line_user_id, accessToken, accountId };
+}
+
 /**
- * 紹介者の今の店と友だちの店が同じか。友だちの店の状態やトークンを見る前に決める。
- * 片方だけ店が無い時は、無い側を既定の店と読み、もう片方と同じだと確かめられた時だけ同じとする。両方無い古い組み合わせは同じとする。
+ * 承認の知らせの送り先。紹介者の今の店と友だちの店が同じだと確かめられた時だけ、その店から送る。
+ * 店の無い古い記録は、紹介者の組織の既定の店の物と読む。既定のトークンはその既定の店のトークンなので、
+ * 使うのは紹介者が既定の組織にいる時だけ。確かめられなければ 'recipient_unknown'。
  */
-async function sameRecipientAccount(db: D1Database, recipient: Recipient): Promise<boolean> {
+async function approvalPushTarget(
+  db: D1Database,
+  env: AffiliateNotifierEnv,
+  recipient: Recipient,
+): Promise<PushTarget | null | 'recipient_unknown'> {
   const affiliateAccount = recipient.affiliateAccountId;
   const friendAccount = recipient.friend.line_account_id ?? null;
-  if (affiliateAccount === friendAccount) return true;
-  if (affiliateAccount && friendAccount) return false;
-  return await legacyDefaultAccountId(db) === (affiliateAccount ?? friendAccount);
+  if (affiliateAccount && friendAccount) {
+    // 店が違えば、友だちの前の店の状態やトークンを読まずに決める。
+    if (affiliateAccount !== friendAccount) return 'recipient_unknown';
+    return ownAccountTarget(db, recipient.friend, friendAccount);
+  }
+  const organization = await organizationOf(db, recipient);
+  if (!organization) return 'recipient_unknown';
+  if (friendAccount) {
+    if (await defaultAccountIdOf(db, organization) !== friendAccount) return 'recipient_unknown';
+    return ownAccountTarget(db, recipient.friend, friendAccount);
+  }
+  if (organization !== DEFAULT_TENANT_ID) return 'recipient_unknown';
+  if (affiliateAccount && await defaultAccountIdOf(db, DEFAULT_TENANT_ID) !== affiliateAccount) return 'recipient_unknown';
+  return defaultTokenTarget(env, recipient.friend, affiliateAccount);
 }
 
 /** 参加者・結び付いた友だち・LINE ID・トークンがなければ送信しない。配送エラーは上へ渡し、公開の継続可能な入口で記録する。 */
@@ -108,12 +162,13 @@ async function pushAffiliate(
   const target = await (async () => {
     const recipient = await readAffiliateRecipient(db, affiliateId);
     if (!recipient) return null;
-    // 紹介者の今の店と友だちの店が違えば、前の店の状態にかかわらず送らない。どこへ送るべきか分からないと返す。
-    if (options.sameAccount && !await sameRecipientAccount(db, recipient)) return 'recipient_unknown' as const;
-    return pushTargetOf(db, env, recipient.friend);
+    return options.sameAccount ? approvalPushTarget(db, env, recipient) : pushTargetOf(db, env, recipient.friend);
   })()
     // LINE へ送る前に止まった。送ったかもしれない失敗と分けられるよう、印を付ける。
-    .catch((cause: unknown) => { throw Object.assign(new Error('affiliate_push_not_started', { cause }), { notStarted: true }); });
+    .catch((cause: unknown) => {
+      if ((cause as { notStarted?: unknown } | null)?.notStarted) throw cause;
+      throw notStartedError('affiliate_push_not_started', cause);
+    });
   if (!target) return 'skipped';
   if (target === 'recipient_unknown') return target;
   const client = new LineClient(target.accessToken);
