@@ -16,7 +16,7 @@ import styles from './connect-dialog.module.css'
 type MailProvider = AccountEmailProvider
 /** よく使われる2つを先に置く。 */
 const MAIL_PROVIDERS: { value: MailProvider; label: string }[] = [
-  { value: 'gmail', label: 'Gmail' }, { value: 'domain', label: 'お店のドメイン' }, { value: 'yahoo', label: 'Yahoo!' }, { value: 'outlook', label: 'Outlook' },
+  { value: 'gmail', label: 'Gmail' }, { value: 'domain', label: '独自ドメイン' }, { value: 'yahoo', label: 'Yahoo!' }, { value: 'outlook', label: 'Outlook' },
 ]
 
 const PREPARE: Partial<Record<MailProvider, { label: string; open: string; url: string; presses: string[]; password: string }>> = {
@@ -96,7 +96,7 @@ export default function MailLoginSteps({ notice, known, fixedAddress, address: t
       {provider === 'outlook' ? <p className={styles.text}>Outlook はパスワードではつなげません。転送で受け取り、返信は Outlook から行います。</p> : null}
     </div>
   )
-  const lead = notice ?? <p className={styles.text}>お店に届くメールを受信箱で読めるようにします。設定は最初の1回だけです。</p>
+  const lead = notice ?? <p className={styles.text}>お店のメールを受信箱につなぎます。設定は最初の1回だけです。</p>
   if (provider === 'outlook') return <>{lead}<Steps label="お使いのメール" layout="guidance" steps={[{ key: 'choose', label: 'お使いのメールを選ぶ', state: 'todo' }]} contents={{ choose: <>{choose}{onForward ? <span><Button variant="primary" lockedReason={lockedReason} onClick={onForward}>転送でつなぐ</Button></span> : null}</> }} /></>
 
   const login = (

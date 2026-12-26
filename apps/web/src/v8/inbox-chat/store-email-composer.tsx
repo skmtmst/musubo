@@ -42,7 +42,7 @@ export default function StoreEmailComposer({ accountId, threadId, scope, custome
       change({ text: '', sending: false, attempt: null })
       onSent()
     } catch (failure) {
-      change({ sending: false, error: describeApiFailure(failure, '返信の送信'), ...(refused(failure) ? { attempt: null } : {}) })
+      change({ sending: false, error: failure instanceof ApiError && failure.code === 'DAILY_LIMIT' ? '今日はこのお店から200通送りました。明日からまた送れます。' : describeApiFailure(failure, '返信の送信'), ...(refused(failure) ? { attempt: null } : {}) })
     }
   }
 
