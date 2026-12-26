@@ -431,6 +431,29 @@ describe('複数の店を並べて持つ行', () => {
     }
   });
 
+  it('主の店が消し終えた会社の行は、一覧に自分の店が入っていて、ほかに消し終えていない会社が無い時だけ拾う', () => {
+    sqlite.exec('SAVEPOINT last_company_test');
+    try {
+      sqlite.exec(`INSERT INTO tenants(id,name,data_purged_at) VALUES('last-b','B',NULL),('last-c','C','2026-01-01'),('last-d','D',NULL);
+        INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES
+          ('last-acc-b','l-b','B','t','s','last-b'),('last-acc-c','l-c','C','t','s','last-c'),('last-acc-d','l-d','D','t','s','last-d');
+        INSERT INTO events(id,name,line_account_id,account_ids) VALUES
+          ('last-e-cb','C が主で B も','last-acc-c','["last-acc-c","last-acc-b"]'),
+          ('last-e-c','C だけ','last-acc-c','["last-acc-c"]'),
+          ('last-e-cbd','C が主で B と D','last-acc-c','["last-acc-c","last-acc-b","last-acc-d"]'),
+          ('last-e-db','D が主で B も','last-acc-d','["last-acc-d","last-acc-b"]');
+        INSERT INTO broadcasts(id,title,message_type,message_content,target_type,line_account_id,account_ids) VALUES
+          ('last-b-cb','t','text','t','multi-account-dedup','last-acc-c','["last-acc-c","last-acc-b"]'),
+          ('last-b-c','t','text','t','multi-account-dedup','last-acc-c','["last-acc-c"]');`);
+      const pick = (table: string) => sqlite.prepare(`SELECT id FROM ${table} WHERE ${tenantScopeCondition(table)} AND id LIKE 'last-%' ORDER BY 1`)
+        .all('last-b').map((row) => (row as { id: string }).id);
+      expect(pick('events')).toEqual(['last-e-cb']);
+      expect(pick('broadcasts')).toEqual(['last-b-cb']);
+    } finally {
+      sqlite.exec('ROLLBACK TO last_company_test; RELEASE last_company_test');
+    }
+  });
+
   it('共有の根をたどらない表には、残る行の条件が無い', () => {
     expect(sharedRowsKeptCondition('friends', "'x'")).toBeNull();
     expect(sharedRowsKeptCondition('broadcast_variants', "'x'")).toContain('broadcasts');
