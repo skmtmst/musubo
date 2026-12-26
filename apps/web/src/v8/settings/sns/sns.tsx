@@ -8,6 +8,7 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import { Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
+import { CONNECTION_CRUMBS } from '@/components/layout/connection-crumbs'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button, { openPendingExternalTab } from '@/components/shared/button'
 import { EmailConnectionCard } from './email-card'
@@ -68,6 +69,13 @@ import { publishInstagramResult, subscribeToInstagramResult } from './instagram-
  * - 札の言葉と色は status-labels の表だけを読む。画面では言葉を作らない。
  * - 金額の文字は共通の料金表（SNS_SLOT_UNIT_YEN）から作り、画面に数字を直書きしない。
  */
+
+/** 「連携」の一覧から選んだサービスだけを出す時の題と説明。 */
+const SERVICE_PAGES: Record<string, { key: string; title: string; help: string } | undefined> = {
+  google: { key: 'google', title: 'Google ビジネス', help: '口コミへの返信や投稿、営業時間の取り込みができます。' },
+  instagram: { key: 'instagram', title: 'Instagram', help: 'DM を受信箱で読んで返せます。' },
+  mail: { key: 'mail', title: 'メール', help: 'お店に届くメールを、受信箱で読めます。' },
+}
 
 /** カードの「できること」。承認デザイン F1・F7 の文言。 */
 const CAPABILITIES: Record<SnsService, string[]> = {
@@ -138,10 +146,14 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('メール・SNS連携')
-  usePageCrumbs([{ label: '設定', href: '/settings' }])
-  const router = useRouter()
   const searchParams = useSearchParams()
+  // 「連携」の一覧から来た時は、選んだサービスだけを出す。付いていない昔のリンクは、今までどおり全部を出す。
+  const chosen = SERVICE_PAGES[searchParams.get('service') ?? '']
+  const title = chosen?.title ?? 'メール・SNS連携'
+  const shows = (key: string) => !chosen || chosen.key === key
+  usePageTitle(title)
+  usePageCrumbs(CONNECTION_CRUMBS)
+  const router = useRouter()
   const { selectedAccountId, setSelectedAccountId, accounts } = useAccount()
   const role = useStaffRole()
   const canManage = canManageRole(role)
@@ -659,8 +671,8 @@ export default function SnsSettingsPage() {
     <SaveErrorScope errors={saveErrors}><SettingsPage
       layout="narrow-nav"
       boardId="y3GGTs"
-      title="メール・SNS連携"
-      help="メール・Googleビジネス・Instagram とつないで、受信箱での対応やお店の情報をまとめて扱います。"
+      title={title}
+      help={chosen?.help ?? 'メール・Googleビジネス・Instagram とつないで、受信箱での対応やお店の情報をまとめて扱います。'}
       navigation={<SettingsInnerNav inline />}
     >
       <div className={styles.body}>
@@ -678,7 +690,7 @@ export default function SnsSettingsPage() {
         ) : null}
         {actionError && !removePlan && !addPlan ? <Notice tone="danger">{actionError}</Notice> : null}
 
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-google-title">
+        {shows('google') ? <Card appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-google-title">
           {cardHead('googleBusiness', slots.googleBusiness, googleStatusLabel, 'sns-google-title')}
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
@@ -748,11 +760,11 @@ export default function SnsSettingsPage() {
               <p className={styles.foot}>{`契約済みの枠数までは基本料金内で接続できます。枠を超えて追加する場合は追加連携枠（1枠 月額${unitYen}・税込、無料期間中は0円）を使います。11個目からは個別見積もりです。`}</p>
             </>
           )}
-        </Card>
+        </Card> : null}
 
         {instagramPending ? <Notice tone="info" role="status" onClose={cancelInstagramAttempt}>{INSTAGRAM_PENDING}</Notice> : null}
         {instagramNotice ? <Notice tone={instagramNotice.tone} role="status" onClose={() => setInstagramNotice(null)}>{instagramNotice.text}</Notice> : null}
-        <Card id="instagram" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-instagram-title">
+        {shows('instagram') ? <Card id="instagram" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-instagram-title">
           {cardHead('instagram', slots.instagram, igStatusLabel, 'sns-instagram-title')}
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
@@ -817,9 +829,9 @@ export default function SnsSettingsPage() {
               <p className={styles.foot}>Instagram のビジネスアカウント（またはクリエイターアカウント）でログインしてください。個人のアカウントは接続できません。</p>
             </>
           )}
-        </Card>
+        </Card> : null}
 
-        <EmailConnectionCard key={accountId ?? ''} accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} />
+        {shows('mail') ? <EmailConnectionCard key={accountId ?? ''} accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} /> : null}
 
       </div>
 
