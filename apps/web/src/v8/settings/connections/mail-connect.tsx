@@ -16,8 +16,8 @@ import MailLoginSteps from './mail-login-steps'
 import styles from './connect-dialog.module.css'
 
 const STOP = {
-  login: { title: 'メールの連携を解除しますか？', description: 'お店に届いたメールは受信箱に入らなくなり、返信もできなくなります。これまでのメールも受信箱に出なくなります。預かったパスワードは消します。お店のメール自体は変わりません。', confirm: '解除する' },
-  forward: { title: 'メールの連携を解除しますか？', description: 'お店に届いたメールは受信箱に入らなくなり、これまでのメールも受信箱に出なくなります。お店のメールの転送の設定も止めてください。', confirm: '解除する' },
+  login: { title: 'メールの連携を解除しますか？', description: 'お店に届いたメールは受信箱に入らなくなり、返信もできなくなります。これまでのメールも見えなくなりますが、同じアドレスでつなぎ直すと戻ります。預かったパスワードは消します。お店のメール自体は変わりません。', confirm: '解除する' },
+  forward: { title: 'メールの連携を解除しますか？', description: 'お店に届いたメールは受信箱に入らなくなり、これまでのメールも見えなくなりますが、同じアドレスでつなぎ直すと戻ります。お店のメールの転送の設定も止めてください。', confirm: '解除する' },
   setup: { title: 'つなぐのをやめて、最初に戻しますか？', description: 'いまの転送用アドレスは使えなくなります。お店のメールで転送を設定していたら、止めてください。', confirm: '最初に戻す' },
 }
 
@@ -31,6 +31,8 @@ export default function MailConnect({ accountId, canManage, lockedReason, onChan
 }) {
   const mail = useEmailConnection(accountId, canManage, lockedReason)
   const { visible, busy, locked, actionError, issueCopy } = mail
+  /** ログインでつなげない店が、読むだけの転送を選んだ時。 */
+  const [forwarding, setForwarding] = useState(false)
   /** つながっている店が、パスワードを入れ直す・ログインの形へ切り替える時。 */
   const [relogin, setRelogin] = useState(false)
   const status = visible?.status
@@ -61,12 +63,16 @@ export default function MailConnect({ accountId, canManage, lockedReason, onChan
 
   const body = !visible ? null : entering ? (
     <>
-      {broken ? issue : <p className={styles.text}>お店に届くメールを受信箱で読んで、お店のアドレスから返信できるようにします。設定は最初の1回だけです。</p>}
-      <MailLoginSteps address={mail.mailboxDraft || (active ? visible.mailbox ?? '' : '')} onAddress={mail.setMailboxDraft} busy={busy === 'login'} lockedReason={locked} onLogin={login} forward={active ? null : <ForwardStart mail={mail} />} />
+      {forwarding ? (
+        <>
+          <p className={styles.text}>転送で受け取ります。受信箱で読めますが、返信はお使いのメールから行います。</p>
+          <ForwardStart mail={mail} />
+        </>
+      ) : <MailLoginSteps notice={broken ? issue : null} known={visible.provider ?? null} fixedAddress={active ? visible.mailbox : null} address={mail.mailboxDraft} onAddress={mail.setMailboxDraft} busy={busy === 'login'} lockedReason={locked} onLogin={login} onForward={active ? undefined : () => setForwarding(true)} />}
     </>
   ) : connected ? (
     <>
-      {issue ?? <Notice tone="success">{byLogin ? 'メールとつながりました。届いたメールは受信箱に入り、そのまま返信できます。' : 'メールとつながりました。届いたメールは受信箱に入ります。'}</Notice>}
+      {(byLogin ? null : issue) ?? <Notice tone="success">{byLogin ? 'メールとつながりました。これから届くメールが5分ほどで受信箱に入り、そのまま返信できます。' : 'メールとつながりました。届いたメールは受信箱に入ります。'}</Notice>}
       {stalled}
       <p className={styles.text}>お店のメールアドレス：{visible.mailbox ?? HIDDEN_REASON}</p>
       {byLogin && visible.replyFromName ? <p className={styles.text}>返信の差出人：{visible.replyFromName}</p> : null}
@@ -99,7 +105,7 @@ export default function MailConnect({ accountId, canManage, lockedReason, onChan
       busy={busy !== null}
       onCancel={onClose}
       actions={<>
-        {relogin ? <Button disabled={busy !== null} onClick={() => setRelogin(false)}>戻る</Button>
+        {relogin || forwarding && !active ? <Button disabled={busy !== null} onClick={() => { setRelogin(false); setForwarding(false) }}>戻る</Button>
           : active ? <Button variant="danger-outline" disabled={busy !== null} lockedReason={locked} onClick={mail.openDisconnect}>{connected ? '連携を解除' : 'やめて最初に戻す'}</Button> : null}
         <Button disabled={busy !== null} onClick={onClose}>閉じる</Button>
       </>}

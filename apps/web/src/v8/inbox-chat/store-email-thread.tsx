@@ -10,7 +10,7 @@ import { ApiError, api } from '@/lib/api'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { withRequestTimeout } from '@/lib/request-timeout'
 import { useOpsStatusVisible } from '@/lib/ops-status-access'
-import { useStaffRole } from '@/lib/staff-role'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { canEditFeature } from '@/lib/staff-capability'
 import { formatTime } from '@/lib/format'
 import Button from '@/components/shared/button'
@@ -23,8 +23,13 @@ import { InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxMessage, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
 import { InboxComposer, InboxConversationPane, InboxMessages } from '@/components/templates/inbox-page'
 import StoreEmailComposer from './store-email-composer'
-import { ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE } from '@/lib/status-labels'
 import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
+
+const REPLY_BLOCKED = {
+  forward: '転送で受け取っているため、ここからは返信できません。',
+  login_failed: 'お店のメールに入れなくなったため、いまは返信できません。',
+  no_reply: 'このメールは、返信を受け付けていないアドレスから届いています。',
+} as const
 
 /** 店のメールの会話。返信も店の口だけを使い、共有メールの読み書き口へ戻さない。 */
 export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<AccountEmailInboxItem, 'accountId' | 'connectionId' | 'threadId'> & Partial<AccountEmailInboxItem>; onRead: () => void; onBack: () => void }) {
@@ -171,8 +176,8 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       </Fragment>)}</InboxThreadLoading>
     </InboxMessages>
     {detail?.canReply && detail.reply
-      ? <StoreEmailComposer key={scope} accountId={accountId} threadId={threadId} scope={scope} reply={detail.reply} lockedReason={attachmentLockedReason} onSent={() => { void load(); onReadRef.current() }} />
-      : detail ? <InboxComposer><Notice tone="info" message={ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE} /></InboxComposer> : null}
+      ? <StoreEmailComposer key={scope} accountId={accountId} threadId={threadId} scope={scope} customerName={detail.thread.customer_name} reply={detail.reply} lockedReason={attachmentLockedReason} onSent={() => { void load(); onReadRef.current() }} />
+      : detail ? <InboxComposer><Notice tone={detail.replyBlocked === 'login_failed' ? 'warn' : 'info'} message={REPLY_BLOCKED[detail.replyBlocked ?? 'forward']} action={canManageRole(role) && !impersonating && detail.replyBlocked !== 'no_reply' ? <Button size="compact" href="/settings/connections?open=mail">{detail.replyBlocked === 'login_failed' ? 'つなぎ直す' : '返信もできるようにする'}</Button> : undefined} /></InboxComposer> : null}
     {stepUp.prompt}
   </InboxConversationPane>
 }

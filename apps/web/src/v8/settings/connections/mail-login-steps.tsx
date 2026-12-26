@@ -9,14 +9,14 @@ import Notice from '@/components/shared/notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { TextField } from '@/components/shared/text-field'
 import { Steps } from '@/components/templates'
-import type { AccountEmailLoginInput } from '@/lib/api'
+import type { AccountEmailLoginInput, AccountEmailProvider } from '@/lib/api'
 import { mailboxInputError } from '../sns/email-connection-model'
 import styles from './connect-dialog.module.css'
 
-type MailProvider = 'gmail' | 'domain' | 'yahoo' | 'outlook'
+type MailProvider = AccountEmailProvider
 /** よく使われる2つを先に置く。 */
 const MAIL_PROVIDERS: { value: MailProvider; label: string }[] = [
-  { value: 'gmail', label: 'Gmail' }, { value: 'domain', label: '独自ドメイン' }, { value: 'yahoo', label: 'Yahoo!' }, { value: 'outlook', label: 'Outlook' },
+  { value: 'gmail', label: 'Gmail' }, { value: 'domain', label: 'お店のドメイン' }, { value: 'yahoo', label: 'Yahoo!' }, { value: 'outlook', label: 'Outlook' },
 ]
 
 const PREPARE: Partial<Record<MailProvider, { label: string; open: string; url: string; presses: string[]; password: string }>> = {
@@ -47,22 +47,29 @@ function failureCopy(error: unknown, provider: MailProvider): string {
   }
   if (code === 'GOOGLE_HOSTED') return 'このアドレスは Google のメールで動いています。上で「Gmail」を選んでください。'
   if (code === 'MICROSOFT_HOSTED') return 'このアドレスは Microsoft のメールで動いています。上で「Outlook」を選んでください。'
-  if (code === 'SERVER_UNKNOWN') return 'メールのサーバーが見つかりませんでした。レンタルサーバーの案内にあるサーバー名を入れてください。'
+  if (code === 'SERVER_UNKNOWN') return 'メールのサーバーが見つかりませんでした。レンタルサーバーの契約のメールか管理画面で「メールソフトの設定」を見て、サーバー名を写してください。'
   if (code === 'SEND_REFUSED') return 'メールは読めましたが、送る方の設定で断られました。送信サーバーの名前を確かめてください。'
   return describeApiFailure(error, 'メールの接続')
 }
 
 /** お使いのメールを選び、アドレスとパスワードを入れてつなぐ手順。 */
-export default function MailLoginSteps({ address, onAddress, busy, lockedReason, onLogin, forward }: {
+export default function MailLoginSteps({ notice, known, fixedAddress, address: typedAddress, onAddress, busy, lockedReason, onLogin, onForward }: {
+  /** つなぎ直す理由。 */
+  notice: ReactNode
+  /** 前につないだ時の種類。 */
+  known: MailProvider | null
+  /** つないでいる店のアドレス。別のメールが混ざらないように、つなぎ直す時は変えられない。 */
+  fixedAddress: string | null
   address: string
   onAddress: (address: string) => void
   busy: boolean
   lockedReason?: string
   onLogin: (input: AccountEmailLoginInput) => Promise<unknown>
-  /** パスワードでつなげないメールのための、転送の手順。 */
-  forward: ReactNode
+  /** 読むだけの転送へ進む。つないでいる店では使えない。 */
+  onForward?: () => void
 }) {
-  const [provider, setProvider] = useState<MailProvider>(() => guessProvider(address))
+  const address = fixedAddress ?? typedAddress
+  const [provider, setProvider] = useState<MailProvider>(() => known ?? guessProvider(address))
   const [password, setPassword] = useState('')
   const [servers, setServers] = useState<{ imapHost: string; smtpHost: string } | null>(null)
   const [missing, setMissing] = useState<{ address?: string; password?: string; server?: string }>({})
@@ -74,7 +81,7 @@ export default function MailLoginSteps({ address, onAddress, busy, lockedReason,
     setMissing(wrong)
     if (wrong.address || wrong.password || wrong.server) return
     setFailure('')
-    const error = await onLogin({ address: address.trim(), password, ...(servers ? { imapHost: servers.imapHost.trim(), smtpHost: servers.smtpHost.trim() } : {}) })
+    const error = await onLogin({ provider, address: address.trim(), password, ...(servers ? { imapHost: servers.imapHost.trim(), smtpHost: servers.smtpHost.trim() } : {}) })
     if (!error) { setPassword(''); return }
     if (isApiErrorInstance(error) && ['SERVER_UNKNOWN', 'SEND_REFUSED'].includes(error.code ?? '')) setServers((current) => current ?? { imapHost: '', smtpHost: '' })
     setFailure(failureCopy(error, provider))
@@ -85,19 +92,22 @@ export default function MailLoginSteps({ address, onAddress, busy, lockedReason,
       <RadioCardGroup legend="お使いのメール" columns={2}>
         {MAIL_PROVIDERS.map((item) => <RadioCard key={item.value} name="connect-mail-provider" value={item.value} checked={provider === item.value} onChange={() => { setProvider(item.value); setServers(null); setFailure(''); setMissing({}) }} title={item.label} variant="compact" />)}
       </RadioCardGroup>
-      {provider === 'domain' ? <p className={styles.text}>レンタルサーバーなどで作った、お店のドメインのメールです（info@お店の名前.com など）。</p> : null}
-      {provider === 'outlook' ? <p className={styles.text}>Outlook は、転送で受け取ります。受信箱で読めますが、返信は Outlook から行います。</p> : null}
+      {provider === 'domain' ? <p className={styles.text}>info@お店の名前.com のような、レンタルサーバーで作ったメールです。</p> : null}
+      {provider === 'outlook' ? <p className={styles.text}>Outlook はパスワードではつなげません。転送で受け取り、返信は Outlook から行います。</p> : null}
     </div>
   )
-  if (provider === 'outlook') return <><Steps label="お使いのメール" layout="guidance" steps={[{ key: 'choose', label: 'お使いのメールを選ぶ', state: 'todo' }]} contents={{ choose: <>{choose}{forward ?? <p className={styles.text}>いまの転送のままお使いください。</p>}</> }} /></>
+  const lead = notice ?? <p className={styles.text}>お店に届くメールを受信箱で読めるようにします。設定は最初の1回だけです。</p>
+  if (provider === 'outlook') return <>{lead}<Steps label="お使いのメール" layout="guidance" steps={[{ key: 'choose', label: 'お使いのメールを選ぶ', state: 'todo' }]} contents={{ choose: <>{choose}{onForward ? <span><Button variant="primary" lockedReason={lockedReason} onClick={onForward}>転送でつなぐ</Button></span> : null}</> }} /></>
 
   const login = (
     <div className={styles.group}>
-      {failure ? <Notice tone="danger" role="alert">{failure}</Notice> : null}
+      {failure ? <Notice tone="danger" role="alert" actionLayout="stack-on-narrow" action={onForward ? <Button size="compact" onClick={onForward}>転送で受け取る（読むだけ）</Button> : undefined}>{failure}</Notice> : null}
+      {fixedAddress ? <p className={styles.text}>お店のメールアドレス：{fixedAddress}</p> : (
       <Field label="お店のメールアドレス" htmlFor="connect-mail-address" required error={missing.address}>
         <TextField id="connect-mail-address" type="email" inputMode="email" autoComplete="off" maxLength={254} placeholder={provider === 'gmail' ? 'shop@gmail.com' : provider === 'yahoo' ? 'shop@yahoo.co.jp' : 'info@example.com'} value={address} onChange={(event) => { onAddress(event.target.value); setMissing({}) }} />
       </Field>
-      <Field label={prepare?.password ?? 'このメールアドレスのパスワード'} htmlFor="connect-mail-password" required error={missing.password} note={provider === 'domain' ? 'サーバーでメールアドレスを作った時のパスワードです。暗号にして保存し、画面には出しません。' : '暗号にして保存し、画面には出しません。'}>
+      )}
+      <Field label={prepare?.password ?? 'このメールアドレスのパスワード'} htmlFor="connect-mail-password" required error={missing.password} note="暗号にして保存し、画面には出しません。">
         <PasswordField id="connect-mail-password" autoComplete="new-password" value={password} invalid={Boolean(missing.password)} onChange={(value) => { setPassword(value); setMissing({}) }} />
       </Field>
       {servers ? (
@@ -114,6 +124,8 @@ export default function MailLoginSteps({ address, onAddress, busy, lockedReason,
     </div>
   )
   return (
+    <>
+    {lead}
     <Steps
       label="メールをつなぐ手順"
       layout="guidance"
@@ -134,5 +146,6 @@ export default function MailLoginSteps({ address, onAddress, busy, lockedReason,
         login,
       }}
     />
+    </>
   )
 }

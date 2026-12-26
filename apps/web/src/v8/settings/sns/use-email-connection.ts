@@ -255,7 +255,7 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
       disconnectTicket.current = null
       setDisconnectOpen(false)
       watchUntilRef.current = 0
-      notifyToast('メールの接続を解除しました。お店のメールの転送の設定も止めてください。', { tone: 'success' })
+      notifyToast(visible?.method === 'login' ? 'メールの連携を解除しました。' : 'メールの連携を解除しました。お店のメールの転送の設定も止めてください。', { tone: 'success' })
     } catch (error) {
       if (accountRef.current !== target) return
       /* 競合時は最新の接続を読み直して再確認を促す。 */
