@@ -89,6 +89,10 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // 手が空いた時の先読みは deferred-view.test.tsx で確かめる。ここで動くと、読み込み中に2つ目の読み込みが重なり、
+  // vitest は2つ目に差し替え前の本物を返すため、遅い環境だけ「読めない」を再現できなくなる。
+  vi.stubGlobal('requestIdleCallback', () => 1);
+  vi.stubGlobal('cancelIdleCallback', () => undefined);
   window.localStorage.clear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
@@ -110,6 +114,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   window.localStorage.clear();
 });
