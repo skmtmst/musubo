@@ -278,6 +278,7 @@ export const ADMIN_REQUEST_HEADERS = [
   'X-Confirm-Irreversible',
   'X-Line-Harness-Source',
   'X-Impersonation-Reason',
+  'X-Store-Device-Operator-Id',
   'x-step-up-token',
 ] as const;
 
