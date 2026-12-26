@@ -1,5 +1,6 @@
 import { responseApiError } from './errors'
 import { announceApiMutation } from './mutation-events'
+import { passMutationGate } from './mutation-gate'
 import type { FeatureDisabledEventDetail, FetchApiOptions, ApiAccountEventDetail } from '../types/transport'
 import { getFeatureDisabledContext } from '../../feature-disabled-context'
 import { FEATURE_DISABLED_EVENT, getCsrfToken, API_URL, MUTATING_METHODS, apiReadScope } from './session'
@@ -151,6 +152,20 @@ function announceRequestFailure(detail: ResponseEvent, context: ApiAccountEventD
 }
 
 async function requestApi<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
+  const method = (options?.method ?? 'GET').toUpperCase()
+  if (!MUTATING_METHODS.has(method)) return sendRequest<T>(path, options, context)
+  const settle = await passMutationGate(method, path)
+  try {
+    const body = await sendRequest<T>(path, options, context)
+    settle(!(body && typeof body === 'object' && 'success' in body && body.success === false))
+    return body
+  } catch (error) {
+    settle(false)
+    throw error
+  }
+}
+
+async function sendRequest<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
   const { accountId: _accountId, suppressFeatureDisabledEvent: _suppressEvent, ...requestInit } = options ?? {}
   const method = (options?.method ?? 'GET').toUpperCase()
   const csrfHeaders: Record<string, string> = {}

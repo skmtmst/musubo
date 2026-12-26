@@ -37,12 +37,14 @@ import { formatDate } from '@/lib/format'
 import { API_URL } from '@/lib/api/transport/session'
 import AiConnectGuideDialog from './guide-dialog'
 import { MCP_STEP_UP, mcpApi, type McpConnection, type McpIssued, type McpLevel } from './api'
+import { loginApi } from './login-api'
+import { fromLogin, isLogin, mergeConnections, type ListedConnection } from './listed'
 import { AI_APPS, EXPIRY_OPTIONS, LEVEL_LABEL, mcpLevelLabel, LEVEL_NOTE, connectionState } from './words'
 import { useMcpPermissions, currentMcpPermissions, captureMcpCreation } from './write-access'
 export { useMcpPermissions } from './write-access'
 import styles from './section.module.css'
 
-type Load = { kind: 'loading' } | { kind: 'ready'; items: McpConnection[] } | { kind: 'error'; error: unknown }
+type Load = { kind: 'loading' } | { kind: 'ready'; items: ListedConnection[] } | { kind: 'error'; error: unknown }
 
 const LEVELS: McpLevel[] = ['read', 'draft', 'send_request']
 const day = (value: string | null) => formatDate(value, { style: 'list-day', fallback: '—' })
@@ -65,7 +67,7 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
   const canCreate = permissions.create
   useEffect(() => { if (chosenApp && canCreate) setGuideOpen(true) }, [chosenApp, canCreate])
   const [issued, setIssued] = useState<McpIssued | null>(null)
-  const [stopTarget, setStopTarget] = useState<McpConnection | null>(null)
+  const [stopTarget, setStopTarget] = useState<ListedConnection | null>(null)
   const [rotateTarget, setRotateTarget] = useState<McpConnection | null>(null)
   const [busy, setBusy] = useState(false)
   const [dialogError, setDialogError] = useState('')
@@ -75,8 +77,8 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
     if (!selectedAccountId) { setLoad({ kind: 'ready', items: [] }); return }
     setLoad({ kind: 'loading' })
     try {
-      const res = await mcpApi.list(selectedAccountId)
-      setLoad({ kind: 'ready', items: res.data })
+      const [keys, logins] = await Promise.all([mcpApi.list(selectedAccountId), loginApi.list(selectedAccountId)])
+      setLoad({ kind: 'ready', items: mergeConnections(logins.data.map(fromLogin), keys.data) })
     } catch (error) {
       setLoad({ kind: 'error', error })
     }
@@ -90,7 +92,7 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
     setBusy(true)
     setDialogError('')
     try {
-      await mcpApi.stop(stopTarget.id, stopTarget.version, selectedAccountId)
+      await (isLogin(stopTarget) ? loginApi : mcpApi).stop(stopTarget.id, stopTarget.version, selectedAccountId)
       notifyToast(`「${stopTarget.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchList()
@@ -163,7 +165,7 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
               return (
                 <Tr key={connection.id} data-row-id={connection.id}>
                   <Td grow title={connection.name}><TruncatedText value={connection.name} /></Td>
-                  <Td>{mcpLevelLabel(connection.level)}</Td>
+                  <Td>{isLogin(connection) ? '画面に入力する' : mcpLevelLabel(connection.level)}</Td>
                   <Td title={accountsText}><TruncatedText value={accountsText} /></Td>
                   <Td>{day(connection.expiresAt)}</Td>
                   <Td>{used(connection.lastUsedAt)}</Td>
@@ -182,8 +184,8 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
                       open={menuId === connection.id}
                       onOpenChange={(next) => setMenuId(next ? connection.id : null)}
                       items={[
-                        { id: 'log', label: '記録を見る', href: `/webhooks/ai-log?connection=${encodeURIComponent(connection.id)}`, onSelect: () => setMenuId(null) },
-                        ...(live ? [{ id: 'rotate', label: '鍵を作り直す', disabled: !permissions.create && !permissions.reason, lockedReason: permissions.reason, onSelect: () => { setMenuId(null); setDialogError(''); setRotateTarget(connection) } }] : []),
+                        { id: 'log', label: '記録を見る', href: `/webhooks/ai-log?connection=${encodeURIComponent(connection.id)}${isLogin(connection) ? '&way=login' : ''}`, onSelect: () => setMenuId(null) },
+                        ...(live && !isLogin(connection) ? [{ id: 'rotate', label: '鍵を作り直す', disabled: !permissions.create && !permissions.reason, lockedReason: permissions.reason, onSelect: () => { setMenuId(null); setDialogError(''); setRotateTarget(connection) } }] : []),
                         ...(live ? [{ id: 'stop', label: '止める', disabled: !permissions.stop && !permissions.reason, lockedReason: permissions.stop ? undefined : permissions.reason, tone: 'danger' as const, onSelect: () => { setMenuId(null); setDialogError(''); setStopTarget(connection) } }] : []),
                       ]}
                     />

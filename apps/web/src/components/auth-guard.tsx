@@ -4,6 +4,7 @@ import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { useRouter, usePathname } from 'next/navigation'
 import { adminSessionHeaders, captureAdminSessionHandoff } from '@/lib/admin-session'
 import { clearSelectionAfterAuthentication, isOnboardingContinuationPath, musuboOnboardingResumePath } from '@/lib/hq-navigation'
+import { rememberLoginReturn, takeLoginReturn } from '@/lib/login-return'
 import { isPublicAuthPath } from '@/lib/auth-email'
 import { MOBILE_LOGIN_NEXT, isMobileShellPath } from '@/lib/mobile-shell'
 import { SESSION_LOST_EVENT, type OpsImpersonation } from '@/lib/api'
@@ -87,7 +88,7 @@ export default function AuthGuard({ children, suspendedSupport }: { children: Re
     // セッション切れ・別タブでのログアウトは、次の遷移で必ず確認し直す。
     // 使い回していた共通の答えも捨てる（古い権限や別アカウントを見せない）。
     const invalidate = () => { lastSessionCheck = null; forgetSessionSnapshot(); forgetAuthCheck(); clearCommonCaches(); setRefreshing(false); setChecked(false) }
-    const onSessionLost = () => { invalidate(); router.replace(isMobileShellPath(pathname) ? `/login?next=${MOBILE_LOGIN_NEXT}` : '/login') }
+    const onSessionLost = () => { invalidate(); rememberLoginReturn(); router.replace(isMobileShellPath(pathname) ? `/login?next=${MOBILE_LOGIN_NEXT}` : '/login') }
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'lh_csrf' || event.key === 'lh_staff_role') { invalidate(); setRecheck(value => value + 1) }
     }
@@ -216,7 +217,13 @@ export default function AuthGuard({ children, suspendedSupport }: { children: Re
         if (nextOnboardingPath && !isOnboardingContinuationPath(pathname, nextOnboardingPath)) {
           setChecked(false)
           router.replace(nextOnboardingPath)
-        } else if (!cancelled) setChecked(true)
+          return
+        }
+        // AI のアプリから来てログインした人は、来た画面へ戻す。
+        const returnPath = pathname === '/' ? takeLoginReturn() : null
+        if (cancelled) return
+        if (returnPath) router.replace(returnPath)
+        else setChecked(true)
       } catch {
         // 古い確認の失敗で新しいログインの状態を消さない。送りもしない。
         if (cancelled || mySeq !== authSessionCheckSeq) return
@@ -230,7 +237,9 @@ export default function AuthGuard({ children, suspendedSupport }: { children: Re
         forgetSessionSnapshot()
         forgetAuthCheck()
         // 電話の画面（/m）から来た人は、ログインの後に /m へ戻す（決まった印だけを渡す）。
-        if (!cancelled) router.replace(isMobileShellPath(pathname) ? `/login?next=${MOBILE_LOGIN_NEXT}` : '/login')
+        if (cancelled) return
+        rememberLoginReturn()
+        router.replace(isMobileShellPath(pathname) ? `/login?next=${MOBILE_LOGIN_NEXT}` : '/login')
       }
     }
 

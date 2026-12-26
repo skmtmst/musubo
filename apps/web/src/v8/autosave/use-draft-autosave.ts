@@ -13,7 +13,8 @@
  * 画面ごとに違うのは「保存する関数」と「通せる形か（enabled）」だけ。
  * 保存する関数は画面の手の保存と同じ口を使い、知らせ（トースト・赤い帯）だけ出さない。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { isAutosaveHeld, subscribeAutosaveHold } from '@/lib/api/transport/mutation-gate'
 import { formatRelative } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
 
@@ -73,7 +74,10 @@ export interface DraftAutosaveOptions {
   save: () => Promise<boolean>
 }
 
-export function useDraftAutosave({ fingerprint, dirty, active = true, enabled, paused = false, save }: DraftAutosaveOptions) {
+export function useDraftAutosave({ fingerprint, dirty, active = true, enabled, paused: pausedByScreen = false, save }: DraftAutosaveOptions) {
+  // AI が入れた内容は、人が最初に保存するまで自動では残さない。
+  const held = useSyncExternalStore(subscribeAutosaveHold, isAutosaveHeld, () => false)
+  const paused = pausedByScreen || held
   const [autosaving, setAutosaving] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [failedFingerprint, setFailedFingerprint] = useState<string | null>(null)

@@ -54,16 +54,19 @@ aiConnectManage.post('/api/ai-connect/connections/:id/stop', async (c) => {
 });
 
 const LOG_RESULTS = ['', 'ok', 'refused', 'error', 'rate_limited'];
+/** したことの絞り込み。saved は、入力のうち人が保存した物。 */
+const LOG_KINDS = ['', 'read', 'input', 'saved'];
 /** 呼び出しの回数を数えるための行（call）は、記録の画面には出さない。 */
 aiConnectManage.get('/api/ai-connect/logs', async (c) => {
   const account = await managedAccount(c);
   const paging = parseOffsetPaging({ offset: c.req.query('offset'), page: c.req.query('page'), limit: c.req.query('limit') }, { defaultLimit: 20, offsetPolicy: {} });
   const connection = c.req.query('connectionId') ?? null;
   const result = c.req.query('result') ?? '';
+  const kind = c.req.query('kind') ?? '';
   const days = Number(c.req.query('days') ?? 7);
-  if (!LOG_RESULTS.includes(result) || !Number.isInteger(days) || days < 1 || days > 366) throw new GapError('invalid_filter');
-  const where = "FROM ai_connect_logs l JOIN ai_connections c ON c.id=l.connection_id WHERE c.account_id=? AND l.kind<>'call' AND l.at>? AND (? IS NULL OR c.id=?) AND (?='' OR l.result=?)";
-  const bindings = [account, new Date(Date.now() - days * 86_400_000).toISOString(), connection, connection, result, result];
+  if (!LOG_RESULTS.includes(result) || !LOG_KINDS.includes(kind) || !Number.isInteger(days) || days < 1 || days > 366) throw new GapError('invalid_filter');
+  const where = "FROM ai_connect_logs l JOIN ai_connections c ON c.id=l.connection_id WHERE c.account_id=? AND l.kind<>'call' AND l.at>? AND (? IS NULL OR c.id=?) AND (?='' OR l.result=?) AND (?='' OR (l.result='ok' AND ((?='read' AND l.kind='read') OR (?='input' AND l.kind='input' AND l.saved_at IS NULL) OR (?='saved' AND l.kind='input' AND l.saved_at IS NOT NULL))))";
+  const bindings = [account, new Date(Date.now() - days * 86_400_000).toISOString(), connection, connection, result, result, kind, kind, kind, kind];
   const [total, rows] = await Promise.all([
     c.env.DB.prepare(`SELECT count(*) n ${where}`).bind(...bindings).first<{ n: number }>(),
     c.env.DB.prepare(`SELECT l.*,c.name connection_name ${where} ORDER BY l.at DESC,l.id LIMIT ? OFFSET ?`).bind(...bindings, paging.limit, paging.offset)
@@ -101,13 +104,18 @@ aiConnectManage.post('/api/ai-connect/approve', async (c) => {
 });
 
 /** 入力は、店に入れて、その画面を変える権限がある人だけに見せる。無い・切れた・見せられないは区別しない。 */
-async function readableInput(c: Context<Env>, id: string): Promise<{ row: AiInputRow; screen: AiScreen; items: AiValues[] }> {
+async function findInput(c: Context<Env>, id: string): Promise<{ row: AiInputRow; screen: AiScreen; allowed: boolean }> {
   c.header('Cache-Control', 'no-store');
   const row = /^[a-f0-9]{64}$/.test(id) ? await openInput(c.env.DB, id, Date.now()) : null;
   const screen = AI_SCREENS.find((item) => item.key === row?.screen);
   const staff = c.get('staff');
   if (!row || !screen || !staff || !await canAccessAllLineAccounts(c.env.DB, staff, [row.account_id])) throw new GapError('ai_input_closed', 404);
-  if (!hasStaffAccess(staff, screen.permissionKey)) throw new GapError('forbidden', 403);
+  return { row, screen, allowed: hasStaffAccess(staff, screen.permissionKey) };
+}
+
+async function readableInput(c: Context<Env>, id: string): Promise<{ row: AiInputRow; screen: AiScreen; items: AiValues[] }> {
+  const { row, screen, allowed } = await findInput(c, id);
+  if (!allowed) throw new GapError('forbidden', 403);
   if (!(await availableScreens(c.env.DB, row.account_id)).includes(screen)) throw new GapError('ai_input_closed', 404);
   const items = JSON.parse(row.items_json) as AiValues[];
   if (items.slice(row.saved_count).some((item) => aiInputIsPast(screen, item, jstDate()))) throw new GapError('ai_input_closed', 404);
@@ -121,8 +129,12 @@ async function inputId(c: Context<Env>): Promise<{ id: string; body: Record<stri
 
 /** リンクの文字列は、URL や記録に残らないよう本文で受ける。 */
 aiConnectManage.post('/api/ai-inputs/open', async (c) => {
-  const { row, screen, items } = await readableInput(c, (await inputId(c)).id);
-  return c.json({ success: true, data: { screen: screen.key, accountId: row.account_id, items, next: row.saved_count } });
+  const { id } = await inputId(c);
+  const found = await findInput(c, id);
+  // 画面の権限が無い人には、画面の名前だけを返す。開いた先で、いつもの「権限がありません」を見せる。
+  if (!found.allowed) return c.json({ success: true, data: { screen: found.screen.key, accountId: found.row.account_id, allowed: false } });
+  const { row, screen, items } = await readableInput(c, id);
+  return c.json({ success: true, data: { screen: screen.key, accountId: row.account_id, allowed: true, items, next: row.saved_count } });
 });
 
 aiConnectManage.post('/api/ai-inputs/claim', async (c) => {

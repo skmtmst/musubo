@@ -17,6 +17,7 @@ import { isPublicAuthPath } from '@/lib/auth-email'
 import OpsShell from './ops/ops-shell'
 import MobileShell from './mobile/mobile-shell'
 import { isMobileShellPath } from '@/lib/mobile-shell'
+import { isAiEntryPath } from '@/lib/login-return'
 import ImpersonationNotice from './ops/impersonation-notice'
 import UnfamiliarLoginNotice from './unfamiliar-login-notice'
 import SuspendedSidebar from './layout/suspended-sidebar'
@@ -57,6 +58,11 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
   // 2要素認証の設定（★管理画面 37-10-B）は、まだ運営メンバーでない人も開く。外枠を付けない。
   if (pathname === '/ops/two-factor') {
     return <>{children}</>
+  }
+
+  // AI のアプリから開く画面。つなぐ前の確認と、入力を開く途中だけなので、メニューは出さない。
+  if (isAiEntryPath(pathname)) {
+    return <AuthGuard><AccountProvider>{children}</AccountProvider></AuthGuard>
   }
 
   // 運営コンソール（★管理画面 37）。統括・店舗の共通メニューとは別の外枠を使う。

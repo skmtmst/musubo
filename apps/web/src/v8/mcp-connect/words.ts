@@ -28,7 +28,7 @@ export const EXPIRY_OPTIONS = [
   { value: '365', label: '期限：365 日' },
 ]
 
-export function connectionState(connection: McpConnection): { label: string; tone: StatusBadgeTone } {
+export function connectionState(connection: Pick<McpConnection, 'status' | 'previousKeyExpiresAt'>): { label: string; tone: StatusBadgeTone } {
   if (connection.status === 'stopped') return { label: '止めた', tone: 'neutral' }
   if (connection.status === 'expired') return { label: '期限切れ', tone: 'danger' }
   if (connection.status !== 'active') return { label: '状態を確認できません', tone: 'neutral' }
@@ -51,6 +51,8 @@ export function callLabel(kind: McpCallKind, result: McpCallResult): { label: st
 export const CALL_FILTER_OPTIONS = [
   { value: '', label: 'したこと：すべて' },
   { value: 'read', label: '読んだ' },
+  { value: 'input', label: '入力（未保存）' },
+  { value: 'saved', label: '入力→人が保存' },
   { value: 'draft', label: '下書きを作った' },
   { value: 'send_request', label: '送る依頼（承認待ち）' },
   { value: 'refused', label: '断った' },

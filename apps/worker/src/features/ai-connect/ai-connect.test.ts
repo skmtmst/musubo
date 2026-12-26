@@ -236,7 +236,7 @@ describe('入力を開く', () => {
     const id = await preparedId((await connect()).access_token);
     expect(await (await open(id)).json()).toMatchObject({ data: { screen: 'broadcast', accountId: 'a', next: 0, items: [{ title: '雨の日' }, { title: '晴れの日' }] } });
     expect(await status(open(id, staffMember))).toBe(200);
-    expect(await status(open(id, { ...staffMember, permissionKeys: ['/chats'] }))).toBe(403);
+    expect(await (await open(id, { ...staffMember, permissionKeys: ['/chats'] })).json()).toEqual({ success: true, data: { screen: 'broadcast', accountId: 'a', allowed: false } });
     expect(await status(open(id, { ...gapOwner, id: 'x', tenantId: 'other' }))).toBe(404);
     expect(await status(open('0'.repeat(64)))).toBe(404);
   });
