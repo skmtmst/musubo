@@ -11,6 +11,7 @@ import {
   type RestaurantOpeningDay,
   type RestaurantReservationAllergy,
   type StoreDeviceFriendAllergyState,
+  withHonorific,
 } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
@@ -933,7 +934,7 @@ export default function StoreDeviceIntakeDrawer({
                         <div className={styles.friendCardTitle}>
                           {picked ? <Check size={15} aria-hidden="true" /> : null}
                           <span>
-                            {`${friend.name} さま（LINE連携${picked && selectedFriendVisits !== null ? `・来店${selectedFriendVisits}回` : ''}）`}
+                            {`${withHonorific(friend.name, 'さま', { space: true })}（LINE連携${picked && selectedFriendVisits !== null ? `・来店${selectedFriendVisits}回` : ''}）`}
                           </span>
                         </div>
                         <div className={styles.friendCardMeta}>
