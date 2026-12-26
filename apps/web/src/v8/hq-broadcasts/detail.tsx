@@ -87,6 +87,14 @@ function confirmedSendAudiences(run: HqBroadcastRun, preview: SendConfirmationPr
   return preview.perAccount.map(item => ({ accountId: item.accountId, recipientCount: item.recipients, recipientToken: item.recipientToken! }))
 }
 
+function isCountUndeterminedTarget(t: ResultTarget): boolean {
+  return Boolean(
+    t.stopped
+    || (t.failureReasons ?? []).some((f) => f.code === 'before_send_failed')
+    || (t.status === 'failed' && ((t.totalCount ?? 0) === 0 || (t.retryableCount ?? 0) === 0)),
+  )
+}
+
 function errorText(caught: unknown, fallback: string): string {
   if (caught instanceof ApiError) {
     if (caught.status === 409) return japaneseDetailOf(caught) || 'ほかの人が先に操作しました。読み直してください。'
@@ -644,7 +652,8 @@ function HqBroadcastDetailBody() {
   const retryTotal = remainingRetryTargets.reduce((sum, t) => sum + (t.confirmedCount ?? 0), 0)
   const retryCount = remainingRetryTargets.length > 0 && remainingRetryTargets.every(t => t.confirmedCount !== null && !!t.confirmedToken) && Number.isSafeInteger(retryTotal)
     ? retryTotal : null
-  const retryCountText = retryCount === null ? '人数は送る時に決まります' : retryCount === 0 ? '対象 0人' : `約${n(retryCount)}人に送ります`
+  const hasUndeterminedCountTarget = remainingRetryTargets.some(isCountUndeterminedTarget)
+  const retryCountText = retryCount === null ? (hasUndeterminedCountTarget ? '人数は送る時に決まります' : null) : retryCount === 0 ? '対象 0人' : `約${n(retryCount)}人に送ります`
   const retryDescription = retryCount === null ? '送る相手の人数を確認できませんでした。'
     : retryCount === 0 ? '送り直せる人はいません。'
     : '一時的に失敗した人と、止める前に送れなかった人にだけ送ります。'
@@ -839,7 +848,7 @@ function HqBroadcastDetailBody() {
           onCancel={() => { setAsk(null); setError(''); if (actConflict || sendPreviewIssue) void load() }}
         >
           {ask.kind === 'send' && run ? <OperationTargetSummary accounts={run.targets.filter((target) => !target.excluded && target.blockedReasons.length === 0).map((target) => ({ id: target.accountId, name: target.accountName }))} showAccountCount /> : null}
-          {ask.kind === 'retry' || ask.kind === 'retry-all' ? <><OperationTargetSummary accounts={remainingRetryTargets.map(target => ({ id: target.accountId, name: target.accountName }))} compactAccounts /><p className="text-body">{ask.kind === 'retry-all' ? `${n(remainingRetryTargets.length)}店・${retryCountText}` : retryCountText}</p></> : null}
+          {ask.kind === 'retry' || ask.kind === 'retry-all' ? <><OperationTargetSummary accounts={remainingRetryTargets.map(target => ({ id: target.accountId, name: target.accountName }))} compactAccounts />{retryCountText ? <p className="text-body">{ask.kind === 'retry-all' ? `${n(remainingRetryTargets.length)}店・${retryCountText}` : retryCountText}</p> : null}</> : null}
           {ask.kind === 'send' && gate === 'single' && confirmedAudiences && sendPreview ? <SingleOperatorFields recipientCount={sendPreview.data.recipients} value={confirmCount} onChange={setConfirmCount} /> : null}
         </ConfirmDialog>
       ) : null}
