@@ -2,6 +2,7 @@ import { dbTableExists, jstNow } from '../utils.js';
 import { type ReferralMileageBeneficiary, type MileageLedgerEntry } from './types.js';
 import { resolvePinnedRuleRow } from './rules.js';
 import { postMileageEntry } from './events.js';
+import { walletRowScope } from './wallet.js';
 
 
 
@@ -81,17 +82,15 @@ export async function getMileageAvailableBalance(
   input: { userId: string | null; friendId: string },
 ): Promise<number> {
   const now = new Date().toISOString();
+  const scope = walletRowScope('ml', input.userId, input.friendId);
   const row = await db
     .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN status = 'available' THEN amount ELSE 0 END), 0) AS balance
-         FROM mileage_ledger
-        WHERE program_id = 'default'
-          AND ((? IS NOT NULL
-                AND (beneficiary_user_id = ?
-                     OR beneficiary_friend_id IN (SELECT id FROM friends WHERE user_id = ?)))
-               OR (? IS NULL AND beneficiary_friend_id = ?))`,
+      `SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) AS balance
+         FROM mileage_ledger ml
+        WHERE ml.program_id = 'default'
+          AND ${scope.sql}`,
     )
-    .bind(input.userId, input.userId, input.userId, input.userId, input.friendId)
+    .bind(...scope.binds)
     .first<{ balance: number }>();
   const base = Number(row?.balance ?? 0);
   if (!(await dbTableExists(db, 'mileage_grant_lots'))) return base;
@@ -182,6 +181,8 @@ export async function reverseMileageGrantsForCancellation(
     if (row.line_account_id !== input.lineAccountId) continue;
     const cancellations = row.cancellation_event_types ?? [];
     if (!cancellations.includes(input.eventType)) continue;
+    // 取り消す付与は、その人の財布に入る付与だけ（財布の数え方と同じ式）。
+    const targetScope = walletRowScope('original', input.friendUserId, input.friendId);
     const targets = await db
       .prepare(
         `SELECT original.*
@@ -192,12 +193,11 @@ export async function reverseMileageGrantsForCancellation(
             AND original.entry_type = 'grant'
             AND original.status = 'available'
             AND original.source_event_id = ?
-            AND ((? IS NOT NULL AND original.beneficiary_user_id = ?)
-                 OR (? IS NULL AND original.beneficiary_friend_id = ?))
+            AND ${targetScope.sql}
             AND (reversal.id IS NULL OR reversal.idempotency_key = 'mileage-rule-reversal:' || original.id)
 `,
       )
-      .bind(ruleId, input.sourceEventId, input.friendUserId, input.friendUserId, input.friendUserId, input.friendId)
+      .bind(ruleId, input.sourceEventId, ...targetScope.binds)
       .all<MileageLedgerEntry>();
     for (const grant of targets.results) {
       await postMileageEntry(db, {

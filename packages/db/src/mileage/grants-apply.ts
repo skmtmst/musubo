@@ -1,4 +1,5 @@
 import { resolveRankMileageMultiplier, resolveMileageMultiplier } from './multiplier.js';
+import { walletRowScope, walletRowScopeSql } from './wallet.js';
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { jstNow } from '../utils.js';
 import { type ReferralMileageBeneficiary, type MileageLedgerEntry, type ApplyMileageRulesInput, type EngagementEvent, type MileageRuleRow, type MileageRuleConditions } from './types.js';
@@ -221,17 +222,13 @@ export async function applyMileageRulesImmediately(
               AND ml.entry_type = 'grant'
               AND ml.status != 'void'
               AND substr(ml.occurred_at, 1, 10) = substr(?, 1, 10)
-              AND ((? IS NOT NULL AND ml.beneficiary_user_id = ?)
-                   OR (? IS NULL AND ml.beneficiary_friend_id = ?))`,
+              AND ${walletRowScopeSql('ml', '?', '?')}`,
         )
         .bind(
           rule.program_id,
           rule.id,
           occurredAt,
-          beneficiaryUserId,
-          beneficiaryUserId,
-          beneficiaryUserId,
-          beneficiaryFriendId,
+          ...walletRowScope('ml', beneficiaryUserId, beneficiaryFriendId).binds,
         )
         .first<{ action_count: number }>();
       if ((capRow?.action_count ?? 0) >= conditions.dailyCapActions) continue;

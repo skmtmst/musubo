@@ -3,18 +3,35 @@ import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram } from './program.js';
 import { type MileageSummary, type MileageHistoryItem, type MileageEntryType, type MileageEntryStatus, type MileageSelfInsights, type MileageConnectedAccount } from './types.js';
 
 
-export const FRIEND_WALLET_SCOPE_SQL = `(
-  ml.beneficiary_friend_id = ?
+/**
+ * 台帳の行がその人の財布に入るかを決める式。財布の数え方はどこでもこの式だけを使う。
+ * 本人の印がある行は、その本人の財布にだけ入る（友だちが別の本人へ結び替えられていても、前の本人に残る）。
+ * 本人の印が無い行だけを友だちで拾う。本人がいれば、その本人に結ばれた友だちの行。いなければ、その友だちの行。
+ * row は台帳の別名。userId・friendId は、その人の本人と友だちを表す SQL の式（? なら walletRowScope を使う）。
+ */
+export function walletRowScopeSql(row: string, userId: string, friendId: string): string {
+  return `(
+  ${row}.beneficiary_user_id = ${userId}
   OR (
-    identity.user_id IS NOT NULL
+    ${row}.beneficiary_user_id IS NULL
     AND (
-      ml.beneficiary_user_id = identity.user_id
-      OR ml.beneficiary_friend_id IN (
-        SELECT linked.id FROM friends linked WHERE linked.user_id = identity.user_id
+      (${userId} IS NULL AND ${row}.beneficiary_friend_id = ${friendId})
+      OR ${row}.beneficiary_friend_id IN (
+        SELECT linked.id FROM friends linked WHERE linked.user_id = ${userId}
       )
     )
   )
 )`;
+}
+
+/** walletRowScopeSql を値で渡す形。値は本人・本人・友だち・本人の順に入る。 */
+export function walletRowScope(row: string, userId: string | null, friendId: string | null): { sql: string; binds: unknown[] } {
+  return { sql: walletRowScopeSql(row, '?', '?'), binds: [userId, userId, friendId, userId] };
+}
+
+/** 友だち1人の財布（identity に友だちの行を置き、? に友だちの id を渡す）。 */
+export const FRIEND_WALLET_SCOPE_SQL = walletRowScopeSql('ml', 'identity.user_id', '?');
+
 
 /**
  * Resolve a wallet through friends.user_id when available. This makes balances

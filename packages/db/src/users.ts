@@ -367,6 +367,24 @@ export async function linkFriendToUser(
       actor?.reason ?? '別の統合ユーザーへ結び直しました',
       friendId, friendId, before,
     ),
+    /*
+     * 結び付きを変える前に、友だち宛てのまま本人の印が無い台帳の行へ、持ち主を書く（結び付きの付け替えと同じ batch）。
+     * 前の本人と結ばれている間に得た行は前の本人に残す。まだ誰とも結ばれていない友だちを初めて結ぶ時だけ、今回の本人へ移す。
+     * ただし山がある行は山の持ち主に合わせる（使える人を変えない）。友だちの印の山は下で今回の本人へ移るので、今回の本人。
+     */
+    db.prepare(
+      `UPDATE mileage_ledger
+          SET beneficiary_user_id = CASE
+            WHEN EXISTS (SELECT 1 FROM mileage_grant_lots AS lot
+                          WHERE lot.ledger_entry_id = mileage_ledger.id AND lot.beneficiary_key LIKE 'user:%')
+              THEN (SELECT substr(lot.beneficiary_key, length('user:') + 1) FROM mileage_grant_lots AS lot
+                     WHERE lot.ledger_entry_id = mileage_ledger.id)
+            WHEN EXISTS (SELECT 1 FROM mileage_grant_lots AS lot WHERE lot.ledger_entry_id = mileage_ledger.id)
+              THEN ?
+            ELSE COALESCE(?, ?)
+          END
+        WHERE beneficiary_friend_id = ? AND beneficiary_user_id IS NULL AND ${expectedGuard}`,
+    ).bind(userId, before, userId, friendId, friendId, before),
     db.prepare(
       `UPDATE friends SET user_id = ?, updated_at = ? WHERE id = ? AND user_id IS ?`,
     ).bind(userId, now, friendId, before),
@@ -384,7 +402,7 @@ export async function linkFriendToUser(
    * friends の付け替えが0件＝別の人が先に動かした＝結び付き行も触っていない
    *（同じ条件のため）ので false で知らせる。マイル移管は成功時だけ行う。
    */
-  const moved = Number(results[1]?.meta?.changes ?? 0) === 1;
+  const moved = Number(results[2]?.meta?.changes ?? 0) === 1;
   if (!moved) return false;
   await migrateMileage();
   return true;
