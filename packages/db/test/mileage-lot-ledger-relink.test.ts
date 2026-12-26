@@ -81,6 +81,49 @@ describe('書く直前に友だちを別の本人へ結び替えた時', () => {
     await settled(w);
   });
 
+  /** 結び替える先の本人2に、取消で引けなかった分が 50 ある場。 */
+  const withShortfall = async () => {
+    const w = await world();
+    const used = await w.grantTo('fa-3', 50, 1);
+    await w.redeemAs('fa-3', 50);
+    await w.cancelByRule(used);
+    expect(w.uncovered()).toBe(50);
+    return w;
+  };
+
+  it('付与は、結び替えた先の本人の引けなかった分を先に埋める', async () => {
+    const w = await withShortfall();
+    await w.grantTo('fa-2', 50, 2, undefined, relinkBeforeBatch(w));
+    expect(w.uncovered()).toBe(0);
+    await settled(w);
+  });
+
+  it('手の増額は、結び替えた先の本人の引けなかった分を先に埋める', async () => {
+    const w = await withShortfall();
+    await w.adjustAs('fa-2', 50, relinkBeforeBatch(w));
+    expect(w.uncovered()).toBe(0);
+    await settled(w);
+  });
+
+  it('確定は、結び替えた先の本人の引けなかった分を先に埋める', async () => {
+    const w = await withShortfall();
+    const pending = await w.pendingFor('fa-2', 50);
+    await w.confirm(pending.id, relinkBeforeBatch(w));
+    expect(w.uncovered()).toBe(0);
+    await settled(w);
+  });
+
+  it('友だちのままで交換した分の返却は、結び替えで持ち主を確かめられない山へ戻さない', async () => {
+    const w = createLotWorld();
+    w.sqlite.exec(`INSERT INTO friends (id, line_user_id, display_name, user_id, line_account_id) VALUES ('fa-3', 'UA3', '三人目の友だち', 'user-2', 'acc-a')`);
+    await w.grantTo('fa-2', 50, 1);
+    const redemption = await w.redeemAs('fa-2', 50);
+    await w.link('fa-2', 'user-1');
+    await w.refund(redemption, relinkBeforeBatch(w));
+    expect(w.brokenLots()).toEqual([]);
+    for (const friend of ['fa-1', 'fa-3']) expect((await w.usableWithinDisplay(friend)).ok, friend).toBe(true);
+  });
+
   it('手の増額', async () => {
     const w = await world();
     await w.adjustAs('fa-2', 50, relinkBeforeBatch(w));
