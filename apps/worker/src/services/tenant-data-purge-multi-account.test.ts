@@ -128,7 +128,7 @@ describe('複数の統括にまたがって残る行と、その画像', () => {
     expect(count('events', "id = 'e-gone'")).toBe(0);
   });
 
-  test('監査の理由は、早期削除の要請が来ている時だけ immediate、未来・読めない要請のまま保存期限で消した時は expired', async () => {
+  test('監査の理由は、早期削除の要請が来ている時だけ immediate、未来・読めない要請のまま保存期限で消す時は expired', async () => {
     seedTenant('future', { purgeRequestedAt: '2099-01-01T00:00:00+09:00' });
     seedTenant('broken', { purgeRequestedAt: 'not-a-date' });
     seedTenant('asked', { anchor: at(-1), purgeRequestedAt: at(-1) });

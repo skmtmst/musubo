@@ -486,7 +486,7 @@ async function purgeOneTenant(
   const finishedAt = out.finished ? now : null;
   try {
     // 早期削除の要請は、消す時の判定（tenantDueForPurgeCondition）と同じ比べ方で、今より前の時刻の時だけ理由にする。
-    // 未来・読めない・空の要請のまま保存期限で消した時は、期限切れとして残す。
+    // 未来・読めない・空の要請のまま保存期限で消す時は、期限切れとして残す。
     const asked = await env.DB.prepare(`SELECT 1 AS asked WHERE julianday(?) <= julianday(?)`)
       .bind(tenant.purge_requested_at, now).first();
     await recordTenantDataPurgeAudit(
