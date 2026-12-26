@@ -609,7 +609,7 @@ describe('記録の列より前の行（DB の更新の前に書かれた行）'
     const before = await list();
     expect(before.demaecan).toMatchObject({ intakeStatus: 'stopped' });
     expect(before.demaecan).not.toHaveProperty('sync');
-    testDb.raw.exec(readFileSync(new URL('../../../../packages/db/migrations/841_delivery_intake_sync.sql', import.meta.url), 'utf8'));
+    testDb.raw.exec(readFileSync(new URL('../../../../packages/db/migrations/844_delivery_intake_sync.sql', import.meta.url), 'utf8'));
     expect(testDb.raw.prepare(`SELECT target_version, reach, started_at_ms FROM rt_delivery_dispatches WHERE id = 'legacy-pending'`).get())
       .toEqual({ target_version: null, reach: null, started_at_ms: null });
     expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', version: 2, needs_check_since: null, checked_through_version: null });
