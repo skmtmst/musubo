@@ -18,6 +18,11 @@ import { dbFor } from '../services/db-router.js';
 import { saveStampCardWithNextTier, findCreatedStampCard, stampRequestKey } from '../services/visit-stamp-definition-save.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
+import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
+import {
+  buildStoreDeviceMutationAuditStatement,
+  requireStoreDeviceOperatorForLineAccountIfDevice,
+} from '../services/store-device-operator.js';
 import { getStaffById } from '@line-crm/db';
 import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, inspectStampWallet, stampEntries, grantStamps, reverseStampEntry,
   setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked, ensureMilestoneSlotCount, switchStampProgramToMilestone, upstreamLegacySwitchStatements } from '../services/visit-stamps.js';
@@ -51,10 +56,18 @@ visitStamps.use('/api/visit-stamps/*',async(c,next)=>{tenant(c);if(!['GET','HEAD
 visitStamps.get('/api/visit-stamps/cards',async c=>{
   const milestoneEnabled=c.env.VISIT_STAMP_MILESTONE_ENABLED==='true';
   const scope=await getVisibleLineAccountScope(dbFor(c.env),c.get('staff'));
-  if(!scope.ids.length)return c.json({success:true,data:[],milestoneEnabled});
+  const storeDevice=isStoreDeviceContext(c);
+  const requestedAccount=storeDevice&&c.req.query('accountId')?await account(c,c.req.query('accountId')):null;
+  const targetAccountIds=requestedAccount?[requestedAccount]:scope.ids;
+  if(!targetAccountIds.length)return c.json({success:true,data:[],milestoneEnabled});
   const rows=(await dbFor(c.env).prepare(`SELECT DISTINCT c.id FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
-    WHERE c.is_current=1 AND c.tenant_id=? AND a.line_account_id IN (${sqlIdSet(scope.ids).sql})`).bind(tenant(c),...sqlIdSet(scope.ids).binds).all<{id:string}>()).results;
-  const data=[];for(const r of rows)data.push(await readStampCard(dbFor(c.env),await stampCard(dbFor(c.env),r.id,tenant(c))));
+    WHERE c.is_current=1 AND c.tenant_id=? AND a.line_account_id IN (${sqlIdSet(targetAccountIds).sql})`).bind(tenant(c),...sqlIdSet(targetAccountIds).binds).all<{id:string}>()).results;
+  const allowedAccountSet=storeDevice?new Set(targetAccountIds):null;
+  const data=[];
+  for(const r of rows){
+    const card=await readStampCard(dbFor(c.env),await stampCard(dbFor(c.env),r.id,tenant(c)));
+    data.push(allowedAccountSet?{...card,accountIds:card.accountIds.filter(id=>allowedAccountSet.has(id))}:card);
+  }
   return c.json({success:true,data,milestoneEnabled});
 });
 visitStamps.post('/api/visit-stamps/cards',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
@@ -116,14 +129,31 @@ visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),input
 visitStamps.get('/api/visit-stamps/cards/:id/wallet',async c=>{
   const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(c.req.query('friendId'));
   await requireStampClient(db,c.req.param('id'),friend,a,c.req.header('X-Visit-Stamp-Contract'));
-  const wallet=await inspectStampWallet(db,c.req.param('id'),friend,a);return c.json({success:true,data:{wallet,entries:await stampEntries(db,c.req.param('id'),friend,a,wallet.friendId)}});
+  const wallet=await inspectStampWallet(db,c.req.param('id'),friend,a);
+  const allEntries=await stampEntries(db,c.req.param('id'),friend,a,wallet.friendId);
+  const entries=isStoreDeviceContext(c)?allEntries.filter(item=>item.accountId===a):allEntries;
+  return c.json({success:true,data:{wallet,entries}});
 });
 visitStamps.post('/api/visit-stamps/cards/:id/grants',requireRole('owner','admin','staff'),inputJsonBoundary(), async c=>{
   const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
+  const opCheck=await requireStoreDeviceOperatorForLineAccountIfDevice(c,a);
+  if(!opCheck.ok)return opCheck.response;
   // 種類のカードは、友だちが今使っている種類に押す。
   await requireStampClient(db,c.req.param('id'),stampId(b.friendId),a,c.req.header('X-Visit-Stamp-Contract'));
   const cardId=await currentStampTierCardId(db,c.req.param('id'),stampId(b.friendId));
-  return c.json({success:true,data:await grantStamps(db,{cardId,friendId:stampId(b.friendId),accountId:a,count:b.count as number,reason:b.reason as string,actorId:c.get('staff')!.id,requestId:stampId(b.requestId),kind:b.source==='paper'?'paper':'manual'})});
+  const actorId=opCheck.operator?.id??c.get('staff')!.id;
+  const auditGuard=opCheck.operator?{
+    sql:'1=1',
+    args:[] as unknown[],
+    acceptedStatements:(entryId:string)=>[
+      buildStoreDeviceMutationAuditStatement(c,db,{
+        operator:opCheck.operator!,
+        targetId:entryId,
+        guard:{sql:'changes() > 0',params:[]},
+      }),
+    ],
+  }:undefined;
+  return c.json({success:true,data:await grantStamps(db,{cardId,friendId:stampId(b.friendId),accountId:a,count:b.count as number,reason:b.reason as string,actorId,requestId:stampId(b.requestId),kind:b.source==='paper'?'paper':'manual'},auditGuard)});
 });
 visitStamps.post('/api/visit-stamps/entries/:id/reverse',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const b=await body(c),db=dbFor(c.env),entry=await db.prepare('SELECT line_account_id FROM visit_stamp_entries WHERE id=?').bind(c.req.param('id')).first<{line_account_id:string}>();
@@ -177,16 +207,27 @@ visitStamps.post('/api/visit-stamps/cards/:id/storefront-qr',requireRole('owner'
   return c.json({success:true,data:await issueStampQr(db,c.req.param('id'),a,c.get('staff')!.id,'storefront',b as unknown as VisitStampQrInput)});
 });
 visitStamps.post('/api/visit-stamps/cards/:id/staff-qr',requireRole('owner','admin','staff'),inputJsonBoundary(),async c=>{
-  const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
-  return c.json({success:true,data:await issueStampQr(db,c.req.param('id'),a,c.get('staff')!.id,'staff',b as unknown as VisitStampQrInput)});
+  const b=await body(c);
+  if(isStoreDeviceContext(c)&&b.amount!==undefined)return c.json({success:false,error:'この端末では会計金額を指定できません'},403);
+  const a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
+  const opCheck=await requireStoreDeviceOperatorForLineAccountIfDevice(c,a);
+  if(!opCheck.ok)return opCheck.response;
+  const actorId=opCheck.operator?.id??c.get('staff')!.id;
+  const auditStmts=opCheck.operator?(qrId:string)=>[buildStoreDeviceMutationAuditStatement(c,db,{operator:opCheck.operator!,targetId:qrId,guard:{sql:'changes() > 0',params:[]}})]:undefined;
+  return c.json({success:true,data:await issueStampQr(db,c.req.param('id'),a,actorId,'staff',b as unknown as VisitStampQrInput,auditStmts)});
 });
 visitStamps.get('/api/visit-stamps/staff-qr/:id',requireRole('owner','admin','staff'),async c=>{
   const a=await account(c,c.req.query('accountId'));
-  return c.json({success:true,data:await stampQrStatus(dbFor(c.env),c.req.param('id'),a,c.get('staff')!.id)});
+  const opCheck=await requireStoreDeviceOperatorForLineAccountIfDevice(c,a);
+  if(!opCheck.ok)return opCheck.response;
+  return c.json({success:true,data:await stampQrStatus(dbFor(c.env),c.req.param('id'),a,opCheck.operator?.id??c.get('staff')!.id)});
 });
 visitStamps.delete('/api/visit-stamps/staff-qr/:id',requireRole('owner','admin','staff'),async c=>{
-  const a=await account(c,c.req.query('accountId'));
-  return c.json({success:true,data:await revokeStampQr(dbFor(c.env),c.req.param('id'),a,c.get('staff')!.id)});
+  const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);
+  const opCheck=await requireStoreDeviceOperatorForLineAccountIfDevice(c,a);
+  if(!opCheck.ok)return opCheck.response;
+  const auditStmts=opCheck.operator?(qrId:string)=>[buildStoreDeviceMutationAuditStatement(c,db,{operator:opCheck.operator!,targetId:qrId,guard:{sql:'changes() > 0',params:[]}})]:undefined;
+  return c.json({success:true,data:await revokeStampQr(db,c.req.param('id'),a,opCheck.operator?.id??c.get('staff')!.id,auditStmts)});
 });
 // LIFFはIDトークンの対象チャンネルを指定店舗のlogin_channel_idに固定する。
 async function customer(c:Context<Env>,qr=false) {
@@ -295,7 +336,8 @@ visitStamps.get('/api/liff/visit-stamps/cards/:id/issues',async c=>{
 });
 visitStamps.get('/api/visit-stamps/cards/:id/issues',async c=>{
  const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
- return c.json({success:true,data:await stampIssueHistory(db,c.req.param('id'),stampId(c.req.query('friendId')),a,c.req.query('cursor'))});
+ const friend=stampId(c.req.query('friendId'));await stampFriend(db,c.req.param('id'),friend,a);
+ return c.json({success:true,data:await stampIssueHistory(db,c.req.param('id'),friend,a,c.req.query('cursor'))});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id/operations/:operationId',async c=>{
  const x=await customer(c);return c.json({success:true,data:await stampOwnedOperation(x.db,c.req.param('id'),x.friendId,x.a,c.req.param('operationId'))});
@@ -310,6 +352,8 @@ visitStamps.get('/api/visit-stamps/cards/:id/operations/:operationId',async c=>{
 });
 visitStamps.post('/api/visit-stamps/cards/:id/operations/:operationId/resume',inputJsonBoundary(),async c=>{
  const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(b.friendId);
+ const opCheck=await requireStoreDeviceOperatorForLineAccountIfDevice(c,a);
+ if(!opCheck.ok)return opCheck.response;
  await requireStampClient(db,c.req.param('id'),friend,a,c.req.header('X-Visit-Stamp-Contract'));
  return c.json({success:true,data:await stampOwnedOperation(db,c.req.param('id'),friend,a,c.req.param('operationId'),true)});
 });

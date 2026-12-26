@@ -42,7 +42,7 @@ export async function storefrontQr(db:D1Database,cardId:string,accountId:string)
   return row?qrView(db,row):null;
 }
 /** 交換のCASと発行を一つのbatchにする。再送は同じ世代を返し、別セッションには触れない。 */
-export async function issueStampQr(db:D1Database,cardId:string,accountId:string,actorId:string,kind:'storefront'|'staff',input:VisitStampQrInput):Promise<VisitStampQr> {
+export async function issueStampQr(db:D1Database,cardId:string,accountId:string,actorId:string,kind:'storefront'|'staff',input:VisitStampQrInput,acceptedStatements?:(qrId:string)=>D1PreparedStatement[]):Promise<VisitStampQr> {
   const card=await permittedCard(db,cardId,accountId),settings=JSON.parse(card.settings_json) as VisitStampSettings;
   const requestId=stampId(input.requestId),sessionId=kind==='storefront'?'storefront':stampId(input.sessionId);
   const previousId=kind==='storefront'?input.expectedQrId:input.previousQrId;
@@ -78,6 +78,7 @@ export async function issueStampQr(db:D1Database,cardId:string,accountId:string,
   statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_qr_codes(id,card_id,line_account_id,kind,token,issued_by,issued_at,expires_at,card_version,base_count,amount,request_id,session_id,generation)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND is_current=1 AND version=?)`)
     .bind(id,cardId,accountId,kind,secret(),actorId,at,expires,card.version,count,amount,requestId,sessionId,generation,...args,card.id,card.version));
+  if(acceptedStatements)statements.push(...acceptedStatements(id));
   await db.batch(statements);
   const saved=await db.prepare('SELECT * FROM visit_stamp_qr_codes WHERE card_id=? AND line_account_id=? AND kind=? AND issued_by=? AND request_id=?')
     .bind(cardId,accountId,kind,actorId,requestId).first<QrRow>();
@@ -95,10 +96,13 @@ export async function stampQrStatus(db:D1Database,id:string,accountId:string,act
     WHERE f.line_account_id=? AND (f.id=canonical.id OR (canonical.user_id IS NOT NULL AND f.user_id=canonical.user_id)) LIMIT 1`).bind(row.consumed_friend_id,accountId).first<{display_name:string|null}>();
   return {qr,result:{...await successResult(db,row,row.consumed_friend_id!,entry!.delta,row.consumed_at!,row.consumed_entry_id!,true),friendName:friend?.display_name??'お客さま'}};
 }
-export async function revokeStampQr(db:D1Database,id:string,accountId:string,actorId:string) {
+export async function revokeStampQr(db:D1Database,id:string,accountId:string,actorId:string,acceptedStatements?:(qrId:string)=>D1PreparedStatement[]) {
   const row=await qrRow(db,id,accountId);
   if(row.kind!=='staff'||row.issued_by!==actorId)throw new StampError('このQRの権限がありません',403);
-  await db.prepare("UPDATE visit_stamp_qr_codes SET status='revoked' WHERE id=? AND status='active'").bind(id).run();
+  const updateStmt=db.prepare("UPDATE visit_stamp_qr_codes SET status='revoked' WHERE id=? AND status='active'").bind(id);
+  const extra=acceptedStatements?.(id)??[];
+  if(extra.length>0)await db.batch([updateStmt,...extra]);
+  else await updateStmt.run();
   return {id};
 }
 async function successResult(db:D1Database,row:QrRow,friendId:string,awarded:number,at:string,entryId:string,allowPending=false):Promise<Extract<VisitStampQrResult,{status:'success'}>> {

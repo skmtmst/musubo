@@ -564,8 +564,8 @@ describe('店舗共用端末のサーバー側安全検査', () => {
 
     for (const [method, path] of [
       ['GET', '/api/restaurant-test/snapshot?account_id=account-shibuya'],
-      ['GET', '/api/visit-stamps/cards?account_id=account-shibuya'],
-      ['POST', '/api/visit-stamps/cards/card-1/grants?account_id=account-shibuya'],
+      ['GET', '/api/visit-stamps/entries?accountId=account-shibuya'],
+      ['POST', '/api/visit-stamps/cards'],
       ['POST', '/api/visit-stamps/entries/e-1/reverse?account_id=account-shibuya'],
       ['GET', '/api/coupons/stats?account_id=account-shibuya'],
       ['POST', '/api/coupons/c-1/redemptions/r-1/revoke?account_id=account-shibuya'],

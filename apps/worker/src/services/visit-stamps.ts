@@ -4,7 +4,7 @@ import {unmanagedStampWalletSql} from './visit-stamp-members.js';
 import {stampFriend as currentStampFriend} from './visit-stamp-members.js';
 import {stampCorrectionContext,stampProgramEntryScope} from './visit-stamp-issues.js';
 import {stampCasGuard} from './visit-stamp-members.js';
-import {acceptStampAward,applyAwardChunk,type AwardOperation} from './visit-stamp-awards.js';
+import {acceptStampAward,applyAwardChunk,type AwardOperation,type StampWriteGuard} from './visit-stamp-awards.js';
 import {revokeIssuedStamp,type StampRevokeInput} from './visit-stamp-issued-revoke.js';
 import {legacyTransferAdjustment} from './visit-stamp-transfer-adjustments.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
@@ -208,11 +208,11 @@ export async function inspectStampWallet(db:D1Database,cardId:string,friendId:st
     : {cardId,friendId:canonical,balance:0,earnedTotal:0,expiresAt:null};
 }
 type StampGrantInput={cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string};
-export async function grantStamps(db:D1Database,input:StampGrantInput):Promise<VisitStampWallet> {
-  return grantStampsOnce(db,input,true);
+export async function grantStamps(db:D1Database,input:StampGrantInput,guard?:StampWriteGuard):Promise<VisitStampWallet> {
+  return grantStampsOnce(db,input,true,guard);
 }
-async function grantStampsOnce(db:D1Database,input:StampGrantInput,retryOnSwitch:boolean):Promise<VisitStampWallet> {
-  if(await usesManagedStamp(db,input.cardId,input.friendId))return grantMilestoneStamps(db,input);
+async function grantStampsOnce(db:D1Database,input:StampGrantInput,retryOnSwitch:boolean,guard?:StampWriteGuard):Promise<VisitStampWallet> {
+  if(await usesManagedStamp(db,input.cardId,input.friendId))return grantMilestoneStamps(db,input,guard);
   const c=await stampCard(db,input.cardId);if(!c.active)throw new StampError('カードは停止中です',409);
   if(!Number.isSafeInteger(input.count)||input.count<1||input.count>10000||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('押印数と理由を確認してください', 400, ["count","reason"]);
   stampId(input.requestId);const walletFriendId=(await stampWallet(db,input.cardId,input.friendId,input.accountId)).friendId;
@@ -227,17 +227,21 @@ async function grantStampsOnce(db:D1Database,input:StampGrantInput,retryOnSwitch
     WHERE caller.id=? AND account.id=? AND (caller.id=owner.id OR (COALESCE(caller.user_id,'')<>'' AND caller.user_id=owner.user_id))
     AND NOT EXISTS(SELECT 1 FROM operation_audit d WHERE d.target_kind='customer_deletion' AND d.action<>'deleted' AND d.target_id IN(caller.id,owner.id)))`;
   const callerArgs=[input.friendId,input.accountId];
-  const [,caller,receipts]=await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,expires_at,occurred_at)
+  const entryId=crypto.randomUUID();
+  const extraAccepted=guard?.acceptedStatements?.(entryId)??[];
+  const batchResults=await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,expires_at,occurred_at)
     SELECT ?,w.card_id,w.friend_id,?,?,?,?,?,?,?,${expiry.sql},? FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards live WHERE live.id=w.card_id AND live.is_current=1 AND live.active=1 AND live.version=?) AND ${unmanagedStampWalletSql('w.card_id','w.friend_id')} AND ${callerWalletSql} AND ${interval.sql}`)
-    .bind(crypto.randomUUID(),input.accountId,input.kind,input.count,input.actorId,input.reason.trim(),input.requestId,input.visitKey??null,...expiry.args,at,input.cardId,walletFriendId,c.version,...callerArgs,...interval.args),
+    .bind(entryId,input.accountId,input.kind,input.count,input.actorId,input.reason.trim(),input.requestId,input.visitKey??null,...expiry.args,at,input.cardId,walletFriendId,c.version,...callerArgs,...interval.args),
+    ...extraAccepted,
     db.prepare(`SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND ${callerWalletSql}`).bind(input.cardId,walletFriendId,...callerArgs),
     db.prepare('SELECT delta,reason,kind,line_account_id FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND idempotency_key=?').bind(input.cardId,walletFriendId,input.requestId)
   ]);
+  const caller=batchResults[1+extraAccepted.length]!,receipts=batchResults[2+extraAccepted.length]!;
   if(!caller.results.length)throw new StampError('カードとお客さまの店舗が一致しません',403);
   const receipt=receipts.results[0] as {delta:number;reason:string;kind:string;line_account_id:string}|undefined;
   if(!receipt){
     // 押す直前に組が新ルールへ切り替わった時は、旧ルールでは何も書いていないので、読み直して新ルールで1回だけ押す。
-    if(retryOnSwitch&&await usesManagedStamp(db,input.cardId,input.friendId))return grantStampsOnce(db,input,false);
+    if(retryOnSwitch&&await usesManagedStamp(db,input.cardId,input.friendId))return grantStampsOnce(db,input,false,guard);
     const live=await stampCard(db,input.cardId);
     if(!live.active)throw new StampError('カードは停止中です',409);
     if(live.version!==c.version)throw new StampError('カードの設定が保存し直されました。もう一度押してください',409);

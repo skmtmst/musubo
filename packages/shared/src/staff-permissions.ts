@@ -66,6 +66,19 @@ export const STORE_DEVICE_SESSION_MAX_AGE_MS = STORE_DEVICE_SESSION_MAX_AGE_SECO
 export const STORE_DEVICE_IDLE_LOCK_MS = 30 * 60 * 1000;
 export const STORE_DEVICE_PHONE_REVEAL_SECONDS = 10;
 
+/**
+ * 店舗共用端末での来店スタンプ押印・クーポン使用の取消方針。
+ * オーナーの運用判断確定までは管理者限定（'manager_only'）とし、後日判断が決まった際はこの定数1か所で切り替えられる。
+ */
+export type StoreDeviceCheckoutCancelPolicy = 'manager_only' | 'same_day_staff';
+export const STORE_DEVICE_CHECKOUT_CANCEL_POLICY: StoreDeviceCheckoutCancelPolicy = 'manager_only';
+
+export function canStoreDeviceCancelCheckoutOperation(
+  policy: StoreDeviceCheckoutCancelPolicy = STORE_DEVICE_CHECKOUT_CANCEL_POLICY,
+): boolean {
+  return policy === 'same_day_staff';
+}
+
 const STORE_DEVICE_JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** 基準時刻（epoch ms）より後に最初に来る日本時間の朝4時（04:00:00.000+09:00）を返す。 */
