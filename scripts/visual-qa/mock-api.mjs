@@ -2878,7 +2878,8 @@ function gapuiCRead(method, pathname, query) {
   }
   if (pathname === '/api/mcp-connections') return { success: true, data: GAPUI_C_MCP }
   if (pathname === '/api/ai-connect/connections') return { success: true, data: GAPUI_C_AI_LOGIN }
-  if (pathname === '/api/ai-connect/request') return { success: true, data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/' } }
+  // 引数の無い依頼は、本物と同じく受け付けない。
+  if (pathname === '/api/ai-connect/request') return query.get('client_id') ? { success: true, data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/' } } : { success: false, error: 'つなぐ依頼を確かめられませんでした' }
   if (pathname === '/api/ai-connect/logs') return { success: true, data: { items: GAPUI_C_AI_LOGIN_LOGS, total: GAPUI_C_AI_LOGIN_LOGS.length } }
   if (pathname === '/api/mcp-connections/logs') {
     const kind = query.get('kind') ?? '', result = query.get('result') ?? ''
