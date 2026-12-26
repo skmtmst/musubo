@@ -327,7 +327,7 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
     expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
   })
 
-  it('loadPrintEntriesがある20件超の一覧・絞り込み中・読込中のCmd+Pでは予約表を出さず案内文だけにし、印刷ボタンでは読み直した全件と最新アレルギーを出す', async () => {
+  it('loadPrintEntriesがある20件超の一覧・絞り込み中・読込中のCmd+Pでは予約表を出さず案内文だけにし、印刷ボタンでは再取得した全件と最新アレルギーを出す', async () => {
     const RELOAD_GUIDE =
       'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)

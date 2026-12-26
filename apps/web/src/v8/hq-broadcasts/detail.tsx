@@ -738,7 +738,7 @@ function HqBroadcastDetailBody() {
               {/* CSV は見るだけの操作。閲覧のみにも出す。 */}
               <Button size="field" onClick={() => void exportCsv()} busy={exporting} busyLabel="書き出しています…"><Download size={16} aria-hidden="true" />CSVで書き出す</Button>
               {run.status !== 'prepared' ? (
-                <Button size="field" variant="primary" href={canManage ? `/hq/broadcasts/new?copy=${encodeURIComponent(run.id)}` : undefined} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><Copy size={16} aria-hidden="true" />複製して作る</Button>
+                <Button size="field" variant="primary" lockedReason={manageLockReason} {...(canManage ? { href: `/hq/broadcasts/new?copy=${encodeURIComponent(run.id)}` } : { disabled: !manageLockReason })}><Copy size={16} aria-hidden="true" />複製して作る</Button>
               ) : null}
             </div>
           ) : null}{run && (run.status === 'prepared' || (live && run.status !== 'stopped')) ? (
@@ -750,7 +750,7 @@ function HqBroadcastDetailBody() {
                 <Button size="field" onClick={() => { if (!canManage) return; setAsk({ kind: 'stop' }) }} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><CirclePause size={16} aria-hidden="true" />止める</Button>
               ) : null}
               {run.status === 'prepared' ? (
-                <Button size="field" href={canManage ? `/hq/broadcasts/new?id=${encodeURIComponent(run.id)}` : undefined} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><PencilLine size={16} aria-hidden="true" />下書きを直す</Button>
+                <Button size="field" lockedReason={manageLockReason} {...(canManage ? { href: `/hq/broadcasts/new?id=${encodeURIComponent(run.id)}` } : { disabled: !manageLockReason })}><PencilLine size={16} aria-hidden="true" />下書きを直す</Button>
               ) : null}
               {run.status === 'prepared' ? (
                 <Button size="field" onClick={() => { if (!canManage) return; setTestOpen(true) }} lockedReason={manageLockReason} disabled={!canManage && !manageLockReason}><Send size={16} aria-hidden="true" />テストを送る</Button>

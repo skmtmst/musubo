@@ -304,7 +304,7 @@ test('営業時間の外で予約・押さえ・休みが無い時間帯は斜�
   } finally { await browser.close() }
 })
 
-test('全件読み直し（loadPrintEntries）がある画面の Cmd+P は PDF に予約表を出さず大きな案内文だけを出し、［印刷］ボタンでは読み直した全件とアレルギーを PDF に出す', async () => {
+test('全件再取得（loadPrintEntries）がある画面の Cmd+P は PDF に予約表を出さず大きな案内文だけを出し、［印刷］ボタンでは再取得した全件とアレルギーを PDF に出す', async () => {
   const GUIDE = 'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
   const browser = await connectGuardBrowser(), page = await browser.newPage()
   try {
