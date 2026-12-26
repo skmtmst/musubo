@@ -119,6 +119,8 @@ export interface RestaurantCustomerBooking {
   status: string;
   version: number;
   holdExpiresAt: string | null;
+  /** 仮押さえ（status が pending）の時だけ。サーバーの今の時刻で決めた、まだ席を押さえているか（held）・期限切れ（expired）。 */
+  holdState?: 'held' | 'expired';
   note: string | null;
   customerPhone: string | null;
   customerName?: string;

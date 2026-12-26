@@ -2,6 +2,7 @@ import {noticeQueueJoinSql,noteNoticeQueueScopes,noticeQueueOrderSql} from './no
 import { BookingLineDeliveryIncomplete, BookingLineNotSent, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
 import { LineApiError } from '@line-crm/line-sdk';
 import { parseRetryAfter } from '../lib/external-call/policy.js';
+import { reservationInstant } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
 import { restaurantFollowupSendingGuard } from './restaurant-followup-enabled.js';
@@ -40,6 +41,32 @@ export async function readRestaurantConfirmationContext(db: D1Database, input: {
   return {account,sending};
 }
 
+export function formatRestaurantReservationSummary(input: {
+  storeName: string;
+  timezone: string;
+  startsAt: string;
+  guestCount: number;
+}): string {
+  const date = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: input.timezone || 'Asia/Tokyo',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(reservationInstant(input.startsAt)));
+  return `${input.storeName}／${date}〜・${input.guestCount}名`;
+}
+
+export function formatRestaurantCancellationNotice(input: {
+  storeName: string;
+  timezone: string;
+  startsAt: string;
+  guestCount: number;
+}): string {
+  return `ご予約を取り消しました。\n${formatRestaurantReservationSummary(input)}`;
+}
+
 /** 全検査を通ってから確定と同じ取引に積むSQLを組み立てる。 */
 export async function prepareRestaurantConfirmation(db: D1Database, input: {
   accountId: string; storeId: string; storeName: string; timezone: string;
@@ -55,10 +82,10 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
   }
   if (!link) throw new Error('restaurant_confirmation_link_unavailable');
   const url = `https://liff.line.me/${encodeURIComponent(account.liff_id)}/?${new URLSearchParams({ page: 'restaurant', token: link.token, view: 'mine' })}`;
-  const date = new Intl.DateTimeFormat('ja-JP', { timeZone: input.timezone, month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(input.startsAt));
+  const summary = formatRestaurantReservationSummary(input);
   const snapshot: ConfirmationSnapshot = { kind: 'restaurant_confirmation', route: 'standard',
     storeId: input.storeId, reservationId: input.reservationId, version: input.version, startsAt: input.startsAt, guestCount: input.guestCount, to: input.to,
-    text: `ご予約を承りました。\n${input.storeName}／${date}〜・${input.guestCount}名\n変更・取り消しはこちら\n${url}` };
+    text: `ご予約を承りました。\n${summary}\n変更・取り消しはこちら\n${url}` };
   const plan = await bookingLinePlan({ accountId: input.accountId, operationId: operationId(input.reservationId, input.version), snapshot, maxAttempts: 4 });
   const now = Date.now();
   // changes()は直前の確定CAS。送信中かの選択もその同じ取引で固定し、後日の承認で2通にしない。

@@ -88,7 +88,7 @@ function BodyText({ text, dark = false, large = false }: { text: string; dark?: 
   const lines = text.split('\n');
   return (
     <p
-      className={`text-[13px] text-pretty ${large ? 'w-full leading-[21px]' : 'mt-2 leading-6'} ${dark ? 'text-night-faint' : 'text-liff-sub'}`}
+      className={`text-[13px] text-pretty [word-break:auto-phrase] ${large ? 'w-full leading-[21px]' : 'mt-2 leading-6'} ${dark ? 'text-night-faint' : 'text-liff-sub'}`}
     >
       {lines.map((line, i) => (
         <span key={i}>

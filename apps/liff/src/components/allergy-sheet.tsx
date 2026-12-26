@@ -2,9 +2,9 @@ import { allergyTextLength } from '@line-crm/shared';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChoiceInput, FieldCount, FormChoiceRow, TextInput } from './forms/controls.js';
 import ConfirmDialog from './ui/confirm-dialog.js';
-import { ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
+import { ALLERGY_NONE, ALLERGY_NONE_LABEL, ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
 
-const HINT = '複数選べます。ない方は「なし」を選んでください';
+const HINT = '複数選べます。ない方は「アレルギーなし」を選んでください';
 
 /** 端末の戻るで窓だけを閉じる（予約の段は戻さない）。窓の分の履歴を1つ積み、閉じたら取り除く。 */
 function useBackCloses(onBack: () => void) {
@@ -75,7 +75,7 @@ export default function AllergySheet({ options, initial, onClose, onDecide }: {
             return (
               <FormChoiceRow key={option} selected={checked}>
                 <ChoiceInput type="checkbox" checked={checked} onChange={() => change(toggleAllergyChoice(draft, option))} />
-                <span className="whitespace-nowrap">{option}</span>
+                <span className="whitespace-nowrap">{option === ALLERGY_NONE ? ALLERGY_NONE_LABEL : option}</span>
               </FormChoiceRow>
             );
           })}

@@ -31,7 +31,6 @@ vi.mock('@line-crm/db', async (o) => ({
   ...(await o<Record<string, unknown>>()),
   isAccountFeatureEnabled: vi.fn(async () => true),
 }));
-
 import { restaurantCustomerBooking } from './restaurant-customer-booking.js';import { resetVerifiedTokensForTest } from './restaurant-customer-identity.js';
 import {
   customerAvailability,

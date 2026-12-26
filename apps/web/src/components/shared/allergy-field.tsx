@@ -73,11 +73,11 @@ export default function AllergyField({ accountId = null, value, options = [...DE
   return <div className={styles.allergies}>
     {selected.length ? readOnly
       ? <TagOverflow maxVisible={2} label="すべてのアレルギー">{selected.map(name => <Chip key={name}>{name}</Chip>)}</TagOverflow>
-      : selected.map(name => <TagPill key={name} name={name} onRemove={() => onChange(JSON.stringify(selected.filter(item => item !== name)))} />)
+      : selected.map(name => <TagPill key={name} name={name === 'なし' ? 'アレルギーなし（確認済み）' : name} onRemove={() => onChange(JSON.stringify(selected.filter(item => item !== name)))} />)
       : showEmptyValue ? <span className={styles.emptyValue} data-empty-value="">未設定</span> : null}
     {/* 絵 e5uuD0：札の下に全幅の「選んで足す」（押すと選ぶ窓）。 */}
     {!readOnly ? <Button className={styles.allergyAdd} onClick={() => { setAdded([]); setOther(''); setOpen(true) }}><span>選んで足す</span><ChevronDown size={16} aria-hidden="true" /></Button> : null}
-    {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name: name === 'なし' ? 'なし（確認済み）' : name }))} initialIds={selected} maxSelected={32}
+    {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name: name === 'なし' ? 'アレルギーなし（確認済み）' : name }))} initialIds={selected} maxSelected={32}
       listFooter={<><div className={styles.other}><TextField aria-label="そのほか（自由に書く）" placeholder="例：キウイ" value={other} onChange={event => { setOther(event.target.value); setError('') }} /><Button disabled={!other.trim() || loading} onClick={() => void addOption()}>{canAdministerRole(role) ? '候補に足す' : 'この項目にだけ足す'}</Button>{!canAdministerRole(role) ? <HelpTip label="候補への追加について">管理者以外が追加したものは、この項目だけに保存され、共通の候補には入りません。</HelpTip> : null}</div>{canAdministerRole(role) ? <p className={styles.allergyNote}>追加した候補は、友だち情報や回答フォームにもすぐに表示されます。</p> : null}{error ? <p className={styles.allergyError} role="alert">{error}</p> : null}</>}
       onCancel={() => setOpen(false)} onConfirm={values => {
         const pending = normalizeAllergen(other, accountOptions ?? options)

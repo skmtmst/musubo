@@ -31,7 +31,7 @@ export default function SeatCourse({
   children?: ReactNode;
 }) {
   return (
-    <div className="space-y-3.5">
+    <div className="flex flex-col gap-3.5">
       <h2 className="text-xl font-bold text-ink">コースを選んでください</h2>
       <MenuChoiceCardList label="コース">
         <li>

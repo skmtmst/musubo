@@ -307,13 +307,24 @@ export default function WebhooksInteractionsV8() {
   }
 
   /* 窓の範囲を読む。読み終わった時に同じ窓のままなら入れる（店や世代が変わった窓には入れない）。 */
+  const isWebhookRetryScope = (value: unknown): value is NonNullable<Extract<BulkRetryTarget['range'], { state: 'ready' }>['value']> => {
+    if (!value || typeof value !== 'object') return false
+    const scope = value as Record<string, unknown>
+    return (
+      typeof scope.since === 'string' && scope.since.length > 0 &&
+      typeof scope.before === 'string' && scope.before.length > 0 &&
+      typeof scope.token === 'string' && scope.token.length > 0 &&
+      typeof scope.maxRowId === 'number' && Number.isInteger(scope.maxRowId) && scope.maxRowId >= 0 &&
+      typeof scope.expectedCount === 'number' && Number.isInteger(scope.expectedCount) && scope.expectedCount >= 0
+    )
+  }
   const readBulkRetryRange = async (target: BulkRetryTarget, changed: boolean) => {
     const read = ++bulkRetryReadSeq.current
     const same = (current: BulkRetryTarget | null) => current !== null && current.openId === target.openId && read === bulkRetryReadSeq.current
     setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'loading' }, changed } : current)
     try {
       const response = await api.webhooks.interactions.list(target.accountId, { periodDays: target.periodDays, page: 1, limit: 1 })
-      if (!response.success || !response.data.retryScope) throw new Error('range unavailable')
+      if (!response.success || !isWebhookRetryScope(response.data?.retryScope)) throw new Error('range unavailable')
       const value = response.data.retryScope
       setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'ready', value } } : current)
     } catch {
@@ -332,6 +343,7 @@ export default function WebhooksInteractionsV8() {
     const accountId = target.accountId
     if (bulkRetryLock.current || target.range.state !== 'ready' || accountRef.current !== accountId || accountScopeRef.current !== target.scope || loadedAccountId !== accountId) return
     const range = target.range.value
+    if (range.expectedCount === 0) return
     /* 返事が来た時に、押した窓がまだ開いている（店が A→B→A と戻っても別の窓として扱う）時だけ結果を入れる。 */
     const sameWindow = () => accountRef.current === accountId && accountScopeRef.current === target.scope && bulkRetryRef.current?.openId === target.openId
     bulkRetryLock.current = true
@@ -373,8 +385,9 @@ export default function WebhooksInteractionsV8() {
   const bulkRetryDescription = (target: BulkRetryTarget | null) => {
     const days = target?.periodDays ?? periodDays
     const tail = '届いたか分からないものと、一覧の絞り込み（向き・状態）は関係しません。残りは、もう一度押すと続きを送り直します。'
-    if (!target || target.range.state === 'loading') return `この期間（過去${days}日）の送り直せる失敗を確かめています。${tail}`
+    if (!target || target.range.state === 'loading') return `この期間（過去${days}日）の送り直せる失敗を確かめています。`
     if (target.range.state === 'error') return `この期間（過去${days}日）の送り直せる失敗の数を確かめられませんでした。`
+    if (target.range.value.expectedCount === 0) return `この期間（過去${days}日）に、送り直せる失敗はありません。`
     return `この期間（過去${days}日）の送り直せる失敗 ${formatNumber(target.range.value.expectedCount)}件から、古い順に5件まで送り直します。${tail}`
   }
 
@@ -591,8 +604,8 @@ export default function WebhooksInteractionsV8() {
           title="失敗したものをまとめて送り直しますか？"
           description={bulkRetryDescription(bulkRetryConfirm)}
           confirmLabel="古い順に5件を送り直す"
-          confirmDisabled={bulkRetryConfirm?.range.state !== 'ready'}
-          confirmDisabledReason={bulkRetryConfirm?.range.state === 'error' ? '失敗の数を確かめられませんでした。閉じて、もう一度開いてください。' : '失敗の数を確かめています。'}
+          confirmDisabled={bulkRetryConfirm?.range.state !== 'ready' || bulkRetryConfirm.range.value.expectedCount === 0}
+          confirmDisabledReason={!bulkRetryConfirm || bulkRetryConfirm.range.state === 'loading' ? '確かめ終えるまでお待ちください。' : bulkRetryConfirm.range.state === 'error' ? '閉じて、もう一度開いてください。' : '閉じて一覧の状態を確認してください。'}
           error={bulkRetryConfirm?.changed && bulkRetryConfirm.range.state === 'ready' ? '送り直せる失敗の数が変わりました。新しい数を確かめてから、もう一度押してください。' : undefined}
           busy={bulkRetrying}
           onConfirm={() => (bulkRetryConfirm ? retryFailed(bulkRetryConfirm) : undefined)}

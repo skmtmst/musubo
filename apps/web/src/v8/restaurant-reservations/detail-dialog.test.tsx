@@ -72,16 +72,21 @@ describe('お客さまのご要望と店内メモ', () => {
 })
 
 describe('AjZhH 予約台帳 予約の詳細', () => {
-  it.each([[null, '未設定', false], ['', '未設定', false], ['なし', 'なし（確認済み）', false], ['えび', 'えび', true]] as const)('予約詳細のアレルギー %s と連絡先を区別する', (allergy, label, warning) => {
+  it.each([
+    [null, null, 'ready', 'アレルギー：未回答', 'unset'],
+    ['', null, 'ready', 'アレルギー：未回答', 'unset'],
+    ['なし', null, 'ready', 'アレルギー：なし予約で答えた', 'none'],
+    ['えび', null, 'ready', 'アレルギー：えび予約で答えた えび', 'danger'],
+    ['なし', '["えび"]', 'ready', 'アレルギー：なし予約で答えた友だち情報には えび の登録があります', 'friend_caution'],
+    [null, null, 'unreadable', 'アレルギー：友だち情報を確認できません', 'unreadable'],
+  ] as const)('予約詳細の灰の箱でアレルギー（予約=%s・友だち=%s・状態=%s）と連絡先を区別する', (allergy, friendAllergy, friendStatus, expectedText, expectedKind) => {
     const data = snapshotOf({ reservations: today, reservationTotal: 2 })
-    render(<ReservationDetailDialog reservation={{ ...today[0], allergy_note: allergy }} accountId="account-1" tables={data.tables} courses={data.menuItems}
+    render(<ReservationDetailDialog reservation={{ ...today[0], allergy_note: allergy, friend_allergy: friendAllergy, friend_allergy_status: friendStatus }} accountId="account-1" tables={data.tables} courses={data.menuItems}
       busy={false} canWrite onClose={() => {}} onCancel={() => {}} onRestore={() => {}} onEdit={() => {}} />)
     const dialog = screen.getByRole('dialog', { name: '見本 182さん・4名' })
-    const terms = within(dialog).getAllByText(/アレルギー|今回の注意/)
-    expect(terms.map((term) => term.textContent)).toEqual(['アレルギー'])
-    const value = terms[0].nextElementSibling!
-    expect(value.textContent).toBe(label)
-    expect(value.querySelector('[class*="allergy"]') !== null).toBe(warning)
+    const noticeNode = dialog.querySelector('[data-allergy-notice="detail"]')!
+    expect(noticeNode.getAttribute('data-kind')).toBe(expectedKind)
+    expect(noticeNode.textContent).toBe(expectedText)
     expect(dialog.textContent).toContain('電話：090-****-5678')
     expect(within(dialog).getByText('お客さまの食事情報')).not.toBeNull()
   })
@@ -134,7 +139,7 @@ describe('AjZhH 予約台帳 予約の詳細', () => {
     const text = () => dialog.textContent ?? ''
     expect(text()).toMatch(/19:00〜21:00・T4（4 人卓）/)
     expect(text()).toContain('秋の鹿肉コース ¥8,800・Hot Pepper から')
-    expect(text()).toContain('アレルギー未設定')
+    expect(text()).toContain('アレルギー：未回答')
     await waitFor(() => expect(text()).toContain('これまでの来店 3 回・前回 08/14'))
     expect(fixture.customerHistory).toHaveBeenCalledWith('account-1', 'store-1', { reservationId: 'r1' })
     expect(within(dialog).getByRole('button', { name: '内容を変更する' })).not.toBeNull()

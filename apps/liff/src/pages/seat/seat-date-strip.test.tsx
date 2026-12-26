@@ -75,7 +75,12 @@ function open() {
 const stripGroup = () => screen.getByRole('radiogroup', { name: '日にち' });
 const stripDay = (name: RegExp) => within(stripGroup()).getByRole('radio', { name });
 const dateText = () => screen.getByRole('button', { name: '日にちを選ぶ' }).textContent ?? '';
-const openCalendar = () => { fireEvent.click(screen.getByRole('button', { name: '日にちを選ぶ' })); return within(screen.getByRole('dialog', { name: '日にちを選ぶ' })); };
+// 日にちの窓は開いた時に読むので、中身（月を送るボタン）が出るまで待つ。
+const openCalendar = async () => {
+  fireEvent.click(screen.getByRole('button', { name: '日にちを選ぶ' }));
+  await screen.findByRole('button', { name: '次の月' });
+  return within(screen.getByRole('dialog', { name: '日にちを選ぶ' }));
+};
 const requestedDates = () => vi.mocked(seat.availability).mock.calls.map((call) => call[1]);
 
 beforeEach(() => {
@@ -141,7 +146,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
   it('カレンダーで選んだ日が帯に出て選ばれる。帯の外の日なら帯を動かし、その7日の空きを読む', async () => {
     open();
     await screen.findByRole('radio', { name: '18:00 空きあり' });
-    fireEvent.click(openCalendar().getByRole('button', { name: /^12月25日/ }));
+    fireEvent.click((await openCalendar()).getByRole('button', { name: /^12月25日/ }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(dateText()).toContain('12月25日（金）');
     await waitFor(() => expect(stripDay(/12月25日/).getAttribute('aria-checked')).toBe('true'));
@@ -174,7 +179,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
   it('カレンダーは帯と同じ言葉で空きを出す。休みは押せず、満席は押せて近い空き日へ進める', async () => {
     open();
     await screen.findByRole('radio', { name: '18:00 空きあり' });
-    const calendar = openCalendar();
+    const calendar = await openCalendar();
     expect(calendar.getByText('2026年12月')).toBeTruthy();
     await waitFor(() => expect(calendar.getByRole('button', { name: '12月31日（木） 残り2' })).toHaveProperty('disabled', false));
     expect(calendar.getByRole('button', { name: '12月16日（水） 定休日' })).toHaveProperty('disabled', true);
@@ -187,7 +192,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
     vi.mocked(api.bookingSettings).mockResolvedValueOnce({ booking_window_days: 30 } as Awaited<ReturnType<typeof api.bookingSettings>>);
     open();
     await screen.findByRole('radio', { name: '18:00 空きあり' });
-    const calendar = openCalendar();
+    const calendar = await openCalendar();
     fireEvent.click(calendar.getByRole('button', { name: '次の月' }));
     expect(calendar.getByText('2027年1月')).toBeTruthy();
     expect(calendar.getByRole('button', { name: '次の月' })).toHaveProperty('disabled', true);
@@ -200,7 +205,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
   it('カレンダーで読み込めなかった日は休みと決めず、その場で読み直せる', async () => {
     open();
     await screen.findByRole('radio', { name: '18:00 空きあり' });
-    const calendar = openCalendar();
+    const calendar = await openCalendar();
     expect(await calendar.findByText(/空きを読み込めなかった日があります/)).toBeTruthy();
     expect(calendar.getByRole('button', { name: '12月15日（火） 空きを読み込めませんでした' })).toHaveProperty('disabled', false);
     vi.mocked(seat.availability).mockImplementation(async (_s, date, guestCount) => ({ success: true, data: { storeId: 'st', date, guestCount, slots: slots(date, true), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 } }));
@@ -228,7 +233,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
   it('同じ日を選び直しても、選んだ時刻は消えない', async () => {
     open();
     fireEvent.click(await screen.findByRole('radio', { name: '18:00 空きあり' }));
-    fireEvent.click(openCalendar().getByRole('button', { name: /^12月12日/ }));
+    fireEvent.click((await openCalendar()).getByRole('button', { name: /^12月12日/ }));
     expect(screen.getByRole('radio', { name: '18:00 空きあり' }).getAttribute('aria-checked')).toBe('true');
   });
 });

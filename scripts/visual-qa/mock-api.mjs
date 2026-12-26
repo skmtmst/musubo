@@ -63,7 +63,7 @@ import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
-import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'
+import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -4782,9 +4782,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     return { success: true, data: BROADCAST_APPROVAL_STATE }
   }
   const broadcastInsight = pathname.match(/^\/api\/broadcasts\/([^/]+)\/insight$/)
-  if (broadcastInsight) {
-    return { success: true, data: BROADCAST_INSIGHTS[broadcastInsight[1]] ?? null }
-  }
+  if (broadcastInsight) return { success: true, data: BROADCAST_INSIGHTS[broadcastInsight[1]] ?? null }
+  const broadcastRetry = broadcastRetryScopeMock(pathname, BROADCAST_RECIPIENTS.summary.retryableCount)
+  if (broadcastRetry) return broadcastRetry
   const broadcastRecipients = pathname.match(/^\/api\/broadcasts\/([^/]+)\/recipients$/)
   if (broadcastRecipients) {
     const wanted = query.get('result') ?? 'all'
@@ -6639,7 +6639,7 @@ const server = createServer((req, res) => {
   }
 
   /* ③-2 第3波（お客さまの分け方・会員ランク・店の比較・自動の LINE・回数券・月謝）の見本。保存はしない。 */
-  if (/^\/api\/(analytics\/customer-segments|member-ranks|hq\/store-comparison|ec\/auto-line|booking\/admin\/pass-plans|friends\/[^/]+\/member-rank|friends\/[^/]+\/delivery-consents|friends\/[^/]+\/store$|dashboard\/comparisons$)/.test(url.pathname)) {
+  if (/^\/api\/(analytics\/customer-segments|member-ranks|hq\/store-comparison|ec\/auto-line|booking\/admin\/pass-plans|booking\/admin\/bookings\/[^/]+\/store$|friends\/[^/]+\/member-rank|friends\/[^/]+\/delivery-consents|friends\/[^/]+\/store$|dashboard\/comparisons$)/.test(url.pathname)) {
     let raw = ''
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => {

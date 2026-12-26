@@ -1,0 +1,300 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReservationBoardEntry, RestaurantClosure } from '@line-crm/shared'
+import ReservationBoard from './reservation-board'
+
+const DAY = '2026-10-01'
+const PREV = '2026-09-30'
+const NEXT = '2026-10-02'
+const at = (day: string, hm: string) => new Date(`${day}T${hm}:00+09:00`).toISOString()
+
+const weekHours = (periods: Array<{ opensAt: string; closesAt: string }>) =>
+  Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods }))
+
+const resources = [
+  { id: 't1', label: 'T1', capacity: 2, active: true },
+  { id: 't2', label: 'T2', capacity: 4, active: true },
+  { id: 't3', label: 'T3', capacity: 4, active: true },
+  { id: 't4', label: 'T4', capacity: 6, active: true },
+]
+
+const entry = (
+  id: string,
+  startsAt: string,
+  endsAt: string,
+  extra: Partial<ReservationBoardEntry> = {},
+): ReservationBoardEntry =>
+  ({
+    id,
+    kind: 'seats',
+    version: 1,
+    scopeId: 'store-1',
+    startsAt,
+    endsAt,
+    status: 'confirmed',
+    customerName: id,
+    guestCount: 2,
+    resourceIds: ['t1'],
+    resourceLabel: 'T1',
+    source: 'line',
+    courseName: 'おまかせコース',
+    note: null,
+    dining: null,
+    holdExpiresAt: null,
+    ...extra,
+  }) as ReservationBoardEntry
+
+const closureItem: RestaurantClosure = {
+  id: 'c-1',
+  storeId: 'store-1',
+  name: '点検',
+  startDate: DAY,
+  endDate: DAY,
+  allDay: false,
+  startTime: '17:00',
+  endTime: '18:30',
+  kind: 'maintenance',
+  memo: '設備点検',
+  tableIds: ['t3'],
+  notifyMedia: false,
+  createdBy: null,
+  createdByName: null,
+  createdAt: '2026-09-01T00:00:00Z',
+  updatedAt: '2026-09-01T00:00:00Z',
+  version: 1,
+}
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
+  it('予約の無い営業時間外を斜線の帯にまとめ、頭の省略文・凡例・紙の中の印を一致させ、画面の盤は変えない', async () => {
+    const entries: ReservationBoardEntry[] = [
+      entry('前夜から続くお客さま', at(PREV, '23:00'), at(DAY, '01:00'), { resourceIds: ['t1'] }),
+      entry('株式会社見本商事営業本部とても長いお名前のお客さま', at(DAY, '18:00'), at(DAY, '20:00'), {
+        resourceIds: ['t1'],
+        guestCount: 4,
+        currentAllergy: 'えび・そば',
+      }),
+      entry('押さえ枠', at(DAY, '20:30'), at(DAY, '22:00'), {
+        resourceIds: ['t1'],
+        status: 'pending',
+        holdExpiresAt: '2099-01-01T00:00:00Z',
+      }),
+      entry('取消のお客さま', at(DAY, '18:00'), at(DAY, '19:30'), {
+        resourceIds: ['t2'],
+        status: 'cancelled',
+      }),
+      entry('無断取消のお客さま', at(DAY, '20:00'), at(DAY, '21:30'), {
+        resourceIds: ['t2'],
+        status: 'no_show',
+      }),
+      entry('重なり1組目', at(DAY, '19:00'), at(DAY, '21:00'), { resourceIds: ['t4'] }),
+      entry('重なり2組目', at(DAY, '19:30'), at(DAY, '21:30'), { resourceIds: ['t4'] }),
+    ]
+    const nextDayEntries: ReservationBoardEntry[] = [
+      entry('明け方の予約', at(NEXT, '01:00'), at(NEXT, '03:00'), { resourceIds: ['t2'] }),
+      entry('夜通しの予約', at(DAY, '22:00'), at(NEXT, '01:30'), { resourceIds: ['t1'] }),
+    ]
+
+    const withoutHours = render(
+      <ReservationBoard
+        entries={entries}
+        nextDayEntries={nextDayEntries}
+        resources={resources}
+        dates={[DAY]}
+        onOpen={() => {}}
+      />,
+    )
+    const screenBefore = withoutHours.container.querySelector('[data-reservation-board]')!.innerHTML
+    withoutHours.unmount()
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+    let headerText = ''
+    let legendText = ''
+    let cutLabels: string[] = []
+    let states: Array<{ state: string | undefined; text: string }> = []
+    let axisTimes: string[] = []
+    let row4Height = ''
+
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const sheet = document.querySelector('[data-reservation-print]')!
+      headerText = sheet.querySelector('p.text-body')?.textContent ?? ''
+      legendText = sheet.querySelector('[data-paper-legend]')?.textContent ?? ''
+      cutLabels = [...sheet.querySelectorAll('[data-paper-cut-label]')].map((el) => el.textContent ?? '')
+      states = [...sheet.querySelectorAll('[data-board-paper] tbody [data-state]')].map((el) => ({
+        state: (el as HTMLElement).dataset.state,
+        text: el.textContent ?? '',
+      }))
+      axisTimes = [...sheet.querySelectorAll('[data-board-paper] thead [style]')].map((el) => el.textContent ?? '')
+      const rows = [...sheet.querySelectorAll('[data-board-paper] tbody tr')]
+      row4Height = (rows[3]?.querySelector('td') as HTMLElement | null)?.style.height ?? ''
+    })
+
+    const withHours = render(
+      <ReservationBoard
+        entries={entries}
+        nextDayEntries={nextDayEntries}
+        closures={[closureItem]}
+        openingHours={weekHours([{ opensAt: '17:00', closesAt: '24:00' }])}
+        resources={resources}
+        dates={[DAY]}
+        printContext="見本 渋谷店 ／ 予約元：すべて ／ 有効な予約・押さえ"
+        title="10月1日（木）の予約"
+        onOpen={() => {}}
+      />,
+    )
+
+    // 画面の盤のHTMLは営業時間や休業を渡す前後で変わらない
+    const screenAfter = withHours.container.querySelector('[data-reservation-board]')!.innerHTML
+    expect(screenAfter).toBe(screenBefore)
+
+    fireEvent.click(screen.getByRole('button', { name: '印刷' }))
+    await waitFor(() => expect(headerText).toContain('1:00〜17:00 は予約がないため省略'))
+
+    expect(headerText).toBe('見本 渋谷店 ／ 予約元：すべて ／ 有効な予約・押さえ ／ 1:00〜17:00 は予約がないため省略')
+    expect(cutLabels).toEqual(['1:00〜17:00予約なし・省略'])
+    expect(legendText).toContain('確定')
+    expect(legendText).toContain('押さえ・承認待ち')
+    expect(legendText).toContain('取消・休み')
+    expect(legendText).toContain('重なり・無断取消')
+    expect(legendText).toContain('太い縦線＝1時間・細い縦線＝30分')
+
+    expect(axisTimes).toContain('前日23:00')
+    expect(axisTimes).toContain('1:00')
+    expect(axisTimes).toContain('17:00')
+    expect(axisTimes).toContain('翌1:00')
+    expect(axisTimes).toContain('翌3:00')
+    expect(axisTimes).not.toContain('9:00')
+
+    expect(states.some((s) => s.state === 'confirmed' && s.text.includes('4名') && s.text.includes('⚠ えび・そば'))).toBe(true)
+    expect(states.some((s) => s.state === 'hold' && s.text.includes('・押さえ'))).toBe(true)
+    expect(states.some((s) => s.state === 'cancelled' && s.text.includes('・取消'))).toBe(true)
+    expect(states.some((s) => s.state === 'closed' && s.text.includes('設備点検') && s.text.includes('・休み'))).toBe(true)
+    expect(states.some((s) => s.state === 'no_show' && s.text.includes('・無断取消'))).toBe(true)
+    expect(states.filter((s) => s.state === 'attention')).toHaveLength(2)
+    // 重なる2件がある卓の行は2段ぶんの高さに広がる
+    expect(parseFloat(row4Height)).toBeGreaterThan(80)
+  })
+
+  it('省く時間が無い日は省略帯も頭の省略文も出さない', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+    let headerText = ''
+    let cutCount = -1
+
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const sheet = document.querySelector('[data-reservation-print]')!
+      headerText = sheet.querySelector('p.text-body')?.textContent ?? ''
+      cutCount = sheet.querySelectorAll('[data-paper-cut]').length
+    })
+
+    render(
+      <ReservationBoard
+        entries={[entry('夜の予約', at(DAY, '18:30'), at(DAY, '20:30'))]}
+        openingHours={weekHours([{ opensAt: '17:00', closesAt: '23:00' }])}
+        resources={resources}
+        dates={[DAY]}
+        printContext="見本 渋谷店 ／ 有効な予約・押さえ"
+        onOpen={() => {}}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '印刷' }))
+    await waitFor(() => expect(cutCount).toBe(0))
+    expect(headerText).toBe('見本 渋谷店 ／ 有効な予約・押さえ')
+    expect(headerText).not.toContain('省略')
+  })
+
+  it('画面の盤と紙の盤で予約・友だち情報・控え・読取不能の注意が一致し、予約なしの時は控えを出さない', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+    const entries: ReservationBoardEntry[] = [
+      entry('両方のお客さま', at(DAY, '17:00'), at(DAY, '19:00'), {
+        resourceIds: ['t1'],
+        allergies: [{ kind: 'option', value: 'えび' }, { kind: 'option', value: '卵' }],
+        currentAllergy: 'えび、卵',
+        friendAllergy: '["海老","そば"]',
+        friendAllergyStatus: 'ready',
+      }),
+      entry('予約なし友だちあり', at(DAY, '19:30'), at(DAY, '21:30'), {
+        resourceIds: ['t1'],
+        allergies: [{ kind: 'option', value: 'なし' }],
+        currentAllergy: 'なし',
+        friendAllergy: '["くるみ"]',
+        friendAllergyStatus: 'ready',
+      }),
+      entry('控えのみのお客さま', at(DAY, '17:00'), at(DAY, '19:00'), {
+        resourceIds: ['t2'],
+        allergies: [],
+        currentAllergy: null,
+        friendAllergy: null,
+        friendAllergyStatus: 'ready',
+        dining: { allergy: 'かに', allergyValues: ['かに'], anniversary: null, seatPreference: null, courseId: null, capturedAt: '2026-09-01T00:00:00Z' },
+      }),
+      entry('読取不能のお客さま', at(DAY, '19:30'), at(DAY, '21:30'), {
+        resourceIds: ['t2'],
+        allergies: [],
+        currentAllergy: null,
+        friendAllergy: null,
+        friendAllergyStatus: 'unreadable',
+      }),
+      entry('控え＋読取不能のお客さま', at(DAY, '18:00'), at(DAY, '20:00'), {
+        resourceIds: ['t3'],
+        allergies: [],
+        currentAllergy: null,
+        friendAllergy: null,
+        friendAllergyStatus: 'unreadable',
+        dining: { allergy: 'そば', allergyValues: ['そば'], anniversary: null, seatPreference: null, courseId: null, capturedAt: '2026-09-01T00:00:00Z' },
+      }),
+      entry('予約なし控えあり', at(DAY, '18:00'), at(DAY, '20:00'), {
+        resourceIds: ['t4'],
+        allergies: [{ kind: 'option', value: 'なし' }],
+        currentAllergy: 'なし',
+        friendAllergy: null,
+        friendAllergyStatus: 'ready',
+        dining: { allergy: '落花生', allergyValues: ['落花生'], anniversary: null, seatPreference: null, courseId: null, capturedAt: '2026-09-01T00:00:00Z' },
+      }),
+    ]
+
+    let paperWarnings: string[] = []
+    let paperListText = ''
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const sheet = document.querySelector('[data-reservation-print]')!
+      paperWarnings = [...sheet.querySelectorAll('[data-board-paper] [data-paper-warning]')].map(
+        (el) => el.textContent ?? '',
+      )
+      paperListText = sheet.querySelector('table:not([data-board-paper])')?.textContent ?? ''
+    })
+
+    const view = render(
+      <ReservationBoard
+        entries={entries}
+        openingHours={weekHours([{ opensAt: '17:00', closesAt: '22:00' }])}
+        resources={resources}
+        dates={[DAY]}
+        onOpen={() => {}}
+      />,
+    )
+    const screenWarnings = [...view.container.querySelectorAll('[data-booking-warning-text]')].map(
+      (el) => el.textContent ?? '',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '印刷' }))
+    await waitFor(() => expect(paperWarnings.length).toBeGreaterThan(0))
+
+    const expected = [
+      '⚠ えび・卵・そば',
+      '⚠ くるみ',
+      '⚠ かに',
+      '⚠ 友だち情報を確認できません',
+      '⚠ そば・友だち情報を確認できません',
+    ]
+    expect(screenWarnings).toEqual(expected)
+    expect(paperWarnings).toEqual(expected)
+    expect(paperWarnings.some((w) => w.includes('落花生'))).toBe(false)
+    expect(paperListText).toContain('アレルギー：友だち情報を確認できません')
+    expect(paperListText).toContain('アレルギー：そば（友だち情報を確認できません）')
+  })
+})
