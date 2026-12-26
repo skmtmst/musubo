@@ -432,6 +432,8 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込API'
         body,
       });
       expect(res.status, `${method} ${path}`).toBe(403);
+      const errBody = (await res.json()) as { error?: string };
+      expect(errBody.error, `${method} ${path}`).toBe('この端末ではこの機能を操作する権限がありません');
     }
 
     // 店員QRで会計金額（amount）を渡した場合は店舗端末では 403
