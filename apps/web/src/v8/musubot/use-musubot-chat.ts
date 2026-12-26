@@ -4,9 +4,10 @@ import type { Answer } from './answers/answer-types'
 import { findPressedButton, hasFixedLabel } from './answers/button-match'
 import { loadQuestions, loadScreenButtons, type ScreenButtons } from './answers/library'
 import { featureOfScreen, leadsElsewhere } from './answers/screen-feature'
-import { selectReply } from './answers/select-reply'
+import { answersAbout, selectReply } from './answers/select-reply'
 import type { MusubotFace, MusubotMove } from './character'
-import { addMessages, answerMessages, chooseMessages, inquiryFrom, pickOption, remainingAnswers, type ChatAction, type ChatMessage, type NewMessage } from './conversation'
+import { addMessages, answerMessages, chooseMessages, inquiryFrom, pickOption, remainingAnswers, topicMessages, type ChatAction, type ChatMessage, type ChatOption, type NewMessage } from './conversation'
+import { currentStyle } from './current-style'
 import type { PressedElement } from './pressed-element'
 
 export type Play = (move: MusubotMove, face: MusubotFace, loop?: boolean) => void
@@ -25,7 +26,7 @@ export interface ChatDestinations {
 /** 考えている姿が一瞬で消えないようにする長さ。 */
 const THINKING_MS = 450
 const LOAD_FAILED = '回答を読み込めませんでした。少し待ってから、もう一度聞いてください。'
-const CONTACT_OPTION = { label: 'どれもちがう', action: { type: 'contact' } } as const
+const noneOfThese = (shown: Answer[] = [], question?: string): ChatOption => ({ label: 'どれもちがう', action: { type: 'none-of-these', question, shown } })
 
 const wait = (ms: number) => new Promise<void>((resolve) => { window.setTimeout(resolve, ms) })
 
@@ -55,7 +56,7 @@ export function useMusubotChat({ screen, screenName, play, destinations }: { scr
 
   const answerWith = useCallback((answer: Answer, others: Answer[]) => {
     const { screen: here, play: move, destinations: to } = latest.current
-    const elsewhere = answer.kind === 'question' && leadsElsewhere(answer.item, here) && to.canOpen(answer.item.href) ? { href: answer.item.href, feature: answer.item.feature } : null
+    const elsewhere = answer.kind === 'question' && leadsElsewhere(answer.item, here, window.location.search) && to.canOpen(answer.item.href) ? { href: answer.item.href, name: answer.item.destination ?? answer.item.feature } : null
     say(...answerMessages(answer, others, elsewhere))
     const risky = answer.kind === 'button' && Boolean(answer.item.warning)
     if (risky) move('trouble', 'trouble')
@@ -99,17 +100,23 @@ export function useMusubotChat({ screen, screenName, play, destinations }: { scr
   }, [say])
 
   const ask = useCallback((question: string) => consider({ from: 'user', text: question }, (buttons, { rows, finder }) => {
-    const reply = selectReply(question, { finder, buttons: buttons.explained, feature: featureOfScreen(rows, latest.current.screen) })
+    const reply = selectReply(question, { finder, buttons: buttons.explained, feature: featureOfScreen(rows, latest.current.screen), style: currentStyle(latest.current.screen) })
     if (reply.type === 'answer') answerWith(reply.answer, reply.others)
     else if (reply.type === 'choose') {
       latest.current.play('dodge', 'think')
-      say(...chooseMessages(reply.candidates[0].kind === 'button' ? 'どこのボタンですか？' : '近いのは、どれですか？', reply.candidates, CONTACT_OPTION))
+      say(...chooseMessages(reply.candidates[0].kind === 'button' ? 'どこのボタンですか？' : '近いのは、どれですか？', reply.candidates, noneOfThese(reply.candidates, question)))
     } else {
-      latest.current.play('trouble', 'trouble')
-      say({ from: 'bot', text: 'ごめんなさい。その答えは、まだ用意できていません。' })
-      contact()
+      latest.current.play('dodge', 'think')
+      say(...topicMessages('うまく読み取れませんでした。何の話ですか？', question, []))
     }
   }), [answerWith, consider, contact, say])
+
+  const askAbout = useCallback(({ topic, question, shown }: Extract<ChatAction, { type: 'topic' }>) => consider({ from: 'user', text: topic.label }, (_buttons, { rows, finder }) => {
+    const { screen: here, play: move } = latest.current
+    const answers = answersAbout(topic, question, { finder, feature: featureOfScreen(rows, here), style: currentStyle(here) }, shown)
+    move('dodge', 'think')
+    say(...chooseMessages(`「${topic.label}」の中で近いのは、どれですか？`, answers, noneOfThese()))
+  }), [consider, say])
 
   const askPressed = useCallback(({ label, around, opens }: PressedElement) => consider({ from: 'user', text: label ? `「${label}」は何のボタン？` : 'このボタンは何？', report: '画面のボタンの使い方' }, ({ explained, unexplained }) => {
     const match = findPressedButton(explained, label, around, unexplained)
@@ -117,7 +124,7 @@ export function useMusubotChat({ screen, screenName, play, destinations }: { scr
     if (found.length === 1 && match.sure) answerWith(found[0], [])
     else if (found.length > 0) {
       latest.current.play('dodge', 'think')
-      say(...chooseMessages(match.sure ? 'どこのボタンですか？' : '近いのは、どれですか？', found.slice(0, 4), CONTACT_OPTION))
+      say(...chooseMessages(match.sure ? 'どこのボタンですか？' : '近いのは、どれですか？', found.slice(0, 4), noneOfThese()))
     } else if (opens && defaultTitleForPath(opens)) {
       latest.current.play('proud', 'proud')
       say({ from: 'bot', text: `「${defaultTitleForPath(opens)}」の画面を開くリンクです。` })
@@ -145,12 +152,17 @@ export function useMusubotChat({ screen, screenName, play, destinations }: { scr
         say({ from: 'user', text: label })
         const rest = remainingAnswers(action.answer, action.others)
         move('trouble', 'trouble')
-        if (rest.length > 0) say(...chooseMessages('では、こちらはどうですか？', rest, CONTACT_OPTION))
+        if (rest.length > 0) say(...chooseMessages('では、こちらはどうですか？', rest, noneOfThese()))
         else contact()
         break
       }
-      case 'contact':
-        contact()
+      case 'none-of-these':
+        say({ from: 'user', text: label })
+        if (action.question) say(...topicMessages('何の話ですか？', action.question, action.shown))
+        else contact()
+        break
+      case 'topic':
+        void askAbout(action)
         break
       case 'open-inquiry':
         to.openInquiry(inquiryFrom(name, log), (handed) => say({
@@ -162,7 +174,7 @@ export function useMusubotChat({ screen, screenName, play, destinations }: { scr
         to.go(action.href)
         break
     }
-  }, [answerWith, contact, say])
+  }, [answerWith, askAbout, contact, say])
 
   return { messages, thinking, welcome, ask, askPressed, act }
 }
