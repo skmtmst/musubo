@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Bot, Check, ChevronRight, Mail, Plug } from 'lucide-react'
+import { Check, ChevronRight, Mail, Plug } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
 import type { ConnectionGenre, ConnectionService } from './catalog'
@@ -8,7 +8,7 @@ import styles from './connections.module.css'
 /** on=つながっている、started=途中、paused=解除している、off=まだ、unknown=読めなかった。 */
 export type ConnectionState = 'on' | 'started' | 'paused' | 'off' | 'unknown'
 
-const GENERIC = { mail: Mail, plug: Plug, bot: Bot } as const
+const GENERIC = { mail: Mail, plug: Plug } as const
 
 function ServiceIcon({ service }: { service: ConnectionService }) {
   if (service.icon) return <img className={styles.icon} src={`/service-icons/${service.icon}.webp`} alt="" width={40} height={40} loading="lazy" />

@@ -6,7 +6,7 @@ export interface ConnectionService {
   note: string
   /** `public/service-icons` の公式アイコン。無ければ共通の線のアイコンを出す。 */
   icon?: string
-  generic?: 'mail' | 'plug' | 'bot'
+  generic?: 'mail' | 'plug'
   /** つなぐ画面。 */
   href?: string
   /** 別の画面へ行かず、この画面の窓でつなぐ物。 */
@@ -31,27 +31,22 @@ const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', servic
 ] }
 
 const COMMON: ConnectionGenre[] = [
-  { title: '口コミ・SNS・メール', services: [
-    { key: 'google', name: 'Google ビジネス', note: '口コミに返信し、営業時間を取り込みます', icon: 'google', href: '/settings/sns?service=google' },
+  { title: 'SNS', services: [
     { key: 'instagram', name: 'Instagram', note: 'DM を受信箱で読んで返します', icon: 'instagram', href: '/settings/sns?service=instagram' },
+    { key: 'google', name: 'Google ビジネス', note: '口コミに返信し、営業時間を取り込みます', icon: 'google', href: '/settings/sns?service=google' },
+  ] },
+  { title: 'メール', services: [
     { key: 'mail', name: 'メール', note: 'お店に届くメールを受信箱で読みます', generic: 'mail', href: '/settings/sns?service=mail' },
   ] },
   { title: 'AI', services: [
     { key: 'claude', name: 'Claude', note: '話しかけるだけで、画面の入力が進みます', icon: 'claude', href: '/settings/ai-connect?app=claude' },
     { key: 'chatgpt', name: 'ChatGPT', note: '話しかけるだけで、画面の入力が進みます', icon: 'chatgpt', href: '/settings/ai-connect?app=chatgpt' },
-    { key: 'other-ai', name: 'ほかの AI', note: 'URL と鍵でつなぎます', generic: 'bot', href: '/settings/ai-connect?app=other' },
   ] },
   { title: 'お支払い', services: [
     { key: 'stripe', name: 'Stripe', note: 'お店の Stripe でカード払いを受けます', icon: 'stripe', site: 'stripe' },
   ] },
   { title: 'ネットショップ', services: [
     { key: 'shopify', name: 'Shopify', note: '注文と会員の情報を取り込みます', icon: 'shopify', href: '/ec-commerce' },
-    { key: 'ec-cube', name: 'EC-CUBE', note: '注文と会員の情報を取り込みます', icon: 'ec-cube', href: '/ec-commerce' },
-  ] },
-  { title: '広告', services: [
-    { key: 'google-ads', name: 'Google 広告', note: '友だち追加や予約の成果を広告に返します', icon: 'google-ads', href: '/inflow-links?tab=ads' },
-    { key: 'meta-ads', name: 'Meta 広告', note: '友だち追加や予約の成果を広告に返します', icon: 'meta-ads', href: '/inflow-links?tab=ads' },
-    { key: 'tiktok', name: 'TikTok 広告', note: '友だち追加や予約の成果を広告に返します', icon: 'tiktok', href: '/inflow-links?tab=ads' },
   ] },
   { title: 'データ・ほかのサービス', services: [
     { key: 'sheets', name: 'Google スプレッドシート', note: '友だちとフォームの回答を書き出します', icon: 'google-sheets', href: '/webhooks?tab=sheets' },
