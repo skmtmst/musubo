@@ -2,7 +2,9 @@ import { MULTI_ACCOUNT_SCOPES, RETENTION_FOREIGN_KEYS, RETENTION_TABLES, SHARED_
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { MEDIA_REFERENCE_SOURCES } from '../features/media/index.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { processTenantDataPurge, PURGE_URL_REFERENCES } from './tenant-data-purge.js';
+import { processTenantDataPurge as runTenantDataPurge, PURGE_URL_REFERENCES } from './tenant-data-purge.js';
+const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
+  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
 
 /*
  * 複数の統括にまたがって残る行（共有の配信・イベント・フォームと、その子）を、退会後の削除が

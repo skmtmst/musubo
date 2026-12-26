@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { processTenantDataPurge } from './tenant-data-purge.js';
+import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
+const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
+  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
 
 /*
  * 画像の持ち方（台帳の種類）ごとに、複数の会社が共有する配信の住所で使われた画像が、退会の順と途中の復帰の総当たりで

@@ -1,5 +1,10 @@
+import { clearTenantPersonalRows, type PersonalPurgePrepare } from './tenant-personal-data-purge.js';
 import { logger } from '@line-crm/shared/server';
 import {
+  backfillBillingInvoiceArchives,
+  expireBillingInvoiceArchives,
+  personalStaffProtection,
+  protectedPersonalStaffCondition,
   listTenantsDueForPurge,
   markExpiredTrialRetentionAnchors,
   markTenantDataPurged,
@@ -130,12 +135,17 @@ function urlReferenceChecks(): { checked: UrlReferenceCheck[]; unchecked: string
 export const PURGE_URL_REFERENCES = urlReferenceChecks();
 
 export interface TenantDataPurgeEnv {
+  TENANT_PERSONAL_DATA_PURGE_ENABLED?: string;
   DB: D1Database;
   IMAGES?: R2Bucket;
 }
 
 export interface TenantDataPurgeResult {
   /** 無料体験が切れていて保存起点を入れた統括の数。 */
+  personalDataDisabled: boolean;
+  clearedRows: number;
+  protectedStaff: number;
+  missingArchiveItems: number;
   anchoredTrials: number;
   /** 今回消す対象として取り出した統括の数。 */
   tenants: number;
@@ -339,6 +349,8 @@ export async function processTenantDataPurge(
 
   const tenants = await listTenantsDueForPurge(env.DB, { now, limit: TENANTS_PER_RUN });
   const result: TenantDataPurgeResult = {
+    personalDataDisabled: env.TENANT_PERSONAL_DATA_PURGE_ENABLED !== 'true',
+    clearedRows: 0, protectedStaff: 0, missingArchiveItems: 0,
     anchoredTrials,
     tenants: tenants.length,
     completed: 0,
@@ -349,6 +361,10 @@ export async function processTenantDataPurge(
     leftoverRows: 0,
     leftoverObjects: 0,
   };
+
+  // 件数の事前確認と明示許可までは、退会の破壊処理を開始しない。
+  if (result.personalDataDisabled) return result;
+  await expireBillingInvoiceArchives(env.DB, now);
 
   // 行数の上限は統括をまたいで共有する。1回のcronの仕事量を一定に保つ。
   let budget = ROWS_PER_RUN;
@@ -371,7 +387,10 @@ export async function processTenantDataPurge(
       logger.error('tenant_data_purge.tenant_failed');
       purged = progress;
     }
-    budget -= purged.deletedRows;
+    result.clearedRows += purged.clearedRows ?? 0;
+    result.protectedStaff += purged.protectedStaff ?? 0;
+    result.missingArchiveItems += purged.missingArchiveItems ?? 0;
+    budget -= purged.deletedRows + (purged.clearedRows ?? 0);
     result.deletedRows += purged.deletedRows;
     result.deletedObjects += purged.deletedObjects;
     result.failedObjects += purged.failedObjects;
@@ -406,6 +425,9 @@ export async function processTenantDataPurge(
 }
 
 interface OneTenantResult {
+  clearedRows?: number;
+  missingArchiveItems?: number;
+  protectedStaff?: number;
   deletedRows: number;
   deletedObjects: number;
   failedObjects: number;
@@ -442,6 +464,41 @@ async function purgeOneTenant(
     out.failure = { table: 'hq_media_cleanup_jobs', failureCode: 'media_cleanup_running', r2DeletedBeforeFailure: 0 };
   }
 
+  const preparePersonalChunk: PersonalPurgePrepare = async (table, condition, params, limit) => {
+    const columns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
+    if (!columns.length) return { pickSql: `SELECT rowid FROM ${table} WHERE ${condition} ORDER BY rowid LIMIT ?`, pickParams: [...params, limit] };
+    const step = await removeImagesFirst(env, table, condition, columns, params, pass, limit, []);
+    if (step.kind !== 'ready') return null;
+    const before: D1PreparedStatement[] = [];
+    if (step.parked.length) {
+      const id = `tenant-purge:${crypto.randomUUID()}`;
+      before.push(env.DB.prepare(`INSERT INTO ${PURGE_KEY_LEDGER}(id,tenant_id,media_id,kind,subject_id,keys_json,state,destructive_started)
+        SELECT ?,?,?,'media',?,?,'manual',0 WHERE 1=1${pass.still}`)
+        .bind(id,tenant.id,`tenant-purge:${table}`,id,JSON.stringify(step.parked),...dueParams));
+    }
+    return {pickSql:step.pick.sql,pickParams:step.pick.params,before,deletedObjects:step.deleted,
+      after:async()=>{ if(step.kept.length) await removeImagesLeftBehind(env,table,step.kept,tenant.id); }};
+  };
+  const clearPersonal = async (phase: 'before'|'after'|'tenant') => {
+    const cleared=await clearTenantPersonalRows(env.DB,tenant.id,now,phase,preparePersonalChunk,remaining);
+    out.clearedRows=(out.clearedRows??0)+cleared.cleared;
+    out.deletedObjects+=cleared.objects;
+    remaining-=cleared.cleared;
+    if(!cleared.finished){out.finished=false;out.failure={table:cleared.table??'personal_data',failureCode:'personal_data_left',r2DeletedBeforeFailure:0};}
+  };
+  if (pass.kind === 'due' && !out.failure) {
+    const archive = await backfillBillingInvoiceArchives(env.DB,tenant.id,
+      {sql:`EXISTS (SELECT 1 FROM tenants pd_t WHERE pd_t.id=? AND ${tenantDueForPurgeCondition('pd_t')})`,values:dueParams},now);
+    out.missingArchiveItems=archive.missingItems;
+    const missing=await env.DB.prepare(`SELECT 1 FROM billing_invoices bi WHERE bi.tenant_id=? AND NOT EXISTS
+      (SELECT 1 FROM billing_invoice_archives a WHERE a.invoice_id=bi.id AND a.tenant_id=bi.tenant_id) LIMIT 1`).bind(tenant.id).first();
+    if(missing){out.finished=false;out.failure={table:'billing_invoice_archives',failureCode:'archive_incomplete',r2DeletedBeforeFailure:0};}
+    const protectedRow=await env.DB.prepare(`SELECT count(*) AS n FROM staff_members WHERE tenant_id=? AND ${protectedPersonalStaffCondition('staff_members.id')}`)
+      .bind(tenant.id).first<{n:number}>();
+    out.protectedStaff=protectedRow?.n??0;
+    if(!out.failure) await clearPersonal('before');
+  }
+
   // 子が先、親が後。親を先に消すと子が親をたどれなくなって消し残る。
   if (!out.failure) tables: for (const table of pass.tables) {
     if (remaining <= 0) {
@@ -452,7 +509,7 @@ async function purgeOneTenant(
     // まだ指されている行は残す。指されたまま消すと外部キーに拒まれて止まるか、残す記録が消える。
     // 最後に、文を流すその時点でも統括が削除の対象のままかを確かめる。途中で契約に戻ったら何も消さない。
     // 残す台帳の持ち主をたどる行（店・本部のメディアの台帳・親の行）も残す。たどれなくなると片付けで拾えない。
-    const condition = tenantScopeCondition(table) + purgeKeepReferencedCondition(table) + ownerTraceKeepCondition(table) + pass.still;
+    const condition = tenantScopeCondition(table) + personalStaffProtection(table) + purgeKeepReferencedCondition(table) + ownerTraceKeepCondition(table) + pass.still;
     const tenantParams = [tenant.id, ...dueParams];
     const keyColumns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
     // 訂正・取り消しのように同じ表の行を指す表は、指す側から順に消すので、1文で上限に届かなくても続ける。
@@ -615,6 +672,8 @@ async function purgeOneTenant(
     return out;
   }
 
+  if (out.finished) await clearPersonal('after');
+  if (out.finished) await clearPersonal('tenant');
   if (out.finished) {
     // 残す行の中身を空にし、行を残さない台帳（個人情報を持つ添付など）に行が残っていないことを確かめる。
     // 個人情報が残るうちは、消し終えた印を付けない（次の回にもう一度消す）。

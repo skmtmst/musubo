@@ -4,6 +4,8 @@ import type { CodexMentionQueueMessage } from './services/codex-cloud-types.js';
 export type BannerGenerationRequest = { generationId: string; tenantId: string };
 
 export type WorkerBindings = {
+    /** 運営が件数を点検して許可するまで退会後の消去を止める。 */
+    TENANT_PERSONAL_DATA_PURGE_ENABLED?: string;
     OPERATOR_PUSH_VAPID_PUBLIC_KEY?:string;
     OPERATOR_PUSH_VAPID_PRIVATE_KEY?:string;
     OPERATOR_PUSH_VAPID_SUBJECT?:string;

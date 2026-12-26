@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { processTenantDataPurge } from './tenant-data-purge.js';
+import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
+const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
+  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
 
 /*
  * 退会後の顧客データ削除が、途中の表で止まらず最後まで進むこと。

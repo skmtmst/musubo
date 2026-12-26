@@ -7,7 +7,9 @@ import {
   type RetentionForeignKey,
 } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { processTenantDataPurge } from './tenant-data-purge.js';
+import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
+const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
+  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
 
 /*
  * 外部キー1本ずつに「親1行と、それを指す子1行」を作り、退会した統括を最後まで消せるかを

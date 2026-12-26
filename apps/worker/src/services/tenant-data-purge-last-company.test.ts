@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { processTenantDataPurge } from './tenant-data-purge.js';
+import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
+const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
+  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
 
 /*
  * 複数の会社にまたがる配信・イベント・フォームを、会社が1社ずつ退会して消える順の総当たりで確かめる。

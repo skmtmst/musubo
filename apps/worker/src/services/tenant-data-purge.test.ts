@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { cleanupLease } from './hq-media-cleanup-lease.js';
 import { enqueueHqMediaCleanup, runHqMediaCleanupJob } from './hq-media-cleanup.js';
-import { processTenantDataPurge } from './tenant-data-purge.js';
+import { processTenantDataPurge as runTenantDataPurge } from './tenant-data-purge.js';
+const processTenantDataPurge = (env: Parameters<typeof runTenantDataPurge>[0], options?: Parameters<typeof runTenantDataPurge>[1]) =>
+  runTenantDataPurge({ ...env, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, options);
 import { logger } from '@line-crm/shared/server';
 
 /*
@@ -216,7 +218,7 @@ describe('tenant data retention purge', () => {
     expect(count('broadcasts', 'id = ?', 'mixed')).toBe(1);
     expect(count('broadcast_variants', 'id = ?', 'variant-t1')).toBe(0);
     expect(count('broadcast_variants', 'id = ?', 'variant-t2')).toBe(1);
-    expect(sqlite.raw.prepare('SELECT broadcast_id, action, reason FROM broadcast_approval_events WHERE id = ?').get('approval-t1')).toEqual({ broadcast_id: null, action: 'approved', reason: 'approved' });
+    expect(sqlite.raw.prepare('SELECT broadcast_id, action, reason FROM broadcast_approval_events WHERE id = ?').get('approval-t1')).toEqual({ broadcast_id: null, action: 'approved', reason: null });
     expect(sqlite.raw.prepare('SELECT broadcast_id FROM broadcast_approval_events WHERE id = ?').get('approval-t2')).toEqual({ broadcast_id: 'broadcast-t2' });
     expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
   });
