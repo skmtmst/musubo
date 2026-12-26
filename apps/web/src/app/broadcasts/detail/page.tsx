@@ -383,28 +383,32 @@ function BroadcastDetailInner() {
       api.broadcasts.get(id),
     ])
     if (approvalTargetRef.current !== target) return
-    const approvalOk =
+    const nextApproval =
       approvalRes.status === 'fulfilled'
       && approvalRes.value.success
-      && Boolean(approvalRes.value.data)
-    const detailOk =
+      && approvalRes.value.data
+        ? approvalRes.value.data
+        : null
+    const nextDetail =
       detailRes.status === 'fulfilled'
       && detailRes.value.success
-      && Boolean(detailRes.value.data)
+      && detailRes.value.data
       && detailRes.value.data.id === id
+      && selectedAccountId !== null
       && broadcastBelongsToSelectedAccount(detailRes.value.data, selectedAccountId)
-    if (approvalOk && approvalRes.status === 'fulfilled') {
-      setApprovalState(approvalRes.value.data)
+        ? detailRes.value.data
+        : null
+    if (nextApproval) {
+      setApprovalState(nextApproval)
     }
-    if (detailOk && detailRes.status === 'fulfilled') {
-      const latest = detailRes.value.data
+    if (nextDetail) {
       setBroadcast((prev) => {
         if (!prev || prev.id !== id) return prev
-        shownVersionRef.current = latest.version ?? shownVersionRef.current
-        return latest
+        shownVersionRef.current = nextDetail.version ?? shownVersionRef.current
+        return nextDetail
       })
     }
-    setApprovalReloadFailed(!approvalOk || !detailOk)
+    setApprovalReloadFailed(!nextApproval || !nextDetail)
   }
   const handleApprovalReload = async () => {
     if (approvalReloading || approvalBusy) return
