@@ -2386,5 +2386,5 @@
 - [会員・NEN配信・健康日記・マイペット一覧の数の帯と検索欄の間隔をそろえた反映履歴](release-log/unreleased/699-kenta-nen-list-explanation-gap.md) — 反映履歴、確認 2026-12-26。
 - [狭い画面幅で一覧の1段目の検索欄を横幅いっぱいにそろえた反映履歴](release-log/unreleased/699-kenta-toolbar-search-fill-1226.md) — 反映履歴、確認 2026-12-26。
 - [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
-
-- [Workerの小修正の変更記録](release-log/unreleased/0000-kenta-worker-small-1226.md)
+- [Workerの小修正の変更記録](release-log/unreleased/0000-kenta-worker-small-1226.md) — 反映履歴、確認 2026-12-26。
+- [配信詳細の承認状態の即時更新と運営ダッシュボード数の帯の前月比表示を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-c-1226.md) — 反映履歴、確認 2026-12-26。

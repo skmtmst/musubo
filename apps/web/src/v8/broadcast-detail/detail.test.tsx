@@ -214,6 +214,94 @@ describe('V8 一斉配信の詳細', () => {
     expect(saved.approvalStatus).toBe(initialApproval)
   })
 
+  it('承認の依頼と取り消しの直後に見出しの状態札と配信の状態の現在地が切り替わる', async () => {
+    const saved = broadcast({
+      status: 'scheduled',
+      scheduledAt: '2099-08-24T01:00:00.000Z',
+      approvalStatus: 'pending',
+      displayStatus: 'pending_approval',
+      displayStatusLabel: '承認待ち',
+    })
+    function ScheduledApprovalFlow() {
+      const [current, setCurrent] = React.useState<BroadcastApprovalState['approval']['status']>('pending')
+      const state: BroadcastApprovalState = {
+        approval: { status: current, requestedByStaffId: 'staff-a', requestedAt: '2026-08-20T01:00:00.000Z', approverStaffId: 'staff-b', note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: 1248 },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: current === 'pending' },
+      }
+      return <BroadcastDetail {...detailProps({
+        broadcast: saved,
+        approval: {
+          ...approvalProps(state),
+          canReRequest: current !== 'pending',
+          reApproverId: 'staff-b',
+          candidates: [{ id: 'staff-b', name: '見本 110', role: 'admin' }],
+          onCancel: () => setCurrent('cancelled'),
+          onRequest: () => setCurrent('pending'),
+        },
+      })} />
+    }
+    const titleRowText = () => host.querySelector('h1')?.parentElement?.textContent ?? ''
+    const currentRailStep = () => host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()
+
+    await render(<ScheduledApprovalFlow />)
+    expect(titleRowText()).toContain('承認待ち')
+    expect(currentRailStep()).toBe('承認待ち')
+
+    await act(async () => buttonText('依頼を取り消す')!.click())
+    expect(titleRowText()).toContain('予約中')
+    expect(titleRowText()).not.toContain('承認待ち')
+    expect(currentRailStep()).toBe('予約中')
+
+    await act(async () => buttonText('承認を依頼する')!.click())
+    expect(titleRowText()).toContain('承認待ち')
+    expect(currentRailStep()).toBe('承認待ち')
+  })
+
+  it('即時送信の下書きも承認依頼中は承認待ちの帯を出し、取り消すと下書きの手順へ戻る', async () => {
+    const saved = broadcast({
+      status: 'draft',
+      scheduledAt: null,
+      draftStep: 'confirm',
+      approvalStatus: 'cancelled',
+      displayStatus: 'draft',
+      displayStatusLabel: '下書き',
+    })
+    function DraftApprovalFlow() {
+      const [current, setCurrent] = React.useState<BroadcastApprovalState['approval']['status']>('cancelled')
+      const state: BroadcastApprovalState = {
+        approval: { status: current, requestedByStaffId: 'staff-a', requestedAt: null, approverStaffId: 'staff-b', note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: 1248 },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: current === 'pending' },
+      }
+      return <BroadcastDetail {...detailProps({
+        broadcast: saved,
+        approval: {
+          ...approvalProps(state),
+          canReRequest: current !== 'pending',
+          reApproverId: 'staff-b',
+          candidates: [{ id: 'staff-b', name: '見本 110', role: 'admin' }],
+          onRequest: () => setCurrent('pending'),
+          onCancel: () => setCurrent('cancelled'),
+        },
+      })} />
+    }
+    const titleRowText = () => host.querySelector('h1')?.parentElement?.textContent ?? ''
+
+    await render(<DraftApprovalFlow />)
+    expect(titleRowText()).toContain('下書き')
+    expect(host.querySelector('[aria-label="作成の進み"]')).not.toBeNull()
+
+    await act(async () => buttonText('承認を依頼する')!.click())
+    expect(titleRowText()).toContain('承認待ち')
+    expect(host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()).toBe('承認待ち')
+
+    await act(async () => buttonText('依頼を取り消す')!.click())
+    expect(titleRowText()).toContain('下書き')
+    expect(titleRowText()).not.toContain('承認待ち')
+    expect(host.querySelector('[aria-label="作成の進み"]')).not.toBeNull()
+  })
+
   it('編集できてもテスト送信の鍵が無ければ押し口を隠す', async () => {
     access.role = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionKeys: ['/broadcasts', 'broadcast.definition.edit'] } as StaffMember)
