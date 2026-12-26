@@ -121,6 +121,22 @@ describe('埋めた分の二重・同時・取り消し',()=>{
   const after=cards();expect(after[0].progress).toBeLessThanOrEqual(20);
   expect(after[0].progress+after[1].progress).toBe(20);expect(goals()).toBe(1);
  });
+ it('前のカードへ書く直前に別の操作がそのカードを変えたら、書かずにやり直し、記録とマスの数が合う',async()=>{
+  await mistaken();
+  const batch=fixture.db.batch.bind(fixture.db);let armed=true;
+  fixture.db.batch=(async(statements:D1PreparedStatement[])=>{
+   const sqls=statements.map(st=>(st as unknown as {sql?:string}).sql??'');
+   if(armed&&sqls.some(q=>/UPDATE visit_stamp_issued_cards/.test(q))&&sqls.some(q=>/INSERT INTO visit_stamp_issue_allocations/.test(q))){
+    armed=false;fixture.raw.prepare('UPDATE visit_stamp_issued_cards SET revision=revision+1 WHERE ordinal=1').run();
+   }
+   return batch(statements);
+  }) as typeof fixture.db.batch;
+  await grant('one',1);
+  expect(armed).toBe(false);
+  const first=fixture.raw.prepare("SELECT i.progress,(SELECT SUM(a.delta) FROM visit_stamp_issue_allocations a WHERE a.issued_card_id=i.id) placed FROM visit_stamp_issued_cards i WHERE i.ordinal=1").get();
+  expect(first).toEqual({progress:20,placed:20});
+  expect(cards().map(c=>c.progress)).toEqual([20,0]);
+ });
  it('お客さまの画面の数も店の画面と同じ',async()=>{
   const first=await mistaken();await grant('one',1);
   const customer=await stampWallet(fixture.db,cardId,'friend','shop',undefined,true) as Wallet;
