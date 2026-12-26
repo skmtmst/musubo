@@ -64,6 +64,13 @@ beforeEach(() => {
     throw new Error(`Unexpected request: ${path}`);
   }));
 });
+
+/** アレルギーの窓は押した後に読むので、選ぶ欄が出るまで待ってから窓を返す。 */
+async function allergySheet() {
+  await screen.findByRole('group', { name: 'アレルギー' });
+  return screen.getByRole('dialog', { name: 'アレルギー' });
+}
+
 afterEach(async () => {
   const { unmountRestaurant } = await import('./restaurant-entry.js');
   await act(async () => { unmountRestaurant(); }); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers();
@@ -216,7 +223,7 @@ it('フォーム予約でアレルギーの答えが要る時は、終わりの�
   expect(await screen.findByText('食べられない物を選んでください')).toBeTruthy();
   expect(writes.filter(w => w.path.endsWith('/form-booking'))).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
-  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  const sheet = await allergySheet();
   fireEvent.click(within(sheet).getByRole('checkbox', { name: 'そば' }));
   fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
   await waitFor(() => expect(screen.getByRole('button', { name: /食べられない物/ }).textContent).toContain('そば'));
@@ -239,7 +246,7 @@ it('お店の候補を読めなかった時は既定の候補で選び、選ん�
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
   await screen.findByText('ご予約にはアレルギーの回答が必要です。選んでから予約してください。');
   fireEvent.click(screen.getByRole('button', { name: /アレルギー/ }));
-  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  const sheet = await allergySheet();
   fireEvent.click(within(sheet).getByRole('checkbox', { name: '小麦' }));
   fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -263,7 +270,7 @@ it('終わりの画面で選んだ物が断られたら、書き方・「なし�
   await screen.findByText('ご予約にはアレルギーの回答が必要です。選んでから予約してください。');
   const pick = async (name: string) => {
     fireEvent.click(screen.getByRole('button', { name: /アレルギー/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+    const sheet = await allergySheet();
     fireEvent.click(within(sheet).getByRole('checkbox', { name }));
     fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -295,7 +302,7 @@ it('確定済みの予約へ違うアレルギーを送り直して断られた�
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
   await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。');
   fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
-  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  const sheet = await allergySheet();
   fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
   fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -476,7 +483,7 @@ it('終わりの画面で選んだ品目を送った後に応答が切れたら�
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
   await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。');
   fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
-  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  const sheet = await allergySheet();
   fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
   fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -505,7 +512,7 @@ it('取り直しで送った組（終わりの画面で選んだ品目）が断�
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
   await screen.findByText('ご予約には食べられない物の回答が必要です。選んでから予約してください。');
   fireEvent.click(screen.getByRole('button', { name: /食べられない物/ }));
-  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  const sheet = await allergySheet();
   fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
   fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -570,7 +577,7 @@ for (const [label, seat2, sims] of SEAT_SCENARIOS) {
       if (!sim.asks) continue;
       expect(await screen.findByText(`ご予約には${sim.label}の回答が必要です。選んでから予約してください。`)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: new RegExp(sim.label.replace(/[()（）]/g, '.')) }));
-      const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+      const sheet = await allergySheet();
       // この欄の店の候補が出て、前の欄で選んだ物は持ち込まない
       for (const option of sim.options) expect((within(sheet).getByRole('checkbox', { name: option }) as HTMLInputElement).checked).toBe(false);
       fireEvent.click(within(sheet).getByRole('checkbox', { name: sim.pick! }));
@@ -617,7 +624,7 @@ it('予約の欄が2つ：前の欄だけが品目を聞き、後の欄が聞く
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
   await screen.findByText('ご予約には店Aの品目の回答が必要です。選んでから予約してください。');
   fireEvent.click(screen.getByRole('button', { name: /店Aの品目/ }));
-  const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+  const sheet = await allergySheet();
   fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
   fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
