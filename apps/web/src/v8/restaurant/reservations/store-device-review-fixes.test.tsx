@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { STORE_DEVICE_PERMISSION_KEY } from '@line-crm/shared'
 import StoreDeviceShell from '@/components/layout/store-device-shell'
+import LineAccountEntryGate from '@/components/line-account-entry-gate'
 import { StoreDeviceChromeProvider } from '@/components/shell/store-device-chrome'
 import {
   forgetStaffIdentity,
@@ -11,6 +12,9 @@ import {
 import {
   clearStoreDeviceOperatorAndLock,
 } from '@/lib/store-device-operator-state'
+import {
+  resetStoreDeviceServerTouchStateForTest,
+} from '@/lib/store-device-session-revoke'
 import { EditReservationDialog } from './dialogs'
 import StoreDeviceIntakeDrawer from './store-device-intake-drawer'
 import RestaurantShell from '@/v8/restaurant/booking-kit/shell'
@@ -79,6 +83,7 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   clearStoreDeviceOperatorAndLock()
+  resetStoreDeviceServerTouchStateForTest()
   forgetStaffIdentity()
   mockLogout.mockClear()
   localStorage.setItem(
@@ -98,6 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   clearStoreDeviceOperatorAndLock()
+  resetStoreDeviceServerTouchStateForTest()
   forgetStaffIdentity()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -358,5 +364,115 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     })
     expect(historySpy).not.toHaveBeenCalled()
     expect(screen.getByText(/来店4回/)).toBeTruthy()
+  })
+
+  it('人が画面を触った時だけ5分に1回まで GET /api/auth/session?touch=1 を送り、無操作放置・ロック中・通信断では延ばしたり溜めて連打したりしない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-01T09:00:00.000Z'))
+
+    let online = true
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      get: () => online,
+    })
+
+    const fetchSpy = vi.fn(async () => {
+      if (!online) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const countTouchCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/auth/session?touch=1')).length
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">日付を切り替える</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    // 1. 描画だけ・人が一度も触っていない間は 10 分経っても操作あり通知を送らない
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(0)
+
+    // 2. 人が触った瞬間に1回送り、その後5分以内の連続タッチでは送らない
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000)
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+      vi.advanceTimersByTime(2 * 60_000)
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // 最初の送信から5分が経過した時点で、途中にあった人間操作の分が1回だけ送られ、その後放置している間は二度と送られない
+    await act(async () => {
+      vi.advanceTimersByTime(61_000)
+    })
+    expect(countTouchCalls()).toBe(2)
+
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(2)
+
+    // 3. 通信断の間に何度触っても溜めず、通信が戻った瞬間に連打もしない
+    online = false
+    for (let i = 0; i < 8; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(30_000)
+        fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+      })
+    }
+    expect(countTouchCalls()).toBe(2)
+
+    online = true
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(countTouchCalls()).toBe(2)
+
+    // 通信復旧後に再び人が触ると1回だけ送られる
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+    })
+    expect(countTouchCalls()).toBe(3)
+
+    // 4. ロックした後はイベントが発火しても操作あり通知を送らない
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /画面をロック/ }))
+    })
+    const afterLockCount = countTouchCalls()
+    await act(async () => {
+      vi.advanceTimersByTime(6 * 60_000)
+      fireEvent.pointerDown(document.body)
+    })
+    expect(countTouchCalls()).toBe(afterLockCount)
+  })
+
+  it('店舗端末では LineAccountEntryGate が禁止された follower-import 口を呼ばず、そのまま予約画面を通す', () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: false }), { status: 403 }))
+    vi.stubGlobal('fetch', fetchSpy)
+
+    render(
+      <LineAccountEntryGate accountId="acc-1">
+        <div data-testid="ipad-ledger-ready">予約台帳本体</div>
+      </LineAccountEntryGate>,
+    )
+
+    expect(screen.getByTestId('ipad-ledger-ready')).toBeTruthy()
+    expect(
+      fetchSpy.mock.calls.some(([url]) => String(url).includes('/follower-import')),
+    ).toBe(false)
   })
 })

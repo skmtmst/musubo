@@ -28,7 +28,8 @@ import { useNewBookingLockReason } from '@/components/shared/style-gate'
 import TextLink from '@/components/shared/text-link'
 import { useAccount } from '@/contexts/account-context'
 import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type RestaurantReservation } from '@/lib/restaurant-test-api'
-import { canManageRole, useIsStoreDevice, useStaffIdentity, useStaffRole } from '@/lib/staff-role'
+import { canManageRole, useStaffIdentity, useStaffRole } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 import { useRegisterStoreDeviceChrome } from '@/components/shell/store-device-chrome'
 import {
   clearStoreDeviceOperator,
@@ -165,6 +166,25 @@ async function runCurrentPhoneAction<T>(current: () => boolean, action: () => Pr
     return result
   } catch (error) {
     if (!current()) throw new QuietError()
+    throw error
+  }
+}
+
+async function runReservationUpdateWithDeviceNetworkGuard<T>(options: {
+  exec: () => Promise<T>
+  current: () => boolean
+  storeDevice: boolean
+  onNetworkDrop: () => void
+}): Promise<T> {
+  try {
+    const result = await options.exec()
+    if (!options.current()) throw new QuietError()
+    return result
+  } catch (error) {
+    if (options.storeDevice && isStoreDeviceNetworkError(error)) {
+      options.onNetworkDrop()
+      throw new QuietError()
+    }
     throw error
   }
 }
@@ -949,29 +969,29 @@ function LedgerBody({ embedded = false, ctx, closureEntry = null, onClosure, vie
           if (!opened || !target || !current() || (storeDevice && resilience.writeLockedReason)) return { saved: false }
           let droppedMidEdit = false
           const expectedVer = typeof patch.expectedVersion === 'number' ? patch.expectedVersion : (opened.customer_version ?? 1)
-          const saved = await mutate(async () => {
-            try {
-              const result = await restaurantTestApi.updateReservation(accountId, opened.id, patch)
-              if (!current()) throw new QuietError()
-              return result
-            } catch (error) {
-              if (storeDevice && isStoreDeviceNetworkError(error)) {
-                droppedMidEdit = true
-                resilience.beginUncertainWrite({
-                  label: `${withHonorific(String(patch.customerName ?? opened.customer_name), 'さま')}の予約変更`,
-                  onResolvedApplied: () => setOpenId(''),
-                  verify: (freshRows) => {
-                    const fresh = freshRows.find((r) => r.id === opened.id)
-                    return fresh && (fresh.customer_version ?? 1) > expectedVer
-                      ? 'applied'
-                      : 'not_applied'
-                  },
-                })
-                throw new QuietError()
-              }
-              throw error
-            }
-          }, '予約を変更しました。', { rethrow: (error) => !(error instanceof QuietError) && (!current() || isReservationInputError(error) || (storeDevice && isStoreDeviceOperatorError(error))), refreshInBackground: true })
+          const saved = await mutate(
+            () =>
+              runReservationUpdateWithDeviceNetworkGuard({
+                exec: () => restaurantTestApi.updateReservation(accountId, opened.id, patch),
+                current,
+                storeDevice,
+                onNetworkDrop: () => {
+                  droppedMidEdit = true
+                  resilience.beginUncertainWrite({
+                    label: `${withHonorific(String(patch.customerName ?? opened.customer_name), 'さま')}の予約変更`,
+                    onResolvedApplied: () => setOpenId(''),
+                    verify: (freshRows) => {
+                      const fresh = freshRows.find((r) => r.id === opened.id)
+                      return fresh && (fresh.customer_version ?? 1) > expectedVer
+                        ? 'applied'
+                        : 'not_applied'
+                    },
+                  })
+                },
+              }),
+            '予約を変更しました。',
+            { rethrow: (error) => !(error instanceof QuietError) && (!current() || isReservationInputError(error) || (storeDevice && isStoreDeviceOperatorError(error))), refreshInBackground: true },
+          )
           if (!current()) return { saved: false }
           if (saved) {
             setOpenId('')

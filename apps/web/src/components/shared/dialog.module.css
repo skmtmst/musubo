@@ -798,18 +798,7 @@ html:root .panel[data-header-divider]:not([data-design-header-padding]):not([dat
   html:root .panel[data-mobile-controls] label:has(input[type='checkbox']) { min-height: calc(var(--space-24) + var(--space-20)); }
 }
 
-/* 店舗共用端末（StoreDeviceShell が付与）ではポータル窓の入力欄・選択欄・操作ボタンをすべて44px/14px基準にそろえる。PCには一切当たらない。 */
-html:root[data-store-device='true'] .panel {
-  --control-h: 44px;
-  --tpl-field-h: 44px;
-  --text-nano: 14px;
-  --text-micro: 14px;
-  --text-caption: 14px;
-  --text-label: 14px;
-  --text-body: 15px;
-  --text-callout: 15px;
-  --polish-text-support: 14px;
-}
+/* 店舗共用端末（StoreDeviceShell が付与）では閉じるボタンも44px基準にそろえる。PCには一切当たらない。 */
 html:root[data-store-device='true'] .panel .close {
   width: 44px;
   height: 44px;

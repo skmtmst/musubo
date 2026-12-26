@@ -304,7 +304,7 @@
   border-radius: 12px;
   border: 1px solid var(--color-hairline);
   background: var(--color-canvas);
-  box-shadow: var(--shadow-board);
+  box-shadow: var(--card-shadow);
   color: var(--color-ink);
   font-size: 16px;
   font-weight: 700;
@@ -678,6 +678,10 @@
   font-size: 16px;
 }
 
+.root :global([data-ledger-side] [data-next-actions]) {
+  margin-top: 10px;
+}
+
 .root :global([data-reservation-board] [data-list-toolbar]),
 .root :global([data-reservation-board] [data-toolbar-row]) {
   flex-wrap: nowrap;
@@ -774,4 +778,21 @@
   .root :global([data-reservation-board] [data-segmented-control] button) {
     padding-inline: 8px;
   }
+}
+
+:global(html:root[data-store-device='true'] :is([role='dialog'], [role='alertdialog'], [data-design-part='drawer'])) {
+  --control-h: 44px;
+  --tpl-field-h: 44px;
+  --text-nano: 14px;
+  --text-micro: 14px;
+  --text-caption: 14px;
+  --text-label: 14px;
+  --text-body: 15px;
+  --text-callout: 15px;
+  --polish-text-support: 14px;
+}
+
+:global(html:root[data-store-device='true'] [data-design-part='drawer']) {
+  --detail-title-size: 20px;
+  --tpl-badge-h: 24px;
 }

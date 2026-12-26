@@ -10,7 +10,7 @@ import { loadLineAccounts } from '@/lib/line-accounts-cache'
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { api } from '@/lib/api'
-import { useIsStoreDevice } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 
 const STORAGE_KEY = 'lh_selected_account'
 

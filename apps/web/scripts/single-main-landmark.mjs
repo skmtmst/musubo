@@ -13,6 +13,8 @@ const ALLOWED = [
   'v8/ops/two-factor.tsx',
   /* 電話の画面（/m）。app-shell は共通の枠を付けず電話の外枠だけで描く。 */
   'components/templates/mobile-frame.tsx',
+  /* 店舗共用端末の画面。app-shell は通常の Workspace を付けず店舗端末の外枠だけで描く。 */
+  'components/layout/store-device-shell.tsx',
 ]
 const ALLOWED_DIRS = ['app/login/', 'app/staff/invite/', 'app/staff/email-change/', 'app/visual-qa/', 'v8/login/']
 /*

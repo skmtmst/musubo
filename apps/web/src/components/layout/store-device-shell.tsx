@@ -20,7 +20,11 @@ import { useAccount } from '@/contexts/account-context'
 import { api } from '@/lib/api'
 import { logoutAndGoToLogin } from '@/lib/logout'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
-import { revokeStoreDeviceServerSession } from '@/lib/store-device-session-revoke'
+import {
+  cancelPendingStoreDeviceServerTouch,
+  notifyStoreDeviceServerTouchIfDue,
+  revokeStoreDeviceServerSession,
+} from '@/lib/store-device-session-revoke'
 import {
   STORE_DEVICE_OPERATOR_PROMPT_EVENT,
   clearStoreDeviceOperator,
@@ -114,6 +118,7 @@ export default function StoreDeviceShell({
     lockReason ?? (expiredOnOpen ? 'idle' : 'manual')
 
   const lockScreen = useCallback((reason: 'manual' | 'idle') => {
+    cancelPendingStoreDeviceServerTouch()
     pendingActionRef.current = null
     setMenuOpen(false)
     setPickerOpen(false)
@@ -287,17 +292,22 @@ export default function StoreDeviceShell({
 
     scheduleFromLatestActive()
 
-    const onHumanActivity = () => {
-      touchStoreDeviceLastActiveAt(Date.now())
+    const onHumanActivity = (event: Event) => {
+      const now = Date.now()
+      touchStoreDeviceLastActiveAt(now)
       scheduleFromLatestActive()
+      if (event.type !== 'focusin') {
+        notifyStoreDeviceServerTouchIfDue(now)
+      }
     }
 
-    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input', 'focusin'] as const
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input', 'click', 'focusin'] as const
     for (const eventName of events) {
       window.addEventListener(eventName, onHumanActivity, { passive: true })
     }
     return () => {
       window.clearTimeout(timerId)
+      cancelPendingStoreDeviceServerTouch()
       for (const eventName of events) {
         window.removeEventListener(eventName, onHumanActivity)
       }
@@ -518,13 +528,15 @@ export default function StoreDeviceShell({
                 type="button"
                 presentation="restaurant"
                 variant="primary"
+                busy={loggingOut}
+                busyLabel="ログイン画面へ移動しています…"
                 disabled={loggingOut}
                 onClick={() => {
                   void handleUnlockRelogin()
                 }}
               >
                 <LogOut size={16} aria-hidden="true" />
-                {loggingOut ? 'ログイン画面へ移動しています…' : '再ログインして解除'}
+                再ログインして解除
               </Button>
             </div>
           </section>

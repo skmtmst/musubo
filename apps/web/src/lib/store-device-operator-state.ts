@@ -22,13 +22,16 @@ const OPERATOR_STORAGE_KEY = 'lh_store_device_operator'
 const LOCK_STORAGE_KEY = 'lh_store_device_locked'
 const SESSION_STARTED_STORAGE_KEY = 'lh_store_device_session_started_at'
 const LAST_ACTIVE_STORAGE_KEY = 'lh_store_device_last_active_at'
+const LAST_SERVER_TOUCH_STORAGE_KEY = 'lh_store_device_last_server_touch_at'
 const PENDING_LOGOUT_STORAGE_KEY = 'lh_store_device_pending_logout'
+export const STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS = 5 * 60 * 1000
 export const STORE_DEVICE_OPERATOR_PROMPT_EVENT = 'lh:store-device-operator-prompt'
 
 let cachedOperator: StoreDeviceSelectedOperator | null | undefined = undefined
 let cachedLockReason: 'manual' | 'idle' | null | undefined = undefined
 let cachedSessionStartedAtMs: number | null | undefined = undefined
 let cachedLastActiveAtMs: number | null | undefined = undefined
+let cachedLastServerTouchAtMs: number | null | undefined = undefined
 let cachedPendingLogout: boolean | undefined = undefined
 let storageListenerAttached = false
 const listeners = new Set<() => void>()
@@ -92,6 +95,19 @@ function readStoredLastActiveAt(): number | null {
   return null
 }
 
+function readStoredLastServerTouchAt(): number | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(LAST_SERVER_TOUCH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  } catch {
+    // ignore
+  }
+  return null
+}
+
 function readStoredPendingLogout(): boolean {
   if (typeof window === 'undefined') return false
   try {
@@ -105,6 +121,7 @@ export function syncStoreDeviceStateFromStorage(): void {
   cachedOperator = readStoredOperator()
   cachedLockReason = readStoredLockReason()
   cachedLastActiveAtMs = readStoredLastActiveAt()
+  cachedLastServerTouchAtMs = readStoredLastServerTouchAt()
   cachedPendingLogout = readStoredPendingLogout()
   emitChange()
 }
@@ -119,6 +136,7 @@ function ensureStorageListener(): void {
       || event.key === LOCK_STORAGE_KEY
       || event.key === SESSION_STARTED_STORAGE_KEY
       || event.key === LAST_ACTIVE_STORAGE_KEY
+      || event.key === LAST_SERVER_TOUCH_STORAGE_KEY
       || event.key === PENDING_LOGOUT_STORAGE_KEY
     ) {
       syncStoreDeviceStateFromStorage()
@@ -222,6 +240,30 @@ export function touchStoreDeviceLastActiveAt(
   }
 }
 
+export function getStoreDeviceLastServerTouchAt(): number | null {
+  const stored = readStoredLastServerTouchAt()
+  if (stored !== null) {
+    cachedLastServerTouchAtMs = stored
+    return stored
+  }
+  return cachedLastServerTouchAtMs ?? null
+}
+
+export function setStoreDeviceLastServerTouchAt(nowMs: number | null): void {
+  cachedLastServerTouchAtMs = nowMs
+  if (typeof window !== 'undefined') {
+    try {
+      if (nowMs === null) {
+        window.localStorage.removeItem(LAST_SERVER_TOUCH_STORAGE_KEY)
+      } else {
+        window.localStorage.setItem(LAST_SERVER_TOUCH_STORAGE_KEY, String(nowMs))
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function getStoreDevicePendingLogout(): boolean {
   if (cachedPendingLogout === undefined) {
     cachedPendingLogout = readStoredPendingLogout()
@@ -250,6 +292,7 @@ export function clearStoreDeviceOperatorAndLock(): void {
   cachedLockReason = null
   cachedSessionStartedAtMs = null
   cachedLastActiveAtMs = null
+  cachedLastServerTouchAtMs = null
   cachedPendingLogout = false
   if (typeof window !== 'undefined') {
     for (const storage of [window.localStorage, window.sessionStorage]) {
@@ -258,6 +301,7 @@ export function clearStoreDeviceOperatorAndLock(): void {
         storage.removeItem(LOCK_STORAGE_KEY)
         storage.removeItem(SESSION_STARTED_STORAGE_KEY)
         storage.removeItem(LAST_ACTIVE_STORAGE_KEY)
+        storage.removeItem(LAST_SERVER_TOUCH_STORAGE_KEY)
         storage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
       } catch {
         // ignore

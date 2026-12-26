@@ -16,8 +16,10 @@ import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import Drawer from '@/components/shared/drawer'
 import Notice from '@/components/shared/notice'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
-import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
+import { TextField } from '@/components/shared/text-field'
+import { describeApiFailure, isSaveConflict, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { isStoreDeviceNetworkError } from '@/lib/store-device-network'
 import {
   restaurantTestApi,
@@ -79,11 +81,9 @@ export function describeStoreDeviceIntakeConflict(error: unknown): string {
   if (error.code === 'closure_conflict' || error.message === 'closure_conflict') {
     return 'その時間帯は臨時休業・貸切に重なるため登録できません。最新の空き状況を読み直したので、別の時刻または卓を選んでください。'
   }
-  if (
-    typeof error.message === 'string'
-    && /[ぁ-んァ-ヶ一-龠]/u.test(error.message)
-  ) {
-    return `${error.message}（最新の空き状況を読み直しました）`
+  const detail = japaneseDetailOf(error)
+  if (detail) {
+    return `${detail}（最新の空き状況を読み直しました）`
   }
   return 'タッチの差で席が埋まりました。最新の空き状況を読み直したので、別の時刻または卓を選んでください。'
 }
@@ -205,6 +205,7 @@ export default function StoreDeviceIntakeDrawer({
   const [saving, setSaving] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [nameMissingError, setNameMissingError] = useState(false)
+  const saveErrors = useSaveFormErrors()
 
   const [loadedDay, setLoadedDay] = useState<{
     ymd: string
@@ -212,6 +213,9 @@ export default function StoreDeviceIntakeDrawer({
     closures: RestaurantClosure[]
     hours: RestaurantOpeningDay[] | null
   } | null>(null)
+  const [dayLoading, setDayLoading] = useState(false)
+  const [dayLoadError, setDayLoadError] = useState('')
+  const [dayReloadSeq, setDayReloadSeq] = useState(0)
 
   const nameInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -239,11 +243,14 @@ export default function StoreDeviceIntakeDrawer({
     setSaving(false)
     setSubmitError('')
     setNameMissingError(false)
-  }, [open, preset, currentDayYmd, todayYmd, tomorrowYmd])
+    setDayLoadError('')
+    saveErrors.reset()
+  }, [open, preset, currentDayYmd, todayYmd, tomorrowYmd, saveErrors])
 
   const reloadDayAvailability = useMemo(
     () => async (targetYmd: string) => {
       if (!accountId || !storeId || !targetYmd) return
+      setDayLoadError('')
       const [dayRes, hoursRes] = await Promise.all([
         restaurantTestApi.reservationsDay(accountId, storeId, targetYmd),
         restaurantTestApi.openingHours(accountId, storeId, targetYmd),
@@ -261,6 +268,8 @@ export default function StoreDeviceIntakeDrawer({
   useEffect(() => {
     if (!open || !accountId || !storeId || !dateYmd) return
     if (dateYmd === currentDayYmd) {
+      setDayLoading(false)
+      setDayLoadError('')
       setLoadedDay({
         ymd: currentDayYmd,
         rows: [...currentDayReservations],
@@ -270,12 +279,17 @@ export default function StoreDeviceIntakeDrawer({
       return
     }
     let active = true
+    setDayLoading(true)
+    setDayLoadError('')
+    setLoadedDay(null)
     Promise.all([
       restaurantTestApi.reservationsDay(accountId, storeId, dateYmd),
       restaurantTestApi.openingHours(accountId, storeId, dateYmd),
     ])
       .then(([dayRes, hoursRes]) => {
         if (!active) return
+        setDayLoading(false)
+        setDayLoadError('')
         setLoadedDay({
           ymd: dateYmd,
           rows: dayRes.data.reservations,
@@ -283,19 +297,15 @@ export default function StoreDeviceIntakeDrawer({
           hours: hoursRes.data.hours,
         })
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return
-        setLoadedDay({
-          ymd: dateYmd,
-          rows: [],
-          closures: [],
-          hours: currentOpeningHours ? [...currentOpeningHours] : null,
-        })
+        setDayLoading(false)
+        setDayLoadError(describeApiFailure(err, '選んだ日の空き状況の読み込み'))
       })
     return () => {
       active = false
     }
-  }, [open, accountId, storeId, dateYmd, currentDayYmd, currentDayReservations, currentOpeningHours])
+  }, [open, accountId, storeId, dateYmd, currentDayYmd, currentDayReservations, currentOpeningHours, dayReloadSeq])
 
   useEffect(() => {
     let active = true
@@ -352,9 +362,17 @@ export default function StoreDeviceIntakeDrawer({
     ? selectedCourse.duration_minutes
     : DEFAULT_STAY_MINUTES
 
-  const dayRows = loadedDay?.ymd === dateYmd ? loadedDay.rows : currentDayReservations
+  const dayRows = dateYmd === currentDayYmd
+    ? currentDayReservations
+    : loadedDay?.ymd === dateYmd
+      ? loadedDay.rows
+      : []
   const dayClosures = loadedDay?.ymd === dateYmd ? loadedDay.closures : []
-  const dayHours = loadedDay?.ymd === dateYmd ? loadedDay.hours : currentOpeningHours
+  const dayHours = dateYmd === currentDayYmd
+    ? currentOpeningHours
+    : loadedDay?.ymd === dateYmd
+      ? loadedDay.hours
+      : null
   const nowMs = Date.now()
   const nowHm = hm(new Date(nowMs).toISOString())
 
@@ -466,12 +484,21 @@ export default function StoreDeviceIntakeDrawer({
     if (saving || busy || writeLockedReason) return
     setSubmitError('')
     setNameMissingError(false)
+    saveErrors.reset()
 
     const trimmedName = customerName.trim()
     if (kind === 'phone' && !trimmedName) {
       setNameMissingError(true)
       setSubmitError('保存できません。お名前を入力してください。')
       nameInputRef.current?.focus()
+      return
+    }
+    if (kind === 'phone' && dayLoadError) {
+      setSubmitError(dayLoadError)
+      return
+    }
+    if (kind === 'phone' && dayLoading) {
+      setSubmitError('選んだ日の空き状況を確認しています。完了してから確定してください。')
       return
     }
     if (kind === 'phone' && (!effectiveStartsAt || !selectedTime)) {
@@ -557,7 +584,7 @@ export default function StoreDeviceIntakeDrawer({
       } else if (isSaveConflict(error)) {
         void reloadDayAvailability(dateYmd).catch(() => {})
         setSubmitError(describeStoreDeviceIntakeConflict(error))
-      } else {
+      } else if (!saveErrors.capture(error)) {
         setSubmitError(describeApiFailure(error, '予約の登録'))
       }
     } finally {
@@ -569,6 +596,7 @@ export default function StoreDeviceIntakeDrawer({
   }
 
   return (
+    <SaveErrorScope errors={saveErrors}>
     <Drawer
       open={open}
       width="intake"
@@ -787,6 +815,24 @@ export default function StoreDeviceIntakeDrawer({
                 <button type="button" className={`${styles.choice} ${styles.choicePicked}`}>
                   {`いま ${nowHm}（すぐ案内）`}
                 </button>
+              ) : dayLoadError ? (
+                <Notice
+                  tone="danger"
+                  role="alert"
+                  message={dayLoadError}
+                  action={
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="compact"
+                      onClick={() => setDayReloadSeq((prev) => prev + 1)}
+                    >
+                      もう一度読み込む
+                    </Button>
+                  }
+                />
+              ) : dayLoading ? (
+                <span className={styles.badgeOptional}>選んだ日の空き状況を読み込んでいます…</span>
               ) : timeSlots.length === 0 ? (
                 <span className={styles.badgeOptional}>この日に受付できる時間枠がありません</span>
               ) : (
@@ -840,25 +886,27 @@ export default function StoreDeviceIntakeDrawer({
               <span>電話番号でLINE友だちを探す</span>
               <span className={styles.badgeOptional}>任意・下4桁でも検索</span>
             </label>
-            <input
-              id="store-device-intake-phone"
-              type="tel"
-              className={styles.textInput}
-              placeholder="例：090-0000-1234 または 下4桁"
-              value={phoneInput}
-              onChange={(event) => {
-                setPhoneInput(event.target.value)
-                if (selectedFriend) {
-                  setSelectedFriend(null)
-                  setSelectedFriendVisits(null)
-                  setNotifyLine(false)
-                  if (nameAutoFilledFromFriend) {
-                    setCustomerName('')
-                    setNameAutoFilledFromFriend(false)
+            <SaveErrorField names={['customerPhone', 'customer_phone']}>
+              <TextField
+                id="store-device-intake-phone"
+                type="tel"
+                className={styles.textInput}
+                placeholder="例：090-0000-1234 または 下4桁"
+                value={phoneInput}
+                onChange={(event) => {
+                  setPhoneInput(event.target.value)
+                  if (selectedFriend) {
+                    setSelectedFriend(null)
+                    setSelectedFriendVisits(null)
+                    setNotifyLine(false)
+                    if (nameAutoFilledFromFriend) {
+                      setCustomerName('')
+                      setNameAutoFilledFromFriend(false)
+                    }
                   }
-                }
-              }}
-            />
+                }}
+              />
+            </SaveErrorField>
             {friends.length > 0 ? (
               <div className={styles.friendList}>
                 {friends.map((friend) => {
@@ -933,20 +981,23 @@ export default function StoreDeviceIntakeDrawer({
                 <span className={styles.badgeOptional}>任意（空欄時はウォークイン）</span>
               )}
             </label>
-            <input
-              ref={nameInputRef}
-              id="store-device-intake-name"
-              type="text"
-              className={`${styles.textInput} ${nameMissingError ? styles.textInputInvalid : ''}`}
-              aria-invalid={nameMissingError || undefined}
-              placeholder={kind === 'walk_in' ? 'お名前（省略時はウォークイン）' : 'お名前を入力'}
-              value={customerName}
-              onChange={(event) => {
-                setCustomerName(event.target.value)
-                setNameAutoFilledFromFriend(false)
-                if (nameMissingError && event.target.value.trim()) setNameMissingError(false)
-              }}
-            />
+            <SaveErrorField names={['customerName', 'customer_name']}>
+              <TextField
+                ref={nameInputRef}
+                id="store-device-intake-name"
+                type="text"
+                invalid={nameMissingError}
+                className={`${styles.textInput} ${nameMissingError ? styles.textInputInvalid : ''}`}
+                aria-invalid={nameMissingError || undefined}
+                placeholder={kind === 'walk_in' ? 'お名前（省略時はウォークイン）' : 'お名前を入力'}
+                value={customerName}
+                onChange={(event) => {
+                  setCustomerName(event.target.value)
+                  setNameAutoFilledFromFriend(false)
+                  if (nameMissingError && event.target.value.trim()) setNameMissingError(false)
+                }}
+              />
+            </SaveErrorField>
             {nameMissingError ? (
               <p className={styles.fieldErrorText}>お名前を入力してください。</p>
             ) : null}
@@ -1037,20 +1088,22 @@ export default function StoreDeviceIntakeDrawer({
                   })}
                 </div>
                 <div className={styles.otherRow}>
-                  <input
-                    type="text"
-                    className={styles.textInput}
-                    aria-label="その他のアレルギー品目"
-                    placeholder="その他の品目を入力"
-                    value={otherAllergyInput}
-                    onChange={(event) => setOtherAllergyInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        addOtherAllergy()
-                      }
-                    }}
-                  />
+                  <SaveErrorField names={['allergies']}>
+                    <TextField
+                      type="text"
+                      className={styles.textInput}
+                      aria-label="その他のアレルギー品目"
+                      placeholder="その他の品目を入力"
+                      value={otherAllergyInput}
+                      onChange={(event) => setOtherAllergyInput(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          addOtherAllergy()
+                        }
+                      }}
+                    />
+                  </SaveErrorField>
                   <Button type="button" variant="secondary" onClick={addOtherAllergy}>
                     追加
                   </Button>
@@ -1066,5 +1119,6 @@ export default function StoreDeviceIntakeDrawer({
         </div>
       </div>
     </Drawer>
+    </SaveErrorScope>
   )
 }

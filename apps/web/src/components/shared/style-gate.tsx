@@ -11,7 +11,8 @@ import { useAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { ApiError } from '@/lib/api'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
-import { useIsStoreDevice, useStaffIdentityLoad } from '@/lib/staff-role'
+import { useStaffIdentityLoad } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 import { styleTerm } from '@/lib/terms'
 
 export type StyleRoute = {

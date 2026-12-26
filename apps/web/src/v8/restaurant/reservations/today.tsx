@@ -4,7 +4,7 @@ import ErrorCountBadge from '@/components/shared/error-count-badge'
 import { useSideRail } from '@/components/shared/use-side-rail'
 import rail from '@/components/shared/today-check-rail.module.css'
 import type { FloorTableLiveState } from '@/components/shared/restaurant-floor-map'
-import { useIsStoreDevice } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 import { computeStoreDeviceFreeTables } from './store-device-detail-drawer'
 import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
@@ -588,7 +588,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                 {next ? <><div className={styles.nextBox}>
                   <p className={styles.nextName}>{`${withHonorific(next.customer_name)}・${next.guest_count}名`}</p>
                   <p className={styles.nextMeta}>{`${nextOtherDay ? `${mdWeek(new Date(next.starts_at))} ` : ''}${hm(next.starts_at)}〜${hm(next.ends_at)}・${next.table_id ? tableById.get(next.table_id)?.code ?? next.table_label : '未配席'}・${shortCourse(next.course_name)}`}</p>
-                </div><div className={styles.nextActions}><ReservationSource value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
+                </div><div className={styles.nextActions} data-next-actions=""><ReservationSource value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
               </DisclosureItem>
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
                 <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>

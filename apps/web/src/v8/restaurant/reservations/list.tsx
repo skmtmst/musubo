@@ -1,7 +1,8 @@
 'use client'
 
 import { compareInstant } from '@/lib/instant-order'
-import { useIsStoreDevice, useStaffRole } from '@/lib/staff-role'
+import { useStaffRole } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { useState, type ReactNode } from 'react'

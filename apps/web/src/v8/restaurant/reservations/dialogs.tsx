@@ -18,7 +18,7 @@ import { DialogField, DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/p
 import { QuietError, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { INACTIVE_STATUSES, hm, isHold, maskPhone, pad2 } from './format'
 import styles from './reservations.module.css'
-import { useIsStoreDevice } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 import {
   clearStoreDeviceOperator,
   getStoreDeviceOperator,

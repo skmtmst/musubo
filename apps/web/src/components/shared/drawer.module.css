@@ -423,17 +423,6 @@ html:root .panel[data-width='hours'] .close:not(:focus-visible) { outline-color:
 
 /* 店舗共用端末（StoreDeviceShell が付与）ではポータル引き出しの題・余白・閉じる操作・入力・文字を44px/14px基準にそろえる。PCには一切当たらない。 */
 html:root[data-store-device='true'] .panel {
-  --control-h: 44px;
-  --tpl-field-h: 44px;
-  --detail-title-size: 20px;
-  --text-nano: 14px;
-  --text-micro: 14px;
-  --text-caption: 14px;
-  --text-label: 14px;
-  --text-body: 15px;
-  --text-callout: 15px;
-  --polish-text-support: 14px;
-  --tpl-badge-h: 24px;
   border-radius: 16px 0 0 16px;
 }
 html:root[data-store-device='true'] .panel[data-width='editor'] {

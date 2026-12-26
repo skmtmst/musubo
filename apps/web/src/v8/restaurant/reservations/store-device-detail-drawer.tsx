@@ -974,6 +974,8 @@ export default function StoreDeviceDetailDrawer({
                       <Button
                         type="button"
                         variant="secondary"
+                        busy={revealingPhone}
+                        busyLabel="取得中…"
                         disabled={busy || waitingForReload || revealingPhone}
                         lockedReason={writeLockedReason ?? undefined}
                         data-store-device-phone-slot=""
@@ -988,7 +990,7 @@ export default function StoreDeviceDetailDrawer({
                           )
                         }}
                       >
-                        {revealingPhone ? '取得中…' : '10秒だけ表示'}
+                        10秒だけ表示
                       </Button>
                     ) : null}
                   </>

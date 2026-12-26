@@ -7,7 +7,7 @@ import PagePending from '@/components/templates/page-pending'
 import { api } from '@/lib/api'
 import { savedLineRegistrationAccount } from '@/lib/line-account-entry'
 import { decideRootLanding, musuboOnboardingResumePath } from '@/lib/hq-navigation'
-import { useIsStoreDevice } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 
 export default function RootLandingGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
