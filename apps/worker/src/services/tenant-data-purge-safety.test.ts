@@ -186,6 +186,36 @@ describe('退会後の削除が、残す物を壊さない', () => {
     expect([...objects]).toEqual([]);
   });
 
+  test('読んだ鍵と行の値が合わず1行も消せない時は、同じ所を回り続けずにその回を止める', async () => {
+    seedTenant('ended');
+    // 文字でない値の鍵は、読んだ値と行の値を突き合わせても一致しない。
+    sqlite.raw.prepare('INSERT INTO imagemap_images (id, line_account_id, r2_key, created_at) VALUES (?, ?, ?, ?)')
+      .run('im-bin', 'acc-ended', Buffer.from('imagemaps/bin.png'), NOW);
+
+    // 回り続けた時に試験が止まらなくならないよう、流した文の数に天井を付けて数える。
+    let prepared = 0;
+    const counted = new Proxy(sqlite.db, {
+      get(target, prop, receiver) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            prepared += 1;
+            if (prepared > 20_000) throw new Error('too many statements');
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+    const result = await processTenantDataPurge({ DB: counted, IMAGES: bucket(new Set()) }, { now: NOW });
+
+    expect(prepared).toBeLessThan(5_000);
+    expect(result.completed).toBe(0);
+    expect(count('imagemap_images')).toBe(1);
+    expect(count('tenants', "id = 'ended' AND data_purged_at IS NULL")).toBe(1);
+  }, 10_000);
+
   test('ほかの統括がまだ使う画像は消さず、最後に使う行が消える時に消す', async () => {
     seedTenant('ended');
     seedTenant('active', { planStatus: 'active', anchor: null });
