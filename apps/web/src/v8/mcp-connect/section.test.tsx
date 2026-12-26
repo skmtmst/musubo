@@ -144,7 +144,10 @@ it('対象アカウントが分からない時は選択中のアカウントで�
 it('オーナーは接続を作れ、鍵は 1 回だけ出て、閉じる前に確かめる', async () => {
   await open()
   expect(screen.getByText('読む＋下書きを作る')).toBeTruthy()
+  // ログインでつなぐのが基本。鍵の窓へは「そのほかの AI」から進む。
   fireEvent.click(screen.getByRole('button', { name: '接続を作る' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: /そのほかの AI/ }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '鍵を作る' }))
   const dialog = screen.getByRole('dialog')
   for (const word of ['読むだけ', '読む＋下書きを作る', '読む＋下書き＋送る依頼']) expect(within(dialog).getByText(word)).toBeTruthy()
   fireEvent.change(within(dialog).getByLabelText(/名前/), { target: { value: 'Claude（Kenta）' } })

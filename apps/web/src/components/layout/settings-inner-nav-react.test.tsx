@@ -6,7 +6,7 @@ import type { StaffMember } from '@line-crm/shared'
  *
  *   - 絵の並び（会社とロゴは API ができるまで出さない）
  *   - いま使わないマニュアルの対応表・ファイルの安全確認はメニューに出さない
- *   - EC連携は出し、専用のLINE通知は共通メニューに出さない
+ *   - EC連携・メール・SNS連携・予約サイトは「連携」1つにまとめ、専用のLINE通知は共通メニューに出さない
  *   - いまの画面が選ばれた形になる
  *   - 見るだけの人には、見られる画面だけ出す（左のメニューと同じ決まり）
  */
@@ -75,41 +75,39 @@ describe('★V8 設定の中のメニュー', () => {
   afterEach(() => { cleanup(); vi.unstubAllEnvs() })
 
   it('WEB252: 切替先が読込中なら前の機能を出さず、設定保存後に再取得する', async () => {
+    fixture.visibility.mockResolvedValue({ success: true, data: { features: { multi_store_hierarchy: true } } })
     const view = render(<SettingsInnerNav />)
-    await waitFor(() => expect(view.queryByText('EC連携')).toBeTruthy())
+    await waitFor(() => expect(view.queryByText('プール管理')).toBeTruthy())
     fixture.visibility.mockReturnValue(new Promise(() => {}))
     fixture.accountId = 'account-2'
     view.rerender(<SettingsInnerNav />)
-    expect(view.queryByText('EC連携')).toBeNull()
+    expect(view.queryByText('プール管理')).toBeNull()
     await waitFor(() => expect(fixture.visibility.mock.calls.length).toBe(2))
-    fixture.visibility.mockResolvedValue({ success: true, data: { features: { ec_commerce: true } } })
+    fixture.visibility.mockResolvedValue({ success: true, data: { features: { multi_store_hierarchy: true } } })
     act(() => window.dispatchEvent(new CustomEvent('line-harness:feature-settings-updated', { detail: { accountId: 'account-2' } })))
     await waitFor(() => expect(fixture.visibility.mock.calls.length).toBe(3))
-    await waitFor(() => expect(view.queryByText('EC連携')).toBeTruthy())
+    await waitFor(() => expect(view.queryByText('プール管理')).toBeTruthy())
   })
 
-  it('EC用途だけにEC連携を表示し、アカウント切替と直URLでも非ECには出さない', async () => {
+  // 12/26 Masato 承認（連携 v04）：EC連携・メール・SNS連携・予約サイト・グルメ媒体は「連携」1つにまとめた。
+  it.each(['ec', 'restaurant', 'standard', 'salon', null])('%s の店でも、つなぐ物の入口は「連携」1つだけ', async (style) => {
+    fixture.style = style
     const view = render(<SettingsInnerNav />)
-    await waitFor(() => expect(view.queryByRole('link', { name: 'EC連携' })).toBeTruthy())
+    await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
+    expect(view.getByRole('link', { name: '連携' }).getAttribute('href')).toBe('/settings/connections')
+    for (const name of ['EC連携', 'メール・SNS連携', '予約サイト・グルメ媒体', 'デリバリー連携']) expect(view.queryByRole('link', { name })).toBeNull()
+  })
 
-    fixture.accountId = 'account-2'
-    fixture.style = 'restaurant'
-    fixture.pathname = '/ec-commerce'
-    view.rerender(<SettingsInnerNav />)
-    expect(view.queryByRole('link', { name: 'EC連携' })).toBeNull()
-
-    fixture.style = 'standard'
-    view.rerender(<SettingsInnerNav />)
-    expect(view.queryByRole('link', { name: 'EC連携' })).toBeNull()
-
-    fixture.style = 'ec'
-    fixture.styleSelected = false
-    view.rerender(<SettingsInnerNav />)
-    expect(view.queryByRole('link', { name: 'EC連携' })).toBeNull()
+  it.each(['/settings/connections', '/settings/sns', '/settings/booking-media', '/settings/ai-connect', '/settings/delivery', '/ec-commerce'])('%s を開いている間は「連携」だけを選ばれた形にする', async (pathname) => {
+    fixture.pathname = pathname
+    const view = render(<SettingsInnerNav />)
+    await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
+    expect(view.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual(['連携'])
+    expect(isSettingsAreaPath(pathname)).toBe(true)
   })
 
   // 2026-10-06：設定の板（ ほか 8 枚）の並びへ。見出し「設定」・印つき・プール管理あり・「専用」の小見出しなし。
-  it('EC用途の設定の並びにEC連携を出し、飲食店専用項目は出さない', async () => {
+  it('設定の並びは、連携を末尾に置く', async () => {
     fixture.visibility.mockResolvedValue({
       success: true,
       data: { features: { ec_commerce: true, line_notifications: true, multi_store_hierarchy: true } },
@@ -125,9 +123,7 @@ describe('★V8 設定の中のメニュー', () => {
       'ユーザー管理',
       '機能設定',
       // 運用状態は、運営が代理で入っている時だけ出す（下の専用の試験）。
-      'EC連携',
-      // 提案 E-6：今ある絵の並びを動かさないよう末尾に足した
-      'メール・SNS連携',
+      '連携',
     ])
     expect(view.getByText('設定')).toBeTruthy()
     expect(view.queryByText('専用')).toBeNull()
@@ -145,27 +141,6 @@ describe('★V8 設定の中のメニュー', () => {
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
     expect(view.queryByRole('link', { name: 'LINEアカウント' })).toBeNull()
     expect(view.getByRole('link', { name: '機能設定' })).toBeTruthy()
-  })
-
-  // 飲食店の設定どうしを往復でき、現在地だけを選択表示する。
-  it.each(['/settings/customer-look', '/settings', '/settings/sns', '/settings/delivery'])('飲食店は %s の設定メニューから予約サイト・グルメ媒体へ進める', async (pathname) => {
-    fixture.pathname = pathname
-    fixture.style = 'restaurant'
-    vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true')
-    const view = render(<SettingsInnerNav />)
-    await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
-    expect(view.getByRole('link', { name: '予約サイト・グルメ媒体' }).getAttribute('href')).toBe('/settings/booking-media')
-    // デリバリー連携はまだ使わないので、どの画面を開いていても一覧に出さない。
-    expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
-    expect(view.getAllByRole('link').slice(-1)).toEqual([view.getByRole('link', { name: '予約サイト・グルメ媒体' })])
-  })
-
-  it('本番でも飲食店の設定の入口を残す', async () => {
-    fixture.style = 'restaurant'
-    const view = render(<SettingsInnerNav />)
-    await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
-    expect(view.getByRole('link', { name: '予約サイト・グルメ媒体' }).getAttribute('href')).toBe('/settings/booking-media')
-    expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
   })
 
   it('飲食店以外とスタイル未取得では予約サイト・グルメ媒体とデリバリー連携を表示しない', async () => {
@@ -196,17 +171,6 @@ describe('★V8 設定の中のメニュー', () => {
     expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
   })
 
-  it('メール・SNS連携の画面でも現在地だけを示す', async () => {
-    fixture.pathname = '/settings/sns'
-    fixture.visibility.mockResolvedValue({ success: true, data: { features: {} } })
-    const view = render(<SettingsInnerNav />)
-    await waitFor(() => expect(view.queryByRole('link', { name: 'メール・SNS連携' })).toBeTruthy())
-    expect(view.getByRole('link', { name: 'メール・SNS連携' }).getAttribute('aria-current')).toBe('page')
-    expect(view.getByRole('link', { name: '機能設定' }).getAttribute('aria-current')).toBeNull()
-    expect(view.queryByRole('link', { name: 'マニュアルの対応表' })).toBeNull()
-    expect(view.queryByRole('link', { name: 'ファイルの安全確認' })).toBeNull()
-  })
-
   it('LINE通知は直接開いた画面でも共通の設定メニューに出さない', async () => {
     const view = render(<SettingsInnerNav />)
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
@@ -228,7 +192,7 @@ describe('★V8 設定の中のメニュー', () => {
     expect(view.queryByRole('link', { name: 'ファイルの安全確認' })).toBeNull()
     expect(nav.querySelector('ul ul')).toBeNull()
     const active = view.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.getAttribute('href'))
-    expect(active).toEqual(pathname === '/settings' || pathname === '/settings/sns' ? [pathname] : [])
+    expect(active).toEqual(pathname === '/settings' ? [pathname] : pathname === '/settings/sns' ? ['/settings/connections'] : [])
     expect(parent.getAttribute('aria-current')).toBe(pathname === '/settings' ? 'page' : null)
   })
 

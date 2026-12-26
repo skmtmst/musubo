@@ -88,3 +88,6 @@ button.row {
   .row { padding-inline: 0; }
   .name { font-size: var(--text-label); }
 }
+
+/* 読み込み中は、ボタンの場所だけを空けて、出た時に行が動かないようにする。 */
+.loading { flex: none; width: 64px; height: 36px; }

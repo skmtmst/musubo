@@ -37,7 +37,7 @@ import { formatDate } from '@/lib/format'
 import { API_URL } from '@/lib/api/transport/session'
 import AiConnectGuideDialog from './guide-dialog'
 import { MCP_STEP_UP, mcpApi, type McpConnection, type McpIssued, type McpLevel } from './api'
-import { EXPIRY_OPTIONS, LEVEL_LABEL, mcpLevelLabel, LEVEL_NOTE, connectionState } from './words'
+import { AI_APPS, EXPIRY_OPTIONS, LEVEL_LABEL, mcpLevelLabel, LEVEL_NOTE, connectionState } from './words'
 import { useMcpPermissions, currentMcpPermissions, captureMcpCreation } from './write-access'
 export { useMcpPermissions } from './write-access'
 import styles from './section.module.css'
@@ -48,16 +48,22 @@ const LEVELS: McpLevel[] = ['read', 'draft', 'send_request']
 const day = (value: string | null) => formatDate(value, { style: 'list-day', fallback: '—' })
 const used = (value: string | null) => formatDate(value, { style: 'list', fallback: value ? '—' : 'まだ使っていません' })
 
-export default function McpConnectionsSection({ place = 'webhooks' }: {
+export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
   /** 置く画面。設定では題を「つないでいる AI」にし、ページの題と重ねない。 */
   place?: 'webhooks' | 'settings'
+  /** 「連携」の一覧で選んだ AI（claude・chatgpt）。 */
+  chosen?: string | null
 } = {}) {
   const { selectedAccountId, selectedAccount, accounts } = useAccount()
   const permissions = useMcpPermissions()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [menuId, setMenuId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  // 「連携」の一覧で AI を選んで来た時は、その AI のつなぎ方をすぐ開く。
+  const chosenApp = AI_APPS.find((item) => item.value === chosen)?.value
   const [guideOpen, setGuideOpen] = useState(false)
+  const canCreate = permissions.create
+  useEffect(() => { if (chosenApp && canCreate) setGuideOpen(true) }, [chosenApp, canCreate])
   const [issued, setIssued] = useState<McpIssued | null>(null)
   const [stopTarget, setStopTarget] = useState<McpConnection | null>(null)
   const [rotateTarget, setRotateTarget] = useState<McpConnection | null>(null)
@@ -192,6 +198,7 @@ export default function McpConnectionsSection({ place = 'webhooks' }: {
       <AiConnectGuideDialog
         open={guideOpen}
         url={`${API_URL}/mcp`}
+        initialApp={chosenApp}
         onMakeKey={() => { setGuideOpen(false); setCreateOpen(true) }}
         onClose={() => setGuideOpen(false)}
       />

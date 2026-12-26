@@ -5,8 +5,8 @@ import Card, { CardHeader } from '@/components/shared/card'
 import type { ConnectionGenre, ConnectionService } from './catalog'
 import styles from './connections.module.css'
 
-/** on=つながっている、started=途中、paused=解除している、off=まだ、unknown=読めなかった。 */
-export type ConnectionState = 'on' | 'started' | 'paused' | 'off' | 'unknown'
+/** on=つながっている、started=途中、paused=解除している、off=まだ、unknown=読めなかった、loading=読み込み中。 */
+export type ConnectionState = 'on' | 'started' | 'paused' | 'off' | 'unknown' | 'loading'
 
 const GENERIC = { mail: Mail } as const
 
@@ -46,9 +46,10 @@ function Row({ service, state, onOpen, onReload, lockedReason }: { service: Conn
     <div className={styles.row}>
       <ServiceIcon service={service} />
       <Words service={service} />
-      {site
-        ? <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} lockedReason={state === 'unknown' ? undefined : lockedReason} onClick={() => state === 'unknown' ? onReload() : onOpen(site)}>{LABEL[state]}</Button>
-        : <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} href={href}>{LABEL[state]}</Button>}
+      {state === 'loading' ? <span className={styles.loading} role="status" aria-label={`${service.name}：読み込み中`} />
+        : state === 'unknown' ? <Button size="compact" aria-label={`${service.name}：${LABEL.unknown}`} onClick={onReload}>{LABEL.unknown}</Button>
+          : site ? <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} lockedReason={lockedReason} onClick={() => onOpen(site)}>{LABEL[state]}</Button>
+            : <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} href={href}>{LABEL[state]}</Button>}
     </div>
   )
 }
@@ -60,7 +61,7 @@ export default function ConnectionList({ genres, states, ...actions }: { genres:
       <CardHeader title={genre.title} />
       <ul className={styles.rows}>
         {genre.services.map((service) => (
-          <li key={service.key}><Row service={service} state={states[service.key] ?? 'off'} {...actions} /></li>
+          <li key={service.key}><Row service={service} state={states[service.key] ?? 'loading'} {...actions} /></li>
         ))}
       </ul>
     </Card>

@@ -9,14 +9,16 @@ import { AI_APPS, CONNECT_STEPS, KEY_STEPS, type AiApp } from './words'
 import styles from './section.module.css'
 
 /** つなぎ方の案内。Claude と ChatGPT は URL を貼ってログインするだけ。ほかの AI は鍵を作る窓へ進む。 */
-export default function AiConnectGuideDialog({ open, url, onMakeKey, onClose }: {
+export default function AiConnectGuideDialog({ open, url, initialApp = 'claude', onMakeKey, onClose }: {
   open: boolean
+  /** 最初に選んでおく AI。「連携」の一覧で選んだ物。 */
+  initialApp?: AiApp
   url: string
   onMakeKey: () => void
   onClose: () => void
 }) {
-  const [app, setApp] = useState<AiApp>('claude')
-  useEffect(() => { if (open) setApp('claude') }, [open])
+  const [app, setApp] = useState<AiApp>(initialApp)
+  useEffect(() => { if (open) setApp(initialApp) }, [open, initialApp])
   const steps = app === 'other' ? KEY_STEPS : CONNECT_STEPS[app]
   return (
     <Dialog

@@ -19,7 +19,7 @@ const EXAMPLES = [
 ] as const
 
 /** 設定 › AI とつなぐ。外部連携の画面と同じ接続の一覧を、設定からも開けるようにする。 */
-export default function AiConnectSettings() {
+export default function AiConnectSettings({ chosen }: { chosen?: string | null }) {
   usePageTitle('AI とつなぐ')
   usePageCrumbs(CONNECTION_CRUMBS)
   const role = useStaffRole()
@@ -40,7 +40,7 @@ export default function AiConnectSettings() {
             ))}
           </ul>
         </Card>
-        <McpConnectionsSection place="settings" />
+        <McpConnectionsSection place="settings" chosen={chosen} />
       </div>
     </SettingsPage>
   )
