@@ -21,8 +21,8 @@
 ]},
 {"screens":["/chats","/friends/detail","/restaurant-test/menu/edit"],"buttons":[
 {"id":"bc1e7c92d31","revision":"8a8c7bfd","label":"選んで足す","place":"アレルギーの欄（受信箱と友だちの詳細の顧客情報・料理の編集）","what":"アレルギーを一覧から選んで足す窓を開きます。","after":"「アレルギーを選ぶ」の窓が出ます。選んだあと、画面の保存が要ります。","undo":"戻せる"},
-{"id":"b9d2b575306","revision":"200e7103","label":"候補に足す","place":"アレルギーを選ぶ窓（管理者とオーナー）","what":"書いた言葉を、このお店の共通のアレルギーの候補に足します。","after":"すぐに保存されます。まだ選んだことにはならないので、一覧で選びます。","undo":"一部だけ戻せる","reach":"お客さまの画面が変わる","warning":"足した候補は、友だち情報や回答フォームにもすぐに表示されます。"},
-{"id":"b0b97e07eef","revision":"200e7103","label":"この項目にだけ足す","place":"アレルギーを選ぶ窓（スタッフ）","what":"書いた言葉を、この項目だけで使う候補に足します。","after":"共通の候補には入りません。一覧で選んで決めると入ります。","undo":"戻せる"}
+{"id":"b9d2b575306","revision":"85959e96","label":"候補に足す","place":"アレルギーを選ぶ窓（管理者とオーナー）","what":"書いた言葉を、このお店の共通のアレルギーの候補に足します。","after":"すぐに保存されます。まだ選んだことにはならないので、一覧で選びます。","undo":"一部だけ戻せる","reach":"お客さまの画面が変わる","warning":"足した候補は、友だち情報や回答フォームにもすぐに表示されます。"},
+{"id":"b0b97e07eef","revision":"85959e96","label":"この項目にだけ足す","place":"アレルギーを選ぶ窓（スタッフ）","what":"書いた言葉を、この項目だけで使う候補に足します。","after":"共通の候補には入りません。一覧で選んで決めると入ります。","undo":"戻せる"}
 ]},
 {"screens":["/hq/attention"],"buttons":[
 {"id":"b85c414e10b","revision":"0b402792","label":"〇 件","place":"統括の「対応が要るもの」の表","what":"そのお店の、対応が要る物の一覧を開きます。","after":"お店を切り替えて、その数の中身が出る画面へ移ります。"}
@@ -209,7 +209,7 @@
 {"screens":["/hq/members","/staff/new"],"buttons":[
 {"id":"bfa1bbd4e02","revision":"7263f6e7","label":"〇を外す","place":"ユーザー管理（招待）","what":"招待を送るメールアドレスを、欄から外します。","after":"すぐに空になります。招待はまだ送っていません。","undo":"戻せる"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners/project","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webhooks/ai-log","/webinars"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners/project","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/settings/ai-connect","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webhooks/ai-log","/webinars"],"buttons":[
 {"id":"b5303c454d7","revision":"c090c1e5","label":"条件を外す","place":"一覧（条件に合う物がない時）","what":"一覧の検索や絞り込みを外して、全部並べます。","after":"一覧の中身や、保存した条件は消えません。"}
 ]},
 {"screens":"*","buttons":[
@@ -406,7 +406,8 @@
 {"id":"bf5a7ad7d5e","revision":"e1249ab8","label":"登録メディアから選択する","place":"画像やファイルを入れる枠","what":"前に登録した画像やファイルから選びます。","after":"登録メディアの窓が出ます。選んだあと、画面の保存が要ります。","undo":"戻せる"},
 {"id":"b6a7278cb44","revision":"35a214de","label":"差し替える（リッチメニューでは「選び直す」）","place":"画像やファイルを入れる枠","what":"入れた画像やファイルを、別の物に替えます。","after":"手元のファイルを選ぶ窓が出ます。","undo":"戻せる"},
 {"id":"b654e3d3cd1","revision":"3c21aa6e","label":"範囲を調整する","place":"リッチメニューの作成・編集の画像の枠","what":"入れた画像の、どこを使うかを選び直します。","after":"枠で範囲を選ぶ欄が開きます。「この範囲で使う」で決まります。","undo":"戻せる"},
-{"id":"ba6529a8aac","revision":"62fa7712","label":"削除する","place":"画像や動画を入れる欄","what":"入れた画像や動画を、欄から外します。","after":"確認の窓は出ず、すぐに外れます。保存するまでは決まりません。","undo":"戻せる"}
+{"id":"ba6529a8aac","revision":"62fa7712","label":"削除する","place":"画像や動画を入れる欄","what":"入れた画像や動画を、欄から外します。","after":"確認の窓は出ず、すぐに外れます。保存するまでは決まりません。","undo":"戻せる"},
+{"id":"bba437be64f","revision":"38bdc86a","label":"〇を選ぶ（〇は画像・動画・音声・ファイル）","alias":"〇を選ぶ","place":"画像や動画などを入れる枠の中","what":"入れるファイルを選びます。","after":"このパソコンか、登録メディアから選ぶ窓が開きます。"}
 ]},
 {"screens":["/broadcasts","/broadcasts/new","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/restaurant-test/line-followup"],"buttons":[
 {"id":"b5266802f2b","revision":"959d2cad","label":"音声を停止する","place":"メッセージを作る欄（音声）","what":"試しに聞いている音声を止めます。","after":"すぐに止まります。何も送りません。","undo":"戻せる"},
@@ -433,6 +434,7 @@
 ]},
 {"screens":["/","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/restaurant-test/dashboard","/restaurant-test/reservations","/rich-menus/edit","/rich-menus/new"],"buttons":[
 {"id":"bc549577214","revision":"5274a114","label":"「〇」を外す","place":"いくつも選べる欄","what":"選んだ物から、それだけを外します。","after":"すぐに外れます。物そのものは消えません。","undo":"戻せる"},
+{"id":"bd3317585be","revision":"6174e88c","label":"残り〇件を表示","place":"いくつも選べる欄（タグなど）の、選んだ物の横","what":"入り切らずに隠れている、選んだ物も見られるように、一覧を開きます。","after":"開くだけです。選んだ物は変わりません。"},
 {"id":"b2d4e5d8131","revision":"fa0aa7cc","label":"すべて外す","place":"いくつも選べる欄","what":"選んだ物を、すべて外します。","after":"すぐに外れます。物そのものは消えません。","undo":"戻せる"},
 {"id":"b7b3702d1d9","revision":"46b2d547","label":"「〇」を候補に追加（スタッフは「その他：〇」として追加）","alias":"「〇」を新しく作る","place":"飲食店の予約の登録のアレルギーの欄","what":"打ったアレルギーを足して、この予約で選びます。","after":"管理者の時は共通の候補にもすぐ保存されます。スタッフの時はこの予約だけです。","undo":"一部だけ戻せる"}
 ]},

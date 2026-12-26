@@ -28,7 +28,7 @@ export const EXPIRY_OPTIONS = [
   { value: '365', label: '期限：365 日' },
 ]
 
-export function connectionState(connection: McpConnection): { label: string; tone: StatusBadgeTone } {
+export function connectionState(connection: Pick<McpConnection, 'status' | 'previousKeyExpiresAt'>): { label: string; tone: StatusBadgeTone } {
   if (connection.status === 'stopped') return { label: '止めた', tone: 'neutral' }
   if (connection.status === 'expired') return { label: '期限切れ', tone: 'danger' }
   if (connection.status !== 'active') return { label: '状態を確認できません', tone: 'neutral' }
@@ -51,6 +51,8 @@ export function callLabel(kind: McpCallKind, result: McpCallResult): { label: st
 export const CALL_FILTER_OPTIONS = [
   { value: '', label: 'したこと：すべて' },
   { value: 'read', label: '読んだ' },
+  { value: 'input', label: '入力（未保存）' },
+  { value: 'saved', label: '入力→人が保存' },
   { value: 'draft', label: '下書きを作った' },
   { value: 'send_request', label: '送る依頼（承認待ち）' },
   { value: 'refused', label: '断った' },
@@ -73,3 +75,16 @@ export function mcpPermissions(role: string | null, impersonating: boolean): Mcp
   if (impersonating) return { see: true, create: false, stop: true, viewer: false }
   return { see: true, create: role === 'owner', stop: role === 'owner' || role === 'admin', viewer: false }
 }
+
+/** つなぎ方の選び方。Claude と ChatGPT はログイン、ほかは鍵でつなぐ。 */
+export type AiApp = 'claude' | 'chatgpt' | 'other'
+export const AI_APPS: ReadonlyArray<{ value: AiApp; title: string; note: string }> = [
+  { value: 'claude', title: 'Claude', note: 'アプリでも、パソコンでも' },
+  { value: 'chatgpt', title: 'ChatGPT', note: '契約しているプランによっては使えません' },
+  { value: 'other', title: 'そのほかの AI', note: 'URL と鍵でつなぎます' },
+]
+export const CONNECT_STEPS: Record<Exclude<AiApp, 'other'>, readonly [string, string, string]> = {
+  claude: ['Claude の［設定］→［コネクタ］を開き、［カスタムコネクタを追加］を押す（英語なら Add custom connector）', 'この URL を貼る', 'musubo のログイン画面が開いたら、アカウントを選んで［つなぐ］を押す'],
+  chatgpt: ['ChatGPT の［設定］→［アプリとコネクタ］を開き、新しく作る', 'この URL を貼る', 'musubo のログイン画面が開いたら、アカウントを選んで［つなぐ］を押す'],
+}
+export const KEY_STEPS = ['下の［鍵を作る］を押す。URL と鍵が 1 回だけ出る', '使っている AI の設定に、URL と鍵を貼る', '数を読む・配信の下書きを作ることができる。画面に入力することはできない'] as const

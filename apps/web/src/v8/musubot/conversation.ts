@@ -1,11 +1,14 @@
 import type { Answer } from './answers/answer-types'
 import { answerKey, answerTitle } from './answers/answer-types'
+import { TOPICS, type Topic } from './answers/topics'
 
 export type ChatAction =
   | { type: 'pick'; answer: Answer; others: Answer[] }
   | { type: 'solved' }
   | { type: 'unsolved'; answer: Answer; others: Answer[] }
-  | { type: 'contact' }
+  /** 見せた物の中に無い。`question` があれば、何の話かを聞く。 */
+  | { type: 'none-of-these'; question?: string; shown: Answer[] }
+  | { type: 'topic'; topic: Topic; question: string; shown: Answer[] }
   | { type: 'open-inquiry' }
   | { type: 'go'; href: string }
 
@@ -35,6 +38,9 @@ export type NewMessage = Omit<ChatMessage, 'id'>
 
 const SOLVED = { label: '解決した', action: { type: 'solved' } } as const
 const UNSOLVED_LABEL = 'まだ解決しない'
+const NONE_LABEL = 'どれもちがう'
+/** 話の進め方のために押した物。聞いたことには数えない。 */
+const MOVES = new Set([UNSOLVED_LABEL, NONE_LABEL, ...TOPICS.map((topic) => topic.label)])
 
 /** 次の言葉が来たら、前の選ぶ物は片付ける（古い問いに後から答えられないようにする）。 */
 export function addMessages(current: readonly ChatMessage[], added: readonly NewMessage[]): ChatMessage[] {
@@ -48,13 +54,13 @@ export function addMessages(current: readonly ChatMessage[], added: readonly New
 export const pickOption = (answer: Answer, others: Answer[]): ChatOption => ({ label: answerTitle(answer), action: { type: 'pick', answer, others } })
 
 /** 答えの後に続ける物。 */
-export function answerMessages(answer: Answer, others: Answer[], elsewhere: { href: string; feature: string } | null): NewMessage[] {
+export function answerMessages(answer: Answer, others: Answer[], elsewhere: { href: string; name: string } | null): NewMessage[] {
   const next: NewMessage[] = [{ from: 'bot', answer }]
   const options: ChatOption[] = [
     SOLVED,
     { label: 'まだ解決しない', action: { type: 'unsolved', answer, others } },
   ]
-  if (elsewhere) next.push({ from: 'bot', options: [{ label: `「${elsewhere.feature}」の画面を開く`, action: { type: 'go', href: elsewhere.href } }] })
+  if (elsewhere) next.push({ from: 'bot', options: [{ label: `「${elsewhere.name}」の画面を開く`, action: { type: 'go', href: elsewhere.href } }] })
   next.push({ from: 'bot', options, pair: true })
   return next
 }
@@ -70,6 +76,12 @@ export function chooseMessages(text: string, candidates: readonly Answer[], last
   return [{ from: 'bot', text, options: [...options, last] }]
 }
 
+/** 言葉だけでは決まらない時に、何の話かを選んでもらう。 */
+export function topicMessages(text: string, question: string, shown: Answer[]): NewMessage[] {
+  const topics = TOPICS.map((topic): ChatOption => ({ label: topic.label, action: { type: 'topic', topic, question, shown } }))
+  return [{ from: 'bot', text, options: [...topics, { label: 'どれもちがう', action: { type: 'none-of-these', shown } }], pair: true }]
+}
+
 const SUBJECT_MAX = 100
 const BODY_MAX = 4000
 
@@ -81,7 +93,7 @@ export function inquiryFrom(screenName: string, messages: readonly ChatMessage[]
     if (message.answer) return [`出た答え：${answerTitle(message.answer)}（解決せず）`]
     if (message.from === 'bot') return message.report ? [message.report] : []
     const words = message.report ?? message.text
-    if (!words || words === UNSOLVED_LABEL) return []
+    if (!words || MOVES.has(words)) return []
     asked.push(words)
     return [`聞いたこと：${words}`]
   })

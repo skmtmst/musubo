@@ -1,0 +1,5 @@
+{"sources":[
+{"screens":["/ai-input"],"buttons":[
+{"id":"bb4735eb7ee","revision":"f9cc2565","label":"閉じる","place":"「この入力は開けません」の窓","what":"窓を閉じます。","after":"musubo の最初の画面へ移ります。何も保存されません。"}
+]}
+]}

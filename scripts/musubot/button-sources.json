@@ -23,6 +23,7 @@
   ],
   "app-broadcasts": [
     "app/broadcasts/detail/broadcast-recipients.tsx",
+    "app/broadcasts/detail/broadcast-retry-dialog.tsx",
     "app/broadcasts/detail/page.tsx",
     "app/broadcasts/new/page.tsx",
     "app/broadcasts/reserved/page.tsx"
@@ -92,7 +93,8 @@
     "components/store-selection-gate.tsx",
     "components/tenant-suspended.tsx",
     "components/trust-current-login.tsx",
-    "components/unfamiliar-login-notice.tsx"
+    "components/unfamiliar-login-notice.tsx",
+    "components/unselected-booking-detail-gate.tsx"
   ],
   "components-accounts": [
     "components/accounts/account-edit-modal.tsx",
@@ -168,6 +170,7 @@
     "components/identity/identity-decision-dialog.tsx"
   ],
   "components-layout": [
+    "components/layout/connection-crumbs.ts",
     "components/layout/scrollable-tabs.tsx",
     "components/layout/settings-inner-nav.tsx",
     "components/layout/sidebar-version.tsx",
@@ -409,6 +412,9 @@
     "v8/affiliates/payment-dialogs.tsx",
     "v8/affiliates/payment.tsx",
     "v8/affiliates/report.tsx"
+  ],
+  "v8-ai-input": [
+    "v8/ai-input/open.tsx"
   ],
   "v8-ai-reply": [
     "v8/ai-reply/ai-mode-band.tsx",
@@ -808,6 +814,8 @@
     "v8/login/two-factor-setup.tsx"
   ],
   "v8-mcp-connect": [
+    "v8/mcp-connect/consent.tsx",
+    "v8/mcp-connect/guide-dialog.tsx",
     "v8/mcp-connect/log.tsx",
     "v8/mcp-connect/section.tsx"
   ],
@@ -861,6 +869,7 @@
     "v8/nen-members/lifetime.tsx",
     "v8/nen-members/list.tsx",
     "v8/nen-members/members.tsx",
+    "v8/nen-members/rank-save-dialog.tsx",
     "v8/nen-members/ranks.tsx"
   ],
   "v8-nen-pets": [
@@ -965,6 +974,7 @@
     "v8/restaurant/inventory/channels.tsx",
     "v8/restaurant/inventory/inventory.tsx",
     "v8/restaurant/inventory/mail-forward-dialog.tsx",
+    "v8/restaurant/inventory/media-connect-dialog.tsx",
     "v8/restaurant/inventory/media-verification-card.tsx",
     "v8/restaurant/inventory/rules.tsx",
     "v8/restaurant/inventory/stock.tsx",
@@ -1048,6 +1058,11 @@
   "v8-settings": [
     "v8/settings/accounts/accounts.tsx",
     "v8/settings/booking-media/screen.tsx",
+    "v8/settings/connections/booking-site-connect.tsx",
+    "v8/settings/connections/list.tsx",
+    "v8/settings/connections/screen.tsx",
+    "v8/settings/connections/store-choice.tsx",
+    "v8/settings/connections/stripe-connect.tsx",
     "v8/settings/customer-look/screen.tsx",
     "v8/settings/delivery/delivery.tsx",
     "v8/settings/ec-commerce/connector.tsx",

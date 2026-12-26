@@ -10,6 +10,7 @@ import CopyTextButton from '@/components/shared/copy-text-button'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Link2, MessageCircle, Plus } from 'lucide-react'
 import { SettingsPage } from '@/components/templates'
+import { CONNECTION_CRUMBS } from '@/components/layout/connection-crumbs'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
@@ -213,7 +214,7 @@ export default function BookingMediaPage() {
 function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeof useBookingMediaStoreSelection> }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('予約サイト・グルメ媒体')
-  usePageCrumbs([{ label: '設定', href: '/settings' }])
+  usePageCrumbs(CONNECTION_CRUMBS)
   /* 設定の中のメニューは型の SettingsPage が白い板の中に置く（ほかの設定の画面と同じ）。 */
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()

@@ -56,7 +56,7 @@ describe('支払い管理の読取・集計・書出し',()=>{
   it('模擬Stripeを実接続として表示せず、鍵・日時・アカウントを捏造しない',async()=>{
     const r=await request(path('payment-connection'),'GET',undefined,{STRIPE_TEST_WEBHOOK_SECRET:'fixture-secret'});
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(await r.json()).toEqual({success:true,data:{connected:false,testMode:true,accountIdTail:null,connectedAt:null,dashboardUrl:null}});
+    expect(await r.json()).toEqual({success:true,data:{ready:false,connected:false,testMode:true,accountIdTail:null,connectedAt:null,dashboardUrl:null}});
   });
   it('所属する生きたメニューの上書きだけを返す',async()=>{
     f.raw.exec(`INSERT INTO booking_payment_menu_settings VALUES('m','a','customer_choice','stripe','2026-10-01','2026-10-01'),('mb','b','online','stripe','2026-10-01','2026-10-01')`);

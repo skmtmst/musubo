@@ -18,12 +18,12 @@ export const bookingPaymentAdminPaths={
   '/api/booking/payments/{id}/refunds':{get:operation('返金履歴を読む',{parameters:[id],description:'owner/admin/staff。data.items:[{id,amount,reason,actorLabel,createdAt,notifyLine,notificationStatus,simulation:true,sent:false}]。所属する店だけ。'})},
   '/api/booking/payments/{id}/booking':{post:operation('未連結の入金記録を予約へ結ぶ',{parameters:[id],description:'owner/adminの編集可能者だけ。既存の他予約・店払い・回数券・別入金への重複連結は409。同じ連結の再送は一度。入金や予約確定は変えない。',requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['bookingId','reason'],properties:{bookingId:{type:'string'},reason:{type:'string',minLength:1,maxLength:500}}}}}}})},
   '/api/booking/admin/payment-connection':{
-    get:operation('予約用Stripe接続の状態',{description:'663の接続記録からconnected/testMode/末尾4文字/connectedAtを返す。記録なし・切断済みは未接続。dashboardUrlはnull。秘密値や完全なアカウントIDは返さない。'}),
+    get:operation('予約用Stripe接続の状態',{description:'ready(つなぐ設定がそろっているか)と663の接続記録からconnected/testMode/末尾4文字/connectedAtを返す。記録なし・切断済みは未接続。dashboardUrlはnull。秘密値や完全なアカウントIDは返さない。'}),
     delete:operation('試験用Stripeのつなぎを外す',{description:'owner/adminの管理セッション必須。Stripe test secretだけを使ってdeauthorizeし、成功後に切断日時を保存。決済はしない。処理中409、失敗503。682が必要。'}),
   },
   '/api/booking/admin/payment-connection/authorize':{post:operation('試験用Stripeの接続・つなぎ直しURLを作る',{description:'owner/adminの管理セッション必須。data:{authorizationUrl,expiresAt,testMode:true}。一回限りのstateは10分。同じ店の古いpendingを無効化。682が必要。本番鍵は拒否。'})},
   '/api/booking/admin/payment-connection/callback':{
-    get:operation('Stripeからの戻りを検証して試験接続を保存',{parameters:[{name:'state',in:'query',required:true,schema:{type:'string'}},{name:'code',in:'query',schema:{type:'string'}},{name:'error',in:'query',schema:{enum:['access_denied']}}],description:'認証必須。開始時と同じ管理セッション・担当者・店の権限を照合。stateを一度だけ消費して交換、livemode=false/read_writeのみ保存。JSONで接続状態を返す。自動再送不可。API鍵認証は拒否。'}),
+    get:operation('Stripeからの戻りを検証して試験接続を保存',{parameters:[{name:'state',in:'query',required:true,schema:{type:'string'}},{name:'code',in:'query',schema:{type:'string'}},{name:'error',in:'query',schema:{enum:['access_denied']}}],description:'認証必須。開始時と同じ管理セッション・担当者・店の権限を照合。stateを一度だけ消費して交換、livemode=false/read_writeのみ保存。ADMIN_PUBLIC_URLがある環境では結果(connected|denied|expired|in_use|failed)を付けて連携の画面へ302で戻し、無ければJSONで接続状態を返す。自動再送不可。API鍵認証は拒否。'}),
     post:operation('同じ管理セッションで認可コードを交換',{requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['state'],properties:{state:{type:'string'},code:{type:'string'},error:{enum:['access_denied']}}}}}},description:'GETと同じ照合。{state,code} または {state,error:access_denied}。返り値はStripe接続状態。'}),
   },
   '/api/booking/admin/menu-payments':{get:operation('予約メニューのお支払いの上書き一覧',{description:'data.menus: [{menuId,mode}]。削除済みメニューは除外。コース/クラスも665の保存済み上書きを含む。'})},

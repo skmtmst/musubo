@@ -314,13 +314,13 @@ html:root .button.filterActive { outline: 1px solid var(--color-focus-ring); col
  * 白い副操作は線ではなく影で浮かせる。
  * 文字・アイコンだけの口と主操作（緑）はそれぞれ保つ。
  */
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']) {
+:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='talk-choice']) {
   border: 0;
   background: var(--color-canvas);
   box-shadow: var(--shadow-raised-control);
   font-size: var(--polish-control-text); font-weight: var(--polish-control-weight);
 }
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']):hover:not(:disabled) { background: var(--color-canvas-sunken); }
+:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='talk-choice']):hover:not(:disabled) { background: var(--color-canvas-sunken); }
 :root .button:is(.text, .inline.text)[data-presentation], :root .button.inline.text { color: var(--color-ink); font-weight: var(--polish-control-weight); }
 :root .button.text:hover:not(:disabled) { text-decoration: underline; }
 html:root .button.filterActive { outline-color: var(--color-control-border); color: var(--color-ink); }
@@ -342,9 +342,9 @@ html:root .button.text[data-shared-button]:is(:disabled, [aria-disabled='true'],
 :root .button.inline.text.textAccent { color: var(--color-accent-deep); }
 
 /* 灰色の面でもキーボードの焦点だけは輪で示す。 */
-:root .button.secondary:not([data-invalid='true']):is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):not(:focus-visible) { outline-color: transparent; }
+:root .button.secondary:not([data-invalid='true']):is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action'], [data-presentation='talk-choice']):not(:focus-visible) { outline-color: transparent; }
 html:root .button:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--polish-focus-offset); }
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):active:not(:disabled) { background: var(--polish-control-hover); }
+:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action'], [data-presentation='talk-choice']):active:not(:disabled) { background: var(--polish-control-hover); }
 
 /* 窓の取消・副操作は線のない淡い面。 */
 html:root :is(:global([data-design-part='dialog']), :global([data-design-part='drawer'])) :global([data-window-actions]) .secondary {
@@ -405,12 +405,25 @@ html:root .button.secondary[data-presentation='row-action']:focus-visible {
 html:root .button.primary { transition-property: border-color, outline-color, box-shadow, transform, filter, opacity, --polish-overlay-strength; }
 :root .button.primary:hover:not(:disabled) { box-shadow: var(--shadow-primary-action-hover); }
 /* 窓の取消（淡い面）・選んだ札・乗せた時・押した時は、それぞれの規則（詳しさが上）が勝つ。 */
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']) { background: var(--gradient-raised-control) var(--color-canvas); }
+:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='talk-choice']) { background: var(--gradient-raised-control) var(--color-canvas); }
 @media (prefers-reduced-motion: no-preference) {
   :root .button.primary:active:not(:disabled) { transform: var(--press-primary-shift); }
 }
 /* 文字の上下の真ん中：行の高さだけで真ん中に置き、上に足す 1px の補正は使わない（英数字が Inter になったため）。 */
 html:root .button:is(.standard, .field, .compact)[data-text-content]:is(:not([data-presentation]), [data-presentation='row-action']) { padding-block: 0; }
+
+/* 会話の中で選ぶボタン：文字と余白を吹き出しに合わせ、長い質問は折り返す。 */
+html:root .button.button[data-presentation='talk-choice'] {
+  height: auto;
+  min-height: var(--control-h);
+  padding: var(--space-10) var(--space-12);
+  font-size: var(--polish-text-body);
+  font-weight: var(--font-weight-bold);
+  line-height: inherit;
+  text-wrap: wrap;
+  white-space: normal;
+}
+html:root .button.button[data-presentation='talk-choice'][data-align='start'] { text-align: start; }
 
 /* ［LINE でログイン］は LINE の決まりの明るい緑。画面の緑（--color-accent＝深い緑）をこのボタンの中だけ LINE の緑に読み替える。 */
 :root .line { --color-accent: var(--color-line-green); --color-accent-hover: var(--color-line-green-hover); }

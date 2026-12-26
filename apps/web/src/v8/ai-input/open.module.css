@@ -1,0 +1,2 @@
+.page { display: grid; min-height: 100dvh; place-items: center; background: var(--color-canvas); }
+.text { margin: 0; color: var(--color-ink); }

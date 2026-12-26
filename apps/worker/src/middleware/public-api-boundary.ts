@@ -14,7 +14,9 @@ export function isPublicLiffOperation(method: string, path: string): boolean {
 
 export function isPublicApiBoundary(method: string, path: string): boolean {
   const normalizedMethod = method.toUpperCase();
-  if(normalizedMethod==='POST' && (path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||path==='/api/booking/stripe-test/webhook'||path==='/mcp'))return true;
+  if(normalizedMethod==='POST' && (path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||path==='/api/booking/stripe-test/webhook'||path==='/mcp'||path==='/oauth/ai/register'||path==='/oauth/ai/token'))return true;
+  // 外の AI がログインでつなぐ入口。許可は管理画面で人が出す。
+  if (normalizedMethod === 'GET' && (path === '/oauth/ai/authorize' || /^\/\.well-known\/oauth-(?:protected-resource|authorization-server)(?:\/mcp)?$/.test(path))) return true;
   // フォーム定義の GET は LIFF が認証なしで読む。PUT/DELETE は管理 API。
   if (isPublicFormDefinition(normalizedMethod, path)) return true;
   if (normalizedMethod === 'GET' && /^\/api\/forms\/[^/]+\/images\/[^/]+$/.test(path)) return true;

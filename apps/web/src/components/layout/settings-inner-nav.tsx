@@ -11,7 +11,7 @@ import { styleMenuItemVisible } from './style-menu'
 import { SIDEBAR_FEATURE_BY_HREF } from '@/lib/feature-settings'
 import { FEATURE_SETTINGS_UPDATED_EVENT } from '@/lib/feature-settings-event'
 import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
-import { Activity, Layers, Palette, Rocket, Share2, ShoppingCart, SlidersHorizontal, Store, Users, type LucideIcon } from 'lucide-react'
+import { Activity, Layers, Link2, Palette, Rocket, SlidersHorizontal, Users, type LucideIcon } from 'lucide-react'
 import { useSettingsNavInline } from '@/components/shell/page-chrome'
 import styles from './settings-inner-nav.module.css'
 
@@ -40,9 +40,7 @@ const SETTINGS_ORDER = [
   '/staff', // ログインユーザー
   '/settings', // 機能設定
   '/emergency', // 運用状態
-  '/ec-commerce', // EC連携
-  '/settings/sns', // SNS 連携（提案 E-6）。今ある絵の並びを動かさないよう末尾に足す
-  '/settings/booking-media', // 予約サイト・グルメ媒体（提案 E-4）。飲食店向け（テスト）が使える環境だけ出す
+  '/settings/connections', // 連携（メール・SNS、予約サイト、ネットショップ、AI などをまとめた入口）
 ] as const
 
 /** 絵の印（lucide）。 */
@@ -53,22 +51,21 @@ const SETTINGS_ICONS: Record<(typeof SETTINGS_ORDER)[number], LucideIcon> = {
   '/staff': Users,
   '/settings': SlidersHorizontal,
   '/emergency': Activity,
-  '/ec-commerce': ShoppingCart,
-  '/settings/sns': Share2,
-  '/settings/booking-media': Store,
+  '/settings/connections': Link2,
 }
 
 /** 左のメニュー（lib/menu）に無く、設定の中のメニューにだけ出す項目。 */
 const SETTINGS_ONLY_ITEMS: MenuItem[] = [
   { id: 'settings-customer-look', href: '/settings/customer-look', label: 'お客さまのデザイン', icon: '', note: '予約・回答フォームなど、お客さまに見える画面のデザイン', required: true },
-  { id: 'settings-sns', href: '/settings/sns', label: 'メール・SNS連携', icon: '', note: 'メール・Googleビジネス・Instagram をつなぎます', required: true },
-  { id: 'settings-booking-media', href: '/settings/booking-media', label: '予約サイト・グルメ媒体', icon: '', note: '店ごとの予約サイト・グルメ媒体の URL と、他のサイトの枠を閉じる知らせ', required: true },
+  { id: 'settings-connections', href: '/settings/connections', label: '連携', icon: '', note: 'Google・Instagram・メール・予約サイト・AI などをつなぎます', required: true },
 ]
 
 /** この中のメニューを出す画面（左のメニューの「設定」が光る画面と同じ範囲）。 */
 // 統括から開いた旧一覧でも設定の板を保つが、項目には出さない。
 // デリバリー連携はまだ使わないため、設定の一覧に出さない（画面は残し、使い始める時に並びへ戻す）。
-const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, '/accounts', '/settings/delivery']
+/** 「連携」の中の画面。開いている間は「連携」を選ばれた形にする。 */
+const CONNECTION_PATHS = ['/settings/connections', '/settings/sns', '/settings/booking-media', '/settings/ai-connect', '/settings/delivery', '/ec-commerce']
+const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, ...CONNECTION_PATHS, '/accounts']
 const RESTAURANT_ONLY_SETTINGS = new Set<string>(['/settings/booking-media'])
 /** いまのパスが設定の中のメニューを出す画面か。 */
 export function isSettingsAreaPath(pathname: string): boolean {
@@ -165,7 +162,7 @@ export default function SettingsInnerNav({ inline = false }: { inline?: boolean 
 
   const byHref = new Map([...settingsSectionItems, ...SETTINGS_ONLY_ITEMS].map((item) => [item.href, item]))
   const itemActive = (href: string) =>
-    pathname === href || pathname.startsWith(`${href}/`)
+    (href === '/settings/connections' ? CONNECTION_PATHS : [href]).some((path) => pathname === path || pathname.startsWith(`${path}/`))
 
   // いま開いている画面は、権限の出し分けで隠れる項目でも必ず出す（選ばれた形が消えないように）。
   const items = SETTINGS_ORDER

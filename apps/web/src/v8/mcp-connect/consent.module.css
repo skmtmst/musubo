@@ -1,0 +1,57 @@
+/* AI のアプリから来た時の、つなぐ前の確認。後ろには何も出さない。 */
+.page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  background: var(--color-canvas-sunken);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-20) * 11), 1fr));
+  gap: var(--space-12);
+}
+
+.text {
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.can,
+.cannot {
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-card);
+  background: var(--color-success-bg);
+}
+
+.cannot {
+  background: var(--color-canvas-sunken);
+}
+
+.heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: var(--font-weight-bold);
+}
+
+.list {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.mark {
+  flex: none;
+  margin-top: var(--space-4);
+}

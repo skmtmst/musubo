@@ -20,3 +20,4 @@
 .phoneOnly { display: none; }
 @media (max-width: 600px) { .phoneOnly { display: block; } }
 .code { flex: 1 1 0; min-width: 0; }
+.pin { flex: 1 1 0; color: var(--color-ink); font-size: var(--text-title); font-weight: var(--font-weight-bold); letter-spacing: var(--space-8); }

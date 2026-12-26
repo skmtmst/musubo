@@ -187,3 +187,6 @@ export type { AllergyState, AllergenIdentity } from './allergy-state.js';
 export {
   ANALYTICS_REPORT_DELIVERY_REASONS, ANALYTICS_REPORT_UNKNOWN_REASON, analyticsReportDeliveryReason, analyticsReportErrorCode,
 } from './analytics-report-reasons.js';
+
+export { AI_SCREENS, aiInputIsPast, checkAiInput, countAiFields, describeAiScreen } from './ai-input/index.js';
+export type { AiCheckResult, AiChoiceSource, AiChoices, AiField, AiScreen, AiValue, AiValues } from './ai-input/index.js';

@@ -23,6 +23,11 @@ export function stripeConnectConfig(env: Env['Bindings']) {
   return { key, clientId, redirectUri: redirect.href };
 }
 
+/** つなぐための設定がそろっているか。そろうまで、画面は［連携］を出さない。 */
+export function stripeConnectReady(env: Env['Bindings']): boolean {
+  try { stripeConnectConfig(env); return true; } catch { return false; }
+}
+
 export async function connectHash(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('');

@@ -34,7 +34,7 @@ WEBHOOKS_DESCRIPTION,
 WebhookTabs,
 } from './shell'
 import { useApiTokens } from './use-api-tokens'
-import { McpConnectionsSection } from '@/v8/mcp-connect/public/section/index'
+import TextLink from '@/components/shared/text-link'
 
 function SkeletonCells({ height, width }: { height: number; width: string }) {
   return (
@@ -324,8 +324,8 @@ export default function WebhooksApiTokensV8() {
             </ContextMenu>
           </>
         ) : null}
-        {/* G9：AI とつなぐ（MCP）の区画（板 Xb0yc）。スタッフには出さない。 */}
-        <McpConnectionsSection />
+        {/* AI とのつなぎは「設定 › 連携」に1つだけ置く。ここには、その画面への案内だけを出す。 */}
+        <p><TextLink href="/settings/ai-connect">Claude や ChatGPT とのつなぎは、設定 › 連携へ移りました</TextLink></p>
       </div>
     </ListPage></SaveErrorScope>
   )

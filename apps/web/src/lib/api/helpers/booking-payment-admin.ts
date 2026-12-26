@@ -19,6 +19,8 @@ export type BookingPaymentMode = 'none' | 'onsite' | 'online' | 'customer_choice
 
 /** Stripe のつなぎの状態。鍵の値は返さない（末尾の数文字だけ）。 */
 export interface StripeConnection {
+  /** つなぐための設定がそろっているか。古い Worker は返さない。 */
+  ready?: boolean;
   connected: boolean;
   testMode: boolean;
   accountIdTail: string | null;

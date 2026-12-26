@@ -60,8 +60,8 @@ export const apiContractMiddleware: MiddlewareHandler = async (c, next) => {
           ? await response.text() : await readBoundedText(response, 64 * 1024);
         payload = text === null ? undefined : JSON.parse(text);
       } catch { /* HTML・プロキシの本文・読取失敗も内部文として公開しない。 */ }
-      // JSON-RPCはHTTPの失敗と別のプロトコル。負のcode/idを壊すとMCPが読めなくなる。
-      if (record(payload).jsonrpc === '2.0') {
+      // JSON-RPCとOAuthはHTTPの失敗と別の決まりを持つ。形を変えると、つなぐ側が理由を読めなくなる。
+      if (record(payload).jsonrpc === '2.0' || c.req.path.startsWith('/oauth/ai/')) {
         c.res = new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers });
         c.header('X-Request-ID', context.requestId);
         logger.info('request.finished', { status: c.res.status, durationMs: Date.now() - started });

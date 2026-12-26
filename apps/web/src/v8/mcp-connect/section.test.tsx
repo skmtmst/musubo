@@ -22,6 +22,8 @@ vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
   return { ...actual, mcpApi: { ...actual.mcpApi, ...apiMock } }
 })
+const loginMock = vi.hoisted(() => ({ list: vi.fn(), stop: vi.fn(), logs: vi.fn() }))
+vi.mock('./login-api', () => ({ loginApi: loginMock }))
 import McpConnectionsSection from './section'
 import McpLogV8 from './log'
 
@@ -32,6 +34,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   accountState.selectedAccountId = 'acc-1'
   role.value = verifiedStaffRole('owner')
+  loginMock.list.mockResolvedValue({ success: true, data: [] })
+  loginMock.logs.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
   apiMock.list.mockResolvedValue({ success: true, data: [CONNECTION] })
   apiMock.logs.mockResolvedValue({ success: true, data: { items: [], total: 0, connection: { ...CONNECTION, accounts: MANY_ACCOUNTS } } })
   apiMock.create.mockResolvedValue({ success: true, data: { connection: { ...CONNECTION, id: 'mcp-2', level: 'read' }, url: 'https://api.example.test/mcp/acc', key: 'mcp_live_abcdef1234567890' } })
@@ -144,7 +148,10 @@ it('対象アカウントが分からない時は選択中のアカウントで�
 it('オーナーは接続を作れ、鍵は 1 回だけ出て、閉じる前に確かめる', async () => {
   await open()
   expect(screen.getByText('読む＋下書きを作る')).toBeTruthy()
+  // ログインでつなぐのが基本。鍵の窓へは「そのほかの AI」から進む。
   fireEvent.click(screen.getByRole('button', { name: '接続を作る' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: /そのほかの AI/ }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '鍵を作る' }))
   const dialog = screen.getByRole('dialog')
   for (const word of ['読むだけ', '読む＋下書きを作る', '読む＋下書き＋送る依頼']) expect(within(dialog).getByText(word)).toBeTruthy()
   fireEvent.change(within(dialog).getByLabelText(/名前/), { target: { value: 'Claude（Kenta）' } })
@@ -256,4 +263,27 @@ it('操作記録からの停止にも確認時の店を付ける',async()=>{
  fireEvent.click(await screen.findByRole('menuitem',{name:'この接続を止める'}))
  await act(async()=>{fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button',{name:'止める',exact:true}))})
  expect(apiMock.stop).toHaveBeenCalledWith('mcp-1',1,'acc-1')
+})
+
+const LOGIN = { id: 'login-1', name: 'Claude', accounts: [{ id: 'acc-1', name: '渋谷店' }], expiresAt: '2027-03-26T00:00:00.000Z', lastUsedAt: null, status: 'active', version: 3 }
+it('ログインでつないだ AI は同じ表に並び、鍵の作り直しは出さず、止めるとその口を呼ぶ', async () => {
+  loginMock.list.mockResolvedValue({ success: true, data: [LOGIN] })
+  loginMock.stop.mockResolvedValue({ success: true, data: { ...LOGIN, status: 'stopped' } })
+  await open()
+  expect(screen.getByText('画面に入力する')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '「Claude」の操作' }))
+  expect(screen.queryByRole('menuitem', { name: '鍵を作り直す' })).toBeNull()
+  fireEvent.click(screen.getByRole('menuitem', { name: '止める' }))
+  await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '止める' })) })
+  expect(loginMock.stop).toHaveBeenCalledWith('login-1', 3, 'acc-1')
+  expect(apiMock.stop).not.toHaveBeenCalled()
+})
+
+it('記録は2つのつなぎ方を新しい順に混ぜ、人が保存したかを見せる', async () => {
+  const log = (id: string, at: string, savedAt: string | null) => ({ id, at, connectionId: 'login-1', connectionName: 'Claude', kind: 'input', result: 'ok', summary: id, savedAt })
+  loginMock.logs.mockResolvedValue({ success: true, data: { total: 2, items: [log('卓', '2026-12-26T05:00:00Z', '2026-12-26T05:01:00Z'), log('配信', '2026-12-26T03:00:00Z', null)] } })
+  apiMock.logs.mockResolvedValue({ success: true, data: { total: 1, connection: null, items: [{ id: 'k', at: '2026-12-26T04:00:00Z', connectionId: 'mcp-1', connectionName: '鍵', kind: 'read', result: 'ok', summary: '人数', targetType: null, targetId: null }] } })
+  render(<McpLogV8 />)
+  await screen.findByText('入力→人が保存')
+  expect(screen.getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual([expect.stringContaining('入力→人が保存'), expect.stringContaining('読んだ'), expect.stringContaining('入力（未保存）')])
 })
