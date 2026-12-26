@@ -1,5 +1,6 @@
 import manifest from './data-retention-tables.json';
 import foreignKeyManifest from './data-retention-foreign-keys.json';
+import { tenantPurgeFinishedCondition } from './tenant-data-retention.js';
 
 /**
  * 退会後の顧客データ削除（★36-2）で、bootstrap.sql の表を1つずつ分類した表。
@@ -275,9 +276,10 @@ function childBoundToParent(edge: RetentionForeignKey): boolean {
 const keepingCache = new Map<string, RetentionForeignKey[]>();
 const keepingInProgress = new Set<string>();
 
-/** 削除対象の表が、消す時にも行を残すことがあるか（残す条件がある・統括をまたいで使い回す）。 */
+/** 削除対象の表が、消す時にも行を残すことがあるか（残す条件がある・統括をまたいで使い回す・画像の台帳として残す・台帳の持ち主をたどる）。 */
 function purgeTableMayKeepRows(table: string): boolean {
   if (scopePassesSharingRoot(table)) return true;
+  if (purgeLedgerTables().has(table) || ownerTraceLinks().has(table)) return true;
   // 読みかけの表（輪）は残すことがある扱いにする（残しすぎの側へ倒す）。
   if (keepingInProgress.has(table)) return true;
   return keepingReferences(table).length > 0;
@@ -340,6 +342,79 @@ function allOf(terms: string[]): string {
   return `(${allOf(terms.slice(0, half))} AND ${allOf(terms.slice(half))})`;
 }
 
+/**
+ * 画像の鍵を持つ削除対象の表（台帳）。鍵がほかの行にまだ使われていれば、消さずに台帳として残し、
+ * 使い手が消えた後に消し終えた統括の残りとして片付ける。
+ */
+export function purgeLedgerTables(): ReadonlySet<string> {
+  ledgerCache ??= new Set(R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'));
+  return ledgerCache;
+}
+let ledgerCache: Set<string> | undefined;
+
+/** 行（ref で指す）から台帳の行へたどれるかを表す条件。 */
+type TraceTerm = (ref: string) => string;
+let traceCache: Map<string, TraceTerm[]> | undefined;
+
+/**
+ * 台帳の行から持ち主の統括をたどる途中の表と、その行が台帳の行につながるかの条件。
+ * 片付けは台帳の行の所属（scope）をたどって統括を見つけるので、台帳を残す間は途中の行も残す。
+ * 途中の行が先に消えると、台帳の行は誰の物か分からなくなり、画像と行がいつまでも残る。
+ *   - 親をたどる表（by: parent）… 親の行
+ *   - 店の表（lineAccount）… 店（line_accounts）の行
+ *   - 店・本部のメディア（hqMedia）… 店の行と、店に属さないメディアの本部の台帳（hq_media）の行
+ *   - 統括の列を持つ表（tenant）… 途中の行は無い
+ */
+export function ownerTraceLinks(): ReadonlyMap<string, readonly TraceTerm[]> {
+  if (traceCache) return traceCache;
+  const links = new Map<string, TraceTerm[]>();
+  const add = (table: string, term: TraceTerm) => links.set(table, [...(links.get(table) ?? []), term]);
+  for (const ledger of purgeLedgerTables()) {
+    let current = ledger;
+    let below: TraceTerm | null = null;
+    const seen = new Set<string>();
+    for (let depth = 0; !seen.has(current); depth += 1) {
+      seen.add(current);
+      const scope: RetentionScope | undefined = RETENTION_TABLES[current]?.scope;
+      const alias = `purge_trace_${depth}`;
+      const from = current;
+      const inner = below;
+      const leads = (column: string, ref: string, extra = '') =>
+        `EXISTS (SELECT 1 FROM ${from} ${alias} WHERE ${alias}.${column} = ${ref}${extra}${inner ? ` AND ${inner(alias)}` : ''})`;
+      if (!scope || scope.by === 'tenant') break;
+      if (scope.by === 'parent') {
+        const { column, parent, parentColumn } = scope;
+        const term: TraceTerm = (ref) => leads(column, `${ref}.${parentColumn}`);
+        add(parent, term);
+        below = term;
+        current = parent;
+        continue;
+      }
+      if (scope.by === 'lineAccount') {
+        add('line_accounts', (ref) => leads(scope.column, `${ref}.id`));
+        break;
+      }
+      if (scope.by === 'hqMedia') {
+        add('line_accounts', (ref) => leads(scope.column, `${ref}.id`));
+        add('hq_media', (ref) => leads('id', `${ref}.media_id`, ` AND ${alias}.${scope.column} IS NULL`));
+        break;
+      }
+      throw new Error(`台帳の持ち主をたどる道が未定義です: ${ledger} -> ${current} (${scope.by})`);
+    }
+  }
+  traceCache = links;
+  return links;
+}
+
+/**
+ * 消す行の条件に足す「台帳の持ち主をたどる行は残す」条件。先頭に ` AND ` が付く（無ければ空）。`?` は使わない。
+ * 台帳が残っていなければ何も残さない（台帳が無くなった後の回で消える）。
+ */
+export function ownerTraceKeepCondition(table: string): string {
+  const terms = ownerTraceLinks().get(table) ?? [];
+  return terms.length ? ` AND ${allOf(terms.map((term) => `NOT ${term(table)}`))}` : '';
+}
+
 /** 同じ表の別の行が指していて、指す側から順に消す必要がある表か。 */
 export function purgeTableReferencesItself(table: string): boolean {
   return keepingReferences(table).some((edge) => edge.child === table);
@@ -388,13 +463,20 @@ export const MULTI_ACCOUNT_SCOPES: Readonly<Record<string, string>> = {
   events: 'account_ids',
 };
 
-/** 行（別名 alias）の店の一覧に、target 以外のまだ消し終えていない統括の店が入っているか。 */
+/**
+ * 消し終えた統括の一覧を、FROM に置く副問い合わせ（別名 alias、列は id）にする。
+ * 条件を FROM の中に置くと、外側の式の深さ（D1 は100段まで）に数えられない。
+ */
+function finishedTenants(alias: string): string {
+  return `(SELECT ${alias}_t.id FROM tenants ${alias}_t WHERE ${tenantPurgeFinishedCondition(`${alias}_t`)}) ${alias}`;
+}
+
+/** 行（別名 alias）の店の一覧に、target 以外のまだ消し終えていない統括の店が入っているか。消し終えたかは tenantPurgeFinishedCondition で決める。 */
 function listsLiveOtherStore(alias: string, column: string, target: string): string {
   return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${alias}.${column}) THEN ${alias}.${column} ELSE '[]' END) purge_listed
     JOIN line_accounts purge_listed_store ON purge_listed_store.id = purge_listed.value
     WHERE purge_listed_store.tenant_id IS NOT ${target}
-      AND NOT EXISTS (SELECT 1 FROM tenants purge_listed_owner
-        WHERE purge_listed_owner.id = purge_listed_store.tenant_id AND purge_listed_owner.data_purged_at IS NOT NULL))`;
+      AND NOT EXISTS (SELECT 1 FROM ${finishedTenants('purge_listed_owner')} WHERE purge_listed_owner.id = purge_listed_store.tenant_id))`;
 }
 
 /** 行（別名 alias）の店の一覧に、target の統括の店が入っているか。 */
@@ -411,8 +493,8 @@ function listsStoreOf(alias: string, column: string, target: string): string {
 function mainStoreGone(alias: string, column: string, target: string): string {
   return `(${alias}.${column} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM line_accounts purge_main
       WHERE purge_main.id = ${alias}.${column}
-        AND (purge_main.tenant_id IS ${target} OR NOT EXISTS (SELECT 1 FROM tenants purge_main_owner
-          WHERE purge_main_owner.id = purge_main.tenant_id AND purge_main_owner.data_purged_at IS NOT NULL))))`;
+        AND (purge_main.tenant_id IS ${target} OR NOT EXISTS (SELECT 1 FROM ${finishedTenants('purge_main_owner')}
+          WHERE purge_main_owner.id = purge_main.tenant_id))))`;
 }
 
 /** 行（別名 alias）の主の店か店の一覧に、target の統括の店が入っているか。 */

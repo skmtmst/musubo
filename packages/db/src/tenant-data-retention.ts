@@ -108,6 +108,22 @@ export function tenantDueForPurgeCondition(alias = 'tenants'): string {
                OR julianday(${alias}.retention_anchor_at) < julianday(?))`;
 }
 
+/**
+ * 顧客データを消し終え、その後も契約に戻っていない統括か、を表す条件。`?` は使わない。
+ *
+ * 複数の統括にまたがる行を残すか（ほかの統括がまだ使うか）と、消し終えた統括の残りの片付けで同じ物を使う。
+ * 消し終えた印（data_purged_at）だけでは決めず、契約の状態も見る。印が残ったまま契約に戻る口があっても、
+ * 契約中・無料体験中・免除・musubo の契約（終了を除く）があれば生きている統括として扱う（迷う時は残す側に倒す）。
+ * 無料体験のまま削除を終えた統括は、体験が印より前に終わっている時だけ消し終えた扱いにする（印の後に始まった体験は生きている）。
+ */
+export function tenantPurgeFinishedCondition(alias: string): string {
+  return `(${alias}.data_purged_at IS NOT NULL
+    AND (${alias}.plan_status = 'canceled'
+      OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) <= julianday(${alias}.data_purged_at)))
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing ${alias}_contract
+      WHERE ${alias}_contract.tenant_id = ${alias}.id AND ${alias}_contract.status IS NOT 'ended'))`;
+}
+
 /** tenantDueForPurgeCondition の `?` に入れる値。 */
 export function tenantDueForPurgeParams(now: string): [string, string, string] {
   return [now, now, retentionCutoff(now)];

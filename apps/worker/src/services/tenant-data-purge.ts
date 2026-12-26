@@ -3,7 +3,10 @@ import {
   listTenantsDueForPurge,
   markExpiredTrialRetentionAnchors,
   markTenantDataPurged,
+  ownerTraceKeepCondition,
+  ownerTraceLinks,
   PURGE_CYCLE_BREAKS,
+  purgeLedgerTables,
   R2_KEY_REFERENCE_COLUMNS,
   RETENTION_TABLES,
   purgeKeepReferencedCondition,
@@ -15,6 +18,7 @@ import {
   recordAuditEvent,
   tenantDueForPurgeCondition,
   tenantDueForPurgeParams,
+  tenantPurgeFinishedCondition,
   tenantScopeCondition,
   toJstString,
   type R2KeyColumn,
@@ -173,12 +177,12 @@ const DELETE_GUARD_CODES: ReadonlyArray<[string, string]> = [
 const STILL_DUE = ` AND EXISTS (SELECT 1 FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')})`;
 
 /**
- * 消し終えた統括の残り（STILL_PURGED）。消し終えた後に契約に戻ると data_purged_at は空に戻るので、
- * 印が付いたままの統括の行は、全て消し終えた時に残した物。`?` は統括IDと今の時刻。
+ * 消し終えた統括の残り（STILL_PURGED）。消し終えて契約にも戻っていない統括（tenantPurgeFinishedCondition）の行は、
+ * 全て消し終えた時に残した物。複数の統括にまたがる行を残すかの判定と同じ式で決める。`?` は統括ID。
  */
-const PURGED_LEFTOVER = (alias: string) => `${alias}.data_purged_at IS NOT NULL
-  AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) < julianday(?)))`;
-const STILL_PURGED = ` AND EXISTS (SELECT 1 FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${PURGED_LEFTOVER('purge_tenant')})`;
+// 条件は FROM の副問い合わせに置き、外側の式の深さ（D1 は100段まで）に数えさせない。
+const STILL_PURGED = ` AND EXISTS (SELECT 1 FROM (SELECT purge_tenant_t.id FROM tenants purge_tenant_t
+  WHERE ${tenantPurgeFinishedCondition('purge_tenant_t')}) purge_tenant WHERE purge_tenant.id = ?)`;
 
 /** 1回のcronで残りを片付ける、消し終えた統括の数。 */
 const LEFTOVER_TENANTS_PER_RUN = 2;
@@ -189,12 +193,17 @@ const LEFTOVER_TENANTS_PER_RUN = 2;
  * 消す時の保護（統括の印が付く表）が要る表は、消し終えた統括では印を付けられないので入れない。
  */
 const LEFTOVER_TABLES = (() => {
-  const wanted = new Set([
-    ...R2_KEY_REFERENCE_COLUMNS.map((entry) => entry.table).filter((table) => RETENTION_TABLES[table]?.category === 'purge'),
-    'line_accounts',
-  ]);
+  // 台帳と、台帳の持ち主をたどる途中の表（店・本部の台帳・親の行）。台帳が無くなった後に途中の行も片付ける。
+  const wanted = new Set([...purgeLedgerTables(), ...ownerTraceLinks().keys(), 'line_accounts']);
   return purgeTablesChildFirst().filter((table) => wanted.has(table) && !GUARDED_PURGE_TABLES.has(table));
 })();
+
+/**
+ * 統括 t に、片付ける表（LEFTOVER_TABLES）の行が残っているか。台帳の種類（店・本部のメディア・統括の列を持つ問い合わせなど）を
+ * 全部、それぞれの所属（scope）で見る。店や本部の台帳だけを見ると、統括の列だけで持ち主の分かる台帳が拾われずに残る。
+ */
+const LEFTOVER_ROWS_REMAIN = anyOf(LEFTOVER_TABLES.map((table) =>
+  `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table, 't.id')})`));
 
 /** 統括を消す回の決まり。due は保存期限の過ぎた統括を全部の表で、leftover は消し終えた統括の残りを片付ける。 */
 interface PurgePass {
@@ -209,8 +218,8 @@ function duePass(tenantId: string, now: string): PurgePass {
   return { kind: 'due', tables: purgeTablesChildFirst(), still: STILL_DUE, stillParams: [tenantId, ...tenantDueForPurgeParams(now)] };
 }
 
-function leftoverPass(tenantId: string, now: string): PurgePass {
-  return { kind: 'leftover', tables: LEFTOVER_TABLES, still: STILL_PURGED, stillParams: [tenantId, now] };
+function leftoverPass(tenantId: string): PurgePass {
+  return { kind: 'leftover', tables: LEFTOVER_TABLES, still: STILL_PURGED, stillParams: [tenantId] };
 }
 
 /** 条件を OR で二分木に組む。D1 の式の深さの上限に当てない。 */
@@ -369,9 +378,8 @@ export async function processTenantDataPurge(
     let leftovers: TenantRetention[] = [];
     try {
       const found = await env.DB.prepare(`SELECT ${'id, name, plan_status, trial_ends_at, retention_anchor_at, purge_requested_at, data_purged_at'}
-        FROM tenants t WHERE ${PURGED_LEFTOVER('t')}
-          AND (EXISTS (SELECT 1 FROM line_accounts la WHERE la.tenant_id = t.id) OR EXISTS (SELECT 1 FROM hq_media h WHERE h.tenant_id = t.id))
-        ORDER BY random() LIMIT ?`).bind(now, LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
+        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${LEFTOVER_ROWS_REMAIN}
+        ORDER BY random() LIMIT ?`).bind(LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
       leftovers = found.results ?? [];
     } catch {
       logger.error('tenant_data_purge.leftover_list_failed');
@@ -379,7 +387,7 @@ export async function processTenantDataPurge(
     for (const tenant of leftovers) {
       if (budget <= 0) break;
       const progress: OneTenantResult = { deletedRows: 0, deletedObjects: 0, failedObjects: 0, finished: true };
-      try { await purgeOneTenant(env, tenant, now, budget, progress, leftoverPass(tenant.id, now)); }
+      try { await purgeOneTenant(env, tenant, now, budget, progress, leftoverPass(tenant.id)); }
       catch { logger.error('tenant_data_purge.leftover_failed'); }
       budget -= progress.deletedRows;
       result.leftoverRows += progress.deletedRows;
@@ -437,7 +445,8 @@ async function purgeOneTenant(
     // 統括をまたいで使い回す行（回答フォームとその子）は、tenantScopeCondition が選ばない。
     // まだ指されている行は残す。指されたまま消すと外部キーに拒まれて止まるか、残す記録が消える。
     // 最後に、文を流すその時点でも統括が削除の対象のままかを確かめる。途中で契約に戻ったら何も消さない。
-    const condition = tenantScopeCondition(table) + purgeKeepReferencedCondition(table) + pass.still;
+    // 残す台帳の持ち主をたどる行（店・本部のメディアの台帳・親の行）も残す。たどれなくなると片付けで拾えない。
+    const condition = tenantScopeCondition(table) + purgeKeepReferencedCondition(table) + ownerTraceKeepCondition(table) + pass.still;
     const tenantParams = [tenant.id, ...dueParams];
     const keyColumns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
     // 訂正・取り消しのように同じ表の行を指す表は、指す側から順に消すので、1文で上限に届かなくても続ける。
