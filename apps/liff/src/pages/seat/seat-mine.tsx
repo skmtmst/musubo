@@ -11,8 +11,8 @@ import {
   longDate,
   pastDeadline,
   zonedParts,
+  SEAT_UNCONFIRMED_TEXT,
 } from '../../lib/seat-reserve.js';
-import { SEAT_UNCONFIRMED_TEXT } from '../../lib/seat-unconfirmed.js';
 
 export function activeStoreWaitlists(
   waitlists: readonly CustomerSeatWaitlist[] | undefined,

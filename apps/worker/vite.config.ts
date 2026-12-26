@@ -22,6 +22,8 @@ function embeddedLiffSdk(): Plugin {
 // Workerと通信する回数を減らす。フォーム・メニュー等の画面は遅延読み込みのまま。
 function liffClientChunk(id: string): string | undefined {
   if (/\/liff\/src\/lib\/(?:user-message|api|liff-auth|liff-runtime|liff-embedded-sdk)\.ts$/.test(id)) return 'liff-booking-ui';
+  // 席予約の最初の画面と、後から読む確認・予約の一覧の両方で使う物は一つにまとめる（後から読む側が最初の画面の本体を指さない）。
+  if (/\/liff\/src\/(?:lib\/(?:seat-reserve|allergy-choice|deferred-load)\.ts|components\/deferred-sheet\.tsx)$/.test(id) || /\/packages\/shared\/dist\/(?:phone|restaurant-reservation-form|restaurant-reservation-allergies|restaurant-customer-booking)\.js$/.test(id)) return 'seat-shared';
   if (/\/liff\/src\/components\/(?:ui\/(?:FieldError|field-error|card|badge|bottom-bar|confirm-dialog|privacy-note|liff-header|status-view|segmented-control|Stepper|action-group|Button|button(?:\/index)?|icon|spinner)|forms\/controls|loading-view|load-error-view|liff-look-scope|menu-choice-card)(?:\.module\.css|\.tsx)$/.test(id)) return 'liff-booking-ui';
 }
 

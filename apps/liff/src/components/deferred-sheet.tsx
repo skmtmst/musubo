@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { logFailure } from '../lib/user-message.js';
+import { loadedView, preloadView } from '../lib/deferred-load.js';
 import LoadErrorView from './load-error-view.js';
 import { InlineStatus } from './loading-view.js';
 import ActionGroup from './ui/action-group.js';
@@ -12,18 +13,23 @@ export default function DeferredSheet<P extends object>({ label, load, onClose, 
   onClose: () => void;
   children: (View: ComponentType<P>) => ReactNode;
 }) {
-  const [view, setView] = useState<{ View: ComponentType<P> } | null>(null);
+  // 先に読んでおいた窓は「読み込み中」を挟まずにすぐ出す。
+  const [view, setView] = useState<{ View: ComponentType<P> } | null>(() => {
+    const known = loadedView(load);
+    return known ? { View: known } : null;
+  });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (view) return;
     let live = true;
     setFailed(false);
-    load().then(
-      (module) => { if (live) setView({ View: module.default }); },
+    preloadView(load).then(
+      (View) => { if (live) setView({ View }); },
       (cause) => { logFailure('deferred-sheet', cause); if (live) setFailed(true); },
     );
     return () => { live = false; };
-  }, [load, attempt]);
+  }, [load, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   if (view) return children(view.View);
   return (
     <div className="fixed inset-0 z-50 text-ink" role="dialog" aria-modal="true" aria-label={label}>

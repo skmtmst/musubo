@@ -40,13 +40,19 @@ import {
   zonedToday,
 } from '../../lib/seat-reserve.js';
 import DeferredSheet from '../../components/deferred-sheet.js';
+import DeferredView from '../../components/deferred-view.js';
+import { preloadView, usePreloadWhenIdle, viewReady } from '../../lib/deferred-load.js';
 import SeatPick, { type DaySlots } from './seat-pick.js';
 import SeatCourse from './seat-course.js';
-import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
-import SeatMine from './seat-mine.js';
 import { EMPTY_ALLERGY_DRAFT, allergyInputProblem, allergyKeptNotice, allergyPayload, allergyRejected, type AllergyDraft } from '../../lib/allergy-choice.js';
 const loadSeatWaitlistSheet = () => import('../../components/seat-waitlist-sheet.js');
+/** 予約の一覧（変更・取り消し）は最初の画面に要らないので、開いた時に読む。手が空いた時に先に読んでおく。 */
+const loadSeatMine = () => import('./seat-mine.js');
+// 確認の段（お名前・アレルギーなどの欄）も、空いた時と仮押さえの間に読んでおき、確認を開く時には読み終えている。
+const loadSeatConfirm = () => import('./seat-confirm.js');
+/** 仮押さえの後、確認の欄を待つ長さの上限。過ぎたら段を開き、そこで読み終えるのを待つ。 */
+const CONFIRM_FORM_WAIT_MS = 3000;
 const loadWaitlistOffer = () => import('../../components/waitlist-offer-content.js');
 const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
 import { restaurantInitialOptions, restaurantLinkPath, type RestaurantInitialPrefetch } from '../../lib/restaurant-initial.js';
@@ -121,6 +127,8 @@ export default function SeatReserve(props: SeatReserveProps = {}) {
 
 function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserveProps & { token: string }) {
   const [params, setParams] = useSearchParams();
+  usePreloadWhenIdle(loadSeatMine);
+  usePreloadWhenIdle(loadSeatConfirm);
   const defaultGuests = restaurantInitialOptions(params).guestCount;
   const initialRequest = useRef(initialPrefetch);
   const loadAttempt = useRef(0);
@@ -137,6 +145,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   const [store, setStore] = useState<Store | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'error' | 'missing' | 'ready'>('loading');
   const navigationType = useNavigationType();
+  // 確認の欄を読み終えたら描き直す（読み終えるまで「予約する」は押せない）。
+  const [, setConfirmFormShown] = useState(false);
   const [view, setView] = useUrlStep<View>(params.get('view') === 'mine' ? 'mine' : 'pick', { search: params.toString(), write: (query, replace) => setParams(query, { replace }), navigationType });
   const [today, setToday] = useState('');
   /* 帯の始まり。帯は stripOf(stripStart) の7日。 */
@@ -643,6 +653,15 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     setView('pick');
   }
 
+  /** 確認の欄を読み終えるまで待つ。読めない・遅い時は待たずに進み、確認の段で読み直せる。 */
+  function confirmFormLoaded(): Promise<void> {
+    if (viewReady(loadSeatConfirm)) return Promise.resolve();
+    return Promise.race([
+      preloadView(loadSeatConfirm).then(() => undefined, () => undefined),
+      new Promise<void>((resolve) => { window.setTimeout(resolve, CONFIRM_FORM_WAIT_MS); }),
+    ]);
+  }
+
   async function proceed() {
     if (!store || !slot || !slotOpen || busyRef.current) return;
     // 前の確定の結果が分からないままなら、確かめられるまで新しい仮押さえを作らない。
@@ -653,6 +672,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     if (!ops.isCurrent(op)) return;
     setError(null);
     if (target) {
+      await confirmFormLoaded();
+      if (!ops.isCurrent(op)) return;
       setView('confirm');
       return;
     }
@@ -660,6 +681,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
     requestId.current ??= newRequestId();
     const key = requestId.current;
     try {
+      const form = confirmFormLoaded();
       if (releasing.current) await releasing.current;
       if (!ops.isCurrent(op)) return;
       const r = await restaurantBookingApi.hold({
@@ -669,6 +691,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
         requestId: key,
         courseId,
       });
+      await form;
       const shown = ops.move(op, () => {
         setHold(r.data);
         setHoldMinutes(
@@ -941,6 +964,9 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
       : courseTime === 'lost' && !error ? lostTime : null;
   /* 確定の結果が分からない間は、日時・コースの段にその知らせを出し続ける（時刻を選び直しても消さない）。 */
   const pendingNotice = !target && unconfirmedId ? SEAT_UNCONFIRMED_TEXT.blocked : null;
+  const recheckMineAction = !mineLoading && !checkingStartup && !!unconfirmedId && !confirmedIdsSeen().has(unconfirmedId)
+    ? () => void recheckMine()
+    : undefined;
   /* 確定の結果が分からない間の、予約の一覧へ進む道（そこで受付済みか確かめられる）。 */
   const unconfirmedCheckLink = (
     <Button variant="text" type="button" busy={mineLoading} disabled={busy || mineLoading} onClick={() => void openMine()}>
@@ -1050,6 +1076,12 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
             </SeatCourse>
           )}
           {view === 'confirm' && confirmReady && slot && (
+            <DeferredView name="seat-confirm" load={loadSeatConfirm} onReady={() => setConfirmFormShown(true)} fallback={
+              <>
+                {error && <FieldError>{error}</FieldError>}
+                <div className="flex"><Button variant="text" type="button" onClick={() => void leaveConfirm('pick')}>← 時刻を選び直す</Button></div>
+              </>
+            }>{(SeatConfirm) => (
             <SeatConfirm
                 timeZone={store.timezone}
                 storeName={store.name}
@@ -1090,6 +1122,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
                   if (controlRef.current) void recheck();
                 }}
               />
+            )}</DeferredView>
           )}
           {view === 'done' && result && (
             <SeatDone
@@ -1103,7 +1136,18 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
               notice={doneNotice}
             />
           )}
-          {view === 'mine' && (
+          {view === 'mine' && <DeferredView name="seat-mine" load={loadSeatMine} fallback={
+            // 一覧を読めない間も、受け付けたか分からない予約はここで確かめられる。
+            <>
+              {(error ?? mineNotice) && <FieldError>{error ?? mineNotice}</FieldError>}
+              {recheckMineAction && <>
+                <FieldError>{SEAT_UNCONFIRMED_TEXT.unknown}</FieldError>
+                <Button variant="compact-secondary" busy={submittingKind === 'check'} disabled={submittingKind === 'check'} onClick={recheckMineAction}>
+                  {submittingKind === 'check' ? '確かめています…' : 'もう一度確かめる'}
+                </Button>
+              </>}
+            </>
+          }>{(SeatMine) => (
             <SeatMine
               rows={mine}
               allergyLabel={allergyLabel(store)}
@@ -1113,11 +1157,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
               refreshFailed={mineRefreshFailed}
               notice={mineNotice}
               recheckingUnconfirmed={submittingKind === 'check'}
-              onRecheckUnconfirmed={
-                !mineLoading && !checkingStartup && !!unconfirmedId && !confirmedIdsSeen().has(unconfirmedId)
-                  ? () => void recheckMine()
-                  : undefined
-              }
+              onRecheckUnconfirmed={recheckMineAction}
               error={error}
               onRetry={() => void retryMine()}
               onChange={startChange}
@@ -1146,7 +1186,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
                 setWaitlistOffer({ id, decline });
               }}
             />
-          )}
+          )}</DeferredView>}
         </div>
       </div>
 
@@ -1212,7 +1252,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
               variant="primary"
               busy={submittingKind === 'confirm' || submittingKind === 'reschedule'}
               aria-label={target ? 'この内容に変える' : '予約を確定する'}
-              disabled={busy || expired}
+              disabled={busy || expired || !viewReady(loadSeatConfirm)}
               onClick={() => void finish()}
             >
               {target ? 'この内容に変える' : '予約する'}
