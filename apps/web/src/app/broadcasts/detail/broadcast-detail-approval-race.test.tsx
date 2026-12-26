@@ -292,3 +292,45 @@ it('承認の読み直し中に別の配信へ切り替わったら、遅れて�
   await settle()
   expect(view.host.textContent).not.toContain('ほかの人が配信')
 })
+
+it('承認状態の読み直しに失敗したら知らせと「もう一度読み込む」を出し、再読み込み成功で最新状態へ更新する', async () => {
+  net.broadcastStatus = 'scheduled'
+  await view.render(<BroadcastDetailPage />)
+  await settle()
+  expect(view.host.querySelector('[data-template-region="heading"] [data-tone]')?.textContent?.trim()).toBe('承認待ち')
+
+  let failReload = false
+  net.cancel.mockImplementationOnce(async () => {
+    net.approvalStatus = 'cancelled'
+    net.version += 1
+    failReload = true
+    return { success: true, data: {} }
+  })
+  net.approvalGetImpl = () => {
+    if (failReload) return Promise.reject(new ApiError(500, 'API error: 500'))
+    return Promise.resolve({
+      success: true,
+      data: {
+        ...pending,
+        approval: { ...pending.approval, status: net.approvalStatus },
+        viewer: { isApprover: false, canApprove: false, isRequester: net.approvalStatus === 'pending' },
+      },
+    })
+  }
+
+  await click(buttonByText(view.host, '依頼を取り消す'))
+  await settle()
+
+  const alertNotice = view.host.querySelector('[data-design-part="notice"][data-tone="danger"]')
+  expect(alertNotice?.textContent).toContain('最新の状態を確かめられません')
+  const retryButton = buttonByText(view.host, 'もう一度読み込む')
+  expect(retryButton).not.toBeNull()
+
+  failReload = false
+  await click(retryButton)
+  await settle()
+
+  expect(view.host.querySelector('[data-design-part="notice"][data-tone="danger"]')).toBeNull()
+  expect(view.host.querySelector('[data-template-region="heading"] [data-tone]')?.textContent?.trim()).toBe('予約中')
+  expect(view.host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()).toBe('予約中')
+})

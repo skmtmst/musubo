@@ -142,6 +142,9 @@ export interface BroadcastDetailProps {
     state: BroadcastApprovalState | null
     busy: boolean
     message: string | null
+    reloadFailed?: boolean
+    reloading?: boolean
+    onReload?: () => void | Promise<unknown>
     requesterName: string | null
     approverName: string | null
     candidates: BroadcastApprovalCandidate[]
@@ -376,6 +379,28 @@ export default function BroadcastDetail({
 
       {testFailure?.key === broadcastScopeKey && testFailure.generation === broadcastScope.current.generation
         ? <Notice tone="danger" role="alert" onClose={() => setTestFailure(null)}>{testFailure.message}</Notice> : null}
+
+      {approval.reloadFailed ? (
+        <div className={styles.conflictWrap}>
+          <Notice
+            tone="danger"
+            role="alert"
+            action={(
+              <Button
+                size="compact"
+                onClick={() => void (approval.onReload ?? onReload)()}
+                disabled={approval.reloading}
+                busy={Boolean(approval.reloading)}
+                busyLabel="読み込んでいます…"
+              >
+                もう一度読み込む
+              </Button>
+            )}
+          >
+            最新の状態を確かめられません。
+          </Notice>
+        </div>
+      ) : null}
 
       {conflict ? (
         <div className={styles.conflictWrap} data-design-node="Q28Gb">

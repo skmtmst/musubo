@@ -80,6 +80,8 @@ function BroadcastDetailInner() {
   const [approvalCandidates, setApprovalCandidates] = useState<BroadcastApprovalCandidate[]>([])
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [approvalMessage, setApprovalMessage] = useState<string | null>(null)
+  const [approvalReloadFailed, setApprovalReloadFailed] = useState(false)
+  const [approvalReloading, setApprovalReloading] = useState(false)
   const approvalStepUp = useBroadcastStepUp()
   useEffect(() => approvalStepUp.cancel, [id, selectedAccountId, approvalStepUp.cancel])
   // 承認の依頼を出し直すときの入力（差し戻し・期限切れのあと）。
@@ -130,6 +132,8 @@ function BroadcastDetailInner() {
     // WEB311：前の配信の承認操作の「処理中」を持ち越さない。
     setApprovalBusy(false)
     setApprovalMessage(null)
+    setApprovalReloadFailed(false)
+    setApprovalReloading(false)
     setBroadcast(null)
     setInsight(null)
     setInsightState('loading')
@@ -379,21 +383,37 @@ function BroadcastDetailInner() {
       api.broadcasts.get(id),
     ])
     if (approvalTargetRef.current !== target) return
-    if (approvalRes.status === 'fulfilled' && approvalRes.value.success) {
-      setApprovalState(approvalRes.value.data)
-    }
-    if (
+    const approvalOk =
+      approvalRes.status === 'fulfilled'
+      && approvalRes.value.success
+      && Boolean(approvalRes.value.data)
+    const detailOk =
       detailRes.status === 'fulfilled'
       && detailRes.value.success
+      && Boolean(detailRes.value.data)
       && detailRes.value.data.id === id
       && broadcastBelongsToSelectedAccount(detailRes.value.data, selectedAccountId)
-    ) {
+    if (approvalOk && approvalRes.status === 'fulfilled') {
+      setApprovalState(approvalRes.value.data)
+    }
+    if (detailOk && detailRes.status === 'fulfilled') {
       const latest = detailRes.value.data
       setBroadcast((prev) => {
         if (!prev || prev.id !== id) return prev
         shownVersionRef.current = latest.version ?? shownVersionRef.current
         return latest
       })
+    }
+    setApprovalReloadFailed(!approvalOk || !detailOk)
+  }
+  const handleApprovalReload = async () => {
+    if (approvalReloading || approvalBusy) return
+    const target = approvalTargetKey()
+    setApprovalReloading(true)
+    try {
+      await reloadApproval(target)
+    } finally {
+      if (approvalTargetRef.current === target) setApprovalReloading(false)
     }
   }
   const runApprovalAction = async (
@@ -539,6 +559,9 @@ function BroadcastDetailInner() {
             state: approvalState,
             busy: approvalBusy,
             message: approvalMessage,
+            reloadFailed: approvalReloadFailed,
+            reloading: approvalReloading,
+            onReload: handleApprovalReload,
             requesterName: approvalRequesterName,
             approverName: approvalApproverName,
             candidates: approvalCandidates,
