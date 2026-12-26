@@ -14,7 +14,7 @@ const retryConfirmation = vi.hoisted(() => ({ current: undefined as undefined | 
 vi.mock('@/components/shared/confirm-dialog', async original => {
   const { default: ConfirmDialog } = await original<typeof import('@/components/shared/confirm-dialog')>()
   return { default: (props: React.ComponentProps<typeof ConfirmDialog>) => {
-    if (props.title === '失敗した店にやり直します') retryConfirmation.current = props.onConfirm
+    if (props.title === '失敗した店にやり直します' || props.title === 'この店にやり直します') retryConfirmation.current = props.onConfirm
     return <ConfirmDialog {...props} />
   } }
 })
@@ -967,17 +967,23 @@ it('1店でも確認できなければ他の店も送り始めず理由の文だ
  await act(async()=>{await retryConfirmation.current?.()});expect(hq.retry).not.toHaveBeenCalled()
 })
 
-it('統括の再送確定を素早く二度押ししても1回しか送らない', async () => {
- params.value = new URLSearchParams('id=run-retry-double-click')
+it.each(['single', 'all'] as const)('統括の再送確定を素早く二度押ししても1回しか送らない（%s）', async (mode) => {
+ params.value = new URLSearchParams(`id=run-retry-double-click-${mode}`)
  retryConfirmation.current = undefined
  const target = { ...check('a1', '銀座店', 10), status: 'failed', totalCount: 10, successCount: 0, version: 5, retryableCount: 10, stopped: false, broadcastId: 'b-a1' }
- hq.get.mockResolvedValue({ data: { id: 'run-retry-double-click', title: '結果の確認', status: 'completed', version: 4, scheduledAt: null, targets: [target] } })
+ hq.get.mockResolvedValue({ data: { id: `run-retry-double-click-${mode}`, title: '結果の確認', status: 'completed', version: 4, scheduledAt: null, targets: [target] } })
  hq.retryPreview.mockResolvedValue({ success: true, data: { count: 10, token: 'token-a1' } })
  let release: (value: unknown) => void = () => {}
  hq.retry.mockReset().mockImplementation(() => new Promise(resolve => { release = resolve }))
  render(<HqBroadcastDetail />)
- fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
- await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ if (mode === 'single') {
+  fireEvent.click(await screen.findByRole('button', { name: '銀座店のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'この店にやり直す' }))
+  await screen.findByRole('dialog', { name: 'この店にやり直します' })
+ } else {
+  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+  await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ }
  const confirm = retryConfirmation.current!
  expect(confirm).toBeTypeOf('function')
  let first!: unknown
