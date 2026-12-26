@@ -24,12 +24,14 @@ vi.mock('@/lib/api', async (original) => ({ ...await original<object>(), fetchAp
 vi.mock('../booking-media/use-store-selection', () => ({ useBookingMediaStoreSelection: () => h.store }))
 vi.mock('./use-booking-sites', () => ({ useBookingSites: () => h.sites }))
 vi.mock('./booking-site-connect', () => ({ default: ({ site }: { site: { code: string } }) => <p>窓：{site.code}</p> }))
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import ConnectionsScreen from './screen'
 
 const site = (code: string, extra = {}) => ({ code, connected: false, paused: false, started: false, verification: null, storeCode: null, lastReceivedAt: null, loginUrl: null, ...extra })
 const ok = (data: unknown) => Promise.resolve({ success: true, data })
 beforeEach(() => {
   Object.assign(h, { style: 'restaurant', role: 'owner', query: '' })
+  verifiedStaffRole('owner')
   h.store.id = 'st-1'
   h.sites = { sites: [site('tabelog', { connected: true }), site('hotpepper'), site('gurunavi', { started: true }), site('retty', { paused: true }), site('ikyu')], failed: false, refresh: vi.fn() }
   h.visible.mockImplementation(() => ok({ features: {} }))
@@ -56,7 +58,7 @@ it('どの行も、本物のつなぎ具合を出す', async () => {
   await button('楽天ぐるなび：つづける')
   await button('Retty：つなぎ直す')
   expect(within(await row('Google ビジネス')).getByRole('link').getAttribute('href')).toBe('/settings/sns?service=google')
-  expect(await screen.findByRole('link', { name: 'Instagram：連携' }).getAttribute('href')).toBe('/settings/sns?service=instagram')
+  expect((await screen.findByRole('link', { name: 'Instagram：連携' })).getAttribute('href')).toBe('/settings/sns?service=instagram')
   expect(screen.getByRole('link', { name: 'メール：つづける' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Google スプレッドシート：つなぎ直す' })).toBeTruthy()
   expect(within(await row('Claude')).getByText('連携中')).toBeTruthy()
@@ -93,7 +95,7 @@ it('つなぐ設定がそろっていない Stripe は出さない。つない�
 })
 
 it('スタッフは一覧を見られるが、つなぐ操作はできない', async () => {
-  h.role = 'staff'
+  h.role = verifiedStaffRole('staff')
   render(<ConnectionsScreen />)
   const connect = await button('ホットペッパーグルメ：連携')
   expect(connect.getAttribute('aria-disabled')).toBe('true')

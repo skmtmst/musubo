@@ -168,6 +168,7 @@
     "components/identity/identity-decision-dialog.tsx"
   ],
   "components-layout": [
+    "components/layout/connection-crumbs.ts",
     "components/layout/scrollable-tabs.tsx",
     "components/layout/settings-inner-nav.tsx",
     "components/layout/sidebar-version.tsx",
@@ -808,6 +809,7 @@
     "v8/login/two-factor-setup.tsx"
   ],
   "v8-mcp-connect": [
+    "v8/mcp-connect/guide-dialog.tsx",
     "v8/mcp-connect/log.tsx",
     "v8/mcp-connect/section.tsx"
   ],
@@ -965,6 +967,7 @@
     "v8/restaurant/inventory/channels.tsx",
     "v8/restaurant/inventory/inventory.tsx",
     "v8/restaurant/inventory/mail-forward-dialog.tsx",
+    "v8/restaurant/inventory/media-connect-dialog.tsx",
     "v8/restaurant/inventory/media-verification-card.tsx",
     "v8/restaurant/inventory/rules.tsx",
     "v8/restaurant/inventory/stock.tsx",
@@ -1048,6 +1051,11 @@
   "v8-settings": [
     "v8/settings/accounts/accounts.tsx",
     "v8/settings/booking-media/screen.tsx",
+    "v8/settings/connections/booking-site-connect.tsx",
+    "v8/settings/connections/list.tsx",
+    "v8/settings/connections/screen.tsx",
+    "v8/settings/connections/store-choice.tsx",
+    "v8/settings/connections/stripe-connect.tsx",
     "v8/settings/customer-look/screen.tsx",
     "v8/settings/delivery/delivery.tsx",
     "v8/settings/ec-commerce/connector.tsx",

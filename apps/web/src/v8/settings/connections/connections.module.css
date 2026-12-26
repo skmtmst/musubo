@@ -90,4 +90,4 @@ button.row {
 }
 
 /* 読み込み中は、ボタンの場所だけを空けて、出た時に行が動かないようにする。 */
-.loading { flex: none; width: 64px; height: 36px; }
+.loading { flex: none; width: calc(var(--space-16) * 4); height: calc(var(--space-12) * 3); }

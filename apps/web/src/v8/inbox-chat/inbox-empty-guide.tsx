@@ -38,7 +38,7 @@ export function InboxChannelSetupGuide({
         : 'メールを設定すると、店の問い合わせメールをここで読めます'}
       description={isInstagram
         ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
-        : 'メール・SNS連携で転送を設定して受信確認を済ませると、この受信箱で店のメールを読めます。店のメールは受信専用です。'}
+        : '設定の「連携」のメールで転送を設定して受信確認を済ませると、この受信箱で店のメールを読めます。店のメールは受信専用です。'}
       action={(
         <Button
           variant="primary"

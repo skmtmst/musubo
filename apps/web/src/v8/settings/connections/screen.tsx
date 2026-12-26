@@ -52,6 +52,7 @@ export default function ConnectionsScreen() {
   }
   const choosingStore = open !== null && SITE_CODES.includes(open) && store.status === 'ready' && !store.id
   const openService = (key: string) => {
+    if (!canManage && states[key] !== 'on') return
     if (states[key] === 'paused') router.push('/settings/booking-media')
     else setOpen(key)
   }

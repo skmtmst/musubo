@@ -209,7 +209,7 @@
 {"screens":["/hq/members","/staff/new"],"buttons":[
 {"id":"bfa1bbd4e02","revision":"7263f6e7","label":"〇を外す","place":"ユーザー管理（招待）","what":"招待を送るメールアドレスを、欄から外します。","after":"すぐに空になります。招待はまだ送っていません。","undo":"戻せる"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners/project","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webhooks/ai-log","/webinars"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners/project","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/settings/ai-connect","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webhooks/ai-log","/webinars"],"buttons":[
 {"id":"b5303c454d7","revision":"c090c1e5","label":"条件を外す","place":"一覧（条件に合う物がない時）","what":"一覧の検索や絞り込みを外して、全部並べます。","after":"一覧の中身や、保存した条件は消えません。"}
 ]},
 {"screens":"*","buttons":[
@@ -387,7 +387,7 @@
 {"screens":"*","buttons":[
 {"id":"b4057a4d575","revision":"bf20439f","label":"お問い合わせ","place":"いろいろな画面（読み込めなかった時の案内）","what":"お問い合わせのページを開いて、直らないことを知らせます。","after":"開くだけでは、まだ送られません。"}
 ]},
-{"screens":["/auto-replies/runs","/automations/runs","/emergency","/friend-add-settings/runs/detail","/line-notifications","/webhooks","/webhooks/ai-log"],"buttons":[
+{"screens":["/auto-replies/runs","/automations/runs","/emergency","/friend-add-settings/runs/detail","/line-notifications","/settings/ai-connect","/webhooks","/webhooks/ai-log"],"buttons":[
 {"id":"bbe57816427","revision":"28478714","label":"〇をコピー","place":"実行の記録（行の右）","what":"この記録の時刻、相手、結果、理由を文字でコピーします。","after":"コピーするだけです。どこにも送られません。"},
 {"id":"bb1eef42f98","revision":"28478714","label":"この記録をコピー","place":"実行の記録の中身の窓","what":"この記録の時刻、相手、結果、理由を文字でコピーします。","after":"コピーするだけです。どこにも送られません。"},
 {"id":"bec9d239583","revision":"dcfa734f","label":"閉じる","place":"実行の記録の中身の窓","what":"記録の中身の窓を閉じます。","after":"記録は消えません。もう一度開けます。"}
