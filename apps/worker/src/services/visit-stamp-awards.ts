@@ -75,7 +75,7 @@ async function queuedAwardStatements(db:D1Database,parentId:string,a:{id:string;
  if(!parent||parent.status!=='pending'||parent.parent_operation_id||!parent.allocation_plan_json)throw new StampError('カードが更新されました。読み直してください',409);
  const parentPlan=readStampPlan(parent.allocation_plan_json);
  if(!parentPlan.units)throw new StampError('カードが更新されました。読み直してください',409);
- parentPlan.units.push({remaining:a.count,kind:'award',operationId:a.id,entryId:a.entry,at:a.at});
+ parentPlan.units.push({remaining:a.count,kind:'award',operationId:a.id,entryId:a.entry,at:a.at,...['manual','paper'].includes(JSON.parse(a.payload).kind)?{refill:true}:{}});
  return [
   db.prepare(`INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,source_entry_id,total_delta,allocation_plan_json,parent_operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
    .bind(a.id,a.ctx.member.tenant_id,a.ctx.member.program_id,a.ctx.member.holder_key,a.operationKey,a.payload,a.payload,a.entry,a.count,stampPlanJson(a.plan),parent.id),
@@ -209,10 +209,17 @@ export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,g
    const operation=await acceptStampAward(db,ctx,input,guard,false,false,undefined,undefined,tail??undefined);
    if(tail)throw pendingOperationError(QUEUED_GRANT_MESSAGE,tail);
    if(operation.status==='pending')throw pendingOperationError('押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
-   return readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId));
+   const wallet=await readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId));
+   return {...wallet,grantedTo:await stampGrantPlacement(db,operation.id,wallet.issuedCardId??null)};
   }catch(e){
    if(e instanceof StampError&&e.status===409&&e.message.startsWith('カードが更新されました')&&attempt<3)continue;
    throw e;
   }
  }
+}
+/** 押した数がどのカードに何個付いたか。店の知らせで、取消で空いた前のカードに入った分を伝える。 */
+async function stampGrantPlacement(db:D1Database,operationId:string,currentIssueId:string|null):Promise<NonNullable<VisitStampWallet['grantedTo']>>{
+ const rows=(await db.prepare(`SELECT i.id,i.ordinal,SUM(a.delta) count FROM visit_stamp_issue_allocations a JOIN visit_stamp_issued_cards i ON i.id=a.issued_card_id
+  WHERE a.operation_id=? AND a.kind='award' AND a.delta>0 GROUP BY i.id ORDER BY i.rowid`).bind(operationId).all<{id:string;ordinal:number;count:number}>()).results;
+ return rows.map(r=>({ordinal:r.ordinal,count:r.count,current:r.id===currentIssueId}));
 }

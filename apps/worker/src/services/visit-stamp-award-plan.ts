@@ -10,6 +10,7 @@ import {stampCasGuard,stampWriteBatch,stampMemberId,type StampMember} from './vi
 import {newStampIssue,insertStampIssue,updateStampIssue,type StampIssue} from './visit-stamp-issues.js';
 import {stampAllocationGuard} from './visit-stamp-allocation-guards.js';
 import {legacyStampAllocation} from './visit-stamp-balance-allocations.js';
+import {stampRefillCandidates,stampRefillRoom} from './visit-stamp-refill.js';
 import type {AwardOperation,AwardPlan,StampWorkUnit} from './visit-stamp-operation-types.js';
 interface IssueChange {issue:StampIssue;revision:number;created:boolean}
 interface MemberChange {member:StampMember;revision:number;created:boolean}
@@ -63,7 +64,8 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
  }
  plan.receiptMemberId??=plan.receipt?plan.memberId:undefined;plan.cursor??=0;
  plan.units??=plan.restoreParts?plan.restoreParts.map(a=>({remaining:a.delta,kind:'restore',originalId:a.originalId,preferredIssueId:a.issueId,legacyMemberId:a.legacyMemberId,legacyCardId:a.legacyCardId,preferredDone:a.preferredDone,extraOperationId:a.extraOperationId,at:a.at})):
- [{remaining:operation.total_delta,kind:plan.receipt?'receipt':plan.legacyTransfer?'legacy_transfer':'award',extraOperationId:JSON.parse(operation.payload_json).extra?operation.id:undefined}];
+ [{remaining:operation.total_delta,kind:plan.receipt?'receipt':plan.legacyTransfer?'legacy_transfer':'award',extraOperationId:JSON.parse(operation.payload_json).extra?operation.id:undefined,
+ ...!plan.receipt&&!plan.legacyTransfer&&!JSON.parse(operation.payload_json).extra&&['manual','paper'].includes(JSON.parse(operation.payload_json).kind)?{refill:true}:{}}];
  delete plan.restoreParts;delete plan.restoreIndex;
  let member=(await db.prepare('SELECT * FROM visit_stamp_series_members WHERE id=?').bind(plan.memberId).first<StampMember>())!;
  if(!member?.friend_id)throw new StampError('お客さまのカードの対応を管理者が確認してください',409);
@@ -220,6 +222,17 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
    wallet(card,member);allocations.push(...await legacyStampAllocation(db,{member,card,operationId:unit.operationId??operation.id,sourceEntryId:unitEntry,amount:unit.remaining,part:plan.part++,accountId:plan.accountId,at:unit.at??plan.at,originalId:unit.originalId,walletPrepared:true,allocationKind:unit.kind,source:ledgerSource,extraOperationId:unit.extraOperationId}));
    if(unit.extraOperationId&&unit.kind==='restore')allocations.push(...legacyExtraRestoreDebit(db,unit.extraOperationId,unit.remaining,unit.operationId??operation.id,plan.part));
    account(unit,unit.remaining);continue;
+  }
+  if(unit.refill&&unit.kind==='award'){
+   // 店の手入力は、取消で空いた前のカードのマスから先に埋める。ゴール回数・ランクは確定済みなので変えない。
+   const now=Date.now();let filled=false;
+   for(const id of await stampRefillCandidates(db,member.id,member.current_issue_id,now)){
+    const target=await loadIssue(id),amount=Math.min(unit.remaining,target.slot_count-target.progress,await stampRefillRoom(db,target,now));
+    if(amount<=0)continue;
+    target.progress+=amount;await allocate(unit,target,amount);account(unit,amount);filled=true;break;
+   }
+   if(filled)continue;
+   unit.refill=false;
   }
   if(issue?.expires_at&&Date.parse(issue.expires_at)<=Date.now()&&['open','full'].includes(issue.status))issue.status='expired';
   if(issue&&issue.status!=='open'){if(!await successor())break;continue;}
