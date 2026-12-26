@@ -1368,7 +1368,8 @@ describe('#988 テスト送信は宛先を見せる確認を挟む', () => {
     // 開いただけでは送らない。宛先は実API口から読む。
     expect(fixture.testSend).not.toHaveBeenCalled()
     await waitFor(() => expect(fixture.getTestRecipients).toHaveBeenCalledWith('account-a'))
-    expect(await screen.findByText('account-aのLINEアカウント')).toBeTruthy()
+    // 送るカードの見本にも同じ名前が出るので、窓の中だけを見る。
+    expect(await within(await screen.findByRole('dialog')).findByText('account-aのLINEアカウント')).toBeTruthy()
     expect(within(screen.getByRole('dialog')).getByText('環境')).toBeTruthy()
     expect(screen.getByText('「注文を受け付けました」')).toBeTruthy()
     expect(await screen.findByText('テスト 一郎・テスト 二郎（2名）')).toBeTruthy()

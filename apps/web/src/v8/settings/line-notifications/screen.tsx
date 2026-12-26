@@ -24,6 +24,7 @@ import { formatNumber } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
 import OperatorTab from './operator-tab'
+import { useCustomerNotices } from './use-customer-notices'
 import RunsTab from './runs-tab'
 import styles from './screen.module.css'
 import { Field } from '@/components/shared/form-controls'
@@ -743,7 +744,10 @@ function LineNotificationsPage() {
   selectedAccountRef.current = selectedAccountId
   const testAccountScope = useRef({ accountId: selectedAccountId })
   if (testAccountScope.current.accountId !== selectedAccountId) testAccountScope.current = { accountId: selectedAccountId }
-  const tab = useMergedTab(TABS, 'tab', 'customer')
+  const customerNoticesState = useCustomerNotices(selectedAccountId)
+  const customerNotices = customerNoticesState !== false
+  const requestedTab = useMergedTab(TABS, 'tab', 'customer')
+  const tab = !customerNotices && requestedTab === 'customer' ? 'operator' : requestedTab
   const [settings, setSettings] = useState<EcNotificationSetting[]>([])
   // 読めたことの確かめだけに使う（WEB198：件数としては出さない）。
   const [, setOverview] = useState<EcCommerceOverview | null>(null)
@@ -1031,7 +1035,7 @@ function LineNotificationsPage() {
   const kpisWithSendCountsState = sendCountsFailed
     ? kpis.map((kpi) => kpi.label === '今日 送った' ? { ...kpi, note: '送信件数を読み込めませんでした' } : kpi)
     : kpis
-  const tabsWithCounts = TABS.map((item) => {
+  const tabsWithCounts = TABS.filter((item) => customerNotices || item.key !== 'customer').map((item) => {
     if (item.key === 'customer') return { ...item, label: `${item.label} ${loadState === 'ready' ? settings.length : emptyValue('unknown')}` }
     // 運用者タブの件数は実データ。取れなかったときは「取得失敗」と区別する。
     if (item.key === 'operator') return { ...item, label: `${item.label} ${operatorTabCountLabel(operatorState, operatorCount)}` }
@@ -1274,7 +1278,7 @@ function LineNotificationsPage() {
     </> : undefined}
     title="LINE通知" help={tab === 'customer' ? '注文・入金・発送・返金・定期便など、取引に必要なお知らせを LINE で送ります。' : tab === 'failures' ? '送れなかった理由や再試行の予定を確かめます。ブロックなどの対象外と、再試行が必要な失敗を分けて確認してください。' : undefined}
     explanationKey={`line-notifications:${tab}`}
-    explanation={tab === 'customer' ? 'これは「お知らせ」であって「売り込みの配信」ではありません。お客さまが配信を止めていても、取引に必要な連絡は届きます。' : tab === 'operator' ? 'この画面の宛先はお店の人だけです。お客様へ送るものは「顧客へのお知らせ」で設定します。' : '注文・入金・発送・返金・定期便など、取引に必要なお知らせを LINE で送ります。'}
+    explanation={tab === 'customer' ? 'これは「お知らせ」であって「売り込みの配信」ではありません。お客さまが配信を止めていても、取引に必要な連絡は届きます。' : tab === 'operator' ? `この画面の宛先はお店の人だけです。${customerNotices ? 'お客様へ送るものは「顧客へのお知らせ」で設定します。' : ''}` : '注文・入金・発送・返金・定期便など、取引に必要なお知らせを LINE で送ります。'}
   >
     {expandedSetting === null ? <Tabs label="LINE通知の中の切り替え" size="notification" items={tabsWithCounts.map(item => ({ label: item.label, href: tabHref[item.key], current: tab === item.key }))} /> : null}
     {/*
@@ -1404,7 +1408,7 @@ function LineNotificationsPage() {
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}
 
     <ListFolderContext.Provider value={false}><ListTableSection data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
-      {loadState === 'loading' ? (
+      {loadState === 'loading' || customerNoticesState === null ? (
         <div aria-busy="true" aria-label="顧客へのお知らせを読み込んでいます">
           <DelayedSkeleton
             loading

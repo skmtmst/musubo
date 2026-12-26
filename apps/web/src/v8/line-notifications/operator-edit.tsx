@@ -23,6 +23,7 @@ import ListState from '@/components/shared/list-state'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import SettingsNavigation from '@/components/templates/settings-navigation'
 import { useAccount } from '@/contexts/account-context'
+import { useCustomerNotices } from '@/v8/settings/line-notifications/use-customer-notices'
 import { ApiError, api, type OperatorRecipientPreview } from '@/lib/api'
 import { describeApiFailure, isForbidden, isForbiddenOrRateLimited, loadFailureNotice, permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -61,6 +62,7 @@ function OperatorEditInner() {
   ])
   const router = useRouter()
   const { selectedAccountId } = useAccount()
+  const customerNotices = useCustomerNotices(selectedAccountId) === true
   const currentAccountRef = useRef(selectedAccountId)
   currentAccountRef.current = selectedAccountId
 
@@ -448,7 +450,7 @@ function OperatorEditInner() {
     : '運用者へのお知らせを作る'
   const description = editId
     ? '宛先はお店のスタッフ（運用者）です。どんなときに知らせるか・だれが受け取るか・いつ送るかを決めます。閉じるときに保存していなければ確認が出ます。'
-    : '宛先はお店の人です。あとから顧客向けへは変えられません。顧客へ送るものは「顧客へのお知らせ」で作ります。'
+    : `宛先はお店の人です。あとから顧客向けへは変えられません。${customerNotices ? '顧客へ送るものは「顧客へのお知らせ」で作ります。' : ''}`
   const teamOptions = [{ value: '', label: 'スタッフを選ぶ' }, ...teams.map(team => ({ value: team.id, label: `${team.name}（${formatNumber(team.staffIds.length)} 人）` }))]
 
   return (
@@ -486,7 +488,7 @@ function OperatorEditInner() {
                 <p className={styles.linkRow}>
                   <TextLink href="/chats">受信箱</TextLink>
                   <TextLink href="/staff">ログインユーザー</TextLink>
-                  <TextLink href="/line-notifications">顧客へのお知らせ</TextLink>
+                  {customerNotices ? <TextLink href="/line-notifications">顧客へのお知らせ</TextLink> : null}
                 </p>
               </FormSection>
             </>}
