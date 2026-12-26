@@ -2371,3 +2371,4 @@
 - [席予約で送信の結果が分からない時の扱いの反映履歴](release-log/unreleased/0000-kenta-seat-unknown-confirm.md) — 反映履歴、確認 2026-12-24。
 - [フォームからの予約でアレルギーを選べるようにした反映履歴](release-log/unreleased/0000-kenta-form-booking-allergy.md) — 反映履歴、確認 2026-12-25。
 - [アレルギーを選ぶ言葉と3画面の注意表示をそろえた反映履歴](release-log/unreleased/0000-kenta-allergy-words-and-notices.md) — 反映履歴、確認 2026-12-26。
+- [お店の共用タブレットで来店スタンプを押す画面とクーポンを使う画面の追加履歴](release-log/unreleased/0000-kenta-store-device-stamp-coupon.md) — 反映履歴、確認 2026-12-26。
