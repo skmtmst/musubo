@@ -156,9 +156,10 @@
   .cardHeading:has(+ .cardDetails [data-booking-guests]) { display: none; }
 }
 
-/* 縦の担当盤（時間×担当）：4列と右欄が並ぶ幅では左右の余白と札の内側を詰め、2行のまま名前とメニュー名を残す。 */
+/* 縦の担当盤（時間×担当）：4列と右欄が並ぶ幅では、箱の外と内の余白・札の内側を詰め、字の幅が広い書体でも2行のまま名前とメニュー名を残す。 */
 @container booking-board (max-width: 12.5rem) {
-  .surface[data-placement='board'] { padding-inline: var(--space-6); }
+  .surface[data-placement='board'] { width: calc(100% + var(--space-8)); margin-inline: calc(var(--space-4) * -1); padding-inline: var(--space-4); }
+  .rest { margin-inline: calc(var(--space-4) * -1); }
   .surface[data-placement='board'] > .cardHeading { gap: var(--space-4); }
   .surface[data-placement='board'] > .cardDetails > .cardMeta > .label { padding-inline: var(--space-4); }
 }
