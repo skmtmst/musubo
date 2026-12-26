@@ -127,17 +127,20 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const [floorView,setFloorView]=useState(initialFloorView)
  const [now,setNow]=useState(()=>new Date())
  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(timer)},[])
- const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printing,setPrinting]=useState(false),[printRows,setPrintRows]=useState<ReservationBoardEntry[]|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
+ const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printLoading,setPrintLoading]=useState(false),[printSheet,setPrintSheet]=useState<{kind:'rows';rows:ReservationBoardEntry[]}|{kind:'reload-required'}|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
+ const printing=printLoading||printSheet!==null
+ const printRows=printSheet?.kind==='rows'?printSheet.rows:null
  const axisAnchor=useRef<HTMLButtonElement|null>(null),[axisMenu,setAxisMenu]=useState(false)
  const drag=useRef<ReservationBoardEntry|null>(null)
  const axis=onAxis?controlledAxis:localAxis
  useEffect(()=>{setLocalAxis(controlledAxis)},[controlledAxis])
- const entriesRef=useRef(entries)
+ const entriesRef=useRef(entries),hasPrintLoaderRef=useRef(Boolean(loadPrintEntries)),printRunRef=useRef(0)
  entriesRef.current=entries
+ hasPrintLoaderRef.current=Boolean(loadPrintEntries)
  useEffect(()=>{
   if(paper)return
-  const start=()=>flushSync(()=>{setPrintRows(prev=>prev??entriesRef.current);setPrinting(true)})
-  const end=()=>flushSync(()=>{setPrinting(false);setPrintRows(null)})
+  const start=()=>flushSync(()=>{setPrintSheet(prev=>prev??(hasPrintLoaderRef.current?{kind:'reload-required'}:{kind:'rows',rows:entriesRef.current}))})
+  const end=()=>flushSync(()=>{setPrintSheet(null)})
   window.addEventListener('beforeprint',start);window.addEventListener('afterprint',end)
   return ()=>{window.removeEventListener('beforeprint',start);window.removeEventListener('afterprint',end)}
  },[paper])
@@ -197,9 +200,24 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const printAround=axis==='resource'?(printAroundEntries??[...entries.filter(carried),...(nextDayEntries??[])]).filter(e=>!printBase.some(row=>row.id===e.id)):[]
  const printNext=printAround.filter(e=>!carried(e)),printBoard=[...printAround.filter(carried),...printBase],printList=[...printBoard,...printNext]
  const print=async()=>{
-  setError('');setPrinting(true)
-  try{setPrintRows(loadPrintEntries?await loadPrintEntries():entries);requestAnimationFrame(()=>requestAnimationFrame(()=>{try{window.print()}finally{setPrinting(false);setPrintRows(null)}}))}
-  catch{setError('印刷する予約を読み込めませんでした。もう一度試してください。');setPrinting(false);setPrintRows(null)}
+  if(printLoading)return
+  const runId=++printRunRef.current
+  setError('')
+  if(!loadPrintEntries){
+   setPrintSheet({kind:'rows',rows:entries})
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{try{window.print()}finally{if(printRunRef.current===runId)setPrintSheet(null)}}))
+   return
+  }
+  setPrintLoading(true);setPrintSheet(null)
+  try{
+   const loaded=await loadPrintEntries()
+   if(printRunRef.current!==runId)return
+   setPrintLoading(false);setPrintSheet({kind:'rows',rows:loaded})
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{try{window.print()}finally{if(printRunRef.current===runId)setPrintSheet(null)}}))
+  }catch{
+   if(printRunRef.current!==runId)return
+   setError('印刷する予約を読み込めませんでした。もう一度試してください。');setPrintLoading(false);setPrintSheet(null)
+  }
  }
  const drop=async(resourceId:string,date:string,event:DragEvent<HTMLDivElement>)=>{
   event.preventDefault();const entry=drag.current;drag.current=null;if(!entry||!canWrite||busy||!onMove)return
@@ -303,15 +321,15 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  /* 確定だけの日は、印を見分ける相手が無いので出さない。全部の見方は「？」で開ける。 */
  const legendNeeded=shownStates.some(state=>state!=='confirmed')
  const basePrintContext=printContext??[...new Set((printRows??entries).map(e=>e.scopeId))].join('・')
- const singleDayPaperSummary=printing&&axis==='resource'&&renderedDays.length===1?computePaperTimelinePlan({date:renderedDays[0],entries:printList,closures:(closures??[]).filter(c=>c.startDate<=renderedDays[0]&&renderedDays[0]<=c.endDate),breaks,openingHours,defaultFrom:kind==='people'?9*60:17*60,defaultTo:kind==='people'?18*60:23*60}).omittedSummary:null
+ const singleDayPaperSummary=printSheet?.kind==='rows'&&axis==='resource'&&renderedDays.length===1?computePaperTimelinePlan({date:renderedDays[0],entries:printList,closures:(closures??[]).filter(c=>c.startDate<=renderedDays[0]&&renderedDays[0]<=c.endDate),breaks,openingHours,defaultFrom:kind==='people'?9*60:17*60,defaultTo:kind==='people'?18*60:23*60}).omittedSummary:null
  const fullPrintContext=singleDayPaperSummary?(basePrintContext?`${basePrintContext} ／ ${singleDayPaperSummary}`:singleDayPaperSummary):basePrintContext
  const contents = <>
  {singleRowToolbar&&hideAxisSwitch ? <ListToolbarFrame singleRow={!phoneBoard}><ListToolbarRow data-control-row>{toolbarItems}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button></ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> : singleRowToolbar ? <ListToolbarFrame singleRow><ListToolbarRow data-control-row>{toolbar}{!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={[{value:'resource',label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list',label:'一覧'},{value:'month',label:'月'}]}/>:null}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button></ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> :  <div className={styles.toolbar} data-control-row>{toolbar}{columns==='today'?<><IconButton title="印刷" aria-label="印刷" onClick={()=>void print()} disabled={printing}><Printer size={16}/></IconButton><button ref={axisAnchor} type="button" className={styles.axisButton} aria-label={`予約の軸：${axisName[axis]}`} aria-haspopup="menu" aria-expanded={axisMenu} onClick={()=>setAxisMenu(!axisMenu)}>{axisName[axis]}</button><ActionMenu open={axisMenu} anchorRef={axisAnchor} onClose={()=>setAxisMenu(false)} items={(['list','resource',...(floor?['floor']:[]),'month'] as ReservationAxis[]).map(value=>({id:value,label:axisName[value],onSelect:()=>change(value)}))}/></>:!compact&&!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={[{value:'resource',label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list',label:'一覧'},{value:'month',label:'月'}]}/>:null}{kind==='seats'?<div className={styles.toolbarEnd}>{trailingToolbar}{columns!=='today'?<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</div>:<>{trailingToolbar}{columns!=='today'?<Button presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</>}{kind==='seats'&&!legend&&!notice&&!compact&&axis!=='list'&&shownStates.length===0?<BookingVisibleLegend dense states={shownStates}/>:null}</div>}
  {legend||(!compact&&axis!=='list'&&!(kind==='seats'&&shownStates.length===0)&&!(legendInToolbar&&!legendNeeded))?<div className={styles.stateLegend}>{legend?<span className={styles.sourceLegend}>{legend}</span>:null}{!compact&&axis!=='list'?<BookingVisibleLegend dense states={shownStates} inline={!!legend} help={!legendInToolbar}/>:null}{timeNav}</div>:timeNav?<div className={styles.stateLegend}>{timeNav}</div>:null}
  {error?<Notice tone="danger">{error}</Notice>:null}{notice&&kind==='seats'&&!legend&&!compact&&axis!=='list'&&shownStates.length===0&&!legendInToolbar?<div className={styles.noticeWithLegend}>{notice}<BookingVisibleLegend dense states={shownStates}/></div>:notice&&legendInToolbar&&!legendNeeded&&!timeNav?<div className={styles.noticeBelowToolbar}>{notice}</div>:notice}
  <div className={styles.screen}><CalendarPeriod period={axis==='month'?renderedDays[0].slice(0,7):axis==='resource'?renderedDays[0]:''} scope={axis} bleed={axis!=='list'}>{renderBody?renderBody(boardBody):boardBody}</CalendarPeriod></div>
- {printing?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{fullPrintContext}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} breaks={breaks} closures={closures} openingHours={openingHours} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</div>,document.body):null}
+ {printSheet?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}>{printSheet.kind==='reload-required'?<p className={styles.printReloadNotice} data-print-reload-notice>この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。</p>:<><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{fullPrintContext}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} breaks={breaks} closures={closures} openingHours={openingHours} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</>}</div>,document.body):null}
  </>
- const props={className:styles.board,'data-kind':kind,'data-columns':columns,'aria-label':title,'data-reservation-board':true,'data-list-skeleton':axis==='list'||compact?true:undefined,'data-print-active':printing?'true':undefined,'data-axis':axis}
+ const props={className:styles.board,'data-kind':kind,'data-columns':columns,'aria-label':title,'data-reservation-board':true,'data-list-skeleton':axis==='list'||compact?true:undefined,'data-print-active':printSheet?'true':undefined,'data-axis':axis}
  return renderBody&&!keepFrame||compact||kind==='people'&&timeDirection==='vertical'?<section {...props}>{contents}</section>:<Card frame="inset" overflow="hidden" {...props}>{contents}</Card>
 }
