@@ -24,6 +24,7 @@ export const FRIEND_WALLET_SCOPE_SQL = `(
 /**
  * 交換の内訳選びと同じ「使える」基準。
  * 期限切れロットの残数は、台帳に残っていても使えない。残高からも外す。
+ * 期限が読めないロット（日時として読めない値）も、交換の内訳に選ばれないので同じく外す。
  * 比較は交換予約と同じ now で行い、基準のずれを作らない。
  */
 export function expiredLotHoldbackSql(): string {
@@ -32,7 +33,7 @@ export function expiredLotHoldbackSql(): string {
             WHERE l.program_id = mp.id
               AND l.status = 'available'
               AND l.remaining_amount > 0
-              AND l.expires_at IS NOT NULL AND julianday(l.expires_at) <= julianday(?)
+              AND l.expires_at IS NOT NULL AND (julianday(l.expires_at) IS NULL OR julianday(l.expires_at) <= julianday(?))
               AND (l.beneficiary_key = 'friend:' || ?
                    OR l.beneficiary_key = 'user:' || (SELECT user_id FROM friends WHERE id = ?))
          ), 0)`;

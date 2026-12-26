@@ -28,6 +28,9 @@ export async function applyMileageRulesImmediately(
     ...(input.metadata ?? {}),
     ...(input.subjectKey ? { subjectKey: input.subjectKey } : {}),
   };
+  // 付与の期限は決めごとの設定だけから決める。きっかけの付属情報の expiresAt は台帳へ写さない
+  // （台帳の expiresAt はそのまま山の期限になり、読めない値だと画面の残高と交換で数が合わなくなる）。
+  const ledgerMetadata = Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'expiresAt'));
   const event = await recordEngagementEvent(db, {
     idempotencyKey: `${input.source}:${input.eventType}:${input.sourceEventId}`,
     eventType: input.eventType,
@@ -267,7 +270,7 @@ export async function applyMileageRulesImmediately(
       sourceEventId: input.sourceEventId,
       idempotencyKey,
       metadata: {
-        ...metadata,
+        ...ledgerMetadata,
         ruleId: rule.id,
         eventType: input.eventType,
         baseAmount: rule.amount,
