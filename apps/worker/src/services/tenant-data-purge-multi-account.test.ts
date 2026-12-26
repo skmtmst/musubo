@@ -114,6 +114,27 @@ describe('複数の統括にまたがって残る行と、その画像', () => {
     expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
   });
 
+  test('契約中の会社だけの催しや、まだ指されているので残す退会した会社の催しが住所で使う画像は、R2 から消さない', async () => {
+    seedTenant('ended');
+    seedTenant('active', { planStatus: 'active', anchor: null });
+    seedMedia('m-used', 'media/ended/used-by-active.png');
+    seedMedia('m-kept', 'media/ended/kept-event.png');
+    // 契約中の会社だけの催しが、退会した会社の画像を住所で使う。
+    seedEvent('e-active', 'acc-active', ['acc-active'], 'https://w.example/images/media/ended/used-by-active.png');
+    // 退会した会社だけの催しを、契約中の会社のお客さまの予約が指していて、催しは残る。
+    seedEvent('e-kept', 'acc-ended', ['acc-ended'], 'https://w.example/images/media/ended/kept-event.png');
+    sqlite.raw.prepare(`INSERT INTO friends (id, line_user_id, line_account_id) VALUES ('fr-active', 'U-active', 'acc-active')`).run();
+    sqlite.raw.prepare(`INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at)
+      VALUES ('bk-active', 'acc-active', 'e-kept', 'slot-e-kept', 'fr-active', 'confirmed', ?)`).run(NOW);
+    const objects = new Set(['media/ended/used-by-active.png', 'media/ended/kept-event.png']);
+
+    await purge(objects);
+
+    expect(failures('ended')).toEqual([]);
+    expect(count('events', "id IN ('e-active', 'e-kept')")).toBe(2);
+    expect([...objects].sort()).toEqual(['media/ended/kept-event.png', 'media/ended/used-by-active.png']);
+  });
+
   test('ほかに入っている店が、消し終えた会社の店か、もう無い店だけなら、配信・イベントも消す', async () => {
     seedTenant('ended');
     seedTenant('gone', { purgedAt: at(-10) });

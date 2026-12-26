@@ -107,10 +107,11 @@ function urlReferenceChecks(): { checked: UrlReferenceCheck[]; unchecked: string
   const unchecked: string[] = [];
   for (const [table, set] of columns) {
     const category = RETENTION_TABLES[table]?.category;
-    // 共有の根の子孫は、消す統括に紐づいた行が先に消えても残る行があるので、選ばれない行を全て確かめる
-    // （紐づきの行で絞ると、紐づきが先に消えた後に、残る共有の行の画像を消してしまう）。
+    // 共有の根の子孫は、消す統括の削除で消えない行（選ばれない行と、まだ指されているので残す行）を全て確かめる。
+    // 紐づきの行で絞ると、紐づきが先に消えた後に、残る共有の行の画像を消してしまう。
+    // 消し終えた統括の残りを片付ける時も同じ条件で、その統括の削除で消えない行を確かめる。
     const shared = sharedRowsKeptCondition(table, '(SELECT id FROM purge_target)')
-      ? `NOT (${tenantScopeConditionFor(table, '(SELECT id FROM purge_target)')})`
+      ? `NOT (${tenantScopeConditionFor(table, '(SELECT id FROM purge_target)')}${purgeKeepReferencedCondition(table)})`
       : null;
     if (category === 'retain' || category === 'global') checked.push({ table, columns: [...set] });
     else if (shared) checked.push({ table, columns: [...set], rows: shared });
@@ -231,7 +232,7 @@ function jsonArrayOf(expression: string): string {
  * 鍵の列は、残す記録（retain）・ほかの統括の行も含めて全ての表を見る。
  * 住所の列は PURGE_URL_REFERENCES.checked の行（削除の後も残る行）を見る。
  */
-function keysStillUsedSql(table: string, kind: PurgePass['kind']): string {
+function keysStillUsedSql(table: string): string {
   const columnTerms = R2_KEY_REFERENCE_COLUMNS.map((entry) => {
     const self = entry.table === table ? ` AND purge_other.rowid NOT IN (SELECT r FROM purge_picked)` : '';
     const when = entry.when ? ` AND ${entry.when('purge_other')}` : '';
@@ -245,8 +246,7 @@ function keysStillUsedSql(table: string, kind: PurgePass['kind']): string {
   // 残る行の条件は行を表の名前で指すので、別名を付けずに読む。
   const urlTerm = ({ table: other, columns, rows }: UrlReferenceCheck) => {
     const match = anyOf(columns.map((column) => `instr(${other}.${column}, purge_key_text.v) > 0`));
-    // 消し終えた統括の残りを片付ける時は、その統括の削除はもう済んでいるので、今ある行を全て確かめる。
-    return `EXISTS (SELECT 1 FROM ${other} WHERE ${match}${rows && kind === 'due' ? ` AND ${rows}` : ''})`;
+    return `EXISTS (SELECT 1 FROM ${other} WHERE ${match}${rows ? ` AND ${rows}` : ''})`;
   };
   const lasting = PURGE_URL_REFERENCES.checked.filter((entry) => !entry.rows).map(urlTerm);
   const shared = PURGE_URL_REFERENCES.checked.filter((entry) => entry.rows).map(urlTerm);
@@ -565,7 +565,7 @@ async function purgeOneTenant(
         }
         // ほかの行が使うので残した画像は、行の削除の後にもう一度確かめる。
         // 並んで走る別の削除がその行を先に消していれば、最後の使い手はこちらなので、ここで消す。
-        if (keptKeys.length > 0) out.deletedObjects += await removeImagesLeftBehind(env, table, keptKeys, tenant.id, pass.kind);
+        if (keptKeys.length > 0) out.deletedObjects += await removeImagesLeftBehind(env, table, keptKeys, tenant.id);
         if (changes < picked || read === chunk || peelsInLayers) continue;
         break;
       }
@@ -714,7 +714,7 @@ async function removeImagesFirst(
   let inUse: Set<string>;
   let heldByShared: Set<string>;
   try {
-    const used = await env.DB.prepare(keysStillUsedSql(table, pass.kind))
+    const used = await env.DB.prepare(keysStillUsedSql(table))
       .bind(...keysStillUsedParams(keys, pickedJson, String(pass.stillParams[0])))
       .all<{ k: string; shared: number }>();
     inUse = new Set((used.results ?? []).map((row) => row.k));
@@ -758,11 +758,10 @@ async function removeImagesLeftBehind(
   table: string,
   keys: string[],
   tenantId: string,
-  kind: PurgePass['kind'],
 ): Promise<number> {
   if (!env.IMAGES) return 0;
   try {
-    const used = await env.DB.prepare(keysStillUsedSql(table, kind))
+    const used = await env.DB.prepare(keysStillUsedSql(table))
       .bind(...keysStillUsedParams(keys, '[]', tenantId))
       .all<{ k: string }>();
     const inUse = new Set((used.results ?? []).map((row) => row.k));
