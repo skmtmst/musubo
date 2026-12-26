@@ -6,16 +6,25 @@ import styles from './button.module.css'
 /** 入力不足の押せる保存が押された知らせ（同じ画面のほかの押せる保存の1行を消す）。 */
 export const MISSING_INPUT_PRESSED = 'shared-button:missing-input-pressed'
 
+/** 入力不足の1行の頭の言葉。押したボタンが保存でない窓だけ、missingInput.prefix で別の言葉を渡す。 */
+export const MISSING_INPUT_DEFAULT_PREFIX = '保存できません。'
+
+/** 入力不足の1行（画面に出す文と読み上げの文は同じ）。 */
+export function missingInputLine(reason: string, prefix?: string | null): string {
+  return `${prefix || MISSING_INPUT_DEFAULT_PREFIX}${reason}`
+}
+
 export type MissingInputEntry = {
   sourceId: string
   lineId: string
   reason: string
+  prefix?: string
 }
 
 export type MissingInputHost = {
   entry: MissingInputEntry | null
   show: (entry: MissingInputEntry) => void
-  sync: (sourceId: string, lineId: string, reason: string | null) => void
+  sync: (sourceId: string, lineId: string, reason: string | null, prefix?: string) => void
   clear: (sourceId: string) => void
 }
 
@@ -35,12 +44,12 @@ export function useMissingInputHost(): MissingInputHost {
     setEntry(next)
   }, [hostId])
 
-  const sync = useCallback((sourceId: string, lineId: string, reason: string | null) => {
+  const sync = useCallback((sourceId: string, lineId: string, reason: string | null, prefix?: string) => {
     setEntry((current) => {
       if (!current || current.sourceId !== sourceId) return current
       if (!reason) return null
-      if (current.reason === reason && current.lineId === lineId) return current
-      return { sourceId, lineId, reason }
+      if (current.reason === reason && current.lineId === lineId && current.prefix === prefix) return current
+      return { sourceId, lineId, reason, prefix }
     })
   }, [])
 
@@ -95,7 +104,7 @@ export function MissingInputHostLine({ host: providedHost, className }: { host?:
       role="alert"
       data-missing-input=""
     >
-      {`保存できません。${entry.reason}`}
+      {missingInputLine(entry.reason, entry.prefix)}
     </span>
   )
 }

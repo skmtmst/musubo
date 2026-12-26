@@ -5,7 +5,7 @@ import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw, Download
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
-import { MISSING_INPUT_PRESSED, useMissingInputHostContext } from './missing-input-host'
+import { MISSING_INPUT_PRESSED, missingInputLine, useMissingInputHostContext } from './missing-input-host'
 import { usePermissionLockTip } from './permission-lock-tip'
 
 type CommonProps = {
@@ -59,11 +59,12 @@ type NativeButtonProps = CommonProps &
      * 必須の入力が足りない時の「押せる保存」（渡した画面だけに効く）。`reason` がある間も押せる形のまま置き、
      * 押されたら `onClick` を呼ばずに `onPress`（足りない欄を赤くして1つ目へ移す処理）を呼んで、
      * ボタンの下に「保存できません。」＋`reason` の1行を出す。入力がそろって `reason` が無くなると1行も消える。
+     * 押すボタンが保存でない窓（失効させる・決めるなど）は `prefix` に頭の言葉（「失効できません。」）を渡す。未指定は「保存できません。」。
      * 権限（lockedReason）・処理中（busy）・ほかの理由で押せない形（disabled）は、これより先に効く。
      * `reason` がある間は押し下げで打っている欄の焦点を外さない（欄の赤字でボタンがずれて押しが消えるのを防ぐ）。
      * 渡さない画面は今までどおり（入力不足は disabled＋disabledReason）。
      */
-    missingInput?: { reason?: string | null; onPress: () => void }
+    missingInput?: { reason?: string | null; prefix?: string; onPress: () => void }
     /** 開いた直後に標的を寄せたいときだけ渡す（未保存の離脱確認の主ボタン）。 */
     ref?: React.Ref<HTMLButtonElement>
     /**
@@ -239,6 +240,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
    */
   const missingHost = useMissingInputHostContext()
   const missingReason = missingInput?.reason || null
+  const missingPrefix = missingInput?.prefix || undefined
   const missingActive = Boolean(missingReason) && !permissionLocked && !ariaLocked && !disabled && !busyNow
   const [missingPressed, setMissingPressed] = useState(false)
   if (missingPressed && !missingReason) setMissingPressed(false)
@@ -253,8 +255,8 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
   const clearMissingHost = missingHost?.clear
   useLayoutEffect(() => {
     if (!syncMissingHost || !hasMissingInput) return
-    syncMissingHost(missingLineId, missingLineId, activeMissingReason)
-  }, [syncMissingHost, hasMissingInput, missingLineId, activeMissingReason])
+    syncMissingHost(missingLineId, missingLineId, activeMissingReason, missingPrefix)
+  }, [syncMissingHost, hasMissingInput, missingLineId, activeMissingReason, missingPrefix])
   useLayoutEffect(() => {
     if (!clearMissingHost || !hasMissingInput) return
     return () => clearMissingHost(missingLineId)
@@ -352,7 +354,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     if (missingActive && missingInput && missingReason) {
       event.preventDefault()
       if (missingHost) {
-        missingHost.show({ sourceId: missingLineId, lineId: missingLineId, reason: missingReason })
+        missingHost.show({ sourceId: missingLineId, lineId: missingLineId, reason: missingReason, prefix: missingPrefix })
       } else {
         window.dispatchEvent(new CustomEvent(MISSING_INPUT_PRESSED, { detail: missingLineId }))
         setMissingPressed(true)
@@ -442,7 +444,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     </button>
     {lock.node}
     {disabled && !buttonProps.hidden && !permissionLocked && !busyNow && disabledReason ? <span className={styles.disabledReason} role="status">{disabledReason}</span> : null}
-    {!missingHost && missingShown && !buttonProps.hidden ? <span id={missingLineId} className={styles.missingInput} role="alert" data-missing-input="">{`保存できません。${missingReason}`}</span> : null}
+    {!missingHost && missingShown && !buttonProps.hidden ? <span id={missingLineId} className={styles.missingInput} role="alert" data-missing-input="">{missingInputLine(missingReason ?? '', missingPrefix)}</span> : null}
     {automaticError ? <span className="text-caption" role="alert" data-button-error>{automaticError}</span> : null}
   </>)
 }
