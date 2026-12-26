@@ -66,5 +66,10 @@ export function personalDirtyCondition(table:string):string {
   return columns.length?`NOT (${columns.map(([name,c])=>personalColumnIsEmpty(`${table}.${name}`,c.empty!)).join(' AND ')})`:'0';
 }
 export function personalAssignments(table:string):string {
-  return personalClearColumns(table).map(([name,c])=>`${name}=${personalEmptyValue(c.empty!)}`).join(',');
+  return personalClearColumns(table).map(([name,c])=>{
+    const value = personalEmptyValue(c.empty!);
+    // 生成済みの空値は変えず、再試行でも同じ行を保つ。元の秘密から値を作らない。
+    return `${name}=${c.empty === 'opaque' || c.empty === 'digest'
+      ? `CASE WHEN ${personalColumnIsEmpty(name,c.empty)} THEN ${name} ELSE ${value} END` : value}`;
+  }).join(',');
 }

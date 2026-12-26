@@ -20,7 +20,7 @@ export function personalPurgeTables(phase:'before'|'after'|'tenant'):string[] {
     if(table==='tenants')return false;
     if(phase==='before')return RETENTION_TABLES[table]?.category!=='purge';
     // 共有画像の台帳は既存の列規則に従い、最後の利用者が終わるまで鍵を残す。
-    return RETENTION_TABLES[table]?.category==='purge' && !PURGE_KEPT_ROWS[table];
+    return RETENTION_TABLES[table]?.category==='purge' && (!PURGE_KEPT_ROWS[table] || table === 'line_accounts');
   });
 }
 

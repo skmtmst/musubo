@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { monthlyFixture, monthlyContract } from '../test-utils/monthly-ledger.js';
+import { monthlyFixture, monthlyContract, monthlyCycle, monthlyNow } from '../test-utils/monthly-ledger.js';
+import { processTenantDataPurge } from './tenant-data-purge.js';
 import { personalAssignments } from '@line-crm/db';
 let f:ReturnType<typeof monthlyFixture>;
 beforeEach(async()=>{
@@ -38,4 +39,19 @@ it.each(["amount=amount+1","version=version+1","state='expired'","created_at='20
   });
 it('請求・台帳の行の削除禁止はguardを入れても変えない',()=>{
   guard();expect(()=>f.raw.exec("DELETE FROM booking_monthly_contracts WHERE id='contract'")).toThrow();
+});
+
+it('月謝の全消去は自由文と顧客の識別子だけを空にし、契約・請求額・関連を保つ',async()=>{
+  monthlyCycle(f,{paid:true});
+  const contract=f.raw.prepare("SELECT amount,currency,version,state,tenant_id,account_id,friend_id,class_id FROM booking_monthly_contracts WHERE id='contract'").get();
+  const cycle=f.raw.prepare("SELECT amount,currency,state,contract_id,tenant_id,account_id FROM booking_monthly_cycles WHERE id='cycle'").get();
+  const other=f.raw.prepare("SELECT * FROM line_accounts WHERE id='b'").get();
+  const result=await processTenantDataPurge({DB:f.db,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:monthlyNow});
+  expect(result,JSON.stringify(f.raw.prepare("SELECT after_json FROM audit_events WHERE action='tenant_data.purge_failed'").all())).toMatchObject({completed:1,failedTenants:0});
+  expect(f.raw.prepare("SELECT customer_id,payment_method_id,request_json,name FROM booking_monthly_contracts WHERE id='contract'").get()).toEqual({customer_id:null,payment_method_id:null,request_json:'{}',name:''});
+  expect(f.raw.prepare("SELECT amount,currency,version,state,tenant_id,account_id,friend_id,class_id FROM booking_monthly_contracts WHERE id='contract'").get()).toEqual(contract);
+  expect(f.raw.prepare("SELECT amount,currency,state,contract_id,tenant_id,account_id FROM booking_monthly_cycles WHERE id='cycle'").get()).toEqual(cycle);
+  expect(f.raw.prepare("SELECT channel_access_token,channel_secret FROM line_accounts WHERE id='a'").get()).toEqual({channel_access_token:'',channel_secret:''});
+  expect(f.raw.prepare("SELECT * FROM line_accounts WHERE id='b'").get()).toEqual(other);
+  expect(f.raw.pragma('foreign_key_check')).toEqual([]);
 });
