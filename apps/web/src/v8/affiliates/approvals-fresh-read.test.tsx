@@ -162,6 +162,15 @@ it('知らせを送る相手か設定が無いと返されたら、控えから�
   expect(screen.queryByText(noticeNote)).toBeNull()
 })
 
+it('知らせを送る相手か設定が無い返事の文が日本語でない時も、原文を出さず案内を出す', async () => {
+  await leaveNoticeNote()
+  server.send = async () => json({ success: false, code: 'approval_notice_none', error: 'API error: 422', data: { id: 'ev-1', approvalStatus: 'approved' } }, 422)
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(/お客様 ?\S* の成果：知らせを送る相手か設定が無いため、LINEの知らせは送っていません。/), { tone: 'error' }))
+  expect(toastSpy).not.toHaveBeenCalledWith(expect.stringContaining('API error'), expect.anything())
+  expect(screen.queryByText(noticeNote)).toBeNull()
+})
+
 it('知らせだけのやり直しで承認の版が変わっていたら、控えから外して一覧を読み直す', async () => {
   await leaveNoticeNote()
   const reads = server.pendingReads

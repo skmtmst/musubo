@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { api, type ConversionApprovalItem } from '@/lib/api'
 import Button from '@/components/shared/button'
 import { notifyToast } from '@/components/shared/toast'
-import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 
 /**
@@ -60,6 +60,9 @@ export function resetFollowupLeft() {
   held.clear()
   for (const listener of listeners) listener()
 }
+
+/** 送る相手か設定が無い時の文が読めなかった時の案内（サーバーの文と同じ）。 */
+const NOTICE_NONE_FALLBACK = '知らせを送る相手か設定が無いため、LINEの知らせは送っていません。'
 
 /** 判断は保存済みで後の処理だけが残った、という返事か。そうならサーバーの案内を返す。 */
 export function followupLeftOf(cause: unknown): string | null {
@@ -131,7 +134,7 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_notice_none') {
             /* 送る相手か設定が無く、送っていない。やり直しても同じなので控えから外し、理由を出す。 */
             forgetFollowupLeft(accountId, [item.id])
-            notifyToast(`${item.label} の成果：${cause.message}`, { tone: 'error' })
+            notifyToast(`${item.label} の成果：${japaneseDetailOf(cause) || NOTICE_NONE_FALLBACK}`, { tone: 'error' })
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
             forgetFollowupLeft(accountId, [item.id])
             setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)
