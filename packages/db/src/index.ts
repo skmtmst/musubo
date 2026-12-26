@@ -1157,18 +1157,18 @@ export type {
 } from './tenant-billing';
 export {
   getTenantRetention, listTenantsDueForPurge, markExpiredTrialRetentionAnchors, markTenantDataPurged, recordTenantDataPurgeAudit, requestTenantDataPurge,
-  retentionCutoff, tenantDueForPurgeCondition,
+  retentionCutoff, tenantDueForPurgeCondition, tenantDueForPurgeParams,
 } from './tenant-data-retention';
 export type {
   TenantDataPurgeAuditInput, TenantRetention,
 } from './tenant-data-retention';
 export {
-  GLOBAL_CASCADE_DECISIONS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES,
+  GLOBAL_CASCADE_DECISIONS, NOT_R2_KEY_COLUMNS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, SHARED_PARENT_SCOPES, scopePassesSharedParent,
   orderPurgeTables, purgeKeepReferencedCondition,
   purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, tenantScopeCondition,
 } from './data-retention-tables';
 export type {
-  PurgeCycleBreak, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,
+  PurgeCycleBreak, R2KeyColumn, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,
 } from './data-retention-tables';
 export {
   BILLING_INVOICES_LAST_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,

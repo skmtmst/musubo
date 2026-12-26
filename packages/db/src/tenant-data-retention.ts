@@ -98,13 +98,19 @@ export function retentionCutoff(now: string | Date = new Date()): string {
  *
  * 削除対象の取り出しと、削除の1文ごとの確かめで同じ物を使う。
  * 削除の途中で契約に戻った統括を、その後の文が消さないようにするため。
- * `?` は2つで、順に「今の時刻」「保存期限の境目（retentionCutoff）」を入れる。
+ * `?` は3つで、順に「今の時刻」「今の時刻」「保存期限の境目（retentionCutoff）」を入れる
+ * （tenantDueForPurgeParams が並べる）。早期削除の要請も時刻として比べ、未来・読めない・空の時刻では消さない。
  */
 export function tenantDueForPurgeCondition(alias = 'tenants'): string {
   return `${alias}.data_purged_at IS NULL
           AND (${alias}.plan_status = 'canceled' OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) < julianday(?)))
-          AND (${alias}.purge_requested_at IS NOT NULL
+          AND (julianday(${alias}.purge_requested_at) <= julianday(?)
                OR julianday(${alias}.retention_anchor_at) < julianday(?))`;
+}
+
+/** tenantDueForPurgeCondition の `?` に入れる値。 */
+export function tenantDueForPurgeParams(now: string): [string, string, string] {
+  return [now, now, retentionCutoff(now)];
 }
 
 /**
@@ -123,7 +129,6 @@ export async function listTenantsDueForPurge(
   options: { now?: string; limit?: number } = {},
 ): Promise<TenantRetention[]> {
   const now = options.now ?? jstNow();
-  const cutoff = retentionCutoff(now);
   const retryCutoff = toJstString(new Date(new Date(now).getTime() - 24 * 60 * 60 * 1000));
   const result = await db
     .prepare(
@@ -133,10 +138,10 @@ export async function listTenantsDueForPurge(
         ORDER BY CASE WHEN EXISTS (
           SELECT 1 FROM audit_events ae WHERE ae.tenant_id = tenants.id
             AND ae.action = 'tenant_data.purge_failed' AND ae.created_at >= ?
-        ) THEN 1 ELSE 0 END, COALESCE(purge_requested_at, retention_anchor_at) ASC, id ASC
+        ) THEN 1 ELSE 0 END, COALESCE(julianday(purge_requested_at), julianday(retention_anchor_at)) ASC, id ASC
         LIMIT ?`,
     )
-    .bind(now, cutoff, retryCutoff, options.limit ?? 5)
+    .bind(...tenantDueForPurgeParams(now), retryCutoff, options.limit ?? 5)
     .all<TenantRetention>();
   return result.results ?? [];
 }
@@ -152,7 +157,7 @@ export async function markTenantDataPurged(
 ): Promise<boolean> {
   const result = await db
     .prepare(`UPDATE tenants SET data_purged_at = ?, updated_at = ? WHERE id = ? AND ${tenantDueForPurgeCondition()}`)
-    .bind(now, now, tenantId, now, retentionCutoff(now))
+    .bind(now, now, tenantId, ...tenantDueForPurgeParams(now))
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }

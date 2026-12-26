@@ -4,11 +4,14 @@ import Database from 'better-sqlite3';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   GLOBAL_CASCADE_DECISIONS,
+  NOT_R2_KEY_COLUMNS,
   R2_KEY_REFERENCE_COLUMNS,
   RETENTION_FOREIGN_KEYS,
   RETENTION_R2_KEY_COLUMNS,
   RETENTION_TABLES,
+  SHARED_PARENT_SCOPES,
   purgeTablesChildFirst,
+  scopePassesSharedParent,
   tenantScopeCondition,
 } from './data-retention-tables.js';
 
@@ -286,22 +289,102 @@ describe('画像(R2)の鍵を持つ列', () => {
 
   it('bootstrap.sql にある画像の鍵の列を取りこぼしていない', () => {
     // 新しい表が R2 の鍵を持ったのに一覧へ足し忘れると、行だけ消えて画像が残る。
-    const known = new Set(RETENTION_R2_KEY_COLUMNS.map(({ table, column }) => `${table}.${column}`));
+    // 鍵らしい名前（r2_key・object_key・attachment_keys・keys_json・*_key の写し）の列は、
+    // R2 の鍵の一覧か、鍵ではない一覧のどちらかに入っていること。
+    const known = new Set(R2_KEY_REFERENCE_COLUMNS.map(({ table, column }) => `${table}.${column}`));
     const found: string[] = [];
     for (const table of schemaTables) {
       for (const column of columnsOf(table)) {
-        if (!/(^|_)(r2_key|object_key)$/.test(column)) continue;
+        if (!/(^|_)(r2_keys?|object_keys?|attachment_keys|keys_json|original_key|review_key|public_key|source_key|image_key|file_key|storage_key)$/.test(column)) continue;
         const key = `${table}.${column}`;
-        if (!known.has(key)) found.push(key);
+        if (!known.has(key) && !(key in NOT_R2_KEY_COLUMNS)) found.push(key);
       }
     }
     expect(
       found.sort(),
-      `画像の鍵らしい列が一覧にありません。RETENTION_R2_KEY_COLUMNS へ足すか、消さない理由を確かめてください: ${found.join(', ')}`,
+      `画像の鍵らしい列が一覧にありません。R2_KEY_REFERENCE_COLUMNS へ足すか、NOT_R2_KEY_COLUMNS に理由を書いてください: ${found.join(', ')}`,
     ).toEqual([]);
+    for (const key of Object.keys(NOT_R2_KEY_COLUMNS)) {
+      const [table, column] = key.split('.');
+      expect(columnsOf(table).has(column), `${key} が無い`).toBe(true);
+      expect(known.has(key), `${key} は鍵の一覧と鍵ではない一覧の両方にある`).toBe(false);
+    }
+  });
+
+  it('鍵の JSON 配列・条件付きの鍵の列は、その形で bootstrap.sql の文に通る', () => {
+    expect(R2_KEY_REFERENCE_COLUMNS.filter((entry) => entry.json).map((entry) => `${entry.table}.${entry.column}`).sort())
+      .toEqual(['hq_media_cleanup_jobs.keys_json', 'hq_support_messages.attachment_keys', 'hq_support_requests.attachment_keys']);
+    for (const entry of R2_KEY_REFERENCE_COLUMNS.filter((item) => item.when)) {
+      expect(() => sqlite.prepare(`SELECT ${entry.column} FROM ${entry.table} AS t WHERE ${entry.when!('t')}`).all()).not.toThrow();
+    }
+    // ファイルの検査記録は、表の注記どおり3つの種類だけが鍵を持つ。
+    const scanCheck = sqlite.prepare<[], { sql: string }>(`SELECT sql FROM sqlite_master WHERE name = 'media_file_scans'`).get()!.sql;
+    expect(scanCheck).toContain('form_file / broadcast_asset / generic_image は R2 キーを subject_id に入れる');
   });
 });
 
+
+describe('統括をまたいで使い回す行', () => {
+  /** 親の列が一意か（主キー1列・一意の索引1列）。 */
+  function uniqueColumn(table: string, column: string): boolean {
+    const info = sqlite.prepare<[], { name: string; pk: number }>(`PRAGMA table_info(${table})`).all();
+    const keys = info.filter((row) => row.pk > 0);
+    if (keys.length === 1 && keys[0].name === column) return true;
+    for (const index of sqlite.prepare<[], { name: string; unique: number }>(`PRAGMA index_list(${table})`).all()) {
+      if (!index.unique) continue;
+      const parts = sqlite.prepare<[], { name: string }>(`PRAGMA index_info("${index.name}")`).all();
+      if (parts.length === 1 && parts[0].name === column) return true;
+    }
+    return false;
+  }
+
+  it('親の列が一意でない所属のたどり方は、全て共有の守りの一覧に入っている', () => {
+    const shared = Object.entries(RETENTION_TABLES)
+      .filter(([, entry]) => entry.scope?.by === 'parent' && !uniqueColumn(entry.scope.parent, entry.scope.parentColumn))
+      .map(([table]) => table)
+      .sort();
+    expect([...SHARED_PARENT_SCOPES].sort()).toEqual(shared);
+  });
+
+  it('共有の親をたどる表は全て、ほかの統括にも属する行を選ばない条件を持つ', () => {
+    const inheriting = Object.keys(RETENTION_TABLES).filter((table) => RETENTION_TABLES[table].scope && scopePassesSharedParent(table));
+    // 回答フォームの子4表と、移行の控えの表。
+    expect(inheriting.filter((table) => !SHARED_PARENT_SCOPES.has(table)).sort())
+      .toEqual(['form_capacity_claims', 'form_opens', 'form_test_tokens', 'form_versions']);
+    for (const table of inheriting) {
+      expect(tenantScopeCondition(table), table).toContain('purge_share');
+      expect(tenantScopeCondition(table).split('?').length - 1, `${table} の ? の数`).toBe(1);
+    }
+  });
+
+  it('ウェビナーの案内と設定は、フォームではなくウェビナーの持ち主でたどる', () => {
+    for (const table of ['webinar_ctas', 'webinar_editor_settings']) {
+      expect(RETENTION_TABLES[table].scope).toEqual({ by: 'parent', column: 'webinar_id', parent: 'webinars', parentColumn: 'id' });
+    }
+  });
+
+  it('統括をまたいだフォームの子は、どちらの統括の条件でも選ばれず、片方だけのフォームの子は選ばれる', () => {
+    sqlite.exec('SAVEPOINT shared_form_test');
+    try {
+      sqlite.exec(`INSERT INTO tenants(id,name) VALUES('share-a','A'),('share-b','B'),('share-c','C');
+        INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES
+          ('share-acc-a','ch-a','A','t','s','share-a'),('share-acc-b','ch-b','B','t','s','share-b'),('share-acc-n','ch-n','N','t','s',NULL);
+        INSERT INTO forms(id,name) VALUES('share-f-ab','共有'),('share-f-a','A だけ'),('share-f-an','所属の無い店と共有');
+        INSERT INTO form_accounts(form_id,line_account_id) VALUES('share-f-ab','share-acc-a'),('share-f-ab','share-acc-b'),
+          ('share-f-a','share-acc-a'),('share-f-an','share-acc-a'),('share-f-an','share-acc-n');
+        INSERT INTO form_opens(id,form_id) VALUES('share-o-ab','share-f-ab'),('share-o-a','share-f-a'),('share-o-an','share-f-an');`);
+      const pick = (table: string, tenant: string) => sqlite
+        .prepare(`SELECT ${table === 'forms' ? 'id' : 'form_id'} AS id FROM ${table} WHERE ${tenantScopeCondition(table)} ORDER BY 1`)
+        .all(tenant).map((row) => (row as { id: string }).id);
+      for (const table of ['forms', 'form_versions', 'form_opens']) {
+        expect(pick(table, 'share-a'), table).toEqual(['share-f-a']);
+        expect(pick(table, 'share-b'), table).toEqual([]);
+      }
+    } finally {
+      sqlite.exec('ROLLBACK TO shared_form_test; RELEASE shared_form_test');
+    }
+  });
+});
 
 describe('共有の工程記録の退会後削除', () => {
   it('同じ統括の直接記録とLINE記録だけを選び、アカウントより先に消す', () => {

@@ -4020,8 +4020,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4029,8 +4029,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "registration_form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },

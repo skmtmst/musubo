@@ -277,7 +277,7 @@ const keepingInProgress = new Set<string>();
 
 /** 削除対象の表が、消す時にも行を残すことがあるか（残す条件がある・統括をまたいで使い回す）。 */
 function purgeTableMayKeepRows(table: string): boolean {
-  if (table === 'forms') return true;
+  if (scopePassesSharedParent(table)) return true;
   // 読みかけの表（輪）は残すことがある扱いにする（残しすぎの側へ倒す）。
   if (keepingInProgress.has(table)) return true;
   return keepingReferences(table).length > 0;
@@ -346,6 +346,50 @@ export function purgeTableReferencesItself(table: string): boolean {
 }
 
 /**
+ * 親の列が一意でなく、1行が複数の統括に属し得る表。回答フォームは、使う店の数だけ
+ * form_accounts に並ぶので、別の統括の店にも紐づくことがある。
+ * この表と、この表を親としてたどる子の表は、ほかの統括にも属する行を消さない（条件は buildCondition が足す）。
+ * 移行の控えの表は、元の表の id が一意なので実際には重ならないが、形が同じなので同じ守りを掛ける。
+ * 一覧は data-retention-tables.test.ts が bootstrap.sql の一意制約と突き合わせる。
+ */
+export const SHARED_PARENT_SCOPES: ReadonlySet<string> = new Set([
+  'forms',
+  '_617_backup_auto_replies',
+  '_617_backup_automation_definitions',
+  '_617_backup_broadcasts',
+  '_617_backup_common_actions',
+  '_617_backup_common_vars',
+  '_617_backup_conversion_points',
+  '_617_backup_folder_parents',
+  '_617_backup_forms',
+  '_617_backup_friend_fields',
+  '_617_backup_incoming_webhooks',
+  '_617_backup_media',
+  '_617_backup_media_upload_sessions',
+  '_617_backup_outgoing_webhooks',
+  '_617_backup_reminders',
+  '_617_backup_rich_menu_groups',
+  '_617_backup_scenarios',
+  '_617_backup_tags',
+  '_617_backup_templates',
+  '_617_backup_webinars',
+  '_807_backup_folder_memberships',
+]);
+
+/** 表自身か、所属をたどる親のどれかが SHARED_PARENT_SCOPES に入っているか。 */
+export function scopePassesSharedParent(table: string): boolean {
+  const seen = new Set<string>();
+  let current: string | undefined = table;
+  while (current && !seen.has(current)) {
+    if (SHARED_PARENT_SCOPES.has(current)) return true;
+    seen.add(current);
+    const scope: RetentionScope | undefined = RETENTION_TABLES[current]?.scope;
+    current = scope?.by === 'parent' ? scope.parent : undefined;
+  }
+  return false;
+}
+
+/**
  * 1つの表から、指定した統括の行だけを選ぶ WHERE 句を作る。
  * 値の埋め込みはせず、統括IDを入れる `?` を1つだけ返す。
  */
@@ -397,7 +441,20 @@ function buildCondition(table: string, scope: RetentionScope, seen: Set<string>)
   if (seen.has(scope.parent)) throw new Error(`親子の輪があります: ${table} -> ${scope.parent}`);
   seen.add(scope.parent);
   const inner = buildCondition(scope.parent, parent.scope, seen);
-  return `${table}.${scope.column} IN (SELECT ${scope.parent}.${scope.parentColumn} FROM ${scope.parent} WHERE ${inner})`;
+  if (!SHARED_PARENT_SCOPES.has(table)) {
+    return `${table}.${scope.column} IN (SELECT ${scope.parent}.${scope.parentColumn} FROM ${scope.parent} WHERE ${inner})`;
+  }
+  // 同じ値の親の行が1つでも別の統括の物（この統括の行の外）なら、その値は選ばない。
+  // 親の行の集まりは1度だけ作るので、`?` は増えない。子の表はこの条件をたどって同じ守りを受け継ぐ。
+  const mine = `purge_mine_${table}`;
+  const parentTable = scope.parent;
+  const parentColumn = scope.parentColumn;
+  return `${table}.${scope.column} IN (
+    WITH ${mine}(r) AS (SELECT ${parentTable}.rowid FROM ${parentTable} WHERE ${inner})
+    SELECT ${parentTable}.${parentColumn} FROM ${parentTable} WHERE ${parentTable}.rowid IN (SELECT r FROM ${mine})
+      AND NOT EXISTS (SELECT 1 FROM ${parentTable} purge_share
+        WHERE purge_share.${parentColumn} = ${parentTable}.${parentColumn}
+          AND purge_share.rowid NOT IN (SELECT r FROM ${mine})))`;
 }
 
 /**
@@ -427,16 +484,51 @@ export const RETENTION_R2_KEY_COLUMNS: ReadonlyArray<{ table: string; column: st
   { table: 'rt_inbound_emails', column: 'r2_key' },
 ];
 
+/** 画像の実体（R2）の鍵が入る列。 */
+export interface R2KeyColumn {
+  table: string;
+  column: string;
+  /** 列が鍵の JSON 配列（`["support/a.png"]`）を持つ。 */
+  json?: true;
+  /** 列が鍵を持つ行だけを選ぶ条件。引数は行の別名。無ければ全ての行が鍵を持つ。 */
+  when?: (alias: string) => string;
+}
+
 /**
  * 画像の実体（R2）の鍵が入る列の全部。退会後の削除は、行を消す前にこの列を読み、
  * 消す行のほかに同じ鍵を使う行が残っていない鍵だけを R2 から消す。
- * RETENTION_R2_KEY_COLUMNS に加えて、鍵を写して持つ列（写真の確認の控え・公開の元）も入れる。
+ * RETENTION_R2_KEY_COLUMNS に加えて、鍵を写して持つ列（写真の確認の控え・公開の元）、
+ * 鍵の JSON 配列を持つ列（問い合わせの添付・画像の片付け待ち）、
+ * 種類によって鍵を持つ列（ファイルの検査記録）も入れる。
  * 写した側の行が最後の使い手になった時も、その行を消す時に画像を消すため。
+ * bootstrap.sql の列と、R2 へ保存するコードの行き先は data-retention-tables.test.ts と
+ * tenant-data-purge の試験が突き合わせる。
  */
-export const R2_KEY_REFERENCE_COLUMNS: ReadonlyArray<{ table: string; column: string }> = [
+export const R2_KEY_REFERENCE_COLUMNS: ReadonlyArray<R2KeyColumn> = [
   ...RETENTION_R2_KEY_COLUMNS,
   { table: 'photo_safety_rechecks', column: 'original_key' },
   { table: 'photo_safety_rechecks', column: 'review_key' },
   { table: 'photo_safety_rechecks', column: 'public_key' },
   { table: 'hq_media_publications', column: 'source_key' },
+  { table: 'hq_support_requests', column: 'attachment_keys', json: true },
+  { table: 'hq_support_messages', column: 'attachment_keys', json: true },
+  { table: 'hq_media_cleanup_jobs', column: 'keys_json', json: true },
+  {
+    table: 'media_file_scans',
+    column: 'subject_id',
+    when: (alias) => `${alias}.subject_kind IN ('form_file', 'broadcast_asset', 'generic_image')`,
+  },
 ];
+
+/**
+ * 列の名が鍵らしくても、R2 の鍵ではない列（重複を防ぐ印・外部の番号・公開鍵）。
+ * data-retention-tables.test.ts が、鍵らしい名前の列を R2_KEY_REFERENCE_COLUMNS かここのどちらかに入れさせる。
+ */
+export const NOT_R2_KEY_COLUMNS: Readonly<Record<string, string>> = {
+  'ec_identity_links.source_key': '外部の店の顧客を表す番号',
+  'ec_orders.source_key': '外部の店の注文を表す番号',
+  'event_waitlist_promotion_jobs.source_key': '繰り上げの元を表す重複防止の印',
+  'identity_candidates.source_key': '名寄せの候補の元を表す番号',
+  'nen_delivery_jobs.source_key': '配信の元を表す重複防止の印',
+  'staff_passkeys.public_key': 'パスキーの公開鍵',
+};
