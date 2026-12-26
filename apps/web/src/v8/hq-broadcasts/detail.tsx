@@ -633,7 +633,8 @@ function HqBroadcastDetailBody() {
     ? <PreparedCard run={run} />
     : <ResultCard run={run} canManage={canManage} onRetry={(t) => void openRetry([t],false)} onRetryAll={() => void openRetry(run.targets.filter(t=>canRetry(run,t)),true)} />
 
-  const badge = run ? runStatusView(run) : null
+  const approvalPending = run?.status === 'prepared' && approval.state?.approval.status === 'pending'
+  const badge = run ? (approvalPending ? { label: '承認待ち', tone: 'caution' as const } : runStatusView(run)) : null
   /* 全体の状態は送ったあとも scheduled のまま（口の作り）。止める・取り消すは、まだ送っている・予約中の店があるときだけ。 */
   const live = !!run && run.status !== 'cancelled' && run.targets.some((t) => !t.excluded && (t.status === 'scheduled' || t.status === 'sending'))
   const totals = run ? sendTotals(run.targets) : null
@@ -680,7 +681,7 @@ function HqBroadcastDetailBody() {
     ? `吹き出し ${polishFormatNumber(bubbles.length)} 通`
     : bubbles?.length ? (bubbles[0].type === 'coupon' ? 'クーポン 1通' : bubbles[0].type === 'text' ? 'テキスト 1通' : 'リッチメッセージ 1通') : 'テキスト 1通'
   const exampleStore = sentTo[0]?.accountName ?? '店の名前'
-  const tone = badge?.tone === 'success' ? 'success' : badge?.tone === 'danger' ? 'danger' : badge?.tone === 'warning' ? 'warning' : 'neutral'
+  const tone = badge?.tone === 'success' ? 'success' : badge?.tone === 'danger' ? 'danger' : badge?.tone === 'caution' ? 'caution' : badge?.tone === 'warning' ? 'warning' : 'neutral'
 
   if (!id) return <TargetMissing kind="unspecified" title="開く一括配信が指定されていません" description="一覧から開く一括配信を選び直してください。" backHref="/hq/broadcasts" backLabel="一括配信の一覧へ戻る" />
 

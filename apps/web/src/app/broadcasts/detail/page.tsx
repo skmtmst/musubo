@@ -372,12 +372,17 @@ function BroadcastDetailInner() {
   const approvalTargetKey = () => approvalTargetRef.current
   const reloadApproval = async (target = approvalTargetKey()) => {
     if (!id) return
-    try {
-      const res = await api.broadcasts.approval.get(id)
-      if (approvalTargetRef.current !== target) return
-      if (res.success) setApprovalState(res.data)
-    } catch {
-      // 読み直しの失敗は黙って次へ。帯の文は古いまま残る。
+    const [approvalRes, detailRes] = await Promise.allSettled([
+      api.broadcasts.approval.get(id),
+      api.broadcasts.get(id),
+    ])
+    if (approvalTargetRef.current !== target) return
+    if (approvalRes.status === 'fulfilled' && approvalRes.value.success) {
+      setApprovalState(approvalRes.value.data)
+    }
+    if (detailRes.status === 'fulfilled' && detailRes.value.success) {
+      setBroadcast((prev) => (prev && prev.id === id ? detailRes.value.data : prev))
+      shownVersionRef.current = detailRes.value.data.version ?? shownVersionRef.current
     }
   }
   const runApprovalAction = async (

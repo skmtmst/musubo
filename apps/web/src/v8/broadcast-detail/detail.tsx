@@ -185,7 +185,8 @@ export default function BroadcastDetail({
   const canExport = useFeatureAccess('broadcasts', 'export')
   const router = useRouter()
   const impersonating = useIsImpersonating()
-  const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
+  const latestApprovalStatus = approval.state?.approval.status
+  const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast, latestApprovalStatus)
   /* G1：A/B の配信は状態を分けて札に出す（試し中・選んでください・残りへ送信中・送信済み）。 */
   const hasDeliveryStarted = ['sending', 'sent'].includes(broadcast.status)
   const abResult = useAbResult(hasDeliveryStarted ? broadcast.id : null)
@@ -333,10 +334,10 @@ export default function BroadcastDetail({
   return (
     <PageFrame kind="detail" boardId="cgiGB pNiUk F3X1Mo Q28Gb dK1aE wfHIE tPm3e">
       <PageHeading title={broadcast.title}
-        crumbs={<><p className={styles.meta}>{metaLine(broadcast, audienceLabel)}</p></>}
-        steps={<>{isDraft
+        crumbs={<><p className={styles.meta}>{metaLine(broadcast, audienceLabel, latestApprovalStatus)}</p></>}
+        steps={<>{isDraft && displayStatus === 'draft'
             ? <DraftStepRail broadcastId={broadcast.id} draftStep={broadcast.draftStep} canEdit={canEdit} />
-            : <DeliveryRail broadcast={broadcast} approvalInvolved={approvalInvolved(broadcast, approval.state)} abWaiting={abResult.result?.status === 'undecided' || abResult.result?.status === 'testing'} />}</>}
+            : <DeliveryRail broadcast={broadcast} latestApprovalStatus={latestApprovalStatus} approvalInvolved={approvalInvolved(broadcast, approval.state)} abWaiting={abResult.result?.status === 'undecided' || abResult.result?.status === 'testing'} />}</>}
         titleAccessory={<StatusBadge tone={badgeTone ?? 'neutral'}>{statusLabel}</StatusBadge>}
         actions={<>{broadcast.correctionCount ? <StatusBadge tone="info">訂正あり</StatusBadge> : null}{correctionError ? <Notice tone="danger" message={correctionError} /> : null}{canEdit ? (
             <>
@@ -574,12 +575,12 @@ function audienceCountText(total: number | null): string {
 }
 
 /** 見出しの下の1行：種類・対象（人数）・送る/送った日時。 */
-function metaLine(broadcast: ApiBroadcast, audienceLabel: string): string {
+function metaLine(broadcast: ApiBroadcast, audienceLabel: string, latestApprovalStatus?: ApiBroadcast['approvalStatus']): string {
   const kind = messageTypeLabel(broadcast.messageType)
   // 括弧を重ねないよう、未確定は「・」で続ける。
   const audience = broadcast.status === 'sent' ? audienceLabel
     : broadcast.totalCount === null ? `${audienceLabel}・${UNCONFIRMED_AUDIENCE}` : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
-  const { status: displayStatus } = displayStatusOf(broadcast)
+  const { status: displayStatus } = displayStatusOf(broadcast, latestApprovalStatus)
   const when = broadcast.status === 'sent'
     ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : displayStatus === 'needs_confirmation' ? '確認が必要' : '送信済み')
     : broadcast.status === 'sending'
@@ -643,8 +644,8 @@ function DraftStepRail({ broadcastId, draftStep, canEdit }: { broadcastId: strin
  * 配信はその段を省く。分かれ道（失敗・停止・期限切れ）は札で添える。
  */
 /* abWaiting：A/B で残りの人への送信がまだ（選んでください・試し中）。段は「送信中」にとどめ、送信済みへ進めない。 */
-function DeliveryRail({ broadcast, approvalInvolved: withApproval, abWaiting = false }: { broadcast: ApiBroadcast; approvalInvolved: boolean; abWaiting?: boolean }) {
-  const { status: baseStatus } = displayStatusOf(broadcast)
+function DeliveryRail({ broadcast, latestApprovalStatus, approvalInvolved: withApproval, abWaiting = false }: { broadcast: ApiBroadcast; latestApprovalStatus?: ApiBroadcast['approvalStatus']; approvalInvolved: boolean; abWaiting?: boolean }) {
+  const { status: baseStatus } = displayStatusOf(broadcast, latestApprovalStatus)
   const displayStatus = abWaiting && baseStatus === 'sent' ? 'sending' : baseStatus
   const scheduled = broadcast.status === 'scheduled' || broadcast.scheduledAt != null
   const steps = DELIVERY_STEPS.filter((step) => {
@@ -709,7 +710,7 @@ function Overview({
 }) {
   const total = broadcast.totalCount
   const isSent = broadcast.status === 'sent'
-  const { status: displayStatus } = displayStatusOf(broadcast)
+  const { status: displayStatus } = displayStatusOf(broadcast, approval.state?.approval.status)
   const delivered = insight?.delivered ?? broadcast.successCount
   const opened = insight?.opens?.count ?? insight?.uniqueImpression ?? null
   const openRate = insight?.opens?.rate ?? insight?.openRate ?? null

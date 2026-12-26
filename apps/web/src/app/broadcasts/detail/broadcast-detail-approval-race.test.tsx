@@ -12,8 +12,12 @@ import { ApiError, type ApiBroadcast } from '@/lib/api'
 import { buttonByText, click, mount, settle, stubFetchNotFound, type Mounted } from '@/test-utils/race'
 
 const net = vi.hoisted(() => ({
-  approver: false, approve: vi.fn(), send: vi.fn(), stepUp: vi.fn(),
+  approver: false, approve: vi.fn(), cancel: vi.fn(), send: vi.fn(), stepUp: vi.fn(),
   id: 'bc-1',
+  approvalStatus: 'pending' as 'pending' | 'cancelled',
+  broadcastStatus: 'draft' as 'draft' | 'scheduled',
+  version: 1,
+  getCalls: 0,
   remind: null as null | { resolve: (v: unknown) => void },
 }))
 
@@ -45,18 +49,34 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       broadcasts: {
         ...actual.api.broadcasts,
         send: net.send,
-        get: (id: string) => Promise.resolve({ success: true, data: {
-          id, title: `配信 ${id}`, messageType: 'text', messageContent: '本文', targetType: 'all', targetTagId: null,
-          status: 'draft', scheduledAt: null, sentAt: null, totalCount: 0, successCount: 0,
-          createdAt: '2026-09-09T00:00:00.000Z', lineAccountId: 'acc-1', accountIds: null, dedupPriority: null,
-          failedAccountIds: null, trackLinks: false,
-        } as unknown as ApiBroadcast }),
+        get: (id: string) => {
+          net.getCalls += 1
+          const scheduled = net.broadcastStatus === 'scheduled'
+          const isPending = net.approvalStatus === 'pending'
+          return Promise.resolve({ success: true, data: {
+            id, title: `配信 ${id}`, messageType: 'text', messageContent: '本文', targetType: 'all', targetTagId: null,
+            status: net.broadcastStatus, scheduledAt: scheduled ? '2099-09-25T10:00:00+09:00' : null, sentAt: null, totalCount: 1200, successCount: 0,
+            approvalStatus: net.approvalStatus,
+            displayStatus: isPending ? 'pending_approval' : net.broadcastStatus,
+            displayStatusLabel: isPending ? '承認待ち' : (scheduled ? '予約済み' : '下書き'),
+            version: net.version,
+            createdAt: '2026-09-09T00:00:00.000Z', lineAccountId: 'acc-1', accountIds: null, dedupPriority: null,
+            failedAccountIds: null, trackLinks: false,
+          } as unknown as ApiBroadcast })
+        },
         getInsight: () => Promise.resolve({ success: true, data: null }),
         approval: {
           ...actual.api.broadcasts.approval,
           approve: net.approve,
-          get: () => Promise.resolve({ success: true, data: net.approver ? { ...pending, viewer: { isApprover: true, canApprove: true, isRequester: false } } : pending }),
-          candidates: () => Promise.resolve({ success: true, data: [] }),
+          cancel: net.cancel,
+          get: () => Promise.resolve({ success: true, data: {
+            ...pending,
+            approval: { ...pending.approval, status: net.approvalStatus },
+            viewer: net.approver
+              ? { isApprover: true, canApprove: true, isRequester: false }
+              : { isApprover: false, canApprove: false, isRequester: net.approvalStatus === 'pending' },
+          } }),
+          candidates: () => Promise.resolve({ success: true, data: [{ id: 's2', name: '承認者', role: 'admin' }] }),
           remind: () => new Promise((resolve) => { net.remind = { resolve } }),
         },
       },
@@ -70,7 +90,16 @@ let view: Mounted
 beforeEach(() => {
   forgetStaffIdentity(); rememberStaffIdentity({ role: 'owner' } as StaffMember);
   net.approver = false
+  net.approvalStatus = 'pending'
+  net.broadcastStatus = 'draft'
+  net.version = 1
+  net.getCalls = 0
   net.approve.mockReset().mockResolvedValue({ success: true, data: { needsSend: true } })
+  net.cancel.mockReset().mockImplementation(async () => {
+    net.approvalStatus = 'cancelled'
+    net.version += 1
+    return { success: true, data: {} }
+  })
   net.send.mockReset().mockResolvedValue({ success: true, data: {} })
   net.stepUp.mockReset().mockResolvedValue({ success: true, data: { token: 'approval-grant' } })
   net.id = 'bc-1'
@@ -115,4 +144,22 @@ it('承認の本人確認と送信の本人確認を分け、送信のやり直�
   expect(net.approve).toHaveBeenCalledTimes(2)
   expect(net.send.mock.calls).toEqual([['bc-1', undefined], ['bc-1', undefined, 'approval-grant']])
   expect(net.stepUp.mock.calls[1][0].purpose).toBe('broadcast.send')
+})
+
+it('承認の依頼を取り消した直後に配信本体も背景で読み直し、見出しの状態札と進みの帯を更新する', async () => {
+  net.broadcastStatus = 'scheduled'
+  await view.render(<BroadcastDetailPage />)
+  await settle()
+  expect(view.host.querySelector('[data-template-region="heading"]')?.textContent).toContain('承認待ち')
+  expect(view.host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()).toBe('承認待ち')
+  const beforeCalls = net.getCalls
+
+  await click(buttonByText(view.host, '依頼を取り消す'))
+  await settle()
+
+  expect(net.getCalls).toBeGreaterThan(beforeCalls)
+  const heading = view.host.querySelector('[data-template-region="heading"]')?.textContent ?? ''
+  expect(heading).toContain('予約中')
+  expect(heading).not.toContain('承認待ち')
+  expect(view.host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()).toBe('予約中')
 })
