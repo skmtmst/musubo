@@ -86,4 +86,5 @@ button.row {
 /* スマホ：カードの余白だけにして、名前と文に幅を渡す。 */
 @container v8-page (max-width: 640px) {
   .row { padding-inline: 0; }
+  .name { font-size: var(--text-label); }
 }

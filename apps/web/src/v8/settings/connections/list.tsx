@@ -5,8 +5,8 @@ import Card, { CardHeader } from '@/components/shared/card'
 import type { ConnectionGenre, ConnectionService } from './catalog'
 import styles from './connections.module.css'
 
-/** on=つながっている、started=途中、off=まだ、unknown=読めなかった。 */
-export type ConnectionState = 'on' | 'started' | 'off' | 'unknown'
+/** on=つながっている、started=途中、paused=解除している、off=まだ、unknown=読めなかった。 */
+export type ConnectionState = 'on' | 'started' | 'paused' | 'off' | 'unknown'
 
 const GENERIC = { mail: Mail, plug: Plug, bot: Bot } as const
 
@@ -25,7 +25,16 @@ function Words({ service }: { service: ConnectionService }) {
   )
 }
 
-function Row({ service, state, onOpen }: { service: ConnectionService; state: ConnectionState; onOpen: (site: string) => void }) {
+const LABEL = { started: 'つづける', paused: 'つなぎ直す', off: '連携', unknown: 'もう一度読み込む' } as const
+
+interface RowActions {
+  onOpen: (site: string) => void
+  onReload: () => void
+  /** つなげない人への理由。つなげる人には無い。 */
+  lockedReason?: string
+}
+
+function Row({ service, state, onOpen, onReload, lockedReason }: { service: ConnectionService; state: ConnectionState } & RowActions) {
   const { site, href = '' } = service
   if (state === 'on') {
     const body = <><ServiceIcon service={service} /><Words service={service} /><span className={styles.on}><Check size={16} aria-hidden="true" />連携中</span><ChevronRight size={16} aria-hidden="true" className={styles.go} /></>
@@ -33,26 +42,25 @@ function Row({ service, state, onOpen }: { service: ConnectionService; state: Co
       ? <button type="button" className={styles.row} onClick={() => onOpen(site)}>{body}</button>
       : <Link prefetch={false} href={href} className={styles.row}>{body}</Link>
   }
-  const label = state === 'started' ? 'つづける' : state === 'unknown' ? '確かめる' : '連携'
   return (
     <div className={styles.row}>
       <ServiceIcon service={service} />
       <Words service={service} />
       {site
-        ? <Button size="compact" aria-label={`${service.name}を${label}`} onClick={() => onOpen(site)}>{label}</Button>
-        : <Button size="compact" aria-label={`${service.name}を${label}`} href={href}>{label}</Button>}
+        ? <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} lockedReason={state === 'unknown' ? undefined : lockedReason} onClick={() => state === 'unknown' ? onReload() : onOpen(site)}>{LABEL[state]}</Button>
+        : <Button size="compact" aria-label={`${service.name}：${LABEL[state]}`} href={href}>{LABEL[state]}</Button>}
     </div>
   )
 }
 
 /** つなげるサービスを、ジャンルごとに1つずつ並べる。 */
-export default function ConnectionList({ genres, states, onOpen }: { genres: ConnectionGenre[]; states: Record<string, ConnectionState>; onOpen: (site: string) => void }) {
+export default function ConnectionList({ genres, states, ...actions }: { genres: ConnectionGenre[]; states: Record<string, ConnectionState> } & RowActions) {
   return genres.map((genre) => (
     <Card key={genre.title} appearance="outlined" layout="vertical" padding="default" gap="normal">
       <CardHeader title={genre.title} />
       <ul className={styles.rows}>
         {genre.services.map((service) => (
-          <li key={service.key}><Row service={service} state={states[service.key] ?? 'off'} onOpen={onOpen} /></li>
+          <li key={service.key}><Row service={service} state={states[service.key] ?? 'off'} {...actions} /></li>
         ))}
       </ul>
     </Card>

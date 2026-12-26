@@ -12,15 +12,24 @@ import styles from './connect-dialog.module.css'
 
 const STEPS = ['［Stripe を開く］を押し、お店の Stripe にログインする', 'つなぐお店を確かめて、許可する', 'この画面に戻ると「連携中」になる']
 
+const RETURNED: Record<string, string> = {
+  denied: 'Stripe で許可されませんでした。つなぐ時は、もう一度［Stripe を開く］を押してください。',
+  expired: '時間がたったため、つなげませんでした。もう一度［Stripe を開く］を押してください。',
+  in_use: 'この Stripe は、ほかのアカウントでつないでいます。先にそちらで解除してください。',
+  failed: 'Stripe とつなげませんでした。もう一度［Stripe を開く］を押してください。',
+}
+
 /** お店が契約している Stripe を、ログインでつなぐ。鍵の文字を写す手間はない。 */
-export default function StripeConnect({ accountId, connection, onChanged, onClose }: {
+export default function StripeConnect({ accountId, connection, returned, onChanged, onClose }: {
   accountId: string
   connection: StripeConnection
+  /** Stripe から戻った時の結果。 */
+  returned?: string | null
   onChanged: () => void
   onClose: () => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => connection.connected ? '' : RETURNED[returned ?? ''] ?? '')
   const [stopping, setStopping] = useState(false)
 
   const start = async () => {

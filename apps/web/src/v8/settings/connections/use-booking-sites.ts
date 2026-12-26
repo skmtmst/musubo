@@ -8,6 +8,8 @@ import type { RestaurantChannel } from '@/v8/restaurant/inventory/public/channel
 export interface BookingSite {
   code: string
   connected: boolean
+  /** 接続を解除している。つなぎ直す時は、保留のメールの扱いを決める画面へ進む。 */
+  paused: boolean
   /** 途中まで進んでいる（確認のメールが届いている）。 */
   started: boolean
   verification: RestaurantChannel['verification']
@@ -34,6 +36,7 @@ export function useBookingSites(accountId: string | null, storeId: string): { si
       if (latest.current !== key) return
       const sites = channels.data.map((channel): BookingSite => ({
         code: channel.code, connected: connectedSite(channel), verification: channel.verification,
+        paused: channel.emailImportEnabled === false,
         started: Boolean(channel.verification) && channel.verification?.status !== 'expired',
         storeCode: channel.storeCode ?? null, lastReceivedAt: channel.lastReceivedAt,
         loginUrl: links.data.find((row) => row.code === channel.code)?.loginUrl ?? null,

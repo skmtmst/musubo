@@ -20,9 +20,13 @@ import styles from './mail-forward-dialog.module.css'
 const POLL_MS = 10_000
 const done = <StatusBadge tone="success">済み</StatusBadge>
 
+/** 確認ページを開いた後に期限が切れると、確認中のままリンクと番号だけが消える。通知先を足す所からやり直す。 */
+const lapsed = (verification: MediaVerification): boolean =>
+  verification.status === 'expired' || (verification.status === 'checking' && verification.method !== 'auto_link' && !verification.url && !verification.pin)
+
 /** いま行う手順。1=通知先に足す、2=確認する、3=届くのを待つ。 */
 function currentStep(verification: MediaVerification | null | undefined): 1 | 2 | 3 {
-  if (!verification || verification.status === 'expired') return 1
+  if (!verification || lapsed(verification)) return 1
   if (verification.status === 'checking') return 3
   return 2
 }
@@ -103,7 +107,7 @@ export default function MediaConnectDialog({ open, code, intake, verification, c
   const address = <AddressRow intake={intake} issuing={issuing} onIssue={onIssue} onRetry={onRetry} />
   const add = (
     <>
-      {verification?.status === 'expired' ? <Notice tone="warn">確認の期限が切れました。もう一度、通知先に足してください。</Notice> : null}
+      {verification && lapsed(verification) ? <Notice tone="warn">確認の期限が切れました。もう一度、通知先に足してください。</Notice> : null}
       {intake.status === 'ready' ? (
         <>
           <span><Button variant="primary" href={guide.adminUrl} external onClick={() => { setOpened(true); void copyText(intake.address).catch(() => undefined) }}>コピーして管理画面を開く</Button></span>
