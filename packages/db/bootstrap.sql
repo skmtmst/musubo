@@ -10059,7 +10059,6 @@ CREATE TABLE visit_stamp_transfers (
   from_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
   from_friend_id TEXT NOT NULL,
   to_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
-  to_friend_id TEXT NOT NULL,
   line_account_id TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK(amount>=0),
   occasion TEXT NOT NULL,
@@ -13080,7 +13079,7 @@ CREATE INDEX visit_stamp_reverse_allocation ON visit_stamp_issue_allocations(ori
 
 CREATE INDEX visit_stamp_transfer_adjustments ON visit_stamp_award_operations(legacy_transfer_operation_id) WHERE legacy_transfer_operation_id IS NOT NULL;
 
-CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id,to_friend_id);
+CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id);
 
 CREATE INDEX workflow_customer_deletion_digest ON operation_audit(target_kind, json_extract(CASE WHEN json_valid(detail_json) THEN detail_json ELSE '{}' END,'$.recipientDigest'));
 

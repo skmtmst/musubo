@@ -147,7 +147,7 @@ describe('店の出入り', () => {
     expect((await open(id, 'm1', 'main')).progress).toBe(2);
   });
   it('外した店は前のカードに戻り、数は共通カードに残る。また加わると、その間の分だけ移る', async () => {
-    const old = await storeCard('main'); await push(old, 'm1', 'main', 4);
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 10); await use(old, 'm1', 'main', 'goal'); await push(old, 'm1', 'main', 4);
     const { id } = await group(); await open(id, 'm1', 'main');
     await group({ expectedVersion: 1, stores: stores('cafe') }, id);
     await push(old, 'm1', 'main', 2);
@@ -155,6 +155,7 @@ describe('店の出入り', () => {
     expect((await open(id, 'c1', 'cafe')).progress).toBe(4);
     await group({ expectedVersion: 2 }, id);
     expect((await open(id, 'm1', 'main')).progress).toBe(6);
+    expect(f.raw.prepare('SELECT completed_goals AS n FROM visit_stamp_series_members WHERE series_id=?').get(id)).toEqual({ n: 1 });
   });
   it('ほかの共通カードを使う店・古い版・ほかの店と分け合うカードは断り、何も変えない', async () => {
     await group();

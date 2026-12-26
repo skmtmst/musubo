@@ -54,10 +54,11 @@ async function closeStoreCard(db: D1Database, store: GroupStoreRow, friendId: st
       db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,occurred_at) VALUES(?,?,?,?,'expire',0,'共通カードへ移しました',?,?,?)`)
         .bind(crypto.randomUUID(), issue.card_id, ctx.member.friend_id, accountId, `transfer-out:${store.joined_at}`, `issued:${issue.id}`, at),
     ] : []),
-    db.prepare(`INSERT INTO visit_stamp_transfers(id,reason,from_card_id,from_friend_id,to_card_id,to_friend_id,line_account_id,amount,occasion,used_stamps_json,completed_goals,stage,created_at)
-      VALUES(?,'store_card',?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), previous, friendId, store.card_id, friendId, accountId, issue?.progress ?? 0, store.joined_at,
+    db.prepare(`INSERT INTO visit_stamp_transfers(id,reason,from_card_id,from_friend_id,to_card_id,line_account_id,amount,occasion,used_stamps_json,completed_goals,stage,created_at)
+      VALUES(?,'store_card',?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), previous, friendId, store.card_id, accountId, issue?.progress ?? 0, store.joined_at,
       JSON.stringify(used), ctx.member.completed_goals, ctx.member.stage, at),
-    db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id, ctx.member.revision),
+    // 回数も移す。店が外れてまた加わった時に、同じ回数を二度足さない。
+    db.prepare('UPDATE visit_stamp_series_members SET completed_goals=0,revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id, ctx.member.revision),
     stampCasGuard(db, 'changes()=1'),
   ]);
 }
@@ -100,7 +101,7 @@ async function prepareGroupCard(db: D1Database, row: TransferRow, friendId: stri
         SELECT ?,?,?,?,?,?,?,'used',?,?,? WHERE NOT EXISTS(SELECT 1 FROM visit_stamp_redemptions WHERE issued_card_id=? AND stamps=? AND status='used')`)
         .bind(crypto.randomUUID(), edition.id, ctx.member.friend_id, accountId, reward.id, reward.name, stamps, `transfer:${row.id}:${stamps}`, at, issue.id, issue.id, stamps));
   }
-  statements.push(db.prepare('UPDATE visit_stamp_transfers SET prepared_at=?,carried=?,to_friend_id=? WHERE id=?').bind(at, carried, ctx.member.friend_id, row.id));
+  statements.push(db.prepare('UPDATE visit_stamp_transfers SET prepared_at=?,carried=? WHERE id=?').bind(at, carried, row.id));
   await stampWriteBatch(db, statements);
 }
 

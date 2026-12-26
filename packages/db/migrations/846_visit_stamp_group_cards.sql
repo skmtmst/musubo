@@ -24,7 +24,6 @@ CREATE TABLE visit_stamp_transfers (
   from_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
   from_friend_id TEXT NOT NULL,
   to_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
-  to_friend_id TEXT NOT NULL,
   line_account_id TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK(amount>=0),
   occasion TEXT NOT NULL,
@@ -38,4 +37,4 @@ CREATE TABLE visit_stamp_transfers (
   created_at TEXT NOT NULL,
   UNIQUE(from_card_id,from_friend_id,occasion)
 );
-CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id,to_friend_id);
+CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id);
