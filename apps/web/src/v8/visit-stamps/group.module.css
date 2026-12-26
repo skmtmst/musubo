@@ -1,0 +1,8 @@
+.stores {
+  display: block;
+  contain: inline-size;
+  white-space: normal;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+}

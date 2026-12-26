@@ -127,6 +127,8 @@ export interface VisitStampGroupCardInput {
   name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; expectedVersion: number;
   stores: Array<{ accountId: string; transferMode: VisitStampTransferMode }>;
 }
+/** 統括の一覧の1行。上のランクのカードは、先頭のカードの行にまとめる。 */
+export interface VisitStampGroupSummary { id: string; name: string; active: boolean; accountIds: string[]; people: number; given: number; used: number }
 export interface VisitStampGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; stores: VisitStampGroupStore[] }
 /** 店の画面に出す共通カード。ほかの店の名前や決まりは入れない。 */
 export interface VisitStampStoreGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; store: VisitStampGroupStore }

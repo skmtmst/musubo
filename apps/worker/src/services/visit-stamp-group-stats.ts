@@ -1,4 +1,4 @@
-import type { VisitStampGroupStat } from '@line-crm/shared';
+import type { VisitStampGroupStat, VisitStampGroupSummary } from '@line-crm/shared';
 import { stampProgramCards, stampSeriesId } from './visit-stamp-definition-read.js';
 import { StampError } from './visit-stamp-rules.js';
 
@@ -25,4 +25,22 @@ export async function groupCardStats(db: D1Database, cardId: string, accountIds:
   // 外した店も、その月に動きがあれば出す。
   return [...new Set([...accountIds, ...given.map(row => row.account_id), ...used.map(row => row.account_id)])]
     .map(accountId => ({ accountId, given: pick(given, accountId), used: pick(used, accountId) }));
+}
+
+/** 統括の一覧。上のランクのカードは先頭のカードに含める。持っている人は、受け取ったお客さまの人数。 */
+export async function groupCardSummaries(db: D1Database, tenantId: string, month: string): Promise<VisitStampGroupSummary[]> {
+  const roots = (await db.prepare(`SELECT COALESCE(c.series_id,c.id) AS id,c.name,c.active FROM visit_stamp_cards c JOIN visit_stamp_cards first ON first.id=COALESCE(c.series_id,c.id)
+    WHERE c.tenant_id=?1 AND c.is_current=1 AND c.group_policy_json IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM visit_stamp_cards p WHERE p.tenant_id=?1 AND p.is_current=1 AND p.group_policy_json IS NOT NULL
+      AND json_extract(p.settings_json,'$.completion')='next_card' AND json_extract(p.settings_json,'$.nextCardId')=COALESCE(c.series_id,c.id))
+    ORDER BY first.created_at,first.id`).bind(tenantId).all<{ id: string; name: string; active: number }>()).results;
+  const list: VisitStampGroupSummary[] = [];
+  for (const root of roots) {
+    const accountIds = (await db.prepare('SELECT line_account_id AS id FROM visit_stamp_group_stores WHERE card_id=? ORDER BY line_account_id').bind(root.id).all<{ id: string }>()).results.map(row => row.id);
+    const people = (await db.prepare('SELECT COUNT(DISTINCT holder_key) AS n FROM visit_stamp_series_members WHERE program_id=? AND friend_id IS NOT NULL').bind(root.id).first<{ n: number }>())!.n;
+    const stats = await groupCardStats(db, root.id, accountIds, month);
+    list.push({ id: root.id, name: root.name, active: !!root.active, accountIds, people,
+      given: stats.reduce((sum, row) => sum + row.given, 0), used: stats.reduce((sum, row) => sum + row.used, 0) });
+  }
+  return list;
 }

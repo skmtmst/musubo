@@ -7,8 +7,8 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { dbFor } from '../services/db-router.js';
 import { requireHqMediaAuthority } from '../services/hq-media-authority.js';
-import { listGroupCards, readGroupCard, readStoreGroupCard, saveGroupCard, saveStoreRules } from '../services/visit-stamp-group.js';
-import { groupCardStats } from '../services/visit-stamp-group-stats.js';
+import { readGroupCard, readStoreGroupCard, saveGroupCard, saveStoreRules } from '../services/visit-stamp-group.js';
+import { groupCardStats, groupCardSummaries } from '../services/visit-stamp-group-stats.js';
 import { StampError, stampId } from '../services/visit-stamps.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { account, backgroundImage, body } from './visit-stamps.js';
@@ -36,7 +36,7 @@ async function save(c: Context<Env>, id?: string) {
   return saveGroupCard(dbFor(c.env), tenant(c), input, id);
 }
 
-groupVisitStamps.get('/api/hq/visit-stamps/cards', async c => c.json({ success: true, data: await listGroupCards(dbFor(c.env), tenant(c)) }));
+groupVisitStamps.get('/api/hq/visit-stamps/cards', async c => c.json({ success: true, data: await groupCardSummaries(dbFor(c.env), tenant(c), c.req.query('month') ?? '') }));
 groupVisitStamps.get('/api/hq/visit-stamps/cards/:id', async c => c.json({ success: true, data: await readGroupCard(dbFor(c.env), tenant(c), stampId(c.req.param('id'))) }));
 groupVisitStamps.post('/api/hq/visit-stamps/cards', inputJsonBoundary(), async c => c.json({ success: true, data: await save(c) }, 201));
 groupVisitStamps.put('/api/hq/visit-stamps/cards/:id', inputJsonBoundary(), async c => c.json({ success: true, data: await save(c, c.req.param('id')) }));

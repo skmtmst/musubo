@@ -26,14 +26,6 @@ export async function readGroupCard(db: D1Database, tenantId: string, id: string
     stores: (await storeRows(db, await rootSeries(db, row.id))).map(storeView) };
 }
 
-export async function listGroupCards(db: D1Database, tenantId: string): Promise<VisitStampGroupCard[]> {
-  const rows = (await db.prepare(`SELECT c.id FROM visit_stamp_cards c JOIN visit_stamp_cards first ON first.id=COALESCE(c.series_id,c.id)
-    WHERE c.tenant_id=? AND c.is_current=1 AND c.group_policy_json IS NOT NULL ORDER BY first.created_at,first.id`).bind(tenantId).all<{ id: string }>()).results;
-  const cards: VisitStampGroupCard[] = [];
-  for (const row of rows) cards.push(await readGroupCard(db, tenantId, row.id));
-  return cards;
-}
-
 /** 店が今使っている、店だけのカードの先頭と、その種類のつながり。停止中のカードは移す元にしない。 */
 async function storeCardOf(db: D1Database, accountId: string, name: string): Promise<{ root: CardRow; chain: string[] } | null> {
   const cards = (await db.prepare(`SELECT c.*,(SELECT COUNT(*) FROM visit_stamp_card_accounts o WHERE o.card_id=c.id) AS stores FROM visit_stamp_card_accounts a
