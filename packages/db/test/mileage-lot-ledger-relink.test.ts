@@ -105,12 +105,17 @@ describe('書く直前に友だちを別の本人へ結び替えた時', () => {
     await settled(w);
   });
 
-  it('確定は、結び替えた先の本人の引けなかった分を先に埋める', async () => {
+  it('前の本人と結ばれている間の確定待ちは、確定しても前の本人の物で、結び替えた先の本人の引けなかった分には使わない', async () => {
     const w = await withShortfall();
     const pending = await w.pendingFor('fa-2', 50);
     await w.confirm(pending.id, relinkBeforeBatch(w));
-    expect(w.uncovered()).toBe(0);
-    await settled(w);
+    expect(w.uncovered()).toBe(50);
+    expect(w.sqlite.prepare('SELECT beneficiary_key AS k FROM mileage_grant_lots WHERE ledger_entry_id = ?').get(pending.id)).toEqual({ k: 'user:user-1' });
+    expect([await w.display('fa-1'), w.usable('fa-1')]).toEqual([50, 50]);
+    // 本人2の引けなかった分は残る（本人2の画面は -50 のまま、使える山は 0）。
+    expect([await w.display('fa-3'), w.usable('fa-3')]).toEqual([-50, 0]);
+    expect(w.brokenLots()).toEqual([]);
+    expect(ownerGaps(w)).toEqual([]);
   });
 
   it('友だちのままで交換した分の返却は、結び替えで持ち主を確かめられない山へ戻さない', async () => {
