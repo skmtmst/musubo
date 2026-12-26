@@ -3,15 +3,15 @@
 import { favoriteFilterActions } from '@/components/shared/favorite-filters-menu';
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FileCode, History, Inbox, LayoutList, RefreshCw, RotateCw, TriangleAlert } from 'lucide-react'
 import type { WebhookInteraction, WebhookInteractionList, WebhookRetryScope } from '@line-crm/shared'
 import { api, ApiError } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
-import { permissionLockReason } from '@/components/shared/permission-lock'
-import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock'
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { formatNumber } from '@/lib/format'
 import { ListPage, ListPagePagination } from '@/components/templates'
 import ListToolbar from '@/components/shared/list-toolbar'
@@ -182,6 +182,11 @@ function durationDetail(
   return `過去${periodDays}日でいちばん遅くて ${Math.round(Math.max(...durations) / 100) / 10}秒`
 }
 
+const subscribeSession = (listener: () => void) => {
+  window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+  return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+}
+
 export default function WebhooksInteractionsV8() {
   usePageTitle('外部連携')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
@@ -194,8 +199,12 @@ export default function WebhooksInteractionsV8() {
   const staffRole = useStaffRole()
   /* 送り直しは統括と管理者（管理画面 と同じ）。権限が無い人には灰色＋理由で残す。 */
   const canRetry = canManageRole(staffRole)
-  const hookRetryLockReason = usePermissionLockReason(canRetry, 'manager')
-  const retryLockReason = hookRetryLockReason ?? (staffRole !== null ? permissionLockReason(staffRole, canRetry, 'manager') : undefined)
+  const session = useSyncExternalStore(subscribeSession, readPermissionSessionSnapshot, () => null)
+  const retryLockReason = staffRole === null
+    ? undefined
+    : session?.impersonation?.mode === 'read'
+      ? PERMISSION_LOCK_REASON.impersonation
+      : permissionLockReason(staffRole, canRetry, 'manager')
   const isOwner = staffRole === 'owner'
   const overview = useWebhookOverview()
 

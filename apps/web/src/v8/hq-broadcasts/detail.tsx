@@ -3,11 +3,11 @@
 import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { PreviewFirst } from '@/components/templates/preview-first'
 import { canManageRole, useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
-import { permissionLockReason } from '@/components/shared/permission-lock'
-import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock'
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 
 import { useSamePageUrl } from '@/lib/use-same-page-url'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Ban, Check, CirclePause, Copy, Download, PencilLine, RotateCcw, Send } from 'lucide-react'
 import Select from '@/components/shared/select'
@@ -444,8 +444,19 @@ function HqBroadcastDetailBody() {
   }
   const role = useStaffRole()
   const canManage = useTenantWideAccess()
-  const hookManageLockReason = usePermissionLockReason(canManage, 'tenantWide')
-  const manageLockReason = hookManageLockReason ?? (role !== null ? permissionLockReason(role, canManage, 'tenantWide') : undefined)
+  const session = useSyncExternalStore(
+    useCallback((listener: () => void) => {
+      window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+      return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+    }, []),
+    readPermissionSessionSnapshot,
+    () => null,
+  )
+  const manageLockReason = role === null
+    ? undefined
+    : session?.impersonation?.mode === 'read'
+      ? PERMISSION_LOCK_REASON.impersonation
+      : permissionLockReason(role, canManage, 'tenantWide')
   const isReadOnly = role !== null && !canManage
   const [run, setRun] = useState<HqBroadcastRun | null>(null)
   const [testOpen, setTestOpen] = useState(false)
