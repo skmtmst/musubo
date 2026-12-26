@@ -8,7 +8,10 @@
 
 - `/webhooks/ai-log` → [app/webhooks/ai-log/page.tsx](../../app/webhooks/ai-log/page.tsx)
 
-本体：[log.tsx](log.tsx)
+- `/settings/ai-connect` → [app/settings/ai-connect/page.tsx](../../app/settings/ai-connect/page.tsx)
+- `/ai-connect`（AI のアプリから来た時の確認）→ [app/ai-connect/page.tsx](../../app/ai-connect/page.tsx)
+
+本体：[log.tsx](log.tsx)・[settings-page.tsx](settings-page.tsx)・[consent.tsx](consent.tsx)。鍵の接続は [api.ts](api.ts)、ログインの接続は [login-api.ts](login-api.ts)、1つの表への並べ方は [listed.ts](listed.ts) と [listed-logs.ts](listed-logs.ts)
 
 ## 外に見せる名前（index.ts）
 
@@ -26,6 +29,6 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 ## 動きと試験
 
 - 動きの正本：[機能要件の索引](../../../../../docs/v6-requirements/v6-requirements-master-index.md)、[追加要件](../../../../../docs/v8-requirements/README.md)。
-- [section.test.tsx](section.test.tsx)
+- [section.test.tsx](section.test.tsx)・[consent.test.tsx](consent.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/mcp-connect`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

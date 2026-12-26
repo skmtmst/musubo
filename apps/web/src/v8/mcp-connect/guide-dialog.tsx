@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { Copy } from 'lucide-react'
+import Button from '@/components/shared/button'
 import CopyTextButton from '@/components/shared/copy-text-button'
-import Dialog from '@/components/shared/dialog'
+import Dialog, { DialogActions } from '@/components/shared/dialog'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { Steps } from '@/components/templates'
 import { AI_APPS, CONNECT_STEPS, KEY_STEPS, type AiApp } from './words'
@@ -29,6 +30,7 @@ export default function AiConnectGuideDialog({ open, url, initialApp = 'claude',
       designWidth={620}
       footerAlign="center"
       cancelLabel="閉じる"
+      footer={app === 'other' ? undefined : <DialogActions><Button onClick={onClose}>閉じる</Button></DialogActions>}
       confirmLabel="鍵を作る"
       onConfirm={app === 'other' ? onMakeKey : undefined}
       onCancel={onClose}

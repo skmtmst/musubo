@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, X } from 'lucide-react'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import Dialog from '@/components/shared/dialog'
+import Button from '@/components/shared/button'
+import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import ListState from '@/components/shared/list-state'
 import Select from '@/components/shared/select'
@@ -65,18 +66,18 @@ export default function AiConnectConsent() {
   const back = () => { if (request) window.location.assign(request.denyUrl) }
 
   if (result === 'linked') {
-    return <Shell><Dialog open title={`${app} とつながりました`} footerAlign="center" cancelLabel="閉じる" onCancel={() => router.replace('/')}>
+    return <Shell><Dialog open title={`${app} とつながりました`} footerAlign="center" footer={<DialogActions><Button onClick={() => router.replace('/')}>閉じる</Button></DialogActions>} onCancel={() => router.replace('/')}>
       <p className={styles.text}>この画面を閉じて、{app} に戻ってください。「musubo で2名席を6つ作って」のように頼めます。</p>
     </Dialog></Shell>
   }
   if (result === 'failed') {
-    return <Shell><Dialog open title="つなげませんでした" footerAlign="center" cancelLabel="閉じる" onCancel={() => router.replace('/')}>
+    return <Shell><Dialog open title="つなげませんでした" footerAlign="center" footer={<DialogActions><Button onClick={() => router.replace('/')}>閉じる</Button></DialogActions>} onCancel={() => router.replace('/')}>
       <p className={styles.text}>musubo は何も変わっていません。{app} に戻って、もう一度つなぎ直してください。</p>
     </Dialog></Shell>
   }
   if (!request || role === null || loading) return <Shell><ListState kind="loading" /></Shell>
   if (!permissions.create) {
-    return <Shell><Dialog open title="オーナーだけがつなげます" footerAlign="center" cancelLabel="閉じる" onCancel={back}>
+    return <Shell><Dialog open title="オーナーだけがつなげます" footerAlign="center" footer={<DialogActions><Button onClick={back}>閉じる</Button></DialogActions>} onCancel={back}>
       <p className={styles.text}>いまは「{ROLE_LABELS[role as keyof typeof ROLE_LABELS] ?? 'スタッフ'}」でログインしています。オーナーにつないでもらうと、このお店のみんなが使えます。</p>
     </Dialog></Shell>
   }
