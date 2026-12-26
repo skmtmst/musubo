@@ -855,7 +855,6 @@
 - アカウントの［入る・詳細・設定・戻す］は `shared/button.tsx` の `AccountActionButton`。文字と印を対応表で決め、詳細には印を付けない。要対応の数は `shared/attention-count.tsx` の `AttentionCount`。通常は黒、急ぐ数だけ赤の札、0件は灰の「—」にする。
 
 - 設定行の操作は `Button` の `presentation="row-action"`（白地・欄と同じ細枠）。注意行は `textTone="accent"` で緑の枠と文字。札と操作の並びは `RowStatusActions` が中央と操作幅をそろえる。通常の副操作は灰色を保つ（2026-10-23オーナー）。
-- 会話の中で選ぶボタン（むすぼん）は `Button` の `presentation="talk-choice"`。文字13・行の高さは会話と同じ・余白10/12で吹き出しとそろえ、長い質問は折り返す（2026-12-26オーナー）。
 
 - **役目**：主＝文字の幅・高さ36・濃い緑の縁＋カードの影・角丸8。言葉は「〇〇を作る」「〜する」
 - **持ち主（コード）**：`apps/web/src/components/shared/button.tsx`・`apps/web/src/components/shared/button.module.css`・`apps/web/src/components/shared/icon-button.tsx`・`apps/web/src/components/shared/icon-button.module.css`（部品 `Button`・`IconButton`）
