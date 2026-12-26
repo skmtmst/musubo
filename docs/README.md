@@ -1,5 +1,5 @@
-- [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/0000-kenta-restaurant-cancel-notice-1226.md)
-- [予約の盤（時間）の印刷で予約の無い時間帯をまとめる変更履歴](release-log/unreleased/0000-kenta-board-print-compress.md)
+- [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/700-kenta-restaurant-cancel-notice-1226.md)
+- [予約の盤（時間）の印刷で予約の無い時間帯をまとめる変更履歴](release-log/unreleased/700-kenta-board-print-compress.md)
 - [ブロックを解除した人をフォロー中へ戻す修正履歴](release-log/unreleased/699-kenta-follow-restore-1223.md)
 - [ブロック中の人への自動化の案内の修正履歴](release-log/unreleased/699-kenta-automation-following-1223.md)
 - [統合ユーザーと重複検出の一覧表示をそろえた変更履歴](release-log/unreleased/699-kenta-friends-lists-align.md)
@@ -2371,8 +2371,8 @@
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
 - [保管済みの項目が条件に入ったシナリオ・リマインダの複製の修正履歴](release-log/unreleased/699-kenta-duplicate-archived-1224.md) — 反映履歴、確認 2026-12-24。
 - [画像の削除と種類の多い条件が失敗するのを直した反映履歴](release-log/unreleased/684-kenta-d1-compound-limit.md) — 反映履歴、確認 2026-12-24。
-- [席予約で送信の結果が分からない時の扱いの反映履歴](release-log/unreleased/0000-kenta-seat-unknown-confirm.md) — 反映履歴、確認 2026-12-24。
-- [アレルギーを選ぶ言葉と3画面の注意表示をそろえた反映履歴](release-log/unreleased/0000-kenta-allergy-words-and-notices.md) — 反映履歴、確認 2026-12-26。
+- [席予約で送信の結果が分からない時の扱いの反映履歴](release-log/unreleased/700-kenta-seat-unknown-confirm.md) — 反映履歴、確認 2026-12-24。
+- [アレルギーを選ぶ言葉と3画面の注意表示をそろえた反映履歴](release-log/unreleased/700-kenta-allergy-words-and-notices.md) — 反映履歴、確認 2026-12-26。
 - [NEN のタグの付け直しを静かにそろえる反映履歴](release-log/unreleased/699-kenta-nen-tag-refresh.md) — 反映履歴、確認 2026-12-24。
 - [ランク設定を保存する前の確かめの窓の反映履歴](release-log/unreleased/699-kenta-nen-rank-save-preview.md) — 反映履歴、確認 2026-12-25。
 - [ログインのお知らせのすき間を直した反映履歴](release-log/unreleased/697-kenta-login-notice-gap.md) — 反映履歴、確認 2026-12-25。
@@ -2385,4 +2385,4 @@
 - [準備中のスタイルをアカウント登録でも断る修正履歴](release-log/unreleased/699-kenta-style-api-guard.md) — 反映履歴、確認 2026-12-26。
 - [会員・NEN配信・健康日記・マイペット一覧の数の帯と検索欄の間隔をそろえた反映履歴](release-log/unreleased/699-kenta-nen-list-explanation-gap.md) — 反映履歴、確認 2026-12-26。
 - [狭い画面幅で一覧の1段目の検索欄を横幅いっぱいにそろえた反映履歴](release-log/unreleased/699-kenta-toolbar-search-fill-1226.md) — 反映履歴、確認 2026-12-26。
-- [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
+- [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
