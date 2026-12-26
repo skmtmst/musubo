@@ -2830,6 +2830,12 @@ const GAPUI_C_LOGS = [
 const GAPUI_C_MCP = [
   { id: 'mcp-1', name: 'Claude（Kenta）', level: 'draft', accounts: [{ id: 'acc-1', name: '見本 アカウント' }], keyPrefix: 'mcp_', expiresAt: '2027-01-15T00:00:00.000Z', lastUsedAt: '2026-10-15T13:45:00.000Z', status: 'active', previousKeyExpiresAt: null, version: 1 },
 ]
+const GAPUI_C_AI_LOGIN = [
+  { id: 'aic-1', name: 'Claude', accounts: [{ id: 'acc-1', name: '見本 アカウント' }], expiresAt: '2027-01-15T00:00:00.000Z', lastUsedAt: '2026-10-15T13:45:00.000Z', status: 'active', version: 1 },
+]
+const GAPUI_C_AI_LOGIN_LOGS = [
+  { id: 'aio-1', at: '2026-10-15T13:41:00.000Z', connectionId: 'aic-1', connectionName: 'Claude', kind: 'prepare', result: 'ok', summary: '座席を6つ', savedAt: '2026-10-15T13:45:00.000Z' },
+]
 const GAPUI_C_MCP_LOGS = [
   { id: 'mcl-1', at: '2026-10-15T13:41:00.000Z', connectionId: 'mcp-1', connectionName: 'Claude（Kenta）', kind: 'read', result: 'ok', summary: '友だち 1,284 人の一覧', targetType: 'friends', targetId: null },
   { id: 'mcl-2', at: '2026-10-15T13:43:00.000Z', connectionId: 'mcp-1', connectionName: 'Claude（Kenta）', kind: 'draft', result: 'ok', summary: '一斉配信「秋の新メニュー」', targetType: 'broadcast', targetId: 'bc-ai-1' },
@@ -2871,6 +2877,9 @@ function gapuiCRead(method, pathname, query) {
     return { success: true, data: { ...row, answerText: qa ? qa.answerText : null, qa: qa ? { id: qa.id, title: qa.questions[0], status: qa.status, useCount: qa.useCount, updatedAt: qa.updatedAt, version: qa.version, currentAnswerText: qa.answerText } : null, afterNote: qa ? 'お客さまから「ありがとう」の返事（21:06）。聞き直しはありません。' : '担当の Kenta が 21:10 に返信しました。' } }
   }
   if (pathname === '/api/mcp-connections') return { success: true, data: GAPUI_C_MCP }
+  if (pathname === '/api/ai-connect/connections') return { success: true, data: GAPUI_C_AI_LOGIN }
+  if (pathname === '/api/ai-connect/request') return { success: true, data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/' } }
+  if (pathname === '/api/ai-connect/logs') return { success: true, data: { items: GAPUI_C_AI_LOGIN_LOGS, total: GAPUI_C_AI_LOGIN_LOGS.length } }
   if (pathname === '/api/mcp-connections/logs') {
     const kind = query.get('kind') ?? '', result = query.get('result') ?? ''
     const items = GAPUI_C_MCP_LOGS.filter((row) => (!kind || row.kind === kind) && (!result || row.result === result))

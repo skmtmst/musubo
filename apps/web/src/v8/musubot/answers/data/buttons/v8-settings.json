@@ -61,7 +61,7 @@
 {"id":"b8806df5b34","revision":"c4e2934b","label":"Stripe を開く","place":"「連携」の Stripe の窓","what":"お店の Stripe にログインして、つなぐのを許可する画面を開きます。","after":"Stripe の画面へ移ります。許可すると、この一覧へ戻ります。"},
 {"id":"bb7709ff4b2","revision":"c4e2934b","label":"閉じる","place":"「連携」の Stripe の窓","what":"Stripe の窓を閉じます。","after":"閉じるだけです。つながりは変わりません。"},
 {"id":"bfb73c30df1","revision":"625c928f","label":"Stripe の管理画面を開く","place":"「連携」の Stripe の窓（つながっている時）","what":"お店の Stripe の管理画面を開きます。","after":"別のタブで開きます。"},
-{"id":"bfebd475933","revision":"d118219d","label":"お支払いの設定","place":"「連携」の Stripe の窓（つながっている時）","what":"予約のお支払いの受け方を決める画面を開きます。","after":"予約の設定の「お支払い」へ移ります。"},
+{"id":"bfebd475933","revision":"fd0ba406","label":"お支払いの設定","place":"「連携」の Stripe の窓（つながっている時）","what":"予約のお支払いの受け方を決める画面を開きます。","after":"予約の設定の「お支払い」へ移ります。"},
 {"id":"bd1067f6c9c","revision":"3da26da4","label":"連携を解除","place":"「連携」の Stripe の窓（つながっている時）","what":"お店の Stripe とのつなぎを外す窓を開きます。","after":"確認の窓が出ます。まだ外れません。"}
 ]},
 {"screens":["/settings/customer-look"],"buttons":[

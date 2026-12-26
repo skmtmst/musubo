@@ -413,9 +413,6 @@
     "v8/affiliates/payment.tsx",
     "v8/affiliates/report.tsx"
   ],
-  "v8-ai-input": [
-    "v8/ai-input/open.tsx"
-  ],
   "v8-ai-reply": [
     "v8/ai-reply/ai-mode-band.tsx",
     "v8/ai-reply/answer-log.tsx",
