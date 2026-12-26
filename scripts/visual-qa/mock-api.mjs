@@ -2878,8 +2878,7 @@ function gapuiCRead(method, pathname, query) {
   }
   if (pathname === '/api/mcp-connections') return { success: true, data: GAPUI_C_MCP }
   if (pathname === '/api/ai-connect/connections') return { success: true, data: GAPUI_C_AI_LOGIN }
-  // 引数の無い依頼は、本物と同じく受け付けない。
-  if (pathname === '/api/ai-connect/request') return query.get('client_id') ? { success: true, data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/' } } : { success: false, error: 'つなぐ依頼を確かめられませんでした' }
+  if (pathname === '/api/ai-connect/request') return { success: true, data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/' } }
   if (pathname === '/api/ai-connect/logs') return { success: true, data: { items: GAPUI_C_AI_LOGIN_LOGS, total: GAPUI_C_AI_LOGIN_LOGS.length } }
   if (pathname === '/api/mcp-connections/logs') {
     const kind = query.get('kind') ?? '', result = query.get('result') ?? ''
@@ -6599,6 +6598,11 @@ const server = createServer((req, res) => {
     }
   }
 
+  // 引数の無い依頼は、本物と同じく受け付けない。
+  if (url.pathname === '/api/ai-connect/request' && !url.searchParams.get('client_id')) {
+    res.writeHead(400).end(JSON.stringify({ success: false, error: 'つなぐ依頼を確かめられませんでした' }))
+    return
+  }
   if (method === 'GET' && url.pathname === '/api/reminders' && url.searchParams.has('sort')
     && !['order', 'next', 'created', 'updated', 'name'].includes(url.searchParams.get('sort'))) {
     res.writeHead(400).end(JSON.stringify({ success: false, error: 'invalid_sort' }))
