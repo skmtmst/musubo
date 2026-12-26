@@ -5,7 +5,7 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { withRequestTimeout } from '@/lib/request-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type AccountEmailConnection, type AccountEmailStatus } from '@/lib/api'
+import { api, type AccountEmailConnection, type AccountEmailLoginInput, type AccountEmailStatus } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { isSaveConflict } from '@/components/shared/save-conflict'
 import { notifyToast } from '@/components/shared/toast'
@@ -14,7 +14,7 @@ import { startVisiblePoll, type VisiblePollHandle } from '@/lib/visible-polling'
 import { ACCOUNT_EMAIL_CONNECTION_STATUS } from '@/lib/status-labels'
 import { emailConnectionFailureMessage, emailIssueCopy, forwardingConfirmationView, isWaitingEmailConnection, mailboxInputError } from './email-connection-model'
 const RECHECK_WATCH_MS = 10 * 60 * 1000
- type Busy = 'issue' | 'verify' | 'disconnect' | null
+ type Busy = 'login' | 'issue' | 'verify' | 'disconnect' | null
 export function useEmailConnection(accountId: string | null, manageAllowed: boolean, lockedReason: string) {
   const impersonating = useOpsStatusVisible()
   const canManage = manageAllowed && !impersonating
@@ -175,6 +175,25 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
     }
   }
 
+  const login = async (input: AccountEmailLoginInput): Promise<unknown> => {
+    const target = accountId
+    if (!target || !canManage || busyRef.current || readPermissionSessionSnapshot()?.impersonation) return null
+    busyRef.current = true
+    setBusy('login')
+    setActionError('')
+    try {
+      const res = await withRequestTimeout(api.accountEmail.login(target, input), 60_000)
+      if (accountRef.current !== target) return null
+      if (!res.success) throw new Error(res.error)
+      apply(target, res.data)
+      return null
+    } catch (error) {
+      return error
+    } finally {
+      if (accountRef.current === target) { busyRef.current = false; setBusy(null) }
+    }
+  }
+
   const verify = async () => {
     const target = accountId
     if (!target || !canManage || busyRef.current || readPermissionSessionSnapshot()?.impersonation) return
@@ -261,5 +280,5 @@ export function useEmailConnection(accountId: string | null, manageAllowed: bool
   /* 窓が開いている間の失敗は窓の中、閉じているときは枠の中に出す。 */
   const cardError = actionError && !issueOpen && !disconnectOpen ? actionError : ''
 
-  return { visible, busy, loadError, issueOpen, setIssueOpen, mailboxDraft, setMailboxDraft, mailboxError, setMailboxError, disconnectOpen, actionError, setActionError, pollStalled, inboxReceiving, mailboxDirty, leaveGuard, retry, openIssue, issue, verify, openDisconnect, closeDisconnect, disconnect, badge, locked, confirmation, issueCopy, cardError }
+  return { visible, busy, loadError, issueOpen, setIssueOpen, mailboxDraft, setMailboxDraft, mailboxError, setMailboxError, disconnectOpen, actionError, setActionError, pollStalled, inboxReceiving, mailboxDirty, leaveGuard, retry, openIssue, issue, login, verify, openDisconnect, closeDisconnect, disconnect, badge, locked, confirmation, issueCopy, cardError }
 }

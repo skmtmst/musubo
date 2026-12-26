@@ -5,6 +5,7 @@ import type {
   AccountEmailConnection,
   AccountEmailInboxList,
   AccountEmailReplyInput,
+  AccountEmailLoginInput,
   AccountEmailThreadDetail,
   AccountEmailThreadStatus,
 } from '../types/account-email'
@@ -23,6 +24,13 @@ export const accountEmailMethods = {
     /** 接続の状態。アドレスなどは管理者にだけ値が入る。 */
     connection: (accountId: string) =>
       fetchApi<ApiResponse<AccountEmailConnection>>(`${accountEmailPath(accountId)}/connection`, { accountId }),
+    /** お店のメールにログインしてつなぐ。受信と送信の両方を確かめてから保存する。 */
+    login: (accountId: string, input: AccountEmailLoginInput) =>
+      fetchApi<ApiResponse<AccountEmailConnection>>(`${accountEmailPath(accountId)}/connection/login`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+        accountId,
+      }),
     /** 転送用アドレスを発行する。有効な接続があるときは 409（解除してから発行し直す）。 */
     issue: (accountId: string, mailbox: string) =>
       fetchApi<ApiResponse<AccountEmailConnection>>(`${accountEmailPath(accountId)}/connection`, {

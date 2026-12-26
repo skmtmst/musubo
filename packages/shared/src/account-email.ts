@@ -17,7 +17,9 @@ export type AccountEmailConnection = {
   connectionId: string | null
   address: string | null
   mailbox: string | null
-  /** 受信箱から返信できるか。送信の設定が無い環境では false。 */
+  /** login＝お店のメールにログインして読み書きする。forward＝転送で受け取るだけ。 */
+  method?: AccountEmailMethod | null
+  /** 受信箱から返信できるか。転送だけの店では false。 */
   canReply: boolean
   /** 返信の差出人に出す名前。返信できない時は null。 */
   replyFromName?: string | null
@@ -32,7 +34,10 @@ export type AccountEmailConnection = {
   checkedAt: string | null
 }
 
-export type AccountEmailIssue = 'confirmation_delayed' | 'verification_expired' | 'automated_mail'
+export type AccountEmailMethod = 'login' | 'forward'
+
+/** login_failed は、パスワードの変更などでお店のメールに入れなくなった時。 */
+export type AccountEmailIssue = 'login_failed' | 'confirmation_delayed' | 'verification_expired' | 'automated_mail'
 
 /** 会話の対応状況。既存のメール・LINE と同じ4つ。 */
 export type AccountEmailThreadStatus = 'unread' | 'in_progress' | 'on_hold' | 'resolved'
@@ -118,6 +123,8 @@ export type AccountEmailThreadDetail = {
 
 /** 店舗のメールだけを返す。共有メールを混ぜず、失敗時も代替取得しない。 */
 export const ACCOUNT_EMAIL_API = '/api/account-email/:accountId';
+/** パスワードは送るだけで、どの応答にも返さない。サーバー名は自動で分からない時だけ入れる。 */
+export type AccountEmailLoginInput = { address: string; password: string; imapHost?: string; smtpHost?: string };
 export type AccountEmailCreateInput = { mailbox: string };
 /** requestId は、押し直しても1通だけ送るための印。 */
 export type AccountEmailReplyInput = { text: string; requestId: string };

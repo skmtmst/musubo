@@ -16,8 +16,11 @@
   gap: var(--space-8);
 }
 
+/* 手順の中身は文の長さで縮むので、入力欄と選ぶ札はいつも窓の幅いっぱいにする。 */
 .group {
   display: flex;
+  width: 100vw;
+  max-width: 100%;
   flex-direction: column;
   gap: var(--space-8);
   min-width: 0;

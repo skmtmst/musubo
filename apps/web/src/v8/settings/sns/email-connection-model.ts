@@ -55,6 +55,9 @@ export function emailIssueCopy(
   issue: AccountEmailIssue | null | undefined,
   { wasConnected }: { wasConnected: boolean },
 ): { title: string; fix: string } | null {
+  if (issue === 'login_failed') {
+    return { title: 'お店のメールに入れなくなりました', fix: 'パスワードを変えた時などに起きます。新しいパスワードを入れて、つなぎ直してください。つなぎ直すまでに届いたメールも、あとから受信箱に入ります。' }
+  }
   if (issue === 'confirmation_delayed') {
     return {
       title: '確認メールが届いていません',

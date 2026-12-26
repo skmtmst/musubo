@@ -58,7 +58,7 @@ export default function StoreEmailComposer({ accountId, threadId, scope, reply, 
       <InboxInputBox>
         <InboxDraftArea aria-label="メールの返信を入力" placeholder="メールの返信を入力" value={text} disabled={Boolean(lockedReason) || sending} maxLength={STORE_EMAIL_REPLY_MAX_LENGTH} onChange={(event) => setText(event.target.value)} />
         <InboxComposerBottom>
-          <InboxDraftCount title={reply.replyTo ? `お客さまの返事は ${reply.replyTo} に届き、ここにも入ります` : undefined}>{`差出人 ${reply.fromName}`}</InboxDraftCount>
+          <InboxDraftCount title={reply.fromName}>{`差出人 ${reply.replyTo ?? reply.fromName}`}</InboxDraftCount>
           <InboxComposerActions>
             <Button variant="primary" disabled={!text.trim()} lockedReason={lockedReason} busy={sending} busyLabel="送信中…" onClick={() => void send()}>メールを送る</Button>
           </InboxComposerActions>
