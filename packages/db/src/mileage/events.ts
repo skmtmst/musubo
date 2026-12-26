@@ -132,7 +132,7 @@ export async function postMileageEntry(
   const now = jstNow();
   const programId = input.programId ?? DEFAULT_MILEAGE_PROGRAM_ID;
   await ensureBuiltInProgram(db, programId);
-  const insert = (also?: SqlPart) => {
+  const insert = (also?: SqlPart, beneficiaryUserId: string | null = input.beneficiaryUserId ?? null) => {
     const values = guardedValues(17, input.onlyWhile, also);
     return db.prepare(
       `INSERT OR IGNORE INTO mileage_ledger
@@ -145,7 +145,7 @@ export async function postMileageEntry(
     .bind(
       id,
       programId,
-      input.beneficiaryUserId ?? null,
+      beneficiaryUserId,
       input.beneficiaryFriendId ?? null,
       input.engagementEventId ?? null,
       input.mileageRuleId ?? null,
@@ -203,7 +203,7 @@ async function postReversalWithLots(
   grantEntryId: string,
   programId: string,
   idempotencyKey: string,
-  insert: (also?: SqlPart) => D1PreparedStatement,
+  insert: (also?: SqlPart, beneficiaryUserId?: string | null) => D1PreparedStatement,
 ): Promise<void> {
   const reversal = { sql: 'program_id = ? AND idempotency_key = ? AND reverses_entry_id = ?', binds: [programId, idempotencyKey, grantEntryId] };
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
@@ -212,7 +212,8 @@ async function postReversalWithLots(
       await insert().run();
       return;
     }
-    const results = await db.batch([guardProbe(db, lots.guard), insert(lots.guard), ...lots.statements]);
+    // 逆向きの行は閉じる山の持ち主へ書く。読んだ後に本人統合で山が動いていたら guard が偽になり、読み直す。
+    const results = await db.batch([guardProbe(db, lots.guard), insert(lots.guard, lots.ownerUserId), ...lots.statements]);
     const written = await db.prepare(`SELECT 1 AS found FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
       .bind(programId, idempotencyKey).first();
     // 書けた、または書いた時に山の計画が合っていたのに、ほかの条件（成果の判断が変わった等）で止まった時は、ここで終える。

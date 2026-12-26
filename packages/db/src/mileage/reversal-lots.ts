@@ -319,7 +319,11 @@ export type ReversalRow = SqlPart;
  * 引けなかった分を残す時は、書く時にもほかに使える山が無いことを確かめる。
  * 山がもう閉じていれば（済んだ物・この仕組みの前に閉じた物）null を返し、何も動かさない。
  */
-export async function reversedGrantLotWrite(db: D1Database, grantEntryId: string, reversal: ReversalRow): Promise<ReversalLotWrite | null> {
+export async function reversedGrantLotWrite(
+  db: D1Database,
+  grantEntryId: string,
+  reversal: ReversalRow,
+): Promise<(ReversalLotWrite & { ownerUserId: string | null }) | null> {
   if (!(await dbTableExists(db, 'mileage_grant_lots'))) return null;
   const plan = new LotPlan(db);
   const lot = await plan.lot(grantEntryId);
@@ -364,6 +368,8 @@ export async function reversedGrantLotWrite(db: D1Database, grantEntryId: string
   };
   return {
     guard,
+    // 逆向きの行の持ち主は、閉じる山の持ち主にそろえる（山の持ち主は guard で書く時にも照らす）。
+    ownerUserId: lot.beneficiaryKey.startsWith('user:') ? lot.beneficiaryKey.slice('user:'.length) : null,
     statements: [
       db.prepare(
         `UPDATE mileage_ledger

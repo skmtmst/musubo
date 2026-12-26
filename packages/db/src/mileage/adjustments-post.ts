@@ -52,6 +52,10 @@ export async function postMileageAdjustment(
     notifyFriend: input.notifyFriend === true,
   });
 
+  // 調整の前後の残高は、画面に出す残高と同じ数え方（台帳の使える合計 − 期限切れ・期限が読めない山の残り）で残す。
+  const lotsTable = await dbTableExists(db, 'mileage_grant_lots');
+  const shownSql = lotsTable ? mileageDisplayAvailableSql() : '(SELECT available FROM wallet)';
+  const shownBinds = lotsTable ? mileageDisplayAvailableBinds(input.friendId, programId, now) : [];
   const insertAdjustment = (also?: SqlPart, metadata = baseMetadata) => db.prepare(
       `WITH identity AS (
          SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?
@@ -61,6 +65,8 @@ export async function postMileageAdjustment(
            LEFT JOIN identity ON 1 = 1
           WHERE ml.program_id = ?
             AND ${FRIEND_WALLET_SCOPE_SQL}
+       ), shown AS (
+         SELECT ${shownSql} AS available
        )
        INSERT OR IGNORE INTO mileage_ledger
          (id, program_id, beneficiary_user_id, beneficiary_friend_id,
@@ -70,16 +76,17 @@ export async function postMileageAdjustment(
        SELECT ?, ?, identity.user_id, identity.id,
               NULL, NULL, 'adjustment', 'available', ?, ?, 'admin_adjustment',
               NULL, ?, NULL,
-              json_set(?, '$.balanceBefore', wallet.available,
-                          '$.balanceAfter', wallet.available + ?),
+              json_set(?, '$.balanceBefore', shown.available,
+                          '$.balanceAfter', shown.available + ?),
               ?, ?
-         FROM identity CROSS JOIN wallet
+         FROM identity CROSS JOIN wallet CROSS JOIN shown
         WHERE (? > 0 OR wallet.available + ? >= 0)${also ? ` AND ${also.sql}` : ''}`,
     ).bind(
       input.friendId,
       input.lineAccountId,
       programId,
       input.friendId,
+      ...shownBinds,
       id,
       programId,
       input.amount,
@@ -120,12 +127,12 @@ export async function postMileageAdjustment(
   // 減らす調整は、画面の残高・交換と同じ「使える分」だけから減らす。台帳と付与の山を同じ batch で減らし、台帳だけが減る道を作らない。
   // - 使える分は、画面に出す残高（台帳の使える合計 − 期限切れ・期限が読めない山の残り）と、交換に選ばれる山（期限内）の残りの小さい方。
   //   これを超える減算は、台帳も山も減らさずに断る。
-  // - 減らす山は期限の近い順に選び、台帳の書き込みは、書く時にも画面の残高が足り、選んだ山がどれもまだ閉じておらず選んだ量以上残っている時だけ通す
+  // - 減らす山は期限の近い順に選び、台帳の書き込みは、書く時にも友だちの結び付きが読んだ時のままで（台帳の持ち主と山の持ち主が同じ人）、
+  //   画面の残高が足り、選んだ山がどれもその人の物でまだ閉じておらず選んだ量以上残っている時だけ通す
   //   （期限は山を作った後に変わらず、比べる時刻もこの呼び出しで決まっているので、期限は読んだ時に確かめれば足りる）。
   //   読んだ後に交換や別の減算が山を使っていたら、台帳も山も書かれないので、読み直して組み直す。
   // - 読み直して使える分が足りなければ「残高が足りない」で断る。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
   const spend = -input.amount;
-  const lotsTable = await dbTableExists(db, 'mileage_grant_lots');
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
     const current = await db
       .prepare(`SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?`)
@@ -164,10 +171,12 @@ export async function postMileageAdjustment(
     const plan = JSON.stringify(planned);
     const gate: SqlPart = {
       sql: `${mileageDisplayAvailableSql()} - ? >= 0
+        AND identity.user_id IS ?
         AND (SELECT COUNT(*) FROM json_each(?) AS planned
                JOIN mileage_grant_lots AS lot ON lot.ledger_entry_id = json_extract(planned.value, '$.lotId')
-              WHERE lot.status = 'available' AND lot.remaining_amount >= json_extract(planned.value, '$.amount')) = ?`,
-      binds: [...mileageDisplayAvailableBinds(current.id, programId, now), spend, plan, planned.length],
+              WHERE lot.program_id = ? AND lot.beneficiary_key = ?
+                AND lot.status = 'available' AND lot.remaining_amount >= json_extract(planned.value, '$.amount')) = ?`,
+      binds: [...mileageDisplayAvailableBinds(current.id, programId, now), spend, current.user_id, plan, programId, beneficiaryKey, planned.length],
     };
     // 減らした山を台帳の印に残す（再送の取り直しは、この印の残りだけを請求する）。
     const metadata = JSON.stringify({ ...JSON.parse(baseMetadata) as Record<string, unknown>, lotConsumed: planned });

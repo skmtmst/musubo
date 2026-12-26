@@ -365,10 +365,12 @@ export async function voidMileageLedgerEntry(
     // 利用可能分の取消: 元の行は残し、逆向き行を残高を守りながら足す。
     // 付与の山を閉じて使われていた分を引き直す書き換えも同じ batch に入れ、読んだ後に山が動いていたら
     // 逆向きの行も山も書かずに読み直す。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
-    const insert = (lots: SqlPart | null) => db
+    // 逆向きの行の持ち主は、閉じる山の持ち主（山が無ければ付与の行の持ち主、それも無ければ友だちのいまの結び付き）。
+    // 結び直しの後も、付与と同じ人の台帳から引く。残高もその人の物で確かめる。
+    const insert = (lots: SqlPart | null, ownerUserId: string | null) => db
       .prepare(
         `WITH identity AS (
-           SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?
+           SELECT id, COALESCE(?, user_id) AS user_id FROM friends WHERE id = ? AND line_account_id = ?
          ), wallet AS (
            SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) AS available
              FROM mileage_ledger ml
@@ -398,6 +400,7 @@ export async function voidMileageLedgerEntry(
             ${lots ? `AND ${lots.sql}` : ''}`,
       )
       .bind(
+        ownerUserId,
         entry.beneficiary_friend_id,
         input.lineAccountId,
         entry.program_id,
@@ -421,8 +424,8 @@ export async function voidMileageLedgerEntry(
       const lots = await reversedGrantLotWrite(db, entry.id, { sql: 'idempotency_key = ?', binds: [idempotencyKey] });
       // 山の計画の guard は同じ batch の先頭で読み、書いた時に合っていたかを見分ける。
       const results = lots
-        ? await db.batch([guardProbe(db, lots.guard), insert(lots.guard), ...lots.statements])
-        : [null, await insert(null).run()];
+        ? await db.batch([guardProbe(db, lots.guard), insert(lots.guard, lots.ownerUserId), ...lots.statements])
+        : [null, await insert(null, entry.beneficiary_user_id ?? null).run()];
       if (Number(results[1]?.meta?.changes ?? 0) === 1) {
         return { entry, reversalEntryId: reversalId, replayed: false };
       }
@@ -686,6 +689,12 @@ export async function approveMileageAdjustmentRequest(
     lineAccountId: request.line_account_id,
     expiresAt: request.expires_at,
     notifyFriend: request.notify_friend === 1,
+  }).catch((error: unknown) => {
+    // マイルの残りが同時に動き続けて書けなかった（何も書いていない）。確定・取消と同じ形で、もう一度の操作を案内する。
+    if (error instanceof Error && error.message === 'MILEAGE_LOTS_BUSY') {
+      throw new MileageV6Error('mileage_lots_busy', 'マイルの残りが同時に動いたため承認できませんでした。もう一度お試しください', 409);
+    }
+    throw error;
   });
 
   const decided = await decideMileageAdjustmentRequest(db, {
