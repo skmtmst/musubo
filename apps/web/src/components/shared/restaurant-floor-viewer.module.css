@@ -2,6 +2,13 @@
 @layer components {
 .viewer{min-width:0;max-width:100%;}
 .tools{padding:var(--polish-space-row) var(--polish-space-card);}
+.statusLegend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:14px;font-weight:500;color:var(--color-ink-secondary);}
+.statusLegendItem{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+.statusSwatch{display:inline-block;width:13px;height:13px;border-radius:3px;box-sizing:border-box;}
+.statusSwatch[data-swatch='active']{background:var(--polish-status-success-bg);border:1.5px solid var(--polish-status-success-dot);}
+.statusSwatch[data-swatch='reserved']{background:var(--polish-status-info-bg);border:1.5px solid var(--polish-status-info-dot);}
+.statusSwatch[data-swatch='attention']{background:var(--polish-status-danger-bg);border:1.5px dashed var(--polish-status-danger-dot);}
+.statusSwatch[data-swatch='empty']{background:var(--color-canvas);border:1.5px solid var(--color-control-border);}
 .viewport{width:100%;height:min(60dvh,560px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;touch-action:pan-x pan-y;cursor:grab;}
 .viewport[data-fit-screen]{height:min(46dvh,420px);}
 .legend{padding:var(--polish-space-row) var(--polish-space-card);margin:0;color:var(--color-ink-secondary);font-size:var(--text-caption);}
