@@ -1,17 +1,17 @@
 'use client'
 
-import dynamic from 'next/dynamic'
+import deferredComponent from '@/components/shared/deferred-component'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { QuietBoundary } from './quiet-boundary'
 import { showsMusubot } from './screens'
 
 /** 読み込めない時は、何も出さない。案内役のために、開いている画面を止めない。 */
-const MusubotWidget = dynamic(() => import('./widget').then((module) => module.MusubotWidget, () => () => null), { ssr: false })
+const MusubotWidget = deferredComponent(() => import('./widget').then((module) => module.MusubotWidget, () => () => null))
 
 export type MusubotSurface = 'desktop' | 'phone'
 
-/** 画面の表示と読み込みが済み、手が空いてから出す。 */
+/** 手が空いてから読み始め、実際の表示は共通処理がコードとCSSを読めてから行う。 */
 function useQuietMoment(): boolean {
   const [quiet, setQuiet] = useState(false)
   useEffect(() => {

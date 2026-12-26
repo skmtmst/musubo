@@ -3,7 +3,7 @@
 import { knownValue } from '@/lib/known-value'
 import { broadcastSendLabel, type BroadcastSendMode } from './broadcast-schedule'
 
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 
 import { SingleOperatorFields } from '@/components/broadcasts/broadcast-approval'
 import { type BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
