@@ -1,0 +1,478 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { STORE_DEVICE_PERMISSION_KEY } from '@line-crm/shared'
+import StoreDeviceShell from '@/components/layout/store-device-shell'
+import LineAccountEntryGate from '@/components/line-account-entry-gate'
+import { StoreDeviceChromeProvider } from '@/components/shell/store-device-chrome'
+import {
+  forgetStaffIdentity,
+  rememberStaffIdentity,
+} from '@/lib/staff-identity-state'
+import {
+  clearStoreDeviceOperatorAndLock,
+} from '@/lib/store-device-operator-state'
+import {
+  resetStoreDeviceServerTouchStateForTest,
+} from '@/lib/store-device-session-revoke'
+import { EditReservationDialog } from './dialogs'
+import StoreDeviceIntakeDrawer from './store-device-intake-drawer'
+import RestaurantShell from '@/v8/restaurant/booking-kit/shell'
+import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
+
+const mockLogout = vi.fn(async () => undefined)
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/restaurant-test/reservations',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}))
+
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    accounts: [{ id: 'acc-1', name: '見本 渋谷店', channelId: 'ch-1', isActive: true }],
+    selectedAccountId: 'acc-1',
+    selectedAccount: { id: 'acc-1', name: '見本 渋谷店' },
+    setSelectedAccountId: vi.fn(),
+    clearSelectedAccountId: vi.fn(),
+    refreshAccounts: vi.fn(),
+    loading: false,
+    error: null,
+    refreshing: false,
+  }),
+  useOptionalAccount: () => null,
+}))
+
+vi.mock('@/lib/logout', () => ({
+  logoutAndGoToLogin: (...args: unknown[]) => mockLogout(...args),
+}))
+
+const SAMPLE_RESERVATION: RestaurantReservation = {
+  id: 'res-1',
+  store_id: 'store-1',
+  store_name: '見本 渋谷店',
+  source: 'phone',
+  external_id: 'ext-1',
+  customer_name: '佐藤 健',
+  customer_phone: '090-****-1234',
+  line_uid: null,
+  guest_count: 2,
+  starts_at: '2026-10-01T09:00:00.000Z',
+  ends_at: '2026-10-01T11:00:00.000Z',
+  table_id: 't1',
+  table_label: 'T1',
+  course_id: null,
+  course_name: null,
+  status: 'confirmed',
+  allergy_note: null,
+  allergies: [],
+  note: null,
+  staff_memo: null,
+  cancel_reason: null,
+  inbound_email_id: null,
+  media_id: null,
+  hold_expires_at: null,
+  departed_at: null,
+  arrived_at: null,
+  created_at: '2026-10-01T01:00:00.000Z',
+  updated_at: '2026-10-01T01:00:00.000Z',
+  customer_version: 1,
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  clearStoreDeviceOperatorAndLock()
+  resetStoreDeviceServerTouchStateForTest()
+  forgetStaffIdentity()
+  mockLogout.mockClear()
+  localStorage.setItem(
+    'lh_staff_permissions',
+    JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]),
+  )
+  rememberStaffIdentity({
+    id: 'staff-device-1',
+    name: '渋谷店 iPad',
+    role: 'staff',
+    readOnly: false,
+    permissionKeys: ['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY],
+    permissionViewKeys: [],
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  clearStoreDeviceOperatorAndLock()
+  resetStoreDeviceServerTouchStateForTest()
+  forgetStaffIdentity()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('店舗共用端末の画面ロック・タブ間同期・編集窓フック順の守り', () => {
+  it('EditReservationDialog は同じインスタンスで reservation が null→あり→null と切り替わってもフック数エラーにならない', () => {
+    const props = {
+      accountId: 'acc-1',
+      tables: [],
+      courses: [],
+      busy: false,
+      canWrite: true,
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+      onCancelReservation: vi.fn(),
+      onRestore: vi.fn(),
+    }
+
+    const { rerender } = render(
+      <EditReservationDialog {...props} reservation={null} />,
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    expect(() => {
+      rerender(
+        <EditReservationDialog {...props} reservation={SAMPLE_RESERVATION} />,
+      )
+    }).not.toThrow()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    expect(() => {
+      rerender(
+        <EditReservationDialog {...props} reservation={null} />,
+      )
+    }).not.toThrow()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('ロック時にサーバーのログアウト口を呼び、localStorage と storage イベントで別タブも同時にロックする', async () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <div data-testid="secret-ledger">佐藤 健 さまの予約台帳</div>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+    expect(screen.getByTestId('secret-ledger')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /画面をロック/ }))
+    })
+
+    // ロックと同時に POST /api/auth/logout が呼ばれ、予約台帳がDOMから外れる
+    expect(screen.queryByTestId('secret-ledger')).toBeNull()
+    expect(
+      fetchSpy.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/api/auth/logout')
+          && (init as RequestInit | undefined)?.method === 'POST',
+      ),
+    ).toBe(true)
+    expect(localStorage.getItem('lh_store_device_locked')).toBe('manual')
+  })
+
+  it('別タブでロックされた storage イベントや、最後の操作から30分超で画面を開いた時に即ロックし、オフライン時ロックは復旧時に先にサーバーセッションを消す', async () => {
+    let online = false
+    const fetchSpy = vi.fn(async () => {
+      if (!online) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    // 最後の操作時刻が31分前の状態で新しいタブを開いた場合、最初からロック画面になる
+    const staleLastActive = Date.now() - 31 * 60_000
+    localStorage.setItem('lh_store_device_last_active_at', String(staleLastActive))
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <div data-testid="secret-ledger">佐藤 健 さまの予約台帳</div>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    // オフラインでログアウト通信が失敗しても、画面の中身は即座に隠れる
+    expect(screen.queryByTestId('secret-ledger')).toBeNull()
+    expect(screen.getByText(/30分間操作がなかったため画面をロックしました/)).toBeTruthy()
+    expect(localStorage.getItem('lh_store_device_pending_logout')).toBe('1')
+
+    // オフラインのまま「再ログインして解除」を押しても、サーバー側の失効が完了するまでログインへ飛ばず保留する
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /再ログインして解除/ }))
+    })
+    expect(mockLogout).not.toHaveBeenCalled()
+
+    // 通信が戻ったら先に POST /api/auth/logout でサーバーのセッションを消してから再ログインへ移る
+    online = true
+    const logoutCallsBeforeOnline = fetchSpy.mock.calls.length
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(fetchSpy.mock.calls.length).toBeGreaterThan(logoutCallsBeforeOnline)
+    expect(localStorage.getItem('lh_store_device_pending_logout')).toBeNull()
+    expect(mockLogout).toHaveBeenCalledWith('/login')
+  })
+
+  it('別タブからの storage イベントと戻るボタンの bfcache 復元（pageshow persisted）でも前の予約画面を残さない', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 })),
+    )
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <div data-testid="secret-ledger">佐藤 健 さまの予約台帳</div>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+    expect(screen.getByTestId('secret-ledger')).toBeTruthy()
+
+    // 別タブでロックが書かれた storage イベントで同時にロック画面へ切り替わる
+    localStorage.setItem('lh_store_device_locked', 'manual')
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'lh_store_device_locked',
+          newValue: 'manual',
+        }),
+      )
+    })
+    expect(screen.queryByTestId('secret-ledger')).toBeNull()
+
+    // ロック解除後にログアウト済み状態で bfcache（persisted: true）から戻っても予約画面を出さない
+    cleanup()
+    clearStoreDeviceOperatorAndLock()
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell>
+          <div data-testid="secret-ledger">佐藤 健 さまの予約台帳</div>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+    expect(screen.getByTestId('secret-ledger')).toBeTruthy()
+
+    localStorage.removeItem('lh_staff_permissions')
+    await act(async () => {
+      const pageShow = new Event('pageshow')
+      Object.defineProperty(pageShow, 'persisted', { value: true })
+      window.dispatchEvent(pageShow)
+    })
+    expect(screen.queryByTestId('secret-ledger')).toBeNull()
+  })
+
+  it('店舗端末では RestaurantShell が snapshot ではなく reservationsLedger を呼び、受付Drawer は customerHistory を呼ばずに候補の visitCount を使う', async () => {
+    const snapshotSpy = vi.spyOn(restaurantTestApi, 'snapshot').mockResolvedValue({
+      success: true,
+      data: {
+        environment: 'staging_test',
+        integrationPolicy: 'inbound_only',
+        organization: { id: 'org-1', account_id: 'acc-1', tenant_id: null, tenant_name: null, name: '見本', status: 'active' },
+        stores: [],
+        memberships: [],
+        approvals: [],
+        reservations: [],
+        reservationTotal: 0,
+        tables: [],
+        inventory: [],
+        menuItems: [],
+        connectors: [],
+        reviews: [],
+        posts: [],
+        lineFlows: [],
+      },
+    })
+    const ledgerSpy = vi.spyOn(restaurantTestApi, 'reservationsLedger').mockResolvedValue({
+      success: true,
+      data: {
+        environment: 'staging_test',
+        integrationPolicy: 'inbound_only',
+        organization: { id: 'org-1', account_id: 'acc-1', tenant_id: null, tenant_name: null, name: '見本', status: 'active' },
+        stores: [],
+        memberships: [],
+        approvals: [],
+        reservations: [],
+        reservationTotal: 0,
+        tables: [],
+        inventory: [],
+        menuItems: [],
+        connectors: [],
+        reviews: [],
+        posts: [],
+        lineFlows: [],
+      },
+    })
+
+    await act(async () => {
+      render(
+        <RestaurantShell boardId="ipad-test" title="予約台帳" description="" bare pageChrome={false}>
+          {() => <div>中身</div>}
+        </RestaurantShell>,
+      )
+    })
+    expect(ledgerSpy).toHaveBeenCalled()
+    expect(snapshotSpy).not.toHaveBeenCalled()
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const searchSpy = vi.spyOn(restaurantTestApi, 'customerSearch').mockResolvedValue({
+      success: true,
+      data: [
+        {
+          name: '見本 佐藤',
+          phone: '090-****-4321',
+          lineUid: 'U_SATO',
+          friendAllergyState: 'none',
+          friendAllergyValues: [],
+          visitCount: 4,
+        },
+      ],
+    })
+    const historySpy = vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({
+      success: true,
+      data: { visitCount: 4, visits: [] },
+    })
+
+    render(
+      <StoreDeviceIntakeDrawer
+        open
+        accountId="acc-1"
+        storeId="store-1"
+        tables={[]}
+        courses={[]}
+        currentDayYmd="2026-10-01"
+        currentDayReservations={[]}
+        currentOpeningHours={[{ weekday: 4, periods: [{ opensAt: '17:00', closesAt: '23:00' }] }]}
+        preset={{ date: '2026-10-01', time: '18:00' }}
+        busy={false}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText(/電話番号でLINE友だちを探す/), {
+      target: { value: '4321' },
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    expect(searchSpy).toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /見本 佐藤 さま/ }))
+    })
+    expect(historySpy).not.toHaveBeenCalled()
+    expect(screen.getByText(/来店4回/)).toBeTruthy()
+  })
+
+  it('人が画面を触った時だけ5分に1回まで GET /api/auth/session?touch=1 を送り、無操作放置・ロック中・通信断では延ばしたり溜めて連打したりしない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-01T09:00:00.000Z'))
+
+    let online = true
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      get: () => online,
+    })
+
+    const fetchSpy = vi.fn(async () => {
+      if (!online) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const countTouchCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/auth/session?touch=1')).length
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">日付を切り替える</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    // 1. 描画だけ・人が一度も触っていない間は 10 分経っても操作あり通知を送らない
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(0)
+
+    // 2. 人が触った瞬間に1回送り、その後5分以内の連続タッチでは送らない
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000)
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+      vi.advanceTimersByTime(2 * 60_000)
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // 最初の送信から5分が経過した時点で、途中にあった人間操作の分が1回だけ送られ、その後放置している間は二度と送られない
+    await act(async () => {
+      vi.advanceTimersByTime(61_000)
+    })
+    expect(countTouchCalls()).toBe(2)
+
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(2)
+
+    // 3. 通信断の間に何度触っても溜めず、通信が戻った瞬間に連打もしない
+    online = false
+    for (let i = 0; i < 8; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(30_000)
+        fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+      })
+    }
+    expect(countTouchCalls()).toBe(2)
+
+    online = true
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(countTouchCalls()).toBe(2)
+
+    // 通信復旧後に再び人が触ると1回だけ送られる
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '日付を切り替える' }))
+    })
+    expect(countTouchCalls()).toBe(3)
+
+    // 4. ロックした後はイベントが発火しても操作あり通知を送らない
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /画面をロック/ }))
+    })
+    const afterLockCount = countTouchCalls()
+    await act(async () => {
+      vi.advanceTimersByTime(6 * 60_000)
+      fireEvent.pointerDown(document.body)
+    })
+    expect(countTouchCalls()).toBe(afterLockCount)
+  })
+
+  it('店舗端末では LineAccountEntryGate が禁止された follower-import 口を呼ばず、そのまま予約画面を通す', () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: false }), { status: 403 }))
+    vi.stubGlobal('fetch', fetchSpy)
+
+    render(
+      <LineAccountEntryGate accountId="acc-1">
+        <div data-testid="ipad-ledger-ready">予約台帳本体</div>
+      </LineAccountEntryGate>,
+    )
+
+    expect(screen.getByTestId('ipad-ledger-ready')).toBeTruthy()
+    expect(
+      fetchSpy.mock.calls.some(([url]) => String(url).includes('/follower-import')),
+    ).toBe(false)
+  })
+})

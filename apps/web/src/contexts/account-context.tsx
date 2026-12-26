@@ -10,6 +10,7 @@ import { loadLineAccounts } from '@/lib/line-accounts-cache'
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { api } from '@/lib/api'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
 
 const STORAGE_KEY = 'lh_selected_account'
 
@@ -193,8 +194,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }
   }, [pathname, loading, error, accounts, selectedAccountId, setSelectedAccountId])
 
+  const storeDevice = useIsStoreDevice()
+
   useEffect(() => {
-    if (loading || error || accounts.length === 0) return
+    if (storeDevice || loading || error || accounts.length === 0) return
     let cancelled = false
     let inFlight = false
     let lastAttempt = 0
@@ -228,7 +231,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible)
       window.clearInterval(timer)
     }
-  }, [loading, error, accounts.length])
+  }, [storeDevice, loading, error, accounts.length])
 
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId) ?? null
 

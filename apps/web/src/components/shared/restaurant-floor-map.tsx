@@ -1,11 +1,17 @@
 'use client'
 import {useRef,type CSSProperties,type PointerEvent} from 'react'
-import {Cigarette,CigaretteOff,Footprints} from 'lucide-react'
+import {Cigarette,CigaretteOff,Footprints,TriangleAlert} from 'lucide-react'
 import {floorBoxCorners,floorBoxInside,floorBoxesOverlap,restaurantChairPositions,type RestaurantFloor,type ReservationBoardResource} from '@line-crm/shared'
 import styles from './restaurant-floor-map.module.css'
 import {readableFloorDetails,floorMarkCount,type FloorDetailsPlacement} from './restaurant-floor-details'
 type Box={x:number;y:number;width:number;height:number}
 export type FixtureLabelPlacement={x:number;y:number;text:string;box:Box}
+export type FloorTableLiveState={
+ status:'active'|'reserved'|'attention'|'hold'
+ timeLabel?:string
+ customerLabel?:string
+ warningTone?:'danger'|'caution'
+}
 const CAPTION_FONT_SIZE=12
 const LABEL_LINE_HEIGHT=18
 const LABEL_PAD_X=4
@@ -155,7 +161,7 @@ export function floorTableViewBox(floor:RestaurantFloor):string {
 export const DEFAULT_FLOOR_ENTRANCE = {id:'map-entrance',kind:'entrance' as const,x:16,y:16,width:84,height:32}
 
 /** 店の保存した寸法で描き、図面の編集と予約盤の読み取りで共用する。 */
-export default function RestaurantFloorMap({hideFixtureLegend=false,readableDetails=false,floor,labels,onSelect,onClearSelection,onChange,onFloorChange,onPan,canEdit=false,drawing=false,viewport,id,invalid,style,selectedId,penTableStyle=false,fitScreen=false,'aria-describedby':describedBy}:{hideFixtureLegend?:boolean;readableDetails?:boolean;floor:RestaurantFloor;labels:(ReservationBoardResource & {code?:string})[];onSelect:(id:string)=>void;onClearSelection?:()=>void;onChange?:(tables:RestaurantFloor['tables'])=>void;onFloorChange?:(floor:RestaurantFloor)=>void;onPan?:(dx:number,dy:number)=>void;canEdit?:boolean;drawing?:boolean;viewport?:string;id?:string;invalid?:boolean;style?:CSSProperties;selectedId?:string;penTableStyle?:boolean;fitScreen?:boolean;'aria-describedby'?:string}) {
+export default function RestaurantFloorMap({hideFixtureLegend=false,readableDetails=false,floor,labels,tableStates,onSelect,onClearSelection,onChange,onFloorChange,onPan,canEdit=false,drawing=false,viewport,id,invalid,style,selectedId,penTableStyle=false,fitScreen=false,'aria-describedby':describedBy}:{hideFixtureLegend?:boolean;readableDetails?:boolean;floor:RestaurantFloor;labels:(ReservationBoardResource & {code?:string})[];tableStates?:Readonly<Record<string,FloorTableLiveState>>;onSelect:(id:string)=>void;onClearSelection?:()=>void;onChange?:(tables:RestaurantFloor['tables'])=>void;onFloorChange?:(floor:RestaurantFloor)=>void;onPan?:(dx:number,dy:number)=>void;canEdit?:boolean;drawing?:boolean;viewport?:string;id?:string;invalid?:boolean;style?:CSSProperties;selectedId?:string;penTableStyle?:boolean;fitScreen?:boolean;'aria-describedby'?:string}) {
  const svg=useRef<SVGSVGElement>(null),drag=useRef<{id:string;fixture:boolean;x:number;y:number;ox:number;oy:number}|null>(null),pan=useRef<{x:number;y:number;scale:number}|null>(null)
  const point=(e:{clientX:number;clientY:number})=>{const matrix=svg.current!.getScreenCTM()!;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());return {x:Math.round(p.x/10)*10,y:Math.round(p.y/10)*10}}
  const move=(id:string,fixture:boolean,x:number,y:number)=>{
@@ -184,15 +190,17 @@ export default function RestaurantFloorMap({hideFixtureLegend=false,readableDeta
  {fixtureList.map(f=>{const fixtureLabel=fixtureLabelOf(f);const placement=fixtureLabels.get(f.id);return <g key={f.id} className={penTableStyle&&f.kind==='entrance'?styles.entrance:undefined} role={canEdit?'button':undefined} tabIndex={canEdit?0:undefined} aria-label={f.kind==='entrance'?'入口を移動':fixtureLabel} onClick={e=>{if(!drawing){if(onClearSelection&&!canEdit){e.stopPropagation();onClearSelection()}else onSelect('fixture:'+f.id)}}} onPointerDown={e=>start(e,f.id,true,f)} onKeyDown={e=>{if(canEdit&&e.key.startsWith('Arrow')){e.preventDefault();move(f.id,true,f.x+(e.key==='ArrowLeft'?-10:e.key==='ArrowRight'?10:0),f.y+(e.key==='ArrowUp'?-10:e.key==='ArrowDown'?10:0))}}}><rect className={styles.fixture} x={f.x} y={f.y} width={f.width} height={f.height} rx={f.kind==='entrance'?6:0}/><title>{fixtureLabel}</title>{placement?<text x={placement.x} y={placement.y}>{placement.text}</text>:null}</g>})}
  {groups.flatMap(group=>{const ts=floor.tables.filter(t=>t.joinGroup===group);return ts.slice(1).map(t=><line key={group+'-'+t.id} className={styles.join} x1={ts[0].x+ts[0].width/2} y1={ts[0].y+ts[0].height/2} x2={t.x+t.width/2} y2={t.y+t.height/2}/>)})}
  {penTableStyle?floor.tables.filter(t=>t.visibleOnMap!==false&&selectedId===t.id).map(t=><rect key={`selection-${t.id}`} className={styles.selection} transform={`translate(${t.x} ${t.y}) rotate(${t.rotation} ${t.width/2} ${t.height/2})`} x={-17} y={-18} width={t.width+34} height={t.height+32} rx={7}/>):null}
- {floor.tables.filter(t=>t.visibleOnMap!==false).map(t=>{const r=labels.find(l=>l.id===t.id);const screenSize=Math.min(t.width,t.height)*604/Math.max(1,view[2]);const showChairs=!penTableStyle||screenSize>=36;const showCapacity=!penTableStyle||screenSize>=42;const showMarks=!penTableStyle||screenSize>=54;const showCaption=(!penTableStyle||showCapacity)&&(screenSize>=38||selectedId===t.id)&&(!penTableStyle||floorTableCaptionFits(floor,t));const chairs=penTableStyle&&showChairs?restaurantChairPositions({capacity:t.maxCapacity??r?.capacity??0,shape:t.seatType==='counter'?'counter':t.shape,orientation:t.width<t.height?'vertical':'horizontal',arrangement:t.chairArrangement,side:t.chairSide}):[];const labelText=r?.label??t.id;const capacityText=r?`${r.capacity}人卓${r.active===false?'・停止中':''}`:'—';const textLayout=floorTableTextLayout(t);const compactCode=penTableStyle&&!showCapacity?r?.code:undefined;const fullTableLabel=floorTableAccessibleLabel(compactCode&&r&&compactCode!==r.label?{...r,label:`${compactCode}・${r.label}`}:r,t.id);const compactTitle=textLayout&&textLayout.capacityY===null?fullTableLabel:labelText;return <g key={t.id} data-floor-table={onClearSelection?t.id:undefined} data-selected={onClearSelection&&selectedId===t.id?'true':undefined} className={`${r?.active===false?styles.stopped:styles.table} ${penTableStyle?styles.penTable:''} ${selectedId===t.id?styles.selectedTable:''}`} transform={`translate(${t.x} ${t.y}) rotate(${t.rotation} ${t.width/2} ${t.height/2})`} role="button" tabIndex={0} aria-label={fullTableLabel} onClick={e=>{if(!drawing){if(onClearSelection)e.stopPropagation();onSelect(t.id)}}} onPointerDown={e=>start(e,t.id,false,t)} onKeyDown={e=>{
+ {floor.tables.filter(t=>t.visibleOnMap!==false).map(t=>{const r=labels.find(l=>l.id===t.id);const liveState=tableStates?.[t.id];const liveMode=Boolean(tableStates);const compactLiveTable=t.shape==='circle'&&Math.min(t.width,t.height)<56||t.width<58||t.height<54;const screenSize=Math.min(t.width,t.height)*604/Math.max(1,view[2]);const showChairs=!penTableStyle||screenSize>=36;const showCapacity=!penTableStyle||screenSize>=42;const showMarks=!penTableStyle||screenSize>=54;const showCaption=(!penTableStyle||showCapacity)&&(screenSize>=38||selectedId===t.id)&&(!penTableStyle||floorTableCaptionFits(floor,t));const chairs=penTableStyle&&showChairs?restaurantChairPositions({capacity:t.maxCapacity??r?.capacity??0,shape:t.seatType==='counter'?'counter':t.shape,orientation:t.width<t.height?'vertical':'horizontal',arrangement:t.chairArrangement,side:t.chairSide}):[];const labelText=r?.label??t.id;const capacityText=r?`${r.capacity}人卓${r.active===false?'・停止中':''}`:'—';const textLayout=floorTableTextLayout(t);const compactCode=penTableStyle&&!showCapacity?r?.code:undefined;const fullTableLabel=floorTableAccessibleLabel(compactCode&&r&&compactCode!==r.label?{...r,label:`${compactCode}・${r.label}`}:r,t.id);const compactTitle=textLayout&&textLayout.capacityY===null?fullTableLabel:labelText;return <g key={t.id} data-floor-table={onClearSelection?t.id:undefined} data-selected={onClearSelection&&selectedId===t.id?'true':undefined} data-live-status={liveMode?(liveState?.status??'empty'):undefined} className={`${r?.active===false?styles.stopped:styles.table} ${penTableStyle?styles.penTable:''} ${selectedId===t.id?styles.selectedTable:''}`} transform={`translate(${t.x} ${t.y}) rotate(${t.rotation} ${t.width/2} ${t.height/2})`} role="button" tabIndex={0} aria-label={fullTableLabel} onClick={e=>{if(!drawing){if(onClearSelection)e.stopPropagation();onSelect(t.id)}}} onPointerDown={e=>start(e,t.id,false,t)} onKeyDown={e=>{
  if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(t.id)}
  if(e.key==='Escape'&&selectedId===t.id&&onClearSelection){e.preventDefault();onClearSelection()}
  if(canEdit&&e.key.startsWith('Arrow')){e.preventDefault();move(t.id,false,t.x+(e.key==='ArrowLeft'?-10:e.key==='ArrowRight'?10:0),t.y+(e.key==='ArrowUp'?-10:e.key==='ArrowDown'?10:0))}
  }}>
  {chairs.map((chair,index)=>{if(chair.angle!==undefined){const radians=chair.angle*Math.PI/180;const radius=Math.min(t.width,t.height)/2+8;const cx=t.width/2+Math.cos(radians)*radius;const cy=t.height/2+Math.sin(radians)*radius;const chairWidth=20*(chair.scale??1)*Math.min(1,radius/38);return <rect key={index} className={styles.chair} x={cx-chairWidth/2} y={cy-3} width={chairWidth} height={6} rx="3" transform={`rotate(${chair.angle+90} ${cx} ${cy})`}/>};const horizontal=chair.side==='top'||chair.side==='bottom';const sideCount=chairs.filter(item=>item.side===chair.side).length;const sideSpan=horizontal?t.width:t.height;const chairLen=Math.max(6,Math.min(20,Math.floor(sideSpan/(sideCount+1)-3)));const x=horizontal?chair.offset*t.width-chairLen/2:chair.side==='left'?-10:t.width+4;const y=horizontal?chair.side==='top'?-10:t.height+4:chair.offset*t.height-chairLen/2;return <rect key={index} className={styles.chair} x={x} y={y} width={horizontal?chairLen:6} height={horizontal?6:chairLen} rx="3"/>})}
  {t.shape==='circle'?<circle cx={t.width/2} cy={t.height/2} r={Math.min(t.width,t.height)/2}/>:<rect width={t.width} height={t.height} rx={penTableStyle?10:t.shape==='counter'?t.height/2:8}/>}
+ {liveMode&&(t.width<54||t.height<54)?<rect x={(t.width-Math.max(54,t.width))/2} y={(t.height-Math.max(54,t.height))/2} width={Math.max(54,t.width)} height={Math.max(54,t.height)} style={{fill:'transparent',stroke:'none'}} aria-hidden="true"/>:null}
+ {liveMode&&selectedId===t.id?(t.shape==='circle'?<circle className={styles.liveSelectRing} cx={t.width/2} cy={t.height/2} r={Math.min(t.width,t.height)/2+4}/>:<rect className={styles.liveSelectRing} x={-3.5} y={-3.5} width={t.width+7} height={t.height+7} rx={11.5}/>):null}
  <title>{readableDetails?[fullTableLabel,t.smokingPolicy==='heated_tobacco'?'加熱式たばこのみ':t.smokingPolicy==='smoking'?'喫煙':t.smokingPolicy==='non_smoking'?'禁煙':null,t.shoesAllowed===false?'土足不可':t.shoesAllowed===true?'土足可':null].filter(Boolean).join('・'):fullTableLabel}</title>
- {readableDetails?<ReadableTableDetails table={t} placement={readablePlacements!.get(t.id)!} label={r?.code??labelText} capacity={capacityText}/>:penTableStyle?<>
+ {liveMode&&liveState&&!compactLiveTable?<LiveTableOverlay table={t} label={r?.code??labelText} state={liveState}/>:liveMode&&liveState&&compactLiveTable?<CompactLiveTableOverlay table={t} placement={readablePlacements?.get(t.id)??null} label={r?.code??labelText} capacity={capacityText} state={liveState}/>:readableDetails?<ReadableTableDetails table={t} placement={readablePlacements!.get(t.id)!} label={r?.code??labelText} capacity={capacityText}/>:penTableStyle?<>
   {!showCapacity?<foreignObject x={textLayout.x} y={(t.height-LABEL_LINE_HEIGHT)/2} width={textLayout.width} height={LABEL_LINE_HEIGHT}><div className={styles.tableLabel} title={fullTableLabel}>{compactCode||labelText}</div></foreignObject>:null}
   {showCapacity?<text x={t.width/2} y={showMarks?t.height/2-8:t.height/2}>{r?`${t.minCapacity??1}〜${t.maxCapacity??r.capacity}名`:'—'}</text>:null}
   {showMarks?<g transform={`translate(${t.width/2-21.5} ${t.height/2+2})`} className={styles.seatMarks}>
@@ -228,4 +236,40 @@ function ReadableTableDetails({table,placement,label,capacity}:{table:Restaurant
  const top=Math.max(1,(table.height-(count?60:36))/2)
  const textWidth=table.shape==='circle'?Math.min(table.width,Math.sqrt((Math.min(table.width,table.height)/2)**2-30**2)*2):table.width
  return <><foreignObject x={(table.width-textWidth)/2} y={top} width={textWidth} height={18}><div className={styles.tableLabel} title={label}>{label}</div></foreignObject><foreignObject x={(table.width-textWidth)/2} y={top+18} width={textWidth} height={18}><div className={styles.tableLabel} title={capacity}>{capacity}</div></foreignObject>{count?<g transform={`translate(${(table.width-marksWidth)/2} ${top+38})`}><ReadableSeatMarks table={table}/></g>:null}</>
+}
+
+function LiveTableOverlay({table,label,state}:{table:RestaurantFloor['tables'][number];label:string;state:FloorTableLiveState}) {
+ const unrotate=`rotate(${-table.rotation} ${table.width/2} ${table.height/2})`
+ const lines=[true,Boolean(state.timeLabel),Boolean(state.customerLabel)].filter(Boolean).length
+ const blockHeight=lines*18
+ const startY=Math.max(3,Math.round((table.height-blockHeight)/2))
+ const innerWidth=Math.max(24,table.width-4)
+ const warnTone=state.warningTone??(state.status==='attention'?'danger':undefined)
+ return <g transform={unrotate}>
+  <foreignObject x={2} y={startY} width={innerWidth} height={18}>
+   <div className={styles.liveRowHead}>
+    <span>{label}</span>
+    {warnTone?<TriangleAlert size={14} strokeWidth={2.3} className={warnTone==='danger'?styles.liveWarnDanger:styles.liveWarnCaution} aria-hidden="true"/>:null}
+   </div>
+  </foreignObject>
+  {state.timeLabel?<foreignObject x={2} y={startY+18} width={innerWidth} height={18}><div className={styles.liveRowTime} data-tone={state.status}>{state.timeLabel}</div></foreignObject>:null}
+  {state.customerLabel?<foreignObject x={2} y={startY+(state.timeLabel?36:18)} width={innerWidth} height={18}><div className={styles.liveRowCustomer}>{state.customerLabel}</div></foreignObject>:null}
+ </g>
+}
+
+function CompactLiveTableOverlay({table,placement,label,capacity,state}:{table:RestaurantFloor['tables'][number];placement:FloorDetailsPlacement|null;label:string;capacity:string;state:FloorTableLiveState}) {
+ const unrotate=`rotate(${-table.rotation} ${table.width/2} ${table.height/2})`
+ const warnTone=state.warningTone??(state.status==='attention'?'danger':undefined)
+ const size=Math.min(table.width,table.height)
+ return <>
+  <g transform={unrotate}>
+   <foreignObject x={(table.width-size)/2} y={(table.height-18)/2} width={size} height={18}>
+    <div className={styles.liveRowHead}>
+     <span>{label}</span>
+     {warnTone?<TriangleAlert size={12} strokeWidth={2.3} className={warnTone==='danger'?styles.liveWarnDanger:styles.liveWarnCaution} aria-hidden="true"/>:null}
+    </div>
+   </foreignObject>
+  </g>
+  {placement?.kind==='external'?<g transform={`${unrotate} translate(${placement.x-table.x} ${placement.y-table.y})`}><foreignObject width={placement.width} height={18}><div className={styles.compactDetails} title={`${label}・${capacity}`}>{label}・{capacity}</div></foreignObject></g>:null}
+ </>
 }

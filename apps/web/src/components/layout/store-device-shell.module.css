@@ -1,0 +1,798 @@
+.root {
+  --control-h: 44px;
+  --text-nano: 14px;
+  --text-micro: 14px;
+  --text-caption: 14px;
+  --text-label: 14px;
+  --text-body: 15px;
+  --text-callout: 15px;
+  --polish-text-support: 14px;
+  --tpl-badge-h: 24px;
+  --tpl-band-number-size: 26px;
+  --tpl-band-number-lh: 28px;
+  --tpl-rs-lh-10: 17px;
+  --tpl-rs-lh-11: 18px;
+  --tpl-rs-lh-12: 19px;
+  --tpl-rs-lh-13: 20px;
+  --tpl-rs-lh-14: 20px;
+  --tpl-board-row-h: 52px;
+  --tpl-board-block-top: 2px;
+  --tpl-board-resource-w: 122px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100dvh;
+  max-width: 100vw;
+  overflow-x: clip;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 54px;
+  padding: 0 14px;
+  background: var(--color-canvas);
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+:global(html:root) .offlineBanner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  border-radius: 0;
+  border-bottom: 2px solid var(--color-status-danger);
+  box-shadow: none;
+  background: var(--polish-status-danger-bg);
+  color: var(--color-danger-action);
+  flex-shrink: 0;
+}
+
+:global(html:root) .offlineBanner :global([data-notice-dot]),
+:global(html:root) .offlineBanner > div > span:first-child {
+  display: none;
+}
+
+:global(html:root) .offlineBanner :global([data-notice-message]) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+:global(html:root) .offlineBanner :global([data-notice-heading]) {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--color-danger-action);
+}
+
+:global(html:root) .offlineBanner :global([data-notice-message]) > div:last-child {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19px;
+  color: #7f1d1d;
+}
+
+.offlineHeadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.offlineHeadline > svg {
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .menuButton:hover {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.menuButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.storeName {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.storePickerWrap {
+  min-width: 180px;
+  max-width: 260px;
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.syncText {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  color: var(--color-ink-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.syncDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-icon-tile-green);
+  flex-shrink: 0;
+}
+
+.operatorButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-control-border);
+  box-shadow: var(--shadow-raised-control);
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .operatorButton:hover {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.operatorButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.operatorButtonUnset {
+  border-color: var(--color-status-warn);
+  background: var(--color-caution-band);
+}
+
+.pickerOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--color-scrim);
+}
+
+.pickerDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 48px);
+  border-radius: 16px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  overflow: hidden;
+}
+
+.pickerHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.pickerTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--color-ink);
+}
+
+.pickerSubtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--color-ink-secondary);
+  line-height: 1.45;
+}
+
+.pickerClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 10px;
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pickerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+}
+
+.pickerEmpty {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 15px;
+  color: var(--color-ink-secondary);
+  line-height: 1.5;
+}
+
+.pickerGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pickerOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pickerOption:hover:not(:disabled) {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.pickerOption:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.pickerOptionSelected {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-deep);
+  color: var(--color-accent-deep);
+}
+
+.pickerOptionName {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pickerOptionMeta {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.lockScreen {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--color-ground);
+}
+
+.lockCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(560px, 100%);
+  padding: 32px 28px;
+  border-radius: 18px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  box-shadow: var(--shadow-float);
+  text-align: center;
+}
+
+.lockIconWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+  color: var(--color-ink);
+}
+
+.lockTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+
+.lockDescription {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+
+.lockActions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:global(html:root) .root > main {
+  outline: none;
+  border: 0;
+}
+
+.main {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  overflow-x: clip;
+}
+
+.main > :global([data-design-node]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--color-scrim);
+}
+
+.menuPanel {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-float);
+  border-right: 1px solid var(--color-hairline);
+  color: var(--color-ink);
+}
+
+.menuHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.menuList {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.menuFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-top: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .menuItem:hover {
+    background: var(--color-canvas-sunken);
+  }
+}
+
+.menuItem:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.menuItem svg {
+  color: var(--color-ink-secondary);
+  flex-shrink: 0;
+}
+
+:global(html:root) .menuButton :global(svg.lucide) {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2;
+}
+
+:global(html:root) .menuItem :global(svg.lucide),
+:global(html:root) .menuOperatorStatus :global(svg.lucide) {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+}
+
+.menuItem[aria-current='page'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+}
+
+:global(html:root) .menuPanel .menuItem[aria-current='page']:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  background: var(--color-accent-soft) !important;
+  color: var(--color-accent-deep) !important;
+}
+
+.menuItem[aria-current='page'] svg {
+  color: var(--color-accent-deep);
+}
+
+.menuOperatorStatus {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--color-ink-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  user-select: none;
+}
+
+.menuOperatorStatus svg {
+  color: var(--color-ink-secondary);
+  flex-shrink: 0;
+}
+
+.menuOperatorName {
+  margin-left: auto;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 店舗端末の外枠（.root）配下専用のタッチ寸法・横2列維持（PCには一切当たらない） */
+.root :global(button),
+.root :global(summary),
+.root :global([role='button']),
+.root :global([role='tab']),
+.root :global([role='radio']),
+.root :global([role='combobox']),
+.root :global([role='switch']),
+.root :global(select),
+.root :global(input) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+:global(html:root) .root :global(:is([data-toolbar-row], [data-control-row]) [role='group']) {
+  height: 48px;
+}
+
+:global(html:root) .root :global([data-kpi-strip][data-kpi-presentation='band']) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+}
+
+:global(html:root) .root :global([data-kpi-strip][data-kpi-presentation='band'] > [data-design-version]) {
+  padding-block: 8px;
+  padding-inline: 16px;
+  gap: 2px;
+}
+
+:global(html:root) .root :global([data-kpi-number]) {
+  font-size: 26px;
+  line-height: 28px;
+}
+
+.root :global([data-kpi-label]),
+.root :global([data-kpi-unit]),
+.root :global([data-kpi-detail]),
+.root :global([data-kpi-detail] span),
+.root :global([data-kpi-badge]) {
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.root :global(div:has(> [data-ledger-side])) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.root :global(div:has(> [data-ledger-side]) > :first-child) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.root :global([data-ledger-side]) {
+  flex: 0 0 292px;
+  width: 292px;
+  min-width: 292px;
+  max-width: 292px;
+}
+
+:global(html:root) .root :global([data-ledger-side] > :not([data-today-rail])) {
+  --card-content-padding: 10px 12px;
+  --card-content-gap: 8px;
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+:global(html:root) .root :global([data-ledger-side] button[aria-label='今日の確認を畳む']) {
+  margin: -8px -8px -8px auto;
+}
+
+:global(html:root) .root :global([data-ledger-side] :is(button[aria-label='今日の確認を畳む'], button[aria-label='今日の確認を開く']) svg.lucide) {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+}
+
+.root :global([data-ledger-side]:has([data-today-rail])) {
+  flex: 0 0 56px;
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+}
+
+.root :global([data-ledger-side] [data-today-rail]) {
+  inline-size: 56px;
+  width: 56px;
+}
+
+.root :global([data-reservation-board]),
+.root :global([data-ledger-side]) {
+  font-size: 14px;
+}
+
+.root :global([data-reservation-board] span),
+.root :global([data-reservation-board] small),
+.root :global([data-reservation-board] strong),
+.root :global([data-reservation-board] p),
+.root :global([data-reservation-board] button),
+.root :global([data-reservation-board] svg text),
+.root :global([data-ledger-side] span),
+.root :global([data-ledger-side] p),
+.root :global([data-ledger-side] button),
+.root :global([data-ledger-side] li) {
+  font-size: 14px;
+}
+
+.root :global([data-ledger-side] h3) {
+  font-size: 16px;
+}
+
+.root :global([data-ledger-side] [data-next-actions]) {
+  margin-top: 10px;
+}
+
+.root :global([data-reservation-board] [data-list-toolbar]),
+.root :global([data-reservation-board] [data-toolbar-row]) {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+:global(html:root) .root :global([data-reservation-board]) {
+  --tpl-board-row-h: 52px;
+  --tpl-board-block-top: 2px;
+  --tpl-rs-lh-11: 14px;
+}
+
+:global(html:root) .root :global([data-reservation-board] [data-resource-id]),
+:global(html:root) .root :global([data-reservation-board] div:has(> [data-resource-id])) {
+  min-height: 54px;
+}
+
+:global(html:root) .root :global([data-reservation-board] div:has(> [data-resource-id]) > strong) {
+  padding: 4px 8px;
+  line-height: 16px;
+}
+
+:global(html:root) .root :global([data-reservation-board] div:has(> [data-resource-id]) > strong small) {
+  line-height: 15px;
+}
+
+:global(html:root) .root :global([data-reservation-board] [data-placement='timeline']) {
+  min-height: 46px;
+  padding: 2px 6px;
+}
+
+:global(html:root) .root :global([data-reservation-board] :is([role='status'], [data-design-part='notice'])) {
+  padding-block: 4px;
+  min-height: 0;
+}
+
+.root :global([data-reservation-board] [data-empty-slot] :is(button, a)) {
+  opacity: 0;
+}
+
+.root :global([data-reservation-board] [data-empty-slot] :is(button, a)::before) {
+  content: none;
+}
+
+.root :global([data-reservation-board] [data-empty-slot] :is(button, a):is(:focus-visible, :active)) {
+  opacity: 1;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] > [data-list-toolbar]) {
+  margin-bottom: 10px;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] [data-floor-tools]) {
+  padding: 10px 0 6px;
+}
+
+.root :global([data-reservation-board][data-axis='floor'] [data-floor-tools] [data-list-toolbar]) {
+  padding: 0;
+  margin: 0;
+}
+
+.root :global([data-ledger-side] [data-seat-allergy='danger']) {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-danger);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.root :global([data-ledger-side] [data-seat-allergy='caution']) {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-warning);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+:global(html:root) .root :global([data-reservation-board][data-axis='floor'] [role='region'][aria-label='座席表の表示範囲']) {
+  height: 440px;
+  max-height: 440px;
+  display: flex;
+  justify-content: center;
+}
+
+:global(html:root) .root :global([aria-label='座席表の表示範囲'] svg[role='group']) {
+  width: 668px;
+  height: 440px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1100px) {
+  .root :global([data-reservation-board] [data-segmented-control] button) {
+    padding-inline: 8px;
+  }
+}
+
+:global(html:root[data-store-device='true']):has(.root) :global(:is([role='dialog'], [role='alertdialog'], [data-design-part='drawer'])) {
+  --control-h: 44px;
+  --tpl-field-h: 44px;
+  --text-nano: 14px;
+  --text-micro: 14px;
+  --text-caption: 14px;
+  --text-label: 14px;
+  --text-body: 15px;
+  --text-callout: 15px;
+  --polish-text-support: 14px;
+}
+
+:global(html:root[data-store-device='true']):has(.root) :global([data-design-part='drawer']) {
+  --detail-title-size: 20px;
+  --tpl-badge-h: 24px;
+}

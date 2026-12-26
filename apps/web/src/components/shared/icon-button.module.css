@@ -119,6 +119,15 @@
 :root .button[data-variant='plain']:is(:hover, :focus-visible):not(:disabled) { background: var(--polish-hover); }
 }
 
+@media (hover: none) {
+  html:root[data-store-device='true'] .button:not([data-variant='plain']):hover:not(:disabled) {
+    background: var(--color-canvas);
+  }
+  html:root[data-store-device='true'] .button[data-variant='plain']:hover:not(:focus-visible):not(:disabled) {
+    background: transparent;
+  }
+}
+
 /* ・仕上げ7 */
 :root .button[data-size='compact'] { width: var(--select-menu-field-h); height: var(--select-menu-field-h); min-height: var(--select-menu-field-h); flex-basis: var(--select-menu-field-h); outline: 1px solid var(--color-control-border); outline-offset: -1px; box-shadow: var(--control-shadow); }
 :root .button[data-size='compact'][data-variant='plain'] { background: transparent; box-shadow: none; }

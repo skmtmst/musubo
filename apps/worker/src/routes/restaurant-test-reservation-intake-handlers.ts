@@ -24,7 +24,12 @@ import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.j
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { isRestaurantReservationSource, validateInboundReservation } from '../services/restaurant-test.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
-import { shouldRestrictRestaurantReservationPii } from './restaurant-privacy.js';
+import { shouldRestrictRestaurantReservationPii, stripStoreDeviceReservationMoney } from './restaurant-privacy.js';
+import { isStoreDeviceContext } from '../middleware/store-device-guard.js';
+import {
+  buildStoreDeviceMutationAuditStatement,
+  requireStoreDeviceOperatorIfDevice,
+} from '../services/store-device-operator.js';
 import type { Context } from 'hono';
 
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
@@ -140,6 +145,8 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const opCheckManual = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheckManual.ok) return opCheckManual.response;
   const staffMemo = staffMemoInput(body.staffMemo);
   if (staffMemo === false) return inputError(c, { success: false, error: '店内メモは500文字以内で入れてください' }, 400, ['staffMemo']);
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
@@ -181,7 +188,9 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
     const id = crypto.randomUUID();
     const savedSource = body.source === 'phone' ? 'phone' : 'manual';
     const savedEntryPoint = body.entryPoint === 'other' ? 'other' : null;
-    await capacity.commit([dbFor(c.env, storeId).prepare(`INSERT INTO rt_reservations
+    const dbManual = dbFor(c.env, storeId);
+    const manualWrites: D1PreparedStatement[] = [
+      dbManual.prepare(`INSERT INTO rt_reservations
       (id, store_id, source, entry_point, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note${allergyResult?.ok ? ', allergies_json' : ''}${staffMemo ? ', staff_memo' : ''})
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${allergyResult?.ok ? ', ?' : ''}${staffMemo ? ', ?' : ''})`).bind(
         id, storeId, savedSource, savedEntryPoint, checked.value.externalId, checked.value.customerName, checked.value.customerPhone,
@@ -189,7 +198,20 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
         tableId, checked.value.courseId, checked.value.status, allergyResult?.ok ? restaurantReservationAllergyLabels(allergyResult.values).join('、') || null : checked.value.allergyNote, checked.value.note,
         ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []),
         ...(staffMemo ? [staffMemo] : []),
-      )]);
+      ),
+    ];
+    if (opCheckManual.operator) {
+      manualWrites.push(
+        buildStoreDeviceMutationAuditStatement(c, dbManual, {
+          operator: opCheckManual.operator,
+          targetId: id,
+          tenantId: organization.tenant_id,
+          guard: { sql: 'EXISTS(SELECT 1 FROM rt_reservations WHERE id = ?)', params: [id] },
+        }),
+      );
+    }
+    await capacity.commit(manualWrites);
+    if (opCheckManual.operator) c.set('auditRecorded', true);
     saved = { id, tableId };
     c.set('restaurantInventoryInsert',{storeId,reservationId:id});
     c.set('restaurantMutationStore',storeId);
@@ -206,14 +228,14 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
     : { sent: false, reason: 'not_requested' };
   return c.json({
     success: true,
-    data: {
+    data: stripStoreDeviceReservationMoney(c, {
       ...saved,
       ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id),
       source: body.source === 'phone' ? 'phone' : 'manual',
       entryPoint: body.entryPoint === 'other' ? 'other' : null,
       syncDirection: 'inbound_only',
       lineNotice,
-    },
+    }),
   }, 201);
 };
 
@@ -236,6 +258,8 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const opCheckWalkIn = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheckWalkIn.ok) return opCheckWalkIn.response;
   if (!Number.isSafeInteger(body.guestCount) || Number(body.guestCount) < 1 || Number(body.guestCount) > 100
     || typeof body.tableId !== 'string' || !body.tableId) return inputError(c, { success: false, error: '人数と卓を指定してください' }, 400, ["guestCount","tableId"]);
   for (const key of ['customerName', 'customerPhone', 'lineUid']) {
@@ -278,7 +302,7 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     }
     const id = crypto.randomUUID();
     const db = dbFor(c.env, storeId);
-    await capacity.commit([
+    const walkInWrites: D1PreparedStatement[] = [
       db.prepare(`INSERT INTO rt_reservations
         (id, store_id, source, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note${allergyResult?.ok ? ', allergies_json' : ''})
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${allergyResult?.ok ? ', ?' : ''})`).bind(
@@ -288,14 +312,33 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
           ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : [])),
       db.prepare(`INSERT INTO rt_seat_visit_marks
         (id,reservation_id,store_id,kind,marked_by_staff_id,marked_by_name,marked_at) VALUES(?,?,?,'visited',?,?,?)`)
-        .bind(crypto.randomUUID(),id,storeId,c.get('staff')?.id??null,c.get('staff')?.name??null,startsAt),
-    ]);
+        .bind(
+          crypto.randomUUID(),
+          id,
+          storeId,
+          opCheckWalkIn.operator?.id ?? c.get('staff')?.id ?? null,
+          opCheckWalkIn.operator?.name ?? c.get('staff')?.name ?? null,
+          startsAt,
+        ),
+    ];
+    if (opCheckWalkIn.operator) {
+      walkInWrites.push(
+        buildStoreDeviceMutationAuditStatement(c, db, {
+          operator: opCheckWalkIn.operator,
+          targetId: id,
+          tenantId: organization.tenant_id,
+          guard: { sql: 'EXISTS(SELECT 1 FROM rt_reservations WHERE id = ?)', params: [id] },
+        }),
+      );
+    }
+    await capacity.commit(walkInWrites);
+    if (opCheckWalkIn.operator) c.set('auditRecorded', true);
     saved = { id, tableId };
   } finally {
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
   const lineNotice = body.notifyLine === true ? await sendRestaurantLineConfirmation(c,{reservationId:saved.id,storeId,tenantId:organization.tenant_id??DEFAULT_TENANT_ID,lineUid:checked.value.lineUid??null,startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,courseId:checked.value.courseId??null,status:'visited'}) : {sent:false,reason:'not_requested'};
-  return c.json({ success: true, data: { ...saved, ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id), status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice } }, 201);
+  return c.json({ success: true, data: stripStoreDeviceReservationMoney(c, { ...saved, ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id), status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice }) }, 201);
 };
 
 export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<Env, "/api/restaurant-test/reservations/:id">) => {
@@ -315,6 +358,8 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     }>();
   if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
   if (!await storeBelongsTo(c, organization.id, current.store_id)) return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
+  const opCheckPatch = await requireStoreDeviceOperatorIfDevice(c, current.store_id);
+  if (!opCheckPatch.ok) return opCheckPatch.response;
   if (current.hold_expires_at && current.status === 'pending' && Date.parse(current.hold_expires_at) <= Date.now()) {
     await expireRestaurantHolds(dbFor(c.env, current.store_id), undefined, current.store_id);
     return c.json({ success: false, error: '仮押さえの期限が切れました。読み直してください' }, 409);
@@ -435,11 +480,29 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   if (staffMemo !== undefined && !allergyResult && !has('note') && !has('allergyNote') && (Object.keys(next) as Array<keyof typeof next>).every((key) =>
     key === 'starts_at' || key === 'ends_at' ? Date.parse(reservationInstant(next[key])) === Date.parse(reservationInstant(current[key])) : key === 'customer_phone' ? normalizePhone(next[key] ?? '') === normalizePhone(current[key] ?? '')
       : (next[key] || null) === (current[key] || null))) {
-    const saved = await dbFor(c.env, current.store_id).prepare(`UPDATE rt_reservations SET staff_memo = ?, updated_at = datetime('now')
+    const memoDb = dbFor(c.env, current.store_id);
+    const memoUpdateStmt = memoDb.prepare(`UPDATE rt_reservations SET staff_memo = ?, updated_at = datetime('now')
       WHERE id = ? AND customer_version = ? AND staff_memo IS ?`)
-      .bind(staffMemo, current.id, Number(body.expectedVersion), expectedStaffMemo).run();
-    if (!saved.meta.changes) return c.json({ success: false, error: 'ほかの人が変更しました。最新を読み込んでください', code: 'version_conflict' }, 409);
-    return c.json({ success: true, data: { id: current.id, version: current.customer_version, ...await reservationDiningDetails(dbFor(c.env, current.store_id), current.id) } });
+      .bind(staffMemo, current.id, Number(body.expectedVersion), expectedStaffMemo);
+    if (opCheckPatch.operator) {
+      const memoBatch = await memoDb.batch([
+        memoUpdateStmt,
+        buildStoreDeviceMutationAuditStatement(c, memoDb, {
+          operator: opCheckPatch.operator,
+          targetId: current.id,
+          tenantId: organization.tenant_id,
+          guard: { sql: 'changes() = 1', params: [] },
+        }),
+      ]);
+      if (!memoBatch[0]?.meta.changes) {
+        return c.json({ success: false, error: 'ほかの人が変更しました。最新を読み込んでください', code: 'version_conflict' }, 409);
+      }
+      c.set('auditRecorded', true);
+    } else {
+      const saved = await memoUpdateStmt.run();
+      if (!saved.meta.changes) return c.json({ success: false, error: 'ほかの人が変更しました。最新を読み込んでください', code: 'version_conflict' }, 409);
+    }
+    return c.json({ success: true, data: stripStoreDeviceReservationMoney(c, { id: current.id, version: current.customer_version, ...await reservationDiningDetails(memoDb, current.id) }) });
   }
 
   if(await restaurantPaymentReservationConflict(dbFor(c.env,current.store_id),current,next))return c.json({success:false,code:'restaurant_payment_operation_required',error:'この予約の状態や、終了した予約の卓・人数などは戻せません。新しい予約を作り直してください。'},409);
@@ -475,12 +538,26 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {
     statements.push(db.prepare(`UPDATE rt_seat_visit_marks SET undone_at=?, undone_by=?, undone_request_id=?, result_version=?
       WHERE reservation_id=? AND kind=? AND undone_at IS NULL AND changes()=1`).bind(
-      new Date().toISOString(), c.get('staff')?.id ?? null, crypto.randomUUID(), current.customer_version + 1, current.id, current.status === 'no_show' ? 'no_show' : 'visited',
+      new Date().toISOString(), opCheckPatch.operator?.id ?? c.get('staff')?.id ?? null, crypto.randomUUID(), current.customer_version + 1, current.id, current.status === 'no_show' ? 'no_show' : 'visited',
     ));
+  }
+  if (opCheckPatch.operator) {
+    statements.push(
+      buildStoreDeviceMutationAuditStatement(c, db, {
+        operator: opCheckPatch.operator,
+        targetId: current.id,
+        tenantId: organization.tenant_id,
+        guard: {
+          sql: 'EXISTS(SELECT 1 FROM rt_reservations WHERE id = ? AND customer_version = ?)',
+          params: [current.id, Number(body.expectedVersion) + 1],
+        },
+      }),
+    );
   }
   const results = await (capacity?.commit ?? db.batch.bind(db))(statements);
   const savedUpdate=results[capacity?1:0];
   if (!savedUpdate.meta.changes) return c.json({success:false,error:"ほかの人が変更しました。最新を読み込んでください",code:"version_conflict"},409);
+  if (opCheckPatch.operator) c.set('auditRecorded', true);
   if (next.status === 'cancelled' && next.table_id && !c.get('restaurantPastAccess')) {
     // 席の空き待ち：空いた卓に入る組の早い順で1組に知らせる。
     // 知らせの失敗で取り消し自体を失敗させない。
@@ -495,7 +572,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     }
   }
   c.set('restaurantMutationStore',current.store_id);
-  return c.json({ success: true, data: { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) } });
+  return c.json({ success: true, data: stripStoreDeviceReservationMoney(c, { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) }) });
 };
 
 export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, "/api/restaurant-test/seat-waitlist">) => {
@@ -508,6 +585,8 @@ export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, 
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) {
     return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
   }
+  const opCheckWaitlist = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheckWaitlist.ok) return opCheckWaitlist.response;
   if (body.customerPhone != null && (typeof body.customerPhone !== 'string' || phoneProblem(body.customerPhone))) return inputError(c, { success: false, error: '電話番号は0から始まる10〜11桁の数字で入れてください。' }, 400, ['customerPhone']);
   const result = await insertSeatWaitlistEntry(dbFor(c.env, storeId), {
     storeId,
@@ -555,7 +634,7 @@ export const get__api_restaurant_test_seat_waitlist_7 = async (c: Context<Env, "
     )
     .bind(...values)
     .all();
-  const restrictPii = shouldRestrictRestaurantReservationPii(c);
+  const restrictPii = shouldRestrictRestaurantReservationPii(c) || isStoreDeviceContext(c);
   const waitlist = (rows.results as Array<Record<string, unknown>>).map((row) =>
     restrictPii
       ? {
@@ -594,6 +673,8 @@ export const delete__api_restaurant_test_seat_waitlist_id_8 = async (c: Context<
   if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
     return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
   }
+  const opCheckDel = await requireStoreDeviceOperatorIfDevice(c, entry.store_id);
+  if (!opCheckDel.ok) return opCheckDel.response;
   if (expectedRevision !== null && entry.confirmation_revision !== expectedRevision) return c.json({ success: false, error: '状態が変わりました。読み直してください', current: entry }, 409);
   if (entry.status !== 'waiting' && entry.status !== 'invited') {
     return c.json({ success: false, error: 'すでに終わっています', current: entry }, 409);
@@ -642,6 +723,8 @@ export const post__api_restaurant_test_seat_waitlist_id_convert_9 = async (c: Co
   if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
     return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
   }
+  const opCheckConv = await requireStoreDeviceOperatorIfDevice(c, entry.store_id);
+  if (!opCheckConv.ok) return opCheckConv.response;
   if (entry.status !== 'invited'||!entry.hold_expires_at||Date.parse(entry.hold_expires_at)<=Date.now()) {
     return c.json({ success: false, error: 'すでに終わっています' }, 409);
   }

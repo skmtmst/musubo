@@ -1,7 +1,9 @@
+import { STORE_DEVICE_OPERATOR_HEADER } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import type { Context, MiddlewareHandler } from 'hono';
 import { auditDeviceFamily, maskAuditIp, recordAuditEvent } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
+import { isStoreDeviceStaff } from './store-device-guard.js';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -55,6 +57,21 @@ export const businessAuditMiddleware: MiddlewareHandler<Env> = async (c, next) =
   const routePath = c.req.routePath || new URL(c.req.url).pathname;
   const method = c.req.method.toLowerCase();
   const lineAccountId = await lineAccountIdPromise;
+  const verifiedOperator = c.get('storeDeviceOperator');
+  const requestedOperatorId = c.req.header(STORE_DEVICE_OPERATOR_HEADER)?.trim() || null;
+  const storeDeviceAfter = isStoreDeviceStaff(staff)
+    ? {
+        storeDeviceAccountId: staff.id,
+        ...(verifiedOperator
+          ? {
+              operatorStaffId: verifiedOperator.id,
+              operatorStaffName: verifiedOperator.name,
+            }
+          : requestedOperatorId
+            ? { requestedOperatorStaffId: requestedOperatorId }
+            : {}),
+      }
+    : undefined;
   const task = writer(db, {
     tenantId: staff.tenantId,
     lineAccountId,
@@ -68,6 +85,7 @@ export const businessAuditMiddleware: MiddlewareHandler<Env> = async (c, next) =
     requestTraceId: c.req.header('cf-ray') ?? c.req.header('x-request-id') ?? null,
     ipPrefix: maskAuditIp(c.req.header('cf-connecting-ip')),
     deviceFamily: auditDeviceFamily(c.req.header('user-agent')),
+    ...(storeDeviceAfter ? { after: storeDeviceAfter } : {}),
   }).catch((error: unknown) => {
     logger.error("middleware_business_audit_failed");
   });

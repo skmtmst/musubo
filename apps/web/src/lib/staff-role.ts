@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { rememberStaffIdentity, forgetStaffIdentity, readStaffIdentity, subscribeStaffIdentity, staffIdentityGeneration } from './staff-identity-state'
-import type { StaffMember } from '@line-crm/shared'
+import { type StaffMember } from '@line-crm/shared'
 import { SESSION_LOST_EVENT } from './session-events'
 import { api } from '@/lib/api'
 
@@ -131,3 +131,5 @@ export function useTenantAdministratorAccess(): boolean {
   return Boolean(identity && canAdministerRole(identity.role)
     && !identity.readOnly && identity.accountScope !== 'accounts')
 }
+
+export { isStoreDeviceIdentity, useIsStoreDevice } from './store-device-identity'

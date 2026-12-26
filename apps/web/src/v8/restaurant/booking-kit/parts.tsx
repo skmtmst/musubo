@@ -28,7 +28,7 @@ export function RowMore({ subject, items, lockedReason }: { subject: string; ite
  * （題の段のあと 14 の間・各段 14・下の線の上 14）で置く。
  * onSubmit を渡すと中身を form にする（Enter で保存できる）。
  */
-export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth = false, minHeight, top, tone, busy, dirty, designNode, titleIcon, headerIcon, titleRow, plainTitle = false, headerHeight, contentPadding, bodyGap, bodyOffset, footerPlain = false, footerGap, actionsPlacement = 'body', footerNote, footerNotePlacement = 'above', guideSlot, centerActions, onCancel, onSubmit, noValidate = false, actions, children }: {
+export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth = false, minHeight, top, tone, busy, dirty, designNode, titleIcon, headerIcon, titleRow, plainTitle = false, headerHeight, contentPadding, bodyGap, bodyOffset, footerPlain = false, footerGap, actionsPlacement = 'body', footerNote, footerNotePlacement = 'above', guideSlot, centerActions, onCancel, onSubmit, formId, noValidate = false, actions, children }: {
   open: boolean
   title: string
   /** 題の下の小さな補足（絵の窓の頭が題＋1行のとき）。渡さないときは出ない。 */
@@ -74,15 +74,17 @@ export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth 
     footerNote?: never
     footerNotePlacement?: never
     onSubmit?: () => void
+    formId?: string
     /** 本文内に操作を置く窓だけ、絵の余白を受け取る。 */
     contentPadding?: string
   }
   | {
-    /** onClickで動く操作を本文から分け、共通の余白で下に固定する。 */
+    /** 操作を本文のスクロールから分け、共通の余白で下に固定する。 */
     actionsPlacement: 'footer'
     footerNote?: ReactNode
     footerNotePlacement?: 'above' | 'inline'
-    onSubmit?: never
+    onSubmit?: () => void
+    formId?: string
     contentPadding?: string
   }
 )) {
@@ -112,7 +114,7 @@ export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth 
   const footer = actionsPlacement === 'footer' ? (
     <DialogActions align={centerActions ? 'center' : undefined} padding={footerPlain ? 'none' : undefined}>
       {footerNote ? <div className={footerNotePlacement === 'inline' ? styles.inlineFooterNote : styles.footerNote} style={{ '--rs-dlg-actions-pad-top': footerTop } as CSSProperties}>{footerNote}</div> : null}
-      {!centerActions && (footerNotePlacement !== 'inline' || scrollHint.hasMore) ? <p data-scroll-hint className={styles.scrollHint} style={{ visibility: scrollHint.hasMore ? 'visible' : 'hidden' }} aria-hidden={!scrollHint.hasMore} title="スクロールして続きを確認"><span aria-hidden="true">↓ </span>スクロールして続きを確認</p> : null}
+      {!onSubmit && !centerActions && (footerNotePlacement !== 'inline' || scrollHint.hasMore) ? <p data-scroll-hint className={styles.scrollHint} style={{ visibility: scrollHint.hasMore ? 'visible' : 'hidden' }} aria-hidden={!scrollHint.hasMore} title="スクロールして続きを確認"><span aria-hidden="true">↓ </span>スクロールして続きを確認</p> : null}
       {actions}
     </DialogActions>
   ) : undefined
@@ -145,6 +147,7 @@ export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth 
     >
       {onSubmit ? (
         <form
+          id={formId}
           className={styles.dialogBody}
           style={bodyStyle}
           noValidate={noValidate}

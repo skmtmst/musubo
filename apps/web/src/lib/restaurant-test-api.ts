@@ -170,6 +170,8 @@ export const restaurantTestApi = {
   saveScopedInventoryAllocation: (accountId: string, body: RestaurantInventoryAllocationWrite) => fetchApi<{ success: true; data: { version: number } }>(withAccount('/api/restaurant-test/inventory/allocation', accountId), { method: 'PUT', body: JSON.stringify(body) }),
   holdReservation: (accountId: string, body: RestaurantHoldInput) => fetchApi<{ success: true; data: RestaurantHoldResult }>(withAccount('/api/restaurant-test/reservations/holds', accountId), { method: 'POST', body: JSON.stringify(body) }),
   reservationsDay: (accountId: string, storeId: string, date: string) => fetchApi<{ success: true; data: { date: string; reservations: RestaurantReservation[]; closures: RestaurantClosure[] } }>(withAccount(`/api/restaurant-test/reservations/day?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`, accountId)),
+  verifyStoreDeviceOperator: (accountId: string, storeId: string, operatorStaffId: string) => fetchApi<{ success: true; data: { operator: { id: string; name: string; storeId: string } } }>(withAccount(`/api/restaurant-test/reservations/operator-verify?${new URLSearchParams({ storeId, operatorStaffId })}`, accountId), { cache: 'no-store' }),
+  revealReservationPhone: (accountId: string, reservationId: string) => fetchApi<{ success: true; data: { customerPhone: string; expiresInSeconds: number } }>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(reservationId)}/reveal-phone`, accountId), { method: 'POST', body: '{}' }),
   customerSearch: (accountId: string, storeId: string, q: string) => fetchApi<{ success: true; data: RestaurantCustomer[] }>(withAccount(`/api/restaurant-test/customers/search?storeId=${encodeURIComponent(storeId)}&q=${encodeURIComponent(q)}`, accountId)),
   walkIn: (accountId: string, input: { storeId: string; guestCount: number; tableId: string; customerName?: string; customerPhone?: string; lineUid?: string; allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string; status: 'visited'; source: 'walk_in'; startsAt: string; endsAt: string } }>(withAccount('/api/restaurant-test/reservations/walk-in', accountId), { method: 'POST', body: JSON.stringify(input) }),
   media: (accountId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1}>}>(withAccount('/api/restaurant-test/media',accountId)),
@@ -199,6 +201,17 @@ export const restaurantTestApi = {
     if (query?.offset) params.set('reservationOffset', String(query.offset));
     const suffix = params.size ? `&${params.toString()}` : '';
     return fetchApi<{ success: true; data: RestaurantSnapshot }>(`${withAccount('/api/restaurant-test/snapshot', accountId)}${suffix}`).then(result => ({ ...result, data: { ...result.data, tables: [...result.data.tables].sort(compareRestaurantTables) } }));
+  },
+  reservationsLedger: (accountId: string, query?: ReservationQuery) => {
+    const params = new URLSearchParams();
+    if (query?.from) params.set('reservationFrom', query.from);
+    if (query?.to) params.set('reservationTo', query.to);
+    if (query?.status) params.set('reservationStatus', query.status);
+    if (query?.search?.trim()) params.set('reservationSearch', query.search.trim());
+    if (query?.limit) params.set('reservationLimit', String(query.limit));
+    if (query?.offset) params.set('reservationOffset', String(query.offset));
+    const suffix = params.size ? `&${params.toString()}` : '';
+    return fetchApi<{ success: true; data: RestaurantSnapshot }>(`${withAccount('/api/restaurant-test/reservations/ledger', accountId)}${suffix}`).then(result => ({ ...result, data: { ...result.data, tables: [...result.data.tables].sort(compareRestaurantTables) } }));
   },
   createStore: (accountId: string, body: { name: string; code: string; area: string; capacity: number; timezone: string; lineAccountId: string }) => fetchApi<{ success: true; data: { id: string } }>(withAccount('/api/restaurant-test/stores', accountId), { method: 'POST', body: JSON.stringify(body) }),
   updateStore: (accountId: string, id: string, body: { name: string; code: string; area: string; capacity: number; status: RestaurantStore['status']; lineAccountId: string }) => fetchApi<{ success: true; data: { id: string } }>(withAccount(`/api/restaurant-test/stores/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),

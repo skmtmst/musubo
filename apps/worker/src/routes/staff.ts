@@ -1,7 +1,7 @@
 import { readAuthenticatedStaffRecord } from '../lib/authenticated-staff-record.js';
 import { logger } from '@line-crm/shared/server';
 import { mfaEncryptionConfigured } from '../lib/mfa-config.js';
-import { effectiveStaffEditKeys, hqRoleForStaff, SCOPE_OPERATION_KEYS } from '@line-crm/shared';
+import { effectiveStaffEditKeys, hqRoleForStaff, isStoreDeviceAccess, SCOPE_OPERATION_KEYS } from '@line-crm/shared';
 import {
   ACCESS_ROLE_BUNDLE_IDS, SCOPE_ITEMS, BUNDLE_PRESETS, scopeLevelsToKeys, keysToScopeLevels,
   type AccessRoleBundleId, type FeatureAccessLevel, type EmailMaskLevel, type ScopeLevels,
@@ -20,6 +20,8 @@ import { consumeStepUpToken, sensitiveStepUpSatisfied } from '../lib/step-up.js'
 import type { StaffMember } from '@line-crm/db';
 import { requireRole } from '../middleware/role-guard.js';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
+import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
+import { canStaffOperateStoreDeviceReservations } from '../services/store-device-operator.js';
 import {
   sendStaffInviteEmail, sendStaffLineLinkEmail,
   sendStaffEmailChangeConfirmEmail, sendStaffEmailChangeNoticeEmail, sendStaffEmailChangeCompletedEmail,
@@ -393,9 +395,11 @@ staff.get('/api/staff/me', async (c) => {
 staff.get('/api/staff', async (c) => {
   try {
     const accountId = c.req.query('lineAccountId')?.trim();
-    const allScope = await hasAllAccountScope(c.env.DB, c.get('staff'));
-    if (!accountId && !allScope) return c.json({ success: false, error: 'アカウントを指定してください' }, 403);
-    const visible = accountId ? await getVisibleLineAccountScope(c.env.DB, c.get('staff')) : null;
+    const actor = c.get('staff');
+    const storeDevice = isStoreDeviceStaff(actor);
+    const allScope = await hasAllAccountScope(c.env.DB, actor);
+    if (!accountId && (!allScope || storeDevice)) return c.json({ success: false, error: 'アカウントを指定してください' }, 403);
+    const visible = accountId ? await getVisibleLineAccountScope(c.env.DB, actor) : null;
     if (accountId && !visible?.allowedAccountIds.includes(accountId)) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
     const creator = accountId ? await c.env.DB.prepare('SELECT created_by_staff_id FROM line_accounts WHERE id=?').bind(accountId).first<{ created_by_staff_id: string | null }>() : null;
     const allMembers = await getStaffMembers(c.env.DB, currentTenantId(c));
@@ -405,9 +409,28 @@ staff.get('/api/staff', async (c) => {
         || member.account_scope === 'all'
         || (member.account_scope === 'accounts' && (scopedIds.get(member.id) ?? []).includes(accountId)))
       : allMembers.filter((member) => member.account_scope === 'all');
+    if (storeDevice) {
+      const actorTenantId = currentTenantId(c);
+      const eligibleMembers = members.filter((member) =>
+        canStaffOperateStoreDeviceReservations(member, {
+          actorTenantId,
+          lineAccountId: accountId!,
+          scopedLineAccountIds: scopedIds.get(member.id) ?? [],
+          accountCreatorStaffId: creator?.created_by_staff_id ?? null,
+        }),
+      );
+      return c.json({
+        success: true,
+        data: eligibleMembers.map((member) => ({
+          id: member.id,
+          name: member.name,
+          isActive: true,
+          isStoreDevice: false,
+        })),
+      });
+    }
     // 担当範囲を1人ずつ読むと人数分の往復になるので一括取得する( 中1)。
     const scopes = scopedIds;
-    const actor = c.get('staff');
     const actorCanManageAll = await hasAllAccountScope(c.env.DB, actor);
     const actorScopeIds = actorCanManageAll ? [] : await getStaffAccountScopeIds(c.env.DB, actor.id);
     return c.json({

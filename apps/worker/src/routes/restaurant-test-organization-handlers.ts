@@ -31,7 +31,7 @@ import { listMediaVerifications, startMediaVerification } from '../services/rest
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
-import { filterRowsByStoreIds, sanitizeRestaurantMembershipRow, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
+import { filterRowsByStoreIds, sanitizeRestaurantApprovalRows, sanitizeRestaurantMembershipRow, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context, Next } from 'hono';
 
 export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
@@ -366,19 +366,157 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       organization: publicOrganization(organization),
       stores: storesWithLineStatus,
       memberships: sanitizedMemberships,
-      approvals: filterRowsByStoreIds(approvals.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null)),
+      approvals: sanitizeRestaurantApprovalRows(c, filterRowsByStoreIds(approvals.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null))),
       reservations: sanitizedReservations,
       reservationTotal: reservationTotal?.total ?? 0,
       tables: filteredTables,
       inventory: filterRowsByStoreIds(inventory.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')).map((slot) => ({ ...slot, total_capacity: filteredTables
         .filter((table) => table.store_id === slot.store_id && table.is_active === 1)
         .reduce((total, table) => total + Number(table.max_capacity), 0) })),
-      menuItems: filterRowsByStoreIds(menuItems.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
+      menuItems: filterRowsByStoreIds(menuItems.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')).map((row) => sanitizeRestaurantMenuItemRow(c, row)),
       connectors: filterRowsByStoreIds(connectors.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
       reviews: filterRowsByStoreIds(reviews.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
       posts: filterRowsByStoreIds(posts.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
       lineFlows: filterRowsByStoreIds(lineFlows.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null)),
       items: sanitizedReservations, total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
+    }),
+  });
+};
+
+/** 店舗共用端末の予約台帳が使う最小限の取得口。所属・申請・在庫・口コミ・LINE設定などの表は読まず返さない。 */
+export const get__api_restaurant_test_reservations_ledger = async (
+  c: Context<Env, '/api/restaurant-test/reservations/ledger'>,
+) => {
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const organization = await organizationFor(c);
+  if (!organization) {
+    return c.json({
+      success: true,
+      data: {
+        environment: 'staging_test',
+        integrationPolicy: 'inbound_only',
+        organization: null,
+        stores: [],
+        memberships: [],
+        approvals: [],
+        reservations: [],
+        reservationTotal: 0,
+        tables: [],
+        inventory: [],
+        menuItems: [],
+        connectors: [],
+        reviews: [],
+        posts: [],
+        lineFlows: [],
+      },
+    });
+  }
+
+  await expireRestaurantHolds(dbFor(c.env), undefined, organization.scopedStoreId ?? undefined, organization.id);
+  const orgId = organization.id;
+  const scopedStoreId = organization.scopedStoreId;
+  const allowedStoreIds = await visibleRestaurantStoreIds(c, orgId, scopedStoreId);
+  const reservationFilter = parseReservationFilter(c, orgId, scopedStoreId, allowedStoreIds);
+  if (!reservationFilter.ok) return c.json({ success: false, error: reservationFilter.error }, 400);
+
+  const [stores, reservationTotal, reservations, tables, menuItems] = await Promise.all([
+    dbFor(c.env)
+      .prepare(
+        `SELECT s.*, la.name AS line_account_name
+         FROM rt_stores s
+         LEFT JOIN line_accounts la ON la.id = s.line_account_id
+         WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
+         ORDER BY s.code`,
+      )
+      .bind(orgId, scopedStoreId, scopedStoreId)
+      .all<RestaurantStoreRow>(),
+    dbFor(c.env)
+      .prepare(
+        `SELECT COUNT(*) AS total FROM rt_reservations r
+         JOIN rt_stores s ON s.id = r.store_id
+         WHERE ${reservationFilter.where}`,
+      )
+      .bind(...reservationFilter.params)
+      .first<{ total: number }>(),
+    dbFor(c.env)
+      .prepare(
+        `SELECT r.*,
+                (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at,
+                (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json,
+                s.name AS store_name, s.timezone AS store_timezone, t.label AS table_label, m.name AS course_name, m.allergens_json AS course_allergens_json
+         FROM rt_reservations r
+         JOIN rt_stores s ON s.id = r.store_id
+         LEFT JOIN rt_tables t ON t.id = r.table_id
+         LEFT JOIN rt_menu_items m ON m.id = r.course_id
+         WHERE ${reservationFilter.where}
+         ORDER BY julianday(r.starts_at) ASC, r.id LIMIT ? OFFSET ?`,
+      )
+      .bind(...reservationFilter.params, reservationFilter.limit, reservationFilter.offset)
+      .all(),
+    dbFor(c.env)
+      .prepare(
+        `SELECT t.*, (SELECT version FROM rt_floors f WHERE f.id=t.floor_id) floor_version
+         FROM rt_tables t JOIN rt_stores s ON s.id = t.store_id
+         WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
+         ORDER BY t.store_id, t.code`,
+      )
+      .bind(orgId, scopedStoreId, scopedStoreId)
+      .all(),
+    dbFor(c.env)
+      .prepare(
+        `SELECT m.id, m.store_id, m.kind, m.name, m.confirmation_revision, m.allergens_json, m.service_periods_json, m.duration_minutes, m.status
+         FROM rt_menu_items m JOIN rt_stores s ON s.id = m.store_id
+         WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
+         ORDER BY m.kind, m.name`,
+      )
+      .bind(orgId, scopedStoreId, scopedStoreId)
+      .all(),
+  ]);
+
+  const filteredStores = filterRowsByStoreIds(stores.results, allowedStoreIds, (row) => row.id);
+  const filteredTables = filterRowsByStoreIds(
+    tables.results as Array<Record<string, unknown>>,
+    allowedStoreIds,
+    (row) => String(row.store_id ?? ''),
+  );
+  const storesWithLineStatus = await deriveStoreLineStatuses(c, filteredStores);
+  const now = new Date();
+  const reservationsWithFriends = await attachReservationFriendAllergies(
+    dbFor(c.env),
+    organization.tenant_id ?? authenticatedTenantId(c),
+    reservations.results as Array<Record<string, unknown>>,
+  );
+  const sanitizedReservations = reservationsWithFriends.map((row) => ({
+    ...sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }),
+    attendanceWarning: restaurantAttendanceWarning(row, now),
+  }));
+
+  return c.json({
+    success: true,
+    data: buildOffsetListResponse({
+      environment: 'staging_test',
+      integrationPolicy: 'inbound_only',
+      organization: publicOrganization(organization),
+      stores: storesWithLineStatus,
+      memberships: [],
+      approvals: [],
+      reservations: sanitizedReservations,
+      reservationTotal: reservationTotal?.total ?? 0,
+      tables: filteredTables,
+      inventory: [],
+      menuItems: filterRowsByStoreIds(
+        menuItems.results as Array<Record<string, unknown>>,
+        allowedStoreIds,
+        (row) => String(row.store_id ?? ''),
+      ).map((row) => sanitizeRestaurantMenuItemRow(c, row)),
+      connectors: [],
+      reviews: [],
+      posts: [],
+      lineFlows: [],
+      items: sanitizedReservations,
+      total: reservationTotal?.total ?? 0,
+      paging: reservationFilter,
+      sort: [{ field: 'starts_at', direction: 'asc' }],
     }),
   });
 };

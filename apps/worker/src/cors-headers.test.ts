@@ -50,6 +50,10 @@ describe('CORS の許可ヘッダ', () => {
     expect(allowed.has('if-match')).toBe(true);
   });
 
+  it('店舗共用端末の操作担当者ヘッダが入っている', () => {
+    expect(allowed.has('x-store-device-operator-id')).toBe(true);
+  });
+
   it('管理画面が実際に送るヘッダが、すべて許されている', () => {
     /*
      * 画面のコードから、リクエストヘッダとして書かれている名前を拾う。

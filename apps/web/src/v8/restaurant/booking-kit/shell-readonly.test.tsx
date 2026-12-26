@@ -7,7 +7,7 @@ vi.mock('@/lib/restaurant-test-api',()=>({restaurantTestApi:fx}));
 vi.mock('@/contexts/account-context',()=>({useAccount:()=>({selectedAccountId:'fixture-account',accounts:[]})}));
 vi.mock('next/navigation',()=>({useRouter:()=>({push:vi.fn(),replace:vi.fn(),prefetch:vi.fn()}),usePathname:()=>'/restaurant-test',useSearchParams:()=>new URLSearchParams()}));
 vi.mock('@/components/shell/page-chrome',()=>({usePageTitle:()=>{},usePageCrumbs:()=>{}}));
-vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner',canManageRole:()=>true}));
+vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner',canManageRole:()=>true,useIsStoreDevice:()=>false}));
 vi.mock('@/components/shared/toast',()=>({notifySaved:vi.fn(),notifyToast:vi.fn(),notifyError:vi.fn()}));
 import Shell from '@/v8/restaurant/booking-kit/shell';
 import {snapshotOf} from '@/v8/restaurant/booking-kit/test-data';
