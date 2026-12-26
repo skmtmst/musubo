@@ -2362,3 +2362,4 @@
 - [読み込み失敗カードと一覧・設定の左右余白および見出し副操作をそろえた反映履歴](release-log/unreleased/0000-kenta-v8-guard-inset-align.md) — 反映履歴、確認 2026-12-26。
 - [一覧の列幅配分と閲覧のみ帯の左右余白を直した反映履歴](release-log/unreleased/0000-kenta-table-widths-viewer-inset.md) — 反映履歴、確認 2026-12-26。
 - [準備中のスタイルをアカウント登録でも断る修正履歴](release-log/unreleased/0000-kenta-style-api-guard.md) — 反映履歴、確認 2026-12-26。
+- [会員・NEN配信・健康日記・マイペット一覧の数の帯と検索欄の間隔をそろえた反映履歴](release-log/unreleased/0000-kenta-nen-list-explanation-gap.md) — 反映履歴、確認 2026-12-26。

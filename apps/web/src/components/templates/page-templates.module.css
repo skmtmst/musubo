@@ -584,6 +584,10 @@
 :global(:root) .listBody .toolbar { margin-inline: var(--tpl-list-inset); padding-inline: 0; }
 /* 画面が道具の段を本文の直下に置いたとき（中身と一緒に読み込む一覧）も、型の道具の段と同じ余白にする。本文は表のために左右 0。 */
 :global(:root) .listBody .content > :global([data-shared-part='list-toolbar']) { box-sizing: border-box; padding: var(--tpl-toolbar-pad-block) var(--tpl-list-inset); }
+/* 数の帯の直後で型の道具領域が説明の受け口だけのときも、本文先頭の道具段の上余白を共通の間隔にそろえる。 */
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar[data-explanation-only]:has(> .explanation > [hidden]) + .content > :global([data-shared-part='list-toolbar']):first-child,
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar[data-explanation-only]:has(> .explanation > [hidden]) + .content > :first-child > :global([data-shared-part='list-toolbar']:not([data-toolbar-layout='slots-row'])):first-child,
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar[data-explanation-only]:has(> .explanation > [hidden]) + .content > :first-child > :first-child > :global([data-shared-part='list-toolbar']:not([data-toolbar-layout='slots-row'])):first-child { padding-top: var(--space-12); }
 :global(:root) .listBody .pagination { padding-inline: var(--tpl-list-inset); padding-block: var(--polish-space-field); }
 /* 表と同じ子の中に置いたページ送り（タグの4タブ）も、型のページ送りと同じ余白にする（絵 ：左右24・上下12）。 */
 :global(:root) .listBody .content [data-list-pager] { padding-inline: var(--tpl-list-inset); padding-block: var(--polish-space-field); }
@@ -624,7 +628,8 @@
 :global(:root) .collapsedSelect { width: max-content; flex: none; }
 
 /* 閉じた説明の器は、道具の前に空の段を残さない。 */
-:global(:root) .explanation:has(> [hidden]) { display: none; }
+:global(:root) .explanation:has(> [hidden]),
+:global(:root) .toolbar[data-explanation-only]:has(> .explanation > [hidden]) { display: none; }
 
 /* 受信箱も白い板の下に24を残し、本文だけを送る。 */
 :global(:root) .frame[data-page-template='inbox'] { padding-bottom: var(--polish-space-section); }

@@ -387,3 +387,55 @@ test('数の帯と同じ段に置いた閲覧のみの帯は左右24を二重に
     await browser.close()
   }
 })
+
+test('説明だけを型へ渡す一覧は空の道具領域を畳み、数の帯と検索の間隔および見出しの説明表示を保つ', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const baseUrl = process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310'
+  const browser = await connectGuardBrowser()
+  const measureNenGap = () => {
+    const band = document.querySelector('[data-kpi-strip]')
+    const input = document.querySelector('input[type="search"], input[placeholder*="探す"], input[placeholder*="検索"]')
+    const searchBox = input?.closest('[data-toolbar-search]') || input?.parentElement || input
+    const region = document.querySelector('[data-template-region="toolbar"]')
+    const b = band.getBoundingClientRect()
+    const s = searchBox.getBoundingClientRect()
+    const r = region.getBoundingClientRect()
+    return {
+      display: getComputedStyle(region).display,
+      regionHeight: Math.round(r.height),
+      gap: Math.round(s.top - b.bottom),
+    }
+  }
+  try {
+    for (const route of ['/nen/members', '/nen-campaigns?tab=columns', '/nen/health', '/nen/pets']) {
+      const page = await openPage(browser, { baseUrl, route, width: 1152, stable: true, requireSuccess: true, apiFetch: mockFetch })
+      try {
+        const clean = await page.evaluate(measureNenGap)
+        assert.equal(clean.display, 'none', `${route} display`)
+        assert.equal(clean.regionHeight, 0, `${route} regionHeight`)
+        assert.ok(Math.abs(clean.gap - 24) <= 1, `${route} gap=${clean.gap}`)
+
+        await page.getByRole('button', { name: 'この画面の説明' }).click()
+        const explVisible = await page.evaluate(() => {
+          const el = document.querySelector('[data-screen-explanation]')
+          return Boolean(el && el.getBoundingClientRect().height > 0 && el.textContent.trim().length > 10)
+        })
+        assert.equal(explVisible, true, `${route} explanation popover`)
+
+        if (route === '/nen/members') {
+          const fault = await page.addStyleTag({ content: '[data-template-region="toolbar"][data-explanation-only]{display:flex!important}' })
+          const broken = await page.evaluate(measureNenGap)
+          assert.ok(broken.regionHeight >= 20 && broken.gap >= 44, `fault detected: ${JSON.stringify(broken)}`)
+          await fault.evaluate((el) => el.remove())
+          const restored = await page.evaluate(measureNenGap)
+          assert.equal(restored.display, 'none')
+          assert.ok(Math.abs(restored.gap - 24) <= 1)
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})
