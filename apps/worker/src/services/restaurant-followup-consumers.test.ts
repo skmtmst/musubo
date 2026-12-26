@@ -47,3 +47,27 @@ it('未知の受取先を汎用の出来事へ流さない',async()=>{
   expect(t.raw.prepare("SELECT status FROM rt_reservation_event_receipts WHERE consumer_key='unknown'").get()).toEqual({status:'failed'});
  } finally {t.raw.close()}
 });
+
+it('来店の出来事が何件あっても全店の列は1回だけ流し、残った来店は次の回で続ける',async()=>{
+ const t=createTestD1();
+ try {
+  const stamps=await import('./visit-stamps.js');
+  // 1回で2件ずつ片づく列を模す（区切りに届いて残りを次の回へ回す形）。
+  const run=vi.spyOn(stamps,'processVisitStampQueue').mockImplementation(async()=>{t.raw.exec('DELETE FROM visit_stamp_visit_queue WHERE visit_id IN(SELECT visit_id FROM visit_stamp_visit_queue ORDER BY visit_id LIMIT 2)');});
+  t.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','店','t','s');INSERT INTO rt_organizations(id,account_id,name) VALUES('o','a','組織');INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('s','o','店','S','a');`);
+  for(const id of ['1','2','3'])t.raw.exec(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status) VALUES('r${id}','s','phone','客',2,'2026-10-30T10:00:00Z','2026-10-30T11:00:00Z','visited');
+   INSERT INTO rt_reservation_events(id,store_id,reservation_id,event_type,reservation_version,occurred_at,request_id,payload_json) VALUES('e${id}','s','r${id}','restaurant.reservation.completed',1,'2026-10-30T10:00:0${id}Z','req${id}','{}');`);
+  t.raw.exec(`DELETE FROM rt_reservation_event_receipts;DELETE FROM visit_stamp_visit_queue;
+   INSERT INTO rt_reservation_event_receipts(event_id,consumer_key) VALUES('e1','visit_stamp_queue'),('e2','visit_stamp_queue'),('e3','visit_stamp_queue');
+   INSERT INTO visit_stamp_visit_queue(kind,visit_id) VALUES('restaurant','r1'),('restaurant','r2'),('restaurant','r3');`);
+  const env={DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'];
+  const statuses=()=>t.raw.prepare('SELECT status FROM rt_reservation_event_receipts ORDER BY event_id').all().map(row=>(row as {status:string}).status);
+  await processRestaurantEvents(env);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(statuses()).toEqual(['succeeded','succeeded','failed']);
+  t.raw.exec('UPDATE rt_reservation_event_receipts SET next_attempt_at=NULL');
+  await processRestaurantEvents(env);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(statuses()).toEqual(['succeeded','succeeded','succeeded']);
+ } finally {t.raw.close()}
+});
