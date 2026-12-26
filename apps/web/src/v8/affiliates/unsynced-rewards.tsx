@@ -7,6 +7,8 @@ import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/comp
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import ListPagination from '@/components/shared/list-pagination'
+import { DEFAULT_PAGE_SIZE } from '@/components/shared/page-size-options'
+import { FieldError } from '@/components/shared/form-controls'
 import { notifyToast } from '@/components/shared/toast'
 import { formatNumber } from '@/lib/format'
 import { formatDate, formatYen } from './display'
@@ -25,7 +27,6 @@ const KIND_TEXT = { reversal: '取り消しの反映待ち', approval: '承認�
 /** 届いたか分からない知らせの確かめ方。二重に届かないよう、ここからは送り直さない。 */
 const UNKNOWN_HOW_TO_CHECK = '届いたか分からない知らせは、紹介者に届いたかを直接聞いて確かめてください。'
 /** サーバーが1ページに返す件数。 */
-const PAGE_SIZE = 20
 type Row = AffiliateUnsyncedReward | AffiliateApprovalNotice
 const isNotice = (item: Row): item is AffiliateApprovalNotice => item.kind === 'refused' || item.kind === 'unknown'
 const placeText = (item: Row) =>
@@ -142,7 +143,7 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
         <div className={styles.list} role="list" aria-label="反映が終わっていない成果">
           {list.items.map(row)}
         </div>
-        <ListPagination ariaLabel="反映が終わっていない成果のページ送り" total={list.count} page={list.page ?? 1} pageSize={PAGE_SIZE} disabled={busy} onPageChange={(rewards) => setPages((now) => ({ ...now, rewards }))} />
+        <ListPagination ariaLabel="反映が終わっていない成果のページ送り" total={list.count} page={list.page ?? 1} pageSize={DEFAULT_PAGE_SIZE} disabled={busy} onPageChange={(rewards) => setPages((now) => ({ ...now, rewards }))} />
         {list.unfixableCount > 0
           ? <p className="text-callout">{`${formatNumber(list.unfixableCount)} 件は、紹介者が外れているため、この画面からは直せません。運営へお問い合わせください。`}</p>
           : <p className="text-callout">全部終わると締められます。</p>}
@@ -151,9 +152,9 @@ export function UnsyncedRewards({ accountId, readonly = false, show = 'all', ref
         {show === 'all' ? <p className="text-callout">下の知らせは、締めを止めません。</p> : null}
         {notices.some((item) => item.kind === 'unknown') ? <p className="text-callout">{UNKNOWN_HOW_TO_CHECK}</p> : null}
         <div className={styles.list} role="list" aria-label="LINEの知らせが済んでいない成果">{notices.map(row)}</div>
-        <ListPagination ariaLabel="LINEの知らせのページ送り" total={list?.notices?.count ?? 0} page={list?.notices?.page ?? 1} pageSize={PAGE_SIZE} disabled={busy} onPageChange={(notices) => setPages((now) => ({ ...now, notices }))} />
+        <ListPagination ariaLabel="LINEの知らせのページ送り" total={list?.notices?.count ?? 0} page={list?.notices?.page ?? 1} pageSize={DEFAULT_PAGE_SIZE} disabled={busy} onPageChange={(notices) => setPages((now) => ({ ...now, notices }))} />
       </> : null}
-      {message ? <p role="alert" className="text-callout">{message}</p> : null}
+      <FieldError tone="neutral">{message}</FieldError>
       <ConfirmDialog
         open={target !== null}
         title="残りの処理をやり直しますか？"

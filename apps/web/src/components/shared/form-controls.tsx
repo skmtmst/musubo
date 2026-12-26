@@ -40,8 +40,8 @@ export function OptionalBadge({ appearance }: { appearance?: 'parentheses' } = {
 }
 
 /** 複合入力欄の下にも、Field と同じ誤りの文を置く（中身が無ければ何も出さない）。 */
-export function FieldError({ id, children }: { id: string; children: ReactNode }) {
-  return children ? <p id={id} className={styles.error} role="alert">{children}</p> : null
+export function FieldError({ id, children, tone = 'danger' }: { id?: string; children: ReactNode; tone?: 'danger' | 'neutral' }) {
+  return children ? <p id={id} className={tone === 'neutral' ? 'text-callout' : styles.error} role="alert">{children}</p> : null
 }
 
 /** 補足は1行。長い説明と改行を含む説明はラベル横の「？」へ。 */

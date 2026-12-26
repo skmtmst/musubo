@@ -27,6 +27,7 @@ import Button from '@/components/shared/button'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
+import StatusBadge from '@/components/shared/status-badge'
 import Notice from '@/components/shared/notice'
 import TruncatedText from '@/components/shared/truncated-text'
 import { ActionCell, RowNameButton, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
@@ -1262,7 +1263,7 @@ export default function PaymentTab() {
                   <span className={styles.stack}>
                     {hasTransfer(item)
                       ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
-                      : <StatusPill tone="neutral">振込なし</StatusPill>}
+                      : <StatusBadge tone="neutral">振込なし</StatusBadge>}
                     {hasTransfer(item) && item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
                   </span>
                 </Td>
