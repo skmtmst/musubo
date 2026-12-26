@@ -422,6 +422,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/hq/visit-stamps/cards',
   'GET /api/hq/visit-stamps/cards/{id}',
   'GET /api/hq/visit-stamps/cards/{id}/stats',
+  'GET /api/hq/visit-stamps/stores',
   'GET /api/visit-stamps/group-card',
   'POST /api/hq/visit-stamps/cards',
   'PUT /api/hq/visit-stamps/cards/{id}',

@@ -8,7 +8,7 @@ import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { dbFor } from '../services/db-router.js';
 import { requireHqMediaAuthority } from '../services/hq-media-authority.js';
 import { readGroupCard, readStoreGroupCard, saveGroupCard, saveStoreRules } from '../services/visit-stamp-group.js';
-import { groupCardStats, groupCardSummaries } from '../services/visit-stamp-group-stats.js';
+import { groupCandidates, groupCardStats, groupCardSummaries } from '../services/visit-stamp-group-stats.js';
 import { StampError, stampId } from '../services/visit-stamps.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { account, backgroundImage, body } from './visit-stamps.js';
@@ -44,6 +44,8 @@ groupVisitStamps.get('/api/hq/visit-stamps/cards/:id/stats', async c => {
   const card = await readGroupCard(dbFor(c.env), tenant(c), stampId(c.req.param('id')));
   return c.json({ success: true, data: await groupCardStats(dbFor(c.env), card.id, card.stores.map(store => store.accountId), c.req.query('month') ?? '') });
 });
+
+groupVisitStamps.get('/api/hq/visit-stamps/stores', async c => c.json({ success: true, data: await groupCandidates(dbFor(c.env), (await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'))).ids) }));
 
 groupVisitStamps.use(STORE, requireRole('owner', 'admin', 'staff'));
 groupVisitStamps.get(STORE, async c => {

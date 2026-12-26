@@ -529,6 +529,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/hq/visit-stamps/cards',
     'GET /api/hq/visit-stamps/cards/:id',
     'GET /api/hq/visit-stamps/cards/:id/stats',
+    'GET /api/hq/visit-stamps/stores',
     'GET /api/identity-candidates',
     'GET /api/identity-candidates/:id',
     'GET /api/images/:key',

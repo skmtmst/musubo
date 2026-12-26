@@ -19,6 +19,13 @@ export function storeRulesFrom(settings: VisitStampSettings): VisitStampStoreRul
   };
 }
 
+/** カードの無い店が加わる時の、初めの決まり。統括の範囲に入る形にする。 */
+export function firstStoreRules(settings: VisitStampSettings, policy: VisitStampGroupPolicy): VisitStampStoreRules {
+  const rules = storeRulesFrom(settings), cap = Math.min(rules.maxPerVisit, policy.maxStampsPerVisit);
+  return { ...rules, mode: policy.allowVisitMode ? rules.mode : 'amount', amountUnit: Math.min(Math.max(rules.amountUnit, policy.minAmountUnit), policy.maxAmountUnit),
+    maxPerVisit: cap, maxStackedStamps: Math.min(rules.maxStackedStamps ?? cap, policy.maxStampsPerVisit), receiptBonus: Math.min(rules.receiptBonus ?? 0, policy.maxStampsPerVisit) };
+}
+
 /** 店の決まりが統括の範囲に入っているか。 */
 export function rulesWithinPolicy(rules: VisitStampStoreRules, policy: VisitStampGroupPolicy): boolean {
   if (rules.mode === 'visit' && !policy.allowVisitMode) return false;

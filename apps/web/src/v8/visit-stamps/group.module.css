@@ -6,3 +6,39 @@
   line-height: var(--tpl-e78-sub-lh);
   color: var(--color-ink-secondary);
 }
+
+.storeList {
+  display: flex;
+  flex-direction: column;
+}
+
+.storeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.storeRow:last-child {
+  border-bottom: 0;
+}
+
+.moveNote {
+  padding-inline-start: 28px;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+}
+
+.rewardStores {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.month {
+  max-width: 200px;
+}

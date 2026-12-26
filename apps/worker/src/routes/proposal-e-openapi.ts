@@ -35,6 +35,7 @@ export const stampPaths={
  '/api/visit-stamps/staff-qr/{id}':{get:{...op('自分が発行した店員QRの使用結果',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string}]},delete:{...op('自分が発行した未使用QRを失効',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'accountId',in:'query',required:true,schema:string}]}},
  '/api/liff/visit-stamps/qr/redeem':{post:op('LINE本人確認後にQRを読む。予約がある人は本人の来店済み予約を指定。台帳と二重に押さない',{token:string,requestId:string,visitId:string},['token','requestId'],[],true,{type:'object',properties:{status:{type:'string',enum:['success','limited','invalid','friend_required','visit_required']},alreadyCounted:bool,awarded:number,entryId:string,retryAt:string,visits:{type:'array',items:{type:'object',properties:{id:string,storeName:string,startsAt:string,arrived:bool}}}}})},
 
+ '/api/hq/visit-stamps/stores':{get:op('共通カードに加えられる店と、今使っているカード')},
  '/api/hq/visit-stamps/cards':{get:op('統括の共通カードの一覧'),post:op('統括で共通カードを作り、選んだ店で使う',groupCard,Object.keys(groupCard))},
  '/api/hq/visit-stamps/cards/{id}':{get:op('統括の共通カード',{},[],['id']),put:op('統括の共通カードの設定・使う店・店が決めてよい範囲を保存',groupCard,Object.keys(groupCard),['id'])},
  '/api/hq/visit-stamps/cards/{id}/stats':{get:{...op('統括の共通カードの、店ごとの月の数',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'month',in:'query',required:true,schema:{type:'string',pattern:'^[0-9]{4}-(0[1-9]|1[0-2])$'}}]}},

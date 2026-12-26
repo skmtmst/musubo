@@ -1,4 +1,4 @@
-import type { VisitStampGroupStat, VisitStampGroupSummary } from '@line-crm/shared';
+import type { VisitStampGroupCandidate, VisitStampGroupStat, VisitStampGroupSummary } from '@line-crm/shared';
 import { stampProgramCards, stampSeriesId } from './visit-stamp-definition-read.js';
 import { StampError } from './visit-stamp-rules.js';
 
@@ -41,6 +41,20 @@ export async function groupCardSummaries(db: D1Database, tenantId: string, month
     const stats = await groupCardStats(db, root.id, accountIds, month);
     list.push({ id: root.id, name: root.name, active: !!root.active, accountIds, people,
       given: stats.reduce((sum, row) => sum + row.given, 0), used: stats.reduce((sum, row) => sum + row.used, 0) });
+  }
+  return list;
+}
+
+/** 統括で店を選ぶ時に出す、店ごとの今のカード。店のカードは、使っている物を1枚だけ見る。 */
+export async function groupCandidates(db: D1Database, accountIds: string[]): Promise<VisitStampGroupCandidate[]> {
+  const list: VisitStampGroupCandidate[] = [];
+  for (const accountId of accountIds) {
+    const card = await db.prepare(`SELECT COALESCE(c.series_id,c.id) AS id,c.name,1 AS in_group FROM visit_stamp_group_stores s JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=s.card_id AND c.is_current=1 WHERE s.line_account_id=?1
+      UNION ALL SELECT COALESCE(c.series_id,c.id),c.name,0 FROM visit_stamp_card_accounts a JOIN visit_stamp_cards c ON c.id=a.card_id AND c.is_current=1 AND c.active=1 AND c.group_policy_json IS NULL WHERE a.line_account_id=?1
+      ORDER BY 3 DESC LIMIT 1`).bind(accountId).first<{ id: string; name: string; in_group: number }>();
+    const people = card && !card.in_group ? (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT friend_id FROM visit_stamp_series_members WHERE series_id=?1 AND friend_id IS NOT NULL
+      UNION SELECT w.friend_id FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id WHERE COALESCE(c.series_id,c.id)=?1)`).bind(card.id).first<{ n: number }>())!.n : 0;
+    list.push({ accountId, state: card ? card.in_group ? 'group' : 'own' : 'none', cardId: card?.id ?? null, cardName: card?.name ?? null, people });
   }
   return list;
 }

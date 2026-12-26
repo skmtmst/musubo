@@ -2,7 +2,7 @@ import type { VisitStampGroupCard, VisitStampGroupCardInput, VisitStampGroupStor
 import { latestStampCard, readStampCard, stampProgramCards, stampSeriesId, type CardRow } from './visit-stamp-definition-read.js';
 import { checkStampWrite, lengthOf, linkOf, stampWriteGuard, type StampWriteCard } from './visit-stamp-definition-save.js';
 import { groupStoreAt, stampCardViewAt, type GroupStoreRow } from './visit-stamp-group-read.js';
-import { rulesWithinPolicy, storeRulesFrom, validateGroupPolicy, validateStoreRules } from './visit-stamp-group-rules.js';
+import { firstStoreRules, rulesWithinPolicy, storeRulesFrom, validateGroupPolicy, validateStoreRules } from './visit-stamp-group-rules.js';
 import { StampError, stampId, validateStampSettings } from './visit-stamp-rules.js';
 
 const UPDATED = 'カードが更新されました。読み直してください';
@@ -84,7 +84,7 @@ export async function saveGroupCard(db: D1Database, tenantId: string, input: Vis
     if (await db.prepare("SELECT 1 FROM visit_stamp_paper_requests WHERE line_account_id=? AND status='pending' LIMIT 1").bind(store.accountId).first())
       throw new StampError(`「${name}」に、確認待ちの紙のカードの申請が残っています`, 409, ['stores']);
     const before = await storeCardOf(db, store.accountId, name);
-    plans.push({ accountId: store.accountId, mode: store.transferMode, rules: storeRulesFrom(before ? settingsOf(before.root) : settings), previous: before ? stampSeriesId(before.root) : null, chain: before?.chain ?? [] });
+    plans.push({ accountId: store.accountId, mode: store.transferMode, rules: before ? storeRulesFrom(settingsOf(before.root)) : firstStoreRules(settings, input.policy), previous: before ? stampSeriesId(before.root) : null, chain: before?.chain ?? [] });
   }
   const outside = [...current.filter(store => accountIds.includes(store.line_account_id)).map(store => ({ accountId: store.line_account_id, rules: JSON.parse(store.rules_json) as VisitStampStoreRules })), ...plans]
     .filter(store => !rulesWithinPolicy(store.rules, input.policy));
