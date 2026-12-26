@@ -2389,3 +2389,5 @@
 
 - [退会後に残る個人項目の消去の反映履歴](release-log/unreleased/0000-kenta-tenant-purge-personal-1226.md) — 反映履歴の正本、確認 2026-12-26。
 - [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
+
+- [個人項目の台帳を更新する手順](../packages/db/PERSONAL-DATA-LEDGER.md) — 開発手順の正本、確認 2026-12-26。
