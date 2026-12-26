@@ -4,6 +4,7 @@ import type { ApiResponse } from '@line-crm/shared'
 import type {
   AccountEmailConnection,
   AccountEmailInboxList,
+  AccountEmailReplyInput,
   AccountEmailThreadDetail,
   AccountEmailThreadStatus,
 } from '../types/account-email'
@@ -60,6 +61,12 @@ export const accountEmailMethods = {
         { accountId },
       )
     },
+    /** お客さまへ返信する。同じ requestId は1通だけ送る。 */
+    reply: (accountId: string, threadId: string, input: AccountEmailReplyInput) =>
+      fetchApi<ApiResponse<{ messageId: string; sendStatus: 'sent' | 'unknown' }>>(
+        `${accountEmailPath(accountId)}/threads/${encodeURIComponent(threadId)}/replies`,
+        { method: 'POST', body: JSON.stringify(input), accountId },
+      ),
     /** 対応状況を変える。読んだ版を送り、ほかの人の変更や新着と食い違えば 409。 */
     updateStatus: (accountId: string, threadId: string, status: AccountEmailThreadStatus, expectedRevision: number) =>
       fetchApi<ApiResponse<{ status: AccountEmailThreadStatus; revision: number }>>(

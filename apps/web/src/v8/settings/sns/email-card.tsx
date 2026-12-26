@@ -26,6 +26,8 @@ import {
   isActiveEmailConnection,
 } from './email-connection-model'
 
+const REPLY_CAPABILITY = '受信箱から、お店の名前で返信できます'
+const REPLY_FROM_NOTE = 'お客さまの返事は、お店のメールアドレスに届き、受信箱にも入ります。'
 const CAPABILITIES = ['お店のメールアドレスに届いたメールを受信箱で読めます', '添付ファイルを受信箱から保存できます']
 /** 返信の案内。受信箱の店舗の会話の返信欄の吹き出しと同じ言葉。 */
 const REPLY_NOTE = ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE
@@ -47,7 +49,7 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
     <>
       <p className={snsStyles.listTitle}>{connected ? 'できること' : 'つなぐとできること'}</p>
       <ul className={snsStyles.checks}>
-        {CAPABILITIES.map((text) => <li key={text}><Check size={16} aria-hidden className={snsStyles.checkMark} />{text}</li>)}
+        {[...CAPABILITIES, ...(visible?.canReply ? [REPLY_CAPABILITY] : [])].map((text) => <li key={text}><Check size={16} aria-hidden className={snsStyles.checkMark} />{text}</li>)}
       </ul>
     </>
   )
@@ -139,7 +141,7 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
             : 'お店のメールアドレスに届くメールを、転送で受信箱に取り込みます。お店のメールで転送を設定するだけで、この画面の中で最後までつなげます。'}
         </p>
         {capabilities(false)}
-        <p className={snsStyles.note}>{REPLY_NOTE}</p>
+        <p className={snsStyles.note}>{visible.canReply ? REPLY_FROM_NOTE : REPLY_NOTE}</p>
         <div className={snsStyles.actions}>
           <Button variant="primary" onClick={openIssue} disabled={Boolean(busy)} lockedReason={locked}>
             <Mail size={16} aria-hidden />
@@ -159,6 +161,7 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
           rows={[
             addressRow,
             { label: 'お店のメールアドレス', value: visible.mailbox ?? HIDDEN_REASON },
+            ...(visible.canReply && visible.replyFromName ? [{ label: '返信の差出人', value: visible.replyFromName }] : []),
             { label: '最後に受信を確かめた日時', value: visible.checkedAt ? formatDate(visible.checkedAt, { style: 'detail' }) : '—' },
           ]}
         />
@@ -166,7 +169,7 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
           <Link className={snsStyles.link} href="/chats?channel=email">受信箱で見る<ArrowRight size={16} aria-hidden /></Link>
         </div>
         {capabilities(true)}
-        <p className={snsStyles.note}>{REPLY_NOTE}</p>
+        <p className={snsStyles.note}>{visible.canReply ? REPLY_FROM_NOTE : REPLY_NOTE}</p>
         <Disclosure appearance="inset" size="compact" title="転送の設定のしかた">
           <EmailForwardingGuide />
         </Disclosure>

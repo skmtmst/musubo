@@ -36,7 +36,7 @@ const COMMON: ConnectionGenre[] = [
     { key: 'google', name: 'Google ビジネス', note: '口コミに返信し、営業時間を取り込みます', icon: 'google', href: '/settings/sns?service=google' },
   ] },
   { title: 'メール', services: [
-    { key: 'mail', name: 'メール', note: 'お店に届くメールを受信箱で読みます', generic: 'mail', href: '/settings/sns?service=mail' },
+    { key: 'mail', name: 'メール', note: 'お店に届くメールを受信箱で読んで返します', generic: 'mail', site: 'mail' },
   ] },
   { title: 'AI', services: [
     { key: 'claude', name: 'Claude', note: '話しかけるだけで、画面の入力が進みます', icon: 'claude', href: '/settings/ai-connect?app=claude' },

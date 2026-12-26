@@ -22,10 +22,11 @@ import { formatDayJa, sameYmd } from './inbox-model'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxMessage, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
 import { InboxComposer, InboxConversationPane, InboxMessages } from '@/components/templates/inbox-page'
+import StoreEmailComposer from './store-email-composer'
 import { ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE } from '@/lib/status-labels'
 import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
 
-/** 店のメールは受信専用。共有メールの読み書き口へ戻さない。 */
+/** 店のメールの会話。返信も店の口だけを使い、共有メールの読み書き口へ戻さない。 */
 export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<AccountEmailInboxItem, 'accountId' | 'connectionId' | 'threadId'> & Partial<AccountEmailInboxItem>; onRead: () => void; onBack: () => void }) {
   const { accountId, connectionId, threadId } = item
   const scope = JSON.stringify([accountId, connectionId, threadId])
@@ -55,7 +56,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       if (scopeRef.current !== scope || seq.current !== request) return
       if (!result.success) throw new Error('Thread failed')
       const next = result.data
-      if (!next || next.accountId !== accountId || next.connectionId !== connectionId || next.channel !== 'email' || next.canReply !== false || next.thread.id !== threadId) { setDetail(null); throw new Error('Invalid thread scope') }
+      if (!next || next.accountId !== accountId || next.connectionId !== connectionId || next.channel !== 'email' || typeof next.canReply !== 'boolean' || next.thread.id !== threadId) { setDetail(null); throw new Error('Invalid thread scope') }
       if (before) extraHistoryRef.current = true
       setDetail(previous => {
         if (!previous) return next
@@ -164,12 +165,14 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       {detail?.hasMoreOlder && detail.oldestCursor ? <InboxHistoryButton context="thread" busy={busy} onClick={() => void load(detail.oldestCursor)}>前のメールを読み込む</InboxHistoryButton> : null}
       <InboxThreadLoading loading={!detail && !error}>{detail?.messages.map((message, index, messages) => <Fragment key={message.id}>
         {index === 0 || !sameYmd(messages[index - 1].created_at, message.created_at) ? <InboxMessageDay first={index === 0}>{formatDayJa(message.created_at)}</InboxMessageDay> : null}
-        <InboxMessage outgoing={false} last={index === messages.length - 1} time={formatTime(message.created_at)}>{message.body_text}
+        <InboxMessage outgoing={message.direction === 'outgoing'} last={index === messages.length - 1} time={formatTime(message.created_at)} senderName={message.direction === 'outgoing' ? message.sent_by_staff_name || '担当者' : undefined} sendStatus={message.direction === 'outgoing' ? message.send_status ?? 'sent' : undefined}>{message.body_text}
           {message.attachments?.map(file => <Button key={file.id} variant="text" busyLabel="保存しています…" widthReserve="idle" disabled={role === null} lockedReason={attachmentLockedReason} onClick={() => download(file.id, file.filename)}>{file.filename} を保存する</Button>)}
         </InboxMessage>
       </Fragment>)}</InboxThreadLoading>
     </InboxMessages>
-    <InboxComposer><Notice tone="info" message={ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE} /></InboxComposer>
+    {detail?.canReply && detail.reply
+      ? <StoreEmailComposer key={scope} accountId={accountId} threadId={threadId} scope={scope} reply={detail.reply} lockedReason={attachmentLockedReason} onSent={() => { void load(); onReadRef.current() }} />
+      : detail ? <InboxComposer><Notice tone="info" message={ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE} /></InboxComposer> : null}
     {stepUp.prompt}
   </InboxConversationPane>
 }

@@ -15,6 +15,7 @@ import { connectionGenres } from './catalog'
 import ConnectionList, { type ConnectionState } from './list'
 import { useServiceStates } from './use-service-states'
 import { useBookingSites, type BookingSite } from './use-booking-sites'
+import MailConnect from './mail-connect'
 import StoreChoice from './store-choice'
 import StripeConnect from './stripe-connect'
 import styles from './connections.module.css'
@@ -65,6 +66,7 @@ export default function ConnectionsScreen() {
       <div className={styles.body}><ConnectionList genres={connectionGenres({ restaurant, ecShop: services.ecShop, hidden })} states={states} onOpen={openService} onReload={() => { refresh(); services.refresh() }} lockedReason={lockedReason} /></div>
       {choosingStore ? <StoreChoice stores={store.stores} onChoose={store.choose} onClose={() => setOpen(null)} /> : null}
       {target && selectedAccountId ? <BookingSiteConnect key={target.code} accountId={selectedAccountId} storeId={store.id} site={target} onRefresh={refresh} onClose={() => setOpen(null)} /> : null}
+      {open === 'mail' && selectedAccountId ? <MailConnect key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={lockedReason ?? ''} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
     </SettingsPage>
   )

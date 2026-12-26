@@ -17,8 +17,10 @@ export type AccountEmailConnection = {
   connectionId: string | null
   address: string | null
   mailbox: string | null
-  /** 店メールは受信専用。返信は既存の共通メールかLINEを使う。 */
-  canReply: false
+  /** 受信箱から返信できるか。送信の設定が無い環境では false。 */
+  canReply: boolean
+  /** 返信の差出人に出す名前。返信できない時は null。 */
+  replyFromName?: string | null
   /** Gmail・Yahoo!メールなどが転送先へ送る確認コード、または確認用 URL の文字列。文字としてだけ出す。 */
   forwardingConfirmation: string | null
   /**
@@ -41,7 +43,7 @@ export type AccountEmailInboxItem = {
   channel: 'email'
   accountId: string
   connectionId: string
-  canReply: false
+  canReply: boolean
   threadId: string
   customerName: string
   customerIdentifier?: string
@@ -76,7 +78,9 @@ export type AccountEmailAttachment = {
 
 export type AccountEmailMessage = {
   id: string
-  direction: 'incoming'
+  direction: 'incoming' | 'outgoing'
+  /** 返信の結果。unknown は、届いたかを確かめられなかった物。 */
+  send_status?: 'sent' | 'unknown' | null
   sender_email?: string | null
   sender_name?: string | null
   subject?: string | null
@@ -103,7 +107,9 @@ export type AccountEmailThreadDetail = {
   accountId: string
   connectionId: string
   channel: 'email'
-  canReply: false
+  canReply: boolean
+  /** 返信できる時だけ入る。相手の返事はお店のアドレスに届き、転送でこの会話に入る。 */
+  reply?: { fromName: string; replyTo: string | null } | null
   messages: AccountEmailMessage[]
   hasMoreOlder?: boolean
   oldestCursor?: string | null
@@ -113,4 +119,6 @@ export type AccountEmailThreadDetail = {
 /** 店舗のメールだけを返す。共有メールを混ぜず、失敗時も代替取得しない。 */
 export const ACCOUNT_EMAIL_API = '/api/account-email/:accountId';
 export type AccountEmailCreateInput = { mailbox: string };
+/** requestId は、押し直しても1通だけ送るための印。 */
+export type AccountEmailReplyInput = { text: string; requestId: string };
 export type AccountEmailStatusInput = { status: AccountEmailThreadStatus; expectedRevision: number };
