@@ -33,7 +33,7 @@ export default function AiInputOpen() {
       setSelectedAccountId(input.accountId)
       const values = input.allowed ? input.items[input.next] : undefined
       if (input.allowed && values) {
-        runAiInput({ id, index: input.next, total: input.items.length, values, recipe, openNext: () => router.push(`/ai-input#${id}`) })
+        runAiInput({ id, accountId: input.accountId, index: input.next, total: input.items.length, values, recipe, openNext: () => router.push(`/ai-input#${id}`) })
       }
       router.replace(pathOf(screen.key, screen.path))
     }).catch(() => setClosed(true))

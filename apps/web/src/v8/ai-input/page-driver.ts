@@ -26,9 +26,15 @@ export function find(selector: string, match: (element: HTMLElement) => boolean 
   return [...root.querySelectorAll(selector)].filter(visible).find(match) ?? null
 }
 
+let guard: (() => boolean) | null = null
+/** 画面を離れたら、残りの欄へ入れるのをやめる。移った先の似た欄に入れないため。 */
+export function setDriverGuard(next: (() => boolean) | null): void { guard = next }
+const assertHere = () => { if (guard && !guard()) throw new Error('ai_input_left_screen') }
+
 export async function waitFor<T>(read: () => T | null | undefined | false, ms = WAIT_MS): Promise<T> {
   const until = Date.now() + ms
   for (;;) {
+    assertHere()
     const value = read()
     if (value) return value
     if (Date.now() > until) throw new Error('ai_input_field_not_found')
@@ -148,7 +154,8 @@ const dateLabel = (value: string): string => {
 
 /** 開いた暦で、その日が出るまで月を送って押す。 */
 async function dayInCalendar(value: string): Promise<void> {
-  for (let guard = 0; guard < 36; guard += 1) {
+  for (let month = 0; month < 36; month += 1) {
+    assertHere()
     const day = find('button', (element) => nameOf(element).startsWith(dateLabel(value)) || nameOf(element) === value, document)
     if (day && !(day as HTMLButtonElement).disabled) { day.click(); await pause(STEP_MS); return }
     const next = find('button', (element) => nameOf(element) === '次の月', document)

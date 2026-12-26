@@ -254,6 +254,7 @@ describe('入力を開く', () => {
     const id = await preparedId((await connect()).access_token);
     const [first, second] = await Promise.all([claim(id, 0), claim(id, 0)]);
     expect([first, second].filter(Boolean)).toHaveLength(1);
+    expect(await (await post('/api/ai-inputs/claim', { id, index: 0 })).json()).toMatchObject({ error: 'ai_input_busy' });
     const mine = (first ?? second)!;
     expect(await status(post('/api/ai-inputs/settle', { id, claim: mine, saved: false }))).toBe(200);
     const again = (await claim(id, 0))!;

@@ -141,9 +141,9 @@ aiConnectManage.post('/api/ai-inputs/claim', async (c) => {
   gapWrite(c);
   const { id, body } = await inputId(c);
   const { row } = await readableInput(c, id);
-  const claim = await claimInput(c.env.DB, row, gapVersion(body.index), Date.now());
-  if (!claim) throw new GapError('ai_input_saved', 409);
-  return c.json({ success: true, data: { claim } });
+  const result = await claimInput(c.env.DB, row, gapVersion(body.index), Date.now());
+  if ('refused' in result) throw new GapError(`ai_input_${result.refused}`, 409);
+  return c.json({ success: true, data: { claim: result.claim } });
 });
 
 aiConnectManage.post('/api/ai-inputs/settle', async (c) => {

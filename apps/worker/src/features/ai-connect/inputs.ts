@@ -23,6 +23,8 @@ export async function keepInput(db: D1Database, connection: AiConnection, screen
   const logId = crypto.randomUUID();
   const fields = items.reduce((sum, item) => sum + countAiFields(item), 0);
   await db.batch([
+    // 期限の過ぎた中身は、定期の掃除を待たずにここでも消す。
+    db.prepare('DELETE FROM ai_inputs WHERE expires_at<=?').bind(iso(now)),
     db.prepare('INSERT INTO ai_inputs(id_hash,connection_id,account_id,screen,items_json,item_count,log_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)')
       .bind(await sha256Hex(id), connection.id, connection.account_id, screen.key, JSON.stringify(items), items.length, logId, iso(now), iso(now + INPUT_MS)),
     db.prepare("INSERT INTO ai_connect_logs(id,connection_id,kind,result,screen,field_count,summary,at) VALUES(?,?,'input','ok',?,?,?,?)")
@@ -37,12 +39,14 @@ export async function openInput(db: D1Database, id: string, now: number): Promis
     WHERE i.id_hash=? AND i.expires_at>? AND i.saved_count<i.item_count`).bind(await sha256Hex(id), iso(now)).first<AiInputRow>();
 }
 
-/** 保存の直前に、その1件を自分の物にする。2人が同時に押しても、通るのは1人だけ。 */
-export async function claimInput(db: D1Database, row: AiInputRow, index: number, now: number): Promise<string | null> {
+/** 保存の直前に、その1件を自分の物にする。2人が同時に押しても、通るのは1人だけ。取れない時は、保存ずみか、ほかで保存中かを返す。 */
+export async function claimInput(db: D1Database, row: AiInputRow, index: number, now: number): Promise<{ claim: string } | { refused: 'saved' | 'busy' }> {
   const claim = crypto.randomUUID();
   const result = await db.prepare('UPDATE ai_inputs SET claim_id=?,claim_until=? WHERE id_hash=? AND saved_count=? AND expires_at>? AND (claim_id IS NULL OR claim_until<=?)')
     .bind(claim, iso(now + CLAIM_MS), row.id_hash, index, iso(now), iso(now)).run();
-  return result.meta.changes ? claim : null;
+  if (result.meta.changes) return { claim };
+  const current = await db.prepare('SELECT saved_count FROM ai_inputs WHERE id_hash=? AND expires_at>?').bind(row.id_hash, iso(now)).first<{ saved_count: number }>();
+  return { refused: current?.saved_count === index ? 'busy' : 'saved' };
 }
 
 /** 保存できたら次へ進め、できなかったら手放す。全部終わった中身はすぐ消す。 */

@@ -1,4 +1,4 @@
-import { responseApiError } from './errors'
+import { ApiError, responseApiError } from './errors'
 import { announceApiMutation } from './mutation-events'
 import { passMutationGate } from './mutation-gate'
 import type { FeatureDisabledEventDetail, FetchApiOptions, ApiAccountEventDetail } from '../types/transport'
@@ -157,10 +157,11 @@ async function requestApi<T>(path: string, options: FetchApiOptions | undefined,
   const settle = await passMutationGate(method, path)
   try {
     const body = await sendRequest<T>(path, options, context)
-    settle(!(body && typeof body === 'object' && 'success' in body && body.success === false))
+    settle(body && typeof body === 'object' && 'success' in body && body.success === false ? 'failed' : 'saved')
     return body
   } catch (error) {
-    settle(false)
+    // 4xx は断られた印。それ以外は、届いて保存されたかもしれない。
+    settle(error instanceof ApiError && error.status >= 400 && error.status < 500 ? 'failed' : 'unknown')
     throw error
   }
 }
