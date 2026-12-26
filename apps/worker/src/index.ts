@@ -280,6 +280,7 @@ export const ADMIN_REQUEST_HEADERS = [
   'X-Line-Harness-Source',
   'X-Visit-Stamp-Contract',
   'X-Impersonation-Reason',
+  'X-Store-Device-Operator-Id',
   'x-step-up-token',
 ] as const;
 
