@@ -281,7 +281,40 @@ beforeEach(() => {
   })
   mocks.issues.mockResolvedValue({
     success: true,
-    data: { items: [], nextCursor: null },
+    data: {
+      items: [
+        {
+          cardId: 'card-shibuya',
+          editionId: 'ed-1',
+          issuedCardId: 'issue-1',
+          ordinal: 1,
+          progress: 10,
+          slotCount: 10,
+          balance: 10,
+          expiresAt: '2027-02-01T00:00:00.000Z',
+          issuedAt: '2026-08-01T00:00:00.000Z',
+          status: 'closed',
+          revision: 1,
+          rewardGroups: [
+            {
+              stamps: 5,
+              status: 'used',
+              selectedRewardId: 'r-5',
+              redemptionId: 'red-1',
+              rewards: [{ id: 'r-5', name: '季節のデザート1品', stamps: 5 }],
+            },
+            {
+              stamps: 10,
+              status: 'available',
+              selectedRewardId: null,
+              redemptionId: null,
+              rewards: [{ id: 'r-10', name: 'コース1,000円引き', stamps: 10 }],
+            },
+          ],
+        },
+      ],
+      nextCursor: null,
+    },
   })
   mocks.customerCoupons.mockResolvedValue({
     success: true,
@@ -383,9 +416,11 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込画�
     expect(within(qrDialog).queryByText('会計の金額で')).toBeNull()
     fireEvent.click(within(qrDialog).getByRole('button', { name: 'キャンセル' }))
 
-    // お客さまを選んで3個にする
+    // お客さまを選んで3個にする（前のカードの特典文言はお客さま画面と同じ言い方）
     fireEvent.click(customerBtn)
     await screen.findByText(/2枚目/)
+    expect(await screen.findByText('前のカードで使える特典 1件')).toBeTruthy()
+    expect(screen.queryByText(/ほかカードの特典/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
 
@@ -489,6 +524,7 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込画�
     renderInStoreShell(<VisitStampsV8 />)
 
     const searchField = await screen.findByRole('textbox', { name: 'お名前・電話番号で探す' })
+    expect(searchField.getAttribute('placeholder')).toBe('名前・電話番号')
     fireEvent.change(searchField, { target: { value: '5' } })
     fireEvent.click(screen.getByRole('button', { name: '探す' }))
     expect(await screen.findByText(/2文字以上/)).toBeTruthy()

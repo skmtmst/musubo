@@ -59,7 +59,7 @@ import {
   fullCardText,
   issuedCardLine,
   loadAllPreviousCards,
-  previousCardsText,
+  previousCardsInlineText,
   rewardGroupText,
 } from './milestone'
 import { HeldOperationNotice, pendingOperationId } from './milestone-current-card'
@@ -646,7 +646,7 @@ export default function StoreDeviceVisitStamps() {
                                 ?? `${polishFormatNumber(milestoneWallet.balance)} / ${polishFormatNumber(totalSlots)} 個`}
                             </strong>
                             <span className={styles.walletSub}>
-                              {`ほかカードの特典：${previousCardsText(issuedHistory)}`}
+                              {previousCardsInlineText(issuedHistory)}
                             </span>
                           </div>
                           {milestoneFull ? (

@@ -85,3 +85,8 @@ export async function loadAllPreviousCards(readPage: (cursor: string | null) => 
 export function previousCardsText(cards: readonly VisitStampIssuedCard[] | null): string {
   return cards === null ? '数を確認できません' : `使える特典 ${previousUsableCount(cards)}件`
 }
+
+/** 見出し列を持たない1行表示の文言（お客さま画面の表記と共通）。 */
+export function previousCardsInlineText(cards: readonly VisitStampIssuedCard[] | null): string {
+  return cards === null ? '前のカード：数を確認できません' : `前のカードで使える特典 ${previousUsableCount(cards)}件`
+}

@@ -36,12 +36,16 @@
 .searchRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .searchInputWrap {
   flex: 1 1 0;
   min-width: 0;
+}
+
+.searchAction {
+  flex-shrink: 0;
 }
 
 .errorHint {

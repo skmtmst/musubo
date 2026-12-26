@@ -135,10 +135,17 @@ export default function StoreDeviceCustomerPicker({
                 if (inputHintError) setInputHintError('')
               }}
               maxLength={100}
-              placeholder="お名前・電話番号（下4桁）"
+              placeholder="名前・電話番号"
             />
           </div>
-          <Button type="submit" variant="secondary" busy={loading && Boolean(activeQuery)} busyLabel="検索中…">
+          <Button
+            type="submit"
+            variant="secondary"
+            widthReserve="idle"
+            className={styles.searchAction}
+            busy={loading && Boolean(activeQuery)}
+            busyLabel="探す"
+          >
             <Search size={16} aria-hidden="true" />
             探す
           </Button>
@@ -146,6 +153,7 @@ export default function StoreDeviceCustomerPicker({
             <Button
               type="button"
               variant="secondary"
+              className={styles.searchAction}
               aria-label="検索をクリア"
               onClick={handleClearSearch}
             >
