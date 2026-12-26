@@ -117,5 +117,5 @@ export default function AiConnectConsent() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className={styles.page}><h1 className="sr-only">AI を musubo につなぐ</h1>{children}</div>
+  return <div className={styles.page}><h2 className="sr-only">AI を musubo につなぐ</h2>{children}</div>
 }
