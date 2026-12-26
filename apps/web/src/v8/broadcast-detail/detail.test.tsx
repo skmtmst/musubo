@@ -433,6 +433,86 @@ describe('V8 一斉配信の詳細', () => {
     expect(buttons().filter((b) => b.disabled)).toEqual([])
   })
 
+  it('承認状態の読み直し失敗中は「削除する」のメニュー項目を灰色＋理由で止め、開いた後の確認窓からも削除を実行しない', async () => {
+    const deleteSpy = vi.spyOn(api.broadcasts, 'delete').mockResolvedValue({ success: true } as never)
+    try {
+      const rejectedState: BroadcastApprovalState = {
+        approval: {
+          status: 'rejected', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
+          note: null, decidedByStaffId: 'staff-b', decidedAt: '2026-09-25T11:20:00.000Z', rejectReason: '修正してください', confirmedCount: null,
+        },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: true },
+      }
+      const targetBroadcast = broadcast({
+        status: 'draft',
+        approvalStatus: 'rejected',
+        displayStatus: 'draft',
+        displayStatusLabel: '下書き',
+      })
+
+      // 1. 読み直し失敗中：「…」の「削除する」が灰色＋理由になり、押しても確認窓が開かない
+      await render(<BroadcastDetail {...detailProps({
+        broadcast: targetBroadcast,
+        approval: { ...approvalProps(rejectedState), reloadFailed: true },
+      })} />)
+      const trigger = document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!
+      await act(async () => trigger.click())
+      const deleteMenuItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('削除する'))!
+      expect(deleteMenuItem.getAttribute('aria-disabled')).toBe('true')
+      expect(deleteMenuItem.hasAttribute('data-permission-locked')).toBe(true)
+      await act(async () => deleteMenuItem.click())
+      expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull()
+      expect(deleteSpy).not.toHaveBeenCalled()
+
+      // 2. 削除の確認窓を開いた後に読み直し失敗へ切り替わった時も、確定処理（deleteBroadcast）で止める
+      await render(<BroadcastDetail {...detailProps({
+        broadcast: targetBroadcast,
+        approval: { ...approvalProps(rejectedState), reloadFailed: false },
+      })} />)
+      if (!document.querySelector('[role="menu"]')) {
+        const openTrigger = document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!
+        await act(async () => openTrigger.click())
+      }
+      const openDeleteItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('削除する'))!
+      await act(async () => openDeleteItem.click())
+      expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).not.toBeNull()
+
+      await render(<BroadcastDetail {...detailProps({
+        broadcast: targetBroadcast,
+        approval: { ...approvalProps(rejectedState), reloadFailed: true },
+      })} />)
+      const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]')!
+      const confirmDelete = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === '削除する')!
+      await act(async () => confirmDelete.click())
+      expect(deleteSpy).not.toHaveBeenCalled()
+    } finally {
+      deleteSpy.mockRestore()
+    }
+  })
+
+  it('承認の処理中（busy）は「差し戻す」も灰色（disabled）にして二重実行を防ぐ', async () => {
+    const state: BroadcastApprovalState = {
+      approval: {
+        status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
+        note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: null,
+      },
+      gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+      viewer: { isApprover: true, canApprove: true, isRequester: false },
+    }
+    const approval = { ...approvalProps(state), busy: true }
+    await render(<BroadcastDetail {...detailProps({
+      broadcast: broadcast({ id: 'broadcast-busy', status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+      approval,
+    })} />)
+    const reject = buttonText('差し戻す')!
+    const approve = buttonText('承認して予約を確定する')!
+    expect(reject.disabled).toBe(true)
+    expect(approve.disabled).toBe(true)
+    await act(async () => { reject.click() })
+    expect(approval.onReject).not.toHaveBeenCalled()
+  })
+
   it('閲覧のみには変える操作を置かない（押せないボタンも残さない）。CSV は出す', async () => {
     access.role = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionViewKeys: ['/broadcasts', 'broadcast.result.export'] } as StaffMember)

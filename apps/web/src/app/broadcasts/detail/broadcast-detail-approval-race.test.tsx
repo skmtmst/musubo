@@ -442,3 +442,102 @@ it('読み直しの応答が別IDの配信本体を返したときは画面と�
   await settle()
   expect(view.host.querySelector('[data-design-node="Q28Gb"]')).toBeNull()
 })
+
+it('配信を素早く切り替えたとき、前の配信の初回承認状態や失敗結果が後の配信に入らない', async () => {
+  const slowInitialApprovalA = deferred<{ success: boolean; data: typeof pending }>()
+  net.getImpl = (id: string) =>
+    Promise.resolve({
+      success: true,
+      data: {
+        id,
+        title: `配信 ${id}`,
+        messageType: 'text',
+        messageContent: '本文',
+        targetType: 'all',
+        targetTagId: null,
+        status: 'draft',
+        scheduledAt: null,
+        sentAt: null,
+        totalCount: 1200,
+        successCount: 0,
+        approvalStatus: id === 'bc-1' ? 'pending' : 'none',
+        displayStatus: id === 'bc-1' ? 'pending_approval' : 'draft',
+        displayStatusLabel: id === 'bc-1' ? '承認待ち' : '下書き',
+        version: 1,
+        createdAt: '2026-09-09T00:00:00.000Z',
+        lineAccountId: 'acc-1',
+        accountIds: null,
+        dedupPriority: null,
+        failedAccountIds: null,
+        trackLinks: false,
+      } as unknown as ApiBroadcast,
+    })
+  net.approvalGetImpl = (id: string) => {
+    if (id === 'bc-1') return slowInitialApprovalA.promise
+    return Promise.resolve({
+      success: true,
+      data: {
+        ...pending,
+        approval: { ...pending.approval, status: 'none', note: null },
+        gate: { required: false, recipientCount: 100, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: false },
+      },
+    })
+  }
+
+  // bc-1 を開く（配信本体は取得済みだが、初回の approval.get('bc-1') が待機中）
+  net.id = 'bc-1'
+  await view.render(<BroadcastDetailPage />)
+  await Promise.resolve()
+  await Promise.resolve()
+
+  // 応答を待たずに bc-2 へ素早く切り替える
+  net.id = 'bc-2'
+  await view.render(<BroadcastDetailPage />)
+  await settle()
+  expect(view.host.textContent).toContain('配信 bc-2')
+  expect(view.host.textContent).not.toContain('あなたの承認を待っています')
+
+  // 遅れて bc-1 の初回承認状態が返っても bc-2 に混入しない
+  slowInitialApprovalA.resolve({
+    success: true,
+    data: {
+      ...pending,
+      approval: { ...pending.approval, status: 'pending', note: '配信Aの初回承認メモ' },
+      viewer: { isApprover: true, canApprove: true, isRequester: false },
+    },
+  })
+  await settle()
+
+  expect(view.host.textContent).toContain('配信 bc-2')
+  expect(view.host.textContent).not.toContain('配信Aの初回承認メモ')
+  expect(view.host.textContent).not.toContain('あなたの承認を待っています')
+  expect(buttonByText(view.host, '承認して今すぐ送る')).toBeUndefined()
+
+  // 失敗応答が遅れて届いた場合も bc-2 に読み直し失敗帯を出さない
+  const slowInitialFailA = deferred<{ success: boolean; data: typeof pending }>()
+  net.approvalGetImpl = (id: string) => {
+    if (id === 'bc-1') return slowInitialFailA.promise
+    return Promise.resolve({
+      success: true,
+      data: {
+        ...pending,
+        approval: { ...pending.approval, status: 'none', note: null },
+        gate: { required: false, recipientCount: 100, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: false },
+      },
+    })
+  }
+  net.id = 'bc-1'
+  await view.render(<BroadcastDetailPage />)
+  await Promise.resolve()
+  await Promise.resolve()
+  net.id = 'bc-2'
+  await view.render(<BroadcastDetailPage />)
+  await settle()
+
+  slowInitialFailA.reject(new ApiError(500, 'API error: 500'))
+  await settle()
+  expect(view.host.textContent).toContain('配信 bc-2')
+  expect(view.host.textContent).not.toContain('承認の状態を読み直せませんでした')
+})

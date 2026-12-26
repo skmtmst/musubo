@@ -811,7 +811,7 @@ function Overview({
           />
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div>
-            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onRequest} disabled={approval.busy}>承認を依頼する</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onRequest} disabled={approval.busy || Boolean(approval.reloading)}>承認を依頼する</Button>
           </div>
         </section>
       ) : null}
@@ -1021,13 +1021,13 @@ function ApprovalBox({
                 if (reason.trim()) return approval.onReject(reason)
                 document.getElementById('approval-reject-reason')?.focus()
               }}
-              disabled={approval.busy}
+              disabled={approval.busy || Boolean(approval.reloading)}
               title={reason.trim() === '' ? '差し戻すときは理由が要ります' : undefined}
             >
               <Undo2 aria-hidden="true" />
               差し戻す
             </Button>
-            <Button variant="primary" busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onApprove} disabled={approval.busy}>
+            <Button variant="primary" busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onApprove} disabled={approval.busy || Boolean(approval.reloading)}>
               <Check aria-hidden="true" />
               {scheduledLabel ? '承認して予約を確定する' : '承認して今すぐ送る'}
             </Button>
@@ -1037,8 +1037,8 @@ function ApprovalBox({
         <>
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
-            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onCancel} disabled={approval.busy}>依頼を取り消す</Button>
-            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onRemind} disabled={approval.busy}>もう一度知らせる</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onCancel} disabled={approval.busy || Boolean(approval.reloading)}>依頼を取り消す</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onRemind} disabled={approval.busy || Boolean(approval.reloading)}>もう一度知らせる</Button>
           </div>
         </>
       ) : null}
