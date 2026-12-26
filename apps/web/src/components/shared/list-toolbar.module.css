@@ -239,6 +239,8 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
   :root .slotTool[data-toolbar-role='search'] { order: 0; flex: 1 1 var(--tpl-list-search-min); }
   /* 操作を持たない文字（選択中の件数など）は、隣の操作の高さの真ん中にそろえる。 */
   :root .slotTool:not(:has(button, input, select, a, [role='combobox'])) { align-self: center; }
+  /* チェックだけの道具はボタンより低いので、2段に折り返した時も隣の高さの真ん中にそろえる。 */
+  :root .slotTool:has(input[type='checkbox']):not(:has(button, input:not([type='checkbox']), select, a, [role='combobox'])) { align-self: center; }
   :root .slotTool[data-toolbar-role='sort'] { order: 3; margin-left: auto; align-self: flex-start; }
   :root .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: flex-start; }
   :root .slotsEnd { margin-left: auto; }
