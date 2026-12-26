@@ -412,7 +412,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                 />
                 <Td className={styles.colName} grow>
                   <span className={styles.nameLine}>
-                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton lockedReason={lockReason(canEdit)} title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
+                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton lockedReason={lockReason(canEdit)} title={canEdit ? menu.name : undefined} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
                     {/* 分類には色の項目が無い。絵 owaS3・P6EdLW どおり、色の一覧の先頭（青）の丸で出す。 */}
                     {menu.category_label ? <TagPill name={menu.category_label} color={FOLDER_SELECT_COLORS[0].value} size="sm" aria-label={`分類「${menu.category_label}」`} /> : null}
                   </span>

@@ -148,3 +148,8 @@ html:root [data-list-state='empty'] .iconWrap svg:global(.lucide) {
 }
 
 .compactError { container-type: inline-size; min-width: 0; width: 100%; }
+
+/* 板の直下に置かれる失敗の1枚は、権限なし・未指定の1枚と同じ左右の内側余白に収める。 */
+:global([data-page-template]) > [data-list-state='error']:not(.compactError) {
+  margin-inline: var(--space-24);
+}

@@ -2,6 +2,8 @@ import {FOLDER_WRITE_FAILURES} from '../lib/folder-write-failure.js';
 export type HarnessErrorReport = {
   source: 'worker' | 'admin';
   incidentId?: string;
+  method?: string;
+  code?: string;
   folderWrite?: {operation:string;reason:string};
   cleanup?: {reason:string;holds:number;failures:number};
   message: string;
@@ -9,6 +11,21 @@ export type HarnessErrorReport = {
   stack?: string;
   occurredAt?: string;
 };
+
+const SAFE_HTTP_METHODS = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
+// 区切りの _ を必ず含み、1区切りは20文字以内・点不可の機械エラーコードだけを許可し、人名・16進文字列・メール断片・秘密値を除外する。
+const SAFE_ERROR_DETAIL_CODE = /^(?=.{3,64}$)(?:[A-Z][A-Z0-9]{0,19}(?:_[A-Z0-9]{1,20})+|[a-z][a-z0-9]{0,19}(?:_[a-z0-9]{1,20})+)$/;
+
+export function normalizedHarnessErrorMethod(value: string | undefined, fallbackPath?: string): string | undefined {
+  const direct = (value || '').trim().toUpperCase();
+  if (SAFE_HTTP_METHODS.test(direct)) return direct;
+  return (fallbackPath || '').trim().match(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/)?.[1];
+}
+
+export function normalizedHarnessErrorDetailCode(value: string | undefined): string | undefined {
+  const code = (value || '').trim();
+  return SAFE_ERROR_DETAIL_CODE.test(code) ? code : undefined;
+}
 
 export function normalizedHarnessErrorPath(value: string | undefined): string {
   const raw = (value || '').replace(/\s+/g, ' ').trim().replace(/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/, '');
@@ -38,7 +55,15 @@ export function harnessErrorCode(report: HarnessErrorReport): string {
 
 export function harnessErrorIncidentKey(report: HarnessErrorReport): string {
   const path = normalizedHarnessErrorPath(report.path);
-  return `${report.source === 'worker' ? 'worker' : 'admin'}:${path}:${harnessErrorCode(report)}`;
+  const method = normalizedHarnessErrorMethod(report.method, report.path);
+  const detailCode = normalizedHarnessErrorDetailCode(report.code);
+  return [
+    report.source === 'worker' ? 'worker' : 'admin',
+    ...(method ? [method] : []),
+    path,
+    harnessErrorCode(report),
+    ...(detailCode ? [detailCode] : []),
+  ].join(':');
 }
 
 /** S01の契約を保持。Workerが作ったUUID以外の自由な値は通知へ渡さない。 */

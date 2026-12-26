@@ -391,7 +391,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           onRetry={listState === 'error' ? () => loadRecords(false) : undefined}
         />
       ) : (
-        <DataTable density="records" columns="var(--tpl-ecc-record-columns)" label="取り込みの記録">
+        <DataTable density="records" columns="minmax(112px, 112fr) minmax(98px, 98fr) minmax(0, 300fr) minmax(0, 240fr) minmax(82px, 82fr) var(--tpl-sb-ec-col-menu)" label="取り込みの記録">
           <thead><TableHeadRow>
               <Th>いつ・何が届いたか</Th>
               <Th>お客さま</Th>
