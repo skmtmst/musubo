@@ -117,4 +117,3 @@ describe('財布の数え方をそろえて配備した直後の日次のラン�
     expect(multipliersBefore).toEqual([2, 2, 1.5, 1]);
   });
 });
-
