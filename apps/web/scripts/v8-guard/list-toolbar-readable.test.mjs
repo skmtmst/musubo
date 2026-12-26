@@ -483,3 +483,96 @@ test('narrow listBody inside a wide v8-page folds folder rail into visible toolb
     assert.equal(actual.sameRow, true)
   } finally { await browser.close() }
 })
+
+test('狭い板の2段で1段目が検索だけの時は検索欄を1段目いっぱいに伸ばし、広い1段・singleRow・先頭操作ありは保つ', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const searchCss = css('search-field').replaceAll('.searchIcon', '.controlIcon').replaceAll('.search', '.controlSearch').replaceAll('.input', '.controlInput')
+    await page.setContent(`<html data-theme="v8"><style>${read('../../src/app/globals.css')}\n${css('list-toolbar')}\n${searchCss}\n*{box-sizing:border-box}button{height:36px;flex:none}#host{container:v8-page/inline-size}</style>
+      <div id="host" style="width:900px;padding:24px">
+        <div id="slots-row-only" class="slotsRow" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row style="width:852px">
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="ペットを探す" /></div></div></span>
+          <span class="slotTool" data-toolbar-role="filter"><span class="slotsEnd" data-toolbar-trailing data-toolbar-end><button type="button" data-row2-probe style="width:168px">よく使う絞り込み</button><button type="button" style="width:152px">並び：気になる順</button><button type="button" style="width:104px">20件表示</button></span></span>
+        </div>
+        <div id="slots-frame" class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots" style="width:852px">
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+            <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="口コミを探す" /></div></div></span>
+            <span class="slotTool" data-toolbar-role="filter"><button type="button" style="width:168px">よく使う絞り込み</button></span>
+            <span class="slotTool" data-toolbar-role="count"><button type="button" data-row2-probe style="width:104px">20件表示</button></span>
+          </div>
+        </div>
+        <div id="band-optional" class="toolbar" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="band" style="width:852px;padding:0">
+          <div class="row1" data-toolbar-tools data-toolbar-row><div class="search" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="決めごとの名前で探す" /></div></div></div>
+          <div class="row2" data-toolbar-row><div class="filters" data-toolbar-tools><span class="optional" data-toolbar-tool data-toolbar-optional><span data-toolbar-optional-content><button type="button" style="width:150px">きっかけ</button></span></span></div><div class="trailing" data-toolbar-tools data-toolbar-trailing data-toolbar-end><button type="button" data-row2-probe style="width:168px">よく使う絞り込み</button></div></div>
+        </div>
+        <div id="slots-leading" class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots" style="width:852px">
+          <span class="leading" data-toolbar-leading><button type="button" style="width:140px">情報欄を作る</button><button type="button" style="width:151px">フォルダ：すべて</button></span>
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+            <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="項目名で探す" /></div></div></span>
+            <span class="slotTool" data-toolbar-role="count"><button type="button" data-row2-probe style="width:104px">20件表示</button></span>
+          </div>
+        </div>
+        <div id="slots-single" class="slots" data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots" data-toolbar-single-row style="width:852px">
+          <span class="rowBreak" data-toolbar-row-break aria-hidden="true"></span>
+          <div class="slotsRow" data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
+            <span class="slotTool" data-toolbar-role="search"><div class="searchSlot" data-toolbar-search><div class="controlSearch"><input type="search" class="controlInput" placeholder="名前・メールで探す" /></div></div></span>
+            <span class="slotTool" data-toolbar-role="count"><button type="button" data-row2-probe style="width:104px">20件表示</button></span>
+          </div>
+        </div>
+      </div></html>`)
+    const measure = () => page.evaluate(() => {
+      const readBar = (id) => {
+        const bar = document.getElementById(id)
+        const box = bar.querySelector('.controlSearch')
+        const button = bar.querySelector('[data-row2-probe]')
+        const barRect = bar.getBoundingClientRect(), boxRect = box.getBoundingClientRect(), btnRect = button.getBoundingClientRect()
+        return {
+          barWidth: Math.round(barRect.width),
+          searchWidth: Math.round(boxRect.width),
+          twoRows: btnRect.top >= boxRect.bottom - 1,
+        }
+      }
+      return {
+        slotsRowOnly: readBar('slots-row-only'),
+        slotsFrame: readBar('slots-frame'),
+        bandOptional: readBar('band-optional'),
+        slotsLeading: readBar('slots-leading'),
+        slotsSingle: readBar('slots-single'),
+      }
+    })
+
+    const narrow = await measure()
+    assert.equal(narrow.slotsRowOnly.twoRows, true)
+    assert.equal(narrow.slotsRowOnly.searchWidth, narrow.slotsRowOnly.barWidth)
+    assert.equal(narrow.slotsFrame.twoRows, true)
+    assert.equal(narrow.slotsFrame.searchWidth, narrow.slotsFrame.barWidth)
+    assert.equal(narrow.bandOptional.twoRows, true)
+    assert.equal(narrow.bandOptional.searchWidth, narrow.bandOptional.barWidth)
+    assert.equal(narrow.slotsLeading.twoRows, true)
+    assert.equal(narrow.slotsLeading.searchWidth, 240)
+    assert.equal(narrow.slotsSingle.twoRows, false)
+    assert.equal(narrow.slotsSingle.searchWidth, 240)
+
+    // 広い板（1100px以上）では1段に戻り、検索欄は既定幅のまま広がらない。
+    await page.locator('#host').evaluate(el => { el.style.width = '1188px' })
+    const wide = await measure()
+    assert.equal(wide.slotsRowOnly.twoRows, false)
+    assert.equal(wide.slotsRowOnly.searchWidth, 240)
+    assert.equal(wide.slotsFrame.twoRows, false)
+    assert.equal(wide.slotsFrame.searchWidth, 240)
+    assert.equal(wide.bandOptional.twoRows, false)
+    assert.ok(wide.bandOptional.searchWidth <= 280)
+
+    // 故障対照：狭い板の伸び指定を外して flex-grow:0 に戻すと 240px で止まることを検出する。
+    await page.locator('#host').evaluate(el => { el.style.width = '900px' })
+    await page.addStyleTag({ content: '.searchSlot, #band-optional .search { flex-grow: 0 !important; }' })
+    const fault = await measure()
+    assert.equal(fault.slotsRowOnly.searchWidth, 240)
+    assert.equal(fault.slotsFrame.searchWidth, 240)
+    assert.equal(fault.bandOptional.searchWidth, 240)
+  } finally { await browser.close() }
+})
