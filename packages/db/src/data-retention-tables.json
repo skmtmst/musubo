@@ -82,6 +82,15 @@
       "parentColumn": "id"
     }
   },
+  "account_email_logins": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "account_email_connections",
+      "parentColumn": "id"
+    }
+  },
   "account_email_messages": {
     "category": "purge",
     "scope": {

@@ -59,7 +59,7 @@ it('どの行も、本物のつなぎ具合を出す', async () => {
   await button('Retty：つなぎ直す')
   expect(within(await row('Google ビジネス')).getByRole('link').getAttribute('href')).toBe('/settings/sns?service=google')
   expect((await screen.findByRole('link', { name: 'Instagram：連携' })).getAttribute('href')).toBe('/settings/sns?service=instagram')
-  expect(screen.getByRole('link', { name: 'メール：つづける' })).toBeTruthy()
+  await button('メール：つづける')
   expect(screen.getByRole('link', { name: 'Google スプレッドシート：つなぎ直す' })).toBeTruthy()
   expect(within(await row('Claude')).getByText('連携中')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'ChatGPT：連携' }).getAttribute('href')).toBe('/settings/ai-connect?app=chatgpt')

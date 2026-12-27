@@ -150,6 +150,9 @@
   "account_email_messages": {
    "history": [
     "body_text"
+   ],
+   "notMedia": [
+    "message_id"
    ]
   },
   "account_email_reads": {

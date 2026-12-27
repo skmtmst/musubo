@@ -1,8 +1,13 @@
 import { followTimeSql } from '@line-crm/db';
+import { visibleMessage } from '../features/store-mail/index.js';
 export const threads = `FROM account_email_threads t JOIN account_email_connections c ON c.id=t.connection_id`;
 export const visible = "c.account_id=? AND c.status='connected'";
+/** 未読と待ち時間は、受け取ったメールだけで数える。返信しても、ほかの人の未読は増えない。 */
 export const latest =
-  '(SELECT id FROM account_email_messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)';
+  "(SELECT id FROM account_email_messages WHERE thread_id=t.id AND direction='incoming' ORDER BY created_at DESC,id DESC LIMIT 1)";
+export const lastIncomingAt = "(SELECT created_at FROM account_email_messages WHERE thread_id=t.id AND direction='incoming' ORDER BY created_at DESC,id DESC LIMIT 1)";
+/** 一覧に出す最後の1通。送っている途中の返信は出さない。 */
+export const newest = `(SELECT n.id FROM account_email_messages n WHERE n.thread_id=t.id AND ${visibleMessage('n')} ORDER BY n.created_at DESC,n.id DESC LIMIT 1)`;
 const readJoin = ' LEFT JOIN account_email_reads r ON r.thread_id=t.id AND r.staff_id=?';
 export const unread = `(r.last_message_id IS NOT ${latest})`;
 export type StoreEmailFilter = {
@@ -29,7 +34,7 @@ export function storeEmailFilter(filter: StoreEmailFilter) {
   binds.push(JSON.stringify(filter.statuses));
   if (filter.needsReply || filter.overdue) terms.push("t.status='unread'");
   if (filter.unreadOnly) terms.push(unread);
-  if (filter.overdue) { terms.push(`${followTimeSql('t.last_message_at')}<=julianday(?)`); binds.push(new Date(Date.now()-3600000).toISOString()); }
+  if (filter.overdue) { terms.push(`${followTimeSql(lastIncomingAt)}<=julianday(?)`); binds.push(new Date(Date.now()-3600000).toISOString()); }
   if (filter.from) {
     terms.push(`${followTimeSql('t.last_message_at')}>=(SELECT ${followTimeSql('boundary.value')} FROM (SELECT ? AS value) boundary)`);
     binds.push(filter.from);

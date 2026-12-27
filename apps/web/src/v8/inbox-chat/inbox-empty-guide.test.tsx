@@ -125,13 +125,13 @@ describe('InboxChannelSetupGuide', () => {
   test('メール未設定も同じく案内と主ボタンを出し、閲覧のみは押せない表示にする', () => {
     const onOpenSettings = vi.fn()
     const view = render(<InboxChannelSetupGuide channel="email" staffRole="admin" onOpenSettings={onOpenSettings} />)
-    expect(screen.getByText('メールを設定すると、店の問い合わせメールをここで読めます')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'メールを設定する' }))
-    expect(onOpenSettings).toHaveBeenCalledWith('/settings/sns')
+    expect(screen.getByText('メールをつなぐと、お店に届くメールをここで読んで返せます')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'メールをつなぐ' }))
+    expect(onOpenSettings).toHaveBeenCalledWith('/settings/connections?open=mail')
 
     onOpenSettings.mockClear()
     view.rerender(<InboxChannelSetupGuide channel="email" staffRole="viewer" onOpenSettings={onOpenSettings} />)
-    const locked = screen.getByRole('button', { name: 'メールを設定する' })
+    const locked = screen.getByRole('button', { name: 'メールをつなぐ' })
     expect(locked.getAttribute('aria-disabled')).toBe('true')
     expect(locked.hasAttribute('data-permission-locked')).toBe(true)
     fireEvent.click(locked)

@@ -5,13 +5,12 @@ import TextLink from '@/components/shared/text-link'
 import { canViewFeature } from '@/lib/staff-capability'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, Plus, RefreshCw } from 'lucide-react'
+import { Check, Mail, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import { CONNECTION_CRUMBS } from '@/components/layout/connection-crumbs'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button, { openPendingExternalTab } from '@/components/shared/button'
-import { EmailConnectionCard } from './email-card'
 import Card from '@/components/shared/card'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -831,7 +830,13 @@ export default function SnsSettingsPage() {
           )}
         </Card> : null}
 
-        {shows('mail') ? <EmailConnectionCard key={accountId ?? ''} accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} /> : null}
+        {shows('mail') ? (
+          <Card id="email" appearance="outlined" layout="vertical" padding="default" gap="normal">
+            <div className={styles.cardHead}><span className={styles.mark}><Mail size={20} aria-hidden /></span><h2 className={styles.cardTitle}>メール</h2></div>
+            <p className={styles.cardSub}>お店のメールは「連携」の画面でつなぎます。</p>
+            <div className={styles.actions}><Button href="/settings/connections?open=mail">連携の画面を開く</Button></div>
+          </Card>
+        ) : null}
 
       </div>
 

@@ -464,13 +464,13 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   }
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
-  await eventually(() => expect(talkPane().textContent).toContain('メールを設定すると、店の問い合わせメールをここで読めます'))
+  await eventually(() => expect(talkPane().textContent).toContain('メールをつなぐと、お店に届くメールをここで読んで返せます'))
   expect(list().textContent).not.toContain('メールはまだ設定されていません')
   expect(document.querySelectorAll('[data-list-state="empty"]')).toHaveLength(1)
-  const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
+  const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent === 'メールをつなぐ')
   expect(setupButton).toBeTruthy()
   await act(async () => { setupButton!.click() })
-  expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
+  expect(fixture.push).toHaveBeenCalledWith('/settings/connections?open=mail')
 })
 
 test('期限なしの一覧に未読込の続きがある時は、読み込み済み一覧から古い未返信を開く範囲を説明する', async () => {
@@ -507,11 +507,11 @@ test.each([1152, 834])('幅%dでは未設定の案内と設定ボタンを一覧
   handler = url => url.pathname === '/api/staff/me'
     ? response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } }) : base(url)
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(list().textContent).toContain('メールを設定すると、店の問い合わせメールをここで読めます'))
-  const buttons = [...list().querySelectorAll('button')].filter(b => b.textContent?.includes('メールを設定する'))
+  await eventually(() => expect(list().textContent).toContain('メールをつなぐと、お店に届くメールをここで読んで返せます'))
+  const buttons = [...list().querySelectorAll('button')].filter(b => b.textContent === 'メールをつなぐ')
   expect(buttons).toHaveLength(1)
   await act(async () => { buttons[0].click() })
-  expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
+  expect(fixture.push).toHaveBeenCalledWith('/settings/connections?open=mail')
 })
 
 test('すべてで店メールの接続確認に失敗した後、一覧の再試行から接続を読み直せる', async () => {

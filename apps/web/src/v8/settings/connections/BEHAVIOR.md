@@ -5,6 +5,7 @@
 - 押しても進めない行は出さない。Stripe は、つなぐ設定がそろっているか、すでにつながっている時だけ。予約の店の EPARK・ホットペッパービューティーは、受け取る仕組みが使える時だけ。
 - ネットショップは、すでにつないでいる物だけを「EC連携」の入口として出す。
 - 予約サイトは飲食店だけ。お店が決まらない時は先に選ぶ。解除中の物は、ためたメールの扱いを決める画面（`/settings/booking-media`）へ進む。
+- メールは窓（`?open=mail`）でつなぐ。Gmail・独自ドメイン・Yahoo! はアドレスとパスワード、Outlook と、つなげなかった時は転送（読むだけ）。つないでいる店のアドレスは変えられず、別のアドレスにする時は解除してから。
 - スタッフは一覧を見られるが、つなぐ操作はできない。
 - Stripe から戻ると `?stripe=connected|denied|expired|in_use|failed` が付き、窓で結果を出す。閉じると消す。
 - `/settings/sns`・`/settings/booking-media`・`/settings/ai-connect`・`/ec-commerce` の URL は今までどおり開ける。

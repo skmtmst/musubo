@@ -145,6 +145,25 @@ CREATE TABLE account_email_connections (
   checked_at TEXT,
   automated_at INTEGER,
   created_at TEXT NOT NULL
+, restorable INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE account_email_logins (
+  connection_id TEXT PRIMARY KEY REFERENCES account_email_connections(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK(provider IN ('gmail','domain','yahoo','outlook')),
+  imap_host TEXT NOT NULL,
+  smtp_host TEXT NOT NULL,
+  smtp_port INTEGER NOT NULL CHECK(smtp_port IN (465,587)),
+  password_encrypted TEXT NOT NULL,
+  -- 受信トレイの世代と、読み終わった番号。つなぐ前に届いていたメールは取り込まない。
+  uid_validity TEXT NOT NULL,
+  last_uid INTEGER NOT NULL,
+  -- いま読んでいる番号と、読もうとした回数。読むたびに落ちる1通で、後ろのメールを止めない。
+  reading_uid INTEGER,
+  reading_count INTEGER NOT NULL DEFAULT 0,
+  polled_at INTEGER NOT NULL DEFAULT 0,
+  refused_count INTEGER NOT NULL DEFAULT 0,
+  failed_at TEXT,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE account_email_messages (
@@ -153,7 +172,7 @@ CREATE TABLE account_email_messages (
   dedup_key TEXT NOT NULL,
   subject TEXT NOT NULL,
   body_text TEXT NOT NULL,
-  created_at TEXT NOT NULL,
+  created_at TEXT NOT NULL, direction TEXT NOT NULL DEFAULT 'incoming' CHECK(direction IN ('incoming','outgoing')), message_id TEXT, reference_ids TEXT, send_status TEXT CHECK(send_status IN ('sending','sent','unknown')), sent_by_staff_id TEXT, sent_by_staff_name TEXT,
   UNIQUE(thread_id,dedup_key)
 );
 
@@ -172,7 +191,7 @@ CREATE TABLE account_email_threads (
   status TEXT NOT NULL DEFAULT 'unread' CHECK(status IN ('unread','in_progress','on_hold','resolved')),
   revision INTEGER NOT NULL DEFAULT 0,
   subject TEXT NOT NULL,
-  last_message_at TEXT NOT NULL,
+  last_message_at TEXT NOT NULL, sender_email TEXT,
   UNIQUE(connection_id,customer_email)
 );
 
@@ -10503,7 +10522,11 @@ CREATE INDEX account_email_files ON account_email_attachments(message_id);
 
 CREATE INDEX account_email_history ON account_email_connections(account_id, created_at DESC);
 
+CREATE INDEX account_email_incoming ON account_email_messages(thread_id,created_at DESC,id DESC) WHERE direction='incoming';
+
 CREATE INDEX account_email_latest ON account_email_threads(connection_id,last_message_at DESC,id);
+
+CREATE INDEX account_email_logins_due ON account_email_logins(polled_at) WHERE failed_at IS NULL;
 
 CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_at,id);
 
@@ -13164,7 +13187,11 @@ BEGIN SELECT RAISE(ABORT,'ab_test_requires_test_transport'); END;
 CREATE TRIGGER ab_stop_broadcast AFTER UPDATE OF stopped_at ON broadcasts WHEN NEW.stopped_at IS NOT NULL
 BEGIN UPDATE broadcast_ab_tests SET status='stopped',version=version+1 WHERE broadcast_id=NEW.id AND status NOT IN('finished','expired','stopped'); END;
 
-CREATE TRIGGER account_email_received AFTER INSERT ON account_email_messages BEGIN
+CREATE TRIGGER account_email_forget_login AFTER UPDATE OF status ON account_email_connections
+WHEN NEW.status='revoked' BEGIN
+  DELETE FROM account_email_logins WHERE connection_id=NEW.id; END;
+
+CREATE TRIGGER account_email_received AFTER INSERT ON account_email_messages WHEN NEW.direction='incoming' BEGIN
   UPDATE account_email_threads SET status='unread', revision=revision+1, last_message_at = MAX(last_message_at, NEW.created_at),
     subject = CASE WHEN NEW.created_at >= last_message_at THEN NEW.subject ELSE subject END
   WHERE id = NEW.thread_id; END;
@@ -13184,6 +13211,10 @@ CREATE TRIGGER account_email_tenant_change AFTER UPDATE OF tenant_id ON line_acc
 WHEN OLD.tenant_id IS NOT NEW.tenant_id BEGIN
   UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
     WHERE account_id=OLD.id AND status <> 'revoked'; END;
+
+CREATE TRIGGER account_email_tenant_seal AFTER UPDATE OF tenant_id ON line_accounts
+WHEN OLD.tenant_id IS NOT NEW.tenant_id BEGIN
+  UPDATE account_email_connections SET restorable=0 WHERE account_id=OLD.id; END;
 
 CREATE TRIGGER affiliate_offers_folder_insert BEFORE INSERT ON affiliate_offers WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='affiliate_offer' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
