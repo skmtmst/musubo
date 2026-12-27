@@ -427,3 +427,72 @@ describe('ランクのある共通カードの店の決まり', () => {
     await expect(saveStoreRules(f.db, 'a', 'cafe', { ...store.rules, mode: 'amount', amountUnit: 500 }, store.version)).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe('共通カードへ移した後に、移す前の記録を訂正する', () => {
+  const entryOf = (friendId: string, delta: number) => (f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE friend_id=? AND kind='manual' AND delta=? ORDER BY rowid DESC").get(friendId, delta) as { id: string }).id;
+  const undo = (entryId: string) => reverseStampEntry(f.db, entryId, 'a', 'hq', '押し間違い');
+  it('押し間違いを取り消すと、共通カードの数も同じだけ1回だけ減り、ほかの店で押した分は残る', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2);
+    const { id } = await group(); await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe'); await push(id, 'c1', 'cafe', 2);
+    expect((await open(id, 'm1', 'main')).progress).toBe(7);
+    await undo(entryOf('m1', 2));
+    expect((await open(id, 'm1', 'main')).progress).toBe(5);
+    await expect(undo(entryOf('m1', 2))).resolves.toBeTruthy();
+    expect((await open(id, 'c1', 'cafe')).progress).toBe(5);
+    await undo(entryOf('m1', 3));
+    expect((await open(id, 'c1', 'cafe')).progress).toBe(2);
+    await push(id, 'm1', 'main', 1);
+    expect((await open(id, 'm1', 'main')).progress).toBe(3);
+  });
+  it('共通カードが満了して次のカードへ進んだ後でも、移した分だけを減らす', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 4); await push(old, 'm1', 'main', 2);
+    const { id } = await group(); await open(id, 'm1', 'main'); await push(id, 'm1', 'main', 7);
+    const total = async () => { const wallet = await open(id, 'm1', 'main'); return wallet.progress! + (wallet.previousCards ?? []).reduce((sum, card) => sum + card.progress!, 0); };
+    expect(await total()).toBe(13);
+    await undo(entryOf('m1', 2));
+    expect(await total()).toBe(11);
+  });
+  it('移す前に取り消した分は、もう減らさない。移した記録そのものを取り消した後も、二重に動かさない', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2); await undo(entryOf('m1', 2));
+    const { id } = await group();
+    expect((await open(id, 'm1', 'main')).progress).toBe(3);
+    const moved = f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE idempotency_key LIKE 'transfer:%'").get() as { id: string };
+    await undo(moved.id);
+    expect((await open(id, 'm1', 'main')).progress).toBe(0);
+    await undo(entryOf('m1', 3));
+    expect((await open(id, 'm1', 'main')).progress).toBe(0);
+  });
+  it('来店の取り消しで減らし、来店に戻すと同じだけ戻す。何度くり返しても増えない', async () => {
+    await storeCard('main'); booking('v1', 'm1'); await reconcileStampVisit(f.db, 'booking', 'v1');
+    const { id } = await group(); await open(id, 'm1', 'main'); await push(id, 'm1', 'main', 2);
+    for (const [state, count] of [['cancelled', 2], ['completed', 3], ['cancelled', 2], ['completed', 3]] as const) {
+      f.raw.exec(`UPDATE bookings SET status='${state}' WHERE id='v1'`);
+      await reconcileStampVisit(f.db, 'booking', 'v1'); await reconcileStampVisit(f.db, 'booking', 'v1');
+      expect((await open(id, 'm1', 'main')).progress).toBe(count);
+    }
+  });
+  it('上のランクで始まった人も、カフェの分を残して、移した分だけを減らす', async () => {
+    const oldGold = await storeCard('main'), old = await storeCard('main', { ...base, completion: 'next_card', nextCardId: oldGold, upgradeAfterGoals: 1 });
+    await push(old, 'm1', 'main', 10); await push(old, 'm1', 'main', 4); await push(old, 'm1', 'main', 1);
+    const gold = await group({ stores: [], name: 'ゴールド' }), root = await group({ settings: { ...base, completion: 'next_card', nextCardId: gold.id, upgradeAfterGoals: 1 } });
+    await open(root.id, 'c1', 'cafe'); await push(root.id, 'c1', 'cafe', 2);
+    expect(await open(root.id, 'm1', 'main')).toMatchObject({ cardId: gold.id, progress: 7 });
+    await undo(entryOf('m1', 4));
+    expect(await open(root.id, 'c1', 'cafe')).toMatchObject({ cardId: gold.id, progress: 3 });
+  });
+  it('共通カードへの反映だけが止まっても、次に開いた時に続きを行う', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2);
+    const { id } = await group(); await open(id, 'm1', 'main');
+    f.raw.exec('UPDATE visit_stamp_transfers SET operation_id=operation_id||\'x\'');
+    await undo(entryOf('m1', 2));
+    f.raw.exec("UPDATE visit_stamp_transfers SET operation_id=substr(operation_id,1,length(operation_id)-1)");
+    expect((await open(id, 'm1', 'main')).progress).toBe(3);
+  });
+  it('店が外れている間に取り消した分も、残った店のお客さまのカードから減る', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2);
+    const { id } = await group(); await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe');
+    await group({ expectedVersion: 1, stores: stores('cafe') }, id);
+    await undo(entryOf('m1', 2));
+    expect((await open(id, 'c1', 'cafe')).progress).toBe(3);
+  });
+});

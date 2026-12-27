@@ -3,6 +3,7 @@ import { logger } from '@line-crm/shared/server';
 import { acceptStampAward } from './visit-stamp-awards.js';
 import { milestoneStampWallet } from './visit-stamp-awards.js';
 import { rawStampCard, latestStampCard, stampProgramCards, stampSeriesId } from './visit-stamp-definition-read.js';
+import { correctGroupTransfer } from './visit-stamp-group-correction.js';
 import { groupStoreAt, stampRewardsAt, type GroupStoreRow } from './visit-stamp-group-read.js';
 import { assertNoStampOperation, currentStampIssueContext, insertStampIssue, memberGuard, newStampIssue, peekStampIssueContext, type StampIssue } from './visit-stamp-issues.js';
 import { stampCasGuard, stampMemberId, stampWriteBatch } from './visit-stamp-members.js';
@@ -57,9 +58,9 @@ async function closeStoreCard(db: D1Database, store: GroupStoreRow, friendId: st
       db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,occurred_at) VALUES(?,?,?,?,'expire',0,'共通カードへ移しました',?,?,?)`)
         .bind(crypto.randomUUID(), issue.card_id, ctx.member.friend_id, accountId, `transfer-out:${store.joined_at}`, `issued:${issue.id}`, at),
     ] : []),
-    db.prepare(`INSERT INTO visit_stamp_transfers(id,reason,from_card_id,from_friend_id,to_card_id,line_account_id,amount,occasion,used_stamps_json,completed_goals,stage,created_at)
-      VALUES(?,'store_card',?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), previous, friendId, store.card_id, accountId, issue?.progress ?? 0, store.joined_at,
-      JSON.stringify(used), ctx.member.completed_goals, ctx.member.stage, at),
+    db.prepare(`INSERT INTO visit_stamp_transfers(id,reason,from_card_id,from_friend_id,to_card_id,line_account_id,amount,occasion,used_stamps_json,completed_goals,stage,created_at,from_issue_id)
+      VALUES(?,'store_card',?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), previous, friendId, store.card_id, accountId, issue?.progress ?? 0, store.joined_at,
+      JSON.stringify(used), ctx.member.completed_goals, ctx.member.stage, at, issue?.id ?? null),
     // 回数も移す。店が外れてまた加わった時に、同じ回数を二度足さない。
     db.prepare('UPDATE visit_stamp_series_members SET completed_goals=0,revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id, ctx.member.revision),
     stampCasGuard(db, 'changes()=1'),
@@ -112,17 +113,21 @@ async function transferOnce(db: D1Database, store: GroupStoreRow, friendId: stri
   const accountId = store.line_account_id;
   const read = () => db.prepare('SELECT * FROM visit_stamp_transfers WHERE from_card_id=? AND from_friend_id=? AND occasion=?').bind(store.previous_card_id, friendId, store.joined_at).first<TransferRow>();
   let row = await read();
-  if (row?.applied_at) return;
+  // 移した後に直した記録が、途中で止まって共通カードへ届いていない時は、開いた時に続きを行う。
+  if (row?.applied_at) return correctGroupTransfer(db, row.id);
   if (!row) { await closeStoreCard(db, store, friendId); row = await read(); }
   if (!row) return;
   if (!row.prepared_at) { await prepareGroupCard(db, row, friendId); row = (await read())!; }
   const count = row.amount + row.carried;
+  let operationId: string | null = null;
   if (count > 0) {
     const ctx = await currentStampIssueContext(db, row.to_card_id, friendId, accountId);
     const operation = await acceptStampAward(db, ctx, { cardId: row.to_card_id, friendId, accountId, count, reason: '店のカードから移した数', actorId: null, requestId: `transfer:${row.id}`, kind: 'paper', at: row.occasion });
     if (operation.status === 'pending') throw pendingOperationError('カードを移しています。もう一度開いてください', operation.parent_operation_id ?? operation.id);
+    operationId = operation.id;
   }
-  await db.prepare('UPDATE visit_stamp_transfers SET applied_at=? WHERE id=? AND applied_at IS NULL').bind(now(), row.id).run();
+  await db.prepare('UPDATE visit_stamp_transfers SET applied_at=?,operation_id=? WHERE id=? AND applied_at IS NULL').bind(now(), operationId, row.id).run();
+  await correctGroupTransfer(db, row.id);
 }
 
 /** 共通カードを使う店で、お客さまのカードを読む・押す前に必ず通す。店のカードの数は、1回の参加につき1度だけ移す。 */

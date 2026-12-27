@@ -20,6 +20,7 @@ export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStam
 import {stampIssueContext} from './visit-stamp-issues.js';
 import {processGroupStampTransfers} from './visit-stamp-group-transfer.js';
 import {stampRewardsAt} from './visit-stamp-group-read.js';
+import {correctGroupTransfersOf} from './visit-stamp-group-correction.js';
 import { visitMarksStatement, type VisitMark } from './visit-stamp-group-holder.js';
 import {stampCardsForVisit} from './visit-stamp-group-visit.js';
 import {milestoneStampWallet,grantMilestoneStamps,stampTransferBusy,advanceStampTransfer} from './visit-stamp-awards.js';
@@ -297,6 +298,7 @@ export async function reverseStampEntry(db:D1Database,id:string,tenantId:string,
   ]);
   if(!result[guards.length].meta.changes)throw new StampError('すでに取り消しています',409);
   await completeStampInverseEntry(db,inverseId);
+  await correctGroupTransfersOf(db,inverseId);
   if(correction)return milestoneStampWallet(db,entry.card_id,correction.callerId,correction.accountId);
   if(await usesManagedStamp(db,entry.card_id,entry.friend_id))return milestoneStampWallet(db,entry.card_id,await stampEntryCaller(db,entry.friend_id,entry.line_account_id),entry.line_account_id);
   return readStampWallet(db,entry.card_id,entry.friend_id);

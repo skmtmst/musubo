@@ -32,9 +32,13 @@ CREATE TABLE visit_stamp_transfers (
   completed_goals INTEGER NOT NULL DEFAULT 0 CHECK(completed_goals>=0),
   stage INTEGER NOT NULL DEFAULT 0 CHECK(stage>=0),
   carried INTEGER NOT NULL DEFAULT 0 CHECK(carried>=0),
+  -- 閉じた店のカードと、共通カードへ載せた操作。移した後に、移す前の記録を訂正した時に使う。
+  from_issue_id TEXT,
+  operation_id TEXT,
   prepared_at TEXT,
   applied_at TEXT,
   created_at TEXT NOT NULL,
   UNIQUE(from_card_id,from_friend_id,occasion)
 );
 CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id);
+CREATE INDEX visit_stamp_transfers_issue ON visit_stamp_transfers(from_issue_id) WHERE from_issue_id IS NOT NULL;

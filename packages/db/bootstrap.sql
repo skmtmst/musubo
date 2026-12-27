@@ -10142,6 +10142,9 @@ CREATE TABLE visit_stamp_transfers (
   completed_goals INTEGER NOT NULL DEFAULT 0 CHECK(completed_goals>=0),
   stage INTEGER NOT NULL DEFAULT 0 CHECK(stage>=0),
   carried INTEGER NOT NULL DEFAULT 0 CHECK(carried>=0),
+  -- 閉じた店のカードと、共通カードへ載せた操作。移した後に、移す前の記録を訂正した時に使う。
+  from_issue_id TEXT,
+  operation_id TEXT,
   prepared_at TEXT,
   applied_at TEXT,
   created_at TEXT NOT NULL,
@@ -13167,6 +13170,8 @@ CREATE UNIQUE INDEX visit_stamp_qr_one_active
 CREATE INDEX visit_stamp_reverse_allocation ON visit_stamp_issue_allocations(original_allocation_id,delta) WHERE kind='reverse';
 
 CREATE INDEX visit_stamp_transfer_adjustments ON visit_stamp_award_operations(legacy_transfer_operation_id) WHERE legacy_transfer_operation_id IS NOT NULL;
+
+CREATE INDEX visit_stamp_transfers_issue ON visit_stamp_transfers(from_issue_id) WHERE from_issue_id IS NOT NULL;
 
 CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id);
 
