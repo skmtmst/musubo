@@ -157,6 +157,8 @@ export type AffiliateSettlementPreview = {
     unitReward: number | null
     subtotal: number
   }>
+  /** 確定の対象の版。確定する時に添える。 */
+  targetVersion: string
 }
 
 /** アカウント単位で締める前に確認する、追記台帳の対象。 */

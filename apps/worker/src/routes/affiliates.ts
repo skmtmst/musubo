@@ -331,6 +331,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
       lineAccountId?: unknown;
       expectedAmount?: unknown;
       idempotencyKey?: unknown;
+      targetVersion?: unknown;
     }>();
     if (typeof body.lineAccountId !== 'string' || !body.lineAccountId) {
       return inputError(c, { success: false, error: 'LINE公式アカウントを選んでください' }, 400, ["lineAccountId"]);
@@ -340,6 +341,10 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
     }
     if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200) {
       return inputError(c, { success: false, error: 'もう一度、確定内容を開き直してください' }, 400, []);
+    }
+    // 版が無い送信は、何を見て押したかを確かめられない。何も確定せずに断る。
+    if (typeof body.targetVersion !== 'string' || !/^[0-9a-f]{64}$/.test(body.targetVersion)) {
+      return inputError(c, { success: false, code: 'TARGET_VERSION_REQUIRED', error: '画面が古くなっているため確定していません。画面を読み直してください' }, 400, []);
     }
     const { visible, scope } = await getAffiliateScope(c);
     if (!visible.allowedAccountIds.includes(body.lineAccountId)) {
@@ -357,6 +362,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
       actorId: c.get('staff').id,
       idempotencyKey: body.idempotencyKey,
       expectedAmount: Number(body.expectedAmount),
+      expectedTargetVersion: body.targetVersion,
     });
     if (result.kind === 'not_found') {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
@@ -365,7 +371,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
       return c.json({ success: false, code: 'NOTHING_TO_SETTLE', error: '確定できる報酬はありません' }, 409);
     }
     if (result.kind === 'changed') {
-      return c.json({ success: false, code: 'SETTLEMENT_CHANGED', error: '金額が変わりました。内容を読み直してください' }, 409);
+      return c.json({ success: false, code: 'SETTLEMENT_CHANGED', error: '確定する対象が変わりました。内容を読み直してください' }, 409);
     }
     if (result.kind === 'idempotency_conflict') {
       return c.json({ success: false, code: 'IDEMPOTENCY_CONFLICT', error: '同じ再実行キーが別の入力に使われています' }, 409);
