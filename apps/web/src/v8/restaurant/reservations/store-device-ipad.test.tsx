@@ -595,8 +595,8 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     expect(screen.getByText('***-****-5678')).toBeTruthy()
     expect(screen.getByRole('button', { name: '10秒だけ表示' })).toBeTruthy()
 
-    // 卓を変える：/api/restaurant-test/availability を呼ばずに当日の予約と卓から空席（T3）を出す
-    fireEvent.click(screen.getByRole('button', { name: '卓を変える' }))
+    // 卓を変更する：/api/restaurant-test/availability を呼ばずに当日の予約と卓から空席（T3）を出す
+    fireEvent.click(screen.getByRole('button', { name: '卓を変更する' }))
     expect(availabilitySpy).not.toHaveBeenCalled()
     const freeTableBtn = screen.getByRole('button', { name: /T3（4席）/ })
     fireEvent.click(freeTableBtn)
@@ -780,7 +780,7 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     expect(screen.getByText('閲覧のみ')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '予約を入れる' })).toBeNull()
     expect(screen.queryByRole('button', { name: '10秒だけ表示' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '卓を変える' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '卓を変更する' })).toBeNull()
     expect(screen.queryByRole('button', { name: '内容を直す' })).toBeNull()
     expect(screen.queryByRole('button', { name: /取消/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /席に案内/ })).toBeNull()
