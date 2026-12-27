@@ -40,7 +40,7 @@
 }
 
 .month {
-  max-width: 200px;
+  width: min(var(--tpl-stamp-month-w), 100%);
 }
 
 .earn {

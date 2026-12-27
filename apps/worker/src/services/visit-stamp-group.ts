@@ -142,7 +142,7 @@ export async function saveStoreRules(db: D1Database, tenantId: string, accountId
   validateStoreRules(settings, rules, JSON.parse(card.group_policy_json!));
   // ゴールの特典は統括が決める。店だけの特典は、ゴールより前のマスだけ。
   if (rules.rewards.some(reward => reward.stamps >= settings.slotCount!)) throw new StampError('店だけの特典は、ゴールより前のマスに付けてください', 400, ['settings']);
-  // 統括が同時に範囲を変えた・店を外した時は、古い範囲のまま保存しない。
+  // 統括が同時に範囲や店を変えている時は、古い範囲のまま保存しない。
   const saved = await db.prepare(`UPDATE visit_stamp_group_stores SET rules_json=?,version=version+1,updated_at=datetime('now') WHERE line_account_id=? AND version=? AND card_id=?
     AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND is_current=1 AND version=?)`).bind(JSON.stringify(rules), accountId, expectedVersion, store.card_id, card.id, card.version).run();
   if (!saved.meta.changes) throw new StampError(UPDATED, 409);

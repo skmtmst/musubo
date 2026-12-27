@@ -158,7 +158,8 @@
         "/staff/new",
         "/updates",
         "/webhooks/ai-log",
-        "/settings/ai-connect"
+        "/settings/ai-connect",
+        "/hq/visit-stamps"
       ],
       [
         "/booking/bookings?range=all",
@@ -231,7 +232,8 @@
         "/support",
         "/users",
         "/webhooks/edit",
-        "/ai-input"
+        "/ai-input",
+        "/hq/visit-stamps/edit"
       ],
       [
         "/auto-replies/edit",

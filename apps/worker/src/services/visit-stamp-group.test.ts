@@ -183,7 +183,7 @@ describe('店の出入り', () => {
     expect(await hasLeftoverRewards(f.db, old, 'm1', 'main')).toBe(false);
     expect((await open(id, 'm1', 'main')).progress).toBe(2);
   });
-  it('外した店は前のカードに戻り、数は共通カードに残る。また加わると、その間の分だけ移る', async () => {
+  it('共通カードから外れた店は前のカードに戻り、数は共通カードに残る。また加わると、その間の分だけ移る', async () => {
     const old = await storeCard('main'); await push(old, 'm1', 'main', 10); await use(old, 'm1', 'main', 'goal'); await push(old, 'm1', 'main', 4);
     const { id } = await group(); await open(id, 'm1', 'main');
     await group({ expectedVersion: 1, stores: stores('cafe') }, id);

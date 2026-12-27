@@ -102,7 +102,6 @@ function Screen() {
     isMilestoneRule: true, tierAt, tierMode: (chain?.length ?? 0) > 1 || choosesNextTier(settings, nextTierId), nextTierId, nextCards: [] as VisitStampCard[],
     uploadImage: async file => {
       const turn = ++imageTurn.current
-      if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 3 * 1024 * 1024 || !file.size) { notifyToast('背景画像はJPG・PNG、3MBまでです。', { tone: 'error' }); return }
       setImageBusy(true)
       try {
         const result = await api.uploads.image(file)
@@ -126,7 +125,7 @@ function Screen() {
     lock.current = true; setSaving(true); setRefusal('')
     try {
       const joined = joinedIds.map(accountId => ({ accountId, transferMode: draft.stores[accountId] }))
-      // 外した店だけを指していた特典は、外した店を除く。1店も残らない特典は、そのままだと保存できないので理由を出す。
+      // 店を外す時は、特典の使える店からも除く。1店も残らない特典は、そのままだと保存できないので理由を出す。
       const rewards = settings.rewards.map(reward => reward.accountIds ? { ...reward, accountIds: reward.accountIds.filter(accountId => joinedIds.includes(accountId)) } : reward)
       const homeless = rewards.find(reward => reward.accountIds && !reward.accountIds.length)
       if (homeless) { setRefusal(`特典「${homeless.name}」を使える店がなくなります。先に、特典の使える店を変えてください。`); return false }

@@ -70,11 +70,11 @@ export function SwitchCardDialog({ store, to, onClose, onConfirm }: { store: { n
       <div className={styles.dialogBody}>
         <p className={styles.subWrap}>{`${store?.name ?? ''}のお客さまのカードが「${to}」に替わります。いま貼っている店頭のQRは、そのまま使えます。`}</p>
         <div className={styles.field}><span className={styles.label}>{`いままでの数（${formatNumber(store?.people ?? 0)}人）`}</span>
-          <div className={styles.radio} role="radiogroup" aria-label="いままでの数">
+          <fieldset className={styles.radio} aria-label="いままでの数">
             <Radio name="stamp-move" checked={move} onChange={() => setMove(true)}>共通のカードへ移す</Radio>
             {move ? <span className={group.moveNote}>使い終わった特典も引き継ぎます。同じ個数の特典を、二度は使えません。</span> : null}
             <Radio name="stamp-move" checked={!move} onChange={() => setMove(false)}>移さず、0個から始める</Radio>
-          </div>
+          </fieldset>
         </div>
       </div>
     </EditorSurface>
