@@ -148,6 +148,8 @@ export default function VisitStamps() {
   const [redemption, setRedemption] = useState<(VisitStampRedemption & { shownAt: Date }) | null>(null);
   const [used, setUsed] = useState<{ at: Date; balance: number | null; staffName: string } | null>(null);
   const loadSequence = useRef(0);
+  const currentView = useRef(view);
+  currentView.current = view;
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -214,7 +216,7 @@ export default function VisitStamps() {
   /* カードへ戻ったら、見せていた特典と使った結果を片づける。端末の戻る・進むで古い画面の番地へ入ってもカードを出す。 */
   useEffect(() => { if (view === 'card') { setRedemption(null); setUsed(null); } }, [view]);
   useEffect(() => {
-    if ((view === 'show' && !redemption) || (view === 'used' && !(redemption && used))) setView('card', { replace: true });
+    if ((view === 'show' && (!redemption || used)) || (view === 'used' && !(redemption && used))) setView('card', { replace: true });
   }, [view, redemption, used, setView]);
 
   const milestone = entry ? isMilestoneWallet(entry.wallet) : false;
@@ -264,7 +266,7 @@ export default function VisitStamps() {
   const { card, wallet } = entry;
   const count = total(card);
 
-  if (view === 'show' && redemption) {
+  if (view === 'show' && redemption && !used) {
     return (
       <ShowReward
         redemption={redemption}
@@ -277,7 +279,8 @@ export default function VisitStamps() {
           setRedemption(redemption);
           setPicked('');
           setStale(true);
-          setView('used', { replace: true });
+          /* 送っている間に端末の戻るでカードへ戻っていたら、カードの履歴を残して完了画面を足す。 */
+          setView('used', { replace: currentView.current === 'show' });
           if (milestone) { void load(true); return; }
           const sequence = ++loadSequence.current;
           void visitStampsApi.card(accountId, result.data.nextCardId ?? card.id).catch(() => null).then((fresh) => {

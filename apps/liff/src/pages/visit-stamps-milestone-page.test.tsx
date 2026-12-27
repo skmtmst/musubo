@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fx = vi.hoisted(() => ({ cards: vi.fn(), card: vi.fn(), showReward: vi.fn(), useReward: vi.fn() }));
 const mx = vi.hoisted(() => ({ issues: vi.fn() }));
@@ -144,6 +144,28 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
       await offer();
       await use();
       for (const step of [-1, -1, -1, 1, 1, 1]) {
+        device.go(step);
+        expect(await screen.findByRole('button', { name: MILESTONE_SHOW })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: '使用済みにする' })).toBeNull();
+        expect(screen.queryByText(MILESTONE_USED_TITLE)).toBeNull();
+      }
+    } finally { device.restore(); }
+  });
+
+  it('使用済みを送っている間に端末の戻るを押しても、完了画面を出し、そこから戻る・進むで提示画面を出さない', async () => {
+    const device = deviceHistory();
+    try {
+      render(<VisitStamps />);
+      await offer();
+      let finish: (value: unknown) => void = () => {};
+      fx.useReward.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      fireEvent.change(await screen.findByLabelText(/暗証番号/), { target: { value: '1234' } });
+      fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+      device.go(-1);
+      expect(await screen.findByRole('button', { name: MILESTONE_SHOW })).toBeTruthy();
+      await act(async () => { finish({ success: true, data: { id: 'red-1', status: 'used', staffId: 's-1', staffName: '田村' } }); });
+      expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+      for (const step of [-1, 1, 1]) {
         device.go(step);
         expect(await screen.findByRole('button', { name: MILESTONE_SHOW })).toBeTruthy();
         expect(screen.queryByRole('button', { name: '使用済みにする' })).toBeNull();
