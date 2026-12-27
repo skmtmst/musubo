@@ -101,3 +101,46 @@
   justify-content: center;
   width: 100%;
 }
+
+/* つなぎ方の手順。番号と文を1行に並べ、URL は文の下に置く。 */
+.stepUrl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-6);
+}
+
+/* 設定の「AI とつなぐ」。頼み方の例は、言葉と行き先を1行に並べ、狭い時だけ折り返す。 */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0 var(--space-10);
+  list-style: none;
+}
+
+.example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  color: var(--color-ink-secondary);
+}
+
+.exampleWords {
+  color: var(--color-ink);
+  font-weight: var(--font-weight-bold);
+}
+
+@container v8-page (max-width: 640px) {
+  .exampleWords { flex: 1 0 100%; }
+  .exampleArrow { display: none; }
+}

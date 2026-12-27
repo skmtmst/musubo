@@ -6,6 +6,7 @@ import {Hono} from 'hono';
 import type { Env } from '../worker-env.js';
 import {sha256Hex} from '../middleware/auth.js';
 import {comparisonPeriod,storeNumbers} from '../services/store-comparison.js';
+import {aiUnauthorized,handleAiRpc} from '../features/ai-connect/index.js';
 export const mcpRpc=new Hono<Env>();
 const tools=[
  {name:'request_broadcast_send',description:'この接続の模擬配信について人の承認を依頼する（実送信しない）'},
@@ -20,7 +21,10 @@ const tools=[
 ];
 mcpRpc.post('/mcp',async c=>{
  c.header('Cache-Control','no-store');
- const token=c.req.header('Authorization')?.match(/^Bearer (mcp_[a-f0-9]{64})$/)?.[1];if(!token)return c.json({error:'unauthorized'},401);
+ const bearer=c.req.header('Authorization');
+ // ログインでつないだ AI の合言葉は別の口で扱う。鍵の接続の道具は使わせない。
+ const signedIn=bearer?.match(/^Bearer (mca_[a-f0-9]{64})$/)?.[1];if(signedIn)return handleAiRpc(c,signedIn);
+ const token=bearer?.match(/^Bearer (mcp_[a-f0-9]{64})$/)?.[1];if(!token)return aiUnauthorized(c);
  const now=new Date().toISOString(),hash=await sha256Hex(token);
  const row=await c.env.DB.prepare(`SELECT m.* FROM mcp_connections m JOIN tenants t ON t.id=m.organization_id JOIN staff_members s ON s.id=m.created_by AND s.tenant_id=m.organization_id WHERE m.status='active' AND julianday(m.expires_at)>julianday(?) AND (m.key_hash=? OR m.previous_key_hash=? AND julianday(m.previous_key_expires_at)>julianday(?)) AND t.status='active' AND s.is_active=1 AND s.role='owner' AND (m.level='read' OR s.access_level='full')`).bind(now,hash,hash,now).first<{id:string;organization_id:string;account_ids_json:string;level:string;created_by:string}>();if(!row)return c.json({error:'unauthorized'},401);
  const size=Number(c.req.header('content-length')??0);if(size>16384)return c.json({error:'body_too_large'},413);

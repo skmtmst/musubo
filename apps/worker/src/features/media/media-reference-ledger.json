@@ -150,6 +150,9 @@
   "account_email_messages": {
    "history": [
     "body_text"
+   ],
+   "notMedia": [
+    "message_id"
    ]
   },
   "account_email_reads": {
@@ -1158,6 +1161,11 @@
   "manual_links": {
    "notMedia": [
     "url"
+   ]
+  },
+  "ai_inputs": {
+   "notMedia": [
+    "items_json"
    ]
   },
   "mcp_connections": {

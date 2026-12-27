@@ -63,6 +63,7 @@ export const SCHEDULED_JOB_CODES = Object.freeze({
   'NEN rich menu jobs': 'nen_rich_menu_jobs',
   'rich menu daily reconcile': 'rich_menu_daily_reconcile',
   'support email sync': 'support_email_sync',
+  'store mail': 'store_mail',
   'restaurant hold expiry': 'restaurant_hold_expiry',
   'restaurant delivery intake sync': 'restaurant_delivery_intake_sync',
   'google business resync': 'google_business_resync',

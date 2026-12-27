@@ -6,7 +6,7 @@ export type InboxChannelFilter = InboxChannel | 'all';
 export type InboxConversationTarget =
   | { channel: 'line'; lineAccountId: string | null; friendId: string }
   | { channel: 'instagram'; lineAccountId: string; friendId: string; instagramId: string; instagramUsername: string | null }
-  | { channel: 'email'; lineAccountId: string; emailSource: 'account'; threadId: string; connectionId: string; canReply: false };
+  | { channel: 'email'; lineAccountId: string; emailSource: 'account'; threadId: string; connectionId: string; canReply: boolean };
 
 export interface InboxChannelCounts { all: number; reply: number; overdue: number }
 export interface InboxQuickCounts extends InboxChannelCounts {

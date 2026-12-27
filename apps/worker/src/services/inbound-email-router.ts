@@ -2,7 +2,8 @@ import { logger } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
 import { restaurantTestEnabled } from '../lib/environment-features.js';
 import { isRestaurantIntakeRecipient, receiveRestaurantIntakeEmail } from './restaurant-email-intake.js';
-import { accountEmailPrefix, receiveAccountEmail } from './account-email-inbound.js';
+import { accountEmailPrefix } from '../features/store-mail/index.js';
+import { receiveAccountEmail } from './account-email-inbound.js';
 import { receiveSupportEmail } from './support-email.js';
 
 type InboundEmailHandlers = {

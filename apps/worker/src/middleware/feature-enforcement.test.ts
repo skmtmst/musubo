@@ -130,6 +130,16 @@ describe('featureEnforcementMiddleware', () => {
     expect(routeClassification(path, method)).toEqual({ kind: 'feature', featureId: 'external_integrations' });
   });
 
+  test('AI の連携は外部連携（Webhook）がオフの店でも使え、鍵の接続は見る・止めるだけを残す', () => {
+    for (const [path, method] of [
+      ['/api/ai-connect/connections', 'GET'], ['/api/ai-connect/logs', 'GET'], ['/api/ai-connect/approve', 'POST'], ['/api/ai-connect/connections/c1/stop', 'POST'],
+      ['/api/mcp-connections', 'GET'], ['/api/mcp-connections/logs', 'GET'], ['/api/mcp-connections/c1/stop', 'POST'],
+    ] as const) expect(routeClassification(path, method), `${method} ${path}`).toMatchObject({ kind: 'core' });
+    for (const [path, method] of [['/api/mcp-connections', 'POST'], ['/api/mcp-connections/c1/rotate', 'POST'], ['/api/webhooks', 'GET']] as const) {
+      expect(routeClassification(path, method), `${method} ${path}`).toEqual({ kind: 'feature', featureId: 'external_integrations' });
+    }
+  });
+
   test('SNS接続一覧の設定扱いはGETの完全一致だけに限定する', () => {
     expect(routeClassification('/api/instagram/connections', 'GET')).toMatchObject({ kind: 'core' });
     expect(routeClassification('/api/restaurant-test/google/connections', 'GET')).toMatchObject({ kind: 'core' });

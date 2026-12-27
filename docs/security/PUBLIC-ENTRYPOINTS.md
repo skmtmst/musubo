@@ -8,7 +8,7 @@ EC自動LINEの結果不明確認（`GET /api/ec/auto-line/live/unknown`・`POST
 
 ## 数え方と限界
 
-WorkerのHono実登録にある管理認証の外の入口は **223経路**（メソッド＋パステンプレート、ALLを含む）。下の表に全件を載せた。10-16 19:23の続きで今回の取り直し2経路だけを追記（173＋2）。10-17のAPI列車の取り込みで、追加された7経路だけを追記（175＋7）。10-17の列車42で統合後の実登録と照合し、不足していた19経路を追記した（182＋19）。既存行の全入力組合せを再監査したという意味ではない。`route-guard-coverage.test.ts` が構文の一覧を実登録と照合し、`public-entrypoints.security.test.ts` がこの表との不足/余分を検出する。数は機能数や脆弱性数ではない。一般のstatic assetとSPA fallbackは末尾で別に数える。 10-19 P02で店の写真の公開取得1経路を追記（201＋1）。認証の許可範囲は変更しない。 10-19にチャネル別LINE Webhookを追加（202＋1）。10-21に本人確認済みのクリック遷移資格発行を追加（203＋1）。10-31にF1の公開フォーム画像1経路を追加（204＋1）。10-31に本人の月謝契約の閲覧1経路を追加（205＋1）。10-31にStripeのConnect試験の共通の受け口1経路を追加（206＋1）。同日の実登録との照合で、本線から掲載漏れだったパスキー確認2経路・イベント一覧1経路を追記（207＋3、認証範囲の変更なし）。11-28に料理メニューLIFFと写真の2経路を追記（211＋2）。12-26に来店スタンプのLIFFの発行カード一覧・処理の状態・処理の続きの3経路を追記（220＋3、LINE本人と所属の照合は既存のスタンプの経路と同じ）。
+WorkerのHono実登録にある管理認証の外の入口は **230経路**（メソッド＋パステンプレート、ALLを含む）。下の表に全件を載せた。10-16 19:23の続きで今回の取り直し2経路だけを追記（173＋2）。10-17のAPI列車の取り込みで、追加された7経路だけを追記（175＋7）。10-17の列車42で統合後の実登録と照合し、不足していた19経路を追記した（182＋19）。既存行の全入力組合せを再監査したという意味ではない。`route-guard-coverage.test.ts` が構文の一覧を実登録と照合し、`public-entrypoints.security.test.ts` がこの表との不足/余分を検出する。数は機能数や脆弱性数ではない。一般のstatic assetとSPA fallbackは末尾で別に数える。 10-19 P02で店の写真の公開取得1経路を追記（201＋1）。認証の許可範囲は変更しない。 10-19にチャネル別LINE Webhookを追加（202＋1）。10-21に本人確認済みのクリック遷移資格発行を追加（203＋1）。10-31にF1の公開フォーム画像1経路を追加（204＋1）。10-31に本人の月謝契約の閲覧1経路を追加（205＋1）。10-31にStripeのConnect試験の共通の受け口1経路を追加（206＋1）。同日の実登録との照合で、本線から掲載漏れだったパスキー確認2経路・イベント一覧1経路を追記（207＋3、認証範囲の変更なし）。11-28に料理メニューLIFFと写真の2経路を追記（211＋2）。12-26に来店スタンプのLIFFの発行カード一覧・処理の状態・処理の続きの3経路を追記（220＋3、LINE本人と所属の照合は既存のスタンプの経路と同じ）。12-26に外のAIのログイン接続7経路を追記（223＋7）。
 
 「全経路を列挙」と「すべての入力で安全を確認」は別。表の本人確認・期限はコードの方式で、実配備の設定や全資源ID×本人の組合せはS07/S15の未完を維持する。URLの実値・query・顧客情報は記録しない。
 
@@ -25,7 +25,7 @@ WorkerのHono実登録にある管理認証の外の入口は **223経路**（�
 
 共通の回数制限：`middleware/rate-limit.ts`。認証・upload等には `sensitive-rate-limit.ts` の共有D1枠もある。下のIPの上限は単一実行環境の1分窓（特記を除く）。IPを分散した取得を止めるものではなく、本番WAFの確認はS43。
 
-## 全220経路
+## 全227経路
 
 | メソッド・経路 | IDの形・推測への耐性 | 回数の制限 | 返す個人情報/確認する人 | 期限 | 根拠のファイル |
 | --- | --- | --- | --- | --- | --- |
@@ -271,6 +271,13 @@ WorkerのHono実登録にある管理認証の外の入口は **223経路**（�
 | `POST /api/liff/hq-form-tests/:id/submit` | 同上。試験票を確認し、入力は100,000文字以内 | 共通IP枠 | 入力の妥当性だけ返す。回答・配信・操作イベントを保存しない。試験票なしは404 | 発行から24時間。取消等も上と同じ | `apps/worker/src/routes/hq-form-tests.ts`、`apps/worker/src/services/hq-templates/form-test.ts` |
 | `GET /api/liff/notification-preferences` | 店IDは秘密ではない。店のLINE LoginチャネルでID tokenを確認して本人を確定 | 共通IP枠 | 本人の目的別の受取状態・版・更新時刻のみ。別人/別店・停止した店/統括は拒否。no-store | LINE tokenの期限。設定は保存され、URL単独に取得権限はない | `apps/worker/src/routes/liff-notification-preferences.ts` |
 | `PUT /api/liff/notification-preferences/:purpose` | 上と同じ。目的は固定2種類、版の一致が必要 | 共通IP枠 | 本人の設定のみ変更して返す。状態の未記録を同意済みにしない | LINE tokenの期限。古い版は409 | `apps/worker/src/routes/liff-notification-preferences.ts` |
+| `GET /.well-known/oauth-authorization-server` | 固定パス | IP 3,000/分 | つなぎ方の公開情報（URLと対応方式）だけ。個人情報・店の情報は返さない | 期限なし。公開メタデータ | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `GET /.well-known/oauth-authorization-server/mcp` | 固定パス | IP 3,000/分 | つなぎ方の公開情報（URLと対応方式）だけ。個人情報・店の情報は返さない | 期限なし。公開メタデータ | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `GET /.well-known/oauth-protected-resource` | 固定パス | IP 3,000/分 | つなぎ方の公開情報（URLと対応方式）だけ。個人情報・店の情報は返さない | 期限なし。公開メタデータ | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `GET /.well-known/oauth-protected-resource/mcp` | 固定パス | IP 3,000/分 | つなぎ方の公開情報（URLと対応方式）だけ。個人情報・店の情報は返さない | 期限なし。公開メタデータ | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `GET /oauth/ai/authorize` | 固定パス。戻り先は許したAIのアプリだけ、PKCE必須 | IP 100/分 | 何も許可しない。申し込みの形を見て管理画面の確かめの画面へ302で渡し、許可はログイン中のオーナーが本人確認のうえで出す。no-store・no-referrer | 申し込み自体は保存しない | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `POST /oauth/ai/register` | 固定パス。client_idは戻り先から決まり、秘密ではない | IP 100/分 | 保存しない。許したAIのアプリの戻り先だけを受け、個人情報は返さない | 期限なし。何も残さない | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `POST /oauth/ai/token` | 1回だけ使える合言葉または更新用の合言葉。DBにはハッシュだけを残す | IP 100/分 | client_id・戻り先・PKCEを照合し、合えばアクセス用と更新用の合言葉だけを返す。個人情報は返さない。no-store | 最初の合言葉は1分、アクセス用は1時間、更新用はつないだ時に選んだ30〜365日まで | `apps/worker/src/routes/ai-connect-oauth.ts` |
 
 ## 再確認
 
