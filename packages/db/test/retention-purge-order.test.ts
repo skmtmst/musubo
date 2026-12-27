@@ -73,8 +73,33 @@ describe('削除の順番を外部キーから作る', () => {
   });
 
   it('消してはいけない仕掛けのある表は、親の連鎖で消えない（親より先に消し、輪の切り方にも使わない）', () => {
-    const guarded = new Set((sqlite.prepare("SELECT DISTINCT tbl_name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%tenant_purge_guard%'").all() as Array<{ tbl_name: string }>).map((row) => row.tbl_name));
+    const deleteHeader = /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[^\s]+)\s+(?:BEFORE|AFTER)\s+DELETE\b/i;
+    const guarded = new Set((sqlite.prepare("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%tenant_purge_guard%'").all() as Array<{ tbl_name: string; sql: string }>)
+      .filter(row => deleteHeader.test(row.sql)).map(row => row.tbl_name));
     expect(guarded.size).toBeGreaterThan(10);
+    expect([...guarded].sort()).toEqual([
+      'action_score_rule_versions',
+      'analytics_funnel_versions',
+      'analytics_saved_analysis_versions',
+      'auto_reply_versions',
+      'automation_versions',
+      'common_action_binding_migration_events',
+      'common_action_versions',
+      'conversion_points',
+      'friend_add_routing_versions',
+      'friend_add_rule_versions',
+      'hq_template_distribution_results',
+      'hq_template_distribution_runs',
+      'hq_template_owned_r2_keys',
+      'hq_templates',
+      'mileage_redemption_attempts',
+      'mileage_redemption_step_deliveries',
+      'mileage_redemptions',
+      'mileage_reward_versions',
+      'reminder_version_steps',
+      'reminder_versions',
+      'scenario_versions',
+    ]);
     const order = purgeTablesChildFirst();
     const at = new Map(order.map((table, index) => [table, index]));
     const wrong = schemaEdges
