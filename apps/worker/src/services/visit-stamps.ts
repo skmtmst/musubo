@@ -20,6 +20,7 @@ export {ensureMilestoneSlotCount,switchStampProgramToMilestone,upgradeLegacyStam
 import {stampIssueContext} from './visit-stamp-issues.js';
 import {processGroupStampTransfers} from './visit-stamp-group-transfer.js';
 import {stampRewardsAt} from './visit-stamp-group-read.js';
+import { visitMarksStatement, type VisitMark } from './visit-stamp-group-holder.js';
 import {stampCardsForVisit} from './visit-stamp-group-visit.js';
 import {milestoneStampWallet,grantMilestoneStamps,stampTransferBusy,advanceStampTransfer} from './visit-stamp-awards.js';
 import {offerMilestoneReward,useMilestoneReward} from './visit-stamp-rewards.js';
@@ -495,8 +496,10 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   // 業種の表示型にかかわらず、予約完了を有効な来店カードへつなぐ。
   const guard=stampVisitWriteGuard(kind,visit);
   const key=kind+':'+id;
-  const linked=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=? AND c.is_current=1`).bind(visit.account_id).all<CardRow>()).results;
-  const {cards,place}=await stampCardsForVisit(db,linked,visit.account_id,visit.friend_id,key,!!visit.visited);
+  const [linked,marks]=await db.batch<Record<string,unknown>>([
+    db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=? AND c.is_current=1`).bind(visit.account_id),
+    visitMarksStatement(db,key,visit.account_id)]);
+  const {cards,place}=await stampCardsForVisit(db,linked.results as unknown as CardRow[],visit.account_id,visit.friend_id,marks.results as unknown as VisitMark[],!!visit.visited);
   const handled=new Set<string>();
   for(const card of cards) {
     const cardState=card.reward_rule==='milestone'?null:await readStampVisitCardState(db,card.id,visit.friend_id,visit.account_id,key);

@@ -12,6 +12,7 @@ import LinePreview from '@/components/shared/line-preview'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { SaveConflictBand, isSaveConflict } from '@/components/shared/save-conflict'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { SettingRows, type SettingRow } from '@/components/shared/setting-rows'
 import StickyBar from '@/components/shared/sticky-bar'
 import { Tabs } from '@/components/shared/tabs'
@@ -68,6 +69,7 @@ function Screen() {
   const [issue, setIssue] = useState<{ field: StampSettingField; message: string } | null>(null), [refusal, setRefusal] = useState(''), [stale, setStale] = useState(false), [storesError, setStoresError] = useState('')
   const [saving, setSaving] = useState(false), [imageBusy, setImageBusy] = useState(false), [rewardEdit, setRewardEdit] = useState<VisitStampReward | 'new' | null>(null)
   const [adding, setAdding] = useState<NamedStore | null>(null), [removing, setRemoving] = useState<NamedStore | null>(null), [slotAsk, setSlotAsk] = useState(false)
+  const saveErrors = useSaveFormErrors()
   const alive = useRef(true), lock = useRef(false), imageTurn = useRef(0), loadTurn = useRef(0), madeTier = useRef<string | null>(null)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
@@ -148,7 +150,7 @@ function Screen() {
     } catch (reason) {
       // ほかの人が先に保存した時は、窓を閉じて、読み直すボタンを出す。
       if (alive.current && isSaveConflict(reason) && reasonOf(reason, '').startsWith('カードが更新されました')) { setPart(null); setStale(true) }
-      else if (alive.current) setRefusal(reasonOf(reason, '保存できたか確かめられませんでした。画面を読み直して、内容を確かめてください。'))
+      else if (alive.current && !saveErrors.capture(reason)) setRefusal(reasonOf(reason, '保存できたか確かめられませんでした。画面を読み直して、内容を確かめてください。'))
       return false
     } finally { lock.current = false; if (alive.current) setSaving(false) }
   }
@@ -191,7 +193,7 @@ function Screen() {
     confirmDisabled: imageBusy, confirmDisabledReason: imageBusy ? '画像を登録しています' : undefined }
   const tabHref = (tab?: 'stats') => `${LIST}/edit?${new URLSearchParams({ id: id ?? '', ...(tab ? { tab } : {}) })}`
   return (
-    <PageFrame kind="visit-stamps" hasFooter={!card}>
+    <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" hasFooter={!card}>
       <PageHeading headingSize="regular" title={title} statusNote={card ? undefined : <FormSaveStatus dirty={dirty} />}
         help="グループのどの店でも、ためて使えるスタンプカードです。名前・見た目・特典・期限はここで決め、たまり方は店ごとに決めます。変えたい行を押してください。" />
       {card ? <div className={tpl.tabs} data-template-region="tabs"><Tabs label="共通カードの表示" items={[{ label: 'カードの設定', href: tabHref(), current: !statsTab }, { label: '店ごとの数', href: tabHref('stats'), current: statsTab }]} /></div> : null}
@@ -230,7 +232,7 @@ function Screen() {
           actions={<><Button disabled={saving} onClick={() => router.push(LIST)}>キャンセル</Button><Button variant="primary" disabled={saving || imageBusy} disabledReason={imageBusy ? '画像を登録しています' : undefined} busy={saving} busyLabel="処理中…" onClick={() => void save()}><Check size={16} aria-hidden="true" />このカードを始める</Button></>} />
       ) : null}
       <UnsavedLeaveDialog busy={saving} open={leaveTarget !== null} subject="保存していない共通カードの設定" onCancel={cancelLeave} onConfirm={confirmLeave} />
-    </PageFrame>
+    </PageFrame></SaveErrorScope>
   )
 }
 

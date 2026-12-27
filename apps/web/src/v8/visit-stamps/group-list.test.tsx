@@ -24,6 +24,16 @@ it('カードの店・人数・今月の数を出す', async () => {
   expect(await screen.findByText('本館・カフェ')).toBeTruthy()
   for (const text of ['1,512人', '249個', '8件']) expect(screen.getByText(text)).toBeTruthy()
 })
+it('状態の列は、止めたカードがある時だけ出す', async () => {
+  const view = render(<GroupStampListV8 />)
+  await screen.findByText('本館・カフェ')
+  expect(screen.queryByRole('columnheader', { name: '状態' })).toBeNull()
+  view.unmount()
+  api.list.mockResolvedValue({ success: true, data: [card, { ...card, id: 'h', name: '止めたカード', active: false }] })
+  render(<GroupStampListV8 />)
+  expect(await screen.findByRole('columnheader', { name: '状態' })).toBeTruthy()
+  expect(screen.getAllByText('停止中')).toHaveLength(1)
+})
 it('まだ無い時は、作るボタンを1つだけ出す', async () => {
   api.list.mockResolvedValue({ success: true, data: [] })
   render(<GroupStampListV8 />)

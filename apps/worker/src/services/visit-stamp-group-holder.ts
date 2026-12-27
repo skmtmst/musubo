@@ -12,10 +12,13 @@ export async function holderPlaceInGroup(db: D1Database, card: CardRow, holderKe
     .bind(program.id, stampSeriesId(program), holderKey, preferred).first<HolderPlace>();
 }
 
+export interface VisitMark { series: string; friend_id: string; grouped: number }
+/** この来店が、すでに付いているカード。来店を付けるカードと同じ往復で読む。 */
+export const visitMarksStatement = (db: D1Database, visitKey: string, accountId: string) => db.prepare(`SELECT DISTINCT COALESCE(c.series_id,c.id) AS series,e.friend_id,c.group_policy_json IS NOT NULL AS grouped
+  FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id WHERE e.visit_key=? AND e.line_account_id=? AND e.kind='visit'`).bind(visitKey, accountId);
+
 /** すでに付いた来店の押印から、付いたカードと、そのカードを今読める友だちと店を引く。 */
-export async function markedVisitPlace(db: D1Database, visitKey: string, accountId: string, friendId: string): Promise<{ cards: CardRow[]; place: HolderPlace } | null> {
-  const marks = (await db.prepare(`SELECT DISTINCT COALESCE(c.series_id,c.id) AS series,e.friend_id FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id
-    WHERE e.visit_key=? AND e.line_account_id=? AND e.kind='visit'`).bind(visitKey, accountId).all<{ series: string; friend_id: string }>()).results;
+export async function markedVisitPlace(db: D1Database, marks: VisitMark[], accountId: string, friendId: string): Promise<{ cards: CardRow[]; place: HolderPlace } | null> {
   if (!marks.length) return null;
   const cards: CardRow[] = [];
   let place: HolderPlace = { friendId, accountId };
