@@ -12,8 +12,8 @@
 
 .month p { margin: 0; }
 .monthHead { display: flex; align-items: center; gap: var(--space-8); white-space: nowrap; }
-.monthBase, .monthPay { color: var(--color-ink-secondary); }
-.reward { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.monthBase, .monthPay { font-size: var(--text-caption); color: var(--color-ink-secondary); }
+.reward { font-size: var(--text-caption); font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .monthActions { display: flex; justify-content: flex-end; gap: var(--space-8); }
 
 .line {

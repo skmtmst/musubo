@@ -8,7 +8,7 @@ import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
 import Radio, { RadioGroup } from '@/components/shared/radio'
-import Select from '@/components/shared/select'
+import EntitySelect from '@/components/shared/entity-select'
 import { TextField } from '@/components/shared/text-field'
 import styles from '@/v8/agency/agency.module.css'
 import { type RewardRate, type AgencyInfo, type RewardChange, type RewardMonth, dayWord, monthWord, yen } from '@/v8/agency/public/kit/index'
@@ -74,7 +74,7 @@ export function AgencyAssignDialog({ tenantName, current, agencies, onSave, onCl
   const save = useSave(() => onSave({ agencyId: agency || null, reason: reason.trim(), told }))
   return <Dialog open title="代理店を変える" description={tenantName} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel="変更する" onCancel={onClose} {...save}
     confirmDisabled={agency === current || !reason.trim() || Boolean(agency && !told)} confirmDisabledReason={agency === current ? '別の代理店を選んでください' : !reason.trim() ? '変える理由を入れてください' : 'お店に話してから、印を付けてください'}>
-    <Field label="代理店" required><Select aria-label="代理店" size="full" value={agency} onChange={setAgency} options={[{ value: '', label: '代理店なし' }, ...agencies.map((row) => ({ value: row.id, label: row.name }))]} /></Field>
+    <Field label="代理店" required><EntitySelect aria-label="代理店" noun="代理店" size="full" value={agency} onChange={setAgency} options={[{ value: '', label: '代理店なし' }, ...agencies.map((row) => ({ value: row.id, label: row.name }))]} /></Field>
     <Field label="変える理由" required note="運営の操作の記録に残ります。"><TextField aria-label="変える理由" value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></Field>
     {agency ? <Checkbox checked={told} onCheckedChange={setTold}>代理店に会社名・契約の状況・お支払い額が伝わることを、お店に話しました</Checkbox> : null}
     <Notice tone="info">次の月の入金から、新しい代理店の報酬になります。今月までの分は、前の代理店のままです。</Notice>
