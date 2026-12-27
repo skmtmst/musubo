@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '@/lib/api'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { setCsrfToken } from '@/lib/api/transport/session'
+import { readStaffIdentity } from '@/lib/staff-identity-state'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AffiliateShell } from './frame'
@@ -54,6 +56,7 @@ const PERIOD = { periodFrom: '2026-10-01T00:00:00.000Z', periodTo: '2026-10-31T1
 const person = { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', amount: 1000, grossAmount: 1000, deduction: 0, conversionCount: 1, bankProfileRegistered: true }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
   Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true })
@@ -76,6 +79,7 @@ beforeEach(() => {
       return json(previewBody())
     }
     if (pathname === '/api/affiliate-payments') return json({ success: true, data: [] })
+    if (pathname === '/api/staff/me') return json({ success: true, data: readStaffIdentity() ?? { id: 'staff-fixture', name: '本人', role: 'owner', permissionKeys: [] } })
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return server.statement ? server.statement() : json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header }); return server.close() }
@@ -90,14 +94,15 @@ beforeEach(() => {
 afterEach(async () => {
   for (const release of server.heldPreviews) release(json(previewBody()))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  cleanup(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); forgetPaymentConfirmMemory(); sessionStorage.clear()
+  cleanup(); verifiedStaffRole(null); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); forgetPaymentConfirmMemory(); sessionStorage.clear()
 })
 
 const onConfirmed = vi.fn()
 const onClose = vi.fn()
+const onShowSettled = vi.fn()
 async function openConfirm() {
-  onConfirmed.mockReset(); onClose.mockReset()
-  render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={onClose} onConfirmed={onConfirmed} />)
+  onConfirmed.mockReset(); onClose.mockReset(); onShowSettled.mockReset()
+  render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={onClose} onConfirmed={onConfirmed} onShowSettled={onShowSettled} />)
   return screen.findByRole('button', { name: /¥1,000 で確定する/ })
 }
 const missing = /先に送った確定の記録は、まだ見つかりません（処理中のことがあります）/
@@ -115,7 +120,7 @@ function settleButLose(over: Partial<Settled> = {}) {
   return lost()
 }
 function renderConfirm(accountId = 'acc-1') {
-  const props = { target: { id: 'aff-1', name: '山田太郎' }, settlement: null, periodTo: null, onClose, onConfirmed }
+  const props = { target: { id: 'aff-1', name: '山田太郎' }, settlement: null, periodTo: null, onClose, onConfirmed, onShowSettled }
   const view = render(<AffiliatePaymentConfirmDialog {...props} accountId={accountId} />)
   return { ...view, move: (next: string) => view.rerender(<AffiliatePaymentConfirmDialog {...props} accountId={next} />) }
 }
@@ -166,7 +171,7 @@ it.each(reopened)('確定が済んで報酬が0件になっても、%s開き直�
   noConfirm()
   server.recordsDown = false
   fireEvent.click(button)
-  await screen.findByText(/先に送った支払いは、すでに確定済みでした（¥1,000・1件・.*）。支払明細とLINEの知らせは出ていません。まだこの画面からは出せません/)
+  await screen.findByText(/先に送った支払いは、すでに確定済みでした（¥1,000・1件・.*）。\s*支払明細とLINEの知らせは出ていません。「確定した支払いを見る」から出せます/)
   noConfirm()
   expect(screen.queryByRole('button', { name: '確定できたか確かめる' })).toBeNull()
   expect(server.confirms).toHaveLength(1)
@@ -256,7 +261,7 @@ it('済んでいたという返事の後に記録を読めなければ、明細�
   server.recordsDown = true
   server.confirm = () => { server.left = EMPTY; return json({ success: true, data: { kind: 'duplicate', settlementId: 'stl-9', amount: 3000, conversionCount: 3, closedAt: '2026-10-20T00:00:00.000Z', targetVersion: 'v0' } }) }
   fireEvent.click(button)
-  await screen.findByText(/すでに確定済みでした（¥3,000・3件・.*）。支払明細とLINEの知らせの状態は、確認できませんでした/)
+  await screen.findByText(/すでに確定済みでした（¥3,000・3件・.*）。\s*支払明細とLINEの知らせの状態は、確認できませんでした/)
   expect(document.body.textContent).not.toContain('出ていません')
   expect(server.statements).toHaveLength(0)
 })
@@ -470,7 +475,7 @@ it('窓を開いた後に控えが別の操作に替わっていたら、送ら�
 
 /** 人を替えられる窓。親と同じく、閉じる時は target を null にする。 */
 function renderSwitchable() {
-  const props = { accountId: 'acc-1', settlement: null, periodTo: null, onClose, onConfirmed }
+  const props = { accountId: 'acc-1', settlement: null, periodTo: null, onClose, onConfirmed, onShowSettled }
   const view = render(<AffiliatePaymentConfirmDialog {...props} target={{ id: 'aff-1', name: '山田太郎' }} />)
   return (target: { id: string; name: string } | null) => view.rerender(<AffiliatePaymentConfirmDialog {...props} target={target} />)
 }
@@ -520,7 +525,7 @@ it.each([
 ])('%s後に確定の返事が届いても、明細とLINEへ進まず、前の店に「確定済み・明細はまだ」と残す', async (_name, leave) => {
   let answer!: (response: Response) => void
   server.confirm = () => new Promise<Response>((resolve) => { answer = resolve })
-  onConfirmed.mockReset(); onClose.mockReset()
+  onConfirmed.mockReset(); onClose.mockReset(); onShowSettled.mockReset()
   const view = renderConfirm()
   fireEvent.click(await confirmButton())
   await waitFor(() => expect(server.confirms).toHaveLength(1))
@@ -541,10 +546,40 @@ it.each([
   renderPayment('acc-1')
   await screen.findByText(/山田太郎 への支払いは確定しました。支払明細とLINEの知らせが済んだかは、まだ確かめられていません/)
   fireEvent.click(screen.getByRole('button', { name: '今の状態を確かめる' }))
-  await screen.findByText(/すでに確定済みでした（¥1,000・1件・.*）。支払明細とLINEの知らせは出ていません/)
+  await screen.findByText(/すでに確定済みでした（¥1,000・1件・.*）。\s*支払明細とLINEの知らせは出ていません/)
   expect(server.confirms).toHaveLength(1)
   expect(server.statements).toHaveLength(0)
   await waitFor(() => expect(screen.queryByRole('button', { name: '今の状態を確かめる' })).toBeNull())
+})
+
+it('支払いの一覧から、済んでいた確定を開いて明細の状態を見られ、店を切り替えたら閉じる', async () => {
+  server.confirm = lost
+  fireEvent.click(await openConfirm())
+  await screen.findByText(missing)
+  cleanup()
+  try { settleButLose() } catch { /* 返事だけが途切れた */ }
+  const page = renderPayment('acc-1')
+  fireEvent.click(await recheck())
+  fireEvent.click(await screen.findByRole('button', { name: '確定した支払いを見る' }))
+  const drawer = await screen.findByRole('dialog')
+  await within(drawer).findByText('¥1,000（1 件）')
+  expect(within(drawer).getByText('山田太郎')).toBeTruthy()
+  expect(server.statements).toHaveLength(0)
+  page.move('acc-2')
+  await waitFor(() => expect(screen.queryByText('¥1,000（1 件）')).toBeNull())
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('確定の権限が無い担当者には、一覧の知らせの確かめるボタンも押せない形にする', async () => {
+  fireEvent.click(await openConfirm())
+  await screen.findByText(missing)
+  cleanup()
+  verifiedStaffRole('staff')
+  renderPayment('acc-1')
+  const button = await recheck()
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(button)
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('報酬が0件になって一覧から消えた人も、支払いの一覧と詳細から確かめられる', async () => {
@@ -568,7 +603,7 @@ it('明細の返事が途切れたら、確定は済んだと伝え、確認で�
   server.confirm = created()
   server.statement = lost
   fireEvent.click(await openConfirm())
-  await screen.findByText(/支払いは確定しました（¥1,000・1件）。支払明細とLINEの知らせが済んだかは、確認できませんでした/)
+  await screen.findByText(/支払いは確定しました（¥1,000・1件）。\s*支払明細とLINEの知らせが済んだかは、確認できませんでした/)
   noConfirm()
   server.statement = null
   fireEvent.click(screen.getByRole('button', { name: '明細とLINEの知らせだけをやり直す' }))
@@ -625,11 +660,13 @@ it('確定の窓は、1件ずつの確定で起きることだけを書く', asy
 
 const closeNote = /期間を締められたか、確認できませんでした。/
 function renderPayment(accountId: string) {
-  render(
-    <AffiliateShell.Provider value={{ tab: 'payment', readonly: false, rolePending: false, narrow: false, accountId, accountName: '本店LINE', counts: {}, setCount: () => {}, focusAffiliateId: null } as React.ComponentProps<typeof AffiliateShell.Provider>['value']}>
+  const page = (id: string) => (
+    <AffiliateShell.Provider value={{ tab: 'payment', readonly: false, rolePending: false, narrow: false, accountId: id, accountName: '本店LINE', counts: {}, setCount: () => {}, focusAffiliateId: null } as React.ComponentProps<typeof AffiliateShell.Provider>['value']}>
       <PaymentTab />
-    </AffiliateShell.Provider>,
+    </AffiliateShell.Provider>
   )
+  const view = render(page(accountId))
+  return { move: (next: string) => view.rerender(page(next)) }
 }
 async function openClose() {
   renderPayment('acc-1')

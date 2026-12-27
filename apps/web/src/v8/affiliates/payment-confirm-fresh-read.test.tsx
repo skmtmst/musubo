@@ -24,6 +24,7 @@ beforeEach(() => {
     if (pathname.endsWith('/confirm')) return json({ success: false, code: 'SETTLEMENT_CHANGED', error: 'x' }, 409)
     if (pathname.endsWith('/preview')) return server.hold ? new Promise<Response>((resolve) => { server.held.push(resolve) }) : server.now()
     if (pathname.endsWith('/settlements')) return json({ success: true, data: { items: [], truncated: false } })
+    if (pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-1', name: '本人', role: 'owner', permissionKeys: [] } })
     return json({ success: true, data: { id: 'aff-1' } })
   }))
 })
@@ -34,7 +35,7 @@ afterEach(async () => {
 })
 
 it('対象が変わったと断られた後は、押す前に始まった読み取りの答えを使わない', async () => {
-  render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={() => {}} onConfirmed={() => {}} />)
+  render(<AffiliatePaymentConfirmDialog target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" settlement={null} periodTo={null} onClose={() => {}} onConfirmed={() => {}} onShowSettled={() => {}} />)
   const button = await screen.findByRole('button', { name: /¥1,000 で確定する/ })
   clearApiReadCache()
   server.hold = true

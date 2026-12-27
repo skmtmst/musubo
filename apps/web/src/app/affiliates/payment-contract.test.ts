@@ -2,6 +2,7 @@
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const mocks = vi.hoisted(() => ({
   settlementPreview: vi.fn(),
@@ -118,6 +119,7 @@ const sampleSettlement = {
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   vi.clearAllMocks()
   defaultLedgerIssued.clear()
   mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
@@ -170,6 +172,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  verifiedStaffRole(null)
   cleanup()
 })
 
@@ -256,7 +259,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
 
     fireEvent.click(screen.getByRole('button', { name: /10,000.*確定する/ }))
     await waitFor(() => {
-      expect(document.body.textContent).toMatch(/支払いは確定しました.*支払明細とLINE通知を作れませんでした/)
+      expect(document.body.textContent).toMatch(/支払いは確定しました[\s\S]*支払明細とLINE通知を作れませんでした/)
     })
   })
 })

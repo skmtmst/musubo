@@ -62,7 +62,7 @@ import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-sta
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
-import { inboxChannelsMock } from './inbox-channels-mock.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead } from './mock-settled-payments.mjs'
 import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
@@ -5660,9 +5660,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       },
     }
   }
+  const settledPayments = settledPaymentsRead(pathname); if (settledPayments) return settledPayments
   const affiliatePaymentPreview = /^\/api\/affiliate-payments\/([^/]+)\/preview$/.exec(pathname)
-  if (affiliatePaymentPreview) {
-    const affiliate = AFFILIATES.find((item) => item.id === affiliatePaymentPreview[1]) ?? AFFILIATES[1]
+  if (affiliatePaymentPreview) { const affiliate = AFFILIATES.find((item) => item.id === affiliatePaymentPreview[1]) ?? AFFILIATES[1]
     return {
       success: true,
       data: {
@@ -7469,9 +7469,9 @@ const server = createServer((req, res) => {
       res.writeHead(201).end(JSON.stringify({ success: true, data: AFFILIATE_PAYOUT_BATCH }))
       return
     }
-    if (method === 'POST' && url.pathname === '/api/affiliate-statements') {
+    if (method === 'POST' && /^\/api\/affiliate-statements(\/[^/]+\/resend-notice)?$/.test(url.pathname)) {
       res.writeHead(201).end(JSON.stringify({
-        success: true, data: AFFILIATE_STATEMENT, notificationAttempted: true,
+        success: true, data: AFFILIATE_STATEMENT, notificationAttempted: true, notificationStatus: 'sent', notificationRetryable: false, notificationRecorded: true,
       }))
       return
     }

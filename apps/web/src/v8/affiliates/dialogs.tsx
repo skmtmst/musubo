@@ -3,14 +3,14 @@ import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
-import { isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import { TableHeadRow, Th } from '@/components/shared/table'
+import { TableHeadRow, Td, Th } from '@/components/shared/table'
 import {
   api,
   type AffiliateAccountSettlementPreview,
@@ -25,8 +25,10 @@ import { Field } from '@/components/shared/form-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
-import { isUncertainFailure } from './uncertain-failure'
+import { linkProblemText } from './statement-memory'
+import { asSentence, isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
+import { usePaymentLockedReason } from './settled-payments'
 import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
@@ -228,15 +230,19 @@ function deductionText(pending: PendingDeduction): string | null {
 
 /** 送る前にすでに済んでいた確定。statement が undefined の時は、明細の状態を読めていない。 */
 type SettledConfirm = Pick<AffiliateSettlementRecord, 'amount' | 'conversionCount' | 'closedAt'>
-  & Partial<Pick<AffiliateSettlementRecord, 'statement' | 'notificationStatus' | 'targetVersion'>>
+  & Partial<Pick<AffiliateSettlementRecord, 'statement' | 'statementState' | 'notificationStatus' | 'notificationRecorded' | 'statementLinkState' | 'targetVersion'>>
 
-function settledStatementText(settled: Pick<SettledConfirm, 'statement' | 'notificationStatus'>, chosen: boolean | undefined): string {
+function settledStatementText(settled: Pick<SettledConfirm, 'statement' | 'statementState' | 'notificationStatus' | 'notificationRecorded' | 'statementLinkState'>, chosen: boolean | undefined): string {
   if (settled.statement === undefined) return '支払明細とLINEの知らせの状態は、確認できませんでした。'
   if (settled.statement === null) {
     return chosen === false
       ? '支払明細とLINEの知らせは、出さない選択で送ったので出していません。'
-      : '支払明細とLINEの知らせは出ていません。まだこの画面からは出せません。'
+      : '支払明細とLINEの知らせは出ていません。「確定した支払いを見る」から出せます。'
   }
+  if (settled.statementState === 'preparing') return '支払明細は、作っている途中です。少し待って、「確定した支払いを見る」から確かめてください。'
+  if (settled.statementState === 'stalled') return '支払明細は、作る途中で止まりました。「確定した支払いを見る」から、もう一度作れます。'
+  if (settled.notificationRecorded === false) return '支払明細は作りました。LINEで知らせたかは記録がありません。'
+  if (settled.statementLinkState) return `支払明細は作りました。${linkProblemText(settled.statementLinkState)}。LINEの知らせは送れません。`
   switch (settled.notificationStatus) {
     case 'sent': return '支払明細を作り、LINEで知らせました。'
     case 'skipped': return '支払明細は作りました。LINEにつながっていないため、知らせていません。'
@@ -247,7 +253,15 @@ function settledStatementText(settled: Pick<SettledConfirm, 'statement' | 'notif
 
 function settledText(settled: SettledConfirm, chosen: boolean | undefined): string {
   const closedAt = settled.closedAt ? `・${polishFormatDate(settled.closedAt)}` : ''
-  return `先に送った支払いは、すでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件${closedAt}）。${settledStatementText(settled, chosen)}`
+  return `先に送った支払いは、すでに確定済みでした（${yen(settled.amount)}・${formatNumber(settled.conversionCount)}件${closedAt}）。\n${settledStatementText(settled, chosen)}`
+}
+
+/** 確定した後に、明細か知らせで残っていること。statementId がある時は、明細は済んでいて知らせだけが残っている。 */
+type StatementRest = { text: string; retryId?: string; statementId?: string }
+
+/** 知らせを文の切れ目で改行する。最後の数文字だけが次の行へ落ちないようにする。 */
+function Sentences({ children }: { children: string }) {
+  return <span className="whitespace-pre-line">{children}</span>
 }
 
 const FIXED_CHOICE_REASON = '先に送った確定の結果が分かるまで、この選択は変えられません。'
@@ -259,6 +273,7 @@ export function AffiliatePaymentConfirmDialog({
   periodTo,
   onClose,
   onConfirmed,
+  onShowSettled,
 }: {
   target: { id: string; name: string } | null
   accountId: string
@@ -266,6 +281,8 @@ export function AffiliatePaymentConfirmDialog({
   periodTo: string | null
   onClose: () => void
   onConfirmed: () => void
+  /** この人の確定した支払いを開く。鍵は、結果を確かめたい確定の操作のもの。 */
+  onShowSettled: (settlementKey: string) => void
 }) {
   const saveErrors = useSaveFormErrors()
   const confirmedScope = useRef<{ targetId: string; accountId: string; stale: boolean } | null>(null)
@@ -293,8 +310,9 @@ export function AffiliatePaymentConfirmDialog({
   }, [])
   /* 結果が分かっていない確定の控え。ある間は、鍵を変えない。 */
   const [held, setHeld] = useState<HeldPaymentConfirm | null>(null)
-  /** 済んだ確定。created は、この窓の送信で確定した後に、明細か知らせで伝えることが残っている時だけ持つ。 */
-  const [settled, setSettled] = useState<{ record: SettledConfirm; chosen?: boolean; created?: { text: string; retryId?: string; sent: HeldPaymentConfirm } } | null>(null)
+  const roleReason = usePaymentLockedReason()
+  /** 済んだ確定。key はその確定を送った鍵。created は、この窓の送信で確定した後に、明細か知らせで伝えることが残っている時だけ持つ。 */
+  const [settled, setSettled] = useState<{ record: SettledConfirm; key: string; chosen?: boolean; created?: StatementRest & { sent: HeldPaymentConfirm } } | null>(null)
   const targetId = target?.id
   const session = useRef<{ targetId: string; accountId: string; invalid: boolean } | null>(null)
   const invalidSession = Boolean(session.current && targetId && (session.current.invalid || session.current.targetId !== targetId || session.current.accountId !== accountId))
@@ -344,7 +362,7 @@ export function AffiliatePaymentConfirmDialog({
         setHeld(null)
         setIdempotencyKey(crypto.randomUUID())
         setStatementKey(crypto.randomUUID())
-        setSettled({ record: found, chosen: found.targetVersion ? sent.choices[found.targetVersion] : undefined })
+        setSettled({ record: found, key: sent.key, chosen: found.targetVersion ? sent.choices[found.targetVersion] : undefined })
         onConfirmed()
       }
     }
@@ -433,43 +451,57 @@ export function AffiliatePaymentConfirmDialog({
 
   /**
    * 明細を作ってLINEで知らせる。確定は送らない。同じ鍵なので、やり直しても明細と知らせは1つだけ。
-   * 済めば null。伝えることが残れば、その文と、やり直せる時の確定番号を返す。
+   * 明細のIDを渡した時は、その明細の知らせだけを送り直し、明細は作らない。
+   * 済めば null。伝えることが残れば、その文と、やり直せる時の番号を返す。
    */
-  const issueStatementOf = async (settlementId: string, sent: HeldPaymentConfirm, left: () => boolean): Promise<{ text: string; retryId?: string } | null> => {
+  const issueStatementOf = async (settlementId: string, sent: HeldPaymentConfirm, left: () => boolean, statementId?: string): Promise<StatementRest | null> => {
     if (!target || !scope?.accountId) return null
     try {
-      const statement = await api.affiliates.createStatement({
-        lineAccountId: scope.accountId,
-        settlementId,
-        affiliateId: target.id,
-        expectedVersion: 1,
-      }, sent.statementKey)
-      if (!statement.success) throw new Error(statement.error)
-      const status = statement.notificationStatus
-      if (!status || status === 'sent') return null
-      const text = settledStatementText({ statement: { id: settlementId, createdAt: '', expiresAt: null }, notificationStatus: status }, true)
-      return status === 'failed' && statement.notificationRetryable ? { text: `${text}知らせだけを送り直せます。`, retryId: settlementId } : { text }
+      const lines = { lineAccountId: scope.accountId, settlementId, affiliateId: target.id }
+      const response = statementId
+        ? await api.affiliates.resendStatementNotice(statementId, lines)
+        : await api.affiliates.createStatement({ ...lines, expectedVersion: 1 }, sent.statementKey)
+      if (!response.success) throw new Error(response.error)
+      const { notificationStatus: status, notificationRecorded, statementLinkState } = response
+      if (status === 'sent') return null
+      const issuedId = 'statementId' in response.data ? response.data.statementId : response.data.id
+      const text = settledStatementText({ statement: { id: issuedId, createdAt: '', expiresAt: null }, notificationStatus: status, notificationRecorded, statementLinkState }, true)
+      return status === 'failed' && response.notificationRetryable && !statementLinkState && issuedId
+        ? { text: `${text}知らせだけを送り直せます。`, retryId: settlementId, statementId: issuedId }
+        : { text }
     } catch (saveFailure) {
+      /* 明細のIDを指した送り直しが断られた時は、その明細が無いか、状態が変わっている。同じIDではやり直させない。 */
+      if (statementId && isApiErrorInstance(saveFailure) && [404, 409].includes(saveFailure.status)) {
+        invalidateApiReads('/api/affiliate-payments')
+        return { text: `${asSentence(describeApiFailure(saveFailure, '送り直し'))}\n「確定した支払いを見る」から、今の状態を確かめてください。` }
+      }
       if (!left()) saveErrors.capture(saveFailure)
       return {
-        text: isUncertainFailure(saveFailure)
-          ? '支払明細とLINEの知らせが済んだかは、確認できませんでした。やり直しても、明細と知らせは1つだけです。'
+        text: statementId
+          ? isUncertainFailure(saveFailure)
+            ? 'LINEの知らせを送り直せたかは、確認できませんでした。\nやり直しても、届いた知らせをもう一度送ることはありません。'
+            : 'LINEの知らせを送り直せませんでした。明細はそのまま残っています。'
+          : isUncertainFailure(saveFailure)
+          ? '支払明細とLINEの知らせが済んだかは、確認できませんでした。\nやり直しても、明細と知らせは1つだけです。'
+          : isApiErrorInstance(saveFailure) && saveFailure.code === 'STATEMENT_PREPARING'
+          ? '支払明細を作っている途中です。知らせは送っていません。\n少し待ってから、もう一度押してください。'
           : '支払明細とLINE通知を作れませんでした。明細と知らせだけをやり直せます。',
         retryId: settlementId,
+        statementId,
       }
     }
   }
 
   const retryStatement = async () => {
-    const { retryId, sent } = settled?.created ?? {}
-    if (!target || !settled || !retryId || !sent || confirmLock.current || invalidSession || !session.current || !scope?.accountId || scope.stale || confirmedScope.current !== scope) return
+    const { retryId, sent, statementId } = settled?.created ?? {}
+    if (roleReason || !target || !settled || !retryId || !sent || confirmLock.current || invalidSession || !session.current || !scope?.accountId || scope.stale || confirmedScope.current !== scope) return
     const left = watchLeaving()
     const lineAccountId = scope.accountId
     confirmLock.current = true
     setBusy(true)
     setError('')
     try {
-      const rest = await issueStatementOf(retryId, sent, left)
+      const rest = await issueStatementOf(retryId, sent, left, statementId)
       if (!rest?.retryId) replacePaymentConfirm(lineAccountId, target.id, sent, null)
       if (left()) return
       onConfirmed()
@@ -522,7 +554,7 @@ export function AffiliatePaymentConfirmDialog({
       if (!rest?.retryId) replacePaymentConfirm(lineAccountId, target.id, sent, null)
       if (left()) return
       onConfirmed()
-      if (rest) setSettled({ record, created: { ...rest, sent } })
+      if (rest) setSettled({ record, key: sent.key, created: { ...rest, sent } })
       else onClose()
     } catch (saveFailure) {
       if (isUncertainFailure(saveFailure)) {
@@ -561,20 +593,20 @@ export function AffiliatePaymentConfirmDialog({
     }
   }
 
-  const missing = '先に送った確定の記録は、まだ見つかりません（処理中のことがあります）。'
+  const missing = '先に送った確定の記録は、まだ見つかりません（処理中のことがあります）。\n'
   const unsureText = phase === 'unchecked'
     ? held?.confirmed
-      ? '支払いは確定しました。支払明細とLINEの知らせが済んだかは、確認できませんでした。通信を確かめて、もう一度確かめてください。'
-      : '先に送った確定が済んだか、確認できませんでした。確かめられるまで、確定はできません。通信を確かめて、もう一度確かめてください。'
+      ? '支払いは確定しました。支払明細とLINEの知らせが済んだかは、確認できませんでした。\n通信を確かめて、もう一度確かめてください。'
+      : '先に送った確定が済んだか、確認できませんでした。確かめられるまで、確定はできません。\n通信を確かめて、もう一度確かめてください。'
     : !held?.unsure || phase === 'loading'
       ? null
       : phase === 'empty'
         ? `${missing}今、確定できる報酬はありません。少し待ってから、もう一度確かめてください。`
         : phase === 'ready' && preview?.targetVersion !== held.version
-          ? `${missing}確定する対象は、送った時から変わっています。今の内容を確かめてから押してください。先に送った分が後から済んでも、確定は1回だけです。`
+          ? `${missing}確定する対象は、送った時から変わっています。今の内容を確かめてから押してください。\n先に送った分が後から済んでも、確定は1回だけです。`
           : phase === 'ready'
             ? `${missing}もう一度押しても、確定は1回だけです。`
-            : missing
+            : missing.trim()
 
   const deductionNote = deductionText(pendingDeduction)
 
@@ -591,25 +623,26 @@ export function AffiliatePaymentConfirmDialog({
   const finished = Boolean(created) || (Boolean(settled) && phase === 'empty')
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions align="center">
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{finished ? '閉じる' : 'キャンセル'}</Button>
-            {usable && created?.retryId ? (<Button type="button" variant="primary" onClick={() => { void retryStatement() }} busy={busy} busyLabel="処理中…">明細とLINEの知らせだけをやり直す</Button>) : null}
+            {usable && settled ? (<Button type="button" disabled={busy} onClick={() => { onClose(); onShowSettled(settled.key) }}>確定した支払いを見る</Button>) : null}
+            {usable && created?.retryId ? (<Button type="button" variant="primary" lockedReason={roleReason} onClick={() => { void retryStatement() }} busy={busy} busyLabel="処理中…">{created.statementId ? 'LINEの知らせだけを送り直す' : '明細とLINEの知らせだけをやり直す'}</Button>) : null}
             {usable && !created && (phase === 'unchecked' || (held?.unsure && phase !== 'loading')) ? (
               <Button type="button" disabled={busy} onClick={() => { void load(held) }}>{held?.confirmed ? '今の状態を確かめる' : '確定できたか確かめる'}</Button>
             ) : null}
-            {!invalidSession && !created && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
+            {!invalidSession && !created && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} lockedReason={roleReason} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
                 <Check size={16} />{`${yen(preview.amount)} で確定する`}
               </Button>) : null}
           </>
         </DialogActions>)}>
-        <div className="space-y-3 px-6 py-5">
+        <div className="w-full space-y-3">
       <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
-      {settled && !invalidSession ? <div><Notice tone="info" message={created
-        ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。${created.text}`
-        : settledText(settled.record, settled.chosen)} /></div> : null}
-      {unsureText && usable ? <div><Notice tone="warn" role="alert" message={unsureText} /></div> : null}
+      {settled && !invalidSession ? <div><Notice tone="info"><Sentences>{created
+        ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。\n${created.text}`
+        : settledText(settled.record, settled.chosen)}</Sentences></Notice></div> : null}
+      {unsureText && usable ? <div><Notice tone="warn" role="alert"><Sentences>{unsureText}</Sentences></Notice></div> : null}
       {invalidSession ? (
         <Notice tone="warn">アカウントが変わりました。窓を閉じて選び直してください</Notice>
       ) : !scope?.accountId || scope.stale ? (
@@ -631,11 +664,10 @@ export function AffiliatePaymentConfirmDialog({
         />
       ) : preview ? (
         <div className="space-y-3">
-          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-[1fr_1fr_1.4fr_1.4fr]">
+          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-3">
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">確定する額</dt><dd className="text-ink mt-1 text-lg font-medium">{yen(preview.amount)}</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">成果の件数</dt><dd className="text-ink mt-1 text-lg font-medium">{formatNumber(preview.conversionCount)} 件</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">支払日</dt><dd className="mt-1 whitespace-nowrap text-lg font-medium text-success">{dateLabel(preview.paymentDate)}</dd></div>
           </dl>
 
           {deductionNote ? <div><Notice tone="warn" message={deductionNote} /></div> : null}
@@ -645,7 +677,7 @@ export function AffiliatePaymentConfirmDialog({
               <thead><TableHeadRow><Th>案件</Th><Th align="right">認めた</Th><Th align="right">1件の報酬</Th><Th align="right">小計</Th></TableHeadRow></thead>
               <tbody className="divide-hairline divide-y">
                 {preview.breakdown.map((line) => (
-                  <tr key={line.offerName}><td className="text-ink px-3 py-2 font-medium">{line.offerName}</td><td className="text-ink-secondary px-3 py-2 text-right">{formatNumber(line.conversions)}件</td><td className="text-ink-secondary px-3 py-2 text-right">{line.unitReward == null ? emptyValue('unknown') : yen(line.unitReward)}</td><td className="text-ink px-3 py-2 text-right font-semibold">{yen(line.subtotal)}</td></tr>
+                  <tr key={line.offerName}><Td className="font-medium">{line.offerName}</Td><Td align="right">{formatNumber(line.conversions)}件</Td><Td align="right">{line.unitReward == null ? emptyValue('unknown') : yen(line.unitReward)}</Td><Td align="right" className="font-semibold">{yen(line.subtotal)}</Td></tr>
                 ))}
               </tbody>
             </table>
@@ -707,6 +739,7 @@ export function AffiliatePaymentConfirmDialog({
           </div>
         </div>
       ) : null}
+      <p className="text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>
         </div>
     </Dialog></SaveErrorScope>
   )

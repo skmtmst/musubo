@@ -1,6 +1,10 @@
 import { formatYen as sharedFormatYen } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { LineClient } from '@line-crm/line-sdk';
+import type { Env } from '../worker-env.js';
+import { resolveFriendOfLoginChannel } from './affiliate-self-auth.js';
+import { openOwnStatement } from './affiliate-statement-access.js';
+import { customerLiffId } from './download-entrypoints.js';
 import { resolveLineToken } from './line-token.js';
 import {
   classifyLineOutboundFailure,
@@ -17,6 +21,9 @@ import {
   getAffiliateById,
   getFriendById,
   getLineAccountById,
+  isStatementExpired,
+  statementLinkState,
+  type AffiliateStatementLinkState,
 } from '@line-crm/db';
 
 /** 友だち追加と成果承認は、成果を上げた友だちでなくリンク所有者へ通知する。本人の所属アカウントからトークンを解決する。友だち追加の失敗は帰属を止めず、承認通知の失敗は notifyApprovalOnce が実行権を解放し、承認を保ったまま再試行で補う。 */
@@ -77,6 +84,10 @@ export interface StatementNoticeDeliveryResult {
   status: StatementNoticeStatus;
   retryable: boolean;
   retried: boolean;
+  /** false の時だけ、送信の記録が無い。 */
+  recorded?: boolean;
+  /** 受取人がリンクを開けない（または期限が近い）ために送らなかった時の理由。 */
+  link?: Exclude<AffiliateStatementLinkState, 'open'>;
 }
 
 /** 明細1枚につき1つに決まる、知らせの送信の鍵。 */
@@ -99,9 +110,34 @@ export async function buildAffiliateStatementOutboundMeta(
   };
 }
 
+/**
+ * 送る直前に、受取人が明細を本当に開けるか。リンクの入口・本人の確認・ダウンロードの口と同じ関数で確かめる。
+ * LIFF ID の先頭は LINE ログインのチャネルなので、本人のトークンが解決される店も同じ関数で分かる。
+ */
+async function statementNoticeLink(
+  input: { env: Env['Bindings']; lineAccountId: string; statementId: string },
+  lineUserId: string,
+  nowMs: number,
+): Promise<AffiliateStatementLinkState> {
+  const { env, lineAccountId, statementId } = input;
+  const liffId = await customerLiffId(env.DB, lineAccountId);
+  if (!liffId) return 'store_unready';
+  const resolved = await resolveFriendOfLoginChannel(env, liffId.split('-')[0]!, lineUserId);
+  if (!('lineAccountId' in resolved) || resolved.lineAccountId !== lineAccountId) return 'store_unready';
+  if (resolved.status === 'no_friend') return 'unopenable';
+  const opened = await openOwnStatement(env, resolved, statementId, { checkFile: true });
+  if (opened.status === 'ok') return statementLinkState(opened.file.statement.expiresAt, nowMs);
+  if (opened.status !== 'not_found') return 'unopenable';
+  return await isStatementExpired(env.DB, statementId, nowMs) ? 'expired' : 'unopenable';
+}
+
+/**
+ * 明細の知らせを送る、ただ1つの場所。発行・一括の発行・送り直しのどの口もここを通り、
+ * 受取人がリンクを開けない時は、送信の記録を変えずに送らない。
+ */
 export async function deliverAffiliateStatementNotice(input: {
   db: D1Database;
-  env: AffiliateNotifierEnv;
+  env: Env['Bindings'];
   lineAccountId: string;
   affiliateId: string;
   statementId: string;
@@ -130,7 +166,7 @@ export async function deliverAffiliateStatementNotice(input: {
 
   if (!existing) {
     if (input.mode === 'retry_failed_only') {
-      return { attempted: false, status: 'sent', retryable: false, retried: false };
+      return { attempted: false, status: 'unknown', retryable: false, retried: false, recorded: false };
     }
   } else {
     if (existing.status === 'succeeded') {
@@ -217,6 +253,18 @@ export async function deliverAffiliateStatementNotice(input: {
       return { attempted: false, status: 'skipped', retryable: false, retried: false };
     }
     return { attempted: false, status: 'failed', retryable: false, retried: false };
+  }
+
+  let link: AffiliateStatementLinkState;
+  try {
+    link = await statementNoticeLink(input, target.lineUserId, Date.parse(now));
+  } catch {
+    // 確かめられない時は送らない。記録はそのままなので、後からもう一度送れる。
+    logger.error('affiliate_notifier.statement_link_check_failed');
+    return { attempted: false, status: 'failed', retryable: true, retried: false };
+  }
+  if (link !== 'open') {
+    return { attempted: false, status: 'failed', retryable: false, retried: false, link };
   }
 
   const reservation = await reserveOutboundSend(input.db, {

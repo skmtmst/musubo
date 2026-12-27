@@ -76,6 +76,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
       )
       .run(TENANT_ID);
     sqlite.exec(`
+      UPDATE line_accounts SET liff_id = '1234567890-abcdefgh', login_channel_id = '1234567890' WHERE id = 'account-1';
       INSERT INTO friends (id, line_user_id, user_id, display_name, line_account_id)
       VALUES ('friend-1', 'U_TANAKA_001', 'U_TANAKA_001', '田中 太郎', 'account-1'),
              ('friend-buyer-1', 'U_BUYER_001', 'U_BUYER_001', '購入者A', 'account-1');
@@ -233,7 +234,10 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     );
   }
 
-  it('別タブ・別担当者からの同時押し（別キー）では1枚だけ作成・1通だけLINE送信し、負けた側は既存明細を返す', async () => {
+  /** 発行の処理が、作成中とみる時間（10分）を過ぎても終わらない状態にする。 */
+  const passPreparingLimit = () => sqlite.exec("UPDATE affiliate_statements SET created_at = '2026-09-05T00:00:00.000Z'");
+
+  it('別タブ・別担当者からの同時押し（別キー）では1枚だけ作成・1通だけLINE送信し、負けた側は作成中と返し、済んだ後は既存明細を返す', async () => {
     const [r1, r2] = await Promise.all([
       postStatement({ idempotencyKey: 'concurrent-tab-a-0001', staffId: 'staff-1' }),
       postStatement({ idempotencyKey: 'concurrent-tab-b-0002', staffId: 'staff-2' }),
@@ -241,9 +245,12 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     const b1 = (await r1.json()) as Record<string, unknown>;
     const b2 = (await r2.json()) as Record<string, unknown>;
 
-    expect([r1.status, r2.status].sort()).toEqual([200, 201]);
+    expect([r1.status, r2.status].sort()).toEqual([201, 409]);
     const createdResp = r1.status === 201 ? b1 : b2;
-    const existingResp = r1.status === 200 ? b1 : b2;
+    expect(r1.status === 409 ? b1 : b2).toMatchObject({ success: false, code: 'STATEMENT_PREPARING' });
+    const again = await postStatement({ idempotencyKey: r1.status === 409 ? 'concurrent-tab-a-0001' : 'concurrent-tab-b-0002' });
+    expect(again.status).toBe(200);
+    const existingResp = (await again.json()) as Record<string, unknown>;
 
     expect(createdResp).toMatchObject({
       success: true,
@@ -314,7 +321,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     releasePut();
     const [r1, r2] = await Promise.all([p1, p2]);
 
-    expect([r1.status, r2.status].sort()).toEqual([200, 201]);
+    expect([r1.status, r2.status].sort()).toEqual([201, 409]);
     const dbCount = sqlite.prepare(`SELECT COUNT(*) AS c FROM affiliate_statements`).get() as { c: number };
     expect(dbCount.c).toBe(1);
     expect(r2Objects.size).toBe(1);
@@ -392,6 +399,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     sqlite
       .prepare(`UPDATE affiliate_statements SET file_checksum = NULL WHERE id = ?`)
       .run(retriedBody.data.id);
+    passPreparingLimit();
 
     const repaired = await postStatement({ idempotencyKey: 'r2-repair-key-0002' });
     expect(repaired.status).toBe(200);
@@ -596,12 +604,14 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
 
     expect(pushes).toHaveLength(0);
     const afterCrash = await getClosedAccountSettlement(db, period);
-    expect(afterCrash?.affiliates[0]).toMatchObject({
-      statementIssued: true,
-      statementNotificationStatus: 'failed',
-      statementNotificationRetryable: true,
-    });
+    /* ファイルが無い間は、作成済みとも、知らせだけ送り直せるとも言わない。 */
+    expect(afterCrash?.affiliates[0]).toMatchObject({ statementIssued: false, statementPreparing: true });
+    expect(afterCrash?.affiliates[0]).not.toHaveProperty('statementNotificationStatus');
 
+    /* 落ちたのか処理中なのかは外から分からないので、10分は作成中として扱い、保存も知らせも重ねない。 */
+    expect((await postStatement({ idempotencyKey: 'crash-after-claim-0001' })).status).toBe(409);
+    expect(pushes).toHaveLength(0);
+    passPreparingLimit();
     const retriedSameKey = await postStatement({ idempotencyKey: 'crash-after-claim-0001' });
     expect(retriedSameKey.status).toBe(200);
     expect(await retriedSameKey.json()).toMatchObject({
@@ -632,7 +642,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     });
   });
 
-  it('先発のPDF保存中に後発がPDF補完を完了したあと先発の保存が失敗しても、明細1枚とLINE通知1通が保たれる', async () => {
+  it('先発の保存が10分を超えて続き、後発がPDF補完を完了したあと先発の保存が失敗しても、明細1枚とLINE通知1通が保たれる', async () => {
     let markFirstPutEntered!: () => void;
     const enteredFirstPut = new Promise<void>((resolve) => {
       markFirstPutEntered = resolve;
@@ -652,6 +662,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
 
     const firstReq = postStatement({ idempotencyKey: 'race-put-fail-a-0001' });
     await enteredFirstPut;
+    passPreparingLimit();
 
     const secondRes = await postStatement({ idempotencyKey: 'race-put-ok-b-0002' });
     expect(secondRes.status).toBe(200);
@@ -685,7 +696,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     });
   });
 
-  it('先発がPDF保存失敗で行を巻き戻したあとに後発のPDF保存が終わったときは成功を返さず、孤児PDFを片づけて再発行できる状態にする', async () => {
+  it('先発の保存が10分を超えて続き、後発が引き継いだあとに先発がPDF保存に失敗しても、引き継がれた明細は消さず、後発が1枚・1通で仕上げる', async () => {
     let markFirstPutEntered!: () => void;
     const enteredFirstPut = new Promise<void>((resolve) => {
       markFirstPutEntered = resolve;
@@ -716,6 +727,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
 
     const firstReq = postStatement({ idempotencyKey: 'vanished-row-a-0001' });
     await enteredFirstPut;
+    passPreparingLimit();
     const secondReq = postStatement({ idempotencyKey: 'vanished-row-b-0002' });
     await enteredSecondPut;
 
@@ -723,6 +735,55 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     const firstRes = await firstReq;
     expect(firstRes.status).toBe(502);
 
+    resolveSecondPut();
+    const secondRes = await secondReq;
+    expect(secondRes.status).toBe(200);
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_statements').get()).toEqual({ c: 1 });
+    expect(r2Objects.size).toBe(1);
+    expect(pushes).toHaveLength(1);
+    expect((await getClosedAccountSettlement(db, period))?.affiliates[0]?.statementIssued).toBe(true);
+  });
+
+  it('先発の保存が10分を超えて続き、後発の保存の途中で明細の行が無くなったときは成功を返さず、孤児PDFを片づけて再発行できる状態にする', async () => {
+    let markFirstPutEntered!: () => void;
+    const enteredFirstPut = new Promise<void>((resolve) => {
+      markFirstPutEntered = resolve;
+    });
+    let markSecondPutEntered!: () => void;
+    const enteredSecondPut = new Promise<void>((resolve) => {
+      markSecondPutEntered = resolve;
+    });
+    let rejectFirstPut!: (err: Error) => void;
+    const firstPutGate = new Promise<void>((_, reject) => {
+      rejectFirstPut = reject;
+    });
+    let resolveSecondPut!: () => void;
+    const secondPutGate = new Promise<void>((resolve) => {
+      resolveSecondPut = resolve;
+    });
+    let putCount = 0;
+    putInterceptor = async () => {
+      putCount += 1;
+      if (putCount === 1) {
+        markFirstPutEntered();
+        await firstPutGate;
+      } else if (putCount === 2) {
+        markSecondPutEntered();
+        await secondPutGate;
+      }
+    };
+
+    const firstReq = postStatement({ idempotencyKey: 'vanished-row-a-0001' });
+    await enteredFirstPut;
+    passPreparingLimit();
+    const secondReq = postStatement({ idempotencyKey: 'vanished-row-b-0002' });
+    await enteredSecondPut;
+
+    rejectFirstPut(new Error('R2 first put failed'));
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(502);
+
+    sqlite.exec('DELETE FROM affiliate_statements; DELETE FROM outbound_send_requests');
     resolveSecondPut();
     const secondRes = await secondReq;
     expect(secondRes.status).toBe(502);
@@ -746,7 +807,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
     expect(pushes).toHaveLength(1);
   });
 
-  it('先発のPDF保存中に後発が押して両方とも保存に成功したときも、明細は1枚・LINE通知は1通のまま保つ', async () => {
+  it('先発の保存が10分を超えて続き、後発が押して両方とも保存に成功したときも、明細は1枚・LINE通知は1通のまま保つ', async () => {
     let markFirstPutEntered!: () => void;
     const enteredFirstPut = new Promise<void>((resolve) => {
       markFirstPutEntered = resolve;
@@ -766,6 +827,7 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
 
     const firstReq = postStatement({ idempotencyKey: 'overlap-ok-a-0001' });
     await enteredFirstPut;
+    passPreparingLimit();
 
     const secondRes = await postStatement({ idempotencyKey: 'overlap-ok-b-0002' });
     expect(secondRes.status).toBe(200);

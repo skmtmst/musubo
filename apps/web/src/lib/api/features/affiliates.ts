@@ -10,6 +10,7 @@ import type {
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
   AffiliateStatement,
+  AffiliateStatementNoticeResult,
   AffiliateOffer,
   OfferVersion,
   OfferCapStatus,
@@ -251,13 +252,10 @@ export const affiliatesMethods = {
       data: { lineAccountId: string; settlementId: string; affiliateId: string; expectedVersion: number },
       idempotencyKey: string,
     ) => fetchApi<
-      ApiResponse<AffiliateStatement> & {
+      ApiResponse<AffiliateStatement> & AffiliateStatementNoticeResult & {
         created?: boolean
         alreadyIssued?: boolean
-        notificationAttempted?: boolean
         notificationRetried?: boolean
-        notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
-        notificationRetryable?: boolean
       }
     >(
       '/api/affiliate-statements',
@@ -266,6 +264,14 @@ export const affiliatesMethods = {
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify(data),
       },
+    ),
+    /** 保存済みの明細の知らせだけを送り直す。明細は作られない。 */
+    resendStatementNotice: (
+      statementId: string,
+      data: { lineAccountId: string; settlementId: string; affiliateId: string },
+    ) => fetchApi<ApiResponse<{ statementId: string }> & AffiliateStatementNoticeResult>(
+      `/api/affiliate-statements/${encodeURIComponent(statementId)}/resend-notice`,
+      { method: 'POST', body: JSON.stringify(data) },
     ),
   },
   affiliateOffers: {

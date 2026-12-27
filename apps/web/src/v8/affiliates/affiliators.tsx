@@ -95,6 +95,7 @@ import {
 import styles from './affiliates.module.css'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
+import { usePaymentLockedReason } from './settled-payments'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
@@ -182,6 +183,8 @@ export default function AffiliatorsTab() {
   const [drawerId, setDrawerId] = useDetailPanelUrl('affiliate')
   const itemHref = useListItemHref()
   const [drawerEdit, setDrawerEdit] = useState(false)
+  const [drawerPayment, setDrawerPayment] = useState(false)
+  const paymentLockedReason = usePaymentLockedReason()
   const [monthlyFlowOpen, setMonthlyFlowOpen] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [bulkSession, setBulkSession] = useState<BulkStopSession | null>(null)
@@ -503,9 +506,10 @@ export default function AffiliatorsTab() {
   })
 
   /* ===== 行の操作 ===== */
-  const openDrawer = useCallback((id: string, edit: boolean) => {
+  const openDrawer = useCallback((id: string, edit: boolean, payment = false) => {
     setDrawerId(id)
     setDrawerEdit(edit)
+    setDrawerPayment(payment)
   }, [])
 
   /* `?affiliate=` で来たとき、その人の引き出しを最初から開く（1回だけ）。 */
@@ -1217,7 +1221,7 @@ export default function AffiliatorsTab() {
           {pagedRows.map((row, saveFieldIndex) => {
             const unavailableReason = stopUnavailableReason(row)
             return (
-              <Tr selected={selected.has(row.id) && unavailableReason === null} key={row.id} data-table-layout="columns" data-row-id={row.id} detailKey="affiliate" onOpen={() => { setDrawerId(current => current === row.id ? null : row.id); setDrawerEdit(false) }}>
+              <Tr selected={selected.has(row.id) && unavailableReason === null} key={row.id} data-table-layout="columns" data-row-id={row.id} detailKey="affiliate" onOpen={() => { setDrawerId(current => current === row.id ? null : row.id); setDrawerEdit(false); setDrawerPayment(false) }}>
                 <Td className={styles.colCheck}>
                   {readonly ? <UnavailableSelection label={`${row.name}を選ぶ`} /> : unavailableReason !== null ? (
                     <UnavailableSelection label={`${row.name}を選ぶ`} reason={unavailableReason} />
@@ -1251,6 +1255,7 @@ export default function AffiliatorsTab() {
                         ...(readonly ? [] : [
                           { id: 'move', label: 'フォルダへ移す', onSelect: () => folderMove.open(row) },
                           { id: 'edit', label: '編集', onSelect: () => openDrawer(row.id, true) },
+                          { id: 'settled', label: '確定した支払いを見る', lockedReason: paymentLockedReason ?? undefined, onSelect: () => openDrawer(row.id, false, true) },
                           ...(row.isActive ? [{ id: 'archive', label: '紹介を止める', tone: 'danger' as const, dividerBefore: true, onSelect: () => setArchiveTarget({ id: row.id, name: row.name }) }] : [{ id: 'resume', label: '紹介を再開する', onSelect: () => setResumeTarget({ id: row.id, name: row.name }) }]),
                         ]),
                       ]}
@@ -1384,6 +1389,7 @@ export default function AffiliatorsTab() {
             accountId={accountId}
             readonly={readonly}
             startInEdit={drawerEdit}
+            startInPayment={drawerPayment}
             linkBaseUrl={linkBaseUrl}
             onClose={() => {
               setDrawerId(null)

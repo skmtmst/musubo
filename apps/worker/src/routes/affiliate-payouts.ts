@@ -5,6 +5,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
 import {
   claimOrGetAffiliateStatement,
+  claimStatementRecovery,
   closeAffiliateAccountSettlement,
   confirmAffiliateStatementFile,
   type AffiliatePayoutBatch,
@@ -15,10 +16,15 @@ import {
   getAffiliatePayoutDownload,
   getAffiliateStatementReplay,
   getClosedAccountSettlement,
+  getIssuedAffiliateStatement,
+  getStatementNoticeState,
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
   previewAffiliateAccountSettlement,
+  releaseStatementRecovery,
   rollbackUnstoredAffiliateStatement,
+  statementFileState,
+  type AffiliateStatementFileState,
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
 } from '@line-crm/db';
@@ -29,6 +35,7 @@ import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import {
+  affiliateStatementNoticeKey,
   buildAffiliateStatementOutboundMeta,
   deliverAffiliateStatementNotice,
 } from '../services/affiliate-notifier.js';
@@ -385,32 +392,64 @@ function parseStoredStatementSnapshot(
   return fallback;
 }
 
+/** 保存済みの明細が、発行の途中か・止まったか・済んだか。発行と送り直しのどの口も、これで決める。 */
+async function storedStatementState(c: Context<Env>, record: StoredAffiliateStatementRecord): Promise<AffiliateStatementFileState> {
+  const notice = await getStatementNoticeState(c.env.DB, { idempotencyKey: await affiliateStatementNoticeKey(record.statement.id) });
+  return statementFileState({
+    fileChecksum: record.fileChecksum, createdAt: record.statement.createdAt, noticePending: notice.pending, nowMs: Date.now(),
+  });
+}
+
+function statementPreparing(c: Context<Env>) {
+  return c.json({
+    success: false,
+    error: '明細を作っている途中です。知らせは送っていません。少し待って読み直してください',
+    code: 'STATEMENT_PREPARING',
+  }, 409);
+}
+
+const STATEMENT_LINK_REFUSAL = {
+  expired: { code: 'STATEMENT_LINK_EXPIRED', error: '明細のリンクの期限が切れています。知らせは送っていません' },
+  ending: { code: 'STATEMENT_LINK_EXPIRED', error: '明細のリンクの期限まで1日を切っています。届いた時に開けないおそれがあるため、知らせは送っていません' },
+  store_unready: { code: 'STATEMENT_LINK_STORE_UNREADY', error: 'この店はLINEの設定（LIFF）が終わっていないため送れません。知らせは送っていません' },
+  unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: '明細のリンクを開けない状態です。知らせは送っていません。この方が今もこの店の友だちか確かめてください' },
+} as const;
+
 async function ensureExistingStatementPdf(
   c: Context<Env>,
   record: StoredAffiliateStatementRecord,
   fallbackSnapshot: AffiliateStatementSnapshot | null,
-): Promise<boolean> {
-  const existsInBucket = record.fileChecksum !== null && Boolean(await c.env.IMAGES.head(record.objectKey));
-  if (existsInBucket) return true;
+): Promise<'ready' | 'preparing' | 'failed'> {
+  const issued = record.fileChecksum !== null;
+  if (issued && await c.env.IMAGES.head(record.objectKey)) return 'ready';
   const resolvedSnapshot = parseStoredStatementSnapshot(record.snapshotJson, fallbackSnapshot);
-  if (!resolvedSnapshot) return Boolean(await c.env.IMAGES.head(record.objectKey));
+  if (!resolvedSnapshot) return await c.env.IMAGES.head(record.objectKey) ? 'ready' : 'failed';
+  const statementId = record.statement.id;
+  // 発行済みでファイルだけ無い時は、明細の記録に触らず、同じ中身を置き直す。
+  const recovery = issued ? null : await claimStatementRecovery(c.env.DB, {
+    statementId, createdAt: record.statement.createdAt,
+    noticeKey: await affiliateStatementNoticeKey(statementId), now: new Date().toISOString(),
+  });
+  if (!issued && !recovery) return 'preparing';
   const pdf = simplePdf({
     ...resolvedSnapshot,
     exportedBy: record.generatedBy || c.get('staff')!.id,
-    exportedAt: record.statement.createdAt,
+    exportedAt: recovery?.createdAt ?? record.statement.createdAt,
   });
   const checksum = await sha256Hex(new TextDecoder().decode(pdf));
   try {
     await c.env.IMAGES.put(record.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
   } catch {
-    return false;
+    if (recovery) await releaseStatementRecovery(c.env.DB, { statementId, ...recovery });
+    return 'failed';
   }
-  const confirmed = await confirmAffiliateStatementFile(c.env.DB, { statementId: record.statement.id, checksum });
-  if (!confirmed) {
-    await c.env.IMAGES.delete(record.objectKey).catch(() => undefined);
-    return false;
-  }
-  return true;
+  if (!recovery) return 'ready';
+  const saved = await confirmAffiliateStatementFile(c.env.DB, { statementId, checksum, ...recovery });
+  if (saved === 'stored') return 'ready';
+  // ほかの処理が引き継いだ時は、置いたファイルはそちらの物でもあるので消さない。
+  if (saved === 'taken') return 'preparing';
+  await c.env.IMAGES.delete(record.objectKey).catch(() => undefined);
+  return 'failed';
 }
 
 affiliatePayouts.post(
@@ -439,11 +478,14 @@ affiliatePayouts.post(
       if (replay.requestFingerprint !== requestFingerprint) {
         return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
       }
+      if (await storedStatementState(c, replay) === 'preparing') return statementPreparing(c);
       const fallbackSnapshot = await prepareAffiliateStatement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId: body.lineAccountId,
         settlementId: body.settlementId, affiliateId: body.affiliateId,
       });
-      if (!await ensureExistingStatementPdf(c, replay, fallbackSnapshot)) {
+      const file = await ensureExistingStatementPdf(c, replay, fallbackSnapshot);
+      if (file === 'preparing') return statementPreparing(c);
+      if (file === 'failed') {
         return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
       }
       const notice = await deliverAffiliateStatementNotice({
@@ -463,6 +505,8 @@ affiliatePayouts.post(
         ...(notice.attempted ? { notificationAttempted: true, notificationRetried: true } : {}),
         notificationStatus: notice.status,
         notificationRetryable: notice.retryable,
+        notificationRecorded: notice.recorded !== false,
+        ...(notice.link ? { statementLinkState: notice.link } : {}),
       });
     }
 
@@ -502,7 +546,10 @@ affiliatePayouts.post(
     }
 
     if (claim.kind === 'existing') {
-      if (!await ensureExistingStatementPdf(c, claim, snapshot)) {
+      if (await storedStatementState(c, claim) === 'preparing') return statementPreparing(c);
+      const file = await ensureExistingStatementPdf(c, claim, snapshot);
+      if (file === 'preparing') return statementPreparing(c);
+      if (file === 'failed') {
         return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
       }
       const notice = await deliverAffiliateStatementNotice({
@@ -522,25 +569,31 @@ affiliatePayouts.post(
         ...(notice.attempted ? { notificationAttempted: true, notificationRetried: notice.retried } : {}),
         notificationStatus: notice.status,
         notificationRetryable: notice.retryable,
+        notificationRecorded: notice.recorded !== false,
+        ...(notice.link ? { statementLinkState: notice.link } : {}),
       });
     }
 
-    const pdf = simplePdf({ ...snapshot, exportedBy: staffId, exportedAt: claim.statement.createdAt });
+    const { createdAt } = claim.statement;
+    const pdf = simplePdf({ ...snapshot, exportedBy: staffId, exportedAt: createdAt });
     const checksum = await sha256Hex(new TextDecoder().decode(pdf));
     try {
       await c.env.IMAGES.put(claim.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
     } catch {
       await rollbackUnstoredAffiliateStatement(c.env.DB, {
         statementId: claim.statement.id,
+        createdAt,
         outboundIdempotencyKey: outboundNotice.idempotencyKey,
       });
       return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
     }
-    const confirmed = await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum });
-    if (!confirmed) {
+    const saved = await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum, owner: createdAt, createdAt });
+    if (saved === 'taken') return statementPreparing(c);
+    if (saved === 'gone') {
       await c.env.IMAGES.delete(claim.objectKey).catch(() => undefined);
       await rollbackUnstoredAffiliateStatement(c.env.DB, {
         statementId: claim.statement.id,
+        createdAt,
         outboundIdempotencyKey: outboundNotice.idempotencyKey,
       }).catch(() => undefined);
       return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
@@ -564,6 +617,58 @@ affiliatePayouts.post(
       notificationAttempted: notice.attempted,
       notificationStatus: notice.status,
       notificationRetryable: notice.retryable,
+      notificationRecorded: true,
+      ...(notice.link ? { statementLinkState: notice.link } : {}),
     }, 201);
+  },
+);
+
+/** 保存済みの明細の知らせだけを送り直す。どの場合も、明細もファイルも作らない。 */
+affiliatePayouts.post(
+  '/api/affiliate-statements/:id/resend-notice',
+  requireRole('owner', 'admin'),
+  inputJsonBoundary(), async (c) => {
+    auditLog(c, 'affiliate.statement.resend_notice', { kind: 'affiliate-statement', id: c.req.param('id') });
+    type ResendBody = { lineAccountId?: unknown; settlementId?: unknown; affiliateId?: unknown };
+    const body = await c.req.json<ResendBody>().catch((): ResendBody => ({}));
+    if (typeof body.lineAccountId !== 'string' || typeof body.settlementId !== 'string' || typeof body.affiliateId !== 'string') {
+      return inputError(c, { success: false, error: '締めと紹介者を確認してください' }, 400, ["lineAccountId","settlementId","affiliateId"]);
+    }
+    const stored = await accountVisible(c, body.lineAccountId)
+      ? await getIssuedAffiliateStatement(c.env.DB, {
+        tenantId: tenantId(c), lineAccountId: body.lineAccountId,
+        settlementId: body.settlementId, affiliateId: body.affiliateId, statementId: c.req.param('id'),
+      })
+      : null;
+    if (!stored) {
+      return c.json({ success: false, error: '送り直す明細が見つかりません。知らせは送っていません', code: 'STATEMENT_NOT_FOUND' }, 404);
+    }
+    const fileState = await storedStatementState(c, stored);
+    if (fileState === 'preparing') return statementPreparing(c);
+    if (fileState === 'stalled') {
+      return c.json({
+        success: false,
+        error: '明細のファイルがまだ保存されていません。知らせは送っていません。明細を作り直してください',
+        code: 'STATEMENT_NOT_STORED',
+      }, 409);
+    }
+    const notice = await deliverAffiliateStatementNotice({
+      db: c.env.DB,
+      env: c.env,
+      lineAccountId: body.lineAccountId,
+      affiliateId: body.affiliateId,
+      statementId: stored.statement.id,
+      text: statementNoticeMessage(c, stored.statement.totalAmount, stored.statement.id),
+      mode: 'retry_failed_only',
+    });
+    if (notice.link) return c.json({ success: false, ...STATEMENT_LINK_REFUSAL[notice.link] }, 409);
+    return c.json({
+      success: true,
+      data: { statementId: stored.statement.id },
+      notificationAttempted: notice.attempted,
+      notificationStatus: notice.status,
+      notificationRetryable: notice.retryable,
+      notificationRecorded: notice.recorded !== false,
+    });
   },
 );
