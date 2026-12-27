@@ -1,12 +1,13 @@
 'use client'
-import { Component, Fragment, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { createClientLogger } from '@line-crm/shared'
 import Sidebar from './layout/sidebar'
 import SettingsInnerNav, { isSettingsAreaPath } from './layout/settings-inner-nav'
-import deferredComponent from './shared/deferred-component'
 import ListState from './shared/list-state'
 import TargetMissing from './shared/target-missing'
+import { isChunkLoadError, reloadForChunkLoadError } from '@/lib/chunk-load-error'
+import { loadComponentAssets } from '@/lib/load-component-assets'
 import AuthGuard, { useOnboardingAccess } from './auth-guard'
 import HqAccessGate from './hq-access-gate'
 import { AccountProvider } from '@/contexts/account-context'
@@ -63,68 +64,101 @@ function StoreDeviceShellPending() {
   )
 }
 
-const LazyStoreDeviceShell = deferredComponent<{ children: ReactNode }>(
-  () =>
+type StoreDeviceShellComponent = ComponentType<{ children: ReactNode }>
+
+let cachedStoreDeviceShell: StoreDeviceShellComponent | null = null
+let pendingStoreDeviceShell: Promise<StoreDeviceShellComponent> | null = null
+
+function loadStoreDeviceShell(): Promise<StoreDeviceShellComponent> {
+  return (pendingStoreDeviceShell ??= loadComponentAssets(() =>
     Promise.all([
       import('./shell/store-device-chrome'),
       import('./layout/store-device-shell'),
     ]).then(([{ StoreDeviceChromeProvider }, { default: StoreDeviceShell }]) => {
-      return function StoreDeviceShellHost({ children }: { children: ReactNode }) {
+      const LoadedShell: StoreDeviceShellComponent = function StoreDeviceShellHost({
+        children,
+      }: {
+        children: ReactNode
+      }) {
         return (
           <StoreDeviceChromeProvider>
             <StoreDeviceShell>{children}</StoreDeviceShell>
           </StoreDeviceChromeProvider>
         )
       }
+      cachedStoreDeviceShell = LoadedShell
+      return LoadedShell
     }),
-  { loading: StoreDeviceShellPending },
-)
-
-interface StoreDeviceShellBoundaryState {
-  failed: boolean
-  attempt: number
+  ).catch((error) => {
+    pendingStoreDeviceShell = null
+    throw error
+  }))
 }
 
-/** 外枠の遅延読み込みが失敗しても白い画面や通常画面へ落とさず、再読み込みの口を出す。 */
-class StoreDeviceShellBoundary extends Component<{ children: ReactNode }, StoreDeviceShellBoundaryState> {
-  state: StoreDeviceShellBoundaryState = { failed: false, attempt: 0 }
+/** 外枠の取得失敗だけをここで受け止め、取得後の画面本体の描画エラーは外へ流す。 */
+function StoreDeviceShellSlot({ children }: { children: ReactNode }) {
+  const [Shell, setShell] = useState<StoreDeviceShellComponent | null>(() => cachedStoreDeviceShell)
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
-  static getDerivedStateFromError(): Partial<StoreDeviceShellBoundaryState> {
-    return { failed: true }
-  }
-
-  componentDidCatch() {
-    clientLogger.error('store_device_shell_load_failed')
-  }
-
-  private retry = () => {
-    this.setState((state) => ({ failed: false, attempt: state.attempt + 1 }))
-  }
-
-  render() {
-    if (this.state.failed) {
-      return (
-        <main
-          id="main-content"
-          tabIndex={-1}
-          aria-label="画面を読み込めませんでした"
-          data-store-device-load-error=""
-          className={styles.storeDeviceMain}
-        >
-          <SessionLostNotice />
-          <div className={styles.storeDeviceStage}>
-            <TargetMissing
-              kind="error"
-              title="画面を読み込めませんでした"
-              description="通信状況を確認して、もう一度読み込んでください。"
-              onRetry={this.retry}
-            />
-          </div>
-        </main>
-      )
+  useEffect(() => {
+    if (cachedStoreDeviceShell) {
+      setFailure(null)
+      setShell(() => cachedStoreDeviceShell)
+      return
     }
-    return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
+    let active = true
+    setFailure(null)
+    void loadStoreDeviceShell().then(
+      (loaded) => {
+        if (!active) return
+        setFailure(null)
+        setShell(() => loaded)
+      },
+      (error: unknown) => {
+        clientLogger.error('store_device_shell_load_failed')
+        if (active) setFailure({ error })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [attempt])
+
+  const retry = () => {
+    if (failure && isChunkLoadError(failure.error)) {
+      reloadForChunkLoadError()
+      return
+    }
+    setFailure(null)
+    setAttempt((count) => count + 1)
   }
+
+  if (Shell) {
+    return <Shell>{children}</Shell>
+  }
+  if (failure) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        aria-label="画面を読み込めませんでした"
+        data-store-device-load-error=""
+        className={styles.storeDeviceMain}
+      >
+        <SessionLostNotice />
+        <div className={styles.storeDeviceStage}>
+          <TargetMissing
+            kind="error"
+            title="画面を読み込めませんでした"
+            description="通信状況を確認して、もう一度読み込んでください。"
+            onRetry={retry}
+          />
+        </div>
+      </main>
+    )
+  }
+  return <StoreDeviceShellPending />
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -204,11 +238,9 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
       <AccountProvider>
         <PageChromeProvider>
           {storeDevice && !onboarding ? (
-            <StoreDeviceShellBoundary>
-              <LazyStoreDeviceShell>
-                {refreshing ? <PagePending stage="auth" /> : children}
-              </LazyStoreDeviceShell>
-            </StoreDeviceShellBoundary>
+            <StoreDeviceShellSlot>
+              {refreshing ? <PagePending stage="auth" /> : children}
+            </StoreDeviceShellSlot>
           ) : (
             /*
               はじめの設定ガイドの重ね表示。全画面で1つ。画面側は置かない。

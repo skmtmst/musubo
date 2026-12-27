@@ -198,6 +198,7 @@ afterEach(() => {
   document.body.style.overflow = ''
   window.localStorage.clear()
   window.sessionStorage.clear()
+  vi.restoreAllMocks()
 })
 
 function mockWindowApis() {
@@ -449,14 +450,15 @@ describe('はじめの設定ガイドの6つの窓の遅延読み込み', () => 
     expect(loadedDialog.getAttribute('data-design-layout')).toBe(loadingLayout)
   })
 
-  it('窓の読み込みに失敗した時は黙って消えず進み具合も済みにせず、共通の「もう一度読み込む」で復帰できる', async () => {
+  it('一時的な通信失敗で窓を読めなかった時は黙って消えず進み具合も済みにせず、共通の「もう一度読み込む」で復帰できる', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
     mockWindowApis()
     let attempts = 0
     const completeActualPromise = vi.importActual<typeof import('./guide-last-step')>('./guide-last-step')
     vi.doMock('./guide-last-step', async () => {
       attempts += 1
       if (attempts === 1) {
-        throw new Error('ChunkLoadError: guide-last-step')
+        throw new Error('Temporary network failure')
       }
       return completeActualPromise
     })
@@ -498,8 +500,216 @@ describe('はじめの設定ガイドの6つの窓の遅延読み込み', () => 
     // 「もう一度読み込む」で再取得し、本物の完了窓へ復帰できる
     fireEvent.click(retryButton)
     const recoveredDialog = await screen.findByRole('dialog', { name: /はじめの設定が完了しました/ })
+    expect(reload).not.toHaveBeenCalled()
     expect(attempts).toBe(2)
     fireEvent.click(within(recoveredDialog).getByRole('button', { name: 'ダッシュボードへ' }))
     await waitFor(() => expect(state.complete).toHaveBeenCalledTimes(1))
+  })
+
+  it('配備後に窓の部品が毎回 ChunkLoadError で失敗する時は自動再読込せず、未保存の入力を守った上で画面ごと読み込み直す', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+    mockWindowApis()
+    let attempts = 0
+    vi.doMock('./guide-precheck', async () => {
+      attempts += 1
+      const chunkError = new Error('Loading chunk guide-precheck failed.')
+      chunkError.name = 'ChunkLoadError'
+      throw chunkError
+    })
+
+    const { useUnsavedGuard } = await import('@/lib/use-unsaved-guard')
+    const { UnsavedLeaveDialog } = await import('@/lib/unsaved-leave-dialog')
+    const { writeGuideEngineState } = await import('./guide-engine')
+    const { GuideHost } = await import('./guide-host')
+
+    function DirtyEditor() {
+      const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: true })
+      return (
+        <main>
+          <label>
+            タグ名
+            <input defaultValue="書きかけの入力" />
+          </label>
+          <UnsavedLeaveDialog open={leaveTarget !== null} onConfirm={confirmLeave} onCancel={cancelLeave} />
+        </main>
+      )
+    }
+
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'precheck' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'precheck', procedureIndex: 1 }, nav.staffId)
+
+    render(
+      <GuideHost>
+        <DirtyEditor />
+      </GuideHost>,
+    )
+
+    const errorDialog = await screen.findByRole('dialog', { name: '案内を読み込めませんでした' })
+    expect(reload).not.toHaveBeenCalled()
+    expect(attempts).toBe(1)
+
+    // 未保存の入力がある画面では黙って読み込み直さず離脱確認を出し、「編集を続ける」で入力を保つ
+    fireEvent.click(within(errorDialog).getByRole('button', { name: 'もう一度読み込む' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+    expect(reload).not.toHaveBeenCalled()
+    expect(attempts).toBe(1)
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '編集を続ける' }))
+    expect(reload).not.toHaveBeenCalled()
+    expect((screen.getByLabelText('タグ名') as HTMLInputElement).value).toBe('書きかけの入力')
+
+    // もう一度押して「保存せずに移る」を選んだときだけ画面ごと読み込み直す
+    fireEvent.click(within(screen.getByRole('dialog', { name: '案内を読み込めませんでした' })).getByRole('button', { name: 'もう一度読み込む' }))
+    const secondConfirm = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+    fireEvent.click(within(secondConfirm).getByRole('button', { name: '保存せずに移る' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(attempts).toBe(1)
+  })
+
+  it.each(['escape', 'backdrop', 'close-button', 'offline-save-failure'] as const)(
+    '完了の窓が毎回失敗しても %s で閉じられ、管理画面が押せないまま残らない',
+    async (mode) => {
+      mockWindowApis()
+      vi.doMock('./guide-last-step', async () => {
+        const chunkError = new Error('Loading chunk guide-last-step failed.')
+        chunkError.name = 'ChunkLoadError'
+        throw chunkError
+      })
+
+      const { writeGuideEngineState } = await import('./guide-engine')
+      const { GuideHost } = await import('./guide-host')
+
+      state.arrived = true
+      state.steps = createRestaurantSteps({
+        accounts: true,
+        attributes: true,
+        firstMessage: true,
+        precheck: true,
+        richMenu: true,
+      })
+      state.complete = vi.fn(async () => {
+        if (mode === 'offline-save-failure') return false
+        state.guide = { ...state.guide, phase: 'done' }
+        return true
+      })
+      state.dismissArrived = vi.fn(() => {
+        state.arrived = false
+      })
+      state.guide = { ...state.guide, complete: state.complete, phase: 'active', stepKey: 'firstMessage' }
+      writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'firstMessage', procedureIndex: 1 }, nav.staffId)
+
+      const onBackgroundClick = vi.fn()
+      const Shell = () => (
+        <GuideHost>
+          <main>
+            <button type="button" onClick={onBackgroundClick}>管理画面の操作</button>
+          </main>
+        </GuideHost>
+      )
+
+      const view = render(<Shell />)
+      const errorDialog = await screen.findByRole('dialog', { name: '案内を読み込めませんでした' })
+      expect(document.body.style.overflow).toBe('hidden')
+      expect(state.complete).not.toHaveBeenCalled()
+
+      if (mode === 'escape') {
+        fireEvent.keyDown(document, { key: 'Escape' })
+      } else if (mode === 'backdrop') {
+        fireEvent.mouseDown(errorDialog.parentElement as HTMLElement)
+      } else {
+        fireEvent.click(within(errorDialog).getByRole('button', { name: '閉じる' }))
+      }
+
+      await waitFor(() => expect(state.complete).toHaveBeenCalledTimes(1))
+      if (mode !== 'offline-save-failure') {
+        expect(state.dismissArrived).toHaveBeenCalledTimes(1)
+      }
+      view.rerender(<Shell />)
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '案内を読み込めませんでした' })).toBeNull())
+      expect(document.body.style.overflow).toBe('')
+      fireEvent.click(screen.getByRole('button', { name: '管理画面の操作' }))
+      expect(onBackgroundClick).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each([
+    { expected: 'pause', modulePath: './guide-precheck', stepKey: 'precheck', style: 'restaurant' as const },
+    { expected: 'pause', modulePath: './guide-menu-picker', stepKey: 'richMenu', style: 'restaurant' as const },
+    { expected: 'pause', modulePath: './guide-booking-trial', stepKey: 'firstMessage', style: 'restaurant' as const },
+    { expected: 'pause', modulePath: './guide-first-message', stepKey: 'firstMessage', style: 'standard' as const },
+    { draft: true, expected: 'advance', modulePath: './guide-publish-menu', stepKey: 'richMenu', style: 'restaurant' as const },
+  ])(
+    '残りの5つの窓（$modulePath）も毎回失敗するときに閉じる操作で元の窓と同じ $expected になり閉じられる',
+    async ({ draft = false, expected, modulePath, stepKey, style }) => {
+      mockWindowApis()
+      vi.doMock(modulePath, async () => {
+        const chunkError = new Error(`Loading chunk ${modulePath} failed.`)
+        chunkError.name = 'ChunkLoadError'
+        throw chunkError
+      })
+
+      const { writeGuideEngineState } = await import('./guide-engine')
+      const { GuideHost } = await import('./guide-host')
+
+      nav.style = style
+      state.draft = draft
+      state.guide = {
+        ...state.guide,
+        advanceProcedure: vi.fn(() => {
+          state.guide = { ...state.guide, phase: 'paused' }
+        }),
+        pause: vi.fn(() => {
+          state.guide = { ...state.guide, phase: 'paused' }
+        }),
+        phase: 'active',
+        stepKey,
+      }
+      writeGuideEngineState(nav.accountId, { phase: 'active', procedureIndex: 1, stepKey }, nav.staffId)
+
+      const Shell = () => (
+        <GuideHost>
+          <main>
+            <button type="button">通常操作</button>
+          </main>
+        </GuideHost>
+      )
+
+      const view = render(<Shell />)
+      const errorDialog = await screen.findByRole('dialog', { name: '案内を読み込めませんでした' })
+      fireEvent.click(within(errorDialog).getByRole('button', { name: '閉じる' }))
+
+      if (expected === 'pause') {
+        expect(state.guide.pause).toHaveBeenCalledTimes(1)
+        expect(state.guide.advanceProcedure).not.toHaveBeenCalled()
+      } else {
+        expect(state.guide.advanceProcedure).toHaveBeenCalledTimes(1)
+        expect(state.guide.pause).not.toHaveBeenCalled()
+      }
+      view.rerender(<Shell />)
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '案内を読み込めませんでした' })).toBeNull())
+    },
+  )
+
+  it('公開の確認の窓で読み込み中に「閉じる」を押した時も元の窓と同じく次の手順へ進む', async () => {
+    mockWindowApis()
+    vi.doMock('./guide-publish-menu', () => new Promise<typeof import('./guide-publish-menu')>(() => {}))
+
+    const { writeGuideEngineState } = await import('./guide-engine')
+    const { GuideHost } = await import('./guide-host')
+
+    state.draft = true
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'richMenu' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', procedureIndex: 1, stepKey: 'richMenu' }, nav.staffId)
+
+    render(
+      <GuideHost>
+        <main />
+      </GuideHost>,
+    )
+
+    const loadingDialog = screen.getByRole('dialog', { name: '案内を読み込んでいます' })
+    fireEvent.click(within(loadingDialog).getByRole('button', { name: '閉じる' }))
+    expect(state.guide.advanceProcedure).toHaveBeenCalledTimes(1)
+    expect(state.guide.pause).not.toHaveBeenCalled()
   })
 })

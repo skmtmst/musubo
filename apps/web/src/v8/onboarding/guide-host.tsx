@@ -52,7 +52,9 @@ export function opensFirstMessageWindow(style: string | null | undefined): boole
   return style === 'restaurant' || style === 'standard'
 }
 
-const ignoreFallbackCancel = () => {}
+type GuideSetupCompleteSlotProps = ComponentProps<typeof GuideSetupCompleteType> & {
+  onFallbackCancel: () => void
+}
 
 const GuidePrecheck = deferredGuideWindow<ComponentProps<typeof GuidePrecheckType>>(
   () => import('./guide-precheck').then((module) => module.GuidePrecheck),
@@ -106,31 +108,27 @@ const GuideFirstMessage = deferredGuideWindow<ComponentProps<typeof GuideFirstMe
   }),
 )
 
-const GuideSetupComplete = deferredGuideWindow<ComponentProps<typeof GuideSetupCompleteType>>(
-  () => import('./guide-last-step').then((module) => module.GuideSetupComplete),
-  () => ({
+const GuideSetupComplete = deferredGuideWindow<GuideSetupCompleteSlotProps>(
+  () =>
+    import('./guide-last-step').then((module) => {
+      const LoadedSetupComplete = module.GuideSetupComplete
+      return function GuideSetupCompleteWindow({ onFallbackCancel: _onFallbackCancel, ...rest }: GuideSetupCompleteSlotProps) {
+        return <LoadedSetupComplete {...rest} />
+      }
+    }),
+  (props) => ({
     designLayout: 'stacked-centered',
     designWidth: 560,
     exactDesignWidth: true,
     designMinHeight: 472,
     headerIcon: false,
     footerDivider: false,
-    onCancel: ignoreFallbackCancel,
+    onCancel: props.onFallbackCancel,
   }),
 )
 
-type GuidePublishMenuSlotProps = ComponentProps<typeof GuidePublishMenuType> & {
-  onFallbackCancel: () => void
-}
-
-const GuidePublishMenu = deferredGuideWindow<GuidePublishMenuSlotProps>(
-  () =>
-    import('./guide-publish-menu').then((module) => {
-      const LoadedPublishMenu = module.GuidePublishMenu
-      return function GuidePublishMenuWindow({ onFallbackCancel: _onFallbackCancel, ...rest }: GuidePublishMenuSlotProps) {
-        return <LoadedPublishMenu {...rest} />
-      }
-    }),
+const GuidePublishMenu = deferredGuideWindow<ComponentProps<typeof GuidePublishMenuType>>(
+  () => import('./guide-publish-menu').then((module) => module.GuidePublishMenu),
   (props) => ({
     designLayout: 'stacked-centered',
     designWidth: 540,
@@ -139,7 +137,7 @@ const GuidePublishMenu = deferredGuideWindow<GuidePublishMenuSlotProps>(
     showCloseButton: true,
     plainCloseButton: true,
     footerDivider: false,
-    onCancel: props.onFallbackCancel,
+    onCancel: props.onLater,
   }),
 )
 
@@ -244,6 +242,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const [sharedWatch, setSharedWatch] = useState(false)
   const [menuChosenFor, setMenuChosenFor] = useState<string | null>(null)
   const [publishedFor, setPublishedFor] = useState<string | null>(null)
+  const [completeFallbackClosedFor, setCompleteFallbackClosedFor] = useState<string | null>(null)
   const setWatch = useCallback((id: symbol, enabled: boolean) => { if (enabled) watchers.current.add(id); else watchers.current.delete(id); setSharedWatch(watchers.current.size > 0) }, [])
   const cacheScope = JSON.stringify([staffId, role])
   const needsFreshSetup = isGuideDetailScreen(pathname) || active || watchFirstMessage || sharedWatch || entryStep !== null
@@ -393,7 +392,17 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const offerPublishing = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && !alreadyPublished
   const reviewingTables = guide.stepKey === 'attributes' && guide.procedureIndex === 3
   const reviewingHours = guide.stepKey === 'hours'
-  const showComplete = canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && Boolean(summary?.total && summary.done === summary.total) &&
+  const allStepsDone = Boolean(summary?.total && summary.done === summary.total)
+  useEffect(() => {
+    if (!allStepsDone) setCompleteFallbackClosedFor(null)
+  }, [allStepsDone, accountId])
+  const acknowledgeComplete = useCallback(async () => {
+    const saved = await guide.complete?.()
+    if (saved) first.dismissArrived()
+    return saved === true
+  }, [guide, first])
+  const showComplete = canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && allStepsDone &&
+    completeFallbackClosedFor !== accountId &&
     (first.arrived || guide.phase === 'active' || guide.phase === 'paused') && !offerPublishing && !skipPublishPrompt && !reviewingTables && !reviewingHours && !menuPickerStep && !precheckStep
   const showReceive = canOpenGuide && firstMessageStep && accountId && !step.done && guide.phase === 'active' && pathname === '/' && !qrOpen
   const showMenuPicker = canOpenGuide && menuPickerStep && !needsPublishReview && guide.phase === 'active' && pathname === '/' &&
@@ -437,13 +446,16 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         accountId={accountId} accountName={account?.selectedAccount?.name} style={currentStyle}
         step={index + 1} total={summary.total} onReceived={first.refresh} onLater={pause} /> : null}
       {showComplete ? <GuideSetupComplete key={accountId} exposure={first.progress?.bookingExposure}
-        onAcknowledge={async () => {
-          const saved = await guide.complete?.()
-          if (saved) first.dismissArrived()
-          return saved === true
-        }} onNavigate={href => router.push(href)} /> : null}
+        onAcknowledge={acknowledgeComplete}
+        onFallbackCancel={() => {
+          void acknowledgeComplete().then(
+            (saved) => { if (!saved) setCompleteFallbackClosedFor(accountId) },
+            () => { setCompleteFallbackClosedFor(accountId) },
+          )
+        }}
+        onNavigate={href => router.push(href)} /> : null}
       {offerPublishing && accountId ? <GuidePublishMenu key={accountId} accountId={accountId}
-        onFallbackCancel={pause} onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}
+        onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}
     </GuideSharedProvider>
   )
 }

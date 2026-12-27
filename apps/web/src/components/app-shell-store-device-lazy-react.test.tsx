@@ -274,7 +274,8 @@ describe('店舗共用端末の外枠の遅延読み込みと保護', () => {
     expect(document.body.textContent).not.toContain('090-9999-0000')
   })
 
-  it('店舗共用端末の外枠読み込みに失敗したときは白い画面にせず再読み込み案内を出し、再試行で復帰する', async () => {
+  it('店舗共用端末で一時的な通信失敗により外枠を読めなかったときは画面全体を読み込み直さず、その場の再試行で復帰する', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const actualShellModule = await vi.importActual<typeof import('./layout/store-device-shell')>(
       './layout/store-device-shell',
@@ -283,9 +284,7 @@ describe('店舗共用端末の外枠の遅延読み込みと保護', () => {
     const loadStoreDeviceShell = vi.fn(async () => {
       attempts += 1
       if (attempts === 1) {
-        const chunkError = new Error('Loading chunk store-device-shell failed.')
-        chunkError.name = 'ChunkLoadError'
-        throw chunkError
+        throw new Error('Temporary network failure')
       }
       return actualShellModule
     })
@@ -333,10 +332,108 @@ describe('店舗共用端末の外枠の遅延読み込みと保護', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-store-device-shell="true"]')).not.toBeNull()
     })
+    expect(reload).not.toHaveBeenCalled()
     expect(loadStoreDeviceShell).toHaveBeenCalledTimes(2)
     expect(screen.queryByText('画面を読み込めませんでした')).toBeNull()
     expect(screen.getByLabelText('店舗端末ヘッダー')).toBeTruthy()
     expect(childMountedCount).toBe(1)
     expect(document.querySelector('[data-reservation-ledger]')).not.toBeNull()
+  })
+
+  it('配備後に外枠の部品ファイルが毎回 ChunkLoadError で失敗するときは自動再読込せず、未保存確認を通して画面ごと読み込み直す', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const loadStoreDeviceShell = vi.fn(async () => {
+      const chunkError = new Error('Loading chunk store-device-shell failed.')
+      chunkError.name = 'ChunkLoadError'
+      throw chunkError
+    })
+    vi.doMock('./layout/store-device-shell', () => loadStoreDeviceShell())
+
+    const { rememberStaffIdentity } = await import('@/lib/staff-identity-state')
+    const { UNSAVED_ACTION_EVENT } = await import('@/lib/unsaved-action')
+    rememberStaffIdentity(makeStoreDeviceMember())
+    window.localStorage.setItem('lh_staff_role', 'staff')
+    window.localStorage.setItem(
+      'lh_staff_permissions',
+      JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]),
+    )
+
+    const { default: AppShell } = await import('./app-shell')
+    render(
+      <AppShell>
+        <div data-reservation-ledger="">予約台帳</div>
+      </AppShell>,
+    )
+
+    await screen.findByRole('alert')
+    const retryButton = screen.getByRole('button', { name: 'もう一度読み込む' })
+    // 初回失敗だけでは自動で読み込み直さない（無限ループ防止）
+    expect(reload).not.toHaveBeenCalled()
+    expect(loadStoreDeviceShell).toHaveBeenCalledTimes(1)
+
+    // 未保存の入力保護が働いているときは黙って読み込み直さず確認へ委ねる
+    let pendingReload: (() => void) | null = null
+    const holdUnsaved = (event: Event) => {
+      event.preventDefault()
+      pendingReload = (event as CustomEvent<{ run: () => void }>).detail.run
+    }
+    window.addEventListener(UNSAVED_ACTION_EVENT, holdUnsaved)
+    try {
+      fireEvent.click(retryButton)
+      expect(reload).not.toHaveBeenCalled()
+      expect(loadStoreDeviceShell).toHaveBeenCalledTimes(1)
+      expect(pendingReload).not.toBeNull()
+
+      pendingReload?.()
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(loadStoreDeviceShell).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener(UNSAVED_ACTION_EVENT, holdUnsaved)
+    }
+  })
+
+  it('外枠の読み込み完了後に画面本体の描画が失敗したときは、外枠の通信失敗にせず外側のエラー境界へそのまま渡す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { rememberStaffIdentity } = await import('@/lib/staff-identity-state')
+    rememberStaffIdentity(makeStoreDeviceMember())
+    window.localStorage.setItem('lh_staff_role', 'staff')
+    window.localStorage.setItem(
+      'lh_staff_permissions',
+      JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]),
+    )
+
+    class OuterErrorBoundary extends React.Component<
+      { children: React.ReactNode },
+      { message: string | null }
+    > {
+      state = { message: null as string | null }
+      static getDerivedStateFromError(error: Error) {
+        return { message: error.message }
+      }
+      render() {
+        if (this.state.message) {
+          return <div data-outer-error="">{this.state.message}</div>
+        }
+        return this.props.children
+      }
+    }
+
+    function BrokenReservationScreen(): React.ReactElement {
+      throw new Error('画面本体の描画不具合')
+    }
+
+    const { default: AppShell } = await import('./app-shell')
+    render(
+      <OuterErrorBoundary>
+        <AppShell>
+          <BrokenReservationScreen />
+        </AppShell>
+      </OuterErrorBoundary>,
+    )
+
+    const caught = await screen.findByText('画面本体の描画不具合')
+    expect(caught.getAttribute('data-outer-error')).toBe('')
+    expect(document.querySelector('[data-store-device-load-error]')).toBeNull()
   })
 })
