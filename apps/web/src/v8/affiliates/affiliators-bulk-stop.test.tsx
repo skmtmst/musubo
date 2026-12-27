@@ -98,6 +98,7 @@ vi.mock('@/contexts/account-context', () => {
       { id: 'account-a', name: '本店' },
       { id: 'account-b', name: '二号店' },
     ],
+    selectedAccount: { id: state.accountId, name: state.accountId === 'account-b' ? '二号店' : '本店' },
     loading: false,
   })
   return { useAccount: value, useOptionalAccount: value }
