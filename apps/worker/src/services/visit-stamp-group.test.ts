@@ -6,7 +6,10 @@ import { stampPlacesAt } from './visit-stamp-group-places.js';
 import { stampCardViewAt } from './visit-stamp-group-read.js';
 import { hasLeftoverRewards } from './visit-stamp-group-leftover.js';
 import { prepareGroupStamp, processGroupStampTransfers } from './visit-stamp-group-transfer.js';
-import { issueStampQr } from './visit-stamp-qr.js';
+import { issueStampQr, redeemStampQr, stampQrStatus } from './visit-stamp-qr.js';
+import { deleteCustomerData } from './customer-data-deletion.js';
+import { env } from '../test-utils/cloudflare-workers-stub.js';
+import { processVisitStampQueue } from './visit-stamps.js';
 import { inspectStampWallet, stampEntries } from './visit-stamps.js';
 import { grantStamps, offerStampReward, reconcileStampVisit, reverseStampEntry, saveStampCard, setStampPin, stampWallet, useStampReward } from './visit-stamps.js';
 
@@ -337,4 +340,90 @@ it('加わる前の来店を取り消しても、同じ人のカードが2枚に
   f.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='v'");
   await reconcileStampVisit(f.db, 'booking', 'v').catch(() => undefined);
   expect((await open(id, 'c1', 'cafe')).issuedCardId).toBe((await open(id, 'm1', 'main')).issuedCardId);
+});
+
+const booking = (id: string, friendId: string) => f.raw.exec(`INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('menu','main','M',60,0);
+  INSERT INTO staff(id,line_account_id,name,display_name) VALUES('st','main','S','S');
+  INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+  VALUES('${id}','main','${friendId}','st','menu','2026-12-01T01:00:00Z','2026-12-01T02:00:00Z','2026-12-01T02:00:00Z','completed',0,'2026-12-01')`);
+const qrReady = () => f.raw.exec("UPDATE line_accounts SET liff_id='123-'||id; UPDATE friends SET is_following=1");
+const tokenOf = (qr: { url: string }) => new URL(qr.url).searchParams.get('token')!;
+
+it('個人情報を消した人が友だちに戻ると、新しいカードで始まり、押せる', async () => {
+  env.CUSTOMER_DELETION_HMAC_SECRET = 'stamp-test-only-hmac-fixture-000000000000';
+  const { id } = await group(); await open(id, 'm1', 'main'); await push(id, 'm1', 'main', 6);
+  await deleteCustomerData({ DB: f.db } as never, { kind: 'friend_data', id: 'm1', friendId: 'm1', accountId: 'main', lineUserId: 'U1' } as never, 'hq');
+  f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('m1b','musubo-scope:m1b:U1','main')");
+  expect((await open(id, 'm1b', 'main')).progress).toBe(0);
+  await push(id, 'm1b', 'main', 1);
+  expect(await open(id, 'm1b', 'main')).toMatchObject({ progress: 1, previousCards: [] });
+});
+it('LINEの番号が違っても会員が同じ2人は、同時に初めて開いても1枚', async () => {
+  f.raw.exec(`INSERT INTO users(id,tenant_id) VALUES('X','a'); INSERT INTO friends(id,line_user_id,line_account_id,user_id) VALUES('m9','musubo-scope:m9:U8','main','X'),('c9','musubo-scope:c9:U9','cafe','X')`);
+  const { id } = await group();
+  await Promise.all([prepareGroupStamp(f.db, 'main', 'm9'), prepareGroupStamp(f.db, 'cafe', 'c9')]);
+  expect((await open(id, 'c9', 'cafe')).issuedCardId).toBe((await open(id, 'm9', 'main')).issuedCardId);
+});
+it('外れた店だけのお客さまの来店の取り消しは、店が戻った時に反映され、また押せる', async () => {
+  const { id } = await group(); f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('solo','musubo-scope:s:US','main')");
+  booking('v1', 'solo'); await reconcileStampVisit(f.db, 'booking', 'v1'); await push(id, 'solo', 'main', 2);
+  await group({ expectedVersion: 1, stores: stores('cafe') }, id);
+  f.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='v1'");
+  await processVisitStampQueue({ DB: f.db } as never);
+  await group({ expectedVersion: 2 }, id);
+  await processVisitStampQueue({ DB: f.db } as never);
+  expect((await open(id, 'solo', 'main')).progress).toBe(2);
+  await push(id, 'solo', 'main', 1);
+  expect((await open(id, 'solo', 'main')).progress).toBe(3);
+});
+it('LINEの番号だけで結ばれた人が店員のQRを読んでも、店員とお客さまの両方に結果が出る', async () => {
+  qrReady();
+  const { id } = await group(); await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe');
+  const qr = await issueStampQr(f.db, id, 'cafe', 'hq', 'staff', { requestId: 'q1', sessionId: 's1', count: 1 });
+  expect(await redeemStampQr(f.db, 'cafe', 'c1', tokenOf(qr), 'rq1')).toMatchObject({ status: 'success', awarded: 1 });
+  expect(await redeemStampQr(f.db, 'cafe', 'c1', tokenOf(qr), 'rq1')).toMatchObject({ status: 'success', alreadyCounted: true });
+  expect((await stampQrStatus(f.db, qr.id, 'cafe', 'hq')).result).toMatchObject({ status: 'success', awarded: 1 });
+});
+it('店が決まりを変えると、前に出した店員のQRでは押せず、次のQRへ替えられる', async () => {
+  qrReady();
+  const { id } = await group({ settings: { ...base, mode: 'amount' } }); await open(id, 'c1', 'cafe');
+  const qr = await issueStampQr(f.db, id, 'cafe', 'hq', 'staff', { requestId: 'q1', sessionId: 's1', amount: 3000 });
+  const { store } = (await readStoreGroupCard(f.db, 'a', 'cafe'))!;
+  await saveStoreRules(f.db, 'a', 'cafe', { ...store.rules, amountUnit: 500 }, store.version);
+  expect(await redeemStampQr(f.db, 'cafe', 'c1', tokenOf(qr), 'rq1')).toMatchObject({ status: 'invalid', reason: 'expired' });
+  const next = await issueStampQr(f.db, id, 'cafe', 'hq', 'staff', { requestId: 'q2', sessionId: 's1', previousQrId: qr.id, amount: 3000 });
+  expect(await redeemStampQr(f.db, 'cafe', 'c1', tokenOf(next), 'rq2')).toMatchObject({ status: 'success', awarded: 6 });
+});
+it('項目が抜けた店の決まりは受けず、省ける項目は店の初めの値で埋める', async () => {
+  await group({ settings: { ...base, mode: 'amount' }, policy: { ...policy, allowVisitMode: false } });
+  const { store } = (await readStoreGroupCard(f.db, 'a', 'cafe'))!, { mode: _mode, ...noMode } = store.rules, { receiptBonus: _bonus, ...noBonus } = store.rules;
+  await expect(saveStoreRules(f.db, 'a', 'cafe', { ...noMode, amountUnit: 1 } as never, 1)).rejects.toMatchObject({ status: 400 });
+  await expect(saveStoreRules(f.db, 'a', 'cafe', { rewards: [] } as never, 1)).rejects.toMatchObject({ status: 400 });
+  expect((await saveStoreRules(f.db, 'a', 'cafe', noBonus, 1)).rules.receiptBonus).toBe(0);
+});
+describe('ランクのある共通カードの店の決まり', () => {
+  const ranks = async (gold = base) => { const top = await group({ stores: [], name: 'ゴールド', settings: gold }); await group({ settings: { ...base, completion: 'next_card', nextCardId: top.id, upgradeAfterGoals: 1 } }); return top.id; };
+  const five = { ...base, slotCount: 5, rewards: [{ id: 'g', name: 'ゴール', stamps: 5 }] };
+  it('店だけの特典は、いちばんマスの少ないランクのゴールより前だけ', async () => {
+    await ranks(five);
+    const { store } = (await readStoreGroupCard(f.db, 'a', 'cafe'))!, own = (stamps: number) => ({ ...store.rules, rewards: [{ id: 'own', name: 'コーヒー', stamps }] });
+    await expect(saveStoreRules(f.db, 'a', 'cafe', own(7), 1)).rejects.toMatchObject({ status: 400, message: '店だけの特典は、どのランクでもゴールより前のマスに付けてください' });
+    await saveStoreRules(f.db, 'a', 'cafe', own(3), 1);
+  });
+  it('店の特典より短いランクは足せない', async () => {
+    const root = await group(), top = await group({ stores: [], name: 'ゴールド', settings: five });
+    const { store } = (await readStoreGroupCard(f.db, 'a', 'cafe'))!;
+    await saveStoreRules(f.db, 'a', 'cafe', { ...store.rules, rewards: [{ id: 'own', name: 'コーヒー', stamps: 7 }] }, 1);
+    await expect(group({ expectedVersion: 1, settings: { ...base, completion: 'next_card', nextCardId: top.id, upgradeAfterGoals: 1 } }, root.id)).rejects.toMatchObject({ status: 422 });
+  });
+  it('統括が上のランクの画面から範囲を狭めるのと同時に、店が範囲の外の決まりを保存しても通さない', async () => {
+    const top = await ranks(), { store } = (await readStoreGroupCard(f.db, 'a', 'cafe'))!, batch = f.db.batch.bind(f.db);
+    let armed = true;
+    f.db.batch = (async (statements: D1PreparedStatement[]) => {
+      if (armed) { armed = false; const { v } = f.raw.prepare('SELECT version v FROM visit_stamp_cards WHERE COALESCE(series_id,id)=? AND is_current=1').get(top) as { v: number };
+        await group({ name: 'ゴールド', policy: { ...policy, minAmountUnit: 1000 }, expectedVersion: v }, top); }
+      return batch(statements);
+    }) as typeof f.db.batch;
+    await expect(saveStoreRules(f.db, 'a', 'cafe', { ...store.rules, mode: 'amount', amountUnit: 500 }, store.version)).rejects.toMatchObject({ status: 409 });
+  });
 });

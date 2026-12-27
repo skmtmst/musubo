@@ -1,4 +1,4 @@
-import type { VisitStampGroupCard, VisitStampGroupCardInput, VisitStampGroupStore, VisitStampSettings, VisitStampStoreGroupCard, VisitStampStoreRules, VisitStampTransferMode } from '@line-crm/shared';
+import type { VisitStampGroupCard, VisitStampGroupCardInput, VisitStampGroupPolicy, VisitStampGroupStore, VisitStampSettings, VisitStampStoreGroupCard, VisitStampStoreRules, VisitStampTransferMode } from '@line-crm/shared';
 import { latestStampCard, readStampCard, stampProgramCards, stampSeriesId, type CardRow } from './visit-stamp-definition-read.js';
 import { checkStampWrite, lengthOf, linkOf, stampWriteGuard, type StampWriteCard } from './visit-stamp-definition-save.js';
 import { groupStoreAt, stampCardViewAt, type GroupStoreRow } from './visit-stamp-group-read.js';
@@ -76,7 +76,7 @@ export async function saveGroupCard(db: D1Database, tenantId: string, input: Vis
     below = program.slice(program.findIndex(card => card.id === next.id));
   }
   // 保存した後のつながりで、同じ店と範囲にそろえるほかの種類のカード。
-  const others = [...above.slice(0, above.findIndex(card => card.id === old?.id)), ...below].filter(card => stampSeriesId(card) !== series).map(card => card.id);
+  const tiers = [...above.slice(0, above.findIndex(card => card.id === old?.id)), ...below].filter(card => stampSeriesId(card) !== series), others = tiers.map(card => card.id);
 
   const current = await storeRows(db, root), leaving = current.filter(store => !accountIds.includes(store.line_account_id));
   const plans: JoinPlan[] = [];
@@ -90,7 +90,8 @@ export async function saveGroupCard(db: D1Database, tenantId: string, input: Vis
   }
   const outside = [...current.filter(store => accountIds.includes(store.line_account_id)).map(store => ({ accountId: store.line_account_id, rules: JSON.parse(store.rules_json) as VisitStampStoreRules })), ...plans]
     .filter(store => !rulesWithinPolicy(store.rules, input.policy));
-  const late = current.filter(store => accountIds.includes(store.line_account_id) && (JSON.parse(store.rules_json) as VisitStampStoreRules).rewards.some(reward => reward.stamps >= input.settings.slotCount!));
+  const goal = Math.min(input.settings.slotCount!, ...tiers.map(card => settingsOf(card).slotCount!));
+  const late = current.filter(store => accountIds.includes(store.line_account_id) && (JSON.parse(store.rules_json) as VisitStampStoreRules).rewards.some(reward => reward.stamps >= goal));
   if (late.length) throw new StampError(`店だけの特典が、ゴールより後ろになる店があります：${late.map(store => names.get(store.line_account_id)).join('・')}。店の特典を先に変えてください`, 422, ['settings']);
   if (outside.length) throw new StampError(`範囲の外になる店があります：${outside.map(store => names.get(store.accountId)).join('・')}`, 422, ['policy']);
 
@@ -121,7 +122,13 @@ export async function saveGroupCard(db: D1Database, tenantId: string, input: Vis
   for (const plan of plans) statements.push(
     db.prepare(`INSERT INTO visit_stamp_group_stores(line_account_id,card_id,rules_json,previous_card_id,previous_chain_json,transfer_mode,joined_at) SELECT ?,?,?,?,?,?,? WHERE ${won}`)
       .bind(plan.accountId, root, JSON.stringify(plan.rules), plan.previous, JSON.stringify(plan.chain), plan.mode, joinedAt, ...win),
-    ...(plan.previous ? [moveQr(plan.previous, root, plan.accountId)] : []));
+    ...(plan.previous ? [moveQr(plan.previous, root, plan.accountId)] : []),
+    // 店が外れている間に変わった来店は、その店だけのお客さまのカードへ反映できていない。戻った時に、もう一度反映の列へ入れる。
+    db.prepare(`INSERT INTO visit_stamp_visit_queue(kind,visit_id) SELECT DISTINCT substr(e.visit_key,1,instr(e.visit_key,':')-1),substr(e.visit_key,instr(e.visit_key,':')+1)
+      FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id WHERE e.line_account_id=? AND e.kind='visit' AND COALESCE(c.series_id,c.id) IN(SELECT value FROM json_each(?))
+      AND ((substr(e.visit_key,1,11)='restaurant:' AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=substr(e.visit_key,12) AND (r.status NOT IN('visited','seated') OR EXISTS(SELECT 1 FROM visit_stamp_entries x WHERE x.original_id=e.id))))
+        OR (substr(e.visit_key,1,8)='booking:' AND EXISTS(SELECT 1 FROM bookings b WHERE b.id=substr(e.visit_key,9) AND (b.status<>'completed' OR EXISTS(SELECT 1 FROM visit_stamp_entries x WHERE x.original_id=e.id)))))
+      AND ${won} ON CONFLICT(kind,visit_id) DO UPDATE SET generation=generation+1`).bind(plan.accountId, JSON.stringify([series, ...tiers.map(stampSeriesId)]), ...win));
   try {
     if (!(await db.batch(statements))[0].meta.changes) throw new StampError(UPDATED, 409);
   } catch (error) {
@@ -146,13 +153,23 @@ export async function saveStoreRules(db: D1Database, tenantId: string, accountId
   const store = await groupStoreAt(db, stampId(accountId));
   if (!store) throw new StampError('この店は共通カードを使っていません', 404);
   const card = await groupCard(db, tenantId, store.card_id), settings = settingsOf(card);
-  validateStoreRules(settings, rules, JSON.parse(card.group_policy_json!));
+  const tiers = await stampProgramCards(db, card.id), policy = JSON.parse(card.group_policy_json!) as VisitStampGroupPolicy;
+  validateStoreRules(settings, rules, policy);
   rules = onlyStoreRules(rules);
-  // ゴールの特典は統括が決める。店だけの特典は、ゴールより前のマスだけ。
-  if (rules.rewards.some(reward => reward.stamps >= settings.slotCount!)) throw new StampError('店だけの特典は、ゴールより前のマスに付けてください', 400, ['settings']);
-  // 統括が同時に範囲や店を変えている時は、古い範囲のまま保存しない。
-  const saved = await db.prepare(`UPDATE visit_stamp_group_stores SET rules_json=?,version=version+1,updated_at=datetime('now') WHERE line_account_id=? AND version=? AND card_id=?
-    AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND is_current=1 AND version=?)`).bind(JSON.stringify(rules), accountId, expectedVersion, store.card_id, card.id, card.version).run();
+  validateStoreRules(settings, rules, policy);
+  // ゴールの特典は統括が決める。店だけの特典は、どのランクでもゴールより前のマスだけ。
+  if (rules.rewards.some(reward => tiers.some(tier => reward.stamps >= settingsOf(tier).slotCount!)))
+    throw new StampError(`店だけの特典は、${tiers.length > 1 ? 'どのランクでも' : ''}ゴールより前のマスに付けてください`, 400, ['settings']);
+  const json = JSON.stringify(rules);
+  // 統括が同時に範囲や店やランクを変えている時は、古い範囲のまま保存しない。
+  const [saved] = await db.batch([
+    db.prepare(`UPDATE visit_stamp_group_stores SET rules_json=?,version=version+1,updated_at=datetime('now') WHERE line_account_id=? AND version=? AND card_id=?
+      AND NOT EXISTS(SELECT 1 FROM json_each(?) seen WHERE NOT EXISTS(SELECT 1 FROM visit_stamp_cards c WHERE c.id=json_extract(seen.value,'$[0]') AND c.is_current=1 AND c.group_policy_json=json_extract(seen.value,'$[1]')))`)
+      .bind(json, accountId, expectedVersion, store.card_id, JSON.stringify(tiers.map(tier => [tier.id, tier.group_policy_json]))),
+    // 店員のQRは、出した時の決まりのままの時だけ使える。決まりを変えたら期限切れにして、次のQRへ替えてもらう。
+    db.prepare(`UPDATE visit_stamp_qr_codes SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE line_account_id=? AND kind='staff' AND status='active'
+      AND EXISTS(SELECT 1 FROM visit_stamp_group_stores WHERE line_account_id=? AND version=? AND rules_json=?)`).bind(accountId, accountId, expectedVersion + 1, json),
+  ]);
   if (!saved.meta.changes) throw new StampError(UPDATED, 409);
   return { ...storeView(store), rules, version: store.version + 1 };
 }

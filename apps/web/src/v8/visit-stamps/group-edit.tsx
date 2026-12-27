@@ -182,7 +182,9 @@ function Screen() {
     { id: 'stores', icon: <Store size={20} />, label: '共通にする店', value: joinedIds.map(storeName).join('・') || '選んでください' },
   ]
   const look = <LinePreview title="お客さまの見え方" accountName={joinedIds.length ? storeName(joinedIds[0]) : undefined}><CustomerStampCard name={name} settings={settings} tierMode={form.tierMode} /></LinePreview>
-  const refusalNotice = refusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={refusal} action={stale ? <Button onClick={() => { setRefusal(''); setStale(false); void load() }}>読み直す</Button> : undefined} /> : null
+  // 読み直せた時だけ、理由とボタンを消す。読み直せない間は、保存できていない値を保存済みに見せない。
+  const reread = async () => { const done = await load(); if (!alive.current) return; if (done) { setRefusal(''); setStale(false) } else setRefusal('読み直せませんでした。通信を確かめて、もう一度押してください。') }
+  const refusalNotice = refusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={refusal} action={stale ? <Button onClick={() => void reread()}>読み直す</Button> : undefined} /> : null
   const windowProps = { surface: 'dialog' as const, footerAlign: 'center' as const, busy: saving, busyLabel: '処理中…', dirty: partDirty, onCancel: closePart, onConfirm: () => void savePart(), confirmLabel: '保存する',
     confirmDisabled: imageBusy, confirmDisabledReason: imageBusy ? '画像を登録しています' : undefined }
   const tabHref = (tab?: 'stats') => `${LIST}/edit?${new URLSearchParams({ id: id ?? '', ...(tab ? { tab } : {}) })}`

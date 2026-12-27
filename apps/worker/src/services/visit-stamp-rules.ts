@@ -107,6 +107,14 @@ export function stampIntervalBefore(s:VisitStampSettings,friendId:string,at:stri
  AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')
  AND (${daily?"date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')":'0'}${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:[friendId,interval.accountId,JSON.stringify(interval.before),...daily?[at]:[],...hours?[at,hours]:[]]};
 }
+/** 前の店のカードで最後に押した時刻。次に押せる時刻を出す時に使う。 */
+export async function stampIntervalBeforeAt(db:D1Database,s:VisitStampSettings,friendId:string,storefront:boolean):Promise<string|null> {
+ const interval=s.stampInterval as {accountId?:string;before?:string[]}|undefined;
+ if(!interval?.accountId||!interval.before?.length)return null;
+ return (await db.prepare(`SELECT MAX(e.occurred_at) AS at FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id WHERE e.friend_id=? AND e.line_account_id=? AND COALESCE(c.series_id,c.id) IN(SELECT value FROM json_each(?))
+ AND e.delta>0 AND ${storefront?"e.kind IN('visit','restore') AND substr(e.visit_key,1,11)='storefront:'":"e.kind IN('visit','manual','restore') AND e.idempotency_key<>'@receipt-bonus'"}
+ AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')`).bind(friendId,interval.accountId,JSON.stringify(interval.before)).first<{at:string|null}>())?.at??null;
+}
 export function stampIntervalCondition(s:VisitStampSettings,at:string,exempt=false):{sql:string;args:unknown[]} {
   const interval=s.stampInterval;
   if(exempt||!interval||interval.mode==='none')return {sql:'1=1',args:[]};

@@ -4,7 +4,6 @@ import { acceptStampAward } from './visit-stamp-awards.js';
 import { milestoneStampWallet } from './visit-stamp-awards.js';
 import { rawStampCard, latestStampCard, stampProgramCards, stampSeriesId } from './visit-stamp-definition-read.js';
 import { groupStoreAt, stampRewardsAt, type GroupStoreRow } from './visit-stamp-group-read.js';
-import { sha256Hex } from '../middleware/auth/credentials/auth.js';
 import { assertNoStampOperation, currentStampIssueContext, insertStampIssue, memberGuard, newStampIssue, peekStampIssueContext, type StampIssue } from './visit-stamp-issues.js';
 import { stampCasGuard, stampMemberId, stampWriteBatch } from './visit-stamp-members.js';
 import { StampError, pendingOperationError } from './visit-stamp-rules.js';
@@ -25,16 +24,17 @@ async function linkGroupHolder(db: D1Database, programId: string, friendId: stri
   const person = await db.prepare(`SELECT f.user_id,f.line_platform_user_id AS uid,a.tenant_id FROM friends f JOIN line_accounts a ON a.id=f.line_account_id WHERE f.id=?`)
     .bind(friendId).first<{ user_id: string | null; uid: string | null; tenant_id: string }>();
   if (!person?.uid) return;
-  const holders = (await db.prepare(`SELECT DISTINCT x.holder_key FROM visit_stamp_holder_aliases x JOIN friends o ON x.alias_kind='friend' AND o.id=x.alias_id
-    JOIN line_accounts a ON a.id=o.line_account_id WHERE x.program_id=?1 AND o.line_platform_user_id=?2 AND a.tenant_id=?3
-    UNION SELECT holder_key FROM visit_stamp_holder_aliases WHERE program_id=?1 AND alias_kind='user' AND alias_id=?4`)
-    .bind(programId, person.uid, person.tenant_id, person.user_id).all<{ holder_key: string }>()).results;
-  if (holders.length > 1) return;
-  // 初めての人の番号は LINE のユーザーID から決める。2つの店を同時に開いても、同じ番号になる。
-  const holderKey = holders[0]?.holder_key ?? await sha256Hex(`${programId}:${person.tenant_id}:${person.uid}`);
-  const add = (kind: 'friend' | 'user', alias: string) => db.prepare('INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key) VALUES(?,?,?,?,?)')
-    .bind(programId, person.tenant_id, kind, alias, holderKey);
-  await db.batch([add('friend', friendId), ...(person.user_id ? [add('user', person.user_id)] : [])]);
+  // 探すのと書くのを1つの文で行う。2つの店を同時に開いても、後の方は先に付いた番号へ結ばれる。
+  await db.batch([
+    db.prepare(`WITH holders AS(SELECT x.holder_key FROM visit_stamp_holder_aliases x JOIN friends o ON x.alias_kind='friend' AND o.id=x.alias_id
+      JOIN line_accounts a ON a.id=o.line_account_id WHERE x.program_id=?1 AND o.line_platform_user_id=?2 AND a.tenant_id=?3
+      UNION SELECT holder_key FROM visit_stamp_holder_aliases WHERE program_id=?1 AND alias_kind='user' AND alias_id=?4)
+      INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key)
+      SELECT ?1,?3,'friend',?5,COALESCE((SELECT holder_key FROM holders),?6) WHERE (SELECT COUNT(*) FROM holders)<=1`)
+      .bind(programId, person.uid, person.tenant_id, person.user_id, friendId, crypto.randomUUID()),
+    ...(person.user_id ? [db.prepare(`INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key)
+      SELECT program_id,tenant_id,'user',?,holder_key FROM visit_stamp_holder_aliases WHERE program_id=? AND alias_kind='friend' AND alias_id=?`).bind(person.user_id, programId, friendId)] : []),
+  ]);
 }
 
 /** 店のカードの今の1枚を閉じ、移す中身（個数・使い終わった特典・ゴール回数・ランク）を同じ取引で書き留める。 */

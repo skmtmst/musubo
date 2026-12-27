@@ -36,7 +36,8 @@ export function rulesWithinPolicy(rules: VisitStampStoreRules, policy: VisitStam
 
 /** 店の決まりを保存してよいか確かめる。個数や倍率の形は、店のカードと同じ決まりで見る。 */
 export function validateStoreRules(card: VisitStampSettings, rules: VisitStampStoreRules, policy: VisitStampGroupPolicy): void {
-  if (!rules || !Array.isArray(rules.rewards)) throw new StampError('スタンプの設定を確認してください', 400, ['settings']);
+  // 抜けた項目を統括の値で補って見ると、範囲の確かめをすり抜ける。必ず要る項目は、そろっている時だけ受ける。
+  if (!rules || !Array.isArray(rules.rewards) || (['mode', 'amountUnit', 'maxPerVisit', 'firstVisitBonus', 'multipliers', 'rankMultipliers'] as const).some(key => rules[key] === undefined || rules[key] === null)) throw new StampError('スタンプの設定を確認してください', 400, ['settings']);
   const cardIds = new Set(card.rewards.map(reward => reward.id));
   if (rules.rewards.some(reward => cardIds.has(reward.id))) throw new StampError('特典を確認してください', 400, ['settings']);
   validateStampSettings({ ...card, ...rules, rewards: [...card.rewards, ...rules.rewards] });
