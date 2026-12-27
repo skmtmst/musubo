@@ -3,7 +3,7 @@ import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
 import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
-import { instagramInboxMock } from './instagram-inbox-mock.mjs'; import { aiConnectMock } from './ai-connect-mock.mjs'
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'; import { aiConnectMock } from './ai-connect-mock.mjs'; import { hqVisitStampsMock } from './hq-visit-stamps-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
@@ -6537,7 +6537,7 @@ const server = createServer((req, res) => {
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
   if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
-  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams))) return
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams) ?? hqVisitStampsMock(method, url.pathname))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
