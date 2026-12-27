@@ -46,15 +46,18 @@ export async function groupCardSummaries(db: D1Database, tenantId: string, month
 }
 
 /** 統括で店を選ぶ時に出す、店ごとの今のカード。店のカードは、使っている物を1枚だけ見る。 */
-export async function groupCandidates(db: D1Database, accountIds: string[]): Promise<VisitStampGroupCandidate[]> {
+export async function groupCandidates(db: D1Database, tenantId: string, visibleIds: string[]): Promise<VisitStampGroupCandidate[]> {
   const list: VisitStampGroupCandidate[] = [];
-  for (const accountId of accountIds) {
+  // 保管した店も、使っている間は出す。出さないと統括の画面から外せない。
+  const kept = (await db.prepare('SELECT s.line_account_id AS id,a.name FROM visit_stamp_group_stores s JOIN line_accounts a ON a.id=s.line_account_id WHERE a.tenant_id=? AND a.archived_at IS NOT NULL').bind(tenantId).all<{ id: string; name: string }>()).results;
+  for (const accountId of new Set([...visibleIds, ...kept.map(store => store.id)])) {
     const card = await db.prepare(`SELECT COALESCE(c.series_id,c.id) AS id,c.name,1 AS in_group FROM visit_stamp_group_stores s JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=s.card_id AND c.is_current=1 WHERE s.line_account_id=?1
       UNION ALL SELECT COALESCE(c.series_id,c.id),c.name,0 FROM visit_stamp_card_accounts a JOIN visit_stamp_cards c ON c.id=a.card_id AND c.is_current=1 AND c.active=1 AND c.group_policy_json IS NULL WHERE a.line_account_id=?1
       ORDER BY 3 DESC LIMIT 1`).bind(accountId).first<{ id: string; name: string; in_group: number }>();
+    const archived = kept.find(store => store.id === accountId);
     const people = card && !card.in_group ? (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT friend_id FROM visit_stamp_series_members WHERE series_id=?1 AND friend_id IS NOT NULL
       UNION SELECT w.friend_id FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id WHERE COALESCE(c.series_id,c.id)=?1)`).bind(card.id).first<{ n: number }>())!.n : 0;
-    list.push({ accountId, state: card ? card.in_group ? 'group' : 'own' : 'none', cardId: card?.id ?? null, cardName: card?.name ?? null, people });
+    list.push({ accountId, state: card ? card.in_group ? 'group' : 'own' : 'none', cardId: card?.id ?? null, cardName: card?.name ?? null, people, ...(archived ? { archivedName: archived.name } : {}) });
   }
   return list;
 }

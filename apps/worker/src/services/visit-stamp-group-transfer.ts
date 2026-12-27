@@ -4,6 +4,7 @@ import { acceptStampAward } from './visit-stamp-awards.js';
 import { milestoneStampWallet } from './visit-stamp-awards.js';
 import { rawStampCard, latestStampCard, stampProgramCards, stampSeriesId } from './visit-stamp-definition-read.js';
 import { groupStoreAt, stampRewardsAt, type GroupStoreRow } from './visit-stamp-group-read.js';
+import { sha256Hex } from '../middleware/auth/credentials/auth.js';
 import { assertNoStampOperation, currentStampIssueContext, insertStampIssue, memberGuard, newStampIssue, peekStampIssueContext, type StampIssue } from './visit-stamp-issues.js';
 import { stampCasGuard, stampMemberId, stampWriteBatch } from './visit-stamp-members.js';
 import { StampError, pendingOperationError } from './visit-stamp-rules.js';
@@ -28,9 +29,11 @@ async function linkGroupHolder(db: D1Database, programId: string, friendId: stri
     JOIN line_accounts a ON a.id=o.line_account_id WHERE x.program_id=?1 AND o.line_platform_user_id=?2 AND a.tenant_id=?3
     UNION SELECT holder_key FROM visit_stamp_holder_aliases WHERE program_id=?1 AND alias_kind='user' AND alias_id=?4`)
     .bind(programId, person.uid, person.tenant_id, person.user_id).all<{ holder_key: string }>()).results;
-  if (holders.length !== 1) return;
+  if (holders.length > 1) return;
+  // 初めての人の番号は LINE のユーザーID から決める。2つの店を同時に開いても、同じ番号になる。
+  const holderKey = holders[0]?.holder_key ?? await sha256Hex(`${programId}:${person.tenant_id}:${person.uid}`);
   const add = (kind: 'friend' | 'user', alias: string) => db.prepare('INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key) VALUES(?,?,?,?,?)')
-    .bind(programId, person.tenant_id, kind, alias, holders[0].holder_key);
+    .bind(programId, person.tenant_id, kind, alias, holderKey);
   await db.batch([add('friend', friendId), ...(person.user_id ? [add('user', person.user_id)] : [])]);
 }
 
@@ -128,6 +131,8 @@ export async function prepareGroupStamp(db: D1Database, accountId: string, frien
   if (!store || !await db.prepare('SELECT 1 FROM friends WHERE id=? AND line_account_id=?').bind(friendId, accountId).first()) return;
   await linkGroupHolder(db, store.card_id, friendId);
   if (store.transfer_mode !== 'move' || !store.previous_card_id) return;
+  // 統括が止めている間は移さない。再開した後に、同じ数を移す。
+  if (!(await latestStampCard(db, store.card_id)).active) return;
   for (let attempt = 0; ; attempt++) {
     try { return await transferOnce(db, store, friendId); }
     catch (error) { if (!(error instanceof StampError) || error.status !== 409 || error.code || !error.message.startsWith('カードが更新されました') || attempt >= 3) throw error; }
@@ -138,6 +143,7 @@ export async function prepareGroupStamp(db: D1Database, accountId: string, frien
 export async function processGroupStampTransfers(db: D1Database, limit = 20): Promise<number> {
   const rows = (await db.prepare(`SELECT s.line_account_id AS account_id,f.id AS friend_id FROM visit_stamp_group_stores s JOIN friends f ON f.line_account_id=s.line_account_id
     WHERE s.transfer_mode='move' AND s.previous_card_id IS NOT NULL
+    AND EXISTS(SELECT 1 FROM visit_stamp_cards c WHERE COALESCE(c.series_id,c.id)=s.card_id AND c.is_current=1 AND c.active=1)
     AND NOT EXISTS(SELECT 1 FROM visit_stamp_transfers t WHERE t.from_card_id=s.previous_card_id AND t.from_friend_id=f.id AND t.occasion=s.joined_at AND t.applied_at IS NOT NULL)
     AND (EXISTS(SELECT 1 FROM visit_stamp_series_members m WHERE m.program_id=s.previous_card_id AND m.friend_id=f.id)
       OR EXISTS(SELECT 1 FROM json_each(s.previous_chain_json) link JOIN visit_stamp_wallets w ON w.card_id=link.value AND w.friend_id=f.id))

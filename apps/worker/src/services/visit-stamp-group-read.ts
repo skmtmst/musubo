@@ -1,6 +1,6 @@
 import type { VisitStampCard, VisitStampReward, VisitStampSettings, VisitStampStoreRules, VisitStampTransferMode } from '@line-crm/shared';
 import type { CardRow } from './visit-stamp-definition-read.js';
-import { groupSettingsAt } from './visit-stamp-group-settings.js';
+import { groupSettingsAt, onlyStoreRules } from './visit-stamp-group-settings.js';
 import { StampError } from './visit-stamp-rules.js';
 
 export interface GroupStoreRow {
@@ -12,16 +12,16 @@ export const groupStoreAt = (db: D1Database, accountId: string) =>
 
 const rulesAt = async (db: D1Database, accountId: string) => {
   const store = await groupStoreAt(db, accountId);
-  return store ? JSON.parse(store.rules_json) as VisitStampStoreRules : null;
+  return store ? onlyStoreRules(JSON.parse(store.rules_json)) : null;
 };
 
 /** 共通カードに、その店のたまり方・ボーナス・間隔を重ねる。間隔はその店で押した分だけを見る。店のカードはそのまま返す。 */
 export async function stampCardAtStore(db: D1Database, card: CardRow, accountId: string): Promise<CardRow> {
   if (!card.group_policy_json) return card;
-  const rules = await rulesAt(db, accountId);
-  if (!rules) return card;
-  const { rewards: _rewards, ...earning } = rules;
-  const settings = { ...JSON.parse(card.settings_json) as VisitStampSettings, ...earning, stampInterval: { ...(earning.stampInterval ?? { mode: 'none' }), accountId } };
+  const store = await groupStoreAt(db, accountId);
+  if (!store) return card;
+  const { rewards: _rewards, ...earning } = onlyStoreRules(JSON.parse(store.rules_json));
+  const settings = { ...JSON.parse(card.settings_json) as VisitStampSettings, ...earning, stampInterval: { ...(earning.stampInterval ?? { mode: 'none' }), accountId, before: JSON.parse(store.previous_chain_json) } };
   return { ...card, settings_json: JSON.stringify(settings) };
 }
 

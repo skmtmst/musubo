@@ -64,7 +64,7 @@ function Screen() {
   const [chain, setChain] = useState<VisitStampGroupCard[] | null>(id ? null : []), [candidates, setCandidates] = useState<VisitStampGroupCandidate[] | null>(null), [loadError, setLoadError] = useState<unknown>(null)
   const [tierIndex, setTierIndex] = useState(0), [draft, setDraft] = useState<Draft>(newDraft), [initial, setInitial] = useState(() => JSON.stringify(newDraft()))
   const [part, setPart] = useState<Part | null>(null), [partStart, setPartStart] = useState<Draft | null>(null)
-  const [issue, setIssue] = useState<{ field: StampSettingField; message: string } | null>(null), [refusal, setRefusal] = useState(''), [storesError, setStoresError] = useState('')
+  const [issue, setIssue] = useState<{ field: StampSettingField; message: string } | null>(null), [refusal, setRefusal] = useState(''), [stale, setStale] = useState(false), [storesError, setStoresError] = useState('')
   const [saving, setSaving] = useState(false), [imageBusy, setImageBusy] = useState(false), [rewardEdit, setRewardEdit] = useState<VisitStampReward | 'new' | null>(null)
   const [adding, setAdding] = useState<NamedStore | null>(null), [removing, setRemoving] = useState<NamedStore | null>(null), [slotAsk, setSlotAsk] = useState(false)
   const alive = useRef(true), lock = useRef(false), imageTurn = useRef(0), loadTurn = useRef(0), madeTier = useRef<string | null>(null)
@@ -90,7 +90,7 @@ function Screen() {
   const dirty = !id && JSON.stringify(draft) !== initial
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
 
-  const storeName = (accountId: string) => accounts.find(account => account.id === accountId)?.name ?? '店'
+  const storeName = (accountId: string) => accounts.find(account => account.id === accountId)?.name ?? candidates?.find(store => store.accountId === accountId)?.archivedName ?? '店'
   const stores: NamedStore[] = (candidates ?? []).map(store => ({ ...store, name: storeName(store.accountId) }))
   const { name, settings, policy } = draft, joinedIds = Object.keys(draft.stores)
   const set = (patch: Partial<VisitStampSettings>) => { if (lock.current) return; setIssue(null); setDraft(d => ({ ...d, settings: { ...d.settings, ...patch } })) }
@@ -122,7 +122,7 @@ function Screen() {
     if (problem) { if (part !== partOf(problem.field)) openPart(partOf(problem.field)); setIssue(problem); return false }
     if (policyIssue(policy)) { if (part !== 'range') openPart('range'); return false }
     if (!joinedIds.length) { if (part !== 'stores') openPart('stores'); setStoresError('共通にする店を1つ以上選んでください'); return false }
-    lock.current = true; setSaving(true); setRefusal('')
+    lock.current = true; setSaving(true); setRefusal(''); setStale(false)
     try {
       const joined = joinedIds.map(accountId => ({ accountId, transferMode: draft.stores[accountId] }))
       // 店を外す時は、特典の使える店からも除く。1店も残らない特典は、そのままだと保存できないので理由を出す。
@@ -145,6 +145,8 @@ function Screen() {
       await load()
       return true
     } catch (reason) {
+      // ほかの人が先に保存した時は、窓を閉じて、読み直すボタンを出す。
+      if (alive.current && (reason as { status?: number }).status === 409 && reasonOf(reason, '').startsWith('カードが更新されました')) { setPart(null); setStale(true) }
       if (alive.current) setRefusal(reasonOf(reason, '保存できたか確かめられませんでした。画面を読み直して、内容を確かめてください。'))
       return false
     } finally { lock.current = false; if (alive.current) setSaving(false) }
@@ -180,7 +182,7 @@ function Screen() {
     { id: 'stores', icon: <Store size={20} />, label: '共通にする店', value: joinedIds.map(storeName).join('・') || '選んでください' },
   ]
   const look = <LinePreview title="お客さまの見え方" accountName={joinedIds.length ? storeName(joinedIds[0]) : undefined}><CustomerStampCard name={name} settings={settings} tierMode={form.tierMode} /></LinePreview>
-  const refusalNotice = refusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={refusal} /> : null
+  const refusalNotice = refusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={refusal} action={stale ? <Button onClick={() => { setRefusal(''); setStale(false); void load() }}>読み直す</Button> : undefined} /> : null
   const windowProps = { surface: 'dialog' as const, footerAlign: 'center' as const, busy: saving, busyLabel: '処理中…', dirty: partDirty, onCancel: closePart, onConfirm: () => void savePart(), confirmLabel: '保存する',
     confirmDisabled: imageBusy, confirmDisabledReason: imageBusy ? '画像を登録しています' : undefined }
   const tabHref = (tab?: 'stats') => `${LIST}/edit?${new URLSearchParams({ id: id ?? '', ...(tab ? { tab } : {}) })}`

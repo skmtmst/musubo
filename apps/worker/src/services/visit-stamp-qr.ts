@@ -1,3 +1,4 @@
+import {stampCardAtStore,stampCardViewAt} from './visit-stamp-group-read.js';
 import {unmanagedStampWalletSql} from './visit-stamp-members.js';
 import {redeemIssuedStampQr} from './visit-stamp-issued-qr.js';
 import {latestStampCard,rawStampCard} from './visit-stamp-definition-read.js';
@@ -43,7 +44,7 @@ export async function storefrontQr(db:D1Database,cardId:string,accountId:string)
 }
 /** 交換のCASと発行を一つのbatchにする。再送は同じ世代を返し、別セッションには触れない。 */
 export async function issueStampQr(db:D1Database,cardId:string,accountId:string,actorId:string,kind:'storefront'|'staff',input:VisitStampQrInput):Promise<VisitStampQr> {
-  const card=await permittedCard(db,cardId,accountId),settings=JSON.parse(card.settings_json) as VisitStampSettings;
+  const card=await permittedCard(db,cardId,accountId),settings=JSON.parse((await stampCardAtStore(db,card,accountId)).settings_json) as VisitStampSettings;
   const requestId=stampId(input.requestId),sessionId=kind==='storefront'?'storefront':stampId(input.sessionId);
   const previousId=kind==='storefront'?input.expectedQrId:input.previousQrId;
   if(previousId!=null)stampId(previousId);
@@ -103,7 +104,7 @@ export async function revokeStampQr(db:D1Database,id:string,accountId:string,act
 }
 async function successResult(db:D1Database,row:QrRow,friendId:string,awarded:number,at:string,entryId:string,allowPending=false):Promise<Extract<VisitStampQrResult,{status:'success'}>> {
   const managed=await usesManagedStamp(db,row.card_id,friendId),wallet=managed?await stampWallet(db,row.card_id,friendId,row.line_account_id,undefined,allowPending):await readStampWallet(db,row.card_id,friendId);
-  const card=await readStampCard(db,await rawStampCard(db,wallet.editionId??row.card_id),managed);
+  const card=await stampCardViewAt(db,await readStampCard(db,await rawStampCard(db,wallet.editionId??row.card_id),managed),row.line_account_id);
   const nextReward=[...card.settings.rewards].sort((a,b)=>a.stamps-b.stamps).find(r=>r.stamps>wallet.balance)??null;
   return {status:'success',card,wallet,awarded,at,entryId,nextReward};
 }

@@ -7,7 +7,7 @@ import {getStampVisit} from './visit-stamps.js';
 import {currentStampIssueContext,stampProgramEntryScope,type StampIssueContext} from './visit-stamp-issues.js';
 import {latestStampCard,rawStampCard,readStampCard} from './visit-stamp-definition-read.js';
 import {milestoneStampWallet,acceptStampAward,applyAwardChunk,type AwardOperation,type StampWriteGuard} from './visit-stamp-awards.js';
-import {stampIntervalStore,calculateVisitStamps,StampError,pendingOperationError} from './visit-stamp-rules.js';
+import {stampIntervalBefore,stampIntervalStore,calculateVisitStamps,StampError,pendingOperationError} from './visit-stamp-rules.js';
 export interface IssuedStampQr {id:string;card_id:string;line_account_id:string;kind:'storefront'|'staff';status:'active'|'used'|'revoked';expires_at:string|null;card_version:number;base_count:number;amount:number|null;issued_by:string;consumed_friend_id:string|null;consumed_at:string|null;consumed_entry_id:string|null}
 interface Receipt {id:string;delta:number;occurred_at:string}
 async function success(db:D1Database,row:IssuedStampQr,friendId:string,e:Receipt,already=false):Promise<VisitStampQrResult>{
@@ -22,10 +22,11 @@ function interval(ctx:StampIssueContext,settings:VisitStampSettings,at:string,st
  if(!storefront&&mode==='none')return {sql:'1=1',args:[] as unknown[]};
  const store=stampIntervalStore(settings,'e');
  const daily=storefront||mode==='same_day',hours=mode==='hours'?settings.stampInterval!.hours!:0;
- return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE ${scope.sql} AND ${store.sql} AND e.delta>0
+ const before=stampIntervalBefore(settings,ctx.holder.friendId,at,storefront);
+ return {sql:`${before.sql} AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE ${scope.sql} AND ${store.sql} AND e.delta>0
  AND ${storefront?"e.kind IN('visit','restore') AND substr(e.visit_key,1,11)='storefront:'":"e.kind IN('visit','manual','restore') AND e.idempotency_key<>'@receipt-bonus'"}
  AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')
- AND (${daily?"date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')":'0'}${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:[...scope.args,...store.args,...daily?[at]:[],...hours?[at,hours]:[]]};
+ AND (${daily?"date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')":'0'}${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:[...before.args,...scope.args,...store.args,...daily?[at]:[],...hours?[at,hours]:[]]};
 }
 async function limited(db:D1Database,row:IssuedStampQr,friendId:string,ctx:StampIssueContext,s:VisitStampSettings,at:string,bound:boolean):Promise<VisitStampQrResult>{
  const scope=stampProgramEntryScope(ctx),store=stampIntervalStore(s,'e'),last=await db.prepare(`SELECT MAX(e.occurred_at) AS at FROM visit_stamp_entries e WHERE ${scope.sql} AND ${store.sql} AND e.delta>0

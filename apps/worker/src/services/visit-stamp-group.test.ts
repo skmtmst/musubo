@@ -6,6 +6,8 @@ import { stampPlacesAt } from './visit-stamp-group-places.js';
 import { stampCardViewAt } from './visit-stamp-group-read.js';
 import { hasLeftoverRewards } from './visit-stamp-group-leftover.js';
 import { prepareGroupStamp, processGroupStampTransfers } from './visit-stamp-group-transfer.js';
+import { issueStampQr } from './visit-stamp-qr.js';
+import { inspectStampWallet, stampEntries } from './visit-stamps.js';
 import { grantStamps, offerStampReward, reconcileStampVisit, reverseStampEntry, saveStampCard, setStampPin, stampWallet, useStampReward } from './visit-stamps.js';
 
 const base: VisitStampSettings = { mode: 'visit', amountUnit: 1000, maxPerVisit: 10, firstVisitBonus: 0, expiryBasis: 'none', expiryMonths: null, timezone: 'Asia/Tokyo', slotCount: 10, multipliers: [], rankMultipliers: [],
@@ -169,7 +171,84 @@ describe('店ごとの決まり', () => {
   });
 });
 
+describe('店の決まりの読み書き', () => {
+  const seat = async (accountId: string) => (await readStoreGroupCard(f.db, 'a', accountId))!;
+  it('店の画面には、統括の値ではなく、その店が決めた値を返す', async () => {
+    await group();
+    await saveStoreRules(f.db, 'a', 'cafe', { ...(await seat('cafe')).store.rules, mode: 'amount', amountUnit: 500, receiptBonus: 2, maxPerVisit: 8 }, 1);
+    expect((await seat('cafe')).settings).toMatchObject({ mode: 'amount', amountUnit: 500, receiptBonus: 2, maxPerVisit: 8, slotCount: 10 });
+  });
+  it('統括が決める項目や知らない項目を混ぜても、保存しない', async () => {
+    const { id } = await group();
+    const rules = { ...(await seat('cafe')).store.rules, slotCount: 3, expiryMonths: 1, completion: 'next_card', nextCardId: 'nothing', backgroundImageUrl: 'https://evil.example/x.png', extra: 1, rewards: [{ id: 'own', name: 'コーヒー', stamps: 2, accountIds: ['main'] }] };
+    await saveStoreRules(f.db, 'a', 'cafe', rules as never, 1).catch(() => undefined);
+    const stored = f.raw.prepare("SELECT rules_json AS j FROM visit_stamp_group_stores WHERE line_account_id='cafe'").get() as { j: string };
+    expect(stored.j).not.toMatch(/slotCount|expiryMonths|nextCardId|backgroundImageUrl|extra|accountIds/);
+    await open(id, 'c1', 'cafe'); await push(id, 'c1', 'cafe', 1);
+  });
+  it('店員のQRは、その店のたまり方で数える', async () => {
+    f.raw.exec("UPDATE line_accounts SET liff_id='123-'||id");
+    const { id } = await group({ settings: { ...base, mode: 'amount', amountUnit: 1000 } });
+    await saveStoreRules(f.db, 'a', 'cafe', { ...(await seat('cafe')).store.rules, mode: 'amount', amountUnit: 500 }, 1);
+    expect((await issueStampQr(f.db, id, 'cafe', 'hq', 'staff', { requestId: 'q1', sessionId: 's1', amount: 3000 })).count).toBe(6);
+    expect((await issueStampQr(f.db, id, 'main', 'hq', 'staff', { requestId: 'q2', sessionId: 's2', amount: 3000 })).count).toBe(3);
+  });
+  it('マスを減らして店だけの特典がゴールに掛かる時は、店の名前を出して断る', async () => {
+    const { id } = await group();
+    await saveStoreRules(f.db, 'a', 'cafe', { ...(await seat('cafe')).store.rules, rewards: [{ id: 'own', name: 'コーヒー', stamps: 5 }] }, 1);
+    const small = { ...base, slotCount: 5, rewards: [{ id: 'goal', name: 'ゴール', stamps: 5 }] };
+    await expect(group({ settings: small, expectedVersion: 1 }, id)).rejects.toThrow('カフェ');
+  });
+  it('統括が範囲を確かめている間に店が決まりを変えたら、統括の保存を止める', async () => {
+    const { id } = await group();
+    const batch = f.db.batch.bind(f.db); let first = true;
+    f.db.batch = (async (list: D1PreparedStatement[]) => {
+      if (first) { first = false; f.raw.exec("UPDATE visit_stamp_group_stores SET rules_json=json_set(rules_json,'$.amountUnit',500),version=version+1 WHERE line_account_id='cafe'"); }
+      return batch(list);
+    }) as typeof f.db.batch;
+    await expect(group({ policy: { ...policy, minAmountUnit: 1000 }, expectedVersion: 1 }, id)).rejects.toMatchObject({ status: 409 });
+  });
+  it('ほかの店で押した分の番号・店員・理由と、ほかの店だけの特典は、店の口へ出さない', async () => {
+    const { id } = await group({ settings: { ...base, rewards: [...base.rewards, { id: 'm', name: '本館だけ', stamps: 3, accountIds: ['main'] }] } });
+    expect(JSON.stringify(await inspectStampWallet(f.db, id, 'c2', 'cafe'))).not.toMatch(/本館だけ|main/);
+    await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe'); await push(id, 'm1', 'main', 2); await push(id, 'c1', 'cafe', 1);
+    const rows = await stampEntries(f.db, id, 'c1', 'cafe', 'c1');
+    expect(rows.filter(row => row.delta === 2)).toMatchObject([{ accountId: '', actorId: null, reason: '' }]);
+    expect(rows.find(row => row.delta === 1)).toMatchObject({ accountId: 'cafe', actorId: 'hq' });
+  });
+});
+
 describe('店の出入り', () => {
+  it('加わった日は、前のカードへ押した分も数えて、同じ店で続けて押せない', async () => {
+    const day = { ...base, stampInterval: { mode: 'same_day' as const } }, old = await storeCard('main', day);
+    await push(old, 'm1', 'main', 1);
+    const { id } = await group(); await open(id, 'm1', 'main');
+    await expect(push(id, 'm1', 'main', 1)).rejects.toMatchObject({ status: 409 });
+    expect((await open(id, 'm1', 'main')).progress).toBe(1);
+  });
+  it('止めている間は移さずに待ち、再開したら同じ数を移す', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 4);
+    const { id } = await group({ active: false });
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    expect(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_transfers').get()).toEqual({ n: 0 });
+    await group({ expectedVersion: 1 }, id);
+    expect((await open(id, 'm1', 'main')).progress).toBe(4);
+  });
+  it('初めに開いた店が外れても、残った店で押印を取り消せる', async () => {
+    const { id } = await group(); await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe');
+    await push(id, 'm1', 'main', 3); await push(id, 'c1', 'cafe', 2);
+    await group({ expectedVersion: 1, stores: stores('cafe') }, id);
+    const entry = (account: string) => (f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE line_account_id=? AND kind='manual' AND delta>0").get(account) as { id: string }).id;
+    await reverseStampEntry(f.db, entry('cafe'), 'a', 'hq', '間違い');
+    expect((await open(id, 'c1', 'cafe')).progress).toBe(3);
+    await reverseStampEntry(f.db, entry('main'), 'a', 'hq', '間違い');
+    expect((await open(id, 'c1', 'cafe')).progress).toBe(0);
+  });
+  it('同じ人が2つの店を同時に初めて開いても、1枚のまま', async () => {
+    const { id } = await group();
+    await Promise.all([prepareGroupStamp(f.db, 'main', 'm1'), prepareGroupStamp(f.db, 'cafe', 'c1')]);
+    expect((await open(id, 'm1', 'main')).issuedCardId).toBe((await open(id, 'c1', 'cafe')).issuedCardId);
+  });
   it('前のカードには押せないが、残った特典は使え、使い終わると出なくなる', async () => {
     const old = await storeCard('main'); await push(old, 'm1', 'main', 12);
     const { id } = await group(); await open(id, 'm1', 'main');
@@ -225,4 +304,37 @@ it('加わる前に前のカードへ付いた来店は、もう一度流れて�
   visit('2'); await reconcileStampVisit(f.db, 'booking', '2');
   expect((await open(id, 'm1', 'main')).progress).toBe(2);
   expect(f.raw.prepare("SELECT COUNT(*) AS n FROM visit_stamp_entries WHERE kind='visit'").get()).toEqual({ n: 2 });
+});
+
+it('共通カードに付いた来店は、店が外れた後も同じカードだけに反映し、前のカードへ二重に付けない', async () => {
+  const old = await storeCard('main');
+  f.raw.exec(`INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('menu','main','M',60,0);
+    INSERT INTO staff(id,line_account_id,name,display_name) VALUES('stylist','main','S','S');
+    INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES('v','main','m1','stylist','menu','2026-12-01T01:00:00Z','2026-12-01T02:00:00Z','2026-12-01T02:00:00Z','completed',0,'2026-12-01')`);
+  const { id } = await group();
+  await reconcileStampVisit(f.db, 'booking', 'v');
+  await open(id, 'c1', 'cafe'); await push(id, 'c1', 'cafe', 2);
+  await group({ expectedVersion: 1, stores: stores('cafe') }, id);
+  await reconcileStampVisit(f.db, 'booking', 'v');
+  expect((await open(id, 'c1', 'cafe')).progress).toBe(3);
+  expect((await stampWallet(f.db, old, 'm1', 'main')).progress).toBe(0);
+  f.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='v'");
+  await reconcileStampVisit(f.db, 'booking', 'v');
+  expect((await open(id, 'c1', 'cafe')).progress).toBe(2);
+  await push(id, 'c1', 'cafe', 1);
+  expect((await open(id, 'c1', 'cafe')).progress).toBe(3);
+});
+
+it('加わる前の来店を取り消しても、同じ人のカードが2枚に分かれない', async () => {
+  await storeCard('cafe');
+  f.raw.exec(`INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('menu','cafe','M',60,0);
+    INSERT INTO staff(id,line_account_id,name,display_name) VALUES('stylist','cafe','S','S');
+    INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES('v','cafe','c1','stylist','menu','2026-12-01T01:00:00Z','2026-12-01T02:00:00Z','2026-12-01T02:00:00Z','completed',0,'2026-12-01')`);
+  await reconcileStampVisit(f.db, 'booking', 'v');
+  const { id } = await group(); await open(id, 'm1', 'main'); await push(id, 'm1', 'main', 3);
+  f.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='v'");
+  await reconcileStampVisit(f.db, 'booking', 'v').catch(() => undefined);
+  expect((await open(id, 'c1', 'cafe')).issuedCardId).toBe((await open(id, 'm1', 'main')).issuedCardId);
 });

@@ -2,6 +2,7 @@ import {assertStampCorrectionAllowed,erasedStampFriendIdSql,erasedStampFriendMat
 import {stampLegacyFunds} from './visit-stamp-legacy-funds.js';
 import {acquiredStampContext} from './visit-stamp-acquired-types.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
+import {holderPlaceInGroup} from './visit-stamp-group-holder.js';
 import {stampCardAtStore,stampRewardsAt} from './visit-stamp-group-read.js';
 import type {VisitStampIssuedCard,VisitStampRewardGroup,VisitStampSettings,VisitStampWallet} from '@line-crm/shared';
 import {latestStampCard,rawStampCard,stampSeriesId,type CardRow} from './visit-stamp-definition-read.js';
@@ -200,7 +201,8 @@ export async function stampCorrectionContext(db:D1Database,source:{card_id:strin
  if(members.length>1)throw new StampError('元のカードの会員を管理者が確認してください',409);
  const member=members[0];if(!member)return null;
  const person=await db.prepare('SELECT line_account_id FROM friends WHERE id=?').bind(member.friend_id).first<{line_account_id:string}>();if(!person)throw new StampError('訂正元のお客さまが見つかりません',409);
- return {ctx:await currentStampIssueContext(db,source.card_id,member.friend_id!,person.line_account_id),sourceMember:member,friendId:member.friend_id!,accountId:person.line_account_id};
+ const place=await holderPlaceInGroup(db,card,member.holder_key,member.friend_id),callerId=place?.friendId??member.friend_id!,accountId=place?.accountId??person.line_account_id;
+ return {ctx:await currentStampIssueContext(db,source.card_id,callerId,accountId),sourceMember:member,friendId:member.friend_id!,callerId,accountId};
 }
 /** 管理の参照では本人の別名・会員・財布を作らない。 */
 export async function peekStampIssueContext(db:D1Database,cardId:string,friendId:string,accountId:string):Promise<StampIssueContext|null>{

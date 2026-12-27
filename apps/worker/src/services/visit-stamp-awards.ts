@@ -7,7 +7,7 @@ import {replacedByGroupCard} from './visit-stamp-group-read.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
 import {stampQueryBudgetLeft} from './visit-stamp-query-budget.js';
 import type {VisitStampSettings,VisitStampWallet,VisitStampOperationStatus} from '@line-crm/shared';
-import {StampError,pendingOperationError,stampId,stampExpiryExpression,stampIntervalCondition} from './visit-stamp-rules.js';
+import {StampError,pendingOperationError,stampId,stampExpiryExpression,stampIntervalBefore,stampIntervalCondition} from './visit-stamp-rules.js';
 import {latestStampCard} from './visit-stamp-definition-read.js';
 import {stampCasGuard,type StampMember} from './visit-stamp-members.js';
 import {currentStampIssueContext,peekStampIssueContext,pendingStampOperationId,stampProgramEntryScope,stampValidSourcesSql,memberGuard,readIssueWallet,newStampIssue,insertStampIssue,type StampIssueContext} from './visit-stamp-issues.js';
@@ -44,12 +44,12 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
  if(!receipt&&!legacyTransfer&&!extra&&await replacedByGroupCard(db,live,input.accountId))throw new StampError('この店は共通カードに替わりました。画面を読み直してください',409);
  const cards=await stampAwardDefinitions(db,ctx);
  const at=input.at??new Date().toISOString(),id=crypto.randomUUID(),entry=crypto.randomUUID(),plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:input.accountId,receipt,legacyTransfer,part:0};
- const interval=stampIntervalCondition(JSON.parse(ctx.card.settings_json),at,input.kind==='paper'||receipt||legacyTransfer);
+ const interval=stampIntervalCondition(JSON.parse(ctx.card.settings_json),at,input.kind==='paper'||receipt||legacyTransfer),before=stampIntervalBefore(JSON.parse(ctx.card.settings_json),input.friendId,at,false,input.kind==='paper'||receipt||legacyTransfer);
  const expiry=ctx.card.reward_rule==='balance'&&!receipt?stampExpiryExpression(JSON.parse(ctx.card.settings_json),at):{sql:'NULL',args:[] as unknown[]};
  const validSources=stampValidSourcesSql(ctx);
  const statements=[memberGuard(db,ctx,`EXISTS(SELECT 1 FROM visit_stamp_cards live JOIN visit_stamp_card_accounts a ON a.card_id=live.id WHERE live.id=? AND live.is_current=1 AND live.active=1 AND live.version=? AND a.line_account_id=?) AND (${guard?.sql??'1=1'}) AND (${validSources.sql})`,[live.id,live.version,input.accountId,...guard?.args??[],...validSources.args],!!queueAfter),
  db.prepare('INSERT OR IGNORE INTO visit_stamp_wallets(card_id,friend_id) VALUES(?,?)').bind(ctx.card.id,ctx.member.friend_id),
- stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND ${interval.sql})`,[ctx.card.id,ctx.member.friend_id,...interval.args]),
+ stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND ${interval.sql}) AND ${before.sql}`,[ctx.card.id,ctx.member.friend_id,...interval.args,...before.args]),
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,occurred_at,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,${expiry.sql} FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=?`)
  .bind(entry,ctx.card.id,ctx.member.friend_id,input.accountId,input.kind,legacyTransfer?0:input.count,input.actorId,input.reason.trim(),input.requestId,input.visitKey??null,at,...expiry.args,ctx.card.id,ctx.member.friend_id),
  ...(guard?.acceptedStatements?.(entry)??[]),

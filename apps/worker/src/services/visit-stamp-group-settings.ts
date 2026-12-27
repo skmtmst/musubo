@@ -1,5 +1,15 @@
 import type { VisitStampSettings, VisitStampStoreRules } from '@line-crm/shared';
 
+/** 店が決めてよい項目だけを取り出す。見た目・マスの数・期限・次のカードなど、統括が決める項目は混ざっていても捨てる。 */
+export function onlyStoreRules(rules: VisitStampStoreRules): VisitStampStoreRules {
+  return {
+    mode: rules.mode, amountUnit: rules.amountUnit, maxPerVisit: rules.maxPerVisit, maxStackedStamps: rules.maxStackedStamps, stackingOrder: rules.stackingOrder,
+    stampInterval: rules.stampInterval && { mode: rules.stampInterval.mode, ...(rules.stampInterval.mode === 'hours' ? { hours: rules.stampInterval.hours } : {}) },
+    firstVisitBonus: rules.firstVisitBonus, receiptBonus: rules.receiptBonus, multipliers: rules.multipliers, rankMultipliers: rules.rankMultipliers,
+    rewards: rules.rewards.map(({ id, name, stamps }) => ({ id, name, stamps })),
+  };
+}
+
 /** その店で実際に使う設定。見た目・期限・ランクは共通カード、たまり方・ボーナスは店。特典は、その店で使える物だけ。 */
 export function groupSettingsAt(card: VisitStampSettings, rules: VisitStampStoreRules, accountId: string): VisitStampSettings {
   const { rewards, ...earning } = rules;

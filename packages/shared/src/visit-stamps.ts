@@ -136,7 +136,7 @@ export interface VisitStampGroupCardInput {
 /** 統括の一覧の1行。上のランクのカードは、先頭のカードの行にまとめる。 */
 export interface VisitStampGroupSummary { id: string; name: string; active: boolean; accountIds: string[]; people: number; given: number; used: number }
 /** 統括で店を選ぶ時の、その店の今のカード。people は今のカードを持つお客さまの人数。 */
-export interface VisitStampGroupCandidate { accountId: string; state: 'group' | 'own' | 'none'; cardId: string | null; cardName: string | null; people: number }
+export interface VisitStampGroupCandidate { accountId: string; state: 'group' | 'own' | 'none'; cardId: string | null; cardName: string | null; people: number; /** 保管した店の名前。使っている間だけ出す。 */ archivedName?: string }
 export interface VisitStampGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; stores: VisitStampGroupStore[] }
 /** 店の画面に出す共通カード。ほかの店の名前や決まりは入れない。 */
 export interface VisitStampStoreGroupCard { id: string; name: string; settings: VisitStampSettings; policy: VisitStampGroupPolicy; active: boolean; version: number; store: VisitStampGroupStore }

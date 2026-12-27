@@ -11,18 +11,19 @@ import { visitStamps } from './visit-stamps.js';
 const settings: VisitStampSettings = { mode: 'visit', amountUnit: 1000, maxPerVisit: 10, firstVisitBonus: 0, expiryMonths: null, timezone: 'Asia/Tokyo', slotCount: 10, multipliers: [], rankMultipliers: [], stampInterval: { mode: 'none' }, rewards: [{ id: 'goal', name: 'ゴール', stamps: 5 }, { id: 'cafe-only', name: 'カフェの特典', stamps: 2, accountIds: ['cafe'] }] };
 const policy = { minAmountUnit: 500, maxAmountUnit: 2000, allowVisitMode: true, allowStoreRewards: true, maxStampsPerVisit: 10 };
 const card = (over = {}) => ({ name: 'グループ', settings, policy, active: true, expectedVersion: 0, stores: [{ accountId: 'main', transferMode: 'move' }, { accountId: 'cafe', transferMode: 'move' }], ...over });
-let f: SqliteD1;
+let f: SqliteD1, published = true;
 type Json = { data: any; error?: string };
 async function call(staff: Partial<AuthenticatedStaff> & { accountScope?: 'accounts' }, path: string, method = 'GET', body?: unknown) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => { c.set('staff', { name: 'x', role: 'admin', tenantId: 'a', readOnly: false, ...staff } as AuthenticatedStaff); return next(); });
   app.route('/', visitStamps); app.route('/', groupVisitStamps);
-  const response = await app.request(`https://localhost${path}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }, { DB: f.db } as Env['Bindings']);
+  const response = await app.request(`https://localhost${path}`, { method, headers: { 'Content-Type': 'application/json', 'X-Visit-Stamp-Contract': 'milestone-v1' }, ...(body ? { body: JSON.stringify(body) } : {}) }, { DB: f.db, VISIT_STAMP_MILESTONE_ENABLED: published ? 'true' : undefined } as Env['Bindings']);
   return { status: response.status, body: await response.json() as Json };
 }
 const hq = { id: 'hq' }, HQ = '/api/hq/visit-stamps/cards';
 
 beforeEach(() => {
+  published = true;
   f = createTestD1({ foreignKeys: true });
   f.raw.exec(`INSERT INTO tenants(id,name) VALUES('a','A'),('b','B');
     INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('main','c1','本館','','','a'),('cafe','c2','カフェ','','','a'),('foreign','c3','よそ','','','b');
@@ -59,6 +60,21 @@ describe('統括の口', () => {
     expect((await call(hq, `${HQ}/${id}`, 'PUT', card({ active: false, expectedVersion: 1 }))).body.data).toMatchObject({ active: false, version: 2 });
     expect((await call(hq, `${HQ}/${id}`, 'PUT', card({ expectedVersion: 1 }))).status).toBe(409);
   });
+});
+
+it('新しい決まりを公開していない環境では、共通カードを作れない', async () => {
+  published = false;
+  expect((await call(hq, HQ, 'POST', card())).status).toBe(409);
+  expect(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_cards').get()).toEqual({ n: 0 });
+});
+it('使っている店を保管しても、統括から止めることも外すこともできる', async () => {
+  const { id } = (await call(hq, HQ, 'POST', card())).body.data;
+  f.raw.exec("UPDATE line_accounts SET archived_at='2026-12-27' WHERE id='cafe'");
+  expect((await call(hq, '/api/hq/visit-stamps/stores')).body.data.find((store: { accountId: string }) => store.accountId === 'cafe')).toMatchObject({ state: 'group', archivedName: 'カフェ' });
+  expect((await call(hq, `${HQ}/${id}`, 'PUT', card({ active: false, expectedVersion: 1 }))).body.data).toMatchObject({ active: false, version: 2 });
+  const alone = card({ expectedVersion: 2, settings: { ...settings, rewards: [settings.rewards[0]] }, stores: [{ accountId: 'main', transferMode: 'move' }] });
+  expect((await call(hq, `${HQ}/${id}`, 'PUT', alone)).status).toBe(200);
+  expect((await call(hq, `${HQ}/${id}`, 'PUT', { ...alone, expectedVersion: 3, stores: card().stores })).status).toBe(403);
 });
 
 describe('店の口', () => {

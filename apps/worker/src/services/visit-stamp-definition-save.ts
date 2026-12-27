@@ -64,7 +64,9 @@ function stampWriteParts(tenantId:string,cards:StampWriteCard[],changed=STAMP_UP
  const parts:Part[]=[];
  for(const card of cards){
   if(card.own)parts.push({ok:{sql:`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND tenant_id=? AND version=? AND is_current=1)`,binds:[card.own.id,tenantId,card.own.version]},fail:()=>new StampError(changed,409)});
-  parts.push({ok:{sql:'NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM line_accounts a WHERE a.id=j.value AND a.tenant_id=? AND a.archived_at IS NULL))',binds:[JSON.stringify(card.accountIds),tenantId]},
+  // 共通カードをもう使っている店は、保管した後も残せる（外す・止めるために保存できるように）。
+  const kept=card.alignsStores?' OR EXISTS(SELECT 1 FROM visit_stamp_group_stores s WHERE s.line_account_id=a.id)':'';
+  parts.push({ok:{sql:`NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM line_accounts a WHERE a.id=j.value AND a.tenant_id=? AND (a.archived_at IS NULL${kept})))`,binds:[JSON.stringify(card.accountIds),tenantId]},
    fail:()=>new StampError('指定した店舗は使えません',403)});
   // このカードを次のカードにしている有効なカード（別の系列）の店が、このカードの店に全部入っているか。
   // 停止は認める（停止中の次の種類は押印を止め、再開した時に押す。visit-stamp-issues の blockedNextSeriesId）ので、有効かは見ない。

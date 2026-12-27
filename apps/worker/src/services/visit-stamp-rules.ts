@@ -97,6 +97,16 @@ export function stampIntervalStore(s:VisitStampSettings,alias:string):{sql:strin
  const accountId=(s.stampInterval as {accountId?:string}|undefined)?.accountId;
  return accountId?{sql:`${alias}.line_account_id=?`,args:[accountId]}:{sql:'1=1',args:[]};
 }
+/** 共通カードに加わる前に、その店の前のカードへ押した分。加わった日に、同じ店で続けて押せないようにする。 */
+export function stampIntervalBefore(s:VisitStampSettings,friendId:string,at:string,storefront:boolean,exempt=false):{sql:string;args:unknown[]} {
+ const interval=s.stampInterval as {mode:string;hours?:number;accountId?:string;before?:string[]}|undefined;
+ if(exempt||!interval?.accountId||!interval.before?.length||(!storefront&&interval.mode==='none'))return {sql:'1=1',args:[]};
+ const daily=storefront||interval.mode==='same_day',hours=interval.mode==='hours'?interval.hours!:0;
+ return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id WHERE e.friend_id=? AND e.line_account_id=? AND COALESCE(c.series_id,c.id) IN(SELECT value FROM json_each(?))
+ AND e.delta>0 AND ${storefront?"e.kind IN('visit','restore') AND substr(e.visit_key,1,11)='storefront:'":"e.kind IN('visit','manual','restore') AND e.idempotency_key<>'@receipt-bonus'"}
+ AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')
+ AND (${daily?"date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')":'0'}${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:[friendId,interval.accountId,JSON.stringify(interval.before),...daily?[at]:[],...hours?[at,hours]:[]]};
+}
 export function stampIntervalCondition(s:VisitStampSettings,at:string,exempt=false):{sql:string;args:unknown[]} {
   const interval=s.stampInterval;
   if(exempt||!interval||interval.mode==='none')return {sql:'1=1',args:[]};
