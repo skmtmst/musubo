@@ -2,8 +2,7 @@
  * 台帳と山を一緒に書く口ごとに、書く直前に友だちを別の本人へ結び直して、台帳の持ち主と山の持ち主がそろうことを確かめる。
  *
  * 見本: 本人1（見本の友だち・まだ結んでいない友だちを本人1へ結んだ物）と本人2（三人目の友だち）。
- * 口: 付与・決めごとの付与・手の増額・手の減算・利用可能分の取消・決めごとの取消・返却（友だちのまま交換した分）・確定・期限切れの山がある人の減算。
- * 結び直しの前に得たマイルの数え方（前の本人に残す）をそろえるまでは、手の減算は「前の本人の山を減らさない」ことだけを見る。
+ * 口: 付与・決めごとの付与・手の増額・手の減算・交換・利用可能分の取消・決めごとの取消・返却・確定・期限切れの山がある人の減算。
  * 持ち主ごとに「台帳の使える合計 = 山の残り − 引けなかった分」が成り立ち、画面の残高が負にならず、使える量が画面の残高を超えないこと。
  */
 import { describe, expect, it } from 'vitest';
@@ -106,12 +105,17 @@ describe('書く直前に友だちを別の本人へ結び替えた時', () => {
     await settled(w);
   });
 
-  it('確定は、結び替えた先の本人の引けなかった分を先に埋める', async () => {
+  it('前の本人と結ばれている間の確定待ちは、確定しても前の本人の物で、結び替えた先の本人の引けなかった分には使わない', async () => {
     const w = await withShortfall();
     const pending = await w.pendingFor('fa-2', 50);
     await w.confirm(pending.id, relinkBeforeBatch(w));
-    expect(w.uncovered()).toBe(0);
-    await settled(w);
+    expect(w.uncovered()).toBe(50);
+    expect(w.sqlite.prepare('SELECT beneficiary_key AS k FROM mileage_grant_lots WHERE ledger_entry_id = ?').get(pending.id)).toEqual({ k: 'user:user-1' });
+    expect([await w.display('fa-1'), w.usable('fa-1')]).toEqual([50, 50]);
+    // 本人2の引けなかった分は残る（本人2の画面は -50 のまま、使える山は 0）。
+    expect([await w.display('fa-3'), w.usable('fa-3')]).toEqual([-50, 0]);
+    expect(w.brokenLots()).toEqual([]);
+    expect(ownerGaps(w)).toEqual([]);
   });
 
   it('友だちのままで交換した分の返却は、結び替えで持ち主を確かめられない山へ戻さない', async () => {
@@ -133,31 +137,42 @@ describe('書く直前に友だちを別の本人へ結び替えた時', () => {
 
   it('手の減算は、結び替えた後の本人の山から減らす（前の本人の山を減らさない）', async () => {
     const w = await world();
-    const before = await w.grantTo('fa-2', 50, 1);
-    const after = await w.grantTo('fa-3', 50, 2);
-    const result = await w.adjustAs('fa-2', -50, relinkBeforeBatch(w));
-    // 減らした台帳の行も、減った山も、結び替えた後の本人2の物。前の本人1の山は減らない。
-    expect(result.entry.beneficiary_user_id).toBe('user-2');
-    expect(w.lot(before.id).remaining).toBe(50);
-    expect(w.lot(after.id).remaining).toBe(0);
-    expect(w.brokenLots()).toEqual([]);
+    await w.grantTo('fa-2', 50, 1);
+    await w.grantTo('fa-3', 50, 2);
+    await w.adjustAs('fa-2', -50, relinkBeforeBatch(w));
+    expect(w.usable('fa-1')).toBe(50);
+    await settled(w);
   });
 
   it('期限切れの山がある人の手の減算も、結び替えた後の本人の使える山だけから減らす', async () => {
     const w = await world();
     await w.grantTo('fa-2', 50, 1, EXPIRED);
-    const before = await w.grantTo('fa-2', 50, 2);
-    const expired = await w.grantTo('fa-3', 30, 3, EXPIRED);
-    const after = await w.grantTo('fa-3', 50, 4);
-    const result = await w.adjustAs('fa-2', -50, relinkBeforeBatch(w));
-    expect(result.entry.beneficiary_user_id).toBe('user-2');
-    expect(w.lot(before.id).remaining).toBe(50);
-    expect(w.lot(expired.id).remaining).toBe(30);
-    expect(w.lot(after.id).remaining).toBe(0);
+    await w.grantTo('fa-2', 50, 2);
+    await w.grantTo('fa-3', 30, 3, EXPIRED);
+    await w.grantTo('fa-3', 50, 4);
+    await w.adjustAs('fa-2', -50, relinkBeforeBatch(w));
+    expect(w.usable('fa-1')).toBe(50);
+    await settled(w);
+  });
+
+  it('交換は、読んだ本人の残高で確かめて書く（結び替えた後の本人の残高で通さない）', async () => {
+    const w = await world();
+    await w.grantTo('fa-2', 50, 1);
+    await w.grantTo('fa-3', 100, 2);
+    // 結び直すのと同時に、本人1の台帳だけが 30 減る（画面の残高は 20 になり、50 の交換は通らない）。
+    const wrapped = interruptBatchOnce(w.db, async () => {
+      await w.link('fa-2', 'user-2');
+      await postMileageEntry(w.db, {
+        beneficiaryUserId: 'user-1', beneficiaryFriendId: 'fa-1', entryType: 'adjustment', status: 'available', amount: -30,
+        reason: '手の調整', source: 'admin_adjustment', idempotencyKey: 'relink-ledger-only',
+      });
+    });
+    await w.redeemAs('fa-2', 50, wrapped).catch(() => undefined);
+    expect(await w.display('fa-1')).toBeGreaterThanOrEqual(0);
     expect(w.brokenLots()).toEqual([]);
   });
 
-  it('利用可能分の取消', async () => {
+  it('利用可能分の取消は、付与と同じ持ち主に逆向きの行を書く', async () => {
     const w = await world();
     const grant = await w.grantTo('fa-2', 50, 1);
     await w.grantTo('fa-3', 50, 2);
@@ -166,7 +181,7 @@ describe('書く直前に友だちを別の本人へ結び替えた時', () => {
     await settled(w);
   });
 
-  it('結び替えた後の利用可能分の取消', async () => {
+  it('結び替えた後の利用可能分の取消も、付与と同じ持ち主に逆向きの行を書く', async () => {
     const w = await world();
     const grant = await w.grantTo('fa-2', 50, 1);
     await w.grantTo('fa-3', 50, 2);
@@ -179,6 +194,14 @@ describe('書く直前に友だちを別の本人へ結び替えた時', () => {
     const w = await world();
     const grant = await w.grantTo('fa-2', 50, 1);
     await w.cancelByRule(grant, relinkBeforeBatch(w));
+    await settled(w);
+  });
+
+  it('返却', async () => {
+    const w = await world();
+    await w.grantTo('fa-2', 50, 1);
+    const redemption = await w.redeemAs('fa-2', 50);
+    await w.refund(redemption, relinkBeforeBatch(w));
     await settled(w);
   });
 

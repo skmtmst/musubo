@@ -2416,3 +2416,4 @@
 - [支払明細の期限を延ばす反映履歴](release-log/unreleased/0000-kenta-payout-expiry.md) — 反映履歴、確認 2026-12-24。
 - [手で取り消したマイルを認め直しで付け直さない反映履歴](release-log/unreleased/0000-kenta-manual-revoke-keep.md) — 反映履歴、確認 2026-12-26。
 - [取り消したマイルの内訳が残高とずれるのを直した反映履歴](release-log/unreleased/0000-kenta-mileage-lot-gap.md) — 反映履歴、確認 2026-12-26。
+- [結び替えの後のマイルの数え方をそろえた反映履歴](release-log/unreleased/0000-kenta-mileage-relink-owner.md) — 反映履歴、確認 2026-12-26。

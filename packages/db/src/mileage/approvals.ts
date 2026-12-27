@@ -6,6 +6,11 @@ import { MileageV6Error, type MileageEarningRuleDraft } from './admin-operations
 import {
   grantLotCreated, grantLotWrite, guardHeld, guardProbe, LOT_PLAN_TRIES, reversedGrantLotWrite, settleReversedGrantLot, type SqlPart,
 } from './reversal-lots.js';
+import { walletRowScopeSql } from './wallet.js';
+
+/** 取消の逆向きの行の持ち主（identity）の本人と、本人がいない時だけの友だち。 */
+const OWNER_USER = '(SELECT user_id FROM identity)';
+const OWNER_FRIEND = '(SELECT CASE WHEN user_id IS NULL THEN id END FROM identity)';
 
 /**
  * R: 確定待ちマイルの確定・取消と、高額調整の二者承認、
@@ -365,21 +370,18 @@ export async function voidMileageLedgerEntry(
     // 利用可能分の取消: 元の行は残し、逆向き行を残高を守りながら足す。
     // 付与の山を閉じて使われていた分を引き直す書き換えも同じ batch に入れ、読んだ後に山が動いていたら
     // 逆向きの行も山も書かずに読み直す。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
-    const insert = (lots: SqlPart | null) => db
+    // 逆向きの行の持ち主は、閉じる山の持ち主（山が無ければ付与の行の持ち主、それも無ければ友だちのいまの結び付き）。
+    // 結び直しの後も、付与と同じ人の台帳から引く。残高もその人の財布（財布の数え方と同じ式）だけで確かめ、
+    // ほかの人の行を足さない。足りなければ0未満にせずに断る（引き直す山は期限切れも含めて、台帳の残りと同じだけある）。
+    const insert = (lots: SqlPart | null, ownerUserId: string | null) => db
       .prepare(
         `WITH identity AS (
-           SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?
+           SELECT id, COALESCE(?, user_id) AS user_id FROM friends WHERE id = ? AND line_account_id = ?
          ), wallet AS (
            SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) AS available
              FROM mileage_ledger ml
-             LEFT JOIN identity ON 1 = 1
             WHERE ml.program_id = ?
-              AND (ml.beneficiary_friend_id = (SELECT id FROM identity)
-                OR ((SELECT user_id FROM identity) IS NOT NULL
-                  AND (ml.beneficiary_user_id = (SELECT user_id FROM identity)
-                    OR ml.beneficiary_friend_id IN (
-                      SELECT linked.id FROM friends linked
-                       WHERE linked.user_id = (SELECT user_id FROM identity)))))
+              AND ${walletRowScopeSql('ml', OWNER_USER, OWNER_FRIEND)}
          )
          INSERT INTO mileage_ledger
            (id, program_id, beneficiary_user_id, beneficiary_friend_id,
@@ -398,6 +400,7 @@ export async function voidMileageLedgerEntry(
             ${lots ? `AND ${lots.sql}` : ''}`,
       )
       .bind(
+        ownerUserId,
         entry.beneficiary_friend_id,
         input.lineAccountId,
         entry.program_id,
@@ -421,8 +424,8 @@ export async function voidMileageLedgerEntry(
       const lots = await reversedGrantLotWrite(db, entry.id, { sql: 'idempotency_key = ?', binds: [idempotencyKey] });
       // 山の計画の guard は同じ batch の先頭で読み、書いた時に合っていたかを見分ける。
       const results = lots
-        ? await db.batch([guardProbe(db, lots.guard), insert(lots.guard), ...lots.statements])
-        : [null, await insert(null).run()];
+        ? await db.batch([guardProbe(db, lots.guard), insert(lots.guard, lots.ownerUserId), ...lots.statements])
+        : [null, await insert(null, entry.beneficiary_user_id ?? null).run()];
       if (Number(results[1]?.meta?.changes ?? 0) === 1) {
         return { entry, reversalEntryId: reversalId, replayed: false };
       }
