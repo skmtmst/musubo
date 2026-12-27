@@ -87,7 +87,7 @@
         "/webinars/published",
         "/settings/connections",
         "/ops/agencies",
-        "/ops/agencies/detail",
+        "/ops/agencies/detail?id=visual-agency-1",
         "/ops/rates",
         "/agency",
         "/agency/referrals"
@@ -311,7 +311,7 @@
         "/webinars/edit",
         "/ai-connect",
         "/agency/login",
-        "/agency/invite"
+        "/agency/invite#invite=visual-qa-invite"
       ]
     ],
     "seconds": [
@@ -599,12 +599,12 @@
       "/webinars/edit": 32.57706809043884,
       "/webinars/published": 32.052366971969604,
       "/ops/agencies": 6,
-      "/ops/agencies/detail": 7,
+      "/ops/agencies/detail?id=visual-agency-1": 7,
       "/ops/rates": 6,
       "/agency": 6,
       "/agency/referrals": 6,
       "/agency/login": 5,
-      "/agency/invite": 5
+      "/agency/invite#invite=visual-qa-invite": 5
     }
   },
   "comparison": {

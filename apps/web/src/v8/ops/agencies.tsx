@@ -11,6 +11,7 @@ import ListToolbar from '@/components/shared/list-toolbar'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable, DateCell, NameCell, RowNameLink, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { formatDate } from '@/components/ops/ops-ui'
+import styles from '@/v8/agency/agency.module.css'
 import { addAgency, loadAgencies, dayWord, yen } from '@/v8/agency/public/kit/index'
 import { OpsListPage } from './list-page'
 import { AgencyInfoDialog } from './agency-dialogs'
@@ -51,7 +52,7 @@ export default function OpsAgencies() {
       : !data ? <ListState kind="loading" title="代理店を読み込んでいます" />
       : rows.length === 0 ? <ListState kind="empty" title={q ? '該当する代理店がありません' : '代理店はまだいません'} description={q ? undefined : '［代理店を追加］から始めます。'} />
       : <DataTable aria-label="代理店" columnSizing="content"><thead><TableHeadRow>
-        <Th grow>名前</Th><Th>状態</Th><Th align="right" collapseAt="narrow">紹介</Th><Th align="right" collapseAt="narrow">今月の見込み</Th><Th align="right">次のお支払い</Th><Th collapseAt="narrow">追加した日</Th>
+        <Th grow>名前</Th><Th>状態</Th><Th align="right" collapseAt="narrow">紹介</Th><Th align="right" collapseAt="narrow">今月の見込み</Th><Th align="right" className={styles.edge}>次のお支払い</Th><Th collapseAt="narrow">追加した日</Th>
       </TableHeadRow></thead><tbody>{rows.map((row) => {
         const href = `/ops/agencies/detail?id=${encodeURIComponent(row.id)}`
         const status = AGENCY_STATUS[row.status]
@@ -60,7 +61,7 @@ export default function OpsAgencies() {
           <Td><StatusBadge tone={status.tone}>{status.label}</StatusBadge></Td>
           <Td align="right" collapseAt="narrow">{`${row.referrals} 社`}</Td>
           <Td align="right" collapseAt="narrow">{yen(row.counting)}</Td>
-          <Td align="right">{yen(row.nextAmount)}</Td>
+          <Td align="right" className={styles.edge}>{yen(row.nextAmount)}</Td>
           <DateCell collapseAt="narrow">{formatDate(row.createdAt).replace(/-/g, '/')}</DateCell>
         </Tr>
       })}</tbody></DataTable>}

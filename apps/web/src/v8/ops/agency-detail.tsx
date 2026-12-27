@@ -19,6 +19,7 @@ import { AgencyInfoDialog, PaidDialog, RewardDialog, UnpaidDialog } from './agen
 import { percentText, Row } from './rates'
 import { OpsHead } from './shell'
 import kvs from './tenant-detail.module.css'
+import TargetMissing from '@/components/shared/target-missing'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
 
 const MAIL_FAILED = '招待メールを送れませんでした。［招待を送り直す］を押してください。'
@@ -36,6 +37,7 @@ export default function OpsAgencyDetail() {
   const [paying, setPaying] = useState<RewardMonth | null>(null)
   const [undoing, setUndoing] = useState<RewardMonth | null>(null)
   const load = useCallback(async () => {
+    if (!id) return
     setFailed(false)
     try { setAgency(await loadAgency(id)) } catch { setFailed(true) }
   }, [id])
@@ -60,6 +62,7 @@ export default function OpsAgencyDetail() {
     if (mailSent === false) setNotice({ tone: 'danger', text: MAIL_FAILED })
   }
 
+  if (!id) return <PageFrame kind="detail" standalone><TargetMissing kind="unspecified" title="見る代理店が指定されていません" description="代理店の一覧から、見る代理店を選び直してください。" backHref="/ops/agencies" backLabel="代理店の一覧へ戻る" /></PageFrame>
   if (!agency) return <PageFrame kind="detail" standalone><OpsHead title="代理店" />
     {failed ? <ListState kind="error" title="代理店を表示できませんでした" onRetry={() => load()} /> : <ListState kind="loading" title="代理店を読み込んでいます" />}
   </PageFrame>

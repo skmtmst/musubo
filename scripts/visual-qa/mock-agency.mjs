@@ -11,6 +11,7 @@ const VISUAL_AGENCY = {
 }
 
 export function mockAgencyBody(pathname) {
+  if (pathname === '/api/auth/agency-invite/check') return { success: true, data: { email: 'agency@example.com', name: '見本 太郎', needsPassword: true } }
   if (pathname === '/api/agency/me') return { success: true, data: { id: 'visual-agency-staff', name: '見本 太郎', totpEnabled: true, readOnly: true } }
   if (pathname === '/api/agency/home') return { success: true, data: VISUAL_AGENCY }
   if (pathname === '/api/ops/rates') return { success: true, data: { agencyReward: { ...VISUAL_AGENCY.rate, updatedAt: '2026-10-01T01:20:00.000Z', updatedBy: '検証 太郎', customAgencies: 0 } } }
