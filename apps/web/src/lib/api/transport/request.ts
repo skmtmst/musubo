@@ -1,9 +1,11 @@
-import { responseApiError } from './errors'
+import { ApiError, responseApiError } from './errors'
 import { announceApiMutation } from './mutation-events'
+import { passMutationGate } from './mutation-gate'
 import type { FeatureDisabledEventDetail, FetchApiOptions, ApiAccountEventDetail } from '../types/transport'
 import { getFeatureDisabledContext } from '../../feature-disabled-context'
 import { FEATURE_DISABLED_EVENT, getCsrfToken, API_URL, MUTATING_METHODS, apiReadScope } from './session'
 import { adminSessionHeaders } from '../../admin-session'
+import { storeDeviceOperatorHeaders } from '../../store-device-operator-state'
 import { fetchWithNetworkMessage, extractApiErrorCode, extractApiErrorData, extractUnresolvedVariableData } from './errors'
 import { SESSION_LOST_EVENT } from '../../session-events'
 import { canonicalApiPath, clearApiReadCache, shareApiRead, synchronizeApiReadScope } from './read-cache'
@@ -153,6 +155,23 @@ function announceRequestFailure(detail: ResponseEvent, context: ApiAccountEventD
 }
 
 async function requestApi<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
+  const method = (options?.method ?? 'GET').toUpperCase()
+  if (!MUTATING_METHODS.has(method)) return sendRequest<T>(path, options, context)
+  const pass = passMutationGate(method, path)
+  if (!pass) return sendRequest<T>(path, options, context)
+  const settle = await pass ?? (() => {})
+  try {
+    const body = await sendRequest<T>(path, options, context)
+    settle(body && typeof body === 'object' && 'success' in body && body.success === false ? 'failed' : 'saved')
+    return body
+  } catch (error) {
+    // 4xx は断られた印。それ以外は、届いて保存されたかもしれない。
+    settle(error instanceof ApiError && error.status >= 400 && error.status < 500 ? 'failed' : 'unknown')
+    throw error
+  }
+}
+
+async function sendRequest<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
   const { accountId: _accountId, suppressFeatureDisabledEvent: _suppressEvent, ...requestInit } = options ?? {}
   const method = (options?.method ?? 'GET').toUpperCase()
   const csrfHeaders: Record<string, string> = {}
@@ -168,6 +187,7 @@ async function requestApi<T>(path: string, options: FetchApiOptions | undefined,
   const headers: Record<string, string> = {
     ...(!isBodylessMethod && (requestBody == null || typeof requestBody === 'string') ? { 'Content-Type': 'application/json' } : {}),
     ...adminSessionHeaders(),
+    ...(MUTATING_METHODS.has(method) ? storeDeviceOperatorHeaders() : {}),
     ...csrfHeaders,
   }
   const suppliedHeaders = options?.headers instanceof Headers || Array.isArray(options?.headers)

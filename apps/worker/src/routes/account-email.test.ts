@@ -129,7 +129,8 @@ it('発行・確認・失効・再発行の世代を分ける', async () => {
   const b = await connect('A');
   expect(a).not.toBe(b);
   expect((await request('A', 'connection', 'DELETE', undefined, expected)).status).toBe(409);
-  expect((await (await request('A', 'inbox')).json<Payload>()).data.summary.total).toBe(0);
+  // 自分で解除して、もう一度同じアドレスでつないだ店には、これまでの会話が戻る。
+  expect((await (await request('A', 'inbox')).json<Payload>()).data.summary.total).toBe(1);
   expect(data.raw.prepare('SELECT count(*) FROM support_email_threads').pluck().get()).toBe(0);
 });
 it('送信失敗・再送・間違った証明・有効期限・普通のメールを区別する', async () => {

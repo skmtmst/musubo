@@ -82,6 +82,15 @@
       "parentColumn": "id"
     }
   },
+  "account_email_logins": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "account_email_connections",
+      "parentColumn": "id"
+    }
+  },
   "account_email_messages": {
     "category": "purge",
     "scope": {
@@ -5364,6 +5373,38 @@
       "column": "account_id"
     }
   },
+  "ai_connect_codes": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "ai_connections",
+      "parentColumn": "id"
+    }
+  },
+  "ai_connect_logs": {
+    "category": "retain",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "ai_connections",
+      "parentColumn": "id"
+    }
+  },
+  "ai_connections": {
+    "category": "retain",
+    "scope": {
+      "by": "tenant",
+      "column": "organization_id"
+    }
+  },
+  "ai_inputs": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
   "mcp_call_logs": {
     "category": "retain",
     "scope": {
@@ -5546,6 +5587,25 @@
       "by": "lineAccount",
       "column": "line_account_id"
     }
+  },
+  "visit_stamp_holder_aliases": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "visit_stamp_series_members": {
+    "category": "retain"
+  },
+  "visit_stamp_issued_cards": {
+    "category": "retain"
+  },
+  "visit_stamp_award_operations": {
+    "category": "retain"
+  },
+  "visit_stamp_issue_allocations": {
+    "category": "retain"
   },
   "rt_inventory_window_tasks": {
     "category": "purge",
