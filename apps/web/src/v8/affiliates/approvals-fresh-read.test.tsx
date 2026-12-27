@@ -2,7 +2,7 @@
 /* 結果が分からない後の確かめは、送る前に始まった取得中の読み取りに相乗りしない。fetch だけを差し替え、API の層は本物を通す。 */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { setCsrfToken } from '@/lib/api/transport/session'
 import ApprovalsTab from './approvals'
@@ -158,7 +158,16 @@ it('知らせを送る相手か設定が無いと返されたら、控えから�
   await leaveNoticeNote()
   server.send = async () => json({ success: false, code: 'approval_notice_none', error: '知らせを送る相手か設定が無いため、LINEの知らせは送っていません。', data: { id: 'ev-1', approvalStatus: 'approved' } }, 422)
   fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
-  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(/お客様 ?\S* の成果：知らせを送る相手か設定が無いため、LINEの知らせは送っていません。/), { tone: 'error' }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(/お客様 ?\S* の成果：入力を直してください。知らせを送る相手か設定が無いため、LINEの知らせは送っていません。/), { tone: 'error' }))
+  expect(screen.queryByText(noticeNote)).toBeNull()
+})
+
+it('知らせを送る相手か設定が無い返事の文が日本語でない時も、原文を出さず案内を出す', async () => {
+  await leaveNoticeNote()
+  server.send = async () => json({ success: false, code: 'approval_notice_none', error: 'API error: 422', data: { id: 'ev-1', approvalStatus: 'approved' } }, 422)
+  fireEvent.click(screen.getByRole('button', { name: '残りの処理をやり直す' }))
+  await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(/お客様 ?\S* の成果：入力を直してください。/), { tone: 'error' }))
+  expect(toastSpy).not.toHaveBeenCalledWith(expect.stringContaining('API error'), expect.anything())
   expect(screen.queryByText(noticeNote)).toBeNull()
 })
 
@@ -252,4 +261,19 @@ it('認め直しを断られたら、入力の誤りとは言わず、理由と�
   fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
   await screen.findByText(reason)
   expect(screen.queryByText(/入力を直してください/)).toBeNull()
+})
+
+
+it('認め直しを断る返事の本文が技術文でも、原文を表示せず運営への問い合わせを案内する', async () => {
+  const approve = vi.spyOn(api.conversionApprovals, 'approve').mockRejectedValueOnce(
+    new ApiError(422, 'API error: 422', 'approval_return_limit', { id: 'ev-1', currentStatus: 'pending', amount: 300 }),
+  )
+  try {
+    render(<ApprovalsTab />)
+    fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+    expect(await screen.findByText(/手で振り込まずに、運営にお問い合わせください。/)).toBeTruthy()
+    expect(screen.queryByText('API error: 422')).toBeNull()
+  } finally {
+    approve.mockRestore()
+  }
 })

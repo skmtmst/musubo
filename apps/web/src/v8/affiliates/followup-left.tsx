@@ -131,7 +131,7 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_notice_none') {
             /* 送る相手か設定が無く、送っていない。やり直しても同じなので控えから外し、理由を出す。 */
             forgetFollowupLeft(accountId, [item.id])
-            notifyToast(`${item.label} の成果：${cause.message}`, { tone: 'error' })
+            notifyToast(`${item.label} の成果：${describeApiFailure(cause, 'LINEの知らせ')}`, { tone: 'error' })
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
             forgetFollowupLeft(accountId, [item.id])
             setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)

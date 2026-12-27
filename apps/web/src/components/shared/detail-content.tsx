@@ -17,10 +17,11 @@ export function DetailContent({ children }: { children: ReactNode }) {
 }
 
 /** 題付きのまとまり。カードの面を増やさず線で区切る。 */
-export function DetailSection({ title, help, children, label }: { title?: ReactNode; help?: ReactNode; children: ReactNode; label?: string }) {
+export function DetailSection({ title, help, children, label, description, descriptionTitle }: { title?: ReactNode; help?: ReactNode; children?: ReactNode; label?: string; description?: ReactNode; descriptionTitle?: string }) {
   const id = useId()
   return <section className={styles.section} aria-label={label} aria-labelledby={!label && title ? id : undefined}>
     {title ? <div className={styles.sectionHeading}><h3 id={id}>{title}</h3>{help}</div> : null}
+    {description ? <p className={styles.description} title={descriptionTitle}>{description}</p> : null}
     {children}
   </section>
 }
