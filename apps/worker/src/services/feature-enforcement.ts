@@ -48,6 +48,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   {name:'calendar busy cache and switch jobs',classification:{kind:'feature',featureId:'booking'},enforcement:{mode:'gated',sources:['apps/worker/src/features/booking/booking-calendar-settings.ts'],markers:["gate.canRun(db,j.line_account_id,'booking','calendar busy cache and switch jobs')","gate.canRun(db,r.line_account_id,'booking','calendar busy cache and switch jobs')"]}},
   PERSONAL_DATA_RETENTION_JOB,
   { name: 'expired trusted logins', classification: { kind: 'core', reason: '期限を過ぎた信頼済みログインの削除' }, enforcement: { mode: 'exempt', reason: 'アカウントの基本的な認証記録の期限管理であり、機能設定に依存しない' } },
+  { name: 'expired AI inputs', classification: { kind: 'core', reason: 'AIが用意した入力の、24時間を過ぎた中身の削除' }, enforcement: { mode: 'exempt', reason: '預かった中身を残さないための掃除で、機能設定をオフにしても続ける' } },
   BOOKING_AUDIT_RETENTION_JOB,
   BOOKING_FINANCIAL_RETENTION_JOB,
   {name:'line webhook recovery',classification:{kind:'core',reason:'保存済みのLINE受信から未完の工程だけを再開する'},enforcement:{mode:'exempt',reason:'基本受信の回収は単一機能に属さない。停止した契約・アカウントを除外し、採点・マイル・自動化・配送は既存の個別停止判定に従う。返信鍵なしと送達不明は要確認に止める'}},

@@ -5360,6 +5360,38 @@
       "column": "account_id"
     }
   },
+  "ai_connect_codes": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "ai_connections",
+      "parentColumn": "id"
+    }
+  },
+  "ai_connect_logs": {
+    "category": "retain",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "ai_connections",
+      "parentColumn": "id"
+    }
+  },
+  "ai_connections": {
+    "category": "retain",
+    "scope": {
+      "by": "tenant",
+      "column": "organization_id"
+    }
+  },
+  "ai_inputs": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
   "mcp_call_logs": {
     "category": "retain",
     "scope": {

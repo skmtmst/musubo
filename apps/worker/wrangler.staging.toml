@@ -86,6 +86,8 @@ STAGING_COUNT_ENABLED = "false"
 # 既定（未設定・空・"true" 以外）は停止。"true" を明示した時だけ通常動作へ戻す。
 NEN_PHOTO_PUBLIC_PIPELINE_ENABLED = "false"
 RESTAURANT_TEST_ENABLED = "true"
+# 来店スタンプの「使ってもスタンプが残る」決まりを検証環境で動かす。migration 843 を当ててから配備する。
+VISIT_STAMP_MILESTONE_ENABLED = "true"
 GOOGLE_BUSINESS_ENABLED = "true"
 RT_DELIVERY_UBEREATS_ENVIRONMENT = "sandbox"
 GOOGLE_BUSINESS_OAUTH_CLIENT_ID = "904803281314-ufqj5bmmhqnl9hv58uigo4ct6jvfmdkg.apps.googleusercontent.com"
