@@ -1,7 +1,8 @@
 import { accountFeatureOffExclusionSql, isAccountFeatureEnabled } from '../account-settings.js';
 import { jstNow } from '../utils.js';
-import { type MileageQueueResult, type EngagementEvent, type FollowingMileageReconcileResult } from './types.js';
+import { type ConversionDecisionGuard, type MileageQueueResult, type EngagementEvent, type FollowingMileageReconcileResult } from './types.js';
 import { applyMileageRulesImmediately } from './grants.js';
+import { CONVERSION_DECISION_CHANGED, conversionDecisionHolds, ownApprovalOf } from './conversion-decision.js';
 import { parsePublishedSnapshot } from './rules.js';
 import { resolveMileageSource, selectMileageAccountBatch } from './source.js';
 import { logger } from '@line-crm/shared/server';
@@ -92,6 +93,19 @@ export async function processPendingMileageEvents(
     if ((claim.meta?.changes ?? 0) === 0) continue;
     result.claimed += 1;
 
+    let guard: ConversionDecisionGuard | null = null;
+    const finish = async (note: string | null) => {
+      await db
+        .prepare(
+          `UPDATE mileage_event_queue
+              SET status = 'processed', processed_at = ?, processing_started_at = NULL,
+                  updated_at = ?, last_error = ?
+            WHERE engagement_event_id = ?`,
+        )
+        .bind(now, now, note, item.engagement_event_id)
+        .run();
+      result.processed += 1;
+    };
     try {
       const event = await db
         .prepare(`SELECT * FROM engagement_events WHERE id = ?`)
@@ -103,6 +117,11 @@ export async function processPendingMileageEvents(
       let metadata: Record<string, unknown> = {};
       if (event.metadata) {
         try { metadata = JSON.parse(event.metadata) as Record<string, unknown>; } catch { metadata = {}; }
+      }
+      guard = await ownApprovalOf(db, event.id);
+      if (guard && !await conversionDecisionHolds(db, guard)) {
+        await finish(CONVERSION_DECISION_CHANGED);
+        continue;
       }
       const projection = await applyMileageRulesImmediately(db, {
         eventType: event.event_type,
@@ -116,17 +135,13 @@ export async function processPendingMileageEvents(
         publishedSnapshot: parsePublishedSnapshot(item.applied_published_snapshot),
       });
       result.granted += projection.granted.length;
-      result.processed += 1;
-      await db
-        .prepare(
-          `UPDATE mileage_event_queue
-              SET status = 'processed', processed_at = ?, processing_started_at = NULL,
-                  updated_at = ?, last_error = NULL
-            WHERE engagement_event_id = ?`,
-        )
-        .bind(now, now, event.id)
-        .run();
+      await finish(null);
     } catch (error) {
+      // 付ける直前に判断が変わった時は、失敗として何度も試さず、付けずに終える。
+      if (guard && !await conversionDecisionHolds(db, guard).catch(() => true)) {
+        await finish(CONVERSION_DECISION_CHANGED);
+        continue;
+      }
       result.failed += 1;
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
       await db

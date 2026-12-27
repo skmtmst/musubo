@@ -205,7 +205,7 @@ export const ALLOWLIST = new Set<string>([
   'PUT /api/webinars/{id}/editor',
   'PUT /api/webinars/{id}/notifications',
 
-  // 機能「affiliates」の管理画面用API（OpenAPI未記載・順次記載）（32件）
+  // 機能「affiliates」の管理画面用API（OpenAPI未記載・順次記載）（34件）
   'DELETE /api/conversions/definitions/{id}',
   'GET /api/affiliate-offers',
   'GET /api/affiliate-offers/{id}',
@@ -215,6 +215,7 @@ export const ALLOWLIST = new Set<string>([
   'GET /api/affiliate-payout-batches/{id}/download',
   'GET /api/affiliate-settlements/current',
   'GET /api/affiliate-settlements/preview',
+  'GET /api/affiliate-settlements/unsynced-rewards',
   'GET /api/affiliates-report',
   'GET /api/affiliates/{id}/archive-impact',
   'GET /api/affiliates/{id}/journeys',
@@ -231,6 +232,7 @@ export const ALLOWLIST = new Set<string>([
   'POST /api/affiliate-payout-batches',
   'POST /api/affiliate-payout-batches/{id}/export',
   'POST /api/affiliate-settlements',
+  'POST /api/affiliate-settlements/unsynced-rewards/{eventId}/retry',
   'POST /api/affiliate-statements',
   'POST /api/affiliate-statements/{id}/resend-notice',
   'POST /api/affiliates/{id}/archive',

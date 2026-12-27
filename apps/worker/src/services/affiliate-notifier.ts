@@ -1,4 +1,4 @@
-import { formatYen as sharedFormatYen } from '@line-crm/shared';
+import { DEFAULT_TENANT_ID, formatYen as sharedFormatYen } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Env } from '../worker-env.js';
@@ -26,24 +26,40 @@ import {
   type AffiliateStatementLinkState,
 } from '@line-crm/db';
 
-/** 友だち追加と成果承認は、成果を上げた友だちでなくリンク所有者へ通知する。本人の所属アカウントからトークンを解決する。友だち追加の失敗は帰属を止めず、承認通知の失敗は notifyApprovalOnce が実行権を解放し、承認を保ったまま再試行で補う。 */
+/** 友だち追加と成果承認は、成果を上げた友だちでなくリンク所有者へ通知する。本人の所属アカウントからトークンを解決する。友だち追加の失敗は帰属を止めず、承認通知は notifyApprovalOnce が結果を記録し、はっきり断られた時だけ、承認を保ったまま再試行で補う。 */
 
 /** 代替の送信トークン解決に必要な設定だけを受け取る。 */
 export interface AffiliateNotifierEnv {
   LINE_CHANNEL_ACCESS_TOKEN: string;
 }
 
-async function resolveAffiliatePushTarget(
-  db: D1Database,
-  env: AffiliateNotifierEnv,
-  affiliateId: string,
-): Promise<{ lineUserId: string; accessToken: string; accountId: string | null } | null> {
+type Recipient = {
+  affiliateAccountId: string | null;
+  /** 紹介者の組織。列が空の古い行は NULL のまま渡し、決め方は organizationOf にまとめる。 */
+  affiliateTenantId: string | null;
+  friend: NonNullable<Awaited<ReturnType<typeof getFriendById>>> & { line_user_id: string };
+};
+type PushTarget = { lineUserId: string; accessToken: string; accountId: string | null };
+
+/** 紹介者と、結び付いた友だち。友だちか LINE ID が無ければ null。 */
+async function readAffiliateRecipient(db: D1Database, affiliateId: string): Promise<Recipient | null> {
   const affiliate = await getAffiliateById(db, affiliateId);
   if (!affiliate?.friend_id) return null;
-
   const friend = await getFriendById(db, affiliate.friend_id);
   if (!friend?.line_user_id) return null;
+  return {
+    affiliateAccountId: affiliate.line_account_id ?? null,
+    affiliateTenantId: affiliate.tenant_id ?? null,
+    friend: friend as Recipient['friend'],
+  };
+}
 
+/** 友だちの店のトークン。店が止まっているか、トークンが無ければ null。店の無い友だちは既定のトークンを使う。 */
+async function pushTargetOf(
+  db: D1Database,
+  env: AffiliateNotifierEnv,
+  friend: Recipient['friend'],
+): Promise<PushTarget | null> {
   let accountToken: string | null = null;
   let accountId: string | null = friend.line_account_id ?? null;
   if (friend.line_account_id) {
@@ -62,6 +78,87 @@ async function resolveAffiliatePushTarget(
   return { lineUserId: friend.line_user_id, accessToken, accountId };
 }
 
+async function resolveAffiliatePushTarget(db: D1Database, env: AffiliateNotifierEnv, affiliateId: string) {
+  const recipient = await readAffiliateRecipient(db, affiliateId);
+  return recipient ? pushTargetOf(db, env, recipient.friend) : null;
+}
+
+/** 組織の既定の店。止まっている店と保管済みの店は数えない。無ければ null。店の組織が空の古い行は既定の組織の物と読む。 */
+async function defaultAccountIdOf(db: D1Database, tenantId: string): Promise<string | null> {
+  const row = await db.prepare(`SELECT id FROM line_accounts WHERE is_default = 1
+    AND COALESCE(tenant_id, ?) = ? AND is_active = 1 AND archived_at IS NULL LIMIT 1`)
+    .bind(DEFAULT_TENANT_ID, tenantId).first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/** 紹介者の組織。紹介者の列が空なら、紹介者の店の組織。どちらも空なら決まらないので null。 */
+async function organizationOf(db: D1Database, recipient: Recipient): Promise<string | null> {
+  if (recipient.affiliateTenantId) return recipient.affiliateTenantId;
+  if (!recipient.affiliateAccountId) return null;
+  const row = await db.prepare(`SELECT tenant_id FROM line_accounts WHERE id = ?`)
+    .bind(recipient.affiliateAccountId).first<{ tenant_id: string | null }>();
+  return row?.tenant_id ?? null;
+}
+
+/** 送る前に止める失敗。呼び出し元で LINE へ送っていない失敗として記録され、やり直せる。 */
+function notStartedError(reason: string, cause?: unknown): Error {
+  return Object.assign(new Error(reason, cause === undefined ? undefined : { cause }), { notStarted: true });
+}
+
+/**
+ * 店そのもののトークンで送る。店が紹介者の組織の物でなければ 'recipient_unknown'。店が止まっているか保管済みなら null。
+ * 店が無い・トークンが空なら、ほかの店のトークンへは落とさず止める。店の組織が空の古い行は既定の組織の物と読む。
+ */
+async function ownAccountTarget(
+  db: D1Database,
+  friend: Recipient['friend'],
+  accountId: string,
+  organization: string | null,
+): Promise<PushTarget | null | 'recipient_unknown'> {
+  const account = await getLineAccountById(db, accountId);
+  if (!account) throw notStartedError('affiliate_account_missing');
+  if (organization && (account.tenant_id ?? DEFAULT_TENANT_ID) !== organization) return 'recipient_unknown';
+  if (!account.is_active || account.archived_at) return null;
+  const accessToken = account.channel_access_token?.trim();
+  if (!accessToken) throw notStartedError('affiliate_account_token_missing');
+  return { lineUserId: friend.line_user_id, accessToken, accountId: account.id };
+}
+
+/** 既定のトークンで送る。既定の組織の既定の店に限って呼ぶ。 */
+function defaultTokenTarget(env: AffiliateNotifierEnv, friend: Recipient['friend'], accountId: string | null): PushTarget {
+  const accessToken = env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
+  if (!accessToken) throw notStartedError('affiliate_default_token_missing');
+  return { lineUserId: friend.line_user_id, accessToken, accountId };
+}
+
+/**
+ * 承認の知らせの送り先。紹介者の今の店と友だちの店が同じだと確かめられた時だけ、その店から送る。
+ * 店の無い古い記録は、紹介者の組織の既定の店の物と読む。既定のトークンはその既定の店のトークンなので、
+ * 使うのは紹介者が既定の組織にいる時だけ。確かめられなければ 'recipient_unknown'。
+ */
+async function approvalPushTarget(
+  db: D1Database,
+  env: AffiliateNotifierEnv,
+  recipient: Recipient,
+): Promise<PushTarget | null | 'recipient_unknown'> {
+  const affiliateAccount = recipient.affiliateAccountId;
+  const friendAccount = recipient.friend.line_account_id ?? null;
+  if (affiliateAccount && friendAccount) {
+    // 店が違えば、友だちの前の店の状態やトークンを読まずに決める。
+    if (affiliateAccount !== friendAccount) return 'recipient_unknown';
+    return ownAccountTarget(db, recipient.friend, friendAccount, recipient.affiliateTenantId);
+  }
+  const organization = await organizationOf(db, recipient);
+  if (!organization) return 'recipient_unknown';
+  if (friendAccount) {
+    if (await defaultAccountIdOf(db, organization) !== friendAccount) return 'recipient_unknown';
+    return ownAccountTarget(db, recipient.friend, friendAccount, organization);
+  }
+  if (organization !== DEFAULT_TENANT_ID) return 'recipient_unknown';
+  if (affiliateAccount && await defaultAccountIdOf(db, DEFAULT_TENANT_ID) !== affiliateAccount) return 'recipient_unknown';
+  return defaultTokenTarget(env, recipient.friend, affiliateAccount);
+}
+
 /** 参加者・結び付いた友だち・LINE ID・トークンがなければ送信しない。配送エラーは上へ渡し、公開の継続可能な入口で記録する。 */
 async function pushAffiliate(
   db: D1Database,
@@ -69,9 +166,20 @@ async function pushAffiliate(
   affiliateId: string,
   text: string,
   retryKey?: string,
-): Promise<void> {
-  const target = await resolveAffiliatePushTarget(db, env, affiliateId);
-  if (!target) return;
+  options: { sameAccount?: boolean } = {},
+): Promise<void | 'skipped' | 'recipient_unknown'> {
+  const target = await (async () => {
+    const recipient = await readAffiliateRecipient(db, affiliateId);
+    if (!recipient) return null;
+    return options.sameAccount ? approvalPushTarget(db, env, recipient) : pushTargetOf(db, env, recipient.friend);
+  })()
+    // LINE へ送る前に止まった。送ったかもしれない失敗と分けられるよう、印を付ける。
+    .catch((cause: unknown) => {
+      if ((cause as { notStarted?: unknown } | null)?.notStarted) throw cause;
+      throw notStartedError('affiliate_push_not_started', cause);
+    });
+  if (!target) return 'skipped';
+  if (target === 'recipient_unknown') return target;
   const client = new LineClient(target.accessToken);
   if (retryKey) await client.pushMessage(target.lineUserId, [{ type: 'text', text }], retryKey);
   else await client.pushMessage(target.lineUserId, [{ type: 'text', text }]);
@@ -393,7 +501,7 @@ export async function notifyAffiliateApproval(
   offerName: string | null,
   rewardAmount: number,
   retryKey?: string,
-): Promise<void> {
+): Promise<void | 'skipped' | 'recipient_unknown'> {
   let text: string;
   if (offerName && offerName.trim()) {
     text =
@@ -406,5 +514,6 @@ export async function notifyAffiliateApproval(
       `✅ 成果が承認されました！\n` +
       `『アフィリ』と送るとマイページで確認できます`;
   }
-  await pushAffiliate(db, env, affiliateId, text, retryKey);
+  // 承認の知らせは、紹介者の今の店から、その店の友だちへだけ送る。
+  return pushAffiliate(db, env, affiliateId, text, retryKey, { sameAccount: true });
 }

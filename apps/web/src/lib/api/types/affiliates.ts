@@ -233,7 +233,36 @@ export type AffiliateAccountSettlementPreview = {
     unfixableCount: number
     friendNames: string[]
   }
+  /** まだ送れていない承認の知らせの件数。もう一度送れる。締めは止めない。古いWorkerでは付かない。 */
+  approvalNoticesLeft?: number
+  /** 届いたか分からない承認の知らせの件数。送り直さず、確かめた後も残る。締めは止めない。古いWorkerでは付かない。 */
+  approvalNoticesUnknown?: number
   previewVersion: string
+}
+
+/** 判断と報酬の記録が食い違い、締めを止めている成果。別の店の物は、その店のことが分かる名前を持たない。 */
+export type AffiliateUnsyncedReward = {
+  eventId: string
+  affiliateName: string | null
+  amount: number
+  occurredAt: string
+  kind: 'reversal' | 'approval'
+  friendName: string | null
+  place: 'here' | 'other' | 'none'
+  fixable: boolean
+}
+/** 承認は済み、LINEの知らせだけが済んでいない成果。refused はもう一度送れる。unknown は送り直さない。 */
+export type AffiliateApprovalNotice = Pick<AffiliateUnsyncedReward, 'eventId' | 'affiliateName' | 'occurredAt' | 'friendName' | 'place'> & {
+  amount: number | null
+  kind: 'refused' | 'unknown'
+}
+/** count は全ページの件数、page は今のページ。notices は、古いWorkerでは付かない。 */
+export type AffiliateUnsyncedRewards = {
+  count: number
+  unfixableCount: number
+  items: AffiliateUnsyncedReward[]
+  page?: number
+  notices?: { count: number; items: AffiliateApprovalNotice[]; page?: number }
 }
 
 /** R43: 締め済み台帳の再開情報（明細発行・CSV準備の続きに使う）。 */

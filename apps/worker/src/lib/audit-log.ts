@@ -65,6 +65,7 @@ export type AuditAction =
   | 'affiliate.delete'
   | 'affiliate.archive'
   | 'affiliate.settlement.close'
+  | 'affiliate.settlement.retry_unsynced'
   | 'affiliate.bank.update'
   | 'affiliate.payout.create'
   | 'affiliate.payout.export'

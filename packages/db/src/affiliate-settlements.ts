@@ -481,6 +481,11 @@ const UNSYNCED_REWARD = `credit.entry_type = 'credit' AND (
             SELECT 1 FROM affiliate_reward_entries d
              WHERE d.conversion_event_id = ce.id AND d.entry_type = 'debit')))`;
 
+/** 1件の成果の、判断と台帳の食い違い。店を問わない。`?` は成果。 */
+export const UNSYNCED_REWARD_OF_EVENT_SQL = `SELECT 1 AS found FROM affiliate_reward_entries credit
+        JOIN conversion_events ce ON ce.id = credit.conversion_event_id
+       WHERE credit.conversion_event_id = ? AND ${UNSYNCED_REWARD} LIMIT 1`;
+
 /** 店の中の、判断と台帳が食い違う成果。`?` は組織と店。 */
 export const UNSYNCED_REWARDS_SQL = `FROM affiliate_reward_entries credit
         JOIN conversion_events ce ON ce.id = credit.conversion_event_id

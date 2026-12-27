@@ -29,6 +29,7 @@ import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { holdPayoutExport, readHeldPayoutExport, releasePayoutExport } from './payout-export-memory'
 import { NO_PAYOUT_FILE, hasNoPayoutFile, batchCountText, lacksBank, transferCounts } from './transfer'
 import { SentenceLines, WholeSentence } from './unconfirmed-bulk'
+import { UnsyncedRewards } from './unsynced-rewards'
 
 /** 今読んだ締めの台帳。show は、読んだこの台帳をそのまま画面に出す（期間から取り直さない）。 */
 export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
@@ -110,7 +111,7 @@ function closeCheckSentences(check: CloseCheck, left: boolean): string[] {
   /* 記録が無くても、送った締めが後から届くことがある。締めていないとは言い切らない。 */
   if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
   const wait = earlier ? ['少し待って、読み直してください。'] : []
-  if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? unsyncedFix(about.left) : ['担当へ連絡してください。'])]
+  if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? [] : ['担当へ連絡してください。'])]
   if (!left) return [...heading, '今、締められる成果はありません。', ...wait]
   return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
 }
@@ -163,6 +164,7 @@ export function SettlementCloseDialog({
   readLedger,
   onPreview,
   onSent,
+  onUnsyncedChanged,
 }: {
   preview: AffiliateAccountSettlementPreview | null
   accountId: string
@@ -176,6 +178,8 @@ export function SettlementCloseDialog({
   onPreview: (preview: AffiliateAccountSettlementPreview) => void
   /** 送った締めの結果が、分かった・分からないのどちらかに変わった時。後ろの一覧の状態も描き直す。 */
   onSent: () => void
+  /** 止めている成果の残りの処理が済んだ時に呼ぶ。後ろの見込みを読み直させる。 */
+  onUnsyncedChanged: () => void
 }) {
   const saveErrors = useSaveFormErrors()
   const [busy, setBusy] = useState(false)
@@ -345,6 +349,8 @@ export function SettlementCloseDialog({
               ) : undefined}
             >
               <SentenceLines sentences={closeCheckSentences(check, hasCloseTargets(preview))} />
+              {check.stage === 'open' && check.reason === 'unsynced'
+                ? <UnsyncedRewards key={accountId} accountId={accountId} show="rewards" fallback={unsyncedFix(check.left)} onChanged={onUnsyncedChanged} /> : null}
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>
