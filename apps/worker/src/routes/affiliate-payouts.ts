@@ -168,9 +168,9 @@ affiliatePayouts.post(
       return c.json({ success: false, error: '締め対象が見つかりません' }, 404);
     }
     try {
+      // 版は入れない。見た対象が変わっても、同じキーなら同じ締めの送り直しとして扱う。
       const requestFingerprint = await sha256Hex(JSON.stringify({
-        lineAccountId: body.lineAccountId, periodFrom: body.periodFrom,
-        periodTo: body.periodTo, expectedPreviewVersion: body.expectedPreviewVersion,
+        lineAccountId: body.lineAccountId, periodFrom: body.periodFrom, periodTo: body.periodTo,
       }));
       const result = await closeAffiliateAccountSettlement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId: body.lineAccountId,
@@ -178,8 +178,9 @@ affiliatePayouts.post(
         expectedPreviewVersion: body.expectedPreviewVersion,
         actorId: c.get('staff')!.id, idempotencyKey: key, requestFingerprint,
       });
-      if (result.kind === 'empty') return c.json({ success: false, error: '締め対象がありません' }, 409);
-      if (result.kind === 'changed') return c.json({ success: false, error: '締め対象が更新されています', code: 'VERSION_CONFLICT' }, 409);
+      if (result.kind === 'empty') return c.json({ success: false, error: '締める成果がありません。何も締めていません', code: 'NOTHING_TO_CLOSE' }, 409);
+      if (result.kind === 'changed') return c.json({ success: false, error: '締める成果か差し引きが変わりました。何も締めていません', code: 'VERSION_CONFLICT' }, 409);
+      if (result.kind === 'too_many') return c.json({ success: false, error: '成果が多すぎて、一度に締められません。何も締めていません', code: 'TOO_MANY_TO_CLOSE' }, 409);
       if (result.kind === 'idempotency_conflict') return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
       return c.json({ success: true, data: result }, result.kind === 'created' ? 201 : 200);
     } catch (error) {

@@ -7,10 +7,11 @@ import {
   type AffiliateAccountSettlementPreview,
   type AffiliateAccountSettlementResult,
   type AffiliatePayoutBatch,
+  type AffiliateSettlementResume,
 } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
-import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { isUncertainFailure } from './uncertain-failure'
+import { beginClose, readHeldClose, replaceHeldClose, type HeldClose } from './settlement-close-memory'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -24,14 +25,63 @@ import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/
 import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { notifyToast } from '@/components/shared/toast'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { holdPayoutExport, readHeldPayoutExport, releasePayoutExport } from './payout-export-memory'
 import { WholeSentence } from './unconfirmed-bulk'
-/** 締めの返事を確認できない時の知らせ。1文ずつ並べ、言葉の途中で割らない。 */
-const UNSURE_CLOSE = {
-  reading: ['今の状態を読み直しています。'],
-  open: ['読み直したところ、まだ締められていません。', 'もう一度［締める］を押せます。', '二重には締めません。'],
-  unreadable: ['今の状態も読み直せませんでした。', '通信を確かめて、読み直してください。'],
-} as const
+
+/** 今読んだ締めの台帳。show は、読んだこの台帳をそのまま画面に出す（期間から取り直さない）。 */
+export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
+
+/**
+ * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
+ * lost は返事が途切れた時、refused は断られた時、tooMany は件数が多すぎて断られた時、
+ * earlier は、その前に送った締めが済んだか分からないまま断られた時（この間は「何も締めていない」と言わない）、
+ * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
+ */
+type Rereading =
+  | { reason: 'lost'; stage: 'reading' }
+  | { reason: 'refused' | 'tooMany'; stage: 'reading'; earlier: boolean }
+  | { reason: 'duplicate'; stage: 'reading'; result: AffiliateAccountSettlementResult; sent: HeldClose }
+type CloseCheck =
+  | Rereading
+  | { reason: 'unreadable'; stage: 'unreadable'; target: Rereading }
+  | { reason: 'lost'; stage: 'open' }
+  | { reason: 'refused' | 'tooMany'; stage: 'open'; earlier: boolean }
+  | { reason: 'duplicate'; stage: 'other'; result: AffiliateAccountSettlementResult; other: AffiliateSettlementResume }
+
+function closeCheckSentences(check: CloseCheck, left: number): string[] {
+  const about = check.stage === 'unreadable' ? check.target : check
+  if (about.reason === 'duplicate') {
+    const heading = `前に送った操作で、締めてありました（${closedSummary(about.result)}）。`
+    if (about.stage === 'other') return [heading, `同じ期間に、別の締め（${closedSummary(about.other)}）もあります。`, OTHER_CLOSE_STATEMENTS]
+    return check.stage === 'reading'
+      ? [heading, '締めた記録を読み出しています。']
+      : [heading, '締めた記録を、まだ読み出せていません。', '少し待って、読み直してください。']
+  }
+  const lost = about.reason === 'lost'
+  const earlier = !lost && about.earlier
+  const heading = lost ? ['期間を締められたか、確認できませんでした。']
+    : about.reason === 'tooMany' ? ['成果が多すぎて、一度に締められません。', earlier ? EARLIER_UNSURE : '何も締めていません。']
+      : earlier ? ['締める内容が変わったため、今の送信は通りませんでした。', EARLIER_UNSURE] : ['締める成果か差し引きが変わったため、締めていません。']
+  if (check.stage === 'reading') return [...heading, '今の状態を読み直しています。']
+  if (check.stage === 'unreadable') return [...heading, '今の状態も読み直せませんでした。', '通信を確かめて、読み直してください。']
+  /* 記録が無くても、送った締めが後から届くことがある。締めていないとは言い切らない。 */
+  if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
+  const wait = earlier ? ['少し待って、読み直してください。'] : []
+  if (about.reason === 'tooMany') return [...heading, ...wait, '担当へ連絡してください。']
+  if (left === 0) return [...heading, '今、締められる成果はありません。', ...wait]
+  return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
+}
+
+const EARLIER_UNSURE = '前に送った締めが済んだかは、まだ確認できません。'
+
+export const OTHER_CLOSE_STATEMENTS = '前の締めの明細は、その人の「確定した支払い」から出せます。'
+
+/** 今の送信では締めていないと、サーバーが言い切った時の番号。前に送った締めが後から済むことは、この番号では否定できない。 */
+const NOT_CLOSED_CODES = new Set(['VERSION_CONFLICT', 'NOTHING_TO_CLOSE', 'IDEMPOTENCY_CONFLICT', 'TOO_MANY_TO_CLOSE'])
+
+export const closedSummary = (result: Pick<AffiliateAccountSettlementResult, 'totalAmount' | 'conversionCount'>) =>
+  `${formatYen(result.totalAmount)}・${formatNumber(result.conversionCount)} 件`
 
 /*
  * 支払いのタブの窓。
@@ -47,92 +97,158 @@ export function SettlementCloseDialog({
   onClose,
   onClosed,
   onFoundClosed,
+  readLedger,
+  onPreview,
+  onSent,
 }: {
   preview: AffiliateAccountSettlementPreview | null
   accountId: string
   onClose: () => void
   onClosed: (result: AffiliateAccountSettlementResult) => void
-  /** 返事が途切れた後の読み直しで、締め済みだと分かった時。 */
-  onFoundClosed: () => void
+  /** 締め済みだと分かり、その台帳を画面に出した時。duplicate は、前に送った締めそのものだった時。 */
+  onFoundClosed: (reason: 'lost' | 'refused' | 'duplicate', ledger: AffiliateSettlementResume) => void
+  /** この期間の台帳を新しく読む。無ければ null、読めなければ例外。 */
+  readLedger: (period: { periodFrom: string; periodTo: string }) => Promise<ReadLedger | null>
+  /** 読み直した今の対象。窓と一覧の額を同じにする。 */
+  onPreview: (preview: AffiliateAccountSettlementPreview) => void
+  /** 送った締めの結果が、分かった・分からないのどちらかに変わった時。後ろの一覧の状態も描き直す。 */
+  onSent: () => void
 }) {
   const saveErrors = useSaveFormErrors()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [idempotencyKey, setIdempotencyKey] = useState('')
-  const [unsure, setUnsure] = useState<'reading' | 'open' | 'unreadable' | null>(null)
-  /* いま窓に出している締め。返事を待つ間に店を替えた時、前の店の結果を今の画面に入れない。 */
-  const shown = useRef(preview)
-  shown.current = preview
+  const [check, setCheck] = useState<CloseCheck | null>(null)
+  /* 今開いている窓の番号。店・期間・窓が替わった後に届いた返事は、番号が違うので画面に出さない。 */
+  const opened = useRef(0)
+  const account = useRef(accountId)
+  account.current = accountId
+  /* 返事を待つ間に店を替えていたら、前の店の結果は画面に入れず、短い知らせだけにする。 */
+  const tellLeftAccount = (closed: boolean) => {
+    if (account.current === accountId) return
+    if (closed) notifyToast('切り替え前の店の期間を締めました。その店に戻ると続けられます。', { tone: 'info' })
+    else notifyToast('切り替え前の店の締めが済んだか、確認できていません。その店に戻って確かめてください。', { tone: 'error' })
+  }
+  const periodKey = preview ? `${preview.periodFrom} ${preview.periodTo}` : ''
+  const scope = preview ? `${accountId} ${periodKey}` : ''
 
   useEffect(() => {
-    if (!preview) return
+    if (!scope) return
+    setBusy(false)
     setError('')
-    setUnsure(null)
-    setIdempotencyKey(crypto.randomUUID())
-  }, [preview])
+    const [periodFrom, periodTo] = periodKey.split(' ')
+    setCheck(readHeldClose(accountId, { periodFrom, periodTo })?.unsure ? { reason: 'lost', stage: 'open' } : null)
+    return () => { opened.current += 1 }
+  }, [accountId, periodKey, scope])
 
   const excludedZero = preview?.excludedZeroAmount ?? null
   const missing = preview?.affiliates.filter((item) => !item.bankProfileRegistered) ?? []
 
-  /* 締められたか確認できない時は、台帳を読んで今の状態を示す。取得中の読み取りは送る前の台帳かもしれないので使わない。 */
-  const readClosed = async () => {
+  /*
+   * 締まったと分からない時は、台帳を読んで示す。取得中の読み取りは送る前の物かもしれないので使わない。
+   * 今の対象に替えるのは、サーバーが締めていないと答えた時だけ。結果が分からない間は、送った時の額を出したままにする。
+   */
+  const readAgain = async (target: Rereading) => {
     if (!preview) return
+    const turn = opened.current
+    const period = { periodFrom: preview.periodFrom, periodTo: preview.periodTo }
     setBusy(true)
-    setUnsure('reading')
+    setCheck(target)
     try {
-      invalidateApiReads('/api/affiliate-settlements')
-      const current = await api.affiliates.settlementCurrent(accountId, { periodFrom: preview.periodFrom, periodTo: preview.periodTo })
-      if (shown.current !== preview) return
-      if (!current.success) throw new Error(current.error)
-      if (current.data) {
-        onFoundClosed()
+      const [found, latest] = await Promise.all([
+        readLedger(period),
+        target.reason === 'refused' ? api.affiliates.settlementPreview(accountId, period) : null,
+      ])
+      if (opened.current !== turn) return
+      if (target.reason === 'duplicate') {
+        if (!found) throw new Error('closed settlement not readable yet')
+        replaceHeldClose(accountId, period, target.sent, null)
+        found.show()
+        if (found.ledger.settlementId !== target.result.settlementId) {
+          setCheck({ reason: 'duplicate', stage: 'other', result: target.result, other: found.ledger })
+          return
+        }
+      } else if (found) found.show()
+      if (found) {
+        onFoundClosed(target.reason === 'duplicate' ? 'duplicate' : target.reason === 'lost' || target.earlier ? 'lost' : 'refused', found.ledger)
         onClose()
-      } else {
-        setUnsure('open')
+        return
       }
+      if (target.reason === 'refused') {
+        if (!latest?.success || !Array.isArray(latest.data.affiliates)) throw new Error('settlement preview unavailable')
+        onPreview(latest.data)
+        setCheck({ ...target, stage: 'open' })
+      } else if (target.reason === 'tooMany') setCheck({ ...target, stage: 'open' })
+      else setCheck({ reason: 'lost', stage: 'open' })
     } catch {
-      if (shown.current === preview) setUnsure('unreadable')
+      if (opened.current === turn) setCheck({ reason: 'unreadable', stage: 'unreadable', target })
     } finally {
-      setBusy(false)
+      if (opened.current === turn) setBusy(false)
     }
   }
 
   const closeSettlement = async () => {
     if (!preview || busy) return
+    const turn = opened.current
+    const period = { periodFrom: preview.periodFrom, periodTo: preview.periodTo }
+    const { sent, before } = beginClose(accountId, period)
+    /* 結果を控えへ写す。後から送った締めがあれば、控えは変わらない。 */
+    const settle = (next: HeldClose | null) => { replaceHeldClose(accountId, period, sent, next) }
     setBusy(true)
     setError('')
-    setUnsure(null)
+    setCheck(null)
     try {
       const response = await api.affiliates.closeSettlement({
         lineAccountId: accountId,
-        periodFrom: preview.periodFrom,
-        periodTo: preview.periodTo,
+        ...period,
         expectedPreviewVersion: preview.previewVersion,
-      }, idempotencyKey)
+      }, sent.key)
+      /* 窓が替わった後に届いた返事では、画面も控えも変えない。開き直して送っても、同じ締めの中身が返る。 */
+      if (opened.current !== turn) { tellLeftAccount(response.success); return }
       if (!response.success) throw new Error(response.error)
-      if (shown.current !== preview) {
-        notifyToast('切り替え前の店の期間を締めました。その店に戻ると続けられます。', { tone: 'info' })
+      if (response.data.kind === 'duplicate') {
+        await readAgain({ reason: 'duplicate', stage: 'reading', result: response.data, sent })
         return
       }
+      settle(null)
       onClosed(response.data)
       onClose()
     } catch (cause) {
-      if (shown.current !== preview) {
-        notifyToast('切り替え前の店の締めが済んだか、確認できていません。その店に戻って確かめてください。', { tone: 'error' })
+      if (opened.current !== turn) { tellLeftAccount(false); return }
+      const code = isApiErrorInstance(cause) ? cause.code ?? '' : ''
+      if (NOT_CLOSED_CODES.has(code)) {
+        /* 鍵が別の内容で使われていた時だけ、前の送信はもう済みようが無い。ほかの断りでは、前の分からなさを残す。 */
+        const earlier = code !== 'IDEMPOTENCY_CONFLICT' && (before?.unsure ?? false)
+        settle(code === 'IDEMPOTENCY_CONFLICT' ? null : { ...sent, unsure: earlier })
+        if (code !== 'TOO_MANY_TO_CLOSE') await readAgain({ reason: 'refused', stage: 'reading', earlier })
+        else if (earlier) await readAgain({ reason: 'tooMany', stage: 'reading', earlier })
+        else setCheck({ reason: 'tooMany', stage: 'open', earlier })
         return
       }
       if (isUncertainFailure(cause)) {
-        await readClosed()
+        await readAgain({ reason: 'lost', stage: 'reading' })
         return
       }
-      const fieldFailure = saveErrors.capture(cause);
-
-      if (!fieldFailure) {
-      setError(describeApiFailure(cause, '締め処理')) }
+      /* ほかの断りは、その前に送った締めが済んだかまでは分からない。 */
+      const stillUnsure = before?.unsure ?? false
+      settle({ ...sent, unsure: stillUnsure })
+      if (stillUnsure) setCheck({ reason: 'lost', stage: 'open' })
+      if (!saveErrors.capture(cause)) setError(describeApiFailure(cause, '締め処理'))
     } finally {
-      setBusy(false)
+      if (opened.current === turn) {
+        onSent()
+        setBusy(false)
+      }
     }
   }
+
+  const about = check?.stage === 'unreadable' ? check.target : check
+  const duplicate = about?.reason === 'duplicate' ? about.result : null
+  const unreadable = check?.stage === 'unreadable'
+  /* もう押す物が無い時は［閉じる］だけにする。 */
+  const finished = duplicate !== null || about?.reason === 'tooMany'
+  const reread: Rereading | null = check?.stage === 'unreadable' ? check.target
+    : check?.stage !== 'open' ? null
+      : check.reason === 'lost' ? { reason: 'lost', stage: 'reading' } : check.earlier ? { ...check, stage: 'reading' } : null
 
   return (
     <SaveErrorScope errors={saveErrors}><Dialog
@@ -142,7 +258,7 @@ export function SettlementCloseDialog({
       confirmation
       designHeaderPadding="29px 24px 0"
       designHeaderHeight={52}
-      title={preview ? `${periodText(preview)} を締めますか？` : '期間を締めますか？'}
+      title={!preview ? '期間を締めますか？' : duplicate ? `${periodText(preview)} は締めてあります` : `${periodText(preview)} を締めますか？`}
       busy={busy}
       error={error}
       onCancel={onClose}
@@ -150,31 +266,31 @@ export function SettlementCloseDialog({
       {preview ? (
         <div className={styles.closeBody}>
           {/* 絵 usDpO：説明・対象・合計・注意・ボタンを間 12 で縦に並べる。ボタンは窓の帯ではなく本文の続き（真ん中）。 */}
-          <p className={styles.closeDesc}>締めると、この期間に認めた成果の金額が固定されます。締めたあとに成果を取り消すと、次の支払いで差し引きます。</p>
-          {unsure ? (
+          <p className={styles.closeDesc}>{duplicate ? 'この期間に認めた成果の金額は、締めた時の額で固定されています。' : '締めると、この期間に認めた成果の金額が固定されます。'}締めたあとに成果を取り消すと、次の支払いで差し引きます。</p>
+          {check ? (
             <Notice
               tone="warn"
               role="alert"
-              action={unsure === 'unreadable' ? (
-                <Button type="button" onClick={() => { void readClosed() }} disabled={busy}>今の状態を読み直す</Button>
+              action={reread ? (
+                <Button type="button" onClick={() => { void readAgain(reread) }} disabled={busy}>今の状態を読み直す</Button>
               ) : undefined}
             >
-              {['期間を締められたか、確認できませんでした。', ...UNSURE_CLOSE[unsure]].map((sentence) => <WholeSentence key={sentence}>{sentence}</WholeSentence>)}
+              {closeCheckSentences(check, preview.conversionCount).map((sentence) => <WholeSentence key={sentence}>{sentence}</WholeSentence>)}
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>
-            <div><dt>対象</dt><dd>{`${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}</dd></div>
+            <div><dt>対象</dt><dd>{duplicate ? `${formatNumber(duplicate.conversionCount)} 件` : `${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}</dd></div>
             <div>
               <dt>合計</dt>
               <dd>
-                {formatYen(preview.totalAmount)}
-                {(preview.totalDeduction ?? 0) > 0 ? (
+                {formatYen((duplicate ?? preview).totalAmount)}
+                {!duplicate && (preview.totalDeduction ?? 0) > 0 ? (
                   <span className={styles.closeSub}>{`元の報酬 ${formatYen(preview.totalAmount + (preview.totalDeduction ?? 0))} − 取消の差し引き ${formatYen(preview.totalDeduction ?? 0)}`}</span>
                 ) : null}
               </dd>
             </div>
           </dl>
-          {missing.length > 0 ? (
+          {!duplicate && missing.length > 0 ? (
             <Notice tone="warn" role="note" icon={<CircleHelp size={16} aria-hidden="true" />}>
               <span>
                 {`振込先が未登録の人が ${formatNumber(missing.length)} 人います（${missing.slice(0, 3).map((item) => `${item.affiliateName} ${formatYen(item.amount)}`).join('・')}${missing.length > 3 ? ` ほか${formatNumber(missing.length - 3)} 人` : ''}）。`}
@@ -182,7 +298,7 @@ export function SettlementCloseDialog({
               </span>
             </Notice>
           ) : null}
-          {excludedZero && excludedZero.count > 0 ? (
+          {!duplicate && excludedZero && excludedZero.count > 0 ? (
             <div className={styles.closeExcluded}>
               <p>{`報酬が0円の成果 ${formatNumber(excludedZero.count)} 件は、支払えないため今回の締め対象から外れています。`}</p>
               <ul>
@@ -194,19 +310,21 @@ export function SettlementCloseDialog({
             </div>
           ) : null}
           <div className={styles.closeFooter}>
-            <Button type="button" onClick={onClose} disabled={busy}>やめる</Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => { if (preview.conversionCount) void closeSettlement() }}
-              disabled={busy || !preview.conversionCount || unsure === 'unreadable'}
-              title={unsure === 'unreadable' ? '今の状態を読み直すと押せます' : undefined}
-              busy={busy}
-              busyLabel="締めています"
-            >
-              <Lock size={16} aria-hidden="true" />
-              締める
-            </Button>
+            {finished ? <Button type="button" onClick={onClose} disabled={busy}>閉じる</Button> : <>
+              <Button type="button" onClick={onClose} disabled={busy}>やめる</Button>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => { if (preview.conversionCount) void closeSettlement() }}
+                disabled={busy || !preview.conversionCount || unreadable}
+                title={unreadable ? '今の状態を読み直すと押せます' : undefined}
+                busy={busy}
+                busyLabel="締めています"
+              >
+                <Lock size={16} aria-hidden="true" />
+                締める
+              </Button>
+            </>}
           </div>
         </div>
       ) : null}

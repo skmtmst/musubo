@@ -36,6 +36,7 @@ import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SettledPaymentsDrawer, usePaymentLockedReason } from './settled-payments'
+import { readHeldClose } from './settlement-close-memory'
 import { listOpenPaymentConfirms } from './payment-confirm-memory'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
@@ -44,6 +45,9 @@ import {
   SettlementCloseDialog,
   existingPayoutBatch,
   payoutBatchText,
+  OTHER_CLOSE_STATEMENTS,
+  closedSummary,
+  type ReadLedger,
   type StatementConfirmSnapshot,
   type StatementIssueTarget,
 } from './payment-dialogs'
@@ -166,6 +170,8 @@ export default function PaymentTab() {
   /* 店を替えたら閉じる。元の店へ戻っても、前に開いていた引き出しは出さない。 */
   useEffect(() => { setSettledTarget(null) }, [accountId])
   const [closeOpen, setCloseOpen] = useState(false)
+  /* 前の店で開いた締めの窓を、次の店の額で出さない。 */
+  useEffect(() => { setCloseOpen(false) }, [accountId])
   const [closed, setClosed] = useState<AffiliateAccountSettlementResult | null>(null)
   const [resumed, setResumed] = useState<AffiliateSettlementResume | null>(null)
   const [batch, setBatch] = useState<PayoutResumeBatch | null>(null)
@@ -220,6 +226,37 @@ export default function PaymentTab() {
     [ensureScopeMemory],
   )
 
+  /* 今出している締め。次に読んだ台帳が別の締めなら、黙って替えずに知らせる。 */
+  const shownClose = useRef<{ accountId: string; result: AffiliateAccountSettlementResult } | null>(null)
+  const showClose = useCallback((targetAccountId: string, result: AffiliateAccountSettlementResult) => {
+    shownClose.current = { accountId: targetAccountId, result }
+    setClosed(result)
+  }, [])
+  const showLedger = useCallback((targetAccountId: string, ledger: AffiliateSettlementResume) => {
+    setResumed(ledger)
+    setPreparedBatch(ledger.batch ?? null)
+    showClose(targetAccountId, {
+      kind: 'created',
+      settlementId: ledger.settlementId,
+      totalAmount: ledger.totalAmount,
+      conversionCount: ledger.conversionCount,
+      version: ledger.version,
+      closedAt: ledger.closedAt ?? '',
+    })
+    bumpScopedMemory((v) => v + 1)
+  }, [showClose])
+  /** 締めの窓が台帳を確かめる時に使う。確かめた台帳をそのまま出し、期間から取り直さない。 */
+  const readCloseLedger = async (target: { periodFrom: string; periodTo: string }): Promise<ReadLedger | null> => {
+    const targetAccountId = accountId
+    if (!targetAccountId) throw new Error('account not selected')
+    const read = statementClock.beginRead()
+    const response = await api.affiliates.settlementCurrent(targetAccountId, target)
+    if (!response.success) throw new Error(response.error)
+    const ledger = response.data
+    if (!ledger) return null
+    return { ledger, show: () => showLedger(targetAccountId, acceptScopeLedger(`${targetAccountId}:${ledger.settlementId}`, ledger, read)) }
+  }
+
   const load = useCallback(async (options?: { background?: boolean }) => {
     const background = options?.background === true
     const seq = ++loadSeq.current
@@ -254,20 +291,16 @@ export default function PaymentTab() {
       setPreview(settlement.data)
       const ledger = current?.success && current.data && typeof current.data === 'object' && 'settlementId' in current.data ? current.data : null
       const found = ledger && acceptScopeLedger(`${targetAccountId}:${ledger.settlementId}`, ledger, read)
-      setResumed(found)
-      setPreparedBatch(found?.batch ?? null)
       if (found) {
-        setClosed({
-          kind: 'created',
-          settlementId: found.settlementId,
-          totalAmount: found.totalAmount,
-          conversionCount: found.conversionCount,
-          version: found.version,
-          closedAt: found.closedAt ?? '',
-        })
-        bumpScopedMemory((v) => v + 1)
-      } else if (background) {
-        setClosed(null)
+        const shown = shownClose.current?.accountId === targetAccountId ? shownClose.current.result : null
+        showLedger(targetAccountId, found)
+        if (shown && shown.settlementId !== found.settlementId) {
+          setOperationError(`この期間には、別の締めもあります。出していた締め（${closedSummary(shown)}）から、新しい締め（${closedSummary(found)}）に替えました。${OTHER_CLOSE_STATEMENTS}`)
+        }
+      } else {
+        setResumed(null)
+        setPreparedBatch(null)
+        if (background) setClosed(null)
       }
       setLoadState('ready')
     } catch (saveFailure) {
@@ -279,7 +312,7 @@ export default function PaymentTab() {
       { if (!fieldFailure)
       setLoadState('error') }
     }
-  }, [accountId, period, readonly, saveErrors, acceptScopeLedger, statementClock])
+  }, [accountId, period, readonly, saveErrors, acceptScopeLedger, showLedger, statementClock])
 
   useEffect(() => { void load() }, [load])
 
@@ -437,16 +470,7 @@ export default function PaymentTab() {
         latestSettlement.settlementId !== snapshot.settlementId
         || latestSettlement.version !== snapshot.expectedVersion
       ) {
-        setResumed(latestSettlement)
-        setPreparedBatch(latestSettlement.batch ?? null)
-        setClosed({
-          kind: 'created',
-          settlementId: latestSettlement.settlementId,
-          totalAmount: latestSettlement.totalAmount,
-          conversionCount: latestSettlement.conversionCount,
-          version: latestSettlement.version,
-          closedAt: latestSettlement.closedAt ?? '',
-        })
+        showLedger(snapshot.accountId, latestSettlement)
         setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
         return
       }
@@ -1029,7 +1053,7 @@ export default function PaymentTab() {
     <div className={styles.closeBox}>
         <div className={styles.closeCell}>
           <span className={styles.closeTitle}>今回の締め</span>
-          <span className={closed ? styles.closeDone : styles.closeYet}>{closed ? '締めました' : 'まだ締めていません'}</span>
+          <span className={closed ? styles.closeDone : styles.closeYet}>{closed ? '締めました' : accountId && readHeldClose(accountId, preview)?.unsure ? '締めたか確認中です' : 'まだ締めていません'}</span>
         </div>
         <div className={styles.closeCell}>
           <span className={styles.closeLabel}>期間</span>
@@ -1361,15 +1385,18 @@ export default function PaymentTab() {
             onClosed={(result) => {
               const scopeKey = `${accountId}:${result.settlementId}`
               scopedMemoryRef.current.set(scopeKey, newStatementMemory())
-              setClosed(result)
+              showClose(accountId, result)
               setPayoutKey(crypto.randomUUID())
               bumpScopedMemory((v) => v + 1)
               notifyToast('締めの記録を追記しました。')
             }}
-            onFoundClosed={() => {
-              void load()
-              notifyToast('返事は途切れましたが、この期間は締め済みです。')
+            readLedger={readCloseLedger}
+            onFoundClosed={(reason, ledger) => {
+              notifyToast(reason === 'duplicate' ? `${periodText(ledger)} は、前に送った操作で締めてありました（${closedSummary(ledger)}）。`
+                : `${reason === 'lost' ? '返事は途切れましたが、この期間は締め済みです' : 'この期間は、もう締められています'}（${closedSummary(ledger)}）。`)
             }}
+            onPreview={setPreview}
+            onSent={() => bumpScopedMemory((v) => v + 1)}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} period={period} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog
