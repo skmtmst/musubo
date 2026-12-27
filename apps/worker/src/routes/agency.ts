@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import {
   acceptAgencyInvite, agencyOverviews, bumpAuthThrottle, getAgencyByInvite, getAgencyByLinkCode, getStaffById,
-  toJstString, updateStaffMember, type AgencyWithState,
+  toJstString, updateStaffMember,
 } from '@line-crm/db';
 import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -117,7 +117,7 @@ agency.get('/api/agency/me', (c) => {
 });
 
 agency.get('/api/agency/home', async (c) => {
-  const row = c.get('agency') as AgencyWithState;
+  const row = c.get('agency')!;
   const overview = (await agencyOverviews(c.env.DB, [row.id], new Date())).get(row.id)!;
   return c.json({ success: true, data: agencyHomeView(c.env, row, overview) });
 });
