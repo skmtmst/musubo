@@ -5596,16 +5596,20 @@
     }
   },
   "visit_stamp_series_members": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issued_cards": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "member_id", "parent": "visit_stamp_series_members", "parentColumn": "id"}
   },
   "visit_stamp_award_operations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issue_allocations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "operation_id", "parent": "visit_stamp_award_operations", "parentColumn": "id"}
   },
   "rt_inventory_window_tasks": {
     "category": "purge",

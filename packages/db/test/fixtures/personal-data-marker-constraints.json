@@ -744,6 +744,97 @@
     ]
   },
   {
+    "table": "ai_connect_logs",
+    "column": "connection_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ai_connect_logs",
+    "column": "kind",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ai_connect_logs",
+    "column": "result",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ai_connect_logs",
+    "column": "saved_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "access_expires_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "account_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "expires_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "last_used_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "organization_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "refreshed_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ai_connections",
+    "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
     "table": "ai_loop_slack_reports",
     "column": "claim_token",
     "reasons": [
@@ -13852,6 +13943,104 @@
     ]
   },
   {
+    "table": "visit_stamp_award_operations",
+    "column": "allocation_plan_json",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "completed_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "legacy_refund_entry_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "legacy_source_member_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "legacy_transfer_operation_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "original_operation_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "parent_operation_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "payload_json",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "program_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "source_entry_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_award_operations",
+    "column": "tenant_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
     "table": "visit_stamp_cards",
     "column": "created_at",
     "reasons": [
@@ -13862,6 +14051,22 @@
     "table": "visit_stamp_cards",
     "column": "id",
     "reasons": [
+      "CHECK",
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_cards",
+    "column": "reward_rule",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_cards",
+    "column": "series_id",
+    "reasons": [
+      "CHECK",
       "FK"
     ]
   },
@@ -13950,6 +14155,162 @@
     ]
   },
   {
+    "table": "visit_stamp_issue_allocations",
+    "column": "entry_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "issued_card_id",
+    "reasons": [
+      "CHECK",
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "kind",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "legacy_extra_operation_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "legacy_member_id",
+    "reasons": [
+      "CHECK",
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "occurred_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "operation_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "original_allocation_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issue_allocations",
+    "column": "unavailable_reason",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "card_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "closed_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "expires_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "first_awarded_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "full_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "goal_finalized_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "issued_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "last_awarded_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "member_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "predecessor_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_issued_cards",
+    "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
     "table": "visit_stamp_redemptions",
     "column": "cancelled_at",
     "reasons": [
@@ -13972,6 +14333,13 @@
   },
   {
     "table": "visit_stamp_redemptions",
+    "column": "issued_card_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_redemptions",
     "column": "status",
     "reasons": [
       "CHECK"
@@ -13980,6 +14348,83 @@
   {
     "table": "visit_stamp_redemptions",
     "column": "used_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "current_card_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "current_issue_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "erased_friend_ids_json",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "friend_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "legacy_closed_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "program_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "series_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "tenant_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "visit_stamp_series_members",
+    "column": "updated_at",
     "reasons": [
       "日時"
     ]
