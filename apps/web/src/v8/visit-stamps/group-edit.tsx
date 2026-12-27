@@ -11,6 +11,7 @@ import { FormSaveStatus } from '@/components/shared/form-save-status'
 import LinePreview from '@/components/shared/line-preview'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { SaveConflictBand, isSaveConflict } from '@/components/shared/save-conflict'
 import { SettingRows, type SettingRow } from '@/components/shared/setting-rows'
 import StickyBar from '@/components/shared/sticky-bar'
 import { Tabs } from '@/components/shared/tabs'
@@ -146,8 +147,8 @@ function Screen() {
       return true
     } catch (reason) {
       // ほかの人が先に保存した時は、窓を閉じて、読み直すボタンを出す。
-      if (alive.current && (reason as { status?: number }).status === 409 && reasonOf(reason, '').startsWith('カードが更新されました')) { setPart(null); setStale(true) }
-      if (alive.current) setRefusal(reasonOf(reason, '保存できたか確かめられませんでした。画面を読み直して、内容を確かめてください。'))
+      if (alive.current && isSaveConflict(reason) && reasonOf(reason, '').startsWith('カードが更新されました')) { setPart(null); setStale(true) }
+      else if (alive.current) setRefusal(reasonOf(reason, '保存できたか確かめられませんでした。画面を読み直して、内容を確かめてください。'))
       return false
     } finally { lock.current = false; if (alive.current) setSaving(false) }
   }
@@ -182,9 +183,10 @@ function Screen() {
     { id: 'stores', icon: <Store size={20} />, label: '共通にする店', value: joinedIds.map(storeName).join('・') || '選んでください' },
   ]
   const look = <LinePreview title="お客さまの見え方" accountName={joinedIds.length ? storeName(joinedIds[0]) : undefined}><CustomerStampCard name={name} settings={settings} tierMode={form.tierMode} /></LinePreview>
-  // 読み直せた時だけ、理由とボタンを消す。読み直せない間は、保存できていない値を保存済みに見せない。
+  // 読み直せた時だけ、ぶつかりの帯を消す。読み直せない間は、保存できていない値を保存済みに見せない。
   const reread = async () => { const done = await load(); if (!alive.current) return; if (done) { setRefusal(''); setStale(false) } else setRefusal('読み直せませんでした。通信を確かめて、もう一度押してください。') }
-  const refusalNotice = refusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={refusal} action={stale ? <Button onClick={() => void reread()}>読み直す</Button> : undefined} /> : null
+  const refusalNotice = refusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={refusal} /> : null
+  const conflictBand = stale ? <SaveConflictBand title="ほかの人が共通カードを先に保存しました" onReload={() => void reread()} /> : null
   const windowProps = { surface: 'dialog' as const, footerAlign: 'center' as const, busy: saving, busyLabel: '処理中…', dirty: partDirty, onCancel: closePart, onConfirm: () => void savePart(), confirmLabel: '保存する',
     confirmDisabled: imageBusy, confirmDisabledReason: imageBusy ? '画像を登録しています' : undefined }
   const tabHref = (tab?: 'stats') => `${LIST}/edit?${new URLSearchParams({ id: id ?? '', ...(tab ? { tab } : {}) })}`
@@ -201,7 +203,7 @@ function Screen() {
             <div className={styles.body}>
               <div className={styles.pair}>
                 <div className={styles.settingsMain}>
-                  {part === null ? refusalNotice : null}
+                  {part === null ? conflictBand : null}{part === null ? refusalNotice : null}
                   {form.tierMode ? <TierTabs index={tierAt} available={Math.max(chain.length, 1)} onSelect={setTierIndex} /> : null}
                   <SettingRows label="共通カードの設定" rows={rows} onOpen={openPart} />
                 </div>

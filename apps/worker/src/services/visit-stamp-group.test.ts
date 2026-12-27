@@ -349,7 +349,7 @@ const booking = (id: string, friendId: string) => f.raw.exec(`INSERT INTO menus(
 const qrReady = () => f.raw.exec("UPDATE line_accounts SET liff_id='123-'||id; UPDATE friends SET is_following=1");
 const tokenOf = (qr: { url: string }) => new URL(qr.url).searchParams.get('token')!;
 
-it('個人情報を消した人が友だちに戻ると、新しいカードで始まり、押せる', async () => {
+it('個人情報の削除後に戻ってきた友だちは、新しいカードで始まり、押せる', async () => {
   env.CUSTOMER_DELETION_HMAC_SECRET = 'stamp-test-only-hmac-fixture-000000000000';
   const { id } = await group(); await open(id, 'm1', 'main'); await push(id, 'm1', 'main', 6);
   await deleteCustomerData({ DB: f.db } as never, { kind: 'friend_data', id: 'm1', friendId: 'm1', accountId: 'main', lineUserId: 'U1' } as never, 'hq');
