@@ -2374,6 +2374,7 @@
 - [来店スタンプの今のカード表示と結果不明時の控えの反映履歴](release-log/unreleased/703-kenta-visit-stamp-a-1224.md) — 反映履歴、確認 2026-12-24。
 - [来店スタンプの特典履歴・案内文・見た目反映・スマホ表示を整えた反映履歴](release-log/unreleased/703-kenta-stamp-milestone-polish.md) — 反映履歴、確認 2026-12-26。
 - [検証環境で来店スタンプの新しい決まりを動かす反映履歴](release-log/unreleased/704-kenta-stamp-staging.md) — 反映履歴、確認 2026-12-27。
+- [来店スタンプの履歴の表示件数を見出しの右へ移す反映履歴](release-log/unreleased/0000-kenta-stamp-history-toolbar.md) — 反映履歴、確認 2026-12-27。
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
 - [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/673-kenta-usability-api-2.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/673-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
