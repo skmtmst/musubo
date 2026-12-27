@@ -10,7 +10,7 @@ import { ApiError, api } from '@/lib/api'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { withRequestTimeout } from '@/lib/request-timeout'
 import { useOpsStatusVisible } from '@/lib/ops-status-access'
-import { useStaffRole } from '@/lib/staff-role'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { canEditFeature } from '@/lib/staff-capability'
 import { formatTime } from '@/lib/format'
 import Button from '@/components/shared/button'
@@ -20,15 +20,23 @@ import StatusBadge from '@/components/shared/status-badge'
 import { SUPPORT_STATUS_LABELS, SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
 import { formatDayJa, sameYmd } from './inbox-model'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
-import { InboxMessage, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
+import { InboxMessage, InboxMessageActions, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
 import { InboxComposer, InboxConversationPane, InboxMessages } from '@/components/templates/inbox-page'
-import { ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE } from '@/lib/status-labels'
+import StoreEmailComposer from './store-email-composer'
+import { editStoreEmailReply, removeStoreEmailReply, resendStoreEmailReply, useStoreEmailDraft } from './use-store-email-draft'
 import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
 
-/** 店のメールは受信専用。共有メールの読み書き口へ戻さない。 */
+const REPLY_BLOCKED = {
+  forward: '転送で受け取っているため、ここからは返信できません。',
+  login_failed: 'お店のメールに入れなくなったため、いまは返信できません。',
+  no_reply: 'このメールは、返信を受け付けていないアドレスから届いています。',
+} as const
+
+/** 店のメールの会話。返信も店の口だけを使い、共有メールの読み書き口へ戻さない。 */
 export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<AccountEmailInboxItem, 'accountId' | 'connectionId' | 'threadId'> & Partial<AccountEmailInboxItem>; onRead: () => void; onBack: () => void }) {
   const { accountId, connectionId, threadId } = item
   const scope = JSON.stringify([accountId, connectionId, threadId])
+  const [{ replies }] = useStoreEmailDraft(scope)
   const { value: detail, setValue: setDetail } = useListSnapshot<AccountEmailThreadDetail | null>(scope, null)
   const [error, setError] = useState('')
   const [readError, setReadError] = useState('')
@@ -55,7 +63,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       if (scopeRef.current !== scope || seq.current !== request) return
       if (!result.success) throw new Error('Thread failed')
       const next = result.data
-      if (!next || next.accountId !== accountId || next.connectionId !== connectionId || next.channel !== 'email' || next.canReply !== false || next.thread.id !== threadId) { setDetail(null); throw new Error('Invalid thread scope') }
+      if (!next || next.accountId !== accountId || next.connectionId !== connectionId || next.channel !== 'email' || typeof next.canReply !== 'boolean' || next.thread.id !== threadId) { setDetail(null); throw new Error('Invalid thread scope') }
       if (before) extraHistoryRef.current = true
       setDetail(previous => {
         if (!previous) return next
@@ -115,6 +123,22 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
     }
     void load()
   }, [scope, itemLastMessageAt, itemRevision, loadedLastMessageAt, loadedRevision, load])
+  const shown = detail?.messages
+  /** 会話の本文にまだ入っていない、いま送った返信。 */
+  const waiting = shown ? replies.filter((reply) => !shown.some((message) => message.id === reply.messageId)) : []
+  /** 長い会話でも、いま送った返信が見える所まで動かす。 */
+  const end = useRef<HTMLSpanElement>(null)
+  const waitingState = waiting.map((reply) => reply.status).join()
+  useEffect(() => { if (waitingState) end.current?.scrollIntoView?.({ block: 'nearest' }) }, [waitingState])
+  const sentButNotShown = waiting.find((reply) => reply.status === 'sent')?.requestId ?? null
+  useEffect(() => {
+    if (!sentButNotShown) return
+    void load()
+    onReadRef.current()
+  }, [sentButNotShown, load])
+  useEffect(() => {
+    for (const reply of replies) if (shown?.some((message) => message.id === reply.messageId)) removeStoreEmailReply(scope, reply.requestId)
+  }, [replies, shown, scope])
   const latestMessageId = detail ? (detail.messages[detail.messages.length - 1]?.id ?? `thread:${detail.thread.revision}`) : null
   const readTargetKey = detail && latestMessageId ? `${scope}\u001f${latestMessageId}` : null
   const markRead = useCallback(async (targetKey: string | null = readTargetKey) => {
@@ -164,12 +188,24 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       {detail?.hasMoreOlder && detail.oldestCursor ? <InboxHistoryButton context="thread" busy={busy} onClick={() => void load(detail.oldestCursor)}>前のメールを読み込む</InboxHistoryButton> : null}
       <InboxThreadLoading loading={!detail && !error}>{detail?.messages.map((message, index, messages) => <Fragment key={message.id}>
         {index === 0 || !sameYmd(messages[index - 1].created_at, message.created_at) ? <InboxMessageDay first={index === 0}>{formatDayJa(message.created_at)}</InboxMessageDay> : null}
-        <InboxMessage outgoing={false} last={index === messages.length - 1} time={formatTime(message.created_at)}>{message.body_text}
+        <InboxMessage outgoing={message.direction === 'outgoing'} last={index === messages.length - 1 && !waiting.length} time={formatTime(message.created_at)} senderName={message.direction === 'outgoing' ? message.sent_by_staff_name || '担当者' : undefined} sendStatus={message.direction === 'outgoing' ? message.send_status ?? 'sent' : undefined}>{message.body_text}
           {message.attachments?.map(file => <Button key={file.id} variant="text" busyLabel="保存しています…" widthReserve="idle" disabled={role === null} lockedReason={attachmentLockedReason} onClick={() => download(file.id, file.filename)}>{file.filename} を保存する</Button>)}
         </InboxMessage>
+      </Fragment>)}
+      {waiting.map((reply, index) => <Fragment key={reply.requestId}>
+        {index === 0 && !sameYmd(shown?.[shown.length - 1]?.created_at ?? '', reply.at) ? <InboxMessageDay first={false}>{formatDayJa(reply.at)}</InboxMessageDay> : null}
+        <InboxMessage outgoing last={index === waiting.length - 1} time={formatTime(reply.at)} senderName="自分" sendStatus={reply.status}>{reply.text}
+          {reply.status === 'failed' ? <InboxMessageActions>
+            <Button variant="text" size="inline" onClick={() => resendStoreEmailReply({ scope, accountId, threadId }, reply)}>もう一度送る</Button>
+            {!reply.uncertain ? <Button variant="text" size="inline" onClick={() => editStoreEmailReply(scope, reply)}>文を直す</Button> : null}
+          </InboxMessageActions> : null}
+        </InboxMessage>
       </Fragment>)}</InboxThreadLoading>
+      <span ref={end} />
     </InboxMessages>
-    <InboxComposer><Notice tone="info" message={ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE} /></InboxComposer>
+    {detail?.canReply && detail.reply
+      ? <StoreEmailComposer key={scope} accountId={accountId} threadId={threadId} scope={scope} customerName={detail.thread.customer_name} reply={detail.reply} lockedReason={attachmentLockedReason} />
+      : detail ? <InboxComposer><Notice tone={detail.replyBlocked === 'login_failed' ? 'warn' : 'info'} message={REPLY_BLOCKED[detail.replyBlocked ?? 'forward']} action={canManageRole(role) && !impersonating && detail.replyBlocked !== 'no_reply' ? <Button size="compact" href="/settings/connections?open=mail">{detail.replyBlocked === 'login_failed' ? 'つなぎ直す' : '返信もできるようにする'}</Button> : undefined} /></InboxComposer> : null}
     {stepUp.prompt}
   </InboxConversationPane>
 }
