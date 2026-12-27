@@ -78,3 +78,4 @@ export {
   syncAffiliateConversionMileage,
 } from './affiliate.js';
 export { resolveMileageSource, selectMileageAccountBatch } from './source.js';
+export { settleOpenShortfalls } from './reversal-lots.js';

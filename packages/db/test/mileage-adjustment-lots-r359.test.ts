@@ -319,8 +319,8 @@ describe('R359 手動減算と付与内訳の一致', () => {
   });
 
   it('取り直しの書き込みが落ちても同じ依頼の再送で残高と内訳が一致する', async () => {
-    // 取り直し（commit 後の追加 batch）だけを一時失敗させる。同時減算の
-    // 負け分の内訳が残り、同じ依頼キーで送り直すと残りを取り直す。
+    // 同時減算の負け分がやり直す batch を一時失敗させる。台帳と内訳は同じ batch で
+    // 書くので、落ちた依頼は何も書いておらず、同じ依頼キーで送り直すと1回分だけ減らす。
     // 台帳の二重書き込みと残高の二重減算はしない。
     await grant(100, { key: 'seed-retry-a' });
     await grant(100, { key: 'seed-retry-b' });
@@ -348,15 +348,15 @@ describe('R359 手動減算と付与内訳の一致', () => {
     expect(faulted).toBe(true);
 
     const failed = results[0].status === 'rejected' ? failedKey : otherKey;
-    const retried = await adjust(-80, failed);
-    expect(retried.replayed).toBe(true);
+    await adjust(-80, failed);
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM mileage_ledger WHERE idempotency_key = ?`).get(failed.idempotencyKey)).toEqual({ n: 1 });
     expect(await balance()).toBe(40);
     expect(usableLotsTotal()).toBe(40);
   });
 
   it('同じ依頼の並行再送が重なっても内訳は1回分だけ取り直す', async () => {
     // 失敗した依頼キーを2本同時に送り直す。両方とも受け付けるが、
-    // 取り直しは文の実行時点の超過分で止まるため合計は1回分。
+    // 書けるのは1本だけで、もう1本は書けた行を返すため合計は1回分。
     // 台帳の二重書き込みと残高の二重減算はしない。
     await grant(100, { key: 'seed-concurrent-retry-a' });
     await grant(100, { key: 'seed-concurrent-retry-b' });
@@ -388,7 +388,8 @@ describe('R359 手動減算と付与内訳の一致', () => {
       adjust(-60, failed),
       adjust(-60, failed),
     ]);
-    expect(retried.map((result) => result.replayed)).toEqual([true, true]);
+    expect(retried.map((result) => result.replayed).sort()).toEqual([false, true]);
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM mileage_ledger WHERE idempotency_key = ?`).get(failed.idempotencyKey)).toEqual({ n: 1 });
     expect(await balance()).toBe(80);
     expect(usableLotsTotal()).toBe(80);
   });

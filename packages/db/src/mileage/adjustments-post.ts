@@ -1,8 +1,9 @@
 import { dbTableExists, jstNow } from '../utils.js';
 import { type MileageLedgerEntry, type MileageAdjustmentResult, type PostMileageAdjustmentInput, type AdjustmentLotConsumption } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram } from './program.js';
-import { FRIEND_WALLET_SCOPE_SQL } from './wallet.js';
-import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortfall, MileageAdjustmentError, adjustmentLotSpendOrderSql, lotRepairLiveExcessGateSql, recordLotConsumed } from './adjustments-lots.js';
+import { FRIEND_WALLET_SCOPE_SQL, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from './wallet.js';
+import { grantLotWrite, LOT_PLAN_TRIES, writeWithLotPlan, type SqlPart } from './reversal-lots.js';
+import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortfall, MileageAdjustmentError, adjustmentLotSpendOrderSql } from './adjustments-lots.js';
 
 
 export async function postMileageAdjustment(
@@ -51,35 +52,11 @@ export async function postMileageAdjustment(
     notifyFriend: input.notifyFriend === true,
   });
 
-  // 減算は台帳だけでなく付与内訳も同じ処理で減らす。
-  // 増額は 275 の trigger がロットを作るが、減額は台帳だけでは
-  // ロットが残り「残高100・使用可能ロット200」の不整合になる。
-  // 期限切れは使えない分なので消費対象から外す（交換の予約と同じ）。
-  // ロット不足（期限切れ・過去の不整合）はある分だけ消費し、
-  // 台帳の残高検査は従来どおり台帳が決める。
-  const lotSpends: Array<{ lotId: string; amount: number }> = [];
-  if (input.amount < 0 && (await dbTableExists(db, 'mileage_grant_lots'))) {
-    const beneficiaryKey = friend.user_id ? `user:${friend.user_id}` : `friend:${friend.id}`;
-    const lots = await db
-      .prepare(
-        `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
-          WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-            AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)
-          ORDER BY ${adjustmentLotSpendOrderSql()}`,
-      )
-      .bind(programId, beneficiaryKey, now)
-      .all<{ ledger_entry_id: string; remaining_amount: number }>();
-    let remaining = -input.amount;
-    for (const lot of lots.results) {
-      if (remaining <= 0) break;
-      const take = Math.min(remaining, lot.remaining_amount);
-      lotSpends.push({ lotId: lot.ledger_entry_id, amount: take });
-      remaining -= take;
-    }
-  }
-
-  const statements: D1PreparedStatement[] = [
-    db.prepare(
+  // 調整の前後の残高は、画面に出す残高と同じ数え方（台帳の使える合計 − 期限切れ・期限が読めない山の残り）で残す。
+  const lotsTable = await dbTableExists(db, 'mileage_grant_lots');
+  const shownSql = lotsTable ? mileageDisplayAvailableSql() : '(SELECT available FROM wallet)';
+  const shownBinds = lotsTable ? mileageDisplayAvailableBinds(input.friendId, programId, now) : [];
+  const insertAdjustment = (also?: SqlPart, metadata = baseMetadata) => db.prepare(
       `WITH identity AS (
          SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?
        ), wallet AS (
@@ -88,6 +65,8 @@ export async function postMileageAdjustment(
            LEFT JOIN identity ON 1 = 1
           WHERE ml.program_id = ?
             AND ${FRIEND_WALLET_SCOPE_SQL}
+       ), shown AS (
+         SELECT ${shownSql} AS available
        )
        INSERT OR IGNORE INTO mileage_ledger
          (id, program_id, beneficiary_user_id, beneficiary_friend_id,
@@ -97,120 +76,139 @@ export async function postMileageAdjustment(
        SELECT ?, ?, identity.user_id, identity.id,
               NULL, NULL, 'adjustment', 'available', ?, ?, 'admin_adjustment',
               NULL, ?, NULL,
-              json_set(?, '$.balanceBefore', wallet.available,
-                          '$.balanceAfter', wallet.available + ?),
+              json_set(?, '$.balanceBefore', shown.available,
+                          '$.balanceAfter', shown.available + ?),
               ?, ?
-         FROM identity CROSS JOIN wallet
-        WHERE ? > 0 OR wallet.available + ? >= 0`,
+         FROM identity CROSS JOIN wallet CROSS JOIN shown
+        WHERE (? > 0 OR wallet.available + ? >= 0)${also ? ` AND ${also.sql}` : ''}`,
     ).bind(
       input.friendId,
       input.lineAccountId,
       programId,
       input.friendId,
+      ...shownBinds,
       id,
       programId,
       input.amount,
       input.reason,
       input.idempotencyKey,
-      baseMetadata,
+      metadata,
       input.amount,
       now,
       now,
       input.amount,
       input.amount,
-    ),
-  ];
-  for (const spend of lotSpends) {
-    statements.push(
+      ...(also?.binds ?? []),
+    );
+  if (input.amount > 0) {
+    // 足す調整の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
+    const findOwn = () => db.prepare(`SELECT id FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
+      .bind(programId, input.idempotencyKey).first<{ id: string }>();
+    await writeWithLotPlan(db, async () => {
+      // 持ち主（友だちのいまの結び付き）は、やり直しのたびに読み直す。
+      const lots = await grantLotWrite(db, {
+        lotId: id, programId, amount: input.amount, beneficiaryUserId: null, beneficiaryFriendId: friend.id,
+        won: { sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`, binds: [id] },
+      });
+      return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements] };
+    }, async () => (await findOwn()) !== null);
+    const own = await findOwn();
+    if (own) {
+      const inserted = await db.prepare(`SELECT * FROM mileage_ledger WHERE id = ?`).bind(own.id).first<MileageLedgerEntry>();
+      if (inserted) return adjustmentResult(inserted, fingerprint, own.id !== id);
+    }
+    // 書いた時に山の計画は合っていたのに書けなかった。足す調整を止める業務の理由は、友だちがこの店にいないことだけ。
+    const still = await db.prepare(`SELECT 1 AS found FROM friends WHERE id = ? AND line_account_id = ?`)
+      .bind(input.friendId, input.lineAccountId).first();
+    if (!still) throw new MileageAdjustmentError('friend_not_found');
+    throw new Error('MILEAGE_LOTS_BUSY');
+  }
+
+  // 減らす調整は、画面の残高・交換と同じ「使える分」だけから減らす。台帳と付与の山を同じ batch で減らし、台帳だけが減る道を作らない。
+  // - 使える分は、画面に出す残高（台帳の使える合計 − 期限切れ・期限が読めない山の残り）と、交換に選ばれる山（期限内）の残りの小さい方。
+  //   これを超える減算は、台帳も山も減らさずに断る。
+  // - 減らす山は期限の近い順に選び、台帳の書き込みは、書く時にも友だちの結び付きが読んだ時のままで（台帳の持ち主と山の持ち主が同じ人）、
+  //   画面の残高が足り、選んだ山がどれもその人の物でまだ閉じておらず選んだ量以上残っている時だけ通す
+  //   （期限は山を作った後に変わらず、比べる時刻もこの呼び出しで決まっているので、期限は読んだ時に確かめれば足りる）。
+  //   読んだ後に交換や別の減算が山を使っていたら、台帳も山も書かれないので、読み直して組み直す。
+  // - 読み直して使える分が足りなければ「残高が足りない」で断る。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
+  const spend = -input.amount;
+  for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+    const current = await db
+      .prepare(`SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?`)
+      .bind(input.friendId, input.lineAccountId)
+      .first<{ id: string; user_id: string | null }>();
+    if (!current) throw new MileageAdjustmentError('friend_not_found');
+    if (!lotsTable) {
+      const results = await db.batch([insertAdjustment()]);
+      if (Number(results[0]?.meta?.changes ?? 0) === 1) break;
+      const replay = await findAdjustment(db, programId, input.idempotencyKey);
+      if (replay) return adjustmentResult(replay, fingerprint, true);
+      throw new MileageAdjustmentError('insufficient_balance');
+    }
+    const beneficiaryKey = current.user_id ? `user:${current.user_id}` : `friend:${current.id}`;
+    const shown = await db.prepare(`SELECT ${mileageDisplayAvailableSql()} AS available`)
+      .bind(...mileageDisplayAvailableBinds(current.id, programId, now)).first<{ available: number }>();
+    const usable = await db
+      .prepare(
+        `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
+          WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
+            AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
+          ORDER BY ${adjustmentLotSpendOrderSql()}`,
+      )
+      .bind(programId, beneficiaryKey, now)
+      .all<{ ledger_entry_id: string; remaining_amount: number }>();
+    const planned: AdjustmentLotConsumption[] = [];
+    let left = spend;
+    for (const lot of usable.results) {
+      if (left <= 0) break;
+      const take = Math.min(left, lot.remaining_amount);
+      planned.push({ lotId: lot.ledger_entry_id, amount: take });
+      left -= take;
+    }
+    if (left > 0 || Number(shown?.available ?? 0) < spend) throw new MileageAdjustmentError('insufficient_balance');
+
+    const plan = JSON.stringify(planned);
+    const gate: SqlPart = {
+      sql: `${mileageDisplayAvailableSql()} - ? >= 0
+        AND identity.user_id IS ?
+        AND (SELECT COUNT(*) FROM json_each(?) AS planned
+               JOIN mileage_grant_lots AS lot ON lot.ledger_entry_id = json_extract(planned.value, '$.lotId')
+              WHERE lot.program_id = ? AND lot.beneficiary_key = ?
+                AND lot.status = 'available' AND lot.remaining_amount >= json_extract(planned.value, '$.amount')) = ?`,
+      binds: [...mileageDisplayAvailableBinds(current.id, programId, now), spend, current.user_id, plan, programId, beneficiaryKey, planned.length],
+    };
+    // 減らした山を台帳の印に残す（再送の取り直しは、この印の残りだけを請求する）。
+    const metadata = JSON.stringify({ ...JSON.parse(baseMetadata) as Record<string, unknown>, lotConsumed: planned });
+    const takeOf = `(SELECT json_extract(planned.value, '$.amount') FROM json_each(?) AS planned
+                      WHERE json_extract(planned.value, '$.lotId') = mileage_grant_lots.ledger_entry_id)`;
+    const results = await db.batch([
+      insertAdjustment(gate, metadata),
       db.prepare(
         `UPDATE mileage_grant_lots
-            SET remaining_amount = remaining_amount - ?,
-                status = CASE WHEN remaining_amount - ? = 0 THEN 'exhausted' ELSE status END
-          WHERE ledger_entry_id = ? AND remaining_amount >= ?
+            SET remaining_amount = remaining_amount - ${takeOf},
+                status = CASE WHEN remaining_amount - ${takeOf} = 0 THEN 'exhausted' ELSE status END
+          WHERE ledger_entry_id IN (SELECT json_extract(value, '$.lotId') FROM json_each(?))
             AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
-      ).bind(spend.amount, spend.amount, spend.lotId, spend.amount, id),
-    );
-  }
-  const batchResults = (await db.batch(statements)) as Array<{
-    meta?: { changes?: unknown };
-  }>;
-  const ledgerChanges = Number(batchResults[0]?.meta?.changes ?? 0);
-
-  // 同時減算で古い内訳を読んだ側は、条件付きのロット更新が
-  // 効かず（changes 0）残高だけが減る。足りなかった分を取り直して
-  // 消費し直す。取り直しも条件付きで、無ければある分だけにする
-  // （期限切れ・過去の不整合の不足受容は従来どおり）。
-  // 台帳を書かなかった再送（ledgerChanges 0）は、台帳を書いた側が取り直しを済ませている
-  // ため、ここでは何もしない（二重消費防止）。
-  if (input.amount < 0 && ledgerChanges > 0 && lotSpends.length > 0) {
-    // 確定した消費の印。再送の請求はこの印の残りだけにする。
-    const consumed: AdjustmentLotConsumption[] = [];
-    let shortfall = 0;
-    for (let index = 0; index < lotSpends.length; index += 1) {
-      if (Number(batchResults[1 + index]?.meta?.changes ?? 0) === 0) {
-        shortfall += lotSpends[index].amount;
-      } else {
-        consumed.push(lotSpends[index]);
-      }
+      ).bind(plan, plan, plan, id),
+    ]);
+    if (Number(results[0]?.meta?.changes ?? 0) === 1) break;
+    const replay = await findAdjustment(db, programId, input.idempotencyKey);
+    if (replay) {
+      const result = adjustmentResult(replay, fingerprint, true);
+      await repairAdjustmentLotShortfall(db, replay, spend);
+      return result;
     }
-    const friendKey = friend.user_id ? `user:${friend.user_id}` : `friend:${friend.id}`;
-    let guard = 0;
-    while (shortfall > 0 && guard < 8) {
-      guard += 1;
-      const fresh = await db
-        .prepare(
-          `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
-            WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-              AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)
-            ORDER BY ${adjustmentLotSpendOrderSql()}`,
-        )
-        .bind(programId, friendKey, now)
-        .all<{ ledger_entry_id: string; remaining_amount: number }>();
-      const retry: Array<{ lotId: string; amount: number }> = [];
-      let need = shortfall;
-      for (const lot of fresh.results) {
-        if (need <= 0) break;
-        const take = Math.min(need, lot.remaining_amount);
-        retry.push({ lotId: lot.ledger_entry_id, amount: take });
-        need -= take;
-      }
-      if (retry.length === 0) break;
-      const retryResults = (await db.batch(
-        retry.map((spend) =>
-          db.prepare(
-            `UPDATE mileage_grant_lots
-                SET remaining_amount = remaining_amount - ?,
-                    status = CASE WHEN remaining_amount - ? = 0 THEN 'exhausted' ELSE status END
-              WHERE ledger_entry_id = ? AND remaining_amount >= ?
-                AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)
-                ${lotRepairLiveExcessGateSql()}`,
-          ).bind(
-            spend.amount, spend.amount, spend.lotId, spend.amount, id,
-            spend.amount, programId, friendKey, now,
-            programId, friend.user_id, friend.id,
-          ),
-        ),
-      )) as Array<{ meta?: { changes?: unknown } }>;
-      let progressed = 0;
-      for (let index = 0; index < retry.length; index += 1) {
-        if (Number(retryResults[index]?.meta?.changes ?? 0) > 0) {
-          progressed += retry[index].amount;
-          consumed.push(retry[index]);
-        }
-      }
-      if (progressed === 0) break;
-      shortfall -= progressed;
-    }
-    // 確定分を台帳へ刻む。再送はこの印の残りだけを請求するため、
-    // 印が無くても残高超過の上限で二重消費しない。
-    await recordLotConsumed(db, id, programId, input.idempotencyKey, consumed);
+    // 書けなかった。次の読み直しで使える分が足りなければ「残高が足りない」で断り、足りていれば組み直す。
+    if (attempt === LOT_PLAN_TRIES - 1) throw new Error('MILEAGE_LOTS_BUSY');
   }
 
-  const inserted = await db
-    .prepare(`SELECT * FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
-    .bind(programId, input.idempotencyKey)
-    .first<MileageLedgerEntry>();
-  if (inserted) return adjustmentResult(inserted, fingerprint, ledgerChanges === 0);
-
+  const inserted = await findAdjustment(db, programId, input.idempotencyKey);
+  if (inserted) return adjustmentResult(inserted, fingerprint, false);
   throw new MileageAdjustmentError('insufficient_balance');
+}
+
+function findAdjustment(db: D1Database, programId: string, idempotencyKey: string): Promise<MileageLedgerEntry | null> {
+  return db.prepare(`SELECT * FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
+    .bind(programId, idempotencyKey).first<MileageLedgerEntry>();
 }
