@@ -2401,3 +2401,4 @@
 - [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
 - [予約の返金操作の権限表示と二重送信防止](release-log/unreleased/618-kenta-money-refund-lock-1221.md)
+- [顧客削除後の返金要対応の反映履歴](release-log/unreleased/614-kenta-money-purge-refund.md) — 反映履歴。
