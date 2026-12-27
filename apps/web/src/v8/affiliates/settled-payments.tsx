@@ -6,7 +6,8 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Drawer from '@/components/shared/drawer'
-import ListState from '@/components/shared/list-state'
+import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
+import StatusBadge from '@/components/shared/status-badge'
 import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
 import { api, type AffiliateSettlementRecord } from '@/lib/api'
@@ -14,7 +15,6 @@ import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatNumber } from '@/lib/format'
 import { canAdministerRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { formatDate, formatYen } from './display'
-import { StatusPill } from './parts'
 import { readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 import { linkProblemText } from './statement-memory'
 import { asSentence, isUncertainFailure } from './uncertain-failure'
@@ -191,7 +191,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
           ? <ListState kind="error" title="権限を確かめられませんでした" onRetry={identity.retry} />
           : <ListState kind="loading" title="権限を確かめています" />
       ) : hidden ? (
-        <p className={styles.empty}>確定した支払いは、オーナーと管理者だけが見られます。</p>
+        <ListEmptyMessage appearance="caption">確定した支払いは、オーナーと管理者だけが見られます。</ListEmptyMessage>
       ) : <>
         {unsure && phase !== 'loading' ? (
           <div className={styles.sectionNote}>
@@ -216,7 +216,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
         ) : phase === 'error' ? (
           <ListState kind="error" title="今の状態を読めませんでした" error={loadError ?? undefined} onRetry={() => { void load() }} />
         ) : records.length === 0 ? (
-          <p className={styles.empty}>確定した支払いはまだありません。</p>
+          <ListEmptyMessage appearance="caption">確定した支払いはまだありません。</ListEmptyMessage>
         ) : (
           <div className={styles.list}>
             {records.map((record) => {
@@ -228,7 +228,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
                     <span className={styles.listSub}>{`${formatDate(record.closedAt)}に${record.kind === 'single' ? '1件ずつ確定' : '期間の締めで確定'}`}</span>
                     <span className={styles.note}>{state.text}</span>
                   </span>
-                  {record.matchesKey ? <StatusPill tone="active">さきほどの確定</StatusPill> : null}
+                  {record.matchesKey ? <StatusBadge tone="success">さきほどの確定</StatusBadge> : null}
                   {state.action === 'reload' ? (
                     <Button type="button" onClick={() => { void load() }}>読み直す</Button>
                   ) : state.action ? (
