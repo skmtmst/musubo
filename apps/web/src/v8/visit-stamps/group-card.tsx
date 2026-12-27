@@ -4,7 +4,6 @@ import type { VisitStampGroupCandidate, VisitStampGroupPolicy, VisitStampTransfe
 import Checkbox from '@/components/shared/checkbox'
 import EditorSurface from '@/components/shared/editor-surface'
 import { FieldError } from '@/components/shared/form-controls'
-import HelpTip from '@/components/shared/help-tip'
 import NumberInput from '@/components/shared/number-field'
 import Radio from '@/components/shared/radio'
 import { formatNumber } from '@/lib/format'
@@ -29,7 +28,7 @@ export const policyText = (policy: VisitStampGroupPolicy) => [
 export function EarnRange({ policy, onChange, locked, issue }: { policy: VisitStampGroupPolicy; onChange: (patch: Partial<VisitStampGroupPolicy>) => void; locked: boolean; issue: ReturnType<typeof policyIssue> }) {
   return (
     <>
-      <span className={styles.label}>1個にする金額 <HelpTip label="店が決めてよい範囲の説明">たまり方は店ごとに決めます。店による差が大きくなりすぎないよう、決めてよい範囲を選びます。</HelpTip></span>
+      <span className={styles.label}>1個にする金額</span>
       <div className={styles.row2}>
         <NumberInput numericText unit="円から" aria-label="いちばん安い金額" value={formatNumber(policy.minAmountUnit)} readOnly={locked} invalid={issue?.field === 'range'} aria-describedby={issue?.field === 'range' ? 'group-range-error' : undefined} onChange={e => onChange({ minAmountUnit: digits(e.target.value) })} />
         <NumberInput numericText unit="円まで" aria-label="いちばん高い金額" value={formatNumber(policy.maxAmountUnit)} readOnly={locked} invalid={issue?.field === 'range'} aria-describedby={issue?.field === 'range' ? 'group-range-error' : undefined} onChange={e => onChange({ maxAmountUnit: digits(e.target.value) })} />

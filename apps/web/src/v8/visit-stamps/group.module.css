@@ -42,3 +42,11 @@
 .month {
   max-width: 200px;
 }
+
+.earn {
+  display: block;
+  white-space: nowrap;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+}

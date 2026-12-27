@@ -44,7 +44,7 @@ export function StoreStats({ card, storeName }: { card: VisitStampGroupCard; sto
         <DataTable columnWeights={[2.6, 3.4, 3]}>
           <thead><TableHeadRow><Th>店</Th><Th>たまった</Th><Th>使った特典</Th></TableHeadRow></thead>
           <tbody>
-            {rows.map(row => <Tr key={row.accountId}><Td>{storeName(row.accountId)}<span className={group.stores}>{earn(row.accountId)}</span></Td><Td>{formatNumber(row.given)}個</Td><Td>{formatNumber(row.used)}件</Td></Tr>)}
+            {rows.map(row => <Tr key={row.accountId}><Td>{storeName(row.accountId)}<span className={group.earn}>{earn(row.accountId)}</span></Td><Td>{formatNumber(row.given)}個</Td><Td>{formatNumber(row.used)}件</Td></Tr>)}
             <Tr><Td>合計</Td><Td>{formatNumber(total('given'))}個</Td><Td>{formatNumber(total('used'))}件</Td></Tr>
           </tbody>
         </DataTable>

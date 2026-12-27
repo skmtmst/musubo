@@ -5,7 +5,6 @@ import type { VisitStampCard, VisitStampGroupPolicy, VisitStampReward, VisitStam
 import Button from '@/components/shared/button'
 import EditorSurface from '@/components/shared/editor-surface'
 import { FieldError } from '@/components/shared/form-controls'
-import HelpTip from '@/components/shared/help-tip'
 import { RowActions } from '@/components/shared/row-actions'
 import TruncatedText from '@/components/shared/truncated-text'
 import { canReturnToHqFrom } from '@/lib/hq-return'
@@ -51,7 +50,7 @@ export function GroupCardWindow({ open, group, expiry, onClose, onOpenHq }: { op
       <div className={styles.dialogBody}>
         <Row label="カードの名前"><TruncatedText value={group.name} /></Row>
         <div className={styles.row2}><Row label="マスの数">{`${slotCount(group.settings)} 個`}</Row><Row label="有効期限">{expiry}</Row></div>
-        <span className={styles.label}>特典 <HelpTip label="グループ共通のカードの説明">名前・見た目・特典・有効期限は、グループの全部の店で同じです。変えるのは統括の来店スタンプです。</HelpTip></span>
+        <span className={styles.label}>特典</span>
         <div className={styles.rewards}>{sortedRewards(group.settings.rewards).map(reward => (
           <div key={reward.id} className={styles.reward}><span className={styles.count}>{`${reward.stamps} 個`}</span><span className={styles.texts}><span className={styles.name}><TruncatedText value={reward.name} /></span><span className={styles.sub}>この店で使えます</span></span></div>
         ))}</div>
