@@ -28,7 +28,7 @@ beforeEach(() => {
   fx.useReward.mockResolvedValue({ success: true, data: { id: 'red-1', status: 'used', staffId: 's-1', staffName: '田村' } });
   mx.issues.mockResolvedValue({ success: true, data: { items: [previousSampleCard], nextCursor: null } });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); window.history.replaceState(null, '', '/'); });
 
 describe('来店スタンプ（紙のカードと同じ決まり）', () => {
   it('案Aのカードはマスごとの特典を出し、選ぶまで［見せる］は押せない形で理由を添える', async () => {
@@ -89,6 +89,49 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     fireEvent.click(screen.getByRole('button', { name: 'カードに戻る' }));
     expect(await screen.findByText('14 / 20')).toBeTruthy();
     expect(fx.cards).toHaveBeenCalledTimes(3);
+  });
+
+  it('使った後に端末の戻るを押すと、使用済みの提示画面ではなくカードへ戻り、失敗していた読み直しをやり直す', async () => {
+    await openShow();
+    fx.cards.mockRejectedValueOnce(new Error('offline'));
+    const replaced = vi.spyOn(window.history, 'replaceState');
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    expect(replaced.mock.calls.some(([, , url]) => String(url).includes('step=used'))).toBe(true);
+    replaced.mockRestore();
+    await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(2));
+    fx.cards.mockResolvedValue({ success: true, data: [{ card: sampleMilestoneCard, wallet: { ...choiceWallet, progress: 15 } }] });
+    window.history.replaceState(null, '', '/');
+    fireEvent.popState(window);
+    expect(await screen.findByText('15 / 20')).toBeTruthy();
+    expect(screen.queryByText(MILESTONE_USED_TITLE)).toBeNull();
+    expect(screen.queryByRole('button', { name: '使用済みにする' })).toBeNull();
+  });
+
+  it('提示画面から端末の戻るで戻って選び直すと、新しい依頼番号で送る', async () => {
+    await openShow();
+    window.history.replaceState(null, '', '/');
+    fireEvent.popState(window);
+    fireEvent.click(await screen.findByRole('button', { name: MILESTONE_SHOW }));
+    await waitFor(() => expect(fx.showReward).toHaveBeenCalledTimes(2));
+    expect(fx.showReward.mock.calls[1][3]).not.toBe(fx.showReward.mock.calls[0][3]);
+  });
+
+  it('送れなかった同じ特典は同じ依頼番号で送り直し、別の特典に替えたら新しくする', async () => {
+    fx.showReward.mockRejectedValue(new Error('offline'));
+    render(<VisitStamps />);
+    const choices = (await screen.findAllByRole('radio')).filter((radio) => !(radio as HTMLButtonElement).disabled);
+    expect(choices.length).toBeGreaterThan(1);
+    const send = async (times: number) => {
+      await waitFor(() => expect((screen.getByRole('button', { name: MILESTONE_SHOW }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: MILESTONE_SHOW }));
+      await waitFor(() => expect(fx.showReward).toHaveBeenCalledTimes(times));
+    };
+    fireEvent.click(choices[0]); await send(1); await send(2);
+    fireEvent.click(choices[1]); await send(3);
+    const ids = fx.showReward.mock.calls.map((call) => call[3]);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
   });
 
   it('使用済みを送っている間は、進んでいる印を出して二度押しを止める', async () => {
